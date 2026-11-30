@@ -1,6 +1,9 @@
 package runner
 
 import (
+	"errors"
+	"io/fs"
+	"syscall"
 	"time"
 
 	"github.com/bobcob7/workspaces/internal/agent"
@@ -41,7 +44,8 @@ type Status struct {
 }
 
 // State is ADR 0063's state of the run in f: starting, working, idle,
-// stopped or unknown. recordedAt is when the run was started; it decides
+// stopped or unknown (the status can't be read, or the process can't be told
+// from gone). recordedAt is when the run was started; it decides
 // starting against stopped while there is no status.json yet. It returns
 // the live pid for working, else 0, and the status it read, if any.
 func (f Files) State(now, recordedAt time.Time, procs processReader) (state string, pid int, st *Status) {
@@ -62,8 +66,19 @@ func (f Files) State(now, recordedAt time.Time, procs processReader) (state stri
 	if err == nil {
 		return "stopped", 0, &status
 	}
+	if !processGone(err) {
+		// A permission, descriptor or parse failure says nothing about the
+		// process: a live runner must not read as dead and be resumed.
+		return "unknown", 0, &status
+	}
 	resumed := status.Restarts > 0 && now.Sub(status.UpdatedAt) < restartWindow
 	return startingOrStopped(resumed), 0, &status
+}
+
+// processGone reports whether err from reading a start time means the process
+// doesn't exist.
+func processGone(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH)
 }
 
 func startingOrStopped(starting bool) string {

@@ -338,6 +338,82 @@ func TestSupervisor_Start(t *testing.T) {
 		assert.Equal(t, first, second)
 		assert.Len(t, starter.StartCalls(), 1)
 	})
+	t.Run("a runner already working after a daemon restart is returned, not started again", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		starter := f.starter()
+		sup := f.supervisor(starter, nil)
+		pid, err := sup.Start(t.Context(), "ws-1", false)
+		require.NoError(t, err)
+		assert.Equal(t, 7, pid)
+		assert.Empty(t, starter.StartCalls())
+		require.Len(t, sup.Runners(), 1)
+		assert.Equal(t, 7, sup.Runners()[0].PID)
+	})
+	t.Run("a runner left working by a stop that timed out is returned, not started again", func(t *testing.T) {
+		f := newSessionFixture(t)
+		starter := f.starter()
+		sup := f.supervisor(starter, func(c *SupervisorConfig) { c.StopWait = time.Minute })
+		first, err := sup.Start(t.Context(), "ws-1", false)
+		require.NoError(t, err)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, err = sup.Stop(ctx, "ws-1")
+		require.ErrorIs(t, err, context.Canceled)
+		second, err := sup.Start(t.Context(), "ws-1", false)
+		require.NoError(t, err)
+		assert.Equal(t, first, second)
+		assert.Len(t, starter.StartCalls(), 1)
+	})
+	t.Run("a runner still starting is runner_starting, not a second runner", func(t *testing.T) {
+		f := newSessionFixture(t)
+		run, err := f.files.ReadRun()
+		require.NoError(t, err)
+		run.CreatedAt = testNow.Add(-time.Second)
+		require.NoError(t, f.files.WriteRun(&run))
+		starter := f.starter()
+		sup := f.supervisor(starter, nil)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		_, err = sup.Start(t.Context(), "ws-1", false)
+		assertRemoteCode(t, err, "runner_starting")
+		assert.Empty(t, starter.StartCalls())
+	})
+	t.Run("a new run no one has launched is started", func(t *testing.T) {
+		f := newSessionFixture(t)
+		run, err := f.files.ReadRun()
+		require.NoError(t, err)
+		run.CreatedAt = testNow.Add(-time.Second)
+		require.NoError(t, f.files.WriteRun(&run))
+		starter := f.starter()
+		sup := f.supervisor(starter, nil)
+		_, err = sup.Start(t.Context(), "ws-1", false)
+		require.NoError(t, err)
+		assert.Len(t, starter.StartCalls(), 1)
+	})
+	t.Run("a runner whose process can't be read is runner_state_unknown", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		starter := f.starter()
+		sup := f.supervisor(starter, nil)
+		sup.procs = &processReaderMock{StartTimeFunc: func(int) (time.Time, error) { return time.Time{}, fs.ErrPermission }}
+		_, err := sup.Start(t.Context(), "ws-1", false)
+		assertRemoteCode(t, err, "runner_state_unknown")
+		assert.Empty(t, starter.StartCalls())
+	})
+	t.Run("a runner that died inside the restart window starts again", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.writeStatus(7, func(st *runner.Status) {
+			st.Restarts = 1
+			st.UpdatedAt = testNow.Add(-time.Minute)
+		})
+		starter := f.starter()
+		sup := f.supervisor(starter, nil)
+		_, err := sup.Start(t.Context(), "ws-1", false)
+		require.NoError(t, err)
+		assert.Len(t, starter.StartCalls(), 1)
+	})
 	t.Run("a waiter whose context is alive starts the runner when the first caller's ends", func(t *testing.T) {
 		f := newSessionFixture(t)
 		starter := f.starter()
@@ -663,6 +739,23 @@ func TestSupervisor_Watch(t *testing.T) {
 		assert.Len(t, starter.StartCalls(), 1, "a second runner was started")
 		require.NotEmpty(t, starter.SignalCalls())
 		assert.Equal(t, 101, starter.SignalCalls()[0].Pgid)
+	})
+	t.Run("a runner whose process can't be read is not resumed", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		starter := f.starter()
+		sup := f.supervisor(starter, nil)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		sup.procs = &processReaderMock{StartTimeFunc: func(int) (time.Time, error) {
+			return time.Time{}, syscall.EACCES
+		}}
+		for range 3 {
+			sup.poll(t.Context())
+			f.clock.now = f.clock.now.Add(time.Minute)
+		}
+		assert.Empty(t, starter.StartCalls())
+		assert.Equal(t, "unknown", sup.Runners()[0].State)
 	})
 	t.Run("returns when its context ends", func(t *testing.T) {
 		sup := NewSupervisor(SupervisorConfig{Poll: time.Millisecond}, &processReaderMock{}, &processStarterMock{}, discardLog())

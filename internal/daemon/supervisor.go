@@ -24,6 +24,7 @@ const (
 	stateIdle    = "idle"
 	stateStopped = "stopped"
 	stateStart   = "starting"
+	stateUnknown = "unknown"
 )
 
 // Exit reasons the daemon records for a runner it ends (reference.md).
@@ -415,13 +416,13 @@ func isContextError(err error) bool {
 
 func (s *Supervisor) startOnce(ctx context.Context, id string, run *runner.Run, resume bool) (int, error) {
 	s.mu.Lock()
-	if w, ok := s.runners[id]; ok && w.state == stateWorking {
-		s.mu.Unlock()
-		return w.pid, nil
-	}
 	if call, ok := s.starting[id]; ok {
 		s.mu.Unlock()
 		return awaitStart(ctx, call)
+	}
+	if pid, err := s.liveRunner(ctx, id, run); err != nil || pid != 0 {
+		s.mu.Unlock()
+		return pid, err
 	}
 	call := &startCall{done: make(chan struct{})}
 	s.starting[id] = call
@@ -437,6 +438,36 @@ func (s *Supervisor) startOnce(ctx context.Context, id string, run *runner.Run, 
 	call.pid, call.err = pid, err
 	close(call.done)
 	return pid, err
+}
+
+// liveRunner, with s.mu held, is the pid of workspace id's runner when its
+// files say one is already working, whether or not this supervisor started it:
+// a daemon restart or a stop that timed out leaves one. It tracks that runner.
+// A runner this supervisor found still starting, or whose state can't be told,
+// is an error,
+// and 0 with no error means there is none and a new one may start.
+func (s *Supervisor) liveRunner(ctx context.Context, id string, run *runner.Run) (int, error) {
+	state, pid, st := s.files(id).State(s.cfg.Now(), run.CreatedAt, s.procs)
+	switch state {
+	case stateWorking:
+		if w, ok := s.runners[id]; ok {
+			w.pid, w.state = pid, stateWorking
+		} else {
+			s.track(id, run, pid, stateWorking)
+		}
+		return pid, nil
+	case stateStart:
+		// A run no one has launched yet, as a first `ws start` finds it, reads
+		// starting too. Only one this supervisor already holds as starting, which
+		// Reconcile found, may have a runner on its way.
+		if w, held := s.runners[id]; !held || w.state != stateStart || s.diedWithoutExit(ctx, st) {
+			return 0, nil
+		}
+		return 0, &RemoteError{Code: "runner_starting", Message: fmt.Sprintf("runner %s is still starting", id)}
+	case stateUnknown:
+		return 0, &RemoteError{Code: "runner_state_unknown", Message: fmt.Sprintf("can't tell whether runner %s is running", id)}
+	}
+	return 0, nil
 }
 
 func awaitStart(ctx context.Context, call *startCall) (int, error) {
