@@ -418,3 +418,14 @@ func TestPool_extraEnv(t *testing.T) {
 		assert.Equal(t, []string{overlay}, asked, "asked once per overlay, not for the base")
 	})
 }
+
+func TestPool_DaemonStatusIn(t *testing.T) {
+	t.Parallel()
+	f := newPoolFixture(t, map[string]string{"base": `[]`, "a": `[]`, "b": `[]`})
+	_, _ = f.pool.DaemonStatusIn(t.Context(), f.overlayA.ConfigDir)
+	_, _ = f.pool.DaemonStatusIn(t.Context(), "")
+	calls := f.calls(t)
+	require.Len(t, calls, 2)
+	assert.Equal(t, f.overlayA.ConfigDir+" daemon status", calls[0])
+	assert.Equal(t, f.base+" daemon status", calls[1])
+}
