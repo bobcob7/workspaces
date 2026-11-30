@@ -512,14 +512,33 @@ func readUntil(t *testing.T, term *environment.Terminal, want string, within tim
 // the output, however much of it has gone by since.
 func readMarking(t *testing.T, term *environment.Terminal, want, mark string, within time.Duration) (got string, marked bool) {
 	t.Helper()
+	return readProgressing(t, term, want, mark, within, within)
+}
+
+// readProgressing reads until want, like readMarking, but tells a slow
+// machine from a stalled stream: it fails when no output arrives for idle,
+// which is a stall, or when overall passes, which bounds a stream that
+// delivers forever without reaching want. Bytes arriving keep it going
+// however long the throughput makes the whole read take.
+func readProgressing(t *testing.T, term *environment.Terminal, want, mark string, idle, overall time.Duration) (got string, marked bool) {
+	t.Helper()
 	var buf []byte
-	timeout := time.After(within)
+	stalled := time.NewTimer(idle)
+	defer stalled.Stop()
+	capped := time.After(overall)
 	for {
 		select {
 		case b, ok := <-term.Output():
 			if !ok {
 				require.FailNow(t, "the terminal ended", "reason %q, read %q", term.Exit().Reason, tail(buf))
 			}
+			if !stalled.Stop() {
+				select {
+				case <-stalled.C:
+				default:
+				}
+			}
+			stalled.Reset(idle)
 			buf = append(buf, b...)
 			marked = marked || (mark != "" && bytes.Contains(buf, []byte(mark)))
 			if bytes.Contains(buf, []byte(want)) {
@@ -528,8 +547,10 @@ func readMarking(t *testing.T, term *environment.Terminal, want, mark string, wi
 			if len(buf) > 64<<10 {
 				buf = buf[len(buf)-4<<10:]
 			}
-		case <-timeout:
-			require.FailNow(t, "never read "+want, "read %q", tail(buf))
+		case <-stalled.C:
+			require.FailNow(t, "the stream stalled, no output for "+idle.String()+" before "+want, "read %q", tail(buf))
+		case <-capped:
+			require.FailNow(t, "never read "+want+" within "+overall.String(), "read %q", tail(buf))
 		}
 	}
 }
@@ -602,7 +623,12 @@ func TestConformance_terminals(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, term.Input(t.Context(), []byte("yes | head -c 4000000; echo done-$((1+1))\n")))
 		time.Sleep(2 * time.Second)
-		_, marked := readMarking(t, term, "done-2\r\n", "bytes of output dropped", eventually)
+		// 4 MB through the PTY, agent and broker takes 0.6 s on an idle
+		// arm64 Mac and several seconds when the CPU is shared, so a fixed
+		// total deadline measures the machine. Output must keep arriving
+		// (a stall fails after eventually of silence); done-2 itself has
+		// a minute.
+		_, marked := readProgressing(t, term, "done-2\r\n", "bytes of output dropped", eventually, time.Minute)
 		assert.True(t, marked, "no dropped marker")
 		require.NoError(t, term.Close(t.Context()))
 	})
