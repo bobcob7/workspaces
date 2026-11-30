@@ -337,6 +337,50 @@ func TestSupervisor_Start(t *testing.T) {
 		assert.Equal(t, first, second)
 		assert.Len(t, starter.StartCalls(), 1)
 	})
+	t.Run("a waiter whose context is alive starts the runner when the first caller's ends", func(t *testing.T) {
+		f := newSessionFixture(t)
+		starter := f.starter()
+		startProcess := starter.StartFunc
+		starter.StartFunc = func(exe string, args []string, dir, logPath string, env []string) (int, error) {
+			if len(starter.StartCalls()) == 1 {
+				return 5, nil // the first start never writes status.json
+			}
+			return startProcess(exe, args, dir, logPath, env)
+		}
+		sup := f.supervisor(starter, func(c *SupervisorConfig) { c.StartWait = time.Minute })
+		firstCtx, cancelFirst := context.WithCancel(t.Context())
+		firstDone := make(chan error, 1)
+		go func() {
+			_, err := sup.Start(firstCtx, "ws-1", false)
+			firstDone <- err
+		}()
+		require.Eventually(t, func() bool { return len(starter.StartCalls()) == 1 }, 5*time.Second, time.Millisecond)
+		type answer struct {
+			pid int
+			err error
+		}
+		waiter := make(chan answer, 1)
+		go func() {
+			pid, err := sup.Start(t.Context(), "ws-1", false)
+			waiter <- answer{pid, err}
+		}()
+		require.Eventually(t, func() bool {
+			sup.mu.Lock()
+			defer sup.mu.Unlock()
+			return sup.starting["ws-1"] != nil
+		}, 5*time.Second, time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
+		cancelFirst()
+		require.ErrorIs(t, <-firstDone, context.Canceled)
+		select {
+		case got := <-waiter:
+			require.NoError(t, got.err)
+			assert.Equal(t, 101, got.pid)
+		case <-time.After(5 * time.Second):
+			t.Fatal("the waiter never got an answer")
+		}
+		assert.Len(t, starter.StartCalls(), 2)
+	})
 }
 
 func TestSupervisor_Stop(t *testing.T) {

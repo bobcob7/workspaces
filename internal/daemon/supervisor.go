@@ -327,12 +327,29 @@ func readStatusOrNew(files runner.Files, run *runner.Run) (runner.Status, error)
 // Start starts workspace id's runner, or returns the pid of one that is
 // already working. It doesn't hold the supervisor's lock while it waits for
 // the runner's status.json, and it gives up when ctx ends. A Start that finds
-// another for the same workspace in flight waits for that one's answer.
+// another for the same workspace in flight waits for that one's answer, and
+// starts the runner itself when that start ended with its caller's context.
 func (s *Supervisor) Start(ctx context.Context, id string, resume bool) (int, error) {
 	run, err := s.readSession(id)
 	if err != nil {
 		return 0, err
 	}
+	for {
+		pid, err := s.startOnce(ctx, id, &run, resume)
+		if ctx.Err() == nil && isContextError(err) {
+			// The start this call waited on ended with its first caller's
+			// context, not ours: start again.
+			continue
+		}
+		return pid, err
+	}
+}
+
+func isContextError(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+}
+
+func (s *Supervisor) startOnce(ctx context.Context, id string, run *runner.Run, resume bool) (int, error) {
 	s.mu.Lock()
 	if w, ok := s.runners[id]; ok && w.state == stateWorking {
 		s.mu.Unlock()
@@ -351,7 +368,7 @@ func (s *Supervisor) Start(ctx context.Context, id string, resume bool) (int, er
 	s.lastConfigWarning = warning
 	delete(s.starting, id)
 	if err == nil {
-		s.track(id, &run, pid, stateWorking)
+		s.track(id, run, pid, stateWorking)
 	}
 	call.pid, call.err = pid, err
 	close(call.done)
