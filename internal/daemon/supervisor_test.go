@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -598,6 +599,70 @@ func TestSupervisor_Watch(t *testing.T) {
 		sup.poll(t.Context())
 		assert.Len(t, starter.StartCalls(), 2, "the second death was not noticed")
 		assert.Equal(t, 2, f.readStatus().Restarts)
+	})
+	t.Run("a slow resume doesn't hold the lock, and a Start and a Stop meanwhile wait for it", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		starter := f.starter()
+		sup := f.supervisor(starter, func(c *SupervisorConfig) { c.StartWait = time.Minute })
+		require.NoError(t, sup.Reconcile(t.Context()))
+		delete(f.procs.alive, 7)
+		sup.poll(t.Context())
+		f.clock.now = f.clock.now.Add(5 * time.Second)
+		release := make(chan struct{})
+		var once sync.Once
+		releaseAll := func() { once.Do(func() { close(release) }) }
+		t.Cleanup(releaseAll)
+		startProcess := starter.StartFunc
+		starter.StartFunc = func(exe string, args []string, dir, logPath string, env []string) (int, error) {
+			<-release
+			return startProcess(exe, args, dir, logPath, env)
+		}
+		polled := make(chan struct{})
+		go func() {
+			sup.poll(t.Context())
+			close(polled)
+		}()
+		require.Eventually(t, func() bool { return len(starter.StartCalls()) == 1 }, 5*time.Second, time.Millisecond)
+		free := make(chan struct{})
+		go func() {
+			sup.Runners()
+			sup.Idle()
+			sup.Warnings()
+			close(free)
+		}()
+		select {
+		case <-free:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the supervisor's lock was held while a runner resumed")
+		}
+		startPID := make(chan int, 1)
+		go func() {
+			pid, err := sup.Start(t.Context(), "ws-1", false)
+			assert.NoError(t, err)
+			startPID <- pid
+		}()
+		type stopped struct {
+			ok  bool
+			err error
+		}
+		stopDone := make(chan stopped, 1)
+		go func() {
+			ok, err := sup.Stop(t.Context(), "ws-1")
+			stopDone <- stopped{ok, err}
+		}()
+		time.Sleep(20 * time.Millisecond)
+		releaseAll()
+		<-polled
+		pid := <-startPID
+		assert.Equal(t, 101, pid)
+		got := <-stopDone
+		require.NoError(t, got.err)
+		assert.True(t, got.ok)
+		assert.Len(t, starter.StartCalls(), 1, "a second runner was started")
+		require.NotEmpty(t, starter.SignalCalls())
+		assert.Equal(t, 101, starter.SignalCalls()[0].Pgid)
 	})
 	t.Run("returns when its context ends", func(t *testing.T) {
 		sup := NewSupervisor(SupervisorConfig{Poll: time.Millisecond}, &processReaderMock{}, &processStarterMock{}, discardLog())

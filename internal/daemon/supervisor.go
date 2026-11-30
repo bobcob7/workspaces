@@ -209,18 +209,36 @@ func (s *Supervisor) Watch(ctx context.Context) {
 	}
 }
 
+// poll checks every runner under the lock, then starts the resumes that came
+// due without it, so a slow resume doesn't block Runners, Stop and the rest.
+// A workspace with a start or resume in flight is left to that one.
 func (s *Supervisor) poll(ctx context.Context) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	var jobs []resumeJob
 	for id, w := range s.runners {
-		if s.check(ctx, id, w) {
-			delete(s.runners, id)
+		if s.starting[id] != nil {
+			continue
 		}
+		gone, due := s.check(ctx, id, w)
+		if gone {
+			delete(s.runners, id)
+			continue
+		}
+		if due {
+			if job, ok := s.beginResume(ctx, w); ok {
+				jobs = append(jobs, job)
+			}
+		}
+	}
+	s.mu.Unlock()
+	for _, job := range jobs {
+		s.finishResume(ctx, job)
 	}
 }
 
-// check updates w from its files and reports whether it is no longer watched.
-func (s *Supervisor) check(ctx context.Context, id string, w *watchedRunner) bool {
+// check updates w from its files. It reports whether w is no longer watched,
+// and whether it is dead and due to be resumed.
+func (s *Supervisor) check(ctx context.Context, id string, w *watchedRunner) (gone, due bool) {
 	now := s.cfg.Now()
 	state, pid, st := s.files(id).State(now, w.run.CreatedAt, s.procs)
 	w.state = state
@@ -231,9 +249,9 @@ func (s *Supervisor) check(ctx context.Context, id string, w *watchedRunner) boo
 	case stateWorking:
 		w.pid = pid
 		w.deadSince = time.Time{}
-		return false
+		return false, false
 	case stateIdle:
-		return true
+		return true, false
 	case stateStopped:
 		return s.handleDeath(ctx, id, w, now)
 	case stateStart:
@@ -244,7 +262,7 @@ func (s *Supervisor) check(ctx context.Context, id string, w *watchedRunner) boo
 			return s.handleDeath(ctx, id, w, now)
 		}
 	}
-	return false
+	return false, false
 }
 
 // diedWithoutExit reports whether status st names a process that is gone and
@@ -266,25 +284,19 @@ func (s *Supervisor) diedWithoutExit(ctx context.Context, st *runner.Status) boo
 	return false
 }
 
-// handleDeath resumes a dead runner once its backoff has passed, and finalizes
-// it as crashed once the backoff is spent.
-func (s *Supervisor) handleDeath(ctx context.Context, id string, w *watchedRunner, now time.Time) bool {
+// handleDeath reports a dead runner as due to resume once its backoff has
+// passed, and finalizes it as crashed, reporting it gone, once the backoff is
+// spent.
+func (s *Supervisor) handleDeath(ctx context.Context, id string, w *watchedRunner, now time.Time) (gone, due bool) {
 	if w.deadSince.IsZero() {
 		w.deadSince = now
 		s.log.WarnContext(ctx, "runner stopped without an exit", "session", w.session, "restarts", w.restarts)
 	}
 	if w.restarts >= len(s.cfg.Backoff) {
 		s.crash(id, w)
-		return true
+		return true, false
 	}
-	if now.Sub(w.deadSince) < s.cfg.Backoff[w.restarts] {
-		return false
-	}
-	if err := s.resume(ctx, w); err != nil {
-		s.log.WarnContext(ctx, "resuming a runner", "session", w.session, "error", err)
-		w.deadSince = now
-	}
-	return false
+	return false, now.Sub(w.deadSince) >= s.cfg.Backoff[w.restarts]
 }
 
 func (s *Supervisor) crash(id string, w *watchedRunner) {
@@ -295,24 +307,76 @@ func (s *Supervisor) crash(id string, w *watchedRunner) {
 	}
 }
 
-// resume starts w's runner again with --resume, counting the restart in
-// status.json before the start.
-func (s *Supervisor) resume(ctx context.Context, w *watchedRunner) error {
+// resumeJob is a resume begun under the lock and spawned without it.
+type resumeJob struct {
+	w        *watchedRunner
+	call     *startCall
+	restarts int
+}
+
+// countRestart counts a resume of w in status.json before the start and
+// returns the restarts now counted.
+func (s *Supervisor) countRestart(w *watchedRunner) (int, error) {
 	files := s.files(w.workspace)
 	st, err := readStatusOrNew(files, &w.run)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	st.Restarts++
 	if err = files.WriteStatus(&st); err != nil {
-		return fmt.Errorf("counting the restart: %w", err)
+		return 0, fmt.Errorf("counting the restart: %w", err)
+	}
+	return st.Restarts, nil
+}
+
+// beginResume, with s.mu held, counts the restart and marks w's workspace as
+// starting, so a Start, Stop or poll meanwhile waits on or leaves this resume.
+// A restart that can't be counted is logged and waits out another backoff.
+func (s *Supervisor) beginResume(ctx context.Context, w *watchedRunner) (resumeJob, bool) {
+	restarts, err := s.countRestart(w)
+	if err != nil {
+		s.log.WarnContext(ctx, "resuming a runner", "session", w.session, "error", err)
+		w.deadSince = s.cfg.Now()
+		return resumeJob{}, false
+	}
+	call := &startCall{done: make(chan struct{})}
+	s.starting[w.workspace] = call
+	return resumeJob{w: w, call: call, restarts: restarts}, true
+}
+
+// finishResume spawns the runner without s.mu, then records the result under it.
+func (s *Supervisor) finishResume(ctx context.Context, job resumeJob) {
+	w := job.w
+	pid, warning, err := s.spawn(ctx, w.workspace, true)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lastConfigWarning = warning
+	delete(s.starting, w.workspace)
+	if err != nil {
+		s.log.WarnContext(ctx, "resuming a runner", "session", w.session, "error", err)
+		w.deadSince = s.cfg.Now()
+	} else {
+		w.pid, w.restarts, w.deadSince, w.state = pid, job.restarts, time.Time{}, stateWorking
+	}
+	job.call.pid, job.call.err = pid, err
+	close(job.call.done)
+}
+
+// resume starts w's runner again with --resume, counting the restart in
+// status.json before the start. The caller holds s.mu throughout, which only
+// Reconcile does, before the daemon listens; poll uses beginResume and
+// finishResume to spawn without the lock.
+func (s *Supervisor) resume(ctx context.Context, w *watchedRunner) error {
+	restarts, err := s.countRestart(w)
+	if err != nil {
+		return err
 	}
 	pid, warning, err := s.spawn(ctx, w.workspace, true)
 	s.lastConfigWarning = warning
 	if err != nil {
 		return err
 	}
-	w.pid, w.restarts, w.deadSince, w.state = pid, st.Restarts, time.Time{}, stateWorking
+	w.pid, w.restarts, w.deadSince, w.state = pid, restarts, time.Time{}, stateWorking
 	return nil
 }
 
@@ -389,6 +453,17 @@ func (s *Supervisor) track(id string, run *runner.Run, pid int, state string) *w
 	w := &watchedRunner{workspace: id, session: run.Session, run: *run, pid: pid, state: state}
 	s.runners[id] = w
 	return w
+}
+
+// awaitInFlight waits for a start or resume of workspace id to finish, so a
+// Stop acts on the runner it started and not on the one before it.
+func (s *Supervisor) awaitInFlight(ctx context.Context, id string) {
+	s.mu.Lock()
+	call := s.starting[id]
+	s.mu.Unlock()
+	if call != nil {
+		_, _ = awaitStart(ctx, call)
+	}
 }
 
 func (s *Supervisor) untrack(id string) {
@@ -535,6 +610,7 @@ func (s *Supervisor) Stop(ctx context.Context, id string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	s.awaitInFlight(ctx, id)
 	s.untrack(id)
 	state, pid, _ := files.State(s.cfg.Now(), run.CreatedAt, s.procs)
 	switch state {
