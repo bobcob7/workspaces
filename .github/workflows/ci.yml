@@ -22,6 +22,9 @@ jobs:
           go-version: 1.27.x
           check-latest: true
       - run: make test
+      # -race needs cgo and is slow on the macOS runners; Linux covers it.
+      - run: make test-race
+        if: runner.os == 'Linux'
       - run: make build
 
   # Each OS lints its own build-tagged files, such as internal/proc.
