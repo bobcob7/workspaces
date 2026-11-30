@@ -86,8 +86,10 @@ bad value is `config_invalid` (key), or `usage` (flag, variable).
 
 **The base directory** is what the overlay is seeded from:
 `$CLAUDE_CONFIG_DIR`, else `$HOME/.claude`. When `$CLAUDE_CONFIG_DIR` is
-itself an overlay (it holds the marker file `.ws-overlay`, whose one line
-is the base's absolute path), the base is the marker's path. The agent can
+itself an overlay (it holds the marker file `.ws-overlay`, whose first line
+is the base's absolute path, and a second line `implicit` says the user never
+set `$CLAUDE_CONFIG_DIR`, so ws removes it from the environment it runs as
+the base and the global config is `$HOME/.claude.json`), the base is the marker's path. The agent can
 write the marker, so a path that isn't absolute and cleaned is ignored and
 the directory counts as no overlay. So an agent's
 own `ws machine spawn` seeds its child from the user's directory, not from
