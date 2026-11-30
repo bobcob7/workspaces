@@ -46,14 +46,19 @@ type termFixture struct {
 
 func newTermFixture(t *testing.T) *termFixture {
 	t.Helper()
-	f := &termFixture{callFixture: newCallFixture(t), tick: make(chan time.Time, 8)}
-	f.hear(t, envproto.StatusOnline, envproto.Protocol)
+	f := &termFixture{tick: make(chan time.Time, 8)}
 	f.clock.Store(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).UnixNano())
-	f.c.now = func() time.Time { return time.Unix(0, f.clock.Load()).UTC() }
-	f.c.newTicker = func(d time.Duration) (<-chan time.Time, func()) {
-		f.tickEvery.Store(int64(d))
-		return f.tick, func() {}
-	}
+	// The clock and tickers are injected before Start; the sweep gets a
+	// ticker of its own that never fires, so it can't consume f.tick.
+	f.callFixture = newCallFixture(t,
+		withNow(func() time.Time { return time.Unix(0, f.clock.Load()).UTC() }),
+		withTickers(func(d time.Duration) (<-chan time.Time, func()) {
+			f.tickEvery.Store(int64(d))
+			return f.tick, func() {}
+		}, func(time.Duration) (<-chan time.Time, func()) {
+			return make(chan time.Time), func() {}
+		}))
+	f.hear(t, envproto.StatusOnline, envproto.Protocol)
 	require.NoError(t, f.agent.Subscribe(t.Context(), envproto.Topic(f.id, envproto.LeafReq), f.answer(t)))
 	_, err := f.b.Subscribe(t.Context(), envproto.Topic(f.id, envproto.LeafStream, "+", "in"), f.record(t))
 	require.NoError(t, err)
@@ -590,4 +595,29 @@ func TestController_OpenTerminal(t *testing.T) {
 		time.Sleep(termQuietWait)
 		assert.Empty(t, f.sentKinds(envproto.FramePing))
 	})
+}
+
+func TestController_SweepHasItsOwnTicker(t *testing.T) {
+	var mu sync.Mutex
+	var termReqs, sweepReqs []time.Duration
+	ticker := func(reqs *[]time.Duration) func(time.Duration) (<-chan time.Time, func()) {
+		return func(d time.Duration) (<-chan time.Time, func()) {
+			mu.Lock()
+			defer mu.Unlock()
+			*reqs = append(*reqs, d)
+			return make(chan time.Time), func() {}
+		}
+	}
+	store := newTestStore(t)
+	enrollAgent(t, store, "linux-server") // creates the CA, without which Start doesn't listen
+	startController(t, store, envtest.NewBroker(), withTickers(ticker(&termReqs), ticker(&sweepReqs)))
+	require.Eventually(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(sweepReqs) == 1
+	}, termWait, 5*time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Equal(t, []time.Duration{sweepInterval}, sweepReqs)
+	assert.Empty(t, termReqs, "the sweep must not take the terminals' ticker")
 }
