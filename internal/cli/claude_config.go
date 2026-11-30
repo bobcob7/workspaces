@@ -111,7 +111,7 @@ func (a *App) claudeStart(ctx context.Context, ws *workspace.Workspace, mode str
 // environment, or the reason Claude Code isn't signed in there.
 func (a *App) overlayStart(ctx context.Context, dir string) ([]string, error) {
 	globalConfig := claude.GlobalConfigFile(claude.BaseEnviron(a.environ))
-	if err := claude.SeedOverlay(dir, claude.BaseConfigDir(a.environ), globalConfig, a.paths.Workspaces); err != nil {
+	if err := claude.SeedOverlay(dir, claude.BaseConfigDir(a.environ), claude.BaseImplicit(a.environ), globalConfig, a.paths.Workspaces); err != nil {
 		return nil, err
 	}
 	extra := append(a.startSecrets(), "WS_CONFIG_DIR="+a.paths.Root)
