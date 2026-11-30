@@ -222,6 +222,47 @@ func TestPool_Routing(t *testing.T) {
 		}
 		assert.Equal(t, 3, agents)
 	})
+	t.Run("an unknown id errors, and nothing reaches the base, when an overlay's listing fails", func(t *testing.T) {
+		t.Parallel()
+		f := newPoolFixture(t, map[string]string{
+			"base": `[{"id":"b1","kind":"background"}]`,
+			"a":    "",
+			"b":    `[{"id":"b2","kind":"background"}]`,
+		})
+		for name, call := range map[string]func() error{
+			"stop":    func() error { return f.pool.Stop(t.Context(), "a1") },
+			"remove":  func() error { return f.pool.Remove(t.Context(), "a1") },
+			"respawn": func() error { return f.pool.Respawn(t.Context(), "a1") },
+			"attach":  func() error { return f.pool.Attach(t.Context(), "a1") },
+			"send":    func() error { return f.pool.Send(t.Context(), &Session{ID: "a1"}, "hi") },
+			"logs": func() error {
+				_, err := f.pool.Logs(t.Context(), "a1")
+				return err
+			},
+		} {
+			require.ErrorIs(t, call(), ErrRouteUnknown, name)
+		}
+		for _, c := range f.calls(t) {
+			assert.True(t, strings.HasSuffix(c, " agents --json --all"), "only listings ran, got %q", c)
+		}
+	})
+	t.Run("an id the listings route still works when another overlay's listing fails", func(t *testing.T) {
+		t.Parallel()
+		f := newPoolFixture(t, map[string]string{
+			"base": `[{"id":"b1","kind":"background"}]`,
+			"a":    "",
+			"b":    `[{"id":"b2","kind":"background"}]`,
+		})
+		require.NoError(t, f.pool.Stop(t.Context(), "b2"))
+		require.NoError(t, f.pool.Stop(t.Context(), "b1"))
+		calls := f.calls(t)
+		assert.Equal(t, []string{f.overlayB.ConfigDir + " stop b2", f.base + " stop b1"}, calls[len(calls)-2:])
+	})
+	t.Run("an unknown id errors when the base's listing fails", func(t *testing.T) {
+		t.Parallel()
+		f := newPoolFixture(t, map[string]string{"base": "", "a": `[]`, "b": `[]`})
+		require.ErrorIs(t, f.pool.Stop(t.Context(), "zz99"), ErrRouteUnknown)
+	})
 	t.Run("a route to an overlay that is gone is dropped and the call goes to the base", func(t *testing.T) {
 		t.Parallel()
 		f := newPoolFixture(t, listings)
