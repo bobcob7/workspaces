@@ -4,8 +4,9 @@ package cli
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -194,7 +195,7 @@ func (f *fakeRunnerProcesses) StartTime(pid int) (time.Time, error) {
 	if f.alive[pid] {
 		return fakeStartedAt, nil
 	}
-	return time.Time{}, errors.New("no such process")
+	return time.Time{}, fmt.Errorf("reading process %d: %w", pid, fs.ErrNotExist)
 }
 
 // newTestSupervisor is the daemon's supervisor over the fake processes, for
