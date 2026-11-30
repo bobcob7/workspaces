@@ -383,6 +383,12 @@ func (p *Pool) DaemonStatus(ctx context.Context) (DaemonStatus, error) {
 	return p.base.DaemonStatus(ctx)
 }
 
+// DaemonStatusIn reports the background service of config directory dir:
+// an overlay's own, or the base's when dir is "".
+func (p *Pool) DaemonStatusIn(ctx context.Context, dir string) (DaemonStatus, error) {
+	return p.client(dir).DaemonStatus(ctx)
+}
+
 // JobExists reports whether the base has session id's directory.
 func (p *Pool) JobExists(id string) (bool, error) {
 	return p.base.JobExists(id)
