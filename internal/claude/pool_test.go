@@ -298,8 +298,8 @@ func TestPool_Trust(t *testing.T) {
 	}
 	workspace := filepath.Join(f.overlayA.WorkspaceDir, "repo")
 	parentA := f.overlayA.WorkspaceDir
-	seed(f.overlayA.ConfigDir, parentA)
 	require.NoError(t, os.MkdirAll(workspace, 0o700))
+	seed(f.overlayA.ConfigDir, parentA)
 	t.Run("a directory under an overlay's workspace writes that overlay's config", func(t *testing.T) {
 		require.NoError(t, f.pool.Trust(t.Context(), workspace, parentA, record))
 		data, err := os.ReadFile(filepath.Join(f.overlayA.ConfigDir, ".claude.json"))
