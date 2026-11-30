@@ -593,6 +593,34 @@ func TestSupervisor_Warnings(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []string{"config.toml: bad table"}, sup.Warnings())
 	})
+	t.Run("a start races Warnings without a data race", func(t *testing.T) {
+		f := newSessionFixture(t)
+		sup := f.supervisor(f.starter(), func(c *SupervisorConfig) {
+			c.LoadConfig = func() (config.Config, error) { return config.Config{}, errors.New("bad table") }
+		})
+		stop := make(chan struct{})
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					sup.Warnings()
+				}
+			}
+		}()
+		for range 20 {
+			_, err := sup.Start(t.Context(), "ws-1", false)
+			require.NoError(t, err)
+			_, err = sup.Stop(t.Context(), "ws-1")
+			require.NoError(t, err)
+		}
+		close(stop)
+		<-done
+		assert.Equal(t, []string{"config.toml: bad table"}, sup.Warnings())
+	})
 }
 
 func TestSupervisor_readStatusOrNew(t *testing.T) {
