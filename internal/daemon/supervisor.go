@@ -307,7 +307,8 @@ func (s *Supervisor) resume(ctx context.Context, w *watchedRunner) error {
 	if err = files.WriteStatus(&st); err != nil {
 		return fmt.Errorf("counting the restart: %w", err)
 	}
-	pid, err := s.spawn(ctx, w.workspace, true)
+	pid, warning, err := s.spawn(ctx, w.workspace, true)
+	s.lastConfigWarning = warning
 	if err != nil {
 		return err
 	}
@@ -344,9 +345,10 @@ func (s *Supervisor) Start(ctx context.Context, id string, resume bool) (int, er
 	call := &startCall{done: make(chan struct{})}
 	s.starting[id] = call
 	s.mu.Unlock()
-	pid, err := s.spawn(ctx, id, resume)
+	pid, warning, err := s.spawn(ctx, id, resume)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.lastConfigWarning = warning
 	delete(s.starting, id)
 	if err == nil {
 		s.track(id, &run, pid, stateWorking)
@@ -379,28 +381,30 @@ func (s *Supervisor) untrack(id string) {
 }
 
 // spawn starts workspace id's runner process and waits for it to write
-// status.json under its pid. A runner that doesn't is runner_failed.
-func (s *Supervisor) spawn(ctx context.Context, id string, resume bool) (int, error) {
+// status.json under its pid. A runner that doesn't is runner_failed. It also
+// returns the config warning the start met, for the caller to record under
+// s.mu: spawn itself doesn't touch the supervisor's state.
+func (s *Supervisor) spawn(ctx context.Context, id string, resume bool) (pid int, warning string, err error) {
 	files := s.files(id)
-	env, err := s.runnerEnv(id)
+	env, warning, err := s.runnerEnv(id)
 	if err != nil {
-		return 0, runnerFailed(files, err)
+		return 0, warning, runnerFailed(files, err)
 	}
 	if err = files.ClearStop(); err != nil {
-		return 0, runnerFailed(files, err)
+		return 0, warning, runnerFailed(files, err)
 	}
-	pid, err := s.starter.Start(s.cfg.Exe, runnerArgs(id, resume), files.Dir, files.Log(), env)
+	pid, err = s.starter.Start(s.cfg.Exe, runnerArgs(id, resume), files.Dir, files.Log(), env)
 	if err != nil {
-		return 0, runnerFailed(files, err)
+		return 0, warning, runnerFailed(files, err)
 	}
 	if err := s.awaitStatus(ctx, files, pid); err != nil {
 		_ = s.starter.Signal(pid, syscall.SIGTERM)
 		if ctx.Err() != nil {
-			return 0, fmt.Errorf("waiting for runner %s to start: %w", id, ctx.Err())
+			return 0, warning, fmt.Errorf("waiting for runner %s to start: %w", id, ctx.Err())
 		}
-		return 0, runnerFailed(files, err)
+		return 0, warning, runnerFailed(files, err)
 	}
-	return pid, nil
+	return pid, warning, nil
 }
 
 func runnerArgs(id string, resume bool) []string {
@@ -412,29 +416,29 @@ func runnerArgs(id string, resume bool) []string {
 }
 
 // runnerEnv is workspace id's runner environment, built as RunnerEnv documents
-// from the daemon's own, the config's [runner.env] and secrets.env.
-func (s *Supervisor) runnerEnv(id string) ([]string, error) {
+// from the daemon's own, the config's [runner.env] and secrets.env. The warning
+// is the config problem the start met, "" when there was none.
+func (s *Supervisor) runnerEnv(id string) (env []string, warning string, err error) {
 	secrets, _, err := config.ReadSecrets(s.cfg.ConfigDir)
 	if err != nil {
-		return nil, fmt.Errorf("reading secrets.env: %w", err)
+		return nil, "", fmt.Errorf("reading secrets.env: %w", err)
 	}
-	return RunnerEnv(s.cfg.BaseEnv, s.runnerConfig(), secrets, id, s.cfg.ConfigDir), nil
+	cfg, warning := s.runnerConfig()
+	return RunnerEnv(s.cfg.BaseEnv, cfg, secrets, id, s.cfg.ConfigDir), warning, nil
 }
 
-// runnerConfig re-reads config.toml for a start. One it can't use is kept as
-// a warning, and the runner starts without its [runner.env].
-func (s *Supervisor) runnerConfig() config.Runner {
+// runnerConfig re-reads config.toml for a start. One it can't use comes back
+// as a warning, and the runner starts without its [runner.env].
+func (s *Supervisor) runnerConfig() (config.Runner, string) {
 	cfg, err := s.cfg.LoadConfig()
 	if err == nil {
 		err = cfg.RunnerError()
 	}
-	s.lastConfigWarning = ""
 	if err != nil {
-		s.lastConfigWarning = fmt.Sprintf("config.toml: %v", err)
 		s.log.Warn("config.toml can't be used for a runner", "error", err)
-		return config.Runner{}
+		return config.Runner{}, fmt.Sprintf("config.toml: %v", err)
 	}
-	return cfg.Runner
+	return cfg.Runner, ""
 }
 
 // awaitStatus waits up to StartWait, or until ctx ends, for pid to write
