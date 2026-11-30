@@ -183,7 +183,7 @@ func New(version string, stdin io.Reader, stdout, stderr io.Writer, configs conf
 		notify:         signal.Notify,
 		stopNotify:     signal.Stop,
 	}
-	a.claude = claude.NewPool(claude.New(log, "claude", claude.BaseEnviron(environ)), a.claudeOverlays)
+	a.claude = claude.NewPool(claude.New(log, "claude", claude.BaseEnviron(environ)), a.claudeOverlays, a.overlayEnv)
 	a.dialDaemon = a.dialDaemonClient
 	a.dialEnvironments = a.dialEnvironmentCaller
 	a.presence = a.environmentPresence

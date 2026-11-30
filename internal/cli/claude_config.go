@@ -114,7 +114,7 @@ func (a *App) overlayStart(ctx context.Context, dir string) ([]string, error) {
 	if err := claude.SeedOverlay(dir, claude.BaseConfigDir(a.environ), claude.BaseImplicit(a.environ), globalConfig, a.paths.Workspaces); err != nil {
 		return nil, err
 	}
-	extra := append(a.startSecrets(), "WS_CONFIG_DIR="+a.paths.Root)
+	extra := a.overlayEnv(dir)
 	signedIn, reason, err := a.claude.SignedIn(ctx, dir, extra)
 	if err != nil {
 		return nil, err
@@ -123,6 +123,14 @@ func (a *App) overlayStart(ctx context.Context, dir string) ([]string, error) {
 		return nil, errors.New(reason)
 	}
 	return extra, nil
+}
+
+// overlayEnv is the environment besides CLAUDE_CONFIG_DIR that claude runs
+// with for the overlay dir: the start secrets and WS_CONFIG_DIR. The pool
+// uses it for every call, so an overlay's daemon that Respawn or Send starts
+// again has the sign-in token too (ADR 0085).
+func (a *App) overlayEnv(string) []string {
+	return append(a.startSecrets(), "WS_CONFIG_DIR="+a.paths.Root)
 }
 
 // startSecrets are the sign-in token and API key from secrets.env that the
