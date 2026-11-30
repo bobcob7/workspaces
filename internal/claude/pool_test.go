@@ -96,7 +96,7 @@ func newPoolFixture(t *testing.T, listings map[string]string) *poolFixture {
 	}
 	f.pool = NewPool(base, func() ([]Overlay, error) {
 		return []Overlay{f.overlayB, f.overlayA}, nil
-	})
+	}, nil)
 	return f
 }
 
@@ -154,7 +154,7 @@ func TestPool_Agents(t *testing.T) {
 	t.Run("returns an error when the overlays can't be listed", func(t *testing.T) {
 		t.Parallel()
 		f := newPoolFixture(t, map[string]string{"base": `[]`})
-		broken := NewPool(f.pool.base, func() ([]Overlay, error) { return nil, errors.New("no state") })
+		broken := NewPool(f.pool.base, func() ([]Overlay, error) { return nil, errors.New("no state") }, nil)
 		_, err := broken.Agents(t.Context(), ListOptions{})
 		require.ErrorContains(t, err, "no state")
 	})
@@ -340,12 +340,40 @@ esac`
 		c := New(discardLogger(), fakeClaude(t, body), []string{"LOG=" + logFile, "CLAUDE_CONFIG_DIR=" + base})
 		pool := NewPool(c, func() ([]Overlay, error) {
 			return []Overlay{{ConfigDir: b}, {ConfigDir: a}}, nil
-		})
+		}, nil)
 		err := pool.StopDaemon(t.Context())
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "stop-failed-"+base)
 		data, readErr := os.ReadFile(logFile)
 		require.NoError(t, readErr)
 		assert.Equal(t, 3, strings.Count(string(data), " daemon stop --any --keep-workers\n"))
+	})
+}
+
+func TestPool_extraEnv(t *testing.T) {
+	t.Parallel()
+	t.Run("an overlay's client runs claude with the extra environment, the base's does not", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		logFile := filepath.Join(root, "log")
+		base := filepath.Join(root, "base")
+		overlay := filepath.Join(root, "a")
+		body := `echo "$CLAUDE_CONFIG_DIR token=$WS_TEST_TOKEN $*" >> "$LOG"`
+		c := New(discardLogger(), fakeClaude(t, body), []string{"LOG=" + logFile, "CLAUDE_CONFIG_DIR=" + base})
+		var asked []string
+		pool := NewPool(c, func() ([]Overlay, error) {
+			return []Overlay{{ConfigDir: overlay}}, nil
+		}, func(dir string) []string {
+			asked = append(asked, dir)
+			return []string{"WS_TEST_TOKEN=secret"}
+		})
+		require.NoError(t, pool.client(overlay).StopDaemon(t.Context()))
+		require.NoError(t, pool.client("").StopDaemon(t.Context()))
+		require.NoError(t, pool.client(overlay).StopDaemon(t.Context()))
+		data, err := os.ReadFile(logFile)
+		require.NoError(t, err)
+		assert.Equal(t, 2, strings.Count(string(data), overlay+" token=secret daemon stop"), string(data))
+		assert.Equal(t, 1, strings.Count(string(data), base+" token= daemon stop"), string(data))
+		assert.Equal(t, []string{overlay}, asked, "asked once per overlay, not for the base")
 	})
 }

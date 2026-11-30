@@ -26,6 +26,9 @@ const maxAgentLists = 8
 type Pool struct {
 	base     *Client
 	overlays func() ([]Overlay, error)
+	// extraEnv is the environment, besides CLAUDE_CONFIG_DIR, that the
+	// Client for a config directory runs claude with; it may be nil.
+	extraEnv func(configDir string) []string
 	mu       sync.Mutex
 	// clients is the overlay Client for each config directory, made once.
 	clients map[string]*Client
@@ -35,9 +38,12 @@ type Pool struct {
 }
 
 // NewPool returns a Pool that routes to base and to the overlays overlays
-// lists.
-func NewPool(base *Client, overlays func() ([]Overlay, error)) *Pool {
-	return &Pool{base: base, overlays: overlays, clients: map[string]*Client{}, routes: map[string]string{}}
+// lists. extraEnv, when not nil, gives the environment each overlay's
+// Client runs claude with besides CLAUDE_CONFIG_DIR, such as the sign-in
+// token the overlay's daemon needs; Start's own environment is not enough,
+// as Respawn, Send and the rest can start that daemon again (ADR 0085).
+func NewPool(base *Client, overlays func() ([]Overlay, error), extraEnv func(configDir string) []string) *Pool {
+	return &Pool{base: base, overlays: overlays, extraEnv: extraEnv, clients: map[string]*Client{}, routes: map[string]string{}}
 }
 
 // client is the Client for config directory dir, or the base when dir is "".
@@ -49,7 +55,11 @@ func (p *Pool) client(dir string) *Client {
 	defer p.mu.Unlock()
 	c, ok := p.clients[dir]
 	if !ok {
-		c = p.base.WithConfigDir(dir, nil)
+		var extra []string
+		if p.extraEnv != nil {
+			extra = p.extraEnv(dir)
+		}
+		c = p.base.WithConfigDir(dir, extra)
 		p.clients[dir] = c
 	}
 	return c
