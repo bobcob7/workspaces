@@ -302,7 +302,7 @@ func TestScenarios(t *testing.T) {
 		{"daemon-start-resumes", testDaemonStartResumes},
 		{"runner-stop", testRunnerStop},
 		{"loop-runner", testLoopRunner},
-		{"claude-default-untouched", testClaudeDefaultUntouched},
+		{"claude-default-runner", testClaudeDefaultRunner},
 		{"endpoint-only-check", testEndpointOnlyCheck},
 	}
 	for _, s := range scenarios {
@@ -641,7 +641,12 @@ func socketFiles(t *testing.T, env *testEnv) []string {
 	return socks
 }
 
-func testClaudeDefaultUntouched(t *testing.T) {
+// testClaudeDefaultRunner checks that the runner machinery stays out of the
+// default Claude path (ADR 0071): the arguments, the absence of a daemon and
+// of runner errors. It doesn't claim Claude is untouched: since ADR 0085 the
+// default config_dir mode (auto) runs `claude auth status` before each start,
+// and the golden records those calls.
+func testClaudeDefaultRunner(t *testing.T) {
 	golden, err := os.ReadFile(testdata(t, "claude-args.golden"))
 	require.NoError(t, err)
 	variants := map[string]string{

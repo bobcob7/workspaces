@@ -11,7 +11,9 @@
 # removed on exit. Run it twice and `cmp` the results to check it is stable.
 # The golden must be captured from a build before any model-runner change
 # lands (ADR 0071). T22 of docs/design/ollama-agent/tasks.md replaces this
-# script's use with a Go test (the claude-default-untouched scenario).
+# script's use with a Go test (the claude-default-runner scenario).
+# Since ADR 0085 the golden includes the `claude auth status` call that the
+# default `auto` config mode makes before each start.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

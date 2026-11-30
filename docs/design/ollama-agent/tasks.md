@@ -78,7 +78,7 @@ disagree, reference.md wins. Don't read whole packages.
   `[runner]`, `[endpoints]`, `[models]` or `secrets.env`, or depend on an
   endpoint being up. Every task that touches a start path (T4, T19, T20,
   T21) has an acceptance item proving it, and T22's
-  `claude-default-untouched` scenario checks it end to end. There is no
+  `claude-default-runner` scenario checks it end to end. There is no
   automatic fallback between runners: a failed `ws` start fails with its
   code.
 - Go 1.27. Follow the code in the package you edit. Errors are wrapped
@@ -2812,7 +2812,7 @@ docs/design/ollama-agent/fake-mcp/*.yaml e2e/runner/testdata/`).
   runs `ws loop add … --runner ws --model qwen9b --show` and `ws loop run`,
   waits for the run's `status.json` to have `exit`, and reads the loop's
   history and `runner/report.md`.
-- `claude-default-untouched` (the Claude path regression, ADR 0071): its
+- `claude-default-runner` (the Claude path regression, ADR 0071): its
   own `newEnv` variant with no `[runner]`, `[endpoints]` or `[models]`
   and `WS_DAEMON_AUTOSTART=0`, then the same with an invalid
   `[models.qwen9b]`. It runs `ws machine spawn -- "x"`, `ws machine spawn

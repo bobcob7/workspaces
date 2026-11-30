@@ -80,7 +80,7 @@ keep each later change pointed the same way?
 
 1. **Nothing breaks**: rule 1 and its regression check
    ([0067](0067-runner-tests-use-vendored-fakes.md),
-   `claude-default-untouched`) keep the Claude path byte-for-byte as it is.
+   `claude-default-runner`) keep the Claude path byte-for-byte as it is.
 2. **Measured**: rule 4 and the roadmap's exit criteria gate every widening.
 3. **Checkable**: the four design rules are review checklist items (below).
 
@@ -130,7 +130,7 @@ rows marked `later` can pile up; the roadmap's phase 2 revisits them.
 - Harder: every new feature needs a runner row in the parity matrix.
 - How we'll know, as review checklist items for any change to `ws`:
   - Does a default (Claude) start now touch the daemon, the runner's
-    tables or an endpoint? It mustn't; `claude-default-untouched` passes.
+    tables or an endpoint? It mustn't; `claude-default-runner` passes.
   - Does any code outside `internal/llm/<provider>` know a wire protocol?
   - Does a new feature lack a parity row?
   - Does a new JSON field, config key or record name say `claude` for
