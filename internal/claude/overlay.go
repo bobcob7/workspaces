@@ -11,8 +11,14 @@ import (
 	"strings"
 )
 
-// OverlayMarker is the file that marks an overlay; its one line is the base's absolute path.
+// OverlayMarker is the file that marks an overlay; its first line is the
+// base's absolute path. A second line, implicitBase, says the base was
+// Claude Code's default and not set by $CLAUDE_CONFIG_DIR.
 const OverlayMarker = ".ws-overlay"
+
+// implicitBase is the marker's second line when the user never set
+// $CLAUDE_CONFIG_DIR, so the base's global config is $HOME/.claude.json.
+const implicitBase = "implicit"
 
 // overlayKeys are the top-level .claude.json keys an overlay keeps (ADR 0085).
 func overlayKeys() []string {
@@ -39,7 +45,7 @@ func overlayDirs() []string {
 // $HOME/.claude, else "".
 func BaseConfigDir(environ []string) string {
 	dir := lookup(environ, "CLAUDE_CONFIG_DIR")
-	if base, ok := overlayBase(dir); ok {
+	if base, _, ok := overlayBase(dir); ok {
 		return base
 	}
 	if dir != "" {
@@ -51,12 +57,29 @@ func BaseConfigDir(environ []string) string {
 	return ""
 }
 
-// BaseEnviron is environ with CLAUDE_CONFIG_DIR set to BaseConfigDir when
-// $CLAUDE_CONFIG_DIR is an overlay; otherwise environ unchanged (same slice contents).
+// BaseImplicit reports whether the user never set CLAUDE_CONFIG_DIR: it is
+// unset, or an overlay's marker says its base was the default.
+func BaseImplicit(environ []string) bool {
+	dir := lookup(environ, "CLAUDE_CONFIG_DIR")
+	if _, implicit, ok := overlayBase(dir); ok {
+		return implicit
+	}
+	return dir == ""
+}
+
+// BaseEnviron is environ as the user's own would be when $CLAUDE_CONFIG_DIR
+// is an overlay: CLAUDE_CONFIG_DIR set to the marker's base, or removed when
+// the user never set it (so the global config is $HOME/.claude.json).
+// Otherwise environ is unchanged (same slice contents).
 func BaseEnviron(environ []string) []string {
-	base, ok := overlayBase(lookup(environ, "CLAUDE_CONFIG_DIR"))
+	base, implicit, ok := overlayBase(lookup(environ, "CLAUDE_CONFIG_DIR"))
 	if !ok {
 		return environ
+	}
+	if implicit {
+		return slices.DeleteFunc(slices.Clone(environ), func(kv string) bool {
+			return strings.HasPrefix(kv, "CLAUDE_CONFIG_DIR=")
+		})
 	}
 	return append(slices.Clone(environ), "CLAUDE_CONFIG_DIR="+base)
 }
@@ -69,17 +92,22 @@ func GlobalConfigFile(environ []string) string {
 
 // SeedOverlay makes dir (0700) an overlay of base for a workspace under
 // workspacesRoot, as ADR 0085's table says, with a cut-down copy of
-// globalConfig (the base's .claude.json). It never writes under base,
+// globalConfig (the base's .claude.json). implicit records that the base is
+// Claude Code's default, not set by the user (see BaseImplicit). It never writes under base,
 // except to create empty projects/ and jobs/. An existing dir is removed
 // and made again.
-func SeedOverlay(dir, base, globalConfig, workspacesRoot string) error {
+func SeedOverlay(dir, base string, implicit bool, globalConfig, workspacesRoot string) error {
 	if err := os.RemoveAll(dir); err != nil {
 		return fmt.Errorf("clearing %s: %w", dir, err)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("making %s: %w", dir, err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, OverlayMarker), []byte(base+"\n"), 0o600); err != nil {
+	marker := base + "\n"
+	if implicit {
+		marker += implicitBase + "\n"
+	}
+	if err := os.WriteFile(filepath.Join(dir, OverlayMarker), []byte(marker), 0o600); err != nil {
 		return fmt.Errorf("marking %s: %w", dir, err)
 	}
 	if err := copyBaseFiles(dir, base); err != nil {
@@ -91,23 +119,24 @@ func SeedOverlay(dir, base, globalConfig, workspacesRoot string) error {
 	return seedGlobalConfig(dir, globalConfig, workspacesRoot)
 }
 
-// overlayBase is the base directory that dir's marker names, and whether dir
-// is an overlay. A marker whose path isn't absolute and cleaned is ignored,
+// overlayBase is the base directory that dir's marker names, whether the
+// marker says the base is implicit, and whether dir is an overlay. A marker whose path isn't absolute and cleaned is ignored,
 // as the agent can edit the marker.
-func overlayBase(dir string) (string, bool) {
+func overlayBase(dir string) (base string, implicit, ok bool) {
 	if dir == "" {
-		return "", false
+		return "", false, false
 	}
 	data, err := os.ReadFile(filepath.Join(dir, OverlayMarker))
 	if err != nil {
-		return "", false
+		return "", false, false
 	}
-	line, _, _ := strings.Cut(string(data), "\n")
-	base := strings.TrimSpace(line)
+	line, rest, _ := strings.Cut(string(data), "\n")
+	base = strings.TrimSpace(line)
 	if !filepath.IsAbs(base) || filepath.Clean(base) != base {
-		return "", false
+		return "", false, false
 	}
-	return base, true
+	second, _, _ := strings.Cut(rest, "\n")
+	return base, strings.TrimSpace(second) == implicitBase, true
 }
 
 // copyBaseFiles copies overlayCopies that base has into dir.
