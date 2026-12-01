@@ -254,6 +254,7 @@ For agents:
   - `ws llm machine wiki links`: list the links out of a page, and the links into it
   - `ws llm machine wiki graph`: show the pages and the links between them
   - `ws llm machine wiki check`: report broken and unresolved links, orphans and provisional ids
+  - `ws llm machine wiki import-outline`: import an Outline Markdown export (a `.zip` or a directory) as pages
 - `ws llm review`: structured reviews: getting your work reviewed, and the reviewer's commands:
   - `ws llm review start`: start a review of a pull request or commit
   - `ws llm review wait`: wait for a review, then print its report

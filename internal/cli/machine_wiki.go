@@ -85,6 +85,7 @@ func (a *App) newMachineWikiCmd() *cobra.Command {
 		a.newMachineWikiLinksCmd(),
 		a.newMachineWikiGraphCmd(),
 		a.newMachineWikiCheckCmd(),
+		a.newMachineWikiImportOutlineCmd(),
 	)
 	return cmd
 }

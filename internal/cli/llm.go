@@ -161,6 +161,7 @@ func wikiGuideTopics() []string {
 		"machine wiki links",
 		"machine wiki graph",
 		"machine wiki check",
+		"machine wiki import-outline",
 	}
 }
 
