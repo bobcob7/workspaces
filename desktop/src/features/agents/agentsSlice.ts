@@ -1,3 +1,4 @@
+import { createRefreshQueue } from "../../refetch";
 import { createSlice, isAnyOf, type PayloadAction } from "@reduxjs/toolkit";
 import {
   toAppError,
@@ -9,6 +10,7 @@ import {
   type Opened,
   type OpenWith,
 } from "../../api";
+import type { RootState } from "../../store";
 import { createAppThunk } from "../../thunk";
 import { closeTerminal } from "../terminals/terminalsSlice";
 import { agentFocused, dialogClosed, noticeShown, sectionChosen, selected } from "../ui/uiSlice";
@@ -69,17 +71,14 @@ const retainListed = (
   return Object.fromEntries(Object.entries(expanded).filter(([key]) => listed.has(key)));
 };
 
+const queue = createRefreshQueue<RootState>("agents", (state) => state.agents.refreshQueued);
+
 export const fetchEntries = createAppThunk<Listing, void>(
   "agents/fetch",
   async (_arg, { extra, getState, dispatch, rejectWithValue }) => {
     try {
-      let listing = await extra.api.listEntries();
-      // A change made while this fetch ran may be missing from it: fetch once more.
-      while (getState().agents.refreshQueued) {
-        dispatch(refreshStarted());
-        listing = await extra.api.listEntries();
-      }
-      return listing;
+      // A change made while this fetch ran may be missing from it: fetch again (bounded, see fetchWithFollowUps).
+      return await queue.run(() => extra.api.listEntries(), { getState, dispatch }, () => void dispatch(fetchEntries()));
     } catch (err: unknown) {
       return rejectWithValue(toAppError(err));
     }
@@ -238,10 +237,6 @@ const agentsSlice = createSlice({
   name: "agents",
   initialState,
   reducers: {
-    /** The queued fetch is starting. */
-    refreshStarted: (state) => {
-      state.refreshQueued = false;
-    },
     createErrorCleared: (state) => {
       state.createError = null;
     },
@@ -274,7 +269,6 @@ const agentsSlice = createSlice({
     builder
       .addCase(fetchEntries.pending, (state) => {
         state.loading = true;
-        state.refreshQueued = false;
       })
       .addCase(fetchEntries.fulfilled, (state, action): AgentsState => ({
         ...state,
@@ -287,7 +281,6 @@ const agentsSlice = createSlice({
       }))
       .addCase(fetchEntries.rejected, (state, action) => {
         if (action.meta.condition === true) {
-          state.refreshQueued = true;
           return;
         }
         state.loading = false;
@@ -330,6 +323,7 @@ const agentsSlice = createSlice({
         const opened = Object.fromEntries(ancestorKeys(state.entries, action.payload).map((key) => [key, true]));
         state.expanded = { ...state.expanded, ...opened };
       });
+    queue.addCases(builder, fetchEntries);
   },
 });
 
@@ -341,7 +335,6 @@ export const {
   queryChanged,
   statusFilterChanged,
   filtersCleared,
-  refreshStarted,
-} =
-  agentsSlice.actions;
+} = agentsSlice.actions;
+export const { refreshStarted } = queue;
 export const agentsReducer = agentsSlice.reducer;

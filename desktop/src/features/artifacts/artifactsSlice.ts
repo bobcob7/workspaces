@@ -1,5 +1,7 @@
+import { createRefreshQueue } from "../../refetch";
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { toAppError, type AppError, type Artifact, type ArtifactSummary } from "../../api";
+import type { RootState } from "../../store";
 import { createAppThunk } from "../../thunk";
 import { noticeShown } from "../ui/uiSlice";
 import { failureMessage, uploadFiles } from "./upload";
@@ -57,17 +59,14 @@ const settledUploads = (uploads: ArtifactsState["uploads"], names: readonly stri
     return index === -1 ? left : [...left.slice(0, index), ...left.slice(index + 1)];
   }, uploads);
 
+const queue = createRefreshQueue<RootState>("artifacts", (state) => state.artifacts.refreshQueued);
+
 export const loadArtifacts = createAppThunk<readonly ArtifactSummary[], void>(
   "artifacts/load",
   async (_, { extra, getState, dispatch, rejectWithValue }) => {
     try {
-      let items = await extra.api.artifactList(null, null);
-      // A change made while this load ran may be missing from it: load once more.
-      while (getState().artifacts.refreshQueued) {
-        dispatch(refreshStarted());
-        items = await extra.api.artifactList(null, null);
-      }
-      return items;
+      // A change made while this load ran may be missing from it: load again (bounded, see fetchWithFollowUps).
+      return await queue.run(() => extra.api.artifactList(null, null), { getState, dispatch }, () => void dispatch(loadArtifacts()));
     } catch (err: unknown) {
       return rejectWithValue(toAppError(err));
     }
@@ -113,10 +112,6 @@ const artifactsSlice = createSlice({
   name: "artifacts",
   initialState,
   reducers: {
-    /** The queued load is starting. */
-    refreshStarted: (state) => {
-      state.refreshQueued = false;
-    },
     artifactFilterChosen: (state, action: PayloadAction<ArtifactFilter>) => {
       state.filter = action.payload;
     },
@@ -139,7 +134,6 @@ const artifactsSlice = createSlice({
       .addCase(loadArtifacts.pending, (state) => {
         state.loading = true;
         state.loadStartedAt = Date.now();
-        state.refreshQueued = false;
         state.error = null;
       })
       .addCase(loadArtifacts.fulfilled, (state, action) => {
@@ -149,7 +143,6 @@ const artifactsSlice = createSlice({
       })
       .addCase(loadArtifacts.rejected, (state, action) => {
         if (action.meta.condition === true) {
-          state.refreshQueued = true;
           return;
         }
         state.loading = false;
@@ -169,8 +162,10 @@ const artifactsSlice = createSlice({
         state.items = state.items.filter((item) => item.id !== action.payload);
         state.selected = state.selected === action.payload ? null : state.selected;
       });
+    queue.addCases(builder, loadArtifacts);
   },
 });
 
-export const { artifactFilterChosen, artifactSearchChanged, artifactSelected, artifactLinkOpened, refreshStarted } = artifactsSlice.actions;
+export const { artifactFilterChosen, artifactSearchChanged, artifactSelected, artifactLinkOpened } = artifactsSlice.actions;
+export const { refreshStarted } = queue;
 export const artifactsReducer = artifactsSlice.reducer;
