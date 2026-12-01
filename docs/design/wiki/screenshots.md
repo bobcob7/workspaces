@@ -43,7 +43,7 @@ Method: `getBoundingClientRect` and `getComputedStyle` in the browser for every 
 5. **Editor preview on phone shows `[[runbooks/rollback]]` as literal text** while the page view renders it as a link ("Rollback"). The preview has no `outgoing` links, so wikilinks are not resolved there.
 6. Cosmetic: in Check and Backlinks the page-name link buttons are centred in different widths, so the left edges of the rows are ragged (see `wiki-check-phone.png`, `wiki-backlinks-phone.png`). Search snippets show raw Markdown (`[[...]]`, fences).
 7. Desktop only: the page header's tags are larger pills than the scope chip (visual size mismatch in `wiki-page-desktop.png`); the mock page "Attach" button in the agent view overlaps the bottom edge at 1280x800 (not wiki code).
-8. `pageerror` seen once on load: `Cannot read properties of undefined (reading 'unregisterListener')` (the mock's `plugin:event|unlisten` path); no effect on the views.
+8. `pageerror` seen once on load: `Cannot read properties of undefined (reading 'unregisterListener')` (cause not investigated); no visible effect on the views.
 
 ## Reproduce
 
