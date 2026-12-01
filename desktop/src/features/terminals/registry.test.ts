@@ -90,3 +90,53 @@ describe("clipboardKeyHandler", () => {
     expect(handle(keydown({ key: "c", ctrlKey: true }))).toBe(true);
   });
 });
+
+describe("TerminalRegistry open in flight", () => {
+  const spec = { kind: "shell", name: "sh", specs: [] } as const;
+
+  const pendingOpens = (): {
+    registry: TerminalRegistry;
+    resolveOpen: (index: number, id: number) => Promise<void>;
+    terminalClose: ReturnType<typeof vi.fn>;
+  } => {
+    const resolvers: Array<(id: number) => void> = [];
+    const terminalClose = vi.fn(async () => undefined);
+    const terminalOpen = vi.fn(() => new Promise<number>((resolve) => resolvers.push(resolve)));
+    const registry = new TerminalRegistry(fakeApi({ terminalOpen, terminalClose }));
+    const resolveOpen = async (index: number, id: number): Promise<void> => {
+      resolvers[index]?.(id);
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+    return { registry, resolveOpen, terminalClose };
+  };
+
+  it("closes the pty when the terminal is closed before its open finishes", async () => {
+    const { registry, resolveOpen, terminalClose } = pendingOpens();
+    const opening = registry.open("t", spec, () => undefined);
+    await registry.close("t");
+    await resolveOpen(0, 7);
+    await opening;
+    expect(terminalClose).toHaveBeenCalledWith(7);
+  });
+
+  it("closes the first pty when the key is opened again before the first open finishes", async () => {
+    const { registry, resolveOpen, terminalClose } = pendingOpens();
+    const first = registry.open("t", spec, () => undefined);
+    const second = registry.open("t", spec, () => undefined);
+    await resolveOpen(0, 1);
+    await first;
+    expect(terminalClose).toHaveBeenCalledWith(1);
+    await resolveOpen(1, 2);
+    await second;
+    expect(terminalClose).not.toHaveBeenCalledWith(2);
+  });
+
+  it("keeps the pty of a terminal that stays open", async () => {
+    const { registry, resolveOpen, terminalClose } = pendingOpens();
+    const opening = registry.open("t", spec, () => undefined);
+    await resolveOpen(0, 3);
+    await opening;
+    expect(terminalClose).not.toHaveBeenCalled();
+  });
+});
