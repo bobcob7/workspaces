@@ -685,6 +685,9 @@ func TestStore_Put_concurrentRemove(t *testing.T) {
 		left, err := os.ReadDir(dir)
 		require.NoError(t, err)
 		for _, e := range left {
+			if e.Name() == quotaLockName {
+				continue // the store-wide lock file stays by design
+			}
 			assert.Equal(t, tmpDirName, e.Name(), "no stray revision or directory is left behind")
 		}
 		trash, err := os.ReadDir(s.tmpDir())
