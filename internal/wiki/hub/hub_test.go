@@ -124,17 +124,55 @@ func TestHub_Backend(t *testing.T) {
 	t.Parallel()
 	t.Run("a repo write prunes caches of checkouts that are gone", func(t *testing.T) {
 		t.Parallel()
-		f := newFixture(t)
-		ws := f.workspace(t, "a")
-		stale := filepath.Join(f.wikiDir, "cache", "repo", "stale")
-		require.NoError(t, os.MkdirAll(stale, 0o755))
-		require.NoError(t, os.WriteFile(filepath.Join(stale, "checkout"), []byte(filepath.Join(f.root, "gone")), 0o600))
-		b := backendOf(t, f.hub(Caller{Workspace: ws}, nil), repoScope("a"))
-		putPage(t, b, "guides/x", "body")
-		_, err := os.Stat(stale)
-		require.ErrorIs(t, err, os.ErrNotExist)
-		_, err = os.Stat(filepath.Join(f.wsPath, "a", "docs", "wiki", "guides", "x.md"))
-		require.NoError(t, err)
+		writes := []struct {
+			name    string
+			write   func(ctx context.Context, b Backend, page *wiki.Page) error
+			wantErr error
+		}{
+			{name: "put", write: func(ctx context.Context, b Backend, page *wiki.Page) error {
+				_, err := b.Put(ctx, &wiki.PutRequest{ID: page.ID, Path: page.Path, Title: page.Title, Body: "changed"})
+				return err
+			}},
+			{name: "put with a stale etag fails", wantErr: wiki.ErrConflict, write: func(ctx context.Context, b Backend, page *wiki.Page) error {
+				_, err := b.Put(ctx, &wiki.PutRequest{ID: page.ID, Path: page.Path, Title: page.Title, Body: "changed", BaseETag: "stale"})
+				return err
+			}},
+			{name: "move", write: func(ctx context.Context, b Backend, page *wiki.Page) error {
+				_, err := b.Move(ctx, &wiki.MoveRequest{ID: page.ID, NewPath: "guides/y"})
+				return err
+			}},
+			{name: "move to an invalid path fails", wantErr: wiki.ErrInvalid, write: func(ctx context.Context, b Backend, page *wiki.Page) error {
+				_, err := b.Move(ctx, &wiki.MoveRequest{ID: page.ID, NewPath: "../escape"})
+				return err
+			}},
+			{name: "delete", write: func(ctx context.Context, b Backend, page *wiki.Page) error {
+				_, err := b.Delete(ctx, page.ID, "")
+				return err
+			}},
+			{name: "delete with a stale etag fails", wantErr: wiki.ErrConflict, write: func(ctx context.Context, b Backend, page *wiki.Page) error {
+				_, err := b.Delete(ctx, page.ID, "stale")
+				return err
+			}},
+		}
+		for _, tc := range writes {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				f := newFixture(t)
+				b := backendOf(t, f.hub(Caller{Workspace: f.workspace(t, "a")}, nil), repoScope("a"))
+				page := putPage(t, b, "guides/x", "body")
+				stale := filepath.Join(f.wikiDir, "cache", "repo", "stale")
+				require.NoError(t, os.MkdirAll(stale, 0o755))
+				require.NoError(t, os.WriteFile(filepath.Join(stale, "checkout"), []byte(filepath.Join(f.root, "gone")), 0o600))
+				err := tc.write(t.Context(), b, page)
+				if tc.wantErr != nil {
+					require.ErrorIs(t, err, tc.wantErr)
+				} else {
+					require.NoError(t, err)
+				}
+				_, err = os.Stat(stale)
+				require.ErrorIs(t, err, os.ErrNotExist)
+			})
+		}
 	})
 	t.Run("a repo's cache is named by the hash of its checkout and records the checkout", func(t *testing.T) {
 		t.Parallel()
