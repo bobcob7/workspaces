@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -384,6 +385,87 @@ func TestFiles_SaveCertificate_crash(t *testing.T) {
 		require.NoError(t, err)
 		assertNoLeftovers(t, files.dir)
 	})
+}
+
+func TestFiles_SaveCertificate_failures(t *testing.T) {
+	t.Parallel()
+	t.Run("a failed key write removes the *.new files and keeps the old pair", func(t *testing.T) {
+		t.Parallel()
+		files, id := savedFiles(t)
+		key, cert := renewedPair(t, &id)
+		// An empty directory where key.pem.new goes makes the write fail and is debris.
+		require.NoError(t, os.Mkdir(files.path(keyFileName+newSuffix), dirMode))
+		require.Error(t, files.SaveCertificate(key, cert))
+		assertNoLeftovers(t, files.dir)
+		got, err := files.Load()
+		require.NoError(t, err)
+		assert.True(t, id.Key.Equal(got.Key))
+		assert.Equal(t, id.Cert.Raw, got.Cert.Raw)
+	})
+	t.Run("a failed certificate write removes the *.new files and keeps the old pair", func(t *testing.T) {
+		t.Parallel()
+		files, id := savedFiles(t)
+		key, cert := renewedPair(t, &id)
+		files.writeFile = func(path string, data []byte) error {
+			if filepath.Base(path) == certFileName+newSuffix {
+				return errors.New("disk full")
+			}
+			return writeFileAtomic(path, data)
+		}
+		require.Error(t, files.SaveCertificate(key, cert))
+		assertNoLeftovers(t, files.dir)
+		got, err := NewFiles(files.dir).Load()
+		require.NoError(t, err)
+		assert.Equal(t, id.Cert.Raw, got.Cert.Raw)
+	})
+	t.Run("a failed rename leaves a *.new pair that Load finishes", func(t *testing.T) {
+		t.Parallel()
+		files, id := savedFiles(t)
+		key, cert := renewedPair(t, &id)
+		files.rename = func(string, string) error { return errors.New("killed") }
+		require.Error(t, files.SaveCertificate(key, cert))
+		assert.FileExists(t, files.path(keyFileName+newSuffix))
+		assert.FileExists(t, files.path(certFileName+newSuffix))
+		got, err := NewFiles(files.dir).Load()
+		require.NoError(t, err)
+		assert.Equal(t, cert.Raw, got.Cert.Raw)
+		assertNoLeftovers(t, files.dir)
+	})
+}
+
+func TestFiles_Load_duringSaveCertificate(t *testing.T) {
+	t.Parallel()
+	files, id := savedFiles(t)
+	key, cert := renewedPair(t, &id)
+	// A stale cert.pem.new from an earlier interrupted save doesn't pair with
+	// the new key.pem.new. Unserialized, a Load between the two writes removes
+	// both and the save ends with a mismatched pair.
+	require.NoError(t, os.WriteFile(files.path(certFileName+newSuffix), encodeCert(id.Cert), fileMode))
+	midSave, resume := make(chan struct{}), make(chan struct{})
+	files.writeFile = func(path string, data []byte) error {
+		if filepath.Base(path) == certFileName+newSuffix {
+			close(midSave)
+			<-resume
+		}
+		return writeFileAtomic(path, data)
+	}
+	var wg sync.WaitGroup
+	var saveErr, loadErr error
+	var loaded Identity
+	wg.Go(func() { saveErr = files.SaveCertificate(key, cert) })
+	<-midSave
+	wg.Go(func() { loaded, loadErr = NewFiles(files.dir).Load() })
+	time.Sleep(200 * time.Millisecond) // let an unserialized Load run its recovery.
+	close(resume)
+	wg.Wait()
+	require.NoError(t, saveErr)
+	require.NoError(t, loadErr)
+	assert.True(t, key.Equal(loaded.Key) || id.Key.Equal(loaded.Key), "Load saw a pair")
+	got, err := NewFiles(files.dir).Load()
+	require.NoError(t, err)
+	assert.True(t, key.Equal(got.Key))
+	assert.Equal(t, cert.Raw, got.Cert.Raw)
+	assertNoLeftovers(t, files.dir)
 }
 
 // assertNoLeftovers checks dir holds no *.new file.

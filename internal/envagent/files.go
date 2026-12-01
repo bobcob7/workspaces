@@ -5,6 +5,7 @@ package envagent
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/tls"
 	"crypto/x509"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/atomicfile"
 	"github.com/bobcob7/workspaces/internal/envproto"
+	"github.com/bobcob7/workspaces/internal/lockfile"
 	"github.com/bobcob7/workspaces/internal/privfile"
 )
 
@@ -33,6 +35,7 @@ const (
 	dirMode       = 0o700
 	fileMode      = 0o600
 	newSuffix     = ".new"
+	certLockName  = "cert.lock"
 )
 
 var (
@@ -88,6 +91,9 @@ type Files struct {
 	dir string
 	// rename replaces os.Rename in tests that simulate a crash between renames.
 	rename func(from, to string) error
+	// writeFile replaces writeFileAtomic in SaveCertificate in tests that fail
+	// or pause a write.
+	writeFile func(path string, data []byte) error
 }
 
 // NewFiles returns the files kept in dir.
@@ -111,6 +117,11 @@ func (f *Files) Load() (Identity, error) {
 	if err != nil {
 		return Identity{}, err
 	}
+	unlock, err := f.lockCertificate()
+	if err != nil {
+		return Identity{}, err
+	}
+	defer unlock()
 	if err = f.recoverCertificate(); err != nil {
 		return Identity{}, fmt.Errorf("recovering an interrupted certificate renewal: %w", err)
 	}
@@ -212,23 +223,46 @@ func (f *Files) saveAgentFile(id *Identity) error {
 }
 
 // SaveCertificate replaces key.pem and cert.pem. Both are written as *.new
-// first, then key.pem and cert.pem are renamed into place, cert last, so a
-// crash leaves either the old pair or a *.new pair that Load finishes or
-// rolls back. A failed write removes the *.new files and keeps the old pair.
+// first, then key.pem and cert.pem are renamed into place, cert last. It holds
+// the certificate lock, so a Load in this or another process waits for it
+// rather than recovering the *.new files of a save in progress.
+//
+// After any error the directory holds either the old pair or a *.new pair
+// that Load finishes or rolls back: a failed write removes the *.new files
+// and keeps the old pair, a failed rename leaves the *.new pair.
 func (f *Files) SaveCertificate(key *ecdsa.PrivateKey, cert *x509.Certificate) error {
 	keyPEM, err := encodeKey(key)
 	if err != nil {
 		return err
 	}
-	keyNew, certNew := f.path(keyFileName+newSuffix), f.path(certFileName+newSuffix)
-	if err := writeFileAtomic(keyNew, keyPEM); err != nil {
+	unlock, err := f.lockCertificate()
+	if err != nil {
 		return err
 	}
-	if err := writeFileAtomic(certNew, encodeCert(cert)); err != nil {
-		_ = os.Remove(keyNew) // the old pair is still in place; the new key alone is debris.
-		return err
+	defer unlock()
+	write := f.writeFile
+	if write == nil {
+		write = writeFileAtomic
+	}
+	keyNew, certNew := f.path(keyFileName+newSuffix), f.path(certFileName+newSuffix)
+	if err := write(keyNew, keyPEM); err != nil {
+		return errors.Join(err, removeIfExists(keyNew), removeIfExists(certNew))
+	}
+	if err := write(certNew, encodeCert(cert)); err != nil {
+		// The old pair is still in place; the new key alone is debris.
+		return errors.Join(err, removeIfExists(keyNew), removeIfExists(certNew))
 	}
 	return f.commitCertificate()
+}
+
+// lockCertificate takes the lock that serializes SaveCertificate and the
+// certificate half of Load, across goroutines and processes.
+func (f *Files) lockCertificate() (func(), error) {
+	unlock, err := lockfile.Exclusive(context.Background(), f.path(certLockName))
+	if err != nil {
+		return nil, fmt.Errorf("locking the certificate files: %w", err)
+	}
+	return unlock, nil
 }
 
 // commitCertificate renames the *.new files that exist over key.pem and
