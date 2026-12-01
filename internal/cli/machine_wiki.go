@@ -16,9 +16,9 @@ import (
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
-// wikiCopyDir is the directory under an agent's workspace that get copies
-// pages into.
 const (
+	// wikiCopyDir is the directory under an agent's workspace that get copies
+	// pages into.
 	wikiCopyDir  = ".ws-wiki"
 	wikiDirMode  = 0o700
 	repoWikiPath = "docs/wiki"
@@ -82,7 +82,7 @@ func (a *App) newMachineWikiCmd() *cobra.Command {
 	return cmd
 }
 
-// machineGetOptions are ws machine wiki get's flags.
+// machineWikiGetOptions are ws machine wiki get's flags.
 type machineWikiGetOptions struct {
 	body bool
 	out  string

@@ -41,7 +41,7 @@ func runWiki(t *testing.T, e *mockedApp, args ...string) (int, map[string]any) {
 	return code, jsonObjectOf(t, e.stdout.String())
 }
 
-func TestApp_wikiScopes(t *testing.T) {
+func TestApp_WikiScopes(t *testing.T) {
 	t.Run("lists every visible scope with its kind and page count", func(t *testing.T) {
 		e, dir := newWikiAgentApp(t)
 		seedWiki(t, e, dir)
@@ -84,7 +84,7 @@ func TestApp_wikiScopes(t *testing.T) {
 	})
 }
 
-func TestApp_wikiList(t *testing.T) {
+func TestApp_WikiList(t *testing.T) {
 	t.Run("lists pages of every visible scope, by scope then path", func(t *testing.T) {
 		e, dir := newWikiAgentApp(t)
 		seedWiki(t, e, dir)
@@ -117,6 +117,14 @@ func TestApp_wikiList(t *testing.T) {
 		assert.Len(t, wikiItems(t, out, "pages"), 1)
 		assert.Equal(t, true, out["truncated"])
 	})
+	t.Run("--limit cuts across scopes, where no single scope has more", func(t *testing.T) {
+		e, dir := newWikiAgentApp(t)
+		seedWiki(t, e, dir)
+		code, out := runWiki(t, e, "list", "--workspace", "plan", "--scope", "project:infra", "--scope", "repo:"+wikiTestRepo, "--limit", "1")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.Len(t, wikiItems(t, out, "pages"), 1)
+		assert.Equal(t, true, out["truncated"])
+	})
 	t.Run("a limit out of range is usage", func(t *testing.T) {
 		e, _ := newWikiAgentApp(t)
 		assert.Equal(t, exitUsage, runMachine(t, e, "--json", "wiki", "list", "--limit", "0"))
@@ -129,12 +137,12 @@ func TestApp_wikiList(t *testing.T) {
 	})
 	t.Run("a bad tag is wiki_invalid", func(t *testing.T) {
 		e, _ := newWikiAgentApp(t)
-		assert.Equal(t, exitUsage, runMachine(t, e, "--json", "wiki", "list", "--tag", "Not A Tag!"))
+		assert.Equal(t, exitUsage, runMachine(t, e, "--json", "wiki", "list", "--tag", "Bad Tag!"))
 		assert.Equal(t, string(codeWikiInvalid), errorCodeOf(t, e.stderr))
 	})
 }
 
-func TestApp_wikiSearch(t *testing.T) {
+func TestApp_WikiSearch(t *testing.T) {
 	t.Run("finds pages with a snippet, a score and their scope status", func(t *testing.T) {
 		e, dir := newWikiAgentApp(t)
 		seedWiki(t, e, dir)
@@ -146,6 +154,18 @@ func TestApp_wikiSearch(t *testing.T) {
 		assert.Contains(t, jsonString(t, jsonObject(t, hit["page"])["ref"]), "deploy")
 		assert.NotNil(t, hit["highlights"])
 		assert.NotEmpty(t, out["scopes"])
+	})
+	t.Run("a limit below the matches is truncated, and one that holds them is not", func(t *testing.T) {
+		e, dir := newWikiAgentApp(t)
+		seedWiki(t, e, dir)
+		code, out := runWiki(t, e, "search", "deploy", "--limit", "1")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.Len(t, wikiItems(t, out, "results"), 1)
+		assert.Equal(t, true, out["truncated"])
+		code, out = runWiki(t, e, "search", "deploy", "--limit", "2")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.Len(t, wikiItems(t, out, "results"), 2)
+		assert.Equal(t, false, out["truncated"])
 	})
 	t.Run("a query that doesn't parse is wiki_invalid with its column", func(t *testing.T) {
 		e, _ := newWikiAgentApp(t)
@@ -164,7 +184,7 @@ func TestApp_wikiSearch(t *testing.T) {
 	})
 }
 
-func TestApp_wikiShow(t *testing.T) {
+func TestApp_WikiShow(t *testing.T) {
 	t.Run("shows the page with its body, its links and no conversations yet", func(t *testing.T) {
 		e, dir := newWikiAgentApp(t)
 		seedWiki(t, e, dir)
@@ -180,6 +200,22 @@ func TestApp_wikiShow(t *testing.T) {
 		assert.EqualValues(t, 0, links["broken"])
 		assert.EqualValues(t, 0, links["backlinks"])
 		assert.Equal(t, []any{}, out["conversations"])
+	})
+	t.Run("counts a link to a missing page as broken", func(t *testing.T) {
+		e, dir := newWikiAgentApp(t)
+		seedWiki(t, e, dir)
+		code, out := runWiki(t, e, "show", "@wiki:local/runbooks/stale")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		links := jsonObject(t, out["links"])
+		assert.EqualValues(t, 1, links["outgoing"])
+		assert.EqualValues(t, 1, links["broken"])
+	})
+	t.Run("a person reads another project's page with --workspace", func(t *testing.T) {
+		e, dir := newWikiAgentApp(t)
+		seedWiki(t, e, dir)
+		code, out := runWiki(t, e, "show", "@wiki:project:other/secret/plan", "--workspace", "plan")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.Equal(t, "Other plan", jsonObject(t, out["page"])["title"])
 	})
 	t.Run("an unknown page is wiki_unknown, exit 3", func(t *testing.T) {
 		e, dir := newWikiAgentApp(t)

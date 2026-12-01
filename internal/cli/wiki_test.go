@@ -58,6 +58,7 @@ func seedWiki(t *testing.T, e *mockedApp, dir string) {
 	put(wiki.Scope{Kind: wiki.KindLocal}, "runbooks/deploy", "Deploy runbook",
 		"Run the deploy job, then see [[runbooks/rollback]].\n", "ops")
 	put(wiki.Scope{Kind: wiki.KindLocal}, "runbooks/rollback", "Rollback", "Roll back the deploy.\n")
+	put(wiki.Scope{Kind: wiki.KindLocal}, "runbooks/stale", "Stale", "Gone: [[runbooks/missing]].\n")
 	put(wiki.Scope{Kind: wiki.KindProject, Name: "infra"}, "infra/hosts", "Hosts", "The hosts.\n")
 	put(wiki.Scope{Kind: wiki.KindProject, Name: "other"}, "secret/plan", "Other plan", "Not yours.\n")
 	put(wiki.Scope{Kind: wiki.KindRepo, Name: wikiTestRepo}, "architecture", "Architecture", "Overview of buff-bear.\n")
@@ -157,9 +158,10 @@ func TestProjectJSON(t *testing.T) {
 	})
 }
 
-func TestRoundScore(t *testing.T) {
+func TestWikiRoundScore(t *testing.T) {
 	t.Run("rounds to four places", func(t *testing.T) {
 		assert.InDelta(t, 0.3333, roundScore(1.0/3.0), 1e-12)
+		assert.InDelta(t, 0.1235, roundScore(0.123456), 1e-12)
 	})
 	t.Run("keeps 0 and 1", func(t *testing.T) {
 		assert.InDelta(t, 0, roundScore(0), 1e-12)

@@ -8,8 +8,24 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bobcob7/workspaces/internal/wiki"
+	"github.com/bobcob7/workspaces/internal/wiki/hub"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
+
+func TestAgentWiki_pageFile(t *testing.T) {
+	t.Run("a page path that escapes .ws-wiki is wiki_invalid and writes nothing", func(t *testing.T) {
+		root := t.TempDir()
+		ws := workspace.Workspace{ID: "plan", Path: filepath.Join(root, "plan")}
+		m := &agentWiki{caller: hub.Caller{Workspace: &ws}}
+		page := &wiki.Page{Path: "../../escaped", Scope: wiki.Scope{Kind: wiki.KindLocal}}
+		_, err := m.pageFile(page, "")
+		require.Error(t, err)
+		assert.Equal(t, codeWikiInvalid, asCLIError(err).code)
+		_, statErr := os.Stat(filepath.Join(ws.Path, "escaped.md"))
+		assert.ErrorIs(t, statErr, os.ErrNotExist)
+	})
+}
 
 // runMachineWiki runs ws machine wiki args and returns the exit code and its
 // JSON output.
