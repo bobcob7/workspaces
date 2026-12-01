@@ -689,6 +689,7 @@ Exit codes for `ws machine wiki` are in [Errors](#errors).
 | `artifact`: a revision, thread, comment or store limit | `artifact_full` | 4 |
 | `artifact rm` of an artifact another tree or a person created | `artifact_forbidden` | 4 |
 | any `artifact` command on an enrolled environment agent's machine that can't reach the controller's artifact API; `details.reason` is `identity`, `no_endpoint`, `offline`, `certificate` or `refused` | `artifact_unreachable` | 1 |
+| `wiki`: outside a workspace | `outside_workspace` | 2 |
 | `wiki`: bad flags or arguments | `usage` | 2 |
 | `wiki`: a bad path, scope, ref, query, front matter, page over 1 MiB, or invalid UTF-8 | `wiki_invalid` | 2 |
 | `wiki`: no such page or scope | `wiki_unknown` | 3 |

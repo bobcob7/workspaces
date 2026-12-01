@@ -39,7 +39,7 @@ to the visible scopes; an unknown id is `workspace_not_found`.
 
 The global flags (`--config-dir`, `--json`, `--quiet`, `--verbose`) are
 described in [Global flags](README.md#global-flags). Results are JSON on stdout. An error is a line of text on stderr, and with
-`--json` it is one JSON line instead: `{"error":{"code":"workspace_not_found","message":"no workspace nope","details":null}}`.
+`--json` it is one JSON line instead: `{"error":{"code":"workspace_not_found","message":"no workspace nope on this machine","details":null}}`.
 
 ### Scopes
 
