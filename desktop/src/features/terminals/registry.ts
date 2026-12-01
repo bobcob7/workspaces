@@ -95,6 +95,10 @@ export class TerminalRegistry implements TerminalHost {
       }
     });
     const id = await this.api.terminalOpen(spec, term.cols, term.rows, (event) => {
+      if (this.handles.get(key) !== handle) {
+        // Replaced or closed: the term is disposed and onExit belongs to a terminal that is gone.
+        return;
+      }
       if (event.event === "data") {
         term.write(event.data);
         return;

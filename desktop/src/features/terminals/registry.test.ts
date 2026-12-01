@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { TermEvent } from "../../api";
+import { Terminal } from "@xterm/xterm";
 import { fakeApi } from "../../test/fixtures";
 import { clipboardKeyHandler, TerminalRegistry } from "./registry";
 
@@ -138,5 +139,75 @@ describe("TerminalRegistry open in flight", () => {
     await resolveOpen(0, 3);
     await opening;
     expect(terminalClose).not.toHaveBeenCalled();
+  });
+});
+
+describe("TerminalRegistry events after dispose", () => {
+  const spec = { kind: "shell", name: "sh", specs: [] } as const;
+
+  const capturing = (): {
+    registry: TerminalRegistry;
+    handlers: Array<(event: TermEvent) => void>;
+  } => {
+    const handlers: Array<(event: TermEvent) => void> = [];
+    const terminalOpen = vi.fn(async (_spec, _cols, _rows, handler: (event: TermEvent) => void) => {
+      handlers.push(handler);
+      return handlers.length;
+    });
+    const registry = new TerminalRegistry(fakeApi({ terminalOpen, terminalClose: vi.fn(async () => undefined) }));
+    return { registry, handlers };
+  };
+
+  it("ignores data and exit events that arrive after the terminal is closed", async () => {
+    const write = vi.spyOn(Terminal.prototype, "write");
+    const onExit = vi.fn();
+    const { registry, handlers } = capturing();
+    await registry.open("t", spec, onExit);
+    await registry.close("t");
+
+    handlers[0]?.({ event: "data", data: "late" });
+    handlers[0]?.({ event: "exit", code: 0 });
+
+    expect(write).not.toHaveBeenCalled();
+    expect(onExit).not.toHaveBeenCalled();
+    write.mockRestore();
+  });
+
+  it("ignores events from the first pty once the key is opened again", async () => {
+    const write = vi.spyOn(Terminal.prototype, "write");
+    const firstExit = vi.fn();
+    const secondExit = vi.fn();
+    const { registry, handlers } = capturing();
+    await registry.open("t", spec, firstExit);
+    await registry.open("t", spec, secondExit);
+
+    handlers[0]?.({ event: "data", data: "stale" });
+    handlers[0]?.({ event: "exit", code: 1 });
+
+    expect(write).not.toHaveBeenCalled();
+    expect(firstExit).not.toHaveBeenCalled();
+    expect(secondExit).not.toHaveBeenCalled();
+    handlers[1]?.({ event: "exit", code: 2 });
+    expect(secondExit).toHaveBeenCalledWith(2);
+    write.mockRestore();
+  });
+
+  it("ignores events that arrive while the open is still pending for a replaced handle", async () => {
+    const onExit = vi.fn();
+    let handler: (event: TermEvent) => void = () => undefined;
+    let resolveOpen: (id: number) => void = () => undefined;
+    const terminalOpen = vi.fn((_spec, _cols, _rows, h: (event: TermEvent) => void) => {
+      handler = h;
+      return new Promise<number>((resolve) => {
+        resolveOpen = resolve;
+      });
+    });
+    const registry = new TerminalRegistry(fakeApi({ terminalOpen, terminalClose: vi.fn(async () => undefined) }));
+    const opening = registry.open("t", spec, onExit);
+    await registry.close("t");
+    handler({ event: "exit", code: 0 });
+    resolveOpen(5);
+    await opening;
+    expect(onExit).not.toHaveBeenCalled();
   });
 });
