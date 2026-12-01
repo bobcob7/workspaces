@@ -628,20 +628,23 @@ func TestBroker_admission(t *testing.T) {
 	t.Run("concurrent connects with one CN leave exactly one open and tracked", func(t *testing.T) {
 		f := startBroker(t)
 		const n = 8
-		attempts := make([]*mqttbroker.Attempt, n)
-		var wg sync.WaitGroup
-		for i := range n {
-			wg.Go(func() { attempts[i] = f.broker.Authenticate(t, "env-a") })
-		}
-		wg.Wait()
-		open := 0
-		for _, a := range attempts {
-			if a.Open() {
-				open++
+		for round := range 40 {
+			cn := fmt.Sprintf("env-%d", round)
+			attempts := make([]*mqttbroker.Attempt, n)
+			var wg sync.WaitGroup
+			for i := range n {
+				wg.Go(func() { attempts[i] = f.broker.Authenticate(t, cn) })
 			}
+			wg.Wait()
+			open := 0
+			for _, a := range attempts {
+				if a.Open() {
+					open++
+				}
+			}
+			require.Equal(t, 1, open, "round %d", round)
 		}
-		assert.Equal(t, 1, open)
-		assert.Len(t, f.broker.Clients(), 1)
+		assert.Len(t, f.broker.Clients(), 40)
 	})
 	t.Run("takeOver ends every earlier connection of the CN, not only one", func(t *testing.T) {
 		f := startBroker(t)
