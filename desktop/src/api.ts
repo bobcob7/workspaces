@@ -641,7 +641,7 @@ export interface WikiPage extends WikiPageSummary {
 }
 
 /** A page as the editor sends it to `wikiPut`; `baseEtag` set means "only if unchanged". */
-export interface WikiPageInput {
+export interface WikiPutInput {
   readonly scope: string;
   readonly id: string | null;
   readonly path: string;
@@ -1884,7 +1884,7 @@ export const api = {
     call<WikiListResult>("wiki_list", { scope, prefix, tag, workspace }),
   wikiShow: async (reference: string, workspace: string | null): Promise<WikiShowResult> =>
     call<WikiShowResult>("wiki_show", { reference, workspace }),
-  wikiPut: async (page: WikiPageInput, workspace: string | null): Promise<WikiPutResult> =>
+  wikiPut: async (page: WikiPutInput, workspace: string | null): Promise<WikiPutResult> =>
     call<WikiPutResult>("wiki_put", { page, workspace }),
   wikiMove: async (reference: string, newPath: string, baseEtag: string | null, rewrite: boolean, workspace: string | null): Promise<WikiMoveResult> =>
     call<WikiMoveResult>("wiki_move", { reference, newPath, baseEtag, rewrite, workspace }),
