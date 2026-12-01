@@ -59,7 +59,7 @@ describe("ConversationWiki", () => {
     const store = testStore({ api });
     renderWithStore(<ConversationWiki workspaceId="fix-1" />, store);
     fireEvent.click(await screen.findByRole("button", { name: "Page 1" }));
-    expect(store.getState().wiki).toMatchObject({ selected: "wp-000000000001", mode: "read" });
+    expect(store.getState().wiki).toMatchObject({ selected: "wp-000000000001", mode: "read", workspace: "fix-1" });
   });
 
   it("reads the pages again every 15 seconds", async () => {

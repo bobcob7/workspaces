@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { WikiScopeStatus } from "../../api";
 import { fakeApi, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
+import { entry } from "../../test/fixtures";
 import { WikiList } from "./WikiList";
 
 const scopes: readonly WikiScopeStatus[] = [
@@ -41,5 +42,39 @@ describe("WikiList", () => {
     fireEvent.click(await screen.findByRole("button", { name: "project:infra Project" }));
     await waitFor(() => expect(wikiList).toHaveBeenCalledWith("project:infra", null, null, null));
     expect(screen.getByRole("button", { name: "project:infra Project" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  describe("workspace picker", () => {
+    const repo = { id: "github.com/acme/app", path: "app", ref: null, refKind: null };
+    const state = () => ({
+      agents: { ...testStore().getState().agents, entries: [entry({ key: "a", name: "alpha", workspaceId: "ws-a", repos: [repo] }), entry({ key: "b", name: "beta", workspaceId: "ws-b", repos: [repo] })] },
+    });
+
+    it("lists the live workspaces and reads with none at first", async () => {
+      const wikiScopes = vi.fn(async () => ({ scopes, project: null, warnings: [] }));
+      renderWithStore(<WikiList />, testStore({ api: fakeApi({ wikiScopes, wikiList: vi.fn(async () => listing()) }), state: state() }));
+      expect(await screen.findByRole("option", { name: "alpha" })).toBeInTheDocument();
+      expect(screen.getByRole("option", { name: "beta" })).toBeInTheDocument();
+      await waitFor(() => expect(wikiScopes).toHaveBeenCalledWith(null));
+    });
+
+    it("reads the scopes and pages again as the chosen workspace", async () => {
+      const wikiScopes = vi.fn(async () => ({ scopes, project: null, warnings: [] }));
+      const wikiList = vi.fn(async () => listing());
+      renderWithStore(<WikiList />, testStore({ api: fakeApi({ wikiScopes, wikiList }), state: state() }));
+      fireEvent.change(await screen.findByRole("combobox", { name: "Workspace" }), { target: { value: "ws-b" } });
+      await waitFor(() => expect(wikiScopes).toHaveBeenCalledWith("ws-b"));
+      await waitFor(() => expect(wikiList).toHaveBeenCalledWith("repo:github.com/acme/app", null, null, "ws-b"));
+    });
+
+    it("goes back to no workspace", async () => {
+      const wikiScopes = vi.fn(async () => ({ scopes, project: null, warnings: [] }));
+      renderWithStore(<WikiList />, testStore({ api: fakeApi({ wikiScopes, wikiList: vi.fn(async () => listing()) }), state: state() }));
+      const picker = await screen.findByRole("combobox", { name: "Workspace" });
+      fireEvent.change(picker, { target: { value: "ws-a" } });
+      await waitFor(() => expect(wikiScopes).toHaveBeenLastCalledWith("ws-a"));
+      fireEvent.change(picker, { target: { value: "" } });
+      await waitFor(() => expect(wikiScopes).toHaveBeenLastCalledWith(null));
+    });
   });
 });

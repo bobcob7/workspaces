@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { WikiCheckResult, WikiGraphResult, WikiLinksResult, WikiPage, WikiPageSummary, WikiPutInput, WikiPutResult, WikiScopeStatus, WikiSearchResult } from "../../api";
 import { fakeApi, testStore } from "../../test/fixtures";
-import { citeWikiPages, loadCheck, loadConversationPages, loadGraph, loadPages, loadProject, loadScopes, movePage, openPage, openReference, pageSelected, removePage, runSearch, savePage, setProject, wikiLinkOpened, wikiModeChosen, wikiPageGraphChosen, wikiReducer, wikiScopeChosen } from "./wikiSlice";
+import { citeWikiPages, loadCheck, loadConversationPages, loadGraph, loadPages, loadProject, loadScopes, movePage, openPage, openReference, pageSelected, removePage, runSearch, savePage, setProject, wikiLinkOpened, wikiModeChosen, wikiPageGraphChosen, wikiReducer, wikiScopeChosen, wikiWorkspaceChosen } from "./wikiSlice";
 import type { WikiState } from "./wikiSlice";
 
 const scope = (name: string, kind: WikiScopeStatus["kind"]): WikiScopeStatus => ({
@@ -412,6 +412,93 @@ describe("wikiSlice failures and races", () => {
       state = wikiReducer(state, loadPages.fulfilled({ workspace: null, scope: "global", pages: [summary("wp-3", "c")], warnings: [] }, "c", "global"));
       expect(state.pagesByScope.local).toEqual([summary("wp-2", "b")]);
       expect(state.pagesByScope.global).toEqual([summary("wp-3", "c")]);
+    });
+  });
+
+  describe("workspace", () => {
+    const wsRef = { scopes: [scope("repo:github.com/o/a", "repo")], project: null, warnings: [] };
+
+    it("starts with no workspace", () => {
+      expect(initial().workspace).toBeNull();
+    });
+
+    it("drops what was read for the old workspace when another is chosen", () => {
+      let state = wikiReducer(initial(), loadScopes.fulfilled({ workspace: null, scopes: [scope("local", "local")], warnings: [] }, "r", undefined));
+      state = wikiReducer(state, loadPages.fulfilled({ workspace: null, scope: "local", pages: [summary("wp-1", "a")], warnings: [] }, "r", "local"));
+      state = wikiReducer(state, pageSelected("wp-1"));
+      state = wikiReducer(state, wikiWorkspaceChosen("ws-1"));
+      expect(state).toMatchObject({ workspace: "ws-1", scopes: [], scope: null, pagesByScope: {}, selected: null, pages: {}, mode: "read" });
+    });
+
+    it("keeps everything when the same workspace is chosen again", () => {
+      let state = wikiReducer(initial(), wikiWorkspaceChosen("ws-1"));
+      state = wikiReducer(state, loadScopes.fulfilled({ workspace: "ws-1", scopes: [scope("local", "local")], warnings: [] }, "r", undefined));
+      state = wikiReducer(state, wikiWorkspaceChosen("ws-1"));
+      expect(state.scopes).toHaveLength(1);
+    });
+
+    it("ignores scopes and pages that were read for another workspace", () => {
+      const chosen = wikiReducer(initial(), wikiWorkspaceChosen("ws-2"));
+      let state = wikiReducer(chosen, loadScopes.fulfilled({ workspace: "ws-1", scopes: [scope("local", "local")], warnings: [] }, "r", undefined));
+      state = wikiReducer(state, loadPages.fulfilled({ workspace: "ws-1", scope: "local", pages: [summary("wp-1", "a")], warnings: [] }, "r", "local"));
+      expect(state.scopes).toEqual([]);
+      expect(state.pagesByScope).toEqual({});
+    });
+
+    it("switches to the conversation's workspace when a page is opened from it", () => {
+      const state = wikiReducer(initial(), wikiLinkOpened({ id: "wp-1", workspaceId: "ws-1" }));
+      expect(state).toMatchObject({ workspace: "ws-1", selected: "wp-1", mode: "read" });
+    });
+
+    it("keeps the workspace when a link names none", () => {
+      const chosen = wikiReducer(initial(), wikiWorkspaceChosen("ws-1"));
+      expect(wikiReducer(chosen, wikiLinkOpened({ id: "wp-1" })).workspace).toBe("ws-1");
+    });
+
+    it("reads scopes, pages, a page and its links, search, graph and check as the workspace", async () => {
+      const api = fakeApi({
+        wikiScopes: vi.fn(async () => wsRef),
+        wikiList: vi.fn(async () => ({ pages: [], truncated: false, scopes: [], warnings: [] })),
+        wikiShow: vi.fn(async () => ({ page: page("wp-1", "a"), links: { outgoing: 0, broken: 0, backlinks: 0 }, conversations: [], warnings: [] })),
+        wikiLinks: vi.fn(async () => links()),
+        wikiSearch: vi.fn(async () => ({ query: "q", results: [], total: 0, truncated: false, scopes: [], warnings: [] })),
+        wikiGraph: vi.fn(async () => ({ nodes: [], edges: [], truncated: false, warnings: [] }) as unknown as WikiGraphResult),
+        wikiCheck: vi.fn(async () => ({ broken: [], unresolved: [], orphans: [], provisional: [], warnings: [] }) as unknown as WikiCheckResult),
+      });
+      const store = testStore({ api });
+      store.dispatch(wikiWorkspaceChosen("ws-1"));
+      await store.dispatch(loadScopes());
+      await store.dispatch(loadPages("repo:github.com/o/a"));
+      await store.dispatch(openPage("wp-1"));
+      await store.dispatch(runSearch({ query: "q", scopes: [], sort: "relevance" }));
+      await store.dispatch(loadGraph({ root: null, depth: null }));
+      await store.dispatch(loadCheck());
+      expect(api.wikiScopes).toHaveBeenCalledWith("ws-1");
+      expect(api.wikiList).toHaveBeenCalledWith("repo:github.com/o/a", null, null, "ws-1");
+      expect(api.wikiShow).toHaveBeenCalledWith("wp-1", "ws-1");
+      expect(api.wikiLinks).toHaveBeenCalledWith("wp-1", "ws-1");
+      expect(api.wikiSearch).toHaveBeenCalledWith("q", null, null, "relevance", "ws-1");
+      expect(api.wikiGraph).toHaveBeenCalledWith(null, null, null, null, "ws-1");
+      expect(api.wikiCheck).toHaveBeenCalledWith(null, "ws-1");
+    });
+
+    it("writes, moves and removes as the workspace", async () => {
+      const p = page("wp-1", "a");
+      const api = fakeApi({
+        wikiPut: vi.fn(async () => ({ page: p, created: false, warnings: [] }) as unknown as WikiPutResult),
+        wikiMove: vi.fn(async () => ({ page: p, rewritten: [], warnings: [] }) as never),
+        wikiRemove: vi.fn(async () => ({ removed: p, warnings: [] }) as never),
+        wikiShow: vi.fn(async () => ({ page: p, links: { outgoing: 0, broken: 0, backlinks: 0 }, conversations: [], warnings: [] })),
+        wikiLinks: vi.fn(async () => links()),
+      });
+      const store = testStore({ api });
+      store.dispatch(wikiWorkspaceChosen("ws-1"));
+      await store.dispatch(savePage({ scope: "repo:github.com/o/a", path: "a", title: "a", body: "b" } as unknown as WikiPutInput));
+      await store.dispatch(movePage({ page: p, newPath: "b", rewrite: false }));
+      await store.dispatch(removePage(p));
+      expect(api.wikiPut).toHaveBeenCalledWith(expect.anything(), "ws-1");
+      expect(api.wikiMove).toHaveBeenCalledWith("wp-1", "b", p.etag, false, "ws-1");
+      expect(api.wikiRemove).toHaveBeenCalledWith("wp-1", p.etag, "ws-1");
     });
   });
 });
