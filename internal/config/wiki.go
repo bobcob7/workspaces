@@ -2,11 +2,12 @@ package config
 
 import (
 	"fmt"
-	"net"
 	"net/url"
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/bobcob7/workspaces/internal/wiki/global"
 )
 
 const (
@@ -83,19 +84,10 @@ func checkWikiURL(raw string) error {
 	if err != nil || u.Host == "" {
 		return fmt.Errorf("%w: wiki.global.url %q is not a URL", ErrInvalid, raw)
 	}
-	if u.Scheme == "https" || (u.Scheme == "http" && loopbackHost(u.Hostname())) {
+	if u.Scheme == "https" || (u.Scheme == "http" && global.IsLoopbackHost(u.Hostname())) {
 		return nil
 	}
 	return fmt.Errorf("%w: wiki.global.url must be https, or http to a loopback host", ErrInvalid)
-}
-
-// loopbackHost is true for localhost and loopback IP addresses.
-func loopbackHost(host string) bool {
-	if host == "localhost" {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
 }
 
 // checkWikiTimeout requires a timeout from 1 s to 2 m, when one is set.
