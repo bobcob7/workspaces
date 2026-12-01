@@ -406,6 +406,28 @@ mod tests {
     }
 
     #[test]
+    fn a_file_from_before_last_seen_times_is_forgotten_after_the_retention_period() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        std::fs::write(
+            &path,
+            r#"{"sessions":{"legacy":["https://github.com/o/r/pull/1"]}}"#,
+        )
+        .unwrap();
+        let (now, clock) = test_clock();
+        let links = PrLinks::open_with(Some(path.clone()), clock);
+        assert_eq!(
+            hrefs(&links.augment("legacy", JobState::default())),
+            ["https://github.com/o/r/pull/1"],
+            "the backfilled session is kept at first"
+        );
+        now.fetch_add(RETAIN_SECS + 1, Ordering::SeqCst);
+        links.augment("current", pr_job(2));
+        assert_eq!(stored_sessions(&path), ["current"]);
+        assert!(hrefs(&links.augment("legacy", JobState::default())).is_empty());
+    }
+
+    #[test]
     fn a_session_still_listed_is_kept() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(FILE_NAME);

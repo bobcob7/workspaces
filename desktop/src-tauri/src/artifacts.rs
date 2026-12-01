@@ -817,6 +817,50 @@ mod tests {
         );
     }
 
+    /// A fake `ws` that shows two revisions and cats `bytes-of-<rev>`.
+    fn two_revisions() -> (tempfile::TempDir, Runner) {
+        let shown = show_json(&["text/plain", "image/png"]);
+        fake_ws(&format!(
+            "d=\"$(dirname \"$0\")\"\ncase \"$2\" in cat) touch \"$d/catted\"; printf \"bytes-of-$4\" ;; show) echo '{shown}' ;; esac"
+        ))
+    }
+
+    #[tokio::test]
+    async fn an_explicit_rev_wins_over_the_revision_in_the_id() {
+        let (_dir, runner) = two_revisions();
+        let content = read(&runner, "art-1a2b3c4d/r1", Some(2)).await.unwrap();
+        assert_eq!(content.rev, 2);
+        assert_eq!(content.content_type, "image/png");
+        assert_eq!(content.data_base64, Base64::encode_string(b"bytes-of-2"));
+    }
+
+    #[tokio::test]
+    async fn an_unparsable_revision_suffix_is_refused_before_running_ws() {
+        let (dir, runner) = two_revisions();
+        for id in [
+            "art-1a2b3c4d/rx",
+            "art-1a2b3c4d/r",
+            "art-1a2b3c4d/r99999999999",
+        ] {
+            let err = read(&runner, id, None).await.unwrap_err();
+            assert_eq!(err.code, "bad_args", "{id}");
+            let err = read(&runner, id, Some(1)).await.unwrap_err();
+            assert_eq!(err.code, "bad_args", "{id} with an explicit rev");
+        }
+        assert!(!dir.path().join("args").exists(), "ws ran");
+    }
+
+    #[tokio::test]
+    async fn a_revision_that_does_not_exist_is_unknown_and_reads_nothing() {
+        let (dir, runner) = two_revisions();
+        for (id, rev) in [("art-1a2b3c4d", Some(9)), ("art-1a2b3c4d/r9", None)] {
+            let err = read(&runner, id, rev).await.unwrap_err();
+            assert_eq!(err.code, "artifact_unknown", "{id}");
+            assert!(err.message.contains("no revision 9"), "{}", err.message);
+        }
+        assert!(!dir.path().join("catted").exists(), "bytes were read");
+    }
+
     #[tokio::test]
     async fn read_labels_the_bytes_with_the_revision_it_asked_for_when_one_is_added_meanwhile() {
         let before = show_json(&["text/plain", "text/markdown"]);
