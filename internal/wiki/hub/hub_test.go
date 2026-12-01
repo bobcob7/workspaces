@@ -343,6 +343,55 @@ func TestHub_Scopes(t *testing.T) {
 	})
 }
 
+func TestHub_RepoScopeForPeople(t *testing.T) {
+	t.Parallel()
+	t.Run("a person with a workspace sees its uncommitted repo pages in Scopes and Resolve", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		ws := f.workspace(t, "a")
+		writeRawPage(t, filepath.Join(f.wsPath, "a", "docs", "wiki"), "note.md", "wp-0123456789ab", "agent wrote this, uncommitted")
+		h := f.hub(Caller{Person: true, Workspace: ws}, nil)
+		statuses, _, err := h.Scopes(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, repoScope("a"), statuses[0].Scope)
+		assert.Equal(t, 1, statuses[0].Pages)
+		assert.True(t, statuses[0].Writable)
+		scope := repoScope("a")
+		_, page, _, err := h.Resolve(t.Context(), wiki.Ref{Scope: &scope, ID: "wp-0123456789ab"})
+		require.NoError(t, err)
+		assert.Contains(t, page.Body, "uncommitted")
+	})
+	t.Run("a person with no workspace still has no repo scope and is refused it", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		h := f.hub(Caller{Person: true}, nil)
+		statuses, _, err := h.Scopes(t.Context())
+		require.NoError(t, err)
+		for _, status := range statuses {
+			assert.NotEqual(t, wiki.KindRepo, status.Scope.Kind)
+		}
+		_, err = h.Backend(t.Context(), repoScope("a"))
+		var forbidden *wiki.ForbiddenError
+		require.ErrorAs(t, err, &forbidden)
+		assert.Equal(t, "not_in_workspace", forbidden.Reason)
+	})
+	t.Run("two workspaces with the same repo id read their own checkouts", func(t *testing.T) {
+		t.Parallel()
+		first, second := newFixture(t), newFixture(t)
+		writeRawPage(t, filepath.Join(first.wsPath, "a", "docs", "wiki"), "one.md", "wp-111111111111", "first")
+		first.workspace(t, "a")
+		second.workspace(t, "a")
+		h1 := first.hub(Caller{Person: true, Workspace: first.workspace(t, "a")}, nil)
+		h2 := second.hub(Caller{Person: true, Workspace: second.workspace(t, "a")}, nil)
+		s1, _, err := h1.Scopes(t.Context())
+		require.NoError(t, err)
+		s2, _, err := h2.Scopes(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, 1, s1[0].Pages)
+		assert.Equal(t, 0, s2[0].Pages)
+	})
+}
+
 func TestHub_Backlinks(t *testing.T) {
 	t.Parallel()
 	t.Run("a local link into a project page is a backlink of it, and not an orphan", func(t *testing.T) {
