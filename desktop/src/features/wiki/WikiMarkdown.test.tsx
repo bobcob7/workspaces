@@ -42,6 +42,7 @@ describe("WikiMarkdown", () => {
   it("drops raw HTML instead of rendering it", () => {
     const { container } = renderWithStore(<WikiMarkdown source={"before <b>bold</b> after"} outgoing={[]} />, testStore());
     expect(container.querySelector("b")).toBeNull();
+    expect(container.textContent).not.toContain("<b>");
     expect(container).toHaveTextContent("before");
   });
 
