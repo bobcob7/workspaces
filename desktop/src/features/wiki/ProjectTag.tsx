@@ -65,7 +65,7 @@ export const ProjectTag = ({ workspaceId }: ProjectTagProps): JSX.Element => {
             options={names}
             inputValue={draft}
             onInputChange={(_, value) => setDraft(value)}
-            renderInput={(params) => <TextField {...params} label="Project name" autoFocus />}
+            renderInput={(params) => <TextField {...params} label="Project name" autoFocus className={styles.projectName} />}
           />
           {error !== null && (
             <p role="alert" className={styles.error}>

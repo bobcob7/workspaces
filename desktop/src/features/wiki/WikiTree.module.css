@@ -65,4 +65,9 @@
   .page {
     min-height: 40px;
   }
+
+  .toggle,
+  .folder {
+    min-width: 40px;
+  }
 }

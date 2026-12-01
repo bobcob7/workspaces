@@ -10,8 +10,11 @@ const VIEW_WIDTH = 800;
 const VIEW_HEIGHT = 600;
 const LAYOUT = { width: VIEW_WIDTH, height: VIEW_HEIGHT, iterations: 300, seed: 1 };
 const NODE_RADIUS = 8;
+/** The touch target around a node: 40px across, as the phone tap-target rule asks. */
+const HIT_RADIUS = 20;
 const ZOOM_FACTOR = 1.25;
-const MIN_ZOOM = 0.5;
+/** The drawing never shrinks below its natural size; a phone scrolls it instead. */
+const MIN_ZOOM = 1;
 const MAX_ZOOM = 4;
 const DEPTHS: readonly number[] = [1, 2, 3];
 
@@ -123,8 +126,8 @@ export const WikiGraph = (): JSX.Element => {
       </div>
       {current.truncated && <p className={styles.note}>{`Showing the ${current.nodes.length} most linked pages`}</p>}
       {placed.nodes.length === 0 && <p className={styles.empty}>No pages to graph.</p>}
-      <svg className={styles.svg} viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`} width="100%">
-        <g transform={`translate(${(VIEW_WIDTH * (1 - zoom)) / 2} ${(VIEW_HEIGHT * (1 - zoom)) / 2}) scale(${zoom})`}>
+      <div className={styles.viewport}>
+        <svg className={styles.svg} viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`} width={VIEW_WIDTH * zoom} height={VIEW_HEIGHT * zoom}>
           {placed.edges.map((edge) => (
             <line key={edge.key} x1={edge.from.x} y1={edge.from.y} x2={edge.to.x} y2={edge.to.y} className={styles.edge} />
           ))}
@@ -146,6 +149,7 @@ export const WikiGraph = (): JSX.Element => {
                   }
                 }}
               >
+                <circle cx={point.x} cy={point.y} r={HIT_RADIUS} className={styles.hit} />
                 <circle cx={point.x} cy={point.y} r={NODE_RADIUS} className={node.missing ? styles.missing : styles.dot} />
                 <text x={point.x + NODE_RADIUS + 4} y={point.y + 4} className={styles.label}>
                   {node.title}
@@ -153,8 +157,8 @@ export const WikiGraph = (): JSX.Element => {
               </g>
             );
           })}
-        </g>
-      </svg>
+        </svg>
+      </div>
     </section>
   );
 };

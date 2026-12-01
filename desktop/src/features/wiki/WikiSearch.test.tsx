@@ -84,6 +84,24 @@ describe("WikiSearch", () => {
     expect(screen.getByText("deploy", { selector: "mark" })).toBeInTheDocument();
   });
 
+  it("shows a snippet's wikilinks as their labels, without brackets", async () => {
+    const api = fakeApi({ wikiSearch: vi.fn(async () => answer([hit("Go to [[runbooks/rollback|Rollback]] first.", [])])) });
+    renderWithStore(<WikiSearch />, testStore({ api }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Search the wiki" }), "deploy{Enter}");
+    const result = await screen.findByRole("button", { name: /Deploy runbook/ });
+    expect(result).toHaveTextContent("Go to Rollback first.");
+    expect(result).not.toHaveTextContent("[[");
+  });
+
+  it("drops code fences from a snippet", async () => {
+    const api = fakeApi({ wikiSearch: vi.fn(async () => answer([hit("Run:\n```sh\nmake deploy\n```", [])])) });
+    renderWithStore(<WikiSearch />, testStore({ api }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Search the wiki" }), "deploy{Enter}");
+    const result = await screen.findByRole("button", { name: /Deploy runbook/ });
+    expect(result).toHaveTextContent("make deploy");
+    expect(result).not.toHaveTextContent("```");
+  });
+
   it("opens a result's page", async () => {
     const api = fakeApi({ wikiSearch: vi.fn(async () => answer([hit("deploy", [[0, 6]])])) });
     const store = testStore({ api });

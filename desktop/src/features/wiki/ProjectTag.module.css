@@ -22,6 +22,10 @@
   overflow-wrap: anywhere;
 }
 
+.projectName input {
+  min-height: 40px;
+}
+
 @media (max-width: 720px) {
   .root {
     padding: 8px 12px;

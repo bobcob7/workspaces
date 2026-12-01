@@ -2,6 +2,7 @@ import { Button, MenuItem, Popover, TextField } from "@mui/material";
 import { useState, type FormEvent, type JSX, type MouseEvent } from "react";
 import type { WikiSearchHit } from "../../api";
 import { useAppDispatch, useAppSelector } from "../../store";
+import { wikilinkSource } from "./wikiLinks";
 import { runSearch, wikiLinkOpened } from "./wikiSlice";
 import { wikiSorts, type WikiSort } from "./wikiTypes";
 import styles from "./WikiSearch.module.css";
@@ -50,10 +51,17 @@ export const highlightParts = (snippet: string, highlights: WikiSearchHit["highl
 
 const sortLabels: Readonly<Record<WikiSort, string>> = { relevance: "Relevance", updated: "Recently updated", title: "Title" };
 
+const wikilinkPattern = new RegExp(wikilinkSource, "g");
+const codeFencePattern = /`{3,}[^\n]*/g;
+
+/** A snippet's text without its Markdown markers: a wikilink shows its label or target, code fence lines go. */
+export const plainSnippet = (text: string): string =>
+  text.replace(codeFencePattern, "").replace(wikilinkPattern, (_match, target: string, _fragment: string | undefined, label: string | undefined) => label ?? target);
+
 const Snippet = ({ hit }: { readonly hit: WikiSearchHit }): JSX.Element => (
   <p className={styles.snippet}>
     {highlightParts(hit.snippet, hit.highlights).map((part, index) =>
-      part.marked ? <mark key={index}>{part.text}</mark> : <span key={index}>{part.text}</span>,
+      part.marked ? <mark key={index}>{plainSnippet(part.text)}</mark> : <span key={index}>{plainSnippet(part.text)}</span>,
     )}
   </p>
 );

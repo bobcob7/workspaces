@@ -98,6 +98,7 @@ export const WikiEditor = ({ page }: WikiEditorProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const scopes = useAppSelector((s) => s.wiki.scopes);
   const scope = useAppSelector((s) => s.wiki.scope ?? "");
+  const savedLinks = useAppSelector((s) => (page === null ? undefined : s.wiki.links[page.id]));
   const phone = useMediaQuery(phoneQuery);
   const [draft, setDraft] = useState<Draft>(() => draftOf(page, scope));
   const [pathEdited, setPathEdited] = useState(false);
@@ -199,7 +200,7 @@ export const WikiEditor = ({ page }: WikiEditorProps): JSX.Element => {
         {showEdit && <TextField label="Body" multiline minRows={12} value={draft.body} onChange={changeField("body")} fullWidth />}
         {showPreview && (
           <div className={styles.preview} role="region" aria-label="Preview">
-            <WikiMarkdown source={previewBody} outgoing={noLinks} />
+            <WikiMarkdown source={previewBody} outgoing={savedLinks?.outgoing ?? noLinks} />
           </div>
         )}
       </div>

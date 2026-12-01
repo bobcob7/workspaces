@@ -14,6 +14,8 @@ const pickedTypes: readonly string[] = [
 /** Actions that open a section's detail pane on a phone. */
 const linkTypes: readonly string[] = ["artifacts/artifactLinkOpened"];
 const openedTypes: readonly string[] = ["loops/creatingStarted", "settings/groupChosen", "stats/windowChosen"];
+/** Wiki actions that show a view in the detail pane: a mode (new, search, graph, check) or a page's graph. */
+const wikiDetailTypes: readonly string[] = ["wiki/wikiModeChosen", "wiki/wikiPageGraphChosen"];
 
 export type Dialog = "agent" | "shell";
 
@@ -149,6 +151,12 @@ const uiSlice = createSlice({
         (action) => action.type === "wiki/wikiLinkOpened",
         (state) => {
           state.section = "wiki";
+          state.narrowPane = "detail";
+        },
+      )
+      .addMatcher(
+        (action) => wikiDetailTypes.includes(action.type),
+        (state) => {
           state.narrowPane = "detail";
         },
       )

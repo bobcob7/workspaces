@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import mermaid from "mermaid";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MermaidDiagram, maxMermaidSource, svgDataUri } from "./MermaidDiagram";
+import styles from "./MermaidDiagram.module.css";
 
 vi.mock("mermaid", () => ({
   default: {
@@ -27,6 +28,27 @@ describe("MermaidDiagram", () => {
     const image = await screen.findByRole("img", { name: "Diagram" });
     expect(image.getAttribute("src")?.startsWith("data:image/svg+xml;base64,")).toBe(true);
     expect(decode(image.getAttribute("src") ?? "")).toBe("<svg>ok</svg>");
+  });
+
+  it("sizes the image to the SVG's viewBox", async () => {
+    vi.mocked(mermaid.render).mockResolvedValueOnce({ svg: '<svg viewBox="0 0 320 180"><g/></svg>' } as never);
+    render(<MermaidDiagram code="flowchart LR" />);
+    const image = await screen.findByRole("img", { name: "Diagram" });
+    expect(image.style.width).toBe("320px");
+    expect(image.style.height).toBe("180px");
+  });
+
+  it("leaves the size to the SVG when it has no viewBox", async () => {
+    render(<MermaidDiagram code="flowchart LR" />);
+    const image = await screen.findByRole("img", { name: "Diagram" });
+    expect(image.style.width).toBe("");
+    expect(image.style.height).toBe("");
+  });
+
+  it("draws the image in a box that scrolls sideways", async () => {
+    render(<MermaidDiagram code="flowchart LR" />);
+    const image = await screen.findByRole("img", { name: "Diagram" });
+    expect(image.parentElement).toHaveClass(styles.frame ?? "");
   });
 
   it("initializes mermaid in strict mode with HTML labels off", async () => {

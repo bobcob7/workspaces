@@ -1,11 +1,11 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WikiPage, WikiPutResult, WikiScopeStatus } from "../../api";
 import { fakeApi, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
 import { WikiEditor } from "./WikiEditor";
-import { loadScopes, wikiModeChosen } from "./wikiSlice";
+import { loadScopes, openPage, wikiModeChosen } from "./wikiSlice";
 
 const page: WikiPage = {
   id: "wp-3f9a0c1d2e4b",
@@ -231,6 +231,28 @@ describe("WikiEditor", () => {
       renderWithStore(<WikiEditor page={page} />, store);
       expect(screen.getByRole("textbox", { name: "Body" })).toBeInTheDocument();
       expect(screen.getByRole("region", { name: "Preview" })).toBeInTheDocument();
+    } finally {
+      restore();
+    }
+  });
+
+  it("resolves the saved page's wikilinks in the preview, as the page view does", () => {
+    const linked = { ...page, body: "See [[runbooks/deploy|Deploy]] now." };
+    const target = { id: page.id, scope: page.scope, path: page.path, ref: page.ref, title: page.title, tags: [], updated_at: page.updated_at, etag: page.etag, stale: false };
+    const { store } = editorStore();
+    store.dispatch(
+      openPage.fulfilled(
+        { page: linked, links: { page: target, outgoing: [{ kind: "wikilink", text: "[[runbooks/deploy|Deploy]]", line: 1, fragment: null, status: "ok", reason: null, target }], backlinks: [], warnings: [] }, conversations: [] },
+        "req",
+        page.id,
+      ),
+    );
+    const restore = setPhoneWidth(false);
+    try {
+      renderWithStore(<WikiEditor page={linked} />, store);
+      const preview = screen.getByRole("region", { name: "Preview" });
+      expect(within(preview).getByRole("link", { name: "Deploy" })).toBeInTheDocument();
+      expect(preview).not.toHaveTextContent("[[");
     } finally {
       restore();
     }

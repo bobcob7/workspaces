@@ -5,6 +5,7 @@ import { repoSelected } from "../repos/reposSlice";
 import { reviewSelected } from "../reviews/reviewsSlice";
 import { groupChosen } from "../settings/settingsSlice";
 import { windowChosen } from "../stats/statsSlice";
+import { wikiModeChosen, wikiPageGraphChosen } from "../wiki/wikiSlice";
 import {
   agentFocused,
   dialogClosed,
@@ -103,6 +104,16 @@ describe("uiReducer", () => {
   ])("shows the list pane when %s clears the selection", (_name, action, type) => {
     expect(action.type).toBe(type);
     expect(uiReducer({ ...initial(), narrowPane: "detail" }, action).narrowPane).toBe("list");
+  });
+
+  it.each([
+    ["new page", wikiModeChosen("new")],
+    ["search", wikiModeChosen("search")],
+    ["graph", wikiModeChosen("graph")],
+    ["check", wikiModeChosen("check")],
+    ["a page's graph", wikiPageGraphChosen("wp-1")],
+  ])("shows the detail pane when %s is chosen on a phone", (_name, action) => {
+    expect(uiReducer(initial(), action).narrowPane).toBe("detail");
   });
 
   it("shows the sidebar initially", () => {

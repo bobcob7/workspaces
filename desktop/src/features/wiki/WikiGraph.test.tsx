@@ -147,27 +147,42 @@ describe("WikiGraph", () => {
     expect(await screen.findByText("No pages to graph.")).toBeInTheDocument();
   });
 
-  it("zooms in, out and back to the start", async () => {
+  it("zooms in and back to the natural size, never smaller", async () => {
     const { container } = renderWithStore(<WikiGraph />, testStore({ api: graphApi(graph()) }));
     await screen.findByRole("heading", { name: "Whole-wiki graph" });
-    const scaled = () => container.querySelector("svg > g")?.getAttribute("transform") ?? "";
-    expect(scaled()).toContain("scale(1)");
+    const drawnWidth = () => container.querySelector("svg")?.getAttribute("width");
+    expect(drawnWidth()).toBe("800");
     fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
-    expect(scaled()).toContain("scale(1.25)");
+    expect(drawnWidth()).toBe("1000");
     fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
     fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
-    expect(scaled()).toContain("scale(0.8)");
+    expect(drawnWidth()).toBe("800");
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
     fireEvent.click(screen.getByRole("button", { name: "Reset zoom" }));
-    expect(scaled()).toContain("scale(1)");
+    expect(drawnWidth()).toBe("800");
   });
 
-  it("draws the graph as an SVG with a viewBox", async () => {
+  it("draws the graph as an SVG with a viewBox at its natural size", async () => {
     const { container } = renderWithStore(<WikiGraph />, testStore({ api: graphApi(graph()) }));
     await screen.findByRole("heading", { name: "Whole-wiki graph" });
     const svg = container.querySelector("svg");
     expect(svg?.getAttribute("viewBox")).toBe("0 0 800 600");
-    expect(svg?.getAttribute("width")).toBe("100%");
+    expect(svg?.getAttribute("height")).toBe("600");
     expect(container.querySelectorAll('svg g[role="button"]')).toHaveLength(3);
+  });
+
+  it("scrolls the drawing inside its own container", async () => {
+    const { container } = renderWithStore(<WikiGraph />, testStore({ api: graphApi(graph()) }));
+    await screen.findByRole("heading", { name: "Whole-wiki graph" });
+    expect(container.querySelector("svg")?.parentElement).toHaveClass(styles.viewport ?? "");
+  });
+
+  it("gives each node a 40px touch target around its dot", async () => {
+    const { container } = renderWithStore(<WikiGraph />, testStore({ api: graphApi(graph()) }));
+    await screen.findByRole("heading", { name: "Whole-wiki graph" });
+    const targets = container.querySelectorAll(`svg g circle.${styles.hit}`);
+    expect(targets).toHaveLength(3);
+    targets.forEach((target) => expect(target.getAttribute("r")).toBe("20"));
   });
 
   it("shows the error when the graph cannot load", async () => {

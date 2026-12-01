@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { fakeApi, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
 import { ProjectTag, sourceText } from "./ProjectTag";
+import styles from "./ProjectTag.module.css";
 
 const scopesWith = (project: { name: string; source: string; from: string | null } | null) =>
   vi.fn(async () => ({ scopes: [], project, warnings: [] }));
@@ -53,6 +54,12 @@ describe("ProjectTag", () => {
     const listbox = await screen.findByRole("listbox");
     expect(within(listbox).getByRole("option", { name: "infra" })).toBeInTheDocument();
     expect(within(listbox).getByRole("option", { name: "docs" })).toBeInTheDocument();
+  });
+
+  it("gives the project name field the class that sizes it for touch", async () => {
+    renderWithStore(<ProjectTag workspaceId="wiki-t20-impl" />, testStore({ api: fakeApi({ wikiProjects: projects() }) }));
+    await openDialog();
+    expect(screen.getByRole("combobox", { name: "Project name" }).closest(".MuiFormControl-root")).toHaveClass(styles.projectName ?? "");
   });
 
   it("sets the typed project", async () => {

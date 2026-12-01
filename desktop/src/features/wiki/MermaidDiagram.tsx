@@ -21,9 +21,20 @@ export const svgDataUri = (svg: string): string => {
   return `data:image/svg+xml;base64,${btoa(binary)}`;
 };
 
+const viewBoxPattern = /viewBox="\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)\s*"/;
+
+/** The width and height an SVG's viewBox gives it, or null when it has no viewBox. */
+export const naturalSize = (svg: string): { readonly width: number; readonly height: number } | null => {
+  const match = viewBoxPattern.exec(svg);
+  if (match === null) {
+    return null;
+  }
+  return { width: Number(match[1]), height: Number(match[2]) };
+};
+
 type DiagramState =
   | { readonly status: "drawing" }
-  | { readonly status: "drawn"; readonly src: string }
+  | { readonly status: "drawn"; readonly src: string; readonly size: ReturnType<typeof naturalSize> }
   | { readonly status: "failed"; readonly message: string };
 
 export interface MermaidDiagramProps {
@@ -46,7 +57,7 @@ export const MermaidDiagram = ({ code }: MermaidDiagramProps): JSX.Element => {
         mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "default", flowchart: { htmlLabels: false } });
         const { svg } = await mermaid.render(id, code);
         if (current) {
-          setState({ status: "drawn", src: svgDataUri(svg) });
+          setState({ status: "drawn", src: svgDataUri(svg), size: naturalSize(svg) });
         }
       } catch (err: unknown) {
         if (current) {
@@ -73,5 +84,10 @@ export const MermaidDiagram = ({ code }: MermaidDiagramProps): JSX.Element => {
   if (state.status === "drawing") {
     return <p className={styles.drawing}>Drawing diagram...</p>;
   }
-  return <img className={styles.diagram} alt="Diagram" src={state.src} />;
+  const size = state.size === null ? undefined : { width: `${state.size.width}px`, height: `${state.size.height}px` };
+  return (
+    <div className={styles.frame}>
+      <img className={styles.diagram} alt="Diagram" src={state.src} style={size} />
+    </div>
+  );
 };

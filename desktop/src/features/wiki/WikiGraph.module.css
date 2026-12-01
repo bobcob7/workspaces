@@ -26,6 +26,8 @@
 }
 
 .select {
+  min-width: 40px;
+  min-height: 40px;
   font: inherit;
 }
 
@@ -33,18 +35,24 @@
   text-transform: none;
 }
 
-.svg {
-  display: block;
-  width: 100%;
+.viewport {
   max-width: 100%;
-  height: auto;
+  overflow: auto;
   border: 1px solid var(--border);
   border-radius: 6px;
+}
+
+.svg {
+  display: block;
 }
 
 .edge {
   stroke: var(--border);
   stroke-width: 1;
+}
+
+.hit {
+  fill: transparent;
 }
 
 .dot {
@@ -100,9 +108,5 @@ g[role="button"] {
   .action {
     min-height: 40px;
     min-width: 40px;
-  }
-
-  .select {
-    min-height: 40px;
   }
 }
