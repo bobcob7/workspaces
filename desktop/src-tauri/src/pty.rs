@@ -681,26 +681,52 @@ mod tests {
 
     #[test]
     fn a_blocked_write_does_not_block_other_terminals() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
         use std::sync::mpsc;
-        use std::time::Duration;
+        use std::time::{Duration, Instant};
         let dir_a = tempfile::tempdir().unwrap();
         let dir_b = tempfile::tempdir().unwrap();
         let terminals = Arc::new(Terminals::default());
         let a = stuck_terminal(&terminals, &dir_a);
         let b = stuck_terminal(&terminals, &dir_b);
         let flood = Arc::clone(&terminals);
+        let chunks_written = Arc::new(AtomicUsize::new(0));
+        let progress = Arc::clone(&chunks_written);
         // Far more than the tty queue and any write buffer hold.
+        let (flood_tx, flood_rx) = mpsc::channel();
         std::thread::spawn(move || {
             // Whole lines: a canonical tty discards an over-long unterminated line
             // instead of blocking the writer.
             let chunk = "xxxxxxx\n".repeat(8 * 1024);
-            for _ in 0..256 {
-                if write_blocking(&flood, a, &chunk).is_err() {
-                    return;
-                }
-            }
+            let outcome = (0..256).try_for_each(|_| {
+                write_blocking(&flood, a, &chunk)?;
+                progress.fetch_add(1, Ordering::SeqCst);
+                Ok::<(), AppError>(())
+            });
+            let _ = flood_tx.send(outcome);
         });
-        std::thread::sleep(Duration::from_millis(500));
+        // Nothing may have come back from the flood while a is stalled: an
+        // `Ok` means it never blocked, an `Err` is a real failure.
+        let still_blocked = |when: &str| {
+            assert!(
+                matches!(flood_rx.try_recv(), Err(mpsc::TryRecvError::Empty)),
+                "terminal a's flood ended {when}"
+            );
+        };
+        // Terminal A is stalled once its writer has made no progress for a
+        // whole window while the flood is still unfinished.
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let mut last = usize::MAX;
+        loop {
+            assert!(Instant::now() < deadline, "terminal a never stalled");
+            std::thread::sleep(Duration::from_millis(300));
+            still_blocked("without stalling");
+            let now = chunks_written.load(Ordering::SeqCst);
+            if now == last {
+                break;
+            }
+            last = now;
+        }
         let (done_tx, done_rx) = mpsc::channel();
         let other = Arc::clone(&terminals);
         std::thread::spawn(move || {
@@ -715,6 +741,9 @@ mod tests {
             .recv_timeout(Duration::from_secs(3))
             .expect("terminal b's write, resize and close were blocked by terminal a");
         assert!(outcome.0.is_ok() && outcome.1.is_ok() && outcome.2.is_ok());
+        still_blocked("while b was being served");
+        // Closing doesn't interrupt the OS write stuck in the writer
+        // thread, so the flood thread is left to end with the process.
         terminals.close_all();
     }
 
