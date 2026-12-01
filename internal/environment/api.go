@@ -20,8 +20,8 @@ const (
 	apiWriteTimeout      = 2 * time.Minute
 	apiIdleTimeout       = 60 * time.Second
 	apiMaxHeaderBytes    = 16 << 10
-	// apiMaxInFlight caps the POSTs that run at once, so the controller holds
-	// at most that many uploads in memory.
+	// apiMaxInFlight caps the POSTs and the content GETs that run at once, so
+	// the controller holds at most that many uploads or downloads in memory.
 	apiMaxInFlight = 4
 )
 
@@ -113,9 +113,9 @@ func (c *Controller) apiHandler() http.Handler {
 				map[string]any{"reason": envproto.ReasonRefused})
 			return
 		}
-		if r.Method == http.MethodPost {
+		if r.Method == http.MethodPost || isContentGet(r) {
 			if !c.acquireAPIPost() {
-				writeErrorDetails(w, http.StatusServiceUnavailable, "operation_limited", "the controller is busy with other uploads; try again", nil)
+				writeErrorDetails(w, http.StatusServiceUnavailable, "operation_limited", "the controller is busy with other transfers; try again", nil)
 				return
 			}
 			defer c.releaseAPIPost()
@@ -127,6 +127,12 @@ func (c *Controller) apiHandler() http.Handler {
 		}
 		handler.ServeHTTP(w, r.WithContext(WithAPICaller(r.Context(), caller)))
 	})
+}
+
+// isContentGet reports whether r reads a revision's bytes, which the
+// controller holds in memory while it answers.
+func isContentGet(r *http.Request) bool {
+	return r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/content")
 }
 
 // isArtifactsPath reports whether path is the artifact API's route or below it.
@@ -141,7 +147,7 @@ func (c *Controller) artifactAPIHandler() http.Handler {
 	return c.artifactAPI
 }
 
-// acquireAPIPost takes one of the in-flight POST slots without waiting.
+// acquireAPIPost takes one of the in-flight POST and content GET slots without waiting.
 func (c *Controller) acquireAPIPost() bool {
 	select {
 	case c.apiPosts <- struct{}{}:

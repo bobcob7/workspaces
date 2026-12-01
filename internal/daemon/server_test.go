@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -504,7 +505,7 @@ func TestServer_handleCallEnvironment(t *testing.T) {
 		_, err := Dial(p).CallEnvironment(t.Context(), "linux", callRequest("workspace.list"))
 		assertRemoteCode(t, err, "usage")
 	})
-	t.Run("a body over the call limit is 400 usage with its size message and the host isn't called", func(t *testing.T) {
+	t.Run("a body over the call limit is usage with its size message and the host isn't called", func(t *testing.T) {
 		var called atomic.Bool
 		p := callDaemon(t, func(context.Context, string, CallRequest) (CallReply, error) {
 			called.Store(true)
@@ -596,4 +597,29 @@ func callStatus(t *testing.T, socket, op string) int {
 	resp := c.send(t, "POST /v1/environments/linux/call HTTP/1.1\r\nHost: ws-daemon\r\nContent-Type: application/json\r\nContent-Length: "+strconv.Itoa(len(body))+"\r\n\r\n"+string(body))
 	defer func() { _ = resp.Body.Close() }()
 	return resp.StatusCode
+}
+
+func TestReadBodyUpTo(t *testing.T) {
+	t.Run("answers 413 usage for a body over the limit", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(`{"a":"`+strings.Repeat("x", 64)+`"}`))
+		var v map[string]string
+		assert.False(t, readBodyUpTo(rec, req, &v, 16))
+		assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
+		assert.Contains(t, rec.Body.String(), "usage")
+	})
+	t.Run("answers 400 usage for a malformed body", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(`{`))
+		var v map[string]string
+		assert.False(t, readBodyUpTo(rec, req, &v, 16))
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+	})
+	t.Run("decodes a body within the limit", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(`{"a":"b"}`))
+		var v map[string]string
+		assert.True(t, readBodyUpTo(rec, req, &v, 16))
+		assert.Equal(t, "b", v["a"])
+	})
 }

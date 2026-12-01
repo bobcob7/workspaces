@@ -23,9 +23,9 @@ const (
 	// quotaLockName is the store-wide lock that makes the quota check and
 	// the write one step. It is not an artifact id, so ids() skips it.
 	quotaLockName = ".quota.lock"
-	storeDirMode = 0o700
-	tmpMaxAge    = time.Hour
-	idAttempts   = 5
+	storeDirMode  = 0o700
+	tmpMaxAge     = time.Hour
+	idAttempts    = 5
 )
 
 // Store is CONFIG_DIR/artifacts (config.Paths.Artifacts).

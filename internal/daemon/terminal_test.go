@@ -302,7 +302,11 @@ func TestServer_handleTerminal(t *testing.T) {
 				rec := &openRecord{}
 				p, _ := terminalDaemon(t, terminalHost(rec, newFakeTerminal(), nil), OriginManaged)
 				resp := dialRaw(t, p.Socket).send(t, upgradeRequest(shellArgs, headers))
-				assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+				wantStatus := http.StatusBadRequest
+				if name == "too large" {
+					wantStatus = http.StatusRequestEntityTooLarge
+				}
+				assert.Equal(t, wantStatus, resp.StatusCode)
 				assert.Equal(t, "usage", errorCode(t, resp))
 				assert.Zero(t, rec.count())
 			})
@@ -325,7 +329,11 @@ func TestServer_handleTerminal(t *testing.T) {
 				rec := &openRecord{}
 				p, _ := terminalDaemon(t, terminalHost(rec, newFakeTerminal(), nil), OriginManaged)
 				resp := dialRaw(t, p.Socket).send(t, upgradeRequest(body, upgradeHeaders))
-				assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+				wantStatus := http.StatusBadRequest
+				if name == "too large" {
+					wantStatus = http.StatusRequestEntityTooLarge
+				}
+				assert.Equal(t, wantStatus, resp.StatusCode)
 				assert.Equal(t, "usage", errorCode(t, resp))
 				assert.Zero(t, rec.count())
 			})
