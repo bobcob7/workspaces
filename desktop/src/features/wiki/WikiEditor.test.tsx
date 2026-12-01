@@ -248,6 +248,30 @@ describe("WikiEditor", () => {
     expect(await screen.findByRole("textbox", { name: "Title" })).toHaveValue("Deploy runbook v2");
   });
 
+  it("does not ask before leaving once the server copy has been reloaded", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const serverCopy = { ...page, title: "Deploy runbook v2", etag: "sha256:three" };
+    const { store } = editorStore({
+      wikiPut: vi.fn(async () => Promise.reject({ code: "wiki_conflict", message: "Changed since you opened it", details: {} })),
+      wikiShow: vi.fn(async () => ({ page: serverCopy, links: { outgoing: 0, broken: 0, backlinks: 0 }, conversations: [], warnings: [] })),
+      wikiLinks: vi.fn(async () => ({ page: serverCopy, outgoing: [], backlinks: [], warnings: [] })),
+    });
+    store.dispatch(wikiModeChosen("edit"));
+    renderWithStore(<WikiEditor page={page} />, store);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Reload" }));
+    expect(await screen.findByRole("textbox", { name: "Title" })).toHaveValue("Deploy runbook v2");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(store.getState().wiki.mode).toBe("read");
+  });
+
+  it("shows the scope a new page is saved into when the scope is only the loaded default", () => {
+    const { store } = editorStore();
+    renderWithStore(<WikiEditor page={null} />, store);
+    expect(screen.getByRole("combobox", { name: "Scope" })).toHaveTextContent("local");
+  });
+
   it("asks before leaving with unsaved changes and stays when declined", async () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     const { store } = editorStore();

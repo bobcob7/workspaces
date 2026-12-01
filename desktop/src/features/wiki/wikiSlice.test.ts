@@ -336,6 +336,14 @@ describe("wikiSlice failures and races", () => {
       const state = wikiReducer(initial(), loadProject.rejected(null, "req", "fix-1", failure));
       expect(state.error).toEqual(failure);
     });
+
+    it("returns and keeps the failure when a workspace's scopes cannot be read", async () => {
+      const store = testStore({ api: fakeApi({ wikiScopes: vi.fn(async () => Promise.reject(failure)) }) });
+      const outcome = await store.dispatch(loadProject("fix-1"));
+      expect(loadProject.rejected.match(outcome)).toBe(true);
+      expect(outcome.payload).toMatchObject({ code: failure.code, message: failure.message });
+      expect(store.getState().wiki.error).toMatchObject({ code: failure.code, message: failure.message });
+    });
   });
 
   describe("superseded responses", () => {
@@ -370,6 +378,29 @@ describe("wikiSlice failures and races", () => {
       state = wikiReducer(state, openPage.fulfilled({ page: page("wp-1", "a"), links: links(), conversations: [] }, "a", "@wiki:local/a"));
       expect(state.pages).toHaveProperty("wp-2");
       expect(state.pages).not.toHaveProperty("wp-1");
+    });
+
+    it("keeps a good page when a superseded open fails", () => {
+      let state = wikiReducer(initial(), openPage.pending("a", "@wiki:local/a"));
+      state = wikiReducer(state, openPage.pending("b", "@wiki:local/b"));
+      state = wikiReducer(state, openPage.fulfilled({ page: page("wp-2", "b"), links: links(), conversations: [] }, "b", "@wiki:local/b"));
+      state = wikiReducer(state, openPage.rejected(null, "a", "@wiki:local/a", failure));
+      expect(state.pages).toHaveProperty("wp-2");
+      expect(state.error).toBeNull();
+    });
+
+    it("does not report the error of a superseded graph load", () => {
+      let state = wikiReducer(initial(), loadGraph.pending("a", { root: "wp-1", depth: 1 }));
+      state = wikiReducer(state, loadGraph.pending("b", { root: "wp-2", depth: 1 }));
+      state = wikiReducer(state, loadGraph.rejected(null, "a", { root: "wp-1", depth: 1 }, failure));
+      expect(state.error).toBeNull();
+    });
+
+    it("does not report the error of a superseded load of the same scope", () => {
+      let state = wikiReducer(initial(), loadPages.pending("a", "local"));
+      state = wikiReducer(state, loadPages.pending("b", "local"));
+      state = wikiReducer(state, loadPages.rejected(null, "a", "local", failure));
+      expect(state.error).toBeNull();
     });
 
     it("ignores a scope's list that a newer load of the same scope has superseded", () => {
