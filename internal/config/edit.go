@@ -83,6 +83,9 @@ func Settings(data []byte) ([]Setting, error) {
 	if meta.IsDefined("claude") {
 		rules = append(rules, claudeRules()...)
 	}
+	if meta.IsDefined("wiki") {
+		rules = append(rules, wikiRules()...)
+	}
 	settings := make([]Setting, 0, len(rules))
 	for _, rule := range rules {
 		settings = append(settings, settingFor(rule, &cfg, meta))
@@ -436,6 +439,18 @@ func claudeRules() []keyRule {
 	}
 }
 
+// wikiRules are [wiki.global]'s keys, listed only when config.toml has the [wiki] table (ADR 0088).
+func wikiRules() []keyRule {
+	return []keyRule{
+		{key: "wiki.global.url", typ: TypeString, table: "wiki.global", leaf: "url"},
+		{key: "wiki.global.ca_file", typ: TypeString, table: "wiki.global", leaf: "ca_file"},
+		{key: "wiki.global.cert_file", typ: TypeString, table: "wiki.global", leaf: "cert_file"},
+		{key: "wiki.global.key_file", typ: TypeString, table: "wiki.global", leaf: "key_file"},
+		{key: "wiki.global.timeout", typ: TypeDuration, table: "wiki.global", leaf: "timeout"},
+		{key: "wiki.global.cache", typ: TypeBool, table: "wiki.global", leaf: "cache"},
+	}
+}
+
 // profileRule is review.profiles.<name>.<leaf>.
 func profileRule(name, leaf string) keyRule {
 	table := "review.profiles." + name
@@ -455,7 +470,7 @@ func parseUnsetKey(key string) (keyRule, error) {
 
 // parseKeyWith is parseKey with the rule for profile names passed in.
 func parseKeyWith(key string, nameOK func(string) bool) (keyRule, error) {
-	for _, rule := range slices.Concat(fixedRules(), runnerFixedRules(), environmentRules(), claudeRules()) {
+	for _, rule := range slices.Concat(fixedRules(), runnerFixedRules(), environmentRules(), claudeRules(), wikiRules()) {
 		if rule.key == key {
 			return rule, nil
 		}
@@ -541,6 +556,18 @@ func valueOf(rule keyRule, cfg *Config) any {
 	switch rule.key {
 	case "claude.config_dir":
 		return cfg.Claude.Mode()
+	case "wiki.global.url":
+		return cfg.Wiki.Global.URL
+	case "wiki.global.ca_file":
+		return cfg.Wiki.Global.CAFile
+	case "wiki.global.cert_file":
+		return cfg.Wiki.Global.CertFile
+	case "wiki.global.key_file":
+		return cfg.Wiki.Global.KeyFile
+	case "wiki.global.timeout":
+		return withDefault(cfg.Wiki.Global.Timeout, FormatDuration(defaultWikiTimeout))
+	case "wiki.global.cache":
+		return cfg.Wiki.Global.CacheOn()
 	case "defaults.host":
 		return cfg.EffectiveHosts()[0].Name
 	case "defaults.owners":
@@ -708,6 +735,10 @@ func defaultOf(rule keyRule) any {
 	switch rule.key {
 	case "claude.config_dir":
 		return ClaudeConfigAuto
+	case "wiki.global.timeout":
+		return FormatDuration(defaultWikiTimeout)
+	case "wiki.global.cache":
+		return true
 	case "defaults.host":
 		return defaultHost
 	case "defaults.owners", "environments.default_scope":
