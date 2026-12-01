@@ -122,6 +122,9 @@ func (a *App) newMachineWikiGetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if m.caller.Workspace != nil {
+				a.recordWikiRead(ctx, m.caller.Workspace.ID, page)
+			}
 			return a.writeJSON(machineWikiGetJSON{
 				Page:     pageJSON(page, opts.body),
 				File:     stringOrNil(file),

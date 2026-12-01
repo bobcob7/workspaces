@@ -19,6 +19,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/daemon"
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/lifetime"
+	"github.com/bobcob7/workspaces/internal/wiki/convo"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
@@ -46,6 +47,9 @@ type claudeOptions struct {
 	// cited is the artifacts the prompt cites, recorded for the new
 	// workspace once it exists (ADR 0084).
 	cited []artifact.Ref
+	// wikiPages is the wiki pages the prompt names, recorded as cited by the
+	// new workspace once it exists (ADR 0088).
+	wikiPages []convo.PageInfo
 	// project is --project: the project the new workspace gets, "" to clear
 	// it, or nil for none (W12).
 	project *string
@@ -324,6 +328,7 @@ func (a *App) runClaude(ctx context.Context, opts *claudeOptions) error {
 	a.writeChildScope(ws.ID, scope)
 	a.writeProjectFlag(ws.ID, opts.project)
 	a.recordStartCited(ctx, &ws, opts.cited)
+	a.recordWikiCited(ctx, &ws, opts.wikiPages)
 	if opts.started != nil {
 		opts.started(&ws, started.ID)
 	}
@@ -338,6 +343,10 @@ func (a *App) runClaude(ctx context.Context, opts *claudeOptions) error {
 func (a *App) prepareClaude(ctx context.Context, opts *claudeOptions, runOn string) error {
 	var err error
 	opts.claudeArgs, err = a.artifactHints(ctx, opts.claudeArgs, runOn)
+	if err != nil {
+		return err
+	}
+	opts.claudeArgs, opts.wikiPages, err = a.wikiHints(ctx, opts.claudeArgs)
 	if err != nil {
 		return err
 	}

@@ -332,6 +332,10 @@ func (a *App) runMachineSpawnRunner(ctx context.Context, opts *machineSpawnOptio
 	if err != nil {
 		return err
 	}
+	hinted, wikiPages, err := a.wikiHints(ctx, hinted)
+	if err != nil {
+		return err
+	}
 	prompt = hinted[0]
 	model, err := runnerModelArgs(after)
 	if err != nil {
@@ -351,6 +355,7 @@ func (a *App) runMachineSpawnRunner(ctx context.Context, opts *machineSpawnOptio
 	a.writeChildScope(started.Workspace.ID, *opts.scope)
 	a.inheritProject(started.Workspace.ID, caller)
 	a.recordStartCited(ctx, &started.Workspace, artifact.FindCitations(prompt))
+	a.recordWikiCited(ctx, &started.Workspace, wikiPages)
 	result := func(r claudeResult) any { return runnerSpawnJSON(opts.role, &started, &r) }
 	return a.printClaudeResult(&started.Workspace, started.Session, result)
 }

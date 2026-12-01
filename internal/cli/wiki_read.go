@@ -9,9 +9,11 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/bobcob7/workspaces/internal/wiki"
+	"github.com/bobcob7/workspaces/internal/wiki/convo"
 	"github.com/bobcob7/workspaces/internal/wiki/hub"
 	"github.com/bobcob7/workspaces/internal/wiki/projects"
 	"github.com/bobcob7/workspaces/internal/wiki/search"
+	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
 // The read operations of the wiki (ADR 0088), shared by ws wiki and ws
@@ -208,8 +210,7 @@ type wikiShowJSON struct {
 	Warnings      []string               `json:"warnings"`
 }
 
-// wikiConversationJSON is a conversation that read or cited a page. Reads are
-// recorded from T12 on, so show prints none until then.
+// wikiConversationJSON is a conversation that read or cited a page.
 type wikiConversationJSON struct {
 	Workspace   string   `json:"workspace"`
 	Name        *string  `json:"name"`
@@ -235,6 +236,37 @@ func showWiki(ctx context.Context, h *hub.Hub, ref string) (wikiShowJSON, error)
 		Conversations: []wikiConversationJSON{},
 		Warnings:      emptySlice(warnings),
 	}, nil
+}
+
+// pageConversations is the conversations that read or cited page id, newest
+// first, and the warnings with any from its record or the workspace list. A
+// workspace that is gone is removed; its environment is never checked here.
+func (a *App) pageConversations(id string, warnings []string) ([]wikiConversationJSON, []string) {
+	links, linkWarnings, err := convo.ForPage(a.wikiLinksDir(), id)
+	warnings = slices.Concat(warnings, linkWarnings)
+	if err != nil {
+		return []wikiConversationJSON{}, append(warnings, err.Error())
+	}
+	list, err := a.workspaces.List()
+	if err != nil {
+		warnings = append(warnings, fmt.Sprintf("listing workspaces for conversations: %v", err))
+	}
+	rows := convo.Conversations(links)
+	out := make([]wikiConversationJSON, 0, len(rows))
+	for i := range rows {
+		out = append(out, conversationOfPage(&rows[i], list, err == nil))
+	}
+	return out, emptySlice(warnings)
+}
+
+// conversationOfPage is row as show prints it. removed is set only when the
+// list was read, for a workspace on this machine that is no longer listed.
+func conversationOfPage(row *convo.Conversation, list []workspace.Workspace, listed bool) wikiConversationJSON {
+	removed := listed && row.Environment == nil && workspaceByID(list, row.Workspace).ID == ""
+	return wikiConversationJSON{
+		Workspace: row.Workspace, Name: row.Name, Environment: row.Environment, Actions: row.Actions,
+		FirstAt: wikiTime(row.FirstAt), LastAt: wikiTime(row.LastAt), Removed: removed,
+	}
 }
 
 // pageLinks counts the links out of page and into it.
@@ -361,6 +393,7 @@ func (a *App) newWikiShowCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			out.Conversations, out.Warnings = a.pageConversations(out.Page.ID, out.Warnings)
 			return a.writeJSON(out)
 		})),
 	}

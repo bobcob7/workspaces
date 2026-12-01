@@ -50,6 +50,9 @@ func (a *App) newWikiCmd() *cobra.Command {
 		a.newWikiGraphCmd(),
 		a.newWikiCheckCmd(),
 		a.newWikiProjectCmd(),
+		a.newWikiConversationsCmd(),
+		a.newWikiCiteCmd(),
+		a.newWikiScanCmd(),
 	)
 	return cmd
 }
