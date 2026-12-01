@@ -156,6 +156,11 @@ func TestClient_GetPage(t *testing.T) {
 	})
 }
 
+// padded is payload followed by spaces, size bytes long: valid JSON of exactly size bytes.
+func padded(payload string, size int) string {
+	return payload + strings.Repeat(" ", size-len(payload))
+}
+
 func TestClient_Write(t *testing.T) {
 	t.Parallel()
 	store := newTestStore(t)
@@ -223,13 +228,41 @@ func TestClient_Protocol(t *testing.T) {
 		_, err := client.Health(t.Context())
 		assert.Equal(t, reasonProtocol, unreachableReason(err))
 	})
-	t.Run("an answer over the limit is a protocol failure", func(t *testing.T) {
+	t.Run("an answer at the limit is read", func(t *testing.T) {
 		t.Parallel()
 		client := fakeServer(t, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set(wikihttp.HeaderProtocol, "1")
-			_, _ = w.Write([]byte(strings.Repeat("x", maxJSONBytes+1)))
+			_, _ = w.Write([]byte(padded(`{"protocol":1}`, maxJSONBytes)))
 		})
 		_, err := client.Health(t.Context())
+		require.NoError(t, err)
+	})
+	t.Run("an answer one byte over the limit is a protocol failure", func(t *testing.T) {
+		t.Parallel()
+		client := fakeServer(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set(wikihttp.HeaderProtocol, "1")
+			_, _ = w.Write([]byte(padded(`{"protocol":1}`, maxJSONBytes+1)))
+		})
+		_, err := client.Health(t.Context())
+		assert.Equal(t, reasonProtocol, unreachableReason(err))
+	})
+	t.Run("a page answer at its limit is read", func(t *testing.T) {
+		t.Parallel()
+		client := fakeServer(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set(wikihttp.HeaderProtocol, "1")
+			_, _ = w.Write([]byte(padded(`{"created":true,"warnings":[]}`, maxPageBytes)))
+		})
+		answer, err := client.PutPage(t.Context(), "wp-aaaaaaaaaaaa", pageWrite{Path: "made/one", Title: "One", Body: "# One"})
+		require.NoError(t, err)
+		assert.True(t, answer.Created)
+	})
+	t.Run("a page answer one byte over its limit is a protocol failure", func(t *testing.T) {
+		t.Parallel()
+		client := fakeServer(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set(wikihttp.HeaderProtocol, "1")
+			_, _ = w.Write([]byte(padded(`{"created":true,"warnings":[]}`, maxPageBytes+1)))
+		})
+		_, err := client.PutPage(t.Context(), "wp-aaaaaaaaaaaa", pageWrite{Path: "made/one", Title: "One", Body: "# One"})
 		assert.Equal(t, reasonProtocol, unreachableReason(err))
 	})
 	t.Run("an error answer with an unknown code is a protocol failure", func(t *testing.T) {
