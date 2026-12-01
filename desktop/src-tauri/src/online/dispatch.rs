@@ -322,7 +322,7 @@ pub async fn dispatch(
         }
         "terminal_write" => {
             let (id, data) = args!(args, { id: u32, data: String });
-            result(commands::terminal_write(State::new(&ctx.state), id, data))
+            result(commands::terminal_write(State::new(&ctx.state), id, data).await)
         }
         "terminal_resize" => {
             let (id, cols, rows) = args!(args, { id: u32, cols: u16, rows: u16 });
