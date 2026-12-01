@@ -257,7 +257,7 @@ func TestStore_Remove(t *testing.T) {
 		t.Parallel()
 		store := newTestStore(t)
 		enrolled := enrolledEnvironment(t, store)
-		require.NoError(t, store.WriteSnapshot("linux-server", []byte("{}")))
+		require.NoError(t, store.WriteSnapshot(t.Context(), "linux-server", []byte("{}")))
 		rec, revoked, err := store.Remove(t.Context(), "linux-server")
 		require.NoError(t, err)
 		assert.Equal(t, enrolled.ID, rec.ID)
@@ -413,7 +413,7 @@ func TestStore_WriteSnapshot(t *testing.T) {
 		enrolledEnvironment(t, store)
 		_, _, err := store.Remove(t.Context(), "linux-server")
 		require.NoError(t, err)
-		require.ErrorIs(t, store.WriteSnapshot("linux-server", []byte("{}")), ErrUnknown)
+		require.ErrorIs(t, store.WriteSnapshot(t.Context(), "linux-server", []byte("{}")), ErrUnknown)
 		assert.NoDirExists(t, store.snapshotDir("linux-server"))
 	})
 	t.Run("waits for the store lock held by Remove", func(t *testing.T) {
@@ -423,10 +423,10 @@ func TestStore_WriteSnapshot(t *testing.T) {
 		unlock, err := store.lock(t.Context())
 		require.NoError(t, err)
 		done := make(chan error, 1)
-		go func() { done <- store.WriteSnapshot("linux-server", []byte("{}")) }()
+		go func() { done <- store.WriteSnapshot(t.Context(), "linux-server", []byte("{}")) }()
 		select {
-		case <-done:
-			t.Fatal("WriteSnapshot did not wait for the store lock")
+		case err := <-done:
+			t.Fatalf("WriteSnapshot did not wait for the store lock (returned %v)", err)
 		case <-time.After(200 * time.Millisecond):
 		}
 		unlock()
@@ -436,7 +436,7 @@ func TestStore_WriteSnapshot(t *testing.T) {
 		t.Parallel()
 		store := newTestStore(t)
 		enrolledEnvironment(t, store)
-		require.NoError(t, store.WriteSnapshot("linux-server", []byte(`{"workspaces":[]}`)))
+		require.NoError(t, store.WriteSnapshot(t.Context(), "linux-server", []byte(`{"workspaces":[]}`)))
 		data, err := store.ReadSnapshot("linux-server")
 		require.NoError(t, err)
 		assert.JSONEq(t, `{"workspaces":[]}`, string(data))
@@ -452,7 +452,7 @@ func TestStore_WriteSnapshot(t *testing.T) {
 	t.Run("refuses an invalid name", func(t *testing.T) {
 		t.Parallel()
 		store := newTestStore(t)
-		require.ErrorIs(t, store.WriteSnapshot("../escape", []byte("{}")), ErrNameInvalid)
+		require.ErrorIs(t, store.WriteSnapshot(t.Context(), "../escape", []byte("{}")), ErrNameInvalid)
 		_, err := store.ReadSnapshot("../escape")
 		require.ErrorIs(t, err, ErrNameInvalid)
 	})

@@ -368,11 +368,11 @@ func (s *Store) Renew(ctx context.Context, id string, csrPEM []byte) (envproto.R
 // name. It holds the store lock and re-checks that the environment exists,
 // so a snapshot that was in flight when Remove ran doesn't recreate the
 // removed environment's directory; that is ErrUnknown.
-func (s *Store) WriteSnapshot(name string, data []byte) error {
+func (s *Store) WriteSnapshot(ctx context.Context, name string, data []byte) error {
 	if !validName(name) {
 		return ErrNameInvalid
 	}
-	unlock, err := s.lock(context.Background())
+	unlock, err := s.lock(ctx)
 	if err != nil {
 		return err
 	}
