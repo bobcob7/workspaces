@@ -134,7 +134,7 @@ func (a *App) importOutline(ctx context.Context, w wikiWriter, path string, opts
 // readImportMap reads --map, or returns nil when it is not given.
 func (a *App) readImportMap(file string) (map[string]outline.MapEntry, error) {
 	if file == "" {
-		return nil, nil
+		return map[string]outline.MapEntry{}, nil
 	}
 	src, closeSrc, err := a.wikiInputSource(file)
 	if err != nil {

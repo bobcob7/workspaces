@@ -42,7 +42,7 @@ func TestApp_machineWikiImportOutline(t *testing.T) {
 		code, out := runMachineWiki(t, e, importOutlineArgs(export, "--scope", "local")...)
 		require.Equal(t, exitOK, code, e.stderr.String())
 		assert.Equal(t, false, out["dry_run"])
-		assert.Equal(t, float64(1), jsonObject(t, out["links"])["rewritten"])
+		assert.InDelta(t, 1, jsonObject(t, out["links"])["rewritten"], 0)
 		assert.Empty(t, jsonArray(t, jsonObject(t, out["links"])["unresolved"]))
 		assert.Equal(t, "Handbook/Procedures/Testing.md", importedSource(t, out, "handbook/procedures/testing"))
 		assert.Equal(t, "See [[handbook/procedures/testing|Testing]].\n", wikiBodyOf(t, e, "@wiki:local/handbook/procedures/git-workflow"))

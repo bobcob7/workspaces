@@ -343,11 +343,8 @@ func (c *converter) rewriteDocLink(idx *linkIndex, source, link string) string {
 
 // splitDocTarget splits "<slug>-<urlId>" at its last hyphen.
 func splitDocTarget(target string) (slug, urlID string, ok bool) {
-	i := strings.LastIndex(target, "-")
-	if i < 0 {
-		return "", "", false
-	}
-	return target[:i], target[i+1:], true
+	slug, urlID, found := strings.CutLast(target, "-")
+	return slug, urlID, found
 }
 
 // linkIndex finds the imported page a link names.

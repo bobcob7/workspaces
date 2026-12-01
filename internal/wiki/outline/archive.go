@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path"
 	"regexp"
@@ -128,9 +129,17 @@ func zipEntry(f *zip.File) Entry {
 	return Entry{
 		Name: f.Name,
 		Kind: zipKind(mode),
-		Size: int64(f.UncompressedSize64),
+		Size: zipSize(f),
 		open: func() (io.ReadCloser, error) { return f.Open() },
 	}
+}
+
+// zipSize is the declared uncompressed size of f, capped at the largest int64.
+func zipSize(f *zip.File) int64 {
+	if f.UncompressedSize64 > math.MaxInt64 {
+		return math.MaxInt64
+	}
+	return int64(f.UncompressedSize64)
 }
 
 // zipKind is the kind of an entry with mode in a .zip file.
