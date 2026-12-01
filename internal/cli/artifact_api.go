@@ -22,7 +22,7 @@ func (a *App) artifactAPI() http.Handler {
 	mux.Handle("GET /v1/artifacts", a.withAPICaller(a.apiList))
 	mux.Handle("POST /v1/artifacts", a.withAPICaller(a.apiAdd))
 	mux.Handle("GET /v1/artifacts/{id}", a.withAPICaller(a.apiShow))
-	mux.Handle("GET /v1/artifacts/{id}/content", a.withAPICaller(a.apiContent))
+	mux.Handle(envproto.ArtifactContentPattern, a.withAPICaller(a.apiContent))
 	mux.Handle("POST /v1/artifacts/{id}/revisions", a.withAPICaller(a.apiPut))
 	mux.Handle("DELETE /v1/artifacts/{id}", a.withAPICaller(a.apiRemove))
 	mux.Handle("GET /v1/artifacts/{id}/threads", a.withAPICaller(a.apiThreads))
