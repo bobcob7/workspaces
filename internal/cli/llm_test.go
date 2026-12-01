@@ -220,7 +220,8 @@ func TestGuideTopics(t *testing.T) {
 		assert.NotContains(t, wikiGuide, "a person writes them")
 		assert.NotContains(t, wikiGuide, "Reads are not recorded")
 		assert.Contains(t, wikiGuide, "`get` records that your workspace read the page")
-		assert.Contains(t, wikiGuide, "`wiki_forbidden`")
+		prose, _, _ := strings.Cut(wikiGuide, "\n## Exit codes")
+		assert.Contains(t, prose, "`wiki_forbidden`", "the overview says which scopes agents may not write")
 		assert.Contains(t, mustGuide(t, "machine"), "ws machine wiki [get | search | list | scopes | project | create | update | mv | rm | links | graph | check")
 	})
 	t.Run("the overview points to every guide", func(t *testing.T) {
