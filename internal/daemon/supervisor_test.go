@@ -135,6 +135,24 @@ func (f *sessionFixture) readStatus() runner.Status {
 	return st
 }
 
+// expectWaiters reports each Start or Stop that holds an in-flight start and is
+// about to wait on it, and returns a func that blocks until n have.
+func expectWaiters(t *testing.T, sup *Supervisor, n int) func() {
+	t.Helper()
+	waiting := make(chan struct{}, n+4)
+	sup.onWait = func() { waiting <- struct{}{} }
+	return func() {
+		t.Helper()
+		for range n {
+			select {
+			case <-waiting:
+			case <-time.After(5 * time.Second):
+				t.Fatal("a waiter never reached the in-flight start")
+			}
+		}
+	}
+}
+
 func TestSupervisor_Reconcile(t *testing.T) {
 	t.Parallel()
 	t.Run("adopts a live runner", func(t *testing.T) {
@@ -338,6 +356,7 @@ func TestSupervisor_Start(t *testing.T) {
 			return startProcess(exe, args, dir, logPath, env)
 		}
 		sup := f.supervisor(starter, nil)
+		secondWaiting := expectWaiters(t, sup, 1)
 		pids := make(chan int, 2)
 		start := func() {
 			pid, err := sup.Start(t.Context(), "ws-1", false)
@@ -347,7 +366,7 @@ func TestSupervisor_Start(t *testing.T) {
 		go start()
 		require.Eventually(t, func() bool { return len(starter.StartCalls()) == 1 }, 5*time.Second, time.Millisecond)
 		go start()
-		time.Sleep(20 * time.Millisecond)
+		secondWaiting()
 		close(release)
 		first, second := <-pids, <-pids
 		assert.Equal(t, first, second)
@@ -440,6 +459,7 @@ func TestSupervisor_Start(t *testing.T) {
 			return startProcess(exe, args, dir, logPath, env)
 		}
 		sup := f.supervisor(starter, func(c *SupervisorConfig) { c.StartWait = time.Minute })
+		waiterWaiting := expectWaiters(t, sup, 1)
 		firstCtx, cancelFirst := context.WithCancel(t.Context())
 		firstDone := make(chan error, 1)
 		go func() {
@@ -456,12 +476,7 @@ func TestSupervisor_Start(t *testing.T) {
 			pid, err := sup.Start(t.Context(), "ws-1", false)
 			waiter <- answer{pid, err}
 		}()
-		require.Eventually(t, func() bool {
-			sup.mu.Lock()
-			defer sup.mu.Unlock()
-			return sup.starting["ws-1"] != nil
-		}, 5*time.Second, time.Millisecond)
-		time.Sleep(20 * time.Millisecond)
+		waiterWaiting()
 		cancelFirst()
 		require.ErrorIs(t, <-firstDone, context.Canceled)
 		select {
@@ -800,6 +815,38 @@ func TestSupervisor_Watch(t *testing.T) {
 		sup.poll(t.Context())
 		assert.Len(t, starter.StartCalls(), 2)
 	})
+	t.Run("a failed resume clears the in-flight start, restarts the backoff clock and tells its waiters", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		starter := f.starter()
+		sup := f.supervisor(starter, nil)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		delete(f.procs.alive, 7)
+		sup.poll(t.Context())
+		f.clock.now = f.clock.now.Add(5 * time.Second)
+		var inFlight *startCall // what a Start arriving mid-resume waits on
+		starter.StartFunc = func(string, []string, string, string, []string) (int, error) {
+			sup.mu.Lock()
+			defer sup.mu.Unlock()
+			inFlight = sup.starting["ws-1"]
+			return 0, errors.New("exec failed")
+		}
+		sup.poll(t.Context())
+		require.Len(t, starter.StartCalls(), 1)
+		require.NotNil(t, inFlight, "the resume was not marked in flight")
+		select {
+		case <-inFlight.done:
+		default:
+			t.Fatal("the failed resume never answered its waiters")
+		}
+		assertRemoteCode(t, inFlight.err, "runner_failed")
+		assert.Zero(t, inFlight.pid)
+		sup.mu.Lock()
+		defer sup.mu.Unlock()
+		assert.Nil(t, sup.starting["ws-1"], "the failed resume is still in flight")
+		assert.Equal(t, f.clock.now, sup.runners["ws-1"].deadSince)
+	})
 	t.Run("a resume cut short by the daemon's shutdown doesn't count as a restart", func(t *testing.T) {
 		f := newSessionFixture(t)
 		f.procs.alive[7] = true
@@ -869,6 +916,7 @@ func TestSupervisor_Watch(t *testing.T) {
 		f.writeStatus(7, nil)
 		starter := f.starter()
 		sup := f.supervisor(starter, func(c *SupervisorConfig) { c.StartWait = time.Minute })
+		bothWaiting := expectWaiters(t, sup, 2)
 		require.NoError(t, sup.Reconcile(t.Context()))
 		delete(f.procs.alive, 7)
 		sup.poll(t.Context())
@@ -915,7 +963,7 @@ func TestSupervisor_Watch(t *testing.T) {
 			ok, err := sup.Stop(t.Context(), "ws-1")
 			stopDone <- stopped{ok, err}
 		}()
-		time.Sleep(20 * time.Millisecond)
+		bothWaiting()
 		releaseAll()
 		<-polled
 		pid := <-startPID
@@ -926,6 +974,52 @@ func TestSupervisor_Watch(t *testing.T) {
 		assert.Len(t, starter.StartCalls(), 1, "a second runner was started")
 		require.NotEmpty(t, starter.SignalCalls())
 		assert.Equal(t, 101, starter.SignalCalls()[0].Pgid)
+	})
+	t.Run("a dead runner still reading starting is finalized as stopped when its stop was asked for", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		starter := f.starter()
+		sup := f.supervisor(starter, nil)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		// A resumed runner that died inside the restart window reads starting.
+		delete(f.procs.alive, 7)
+		f.writeStatus(7, func(st *runner.Status) {
+			st.Restarts = 1
+			st.UpdatedAt = f.clock.now.Add(-time.Minute)
+		})
+		require.NoError(t, f.files.RequestStop())
+		sup.poll(t.Context())
+		assert.Empty(t, starter.StartCalls(), "a stopped runner was resumed")
+		assert.True(t, sup.Idle())
+		st := f.readStatus()
+		require.NotNil(t, st.Exit)
+		assert.Equal(t, "stopped", *st.Exit)
+	})
+	t.Run("a dead runner whose stop can't be finalized stays tracked and is not resumed", func(t *testing.T) {
+		f := newSessionFixture(t)
+		run, err := f.files.ReadRun()
+		require.NoError(t, err)
+		run.Parent = "rn-0"
+		require.NoError(t, f.files.WriteRun(&run))
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		starter := f.starter()
+		store := &RunnerRecordsMock{LineageFunc: func(string) (string, []string, error) {
+			return "", nil, errors.New("store down")
+		}}
+		sup := f.supervisor(starter, func(c *SupervisorConfig) { c.Store = store })
+		require.NoError(t, sup.Reconcile(t.Context()))
+		delete(f.procs.alive, 7)
+		require.NoError(t, f.files.RequestStop())
+		f.clock.now = f.clock.now.Add(time.Hour)
+		sup.poll(t.Context())
+		assert.Empty(t, starter.StartCalls(), "a stopped runner was resumed")
+		assert.False(t, sup.Idle())
+		assert.Nil(t, f.readStatus().Exit)
+		store.LineageFunc = func(string) (string, []string, error) { return "", nil, errors.New("store still down") }
+		sup.poll(t.Context())
+		assert.Len(t, store.LineageCalls(), 2, "the finalize wasn't retried")
 	})
 	t.Run("a runner a Stop is acting on is not resumed by poll", func(t *testing.T) {
 		f := newSessionFixture(t)
@@ -1025,6 +1119,38 @@ func TestSupervisor_Warnings(t *testing.T) {
 		}
 		close(stop)
 		<-done
+		assert.Equal(t, []string{"config.toml: bad table"}, sup.Warnings())
+	})
+	t.Run("a resume races Warnings without a data race", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		sup := f.supervisor(f.starter(), func(c *SupervisorConfig) {
+			c.LoadConfig = func() (config.Config, error) { return config.Config{}, errors.New("bad table") }
+		})
+		require.NoError(t, sup.Reconcile(t.Context()))
+		stop := make(chan struct{})
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					sup.Warnings()
+				}
+			}
+		}()
+		for _, wait := range []time.Duration{5 * time.Second, 30 * time.Second} {
+			delete(f.procs.alive, sup.Runners()[0].PID)
+			sup.poll(t.Context())
+			f.clock.now = f.clock.now.Add(wait)
+			sup.poll(t.Context())
+		}
+		close(stop)
+		<-done
+		assert.Equal(t, 2, f.readStatus().Restarts)
 		assert.Equal(t, []string{"config.toml: bad table"}, sup.Warnings())
 	})
 }
