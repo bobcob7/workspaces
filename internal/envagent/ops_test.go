@@ -636,8 +636,11 @@ func TestAgent_dedupe(t *testing.T) {
 		}}
 		runAgent(t, newOpsAgent(fx, runner, opsOptions()))
 		awaitOnline(t, fx)
+		// The deadline must outlast delivery under load: a request that arrives already
+		// expired is refused before the op starts, and the test would not cut the op off.
 		first := askAgent(t, fx, opRequestDue(t, "0123456789abcdef", envproto.OpWorkspaceHide, hide,
-			time.Now().Add(150*time.Millisecond)), "i1")
+			time.Now().Add(2*time.Second)), "i1")
+		require.EqualValues(t, 1, calls.Load(), "the first request must start its op before the deadline")
 		assert.False(t, first.OK)
 		second := askAgent(t, fx, opRequest(t, "0123456789abcdef", envproto.OpWorkspaceHide, hide), "i2")
 		assert.True(t, second.OK)
