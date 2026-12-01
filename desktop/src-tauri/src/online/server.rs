@@ -26,13 +26,13 @@ use axum::routing::{any, get, post};
 use axum::Router;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::net::TcpListener;
-use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
+use tokio::sync::mpsc::{self, error::TrySendError, Receiver, Sender};
 use tokio::time::Instant;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -83,18 +83,31 @@ impl Hub {
     }
 }
 
+/// Frames a socket may have queued before terminal output is dropped.
+const OUTGOING_FRAMES: usize = 256;
+
+/// The marker a terminal gets in place of the output dropped for a slow client.
+const DROPPED_MARKER: &str = "\r\n[output dropped: the connection is too slow]\r\n";
+
 /// One WebSocket: its outgoing frames and the terminals opened through it.
 pub struct Conn {
     id: String,
-    tx: UnboundedSender<ServerMsg>,
+    tx: Sender<ServerMsg>,
+    /// Queue slots only non-output frames (exit, events) may take, so a
+    /// flood of output can't crowd them out.
+    reserve: usize,
+    /// Channels that lost output and are owed a marker.
+    dropped: Mutex<HashSet<u64>>,
     terminals: Mutex<Vec<u32>>,
 }
 
 impl Conn {
-    fn new(id: String, tx: UnboundedSender<ServerMsg>) -> Self {
+    fn new(id: String, tx: Sender<ServerMsg>) -> Self {
         Self {
             id,
+            reserve: (tx.max_capacity() / 8).max(1),
             tx,
+            dropped: Mutex::new(HashSet::new()),
             terminals: Mutex::new(Vec::new()),
         }
     }
@@ -106,11 +119,50 @@ impl Conn {
             .unwrap_or_else(PoisonError::into_inner);
         std::mem::take(&mut *terminals)
     }
+
+    fn dropped(&self) -> std::sync::MutexGuard<'_, HashSet<u64>> {
+        self.dropped.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Queues terminal output without waiting. A full queue drops it and
+    /// owes the channel a marker; false only when the socket is gone.
+    fn send_output(&self, id: u64, msg: ServerMsg) -> bool {
+        if self.tx.capacity() <= self.reserve {
+            self.dropped().insert(id);
+            return !self.tx.is_closed();
+        }
+        if self.dropped().contains(&id) {
+            let marker = ServerMsg::Channel {
+                id,
+                payload: json!({"event": "data", "data": DROPPED_MARKER}),
+            };
+            if self.tx.try_send(marker).is_ok() {
+                self.dropped().remove(&id);
+            }
+        }
+        match self.tx.try_send(msg) {
+            Ok(()) => true,
+            Err(TrySendError::Full(_)) => {
+                self.dropped().insert(id);
+                true
+            }
+            Err(TrySendError::Closed(_)) => false,
+        }
+    }
 }
 
 impl ChannelSink for Conn {
     fn send(&self, msg: ServerMsg) -> bool {
-        self.tx.send(msg).is_ok()
+        if let ServerMsg::Channel { id, payload } = &msg {
+            if payload["event"] == "data" {
+                let id = *id;
+                return self.send_output(id, msg);
+            }
+        }
+        match self.tx.try_send(msg) {
+            Err(TrySendError::Closed(_)) => false,
+            Ok(()) | Err(TrySendError::Full(_)) => true,
+        }
     }
 
     fn terminal_opened(&self, id: u32) {
@@ -528,7 +580,7 @@ async fn ws_upgrade(State(online): State<Arc<Online>>, ws: WebSocketUpgrade) -> 
 
 /// Runs one socket: hello, frames both ways, and cleanup when it ends.
 async fn serve_socket(online: Arc<Online>, mut socket: WebSocket) {
-    let (tx, mut outgoing) = mpsc::unbounded_channel();
+    let (tx, mut outgoing) = mpsc::channel(OUTGOING_FRAMES);
     let conn = Arc::new(Conn::new(random_hex(), tx));
     online.hub.insert(Arc::clone(&conn));
     let hello = ServerMsg::Hello {
@@ -554,7 +606,7 @@ async fn pump(
     online: &Online,
     conn: &Arc<Conn>,
     socket: &mut WebSocket,
-    outgoing: &mut UnboundedReceiver<ServerMsg>,
+    outgoing: &mut Receiver<ServerMsg>,
 ) {
     let mut ping = tokio::time::interval(PING_INTERVAL);
     let mut last_seen = Instant::now();
@@ -1165,11 +1217,79 @@ mod tests {
         assert_eq!(response.text().await.unwrap().trim(), "<p>the report</p>");
     }
 
+    fn terminal_frame(id: u64, event: &str) -> ServerMsg {
+        ServerMsg::Channel {
+            id,
+            payload: json!({"event": event, "data": "x".repeat(8192)}),
+        }
+    }
+
+    #[test]
+    fn terminal_output_to_a_client_that_never_reads_stays_bounded() {
+        let (tx, mut rx) = mpsc::channel(OUTGOING_FRAMES);
+        let conn = Conn::new("slow".into(), tx);
+        for _ in 0..10_000 {
+            assert!(conn.send(terminal_frame(7, "data")), "socket is still open");
+        }
+        assert!(conn.send(terminal_frame(7, "exit")));
+        let mut queued = 0;
+        while rx.try_recv().is_ok() {
+            queued += 1;
+        }
+        assert!(
+            queued <= OUTGOING_FRAMES,
+            "{queued} frames queued for a client that reads nothing"
+        );
+    }
+
+    #[test]
+    fn the_exit_frame_still_arrives_after_output_was_dropped() {
+        let (tx, mut rx) = mpsc::channel(OUTGOING_FRAMES);
+        let conn = Conn::new("slow".into(), tx);
+        for _ in 0..1_000 {
+            conn.send(terminal_frame(7, "data"));
+        }
+        assert!(conn.send(terminal_frame(7, "exit")));
+        let mut last = None;
+        while let Ok(frame) = rx.try_recv() {
+            last = Some(frame);
+        }
+        assert!(matches!(
+            last,
+            Some(ServerMsg::Channel { payload, .. }) if payload["event"] == "exit"
+        ));
+    }
+
+    #[test]
+    fn dropped_output_is_followed_by_a_marker_once_there_is_room() {
+        let (tx, mut rx) = mpsc::channel(OUTGOING_FRAMES);
+        let conn = Conn::new("slow".into(), tx);
+        for _ in 0..1_000 {
+            conn.send(terminal_frame(7, "data"));
+        }
+        while rx.try_recv().is_ok() {}
+        assert!(conn.send(terminal_frame(7, "data")));
+        let marker = rx.try_recv().expect("marker queued first");
+        let text = format!("{marker:?}");
+        assert!(text.contains("output dropped"), "{text}");
+        assert!(rx.try_recv().is_ok(), "the new output follows the marker");
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn sending_to_a_closed_socket_reports_it() {
+        let (tx, rx) = mpsc::channel(OUTGOING_FRAMES);
+        let conn = Conn::new("gone".into(), tx);
+        drop(rx);
+        assert!(!conn.send(terminal_frame(7, "data")));
+        assert!(!conn.send(terminal_frame(7, "exit")));
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn handle_invoke_returns_result_frames() {
         let dir = tempfile::tempdir().unwrap();
         let online = build(test_config(dir.path())).unwrap();
-        let (tx, _rx) = mpsc::unbounded_channel();
+        let (tx, _rx) = mpsc::channel(OUTGOING_FRAMES);
         let conn = Arc::new(Conn::new("test".into(), tx));
         let ok = handle_invoke(&online, &conn, 1, "open_defaults".into(), Value::Null).await;
         assert!(matches!(
