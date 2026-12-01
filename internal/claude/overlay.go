@@ -120,8 +120,10 @@ func SeedOverlay(dir, base string, implicit bool, globalConfig, workspacesRoot s
 }
 
 // overlayBase is the base directory that dir's marker names, whether the
-// marker says the base is implicit, and whether dir is an overlay. A marker whose path isn't absolute and cleaned is ignored,
-// as the agent can edit the marker.
+// marker says the base is implicit, and whether dir is an overlay. A marker
+// whose path isn't absolute and cleaned is ignored, as the agent can edit the
+// marker. Only the exact second line "implicit" means implicit; any other
+// second line, padded or with a carriage return, means the base was explicit.
 func overlayBase(dir string) (base string, implicit, ok bool) {
 	if dir == "" {
 		return "", false, false
@@ -136,7 +138,7 @@ func overlayBase(dir string) (base string, implicit, ok bool) {
 		return "", false, false
 	}
 	second, _, _ := strings.Cut(rest, "\n")
-	return base, strings.TrimSpace(second) == implicitBase, true
+	return base, second == implicitBase, true
 }
 
 // copyBaseFiles copies overlayCopies that base has into dir.
