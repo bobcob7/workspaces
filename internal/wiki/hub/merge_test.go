@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -65,6 +66,14 @@ func TestMergeRuns(t *testing.T) {
 		}
 		assert.Equal(t, []string{"alpha", "zeta"}, hitPaths(mergeRuns(results, "title", 10).Hits))
 	})
+	t.Run("the updated sort orders the newest page first, not the best score", func(t *testing.T) {
+		t.Parallel()
+		results := []*search.Result{
+			{Hits: []search.Hit{hitAt("a", 5, olderTime), hitAt("b", 1, newerTime)}},
+		}
+		assert.Equal(t, []string{"a", "b"}, hitPaths(mergeRuns(results, "", 10).Hits))
+		assert.Equal(t, []string{"b", "a"}, hitPaths(mergeRuns(results, "updated", 10).Hits))
+	})
 	t.Run("the limit cuts the merged hits", func(t *testing.T) {
 		t.Parallel()
 		results := []*search.Result{
@@ -72,6 +81,16 @@ func TestMergeRuns(t *testing.T) {
 			{Hits: []search.Hit{hitAt("c", 1, olderTime)}},
 		}
 		assert.Equal(t, []string{"a", "c"}, hitPaths(mergeRuns(results, "", 2).Hits))
+	})
+}
+
+func TestNormalizeLimit(t *testing.T) {
+	t.Parallel()
+	t.Run("zero is 20, a limit above 200 is capped at 200, others are kept", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, 20, normalizeLimit(0))
+		assert.Equal(t, 5, normalizeLimit(5))
+		assert.Equal(t, 200, normalizeLimit(500))
 	})
 }
 
@@ -104,6 +123,48 @@ func TestHub_Search(t *testing.T) {
 		require.Len(t, statuses, 3)
 		assert.Equal(t, statusOffline, statuses[2].Status)
 		assert.Equal(t, "dial", statuses[2].Reason)
+	})
+	t.Run("a link filter sees the links of every visible scope", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		h := f.hub(Caller{Project: "infra"}, nil)
+		putPage(t, backendOf(t, h, projectScope("infra")), "runbook", "the runbook")
+		putPage(t, backendOf(t, h, localScope), "notes", "See [[wiki:project:infra/runbook]].")
+		result, _, err := h.Search(t.Context(), "is:orphan", nil, search.Options{})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"notes"}, hitPaths(result.Hits))
+	})
+	t.Run("the default limit is 20 hits", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		h := f.hub(Caller{Project: "infra"}, nil)
+		store := backendOf(t, h, projectScope("infra"))
+		for i := range 25 {
+			putPage(t, store, fmt.Sprintf("page-%02d", i), "deploy")
+		}
+		result, _, err := h.Search(t.Context(), "deploy", nil, search.Options{})
+		require.NoError(t, err)
+		assert.Len(t, result.Hits, 20)
+		assert.Equal(t, 25, result.Total)
+	})
+	t.Run("an explicit scope list searches only those scopes", func(t *testing.T) {
+		t.Parallel()
+		h := setup(t, nil, nil)
+		result, statuses, err := h.Search(t.Context(), "deploy", []wiki.Scope{localScope}, search.Options{})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"notes"}, hitPaths(result.Hits))
+		require.Len(t, statuses, 1)
+		assert.Equal(t, localScope, statuses[0].Scope)
+	})
+	t.Run("a remote environment reports a named project scope as offline", func(t *testing.T) {
+		t.Parallel()
+		h := New(Config{WikiDir: newFixture(t).wikiDir}, Caller{Remote: true, Project: "infra"})
+		result, statuses, err := h.Search(t.Context(), "deploy", []wiki.Scope{projectScope("infra")}, search.Options{})
+		require.NoError(t, err)
+		assert.Empty(t, result.Hits)
+		require.Len(t, statuses, 1)
+		assert.Equal(t, statusOffline, statuses[0].Status)
+		assert.Equal(t, "remote_environment", statuses[0].Reason)
 	})
 	t.Run("a global in its failure window is not called", func(t *testing.T) {
 		t.Parallel()
