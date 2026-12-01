@@ -90,7 +90,7 @@ func guideTopicsBeforeReview() []string {
 // guideTopicsFromReview are the review, machine, and llm guides, in ws llm
 // --all's order.
 func guideTopicsFromReview() []string {
-	return []string{
+	topics := []string{
 		"review",
 		"review start",
 		"review wait",
@@ -139,13 +139,28 @@ func guideTopicsFromReview() []string {
 		"machine artifact comment list",
 		"machine artifact comment add",
 		"machine artifact comment resolve",
+	}
+	topics = append(topics, wikiGuideTopics()...)
+	return append(topics, "llm")
+}
+
+// wikiGuideTopics are the guides of the wiki commands, which follow the
+// artifact ones and come before llm.
+func wikiGuideTopics() []string {
+	return []string{
 		"machine wiki",
 		"machine wiki get",
 		"machine wiki search",
 		"machine wiki list",
 		"machine wiki scopes",
 		"machine wiki project",
-		"llm",
+		"machine wiki create",
+		"machine wiki update",
+		"machine wiki mv",
+		"machine wiki rm",
+		"machine wiki links",
+		"machine wiki graph",
+		"machine wiki check",
 	}
 }
 

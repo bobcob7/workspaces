@@ -192,7 +192,7 @@ messages aren't.
 | 1    | Failed                        | `fetch_failed`, `clone_failed`, `git_failed`, `claude_missing`, `claude_untrusted`, `claude_signed_out`, `claude_failed`, `config_invalid`, `config_uneditable`, `internal`, `review_invalid`, `review_unverifiable`, `review_timeout`, `gh_missing`, `gh_auth`, `loop_script_failed`, `child_failed`, `wait_timeout`, `daemon_unavailable`, `endpoint_unreachable`, `model_without_tools`, `runner_failed`, `enrollment_failed`, `environment_offline`, `environment_outdated`, `operation_limited`, `artifact_unreachable`, `platform_unsupported`, `wiki_unreachable` |
 | 2    | Usage error                   | `usage`, `spec_invalid`, `name_invalid`, `profile_unknown`, `profile_invalid`, `outside_workspace`, `loop_invalid`, `result_invalid`, `role_invalid`, `config_key_unknown`, `config_value_invalid`, `memory_invalid`, `progress_invalid`, `artifact_invalid`, `wiki_invalid` |
 | 3    | Not found or ambiguous        | `repo_not_found`, `repo_ambiguous`, `ref_not_found`, `workspace_not_found`, `review_not_found`, `pr_not_found`, `finding_not_found`, `loop_not_found`, `role_unknown`, `memory_not_found`, `endpoint_unknown`, `model_not_served`, `environment_unknown`, `artifact_unknown`, `anchor_not_found`, `wiki_unknown` |
-| 4    | Refused, to protect something | `workspace_exists`, `shell_running`, `workspace_busy`, `session_mismatch`, `profile_exists`, `profile_builtin`, `child_kept`, `not_descendant`, `loop_exists`, `loop_skipped`, `role_exists`, `role_builtin`, `memory_conflict`, `memory_full`, `not_loop_run`, `daemon_running`, `environment_exists`, `enrollment_used`, `ca_in_use`, `environment_mismatch`, `terminal_limit`, `artifact_conflict`, `artifact_full`, `artifact_forbidden`, `environment_out_of_scope`, `wiki_forbidden` |
+| 4    | Refused, to protect something | `workspace_exists`, `shell_running`, `workspace_busy`, `session_mismatch`, `profile_exists`, `profile_builtin`, `child_kept`, `not_descendant`, `loop_exists`, `loop_skipped`, `role_exists`, `role_builtin`, `memory_conflict`, `memory_full`, `not_loop_run`, `daemon_running`, `environment_exists`, `enrollment_used`, `ca_in_use`, `environment_mismatch`, `terminal_limit`, `artifact_conflict`, `artifact_full`, `artifact_forbidden`, `environment_out_of_scope`, `wiki_forbidden`, `wiki_exists`, `wiki_conflict`, `wiki_full` |
 
 Once its shell has started, `ws shell` exits with the shell's exit code
 instead. `ws claude` that attached a terminal exits with `claude attach`'s.
@@ -243,6 +243,13 @@ For agents:
   - `ws llm machine wiki list`: list the pages you can read, by scope and then path
   - `ws llm machine wiki scopes`: list the scopes you can read, with their status
   - `ws llm machine wiki project`: show the project your workspace's wiki pages belong to
+  - `ws llm machine wiki create`: create a page from a Markdown file, in your project or local scope by default
+  - `ws llm machine wiki update`: replace a page with a Markdown file, keeping its id and path
+  - `ws llm machine wiki mv`: move a page to a new path, keeping its id, and rewrite links to the old path
+  - `ws llm machine wiki rm`: remove a page, moving its file to the trash where the scope keeps one
+  - `ws llm machine wiki links`: list the links out of a page, and the links into it
+  - `ws llm machine wiki graph`: show the pages and the links between them
+  - `ws llm machine wiki check`: report broken and unresolved links, orphans and provisional ids
 - `ws llm review`: structured reviews: getting your work reviewed, and the reviewer's commands:
   - `ws llm review start`: start a review of a pull request or commit
   - `ws llm review wait`: wait for a review, then print its report

@@ -127,6 +127,9 @@ const (
 	codeWikiUnknown     errorCode = "wiki_unknown"     // exit 3
 	codeWikiForbidden   errorCode = "wiki_forbidden"   // exit 4
 	codeWikiUnreachable errorCode = "wiki_unreachable" // exit 1
+	codeWikiExists      errorCode = "wiki_exists"      // exit 4
+	codeWikiConflict    errorCode = "wiki_conflict"    // exit 4
+	codeWikiFull        errorCode = "wiki_full"        // exit 4
 )
 
 // shellExitError is ws shell's result once its shell has exited with a non-zero
@@ -187,7 +190,8 @@ func (c errorCode) exitCode() int {
 		codeProfileExists, codeProfileBuiltin, codeChildKept, codeNotDescendant, codeLoopExists,
 		codeLoopSkipped, codeRoleExists, codeRoleBuiltin, codeMemoryConflict, codeMemoryFull, codeNotLoopRun,
 		codeDaemonRunning, codeEnvironmentExists, codeEnrollmentUsed, codeCAInUse, codeEnvironmentMismatch, codeTerminalLimit,
-		codeArtifactConflict, codeArtifactFull, codeArtifactForbidden, codeEnvironmentOutOfScope, codeWikiForbidden:
+		codeArtifactConflict, codeArtifactFull, codeArtifactForbidden, codeEnvironmentOutOfScope, codeWikiForbidden,
+		codeWikiExists, codeWikiConflict, codeWikiFull:
 		return exitRefused
 	}
 	return exitFailed
@@ -214,7 +218,8 @@ func (c errorCode) known() bool {
 		codeEnvironmentOutdated, codeEnvironmentMismatch, codeTerminalLimit, codeProgressInvalid, codeOperationLimited,
 		codeArtifactInvalid, codeArtifactUnknown, codeArtifactConflict, codeArtifactFull, codeArtifactForbidden,
 		codeArtifactUnreachable, codeAnchorNotFound, codePlatformUnsupported, codeEnvironmentOutOfScope,
-		codeWikiInvalid, codeWikiUnknown, codeWikiForbidden, codeWikiUnreachable:
+		codeWikiInvalid, codeWikiUnknown, codeWikiForbidden, codeWikiUnreachable,
+		codeWikiExists, codeWikiConflict, codeWikiFull:
 		return true
 	}
 	return false

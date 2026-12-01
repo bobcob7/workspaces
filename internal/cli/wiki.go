@@ -38,7 +38,18 @@ func (a *App) newWikiCmd() *cobra.Command {
 			return cmd.Help()
 		}),
 	}
-	cmd.AddCommand(a.newWikiScopesCmd(), a.newWikiListCmd(), a.newWikiSearchCmd(), a.newWikiShowCmd())
+	cmd.AddCommand(
+		a.newWikiScopesCmd(),
+		a.newWikiListCmd(),
+		a.newWikiSearchCmd(),
+		a.newWikiShowCmd(),
+		a.newWikiPutCmd(),
+		a.newWikiMvCmd(),
+		a.newWikiRmCmd(),
+		a.newWikiLinksCmd(),
+		a.newWikiGraphCmd(),
+		a.newWikiCheckCmd(),
+	)
 	return cmd
 }
 
@@ -105,11 +116,29 @@ func wikiError(err error) error {
 	if ue, ok := errors.AsType[*wiki.UnreachableError](err); ok {
 		return &cliError{code: codeWikiUnreachable, err: err, details: map[string]any{"reason": ue.Reason, "endpoint": stringOrNil(ue.Endpoint)}}
 	}
+	if ee, ok := errors.AsType[*wiki.ExistsError](err); ok {
+		return &cliError{code: codeWikiExists, err: err, details: map[string]any{"id": ee.ID}}
+	}
+	if ce, ok := errors.AsType[*wiki.ConflictError](err); ok {
+		return &cliError{code: codeWikiConflict, err: err, details: map[string]any{"etag": stringOrNil(ce.ETag), "reason": ce.Reason}}
+	}
+	return wikiSentinelError(err)
+}
+
+// wikiSentinelError gives a bare wiki sentinel its code, and other errors
+// are returned as they are.
+func wikiSentinelError(err error) error {
 	switch {
 	case errors.Is(err, wiki.ErrInvalid):
 		return newError(codeWikiInvalid, err)
 	case errors.Is(err, wiki.ErrNotFound):
 		return newError(codeWikiUnknown, err)
+	case errors.Is(err, wiki.ErrExists):
+		return newError(codeWikiExists, err)
+	case errors.Is(err, wiki.ErrConflict):
+		return newError(codeWikiConflict, err)
+	case errors.Is(err, wiki.ErrFull):
+		return newError(codeWikiFull, err)
 	}
 	return err
 }
