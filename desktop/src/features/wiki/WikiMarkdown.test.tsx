@@ -67,6 +67,17 @@ describe("WikiMarkdown", () => {
     expect(screen.getByText("Go testing")).toBeInTheDocument();
   });
 
+  it("does not link a hand-written ws-wiki link, nor open it in the browser", () => {
+    const openExternal = vi.spyOn(api, "openExternal").mockResolvedValue(undefined);
+    const { container } = renderWithStore(<WikiMarkdown source="[x](ws-wiki:wp-3f9a0c1d2e4b)" outgoing={[]} />, testStore());
+    expect(container.querySelector("a")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+    const text = screen.getByText("x");
+    expect(text.tagName).toBe("SPAN");
+    fireEvent.click(text);
+    expect(openExternal).not.toHaveBeenCalled();
+  });
+
   it("opens an external link in the browser", async () => {
     const openExternal = vi.spyOn(api, "openExternal").mockResolvedValue(undefined);
     renderWithStore(<WikiMarkdown source="[docs](https://example.com/docs)" outgoing={[]} />, testStore());
