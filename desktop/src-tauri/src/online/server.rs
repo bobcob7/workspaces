@@ -731,8 +731,7 @@ async fn report_file(State(online): State<Arc<Online>>, Path(file): Path<String>
     if !is_report_name(&file) {
         return error(StatusCode::NOT_FOUND, "not_found", "no such report");
     }
-    // `write_html` stores reports under `reviews/`.
-    match std::fs::read(online.ctx.reports_dir.join("reviews").join(&file)) {
+    match std::fs::read(report::report_dir(&online.ctx.reports_dir).join(&file)) {
         Ok(bytes) => ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], bytes).into_response(),
         Err(_) => error(StatusCode::NOT_FOUND, "not_found", "no such report"),
     }
