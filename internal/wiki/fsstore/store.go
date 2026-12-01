@@ -150,6 +150,8 @@ func (s *Store) List(ctx context.Context, opts wiki.ListOptions) (wiki.ListResul
 
 // Put creates a page when req.ID is "" and updates the page with req.ID
 // otherwise. The result is the page as reading its file back gives it.
+// A create at a path another page holds replaces that page's file under a new
+// id, with no trash copy, unless CreateOnly refuses it.
 func (s *Store) Put(ctx context.Context, req *wiki.PutRequest) (*wiki.PutResult, error) {
 	if err := validatePut(req); err != nil {
 		return nil, err
