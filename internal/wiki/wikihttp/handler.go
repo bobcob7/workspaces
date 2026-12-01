@@ -326,7 +326,8 @@ func (h *handler) deletePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	removed := &res.Removed
-	if err := h.record(changeOf(removed.ID, removed.Path, removed.ETag, time.Now(), true)); err != nil {
+	deletedAt := time.Now().UTC().Truncate(time.Second)
+	if err := h.record(changeOf(removed.ID, removed.Path, removed.ETag, deletedAt, true)); err != nil {
 		h.fail(w, r, err)
 		return
 	}

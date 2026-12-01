@@ -208,6 +208,7 @@ func TestNewHandler(t *testing.T) {
 			{"conflict", &wiki.ConflictError{ETag: "sha256:x", Reason: "etag"}, http.StatusConflict, "wiki_conflict", map[string]any{"etag": "sha256:x", "reason": "etag"}},
 			{"full", wiki.ErrFull, http.StatusRequestEntityTooLarge, "wiki_full", nil},
 			{"forbidden", &wiki.ForbiddenError{Reason: "scope"}, http.StatusForbidden, "wiki_forbidden", map[string]any{"reason": "scope"}},
+			{"unauthorized", &wiki.ForbiddenError{Reason: "auth"}, http.StatusUnauthorized, "wiki_forbidden", map[string]any{"reason": "auth"}},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -271,6 +272,9 @@ func TestNewHandler(t *testing.T) {
 		require.Len(t, changes.AppendCalls(), 1)
 		assert.True(t, changes.AppendCalls()[0].C.Deleted)
 		assert.Equal(t, testPage, changes.AppendCalls()[0].C.ID)
+		at := changes.AppendCalls()[0].C.UpdatedAt
+		assert.Equal(t, at.Truncate(time.Second), at, "the delete time is whole seconds, as the feed is")
+		assert.Equal(t, time.UTC, at.Location())
 	})
 	t.Run("links answers outgoing links and backlinks", func(t *testing.T) {
 		backend := &BackendMock{
