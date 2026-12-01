@@ -164,7 +164,7 @@ func writeSnapshotAt(t *testing.T, f scopeFixture, workspaces string, received t
 		Snapshot:   mustJSON(t, snap),
 	})
 	require.NoError(t, err)
-	require.NoError(t, f.store.WriteSnapshot("env-b", data))
+	require.NoError(t, f.store.WriteSnapshot(t.Context(), "env-b", data))
 }
 
 // writeSnapshotOf stores a snapshot of environment name listing workspaces (a JSON array).
@@ -181,7 +181,7 @@ func writeSnapshotOf(t *testing.T, f scopeFixture, name, workspaces string) {
 		Snapshot:   mustJSON(t, snap),
 	})
 	require.NoError(t, err)
-	require.NoError(t, f.store.WriteSnapshot(name, data))
+	require.NoError(t, f.store.WriteSnapshot(t.Context(), name, data))
 }
 
 func TestController_Scope(t *testing.T) {

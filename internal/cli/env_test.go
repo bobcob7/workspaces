@@ -280,7 +280,7 @@ func TestApp_runEnvList(t *testing.T) {
 		require.NoError(t, err)
 		snapshot, err := json.Marshal(environment.SnapshotFile{Version: 1, ID: "env-0a1b2c3d", Name: "linux-server", ReceivedAt: "2026-11-22T10:00:00Z", Snapshot: inner})
 		require.NoError(t, err)
-		require.NoError(t, app.envStore().WriteSnapshot("linux-server", snapshot))
+		require.NoError(t, app.envStore().WriteSnapshot(t.Context(), "linux-server", snapshot))
 		app.global.json = true
 		require.NoError(t, app.runEnvList(t.Context()))
 		obj := decodeJSONObject(t, stdout)

@@ -304,7 +304,7 @@ func TestController_apiHandler(t *testing.T) {
 		}()
 		for range apiMaxInFlight {
 			wg.Go(func() {
-				req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, contentURL, nil)
+				req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, contentURL, http.NoBody)
 				if err != nil {
 					t.Error(err)
 					return
@@ -324,7 +324,7 @@ func TestController_apiHandler(t *testing.T) {
 				t.Fatal("the content GETs did not start")
 			}
 		}
-		status, body, err := apiDo(t, client, http.MethodGet, contentURL, nil)
+		status, body, err := apiDo(t, client, http.MethodGet, contentURL, http.NoBody)
 		require.NoError(t, err)
 		assert.Equal(t, http.StatusServiceUnavailable, status)
 		assert.Contains(t, string(body), "operation_limited")

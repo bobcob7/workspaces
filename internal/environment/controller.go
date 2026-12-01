@@ -665,7 +665,7 @@ func (c *Controller) onSnapshot(ctx context.Context, msg *envproto.Message) {
 		c.log.ErrorContext(ctx, "snapshot not encoded", "id", id, "error", err)
 		return
 	}
-	if err := c.store.WriteSnapshot(rec.Name, data); err != nil {
+	if err := c.store.WriteSnapshot(ctx, rec.Name, data); err != nil {
 		c.log.ErrorContext(ctx, "snapshot not written", "id", id, "error", err)
 	}
 }
