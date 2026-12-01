@@ -24,21 +24,29 @@ export const ReplyBox = ({ terminalKey, disabled, citeWorkspaceId = null }: Repl
     (reference, selection) => setMessage((current) => insertAtSelection(current, selection, reference)),
     () => inputRef.current,
   );
-  const cannotSend = disabled || attachments.busy || message.trim() === "";
+  const [sending, setSending] = useState(false);
+  const cannotSend = disabled || sending || attachments.busy || message.trim() === "";
   const submit = (event: FormEvent): void => {
     event.preventDefault();
     if (cannotSend) {
       return;
     }
-    const refs = citationsIn(message);
-    void dispatch(sendMessage({ key: terminalKey, text: messageKeys(appendHint(message)) })).then((result) => {
-      const sent = sendMessage.fulfilled.match(result) && result.payload;
-      if (citeWorkspaceId === null || refs.length === 0 || !sent) {
-        return;
-      }
-      void dispatch(citeArtifacts({ workspaceId: citeWorkspaceId, refs }));
-    });
-    setMessage("");
+    const sentMessage = message;
+    const refs = citationsIn(sentMessage);
+    setSending(true);
+    void dispatch(sendMessage({ key: terminalKey, text: messageKeys(appendHint(sentMessage)) }))
+      .then((result) => {
+        const sent = sendMessage.fulfilled.match(result) && result.payload;
+        if (!sent) {
+          return;
+        }
+        // Keep anything typed while the send was running.
+        setMessage((current) => (current === sentMessage ? "" : current));
+        if (citeWorkspaceId !== null && refs.length > 0) {
+          void dispatch(citeArtifacts({ workspaceId: citeWorkspaceId, refs }));
+        }
+      })
+      .finally(() => setSending(false));
   };
   return (
     <>

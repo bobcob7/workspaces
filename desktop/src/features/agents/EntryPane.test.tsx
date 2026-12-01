@@ -528,6 +528,16 @@ describe("EntryPane for a remote entry", () => {
     expect(host.open).toHaveBeenCalledWith("attach:s2", { kind: "attach", sessionId: "s2", cwd: "/w/x" }, expect.any(Function));
   });
 
+  it("disables the reply box while the agent's terminal is still opening", async () => {
+    const host = fakeHost();
+    let finish: () => void = () => undefined;
+    host.open = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    renderWithStore(<EntryPane entry={entry({ sessionId: "s2", path: "/w/x" })} />, testStore({ terminals: host }));
+    expect(screen.getByRole("textbox", { name: "Message" })).toBeDisabled();
+    finish();
+    await vi.waitFor(() => expect(screen.getByRole("textbox", { name: "Message" })).toBeEnabled());
+  });
+
   it("Stop on a remote agent passes its environment", async () => {
     const api = fakeApi();
     renderWithStore(<EntryPane entry={remoteAgent} />, storeFor({ api }));
