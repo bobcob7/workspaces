@@ -20,8 +20,9 @@ type Overlay struct {
 }
 
 // ErrRouteUnknown is returned for a call on a session id that no listing
-// has routed while a config directory's sessions couldn't be listed: the
-// session may be in that directory, so the call isn't sent to the base.
+// has routed while a config directory's sessions couldn't be listed, the
+// base's or an overlay's: the session may be in that directory, so the call
+// isn't sent to the base. The CLI reports it as claude_failed.
 var ErrRouteUnknown = errors.New("can't tell which Claude Code config directory runs the session")
 
 // maxAgentLists is how many `claude agents` run at once across the overlays.
@@ -275,6 +276,8 @@ func (p *Pool) Start(ctx context.Context, opts StartOptions) (Started, error) {
 }
 
 // Attach runs `claude attach` for session id in the config that lists it.
+// It returns ErrRouteUnknown when id is unrouted and a listing failed (the
+// base's or an overlay's).
 func (p *Pool) Attach(ctx context.Context, id string) error {
 	c, err := p.clientFor(ctx, id)
 	if err != nil {
@@ -284,6 +287,8 @@ func (p *Pool) Attach(ctx context.Context, id string) error {
 }
 
 // Stop stops session id in the config that lists it.
+// It returns ErrRouteUnknown when id is unrouted and a listing failed (the
+// base's or an overlay's).
 func (p *Pool) Stop(ctx context.Context, id string) error {
 	c, err := p.clientFor(ctx, id)
 	if err != nil {
@@ -293,6 +298,8 @@ func (p *Pool) Stop(ctx context.Context, id string) error {
 }
 
 // Remove removes session id in the config that lists it.
+// It returns ErrRouteUnknown when id is unrouted and a listing failed (the
+// base's or an overlay's).
 func (p *Pool) Remove(ctx context.Context, id string) error {
 	c, err := p.clientFor(ctx, id)
 	if err != nil {
@@ -302,6 +309,8 @@ func (p *Pool) Remove(ctx context.Context, id string) error {
 }
 
 // Respawn respawns session id in the config that lists it.
+// It returns ErrRouteUnknown when id is unrouted and a listing failed (the
+// base's or an overlay's).
 func (p *Pool) Respawn(ctx context.Context, id string) error {
 	c, err := p.clientFor(ctx, id)
 	if err != nil {
@@ -311,6 +320,8 @@ func (p *Pool) Respawn(ctx context.Context, id string) error {
 }
 
 // Logs returns session id's log from the config that lists it.
+// It returns ErrRouteUnknown when id is unrouted and a listing failed (the
+// base's or an overlay's).
 func (p *Pool) Logs(ctx context.Context, id string) (string, error) {
 	c, err := p.clientFor(ctx, id)
 	if err != nil {
@@ -321,6 +332,8 @@ func (p *Pool) Logs(ctx context.Context, id string) (string, error) {
 
 // Send sends a message to s in s.ConfigDir's config when it is set, else in
 // the config that lists s.ID.
+// In the latter case it returns ErrRouteUnknown when s.ID is unrouted and a
+// listing failed (the base's or an overlay's).
 func (p *Pool) Send(ctx context.Context, s *Session, message string) error {
 	if s.ConfigDir != "" {
 		return p.client(s.ConfigDir).Send(ctx, s, message)
