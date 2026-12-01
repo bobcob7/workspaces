@@ -35,6 +35,9 @@ import { StatsBar } from "./features/stats/StatsBar";
 import { StatsList } from "./features/stats/StatsList";
 import { StatsPane } from "./features/stats/StatsPane";
 import { TerminalView } from "./features/terminals/TerminalView";
+import { WikiActions } from "./features/wiki/WikiActions";
+import { WikiList } from "./features/wiki/WikiList";
+import { WikiPane } from "./features/wiki/WikiPane";
 import { closeTerminal } from "./features/terminals/terminalsSlice";
 import { followTray } from "./features/ui/tray";
 import { SidebarToggle } from "./features/ui/SidebarToggle";
@@ -116,7 +119,7 @@ const Main = (): JSX.Element => {
 interface SectionView {
   readonly actions: () => JSX.Element | null;
   readonly list: () => JSX.Element;
-  readonly pane: () => JSX.Element;
+  readonly pane: () => JSX.Element | null;
 }
 
 const agentsView: SectionView = { actions: AgentsActions, list: Sidebar, pane: Main };
@@ -128,6 +131,7 @@ const sectionViews: Readonly<Partial<Record<Section, SectionView>>> = {
   reviews: { actions: ReviewsActions, list: ReviewsList, pane: ReviewsPane },
   loops: { actions: LoopsActions, list: LoopsList, pane: LoopsPane },
   artifacts: { actions: ArtifactsActions, list: ArtifactsList, pane: ArtifactsPane },
+  wiki: { actions: WikiActions, list: WikiList, pane: WikiPane },
   stats: { actions: () => null, list: StatsList, pane: StatsPane },
   settings: { actions: () => null, list: SettingsList, pane: SettingsPane },
 };
@@ -145,6 +149,8 @@ const Warnings = ({ section }: { readonly section: Section }): JSX.Element | nul
         return s.loops.warnings;
       case "artifacts":
         return s.artifacts.warnings;
+      case "wiki":
+        return s.wiki.warnings;
       case "stats":
         return s.stats.results[s.stats.window].data?.warnings ?? noWarnings;
       case "reviews":

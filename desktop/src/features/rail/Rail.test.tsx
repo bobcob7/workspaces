@@ -21,7 +21,7 @@ describe("Rail", () => {
   it("shows every section, Stats before Settings", () => {
     renderWithStore(<Rail />, testStore());
     const labels = screen.getAllByRole("button").map((b) => b.textContent);
-    expect(labels).toEqual(["Agents", "Repos", "Reviews", "Loops", "Artifacts", "Stats", "Settings"]);
+    expect(labels).toEqual(["Agents", "Repos", "Reviews", "Loops", "Artifacts", "Wiki", "Stats", "Settings"]);
   });
 
   it("marks the current section", () => {
@@ -65,17 +65,24 @@ describe("Rail", () => {
     expect(store.getState().ui.section).toBe("artifacts");
   });
 
-  it("chooses Stats on ⌘6", () => {
+  it("chooses Wiki on ⌘6", () => {
     const store = testStore();
     renderWithStore(<Rail />, store);
     fireEvent.keyDown(window, { key: "6", metaKey: true });
-    expect(store.getState().ui.section).toBe("stats");
+    expect(store.getState().ui.section).toBe("wiki");
   });
 
-  it("chooses Settings on ⌘7", () => {
+  it("chooses Stats on ⌘7", () => {
     const store = testStore();
     renderWithStore(<Rail />, store);
     fireEvent.keyDown(window, { key: "7", metaKey: true });
+    expect(store.getState().ui.section).toBe("stats");
+  });
+
+  it("chooses Settings on ⌘8", () => {
+    const store = testStore();
+    renderWithStore(<Rail />, store);
+    fireEvent.keyDown(window, { key: "8", metaKey: true });
     expect(store.getState().ui.section).toBe("settings");
   });
 
@@ -97,7 +104,7 @@ describe("shortcutSection", () => {
   });
 
   it("ignores digits past the last section", () => {
-    expect(shortcutSection(key("8"))).toBeNull();
+    expect(shortcutSection(key("9"))).toBeNull();
   });
 
   it("ignores the key without ⌘", () => {

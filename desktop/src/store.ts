@@ -18,6 +18,7 @@ import type { TerminalHost } from "./features/terminals/host";
 import { shellLinkListener } from "./features/terminals/shellLinks";
 import { terminalsReducer } from "./features/terminals/terminalsSlice";
 import { uiReducer } from "./features/ui/uiSlice";
+import { wikiReducer } from "./features/wiki/wikiSlice";
 
 export interface ThunkExtra {
   readonly api: Api;
@@ -39,6 +40,7 @@ export const rootReducer = combineReducers({
   stats: statsReducer,
   terminals: terminalsReducer,
   ui: uiReducer,
+  wiki: wikiReducer,
 });
 
 export type RootState = ReturnType<typeof rootReducer>;
