@@ -72,7 +72,7 @@ type Client struct {
 
 // NewClient returns the client for opts. It fails with an UnreachableError
 // (reason not_configured or tls) when the URL or the TLS files are unusable.
-func NewClient(opts ClientOptions) (*Client, error) {
+func NewClient(opts ClientOptions) (*Client, error) { //nolint:gocritic // hugeParam: the design fixes this value parameter.
 	base, err := endpointURL(opts.URL)
 	if err != nil {
 		return nil, err
@@ -113,7 +113,7 @@ func endpointURL(raw string) (*url.URL, error) {
 }
 
 // newTransport is the TLS 1.3 transport for opts' CA and client certificate.
-func newTransport(opts ClientOptions) (*http.Transport, error) {
+func newTransport(opts ClientOptions) (*http.Transport, error) { //nolint:gocritic // hugeParam: the design fixes this value parameter.
 	conf := &tls.Config{MinVersion: tls.VersionTLS13}
 	if opts.CAFile != "" {
 		pool, err := caPool(opts.CAFile)
@@ -140,7 +140,7 @@ func newTransport(opts ClientOptions) (*http.Transport, error) {
 
 // caPool reads the PEM bundle at file.
 func caPool(file string) (*x509.CertPool, error) {
-	data, err := os.ReadFile(file) //nolint:gosec // G304: the CA file is named by the user's config.
+	data, err := os.ReadFile(file)
 	if err != nil {
 		return nil, fmt.Errorf("reading the CA file: %w", err)
 	}
@@ -205,7 +205,7 @@ func (c *Client) ListPages(ctx context.Context, opts wiki.ListOptions) (wikihttp
 }
 
 // PutPage creates or replaces the page with id.
-func (c *Client) PutPage(ctx context.Context, id string, write pageWrite) (wikihttp.PutAnswer, error) {
+func (c *Client) PutPage(ctx context.Context, id string, write pageWrite) (wikihttp.PutAnswer, error) { //nolint:gocritic // hugeParam: the design fixes this value parameter.
 	if !wiki.ValidID(id) {
 		return wikihttp.PutAnswer{}, fmt.Errorf("page id %q: %w", id, wiki.ErrInvalid)
 	}
@@ -259,7 +259,7 @@ func (c *Client) PageLinks(ctx context.Context, id string) (wikihttp.LinksAnswer
 }
 
 // Backlinks is the links on the server that point at target.
-func (c *Client) Backlinks(ctx context.Context, target wiki.Summary) (wikihttp.BacklinksAnswer, error) {
+func (c *Client) Backlinks(ctx context.Context, target wiki.Summary) (wikihttp.BacklinksAnswer, error) { //nolint:gocritic // hugeParam: the design fixes this value parameter.
 	query := url.Values{"scope": {target.Scope.String()}}
 	setIfSet(query, "id", target.ID)
 	setIfSet(query, "path", target.Path)
@@ -353,7 +353,7 @@ func (c *Client) roundTrip(ctx context.Context, method, route string, query url.
 }
 
 func (c *Client) request(ctx context.Context, method, route string, query url.Values, payload []byte) (*http.Request, error) {
-	u := c.base.JoinPath(route)
+	u := c.base.JoinPath(route) //nolint:gosec // G125: route is a constant path and a validated page id.
 	u.RawQuery = query.Encode()
 	var reader io.Reader
 	if payload != nil {

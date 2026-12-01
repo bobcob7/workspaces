@@ -52,7 +52,7 @@ func (g *WikiGlobal) RequestTimeout() time.Duration {
 }
 
 // Path is file as an absolute path: relative names are under configDir.
-func (g *WikiGlobal) Path(configDir, file string) string {
+func (*WikiGlobal) Path(configDir, file string) string {
 	if filepath.IsAbs(file) {
 		return file
 	}
@@ -126,4 +126,33 @@ func checkWikiFiles(g *WikiGlobal, configDir string) error {
 		}
 	}
 	return nil
+}
+
+// wikiGlobalValue is the effective value of a [wiki.global] key named by leaf.
+func wikiGlobalValue(leaf string, cfg *Config) any {
+	g := &cfg.Wiki.Global
+	switch leaf {
+	case "url":
+		return g.URL
+	case "ca_file":
+		return g.CAFile
+	case "cert_file":
+		return g.CertFile
+	case "key_file":
+		return g.KeyFile
+	case "timeout":
+		return withDefault(g.Timeout, FormatDuration(defaultWikiTimeout))
+	}
+	return g.CacheOn()
+}
+
+// wikiGlobalDefault is the default of a [wiki.global] key the file doesn't set, and whether rule is one.
+func wikiGlobalDefault(rule keyRule) (any, bool) {
+	switch rule.key {
+	case "wiki.global.timeout":
+		return FormatDuration(defaultWikiTimeout), true
+	case "wiki.global.cache":
+		return true, true
+	}
+	return nil, false
 }

@@ -62,8 +62,7 @@ func putTestPage(t *testing.T, store *fsstore.Store, path, title, body string) s
 
 // unreachableReason is the reason of err when it is an UnreachableError, or "".
 func unreachableReason(err error) string {
-	var ue *wiki.UnreachableError
-	if errors.As(err, &ue) {
+	if ue, ok := errors.AsType[*wiki.UnreachableError](err); ok {
 		return ue.Reason
 	}
 	return ""
@@ -352,7 +351,7 @@ func issueTestCert(t *testing.T, ca *x509.Certificate, caKey *ecdsa.PrivateKey, 
 func TestClient_Timeout(t *testing.T) {
 	t.Parallel()
 	release := make(chan struct{})
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		<-release
 	}))
 	t.Cleanup(func() {

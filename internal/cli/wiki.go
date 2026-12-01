@@ -21,7 +21,7 @@ import (
 )
 
 // wikiTokenEnv names the global wiki's bearer token: the environment first, then secrets.env (W14).
-const wikiTokenEnv = "WIKI_GLOBAL_TOKEN"
+const wikiTokenEnv = "WIKI_GLOBAL_TOKEN" //nolint:gosec // G101: the name of the variable, not a credential.
 
 const (
 	projectSourceNone  = "none"
@@ -148,7 +148,7 @@ type failedGlobal struct {
 }
 
 // Scope is the global scope.
-func (f failedGlobal) Scope() wiki.Scope {
+func (failedGlobal) Scope() wiki.Scope {
 	return wiki.Scope{Kind: wiki.KindGlobal}
 }
 
@@ -193,7 +193,7 @@ func (f failedGlobal) Backlinks(context.Context, wiki.Summary) ([]links.Backlink
 }
 
 // Table is empty: no link resolves into a scope that can't be read.
-func (f failedGlobal) Table(context.Context) (links.Table, error) {
+func (failedGlobal) Table(context.Context) (links.Table, error) {
 	return noTable{}, nil
 }
 

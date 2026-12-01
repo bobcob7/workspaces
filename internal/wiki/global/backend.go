@@ -50,7 +50,7 @@ func (b *Backend) RecentFailure() bool {
 }
 
 // Scope is the global scope.
-func (b *Backend) Scope() wiki.Scope {
+func (*Backend) Scope() wiki.Scope {
 	return globalScope()
 }
 
@@ -100,7 +100,7 @@ func (b *Backend) idOf(ctx context.Context, ref wiki.PageRef) (string, error) {
 }
 
 // validWirePage is the domain page of wire, or a protocol failure when it breaks the wiki rules.
-func (b *Backend) validWirePage(wire wikihttp.Page) (*wiki.Page, error) {
+func (b *Backend) validWirePage(wire wikihttp.Page) (*wiki.Page, error) { //nolint:gocritic // hugeParam: the design fixes this value parameter.
 	page, err := pageFromWire(wire)
 	if err == nil {
 		err = validatePage(page, time.Now())
@@ -336,7 +336,7 @@ func (b *Backend) Outgoing(ctx context.Context, id string) ([]links.Raw, error) 
 }
 
 // Backlinks is the server's links into target. It needs the server.
-func (b *Backend) Backlinks(ctx context.Context, target wiki.Summary) ([]links.BacklinkEdge, error) {
+func (b *Backend) Backlinks(ctx context.Context, target wiki.Summary) ([]links.BacklinkEdge, error) { //nolint:gocritic // hugeParam: the design fixes this value parameter.
 	answer, err := b.client.Backlinks(ctx, target)
 	b.observe(err)
 	if err != nil {
@@ -457,8 +457,7 @@ func (b *Backend) observe(err error) {
 	if b.cache == nil {
 		return
 	}
-	var ue *wiki.UnreachableError
-	if errors.As(err, &ue) {
+	if ue, ok := errors.AsType[*wiki.UnreachableError](err); ok {
 		b.logCacheErr(b.cache.RecordFailure(ue.Reason))
 		return
 	}
@@ -492,9 +491,8 @@ func (b *Backend) forget(id string) {
 
 // staleWarning says the cache answered because the server could not be reached.
 func (b *Backend) staleWarning(cause error) string {
-	var ue *wiki.UnreachableError
 	reason := "unreachable"
-	if errors.As(cause, &ue) {
+	if ue, ok := errors.AsType[*wiki.UnreachableError](cause); ok {
 		reason = ue.Reason
 	}
 	since := "pages read before"

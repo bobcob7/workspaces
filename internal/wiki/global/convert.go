@@ -16,7 +16,7 @@ func globalScope() wiki.Scope {
 }
 
 // summaryFromWire is the domain summary of s.
-func summaryFromWire(s wikihttp.Summary) (wiki.Summary, error) {
+func summaryFromWire(s wikihttp.Summary) (wiki.Summary, error) { //nolint:gocritic // hugeParam: the design fixes this value parameter.
 	scope, err := wiki.ParseScope(s.Scope)
 	if err != nil {
 		return wiki.Summary{}, fmt.Errorf("reading a page's scope: %w", err)
@@ -53,7 +53,7 @@ func summariesFromWire(ss []wikihttp.Summary) ([]wiki.Summary, error) {
 }
 
 // pageFromWire is the domain page of p.
-func pageFromWire(p wikihttp.Page) (*wiki.Page, error) {
+func pageFromWire(p wikihttp.Page) (*wiki.Page, error) { //nolint:gocritic // hugeParam: the design fixes this value parameter.
 	scope, err := wiki.ParseScope(p.Scope)
 	if err != nil {
 		return nil, fmt.Errorf("reading a page's scope: %w", err)
@@ -97,7 +97,7 @@ func rawsFromWire(raws []wikihttp.Raw) ([]links.Raw, error) {
 }
 
 // rawFromWire is the domain link of r.
-func rawFromWire(r wikihttp.Raw) (links.Raw, error) {
+func rawFromWire(r wikihttp.Raw) (links.Raw, error) { //nolint:gocritic // hugeParam: the design fixes this value parameter.
 	raw := links.Raw{
 		Kind:     links.Kind(r.Kind),
 		Text:     r.Text,
@@ -149,7 +149,7 @@ func hitsFromWire(hits []wikihttp.Hit) ([]search.Hit, error) {
 }
 
 // graphFromWire is the domain graph of g.
-func graphFromWire(g wikihttp.Graph) (*links.Graph, error) {
+func graphFromWire(g wikihttp.Graph) (*links.Graph, error) { //nolint:gocritic // hugeParam: the design fixes this value parameter.
 	out := &links.Graph{Truncated: g.Truncated, Nodes: make([]links.Node, 0, len(g.Nodes)), Edges: make([]links.GraphEdge, 0, len(g.Edges))}
 	for i := range g.Nodes {
 		scope, err := wiki.ParseScope(g.Nodes[i].Scope)

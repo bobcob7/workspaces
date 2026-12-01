@@ -221,9 +221,9 @@ func TestBackend_Outgoing(t *testing.T) {
 		t.Parallel()
 		f := newBackendFixture(t)
 		id := f.seed(t, "ops/linker", "See [[ops/target]] for more.")
-		links, err := f.backend.Outgoing(t.Context(), id)
+		got, err := f.backend.Outgoing(t.Context(), id)
 		require.NoError(t, err)
-		require.Len(t, links, 1)
+		require.Len(t, got, 1)
 	})
 	t.Run("the links of the cached body when the server is down", func(t *testing.T) {
 		t.Parallel()
@@ -232,10 +232,10 @@ func TestBackend_Outgoing(t *testing.T) {
 		_, err := f.backend.Get(t.Context(), wiki.PageRef{ID: id})
 		require.NoError(t, err)
 		f.stop()
-		links, err := f.backend.Outgoing(t.Context(), id)
+		got, err := f.backend.Outgoing(t.Context(), id)
 		require.NoError(t, err)
-		require.Len(t, links, 1)
-		assert.Contains(t, links[0].Text, "ops/target")
+		require.Len(t, got, 1)
+		assert.Contains(t, got[0].Text, "ops/target")
 	})
 }
 

@@ -104,18 +104,16 @@ func TestServeTLS(t *testing.T) {
 	t.Parallel()
 	t.Run("no TLS flags means plain http", func(t *testing.T) {
 		t.Parallel()
-		conf, err := serveTLS(wikiServeOptions{})
-		require.NoError(t, err)
-		assert.Nil(t, conf)
+		assert.False(t, (&wikiServeOptions{}).usesTLS())
 	})
 	t.Run("a certificate without its key is a usage error", func(t *testing.T) {
 		t.Parallel()
-		_, err := serveTLS(wikiServeOptions{tlsCert: "cert.pem"})
+		_, err := buildServeTLS(wikiServeOptions{tlsCert: "cert.pem"})
 		assert.Equal(t, codeUsage, asCLIError(err).code)
 	})
 	t.Run("a client CA without a certificate is a usage error", func(t *testing.T) {
 		t.Parallel()
-		_, err := serveTLS(wikiServeOptions{clientCA: "ca.pem"})
+		_, err := buildServeTLS(wikiServeOptions{clientCA: "ca.pem"})
 		assert.Equal(t, codeUsage, asCLIError(err).code)
 	})
 }
@@ -133,7 +131,9 @@ func TestApp_WikiServe(t *testing.T) {
 			done <- app.runWikiServe(ctx, wikiServeOptions{dir: t.TempDir(), listen: "127.0.0.1:0"})
 		}()
 		listening := waitForListening(t, stdout)
-		resp, err := http.Get("http://" + listening.Listening + "/v1/wiki/health")
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+listening.Listening+"/v1/wiki/health", http.NoBody)
+		require.NoError(t, err)
+		resp, err := http.DefaultClient.Do(req)
 		require.NoError(t, err)
 		defer resp.Body.Close()
 		assert.Equal(t, http.StatusOK, resp.StatusCode)

@@ -553,21 +553,12 @@ func settingFor(rule keyRule, cfg *Config, meta *toml.MetaData) Setting {
 
 // valueOf is rule's effective value in cfg.
 func valueOf(rule keyRule, cfg *Config) any {
+	if rule.table == "wiki.global" {
+		return wikiGlobalValue(rule.leaf, cfg)
+	}
 	switch rule.key {
 	case "claude.config_dir":
 		return cfg.Claude.Mode()
-	case "wiki.global.url":
-		return cfg.Wiki.Global.URL
-	case "wiki.global.ca_file":
-		return cfg.Wiki.Global.CAFile
-	case "wiki.global.cert_file":
-		return cfg.Wiki.Global.CertFile
-	case "wiki.global.key_file":
-		return cfg.Wiki.Global.KeyFile
-	case "wiki.global.timeout":
-		return withDefault(cfg.Wiki.Global.Timeout, FormatDuration(defaultWikiTimeout))
-	case "wiki.global.cache":
-		return cfg.Wiki.Global.CacheOn()
 	case "defaults.host":
 		return cfg.EffectiveHosts()[0].Name
 	case "defaults.owners":
@@ -732,13 +723,12 @@ func nonNilStrings(values []string) []string {
 
 // defaultOf is rule's value when the file doesn't set it.
 func defaultOf(rule keyRule) any {
+	if value, ok := wikiGlobalDefault(rule); ok {
+		return value
+	}
 	switch rule.key {
 	case "claude.config_dir":
 		return ClaudeConfigAuto
-	case "wiki.global.timeout":
-		return FormatDuration(defaultWikiTimeout)
-	case "wiki.global.cache":
-		return true
 	case "defaults.host":
 		return defaultHost
 	case "defaults.owners", "environments.default_scope":

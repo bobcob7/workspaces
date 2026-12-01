@@ -81,9 +81,9 @@ func TestWikiGlobal_CacheOn(t *testing.T) {
 func TestWikiGlobal_Path(t *testing.T) {
 	g := &WikiGlobal{}
 	t.Run("a relative file is under the config dir", func(t *testing.T) {
-		assert.Equal(t, filepath.Join("/cfg", "ca.pem"), g.Path("/cfg", "ca.pem"))
+		assert.Equal(t, filepath.Join("cfg", "ca.pem"), g.Path("cfg", "ca.pem"))
 	})
 	t.Run("an absolute file is kept", func(t *testing.T) {
-		assert.Equal(t, "/etc/ca.pem", g.Path("/cfg", "/etc/ca.pem"))
+		assert.Equal(t, "/etc/ca.pem", g.Path("cfg", "/etc/ca.pem"))
 	})
 }

@@ -65,13 +65,17 @@ func (a *App) newWikiServeCmd() *cobra.Command {
 }
 
 // runWikiServe serves opts.dir until ctx ends or a signal stops it.
-func (a *App) runWikiServe(ctx context.Context, opts wikiServeOptions) error {
+func (a *App) runWikiServe(ctx context.Context, opts wikiServeOptions) error { //nolint:gocritic // hugeParam: the flags are copied once per command.
 	if opts.dir == "" {
 		return usageErrorf("--dir is required")
 	}
-	tlsConf, err := serveTLS(opts)
-	if err != nil {
-		return err
+	var tlsConf *tls.Config
+	if opts.usesTLS() {
+		conf, err := buildServeTLS(opts)
+		if err != nil {
+			return err
+		}
+		tlsConf = conf
 	}
 	if err := checkServeListen(opts.listen, tlsConf != nil); err != nil {
 		return err
@@ -93,11 +97,13 @@ func (a *App) runWikiServe(ctx context.Context, opts wikiServeOptions) error {
 	return a.serveWiki(ctx, handler, opts.listen, tlsConf)
 }
 
-// serveTLS is the server's TLS configuration from opts, or nil for plain http.
-func serveTLS(opts wikiServeOptions) (*tls.Config, error) {
-	if opts.tlsCert == "" && opts.tlsKey == "" && opts.clientCA == "" {
-		return nil, nil
-	}
+// usesTLS is true when any TLS flag is set.
+func (o *wikiServeOptions) usesTLS() bool {
+	return o.tlsCert != "" || o.tlsKey != "" || o.clientCA != ""
+}
+
+// buildServeTLS is the server's TLS configuration from opts.
+func buildServeTLS(opts wikiServeOptions) (*tls.Config, error) { //nolint:gocritic // hugeParam: the flags are copied once per command.
 	if opts.tlsCert == "" || opts.tlsKey == "" {
 		return nil, usageErrorf("--tls-cert and --tls-key go together")
 	}
@@ -120,7 +126,7 @@ func serveTLS(opts wikiServeOptions) (*tls.Config, error) {
 
 // clientCAPool reads the client CA bundle at file.
 func clientCAPool(file string) (*x509.CertPool, error) {
-	data, err := os.ReadFile(file) //nolint:gosec // G304: the bundle is named by the operator's flag.
+	data, err := os.ReadFile(file)
 	if err != nil {
 		return nil, usageErrorf("reading --client-ca: %v", err)
 	}
@@ -155,7 +161,7 @@ func readWikiToken(file string) (string, error) {
 	if info.Mode().Perm()&^wikiTokenMaxPerm != 0 {
 		return "", usageErrorf("--token-file %s is readable by others; chmod 600 it", file)
 	}
-	data, err := os.ReadFile(file) //nolint:gosec // G304: the token file is named by the operator's flag.
+	data, err := os.ReadFile(file)
 	if err != nil {
 		return "", usageErrorf("reading --token-file: %v", err)
 	}
@@ -170,7 +176,7 @@ func readWikiToken(file string) (string, error) {
 // serveWiki listens on addr and serves handler, printing the listening line,
 // until ctx ends or a signal arrives; then it shuts down gracefully.
 func (a *App) serveWiki(ctx context.Context, handler http.Handler, addr string, tlsConf *tls.Config) error {
-	listener, err := net.Listen("tcp", addr)
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
 	if err != nil {
 		return fmt.Errorf("listening on %s: %w", addr, err)
 	}

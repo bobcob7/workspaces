@@ -229,19 +229,19 @@ func (c *Cache) load(id string) (*wiki.Page, error) {
 	if !wiki.ValidID(id) {
 		return nil, fmt.Errorf("cached page id %q: %w", id, wiki.ErrInvalid)
 	}
-	data, err := os.ReadFile(c.pagePath(id)) //nolint:gosec // G304: id is validated and names a file in the cache.
+	data, err := os.ReadFile(c.pagePath(id))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("no cached page %s: %w", id, wiki.ErrNotFound)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("reading cached page %s: %w", id, err)
 	}
-	pathData, err := os.ReadFile(c.sidecarPath(id)) //nolint:gosec // G304: as above.
+	pathData, err := os.ReadFile(c.sidecarPath(id))
 	if err != nil {
 		return nil, fmt.Errorf("reading the path of cached page %s: %w", id, err)
 	}
 	now := c.now()
-	if err := os.Chtimes(c.pagePath(id), now, now); err != nil {
+	if err = os.Chtimes(c.pagePath(id), now, now); err != nil {
 		return nil, fmt.Errorf("marking cached page %s as read: %w", id, err)
 	}
 	page, err := wiki.Parse(globalScope(), string(pathData), data, now)
@@ -281,7 +281,7 @@ type pageStat struct {
 }
 
 // stats is the cached pages among entries, with their sizes.
-func (c *Cache) stats(entries []fs.DirEntry) []pageStat {
+func (*Cache) stats(entries []fs.DirEntry) []pageStat {
 	var out []pageStat
 	for _, entry := range entries {
 		id, ok := strings.CutSuffix(entry.Name(), pageExt)
@@ -297,7 +297,7 @@ func (c *Cache) stats(entries []fs.DirEntry) []pageStat {
 	return out
 }
 
-func (c *Cache) totalBytes(stats []pageStat) int64 {
+func (*Cache) totalBytes(stats []pageStat) int64 {
 	var total int64
 	for i := range stats {
 		total += stats[i].size
@@ -316,7 +316,7 @@ func (c *Cache) Totals() (int, int64, error) {
 }
 
 func (c *Cache) readMeta() (meta, error) {
-	data, err := os.ReadFile(filepath.Join(c.dir, metaName)) //nolint:gosec // G304: a fixed file in the cache.
+	data, err := os.ReadFile(filepath.Join(c.dir, metaName))
 	if errors.Is(err, fs.ErrNotExist) {
 		return meta{Version: cacheVersion}, nil
 	}
