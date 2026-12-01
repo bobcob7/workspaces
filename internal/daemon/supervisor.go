@@ -414,30 +414,31 @@ func (s *Supervisor) Start(ctx context.Context, id string, resume bool) (int, er
 	if err != nil {
 		return 0, err
 	}
-	for {
-		pid, err := s.startOnce(ctx, id, &run, resume)
-		if ctx.Err() == nil && isContextError(err) {
-			// The start this call waited on ended with its first caller's
-			// context, not ours: start again.
-			continue
-		}
-		return pid, err
+	pid, shared, err := s.startOnce(ctx, id, &run, resume)
+	if shared && ctx.Err() == nil && isContextError(err) {
+		// The start this call waited on ended with its first caller's
+		// context, not ours: start again, once.
+		pid, _, err = s.startOnce(ctx, id, &run, resume)
 	}
+	return pid, err
 }
 
 func isContextError(err error) bool {
 	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
-func (s *Supervisor) startOnce(ctx context.Context, id string, run *runner.Run, resume bool) (int, error) {
+// startOnce is one attempt to start workspace id's runner. shared reports that
+// it waited on another Start's answer instead of starting a runner itself.
+func (s *Supervisor) startOnce(ctx context.Context, id string, run *runner.Run, resume bool) (pid int, shared bool, err error) {
 	s.mu.Lock()
 	if call, ok := s.starting[id]; ok {
 		s.mu.Unlock()
-		return awaitStart(ctx, call)
+		pid, err = awaitStart(ctx, call)
+		return pid, true, err
 	}
 	if pid, err := s.liveRunner(ctx, id, run); err != nil || pid != 0 {
 		s.mu.Unlock()
-		return pid, err
+		return pid, false, err
 	}
 	call := &startCall{done: make(chan struct{})}
 	s.starting[id] = call
@@ -452,7 +453,7 @@ func (s *Supervisor) startOnce(ctx context.Context, id string, run *runner.Run, 
 	}
 	call.pid, call.err = pid, err
 	close(call.done)
-	return pid, err
+	return pid, false, err
 }
 
 // liveRunner, with s.mu held, is the pid of workspace id's runner when its

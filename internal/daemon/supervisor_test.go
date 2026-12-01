@@ -473,6 +473,33 @@ func TestSupervisor_Start(t *testing.T) {
 		}
 		assert.Len(t, starter.StartCalls(), 2)
 	})
+	t.Run("a shared start that keeps ending with a context error is retried once, not forever", func(t *testing.T) {
+		f := newSessionFixture(t)
+		starter := f.starter()
+		sup := f.supervisor(starter, nil)
+		call := &startCall{done: make(chan struct{}), err: fmt.Errorf("waiting for runner: %w", context.DeadlineExceeded)}
+		close(call.done)
+		sup.mu.Lock()
+		sup.starting["ws-1"] = call
+		sup.mu.Unlock()
+		t.Cleanup(func() {
+			sup.mu.Lock()
+			delete(sup.starting, "ws-1")
+			sup.mu.Unlock()
+		})
+		done := make(chan error, 1)
+		go func() {
+			_, err := sup.Start(t.Context(), "ws-1", false)
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+		case <-time.After(2 * time.Second):
+			t.Fatal("Start kept retrying a start that ended with a context error")
+		}
+		assert.Empty(t, starter.StartCalls())
+	})
 }
 
 func TestSupervisor_Stop(t *testing.T) {
