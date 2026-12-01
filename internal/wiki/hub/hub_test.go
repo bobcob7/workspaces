@@ -2,6 +2,8 @@ package hub
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"testing"
@@ -107,6 +109,18 @@ func TestHub_Backend(t *testing.T) {
 		_, err = os.Stat(filepath.Join(f.wsPath, "a", "docs", "wiki", "guides", "x.md"))
 		require.NoError(t, err)
 	})
+	t.Run("a repo's cache is named by the hash of its checkout and records the checkout", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		checkout := filepath.Join(f.wsPath, "a")
+		sum := sha256.Sum256([]byte(checkout))
+		cache := filepath.Join(f.wikiDir, "cache", "repo", hex.EncodeToString(sum[:8]))
+		h := f.hub(Caller{Workspace: f.workspace(t, "a")}, nil)
+		backendOf(t, h, repoScope("a"))
+		recorded, err := os.ReadFile(filepath.Join(cache, "checkout"))
+		require.NoError(t, err)
+		assert.Equal(t, checkout, string(recorded))
+	})
 	t.Run("a remote environment refuses project and local", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
@@ -173,6 +187,27 @@ func TestHub_Resolve(t *testing.T) {
 		_, _, _, err := h.ResolvePathOrRef(t.Context(), "nope")
 		assert.ErrorIs(t, err, wiki.ErrNotFound)
 	})
+	t.Run("a scoped ref reads only its scope, even when an earlier scope has the path", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		h := f.hub(Caller{Workspace: f.workspace(t, "a"), Project: "infra"}, nil)
+		putPage(t, backendOf(t, h, repoScope("a")), "a", "repo")
+		putPage(t, backendOf(t, h, projectScope("infra")), "a", "project")
+		scope := projectScope("infra")
+		_, page, warnings, err := h.Resolve(t.Context(), wiki.Ref{Scope: &scope, Path: "a"})
+		require.NoError(t, err)
+		assert.Equal(t, projectScope("infra"), page.Scope)
+		assert.Empty(t, warnings)
+	})
+	t.Run("a scoped ref to another project is forbidden", func(t *testing.T) {
+		t.Parallel()
+		h := newFixture(t).hub(Caller{Project: "infra"}, nil)
+		scope := projectScope("web")
+		_, _, _, err := h.Resolve(t.Context(), wiki.Ref{Scope: &scope, Path: "a"})
+		var forbidden *wiki.ForbiddenError
+		require.ErrorAs(t, err, &forbidden)
+		assert.Equal(t, "other_project", forbidden.Reason)
+	})
 }
 
 func TestHub_Scopes(t *testing.T) {
@@ -237,6 +272,47 @@ func TestHub_Outgoing(t *testing.T) {
 		assert.Equal(t, links.StatusOK, resolved[0].Status)
 		assert.Equal(t, projectScope("infra"), resolved[0].Scope)
 		assert.Equal(t, links.StatusBroken, resolved[1].Status)
+	})
+}
+
+func TestHub_Graph(t *testing.T) {
+	t.Parallel()
+	t.Run("an edge into another scope is kept only when that scope is named", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		h := f.hub(Caller{Project: "infra"}, nil)
+		target := putPage(t, backendOf(t, h, projectScope("infra")), "a", "target")
+		putPage(t, backendOf(t, h, localScope), "from-local", "See [[wiki:project:infra/a]].")
+		local, err := h.Graph(t.Context(), []wiki.Scope{localScope}, links.GraphOptions{})
+		require.NoError(t, err)
+		assert.Empty(t, local.Edges)
+		both, err := h.Graph(t.Context(), []wiki.Scope{localScope, projectScope("infra")}, links.GraphOptions{})
+		require.NoError(t, err)
+		require.Len(t, both.Edges, 1)
+		assert.Equal(t, target.ID, both.Edges[0].To)
+	})
+}
+
+func TestHub_Check(t *testing.T) {
+	t.Parallel()
+	t.Run("fixIDs gives a provisional page an id", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		dir := f.projectPages("infra")
+		require.NoError(t, os.MkdirAll(dir, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "a.md"), []byte("---\ntitle: a\n---\nbody\n"), 0o600))
+		h := f.hub(Caller{Project: "infra"}, nil)
+		scopes := []wiki.Scope{projectScope("infra")}
+		before, _, err := h.Check(t.Context(), scopes, false)
+		require.NoError(t, err)
+		require.Len(t, before.Provisional, 1)
+		_, fixed, err := h.Check(t.Context(), scopes, true)
+		require.NoError(t, err)
+		require.Len(t, fixed, 1)
+		assert.NotEmpty(t, fixed[0].ID)
+		after, _, err := h.Check(t.Context(), scopes, false)
+		require.NoError(t, err)
+		assert.Empty(t, after.Provisional)
 	})
 }
 
