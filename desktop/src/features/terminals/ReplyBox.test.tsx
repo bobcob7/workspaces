@@ -65,6 +65,57 @@ describe("ReplyBox", () => {
     await vi.waitFor(() => expect(box).toHaveValue(""));
   });
 
+  it("keeps the message after a rejected send has settled", async () => {
+    const terminals = fakeHost();
+    terminals.send = vi.fn(async () => {
+      throw new Error("The terminal isn't open");
+    });
+    const store = testStore({ terminals });
+    renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} />, store);
+    const box = screen.getByRole("textbox", { name: "Message" });
+    await userEvent.type(box, "go on{Enter}");
+    // The send button comes back once the rejected send has settled.
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeEnabled());
+    expect(store.getState().ui.notice?.severity).toBe("error");
+    expect(box).toHaveValue("go on");
+  });
+
+  it("blocks a second Enter while a send is in flight", async () => {
+    const terminals = fakeHost();
+    let release: () => void = () => undefined;
+    terminals.send = vi
+      .fn<() => Promise<void>>()
+      .mockImplementationOnce(() => new Promise<void>((resolve) => (release = resolve)))
+      .mockResolvedValue(undefined);
+    renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} />, testStore({ terminals }));
+    const box = screen.getByRole("textbox", { name: "Message" });
+    await userEvent.type(box, "go on{Enter}");
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeDisabled());
+
+    await userEvent.type(box, "{Enter}");
+    expect(terminals.send).toHaveBeenCalledTimes(1);
+
+    release();
+    await vi.waitFor(() => expect(box).toHaveValue(""));
+  });
+
+  it("keeps text typed while the send was running", async () => {
+    const terminals = fakeHost();
+    let release: () => void = () => undefined;
+    terminals.send = vi
+      .fn<() => Promise<void>>()
+      .mockImplementationOnce(() => new Promise<void>((resolve) => (release = resolve)))
+      .mockResolvedValue(undefined);
+    renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} />, testStore({ terminals }));
+    const box = screen.getByRole("textbox", { name: "Message" });
+    await userEvent.type(box, "go on{Enter}");
+    await userEvent.type(box, " and more");
+
+    release();
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeEnabled());
+    expect(box).toHaveValue("go on and more");
+  });
+
   it("does not send an empty message", async () => {
     const terminals = fakeHost();
     renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} />, testStore({ terminals }));
