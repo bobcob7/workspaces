@@ -75,12 +75,29 @@ func TestBuildGraph(t *testing.T) {
 		graph := BuildGraph([]wiki.Summary{pageA, pageB, pageC}, edges, GraphOptions{Root: pageA.ID, Depth: 2})
 		assert.Equal(t, []string{pageA.ID, pageB.ID, pageC.ID}, nodeIDs(graph.Nodes))
 	})
+	t.Run("keeps every node at exactly the default limit", func(t *testing.T) {
+		graph := BuildGraph(pagesWithIDs(maxGraphNodes), nil, GraphOptions{})
+		assert.Len(t, graph.Nodes, maxGraphNodes)
+		assert.False(t, graph.Truncated)
+	})
+	t.Run("keeps every node at exactly an explicit limit", func(t *testing.T) {
+		graph := BuildGraph([]wiki.Summary{pageA, pageB}, nil, GraphOptions{Limit: 2})
+		assert.Len(t, graph.Nodes, 2)
+		assert.False(t, graph.Truncated)
+	})
+	t.Run("truncates one node past the default limit, keeping the highest degree", func(t *testing.T) {
+		pages := pagesWithIDs(maxGraphNodes + 1)
+		hub := pages[maxGraphNodes]
+		edges := []ResolvedEdge{okEdge(&hub, &pages[0]), okEdge(&hub, &pages[1]), okEdge(&hub, &pages[2])}
+		graph := BuildGraph(pages, edges, GraphOptions{})
+		ids := nodeIDs(graph.Nodes)
+		assert.True(t, graph.Truncated)
+		assert.Len(t, ids, maxGraphNodes)
+		assert.Contains(t, ids, hub.ID)
+		assert.NotContains(t, ids, pages[maxGraphNodes-1].ID)
+	})
 	t.Run("clamps the node limit to 2000", func(t *testing.T) {
-		pages := make([]wiki.Summary, 0, maxGraphNodes+1)
-		for i := range maxGraphNodes + 1 {
-			pages = append(pages, wiki.Summary{ID: fmt.Sprintf("wp-%012x", i+1), Scope: localScope})
-		}
-		graph := BuildGraph(pages, nil, GraphOptions{Limit: 5000})
+		graph := BuildGraph(pagesWithIDs(maxGraphNodes+1), nil, GraphOptions{Limit: 5000})
 		assert.Len(t, graph.Nodes, maxGraphNodes)
 		assert.True(t, graph.Truncated)
 	})
@@ -91,4 +108,41 @@ func TestBuildGraph(t *testing.T) {
 		assert.Equal(t, []string{pageA.ID, pageB.ID}, nodeIDs(graph.Nodes))
 		assert.Equal(t, []GraphEdge{{From: pageA.ID, To: pageB.ID, Kind: KindMarkdown, Count: 1}}, graph.Edges)
 	})
+	t.Run("keeps exactly 5000 edges without truncation", func(t *testing.T) {
+		pages := pagesWithIDs(100)
+		graph := BuildGraph(pages, pairEdges(pages, maxGraphEdges), GraphOptions{})
+		assert.Len(t, graph.Edges, maxGraphEdges)
+		assert.False(t, graph.Truncated)
+	})
+	t.Run("truncates past 5000 edges", func(t *testing.T) {
+		pages := pagesWithIDs(100)
+		graph := BuildGraph(pages, pairEdges(pages, maxGraphEdges+1), GraphOptions{})
+		assert.Len(t, graph.Edges, maxGraphEdges)
+		assert.True(t, graph.Truncated)
+	})
+}
+
+func pagesWithIDs(count int) []wiki.Summary {
+	pages := make([]wiki.Summary, 0, count)
+	for i := range count {
+		pages = append(pages, wiki.Summary{ID: fmt.Sprintf("wp-%012x", i+1), Scope: localScope})
+	}
+	return pages
+}
+
+// pairEdges makes count edges, each between a different pair of pages.
+func pairEdges(pages []wiki.Summary, count int) []ResolvedEdge {
+	edges := make([]ResolvedEdge, 0, count)
+	for i := range pages {
+		for j := range pages {
+			if i == j {
+				continue
+			}
+			if len(edges) == count {
+				return edges
+			}
+			edges = append(edges, okEdge(&pages[i], &pages[j]))
+		}
+	}
+	return edges
 }
