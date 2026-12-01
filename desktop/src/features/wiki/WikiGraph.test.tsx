@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { WikiGraphNode, WikiGraphResult } from "../../api";
 import { fakeApi, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
+import styles from "./WikiGraph.module.css";
 import { WikiGraph } from "./WikiGraph";
 import { wikiPageGraphChosen } from "./wikiSlice";
 
@@ -68,6 +69,7 @@ describe("WikiGraph", () => {
     await screen.findByRole("heading", { name: "Whole-wiki graph" });
     expect(screen.queryByRole("button", { name: "Old" })).toBeNull();
     expect(screen.getByText("Old")).toBeInTheDocument();
+    expect(document.querySelector(`circle.${styles.missing}`)).not.toBeNull();
   });
 
   it("opens a page when its node is clicked", async () => {
@@ -76,6 +78,14 @@ describe("WikiGraph", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Release" }));
     expect(store.getState().wiki.selected).toBe("wp-2");
     expect(store.getState().wiki.mode).toBe("read");
+  });
+
+  it("does not open a missing target when it is clicked", async () => {
+    const value = graph({ nodes: [node("wp-1", "Architecture"), node("missing:local/Old", "Old", { missing: true })] });
+    const store = testStore({ api: graphApi(value) });
+    renderWithStore(<WikiGraph />, store);
+    fireEvent.click(await screen.findByText("Old"));
+    expect(store.getState().wiki.selected).toBeNull();
   });
 
   it("opens a page when its node is activated from the keyboard", async () => {
