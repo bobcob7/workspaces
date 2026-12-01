@@ -1210,6 +1210,8 @@ mod tests {
         socket: tokio_tungstenite::WebSocketStream<
             tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
         >,
+        /// The connection id the server's hello gave.
+        connection: String,
     }
 
     impl WsClient {
@@ -1230,9 +1232,14 @@ mod tests {
                 .headers_mut()
                 .insert("Origin", test.base.parse().unwrap());
             let (socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
-            let mut client = Self { socket };
+            let mut client = Self {
+                socket,
+                connection: String::new(),
+            };
             let hello = client.next_frame(Duration::from_secs(5)).await;
-            assert_eq!(hello.expect("hello")["type"], "hello");
+            let hello = hello.expect("hello");
+            assert_eq!(hello["type"], "hello");
+            client.connection = hello["connection"].as_str().unwrap().to_string();
             client
         }
 
@@ -1245,6 +1252,20 @@ mod tests {
                 ))
                 .await
                 .unwrap();
+        }
+
+        /// Whether the server ends the socket within `wait`.
+        async fn closed_within(&mut self, wait: Duration) -> bool {
+            use futures_util::StreamExt;
+            let deadline = tokio::time::Instant::now() + wait;
+            loop {
+                match tokio::time::timeout_at(deadline, self.socket.next()).await {
+                    Err(_) => return false,
+                    Ok(None | Some(Err(_))) => return true,
+                    Ok(Some(Ok(tokio_tungstenite::tungstenite::Message::Close(_)))) => return true,
+                    Ok(Some(Ok(_))) => {}
+                }
+            }
         }
 
         /// The next text frame within `wait`, or None.
@@ -1261,6 +1282,31 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pump_closes_the_socket_when_a_control_frame_overflowed() {
+        let dir = tempfile::tempdir().unwrap();
+        let online = build(test_config(dir.path())).unwrap();
+        let test = Test::start_with(Arc::clone(&online), dir).await;
+        let cookie = test.login().await;
+        let mut client = WsClient::connect(&test, &cookie).await;
+        let conn = online
+            .hub
+            .conns()
+            .get(&client.connection)
+            .cloned()
+            .expect("the hub knows the connection");
+        assert!(
+            !client.closed_within(Duration::from_millis(300)).await,
+            "the socket closed by itself"
+        );
+        conn.overflow.store(true, Ordering::SeqCst);
+        conn.closing.notify_one();
+        assert!(
+            client.closed_within(Duration::from_secs(5)).await,
+            "pump ignored the overflow flag"
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1418,21 +1464,27 @@ mod tests {
     }
 
     #[test]
-    fn terminal_output_to_a_client_that_never_reads_stays_bounded() {
+    fn terminal_output_to_a_client_that_never_reads_leaves_the_reserve_free() {
         let (tx, mut rx) = mpsc::channel(OUTGOING_FRAMES);
         let conn = Conn::new("slow".into(), tx);
         for _ in 0..10_000 {
             assert!(conn.send(terminal_frame(7, "data")), "socket is still open");
         }
-        assert!(conn.send(terminal_frame(7, "exit")));
+        assert_eq!(
+            conn.tx.capacity(),
+            conn.reserve,
+            "output must stop at the reserve, not fill the queue"
+        );
+        // Every reserved slot is still there for a control frame.
+        for n in 0..conn.reserve as u64 {
+            assert!(conn.send(terminal_frame(n, "exit")), "reserve slot {n}");
+        }
+        assert!(!conn.is_overflowed());
         let mut queued = 0;
         while rx.try_recv().is_ok() {
             queued += 1;
         }
-        assert!(
-            queued <= OUTGOING_FRAMES,
-            "{queued} frames queued for a client that reads nothing"
-        );
+        assert_eq!(queued, OUTGOING_FRAMES);
     }
 
     #[test]
