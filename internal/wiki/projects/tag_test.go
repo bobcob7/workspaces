@@ -135,6 +135,10 @@ func TestRemoveTag(t *testing.T) {
 		require.NoError(t, err)
 		assert.False(t, ok)
 	})
+	t.Run("rejects an id that names a path", func(t *testing.T) {
+		err := RemoveTag(t.TempDir(), "../orch-1")
+		assert.ErrorIs(t, err, wiki.ErrInvalid)
+	})
 	t.Run("a missing file is no error", func(t *testing.T) {
 		stateDir := newStateDir(t, "orch-1")
 		assert.NoError(t, RemoveTag(stateDir, "orch-1"))
