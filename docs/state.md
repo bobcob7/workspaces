@@ -50,10 +50,21 @@ Under `CONFIG_DIR` ([config](config.md)):
 | `artifacts/<id>/.lock` | exclusive for every write to the artifact; readers take none | by the writers |
 | `artifacts/.tmp/` | temporary files; a write deletes leftovers older than 1 h; `rm` renames `<id>/` here before deleting it | by the writers |
 | `<workspace>/.ws-artifacts/<id>/r<n>` | a revision an agent asked for with `ws machine artifact get`, copied out of the store | by `ws machine artifact get`, which creates the directory 0700 and the file 0600; with `--out`, the file goes to that directory instead |
+| `wiki/local/pages/<path>.md` | local pages | by `ws wiki` and `ws machine wiki` writes, under `wiki/local/.lock` |
+| `wiki/local/index.gob`, `.trash/` | derived index; deleted pages for 30 days | by any wiki command that finds it stale; by `rm` |
+| `wiki/projects/<name>/project.toml`, `pages/`, `index.gob`, `.trash/`, `.lock` | a project's record and pages | registry by `project set`/`add`, `ws claude --project`; pages as local |
+| `wiki/cache/repo/<hash>/index.gob`, `checkout` | derived index of a checkout's `docs/wiki/` | by wiki commands; pruned when the checkout is gone |
+| `wiki/cache/global/meta.json`, `pages/<id>.md`, `index.gob` | offline cache of the global wiki | by global reads and `ws wiki sync` |
+| `wiki/links/<id>.json` | reads and citations of a page, at most 500 entries | by `get`, prompts, `cite`, `scan record`, under `wiki/links/.lock` (2 s wait) |
+| `state/<id>/project.toml` | the workspace's project tag | by `ws claude --project`, `ws machine spawn` (inherited), `ws wiki project set|clear|unset`; deleted with `state/<id>/` |
+| `state/<id>/wiki-citations.json` | the desktop's wiki scan cursor and seen pairs | by `ws wiki scan record`; deleted with `state/<id>/` |
+| `<workspace>/.ws-wiki/<scope>/<path>.md` | a page copied for an agent | by `ws machine wiki get` |
+| `<checkout>/docs/wiki/<path>.md` | repo pages | by wiki writes in that scope (0644), committed by the user |
 
 - **Workspace contents.** Nothing `ws` writes goes inside
-  `workspaces/<id>/`, except `.ws-artifacts/`, which `ws machine artifact
-  get` writes when an agent asks, and the `--out` directory an agent names
+  `workspaces/<id>/`, except `.ws-artifacts/` and `.ws-wiki/`, which `ws
+  machine artifact get` and `ws machine wiki get` write when an agent asks,
+  and the `--out` directory an agent names
   with it.
 - **Hidden names.** A name in `state/` that starts with `.` is never a
   workspace.

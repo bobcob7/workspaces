@@ -52,6 +52,7 @@ CONFIG_DIR/
   loops/               agent loops, <name>.toml (0048)
   machine/roles/       your ws machine roles, <name>.md (0050)
   artifacts/           files people and agents share, and their comments (0078)
+  wiki/                the wiki's local and project pages, caches and conversation records (0088)
   environments/        this ws's remote environments: CA, records, revocations (0074, 0075)
   environment/         on an agent only: its certificate and key (0075)
 ```
