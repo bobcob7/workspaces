@@ -4,6 +4,7 @@ import type { WikiPage } from "../../api";
 import { useAppDispatch } from "../../store";
 import { validPagePath } from "./slug";
 import { movePage } from "./wikiSlice";
+import styles from "./WikiDialog.module.css";
 
 const pathHelp = "Lower-case names separated by slashes, with no .md suffix.";
 
@@ -54,8 +55,8 @@ export const MovePageDialog = ({ page, onClose }: MovePageDialogProps): JSX.Elem
         {error !== null && <Alert severity="error">{error}</Alert>}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Cancel</Button>
-        <Button variant="contained" disabled={!valid || unchanged || moving} onClick={() => void submit()}>
+        <Button className={styles.action} onClick={onClose}>Cancel</Button>
+        <Button className={styles.action} variant="contained" disabled={!valid || unchanged || moving} onClick={() => void submit()}>
           Move
         </Button>
       </DialogActions>

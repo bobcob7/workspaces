@@ -3,6 +3,7 @@ import { useState, type JSX } from "react";
 import type { WikiPage } from "../../api";
 import { useAppDispatch } from "../../store";
 import { removePage } from "./wikiSlice";
+import styles from "./WikiDialog.module.css";
 
 export interface DeletePageDialogProps {
   readonly page: WikiPage;
@@ -35,8 +36,8 @@ export const DeletePageDialog = ({ page, onClose }: DeletePageDialogProps): JSX.
         {error !== null && <Alert severity="error">{error}</Alert>}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Cancel</Button>
-        <Button color="error" variant="contained" disabled={deleting} onClick={() => void confirm()}>
+        <Button className={styles.action} onClick={onClose}>Cancel</Button>
+        <Button className={styles.action} color="error" variant="contained" disabled={deleting} onClick={() => void confirm()}>
           Delete
         </Button>
       </DialogActions>

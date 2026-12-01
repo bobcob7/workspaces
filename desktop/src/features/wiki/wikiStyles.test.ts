@@ -70,3 +70,44 @@ describe("wiki diagram sizing in the stylesheet", () => {
     expect(declarationsOf(stylesheet("MermaidDiagram.module.css"), ".frame")["overflow-x"]).toBe("auto");
   });
 });
+
+describe("wiki link buttons on the phone", () => {
+  it.each(["BacklinksPanel", "WikiCheck", "WikiConversations", "WikiDialog"])(
+    "sizes %s's button at least 40px high, with its text left-aligned and the shared padding",
+    (name) => {
+      const declarations = declarationsOf(stylesheet(`${name}.module.css`), ".action");
+      expect(pixelsOf(declarations, "min-height")).toBeGreaterThanOrEqual(40);
+      expect(declarations["text-align"]).toBe("left");
+      expect(declarations["justify-content"]).toBe("flex-start");
+      expect(declarations.padding).toBe("0 8px");
+    },
+  );
+});
+
+describe("wiki mode switcher and detail pane in the stylesheet", () => {
+  const pane = stylesheet("WikiPane.module.css");
+
+  it("wraps the mode switcher instead of scrolling it sideways", () => {
+    expect(declarationsOf(pane, ".switcher")["flex-wrap"]).toBe("wrap");
+  });
+
+  it("sizes each mode button at least 40px wide and tall", () => {
+    const declarations = declarationsOf(pane, ".modeButton");
+    expect(pixelsOf(declarations, "min-width")).toBeGreaterThanOrEqual(40);
+    expect(pixelsOf(declarations, "min-height")).toBeGreaterThanOrEqual(40);
+  });
+
+  it("scrolls the detail pane in its own container", () => {
+    const declarations = declarationsOf(pane, ".pane");
+    expect(declarations["overflow-y"]).toBe("auto");
+    expect(declarations["min-height"]).toBe("0");
+  });
+});
+
+describe("wiki tag pills in the stylesheet", () => {
+  it("gives a tag pill the same height as the scope chip", () => {
+    const page = stylesheet("WikiPageView.module.css");
+    expect(declarationsOf(page, ".tag").height).toBe("24px");
+    expect(declarationsOf(page, ".scope").height).toBe("24px");
+  });
+});
