@@ -425,13 +425,15 @@ func TestPool_extraEnv(t *testing.T) {
 		overlay := filepath.Join(root, "a")
 		body := `echo "$CLAUDE_CONFIG_DIR token=$WS_TEST_TOKEN $*" >> "$LOG"`
 		c := New(discardLogger(), fakeClaude(t, body), []string{"LOG=" + logFile, "CLAUDE_CONFIG_DIR=" + base})
-		var token atomic.Value
-		token.Store("old")
+		var token atomic.Pointer[string]
+		current := "old"
+		token.Store(&current)
 		pool := NewPool(c, func() ([]Overlay, error) { return []Overlay{{ConfigDir: overlay}}, nil }, func(string) []string {
-			return []string{"WS_TEST_TOKEN=" + token.Load().(string)}
+			return []string{"WS_TEST_TOKEN=" + *token.Load()}
 		})
 		require.NoError(t, pool.client(overlay).StopDaemon(t.Context()))
-		token.Store("new")
+		rotated := "new"
+		token.Store(&rotated)
 		require.NoError(t, pool.client(overlay).StopDaemon(t.Context()))
 		data, err := os.ReadFile(logFile)
 		require.NoError(t, err)

@@ -897,6 +897,10 @@ func TestCodedDomainError(t *testing.T) {
 	t.Run("claude session missing", func(t *testing.T) {
 		assert.Equal(t, codeClaudeFailed, codedDomainError(claude.ErrNoSession).code)
 	})
+	t.Run("claude route unknown", func(t *testing.T) {
+		err := fmt.Errorf("%w x: listing a failed", claude.ErrRouteUnknown)
+		assert.Equal(t, codeClaudeFailed, codedDomainError(err).code)
+	})
 	t.Run("claude output unreadable", func(t *testing.T) {
 		assert.Equal(t, codeClaudeFailed, codedDomainError(claude.ErrUnexpectedOutput).code)
 	})

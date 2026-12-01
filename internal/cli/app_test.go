@@ -603,7 +603,7 @@ func (e *lifetimeE2E) run(t *testing.T, args ...string) int {
 	t.Helper()
 	e.stdout, e.stderr = &bytes.Buffer{}, &bytes.Buffer{}
 	e.app = New("test", nil, e.stdout, e.stderr, e.configs, e.environ)
-	e.app.claude = claude.New(slog.New(slog.NewJSONHandler(io.Discard, nil)), filepath.Join(e.scratch, "claude"), e.environ)
+	e.app.claude = noOverlayPool(claude.New(slog.New(slog.NewJSONHandler(io.Discard, nil)), filepath.Join(e.scratch, "claude"), e.environ))
 	return e.app.Run(t.Context(), args)
 }
 
@@ -964,7 +964,7 @@ func newClaudeE2E(t *testing.T, bgBody string) *claudeE2E {
 		return e.paths, config.Config{Defaults: config.Defaults{Host: gittest.Host, Owners: []string{"o"}}, Claude: config.Claude{ConfigDir: config.ClaudeConfigShared}}, nil
 	}}
 	e.app = New("test", nil, e.stdout, e.stderr, configs, environ)
-	e.app.claude = claude.New(slog.New(slog.NewJSONHandler(io.Discard, nil)), fakeClaudeScript(t, e.scratch, bgBody), environ)
+	e.app.claude = noOverlayPool(claude.New(slog.New(slog.NewJSONHandler(io.Discard, nil)), fakeClaudeScript(t, e.scratch, bgBody), environ))
 	return e
 }
 
@@ -1008,4 +1008,10 @@ func hintEnv(t *testing.T) (*claudeEnv, string) {
 	rec, err := e.app.artifactStore().Add(t.Context(), &artifact.NewArtifact{Name: "login.txt", Data: []byte("hi"), By: artifact.Person()})
 	require.NoError(t, err)
 	return e, rec.ID
+}
+
+// noOverlayPool is a Pool over c with no overlays, so a real Client can be a
+// claudeClient.
+func noOverlayPool(c *claude.Client) *claude.Pool {
+	return claude.NewPool(c, func() ([]claude.Overlay, error) { return nil, nil }, nil)
 }
