@@ -132,8 +132,8 @@ func (a *App) recordWikiScan(ctx context.Context) error {
 		if ref.Scope != nil && ref.Scope.Kind == wiki.KindGlobal {
 			return convo.PageInfo{}, false
 		}
-		_, page, _, err := h.Resolve(ctx, ref)
-		if err != nil {
+		_, page, _, resolveErr := h.Resolve(ctx, ref)
+		if resolveErr != nil {
 			return convo.PageInfo{}, false
 		}
 		return pageInfoOf(page), true

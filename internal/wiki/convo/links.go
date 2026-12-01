@@ -47,7 +47,9 @@ const (
 var ErrNewer = errors.New("conversation record is from a newer ws")
 
 // actionOrder is the order actions are listed in.
-var actionOrder = []string{ActionRead, ActionCited}
+func actionOrder() []string {
+	return []string{ActionRead, ActionCited}
+}
 
 // PageInfo is the page a record is about.
 type PageInfo struct {
@@ -127,10 +129,10 @@ func Record(ctx context.Context, dir string, page PageInfo, links ...NewLink) er
 		return err
 	}
 	now := time.Now().UTC().Truncate(time.Second)
-	for _, l := range links {
-		stored = addLink(stored, l, now)
+	for i := range links {
+		stored = addLink(stored, &links[i], now)
 	}
-	return writeDocument(dir, pageDocument{Version: FormatVersion, Page: page, Links: capLinks(stored)})
+	return writeDocument(dir, &pageDocument{Version: FormatVersion, Page: page, Links: capLinks(stored)})
 }
 
 // checkRecord is ErrInvalid unless page has a valid id and every link names a
@@ -246,6 +248,8 @@ func pageLinksOf(dir, id, workspace string) (PageLinks, error) {
 }
 
 // comparePageLinks orders by the latest last_at, newest first, then by page id.
+//
+//nolint:gocritic // hugeParam: a sort comparator takes values, as slices.SortFunc does.
 func comparePageLinks(a, b PageLinks) int {
 	if c := lastAtOf(b.Links).Compare(lastAtOf(a.Links)); c != 0 {
 		return c
@@ -310,7 +314,7 @@ func foldConversation(c *Conversation, l *Link) {
 // ordered is actions in actionOrder.
 func ordered(actions []string) []string {
 	out := make([]string, 0, len(actions))
-	for _, a := range actionOrder {
+	for _, a := range actionOrder() {
 		if slices.Contains(actions, a) {
 			out = append(out, a)
 		}
@@ -320,14 +324,14 @@ func ordered(actions []string) []string {
 
 // addLink folds n into links: the matching entry's count and times, or a new
 // entry. Names are kept unless a later link gives one.
-func addLink(links []Link, n NewLink, now time.Time) []Link {
+func addLink(links []Link, n *NewLink, now time.Time) []Link {
 	at := n.At.UTC().Truncate(time.Second)
 	if at.IsZero() || at.After(now) {
 		at = now
 	}
 	for i := range links {
 		if links[i].Workspace == n.Workspace && links[i].Action == n.Action {
-			foldLink(&links[i], &n, at)
+			foldLink(&links[i], n, at)
 			return links
 		}
 	}
@@ -391,7 +395,7 @@ func readFile(dir, name string) ([]byte, error) {
 }
 
 // writeDocument writes doc to <id>.json in dir.
-func writeDocument(dir string, doc pageDocument) error {
+func writeDocument(dir string, doc *pageDocument) error {
 	data, err := json.Marshal(doc)
 	if err != nil {
 		return fmt.Errorf("encoding %s: %w", doc.Page.ID, err)

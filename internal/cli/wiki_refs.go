@@ -120,14 +120,14 @@ func (a *App) startingCiting(ws *workspace.Workspace) citingWorkspace {
 }
 
 // wikiLink is a link of action by workspace w, now.
-func (a *App) wikiLink(w citingWorkspace, action string) convo.NewLink {
-	return convo.NewLink{Workspace: w.id, Name: w.name, Root: w.root, Environment: w.environment, Action: action, At: a.now()}
+func (a *App) wikiLink(w citingWorkspace, action string) *convo.NewLink {
+	return &convo.NewLink{Workspace: w.id, Name: w.name, Root: w.root, Environment: w.environment, Action: action, At: a.now()}
 }
 
 // recordWikiLink records link on page p. A failure is a warning, never a
 // failed command (ADR 0084's rule, kept for the wiki).
-func (a *App) recordWikiLink(ctx context.Context, p convo.PageInfo, link convo.NewLink) error {
-	err := convo.Record(ctx, a.wikiLinksDir(), p, link)
+func (a *App) recordWikiLink(ctx context.Context, p convo.PageInfo, link *convo.NewLink) error {
+	err := convo.Record(ctx, a.wikiLinksDir(), p, *link)
 	if err != nil {
 		a.warned = append(a.warned, fmt.Sprintf("%s: link not recorded: %v", p.ID, err))
 	}
@@ -190,7 +190,7 @@ func (a *App) newWikiConversationsCmd() *cobra.Command {
 		Use:   "conversations --workspace <id>",
 		Short: "List the pages a workspace's agent read or cited, latest first",
 		Args:  noArgs,
-		RunE: runE(a.withConfig(func(cmd *cobra.Command, _ []string) error {
+		RunE: runE(a.withConfig(func(_ *cobra.Command, _ []string) error {
 			out, err := a.conversationsOf(workspaceID)
 			if err != nil {
 				return err
