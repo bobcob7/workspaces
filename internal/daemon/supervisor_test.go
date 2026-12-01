@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -134,6 +135,24 @@ func (f *sessionFixture) readStatus() runner.Status {
 	return st
 }
 
+// expectWaiters reports each Start or Stop that holds an in-flight start and is
+// about to wait on it, and returns a func that blocks until n have.
+func expectWaiters(t *testing.T, sup *Supervisor, n int) func() {
+	t.Helper()
+	waiting := make(chan struct{}, n+4)
+	sup.onWait = func() { waiting <- struct{}{} }
+	return func() {
+		t.Helper()
+		for range n {
+			select {
+			case <-waiting:
+			case <-time.After(5 * time.Second):
+				t.Fatal("a waiter never reached the in-flight start")
+			}
+		}
+	}
+}
+
 func TestSupervisor_Reconcile(t *testing.T) {
 	t.Parallel()
 	t.Run("adopts a live runner", func(t *testing.T) {
@@ -166,6 +185,21 @@ func TestSupervisor_Reconcile(t *testing.T) {
 		require.NoError(t, sup.Reconcile(t.Context()))
 		assert.Empty(t, starter.StartCalls())
 		assert.Empty(t, sup.Runners())
+	})
+	t.Run("a runner still starting is held as starting with no pid, not as working", func(t *testing.T) {
+		f := newSessionFixture(t)
+		run, err := f.files.ReadRun()
+		require.NoError(t, err)
+		run.CreatedAt = testNow.Add(-time.Second)
+		require.NoError(t, f.files.WriteRun(&run))
+		starter := f.starter()
+		sup := f.supervisor(starter, nil)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		require.Len(t, sup.Runners(), 1)
+		assert.Equal(t, RunnerStatus{Workspace: "ws-1", Session: "rn-1", State: "starting"}, sup.Runners()[0])
+		kept, _ := sup.StopAll(t.Context(), true)
+		assert.Empty(t, kept)
+		assert.Empty(t, starter.StartCalls())
 	})
 	t.Run("leaves a finished runner", func(t *testing.T) {
 		f := newSessionFixture(t)
@@ -322,6 +356,7 @@ func TestSupervisor_Start(t *testing.T) {
 			return startProcess(exe, args, dir, logPath, env)
 		}
 		sup := f.supervisor(starter, nil)
+		secondWaiting := expectWaiters(t, sup, 1)
 		pids := make(chan int, 2)
 		start := func() {
 			pid, err := sup.Start(t.Context(), "ws-1", false)
@@ -331,11 +366,154 @@ func TestSupervisor_Start(t *testing.T) {
 		go start()
 		require.Eventually(t, func() bool { return len(starter.StartCalls()) == 1 }, 5*time.Second, time.Millisecond)
 		go start()
-		time.Sleep(20 * time.Millisecond)
+		secondWaiting()
 		close(release)
 		first, second := <-pids, <-pids
 		assert.Equal(t, first, second)
 		assert.Len(t, starter.StartCalls(), 1)
+	})
+	t.Run("a runner already working after a daemon restart is returned, not started again", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		starter := f.starter()
+		sup := f.supervisor(starter, nil)
+		pid, err := sup.Start(t.Context(), "ws-1", false)
+		require.NoError(t, err)
+		assert.Equal(t, 7, pid)
+		assert.Empty(t, starter.StartCalls())
+		require.Len(t, sup.Runners(), 1)
+		assert.Equal(t, 7, sup.Runners()[0].PID)
+	})
+	t.Run("a runner left working by a stop that timed out is returned, not started again", func(t *testing.T) {
+		f := newSessionFixture(t)
+		starter := f.starter()
+		sup := f.supervisor(starter, func(c *SupervisorConfig) { c.StopWait = time.Minute })
+		first, err := sup.Start(t.Context(), "ws-1", false)
+		require.NoError(t, err)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, err = sup.Stop(ctx, "ws-1")
+		require.ErrorIs(t, err, context.Canceled)
+		second, err := sup.Start(t.Context(), "ws-1", false)
+		require.NoError(t, err)
+		assert.Equal(t, first, second)
+		assert.Len(t, starter.StartCalls(), 1)
+	})
+	t.Run("a runner still starting is runner_starting, not a second runner", func(t *testing.T) {
+		f := newSessionFixture(t)
+		run, err := f.files.ReadRun()
+		require.NoError(t, err)
+		run.CreatedAt = testNow.Add(-time.Second)
+		require.NoError(t, f.files.WriteRun(&run))
+		starter := f.starter()
+		sup := f.supervisor(starter, nil)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		_, err = sup.Start(t.Context(), "ws-1", false)
+		assertRemoteCode(t, err, "runner_starting")
+		assert.Empty(t, starter.StartCalls())
+	})
+	t.Run("a new run no one has launched is started", func(t *testing.T) {
+		f := newSessionFixture(t)
+		run, err := f.files.ReadRun()
+		require.NoError(t, err)
+		run.CreatedAt = testNow.Add(-time.Second)
+		require.NoError(t, f.files.WriteRun(&run))
+		starter := f.starter()
+		sup := f.supervisor(starter, nil)
+		_, err = sup.Start(t.Context(), "ws-1", false)
+		require.NoError(t, err)
+		assert.Len(t, starter.StartCalls(), 1)
+	})
+	t.Run("a runner whose process can't be read is runner_state_unknown", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		starter := f.starter()
+		sup := f.supervisor(starter, nil)
+		sup.procs = &processReaderMock{StartTimeFunc: func(int) (time.Time, error) { return time.Time{}, fs.ErrPermission }}
+		_, err := sup.Start(t.Context(), "ws-1", false)
+		assertRemoteCode(t, err, "runner_state_unknown")
+		assert.Empty(t, starter.StartCalls())
+	})
+	t.Run("a runner that died inside the restart window starts again", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.writeStatus(7, func(st *runner.Status) {
+			st.Restarts = 1
+			st.UpdatedAt = testNow.Add(-time.Minute)
+		})
+		starter := f.starter()
+		sup := f.supervisor(starter, nil)
+		_, err := sup.Start(t.Context(), "ws-1", false)
+		require.NoError(t, err)
+		assert.Len(t, starter.StartCalls(), 1)
+	})
+	t.Run("a waiter whose context is alive starts the runner when the first caller's ends", func(t *testing.T) {
+		f := newSessionFixture(t)
+		starter := f.starter()
+		startProcess := starter.StartFunc
+		starter.StartFunc = func(exe string, args []string, dir, logPath string, env []string) (int, error) {
+			if len(starter.StartCalls()) == 1 {
+				return 5, nil // the first start never writes status.json
+			}
+			return startProcess(exe, args, dir, logPath, env)
+		}
+		sup := f.supervisor(starter, func(c *SupervisorConfig) { c.StartWait = time.Minute })
+		waiterWaiting := expectWaiters(t, sup, 1)
+		firstCtx, cancelFirst := context.WithCancel(t.Context())
+		firstDone := make(chan error, 1)
+		go func() {
+			_, err := sup.Start(firstCtx, "ws-1", false)
+			firstDone <- err
+		}()
+		require.Eventually(t, func() bool { return len(starter.StartCalls()) == 1 }, 5*time.Second, time.Millisecond)
+		type answer struct {
+			pid int
+			err error
+		}
+		waiter := make(chan answer, 1)
+		go func() {
+			pid, err := sup.Start(t.Context(), "ws-1", false)
+			waiter <- answer{pid, err}
+		}()
+		waiterWaiting()
+		cancelFirst()
+		require.ErrorIs(t, <-firstDone, context.Canceled)
+		select {
+		case got := <-waiter:
+			require.NoError(t, got.err)
+			assert.Equal(t, 101, got.pid)
+		case <-time.After(5 * time.Second):
+			t.Fatal("the waiter never got an answer")
+		}
+		assert.Len(t, starter.StartCalls(), 2)
+	})
+	t.Run("a shared start that keeps ending with a context error is retried once, not forever", func(t *testing.T) {
+		f := newSessionFixture(t)
+		starter := f.starter()
+		sup := f.supervisor(starter, nil)
+		call := &startCall{done: make(chan struct{}), err: fmt.Errorf("waiting for runner: %w", context.DeadlineExceeded)}
+		close(call.done)
+		sup.mu.Lock()
+		sup.starting["ws-1"] = call
+		sup.mu.Unlock()
+		t.Cleanup(func() {
+			sup.mu.Lock()
+			delete(sup.starting, "ws-1")
+			sup.mu.Unlock()
+		})
+		done := make(chan error, 1)
+		go func() {
+			_, err := sup.Start(t.Context(), "ws-1", false)
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+		case <-time.After(2 * time.Second):
+			t.Fatal("Start kept retrying a start that ended with a context error")
+		}
+		assert.Empty(t, starter.StartCalls())
 	})
 }
 
@@ -434,6 +612,116 @@ func TestSupervisor_Stop(t *testing.T) {
 		assert.Equal(t, syscall.SIGTERM, starter.SignalCalls()[0].Sig)
 		assert.FileExists(t, filepath.Join(f.files.Dir, "stop"))
 	})
+	t.Run("a stop that only wrote the stop file leaves the runner tracked", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		sup := f.supervisor(&processStarterMock{SignalFunc: func(int, syscall.Signal) error { return nil }}, func(c *SupervisorConfig) { c.StopWait = time.Minute })
+		require.NoError(t, sup.Reconcile(t.Context()))
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, err := sup.Stop(ctx, "ws-1")
+		require.ErrorIs(t, err, context.Canceled)
+		require.Len(t, sup.Runners(), 1)
+		assert.Equal(t, 7, sup.Runners()[0].PID)
+		assert.False(t, sup.Idle())
+	})
+	t.Run("a stop whose context ends while a start is in flight returns the context's error and touches nothing", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		starter := &processStarterMock{SignalFunc: func(int, syscall.Signal) error { return nil }}
+		sup := f.supervisor(starter, nil)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		sup.mu.Lock()
+		sup.starting["ws-1"] = &startCall{done: make(chan struct{})}
+		sup.mu.Unlock()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		stopped, err := sup.Stop(ctx, "ws-1")
+		require.ErrorIs(t, err, context.Canceled)
+		assert.False(t, stopped)
+		assert.Empty(t, starter.SignalCalls())
+		assert.NoFileExists(t, filepath.Join(f.files.Dir, "stop"))
+		sup.mu.Lock()
+		defer sup.mu.Unlock()
+		assert.False(t, sup.runners["ws-1"].stopping)
+	})
+	t.Run("a stop waits for a start that began while it waited for the one before", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		second := &startCall{done: make(chan struct{})}
+		first := &startCall{done: make(chan struct{})}
+		secondDoneAtSignal := make(chan bool, 4)
+		starter := &processStarterMock{SignalFunc: func(int, syscall.Signal) error {
+			select {
+			case <-second.done:
+				secondDoneAtSignal <- true
+			default:
+				secondDoneAtSignal <- false
+			}
+			return nil
+		}}
+		sup := f.supervisor(starter, nil)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		wakes := make(chan struct{}, 4)
+		sup.afterInFlightWait = func() {
+			wakes <- struct{}{}
+			sup.mu.Lock()
+			defer sup.mu.Unlock()
+			if sup.starting["ws-1"] == first {
+				sup.starting["ws-1"] = second // a start slips in as the first one ends
+			}
+		}
+		sup.mu.Lock()
+		sup.starting["ws-1"] = first
+		sup.mu.Unlock()
+		done := make(chan error, 1)
+		go func() {
+			_, err := sup.Stop(t.Context(), "ws-1")
+			done <- err
+		}()
+		close(first.done)
+		select {
+		case <-wakes: // the stop woke from the first start and must look again
+		case <-time.After(5 * time.Second):
+			t.Fatal("the stop never waited on the first start")
+		}
+		close(second.done)
+		sup.mu.Lock()
+		delete(sup.starting, "ws-1")
+		sup.mu.Unlock()
+		select {
+		case err := <-done:
+			require.NoError(t, err)
+		case <-time.After(5 * time.Second):
+			t.Fatal("the stop never finished")
+		}
+		assert.True(t, <-secondDoneAtSignal, "the stop acted before the second start finished")
+	})
+	t.Run("a runner that dies after an unfinished stop is finalized as stopped, not resumed", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		starter := f.starter()
+		sup := f.supervisor(starter, func(c *SupervisorConfig) { c.StopWait = time.Minute })
+		require.NoError(t, sup.Reconcile(t.Context()))
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, err := sup.Stop(ctx, "ws-1")
+		require.ErrorIs(t, err, context.Canceled)
+		delete(f.procs.alive, 7)
+		for range 3 {
+			sup.poll(t.Context())
+			f.clock.now = f.clock.now.Add(time.Minute)
+		}
+		assert.Empty(t, starter.StartCalls(), "a stopped runner was resumed")
+		st := f.readStatus()
+		require.NotNil(t, st.Exit)
+		assert.Equal(t, "stopped", *st.Exit)
+		assert.True(t, sup.Idle())
+	})
 }
 
 func TestSupervisor_StopAll(t *testing.T) {
@@ -527,6 +815,73 @@ func TestSupervisor_Watch(t *testing.T) {
 		sup.poll(t.Context())
 		assert.Len(t, starter.StartCalls(), 2)
 	})
+	t.Run("a failed resume clears the in-flight start, restarts the backoff clock and tells its waiters", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		starter := f.starter()
+		sup := f.supervisor(starter, nil)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		delete(f.procs.alive, 7)
+		sup.poll(t.Context())
+		f.clock.now = f.clock.now.Add(5 * time.Second)
+		var inFlight *startCall // what a Start arriving mid-resume waits on
+		starter.StartFunc = func(string, []string, string, string, []string) (int, error) {
+			sup.mu.Lock()
+			defer sup.mu.Unlock()
+			inFlight = sup.starting["ws-1"]
+			return 0, errors.New("exec failed")
+		}
+		sup.poll(t.Context())
+		require.Len(t, starter.StartCalls(), 1)
+		require.NotNil(t, inFlight, "the resume was not marked in flight")
+		select {
+		case <-inFlight.done:
+		default:
+			t.Fatal("the failed resume never answered its waiters")
+		}
+		assertRemoteCode(t, inFlight.err, "runner_failed")
+		assert.Zero(t, inFlight.pid)
+		sup.mu.Lock()
+		defer sup.mu.Unlock()
+		assert.Nil(t, sup.starting["ws-1"], "the failed resume is still in flight")
+		assert.Equal(t, f.clock.now, sup.runners["ws-1"].deadSince)
+	})
+	t.Run("a resume cut short by the daemon's shutdown doesn't count as a restart", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		starter := f.starter()
+		sup := f.supervisor(starter, func(c *SupervisorConfig) { c.StartWait = time.Minute })
+		require.NoError(t, sup.Reconcile(t.Context()))
+		delete(f.procs.alive, 7)
+		sup.poll(t.Context())
+		deadSince := sup.runners["ws-1"].deadSince
+		f.clock.now = f.clock.now.Add(5 * time.Second)
+		starter.StartFunc = func(string, []string, string, string, []string) (int, error) {
+			return 5, nil // the resumed runner never writes status.json
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		polled := make(chan struct{})
+		go func() {
+			sup.poll(ctx)
+			close(polled)
+		}()
+		require.Eventually(t, func() bool { return len(starter.StartCalls()) == 1 }, 5*time.Second, time.Millisecond)
+		cancel()
+		select {
+		case <-polled:
+		case <-time.After(5 * time.Second):
+			t.Fatal("poll kept waiting after its context ended")
+		}
+		assert.Equal(t, 0, f.readStatus().Restarts, "the cancelled resume was counted in status.json")
+		sup.mu.Lock()
+		defer sup.mu.Unlock()
+		w := sup.runners["ws-1"]
+		assert.Equal(t, 0, w.restarts)
+		assert.Equal(t, deadSince, w.deadSince, "the backoff clock was reset")
+		assert.Nil(t, sup.starting["ws-1"])
+	})
 	t.Run("a resumed runner that dies within the restart window is resumed again", func(t *testing.T) {
 		f := newSessionFixture(t)
 		f.procs.alive[7] = true
@@ -554,6 +909,151 @@ func TestSupervisor_Watch(t *testing.T) {
 		sup.poll(t.Context())
 		assert.Len(t, starter.StartCalls(), 2, "the second death was not noticed")
 		assert.Equal(t, 2, f.readStatus().Restarts)
+	})
+	t.Run("a slow resume doesn't hold the lock, and a Start and a Stop meanwhile wait for it", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		starter := f.starter()
+		sup := f.supervisor(starter, func(c *SupervisorConfig) { c.StartWait = time.Minute })
+		bothWaiting := expectWaiters(t, sup, 2)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		delete(f.procs.alive, 7)
+		sup.poll(t.Context())
+		f.clock.now = f.clock.now.Add(5 * time.Second)
+		release := make(chan struct{})
+		var once sync.Once
+		releaseAll := func() { once.Do(func() { close(release) }) }
+		t.Cleanup(releaseAll)
+		startProcess := starter.StartFunc
+		starter.StartFunc = func(exe string, args []string, dir, logPath string, env []string) (int, error) {
+			<-release
+			return startProcess(exe, args, dir, logPath, env)
+		}
+		polled := make(chan struct{})
+		go func() {
+			sup.poll(t.Context())
+			close(polled)
+		}()
+		require.Eventually(t, func() bool { return len(starter.StartCalls()) == 1 }, 5*time.Second, time.Millisecond)
+		free := make(chan struct{})
+		go func() {
+			sup.Runners()
+			sup.Idle()
+			sup.Warnings()
+			close(free)
+		}()
+		select {
+		case <-free:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the supervisor's lock was held while a runner resumed")
+		}
+		startPID := make(chan int, 1)
+		go func() {
+			pid, err := sup.Start(t.Context(), "ws-1", false)
+			assert.NoError(t, err)
+			startPID <- pid
+		}()
+		type stopped struct {
+			ok  bool
+			err error
+		}
+		stopDone := make(chan stopped, 1)
+		go func() {
+			ok, err := sup.Stop(t.Context(), "ws-1")
+			stopDone <- stopped{ok, err}
+		}()
+		bothWaiting()
+		releaseAll()
+		<-polled
+		pid := <-startPID
+		assert.Equal(t, 101, pid)
+		got := <-stopDone
+		require.NoError(t, got.err)
+		assert.True(t, got.ok)
+		assert.Len(t, starter.StartCalls(), 1, "a second runner was started")
+		require.NotEmpty(t, starter.SignalCalls())
+		assert.Equal(t, 101, starter.SignalCalls()[0].Pgid)
+	})
+	t.Run("a dead runner still reading starting is finalized as stopped when its stop was asked for", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		starter := f.starter()
+		sup := f.supervisor(starter, nil)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		// A resumed runner that died inside the restart window reads starting.
+		delete(f.procs.alive, 7)
+		f.writeStatus(7, func(st *runner.Status) {
+			st.Restarts = 1
+			st.UpdatedAt = f.clock.now.Add(-time.Minute)
+		})
+		require.NoError(t, f.files.RequestStop())
+		sup.poll(t.Context())
+		assert.Empty(t, starter.StartCalls(), "a stopped runner was resumed")
+		assert.True(t, sup.Idle())
+		st := f.readStatus()
+		require.NotNil(t, st.Exit)
+		assert.Equal(t, "stopped", *st.Exit)
+	})
+	t.Run("a dead runner whose stop can't be finalized stays tracked and is not resumed", func(t *testing.T) {
+		f := newSessionFixture(t)
+		run, err := f.files.ReadRun()
+		require.NoError(t, err)
+		run.Parent = "rn-0"
+		require.NoError(t, f.files.WriteRun(&run))
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		starter := f.starter()
+		store := &RunnerRecordsMock{LineageFunc: func(string) (string, []string, error) {
+			return "", nil, errors.New("store down")
+		}}
+		sup := f.supervisor(starter, func(c *SupervisorConfig) { c.Store = store })
+		require.NoError(t, sup.Reconcile(t.Context()))
+		delete(f.procs.alive, 7)
+		require.NoError(t, f.files.RequestStop())
+		f.clock.now = f.clock.now.Add(time.Hour)
+		sup.poll(t.Context())
+		assert.Empty(t, starter.StartCalls(), "a stopped runner was resumed")
+		assert.False(t, sup.Idle())
+		assert.Nil(t, f.readStatus().Exit)
+		store.LineageFunc = func(string) (string, []string, error) { return "", nil, errors.New("store still down") }
+		sup.poll(t.Context())
+		assert.Len(t, store.LineageCalls(), 2, "the finalize wasn't retried")
+	})
+	t.Run("a runner a Stop is acting on is not resumed by poll", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		starter := f.starter()
+		sup := f.supervisor(starter, nil)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		delete(f.procs.alive, 7)
+		sup.poll(t.Context())
+		f.clock.now = f.clock.now.Add(time.Minute)
+		require.NoError(t, sup.beginStop(t.Context(), "ws-1"))
+		sup.poll(t.Context())
+		assert.Empty(t, starter.StartCalls())
+		sup.endStop("ws-1", false)
+		sup.poll(t.Context())
+		assert.Len(t, starter.StartCalls(), 1)
+	})
+	t.Run("a runner whose process can't be read is not resumed", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		starter := f.starter()
+		sup := f.supervisor(starter, nil)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		sup.procs = &processReaderMock{StartTimeFunc: func(int) (time.Time, error) {
+			return time.Time{}, syscall.EACCES
+		}}
+		for range 3 {
+			sup.poll(t.Context())
+			f.clock.now = f.clock.now.Add(time.Minute)
+		}
+		assert.Empty(t, starter.StartCalls())
+		assert.Equal(t, "unknown", sup.Runners()[0].State)
 	})
 	t.Run("returns when its context ends", func(t *testing.T) {
 		sup := NewSupervisor(SupervisorConfig{Poll: time.Millisecond}, &processReaderMock{}, &processStarterMock{}, discardLog())
@@ -591,6 +1091,66 @@ func TestSupervisor_Warnings(t *testing.T) {
 		})
 		_, err := sup.Start(t.Context(), "ws-1", false)
 		require.NoError(t, err)
+		assert.Equal(t, []string{"config.toml: bad table"}, sup.Warnings())
+	})
+	t.Run("a start races Warnings without a data race", func(t *testing.T) {
+		f := newSessionFixture(t)
+		sup := f.supervisor(f.starter(), func(c *SupervisorConfig) {
+			c.LoadConfig = func() (config.Config, error) { return config.Config{}, errors.New("bad table") }
+		})
+		stop := make(chan struct{})
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					sup.Warnings()
+				}
+			}
+		}()
+		for range 20 {
+			_, err := sup.Start(t.Context(), "ws-1", false)
+			require.NoError(t, err)
+			_, err = sup.Stop(t.Context(), "ws-1")
+			require.NoError(t, err)
+		}
+		close(stop)
+		<-done
+		assert.Equal(t, []string{"config.toml: bad table"}, sup.Warnings())
+	})
+	t.Run("a resume races Warnings without a data race", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		sup := f.supervisor(f.starter(), func(c *SupervisorConfig) {
+			c.LoadConfig = func() (config.Config, error) { return config.Config{}, errors.New("bad table") }
+		})
+		require.NoError(t, sup.Reconcile(t.Context()))
+		stop := make(chan struct{})
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					sup.Warnings()
+				}
+			}
+		}()
+		for _, wait := range []time.Duration{5 * time.Second, 30 * time.Second} {
+			delete(f.procs.alive, sup.Runners()[0].PID)
+			sup.poll(t.Context())
+			f.clock.now = f.clock.now.Add(wait)
+			sup.poll(t.Context())
+		}
+		close(stop)
+		<-done
+		assert.Equal(t, 2, f.readStatus().Restarts)
 		assert.Equal(t, []string{"config.toml: bad table"}, sup.Warnings())
 	})
 }

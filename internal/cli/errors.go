@@ -96,6 +96,8 @@ const (
 	codeModelNotServed      errorCode = "model_not_served"
 	codeModelWithoutTools   errorCode = "model_without_tools"
 	codeRunnerFailed        errorCode = "runner_failed"
+	codeRunnerStarting      errorCode = "runner_starting"
+	codeRunnerStateUnknown  errorCode = "runner_state_unknown"
 	// From ADRs 0072 and 0075.
 	codeEnvironmentUnknown errorCode = "environment_unknown" // exit 3
 	codeEnvironmentExists  errorCode = "environment_exists"  // exit 4
@@ -166,7 +168,7 @@ func (c errorCode) exitCode() int {
 		codeClaudeUntrusted, codeClaudeSignedOut, codeClaudeFailed, codeInternal, codeConfigInvalid,
 		codeReviewInvalid, codeReviewUnverifiable, codeReviewTimeout, codeGhMissing, codeGhAuth,
 		codeLoopScriptFailed, codeChildFailed, codeWaitTimeout, codeConfigUneditable, codeDaemonUnavailable,
-		codeEndpointUnreachable, codeModelWithoutTools, codeRunnerFailed, codeEnrollmentFailed,
+		codeEndpointUnreachable, codeModelWithoutTools, codeRunnerFailed, codeRunnerStarting, codeRunnerStateUnknown, codeEnrollmentFailed,
 		codeEnvironmentOffline, codeEnvironmentOutdated, codeOperationLimited, codeArtifactUnreachable, codePlatformUnsupported:
 		return exitFailed
 	case codeUsage, codeSpecInvalid, codeNameInvalid, codeProfileUnknown, codeProfileInvalid, codeOutsideWorkspace,
@@ -204,7 +206,7 @@ func (c errorCode) known() bool {
 		codeConfigKeyUnknown, codeConfigValueInvalid, codeConfigUneditable, codeMemoryInvalid,
 		codeMemoryNotFound, codeMemoryConflict, codeMemoryFull, codeNotLoopRun, codeDaemonUnavailable,
 		codeDaemonRunning, codeEndpointUnknown, codeEndpointUnreachable, codeModelNotServed,
-		codeModelWithoutTools, codeRunnerFailed, codeEnvironmentUnknown, codeEnvironmentExists,
+		codeModelWithoutTools, codeRunnerFailed, codeRunnerStarting, codeRunnerStateUnknown, codeEnvironmentUnknown, codeEnvironmentExists,
 		codeEnrollmentFailed, codeEnrollmentUsed, codeCAInUse, codeEnvironmentOffline,
 		codeEnvironmentOutdated, codeEnvironmentMismatch, codeTerminalLimit, codeProgressInvalid, codeOperationLimited,
 		codeArtifactInvalid, codeArtifactUnknown, codeArtifactConflict, codeArtifactFull, codeArtifactForbidden,
