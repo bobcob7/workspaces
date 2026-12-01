@@ -190,6 +190,12 @@ func TestParse(t *testing.T) {
 		_, err = parseTestPage(t, withFrontMatter("items: "+listOf(MaxListItems+1, "a")+"\n"))
 		assert.ErrorIs(t, err, ErrInvalid)
 	})
+	t.Run("accepts an extra list item of MaxExtraString bytes and refuses one more", func(t *testing.T) {
+		_, err := parseTestPage(t, withFrontMatter("items: [\""+strings.Repeat("a", MaxExtraString)+"\"]\n"))
+		require.NoError(t, err)
+		_, err = parseTestPage(t, withFrontMatter("items: [\""+strings.Repeat("a", MaxExtraString+1)+"\"]\n"))
+		assert.ErrorIs(t, err, ErrInvalid)
+	})
 	t.Run("accepts a title of MaxTitleRunes runes and refuses one more", func(t *testing.T) {
 		_, err := parseTestPage(t, withFrontMatter("title: "+strings.Repeat("é", MaxTitleRunes)+"\n"))
 		require.NoError(t, err)
@@ -226,6 +232,22 @@ func TestRender(t *testing.T) {
 			"aliases: [runbooks/old-deploy]\ncreated_at: 2026-11-01T09:00:00Z\n" +
 			"updated_at: 2026-11-30T12:00:00Z\nowner: ops\n---\n# Deploy runbook\n"
 		assert.Equal(t, want, string(Render(page)))
+	})
+	t.Run("writes extra keys sorted by name", func(t *testing.T) {
+		page := &Page{
+			ID:        "wp-3f9a0c1d2e4b",
+			Title:     "Deploy runbook",
+			CreatedAt: time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC),
+			UpdatedAt: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC),
+			Extra:     map[string]any{"zeta": "z", "alpha": "a", "mid": int64(2)},
+			Body:      "x",
+		}
+		want := "---\nid: wp-3f9a0c1d2e4b\ntitle: Deploy runbook\ntags: []\naliases: []\n" +
+			"created_at: 2026-11-01T09:00:00Z\nupdated_at: 2026-11-30T12:00:00Z\n" +
+			"alpha: a\nmid: 2\nzeta: z\n---\nx"
+		for range 20 {
+			assert.Equal(t, want, string(Render(page)))
+		}
 	})
 	t.Run("round-trips every field and three extra keys of each type", func(t *testing.T) {
 		page := testPage()

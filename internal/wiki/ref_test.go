@@ -37,6 +37,7 @@ func TestParseRef(t *testing.T) {
 			"", "@wiki:", "@wiki:local/", "@wiki:local", "@wiki:local/../x",
 			"@wiki:repo:github.com/o/n", "@wiki:wp-XYZ", "@wiki:wp-0123456789abc",
 			"@wiki:local/a#", "@wiki:local/a#bad heading", "@wiki:nope/x",
+			"@wiki:local/%2e%2e/x", "@wiki:local/a/%2e%2e",
 		} {
 			t.Run(text, func(t *testing.T) {
 				_, err := ParseRef(text)
@@ -93,6 +94,18 @@ func TestFindRefs(t *testing.T) {
 		assert.Equal(t, "@wiki:local/b", refs[1].String())
 		assert.Equal(t, "@wiki:local/c", refs[2].String())
 	})
+	t.Run("drops a trailing parenthesis or comma after a reference", func(t *testing.T) {
+		for text, want := range map[string]string{
+			"(see @wiki:local/a)": "@wiki:local/a",
+			"@wiki:local/a,":      "@wiki:local/a",
+			"@wiki:local/a)":      "@wiki:local/a",
+			"@wiki:local/a/),":    "@wiki:local/a",
+		} {
+			refs := FindRefs(text)
+			require.Len(t, refs, 1, text)
+			assert.Equal(t, want, refs[0].String(), text)
+		}
+	})
 	t.Run("drops a reference whose path is invalid", func(t *testing.T) {
 		assert.Empty(t, FindRefs("@wiki:local/../x"))
 	})
@@ -109,6 +122,11 @@ func TestFindRefs(t *testing.T) {
 		refs := FindRefs("```\n@wiki:local/a\n````\n@wiki:local/b")
 		require.Len(t, refs, 1)
 		assert.Equal(t, "@wiki:local/b", refs[0].String())
+	})
+	t.Run("does not open a backtick fence whose info string has a backtick", func(t *testing.T) {
+		refs := FindRefs("```a`b\n@wiki:local/a\n")
+		require.Len(t, refs, 1)
+		assert.Equal(t, "@wiki:local/a", refs[0].String())
 	})
 	t.Run("does not open a fence with fewer than three backticks", func(t *testing.T) {
 		refs := FindRefs("``\n@wiki:local/a")
