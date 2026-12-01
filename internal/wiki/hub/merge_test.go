@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/bobcob7/workspaces/internal/wiki"
+	wikiglobal "github.com/bobcob7/workspaces/internal/wiki/global"
 	"github.com/bobcob7/workspaces/internal/wiki/links"
 	"github.com/bobcob7/workspaces/internal/wiki/search"
 )
@@ -120,6 +121,31 @@ func TestHub_Search(t *testing.T) {
 		require.Len(t, statuses, 3)
 		assert.Equal(t, statusOffline, statuses[2].Status)
 		assert.Equal(t, "dial", statuses[2].Reason)
+	})
+	t.Run("in the failure window the cache serves the global hits, stale, with the warning", func(t *testing.T) {
+		t.Parallel()
+		h := setup(t, cachedGlobal(t, "ops/runbook", "deploy from the cache"), func() bool { return true })
+		result, statuses, err := h.Search(t.Context(), "deploy", nil, search.Options{})
+		require.NoError(t, err)
+		var cachedHits []search.Hit
+		for _, hit := range result.Hits {
+			if hit.Summary.Scope.Kind == wiki.KindGlobal {
+				cachedHits = append(cachedHits, hit)
+			}
+		}
+		require.Len(t, cachedHits, 1)
+		assert.True(t, cachedHits[0].Summary.Stale)
+		assert.Contains(t, result.Warnings, "global wiki unreachable (recent_failure): served from the cache of pages read before")
+		assert.NotEqual(t, statusOffline, statuses[2].Status)
+	})
+	t.Run("in the failure window a global scope without a cache stays offline", func(t *testing.T) {
+		t.Parallel()
+		h := setup(t, wikiglobal.NewBackend(nil, nil, nil), func() bool { return true })
+		result, statuses, err := h.Search(t.Context(), "deploy", nil, search.Options{})
+		require.NoError(t, err)
+		assert.ElementsMatch(t, []string{"runbook", "notes"}, hitPaths(result.Hits))
+		assert.Equal(t, statusOffline, statuses[2].Status)
+		assert.Equal(t, reasonRecentFailure, statuses[2].Reason)
 	})
 	t.Run("a link filter sees the links of every visible scope", func(t *testing.T) {
 		t.Parallel()

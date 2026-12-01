@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/bobcob7/workspaces/internal/wiki"
+	wikiglobal "github.com/bobcob7/workspaces/internal/wiki/global"
 	"github.com/bobcob7/workspaces/internal/wiki/links"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
@@ -84,6 +85,23 @@ func (f fixture) projectPages(name string) string {
 
 func (f fixture) localPages() string {
 	return filepath.Join(f.wikiDir, "local", "pages")
+}
+
+// cachedGlobal is the global scope answering from a cache that holds one page
+// at path with body.
+func cachedGlobal(t *testing.T, path, body string) Backend {
+	t.Helper()
+	cache, err := wikiglobal.OpenCache(t.TempDir(), nil)
+	require.NoError(t, err)
+	at := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	page := &wiki.Page{ID: "wp-0123456789ab", Scope: wiki.Scope{Kind: wiki.KindGlobal}, Path: path, Title: "Runbook", Body: body, CreatedAt: at, UpdatedAt: at}
+	require.NoError(t, cache.Store(page))
+	return wikiglobal.NewBackend(nil, cache, nil)
+}
+
+// windowHub is a hub whose global scope is in its failure window.
+func (f fixture) windowHub(caller Caller, global Backend) *Hub {
+	return New(Config{WikiDir: f.wikiDir, Global: global, GlobalSkip: func() bool { return true }}, caller)
 }
 
 func backendOf(t *testing.T, h *Hub, s wiki.Scope) Backend {
@@ -180,6 +198,21 @@ func TestHub_Resolve(t *testing.T) {
 		assert.Equal(t, projectScope("infra"), page.Scope)
 		require.Len(t, warnings, 1)
 		assert.Contains(t, warnings[0], "local")
+	})
+	t.Run("in the failure window a bare path resolves to the cached global page", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		h := f.windowHub(Caller{Project: "infra"}, cachedGlobal(t, "ops/runbook", "deploy"))
+		_, page, _, err := h.ResolvePathOrRef(t.Context(), "ops/runbook")
+		require.NoError(t, err)
+		assert.Equal(t, wiki.KindGlobal, page.Scope.Kind)
+	})
+	t.Run("in the failure window a path the cache lacks is not found", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		h := f.windowHub(Caller{Project: "infra"}, cachedGlobal(t, "ops/other", "deploy"))
+		_, _, _, err := h.ResolvePathOrRef(t.Context(), "ops/runbook")
+		require.ErrorIs(t, err, wiki.ErrNotFound)
 	})
 	t.Run("a missing page is not found", func(t *testing.T) {
 		t.Parallel()

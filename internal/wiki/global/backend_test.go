@@ -355,3 +355,54 @@ func badChangesServer(t *testing.T) http.HandlerFunc {
 		invalidPageAnswer(w, r)
 	}
 }
+
+// noDial is a handler that fails the test when a request reaches the server.
+func noDial(t *testing.T) http.HandlerFunc {
+	t.Helper()
+	return func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("dialled the server for %s", r.URL.Path)
+		http.Error(w, "dialled", http.StatusInternalServerError)
+	}
+}
+
+func TestBackend_CacheOnly(t *testing.T) {
+	t.Parallel()
+	t.Run("answers from the cache without dialing", func(t *testing.T) {
+		t.Parallel()
+		cache := openTestCache(t, newTestClock())
+		require.NoError(t, cache.Store(testPage("wp-0123456789ab", "ops/cached", "# Cached\n\nthe canary goes first")))
+		offline := NewBackend(fakeServer(t, noDial(t)), cache, nil).CacheOnly()
+		page, err := offline.Get(t.Context(), wiki.PageRef{ID: "wp-0123456789ab"})
+		require.NoError(t, err)
+		assert.Contains(t, page.Body, "canary")
+		list, err := offline.List(t.Context(), wiki.ListOptions{})
+		require.NoError(t, err)
+		require.Len(t, list.Pages, 1)
+		q, err := search.Parse("canary")
+		require.NoError(t, err)
+		res, err := offline.Search(t.Context(), q, search.Options{Limit: 10})
+		require.NoError(t, err)
+		require.Len(t, res.Hits, 1)
+		assert.True(t, res.Hits[0].Summary.Stale)
+	})
+	t.Run("an uncached page is unreachable with the recent failure reason, and records nothing", func(t *testing.T) {
+		t.Parallel()
+		backend := NewBackend(fakeServer(t, noDial(t)), openTestCache(t, newTestClock()), nil)
+		_, err := backend.CacheOnly().Get(t.Context(), wiki.PageRef{ID: "wp-0123456789ab"})
+		require.ErrorIs(t, err, wiki.ErrUnreachable)
+		assert.Equal(t, reasonRecentFailure, unreachableReason(err))
+		assert.False(t, backend.RecentFailure())
+	})
+	t.Run("the server-only reads are unreachable without dialing", func(t *testing.T) {
+		t.Parallel()
+		offline := NewBackend(fakeServer(t, noDial(t)), openTestCache(t, newTestClock()), nil).CacheOnly()
+		_, err := offline.Backlinks(t.Context(), wiki.Summary{ID: "wp-0123456789ab"})
+		require.ErrorIs(t, err, wiki.ErrUnreachable)
+		_, err = offline.Graph(t.Context(), links.GraphOptions{})
+		require.ErrorIs(t, err, wiki.ErrUnreachable)
+	})
+	t.Run("without a cache there is nothing to answer from", func(t *testing.T) {
+		t.Parallel()
+		assert.Nil(t, NewBackend(fakeServer(t, noDial(t)), nil, nil).CacheOnly())
+	})
+}

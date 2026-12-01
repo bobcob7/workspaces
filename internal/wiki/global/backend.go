@@ -16,14 +16,18 @@ import (
 	"github.com/bobcob7/workspaces/internal/wiki/wikihttp"
 )
 
-const maxChangeLimit = 1000
+const (
+	maxChangeLimit      = 1000
+	reasonRecentFailure = "recent_failure"
+)
 
 // Backend is the global scope: the client with the cache behind it. Reads
 // dial first and fall back to the cache, marked stale. Writes dial only (W15).
 type Backend struct {
-	client *Client
-	cache  *Cache // nil when the cache is off
-	log    *slog.Logger
+	client  *Client
+	cache   *Cache // nil when the cache is off
+	log     *slog.Logger
+	offline bool // reads use the cache only; set by CacheOnly
 }
 
 // SyncResult is what ws wiki sync did.
@@ -49,6 +53,21 @@ func (b *Backend) RecentFailure() bool {
 	return b.cache != nil && b.cache.RecentFailure()
 }
 
+// CacheOnly is b answering reads from its cache without dialing, for
+// cross-scope reads while the failure window is open. Nil without a cache.
+func (b *Backend) CacheOnly() *Backend {
+	if b.cache == nil {
+		return nil
+	}
+	offline := *b
+	offline.offline = true
+	return &offline
+}
+
+func recentFailure() error {
+	return &wiki.UnreachableError{Reason: reasonRecentFailure}
+}
+
 // Scope is the global scope.
 func (*Backend) Scope() wiki.Scope {
 	return globalScope()
@@ -56,6 +75,9 @@ func (*Backend) Scope() wiki.Scope {
 
 // Get is the page with ref.ID, or the page at ref.Path, from the server or the cache.
 func (b *Backend) Get(ctx context.Context, ref wiki.PageRef) (*wiki.Page, error) {
+	if b.offline {
+		return b.cachedPage(ref, recentFailure())
+	}
 	page, err := b.dialGet(ctx, ref)
 	b.observe(err)
 	if err == nil {
@@ -126,6 +148,9 @@ func (b *Backend) cachedPage(ref wiki.PageRef, cause error) (*wiki.Page, error) 
 
 // List is one page of the listing, from the server or the cache.
 func (b *Backend) List(ctx context.Context, opts wiki.ListOptions) (wiki.ListResult, error) {
+	if b.offline {
+		return b.cachedList(opts, recentFailure())
+	}
 	res, err := b.dialList(ctx, opts)
 	b.observe(err)
 	if err == nil {
@@ -257,6 +282,9 @@ func (b *Backend) Delete(ctx context.Context, id, baseETag string) (*wiki.Delete
 
 // Search is the hits for q, from the server or, when it is unreachable, the cache.
 func (b *Backend) Search(ctx context.Context, q search.Node, opts search.Options) (*search.Result, error) {
+	if b.offline {
+		return b.cachedSearch(q, opts, recentFailure())
+	}
 	res, err := b.dialSearch(ctx, q, opts)
 	b.observe(err)
 	if err == nil {
@@ -315,6 +343,9 @@ func (b *Backend) cachedSearch(q search.Node, opts search.Options, cause error) 
 
 // Outgoing is the links of the page with id: the server's, or those of the cached body.
 func (b *Backend) Outgoing(ctx context.Context, id string) ([]links.Raw, error) {
+	if b.offline {
+		return b.cachedOutgoing(id, recentFailure())
+	}
 	answer, err := b.client.PageLinks(ctx, id)
 	b.observe(err)
 	if err == nil {
@@ -327,9 +358,14 @@ func (b *Backend) Outgoing(ctx context.Context, id string) ([]links.Raw, error) 
 	if !isUnreachable(err) {
 		return nil, err
 	}
-	page, cacheErr := b.cachedPage(wiki.PageRef{ID: id}, err)
-	if cacheErr != nil {
-		return nil, cacheErr
+	return b.cachedOutgoing(id, err)
+}
+
+// cachedOutgoing is the links of the cached body of the page with id.
+func (b *Backend) cachedOutgoing(id string, cause error) ([]links.Raw, error) {
+	page, err := b.cachedPage(wiki.PageRef{ID: id}, cause)
+	if err != nil {
+		return nil, err
 	}
 	raws, _ := links.Extract(page.Body, page.Path) // the links past MaxLinksPerPage are dropped, as the server drops them.
 	return raws, nil
@@ -337,6 +373,9 @@ func (b *Backend) Outgoing(ctx context.Context, id string) ([]links.Raw, error) 
 
 // Backlinks is the server's links into target. It needs the server.
 func (b *Backend) Backlinks(ctx context.Context, target wiki.Summary) ([]links.BacklinkEdge, error) { //nolint:gocritic // hugeParam: the design fixes this value parameter.
+	if b.offline {
+		return nil, recentFailure()
+	}
 	answer, err := b.client.Backlinks(ctx, target)
 	b.observe(err)
 	if err != nil {
@@ -363,6 +402,9 @@ func (b *Backend) Table(context.Context) (links.Table, error) {
 
 // Graph is the server's link graph. It needs the server.
 func (b *Backend) Graph(ctx context.Context, opts links.GraphOptions) (*links.Graph, error) {
+	if b.offline {
+		return nil, recentFailure()
+	}
 	answer, err := b.client.Graph(ctx, opts)
 	b.observe(err)
 	if err != nil {

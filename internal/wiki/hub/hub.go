@@ -16,6 +16,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/wiki"
 	"github.com/bobcob7/workspaces/internal/wiki/fsstore"
+	"github.com/bobcob7/workspaces/internal/wiki/global"
 	"github.com/bobcob7/workspaces/internal/wiki/links"
 )
 
@@ -254,12 +255,31 @@ func closeRoot(root *os.Root) {
 }
 
 // crossBackend is Backend for an operation that spans scopes. While the
-// global failure window is open the global scope is not dialled.
+// global failure window is open the global scope answers from its cache only.
 func (h *Hub) crossBackend(ctx context.Context, s wiki.Scope) (Backend, error) {
 	if s.Kind == wiki.KindGlobal && h.globalSkipped() {
-		return nil, &wiki.UnreachableError{Reason: reasonRecentFailure}
+		return h.globalCacheOnly(s)
 	}
 	return h.Backend(ctx, s)
+}
+
+// cacheOnlyBackend is a global backend that can answer from its cache without dialing.
+type cacheOnlyBackend interface {
+	CacheOnly() *global.Backend
+}
+
+// globalCacheOnly is the global scope from its cache alone. Without a cache
+// it is unreachable (recent_failure).
+func (h *Hub) globalCacheOnly(s wiki.Scope) (Backend, error) {
+	if err := h.access(s); err != nil {
+		return nil, err
+	}
+	if cached, ok := h.cfg.Global.(cacheOnlyBackend); ok {
+		if b := cached.CacheOnly(); b != nil {
+			return b, nil
+		}
+	}
+	return nil, &wiki.UnreachableError{Reason: reasonRecentFailure}
 }
 
 func (h *Hub) globalSkipped() bool {
@@ -437,7 +457,7 @@ func (h *Hub) findIn(ctx context.Context, s wiki.Scope, ref wiki.Ref) (match, bo
 		return match{}, false, err
 	}
 	page, err := b.Get(ctx, pageRef(ref))
-	if errors.Is(err, wiki.ErrNotFound) {
+	if errors.Is(err, wiki.ErrNotFound) || isUnreachable(err) {
 		return match{}, false, nil
 	}
 	if err != nil {
