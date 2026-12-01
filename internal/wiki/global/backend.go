@@ -454,11 +454,17 @@ func (b *Backend) Sync(ctx context.Context) (SyncResult, error) {
 		return SyncResult{}, err
 	}
 	res := SyncResult{Since: since}
-	for {
+	for range maxSyncPages {
+		if err := ctx.Err(); err != nil {
+			return SyncResult{}, err
+		}
 		answer, err := b.client.Changes(ctx, res.Since, maxChangeLimit)
 		b.observe(err)
 		if err != nil {
 			return SyncResult{}, err
+		}
+		if answer.More && answer.NextSince == res.Since {
+			return SyncResult{}, b.client.failure(reasonProtocol, errFeedStalled)
 		}
 		for i := range answer.Changes {
 			if err := b.applyChange(ctx, answer.Changes[i], &res); err != nil {
@@ -470,13 +476,21 @@ func (b *Backend) Sync(ctx context.Context) (SyncResult, error) {
 			return SyncResult{}, err
 		}
 		if !answer.More {
-			break
+			return b.finishSync(res)
 		}
 	}
-	return b.finishSync(res)
+	return SyncResult{}, b.client.failure(reasonProtocol, errFeedTooLong)
 }
 
-var errCacheOff = errors.New("the global wiki cache is off (wiki.global.cache = false)")
+// maxSyncPages bounds one sync's pages of the change feed, so a server that
+// never finishes its feed cannot hold a sync forever.
+const maxSyncPages = 1000
+
+var (
+	errCacheOff    = errors.New("the global wiki cache is off (wiki.global.cache = false)")
+	errFeedStalled = errors.New("the change feed says more pages but next_since did not advance")
+	errFeedTooLong = errors.New("the change feed has more pages than one sync reads")
+)
 
 // applyChange brings the cache up to one change of the feed.
 func (b *Backend) applyChange(ctx context.Context, entry wikihttp.ChangeEntry, res *SyncResult) error {

@@ -1,11 +1,13 @@
 package global
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -350,6 +352,55 @@ func TestBackend_Sync(t *testing.T) {
 		_, err := off.Sync(t.Context())
 		assert.Equal(t, reasonNotConfigured, unreachableReason(err))
 	})
+	t.Run("a feed that says more without moving next_since is a protocol error", func(t *testing.T) {
+		t.Parallel()
+		var requests atomic.Int32
+		backend := NewBackend(fakeServer(t, feedServer(&requests, func(int32) string {
+			return "2026-11-01T00:00:00Z"
+		})), openTestCache(t, newTestClock()), nil)
+		_, err := backend.Sync(t.Context())
+		require.Error(t, err)
+		assert.Equal(t, reasonProtocol, unreachableReason(err))
+		assert.Equal(t, int32(2), requests.Load())
+	})
+	t.Run("a feed that never ends is a protocol error after the page bound", func(t *testing.T) {
+		t.Parallel()
+		var requests atomic.Int32
+		backend := NewBackend(fakeServer(t, feedServer(&requests, func(page int32) string {
+			return time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(page) * time.Second).Format(time.RFC3339)
+		})), openTestCache(t, newTestClock()), nil)
+		_, err := backend.Sync(t.Context())
+		require.Error(t, err)
+		assert.Equal(t, reasonProtocol, unreachableReason(err))
+		assert.Equal(t, int32(maxSyncPages), requests.Load())
+	})
+	t.Run("a cancelled context stops the sync before it asks for a page", func(t *testing.T) {
+		t.Parallel()
+		var requests atomic.Int32
+		backend := NewBackend(fakeServer(t, feedServer(&requests, func(int32) string {
+			return "2026-11-01T00:00:00Z"
+		})), openTestCache(t, newTestClock()), nil)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, err := backend.Sync(ctx)
+		assert.Equal(t, context.Canceled, err)
+		assert.Equal(t, int32(0), requests.Load())
+	})
+}
+
+// feedServer answers each change-feed page with more=true and the next_since
+// that nextSince gives for the page's number. It fails the request after
+// maxSyncPages+1 pages, so a sync that never stops cannot hang the test.
+func feedServer(requests *atomic.Int32, nextSince func(page int32) string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		page := requests.Add(1)
+		if page > maxSyncPages+1 {
+			http.Error(w, "runaway feed", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set(wikihttp.HeaderProtocol, "1")
+		_, _ = w.Write([]byte(`{"changes":[],"next_since":"` + nextSince(page) + `","more":true,"warnings":[]}`))
+	}
 }
 
 // badChangesServer answers one change to a page whose path breaks the wiki rules.
