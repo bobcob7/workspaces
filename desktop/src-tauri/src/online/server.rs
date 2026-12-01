@@ -4,12 +4,12 @@ use super::auth::{self, Credentials, RateLimiter, Sessions};
 use super::config::Config;
 use super::dispatch::{dispatch, ChannelSink, Ctx, DispatchError};
 use super::push::{self, Pusher, Subscriptions, VapidKeys};
-use super::wire::{ClientMsg, PushPayload, ServerMsg};
+use super::wire::{ClientMsg, FrameClass, PushPayload, ServerMsg};
 use crate::commands::{self, AppState};
 use crate::daemon_host;
 use crate::loops;
 use crate::model::Entry;
-use crate::pty::Terminals;
+use crate::pty::{TermEvent, Terminals};
 use crate::reviews::checker::{Checker, Deps};
 use crate::reviews::report;
 use crate::reviews::store::{self, Store};
@@ -29,10 +29,12 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio::sync::mpsc::{self, error::TrySendError, Receiver, Sender};
+use tokio::sync::Notify;
 use tokio::time::Instant;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -93,12 +95,17 @@ const DROPPED_MARKER: &str = "\r\n[output dropped: the connection is too slow]\r
 pub struct Conn {
     id: String,
     tx: Sender<ServerMsg>,
-    /// Queue slots only non-output frames (exit, events) may take, so a
-    /// flood of output can't crowd them out.
+    /// Queue slots only control frames (exit, events, results) may take, so
+    /// a flood of output can't crowd them out.
     reserve: usize,
     /// Channels that lost output and are owed a marker.
     dropped: Mutex<HashSet<u64>>,
     terminals: Mutex<Vec<u32>>,
+    /// Set when a control frame found the queue full even with the reserve.
+    /// The connection is then closed so the client reconnects, rather than
+    /// carry on after missing a frame.
+    overflow: AtomicBool,
+    closing: Notify,
 }
 
 impl Conn {
@@ -109,7 +116,13 @@ impl Conn {
             tx,
             dropped: Mutex::new(HashSet::new()),
             terminals: Mutex::new(Vec::new()),
+            overflow: AtomicBool::new(false),
+            closing: Notify::new(),
         }
+    }
+
+    fn is_overflowed(&self) -> bool {
+        self.overflow.load(Ordering::SeqCst)
     }
 
     fn take_terminals(&self) -> Vec<u32> {
@@ -134,7 +147,10 @@ impl Conn {
         if self.dropped().contains(&id) {
             let marker = ServerMsg::Channel {
                 id,
-                payload: json!({"event": "data", "data": DROPPED_MARKER}),
+                payload: serde_json::to_value(TermEvent::Data {
+                    data: DROPPED_MARKER.to_string(),
+                })
+                .unwrap_or(Value::Null),
             };
             if self.tx.try_send(marker).is_ok() {
                 self.dropped().remove(&id);
@@ -149,19 +165,31 @@ impl Conn {
             Err(TrySendError::Closed(_)) => false,
         }
     }
+
+    /// Queues a frame that must arrive, using the reserve. When even that
+    /// is full the frame is lost, so the connection is closed (the client
+    /// reconnects) and false is returned.
+    fn send_control(&self, msg: ServerMsg) -> bool {
+        if self.is_overflowed() {
+            return false;
+        }
+        match self.tx.try_send(msg) {
+            Ok(()) => true,
+            Err(TrySendError::Closed(_)) => false,
+            Err(TrySendError::Full(_)) => {
+                self.overflow.store(true, Ordering::SeqCst);
+                self.closing.notify_one();
+                false
+            }
+        }
+    }
 }
 
 impl ChannelSink for Conn {
     fn send(&self, msg: ServerMsg) -> bool {
-        if let ServerMsg::Channel { id, payload } = &msg {
-            if payload["event"] == "data" {
-                let id = *id;
-                return self.send_output(id, msg);
-            }
-        }
-        match self.tx.try_send(msg) {
-            Err(TrySendError::Closed(_)) => false,
-            Ok(()) | Err(TrySendError::Full(_)) => true,
+        match msg.class() {
+            FrameClass::Output(id) => self.send_output(id, msg),
+            FrameClass::Control => self.send_control(msg),
         }
     }
 
@@ -600,6 +628,7 @@ enum Step {
     Frame(Option<Result<Message, axum::Error>>),
     Ping,
     Silent,
+    Overflow,
 }
 
 async fn pump(
@@ -614,6 +643,7 @@ async fn pump(
         let step = tokio::select! {
             Some(msg) = outgoing.recv() => Step::Outgoing(msg),
             frame = socket.recv() => Step::Frame(frame),
+            _ = conn.closing.notified() => Step::Overflow,
             _ = ping.tick() => Step::Ping,
             _ = tokio::time::sleep_until(last_seen + SILENT_LIMIT) => Step::Silent,
         };
@@ -632,7 +662,7 @@ async fn pump(
                     return;
                 }
             }
-            Step::Silent | Step::Frame(None) | Step::Frame(Some(Err(_))) => return,
+            Step::Silent | Step::Overflow | Step::Frame(None) | Step::Frame(Some(Err(_))) => return,
             Step::Frame(Some(Ok(Message::Close(_)))) => return,
             Step::Frame(Some(Ok(Message::Text(text)))) => {
                 last_seen = Instant::now();
@@ -1258,6 +1288,85 @@ mod tests {
             last,
             Some(ServerMsg::Channel { payload, .. }) if payload["event"] == "exit"
         ));
+    }
+
+    #[test]
+    fn control_frames_to_a_stalled_client_are_never_dropped_silently() {
+        let (tx, mut rx) = mpsc::channel(OUTGOING_FRAMES);
+        let conn = Conn::new("slow".into(), tx);
+        for _ in 0..1_000 {
+            conn.send(terminal_frame(7, "data"));
+        }
+        let mut accepted = 0;
+        for n in 0..(OUTGOING_FRAMES as u64) {
+            let exit = conn.send(terminal_frame(n, "exit"));
+            let event = conn.send(ServerMsg::Event {
+                event: "notify".into(),
+                payload: json!({}),
+            });
+            let result = conn.send(ServerMsg::Result {
+                id: n,
+                ok: true,
+                value: None,
+                error: None,
+            });
+            accepted += [exit, event, result].iter().filter(|sent| **sent).count();
+        }
+        let mut delivered = 0;
+        while let Ok(frame) = rx.try_recv() {
+            if !matches!(&frame, ServerMsg::Channel { payload, .. } if payload["event"] == "data") {
+                delivered += 1;
+            }
+        }
+        assert_eq!(
+            delivered, accepted,
+            "{accepted} control frames were reported sent, {delivered} arrived"
+        );
+        assert!(
+            conn.is_overflowed(),
+            "a full reserve must close the connection"
+        );
+        assert!(!conn.send(terminal_frame(7, "exit")));
+    }
+
+    #[test]
+    fn dropped_markers_are_kept_per_channel_and_addressed_to_it() {
+        let (tx, mut rx) = mpsc::channel(OUTGOING_FRAMES);
+        let conn = Conn::new("slow".into(), tx);
+        for _ in 0..1_000 {
+            conn.send(terminal_frame(7, "data"));
+            conn.send(terminal_frame(8, "data"));
+        }
+        while rx.try_recv().is_ok() {}
+        assert!(conn.send(terminal_frame(8, "data")));
+        let marker = rx.try_recv().expect("a marker for channel 8");
+        assert!(
+            matches!(&marker, ServerMsg::Channel { id: 8, payload }
+                if payload["data"].as_str().is_some_and(|d| d.contains("output dropped"))),
+            "{marker:?}"
+        );
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(ServerMsg::Channel { id: 8, .. })
+        ));
+        assert!(rx.try_recv().is_err(), "channel 7 is still owed its marker");
+        assert!(conn.send(terminal_frame(7, "data")));
+        let marker = rx.try_recv().expect("a marker for channel 7");
+        assert!(
+            matches!(&marker, ServerMsg::Channel { id: 7, payload }
+                if payload["data"].as_str().is_some_and(|d| d.contains("output dropped"))),
+            "{marker:?}"
+        );
+        assert!(conn.send(terminal_frame(9, "data")));
+        assert!(
+            matches!(rx.try_recv(), Ok(ServerMsg::Channel { id: 7, .. })),
+            "channel 7's output follows its marker"
+        );
+        let next = rx.try_recv().expect("channel 9's output");
+        assert!(
+            matches!(&next, ServerMsg::Channel { id: 9, payload } if payload["data"] != DROPPED_MARKER),
+            "channel 9 lost nothing, so it gets no marker: {next:?}"
+        );
     }
 
     #[test]
