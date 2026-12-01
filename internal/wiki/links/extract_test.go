@@ -52,6 +52,7 @@ func TestExtract(t *testing.T) {
 			"[[wiki:project:feeler/notes]]":       "wikilink scope=project:feeler path=notes",
 			"[[wiki:repo:github.com/o/n/docs/a]]": "wikilink scope=repo:github.com/o/n path=docs/a",
 			"[text](other.md)":                    "markdown path=sub/other",
+			"![img](a.md)":                        "markdown path=sub/a",
 			"[text](/abs.md)":                     "markdown path=abs",
 			"[text](../up.md)":                    "markdown path=up",
 			"[text](../../x.md)":                  "markdown invalid=outside_scope",
@@ -96,6 +97,9 @@ func TestExtract(t *testing.T) {
 	t.Run("keeps links after a fenced block", func(t *testing.T) {
 		assert.Equal(t, []string{"wikilink path=b title=b"}, extractDescriptions(t, "~~~\n[[a]]\n~~~\n[[b]]"))
 	})
+	t.Run("does not open a fence on a backtick line with a backtick in its info string", func(t *testing.T) {
+		assert.Equal(t, []string{"wikilink path=a title=a"}, extractDescriptions(t, "```a`b\n[[a]]"))
+	})
 	t.Run("counts lines, including after a fenced block", func(t *testing.T) {
 		raws, _ := Extract("a\n```\nx\n```\n[[b]]\n\n[[c]]", testPagePath)
 		require.Len(t, raws, 2)
@@ -110,6 +114,7 @@ func TestExtract(t *testing.T) {
 	})
 	t.Run("keeps the first 2000 links and reports truncation", func(t *testing.T) {
 		raws, truncated := Extract(strings.Repeat("[[a]]\n", MaxLinksPerPage+1), testPagePath)
+		assert.Equal(t, 2000, MaxLinksPerPage)
 		assert.Len(t, raws, MaxLinksPerPage)
 		assert.True(t, truncated)
 	})

@@ -19,6 +19,11 @@ func TestRewrite(t *testing.T) {
 		assert.Equal(t, body, got)
 		assert.Equal(t, 0, count)
 	})
+	t.Run("rewrites a title-looking wikilink whose text is a valid path", func(t *testing.T) {
+		got, count := Rewrite("[[Deploy]]", "index", "deploy", "ops/new", localScope)
+		assert.Equal(t, "[[ops/new]]", got)
+		assert.Equal(t, 1, count)
+	})
 	t.Run("keeps the relative style of markdown links", func(t *testing.T) {
 		body := "[x](old.md#h) [y](../sub/old.md)"
 		got, count := Rewrite(body, "sub/page", "sub/old", "moved/new", localScope)
