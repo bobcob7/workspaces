@@ -406,6 +406,28 @@ config`, and the daemon, and never stops other commands such as `ws claude`.
 `ws config list` shows the runner's fixed keys, and each endpoint, model and
 role, only once the file has those tables.
 
+### `[wiki.global]`
+
+The global wiki's server (ADR 0088). Unset `url` leaves the global scope
+off. The table is checked when a wiki command needs it: a bad value fails
+only the wiki commands with `config_invalid`, and other commands ignore it.
+
+| Key | Type | Default | Used for |
+| --- | ---- | ------- | -------- |
+| `url` | string | `""` | The server's base URL: `https://`, or `http://` to a loopback host only |
+| `ca_file` | string | `""` | PEM bundle that verifies the server; `""` uses the system roots. A relative path is under the config directory |
+| `cert_file` | string | `""` | Client certificate for mutual TLS; needs `key_file` |
+| `key_file` | string | `""` | Its key; a mode looser than 0600 is a warning |
+| `timeout` | duration | `"15s"` | One request, from `1s` to `2m` |
+| `cache` | bool | `true` | Keep the offline cache under `wiki/cache/global`, which serves reads when the server is unreachable |
+
+The bearer token is never in `config.toml`: it comes from
+`WIKI_GLOBAL_TOKEN` in the environment, or from `secrets.env`, and the
+environment wins. A `token` key here is `config_invalid`.
+
+`ws wiki sync` pulls the server's changes into the cache. `ws wiki serve`
+runs a reference server over a directory, on loopback without TLS.
+
 ### Keys that aren't here
 
 - **Unknown keys are an error**, naming each one, so a typo such as `owner`
