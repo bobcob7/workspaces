@@ -461,9 +461,9 @@ func (s *Supervisor) startOnce(ctx context.Context, id string, run *runner.Run, 
 		pid, err = awaitStart(ctx, call)
 		return pid, true, err
 	}
-	if pid, err := s.liveRunner(ctx, id, run); err != nil || pid != 0 {
+	if live, liveErr := s.liveRunner(ctx, id, run); liveErr != nil || live != 0 {
 		s.mu.Unlock()
-		return pid, false, err
+		return live, false, liveErr
 	}
 	call := &startCall{done: make(chan struct{})}
 	s.starting[id] = call
