@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/bobcob7/workspaces/internal/wiki"
+	"github.com/bobcob7/workspaces/internal/wiki/hub"
 )
 
 // pageMarkdown is a page file with front matter, for create and update.
@@ -429,6 +431,48 @@ func TestApp_wikiPut(t *testing.T) {
 		assert.Equal(t, exitUsage, runMachine(t, e, "--json", "wiki", "put", "file.json"))
 		assert.Equal(t, string(codeUsage), errorCodeOf(t, e.stderr))
 	})
+	t.Run("a stale base_etag by id is wiki_conflict, exit 4, and the page is unchanged", func(t *testing.T) {
+		e, dir := newWikiAgentApp(t)
+		seedWiki(t, e, dir)
+		before := runWikiGet(t, e, "@wiki:local/runbooks/rollback")
+		e.app.stdin = strings.NewReader(fmt.Sprintf(`{"version":1,"scope":"local","id":%q,"path":"runbooks/rollback","title":"x","tags":[],"frontmatter":{},"body":"Stale.\n","base_etag":"sha256:stale","create_only":false}`, before.id))
+		assert.Equal(t, exitRefused, runMachineWikiPut(t, e))
+		assert.Equal(t, string(codeWikiConflict), errorCodeOf(t, e.stderr))
+		assert.Equal(t, "Roll back the deploy.\n", wikiBodyOf(t, e, "@wiki:local/runbooks/rollback"))
+	})
+	t.Run("a current base_etag by path writes with no warning", func(t *testing.T) {
+		e, dir := newWikiAgentApp(t)
+		seedWiki(t, e, dir)
+		before := runWikiGet(t, e, "@wiki:local/runbooks/rollback")
+		e.app.stdin = strings.NewReader(fmt.Sprintf(`{"version":1,"scope":"local","id":null,"path":"runbooks/rollback","title":"Rollback","tags":[],"frontmatter":{},"body":"Checked.\n","base_etag":%q,"create_only":false}`, before.etag))
+		code, out := runWikiPut(t, e)
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.Equal(t, false, out["created"])
+		assert.Equal(t, before.id, wikiPageField(t, out, "id"))
+		assert.Empty(t, jsonStringList(t, out["warnings"]))
+		assert.Equal(t, "Checked.\n", wikiBodyOf(t, e, "@wiki:local/runbooks/rollback"))
+	})
+	t.Run("a put by path without base_etag warns", func(t *testing.T) {
+		e, dir := newWikiAgentApp(t)
+		seedWiki(t, e, dir)
+		e.app.stdin = strings.NewReader(`{"version":1,"scope":"local","id":null,"path":"runbooks/rollback","title":"Rollback","tags":[],"frontmatter":{},"body":"Blind.\n","base_etag":null,"create_only":false}`)
+		code, out := runWikiPut(t, e)
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.Contains(t, jsonStringList(t, out["warnings"]), "no --base-etag: the page was overwritten without a conflict check")
+	})
+	t.Run("a path that is another page's alias does not update that page", func(t *testing.T) {
+		e, dir := newWikiAgentApp(t)
+		seedWiki(t, e, dir)
+		before := runWikiGet(t, e, "@wiki:local/runbooks/rollback")
+		code, _ := runMachineWiki(t, e, "mv", "@wiki:local/runbooks/rollback", "runbooks/rollback-v2", "--base-etag", before.etag)
+		require.Equal(t, exitOK, code, e.stderr.String())
+		e.app.stdin = strings.NewReader(`{"version":1,"scope":"local","id":null,"path":"runbooks/rollback","title":"x","tags":[],"frontmatter":{},"body":"Via alias.\n","base_etag":null,"create_only":false}`)
+		code, out := runWikiPut(t, e)
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.Equal(t, true, out["created"])
+		assert.NotEqual(t, before.id, wikiPageField(t, out, "id"))
+		assert.Equal(t, "Roll back the deploy.\n", wikiBodyOf(t, e, "@wiki:local/runbooks/rollback-v2"))
+	})
 }
 
 // wikiGetResult is the id, etag and path of a page read through get.
@@ -547,5 +591,128 @@ func TestWikiWriteInput(t *testing.T) {
 		data, err := e.app.readWikiInput(file)
 		require.NoError(t, err)
 		assert.Len(t, data, wiki.MaxPageBytes)
+	})
+}
+
+// fullBackend is a global scope that holds wiki.MaxPages pages: every put is
+// wiki_full.
+type fullBackend struct {
+	hub.Backend
+}
+
+// Put refuses the page, as a full scope does.
+func (fullBackend) Put(context.Context, *wiki.PutRequest) (*wiki.PutResult, error) {
+	return nil, fmt.Errorf("scope global holds %d pages: %w", wiki.MaxPages, wiki.ErrFull)
+}
+
+func TestWikiWriter_create(t *testing.T) {
+	t.Run("a full scope is wiki_full, exit 4, and nothing is written", func(t *testing.T) {
+		h := hub.New(hub.Config{WikiDir: t.TempDir(), Global: fullBackend{}, Now: testNow}, hub.Caller{Person: true})
+		w := wikiWriter{hub: h, by: wikiPersonBy, now: testNow()}
+		_, err := w.create(t.Context(), wiki.Scope{Kind: wiki.KindGlobal}, "runbooks/full", []byte("x\n"), &wikiWriteOptions{})
+		require.Error(t, err)
+		ce := asCLIError(err)
+		assert.Equal(t, codeWikiFull, ce.code)
+		assert.Equal(t, exitRefused, ce.exitCode())
+	})
+}
+
+// runWikiJSON runs ws --json wiki args and returns the exit code and its JSON
+// output.
+func runWikiJSON(t *testing.T, e *mockedApp, args ...string) (int, map[string]any) {
+	t.Helper()
+	e.stdout.Reset()
+	e.stderr.Reset()
+	code := runMachine(t, e, append([]string{"--json", "wiki"}, args...)...)
+	if code != exitOK {
+		return code, nil
+	}
+	return code, jsonObjectOf(t, e.stdout.String())
+}
+
+func TestApp_wikiPersonCommands(t *testing.T) {
+	t.Run("mv moves the page, keeps its id and reports the old path", func(t *testing.T) {
+		e, dir := newWikiAgentApp(t)
+		seedWiki(t, e, dir)
+		before := runWikiGet(t, e, "@wiki:local/runbooks/rollback")
+		code, out := runWikiJSON(t, e, "mv", "@wiki:local/runbooks/rollback", "runbooks/rollback-person", "--base-etag", before.etag)
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.Equal(t, "runbooks/rollback", jsonString(t, out["old_path"]))
+		assert.Equal(t, before.id, wikiPageField(t, out, "id"))
+		assert.Equal(t, "runbooks/rollback-person", wikiPageField(t, out, "path"))
+		assert.Contains(t, wikiRefs(t, jsonArray(t, out["rewritten"]), ""), "@wiki:local/runbooks/deploy")
+		assert.Empty(t, jsonStringList(t, out["warnings"]))
+	})
+	t.Run("rm removes the page, names its trash file and warns without --base-etag", func(t *testing.T) {
+		e, dir := newWikiAgentApp(t)
+		seedWiki(t, e, dir)
+		before := runWikiGet(t, e, "@wiki:local/runbooks/rollback")
+		code, out := runWikiJSON(t, e, "rm", "@wiki:local/runbooks/rollback", "--base-etag", before.etag)
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.Equal(t, before.id, jsonString(t, jsonObject(t, out["removed"])["id"]))
+		assert.IsType(t, "", out["trash"])
+		assert.Empty(t, jsonStringList(t, out["warnings"]))
+		code, out = runWikiJSON(t, e, "rm", "@wiki:local/runbooks/stale")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.Contains(t, jsonStringList(t, out["warnings"]), "no --base-etag: the page was removed without a conflict check")
+	})
+	t.Run("links lists the outgoing links and the backlinks", func(t *testing.T) {
+		e, dir := newWikiAgentApp(t)
+		seedWiki(t, e, dir)
+		code, out := runWikiJSON(t, e, "links", "@wiki:local/runbooks/rollback")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.Equal(t, "@wiki:local/runbooks/rollback", wikiPageField(t, out, "ref"))
+		assert.Empty(t, jsonArray(t, out["outgoing"]))
+		assert.Equal(t, []string{"@wiki:local/runbooks/deploy"}, wikiRefs(t, jsonArray(t, out["backlinks"]), "page"))
+	})
+	t.Run("graph shows the nodes and edges, not truncated", func(t *testing.T) {
+		e, dir := newWikiAgentApp(t)
+		seedWiki(t, e, dir)
+		code, out := runWikiJSON(t, e, "graph", "--scope", "local")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.NotEmpty(t, jsonArray(t, out["nodes"]))
+		assert.NotEmpty(t, jsonArray(t, out["edges"]))
+		assert.Equal(t, false, out["truncated"])
+		assert.Contains(t, out, "warnings")
+	})
+	t.Run("check reports the broken links of a workspace's scopes", func(t *testing.T) {
+		e, dir := newWikiAgentApp(t)
+		seedWiki(t, e, dir)
+		code, out := runWikiJSON(t, e, "check", "--scope", "local", "--workspace", "plan")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		broken := jsonArray(t, out["broken"])
+		require.Len(t, broken, 1)
+		assert.Equal(t, "[[runbooks/missing]]", jsonString(t, jsonObject(t, broken[0])["text"]))
+		assert.Equal(t, []any{}, out["fixed_ids"])
+	})
+}
+
+func TestApp_machineWikiCheckFixIDs(t *testing.T) {
+	t.Run("--fix-ids writes the id of a provisional page, and a second check has none", func(t *testing.T) {
+		e, dir := newWikiAgentApp(t)
+		seedWiki(t, e, dir)
+		file := filepath.Join(e.app.paths.Wiki, "local", "pages", "notes", "loose.md")
+		require.NoError(t, os.MkdirAll(filepath.Dir(file), 0o700))
+		require.NoError(t, os.WriteFile(file, []byte("# Loose\n\nNo front matter.\n"), 0o600))
+		code, out := runMachineWiki(t, e, "check", "--scope", "local")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		provisional := jsonArray(t, out["provisional"])
+		require.Len(t, provisional, 1)
+		provisionalID := jsonString(t, jsonObject(t, provisional[0])["id"])
+		assert.Equal(t, []any{}, out["fixed_ids"], "fixed_ids is empty without --fix-ids")
+		code, out = runMachineWiki(t, e, "check", "--scope", "local", "--fix-ids")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		fixed := jsonArray(t, out["fixed_ids"])
+		require.Len(t, fixed, 1)
+		fixedID := jsonString(t, jsonObject(t, fixed[0])["id"])
+		assert.NotEqual(t, provisionalID, fixedID)
+		assert.Equal(t, "@wiki:local/notes/loose", jsonString(t, jsonObject(t, fixed[0])["ref"]))
+		code, got := runMachineWiki(t, e, "get", "@wiki:local/notes/loose")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.Equal(t, fixedID, jsonString(t, jsonObject(t, got["page"])["id"]))
+		assert.Equal(t, false, jsonObject(t, got["page"])["id_provisional"])
+		code, out = runMachineWiki(t, e, "check", "--scope", "local")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.Empty(t, jsonArray(t, out["provisional"]))
 	})
 }
