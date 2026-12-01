@@ -270,7 +270,7 @@ func (h *Hub) globalSkipped() bool {
 type ScopeStatus struct {
 	Scope    wiki.Scope
 	Writable bool
-	Status   string // "ok", "stale", "offline"
+	Status   string // "ok", "offline"; "stale" is set by the global cache (T14)
 	Reason   string
 	Pages    int
 	Dir      string // repo scopes only
