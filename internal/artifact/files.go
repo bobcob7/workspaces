@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/bobcob7/workspaces/internal/atomicfile"
 )
 
 const (
@@ -26,46 +28,15 @@ type threadsDocument struct {
 
 // writeAtomic writes data to a new file in tmpDir, syncs it, sets mode
 // 0600, renames it to path, and syncs path's directory so the rename
-// survives a crash. Only a failure before or during the rename is an error:
-// once path has been replaced, a failed directory sync is ignored, so a caller
-// never rolls back a write that has already taken effect.
+// survives a crash (see atomicfile).
 func writeAtomic(tmpDir, path string, data []byte) error {
-	return writeAtomicSync(tmpDir, path, data, syncDirectory)
+	return atomicfile.WriteIn(tmpDir, path, data, fileMode)
 }
 
 // writeAtomicSync is writeAtomic with the directory sync injected, so tests
 // can make it fail.
 func writeAtomicSync(tmpDir, path string, data []byte, syncDir func(string) error) error {
-	tmp, err := os.CreateTemp(tmpDir, "write-*")
-	if err != nil {
-		return fmt.Errorf("creating a temporary file for %s: %w", path, err)
-	}
-	if err := finishTemp(tmp, data); err != nil {
-		_ = os.Remove(tmp.Name())
-		return fmt.Errorf("writing %s: %w", path, err)
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		_ = os.Remove(tmp.Name())
-		return fmt.Errorf("replacing %s: %w", path, err)
-	}
-	_ = syncDir(filepath.Dir(path))
-	return nil
-}
-
-func finishTemp(tmp *os.File, data []byte) error {
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(fileMode); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	return tmp.Close()
+	return atomicfile.WriteOps(tmpDir, path, data, fileMode, atomicfile.Ops{SyncDir: syncDir})
 }
 
 // readRecord reads <dir>/artifact.json; a version above FormatVersion is
