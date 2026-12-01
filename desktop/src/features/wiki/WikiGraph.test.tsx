@@ -31,6 +31,8 @@ const graph = (overrides: Partial<WikiGraphResult> = {}): WikiGraphResult => ({
 
 const graphApi = (value: WikiGraphResult) => fakeApi({ wikiGraph: vi.fn(async () => value) });
 
+const classesOf = (element: Element): string[] => (element.getAttribute("class") ?? "").split(" ");
+
 describe("WikiGraph", () => {
   it("draws the whole-wiki graph when no page is the root", async () => {
     renderWithStore(<WikiGraph />, testStore({ api: graphApi(graph()) }));
@@ -121,10 +123,10 @@ describe("WikiGraph", () => {
     expect(project).toHaveAttribute("data-kind", "project");
     expect(local).toHaveAttribute("data-kind", "local");
     expect(global).toHaveAttribute("data-kind", "global");
-    expect(repo).toHaveClass(styles.repo);
-    expect(project).toHaveClass(styles.project);
-    expect(local).toHaveClass(styles.local);
-    expect(global).toHaveClass(styles.global);
+    expect(classesOf(repo)).toContain(styles.repo);
+    expect(classesOf(project)).toContain(styles.project);
+    expect(classesOf(local)).toContain(styles.local);
+    expect(classesOf(global)).toContain(styles.global);
     const classes = new Set([repo, project, local, global].map((element) => element.getAttribute("class")));
     expect(classes.size).toBe(4);
   });
