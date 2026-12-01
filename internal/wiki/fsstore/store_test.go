@@ -109,6 +109,19 @@ func TestStore_Put(t *testing.T) {
 		assert.NotEqual(t, page.ETag, result.Page.ETag)
 		assert.Equal(t, "two", result.Page.Body)
 	})
+	t.Run("an update keeps created_at and aliases and advances updated_at", func(t *testing.T) {
+		clock := testTime
+		store := newTestStore(t, Options{Now: func() time.Time { return clock }})
+		page := putNew(t, store, "a", "one")
+		moved, err := store.Move(t.Context(), &wiki.MoveRequest{ID: page.ID, NewPath: "b"})
+		require.NoError(t, err)
+		clock = testTime.Add(time.Hour)
+		result, err := store.Put(t.Context(), &wiki.PutRequest{ID: page.ID, Path: "b", Title: "B", Body: "two", BaseETag: moved.Page.ETag})
+		require.NoError(t, err)
+		assert.Equal(t, testTime, result.Page.CreatedAt)
+		assert.Equal(t, clock, result.Page.UpdatedAt)
+		assert.Equal(t, []string{"a"}, result.Page.Aliases)
+	})
 	t.Run("conflicts on a stale base etag with the current etag", func(t *testing.T) {
 		store := newTestStore(t, Options{})
 		page := putNew(t, store, "a", "one")
