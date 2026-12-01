@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math/big"
 	"net"
@@ -395,6 +396,147 @@ func TestBroker_Subscribe(t *testing.T) {
 		assert.Equal(t, []byte("online"), msg.Payload)
 		assert.True(t, msg.Retain)
 	})
+}
+
+func TestBroker_Subscribe_slowHandler(t *testing.T) {
+	t.Run("a handler that blocks does not delay the publisher, and order is kept", func(t *testing.T) {
+		f := startBroker(t)
+		gate := make(chan struct{})
+		var release sync.Once
+		open := func() { release.Do(func() { close(gate) }) }
+		t.Cleanup(open) // runs before the broker closes, so a failure can't hang Close
+		var mu sync.Mutex
+		var seen []string
+		fn := func(m envproto.Message) {
+			<-gate
+			mu.Lock()
+			seen = append(seen, string(m.Payload))
+			mu.Unlock()
+		}
+		_, err := f.broker.Subscribe(t.Context(), "env/+/snapshot", fn)
+		require.NoError(t, err)
+		client, err := f.connect(t, "a", "a", nil)
+		require.NoError(t, err)
+		const n = 20
+		start := time.Now()
+		for i := range n {
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			err := client.Publish(ctx, envproto.Message{Topic: "env/a/snapshot", Payload: []byte(fmt.Sprintf("m%02d", i)), QoS: 1})
+			cancel()
+			require.NoError(t, err, "publish %d was held up by the handler", i)
+		}
+		assert.Less(t, time.Since(start), 2*time.Second)
+		open()
+		require.Eventually(t, func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return len(seen) == n
+		}, 5*time.Second, 5*time.Millisecond)
+		mu.Lock()
+		defer mu.Unlock()
+		for i, got := range seen {
+			assert.Equal(t, fmt.Sprintf("m%02d", i), got)
+		}
+	})
+}
+
+func TestBroker_Subscribe_queue(t *testing.T) {
+	t.Run("a full queue drops the oldest messages, keeps order and logs it", func(t *testing.T) {
+		f := startBroker(t)
+		f.broker.SetQueueSize(4)
+		gate := make(chan struct{})
+		var release sync.Once
+		open := func() { release.Do(func() { close(gate) }) }
+		t.Cleanup(open)
+		entered := make(chan struct{}, 1)
+		var mu sync.Mutex
+		var seen []string
+		_, err := f.broker.Subscribe(t.Context(), "env/+/snapshot", func(m envproto.Message) {
+			select {
+			case entered <- struct{}{}:
+			default:
+			}
+			<-gate
+			mu.Lock()
+			seen = append(seen, string(m.Payload))
+			mu.Unlock()
+		})
+		require.NoError(t, err)
+		client, err := f.connect(t, "a", "a", nil)
+		require.NoError(t, err)
+		publish := func(i int) {
+			require.NoError(t, client.Publish(t.Context(), envproto.Message{Topic: "env/a/snapshot", Payload: []byte(fmt.Sprintf("m%02d", i)), QoS: 1}))
+		}
+		publish(0)
+		waitClosedSignal(t, entered) // m00 is in the handler, so the queue is empty
+		for i := 1; i < 10; i++ {
+			publish(i)
+		}
+		open()
+		require.Eventually(t, func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return len(seen) == 5
+		}, 5*time.Second, 5*time.Millisecond)
+		mu.Lock()
+		assert.Equal(t, []string{"m00", "m06", "m07", "m08", "m09"}, seen)
+		mu.Unlock()
+		assert.Contains(t, f.logs.String(), "subscription queue full")
+	})
+	t.Run("unsubscribing stops the goroutine and discards the queue", func(t *testing.T) {
+		f := startBroker(t)
+		assert.Zero(t, f.broker.Workers())
+		fn, got := receiver()
+		unsubscribe, err := f.broker.Subscribe(t.Context(), "env/+/res/#", fn)
+		require.NoError(t, err)
+		assert.Equal(t, 1, f.broker.Workers())
+		unsubscribe()
+		unsubscribe()
+		require.Eventually(t, func() bool { return f.broker.Workers() == 0 }, 5*time.Second, time.Millisecond)
+		assert.Empty(t, got)
+	})
+	t.Run("a failed Subscribe leaves no goroutine", func(t *testing.T) {
+		f := startBroker(t)
+		_, err := f.broker.Subscribe(t.Context(), "", func(envproto.Message) {})
+		require.Error(t, err)
+		require.Eventually(t, func() bool { return f.broker.Workers() == 0 }, 5*time.Second, time.Millisecond)
+	})
+	t.Run("Close stops every subscription goroutine", func(t *testing.T) {
+		f := startBroker(t)
+		for _, filter := range []string{"env/+/status", "env/+/snapshot"} {
+			_, err := f.broker.Subscribe(t.Context(), filter, func(envproto.Message) {})
+			require.NoError(t, err)
+		}
+		assert.Equal(t, 2, f.broker.Workers())
+		require.NoError(t, f.broker.Close())
+		require.Eventually(t, func() bool { return f.broker.Workers() == 0 }, 5*time.Second, time.Millisecond)
+	})
+	t.Run("a handler may unsubscribe itself", func(t *testing.T) {
+		f := startBroker(t)
+		var unsubscribe func()
+		ready := make(chan struct{})
+		var once sync.Once
+		unsubscribe, err := f.broker.Subscribe(t.Context(), "env/+/status", func(envproto.Message) {
+			<-ready
+			unsubscribe()
+			once.Do(func() { close(ready) })
+		})
+		require.NoError(t, err)
+		client, err := f.connect(t, "a", "a", nil)
+		require.NoError(t, err)
+		require.NoError(t, client.Publish(t.Context(), envproto.Message{Topic: "env/a/status", Payload: []byte("x"), QoS: 1}))
+		ready <- struct{}{}
+		require.Eventually(t, func() bool { return f.broker.Workers() == 0 }, 5*time.Second, time.Millisecond)
+	})
+}
+
+func waitClosedSignal(t *testing.T, ch <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "timed out")
+	}
 }
 
 func TestBroker_Disconnect(t *testing.T) {
