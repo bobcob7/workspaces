@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/wiki"
 	"github.com/bobcob7/workspaces/internal/wiki/hub"
+	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
 // pageMarkdown is a page file with front matter, for create and update.
@@ -714,5 +716,65 @@ func TestApp_machineWikiCheckFixIDs(t *testing.T) {
 		code, out = runMachineWiki(t, e, "check", "--scope", "local")
 		require.Equal(t, exitOK, code, e.stderr.String())
 		assert.Empty(t, jsonArray(t, out["provisional"]))
+	})
+}
+
+// enrollEnvironment makes e an enrolled environment, where project and local
+// pages are offline.
+func enrollEnvironment(t *testing.T, e *mockedApp) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(e.app.paths.Environment, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(e.app.paths.Environment, "agent.toml"), []byte("x = 1\n"), 0o600))
+}
+
+// errorBodyOf is the error object printed on stderr.
+func errorBodyOf(t *testing.T, e *mockedApp) (string, map[string]any) {
+	t.Helper()
+	var body struct {
+		Error struct {
+			Message string         `json:"message"`
+			Details map[string]any `json:"details"`
+		} `json:"error"`
+	}
+	require.NoError(t, json.Unmarshal(e.stderr.Bytes(), &body), e.stderr.String())
+	return body.Error.Message, body.Error.Details
+}
+
+func TestApp_machineWikiCreateEnrolledDefault(t *testing.T) {
+	t.Run("falls back to the only writable scope", func(t *testing.T) {
+		e, _ := newWikiAgentApp(t)
+		enrollEnvironment(t, e)
+		e.app.stdin = strings.NewReader("Hello.\n")
+		code, out := runMachineWiki(t, e, "create", "wiki-test/x", "-")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.Equal(t, "repo:"+wikiTestRepo, wikiPageField(t, out, "scope"))
+	})
+	t.Run("lists the writable scopes when several qualify", func(t *testing.T) {
+		e, dir := newWikiAgentApp(t)
+		enrollEnvironment(t, e)
+		const second = "github.com/bobcob7/second"
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "second", "docs", "wiki"), 0o755))
+		tree := []workspace.Workspace{{ID: "plan", Name: "planner", Path: dir,
+			Repos: []workspace.Repo{{ID: wikiTestRepo, Path: "buff-bear"}, {ID: second, Path: "second"}}}}
+		e.store.ListFunc = func() ([]workspace.Workspace, error) { return tree, nil }
+		e.store.ContainingFunc = func(string) (workspace.Workspace, error) { return tree[0], nil }
+		e.app.stdin = strings.NewReader("Hello.\n")
+		require.Equal(t, exitFailed, runMachine(t, e, "machine", "wiki", "create", "wiki-test/x", "-"))
+		assert.Equal(t, string(codeWikiUnreachable), errorCodeOf(t, e.stderr))
+		msg, details := errorBodyOf(t, e)
+		want := []any{"repo:" + wikiTestRepo, "repo:" + second}
+		assert.Equal(t, want, details["writable_scopes"])
+		assert.Equal(t, "remote_environment", details["reason"])
+		assert.Contains(t, msg, "--scope")
+		for _, s := range want {
+			assert.Contains(t, msg, s)
+		}
+	})
+	t.Run("an explicit --scope is never replaced", func(t *testing.T) {
+		e, _ := newWikiAgentApp(t)
+		enrollEnvironment(t, e)
+		e.app.stdin = strings.NewReader("Hello.\n")
+		require.Equal(t, exitFailed, runMachine(t, e, "machine", "wiki", "create", "x", "-", "--scope", "local"))
+		assert.Equal(t, string(codeWikiUnreachable), errorCodeOf(t, e.stderr))
 	})
 }

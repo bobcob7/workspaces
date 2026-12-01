@@ -101,6 +101,18 @@ func TestApp_machineWikiGet(t *testing.T) {
 		assert.Equal(t, exitNotFound, runMachine(t, e, "machine", "wiki", "get", "@wiki:local/nope"))
 		assert.Equal(t, string(codeWikiUnknown), errorCodeOf(t, e.stderr))
 	})
+	t.Run("a missing bare path names the input and the searched scopes", func(t *testing.T) {
+		e, dir := newWikiAgentApp(t)
+		seedWiki(t, e, dir)
+		require.Equal(t, exitNotFound, runMachine(t, e, "machine", "wiki", "get", "nope/nothing"))
+		assert.Equal(t, string(codeWikiUnknown), errorCodeOf(t, e.stderr))
+		msg, details := errorBodyOf(t, e)
+		assert.Contains(t, msg, "nope/nothing")
+		assert.NotContains(t, msg, "@wiki::")
+		assert.Equal(t, "nope/nothing", details["ref"])
+		assert.Contains(t, details["scopes"], "local")
+		assert.Contains(t, details["scopes"], "repo:"+wikiTestRepo)
+	})
 	t.Run("a bad reference is wiki_invalid, exit 2", func(t *testing.T) {
 		e, _ := newWikiAgentApp(t)
 		assert.Equal(t, exitUsage, runMachine(t, e, "machine", "wiki", "get", "@wiki:bogus"))
