@@ -772,7 +772,9 @@ func TestStore_quotaConcurrent(t *testing.T) {
 		for range rounds {
 			s, _ := newTestStore(t, fixedClock(testBase))
 			s.maxStoreBytes = 10
-			ids := make([]string, writers)
+			// 4 one-byte artifacts leave room for exactly one 5-byte revision
+			// (4+5 <= 10); a second would take the store to 14.
+			ids := make([]string, 4)
 			for i := range ids {
 				ids[i] = addText(t, s, "a.txt", "a").ID
 			}
@@ -781,7 +783,7 @@ func TestStore_quotaConcurrent(t *testing.T) {
 			for _, id := range ids {
 				wg.Go(func() {
 					<-start
-					_, _ = s.Put(t.Context(), id, &NewRevision{Data: []byte("abc"), By: Person()})
+					_, _ = s.Put(t.Context(), id, &NewRevision{Data: []byte("abcde"), By: Person()})
 				})
 			}
 			close(start)

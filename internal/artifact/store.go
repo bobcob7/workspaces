@@ -120,6 +120,10 @@ func (s *Store) Add(ctx context.Context, n *NewArtifact) (Record, error) {
 }
 
 // Put appends a revision to artifact id, moving its threads' anchors.
+//
+// Lock order: the artifact's lock first (here), then the store lock
+// (appendRevision, around the quota check and the commit). Add takes only the
+// store lock, so nothing takes them in the other order.
 func (s *Store) Put(ctx context.Context, id string, n *NewRevision) (PutResult, error) {
 	dir, err := s.dirOf(id)
 	if err != nil {
