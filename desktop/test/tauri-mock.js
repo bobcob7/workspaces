@@ -1644,7 +1644,7 @@
     return { page: wikiFullOf(saved), created: existing === undefined, links: { outgoing: 0, broken: [], unresolved: [] }, warnings: [] };
   };
   const wikiHandlers = {
-    wiki_scopes: () => ({ scopes: wikiScopes, project: { name: "infra", source: "workspace", from: null }, warnings: [] }),
+    wiki_scopes: ({ workspace }) => ({ scopes: wikiScopes.filter((s) => s.kind !== "repo" || (workspace !== undefined && workspace !== null)), project: { name: "infra", source: "workspace", from: null }, warnings: [] }),
     wiki_list: ({ scope, prefix }) => ({
       pages: wikiListed(scope === undefined || scope === null ? undefined : [scope])
         .filter((p) => prefix === undefined || prefix === null || p.path.startsWith(prefix))

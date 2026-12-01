@@ -53,3 +53,16 @@ describe("tauri-mock wiki handlers", () => {
     expect(() => put?.({ page: { scope: "local", id: null, path: "x", title: "X", tags: [], frontmatter: null, body: "", baseEtag: null, createOnly: true }, workspace: null })).toThrow();
   });
 });
+
+describe("wiki_scopes mock workspace handling", () => {
+  const scopesOf = (workspace: string | null): readonly string[] =>
+    (mockWindow.__TAURI_MOCK__.handlers.wiki_scopes!({ workspace }) as { scopes: { kind: string }[] }).scopes.map((s) => s.kind);
+
+  it("lists no repo scope without a workspace, as the hub does", () => {
+    expect(scopesOf(null)).not.toContain("repo");
+  });
+
+  it("lists the repo scope when a workspace is named", () => {
+    expect(scopesOf("fix-login-d8efb24f")).toContain("repo");
+  });
+});

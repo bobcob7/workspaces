@@ -63,3 +63,7 @@ cd desktop && npm ci && npx vite --port 1431 --strictPort
 # playwright 1.65.1 outside the repo; page.addInitScript({ path: "desktop/test/tauri-mock.js" })
 ```
 No tests were added in this pass (screenshots only), so there is nothing to mutate. No unhandled `invoke` command was logged.
+
+## Workspace picker (#156)
+
+`wiki-workspace-repo-scope-desktop.png` (1280x800) and `wiki-workspace-repo-scope-phone.png` (390x844) show a workspace chosen in the picker with its repo scope listed. Playwright 1.65.1, Node 24.12.0, Vite port 1431, the committed mock (its `wiki_scopes` now lists the repo scope only when a workspace is passed). Measured on the phone: select 40px tall, scope chips 40px, `scrollWidth` 390 of 390.
