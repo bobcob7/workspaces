@@ -23,7 +23,7 @@ func (b *Broker) newAttempt(t *testing.T, cn string) *Attempt {
 	b.mu.Unlock()
 	server, client := net.Pipe()
 	t.Cleanup(func() { _ = server.Close(); _ = client.Close() })
-	go func() { _, _ = net.Conn(client).Read(make([]byte, 1<<16)) }()
+	go func() { _, _ = client.Read(make([]byte, 1<<16)) }()
 	return &Attempt{b: b, Client: srv.NewClient(server, "agents", cn, false)}
 }
 

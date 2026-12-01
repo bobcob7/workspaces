@@ -139,7 +139,7 @@ func TestClient_Connect(t *testing.T) {
 // it blocks in the handshake. accepted counts the connections it took.
 func silentListener(t *testing.T) (addr string, accepted *atomic.Int32) {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	accepted = new(atomic.Int32)
 	done := make(chan struct{})
@@ -160,19 +160,17 @@ func silentListener(t *testing.T) (addr string, accepted *atomic.Int32) {
 func TestClient_Connect_concurrent(t *testing.T) {
 	t.Run("a second Connect while one is in progress fails without dialing", func(t *testing.T) {
 		addr, accepted := silentListener(t)
-		opts := envproto.ConnectOptions{Address: addr, TLS: &tls.Config{MinVersion: tls.VersionTLS13, InsecureSkipVerify: true}} //nolint:gosec // test
+		opts := envproto.ConnectOptions{Address: addr, TLS: &tls.Config{MinVersion: tls.VersionTLS13, InsecureSkipVerify: true}}
 		c := New(discardLog())
 		firstCtx, cancelFirst := context.WithCancel(t.Context())
 		firstDone := make(chan error, 1)
 		go func() { firstDone <- c.Connect(firstCtx, opts) }()
 		require.Eventually(t, func() bool { return accepted.Load() == 1 }, 5*time.Second, time.Millisecond)
-
 		secondCtx, cancelSecond := context.WithTimeout(t.Context(), 300*time.Millisecond)
 		defer cancelSecond()
 		err := c.Connect(secondCtx, opts)
-		assert.ErrorIs(t, err, errAlreadyConnected)
+		require.ErrorIs(t, err, errAlreadyConnected)
 		assert.EqualValues(t, 1, accepted.Load(), "the second Connect must not dial")
-
 		cancelFirst()
 		require.Error(t, <-firstDone)
 		t.Run("the flag is released once the first Connect fails", func(t *testing.T) {
