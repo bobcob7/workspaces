@@ -20,6 +20,7 @@ export interface ArtifactDetailData {
 export const useArtifactDetail = (id: string): ArtifactDetailData => {
   const updatedAt = useAppSelector((s) => s.artifacts.items.find((item) => item.id === id)?.updatedAt ?? null);
   const requestedRev = useAppSelector((s) => (s.artifacts.selected === id ? s.artifacts.requestedRev : null));
+  const linkNonce = useAppSelector((s) => s.artifacts.linkNonce);
   const [reloads, setReloads] = useState(0);
   const [retries, setRetries] = useState(0);
   const loadedRev = useRef<number | null>(null);
@@ -27,10 +28,11 @@ export const useArtifactDetail = (id: string): ArtifactDetailData => {
   const [chosenRev, setChosenRev] = useState<number | null>(requestedRev);
   const [content, setContent] = useState<ArtifactContent | null>(null);
   const [comments, setComments] = useState<CommentList | null>(null);
-  const [error, setError] = useState<AppError | null>(null);
+  const [showError, setShowError] = useState<AppError | null>(null);
+  const [contentError, setContentError] = useState<AppError | null>(null);
   useEffect(() => {
     setChosenRev(requestedRev);
-  }, [id, requestedRev]);
+  }, [id, requestedRev, linkNonce]);
   const shownRev = chosenRev ?? artifact?.latest ?? null;
   const shownContent = content !== null && content.rev === shownRev ? content : null;
 
@@ -42,11 +44,11 @@ export const useArtifactDetail = (id: string): ArtifactDetailData => {
         if (active) {
           setArtifact(shown);
           setComments(threads);
-          setError(null);
+          setShowError(null);
         }
       } catch (err: unknown) {
         if (active) {
-          setError(toAppError(err));
+          setShowError(toAppError(err));
         }
       }
     };
@@ -67,11 +69,11 @@ export const useArtifactDetail = (id: string): ArtifactDetailData => {
         if (active) {
           loadedRev.current = read.rev;
           setContent(read);
-          setError(null);
+          setContentError(null);
         }
       } catch (err: unknown) {
         if (active) {
-          setError(toAppError(err));
+          setContentError(toAppError(err));
           setChosenRev(loadedRev.current);
         }
       }
@@ -86,10 +88,14 @@ export const useArtifactDetail = (id: string): ArtifactDetailData => {
     artifact,
     content: shownContent,
     comments,
-    error,
+    error: showError ?? contentError,
     shownRev,
     chooseRev: setChosenRev,
     reload: () => setReloads((count) => count + 1),
-    retry: () => setRetries((count) => count + 1),
+    retry: () => {
+      setShowError(null);
+      setContentError(null);
+      setRetries((count) => count + 1);
+    },
   };
 };

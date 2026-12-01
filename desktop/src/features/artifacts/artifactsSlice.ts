@@ -18,6 +18,8 @@ export interface ArtifactsState {
   readonly selected: string | null;
   /** The revision a link asked to show for the selected artifact, null for the latest (ADR 0084). */
   readonly requestedRev: number | null;
+  /** Counts link opens, so opening the same link again shows its revision again even when the artifact and revision are unchanged. */
+  readonly linkNonce: number;
   /** When the last load started (ms since the epoch), so references can throttle their refetches. */
   readonly loadStartedAt: number | null;
   /** Whether the list has loaded once, so a missing id means "not in the store". */
@@ -42,6 +44,7 @@ const initialState: ArtifactsState = {
   search: "",
   selected: null,
   requestedRev: null,
+  linkNonce: 0,
   loadStartedAt: null,
   loaded: false,
   uploads: [],
@@ -128,6 +131,7 @@ const artifactsSlice = createSlice({
     artifactLinkOpened: (state, action: PayloadAction<ArtifactLink>) => {
       state.selected = action.payload.id;
       state.requestedRev = action.payload.rev;
+      state.linkNonce += 1;
     },
   },
   extraReducers: (builder) => {
