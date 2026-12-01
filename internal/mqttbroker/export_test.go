@@ -50,3 +50,13 @@ func (b *Broker) Track(t *testing.T, cn string) *Attempt {
 
 // Open reports whether the attempt's connection is still open.
 func (a *Attempt) Open() bool { return !a.Client.Closed() }
+
+// SetQueueSize sets the capacity of the queue of each later Subscribe.
+func (b *Broker) SetQueueSize(n int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.queueSize = n
+}
+
+// Workers is how many subscription goroutines are running.
+func (b *Broker) Workers() int { return int(b.workers.Load()) }

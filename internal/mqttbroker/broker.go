@@ -15,6 +15,7 @@ import (
 	"net"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	mqtt "github.com/mochi-mqtt/server/v2"
@@ -36,6 +37,9 @@ const (
 	maxClientWritesPending = 256
 	// maxSessionExpiry caps the session expiry a client may ask for.
 	maxSessionExpiry = 10 * 60
+	// subscriptionQueue is how many messages a subscription holds for its
+	// handler. On overflow the oldest message is dropped; see Subscribe.
+	subscriptionQueue = 1024
 	// takeOverWait bounds how long a new connection waits for the old one of
 	// the same environment to finish.
 	takeOverWait = 2 * time.Second
@@ -60,6 +64,11 @@ type Broker struct {
 	rules   envproto.Rules
 	live    map[*mqtt.Client]*session
 	nextSub int
+	subs    map[*subscription]struct{}
+	// queueSize is the capacity of a new subscription's queue.
+	queueSize int
+	// workers counts running subscription goroutines.
+	workers atomic.Int64
 }
 
 // session is one live connection: who it is and when it is gone.
@@ -75,7 +84,12 @@ type session struct {
 
 // New returns a broker that isn't started.
 func New(log *slog.Logger) *Broker {
-	return &Broker{log: log, live: map[*mqtt.Client]*session{}}
+	return &Broker{
+		log:       log,
+		live:      map[*mqtt.Client]*session{},
+		subs:      map[*subscription]struct{}{},
+		queueSize: subscriptionQueue,
+	}
 }
 
 // Start listens on addr with tlsConfig and serves until Close. It returns the
@@ -160,6 +174,16 @@ func (b *Broker) Publish(ctx context.Context, msg envproto.Message) error { //no
 
 // Subscribe subscribes the controller to filter, retained messages first.
 // The returned func unsubscribes.
+//
+// mochi calls a subscription handler on the publishing client's read
+// goroutine, so a slow fn would stall that client's reads until its keep-alive
+// expired. Messages therefore go to a queue of subscriptionQueue messages that
+// a goroutine of its own drains into fn, in the order they arrived. When the
+// queue is full the oldest message is dropped, because the newest state
+// (status, snapshot) supersedes it, and the drops are counted and logged: the
+// first one, then every 1000th. The goroutine ends on unsubscribe or Close;
+// messages still queued then are discarded, and a call of fn already running
+// is not waited for, so fn may itself unsubscribe.
 func (b *Broker) Subscribe(ctx context.Context, filter string, fn func(envproto.Message)) (func(), error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -171,12 +195,103 @@ func (b *Broker) Subscribe(ctx context.Context, filter string, fn func(envproto.
 	b.mu.Lock()
 	b.nextSub++
 	id := b.nextSub
+	sub := newSubscription(filter, b.queueSize, b.log)
+	b.subs[sub] = struct{}{}
 	b.mu.Unlock()
-	handler := func(_ *mqtt.Client, _ packets.Subscription, pk packets.Packet) { fn(messageOf(&pk)) }
+	b.workers.Add(1)
+	go func() {
+		defer b.workers.Add(-1)
+		sub.run(fn)
+	}()
+	handler := func(_ *mqtt.Client, _ packets.Subscription, pk packets.Packet) { sub.enqueue(messageOf(&pk)) }
 	if err := srv.Subscribe(filter, id, handler); err != nil {
+		b.release(sub)
 		return nil, fmt.Errorf("subscribe %s: %w", filter, err)
 	}
-	return func() { _ = srv.Unsubscribe(filter, id) }, nil
+	return func() {
+		_ = srv.Unsubscribe(filter, id)
+		b.release(sub)
+	}, nil
+}
+
+// release stops sub and forgets it.
+func (b *Broker) release(sub *subscription) {
+	sub.stop()
+	b.mu.Lock()
+	delete(b.subs, sub)
+	b.mu.Unlock()
+}
+
+// subscription is a bounded queue between mochi's delivery and a handler.
+type subscription struct {
+	filter  string
+	log     *slog.Logger
+	queue   chan envproto.Message
+	done    chan struct{}
+	dropped atomic.Uint64
+
+	mu      sync.Mutex // serializes enqueue and stop
+	stopped bool
+}
+
+func newSubscription(filter string, size int, log *slog.Logger) *subscription {
+	return &subscription{
+		filter: filter,
+		log:    log,
+		queue:  make(chan envproto.Message, max(size, 1)),
+		done:   make(chan struct{}),
+	}
+}
+
+// enqueue adds msg, dropping the oldest queued message when the queue is full.
+// It never blocks.
+func (s *subscription) enqueue(msg envproto.Message) { //nolint:gocritic // hugeParam: the envproto.Message value is the fixed API.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopped {
+		return
+	}
+	for {
+		select {
+		case s.queue <- msg:
+			return
+		default:
+		}
+		select {
+		case <-s.queue:
+			if n := s.dropped.Add(1); n == 1 || n%1000 == 0 {
+				s.log.Warn("subscription queue full, dropped the oldest message", "filter", s.filter, "dropped", n)
+			}
+		default:
+		}
+	}
+}
+
+// run calls fn for each queued message until stop.
+func (s *subscription) run(fn func(envproto.Message)) {
+	for {
+		select {
+		case <-s.done:
+			return
+		case msg := <-s.queue:
+			select {
+			case <-s.done:
+				return
+			default:
+			}
+			fn(msg)
+		}
+	}
+}
+
+// stop ends run and discards what is queued.
+func (s *subscription) stop() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.stopped {
+		s.stopped = true
+		close(s.done)
+	}
 }
 
 // Clients lists the connected peers, ClientID set.
@@ -218,7 +333,12 @@ func (b *Broker) Close() error {
 	b.started = false
 	b.srv, b.ctl = nil, nil
 	b.live = map[*mqtt.Client]*session{}
+	subs := b.subs
+	b.subs = map[*subscription]struct{}{}
 	b.mu.Unlock()
+	for sub := range subs {
+		sub.stop()
+	}
 	if srv == nil {
 		return nil
 	}
