@@ -10,6 +10,9 @@ import { useAppDispatch } from "../../store";
 import { messageKeys, sendMessage } from "./terminalsSlice";
 import styles from "./ReplyBox.module.css";
 
+/** The most refs one `ws wiki cite` call takes (constraints.md C11). */
+const maxWikiCiteRefs = 100;
+
 export interface ReplyBoxProps {
   readonly terminalKey: string;
   readonly disabled: boolean;
@@ -33,7 +36,7 @@ export const ReplyBox = ({ terminalKey, disabled, citeWorkspaceId = null }: Repl
       return;
     }
     const refs = citationsIn(message);
-    const wikiRefs = [...new Set(wikiRefsIn(message).filter((ref) => ref.kind === "reference").map((ref) => ref.text))];
+    const wikiRefs = [...new Set(wikiRefsIn(message).filter((ref) => ref.kind === "reference").map((ref) => ref.text))].slice(0, maxWikiCiteRefs);
     void dispatch(sendMessage({ key: terminalKey, text: messageKeys(appendHint(message)) })).then((result) => {
       const sent = sendMessage.fulfilled.match(result) && result.payload;
       if (citeWorkspaceId === null || !sent) {

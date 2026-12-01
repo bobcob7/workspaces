@@ -12,6 +12,11 @@ describe("splitWikiHint", () => {
     expect(splitWikiHint("read @wiki:local/notes")).toEqual({ body: "read @wiki:local/notes", refs: null });
   });
 
+  it("leaves a message that is only the hint paragraph in the body", () => {
+    const only = hint.trim();
+    expect(splitWikiHint(only)).toEqual({ body: only, refs: null });
+  });
+
   it("leaves a paragraph that only mentions the marker in the body", () => {
     const text = `the marker is ${wikiHintMarker}\n\nand more`;
     expect(splitWikiHint(text)).toEqual({ body: text, refs: null });
