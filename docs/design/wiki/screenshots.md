@@ -1,6 +1,6 @@
-# Wiki: desktop screenshots and layout checks (after state, second pass)
+# Wiki: desktop screenshots and layout checks (after state, third pass)
 
-Taken with Playwright 1.65.1 (chromium-headless-shell) against Vite (port 1431, because 1420 was held by another workspace), on commit a101a3c, using the committed mock `desktop/test/tauri-mock.js`. Desktop is 1280x800, phone is 390x844. Files are in `img/` as `wiki-<view>-<desktop|phone>.png`. No product code or committed mock was changed. No unhandled `invoke` command was logged.
+Taken with Playwright 1.65.1 (chromium-headless-shell) against Vite (port 1431), Node 24.12.0, on commit d38a3a9, using the committed mock `desktop/test/tauri-mock.js`. Desktop is 1280x800, phone is 390x844. Files are in `img/` as `wiki-<view>-<desktop|phone>.png`. No product code or committed mock was changed. No unhandled `invoke` command was logged.
 
 Two views needed in-browser patches of the mock's handlers (done in the test script, not committed): `wiki_show` was patched to return two conversations (the committed mock returns `conversations: []`), and `wiki_scopes`/`wiki_list` were patched to report global as `unreachable` with a warning (the committed mock only has `stale`). The conflict dialog uses the mock's own `window.__wikiMock.conflictNext()`; move and delete dialogs need no mock support.
 
@@ -23,35 +23,38 @@ Two views needed in-browser patches of the mock's handlers (done in the test scr
 | Project tagging (tag, then the "Wiki project" dialog) | `wiki-project-tag-*`, `wiki-project-tag-edit-*` |
 | Conversation links (pages read/cited strip) | `wiki-conversation-links-*`, `wiki-conversation-links-expanded-phone` |
 
-Everything asked for was captured. Limits: the conversations panel and the unreachable state rely on the in-browser patches above because the committed mock lacks them.
+All shots were retaken (same names, overwritten). Everything asked for was captured. Limits: the conversations panel and the unreachable state rely on the in-browser patches above because the committed mock lacks them.
 
-## Fixed since first pass
+## Findings: all first- and second-pass items, third pass (commit d38a3a9)
 
-| # | First-pass finding | Now |
-| --- | --- | --- |
-| 1 | Phone: Search, Graph, Check, New page did nothing visible | **Fixed for opening.** On the list pane all four buttons are visible, and each now switches to the detail pane (phone shots of graph, check, search and new page show those views, not the tree). **Still present:** once a view is open, the top bar shows only Back, so the four actions are not reachable from the detail pane (only the page's own Graph action is visible there); the user must go Back to switch views. |
-| 2 | Mermaid scaled to full column width (358x885 at 390px, 876x2165 at 1280px) | **Fixed.** The img is now 112x278 at both widths, inside a frame with `overflow-x: auto` (358 wide at 390px, 876 at 1280px). No page overflow. Minor: the 61x150 natural SVG is still upscaled about 1.8x. |
-| 3 | Graph too small on phone (labels about 6px, nodes 7px high) | **Size fixed, layout still wrong.** The SVG now renders at 800x600 inside a scroller (`overflow: auto`, 356x600 at phone; `scrollWidth` 800 > 356), labels are 11px and node targets are 40px high (widths 59-110). **Still present:** nodes are placed on the viewBox edge with no padding, so at the initial scroll position 10 of 10 nodes at phone (7 of 10 at desktop: Architecture, Data flow, Release, Hosts, Ideas, Glossary, Go testing) cross the container edge and are cut in half (`wiki-graph-desktop.png`, `wiki-graph-phone.png`). Phone panning works, but the first view shows only a corner. |
-| 4 | Tree toggle 22x40 and folder 28x40 below 40px wide | **Fixed.** At 390px: toggle 40x40, folder `inventory` 71x40, page rows 313-343x40. No tree offenders in the audit. (Desktop rows are 28px high, which is not subject to the phone rule.) |
-| 5 | Editor preview showed `[[runbooks/rollback]]` as literal text | **Fixed.** `wiki-editor-preview-phone.png` shows "Rollback" as a link, matching the page view. |
-| 6 | Check/Backlinks link rows ragged; search snippets show raw Markdown | **Still present.** Check at 390px: the page-name button left edges are at about x=21 (Architecture, Rollback, Runbooks, Glossary), 24 (Release, Hosts), 30-32 (Hosts, Ideas); Backlinks: Runbooks and Rollback start at 37, Hosts at 46. Snippets still show fragments such as `deploy]].`, `[Go testing](wiki:global/go/testing)` and `flowchart TD Build -->`. |
-| 7 | Desktop: tag pills larger than scope chip | **Still present.** Scope chip 81x24, tag pill 44x30 at 1280px (40 high both at 390px). The page's last backlink row (Hosts) draws over the status bar text ("Open Stats") at 1280x800: backlinks bottom y=812 vs status bar top y=772. |
-| 8 | `pageerror` `unregisterListener` on load | **Still present** (not wiki-specific): `Cannot read properties of undefined (reading 'unregisterListener')`, 3 times per desktop session and 3 per phone session. No visible effect. |
+Measured with `getBoundingClientRect` / `getComputedStyle` in the browser.
+
+| # | Finding (pass) | Status now | Measured |
+| --- | --- | --- | --- |
+| 1 | Phone: Search/Graph/Check/New page did nothing visible (1st); once open, top bar showed only Back so views were unreachable from the detail pane (2nd) | **Fixed** | Phone detail pane shows the "New page / Search / Graph / Check" switcher under Back (`wiki-graph-phone`, `wiki-search-phone`, `wiki-check-phone`) |
+| 2 | Mermaid scaled to full width (358x885 at 390, 876x2165 at 1280) | **Fixed** | img 112x278 at both widths; frame `overflow-x:auto`, 358 wide at 390 and 876 at 1280; page `scrollWidth` 390 |
+| 3 | Graph too small on phone (labels 6px, nodes 7px) (1st); nodes on the viewBox edge, 10 of 10 cut in half (2nd) | **Fixed** | SVG 800x600 in a 358x602 scroller (`scrollW` 800); nodes 59-109 x 40; straddling the container edge 0 of 10 at phone and desktop; at phone's first scroll position 4 of 10 are visible and 6 fully outside (reachable by panning); desktop 0 outside |
+| 4 | Tree toggle 22x40, folder 28x40 | **Fixed** | Phone: toggle 40x40, folder `inventory` 71x40, page rows 313x40 |
+| 5 | Editor preview showed `[[runbooks/rollback]]` literally | **Fixed** | Preview shows "Rollback" as a link |
+| 6a | Search snippets showed raw Markdown (`deploy]].`, `[Go testing](wiki:...)`, `flowchart TD Build -->`) | **Fixed** | 0 of 4 result snippets contain `]]`, `](`, `-->`, `[[`, a leading `#` or a code fence |
+| 6b | Check/Backlinks link rows ragged | **Partly fixed** | Button boxes share one left edge (Check 16px phone, 388 desktop; Backlinks 32 / 404). The label inside is still centred in a minimum-width button: Backlinks text starts at 37, 37, 46 (phone) and 409, 409, 418 (desktop), so "Hosts" is 9px right of the others. Check text starts at 21-23, but Hosts 30 and Ideas 31 (phone); 393-395, but Hosts 402 and Ideas 403 (desktop). Spread was about 25px in pass 2, now 9-10px |
+| 7a | Desktop: backlinks drew over the status bar | **Fixed** | Last backlink bottom y=756, status bar top y=772 at 1280x800 |
+| 7b | Desktop: tag pills larger than the scope chip | **Partly fixed** | Heights equal: scope chip 81x24, tag pill 44x24 at 1280; 81x40 and 44x40 at 390. Font still differs: tag pill 16px, scope chip and path 12px |
+| 8 | `pageerror` `unregisterListener` on load | **Not fixed** (not wiki code) | `Cannot read properties of undefined (reading 'unregisterListener')`, once per page load; no visible effect |
+| 9 | Inline wikilink tap target (found in pass 2) | **Not fixed** | `a[Rollback]` 61x17 in the page body, Backlinks/Conversations/dialog shots and the editor preview |
 
 ## Checks at 390px
 
-Method: `getBoundingClientRect` and `getComputedStyle` in the real browser for every visible button, link, tab, input, select, textarea, summary and graph node, in every phone shot.
+Method: `getBoundingClientRect` and `getComputedStyle` in the real browser for every visible button, link, tab, input, select, textarea and summary in every phone shot; graph nodes measured against their scroller.
 
-- No horizontal scroll: PASS on every one of the 23 phone views (`documentElement.scrollWidth` is 390 in all).
-- No clipped or overlapping inputs: PASS (no inputs overlap, none outside the viewport, none with content wider than the box) in every phone view, including the dialogs.
-- Tap targets (>= 40px high and wide), wiki views. Offenders:
-  - Inline wikilink `a[Rollback]` in the page body (and Backlinks, Conversations, Move/Delete dialog shots and the editor preview): 61x17 (inline text link, height 17).
-  - `input.MuiSelect-nativeInput` 358x21 in New page and Search: this is MUI's hidden input behind the Scope and Sort selects, not a tap target; the visible selects pass.
-  - Everything else passes: tree toggle/folder/page rows, scope chips (40 high), top-bar actions, Edit/Preview tabs, page actions, graph nodes (40 high), zoom buttons, search chips and Sort, check links, dialog buttons, the Project name input.
-- Conversation and project views (not wiki code, same shots): inline artifact links 15-18px high (widths 60-173), the tool-output `summary` row 370x24, the Message `textarea` 292x23 (its field is taller). The wiki chips and "Edit project" pass.
-- Mermaid: the `img` is inside a frame with `overflow-x: auto` (358 wide at 390px) and does not overflow the page.
-- Graph at phone width: scrolls inside its own container (see finding 3); labels 11px; node edge clipping remains.
-- Conversations panel at phone: "Open" buttons pass; the entry for a removed workspace shows a disabled "Open".
+- No horizontal scroll: PASS on all 23 phone views (`documentElement.scrollWidth` 390 in all).
+- No clipped or overlapping inputs: PASS in every phone view, including the dialogs.
+- Tap targets (>= 40px high and wide), wiki views. Only offender: inline wikilink `a[Rollback]` 61x17 (finding 9). `input.MuiSelect-nativeInput` (358x21, Scope/Sort selects) is MUI's hidden input, not a tap target; the visible selects pass. Everything else passes: tree toggle/folder/page rows, scope chips (40 high), view buttons, Edit/Preview tabs, page actions, graph nodes (40 high), zoom buttons, search chips and Sort, check links, dialog buttons, the Project name input.
+- Conversation and project views (not wiki code, same shots): inline artifact links 15-18px high (widths 60-173), the tool-output `summary` row 370x24, the Message `textarea` 292x23.
+- Mermaid: img 112x278 inside a frame with `overflow-x: auto` (358 wide at 390px); does not overflow the page.
+- Graph at phone width: scrolls inside its own container; labels 11px; no node straddles the edge.
+- Conversations panel at phone: "Open" buttons pass; the removed workspace's "Open" is disabled.
+- `wiki-conversation-links-expanded-phone` shows the wiki page opened by tapping a chip in the strip (the mock has only two pages, so there is no "+N more" to expand).
 
 ## Reproduce
 
@@ -59,4 +62,4 @@ Method: `getBoundingClientRect` and `getComputedStyle` in the real browser for e
 cd desktop && npm ci && npx vite --port 1431 --strictPort
 # playwright 1.65.1 outside the repo; page.addInitScript({ path: "desktop/test/tauri-mock.js" })
 ```
-No tests were added in this pass (screenshots only), so there is nothing to mutate.
+No tests were added in this pass (screenshots only), so there is nothing to mutate. No unhandled `invoke` command was logged.
