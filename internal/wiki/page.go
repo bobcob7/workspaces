@@ -49,6 +49,6 @@ func (p *Page) Summary() Summary {
 }
 
 // Ref is the reference to the page in the "@wiki:<scope>/<path>" form.
-func (s *Summary) Ref() string {
+func (s Summary) Ref() string { //nolint:gocritic // hugeParam: design fixes a value receiver so p.Summary().Ref() compiles.
 	return refPrefix + s.Scope.String() + "/" + s.Path
 }

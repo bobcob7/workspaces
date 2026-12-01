@@ -99,6 +99,40 @@ func TestParse(t *testing.T) {
 			assert.ErrorIs(t, err, ErrInvalid, front)
 		}
 	})
+	t.Run("refuses a custom tag even on a value that would otherwise be valid", func(t *testing.T) {
+		_, err := parseTestPage(t, withFrontMatter("tags: !custom [ops]\n"))
+		assert.ErrorIs(t, err, ErrInvalid)
+	})
+	t.Run("refuses tags that are not tag names", func(t *testing.T) {
+		for _, front := range []string{"tags: [\"Bad Tag\"]\n", "tags: [\"-x\"]\n"} {
+			_, err := parseTestPage(t, withFrontMatter(front))
+			assert.ErrorIs(t, err, ErrInvalid, front)
+		}
+	})
+	t.Run("refuses aliases that are not page paths", func(t *testing.T) {
+		_, err := parseTestPage(t, withFrontMatter("aliases: [\"../x\"]\n"))
+		assert.ErrorIs(t, err, ErrInvalid)
+	})
+	t.Run("takes the first level-one heading as title, not a level-two one", func(t *testing.T) {
+		page, err := parseTestPage(t, []byte("## sub\n# Real\n"))
+		require.NoError(t, err)
+		assert.Equal(t, "Real", page.Title)
+	})
+	t.Run("does not take a level-two heading as title", func(t *testing.T) {
+		page, err := parseTestPage(t, []byte("## x\n"))
+		require.NoError(t, err)
+		assert.Equal(t, "deploy", page.Title)
+	})
+	t.Run("refuses a file that is not UTF-8 text without NUL", func(t *testing.T) {
+		for _, data := range []string{"hi\x00there", "hi\xfftxt"} {
+			_, err := parseTestPage(t, []byte(data))
+			assert.ErrorIs(t, err, ErrInvalid, data)
+		}
+	})
+	t.Run("accepts multi-byte UTF-8 text", func(t *testing.T) {
+		_, err := parseTestPage(t, []byte("héllo ✓\n"))
+		assert.NoError(t, err)
+	})
 	t.Run("refuses front matter that is not closed", func(t *testing.T) {
 		_, err := parseTestPage(t, []byte("---\nid: wp-3f9a0c1d2e4b\n"))
 		assert.ErrorIs(t, err, ErrInvalid)
@@ -217,6 +251,19 @@ func TestRender(t *testing.T) {
 		got, err := Parse(testScope(), "notes/a", Render(page), testModTime())
 		require.NoError(t, err)
 		assert.Equal(t, page.Extra, got.Extra)
+	})
+	t.Run("writes timestamps in UTC whatever zone they were set in", func(t *testing.T) {
+		zone := time.FixedZone("UTC+2", 2*60*60)
+		page := &Page{
+			ID:        "wp-3f9a0c1d2e4b",
+			Title:     "Deploy runbook",
+			CreatedAt: time.Date(2026, 11, 30, 14, 0, 0, 0, zone),
+			UpdatedAt: time.Date(2026, 11, 30, 14, 0, 0, 0, zone),
+			Body:      "# Deploy runbook\n",
+		}
+		got := string(Render(page))
+		assert.Contains(t, got, "created_at: 2026-11-30T12:00:00Z\n")
+		assert.Contains(t, got, "updated_at: 2026-11-30T12:00:00Z\n")
 	})
 	t.Run("panics on an extra value of another type", func(t *testing.T) {
 		page := &Page{Extra: map[string]any{"n": 1}}

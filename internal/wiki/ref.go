@@ -18,7 +18,6 @@ var (
 	refPattern         = regexp.MustCompile(`@wiki:((?:wp-[0-9a-f]{12})|(?:local|global|project:[a-z0-9][a-z0-9-]{0,62}|repo:[a-z0-9.-]+(?::[0-9]{1,5})?/[A-Za-z0-9._-]{1,100}/[A-Za-z0-9._-]{1,100})/[a-z0-9][a-z0-9._/-]{0,199})(?:#([A-Za-z0-9._-]{1,128}))?`)
 	fragmentPattern    = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 	htmlCommentPattern = regexp.MustCompile(`(?s)<!--.*?-->`)
-	inlineCodePattern  = regexp.MustCompile("`[^`\n]*`")
 )
 
 // Ref is a reference to a page: a Scope and Path, or an ID, with an optional
@@ -86,7 +85,7 @@ func FindRefs(text string) []Ref {
 	seen := map[string]bool{}
 	var refs []Ref
 	for _, match := range refPattern.FindAllString(stripCode(text), -1) {
-		ref, err := ParseRef(strings.TrimRight(match, "."))
+		ref, err := ParseRef(strings.TrimRight(match, ".,)/"))
 		if err != nil || seen[ref.String()] {
 			continue
 		}
@@ -136,22 +135,105 @@ func AppendHint(prompt string) (string, []Ref) {
 func stripCode(text string) string {
 	text = blankFences(text)
 	text = htmlCommentPattern.ReplaceAllStringFunc(text, blankBytes)
-	return inlineCodePattern.ReplaceAllStringFunc(text, blankBytes)
+	return blankInlineCode(text)
 }
 
+// fence is an open fenced code block: its marker character and run length.
+type fence struct {
+	char   byte
+	length int
+}
+
+// blankFences blanks each fenced block, its fence lines included. A block opens
+// with three or more backticks or tildes and closes at a line of the same
+// character, at least as long, or at the end of the text.
 func blankFences(text string) string {
 	lines := strings.SplitAfter(text, "\n")
-	inFence := false
+	var open fence
 	for i, line := range lines {
-		opens := strings.HasPrefix(strings.TrimLeft(line, " "), "```")
-		if opens {
-			inFence = !inFence
-		}
-		if opens || inFence {
+		switch {
+		case open.length == 0:
+			if f, ok := openingFence(line); ok {
+				open = f
+				lines[i] = blankBytes(line)
+			}
+		case closesFence(line, open):
+			lines[i] = blankBytes(line)
+			open = fence{}
+		default:
 			lines[i] = blankBytes(line)
 		}
 	}
 	return strings.Join(lines, "")
+}
+
+func openingFence(line string) (fence, bool) {
+	body := strings.TrimLeft(line, " ")
+	if body == "" || (body[0] != '`' && body[0] != '~') {
+		return fence{}, false
+	}
+	char := body[0]
+	length := runLength(body, char)
+	info := body[length:]
+	if length < 3 || (char == '`' && strings.ContainsRune(info, '`')) {
+		return fence{}, false
+	}
+	return fence{char: char, length: length}, true
+}
+
+func closesFence(line string, open fence) bool {
+	body := strings.TrimLeft(line, " ")
+	length := runLength(body, open.char)
+	return length >= open.length && strings.TrimSpace(body[length:]) == ""
+}
+
+// blankInlineCode blanks each code span: a backtick run, its content and the
+// next run of the same length. A run with no match is literal text.
+func blankInlineCode(text string) string {
+	var out strings.Builder
+	for i := 0; i < len(text); {
+		if text[i] != '`' {
+			out.WriteByte(text[i])
+			i++
+			continue
+		}
+		n := runLength(text[i:], '`')
+		end := closingRun(text, i+n, n)
+		if end < 0 {
+			out.WriteString(text[i : i+n])
+			i += n
+			continue
+		}
+		out.WriteString(blankBytes(text[i:end]))
+		i = end
+	}
+	return out.String()
+}
+
+// closingRun is the index just past the first run of exactly n backticks at or
+// after from, or -1 when there is none.
+func closingRun(text string, from, n int) int {
+	for i := from; i < len(text); {
+		if text[i] != '`' {
+			i++
+			continue
+		}
+		length := runLength(text[i:], '`')
+		if length == n {
+			return i + length
+		}
+		i += length
+	}
+	return -1
+}
+
+// runLength is the number of leading bytes of s equal to char.
+func runLength(s string, char byte) int {
+	n := 0
+	for n < len(s) && s[n] == char {
+		n++
+	}
+	return n
 }
 
 func blankBytes(s string) string {

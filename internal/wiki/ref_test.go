@@ -86,8 +86,50 @@ func TestFindRefs(t *testing.T) {
 		require.Len(t, refs, 1)
 		assert.Equal(t, "@wiki:local/a", refs[0].String())
 	})
+	t.Run("drops a trailing slash, comma and parenthesis from a path", func(t *testing.T) {
+		refs := FindRefs("see @wiki:local/a/ now and @wiki:local/b, or (@wiki:local/c)")
+		require.Len(t, refs, 3)
+		assert.Equal(t, "@wiki:local/a", refs[0].String())
+		assert.Equal(t, "@wiki:local/b", refs[1].String())
+		assert.Equal(t, "@wiki:local/c", refs[2].String())
+	})
 	t.Run("drops a reference whose path is invalid", func(t *testing.T) {
-		assert.Empty(t, FindRefs("@wiki:local/a/"))
+		assert.Empty(t, FindRefs("@wiki:local/../x"))
+	})
+	t.Run("ignores references in tilde fences", func(t *testing.T) {
+		assert.Empty(t, FindRefs("~~~\n@wiki:local/a\n~~~\n"))
+	})
+	t.Run("ignores references in a fence closed only by a longer fence of the same character", func(t *testing.T) {
+		assert.Empty(t, FindRefs("````\n```\n@wiki:local/a\n```\n````\n"))
+	})
+	t.Run("does not close a fence with a different character or a shorter run", func(t *testing.T) {
+		assert.Empty(t, FindRefs("````\n~~~\n```\n@wiki:local/a\n````\n"))
+	})
+	t.Run("closes a fence with a longer fence of the same character", func(t *testing.T) {
+		refs := FindRefs("```\n@wiki:local/a\n````\n@wiki:local/b")
+		require.Len(t, refs, 1)
+		assert.Equal(t, "@wiki:local/b", refs[0].String())
+	})
+	t.Run("does not open a fence with fewer than three backticks", func(t *testing.T) {
+		refs := FindRefs("``\n@wiki:local/a")
+		require.Len(t, refs, 1)
+		assert.Equal(t, "@wiki:local/a", refs[0].String())
+	})
+	t.Run("ignores references to the end of the text in an unclosed fence", func(t *testing.T) {
+		assert.Empty(t, FindRefs("```\n@wiki:local/a\n@wiki:local/b"))
+	})
+	t.Run("finds a reference after a closed fence", func(t *testing.T) {
+		refs := FindRefs("```\nx\n```\n@wiki:local/a")
+		require.Len(t, refs, 1)
+		assert.Equal(t, "@wiki:local/a", refs[0].String())
+	})
+	t.Run("matches a code span by its backtick run length", func(t *testing.T) {
+		assert.Empty(t, FindRefs("``a ` @wiki:local/a ``"))
+	})
+	t.Run("treats a backtick run with no matching run as literal text", func(t *testing.T) {
+		refs := FindRefs("a `` @wiki:local/a ` b")
+		require.Len(t, refs, 1)
+		assert.Equal(t, "@wiki:local/a", refs[0].String())
 	})
 }
 

@@ -28,6 +28,9 @@ func Parse(scope Scope, path string, data []byte, modTime time.Time) (*Page, err
 	if len(data) > MaxPageBytes {
 		return nil, fmt.Errorf("page %s is over %d bytes: %w", path, MaxPageBytes, ErrInvalid)
 	}
+	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+		return nil, fmt.Errorf("page %s is not UTF-8 text without NUL: %w", path, ErrInvalid)
+	}
 	if err := ValidPath(path); err != nil {
 		return nil, fmt.Errorf("page %s: %w", path, err)
 	}

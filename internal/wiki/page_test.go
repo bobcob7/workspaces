@@ -62,6 +62,9 @@ func TestSummary_Ref(t *testing.T) {
 		summary := testPage().Summary()
 		assert.Equal(t, "@wiki:project:infra/runbooks/deploy", summary.Ref())
 	})
+	t.Run("works on the value a Summary call returns", func(t *testing.T) {
+		assert.Equal(t, "@wiki:project:infra/runbooks/deploy", testPage().Summary().Ref())
+	})
 	t.Run("uses the scope name for a repo", func(t *testing.T) {
 		summary := Summary{Scope: Scope{Kind: KindRepo, Name: "github.com/o/n"}, Path: "docs-page"}
 		assert.Equal(t, "@wiki:repo:github.com/o/n/docs-page", summary.Ref())
