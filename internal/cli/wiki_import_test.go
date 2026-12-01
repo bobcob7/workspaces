@@ -1,12 +1,16 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/bobcob7/workspaces/internal/wiki/outline"
 )
 
 // writeImportExport writes files, name to body, under a new export directory and returns it.
@@ -27,6 +31,23 @@ func outlineExportFiles() map[string]string {
 		"Handbook/Procedures/Git workflow.md": "# Git workflow\n\nSee [Testing](/doc/testing-AbCdEf1234).\n",
 		"Handbook/Procedures/Testing.md":      "Testing body.\n",
 	}
+}
+
+// tooManyMapEntries is one past the outline package's entry limit for --map.
+const tooManyMapEntries = 100001
+
+// mapEntriesJSON is a --map document with n documents, each with its own urlId.
+func mapEntriesJSON(n int) []byte {
+	var b strings.Builder
+	b.WriteString("[")
+	for i := range n {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		fmt.Fprintf(&b, `{"id":"doc-%d","urlId":"u%d","title":"Doc %d"}`, i, i, i)
+	}
+	b.WriteString("]")
+	return []byte(b.String())
 }
 
 // importOutlineArgs are the import-outline arguments for the export at dir.
@@ -105,6 +126,25 @@ func TestApp_machineWikiImportOutline(t *testing.T) {
 		export := writeImportExport(t, outlineExportFiles())
 		mapFile := filepath.Join(t.TempDir(), "documents.json")
 		require.NoError(t, os.WriteFile(mapFile, []byte("{"), 0o644))
+		assert.Equal(t, exitUsage, runMachine(t, e, append([]string{"machine", "wiki"}, importOutlineArgs(export, "--scope", "local", "--map", mapFile)...)...))
+		assert.Equal(t, string(codeUsage), errorCodeOf(t, e.stderr))
+	})
+	t.Run("a --map one byte over MaxMapBytes is a usage error, exit 2", func(t *testing.T) {
+		e, dir := newWikiAgentApp(t)
+		seedWiki(t, e, dir)
+		export := writeImportExport(t, outlineExportFiles())
+		mapFile := filepath.Join(t.TempDir(), "documents.json")
+		data := "[" + strings.Repeat(" ", outline.MaxMapBytes-1) + "]"
+		require.NoError(t, os.WriteFile(mapFile, []byte(data), 0o644))
+		assert.Equal(t, exitUsage, runMachine(t, e, append([]string{"machine", "wiki"}, importOutlineArgs(export, "--scope", "local", "--map", mapFile)...)...))
+		assert.Equal(t, string(codeUsage), errorCodeOf(t, e.stderr))
+	})
+	t.Run("a --map with one entry more than the outline limit is a usage error, exit 2", func(t *testing.T) {
+		e, dir := newWikiAgentApp(t)
+		seedWiki(t, e, dir)
+		export := writeImportExport(t, outlineExportFiles())
+		mapFile := filepath.Join(t.TempDir(), "documents.json")
+		require.NoError(t, os.WriteFile(mapFile, mapEntriesJSON(tooManyMapEntries), 0o644))
 		assert.Equal(t, exitUsage, runMachine(t, e, append([]string{"machine", "wiki"}, importOutlineArgs(export, "--scope", "local", "--map", mapFile)...)...))
 		assert.Equal(t, string(codeUsage), errorCodeOf(t, e.stderr))
 	})
