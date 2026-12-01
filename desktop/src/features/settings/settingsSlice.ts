@@ -67,7 +67,9 @@ export interface SettingsState {
   /** The error under each config.toml control whose last change failed, by key. */
   readonly configErrors: Readonly<Record<string, string>>;
   readonly resolve: ResolveState;
+  /** The matches of `searchQuery`, the latest search asked for; a response for any other query is ignored. */
   readonly searchMatches: readonly SearchMatch[];
+  readonly searchQuery: string;
   readonly environment: Environment | null;
   readonly environmentError: AppError | null;
 }
@@ -91,6 +93,7 @@ const initialState: SettingsState = {
   configErrors: {},
   resolve: { spec: "", resolution: null, error: null, pending: false },
   searchMatches: [],
+  searchQuery: "",
   environment: null,
   environmentError: null,
 };
@@ -442,6 +445,11 @@ const settingsSlice = createSlice({
     groupChosen: (state, action: PayloadAction<SettingsGroup>) => {
       state.group = action.payload;
     },
+    /** Drops the matches and the query they belong to, so a response still in flight is ignored. */
+    searchCleared: (state) => {
+      state.searchMatches = [];
+      state.searchQuery = "";
+    },
   },
   extraReducers: (builder) => {
     builder
@@ -552,14 +560,21 @@ const settingsSlice = createSlice({
           state.resolve = { spec: action.meta.arg, resolution: null, error, pending: false };
         }
       })
-      .addCase(searchSpecs.fulfilled, (state, action): SettingsState => ({
-        ...state,
-        searchMatches: action.payload,
-      }))
-      .addCase(searchSpecs.rejected, (state): SettingsState => ({
-        ...state,
-        searchMatches: [],
-      }))
+      .addCase(searchSpecs.pending, (state, action) => {
+        state.searchQuery = action.meta.arg;
+      })
+      .addCase(searchSpecs.fulfilled, (state, action): SettingsState => {
+        if (action.meta.arg !== state.searchQuery) {
+          return state;
+        }
+        return { ...state, searchMatches: action.payload };
+      })
+      .addCase(searchSpecs.rejected, (state, action): SettingsState => {
+        if (action.meta.arg !== state.searchQuery) {
+          return state;
+        }
+        return { ...state, searchMatches: [] };
+      })
       .addCase(fetchEnvironment.fulfilled, (state, action) => {
         state.environment = action.payload;
         state.environmentError = null;
@@ -576,5 +591,5 @@ const settingsSlice = createSlice({
   },
 });
 
-export const { groupChosen } = settingsSlice.actions;
+export const { groupChosen, searchCleared } = settingsSlice.actions;
 export const settingsReducer = settingsSlice.reducer;

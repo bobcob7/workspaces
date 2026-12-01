@@ -9,6 +9,8 @@ export type ArtifactFilter = "all" | "image" | "markdown" | "text";
 export interface ArtifactsState {
   items: ArtifactSummary[];
   readonly loading: boolean;
+  /** A load was asked for while another was in flight: the next one starts when that one ends. */
+  readonly refreshQueued: boolean;
   readonly error: AppError | null;
   warnings: string[];
   readonly filter: ArtifactFilter;
@@ -31,6 +33,7 @@ export interface ArtifactLink {
 const initialState: ArtifactsState = {
   items: [],
   loading: false,
+  refreshQueued: false,
   error: null,
   warnings: [],
   filter: "all",
@@ -50,14 +53,20 @@ const settledUploads = (uploads: ArtifactsState["uploads"], names: readonly stri
 
 export const loadArtifacts = createAppThunk<readonly ArtifactSummary[], void>(
   "artifacts/load",
-  async (_, { extra, rejectWithValue }) => {
+  async (_, { extra, getState, dispatch, rejectWithValue }) => {
     try {
-      return await extra.api.artifactList(null, null);
+      let items = await extra.api.artifactList(null, null);
+      // A change made while this load ran may be missing from it: load once more.
+      while (getState().artifacts.refreshQueued) {
+        dispatch(refreshStarted());
+        items = await extra.api.artifactList(null, null);
+      }
+      return items;
     } catch (err: unknown) {
       return rejectWithValue(toAppError(err));
     }
   },
-  { condition: (_, { getState }) => !getState().artifacts.loading },
+  { condition: (_, { getState }) => !getState().artifacts.loading, dispatchConditionRejection: true },
 );
 
 /** Uploads files, then loads the list again, even when a file fails. Resolves to the artifacts made, which stay when a later file fails. */
@@ -98,6 +107,10 @@ const artifactsSlice = createSlice({
   name: "artifacts",
   initialState,
   reducers: {
+    /** The queued load is starting. */
+    refreshStarted: (state) => {
+      state.refreshQueued = false;
+    },
     artifactFilterChosen: (state, action: PayloadAction<ArtifactFilter>) => {
       state.filter = action.payload;
     },
@@ -118,6 +131,7 @@ const artifactsSlice = createSlice({
     builder
       .addCase(loadArtifacts.pending, (state) => {
         state.loading = true;
+        state.refreshQueued = false;
         state.error = null;
       })
       .addCase(loadArtifacts.fulfilled, (state, action) => {
@@ -126,6 +140,10 @@ const artifactsSlice = createSlice({
         state.items = [...action.payload];
       })
       .addCase(loadArtifacts.rejected, (state, action) => {
+        if (action.meta.condition === true) {
+          state.refreshQueued = true;
+          return;
+        }
         state.loading = false;
         state.error = action.payload ?? null;
       })
@@ -146,5 +164,5 @@ const artifactsSlice = createSlice({
   },
 });
 
-export const { artifactFilterChosen, artifactSearchChanged, artifactSelected, artifactLinkOpened } = artifactsSlice.actions;
+export const { artifactFilterChosen, artifactSearchChanged, artifactSelected, artifactLinkOpened, refreshStarted } = artifactsSlice.actions;
 export const artifactsReducer = artifactsSlice.reducer;

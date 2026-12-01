@@ -79,11 +79,19 @@ describe("agentsReducer", () => {
 });
 
 describe("thunks", () => {
-  it("does not fetch while a fetch is in flight", async () => {
-    const api = fakeApi();
-    const store = testStore({ api });
+  it("does not run two fetches at once", async () => {
+    let running = 0;
+    let most = 0;
+    const listEntries = vi.fn(async () => {
+      running += 1;
+      most = Math.max(most, running);
+      await Promise.resolve();
+      running -= 1;
+      return { entries: [], warnings: [] };
+    });
+    const store = testStore({ api: fakeApi({ listEntries }) });
     await Promise.all([store.dispatch(fetchEntries()), store.dispatch(fetchEntries())]);
-    expect(api.listEntries).toHaveBeenCalledTimes(1);
+    expect(most).toBe(1);
   });
 
   it("selects the new workspace after creating an agent", async () => {
@@ -326,3 +334,49 @@ describe("tree state", () => {
     expect(without.expanded).toEqual({});
   });
 });
+
+describe("fetchEntries while a fetch is in flight", () => {
+  const listing = (...keys: string[]): { entries: Entry[]; warnings: string[] } => ({
+    entries: keys.map((key) => entry({ key, name: key })),
+    warnings: [],
+  });
+
+  it("fetches again once the one in flight is done, so a change made meanwhile shows", async () => {
+    let release: (value: ReturnType<typeof listing>) => void = () => undefined;
+    const listEntries = vi
+      .fn<() => Promise<ReturnType<typeof listing>>>()
+      .mockImplementationOnce(() => new Promise((resolve) => (release = resolve)))
+      .mockResolvedValue(listing("after"));
+    const store = testStore({ api: fakeApi({ listEntries }) });
+    const poll = store.dispatch(fetchEntries());
+    await store.dispatch(fetchEntries());
+    release(listing("before"));
+    await poll;
+    expect(listEntries).toHaveBeenCalledTimes(2);
+    expect(store.getState().agents.entries.map((e) => e.key)).toEqual(["after"]);
+    expect(store.getState().agents.loading).toBe(false);
+  });
+
+  it("queues one follow-up however many fetches were skipped", async () => {
+    let release: (value: ReturnType<typeof listing>) => void = () => undefined;
+    const listEntries = vi
+      .fn<() => Promise<ReturnType<typeof listing>>>()
+      .mockImplementationOnce(() => new Promise((resolve) => (release = resolve)))
+      .mockResolvedValue(listing("after"));
+    const store = testStore({ api: fakeApi({ listEntries }) });
+    const poll = store.dispatch(fetchEntries());
+    await store.dispatch(fetchEntries());
+    await store.dispatch(fetchEntries());
+    release(listing("before"));
+    await poll;
+    expect(listEntries).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not fetch again when nothing was skipped", async () => {
+    const listEntries = vi.fn(async () => listing("a"));
+    const store = testStore({ api: fakeApi({ listEntries }) });
+    await store.dispatch(fetchEntries());
+    expect(listEntries).toHaveBeenCalledTimes(1);
+  });
+});
+
