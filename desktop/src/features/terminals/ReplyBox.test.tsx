@@ -35,7 +35,34 @@ describe("ReplyBox", () => {
     renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} />, testStore());
     const box = screen.getByRole("textbox", { name: "Message" });
     await userEvent.type(box, "go on{Enter}");
-    expect(box).toHaveValue("");
+    await vi.waitFor(() => expect(box).toHaveValue(""));
+  });
+
+  it("keeps the message when sending fails", async () => {
+    const terminals = fakeHost();
+    terminals.send = vi.fn(async () => {
+      throw new Error("The terminal isn't open");
+    });
+    renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} />, testStore({ terminals }));
+    const box = screen.getByRole("textbox", { name: "Message" });
+    await userEvent.type(box, "go on{Enter}");
+    await vi.waitFor(() => expect(terminals.send).toHaveBeenCalled());
+    expect(box).toHaveValue("go on");
+  });
+
+  it("clears the box only once the send has finished", async () => {
+    const terminals = fakeHost();
+    let release: () => void = () => undefined;
+    terminals.send = vi
+      .fn<() => Promise<void>>()
+      .mockImplementationOnce(() => new Promise<void>((resolve) => (release = resolve)))
+      .mockResolvedValue(undefined);
+    renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} />, testStore({ terminals }));
+    const box = screen.getByRole("textbox", { name: "Message" });
+    await userEvent.type(box, "go on{Enter}");
+    expect(box).toHaveValue("go on");
+    release();
+    await vi.waitFor(() => expect(box).toHaveValue(""));
   });
 
   it("does not send an empty message", async () => {
