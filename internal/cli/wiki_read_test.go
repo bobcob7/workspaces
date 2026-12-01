@@ -88,7 +88,7 @@ func TestApp_wikiList(t *testing.T) {
 	t.Run("lists pages of every visible scope, by scope then path", func(t *testing.T) {
 		e, dir := newWikiAgentApp(t)
 		seedWiki(t, e, dir)
-		code, out := runWiki(t, e, "list")
+		code, out := runWiki(t, e, "list", "--workspace", "plan")
 		require.Equal(t, exitOK, code, e.stderr.String())
 		refs := wikiRefs(t, wikiItems(t, out, "pages"), "")
 		assert.Contains(t, refs, "@wiki:local/runbooks/deploy")
