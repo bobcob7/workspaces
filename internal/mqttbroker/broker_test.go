@@ -541,6 +541,13 @@ func TestBroker_Subscribe_queue(t *testing.T) {
 			require.NoError(t, err)
 		}
 	})
+	t.Run("a Close between Subscribe's running check and its registration starts no goroutine", func(t *testing.T) {
+		f := startBroker(t)
+		f.broker.OnSubscribeChecked(func() { assert.NoError(t, f.broker.Close()) })
+		_, err := f.broker.Subscribe(t.Context(), "env/+/status", func(envproto.Message) {})
+		require.Error(t, err)
+		assert.Zero(t, f.broker.Workers())
+	})
 	t.Run("Subscribe after Close fails and starts no goroutine", func(t *testing.T) {
 		f := startBroker(t)
 		require.NoError(t, f.broker.Close())

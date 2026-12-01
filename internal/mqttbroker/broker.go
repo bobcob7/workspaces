@@ -69,6 +69,9 @@ type Broker struct {
 	queueSize int
 	// workers counts running subscription goroutines.
 	workers atomic.Int64
+	// afterRunning, set only by tests, runs in Subscribe between its check that
+	// the broker is running and its registration of the subscription.
+	afterRunning func()
 }
 
 // session is one live connection: who it is and when it is gone.
@@ -198,6 +201,9 @@ func (b *Broker) Subscribe(ctx context.Context, filter string, fn func(envproto.
 	srv, _, err := b.running()
 	if err != nil {
 		return nil, err
+	}
+	if b.afterRunning != nil {
+		b.afterRunning()
 	}
 	b.mu.Lock()
 	// Close may have run since running(); only a broker still serving srv may
