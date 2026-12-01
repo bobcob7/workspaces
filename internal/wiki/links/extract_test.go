@@ -10,14 +10,17 @@ import (
 
 const testPagePath = "sub/page"
 
-func describeRaw(raw Raw) string {
+func describeRaw(raw *Raw) string {
 	parts := []string{string(raw.Kind)}
 	if raw.Scope != nil {
 		parts = append(parts, "scope="+raw.Scope.String())
 	}
 	for _, field := range []struct{ name, value string }{
-		{"id", raw.ID}, {"path", raw.Path}, {"title", raw.Title},
-		{"fragment", raw.Fragment}, {"invalid", raw.Invalid},
+		{"id", raw.ID},
+		{"path", raw.Path},
+		{"title", raw.Title},
+		{"fragment", raw.Fragment},
+		{"invalid", raw.Invalid},
 	} {
 		if field.value != "" {
 			parts = append(parts, field.name+"="+field.value)
@@ -26,13 +29,13 @@ func describeRaw(raw Raw) string {
 	return strings.Join(parts, " ")
 }
 
-func extractDescriptions(t *testing.T, body, pagePath string) []string {
+func extractDescriptions(t *testing.T, body string) []string {
 	t.Helper()
-	raws, truncated := Extract(body, pagePath)
+	raws, truncated := Extract(body, testPagePath)
 	require.False(t, truncated)
 	out := make([]string, 0, len(raws))
-	for _, raw := range raws {
-		out = append(out, describeRaw(raw))
+	for i := range raws {
+		out = append(out, describeRaw(&raws[i]))
 	}
 	return out
 }
@@ -62,7 +65,7 @@ func TestExtract(t *testing.T) {
 		}
 		for body, want := range cases {
 			t.Run(body, func(t *testing.T) {
-				assert.Equal(t, []string{want}, extractDescriptions(t, body, testPagePath))
+				assert.Equal(t, []string{want}, extractDescriptions(t, body))
 			})
 		}
 	})
@@ -72,7 +75,7 @@ func TestExtract(t *testing.T) {
 			"[t](notes.txt)", "![img](pic.png)", "[t](mailto:a@b.md)",
 		} {
 			t.Run(body, func(t *testing.T) {
-				assert.Empty(t, extractDescriptions(t, body, testPagePath))
+				assert.Empty(t, extractDescriptions(t, body))
 			})
 		}
 	})
@@ -86,12 +89,12 @@ func TestExtract(t *testing.T) {
 			"````\n```\n[[a]]\n````",
 		} {
 			t.Run(body, func(t *testing.T) {
-				assert.Empty(t, extractDescriptions(t, body, testPagePath))
+				assert.Empty(t, extractDescriptions(t, body))
 			})
 		}
 	})
 	t.Run("keeps links after a fenced block", func(t *testing.T) {
-		assert.Equal(t, []string{"wikilink path=b title=b"}, extractDescriptions(t, "~~~\n[[a]]\n~~~\n[[b]]", testPagePath))
+		assert.Equal(t, []string{"wikilink path=b title=b"}, extractDescriptions(t, "~~~\n[[a]]\n~~~\n[[b]]"))
 	})
 	t.Run("counts lines, including after a fenced block", func(t *testing.T) {
 		raws, _ := Extract("a\n```\nx\n```\n[[b]]\n\n[[c]]", testPagePath)
@@ -128,6 +131,6 @@ func TestExtract(t *testing.T) {
 		assert.Equal(t, "a", raws[0].Path)
 	})
 	t.Run("marks a wikilink with an empty target invalid", func(t *testing.T) {
-		assert.Equal(t, []string{"wikilink invalid=invalid"}, extractDescriptions(t, "[[ ]]", testPagePath))
+		assert.Equal(t, []string{"wikilink invalid=invalid"}, extractDescriptions(t, "[[ ]]"))
 	})
 }

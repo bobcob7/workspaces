@@ -1,6 +1,7 @@
 package links
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -15,10 +16,10 @@ var (
 	pageC = wiki.Summary{ID: "wp-cccccccccccc", Path: "c", Scope: localScope}
 )
 
-func okEdge(from, to wiki.Summary) ResolvedEdge {
+func okEdge(from, to *wiki.Summary) ResolvedEdge {
 	return ResolvedEdge{
-		From:     from,
-		Resolved: Resolved{Raw: Raw{Kind: KindMarkdown}, Status: StatusOK, Target: &to},
+		From:     *from,
+		Resolved: Resolved{Raw: Raw{Kind: KindMarkdown}, Status: StatusOK, Target: to},
 	}
 }
 
@@ -32,7 +33,7 @@ func nodeIDs(nodes []Node) []string {
 
 func TestBuildGraph(t *testing.T) {
 	t.Run("dedups edges per from, to and kind, with a count", func(t *testing.T) {
-		edges := []ResolvedEdge{okEdge(pageA, pageB), okEdge(pageA, pageB)}
+		edges := []ResolvedEdge{okEdge(&pageA, &pageB), okEdge(&pageA, &pageB)}
 		graph := BuildGraph([]wiki.Summary{pageA, pageB}, edges, GraphOptions{})
 		require.Len(t, graph.Edges, 1)
 		assert.Equal(t, GraphEdge{From: pageA.ID, To: pageB.ID, Kind: KindMarkdown, Count: 2}, graph.Edges[0])
@@ -62,7 +63,7 @@ func TestBuildGraph(t *testing.T) {
 		assert.Equal(t, []string{pageA.ID}, nodeIDs(graph.Nodes))
 	})
 	t.Run("depth 1 stops at the neighbours of the root, in both directions", func(t *testing.T) {
-		edges := []ResolvedEdge{okEdge(pageA, pageB), okEdge(pageB, pageC)}
+		edges := []ResolvedEdge{okEdge(&pageA, &pageB), okEdge(&pageB, &pageC)}
 		pages := []wiki.Summary{pageA, pageB, pageC}
 		graph := BuildGraph(pages, edges, GraphOptions{Root: pageB.ID, Depth: 1})
 		assert.Equal(t, []string{pageA.ID, pageB.ID, pageC.ID}, nodeIDs(graph.Nodes))
@@ -70,12 +71,21 @@ func TestBuildGraph(t *testing.T) {
 		assert.Equal(t, []string{pageA.ID, pageB.ID}, nodeIDs(graph.Nodes))
 	})
 	t.Run("depth 2 reaches two links away", func(t *testing.T) {
-		edges := []ResolvedEdge{okEdge(pageA, pageB), okEdge(pageB, pageC)}
+		edges := []ResolvedEdge{okEdge(&pageA, &pageB), okEdge(&pageB, &pageC)}
 		graph := BuildGraph([]wiki.Summary{pageA, pageB, pageC}, edges, GraphOptions{Root: pageA.ID, Depth: 2})
 		assert.Equal(t, []string{pageA.ID, pageB.ID, pageC.ID}, nodeIDs(graph.Nodes))
 	})
+	t.Run("clamps the node limit to 2000", func(t *testing.T) {
+		pages := make([]wiki.Summary, 0, maxGraphNodes+1)
+		for i := range maxGraphNodes + 1 {
+			pages = append(pages, wiki.Summary{ID: fmt.Sprintf("wp-%012x", i+1), Scope: localScope})
+		}
+		graph := BuildGraph(pages, nil, GraphOptions{Limit: 5000})
+		assert.Len(t, graph.Nodes, maxGraphNodes)
+		assert.True(t, graph.Truncated)
+	})
 	t.Run("keeps the highest-degree nodes past the limit", func(t *testing.T) {
-		edges := []ResolvedEdge{okEdge(pageA, pageB), okEdge(pageC, pageB)}
+		edges := []ResolvedEdge{okEdge(&pageA, &pageB), okEdge(&pageC, &pageB)}
 		graph := BuildGraph([]wiki.Summary{pageA, pageB, pageC}, edges, GraphOptions{Limit: 2})
 		assert.True(t, graph.Truncated)
 		assert.Equal(t, []string{pageA.ID, pageB.ID}, nodeIDs(graph.Nodes))

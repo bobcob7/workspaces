@@ -42,6 +42,12 @@ func TestRewrite(t *testing.T) {
 		assert.Equal(t, body, got)
 		assert.Equal(t, 0, count)
 	})
+	t.Run("does not rewrite a link whose target is partly code", func(t *testing.T) {
+		body := "[[old`x`]]"
+		got, count := Rewrite(body, "index", "old", "new", localScope)
+		assert.Equal(t, body, got)
+		assert.Equal(t, 0, count)
+	})
 	t.Run("returns the body unchanged when no link matches", func(t *testing.T) {
 		body := "plain text with [other](other.md)"
 		got, count := Rewrite(body, "index", "old", "new", localScope)

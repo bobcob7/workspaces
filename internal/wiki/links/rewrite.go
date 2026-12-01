@@ -16,8 +16,10 @@ import (
 func Rewrite(body, pagePath, oldPath, newPath string, scope wiki.Scope) (string, int) {
 	var out strings.Builder
 	last, count := 0, 0
-	for _, link := range capCandidates(scanCandidates(body, pagePath)) {
-		if !link.intact || link.spanStart < last || !rewritable(link.raw, scope, oldPath) {
+	links := capCandidates(scanCandidates(body, pagePath))
+	for i := range links {
+		link := &links[i]
+		if !link.intact || link.spanStart < last || !rewritable(&link.raw, scope, oldPath) {
 			continue
 		}
 		out.WriteString(body[last:link.spanStart])
@@ -29,7 +31,7 @@ func Rewrite(body, pagePath, oldPath, newPath string, scope wiki.Scope) (string,
 	return out.String(), count
 }
 
-func rewritable(raw Raw, scope wiki.Scope, oldPath string) bool {
+func rewritable(raw *Raw, scope wiki.Scope, oldPath string) bool {
 	return oldPath != "" && raw.Invalid == "" && raw.ID == "" && raw.Path == oldPath && linkScope(raw, scope) == scope
 }
 

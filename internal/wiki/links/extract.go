@@ -67,8 +67,9 @@ func Extract(body, pagePath string) ([]Raw, bool) {
 	found := scanCandidates(body, pagePath)
 	truncated := len(found) > MaxLinksPerPage
 	raws := make([]Raw, 0, min(len(found), MaxLinksPerPage))
-	for _, link := range capCandidates(found) {
-		raws = append(raws, link.raw)
+	capped := capCandidates(found)
+	for i := range capped {
+		raws = append(raws, capped[i].raw)
 	}
 	return raws, truncated
 }
@@ -278,7 +279,7 @@ func group(s string, m []int, n int) string {
 }
 
 // linkScope is the scope a link points into: its own, or the page's.
-func linkScope(raw Raw, from wiki.Scope) wiki.Scope {
+func linkScope(raw *Raw, from wiki.Scope) wiki.Scope {
 	if raw.Scope == nil {
 		return from
 	}

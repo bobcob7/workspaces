@@ -38,55 +38,53 @@ type Resolved struct {
 // Resolve resolves r against the table of its target scope, found with
 // tables (nil table: StatusUnknown/scope_unavailable). from is the linking
 // page's scope.
-func Resolve(r Raw, from wiki.Scope, tables func(wiki.Scope) Table) Resolved {
-	scope := linkScope(r, from)
-	out := Resolved{Raw: r, Scope: scope}
+func Resolve(r Raw, from wiki.Scope, tables func(wiki.Scope) Table) Resolved { //nolint:gocritic // hugeParam: design fixes a value parameter.
+	scope := linkScope(&r, from)
+	target, status, reason := resolveTarget(&r, scope, tables)
+	return Resolved{Raw: r, Scope: scope, Status: status, Reason: reason, Target: target}
+}
+
+func resolveTarget(r *Raw, scope wiki.Scope, tables func(wiki.Scope) Table) (*wiki.Summary, string, string) {
 	if r.Invalid != "" {
-		return withStatus(out, StatusBroken, r.Invalid)
+		return nil, StatusBroken, r.Invalid
 	}
 	table := tables(scope)
 	if table == nil {
-		return withStatus(out, StatusUnknown, ReasonScopeUnavailable)
+		return nil, StatusUnknown, ReasonScopeUnavailable
 	}
 	target, reason := lookupTarget(r, table)
 	if reason != "" {
-		return withStatus(out, StatusBroken, reason)
+		return nil, StatusBroken, reason
 	}
-	out.Target = &target
-	return withStatus(out, StatusOK, "")
-}
-
-func withStatus(out Resolved, status, reason string) Resolved {
-	out.Status = status
-	out.Reason = reason
-	return out
+	return &target, StatusOK, ""
 }
 
 // lookupTarget finds the page r names, by id, then path, then alias, then
 // title. The reason is empty when a page was found.
-func lookupTarget(r Raw, table Table) (wiki.Summary, string) {
+func lookupTarget(r *Raw, table Table) (wiki.Summary, string) {
 	if r.ID != "" {
-		return found(table.ByID(r.ID))
+		target, ok := table.ByID(r.ID)
+		return target, notFound(ok)
 	}
 	if r.Path != "" {
-		if target, reason := found(table.ByPath(r.Path)); reason == "" {
+		if target, ok := table.ByPath(r.Path); ok {
 			return target, ""
 		}
-		if target, reason := found(table.ByAlias(r.Path)); reason == "" {
+		if target, ok := table.ByAlias(r.Path); ok {
 			return target, ""
 		}
 	}
-	if r.Title != "" && (r.Kind == KindWikilink) {
+	if r.Title != "" && r.Kind == KindWikilink {
 		return lookupTitle(r.Title, table)
 	}
 	return wiki.Summary{}, ReasonNotFound
 }
 
-func found(target wiki.Summary, ok bool) (wiki.Summary, string) {
-	if !ok {
-		return wiki.Summary{}, ReasonNotFound
+func notFound(ok bool) string {
+	if ok {
+		return ""
 	}
-	return target, ""
+	return ReasonNotFound
 }
 
 func lookupTitle(title string, table Table) (wiki.Summary, string) {

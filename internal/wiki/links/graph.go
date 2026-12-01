@@ -93,22 +93,23 @@ func BuildGraph(pages []wiki.Summary, edges []ResolvedEdge, opts GraphOptions) G
 
 func collectGraph(pages []wiki.Summary, edges []ResolvedEdge) (map[string]Node, []GraphEdge) {
 	nodes := make(map[string]Node, len(pages))
-	for _, page := range pages {
-		addNode(nodes, page)
+	for i := range pages {
+		addNode(nodes, &pages[i])
 	}
 	counts := make(map[edgeKey]int)
-	for _, edge := range edges {
-		to, ok := targetNode(nodes, edge.Resolved)
+	for i := range edges {
+		edge := &edges[i]
+		to, ok := targetNode(nodes, &edge.Resolved)
 		if !ok {
 			continue
 		}
-		addNode(nodes, edge.From)
+		addNode(nodes, &edge.From)
 		counts[edgeKey{from: edge.From.ID, to: to, kind: edge.Resolved.Raw.Kind}]++
 	}
 	return nodes, sortedEdges(counts)
 }
 
-func addNode(nodes map[string]Node, page wiki.Summary) {
+func addNode(nodes map[string]Node, page *wiki.Summary) {
 	if _, ok := nodes[page.ID]; ok {
 		return
 	}
@@ -117,13 +118,13 @@ func addNode(nodes map[string]Node, page wiki.Summary) {
 
 // targetNode is the node id a resolved link points at. A link that is
 // unknown, because its scope is not here, points at nothing.
-func targetNode(nodes map[string]Node, res Resolved) (string, bool) {
+func targetNode(nodes map[string]Node, res *Resolved) (string, bool) {
 	switch res.Status {
 	case StatusOK:
 		if res.Target == nil {
 			return "", false
 		}
-		addNode(nodes, *res.Target)
+		addNode(nodes, res.Target)
 		return res.Target.ID, true
 	case StatusBroken:
 		return addMissing(nodes, res), true
@@ -131,8 +132,8 @@ func targetNode(nodes map[string]Node, res Resolved) (string, bool) {
 	return "", false
 }
 
-func addMissing(nodes map[string]Node, res Resolved) string {
-	name := missingName(res.Raw)
+func addMissing(nodes map[string]Node, res *Resolved) string {
+	name := missingName(&res.Raw)
 	id := "missing:" + res.Scope.String() + "/" + name
 	if _, ok := nodes[id]; !ok {
 		nodes[id] = Node{ID: id, Scope: res.Scope, Path: name, Title: name, Missing: true}
@@ -140,7 +141,7 @@ func addMissing(nodes map[string]Node, res Resolved) string {
 	return id
 }
 
-func missingName(raw Raw) string {
+func missingName(raw *Raw) string {
 	for _, name := range []string{raw.Path, raw.Title, raw.ID, raw.Text} {
 		if name != "" {
 			return name
@@ -189,11 +190,11 @@ func selectNodes(nodes map[string]Node, edges []GraphEdge, opts GraphOptions) ([
 	return kept, true
 }
 
-func byDegreeThenID(a, b Node) int {
+func byDegreeThenID(a, b Node) int { //nolint:gocritic // hugeParam: slices.SortFunc passes values.
 	return cmp.Or(cmp.Compare(b.Degree, a.Degree), cmp.Compare(a.ID, b.ID))
 }
 
-func byID(a, b Node) int {
+func byID(a, b Node) int { //nolint:gocritic // hugeParam: slices.SortFunc passes values.
 	return cmp.Compare(a.ID, b.ID)
 }
 
