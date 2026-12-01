@@ -127,12 +127,16 @@ export const CommentPopover = ({ anchorEl, onDismiss, children }: CommentPopover
     popoverRef.current?.querySelector("textarea")?.focus();
   }, []);
 
-  // Every way out (Escape, Cancel, Post) unmounts the popover: give focus back then.
+  // Every way out (Escape, Cancel, Post) unmounts the popover: give focus back then. The latest anchor is read
+  // through a ref so a new anchor mid-draft does not run this cleanup and pull focus out of the textarea.
+  const anchorRef = useRef(anchorEl);
+  anchorRef.current = anchorEl;
   useEffect(
     () => () => {
-      focusFirst([opener === document.body ? null : opener, anchorEl, anchorEl?.closest<HTMLElement>("article") ?? null]);
+      const anchor = anchorRef.current;
+      focusFirst([opener === document.body ? null : opener, anchor, anchor?.closest<HTMLElement>("article") ?? null]);
     },
-    [opener, anchorEl],
+    [opener],
   );
 
   useEffect(() => {

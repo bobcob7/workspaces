@@ -183,6 +183,24 @@ describe("CommentPopover", () => {
     expect(anchor).toHaveFocus();
   });
 
+  it("keeps focus in the textarea when the anchor changes while a draft is open", () => {
+    setViewport(1280, 800);
+    const first = addAnchor({ top: 100, left: 50, width: 200, height: 20 });
+    const second = addAnchor({ top: 300, left: 50, width: 200, height: 20 });
+    const popover = (anchorEl: HTMLElement): JSX.Element => (
+      <CommentPopover anchorEl={anchorEl} onDismiss={vi.fn()}>
+        <textarea aria-label="Comment" />
+      </CommentPopover>
+    );
+    const { rerender } = render(popover(first));
+    const textarea = screen.getByRole("textbox", { name: "Comment" });
+    expect(textarea).toHaveFocus();
+
+    rerender(popover(second));
+
+    expect(textarea).toHaveFocus();
+  });
+
   it("returns focus to the element that had it before the popover opened, when it closes", async () => {
     setViewport(1280, 800);
     const anchor = addAnchor({ top: 100, left: 50, width: 200, height: 20 });
