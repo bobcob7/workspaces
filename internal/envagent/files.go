@@ -18,6 +18,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/bobcob7/workspaces/internal/atomicfile"
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/privfile"
 )
@@ -355,40 +356,15 @@ func encodeKey(key *ecdsa.PrivateKey) ([]byte, error) {
 	return pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), nil
 }
 
-// writeFileAtomic writes data to a temp file in path's directory with perm,
-// syncs, and renames it into place, so a reader sees the old or the new file.
+// writeFileAtomic writes data to a temp file in path's directory, syncs it,
+// renames it into place and syncs the directory, so a reader sees the old or
+// the new file.
 func writeFileAtomic(path string, data []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return fmt.Errorf("creating temp file for %s: %w", path, err)
-	}
-	if err := writeSynced(tmp, data); err != nil {
-		_ = os.Remove(tmp.Name()) // the write failed; the temp file is only debris.
-		return fmt.Errorf("writing %s: %w", path, err)
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		_ = os.Remove(tmp.Name()) // the rename failed; the temp file is only debris.
-		return fmt.Errorf("renaming into %s: %w", path, err)
+	if err := atomicfile.Write(path, data, fileMode); err != nil {
+		return err
 	}
 	if err := privfile.RestrictFile(path); err != nil {
 		return fmt.Errorf("protecting %s: %w", path, err)
 	}
 	return nil
-}
-
-// writeSynced sets perm, writes and syncs f, then closes it.
-func writeSynced(f *os.File, data []byte) error {
-	if err := f.Chmod(fileMode); err != nil {
-		_ = f.Close() // the chmod error is the one to report.
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close() // the write error is the one to report.
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close() // the sync error is the one to report.
-		return err
-	}
-	return f.Close()
 }
