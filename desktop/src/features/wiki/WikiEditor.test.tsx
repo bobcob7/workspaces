@@ -136,6 +136,35 @@ describe("WikiEditor", () => {
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 
+  it("refuses a new page whose path breaks the rules", async () => {
+    const { api, store } = editorStore();
+    renderWithStore(<WikiEditor page={null} />, store);
+    await userEvent.type(screen.getByRole("textbox", { name: "Title" }), "Ideas");
+    fireEvent.change(screen.getByRole("textbox", { name: "Path" }), { target: { value: "Bad/Path" } });
+    expect(screen.getByText("The path is lower-case names separated by slashes, with no .md suffix.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(api.wikiPut).not.toHaveBeenCalled();
+  });
+
+  it("refuses more tags than a page may carry", () => {
+    const { api, store } = editorStore();
+    renderWithStore(<WikiEditor page={page} />, store);
+    const tags = Array.from({ length: 33 }, (_, index) => `t${index}`).join(", ");
+    fireEvent.change(screen.getByRole("textbox", { name: "Tags" }), { target: { value: tags } });
+    expect(screen.getByText("A page has at most 32 tags.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(api.wikiPut).not.toHaveBeenCalled();
+  });
+
+  it("refuses a tag with a space in it", () => {
+    const { store } = editorStore();
+    renderWithStore(<WikiEditor page={page} />, store);
+    fireEvent.change(screen.getByRole("textbox", { name: "Tags" }), { target: { value: "ops, Bad Tag" } });
+    expect(screen.getByText("Tags are lower-case letters, digits, dashes, underscores and slashes.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
   it("opens the conflict dialog when the save is refused as changed", async () => {
     const { store } = editorStore({
       wikiPut: vi.fn(async () => Promise.reject({ code: "wiki_conflict", message: "Changed since you opened it", details: {} })),

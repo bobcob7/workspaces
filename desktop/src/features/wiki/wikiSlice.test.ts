@@ -127,7 +127,9 @@ describe("wikiSlice", () => {
         { ...shown("wp-1"), links: { "wp-1": links() } },
         removePage.fulfilled({ removed: summary("wp-1", "a"), trash: null, warnings: [] }, "req", page("wp-1", "a")),
       );
-      expect(state).toMatchObject({ selected: null, mode: "read", pages: {}, links: {} });
+      expect(state).toMatchObject({ selected: null, mode: "read" });
+      expect(state.pages).toEqual({});
+      expect(state.links).toEqual({});
       expect(state.pagesByScope).toEqual({ global: [] });
     });
   });

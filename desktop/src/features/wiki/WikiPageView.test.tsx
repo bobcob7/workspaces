@@ -60,4 +60,18 @@ describe("WikiPageView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     expect(store.getState().wiki.mode).toBe("edit");
   });
+
+  it("opens the move dialog when Move is pressed", () => {
+    renderWithStore(<WikiPageView page={page()} outgoing={[]} />, testStore());
+    expect(screen.queryByRole("dialog", { name: "Move page" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Move" }));
+    expect(screen.getByRole("dialog", { name: "Move page" })).toBeInTheDocument();
+  });
+
+  it("opens the delete dialog when Delete is pressed", () => {
+    renderWithStore(<WikiPageView page={page()} outgoing={[]} />, testStore());
+    expect(screen.queryByRole("dialog", { name: "Delete page?" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(screen.getByRole("dialog", { name: "Delete page?" })).toBeInTheDocument();
+  });
 });

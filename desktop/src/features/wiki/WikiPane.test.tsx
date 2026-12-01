@@ -55,6 +55,25 @@ describe("WikiPane", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("global is offline");
   });
 
+  it("edits the shown page in edit mode", async () => {
+    const store = testStore({ api: shownApi() });
+    renderWithStore(<WikiPane />, store);
+    store.dispatch(pageSelected(page.id));
+    await screen.findByRole("heading", { name: "Deploy runbook" });
+    act(() => store.dispatch(wikiModeChosen("edit")));
+    expect(await screen.findByRole("region", { name: "Edit Deploy runbook" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Body" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Path" })).toBeNull();
+  });
+
+  it("shows the editor with a Path field in new mode", () => {
+    const store = testStore();
+    renderWithStore(<WikiPane />, store);
+    act(() => store.dispatch(wikiModeChosen("new")));
+    expect(screen.getByRole("region", { name: "New page" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Path" })).toBeInTheDocument();
+  });
+
   it("shows nothing in a mode whose view is not built yet", () => {
     const store = testStore();
     const { container } = renderWithStore(<WikiPane />, store);

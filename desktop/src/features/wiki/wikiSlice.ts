@@ -138,7 +138,6 @@ const showWrittenPage = (state: WritableDraft<WikiState>, page: WikiPage, warnin
   forgetScope(state, page.scope);
 };
 
-
 const wikiSlice = createSlice({
   name: "wiki",
   initialState,
