@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { WikiPage } from "../../api";
 import { fakeApi, testStore } from "../../test/fixtures";
@@ -105,5 +105,34 @@ describe("WikiPane", () => {
     renderWithStore(<WikiPane />, store);
     store.dispatch(pageSelected(page.id));
     expect(await screen.findByRole("region", { name: "Conversations" })).toBeInTheDocument();
+  });
+});
+
+describe("WikiPane mode switcher", () => {
+  const views = ["New page", "Search", "Graph", "Check"];
+
+  it("lists the four mode views above an open mode view", async () => {
+    const store = testStore({ api: shownApi() });
+    renderWithStore(<WikiPane />, store);
+    store.dispatch(wikiModeChosen("graph"));
+    const switcher = await screen.findByRole("navigation", { name: "Wiki views" });
+    expect(within(switcher).getAllByRole("button").map((button) => button.textContent)).toEqual(views);
+  });
+
+  it("switches to another mode view without going Back", async () => {
+    const store = testStore({ api: shownApi() });
+    renderWithStore(<WikiPane />, store);
+    store.dispatch(wikiModeChosen("graph"));
+    const switcher = await screen.findByRole("navigation", { name: "Wiki views" });
+    fireEvent.click(within(switcher).getByRole("button", { name: "Check" }));
+    expect(store.getState().wiki.mode).toBe("check");
+  });
+
+  it("shows no mode switcher on a page", async () => {
+    const store = testStore({ api: shownApi() });
+    renderWithStore(<WikiPane />, store);
+    store.dispatch(pageSelected(page.id));
+    await screen.findByRole("heading", { name: "Deploy runbook" });
+    expect(screen.queryByRole("navigation", { name: "Wiki views" })).toBeNull();
   });
 });

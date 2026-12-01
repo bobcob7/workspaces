@@ -2,15 +2,8 @@ import { Button } from "@mui/material";
 import type { JSX } from "react";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { syncGlobal, wikiModeChosen } from "./wikiSlice";
-import type { WikiMode } from "./wikiTypes";
+import { wikiModeViews } from "./wikiTypes";
 import styles from "./WikiActions.module.css";
-
-const modeActions: readonly { readonly mode: WikiMode; readonly label: string }[] = [
-  { mode: "new", label: "New page" },
-  { mode: "search", label: "Search" },
-  { mode: "graph", label: "Graph" },
-  { mode: "check", label: "Check" },
-];
 
 /** The Wiki section's top-bar actions: a button per view, and Sync when the global wiki is shown. */
 export const WikiActions = (): JSX.Element => {
@@ -18,9 +11,9 @@ export const WikiActions = (): JSX.Element => {
   const scope = useAppSelector((s) => s.wiki.scope);
   return (
     <>
-      {modeActions.map((action) => (
-        <Button key={action.mode} size="small" className={styles.action} onClick={() => dispatch(wikiModeChosen(action.mode))}>
-          {action.label}
+      {wikiModeViews.map((view) => (
+        <Button key={view.mode} size="small" className={styles.action} onClick={() => dispatch(wikiModeChosen(view.mode))}>
+          {view.label}
         </Button>
       ))}
       {scope === "global" && (
