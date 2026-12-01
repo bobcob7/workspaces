@@ -18,6 +18,8 @@ export interface ArtifactsState {
   readonly selected: string | null;
   /** The revision a link asked to show for the selected artifact, null for the latest (ADR 0084). */
   readonly requestedRev: number | null;
+  /** When the last load started (ms since the epoch), so references can throttle their refetches. */
+  readonly loadStartedAt: number | null;
   /** Whether the list has loaded once, so a missing id means "not in the store". */
   readonly loaded: boolean;
   /** Files being uploaded, one row each until their upload settles. */
@@ -40,6 +42,7 @@ const initialState: ArtifactsState = {
   search: "",
   selected: null,
   requestedRev: null,
+  loadStartedAt: null,
   loaded: false,
   uploads: [],
 };
@@ -131,6 +134,7 @@ const artifactsSlice = createSlice({
     builder
       .addCase(loadArtifacts.pending, (state) => {
         state.loading = true;
+        state.loadStartedAt = Date.now();
         state.refreshQueued = false;
         state.error = null;
       })
