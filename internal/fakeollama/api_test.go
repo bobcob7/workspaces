@@ -138,12 +138,17 @@ func streamChatThenQuiet(t *testing.T, s *Server, n int, quiet time.Duration) ([
 	}
 	defer func() { _ = res.Body.Close() }()
 	var out []string
+	var timer *time.Timer
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
 	r := sse.NewReader(res.Body)
 	for r.Next() {
 		out = append(out, string(r.Data()))
 		if len(out) == n {
-			timer := time.AfterFunc(quiet, cancel)
-			defer timer.Stop()
+			timer = time.AfterFunc(quiet, cancel)
 		}
 	}
 	return out, r.Err()
