@@ -139,6 +139,12 @@ func guideTopicsFromReview() []string {
 		"machine artifact comment list",
 		"machine artifact comment add",
 		"machine artifact comment resolve",
+		"machine wiki",
+		"machine wiki get",
+		"machine wiki search",
+		"machine wiki list",
+		"machine wiki scopes",
+		"machine wiki project",
 		"llm",
 	}
 }

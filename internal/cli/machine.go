@@ -50,6 +50,7 @@ func (a *App) newMachineCmd() *cobra.Command {
 		a.newMachineMemoryCmd(),
 		a.newMachineProgressCmd(),
 		a.newMachineArtifactCmd(),
+		a.newMachineWikiCmd(),
 	)
 	return cmd
 }
