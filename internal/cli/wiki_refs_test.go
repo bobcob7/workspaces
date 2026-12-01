@@ -76,6 +76,15 @@ func TestApp_WikiHints(t *testing.T) {
 		assert.GreaterOrEqual(t, artifactAt, 0)
 		assert.Greater(t, wikiAt, artifactAt)
 	})
+	t.Run("a global reference while global is unreachable is allowed with a warning", func(t *testing.T) {
+		e, _ := hintWikiEnv(t)
+		args, pages, err := e.app.wikiHints(t.Context(), []string{"fix it @wiki:global/notes/x"})
+		require.NoError(t, err)
+		assert.Contains(t, args[0], wikiPromptHint("@wiki:global/notes/x"))
+		assert.Empty(t, pages)
+		require.Len(t, e.app.warned, 1)
+		assert.Contains(t, e.app.warned[0], "global wiki unreachable")
+	})
 	t.Run("the new workspace is recorded as citing the page", func(t *testing.T) {
 		e, id := hintWikiEnv(t)
 		require.NoError(t, e.run(t, "fix it @wiki:local/runbooks/deploy"))
