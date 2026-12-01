@@ -196,7 +196,7 @@ func TestParseError_Error(t *testing.T) {
 func TestParseError_Is(t *testing.T) {
 	t.Run("matches wiki.ErrInvalid only", func(t *testing.T) {
 		err := &ParseError{Column: 1, Msg: "x"}
-		assert.ErrorIs(t, err, wiki.ErrInvalid)
+		require.ErrorIs(t, err, wiki.ErrInvalid)
 		assert.NotErrorIs(t, err, wiki.ErrNotFound)
 	})
 }
