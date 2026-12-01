@@ -115,3 +115,37 @@ describe("artifacts", () => {
     expect(store.getState().artifacts.filter).toBe("markdown");
   });
 });
+
+describe("loadArtifacts while a load is in flight", () => {
+  it("loads again once the one in flight is done, so an upload made meanwhile shows", async () => {
+    let release: (value: ArtifactSummary[]) => void = () => undefined;
+    const artifactList = vi
+      .fn<() => Promise<ArtifactSummary[]>>()
+      .mockImplementationOnce(() => new Promise((resolve) => (release = resolve)))
+      .mockResolvedValue([summary("art-00000002")]);
+    const store = testStore({ api: fakeApi({ artifactList }) });
+    const poll = store.dispatch(loadArtifacts());
+    await store.dispatch(loadArtifacts());
+    release([]);
+    await poll;
+    expect(artifactList).toHaveBeenCalledTimes(2);
+    expect(store.getState().artifacts.items.map((item) => item.id)).toEqual(["art-00000002"]);
+    expect(store.getState().artifacts.loading).toBe(false);
+  });
+
+  it("queues one follow-up however many loads were skipped", async () => {
+    let release: (value: ArtifactSummary[]) => void = () => undefined;
+    const artifactList = vi
+      .fn<() => Promise<ArtifactSummary[]>>()
+      .mockImplementationOnce(() => new Promise((resolve) => (release = resolve)))
+      .mockResolvedValue([]);
+    const store = testStore({ api: fakeApi({ artifactList }) });
+    const poll = store.dispatch(loadArtifacts());
+    await store.dispatch(loadArtifacts());
+    await store.dispatch(loadArtifacts());
+    release([]);
+    await poll;
+    expect(artifactList).toHaveBeenCalledTimes(2);
+  });
+});
+
