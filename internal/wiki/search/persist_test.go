@@ -81,3 +81,51 @@ func TestLoad(t *testing.T) {
 		assert.InDelta(t, ix.FieldLen[fieldTitle], loaded.FieldLen[fieldTitle], 1e-9)
 	})
 }
+
+func numberedIndex(n int) *Index {
+	pages := make([]*wiki.Page, 0, n)
+	for i := range n {
+		pages = append(pages, newPage(pageID(i+1), fmt.Sprintf("p%d", i), "", "text", testNow))
+	}
+	return Build(pages)
+}
+
+func TestIndex_Save_compactionRenumbers(t *testing.T) {
+	t.Run("searches after a compacting Save find the renumbered pages", func(t *testing.T) {
+		ix := Build(corpus())
+		ix.Remove(idDeploy)
+		var buf bytes.Buffer
+		require.NoError(t, ix.Save(&buf))
+		require.Len(t, ix.Docs, 2)
+		assert.Equal(t, int32(0), ix.numbers[idMeeting])
+		assert.Equal(t, int32(1), ix.numbers[idNetwork])
+		loaded, err := Load(&buf)
+		require.NoError(t, err)
+		for _, searched := range []*Index{ix, loaded} {
+			assert.Equal(t, []string{"notes/meeting"}, hitPaths(runSearch(t, searched, "discuss", Options{})))
+			assert.Equal(t, []string{"notes/meeting"}, hitPaths(runSearch(t, searched, "deploy", Options{})))
+			assert.Equal(t, []string{"infra/net"}, hitPaths(runSearch(t, searched, "routers", Options{})))
+			assert.Empty(t, runSearch(t, searched, "guide", Options{}).Hits)
+		}
+	})
+}
+
+func TestIndex_Save_compactionBoundary(t *testing.T) {
+	t.Run("keeps tombstones at exactly 10 percent", func(t *testing.T) {
+		ix := numberedIndex(20)
+		ix.Remove(pageID(1))
+		ix.Remove(pageID(2))
+		require.NoError(t, ix.Save(&bytes.Buffer{}))
+		assert.Len(t, ix.Docs, 20)
+		assert.Equal(t, 2, ix.dead)
+	})
+	t.Run("compacts one tombstone past 10 percent", func(t *testing.T) {
+		ix := numberedIndex(20)
+		ix.Remove(pageID(1))
+		ix.Remove(pageID(2))
+		ix.Remove(pageID(3))
+		require.NoError(t, ix.Save(&bytes.Buffer{}))
+		assert.Len(t, ix.Docs, 17)
+		assert.Equal(t, 0, ix.dead)
+	})
+}

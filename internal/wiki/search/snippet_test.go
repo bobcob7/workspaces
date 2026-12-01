@@ -57,3 +57,42 @@ func TestSnippet(t *testing.T) {
 		assert.Empty(t, highlights)
 	})
 }
+
+func TestSnippet_matching(t *testing.T) {
+	t.Run("matches a term whatever the case of the text", func(t *testing.T) {
+		_, highlights := Snippet("Alpha beta", []string{"alpha"}, snippetWidth)
+		assert.Equal(t, [][2]int{{0, 5}}, highlights)
+	})
+	t.Run("leaves out a token cut by the window end", func(t *testing.T) {
+		text, highlights := Snippet("alpha bcdefgh", []string{"alpha", "bcdefgh"}, 8)
+		assert.Equal(t, "alpha bc…", text)
+		assert.Equal(t, [][2]int{{0, 5}}, highlights)
+	})
+	t.Run("returns rune offsets with a leading ellipsis after multibyte text", func(t *testing.T) {
+		body := strings.Repeat("pad ", 60) + "alpha café 日本 beta " + strings.Repeat("pad ", 60)
+		text, highlights := Snippet(body, []string{"alpha", "beta"}, snippetWidth)
+		assert.True(t, strings.HasPrefix(text, "…alpha café 日本 beta"))
+		assert.Equal(t, [][2]int{{1, 6}, {15, 19}}, highlights)
+		runes := []rune(text)
+		assert.Equal(t, "beta", string(runes[highlights[1][0]:highlights[1][1]]))
+	})
+	t.Run("picks the earliest of two windows with equal distinct terms", func(t *testing.T) {
+		body := "alpha " + strings.Repeat("pad ", 100) + "alpha"
+		text, highlights := Snippet(body, []string{"alpha"}, snippetWidth)
+		assert.True(t, strings.HasPrefix(text, "alpha"))
+		assert.Equal(t, [][2]int{{0, 5}}, highlights)
+	})
+	t.Run("drops fenced code markers of every fence kind", func(t *testing.T) {
+		text, _ := Snippet("```go\ncode line\n```\n~~~\nhidden\n~~~", nil, snippetWidth)
+		assert.Equal(t, "code line hidden", text)
+	})
+	t.Run("drops block quote markers", func(t *testing.T) {
+		text, _ := Snippet("> quoted text", nil, snippetWidth)
+		assert.Equal(t, "quoted text", text)
+	})
+	t.Run("drops underscore emphasis", func(t *testing.T) {
+		text, highlights := Snippet("_italic_ word", []string{"italic"}, snippetWidth)
+		assert.Equal(t, "italic word", text)
+		assert.Equal(t, [][2]int{{0, 6}}, highlights)
+	})
+}

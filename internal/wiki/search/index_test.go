@@ -70,6 +70,7 @@ func corpusGraph() fakeGraph {
 		linksTo:    map[string]map[string]bool{idMeeting: {idDeploy: true}},
 		linkedFrom: map[string]map[string]bool{idDeploy: {idMeeting: true}},
 		orphans:    map[string]bool{idNetwork: true},
+		broken:     map[string]bool{idMeeting: true},
 	}
 }
 
@@ -187,9 +188,9 @@ func TestIndex_Search_filters(t *testing.T) {
 		{"links to target", "links:" + idMeeting, []string{"runbooks/deploy"}},
 		{"linked from target", "linkedfrom:" + idDeploy, []string{"notes/meeting"}},
 		{"is orphan", "is:orphan", []string{"infra/net"}},
-		{"is broken", "is:broken", nil},
+		{"is broken", "is:broken", []string{"notes/meeting"}},
 		{"is provisional", "is:provisional", []string{"notes/meeting"}},
-		{"is stale", "is:stale", nil},
+		{"is stale", "is:stale", []string{"runbooks/deploy"}},
 		{"updated after date", "updated:>2026-11-29", []string{"notes/meeting", "runbooks/deploy"}},
 		{"updated before date", "updated:<2026-11-25", []string{"infra/net"}},
 		{"updated within hours", "updated:2h", []string{"notes/meeting"}},
@@ -203,6 +204,7 @@ func TestIndex_Search_filters(t *testing.T) {
 		{"negated filter", "NOT tag:ops", []string{"notes/meeting", "infra/net"}},
 	}
 	ix := Build(corpus())
+	ix.Docs[ix.numbers[idDeploy]].Summary.Stale = true
 	graph := corpusGraph()
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -235,4 +237,22 @@ func TestExtraText(t *testing.T) {
 		})
 		assert.Equal(t, map[string]string{"s": "word", "l": "a\x1fb", "i": "-4", "f": "2.5", "b": "false"}, text)
 	})
+}
+
+func TestIndex_Search_updatedBoundary(t *testing.T) {
+	at := time.Date(2026, 11, 29, 0, 0, 0, 0, time.UTC)
+	ix := Build([]*wiki.Page{newPage(pageID(1), "edge", "", "", at)})
+	t.Run("after excludes a page updated exactly at the bound", func(t *testing.T) {
+		assert.Empty(t, runSearch(t, ix, "updated:>2026-11-29", Options{}).Hits)
+	})
+	t.Run("on or after includes a page updated exactly at the bound", func(t *testing.T) {
+		assert.Equal(t, []string{"edge"}, hitPaths(runSearch(t, ix, "updated:>=2026-11-29", Options{})))
+	})
+}
+
+func TestIndex_Search_tagIgnoresCase(t *testing.T) {
+	// The parser rejects upper-case tags, so the node is built directly.
+	ix := Build(corpus())
+	result := ix.Search(Filter{Field: "tag", Value: "OPS"}, Options{Now: testNow})
+	assert.Equal(t, []string{"runbooks/deploy"}, hitPaths(result))
 }

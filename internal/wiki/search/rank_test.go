@@ -170,3 +170,99 @@ func TestIndex_Search_size(t *testing.T) {
 	assert.Equal(t, 40, result.Total)
 	assert.Less(t, elapsed, 5*time.Second)
 }
+
+func TestIndex_Search_pathWeight(t *testing.T) {
+	pages := []*wiki.Page{
+		newPage(pageID(1), "kiwi/a", "", "lorem ipsum", testNow),
+		newPage(pageID(2), "b", "", "kiwi lorem", testNow),
+	}
+	// Path tf = 2 / (0.25 + 0.75 * 2 / 1.5) = 1.6 beats body tf = 1 only at path weight 2.0.
+	result := runSearch(t, Build(pages), "kiwi", Options{})
+	assert.Equal(t, []string{"kiwi/a", "b"}, hitPaths(result))
+}
+
+func TestIndex_Search_lengthNormalisation(t *testing.T) {
+	pages := []*wiki.Page{
+		newPage(pageID(1), "short", "", "alpha", testNow),
+		newPage(pageID(2), "long", "", "alpha x y z", testNow),
+	}
+	result := runSearch(t, Build(pages), "alpha", Options{})
+	require.Len(t, result.Hits, 2)
+	// N=2, df=2: idf = ln(1 + 0.5 / 2.5) = ln 1.2. Body average length is 2.5 tokens.
+	// The short body has 1 token: norm = 0.25 + 0.75 * 1 / 2.5 = 0.55, so tf = 1 / 0.55.
+	tf := 1 / 0.55
+	want := math.Log(1.2) * tf * 2.2 / (tf + 1.2) * 1.1
+	assert.Equal(t, "short", result.Hits[0].Summary.Path)
+	assert.InDelta(t, want, result.Hits[0].Score, 1e-9)
+}
+
+func TestIndex_Search_phraseBonus(t *testing.T) {
+	pages := []*wiki.Page{
+		newPage(pageID(1), "pair", "", "a b", testNow),
+		newPage(pageID(2), "filler", "", "zzz", testNow),
+	}
+	ix := Build(pages)
+	options := Options{Body: bodiesOf(pages)}
+	phrase := runSearch(t, ix, `"a b"`, options)
+	words := runSearch(t, ix, "a b", options)
+	require.Len(t, phrase.Hits, 1)
+	require.Len(t, words.Hits, 1)
+	// Each word is in 1 of 2 docs: idf = ln 2. The phrase bonus adds both idfs, times recency 1.1.
+	assert.InDelta(t, 2*math.Log(2)*1.1, phrase.Hits[0].Score-words.Hits[0].Score, 1e-9)
+}
+
+func TestIndex_Search_prefixExpansion(t *testing.T) {
+	var pages []*wiki.Page
+	for n := range 60 {
+		pages = append(pages, newPage(pageID(n+1), fmt.Sprintf("t%02d", n), "", fmt.Sprintf("dep%02d", n), testNow))
+	}
+	// dep59 is in two more pages, so it is the most frequent term and survives the 50-term cap.
+	pages = append(pages,
+		newPage(pageID(61), "x1", "", "dep59", testNow),
+		newPage(pageID(62), "x2", "", "dep59", testNow),
+	)
+	result := runSearch(t, Build(pages), "dep*", Options{Limit: 200})
+	// 50 terms expand: dep59 (3 pages) and dep00..dep48 (1 page each) = 52 pages.
+	assert.Equal(t, 52, result.Total)
+	paths := hitPaths(result)
+	assert.Contains(t, paths, "t59")
+	assert.NotContains(t, paths, "t49")
+}
+
+func TestIndex_Search_notPhrase(t *testing.T) {
+	pages := []*wiki.Page{
+		newPage(pageID(1), "in-order", "", "x a b", testNow),
+		newPage(pageID(2), "reversed", "", "x b a", testNow),
+	}
+	result := runSearch(t, Build(pages), `x NOT "a b"`, Options{Body: bodiesOf(pages)})
+	assert.Equal(t, []string{"reversed"}, hitPaths(result))
+}
+
+func TestIndex_Search_tieBreakByPath(t *testing.T) {
+	pages := []*wiki.Page{
+		newPage(pageID(1), "b-page", "", "same", testNow),
+		newPage(pageID(2), "a-page", "", "same", testNow),
+	}
+	result := runSearch(t, Build(pages), "same", Options{})
+	assert.Equal(t, []string{"a-page", "b-page"}, hitPaths(result))
+}
+
+func TestIndex_Search_phraseCandidateCap(t *testing.T) {
+	var pages []*wiki.Page
+	for n := range 8 {
+		pages = append(pages, newPage(pageID(n+1), fmt.Sprintf("p%d", n), "", "a b", testNow))
+	}
+	// With limit 1 at most 1 * 5 candidates are checked for the phrase.
+	result := runSearch(t, Build(pages), `"a b"`, Options{Limit: 1, Body: bodiesOf(pages)})
+	assert.Equal(t, 5, result.Total)
+	assert.Equal(t, []string{"phrase checks limited to the 5 best candidates"}, result.Warnings)
+}
+
+func TestIndex_Search_sortTitleFolds(t *testing.T) {
+	pages := []*wiki.Page{
+		newPage(pageID(1), "b", "Banana", "fruit", testNow),
+		newPage(pageID(2), "a", "apple", "fruit", testNow),
+	}
+	result := runSearch(t, Build(pages), "fruit", Options{Sort: "title"})
+	assert.Equal(t, []string{"apple", "Banana"}, hitTitles(result))
+}
