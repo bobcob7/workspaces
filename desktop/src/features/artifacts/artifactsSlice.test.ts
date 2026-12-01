@@ -150,15 +150,47 @@ describe("loadArtifacts while a load is in flight", () => {
   });
 
   it("stops after a bounded number of follow-ups when loads keep being skipped", async () => {
-    const artifactList = vi.fn(async (): Promise<ArtifactSummary[]> => []);
-    const bounded = testStore({ api: fakeApi({ artifactList }) });
-    artifactList.mockImplementation(async () => {
+    vi.useFakeTimers();
+    try {
+      const artifactList = vi.fn(async (): Promise<ArtifactSummary[]> => []);
+      const bounded = testStore({ api: fakeApi({ artifactList }) });
+      artifactList.mockImplementation(async () => {
+        if (artifactList.mock.calls.length <= 1 + MAX_FOLLOW_UP_FETCHES) {
+          await bounded.dispatch(loadArtifacts());
+        }
+        return [];
+      });
       await bounded.dispatch(loadArtifacts());
-      return [];
-    });
-    await bounded.dispatch(loadArtifacts());
-    expect(artifactList).toHaveBeenCalledTimes(1 + MAX_FOLLOW_UP_FETCHES);
-    expect(bounded.getState().artifacts.loading).toBe(false);
+      expect(artifactList).toHaveBeenCalledTimes(1 + MAX_FOLLOW_UP_FETCHES);
+      expect(bounded.getState().artifacts.loading).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the refresh queued at the cap and loads once more on the next tick", async () => {
+    vi.useFakeTimers();
+    try {
+      const artifactList = vi.fn(async (): Promise<ArtifactSummary[]> => []);
+      const store = testStore({ api: fakeApi({ artifactList }) });
+      artifactList.mockImplementation(async () => {
+        if (artifactList.mock.calls.length <= 1 + MAX_FOLLOW_UP_FETCHES) {
+          await store.dispatch(loadArtifacts());
+        }
+        return [];
+      });
+      await store.dispatch(loadArtifacts());
+      expect(artifactList).toHaveBeenCalledTimes(1 + MAX_FOLLOW_UP_FETCHES);
+      expect(store.getState().artifacts.refreshQueued).toBe(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(artifactList).toHaveBeenCalledTimes(2 + MAX_FOLLOW_UP_FETCHES);
+      expect(store.getState().artifacts.refreshQueued).toBe(false);
+      expect(store.getState().artifacts.loading).toBe(false);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(artifactList).toHaveBeenCalledTimes(2 + MAX_FOLLOW_UP_FETCHES);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("fails the load when the follow-up rejects", async () => {

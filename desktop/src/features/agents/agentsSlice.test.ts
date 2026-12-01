@@ -374,15 +374,47 @@ describe("fetchEntries while a fetch is in flight", () => {
   });
 
   it("stops after a bounded number of follow-ups when fetches keep being skipped", async () => {
-    const listEntries = vi.fn(async () => listing("a"));
-    const store = testStore({ api: fakeApi({ listEntries }) });
-    listEntries.mockImplementation(async () => {
+    vi.useFakeTimers();
+    try {
+      const listEntries = vi.fn(async () => listing("a"));
+      const store = testStore({ api: fakeApi({ listEntries }) });
+      listEntries.mockImplementation(async () => {
+        if (listEntries.mock.calls.length <= 1 + MAX_FOLLOW_UP_FETCHES) {
+          await store.dispatch(fetchEntries());
+        }
+        return listing("a");
+      });
       await store.dispatch(fetchEntries());
-      return listing("a");
-    });
-    await store.dispatch(fetchEntries());
-    expect(listEntries).toHaveBeenCalledTimes(1 + MAX_FOLLOW_UP_FETCHES);
-    expect(store.getState().agents.loading).toBe(false);
+      expect(listEntries).toHaveBeenCalledTimes(1 + MAX_FOLLOW_UP_FETCHES);
+      expect(store.getState().agents.loading).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the refresh queued at the cap and fetches once more on the next tick", async () => {
+    vi.useFakeTimers();
+    try {
+      const listEntries = vi.fn(async () => listing("a"));
+      const store = testStore({ api: fakeApi({ listEntries }) });
+      listEntries.mockImplementation(async () => {
+        if (listEntries.mock.calls.length <= 1 + MAX_FOLLOW_UP_FETCHES) {
+          await store.dispatch(fetchEntries());
+        }
+        return listing("a");
+      });
+      await store.dispatch(fetchEntries());
+      expect(listEntries).toHaveBeenCalledTimes(1 + MAX_FOLLOW_UP_FETCHES);
+      expect(store.getState().agents.refreshQueued).toBe(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(listEntries).toHaveBeenCalledTimes(2 + MAX_FOLLOW_UP_FETCHES);
+      expect(store.getState().agents.refreshQueued).toBe(false);
+      expect(store.getState().agents.loading).toBe(false);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(listEntries).toHaveBeenCalledTimes(2 + MAX_FOLLOW_UP_FETCHES);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("fails the fetch when the follow-up rejects", async () => {
