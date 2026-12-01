@@ -249,7 +249,7 @@ func (s *Store) Delete(ctx context.Context, id, baseETag string) (*wiki.DeleteRe
 	if page == nil {
 		return nil, fmt.Errorf("page %s in %s: %w", id, s.scope, wiki.ErrNotFound)
 	}
-	if err := checkBaseETag(baseETag, page.ETag); err != nil {
+	if err = checkBaseETag(baseETag, page.ETag); err != nil {
 		return nil, err
 	}
 	now := s.timestamp()

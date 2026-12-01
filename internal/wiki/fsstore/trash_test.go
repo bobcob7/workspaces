@@ -1,7 +1,6 @@
 package fsstore
 
 import (
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -48,7 +47,7 @@ func TestStore_trashPage(t *testing.T) {
 		assert.NotEqual(t, first.Trash, second.Trash)
 		for _, trash := range []string{first.Trash, second.Trash} {
 			_, err := os.Stat(trash)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 		}
 	})
 	t.Run("writes the trash file under the metadata directory's trash folder", func(t *testing.T) {
@@ -56,7 +55,7 @@ func TestStore_trashPage(t *testing.T) {
 		page := putNew(t, store, "a", "one")
 		result, err := store.Delete(t.Context(), page.ID, "")
 		require.NoError(t, err)
-		assert.Equal(t, filepath.Join(store.metaDir, trashDir, fmt.Sprintf("%s-20261130T120000Z.md", page.ID)), result.Trash)
+		assert.Equal(t, filepath.Join(store.metaDir, trashDir, page.ID+"-20261130T120000Z.md"), result.Trash)
 	})
 }
 
@@ -72,11 +71,11 @@ func TestStore_pruneTrash(t *testing.T) {
 		writeFile(t, trash, "notes.md", "x")
 		require.NoError(t, store.pruneTrash(testTime))
 		_, err := os.Stat(filepath.Join(trash, old))
-		assert.ErrorIs(t, err, fs.ErrNotExist)
+		require.ErrorIs(t, err, fs.ErrNotExist)
 		_, err = os.Stat(filepath.Join(trash, recent))
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		_, err = os.Stat(filepath.Join(trash, "notes.md"))
-		assert.NoError(t, err)
+		require.NoError(t, err)
 	})
 	t.Run("removes nothing when TrashDays is zero", func(t *testing.T) {
 		store := newTestStore(t, Options{})
@@ -85,7 +84,7 @@ func TestStore_pruneTrash(t *testing.T) {
 		writeFile(t, trash, old, "x")
 		require.NoError(t, store.pruneTrash(testTime))
 		_, err := os.Stat(filepath.Join(trash, old))
-		assert.NoError(t, err)
+		require.NoError(t, err)
 	})
 	t.Run("is a no-op when there is no trash folder", func(t *testing.T) {
 		store := newTestStore(t, Options{TrashDays: DefaultTrashDays})
@@ -97,6 +96,6 @@ func TestStore_pruneTrash(t *testing.T) {
 		writeFile(t, filepath.Join(store.metaDir, trashDir), old, "x")
 		putNew(t, store, "a", "one")
 		_, err := os.Stat(filepath.Join(store.metaDir, trashDir, old))
-		assert.ErrorIs(t, err, fs.ErrNotExist)
+		require.ErrorIs(t, err, fs.ErrNotExist)
 	})
 }

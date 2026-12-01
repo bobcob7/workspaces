@@ -84,7 +84,7 @@ func TestCheckBaseETag(t *testing.T) {
 	})
 	t.Run("conflicts on a base that differs, with the current etag", func(t *testing.T) {
 		err := checkBaseETag("sha256:old", "sha256:now")
-		assert.ErrorIs(t, err, wiki.ErrConflict)
+		require.ErrorIs(t, err, wiki.ErrConflict)
 		var conflict *wiki.ConflictError
 		require.ErrorAs(t, err, &conflict)
 		assert.Equal(t, "sha256:now", conflict.ETag)

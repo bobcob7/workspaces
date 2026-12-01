@@ -49,8 +49,8 @@ func (s *Store) scan(ctx context.Context) ([]scanned, []string, error) {
 		return nil, nil, err
 	}
 	slices.SortFunc(sc.pages, comparePaths)
-	warnings := append(sc.warnings, keepUniqueIDs(sc.pages)...)
-	return sc.pages, warnings, nil
+	sc.warnings = append(sc.warnings, keepUniqueIDs(sc.pages)...)
+	return sc.pages, sc.warnings, nil
 }
 
 // walk visits dir, a directory depth levels below the page directory.

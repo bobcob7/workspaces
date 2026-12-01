@@ -63,11 +63,11 @@ func trashTime(name string) (time.Time, bool) {
 	if !found {
 		return time.Time{}, false
 	}
-	at := strings.LastIndex(stem, "-")
-	if at < 0 {
+	_, stamp, found := strings.CutLast(stem, "-")
+	if !found {
 		return time.Time{}, false
 	}
-	when, err := time.Parse(trashStamp, stem[at+1:])
+	when, err := time.Parse(trashStamp, stamp)
 	if err != nil {
 		return time.Time{}, false
 	}

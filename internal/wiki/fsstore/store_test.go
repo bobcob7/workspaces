@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -64,7 +65,7 @@ func TestOpen(t *testing.T) {
 	t.Parallel()
 	t.Run("rejects a scope with no kind", func(t *testing.T) {
 		_, err := Open(wiki.Scope{}, t.TempDir(), t.TempDir(), Options{})
-		assert.ErrorIs(t, err, wiki.ErrInvalid)
+		require.ErrorIs(t, err, wiki.ErrInvalid)
 	})
 	t.Run("takes the default modes and lock wait for zero options", func(t *testing.T) {
 		store, err := Open(wiki.Scope{Kind: wiki.KindLocal}, t.TempDir(), t.TempDir(), Options{})
@@ -121,12 +122,12 @@ func TestStore_Put(t *testing.T) {
 		store := newTestStore(t, Options{})
 		page := putNew(t, store, "a", "one")
 		_, err := store.Put(t.Context(), &wiki.PutRequest{ID: page.ID, Path: "b", Body: "two"})
-		assert.ErrorIs(t, err, wiki.ErrInvalid)
+		require.ErrorIs(t, err, wiki.ErrInvalid)
 	})
 	t.Run("is not found for an unknown id", func(t *testing.T) {
 		store := newTestStore(t, Options{})
 		_, err := store.Put(t.Context(), &wiki.PutRequest{ID: "wp-0123456789ab", Path: "a", Body: "x"})
-		assert.ErrorIs(t, err, wiki.ErrNotFound)
+		require.ErrorIs(t, err, wiki.ErrNotFound)
 	})
 	t.Run("refuses a create on a taken path when CreateOnly is set", func(t *testing.T) {
 		store := newTestStore(t, Options{})
@@ -142,7 +143,7 @@ func TestStore_Put(t *testing.T) {
 		_, err := store.Move(t.Context(), &wiki.MoveRequest{ID: "wp-010101010101", NewPath: "b"})
 		require.NoError(t, err)
 		_, err = store.Put(t.Context(), &wiki.PutRequest{Path: "a", Body: "two", CreateOnly: true})
-		assert.ErrorIs(t, err, wiki.ErrExists)
+		require.ErrorIs(t, err, wiki.ErrExists)
 	})
 	t.Run("replaces a page at a taken path without CreateOnly", func(t *testing.T) {
 		store := newTestStore(t, Options{})
@@ -156,13 +157,13 @@ func TestStore_Put(t *testing.T) {
 		store := newTestStore(t, Options{})
 		for _, path := range []string{"../x", "a/../../x", "/etc/passwd", `a\b`, "C:x", "a/./b", "%2e%2e/x"} {
 			_, err := store.Put(t.Context(), &wiki.PutRequest{Path: path, Body: "x"})
-			assert.ErrorIs(t, err, wiki.ErrInvalid, path)
+			require.ErrorIs(t, err, wiki.ErrInvalid, path)
 		}
 	})
 	t.Run("refuses an extra value that front matter cannot hold", func(t *testing.T) {
 		store := newTestStore(t, Options{})
 		_, err := store.Put(t.Context(), &wiki.PutRequest{Path: "a", Body: "x", Extra: map[string]any{"n": 1}})
-		assert.ErrorIs(t, err, wiki.ErrInvalid)
+		require.ErrorIs(t, err, wiki.ErrInvalid)
 	})
 	t.Run("accepts a page of exactly MaxPageBytes and refuses one byte more", func(t *testing.T) {
 		store := newTestStore(t, Options{})
@@ -175,13 +176,13 @@ func TestStore_Put(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, int64(wiki.MaxPageBytes), info.Size())
 		_, err = store.Put(t.Context(), &wiki.PutRequest{Path: "extra", Title: "Title extra", Body: body + "a"})
-		assert.ErrorIs(t, err, wiki.ErrInvalid)
+		require.ErrorIs(t, err, wiki.ErrInvalid)
 	})
 	t.Run("refuses a create when the scope is full", func(t *testing.T) {
 		store := newTestStore(t, Options{})
 		writePlainPages(t, store.pageDir, wiki.MaxPages)
 		_, err := store.Put(t.Context(), &wiki.PutRequest{Path: "one-more", Body: "x"})
-		assert.ErrorIs(t, err, wiki.ErrFull)
+		require.ErrorIs(t, err, wiki.ErrFull)
 	})
 	t.Run("is busy when another holder keeps the scope lock", func(t *testing.T) {
 		store := newTestStore(t, Options{LockWait: 20 * time.Millisecond})
@@ -205,7 +206,7 @@ func TestStore_Put(t *testing.T) {
 		require.NoError(t, os.Symlink(filepath.Join(store.pageDir, "real"), filepath.Join(store.pageDir, "indir")))
 		for _, path := range []string{"link", "outdir/x", "indir/x"} {
 			_, err := store.Put(t.Context(), &wiki.PutRequest{Path: path, Body: "x"})
-			assert.ErrorIs(t, err, wiki.ErrInvalid, path)
+			require.ErrorIs(t, err, wiki.ErrInvalid, path)
 		}
 		data, err := os.ReadFile(victim)
 		require.NoError(t, err)
@@ -254,12 +255,12 @@ func TestStore_Get(t *testing.T) {
 	t.Run("is not found for an unknown page", func(t *testing.T) {
 		store := newTestStore(t, Options{})
 		_, err := store.Get(t.Context(), wiki.PageRef{Path: "missing"})
-		assert.ErrorIs(t, err, wiki.ErrNotFound)
+		require.ErrorIs(t, err, wiki.ErrNotFound)
 	})
 	t.Run("refuses a reference with neither id nor path", func(t *testing.T) {
 		store := newTestStore(t, Options{})
 		_, err := store.Get(t.Context(), wiki.PageRef{})
-		assert.ErrorIs(t, err, wiki.ErrInvalid)
+		require.ErrorIs(t, err, wiki.ErrInvalid)
 	})
 }
 
@@ -292,7 +293,7 @@ func TestStore_List(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, second.Pages, 1)
 		assert.Equal(t, "c", second.Pages[0].Path)
-		assert.Equal(t, "", second.Next)
+		assert.Empty(t, second.Next)
 	})
 	t.Run("returns an empty list for an empty scope", func(t *testing.T) {
 		store := newTestStore(t, Options{})
@@ -304,7 +305,7 @@ func TestStore_List(t *testing.T) {
 		store := newTestStore(t, Options{})
 		for _, limit := range []int{-1, 1001} {
 			_, err := store.List(t.Context(), wiki.ListOptions{Limit: limit})
-			assert.ErrorIs(t, err, wiki.ErrInvalid, fmt.Sprint(limit))
+			require.ErrorIs(t, err, wiki.ErrInvalid, strconv.Itoa(limit))
 		}
 	})
 }
@@ -321,7 +322,7 @@ func TestStore_Move(t *testing.T) {
 		assert.Equal(t, page.ID, result.Page.ID)
 		assert.Equal(t, []string{"a"}, result.Page.Aliases)
 		_, err = os.Stat(filepath.Join(store.pageDir, "a.md"))
-		assert.ErrorIs(t, err, fs.ErrNotExist)
+		require.ErrorIs(t, err, fs.ErrNotExist)
 	})
 	t.Run("removes directories the move empties", func(t *testing.T) {
 		store := newTestStore(t, Options{})
@@ -329,20 +330,20 @@ func TestStore_Move(t *testing.T) {
 		_, err := store.Move(t.Context(), &wiki.MoveRequest{ID: page.ID, NewPath: "b"})
 		require.NoError(t, err)
 		_, err = os.Stat(filepath.Join(store.pageDir, "old"))
-		assert.ErrorIs(t, err, fs.ErrNotExist)
+		require.ErrorIs(t, err, fs.ErrNotExist)
 	})
 	t.Run("refuses a target that another page holds or aliases", func(t *testing.T) {
 		store := newTestStore(t, Options{})
 		first := putNew(t, store, "a", "one")
 		putNew(t, store, "b", "two")
 		_, err := store.Move(t.Context(), &wiki.MoveRequest{ID: first.ID, NewPath: "b"})
-		assert.ErrorIs(t, err, wiki.ErrExists)
+		require.ErrorIs(t, err, wiki.ErrExists)
 	})
 	t.Run("refuses a move to the page's own path", func(t *testing.T) {
 		store := newTestStore(t, Options{})
 		page := putNew(t, store, "a", "one")
 		_, err := store.Move(t.Context(), &wiki.MoveRequest{ID: page.ID, NewPath: "a"})
-		assert.ErrorIs(t, err, wiki.ErrInvalid)
+		require.ErrorIs(t, err, wiki.ErrInvalid)
 	})
 	t.Run("moves back onto its own alias and drops that alias", func(t *testing.T) {
 		store := newTestStore(t, Options{})
@@ -370,12 +371,12 @@ func TestStore_Move(t *testing.T) {
 		store := newTestStore(t, Options{})
 		page := putNew(t, store, "a", "one")
 		_, err := store.Move(t.Context(), &wiki.MoveRequest{ID: page.ID, NewPath: "b", BaseETag: "sha256:stale"})
-		assert.ErrorIs(t, err, wiki.ErrConflict)
+		require.ErrorIs(t, err, wiki.ErrConflict)
 	})
 	t.Run("is not found for an unknown id", func(t *testing.T) {
 		store := newTestStore(t, Options{})
 		_, err := store.Move(t.Context(), &wiki.MoveRequest{ID: "wp-0123456789ab", NewPath: "b"})
-		assert.ErrorIs(t, err, wiki.ErrNotFound)
+		require.ErrorIs(t, err, wiki.ErrNotFound)
 	})
 }
 
@@ -393,7 +394,7 @@ func TestStore_Delete(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, original, trashed)
 		_, err = os.Stat(filepath.Join(store.pageDir, "a.md"))
-		assert.ErrorIs(t, err, fs.ErrNotExist)
+		require.ErrorIs(t, err, fs.ErrNotExist)
 	})
 	t.Run("keeps no trash when TrashDays is zero", func(t *testing.T) {
 		store := newTestStore(t, Options{})
@@ -402,13 +403,13 @@ func TestStore_Delete(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, result.Trash)
 		_, err = os.Stat(filepath.Join(store.metaDir, trashDir))
-		assert.ErrorIs(t, err, fs.ErrNotExist)
+		require.ErrorIs(t, err, fs.ErrNotExist)
 	})
 	t.Run("conflicts on a stale base etag", func(t *testing.T) {
 		store := newTestStore(t, Options{})
 		page := putNew(t, store, "a", "one")
 		_, err := store.Delete(t.Context(), page.ID, "sha256:stale")
-		assert.ErrorIs(t, err, wiki.ErrConflict)
+		require.ErrorIs(t, err, wiki.ErrConflict)
 	})
 	t.Run("removes directories the delete empties", func(t *testing.T) {
 		store := newTestStore(t, Options{})
@@ -416,11 +417,11 @@ func TestStore_Delete(t *testing.T) {
 		_, err := store.Delete(t.Context(), page.ID, "")
 		require.NoError(t, err)
 		_, err = os.Stat(filepath.Join(store.pageDir, "old"))
-		assert.ErrorIs(t, err, fs.ErrNotExist)
+		require.ErrorIs(t, err, fs.ErrNotExist)
 	})
 	t.Run("is not found for an unknown id", func(t *testing.T) {
 		store := newTestStore(t, Options{})
 		_, err := store.Delete(t.Context(), "wp-0123456789ab", "")
-		assert.ErrorIs(t, err, wiki.ErrNotFound)
+		require.ErrorIs(t, err, wiki.ErrNotFound)
 	})
 }
