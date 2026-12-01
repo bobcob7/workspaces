@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { WikiSearchHit, WikiSearchResult } from "../../api";
 import { fakeApi, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
-import { highlightParts, syntaxHelp, WikiSearch } from "./WikiSearch";
+import { highlightParts, plainSnippet, snippetParts, syntaxHelp, WikiSearch } from "./WikiSearch";
 
 const hit = (snippet: string, highlights: WikiSearchHit["highlights"], overrides: Partial<WikiSearchHit["page"]> = {}): WikiSearchHit => ({
   page: {
@@ -137,5 +137,36 @@ describe("WikiSearch", () => {
     for (const field of ["title:", "path:", "tag:", "scope:", "id:", "links:", "linkedfrom:", "updated:", "created:", "is:", "fm."]) {
       expect(help).toHaveTextContent(field);
     }
+  });
+});
+
+describe("plainSnippet", () => {
+  it.each([
+    ["deploy]].", "deploy."],
+    ["[Go testing](wiki:global/go/testing)", "Go testing"],
+    ["flowchart TD Build -->", "Build"],
+    ["see [[runbooks/rollback|Rollback]] now", "see Rollback now"],
+    ["## Deploy", "Deploy"],
+    ["```bash\nmake deploy", "make deploy"],
+    ["Build --> Deploy", "Build Deploy"],
+  ])("shows %j as %j", (snippet, shown) => {
+    expect(plainSnippet(snippet)).toBe(shown);
+  });
+});
+
+describe("snippetParts", () => {
+  it("keeps the mark on a stray closing wikilink fragment's word", () => {
+    expect(snippetParts("deploy]].", [[0, 6]])).toEqual([
+      { text: "deploy", marked: true },
+      { text: ".", marked: false },
+    ]);
+  });
+
+  it("marks a whole wikilink display when the highlight falls inside its target", () => {
+    expect(snippetParts("see [[runbooks/rollback]] now", [[15, 23]])).toEqual([
+      { text: "see ", marked: false },
+      { text: "runbooks/rollback", marked: true },
+      { text: " now", marked: false },
+    ]);
   });
 });

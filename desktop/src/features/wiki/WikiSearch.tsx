@@ -51,17 +51,87 @@ export const highlightParts = (snippet: string, highlights: WikiSearchHit["highl
 
 const sortLabels: Readonly<Record<WikiSort, string>> = { relevance: "Relevance", updated: "Recently updated", title: "Title" };
 
-const wikilinkPattern = new RegExp(wikilinkSource, "g");
-const codeFencePattern = /`{3,}[^\n]*/g;
+/** Markup a snippet shows as plain text: wikilinks, Markdown links, code fence lines, heading and mermaid markers, and stray wikilink brackets. */
+const markupPattern = new RegExp(
+  [
+    wikilinkSource,
+    /!?\[([^\]\n]*)\]\([^)\n]*\)/.source,
+    /`{3,}[^\n]*/.source,
+    /^#{1,6}[ \t]+/.source,
+    /(?:flowchart|graph)[ \t]+(?:TD|TB|BT|LR|RL)\b/.source,
+    /[ \t]*-->[ \t]*/.source,
+    /\[\[|\]\]/.source,
+  ].join("|"),
+  "gm",
+);
 
-/** A snippet's text without its Markdown markers: a wikilink shows its label or target, code fence lines go. */
+export interface SnippetPart {
+  readonly text: string;
+  readonly marked: boolean;
+}
+
+/** The text a piece of markup shows: a wikilink its label or target, a Markdown link its text, a mermaid arrow a space, the rest nothing. */
+const displayOf = (markup: string, groups: readonly (string | undefined)[]): string => {
+  const [target, , label, linkText] = groups;
+  if (target !== undefined) {
+    return label ?? target;
+  }
+  if (linkText !== undefined) {
+    return linkText;
+  }
+  return markup.includes("-->") ? " " : "";
+};
+
+const runsOf = (runes: readonly string[], from: number, to: number, isMarked: (index: number) => boolean): SnippetPart[] => {
+  const parts: SnippetPart[] = [];
+  for (let index = from; index < to; index++) {
+    const marked = isMarked(index);
+    const last = parts.at(-1);
+    const rune = runes[index] ?? "";
+    if (last?.marked === marked) {
+      parts[parts.length - 1] = { text: last.text + rune, marked };
+    } else {
+      parts.push({ text: rune, marked });
+    }
+  }
+  return parts;
+};
+
+/**
+ * A snippet as runs of text, marked or not, with its markup shown as plain text. The highlights are rune
+ * offsets into the raw snippet, so markup is found there first; a piece of markup is marked when any rune of it is.
+ */
+export const snippetParts = (snippet: string, highlights: WikiSearchHit["highlights"]): readonly SnippetPart[] => {
+  const runes = Array.from(snippet);
+  const isMarked = (index: number): boolean => highlights.some(([start, end]) => index >= start && index < end);
+  const parts: SnippetPart[] = [];
+  let cursor = 0;
+  for (const match of snippet.matchAll(markupPattern)) {
+    const start = Array.from(snippet.slice(0, match.index ?? 0)).length;
+    const end = start + Array.from(match[0]).length;
+    parts.push(...runsOf(runes, cursor, start, isMarked));
+    const shown = displayOf(match[0], match.slice(1));
+    if (shown !== "") {
+      const marked = [...Array(end - start).keys()].some((offset) => isMarked(start + offset));
+      parts.push({ text: shown, marked });
+    }
+    cursor = end;
+  }
+  parts.push(...runsOf(runes, cursor, runes.length, isMarked));
+  return parts;
+};
+
+/** A snippet's text without its markup, as the results show it. */
 export const plainSnippet = (text: string): string =>
-  text.replace(codeFencePattern, "").replace(wikilinkPattern, (_match, target: string, _fragment: string | undefined, label: string | undefined) => label ?? target);
+  snippetParts(text, [])
+    .map((part) => part.text)
+    .join("")
+    .trim();
 
 const Snippet = ({ hit }: { readonly hit: WikiSearchHit }): JSX.Element => (
   <p className={styles.snippet}>
-    {highlightParts(hit.snippet, hit.highlights).map((part, index) =>
-      part.marked ? <mark key={index}>{plainSnippet(part.text)}</mark> : <span key={index}>{plainSnippet(part.text)}</span>,
+    {snippetParts(hit.snippet, hit.highlights).map((part, index) =>
+      part.marked ? <mark key={index}>{part.text}</mark> : <span key={index}>{part.text}</span>,
     )}
   </p>
 );
