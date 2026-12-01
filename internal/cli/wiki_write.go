@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -328,7 +329,11 @@ func (w wikiWriter) putJSON(ctx context.Context, in *wikiPutJSON) (wikiWriteJSON
 		return w.putByID(ctx, b, in)
 	}
 	if !in.CreateOnly {
-		if id := pageIDAt(ctx, b, in.Path); id != "" {
+		id, err := pageIDAt(ctx, b, in.Path)
+		if err != nil {
+			return wikiWriteJSON{}, err
+		}
+		if id != "" {
 			in.ID = id
 			return w.putByID(ctx, b, in)
 		}
@@ -366,13 +371,20 @@ func (w wikiWriter) putByID(ctx context.Context, b hub.Backend, in *wikiPutJSON)
 	}, noBaseETagWarnings(in.BaseETag, "overwritten"))
 }
 
-// pageIDAt is the id of the page at path in b, or "" when there is none.
-func pageIDAt(ctx context.Context, b hub.Backend, path string) string {
+// pageIDAt is the id of the page at path in b, or "" when no page is there.
+// Any other failure to look is returned.
+func pageIDAt(ctx context.Context, b hub.Backend, path string) (string, error) {
 	page, err := b.Get(ctx, wiki.PageRef{Path: path})
-	if err != nil || page.Path != path {
-		return ""
+	if errors.Is(err, wiki.ErrNotFound) {
+		return "", nil
 	}
-	return page.ID
+	if err != nil {
+		return "", wikiError(err)
+	}
+	if page.Path != path {
+		return "", nil
+	}
+	return page.ID, nil
 }
 
 // titleOf is the flag's title when one is given, else the page file's.
@@ -628,7 +640,10 @@ func (a *App) wikiInputSource(file string) (io.Reader, func(), error) {
 	if err != nil {
 		return nil, nil, newError(codeWikiInvalid, fmt.Errorf("reading %s: %w", file, err))
 	}
-	return f, func() { _ = f.Close() }, nil
+	return f, func() {
+		// Read-only: a failed close loses no data.
+		_ = f.Close()
+	}, nil
 }
 
 // readWikiPutJSON reads ws wiki put's JSON from stdin. Unknown fields are a

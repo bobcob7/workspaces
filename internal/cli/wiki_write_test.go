@@ -364,6 +364,17 @@ func TestApp_machineWikiCheck(t *testing.T) {
 }
 
 func TestApp_wikiPut(t *testing.T) {
+	t.Run("without create_only, a page at the path is updated", func(t *testing.T) {
+		e, dir := newWikiAgentApp(t)
+		seedWiki(t, e, dir)
+		before := runWikiGet(t, e, "@wiki:local/runbooks/rollback")
+		e.app.stdin = strings.NewReader(`{"version":1,"scope":"local","id":null,"path":"runbooks/rollback","title":"Rollback","tags":[],"frontmatter":{},"body":"Upserted.\n","base_etag":null,"create_only":false}`)
+		code, out := runWikiPut(t, e)
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.Equal(t, false, out["created"])
+		assert.Equal(t, before.id, wikiPageField(t, out, "id"))
+		assert.Equal(t, "Upserted.\n", wikiBodyOf(t, e, "@wiki:local/runbooks/rollback"))
+	})
 	t.Run("creates a page from JSON and updates it by id", func(t *testing.T) {
 		e, dir := newWikiAgentApp(t)
 		seedWiki(t, e, dir)
