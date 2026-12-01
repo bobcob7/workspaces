@@ -1674,7 +1674,8 @@ esac"#,
 
     fn wiki_ws(log: &std::path::Path) -> String {
         format!(
-            r#"echo "$*" >> "{log}.args"
+            r#"for arg in "$@"; do printf '%s\037' "$arg" >> "{log}.args"; done
+printf '\n' >> "{log}.args"
 /bin/cat >> "{log}.stdin"
 echo '{{"warnings":[]}}'"#,
             log = log.display()
@@ -1757,29 +1758,48 @@ echo '{{"warnings":[]}}'"#,
                 .unwrap_or_else(|e| panic!("{command}: {e:?}"));
         }
         let recorded = std::fs::read_to_string(log.path().join("calls.args")).unwrap();
-        let lines: Vec<&str> = recorded.lines().collect();
-        assert_eq!(
-            lines,
-            [
-                "wiki scopes --json --workspace=w-1",
-                "wiki list --json --scope=project:infra --prefix=runbooks --limit 1000",
-                "wiki show --json --workspace=w-1 -- @wiki:local/a",
-                "wiki put - --json --workspace=w-1",
-                "wiki mv --json --base-etag=sha256:1 --no-rewrite -- local/a b",
-                "wiki rm --json -- local/a",
-                "wiki search --json --scope=local --limit=5 --sort=updated -- deploy",
-                "wiki links --json -- local/a",
-                "wiki graph --json --root=local/a --depth=2 --limit=50",
-                "wiki check --json --scope=local",
-                "wiki project list --json",
-                "wiki project set --json -- w-1 infra",
-                "wiki conversations --json --workspace=w-1",
-                "wiki cite --json --workspace=w-1 -- @wiki:local/a",
-                "wiki sync --json",
-            ]
-        );
+        let calls_args: Vec<Vec<&str>> = recorded
+            .lines()
+            .map(|line| line.trim_end_matches('\u{1f}').split('\u{1f}').collect())
+            .collect();
+        let expected: Vec<Vec<&str>> = [
+            "wiki scopes --json --workspace=w-1",
+            "wiki list --json --scope=project:infra --prefix=runbooks --limit 1000",
+            "wiki show --json --workspace=w-1 -- @wiki:local/a",
+            "wiki put - --json --workspace=w-1",
+            "wiki mv --json --base-etag=sha256:1 --no-rewrite -- local/a b",
+            "wiki rm --json -- local/a",
+            "wiki search --json --scope=local --limit=5 --sort=updated -- deploy",
+            "wiki links --json -- local/a",
+            "wiki graph --json --root=local/a --depth=2 --limit=50",
+            "wiki check --json --scope=local",
+            "wiki project list --json",
+            "wiki project set --json -- w-1 infra",
+            "wiki conversations --json --workspace=w-1",
+            "wiki cite --json --workspace=w-1 -- @wiki:local/a",
+            "wiki sync --json",
+        ]
+        .iter()
+        .map(|line| line.split(' ').collect())
+        .collect();
+        assert_eq!(calls_args, expected);
         let stdin = std::fs::read_to_string(log.path().join("calls.stdin")).unwrap();
-        assert!(stdin.contains(r#""version":1"#), "{stdin}");
+        let sent: serde_json::Value = serde_json::from_str(&stdin).unwrap();
+        assert_eq!(
+            sent,
+            serde_json::json!({
+                "version": 1,
+                "scope": "local",
+                "id": null,
+                "path": "notes/a",
+                "title": "A",
+                "tags": [],
+                "frontmatter": null,
+                "body": "# A",
+                "base_etag": null,
+                "create_only": true,
+            })
+        );
     }
 
     #[tokio::test]
