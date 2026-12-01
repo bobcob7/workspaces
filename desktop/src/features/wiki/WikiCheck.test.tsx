@@ -67,6 +67,13 @@ describe("WikiCheck", () => {
     expect(store.getState().wiki.selected).toBe("wp-2");
   });
 
+  it("opens the page of a broken link when its title is pressed", async () => {
+    const store = testStore({ api: checkedApi(result({ broken: [{ page: page("wp-1", "Release"), text: "[[Missing]]", line: 3, reason: "not_found" }] })) });
+    renderWithStore(<WikiCheck />, store);
+    fireEvent.click(await screen.findByRole("button", { name: "Release" }));
+    expect(store.getState().wiki.selected).toBe("wp-1");
+  });
+
   it("says why the check failed", async () => {
     const failure = { code: "wiki_unreachable", message: "global is offline" };
     renderWithStore(<WikiCheck />, testStore({ api: fakeApi({ wikiCheck: vi.fn(async () => Promise.reject(failure)) }) }));

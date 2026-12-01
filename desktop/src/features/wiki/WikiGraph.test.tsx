@@ -95,6 +95,40 @@ describe("WikiGraph", () => {
     expect(store.getState().wiki.selected).toBe("wp-2");
   });
 
+  it("opens a page when its node is activated with the space bar", async () => {
+    const store = testStore({ api: graphApi(graph()) });
+    renderWithStore(<WikiGraph />, store);
+    fireEvent.keyDown(await screen.findByRole("button", { name: "Release" }), { key: " " });
+    expect(store.getState().wiki.selected).toBe("wp-2");
+  });
+
+  it("colours each node by its scope kind", async () => {
+    const value = graph({
+      nodes: [
+        node("wp-1", "Repo page", { scope: "repo:github.com/acme/app" }),
+        node("wp-2", "Project page", { scope: "project:alpha" }),
+        node("wp-3", "Local page", { scope: "local" }),
+        node("wp-4", "Global page", { scope: "global" }),
+      ],
+      edges: [],
+    });
+    renderWithStore(<WikiGraph />, testStore({ api: graphApi(value) }));
+    const repo = await screen.findByRole("button", { name: "Repo page" });
+    const project = screen.getByRole("button", { name: "Project page" });
+    const local = screen.getByRole("button", { name: "Local page" });
+    const global = screen.getByRole("button", { name: "Global page" });
+    expect(repo).toHaveAttribute("data-kind", "repo");
+    expect(project).toHaveAttribute("data-kind", "project");
+    expect(local).toHaveAttribute("data-kind", "local");
+    expect(global).toHaveAttribute("data-kind", "global");
+    expect(repo).toHaveClass(styles.repo);
+    expect(project).toHaveClass(styles.project);
+    expect(local).toHaveClass(styles.local);
+    expect(global).toHaveClass(styles.global);
+    const classes = new Set([repo, project, local, global].map((element) => element.getAttribute("class")));
+    expect(classes.size).toBe(4);
+  });
+
   it("says how many pages a truncated graph shows", async () => {
     renderWithStore(<WikiGraph />, testStore({ api: graphApi(graph({ truncated: true })) }));
     expect(await screen.findByText("Showing the 3 most linked pages")).toBeInTheDocument();

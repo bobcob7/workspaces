@@ -128,26 +128,31 @@ export const WikiGraph = (): JSX.Element => {
           {placed.edges.map((edge) => (
             <line key={edge.key} x1={edge.from.x} y1={edge.from.y} x2={edge.to.x} y2={edge.to.y} className={styles.edge} />
           ))}
-          {placed.nodes.map(({ node, point }) => (
-            <g
-              key={node.id}
-              className={kindClass[scopeKindOf(node.scope)]}
-              role={node.missing ? undefined : "button"}
-              tabIndex={node.missing ? undefined : 0}
-              aria-label={node.missing ? undefined : node.title}
-              onClick={() => openNode(node)}
-              onKeyDown={(event: KeyboardEvent<SVGGElement>) => {
-                if (event.key === "Enter") {
-                  openNode(node);
-                }
-              }}
-            >
-              <circle cx={point.x} cy={point.y} r={NODE_RADIUS} className={node.missing ? styles.missing : styles.dot} />
-              <text x={point.x + NODE_RADIUS + 4} y={point.y + 4} className={styles.label}>
-                {node.title}
-              </text>
-            </g>
-          ))}
+          {placed.nodes.map(({ node, point }) => {
+            const kind = scopeKindOf(node.scope);
+            return (
+              <g
+                key={node.id}
+                data-kind={kind}
+                className={kindClass[kind]}
+                role={node.missing ? undefined : "button"}
+                tabIndex={node.missing ? undefined : 0}
+                aria-label={node.missing ? undefined : node.title}
+                onClick={() => openNode(node)}
+                onKeyDown={(event: KeyboardEvent<SVGGElement>) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    openNode(node);
+                  }
+                }}
+              >
+                <circle cx={point.x} cy={point.y} r={NODE_RADIUS} className={node.missing ? styles.missing : styles.dot} />
+                <text x={point.x + NODE_RADIUS + 4} y={point.y + 4} className={styles.label}>
+                  {node.title}
+                </text>
+              </g>
+            );
+          })}
         </g>
       </svg>
     </section>
