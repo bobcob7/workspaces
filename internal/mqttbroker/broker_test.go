@@ -464,3 +464,56 @@ func TestBroker_restart(t *testing.T) {
 	require.NoError(t, client.Publish(t.Context(), envproto.Message{Topic: "env/a/up", Payload: []byte("x"), QoS: 1}))
 	assert.Equal(t, "x", string(waitMessage(t, ch).Payload))
 }
+
+func TestBroker_admission(t *testing.T) {
+	t.Run("a connection that died before CONNACK does not stall or linger", func(t *testing.T) {
+		f := startBroker(t)
+		dead := f.broker.Authenticate(t, "env-a")
+		dead.Client.Stop(nil) // mochi stops it when SendConnack fails; no OnDisconnect follows
+		start := time.Now()
+		live := f.broker.Authenticate(t, "env-a")
+		assert.Less(t, time.Since(start), time.Second, "the dead entry must not make takeOver wait")
+		assert.True(t, live.Open())
+		assert.Len(t, f.broker.Clients(), 1)
+	})
+	t.Run("Clients and Disconnect skip a connection that died before CONNACK", func(t *testing.T) {
+		f := startBroker(t)
+		dead := f.broker.Authenticate(t, "env-a")
+		dead.Client.Stop(nil)
+		assert.Empty(t, f.broker.Clients())
+		assert.Zero(t, f.broker.Disconnect("s-env-a"))
+	})
+	t.Run("concurrent connects with one CN leave exactly one open and tracked", func(t *testing.T) {
+		f := startBroker(t)
+		const n = 8
+		attempts := make([]*mqttbroker.Attempt, n)
+		var wg sync.WaitGroup
+		for i := range n {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				attempts[i] = f.broker.Authenticate(t, "env-a")
+			}()
+		}
+		wg.Wait()
+		open := 0
+		for _, a := range attempts {
+			if a.Open() {
+				open++
+			}
+		}
+		assert.Equal(t, 1, open)
+		assert.Len(t, f.broker.Clients(), 1)
+	})
+	t.Run("takeOver ends every earlier connection of the CN, not only one", func(t *testing.T) {
+		f := startBroker(t)
+		first := f.broker.Track(t, "env-a")
+		second := f.broker.Track(t, "env-a")
+		other := f.broker.Track(t, "env-b")
+		last := f.broker.Authenticate(t, "env-a")
+		assert.False(t, first.Open())
+		assert.False(t, second.Open())
+		assert.True(t, other.Open())
+		assert.True(t, last.Open())
+	})
+}

@@ -66,6 +66,11 @@ type Broker struct {
 type session struct {
 	peer envproto.Peer
 	gone chan struct{}
+	// established is true once mochi has sent CONNACK. From then on mochi
+	// always calls OnDisconnect, which closes gone. Before that it doesn't: a
+	// failed CONNACK or resend returns without a hook, so such a session ends
+	// with its client closed and is pruned instead.
+	established bool
 }
 
 // New returns a broker that isn't started.
@@ -178,6 +183,7 @@ func (b *Broker) Subscribe(ctx context.Context, filter string, fn func(envproto.
 func (b *Broker) Clients() []envproto.Peer {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.pruneLocked()
 	peers := make([]envproto.Peer, 0, len(b.live))
 	for _, s := range b.live {
 		peers = append(peers, s.peer)
@@ -190,6 +196,7 @@ func (b *Broker) Clients() []envproto.Peer {
 func (b *Broker) Disconnect(serial string) int {
 	b.mu.Lock()
 	srv := b.srv
+	b.pruneLocked()
 	var matched []*mqtt.Client
 	for cl, s := range b.live {
 		if s.peer.Serial == serial {
@@ -238,6 +245,26 @@ func (b *Broker) track(cl *mqtt.Client, peer envproto.Peer) {
 	b.live[cl] = &session{peer: peer, gone: make(chan struct{})}
 }
 
+// pruneLocked forgets the connections that closed before CONNACK, which mochi
+// never reports to OnDisconnect. b.mu must be held.
+func (b *Broker) pruneLocked() {
+	for cl, s := range b.live {
+		if !s.established && cl.Closed() {
+			delete(b.live, cl)
+			close(s.gone)
+		}
+	}
+}
+
+// establish marks a connection as past CONNACK.
+func (b *Broker) establish(cl *mqtt.Client) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if s, ok := b.live[cl]; ok {
+		s.established = true
+	}
+}
+
 // untrack forgets a connection and wakes whoever waits for it.
 func (b *Broker) untrack(cl *mqtt.Client) {
 	b.mu.Lock()
@@ -260,33 +287,52 @@ func (b *Broker) peerOf(cl *mqtt.Client) envproto.Peer {
 	return envproto.Peer{ClientID: cl.ID, CN: cl.ID}
 }
 
-// takeOver ends the old connection of the environment id, if any, before the
-// new one is admitted. mochi's own takeover can lose the new client's
-// messages (its issue 562), so the old session is removed here.
-func (b *Broker) takeOver(id string) {
+// admit tracks the new connection cl of peer and ends every old connection of
+// the same environment before cl is admitted. mochi's own takeover can lose
+// the new client's messages (its issue 562), so the old sessions are removed
+// here. Finding the old connections and tracking cl is one critical section,
+// so two concurrent connects of one CN can't both stay tracked: the later one
+// takes over the earlier.
+func (b *Broker) admit(cl *mqtt.Client, peer envproto.Peer) {
 	b.mu.Lock()
 	srv := b.srv
-	var old *mqtt.Client
-	var gone chan struct{}
-	for cl, s := range b.live {
-		if s.peer.CN == id {
-			old, gone = cl, s.gone
+	b.pruneLocked()
+	var old []*mqtt.Client
+	var waits []chan struct{}
+	for other, s := range b.live {
+		if s.peer.CN == peer.CN {
+			old = append(old, other)
+			waits = append(waits, s.gone)
 		}
 	}
+	b.live[cl] = &session{peer: peer, gone: make(chan struct{})}
 	b.mu.Unlock()
-	if old == nil {
+	for i, o := range old {
+		_ = srv.DisconnectClient(o, packets.ErrSessionTakenOver)
+		b.waitGone(o, waits[i], peer.CN)
+		if current, ok := srv.Clients.Get(peer.CN); ok && current == o {
+			srv.UnsubscribeClient(o)
+			o.ClearInflights()
+			srv.Clients.Delete(peer.CN)
+		}
+	}
+}
+
+// waitGone waits up to takeOverWait for the OnDisconnect of old. A connection
+// that never got CONNACK has none, so it is forgotten at once.
+func (b *Broker) waitGone(old *mqtt.Client, gone <-chan struct{}, id string) {
+	b.mu.Lock()
+	b.pruneLocked()
+	s, tracked := b.live[old]
+	pending := tracked && !s.established
+	b.mu.Unlock()
+	if pending {
 		return
 	}
-	_ = srv.DisconnectClient(old, packets.ErrSessionTakenOver)
 	select {
 	case <-gone:
 	case <-time.After(takeOverWait):
 		b.log.Warn("old connection did not end", "client", id)
-	}
-	if current, ok := srv.Clients.Get(id); ok && current == old {
-		srv.UnsubscribeClient(old)
-		old.ClearInflights()
-		srv.Clients.Delete(id)
 	}
 }
 
@@ -303,7 +349,7 @@ func (*hook) ID() string { return "ws-environments" }
 
 // Provides lists the hook points this hook implements.
 func (*hook) Provides(point byte) bool {
-	return slices.Contains([]byte{mqtt.OnConnect, mqtt.OnConnectAuthenticate, mqtt.OnACLCheck, mqtt.OnDisconnect}, point)
+	return slices.Contains([]byte{mqtt.OnConnect, mqtt.OnConnectAuthenticate, mqtt.OnSessionEstablished, mqtt.OnACLCheck, mqtt.OnDisconnect}, point)
 }
 
 // OnConnect checks the will topic with the publish ACL: mochi publishes a
@@ -340,8 +386,7 @@ func (h *hook) OnConnectAuthenticate(cl *mqtt.Client, _ packets.Packet) bool { /
 	}
 	cl.ID = peer.ClientID
 	cl.Properties.Username = nil
-	h.b.takeOver(peer.CN)
-	h.b.track(cl, peer)
+	h.b.admit(cl, peer)
 	return true
 }
 
@@ -358,6 +403,11 @@ func (h *hook) OnACLCheck(cl *mqtt.Client, topic string, write bool) bool {
 	h.b.log.Warn("acl violation", "client", peer.ClientID, "topic", topic)
 	_ = h.srv.DisconnectClient(cl, packets.ErrNotAuthorized)
 	return false
+}
+
+// OnSessionEstablished marks the connection as past CONNACK.
+func (h *hook) OnSessionEstablished(cl *mqtt.Client, _ packets.Packet) { //nolint:gocritic // hugeParam: the module fixes the hook signature.
+	h.b.establish(cl)
 }
 
 // OnDisconnect forgets the connection.
