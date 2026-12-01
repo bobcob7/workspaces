@@ -137,10 +137,20 @@ func TestStore_Put(t *testing.T) {
 		_, err := store.Put(t.Context(), &wiki.PutRequest{ID: page.ID, Path: "b", Body: "two"})
 		require.ErrorIs(t, err, wiki.ErrInvalid)
 	})
-	t.Run("is not found for an unknown id", func(t *testing.T) {
+	t.Run("creates the page under the id the client names when that id is absent", func(t *testing.T) {
 		store := newTestStore(t, Options{})
-		_, err := store.Put(t.Context(), &wiki.PutRequest{ID: "wp-0123456789ab", Path: "a", Body: "x"})
-		require.ErrorIs(t, err, wiki.ErrNotFound)
+		result, err := store.Put(t.Context(), &wiki.PutRequest{ID: "wp-0123456789ab", Path: "a", Body: "x"})
+		require.NoError(t, err)
+		assert.True(t, result.Created)
+		assert.Equal(t, "wp-0123456789ab", result.Page.ID)
+		data, err := os.ReadFile(filepath.Join(store.pageDir, "a.md"))
+		require.NoError(t, err)
+		assert.Contains(t, string(data), "id: wp-0123456789ab\n")
+	})
+	t.Run("refuses a client id that is not a page id", func(t *testing.T) {
+		store := newTestStore(t, Options{})
+		_, err := store.Put(t.Context(), &wiki.PutRequest{ID: "not-an-id", Path: "a", Body: "x"})
+		require.ErrorIs(t, err, wiki.ErrInvalid)
 	})
 	t.Run("refuses a create on a taken path when CreateOnly is set", func(t *testing.T) {
 		store := newTestStore(t, Options{})

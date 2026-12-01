@@ -157,13 +157,12 @@ func (s *Store) renderPage(page *wiki.Page, now time.Time) ([]byte, *wiki.Page, 
 	return data, parsed, nil
 }
 
-// validatePut checks what the page file can't check for itself: the path of a
-// create, and the value types Render accepts in Extra.
+// validatePut checks what the page file can't check for itself: the path, and
+// the value types Render accepts in Extra. The read-back in renderPage checks
+// the id.
 func validatePut(req *wiki.PutRequest) error {
-	if req.ID == "" {
-		if err := wiki.ValidPath(req.Path); err != nil {
-			return err
-		}
+	if err := wiki.ValidPath(req.Path); err != nil {
+		return err
 	}
 	return validateExtra(req.Extra)
 }
@@ -180,19 +179,18 @@ func validateExtra(extra map[string]any) error {
 }
 
 // putTarget checks req against the scope's pages. It returns the page an
-// update replaces (nil for a create) and the id to write.
+// update replaces (nil for a create) and the id to write. A put names an id
+// that holds a page to update it; an absent id, or none, makes a create.
 func (s *Store) putTarget(req *wiki.PutRequest, pages []scanned) (*wiki.Page, string, error) {
 	if req.ID != "" {
-		return updateTarget(req, pages)
+		if page := findByID(pages, req.ID); page != nil {
+			return updateTarget(req, page)
+		}
 	}
 	return s.createTarget(req, pages)
 }
 
-func updateTarget(req *wiki.PutRequest, pages []scanned) (*wiki.Page, string, error) {
-	page := findByID(pages, req.ID)
-	if page == nil {
-		return nil, "", fmt.Errorf("page %s: %w", req.ID, wiki.ErrNotFound)
-	}
+func updateTarget(req *wiki.PutRequest, page *wiki.Page) (*wiki.Page, string, error) {
 	if req.Path != page.Path {
 		return nil, "", fmt.Errorf("page %s is at %s, not %s: move it instead: %w", req.ID, page.Path, req.Path, wiki.ErrInvalid)
 	}
@@ -215,9 +213,13 @@ func (s *Store) createTarget(req *wiki.PutRequest, pages []scanned) (*wiki.Page,
 	if holder == nil && len(pages) >= wiki.MaxPages {
 		return nil, "", fmt.Errorf("scope %s holds %d pages: %w", s.scope, wiki.MaxPages, wiki.ErrFull)
 	}
-	id, err := wiki.NewID(s.random)
-	if err != nil {
-		return nil, "", err
+	id := req.ID
+	if id == "" {
+		drawn, err := wiki.NewID(s.random)
+		if err != nil {
+			return nil, "", err
+		}
+		id = drawn
 	}
 	if findByID(pages, id) != nil {
 		return nil, "", &wiki.ExistsError{ID: id}
