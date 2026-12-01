@@ -741,3 +741,51 @@ func TestStore_quotaEdges(t *testing.T) {
 		require.ErrorIs(t, err, ErrFull)
 	})
 }
+
+func TestStore_quotaConcurrent(t *testing.T) {
+	const rounds, writers = 8, 8
+	t.Run("concurrent Adds can't take the store past its quota", func(t *testing.T) {
+		t.Parallel()
+		for range rounds {
+			s, _ := newTestStore(t, fixedClock(testBase))
+			s.maxStoreBytes = 10
+			var wg sync.WaitGroup
+			start := make(chan struct{})
+			for range writers {
+				wg.Go(func() {
+					<-start
+					_, _ = s.Add(t.Context(), &NewArtifact{Name: "a.txt", Data: []byte("abcdef"), By: Person()})
+				})
+			}
+			close(start)
+			wg.Wait()
+			used, err := s.storedBytes()
+			require.NoError(t, err)
+			require.LessOrEqual(t, used, int64(10))
+		}
+	})
+	t.Run("concurrent Puts can't take the store past its quota", func(t *testing.T) {
+		t.Parallel()
+		for range rounds {
+			s, _ := newTestStore(t, fixedClock(testBase))
+			s.maxStoreBytes = 10
+			ids := make([]string, writers)
+			for i := range ids {
+				ids[i] = addText(t, s, "a.txt", "a").ID
+			}
+			var wg sync.WaitGroup
+			start := make(chan struct{})
+			for _, id := range ids {
+				wg.Go(func() {
+					<-start
+					_, _ = s.Put(t.Context(), id, &NewRevision{Data: []byte("abc"), By: Person()})
+				})
+			}
+			close(start)
+			wg.Wait()
+			used, err := s.storedBytes()
+			require.NoError(t, err)
+			require.LessOrEqual(t, used, int64(10))
+		}
+	})
+}
