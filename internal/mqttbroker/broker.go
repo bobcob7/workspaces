@@ -69,6 +69,9 @@ type Broker struct {
 	queueSize int
 	// workers counts running subscription goroutines.
 	workers atomic.Int64
+	// afterRunning, set only by tests, runs in Subscribe between its check that
+	// the broker is running and its registration of the subscription.
+	afterRunning func()
 }
 
 // session is one live connection: who it is and when it is gone.
@@ -80,6 +83,13 @@ type session struct {
 	// failed CONNACK or resend returns without a hook, so such a session ends
 	// with its client closed and is pruned instead.
 	established bool
+	// superseded is true once a newer connection with the same CN was admitted.
+	superseded bool
+	// replaced are the older connections of the same CN this session took over.
+	// They are gone from b.live (admit closed them, so they were pruned), but
+	// their goroutines may still reach mochi's hooks; see isReplacedLocked.
+	// The list moves on to the next session that takes this one over.
+	replaced []*mqtt.Client
 }
 
 // New returns a broker that isn't started.
@@ -192,17 +202,26 @@ func (b *Broker) Subscribe(ctx context.Context, filter string, fn func(envproto.
 	if err != nil {
 		return nil, err
 	}
+	if b.afterRunning != nil {
+		b.afterRunning()
+	}
 	b.mu.Lock()
+	// Close may have run since running(); only a broker still serving srv may
+	// take the subscription, or its worker would outlive the Close.
+	if !b.started || b.srv != srv {
+		b.mu.Unlock()
+		return nil, errNotRunning
+	}
 	b.nextSub++
 	id := b.nextSub
 	sub := newSubscription(filter, b.queueSize, b.log)
 	b.subs[sub] = struct{}{}
-	b.mu.Unlock()
 	b.workers.Add(1)
 	go func() {
 		defer b.workers.Add(-1)
 		sub.run(fn)
 	}()
+	b.mu.Unlock()
 	handler := func(_ *mqtt.Client, _ packets.Subscription, pk packets.Packet) { sub.enqueue(messageOf(&pk)) }
 	if err := srv.Subscribe(filter, id, handler); err != nil {
 		b.release(sub)
@@ -298,9 +317,9 @@ func (s *subscription) stop() {
 func (b *Broker) Clients() []envproto.Peer {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.pruneLocked()
-	peers := make([]envproto.Peer, 0, len(b.live))
-	for _, s := range b.live {
+	live := b.liveLocked()
+	peers := make([]envproto.Peer, 0, len(live))
+	for _, s := range live {
 		peers = append(peers, s.peer)
 	}
 	return peers
@@ -311,9 +330,8 @@ func (b *Broker) Clients() []envproto.Peer {
 func (b *Broker) Disconnect(serial string) int {
 	b.mu.Lock()
 	srv := b.srv
-	b.pruneLocked()
 	var matched []*mqtt.Client
-	for cl, s := range b.live {
+	for cl, s := range b.liveLocked() {
 		if s.peer.Serial == serial {
 			matched = append(matched, cl)
 		}
@@ -358,31 +376,74 @@ func messageOf(pk *packets.Packet) envproto.Message {
 	}
 }
 
-// track records a live connection.
-func (b *Broker) track(cl *mqtt.Client, peer envproto.Peer) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.live[cl] = &session{peer: peer, gone: make(chan struct{})}
+// liveLocked is the only reader of b.live that lists or searches it: it first
+// forgets the connections that ended before CONNACK, which mochi never reports
+// to OnDisconnect. b.mu must be held.
+func (b *Broker) liveLocked() map[*mqtt.Client]*session {
+	b.pruneLocked()
+	return b.live
 }
 
-// pruneLocked forgets the connections that closed before CONNACK, which mochi
-// never reports to OnDisconnect. b.mu must be held.
+// pruneLocked forgets the connections that closed before CONNACK. A session
+// past CONNACK is never pruned, even with its client closed: mochi always
+// calls OnDisconnect for it, and that is what forgets it. b.mu must be held.
 func (b *Broker) pruneLocked() {
 	for cl, s := range b.live {
 		if !s.established && cl.Closed() {
 			delete(b.live, cl)
 			close(s.gone)
+			b.forgetRegistered(cl)
 		}
 	}
 }
 
-// establish marks a connection as past CONNACK.
-func (b *Broker) establish(cl *mqtt.Client) {
+// forgetRegistered removes cl from the server's client table when mochi filed
+// it there before its CONNACK failed. b.mu must be held.
+func (b *Broker) forgetRegistered(cl *mqtt.Client) {
+	if b.srv == nil {
+		return
+	}
+	if current, ok := b.srv.Clients.Get(cl.ID); ok && current == cl {
+		b.srv.UnsubscribeClient(cl)
+		b.srv.Clients.Delete(cl.ID)
+	}
+}
+
+// supersededID is the id under which mochi files a connection that a newer one
+// of the same CN has replaced, so the table entry of the newer one stays.
+func (b *Broker) supersededID(cl *mqtt.Client) string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.isReplacedLocked(cl) {
+		b.nextSub++
+		return fmt.Sprintf("%s#superseded-%d", cl.ID, b.nextSub)
+	}
+	return ""
+}
+
+// isReplacedLocked reports whether a newer connection of cl's CN was admitted
+// after cl. b.mu must be held.
+func (b *Broker) isReplacedLocked(cl *mqtt.Client) bool {
+	if s, ok := b.live[cl]; ok && s.superseded {
+		return true
+	}
+	for _, s := range b.live {
+		if slices.Contains(s.replaced, cl) {
+			return true
+		}
+	}
+	return false
+}
+
+// establish marks a connection as past CONNACK and reports whether a newer
+// connection of the same CN replaced it meanwhile.
+func (b *Broker) establish(cl *mqtt.Client) (superseded bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if s, ok := b.live[cl]; ok {
 		s.established = true
 	}
+	return b.isReplacedLocked(cl)
 }
 
 // untrack forgets a connection and wakes whoever waits for it.
@@ -416,16 +477,26 @@ func (b *Broker) peerOf(cl *mqtt.Client) envproto.Peer {
 func (b *Broker) admit(cl *mqtt.Client, peer envproto.Peer) {
 	b.mu.Lock()
 	srv := b.srv
-	b.pruneLocked()
+	live := b.liveLocked()
 	var old []*mqtt.Client
 	var waits []chan struct{}
-	for other, s := range b.live {
+	for other, s := range live {
 		if s.peer.CN == peer.CN {
+			// An old connection still in its handshake isn't in srv.Clients
+			// yet, so the cleanup below can't reach it. Marking it here, in the
+			// same critical section that admits cl, lets its own hooks keep it
+			// out of the table and disconnect it.
+			s.superseded = true
 			old = append(old, other)
 			waits = append(waits, s.gone)
 		}
 	}
-	b.live[cl] = &session{peer: peer, gone: make(chan struct{})}
+	next := &session{peer: peer, gone: make(chan struct{})}
+	for _, o := range old {
+		next.replaced = append(next.replaced, o)
+		next.replaced = append(next.replaced, live[o].replaced...)
+	}
+	live[cl] = next
 	b.mu.Unlock()
 	for i, o := range old {
 		_ = srv.DisconnectClient(o, packets.ErrSessionTakenOver)
@@ -442,8 +513,7 @@ func (b *Broker) admit(cl *mqtt.Client, peer envproto.Peer) {
 // that never got CONNACK has none, so it is forgotten at once.
 func (b *Broker) waitGone(old *mqtt.Client, gone <-chan struct{}, id string) {
 	b.mu.Lock()
-	b.pruneLocked()
-	s, tracked := b.live[old]
+	s, tracked := b.liveLocked()[old]
 	pending := tracked && !s.established
 	b.mu.Unlock()
 	if pending {
@@ -469,7 +539,7 @@ func (*hook) ID() string { return "ws-environments" }
 
 // Provides lists the hook points this hook implements.
 func (*hook) Provides(point byte) bool {
-	return slices.Contains([]byte{mqtt.OnConnect, mqtt.OnConnectAuthenticate, mqtt.OnSessionEstablished, mqtt.OnACLCheck, mqtt.OnDisconnect}, point)
+	return slices.Contains([]byte{mqtt.OnConnect, mqtt.OnConnectAuthenticate, mqtt.OnSessionEstablish, mqtt.OnSessionEstablished, mqtt.OnACLCheck, mqtt.OnDisconnect}, point)
 }
 
 // OnConnect checks the will topic with the publish ACL: mochi publishes a
@@ -525,9 +595,27 @@ func (h *hook) OnACLCheck(cl *mqtt.Client, topic string, write bool) bool {
 	return false
 }
 
-// OnSessionEstablished marks the connection as past CONNACK.
+// OnSessionEstablish runs just before mochi files the client under its id. A
+// connection that a newer one replaced is filed under another id, so it can't
+// overwrite the newer one's entry.
+func (h *hook) OnSessionEstablish(cl *mqtt.Client, _ packets.Packet) { //nolint:gocritic // hugeParam: the module fixes the hook signature.
+	if id := h.b.supersededID(cl); id != "" {
+		cl.ID = id
+	}
+}
+
+// OnSessionEstablished marks the connection as past CONNACK. One that a newer
+// connection replaced while it was connecting is disconnected and cleaned up.
 func (h *hook) OnSessionEstablished(cl *mqtt.Client, _ packets.Packet) { //nolint:gocritic // hugeParam: the module fixes the hook signature.
-	h.b.establish(cl)
+	if !h.b.establish(cl) {
+		return
+	}
+	_ = h.srv.DisconnectClient(cl, packets.ErrSessionTakenOver)
+	h.srv.UnsubscribeClient(cl)
+	cl.ClearInflights()
+	if current, ok := h.srv.Clients.Get(cl.ID); ok && current == cl {
+		h.srv.Clients.Delete(cl.ID)
+	}
 }
 
 // OnDisconnect forgets the connection.

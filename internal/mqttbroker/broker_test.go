@@ -133,10 +133,11 @@ func testRules() envproto.Rules {
 
 // brokerFixture is a started broker and the CA its clients use.
 type brokerFixture struct {
-	broker *mqttbroker.Broker
-	addr   string
-	ca     *testCA
-	logs   *syncBuffer
+	broker    *mqttbroker.Broker
+	tlsConfig *tls.Config
+	addr      string
+	ca        *testCA
+	logs      *syncBuffer
 }
 
 func startBroker(t *testing.T) *brokerFixture {
@@ -154,7 +155,7 @@ func startBroker(t *testing.T) *brokerFixture {
 	t.Cleanup(func() { assert.NoError(t, b.Close()) })
 	addr, err := b.Start(t.Context(), "127.0.0.1:0", cfg, testRules())
 	require.NoError(t, err)
-	return &brokerFixture{broker: b, addr: addr, ca: ca, logs: logs}
+	return &brokerFixture{broker: b, tlsConfig: cfg, addr: addr, ca: ca, logs: logs}
 }
 
 // connect connects a client with cn's certificate, claiming claimedID.
@@ -486,14 +487,73 @@ func TestBroker_Subscribe_queue(t *testing.T) {
 	t.Run("unsubscribing stops the goroutine and discards the queue", func(t *testing.T) {
 		f := startBroker(t)
 		assert.Zero(t, f.broker.Workers())
-		fn, got := receiver()
-		unsubscribe, err := f.broker.Subscribe(t.Context(), "env/+/res/#", fn)
+		gate := make(chan struct{})
+		var release sync.Once
+		open := func() { release.Do(func() { close(gate) }) }
+		t.Cleanup(open)
+		entered := make(chan struct{}, 1)
+		var mu sync.Mutex
+		var seen []string
+		unsubscribe, err := f.broker.Subscribe(t.Context(), "env/+/res/#", func(m envproto.Message) {
+			select {
+			case entered <- struct{}{}:
+			default:
+			}
+			<-gate
+			mu.Lock()
+			seen = append(seen, string(m.Payload))
+			mu.Unlock()
+		})
 		require.NoError(t, err)
 		assert.Equal(t, 1, f.broker.Workers())
+		client, err := f.connect(t, "a", "a", nil)
+		require.NoError(t, err)
+		publish := func(payload string) {
+			require.NoError(t, client.Publish(t.Context(), envproto.Message{Topic: "env/a/res/x", Payload: []byte(payload), QoS: 1}))
+		}
+		publish("in-handler")
+		waitClosedSignal(t, entered) // the handler holds m0, so the next ones queue
+		publish("queued-1")
+		publish("queued-2")
 		unsubscribe()
 		unsubscribe()
+		open()
 		require.Eventually(t, func() bool { return f.broker.Workers() == 0 }, 5*time.Second, time.Millisecond)
-		assert.Empty(t, got)
+		publish("after") // no longer subscribed
+		require.NoError(t, f.broker.Publish(t.Context(), envproto.Message{Topic: "env/a/res/x", Payload: []byte("from-controller"), QoS: 1}))
+		time.Sleep(100 * time.Millisecond)
+		mu.Lock()
+		defer mu.Unlock()
+		assert.Equal(t, []string{"in-handler"}, seen, "the queued messages must be discarded and nothing may arrive after unsubscribe")
+	})
+	t.Run("Subscribe racing Close leaves no goroutine and no subscription", func(t *testing.T) {
+		f := startBroker(t)
+		for range 300 {
+			var wg sync.WaitGroup
+			wg.Go(func() {
+				_, err := f.broker.Subscribe(t.Context(), "env/+/status", func(envproto.Message) {})
+				_ = err // either outcome is fine; a leak is not
+			})
+			wg.Go(func() { assert.NoError(t, f.broker.Close()) })
+			wg.Wait()
+			require.Eventually(t, func() bool { return f.broker.Workers() == 0 }, 5*time.Second, time.Millisecond)
+			_, err := f.broker.Start(t.Context(), "127.0.0.1:0", f.tlsConfig, testRules())
+			require.NoError(t, err)
+		}
+	})
+	t.Run("a Close between Subscribe's running check and its registration starts no goroutine", func(t *testing.T) {
+		f := startBroker(t)
+		f.broker.OnSubscribeChecked(func() { assert.NoError(t, f.broker.Close()) })
+		_, err := f.broker.Subscribe(t.Context(), "env/+/status", func(envproto.Message) {})
+		require.Error(t, err)
+		assert.Zero(t, f.broker.Workers())
+	})
+	t.Run("Subscribe after Close fails and starts no goroutine", func(t *testing.T) {
+		f := startBroker(t)
+		require.NoError(t, f.broker.Close())
+		_, err := f.broker.Subscribe(t.Context(), "env/+/status", func(envproto.Message) {})
+		require.Error(t, err)
+		assert.Zero(t, f.broker.Workers())
 	})
 	t.Run("a failed Subscribe leaves no goroutine", func(t *testing.T) {
 		f := startBroker(t)
@@ -656,5 +716,52 @@ func TestBroker_admission(t *testing.T) {
 		assert.False(t, second.Open())
 		assert.True(t, other.Open())
 		assert.True(t, last.Open())
+	})
+	t.Run("a real connection passes through every hook: authenticate, established, disconnect", func(t *testing.T) {
+		f := startBroker(t)
+		client, err := f.connect(t, "env-a", "env-a", nil)
+		require.NoError(t, err)
+		require.Eventually(t, func() bool {
+			tracked, established := f.broker.Session("env-a")
+			return tracked && established
+		}, 5*time.Second, time.Millisecond, "OnSessionEstablished must mark the session")
+		require.NoError(t, client.Close())
+		require.Eventually(t, func() bool {
+			tracked, _ := f.broker.Session("env-a")
+			return !tracked
+		}, 5*time.Second, time.Millisecond, "OnDisconnect must forget the session")
+		assert.Empty(t, f.broker.Clients())
+	})
+	t.Run("an established session whose client closed stays until OnDisconnect", func(t *testing.T) {
+		f := startBroker(t)
+		a := f.broker.Authenticate(t, "env-a")
+		a.Established()
+		a.Client.Stop(nil) // closed, but mochi has not called OnDisconnect yet
+		assert.Len(t, f.broker.Clients(), 1)
+		assert.Equal(t, 1, f.broker.Disconnect("s-env-a"))
+		tracked, established := f.broker.Session("env-a")
+		assert.True(t, tracked)
+		assert.True(t, established)
+	})
+	t.Run("an older connection still in its handshake cannot displace the newer one", func(t *testing.T) {
+		f := startBroker(t)
+		old := f.broker.Authenticate(t, "env-a") // past authentication, not yet registered
+		newer := f.broker.Authenticate(t, "env-a")
+		newer.BeforeConnack()
+		newer.Register()
+		newer.Established()
+		old.BeforeConnack() // the old connection reaches mochi's registration last
+		old.Register()
+		assert.True(t, newer.Registered("env-a"), "the old connection must not replace the new one in the server's table")
+		assert.True(t, newer.Open())
+		assert.False(t, old.Open())
+	})
+	t.Run("a superseded session that reaches CONNACK is disconnected", func(t *testing.T) {
+		f := startBroker(t)
+		old := f.broker.Authenticate(t, "env-a")
+		old.Supersede()
+		assert.True(t, old.Open())
+		old.Established()
+		assert.False(t, old.Open())
 	})
 }
