@@ -515,7 +515,7 @@ pub(crate) fn valid_scope(scope: &str) -> bool {
 }
 
 fn valid_repo_part(rest: &str) -> bool {
-    (3..=300).contains(&rest.chars().count()) && !rest.chars().any(|c| c.is_ascii_whitespace())
+    (3..=300).contains(&rest.chars().count()) && !rest.chars().any(char::is_whitespace)
 }
 
 /// A project name: lower-case letters, digits and `-`, not starting with `-`,
@@ -729,6 +729,32 @@ mod tests {
         assert_refused(&dir, put(&runner, &big_page, None).await);
     }
 
+    #[tokio::test]
+    async fn scope_and_root_refusals_run_no_ws() {
+        let (dir, runner) = fake_ws("exit 1");
+        let bad_scopes = ["other".to_string()];
+        let bad_page = PutInput {
+            scope: "other".to_string(),
+            path: "a".to_string(),
+            ..PutInput::default()
+        };
+        assert_refused(
+            &dir,
+            search(&runner, "deploy", &bad_scopes, None, None, None).await,
+        );
+        assert_refused(
+            &dir,
+            graph(&runner, &bad_scopes, None, None, None, None).await,
+        );
+        assert_refused(&dir, check(&runner, &bad_scopes, None).await);
+        assert_refused(&dir, put(&runner, &bad_page, None).await);
+        assert_refused(
+            &dir,
+            graph(&runner, &[], Some("-x"), None, None, None).await,
+        );
+        assert_refused(&dir, links(&runner, "-x", None).await);
+    }
+
     #[test]
     fn valid_scope_accepts_the_design_forms_only() {
         for good in [
@@ -750,6 +776,8 @@ mod tests {
             "project:Infra",
             "repo:ab",
             "repo:a b c",
+            "repo:a\u{0b}bc",
+            "repo:a\u{3000}bc",
         ] {
             assert!(!valid_scope(bad), "{bad:?} should be invalid");
         }
