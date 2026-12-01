@@ -1,0 +1,64 @@
+import { act, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import type { WikiPage } from "../../api";
+import { fakeApi, testStore } from "../../test/fixtures";
+import { renderWithStore } from "../../test/render";
+import { WikiPane } from "./WikiPane";
+import { pageSelected, wikiModeChosen } from "./wikiSlice";
+
+const page: WikiPage = {
+  id: "wp-3f9a0c1d2e4b",
+  scope: "project:infra",
+  path: "runbooks/deploy",
+  ref: "@wiki:project:infra/runbooks/deploy",
+  title: "Deploy runbook",
+  tags: ["ops"],
+  updated_at: "2026-11-30T12:00:00Z",
+  etag: "e",
+  stale: false,
+  id_provisional: false,
+  aliases: [],
+  frontmatter: null,
+  created_at: "2026-11-01T09:00:00Z",
+  size: 40,
+  body: "Build, push, roll.",
+};
+
+const shownApi = () =>
+  fakeApi({
+    wikiShow: vi.fn(async () => ({ page, links: { outgoing: 0, broken: 0, backlinks: 0 }, conversations: [], warnings: [] })),
+    wikiLinks: vi.fn(async () => ({ page: { ...page }, outgoing: [], backlinks: [], warnings: [] })),
+  });
+
+describe("WikiPane", () => {
+  it("shows the picked page", async () => {
+    const store = testStore({ api: shownApi() });
+    renderWithStore(<WikiPane />, store);
+    store.dispatch(pageSelected(page.id));
+    expect(await screen.findByRole("heading", { name: "Deploy runbook" })).toBeInTheDocument();
+  });
+
+  it("reads a picked page it has not shown yet", async () => {
+    const api = shownApi();
+    const store = testStore({ api });
+    renderWithStore(<WikiPane />, store);
+    store.dispatch(pageSelected(page.id));
+    await waitFor(() => expect(api.wikiShow).toHaveBeenCalledWith(page.id, null));
+  });
+
+  it("says why a page did not open", async () => {
+    const failure = { code: "wiki_unreachable", message: "global is offline" };
+    const api = fakeApi({ wikiShow: vi.fn(async () => Promise.reject(failure)), wikiLinks: vi.fn(async () => Promise.reject(failure)) });
+    const store = testStore({ api });
+    renderWithStore(<WikiPane />, store);
+    store.dispatch(pageSelected("wp-9"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("global is offline");
+  });
+
+  it("shows nothing in a mode whose view is not built yet", () => {
+    const store = testStore();
+    const { container } = renderWithStore(<WikiPane />, store);
+    act(() => store.dispatch(wikiModeChosen("graph")));
+    expect(container).toBeEmptyDOMElement();
+  });
+});

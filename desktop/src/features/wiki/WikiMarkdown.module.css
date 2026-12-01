@@ -1,0 +1,31 @@
+.root {
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.root :global(.broken) {
+  color: var(--danger);
+  text-decoration: underline wavy;
+}
+
+.root :global(pre) {
+  overflow-x: auto;
+  max-width: 100%;
+  padding: 10px;
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+.root :global(table) {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.root :global(td),
+.root :global(th) {
+  border: 1px solid var(--border);
+  padding: 4px 8px;
+}
