@@ -611,6 +611,80 @@ func TestSupervisor_Stop(t *testing.T) {
 		assert.Equal(t, 7, sup.Runners()[0].PID)
 		assert.False(t, sup.Idle())
 	})
+	t.Run("a stop whose context ends while a start is in flight returns the context's error and touches nothing", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		starter := &processStarterMock{SignalFunc: func(int, syscall.Signal) error { return nil }}
+		sup := f.supervisor(starter, nil)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		sup.mu.Lock()
+		sup.starting["ws-1"] = &startCall{done: make(chan struct{})}
+		sup.mu.Unlock()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		stopped, err := sup.Stop(ctx, "ws-1")
+		require.ErrorIs(t, err, context.Canceled)
+		assert.False(t, stopped)
+		assert.Empty(t, starter.SignalCalls())
+		assert.NoFileExists(t, filepath.Join(f.files.Dir, "stop"))
+		sup.mu.Lock()
+		defer sup.mu.Unlock()
+		assert.False(t, sup.runners["ws-1"].stopping)
+	})
+	t.Run("a stop waits for a start that began while it waited for the one before", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		second := &startCall{done: make(chan struct{})}
+		first := &startCall{done: make(chan struct{})}
+		secondDoneAtSignal := make(chan bool, 4)
+		starter := &processStarterMock{SignalFunc: func(int, syscall.Signal) error {
+			select {
+			case <-second.done:
+				secondDoneAtSignal <- true
+			default:
+				secondDoneAtSignal <- false
+			}
+			return nil
+		}}
+		sup := f.supervisor(starter, nil)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		wakes := make(chan struct{}, 4)
+		sup.afterInFlightWait = func() {
+			wakes <- struct{}{}
+			sup.mu.Lock()
+			defer sup.mu.Unlock()
+			if sup.starting["ws-1"] == first {
+				sup.starting["ws-1"] = second // a start slips in as the first one ends
+			}
+		}
+		sup.mu.Lock()
+		sup.starting["ws-1"] = first
+		sup.mu.Unlock()
+		done := make(chan error, 1)
+		go func() {
+			_, err := sup.Stop(t.Context(), "ws-1")
+			done <- err
+		}()
+		close(first.done)
+		select {
+		case <-wakes: // the stop woke from the first start and must look again
+		case <-time.After(5 * time.Second):
+			t.Fatal("the stop never waited on the first start")
+		}
+		close(second.done)
+		sup.mu.Lock()
+		delete(sup.starting, "ws-1")
+		sup.mu.Unlock()
+		select {
+		case err := <-done:
+			require.NoError(t, err)
+		case <-time.After(5 * time.Second):
+			t.Fatal("the stop never finished")
+		}
+		assert.True(t, <-secondDoneAtSignal, "the stop acted before the second start finished")
+	})
 	t.Run("a runner that dies after an unfinished stop is finalized as stopped, not resumed", func(t *testing.T) {
 		f := newSessionFixture(t)
 		f.procs.alive[7] = true
@@ -828,7 +902,7 @@ func TestSupervisor_Watch(t *testing.T) {
 		delete(f.procs.alive, 7)
 		sup.poll(t.Context())
 		f.clock.now = f.clock.now.Add(time.Minute)
-		sup.beginStop("ws-1")
+		require.NoError(t, sup.beginStop(t.Context(), "ws-1"))
 		sup.poll(t.Context())
 		assert.Empty(t, starter.StartCalls())
 		sup.endStop("ws-1", false)

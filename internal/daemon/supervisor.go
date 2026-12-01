@@ -77,6 +77,9 @@ type Supervisor struct {
 	runners           map[string]*watchedRunner
 	starting          map[string]*startCall
 	lastConfigWarning string
+	// afterInFlightWait, when set, runs each time a Stop wakes from waiting on
+	// an in-flight start, before it looks again. Tests plant races with it.
+	afterInFlightWait func()
 }
 
 // startCall is a Start in flight for one workspace, which a second Start for
@@ -502,23 +505,29 @@ func (s *Supervisor) track(id string, run *runner.Run, pid int, state string) *w
 	return w
 }
 
-// awaitInFlight waits for a start or resume of workspace id to finish, so a
-// Stop acts on the runner it started and not on the one before it.
-func (s *Supervisor) awaitInFlight(ctx context.Context, id string) {
-	s.mu.Lock()
-	call := s.starting[id]
-	s.mu.Unlock()
-	if call != nil {
-		_, _ = awaitStart(ctx, call)
-	}
-}
-
-// beginStop keeps poll off workspace id's runner while a Stop acts on it.
-func (s *Supervisor) beginStop(id string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if w, ok := s.runners[id]; ok {
-		w.stopping = true
+// beginStop waits for any start or resume of workspace id to finish, so a Stop
+// acts on the runner it started and not on the one before it, then keeps poll
+// off that runner while the Stop acts on it. The last look and the mark happen
+// under one hold of s.mu, so no start or poll slips in between. It returns
+// ctx's error, having touched nothing, when ctx ends first.
+func (s *Supervisor) beginStop(ctx context.Context, id string) error {
+	for {
+		s.mu.Lock()
+		call := s.starting[id]
+		if call == nil {
+			if w, ok := s.runners[id]; ok {
+				w.stopping = true
+			}
+			s.mu.Unlock()
+			return nil
+		}
+		s.mu.Unlock()
+		if _, err := awaitStart(ctx, call); err != nil && ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if s.afterInFlightWait != nil {
+			s.afterInFlightWait()
+		}
 	}
 }
 
@@ -673,8 +682,9 @@ func (s *Supervisor) Stop(ctx context.Context, id string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	s.awaitInFlight(ctx, id)
-	s.beginStop(id)
+	if err := s.beginStop(ctx, id); err != nil {
+		return false, err
+	}
 	stopped := false
 	defer func() { s.endStop(id, stopped) }()
 	state, pid, _ := files.State(s.cfg.Now(), run.CreatedAt, s.procs)
