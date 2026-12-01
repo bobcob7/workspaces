@@ -415,7 +415,47 @@ func TestPool_extraEnv(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 2, strings.Count(string(data), overlay+" token=secret daemon stop"), string(data))
 		assert.Equal(t, 1, strings.Count(string(data), base+" token= daemon stop"), string(data))
-		assert.Equal(t, []string{overlay}, asked, "asked once per overlay, not for the base")
+		assert.Equal(t, []string{overlay, overlay}, asked, "asked for each use of an overlay, not for the base")
+	})
+	t.Run("a rotated token reaches the next call", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		logFile := filepath.Join(root, "log")
+		base := filepath.Join(root, "base")
+		overlay := filepath.Join(root, "a")
+		body := `echo "$CLAUDE_CONFIG_DIR token=$WS_TEST_TOKEN $*" >> "$LOG"`
+		c := New(discardLogger(), fakeClaude(t, body), []string{"LOG=" + logFile, "CLAUDE_CONFIG_DIR=" + base})
+		var token atomic.Value
+		token.Store("old")
+		pool := NewPool(c, func() ([]Overlay, error) { return []Overlay{{ConfigDir: overlay}}, nil }, func(string) []string {
+			return []string{"WS_TEST_TOKEN=" + token.Load().(string)}
+		})
+		require.NoError(t, pool.client(overlay).StopDaemon(t.Context()))
+		token.Store("new")
+		require.NoError(t, pool.client(overlay).StopDaemon(t.Context()))
+		data, err := os.ReadFile(logFile)
+		require.NoError(t, err)
+		assert.Equal(t, 1, strings.Count(string(data), overlay+" token=old daemon stop"), string(data))
+		assert.Equal(t, 1, strings.Count(string(data), overlay+" token=new daemon stop"), string(data))
+	})
+	t.Run("extraEnv runs outside the pool's lock", func(t *testing.T) {
+		t.Parallel()
+		c := New(discardLogger(), fakeClaude(t, "exit 0"), nil)
+		var pool *Pool
+		pool = NewPool(c, func() ([]Overlay, error) { return nil, nil }, func(string) []string {
+			pool.setRoute("x", "") // takes the pool's lock
+			return nil
+		})
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			pool.client("/overlay")
+		}()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("extraEnv ran while the pool's lock was held")
+		}
 	})
 }
 
