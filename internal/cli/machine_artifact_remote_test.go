@@ -591,3 +591,32 @@ func assertNoStreamFile(t *testing.T, dir string) {
 	require.NoError(t, err)
 	assert.Empty(t, entries)
 }
+
+// TestApp_machineArtifactRemoteWorkspaceName covers workspace names that are
+// not valid workspace ids: the client sends the id for them (#116).
+func TestApp_machineArtifactRemoteWorkspaceName(t *testing.T) {
+	names := map[string]string{
+		"slash":     "review/pr-12",
+		"backslash": `review\pr-12`,
+		"too long":  strings.Repeat("n", 129),
+	}
+	for label, name := range names {
+		t.Run(label, func(t *testing.T) {
+			f := newRemoteArtifactFixture(t)
+			tree := []workspace.Workspace{
+				{ID: "boss", Path: filepath.Join(f.dir, "boss")},
+				{ID: "plan", Name: name, Path: f.dir, Parent: "boss"},
+			}
+			f.agent.store.ListFunc = func() ([]workspace.Workspace, error) { return tree, nil }
+			f.agent.store.ContainingFunc = func(string) (workspace.Workspace, error) { return tree[1], nil }
+			id := remoteAddedID(t, f, "pitch.md", []byte("# Pitch\n"))
+			require.Equal(t, exitOK, machineCall(t, f.agent, "list", "--mine"), f.agent.stderr.String())
+			require.Equal(t, exitOK, machineCall(t, f.agent, "show", id), f.agent.stderr.String())
+			require.Equal(t, exitOK, machineCall(t, f.agent, "get", id), f.agent.stderr.String())
+			next := writeTestFile(t, "pitch.md", []byte("# Pitch v2\n"))
+			require.Equal(t, exitOK, machineCall(t, f.agent, "put", id, next), f.agent.stderr.String())
+			require.Equal(t, exitOK, machineCall(t, f.agent, "comment", "add", id, "--body", "hi"), f.agent.stderr.String())
+			require.Equal(t, exitOK, machineCall(t, f.agent, "rm", id), f.agent.stderr.String())
+		})
+	}
+}

@@ -73,8 +73,10 @@ func callerHeaders(c *machineArtifactCaller) http.Header {
 	if c.actor.Workspace != nil {
 		workspace = *c.actor.Workspace
 	}
+	// The controller checks the name header like an id, which a workspace
+	// name may not satisfy (slashes, over 128 bytes); the id stands in then.
 	name := workspace
-	if c.actor.Name != nil {
+	if c.actor.Name != nil && artifact.ValidWorkspaceID(*c.actor.Name) {
 		name = *c.actor.Name
 	}
 	h.Set(envproto.HeaderWorkspace, url.QueryEscape(workspace))
