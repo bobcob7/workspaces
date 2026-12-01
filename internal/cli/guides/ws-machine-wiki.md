@@ -1,18 +1,27 @@
 # ws machine wiki
 
 ```
-ws machine wiki [get | search | list | scopes | project] …
+ws machine wiki [get | search | list | scopes | project | create | update | mv | rm | links | graph | check | import-outline] …
 ```
 
-Reads the wiki: durable documentation that outlives a workspace. Pages live
+Reads and writes the wiki: durable documentation that outlives a workspace. Pages live
 in the repos you check out (`docs/wiki`), in the project your workspace tree
-belongs to, on this machine (`local`), and in the global wiki. You read them
-with these commands; a person writes them in the desktop app.
+belongs to, on this machine (`local`), and in the global wiki. `get`, `search`,
+`list`, `scopes` and `project` read it. `create`, `update`, `mv`, `rm` and
+`import-outline` write pages; `links`, `graph` and `check` read the links between
+them (`check --fix-ids` also writes ids). Each command has its own guide.
 
-Your reads see your workspace's repos, your effective project, and `local` and
-`global` scopes. Another project is `wiki_forbidden`. `get` copies a page into
-your workspace so you can read it with your file tools. Reads are not recorded
-yet.
+You may read and write the same scopes: your workspace's repos, your effective
+project, and `local` and `global`. Another project, or a repo outside your
+workspace, is `wiki_forbidden`; on an enrolled environment, project and `local`
+pages are `wiki_unreachable`. `create` puts a page in your project, else `local`,
+unless `--scope` names another scope you may write to; `import-outline` needs
+`--scope`. A repo page is written, or deleted, in your checkout's `docs/wiki`:
+commit it yourself.
+
+`get` copies a page into your workspace so you can read it with your file tools.
+`get` records that your workspace read the page; `search`, `list` and the other
+commands record nothing.
 
 Output is always JSON; `--json` changes nothing. Errors are one JSON line on
 stderr. Run inside your workspace: outside one, every command fails with

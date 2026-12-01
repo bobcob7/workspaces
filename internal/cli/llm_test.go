@@ -211,6 +211,18 @@ func TestGuideTopics(t *testing.T) {
 		assert.Contains(t, spawn, "ws machine result PASS --file -")
 		assert.Contains(t, spawn, "ws machine progress")
 	})
+	t.Run("the wiki overview covers the write commands and the read recording", func(t *testing.T) {
+		wikiGuide := mustGuide(t, "machine wiki")
+		synopsis, _, _ := strings.Cut(strings.TrimPrefix(wikiGuide, "# ws machine wiki\n"), "\n\n")
+		for _, op := range []string{"get", "search", "list", "scopes", "project", "create", "update", "mv", "rm", "links", "graph", "check", "import-outline"} {
+			assert.Contains(t, synopsis, op, "the usage line of ws machine wiki omits %s", op)
+		}
+		assert.NotContains(t, wikiGuide, "a person writes them")
+		assert.NotContains(t, wikiGuide, "Reads are not recorded")
+		assert.Contains(t, wikiGuide, "`get` records that your workspace read the page")
+		assert.Contains(t, wikiGuide, "`wiki_forbidden`")
+		assert.Contains(t, mustGuide(t, "machine"), "ws machine wiki [get | search | list | scopes | project | create | update | mv | rm | links | graph | check")
+	})
 	t.Run("the overview points to every guide", func(t *testing.T) {
 		overview := mustGuide(t, "")
 		for _, topic := range guideTopics()[1:] {
