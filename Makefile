@@ -6,7 +6,7 @@ PLATFORMS := darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64 win
 # filtered from packages that also have unix-only tests.
 WINDOWS_TESTS := ./internal/lockfile ./internal/privfile ./internal/procgroup ./internal/envproto ./internal/redact ./internal/power ./internal/llm ./internal/telemetry
 
-.PHONY: build windows-exe test test-windows fakes e2e-runner lint fmt generate dist clean desktop desktop-dev desktop-test online online-image online-smoke
+.PHONY: build windows-exe test test-windows fakes e2e-runner e2e-wiki lint fmt generate dist clean desktop desktop-dev desktop-test online online-image online-smoke
 
 build:
 	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o $(BIN)/ws ./cmd/ws
@@ -47,6 +47,9 @@ fakes:
 # fake-mcp on loopback. No network beyond loopback.
 e2e-runner: build fakes
 	go test -tags e2e -p 1 -timeout 20m ./e2e/runner/
+
+e2e-wiki: build
+	go test -tags e2e -p 1 -timeout 10m ./e2e/wiki/
 
 lint:
 	go tool golangci-lint run ./...
