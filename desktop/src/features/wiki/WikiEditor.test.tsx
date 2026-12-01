@@ -130,6 +130,51 @@ describe("WikiEditor", () => {
     expect(api.wikiPut).toHaveBeenCalledWith(expect.objectContaining({ id: null, path: "ideas", scope: "local", baseEtag: null, createOnly: true }), null);
   });
 
+  it("saves a new page into a scope that loads after the editor opens", async () => {
+    const api = fakeApi({ wikiPut: vi.fn(async () => saved()) });
+    const store = testStore({ api });
+    renderWithStore(<WikiEditor page={null} />, store);
+    act(() => {
+      store.dispatch(loadScopes.fulfilled({ scopes: [scopeStatus("local", true)], warnings: [] }, "req", undefined));
+    });
+    await userEvent.type(screen.getByRole("textbox", { name: "Title" }), "Ideas");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.wikiPut).toHaveBeenCalledTimes(1));
+    expect(api.wikiPut).toHaveBeenCalledWith(expect.objectContaining({ scope: "local" }), null);
+  });
+
+  it("does not treat a new page as edited when its scopes load after it opens", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const store = testStore({ api: fakeApi() });
+    renderWithStore(<WikiEditor page={null} />, store);
+    act(() => {
+      store.dispatch(loadScopes.fulfilled({ scopes: [scopeStatus("local", true)], warnings: [] }, "req", undefined));
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(store.getState().wiki.mode).toBe("read");
+  });
+
+  it("refuses a new page until a scope is known", async () => {
+    const store = testStore({ api: fakeApi() });
+    renderWithStore(<WikiEditor page={null} />, store);
+    await userEvent.type(screen.getByRole("textbox", { name: "Title" }), "Ideas");
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.getByText("Choose a scope for the page.")).toBeInTheDocument();
+  });
+
+  it("does not treat a saved page as edited", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const { api, store } = editorStore();
+    renderWithStore(<WikiEditor page={page} />, store);
+    await userEvent.type(screen.getByRole("textbox", { name: "Body" }), " Done.");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.wikiPut).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(store.getState().wiki.selected).toBe(page.id));
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
   it("disables Save while the title is empty", async () => {
     const { store } = editorStore();
     renderWithStore(<WikiEditor page={null} />, store);

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import type { WikiCheckResult, WikiGraphResult, WikiLinksResult, WikiPage, WikiPageSummary, WikiScopeStatus, WikiSearchResult } from "../../api";
+import type { WikiCheckResult, WikiGraphResult, WikiLinksResult, WikiPage, WikiPageSummary, WikiPutInput, WikiPutResult, WikiScopeStatus, WikiSearchResult } from "../../api";
 import { fakeApi, testStore } from "../../test/fixtures";
-import { loadCheck, loadConversationPages, loadGraph, loadPages, loadProject, loadScopes, movePage, openPage, openReference, pageSelected, removePage, runSearch, savePage, wikiLinkOpened, wikiModeChosen, wikiPageGraphChosen, wikiReducer, wikiScopeChosen } from "./wikiSlice";
+import { citeWikiPages, loadCheck, loadConversationPages, loadGraph, loadPages, loadProject, loadScopes, movePage, openPage, openReference, pageSelected, removePage, runSearch, savePage, setProject, wikiLinkOpened, wikiModeChosen, wikiPageGraphChosen, wikiReducer, wikiScopeChosen } from "./wikiSlice";
 import type { WikiState } from "./wikiSlice";
 
 const scope = (name: string, kind: WikiScopeStatus["kind"]): WikiScopeStatus => ({
@@ -205,7 +205,7 @@ describe("wikiSlice", () => {
   });
 
   describe("saving, moving and removing", () => {
-    const written = (id: string, path: string) => ({ page: page(id, path), links: { outgoing: 0, broken: [], unresolved: [] }, created: false, warnings: ["w"] });
+    const written = (id: string, path: string) => ({ page: page(id, path), links: { outgoing: 0, broken: [], unresolved: [] }, created: false, warnings: ["w"], refreshed: true });
     const shown = (id: string): WikiState => ({ ...initial(), selected: id, mode: "edit", pages: { [id]: page(id, "a") }, pagesByScope: { local: [summary(id, "a")], global: [] } });
 
     it("shows the saved page in read mode and drops the scope's cached list", () => {
@@ -216,7 +216,7 @@ describe("wikiSlice", () => {
 
     it("shows a moved page under its new path", () => {
       const state = wikiReducer(shown("wp-1"), movePage.fulfilled(
-        { page: page("wp-1", "moved"), old_path: "a", rewritten: [], warnings: [] },
+        { page: page("wp-1", "moved"), old_path: "a", rewritten: [], warnings: [], refreshed: true },
         "req",
         { page: page("wp-1", "a"), newPath: "moved", rewrite: true },
       ));
@@ -238,3 +238,149 @@ describe("wikiSlice", () => {
 });
 
 const inputFor = (id: string) => ({ scope: "local", id, path: "a", title: "a", tags: [], frontmatter: null, body: "", baseEtag: null, createOnly: false });
+
+describe("wikiSlice failures and races", () => {
+  const failure = { code: "wiki_unreachable", message: "global is down" };
+  const request = { query: "deploy", scopes: [], sort: "relevance" as const };
+  const result = (query: string): WikiSearchResult => ({ query, results: [], total: 0, truncated: false, scopes: [], warnings: [] });
+  const putInput: WikiPutInput = { scope: "local", id: "wp-1", path: "a", title: "a", tags: [], frontmatter: null, body: "", baseEtag: null, createOnly: false };
+  const written: WikiPutResult = { page: page("wp-1", "a"), created: false, links: { outgoing: 0, broken: [], unresolved: [] }, warnings: [] };
+
+  describe("a write whose page refresh fails", () => {
+    const refreshFails = () =>
+      testStore({
+        api: fakeApi({
+          wikiPut: vi.fn(async () => written),
+          wikiMove: vi.fn(async () => ({ page: page("wp-1", "moved"), old_path: "a", rewritten: [], warnings: [] })),
+          wikiShow: vi.fn(async () => Promise.reject(failure)),
+          wikiLinks: vi.fn(async () => Promise.reject(failure)),
+        }),
+      });
+
+    it("tells the writer the save worked but the view is stale", async () => {
+      const store = refreshFails();
+      const outcome = await store.dispatch(savePage(putInput));
+      expect(outcome.payload).toMatchObject({ refreshed: false });
+      expect(store.getState().ui.notice).toMatchObject({ severity: "error", message: expect.stringContaining("reload") });
+    });
+
+    it("tells the writer the move worked but the view is stale", async () => {
+      const store = refreshFails();
+      const outcome = await store.dispatch(movePage({ page: page("wp-1", "a"), newPath: "moved", rewrite: true }));
+      expect(outcome.payload).toMatchObject({ refreshed: false });
+      expect(store.getState().ui.notice).toMatchObject({ severity: "error", message: expect.stringContaining("reload") });
+    });
+
+    it("says nothing when the page reloads after a save", async () => {
+      const store = testStore({
+        api: fakeApi({
+          wikiPut: vi.fn(async () => written),
+          wikiShow: vi.fn(async () => ({ page: page("wp-1", "a"), links: { outgoing: 0, broken: 0, backlinks: 0 }, conversations: [], warnings: [] })),
+          wikiLinks: vi.fn(async () => ({ page: summary("wp-1", "a"), outgoing: [], backlinks: [], warnings: [] })),
+        }),
+      });
+      const outcome = await store.dispatch(savePage(putInput));
+      expect(outcome.payload).toMatchObject({ refreshed: true });
+      expect(store.getState().ui.notice).toBeNull();
+    });
+
+    it("tells the writer the project changed but the view is stale", async () => {
+      const store = testStore({ api: fakeApi({ wikiScopes: vi.fn(async () => Promise.reject(failure)) }) });
+      await store.dispatch(setProject({ workspaceId: "fix-1", project: "infra", mode: "set" }));
+      expect(store.getState().ui.notice).toMatchObject({ severity: "error", message: expect.stringContaining("reload") });
+    });
+  });
+
+  describe("partial failures", () => {
+    it("opens a page with no links and a warning when only its links fail", async () => {
+      const store = testStore({
+        api: fakeApi({
+          wikiShow: vi.fn(async () => ({ page: page("wp-1", "a"), links: { outgoing: 0, broken: 0, backlinks: 0 }, conversations: [], warnings: [] })),
+          wikiLinks: vi.fn(async () => Promise.reject(failure)),
+        }),
+      });
+      await store.dispatch(openPage("@wiki:local/a"));
+      const state = store.getState().wiki;
+      expect(state.pages["wp-1"]).toEqual(page("wp-1", "a"));
+      expect(state.links["wp-1"]).toMatchObject({ outgoing: [], backlinks: [] });
+      expect(state.warnings).toEqual([expect.stringContaining("global is down")]);
+      expect(state.error).toBeNull();
+    });
+
+    it("shows a project with no names when only the name list fails", async () => {
+      const store = testStore({
+        api: fakeApi({
+          wikiScopes: vi.fn(async () => ({ scopes: [], project: null, warnings: [] })),
+          wikiProjects: vi.fn(async () => Promise.reject(failure)),
+        }),
+      });
+      await store.dispatch(loadProject("fix-1"));
+      expect(store.getState().wiki).toMatchObject({ projectNames: [], error: null });
+      expect(store.getState().ui.notice).toMatchObject({ severity: "error", message: "Could not load the project names." });
+      expect(store.getState().wiki.projectByWorkspace).toEqual({ "fix-1": null });
+    });
+  });
+
+  describe("failures that used to vanish", () => {
+    it("keeps a failed citation's error", () => {
+      const state = wikiReducer(initial(), citeWikiPages.rejected(null, "req", { workspaceId: "fix-1", refs: [] }, failure));
+      expect(state.error).toEqual(failure);
+    });
+
+    it("keeps a failed conversation read's error", () => {
+      const state = wikiReducer(initial(), loadConversationPages.rejected(null, "req", "fix-1", failure));
+      expect(state.error).toEqual(failure);
+    });
+
+    it("keeps a failed project read's error", () => {
+      const state = wikiReducer(initial(), loadProject.rejected(null, "req", "fix-1", failure));
+      expect(state.error).toEqual(failure);
+    });
+  });
+
+  describe("superseded responses", () => {
+    it("ignores a search answer that a newer search has superseded", () => {
+      let state = wikiReducer(initial(), runSearch.pending("a", request));
+      state = wikiReducer(state, runSearch.pending("b", request));
+      state = wikiReducer(state, runSearch.fulfilled(result("new"), "b", request));
+      state = wikiReducer(state, runSearch.fulfilled(result("old"), "a", request));
+      expect(state.search.result?.query).toBe("new");
+    });
+
+    it("keeps good search results when a superseded search fails", () => {
+      let state = wikiReducer(initial(), runSearch.pending("a", request));
+      state = wikiReducer(state, runSearch.pending("b", request));
+      state = wikiReducer(state, runSearch.fulfilled(result("new"), "b", request));
+      state = wikiReducer(state, runSearch.rejected(null, "a", request, failure));
+      expect(state.search).toEqual({ result: result("new"), loading: false, error: null });
+    });
+
+    it("ignores a graph answer that a newer graph request has superseded", () => {
+      let state = wikiReducer(initial(), loadGraph.pending("a", { root: "wp-1", depth: 1 }));
+      state = wikiReducer(state, loadGraph.pending("b", { root: "wp-2", depth: 1 }));
+      state = wikiReducer(state, loadGraph.fulfilled({ nodes: [], edges: [], truncated: false, warnings: [] }, "b", { root: "wp-2", depth: 1 }));
+      state = wikiReducer(state, loadGraph.fulfilled({ nodes: [], edges: [], truncated: false, warnings: [] }, "a", { root: "wp-1", depth: 1 }));
+      expect(state.graph?.root).toBe("wp-2");
+    });
+
+    it("ignores a page that a newer open has superseded", () => {
+      let state = wikiReducer(initial(), openPage.pending("a", "@wiki:local/a"));
+      state = wikiReducer(state, openPage.pending("b", "@wiki:local/b"));
+      state = wikiReducer(state, openPage.fulfilled({ page: page("wp-2", "b"), links: links(), conversations: [] }, "b", "@wiki:local/b"));
+      state = wikiReducer(state, openPage.fulfilled({ page: page("wp-1", "a"), links: links(), conversations: [] }, "a", "@wiki:local/a"));
+      expect(state.pages).toHaveProperty("wp-2");
+      expect(state.pages).not.toHaveProperty("wp-1");
+    });
+
+    it("ignores a scope's list that a newer load of the same scope has superseded", () => {
+      let state = wikiReducer(initial(), loadPages.pending("a", "local"));
+      state = wikiReducer(state, loadPages.pending("b", "local"));
+      state = wikiReducer(state, loadPages.pending("c", "global"));
+      state = wikiReducer(state, loadPages.fulfilled({ scope: "local", pages: [summary("wp-2", "b")], warnings: [] }, "b", "local"));
+      state = wikiReducer(state, loadPages.fulfilled({ scope: "local", pages: [summary("wp-1", "a")], warnings: [] }, "a", "local"));
+      state = wikiReducer(state, loadPages.fulfilled({ scope: "global", pages: [summary("wp-3", "c")], warnings: [] }, "c", "global"));
+      expect(state.pagesByScope.local).toEqual([summary("wp-2", "b")]);
+      expect(state.pagesByScope.global).toEqual([summary("wp-3", "c")]);
+    });
+  });
+});

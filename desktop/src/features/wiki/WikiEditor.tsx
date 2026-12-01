@@ -1,5 +1,5 @@
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, TextField, useMediaQuery } from "@mui/material";
-import { useEffect, useState, type ChangeEvent, type JSX } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type JSX } from "react";
 import type { WikiOutgoingLink, WikiPage, WikiPutInput } from "../../api";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { maxTags, slugify, validPagePath, validTag } from "./slug";
@@ -16,7 +16,8 @@ type EditorView = "edit" | "preview";
 interface Draft {
   readonly title: string;
   readonly path: string;
-  readonly scope: string;
+  /** The scope a new page is saved into; null until the writer picks one, so the scope in effect at save time is used. */
+  readonly scope: string | null;
   readonly tags: string;
   readonly body: string;
 }
@@ -26,10 +27,10 @@ export interface WikiEditorProps {
   readonly page: WikiPage | null;
 }
 
-const draftOf = (page: WikiPage | null, scope: string): Draft => ({
+const draftOf = (page: WikiPage | null): Draft => ({
   title: page?.title ?? "",
   path: page?.path ?? "",
-  scope: page?.scope ?? scope,
+  scope: page?.scope ?? null,
   tags: page?.tags.join(", ") ?? "",
   body: page?.body ?? "",
 });
@@ -43,13 +44,16 @@ const parseTags = (text: string): readonly string[] =>
 const sameDraft = (a: Draft, b: Draft): boolean =>
   a.title === b.title && a.path === b.path && a.scope === b.scope && a.tags === b.tags && a.body === b.body;
 
-const problemWith = (draft: Draft, isNew: boolean): string | null => {
+const problemWith = (draft: Draft, isNew: boolean, scope: string): string | null => {
   const tags = parseTags(draft.tags);
   if (draft.title.trim() === "") {
     return "A page needs a title.";
   }
   if (isNew && !validPagePath(draft.path)) {
     return "The path is lower-case names separated by slashes, with no .md suffix.";
+  }
+  if (isNew && (draft.scope ?? scope) === "") {
+    return "Choose a scope for the page.";
   }
   if (tags.length > maxTags) {
     return `A page has at most ${maxTags} tags.`;
@@ -60,8 +64,8 @@ const problemWith = (draft: Draft, isNew: boolean): string | null => {
   return null;
 };
 
-const putInputOf = (draft: Draft, page: WikiPage | null, baseEtag: string | null): WikiPutInput => ({
-  scope: page?.scope ?? draft.scope,
+const putInputOf = (draft: Draft, page: WikiPage | null, scope: string, baseEtag: string | null): WikiPutInput => ({
+  scope: page?.scope ?? draft.scope ?? scope,
   id: page?.id ?? null,
   path: page?.path ?? draft.path,
   title: draft.title.trim(),
@@ -100,7 +104,9 @@ export const WikiEditor = ({ page }: WikiEditorProps): JSX.Element => {
   const scope = useAppSelector((s) => s.wiki.scope ?? "");
   const savedLinks = useAppSelector((s) => (page === null ? undefined : s.wiki.links[page.id]));
   const phone = useMediaQuery(phoneQuery);
-  const [draft, setDraft] = useState<Draft>(() => draftOf(page, scope));
+  const [draft, setDraft] = useState<Draft>(() => draftOf(page));
+  /** The draft as last loaded or saved; scopes loading later must not make the draft look edited. */
+  const baseline = useRef<Draft>(draft);
   const [pathEdited, setPathEdited] = useState(false);
   const [previewBody, setPreviewBody] = useState(draft.body);
   const [view, setView] = useState<EditorView>("edit");
@@ -108,8 +114,8 @@ export const WikiEditor = ({ page }: WikiEditorProps): JSX.Element => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const writableScopes = scopes.filter((item) => item.writable);
-  const dirty = !sameDraft(draft, draftOf(page, scope));
-  const problem = problemWith(draft, page === null);
+  const dirty = !sameDraft(draft, baseline.current);
+  const problem = problemWith(draft, page === null, scope);
 
   useEffect(() => {
     const timer = setTimeout(() => setPreviewBody(draft.body), previewDelayMs);
@@ -127,9 +133,10 @@ export const WikiEditor = ({ page }: WikiEditorProps): JSX.Element => {
   const save = async (baseEtag: string | null): Promise<void> => {
     setSaving(true);
     setError(null);
-    const result = await dispatch(savePage(putInputOf(draft, page, baseEtag)));
+    const result = await dispatch(savePage(putInputOf(draft, page, scope, baseEtag)));
     setSaving(false);
     if (savePage.fulfilled.match(result)) {
+      baseline.current = draft;
       return;
     }
     if (result.payload?.code === "wiki_conflict") {
@@ -149,7 +156,9 @@ export const WikiEditor = ({ page }: WikiEditorProps): JSX.Element => {
       setError(result.payload?.message ?? "Could not reload the page.");
       return;
     }
-    setDraft(draftOf(result.payload.page, scope));
+    const reloaded = draftOf(result.payload.page);
+    baseline.current = reloaded;
+    setDraft(reloaded);
     setPreviewBody(result.payload.page.body ?? "");
   };
 
@@ -175,7 +184,7 @@ export const WikiEditor = ({ page }: WikiEditorProps): JSX.Element => {
         {page === null && (
           <>
             <TextField label="Path" value={draft.path} onChange={changeField("path")} fullWidth />
-            <TextField select label="Scope" value={draft.scope} onChange={changeField("scope")} fullWidth>
+            <TextField select label="Scope" value={draft.scope ?? scope} onChange={changeField("scope")} fullWidth>
               {writableScopes.map((item) => (
                 <MenuItem key={item.scope} value={item.scope}>
                   {item.scope}
