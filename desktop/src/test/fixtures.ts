@@ -729,6 +729,31 @@ export const fakeApi = (overrides: Partial<Api> = {}): Api => ({
   rolesRemove: vi.fn(async (name: string) => ({ name, path: `/c/machine/roles/${name}.md`, restored: false })),
   artifactList: vi.fn(async () => []),
   artifactCite: vi.fn(async () => []),
+  wikiScopes: vi.fn(async () => ({ scopes: [], project: null, warnings: [] })),
+  wikiList: vi.fn(async () => ({ pages: [], truncated: false, scopes: [], warnings: [] })),
+  wikiShow: vi.fn(async () => {
+    throw new Error("wiki_unknown");
+  }),
+  wikiPut: vi.fn(async () => {
+    throw new Error("wiki_invalid");
+  }),
+  wikiMove: vi.fn(async () => {
+    throw new Error("wiki_unknown");
+  }),
+  wikiRemove: vi.fn(async () => {
+    throw new Error("wiki_unknown");
+  }),
+  wikiSearch: vi.fn(async (query: string) => ({ query, results: [], total: 0, truncated: false, scopes: [], warnings: [] })),
+  wikiLinks: vi.fn(async () => {
+    throw new Error("wiki_unknown");
+  }),
+  wikiGraph: vi.fn(async () => ({ nodes: [], edges: [], truncated: false, warnings: [] })),
+  wikiCheck: vi.fn(async () => ({ broken: [], unresolved: [], orphans: [], provisional: [], fixed_ids: [], warnings: [] })),
+  wikiProjects: vi.fn(async () => ({ projects: [], workspaces: [], warnings: [] })),
+  wikiProjectSet: vi.fn(async (workspace: string) => ({ workspace, project: null, warnings: [] })),
+  wikiConversations: vi.fn(async () => ({ pages: [], warnings: [] })),
+  wikiCite: vi.fn(async () => ({ recorded: 0, skipped: [], warnings: [] })),
+  wikiSync: vi.fn(async () => ({ fetched: 0, removed: 0, pages: 0, bytes: 0, since: "", warnings: [] })),
   artifactShow: vi.fn(async () => {
     throw { code: "artifact_unknown", message: "no such artifact" };
   }),
