@@ -80,6 +80,9 @@ type Supervisor struct {
 	// afterInFlightWait, when set, runs each time a Stop wakes from waiting on
 	// an in-flight start, before it looks again. Tests plant races with it.
 	afterInFlightWait func()
+	// onWait, when set, runs once a Start or Stop holds the in-flight start it
+	// is about to wait on. Tests use it to know a waiter is really waiting.
+	onWait func()
 }
 
 // startCall is a Start in flight for one workspace, which a second Start for
@@ -461,6 +464,9 @@ func (s *Supervisor) startOnce(ctx context.Context, id string, run *runner.Run, 
 	s.mu.Lock()
 	if call, ok := s.starting[id]; ok {
 		s.mu.Unlock()
+		if s.onWait != nil {
+			s.onWait()
+		}
 		pid, err = awaitStart(ctx, call)
 		return pid, true, err
 	}
@@ -547,6 +553,9 @@ func (s *Supervisor) beginStop(ctx context.Context, id string) error {
 			return nil
 		}
 		s.mu.Unlock()
+		if s.onWait != nil {
+			s.onWait()
+		}
 		if _, err := awaitStart(ctx, call); err != nil && ctx.Err() != nil {
 			return ctx.Err()
 		}
