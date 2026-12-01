@@ -1,0 +1,137 @@
+package wiki
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestParseRef(t *testing.T) {
+	t.Run("parses scoped and id references, with or without the prefix", func(t *testing.T) {
+		local := Scope{Kind: KindLocal}
+		repo := Scope{Kind: KindRepo, Name: "github.com/o/n"}
+		cases := map[string]Ref{
+			"@wiki:local/a":                  {Scope: &local, Path: "a"},
+			"local/a":                        {Scope: &local, Path: "a"},
+			"@wiki:repo:github.com/o/n/docs": {Scope: &repo, Path: "docs"},
+			"@wiki:wp-0123456789ab":          {ID: "wp-0123456789ab"},
+			"wp-0123456789ab":                {ID: "wp-0123456789ab"},
+			"@wiki:wp-0123456789ab#h":        {ID: "wp-0123456789ab", Fragment: "h"},
+			"@wiki:local/a/b#Intro.part-1":   {Scope: &local, Path: "a/b", Fragment: "Intro.part-1"},
+		}
+		for text, want := range cases {
+			t.Run(text, func(t *testing.T) {
+				got, err := ParseRef(text)
+				require.NoError(t, err)
+				assert.Equal(t, want, got)
+				again, err := ParseRef(got.String())
+				require.NoError(t, err)
+				assert.Equal(t, got, again)
+			})
+		}
+	})
+	t.Run("rejects malformed references", func(t *testing.T) {
+		for _, text := range []string{
+			"", "@wiki:", "@wiki:local/", "@wiki:local", "@wiki:local/../x",
+			"@wiki:repo:github.com/o/n", "@wiki:wp-XYZ", "@wiki:wp-0123456789abc",
+			"@wiki:local/a#", "@wiki:local/a#bad heading", "@wiki:nope/x",
+		} {
+			t.Run(text, func(t *testing.T) {
+				_, err := ParseRef(text)
+				assert.ErrorIs(t, err, ErrInvalid)
+			})
+		}
+	})
+}
+
+func TestRef_String(t *testing.T) {
+	t.Run("writes an id reference", func(t *testing.T) {
+		assert.Equal(t, "@wiki:wp-0123456789ab", Ref{ID: "wp-0123456789ab"}.String())
+	})
+	t.Run("writes a scoped reference with its heading", func(t *testing.T) {
+		scope := Scope{Kind: KindProject, Name: "infra"}
+		assert.Equal(t, "@wiki:project:infra/runbooks/deploy#steps", Ref{Scope: &scope, Path: "runbooks/deploy", Fragment: "steps"}.String())
+	})
+}
+
+func TestFindRefs(t *testing.T) {
+	t.Run("finds the four reference forms and drops a trailing period", func(t *testing.T) {
+		text := "See @wiki:local/a and @wiki:project:infra/x/y. Also @wiki:repo:github.com/o/n/docs-page, @wiki:wp-0123456789ab#h."
+		refs := FindRefs(text)
+		require.Len(t, refs, 4)
+		assert.Equal(t, "@wiki:local/a", refs[0].String())
+		assert.Equal(t, "@wiki:project:infra/x/y", refs[1].String())
+		assert.Equal(t, "@wiki:repo:github.com/o/n/docs-page", refs[2].String())
+		assert.Equal(t, "@wiki:wp-0123456789ab#h", refs[3].String())
+	})
+	t.Run("drops duplicates and keeps first-seen order", func(t *testing.T) {
+		refs := FindRefs("@wiki:local/b @wiki:local/a @wiki:local/b")
+		require.Len(t, refs, 2)
+		assert.Equal(t, "@wiki:local/b", refs[0].String())
+		assert.Equal(t, "@wiki:local/a", refs[1].String())
+	})
+	t.Run("ignores references in fenced code", func(t *testing.T) {
+		assert.Empty(t, FindRefs("```\n@wiki:local/a\n```\n"))
+	})
+	t.Run("ignores references in inline code", func(t *testing.T) {
+		assert.Empty(t, FindRefs("use `@wiki:local/a` here"))
+	})
+	t.Run("ignores references in HTML comments", func(t *testing.T) {
+		assert.Empty(t, FindRefs("<!-- @wiki:local/a -->"))
+	})
+	t.Run("stops a reference at a closing parenthesis", func(t *testing.T) {
+		refs := FindRefs("(@wiki:local/a),")
+		require.Len(t, refs, 1)
+		assert.Equal(t, "@wiki:local/a", refs[0].String())
+	})
+	t.Run("drops a reference whose path is invalid", func(t *testing.T) {
+		assert.Empty(t, FindRefs("@wiki:local/a/"))
+	})
+}
+
+func TestStripCode(t *testing.T) {
+	t.Run("keeps offsets and newlines", func(t *testing.T) {
+		text := "a\n```\nb\n```\nc `d` <!-- e\nf -->g"
+		got := stripCode(text)
+		assert.Len(t, got, len(text))
+		assert.Equal(t, strings.Count(text, "\n"), strings.Count(got, "\n"))
+		assert.True(t, strings.HasPrefix(got, "a\n"))
+		assert.True(t, strings.HasSuffix(got, "g"))
+		assert.NotContains(t, got, "b")
+		assert.NotContains(t, got, "d")
+		assert.Contains(t, got, "c ")
+	})
+}
+
+func TestHintLine(t *testing.T) {
+	t.Run("is the design's hint line byte for byte", func(t *testing.T) {
+		project := Scope{Kind: KindProject, Name: "infra"}
+		refs := []Ref{{Scope: &project, Path: "runbooks/deploy"}, {ID: "wp-3f9a0c1d2e4b"}}
+		want := `(Wiki pages @wiki:project:infra/runbooks/deploy, @wiki:wp-3f9a0c1d2e4b: run "ws machine wiki get <ref>" for each, then read the file at the "file" it prints.)`
+		assert.Equal(t, want, HintLine(refs))
+	})
+	t.Run("is empty for no references", func(t *testing.T) {
+		assert.Empty(t, HintLine(nil))
+	})
+}
+
+func TestAppendHint(t *testing.T) {
+	t.Run("leaves a prompt without references unchanged", func(t *testing.T) {
+		got, refs := AppendHint("no refs here")
+		assert.Equal(t, "no refs here", got)
+		assert.Empty(t, refs)
+	})
+	t.Run("appends one hint line after a blank line", func(t *testing.T) {
+		got, refs := AppendHint("read @wiki:local/a")
+		assert.Equal(t, "read @wiki:local/a\n\n"+HintLine(refs), got)
+		require.Len(t, refs, 1)
+	})
+	t.Run("does not add a second hint when the marker is present", func(t *testing.T) {
+		once, _ := AppendHint("read @wiki:local/a")
+		twice, refs := AppendHint(once)
+		assert.Equal(t, once, twice)
+		assert.Len(t, refs, 1)
+	})
+}
