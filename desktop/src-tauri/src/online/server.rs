@@ -74,6 +74,7 @@ impl Hub {
         self.conns().get(id).cloned()
     }
 
+    /// Sends `msg` to every socket. One that can't take it closes itself.
     fn broadcast(&self, msg: &ServerMsg) {
         for conn in self.conns().values() {
             conn.send(msg.clone());
@@ -85,7 +86,9 @@ impl Hub {
     }
 }
 
-/// Frames a socket may have queued before terminal output is dropped.
+/// Frames a socket may have queued. Terminal output is dropped (with a
+/// marker) once only the eighth of the queue kept for control frames is
+/// left; a control frame that finds the queue full closes the connection.
 const OUTGOING_FRAMES: usize = 256;
 
 /// The marker a terminal gets in place of the output dropped for a slow client.
