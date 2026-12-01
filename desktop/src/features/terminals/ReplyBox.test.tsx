@@ -112,6 +112,22 @@ describe("ReplyBox citations", () => {
     expect(api.artifactCite).not.toHaveBeenCalled();
   });
 
+  it("records the wiki pages a sent message cites for a local agent", async () => {
+    const api = fakeApi();
+    renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} citeWorkspaceId="fix-1" />, testStore({ api }));
+    await type("compare @wiki:local/notes with @wiki:wp-3f9a0c1d2e4b");
+    await vi.waitFor(() => expect(api.wikiCite).toHaveBeenCalledWith("fix-1", ["@wiki:local/notes", "@wiki:wp-3f9a0c1d2e4b"]));
+  });
+
+  it("records no wiki pages for a message without wiki references", async () => {
+    const api = fakeApi();
+    const terminals = fakeHost();
+    renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} citeWorkspaceId="fix-1" />, testStore({ api, terminals }));
+    await type("go on");
+    await vi.waitFor(() => expect(terminals.send).toHaveBeenLastCalledWith("attach:a", "\r"));
+    expect(api.wikiCite).not.toHaveBeenCalled();
+  });
+
   it("records nothing when the message couldn't be sent", async () => {
     const api = fakeApi();
     const terminals = fakeHost();

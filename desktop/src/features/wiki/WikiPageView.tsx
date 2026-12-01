@@ -1,11 +1,12 @@
 import { Button } from "@mui/material";
 import { useState, type JSX } from "react";
-import type { WikiBacklink, WikiOutgoingLink, WikiPage } from "../../api";
+import type { WikiBacklink, WikiConversation, WikiOutgoingLink, WikiPage } from "../../api";
 import { age } from "../../format";
 import { useAppDispatch } from "../../store";
 import { BacklinksPanel } from "./BacklinksPanel";
 import { DeletePageDialog } from "./DeletePageDialog";
 import { MovePageDialog } from "./MovePageDialog";
+import { WikiConversations } from "./WikiConversations";
 import { WikiMarkdown } from "./WikiMarkdown";
 import { wikiModeChosen, wikiPageGraphChosen } from "./wikiSlice";
 import styles from "./WikiPageView.module.css";
@@ -14,10 +15,11 @@ export interface WikiPageViewProps {
   readonly page: WikiPage;
   readonly outgoing: readonly WikiOutgoingLink[];
   readonly backlinks: readonly WikiBacklink[];
+  readonly conversations?: readonly WikiConversation[];
 }
 
-/** A page's header (title, scope, path, tags, updated, stale) and its Markdown body. */
-export const WikiPageView = ({ page, outgoing, backlinks }: WikiPageViewProps): JSX.Element => {
+/** A page's header (title, scope, path, tags, updated, stale), its Markdown body, backlinks and conversations. */
+export const WikiPageView = ({ page, outgoing, backlinks, conversations = [] }: WikiPageViewProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const [dialog, setDialog] = useState<"move" | "delete" | null>(null);
   return (
@@ -56,6 +58,7 @@ export const WikiPageView = ({ page, outgoing, backlinks }: WikiPageViewProps): 
       </header>
       <WikiMarkdown source={page.body ?? ""} outgoing={outgoing} />
       <BacklinksPanel backlinks={backlinks} outgoing={outgoing} />
+      <WikiConversations conversations={conversations} />
       {dialog === "move" && <MovePageDialog page={page} onClose={() => setDialog(null)} />}
       {dialog === "delete" && <DeletePageDialog page={page} onClose={() => setDialog(null)} />}
     </article>

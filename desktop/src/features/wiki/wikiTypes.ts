@@ -21,3 +21,7 @@ export type {
 
 /** What the detail pane shows: a page, or one of the wiki's other views (T18-T20). */
 export type WikiMode = "read" | "edit" | "new" | "graph" | "search" | "check";
+
+/** The orders `ws wiki search --sort` takes (design.md Ranking). */
+export const wikiSorts = ["relevance", "updated", "title"] as const;
+export type WikiSort = (typeof wikiSorts)[number];

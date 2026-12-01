@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
-import type { WikiCheckResult, WikiGraphResult, WikiLinksResult, WikiPage, WikiPageSummary, WikiScopeStatus } from "../../api";
-import { loadCheck, loadGraph, loadPages, loadScopes, movePage, openPage, pageSelected, removePage, savePage, wikiLinkOpened, wikiModeChosen, wikiPageGraphChosen, wikiReducer, wikiScopeChosen } from "./wikiSlice";
+import { describe, expect, it, vi } from "vitest";
+import type { WikiCheckResult, WikiGraphResult, WikiLinksResult, WikiPage, WikiPageSummary, WikiScopeStatus, WikiSearchResult } from "../../api";
+import { fakeApi, testStore } from "../../test/fixtures";
+import { loadCheck, loadConversationPages, loadGraph, loadPages, loadProject, loadScopes, movePage, openPage, openReference, pageSelected, removePage, runSearch, savePage, wikiLinkOpened, wikiModeChosen, wikiPageGraphChosen, wikiReducer, wikiScopeChosen } from "./wikiSlice";
 import type { WikiState } from "./wikiSlice";
 
 const scope = (name: string, kind: WikiScopeStatus["kind"]): WikiScopeStatus => ({
@@ -64,11 +65,84 @@ describe("wikiSlice", () => {
   });
 
   it("caches a read page and its links by id", () => {
-    const state = wikiReducer(initial(), openPage.fulfilled({ page: page("wp-1", "a"), links: links() }, "req", "wp-1"));
+    const state = wikiReducer(initial(), openPage.fulfilled({ page: page("wp-1", "a"), links: links(), conversations: [] }, "req", "wp-1"));
     expect(state.pages["wp-1"]).toEqual(page("wp-1", "a"));
     expect(state.links["wp-1"]).toEqual(links());
     expect(state.warnings).toEqual(["w"]);
   });
+
+  it("keeps the conversations that used a read page, by id", () => {
+    const conversation = { workspace: "orch", name: "orch", environment: null, actions: ["read"], first_at: "2026-11-30T10:00:00Z", last_at: "2026-11-30T11:00:00Z", removed: false };
+    const state = wikiReducer(initial(), openPage.fulfilled({ page: page("wp-1", "a"), links: links(), conversations: [conversation] }, "req", "wp-1"));
+    expect(state.conversations["wp-1"]).toEqual([conversation]);
+  });
+
+  it("forgets a removed page's conversations", () => {
+    const shown = { ...initial(), conversations: { "wp-1": [] } };
+    const state = wikiReducer(shown, removePage.fulfilled({ removed: summary("wp-1", "a"), trash: null, warnings: [] }, "req", page("wp-1", "a")));
+    expect(state.conversations).toEqual({});
+  });
+
+  it("keeps the pages a workspace's conversation used, by workspace", () => {
+    const row = { page: summary("wp-1", "a"), actions: ["cite"], first_at: "2026-11-30T10:00:00Z", last_at: "2026-11-30T11:00:00Z" };
+    const state = wikiReducer(initial(), loadConversationPages.fulfilled({ workspaceId: "fix-1", pages: [row] }, "req", "fix-1"));
+    expect(state.conversationPages).toEqual({ "fix-1": [row] });
+  });
+
+  it("stores a workspace's project and the registered names", () => {
+    const project = { name: "infra", source: "inherited", from: "orch" };
+    const state = wikiReducer(initial(), loadProject.fulfilled({ workspaceId: "fix-1", project, names: ["infra", "docs"] }, "req", "fix-1"));
+    expect(state.projectByWorkspace).toEqual({ "fix-1": project });
+    expect(state.projectNames).toEqual(["infra", "docs"]);
+  });
+
+  describe("search", () => {
+    const result = (query: string): WikiSearchResult => ({ query, results: [], total: 0, truncated: false, scopes: [], warnings: ["s"] });
+    const request = { query: "deploy", scopes: [], sort: "relevance" as const };
+
+    it("starts with no search and none loading", () => {
+      expect(initial().search).toEqual({ result: null, loading: false, error: null });
+    });
+
+    it("marks a search loading and keeps the last result", () => {
+      const done = wikiReducer(initial(), runSearch.fulfilled(result("old"), "req", request));
+      const state = wikiReducer(done, runSearch.pending("req2", request));
+      expect(state.search).toEqual({ result: result("old"), loading: true, error: null });
+    });
+
+    it("stores the answer and its warnings", () => {
+      const state = wikiReducer(initial(), runSearch.fulfilled(result("deploy"), "req", request));
+      expect(state.search).toEqual({ result: result("deploy"), loading: false, error: null });
+      expect(state.warnings).toEqual(["s"]);
+    });
+
+    it("keeps a search error with no result", () => {
+      const error = { code: "wiki_invalid", message: "unbalanced (", details: { column: 7 } };
+      const state = wikiReducer(initial(), runSearch.rejected(null, "req", request, error));
+      expect(state.search).toEqual({ result: null, loading: false, error });
+    });
+  });
+
+  describe("openReference", () => {
+    it("opens the page a reference names in read mode", async () => {
+    const api = fakeApi({
+      wikiShow: vi.fn(async () => ({ page: page("wp-9", "notes"), links: { outgoing: 0, broken: 0, backlinks: 0 }, conversations: [], warnings: [] })),
+      wikiLinks: vi.fn(async () => ({ page: summary("wp-9", "notes"), outgoing: [], backlinks: [], warnings: [] })),
+    });
+    const store = testStore({ api });
+    await store.dispatch(openReference("@wiki:local/notes"));
+    expect(store.getState().wiki).toMatchObject({ selected: "wp-9", mode: "read" });
+  });
+
+  it("says so when the page can't be opened", async () => {
+    const failure = { code: "wiki_unknown", message: "no page" };
+    const api = fakeApi({ wikiShow: vi.fn(async () => Promise.reject(failure)), wikiLinks: vi.fn(async () => Promise.reject(failure)) });
+    const store = testStore({ api });
+    await store.dispatch(openReference("@wiki:local/gone"));
+    expect(store.getState().ui.notice).toMatchObject({ severity: "error", message: "Could not open @wiki:local/gone" });
+    expect(store.getState().wiki.selected).toBeNull();
+  });
+});
 
   it("shows the page a wiki link names, in read mode", () => {
     const state = wikiReducer({ ...initial(), mode: "search" }, wikiLinkOpened({ id: "wp-9" }));

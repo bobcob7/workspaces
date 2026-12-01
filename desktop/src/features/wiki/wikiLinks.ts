@@ -43,6 +43,16 @@ export const hintLineRefs = (text: string): readonly string[] =>
     .filter((line) => line.includes(wikiHintMarker))
     .flatMap((line) => refsIn(line).map((ref) => ref.text));
 
+/** A message split from the wiki hint paragraph `ws` appended to it: the text before, and the hint's references, or null without one. */
+export const splitWikiHint = (text: string): { readonly body: string; readonly refs: readonly string[] | null } => {
+  const paragraphs = text.split("\n\n");
+  const last = paragraphs[paragraphs.length - 1] ?? "";
+  if (paragraphs.length < 2 || !last.includes(wikiHintMarker)) {
+    return { body: text, refs: null };
+  }
+  return { body: paragraphs.slice(0, -1).join("\n\n"), refs: hintLineRefs(last) };
+};
+
 /** The destination of a Markdown link written as `[label](dest)`, or null when text is not one. */
 export const markdownDest = (text: string): string | null => {
   const match = new RegExp(`^${mdlinkSource}$`).exec(text);

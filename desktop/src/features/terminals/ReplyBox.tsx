@@ -4,6 +4,8 @@ import { AttachmentBar } from "../artifacts/AttachButton";
 import { appendHint, citationsIn } from "../artifacts/references";
 import { citeArtifacts } from "../conversation/conversationSlice";
 import { insertAtSelection, useAttachments } from "../artifacts/useAttachments";
+import { citeWikiPages } from "../wiki/wikiSlice";
+import { refsIn as wikiRefsIn } from "../wiki/wikiLinks";
 import { useAppDispatch } from "../../store";
 import { messageKeys, sendMessage } from "./terminalsSlice";
 import styles from "./ReplyBox.module.css";
@@ -31,12 +33,18 @@ export const ReplyBox = ({ terminalKey, disabled, citeWorkspaceId = null }: Repl
       return;
     }
     const refs = citationsIn(message);
+    const wikiRefs = [...new Set(wikiRefsIn(message).filter((ref) => ref.kind === "reference").map((ref) => ref.text))];
     void dispatch(sendMessage({ key: terminalKey, text: messageKeys(appendHint(message)) })).then((result) => {
       const sent = sendMessage.fulfilled.match(result) && result.payload;
-      if (citeWorkspaceId === null || refs.length === 0 || !sent) {
+      if (citeWorkspaceId === null || !sent) {
         return;
       }
-      void dispatch(citeArtifacts({ workspaceId: citeWorkspaceId, refs }));
+      if (refs.length > 0) {
+        void dispatch(citeArtifacts({ workspaceId: citeWorkspaceId, refs }));
+      }
+      if (wikiRefs.length > 0) {
+        void dispatch(citeWikiPages({ workspaceId: citeWorkspaceId, refs: wikiRefs }));
+      }
     });
     setMessage("");
   };

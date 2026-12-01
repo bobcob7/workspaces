@@ -1,5 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { hintLineRefs, markdownDest, refsIn, wikiHintMarker } from "./wikiLinks";
+import { hintLineRefs, markdownDest, refsIn, splitWikiHint, wikiHintMarker } from "./wikiLinks";
+
+describe("splitWikiHint", () => {
+  const hint = `\n\n(Wiki pages @wiki:local/notes: ${wikiHintMarker} for each, then read the file at the "file" it prints.)`;
+
+  it("splits the hint paragraph off a message and reads its references", () => {
+    expect(splitWikiHint(`read @wiki:local/notes${hint}`)).toEqual({ body: "read @wiki:local/notes", refs: ["@wiki:local/notes"] });
+  });
+
+  it("leaves a message without the hint as it is", () => {
+    expect(splitWikiHint("read @wiki:local/notes")).toEqual({ body: "read @wiki:local/notes", refs: null });
+  });
+
+  it("leaves a paragraph that only mentions the marker in the body", () => {
+    const text = `the marker is ${wikiHintMarker}\n\nand more`;
+    expect(splitWikiHint(text)).toEqual({ body: text, refs: null });
+  });
+});
 
 describe("refsIn", () => {
   it("finds wikilinks and references in the order they appear", () => {

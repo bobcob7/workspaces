@@ -3,25 +3,36 @@ import {
   toAppError,
   type AppError,
   type WikiCheckResult,
+  type WikiConversation,
+  type WikiConversationPage,
   type WikiGraphResult,
   type WikiLinksResult,
   type WikiMoveResult,
   type WikiPage,
   type WikiPageSummary,
   type WikiPutInput,
+  type WikiProjectRef,
   type WikiPutResult,
   type WikiRemoveResult,
   type WikiScopeStatus,
+  type WikiSearchResult,
 } from "../../api";
 import { createAppThunk } from "../../thunk";
 import { noticeShown } from "../ui/uiSlice";
-import type { WikiMode } from "./wikiTypes";
+import type { WikiMode, WikiSort } from "./wikiTypes";
 
 /** A graph read, with the request it answers so a stale answer is never shown. */
 export interface WikiGraphView {
   readonly root: string | null;
   readonly depth: number | null;
   readonly result: WikiGraphResult;
+}
+
+/** The last search: its answer, or the error that replaced it. */
+export interface WikiSearchView {
+  readonly result: WikiSearchResult | null;
+  readonly loading: boolean;
+  readonly error: AppError | null;
 }
 
 export interface WikiState {
@@ -35,11 +46,20 @@ export interface WikiState {
   readonly pages: Readonly<Record<string, WikiPage>>;
   /** Each read page's links, by id; the Markdown view renders its links from these. */
   readonly links: Readonly<Record<string, WikiLinksResult>>;
+  /** The conversations that read or cited each read page, by id. */
+  readonly conversations: Readonly<Record<string, readonly WikiConversation[]>>;
+  /** The wiki pages each workspace's conversation read or cited, by workspace id. */
+  readonly conversationPages: Readonly<Record<string, readonly WikiConversationPage[]>>;
+  /** The project each workspace's tag gives, by workspace id; null for none. */
+  readonly projectByWorkspace: Readonly<Record<string, WikiProjectRef | null>>;
+  /** The names of the registered projects, for the project autocomplete. */
+  readonly projectNames: readonly string[];
   readonly mode: WikiMode;
   /** The page the graph centres on; null for the whole-wiki graph. */
   readonly graphRoot: string | null;
   readonly graph: WikiGraphView | null;
   readonly check: WikiCheckResult | null;
+  readonly search: WikiSearchView;
   readonly warnings: readonly string[];
   readonly error: AppError | null;
 }
@@ -51,13 +71,25 @@ const initialState: WikiState = {
   selected: null,
   pages: {},
   links: {},
+  conversations: {},
+  conversationPages: {},
+  projectByWorkspace: {},
+  projectNames: [],
   mode: "read",
   graphRoot: null,
   graph: null,
   check: null,
+  search: { result: null, loading: false, error: null },
   warnings: [],
   error: null,
 };
+
+/** The fields of one search: the query, the scopes to search (none means all), and the order. */
+export interface WikiSearchRequest {
+  readonly query: string;
+  readonly scopes: readonly string[];
+  readonly sort: WikiSort;
+}
 
 export const loadScopes = createAppThunk<{ readonly scopes: readonly WikiScopeStatus[]; readonly warnings: readonly string[] }, void>(
   "wiki/loadScopes",
@@ -83,13 +115,93 @@ export const loadPages = createAppThunk<{ readonly scope: string; readonly pages
   },
 );
 
-/** Reads a page and its links. `reference` is a page's ref or its bare id. */
-export const openPage = createAppThunk<{ readonly page: WikiPage; readonly links: WikiLinksResult }, string>(
-  "wiki/openPage",
-  async (reference, { extra, rejectWithValue }) => {
+/** Reads a page, its links and the conversations that used it. `reference` is a page's ref or its bare id. */
+export const openPage = createAppThunk<
+  { readonly page: WikiPage; readonly links: WikiLinksResult; readonly conversations: readonly WikiConversation[] },
+  string
+>("wiki/openPage", async (reference, { extra, rejectWithValue }) => {
+  try {
+    const [shown, links] = await Promise.all([extra.api.wikiShow(reference, null), extra.api.wikiLinks(reference, null)]);
+    return { page: shown.page, links, conversations: shown.conversations };
+  } catch (err: unknown) {
+    return rejectWithValue(toAppError(err));
+  }
+});
+
+/** Opens the page a `@wiki:` reference names, in read mode. */
+export const openReference = createAppThunk<void, string>("wiki/openReference", async (reference, { dispatch }) => {
+  const result = await dispatch(openPage(reference));
+  if (openPage.fulfilled.match(result)) {
+    dispatch(wikiLinkOpened({ id: result.payload.page.id }));
+    return undefined;
+  }
+  dispatch(noticeShown({ severity: "error", message: `Could not open ${reference}` }));
+  return undefined;
+});
+
+/** Searches the wiki with one query, scopes and order. */
+export const runSearch = createAppThunk<WikiSearchResult, WikiSearchRequest>("wiki/runSearch", async (request, { extra, rejectWithValue }) => {
+  try {
+    return await extra.api.wikiSearch(request.query, request.scopes.length === 0 ? null : request.scopes, null, request.sort, null);
+  } catch (err: unknown) {
+    return rejectWithValue(toAppError(err));
+  }
+});
+
+/** Reads the wiki pages a workspace's conversation read or cited. */
+export const loadConversationPages = createAppThunk<
+  { readonly workspaceId: string; readonly pages: readonly WikiConversationPage[] },
+  string
+>("wiki/loadConversationPages", async (workspaceId, { extra, rejectWithValue }) => {
+  try {
+    const result = await extra.api.wikiConversations(workspaceId);
+    return { workspaceId, pages: result.pages };
+  } catch (err: unknown) {
+    return rejectWithValue(toAppError(err));
+  }
+});
+
+/** Reads a workspace's wiki project and the registered project names. */
+export const loadProject = createAppThunk<
+  { readonly workspaceId: string; readonly project: WikiProjectRef | null; readonly names: readonly string[] },
+  string
+>("wiki/loadProject", async (workspaceId, { extra, rejectWithValue }) => {
+  try {
+    const [scopes, listed] = await Promise.all([extra.api.wikiScopes(workspaceId), extra.api.wikiProjects()]);
+    return { workspaceId, project: scopes.project, names: listed.projects.map((item) => item.name) };
+  } catch (err: unknown) {
+    return rejectWithValue(toAppError(err));
+  }
+});
+
+export type WikiProjectMode = "set" | "clear" | "unset";
+
+export interface WikiProjectChange {
+  readonly workspaceId: string;
+  /** The project to set; null for clear and inherit. */
+  readonly project: string | null;
+  /** `set` names a project, `clear` makes none, `unset` inherits the parent's again. */
+  readonly mode: WikiProjectMode;
+}
+
+/** Changes a workspace's wiki project, then reads it again. */
+export const setProject = createAppThunk<void, WikiProjectChange>("wiki/setProject", async (change, { extra, dispatch, rejectWithValue }) => {
+  try {
+    await extra.api.wikiProjectSet(change.workspaceId, change.project, change.mode);
+  } catch (err: unknown) {
+    return rejectWithValue(toAppError(err));
+  }
+  await dispatch(loadProject(change.workspaceId));
+  return undefined;
+});
+
+/** Records the `@wiki:` references a sent message cited, for a local workspace. */
+export const citeWikiPages = createAppThunk<void, { readonly workspaceId: string; readonly refs: readonly string[] }>(
+  "wiki/citeWikiPages",
+  async ({ workspaceId, refs }, { extra, rejectWithValue }) => {
     try {
-      const [shown, links] = await Promise.all([extra.api.wikiShow(reference, null), extra.api.wikiLinks(reference, null)]);
-      return { page: shown.page, links };
+      await extra.api.wikiCite(workspaceId, refs);
+      return undefined;
     } catch (err: unknown) {
       return rejectWithValue(toAppError(err));
     }
@@ -222,9 +334,10 @@ const wikiSlice = createSlice({
         state.error = action.payload ?? null;
       })
       .addCase(openPage.fulfilled, (state, action) => {
-        const { page, links } = action.payload;
+        const { page, links, conversations } = action.payload;
         state.pages[page.id] = page as WritableDraft<WikiPage>;
         state.links[page.id] = links as WritableDraft<WikiLinksResult>;
+        state.conversations[page.id] = conversations as WritableDraft<WikiConversation>[];
         state.warnings = [...links.warnings];
         state.error = null;
       })
@@ -253,10 +366,28 @@ const wikiSlice = createSlice({
       .addCase(loadCheck.rejected, (state, action) => {
         state.error = action.payload ?? null;
       })
+      .addCase(loadConversationPages.fulfilled, (state, action) => {
+        state.conversationPages[action.payload.workspaceId] = action.payload.pages as WritableDraft<WikiConversationPage>[];
+      })
+      .addCase(loadProject.fulfilled, (state, action) => {
+        state.projectByWorkspace[action.payload.workspaceId] = action.payload.project as WritableDraft<WikiProjectRef> | null;
+        state.projectNames = [...action.payload.names];
+      })
+      .addCase(runSearch.pending, (state) => {
+        state.search = { result: state.search.result, loading: true, error: null };
+      })
+      .addCase(runSearch.fulfilled, (state, action) => {
+        state.search = { result: action.payload as WritableDraft<WikiSearchResult>, loading: false, error: null };
+        state.warnings = [...action.payload.warnings];
+      })
+      .addCase(runSearch.rejected, (state, action) => {
+        state.search = { result: null, loading: false, error: action.payload ?? null };
+      })
       .addCase(removePage.fulfilled, (state, action) => {
         const { removed } = action.payload;
         delete state.pages[removed.id];
         delete state.links[removed.id];
+        delete state.conversations[removed.id];
         if (state.selected === removed.id) {
           state.selected = null;
         }

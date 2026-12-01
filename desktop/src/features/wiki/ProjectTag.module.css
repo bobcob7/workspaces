@@ -1,0 +1,34 @@
+.root {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 22px;
+  border-bottom: 1px solid var(--border);
+}
+
+.root > :first-child {
+  max-width: 100%;
+}
+
+.action {
+  text-transform: none;
+}
+
+.error {
+  color: var(--danger);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .root {
+    padding: 8px 12px;
+  }
+
+  .action {
+    min-height: 40px;
+    min-width: 40px;
+  }
+}

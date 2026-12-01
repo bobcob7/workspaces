@@ -87,4 +87,23 @@ describe("WikiPane", () => {
     act(() => store.dispatch(wikiModeChosen("check")));
     expect(await screen.findByText("No broken links.")).toBeInTheDocument();
   });
+
+  it("shows the search in search mode", () => {
+    const store = testStore();
+    renderWithStore(<WikiPane />, store);
+    act(() => store.dispatch(wikiModeChosen("search")));
+    expect(screen.getByRole("region", { name: "Search" })).toBeInTheDocument();
+  });
+
+  it("lists the conversations that used the shown page", async () => {
+    const conversation = { workspace: "fix-login", name: "fix-login", environment: null, actions: ["read"], first_at: "2026-11-30T10:00:00Z", last_at: "2026-11-30T11:00:00Z", removed: false };
+    const api = fakeApi({
+      wikiShow: vi.fn(async () => ({ page, links: { outgoing: 0, broken: 0, backlinks: 0 }, conversations: [conversation], warnings: [] })),
+      wikiLinks: vi.fn(async () => ({ page: { ...page }, outgoing: [], backlinks: [], warnings: [] })),
+    });
+    const store = testStore({ api });
+    renderWithStore(<WikiPane />, store);
+    store.dispatch(pageSelected(page.id));
+    expect(await screen.findByRole("region", { name: "Conversations" })).toBeInTheDocument();
+  });
 });
