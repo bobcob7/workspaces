@@ -5,7 +5,6 @@ package envagent
 
 import (
 	"bytes"
-	"context"
 	"crypto/ecdsa"
 	"crypto/tls"
 	"crypto/x509"
@@ -36,6 +35,8 @@ const (
 	fileMode      = 0o600
 	newSuffix     = ".new"
 	certLockName  = "cert.lock"
+	certLockWait  = 30 * time.Second
+	certLockPoll  = 10 * time.Millisecond
 )
 
 var (
@@ -258,11 +259,21 @@ func (f *Files) SaveCertificate(key *ecdsa.PrivateKey, cert *x509.Certificate) e
 // lockCertificate takes the lock that serializes SaveCertificate and the
 // certificate half of Load, across goroutines and processes.
 func (f *Files) lockCertificate() (func(), error) {
-	unlock, err := lockfile.Exclusive(context.Background(), f.path(certLockName))
-	if err != nil {
-		return nil, fmt.Errorf("locking the certificate files: %w", err)
+	path := f.path(certLockName)
+	deadline := time.Now().Add(certLockWait)
+	for {
+		unlock, ok, err := lockfile.TryExclusive(path)
+		if err != nil {
+			return nil, fmt.Errorf("locking the certificate files: %w", err)
+		}
+		if ok {
+			return unlock, nil
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("locking the certificate files: %s is held by another process", path)
+		}
+		time.Sleep(certLockPoll)
 	}
-	return unlock, nil
 }
 
 // commitCertificate renames the *.new files that exist over key.pem and
