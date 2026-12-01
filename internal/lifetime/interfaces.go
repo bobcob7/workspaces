@@ -33,6 +33,7 @@ type claudeClient interface {
 	Respawn(ctx context.Context, id string) error
 	JobExists(id string) (bool, error)
 	DaemonStatus(ctx context.Context) (claude.DaemonStatus, error)
+	DaemonStatusIn(ctx context.Context, configDir string) (claude.DaemonStatus, error)
 	StopDaemon(ctx context.Context) error
 	RunDaemon(ctx context.Context) (int, error)
 	UsageLimit(s *claude.Session, message string) (*claude.Limit, error)

@@ -1905,6 +1905,9 @@ var _ claudeClient = &claudeClientMock{}
 //			DaemonStatusFunc: func(ctx context.Context) (claude.DaemonStatus, error) {
 //				panic("mock out the DaemonStatus method")
 //			},
+//			DaemonStatusInFunc: func(ctx context.Context, configDir string) (claude.DaemonStatus, error) {
+//				panic("mock out the DaemonStatusIn method")
+//			},
 //			JobExistsFunc: func(id string) (bool, error) {
 //				panic("mock out the JobExists method")
 //			},
@@ -1965,6 +1968,9 @@ type claudeClientMock struct {
 
 	// DaemonStatusFunc mocks the DaemonStatus method.
 	DaemonStatusFunc func(ctx context.Context) (claude.DaemonStatus, error)
+
+	// DaemonStatusInFunc mocks the DaemonStatusIn method.
+	DaemonStatusInFunc func(ctx context.Context, configDir string) (claude.DaemonStatus, error)
 
 	// JobExistsFunc mocks the JobExists method.
 	JobExistsFunc func(id string) (bool, error)
@@ -2033,6 +2039,13 @@ type claudeClientMock struct {
 		DaemonStatus []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+		}
+		// DaemonStatusIn holds details about calls to the DaemonStatusIn method.
+		DaemonStatusIn []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ConfigDir is the configDir argument value.
+			ConfigDir string
 		}
 		// JobExists holds details about calls to the JobExists method.
 		JobExists []struct {
@@ -2133,24 +2146,25 @@ type claudeClientMock struct {
 			Message string
 		}
 	}
-	lockAgents       sync.RWMutex
-	lockAttach       sync.RWMutex
-	lockCheck        sync.RWMutex
-	lockDaemonStatus sync.RWMutex
-	lockJobExists    sync.RWMutex
-	lockLogs         sync.RWMutex
-	lockModel        sync.RWMutex
-	lockRemove       sync.RWMutex
-	lockRespawn      sync.RWMutex
-	lockRunDaemon    sync.RWMutex
-	lockSend         sync.RWMutex
-	lockSignedIn     sync.RWMutex
-	lockStart        sync.RWMutex
-	lockStop         sync.RWMutex
-	lockStopDaemon   sync.RWMutex
-	lockTrust        sync.RWMutex
-	lockUntrust      sync.RWMutex
-	lockUsageLimit   sync.RWMutex
+	lockAgents         sync.RWMutex
+	lockAttach         sync.RWMutex
+	lockCheck          sync.RWMutex
+	lockDaemonStatus   sync.RWMutex
+	lockDaemonStatusIn sync.RWMutex
+	lockJobExists      sync.RWMutex
+	lockLogs           sync.RWMutex
+	lockModel          sync.RWMutex
+	lockRemove         sync.RWMutex
+	lockRespawn        sync.RWMutex
+	lockRunDaemon      sync.RWMutex
+	lockSend           sync.RWMutex
+	lockSignedIn       sync.RWMutex
+	lockStart          sync.RWMutex
+	lockStop           sync.RWMutex
+	lockStopDaemon     sync.RWMutex
+	lockTrust          sync.RWMutex
+	lockUntrust        sync.RWMutex
+	lockUsageLimit     sync.RWMutex
 }
 
 // Agents calls AgentsFunc.
@@ -2286,6 +2300,42 @@ func (mock *claudeClientMock) DaemonStatusCalls() []struct {
 	mock.lockDaemonStatus.RLock()
 	calls = mock.calls.DaemonStatus
 	mock.lockDaemonStatus.RUnlock()
+	return calls
+}
+
+// DaemonStatusIn calls DaemonStatusInFunc.
+func (mock *claudeClientMock) DaemonStatusIn(ctx context.Context, configDir string) (claude.DaemonStatus, error) {
+	if mock.DaemonStatusInFunc == nil {
+		panic("claudeClientMock.DaemonStatusInFunc: method is nil but claudeClient.DaemonStatusIn was just called")
+	}
+	callInfo := struct {
+		Ctx       context.Context
+		ConfigDir string
+	}{
+		Ctx:       ctx,
+		ConfigDir: configDir,
+	}
+	mock.lockDaemonStatusIn.Lock()
+	mock.calls.DaemonStatusIn = append(mock.calls.DaemonStatusIn, callInfo)
+	mock.lockDaemonStatusIn.Unlock()
+	return mock.DaemonStatusInFunc(ctx, configDir)
+}
+
+// DaemonStatusInCalls gets all the calls that were made to DaemonStatusIn.
+// Check the length with:
+//
+//	len(mockedclaudeClient.DaemonStatusInCalls())
+func (mock *claudeClientMock) DaemonStatusInCalls() []struct {
+	Ctx       context.Context
+	ConfigDir string
+} {
+	var calls []struct {
+		Ctx       context.Context
+		ConfigDir string
+	}
+	mock.lockDaemonStatusIn.RLock()
+	calls = mock.calls.DaemonStatusIn
+	mock.lockDaemonStatusIn.RUnlock()
 	return calls
 }
 

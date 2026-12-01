@@ -299,14 +299,119 @@ func TestReader_staleness(t *testing.T) {
 	})
 }
 
+func TestReader_staleness_overlay(t *testing.T) {
+	const overlayDir = "/state/x/claude"
+	const overlayPID = 9
+	// overlayAgent is a session of the overlay whose process 7 started at
+	// started, under an overlay service that started at serviceStarted.
+	overlayAgent := func(f *fixture, started, serviceStarted time.Time) claude.Session {
+		f.starts[7] = started
+		f.starts[overlayPID] = serviceStarted
+		f.claude.DaemonStatusInFunc = func(_ context.Context, dir string) (claude.DaemonStatus, error) {
+			require.Equal(t, overlayDir, dir)
+			return claude.DaemonStatus{Running: true, PID: overlayPID}, nil
+		}
+		return claude.Session{ID: "x", PID: 7, Status: "idle", StartedAt: testNow(), ConfigDir: overlayDir}
+	}
+	staleness := func(f *fixture, s claude.Session) *bool {
+		return newReader(f.m, true).staleness(t.Context(), &s)
+	}
+	t.Run("an agent that started before its own service is stale, though after the base's", func(t *testing.T) {
+		f := newFixture(t)
+		s := overlayAgent(f, testNow().Add(-30*time.Minute), testNow().Add(-10*time.Minute))
+		got := staleness(f, s)
+		require.NotNil(t, got)
+		assert.True(t, *got)
+	})
+	t.Run("an agent that started after its own service isn't stale, though before the base's", func(t *testing.T) {
+		f := newFixture(t)
+		s := overlayAgent(f, testNow().Add(-90*time.Minute), testNow().Add(-2*time.Hour))
+		got := staleness(f, s)
+		require.NotNil(t, got)
+		assert.False(t, *got)
+	})
+	t.Run("the base's service isn't read for an overlay agent", func(t *testing.T) {
+		f := newFixture(t)
+		s := overlayAgent(f, testNow().Add(-90*time.Minute), testNow().Add(-2*time.Hour))
+		_ = staleness(f, s)
+		assert.Empty(t, f.claude.DaemonStatusCalls())
+	})
+	t.Run("an overlay service that can't be read isn't known, however the base's is", func(t *testing.T) {
+		f := newFixture(t)
+		s := overlayAgent(f, testNow().Add(-90*time.Minute), testNow().Add(-2*time.Hour))
+		f.claude.DaemonStatusInFunc = func(context.Context, string) (claude.DaemonStatus, error) {
+			return claude.DaemonStatus{}, errTest
+		}
+		assert.Nil(t, staleness(f, s))
+		assert.Len(t, f.m.Warnings(), 1)
+	})
+	t.Run("an overlay with no service running isn't known", func(t *testing.T) {
+		f := newFixture(t)
+		s := overlayAgent(f, testNow().Add(-90*time.Minute), testNow().Add(-2*time.Hour))
+		f.claude.DaemonStatusInFunc = func(context.Context, string) (claude.DaemonStatus, error) {
+			return claude.DaemonStatus{}, nil
+		}
+		assert.Nil(t, staleness(f, s))
+	})
+	t.Run("each config directory's service is read once per pass", func(t *testing.T) {
+		f := newFixture(t)
+		s := overlayAgent(f, testNow().Add(-90*time.Minute), testNow().Add(-2*time.Hour))
+		r := newReader(f.m, true)
+		_ = r.staleness(t.Context(), &s)
+		_ = r.staleness(t.Context(), &s)
+		assert.Len(t, f.claude.DaemonStatusInCalls(), 1)
+	})
+}
+
+func TestReader_staleness_base(t *testing.T) {
+	const overlayDir = "/state/x/claude"
+	t.Run("a base session reads the base's service, not an overlay's", func(t *testing.T) {
+		f := newFixture(t)
+		f.starts[7] = testNow().Add(-30 * time.Minute)
+		f.starts[8] = testNow().Add(-10 * time.Minute)
+		f.claude.DaemonStatusFunc = func(context.Context) (claude.DaemonStatus, error) {
+			return claude.DaemonStatus{Running: true, PID: 8}, nil
+		}
+		s := claude.Session{ID: "b", PID: 7, Status: "idle", StartedAt: testNow()}
+		got := newReader(f.m, true).staleness(t.Context(), &s)
+		require.NotNil(t, got)
+		assert.True(t, *got)
+		assert.Empty(t, f.claude.DaemonStatusInCalls())
+	})
+	t.Run("an overlay and the base in one pass each get their own read", func(t *testing.T) {
+		f := newFixture(t)
+		f.starts[7], f.starts[8] = testNow().Add(-30*time.Minute), testNow().Add(-30*time.Minute)
+		f.starts[100], f.starts[200] = testNow().Add(-60*time.Minute), testNow().Add(-10*time.Minute)
+		f.claude.DaemonStatusFunc = func(context.Context) (claude.DaemonStatus, error) {
+			return claude.DaemonStatus{Running: true, PID: 100}, nil
+		}
+		f.claude.DaemonStatusInFunc = func(_ context.Context, dir string) (claude.DaemonStatus, error) {
+			require.Equal(t, overlayDir, dir)
+			return claude.DaemonStatus{Running: true, PID: 200}, nil
+		}
+		r := newReader(f.m, true)
+		baseAgent := claude.Session{ID: "b", PID: 7, Status: "idle", StartedAt: testNow()}
+		overlayAgent := claude.Session{ID: "o", PID: 8, Status: "idle", StartedAt: testNow(), ConfigDir: overlayDir}
+		// The base agent started after the base's service (fresh); the overlay
+		// agent started before its own (stale), though after the base's.
+		gotBase, gotOverlay := r.staleness(t.Context(), &baseAgent), r.staleness(t.Context(), &overlayAgent)
+		require.NotNil(t, gotBase)
+		require.NotNil(t, gotOverlay)
+		assert.False(t, *gotBase)
+		assert.True(t, *gotOverlay)
+		assert.Len(t, f.claude.DaemonStatusCalls(), 1)
+		assert.Len(t, f.claude.DaemonStatusInCalls(), 1)
+	})
+}
+
 func TestReader_serviceStarted(t *testing.T) {
 	t.Run("its process's start, read once", func(t *testing.T) {
 		f := newFixture(t)
 		r := newReader(f.m, true)
-		started, ok := r.serviceStarted(t.Context())
+		started, ok := r.serviceStarted(t.Context(), "")
 		require.True(t, ok)
 		assert.Equal(t, testNow().Add(-time.Hour), started)
-		_, _ = r.serviceStarted(t.Context())
+		_, _ = r.serviceStarted(t.Context(), "")
 		assert.Len(t, f.claude.DaemonStatusCalls(), 1)
 		require.Len(t, f.procs.StartTimeCalls(), 1)
 		assert.Equal(t, servicePID, f.procs.StartTimeCalls()[0].Pid)
@@ -314,7 +419,7 @@ func TestReader_serviceStarted(t *testing.T) {
 	t.Run("no service", func(t *testing.T) {
 		f := newFixture(t)
 		f.claude.DaemonStatusFunc = func(context.Context) (claude.DaemonStatus, error) { return claude.DaemonStatus{}, nil }
-		_, ok := newReader(f.m, true).serviceStarted(t.Context())
+		_, ok := newReader(f.m, true).serviceStarted(t.Context(), "")
 		assert.False(t, ok)
 		assert.Empty(t, f.m.Warnings())
 		assert.Empty(t, f.procs.StartTimeCalls())
@@ -322,7 +427,7 @@ func TestReader_serviceStarted(t *testing.T) {
 	t.Run("its process's start can't be read", func(t *testing.T) {
 		f := newFixture(t)
 		delete(f.starts, servicePID)
-		_, ok := newReader(f.m, true).serviceStarted(t.Context())
+		_, ok := newReader(f.m, true).serviceStarted(t.Context(), "")
 		assert.False(t, ok)
 		require.Len(t, f.m.Warnings(), 1)
 		assert.Contains(t, f.m.Warnings()[0], "49096")
@@ -331,9 +436,9 @@ func TestReader_serviceStarted(t *testing.T) {
 		f := newFixture(t)
 		f.claude.DaemonStatusFunc = func(context.Context) (claude.DaemonStatus, error) { return claude.DaemonStatus{}, errTest }
 		r := newReader(f.m, true)
-		_, ok := r.serviceStarted(t.Context())
+		_, ok := r.serviceStarted(t.Context(), "")
 		assert.False(t, ok)
-		_, _ = r.serviceStarted(t.Context())
+		_, _ = r.serviceStarted(t.Context(), "")
 		assert.Len(t, f.m.Warnings(), 1)
 	})
 }

@@ -1114,7 +1114,7 @@ func TestMachine_endToEnd(t *testing.T) {
 		e.setAgents(t, "["+agentJSON("11111111", plan)+","+agentJSON("22222222", helper)+"]")
 		e.stdout, e.stderr = &bytes.Buffer{}, &bytes.Buffer{}
 		e.app = New("test", nil, e.stdout, e.stderr, e.configs, e.environ)
-		e.app.claude = claude.New(slog.New(slog.NewJSONHandler(io.Discard, nil)), filepath.Join(e.scratch, "claude"), e.environ)
+		e.app.claude = noOverlayPool(claude.New(slog.New(slog.NewJSONHandler(io.Discard, nil)), filepath.Join(e.scratch, "claude"), e.environ))
 		e.app.getwd = func() (string, error) { return plan, nil }
 		assert.Equal(t, exitRefused, e.app.Run(t.Context(), []string{"machine", "rm", filepath.Base(helper)}), "stderr: %s", e.stderr.String())
 		assert.Contains(t, e.stdout.String(), `"code":"not_descendant"`)

@@ -86,12 +86,15 @@ bad value is `config_invalid` (key), or `usage` (flag, variable).
 
 **The base directory** is what the overlay is seeded from:
 `$CLAUDE_CONFIG_DIR`, else `$HOME/.claude`. When `$CLAUDE_CONFIG_DIR` is
-itself an overlay (it holds the marker file `.ws-overlay`, whose one line
-is the base's absolute path), the base is the marker's path. The agent can
-write the marker, so a path that isn't absolute and cleaned is ignored and
-the directory counts as no overlay. So an agent's
-own `ws machine spawn` seeds its child from the user's directory, not from
-its parent's overlay. `ws`'s Claude Code client always works against the
+itself an overlay (it holds the marker file `.ws-overlay`), the base is the
+path on the marker's first line. A second line, exactly `implicit`, says the
+user never set `$CLAUDE_CONFIG_DIR`; then `ws` removes the variable from the
+environment it runs as the base, and the global config is
+`$HOME/.claude.json`. Any other second line (padded, with a carriage return,
+or anything else) means the base was set explicitly. The agent can write the
+marker, so a path that isn't absolute and cleaned is ignored and the directory
+counts as no overlay. So an agent's own `ws machine spawn` seeds its child
+from the user's directory, not from its parent's overlay. `ws`'s Claude Code client always works against the
 base, never an overlay it was started in.
 
 **The overlay** is made fresh at start and holds:
@@ -117,7 +120,11 @@ plus `CLAUDE_CONFIG_DIR=<overlay>`, `WS_CONFIG_DIR=<CONFIG_DIR>`, and
 `CLAUDE_CODE_OAUTH_TOKEN` and `ANTHROPIC_API_KEY` from `secrets.env` when
 set there and not in the environment. `WS_CONFIG_DIR` is passed in shared
 mode too (audit bug 11). Because the overlay's daemon is started by this
-`claude --bg`, these reach the session.
+`claude --bg`, these reach the session. The pool gives every later call on
+an overlay (`Respawn`, `Send`, `Agents`, `StopDaemon`, `DaemonStatusIn`) the
+same `secrets.env` values and `WS_CONFIG_DIR`, read again on each use, so
+a daemon that one of them starts has the token and a rotated token is seen by
+the next call. Reading `secrets.env` warns once per message.
 
 **Sessions in several daemons.** `ws`'s Claude Code client becomes a pool
 (`internal/claude/pool.go`) behind the same `claudeClient` interface:
@@ -128,7 +135,15 @@ mode too (audit bug 11). Because the overlay's daemon is started by this
 - `Start` uses the overlay in `StartOptions.ConfigDir`; `Attach`, `Stop`,
   `Remove`, `Respawn`, `Send` and `Logs` use the remembered directory of the
   session id, listing again once on a miss, and the base when it's still
-  unknown. A route to an overlay that no longer exists is dropped.
+  unknown and every directory was listed. When the base or an overlay
+  couldn't be listed, the session may be in it, so the call isn't sent to the
+  base: it fails with `ErrRouteUnknown` (`claude_failed`), not `ErrNoSession`,
+  which `ws rm` would take for a session that is gone. A route to an overlay
+  that no longer exists is dropped.
+- Staleness (the lifetime pass marks an agent that started before its
+  daemon) is judged against the daemon of the agent's own config directory,
+  read once per directory per pass: `DaemonStatusIn` for an overlay,
+  `DaemonStatus` for the base.
 - `Trust` and `Untrust` write the `.claude.json` of the overlay whose
   workspace holds the directory, else the base's. The overlays are found by
   listing `state/*/claude/`, so `Store.Remove` untrusts before it deletes
