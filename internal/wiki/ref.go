@@ -17,6 +17,7 @@ const (
 var (
 	refPattern         = regexp.MustCompile(`@wiki:((?:wp-[0-9a-f]{12})|(?:local|global|project:[a-z0-9][a-z0-9-]{0,62}|repo:[a-z0-9.-]+(?::[0-9]{1,5})?/[A-Za-z0-9._-]{1,100}/[A-Za-z0-9._-]{1,100})/[a-z0-9][a-z0-9._/-]{0,199})(?:#([A-Za-z0-9._-]{1,128}))?`)
 	fragmentPattern    = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+	pathBytePattern    = regexp.MustCompile(`^[a-z0-9._/-]$`)
 	htmlCommentPattern = regexp.MustCompile(`(?s)<!--.*?-->`)
 )
 
@@ -82,10 +83,14 @@ func splitRefTarget(target string) (string, string, error) {
 // Fenced code, inline code and HTML comments are skipped, and a trailing "."
 // is not part of a reference.
 func FindRefs(text string) []Ref {
+	stripped := stripCode(text)
 	seen := map[string]bool{}
 	var refs []Ref
-	for _, match := range refPattern.FindAllString(stripCode(text), -1) {
-		ref, err := ParseRef(strings.TrimRight(match, ".,)/"))
+	for _, loc := range refPattern.FindAllStringIndex(stripped, -1) {
+		if loc[1] < len(stripped) && pathBytePattern.MatchString(stripped[loc[1]:loc[1]+1]) {
+			continue
+		}
+		ref, err := ParseRef(strings.TrimRight(stripped[loc[0]:loc[1]], ".,)/"))
 		if err != nil || seen[ref.String()] {
 			continue
 		}

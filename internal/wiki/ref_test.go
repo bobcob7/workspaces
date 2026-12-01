@@ -47,6 +47,12 @@ func TestParseRef(t *testing.T) {
 	})
 }
 
+// longPath is a page path of exactly MaxPathBytes bytes in four segments.
+func longPath() string {
+	segment := strings.Repeat("a", 60)
+	return strings.Join([]string{segment, segment, segment, strings.Repeat("a", MaxPathBytes-3*61)}, "/")
+}
+
 func TestRef_String(t *testing.T) {
 	t.Run("writes an id reference", func(t *testing.T) {
 		assert.Equal(t, "@wiki:wp-0123456789ab", Ref{ID: "wp-0123456789ab"}.String())
@@ -108,6 +114,17 @@ func TestFindRefs(t *testing.T) {
 	})
 	t.Run("drops a reference whose path is invalid", func(t *testing.T) {
 		assert.Empty(t, FindRefs("@wiki:local/../x"))
+	})
+	t.Run("drops a reference whose path is over MaxPathBytes instead of cutting it", func(t *testing.T) {
+		assert.Empty(t, FindRefs("@wiki:local/"+longPath()+"a"))
+	})
+	t.Run("keeps a reference whose path is exactly MaxPathBytes", func(t *testing.T) {
+		refs := FindRefs("@wiki:local/" + longPath())
+		require.Len(t, refs, 1)
+		assert.Equal(t, "@wiki:local/"+longPath(), refs[0].String())
+	})
+	t.Run("does not close a fence with text after the closing fence characters", func(t *testing.T) {
+		assert.Empty(t, FindRefs("```\n@wiki:local/a\n```x\n@wiki:local/b"))
 	})
 	t.Run("ignores references in tilde fences", func(t *testing.T) {
 		assert.Empty(t, FindRefs("~~~\n@wiki:local/a\n~~~\n"))
