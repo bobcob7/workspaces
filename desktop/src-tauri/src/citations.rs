@@ -257,7 +257,7 @@ pub fn citations_of(format: Format, line_at: u64, entry: &Value) -> Option<Citat
 
 /// The message's key: Claude Code's `uuid`, or the line's offset for a
 /// runner. None when it can't be one `ws` accepts.
-fn message_key(format: Format, line_at: u64, entry: &Value) -> Option<String> {
+pub(crate) fn message_key(format: Format, line_at: u64, entry: &Value) -> Option<String> {
     let key = match format {
         Format::Claude => entry.get("uuid").and_then(Value::as_str)?.to_string(),
         Format::Runner => format!("r{line_at}"),
@@ -327,7 +327,7 @@ fn citations_in(bytes: &[u8], start: u64, format: Format) -> (Vec<Citation>, usi
     (citations, used)
 }
 
-fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+pub(crate) fn contains(haystack: &[u8], needle: &[u8]) -> bool {
     haystack.windows(needle.len()).any(|w| w == needle)
 }
 
