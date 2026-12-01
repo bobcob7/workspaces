@@ -800,6 +800,41 @@ func TestSupervisor_Watch(t *testing.T) {
 		sup.poll(t.Context())
 		assert.Len(t, starter.StartCalls(), 2)
 	})
+	t.Run("a resume cut short by the daemon's shutdown doesn't count as a restart", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		starter := f.starter()
+		sup := f.supervisor(starter, func(c *SupervisorConfig) { c.StartWait = time.Minute })
+		require.NoError(t, sup.Reconcile(t.Context()))
+		delete(f.procs.alive, 7)
+		sup.poll(t.Context())
+		deadSince := sup.runners["ws-1"].deadSince
+		f.clock.now = f.clock.now.Add(5 * time.Second)
+		starter.StartFunc = func(string, []string, string, string, []string) (int, error) {
+			return 5, nil // the resumed runner never writes status.json
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		polled := make(chan struct{})
+		go func() {
+			sup.poll(ctx)
+			close(polled)
+		}()
+		require.Eventually(t, func() bool { return len(starter.StartCalls()) == 1 }, 5*time.Second, time.Millisecond)
+		cancel()
+		select {
+		case <-polled:
+		case <-time.After(5 * time.Second):
+			t.Fatal("poll kept waiting after its context ended")
+		}
+		assert.Equal(t, 0, f.readStatus().Restarts, "the cancelled resume was counted in status.json")
+		sup.mu.Lock()
+		defer sup.mu.Unlock()
+		w := sup.runners["ws-1"]
+		assert.Equal(t, 0, w.restarts)
+		assert.Equal(t, deadSince, w.deadSince, "the backoff clock was reset")
+		assert.Nil(t, sup.starting["ws-1"])
+	})
 	t.Run("a resumed runner that dies within the restart window is resumed again", func(t *testing.T) {
 		f := newSessionFixture(t)
 		f.procs.alive[7] = true

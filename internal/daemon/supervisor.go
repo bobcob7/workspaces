@@ -363,7 +363,27 @@ func (s *Supervisor) beginResume(ctx context.Context, w *watchedRunner) (resumeJ
 	return resumeJob{w: w, call: call, restarts: restarts}, true
 }
 
+// uncountRestart takes back the restart countRestart counted, when status.json
+// still holds it, for a resume that never got to start the runner.
+func (s *Supervisor) uncountRestart(w *watchedRunner, restarts int) error {
+	files := s.files(w.workspace)
+	st, err := files.ReadStatus()
+	if err != nil || st.Restarts != restarts {
+		return err
+	}
+	st.Restarts--
+	return files.WriteStatus(&st)
+}
+
+// markResumed records that w's runner is working again at pid, with restarts
+// counted.
+func (w *watchedRunner) markResumed(pid, restarts int) {
+	w.pid, w.restarts, w.deadSince, w.state = pid, restarts, time.Time{}, stateWorking
+}
+
 // finishResume spawns the runner without s.mu, then records the result under it.
+// A resume cut short by ctx, the daemon's shutdown, is not a restart: it is
+// taken back, and w's backoff clock is left as it was.
 func (s *Supervisor) finishResume(ctx context.Context, job resumeJob) {
 	w := job.w
 	pid, warning, err := s.spawn(ctx, w.workspace, true)
@@ -371,11 +391,16 @@ func (s *Supervisor) finishResume(ctx context.Context, job resumeJob) {
 	defer s.mu.Unlock()
 	s.lastConfigWarning = warning
 	delete(s.starting, w.workspace)
-	if err != nil {
+	switch {
+	case err == nil:
+		w.markResumed(pid, job.restarts)
+	case ctx.Err() != nil:
+		if undoErr := s.uncountRestart(w, job.restarts); undoErr != nil {
+			s.log.WarnContext(ctx, "taking back a cancelled resume's restart", "session", w.session, "error", undoErr)
+		}
+	default:
 		s.log.WarnContext(ctx, "resuming a runner", "session", w.session, "error", err)
 		w.deadSince = s.cfg.Now()
-	} else {
-		w.pid, w.restarts, w.deadSince, w.state = pid, job.restarts, time.Time{}, stateWorking
 	}
 	job.call.pid, job.call.err = pid, err
 	close(job.call.done)
@@ -395,7 +420,7 @@ func (s *Supervisor) resume(ctx context.Context, w *watchedRunner) error {
 	if err != nil {
 		return err
 	}
-	w.pid, w.restarts, w.deadSince, w.state = pid, restarts, time.Time{}, stateWorking
+	w.markResumed(pid, restarts)
 	return nil
 }
 
