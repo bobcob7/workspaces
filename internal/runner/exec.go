@@ -107,7 +107,7 @@ func Execute(ctx context.Context, in *Input) error {
 		return err
 	}
 	defer s.close()
-	if err := s.saveStatus("starting"); err != nil {
+	if err := s.saveStatus(StateStarting); err != nil {
 		return err
 	}
 	outcome := s.loop(ctx)
@@ -248,7 +248,7 @@ func (s *session) interrupted(outcome *agent.Outcome) error {
 	if err != nil {
 		return err
 	}
-	st.State = "stopped"
+	st.State = StateStopped
 	st.Step = outcome.Steps
 	st.Restarts = s.restarts
 	st.Usage = outcome.Usage

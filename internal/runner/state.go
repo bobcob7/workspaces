@@ -10,6 +10,15 @@ import (
 	"github.com/bobcob7/workspaces/internal/mcp"
 )
 
+// The states Files.State names, ADR 0063's. The daemon acts on them too.
+const (
+	StateStarting = "starting"
+	StateWorking  = "working"
+	StateIdle     = "idle"
+	StateStopped  = "stopped"
+	StateUnknown  = "unknown"
+)
+
 const (
 	statusVersion = 1
 	// startGrace is how long a run without status.json counts as starting.
@@ -54,22 +63,22 @@ func (f Files) State(now, recordedAt time.Time, procs processReader) (state stri
 		return startingOrStopped(now.Sub(recordedAt) < startGrace), 0, nil
 	}
 	if err != nil {
-		return "unknown", 0, nil
+		return StateUnknown, 0, nil
 	}
 	if status.Exit != nil {
-		return "idle", 0, &status
+		return StateIdle, 0, &status
 	}
 	start, err := procs.StartTime(status.PID)
 	if err == nil && sameStart(start, status.ProcessStartedAt) {
-		return "working", status.PID, &status
+		return StateWorking, status.PID, &status
 	}
 	if err == nil {
-		return "stopped", 0, &status
+		return StateStopped, 0, &status
 	}
 	if !processGone(err) {
 		// A permission, descriptor or parse failure says nothing about the
 		// process: a live runner must not read as dead and be resumed.
-		return "unknown", 0, &status
+		return StateUnknown, 0, &status
 	}
 	resumed := status.Restarts > 0 && now.Sub(status.UpdatedAt) < restartWindow
 	return startingOrStopped(resumed), 0, &status
@@ -83,9 +92,9 @@ func processGone(err error) bool {
 
 func startingOrStopped(starting bool) string {
 	if starting {
-		return "starting"
+		return StateStarting
 	}
-	return "stopped"
+	return StateStopped
 }
 
 func sameStart(live, recorded time.Time) bool {
