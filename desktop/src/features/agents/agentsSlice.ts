@@ -1,3 +1,4 @@
+import { fetchWithFollowUps } from "../../refetch";
 import { createSlice, isAnyOf, type PayloadAction } from "@reduxjs/toolkit";
 import {
   toAppError,
@@ -73,13 +74,12 @@ export const fetchEntries = createAppThunk<Listing, void>(
   "agents/fetch",
   async (_arg, { extra, getState, dispatch, rejectWithValue }) => {
     try {
-      let listing = await extra.api.listEntries();
-      // A change made while this fetch ran may be missing from it: fetch once more.
-      while (getState().agents.refreshQueued) {
-        dispatch(refreshStarted());
-        listing = await extra.api.listEntries();
-      }
-      return listing;
+      // A change made while this fetch ran may be missing from it: fetch again (bounded, see fetchWithFollowUps).
+      return await fetchWithFollowUps(
+        () => extra.api.listEntries(),
+        () => getState().agents.refreshQueued,
+        () => dispatch(refreshStarted()),
+      );
     } catch (err: unknown) {
       return rejectWithValue(toAppError(err));
     }
@@ -292,6 +292,7 @@ const agentsSlice = createSlice({
         }
         state.loading = false;
         state.loaded = true;
+        state.refreshQueued = false;
         state.error = action.payload ?? { code: "internal", message: action.error.message ?? "listing failed" };
       })
       .addCase(createAgent.pending, (state) => {

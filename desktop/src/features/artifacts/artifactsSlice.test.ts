@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Artifact, ArtifactSummary } from "../../api";
+import { MAX_FOLLOW_UP_FETCHES } from "../../refetch";
 import { fakeApi, testStore } from "../../test/fixtures";
 import { artifactFilterChosen, artifactSelected, loadArtifacts, removeArtifact, uploadArtifacts } from "./artifactsSlice";
 
@@ -133,7 +134,7 @@ describe("loadArtifacts while a load is in flight", () => {
     expect(store.getState().artifacts.loading).toBe(false);
   });
 
-  it("queues one follow-up however many loads were skipped", async () => {
+  it("loads once more however many loads were skipped", async () => {
     let release: (value: ArtifactSummary[]) => void = () => undefined;
     const artifactList = vi
       .fn<() => Promise<ArtifactSummary[]>>()
@@ -146,6 +147,52 @@ describe("loadArtifacts while a load is in flight", () => {
     release([]);
     await poll;
     expect(artifactList).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops after a bounded number of follow-ups when loads keep being skipped", async () => {
+    const artifactList = vi.fn(async (): Promise<ArtifactSummary[]> => []);
+    const bounded = testStore({ api: fakeApi({ artifactList }) });
+    artifactList.mockImplementation(async () => {
+      await bounded.dispatch(loadArtifacts());
+      return [];
+    });
+    await bounded.dispatch(loadArtifacts());
+    expect(artifactList).toHaveBeenCalledTimes(1 + MAX_FOLLOW_UP_FETCHES);
+    expect(bounded.getState().artifacts.loading).toBe(false);
+  });
+
+  it("fails the load when the follow-up rejects", async () => {
+    let release: (value: ArtifactSummary[]) => void = () => undefined;
+    const artifactList = vi
+      .fn<() => Promise<ArtifactSummary[]>>()
+      .mockImplementationOnce(() => new Promise((resolve) => (release = resolve)))
+      .mockRejectedValue(new Error("boom"));
+    const store = testStore({ api: fakeApi({ artifactList }) });
+    const poll = store.dispatch(loadArtifacts());
+    await store.dispatch(loadArtifacts());
+    release([]);
+    await poll;
+    expect(artifactList).toHaveBeenCalledTimes(2);
+    expect(store.getState().artifacts.loading).toBe(false);
+    expect(store.getState().artifacts.error).not.toBeNull();
+  });
+
+  it("fails the load without a follow-up when the first fetch fails while one is queued", async () => {
+    let fail: (error: Error) => void = () => undefined;
+    const artifactList = vi
+      .fn<() => Promise<ArtifactSummary[]>>()
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = reject)))
+      .mockResolvedValue([]);
+    const store = testStore({ api: fakeApi({ artifactList }) });
+    const poll = store.dispatch(loadArtifacts());
+    await store.dispatch(loadArtifacts());
+    expect(store.getState().artifacts.refreshQueued).toBe(true);
+    fail(new Error("boom"));
+    await poll;
+    expect(artifactList).toHaveBeenCalledTimes(1);
+    expect(store.getState().artifacts.loading).toBe(false);
+    expect(store.getState().artifacts.error).not.toBeNull();
+    expect(store.getState().artifacts.refreshQueued).toBe(false);
   });
 });
 
