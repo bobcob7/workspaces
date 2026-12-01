@@ -195,7 +195,16 @@ rounds under `-race`, all of them takeovers of a live connection (the new client
 issue #562, still open). Doing the takeover in `OnConnectAuthenticate`
 (disconnect the old client, wait for its `OnDisconnect`, then
 `UnsubscribeClient`, `ClearInflights`, `Clients.Delete`; see `takeOver` in the
-appendix) gave 0 lost in 7 race runs and 1 plain run (session expiry 0 and 30). One earlier `-race` run of this test did not finish in over 4 minutes and
+appendix. The shipped broker does the lookup and the tracking in one critical
+section, `admit`, instead of `takeOver` then `track` as two steps, so two
+concurrent connects of one CN cannot both stay tracked. It also marks older
+connections as superseded: one still inside the CONNACK handshake is not in
+`srv.Clients` yet, so the cleanup cannot reach it. The `OnSessionEstablish`
+hook files such a connection under another id, so it cannot overwrite the
+newer client's entry, and `OnSessionEstablished` disconnects it. A connection
+that dies before CONNACK gets no `OnDisconnect`; `OnSessionEstablished` marks
+the ones that reached it, and the others are pruned once their client is
+closed) gave 0 lost in 7 race runs and 1 plain run (session expiry 0 and 30). One earlier `-race` run of this test did not finish in over 4 minutes and
 I killed it; 11 later runs finished, so I could not reproduce or explain the
 hang (mochi issue #488 describes a deadlock in `clients.go`).
 
