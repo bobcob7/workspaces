@@ -83,6 +83,7 @@ Which task declares which: **T9** `wiki_invalid` (2), `wiki_unknown` (3),
 | `internal/cli/guides/*.md` | 105 files today, embedded with `//go:embed` | a guide with no topic. T9 adds 6, T10 7, T22 1 (105 → 111 → 118 → 119) |
 | `internal/cli/guides/ws.md` | the topic list (line ~239 ends with `ws llm machine artifact comment resolve`) and `## Rules for agents` | T9/T10/T22 add their topics' lines after the artifact ones; T12 adds the `@wiki:` rule bullet after the `@artifact:` one |
 | `internal/cli/guides/ws-machine.md` | synopsis block and "When to use it" | T9 adds `ws machine wiki [get \| search \| list \| scopes \| project \| create \| update \| mv \| rm \| links \| graph \| check] …` and a bullet "`ws machine wiki` to read, search and write durable documentation (the wiki)…" |
+| `internal/cli/guides/ws-claude.md` | every local flag of `ws claude` must appear (`TestGuideTopics`) | T11 adds `--project <name>` |
 
 `ws wiki` (people) is **hidden** (`Hidden: true`), so it needs no guides
 and isn't a topic; its subcommands are hidden by inheritance.
