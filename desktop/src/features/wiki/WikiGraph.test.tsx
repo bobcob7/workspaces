@@ -1,0 +1,132 @@
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import type { WikiGraphNode, WikiGraphResult } from "../../api";
+import { fakeApi, testStore } from "../../test/fixtures";
+import { renderWithStore } from "../../test/render";
+import { WikiGraph } from "./WikiGraph";
+import { wikiPageGraphChosen } from "./wikiSlice";
+
+const node = (id: string, title: string, overrides: Partial<WikiGraphNode> = {}): WikiGraphNode => ({
+  id,
+  scope: "local",
+  path: title.toLowerCase(),
+  title,
+  tags: [],
+  degree: 1,
+  missing: false,
+  ...overrides,
+});
+
+const graph = (overrides: Partial<WikiGraphResult> = {}): WikiGraphResult => ({
+  nodes: [node("wp-1", "Architecture"), node("wp-2", "Release"), node("wp-3", "Ideas", { scope: "repo:github.com/acme/app" })],
+  edges: [
+    { from: "wp-1", to: "wp-2", kind: "wikilink", count: 1 },
+    { from: "wp-2", to: "missing:local/Old", kind: "wikilink", count: 1 },
+  ],
+  truncated: false,
+  warnings: [],
+  ...overrides,
+});
+
+const graphApi = (value: WikiGraphResult) => fakeApi({ wikiGraph: vi.fn(async () => value) });
+
+describe("WikiGraph", () => {
+  it("draws the whole-wiki graph when no page is the root", async () => {
+    renderWithStore(<WikiGraph />, testStore({ api: graphApi(graph()) }));
+    expect(await screen.findByRole("heading", { name: "Whole-wiki graph" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Depth")).toBeNull();
+  });
+
+  it("asks for the graph of the root page at the chosen depth", async () => {
+    const api = graphApi(graph());
+    const store = testStore({ api });
+    renderWithStore(<WikiGraph />, store);
+    store.dispatch(wikiPageGraphChosen("wp-1"));
+    await waitFor(() => expect(api.wikiGraph).toHaveBeenCalledWith(null, "wp-1", 1, null, null));
+    expect(await screen.findByRole("heading", { name: "Page graph" })).toBeInTheDocument();
+  });
+
+  it("asks again at a new depth", async () => {
+    const api = graphApi(graph());
+    const store = testStore({ api });
+    renderWithStore(<WikiGraph />, store);
+    store.dispatch(wikiPageGraphChosen("wp-1"));
+    await screen.findByRole("heading", { name: "Page graph" });
+    fireEvent.change(screen.getByLabelText("Depth"), { target: { value: "3" } });
+    await waitFor(() => expect(api.wikiGraph).toHaveBeenCalledWith(null, "wp-1", 3, null, null));
+  });
+
+  it("draws a node for each page, named by its title", async () => {
+    renderWithStore(<WikiGraph />, testStore({ api: graphApi(graph()) }));
+    expect(await screen.findByRole("button", { name: "Architecture" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Release" })).toBeInTheDocument();
+  });
+
+  it("draws a missing target as a node that cannot be opened", async () => {
+    const value = graph({ nodes: [node("wp-1", "Architecture"), node("missing:local/Old", "Old", { missing: true })] });
+    renderWithStore(<WikiGraph />, testStore({ api: graphApi(value) }));
+    await screen.findByRole("heading", { name: "Whole-wiki graph" });
+    expect(screen.queryByRole("button", { name: "Old" })).toBeNull();
+    expect(screen.getByText("Old")).toBeInTheDocument();
+  });
+
+  it("opens a page when its node is clicked", async () => {
+    const store = testStore({ api: graphApi(graph()) });
+    renderWithStore(<WikiGraph />, store);
+    fireEvent.click(await screen.findByRole("button", { name: "Release" }));
+    expect(store.getState().wiki.selected).toBe("wp-2");
+    expect(store.getState().wiki.mode).toBe("read");
+  });
+
+  it("opens a page when its node is activated from the keyboard", async () => {
+    const store = testStore({ api: graphApi(graph()) });
+    renderWithStore(<WikiGraph />, store);
+    fireEvent.keyDown(await screen.findByRole("button", { name: "Release" }), { key: "Enter" });
+    expect(store.getState().wiki.selected).toBe("wp-2");
+  });
+
+  it("says how many pages a truncated graph shows", async () => {
+    renderWithStore(<WikiGraph />, testStore({ api: graphApi(graph({ truncated: true })) }));
+    expect(await screen.findByText("Showing the 3 most linked pages")).toBeInTheDocument();
+  });
+
+  it("does not say a complete graph is truncated", async () => {
+    renderWithStore(<WikiGraph />, testStore({ api: graphApi(graph()) }));
+    await screen.findByRole("heading", { name: "Whole-wiki graph" });
+    expect(screen.queryByText(/most linked pages/)).toBeNull();
+  });
+
+  it("says so when there are no pages", async () => {
+    renderWithStore(<WikiGraph />, testStore({ api: graphApi(graph({ nodes: [], edges: [] })) }));
+    expect(await screen.findByText("No pages to graph.")).toBeInTheDocument();
+  });
+
+  it("zooms in, out and back to the start", async () => {
+    const { container } = renderWithStore(<WikiGraph />, testStore({ api: graphApi(graph()) }));
+    await screen.findByRole("heading", { name: "Whole-wiki graph" });
+    const scaled = () => container.querySelector("svg > g")?.getAttribute("transform") ?? "";
+    expect(scaled()).toContain("scale(1)");
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(scaled()).toContain("scale(1.25)");
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    expect(scaled()).toContain("scale(0.8)");
+    fireEvent.click(screen.getByRole("button", { name: "Reset zoom" }));
+    expect(scaled()).toContain("scale(1)");
+  });
+
+  it("draws the graph as an SVG with a viewBox", async () => {
+    const { container } = renderWithStore(<WikiGraph />, testStore({ api: graphApi(graph()) }));
+    await screen.findByRole("heading", { name: "Whole-wiki graph" });
+    const svg = container.querySelector("svg");
+    expect(svg?.getAttribute("viewBox")).toBe("0 0 800 600");
+    expect(svg?.getAttribute("width")).toBe("100%");
+    expect(container.querySelectorAll('svg g[role="button"]')).toHaveLength(3);
+  });
+
+  it("shows the error when the graph cannot load", async () => {
+    const failure = { code: "wiki_unreachable", message: "global is offline" };
+    renderWithStore(<WikiGraph />, testStore({ api: fakeApi({ wikiGraph: vi.fn(async () => Promise.reject(failure)) }) }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("global is offline");
+  });
+});

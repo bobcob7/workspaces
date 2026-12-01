@@ -1,0 +1,108 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 16px;
+}
+
+.heading {
+  margin: 0;
+  font-size: 18px;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.depth {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.select {
+  font: inherit;
+}
+
+.action {
+  text-transform: none;
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.edge {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.dot {
+  fill: var(--accent);
+}
+
+.repo .dot {
+  fill: var(--accent);
+}
+
+.project .dot {
+  fill: var(--status-needs-input);
+}
+
+.local .dot {
+  fill: var(--text-muted);
+}
+
+.global .dot {
+  fill: var(--status-idle, var(--text-muted));
+}
+
+.missing {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-dasharray: 3 2;
+  stroke-width: 1.5;
+}
+
+.label {
+  fill: currentColor;
+  font-size: 11px;
+}
+
+.note,
+.empty {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.repo,
+.project,
+.local,
+.global {
+  cursor: default;
+}
+
+g[role="button"] {
+  cursor: pointer;
+}
+
+@media (max-width: 720px) {
+  .action {
+    min-height: 40px;
+    min-width: 40px;
+  }
+
+  .select {
+    min-height: 40px;
+  }
+}
