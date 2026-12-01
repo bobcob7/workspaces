@@ -791,6 +791,23 @@ func TestSupervisor_Watch(t *testing.T) {
 		require.NotEmpty(t, starter.SignalCalls())
 		assert.Equal(t, 101, starter.SignalCalls()[0].Pgid)
 	})
+	t.Run("a runner a Stop is acting on is not resumed by poll", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		starter := f.starter()
+		sup := f.supervisor(starter, nil)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		delete(f.procs.alive, 7)
+		sup.poll(t.Context())
+		f.clock.now = f.clock.now.Add(time.Minute)
+		sup.beginStop("ws-1")
+		sup.poll(t.Context())
+		assert.Empty(t, starter.StartCalls())
+		sup.endStop("ws-1", false)
+		sup.poll(t.Context())
+		assert.Len(t, starter.StartCalls(), 1)
+	})
 	t.Run("a runner whose process can't be read is not resumed", func(t *testing.T) {
 		f := newSessionFixture(t)
 		f.procs.alive[7] = true
