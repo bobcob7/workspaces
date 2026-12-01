@@ -8,6 +8,8 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"io"
+	"log/slog"
 	"math/big"
 	"net"
 	"sync/atomic"
@@ -21,6 +23,10 @@ import (
 	"github.com/bobcob7/workspaces/internal/mqttbroker"
 	"github.com/bobcob7/workspaces/internal/mqttclient"
 )
+
+func discardLog() *slog.Logger {
+	return slog.New(slog.NewJSONHandler(io.Discard, nil))
+}
 
 // issueCert returns a certificate for cn signed by the CA, and the CA.
 func issueCert(t *testing.T, ca *x509.Certificate, caKey *ecdsa.PrivateKey, cn string, serial int64, usage x509.ExtKeyUsage) tls.Certificate {

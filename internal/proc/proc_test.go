@@ -1,6 +1,7 @@
 package proc
 
 import (
+	"io/fs"
 	"os"
 	"os/exec"
 	"testing"
@@ -43,6 +44,6 @@ func TestReader_StartTime(t *testing.T) {
 	t.Run("no such process", func(t *testing.T) {
 		t.Parallel()
 		_, err := Reader{}.StartTime(99999999)
-		assert.Error(t, err)
+		assert.ErrorIs(t, err, fs.ErrNotExist, "a process that can't exist must read as gone, not as an I/O failure")
 	})
 }

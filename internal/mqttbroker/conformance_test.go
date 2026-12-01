@@ -823,9 +823,20 @@ func TestConformance_reviewsLoops(t *testing.T) {
 		reply := callOp(t, s, envproto.OpReviewReport, &envproto.ReviewReportArgs{Review: reviewID, Section: "comments", Offset: 0})
 		require.True(t, reply.OK, "%+v", reply.Error)
 		assert.Contains(t, string(reply.Result), "[redacted]")
+		// The snooping subscription is delivered asynchronously, so the report may
+		// still be queued when the reply returns.
+		require.Eventually(t, func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			for _, p := range payloads {
+				if bytes.Contains(p, []byte("[redacted]")) {
+					return true
+				}
+			}
+			return false
+		}, eventually, 10*time.Millisecond, "the report never crossed the broker")
 		mu.Lock()
 		defer mu.Unlock()
-		require.NotEmpty(t, payloads)
 		reports := 0
 		for _, p := range payloads {
 			assert.NotContains(t, string(p), token)

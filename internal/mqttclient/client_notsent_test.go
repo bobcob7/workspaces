@@ -6,8 +6,6 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"errors"
-	"io"
-	"log/slog"
 	"net"
 	"path/filepath"
 	"syscall"
@@ -24,10 +22,6 @@ import (
 	"github.com/bobcob7/workspaces/internal/mqttbroker"
 	"github.com/bobcob7/workspaces/internal/mqttclient"
 )
-
-func discardLog() *slog.Logger {
-	return slog.New(slog.NewJSONHandler(io.Discard, nil))
-}
 
 // connectedLowWater connects a real client to the real broker over mutual TLS
 // with NotSentLowWater n, and returns TCP_NOTSENT_LOWAT of the client's socket.

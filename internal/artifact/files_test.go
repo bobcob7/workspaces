@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -23,7 +24,9 @@ func TestWriteAtomic(t *testing.T) {
 		assert.Equal(t, "hello", string(data))
 		info, err := os.Stat(path)
 		require.NoError(t, err)
-		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+		if runtime.GOOS != "windows" { // Windows has no unix permission bits
+			assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+		}
 		entries, err := os.ReadDir(dir)
 		require.NoError(t, err)
 		assert.Len(t, entries, 1)

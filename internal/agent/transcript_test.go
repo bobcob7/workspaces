@@ -4,6 +4,7 @@ import (
 	json "encoding/json/v2"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -74,6 +75,9 @@ func TestTranscript_Write(t *testing.T) {
 		require.NoError(t, tr.Close())
 		info, err := os.Stat(path)
 		require.NoError(t, err)
+		if runtime.GOOS == "windows" {
+			t.Skip("Windows has no unix permission bits to assert")
+		}
 		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 	})
 }

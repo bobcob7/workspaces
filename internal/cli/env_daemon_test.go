@@ -44,7 +44,7 @@ func TestApp_daemonEnvironments(t *testing.T) {
 	t.Run("with a broker and a CA the daemon's status shows the listeners", func(t *testing.T) {
 		app, stdout, _ := newDaemonTestApp(t)
 		app.newEnvBroker = func(*slog.Logger) (envBroker, error) { return envtest.NewBroker(), nil }
-		app.config.Environments = config.Environments{Listen: "127.0.0.1:0", EnrollListen: "127.0.0.1:0", PublicName: "127.0.0.1"}
+		app.config.Environments = config.Environments{Listen: "127.0.0.1:0", EnrollListen: "127.0.0.1:0", APIListen: new("127.0.0.1:0"), PublicName: "127.0.0.1"}
 		_, _, _, err := app.envStore().Add(t.Context(), "linux", "127.0.0.1:8884")
 		require.NoError(t, err)
 		serveEnvDaemon(t, app)
@@ -62,7 +62,7 @@ func TestApp_daemonEnvironments(t *testing.T) {
 	})
 	t.Run("with the default broker and a CA the daemon reports listening", func(t *testing.T) {
 		app, stdout, _ := newDaemonTestApp(t)
-		app.config.Environments = config.Environments{Listen: "127.0.0.1:0", EnrollListen: "127.0.0.1:0", PublicName: "127.0.0.1"}
+		app.config.Environments = config.Environments{Listen: "127.0.0.1:0", EnrollListen: "127.0.0.1:0", APIListen: new("127.0.0.1:0"), PublicName: "127.0.0.1"}
 		_, _, _, err := app.envStore().Add(t.Context(), "linux", "127.0.0.1:8884")
 		require.NoError(t, err)
 		serveEnvDaemon(t, app)
