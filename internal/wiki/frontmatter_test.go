@@ -137,6 +137,18 @@ func TestParse(t *testing.T) {
 		_, err := parseTestPage(t, []byte("---\nid: wp-3f9a0c1d2e4b\n"))
 		assert.ErrorIs(t, err, ErrInvalid)
 	})
+	t.Run("accepts front matter closed by --- at the end of the file without a newline", func(t *testing.T) {
+		page, err := parseTestPage(t, []byte("---\nid: wp-3f9a0c1d2e4b\ntitle: Deploy runbook\n---"))
+		require.NoError(t, err)
+		assert.Equal(t, "wp-3f9a0c1d2e4b", page.ID)
+		assert.Equal(t, "Deploy runbook", page.Title)
+		assert.Empty(t, page.Body)
+	})
+	t.Run("accepts empty front matter closed by --- at the end of the file", func(t *testing.T) {
+		page, err := parseTestPage(t, []byte("---\n---"))
+		require.NoError(t, err)
+		assert.Empty(t, page.Body)
+	})
 	t.Run("refuses front matter that is not a mapping", func(t *testing.T) {
 		_, err := parseTestPage(t, withFrontMatter("- a\n- b\n"))
 		assert.ErrorIs(t, err, ErrInvalid)

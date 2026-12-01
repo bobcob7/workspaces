@@ -76,18 +76,35 @@ func splitFrontMatter(data []byte) ([]byte, []byte, error) {
 		return nil, data, nil
 	}
 	rest := data[len(frontMatterFence):]
-	if bytes.HasPrefix(rest, []byte(frontMatterFence)) {
-		return nil, rest[len(frontMatterFence):], nil
-	}
-	end := bytes.Index(rest, []byte("\n"+frontMatterFence))
-	if end < 0 {
+	start, next := closingFence(rest)
+	if start < 0 {
 		return nil, nil, fmt.Errorf("front matter is not closed by a --- line: %w", ErrInvalid)
 	}
-	front := rest[:end+1]
+	front := rest[:start]
 	if len(front) > MaxFrontMatterBytes {
 		return nil, nil, fmt.Errorf("front matter is over %d bytes: %w", MaxFrontMatterBytes, ErrInvalid)
 	}
-	return front, rest[end+len(frontMatterFence)+1:], nil
+	return front, rest[next:], nil
+}
+
+// closingFence finds the first line of text that is exactly "---". It returns
+// the index where that line starts and the index just past it, or -1 and -1
+// when there is no such line. A final "---" with no newline closes the text.
+func closingFence(text []byte) (int, int) {
+	const line = "---"
+	switch {
+	case bytes.HasPrefix(text, []byte(line+"\n")):
+		return 0, len(line) + 1
+	case bytes.Equal(text, []byte(line)):
+		return 0, len(line)
+	}
+	if i := bytes.Index(text, []byte("\n"+line+"\n")); i >= 0 {
+		return i + 1, i + 1 + len(line) + 1
+	}
+	if bytes.HasSuffix(text, []byte("\n"+line)) {
+		return len(text) - len(line), len(text)
+	}
+	return -1, -1
 }
 
 // decodeFields reads the front matter into its top-level value nodes, refusing
