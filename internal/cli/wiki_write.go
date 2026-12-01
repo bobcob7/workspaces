@@ -692,7 +692,7 @@ func (m *agentWiki) defaultWriteScope() wiki.Scope {
 // default. When the default is offline for this caller (enrolled environments
 // can't write project or local pages) the only writable scope stands in for
 // it; with several, the error lists them so the agent can pass --scope.
-func (m *agentWiki) createScope(name string) (wiki.Scope, error) {
+func (m *agentWiki) createScope(ctx context.Context, name string) (wiki.Scope, error) {
 	def := m.defaultWriteScope()
 	scope, err := parseWriteScope(name, def)
 	if err != nil || name != "" {
@@ -713,14 +713,14 @@ func (m *agentWiki) createScope(name string) (wiki.Scope, error) {
 		names = append(names, s.String())
 	}
 	var cause error = &wiki.UnreachableError{Reason: "remote_environment"}
-	if _, accessErr := m.hub.Backend(context.Background(), def); accessErr != nil {
+	if _, accessErr := m.hub.Backend(ctx, def); accessErr != nil {
 		cause = accessErr
 	}
 	if len(names) > 0 {
 		cause = fmt.Errorf("%w; writable scopes: %s; pass --scope", cause, strings.Join(names, ", "))
 	}
 	out := wikiError(cause)
-	if ce, ok := out.(*cliError); ok {
+	if ce, ok := errors.AsType[*cliError](out); ok {
 		if ce.details == nil {
 			ce.details = map[string]any{}
 		}
@@ -755,7 +755,7 @@ func (a *App) newMachineWikiCreateCmd() *cobra.Command {
 		Short: "Create a page from a Markdown file, in your project or local scope by default",
 		Args:  artifactArgs(2, "a page path and a file"),
 		RunE: a.withAgentWiki(func(ctx context.Context, m *agentWiki, args []string) error {
-			scope, err := m.createScope(opts.scope)
+			scope, err := m.createScope(ctx, opts.scope)
 			if err != nil {
 				return err
 			}
