@@ -77,7 +77,7 @@ func (a *App) runWikiServe(ctx context.Context, opts wikiServeOptions) error { /
 		}
 		tlsConf = conf
 	}
-	if err := checkServeListen(opts.listen, tlsConf != nil); err != nil {
+	if err := checkServeListen(opts.listen, tlsConf != nil, opts.hasAuth()); err != nil {
 		return err
 	}
 	token, err := readWikiToken(opts.tokenFile)
@@ -137,16 +137,28 @@ func clientCAPool(file string) (*x509.CertPool, error) {
 	return pool, nil
 }
 
-// checkServeListen refuses a plain-http listener on any address but loopback.
-func checkServeListen(listen string, useTLS bool) error {
+// hasAuth is true when clients must present a token or a client certificate.
+func (o *wikiServeOptions) hasAuth() bool {
+	return o.tokenFile != "" || o.clientCA != ""
+}
+
+// checkServeListen refuses a listener off loopback that is plain http, or that
+// has neither a token nor a client CA, since the protocol's writes would be open.
+func checkServeListen(listen string, useTLS, hasAuth bool) error {
 	host, _, err := net.SplitHostPort(listen)
 	if err != nil {
 		return usageErrorf("--listen %q: %v", listen, err)
 	}
-	if useTLS || global.IsLoopbackHost(host) {
+	if global.IsLoopbackHost(host) {
 		return nil
 	}
-	return usageErrorf("refusing to serve plain http on %s: listen on a loopback address, or pass --tls-cert", listen)
+	if !useTLS {
+		return usageErrorf("refusing to serve plain http on %s: listen on a loopback address, or pass --tls-cert", listen)
+	}
+	if !hasAuth {
+		return usageErrorf("refusing to serve %s without auth: pass --token-file or --client-ca", listen)
+	}
+	return nil
 }
 
 // readWikiToken is the bearer token in file: its first line. An empty name means no token.

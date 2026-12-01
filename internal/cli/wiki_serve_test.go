@@ -43,27 +43,53 @@ func TestCheckServeListen(t *testing.T) {
 	t.Parallel()
 	t.Run("plain http on a loopback address is allowed", func(t *testing.T) {
 		t.Parallel()
-		require.NoError(t, checkServeListen("127.0.0.1:0", false))
+		require.NoError(t, checkServeListen("127.0.0.1:0", false, false))
 	})
 	t.Run("plain http on the wildcard address is refused", func(t *testing.T) {
 		t.Parallel()
-		err := checkServeListen("0.0.0.0:8890", false)
+		err := checkServeListen("0.0.0.0:8890", false, true)
 		require.Error(t, err)
 		assert.Equal(t, codeUsage, asCLIError(err).code)
 	})
 	t.Run("plain http on a remote address is refused", func(t *testing.T) {
 		t.Parallel()
-		err := checkServeListen("192.0.2.10:8890", false)
+		err := checkServeListen("192.0.2.10:8890", false, true)
 		assert.Equal(t, codeUsage, asCLIError(err).code)
 	})
-	t.Run("TLS may listen on any address", func(t *testing.T) {
+	t.Run("loopback without a token or client CA is allowed", func(t *testing.T) {
 		t.Parallel()
-		require.NoError(t, checkServeListen("0.0.0.0:8890", true))
+		require.NoError(t, checkServeListen("127.0.0.1:8890", true, false))
+	})
+	t.Run("TLS with a token may listen on any address", func(t *testing.T) {
+		t.Parallel()
+		require.NoError(t, checkServeListen("0.0.0.0:8890", true, true))
+	})
+	t.Run("TLS without a token or client CA is refused on a remote address", func(t *testing.T) {
+		t.Parallel()
+		err := checkServeListen("0.0.0.0:8890", true, false)
+		require.Error(t, err)
+		assert.Equal(t, codeUsage, asCLIError(err).code)
 	})
 	t.Run("an address without a port is a usage error", func(t *testing.T) {
 		t.Parallel()
-		err := checkServeListen("localhost", false)
+		err := checkServeListen("localhost", false, false)
 		assert.Equal(t, codeUsage, asCLIError(err).code)
+	})
+}
+
+func TestWikiServeOptions_hasAuth(t *testing.T) {
+	t.Parallel()
+	t.Run("a token file is auth", func(t *testing.T) {
+		t.Parallel()
+		assert.True(t, (&wikiServeOptions{tokenFile: "token"}).hasAuth())
+	})
+	t.Run("a client CA is auth", func(t *testing.T) {
+		t.Parallel()
+		assert.True(t, (&wikiServeOptions{clientCA: "ca.pem"}).hasAuth())
+	})
+	t.Run("neither is no auth", func(t *testing.T) {
+		t.Parallel()
+		assert.False(t, (&wikiServeOptions{tlsCert: "cert.pem", tlsKey: "key.pem"}).hasAuth())
 	})
 }
 
