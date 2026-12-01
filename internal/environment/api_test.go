@@ -287,7 +287,7 @@ func TestController_apiHandler(t *testing.T) {
 		entered := make(chan struct{}, apiMaxInFlight)
 		release := make(chan struct{})
 		stub := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if strings.HasSuffix(r.URL.Path, "/content") {
+			if envproto.IsArtifactContentGet(r.Method, r.URL.Path) {
 				entered <- struct{}{}
 				<-release
 			}

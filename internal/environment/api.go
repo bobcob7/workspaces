@@ -113,12 +113,12 @@ func (c *Controller) apiHandler() http.Handler {
 				map[string]any{"reason": envproto.ReasonRefused})
 			return
 		}
-		if r.Method == http.MethodPost || isContentGet(r) {
-			if !c.acquireAPIPost() {
+		if r.Method == http.MethodPost || envproto.IsArtifactContentGet(r.Method, r.URL.Path) {
+			if !c.acquireAPITransfer() {
 				writeErrorDetails(w, http.StatusServiceUnavailable, "operation_limited", "the controller is busy with other transfers; try again", nil)
 				return
 			}
-			defer c.releaseAPIPost()
+			defer c.releaseAPITransfer()
 		}
 		handler := c.artifactAPIHandler()
 		if handler == nil {
@@ -127,12 +127,6 @@ func (c *Controller) apiHandler() http.Handler {
 		}
 		handler.ServeHTTP(w, r.WithContext(WithAPICaller(r.Context(), caller)))
 	})
-}
-
-// isContentGet reports whether r reads a revision's bytes, which the
-// controller holds in memory while it answers.
-func isContentGet(r *http.Request) bool {
-	return r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/content")
 }
 
 // isArtifactsPath reports whether path is the artifact API's route or below it.
@@ -147,19 +141,20 @@ func (c *Controller) artifactAPIHandler() http.Handler {
 	return c.artifactAPI
 }
 
-// acquireAPIPost takes one of the in-flight POST and content GET slots without waiting.
-func (c *Controller) acquireAPIPost() bool {
+// acquireAPITransfer takes one of the in-flight transfer slots, held by every
+// POST and every content GET (envproto.IsArtifactContentGet), without waiting.
+func (c *Controller) acquireAPITransfer() bool {
 	select {
-	case c.apiPosts <- struct{}{}:
+	case c.apiTransfers <- struct{}{}:
 		return true
 	default:
 		return false
 	}
 }
 
-// releaseAPIPost frees a slot acquireAPIPost took.
-func (c *Controller) releaseAPIPost() {
-	<-c.apiPosts
+// releaseAPITransfer frees a slot acquireAPITransfer took.
+func (c *Controller) releaseAPITransfer() {
+	<-c.apiTransfers
 }
 
 // identify is r's caller, from its verified client certificate. It runs
