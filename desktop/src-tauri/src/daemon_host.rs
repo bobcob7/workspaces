@@ -249,21 +249,26 @@ mod tests {
     #[tokio::test]
     async fn launch_detaches_the_daemon_into_its_own_session() {
         let out = tempfile::tempdir().unwrap();
-        let sid_file = out.path().join("sid");
-        let script = format!("ps -o sid= -p $$ > '{}'", sid_file.display());
+        let ids_file = out.path().join("ids");
+        // macOS `ps` has no `sid` keyword. A session leader is also the
+        // leader of its own process group, so its pgid equals its pid.
+        let script = format!(
+            "echo \"$$ $(ps -o pgid= -p $$)\" > '{}'",
+            ids_file.display()
+        );
         let dir = fake_ws(&script);
         let runner = Runner::new(path_with(&dir));
 
         launch(&runner, Host::Online).await.unwrap();
 
-        let child_sid: i32 = std::fs::read_to_string(&sid_file)
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
+        let ids = std::fs::read_to_string(&ids_file).unwrap();
+        let mut fields = ids.split_whitespace();
+        let pid: i32 = fields.next().unwrap().parse().unwrap();
+        let pgid: i32 = fields.next().unwrap().parse().unwrap();
+        assert_eq!(pgid, pid, "the daemon leads its own session and group");
         // SAFETY: `getsid(0)` only reads the calling process's session id.
         let own_sid = unsafe { libc::getsid(0) };
-        assert_ne!(child_sid, own_sid);
+        assert_ne!(pid, own_sid);
     }
 
     /// Supervises the fake `ws` running `script` through `run_once`, and
