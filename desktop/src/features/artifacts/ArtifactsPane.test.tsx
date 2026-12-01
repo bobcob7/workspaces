@@ -1,11 +1,11 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, type Artifact, type ArtifactContent, type ArtifactSummary, type CommentList } from "../../api";
 import { fakeApi, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
 import { ArtifactsPane } from "./ArtifactsPane";
-import { artifactSelected, loadArtifacts } from "./artifactsSlice";
+import { artifactLinkOpened, artifactSelected, loadArtifacts } from "./artifactsSlice";
 
 const summary = (overrides: Partial<ArtifactSummary>): ArtifactSummary => ({
   id: "art-00000002",
@@ -455,6 +455,49 @@ describe("ArtifactsPane", () => {
       expect(await screen.findByRole("img", { name: "login-error.png" })).toBeInTheDocument();
       expect(show).toHaveBeenCalledTimes(2);
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("offers Retry when the artifact fails to load while the revision a link names loads fine", async () => {
+      const revisions = [revision(1, "image/png"), revision(2, "image/png")];
+      let finishRead: (value: ArtifactContent) => void = () => undefined;
+      const show = vi
+        .spyOn(api, "artifactShow")
+        .mockRejectedValueOnce({ code: "artifact_busy", message: "try later" })
+        .mockResolvedValue(asArtifact({ ...image, latest: 2 }, revisions));
+      vi.spyOn(api, "artifactRead").mockImplementation(
+        async (_id, rev) => new Promise<ArtifactContent>((resolve) => (finishRead = () => resolve(content({ rev: rev ?? 2 })))),
+      );
+      const store = testStore({ api: fakeApi() });
+      store.dispatch(loadArtifacts.fulfilled([image], "req", undefined));
+      store.dispatch(artifactLinkOpened({ id: image.id, rev: 1 }));
+      renderWithStore(<ArtifactsPane />, store);
+      await waitFor(() => expect(show).toHaveBeenCalledTimes(1));
+      await screen.findByRole("alert");
+
+      await act(async () => finishRead(content({ rev: 1 })));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("try later");
+      await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(await screen.findByRole("img", { name: "login-error.png" })).toBeInTheDocument();
+    });
+
+    it("returns to the revision a link names when the same link is opened again after picking another", async () => {
+      const revisions = [revision(1, "image/png"), revision(2, "image/png")];
+      vi.spyOn(api, "artifactShow").mockResolvedValue(asArtifact({ ...image, latest: 2 }, revisions));
+      vi.spyOn(api, "artifactRead").mockImplementation(async (_id, rev) => content({ rev: rev ?? 2 }));
+      const store = testStore({ api: fakeApi() });
+      store.dispatch(loadArtifacts.fulfilled([image], "req", undefined));
+      store.dispatch(artifactLinkOpened({ id: image.id, rev: 1 }));
+      renderWithStore(<ArtifactsPane />, store);
+      await screen.findByRole("img", { name: "login-error.png" });
+      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Revision" }), "2");
+      expect(screen.getByRole("combobox", { name: "Revision" })).toHaveValue("2");
+
+      act(() => {
+        store.dispatch(artifactLinkOpened({ id: image.id, rev: 1 }));
+      });
+
+      await waitFor(() => expect(screen.getByRole("combobox", { name: "Revision" })).toHaveValue("1"));
     });
 
     it("goes back to the last revision that loaded when a revision can't be read", async () => {
