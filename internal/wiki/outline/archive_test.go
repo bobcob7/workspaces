@@ -159,7 +159,10 @@ func TestSafeEntryName(t *testing.T) {
 		`a\b.md`:          false,
 		"C:x.md":          false,
 		"a/./b.md":        false,
+		"a/./b":           false,
 		"a//b.md":         false,
+		"a//b":            false,
+		"./a.md":          false,
 		"a/b.md\x00":      false,
 		"":                false,
 	}

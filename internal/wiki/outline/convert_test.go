@@ -1,6 +1,8 @@
 package outline
 
 import (
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"strings"
@@ -268,5 +270,114 @@ func TestConvert_hostileEntries(t *testing.T) {
 		reasons := skipReasons(plan)
 		assert.Equal(t, "invalid_text", reasons["bad.md"])
 		assert.Equal(t, "invalid_title", reasons["Docs/.md"])
+	})
+	t.Run("skips an entry whose declared size is over the limit without reading it", func(t *testing.T) {
+		lim := defaultLimits()
+		lim.entryBytes = 10
+		reader := &countingReader{remaining: 5}
+		src := fakeSource{entries: []Entry{fakeEntry("lie.md", 11, reader)}}
+		plan, err := convert(src, Options{}, lim)
+		require.NoError(t, err)
+		assert.Equal(t, "too_large", skipReasons(plan)["lie.md"])
+		assert.Zero(t, reader.read)
+	})
+	t.Run("stops reading an entry at the limit when its declared size is small", func(t *testing.T) {
+		lim := defaultLimits()
+		lim.entryBytes = 10
+		reader := &countingReader{remaining: 100 * 10}
+		src := fakeSource{entries: []Entry{fakeEntry("lie.md", 1, reader)}}
+		plan, err := convert(src, Options{}, lim)
+		require.NoError(t, err)
+		assert.Equal(t, "too_large", skipReasons(plan)["lie.md"])
+		assert.LessOrEqual(t, reader.read, int(lim.entryBytes)+1)
+	})
+}
+
+// fakeSource is an export whose entries are given directly.
+type fakeSource struct {
+	entries []Entry
+}
+
+// Entries lists the entries of the fake export.
+func (s fakeSource) Entries() ([]Entry, error) {
+	return s.entries, nil
+}
+
+// Close does nothing: a fake export holds no file.
+func (fakeSource) Close() error {
+	return nil
+}
+
+// fakeEntry is a regular file named name, declared size bytes, read from r.
+func fakeEntry(name string, size int64, r io.Reader) Entry {
+	return Entry{
+		Name: name,
+		Kind: KindFile,
+		Size: size,
+		open: func() (io.ReadCloser, error) { return io.NopCloser(r), nil },
+	}
+}
+
+// countingReader yields remaining bytes of 'a' and counts what it yields.
+type countingReader struct {
+	remaining int
+	read      int
+}
+
+// Read yields 'a' bytes until remaining runs out.
+func (r *countingReader) Read(p []byte) (int, error) {
+	if r.remaining == 0 {
+		return 0, io.EOF
+	}
+	n := min(len(p), r.remaining)
+	for i := range n {
+		p[i] = 'a'
+	}
+	r.remaining -= n
+	r.read += n
+	return n, nil
+}
+
+// mapJSON is a --map document with n entries, each with its own urlId.
+func mapJSON(n int) []byte {
+	var b strings.Builder
+	b.WriteString("[")
+	for i := range n {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		fmt.Fprintf(&b, `{"id":"doc-%d","urlId":"u%d","title":"Doc %d"}`, i, i, i)
+	}
+	b.WriteString("]")
+	return []byte(b.String())
+}
+
+func TestParseMap(t *testing.T) {
+	t.Run("keys each document by its urlId", func(t *testing.T) {
+		mapped, err := ParseMap([]byte(`[{"id":"doc-1","urlId":"AbCdEf1234","title":"Alpha"}]`))
+		require.NoError(t, err)
+		assert.Equal(t, MapEntry{ID: "doc-1", URLID: "AbCdEf1234", Title: "Alpha"}, mapped["AbCdEf1234"])
+	})
+	t.Run("accepts a map of exactly MaxMapBytes", func(t *testing.T) {
+		data := "[" + strings.Repeat(" ", MaxMapBytes-2) + "]"
+		require.Len(t, data, MaxMapBytes)
+		mapped, err := ParseMap([]byte(data))
+		require.NoError(t, err)
+		assert.Empty(t, mapped)
+	})
+	t.Run("refuses a map one byte over MaxMapBytes", func(t *testing.T) {
+		data := "[" + strings.Repeat(" ", MaxMapBytes-1) + "]"
+		require.Len(t, data, MaxMapBytes+1)
+		_, err := ParseMap([]byte(data))
+		assert.ErrorContains(t, err, "is over")
+	})
+	t.Run("accepts exactly maxMapEntries entries", func(t *testing.T) {
+		mapped, err := ParseMap(mapJSON(maxMapEntries))
+		require.NoError(t, err)
+		assert.Len(t, mapped, maxMapEntries)
+	})
+	t.Run("refuses one entry more than maxMapEntries", func(t *testing.T) {
+		_, err := ParseMap(mapJSON(maxMapEntries + 1))
+		assert.ErrorContains(t, err, "more than")
 	})
 }
