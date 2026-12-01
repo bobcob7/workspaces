@@ -97,6 +97,7 @@ type watchedRunner struct {
 	state     string
 	restarts  int
 	adopted   bool
+	stopping  bool // a Stop is acting on it, so poll leaves it alone
 	deadSince time.Time
 }
 
@@ -217,7 +218,7 @@ func (s *Supervisor) poll(ctx context.Context) {
 	s.mu.Lock()
 	var jobs []resumeJob
 	for id, w := range s.runners {
-		if s.starting[id] != nil {
+		if s.starting[id] != nil || w.stopping {
 			continue
 		}
 		gone, due := s.check(ctx, id, w)
@@ -254,16 +255,30 @@ func (s *Supervisor) check(ctx context.Context, id string, w *watchedRunner) (go
 	case stateIdle:
 		return true, false
 	case stateStopped:
-		return s.handleDeath(ctx, id, w, now)
+		return s.deadOrStopped(ctx, id, w, now)
 	case stateStart:
 		// A runner this supervisor resumed reads starting for the restart
 		// window after its last write, even when it has died again; the
 		// daemon is the one that resumes it, so it must see the death.
 		if s.diedWithoutExit(ctx, st) {
-			return s.handleDeath(ctx, id, w, now)
+			return s.deadOrStopped(ctx, id, w, now)
 		}
 	}
 	return false, false
+}
+
+// deadOrStopped finalizes a dead runner whose stop was asked for, as a Stop
+// that couldn't finish leaves it, and otherwise hands it to handleDeath.
+func (s *Supervisor) deadOrStopped(ctx context.Context, id string, w *watchedRunner, now time.Time) (gone, due bool) {
+	files := s.files(id)
+	if !files.StopRequested() {
+		return s.handleDeath(ctx, id, w, now)
+	}
+	if err := s.finish(files, &w.run, exitStopped, "stopped after the process had died"); err != nil {
+		s.log.WarnContext(ctx, "finalizing a stopped runner", "session", w.session, "error", err)
+		return false, false
+	}
+	return true, false
 }
 
 // diedWithoutExit reports whether status st names a process that is gone and
@@ -497,10 +512,25 @@ func (s *Supervisor) awaitInFlight(ctx context.Context, id string) {
 	}
 }
 
-func (s *Supervisor) untrack(id string) {
+// beginStop keeps poll off workspace id's runner while a Stop acts on it.
+func (s *Supervisor) beginStop(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.runners, id)
+	if w, ok := s.runners[id]; ok {
+		w.stopping = true
+	}
+}
+
+// endStop untracks workspace id's runner once it is stopped. A runner that has
+// only had its stop file written stays tracked, so poll sees how it ends.
+func (s *Supervisor) endStop(id string, stopped bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if stopped {
+		delete(s.runners, id)
+	} else if w, ok := s.runners[id]; ok {
+		w.stopping = false
+	}
 }
 
 // spawn starts workspace id's runner process and waits for it to write
@@ -634,7 +664,8 @@ func sessionError(id string, err error) error {
 
 // Stop ends workspace id's runner. It writes the stop file, interrupts the
 // process group, and kills it when it is still alive after StopWait. A runner
-// that had already exited is left alone and reports false.
+// that had already exited is left alone and reports false. A runner whose stop wasn't seen
+// through (ctx ended first) stays tracked, so poll finalizes it when it exits.
 func (s *Supervisor) Stop(ctx context.Context, id string) (bool, error) {
 	files := s.files(id)
 	run, err := s.readSession(id)
@@ -642,15 +673,19 @@ func (s *Supervisor) Stop(ctx context.Context, id string) (bool, error) {
 		return false, err
 	}
 	s.awaitInFlight(ctx, id)
-	s.untrack(id)
+	s.beginStop(id)
+	stopped := false
+	defer func() { s.endStop(id, stopped) }()
 	state, pid, _ := files.State(s.cfg.Now(), run.CreatedAt, s.procs)
 	switch state {
 	case stateIdle:
+		stopped = true
 		return false, nil
 	case stateStopped:
 		if err := s.finish(files, &run, exitStopped, "stopped after the process had died"); err != nil {
 			return false, err
 		}
+		stopped = true
 		return true, nil
 	}
 	if err := files.RequestStop(); err != nil {
@@ -660,6 +695,7 @@ func (s *Supervisor) Stop(ctx context.Context, id string) (bool, error) {
 		if err := s.terminate(ctx, files, &run, pid); err != nil {
 			return false, err
 		}
+		stopped = true
 	}
 	return true, nil
 }
