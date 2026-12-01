@@ -89,7 +89,7 @@ func readTerminalArgs(w http.ResponseWriter, r *http.Request) (envproto.Terminal
 		return args, true
 	}
 	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
-		writeError(w, http.StatusBadRequest, "usage", "the request body is too large", nil)
+		writeError(w, http.StatusRequestEntityTooLarge, "usage", "the request body is too large", nil)
 		return args, false
 	}
 	writeError(w, http.StatusBadRequest, "usage", "the request body isn't valid terminal arguments", nil)
