@@ -168,6 +168,21 @@ func TestSupervisor_Reconcile(t *testing.T) {
 		assert.Empty(t, starter.StartCalls())
 		assert.Empty(t, sup.Runners())
 	})
+	t.Run("a runner still starting is held as starting with no pid, not as working", func(t *testing.T) {
+		f := newSessionFixture(t)
+		run, err := f.files.ReadRun()
+		require.NoError(t, err)
+		run.CreatedAt = testNow.Add(-time.Second)
+		require.NoError(t, f.files.WriteRun(&run))
+		starter := f.starter()
+		sup := f.supervisor(starter, nil)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		require.Len(t, sup.Runners(), 1)
+		assert.Equal(t, RunnerStatus{Workspace: "ws-1", Session: "rn-1", State: "starting"}, sup.Runners()[0])
+		kept, _ := sup.StopAll(t.Context(), true)
+		assert.Empty(t, kept)
+		assert.Empty(t, starter.StartCalls())
+	})
 	t.Run("leaves a finished runner", func(t *testing.T) {
 		f := newSessionFixture(t)
 		exit := "stopped"
@@ -554,6 +569,42 @@ func TestSupervisor_Stop(t *testing.T) {
 		require.Len(t, starter.SignalCalls(), 1)
 		assert.Equal(t, syscall.SIGTERM, starter.SignalCalls()[0].Sig)
 		assert.FileExists(t, filepath.Join(f.files.Dir, "stop"))
+	})
+	t.Run("a stop that only wrote the stop file leaves the runner tracked", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		sup := f.supervisor(&processStarterMock{SignalFunc: func(int, syscall.Signal) error { return nil }}, func(c *SupervisorConfig) { c.StopWait = time.Minute })
+		require.NoError(t, sup.Reconcile(t.Context()))
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, err := sup.Stop(ctx, "ws-1")
+		require.ErrorIs(t, err, context.Canceled)
+		require.Len(t, sup.Runners(), 1)
+		assert.Equal(t, 7, sup.Runners()[0].PID)
+		assert.False(t, sup.Idle())
+	})
+	t.Run("a runner that dies after an unfinished stop is finalized as stopped, not resumed", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.procs.alive[7] = true
+		f.writeStatus(7, nil)
+		starter := f.starter()
+		sup := f.supervisor(starter, func(c *SupervisorConfig) { c.StopWait = time.Minute })
+		require.NoError(t, sup.Reconcile(t.Context()))
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, err := sup.Stop(ctx, "ws-1")
+		require.ErrorIs(t, err, context.Canceled)
+		delete(f.procs.alive, 7)
+		for range 3 {
+			sup.poll(t.Context())
+			f.clock.now = f.clock.now.Add(time.Minute)
+		}
+		assert.Empty(t, starter.StartCalls(), "a stopped runner was resumed")
+		st := f.readStatus()
+		require.NotNil(t, st.Exit)
+		assert.Equal(t, "stopped", *st.Exit)
+		assert.True(t, sup.Idle())
 	})
 }
 
