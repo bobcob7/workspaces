@@ -251,11 +251,16 @@ func TestPool_Routing(t *testing.T) {
 	t.Run("send goes to the config dir the session carries", func(t *testing.T) {
 		t.Parallel()
 		f := newPoolFixture(t, listings)
-		f.pool.base.sendTimings = sendTimings{prompt: 10 * time.Millisecond, settle: time.Millisecond, record: 50 * time.Millisecond, poll: time.Millisecond, hangUp: 50 * time.Millisecond}
-		// The fake never records the message, so Send fails; only the
-		// attach it ran matters here.
-		_ = f.pool.Send(t.Context(), &Session{ID: "x1", ConfigDir: f.overlayB.ConfigDir}, "hi")
+		f.pool.base.sendTimings = sendTimings{prompt: 10 * time.Millisecond, settle: time.Millisecond, record: 500 * time.Millisecond, poll: time.Millisecond, hangUp: 50 * time.Millisecond}
+		// The fake never records the message and exits, so Send fails (not
+		// delivered, or a write to the closed terminal); only the attach it
+		// ran matters here. The session needs a SessionID, or Send fails at
+		// once looking for its transcript and hangs up before the fake attach
+		// has logged on a slow machine.
+		err := f.pool.Send(t.Context(), &Session{ID: "x1", SessionID: "00000000-0000-0000-0000-000000000001", ConfigDir: f.overlayB.ConfigDir}, "hi")
+		t.Logf("send: %v", err)
 		calls := f.calls(t)
+		require.NotEmpty(t, calls)
 		assert.Equal(t, f.overlayB.ConfigDir+" attach x1", calls[len(calls)-1])
 	})
 	t.Run("attach runs under the overlay that listed the id", func(t *testing.T) {
@@ -298,8 +303,8 @@ func TestPool_Trust(t *testing.T) {
 	}
 	workspace := filepath.Join(f.overlayA.WorkspaceDir, "repo")
 	parentA := f.overlayA.WorkspaceDir
-	seed(f.overlayA.ConfigDir, parentA)
 	require.NoError(t, os.MkdirAll(workspace, 0o700))
+	seed(f.overlayA.ConfigDir, parentA)
 	t.Run("a directory under an overlay's workspace writes that overlay's config", func(t *testing.T) {
 		require.NoError(t, f.pool.Trust(t.Context(), workspace, parentA, record))
 		data, err := os.ReadFile(filepath.Join(f.overlayA.ConfigDir, ".claude.json"))

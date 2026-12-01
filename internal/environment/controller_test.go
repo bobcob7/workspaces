@@ -50,9 +50,9 @@ func testSettings() Settings {
 }
 
 // newController returns a controller over store and b that is closed at cleanup.
-func newController(t *testing.T, store *Store, b broker, log *slog.Logger, settings Settings) *Controller {
+func newController(t *testing.T, store *Store, b broker, log *slog.Logger, settings Settings, opts ...ControllerOption) *Controller {
 	t.Helper()
-	c := NewController(log, store, b, settings, store.now)
+	c := NewController(log, store, b, settings, store.now, opts...)
 	t.Cleanup(func() { assert.NoError(t, c.Close()) })
 	return c
 }
@@ -76,10 +76,11 @@ func startAPIController(t *testing.T, store *Store, b broker, stub http.Handler)
 	return c
 }
 
-// startController starts a controller with testSettings over store's CA.
-func startController(t *testing.T, store *Store, b broker) *Controller {
+// startController starts a controller with testSettings over store's CA. opts
+// are applied before Start.
+func startController(t *testing.T, store *Store, b broker, opts ...ControllerOption) *Controller {
 	t.Helper()
-	c := newController(t, store, b, discardLog(), testSettings())
+	c := newController(t, store, b, discardLog(), testSettings(), opts...)
 	require.NoError(t, c.Start(t.Context()))
 	return c
 }

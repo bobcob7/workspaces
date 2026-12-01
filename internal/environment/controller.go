@@ -87,6 +87,9 @@ type Controller struct {
 	abandonedCloseWait time.Duration
 	// newTicker returns a channel that ticks every d and a func that stops it.
 	newTicker func(d time.Duration) (<-chan time.Time, func())
+	// newSweepTicker is newTicker for the scope ledger sweep, so that a fake
+	// ticker for terminals can't be consumed by the sweep.
+	newSweepTicker func(d time.Duration) (<-chan time.Time, func())
 	// local and ledger are the scopes of local workspaces and the scope ledger
 	// (ADR 0082), set by SetLocalScopes before Start.
 	local  LocalScopes
@@ -126,9 +129,31 @@ type pendingUpdate struct {
 	op  string
 }
 
+// ControllerOption changes how a controller is built. Only this package's
+// tests use them, to inject time before Start.
+type ControllerOption func(*Controller)
+
+// withTickers replaces the clock-driven tickers the terminals (newTicker) and
+// the scope ledger sweep (newSweepTicker) use; a nil one is kept as it is.
+func withTickers(newTicker, newSweepTicker func(d time.Duration) (<-chan time.Time, func())) ControllerOption {
+	return func(c *Controller) {
+		if newTicker != nil {
+			c.newTicker = newTicker
+		}
+		if newSweepTicker != nil {
+			c.newSweepTicker = newSweepTicker
+		}
+	}
+}
+
+// withNow replaces the controller's clock.
+func withNow(now func() time.Time) ControllerOption {
+	return func(c *Controller) { c.now = now }
+}
+
 // NewController returns a controller that isn't listening. It has no side
 // effects.
-func NewController(log *slog.Logger, store *Store, b broker, settings Settings, now func() time.Time) *Controller {
+func NewController(log *slog.Logger, store *Store, b broker, settings Settings, now func() time.Time, opts ...ControllerOption) *Controller {
 	c := &Controller{
 		log:                log,
 		store:              store,
@@ -141,9 +166,13 @@ func NewController(log *slog.Logger, store *Store, b broker, settings Settings, 
 		apiPosts:           make(chan struct{}, apiMaxInFlight),
 		terminals:          map[termKey]*Terminal{},
 		newTicker:          realTicker,
+		newSweepTicker:     realTicker,
 		enrollTimeout:      enrollReadTimeout,
 		callGrace:          envproto.Grace,
 		abandonedCloseWait: defaultAbandonedCloseWait,
+	}
+	for _, opt := range opts {
+		opt(c)
 	}
 	c.policy = &policy{store: store, trust: c.currentTrust}
 	return c

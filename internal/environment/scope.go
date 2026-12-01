@@ -679,7 +679,7 @@ func (c *Controller) dropEntry(ctx context.Context, e *envscope.Entry) {
 
 // sweepEvery sweeps the scope ledger every interval until ctx ends.
 func (c *Controller) sweepEvery(ctx context.Context, interval time.Duration) {
-	ticks, stop := c.newTicker(interval)
+	ticks, stop := c.newSweepTicker(interval)
 	defer stop()
 	for {
 		select {
