@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -228,13 +229,39 @@ func (s *Store) Remove(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	trash := filepath.Join(s.tmpDir(), fmt.Sprintf("%s-%d", id, s.now().UnixNano()))
-	err = os.Rename(dir, trash)
+	// The record goes first, under the lock: from then on the artifact is
+	// gone for every reader and locker. The directory can't be renamed or
+	// deleted while the lock file is open: Windows refuses, and so does a
+	// waiter's open handle on it.
+	err = os.Remove(filepath.Join(dir, recordFile))
 	unlock()
 	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			_ = os.RemoveAll(dir)
+			return fmt.Errorf("%w: %s", ErrNotFound, id)
+		}
 		return fmt.Errorf("removing %s: %w", id, err)
 	}
-	return os.RemoveAll(trash)
+	return s.discard(id, dir)
+}
+
+// discard moves a removed artifact's directory into .tmp and deletes it.
+// On Windows a concurrent locker's open handle on the lock file can keep the
+// directory in place; that locker finds the record gone and clears the
+// directory itself once it lets go, so a failure there is not an error.
+func (s *Store) discard(id, dir string) error {
+	trash := filepath.Join(s.tmpDir(), fmt.Sprintf("%s-%d", id, s.now().UnixNano()))
+	err := os.Rename(dir, trash)
+	if err == nil {
+		return os.RemoveAll(trash)
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err = os.RemoveAll(dir); err != nil && runtime.GOOS != "windows" {
+		return fmt.Errorf("removing %s: %w", id, err)
+	}
+	return nil
 }
 
 // lockArtifact takes the lock in dir. Taking it recreates dir, so a Remove
@@ -254,8 +281,8 @@ func lockArtifact(ctx context.Context, dir string) (func(), error) {
 	case err == nil:
 		return unlock, nil
 	case errors.Is(err, fs.ErrNotExist):
+		unlock() // the lock file can't be deleted while it is open on Windows
 		_ = os.RemoveAll(dir)
-		unlock()
 		return nil, fmt.Errorf("%w: %s", ErrNotFound, filepath.Base(dir))
 	default:
 		unlock()

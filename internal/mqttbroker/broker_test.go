@@ -16,6 +16,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -637,6 +638,34 @@ func TestBroker_Close(t *testing.T) {
 		_, err = f.connect(t, "a", "a", nil)
 		require.Error(t, err)
 		assert.Error(t, f.broker.Publish(t.Context(), envproto.Message{Topic: "env/a/req"}))
+	})
+	t.Run("waits for a handler that is mid-call", func(t *testing.T) {
+		f := startBroker(t)
+		entered := make(chan struct{})
+		gate := make(chan struct{})
+		var finished atomic.Bool
+		var open sync.Once
+		t.Cleanup(func() { open.Do(func() { close(gate) }) })
+		_, err := f.broker.Subscribe(t.Context(), "env/+/snapshot", func(envproto.Message) {
+			close(entered)
+			<-gate
+			finished.Store(true)
+		})
+		require.NoError(t, err)
+		client, err := f.connect(t, "a", "a", nil)
+		require.NoError(t, err)
+		require.NoError(t, client.Publish(t.Context(), envproto.Message{Topic: "env/a/snapshot", Payload: []byte("x"), QoS: 1}))
+		waitClosedSignal(t, entered)
+		closed := make(chan error, 1)
+		go func() { closed <- f.broker.Close() }()
+		select {
+		case err := <-closed:
+			require.FailNow(t, "Close returned while a handler was still running", "Close error: %v", err)
+		case <-time.After(100 * time.Millisecond):
+		}
+		open.Do(func() { close(gate) })
+		require.NoError(t, <-closed)
+		assert.True(t, finished.Load())
 	})
 	t.Run("a second Close is harmless", func(t *testing.T) {
 		f := startBroker(t)

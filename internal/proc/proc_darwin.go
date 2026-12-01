@@ -15,6 +15,10 @@ var errNoProcess = errors.New("no such process")
 // startTime reads the process's kinfo_proc with sysctl kern.proc.pid.
 func startTime(pid int) (time.Time, error) {
 	kp, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	if errors.Is(err, unix.EIO) {
+		// The kernel answers EIO for a pid beyond its maximum, one that can't exist.
+		return time.Time{}, fmt.Errorf("%w: %d: %w", errNoProcess, pid, fs.ErrNotExist)
+	}
 	if err != nil {
 		return time.Time{}, fmt.Errorf("reading process %d: %w", pid, err)
 	}

@@ -69,6 +69,8 @@ type Broker struct {
 	queueSize int
 	// workers counts running subscription goroutines.
 	workers atomic.Int64
+	// running lets Close wait for the handlers a stopped subscription was still in.
+	handlers sync.WaitGroup
 	// afterRunning, set only by tests, runs in Subscribe between its check that
 	// the broker is running and its registration of the subscription.
 	afterRunning func()
@@ -217,10 +219,10 @@ func (b *Broker) Subscribe(ctx context.Context, filter string, fn func(envproto.
 	sub := newSubscription(filter, b.queueSize, b.log)
 	b.subs[sub] = struct{}{}
 	b.workers.Add(1)
-	go func() {
+	b.handlers.Go(func() {
 		defer b.workers.Add(-1)
 		sub.run(fn)
-	}()
+	})
 	b.mu.Unlock()
 	handler := func(_ *mqtt.Client, _ packets.Subscription, pk packets.Packet) { sub.enqueue(messageOf(&pk)) }
 	if err := srv.Subscribe(filter, id, handler); err != nil {
@@ -357,10 +359,14 @@ func (b *Broker) Close() error {
 	for sub := range subs {
 		sub.stop()
 	}
-	if srv == nil {
-		return nil
+	var err error
+	if srv != nil {
+		err = srv.Close()
 	}
-	return srv.Close()
+	// A handler mid-call outlives sub.stop; Close returns only once none runs,
+	// so a caller can tear down what the handlers write to. Handlers must not call Close.
+	b.handlers.Wait()
+	return err
 }
 
 // messageOf maps a delivered packet to an envproto.Message.

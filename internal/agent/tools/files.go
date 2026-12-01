@@ -262,6 +262,7 @@ func (s *searcher) visit(p string, d fs.DirEntry, err error) error {
 	if err != nil {
 		return err
 	}
+	rel = filepath.ToSlash(rel) // the model and the glob see slash paths on every OS
 	if !d.Type().IsRegular() || !matchesGlob(s.glob, rel) {
 		return nil
 	}

@@ -98,6 +98,10 @@ type Controller struct {
 	// lifecycle serializes Start, Reload and Close. mu is never held across
 	// a broker call, since the broker's handlers take mu.
 	lifecycle sync.Mutex
+	// serving counts the enrollment and API Serve goroutines. Serve closes its
+	// listener only when it returns, so Close waits for them: the ports are free
+	// when it returns.
+	serving sync.WaitGroup
 
 	state atomic.Pointer[tlsState]
 
@@ -271,9 +275,9 @@ func (c *Controller) listenAll(ctx context.Context) error {
 		apiServer:   c.apiServerFor(apiLn),
 	}
 	c.publishListeners(l)
-	go c.serveEnrollment(life, srv, tls.NewListener(enrollLn, enrollTLS(c.currentState)))
+	c.serving.Go(func() { c.serveEnrollment(life, srv, tls.NewListener(enrollLn, enrollTLS(c.currentState))) })
 	if apiLn != nil {
-		go c.serveAPI(life, l.apiServer, apiLn)
+		c.serving.Go(func() { c.serveAPI(life, l.apiServer, apiLn) })
 	}
 	go c.sweepEvery(life, sweepInterval)
 	return nil
@@ -557,7 +561,9 @@ func (c *Controller) Close() error {
 	for _, unsub := range unsubscribe {
 		unsub()
 	}
-	return errors.Join(srv.Close(), closeAPIServer(apiSrv), c.broker.Close())
+	err := errors.Join(srv.Close(), closeAPIServer(apiSrv))
+	c.serving.Wait()
+	return errors.Join(err, c.broker.Close())
 }
 
 // isListening reports whether the listeners are up.
