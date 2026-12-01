@@ -78,3 +78,18 @@ describe("layout", () => {
     expect(performance.now() - started).toBeLessThan(2000);
   });
 });
+
+describe("layout padding", () => {
+  it("keeps every node inside the padding on each side", () => {
+    const nodes = nodesNamed(60);
+    const edges = nodes.slice(0, 20).map((node, index) => ({ from: node.id, to: `n${(index * 7 + 3) % 60}` }));
+    const padding = 100;
+    const points = layout(nodes, edges, { ...options, padding });
+    for (const point of points) {
+      expect(point.x).toBeGreaterThanOrEqual(padding);
+      expect(point.x).toBeLessThanOrEqual(options.width - padding);
+      expect(point.y).toBeGreaterThanOrEqual(padding);
+      expect(point.y).toBeLessThanOrEqual(options.height - padding);
+    }
+  });
+});

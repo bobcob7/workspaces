@@ -8,10 +8,13 @@ import styles from "./WikiGraph.module.css";
 
 const VIEW_WIDTH = 800;
 const VIEW_HEIGHT = 600;
-const LAYOUT = { width: VIEW_WIDTH, height: VIEW_HEIGHT, iterations: 300, seed: 1 };
 const NODE_RADIUS = 8;
 /** The touch target around a node: 40px across, as the phone tap-target rule asks. */
 const HIT_RADIUS = 20;
+const LABEL_GAP = 4;
+/** Clear space inside the drawing: a node's touch target plus room for its label. */
+const NODE_PADDING = HIT_RADIUS + 80;
+const LAYOUT = { width: VIEW_WIDTH, height: VIEW_HEIGHT, iterations: 300, seed: 1, padding: NODE_PADDING };
 const ZOOM_FACTOR = 1.25;
 /** The drawing never shrinks below its natural size; a phone scrolls it instead. */
 const MIN_ZOOM = 1;
@@ -133,6 +136,7 @@ export const WikiGraph = (): JSX.Element => {
           ))}
           {placed.nodes.map(({ node, point }) => {
             const kind = scopeKindOf(node.scope);
+            const labelOnLeft = point.x > VIEW_WIDTH / 2;
             return (
               <g
                 key={node.id}
@@ -151,7 +155,12 @@ export const WikiGraph = (): JSX.Element => {
               >
                 <circle cx={point.x} cy={point.y} r={HIT_RADIUS} className={styles.hit} />
                 <circle cx={point.x} cy={point.y} r={NODE_RADIUS} className={node.missing ? styles.missing : styles.dot} />
-                <text x={point.x + NODE_RADIUS + 4} y={point.y + 4} className={styles.label}>
+                <text
+                  x={labelOnLeft ? point.x - NODE_RADIUS - LABEL_GAP : point.x + NODE_RADIUS + LABEL_GAP}
+                  y={point.y + 4}
+                  textAnchor={labelOnLeft ? "end" : "start"}
+                  className={styles.label}
+                >
                   {node.title}
                 </text>
               </g>

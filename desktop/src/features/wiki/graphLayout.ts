@@ -17,6 +17,15 @@ export interface LayoutOptions {
   readonly height: number;
   readonly iterations: number;
   readonly seed: number;
+  /** Space kept clear inside each edge, so a node drawn at the edge stays whole. Zero when absent. */
+  readonly padding?: number;
+}
+
+interface Bounds {
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minY: number;
+  readonly maxY: number;
 }
 
 interface Coordinates {
@@ -84,7 +93,12 @@ const applyAttraction = (position: Coordinates, force: Coordinates, pairs: reado
 
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
 
-const moveWithinBounds = (position: Coordinates, force: Coordinates, temperature: number, options: LayoutOptions): void => {
+const boundsOf = (options: LayoutOptions): Bounds => {
+  const padding = options.padding ?? 0;
+  return { minX: padding, maxX: options.width - padding, minY: padding, maxY: options.height - padding };
+};
+
+const moveWithinBounds = (position: Coordinates, force: Coordinates, temperature: number, bounds: Bounds): void => {
   for (let i = 0; i < position.x.length; i++) {
     const fx = at(force.x, i);
     const fy = at(force.y, i);
@@ -93,8 +107,8 @@ const moveWithinBounds = (position: Coordinates, force: Coordinates, temperature
       continue;
     }
     const step = Math.min(length, temperature) / length;
-    position.x[i] = clamp(at(position.x, i) + fx * step, 0, options.width);
-    position.y[i] = clamp(at(position.y, i) + fy * step, 0, options.height);
+    position.x[i] = clamp(at(position.x, i) + fx * step, bounds.minX, bounds.maxX);
+    position.y[i] = clamp(at(position.y, i) + fy * step, bounds.minY, bounds.maxY);
   }
 };
 
@@ -109,9 +123,10 @@ const toPoints = (position: Coordinates): readonly Point[] =>
 export const layout = (nodes: readonly LayoutNode[], edges: readonly LayoutEdge[], options: LayoutOptions): readonly Point[] => {
   const random = seededRandom(options.seed);
   const count = nodes.length;
+  const bounds = boundsOf(options);
   const position: Coordinates = {
-    x: Float64Array.from({ length: count }, () => random() * options.width),
-    y: Float64Array.from({ length: count }, () => random() * options.height),
+    x: Float64Array.from({ length: count }, () => bounds.minX + random() * (bounds.maxX - bounds.minX)),
+    y: Float64Array.from({ length: count }, () => bounds.minY + random() * (bounds.maxY - bounds.minY)),
   };
   const pairs = indexPairs(nodes, edges);
   const k = Math.sqrt((options.width * options.height) / Math.max(count, 1));
@@ -123,7 +138,7 @@ export const layout = (nodes: readonly LayoutNode[], edges: readonly LayoutEdge[
     force.y.fill(0);
     applyRepulsion(position, force, k);
     applyAttraction(position, force, pairs, k);
-    moveWithinBounds(position, force, options.width / 10 - cooling * step, options);
+    moveWithinBounds(position, force, options.width / 10 - cooling * step, bounds);
   }
   return toPoints(position);
 };

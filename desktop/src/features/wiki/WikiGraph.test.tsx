@@ -191,3 +191,36 @@ describe("WikiGraph", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("global is offline");
   });
 });
+
+describe("WikiGraph drawing bounds", () => {
+  /** The widest label per character the test allows: a generous bound for the 11px label font. */
+  const LABEL_CHAR_WIDTH = 7;
+  const HIT_RADIUS = 20;
+  const NODE_RADIUS = 8;
+
+  it("keeps every node's hit area and label inside the 800x600 viewBox", async () => {
+    const titles = Array.from({ length: 12 }, (_, index) => node(`wp-${index + 1}`, `Release notes for the quarterly platform review ${index + 1}`));
+    renderWithStore(<WikiGraph />, testStore({ api: graphApi(graph({ nodes: titles })) }));
+    await screen.findByRole("heading", { name: "Whole-wiki graph" });
+    const svg = document.querySelector("svg");
+    const [, , width = 0, height = 0] = (svg?.getAttribute("viewBox") ?? "").split(" ").map(Number);
+    const placed = Array.from(document.querySelectorAll("g[data-kind]"));
+    expect(placed).toHaveLength(titles.length);
+    const centerX = (element: Element): number => Number(element.querySelector("circle")?.getAttribute("cx"));
+    expect(placed.some((element) => centerX(element) > width / 2)).toBe(true);
+    for (const element of placed) {
+      const center = element.querySelector("circle");
+      const x = Number(center?.getAttribute("cx"));
+      const y = Number(center?.getAttribute("cy"));
+      const label = element.querySelector("text");
+      const labelWidth = (label?.textContent ?? "").length * LABEL_CHAR_WIDTH;
+      const labelStart = label?.getAttribute("text-anchor") === "end" ? x - NODE_RADIUS - 4 - labelWidth : x + NODE_RADIUS + 4;
+      expect(x - HIT_RADIUS).toBeGreaterThanOrEqual(0);
+      expect(x + HIT_RADIUS).toBeLessThanOrEqual(width);
+      expect(y - HIT_RADIUS).toBeGreaterThanOrEqual(0);
+      expect(y + HIT_RADIUS).toBeLessThanOrEqual(height);
+      expect(labelStart).toBeGreaterThanOrEqual(0);
+      expect(labelStart + labelWidth).toBeLessThanOrEqual(width);
+    }
+  });
+});
