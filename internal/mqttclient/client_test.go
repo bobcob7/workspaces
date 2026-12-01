@@ -5,6 +5,8 @@ import (
 	"crypto/tls"
 	"io"
 	"log/slog"
+	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -130,6 +132,74 @@ func TestClient_Connect(t *testing.T) {
 		defer cancel()
 		err := New(discardLog()).Connect(ctx, envproto.ConnectOptions{Address: "127.0.0.1:1", TLS: &tls.Config{MinVersion: tls.VersionTLS13}})
 		assert.Error(t, err)
+	})
+}
+
+// silentListener accepts TCP connections and never answers, so a TLS dial to
+// it blocks in the handshake. accepted counts the connections it took.
+func silentListener(t *testing.T) (addr string, accepted *atomic.Int32) {
+	t.Helper()
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	accepted = new(atomic.Int32)
+	done := make(chan struct{})
+	t.Cleanup(func() { close(done); _ = ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			accepted.Add(1)
+			go func() { <-done; _ = conn.Close() }()
+		}
+	}()
+	return ln.Addr().String(), accepted
+}
+
+func TestClient_Connect_concurrent(t *testing.T) {
+	t.Run("a second Connect while one is in progress fails without dialing", func(t *testing.T) {
+		addr, accepted := silentListener(t)
+		opts := envproto.ConnectOptions{Address: addr, TLS: &tls.Config{MinVersion: tls.VersionTLS13, InsecureSkipVerify: true}}
+		c := New(discardLog())
+		firstCtx, cancelFirst := context.WithCancel(t.Context())
+		firstDone := make(chan error, 1)
+		go func() { firstDone <- c.Connect(firstCtx, opts) }()
+		require.Eventually(t, func() bool { return accepted.Load() == 1 }, 5*time.Second, time.Millisecond)
+		secondCtx, cancelSecond := context.WithTimeout(t.Context(), 300*time.Millisecond)
+		defer cancelSecond()
+		err := c.Connect(secondCtx, opts)
+		require.ErrorIs(t, err, errAlreadyConnected)
+		assert.EqualValues(t, 1, accepted.Load(), "the second Connect must not dial")
+		cancelFirst()
+		require.Error(t, <-firstDone)
+		t.Run("the flag is released once the first Connect fails", func(t *testing.T) {
+			retryCtx, cancelRetry := context.WithTimeout(t.Context(), 200*time.Millisecond)
+			defer cancelRetry()
+			err := c.Connect(retryCtx, opts)
+			require.Error(t, err)
+			assert.NotErrorIs(t, err, errAlreadyConnected)
+		})
+	})
+}
+
+func TestClient_removeHandler(t *testing.T) {
+	t.Run("removes only the handler its token names, even with the same filter", func(t *testing.T) {
+		c := New(discardLog())
+		var first, second int
+		c.addHandler("a/b", func(envproto.Message) { first++ })
+		token := c.addHandler("a/b", func(envproto.Message) { second++ })
+		c.removeHandler(token)
+		_, err := c.receive(paho.PublishReceived{Packet: &paho.Publish{Topic: "a/b"}})
+		require.NoError(t, err)
+		assert.Equal(t, 1, first, "the earlier caller's handler must stay")
+		assert.Zero(t, second)
+	})
+	t.Run("an unknown token removes nothing", func(t *testing.T) {
+		c := New(discardLog())
+		c.addHandler("a/b", func(envproto.Message) {})
+		c.removeHandler(99)
+		assert.Len(t, c.handlers, 1)
 	})
 }
 

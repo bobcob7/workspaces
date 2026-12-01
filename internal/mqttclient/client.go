@@ -45,6 +45,10 @@ type Client struct {
 	conn     *paho.Client
 	done     chan struct{}
 	handlers []handler
+	// connecting is true while a Connect is dialing, so a concurrent Connect
+	// fails instead of leaking a second paho client.
+	connecting bool
+	nextToken  uint64
 
 	// dialHook, set only by tests, receives the connection Connect dials.
 	dialHook func(net.Conn)
@@ -52,6 +56,7 @@ type Client struct {
 
 // handler is one filter and the function that receives its messages.
 type handler struct {
+	token  uint64
 	filter string
 	fn     func(envproto.Message)
 }
@@ -68,12 +73,18 @@ func (c *Client) Connect(ctx context.Context, opts envproto.ConnectOptions) erro
 		return errNoTLSConfig
 	}
 	c.mu.Lock()
-	if c.conn != nil && !isClosed(c.done) {
+	if c.connecting || (c.conn != nil && !isClosed(c.done)) {
 		c.mu.Unlock()
 		return errAlreadyConnected
 	}
+	c.connecting = true
 	c.handlers = nil
 	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		c.connecting = false
+		c.mu.Unlock()
+	}()
 	dialer := newDialer(opts)
 	raw, err := dialer.DialContext(ctx, "tcp", opts.Address)
 	if err != nil {
@@ -129,15 +140,13 @@ func (c *Client) Subscribe(ctx context.Context, filter string, fn func(envproto.
 	if err != nil {
 		return err
 	}
-	c.mu.Lock()
-	c.handlers = append(c.handlers, handler{filter: filter, fn: fn})
-	c.mu.Unlock()
+	token := c.addHandler(filter, fn)
 	ack, err := conn.Subscribe(ctx, &paho.Subscribe{Subscriptions: []paho.SubscribeOptions{{Topic: filter, QoS: 1}}})
 	if err == nil && ack != nil && slices.ContainsFunc(ack.Reasons, func(r byte) bool { return r >= packets.SubackUnspecifiederror }) {
 		err = fmt.Errorf("%w: subscribe %s", ErrRefused, filter)
 	}
 	if err != nil {
-		c.removeHandler(filter)
+		c.removeHandler(token)
 		return fmt.Errorf("subscribe %s: %w", filter, err)
 	}
 	return nil
@@ -178,10 +187,21 @@ func (c *Client) connection() (*paho.Client, error) {
 	return c.conn, nil
 }
 
-func (c *Client) removeHandler(filter string) {
+// addHandler registers fn for filter and returns the token that removes it.
+func (c *Client) addHandler(filter string, fn func(envproto.Message)) uint64 {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if i := slices.IndexFunc(c.handlers, func(h handler) bool { return h.filter == filter }); i >= 0 {
+	c.nextToken++
+	c.handlers = append(c.handlers, handler{token: c.nextToken, filter: filter, fn: fn})
+	return c.nextToken
+}
+
+// removeHandler removes the handler addHandler returned token for, and only
+// that one, even when other handlers share its filter.
+func (c *Client) removeHandler(token uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if i := slices.IndexFunc(c.handlers, func(h handler) bool { return h.token == token }); i >= 0 {
 		c.handlers = slices.Delete(c.handlers, i, i+1)
 	}
 }
