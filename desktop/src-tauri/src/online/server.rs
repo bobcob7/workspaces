@@ -646,7 +646,8 @@ async fn report_file(State(online): State<Arc<Online>>, Path(file): Path<String>
     if !is_report_name(&file) {
         return error(StatusCode::NOT_FOUND, "not_found", "no such report");
     }
-    match std::fs::read(online.ctx.reports_dir.join(&file)) {
+    // `write_html` stores reports under `reviews/`.
+    match std::fs::read(online.ctx.reports_dir.join("reviews").join(&file)) {
         Ok(bytes) => ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], bytes).into_response(),
         Err(_) => error(StatusCode::NOT_FOUND, "not_found", "no such report"),
     }
@@ -1129,6 +1130,39 @@ mod tests {
                 .unwrap();
             assert_eq!(response.status(), 404, "{name}");
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_written_report_is_served_back() {
+        use crate::reviews::report::{write_html, Origin};
+        use std::os::unix::fs::PermissionsExt;
+        let test = Test::start().await;
+        let cookie = test.login().await;
+        let bin = tempfile::tempdir().unwrap();
+        let ws = bin.path().join("ws");
+        std::fs::write(&ws, "#!/bin/sh\necho '<p>the report</p>'\n").unwrap();
+        std::fs::set_permissions(&ws, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_support::wait_until_executable(&ws);
+        let runner = crate::runner::Runner::new(bin.path().display().to_string());
+        let reports_dir = test._dir.path().join("data").join("reports");
+        let path = write_html(
+            &runner,
+            &reports_dir,
+            "github.com/o/r",
+            "abc123",
+            Origin::LOCAL,
+        )
+        .await
+        .unwrap();
+        let name = path.file_name().unwrap().to_str().unwrap();
+        let response = test
+            .get(&format!("/api/reports/{name}"))
+            .header("Cookie", &cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        assert_eq!(response.text().await.unwrap().trim(), "<p>the report</p>");
     }
 
     #[tokio::test(flavor = "multi_thread")]
