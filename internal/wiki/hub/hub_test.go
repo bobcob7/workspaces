@@ -374,6 +374,8 @@ func TestHub_RepoScopeForPeople(t *testing.T) {
 		var forbidden *wiki.ForbiddenError
 		require.ErrorAs(t, err, &forbidden)
 		assert.Equal(t, "not_in_workspace", forbidden.Reason)
+		require.ErrorAs(t, h.access(repoScope("a")), &forbidden)
+		assert.Equal(t, "not_in_workspace", forbidden.Reason)
 	})
 	t.Run("two workspaces with the same repo id read their own checkouts", func(t *testing.T) {
 		t.Parallel()
