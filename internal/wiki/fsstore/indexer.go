@@ -163,7 +163,9 @@ func (s *Store) Search(ctx context.Context, q search.Node, opts search.Options) 
 	if err != nil {
 		return nil, err
 	}
-	opts.Graph = newLinkFacts(liveDocs(ix), s.resolvedEdges(ix))
+	if opts.Graph == nil {
+		opts.Graph = newLinkFacts(liveDocs(ix), s.resolvedEdges(ix))
+	}
 	opts.Body = bodyLookup(pages)
 	result := ix.Search(q, opts)
 	result.Warnings = append(warnings, result.Warnings...)

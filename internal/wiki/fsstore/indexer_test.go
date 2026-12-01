@@ -114,6 +114,18 @@ func TestStore_Search(t *testing.T) {
 		putNew(t, store, "b", "plain")
 		assert.Equal(t, []string{"a"}, searchPaths(t, store, "is:broken"))
 	})
+	t.Run("keeps the link facts the caller supplies", func(t *testing.T) {
+		store := newTestStore(t, Options{})
+		a := putNew(t, store, "a", "plain")
+		putNew(t, store, "b", "see [[a]]")
+		node, err := search.Parse("is:orphan")
+		require.NoError(t, err)
+		facts := linkFacts{orphans: map[string]bool{a.ID: true}}
+		result, err := store.Search(t.Context(), node, search.Options{Graph: facts})
+		require.NoError(t, err)
+		require.Len(t, result.Hits, 1)
+		assert.Equal(t, "a", result.Hits[0].Summary.Path)
+	})
 	t.Run("returns the scan warnings", func(t *testing.T) {
 		store := newTestStore(t, Options{})
 		putNew(t, store, "a", "one")
