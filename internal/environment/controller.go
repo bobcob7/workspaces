@@ -115,8 +115,9 @@ type Controller struct {
 	apiAddr        string
 	apiEndpoint    string
 	apiServer      *http.Server
-	// apiPosts holds one slot per POST the artifact API runs (ADR 0087).
-	apiPosts      chan struct{}
+	// apiTransfers holds one slot per POST and content GET the artifact API
+	// runs, the requests that hold a revision in memory (ADR 0087).
+	apiTransfers  chan struct{}
 	unsubscribe   []func()
 	cancel        context.CancelFunc // ends the context the handlers run on
 	startWarnings []string
@@ -163,7 +164,7 @@ func NewController(log *slog.Logger, store *Store, b broker, settings Settings, 
 		presence:           map[string]heard{},
 		calls:              map[string]*pendingCall{},
 		updates:            map[string]pendingUpdate{},
-		apiPosts:           make(chan struct{}, apiMaxInFlight),
+		apiTransfers:       make(chan struct{}, apiMaxInFlight),
 		terminals:          map[termKey]*Terminal{},
 		newTicker:          realTicker,
 		newSweepTicker:     realTicker,

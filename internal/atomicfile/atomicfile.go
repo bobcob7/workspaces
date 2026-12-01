@@ -1,6 +1,17 @@
 // Package atomicfile replaces files so a crash leaves the old or the new
 // content, never an empty or partial file: the data is synced before the
 // rename and the parent directory after it.
+//
+// The temp file is named ".<base>.tmp-<random>", made in the target's
+// directory (or the tmpDir given to WriteIn). Earlier writers used fixed names
+// such as "<name>.tmp"; a name that carries a random part lets concurrent
+// writers of one path not share a temp file. A crash can leave a stray
+// ".<base>.tmp-*" file, which is debris that no reader looks at.
+//
+// The final directory sync is best effort by design: by then the rename has
+// taken effect, so reporting its failure would make a caller roll back or
+// retry a write that is already visible, and not every platform or
+// filesystem can sync a directory.
 package atomicfile
 
 import (
@@ -56,7 +67,7 @@ func WriteOps(tmpDir, path string, data []byte, perm fs.FileMode, ops Ops) error
 		_ = os.Remove(tmp.Name()) // the rename failed; the temp file is only debris.
 		return fmt.Errorf("replacing %s: %w", path, err)
 	}
-	_ = ops.SyncDir(filepath.Dir(path))
+	_ = ops.SyncDir(filepath.Dir(path)) // best effort on purpose: see the package doc.
 	return nil
 }
 
