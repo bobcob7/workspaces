@@ -249,21 +249,36 @@ mod tests {
     #[tokio::test]
     async fn launch_detaches_the_daemon_into_its_own_session() {
         let out = tempfile::tempdir().unwrap();
-        let sid_file = out.path().join("sid");
-        let script = format!("ps -o sid= -p $$ > '{}'", sid_file.display());
+        let pid_file = out.path().join("pid");
+        // The script stays alive so the test can ask the kernel for its
+        // session id: `ps` keywords for it differ between Linux and macOS.
+        let script = format!(
+            "echo $$ > '{0}.tmp' && mv '{0}.tmp' '{0}'\nexec sleep 60",
+            pid_file.display()
+        );
         let dir = fake_ws(&script);
         let runner = Runner::new(path_with(&dir));
+        let launched = tokio::spawn(async move { launch(&runner, Host::Online).await });
 
-        launch(&runner, Host::Online).await.unwrap();
-
-        let child_sid: i32 = std::fs::read_to_string(&sid_file)
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
+        let mut pid = None;
+        for _ in 0..200 {
+            if let Ok(text) = std::fs::read_to_string(&pid_file) {
+                pid = text.trim().parse::<i32>().ok();
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let pid = pid.expect("the daemon never started");
+        // SAFETY: `getsid` only reads the session id of `pid`.
+        let daemon_sid = unsafe { libc::getsid(pid) };
         // SAFETY: `getsid(0)` only reads the calling process's session id.
         let own_sid = unsafe { libc::getsid(0) };
-        assert_ne!(child_sid, own_sid);
+        // SAFETY: `kill` only signals `pid`, the fake daemon started above.
+        unsafe { libc::kill(pid, libc::SIGKILL) };
+        launched.await.unwrap().unwrap();
+
+        assert_eq!(daemon_sid, pid, "the daemon leads its own session");
+        assert_ne!(daemon_sid, own_sid, "the daemon left the caller's session");
     }
 
     /// Supervises the fake `ws` running `script` through `run_once`, and

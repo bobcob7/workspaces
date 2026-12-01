@@ -4,12 +4,12 @@ use super::auth::{self, Credentials, RateLimiter, Sessions};
 use super::config::Config;
 use super::dispatch::{dispatch, ChannelSink, Ctx, DispatchError};
 use super::push::{self, Pusher, Subscriptions, VapidKeys};
-use super::wire::{ClientMsg, PushPayload, ServerMsg};
+use super::wire::{ClientMsg, FrameClass, PushPayload, ServerMsg};
 use crate::commands::{self, AppState};
 use crate::daemon_host;
 use crate::loops;
 use crate::model::Entry;
-use crate::pty::Terminals;
+use crate::pty::{TermEvent, Terminals};
 use crate::reviews::checker::{Checker, Deps};
 use crate::reviews::report;
 use crate::reviews::store::{self, Store};
@@ -26,13 +26,15 @@ use axum::routing::{any, get, post};
 use axum::Router;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::net::TcpListener;
-use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
+use tokio::sync::mpsc::{self, error::TrySendError, Receiver, Sender};
+use tokio::sync::Notify;
 use tokio::time::Instant;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -72,6 +74,7 @@ impl Hub {
         self.conns().get(id).cloned()
     }
 
+    /// Sends `msg` to every socket. One that can't take it closes itself.
     fn broadcast(&self, msg: &ServerMsg) {
         for conn in self.conns().values() {
             conn.send(msg.clone());
@@ -83,20 +86,46 @@ impl Hub {
     }
 }
 
+/// Frames a socket may have queued. Terminal output is dropped (with a
+/// marker) once only the eighth of the queue kept for control frames is
+/// left; a control frame that finds the queue full closes the connection.
+const OUTGOING_FRAMES: usize = 256;
+
+/// The marker a terminal gets in place of the output dropped for a slow client.
+const DROPPED_MARKER: &str = "\r\n[output dropped: the connection is too slow]\r\n";
+
 /// One WebSocket: its outgoing frames and the terminals opened through it.
 pub struct Conn {
     id: String,
-    tx: UnboundedSender<ServerMsg>,
+    tx: Sender<ServerMsg>,
+    /// Queue slots only control frames (exit, events, results) may take, so
+    /// a flood of output can't crowd them out.
+    reserve: usize,
+    /// Channels that lost output and are owed a marker.
+    dropped: Mutex<HashSet<u64>>,
     terminals: Mutex<Vec<u32>>,
+    /// Set when a control frame found the queue full even with the reserve.
+    /// The connection is then closed so the client reconnects, rather than
+    /// carry on after missing a frame.
+    overflow: AtomicBool,
+    closing: Notify,
 }
 
 impl Conn {
-    fn new(id: String, tx: UnboundedSender<ServerMsg>) -> Self {
+    fn new(id: String, tx: Sender<ServerMsg>) -> Self {
         Self {
             id,
+            reserve: (tx.max_capacity() / 8).max(1),
             tx,
+            dropped: Mutex::new(HashSet::new()),
             terminals: Mutex::new(Vec::new()),
+            overflow: AtomicBool::new(false),
+            closing: Notify::new(),
         }
+    }
+
+    fn is_overflowed(&self) -> bool {
+        self.overflow.load(Ordering::SeqCst)
     }
 
     fn take_terminals(&self) -> Vec<u32> {
@@ -106,11 +135,65 @@ impl Conn {
             .unwrap_or_else(PoisonError::into_inner);
         std::mem::take(&mut *terminals)
     }
+
+    fn dropped(&self) -> std::sync::MutexGuard<'_, HashSet<u64>> {
+        self.dropped.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Queues terminal output without waiting. A full queue drops it and
+    /// owes the channel a marker; false only when the socket is gone.
+    fn send_output(&self, id: u64, msg: ServerMsg) -> bool {
+        if self.tx.capacity() <= self.reserve {
+            self.dropped().insert(id);
+            return !self.tx.is_closed();
+        }
+        if self.dropped().contains(&id) {
+            let marker = ServerMsg::Channel {
+                id,
+                payload: serde_json::to_value(TermEvent::Data {
+                    data: DROPPED_MARKER.to_string(),
+                })
+                .unwrap_or(Value::Null),
+            };
+            if self.tx.try_send(marker).is_ok() {
+                self.dropped().remove(&id);
+            }
+        }
+        match self.tx.try_send(msg) {
+            Ok(()) => true,
+            Err(TrySendError::Full(_)) => {
+                self.dropped().insert(id);
+                true
+            }
+            Err(TrySendError::Closed(_)) => false,
+        }
+    }
+
+    /// Queues a frame that must arrive, using the reserve. When even that
+    /// is full the frame is lost, so the connection is closed (the client
+    /// reconnects) and false is returned.
+    fn send_control(&self, msg: ServerMsg) -> bool {
+        if self.is_overflowed() {
+            return false;
+        }
+        match self.tx.try_send(msg) {
+            Ok(()) => true,
+            Err(TrySendError::Closed(_)) => false,
+            Err(TrySendError::Full(_)) => {
+                self.overflow.store(true, Ordering::SeqCst);
+                self.closing.notify_one();
+                false
+            }
+        }
+    }
 }
 
 impl ChannelSink for Conn {
     fn send(&self, msg: ServerMsg) -> bool {
-        self.tx.send(msg).is_ok()
+        match msg.class() {
+            FrameClass::Output(id) => self.send_output(id, msg),
+            FrameClass::Control => self.send_control(msg),
+        }
     }
 
     fn terminal_opened(&self, id: u32) {
@@ -528,7 +611,7 @@ async fn ws_upgrade(State(online): State<Arc<Online>>, ws: WebSocketUpgrade) -> 
 
 /// Runs one socket: hello, frames both ways, and cleanup when it ends.
 async fn serve_socket(online: Arc<Online>, mut socket: WebSocket) {
-    let (tx, mut outgoing) = mpsc::unbounded_channel();
+    let (tx, mut outgoing) = mpsc::channel(OUTGOING_FRAMES);
     let conn = Arc::new(Conn::new(random_hex(), tx));
     online.hub.insert(Arc::clone(&conn));
     let hello = ServerMsg::Hello {
@@ -548,13 +631,14 @@ enum Step {
     Frame(Option<Result<Message, axum::Error>>),
     Ping,
     Silent,
+    Overflow,
 }
 
 async fn pump(
     online: &Online,
     conn: &Arc<Conn>,
     socket: &mut WebSocket,
-    outgoing: &mut UnboundedReceiver<ServerMsg>,
+    outgoing: &mut Receiver<ServerMsg>,
 ) {
     let mut ping = tokio::time::interval(PING_INTERVAL);
     let mut last_seen = Instant::now();
@@ -562,6 +646,7 @@ async fn pump(
         let step = tokio::select! {
             Some(msg) = outgoing.recv() => Step::Outgoing(msg),
             frame = socket.recv() => Step::Frame(frame),
+            _ = conn.closing.notified() => Step::Overflow,
             _ = ping.tick() => Step::Ping,
             _ = tokio::time::sleep_until(last_seen + SILENT_LIMIT) => Step::Silent,
         };
@@ -580,7 +665,7 @@ async fn pump(
                     return;
                 }
             }
-            Step::Silent | Step::Frame(None) | Step::Frame(Some(Err(_))) => return,
+            Step::Silent | Step::Overflow | Step::Frame(None) | Step::Frame(Some(Err(_))) => return,
             Step::Frame(Some(Ok(Message::Close(_)))) => return,
             Step::Frame(Some(Ok(Message::Text(text)))) => {
                 last_seen = Instant::now();
@@ -646,7 +731,7 @@ async fn report_file(State(online): State<Arc<Online>>, Path(file): Path<String>
     if !is_report_name(&file) {
         return error(StatusCode::NOT_FOUND, "not_found", "no such report");
     }
-    match std::fs::read(online.ctx.reports_dir.join(&file)) {
+    match std::fs::read(report::report_dir(&online.ctx.reports_dir).join(&file)) {
         Ok(bytes) => ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], bytes).into_response(),
         Err(_) => error(StatusCode::NOT_FOUND, "not_found", "no such report"),
     }
@@ -781,6 +866,10 @@ mod tests {
         async fn start() -> Self {
             let dir = tempfile::tempdir().unwrap();
             let online = build(test_config(dir.path())).unwrap();
+            Self::start_with(online, dir).await
+        }
+
+        async fn start_with(online: Arc<Online>, dir: TempDir) -> Self {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = listener.local_addr().unwrap();
             let app = router(online).into_make_service_with_connect_info::<SocketAddr>();
@@ -1116,6 +1205,209 @@ mod tests {
         assert_eq!(response.status(), 401);
     }
 
+    /// A client of `/api/ws` that sends invokes and reads frames.
+    struct WsClient {
+        socket: tokio_tungstenite::WebSocketStream<
+            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+        >,
+        /// The connection id the server's hello gave.
+        connection: String,
+    }
+
+    impl WsClient {
+        async fn connect(test: &Test, cookie: &str) -> Self {
+            use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+            let mut request = test
+                .base
+                .replace("http", "ws")
+                .into_client_request()
+                .unwrap();
+            *request.uri_mut() = format!("{}/api/ws", test.base.replace("http", "ws"))
+                .parse()
+                .unwrap();
+            request
+                .headers_mut()
+                .insert("Cookie", cookie.parse().unwrap());
+            request
+                .headers_mut()
+                .insert("Origin", test.base.parse().unwrap());
+            let (socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+            let mut client = Self {
+                socket,
+                connection: String::new(),
+            };
+            let hello = client.next_frame(Duration::from_secs(5)).await;
+            let hello = hello.expect("hello");
+            assert_eq!(hello["type"], "hello");
+            client.connection = hello["connection"].as_str().unwrap().to_string();
+            client
+        }
+
+        async fn invoke(&mut self, id: u64, command: &str, args: Value) {
+            use futures_util::SinkExt;
+            let frame = json!({"type": "invoke", "id": id, "command": command, "args": args});
+            self.socket
+                .send(tokio_tungstenite::tungstenite::Message::text(
+                    frame.to_string(),
+                ))
+                .await
+                .unwrap();
+        }
+
+        /// Whether the server ends the socket within `wait`.
+        async fn closed_within(&mut self, wait: Duration) -> bool {
+            use futures_util::StreamExt;
+            let deadline = tokio::time::Instant::now() + wait;
+            loop {
+                match tokio::time::timeout_at(deadline, self.socket.next()).await {
+                    Err(_) => return false,
+                    Ok(None | Some(Err(_))) => return true,
+                    Ok(Some(Ok(tokio_tungstenite::tungstenite::Message::Close(_)))) => return true,
+                    Ok(Some(Ok(_))) => {}
+                }
+            }
+        }
+
+        /// The next text frame within `wait`, or None.
+        async fn next_frame(&mut self, wait: Duration) -> Option<Value> {
+            use futures_util::StreamExt;
+            let deadline = tokio::time::Instant::now() + wait;
+            loop {
+                let message = tokio::time::timeout_at(deadline, self.socket.next())
+                    .await
+                    .ok()??
+                    .ok()?;
+                if let tokio_tungstenite::tungstenite::Message::Text(text) = message {
+                    return serde_json::from_str(text.as_str()).ok();
+                }
+            }
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pump_closes_the_socket_when_a_control_frame_overflowed() {
+        let dir = tempfile::tempdir().unwrap();
+        let online = build(test_config(dir.path())).unwrap();
+        let test = Test::start_with(Arc::clone(&online), dir).await;
+        let cookie = test.login().await;
+        let mut client = WsClient::connect(&test, &cookie).await;
+        let conn = online
+            .hub
+            .conns()
+            .get(&client.connection)
+            .cloned()
+            .expect("the hub knows the connection");
+        assert!(
+            !client.closed_within(Duration::from_millis(300)).await,
+            "the socket closed by itself"
+        );
+        conn.overflow.store(true, Ordering::SeqCst);
+        conn.closing.notify_one();
+        assert!(
+            client.closed_within(Duration::from_secs(5)).await,
+            "pump ignored the overflow flag"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stuck_terminal_does_not_park_the_socket_for_other_terminals() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let bin = tempfile::tempdir().unwrap();
+        let ws = bin.path().join("ws");
+        std::fs::write(
+            &ws,
+            "#!/bin/sh\n[ \"$1\" = probe ] && exit 0\n[ \"$3\" = stuck ] && { stty raw -echo; touch \"$(dirname \"$0\")/ready\"; sleep 30; }\nexec cat\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&ws, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_support::wait_until_executable(&ws);
+        let mut online = build(test_config(dir.path())).unwrap();
+        Arc::get_mut(&mut online).unwrap().ctx.state.runner =
+            crate::runner::Runner::new(format!("{}:/bin:/usr/bin", bin.path().display()));
+        let test = Test::start_with(online, dir).await;
+        let cookie = test.login().await;
+        let mut client = WsClient::connect(&test, &cookie).await;
+        let open = |name: &str, channel: u64| {
+            json!({
+                "spec": {"kind": "shell", "name": name, "specs": []},
+                "cols": 80, "rows": 24, "onEvent": {"__channel": channel},
+            })
+        };
+        client.invoke(1, "terminal_open", open("stuck", 10)).await;
+        client.invoke(2, "terminal_open", open("live", 11)).await;
+        let mut ids = HashMap::new();
+        for _ in 0..2 {
+            let frame = loop {
+                let frame = client
+                    .next_frame(Duration::from_secs(10))
+                    .await
+                    .expect("open result");
+                if frame["type"] == "result" {
+                    break frame;
+                }
+            };
+            ids.insert(
+                frame["id"].as_u64().unwrap(),
+                frame["value"].as_u64().unwrap(),
+            );
+        }
+        let (a, b) = (ids[&1], ids[&2]);
+        // Flood only once terminal a's program has stopped reading.
+        let ready = bin.path().join("ready");
+        for _ in 0..200 {
+            if ready.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(ready.exists(), "terminal a never started");
+        // Whole lines: a canonical tty discards an over-long unterminated line.
+        let chunk = "xxxxxxx\n".repeat(8 * 1024);
+        // A parked socket stops reading, so the client's own sends stall.
+        let flood = async {
+            for n in 0..200u64 {
+                client
+                    .invoke(100 + n, "terminal_write", json!({"id": a, "data": chunk}))
+                    .await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), flood)
+            .await
+            .expect("terminal a's full input queue parked the socket");
+        client
+            .invoke(
+                1000,
+                "terminal_write",
+                json!({"id": b, "data": "hello-b\n"}),
+            )
+            .await;
+        client
+            .invoke(
+                1001,
+                "terminal_resize",
+                json!({"id": b, "cols": 90, "rows": 30}),
+            )
+            .await;
+        let mut answered = false;
+        let mut output = false;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while !(answered && output) {
+            let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+            let Some(frame) = client.next_frame(left).await else {
+                break;
+            };
+            answered |= frame["type"] == "result" && frame["id"] == 1001;
+            output |= frame["type"] == "channel"
+                && frame["id"] == 11
+                && frame["payload"]["data"]
+                    .as_str()
+                    .is_some_and(|d| d.contains("hello-b"));
+        }
+        assert!(answered, "an invoke for terminal b was never answered");
+        assert!(output, "terminal b's output never arrived");
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn report_names_are_checked() {
         let test = Test::start().await;
@@ -1132,10 +1424,196 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn a_written_report_is_served_back() {
+        use crate::reviews::report::{write_html, Origin};
+        use std::os::unix::fs::PermissionsExt;
+        let test = Test::start().await;
+        let cookie = test.login().await;
+        let bin = tempfile::tempdir().unwrap();
+        let ws = bin.path().join("ws");
+        std::fs::write(&ws, "#!/bin/sh\necho '<p>the report</p>'\n").unwrap();
+        std::fs::set_permissions(&ws, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_support::wait_until_executable(&ws);
+        let runner = crate::runner::Runner::new(bin.path().display().to_string());
+        let reports_dir = test._dir.path().join("data").join("reports");
+        let path = write_html(
+            &runner,
+            &reports_dir,
+            "github.com/o/r",
+            "abc123",
+            Origin::LOCAL,
+        )
+        .await
+        .unwrap();
+        let name = path.file_name().unwrap().to_str().unwrap();
+        let response = test
+            .get(&format!("/api/reports/{name}"))
+            .header("Cookie", &cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        assert_eq!(response.text().await.unwrap().trim(), "<p>the report</p>");
+    }
+
+    fn terminal_frame(id: u64, event: &str) -> ServerMsg {
+        ServerMsg::Channel {
+            id,
+            payload: json!({"event": event, "data": "x".repeat(8192)}),
+        }
+    }
+
+    #[test]
+    fn terminal_output_to_a_client_that_never_reads_leaves_the_reserve_free() {
+        let (tx, mut rx) = mpsc::channel(OUTGOING_FRAMES);
+        let conn = Conn::new("slow".into(), tx);
+        for _ in 0..10_000 {
+            assert!(conn.send(terminal_frame(7, "data")), "socket is still open");
+        }
+        assert_eq!(
+            conn.tx.capacity(),
+            conn.reserve,
+            "output must stop at the reserve, not fill the queue"
+        );
+        // Every reserved slot is still there for a control frame.
+        for n in 0..conn.reserve as u64 {
+            assert!(conn.send(terminal_frame(n, "exit")), "reserve slot {n}");
+        }
+        assert!(!conn.is_overflowed());
+        let mut queued = 0;
+        while rx.try_recv().is_ok() {
+            queued += 1;
+        }
+        assert_eq!(queued, OUTGOING_FRAMES);
+    }
+
+    #[test]
+    fn the_exit_frame_still_arrives_after_output_was_dropped() {
+        let (tx, mut rx) = mpsc::channel(OUTGOING_FRAMES);
+        let conn = Conn::new("slow".into(), tx);
+        for _ in 0..1_000 {
+            conn.send(terminal_frame(7, "data"));
+        }
+        assert!(conn.send(terminal_frame(7, "exit")));
+        let mut last = None;
+        while let Ok(frame) = rx.try_recv() {
+            last = Some(frame);
+        }
+        assert!(matches!(
+            last,
+            Some(ServerMsg::Channel { payload, .. }) if payload["event"] == "exit"
+        ));
+    }
+
+    #[test]
+    fn control_frames_to_a_stalled_client_are_never_dropped_silently() {
+        let (tx, mut rx) = mpsc::channel(OUTGOING_FRAMES);
+        let conn = Conn::new("slow".into(), tx);
+        for _ in 0..1_000 {
+            conn.send(terminal_frame(7, "data"));
+        }
+        let mut accepted = 0;
+        for n in 0..(OUTGOING_FRAMES as u64) {
+            let exit = conn.send(terminal_frame(n, "exit"));
+            let event = conn.send(ServerMsg::Event {
+                event: "notify".into(),
+                payload: json!({}),
+            });
+            let result = conn.send(ServerMsg::Result {
+                id: n,
+                ok: true,
+                value: None,
+                error: None,
+            });
+            accepted += [exit, event, result].iter().filter(|sent| **sent).count();
+        }
+        let mut delivered = 0;
+        while let Ok(frame) = rx.try_recv() {
+            if !matches!(&frame, ServerMsg::Channel { payload, .. } if payload["event"] == "data") {
+                delivered += 1;
+            }
+        }
+        assert_eq!(
+            delivered, accepted,
+            "{accepted} control frames were reported sent, {delivered} arrived"
+        );
+        assert!(
+            conn.is_overflowed(),
+            "a full reserve must close the connection"
+        );
+        assert!(!conn.send(terminal_frame(7, "exit")));
+    }
+
+    #[test]
+    fn dropped_markers_are_kept_per_channel_and_addressed_to_it() {
+        let (tx, mut rx) = mpsc::channel(OUTGOING_FRAMES);
+        let conn = Conn::new("slow".into(), tx);
+        for _ in 0..1_000 {
+            conn.send(terminal_frame(7, "data"));
+            conn.send(terminal_frame(8, "data"));
+        }
+        while rx.try_recv().is_ok() {}
+        assert!(conn.send(terminal_frame(8, "data")));
+        let marker = rx.try_recv().expect("a marker for channel 8");
+        assert!(
+            matches!(&marker, ServerMsg::Channel { id: 8, payload }
+                if payload["data"].as_str().is_some_and(|d| d.contains("output dropped"))),
+            "{marker:?}"
+        );
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(ServerMsg::Channel { id: 8, .. })
+        ));
+        assert!(rx.try_recv().is_err(), "channel 7 is still owed its marker");
+        assert!(conn.send(terminal_frame(7, "data")));
+        let marker = rx.try_recv().expect("a marker for channel 7");
+        assert!(
+            matches!(&marker, ServerMsg::Channel { id: 7, payload }
+                if payload["data"].as_str().is_some_and(|d| d.contains("output dropped"))),
+            "{marker:?}"
+        );
+        assert!(conn.send(terminal_frame(9, "data")));
+        assert!(
+            matches!(rx.try_recv(), Ok(ServerMsg::Channel { id: 7, .. })),
+            "channel 7's output follows its marker"
+        );
+        let next = rx.try_recv().expect("channel 9's output");
+        assert!(
+            matches!(&next, ServerMsg::Channel { id: 9, payload } if payload["data"] != DROPPED_MARKER),
+            "channel 9 lost nothing, so it gets no marker: {next:?}"
+        );
+    }
+
+    #[test]
+    fn dropped_output_is_followed_by_a_marker_once_there_is_room() {
+        let (tx, mut rx) = mpsc::channel(OUTGOING_FRAMES);
+        let conn = Conn::new("slow".into(), tx);
+        for _ in 0..1_000 {
+            conn.send(terminal_frame(7, "data"));
+        }
+        while rx.try_recv().is_ok() {}
+        assert!(conn.send(terminal_frame(7, "data")));
+        let marker = rx.try_recv().expect("marker queued first");
+        let text = format!("{marker:?}");
+        assert!(text.contains("output dropped"), "{text}");
+        assert!(rx.try_recv().is_ok(), "the new output follows the marker");
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn sending_to_a_closed_socket_reports_it() {
+        let (tx, rx) = mpsc::channel(OUTGOING_FRAMES);
+        let conn = Conn::new("gone".into(), tx);
+        drop(rx);
+        assert!(!conn.send(terminal_frame(7, "data")));
+        assert!(!conn.send(terminal_frame(7, "exit")));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn handle_invoke_returns_result_frames() {
         let dir = tempfile::tempdir().unwrap();
         let online = build(test_config(dir.path())).unwrap();
-        let (tx, _rx) = mpsc::unbounded_channel();
+        let (tx, _rx) = mpsc::channel(OUTGOING_FRAMES);
         let conn = Arc::new(Conn::new("test".into(), tx));
         let ok = handle_invoke(&online, &conn, 1, "open_defaults".into(), Value::Null).await;
         assert!(matches!(

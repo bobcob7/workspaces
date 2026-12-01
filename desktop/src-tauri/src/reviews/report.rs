@@ -364,8 +364,14 @@ pub fn html_file_name(repo: &str, git_ref: &str) -> String {
     format!("review-{name}-{sha}.html")
 }
 
-/// Writes `ws review report --format html` into `dir/reviews/` and returns
-/// the file's path.
+/// Where review reports live under a reports directory. `write_html` writes
+/// here and the online server reads from here.
+pub fn report_dir(reports_dir: &Path) -> PathBuf {
+    reports_dir.join("reviews")
+}
+
+/// Writes `ws review report --format html` into `report_dir(dir)` and
+/// returns the file's path.
 pub async fn write_html(
     runner: &Runner,
     dir: &Path,
@@ -377,7 +383,7 @@ pub async fn write_html(
     if !outcome.success {
         return Err(crate::runner::ws_error(&outcome.stderr));
     }
-    let dir = dir.join("reviews");
+    let dir = report_dir(dir);
     let path = dir.join(html_file_name(repo, git_ref));
     let write =
         |err: std::io::Error| AppError::new("internal", format!("writing the report: {err}"));

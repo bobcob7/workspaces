@@ -262,7 +262,10 @@ async fn show(runner: &Runner, id: &str) -> CmdResult<Artifact> {
     Ok(result.artifact)
 }
 
-/// One revision's bytes, base64 encoded (the latest by default).
+/// One revision's bytes, base64 encoded. The revision is `rev` if given,
+/// else the `/r<n>` suffix of `id`, else the latest; an explicit `rev` wins
+/// over a suffix. A suffix other than `/r1` to `/r999` makes the id invalid
+/// (`bad_args`), and a revision the artifact lacks is `artifact_unknown`.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn artifact_read(
     state: State<'_, AppState>,
@@ -274,21 +277,33 @@ pub async fn artifact_read(
 
 async fn read(runner: &Runner, id: &str, rev: Option<u32>) -> CmdResult<ArtifactContent> {
     check_id(id)?;
-    let mut args = strings(&["artifact", "cat"]);
-    args.extend(flag("--rev", rev.map(|n| n.to_string()).as_deref()));
-    args.extend(strings(&["--", id]));
+    // Show first and fix the revision, so the bytes and their label cannot
+    // disagree when a revision is added between the two calls.
+    let artifact = show(runner, id).await?;
+    let (bare, id_rev) = split_revision(id);
+    let target = rev.or(id_rev).unwrap_or(artifact.summary.latest);
+    let content_type = content_type_of(&artifact, target)?;
+    let mut args = strings(&["artifact", "cat", "--rev", &target.to_string()]);
+    args.extend(strings(&["--", bare]));
     let outcome = runner.run("ws", &args).await?;
     if !outcome.success {
         return Err(ws_error(&outcome.stderr));
     }
-    let artifact = show(runner, id).await?;
-    let target = rev.unwrap_or(artifact.summary.latest);
     Ok(ArtifactContent {
         rev: target,
-        content_type: content_type_of(&artifact, target)?,
+        content_type,
         size: outcome.stdout.len() as u64,
         data_base64: Base64::encode_string(&outcome.stdout),
     })
+}
+
+/// An id without its `/r<n>` suffix, and that revision. The id is already
+/// validated.
+fn split_revision(id: &str) -> (&str, Option<u32>) {
+    match id.split_once("/r") {
+        Some((bare, digits)) => (bare, digits.parse().ok()),
+        None => (id, None),
+    }
 }
 
 fn content_type_of(artifact: &Artifact, rev: u32) -> CmdResult<String> {
@@ -761,6 +776,106 @@ mod tests {
                 .collect::<Vec<_>>(),
             strings(&["artifact", "cat", "--rev", "1", "--", "art-1a2b3c4d"])
         );
+    }
+
+    /// An `artifact show` answer whose revisions are r1.. with these content
+    /// types, the last one being the latest.
+    fn show_json(content_types: &[&str]) -> String {
+        let revisions: Vec<String> = content_types
+            .iter()
+            .enumerate()
+            .map(|(i, content_type)| {
+                format!(
+                    r#"{{"rev":{},"content_type":"{content_type}","size":2,"sha256":"abc","created_at":"2026-11-23T18:00:00Z","created_by":{ACTOR},"note":null}}"#,
+                    i + 1
+                )
+            })
+            .collect();
+        ARTIFACT
+            .replace(
+                r#""latest":1"#,
+                &format!(r#""latest":{}"#, content_types.len()),
+            )
+            .replace(
+                &ARTIFACT
+                    [ARTIFACT.find(r#""revisions":["#).unwrap()..ARTIFACT.find("]},").unwrap() + 1],
+                &format!(r#""revisions":[{}]"#, revisions.join(",")),
+            )
+    }
+
+    #[tokio::test]
+    async fn read_of_a_revision_id_without_rev_returns_that_revision() {
+        let shown = show_json(&["text/plain", "image/png"]);
+        let body = format!(
+            "case \"$2\" in cat) printf \"bytes-of-$4\"; cp \"$(dirname \"$0\")/args\" \"$(dirname \"$0\")/cat_args\" ;; show) echo '{shown}' ;; esac"
+        );
+        let (dir, runner) = fake_ws(&body);
+        let content = read(&runner, "art-1a2b3c4d/r1", None).await.unwrap();
+        assert_eq!(content.rev, 1);
+        assert_eq!(content.content_type, "text/plain");
+        assert_eq!(content.data_base64, Base64::encode_string(b"bytes-of-1"));
+        assert_eq!(
+            read_file(&dir, "cat_args").lines().collect::<Vec<_>>(),
+            ["artifact", "cat", "--rev", "1", "--", "art-1a2b3c4d"]
+        );
+    }
+
+    /// A fake `ws` that shows two revisions and cats `bytes-of-<rev>`.
+    fn two_revisions() -> (tempfile::TempDir, Runner) {
+        let shown = show_json(&["text/plain", "image/png"]);
+        fake_ws(&format!(
+            "d=\"$(dirname \"$0\")\"\ncase \"$2\" in cat) touch \"$d/catted\"; printf \"bytes-of-$4\" ;; show) echo '{shown}' ;; esac"
+        ))
+    }
+
+    #[tokio::test]
+    async fn an_explicit_rev_wins_over_the_revision_in_the_id() {
+        let (_dir, runner) = two_revisions();
+        let content = read(&runner, "art-1a2b3c4d/r1", Some(2)).await.unwrap();
+        assert_eq!(content.rev, 2);
+        assert_eq!(content.content_type, "image/png");
+        assert_eq!(content.data_base64, Base64::encode_string(b"bytes-of-2"));
+    }
+
+    #[tokio::test]
+    async fn an_unparsable_revision_suffix_is_refused_before_running_ws() {
+        let (dir, runner) = two_revisions();
+        for id in [
+            "art-1a2b3c4d/rx",
+            "art-1a2b3c4d/r",
+            "art-1a2b3c4d/r99999999999",
+        ] {
+            let err = read(&runner, id, None).await.unwrap_err();
+            assert_eq!(err.code, "bad_args", "{id}");
+            let err = read(&runner, id, Some(1)).await.unwrap_err();
+            assert_eq!(err.code, "bad_args", "{id} with an explicit rev");
+        }
+        assert!(!dir.path().join("args").exists(), "ws ran");
+    }
+
+    #[tokio::test]
+    async fn a_revision_that_does_not_exist_is_unknown_and_reads_nothing() {
+        let (dir, runner) = two_revisions();
+        for (id, rev) in [("art-1a2b3c4d", Some(9)), ("art-1a2b3c4d/r9", None)] {
+            let err = read(&runner, id, rev).await.unwrap_err();
+            assert_eq!(err.code, "artifact_unknown", "{id}");
+            assert!(err.message.contains("no revision 9"), "{}", err.message);
+        }
+        assert!(!dir.path().join("catted").exists(), "bytes were read");
+    }
+
+    #[tokio::test]
+    async fn read_labels_the_bytes_with_the_revision_it_asked_for_when_one_is_added_meanwhile() {
+        let before = show_json(&["text/plain", "text/markdown"]);
+        let after = show_json(&["text/plain", "text/markdown", "image/png"]);
+        let body = format!(
+            "d=\"$(dirname \"$0\")\"\ncase \"$2\" in cat) touch \"$d/catted\"; printf \"bytes-of-$4\" ;; show) if [ -e \"$d/catted\" ]; then echo '{after}'; else echo '{before}'; fi ;; esac"
+        );
+        let (_dir, runner) = fake_ws(&body);
+        let content = read(&runner, "art-1a2b3c4d", None).await.unwrap();
+        assert_eq!(content.rev, 2);
+        assert_eq!(content.content_type, "text/markdown");
+        assert_eq!(content.data_base64, Base64::encode_string(b"bytes-of-2"));
     }
 
     #[tokio::test]

@@ -322,7 +322,9 @@ pub async fn dispatch(
         }
         "terminal_write" => {
             let (id, data) = args!(args, { id: u32, data: String });
-            result(commands::terminal_write(State::new(&ctx.state), id, data))
+            // Never waits: this runs on the socket's own task, which must
+            // keep serving the connection's other terminals.
+            result(ctx.state.terminals.try_write(id, &data))
         }
         "terminal_resize" => {
             let (id, cols, rows) = args!(args, { id: u32, cols: u16, rows: u16 });
@@ -1526,8 +1528,8 @@ esac"#,
             [
                 "artifact list --json --kind image --workspace w-1 --limit 1000",
                 "artifact show --json -- art-1a2b3c4d",
-                "artifact cat --rev 1 -- art-1a2b3c4d",
                 "artifact show --json -- art-1a2b3c4d",
+                "artifact cat --rev 1 -- art-1a2b3c4d",
                 "artifact add - --json --name a.txt --title T",
                 "artifact rm --json -- art-1a2b3c4d",
                 "artifact comment list --json -- art-1a2b3c4d",

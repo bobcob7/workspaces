@@ -1,7 +1,10 @@
 //! Pull request links for a background session. Claude Code reports only
 //! some PRs in `state.json`'s children, and drops one once it is merged or
 //! closed, so the transcript is scanned for PR URLs of any forge and every PR
-//! link seen is kept in `pr-links.json` beside `desktop.json`.
+//! link seen is kept in `pr-links.json` beside `desktop.json`. A session's
+//! links are kept while it appears in listings and forgotten once it has not
+//! appeared for 30 days (`RETAIN_SECS`); a file from before last-seen times
+//! starts each session's 30 days when it is loaded.
 
 use crate::jobs::{JobChild, JobState};
 use serde::{Deserialize, Serialize};
@@ -21,10 +24,48 @@ const CACHE_CAP: usize = 512;
 /// A transcript's scan, valid while its length and mtime are unchanged.
 type ScanCache = std::collections::HashMap<PathBuf, (u64, SystemTime, Vec<String>)>;
 
+/// Sessions not seen in a listing for this long are forgotten.
+const RETAIN_SECS: u64 = 30 * 24 * 60 * 60;
+/// How stale a session's last-seen time may get before a listing refreshes
+/// (and so rewrites) it.
+const TOUCH_SECS: u64 = 24 * 60 * 60;
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct StickyFile {
     #[serde(default)]
     sessions: BTreeMap<String, Vec<String>>,
+    /// When each session last appeared in a listing, in Unix seconds.
+    #[serde(default)]
+    seen: BTreeMap<String, u64>,
+}
+
+/// Seconds since the Unix epoch; a test substitutes its own.
+struct Clock(Box<dyn Fn() -> u64 + Send + Sync>);
+
+impl Clock {
+    fn system() -> Self {
+        Self(Box::new(|| {
+            SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .map_or(0, |elapsed| elapsed.as_secs())
+        }))
+    }
+
+    fn now(&self) -> u64 {
+        (self.0)()
+    }
+}
+
+impl Default for Clock {
+    fn default() -> Self {
+        Self::system()
+    }
+}
+
+impl std::fmt::Debug for Clock {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Clock")
+    }
 }
 
 /// The PR links seen per session. With no path they are kept in memory only.
@@ -32,6 +73,7 @@ struct StickyFile {
 pub struct PrLinks {
     path: Option<PathBuf>,
     data: Mutex<StickyFile>,
+    clock: Clock,
     pub(crate) scans: Mutex<ScanCache>,
     #[cfg(test)]
     pub(crate) scan_count: std::sync::atomic::AtomicUsize,
@@ -42,10 +84,20 @@ pub struct PrLinks {
 impl PrLinks {
     /// Loads the file at `path`; a missing or unreadable file starts empty.
     pub fn open(path: Option<PathBuf>) -> Self {
-        let data = path.as_deref().and_then(load).unwrap_or_default();
+        Self::open_with(path, Clock::system())
+    }
+
+    fn open_with(path: Option<PathBuf>, clock: Clock) -> Self {
+        let mut data = path.as_deref().and_then(load).unwrap_or_default();
+        // A file from before last-seen times starts every session's clock now.
+        let now = clock.now();
+        for session in data.sessions.keys() {
+            data.seen.entry(session.clone()).or_insert(now);
+        }
         Self {
             path,
             data: Mutex::new(data),
+            clock,
             ..Self::default()
         }
     }
@@ -121,28 +173,55 @@ impl PrLinks {
         scan_file(path)
     }
 
-    /// Adds `seen` to the links kept for `session`, saves when that changes
-    /// the file, and returns every link kept for the session.
+    /// Adds `seen` to the links kept for `session` and returns every link
+    /// kept for it. The file is saved only when a link is new or the
+    /// session's last-seen time is a day old, and that save forgets the
+    /// sessions no listing has shown for a month.
     fn remember(&self, session: &str, seen: Vec<String>) -> Vec<String> {
         let Ok(mut data) = self.data.lock() else {
             return seen;
         };
-        let known = data.sessions.get(session).cloned().unwrap_or_default();
-        let mut kept = known.clone();
+        let known = data.sessions.get(session);
+        let mut kept = known.cloned().unwrap_or_default();
+        let before = kept.len();
         for href in seen {
             if !kept.contains(&href) {
                 kept.push(href);
             }
         }
-        if kept == known {
+        let now = self.clock.now();
+        let stale = known.is_some()
+            && data
+                .seen
+                .get(session)
+                .is_none_or(|last| now.saturating_sub(*last) >= TOUCH_SECS);
+        if kept.len() == before && !stale {
             return kept;
         }
         data.sessions.insert(session.to_string(), kept.clone());
+        data.seen.insert(session.to_string(), now);
+        data.forget_unseen_since(now.saturating_sub(RETAIN_SECS));
         // A failed save only loses these links after a restart, so it is not an error.
         if let Some(path) = &self.path {
             write(path, &data).ok();
         }
         kept
+    }
+}
+
+impl StickyFile {
+    /// Drops the sessions last seen before `cutoff`.
+    fn forget_unseen_since(&mut self, cutoff: u64) {
+        let stale: Vec<String> = self
+            .seen
+            .iter()
+            .filter(|(_, last)| **last < cutoff)
+            .map(|(session, _)| session.clone())
+            .collect();
+        for session in stale {
+            self.sessions.remove(&session);
+            self.seen.remove(&session);
+        }
     }
 }
 
@@ -267,6 +346,8 @@ fn write(path: &Path, data: &StickyFile) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Arc;
 
     fn child(href: &str, kind: &str) -> JobChild {
         JobChild {
@@ -288,6 +369,93 @@ mod tests {
             .flatten()
             .filter_map(|c| c.href.clone())
             .collect()
+    }
+
+    /// A clock the test moves, as a `Clock`.
+    fn test_clock() -> (Arc<AtomicU64>, Clock) {
+        let now = Arc::new(AtomicU64::new(1_000_000));
+        let reader = Arc::clone(&now);
+        (now, Clock(Box::new(move || reader.load(Ordering::SeqCst))))
+    }
+
+    fn pr_job(n: u32) -> JobState {
+        job_with(vec![child(
+            &format!("https://github.com/o/r/pull/{n}"),
+            "pr",
+        )])
+    }
+
+    fn stored_sessions(path: &Path) -> Vec<String> {
+        load(path).unwrap().sessions.into_keys().collect()
+    }
+
+    #[test]
+    fn sessions_missing_from_listings_for_a_month_are_forgotten() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        let (now, clock) = test_clock();
+        let links = PrLinks::open_with(Some(path.clone()), clock);
+        links.augment("old", pr_job(1));
+        links.augment("current", pr_job(2));
+        assert_eq!(stored_sessions(&path), ["current", "old"]);
+        now.fetch_add(RETAIN_SECS + 1, Ordering::SeqCst);
+        links.augment("current", pr_job(2));
+        assert_eq!(stored_sessions(&path), ["current"]);
+        let reopened = PrLinks::open(Some(path));
+        assert_eq!(
+            hrefs(&reopened.augment("old", JobState::default())),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn a_file_from_before_last_seen_times_is_forgotten_after_the_retention_period() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        std::fs::write(
+            &path,
+            r#"{"sessions":{"legacy":["https://github.com/o/r/pull/1"]}}"#,
+        )
+        .unwrap();
+        let (now, clock) = test_clock();
+        let links = PrLinks::open_with(Some(path.clone()), clock);
+        now.fetch_add(RETAIN_SECS + 1, Ordering::SeqCst);
+        links.augment("current", pr_job(2));
+        assert_eq!(stored_sessions(&path), ["current"]);
+        assert!(hrefs(&links.augment("legacy", JobState::default())).is_empty());
+    }
+
+    #[test]
+    fn a_session_still_listed_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        let (now, clock) = test_clock();
+        let links = PrLinks::open_with(Some(path.clone()), clock);
+        for _ in 0..5 {
+            links.augment("busy", pr_job(1));
+            now.fetch_add(RETAIN_SECS / 2, Ordering::SeqCst);
+        }
+        assert_eq!(stored_sessions(&path), ["busy"]);
+    }
+
+    #[test]
+    fn a_listing_that_changes_nothing_does_not_rewrite_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        let (now, clock) = test_clock();
+        let links = PrLinks::open_with(Some(path.clone()), clock);
+        links.augment("s", pr_job(1));
+        std::fs::remove_file(&path).unwrap();
+        links.augment("s", pr_job(1));
+        now.fetch_add(TOUCH_SECS - 1, Ordering::SeqCst);
+        links.augment("s", pr_job(1));
+        assert!(
+            !path.exists(),
+            "the file was rewritten for an unchanged listing"
+        );
+        now.fetch_add(2, Ordering::SeqCst);
+        links.augment("s", pr_job(1));
+        assert!(path.exists(), "the last-seen time is refreshed daily");
     }
 
     #[test]
