@@ -430,6 +430,23 @@ describe("wikiSlice failures and races", () => {
       expect(state).toMatchObject({ workspace: "ws-1", scopes: [], scope: null, pagesByScope: {}, selected: null, pages: {}, mode: "read" });
     });
 
+    it("clears the pages, links, graph, check and search read for the old workspace", () => {
+      const read: WikiState = {
+        ...initial(),
+        pages: { "wp-1": page("wp-1", "a") },
+        links: { "wp-1": links() },
+        graph: { root: null, depth: null, result: { nodes: [], edges: [], truncated: false, warnings: [] } as unknown as WikiGraphResult },
+        check: { broken: [], unresolved: [], orphans: [], provisional: [], warnings: [] } as unknown as WikiCheckResult,
+        search: { result: { query: "q", results: [], total: 0, truncated: false, scopes: [], warnings: [] } as WikiSearchResult, loading: true, error: null },
+      };
+      const state = wikiReducer(read, wikiWorkspaceChosen("ws-1"));
+      expect(state.pages).toEqual({});
+      expect(state.links).toEqual({});
+      expect(state.graph).toBeNull();
+      expect(state.check).toBeNull();
+      expect(state.search).toEqual({ result: null, loading: false, error: null });
+    });
+
     it("keeps everything when the same workspace is chosen again", () => {
       let state = wikiReducer(initial(), wikiWorkspaceChosen("ws-1"));
       state = wikiReducer(state, loadScopes.fulfilled({ workspace: "ws-1", scopes: [scope("local", "local")], warnings: [] }, "r", undefined));
