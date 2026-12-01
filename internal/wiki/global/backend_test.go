@@ -1,0 +1,357 @@
+package global
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/bobcob7/workspaces/internal/wiki"
+	"github.com/bobcob7/workspaces/internal/wiki/fsstore"
+	"github.com/bobcob7/workspaces/internal/wiki/links"
+	"github.com/bobcob7/workspaces/internal/wiki/search"
+	"github.com/bobcob7/workspaces/internal/wiki/wikihttp"
+)
+
+// backendFixture is a live global server over a store, and a backend on a cache of it.
+type backendFixture struct {
+	store   *fsstore.Store
+	changes *wikihttp.FileChangeLog
+	srv     *httptest.Server
+	stop    func()
+	clock   *testClock
+	cache   *Cache
+	backend *Backend
+}
+
+// newBackendFixture starts the server and a backend whose cache keeps time on clock.
+func newBackendFixture(t *testing.T) *backendFixture {
+	t.Helper()
+	dir := t.TempDir()
+	store, err := fsstore.Open(globalScope(), filepath.Join(dir, "pages"), dir, fsstore.Options{})
+	require.NoError(t, err)
+	changes := wikihttp.NewFileChangeLog(dir, time.Now)
+	srv := httptest.NewTLSServer(wikihttp.NewHandler(store, wikihttp.HandlerOptions{Version: "test", Changes: changes}))
+	stop := sync.OnceFunc(srv.Close)
+	t.Cleanup(stop)
+	clock := newTestClock()
+	cache := openTestCache(t, clock)
+	client := newTestClient(t, srv, "")
+	return &backendFixture{store: store, changes: changes, srv: srv, stop: stop, clock: clock, cache: cache, backend: NewBackend(client, cache, nil)}
+}
+
+// seed writes a page to the store, records it in the change feed, and returns its id.
+func (f *backendFixture) seed(t *testing.T, path, body string) string {
+	t.Helper()
+	res, err := f.store.Put(t.Context(), &wiki.PutRequest{Path: path, Title: path, Body: body})
+	require.NoError(t, err)
+	require.NoError(t, f.changes.Append(wikihttp.Change{ID: res.Page.ID, Path: path, ETag: res.Page.ETag, UpdatedAt: res.Page.UpdatedAt}))
+	return res.Page.ID
+}
+
+func TestBackend_Get(t *testing.T) {
+	t.Parallel()
+	t.Run("reads the server and caches the page", func(t *testing.T) {
+		t.Parallel()
+		f := newBackendFixture(t)
+		id := f.seed(t, "ops/deploy", "# Deploy\n\nsteps")
+		page, err := f.backend.Get(t.Context(), wiki.PageRef{ID: id})
+		require.NoError(t, err)
+		assert.Contains(t, page.Body, "steps")
+		_, err = f.cache.Find(wiki.PageRef{ID: id})
+		require.NoError(t, err)
+	})
+	t.Run("resolves a path through the server", func(t *testing.T) {
+		t.Parallel()
+		f := newBackendFixture(t)
+		id := f.seed(t, "ops/by-path", "# By path")
+		page, err := f.backend.Get(t.Context(), wiki.PageRef{Path: "ops/by-path"})
+		require.NoError(t, err)
+		assert.Equal(t, id, page.ID)
+	})
+	t.Run("falls back to the cache when the server is down", func(t *testing.T) {
+		t.Parallel()
+		f := newBackendFixture(t)
+		id := f.seed(t, "ops/kept", "# Kept\n\nstill here")
+		_, err := f.backend.Get(t.Context(), wiki.PageRef{ID: id})
+		require.NoError(t, err)
+		f.stop()
+		page, err := f.backend.Get(t.Context(), wiki.PageRef{ID: id})
+		require.NoError(t, err)
+		assert.Contains(t, page.Body, "still here")
+	})
+	t.Run("an uncached page is unreachable when the server is down", func(t *testing.T) {
+		t.Parallel()
+		f := newBackendFixture(t)
+		id := f.seed(t, "ops/unseen", "# Unseen")
+		f.stop()
+		_, err := f.backend.Get(t.Context(), wiki.PageRef{ID: id})
+		require.ErrorIs(t, err, wiki.ErrUnreachable)
+		assert.Equal(t, reasonDial, unreachableReason(err))
+	})
+	t.Run("a page the server sends that breaks the wiki rules is refused", func(t *testing.T) {
+		t.Parallel()
+		backend := NewBackend(fakeServer(t, invalidPageAnswer), openTestCache(t, newTestClock()), nil)
+		_, err := backend.Get(t.Context(), wiki.PageRef{ID: "wp-0123456789ab"})
+		require.ErrorIs(t, err, wiki.ErrUnreachable)
+		assert.Equal(t, reasonProtocol, unreachableReason(err))
+	})
+}
+
+// invalidPageAnswer answers a page whose path breaks the wiki rules.
+func invalidPageAnswer(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set(wikihttp.HeaderProtocol, "1")
+	_, _ = w.Write([]byte(`{"page":{"id":"wp-0123456789ab","scope":"global","path":"../escape","title":"x","tags":[],"aliases":[],"frontmatter":{},"created_at":"2026-11-01T00:00:00Z","updated_at":"2026-11-01T00:00:00Z","etag":"e","size":1,"body":"x"},"warnings":[]}`))
+}
+
+func TestBackend_Put(t *testing.T) {
+	t.Parallel()
+	t.Run("an update is written to the server", func(t *testing.T) {
+		t.Parallel()
+		f := newBackendFixture(t)
+		id := f.seed(t, "ops/edit", "# Before")
+		res, err := f.backend.Put(t.Context(), &wiki.PutRequest{ID: id, Path: "ops/edit", Title: "Edit", Body: "# After"})
+		require.NoError(t, err)
+		assert.False(t, res.Created)
+		assert.Contains(t, res.Page.Body, "After")
+	})
+	t.Run("a write is refused while the server is down, and the cache keeps its copy", func(t *testing.T) {
+		t.Parallel()
+		f := newBackendFixture(t)
+		id := f.seed(t, "ops/frozen", "# Frozen")
+		_, err := f.backend.Get(t.Context(), wiki.PageRef{ID: id})
+		require.NoError(t, err)
+		f.stop()
+		_, err = f.backend.Put(t.Context(), &wiki.PutRequest{ID: id, Path: "ops/frozen", Title: "Frozen", Body: "# Changed offline"})
+		require.ErrorIs(t, err, wiki.ErrUnreachable)
+		cached, err := f.cache.Find(wiki.PageRef{ID: id})
+		require.NoError(t, err)
+		assert.NotContains(t, cached.Body, "Changed offline")
+	})
+	t.Run("a create without an id makes a new page on the server", func(t *testing.T) {
+		t.Parallel()
+		f := newBackendFixture(t)
+		res, err := f.backend.Put(t.Context(), &wiki.PutRequest{Path: "ops/new", Title: "New", Body: "# New", CreateOnly: true})
+		require.NoError(t, err)
+		assert.True(t, res.Created)
+		assert.Equal(t, "ops/new", res.Page.Path)
+	})
+}
+
+func TestBackend_Delete(t *testing.T) {
+	t.Parallel()
+	t.Run("a delete on the server removes the cached copy", func(t *testing.T) {
+		t.Parallel()
+		f := newBackendFixture(t)
+		id := f.seed(t, "ops/doomed", "# Doomed")
+		_, err := f.backend.Get(t.Context(), wiki.PageRef{ID: id})
+		require.NoError(t, err)
+		_, err = f.backend.Delete(t.Context(), id, "")
+		require.NoError(t, err)
+		_, err = f.cache.Find(wiki.PageRef{ID: id})
+		require.ErrorIs(t, err, wiki.ErrNotFound)
+	})
+}
+
+func TestBackend_List(t *testing.T) {
+	t.Parallel()
+	t.Run("lists the server's pages", func(t *testing.T) {
+		t.Parallel()
+		f := newBackendFixture(t)
+		f.seed(t, "ops/one", "# One")
+		f.seed(t, "ops/two", "# Two")
+		res, err := f.backend.List(t.Context(), wiki.ListOptions{Prefix: "ops/"})
+		require.NoError(t, err)
+		assert.Len(t, res.Pages, 2)
+	})
+	t.Run("falls back to the cache, stale, with a warning", func(t *testing.T) {
+		t.Parallel()
+		f := newBackendFixture(t)
+		id := f.seed(t, "ops/cached", "# Cached")
+		_, err := f.backend.Get(t.Context(), wiki.PageRef{ID: id})
+		require.NoError(t, err)
+		f.stop()
+		res, err := f.backend.List(t.Context(), wiki.ListOptions{})
+		require.NoError(t, err)
+		require.Len(t, res.Pages, 1)
+		assert.True(t, res.Pages[0].Stale)
+		require.NotEmpty(t, res.Warnings)
+		assert.Contains(t, res.Warnings[len(res.Warnings)-1], "global wiki unreachable (dial): served from the cache of pages read before")
+	})
+}
+
+func TestBackend_Search(t *testing.T) {
+	t.Parallel()
+	t.Run("searches the server", func(t *testing.T) {
+		t.Parallel()
+		f := newBackendFixture(t)
+		f.seed(t, "ops/rollout", "# Rollout\n\nthe canary goes first")
+		q, err := search.Parse("canary")
+		require.NoError(t, err)
+		res, err := f.backend.Search(t.Context(), q, search.Options{Limit: 10})
+		require.NoError(t, err)
+		require.Len(t, res.Hits, 1)
+	})
+	t.Run("falls back to the cache, marking the hits stale", func(t *testing.T) {
+		t.Parallel()
+		f := newBackendFixture(t)
+		id := f.seed(t, "ops/rollout", "# Rollout\n\nthe canary goes first")
+		_, err := f.backend.Get(t.Context(), wiki.PageRef{ID: id})
+		require.NoError(t, err)
+		f.stop()
+		q, err := search.Parse("canary")
+		require.NoError(t, err)
+		res, err := f.backend.Search(t.Context(), q, search.Options{Limit: 10})
+		require.NoError(t, err)
+		require.Len(t, res.Hits, 1)
+		assert.True(t, res.Hits[0].Summary.Stale)
+		assert.NotEmpty(t, res.Warnings)
+	})
+}
+
+func TestBackend_Outgoing(t *testing.T) {
+	t.Parallel()
+	t.Run("the server's links for a page", func(t *testing.T) {
+		t.Parallel()
+		f := newBackendFixture(t)
+		id := f.seed(t, "ops/linker", "See [[ops/target]] for more.")
+		links, err := f.backend.Outgoing(t.Context(), id)
+		require.NoError(t, err)
+		require.Len(t, links, 1)
+	})
+	t.Run("the links of the cached body when the server is down", func(t *testing.T) {
+		t.Parallel()
+		f := newBackendFixture(t)
+		id := f.seed(t, "ops/linker", "See [[ops/target]] for more.")
+		_, err := f.backend.Get(t.Context(), wiki.PageRef{ID: id})
+		require.NoError(t, err)
+		f.stop()
+		links, err := f.backend.Outgoing(t.Context(), id)
+		require.NoError(t, err)
+		require.Len(t, links, 1)
+		assert.Contains(t, links[0].Text, "ops/target")
+	})
+}
+
+func TestBackend_Table(t *testing.T) {
+	t.Parallel()
+	t.Run("resolves a cached page by path without dialing", func(t *testing.T) {
+		t.Parallel()
+		f := newBackendFixture(t)
+		id := f.seed(t, "ops/resolvable", "# Resolvable")
+		_, err := f.backend.Get(t.Context(), wiki.PageRef{ID: id})
+		require.NoError(t, err)
+		f.stop()
+		table, err := f.backend.Table(t.Context())
+		require.NoError(t, err)
+		summary, ok := table.ByPath("ops/resolvable")
+		require.True(t, ok)
+		assert.Equal(t, id, summary.ID)
+	})
+}
+
+func TestBackend_Graph(t *testing.T) {
+	t.Parallel()
+	t.Run("the graph needs the server", func(t *testing.T) {
+		t.Parallel()
+		f := newBackendFixture(t)
+		f.seed(t, "ops/graphed", "# Graphed")
+		f.stop()
+		_, err := f.backend.Graph(t.Context(), links.GraphOptions{Depth: 1})
+		require.ErrorIs(t, err, wiki.ErrUnreachable)
+	})
+}
+
+func TestBackend_RecentFailure(t *testing.T) {
+	t.Parallel()
+	t.Run("a failed dial opens the 60-second window", func(t *testing.T) {
+		t.Parallel()
+		f := newBackendFixture(t)
+		id := f.seed(t, "ops/window", "# Window")
+		f.stop()
+		_, err := f.backend.Get(t.Context(), wiki.PageRef{ID: id})
+		require.ErrorIs(t, err, wiki.ErrUnreachable)
+		assert.True(t, f.backend.RecentFailure())
+		f.clock.Advance(61 * time.Second)
+		assert.False(t, f.backend.RecentFailure())
+	})
+}
+
+func TestBackend_Sync(t *testing.T) {
+	t.Parallel()
+	t.Run("pulls the server's pages into the cache", func(t *testing.T) {
+		t.Parallel()
+		f := newBackendFixture(t)
+		idOne := f.seed(t, "ops/one", "# One")
+		idTwo := f.seed(t, "ops/two", "# Two")
+		res, err := f.backend.Sync(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, 2, res.Fetched)
+		assert.Equal(t, 2, res.Pages)
+		assert.NotEmpty(t, res.Since)
+		for _, id := range []string{idOne, idTwo} {
+			_, findErr := f.cache.Find(wiki.PageRef{ID: id})
+			require.NoError(t, findErr)
+		}
+	})
+	t.Run("a second sync with no changes fetches nothing", func(t *testing.T) {
+		t.Parallel()
+		f := newBackendFixture(t)
+		f.seed(t, "ops/static", "# Static")
+		_, err := f.backend.Sync(t.Context())
+		require.NoError(t, err)
+		res, err := f.backend.Sync(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, 0, res.Fetched)
+	})
+	t.Run("a page the server deleted leaves the cache", func(t *testing.T) {
+		t.Parallel()
+		f := newBackendFixture(t)
+		id := f.seed(t, "ops/removed", "# Removed")
+		_, err := f.backend.Sync(t.Context())
+		require.NoError(t, err)
+		_, err = f.store.Delete(t.Context(), id, "")
+		require.NoError(t, err)
+		require.NoError(t, f.changes.Append(wikihttp.Change{ID: id, Path: "ops/removed", UpdatedAt: time.Now().Add(time.Minute), Deleted: true}))
+		res, err := f.backend.Sync(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, 1, res.Removed)
+		_, err = f.cache.Find(wiki.PageRef{ID: id})
+		require.ErrorIs(t, err, wiki.ErrNotFound)
+	})
+	t.Run("a page the rules refuse is dropped with a warning", func(t *testing.T) {
+		t.Parallel()
+		backend := NewBackend(fakeServer(t, badChangesServer(t)), openTestCache(t, newTestClock()), nil)
+		res, err := backend.Sync(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, 0, res.Fetched)
+		require.Len(t, res.Warnings, 1)
+		assert.Contains(t, res.Warnings[0], "wp-0123456789ab")
+	})
+	t.Run("a sync with the cache off is not configured", func(t *testing.T) {
+		t.Parallel()
+		f := newBackendFixture(t)
+		off := NewBackend(newTestClient(t, f.srv, ""), nil, nil)
+		_, err := off.Sync(t.Context())
+		assert.Equal(t, reasonNotConfigured, unreachableReason(err))
+	})
+}
+
+// badChangesServer answers one change to a page whose path breaks the wiki rules.
+func badChangesServer(t *testing.T) http.HandlerFunc {
+	t.Helper()
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(wikihttp.HeaderProtocol, "1")
+		if strings.HasSuffix(r.URL.Path, "/changes") {
+			_, _ = w.Write([]byte(`{"changes":[{"id":"wp-0123456789ab","path":"../escape","etag":"e","updated_at":"2026-11-01T00:00:00Z","deleted":false}],"next_since":"2026-11-01T00:00:00Z","more":false,"warnings":[]}`))
+			return
+		}
+		invalidPageAnswer(w, r)
+	}
+}
