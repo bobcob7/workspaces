@@ -95,6 +95,12 @@ func TestApp_wikiList(t *testing.T) {
 		assert.Contains(t, refs, "@wiki:project:infra/infra/hosts")
 		assert.Contains(t, refs, "@wiki:repo:"+wikiTestRepo+"/architecture")
 		assert.Equal(t, false, out["truncated"])
+		for _, item := range wikiItems(t, out, "pages") {
+			page := jsonObject(t, item)
+			if page["ref"] == "@wiki:local/runbooks/rollback" {
+				assert.Equal(t, []any{}, page["tags"], "a page without tags lists []")
+			}
+		}
 	})
 	t.Run("--scope, --prefix and --tag narrow the listing", func(t *testing.T) {
 		e, dir := newWikiAgentApp(t)

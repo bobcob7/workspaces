@@ -209,3 +209,11 @@ func TestApp_wikiCallerFor(t *testing.T) {
 		assert.Equal(t, projectSourceNone, resolved.Source)
 	})
 }
+
+func TestWikiSummary(t *testing.T) {
+	t.Run("a summary with no tags shows an empty list, not null", func(t *testing.T) {
+		got := wikiSummary(&wiki.Summary{Path: "a"})
+		assert.NotNil(t, got.Tags)
+		assert.Empty(t, got.Tags)
+	})
+}
