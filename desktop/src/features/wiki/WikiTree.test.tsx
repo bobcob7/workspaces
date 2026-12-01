@@ -24,7 +24,7 @@ const page = (id: string, path: string, title: string): WikiPageSummary => ({
 const storeWith = (pages: readonly WikiPageSummary[]): AppStore => {
   const store = testStore({ api: fakeApi({ wikiList: vi.fn(async () => ({ pages, truncated: false, scopes: [], warnings: [] })) }) });
   store.dispatch(wikiScopeChosen(local));
-  store.dispatch(loadPages.fulfilled({ scope: local, pages, warnings: [] }, "req", local));
+  store.dispatch(loadPages.fulfilled({ workspace: null, scope: local, pages, warnings: [] }, "req", local));
   return store;
 };
 

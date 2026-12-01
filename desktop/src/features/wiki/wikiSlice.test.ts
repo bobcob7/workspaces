@@ -47,19 +47,19 @@ describe("wikiSlice", () => {
   });
 
   it("chooses the first scope when the scopes load and none is chosen", () => {
-    const state = wikiReducer(initial(), loadScopes.fulfilled({ scopes: [scope("local", "local"), scope("global", "global")], warnings: [] }, "req", undefined));
+    const state = wikiReducer(initial(), loadScopes.fulfilled({ workspace: null, scopes: [scope("local", "local"), scope("global", "global")], warnings: [] }, "req", undefined));
     expect(state.scope).toBe("local");
     expect(state.scopes).toHaveLength(2);
   });
 
   it("keeps the chosen scope when the scopes reload", () => {
     const chosen = wikiReducer(initial(), wikiScopeChosen("global"));
-    const state = wikiReducer(chosen, loadScopes.fulfilled({ scopes: [scope("local", "local")], warnings: [] }, "req", undefined));
+    const state = wikiReducer(chosen, loadScopes.fulfilled({ workspace: null, scopes: [scope("local", "local")], warnings: [] }, "req", undefined));
     expect(state.scope).toBe("global");
   });
 
   it("stores a scope's pages under that scope", () => {
-    const state = wikiReducer(initial(), loadPages.fulfilled({ scope: "local", pages: [summary("wp-1", "a")], warnings: ["truncated"] }, "req", "local"));
+    const state = wikiReducer(initial(), loadPages.fulfilled({ workspace: null, scope: "local", pages: [summary("wp-1", "a")], warnings: ["truncated"] }, "req", "local"));
     expect(state.pagesByScope.local).toEqual([summary("wp-1", "a")]);
     expect(state.warnings).toEqual(["truncated"]);
   });
@@ -200,7 +200,7 @@ describe("wikiSlice", () => {
 
   it("clears the error when a later load succeeds", () => {
     const failed = wikiReducer(initial(), loadPages.rejected(null, "req", "local", { code: "internal", message: "x" }));
-    const state = wikiReducer(failed, loadPages.fulfilled({ scope: "local", pages: [], warnings: [] }, "req", "local"));
+    const state = wikiReducer(failed, loadPages.fulfilled({ workspace: null, scope: "local", pages: [], warnings: [] }, "req", "local"));
     expect(state.error).toBeNull();
   });
 
@@ -407,9 +407,9 @@ describe("wikiSlice failures and races", () => {
       let state = wikiReducer(initial(), loadPages.pending("a", "local"));
       state = wikiReducer(state, loadPages.pending("b", "local"));
       state = wikiReducer(state, loadPages.pending("c", "global"));
-      state = wikiReducer(state, loadPages.fulfilled({ scope: "local", pages: [summary("wp-2", "b")], warnings: [] }, "b", "local"));
-      state = wikiReducer(state, loadPages.fulfilled({ scope: "local", pages: [summary("wp-1", "a")], warnings: [] }, "a", "local"));
-      state = wikiReducer(state, loadPages.fulfilled({ scope: "global", pages: [summary("wp-3", "c")], warnings: [] }, "c", "global"));
+      state = wikiReducer(state, loadPages.fulfilled({ workspace: null, scope: "local", pages: [summary("wp-2", "b")], warnings: [] }, "b", "local"));
+      state = wikiReducer(state, loadPages.fulfilled({ workspace: null, scope: "local", pages: [summary("wp-1", "a")], warnings: [] }, "a", "local"));
+      state = wikiReducer(state, loadPages.fulfilled({ workspace: null, scope: "global", pages: [summary("wp-3", "c")], warnings: [] }, "c", "global"));
       expect(state.pagesByScope.local).toEqual([summary("wp-2", "b")]);
       expect(state.pagesByScope.global).toEqual([summary("wp-3", "c")]);
     });

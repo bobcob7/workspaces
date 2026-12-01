@@ -51,7 +51,7 @@ const editorStore = (overrides: Parameters<typeof fakeApi>[0] = {}) => {
     ...overrides,
   });
   const store = testStore({ api });
-  store.dispatch(loadScopes.fulfilled({ scopes: [scopeStatus("local", true), scopeStatus("global", false)], warnings: [] }, "req", undefined));
+  store.dispatch(loadScopes.fulfilled({ workspace: null, scopes: [scopeStatus("local", true), scopeStatus("global", false)], warnings: [] }, "req", undefined));
   return { api, store };
 };
 
@@ -135,7 +135,7 @@ describe("WikiEditor", () => {
     const store = testStore({ api });
     renderWithStore(<WikiEditor page={null} />, store);
     act(() => {
-      store.dispatch(loadScopes.fulfilled({ scopes: [scopeStatus("local", true)], warnings: [] }, "req", undefined));
+      store.dispatch(loadScopes.fulfilled({ workspace: null, scopes: [scopeStatus("local", true)], warnings: [] }, "req", undefined));
     });
     await userEvent.type(screen.getByRole("textbox", { name: "Title" }), "Ideas");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -148,7 +148,7 @@ describe("WikiEditor", () => {
     const store = testStore({ api: fakeApi() });
     renderWithStore(<WikiEditor page={null} />, store);
     act(() => {
-      store.dispatch(loadScopes.fulfilled({ scopes: [scopeStatus("local", true)], warnings: [] }, "req", undefined));
+      store.dispatch(loadScopes.fulfilled({ workspace: null, scopes: [scopeStatus("local", true)], warnings: [] }, "req", undefined));
     });
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(confirm).not.toHaveBeenCalled();

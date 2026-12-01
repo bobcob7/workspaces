@@ -36,6 +36,8 @@ export interface WikiSearchView {
 }
 
 export interface WikiState {
+  /** The workspace the pane reads as: its repo scopes (and uncommitted pages) show. Null reads with no workspace. */
+  readonly workspace: string | null;
   readonly scopes: readonly WikiScopeStatus[];
   /** The scope the sidebar shows, null until the scopes load. */
   readonly scope: string | null;
@@ -67,6 +69,7 @@ export interface WikiState {
 }
 
 const initialState: WikiState = {
+  workspace: null,
   scopes: [],
   scope: null,
   pagesByScope: {},
@@ -110,24 +113,32 @@ const unreadableLinks = (page: WikiPageSummary, cause: unknown): WikiLinksResult
   warnings: [`Links for this page could not be loaded: ${toAppError(cause).message}`],
 });
 
-export const loadScopes = createAppThunk<{ readonly scopes: readonly WikiScopeStatus[]; readonly warnings: readonly string[] }, void>(
+export const loadScopes = createAppThunk<
+  { readonly workspace: string | null; readonly scopes: readonly WikiScopeStatus[]; readonly warnings: readonly string[] },
+  void
+>(
   "wiki/loadScopes",
-  async (_, { extra, rejectWithValue }) => {
+  async (_, { extra, getState, rejectWithValue }) => {
+    const workspace = getState().wiki.workspace;
     try {
-      const result = await extra.api.wikiScopes(null);
-      return { scopes: result.scopes, warnings: result.warnings };
+      const result = await extra.api.wikiScopes(workspace);
+      return { workspace, scopes: result.scopes, warnings: result.warnings };
     } catch (err: unknown) {
       return rejectWithValue(toAppError(err));
     }
   },
 );
 
-export const loadPages = createAppThunk<{ readonly scope: string; readonly pages: readonly WikiPageSummary[]; readonly warnings: readonly string[] }, string>(
+export const loadPages = createAppThunk<
+  { readonly workspace: string | null; readonly scope: string; readonly pages: readonly WikiPageSummary[]; readonly warnings: readonly string[] },
+  string
+>(
   "wiki/loadPages",
-  async (scope, { extra, rejectWithValue }) => {
+  async (scope, { extra, getState, rejectWithValue }) => {
+    const workspace = getState().wiki.workspace;
     try {
-      const result = await extra.api.wikiList(scope, null, null, null);
-      return { scope, pages: result.pages, warnings: result.warnings };
+      const result = await extra.api.wikiList(scope, null, null, workspace);
+      return { workspace, scope, pages: result.pages, warnings: result.warnings };
     } catch (err: unknown) {
       return rejectWithValue(toAppError(err));
     }
@@ -138,8 +149,9 @@ export const loadPages = createAppThunk<{ readonly scope: string; readonly pages
 export const openPage = createAppThunk<
   { readonly page: WikiPage; readonly links: WikiLinksResult; readonly conversations: readonly WikiConversation[] },
   string
->("wiki/openPage", async (reference, { extra, rejectWithValue }) => {
-  const [shown, links] = await Promise.allSettled([extra.api.wikiShow(reference, null), extra.api.wikiLinks(reference, null)]);
+>("wiki/openPage", async (reference, { extra, getState, rejectWithValue }) => {
+  const workspace = getState().wiki.workspace;
+  const [shown, links] = await Promise.allSettled([extra.api.wikiShow(reference, workspace), extra.api.wikiLinks(reference, workspace)]);
   if (shown.status === "rejected") {
     return rejectWithValue(toAppError(shown.reason));
   }
@@ -159,9 +171,9 @@ export const openReference = createAppThunk<void, string>("wiki/openReference", 
 });
 
 /** Searches the wiki with one query, scopes and order. */
-export const runSearch = createAppThunk<WikiSearchResult, WikiSearchRequest>("wiki/runSearch", async (request, { extra, rejectWithValue }) => {
+export const runSearch = createAppThunk<WikiSearchResult, WikiSearchRequest>("wiki/runSearch", async (request, { extra, getState, rejectWithValue }) => {
   try {
-    return await extra.api.wikiSearch(request.query, request.scopes.length === 0 ? null : request.scopes, null, request.sort, null);
+    return await extra.api.wikiSearch(request.query, request.scopes.length === 0 ? null : request.scopes, null, request.sort, getState().wiki.workspace);
   } catch (err: unknown) {
     return rejectWithValue(toAppError(err));
   }
@@ -238,18 +250,18 @@ export const citeWikiPages = createAppThunk<void, { readonly workspaceId: string
 
 export const loadGraph = createAppThunk<WikiGraphResult, { readonly root: string | null; readonly depth: number | null }>(
   "wiki/loadGraph",
-  async ({ root, depth }, { extra, rejectWithValue }) => {
+  async ({ root, depth }, { extra, getState, rejectWithValue }) => {
     try {
-      return await extra.api.wikiGraph(null, root, depth, null, null);
+      return await extra.api.wikiGraph(null, root, depth, null, getState().wiki.workspace);
     } catch (err: unknown) {
       return rejectWithValue(toAppError(err));
     }
   },
 );
 
-export const loadCheck = createAppThunk<WikiCheckResult, void>("wiki/loadCheck", async (_, { extra, rejectWithValue }) => {
+export const loadCheck = createAppThunk<WikiCheckResult, void>("wiki/loadCheck", async (_, { extra, getState, rejectWithValue }) => {
   try {
-    return await extra.api.wikiCheck(null, null);
+    return await extra.api.wikiCheck(null, getState().wiki.workspace);
   } catch (err: unknown) {
     return rejectWithValue(toAppError(err));
   }
@@ -271,10 +283,10 @@ export const syncGlobal = createAppThunk<void, void>("wiki/syncGlobal", async (_
 /** A save's result; `refreshed` is false when the page was saved but could not be read again. */
 export type WikiSavedPage = WikiPutResult & { readonly refreshed: boolean };
 
-export const savePage = createAppThunk<WikiSavedPage, WikiPutInput>("wiki/savePage", async (input, { extra, dispatch, rejectWithValue }) => {
+export const savePage = createAppThunk<WikiSavedPage, WikiPutInput>("wiki/savePage", async (input, { extra, getState, dispatch, rejectWithValue }) => {
   let result: WikiPutResult;
   try {
-    result = await extra.api.wikiPut(input, null);
+    result = await extra.api.wikiPut(input, getState().wiki.workspace);
   } catch (err: unknown) {
     return rejectWithValue(toAppError(err));
   }
@@ -288,10 +300,10 @@ export const savePage = createAppThunk<WikiSavedPage, WikiPutInput>("wiki/savePa
 export const movePage = createAppThunk<
   WikiMoveResult & { readonly refreshed: boolean },
   { readonly page: WikiPage; readonly newPath: string; readonly rewrite: boolean }
->("wiki/movePage", async ({ page, newPath, rewrite }, { extra, dispatch, rejectWithValue }) => {
+>("wiki/movePage", async ({ page, newPath, rewrite }, { extra, getState, dispatch, rejectWithValue }) => {
   let result: WikiMoveResult;
   try {
-    result = await extra.api.wikiMove(page.id, newPath, page.etag, rewrite, null);
+    result = await extra.api.wikiMove(page.id, newPath, page.etag, rewrite, getState().wiki.workspace);
   } catch (err: unknown) {
     return rejectWithValue(toAppError(err));
   }
@@ -302,9 +314,9 @@ export const movePage = createAppThunk<
   return { ...result, refreshed };
 });
 
-export const removePage = createAppThunk<WikiRemoveResult, WikiPage>("wiki/removePage", async (page, { extra, rejectWithValue }) => {
+export const removePage = createAppThunk<WikiRemoveResult, WikiPage>("wiki/removePage", async (page, { extra, getState, rejectWithValue }) => {
   try {
-    return await extra.api.wikiRemove(page.id, page.etag, null);
+    return await extra.api.wikiRemove(page.id, page.etag, getState().wiki.workspace);
   } catch (err: unknown) {
     return rejectWithValue(toAppError(err));
   }
@@ -333,14 +345,43 @@ const showWrittenPage = (state: WritableDraft<WikiState>, page: WikiPage, warnin
   forgetScope(state, page.scope);
 };
 
+/** Reads as another workspace: everything read for the old one (ids and repo scopes differ per checkout) is dropped. */
+const switchWorkspace = (state: WritableDraft<WikiState>, workspace: string | null): void => {
+  state.workspace = workspace;
+  state.scopes = [];
+  state.scope = null;
+  state.pagesByScope = {};
+  state.selected = null;
+  state.pages = {};
+  state.links = {};
+  state.conversations = {};
+  state.graph = null;
+  state.graphRoot = null;
+  state.check = null;
+  state.search = { result: null, loading: false, error: null };
+  state.warnings = [];
+  state.error = null;
+  state.mode = "read";
+};
+
 const wikiSlice = createSlice({
   name: "wiki",
   initialState,
   reducers: {
     /** Shows the page a wiki link names, in read mode. */
-    wikiLinkOpened: (state, action: PayloadAction<{ readonly id: string }>) => {
-      state.selected = action.payload.id;
+    wikiLinkOpened: (state, action: PayloadAction<{ readonly id: string; readonly workspaceId?: string }>) => {
+      const { id, workspaceId } = action.payload;
+      if (workspaceId !== undefined && workspaceId !== state.workspace) {
+        switchWorkspace(state, workspaceId);
+      }
+      state.selected = id;
       state.mode = "read";
+    },
+    /** Reads the wiki as a workspace (its repo scopes show), or with none for null. */
+    wikiWorkspaceChosen: (state, action: PayloadAction<string | null>) => {
+      if (action.payload !== state.workspace) {
+        switchWorkspace(state, action.payload);
+      }
     },
     wikiModeChosen: (state, action: PayloadAction<WikiMode>) => {
       state.mode = action.payload;
@@ -365,6 +406,9 @@ const wikiSlice = createSlice({
   extraReducers: (builder) => {
     builder
       .addCase(loadScopes.fulfilled, (state, action) => {
+        if (action.payload.workspace !== state.workspace) {
+          return;
+        }
         state.scopes = [...action.payload.scopes];
         state.scope = state.scope ?? action.payload.scopes[0]?.scope ?? null;
         state.warnings = [...action.payload.warnings];
@@ -377,7 +421,7 @@ const wikiSlice = createSlice({
         claim(state, pagesSlice(action.meta.arg), action.meta.requestId);
       })
       .addCase(loadPages.fulfilled, (state, action) => {
-        if (!isLatest(state, pagesSlice(action.meta.arg), action.meta.requestId)) {
+        if (!isLatest(state, pagesSlice(action.meta.arg), action.meta.requestId) || action.payload.workspace !== state.workspace) {
           return;
         }
         state.pagesByScope[action.payload.scope] = [...action.payload.pages] as WritableDraft<WikiPageSummary>[];
@@ -490,5 +534,5 @@ const wikiSlice = createSlice({
   },
 });
 
-export const { wikiLinkOpened, wikiModeChosen, wikiPageGraphChosen, wikiScopeChosen, pageSelected } = wikiSlice.actions;
+export const { wikiLinkOpened, wikiWorkspaceChosen, wikiModeChosen, wikiPageGraphChosen, wikiScopeChosen, pageSelected } = wikiSlice.actions;
 export const wikiReducer = wikiSlice.reducer;

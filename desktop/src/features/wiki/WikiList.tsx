@@ -2,6 +2,7 @@ import { useEffect, type JSX } from "react";
 import type { WikiScopeKind } from "../../api";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { WikiTree } from "./WikiTree";
+import { WorkspacePicker } from "./WorkspacePicker";
 import { loadPages, loadScopes, wikiScopeChosen } from "./wikiSlice";
 import styles from "./WikiList.module.css";
 
@@ -24,10 +25,11 @@ export const WikiList = (): JSX.Element => {
   const dispatch = useAppDispatch();
   const scopes = useAppSelector((s) => s.wiki.scopes);
   const scope = useAppSelector((s) => s.wiki.scope);
+  const workspace = useAppSelector((s) => s.wiki.workspace);
   const cached = useAppSelector((s) => scope !== null && s.wiki.pagesByScope[scope] !== undefined);
   useEffect(() => {
     void dispatch(loadScopes());
-  }, [dispatch]);
+  }, [dispatch, workspace]);
   useEffect(() => {
     if (scope !== null && !cached) {
       void dispatch(loadPages(scope));
@@ -35,6 +37,7 @@ export const WikiList = (): JSX.Element => {
   }, [dispatch, scope, cached]);
   return (
     <div className={styles.root}>
+      <WorkspacePicker />
       <div className={styles.chips} role="group" aria-label="Scope">
         {scopes.map((item) => (
           <button

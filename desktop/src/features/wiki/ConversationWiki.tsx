@@ -47,7 +47,7 @@ export const ConversationWiki = ({ workspaceId }: { readonly workspaceId: string
           type="button"
           className={styles.chip}
           title={item.actions.join(", ")}
-          onClick={() => dispatch(wikiLinkOpened({ id: item.page.id }))}
+          onClick={() => dispatch(wikiLinkOpened({ id: item.page.id, workspaceId }))}
         >
           {item.page.title}
         </button>
