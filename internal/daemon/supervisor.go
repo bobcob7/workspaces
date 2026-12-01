@@ -18,15 +18,6 @@ import (
 	"github.com/bobcob7/workspaces/internal/runner"
 )
 
-// Runner states the supervisor acts on, as runner.Files.State names them.
-const (
-	stateWorking = "working"
-	stateIdle    = "idle"
-	stateStopped = "stopped"
-	stateStart   = "starting"
-	stateUnknown = "unknown"
-)
-
 // Exit reasons the daemon records for a runner it ends (reference.md).
 const (
 	exitStopped = "stopped"
@@ -181,11 +172,11 @@ func (s *Supervisor) reconcileOne(ctx context.Context, id string) {
 	}
 	state, pid, _ := files.State(s.cfg.Now(), run.CreatedAt, s.procs)
 	switch state {
-	case stateWorking:
-		s.track(id, &run, pid, stateWorking).adopted = true
-	case stateStart:
-		s.track(id, &run, 0, stateStart)
-	case stateStopped:
+	case runner.StateWorking:
+		s.track(id, &run, pid, runner.StateWorking).adopted = true
+	case runner.StateStarting:
+		s.track(id, &run, 0, runner.StateStarting)
+	case runner.StateStopped:
 		s.resumeAtStart(ctx, id, &run)
 	}
 }
@@ -196,7 +187,7 @@ func (s *Supervisor) resumeAtStart(ctx context.Context, id string, run *runner.R
 	if !s.cfg.ResumeOnStart {
 		return
 	}
-	w := s.track(id, run, 0, stateStopped)
+	w := s.track(id, run, 0, runner.StateStopped)
 	if err := s.resume(ctx, w); err != nil {
 		s.log.WarnContext(ctx, "resuming a runner at start", "session", w.session, "error", err)
 		w.deadSince = s.cfg.Now()
@@ -254,15 +245,15 @@ func (s *Supervisor) check(ctx context.Context, id string, w *watchedRunner) (go
 		w.restarts = st.Restarts
 	}
 	switch state {
-	case stateWorking:
+	case runner.StateWorking:
 		w.pid = pid
 		w.deadSince = time.Time{}
 		return false, false
-	case stateIdle:
+	case runner.StateIdle:
 		return true, false
-	case stateStopped:
+	case runner.StateStopped:
 		return s.deadOrStopped(ctx, id, w, now)
-	case stateStart:
+	case runner.StateStarting:
 		// A runner this supervisor resumed reads starting for the restart
 		// window after its last write, even when it has died again; the
 		// daemon is the one that resumes it, so it must see the death.
@@ -381,7 +372,7 @@ func (s *Supervisor) uncountRestart(w *watchedRunner, restarts int) error {
 // markResumed records that w's runner is working again at pid, with restarts
 // counted.
 func (w *watchedRunner) markResumed(pid, restarts int) {
-	w.pid, w.restarts, w.deadSince, w.state = pid, restarts, time.Time{}, stateWorking
+	w.pid, w.restarts, w.deadSince, w.state = pid, restarts, time.Time{}, runner.StateWorking
 }
 
 // finishResume spawns the runner without s.mu, then records the result under it.
@@ -483,7 +474,7 @@ func (s *Supervisor) startOnce(ctx context.Context, id string, run *runner.Run, 
 	s.lastConfigWarning = warning
 	delete(s.starting, id)
 	if err == nil {
-		s.track(id, run, pid, stateWorking)
+		s.track(id, run, pid, runner.StateWorking)
 	}
 	call.pid, call.err = pid, err
 	close(call.done)
@@ -499,22 +490,22 @@ func (s *Supervisor) startOnce(ctx context.Context, id string, run *runner.Run, 
 func (s *Supervisor) liveRunner(ctx context.Context, id string, run *runner.Run) (int, error) {
 	state, pid, st := s.files(id).State(s.cfg.Now(), run.CreatedAt, s.procs)
 	switch state {
-	case stateWorking:
+	case runner.StateWorking:
 		if w, ok := s.runners[id]; ok {
-			w.pid, w.state = pid, stateWorking
+			w.pid, w.state = pid, runner.StateWorking
 		} else {
-			s.track(id, run, pid, stateWorking)
+			s.track(id, run, pid, runner.StateWorking)
 		}
 		return pid, nil
-	case stateStart:
+	case runner.StateStarting:
 		// A run no one has launched yet, as a first `ws start` finds it, reads
 		// starting too. Only one this supervisor already holds as starting, which
 		// Reconcile found, may have a runner on its way.
-		if w, held := s.runners[id]; !held || w.state != stateStart || s.diedWithoutExit(ctx, st) {
+		if w, held := s.runners[id]; !held || w.state != runner.StateStarting || s.diedWithoutExit(ctx, st) {
 			return 0, nil
 		}
 		return 0, &RemoteError{Code: "runner_starting", Message: fmt.Sprintf("runner %s is still starting", id)}
-	case stateUnknown:
+	case runner.StateUnknown:
 		return 0, &RemoteError{Code: "runner_state_unknown", Message: fmt.Sprintf("can't tell whether runner %s is running", id)}
 	}
 	return 0, nil
@@ -723,10 +714,10 @@ func (s *Supervisor) Stop(ctx context.Context, id string) (bool, error) {
 	defer func() { s.endStop(id, stopped) }()
 	state, pid, _ := files.State(s.cfg.Now(), run.CreatedAt, s.procs)
 	switch state {
-	case stateIdle:
+	case runner.StateIdle:
 		stopped = true
 		return false, nil
-	case stateStopped:
+	case runner.StateStopped:
 		if err := s.finish(files, &run, exitStopped, "stopped after the process had died"); err != nil {
 			return false, err
 		}
@@ -736,7 +727,7 @@ func (s *Supervisor) Stop(ctx context.Context, id string) (bool, error) {
 	if err := files.RequestStop(); err != nil {
 		return false, err
 	}
-	if state == stateWorking {
+	if state == runner.StateWorking {
 		if err := s.terminate(ctx, files, &run, pid); err != nil {
 			return false, err
 		}
@@ -774,7 +765,7 @@ func (s *Supervisor) awaitExit(ctx context.Context, files runner.Files, recorded
 	ticker := time.NewTicker(stepInterval)
 	defer ticker.Stop()
 	for {
-		if state, _, _ := files.State(s.cfg.Now(), recordedAt, s.procs); state != stateWorking {
+		if state, _, _ := files.State(s.cfg.Now(), recordedAt, s.procs); state != runner.StateWorking {
 			return true, nil
 		}
 		select {
@@ -795,7 +786,7 @@ func (s *Supervisor) StopAll(ctx context.Context, keep bool) (stopped, kept []st
 	stopped, kept = []string{}, []string{}
 	for id, w := range s.runners {
 		state, pid, _ := s.files(id).State(s.cfg.Now(), w.run.CreatedAt, s.procs)
-		if state != stateWorking {
+		if state != runner.StateWorking {
 			continue
 		}
 		if keep {
