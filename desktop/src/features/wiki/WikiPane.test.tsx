@@ -74,10 +74,17 @@ describe("WikiPane", () => {
     expect(screen.getByRole("textbox", { name: "Path" })).toBeInTheDocument();
   });
 
-  it("shows nothing in a mode whose view is not built yet", () => {
+  it("shows the whole-wiki graph in graph mode", async () => {
     const store = testStore();
-    const { container } = renderWithStore(<WikiPane />, store);
+    renderWithStore(<WikiPane />, store);
     act(() => store.dispatch(wikiModeChosen("graph")));
-    expect(container).toBeEmptyDOMElement();
+    expect(await screen.findByRole("heading", { name: "Whole-wiki graph" })).toBeInTheDocument();
+  });
+
+  it("shows the check in check mode", async () => {
+    const store = testStore();
+    renderWithStore(<WikiPane />, store);
+    act(() => store.dispatch(wikiModeChosen("check")));
+    expect(await screen.findByText("No broken links.")).toBeInTheDocument();
   });
 });

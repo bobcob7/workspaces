@@ -26,7 +26,7 @@ const page = (overrides: Partial<WikiPage> = {}): WikiPage => ({
 
 describe("WikiPageView", () => {
   it("shows the title, scope, path and tags of the page", () => {
-    renderWithStore(<WikiPageView page={page()} outgoing={[]} />, testStore());
+    renderWithStore(<WikiPageView page={page()} outgoing={[]} backlinks={[]} />, testStore());
     expect(screen.getByRole("heading", { name: "Deploy runbook" })).toBeInTheDocument();
     expect(screen.getByText("project:infra")).toBeInTheDocument();
     expect(screen.getByText("runbooks/deploy")).toBeInTheDocument();
@@ -35,43 +35,56 @@ describe("WikiPageView", () => {
   });
 
   it("shows when the page was updated", () => {
-    renderWithStore(<WikiPageView page={page()} outgoing={[]} />, testStore());
+    renderWithStore(<WikiPageView page={page()} outgoing={[]} backlinks={[]} />, testStore());
     expect(screen.getByText(/^Updated /)).toBeInTheDocument();
   });
 
   it("marks a stale page", () => {
-    renderWithStore(<WikiPageView page={page({ stale: true })} outgoing={[]} />, testStore());
+    renderWithStore(<WikiPageView page={page({ stale: true })} outgoing={[]} backlinks={[]} />, testStore());
     expect(screen.getByText("stale")).toBeInTheDocument();
   });
 
   it("does not mark a fresh page as stale", () => {
-    renderWithStore(<WikiPageView page={page()} outgoing={[]} />, testStore());
+    renderWithStore(<WikiPageView page={page()} outgoing={[]} backlinks={[]} />, testStore());
     expect(screen.queryByText("stale")).toBeNull();
   });
 
   it("shows the body as Markdown", () => {
-    renderWithStore(<WikiPageView page={page()} outgoing={[]} />, testStore());
+    renderWithStore(<WikiPageView page={page()} outgoing={[]} backlinks={[]} />, testStore());
     expect(screen.getByText("Build, push, roll.")).toBeInTheDocument();
   });
 
   it("switches to edit mode when Edit is pressed", () => {
     const store = testStore();
-    renderWithStore(<WikiPageView page={page()} outgoing={[]} />, store);
+    renderWithStore(<WikiPageView page={page()} outgoing={[]} backlinks={[]} />, store);
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     expect(store.getState().wiki.mode).toBe("edit");
   });
 
   it("opens the move dialog when Move is pressed", () => {
-    renderWithStore(<WikiPageView page={page()} outgoing={[]} />, testStore());
+    renderWithStore(<WikiPageView page={page()} outgoing={[]} backlinks={[]} />, testStore());
     expect(screen.queryByRole("dialog", { name: "Move page" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Move" }));
     expect(screen.getByRole("dialog", { name: "Move page" })).toBeInTheDocument();
   });
 
   it("opens the delete dialog when Delete is pressed", () => {
-    renderWithStore(<WikiPageView page={page()} outgoing={[]} />, testStore());
+    renderWithStore(<WikiPageView page={page()} outgoing={[]} backlinks={[]} />, testStore());
     expect(screen.queryByRole("dialog", { name: "Delete page?" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(screen.getByRole("dialog", { name: "Delete page?" })).toBeInTheDocument();
+  });
+
+  it("lists the pages that link to this one", () => {
+    const backlink = { page: { ...page(), id: "wp-9", title: "Release" }, kind: "wikilink", text: "[[Deploy runbook]]", line: 4 };
+    renderWithStore(<WikiPageView page={page()} outgoing={[]} backlinks={[backlink]} />, testStore());
+    expect(screen.getByRole("region", { name: "Backlinks" })).toHaveTextContent("Release");
+  });
+
+  it("opens the graph centred on this page when Graph is pressed", () => {
+    const store = testStore();
+    renderWithStore(<WikiPageView page={page()} outgoing={[]} backlinks={[]} />, store);
+    fireEvent.click(screen.getByRole("button", { name: "Graph" }));
+    expect(store.getState().wiki).toMatchObject({ mode: "graph", graphRoot: "wp-3f9a0c1d2e4b" });
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { WikiLinksResult, WikiPage, WikiPageSummary, WikiScopeStatus } from "../../api";
-import { loadPages, loadScopes, movePage, openPage, pageSelected, removePage, savePage, wikiLinkOpened, wikiModeChosen, wikiReducer, wikiScopeChosen } from "./wikiSlice";
+import type { WikiCheckResult, WikiGraphResult, WikiLinksResult, WikiPage, WikiPageSummary, WikiScopeStatus } from "../../api";
+import { loadCheck, loadGraph, loadPages, loadScopes, movePage, openPage, pageSelected, removePage, savePage, wikiLinkOpened, wikiModeChosen, wikiPageGraphChosen, wikiReducer, wikiScopeChosen } from "./wikiSlice";
 import type { WikiState } from "./wikiSlice";
 
 const scope = (name: string, kind: WikiScopeStatus["kind"]): WikiScopeStatus => ({
@@ -88,6 +88,34 @@ describe("wikiSlice", () => {
 
   it("chooses a mode", () => {
     expect(wikiReducer(initial(), wikiModeChosen("graph")).mode).toBe("graph");
+  });
+
+  it("centres the graph on a page when its graph is chosen", () => {
+    const state = wikiReducer(initial(), wikiPageGraphChosen("wp-1"));
+    expect(state).toMatchObject({ mode: "graph", graphRoot: "wp-1" });
+  });
+
+  it("drops the page centre when a mode is chosen", () => {
+    const centred = wikiReducer(initial(), wikiPageGraphChosen("wp-1"));
+    expect(wikiReducer(centred, wikiModeChosen("graph"))).toMatchObject({ mode: "graph", graphRoot: null });
+  });
+
+  it("stores the graph with the request it answers", () => {
+    const result: WikiGraphResult = { nodes: [], edges: [], truncated: false, warnings: ["g"] };
+    const state = wikiReducer(initial(), loadGraph.fulfilled(result, "req", { root: "wp-1", depth: 2 }));
+    expect(state.graph).toEqual({ root: "wp-1", depth: 2, result });
+    expect(state.warnings).toEqual(["g"]);
+  });
+
+  it("keeps a failed graph load's error", () => {
+    const error = { code: "wiki_unreachable", message: "global is down" };
+    const state = wikiReducer(initial(), loadGraph.rejected(null, "req", { root: null, depth: null }, error));
+    expect(state.error).toEqual(error);
+  });
+
+  it("stores the check", () => {
+    const result: WikiCheckResult = { broken: [], unresolved: [], orphans: [], provisional: [], fixed_ids: [], warnings: [] };
+    expect(wikiReducer(initial(), loadCheck.fulfilled(result, "req")).check).toEqual(result);
   });
 
   it("keeps a failed page load's error", () => {

@@ -1,11 +1,13 @@
 import { useEffect, type JSX } from "react";
 import { useAppDispatch, useAppSelector } from "../../store";
+import { WikiCheck } from "./WikiCheck";
 import { WikiEditor } from "./WikiEditor";
+import { WikiGraph } from "./WikiGraph";
 import { WikiPageView } from "./WikiPageView";
 import { openPage } from "./wikiSlice";
 import styles from "./WikiPane.module.css";
 
-/** The detail area: a page in read mode, the editor in edit and new modes; the other views arrive with their tasks and show nothing yet. */
+/** The detail area: a page in read mode, the editor in edit and new modes, and the graph and check views. */
 export const WikiPane = (): JSX.Element | null => {
   const dispatch = useAppDispatch();
   const mode = useAppSelector((s) => s.wiki.mode);
@@ -22,6 +24,12 @@ export const WikiPane = (): JSX.Element | null => {
   if (mode === "new") {
     return <WikiEditor page={null} />;
   }
+  if (mode === "graph") {
+    return <WikiGraph />;
+  }
+  if (mode === "check") {
+    return <WikiCheck />;
+  }
   if (!showsPage) {
     return null;
   }
@@ -34,5 +42,5 @@ export const WikiPane = (): JSX.Element | null => {
   if (mode === "edit") {
     return <WikiEditor page={page} />;
   }
-  return <WikiPageView page={page} outgoing={links.outgoing} />;
+  return <WikiPageView page={page} outgoing={links.outgoing} backlinks={links.backlinks} />;
 };

@@ -2,6 +2,8 @@ import { createSlice, type PayloadAction, type WritableDraft } from "@reduxjs/to
 import {
   toAppError,
   type AppError,
+  type WikiCheckResult,
+  type WikiGraphResult,
   type WikiLinksResult,
   type WikiMoveResult,
   type WikiPage,
@@ -15,6 +17,13 @@ import { createAppThunk } from "../../thunk";
 import { noticeShown } from "../ui/uiSlice";
 import type { WikiMode } from "./wikiTypes";
 
+/** A graph read, with the request it answers so a stale answer is never shown. */
+export interface WikiGraphView {
+  readonly root: string | null;
+  readonly depth: number | null;
+  readonly result: WikiGraphResult;
+}
+
 export interface WikiState {
   readonly scopes: readonly WikiScopeStatus[];
   /** The scope the sidebar shows, null until the scopes load. */
@@ -27,6 +36,10 @@ export interface WikiState {
   /** Each read page's links, by id; the Markdown view renders its links from these. */
   readonly links: Readonly<Record<string, WikiLinksResult>>;
   readonly mode: WikiMode;
+  /** The page the graph centres on; null for the whole-wiki graph. */
+  readonly graphRoot: string | null;
+  readonly graph: WikiGraphView | null;
+  readonly check: WikiCheckResult | null;
   readonly warnings: readonly string[];
   readonly error: AppError | null;
 }
@@ -39,6 +52,9 @@ const initialState: WikiState = {
   pages: {},
   links: {},
   mode: "read",
+  graphRoot: null,
+  graph: null,
+  check: null,
   warnings: [],
   error: null,
 };
@@ -79,6 +95,25 @@ export const openPage = createAppThunk<{ readonly page: WikiPage; readonly links
     }
   },
 );
+
+export const loadGraph = createAppThunk<WikiGraphResult, { readonly root: string | null; readonly depth: number | null }>(
+  "wiki/loadGraph",
+  async ({ root, depth }, { extra, rejectWithValue }) => {
+    try {
+      return await extra.api.wikiGraph(null, root, depth, null, null);
+    } catch (err: unknown) {
+      return rejectWithValue(toAppError(err));
+    }
+  },
+);
+
+export const loadCheck = createAppThunk<WikiCheckResult, void>("wiki/loadCheck", async (_, { extra, rejectWithValue }) => {
+  try {
+    return await extra.api.wikiCheck(null, null);
+  } catch (err: unknown) {
+    return rejectWithValue(toAppError(err));
+  }
+});
 
 export const syncGlobal = createAppThunk<void, void>("wiki/syncGlobal", async (_, { extra, dispatch, rejectWithValue }) => {
   try {
@@ -149,6 +184,12 @@ const wikiSlice = createSlice({
     },
     wikiModeChosen: (state, action: PayloadAction<WikiMode>) => {
       state.mode = action.payload;
+      state.graphRoot = null;
+    },
+    /** Shows the graph centred on one page. */
+    wikiPageGraphChosen: (state, action: PayloadAction<string>) => {
+      state.graphRoot = action.payload;
+      state.mode = "graph";
     },
     wikiScopeChosen: (state, action: PayloadAction<string>) => {
       state.scope = action.payload;
@@ -196,6 +237,22 @@ const wikiSlice = createSlice({
       .addCase(movePage.fulfilled, (state, action) => {
         showWrittenPage(state, action.payload.page, action.payload.warnings);
       })
+      .addCase(loadGraph.fulfilled, (state, action) => {
+        state.graph = { root: action.meta.arg.root, depth: action.meta.arg.depth, result: action.payload as WritableDraft<WikiGraphResult> };
+        state.warnings = [...action.payload.warnings];
+        state.error = null;
+      })
+      .addCase(loadGraph.rejected, (state, action) => {
+        state.error = action.payload ?? null;
+      })
+      .addCase(loadCheck.fulfilled, (state, action) => {
+        state.check = action.payload as WritableDraft<WikiCheckResult>;
+        state.warnings = [...action.payload.warnings];
+        state.error = null;
+      })
+      .addCase(loadCheck.rejected, (state, action) => {
+        state.error = action.payload ?? null;
+      })
       .addCase(removePage.fulfilled, (state, action) => {
         const { removed } = action.payload;
         delete state.pages[removed.id];
@@ -211,5 +268,5 @@ const wikiSlice = createSlice({
   },
 });
 
-export const { wikiLinkOpened, wikiModeChosen, wikiScopeChosen, pageSelected } = wikiSlice.actions;
+export const { wikiLinkOpened, wikiModeChosen, wikiPageGraphChosen, wikiScopeChosen, pageSelected } = wikiSlice.actions;
 export const wikiReducer = wikiSlice.reducer;

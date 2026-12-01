@@ -1,21 +1,23 @@
 import { Button } from "@mui/material";
 import { useState, type JSX } from "react";
-import type { WikiOutgoingLink, WikiPage } from "../../api";
+import type { WikiBacklink, WikiOutgoingLink, WikiPage } from "../../api";
 import { age } from "../../format";
 import { useAppDispatch } from "../../store";
+import { BacklinksPanel } from "./BacklinksPanel";
 import { DeletePageDialog } from "./DeletePageDialog";
 import { MovePageDialog } from "./MovePageDialog";
 import { WikiMarkdown } from "./WikiMarkdown";
-import { wikiModeChosen } from "./wikiSlice";
+import { wikiModeChosen, wikiPageGraphChosen } from "./wikiSlice";
 import styles from "./WikiPageView.module.css";
 
 export interface WikiPageViewProps {
   readonly page: WikiPage;
   readonly outgoing: readonly WikiOutgoingLink[];
+  readonly backlinks: readonly WikiBacklink[];
 }
 
 /** A page's header (title, scope, path, tags, updated, stale) and its Markdown body. */
-export const WikiPageView = ({ page, outgoing }: WikiPageViewProps): JSX.Element => {
+export const WikiPageView = ({ page, outgoing, backlinks }: WikiPageViewProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const [dialog, setDialog] = useState<"move" | "delete" | null>(null);
   return (
@@ -41,7 +43,7 @@ export const WikiPageView = ({ page, outgoing }: WikiPageViewProps): JSX.Element
           <Button size="small" className={styles.action} onClick={() => dispatch(wikiModeChosen("edit"))}>
             Edit
           </Button>
-          <Button size="small" className={styles.action} onClick={() => dispatch(wikiModeChosen("graph"))}>
+          <Button size="small" className={styles.action} onClick={() => dispatch(wikiPageGraphChosen(page.id))}>
             Graph
           </Button>
           <Button size="small" className={styles.action} onClick={() => setDialog("move")}>
@@ -53,6 +55,7 @@ export const WikiPageView = ({ page, outgoing }: WikiPageViewProps): JSX.Element
         </div>
       </header>
       <WikiMarkdown source={page.body ?? ""} outgoing={outgoing} />
+      <BacklinksPanel backlinks={backlinks} outgoing={outgoing} />
       {dialog === "move" && <MovePageDialog page={page} onClose={() => setDialog(null)} />}
       {dialog === "delete" && <DeletePageDialog page={page} onClose={() => setDialog(null)} />}
     </article>
