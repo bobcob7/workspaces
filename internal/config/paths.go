@@ -26,6 +26,8 @@ type Paths struct {
 	Environment string
 	// Artifacts holds artifacts and their comments (ADR 0078).
 	Artifacts string
+	// Wiki holds the wiki's local and project pages, caches and conversation records (ADR 0088).
+	Wiki string
 }
 
 // NewPaths lays out the files and directories under root.
@@ -44,5 +46,6 @@ func NewPaths(root string) Paths {
 		Environments:   filepath.Join(root, "environments"),
 		Environment:    filepath.Join(root, "environment"),
 		Artifacts:      filepath.Join(root, "artifacts"),
+		Wiki:           filepath.Join(root, "wiki"),
 	}
 }
