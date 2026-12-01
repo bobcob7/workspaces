@@ -55,8 +55,13 @@ pub enum TermEvent {
     Exit { code: Option<u32> },
 }
 
+/// Chunks of input a terminal queues before `write` waits.
+const INPUT_QUEUE: usize = 32;
+
 struct Term {
-    writer: Box<dyn Write + Send>,
+    /// Feeds the terminal's writer thread, so a program that isn't reading
+    /// its input stalls only writes to this terminal.
+    input: tokio::sync::mpsc::Sender<Vec<u8>>,
     master: Box<dyn MasterPty + Send>,
     killer: Box<dyn ChildKiller + Send + Sync>,
 }
@@ -231,8 +236,10 @@ impl Terminals {
             .take_writer()
             .map_err(|e| pty_error("writing the terminal", e))?;
         let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
+        let (input, queued) = tokio::sync::mpsc::channel(INPUT_QUEUE);
+        std::thread::spawn(move || feed(writer, queued));
         let term = Term {
-            writer,
+            input,
             master: pair.master,
             killer: child.clone_killer(),
         };
@@ -249,13 +256,18 @@ impl Terminals {
         Ok(id)
     }
 
-    pub fn write(&self, id: u32, data: &str) -> Result<(), AppError> {
-        let mut terms = self.lock();
-        let term = terms.get_mut(&id).ok_or_else(|| not_open(id))?;
-        term.writer
-            .write_all(data.as_bytes())
-            .and_then(|()| term.writer.flush())
-            .map_err(|e| pty_error("writing the terminal", e))
+    /// Queues data for the terminal's writer thread. The map lock is not
+    /// held while waiting for room, so a stalled terminal blocks nobody else.
+    pub async fn write(&self, id: u32, data: &str) -> Result<(), AppError> {
+        let input = self
+            .lock()
+            .get(&id)
+            .map(|term| term.input.clone())
+            .ok_or_else(|| not_open(id))?;
+        input
+            .send(data.as_bytes().to_vec())
+            .await
+            .map_err(|_| pty_error("writing the terminal", "its input is closed"))
     }
 
     pub fn resize(&self, id: u32, cols: u16, rows: u16) -> Result<(), AppError> {
@@ -288,6 +300,19 @@ impl Terminals {
         self.terms
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+/// Writes queued input to the pty until the queue closes or a write fails.
+fn feed(mut writer: Box<dyn Write + Send>, mut queued: tokio::sync::mpsc::Receiver<Vec<u8>>) {
+    while let Some(bytes) = queued.blocking_recv() {
+        if writer
+            .write_all(&bytes)
+            .and_then(|()| writer.flush())
+            .is_err()
+        {
+            return;
+        }
     }
 }
 
@@ -344,6 +369,13 @@ fn take_text(pending: &mut Vec<u8>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn write_blocking(terminals: &Terminals, id: u32, data: &str) -> Result<(), AppError> {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(terminals.write(id, data))
+    }
 
     #[test]
     fn take_text_keeps_split_character_for_next_read() {
@@ -550,7 +582,7 @@ mod tests {
                 channel,
             )
             .unwrap();
-        terminals.write(id, "hello\r").unwrap();
+        write_blocking(&terminals, id, "hello\r").unwrap();
         let mut output = String::new();
         let mut exit = None;
         while let Ok(json) = rx.recv_timeout(Duration::from_secs(5)) {
@@ -603,7 +635,7 @@ mod tests {
                 channel,
             )
             .unwrap();
-        terminals.write(id, "hello\r").unwrap();
+        write_blocking(&terminals, id, "hello\r").unwrap();
         let mut output = String::new();
         let mut exit = None;
         while let Ok(event) = rx.recv_timeout(Duration::from_secs(5)) {
@@ -621,6 +653,69 @@ mod tests {
         );
         assert!(output.contains("got: hello"), "output: {output:?}");
         assert_eq!(exit, Some(serde_json::json!(3)));
+    }
+
+    /// A terminal whose program never reads its input.
+    fn stuck_terminal(terminals: &Terminals, dir: &tempfile::TempDir) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
+        let ws = dir.path().join("ws");
+        std::fs::write(&ws, "#!/bin/sh\n[ \"$1\" = probe ] && exit 0\nsleep 30\n").unwrap();
+        std::fs::set_permissions(&ws, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_support::wait_until_executable(&ws);
+        let spec = TermSpec::Shell {
+            name: None,
+            specs: vec![],
+            environment: None,
+        };
+        let channel = Channel::new(|_| Ok(()));
+        terminals
+            .open(
+                &spec,
+                &format!("{}:/bin:/usr/bin", dir.path().display()),
+                80,
+                24,
+                channel,
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn a_blocked_write_does_not_block_other_terminals() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let dir_a = tempfile::tempdir().unwrap();
+        let dir_b = tempfile::tempdir().unwrap();
+        let terminals = Arc::new(Terminals::default());
+        let a = stuck_terminal(&terminals, &dir_a);
+        let b = stuck_terminal(&terminals, &dir_b);
+        let flood = Arc::clone(&terminals);
+        // Far more than the tty queue and any write buffer hold.
+        std::thread::spawn(move || {
+            // Whole lines: a canonical tty discards an over-long unterminated line
+            // instead of blocking the writer.
+            let chunk = "xxxxxxx\n".repeat(8 * 1024);
+            for _ in 0..256 {
+                if write_blocking(&flood, a, &chunk).is_err() {
+                    return;
+                }
+            }
+        });
+        std::thread::sleep(Duration::from_millis(500));
+        let (done_tx, done_rx) = mpsc::channel();
+        let other = Arc::clone(&terminals);
+        std::thread::spawn(move || {
+            let outcome = (
+                write_blocking(&other, b, "hi"),
+                other.resize(b, 100, 30),
+                other.close(b),
+            );
+            let _ = done_tx.send(outcome);
+        });
+        let outcome = done_rx
+            .recv_timeout(Duration::from_secs(3))
+            .expect("terminal b's write, resize and close were blocked by terminal a");
+        assert!(outcome.0.is_ok() && outcome.1.is_ok() && outcome.2.is_ok());
+        terminals.close_all();
     }
 
     /// Attaches to a real session for a few seconds, then detaches:
