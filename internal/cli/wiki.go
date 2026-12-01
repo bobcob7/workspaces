@@ -1,20 +1,27 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
+	"path/filepath"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/wiki"
+	"github.com/bobcob7/workspaces/internal/wiki/global"
 	"github.com/bobcob7/workspaces/internal/wiki/hub"
 	"github.com/bobcob7/workspaces/internal/wiki/links"
 	"github.com/bobcob7/workspaces/internal/wiki/projects"
 	"github.com/bobcob7/workspaces/internal/wiki/search"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
+
+// wikiTokenEnv names the global wiki's bearer token: the environment first, then secrets.env (W14).
+const wikiTokenEnv = "WIKI_GLOBAL_TOKEN"
 
 const (
 	projectSourceNone  = "none"
@@ -53,13 +60,169 @@ func (a *App) newWikiCmd() *cobra.Command {
 		a.newWikiConversationsCmd(),
 		a.newWikiCiteCmd(),
 		a.newWikiScanCmd(),
+		a.newWikiServeCmd(),
+		a.newWikiSyncCmd(),
 	)
 	return cmd
 }
 
-// wikiHub is the hub for caller, over the wiki directory of the config.
+// wikiHub is the hub for caller, over the wiki directory of the config and,
+// when [wiki.global] names a server, the global scope (ADR 0088).
 func (a *App) wikiHub(caller hub.Caller) *hub.Hub {
-	return hub.New(hub.Config{WikiDir: a.paths.Wiki, Now: a.now, Log: a.log}, caller)
+	caller.Remote = caller.Remote || a.environment != ""
+	cfg := hub.Config{WikiDir: a.paths.Wiki, Now: a.now, Log: a.log}
+	if !a.config.Wiki.Global.Enabled() {
+		return hub.New(cfg, caller)
+	}
+	backend, err := a.globalBackend()
+	if err != nil {
+		cfg.Global = failedGlobal{err: err}
+		return hub.New(cfg, caller)
+	}
+	cfg.Global = backend
+	cfg.GlobalSkip = backend.RecentFailure
+	return hub.New(cfg, caller)
+}
+
+// globalBackend is the global scope's backend from [wiki.global], which must be
+// enabled. A bad table or secret is config_invalid.
+func (a *App) globalBackend() (*global.Backend, error) {
+	g := &a.config.Wiki.Global
+	if err := g.Check(a.paths.Root); err != nil {
+		return nil, newError(codeConfigInvalid, err)
+	}
+	token, err := a.globalToken()
+	if err != nil {
+		return nil, err
+	}
+	client, err := global.NewClient(a.globalClientOptions(g, token))
+	if err != nil {
+		return nil, err
+	}
+	var cache *global.Cache
+	if g.CacheOn() {
+		cache, err = global.OpenCache(filepath.Join(a.paths.Wiki, "cache", "global"), a.now)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return global.NewBackend(client, cache, a.log), nil
+}
+
+// globalToken is the bearer token from the environment, else from secrets.env.
+func (a *App) globalToken() (string, error) {
+	if token := envValue(a.environ, wikiTokenEnv); token != "" {
+		return token, nil
+	}
+	secrets, _, err := config.ReadSecrets(a.paths.Root)
+	if err != nil {
+		return "", newError(codeConfigInvalid, err)
+	}
+	return secrets[wikiTokenEnv], nil
+}
+
+// globalClientOptions are the client's options from [wiki.global] and token.
+func (a *App) globalClientOptions(g *config.WikiGlobal, token string) global.ClientOptions {
+	return global.ClientOptions{
+		URL:      g.URL,
+		CAFile:   a.configFile(g, g.CAFile),
+		CertFile: a.configFile(g, g.CertFile),
+		KeyFile:  a.configFile(g, g.KeyFile),
+		Token:    token,
+		Timeout:  g.RequestTimeout(),
+	}
+}
+
+// configFile is file as a path, relative names under the config dir; "" stays "".
+func (a *App) configFile(g *config.WikiGlobal, file string) string {
+	if file == "" {
+		return ""
+	}
+	return g.Path(a.paths.Root, file)
+}
+
+// failedGlobal stands in for a global scope whose [wiki.global] can't be used:
+// every operation fails with its error.
+type failedGlobal struct {
+	err error
+}
+
+// Scope is the global scope.
+func (f failedGlobal) Scope() wiki.Scope {
+	return wiki.Scope{Kind: wiki.KindGlobal}
+}
+
+// Get fails.
+func (f failedGlobal) Get(context.Context, wiki.PageRef) (*wiki.Page, error) {
+	return nil, f.err
+}
+
+// List fails.
+func (f failedGlobal) List(context.Context, wiki.ListOptions) (wiki.ListResult, error) {
+	return wiki.ListResult{}, f.err
+}
+
+// Put fails.
+func (f failedGlobal) Put(context.Context, *wiki.PutRequest) (*wiki.PutResult, error) {
+	return nil, f.err
+}
+
+// Move fails.
+func (f failedGlobal) Move(context.Context, *wiki.MoveRequest) (*wiki.MoveResult, error) {
+	return nil, f.err
+}
+
+// Delete fails.
+func (f failedGlobal) Delete(context.Context, string, string) (*wiki.DeleteResult, error) {
+	return nil, f.err
+}
+
+// Search fails.
+func (f failedGlobal) Search(context.Context, search.Node, search.Options) (*search.Result, error) {
+	return nil, f.err
+}
+
+// Outgoing fails.
+func (f failedGlobal) Outgoing(context.Context, string) ([]links.Raw, error) {
+	return nil, f.err
+}
+
+// Backlinks fails.
+func (f failedGlobal) Backlinks(context.Context, wiki.Summary) ([]links.BacklinkEdge, error) {
+	return nil, f.err
+}
+
+// Table is empty: no link resolves into a scope that can't be read.
+func (f failedGlobal) Table(context.Context) (links.Table, error) {
+	return noTable{}, nil
+}
+
+// Graph fails.
+func (f failedGlobal) Graph(context.Context, links.GraphOptions) (*links.Graph, error) {
+	return nil, f.err
+}
+
+// noTable resolves no links.
+type noTable struct{}
+
+// ByID finds nothing.
+func (noTable) ByID(string) (wiki.Summary, bool) {
+	return wiki.Summary{}, false
+}
+
+// ByPath finds nothing.
+func (noTable) ByPath(string) (wiki.Summary, bool) {
+	return wiki.Summary{}, false
+}
+
+// ByAlias finds nothing.
+func (noTable) ByAlias(string) (wiki.Summary, bool) {
+	return wiki.Summary{}, false
+}
+
+// ByTitle finds nothing.
+func (noTable) ByTitle(string) []wiki.Summary {
+	return nil
 }
 
 // wikiCallerFor is the caller working in workspace id: its record, and its

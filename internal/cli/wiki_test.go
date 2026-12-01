@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/wiki"
 	"github.com/bobcob7/workspaces/internal/wiki/hub"
 	"github.com/bobcob7/workspaces/internal/wiki/projects"
@@ -217,5 +219,37 @@ func TestWikiSummary(t *testing.T) {
 		got := wikiSummary(&wiki.Summary{Path: "a"})
 		assert.NotNil(t, got.Tags)
 		assert.Empty(t, got.Tags)
+	})
+}
+
+func TestApp_WikiGlobalConfig(t *testing.T) {
+	t.Parallel()
+	t.Run("a bad [wiki.global] fails every global operation with config_invalid", func(t *testing.T) {
+		t.Parallel()
+		app := New("test", nil, io.Discard, io.Discard, &configLoaderMock{}, nil)
+		app.config = config.Config{Wiki: config.Wiki{Global: config.WikiGlobal{URL: "http://wiki.example.com"}}}
+		global, err := app.wikiHub(hub.Caller{Person: true}).Backend(t.Context(), wiki.Scope{Kind: wiki.KindGlobal})
+		require.NoError(t, err)
+		_, err = global.Get(t.Context(), wiki.PageRef{ID: "wp-0123456789ab"})
+		assert.Equal(t, codeConfigInvalid, asCLIError(err).code)
+	})
+	t.Run("a failed global scope has no links to resolve", func(t *testing.T) {
+		t.Parallel()
+		table, err := failedGlobal{err: io.EOF}.Table(t.Context())
+		require.NoError(t, err)
+		_, ok := table.ByPath("anything")
+		assert.False(t, ok)
+	})
+}
+
+func TestApp_WikiRemoteEnvironment(t *testing.T) {
+	t.Parallel()
+	t.Run("an enrolled environment's agent refuses the local scope as remote_environment", func(t *testing.T) {
+		t.Parallel()
+		app := New("test", nil, io.Discard, io.Discard, &configLoaderMock{}, nil)
+		app.environment = "env-a"
+		_, err := app.wikiHub(hub.Caller{Person: true}).Backend(t.Context(), wiki.Scope{Kind: wiki.KindLocal})
+		require.ErrorIs(t, err, wiki.ErrUnreachable)
+		assert.ErrorContains(t, err, "remote_environment")
 	})
 }
