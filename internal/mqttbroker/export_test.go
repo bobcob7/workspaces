@@ -107,3 +107,11 @@ func (b *Broker) SetQueueSize(n int) {
 
 // Workers is how many subscription goroutines are running.
 func (b *Broker) Workers() int { return int(b.workers.Load()) }
+
+// OnSubscribeChecked makes Subscribe call fn after it has seen the broker
+// running and before it registers the subscription.
+func (b *Broker) OnSubscribeChecked(fn func()) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.afterRunning = fn
+}
