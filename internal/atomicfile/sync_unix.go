@@ -1,6 +1,6 @@
 //go:build unix
 
-package artifact
+package atomicfile
 
 import (
 	"errors"
@@ -9,9 +9,9 @@ import (
 	"syscall"
 )
 
-// syncDirectory fsyncs dir. Filesystems that can't sync a directory are
-// not an error: the rename is already as durable as they allow.
-func syncDirectory(dir string) error {
+// SyncDir fsyncs dir. Filesystems that can't sync a directory are not an
+// error: the rename is already as durable as they allow.
+func SyncDir(dir string) error {
 	d, err := os.Open(dir)
 	if err != nil {
 		return fmt.Errorf("opening %s to sync it: %w", dir, err)
