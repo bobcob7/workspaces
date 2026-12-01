@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -463,9 +464,12 @@ func TestStore_prepare(t *testing.T) {
 		rec := addText(t, s, "notes.txt", "one\n")
 		dirInfo, err := os.Stat(filepath.Join(dir, rec.ID))
 		require.NoError(t, err)
-		assert.Equal(t, os.FileMode(0o700), dirInfo.Mode().Perm())
 		fileInfo, err := os.Stat(filepath.Join(dir, rec.ID, recordFile))
 		require.NoError(t, err)
+		if runtime.GOOS == "windows" {
+			t.Skip("Windows has no unix permission bits to assert")
+		}
+		assert.Equal(t, os.FileMode(0o700), dirInfo.Mode().Perm())
 		assert.Equal(t, os.FileMode(0o600), fileInfo.Mode().Perm())
 	})
 }
