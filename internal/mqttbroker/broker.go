@@ -219,12 +219,10 @@ func (b *Broker) Subscribe(ctx context.Context, filter string, fn func(envproto.
 	sub := newSubscription(filter, b.queueSize, b.log)
 	b.subs[sub] = struct{}{}
 	b.workers.Add(1)
-	b.handlers.Add(1)
-	go func() {
-		defer b.handlers.Done()
+	b.handlers.Go(func() {
 		defer b.workers.Add(-1)
 		sub.run(fn)
-	}()
+	})
 	b.mu.Unlock()
 	handler := func(_ *mqtt.Client, _ packets.Subscription, pk packets.Packet) { sub.enqueue(messageOf(&pk)) }
 	if err := srv.Subscribe(filter, id, handler); err != nil {
