@@ -1,4 +1,4 @@
-import { useEffect, type JSX } from "react";
+import { useEffect, useRef, type JSX } from "react";
 import { useStore } from "react-redux";
 import { useAppDispatch, useAppSelector, type RootState } from "../../store";
 import { artifactLinkOpened, loadArtifacts } from "./artifactsSlice";
@@ -40,34 +40,43 @@ export const useArtifactsLoaded = (): boolean => {
 const useRefetchWhenMissing = (missing: boolean): (() => void) => {
   const dispatch = useAppDispatch();
   const store = useStore<RootState>();
+  /** The one pending throttle timer: a re-armed refetch replaces it, and unmount or resolution clears it. */
+  const timerRef = useRef<number | null>(null);
+  const clearTimer = (): void => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
   /** Loads now, or when the throttle window ends; a load that started after `since` already covers this reference. */
-  const refetch = (since = Date.now()): number | null => {
+  const refetch = (since = Date.now()): void => {
+    clearTimer();
     const { loading, loadStartedAt } = store.getState().artifacts;
     if (loadStartedAt !== null && loadStartedAt > since) {
-      return null;
+      return;
     }
     const wait = loadStartedAt === null ? 0 : loadStartedAt + REFERENCE_REFETCH_MS - Date.now();
     if (wait > 0) {
-      return window.setTimeout(() => refetch(since), wait);
+      timerRef.current = window.setTimeout(() => {
+        timerRef.current = null;
+        refetch(since);
+      }, wait);
+      return;
     }
     if (!loading) {
       void dispatch(loadArtifacts());
     }
-    return null;
   };
   useEffect(() => {
     if (!missing) {
       return;
     }
-    const timer = refetch();
-    return () => {
-      if (timer !== null) {
-        window.clearTimeout(timer);
-      }
-    };
+    refetch();
+    return clearTimer;
     // Once per time the reference goes missing, not on each load it starts.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [missing]);
+  useEffect(() => clearTimer, []);
   return () => void refetch();
 };
 

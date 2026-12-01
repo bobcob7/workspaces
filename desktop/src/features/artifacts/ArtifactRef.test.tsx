@@ -78,4 +78,85 @@ describe("ArtifactRef", () => {
     expect(store.getState().artifacts.selected).toBe("art-0000000a");
     expect(store.getState().artifacts.requestedRev).toBe(3);
   });
+
+  /** Renders one unresolved reference and lets the first, immediate load settle. */
+  const renderMissing = async (artifactList: () => Promise<readonly ArtifactSummary[]>): Promise<{ unmount: () => void }> => {
+    const store = testStore({ api: fakeApi({ artifactList }) });
+    const view = renderWithStore(<ArtifactRef id="art-0000000a" rev={null} raw="@artifact:art-0000000a" />, store);
+    await screen.findByRole("link", { name: "@artifact:art-0000000a" });
+    return view;
+  };
+
+  it("does not load again after it unmounts inside the throttle window", async () => {
+    const artifactList = vi.fn(async () => [old]);
+    const { unmount } = await renderMissing(artifactList);
+    await userEvent.click(screen.getByRole("link"));
+    const before = artifactList.mock.calls.length;
+
+    unmount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(REFERENCE_REFETCH_MS * 3);
+    });
+
+    expect(artifactList).toHaveBeenCalledTimes(before);
+  });
+
+  it("refetches after the window ends for a click inside it", async () => {
+    const artifactList = vi.fn(async () => [old]);
+    await renderMissing(artifactList);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(REFERENCE_REFETCH_MS);
+    });
+    const before = artifactList.mock.calls.length;
+
+    await userEvent.click(screen.getByRole("link"));
+    expect(artifactList).toHaveBeenCalledTimes(before);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(REFERENCE_REFETCH_MS);
+    });
+
+    expect(artifactList).toHaveBeenCalledTimes(before + 1);
+  });
+
+  it("clears the click's timer when it unmounts before the window ends", async () => {
+    const artifactList = vi.fn(async () => [old]);
+    const { unmount } = await renderMissing(artifactList);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(REFERENCE_REFETCH_MS);
+    });
+    await userEvent.click(screen.getByRole("link"));
+    const before = artifactList.mock.calls.length;
+
+    unmount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(REFERENCE_REFETCH_MS * 3);
+    });
+
+    expect(artifactList).toHaveBeenCalledTimes(before);
+  });
+
+  it("does not fetch twice for a click while a newer load is running", async () => {
+    let release: (items: ArtifactSummary[]) => void = () => undefined;
+    const artifactList = vi
+      .fn()
+      .mockResolvedValueOnce([old])
+      .mockImplementation(() => new Promise<ArtifactSummary[]>((resolve) => (release = resolve)));
+    await renderMissing(artifactList);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(REFERENCE_REFETCH_MS);
+    });
+    const running = artifactList.mock.calls.length;
+
+    await userEvent.click(screen.getByRole("link"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(REFERENCE_REFETCH_MS * 2);
+    });
+    expect(artifactList).toHaveBeenCalledTimes(running);
+
+    await act(async () => release([old]));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(REFERENCE_REFETCH_MS * 2);
+    });
+    expect(artifactList).toHaveBeenCalledTimes(running);
+  });
 });
