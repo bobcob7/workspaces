@@ -357,18 +357,27 @@ func directRemoteIDs(children []remoteChild, caller string) []string {
 }
 
 // attachRemote makes each target that names no local workspace the target of
-// the remote child with its id, when the ledger has one.
+// the remote child with its id, when the ledger has one. Two targets naming
+// one remote child (keyed env/id) leave one, since the second removal would
+// fail on a child the first already removed.
 func attachRemote(targets []rmTarget, children []remoteChild) []rmTarget {
+	out := targets[:0:0]
+	seen := map[string]bool{}
 	for i := range targets {
-		t := &targets[i]
-		if t.ws.ID != "" || t.swept != nil {
-			continue
+		t := targets[i]
+		if t.ws.ID == "" && t.swept == nil {
+			if rc, ok := remoteByID(children, t.arg); ok {
+				key := rc.env + "/" + rc.id
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+				t = rmTarget{arg: t.arg, remote: &rc}
+			}
 		}
-		if rc, ok := remoteByID(children, t.arg); ok {
-			targets[i] = rmTarget{arg: t.arg, remote: &rc}
-		}
+		out = append(out, t)
 	}
-	return targets
+	return out
 }
 
 // removeRemote removes child rc on its environment, or under --dry-run only

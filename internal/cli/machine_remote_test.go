@@ -475,6 +475,24 @@ func TestApp_runMachineRm_remoteChild(t *testing.T) {
 		require.NoError(t, e.app.runMachineRm(t.Context(), removeHelper()))
 		assert.Equal(t, []string{"record", "rm"}, childOpsOf(t, host.Calls()))
 	})
+	t.Run("the same remote child named twice is removed once", func(t *testing.T) {
+		e := newMachineApp(t)
+		writeCallerScope(t, e.app.paths.State, linuxRef)
+		removals := 0
+		host := serveChildHost(t, e, []envproto.ScopeChild{remoteHelperChild(t)}, func(childOp string, args envproto.ScopeChildArgs) envproto.Reply {
+			if childOp == "rm" {
+				removals++
+				if removals > 1 {
+					return envproto.Reply{Error: &envproto.ReplyError{Code: "workspace_not_found", Message: "no workspace helper"}}
+				}
+			}
+			return helperAnswer(t, remoteHelperRecord(t))(childOp, args)
+		})
+		opts := removeHelper()
+		opts.workspaces = []string{"helper", "helper"}
+		require.NoError(t, e.app.runMachineRm(t.Context(), opts))
+		assert.Equal(t, []string{"record", "rm"}, childOpsOf(t, host.Calls()))
+	})
 	t.Run("--all selects the remote child with no id given", func(t *testing.T) {
 		e := newMachineApp(t)
 		writeCallerScope(t, e.app.paths.State, linuxRef)
