@@ -262,7 +262,10 @@ async fn show(runner: &Runner, id: &str) -> CmdResult<Artifact> {
     Ok(result.artifact)
 }
 
-/// One revision's bytes, base64 encoded (the latest by default).
+/// One revision's bytes, base64 encoded. The revision is `rev` if given,
+/// else the `/r<n>` suffix of `id`, else the latest; an explicit `rev` wins
+/// over a suffix. A suffix other than `/r1` to `/r999` makes the id invalid
+/// (`bad_args`), and a revision the artifact lacks is `artifact_unknown`.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn artifact_read(
     state: State<'_, AppState>,

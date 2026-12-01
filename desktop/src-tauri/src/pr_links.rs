@@ -1,7 +1,10 @@
 //! Pull request links for a background session. Claude Code reports only
 //! some PRs in `state.json`'s children, and drops one once it is merged or
 //! closed, so the transcript is scanned for PR URLs of any forge and every PR
-//! link seen is kept in `pr-links.json` beside `desktop.json`.
+//! link seen is kept in `pr-links.json` beside `desktop.json`. A session's
+//! links are kept while it appears in listings and forgotten once it has not
+//! appeared for 30 days (`RETAIN_SECS`); a file from before last-seen times
+//! starts each session's 30 days when it is loaded.
 
 use crate::jobs::{JobChild, JobState};
 use serde::{Deserialize, Serialize};
