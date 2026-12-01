@@ -659,8 +659,8 @@ func TestBroker_Close(t *testing.T) {
 		closed := make(chan error, 1)
 		go func() { closed <- f.broker.Close() }()
 		select {
-		case <-closed:
-			require.FailNow(t, "Close returned while a handler was still running")
+		case err := <-closed:
+			require.FailNow(t, "Close returned while a handler was still running", "Close error: %v", err)
 		case <-time.After(100 * time.Millisecond):
 		}
 		open.Do(func() { close(gate) })
