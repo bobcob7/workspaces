@@ -40,6 +40,12 @@ afterEach(() => {
 });
 
 describe("MarkdownViewer", () => {
+  it("lets the document take programmatic focus, so a closed comment popover can return to it", () => {
+    renderViewer();
+
+    expect(screen.getByRole("article", { name: "Document" })).toHaveAttribute("tabindex", "-1");
+  });
+
   it("gives each block its source lines, as the selection anchors need", () => {
     const { container } = renderViewer({ source: "# A\n\nB **c**\n" });
 

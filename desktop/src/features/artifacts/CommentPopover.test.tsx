@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState, type JSX } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CommentPopover } from "./CommentPopover";
 
@@ -39,6 +40,22 @@ const renderPopover = (anchorEl: HTMLElement | null, onDismiss = vi.fn()): Retur
     </CommentPopover>,
   );
 
+/** Mounts the popover until it is dismissed, as the pane does. */
+const Harness = ({ anchorEl }: { readonly anchorEl: HTMLElement }): JSX.Element | null => {
+  const [open, setOpen] = useState(true);
+  if (!open) {
+    return null;
+  }
+  return (
+    <CommentPopover anchorEl={anchorEl} onDismiss={() => setOpen(false)}>
+      <textarea aria-label="Comment" />
+      <button type="button" onClick={() => setOpen(false)}>
+        Cancel
+      </button>
+    </CommentPopover>
+  );
+};
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -63,17 +80,28 @@ describe("CommentPopover", () => {
     expect(onDismiss).toHaveBeenCalledOnce();
   });
 
-  it("calls onDismiss when Escape is pressed while focus is elsewhere on the page", () => {
+  it("calls onDismiss when Escape is pressed while focus is on the page body", () => {
     setViewport(1280, 800);
     const onDismiss = vi.fn();
     renderPopover(addAnchor({ top: 100, left: 50, width: 200, height: 20 }), onDismiss);
-    const outside = document.createElement("button");
-    document.body.append(outside);
-    outside.focus();
+    (document.activeElement as HTMLElement).blur();
 
-    fireEvent.keyDown(outside, { key: "Escape" });
+    fireEvent.keyDown(document.body, { key: "Escape" });
 
     expect(onDismiss).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the draft when Escape is pressed in another field of the pane", () => {
+    setViewport(1280, 800);
+    const onDismiss = vi.fn();
+    renderPopover(addAnchor({ top: 100, left: 50, width: 200, height: 20 }), onDismiss);
+    const reply = document.createElement("textarea");
+    document.body.append(reply);
+    reply.focus();
+
+    fireEvent.keyDown(reply, { key: "Escape" });
+
+    expect(onDismiss).not.toHaveBeenCalled();
   });
 
   it("leaves Escape to another dialog that has focus", () => {
@@ -148,11 +176,72 @@ describe("CommentPopover", () => {
   it("returns focus to the anchor when Escape dismisses it", async () => {
     setViewport(1280, 800);
     const anchor = addAnchor({ top: 100, left: 50, width: 200, height: 20 });
-    renderPopover(anchor);
+    render(<Harness anchorEl={anchor} />);
 
     await userEvent.keyboard("{Escape}");
 
     expect(anchor).toHaveFocus();
+  });
+
+  it("keeps focus in the textarea when the anchor changes while a draft is open", () => {
+    setViewport(1280, 800);
+    const first = addAnchor({ top: 100, left: 50, width: 200, height: 20 });
+    const second = addAnchor({ top: 300, left: 50, width: 200, height: 20 });
+    const popover = (anchorEl: HTMLElement): JSX.Element => (
+      <CommentPopover anchorEl={anchorEl} onDismiss={vi.fn()}>
+        <textarea aria-label="Comment" />
+      </CommentPopover>
+    );
+    const { rerender } = render(popover(first));
+    const textarea = screen.getByRole("textbox", { name: "Comment" });
+    expect(textarea).toHaveFocus();
+
+    rerender(popover(second));
+
+    expect(textarea).toHaveFocus();
+  });
+
+  it("returns focus to the element that had it before the popover opened, when it closes", async () => {
+    setViewport(1280, 800);
+    const anchor = addAnchor({ top: 100, left: 50, width: 200, height: 20 });
+    const before = document.createElement("button");
+    document.body.append(before);
+    before.focus();
+    render(<Harness anchorEl={anchor} />);
+    expect(screen.getByRole("textbox", { name: "Comment" })).toHaveFocus();
+
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(before).toHaveFocus();
+  });
+
+  it("returns focus to the saved element when Escape closes it", async () => {
+    setViewport(1280, 800);
+    const anchor = addAnchor({ top: 100, left: 50, width: 200, height: 20 });
+    const before = document.createElement("button");
+    document.body.append(before);
+    before.focus();
+    render(<Harness anchorEl={anchor} />);
+
+    await userEvent.keyboard("{Escape}");
+
+    expect(before).toHaveFocus();
+  });
+
+  it("falls back to the article when nothing focusable was focused and the anchor can't take focus", async () => {
+    setViewport(1280, 800);
+    const article = document.createElement("article");
+    article.tabIndex = -1;
+    const block = document.createElement("p");
+    article.append(block);
+    document.body.append(article);
+    vi.spyOn(block, "getBoundingClientRect").mockReturnValue(toDomRect({ top: 100, left: 50, width: 200, height: 20 }));
+    render(<Harness anchorEl={block} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(article).toHaveFocus();
   });
 
   it("repositions when the page scrolls", () => {

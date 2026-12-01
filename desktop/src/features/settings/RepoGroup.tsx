@@ -4,7 +4,7 @@ import type { AppError, ConfiguredHost, ConfigListing, ConfigSetting, ConfigValu
 import { useAppDispatch, useAppSelector } from "../../store";
 import { ConfigSource } from "./ConfigSource";
 import { Row } from "./Row";
-import { fetchConfig, groupChosen, resolveSpec, searchSpecs, setConfig, settingOf } from "./settingsSlice";
+import { fetchConfig, groupChosen, resolveSpec, searchCleared, searchSpecs, setConfig, settingOf } from "./settingsSlice";
 import settingsStyles from "./SettingsPane.module.css";
 import styles from "./RepoGroup.module.css";
 
@@ -175,6 +175,7 @@ const SpecRow = (): JSX.Element => {
   const query = text.trim();
   useEffect(() => {
     if (query.length < 2) {
+      dispatch(searchCleared());
       return;
     }
     const timer = setTimeout(() => void dispatch(searchSpecs(query)), 250);

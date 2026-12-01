@@ -127,4 +127,13 @@ describe("Repos", () => {
     await userEvent.type(spec(), "bea");
     await waitFor(() => expect(api.cacheSearch).toHaveBeenCalledWith("bea", true, 8));
   });
+
+  it("drops the matches when the text falls under two characters", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { store } = await open(fakeApi({ cacheSearch: vi.fn(async () => [{ id: "github.com/bobcob7/beacon", ref: null }]) }));
+    await userEvent.type(spec(), "bea");
+    await waitFor(() => expect(store.getState().settings.searchMatches).toHaveLength(1));
+    await userEvent.type(spec(), "{Backspace}{Backspace}");
+    await waitFor(() => expect(store.getState().settings.searchMatches).toEqual([]));
+  });
 });

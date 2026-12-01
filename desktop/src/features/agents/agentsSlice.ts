@@ -20,6 +20,8 @@ export interface AgentsState {
   readonly warnings: readonly string[];
   readonly loaded: boolean;
   readonly loading: boolean;
+  /** A fetch was asked for while another was in flight: the next one starts when that one ends. */
+  readonly refreshQueued: boolean;
   readonly error: AppError | null;
   /** Keys of entries with an action in flight. */
   readonly busy: readonly string[];
@@ -42,6 +44,7 @@ const initialState: AgentsState = {
   warnings: [],
   loaded: false,
   loading: false,
+  refreshQueued: false,
   error: null,
   busy: [],
   creating: false,
@@ -68,14 +71,20 @@ const retainListed = (
 
 export const fetchEntries = createAppThunk<Listing, void>(
   "agents/fetch",
-  async (_arg, { extra, rejectWithValue }) => {
+  async (_arg, { extra, getState, dispatch, rejectWithValue }) => {
     try {
-      return await extra.api.listEntries();
+      let listing = await extra.api.listEntries();
+      // A change made while this fetch ran may be missing from it: fetch once more.
+      while (getState().agents.refreshQueued) {
+        dispatch(refreshStarted());
+        listing = await extra.api.listEntries();
+      }
+      return listing;
     } catch (err: unknown) {
       return rejectWithValue(toAppError(err));
     }
   },
-  { condition: (_arg, { getState }) => !getState().agents.loading },
+  { condition: (_arg, { getState }) => !getState().agents.loading, dispatchConditionRejection: true },
 );
 
 export const createAgent = createAppThunk<Created, NewAgent>(
@@ -229,6 +238,10 @@ const agentsSlice = createSlice({
   name: "agents",
   initialState,
   reducers: {
+    /** The queued fetch is starting. */
+    refreshStarted: (state) => {
+      state.refreshQueued = false;
+    },
     createErrorCleared: (state) => {
       state.createError = null;
     },
@@ -261,6 +274,7 @@ const agentsSlice = createSlice({
     builder
       .addCase(fetchEntries.pending, (state) => {
         state.loading = true;
+        state.refreshQueued = false;
       })
       .addCase(fetchEntries.fulfilled, (state, action): AgentsState => ({
         ...state,
@@ -272,6 +286,10 @@ const agentsSlice = createSlice({
         expanded: retainListed(state.expanded, action.payload.entries),
       }))
       .addCase(fetchEntries.rejected, (state, action) => {
+        if (action.meta.condition === true) {
+          state.refreshQueued = true;
+          return;
+        }
         state.loading = false;
         state.loaded = true;
         state.error = action.payload ?? { code: "internal", message: action.error.message ?? "listing failed" };
@@ -323,6 +341,7 @@ export const {
   queryChanged,
   statusFilterChanged,
   filtersCleared,
+  refreshStarted,
 } =
   agentsSlice.actions;
 export const agentsReducer = agentsSlice.reducer;

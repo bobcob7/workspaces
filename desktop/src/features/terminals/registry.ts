@@ -94,7 +94,11 @@ export class TerminalRegistry implements TerminalHost {
         void this.api.terminalResize(handle.id, cols, rows).catch(() => undefined);
       }
     });
-    handle.id = await this.api.terminalOpen(spec, term.cols, term.rows, (event) => {
+    const id = await this.api.terminalOpen(spec, term.cols, term.rows, (event) => {
+      if (this.handles.get(key) !== handle) {
+        // Replaced or closed: the term is disposed and onExit belongs to a terminal that is gone.
+        return;
+      }
       if (event.event === "data") {
         term.write(event.data);
         return;
@@ -103,13 +107,20 @@ export class TerminalRegistry implements TerminalHost {
       term.write(`\r\n\x1b[2m[exited${event.code === null ? "" : ` with status ${event.code}`}]\x1b[0m\r\n`);
       onExit(event.code);
     });
+    if (this.handles.get(key) !== handle) {
+      // The terminal was closed, or reopened, while it was opening: nothing owns this pty.
+      await this.api.terminalClose(id).catch(() => undefined);
+      return;
+    }
+    handle.id = id;
   }
 
   async close(key: string): Promise<void> {
     const handle = this.handles.get(key);
+    const id = handle !== undefined && !handle.closed ? handle.id : null;
     this.dispose(key);
-    if (handle !== undefined && handle.id !== null && !handle.closed) {
-      await this.api.terminalClose(handle.id);
+    if (id !== null) {
+      await this.api.terminalClose(id);
     }
   }
 
@@ -204,6 +215,7 @@ export class TerminalRegistry implements TerminalHost {
     if (handle === undefined) {
       return;
     }
+    handle.closed = true;
     handle.element.remove();
     handle.term.dispose();
     this.handles.delete(key);
