@@ -17,9 +17,9 @@ import (
 func setTestWorkspaces(e *mockedApp, list ...workspace.Workspace) {
 	e.store.ListFunc = func() ([]workspace.Workspace, error) { return list, nil }
 	e.store.FindFunc = func(arg string) (workspace.Workspace, error) {
-		for _, ws := range list {
-			if ws.ID == arg {
-				return ws, nil
+		for i := range list {
+			if list[i].ID == arg {
+				return list[i], nil
 			}
 		}
 		return workspace.Workspace{}, workspace.ErrNotFound
@@ -82,8 +82,7 @@ func TestApp_wikiProjectSet(t *testing.T) {
 		assert.Equal(t, "set", project["source"])
 		assert.Nil(t, project["from"])
 		assert.Equal(t, []string{"infra"}, registeredNames(t, e))
-		tag, ok, err := projects.ReadTag(e.app.paths.State, "plan")
-		require.NoError(t, err)
+		tag, ok := testTagOf(t, e.app.paths.State, "plan")
 		require.True(t, ok)
 		assert.Equal(t, "infra", tag.Project)
 		assert.Equal(t, "set", tag.Source)
@@ -100,8 +99,7 @@ func TestApp_wikiProjectSet(t *testing.T) {
 		code := runWikiErr(t, e, "project", "set", "plan", "Bad Name")
 		assert.Equal(t, exitUsage, code)
 		assert.Equal(t, string(codeWikiInvalid), errorCodeOf(t, e.stderr))
-		_, ok, err := projects.ReadTag(e.app.paths.State, "plan")
-		require.NoError(t, err)
+		_, ok := testTagOf(t, e.app.paths.State, "plan")
 		assert.False(t, ok)
 	})
 }
@@ -113,10 +111,9 @@ func TestApp_wikiProjectClearAndUnset(t *testing.T) {
 		code, out := runWiki(t, e, "project", "clear", "plan")
 		require.Equal(t, exitOK, code, e.stderr.String())
 		project := jsonObject(t, out["project"])
-		assert.Equal(t, "", project["name"])
+		assert.Empty(t, project["name"])
 		assert.Equal(t, "cleared", project["source"])
-		tag, ok, err := projects.ReadTag(e.app.paths.State, "plan")
-		require.NoError(t, err)
+		tag, ok := testTagOf(t, e.app.paths.State, "plan")
 		require.True(t, ok)
 		assert.Equal(t, "cleared", tag.Source)
 	})
@@ -126,18 +123,17 @@ func TestApp_wikiProjectClearAndUnset(t *testing.T) {
 		code, out := runWiki(t, e, "project", "unset", "plan")
 		require.Equal(t, exitOK, code, e.stderr.String())
 		assert.Nil(t, out["project"])
-		_, ok, err := projects.ReadTag(e.app.paths.State, "plan")
-		require.NoError(t, err)
+		_, ok := testTagOf(t, e.app.paths.State, "plan")
 		assert.False(t, ok)
 	})
 	t.Run("unset of a workspace under a tagged ancestor shows the ancestor's project", func(t *testing.T) {
 		e, _ := newWikiAgentApp(t)
-		tagWorkspaceProject(t, e, "boss", "infra")
+		tagWorkspaceProject(t, e, "boss", "docs")
 		tagPlanProject(t, e)
 		code, out := runWiki(t, e, "project", "unset", "plan")
 		require.Equal(t, exitOK, code, e.stderr.String())
 		project := jsonObject(t, out["project"])
-		assert.Equal(t, "infra", project["name"])
+		assert.Equal(t, "docs", project["name"])
 		assert.Equal(t, "ancestor", project["source"])
 		assert.Equal(t, "boss", project["from"])
 	})
@@ -156,7 +152,7 @@ func TestApp_wikiProjectList(t *testing.T) {
 		require.Len(t, entries, 1)
 		entry := jsonObject(t, entries[0])
 		assert.Equal(t, "infra", entry["name"])
-		assert.Equal(t, float64(1), entry["pages"])
+		assert.EqualValues(t, 1, entry["pages"])
 		members := wikiItems(t, entry, "workspaces")
 		require.Len(t, members, 1)
 		assert.Equal(t, map[string]any{"id": "plan", "name": "planner", "source": "set"}, jsonObject(t, members[0]))
@@ -218,8 +214,7 @@ func TestApp_inheritProject(t *testing.T) {
 		tagPlanProject(t, e)
 		makeTestState(t, e, "t1")
 		e.app.inheritProject("t1", "plan")
-		tag, ok, err := projects.ReadTag(e.app.paths.State, "t1")
-		require.NoError(t, err)
+		tag, ok := testTagOf(t, e.app.paths.State, "t1")
 		require.True(t, ok)
 		assert.Equal(t, projects.Tag{Project: "infra", Source: "inherited", From: "plan", SetAt: tag.SetAt}, tag)
 		assert.Empty(t, e.app.warned)
@@ -227,14 +222,13 @@ func TestApp_inheritProject(t *testing.T) {
 	t.Run("takes a grandparent's project through a caller with none, and names the caller", func(t *testing.T) {
 		e, _ := newWikiAgentApp(t)
 		setTestWorkspaces(e, boss, plan, t1)
-		tagWorkspaceProject(t, e, "boss", "infra")
+		tagWorkspaceProject(t, e, "boss", "docs")
 		makeTestState(t, e, "plan")
 		makeTestState(t, e, "t1")
 		e.app.inheritProject("t1", "plan")
-		tag, ok, err := projects.ReadTag(e.app.paths.State, "t1")
-		require.NoError(t, err)
+		tag, ok := testTagOf(t, e.app.paths.State, "t1")
 		require.True(t, ok)
-		assert.Equal(t, "infra", tag.Project)
+		assert.Equal(t, "docs", tag.Project)
 		assert.Equal(t, "inherited", tag.Source)
 		assert.Equal(t, "plan", tag.From)
 	})
@@ -243,8 +237,7 @@ func TestApp_inheritProject(t *testing.T) {
 		setTestWorkspaces(e, boss, plan, t1)
 		makeTestState(t, e, "t1")
 		e.app.inheritProject("t1", "plan")
-		_, ok, err := projects.ReadTag(e.app.paths.State, "t1")
-		require.NoError(t, err)
+		_, ok := testTagOf(t, e.app.paths.State, "t1")
 		assert.False(t, ok)
 		assert.Empty(t, e.app.warned)
 	})
@@ -255,8 +248,7 @@ func TestApp_inheritProject(t *testing.T) {
 		require.NoError(t, e.app.clearProjectTag("plan"))
 		makeTestState(t, e, "t1")
 		e.app.inheritProject("t1", "plan")
-		_, ok, err := projects.ReadTag(e.app.paths.State, "t1")
-		require.NoError(t, err)
+		_, ok := testTagOf(t, e.app.paths.State, "t1")
 		assert.False(t, ok)
 		assert.Empty(t, e.app.warned)
 	})
@@ -268,6 +260,15 @@ func TestApp_inheritProject(t *testing.T) {
 		require.Len(t, e.app.warned, 1)
 		assert.Contains(t, e.app.warned[0], "couldn't inherit the project for ghost")
 	})
+	t.Run("a caller that isn't the workspace here is a warning, and writes nothing", func(t *testing.T) {
+		e, _ := newWikiAgentApp(t)
+		setTestWorkspaces(e, boss, plan, t1)
+		makeTestState(t, e, "t1")
+		e.app.inheritProject("t1", "boss")
+		require.Len(t, e.app.warned, 1)
+		_, ok := testTagOf(t, e.app.paths.State, "t1")
+		assert.False(t, ok)
+	})
 }
 
 func TestApp_writeProjectFlag(t *testing.T) {
@@ -275,8 +276,7 @@ func TestApp_writeProjectFlag(t *testing.T) {
 		e, _ := newWikiAgentApp(t)
 		makeTestState(t, e, "plan")
 		e.app.writeProjectFlag("plan", nil)
-		_, ok, err := projects.ReadTag(e.app.paths.State, "plan")
-		require.NoError(t, err)
+		_, ok := testTagOf(t, e.app.paths.State, "plan")
 		assert.False(t, ok)
 		assert.Empty(t, e.app.warned)
 	})
@@ -285,8 +285,7 @@ func TestApp_writeProjectFlag(t *testing.T) {
 		makeTestState(t, e, "plan")
 		empty := ""
 		e.app.writeProjectFlag("plan", &empty)
-		tag, ok, err := projects.ReadTag(e.app.paths.State, "plan")
-		require.NoError(t, err)
+		tag, ok := testTagOf(t, e.app.paths.State, "plan")
 		require.True(t, ok)
 		assert.Equal(t, "cleared", tag.Source)
 	})
@@ -295,8 +294,7 @@ func TestApp_writeProjectFlag(t *testing.T) {
 		makeTestState(t, e, "plan")
 		name := "infra"
 		e.app.writeProjectFlag("plan", &name)
-		tag, ok, err := projects.ReadTag(e.app.paths.State, "plan")
-		require.NoError(t, err)
+		tag, ok := testTagOf(t, e.app.paths.State, "plan")
 		require.True(t, ok)
 		assert.Equal(t, "set", tag.Source)
 		assert.Equal(t, []string{"infra"}, registeredNames(t, e))
@@ -308,8 +306,7 @@ func TestApp_writeProjectFlag(t *testing.T) {
 		e.app.writeProjectFlag("plan", &name)
 		require.Len(t, e.app.warned, 1)
 		assert.Contains(t, e.app.warned[0], "couldn't set the project of plan")
-		_, ok, err := projects.ReadTag(e.app.paths.State, "plan")
-		require.NoError(t, err)
+		_, ok := testTagOf(t, e.app.paths.State, "plan")
 		assert.False(t, ok)
 	})
 }

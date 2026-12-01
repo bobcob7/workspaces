@@ -287,9 +287,6 @@ func (a *App) runClaude(ctx context.Context, opts *claudeOptions) error {
 	if err != nil {
 		return err
 	}
-	if err = checkClaudeProject(runOn, opts.project); err != nil {
-		return err
-	}
 	if err = a.refuseRemoteInWorkspace(runOn); err != nil {
 		return err
 	}
@@ -345,6 +342,9 @@ func (a *App) prepareClaude(ctx context.Context, opts *claudeOptions, runOn stri
 		return err
 	}
 	opts.cited = promptCitations(opts.claudeArgs)
+	if err = checkClaudeProject(runOn, opts.project); err != nil {
+		return err
+	}
 	return a.checkClaudeConfigFlag(opts.claudeConfigDir, runOn != "", opts.runner)
 }
 

@@ -1510,7 +1510,7 @@ func TestChangedString(t *testing.T) {
 		require.NoError(t, cmd.Flags().Parse([]string{"--project", ""}))
 		got := changedString(cmd, "project", "")
 		require.NotNil(t, got)
-		assert.Equal(t, "", *got)
+		assert.Empty(t, *got)
 	})
 }
 
