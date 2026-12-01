@@ -68,10 +68,10 @@ describe("ConversationView artifact links", () => {
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
-  it("strikes through an id the store doesn't have", async () => {
-    show([reply("Gone: @artifact:art-00c0ffee.")]);
-    const missing = await screen.findByTitle("not in the store");
-    expect(missing).toHaveTextContent("@artifact:art-00c0ffee");
+  it("keeps an id the store doesn't have as a link that still opens it", async () => {
+    const { store } = show([reply("Gone: @artifact:art-00c0ffee.")]);
+    await userEvent.click(await screen.findByRole("link", { name: "@artifact:art-00c0ffee" }));
+    expect(store.getState().artifacts.selected).toBe("art-00c0ffee");
   });
 
   it("collapses the hint line into a row of artifacts", async () => {
