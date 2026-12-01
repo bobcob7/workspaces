@@ -20,9 +20,12 @@ import (
 const (
 	tmpDirName   = ".tmp"
 	lockFileName = ".lock"
-	storeDirMode = 0o700
-	tmpMaxAge    = time.Hour
-	idAttempts   = 5
+	// quotaLockName is the store-wide lock that makes the quota check and
+	// the write one step. It is not an artifact id, so ids() skips it.
+	quotaLockName = ".quota.lock"
+	storeDirMode  = 0o700
+	tmpMaxAge     = time.Hour
+	idAttempts    = 5
 )
 
 // Store is CONFIG_DIR/artifacts (config.Paths.Artifacts).
@@ -96,6 +99,11 @@ func (s *Store) Add(ctx context.Context, n *NewArtifact) (Record, error) {
 	if err = s.prepare(); err != nil {
 		return Record{}, err
 	}
+	unlockStore, err := s.lockStore(ctx)
+	if err != nil {
+		return Record{}, err
+	}
+	defer unlockStore()
 	if err = s.checkQuota(int64(len(n.Data))); err != nil {
 		return Record{}, err
 	}
@@ -112,6 +120,10 @@ func (s *Store) Add(ctx context.Context, n *NewArtifact) (Record, error) {
 }
 
 // Put appends a revision to artifact id, moving its threads' anchors.
+//
+// Lock order: the artifact's lock first (here), then the store lock
+// (appendRevision, around the quota check and the commit). Add takes only the
+// store lock, so nothing takes them in the other order.
 func (s *Store) Put(ctx context.Context, id string, n *NewRevision) (PutResult, error) {
 	dir, err := s.dirOf(id)
 	if err != nil {
@@ -132,7 +144,7 @@ func (s *Store) Put(ctx context.Context, id string, n *NewRevision) (PutResult, 
 	if err != nil {
 		return PutResult{}, err
 	}
-	return s.appendRevision(dir, &rec, n)
+	return s.appendRevision(ctx, dir, &rec, n)
 }
 
 // Show is the record and its thread counts.
@@ -380,7 +392,7 @@ func (s *Store) writeNew(ctx context.Context, dir string, rec *Record, data []by
 	return writeRecord(s.tmpDir(), dir, rec)
 }
 
-func (s *Store) appendRevision(dir string, rec *Record, n *NewRevision) (PutResult, error) {
+func (s *Store) appendRevision(ctx context.Context, dir string, rec *Record, n *NewRevision) (PutResult, error) {
 	latest := rec.Latest().Rev
 	if n.BaseRev != 0 && n.BaseRev != latest {
 		return PutResult{}, &ConflictError{Base: n.BaseRev, Latest: latest}
@@ -395,6 +407,11 @@ func (s *Store) appendRevision(dir string, rec *Record, n *NewRevision) (PutResu
 	if kind != rec.Kind {
 		return PutResult{}, fmt.Errorf("%w: r%d must be %s like the artifact", ErrInvalid, latest+1, rec.Kind)
 	}
+	unlockStore, err := s.lockStore(ctx)
+	if err != nil {
+		return PutResult{}, err
+	}
+	defer unlockStore()
 	if err := s.checkQuota(int64(len(n.Data))); err != nil {
 		return PutResult{}, err
 	}
@@ -493,6 +510,13 @@ func moveAnchors(rec *Record, data []byte, old []Thread) ([]Thread, int, int) {
 		detached++
 	}
 	return threads, anchored, detached
+}
+
+// lockStore takes the store-wide lock, which Add and Put hold from the quota
+// check to the end of the write so concurrent writers can't each pass the
+// check and together exceed the quota. A Put holds its artifact's lock first.
+func (s *Store) lockStore(ctx context.Context) (func(), error) {
+	return lockfile.Exclusive(ctx, filepath.Join(s.dir, quotaLockName))
 }
 
 // checkQuota is ErrFull when extra more bytes would take the store past its

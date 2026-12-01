@@ -20,8 +20,8 @@ const (
 	apiWriteTimeout      = 2 * time.Minute
 	apiIdleTimeout       = 60 * time.Second
 	apiMaxHeaderBytes    = 16 << 10
-	// apiMaxInFlight caps the POSTs that run at once, so the controller holds
-	// at most that many uploads in memory.
+	// apiMaxInFlight caps the POSTs and the content GETs that run at once, so
+	// the controller holds at most that many uploads or downloads in memory.
 	apiMaxInFlight = 4
 )
 
@@ -113,12 +113,12 @@ func (c *Controller) apiHandler() http.Handler {
 				map[string]any{"reason": envproto.ReasonRefused})
 			return
 		}
-		if r.Method == http.MethodPost {
-			if !c.acquireAPIPost() {
-				writeErrorDetails(w, http.StatusServiceUnavailable, "operation_limited", "the controller is busy with other uploads; try again", nil)
+		if r.Method == http.MethodPost || envproto.IsArtifactContentGet(r.Method, r.URL.Path) {
+			if !c.acquireAPITransfer() {
+				writeErrorDetails(w, http.StatusServiceUnavailable, "operation_limited", "the controller is busy with other transfers; try again", nil)
 				return
 			}
-			defer c.releaseAPIPost()
+			defer c.releaseAPITransfer()
 		}
 		handler := c.artifactAPIHandler()
 		if handler == nil {
@@ -141,19 +141,20 @@ func (c *Controller) artifactAPIHandler() http.Handler {
 	return c.artifactAPI
 }
 
-// acquireAPIPost takes one of the in-flight POST slots without waiting.
-func (c *Controller) acquireAPIPost() bool {
+// acquireAPITransfer takes one of the in-flight transfer slots, held by every
+// POST and every content GET (envproto.IsArtifactContentGet), without waiting.
+func (c *Controller) acquireAPITransfer() bool {
 	select {
-	case c.apiPosts <- struct{}{}:
+	case c.apiTransfers <- struct{}{}:
 		return true
 	default:
 		return false
 	}
 }
 
-// releaseAPIPost frees a slot acquireAPIPost took.
-func (c *Controller) releaseAPIPost() {
-	<-c.apiPosts
+// releaseAPITransfer frees a slot acquireAPITransfer took.
+func (c *Controller) releaseAPITransfer() {
+	<-c.apiTransfers
 }
 
 // identify is r's caller, from its verified client certificate. It runs

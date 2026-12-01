@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -256,7 +257,7 @@ func TestStore_Remove(t *testing.T) {
 		t.Parallel()
 		store := newTestStore(t)
 		enrolled := enrolledEnvironment(t, store)
-		require.NoError(t, store.WriteSnapshot("linux-server", []byte("{}")))
+		require.NoError(t, store.WriteSnapshot(t.Context(), "linux-server", []byte("{}")))
 		rec, revoked, err := store.Remove(t.Context(), "linux-server")
 		require.NoError(t, err)
 		assert.Equal(t, enrolled.ID, rec.ID)
@@ -406,10 +407,36 @@ func TestStore_Renew(t *testing.T) {
 }
 
 func TestStore_WriteSnapshot(t *testing.T) {
+	t.Run("does not recreate the snapshot directory of a removed environment", func(t *testing.T) {
+		t.Parallel()
+		store := newTestStore(t)
+		enrolledEnvironment(t, store)
+		_, _, err := store.Remove(t.Context(), "linux-server")
+		require.NoError(t, err)
+		require.ErrorIs(t, store.WriteSnapshot(t.Context(), "linux-server", []byte("{}")), ErrUnknown)
+		assert.NoDirExists(t, store.snapshotDir("linux-server"))
+	})
+	t.Run("waits for the store lock held by Remove", func(t *testing.T) {
+		t.Parallel()
+		store := newTestStore(t)
+		enrolledEnvironment(t, store)
+		unlock, err := store.lock(t.Context())
+		require.NoError(t, err)
+		done := make(chan error, 1)
+		go func() { done <- store.WriteSnapshot(t.Context(), "linux-server", []byte("{}")) }()
+		select {
+		case err := <-done:
+			t.Fatalf("WriteSnapshot did not wait for the store lock (returned %v)", err)
+		case <-time.After(200 * time.Millisecond):
+		}
+		unlock()
+		require.NoError(t, <-done)
+	})
 	t.Run("writes the snapshot and reads it back", func(t *testing.T) {
 		t.Parallel()
 		store := newTestStore(t)
-		require.NoError(t, store.WriteSnapshot("linux-server", []byte(`{"workspaces":[]}`)))
+		enrolledEnvironment(t, store)
+		require.NoError(t, store.WriteSnapshot(t.Context(), "linux-server", []byte(`{"workspaces":[]}`)))
 		data, err := store.ReadSnapshot("linux-server")
 		require.NoError(t, err)
 		assert.JSONEq(t, `{"workspaces":[]}`, string(data))
@@ -425,7 +452,7 @@ func TestStore_WriteSnapshot(t *testing.T) {
 	t.Run("refuses an invalid name", func(t *testing.T) {
 		t.Parallel()
 		store := newTestStore(t)
-		require.ErrorIs(t, store.WriteSnapshot("../escape", []byte("{}")), ErrNameInvalid)
+		require.ErrorIs(t, store.WriteSnapshot(t.Context(), "../escape", []byte("{}")), ErrNameInvalid)
 		_, err := store.ReadSnapshot("../escape")
 		require.ErrorIs(t, err, ErrNameInvalid)
 	})

@@ -10,48 +10,21 @@ import (
 	"io/fs"
 	"math/big"
 	"os"
-	"path/filepath"
 
+	"github.com/bobcob7/workspaces/internal/atomicfile"
 	"github.com/bobcob7/workspaces/internal/privfile"
 )
 
 // writeFileAtomic writes data to a temp file in path's directory with
-// perm, syncs, and renames it into place.
+// perm, syncs it, renames it into place and syncs the directory.
 func writeFileAtomic(path string, data []byte, perm fs.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return fmt.Errorf("creating temp file for %s: %w", path, err)
-	}
-	if err := writeSynced(tmp, data, perm); err != nil {
-		_ = os.Remove(tmp.Name())
-		return fmt.Errorf("writing %s: %w", path, err)
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		_ = os.Remove(tmp.Name())
-		return fmt.Errorf("renaming into %s: %w", path, err)
+	if err := atomicfile.Write(path, data, perm); err != nil {
+		return err
 	}
 	if err := privfile.RestrictFile(path); err != nil {
 		return fmt.Errorf("protecting %s: %w", path, err)
 	}
 	return nil
-}
-
-// writeSynced sets perm, writes and syncs f, then closes it. CreateTemp
-// makes files 0600, so the mode is set explicitly.
-func writeSynced(f *os.File, data []byte, perm fs.FileMode) error {
-	if err := f.Chmod(perm); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return err
-	}
-	return f.Close()
 }
 
 func encodeCert(cert *x509.Certificate) []byte {

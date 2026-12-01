@@ -4,22 +4,42 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"strconv"
+	"strings"
 )
 
 // The artifact API's routes and headers (ADR 0087).
 const (
 	ArtifactsPath       = "/v1/artifacts"
-	HeaderWorkspace     = "Ws-Workspace"      // the calling workspace's id, url.QueryEscape'd
-	HeaderWorkspaceName = "Ws-Workspace-Name" // its name, url.QueryEscape'd
-	HeaderRoot          = "Ws-Root"           // its tree's root on the remote, url.QueryEscape'd
-	HeaderRev           = "Ws-Rev"            // content: the revision served, decimal
-	HeaderSHA256        = "Ws-Sha256"         // content: its SHA-256, 64 lowercase hex
-	HeaderContentType   = "Ws-Content-Type"   // content: the stored content type
-	MaxEndpointBytes    = 255
+	artifactContentTail = "content"
+	// ArtifactContentPattern is the ServeMux pattern of the content route. The
+	// controller's in-flight cap recognizes the same route with IsArtifactContentGet.
+	ArtifactContentPattern = http.MethodGet + " " + ArtifactsPath + "/{id}/" + artifactContentTail
+	HeaderWorkspace        = "Ws-Workspace"      // the calling workspace's id, url.QueryEscape'd
+	HeaderWorkspaceName    = "Ws-Workspace-Name" // its name, url.QueryEscape'd
+	HeaderRoot             = "Ws-Root"           // its tree's root on the remote, url.QueryEscape'd
+	HeaderRev              = "Ws-Rev"            // content: the revision served, decimal
+	HeaderSHA256           = "Ws-Sha256"         // content: its SHA-256, 64 lowercase hex
+	HeaderContentType      = "Ws-Content-Type"   // content: the stored content type
+	MaxEndpointBytes       = 255
 	// MaxAPIJSONBytes caps a JSON request body (comments) and a JSON answer the client reads.
 	MaxAPIJSONBytes = 8 << 20
 )
+
+// IsArtifactContentGet reports whether method and path are a request for
+// ArtifactContentPattern: GET /v1/artifacts/{id}/content with one non-empty id segment.
+func IsArtifactContentGet(method, path string) bool {
+	if method != http.MethodGet {
+		return false
+	}
+	rest, ok := strings.CutPrefix(path, ArtifactsPath+"/")
+	if !ok {
+		return false
+	}
+	id, tail, ok := strings.Cut(rest, "/")
+	return ok && id != "" && tail == artifactContentTail
+}
 
 // Reasons in artifact_unreachable's details.reason (ADR 0087).
 const (

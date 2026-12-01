@@ -685,6 +685,9 @@ func TestStore_Put_concurrentRemove(t *testing.T) {
 		left, err := os.ReadDir(dir)
 		require.NoError(t, err)
 		for _, e := range left {
+			if e.Name() == quotaLockName {
+				continue // the store-wide lock file stays by design
+			}
 			assert.Equal(t, tmpDirName, e.Name(), "no stray revision or directory is left behind")
 		}
 		trash, err := os.ReadDir(s.tmpDir())
@@ -739,5 +742,55 @@ func TestStore_quotaEdges(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, rec.ID, recordFile), []byte("{bad"), 0o600))
 		_, err := s.Add(t.Context(), &NewArtifact{Name: "b.txt", Data: []byte("ghijk"), By: Person()})
 		require.ErrorIs(t, err, ErrFull)
+	})
+}
+
+func TestStore_quotaConcurrent(t *testing.T) {
+	const rounds, writers = 8, 8
+	t.Run("concurrent Adds can't take the store past its quota", func(t *testing.T) {
+		t.Parallel()
+		for range rounds {
+			s, _ := newTestStore(t, fixedClock(testBase))
+			s.maxStoreBytes = 10
+			var wg sync.WaitGroup
+			start := make(chan struct{})
+			for range writers {
+				wg.Go(func() {
+					<-start
+					_, _ = s.Add(t.Context(), &NewArtifact{Name: "a.txt", Data: []byte("abcdef"), By: Person()})
+				})
+			}
+			close(start)
+			wg.Wait()
+			used, err := s.storedBytes()
+			require.NoError(t, err)
+			require.LessOrEqual(t, used, int64(10))
+		}
+	})
+	t.Run("concurrent Puts can't take the store past its quota", func(t *testing.T) {
+		t.Parallel()
+		for range rounds {
+			s, _ := newTestStore(t, fixedClock(testBase))
+			s.maxStoreBytes = 10
+			// 4 one-byte artifacts leave room for exactly one 5-byte revision
+			// (4+5 <= 10); a second would take the store to 14.
+			ids := make([]string, 4)
+			for i := range ids {
+				ids[i] = addText(t, s, "a.txt", "a").ID
+			}
+			var wg sync.WaitGroup
+			start := make(chan struct{})
+			for _, id := range ids {
+				wg.Go(func() {
+					<-start
+					_, _ = s.Put(t.Context(), id, &NewRevision{Data: []byte("abcde"), By: Person()})
+				})
+			}
+			close(start)
+			wg.Wait()
+			used, err := s.storedBytes()
+			require.NoError(t, err)
+			require.LessOrEqual(t, used, int64(10))
+		}
 	})
 }

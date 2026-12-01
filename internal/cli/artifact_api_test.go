@@ -235,6 +235,18 @@ func TestApp_artifactAPI(t *testing.T) {
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		assert.Empty(t, jsonObjectOf(t, rec.Body.String())["threads"])
 	})
+	t.Run("a JSON body over the limit is 413 usage, not 400", func(t *testing.T) {
+		e := newArtifactApp(t)
+		h := e.app.artifactAPI()
+		id := apiAddFile(t, h, "doc.md", []byte("alpha beta gamma"))
+		big := `{"body":"` + strings.Repeat("x", envproto.MaxAPIJSONBytes) + `"}`
+		rec := serveAPI(h, apiReq(t, http.MethodPost, "/v1/artifacts/"+id+"/threads", strings.NewReader(big)))
+		assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
+		code, _ := apiErrorOf(t, rec)
+		assert.Equal(t, string(codeUsage), code)
+		rec = serveAPI(h, apiReq(t, http.MethodPost, "/v1/artifacts/"+id+"/threads", strings.NewReader(`{`)))
+		assert.Equal(t, http.StatusBadRequest, rec.Code, "a malformed body stays 400")
+	})
 	t.Run("a quote that isn't in the text is 404 anchor_not_found with its details", func(t *testing.T) {
 		e := newArtifactApp(t)
 		h := e.app.artifactAPI()
@@ -245,19 +257,21 @@ func TestApp_artifactAPI(t *testing.T) {
 		assert.Equal(t, string(codeAnchorNotFound), code)
 		assert.Contains(t, details, "occurrences")
 	})
-	t.Run("a comment body with an unknown field, two objects or 9 MiB is 400", func(t *testing.T) {
+	t.Run("a comment body with an unknown field or two objects is 400, 9 MiB is 413", func(t *testing.T) {
 		e := newArtifactApp(t)
 		h := e.app.artifactAPI()
 		id := apiAddFile(t, h, "doc.md", []byte("alpha"))
 		bodies := []string{
 			`{"body":"x","bogus":1}`,
 			`{"body":"x"}{"body":"y"}`,
-			`{"body":"` + strings.Repeat("a", 9<<20) + `"}`,
 		}
 		for _, body := range bodies {
 			rec := serveAPI(h, apiReq(t, http.MethodPost, "/v1/artifacts/"+id+"/threads", strings.NewReader(body)))
 			assert.Equal(t, http.StatusBadRequest, rec.Code, "body of %d bytes", len(body))
 		}
+		big := `{"body":"` + strings.Repeat("a", 9<<20) + `"}`
+		rec := serveAPI(h, apiReq(t, http.MethodPost, "/v1/artifacts/"+id+"/threads", strings.NewReader(big)))
+		assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
 	})
 	t.Run("contradictory comment fields are 400", func(t *testing.T) {
 		e := newArtifactApp(t)

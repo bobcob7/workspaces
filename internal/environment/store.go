@@ -364,10 +364,21 @@ func (s *Store) Renew(ctx context.Context, id string, csrPEM []byte) (envproto.R
 	}, nil
 }
 
-// WriteSnapshot stores the controller's snapshot of the environment called name.
-func (s *Store) WriteSnapshot(name string, data []byte) error {
+// WriteSnapshot stores the controller's snapshot of the environment called
+// name. It holds the store lock and re-checks that the environment exists,
+// so a snapshot that was in flight when Remove ran doesn't recreate the
+// removed environment's directory; that is ErrUnknown.
+func (s *Store) WriteSnapshot(ctx context.Context, name string, data []byte) error {
 	if !validName(name) {
 		return ErrNameInvalid
+	}
+	unlock, err := s.lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if _, err := s.Get(name); err != nil {
+		return err
 	}
 	if err := os.MkdirAll(s.snapshotDir(name), 0o700); err != nil {
 		return fmt.Errorf("creating the snapshot directory of %s: %w", name, err)

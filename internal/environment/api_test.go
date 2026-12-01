@@ -280,6 +280,58 @@ func TestController_apiHandler(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, http.StatusOK, status)
 	})
+	t.Run("answers 503 operation_limited to a content GET beyond the in-flight cap", func(t *testing.T) {
+		t.Parallel()
+		store := newTestStore(t)
+		_, cert := enrollAgent(t, store, "linux-server")
+		entered := make(chan struct{}, apiMaxInFlight)
+		release := make(chan struct{})
+		stub := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if envproto.IsArtifactContentGet(r.Method, r.URL.Path) {
+				entered <- struct{}{}
+				<-release
+			}
+			w.WriteHeader(http.StatusOK)
+		})
+		c := startAPIController(t, store, envtest.NewBroker(), stub)
+		srv := apiTestServer(t, c)
+		client := apiClient(t, store, &cert)
+		contentURL := srv.URL + envproto.ArtifactsPath + "/abc/content"
+		var wg sync.WaitGroup
+		defer func() {
+			close(release)
+			wg.Wait()
+		}()
+		for range apiMaxInFlight {
+			wg.Go(func() {
+				req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, contentURL, http.NoBody)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				resp, err := client.Do(req)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				_ = resp.Body.Close() // only the request beyond the cap is checked
+			})
+		}
+		for range apiMaxInFlight {
+			select {
+			case <-entered:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the content GETs did not start")
+			}
+		}
+		status, body, err := apiDo(t, client, http.MethodGet, contentURL, http.NoBody)
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusServiceUnavailable, status)
+		assert.Contains(t, string(body), "operation_limited")
+		status, _, err = apiDo(t, client, http.MethodGet, srv.URL+envproto.ArtifactsPath, nil)
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusOK, status, "a list GET isn't limited")
+	})
 }
 
 // assertUnreachable checks that url answers 403 with artifact_unreachable and reason refused.
