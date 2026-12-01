@@ -3,8 +3,12 @@ import {
   toAppError,
   type AppError,
   type WikiLinksResult,
+  type WikiMoveResult,
   type WikiPage,
   type WikiPageSummary,
+  type WikiPutInput,
+  type WikiPutResult,
+  type WikiRemoveResult,
   type WikiScopeStatus,
 } from "../../api";
 import { createAppThunk } from "../../thunk";
@@ -89,6 +93,52 @@ export const syncGlobal = createAppThunk<void, void>("wiki/syncGlobal", async (_
   }
 });
 
+export const savePage = createAppThunk<WikiPutResult, WikiPutInput>("wiki/savePage", async (input, { extra, dispatch, rejectWithValue }) => {
+  try {
+    const result = await extra.api.wikiPut(input, null);
+    await dispatch(openPage(result.page.id));
+    return result;
+  } catch (err: unknown) {
+    return rejectWithValue(toAppError(err));
+  }
+});
+
+export const movePage = createAppThunk<WikiMoveResult, { readonly page: WikiPage; readonly newPath: string; readonly rewrite: boolean }>(
+  "wiki/movePage",
+  async ({ page, newPath, rewrite }, { extra, dispatch, rejectWithValue }) => {
+    try {
+      const result = await extra.api.wikiMove(page.id, newPath, page.etag, rewrite, null);
+      await dispatch(openPage(result.page.id));
+      return result;
+    } catch (err: unknown) {
+      return rejectWithValue(toAppError(err));
+    }
+  },
+);
+
+export const removePage = createAppThunk<WikiRemoveResult, WikiPage>("wiki/removePage", async (page, { extra, rejectWithValue }) => {
+  try {
+    return await extra.api.wikiRemove(page.id, page.etag, null);
+  } catch (err: unknown) {
+    return rejectWithValue(toAppError(err));
+  }
+});
+
+/** Drops a scope's cached list so the sidebar reads it again. */
+const forgetScope = (state: WritableDraft<WikiState>, scope: string): void => {
+  state.pagesByScope = Object.fromEntries(Object.entries(state.pagesByScope).filter(([name]) => name !== scope));
+};
+
+const showWrittenPage = (state: WritableDraft<WikiState>, page: WikiPage, warnings: readonly string[]): void => {
+  state.pages[page.id] = page as WritableDraft<WikiPage>;
+  state.selected = page.id;
+  state.mode = "read";
+  state.warnings = [...warnings];
+  state.error = null;
+  forgetScope(state, page.scope);
+};
+
+
 const wikiSlice = createSlice({
   name: "wiki",
   initialState,
@@ -140,6 +190,24 @@ const wikiSlice = createSlice({
       })
       .addCase(openPage.rejected, (state, action) => {
         state.error = action.payload ?? null;
+      })
+      .addCase(savePage.fulfilled, (state, action) => {
+        showWrittenPage(state, action.payload.page, action.payload.warnings);
+      })
+      .addCase(movePage.fulfilled, (state, action) => {
+        showWrittenPage(state, action.payload.page, action.payload.warnings);
+      })
+      .addCase(removePage.fulfilled, (state, action) => {
+        const { removed } = action.payload;
+        delete state.pages[removed.id];
+        delete state.links[removed.id];
+        if (state.selected === removed.id) {
+          state.selected = null;
+        }
+        state.mode = "read";
+        state.warnings = [...action.payload.warnings];
+        state.error = null;
+        forgetScope(state, removed.scope);
       });
   },
 });

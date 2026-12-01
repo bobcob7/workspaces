@@ -1,8 +1,10 @@
 import { Button } from "@mui/material";
-import type { JSX } from "react";
+import { useState, type JSX } from "react";
 import type { WikiOutgoingLink, WikiPage } from "../../api";
 import { age } from "../../format";
 import { useAppDispatch } from "../../store";
+import { DeletePageDialog } from "./DeletePageDialog";
+import { MovePageDialog } from "./MovePageDialog";
 import { WikiMarkdown } from "./WikiMarkdown";
 import { wikiModeChosen } from "./wikiSlice";
 import styles from "./WikiPageView.module.css";
@@ -15,6 +17,7 @@ export interface WikiPageViewProps {
 /** A page's header (title, scope, path, tags, updated, stale) and its Markdown body. */
 export const WikiPageView = ({ page, outgoing }: WikiPageViewProps): JSX.Element => {
   const dispatch = useAppDispatch();
+  const [dialog, setDialog] = useState<"move" | "delete" | null>(null);
   return (
     <article className={styles.root} aria-label={page.title}>
       <header className={styles.header}>
@@ -41,9 +44,17 @@ export const WikiPageView = ({ page, outgoing }: WikiPageViewProps): JSX.Element
           <Button size="small" className={styles.action} onClick={() => dispatch(wikiModeChosen("graph"))}>
             Graph
           </Button>
+          <Button size="small" className={styles.action} onClick={() => setDialog("move")}>
+            Move
+          </Button>
+          <Button size="small" className={styles.action} onClick={() => setDialog("delete")}>
+            Delete
+          </Button>
         </div>
       </header>
       <WikiMarkdown source={page.body ?? ""} outgoing={outgoing} />
+      {dialog === "move" && <MovePageDialog page={page} onClose={() => setDialog(null)} />}
+      {dialog === "delete" && <DeletePageDialog page={page} onClose={() => setDialog(null)} />}
     </article>
   );
 };

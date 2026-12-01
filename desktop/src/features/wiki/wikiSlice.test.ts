@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WikiLinksResult, WikiPage, WikiPageSummary, WikiScopeStatus } from "../../api";
-import { loadPages, loadScopes, openPage, pageSelected, wikiLinkOpened, wikiModeChosen, wikiReducer, wikiScopeChosen } from "./wikiSlice";
+import { loadPages, loadScopes, movePage, openPage, pageSelected, removePage, savePage, wikiLinkOpened, wikiModeChosen, wikiReducer, wikiScopeChosen } from "./wikiSlice";
 import type { WikiState } from "./wikiSlice";
 
 const scope = (name: string, kind: WikiScopeStatus["kind"]): WikiScopeStatus => ({
@@ -101,4 +101,36 @@ describe("wikiSlice", () => {
     const state = wikiReducer(failed, loadPages.fulfilled({ scope: "local", pages: [], warnings: [] }, "req", "local"));
     expect(state.error).toBeNull();
   });
+
+  describe("saving, moving and removing", () => {
+    const written = (id: string, path: string) => ({ page: page(id, path), links: { outgoing: 0, broken: [], unresolved: [] }, created: false, warnings: ["w"] });
+    const shown = (id: string): WikiState => ({ ...initial(), selected: id, mode: "edit", pages: { [id]: page(id, "a") }, pagesByScope: { local: [summary(id, "a")], global: [] } });
+
+    it("shows the saved page in read mode and drops the scope's cached list", () => {
+      const state = wikiReducer(shown("wp-1"), savePage.fulfilled(written("wp-1", "a"), "req", inputFor("wp-1")));
+      expect(state).toMatchObject({ selected: "wp-1", mode: "read", warnings: ["w"] });
+      expect(state.pagesByScope).toEqual({ global: [] });
+    });
+
+    it("shows a moved page under its new path", () => {
+      const state = wikiReducer(shown("wp-1"), movePage.fulfilled(
+        { page: page("wp-1", "moved"), old_path: "a", rewritten: [], warnings: [] },
+        "req",
+        { page: page("wp-1", "a"), newPath: "moved", rewrite: true },
+      ));
+      expect(state.pages["wp-1"]?.path).toBe("moved");
+      expect(state.pagesByScope).toEqual({ global: [] });
+    });
+
+    it("forgets a removed page and clears the selection", () => {
+      const state = wikiReducer(
+        { ...shown("wp-1"), links: { "wp-1": links() } },
+        removePage.fulfilled({ removed: summary("wp-1", "a"), trash: null, warnings: [] }, "req", page("wp-1", "a")),
+      );
+      expect(state).toMatchObject({ selected: null, mode: "read", pages: {}, links: {} });
+      expect(state.pagesByScope).toEqual({ global: [] });
+    });
+  });
 });
+
+const inputFor = (id: string) => ({ scope: "local", id, path: "a", title: "a", tags: [], frontmatter: null, body: "", baseEtag: null, createOnly: false });
