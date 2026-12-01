@@ -37,8 +37,9 @@ type Pool struct {
 	// Client for a config directory runs claude with; it may be nil.
 	extraEnv func(configDir string) []string
 	mu       sync.Mutex
-	// clients is the overlay Client for each config directory, made once.
-	clients map[string]*Client
+	// clients is the overlay Client for each config directory, made again
+	// when its extra environment changes.
+	clients map[string]poolClientEntry
 	// routes is the config directory ("" for the base) that lists each
 	// session id.
 	routes map[string]string
@@ -49,26 +50,38 @@ type Pool struct {
 // Client runs claude with besides CLAUDE_CONFIG_DIR, such as the sign-in
 // token the overlay's daemon needs; Start's own environment is not enough,
 // as Respawn, Send and the rest can start that daemon again (ADR 0085).
+// It is called for every use of an overlay, without the pool's lock held,
+// possibly from several goroutines at once, so it must be safe for that.
 func NewPool(base *Client, overlays func() ([]Overlay, error), extraEnv func(configDir string) []string) *Pool {
-	return &Pool{base: base, overlays: overlays, extraEnv: extraEnv, clients: map[string]*Client{}, routes: map[string]string{}}
+	return &Pool{base: base, overlays: overlays, extraEnv: extraEnv, clients: map[string]poolClientEntry{}, routes: map[string]string{}}
+}
+
+// poolClientEntry is an overlay's Client and the extra environment it was
+// made with.
+type poolClientEntry struct {
+	extra  []string
+	client *Client
 }
 
 // client is the Client for config directory dir, or the base when dir is "".
+// extraEnv is asked on every call, outside the pool's lock, so a rotated
+// token reaches the next call; the Client is kept while the environment
+// is unchanged, so its version check isn't repeated.
 func (p *Pool) client(dir string) *Client {
 	if dir == "" {
 		return p.base
 	}
+	var extra []string
+	if p.extraEnv != nil {
+		extra = p.extraEnv(dir)
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	c, ok := p.clients[dir]
-	if !ok {
-		var extra []string
-		if p.extraEnv != nil {
-			extra = p.extraEnv(dir)
-		}
-		c = p.base.WithConfigDir(dir, extra)
-		p.clients[dir] = c
+	if e, ok := p.clients[dir]; ok && slices.Equal(e.extra, extra) {
+		return e.client
 	}
+	c := p.base.WithConfigDir(dir, extra)
+	p.clients[dir] = poolClientEntry{extra: extra, client: c}
 	return c
 }
 
