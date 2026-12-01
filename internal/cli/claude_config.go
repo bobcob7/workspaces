@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/bobcob7/workspaces/internal/claude"
@@ -114,7 +115,7 @@ func (a *App) overlayStart(ctx context.Context, dir string) ([]string, error) {
 	if err := claude.SeedOverlay(dir, claude.BaseConfigDir(a.environ), claude.BaseImplicit(a.environ), globalConfig, a.paths.Workspaces); err != nil {
 		return nil, err
 	}
-	extra := a.overlayEnv(dir)
+	extra := a.overlayEnv()
 	signedIn, reason, err := a.claude.SignedIn(ctx, dir, extra)
 	if err != nil {
 		return nil, err
@@ -126,10 +127,11 @@ func (a *App) overlayStart(ctx context.Context, dir string) ([]string, error) {
 }
 
 // overlayEnv is the environment besides CLAUDE_CONFIG_DIR that claude runs
-// with for the overlay dir: the start secrets and WS_CONFIG_DIR. The pool
-// uses it for every call, so an overlay's daemon that Respawn or Send starts
-// again has the sign-in token too (ADR 0085).
-func (a *App) overlayEnv(string) []string {
+// with for any overlay: the start secrets and WS_CONFIG_DIR. The pool asks
+// for it on every use, from several goroutines at once, so an overlay's
+// daemon that Respawn or Send starts again has the current sign-in token
+// too (ADR 0085).
+func (a *App) overlayEnv() []string {
 	return append(a.startSecrets(), "WS_CONFIG_DIR="+a.paths.Root)
 }
 
@@ -137,9 +139,11 @@ func (a *App) overlayEnv(string) []string {
 // environment doesn't already set (ADR 0085).
 func (a *App) startSecrets() []string {
 	secrets, warnings, err := config.ReadSecrets(a.paths.Root)
-	a.warned = append(a.warned, warnings...)
 	if err != nil {
-		a.warned = append(a.warned, err.Error())
+		warnings = append(warnings, err.Error())
+	}
+	a.warnConcurrently(warnings...)
+	if err != nil {
 		return nil
 	}
 	var env []string
@@ -150,6 +154,20 @@ func (a *App) startSecrets() []string {
 		}
 	}
 	return env
+}
+
+// warnConcurrently records msgs as warnings unless they already are one. It
+// is safe to call from several goroutines, as the pool's are: it guards
+// warned against itself, not against the command's own appends, which don't
+// run while the pool lists overlays.
+func (a *App) warnConcurrently(msgs ...string) {
+	a.warnedMu.Lock()
+	defer a.warnedMu.Unlock()
+	for _, msg := range msgs {
+		if !slices.Contains(a.warned, msg) {
+			a.warned = append(a.warned, msg)
+		}
+	}
 }
 
 // envHas reports whether environ sets name.
