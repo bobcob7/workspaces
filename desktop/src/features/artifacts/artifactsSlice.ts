@@ -1,5 +1,7 @@
+import { createRefreshQueue } from "../../refetch";
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { toAppError, type AppError, type Artifact, type ArtifactSummary } from "../../api";
+import type { RootState } from "../../store";
 import { createAppThunk } from "../../thunk";
 import { noticeShown } from "../ui/uiSlice";
 import { failureMessage, uploadFiles } from "./upload";
@@ -9,6 +11,8 @@ export type ArtifactFilter = "all" | "image" | "markdown" | "text";
 export interface ArtifactsState {
   items: ArtifactSummary[];
   readonly loading: boolean;
+  /** A load was asked for while another was in flight: the next one starts when that one ends. */
+  readonly refreshQueued: boolean;
   readonly error: AppError | null;
   warnings: string[];
   readonly filter: ArtifactFilter;
@@ -16,6 +20,10 @@ export interface ArtifactsState {
   readonly selected: string | null;
   /** The revision a link asked to show for the selected artifact, null for the latest (ADR 0084). */
   readonly requestedRev: number | null;
+  /** Counts link opens, so opening the same link again shows its revision again even when the artifact and revision are unchanged. */
+  readonly linkNonce: number;
+  /** When the last load started (ms since the epoch), so references can throttle their refetches. */
+  readonly loadStartedAt: number | null;
   /** Whether the list has loaded once, so a missing id means "not in the store". */
   readonly loaded: boolean;
   /** Files being uploaded, one row each until their upload settles. */
@@ -31,12 +39,15 @@ export interface ArtifactLink {
 const initialState: ArtifactsState = {
   items: [],
   loading: false,
+  refreshQueued: false,
   error: null,
   warnings: [],
   filter: "all",
   search: "",
   selected: null,
   requestedRev: null,
+  linkNonce: 0,
+  loadStartedAt: null,
   loaded: false,
   uploads: [],
 };
@@ -48,16 +59,19 @@ const settledUploads = (uploads: ArtifactsState["uploads"], names: readonly stri
     return index === -1 ? left : [...left.slice(0, index), ...left.slice(index + 1)];
   }, uploads);
 
+const queue = createRefreshQueue<RootState>("artifacts", (state) => state.artifacts.refreshQueued);
+
 export const loadArtifacts = createAppThunk<readonly ArtifactSummary[], void>(
   "artifacts/load",
-  async (_, { extra, rejectWithValue }) => {
+  async (_, { extra, getState, dispatch, rejectWithValue }) => {
     try {
-      return await extra.api.artifactList(null, null);
+      // A change made while this load ran may be missing from it: load again (bounded, see fetchWithFollowUps).
+      return await queue.run(() => extra.api.artifactList(null, null), { getState, dispatch }, () => void dispatch(loadArtifacts()));
     } catch (err: unknown) {
       return rejectWithValue(toAppError(err));
     }
   },
-  { condition: (_, { getState }) => !getState().artifacts.loading },
+  { condition: (_, { getState }) => !getState().artifacts.loading, dispatchConditionRejection: true },
 );
 
 /** Uploads files, then loads the list again, even when a file fails. Resolves to the artifacts made, which stay when a later file fails. */
@@ -112,12 +126,14 @@ const artifactsSlice = createSlice({
     artifactLinkOpened: (state, action: PayloadAction<ArtifactLink>) => {
       state.selected = action.payload.id;
       state.requestedRev = action.payload.rev;
+      state.linkNonce += 1;
     },
   },
   extraReducers: (builder) => {
     builder
       .addCase(loadArtifacts.pending, (state) => {
         state.loading = true;
+        state.loadStartedAt = Date.now();
         state.error = null;
       })
       .addCase(loadArtifacts.fulfilled, (state, action) => {
@@ -126,6 +142,9 @@ const artifactsSlice = createSlice({
         state.items = [...action.payload];
       })
       .addCase(loadArtifacts.rejected, (state, action) => {
+        if (action.meta.condition === true) {
+          return;
+        }
         state.loading = false;
         state.error = action.payload ?? null;
       })
@@ -143,8 +162,10 @@ const artifactsSlice = createSlice({
         state.items = state.items.filter((item) => item.id !== action.payload);
         state.selected = state.selected === action.payload ? null : state.selected;
       });
+    queue.addCases(builder, loadArtifacts);
   },
 });
 
 export const { artifactFilterChosen, artifactSearchChanged, artifactSelected, artifactLinkOpened } = artifactsSlice.actions;
+export const { refreshStarted } = queue;
 export const artifactsReducer = artifactsSlice.reducer;

@@ -1,6 +1,8 @@
 package envproto
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -24,4 +26,37 @@ func TestCheckEndpoint(t *testing.T) {
 		assert.Len(t, long, MaxEndpointBytes+1)
 		assert.Error(t, CheckEndpoint(long))
 	})
+}
+
+func TestIsArtifactContentGet(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		method, path string
+		want         bool
+	}{
+		{http.MethodGet, "/v1/artifacts/abc/content", true},
+		{http.MethodPost, "/v1/artifacts/abc/content", false},
+		{http.MethodGet, "/v1/artifacts/content", false}, // the show route of an artifact called "content".
+		{http.MethodGet, "/v1/artifacts//content", false},
+		{http.MethodGet, "/v1/artifacts/abc/threads/content", false},
+		{http.MethodGet, "/v1/artifacts/abc/x/content", false},
+		{http.MethodGet, "/v1/artifacts/abc/content/", false},
+		{http.MethodGet, "/v1/artifacts", false},
+		{http.MethodGet, "/other/abc/content", false},
+	} {
+		assert.Equal(t, tc.want, IsArtifactContentGet(tc.method, tc.path), "%s %s", tc.method, tc.path)
+	}
+}
+
+// The gate and the router must agree on what the content route is.
+func TestIsArtifactContentGet_matchesPattern(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	matched := false
+	mux.HandleFunc(ArtifactContentPattern, func(http.ResponseWriter, *http.Request) { matched = true })
+	for _, path := range []string{"/v1/artifacts/abc/content", "/v1/artifacts/content", "/v1/artifacts/a/b/content", "/v1/artifacts/abc/content/"} {
+		matched = false
+		mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, http.NoBody))
+		assert.Equal(t, matched, IsArtifactContentGet(http.MethodGet, path), path)
+	}
 }

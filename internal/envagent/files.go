@@ -18,7 +18,9 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/bobcob7/workspaces/internal/atomicfile"
 	"github.com/bobcob7/workspaces/internal/envproto"
+	"github.com/bobcob7/workspaces/internal/lockfile"
 	"github.com/bobcob7/workspaces/internal/privfile"
 )
 
@@ -31,6 +33,10 @@ const (
 	agentVersion  = 1
 	dirMode       = 0o700
 	fileMode      = 0o600
+	newSuffix     = ".new"
+	certLockName  = "cert.lock"
+	certLockWait  = 30 * time.Second
+	certLockPoll  = 10 * time.Millisecond
 )
 
 var (
@@ -82,7 +88,14 @@ func (id *Identity) Fingerprints() []string {
 }
 
 // Files is the agent's environment directory (CONFIG_DIR/environment).
-type Files struct{ dir string }
+type Files struct {
+	dir string
+	// rename replaces os.Rename in tests that simulate a crash between renames.
+	rename func(from, to string) error
+	// writeFile replaces writeFileAtomic in SaveCertificate in tests that fail
+	// or pause a write.
+	writeFile func(path string, data []byte) error
+}
 
 // NewFiles returns the files kept in dir.
 func NewFiles(dir string) *Files {
@@ -104,6 +117,14 @@ func (f *Files) Load() (Identity, error) {
 	id, err := f.loadAgentFile()
 	if err != nil {
 		return Identity{}, err
+	}
+	unlock, err := f.lockCertificate()
+	if err != nil {
+		return Identity{}, err
+	}
+	defer unlock()
+	if err = f.recoverCertificate(); err != nil {
+		return Identity{}, fmt.Errorf("recovering an interrupted certificate renewal: %w", err)
 	}
 	key, err := readKey(f.path(keyFileName))
 	if err != nil {
@@ -202,17 +223,115 @@ func (f *Files) saveAgentFile(id *Identity) error {
 	return writeFileAtomic(f.path(agentFileName), buf.Bytes())
 }
 
-// SaveCertificate replaces key.pem and cert.pem, each atomically, key first.
-// A crash between the two leaves them unpaired, which Load refuses.
+// SaveCertificate replaces key.pem and cert.pem. Both are written as *.new
+// first, then key.pem and cert.pem are renamed into place, cert last. It holds
+// the certificate lock, so a Load in this or another process waits for it
+// rather than recovering the *.new files of a save in progress.
+//
+// After any error the directory holds either the old pair or a *.new pair
+// that Load finishes or rolls back: a failed write removes the *.new files
+// and keeps the old pair, a failed rename leaves the *.new pair.
 func (f *Files) SaveCertificate(key *ecdsa.PrivateKey, cert *x509.Certificate) error {
 	keyPEM, err := encodeKey(key)
 	if err != nil {
 		return err
 	}
-	if err := writeFileAtomic(f.path(keyFileName), keyPEM); err != nil {
+	unlock, err := f.lockCertificate()
+	if err != nil {
 		return err
 	}
-	return writeFileAtomic(f.path(certFileName), encodeCert(cert))
+	defer unlock()
+	write := f.writeFile
+	if write == nil {
+		write = writeFileAtomic
+	}
+	keyNew, certNew := f.path(keyFileName+newSuffix), f.path(certFileName+newSuffix)
+	if err := write(keyNew, keyPEM); err != nil {
+		return errors.Join(err, removeIfExists(keyNew), removeIfExists(certNew))
+	}
+	if err := write(certNew, encodeCert(cert)); err != nil {
+		// The old pair is still in place; the new key alone is debris.
+		return errors.Join(err, removeIfExists(keyNew), removeIfExists(certNew))
+	}
+	return f.commitCertificate()
+}
+
+// lockCertificate takes the lock that serializes SaveCertificate and the
+// certificate half of Load, across goroutines and processes.
+func (f *Files) lockCertificate() (func(), error) {
+	path := f.path(certLockName)
+	deadline := time.Now().Add(certLockWait)
+	for {
+		unlock, ok, err := lockfile.TryExclusive(path)
+		if err != nil {
+			return nil, fmt.Errorf("locking the certificate files: %w", err)
+		}
+		if ok {
+			return unlock, nil
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("locking the certificate files: %s is held by another process", path)
+		}
+		time.Sleep(certLockPoll)
+	}
+}
+
+// commitCertificate renames the *.new files that exist over key.pem and
+// cert.pem, key first, and syncs the directory.
+func (f *Files) commitCertificate() error {
+	rename := f.rename
+	if rename == nil {
+		rename = os.Rename
+	}
+	for _, name := range [...]string{keyFileName, certFileName} {
+		err := rename(f.path(name+newSuffix), f.path(name))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("renaming %s into place: %w", name+newSuffix, err)
+		}
+	}
+	_ = atomicfile.SyncDir(f.dir) // the renames took effect; a failed sync is not a failure.
+	return nil
+}
+
+// recoverCertificate finishes or rolls back an interrupted SaveCertificate.
+// A cert.new that pairs with the key it goes with (key.new, or key.pem when
+// that was already renamed) is finished; one that doesn't is removed with its
+// key.new. A key.new alone is left: it may be a save in progress, the old
+// pair is intact, and the next save or Remove replaces it.
+func (f *Files) recoverCertificate() error {
+	keyNew, certNew := f.path(keyFileName+newSuffix), f.path(certFileName+newSuffix)
+	if _, err := os.Stat(certNew); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	keyPath := keyNew
+	if _, err := os.Stat(keyNew); errors.Is(err, fs.ErrNotExist) {
+		keyPath = f.path(keyFileName)
+	}
+	if f.pairs(keyPath, certNew) {
+		return f.commitCertificate()
+	}
+	return errors.Join(removeIfExists(keyNew), removeIfExists(certNew))
+}
+
+// pairs reports whether the key and certificate files parse and match.
+func (*Files) pairs(keyPath, certPath string) bool {
+	key, err := readKey(keyPath)
+	if err != nil {
+		return false
+	}
+	cert, err := readCert(certPath)
+	if err != nil {
+		return false
+	}
+	return key.PublicKey.Equal(cert.PublicKey)
+}
+
+func removeIfExists(path string) error {
+	err := os.Remove(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("removing %s: %w", path, err)
+	}
+	return nil
 }
 
 // SaveRoots replaces ca.pem with roots, which must be one or two CA certificates.
@@ -248,7 +367,7 @@ func (f *Files) Remove() (Identity, error) {
 
 // removeFiles deletes each enrolled file that exists and reports whether any did.
 func (f *Files) removeFiles() (bool, error) {
-	names := [...]string{agentFileName, keyFileName, certFileName, rootsFileName}
+	names := [...]string{agentFileName, keyFileName, certFileName, rootsFileName, keyFileName + newSuffix, certFileName + newSuffix}
 	removed := false
 	for _, name := range names {
 		err := os.Remove(f.path(name))
@@ -355,40 +474,15 @@ func encodeKey(key *ecdsa.PrivateKey) ([]byte, error) {
 	return pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), nil
 }
 
-// writeFileAtomic writes data to a temp file in path's directory with perm,
-// syncs, and renames it into place, so a reader sees the old or the new file.
+// writeFileAtomic writes data to a temp file in path's directory, syncs it,
+// renames it into place and syncs the directory, so a reader sees the old or
+// the new file.
 func writeFileAtomic(path string, data []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return fmt.Errorf("creating temp file for %s: %w", path, err)
-	}
-	if err := writeSynced(tmp, data); err != nil {
-		_ = os.Remove(tmp.Name()) // the write failed; the temp file is only debris.
-		return fmt.Errorf("writing %s: %w", path, err)
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		_ = os.Remove(tmp.Name()) // the rename failed; the temp file is only debris.
-		return fmt.Errorf("renaming into %s: %w", path, err)
+	if err := atomicfile.Write(path, data, fileMode); err != nil {
+		return err
 	}
 	if err := privfile.RestrictFile(path); err != nil {
 		return fmt.Errorf("protecting %s: %w", path, err)
 	}
 	return nil
-}
-
-// writeSynced sets perm, writes and syncs f, then closes it.
-func writeSynced(f *os.File, data []byte) error {
-	if err := f.Chmod(fileMode); err != nil {
-		_ = f.Close() // the chmod error is the one to report.
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close() // the write error is the one to report.
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close() // the sync error is the one to report.
-		return err
-	}
-	return f.Close()
 }

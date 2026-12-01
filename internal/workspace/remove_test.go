@@ -37,7 +37,7 @@ func TestStore_Remove(t *testing.T) {
 		base := t.TempDir()
 		writeFile(t, filepath.Join(base, "projects", "keep.txt"), "kept")
 		overlay := filepath.Join(s.stateOf("x"), "claude")
-		require.NoError(t, claude.SeedOverlay(overlay, base, filepath.Join(base, ".claude.json"), s.root))
+		require.NoError(t, claude.SeedOverlay(overlay, base, false, filepath.Join(base, ".claude.json"), s.root))
 		require.FileExists(t, filepath.Join(overlay, claude.OverlayMarker))
 		require.NoError(t, s.Remove("x", RemoveOptions{}))
 		assert.NoDirExists(t, overlay)

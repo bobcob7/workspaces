@@ -22,7 +22,7 @@ func (a *App) artifactAPI() http.Handler {
 	mux.Handle("GET /v1/artifacts", a.withAPICaller(a.apiList))
 	mux.Handle("POST /v1/artifacts", a.withAPICaller(a.apiAdd))
 	mux.Handle("GET /v1/artifacts/{id}", a.withAPICaller(a.apiShow))
-	mux.Handle("GET /v1/artifacts/{id}/content", a.withAPICaller(a.apiContent))
+	mux.Handle(envproto.ArtifactContentPattern, a.withAPICaller(a.apiContent))
 	mux.Handle("POST /v1/artifacts/{id}/revisions", a.withAPICaller(a.apiPut))
 	mux.Handle("DELETE /v1/artifacts/{id}", a.withAPICaller(a.apiRemove))
 	mux.Handle("GET /v1/artifacts/{id}/threads", a.withAPICaller(a.apiThreads))
@@ -109,6 +109,9 @@ func (c *remoteAPICaller) storedRoot() string {
 func (a *App) writeAPIError(w http.ResponseWriter, err error) {
 	ce := asCLIError(err)
 	status := apiStatus(ce.code)
+	if errors.Is(err, errAPIBodyTooLarge) {
+		status = http.StatusRequestEntityTooLarge
+	}
 	if status == http.StatusInternalServerError {
 		a.log.Error("artifact api", "error", err)
 		a.writeAPIFailure(w, status, codeInternal, "internal error", nil)
@@ -247,6 +250,9 @@ func (a *App) readAPIFile(w http.ResponseWriter, r *http.Request) ([]byte, bool)
 	return data, true
 }
 
+// errAPIBodyTooLarge marks a JSON body over envproto.MaxAPIJSONBytes: usage, answered 413.
+var errAPIBodyTooLarge = errors.New("the body is too large")
+
 // decodeAPIJSON decodes the request's body into v: exactly one JSON object
 // with no unknown fields, at most envproto.MaxAPIJSONBytes. Anything else is
 // usage.
@@ -254,6 +260,9 @@ func decodeAPIJSON(w http.ResponseWriter, r *http.Request, v any) error {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, envproto.MaxAPIJSONBytes))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
+		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+			return newError(codeUsage, fmt.Errorf("%w: at most %d bytes", errAPIBodyTooLarge, envproto.MaxAPIJSONBytes))
+		}
 		return usageErrorf("the body must be one JSON object: %v", err)
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {

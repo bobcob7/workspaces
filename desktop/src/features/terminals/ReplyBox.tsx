@@ -29,27 +29,36 @@ export const ReplyBox = ({ terminalKey, disabled, citeWorkspaceId = null }: Repl
     (reference, selection) => setMessage((current) => insertAtSelection(current, selection, reference)),
     () => inputRef.current,
   );
-  const cannotSend = disabled || attachments.busy || message.trim() === "";
+  const [sending, setSending] = useState(false);
+  const cannotSend = disabled || sending || attachments.busy || message.trim() === "";
   const submit = (event: FormEvent): void => {
     event.preventDefault();
     if (cannotSend) {
       return;
     }
-    const refs = citationsIn(message);
-    const wikiRefs = [...new Set(wikiRefsIn(message).filter((ref) => ref.kind === "reference").map((ref) => ref.text))].slice(0, maxWikiCiteRefs);
-    void dispatch(sendMessage({ key: terminalKey, text: messageKeys(appendHint(message)) })).then((result) => {
-      const sent = sendMessage.fulfilled.match(result) && result.payload;
-      if (citeWorkspaceId === null || !sent) {
-        return;
-      }
-      if (refs.length > 0) {
-        void dispatch(citeArtifacts({ workspaceId: citeWorkspaceId, refs }));
-      }
-      if (wikiRefs.length > 0) {
-        void dispatch(citeWikiPages({ workspaceId: citeWorkspaceId, refs: wikiRefs }));
-      }
-    });
-    setMessage("");
+    const sentMessage = message;
+    const refs = citationsIn(sentMessage);
+    const wikiRefs = [...new Set(wikiRefsIn(sentMessage).filter((ref) => ref.kind === "reference").map((ref) => ref.text))].slice(0, maxWikiCiteRefs);
+    setSending(true);
+    void dispatch(sendMessage({ key: terminalKey, text: messageKeys(appendHint(sentMessage)) }))
+      .then((result) => {
+        const sent = sendMessage.fulfilled.match(result) && result.payload;
+        if (!sent) {
+          return;
+        }
+        // Keep anything typed while the send was running.
+        setMessage((current) => (current === sentMessage ? "" : current));
+        if (citeWorkspaceId === null) {
+          return;
+        }
+        if (refs.length > 0) {
+          void dispatch(citeArtifacts({ workspaceId: citeWorkspaceId, refs }));
+        }
+        if (wikiRefs.length > 0) {
+          void dispatch(citeWikiPages({ workspaceId: citeWorkspaceId, refs: wikiRefs }));
+        }
+      })
+      .finally(() => setSending(false));
   };
   return (
     <>

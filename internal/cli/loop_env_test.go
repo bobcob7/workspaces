@@ -397,7 +397,7 @@ func loopsSnapshot(t *testing.T, app *App, rec *environment.Record, receivedAt t
 	}
 	data := fmt.Sprintf(`{"version":1,"id":%q,"name":%q,"received_at":%q,"snapshot":{"at":%q,"protocol":%d,"workspaces":[],"agents":[]%s}}`,
 		rec.ID, rec.Name, at, at, protocol, loopsKey)
-	require.NoError(t, app.envStore().WriteSnapshot(rec.Name, []byte(data)))
+	require.NoError(t, app.envStore().WriteSnapshot(t.Context(), rec.Name, []byte(data)))
 }
 
 const snapshotLoops = `[{"name":"deps","title":"Nightly","every":"24h","paused":false,"hidden":true,"runner":"claude","next_run_at":"2026-10-20T00:00:00Z",` +

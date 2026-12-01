@@ -20,17 +20,24 @@ type reader struct {
 	m *Manager
 	// stale says whether to read the background service, to tell which
 	// agents are stale.
-	stale        bool
-	listed       bool
-	sessions     []claude.Session
-	listErr      error
-	serviceRead  bool
-	serviceStart time.Time
-	serviceErr   error
+	stale    bool
+	listed   bool
+	sessions []claude.Session
+	listErr  error
+	// services is each config directory's background service ("" is the
+	// base's), read once per pass.
+	services map[string]serviceStart
+}
+
+// serviceStart is when a background service's process started, or why that
+// couldn't be read. A zero start is no running service.
+type serviceStart struct {
+	started time.Time
+	err     error
 }
 
 func newReader(m *Manager, stale bool) *reader {
-	return &reader{m: m, stale: stale}
+	return &reader{m: m, stale: stale, services: map[string]serviceStart{}}
 }
 
 // judge decides, from workspace id's session record, what the pass does
@@ -195,15 +202,17 @@ func stateOf(s *claude.Session, now time.Time) State {
 }
 
 // staleness reports whether a session's process started before the
-// process of Claude Code's current background service, so it has the old
-// environment (ADR 0018). Both start times come from the operating
+// process of the Claude Code background service that runs it, so it has
+// the old environment (ADR 0018). That is the service of the session's own
+// config directory: an overlay agent is judged against its overlay's
+// service, not the base's. Both start times come from the operating
 // system. A session without a process isn't stale. Without a running
 // service, or when either start time can't be read, it isn't known.
 func (r *reader) staleness(ctx context.Context, s *claude.Session) *bool {
 	if !s.HasProcess() {
 		return new(false)
 	}
-	service, ok := r.serviceStarted(ctx)
+	service, ok := r.serviceStarted(ctx, s.ConfigDir)
 	if !ok {
 		return nil
 	}
@@ -215,25 +224,26 @@ func (r *reader) staleness(ctx context.Context, s *claude.Session) *bool {
 	return new(started.Before(service))
 }
 
-// serviceStarted is when the process of Claude Code's background service
-// started, read once per pass; ok is false when no service runs or that
-// can't be read.
-func (r *reader) serviceStarted(ctx context.Context) (time.Time, bool) {
-	if !r.serviceRead {
-		r.serviceRead = true
-		r.serviceStart, r.serviceErr = r.readServiceStart(ctx)
-		if r.serviceErr != nil {
-			r.m.warn("couldn't read Claude Code's background service, so stale agents aren't marked: %v", r.serviceErr)
+// serviceStarted is when the process of the Claude Code background service
+// of config directory dir ("" is the base's) started, read once per pass;
+// ok is false when no service runs or that can't be read.
+func (r *reader) serviceStarted(ctx context.Context, dir string) (time.Time, bool) {
+	svc, read := r.services[dir]
+	if !read {
+		svc.started, svc.err = r.readServiceStart(ctx, dir)
+		r.services[dir] = svc
+		if svc.err != nil {
+			r.m.warn("couldn't read Claude Code's background service, so stale agents aren't marked: %v", svc.err)
 		}
 	}
-	return r.serviceStart, r.serviceErr == nil && !r.serviceStart.IsZero()
+	return svc.started, svc.err == nil && !svc.started.IsZero()
 }
 
 // readServiceStart finds the service's pid with `claude daemon status`
 // and asks the operating system when that process started. No running
 // service is the zero time.
-func (r *reader) readServiceStart(ctx context.Context) (time.Time, error) {
-	st, err := r.m.claude.DaemonStatus(ctx)
+func (r *reader) readServiceStart(ctx context.Context, dir string) (time.Time, error) {
+	st, err := r.daemonStatus(ctx, dir)
 	if err != nil || !st.Running {
 		return time.Time{}, err
 	}
@@ -242,6 +252,14 @@ func (r *reader) readServiceStart(ctx context.Context) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("reading when its process %d started: %w", st.PID, err)
 	}
 	return started, nil
+}
+
+// daemonStatus is `claude daemon status` for config directory dir.
+func (r *reader) daemonStatus(ctx context.Context, dir string) (claude.DaemonStatus, error) {
+	if dir == "" {
+		return r.m.claude.DaemonStatus(ctx)
+	}
+	return r.m.claude.DaemonStatusIn(ctx, dir)
 }
 
 // agents lists Claude Code's background sessions, once per pass. A

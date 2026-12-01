@@ -627,14 +627,14 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
             linkWorkspaceId={remote ? null : entry.workspaceId}
           />
           {terminal !== undefined && termKey !== null && (
-            <ReplyBox terminalKey={termKey} disabled={!attached} citeWorkspaceId={remote ? null : entry.workspaceId} />
+            <ReplyBox terminalKey={termKey} disabled={!attached || terminal.state === "opening"} citeWorkspaceId={remote ? null : entry.workspaceId} />
           )}
         </>
       ) : terminal !== undefined && termKey !== null ? (
         <>
           <TerminalView terminalKey={termKey} generation={terminal.generation} />
           {isAgent && (
-            <ReplyBox terminalKey={termKey} disabled={!attached} citeWorkspaceId={remote ? null : entry.workspaceId} />
+            <ReplyBox terminalKey={termKey} disabled={!attached || terminal.state === "opening"} citeWorkspaceId={remote ? null : entry.workspaceId} />
           )}
         </>
       ) : (

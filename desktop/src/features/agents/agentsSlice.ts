@@ -1,3 +1,4 @@
+import { createRefreshQueue } from "../../refetch";
 import { createSlice, isAnyOf, type PayloadAction } from "@reduxjs/toolkit";
 import {
   toAppError,
@@ -9,6 +10,7 @@ import {
   type Opened,
   type OpenWith,
 } from "../../api";
+import type { RootState } from "../../store";
 import { createAppThunk } from "../../thunk";
 import { closeTerminal } from "../terminals/terminalsSlice";
 import { agentFocused, dialogClosed, noticeShown, sectionChosen, selected } from "../ui/uiSlice";
@@ -20,6 +22,8 @@ export interface AgentsState {
   readonly warnings: readonly string[];
   readonly loaded: boolean;
   readonly loading: boolean;
+  /** A fetch was asked for while another was in flight: the next one starts when that one ends. */
+  readonly refreshQueued: boolean;
   readonly error: AppError | null;
   /** Keys of entries with an action in flight. */
   readonly busy: readonly string[];
@@ -42,6 +46,7 @@ const initialState: AgentsState = {
   warnings: [],
   loaded: false,
   loading: false,
+  refreshQueued: false,
   error: null,
   busy: [],
   creating: false,
@@ -66,16 +71,19 @@ const retainListed = (
   return Object.fromEntries(Object.entries(expanded).filter(([key]) => listed.has(key)));
 };
 
+const queue = createRefreshQueue<RootState>("agents", (state) => state.agents.refreshQueued);
+
 export const fetchEntries = createAppThunk<Listing, void>(
   "agents/fetch",
-  async (_arg, { extra, rejectWithValue }) => {
+  async (_arg, { extra, getState, dispatch, rejectWithValue }) => {
     try {
-      return await extra.api.listEntries();
+      // A change made while this fetch ran may be missing from it: fetch again (bounded, see fetchWithFollowUps).
+      return await queue.run(() => extra.api.listEntries(), { getState, dispatch }, () => void dispatch(fetchEntries()));
     } catch (err: unknown) {
       return rejectWithValue(toAppError(err));
     }
   },
-  { condition: (_arg, { getState }) => !getState().agents.loading },
+  { condition: (_arg, { getState }) => !getState().agents.loading, dispatchConditionRejection: true },
 );
 
 export const createAgent = createAppThunk<Created, NewAgent>(
@@ -272,6 +280,9 @@ const agentsSlice = createSlice({
         expanded: retainListed(state.expanded, action.payload.entries),
       }))
       .addCase(fetchEntries.rejected, (state, action) => {
+        if (action.meta.condition === true) {
+          return;
+        }
         state.loading = false;
         state.loaded = true;
         state.error = action.payload ?? { code: "internal", message: action.error.message ?? "listing failed" };
@@ -312,6 +323,7 @@ const agentsSlice = createSlice({
         const opened = Object.fromEntries(ancestorKeys(state.entries, action.payload).map((key) => [key, true]));
         state.expanded = { ...state.expanded, ...opened };
       });
+    queue.addCases(builder, fetchEntries);
   },
 });
 
@@ -323,6 +335,6 @@ export const {
   queryChanged,
   statusFilterChanged,
   filtersCleared,
-} =
-  agentsSlice.actions;
+} = agentsSlice.actions;
+export const { refreshStarted } = queue;
 export const agentsReducer = agentsSlice.reducer;

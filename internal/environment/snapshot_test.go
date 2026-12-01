@@ -34,7 +34,8 @@ func TestStore_Snapshot(t *testing.T) {
 	})
 	t.Run("reads a PR 2 snapshot without protocol or agents", func(t *testing.T) {
 		store := newTestStore(t)
-		require.NoError(t, store.WriteSnapshot("linux-server", []byte(`{"version":1,"id":"env-0a1b2c3d","name":"linux-server","received_at":"2026-11-22T10:00:00Z","snapshot":{"at":"2026-11-22T10:00:00Z","workspaces":[]}}`)))
+		enrolledEnvironment(t, store)
+		require.NoError(t, store.WriteSnapshot(t.Context(), "linux-server", []byte(`{"version":1,"id":"env-0a1b2c3d","name":"linux-server","received_at":"2026-11-22T10:00:00Z","snapshot":{"at":"2026-11-22T10:00:00Z","workspaces":[]}}`)))
 		_, snap, err := store.Snapshot("linux-server")
 		require.NoError(t, err)
 		assert.Equal(t, 0, snap.Protocol)

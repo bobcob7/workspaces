@@ -1,0 +1,4 @@
+# Embedded templates, golden files and Go sources must be LF on every OS, or
+# tests comparing them with Go string literals fail on Windows checkouts.
+* text=auto eol=lf
+*.png binary

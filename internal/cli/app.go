@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -57,6 +58,8 @@ type App struct {
 	swept []lifetime.Removed
 	// warned are the command's own warnings, reported after the stores'.
 	warned []string
+	// warnedMu guards warned against warnConcurrently callers.
+	warnedMu sync.Mutex
 	// now is the clock ws list shows ages by.
 	now func() time.Time
 	// shell runs ws shell's interactive shell on ws's own streams.
@@ -183,7 +186,7 @@ func New(version string, stdin io.Reader, stdout, stderr io.Writer, configs conf
 		notify:         signal.Notify,
 		stopNotify:     signal.Stop,
 	}
-	a.claude = claude.NewPool(claude.New(log, "claude", claude.BaseEnviron(environ)), a.claudeOverlays)
+	a.claude = claude.NewPool(claude.New(log, "claude", claude.BaseEnviron(environ)), a.claudeOverlays, func(string) []string { return a.overlayEnv() })
 	a.dialDaemon = a.dialDaemonClient
 	a.dialEnvironments = a.dialEnvironmentCaller
 	a.presence = a.environmentPresence

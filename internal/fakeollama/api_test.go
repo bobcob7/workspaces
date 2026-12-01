@@ -122,6 +122,38 @@ func streamChat(ctx context.Context, t *testing.T, s *Server) ([]string, error) 
 	return events(res.Body)
 }
 
+// streamChatThenQuiet streams a chat and, once it has read n events, waits
+// quiet for more before hanging up. Anchoring the wait to the n-th event keeps
+// a slow connect from eating it, so the stream is judged only by what it does
+// after those events. It returns the events read and the error that ended the
+// stream, context.Canceled when the quiet wait elapsed with the stream still open.
+func streamChatThenQuiet(t *testing.T, s *Server, n int, quiet time.Duration) ([]string, error) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	body := `{"model":"fake-chat","stream":true,"stream_options":{"include_usage":true},"messages":[{"role":"user","content":"one two three four five"}]}`
+	res, err := send(ctx, http.MethodPost, s.URL()+"/v1/chat/completions", body)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	var out []string
+	var timer *time.Timer
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
+	r := sse.NewReader(res.Body)
+	for r.Next() {
+		out = append(out, string(r.Data()))
+		if len(out) == n {
+			timer = time.AfterFunc(quiet, cancel)
+		}
+	}
+	return out, r.Err()
+}
+
 func TestServer_handleModels(t *testing.T) {
 	t.Parallel()
 	t.Run("matches the golden response", func(t *testing.T) {
@@ -282,9 +314,7 @@ func TestServer_handleChat(t *testing.T) {
 		cfg := testConfig()
 		cfg.Timing = Timing{ChunkInterval: yamlconfig.Duration(time.Hour)}
 		s := startServer(t, cfg)
-		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
-		defer cancel()
-		got, err := streamChat(ctx, t, s)
+		got, err := streamChatThenQuiet(t, s, 1, 100*time.Millisecond)
 		require.Error(t, err)
 		assert.Len(t, got, 1)
 	})
@@ -489,10 +519,8 @@ func TestServer_interrupt(t *testing.T) {
 		t.Parallel()
 		s := startServer(t, testConfig())
 		require.NoError(t, s.SetFaults(t.Context(), Fault{StallAfterChunks: 2}))
-		ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
-		defer cancel()
-		got, err := streamChat(ctx, t, s)
-		require.ErrorIs(t, err, context.DeadlineExceeded)
+		got, err := streamChatThenQuiet(t, s, 2, 150*time.Millisecond)
+		require.ErrorIs(t, err, context.Canceled)
 		assert.Len(t, got, 2)
 	})
 	t.Run("stall happens at the end of a shorter stream", func(t *testing.T) {

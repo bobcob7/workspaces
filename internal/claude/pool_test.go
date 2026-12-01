@@ -96,7 +96,7 @@ func newPoolFixture(t *testing.T, listings map[string]string) *poolFixture {
 	}
 	f.pool = NewPool(base, func() ([]Overlay, error) {
 		return []Overlay{f.overlayB, f.overlayA}, nil
-	})
+	}, nil)
 	return f
 }
 
@@ -154,7 +154,7 @@ func TestPool_Agents(t *testing.T) {
 	t.Run("returns an error when the overlays can't be listed", func(t *testing.T) {
 		t.Parallel()
 		f := newPoolFixture(t, map[string]string{"base": `[]`})
-		broken := NewPool(f.pool.base, func() ([]Overlay, error) { return nil, errors.New("no state") })
+		broken := NewPool(f.pool.base, func() ([]Overlay, error) { return nil, errors.New("no state") }, nil)
 		_, err := broken.Agents(t.Context(), ListOptions{})
 		require.ErrorContains(t, err, "no state")
 	})
@@ -222,6 +222,47 @@ func TestPool_Routing(t *testing.T) {
 		}
 		assert.Equal(t, 3, agents)
 	})
+	t.Run("an unknown id errors, and nothing reaches the base, when an overlay's listing fails", func(t *testing.T) {
+		t.Parallel()
+		f := newPoolFixture(t, map[string]string{
+			"base": `[{"id":"b1","kind":"background"}]`,
+			"a":    "",
+			"b":    `[{"id":"b2","kind":"background"}]`,
+		})
+		for name, call := range map[string]func() error{
+			"stop":    func() error { return f.pool.Stop(t.Context(), "a1") },
+			"remove":  func() error { return f.pool.Remove(t.Context(), "a1") },
+			"respawn": func() error { return f.pool.Respawn(t.Context(), "a1") },
+			"attach":  func() error { return f.pool.Attach(t.Context(), "a1") },
+			"send":    func() error { return f.pool.Send(t.Context(), &Session{ID: "a1"}, "hi") },
+			"logs": func() error {
+				_, err := f.pool.Logs(t.Context(), "a1")
+				return err
+			},
+		} {
+			require.ErrorIs(t, call(), ErrRouteUnknown, name)
+		}
+		for _, c := range f.calls(t) {
+			assert.True(t, strings.HasSuffix(c, " agents --json --all"), "only listings ran, got %q", c)
+		}
+	})
+	t.Run("an id the listings route still works when another overlay's listing fails", func(t *testing.T) {
+		t.Parallel()
+		f := newPoolFixture(t, map[string]string{
+			"base": `[{"id":"b1","kind":"background"}]`,
+			"a":    "",
+			"b":    `[{"id":"b2","kind":"background"}]`,
+		})
+		require.NoError(t, f.pool.Stop(t.Context(), "b2"))
+		require.NoError(t, f.pool.Stop(t.Context(), "b1"))
+		calls := f.calls(t)
+		assert.Equal(t, []string{f.overlayB.ConfigDir + " stop b2", f.base + " stop b1"}, calls[len(calls)-2:])
+	})
+	t.Run("an unknown id errors when the base's listing fails", func(t *testing.T) {
+		t.Parallel()
+		f := newPoolFixture(t, map[string]string{"base": "", "a": `[]`, "b": `[]`})
+		require.ErrorIs(t, f.pool.Stop(t.Context(), "zz99"), ErrRouteUnknown)
+	})
 	t.Run("a route to an overlay that is gone is dropped and the call goes to the base", func(t *testing.T) {
 		t.Parallel()
 		f := newPoolFixture(t, listings)
@@ -251,11 +292,16 @@ func TestPool_Routing(t *testing.T) {
 	t.Run("send goes to the config dir the session carries", func(t *testing.T) {
 		t.Parallel()
 		f := newPoolFixture(t, listings)
-		f.pool.base.sendTimings = sendTimings{prompt: 10 * time.Millisecond, settle: time.Millisecond, record: 50 * time.Millisecond, poll: time.Millisecond, hangUp: 50 * time.Millisecond}
-		// The fake never records the message, so Send fails; only the
-		// attach it ran matters here.
-		_ = f.pool.Send(t.Context(), &Session{ID: "x1", ConfigDir: f.overlayB.ConfigDir}, "hi")
+		f.pool.base.sendTimings = sendTimings{prompt: 10 * time.Millisecond, settle: time.Millisecond, record: 500 * time.Millisecond, poll: time.Millisecond, hangUp: 50 * time.Millisecond}
+		// The fake never records the message and exits, so Send fails (not
+		// delivered, or a write to the closed terminal); only the attach it
+		// ran matters here. The session needs a SessionID, or Send fails at
+		// once looking for its transcript and hangs up before the fake attach
+		// has logged on a slow machine.
+		err := f.pool.Send(t.Context(), &Session{ID: "x1", SessionID: "00000000-0000-0000-0000-000000000001", ConfigDir: f.overlayB.ConfigDir}, "hi")
+		t.Logf("send: %v", err)
 		calls := f.calls(t)
+		require.NotEmpty(t, calls)
 		assert.Equal(t, f.overlayB.ConfigDir+" attach x1", calls[len(calls)-1])
 	})
 	t.Run("attach runs under the overlay that listed the id", func(t *testing.T) {
@@ -298,8 +344,8 @@ func TestPool_Trust(t *testing.T) {
 	}
 	workspace := filepath.Join(f.overlayA.WorkspaceDir, "repo")
 	parentA := f.overlayA.WorkspaceDir
-	seed(f.overlayA.ConfigDir, parentA)
 	require.NoError(t, os.MkdirAll(workspace, 0o700))
+	seed(f.overlayA.ConfigDir, parentA)
 	t.Run("a directory under an overlay's workspace writes that overlay's config", func(t *testing.T) {
 		require.NoError(t, f.pool.Trust(t.Context(), workspace, parentA, record))
 		data, err := os.ReadFile(filepath.Join(f.overlayA.ConfigDir, ".claude.json"))
@@ -335,7 +381,7 @@ esac`
 		c := New(discardLogger(), fakeClaude(t, body), []string{"LOG=" + logFile, "CLAUDE_CONFIG_DIR=" + base})
 		pool := NewPool(c, func() ([]Overlay, error) {
 			return []Overlay{{ConfigDir: b}, {ConfigDir: a}}, nil
-		})
+		}, nil)
 		err := pool.StopDaemon(t.Context())
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "stop-failed-"+base)
@@ -343,4 +389,106 @@ esac`
 		require.NoError(t, readErr)
 		assert.Equal(t, 3, strings.Count(string(data), " daemon stop --any --keep-workers\n"))
 	})
+}
+
+func TestPool_extraEnv(t *testing.T) {
+	t.Parallel()
+	t.Run("an overlay's client runs claude with the extra environment, the base's does not", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		logFile := filepath.Join(root, "log")
+		base := filepath.Join(root, "base")
+		overlay := filepath.Join(root, "a")
+		body := `echo "$CLAUDE_CONFIG_DIR token=$WS_TEST_TOKEN $*" >> "$LOG"`
+		c := New(discardLogger(), fakeClaude(t, body), []string{"LOG=" + logFile, "CLAUDE_CONFIG_DIR=" + base})
+		var asked []string
+		pool := NewPool(c, func() ([]Overlay, error) {
+			return []Overlay{{ConfigDir: overlay}}, nil
+		}, func(dir string) []string {
+			asked = append(asked, dir)
+			return []string{"WS_TEST_TOKEN=secret"}
+		})
+		require.NoError(t, pool.client(overlay).StopDaemon(t.Context()))
+		require.NoError(t, pool.client("").StopDaemon(t.Context()))
+		require.NoError(t, pool.client(overlay).StopDaemon(t.Context()))
+		data, err := os.ReadFile(logFile)
+		require.NoError(t, err)
+		assert.Equal(t, 2, strings.Count(string(data), overlay+" token=secret daemon stop"), string(data))
+		assert.Equal(t, 1, strings.Count(string(data), base+" token= daemon stop"), string(data))
+		assert.Equal(t, []string{overlay, overlay}, asked, "asked for each use of an overlay, not for the base")
+	})
+	t.Run("a rotated token reaches the next call", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		logFile := filepath.Join(root, "log")
+		base := filepath.Join(root, "base")
+		overlay := filepath.Join(root, "a")
+		body := `echo "$CLAUDE_CONFIG_DIR token=$WS_TEST_TOKEN $*" >> "$LOG"`
+		c := New(discardLogger(), fakeClaude(t, body), []string{"LOG=" + logFile, "CLAUDE_CONFIG_DIR=" + base})
+		var token atomic.Pointer[string]
+		current := "old"
+		token.Store(&current)
+		pool := NewPool(c, func() ([]Overlay, error) { return []Overlay{{ConfigDir: overlay}}, nil }, func(string) []string {
+			return []string{"WS_TEST_TOKEN=" + *token.Load()}
+		})
+		require.NoError(t, pool.client(overlay).StopDaemon(t.Context()))
+		rotated := "new"
+		token.Store(&rotated)
+		require.NoError(t, pool.client(overlay).StopDaemon(t.Context()))
+		data, err := os.ReadFile(logFile)
+		require.NoError(t, err)
+		assert.Equal(t, 1, strings.Count(string(data), overlay+" token=old daemon stop"), string(data))
+		assert.Equal(t, 1, strings.Count(string(data), overlay+" token=new daemon stop"), string(data))
+	})
+	t.Run("extraEnv runs outside the pool's lock", func(t *testing.T) {
+		t.Parallel()
+		c := New(discardLogger(), fakeClaude(t, "exit 0"), nil)
+		var pool *Pool
+		pool = NewPool(c, func() ([]Overlay, error) { return nil, nil }, func(string) []string {
+			pool.setRoute("x", "") // takes the pool's lock
+			return nil
+		})
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			pool.client("/overlay")
+		}()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("extraEnv ran while the pool's lock was held")
+		}
+	})
+}
+
+func TestPool_DaemonStatusIn(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	logFile := filepath.Join(root, "log")
+	base := filepath.Join(root, "base")
+	overlay := filepath.Join(root, "a")
+	body := `echo "$CLAUDE_CONFIG_DIR token=$WS_TEST_TOKEN $*" >> "$LOG"
+if [ "$1" = daemon ] && [ "$2" = status ]; then
+  case "$CLAUDE_CONFIG_DIR" in
+  '` + overlay + `') echo "pid: 4242"; echo "version: 2.1.303"; echo "uptime: 60s" ;;
+  *) echo "pid: 11"; echo "version: 2.1.303"; echo "uptime: 5s" ;;
+  esac
+fi`
+	c := New(discardLogger(), fakeClaude(t, body), []string{"LOG=" + logFile, "CLAUDE_CONFIG_DIR=" + base})
+	pool := NewPool(c, func() ([]Overlay, error) { return []Overlay{{ConfigDir: overlay}}, nil }, func(string) []string {
+		return []string{"WS_TEST_TOKEN=secret"}
+	})
+	t.Run("an overlay's service is read with its config directory and extra environment", func(t *testing.T) {
+		st, err := pool.DaemonStatusIn(t.Context(), overlay)
+		require.NoError(t, err)
+		assert.Equal(t, DaemonStatus{Running: true, PID: 4242, Version: "2.1.303", Uptime: time.Minute}, st)
+	})
+	t.Run("the base's service is read with the base's environment", func(t *testing.T) {
+		st, err := pool.DaemonStatusIn(t.Context(), "")
+		require.NoError(t, err)
+		assert.Equal(t, 11, st.PID)
+	})
+	data, err := os.ReadFile(logFile)
+	require.NoError(t, err)
+	assert.Equal(t, overlay+" token=secret daemon status\n"+base+" token= daemon status\n", string(data))
 }

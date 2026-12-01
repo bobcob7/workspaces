@@ -10,11 +10,13 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math/big"
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -132,10 +134,11 @@ func testRules() envproto.Rules {
 
 // brokerFixture is a started broker and the CA its clients use.
 type brokerFixture struct {
-	broker *mqttbroker.Broker
-	addr   string
-	ca     *testCA
-	logs   *syncBuffer
+	broker    *mqttbroker.Broker
+	tlsConfig *tls.Config
+	addr      string
+	ca        *testCA
+	logs      *syncBuffer
 }
 
 func startBroker(t *testing.T) *brokerFixture {
@@ -153,7 +156,7 @@ func startBroker(t *testing.T) *brokerFixture {
 	t.Cleanup(func() { assert.NoError(t, b.Close()) })
 	addr, err := b.Start(t.Context(), "127.0.0.1:0", cfg, testRules())
 	require.NoError(t, err)
-	return &brokerFixture{broker: b, addr: addr, ca: ca, logs: logs}
+	return &brokerFixture{broker: b, tlsConfig: cfg, addr: addr, ca: ca, logs: logs}
 }
 
 // connect connects a client with cn's certificate, claiming claimedID.
@@ -397,6 +400,206 @@ func TestBroker_Subscribe(t *testing.T) {
 	})
 }
 
+func TestBroker_Subscribe_slowHandler(t *testing.T) {
+	t.Run("a handler that blocks does not delay the publisher, and order is kept", func(t *testing.T) {
+		f := startBroker(t)
+		gate := make(chan struct{})
+		var release sync.Once
+		open := func() { release.Do(func() { close(gate) }) }
+		t.Cleanup(open) // runs before the broker closes, so a failure can't hang Close
+		var mu sync.Mutex
+		var seen []string
+		fn := func(m envproto.Message) {
+			<-gate
+			mu.Lock()
+			seen = append(seen, string(m.Payload))
+			mu.Unlock()
+		}
+		_, err := f.broker.Subscribe(t.Context(), "env/+/snapshot", fn)
+		require.NoError(t, err)
+		client, err := f.connect(t, "a", "a", nil)
+		require.NoError(t, err)
+		const n = 20
+		start := time.Now()
+		for i := range n {
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			err := client.Publish(ctx, envproto.Message{Topic: "env/a/snapshot", Payload: []byte(fmt.Sprintf("m%02d", i)), QoS: 1})
+			cancel()
+			require.NoError(t, err, "publish %d was held up by the handler", i)
+		}
+		assert.Less(t, time.Since(start), 2*time.Second)
+		open()
+		require.Eventually(t, func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return len(seen) == n
+		}, 5*time.Second, 5*time.Millisecond)
+		mu.Lock()
+		defer mu.Unlock()
+		for i, got := range seen {
+			assert.Equal(t, fmt.Sprintf("m%02d", i), got)
+		}
+	})
+}
+
+func TestBroker_Subscribe_queue(t *testing.T) {
+	t.Run("a full queue drops the oldest messages, keeps order and logs it", func(t *testing.T) {
+		f := startBroker(t)
+		f.broker.SetQueueSize(4)
+		gate := make(chan struct{})
+		var release sync.Once
+		open := func() { release.Do(func() { close(gate) }) }
+		t.Cleanup(open)
+		entered := make(chan struct{}, 1)
+		var mu sync.Mutex
+		var seen []string
+		_, err := f.broker.Subscribe(t.Context(), "env/+/snapshot", func(m envproto.Message) {
+			select {
+			case entered <- struct{}{}:
+			default:
+			}
+			<-gate
+			mu.Lock()
+			seen = append(seen, string(m.Payload))
+			mu.Unlock()
+		})
+		require.NoError(t, err)
+		client, err := f.connect(t, "a", "a", nil)
+		require.NoError(t, err)
+		publish := func(i int) {
+			require.NoError(t, client.Publish(t.Context(), envproto.Message{Topic: "env/a/snapshot", Payload: []byte(fmt.Sprintf("m%02d", i)), QoS: 1}))
+		}
+		publish(0)
+		waitClosedSignal(t, entered) // m00 is in the handler, so the queue is empty
+		for i := 1; i < 10; i++ {
+			publish(i)
+		}
+		open()
+		require.Eventually(t, func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return len(seen) == 5
+		}, 5*time.Second, 5*time.Millisecond)
+		mu.Lock()
+		assert.Equal(t, []string{"m00", "m06", "m07", "m08", "m09"}, seen)
+		mu.Unlock()
+		assert.Contains(t, f.logs.String(), "subscription queue full")
+	})
+	t.Run("unsubscribing stops the goroutine and discards the queue", func(t *testing.T) {
+		f := startBroker(t)
+		assert.Zero(t, f.broker.Workers())
+		gate := make(chan struct{})
+		var release sync.Once
+		open := func() { release.Do(func() { close(gate) }) }
+		t.Cleanup(open)
+		entered := make(chan struct{}, 1)
+		var mu sync.Mutex
+		var seen []string
+		unsubscribe, err := f.broker.Subscribe(t.Context(), "env/+/res/#", func(m envproto.Message) {
+			select {
+			case entered <- struct{}{}:
+			default:
+			}
+			<-gate
+			mu.Lock()
+			seen = append(seen, string(m.Payload))
+			mu.Unlock()
+		})
+		require.NoError(t, err)
+		assert.Equal(t, 1, f.broker.Workers())
+		client, err := f.connect(t, "a", "a", nil)
+		require.NoError(t, err)
+		publish := func(payload string) {
+			require.NoError(t, client.Publish(t.Context(), envproto.Message{Topic: "env/a/res/x", Payload: []byte(payload), QoS: 1}))
+		}
+		publish("in-handler")
+		waitClosedSignal(t, entered) // the handler holds m0, so the next ones queue
+		publish("queued-1")
+		publish("queued-2")
+		unsubscribe()
+		unsubscribe()
+		open()
+		require.Eventually(t, func() bool { return f.broker.Workers() == 0 }, 5*time.Second, time.Millisecond)
+		publish("after") // no longer subscribed
+		require.NoError(t, f.broker.Publish(t.Context(), envproto.Message{Topic: "env/a/res/x", Payload: []byte("from-controller"), QoS: 1}))
+		time.Sleep(100 * time.Millisecond)
+		mu.Lock()
+		defer mu.Unlock()
+		assert.Equal(t, []string{"in-handler"}, seen, "the queued messages must be discarded and nothing may arrive after unsubscribe")
+	})
+	t.Run("Subscribe racing Close leaves no goroutine and no subscription", func(t *testing.T) {
+		f := startBroker(t)
+		for range 300 {
+			var wg sync.WaitGroup
+			wg.Go(func() {
+				_, err := f.broker.Subscribe(t.Context(), "env/+/status", func(envproto.Message) {})
+				_ = err // either outcome is fine; a leak is not
+			})
+			wg.Go(func() { assert.NoError(t, f.broker.Close()) })
+			wg.Wait()
+			require.Eventually(t, func() bool { return f.broker.Workers() == 0 }, 5*time.Second, time.Millisecond)
+			_, err := f.broker.Start(t.Context(), "127.0.0.1:0", f.tlsConfig, testRules())
+			require.NoError(t, err)
+		}
+	})
+	t.Run("a Close between Subscribe's running check and its registration starts no goroutine", func(t *testing.T) {
+		f := startBroker(t)
+		f.broker.OnSubscribeChecked(func() { assert.NoError(t, f.broker.Close()) })
+		_, err := f.broker.Subscribe(t.Context(), "env/+/status", func(envproto.Message) {})
+		require.Error(t, err)
+		assert.Zero(t, f.broker.Workers())
+	})
+	t.Run("Subscribe after Close fails and starts no goroutine", func(t *testing.T) {
+		f := startBroker(t)
+		require.NoError(t, f.broker.Close())
+		_, err := f.broker.Subscribe(t.Context(), "env/+/status", func(envproto.Message) {})
+		require.Error(t, err)
+		assert.Zero(t, f.broker.Workers())
+	})
+	t.Run("a failed Subscribe leaves no goroutine", func(t *testing.T) {
+		f := startBroker(t)
+		_, err := f.broker.Subscribe(t.Context(), "", func(envproto.Message) {})
+		require.Error(t, err)
+		require.Eventually(t, func() bool { return f.broker.Workers() == 0 }, 5*time.Second, time.Millisecond)
+	})
+	t.Run("Close stops every subscription goroutine", func(t *testing.T) {
+		f := startBroker(t)
+		for _, filter := range []string{"env/+/status", "env/+/snapshot"} {
+			_, err := f.broker.Subscribe(t.Context(), filter, func(envproto.Message) {})
+			require.NoError(t, err)
+		}
+		assert.Equal(t, 2, f.broker.Workers())
+		require.NoError(t, f.broker.Close())
+		require.Eventually(t, func() bool { return f.broker.Workers() == 0 }, 5*time.Second, time.Millisecond)
+	})
+	t.Run("a handler may unsubscribe itself", func(t *testing.T) {
+		f := startBroker(t)
+		var unsubscribe func()
+		ready := make(chan struct{})
+		var once sync.Once
+		unsubscribe, err := f.broker.Subscribe(t.Context(), "env/+/status", func(envproto.Message) {
+			<-ready
+			unsubscribe()
+			once.Do(func() { close(ready) })
+		})
+		require.NoError(t, err)
+		client, err := f.connect(t, "a", "a", nil)
+		require.NoError(t, err)
+		require.NoError(t, client.Publish(t.Context(), envproto.Message{Topic: "env/a/status", Payload: []byte("x"), QoS: 1}))
+		ready <- struct{}{}
+		require.Eventually(t, func() bool { return f.broker.Workers() == 0 }, 5*time.Second, time.Millisecond)
+	})
+}
+
+func waitClosedSignal(t *testing.T, ch <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "timed out")
+	}
+}
+
 func TestBroker_Disconnect(t *testing.T) {
 	t.Run("drops the client with the serial and publishes its will", func(t *testing.T) {
 		f := startBroker(t)
@@ -436,6 +639,34 @@ func TestBroker_Close(t *testing.T) {
 		require.Error(t, err)
 		assert.Error(t, f.broker.Publish(t.Context(), envproto.Message{Topic: "env/a/req"}))
 	})
+	t.Run("waits for a handler that is mid-call", func(t *testing.T) {
+		f := startBroker(t)
+		entered := make(chan struct{})
+		gate := make(chan struct{})
+		var finished atomic.Bool
+		var open sync.Once
+		t.Cleanup(func() { open.Do(func() { close(gate) }) })
+		_, err := f.broker.Subscribe(t.Context(), "env/+/snapshot", func(envproto.Message) {
+			close(entered)
+			<-gate
+			finished.Store(true)
+		})
+		require.NoError(t, err)
+		client, err := f.connect(t, "a", "a", nil)
+		require.NoError(t, err)
+		require.NoError(t, client.Publish(t.Context(), envproto.Message{Topic: "env/a/snapshot", Payload: []byte("x"), QoS: 1}))
+		waitClosedSignal(t, entered)
+		closed := make(chan error, 1)
+		go func() { closed <- f.broker.Close() }()
+		select {
+		case err := <-closed:
+			require.FailNow(t, "Close returned while a handler was still running", "Close error: %v", err)
+		case <-time.After(100 * time.Millisecond):
+		}
+		open.Do(func() { close(gate) })
+		require.NoError(t, <-closed)
+		assert.True(t, finished.Load())
+	})
 	t.Run("a second Close is harmless", func(t *testing.T) {
 		f := startBroker(t)
 		require.NoError(t, f.broker.Close())
@@ -463,4 +694,103 @@ func TestBroker_restart(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, client.Publish(t.Context(), envproto.Message{Topic: "env/a/up", Payload: []byte("x"), QoS: 1}))
 	assert.Equal(t, "x", string(waitMessage(t, ch).Payload))
+}
+
+func TestBroker_admission(t *testing.T) {
+	t.Run("a connection that died before CONNACK does not stall or linger", func(t *testing.T) {
+		f := startBroker(t)
+		dead := f.broker.Authenticate(t, "env-a")
+		dead.Client.Stop(nil) // mochi stops it when SendConnack fails; no OnDisconnect follows
+		start := time.Now()
+		live := f.broker.Authenticate(t, "env-a")
+		assert.Less(t, time.Since(start), time.Second, "the dead entry must not make takeOver wait")
+		assert.True(t, live.Open())
+		assert.Len(t, f.broker.Clients(), 1)
+	})
+	t.Run("Clients and Disconnect skip a connection that died before CONNACK", func(t *testing.T) {
+		f := startBroker(t)
+		dead := f.broker.Authenticate(t, "env-a")
+		dead.Client.Stop(nil)
+		assert.Empty(t, f.broker.Clients())
+		assert.Zero(t, f.broker.Disconnect("s-env-a"))
+	})
+	t.Run("concurrent connects with one CN leave exactly one open and tracked", func(t *testing.T) {
+		f := startBroker(t)
+		const n = 8
+		for round := range 40 {
+			cn := fmt.Sprintf("env-%d", round)
+			attempts := make([]*mqttbroker.Attempt, n)
+			var wg sync.WaitGroup
+			for i := range n {
+				wg.Go(func() { attempts[i] = f.broker.Authenticate(t, cn) })
+			}
+			wg.Wait()
+			open := 0
+			for _, a := range attempts {
+				if a.Open() {
+					open++
+				}
+			}
+			require.Equal(t, 1, open, "round %d", round)
+		}
+		assert.Len(t, f.broker.Clients(), 40)
+	})
+	t.Run("takeOver ends every earlier connection of the CN, not only one", func(t *testing.T) {
+		f := startBroker(t)
+		first := f.broker.Track(t, "env-a")
+		second := f.broker.Track(t, "env-a")
+		other := f.broker.Track(t, "env-b")
+		last := f.broker.Authenticate(t, "env-a")
+		assert.False(t, first.Open())
+		assert.False(t, second.Open())
+		assert.True(t, other.Open())
+		assert.True(t, last.Open())
+	})
+	t.Run("a real connection passes through every hook: authenticate, established, disconnect", func(t *testing.T) {
+		f := startBroker(t)
+		client, err := f.connect(t, "env-a", "env-a", nil)
+		require.NoError(t, err)
+		require.Eventually(t, func() bool {
+			tracked, established := f.broker.Session("env-a")
+			return tracked && established
+		}, 5*time.Second, time.Millisecond, "OnSessionEstablished must mark the session")
+		require.NoError(t, client.Close())
+		require.Eventually(t, func() bool {
+			tracked, _ := f.broker.Session("env-a")
+			return !tracked
+		}, 5*time.Second, time.Millisecond, "OnDisconnect must forget the session")
+		assert.Empty(t, f.broker.Clients())
+	})
+	t.Run("an established session whose client closed stays until OnDisconnect", func(t *testing.T) {
+		f := startBroker(t)
+		a := f.broker.Authenticate(t, "env-a")
+		a.Established()
+		a.Client.Stop(nil) // closed, but mochi has not called OnDisconnect yet
+		assert.Len(t, f.broker.Clients(), 1)
+		assert.Equal(t, 1, f.broker.Disconnect("s-env-a"))
+		tracked, established := f.broker.Session("env-a")
+		assert.True(t, tracked)
+		assert.True(t, established)
+	})
+	t.Run("an older connection still in its handshake cannot displace the newer one", func(t *testing.T) {
+		f := startBroker(t)
+		old := f.broker.Authenticate(t, "env-a") // past authentication, not yet registered
+		newer := f.broker.Authenticate(t, "env-a")
+		newer.BeforeConnack()
+		newer.Register()
+		newer.Established()
+		old.BeforeConnack() // the old connection reaches mochi's registration last
+		old.Register()
+		assert.True(t, newer.Registered("env-a"), "the old connection must not replace the new one in the server's table")
+		assert.True(t, newer.Open())
+		assert.False(t, old.Open())
+	})
+	t.Run("a superseded session that reaches CONNACK is disconnected", func(t *testing.T) {
+		f := startBroker(t)
+		old := f.broker.Authenticate(t, "env-a")
+		old.Supersede()
+		assert.True(t, old.Open())
+		old.Established()
+		assert.False(t, old.Open())
+	})
 }

@@ -3,6 +3,8 @@ package claude
 import (
 	"cmp"
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"path/filepath"
 	"slices"
@@ -17,6 +19,12 @@ type Overlay struct {
 	WorkspaceDir string // CONFIG_DIR/workspaces/<id>
 }
 
+// ErrRouteUnknown is returned for a call on a session id that no listing
+// has routed while a config directory's sessions couldn't be listed, the
+// base's or an overlay's: the session may be in that directory, so the call
+// isn't sent to the base. The CLI reports it as claude_failed.
+var ErrRouteUnknown = errors.New("can't tell which Claude Code config directory runs the session")
+
 // maxAgentLists is how many `claude agents` run at once across the overlays.
 const maxAgentLists = 8
 
@@ -26,32 +34,55 @@ const maxAgentLists = 8
 type Pool struct {
 	base     *Client
 	overlays func() ([]Overlay, error)
+	// extraEnv is the environment, besides CLAUDE_CONFIG_DIR, that the
+	// Client for a config directory runs claude with; it may be nil.
+	extraEnv func(configDir string) []string
 	mu       sync.Mutex
-	// clients is the overlay Client for each config directory, made once.
-	clients map[string]*Client
+	// clients is the overlay Client for each config directory, made again
+	// when its extra environment changes.
+	clients map[string]poolClientEntry
 	// routes is the config directory ("" for the base) that lists each
 	// session id.
 	routes map[string]string
 }
 
 // NewPool returns a Pool that routes to base and to the overlays overlays
-// lists.
-func NewPool(base *Client, overlays func() ([]Overlay, error)) *Pool {
-	return &Pool{base: base, overlays: overlays, clients: map[string]*Client{}, routes: map[string]string{}}
+// lists. extraEnv, when not nil, gives the environment each overlay's
+// Client runs claude with besides CLAUDE_CONFIG_DIR, such as the sign-in
+// token the overlay's daemon needs; Start's own environment is not enough,
+// as Respawn, Send and the rest can start that daemon again (ADR 0085).
+// It is called for every use of an overlay, without the pool's lock held,
+// possibly from several goroutines at once, so it must be safe for that.
+func NewPool(base *Client, overlays func() ([]Overlay, error), extraEnv func(configDir string) []string) *Pool {
+	return &Pool{base: base, overlays: overlays, extraEnv: extraEnv, clients: map[string]poolClientEntry{}, routes: map[string]string{}}
+}
+
+// poolClientEntry is an overlay's Client and the extra environment it was
+// made with.
+type poolClientEntry struct {
+	extra  []string
+	client *Client
 }
 
 // client is the Client for config directory dir, or the base when dir is "".
+// extraEnv is asked on every call, outside the pool's lock, so a rotated
+// token reaches the next call; the Client is kept while the environment
+// is unchanged, so its version check isn't repeated.
 func (p *Pool) client(dir string) *Client {
 	if dir == "" {
 		return p.base
 	}
+	var extra []string
+	if p.extraEnv != nil {
+		extra = p.extraEnv(dir)
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	c, ok := p.clients[dir]
-	if !ok {
-		c = p.base.WithConfigDir(dir, nil)
-		p.clients[dir] = c
+	if e, ok := p.clients[dir]; ok && slices.Equal(e.extra, extra) {
+		return e.client
 	}
+	c := p.base.WithConfigDir(dir, extra)
+	p.clients[dir] = poolClientEntry{extra: extra, client: c}
 	return c
 }
 
@@ -100,19 +131,25 @@ func (p *Pool) dropRoutesTo(dir string) {
 
 // clientFor is the Client that runs session id. An unknown id, or one routed
 // to an overlay that is gone, is looked up once by listing every session;
-// one still unknown is the base's.
-func (p *Pool) clientFor(ctx context.Context, id string) *Client {
+// one still unknown is the base's, but only when every config directory
+// was listed. Otherwise the session may be in one that failed, and a call
+// to the base would answer ErrNoSession, which callers such as `ws rm`
+// take for a session that is gone: the result is ErrRouteUnknown.
+func (p *Pool) clientFor(ctx context.Context, id string) (*Client, error) {
 	if dir, ok := p.route(id); ok && p.overlayListed(dir) {
-		return p.client(dir)
+		return p.client(dir), nil
 	}
-	if _, err := p.Agents(ctx, ListOptions{All: true}); err != nil {
-		p.base.log.DebugContext(ctx, "listing sessions to route a call", slog.String("id", id), slog.Any("error", err))
-		return p.base
+	_, failed, err := p.listAll(ctx, ListOptions{All: true})
+	if err != nil {
+		return nil, fmt.Errorf("%w %s: %w", ErrRouteUnknown, id, err)
 	}
 	if dir, ok := p.route(id); ok {
-		return p.client(dir)
+		return p.client(dir), nil
 	}
-	return p.base
+	if len(failed) > 0 {
+		return nil, fmt.Errorf("%w %s: listing %s failed", ErrRouteUnknown, id, strings.Join(failed, ", "))
+	}
+	return p.base, nil
 }
 
 // clientForWorkspace is the Client whose config owns dir: the overlay whose
@@ -152,26 +189,37 @@ func withinDir(dir, root string) bool {
 // maxAgentLists overlays at a time. A base error is returned; an overlay's
 // error is logged and its sessions are left out.
 func (p *Pool) Agents(ctx context.Context, opts ListOptions) ([]Session, error) {
-	sessions, err := p.base.Agents(ctx, opts)
+	sessions, _, err := p.listAll(ctx, opts)
+	return sessions, err
+}
+
+// listAll is Agents, and the config directories of the overlays whose
+// listing failed.
+func (p *Pool) listAll(ctx context.Context, opts ListOptions) (sessions []Session, failed []string, err error) {
+	sessions, err = p.base.Agents(ctx, opts)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for i := range sessions {
 		p.setRoute(sessions[i].ID, "")
 	}
 	overlays, err := p.sortedOverlays()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	p.dropRoutesExcept(overlays)
 	listed := make([][]Session, len(overlays))
+	errs := make([]error, len(overlays))
 	runLimited(len(overlays), maxAgentLists, func(i int) {
-		listed[i] = p.listOverlay(ctx, overlays[i].ConfigDir, opts)
+		listed[i], errs[i] = p.listOverlay(ctx, overlays[i].ConfigDir, opts)
 	})
-	for _, group := range listed {
+	for i, group := range listed {
 		sessions = append(sessions, group...)
+		if errs[i] != nil {
+			failed = append(failed, overlays[i].ConfigDir)
+		}
 	}
-	return sessions, nil
+	return sessions, failed, nil
 }
 
 // dropRoutesExcept forgets the routes to overlays missing from overlays.
@@ -186,18 +234,18 @@ func (p *Pool) dropRoutesExcept(overlays []Overlay) {
 }
 
 // listOverlay lists the sessions of the config directory dir, each marked
-// with it. An error is logged and gives no sessions.
-func (p *Pool) listOverlay(ctx context.Context, dir string, opts ListOptions) []Session {
+// with it. An error is logged and returned, with no sessions.
+func (p *Pool) listOverlay(ctx context.Context, dir string, opts ListOptions) ([]Session, error) {
 	sessions, err := p.client(dir).Agents(ctx, opts)
 	if err != nil {
 		p.base.log.DebugContext(ctx, "listing an overlay's sessions", slog.String("config_dir", dir), slog.Any("error", err))
-		return nil
+		return nil, err
 	}
 	for i := range sessions {
 		sessions[i].ConfigDir = dir
 		p.setRoute(sessions[i].ID, dir)
 	}
-	return sessions
+	return sessions, nil
 }
 
 // runLimited calls fn for each index in [0, n), at most limit at a time,
@@ -228,37 +276,73 @@ func (p *Pool) Start(ctx context.Context, opts StartOptions) (Started, error) {
 }
 
 // Attach runs `claude attach` for session id in the config that lists it.
+// It returns ErrRouteUnknown when id is unrouted and a listing failed (the
+// base's or an overlay's).
 func (p *Pool) Attach(ctx context.Context, id string) error {
-	return p.clientFor(ctx, id).Attach(ctx, id)
+	c, err := p.clientFor(ctx, id)
+	if err != nil {
+		return err
+	}
+	return c.Attach(ctx, id)
 }
 
 // Stop stops session id in the config that lists it.
+// It returns ErrRouteUnknown when id is unrouted and a listing failed (the
+// base's or an overlay's).
 func (p *Pool) Stop(ctx context.Context, id string) error {
-	return p.clientFor(ctx, id).Stop(ctx, id)
+	c, err := p.clientFor(ctx, id)
+	if err != nil {
+		return err
+	}
+	return c.Stop(ctx, id)
 }
 
 // Remove removes session id in the config that lists it.
+// It returns ErrRouteUnknown when id is unrouted and a listing failed (the
+// base's or an overlay's).
 func (p *Pool) Remove(ctx context.Context, id string) error {
-	return p.clientFor(ctx, id).Remove(ctx, id)
+	c, err := p.clientFor(ctx, id)
+	if err != nil {
+		return err
+	}
+	return c.Remove(ctx, id)
 }
 
 // Respawn respawns session id in the config that lists it.
+// It returns ErrRouteUnknown when id is unrouted and a listing failed (the
+// base's or an overlay's).
 func (p *Pool) Respawn(ctx context.Context, id string) error {
-	return p.clientFor(ctx, id).Respawn(ctx, id)
+	c, err := p.clientFor(ctx, id)
+	if err != nil {
+		return err
+	}
+	return c.Respawn(ctx, id)
 }
 
 // Logs returns session id's log from the config that lists it.
+// It returns ErrRouteUnknown when id is unrouted and a listing failed (the
+// base's or an overlay's).
 func (p *Pool) Logs(ctx context.Context, id string) (string, error) {
-	return p.clientFor(ctx, id).Logs(ctx, id)
+	c, err := p.clientFor(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	return c.Logs(ctx, id)
 }
 
 // Send sends a message to s in s.ConfigDir's config when it is set, else in
 // the config that lists s.ID.
+// In the latter case it returns ErrRouteUnknown when s.ID is unrouted and a
+// listing failed (the base's or an overlay's).
 func (p *Pool) Send(ctx context.Context, s *Session, message string) error {
 	if s.ConfigDir != "" {
 		return p.client(s.ConfigDir).Send(ctx, s, message)
 	}
-	return p.clientFor(ctx, s.ID).Send(ctx, s, message)
+	c, err := p.clientFor(ctx, s.ID)
+	if err != nil {
+		return err
+	}
+	return c.Send(ctx, s, message)
 }
 
 // Trust trusts dir in the config of the overlay whose workspace contains
@@ -323,6 +407,12 @@ func (p *Pool) RunDaemon(ctx context.Context) (int, error) {
 // DaemonStatus reports the base's background service.
 func (p *Pool) DaemonStatus(ctx context.Context) (DaemonStatus, error) {
 	return p.base.DaemonStatus(ctx)
+}
+
+// DaemonStatusIn reports the background service of config directory dir:
+// an overlay's own, or the base's when dir is "".
+func (p *Pool) DaemonStatusIn(ctx context.Context, dir string) (DaemonStatus, error) {
+	return p.client(dir).DaemonStatus(ctx)
 }
 
 // JobExists reports whether the base has session id's directory.

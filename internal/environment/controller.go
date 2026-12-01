@@ -87,6 +87,9 @@ type Controller struct {
 	abandonedCloseWait time.Duration
 	// newTicker returns a channel that ticks every d and a func that stops it.
 	newTicker func(d time.Duration) (<-chan time.Time, func())
+	// newSweepTicker is newTicker for the scope ledger sweep, so that a fake
+	// ticker for terminals can't be consumed by the sweep.
+	newSweepTicker func(d time.Duration) (<-chan time.Time, func())
 	// local and ledger are the scopes of local workspaces and the scope ledger
 	// (ADR 0082), set by SetLocalScopes before Start.
 	local  LocalScopes
@@ -95,6 +98,10 @@ type Controller struct {
 	// lifecycle serializes Start, Reload and Close. mu is never held across
 	// a broker call, since the broker's handlers take mu.
 	lifecycle sync.Mutex
+	// serving counts the enrollment and API Serve goroutines. Serve closes its
+	// listener only when it returns, so Close waits for them: the ports are free
+	// when it returns.
+	serving sync.WaitGroup
 
 	state atomic.Pointer[tlsState]
 
@@ -112,8 +119,9 @@ type Controller struct {
 	apiAddr        string
 	apiEndpoint    string
 	apiServer      *http.Server
-	// apiPosts holds one slot per POST the artifact API runs (ADR 0087).
-	apiPosts      chan struct{}
+	// apiTransfers holds one slot per POST and content GET the artifact API
+	// runs, the requests that hold a revision in memory (ADR 0087).
+	apiTransfers  chan struct{}
 	unsubscribe   []func()
 	cancel        context.CancelFunc // ends the context the handlers run on
 	startWarnings []string
@@ -126,9 +134,31 @@ type pendingUpdate struct {
 	op  string
 }
 
+// ControllerOption changes how a controller is built. Only this package's
+// tests use them, to inject time before Start.
+type ControllerOption func(*Controller)
+
+// withTickers replaces the clock-driven tickers the terminals (newTicker) and
+// the scope ledger sweep (newSweepTicker) use; a nil one is kept as it is.
+func withTickers(newTicker, newSweepTicker func(d time.Duration) (<-chan time.Time, func())) ControllerOption {
+	return func(c *Controller) {
+		if newTicker != nil {
+			c.newTicker = newTicker
+		}
+		if newSweepTicker != nil {
+			c.newSweepTicker = newSweepTicker
+		}
+	}
+}
+
+// withNow replaces the controller's clock.
+func withNow(now func() time.Time) ControllerOption {
+	return func(c *Controller) { c.now = now }
+}
+
 // NewController returns a controller that isn't listening. It has no side
 // effects.
-func NewController(log *slog.Logger, store *Store, b broker, settings Settings, now func() time.Time) *Controller {
+func NewController(log *slog.Logger, store *Store, b broker, settings Settings, now func() time.Time, opts ...ControllerOption) *Controller {
 	c := &Controller{
 		log:                log,
 		store:              store,
@@ -138,12 +168,16 @@ func NewController(log *slog.Logger, store *Store, b broker, settings Settings, 
 		presence:           map[string]heard{},
 		calls:              map[string]*pendingCall{},
 		updates:            map[string]pendingUpdate{},
-		apiPosts:           make(chan struct{}, apiMaxInFlight),
+		apiTransfers:       make(chan struct{}, apiMaxInFlight),
 		terminals:          map[termKey]*Terminal{},
 		newTicker:          realTicker,
+		newSweepTicker:     realTicker,
 		enrollTimeout:      enrollReadTimeout,
 		callGrace:          envproto.Grace,
 		abandonedCloseWait: defaultAbandonedCloseWait,
+	}
+	for _, opt := range opts {
+		opt(c)
 	}
 	c.policy = &policy{store: store, trust: c.currentTrust}
 	return c
@@ -241,9 +275,9 @@ func (c *Controller) listenAll(ctx context.Context) error {
 		apiServer:   c.apiServerFor(apiLn),
 	}
 	c.publishListeners(l)
-	go c.serveEnrollment(life, srv, tls.NewListener(enrollLn, enrollTLS(c.currentState)))
+	c.serving.Go(func() { c.serveEnrollment(life, srv, tls.NewListener(enrollLn, enrollTLS(c.currentState))) })
 	if apiLn != nil {
-		go c.serveAPI(life, l.apiServer, apiLn)
+		c.serving.Go(func() { c.serveAPI(life, l.apiServer, apiLn) })
 	}
 	go c.sweepEvery(life, sweepInterval)
 	return nil
@@ -527,7 +561,9 @@ func (c *Controller) Close() error {
 	for _, unsub := range unsubscribe {
 		unsub()
 	}
-	return errors.Join(srv.Close(), closeAPIServer(apiSrv), c.broker.Close())
+	err := errors.Join(srv.Close(), closeAPIServer(apiSrv))
+	c.serving.Wait()
+	return errors.Join(err, c.broker.Close())
 }
 
 // isListening reports whether the listeners are up.
@@ -636,7 +672,7 @@ func (c *Controller) onSnapshot(ctx context.Context, msg *envproto.Message) {
 		c.log.ErrorContext(ctx, "snapshot not encoded", "id", id, "error", err)
 		return
 	}
-	if err := c.store.WriteSnapshot(rec.Name, data); err != nil {
+	if err := c.store.WriteSnapshot(ctx, rec.Name, data); err != nil {
 		c.log.ErrorContext(ctx, "snapshot not written", "id", id, "error", err)
 	}
 }

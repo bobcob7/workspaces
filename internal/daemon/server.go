@@ -448,7 +448,7 @@ func readBodyUpTo(w http.ResponseWriter, r *http.Request, v any, limit int64) bo
 		return true
 	}
 	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
-		writeError(w, http.StatusBadRequest, "usage", "the request body is too large", nil)
+		writeError(w, http.StatusRequestEntityTooLarge, "usage", "the request body is too large", nil)
 		return false
 	}
 	writeError(w, http.StatusBadRequest, "usage", "the request body isn't valid JSON", nil)

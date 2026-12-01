@@ -3,6 +3,7 @@
 
 use std::io::Read;
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 const MARKER: &str = "__WS_DESKTOP_PATH__";
@@ -14,7 +15,7 @@ pub fn resolve_path() -> String {
     let home = std::env::var("HOME").unwrap_or_default();
     let current = std::env::var("PATH").unwrap_or_default();
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string());
-    let from_shell = shell_path(&shell).unwrap_or_default();
+    let from_shell = shell_path(&shell, SHELL_TIMEOUT).unwrap_or_default();
     merge_paths(&[&from_shell, &current, &fallbacks(&home).join(":")])
 }
 
@@ -42,7 +43,7 @@ fn fallbacks(home: &str) -> [String; 7] {
 
 /// Asks an interactive login shell for its PATH, since tools such as nvm set
 /// it in rc files. Output around the markers, such as a banner, is ignored.
-fn shell_path(shell: &str) -> Option<String> {
+fn shell_path(shell: &str, timeout: Duration) -> Option<String> {
     let script = format!("printf '%s%s%s' {MARKER} \"$PATH\" {MARKER}");
     let mut child = Command::new(shell)
         .args(["-i", "-l", "-c", &script])
@@ -51,19 +52,30 @@ fn shell_path(shell: &str) -> Option<String> {
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
-    let start = Instant::now();
+    // Drain stdout while waiting: a shell that prints more than the pipe
+    // buffer would otherwise block on write until the timeout.
+    let mut stdout = child.stdout.take()?;
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stdout.read_to_end(&mut bytes);
+        let _ = sender.send(bytes);
+    });
+    let deadline = Instant::now() + timeout;
     loop {
         if child.try_wait().ok()?.is_some() {
             break;
         }
-        if start.elapsed() > SHELL_TIMEOUT {
+        if Instant::now() >= deadline {
             let _ = child.kill();
+            let _ = child.wait();
             return None;
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    let mut out = String::new();
-    child.stdout.take()?.read_to_string(&mut out).ok()?;
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    let bytes = receiver.recv_timeout(remaining).ok()?;
+    let out = String::from_utf8_lossy(&bytes);
     extract_marked(&out)
 }
 
@@ -102,6 +114,51 @@ mod tests {
     #[test]
     fn extract_marked_without_markers_is_none() {
         assert_eq!(extract_marked("no markers here"), None);
+    }
+
+    #[cfg(unix)]
+    fn fake_shell(dir: &tempfile::TempDir, body: &str) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.path().join("fake-shell");
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn shell_path_survives_output_larger_than_the_pipe_buffer() {
+        let dir = tempfile::tempdir().unwrap();
+        let shell = fake_shell(
+            &dir,
+            &format!(
+                "head -c 204800 /dev/zero | tr '\\0' x\nprintf '%s%s%s' {MARKER} /a:/b {MARKER}"
+            ),
+        );
+        let path = shell_path(&shell, Duration::from_secs(3));
+        assert_eq!(path.as_deref(), Some("/a:/b"));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn shell_path_kills_and_reaps_a_hung_shell() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("pid");
+        let shell = fake_shell(
+            &dir,
+            &format!("echo $$ > '{}'\nexec sleep 30", pid_file.display()),
+        );
+        let start = Instant::now();
+        assert_eq!(shell_path(&shell, Duration::from_millis(500)), None);
+        assert!(start.elapsed() < Duration::from_secs(5));
+        let pid: i32 = std::fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        // A killed but unreaped child is a zombie: signal 0 still succeeds.
+        let alive = unsafe { libc::kill(pid, 0) } == 0;
+        assert!(!alive, "hung shell {pid} was killed but not reaped");
     }
 
     #[test]

@@ -649,8 +649,8 @@ pub fn terminal_open(
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub fn terminal_write(state: State<'_, AppState>, id: u32, data: String) -> CmdResult<()> {
-    state.terminals.write(id, &data)
+pub async fn terminal_write(state: State<'_, AppState>, id: u32, data: String) -> CmdResult<()> {
+    state.terminals.write(id, &data).await
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]

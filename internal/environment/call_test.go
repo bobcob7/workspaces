@@ -29,12 +29,12 @@ type callFixture struct {
 	agent *envtest.Client
 }
 
-func newCallFixture(t *testing.T) callFixture {
+func newCallFixture(t *testing.T, opts ...ControllerOption) callFixture {
 	t.Helper()
 	store := newTestStore(t)
 	b := envtest.NewBroker()
 	rec, cert := enrollAgent(t, store, "linux-server")
-	c := startController(t, store, b)
+	c := startController(t, store, b, opts...)
 	agent := connectAgent(t, store, b, rec.ID, &cert)
 	return callFixture{store: store, b: b, c: c, id: rec.ID, agent: agent}
 }

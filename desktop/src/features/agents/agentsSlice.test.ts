@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Entry } from "../../api";
+import { MAX_FOLLOW_UP_FETCHES } from "../../refetch";
 import { entry, fakeApi, fakeHost, testStore, treeEntries } from "../../test/fixtures";
 import { openTerminal } from "../terminals/terminalsSlice";
 import { agentFocused, selected } from "../ui/uiSlice";
@@ -79,11 +80,19 @@ describe("agentsReducer", () => {
 });
 
 describe("thunks", () => {
-  it("does not fetch while a fetch is in flight", async () => {
-    const api = fakeApi();
-    const store = testStore({ api });
+  it("does not run two fetches at once", async () => {
+    let running = 0;
+    let most = 0;
+    const listEntries = vi.fn(async () => {
+      running += 1;
+      most = Math.max(most, running);
+      await Promise.resolve();
+      running -= 1;
+      return { entries: [], warnings: [] };
+    });
+    const store = testStore({ api: fakeApi({ listEntries }) });
     await Promise.all([store.dispatch(fetchEntries()), store.dispatch(fetchEntries())]);
-    expect(api.listEntries).toHaveBeenCalledTimes(1);
+    expect(most).toBe(1);
   });
 
   it("selects the new workspace after creating an agent", async () => {
@@ -326,3 +335,127 @@ describe("tree state", () => {
     expect(without.expanded).toEqual({});
   });
 });
+
+describe("fetchEntries while a fetch is in flight", () => {
+  const listing = (...keys: string[]): { entries: Entry[]; warnings: string[] } => ({
+    entries: keys.map((key) => entry({ key, name: key })),
+    warnings: [],
+  });
+
+  it("fetches again once the one in flight is done, so a change made meanwhile shows", async () => {
+    let release: (value: ReturnType<typeof listing>) => void = () => undefined;
+    const listEntries = vi
+      .fn<() => Promise<ReturnType<typeof listing>>>()
+      .mockImplementationOnce(() => new Promise((resolve) => (release = resolve)))
+      .mockResolvedValue(listing("after"));
+    const store = testStore({ api: fakeApi({ listEntries }) });
+    const poll = store.dispatch(fetchEntries());
+    await store.dispatch(fetchEntries());
+    release(listing("before"));
+    await poll;
+    expect(listEntries).toHaveBeenCalledTimes(2);
+    expect(store.getState().agents.entries.map((e) => e.key)).toEqual(["after"]);
+    expect(store.getState().agents.loading).toBe(false);
+  });
+
+  it("fetches once more however many fetches were skipped", async () => {
+    let release: (value: ReturnType<typeof listing>) => void = () => undefined;
+    const listEntries = vi
+      .fn<() => Promise<ReturnType<typeof listing>>>()
+      .mockImplementationOnce(() => new Promise((resolve) => (release = resolve)))
+      .mockResolvedValue(listing("after"));
+    const store = testStore({ api: fakeApi({ listEntries }) });
+    const poll = store.dispatch(fetchEntries());
+    await store.dispatch(fetchEntries());
+    await store.dispatch(fetchEntries());
+    release(listing("before"));
+    await poll;
+    expect(listEntries).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops after a bounded number of follow-ups when fetches keep being skipped", async () => {
+    vi.useFakeTimers();
+    try {
+      const listEntries = vi.fn(async () => listing("a"));
+      const store = testStore({ api: fakeApi({ listEntries }) });
+      listEntries.mockImplementation(async () => {
+        if (listEntries.mock.calls.length <= 1 + MAX_FOLLOW_UP_FETCHES) {
+          await store.dispatch(fetchEntries());
+        }
+        return listing("a");
+      });
+      await store.dispatch(fetchEntries());
+      expect(listEntries).toHaveBeenCalledTimes(1 + MAX_FOLLOW_UP_FETCHES);
+      expect(store.getState().agents.loading).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the refresh queued at the cap and fetches once more on the next tick", async () => {
+    vi.useFakeTimers();
+    try {
+      const listEntries = vi.fn(async () => listing("a"));
+      const store = testStore({ api: fakeApi({ listEntries }) });
+      listEntries.mockImplementation(async () => {
+        if (listEntries.mock.calls.length <= 1 + MAX_FOLLOW_UP_FETCHES) {
+          await store.dispatch(fetchEntries());
+        }
+        return listing("a");
+      });
+      await store.dispatch(fetchEntries());
+      expect(listEntries).toHaveBeenCalledTimes(1 + MAX_FOLLOW_UP_FETCHES);
+      expect(store.getState().agents.refreshQueued).toBe(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(listEntries).toHaveBeenCalledTimes(2 + MAX_FOLLOW_UP_FETCHES);
+      expect(store.getState().agents.refreshQueued).toBe(false);
+      expect(store.getState().agents.loading).toBe(false);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(listEntries).toHaveBeenCalledTimes(2 + MAX_FOLLOW_UP_FETCHES);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("fails the fetch when the follow-up rejects", async () => {
+    let release: (value: ReturnType<typeof listing>) => void = () => undefined;
+    const listEntries = vi
+      .fn<() => Promise<ReturnType<typeof listing>>>()
+      .mockImplementationOnce(() => new Promise((resolve) => (release = resolve)))
+      .mockRejectedValue(new Error("boom"));
+    const store = testStore({ api: fakeApi({ listEntries }) });
+    const poll = store.dispatch(fetchEntries());
+    await store.dispatch(fetchEntries());
+    release(listing("before"));
+    await poll;
+    expect(listEntries).toHaveBeenCalledTimes(2);
+    expect(store.getState().agents.loading).toBe(false);
+    expect(store.getState().agents.error).not.toBeNull();
+  });
+
+  it("fails the fetch without a follow-up when the first fetch fails while one is queued", async () => {
+    let fail: (error: Error) => void = () => undefined;
+    const listEntries = vi
+      .fn<() => Promise<ReturnType<typeof listing>>>()
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = reject)))
+      .mockResolvedValue(listing("after"));
+    const store = testStore({ api: fakeApi({ listEntries }) });
+    const poll = store.dispatch(fetchEntries());
+    await store.dispatch(fetchEntries());
+    expect(store.getState().agents.refreshQueued).toBe(true);
+    fail(new Error("boom"));
+    await poll;
+    expect(listEntries).toHaveBeenCalledTimes(1);
+    expect(store.getState().agents.loading).toBe(false);
+    expect(store.getState().agents.error).not.toBeNull();
+    expect(store.getState().agents.refreshQueued).toBe(false);
+  });
+
+  it("does not fetch again when nothing was skipped", async () => {
+    const listEntries = vi.fn(async () => listing("a"));
+    const store = testStore({ api: fakeApi({ listEntries }) });
+    await store.dispatch(fetchEntries());
+    expect(listEntries).toHaveBeenCalledTimes(1);
+  });
+});
+

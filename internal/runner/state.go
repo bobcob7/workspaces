@@ -1,10 +1,22 @@
 package runner
 
 import (
+	"errors"
+	"io/fs"
+	"syscall"
 	"time"
 
 	"github.com/bobcob7/workspaces/internal/agent"
 	"github.com/bobcob7/workspaces/internal/mcp"
+)
+
+// The states Files.State names, ADR 0063's. The daemon acts on them too.
+const (
+	StateStarting = "starting"
+	StateWorking  = "working"
+	StateIdle     = "idle"
+	StateStopped  = "stopped"
+	StateUnknown  = "unknown"
 )
 
 const (
@@ -41,7 +53,8 @@ type Status struct {
 }
 
 // State is ADR 0063's state of the run in f: starting, working, idle,
-// stopped or unknown. recordedAt is when the run was started; it decides
+// stopped or unknown (the status can't be read, or the process can't be told
+// from gone). recordedAt is when the run was started; it decides
 // starting against stopped while there is no status.json yet. It returns
 // the live pid for working, else 0, and the status it read, if any.
 func (f Files) State(now, recordedAt time.Time, procs processReader) (state string, pid int, st *Status) {
@@ -50,27 +63,38 @@ func (f Files) State(now, recordedAt time.Time, procs processReader) (state stri
 		return startingOrStopped(now.Sub(recordedAt) < startGrace), 0, nil
 	}
 	if err != nil {
-		return "unknown", 0, nil
+		return StateUnknown, 0, nil
 	}
 	if status.Exit != nil {
-		return "idle", 0, &status
+		return StateIdle, 0, &status
 	}
 	start, err := procs.StartTime(status.PID)
 	if err == nil && sameStart(start, status.ProcessStartedAt) {
-		return "working", status.PID, &status
+		return StateWorking, status.PID, &status
 	}
 	if err == nil {
-		return "stopped", 0, &status
+		return StateStopped, 0, &status
+	}
+	if !processGone(err) {
+		// A permission, descriptor or parse failure says nothing about the
+		// process: a live runner must not read as dead and be resumed.
+		return StateUnknown, 0, &status
 	}
 	resumed := status.Restarts > 0 && now.Sub(status.UpdatedAt) < restartWindow
 	return startingOrStopped(resumed), 0, &status
 }
 
+// processGone reports whether err from reading a start time means the process
+// doesn't exist.
+func processGone(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH)
+}
+
 func startingOrStopped(starting bool) string {
 	if starting {
-		return "starting"
+		return StateStarting
 	}
-	return "stopped"
+	return StateStopped
 }
 
 func sameStart(live, recorded time.Time) bool {

@@ -6568,6 +6568,7 @@ dependencies = [
  "argon2",
  "axum",
  "base64ct",
+ "futures-util",
  "getrandom 0.4.3",
  "libc",
  "portable-pty",
@@ -6582,6 +6583,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tempfile",
  "tokio",
+ "tokio-tungstenite",
  "tower-http 0.7.1",
  "web-push-native",
 ]

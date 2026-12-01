@@ -25,6 +25,48 @@ pub enum ServerMsg {
     },
 }
 
+/// Whether a frame may be dropped for a client that reads too slowly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrameClass {
+    /// Terminal output on this channel: droppable, with a marker owed.
+    Output(u64),
+    /// Anything else (exit, events, results, hello): never dropped silently.
+    Control,
+}
+
+/// The `event` tag of a channel payload, read without copying its data.
+#[derive(Deserialize)]
+struct EventTag {
+    event: EventKind,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum EventKind {
+    Data,
+    #[serde(other)]
+    Other,
+}
+
+impl ServerMsg {
+    /// Terminal output is the only droppable frame.
+    pub fn class(&self) -> FrameClass {
+        match self {
+            Self::Channel { id, payload }
+                if matches!(
+                    EventTag::deserialize(payload),
+                    Ok(EventTag {
+                        event: EventKind::Data
+                    })
+                ) =>
+            {
+                FrameClass::Output(*id)
+            }
+            _ => FrameClass::Control,
+        }
+    }
+}
+
 /// A frame the browser sends on `/api/ws`.
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -51,4 +93,29 @@ pub struct PushPayload {
     pub key: Option<String>,
     /// Where a click opens: `/?agent=<key>` or `/`.
     pub url: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pty::TermEvent;
+
+    fn channel(event: TermEvent) -> ServerMsg {
+        ServerMsg::Channel {
+            id: 4,
+            payload: serde_json::to_value(event).unwrap(),
+        }
+    }
+
+    #[test]
+    fn only_terminal_data_is_droppable_output() {
+        let data = channel(TermEvent::Data { data: "x".into() });
+        assert_eq!(data.class(), FrameClass::Output(4));
+        let exit = channel(TermEvent::Exit { code: Some(0) });
+        assert_eq!(exit.class(), FrameClass::Control);
+        let hello = ServerMsg::Hello {
+            connection: "c".into(),
+        };
+        assert_eq!(hello.class(), FrameClass::Control);
+    }
 }

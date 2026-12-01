@@ -15,6 +15,7 @@ import (
 	"net"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	mqtt "github.com/mochi-mqtt/server/v2"
@@ -36,6 +37,9 @@ const (
 	maxClientWritesPending = 256
 	// maxSessionExpiry caps the session expiry a client may ask for.
 	maxSessionExpiry = 10 * 60
+	// subscriptionQueue is how many messages a subscription holds for its
+	// handler. On overflow the oldest message is dropped; see Subscribe.
+	subscriptionQueue = 1024
 	// takeOverWait bounds how long a new connection waits for the old one of
 	// the same environment to finish.
 	takeOverWait = 2 * time.Second
@@ -60,17 +64,44 @@ type Broker struct {
 	rules   envproto.Rules
 	live    map[*mqtt.Client]*session
 	nextSub int
+	subs    map[*subscription]struct{}
+	// queueSize is the capacity of a new subscription's queue.
+	queueSize int
+	// workers counts running subscription goroutines.
+	workers atomic.Int64
+	// running lets Close wait for the handlers a stopped subscription was still in.
+	handlers sync.WaitGroup
+	// afterRunning, set only by tests, runs in Subscribe between its check that
+	// the broker is running and its registration of the subscription.
+	afterRunning func()
 }
 
 // session is one live connection: who it is and when it is gone.
 type session struct {
 	peer envproto.Peer
 	gone chan struct{}
+	// established is true once mochi has sent CONNACK. From then on mochi
+	// always calls OnDisconnect, which closes gone. Before that it doesn't: a
+	// failed CONNACK or resend returns without a hook, so such a session ends
+	// with its client closed and is pruned instead.
+	established bool
+	// superseded is true once a newer connection with the same CN was admitted.
+	superseded bool
+	// replaced are the older connections of the same CN this session took over.
+	// They are gone from b.live (admit closed them, so they were pruned), but
+	// their goroutines may still reach mochi's hooks; see isReplacedLocked.
+	// The list moves on to the next session that takes this one over.
+	replaced []*mqtt.Client
 }
 
 // New returns a broker that isn't started.
 func New(log *slog.Logger) *Broker {
-	return &Broker{log: log, live: map[*mqtt.Client]*session{}}
+	return &Broker{
+		log:       log,
+		live:      map[*mqtt.Client]*session{},
+		subs:      map[*subscription]struct{}{},
+		queueSize: subscriptionQueue,
+	}
 }
 
 // Start listens on addr with tlsConfig and serves until Close. It returns the
@@ -155,6 +186,16 @@ func (b *Broker) Publish(ctx context.Context, msg envproto.Message) error { //no
 
 // Subscribe subscribes the controller to filter, retained messages first.
 // The returned func unsubscribes.
+//
+// mochi calls a subscription handler on the publishing client's read
+// goroutine, so a slow fn would stall that client's reads until its keep-alive
+// expired. Messages therefore go to a queue of subscriptionQueue messages that
+// a goroutine of its own drains into fn, in the order they arrived. When the
+// queue is full the oldest message is dropped, because the newest state
+// (status, snapshot) supersedes it, and the drops are counted and logged: the
+// first one, then every 1000th. The goroutine ends on unsubscribe or Close;
+// messages still queued then are discarded, and a call of fn already running
+// is not waited for, so fn may itself unsubscribe.
 func (b *Broker) Subscribe(ctx context.Context, filter string, fn func(envproto.Message)) (func(), error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -163,23 +204,124 @@ func (b *Broker) Subscribe(ctx context.Context, filter string, fn func(envproto.
 	if err != nil {
 		return nil, err
 	}
+	if b.afterRunning != nil {
+		b.afterRunning()
+	}
 	b.mu.Lock()
+	// Close may have run since running(); only a broker still serving srv may
+	// take the subscription, or its worker would outlive the Close.
+	if !b.started || b.srv != srv {
+		b.mu.Unlock()
+		return nil, errNotRunning
+	}
 	b.nextSub++
 	id := b.nextSub
+	sub := newSubscription(filter, b.queueSize, b.log)
+	b.subs[sub] = struct{}{}
+	b.workers.Add(1)
+	b.handlers.Go(func() {
+		defer b.workers.Add(-1)
+		sub.run(fn)
+	})
 	b.mu.Unlock()
-	handler := func(_ *mqtt.Client, _ packets.Subscription, pk packets.Packet) { fn(messageOf(&pk)) }
+	handler := func(_ *mqtt.Client, _ packets.Subscription, pk packets.Packet) { sub.enqueue(messageOf(&pk)) }
 	if err := srv.Subscribe(filter, id, handler); err != nil {
+		b.release(sub)
 		return nil, fmt.Errorf("subscribe %s: %w", filter, err)
 	}
-	return func() { _ = srv.Unsubscribe(filter, id) }, nil
+	return func() {
+		_ = srv.Unsubscribe(filter, id)
+		b.release(sub)
+	}, nil
+}
+
+// release stops sub and forgets it.
+func (b *Broker) release(sub *subscription) {
+	sub.stop()
+	b.mu.Lock()
+	delete(b.subs, sub)
+	b.mu.Unlock()
+}
+
+// subscription is a bounded queue between mochi's delivery and a handler.
+type subscription struct {
+	filter  string
+	log     *slog.Logger
+	queue   chan envproto.Message
+	done    chan struct{}
+	dropped atomic.Uint64
+
+	mu      sync.Mutex // serializes enqueue and stop
+	stopped bool
+}
+
+func newSubscription(filter string, size int, log *slog.Logger) *subscription {
+	return &subscription{
+		filter: filter,
+		log:    log,
+		queue:  make(chan envproto.Message, max(size, 1)),
+		done:   make(chan struct{}),
+	}
+}
+
+// enqueue adds msg, dropping the oldest queued message when the queue is full.
+// It never blocks.
+func (s *subscription) enqueue(msg envproto.Message) { //nolint:gocritic // hugeParam: the envproto.Message value is the fixed API.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopped {
+		return
+	}
+	for {
+		select {
+		case s.queue <- msg:
+			return
+		default:
+		}
+		select {
+		case <-s.queue:
+			if n := s.dropped.Add(1); n == 1 || n%1000 == 0 {
+				s.log.Warn("subscription queue full, dropped the oldest message", "filter", s.filter, "dropped", n)
+			}
+		default:
+		}
+	}
+}
+
+// run calls fn for each queued message until stop.
+func (s *subscription) run(fn func(envproto.Message)) {
+	for {
+		select {
+		case <-s.done:
+			return
+		case msg := <-s.queue:
+			select {
+			case <-s.done:
+				return
+			default:
+			}
+			fn(msg)
+		}
+	}
+}
+
+// stop ends run and discards what is queued.
+func (s *subscription) stop() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.stopped {
+		s.stopped = true
+		close(s.done)
+	}
 }
 
 // Clients lists the connected peers, ClientID set.
 func (b *Broker) Clients() []envproto.Peer {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	peers := make([]envproto.Peer, 0, len(b.live))
-	for _, s := range b.live {
+	live := b.liveLocked()
+	peers := make([]envproto.Peer, 0, len(live))
+	for _, s := range live {
 		peers = append(peers, s.peer)
 	}
 	return peers
@@ -191,7 +333,7 @@ func (b *Broker) Disconnect(serial string) int {
 	b.mu.Lock()
 	srv := b.srv
 	var matched []*mqtt.Client
-	for cl, s := range b.live {
+	for cl, s := range b.liveLocked() {
 		if s.peer.Serial == serial {
 			matched = append(matched, cl)
 		}
@@ -211,11 +353,20 @@ func (b *Broker) Close() error {
 	b.started = false
 	b.srv, b.ctl = nil, nil
 	b.live = map[*mqtt.Client]*session{}
+	subs := b.subs
+	b.subs = map[*subscription]struct{}{}
 	b.mu.Unlock()
-	if srv == nil {
-		return nil
+	for sub := range subs {
+		sub.stop()
 	}
-	return srv.Close()
+	var err error
+	if srv != nil {
+		err = srv.Close()
+	}
+	// A handler mid-call outlives sub.stop; Close returns only once none runs,
+	// so a caller can tear down what the handlers write to. Handlers must not call Close.
+	b.handlers.Wait()
+	return err
 }
 
 // messageOf maps a delivered packet to an envproto.Message.
@@ -231,11 +382,74 @@ func messageOf(pk *packets.Packet) envproto.Message {
 	}
 }
 
-// track records a live connection.
-func (b *Broker) track(cl *mqtt.Client, peer envproto.Peer) {
+// liveLocked is the only reader of b.live that lists or searches it: it first
+// forgets the connections that ended before CONNACK, which mochi never reports
+// to OnDisconnect. b.mu must be held.
+func (b *Broker) liveLocked() map[*mqtt.Client]*session {
+	b.pruneLocked()
+	return b.live
+}
+
+// pruneLocked forgets the connections that closed before CONNACK. A session
+// past CONNACK is never pruned, even with its client closed: mochi always
+// calls OnDisconnect for it, and that is what forgets it. b.mu must be held.
+func (b *Broker) pruneLocked() {
+	for cl, s := range b.live {
+		if !s.established && cl.Closed() {
+			delete(b.live, cl)
+			close(s.gone)
+			b.forgetRegistered(cl)
+		}
+	}
+}
+
+// forgetRegistered removes cl from the server's client table when mochi filed
+// it there before its CONNACK failed. b.mu must be held.
+func (b *Broker) forgetRegistered(cl *mqtt.Client) {
+	if b.srv == nil {
+		return
+	}
+	if current, ok := b.srv.Clients.Get(cl.ID); ok && current == cl {
+		b.srv.UnsubscribeClient(cl)
+		b.srv.Clients.Delete(cl.ID)
+	}
+}
+
+// supersededID is the id under which mochi files a connection that a newer one
+// of the same CN has replaced, so the table entry of the newer one stays.
+func (b *Broker) supersededID(cl *mqtt.Client) string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.live[cl] = &session{peer: peer, gone: make(chan struct{})}
+	if b.isReplacedLocked(cl) {
+		b.nextSub++
+		return fmt.Sprintf("%s#superseded-%d", cl.ID, b.nextSub)
+	}
+	return ""
+}
+
+// isReplacedLocked reports whether a newer connection of cl's CN was admitted
+// after cl. b.mu must be held.
+func (b *Broker) isReplacedLocked(cl *mqtt.Client) bool {
+	if s, ok := b.live[cl]; ok && s.superseded {
+		return true
+	}
+	for _, s := range b.live {
+		if slices.Contains(s.replaced, cl) {
+			return true
+		}
+	}
+	return false
+}
+
+// establish marks a connection as past CONNACK and reports whether a newer
+// connection of the same CN replaced it meanwhile.
+func (b *Broker) establish(cl *mqtt.Client) (superseded bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if s, ok := b.live[cl]; ok {
+		s.established = true
+	}
+	return b.isReplacedLocked(cl)
 }
 
 // untrack forgets a connection and wakes whoever waits for it.
@@ -260,33 +474,61 @@ func (b *Broker) peerOf(cl *mqtt.Client) envproto.Peer {
 	return envproto.Peer{ClientID: cl.ID, CN: cl.ID}
 }
 
-// takeOver ends the old connection of the environment id, if any, before the
-// new one is admitted. mochi's own takeover can lose the new client's
-// messages (its issue 562), so the old session is removed here.
-func (b *Broker) takeOver(id string) {
+// admit tracks the new connection cl of peer and ends every old connection of
+// the same environment before cl is admitted. mochi's own takeover can lose
+// the new client's messages (its issue 562), so the old sessions are removed
+// here. Finding the old connections and tracking cl is one critical section,
+// so two concurrent connects of one CN can't both stay tracked: the later one
+// takes over the earlier.
+func (b *Broker) admit(cl *mqtt.Client, peer envproto.Peer) {
 	b.mu.Lock()
 	srv := b.srv
-	var old *mqtt.Client
-	var gone chan struct{}
-	for cl, s := range b.live {
-		if s.peer.CN == id {
-			old, gone = cl, s.gone
+	live := b.liveLocked()
+	var old []*mqtt.Client
+	var waits []chan struct{}
+	for other, s := range live {
+		if s.peer.CN == peer.CN {
+			// An old connection still in its handshake isn't in srv.Clients
+			// yet, so the cleanup below can't reach it. Marking it here, in the
+			// same critical section that admits cl, lets its own hooks keep it
+			// out of the table and disconnect it.
+			s.superseded = true
+			old = append(old, other)
+			waits = append(waits, s.gone)
 		}
 	}
+	next := &session{peer: peer, gone: make(chan struct{})}
+	for _, o := range old {
+		next.replaced = append(next.replaced, o)
+		next.replaced = append(next.replaced, live[o].replaced...)
+	}
+	live[cl] = next
 	b.mu.Unlock()
-	if old == nil {
+	for i, o := range old {
+		_ = srv.DisconnectClient(o, packets.ErrSessionTakenOver)
+		b.waitGone(o, waits[i], peer.CN)
+		if current, ok := srv.Clients.Get(peer.CN); ok && current == o {
+			srv.UnsubscribeClient(o)
+			o.ClearInflights()
+			srv.Clients.Delete(peer.CN)
+		}
+	}
+}
+
+// waitGone waits up to takeOverWait for the OnDisconnect of old. A connection
+// that never got CONNACK has none, so it is forgotten at once.
+func (b *Broker) waitGone(old *mqtt.Client, gone <-chan struct{}, id string) {
+	b.mu.Lock()
+	s, tracked := b.liveLocked()[old]
+	pending := tracked && !s.established
+	b.mu.Unlock()
+	if pending {
 		return
 	}
-	_ = srv.DisconnectClient(old, packets.ErrSessionTakenOver)
 	select {
 	case <-gone:
 	case <-time.After(takeOverWait):
 		b.log.Warn("old connection did not end", "client", id)
-	}
-	if current, ok := srv.Clients.Get(id); ok && current == old {
-		srv.UnsubscribeClient(old)
-		old.ClearInflights()
-		srv.Clients.Delete(id)
 	}
 }
 
@@ -303,7 +545,7 @@ func (*hook) ID() string { return "ws-environments" }
 
 // Provides lists the hook points this hook implements.
 func (*hook) Provides(point byte) bool {
-	return slices.Contains([]byte{mqtt.OnConnect, mqtt.OnConnectAuthenticate, mqtt.OnACLCheck, mqtt.OnDisconnect}, point)
+	return slices.Contains([]byte{mqtt.OnConnect, mqtt.OnConnectAuthenticate, mqtt.OnSessionEstablish, mqtt.OnSessionEstablished, mqtt.OnACLCheck, mqtt.OnDisconnect}, point)
 }
 
 // OnConnect checks the will topic with the publish ACL: mochi publishes a
@@ -340,8 +582,7 @@ func (h *hook) OnConnectAuthenticate(cl *mqtt.Client, _ packets.Packet) bool { /
 	}
 	cl.ID = peer.ClientID
 	cl.Properties.Username = nil
-	h.b.takeOver(peer.CN)
-	h.b.track(cl, peer)
+	h.b.admit(cl, peer)
 	return true
 }
 
@@ -358,6 +599,29 @@ func (h *hook) OnACLCheck(cl *mqtt.Client, topic string, write bool) bool {
 	h.b.log.Warn("acl violation", "client", peer.ClientID, "topic", topic)
 	_ = h.srv.DisconnectClient(cl, packets.ErrNotAuthorized)
 	return false
+}
+
+// OnSessionEstablish runs just before mochi files the client under its id. A
+// connection that a newer one replaced is filed under another id, so it can't
+// overwrite the newer one's entry.
+func (h *hook) OnSessionEstablish(cl *mqtt.Client, _ packets.Packet) { //nolint:gocritic // hugeParam: the module fixes the hook signature.
+	if id := h.b.supersededID(cl); id != "" {
+		cl.ID = id
+	}
+}
+
+// OnSessionEstablished marks the connection as past CONNACK. One that a newer
+// connection replaced while it was connecting is disconnected and cleaned up.
+func (h *hook) OnSessionEstablished(cl *mqtt.Client, _ packets.Packet) { //nolint:gocritic // hugeParam: the module fixes the hook signature.
+	if !h.b.establish(cl) {
+		return
+	}
+	_ = h.srv.DisconnectClient(cl, packets.ErrSessionTakenOver)
+	h.srv.UnsubscribeClient(cl)
+	cl.ClearInflights()
+	if current, ok := h.srv.Clients.Get(cl.ID); ok && current == cl {
+		h.srv.Clients.Delete(cl.ID)
+	}
 }
 
 // OnDisconnect forgets the connection.

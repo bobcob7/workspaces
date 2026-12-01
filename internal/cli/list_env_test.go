@@ -82,7 +82,7 @@ func writeRemoteSnapshotWithAgents(t *testing.T, app *App, rec *environment.Reco
 	at := receivedAt.Format(time.RFC3339)
 	data := fmt.Sprintf(`{"version":1,"id":%q,"name":%q,"received_at":%q,"snapshot":{"at":%q,"protocol":1,"workspaces":%s,"agents":%s}}`,
 		rec.ID, rec.Name, at, at, workspaces, agents)
-	require.NoError(t, app.envStore().WriteSnapshot(rec.Name, []byte(data)))
+	require.NoError(t, app.envStore().WriteSnapshot(t.Context(), rec.Name, []byte(data)))
 }
 
 // remoteWorkspace is one entry of a snapshot's workspaces: workspace id with

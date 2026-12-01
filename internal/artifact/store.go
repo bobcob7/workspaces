@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -20,9 +21,12 @@ import (
 const (
 	tmpDirName   = ".tmp"
 	lockFileName = ".lock"
-	storeDirMode = 0o700
-	tmpMaxAge    = time.Hour
-	idAttempts   = 5
+	// quotaLockName is the store-wide lock that makes the quota check and
+	// the write one step. It is not an artifact id, so ids() skips it.
+	quotaLockName = ".quota.lock"
+	storeDirMode  = 0o700
+	tmpMaxAge     = time.Hour
+	idAttempts    = 5
 )
 
 // Store is CONFIG_DIR/artifacts (config.Paths.Artifacts).
@@ -96,6 +100,11 @@ func (s *Store) Add(ctx context.Context, n *NewArtifact) (Record, error) {
 	if err = s.prepare(); err != nil {
 		return Record{}, err
 	}
+	unlockStore, err := s.lockStore(ctx)
+	if err != nil {
+		return Record{}, err
+	}
+	defer unlockStore()
 	if err = s.checkQuota(int64(len(n.Data))); err != nil {
 		return Record{}, err
 	}
@@ -112,6 +121,10 @@ func (s *Store) Add(ctx context.Context, n *NewArtifact) (Record, error) {
 }
 
 // Put appends a revision to artifact id, moving its threads' anchors.
+//
+// Lock order: the artifact's lock first (here), then the store lock
+// (appendRevision, around the quota check and the commit). Add takes only the
+// store lock, so nothing takes them in the other order.
 func (s *Store) Put(ctx context.Context, id string, n *NewRevision) (PutResult, error) {
 	dir, err := s.dirOf(id)
 	if err != nil {
@@ -132,7 +145,7 @@ func (s *Store) Put(ctx context.Context, id string, n *NewRevision) (PutResult, 
 	if err != nil {
 		return PutResult{}, err
 	}
-	return s.appendRevision(dir, &rec, n)
+	return s.appendRevision(ctx, dir, &rec, n)
 }
 
 // Show is the record and its thread counts.
@@ -216,13 +229,39 @@ func (s *Store) Remove(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	trash := filepath.Join(s.tmpDir(), fmt.Sprintf("%s-%d", id, s.now().UnixNano()))
-	err = os.Rename(dir, trash)
+	// The record goes first, under the lock: from then on the artifact is
+	// gone for every reader and locker. The directory can't be renamed or
+	// deleted while the lock file is open: Windows refuses, and so does a
+	// waiter's open handle on it.
+	err = os.Remove(filepath.Join(dir, recordFile))
 	unlock()
 	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			_ = os.RemoveAll(dir)
+			return fmt.Errorf("%w: %s", ErrNotFound, id)
+		}
 		return fmt.Errorf("removing %s: %w", id, err)
 	}
-	return os.RemoveAll(trash)
+	return s.discard(id, dir)
+}
+
+// discard moves a removed artifact's directory into .tmp and deletes it.
+// On Windows a concurrent locker's open handle on the lock file can keep the
+// directory in place; that locker finds the record gone and clears the
+// directory itself once it lets go, so a failure there is not an error.
+func (s *Store) discard(id, dir string) error {
+	trash := filepath.Join(s.tmpDir(), fmt.Sprintf("%s-%d", id, s.now().UnixNano()))
+	err := os.Rename(dir, trash)
+	if err == nil {
+		return os.RemoveAll(trash)
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err = os.RemoveAll(dir); err != nil && runtime.GOOS != "windows" {
+		return fmt.Errorf("removing %s: %w", id, err)
+	}
+	return nil
 }
 
 // lockArtifact takes the lock in dir. Taking it recreates dir, so a Remove
@@ -242,8 +281,8 @@ func lockArtifact(ctx context.Context, dir string) (func(), error) {
 	case err == nil:
 		return unlock, nil
 	case errors.Is(err, fs.ErrNotExist):
+		unlock() // the lock file can't be deleted while it is open on Windows
 		_ = os.RemoveAll(dir)
-		unlock()
 		return nil, fmt.Errorf("%w: %s", ErrNotFound, filepath.Base(dir))
 	default:
 		unlock()
@@ -380,7 +419,7 @@ func (s *Store) writeNew(ctx context.Context, dir string, rec *Record, data []by
 	return writeRecord(s.tmpDir(), dir, rec)
 }
 
-func (s *Store) appendRevision(dir string, rec *Record, n *NewRevision) (PutResult, error) {
+func (s *Store) appendRevision(ctx context.Context, dir string, rec *Record, n *NewRevision) (PutResult, error) {
 	latest := rec.Latest().Rev
 	if n.BaseRev != 0 && n.BaseRev != latest {
 		return PutResult{}, &ConflictError{Base: n.BaseRev, Latest: latest}
@@ -395,6 +434,11 @@ func (s *Store) appendRevision(dir string, rec *Record, n *NewRevision) (PutResu
 	if kind != rec.Kind {
 		return PutResult{}, fmt.Errorf("%w: r%d must be %s like the artifact", ErrInvalid, latest+1, rec.Kind)
 	}
+	unlockStore, err := s.lockStore(ctx)
+	if err != nil {
+		return PutResult{}, err
+	}
+	defer unlockStore()
 	if err := s.checkQuota(int64(len(n.Data))); err != nil {
 		return PutResult{}, err
 	}
@@ -493,6 +537,13 @@ func moveAnchors(rec *Record, data []byte, old []Thread) ([]Thread, int, int) {
 		detached++
 	}
 	return threads, anchored, detached
+}
+
+// lockStore takes the store-wide lock, which Add and Put hold from the quota
+// check to the end of the write so concurrent writers can't each pass the
+// check and together exceed the quota. A Put holds its artifact's lock first.
+func (s *Store) lockStore(ctx context.Context) (func(), error) {
+	return lockfile.Exclusive(ctx, filepath.Join(s.dir, quotaLockName))
 }
 
 // checkQuota is ErrFull when extra more bytes would take the store past its

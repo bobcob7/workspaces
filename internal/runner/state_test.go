@@ -2,8 +2,11 @@ package runner
 
 import (
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -19,7 +22,7 @@ func TestFiles_State(t *testing.T) {
 		if pid == 51234 {
 			return started, nil
 		}
-		return time.Time{}, errors.New("no such process")
+		return time.Time{}, fmt.Errorf("reading process %d: %w", pid, fs.ErrNotExist)
 	}
 	t.Run("no status recorded 3 s ago is starting", func(t *testing.T) {
 		files := FilesFor(t.TempDir(), "ws-1")
@@ -63,6 +66,29 @@ func TestFiles_State(t *testing.T) {
 		files := writeStatusFile(t, &Status{PID: 999, Restarts: 1, UpdatedAt: now.Add(-10 * time.Minute)})
 		state, _, _ := files.State(now, now, &processReaderMock{StartTimeFunc: live})
 		assert.Equal(t, "stopped", state)
+	})
+	t.Run("a process that ESRCH says is gone is not working", func(t *testing.T) {
+		files := writeStatusFile(t, &Status{PID: 999, UpdatedAt: now.Add(-10 * time.Minute)})
+		gone := &processReaderMock{StartTimeFunc: func(int) (time.Time, error) { return time.Time{}, syscall.ESRCH }}
+		state, pid, _ := files.State(now, now, gone)
+		assert.Equal(t, "stopped", state)
+		assert.Zero(t, pid)
+	})
+	t.Run("a start time that can't be read is unknown, not stopped", func(t *testing.T) {
+		for name, cause := range map[string]error{
+			"permission":  fs.ErrPermission,
+			"descriptors": syscall.EMFILE,
+			"parse":       errors.New("parsing /proc/999/stat"),
+		} {
+			t.Run(name, func(t *testing.T) {
+				files := writeStatusFile(t, &Status{PID: 999, Restarts: 1, UpdatedAt: now.Add(-10 * time.Minute)})
+				unreadable := &processReaderMock{StartTimeFunc: func(int) (time.Time, error) { return time.Time{}, cause }}
+				state, pid, st := files.State(now, now, unreadable)
+				assert.Equal(t, "unknown", state)
+				assert.Zero(t, pid)
+				assert.NotNil(t, st)
+			})
+		}
 	})
 	t.Run("invalid status JSON is unknown", func(t *testing.T) {
 		files := FilesFor(t.TempDir(), "ws-1")

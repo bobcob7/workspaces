@@ -77,10 +77,32 @@ const isInOtherDialog = (target: EventTarget | null, popover: HTMLElement | null
   return dialog !== null && dialog !== popover;
 };
 
+/** Whether an Escape aimed at `target` is meant for the popover: from inside it, or with focus on no element. */
+const isForPopover = (target: EventTarget | null, popover: HTMLElement | null): boolean => {
+  if (!(target instanceof Node) || target === document.body || target === document.documentElement) {
+    return true;
+  }
+  return popover?.contains(target) ?? false;
+};
+
+/** Moves focus to the first of `candidates` that takes it. */
+const focusFirst = (candidates: readonly (HTMLElement | null)[]): void => {
+  for (const candidate of candidates) {
+    if (candidate?.isConnected !== true) {
+      continue;
+    }
+    candidate.focus();
+    if (document.activeElement === candidate) {
+      return;
+    }
+  }
+};
+
 /** A floating dialog beside the anchor, or docked at the bottom of the viewport. Holds the composer while it is open. */
 export const CommentPopover = ({ anchorEl, onDismiss, children }: CommentPopoverProps): JSX.Element => {
   const popoverRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<View>(DOCKED);
+  const [opener] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
 
   useLayoutEffect(() => {
     const reposition = (): void => {
@@ -105,19 +127,33 @@ export const CommentPopover = ({ anchorEl, onDismiss, children }: CommentPopover
     popoverRef.current?.querySelector("textarea")?.focus();
   }, []);
 
+  // Every way out (Escape, Cancel, Post) unmounts the popover: give focus back then. The latest anchor is read
+  // through a ref so a new anchor mid-draft does not run this cleanup and pull focus out of the textarea.
+  const anchorRef = useRef(anchorEl);
+  anchorRef.current = anchorEl;
+  useEffect(
+    () => () => {
+      const anchor = anchorRef.current;
+      focusFirst([opener === document.body ? null : opener, anchor, anchor?.closest<HTMLElement>("article") ?? null]);
+    },
+    [opener],
+  );
+
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape" || event.defaultPrevented || isInOtherDialog(event.target, popoverRef.current)) {
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        isInOtherDialog(event.target, popoverRef.current) ||
+        !isForPopover(event.target, popoverRef.current)
+      ) {
         return;
-      }
-      if (anchorEl?.isConnected) {
-        anchorEl.focus();
       }
       onDismiss();
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [anchorEl, onDismiss]);
+  }, [onDismiss]);
 
   return (
     <div

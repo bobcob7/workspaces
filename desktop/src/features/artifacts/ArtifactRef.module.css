@@ -8,7 +8,12 @@
   border-bottom-style: solid;
 }
 
-.missing {
+.unresolved {
   color: var(--text-muted);
-  text-decoration: line-through;
+  text-decoration: none;
+  border-bottom: 1px dashed var(--text-muted);
+}
+
+.unresolved:hover {
+  border-bottom-style: solid;
 }

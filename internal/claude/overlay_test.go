@@ -54,6 +54,34 @@ func TestBaseEnviron(t *testing.T) {
 		assert.Equal(t, "/bin", lookup(got, "PATH"))
 		assert.Equal(t, []string{"PATH=/bin", "CLAUDE_CONFIG_DIR=" + overlay}, environ, "the input is not changed")
 	})
+	t.Run("an overlay of the default base drops CLAUDE_CONFIG_DIR", func(t *testing.T) {
+		home := t.TempDir()
+		base := filepath.Join(home, ".claude")
+		overlay := t.TempDir()
+		require.NoError(t, SeedOverlay(overlay, base, true, filepath.Join(home, ".claude.json"), t.TempDir()))
+		environ := []string{"PATH=/bin", "HOME=" + home, "CLAUDE_CONFIG_DIR=" + overlay}
+		got := BaseEnviron(environ)
+		assert.Empty(t, lookup(got, "CLAUDE_CONFIG_DIR"))
+		assert.Equal(t, "/bin", lookup(got, "PATH"))
+		assert.Equal(t, filepath.Join(home, ".claude.json"), GlobalConfigFile(got))
+		assert.Equal(t, base, BaseConfigDir(environ))
+		assert.True(t, BaseImplicit(environ))
+		assert.Equal(t, []string{"PATH=/bin", "HOME=" + home, "CLAUDE_CONFIG_DIR=" + overlay}, environ, "the input is not changed")
+	})
+	t.Run("an overlay of an explicit base keeps it, even when it is the default path", func(t *testing.T) {
+		home := t.TempDir()
+		base := filepath.Join(home, ".claude")
+		overlay := t.TempDir()
+		require.NoError(t, SeedOverlay(overlay, base, false, filepath.Join(base, ".claude.json"), t.TempDir()))
+		environ := []string{"HOME=" + home, "CLAUDE_CONFIG_DIR=" + overlay}
+		assert.Equal(t, base, lookup(BaseEnviron(environ), "CLAUDE_CONFIG_DIR"))
+		assert.False(t, BaseImplicit(environ))
+	})
+	t.Run("BaseImplicit is true only when the user never set CLAUDE_CONFIG_DIR", func(t *testing.T) {
+		assert.True(t, BaseImplicit([]string{"HOME=/h"}))
+		assert.True(t, BaseImplicit([]string{"CLAUDE_CONFIG_DIR="}))
+		assert.False(t, BaseImplicit([]string{"CLAUDE_CONFIG_DIR=/cfg"}))
+	})
 	t.Run("a non-overlay environ is unchanged", func(t *testing.T) {
 		environ := []string{"PATH=/bin", "CLAUDE_CONFIG_DIR=/cfg"}
 		assert.Equal(t, environ, BaseEnviron(environ))
@@ -106,7 +134,7 @@ func (f overlayFixture) writeGlobal(t *testing.T, v any) {
 // seed runs SeedOverlay for the fixture.
 func (f overlayFixture) seed(t *testing.T) {
 	t.Helper()
-	require.NoError(t, SeedOverlay(f.overlay, f.base, f.globalConfig, f.root))
+	require.NoError(t, SeedOverlay(f.overlay, f.base, false, f.globalConfig, f.root))
 }
 
 // readOverlayConfig is the overlay's .claude.json as a map.
@@ -306,4 +334,46 @@ func mapKeys[V any](m map[string]V) []string {
 		keys = append(keys, key)
 	}
 	return keys
+}
+
+func TestOverlayBase_implicitLine(t *testing.T) {
+	const base = "/base"
+	parse := func(t *testing.T, marker string) (implicit, ok bool) {
+		t.Helper()
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, OverlayMarker), []byte(marker), 0o600))
+		got, implicit, ok := overlayBase(dir)
+		if ok {
+			assert.Equal(t, base, got)
+		}
+		return implicit, ok
+	}
+	t.Run("the exact second line is implicit", func(t *testing.T) {
+		implicit, ok := parse(t, base+"\nimplicit\n")
+		assert.True(t, ok)
+		assert.True(t, implicit)
+	})
+	t.Run("a missing trailing newline still parses", func(t *testing.T) {
+		implicit, ok := parse(t, base+"\nimplicit")
+		assert.True(t, ok)
+		assert.True(t, implicit)
+	})
+	t.Run("no second line is explicit", func(t *testing.T) {
+		implicit, ok := parse(t, base)
+		assert.True(t, ok)
+		assert.False(t, implicit)
+	})
+	for name, marker := range map[string]string{
+		"garbage":      base + "\nbanana\n",
+		"padded":       base + "\n  implicit  \n",
+		"CRLF":         base + "\r\nimplicit\r\n",
+		"wrong case":   base + "\nImplicit\n",
+		"a third line": base + "\nnope\nimplicit\n",
+	} {
+		t.Run(name+" second line is explicit", func(t *testing.T) {
+			implicit, ok := parse(t, marker)
+			assert.True(t, ok)
+			assert.False(t, implicit)
+		})
+	}
 }

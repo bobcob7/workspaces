@@ -643,6 +643,7 @@ func domainErrorCodes() []struct {
 		{claude.ErrUntrusted, codeClaudeUntrusted},
 		{claude.ErrTooOld, codeClaudeFailed},
 		{claude.ErrNoSession, codeClaudeFailed},
+		{claude.ErrRouteUnknown, codeClaudeFailed},
 		{claude.ErrUnexpectedOutput, codeClaudeFailed},
 		{claude.ErrNotDelivered, codeClaudeFailed},
 		{lifetime.ErrServiceFailed, codeClaudeFailed},
