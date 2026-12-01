@@ -754,8 +754,10 @@ func TestApp_machineWikiCreateEnrolledDefault(t *testing.T) {
 		markEnrolled(t, e)
 		const second = "github.com/bobcob7/second"
 		require.NoError(t, os.MkdirAll(filepath.Join(dir, "second", "docs", "wiki"), 0o755))
-		tree := []workspace.Workspace{{ID: "plan", Name: "planner", Path: dir,
-			Repos: []workspace.Repo{{ID: wikiTestRepo, Path: "buff-bear"}, {ID: second, Path: "second"}}}}
+		tree := []workspace.Workspace{{
+			ID: "plan", Name: "planner", Path: dir,
+			Repos: []workspace.Repo{{ID: wikiTestRepo, Path: "buff-bear"}, {ID: second, Path: "second"}},
+		}}
 		e.store.ListFunc = func() ([]workspace.Workspace, error) { return tree, nil }
 		e.store.ContainingFunc = func(string) (workspace.Workspace, error) { return tree[0], nil }
 		e.app.stdin = strings.NewReader("Hello.\n")
