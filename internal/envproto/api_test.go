@@ -56,7 +56,7 @@ func TestIsArtifactContentGet_matchesPattern(t *testing.T) {
 	mux.HandleFunc(ArtifactContentPattern, func(http.ResponseWriter, *http.Request) { matched = true })
 	for _, path := range []string{"/v1/artifacts/abc/content", "/v1/artifacts/content", "/v1/artifacts/a/b/content", "/v1/artifacts/abc/content/"} {
 		matched = false
-		mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, path, http.NoBody))
+		mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, http.NoBody))
 		assert.Equal(t, matched, IsArtifactContentGet(http.MethodGet, path), path)
 	}
 }
