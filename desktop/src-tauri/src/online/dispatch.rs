@@ -322,7 +322,9 @@ pub async fn dispatch(
         }
         "terminal_write" => {
             let (id, data) = args!(args, { id: u32, data: String });
-            result(commands::terminal_write(State::new(&ctx.state), id, data).await)
+            // Never waits: this runs on the socket's own task, which must
+            // keep serving the connection's other terminals.
+            result(ctx.state.terminals.try_write(id, &data))
         }
         "terminal_resize" => {
             let (id, cols, rows) = args!(args, { id: u32, cols: u16, rows: u16 });

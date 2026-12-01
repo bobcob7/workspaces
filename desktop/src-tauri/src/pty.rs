@@ -256,8 +256,10 @@ impl Terminals {
         Ok(id)
     }
 
-    /// Queues data for the terminal's writer thread. The map lock is not
-    /// held while waiting for room, so a stalled terminal blocks nobody else.
+    /// Queues data for the terminal's writer thread, waiting for room while
+    /// its input queue is full. The map lock is not held while waiting, so a
+    /// stalled terminal blocks no other terminal; it does park the caller, so
+    /// a caller that serves other work too should use `try_write`.
     pub async fn write(&self, id: u32, data: &str) -> Result<(), AppError> {
         let input = self
             .lock()
@@ -268,6 +270,29 @@ impl Terminals {
             .send(data.as_bytes().to_vec())
             .await
             .map_err(|_| pty_error("writing the terminal", "its input is closed"))
+    }
+
+    /// Queues data without waiting. A full input queue (the program isn't
+    /// reading) is a `terminal_busy` error and nothing is queued, so input
+    /// is never reordered or partly sent. Workspace Online uses this to keep
+    /// one stuck terminal from parking the socket it shares with others.
+    #[cfg_attr(not(feature = "online"), allow(dead_code))]
+    pub fn try_write(&self, id: u32, data: &str) -> Result<(), AppError> {
+        let input = self
+            .lock()
+            .get(&id)
+            .map(|term| term.input.clone())
+            .ok_or_else(|| not_open(id))?;
+        input
+            .try_send(data.as_bytes().to_vec())
+            .map_err(|e| match e {
+                tokio::sync::mpsc::error::TrySendError::Full(_) => {
+                    AppError::new("terminal_busy", format!("terminal {id} input queue full"))
+                }
+                tokio::sync::mpsc::error::TrySendError::Closed(_) => {
+                    pty_error("writing the terminal", "its input is closed")
+                }
+            })
     }
 
     pub fn resize(&self, id: u32, cols: u16, rows: u16) -> Result<(), AppError> {
@@ -677,6 +702,30 @@ mod tests {
                 channel,
             )
             .unwrap()
+    }
+
+    #[test]
+    fn try_write_to_a_full_input_queue_fails_without_waiting() {
+        let dir = tempfile::tempdir().unwrap();
+        let terminals = Terminals::default();
+        let id = stuck_terminal(&terminals, &dir);
+        let chunk = "xxxxxxx\n".repeat(8 * 1024);
+        let mut busy = None;
+        for _ in 0..4096 {
+            match terminals.try_write(id, &chunk) {
+                Ok(()) => {}
+                Err(e) => {
+                    busy = Some(e);
+                    break;
+                }
+            }
+        }
+        assert_eq!(busy.expect("the queue never filled").code, "terminal_busy");
+        assert_eq!(
+            terminals.try_write(99, "x").unwrap_err().code,
+            "terminal_closed"
+        );
+        terminals.close_all();
     }
 
     #[test]

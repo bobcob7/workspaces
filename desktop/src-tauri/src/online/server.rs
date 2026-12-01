@@ -866,6 +866,10 @@ mod tests {
         async fn start() -> Self {
             let dir = tempfile::tempdir().unwrap();
             let online = build(test_config(dir.path())).unwrap();
+            Self::start_with(online, dir).await
+        }
+
+        async fn start_with(online: Arc<Online>, dir: TempDir) -> Self {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = listener.local_addr().unwrap();
             let app = router(online).into_make_service_with_connect_info::<SocketAddr>();
@@ -1199,6 +1203,163 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), 401);
+    }
+
+    /// A client of `/api/ws` that sends invokes and reads frames.
+    struct WsClient {
+        socket: tokio_tungstenite::WebSocketStream<
+            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+        >,
+    }
+
+    impl WsClient {
+        async fn connect(test: &Test, cookie: &str) -> Self {
+            use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+            let mut request = test
+                .base
+                .replace("http", "ws")
+                .into_client_request()
+                .unwrap();
+            *request.uri_mut() = format!("{}/api/ws", test.base.replace("http", "ws"))
+                .parse()
+                .unwrap();
+            request
+                .headers_mut()
+                .insert("Cookie", cookie.parse().unwrap());
+            request
+                .headers_mut()
+                .insert("Origin", test.base.parse().unwrap());
+            let (socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+            let mut client = Self { socket };
+            let hello = client.next_frame(Duration::from_secs(5)).await;
+            assert_eq!(hello.expect("hello")["type"], "hello");
+            client
+        }
+
+        async fn invoke(&mut self, id: u64, command: &str, args: Value) {
+            use futures_util::SinkExt;
+            let frame = json!({"type": "invoke", "id": id, "command": command, "args": args});
+            self.socket
+                .send(tokio_tungstenite::tungstenite::Message::text(
+                    frame.to_string(),
+                ))
+                .await
+                .unwrap();
+        }
+
+        /// The next text frame within `wait`, or None.
+        async fn next_frame(&mut self, wait: Duration) -> Option<Value> {
+            use futures_util::StreamExt;
+            let deadline = tokio::time::Instant::now() + wait;
+            loop {
+                let message = tokio::time::timeout_at(deadline, self.socket.next())
+                    .await
+                    .ok()??
+                    .ok()?;
+                if let tokio_tungstenite::tungstenite::Message::Text(text) = message {
+                    return serde_json::from_str(text.as_str()).ok();
+                }
+            }
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stuck_terminal_does_not_park_the_socket_for_other_terminals() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let bin = tempfile::tempdir().unwrap();
+        let ws = bin.path().join("ws");
+        std::fs::write(
+            &ws,
+            "#!/bin/sh\n[ \"$1\" = probe ] && exit 0\n[ \"$3\" = stuck ] && { stty raw -echo; touch \"$(dirname \"$0\")/ready\"; sleep 30; }\nexec cat\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&ws, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_support::wait_until_executable(&ws);
+        let mut online = build(test_config(dir.path())).unwrap();
+        Arc::get_mut(&mut online).unwrap().ctx.state.runner =
+            crate::runner::Runner::new(format!("{}:/bin:/usr/bin", bin.path().display()));
+        let test = Test::start_with(online, dir).await;
+        let cookie = test.login().await;
+        let mut client = WsClient::connect(&test, &cookie).await;
+        let open = |name: &str, channel: u64| {
+            json!({
+                "spec": {"kind": "shell", "name": name, "specs": []},
+                "cols": 80, "rows": 24, "onEvent": {"__channel": channel},
+            })
+        };
+        client.invoke(1, "terminal_open", open("stuck", 10)).await;
+        client.invoke(2, "terminal_open", open("live", 11)).await;
+        let mut ids = HashMap::new();
+        for _ in 0..2 {
+            let frame = loop {
+                let frame = client
+                    .next_frame(Duration::from_secs(10))
+                    .await
+                    .expect("open result");
+                if frame["type"] == "result" {
+                    break frame;
+                }
+            };
+            ids.insert(
+                frame["id"].as_u64().unwrap(),
+                frame["value"].as_u64().unwrap(),
+            );
+        }
+        let (a, b) = (ids[&1], ids[&2]);
+        // Flood only once terminal a's program has stopped reading.
+        let ready = bin.path().join("ready");
+        for _ in 0..200 {
+            if ready.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(ready.exists(), "terminal a never started");
+        // Whole lines: a canonical tty discards an over-long unterminated line.
+        let chunk = "xxxxxxx\n".repeat(8 * 1024);
+        // A parked socket stops reading, so the client's own sends stall.
+        let flood = async {
+            for n in 0..200u64 {
+                client
+                    .invoke(100 + n, "terminal_write", json!({"id": a, "data": chunk}))
+                    .await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), flood)
+            .await
+            .expect("terminal a's full input queue parked the socket");
+        client
+            .invoke(
+                1000,
+                "terminal_write",
+                json!({"id": b, "data": "hello-b\n"}),
+            )
+            .await;
+        client
+            .invoke(
+                1001,
+                "terminal_resize",
+                json!({"id": b, "cols": 90, "rows": 30}),
+            )
+            .await;
+        let mut answered = false;
+        let mut output = false;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while !(answered && output) {
+            let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+            let Some(frame) = client.next_frame(left).await else {
+                break;
+            };
+            answered |= frame["type"] == "result" && frame["id"] == 1001;
+            output |= frame["type"] == "channel"
+                && frame["id"] == 11
+                && frame["payload"]["data"]
+                    .as_str()
+                    .is_some_and(|d| d.contains("hello-b"));
+        }
+        assert!(answered, "an invoke for terminal b was never answered");
+        assert!(output, "terminal b's output never arrived");
     }
 
     #[tokio::test(flavor = "multi_thread")]
