@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/bobcob7/workspaces/internal/wiki"
+	"github.com/bobcob7/workspaces/internal/wiki/search"
 )
 
 // maxScanDepth is how many directories deep a scan reads under the page directory.
@@ -20,7 +21,7 @@ const maxScanDepth = 8
 // scanned is a page read from its file, with the stat of that file.
 type scanned struct {
 	page *wiki.Page
-	stat fileStat
+	stat search.FileStat
 }
 
 // scanner walks one page directory through its root.
@@ -109,7 +110,7 @@ func (sc *scanner) addPage(rel string) {
 		sc.warn("%s: skipped: %v", rel, err)
 		return
 	}
-	stat := fileStat{size: info.Size(), modTime: info.ModTime().Unix(), sha256: etagDigest(page.ETag)}
+	stat := search.FileStat{Size: info.Size(), ModTime: info.ModTime().UnixNano(), SHA256: etagDigest(page.ETag)}
 	sc.pages = append(sc.pages, scanned{page: page, stat: stat})
 }
 

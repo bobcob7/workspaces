@@ -187,7 +187,8 @@ func (s *Store) Put(ctx context.Context, req *wiki.PutRequest) (*wiki.PutResult,
 }
 
 // Move renames the page with req.ID to req.NewPath and keeps its old path as an
-// alias. Links are not rewritten until the link index arrives in T6.
+// alias. With req.Rewrite, links to the old path in the scope's other pages are
+// rewritten to the new path.
 func (s *Store) Move(ctx context.Context, req *wiki.MoveRequest) (*wiki.MoveResult, error) {
 	if err := wiki.ValidPath(req.NewPath); err != nil {
 		return nil, err
@@ -215,6 +216,12 @@ func (s *Store) Move(ctx context.Context, req *wiki.MoveRequest) (*wiki.MoveResu
 	moved.Path = req.NewPath
 	moved.Aliases = aliasesAfterMove(page.Aliases, page.Path, req.NewPath)
 	moved.UpdatedAt = now
+	rewritten := []wiki.Summary{}
+	if req.Rewrite {
+		if rewritten, err = s.rewriteLinked(root, pages, page, req.NewPath, now); err != nil {
+			return nil, err
+		}
+	}
 	data, parsed, err := s.renderPage(&moved, now)
 	if err != nil {
 		return nil, err
@@ -227,7 +234,7 @@ func (s *Store) Move(ctx context.Context, req *wiki.MoveRequest) (*wiki.MoveResu
 	}
 	removeEmptyDirs(root, page.Path)
 	s.prune(now)
-	return &wiki.MoveResult{Page: parsed, OldPath: page.Path, Rewritten: []wiki.Summary{}, Warnings: warnings}, nil
+	return &wiki.MoveResult{Page: parsed, OldPath: page.Path, Rewritten: rewritten, Warnings: warnings}, nil
 }
 
 // Delete removes the page with id, keeping a copy in the trash for TrashDays

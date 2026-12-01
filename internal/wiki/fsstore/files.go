@@ -24,13 +24,6 @@ const (
 	etagPrefix = "sha256:"
 )
 
-// fileStat is what a scan learns of a page file. T6 reads it for index upkeep.
-type fileStat struct {
-	size    int64
-	modTime int64
-	sha256  string
-}
-
 func pageFile(pagePath string) string {
 	return pagePath + pageSuffix
 }
