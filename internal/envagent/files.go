@@ -32,6 +32,7 @@ const (
 	agentVersion  = 1
 	dirMode       = 0o700
 	fileMode      = 0o600
+	newSuffix     = ".new"
 )
 
 var (
@@ -83,7 +84,11 @@ func (id *Identity) Fingerprints() []string {
 }
 
 // Files is the agent's environment directory (CONFIG_DIR/environment).
-type Files struct{ dir string }
+type Files struct {
+	dir string
+	// rename replaces os.Rename in tests that simulate a crash between renames.
+	rename func(from, to string) error
+}
 
 // NewFiles returns the files kept in dir.
 func NewFiles(dir string) *Files {
@@ -105,6 +110,9 @@ func (f *Files) Load() (Identity, error) {
 	id, err := f.loadAgentFile()
 	if err != nil {
 		return Identity{}, err
+	}
+	if err = f.recoverCertificate(); err != nil {
+		return Identity{}, fmt.Errorf("recovering an interrupted certificate renewal: %w", err)
 	}
 	key, err := readKey(f.path(keyFileName))
 	if err != nil {
@@ -203,17 +211,82 @@ func (f *Files) saveAgentFile(id *Identity) error {
 	return writeFileAtomic(f.path(agentFileName), buf.Bytes())
 }
 
-// SaveCertificate replaces key.pem and cert.pem, each atomically, key first.
-// A crash between the two leaves them unpaired, which Load refuses.
+// SaveCertificate replaces key.pem and cert.pem. Both are written as *.new
+// first, then key.pem and cert.pem are renamed into place, cert last, so a
+// crash leaves either the old pair or a *.new pair that Load finishes or
+// rolls back. A failed write removes the *.new files and keeps the old pair.
 func (f *Files) SaveCertificate(key *ecdsa.PrivateKey, cert *x509.Certificate) error {
 	keyPEM, err := encodeKey(key)
 	if err != nil {
 		return err
 	}
-	if err := writeFileAtomic(f.path(keyFileName), keyPEM); err != nil {
+	keyNew, certNew := f.path(keyFileName+newSuffix), f.path(certFileName+newSuffix)
+	if err := writeFileAtomic(keyNew, keyPEM); err != nil {
 		return err
 	}
-	return writeFileAtomic(f.path(certFileName), encodeCert(cert))
+	if err := writeFileAtomic(certNew, encodeCert(cert)); err != nil {
+		_ = os.Remove(keyNew) // the old pair is still in place; the new key alone is debris.
+		return err
+	}
+	return f.commitCertificate()
+}
+
+// commitCertificate renames the *.new files that exist over key.pem and
+// cert.pem, key first, and syncs the directory.
+func (f *Files) commitCertificate() error {
+	rename := f.rename
+	if rename == nil {
+		rename = os.Rename
+	}
+	for _, name := range [...]string{keyFileName, certFileName} {
+		err := rename(f.path(name+newSuffix), f.path(name))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("renaming %s into place: %w", name+newSuffix, err)
+		}
+	}
+	_ = atomicfile.SyncDir(f.dir) // the renames took effect; a failed sync is not a failure.
+	return nil
+}
+
+// recoverCertificate finishes or rolls back an interrupted SaveCertificate.
+// A cert.new that pairs with the key it goes with (key.new, or key.pem when
+// that was already renamed) is finished; one that doesn't is removed with its
+// key.new. A key.new alone is left: it may be a save in progress, the old
+// pair is intact, and the next save or Remove replaces it.
+func (f *Files) recoverCertificate() error {
+	keyNew, certNew := f.path(keyFileName+newSuffix), f.path(certFileName+newSuffix)
+	if _, err := os.Stat(certNew); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	keyPath := keyNew
+	if _, err := os.Stat(keyNew); errors.Is(err, fs.ErrNotExist) {
+		keyPath = f.path(keyFileName)
+	}
+	if f.pairs(keyPath, certNew) {
+		return f.commitCertificate()
+	}
+	return errors.Join(removeIfExists(keyNew), removeIfExists(certNew))
+}
+
+// pairs reports whether the key and certificate files parse and match.
+func (*Files) pairs(keyPath, certPath string) bool {
+	key, err := readKey(keyPath)
+	if err != nil {
+		return false
+	}
+	cert, err := readCert(certPath)
+	if err != nil {
+		return false
+	}
+	return key.PublicKey.Equal(cert.PublicKey)
+}
+
+func removeIfExists(path string) error {
+	err := os.Remove(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("removing %s: %w", path, err)
+	}
+	return nil
 }
 
 // SaveRoots replaces ca.pem with roots, which must be one or two CA certificates.
@@ -249,7 +322,7 @@ func (f *Files) Remove() (Identity, error) {
 
 // removeFiles deletes each enrolled file that exists and reports whether any did.
 func (f *Files) removeFiles() (bool, error) {
-	names := [...]string{agentFileName, keyFileName, certFileName, rootsFileName}
+	names := [...]string{agentFileName, keyFileName, certFileName, rootsFileName, keyFileName + newSuffix, certFileName + newSuffix}
 	removed := false
 	for _, name := range names {
 		err := os.Remove(f.path(name))
