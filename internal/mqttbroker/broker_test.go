@@ -631,11 +631,7 @@ func TestBroker_admission(t *testing.T) {
 		attempts := make([]*mqttbroker.Attempt, n)
 		var wg sync.WaitGroup
 		for i := range n {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				attempts[i] = f.broker.Authenticate(t, "env-a")
-			}()
+			wg.Go(func() { attempts[i] = f.broker.Authenticate(t, "env-a") })
 		}
 		wg.Wait()
 		open := 0
