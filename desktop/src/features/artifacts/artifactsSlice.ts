@@ -1,3 +1,4 @@
+import { fetchWithFollowUps } from "../../refetch";
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { toAppError, type AppError, type Artifact, type ArtifactSummary } from "../../api";
 import { createAppThunk } from "../../thunk";
@@ -61,13 +62,12 @@ export const loadArtifacts = createAppThunk<readonly ArtifactSummary[], void>(
   "artifacts/load",
   async (_, { extra, getState, dispatch, rejectWithValue }) => {
     try {
-      let items = await extra.api.artifactList(null, null);
-      // A change made while this load ran may be missing from it: load once more.
-      while (getState().artifacts.refreshQueued) {
-        dispatch(refreshStarted());
-        items = await extra.api.artifactList(null, null);
-      }
-      return items;
+      // A change made while this load ran may be missing from it: load again (bounded, see fetchWithFollowUps).
+      return await fetchWithFollowUps(
+        () => extra.api.artifactList(null, null),
+        () => getState().artifacts.refreshQueued,
+        () => dispatch(refreshStarted()),
+      );
     } catch (err: unknown) {
       return rejectWithValue(toAppError(err));
     }
@@ -153,6 +153,7 @@ const artifactsSlice = createSlice({
           return;
         }
         state.loading = false;
+        state.refreshQueued = false;
         state.error = action.payload ?? null;
       })
       .addCase(uploadArtifacts.pending, (state, action) => {
