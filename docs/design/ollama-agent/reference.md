@@ -808,7 +808,7 @@ JSON bodies, errors as `{"error": {"code", "message", "details"}}`.
 | ------- | ---- | ------ |
 | `GET /v1/status` | | `ws daemon status`'s object |
 | `POST /v1/preflight` | `{"role", "endpoint", "model"}` (each `""` for the default) | `ws runner check`'s object, or a preflight error |
-| `POST /v1/runners/<id>/start` | `{"resume": false}` | `{"pid"}`; `workspace_not_found`, `runner_failed` |
+| `POST /v1/runners/<id>/start` | `{"resume": false}` | `{"pid"}`; `workspace_not_found`, `runner_failed`, `runner_starting`, `runner_state_unknown` |
 | `POST /v1/runners/<id>/stop` | | `{"stopped": true}`, or `false` when it had already exited (`ws rm`, `ws runner stop`) |
 | `POST /v1/shutdown` | `{"keep_runners": false}` | `ws daemon stop`'s object |
 
@@ -837,6 +837,8 @@ New codes, under existing exit codes:
 | `model_not_served` | 3 | The model id isn't in the endpoint's model list | `{"model": "…", "models": ["…"]}` |
 | `model_without_tools` | 1 | The probe says the model has no `tools` capability | `{"model": "…", "capabilities": ["completion"]}` |
 | `runner_failed` | 1 | The runner didn't start, or wrote no `status.json` within 10 s | `{"log": "<runner.log path>", "stderr": "…"}` |
+| `runner_starting` | 1 | A start found the workspace's runner still starting (the daemon found it so at its own start), so it started no second one | none |
+| `runner_state_unknown` | 1 | A start couldn't tell whether the workspace's runner is running: `status.json` or its process couldn't be read, and a second runner could duplicate it | none |
 | `daemon_unavailable` | 1 | No daemon answered and auto-start failed or is off, or the daemon is too old | `{"socket": "…", "log": "<daemon.log path>"}` |
 | `daemon_running` | 4 | `ws daemon run` while another daemon holds the lock | `{"pid": 40211}` |
 
