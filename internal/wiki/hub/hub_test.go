@@ -99,6 +99,15 @@ func cachedGlobal(t *testing.T, path, body string) Backend {
 	return wikiglobal.NewBackend(nil, cache, nil)
 }
 
+// staleBackend is a global backend whose stale pages carry warning.
+type staleBackend struct {
+	*BackendMock
+	warning string
+}
+
+// StaleWarning is the warning for a stale page.
+func (b *staleBackend) StaleWarning() string { return b.warning }
+
 // windowHub is a hub whose global scope is in its failure window.
 func (f fixture) windowHub(caller Caller, global Backend) *Hub {
 	return New(Config{WikiDir: f.wikiDir, Global: global, GlobalSkip: func() bool { return true }}, caller)
@@ -203,9 +212,35 @@ func TestHub_Resolve(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
 		h := f.windowHub(Caller{Project: "infra"}, cachedGlobal(t, "ops/runbook", "deploy"))
-		_, page, _, err := h.ResolvePathOrRef(t.Context(), "ops/runbook")
+		_, page, warnings, err := h.ResolvePathOrRef(t.Context(), "ops/runbook")
 		require.NoError(t, err)
 		assert.Equal(t, wiki.KindGlobal, page.Scope.Kind)
+		assert.True(t, page.Stale)
+		assert.Contains(t, warnings, "global wiki unreachable (recent_failure): served from the cache of pages read before")
+	})
+	t.Run("a stale page found in a scope carries that scope's warning", func(t *testing.T) {
+		t.Parallel()
+		global := &staleBackend{BackendMock: &BackendMock{ScopeFunc: func() wiki.Scope { return wiki.Scope{Kind: wiki.KindGlobal} }}, warning: "global wiki unreachable (dial): served from the cache of x"}
+		global.GetFunc = func(context.Context, wiki.PageRef) (*wiki.Page, error) {
+			return &wiki.Page{ID: "wp-0123456789ab", Scope: wiki.Scope{Kind: wiki.KindGlobal}, Path: "ops/a", Stale: true}, nil
+		}
+		h := newFixture(t).hub(Caller{Project: "infra"}, global)
+		scope := wiki.Scope{Kind: wiki.KindGlobal}
+		_, _, warnings, err := h.Resolve(t.Context(), wiki.Ref{Scope: &scope, Path: "ops/a"})
+		require.NoError(t, err)
+		assert.Equal(t, []string{global.warning}, warnings)
+	})
+	t.Run("a fresh page carries no stale warning", func(t *testing.T) {
+		t.Parallel()
+		global := &staleBackend{BackendMock: &BackendMock{ScopeFunc: func() wiki.Scope { return wiki.Scope{Kind: wiki.KindGlobal} }}, warning: "unused"}
+		global.GetFunc = func(context.Context, wiki.PageRef) (*wiki.Page, error) {
+			return &wiki.Page{ID: "wp-0123456789ab", Scope: wiki.Scope{Kind: wiki.KindGlobal}, Path: "ops/a"}, nil
+		}
+		h := newFixture(t).hub(Caller{Project: "infra"}, global)
+		scope := wiki.Scope{Kind: wiki.KindGlobal}
+		_, _, warnings, err := h.Resolve(t.Context(), wiki.Ref{Scope: &scope, Path: "ops/a"})
+		require.NoError(t, err)
+		assert.Empty(t, warnings)
 	})
 	t.Run("in the failure window a path the cache lacks is not found", func(t *testing.T) {
 		t.Parallel()

@@ -85,6 +85,15 @@ func TestBackend_Get(t *testing.T) {
 		page, err := f.backend.Get(t.Context(), wiki.PageRef{ID: id})
 		require.NoError(t, err)
 		assert.Contains(t, page.Body, "still here")
+		assert.True(t, page.Stale)
+	})
+	t.Run("a page read from the server is not stale", func(t *testing.T) {
+		t.Parallel()
+		f := newBackendFixture(t)
+		id := f.seed(t, "ops/fresh", "# Fresh")
+		page, err := f.backend.Get(t.Context(), wiki.PageRef{ID: id})
+		require.NoError(t, err)
+		assert.False(t, page.Stale)
 	})
 	t.Run("an uncached page is unreachable when the server is down", func(t *testing.T) {
 		t.Parallel()
@@ -375,6 +384,7 @@ func TestBackend_CacheOnly(t *testing.T) {
 		page, err := offline.Get(t.Context(), wiki.PageRef{ID: "wp-0123456789ab"})
 		require.NoError(t, err)
 		assert.Contains(t, page.Body, "canary")
+		assert.True(t, page.Stale)
 		list, err := offline.List(t.Context(), wiki.ListOptions{})
 		require.NoError(t, err)
 		require.Len(t, list.Pages, 1)
@@ -404,5 +414,27 @@ func TestBackend_CacheOnly(t *testing.T) {
 	t.Run("without a cache there is nothing to answer from", func(t *testing.T) {
 		t.Parallel()
 		assert.Nil(t, NewBackend(fakeServer(t, noDial(t)), nil, nil).CacheOnly())
+	})
+}
+
+func TestBackend_StaleWarning(t *testing.T) {
+	t.Parallel()
+	t.Run("names the recent failure while the failure window is open", func(t *testing.T) {
+		t.Parallel()
+		cache := openTestCache(t, newTestClock())
+		require.NoError(t, cache.Store(testPage("wp-0123456789ab", "ops/cached", "# Cached")))
+		offline := NewBackend(fakeServer(t, noDial(t)), cache, nil).CacheOnly()
+		assert.Contains(t, offline.StaleWarning(), "global wiki unreachable ("+reasonRecentFailure+"): served from the cache of ")
+	})
+	t.Run("names the reason of the dial that failed and the cache answered", func(t *testing.T) {
+		t.Parallel()
+		f := newBackendFixture(t)
+		id := f.seed(t, "ops/kept", "# Kept")
+		_, err := f.backend.Get(t.Context(), wiki.PageRef{ID: id})
+		require.NoError(t, err)
+		f.stop()
+		_, err = f.backend.Get(t.Context(), wiki.PageRef{ID: id})
+		require.NoError(t, err)
+		assert.Contains(t, f.backend.StaleWarning(), "global wiki unreachable ("+reasonDial+"): served from the cache of ")
 	})
 }

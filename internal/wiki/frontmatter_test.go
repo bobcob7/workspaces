@@ -303,6 +303,12 @@ func TestRender(t *testing.T) {
 		page := &Page{Extra: map[string]any{"n": 1}}
 		assert.Panics(t, func() { Render(page) })
 	})
+	t.Run("never writes the stale mark into the file", func(t *testing.T) {
+		page := &Page{ID: "wp-3f9a0c1d2e4b", Title: "Deploy runbook", Body: "# Deploy runbook\n"}
+		fresh := Render(page)
+		page.Stale = true
+		assert.Equal(t, string(fresh), string(Render(page)))
+	})
 }
 
 func TestETag(t *testing.T) {

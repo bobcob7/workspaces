@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -219,6 +220,19 @@ func TestWikiSummary(t *testing.T) {
 		got := wikiSummary(&wiki.Summary{Path: "a"})
 		assert.NotNil(t, got.Tags)
 		assert.Empty(t, got.Tags)
+	})
+}
+
+func TestPageJSON(t *testing.T) {
+	t.Run("a page the cache served shows stale true", func(t *testing.T) {
+		got, err := json.Marshal(pageJSON(&wiki.Page{ID: "wp-0123456789ab", Stale: true}, false))
+		require.NoError(t, err)
+		assert.Contains(t, string(got), `"stale":true`)
+	})
+	t.Run("a page read from the server shows stale false", func(t *testing.T) {
+		got, err := json.Marshal(pageJSON(&wiki.Page{ID: "wp-0123456789ab"}, false))
+		require.NoError(t, err)
+		assert.Contains(t, string(got), `"stale":false`)
 	})
 }
 

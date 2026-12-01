@@ -143,7 +143,34 @@ func (b *Backend) cachedPage(ref wiki.PageRef, cause error) (*wiki.Page, error) 
 	if errors.Is(err, wiki.ErrNotFound) {
 		return nil, cause
 	}
-	return page, err
+	if err != nil {
+		return nil, err
+	}
+	page.Stale = true
+	return page, nil
+}
+
+// StaleWarning is the warning for a page this backend served from its cache.
+func (b *Backend) StaleWarning() string {
+	return b.staleWarning(b.staleCause())
+}
+
+// staleCause is why the cache answers: the window while it is open, else the last recorded failure.
+func (b *Backend) staleCause() error {
+	if b.offline {
+		return recentFailure()
+	}
+	if b.cache == nil {
+		return nil
+	}
+	st, err := b.cache.Status()
+	if err != nil {
+		return err
+	}
+	if st.LastError == "" {
+		return nil
+	}
+	return &wiki.UnreachableError{Reason: st.LastError}
 }
 
 // List is one page of the listing, from the server or the cache.

@@ -17,6 +17,7 @@ type Page struct {
 	Body          string
 	ETag          string
 	Size          int64
+	Stale         bool // served from the global cache; never stored in the file
 }
 
 // Summary is a page without its body, for lists and search results.
@@ -45,6 +46,7 @@ func (p *Page) Summary() Summary {
 		Tags:          p.Tags,
 		UpdatedAt:     p.UpdatedAt,
 		Size:          p.Size,
+		Stale:         p.Stale,
 	}
 }
 

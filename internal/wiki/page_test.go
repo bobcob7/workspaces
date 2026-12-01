@@ -55,6 +55,11 @@ func TestPage_Summary(t *testing.T) {
 		assert.Equal(t, int64(42), summary.Size)
 		assert.False(t, summary.Stale)
 	})
+	t.Run("carries the stale mark of a page the cache served", func(t *testing.T) {
+		page := testPage()
+		page.Stale = true
+		assert.True(t, page.Summary().Stale)
+	})
 }
 
 func TestSummary_Ref(t *testing.T) {

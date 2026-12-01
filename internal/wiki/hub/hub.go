@@ -417,7 +417,21 @@ func (h *Hub) resolveIn(ctx context.Context, s wiki.Scope, ref wiki.Ref) (Backen
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("resolving %s: %w", ref, err)
 	}
-	return b, page, nil, nil
+	return b, page, staleWarnings(b, page), nil
+}
+
+// staleWarner is a backend that says why its stale pages are stale.
+type staleWarner interface {
+	StaleWarning() string
+}
+
+// staleWarnings is the warning for page when it was served from a cache, else none.
+func staleWarnings(b Backend, page *wiki.Page) []string {
+	warner, ok := b.(staleWarner)
+	if !ok || !page.Stale {
+		return nil
+	}
+	return []string{warner.StaleWarning()}
 }
 
 type match struct {
@@ -443,7 +457,9 @@ func (h *Hub) resolveVisible(ctx context.Context, ref wiki.Ref) (Backend, *wiki.
 	if len(matches) == 0 {
 		return nil, nil, nil, fmt.Errorf("resolving %s: %w", ref, wiki.ErrNotFound)
 	}
-	return matches[0].backend, matches[0].page, otherMatches(ref, matches), nil
+	winner := matches[0]
+	warnings := append(otherMatches(ref, matches), staleWarnings(winner.backend, winner.page)...)
+	return winner.backend, winner.page, warnings, nil
 }
 
 // findIn is the page ref names in scope s. The bool is false when there is no
