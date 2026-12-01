@@ -335,3 +335,45 @@ func mapKeys[V any](m map[string]V) []string {
 	}
 	return keys
 }
+
+func TestOverlayBase_implicitLine(t *testing.T) {
+	const base = "/base"
+	parse := func(t *testing.T, marker string) (implicit, ok bool) {
+		t.Helper()
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, OverlayMarker), []byte(marker), 0o600))
+		got, implicit, ok := overlayBase(dir)
+		if ok {
+			assert.Equal(t, base, got)
+		}
+		return implicit, ok
+	}
+	t.Run("the exact second line is implicit", func(t *testing.T) {
+		implicit, ok := parse(t, base+"\nimplicit\n")
+		assert.True(t, ok)
+		assert.True(t, implicit)
+	})
+	t.Run("a missing trailing newline still parses", func(t *testing.T) {
+		implicit, ok := parse(t, base+"\nimplicit")
+		assert.True(t, ok)
+		assert.True(t, implicit)
+	})
+	t.Run("no second line is explicit", func(t *testing.T) {
+		implicit, ok := parse(t, base)
+		assert.True(t, ok)
+		assert.False(t, implicit)
+	})
+	for name, marker := range map[string]string{
+		"garbage":      base + "\nbanana\n",
+		"padded":       base + "\n  implicit  \n",
+		"CRLF":         base + "\r\nimplicit\r\n",
+		"wrong case":   base + "\nImplicit\n",
+		"a third line": base + "\nnope\nimplicit\n",
+	} {
+		t.Run(name+" second line is explicit", func(t *testing.T) {
+			implicit, ok := parse(t, marker)
+			assert.True(t, ok)
+			assert.False(t, implicit)
+		})
+	}
+}

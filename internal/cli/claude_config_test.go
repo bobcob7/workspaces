@@ -3,9 +3,11 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/claude"
 	"github.com/bobcob7/workspaces/internal/config"
+	"github.com/bobcob7/workspaces/internal/exectest"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
@@ -328,4 +331,70 @@ func TestApp_startAgent_claudeConfigDir(t *testing.T) {
 		require.Len(t, e.claude.StartCalls(), 1)
 		assert.Equal(t, []string{"fix it"}, e.claude.StartCalls()[0].Opts.Args)
 	})
+}
+
+func TestApp_overlayEnv(t *testing.T) {
+	t.Run("the start secrets and WS_CONFIG_DIR", func(t *testing.T) {
+		e, root, _ := overlayEnv(t)
+		writeSecretsFile(t, root, "CLAUDE_CODE_OAUTH_TOKEN=tok\n")
+		assert.Equal(t, []string{"CLAUDE_CODE_OAUTH_TOKEN=tok", "WS_CONFIG_DIR=" + root}, e.app.overlayEnv())
+	})
+	t.Run("is safe to call from several goroutines, warning once", func(t *testing.T) {
+		e, root, _ := overlayEnv(t)
+		writeSecretsFile(t, root, "CLAUDE_CODE_OAUTH_TOKEN=tok\n")
+		require.NoError(t, os.Chmod(filepath.Join(root, config.SecretsFile), 0o644))
+		var wg sync.WaitGroup
+		for range 8 {
+			wg.Go(func() { e.app.overlayEnv() })
+		}
+		wg.Wait()
+		assert.Len(t, e.app.warnings(), 1)
+	})
+}
+
+func TestApp_overlayStart(t *testing.T) {
+	t.Run("a default base is marked implicit when HOME is set and CLAUDE_CONFIG_DIR is not", func(t *testing.T) {
+		e, root, _ := overlayEnv(t)
+		home := filepath.Join(root, "home")
+		require.NoError(t, os.MkdirAll(filepath.Join(home, ".claude"), 0o700))
+		e.app.environ = []string{"HOME=" + home}
+		dir := filepath.Join(root, "state", "x", "claude")
+		_, err := e.app.overlayStart(t.Context(), dir)
+		require.NoError(t, err)
+		data, err := os.ReadFile(filepath.Join(dir, claude.OverlayMarker))
+		require.NoError(t, err)
+		assert.Equal(t, filepath.Join(home, ".claude")+"\nimplicit\n", string(data))
+	})
+	t.Run("an explicit CLAUDE_CONFIG_DIR is not marked implicit", func(t *testing.T) {
+		e, root, base := overlayEnv(t)
+		dir := filepath.Join(root, "state", "x", "claude")
+		_, err := e.app.overlayStart(t.Context(), dir)
+		require.NoError(t, err)
+		data, err := os.ReadFile(filepath.Join(dir, claude.OverlayMarker))
+		require.NoError(t, err)
+		assert.Equal(t, base+"\n", string(data))
+	})
+}
+
+func TestNew_poolEnvironment(t *testing.T) {
+	root := t.TempDir()
+	bin := filepath.Join(root, "bin")
+	require.NoError(t, os.MkdirAll(bin, 0o700))
+	logFile := filepath.Join(root, "log")
+	exectest.WriteScript(t, filepath.Join(bin, "claude"), "#!/bin/sh\n"+
+		`if [ "$1" = --version ]; then echo "2.1.303 (Claude Code)"; exit 0; fi`+"\n"+
+		`echo "$CLAUDE_CONFIG_DIR ws=$WS_CONFIG_DIR token=$CLAUDE_CODE_OAUTH_TOKEN" >> "$LOG"`+"\n")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	base := filepath.Join(root, "base")
+	app := New("test", bytes.NewReader(nil), &bytes.Buffer{}, &bytes.Buffer{}, nil, []string{"LOG=" + logFile, "CLAUDE_CONFIG_DIR=" + base})
+	app.paths = config.NewPaths(root)
+	writeSecretsFile(t, root, "CLAUDE_CODE_OAUTH_TOKEN=tok\n")
+	overlay := filepath.Join(root, "state", "x", "claude")
+	require.NoError(t, os.MkdirAll(overlay, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(overlay, claude.OverlayMarker), []byte(base+"\n"), 0o600))
+	require.NoError(t, app.claude.StopDaemon(t.Context()))
+	data, err := os.ReadFile(logFile)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), overlay+" ws="+root+" token=tok\n")
+	assert.Contains(t, string(data), base+" ws= token=\n")
 }

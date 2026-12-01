@@ -33,14 +33,6 @@ type DaemonStatus struct {
 	Origin string
 }
 
-// DaemonStatusIn is DaemonStatus for config directory dir's own service.
-func (c *Client) DaemonStatusIn(ctx context.Context, dir string) (DaemonStatus, error) {
-	if dir == "" {
-		return c.DaemonStatus(ctx)
-	}
-	return c.WithConfigDir(dir, nil).DaemonStatus(ctx)
-}
-
 // DaemonStatus runs `claude daemon status`, in a process group of its
 // own, as StopDaemon does. No running service is a DaemonStatus with
 // Running false, not an error.
