@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -455,7 +456,7 @@ func (h *Hub) resolveVisible(ctx context.Context, ref wiki.Ref) (Backend, *wiki.
 		}
 	}
 	if len(matches) == 0 {
-		return nil, nil, nil, fmt.Errorf("resolving %s: %w", ref, wiki.ErrNotFound)
+		return nil, nil, nil, &wiki.NotFoundError{Ref: refLabel(ref), Scopes: scopeNames(scopes)}
 	}
 	winner := matches[0]
 	warnings := append(otherMatches(ref, matches), staleWarnings(winner.backend, winner.page)...)
@@ -480,6 +481,31 @@ func (h *Hub) findIn(ctx context.Context, s wiki.Scope, ref wiki.Ref) (match, bo
 		return match{}, false, fmt.Errorf("resolving %s in %s: %w", ref, s, err)
 	}
 	return match{backend: b, page: page}, true, nil
+}
+
+// refLabel is ref as the caller wrote it: a bare path stays a bare path.
+func refLabel(ref wiki.Ref) string {
+	if ref.Scope == nil && ref.ID == "" {
+		return ref.Path
+	}
+	return ref.String()
+}
+
+func scopeNames(scopes []wiki.Scope) []string {
+	names := make([]string, 0, len(scopes))
+	for _, s := range scopes {
+		names = append(names, s.String())
+	}
+	return names
+}
+
+// WritableScopes are the visible scopes the caller may write to, in order.
+func (h *Hub) WritableScopes() ([]wiki.Scope, error) {
+	scopes, err := h.visibleScopes()
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(scopes, func(s wiki.Scope) bool { return h.access(s) != nil }), nil
 }
 
 func otherMatches(ref wiki.Ref, matches []match) []string {

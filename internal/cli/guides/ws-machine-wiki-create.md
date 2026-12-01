@@ -6,7 +6,11 @@ ws machine wiki create <PATH> <FILE|-> [--scope <s>] [--title <t>] [--tag <t>]..
 
 Creates a page at `PATH` from a Markdown file, or from stdin with `-`. The page goes
 to your project's scope, or to `local` when you have no project, unless `--scope`
-names another scope you may write to. The file may have front matter; its `id`
+names another scope you may write to. On an enrolled environment project and
+`local` pages are offline: with no `--scope`, `create` uses your only writable
+scope (see `ws machine wiki scopes`), such as your workspace's repo. When several
+scopes are writable it fails with `wiki_unreachable`, naming them in the message
+and in `details.writable_scopes`; pass `--scope` with one. The file may have front matter; its `id`
 must be absent, because the wiki draws the id. `--title` and `--tag` override the
 file's title and tags. The file is at most 1 MiB.
 
@@ -48,7 +52,7 @@ Output is always JSON; `--json` changes nothing.
 | The path or an alias is taken                                | `wiki_exists`       | 4    |
 | The scope holds 10 000 pages                                 | `wiki_full`         | 4    |
 | Another project, or a repo outside your workspace            | `wiki_forbidden`    | 4    |
-| Global wiki unreachable, or project and local pages on an enrolled environment | `wiki_unreachable` | 1 |
+| Global wiki unreachable, or project and local pages on an enrolled environment (`details.writable_scopes` lists where you can write) | `wiki_unreachable` | 1 |
 
 ## Examples
 

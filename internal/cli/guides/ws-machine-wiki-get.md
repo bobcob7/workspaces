@@ -39,7 +39,7 @@ Output is always JSON; `--json` changes nothing.
 | Run outside a workspace                            | `outside_workspace` | 2    |
 | Bad flags or arguments                             | `usage`             | 2    |
 | A bad ref, or a path that isn't a page path        | `wiki_invalid`      | 2    |
-| No such page                                       | `wiki_unknown`      | 3    |
+| No such page (`details.ref` and `details.scopes` name the input and what was searched) | `wiki_unknown`      | 3    |
 | Another project, or a repo outside your workspace  | `wiki_forbidden`    | 4    |
 | Global wiki unreachable, or project and local pages on an enrolled environment | `wiki_unreachable` | 1 |
 

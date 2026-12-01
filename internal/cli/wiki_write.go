@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -686,6 +688,47 @@ func (m *agentWiki) defaultWriteScope() wiki.Scope {
 	return wiki.Scope{Kind: wiki.KindLocal}
 }
 
+// createScope is the scope a create goes to: the one --scope names, else the
+// default. When the default is offline for this caller (enrolled environments
+// can't write project or local pages) the only writable scope stands in for
+// it; with several, the error lists them so the agent can pass --scope.
+func (m *agentWiki) createScope(name string) (wiki.Scope, error) {
+	def := m.defaultWriteScope()
+	scope, err := parseWriteScope(name, def)
+	if err != nil || name != "" {
+		return scope, err
+	}
+	writable, err := m.hub.WritableScopes()
+	if err != nil {
+		return wiki.Scope{}, wikiError(err)
+	}
+	if slices.Contains(writable, def) {
+		return def, nil
+	}
+	if len(writable) == 1 {
+		return writable[0], nil
+	}
+	names := make([]string, 0, len(writable))
+	for _, s := range writable {
+		names = append(names, s.String())
+	}
+	var cause error = &wiki.UnreachableError{Reason: "remote_environment"}
+	if _, accessErr := m.hub.Backend(context.Background(), def); accessErr != nil {
+		cause = accessErr
+	}
+	if len(names) > 0 {
+		cause = fmt.Errorf("%w; writable scopes: %s; pass --scope", cause, strings.Join(names, ", "))
+	}
+	out := wikiError(cause)
+	if ce, ok := out.(*cliError); ok {
+		if ce.details == nil {
+			ce.details = map[string]any{}
+		}
+		ce.details["writable_scopes"] = names
+	}
+	return wiki.Scope{}, out
+}
+
 // agentWriter is the writer for the agent in m, recorded by its workspace.
 func (a *App) agentWriter(m *agentWiki) wikiWriter {
 	return wikiWriter{hub: m.hub, by: m.by(), now: a.now()}
@@ -712,7 +755,7 @@ func (a *App) newMachineWikiCreateCmd() *cobra.Command {
 		Short: "Create a page from a Markdown file, in your project or local scope by default",
 		Args:  artifactArgs(2, "a page path and a file"),
 		RunE: a.withAgentWiki(func(ctx context.Context, m *agentWiki, args []string) error {
-			scope, err := parseWriteScope(opts.scope, m.defaultWriteScope())
+			scope, err := m.createScope(opts.scope)
 			if err != nil {
 				return err
 			}

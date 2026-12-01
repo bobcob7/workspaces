@@ -284,6 +284,9 @@ func wikiError(err error) error {
 	if ue, ok := errors.AsType[*wiki.UnreachableError](err); ok {
 		return &cliError{code: codeWikiUnreachable, err: err, details: map[string]any{"reason": ue.Reason, "endpoint": stringOrNil(ue.Endpoint)}}
 	}
+	if nf, ok := errors.AsType[*wiki.NotFoundError](err); ok {
+		return &cliError{code: codeWikiUnknown, err: err, details: map[string]any{"ref": nf.Ref, "scopes": nf.Scopes}}
+	}
 	if ee, ok := errors.AsType[*wiki.ExistsError](err); ok {
 		return &cliError{code: codeWikiExists, err: err, details: map[string]any{"id": ee.ID}}
 	}

@@ -719,9 +719,9 @@ func TestApp_machineWikiCheckFixIDs(t *testing.T) {
 	})
 }
 
-// enrollEnvironment makes e an enrolled environment, where project and local
+// markEnrolled makes e an enrolled environment, where project and local
 // pages are offline.
-func enrollEnvironment(t *testing.T, e *mockedApp) {
+func markEnrolled(t *testing.T, e *mockedApp) {
 	t.Helper()
 	require.NoError(t, os.MkdirAll(e.app.paths.Environment, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(e.app.paths.Environment, "agent.toml"), []byte("x = 1\n"), 0o600))
@@ -743,7 +743,7 @@ func errorBodyOf(t *testing.T, e *mockedApp) (string, map[string]any) {
 func TestApp_machineWikiCreateEnrolledDefault(t *testing.T) {
 	t.Run("falls back to the only writable scope", func(t *testing.T) {
 		e, _ := newWikiAgentApp(t)
-		enrollEnvironment(t, e)
+		markEnrolled(t, e)
 		e.app.stdin = strings.NewReader("Hello.\n")
 		code, out := runMachineWiki(t, e, "create", "wiki-test/x", "-")
 		require.Equal(t, exitOK, code, e.stderr.String())
@@ -751,7 +751,7 @@ func TestApp_machineWikiCreateEnrolledDefault(t *testing.T) {
 	})
 	t.Run("lists the writable scopes when several qualify", func(t *testing.T) {
 		e, dir := newWikiAgentApp(t)
-		enrollEnvironment(t, e)
+		markEnrolled(t, e)
 		const second = "github.com/bobcob7/second"
 		require.NoError(t, os.MkdirAll(filepath.Join(dir, "second", "docs", "wiki"), 0o755))
 		tree := []workspace.Workspace{{ID: "plan", Name: "planner", Path: dir,
@@ -772,7 +772,7 @@ func TestApp_machineWikiCreateEnrolledDefault(t *testing.T) {
 	})
 	t.Run("an explicit --scope is never replaced", func(t *testing.T) {
 		e, _ := newWikiAgentApp(t)
-		enrollEnvironment(t, e)
+		markEnrolled(t, e)
 		e.app.stdin = strings.NewReader("Hello.\n")
 		require.Equal(t, exitFailed, runMachine(t, e, "machine", "wiki", "create", "x", "-", "--scope", "local"))
 		assert.Equal(t, string(codeWikiUnreachable), errorCodeOf(t, e.stderr))

@@ -3,6 +3,7 @@ package wiki
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // Sentinel errors. Callers match them with errors.Is; the typed errors below
@@ -23,6 +24,27 @@ var (
 	// ErrUnreachable is a scope whose server or store cannot be reached.
 	ErrUnreachable = errors.New("wiki unreachable")
 )
+
+// NotFoundError is an ErrNotFound that names the Ref asked for as the caller
+// wrote it, and the Scopes that were searched for it.
+type NotFoundError struct {
+	Ref    string
+	Scopes []string
+}
+
+// Error names the ref and, when known, the scopes searched.
+func (e *NotFoundError) Error() string {
+	msg := fmt.Sprintf("resolving %s: %s", e.Ref, ErrNotFound)
+	if len(e.Scopes) > 0 {
+		msg += " (searched " + strings.Join(e.Scopes, ", ") + ")"
+	}
+	return msg
+}
+
+// Is reports whether target is ErrNotFound.
+func (*NotFoundError) Is(target error) bool {
+	return target == ErrNotFound
+}
 
 // ExistsError is an ErrExists that names the id already in use.
 type ExistsError struct {
