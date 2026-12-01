@@ -249,26 +249,36 @@ mod tests {
     #[tokio::test]
     async fn launch_detaches_the_daemon_into_its_own_session() {
         let out = tempfile::tempdir().unwrap();
-        let ids_file = out.path().join("ids");
-        // macOS `ps` has no `sid` keyword. A session leader is also the
-        // leader of its own process group, so its pgid equals its pid.
+        let pid_file = out.path().join("pid");
+        // The script stays alive so the test can ask the kernel for its
+        // session id: `ps` keywords for it differ between Linux and macOS.
         let script = format!(
-            "echo \"$$ $(ps -o pgid= -p $$)\" > '{}'",
-            ids_file.display()
+            "echo $$ > '{0}.tmp' && mv '{0}.tmp' '{0}'\nexec sleep 60",
+            pid_file.display()
         );
         let dir = fake_ws(&script);
         let runner = Runner::new(path_with(&dir));
+        let launched = tokio::spawn(async move { launch(&runner, Host::Online).await });
 
-        launch(&runner, Host::Online).await.unwrap();
-
-        let ids = std::fs::read_to_string(&ids_file).unwrap();
-        let mut fields = ids.split_whitespace();
-        let pid: i32 = fields.next().unwrap().parse().unwrap();
-        let pgid: i32 = fields.next().unwrap().parse().unwrap();
-        assert_eq!(pgid, pid, "the daemon leads its own session and group");
+        let mut pid = None;
+        for _ in 0..200 {
+            if let Ok(text) = std::fs::read_to_string(&pid_file) {
+                pid = text.trim().parse::<i32>().ok();
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let pid = pid.expect("the daemon never started");
+        // SAFETY: `getsid` only reads the session id of `pid`.
+        let daemon_sid = unsafe { libc::getsid(pid) };
         // SAFETY: `getsid(0)` only reads the calling process's session id.
         let own_sid = unsafe { libc::getsid(0) };
-        assert_ne!(pid, own_sid);
+        // SAFETY: `kill` only signals `pid`, the fake daemon started above.
+        unsafe { libc::kill(pid, libc::SIGKILL) };
+        launched.await.unwrap().unwrap();
+
+        assert_eq!(daemon_sid, pid, "the daemon leads its own session");
+        assert_ne!(daemon_sid, own_sid, "the daemon left the caller's session");
     }
 
     /// Supervises the fake `ws` running `script` through `run_once`, and
