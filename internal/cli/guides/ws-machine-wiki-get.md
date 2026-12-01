@@ -7,7 +7,7 @@ ws machine wiki get <REF> [--body] [--out <dir>]
 Copies a page into your workspace and prints where the copy is. The copy goes
 to `<workspace>/.ws-wiki/<scope>/<path>.md`, or to `<dir>/<last path segment>.md`
 with `--out`. A repo page is not copied: `file` is its own file in the repo's
-`docs/wiki`. `get` does not change the page.
+`docs/wiki`. `get` does not change the page, but `get` records that your conversation read the page.
 
 `--body` puts the page's body in `page.body`; without it `body` is `null`.
 

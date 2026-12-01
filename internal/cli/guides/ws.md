@@ -241,7 +241,7 @@ For agents:
   - `ws llm machine artifact comment list`: list an artifact's comment threads
   - `ws llm machine artifact comment add`: start a thread on an artifact, or reply to one
   - `ws llm machine artifact comment resolve`: resolve a thread, or open it again
-- `ws llm machine wiki`: read the wiki: durable documentation shared across workspaces
+- `ws llm machine wiki`: read and write the wiki: durable documentation shared across workspaces
   - `ws llm machine wiki get`: copy a page into your workspace, and print its file
   - `ws llm machine wiki search`: search the pages you can read
   - `ws llm machine wiki list`: list the pages you can read, by scope and then path

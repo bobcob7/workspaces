@@ -66,7 +66,7 @@ func (a *App) withAgentWiki(fn func(ctx context.Context, m *agentWiki, args []st
 func (a *App) newMachineWikiCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "wiki <OP>",
-		Short: "Read and search the wiki: durable documentation shared across workspaces",
+		Short: "Read and write the wiki: durable documentation shared across workspaces",
 		Args:  knownOperation,
 		RunE: runE(func(cmd *cobra.Command, _ []string) error {
 			return cmd.Help()

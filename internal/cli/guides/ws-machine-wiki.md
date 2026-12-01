@@ -20,7 +20,7 @@ unless `--scope` names another scope you may write to; `import-outline` needs
 commit it yourself.
 
 `get` copies a page into your workspace so you can read it with your file tools.
-`get` records that your workspace read the page; `search`, `list` and the other
+`get` records that your conversation read the page; `search`, `list` and the other
 commands record nothing.
 
 Output is always JSON; `--json` changes nothing. Errors are one JSON line on
