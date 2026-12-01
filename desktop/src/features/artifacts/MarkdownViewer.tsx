@@ -211,6 +211,7 @@ export const MarkdownViewer = ({
       <article
         className={styles.article}
         aria-label="Document"
+        tabIndex={-1}
         onMouseUp={captureSelection}
         onKeyUp={captureSelection}
         onClick={onClick}
