@@ -143,6 +143,8 @@ func isAllowedArtifact(args []string) bool {
 
 // isAllowedWiki reports whether args, the words after "ws machine wiki", name
 // one of its commands (ADR 0088). Bare "ws machine wiki" and serve are refused.
+// import-outline is allowed too (ADR 0066, amended 2026-12-01): it reads files
+// from a path the agent gives.
 func isAllowedWiki(args []string) bool {
 	if len(args) == 0 {
 		return false

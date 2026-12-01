@@ -68,7 +68,8 @@ does it honestly not protect?
 3. **Commands.** The deny-list from 0065 (other `ws` commands than
    `ws machine result`, `ws machine progress` and `ws machine artifact`
    (allowed by [0078](0078-artifacts.md)), `ws machine wiki` (allowed by
-   [0088](0088-wiki.md)), `claude`,
+   [0088](0088-wiki.md); amended 2026-12-01: this includes
+   `import-outline`, which reads files from a path the agent gives), `claude`,
    `sudo`, force pushes outside `BRANCH`, pushes to `main` or `master`) is
    matched on the parsed command words. It catches model mistakes; it
    can't stop a determined `sh -c "$(echo … | base64 -d)"`.
