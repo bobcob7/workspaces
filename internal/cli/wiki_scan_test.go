@@ -57,4 +57,14 @@ func TestApp_WikiScan(t *testing.T) {
 		e.app.stdin = strings.NewReader(`{"version":1,"workspace":"plan","transcript":"/t.jsonl","offset":1,"citations":[{"key":"m1","refs":["@wiki:bogus"]}]}`)
 		assert.Equal(t, exitUsage, runMachine(t, e, "wiki", "scan", "record", "-", "--json"))
 	})
+	t.Run("a scan over 1 MiB is usage, even when it is valid JSON", func(t *testing.T) {
+		e, dir := newWikiAgentApp(t)
+		seedWiki(t, e, dir)
+		writeWorkspaceRecord(t, e)
+		padding := strings.Repeat("t", maxWikiScanInput)
+		e.app.stdin = strings.NewReader(`{"version":1,"workspace":"plan","transcript":"/` + padding + `","offset":1,"citations":[]}`)
+		assert.Equal(t, exitUsage, runMachine(t, e, "wiki", "scan", "record", "-", "--json"))
+		assert.Equal(t, string(codeUsage), errorCodeOf(t, e.stderr))
+		assert.Contains(t, e.stderr.String(), "is over")
+	})
 }

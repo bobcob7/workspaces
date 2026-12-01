@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -151,6 +153,68 @@ func TestApp_WikiConversations(t *testing.T) {
 		e, dir := newWikiAgentApp(t)
 		seedWiki(t, e, dir)
 		assert.Equal(t, exitUsage, runMachine(t, e, "wiki", "conversations", "--json"))
+	})
+	t.Run("more than 200 pages lists the newest 200 and warns", func(t *testing.T) {
+		e, dir := newWikiAgentApp(t)
+		seedWiki(t, e, dir)
+		for i := range maxConversationPages + 1 {
+			page := convo.PageInfo{ID: fmt.Sprintf("wp-%012x", i), Scope: "local", Path: fmt.Sprintf("p/%d", i), Title: "Page"}
+			link := convo.NewLink{Workspace: "plan", Name: "planner", Root: "boss", Action: convo.ActionRead, At: testNow().Add(time.Duration(i) * time.Second)}
+			require.NoError(t, convo.Record(t.Context(), e.app.wikiLinksDir(), page, link))
+		}
+		code, out := runWiki(t, e, "conversations", "--workspace", "plan")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		pages := wikiItems(t, out, "pages")
+		require.Len(t, pages, maxConversationPages)
+		newest := jsonObject(t, jsonObject(t, pages[0])["page"])
+		assert.Equal(t, "@wiki:local/p/200", newest["ref"])
+		assert.Contains(t, out["warnings"], "only the newest 200 pages are listed")
+	})
+}
+
+// runnerWikiEnv is a ws runner environment that spawns from plan, with the
+// local wiki page runbooks/deploy. It returns the page's id.
+func runnerWikiEnv(t *testing.T) (*runnerEnv, string) {
+	t.Helper()
+	e := newRunnerEnv(t, runnerToml)
+	dir := t.TempDir()
+	tree := []workspace.Workspace{
+		{ID: "boss", Path: filepath.Join(dir, "boss")},
+		{ID: "plan", Name: "planner", Path: dir, Parent: "boss"},
+	}
+	e.store.ListFunc = func() ([]workspace.Workspace, error) { return tree, nil }
+	e.app.getwd = func() (string, error) { return dir, nil }
+	seedWiki(t, e.mockedApp, dir)
+	h := hub.New(hub.Config{WikiDir: e.app.paths.Wiki, Now: testNow}, hub.Caller{Person: true})
+	b, err := h.Backend(t.Context(), wiki.Scope{Kind: wiki.KindLocal})
+	require.NoError(t, err)
+	page, err := b.Get(t.Context(), wiki.PageRef{Path: "runbooks/deploy"})
+	require.NoError(t, err)
+	return e, page.ID
+}
+
+func TestApp_WikiSpawnRunner(t *testing.T) {
+	t.Run("a ws child's prompt gets the wiki hint and its page is recorded as cited", func(t *testing.T) {
+		e, id := runnerWikiEnv(t)
+		code := e.app.execute(t.Context(), e.app.newRootCmd(), []string{"machine", "spawn", "--runner", "ws", "--name", "Fix Login", "--", "fix it @wiki:local/runbooks/deploy"})
+		require.Equal(t, exitOK, code, e.stderr.String())
+		run := readRun(t, e, "fix-login-d8efb24f")
+		assert.Contains(t, run.Prompt, wikiPromptHint("@wiki:local/runbooks/deploy"))
+		links, warnings, err := convo.ForPage(e.app.wikiLinksDir(), id)
+		require.NoError(t, err)
+		assert.Empty(t, warnings)
+		require.Len(t, links, 1)
+		assert.Equal(t, "fix-login-d8efb24f", links[0].Workspace)
+		assert.Equal(t, convo.ActionCited, links[0].Action)
+	})
+	t.Run("an unknown reference is wiki_unknown, and no child is created", func(t *testing.T) {
+		e, _ := runnerWikiEnv(t)
+		code := e.app.execute(t.Context(), e.app.newRootCmd(), []string{"machine", "spawn", "--runner", "ws", "--name", "Fix Login", "--", "fix it @wiki:local/nope"})
+		assert.NotEqual(t, exitOK, code)
+		assert.Equal(t, string(codeWikiUnknown), errorCodeOf(t, e.stderr))
+		assert.Empty(t, e.store.CreateCalls())
+		assert.Empty(t, e.daemon.PreflightCalls())
+		assert.NoDirExists(t, filepath.Join(e.app.paths.State, "fix-login-d8efb24f"))
 	})
 }
 
