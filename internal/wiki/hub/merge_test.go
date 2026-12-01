@@ -67,7 +67,6 @@ func TestMergeRuns(t *testing.T) {
 		assert.Equal(t, []string{"alpha", "zeta"}, hitPaths(mergeRuns(results, "title", 10).Hits))
 	})
 	t.Run("the updated sort orders the newest page first, not the best score", func(t *testing.T) {
-		t.Parallel()
 		results := []*search.Result{
 			{Hits: []search.Hit{hitAt("a", 5, olderTime), hitAt("b", 1, newerTime)}},
 		}
@@ -85,9 +84,7 @@ func TestMergeRuns(t *testing.T) {
 }
 
 func TestNormalizeLimit(t *testing.T) {
-	t.Parallel()
 	t.Run("zero is 20, a limit above 200 is capped at 200, others are kept", func(t *testing.T) {
-		t.Parallel()
 		assert.Equal(t, 20, normalizeLimit(0))
 		assert.Equal(t, 5, normalizeLimit(5))
 		assert.Equal(t, 200, normalizeLimit(500))
@@ -157,7 +154,6 @@ func TestHub_Search(t *testing.T) {
 		assert.Equal(t, localScope, statuses[0].Scope)
 	})
 	t.Run("a remote environment reports a named project scope as offline", func(t *testing.T) {
-		t.Parallel()
 		h := New(Config{WikiDir: newFixture(t).wikiDir}, Caller{Remote: true, Project: "infra"})
 		result, statuses, err := h.Search(t.Context(), "deploy", []wiki.Scope{projectScope("infra")}, search.Options{})
 		require.NoError(t, err)
