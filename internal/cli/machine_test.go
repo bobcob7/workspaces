@@ -1303,4 +1303,38 @@ func TestApp_runMachineSpawn_project(t *testing.T) {
 		require.Len(t, e.app.warned, 1)
 		assert.Contains(t, e.app.warned[0], "couldn't inherit the project for x")
 	})
+	t.Run("a ws child inherits its caller's project after its runner starts", func(t *testing.T) {
+		e := newRunnerEnv(t, runnerToml)
+		require.NoError(t, os.MkdirAll(filepath.Join(e.app.paths.State, "plan"), 0o700))
+		require.NoError(t, e.app.setProjectTag("plan", "infra"))
+		code := e.app.execute(t.Context(), e.app.newRootCmd(), []string{"machine", "spawn", "--runner", "ws", "--name", "Fix Login", "--", "fix it"})
+		require.Equal(t, exitOK, code, e.stderr.String())
+		tag, ok := testTagOf(t, e.app.paths.State, "fix-login-d8efb24f")
+		require.True(t, ok)
+		assert.Equal(t, "infra", tag.Project)
+		assert.Equal(t, "inherited", tag.Source)
+		assert.Equal(t, "plan", tag.From)
+		assert.Empty(t, e.app.warned)
+	})
+	t.Run("a remote child inherits nothing, and no tag is written under its name", func(t *testing.T) {
+		e := roleSpawnEnv(t)
+		e.app.global.json = true
+		require.NoError(t, os.MkdirAll(filepath.Join(e.app.paths.State, "plan"), 0o700))
+		require.NoError(t, e.app.setProjectTag("plan", "infra"))
+		addEnvironmentForScope(t, e.app, linuxRef.Name)
+		writeCallerScope(t, e.app.paths.State, linuxRef)
+		host := serveScopeHost(t, e.app, scopeOK(t, map[string]any{
+			"id": "x", "session": "e8cdf5d8", "path": "/cfg/workspaces/x", "parent": "plan", "repos": []any{},
+			"warnings": []string{}, "runner": "claude", "model": nil, "ws_runner": nil, "scope": []string{"local", "linux"},
+		}))
+		opts := spawnOptions("fix it")
+		opts.target = linuxRef.Name
+		require.NoError(t, e.app.runMachineSpawn(t.Context(), opts))
+		require.Len(t, host.Calls(), 1)
+		assert.Equal(t, "spawn", host.Calls()[0].op)
+		assert.Empty(t, e.store.CreateCalls())
+		_, ok := testTagOf(t, e.app.paths.State, "x")
+		assert.False(t, ok)
+		assert.Empty(t, e.app.warned)
+	})
 }

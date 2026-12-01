@@ -1496,6 +1496,28 @@ func TestApp_runClaude_project(t *testing.T) {
 		assert.Equal(t, codeWikiInvalid, asCLIError(err).code)
 		assert.Empty(t, e.store.CreateCalls())
 	})
+	wsProject := func(t *testing.T, project ...string) *runnerEnv {
+		t.Helper()
+		e := newRunnerEnv(t, runnerToml)
+		require.NoError(t, os.MkdirAll(filepath.Join(e.app.paths.State, "fix-login-d8efb24f"), 0o700))
+		argv := append([]string{"claude", "--json", "--runner", "ws", "--name", "Fix Login"}, project...)
+		code := e.app.execute(t.Context(), e.app.newRootCmd(), append(argv, "--", "fix it"))
+		require.Equal(t, exitOK, code, e.stderr.String())
+		return e
+	}
+	t.Run("--runner ws with --project sets the ws child's project", func(t *testing.T) {
+		e := wsProject(t, "--project", "infra")
+		tag, ok := testTagOf(t, e.app.paths.State, "fix-login-d8efb24f")
+		require.True(t, ok)
+		assert.Equal(t, "infra", tag.Project)
+		assert.Equal(t, "set", tag.Source)
+	})
+	t.Run("--runner ws with --project \"\" clears the ws child's project", func(t *testing.T) {
+		e := wsProject(t, "--project", "")
+		tag, ok := testTagOf(t, e.app.paths.State, "fix-login-d8efb24f")
+		require.True(t, ok)
+		assert.Equal(t, "cleared", tag.Source)
+	})
 }
 
 func TestChangedString(t *testing.T) {
