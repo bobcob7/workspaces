@@ -1261,3 +1261,46 @@ func TestRunnerModelArgs(t *testing.T) {
 		}
 	})
 }
+
+func TestApp_runMachineSpawn_project(t *testing.T) {
+	caller := workspace.Workspace{ID: "fix-login-d8efb24f"}
+	spawn := func(t *testing.T, tagCaller func(*claudeEnv)) *claudeEnv {
+		t.Helper()
+		e := newClaudeEnv(t)
+		e.app.paths = config.NewPaths(t.TempDir())
+		e.app.global.json = true
+		e.store.ContainingFunc = func(string) (workspace.Workspace, error) { return caller, nil }
+		require.NoError(t, os.MkdirAll(filepath.Join(e.app.paths.State, caller.ID), 0o700))
+		tagCaller(e)
+		require.NoError(t, os.MkdirAll(filepath.Join(e.app.paths.State, "x"), 0o700))
+		require.NoError(t, e.app.runMachineSpawn(t.Context(), spawnOptions("fix it")))
+		return e
+	}
+	t.Run("the child inherits its caller's project, from the caller", func(t *testing.T) {
+		e := spawn(t, func(e *claudeEnv) {
+			require.NoError(t, e.app.setProjectTag(caller.ID, "infra"))
+		})
+		tag, ok := testTagOf(t, e.app.paths.State, "x")
+		require.True(t, ok)
+		assert.Equal(t, "infra", tag.Project)
+		assert.Equal(t, "inherited", tag.Source)
+		assert.Equal(t, caller.ID, tag.From)
+		assert.Empty(t, e.app.warned)
+	})
+	t.Run("a caller with no project gives the child none", func(t *testing.T) {
+		e := spawn(t, func(*claudeEnv) {})
+		_, ok := testTagOf(t, e.app.paths.State, "x")
+		assert.False(t, ok)
+	})
+	t.Run("a failed inherit write is a warning, and the spawn succeeds", func(t *testing.T) {
+		e := newClaudeEnv(t)
+		e.app.paths = config.NewPaths(t.TempDir())
+		e.app.global.json = true
+		e.store.ContainingFunc = func(string) (workspace.Workspace, error) { return caller, nil }
+		require.NoError(t, os.MkdirAll(filepath.Join(e.app.paths.State, caller.ID), 0o700))
+		require.NoError(t, e.app.setProjectTag(caller.ID, "infra"))
+		require.NoError(t, e.app.runMachineSpawn(t.Context(), spawnOptions("fix it")))
+		require.Len(t, e.app.warned, 1)
+		assert.Contains(t, e.app.warned[0], "couldn't inherit the project for x")
+	})
+}

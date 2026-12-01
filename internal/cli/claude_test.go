@@ -1450,3 +1450,89 @@ func TestApp_runClaude_remoteParentInWorkspace(t *testing.T) {
 		assert.Len(t, e.caller.CallEnvironmentCalls(), 1)
 	})
 }
+
+// runProject runs ws claude for a prompt, with --project as project.
+func (e *claudeEnv) runProject(t *testing.T, project *string) error {
+	t.Helper()
+	return e.app.runClaude(t.Context(), &claudeOptions{specs: []string{"buff-bear"}, claudeArgs: []string{"fix it"}, project: project})
+}
+
+func TestApp_runClaude_project(t *testing.T) {
+	t.Run("--project sets the new workspace's project", func(t *testing.T) {
+		e := newClaudeEnv(t)
+		e.app.paths = config.NewPaths(t.TempDir())
+		require.NoError(t, os.MkdirAll(filepath.Join(e.app.paths.State, "x"), 0o700))
+		name := "infra"
+		require.NoError(t, e.runProject(t, &name))
+		tag, ok := testTagOf(t, e.app.paths.State, "x")
+		require.True(t, ok)
+		assert.Equal(t, "infra", tag.Project)
+		assert.Equal(t, "set", tag.Source)
+	})
+	t.Run("--project with an empty name clears the project", func(t *testing.T) {
+		e := newClaudeEnv(t)
+		e.app.paths = config.NewPaths(t.TempDir())
+		require.NoError(t, os.MkdirAll(filepath.Join(e.app.paths.State, "x"), 0o700))
+		empty := ""
+		require.NoError(t, e.runProject(t, &empty))
+		tag, ok := testTagOf(t, e.app.paths.State, "x")
+		require.True(t, ok)
+		assert.Equal(t, "cleared", tag.Source)
+	})
+	t.Run("without --project, writes no tag", func(t *testing.T) {
+		e := newClaudeEnv(t)
+		e.app.paths = config.NewPaths(t.TempDir())
+		require.NoError(t, os.MkdirAll(filepath.Join(e.app.paths.State, "x"), 0o700))
+		require.NoError(t, e.run(t, "fix it"))
+		_, ok := testTagOf(t, e.app.paths.State, "x")
+		assert.False(t, ok)
+	})
+	t.Run("a bad name is refused before the workspace is created", func(t *testing.T) {
+		e := newClaudeEnv(t)
+		e.app.paths = config.NewPaths(t.TempDir())
+		name := "Bad Name"
+		err := e.runProject(t, &name)
+		require.Error(t, err)
+		assert.Equal(t, codeWikiInvalid, asCLIError(err).code)
+		assert.Empty(t, e.store.CreateCalls())
+	})
+}
+
+func TestChangedString(t *testing.T) {
+	t.Run("is nil when the flag was not given", func(t *testing.T) {
+		cmd := &cobra.Command{}
+		cmd.Flags().String("project", "", "")
+		assert.Nil(t, changedString(cmd, "project", ""))
+	})
+	t.Run("is the value when the flag was given, even an empty one", func(t *testing.T) {
+		cmd := &cobra.Command{}
+		cmd.Flags().String("project", "", "")
+		require.NoError(t, cmd.Flags().Parse([]string{"--project", ""}))
+		got := changedString(cmd, "project", "")
+		require.NotNil(t, got)
+		assert.Equal(t, "", *got)
+	})
+}
+
+func TestChainStarted(t *testing.T) {
+	t.Run("a nil first is skipped, and second runs alone", func(t *testing.T) {
+		var calls []string
+		chainStarted(nil, func(*workspace.Workspace, string) { calls = append(calls, "second") })(&workspace.Workspace{}, "s")
+		assert.Equal(t, []string{"second"}, calls)
+	})
+	t.Run("first runs, then second, with the same workspace and session", func(t *testing.T) {
+		var calls []string
+		var seen []string
+		first := func(ws *workspace.Workspace, session string) {
+			calls = append(calls, "first")
+			seen = append(seen, ws.ID, session)
+		}
+		second := func(ws *workspace.Workspace, session string) {
+			calls = append(calls, "second")
+			seen = append(seen, ws.ID, session)
+		}
+		chainStarted(first, second)(&workspace.Workspace{ID: "x"}, "s")
+		assert.Equal(t, []string{"first", "second"}, calls)
+		assert.Equal(t, []string{"x", "s", "x", "s"}, seen)
+	})
+}

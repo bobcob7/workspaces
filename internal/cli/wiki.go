@@ -49,6 +49,7 @@ func (a *App) newWikiCmd() *cobra.Command {
 		a.newWikiLinksCmd(),
 		a.newWikiGraphCmd(),
 		a.newWikiCheckCmd(),
+		a.newWikiProjectCmd(),
 	)
 	return cmd
 }

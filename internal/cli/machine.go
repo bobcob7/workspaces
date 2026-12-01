@@ -286,6 +286,7 @@ func (a *App) runMachineSpawn(ctx context.Context, opts *machineSpawnOptions) er
 		}
 		opts.started = a.recordRole(&ro, vars)
 	}
+	opts.started = chainStarted(opts.started, a.inheritedProjectHook(caller))
 	return a.runClaude(ctx, &opts.claudeOptions)
 }
 
@@ -348,6 +349,7 @@ func (a *App) runMachineSpawnRunner(ctx context.Context, opts *machineSpawnOptio
 		return err
 	}
 	a.writeChildScope(started.Workspace.ID, *opts.scope)
+	a.inheritProject(started.Workspace.ID, caller)
 	a.recordStartCited(ctx, &started.Workspace, artifact.FindCitations(prompt))
 	result := func(r claudeResult) any { return runnerSpawnJSON(opts.role, &started, &r) }
 	return a.printClaudeResult(&started.Workspace, started.Session, result)
