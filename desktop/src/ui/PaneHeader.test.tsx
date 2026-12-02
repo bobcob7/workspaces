@@ -99,6 +99,82 @@ describe("PaneHeader", () => {
     expect(onRemove).toHaveBeenCalledTimes(1);
   });
 
+  it("lists collapsed actions in ⋯ in front of the overflow items, with the divider before destructive ones", async () => {
+    stubMatchMedia([PHONE_QUERY]);
+    const user = userEvent.setup();
+    render(
+      <PaneHeader
+        title="fix-login"
+        actions={sixActions()}
+        overflow={[{ divider: true }, { label: "Remove…", onSelect: vi.fn(), danger: true }]}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    const menu = await screen.findByRole("menu");
+    const rows = Array.from(menu.querySelectorAll('[role="menuitem"], hr')).map((row) =>
+      row.tagName === "HR" ? "divider" : row.textContent,
+    );
+    expect(rows).toEqual(["Stop", "Restart", "Fetch", "Copy path", "Rename…", "divider", "Remove…"]);
+  });
+
+  it("renders an action with items as a menu button that opens its items", async () => {
+    stubMatchMedia([WIDE_QUERY]);
+    const user = userEvent.setup();
+    const onOpen = vi.fn();
+    const open: PaneAction = {
+      id: "open",
+      label: "Open",
+      onSelect: vi.fn(),
+      items: [
+        { label: "Open in Editor", onSelect: onOpen },
+        { label: "Open folder", onSelect: vi.fn() },
+      ],
+    };
+    render(<PaneHeader title="fix-login" actions={[action("attach", "Attach"), open]} />);
+
+    const trigger = screen.getByRole("button", { name: "Open" });
+    expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+    await user.click(trigger);
+    await user.click(await screen.findByRole("menuitem", { name: "Open in Editor" }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("lists an action's own items in ⋯ when it collapses, not the action itself", async () => {
+    stubMatchMedia([PHONE_QUERY]);
+    const user = userEvent.setup();
+    const open: PaneAction = {
+      id: "open",
+      label: "Open",
+      onSelect: vi.fn(),
+      items: [
+        { label: "Open in Editor", onSelect: vi.fn() },
+        { label: "Open folder", onSelect: vi.fn() },
+      ],
+    };
+    render(<PaneHeader title="fix-login" actions={[action("attach", "Attach"), open]} />);
+
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByRole("menuitem", { name: "Open in Editor" })).toBeInTheDocument();
+    expect(within(menu).getByRole("menuitem", { name: "Open folder" })).toBeInTheDocument();
+    expect(within(menu).queryByRole("menuitem", { name: "Open" })).not.toBeInTheDocument();
+  });
+
+  it("shows a busy action as loading and keeps its label", () => {
+    stubMatchMedia([WIDE_QUERY]);
+    render(<PaneHeader title="fix-login" actions={[{ ...action("save", "Save"), busy: true }]} />);
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    expect(within(save).getByRole("progressbar")).toBeInTheDocument();
+  });
+
+  it("colours a danger action with the error colour", () => {
+    stubMatchMedia([WIDE_QUERY]);
+    render(<PaneHeader title="fix-login" actions={[action("attach", "Attach"), { ...action("delete", "Delete"), danger: true }]} />);
+    expect(screen.getByRole("button", { name: "Delete" })).toHaveClass("MuiButton-colorError");
+    expect(screen.getByRole("button", { name: "Attach" })).not.toHaveClass("MuiButton-colorError");
+  });
+
   it("Back dispatches narrowBack to the store when no onBack is given", async () => {
     stubMatchMedia([PHONE_QUERY]);
     const user = userEvent.setup();
