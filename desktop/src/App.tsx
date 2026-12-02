@@ -1,6 +1,5 @@
-import { Alert, Button, Snackbar, SvgIcon } from "@mui/material";
+import { Alert, Button, SvgIcon } from "@mui/material";
 import { useEffect, type JSX } from "react";
-import { api } from "./api";
 import { AgentsActions } from "./features/agents/AgentsActions";
 import { EntryPane } from "./features/agents/EntryPane";
 import { fetchEntries } from "./features/agents/agentsSlice";
@@ -41,7 +40,8 @@ import { WikiPane } from "./features/wiki/WikiPane";
 import { closeTerminal } from "./features/terminals/terminalsSlice";
 import { followTray } from "./features/ui/tray";
 import { SidebarToggle } from "./features/ui/SidebarToggle";
-import { narrowBack, noticeDismissed, sectionChosen, selected, type NoticeAction, type Section } from "./features/ui/uiSlice";
+import { narrowBack, selected, type Section } from "./features/ui/uiSlice";
+import { ToastHost } from "./ui/ToastHost";
 import { useAppDispatch, useAppSelector } from "./store";
 import styles from "./App.module.css";
 
@@ -168,30 +168,10 @@ const Warnings = ({ section }: { readonly section: Section }): JSX.Element | nul
   );
 };
 
-/** A notice's button, which opens its link or selects its agent. */
-const NoticeButton = ({ action }: { readonly action: NoticeAction }): JSX.Element => {
-  const dispatch = useAppDispatch();
-  const run = (): void => {
-    dispatch(noticeDismissed());
-    if ("href" in action) {
-      void api.openExternal(action.href).catch(() => undefined);
-      return;
-    }
-    dispatch(sectionChosen("agents"));
-    dispatch(selected(action.agent));
-  };
-  return (
-    <Button color="inherit" size="small" onClick={run}>
-      {action.label}
-    </Button>
-  );
-};
-
 export const App = (): JSX.Element => {
   const dispatch = useAppDispatch();
   const section = useAppSelector((s) => s.ui.section);
   const attention = useAppSelector((s) => s.agents.entries.filter(needsAttention).length);
-  const notice = useAppSelector((s) => s.ui.notice);
   const narrowPane = useAppSelector((s) => s.ui.narrowPane);
   const sidebarCollapsed = useAppSelector((s) => s.ui.sidebarCollapsed);
   const view = sectionViews[section] ?? agentsView;
@@ -248,21 +228,7 @@ export const App = (): JSX.Element => {
       <StartReviewDialog />
       <CommentDialog />
       <FixDialog />
-      <Snackbar
-        open={notice !== null}
-        autoHideDuration={notice?.severity === "error" ? 8000 : 4000}
-        onClose={() => dispatch(noticeDismissed())}
-        anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
-      >
-        <Alert
-          severity={notice?.severity ?? "info"}
-          onClose={() => dispatch(noticeDismissed())}
-          variant="filled"
-          action={notice?.action !== undefined ? <NoticeButton action={notice.action} /> : undefined}
-        >
-          {notice?.message}
-        </Alert>
-      </Snackbar>
+      <ToastHost />
     </div>
   );
 };
