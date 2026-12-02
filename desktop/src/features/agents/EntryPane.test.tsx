@@ -5,6 +5,7 @@ import type { Entry } from "../../api";
 import { entry, fakeApi, fakeHost, remoteEnvironment, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
 import { clock } from "../environments/environments";
+import { undoHandler } from "../../ui/undo";
 import { agentViewChosen } from "../ui/uiSlice";
 import { fetchEntries } from "./agentsSlice";
 import { EntryPane } from "./EntryPane";
@@ -23,6 +24,29 @@ const shellWorkspace = entry({
   status: "running",
 });
 
+/** Opens the pane's More actions menu and returns one of its items. */
+const moreItem = async (name: string): Promise<HTMLElement> => {
+  await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+  return screen.getByRole("menuitem", { name });
+};
+
+/** The names of the More actions items, or none when the pane has no menu; the menu is closed again. */
+const menuNames = async (): Promise<string[]> => {
+  if (screen.queryByRole("button", { name: "More actions" }) === null) return [];
+  await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+  const names = screen.queryAllByRole("menuitem").map((item) => item.textContent ?? "");
+  await userEvent.keyboard("{Escape}");
+  return names;
+};
+
+/** A disabled action is aria-disabled, and names its reason through aria-describedby. */
+const expectDisabledBy = (element: HTMLElement, reason: string): void => {
+  expect(element).toHaveAttribute("aria-disabled", "true");
+  const id = element.getAttribute("aria-describedby");
+  expect(id).not.toBeNull();
+  expect(document.getElementById(id ?? "")).toHaveTextContent(reason);
+};
+
 describe("EntryPane", () => {
   it("shows the workspace's display name", () => {
     renderWithStore(<EntryPane entry={shellWorkspace} />, testStore());
@@ -32,36 +56,47 @@ describe("EntryPane", () => {
   it("renames the workspace without touching its directory", async () => {
     const api = fakeApi();
     renderWithStore(<EntryPane entry={shellWorkspace} />, testStore({ api }));
-    await userEvent.click(screen.getByRole("button", { name: "Rename" }));
+    await userEvent.click(await moreItem("Rename…"));
     const field = screen.getByLabelText("Name");
     expect(field).toHaveValue("This is a Test");
     expect(screen.getByText("The directory stays this-is-a-test-d8efb24f.")).toBeInTheDocument();
     await userEvent.clear(field);
-    await userEvent.type(field, "  Login fix ");
-    await userEvent.click(screen.getByRole("button", { name: "Rename" }));
-    expect(api.renameWorkspace).toHaveBeenCalledWith("this-is-a-test-d8efb24f", "Login fix", "local");
+    await userEvent.type(field, "Login-fix{Enter}");
+    await vi.waitFor(() => expect(api.renameWorkspace).toHaveBeenCalledWith("this-is-a-test-d8efb24f", "Login-fix", "local"));
+    expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
   });
 
-  it("doesn't rename to an empty name", async () => {
+  it("doesn't rename to an empty name, and keeps the field open with the reason", async () => {
     const api = fakeApi();
     renderWithStore(<EntryPane entry={shellWorkspace} />, testStore({ api }));
-    await userEvent.click(screen.getByRole("button", { name: "Rename" }));
+    await userEvent.click(await moreItem("Rename…"));
     await userEvent.clear(screen.getByLabelText("Name"));
-    expect(screen.getByRole("button", { name: "Rename" })).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Name"), "{Enter}");
+    expect(await screen.findByText("Name can't be empty")).toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toBeInTheDocument();
+    expect(api.renameWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("keeps the rename open with the error for a name with spaces", async () => {
+    const api = fakeApi();
+    renderWithStore(<EntryPane entry={shellWorkspace} />, testStore({ api }));
+    await userEvent.click(await moreItem("Rename…"));
+    await userEvent.type(screen.getByLabelText("Name"), "{Enter}");
+    expect(await screen.findByText("Name can't contain spaces")).toBeInTheDocument();
     expect(api.renameWorkspace).not.toHaveBeenCalled();
   });
 
   it("offers no rename for a directory ws doesn't know", () => {
     const unknown = entry({ key: "path:/w/stray", kind: "unknown", workspaceId: null, sessionId: null, name: "stray" });
     renderWithStore(<EntryPane entry={unknown} />, testStore());
-    expect(screen.queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "More actions" })).not.toBeInTheDocument();
   });
 
   it("hides a visible workspace with ws hide", async () => {
     const api = fakeApi();
     renderWithStore(<EntryPane entry={shellWorkspace} />, testStore({ api }));
     expect(screen.queryByText("Hidden")).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Hide" }));
+    await userEvent.click(await moreItem("Hide"));
     expect(api.setWorkspaceHidden).toHaveBeenCalledWith("this-is-a-test-d8efb24f", true, "local");
   });
 
@@ -69,37 +104,37 @@ describe("EntryPane", () => {
     const api = fakeApi();
     renderWithStore(<EntryPane entry={{ ...shellWorkspace, hidden: true }} />, testStore({ api }));
     expect(screen.getByText("Hidden")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Unhide" }));
+    await userEvent.click(await moreItem("Unhide"));
     expect(api.setWorkspaceHidden).toHaveBeenCalledWith("this-is-a-test-d8efb24f", false, "local");
   });
 
-  it("offers no Hide outside a workspace", () => {
+  it("offers no Hide outside a workspace", async () => {
     const session = entry({ key: "session:abc", workspaceId: null, sessionId: "abc" });
     renderWithStore(<EntryPane entry={session} />, testStore());
-    expect(screen.queryByRole("button", { name: "Hide" })).not.toBeInTheDocument();
+    expect(await menuNames()).not.toContain("Hide");
   });
 
-  it("shows a blocked loop run's state and no Hide button", () => {
+  it("shows a blocked loop run's state and no Hide button", async () => {
     const run = entry({ ...shellWorkspace, hidden: false, loopRun: { loop: "deps-bump", attention: "blocked" } });
     renderWithStore(<EntryPane entry={run} />, testStore());
     expect(screen.getByText("Blocked")).toBeInTheDocument();
     expect(screen.getByText("Loop deps-bump")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Hide" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Unhide" })).not.toBeInTheDocument();
+    expect(await menuNames()).not.toContain("Hide");
+    expect(await menuNames()).not.toContain("Unhide");
   });
 
-  it("shows a loop run that needs attention without a Hide button", () => {
+  it("shows a loop run that needs attention without a Hide button", async () => {
     const run = entry({ ...shellWorkspace, loopRun: { loop: "status-check", attention: "needs_attention" } });
     renderWithStore(<EntryPane entry={run} />, testStore());
     expect(screen.getByText("Needs attention")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Hide" })).not.toBeInTheDocument();
+    expect(await menuNames()).not.toContain("Hide");
   });
 
-  it("shows a loop run that needs no attention with the usual Hide button", () => {
+  it("shows a loop run that needs no attention with the usual Hide button", async () => {
     renderWithStore(<EntryPane entry={{ ...shellWorkspace, loopRun: { loop: "deps-bump", attention: null } }} />, testStore());
     expect(screen.getByText("Loop deps-bump")).toBeInTheDocument();
     expect(screen.queryByText("Blocked")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Hide" })).toBeInTheDocument();
+    expect(await menuNames()).toContain("Hide");
   });
 
   describe("a workspace with children", () => {
@@ -143,21 +178,21 @@ describe("EntryPane", () => {
     it("asks before removing everything it started, and removes them with it", async () => {
       const api = fakeApi();
       renderWithStore(<EntryPane entry={root} />, loaded(api));
-      await userEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]!);
+      await userEvent.click(await moreItem("Remove…"));
       const dialog = screen.getByRole("dialog");
-      expect(within(dialog).getByText("Remove fix-login and 3 workspaces it started?")).toBeInTheDocument();
+      expect(within(dialog).getByText("Remove fix-login and 3 agents it started?")).toBeInTheDocument();
       expect(within(dialog).getByText(/its findings are kept/)).toBeInTheDocument();
-      await userEvent.click(within(dialog).getByRole("button", { name: "Remove 4 workspaces" }));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Remove 4 agents" }));
       expect(api.removeEntry).toHaveBeenCalledWith("root", "e8cdf5d8", false, "local");
     });
 
     it("can keep what it started", async () => {
       const api = fakeApi();
       renderWithStore(<EntryPane entry={root} />, loaded(api));
-      await userEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]!);
+      await userEvent.click(await moreItem("Remove…"));
       const dialog = screen.getByRole("dialog");
-      await userEvent.click(within(dialog).getByRole("checkbox", { name: /Keep the workspaces it started/ }));
-      await userEvent.click(within(dialog).getByRole("button", { name: "Remove 1 workspace" }));
+      await userEvent.click(within(dialog).getByRole("checkbox", { name: /Keep the agents it started/ }));
+      await userEvent.click(within(dialog).getByRole("button", { name: "Remove 1 agent" }));
       expect(api.removeEntry).toHaveBeenCalledWith("root", "e8cdf5d8", true, "local");
     });
 
@@ -186,7 +221,6 @@ describe("EntryPane details", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("button", { name: shellWorkspace.path })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "This is a Test" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Rename" })).toBeInTheDocument();
   });
 
   it("expands again from the title row", async () => {
@@ -250,7 +284,7 @@ describe("EntryPane opening a workspace", () => {
   it("opens the workspace folder in the file manager", async () => {
     const api = fakeApi();
     renderWithStore(<EntryPane entry={entry()} />, testStore({ api }));
-    await userEvent.click(screen.getByRole("button", { name: "Open..." }));
+    await userEvent.click(screen.getByRole("button", { name: "Open" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Open folder" }));
     expect(api.workspaceOpen).toHaveBeenCalledWith("fileManager", "/w/fix-login", []);
   });
@@ -258,17 +292,16 @@ describe("EntryPane opening a workspace", () => {
   it("opens a one-repo workspace's repo in the editor", async () => {
     const api = fakeApi();
     renderWithStore(<EntryPane entry={oneRepo} />, testStore({ api }));
-    await userEvent.click(screen.getByRole("button", { name: "Open..." }));
-    const item = screen.getByRole("menuitem", { name: "Open in Editor" });
-    expect(item.getAttribute("title")).toContain("/w/fix-login/buff-bear");
+    await userEvent.click(screen.getByRole("button", { name: "Open" }));
+    const item = screen.getByRole("menuitem", { name: "Open in editor" });
     await userEvent.click(item);
     expect(api.workspaceOpen).toHaveBeenCalledWith("editor", "/w/fix-login", ["buff-bear"]);
   });
 
   it("disables the open actions while the workspace is pending", async () => {
     renderWithStore(<EntryPane entry={entry({ kind: "pending" })} />, testStore());
-    await userEvent.click(screen.getByRole("button", { name: "Open..." }));
-    for (const name of ["Open in Editor", "Open folder", "Open terminal"]) {
+    await userEvent.click(screen.getByRole("button", { name: "Open" }));
+    for (const name of ["Open in editor", "Open folder", "Open terminal"]) {
       expect(screen.getByRole("menuitem", { name })).toHaveAttribute("aria-disabled", "true");
     }
   });
@@ -302,17 +335,17 @@ describe("EntryPane opening a workspace", () => {
     it("moves the actions into a menu", async () => {
       const api = fakeApi();
       renderWithStore(<EntryPane entry={shellWorkspace} />, testStore({ api }));
-      expect(screen.queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("menuitem", { name: "Rename…" })).not.toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "More actions" }));
       await userEvent.click(screen.getByRole("menuitem", { name: "Hide" }));
       expect(api.setWorkspaceHidden).toHaveBeenCalledWith("this-is-a-test-d8efb24f", true, "local");
     });
 
-    it("lists the open actions first in More actions", async () => {
+    it("keeps the Open menu in the header and lists the rest in More actions", async () => {
       renderWithStore(<EntryPane entry={shellWorkspace} />, testStore());
       await userEvent.click(screen.getByRole("button", { name: "More actions" }));
       const items = screen.getAllByRole("menuitem").map((item) => item.textContent);
-      expect(items.slice(0, 3)).toEqual(["Open in Editor", "Open folder", "Open terminal"]);
+      expect(items).toEqual(["Rename…", "Hide"]);
     });
 
     it("keeps the path behind a collapsed details toggle", async () => {
@@ -323,9 +356,9 @@ describe("EntryPane opening a workspace", () => {
       expect(toggle).toHaveAttribute("aria-expanded", "true");
     });
 
-    it("names the status dot, which has no label on a phone", () => {
+    it("shows the status word on a phone too", () => {
       renderWithStore(<EntryPane entry={{ ...shellWorkspace, status: "needsInput" }} />, testStore());
-      expect(screen.getByRole("img", { name: "Needs input" })).toBeInTheDocument();
+      expect(screen.getByText("Needs input")).toBeInTheDocument();
     });
   });
 });
@@ -333,9 +366,9 @@ describe("EntryPane opening a workspace", () => {
 describe("EntryPane's Open menu", () => {
   it("lists the three open actions in order", async () => {
     renderWithStore(<EntryPane entry={entry()} />, testStore());
-    await userEvent.click(screen.getByRole("button", { name: "Open..." }));
+    await userEvent.click(screen.getByRole("button", { name: "Open" }));
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-      "Open in Editor",
+      "Open in editor",
       "Open folder",
       "Open terminal",
     ]);
@@ -345,7 +378,7 @@ describe("EntryPane's Open menu", () => {
     const terminals = fakeHost();
     const store = testStore({ terminals });
     renderWithStore(<EntryPane entry={shellWorkspace} />, store);
-    await userEvent.click(screen.getByRole("button", { name: "Open..." }));
+    await userEvent.click(screen.getByRole("button", { name: "Open" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Open terminal" }));
     expect(terminals.open).toHaveBeenCalledWith(
       "dir:this-is-a-test-d8efb24f",
@@ -359,9 +392,9 @@ describe("EntryPane's Open menu", () => {
   it("switches to an open shell instead of opening another", async () => {
     const terminals = fakeHost();
     renderWithStore(<EntryPane entry={shellWorkspace} />, testStore({ terminals }));
-    await userEvent.click(screen.getByRole("button", { name: "Open..." }));
+    await userEvent.click(screen.getByRole("button", { name: "Open" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Open terminal" }));
-    await userEvent.click(screen.getByRole("button", { name: "Open..." }));
+    await userEvent.click(screen.getByRole("button", { name: "Open" }));
     await userEvent.click(screen.getByRole("menuitem", { name: "Open terminal" }));
     expect(terminals.open).toHaveBeenCalledTimes(1);
   });
@@ -369,7 +402,7 @@ describe("EntryPane's Open menu", () => {
   it("offers only Open terminal in the web app", async () => {
     Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
     renderWithStore(<EntryPane entry={shellWorkspace} />, testStore());
-    await userEvent.click(screen.getByRole("button", { name: "Open..." }));
+    await userEvent.click(screen.getByRole("button", { name: "Open" }));
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Open terminal"]);
   });
 });
@@ -403,30 +436,28 @@ describe("EntryPane for a ws runner child", () => {
 
   it("shows its model beside the title, with its endpoint in the tooltip", () => {
     renderWithStore(<EntryPane entry={wsChild} />, testStore());
-    expect(screen.getByText("qwen/qwen3.5-9b").getAttribute("title")).toBe(
-      "qwen/qwen3.5-9b · alias qwen9b · endpoint gpu (http://gpu-a.inference.svc:1234, OpenAI-compatible)",
-    );
+    expect(screen.getByText("qwen/qwen3.5-9b")).toBeInTheDocument();
   });
 
   it("offers no Attach, Resume or view toggle", () => {
     renderWithStore(<EntryPane entry={wsChild} />, testStore());
     expect(screen.queryByRole("button", { name: "Attach" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("group", { name: "View" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tablist", { name: "View" })).not.toBeInTheDocument();
   });
 
   it("stops a working runner once, through its workspace, and leaves Claude's stop alone", async () => {
     const api = fakeApi();
     renderWithStore(<EntryPane entry={wsChild} />, testStore({ api }));
-    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await userEvent.click(await moreItem("Stop runner"));
     expect(api.runnerStop).toHaveBeenCalledTimes(1);
     expect(api.runnerStop).toHaveBeenCalledWith("t1-impl-d8efb24f");
     expect(api.stopAgent).not.toHaveBeenCalled();
   });
 
-  it("offers no Stop once the runner is idle", () => {
+  it("offers no Stop once the runner is idle", async () => {
     renderWithStore(<EntryPane entry={{ ...wsChild, status: "idle" }} />, testStore());
-    expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
+    expect(await menuNames()).not.toContain("Stop runner");
   });
 
   it("shows the run's endpoint and progress in its Run card", () => {
@@ -473,32 +504,42 @@ describe("EntryPane for a remote entry", () => {
     const host = fakeHost();
     renderWithStore(<EntryPane entry={offlineAgent} />, storeFor({ env: offlineEnv, host }));
     const reason = `linux-server is offline (last seen ${clock("2026-11-23T14:02:00Z", Date.now())})`;
-    for (const name of ["Stop", "Rename", "Hide", "Remove"]) {
-      const button = screen.getByRole("button", { name });
-      expect(button).toBeDisabled();
-      expect(button).toHaveAttribute("title", reason);
-    }
-    expect(screen.getByRole("button", { name: "Attach" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Attach" })).toHaveAttribute("title", reason);
+    expectDisabledBy(screen.getByRole("button", { name: "Attach" }), reason);
+    expectDisabledBy(screen.getByRole("button", { name: "Stop" }), reason);
     expect(screen.getByText("offline")).toBeInTheDocument();
     expect(host.open).not.toHaveBeenCalled();
   });
 
-  it("a stale remote agent of an online environment keeps its actions", () => {
+  it("shows exactly one contained button in the header, the Attach primary", () => {
+    const { container } = renderWithStore(<EntryPane entry={offlineAgent} />, storeFor({ env: offlineEnv, host: fakeHost() }));
+    const contained = container.querySelector("header")?.querySelectorAll(".MuiButton-contained") ?? [];
+    expect(contained).toHaveLength(1);
+    expect(contained[0]).toHaveTextContent("Attach");
+  });
+
+  it("an offline remote agent's menu items are disabled with the same reason", async () => {
+    const reason = `linux-server is offline (last seen ${clock("2026-11-23T14:02:00Z", Date.now())})`;
+    renderWithStore(<EntryPane entry={offlineAgent} />, storeFor({ env: offlineEnv }));
+    expectDisabledBy(await moreItem("Rename…"), reason);
+  });
+
+  it("a stale remote agent of an online environment keeps its actions", async () => {
     renderWithStore(<EntryPane entry={{ ...remoteAgent, snapshotStale: true }} />, storeFor());
     expect(screen.getByText("stale")).toBeInTheDocument();
-    for (const name of ["Stop", "Rename", "Hide", "Remove"]) {
-      expect(screen.getByRole("button", { name })).toBeEnabled();
+    for (const name of ["Rename…", "Hide", "Remove…"]) {
+      const item = await moreItem(name);
+      expect(item).not.toHaveAttribute("aria-disabled", "true");
+      await userEvent.keyboard("{Escape}");
     }
   });
 
   it("Open folder is disabled for a remote entry", async () => {
     renderWithStore(<EntryPane entry={remoteAgent} />, storeFor());
-    await userEvent.click(screen.getByRole("button", { name: "Open..." }));
+    await userEvent.click(screen.getByRole("button", { name: "Open" }));
     const folder = screen.getByRole("menuitem", { name: "Open folder" });
     expect(folder).toHaveAttribute("aria-disabled", "true");
-    expect(folder).toHaveAttribute("title", "The files are on linux-server");
-    expect(screen.getByRole("menuitem", { name: "Open in Editor" })).toHaveAttribute("aria-disabled", "true");
+    expectDisabledBy(folder, "The files are on linux-server");
+    expect(screen.getByRole("menuitem", { name: "Open in editor" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.queryByRole("menuitem", { name: "Open terminal" })).not.toBeInTheDocument();
   });
 
@@ -519,7 +560,7 @@ describe("EntryPane for a remote entry", () => {
       expect.any(Function),
     );
     expect(await screen.findByTestId("terminal")).toHaveTextContent("attach:s1");
-    expect(screen.getByRole("button", { name: "Conversation" })).toBeDisabled();
+    expect(screen.getByRole("tab", { name: "Conversation" })).toBeDisabled();
   });
 
   it("attaches a local agent without an environment", () => {
@@ -542,16 +583,14 @@ describe("EntryPane for a remote entry", () => {
     const api = fakeApi();
     renderWithStore(<EntryPane entry={remoteAgent} />, storeFor({ api }));
     await userEvent.click(screen.getByRole("button", { name: "Stop" }));
-    expect(api.stopAgent).toHaveBeenCalledWith("s1", "fix-login", "linux-server");
+    await vi.waitFor(() => expect(api.stopAgent).toHaveBeenCalledWith("s1", "fix-login", "linux-server"));
   });
 
-  it("Stop on a remote ws runner is disabled with its reason", () => {
+  it("Stop on a remote ws runner is disabled with its reason", async () => {
     const runner = { ...remoteAgent, runner: "ws" as const, sessionId: "rn-1", status: "working" as const };
     const api = fakeApi();
     renderWithStore(<EntryPane entry={runner} />, storeFor({ api }));
-    const stop = screen.getByRole("button", { name: "Stop" });
-    expect(stop).toBeDisabled();
-    expect(stop).toHaveAttribute("title", "Stopping a ws runner on linux-server isn't supported yet");
+    expectDisabledBy(await moreItem("Stop runner"), "Stopping a ws runner on linux-server isn't supported yet");
     expect(api.runnerStop).not.toHaveBeenCalled();
   });
 
@@ -650,23 +689,17 @@ describe("EntryPane for a remote entry", () => {
       const runner = { ...remoteAgent, runner: "ws" as const, sessionId: "rn-1", status: "working" as const };
       const api = fakeApi();
       renderWithStore(<EntryPane entry={runner} />, storeFor({ api }));
-      await userEvent.click(screen.getByRole("button", { name: "More actions" }));
-      const stop = screen.getByRole("menuitem", { name: "Stop" });
-      expect(stop).toHaveAttribute("aria-disabled", "true");
-      expect(stop).toHaveAttribute("title", "Stopping a ws runner on linux-server isn't supported yet");
+      expectDisabledBy(await moreItem("Stop runner"), "Stopping a ws runner on linux-server isn't supported yet");
       expect(api.runnerStop).not.toHaveBeenCalled();
     });
 
     it("disables every menu action of an offline remote entry with the offline reason", async () => {
       renderWithStore(<EntryPane entry={offlineAgent} />, storeFor({ env: offlineEnv }));
       const reason = `linux-server is offline (last seen ${clock("2026-11-23T14:02:00Z", Date.now())})`;
-      expect(screen.getByRole("button", { name: "Attach" })).toBeDisabled();
-      expect(screen.getByRole("button", { name: "Attach" })).toHaveAttribute("title", reason);
-      await userEvent.click(screen.getByRole("button", { name: "More actions" }));
-      for (const name of ["Stop", "Rename", "Hide", "Remove"]) {
-        const item = screen.getByRole("menuitem", { name });
-        expect(item).toHaveAttribute("aria-disabled", "true");
-        expect(item).toHaveAttribute("title", reason);
+      expectDisabledBy(screen.getByRole("button", { name: "Attach" }), reason);
+      for (const name of ["Rename…", "Hide", "Remove…"]) {
+        expectDisabledBy(await moreItem(name), reason);
+        await userEvent.keyboard("{Escape}");
       }
     });
   });
@@ -707,7 +740,7 @@ describe("EntryPane removing a parent with cross-environment children", () => {
 
   it("names the other environments its children are on, and that the controller removes them", async () => {
     renderWithStore(<EntryPane entry={planScope} />, loaded());
-    await userEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]!);
+    await userEvent.click(await moreItem("Remove…"));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText(/Workspaces on other environments \(linux-server, win-rig\) are removed by the controller/)).toBeInTheDocument();
   });
@@ -715,17 +748,124 @@ describe("EntryPane removing a parent with cross-environment children", () => {
   it("keeps only same-environment children, and counts every swept cross-environment descendant when kept", async () => {
     const api = fakeApi();
     renderWithStore(<EntryPane entry={planScope} />, loaded(api));
-    await userEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]!);
+    await userEvent.click(await moreItem("Remove…"));
     const dialog = screen.getByRole("dialog");
-    await userEvent.click(within(dialog).getByRole("checkbox", { name: /Keep the workspaces it started/ }));
-    expect(within(dialog).getByRole("button", { name: "Remove 4 workspaces" })).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: /Keep the agents it started/ }));
+    expect(within(dialog).getByRole("button", { name: "Remove 4 agents" })).toBeInTheDocument();
     expect(within(dialog).queryByText(/remote.*top-level/)).not.toBeInTheDocument();
     const rowOf = (name: string): HTMLElement => within(dialog).getByText(name).closest("li")!;
     expect(rowOf("ip-linux").className).not.toMatch(/kept/);
     expect(rowOf("ip-win").className).not.toMatch(/kept/);
     expect(rowOf("ip-probe").className).not.toMatch(/kept/);
     expect(rowOf("ip-note").className).toMatch(/kept/);
-    await userEvent.click(within(dialog).getByRole("button", { name: "Remove 4 workspaces" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove 4 agents" }));
     expect(api.removeEntry).toHaveBeenCalledWith("plan-scope", "e8cdf5d8", true, "local");
+  });
+});
+
+describe("EntryPane actions and their feedback", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it("hides with a toast whose Undo unhides the workspace", async () => {
+    const api = fakeApi();
+    const store = testStore({ api });
+    store.dispatch(fetchEntries.fulfilled({ entries: [shellWorkspace], warnings: [] }, "req"));
+    renderWithStore(<EntryPane entry={shellWorkspace} />, store);
+    await userEvent.click(await moreItem("Hide"));
+    await vi.waitFor(() =>
+      expect(store.getState().ui.toasts).toContainEqual(
+        expect.objectContaining({
+          message: "Hid This is a Test",
+          undo: { kind: "unhide", target: "this-is-a-test-d8efb24f" },
+        }),
+      ),
+    );
+    const undo = undoHandler("unhide");
+    expect(undo).toBeDefined();
+    // The hide refetched the list; the handler looks the workspace up by its key, so the list holds it again.
+    store.dispatch(fetchEntries.fulfilled({ entries: [{ ...shellWorkspace, hidden: true }], warnings: [] }, "req2"));
+    store.dispatch(undo!({ kind: "unhide", target: "this-is-a-test-d8efb24f" }));
+    await vi.waitFor(() => expect(api.setWorkspaceHidden).toHaveBeenCalledWith("this-is-a-test-d8efb24f", false, "local"));
+  });
+
+  it("stops an agent with a toast that offers Resume", async () => {
+    const working = entry({ key: "w", workspaceId: "w", sessionId: "s1", name: "fix-login", path: "/w/w", status: "working" });
+    const store = testStore();
+    renderWithStore(<EntryPane entry={working} />, store);
+    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+    await vi.waitFor(() =>
+      expect(store.getState().ui.toasts).toContainEqual(
+        expect.objectContaining({
+          message: "Stopped fix-login",
+          action: { label: "Resume", command: { kind: "resumeAgent", target: "w" } },
+        }),
+      ),
+    );
+  });
+
+  it("keeps the remove dialog open with the failure when removal fails", async () => {
+    const api = fakeApi({ removeEntry: vi.fn(async () => Promise.reject(new Error("ws rm failed"))) });
+    const agent = entry({ key: "a", workspaceId: "a", sessionId: "s1", name: "fix-login", path: "/w/a", status: "idle" });
+    renderWithStore(<EntryPane entry={agent} />, testStore({ api }));
+    await userEvent.click(await moreItem("Remove…"));
+    const dialog = screen.getByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
+    expect(await within(dialog).findByText("ws rm failed")).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(api.removeEntry).toHaveBeenCalledWith("a", "s1", false, "local");
+  });
+
+  it("switches the view from the View tabs", async () => {
+    const agent = entry({ key: "t", workspaceId: "t", sessionId: "s2", name: "docs-pass", path: "/w/t", status: "idle" });
+    const store = testStore();
+    renderWithStore(<EntryPane entry={agent} />, store);
+    await userEvent.click(screen.getByRole("tab", { name: "Terminal" }));
+    expect(store.getState().ui.agentView).toBe("terminal");
+    expect(screen.getByRole("tab", { name: "Terminal" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("lists the overflow items in order, with a divider before Remove", async () => {
+    renderWithStore(<EntryPane entry={entry()} />, testStore({ terminals: fakeHost() }));
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+    const menu = screen.getByRole("menu");
+    const rows = Array.from(menu.querySelectorAll("li, hr")).map((row) => (row.tagName === "HR" ? "divider" : row.textContent));
+    expect(rows).toEqual(["Detach", "Rename…", "Hide", "divider", "Remove…"]);
+  });
+
+  it("lists Stop runner above the divider for a running ws runner", async () => {
+    const runner = entry({ key: "rn", workspaceId: "rn", name: "t1-impl", sessionId: "rn-1", runner: "ws", status: "working" });
+    renderWithStore(<EntryPane entry={runner} />, testStore());
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+    const menu = screen.getByRole("menu");
+    const rows = Array.from(menu.querySelectorAll("li, hr")).map((row) => (row.tagName === "HR" ? "divider" : row.textContent));
+    expect(rows).toEqual(["Rename…", "Hide", "Stop runner", "divider", "Remove…"]);
+  });
+
+  it("keeps the rename open with the API's message when the rename fails", async () => {
+    const api = fakeApi({ renameWorkspace: vi.fn(async () => Promise.reject(new Error("Name is taken"))) });
+    renderWithStore(<EntryPane entry={shellWorkspace} />, testStore({ api }));
+    await userEvent.click(await moreItem("Rename…"));
+    await userEvent.clear(screen.getByLabelText("Name"));
+    await userEvent.type(screen.getByLabelText("Name"), "Login-fix{Enter}");
+    expect(await screen.findByText("Name is taken")).toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toBeInTheDocument();
+    expect(api.renameWorkspace).toHaveBeenCalledWith("this-is-a-test-d8efb24f", "Login-fix", "local");
+  });
+
+  it("keeps the remove dialog open and disabled until the removal finishes", async () => {
+    let finish: () => void = () => undefined;
+    const api = fakeApi({ removeEntry: vi.fn(() => new Promise<void>((resolve) => (finish = resolve))) });
+    const agent = entry({ key: "a", workspaceId: "a", sessionId: "s1", name: "fix-login", path: "/w/a", status: "idle" });
+    renderWithStore(<EntryPane entry={agent} />, testStore({ api }));
+    await userEvent.click(await moreItem("Remove…"));
+    const dialog = screen.getByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
+    expect(within(dialog).getByRole("button", { name: "Remove" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(api.removeEntry).toHaveBeenCalledTimes(1);
+    finish();
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 });

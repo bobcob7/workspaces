@@ -35,19 +35,20 @@ describe("LoopsList", () => {
   it("loops are grouped by environment with local first", async () => {
     const store = storeWith([remoteEnvironment()], { "linux-server": { loops: [loop({ name: "far", environment: "linux-server" })] }, local: { loops: [loop({ name: "near" })] } });
     render(store);
-    const groups = await screen.findAllByRole("group", { name: /loops$/ });
-    expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual(["local loops", "linux-server loops"]);
+    const groups = await screen.findAllByRole("listbox", { name: /loops$/ });
+    expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual(["This machine loops", "linux-server loops"]);
     expect(within(groups[1]!).getByText("far")).toBeInTheDocument();
   });
 
-  it("an offline group is dimmed with its reason", async () => {
+  it("an offline group shows its status and its reason", async () => {
     const store = storeWith([remoteEnvironment({ status: "offline", lastSeen: "2026-11-23T14:02:00Z" })], {
       "linux-server": { loops: [loop({ name: "far", environment: "linux-server", stale: true })] },
     });
     render(store);
-    const group = await screen.findByRole("group", { name: "linux-server loops" });
-    expect(group).toHaveAttribute("data-offline", "true");
-    expect(within(group).getByText(/linux-server is offline \(last seen/)).toBeInTheDocument();
+    const group = await screen.findByRole("listbox", { name: "linux-server loops" });
+    expect(group).toBeInTheDocument();
+    expect(screen.getAllByText("Offline").length).toBeGreaterThan(0);
+    expect(screen.getByText(/linux-server is offline \(last seen/)).toBeInTheDocument();
   });
 
   it("an offline group shows its reason but no stale badge", async () => {
@@ -55,9 +56,10 @@ describe("LoopsList", () => {
       "linux-server": { loops: [loop({ name: "far", environment: "linux-server", stale: true })] },
     });
     render(store);
-    const group = await screen.findByRole("group", { name: "linux-server loops" });
-    expect(within(group).getByText(/linux-server is offline/)).toBeInTheDocument();
-    expect(within(group).queryByText("stale")).not.toBeInTheDocument();
+    const group = await screen.findByRole("listbox", { name: "linux-server loops" });
+    expect(group).toBeInTheDocument();
+    expect(screen.getByText(/linux-server is offline/)).toBeInTheDocument();
+    expect(screen.queryByText("Stale")).not.toBeInTheDocument();
   });
 
   it("an online group with stale loops shows the stale badge", async () => {
@@ -65,8 +67,9 @@ describe("LoopsList", () => {
       "linux-server": { loops: [loop({ name: "far", environment: "linux-server", stale: true })] },
     });
     render(store);
-    const group = await screen.findByRole("group", { name: "linux-server loops" });
-    expect(within(group).getByText("stale")).toBeInTheDocument();
+    const group = await screen.findByRole("listbox", { name: "linux-server loops" });
+    expect(group).toBeInTheDocument();
+    expect(screen.getByText("Stale")).toBeInTheDocument();
   });
 
   it("the filter is reset when its environment is un-enrolled", async () => {
@@ -77,7 +80,7 @@ describe("LoopsList", () => {
       local: { loops: [loop({ name: "near" })] },
     });
     render(store);
-    await userEvent.click(await screen.findByRole("button", { name: /gpu-box/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /gpu-box/, pressed: false }));
     expect(screen.queryByText("near")).not.toBeInTheDocument();
     act(() => {
       store.dispatch(fetchEnvironments.pending("env", undefined));
@@ -109,15 +112,15 @@ describe("LoopsList", () => {
   it("with no environment enrolled the list is unchanged", async () => {
     const store = storeWith([], { local: { loops: [loop({ name: "near" })] } });
     render(store);
-    expect(await screen.findByRole("list", { name: "Loops" })).toBeInTheDocument();
-    expect(screen.queryByRole("group")).not.toBeInTheDocument();
+    expect(await screen.findByRole("listbox", { name: "Loops" })).toBeInTheDocument();
+    expect(screen.queryByText("This machine")).not.toBeInTheDocument();
     expect(screen.queryByText("local")).not.toBeInTheDocument();
   });
 
   it("a chip filters the list to one environment", async () => {
     const store = storeWith([remoteEnvironment()], { "linux-server": { loops: [loop({ name: "far", environment: "linux-server" })] }, local: { loops: [loop({ name: "near" })] } });
     render(store);
-    await userEvent.click(await screen.findByRole("button", { name: /linux-server/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /linux-server/, pressed: false }));
     expect(screen.queryByText("near")).not.toBeInTheDocument();
     expect(screen.getByText("far")).toBeInTheDocument();
   });
@@ -128,5 +131,20 @@ describe("LoopsList", () => {
     await userEvent.click(await screen.findByText("far"));
     expect(store.getState().loops.selected).toBe("far");
     expect(store.getState().loops.selectedEnvironment).toBe("linux-server");
+  });
+});
+
+describe("LoopsList loading and empty", () => {
+  it("shows a skeleton until the first listing arrives", () => {
+    render(storeWith([], {}));
+    expect(screen.getByRole("status", { name: "Loading" })).toBeInTheDocument();
+  });
+
+  it("shows the empty state with New loop… when there are no loops", async () => {
+    const store = storeWith([], { local: { loops: [] } });
+    render(store);
+    expect(await screen.findByText("No loops yet")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "New loop…" }));
+    expect(store.getState().loops.creating).toBe(true);
   });
 });

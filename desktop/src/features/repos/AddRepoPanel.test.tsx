@@ -4,20 +4,20 @@ import { describe, expect, it, vi } from "vitest";
 import type { Api } from "../../api";
 import { cachedRepo, fakeApi, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
-import { AddRepoDialog } from "./AddRepoDialog";
+import { AddRepoPanel } from "./AddRepoPanel";
 import { addOpened } from "./reposSlice";
 
 const openDialog = (overrides: Partial<Api> = {}) => {
   const api = fakeApi(overrides);
   const store = testStore({ api });
   store.dispatch(addOpened());
-  renderWithStore(<AddRepoDialog />, store);
+  renderWithStore(<AddRepoPanel />, store);
   return { api, store };
 };
 
 const field = (): HTMLElement => screen.getByLabelText("Repo spec or URL");
 
-describe("AddRepoDialog", () => {
+describe("AddRepoPanel", () => {
   it("previews what the spec resolves to", async () => {
     openDialog();
     await userEvent.type(field(), "payments");
@@ -67,5 +67,39 @@ describe("AddRepoDialog", () => {
     await userEvent.click(screen.getByRole("button", { name: "Add repo" }));
     expect(await screen.findByText("denied")).toBeInTheDocument();
     expect(store.getState().repos.addOpen).toBe(true);
+  });
+
+  it("submits from the field on Enter", async () => {
+    const { api } = openDialog();
+    await userEvent.type(field(), "payments");
+    await screen.findByTestId("resolve-preview");
+    await userEvent.type(field(), "{Enter}");
+    expect(api.cacheAdd).toHaveBeenCalledWith("payments");
+  });
+
+  it("marks the field invalid and names the error in it", async () => {
+    openDialog({ cacheResolve: vi.fn(async () => Promise.reject({ code: "repo_not_found", message: "no repo nope" })) });
+    await userEvent.type(field(), "nope");
+    expect(await screen.findByText("no repo nope")).toBeInTheDocument();
+    expect(field()).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("shows the clone as in progress and locks the field", async () => {
+    openDialog({ cacheAdd: vi.fn(() => new Promise<never>(() => undefined)) });
+    await userEvent.type(field(), "payments");
+    await screen.findByTestId("resolve-preview");
+    await userEvent.click(screen.getByRole("button", { name: "Add repo" }));
+    expect(await screen.findByRole("progressbar", { name: "Cloning" })).toBeInTheDocument();
+    expect(field()).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cloning…" })).toBeDisabled();
+  });
+
+  it("closes on Escape and on Cancel", async () => {
+    const { store } = openDialog();
+    await userEvent.type(field(), "{Escape}");
+    expect(store.getState().repos.addOpen).toBe(false);
+    store.dispatch(addOpened());
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(store.getState().repos.addOpen).toBe(false);
   });
 });
