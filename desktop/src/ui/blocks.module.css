@@ -121,7 +121,7 @@
     line-height: var(--line-height-sm);
   }
 
-  .table td:first-child::before {
-    content: none;
+  .table td:first-child {
+    font-weight: var(--font-weight-semibold);
   }
 }
