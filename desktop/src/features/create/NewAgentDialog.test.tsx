@@ -184,6 +184,24 @@ describe("NewAgentDialog", () => {
     expect(store.getState().ui.dialog).toBeNull();
   });
 
+  it("clears Name, Task and repo specs once the agent has started", async () => {
+    const store = openDialog();
+    await userEvent.type(screen.getByLabelText("Name"), "Fix login");
+    await userEvent.type(screen.getByLabelText("Task"), "Fix the bug");
+    await userEvent.type(screen.getByRole("combobox", { name: /Repositories/ }), "api{Enter}");
+    expect(screen.getByRole("button", { name: "Remove api" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Start agent" }));
+    expect(store.getState().ui.dialog).toBeNull();
+
+    act(() => {
+      store.dispatch(dialogOpened("agent"));
+    });
+
+    expect(screen.getByLabelText("Name")).toHaveValue("");
+    expect(screen.getByLabelText("Task")).toHaveValue("");
+    expect(screen.queryByRole("button", { name: "Remove api" })).not.toBeInTheDocument();
+  });
+
   it("explains how to trust the workspace root", async () => {
     const api = fakeApi({
       createAgent: vi.fn(async () =>
