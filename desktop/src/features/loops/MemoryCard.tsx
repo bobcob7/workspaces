@@ -1,6 +1,7 @@
 import { Alert, Button, TextField } from "@mui/material";
 import { useEffect, useState, type JSX } from "react";
-import type { AppError, Loop, LoopMemoryEntry } from "../../api";
+import type { Loop, LoopMemoryEntry } from "../../api";
+import { asError, errorCode } from "../../errors";
 import { age, count, formatSize } from "../../format";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
@@ -10,7 +11,6 @@ import { ErrorState } from "../../ui/ErrorState";
 import { InlineEditor } from "../../ui/InlineEditor";
 import { noticeShown, type Notice } from "../ui/uiSlice";
 import { Card } from "./Card";
-import { asError } from "./history";
 import { loopLabel } from "./formValues";
 import { clearLoopMemory, fetchLoopMemory, loopKey, removeLoopMemory, saveErrorCleared, saveLoopMemory } from "./loopDataSlice";
 import { selectLoopBusy } from "./loopsSlice";
@@ -98,11 +98,11 @@ export const MemoryCard = ({ loop }: { readonly loop: Loop }): JSX.Element => {
       setConflictKey(null);
       return;
     }
-    if ((result.payload as AppError | undefined)?.code === "memory_conflict") {
+    if (errorCode(result.payload) === "memory_conflict") {
       setConflictKey(entry.key);
       throw new Error("Changed by a run. Reload to edit it.");
     }
-    throw asError(result.payload);
+    throw asError(result.payload ?? result.error);
   };
 
   const cancelEdit = (): void => {
@@ -315,7 +315,7 @@ export const MemoryCard = ({ loop }: { readonly loop: Loop }): JSX.Element => {
         onConfirm={async () => {
           const result = await dispatch(clearLoopMemory({ name: loop.name, environment: loop.environment, confirmed: true }));
           if (!clearLoopMemory.fulfilled.match(result)) {
-            throw asError(result.payload);
+            throw asError(result.payload ?? result.error);
           }
         }}
       >

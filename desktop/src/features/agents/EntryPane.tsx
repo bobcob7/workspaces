@@ -1,6 +1,7 @@
 import { Button, Chip, Tab, Tabs, Tooltip, Typography, useMediaQuery } from "@mui/material";
 import { useEffect, useState, type JSX } from "react";
 import { api, type Entry, type LoopAttention, type OpenWith } from "../../api";
+import { asError } from "../../errors";
 import { repoLabel } from "../../format";
 import { isWeb } from "../../platform";
 import { useAppDispatch, useAppSelector } from "../../store";
@@ -32,7 +33,7 @@ import { ChildrenCard } from "./ChildrenCard";
 import { EnvBadge } from "./EnvBadge";
 import { StatusDot } from "../../ui/StatusDot";
 import { childrenOf, dotStatusOf, isLive, statusLabels } from "./status";
-import { RemoveDialog, asError } from "./RemoveDialog";
+import { RemoveDialog } from "./RemoveDialog";
 import { entryActions, type ActionState } from "./remote";
 import { ProjectTag } from "../wiki/ProjectTag";
 import { RootProgress } from "./RootProgress";

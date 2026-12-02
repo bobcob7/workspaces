@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { JSX } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { Row, useRowSaves } from "./Row";
+import { Row, unwrapSave, useRowSaves } from "./Row";
 
 describe("Row", () => {
   it("names its control with its label, so getByLabelText finds it", () => {
@@ -83,5 +83,28 @@ describe("useRowSaves", () => {
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
     expect(await screen.findByText("Saved")).toBeInTheDocument();
     expect(screen.queryByText("Couldn't save.")).not.toBeInTheDocument();
+  });
+});
+
+describe("unwrapSave", () => {
+  it("does nothing for a settled thunk", () => {
+    expect(() => unwrapSave({ type: "settings/save/fulfilled" })).not.toThrow();
+  });
+
+  it("throws ws's message from a rejected payload", () => {
+    expect(() => unwrapSave({ type: "settings/save/rejected", payload: { code: "invalid", message: "bad value" } })).toThrow("bad value");
+  });
+
+  it("throws the SerializedError message when the thunk threw without rejectWithValue", () => {
+    expect(() => unwrapSave({ type: "settings/save/rejected", error: { message: "network down" } })).toThrow("network down");
+  });
+
+  it("throws a string payload as its text and never [object Object]", () => {
+    expect(() => unwrapSave({ type: "settings/save/rejected", payload: "disk full" })).toThrow("disk full");
+    expect(() => unwrapSave({ type: "settings/save/rejected", payload: { message: {} } })).toThrow("Couldn't save.");
+  });
+
+  it("throws the fallback when there is nothing to read", () => {
+    expect(() => unwrapSave({ type: "settings/save/rejected" })).toThrow("Couldn't save.");
   });
 });

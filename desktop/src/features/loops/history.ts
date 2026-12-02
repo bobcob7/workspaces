@@ -71,12 +71,3 @@ export const runSummary = (run: LoopHistoryRun): string => {
   }
   return "";
 };
-
-/** A rejected thunk's payload as an Error, so a confirm dialog can show its text. */
-export const asError = (error: unknown): Error => {
-  if (error instanceof Error) {
-    return error;
-  }
-  const message = typeof error === "object" && error !== null && "message" in error ? String(error.message) : "";
-  return new Error(message || "Something went wrong. Try again.");
-};

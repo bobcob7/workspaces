@@ -1,6 +1,7 @@
 import { Button } from "@mui/material";
 import { useEffect, useState, type JSX } from "react";
 import type { Loop, LoopHistoryRun } from "../../api";
+import { asError } from "../../errors";
 import { age } from "../../format";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
@@ -10,7 +11,7 @@ import { ErrorState } from "../../ui/ErrorState";
 import { Tag, type Tone } from "../../ui/Tag";
 import { selected, sectionChosen } from "../ui/uiSlice";
 import { Card } from "./Card";
-import { asError, formatDuration, runSummary, statusColor, statusLabel } from "./history";
+import { formatDuration, runSummary, statusColor, statusLabel } from "./history";
 import { clearLoopHistory, fetchLoopHistory, historyFetchLimit, loopKey, runClosed } from "./loopDataSlice";
 import { runLoopNow, selectLoopBusy } from "./loopsSlice";
 import { loopLabel } from "./formValues";
@@ -169,7 +170,7 @@ export const HistoryCard = ({ loop }: { readonly loop: Loop }): JSX.Element => {
         onConfirm={async () => {
           const result = await dispatch(clearLoopHistory({ name: loop.name, environment: loop.environment, confirmed: true }));
           if (!clearLoopHistory.fulfilled.match(result)) {
-            throw asError(result.payload);
+            throw asError(result.payload ?? result.error);
           }
         }}
       >

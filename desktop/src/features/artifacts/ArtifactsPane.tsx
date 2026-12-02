@@ -1,12 +1,14 @@
 import { Button, MenuItem, TextField, useMediaQuery } from "@mui/material";
 import { useEffect, useState, type JSX } from "react";
-import type { AppError, Artifact, ArtifactContent, NewAnchor, Thread } from "../../api";
+import type { Artifact, ArtifactContent, NewAnchor, Thread } from "../../api";
+import { errorMessage } from "../../errors";
 import { age } from "../../format";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { WIDE_QUERY } from "../../styles/breakpoints";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { EmptyState } from "../../ui/EmptyState";
 import { ErrorState } from "../../ui/ErrorState";
+import { COPIED_MS } from "../../ui/copied";
 import { ArtifactsIcon } from "../../ui/icons";
 import { PaneHeader, type PaneAction } from "../../ui/PaneHeader";
 import { Spinner } from "../../ui/Spinner";
@@ -24,9 +26,6 @@ import { useArtifactDetail } from "./useArtifactDetail";
 import { ConversationsSection } from "./ConversationsSection";
 import styles from "./ArtifactsPane.module.css";
 
-/** How long the Copy reference action says "Copied". */
-const copiedMs = 2000;
-
 const bylineOf = (artifact: Artifact): string => {
   const who = artifact.createdBy.kind === "person" ? "you" : (artifact.createdBy.workspace ?? "");
   return `added by ${who}, ${age(artifact.createdAt)}`;
@@ -36,8 +35,7 @@ const threadsText = (artifact: Artifact): string =>
   `${artifact.threads.open} open · ${artifact.threads.resolved} resolved · ${artifact.threads.detached} detached`;
 
 /** The message a failed delete shows in its dialog. */
-const deleteFailureText = (payload: unknown): string =>
-  (payload as AppError | undefined)?.message ?? "Couldn't delete the artifact. Try again.";
+const deleteFailureText = (payload: unknown): string => errorMessage(payload, "Couldn't delete the artifact. Try again.");
 
 /** A comment being written: anchored to a selection, or to the whole artifact when `anchor` is null. The popover opens beside `anchorEl`. */
 interface Draft {
@@ -200,7 +198,7 @@ const ArtifactDetail = ({ id }: ArtifactDetailProps): JSX.Element => {
     if (!copied) {
       return undefined;
     }
-    const timer = window.setTimeout(() => setCopied(false), copiedMs);
+    const timer = window.setTimeout(() => setCopied(false), COPIED_MS);
     return () => window.clearTimeout(timer);
   }, [copied]);
 
@@ -229,7 +227,7 @@ const ArtifactDetail = ({ id }: ArtifactDetailProps): JSX.Element => {
   const remove = async (): Promise<void> => {
     const result = await dispatch(removeArtifact(id));
     if (!removeArtifact.fulfilled.match(result)) {
-      throw new Error(deleteFailureText(result.payload));
+      throw new Error(deleteFailureText(result.payload ?? result.error));
     }
     dispatch(noticeShown({ severity: "success", message: `Deleted ${artifact?.name ?? "the artifact"}` }));
     dispatch(narrowBack());
