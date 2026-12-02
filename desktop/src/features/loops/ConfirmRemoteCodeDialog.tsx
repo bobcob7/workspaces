@@ -1,5 +1,5 @@
-import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle } from "@mui/material";
 import type { JSX } from "react";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import styles from "./ConfirmRemoteCodeDialog.module.css";
 
 export interface ConfirmRemoteCodeDialogProps {
@@ -12,8 +12,8 @@ export interface ConfirmRemoteCodeDialogProps {
   readonly scriptChanged: boolean;
   /** The loop's agent newly runs with bypassPermissions. */
   readonly bypassChanged: boolean;
-  /** Called only from the Run button. */
-  readonly onConfirm: () => void;
+  /** Saves the loop; the dialog stays open until it settles, and shows the error if it fails. */
+  readonly onConfirm: () => Promise<void>;
   readonly onCancel: () => void;
 }
 
@@ -23,25 +23,21 @@ export const ConfirmRemoteCodeDialog = (props: ConfirmRemoteCodeDialogProps): JS
   const bypassText = `This loop's agent runs on ${environment} with every permission (bypassPermissions)`;
   const scriptText = `This script runs as the agent's user on ${environment} every ${every}, outside Claude Code's permissions. Anyone who can use this app can run code there.`;
   return (
-    <Dialog open onClose={onCancel} fullWidth maxWidth="sm">
-      <DialogTitle>Run code on {environment}?</DialogTitle>
-      <DialogContent>
-        {scriptChanged && <DialogContentText>{scriptText}</DialogContentText>}
-        {bypassChanged && <DialogContentText>{bypassText}</DialogContentText>}
-        {script !== "" && (
-          <pre className={styles.script} aria-label="Script" tabIndex={0}>
-            {script}
-          </pre>
-        )}
-      </DialogContent>
-      <DialogActions>
-        <Button autoFocus onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button color="error" variant="contained" onClick={onConfirm}>
-          Run on {environment}
-        </Button>
-      </DialogActions>
-    </Dialog>
+    <ConfirmDialog
+      open
+      title={`Save and allow this script to run on ${environment}?`}
+      confirmLabel="Save and allow"
+      tone="danger"
+      onConfirm={onConfirm}
+      onClose={onCancel}
+    >
+      {scriptChanged && <p className={styles.text}>{scriptText}</p>}
+      {bypassChanged && <p className={styles.text}>{bypassText}</p>}
+      {script !== "" && (
+        <pre className={styles.script} aria-label="Script" tabIndex={0}>
+          {script}
+        </pre>
+      )}
+    </ConfirmDialog>
   );
 };

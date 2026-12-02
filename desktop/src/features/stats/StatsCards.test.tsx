@@ -9,7 +9,11 @@ const renderPaneWith = (stats: Stats): void => {
   renderWithStore(<StatsPane />, testStore({ api: fakeApi({ statsGet: vi.fn(async () => stats) }) }));
 };
 
+/** The cards' titles also show as skeletons while loading, so wait for the "Updated" line that only data draws. */
+const loaded = (): Promise<HTMLElement> => screen.findByText(/^Updated /);
+
 const cardOf = async (heading: string): Promise<HTMLElement> => {
+  await loaded();
   const section = (await screen.findByRole("heading", { name: heading })).closest("section");
   if (section === null) {
     throw new Error(`${heading} is not in a card`);
@@ -20,6 +24,7 @@ const cardOf = async (heading: string): Promise<HTMLElement> => {
 describe("stats cards", () => {
   it("shows a heading for each card", async () => {
     renderWithStore(<StatsPane />, testStore());
+    await loaded();
     const headings = [
       "System",
       "Usage",
@@ -37,7 +42,7 @@ describe("stats cards", () => {
     renderWithStore(<StatsPane />, testStore());
     const table = within(await cardOf("Usage by model")).getByRole("table");
     expect(within(table).getAllByRole("row")).toHaveLength(3);
-    expect(within(table).getByRole("rowheader", { name: "Sonnet 5.5" })).toBeInTheDocument();
+    expect(within(table).getByRole("cell", { name: "Sonnet 5.5" })).toBeInTheDocument();
   });
 
   it("names the leading model's share, speed and cost for Go in the productivity card", async () => {
@@ -50,10 +55,11 @@ describe("stats cards", () => {
     ).toBeInTheDocument();
   });
 
-  it("groups the productivity table under a Go row", async () => {
+  it("groups the productivity tables under a heading per language", async () => {
     renderWithStore(<StatsPane />, testStore());
     const card = await cardOf("Productivity by model and language");
-    expect(within(card).getByText("Go", { selector: "th" })).toBeInTheDocument();
+    expect(within(card).getByRole("heading", { name: "Go", level: 3 })).toBeInTheDocument();
+    expect(within(card).getByRole("table", { name: "Productivity for Go" })).toBeInTheDocument();
   });
 
   it("shows the empty states when there are no requests or edits", async () => {

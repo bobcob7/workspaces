@@ -8,19 +8,20 @@ export interface MergeBadgeProps {
   readonly compact?: boolean;
 }
 
-const titleOf = (merge: MergeInfo): string => {
-  const reasons = merge.reasons.length === 0 ? mergeLabels[merge.status] : merge.reasons.map((reason) => mergeLabels[reason]).join(" · ");
+/**
+ * A pull request's merge status: the label, toned by status, then the other reasons and the checks as visible text
+ * (a title is not seen on a phone, and the reasons are the only explanation of a blocked merge).
+ */
+export const MergeBadge = ({ merge, compact = false }: MergeBadgeProps): JSX.Element => {
+  const reasons = merge.reasons.filter((reason) => reason !== merge.status).map((reason) => mergeLabels[reason]);
   const checks = checksSummary(merge.checks);
-  return checks === null ? reasons : `${reasons} · ${checks}`;
+  return (
+    <span className={styles.wrap}>
+      <span className={compact ? `${styles.root} ${styles.compact}` : styles.root} data-tone={mergeTones[merge.status]}>
+        {mergeLabels[merge.status]}
+      </span>
+      {reasons.length > 0 && <span className={styles.detail}>{reasons.join(" · ")}</span>}
+      {checks !== null && <span className={styles.detail}>{checks}</span>}
+    </span>
+  );
 };
-
-/** A pull request's merge status: the label, toned by status, with every reason and the checks in its title. */
-export const MergeBadge = ({ merge, compact = false }: MergeBadgeProps): JSX.Element => (
-  <span
-    className={compact ? `${styles.root} ${styles.compact}` : styles.root}
-    data-tone={mergeTones[merge.status]}
-    title={titleOf(merge)}
-  >
-    {mergeLabels[merge.status]}
-  </span>
-);

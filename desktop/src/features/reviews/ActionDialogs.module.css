@@ -1,24 +1,23 @@
 .content {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding-top: 4px !important;
+  gap: var(--space-4);
 }
 
 .loading {
   display: grid;
   place-items: center;
-  min-height: 120px;
+  min-height: 120px; /* no token: a loading area, not a control height */
 }
 
 .lead {
   margin: 0;
-  color: var(--text-muted);
-  font-size: 13px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-md);
 }
 
 .lead b {
-  color: var(--text);
+  color: var(--color-text);
 }
 
 .mono {
@@ -27,7 +26,7 @@
 
 .row {
   display: flex;
-  gap: 12px;
+  gap: var(--space-3);
   align-items: flex-start;
 }
 
@@ -36,42 +35,42 @@
 }
 
 .event {
-  width: 220px;
+  width: 220px; /* no token: the verdict field's width */
   flex: none;
 }
 
 .card {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--panel);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
 }
 
 .cardHead {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
-  font-size: 13px;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  font-size: var(--font-size-md);
 }
 
 .path {
-  color: var(--accent);
+  color: var(--color-accent);
   font-family: var(--font-mono);
 }
 
 .where {
-  color: var(--text-muted);
+  color: var(--color-text-muted);
   font-family: var(--font-mono);
 }
 
 .kind {
-  padding: 1px 8px;
-  border-radius: 10px;
-  background: var(--panel-raised);
-  color: var(--text-muted);
+  padding: 1px var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--color-surface-raised);
+  color: var(--color-text-muted);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
 .spacer {
@@ -79,32 +78,33 @@
 }
 
 .cardBody {
-  padding: 8px 12px;
-  font-size: 13px;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--font-size-md);
 }
 
 .cardBody p {
-  margin: 4px 0;
+  margin: var(--space-1) 0;
 }
 
 .counts {
   margin-right: auto;
-  padding-left: 16px;
-  color: var(--text-muted);
-  font-size: 12px;
+  padding-left: var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
 }
 
+/* The Send / Start options of Fix: a bordered radio row, the chosen one in accent. */
 .target {
   display: flex;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
   cursor: pointer;
 }
 
 .target[data-chosen="true"] {
-  border-color: var(--accent);
+  border-color: var(--color-accent);
 }
 
 .target[aria-disabled="true"] {
@@ -115,25 +115,30 @@
 .targetText {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  font-size: 13px;
+  gap: var(--space-0-5);
+  font-size: var(--font-size-md);
 }
 
 .targetName {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-weight: 600;
+  gap: var(--space-2);
+  font-weight: var(--font-weight-semibold);
 }
 
 .muted {
-  color: var(--text-muted);
-  font-size: 12px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
 }
 
 .command {
-  color: var(--text-muted);
+  color: var(--color-text-muted);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   word-break: break-all;
+}
+
+/* The Mod+Enter hint inside a button: a key cap, not part of the button's name. */
+.hint {
+  margin-left: var(--space-2);
 }

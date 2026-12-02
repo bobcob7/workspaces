@@ -15,4 +15,25 @@ describe("RunDialog", () => {
     expect(screen.queryByText("LOCAL REPORT")).not.toBeInTheDocument();
     expect(screen.getByText("Loading…")).toBeInTheDocument();
   });
+
+  it("shows every fact of the run and its report in a drawer", async () => {
+    const api = fakeApi({
+      loopsHistoryRun: vi.fn(async (name: string, seq: number) => ({
+        loop: name,
+        run: loopHistoryRun({ seq, trigger: "schedule", session: "9a8b7c6d", workspace: "loop-deps-5", error: null, verdict: null }),
+        reportText: "Bumped two packages.",
+        warnings: [],
+      })),
+    });
+    renderWithStore(<RunDialog name="deps" environment="local" seq={5} onClose={() => undefined} />, testStore({ api }));
+    expect(await screen.findByRole("dialog", { name: /Run 5/ })).toBeInTheDocument();
+    for (const label of ["Trigger", "Started", "Finished", "Duration", "Workspace", "Session", "Gate", "Error", "Verdict"]) {
+      expect(screen.getByText(label, { selector: "dt" })).toBeInTheDocument();
+    }
+    expect(screen.getByText("schedule")).toBeInTheDocument();
+    expect(screen.getByText("9a8b7c6d")).toBeInTheDocument();
+    expect(screen.getByText("loop-deps-5")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Report" })).toBeInTheDocument();
+    expect(await screen.findByText("Bumped two packages.")).toBeInTheDocument();
+  });
 });

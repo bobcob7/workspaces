@@ -1,6 +1,12 @@
-import { Alert, Button, CircularProgress, IconButton, Menu, MenuItem } from "@mui/material";
-import { useEffect, useMemo, useState, type JSX, type KeyboardEvent } from "react";
-import type { DecisionKind, PullRequest, ReportComment, ReportProfile, ReviewReport, ReviewRun } from "../../api";
+import { Alert, Button, LinearProgress } from "@mui/material";
+import { useEffect, useId, useMemo, type JSX, type KeyboardEvent } from "react";
+import type { PullRequest, ReportComment, ReportProfile, ReviewReport, ReviewRun } from "../../api";
+import { ChipButton } from "../../ui/ChipButton";
+import { Disclosure } from "../../ui/Disclosure";
+import { DisabledReason } from "../../ui/DisabledReason";
+import { EmptyState } from "../../ui/EmptyState";
+import { ErrorState } from "../../ui/ErrorState";
+import { ListSkeleton } from "../../ui/ListSkeleton";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { conversationClosed, fetchConversation } from "../conversation/conversationSlice";
 import { sectionChosen, selected } from "../ui/uiSlice";
@@ -9,9 +15,11 @@ import { FindingRow } from "./FindingRow";
 import {
   bandCount,
   decidedEarlier,
+  filterActive,
   findingTitle,
   groupFindings,
   keyAction,
+  noFilter,
   pendingDecision,
   profilesIn,
   severityText,
@@ -43,6 +51,10 @@ import styles from "./Report.module.css";
 
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
 
+const RUNNING = "The review is still running";
+const DECIDE_FIRST = "Decide at least one finding first";
+const OFFLINE = "The environment is offline, so these actions are unavailable";
+
 /** The review agent's last reply, quoted when a profile never submitted. */
 const useLastReply = (sessionId: string | null, wanted: boolean): string | null => {
   const dispatch = useAppDispatch();
@@ -70,31 +82,21 @@ interface TileProps {
 const ProfileTile = ({ profile, working, on, onClick }: TileProps): JSX.Element => {
   const state = profile.missing ? (working ? "pending" : "missing") : "in";
   return (
-    <button type="button" className={styles.profile} data-state={state} aria-pressed={on} onClick={onClick}>
-      {state === "pending" && <span className={styles.pendingDot} aria-hidden="true" />}
-      <b>{profile.name}</b>
-      {profile.model !== "" && <span className={styles.modelChip}>{profile.model}</span>}
-      {state === "in" && profile.verdict !== null && (
-        <span className={styles.verdict} data-verdict={profile.verdict}>
-          {verdictLabels[profile.verdict]}
-        </span>
-      )}
-      <span className={styles.muted}>{state === "in" ? severityText(profile) : state === "pending" ? "not in yet" : "missing"}</span>
-    </button>
+    <ChipButton pressed={on} onClick={onClick}>
+      <span className={styles.tile} data-state={state}>
+        {state === "pending" && <span className={styles.pendingDot} aria-hidden="true" />}
+        <b>{profile.name}</b>
+        {profile.model !== "" && <span className={styles.modelChip}>{profile.model}</span>}
+        {state === "in" && profile.verdict !== null && (
+          <span className={styles.verdict} data-verdict={profile.verdict}>
+            {verdictLabels[profile.verdict]}
+          </span>
+        )}
+        <span className={styles.muted}>{state === "in" ? severityText(profile) : state === "pending" ? "not in yet" : "missing"}</span>
+      </span>
+    </ChipButton>
   );
 };
-
-interface FilterChipProps {
-  readonly label: string;
-  readonly on: boolean;
-  readonly onClick: () => void;
-}
-
-const FilterChip = ({ label, on, onClick }: FilterChipProps): JSX.Element => (
-  <button type="button" className={styles.filterChip} aria-pressed={on} onClick={onClick}>
-    {label}
-  </button>
-);
 
 interface FiltersProps {
   readonly report: ReviewReport;
@@ -102,41 +104,37 @@ interface FiltersProps {
   readonly onChange: (change: Partial<ReportFilter>) => void;
 }
 
-/** Profile chips, category chips, Hide decided, and Show superseded in the overflow. */
+/** Profile and category chips, Hide decided, and Show superseded as a toggle chip. */
 const Filters = ({ report, filter, onChange }: FiltersProps): JSX.Element => {
-  const [menu, setMenu] = useState<HTMLElement | null>(null);
   const profiles = [...new Set(report.comments.map((c) => c.profile))];
   const categories = [...new Set(report.comments.map((c) => c.category))].toSorted();
   return (
     <div className={styles.filters} role="toolbar" aria-label="Filters">
-      <FilterChip label="All profiles" on={filter.profile === null} onClick={() => onChange({ profile: null })} />
+      <ChipButton pressed={filter.profile === null} onClick={() => onChange({ profile: null })}>
+        All profiles
+      </ChipButton>
       {profiles.map((p) => (
-        <FilterChip key={p} label={p} on={filter.profile === p} onClick={() => onChange({ profile: filter.profile === p ? null : p })} />
+        <ChipButton key={p} pressed={filter.profile === p} onClick={() => onChange({ profile: filter.profile === p ? null : p })}>
+          {p}
+        </ChipButton>
       ))}
       <span className={styles.gap} />
-      <FilterChip label="Any category" on={filter.category === null} onClick={() => onChange({ category: null })} />
+      <ChipButton pressed={filter.category === null} onClick={() => onChange({ category: null })}>
+        Any category
+      </ChipButton>
       {categories.map((c) => (
-        <FilterChip key={c} label={c} on={filter.category === c} onClick={() => onChange({ category: filter.category === c ? null : c })} />
+        <ChipButton key={c} pressed={filter.category === c} onClick={() => onChange({ category: filter.category === c ? null : c })}>
+          {c}
+        </ChipButton>
       ))}
       <span className={styles.spacer} />
-      <FilterChip label="Hide decided" on={filter.hideDecided} onClick={() => onChange({ hideDecided: !filter.hideDecided })} />
+      <ChipButton pressed={filter.hideDecided} onClick={() => onChange({ hideDecided: !filter.hideDecided })}>
+        Hide decided
+      </ChipButton>
       {report.superseded.length > 0 && (
-        <>
-          <IconButton size="small" aria-label="More filters" onClick={(e) => setMenu(e.currentTarget)}>
-            ⋯
-          </IconButton>
-          <Menu anchorEl={menu} open={menu !== null} onClose={() => setMenu(null)}>
-            <MenuItem
-              selected={filter.showSuperseded}
-              onClick={() => {
-                setMenu(null);
-                onChange({ showSuperseded: !filter.showSuperseded });
-              }}
-            >
-              {filter.showSuperseded ? "✓ " : ""}Show superseded
-            </MenuItem>
-          </Menu>
-        </>
+        <ChipButton pressed={filter.showSuperseded} onClick={() => onChange({ showSuperseded: !filter.showSuperseded })}>
+          Show superseded
+        </ChipButton>
       )}
     </div>
   );
@@ -153,6 +151,7 @@ export interface ReportViewProps {
 /** The Findings tab: profiles, filters, findings by band, and the action bar (report.md). */
 export const ReportView = ({ pr, review, working }: ReportViewProps): JSX.Element => {
   const dispatch = useAppDispatch();
+  const reasonId = useId();
   const environment = review.environment;
   const remote = environment !== "local";
   const reviewId = remote ? review.workspaceId : undefined;
@@ -179,17 +178,27 @@ export const ReportView = ({ pr, review, working }: ReportViewProps): JSX.Elemen
   const order = visibleFindings(groups, triage.optionalOpen);
   const earlier = decidedEarlier(olderReports.filter((r) => r !== null));
 
+  const retry = (): void =>
+    void dispatch(fetchReport({ repo: pr.repo, ref: review.sha, refresh: true, environment, reviewId }));
+
   if (report === null) {
     if (entry?.error != null) {
       return (
-        <Alert severity="error" className={styles.alert}>
-          <code>{entry.error.code}</code>: {entry.error.message}
-        </Alert>
+        <div className={styles.stateBlock}>
+          <ErrorState
+            title="Couldn't load the report"
+            detail={`${entry.error.code}: ${entry.error.message}`}
+            onRetry={retry}
+            retrying={entry.loading}
+          >
+            {entry.error.message}
+          </ErrorState>
+        </div>
       );
     }
     return (
-      <div className={styles.loading}>
-        <CircularProgress size={18} aria-label="Loading the report" />
+      <div className={styles.stateBlock}>
+        <ListSkeleton rows={4} lines={2} label="Loading the report" />
       </div>
     );
   }
@@ -202,6 +211,8 @@ export const ReportView = ({ pr, review, working }: ReportViewProps): JSX.Elemen
   const setFilter = (change: Partial<ReportFilter>): void => void dispatch(filterChanged({ pr: pr.key, value: change }));
   const busy = (c: ReportComment): boolean => offline || deciding.includes(c.id);
   const noteOf = (c: ReportComment): string => triage.notes[c.id] ?? c.decision?.note ?? "";
+  // The findings are kept on screen while a decision or a re-read is in flight: a thin strip says so.
+  const refreshing = entry?.loading === true || report.comments.some((c) => deciding.includes(c.id));
 
   /** The findings a decision on `finding` applies to: the selection, when it's in it. */
   const targets = (finding: Finding): readonly ReportComment[] => {
@@ -212,7 +223,7 @@ export const ReportView = ({ pr, review, working }: ReportViewProps): JSX.Elemen
       .filter((f) => !f.readOnly && f.comment.decision?.done == null && triage.selected.includes(f.comment.id))
       .map((f) => f.comment);
   };
-  const decide = (finding: Finding, decision: DecisionKind | "clear", suggestion?: number): void => {
+  const decide = (finding: Finding, decision: "comment" | "fix" | "skip" | "clear", suggestion?: number): void => {
     if (finding.readOnly || offline) {
       return;
     }
@@ -275,7 +286,8 @@ export const ReportView = ({ pr, review, working }: ReportViewProps): JSX.Elemen
       const next = order[Math.min(Math.max(at + action.by, 0), order.length - 1)];
       if (next !== undefined) {
         dispatch(findingFocused({ pr: pr.key, value: next.comment.id }));
-        document.getElementById(`toggle-${next.comment.id}`)?.focus();
+        // The row's header is its first button: the disclosure toggle.
+        document.getElementById(`finding-${next.comment.id}`)?.querySelector<HTMLElement>("button")?.focus();
       }
       return;
     }
@@ -321,6 +333,17 @@ export const ReportView = ({ pr, review, working }: ReportViewProps): JSX.Elemen
       .map((c) => ({ id: c.id, title: findingTitle(c.body) }));
     void dispatch(openFixDialog({ ...subject, review: review.workspaceId, findings }));
   };
+
+  // Why Comment… and Fix… are unavailable, said once on the footer and described by both buttons.
+  const commentReason = working ? RUNNING : offline ? OFFLINE : toComment === 0 ? (toFix === 0 ? DECIDE_FIRST : "Mark a finding Comment first") : null;
+  const fixReason = working ? RUNNING : offline ? OFFLINE : toFix === 0 ? (toComment === 0 ? DECIDE_FIRST : "Mark a finding Fix first") : null;
+  const shownReason = commentReason ?? fixReason;
+  const describedBy = (reason: string | null): string | undefined => (reason !== null && reason === shownReason ? reasonId : undefined);
+
+  const noFindings = report.comments.length === 0 && report.superseded.length === 0;
+  // A band with no match still has a heading (`0 of 2`); when nothing matches at all, the bands go and the empty state stays.
+  const filteredOut = report.comments.length > 0 && groups.every((g) => g.findings.length === 0) && filterActive(triage.filter);
+  const bandsShown = filteredOut ? [] : groups;
 
   return (
     <div className={styles.root} data-dimmed={offline || undefined}>
@@ -384,16 +407,25 @@ export const ReportView = ({ pr, review, working }: ReportViewProps): JSX.Elemen
             ))}
           </div>
         )}
-        {!finishedEmpty && report.comments.length === 0 && report.superseded.length === 0 && !working && (
-          <Alert severity="success" className={styles.alert}>
-            No findings from {plural(submitted, "profile")}.
-          </Alert>
-        )}
         {(report.comments.length > 0 || report.superseded.length > 0) && (
           <Filters report={report} filter={triage.filter} onChange={setFilter} />
         )}
+        {!working && noFindings && (
+          <EmptyState title="No findings">{`No findings from ${plural(submitted, "profile")}.`}</EmptyState>
+        )}
+        {filteredOut && (
+          <EmptyState
+            title="No findings match the filters"
+            action={
+              <Button size="small" onClick={() => setFilter(noFilter)}>
+                Clear filters
+              </Button>
+            }
+          />
+        )}
+        {refreshing && <LinearProgress className={styles.refresh} aria-label="Refreshing the report" />}
         <div className={styles.findings} aria-label="Findings" onKeyDown={onKeyDown}>
-          {groups.map((group) => {
+          {bandsShown.map((group) => {
             const collapsed = group.band.id === "optional" && !triage.optionalOpen;
             const heading = (
               <>
@@ -402,53 +434,62 @@ export const ReportView = ({ pr, review, working }: ReportViewProps): JSX.Elemen
                 <span className={styles.bandCount}>{bandCount(group, triage.filter)}</span>
               </>
             );
+            const rows = group.findings.map((f) => (
+              <FindingRow
+                key={f.comment.id}
+                finding={f}
+                repo={pr.repo}
+                gitRef={review.sha}
+                expanded={triage.expanded.includes(f.comment.id)}
+                focused={triage.focused === f.comment.id || (triage.focused === null && order[0] === f)}
+                selected={triage.selected.includes(f.comment.id)}
+                busy={busy(f.comment)}
+                decidedAt={f.comment.decision === null ? earlier.get(f.comment.id) : undefined}
+                draft={triage.notes[f.comment.id]}
+                onToggle={() => dispatch(findingToggled({ pr: pr.key, value: f.comment.id }))}
+                onFocus={() => {
+                  if (triage.focused !== f.comment.id) {
+                    dispatch(findingFocused({ pr: pr.key, value: f.comment.id }));
+                  }
+                }}
+                onSelect={() => dispatch(selectionToggled({ pr: pr.key, value: f.comment.id }))}
+                onDecide={(d, s) => decide(f, d, s)}
+                onNote={(text) => saveNote(f.comment, text)}
+                onOpenAgent={openAgent}
+                environment={remote ? environment : undefined}
+              />
+            ));
+            if (group.band.id !== "optional") {
+              return (
+                <section key={group.band.id} aria-label={group.band.title}>
+                  <h3 className={styles.band}>{heading}</h3>
+                  {rows}
+                </section>
+              );
+            }
             return (
               <section key={group.band.id} aria-label={group.band.title}>
-                {group.band.id === "optional" ? (
-                  <button
-                    type="button"
-                    className={`${styles.band} ${styles.bandToggle}`}
-                    aria-expanded={!collapsed}
-                    onClick={() => dispatch(optionalToggled(pr.key))}
-                  >
-                    {heading}
-                    <span aria-hidden="true">{collapsed ? "▸" : "▾"}</span>
-                  </button>
-                ) : (
-                  <h3 className={styles.band}>{heading}</h3>
-                )}
-                {!collapsed &&
-                  group.findings.map((f) => (
-                    <FindingRow
-                      key={f.comment.id}
-                      finding={f}
-                      repo={pr.repo}
-                      gitRef={review.sha}
-                      expanded={triage.expanded.includes(f.comment.id)}
-                      focused={triage.focused === f.comment.id || (triage.focused === null && order[0] === f)}
-                      selected={triage.selected.includes(f.comment.id)}
-                      busy={busy(f.comment)}
-                      decidedAt={f.comment.decision === null ? earlier.get(f.comment.id) : undefined}
-                      draft={triage.notes[f.comment.id]}
-                      onToggle={() => dispatch(findingToggled({ pr: pr.key, value: f.comment.id }))}
-                      onFocus={() => {
-                        if (triage.focused !== f.comment.id) {
-                          dispatch(findingFocused({ pr: pr.key, value: f.comment.id }));
-                        }
-                      }}
-                      onSelect={() => dispatch(selectionToggled({ pr: pr.key, value: f.comment.id }))}
-                      onDecide={(d, s) => decide(f, d, s)}
-                      onNote={(text) => saveNote(f.comment, text)}
-                      onOpenAgent={openAgent}
-                      environment={remote ? environment : undefined}
-                    />
-                  ))}
+                <Disclosure
+                  id={`report-optional-${pr.key.replace(/[^A-Za-z0-9_-]/g, "-")}`}
+                  level="group"
+                  open={!collapsed}
+                  onOpenChange={() => dispatch(optionalToggled(pr.key))}
+                  title={heading}
+                >
+                  {/* Collapsed rows are not mounted: a hidden note field would still match the screen's queries. */}
+                  {collapsed ? null : rows}
+                </Disclosure>
               </section>
             );
           })}
         </div>
       </div>
       <footer className={styles.actionBar} aria-label="Actions">
+        {shownReason !== null && (
+          <div className={styles.reasonSlot}>
+            <DisabledReason id={reasonId}>{shownReason}</DisabledReason>
+          </div>
+        )}
         <span className={styles.tally} aria-label="Tally">
           {parts.map((part) => (
             <span key={part.key} data-kind={part.key}>
@@ -465,10 +506,22 @@ export const ReportView = ({ pr, review, working }: ReportViewProps): JSX.Elemen
           Open full report
         </Button>
         {/* Disabled while the agent works, so nothing is acted on while findings still arrive. */}
-        <Button size="small" variant="outlined" disabled={working || offline || toComment === 0} onClick={comment}>
+        <Button
+          size="small"
+          variant="outlined"
+          disabled={commentReason !== null}
+          aria-describedby={describedBy(commentReason)}
+          onClick={comment}
+        >
           {toComment > 0 && !working ? `Comment on ${toComment}…` : "Comment…"}
         </Button>
-        <Button size="small" variant="contained" disabled={working || offline || toFix === 0} onClick={fix}>
+        <Button
+          size="small"
+          variant="contained"
+          disabled={fixReason !== null}
+          aria-describedby={describedBy(fixReason)}
+          onClick={fix}
+        >
           {toFix > 0 && !working ? `Fix ${toFix}…` : "Fix…"}
         </Button>
       </footer>

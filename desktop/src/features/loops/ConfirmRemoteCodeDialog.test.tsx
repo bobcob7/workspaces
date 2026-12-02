@@ -18,7 +18,7 @@ const renderDialog = (props: Partial<Parameters<typeof ConfirmRemoteCodeDialog>[
 describe("ConfirmRemoteCodeDialog", () => {
   it("names the environment and shows the script read-only", () => {
     renderDialog();
-    expect(screen.getByText("Run code on linux-server?")).toBeInTheDocument();
+    expect(screen.getByText("Save and allow this script to run on linux-server?")).toBeInTheDocument();
     expect(
       screen.getByText(
         "This script runs as the agent's user on linux-server every 1h, outside Claude Code's permissions. Anyone who can use this app can run code there.",
@@ -39,7 +39,7 @@ describe("ConfirmRemoteCodeDialog", () => {
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onCancel).toHaveBeenCalledTimes(1);
     expect(onConfirm).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "Run on linux-server" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save and allow" }));
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 

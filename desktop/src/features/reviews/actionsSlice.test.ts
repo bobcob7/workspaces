@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { commentPlan, fakeApi, fakeHost, fixPlan, head, testStore } from "../../test/fixtures";
 import { attachKey, openTerminal, submitDelay } from "../terminals/terminalsSlice";
 import type { PostRequest } from "../../api";
-import { attachSettle, openCommentDialog, openFixDialog, postReview, sendFix } from "./actionsSlice";
+import { attachSettle, openCommentDialog, openFixDialog, openOnForge, postReview, sendFix } from "./actionsSlice";
 import { reportKey } from "./reportsSlice";
 
 const subject = { prKey: "github.com/bobcob7/buff-bear#42", repo: "github.com/bobcob7/buff-bear", ref: head };
@@ -80,7 +80,7 @@ describe("postReview", () => {
     expect(lastNotice(store.getState())).toEqual({
       severity: "info",
       message: "Posted, but recording it in the review failed: boom",
-      action: { label: "View on GitHub", href: url },
+      action: { label: "Open on GitHub", href: url },
     });
   });
 });
@@ -142,5 +142,11 @@ describe("remote review actions", () => {
     const api = fakeApi();
     await testStore({ api }).dispatch(openCommentDialog({ ...subject, number: 42 }));
     expect(api.reviewCommentPlan).toHaveBeenCalledWith(subject.repo, head, 42, "local", undefined);
+  });
+
+  it("names the forge link for the pull request's forge", () => {
+    expect(openOnForge("github")).toBe("Open on GitHub");
+    expect(openOnForge("forgejo")).toBe("Open on Forgejo");
+    expect(openOnForge(null)).toBe("Open on GitHub");
   });
 });

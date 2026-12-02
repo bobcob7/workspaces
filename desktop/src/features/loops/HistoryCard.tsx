@@ -1,13 +1,18 @@
-import { Button, Chip, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle } from "@mui/material";
+import { Button } from "@mui/material";
 import { useEffect, useState, type JSX } from "react";
 import type { Loop, LoopHistoryRun } from "../../api";
 import { age } from "../../format";
 import { useAppDispatch, useAppSelector } from "../../store";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { DataTable, type DataTableColumn } from "../../ui/DataTable";
+import { EmptyState } from "../../ui/EmptyState";
+import { ErrorState } from "../../ui/ErrorState";
+import { Tag, type Tone } from "../../ui/Tag";
 import { selected, sectionChosen } from "../ui/uiSlice";
 import { Card } from "./Card";
-import { formatDuration, runSummary, statusColor, statusLabel } from "./history";
+import { asError, formatDuration, runSummary, statusColor, statusLabel } from "./history";
 import { clearLoopHistory, fetchLoopHistory, historyFetchLimit, loopKey, runClosed } from "./loopDataSlice";
-import { selectLoopBusy } from "./loopsSlice";
+import { runLoopNow, selectLoopBusy } from "./loopsSlice";
 import { loopLabel } from "./formValues";
 import { RunDialog } from "./RunDialog";
 import styles from "./HistoryCard.module.css";
@@ -15,19 +20,36 @@ import styles from "./HistoryCard.module.css";
 /** Runs shown per page of a loop's history. */
 export const historyPageSize = 10;
 
-const WorkspaceLink = ({ run, disabled }: { readonly run: LoopHistoryRun; readonly disabled: boolean }): JSX.Element | null => {
+const dash = "–";
+
+const toneOf = (color: ReturnType<typeof statusColor>): Tone => {
+  switch (color) {
+    case "success":
+      return "success";
+    case "error":
+      return "danger";
+    case "info":
+      return "info";
+    case "warning":
+      return "warning";
+    case "default":
+      return "neutral";
+  }
+};
+
+/** The agent a run left behind: a button that shows it, or its removed name, or a dash. */
+const AgentCell = ({ run, disabled }: { readonly run: LoopHistoryRun; readonly disabled: boolean }): JSX.Element => {
   const dispatch = useAppDispatch();
   if (run.workspace === null) {
-    return null;
+    return <span className={styles.muted}>{dash}</span>;
   }
   const workspace = run.workspace;
   if (!run.workspaceExists) {
     return <span className={styles.muted}>{workspace} (removed)</span>;
   }
   return (
-    <button
-      type="button"
-      className={styles.link}
+    <Button
+      size="small"
       disabled={disabled}
       onClick={() => {
         dispatch(sectionChosen("agents"));
@@ -35,26 +57,11 @@ const WorkspaceLink = ({ run, disabled }: { readonly run: LoopHistoryRun; readon
       }}
     >
       Open {workspace}
-    </button>
+    </Button>
   );
 };
 
-const RunRow = ({ run, disabled, onOpen }: { readonly run: LoopHistoryRun; readonly disabled: boolean; readonly onOpen: () => void }): JSX.Element => (
-  <li className={styles.run}>
-    <button type="button" className={styles.runButton} onClick={onOpen}>
-      <span className={styles.runTitle}>Run {run.seq}</span>
-      <Chip component="span" size="small" label={statusLabel(run)} color={statusColor(run.status)} />
-      <span className={styles.muted}>
-        {new Date(run.startedAt).toLocaleString()} · {age(run.startedAt)}
-      </span>
-      <span>{formatDuration(run.durationSeconds)}</span>
-      <span className={styles.summary}>{runSummary(run)}</span>
-    </button>
-    <WorkspaceLink run={run} disabled={disabled} />
-  </li>
-);
-
-/** The loop's runs, newest first, a page at a time, with a dialog per run and the history's own actions. */
+/** The loop's runs, newest first, a page at a time, each opening its details in a drawer, with the history's own actions. */
 export const HistoryCard = ({ loop }: { readonly loop: Loop }): JSX.Element => {
   const dispatch = useAppDispatch();
   const data = useAppSelector((s) => s.loopData);
@@ -84,6 +91,23 @@ export const HistoryCard = ({ loop }: { readonly loop: Loop }): JSX.Element => {
   const current = Math.min(page, pages - 1);
   const shown = runs.slice(current * historyPageSize, (current + 1) * historyPageSize);
 
+  const columns: readonly DataTableColumn<LoopHistoryRun>[] = [
+    {
+      key: "run",
+      header: "Run",
+      render: (run) => (
+        <Button size="small" aria-label={`Run details: Run ${run.seq}`} onClick={() => setOpenSeq(run.seq)}>
+          Run {run.seq}
+        </Button>
+      ),
+    },
+    { key: "status", header: "Status", render: (run) => <Tag tone={toneOf(statusColor(run.status))}>{statusLabel(run)}</Tag> },
+    { key: "started", header: "Started", render: (run) => `${new Date(run.startedAt).toLocaleString()} · ${age(run.startedAt)}` },
+    { key: "duration", header: "Duration", render: (run) => formatDuration(run.durationSeconds) },
+    { key: "result", header: "Result", render: (run) => runSummary(run) || dash },
+    { key: "agent", header: "Agent", render: (run) => <AgentCell run={run} disabled={busy} /> },
+  ];
+
   return (
     <Card title="History">
       <div className={styles.content}>
@@ -92,27 +116,25 @@ export const HistoryCard = ({ loop }: { readonly loop: Loop }): JSX.Element => {
             Refresh
           </Button>
           <Button size="small" color="error" disabled={busy} onClick={() => setConfirming(true)}>
-            Clear history
+            Clear history…
           </Button>
         </div>
         {error !== null && (
-          <div className={styles.error}>
-            <p role="alert" className={styles.muted}>
-              {error.message}
-            </p>
-            <Button size="small" onClick={refresh}>
-              Retry
-            </Button>
-          </div>
+          <ErrorState title="Couldn't load history." onRetry={refresh}>
+            {error.message}
+          </ErrorState>
         )}
-        {history !== null && runs.length === 0 && <p className={styles.muted}>No runs yet.</p>}
-        {runs.length > 0 && (
-          <ul aria-label="Run history" className={styles.runs}>
-            {shown.map((run) => (
-              <RunRow key={run.seq} run={run} disabled={busy} onOpen={() => setOpenSeq(run.seq)} />
-            ))}
-          </ul>
+        {history !== null && runs.length === 0 && error === null && (
+          <EmptyState
+            title="No runs yet"
+            action={
+              <Button variant="outlined" disabled={busy} onClick={() => void dispatch(runLoopNow({ name: loop.name, environment: loop.environment }))}>
+                Run now
+              </Button>
+            }
+          />
         )}
+        {runs.length > 0 && <DataTable label="Run history" columns={columns} rows={shown} rowKey={(run) => `${run.seq}`} />}
         {pages > 1 && (
           <nav aria-label="History pages" className={styles.pager}>
             <Button size="small" disabled={current === 0} onClick={() => setPage(current - 1)}>
@@ -138,24 +160,21 @@ export const HistoryCard = ({ loop }: { readonly loop: Loop }): JSX.Element => {
           }}
         />
       )}
-      <Dialog open={confirming} onClose={() => setConfirming(false)} className={styles.dialog}>
-        <DialogTitle>Clear the history of {loopLabel(loop)}?</DialogTitle>
-        <DialogContent>
-          <DialogContentText>Saved reports are deleted too.</DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setConfirming(false)}>Cancel</Button>
-          <Button
-            color="error"
-            onClick={() => {
-              setConfirming(false);
-              void dispatch(clearLoopHistory({ name: loop.name, environment: loop.environment, confirmed: true }));
-            }}
-          >
-            Clear history
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <ConfirmDialog
+        open={confirming}
+        title={`Clear the history of ${loopLabel(loop)}?`}
+        confirmLabel="Clear history"
+        tone="danger"
+        onClose={() => setConfirming(false)}
+        onConfirm={async () => {
+          const result = await dispatch(clearLoopHistory({ name: loop.name, environment: loop.environment, confirmed: true }));
+          if (!clearLoopHistory.fulfilled.match(result)) {
+            throw asError(result.payload);
+          }
+        }}
+      >
+        Saved reports are deleted too.
+      </ConfirmDialog>
     </Card>
   );
 };

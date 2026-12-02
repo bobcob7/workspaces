@@ -42,6 +42,8 @@ export interface LoopsState {
   readonly formError: AppError | null;
   /** The `loopKey` of the loop an action is running on. */
   readonly busy: string | null;
+  /** The loop form has edits not yet saved; selecting another loop asks first. */
+  readonly dirty: boolean;
   /** The request id of the newest fetch; an older fetch that settles later is ignored. */
   readonly latestRequestId: string | null;
 }
@@ -49,6 +51,7 @@ export interface LoopsState {
 const emptyEnvironment: EnvironmentLoops = { items: [], loadedAt: null, error: null, loopsUnknown: false };
 
 const initialState: LoopsState = {
+  dirty: false,
   byEnvironment: {},
   warnings: [],
   selected: null,
@@ -226,6 +229,9 @@ const loopsSlice = createSlice({
       state.creating = false;
       state.formError = null;
     },
+    formDirtyChanged: (state, action: PayloadAction<boolean>) => {
+      state.dirty = action.payload;
+    },
     editingCancelled: (state) => {
       state.editing = false;
       state.formError = null;
@@ -319,5 +325,5 @@ export interface LoopTarget {
   readonly environment?: string;
 }
 
-export const { loopSelected, creatingStarted, creatingCancelled, editingStarted, editingCancelled } = loopsSlice.actions;
+export const { loopSelected, creatingStarted, creatingCancelled, editingStarted, editingCancelled, formDirtyChanged } = loopsSlice.actions;
 export const loopsReducer = loopsSlice.reducer;

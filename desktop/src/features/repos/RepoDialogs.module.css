@@ -1,50 +1,38 @@
-.content {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding-top: 8px !important;
-}
-
 .mono {
   font-family: var(--font-mono);
 }
 
 .hint {
-  margin-top: -10px;
-  color: var(--text-muted);
-  font-size: 12px;
+  margin-top: calc(var(--space-2) * -1);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
 }
 
 .error {
-  color: var(--danger);
+  color: var(--color-danger);
 }
 
 .candidates {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 6px;
+  gap: var(--space-1-5);
+  margin-top: var(--space-1-5);
 }
 
 .prose {
-  color: var(--text);
-  font-size: 13px;
-  line-height: 1.55;
+  color: var(--color-text);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-prose);
 }
 
 .prose p {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-2);
 }
 
 .prose code {
   font-family: var(--font-mono);
-  font-size: 12px;
-  background: var(--panel-raised);
-  padding: 1px 4px;
-  border-radius: 4px;
-}
-
-.info {
-  background: color-mix(in srgb, var(--accent) 12%, transparent) !important;
-  color: #b9d8ff !important;
+  font-size: var(--font-size-sm);
+  background: var(--color-surface-raised);
+  padding: var(--space-0-5) var(--space-1);
+  border-radius: var(--radius-sm);
 }

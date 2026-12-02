@@ -9,6 +9,8 @@ export interface InlinePanelProps {
   readonly onSubmit: () => Promise<void> | void;
   readonly onCancel: () => void;
   readonly busy?: boolean;
+  /** Keeps the submit button disabled while the form can't be submitted as it stands (a field error). */
+  readonly submitDisabled?: boolean;
   readonly error?: string | null;
   readonly children: ReactNode;
 }
@@ -21,6 +23,7 @@ export const InlinePanel = ({
   onSubmit,
   onCancel,
   busy = false,
+  submitDisabled = false,
   error,
   children,
 }: InlinePanelProps): JSX.Element | null => {
@@ -50,7 +53,7 @@ export const InlinePanel = ({
         <Button variant="text" onClick={onCancel} disabled={busy}>
           Cancel
         </Button>
-        <Button type="submit" variant="contained" loading={busy}>
+        <Button type="submit" variant="contained" loading={busy} disabled={submitDisabled}>
           {submitLabel}
         </Button>
       </div>

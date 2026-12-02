@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Api, AppError } from "../../api";
@@ -13,6 +13,11 @@ const renderGroup = (api: Api = fakeApi()) => {
 };
 
 const endpointsTable = async (): Promise<HTMLElement> => screen.findByRole("table", { name: "Endpoints table" });
+
+/** Confirms the open remove dialog with its danger button. */
+const confirmRemove = async (): Promise<void> => {
+  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
+};
 
 describe("daemonSummary", () => {
   it("names the origin, pid and runner count of a running service", () => {
@@ -106,19 +111,41 @@ describe("ModelsGroup", () => {
   it("shows the runner service line with where it was started from", async () => {
     renderGroup(fakeApi({ daemonStatus: vi.fn(async () => daemonStatus({ origin: "transient" })) }));
     expect(await screen.findByText("running · started by a terminal · pid 40211 · 2 runners")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Running" })).toBeInTheDocument();
   });
 
-  it("shows not running without a Restart button", async () => {
+  it("shows not running without a Restart daemon button", async () => {
     renderGroup(fakeApi({ daemonStatus: vi.fn(async () => daemonStatus({ running: false, pid: null, origin: null, runners: [] })) }));
     expect(await screen.findByText("not running")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Restart" })).not.toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Not running" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Restart daemon" })).not.toBeInTheDocument();
   });
 
-  it("calls daemon_restart once when Restart is clicked", async () => {
+  it("calls daemon_restart once when Restart daemon is clicked", async () => {
     const api = fakeApi({ daemonRestart: vi.fn(async () => daemonStopped()) });
     renderGroup(api);
-    await userEvent.click(await screen.findByRole("button", { name: "Restart" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Restart daemon" }));
     expect(api.daemonRestart).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows an endpoint's health as a word, Not tested until it is tested", async () => {
+    renderGroup();
+    expect(await screen.findByText("Not tested")).toBeInTheDocument();
+    await userEvent.click(within(await endpointsTable()).getByRole("button", { name: "Test connection" }));
+    expect(await screen.findByText("Responding")).toBeInTheDocument();
+    expect(screen.queryByText("Not tested")).not.toBeInTheDocument();
+  });
+
+  it("shows a failed test as Didn't answer", async () => {
+    renderGroup(
+      fakeApi({
+        runnerCheck: vi.fn(async () => {
+          throw { code: "endpoint_unreachable", message: "gpu said so" } satisfies AppError;
+        }),
+      }),
+    );
+    await userEvent.click(within(await endpointsTable()).getByRole("button", { name: "Test connection" }));
+    expect(await screen.findByText("Didn't answer")).toBeInTheDocument();
   });
 
   it("shows a passing test connection in one line", async () => {
@@ -163,7 +190,7 @@ describe("ModelsGroup", () => {
   it("saves only the changed endpoint key, and writes the token without showing it", async () => {
     const api = fakeApi();
     renderGroup(api);
-    await userEvent.click(within(await endpointsTable()).getByRole("button", { name: "Edit" }));
+    await userEvent.click(within(await endpointsTable()).getByRole("button", { name: "Edit…" }));
     const url = screen.getByLabelText("URL");
     await userEvent.clear(url);
     await userEvent.type(url, "http://gpu-b:1234");
@@ -176,14 +203,51 @@ describe("ModelsGroup", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("removes an endpoint's whole table and clears its token", async () => {
+  it("opens the edit form as an inline panel, not a dialog", async () => {
+    renderGroup();
+    await userEvent.click(within(await endpointsTable()).getByRole("button", { name: "Edit…" }));
+    expect(screen.getByRole("form", { name: "Edit gpu" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("removes an endpoint's whole table and clears its token once confirmed", async () => {
     const api = fakeApi();
     renderGroup(api);
-    await userEvent.click(within(await endpointsTable()).getByRole("button", { name: "Remove" }));
+    await userEvent.click(within(await endpointsTable()).getByRole("button", { name: "Remove…" }));
+    expect(api.configUnset).not.toHaveBeenCalled();
+    await confirmRemove();
     expect(api.configUnset).toHaveBeenCalledTimes(1);
     expect(api.configUnset).toHaveBeenCalledWith("endpoints.gpu");
     expect(api.configSet).not.toHaveBeenCalled();
     expect(api.endpointTokenSet).toHaveBeenCalledWith("gpu", "");
+  });
+
+  it("names the endpoint and its token in the remove confirm", async () => {
+    renderGroup();
+    await userEvent.click(within(await endpointsTable()).getByRole("button", { name: "Remove…" }));
+    const dialog = screen.getByRole("dialog", { name: "Remove gpu?" });
+    expect(within(dialog).getByText(/its token from secrets\.env/)).toBeInTheDocument();
+  });
+
+  it("keeps the remove confirm open and busy while the removal runs", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const api = fakeApi({
+      configUnset: vi.fn(async (key: string) => {
+        await gate;
+        return configUnsetChange(key);
+      }),
+    });
+    renderGroup(api);
+    await userEvent.click(within(await endpointsTable()).getByRole("button", { name: "Remove…" }));
+    await confirmRemove();
+    const dialog = screen.getByRole("dialog", { name: "Remove gpu?" });
+    expect(within(dialog).getByRole("button", { name: "Remove" })).toBeDisabled();
+    release();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(api.configUnset).toHaveBeenCalledWith("endpoints.gpu");
   });
 
   it("refreshes the table when the config writes land but the token write fails", async () => {
@@ -193,7 +257,7 @@ describe("ModelsGroup", () => {
       }),
     });
     renderGroup(api);
-    await userEvent.click(within(await endpointsTable()).getByRole("button", { name: "Edit" }));
+    await userEvent.click(within(await endpointsTable()).getByRole("button", { name: "Edit…" }));
     const url = screen.getByLabelText("URL");
     await userEvent.clear(url);
     await userEvent.type(url, "http://gpu-b:1234");
@@ -204,33 +268,58 @@ describe("ModelsGroup", () => {
     expect(vi.mocked(api.runnerSettingsGet).mock.calls.length).toBeGreaterThan(loads);
   });
 
-  it("refreshes the table when removing an endpoint clears the config but not the token", async () => {
+  it("keeps the remove confirm open with the error when removing an endpoint clears the config but not the token", async () => {
     const api = fakeApi({
       endpointTokenSet: vi.fn(async () => {
         throw { code: "state_write_failed", message: "disk full" } satisfies AppError;
       }),
     });
     renderGroup(api);
-    await userEvent.click(within(await endpointsTable()).getByRole("button", { name: "Remove" }));
-    expect(await screen.findByText("disk full")).toBeInTheDocument();
+    await userEvent.click(within(await endpointsTable()).getByRole("button", { name: "Remove…" }));
+    await confirmRemove();
+    const dialog = await screen.findByRole("dialog", { name: "Remove gpu?" });
+    expect(within(dialog).getByText("disk full")).toBeInTheDocument();
     expect(vi.mocked(api.runnerSettingsGet).mock.calls.length).toBeGreaterThan(1);
   });
 
-  it("refuses a new endpoint whose name is not a config name", async () => {
+  it("refuses a new endpoint whose name is not a config name, on the name field", async () => {
     const api = fakeApi();
     renderGroup(api);
-    await userEvent.click(await screen.findByRole("button", { name: "Add endpoint" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Add endpoint…" }));
     await userEvent.type(screen.getByLabelText("Name"), "Bad Name");
     await userEvent.type(screen.getByLabelText("URL"), "http://x:1");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("A name is lowercase letters, digits and dashes, starting with a letter")).toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("URL")).toHaveAttribute("aria-invalid", "false");
     expect(api.configSet).not.toHaveBeenCalled();
+  });
+
+  it("refuses a new endpoint with no URL, on the URL field", async () => {
+    const api = fakeApi();
+    renderGroup(api);
+    await userEvent.click(await screen.findByRole("button", { name: "Add endpoint…" }));
+    await userEvent.type(screen.getByLabelText("Name"), "gpu-b");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("A URL is needed")).toBeInTheDocument();
+    expect(screen.getByLabelText("URL")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Name")).toHaveAttribute("aria-invalid", "false");
+    expect(api.configSet).not.toHaveBeenCalled();
+  });
+
+  it("closes the add endpoint panel on Escape", async () => {
+    renderGroup();
+    await userEvent.click(await screen.findByRole("button", { name: "Add endpoint…" }));
+    await userEvent.click(screen.getByLabelText("Name"));
+    expect(screen.getByRole("form", { name: "Add an endpoint" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("form", { name: "Add an endpoint" })).not.toBeInTheDocument();
   });
 
   it("writes every key of a new endpoint", async () => {
     const api = fakeApi();
     renderGroup(api);
-    await userEvent.click(await screen.findByRole("button", { name: "Add endpoint" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Add endpoint…" }));
     await userEvent.type(screen.getByLabelText("Name"), "gpu-b");
     await userEvent.type(screen.getByLabelText("URL"), "http://gpu-b:1234");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -239,10 +328,17 @@ describe("ModelsGroup", () => {
     expect(api.configSet).toHaveBeenCalledWith("endpoints.gpu-b.api", ["openai"]);
   });
 
-  it("keeps the models table wide enough that its inputs aren't squeezed", async () => {
+  it("says there are no endpoints yet when none are configured", async () => {
+    renderGroup(fakeApi({ runnerSettingsGet: vi.fn(async () => runnerSettings({ endpoints: [], models: [], roles: [], runner: { model: "" } })) }));
+    expect(await screen.findByText("No endpoints yet")).toBeInTheDocument();
+  });
+
+  it("gives the models table its cells' column names, so each stacks under its heading on a phone", async () => {
     renderGroup();
     const table = await screen.findByRole("table", { name: "Models table" });
-    expect(table).toHaveClass("modelsTable");
+    const idCell = within(table).getByLabelText("ID for qwen9b").closest("td");
+    expect(idCell).toHaveAttribute("data-label", "ID");
+    expect(within(table).getAllByRole("columnheader")).toHaveLength(8);
   });
 
   it("gives the model ID input room for a whole model id", async () => {
@@ -258,7 +354,7 @@ describe("ModelsGroup", () => {
       renderGroup(noModels());
       expect(await screen.findByText("No models yet")).toBeInTheDocument();
       expect(screen.getByText(/Test an endpoint above/)).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Add model" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Add model…" })).toBeInTheDocument();
     });
 
     it("lists the served models of a tested endpoint, each with Add as model", async () => {
@@ -286,7 +382,7 @@ describe("ModelsGroup", () => {
     it("takes a typed model id when nothing has been checked", async () => {
       const api = noModels();
       renderGroup(api);
-      await userEvent.click(await screen.findByRole("button", { name: "Add model" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Add model…" }));
       await userEvent.type(screen.getByLabelText("Alias"), "mine");
       await userEvent.type(screen.getByLabelText("Model ID"), "llama3:8b");
       const context = screen.getByLabelText("Context tokens");
@@ -301,7 +397,7 @@ describe("ModelsGroup", () => {
       renderGroup(api);
       await userEvent.click(within(await endpointsTable()).getByRole("button", { name: "Test connection" }));
       await screen.findByRole("list", { name: "Models served by gpu" });
-      await userEvent.click(screen.getByRole("button", { name: "Add model" }));
+      await userEvent.click(screen.getByRole("button", { name: "Add model…" }));
       await userEvent.click(screen.getByLabelText("Model ID"));
       expect(screen.getByRole("option", { name: "qwen/qwen3.5-9b" })).toBeInTheDocument();
       await userEvent.click(screen.getByRole("option", { name: "Other…" }));
@@ -309,20 +405,22 @@ describe("ModelsGroup", () => {
       expect(screen.getByLabelText("Model ID")).toHaveValue("custom");
     });
 
-    it("refuses an alias that is not a config name and a context below the floor", async () => {
+    it("refuses an alias that is not a config name and a context below the floor, each on its field", async () => {
       const api = noModels();
       renderGroup(api);
-      await userEvent.click(await screen.findByRole("button", { name: "Add model" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Add model…" }));
       await userEvent.type(screen.getByLabelText("Alias"), "Bad Alias");
       await userEvent.type(screen.getByLabelText("Model ID"), "m");
       await userEvent.click(screen.getByRole("button", { name: "Save" }));
       expect(await screen.findByText("An alias is lowercase letters, digits and dashes, starting with a letter")).toBeInTheDocument();
+      expect(screen.getByLabelText("Alias")).toHaveAttribute("aria-invalid", "true");
       await userEvent.clear(screen.getByLabelText("Alias"));
       await userEvent.type(screen.getByLabelText("Alias"), "ok");
       await userEvent.clear(screen.getByLabelText("Context tokens"));
       await userEvent.type(screen.getByLabelText("Context tokens"), "100");
       await userEvent.click(screen.getByRole("button", { name: "Save" }));
       expect(await screen.findByText("Context tokens must be at least 16384")).toBeInTheDocument();
+      expect(screen.getByLabelText("Context tokens")).toHaveAttribute("aria-invalid", "true");
       expect(api.configSet).not.toHaveBeenCalled();
     });
 
@@ -334,19 +432,19 @@ describe("ModelsGroup", () => {
         }),
       });
       renderGroup(api);
-      await userEvent.click(await screen.findByRole("button", { name: "Add model" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Add model…" }));
       await userEvent.type(screen.getByLabelText("Alias"), "x");
       await userEvent.type(screen.getByLabelText("Model ID"), "m");
       await userEvent.click(screen.getByRole("button", { name: "Save" }));
       expect(await screen.findByText("models.x.endpoint isn't a defined endpoint")).toBeInTheDocument();
-      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      expect(screen.getByRole("form", { name: "Add a model" })).toBeInTheDocument();
     });
   });
 
   it("refuses an alias that already exists", async () => {
     const api = fakeApi();
     renderGroup(api);
-    await userEvent.click(await screen.findByRole("button", { name: "Add model" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Add model…" }));
     await userEvent.type(screen.getByLabelText("Alias"), "qwen9b");
     await userEvent.type(screen.getByLabelText("Model ID"), "m");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -354,10 +452,20 @@ describe("ModelsGroup", () => {
     expect(api.configSet).not.toHaveBeenCalled();
   });
 
-  it("removes a model's whole table", async () => {
+  it("confirms before removing a model, and names it as a default only when it is one", async () => {
     const api = fakeApi();
     renderGroup(api);
     await userEvent.click(await screen.findByRole("button", { name: "Remove qwen27b" }));
+    expect(api.configUnset).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("dialog", { name: "Remove qwen27b?" });
+    expect(within(dialog).getByText(/It is not the default model/)).toBeInTheDocument();
+  });
+
+  it("removes a model's whole table once confirmed", async () => {
+    const api = fakeApi();
+    renderGroup(api);
+    await userEvent.click(await screen.findByRole("button", { name: "Remove qwen27b" }));
+    await confirmRemove();
     expect(api.configUnset).toHaveBeenCalledTimes(1);
     expect(api.configUnset).toHaveBeenCalledWith("models.qwen27b");
   });
@@ -366,10 +474,12 @@ describe("ModelsGroup", () => {
     const api = fakeApi();
     renderGroup(api);
     await userEvent.click(await screen.findByRole("button", { name: "Remove qwen9b" }));
+    expect(within(screen.getByRole("dialog")).getByText(/It is the default model/)).toBeInTheDocument();
+    await confirmRemove();
     expect(vi.mocked(api.configUnset).mock.calls.map((call) => call[0])).toEqual(["runner.model", "models.qwen9b"]);
   });
 
-  it("puts the default back when removing it fails", async () => {
+  it("puts the default back when removing it fails, and keeps the confirm open with the error", async () => {
     const api = fakeApi({
       configUnset: vi.fn(async (key: string) => {
         if (key === "models.qwen9b") {
@@ -380,7 +490,9 @@ describe("ModelsGroup", () => {
     });
     renderGroup(api);
     await userEvent.click(await screen.findByRole("button", { name: "Remove qwen9b" }));
+    await confirmRemove();
     expect(await screen.findByText("runner.roles.implementer.model uses it")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Remove qwen9b?" })).toBeInTheDocument();
     expect(api.configSet).toHaveBeenCalledWith("runner.model", ["qwen9b"]);
   });
 
@@ -390,6 +502,12 @@ describe("ModelsGroup", () => {
     await userEvent.click(await screen.findByLabelText("Default model"));
     await userEvent.click(screen.getByRole("option", { name: "qwen27b" }));
     expect(api.configSet).toHaveBeenCalledWith("runner.model", ["qwen27b"]);
+  });
+
+  it("names the roles table Model roles", async () => {
+    renderGroup();
+    expect(await screen.findByRole("heading", { name: "Model roles" })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "Model roles table" })).toBeInTheDocument();
   });
 
   it("says a default is needed when there are models and none is the default", async () => {
