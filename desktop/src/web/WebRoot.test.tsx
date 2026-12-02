@@ -29,7 +29,7 @@ describe("WebRoot", () => {
   it("shows a spinner until the session is known", () => {
     vi.stubGlobal("fetch", vi.fn(() => new Promise(() => undefined)));
     renderRoot();
-    expect(screen.getByRole("progressbar", { name: "Loading" })).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Loading Workspaces" })).toBeInTheDocument();
     vi.unstubAllGlobals();
   });
 
@@ -59,6 +59,7 @@ describe("WebRoot", () => {
     renderRoot();
     expect(await screen.findByRole("heading", { name: "Workspaces" })).toBeInTheDocument();
     expect(screen.queryByText("the app")).not.toBeInTheDocument();
+    expect(screen.queryByText("Your session ended. Log in again.")).not.toBeInTheDocument();
     vi.unstubAllGlobals();
   });
 
@@ -84,6 +85,7 @@ describe("WebRoot", () => {
       window.dispatchEvent(new Event("ws-online:unauthenticated"));
     });
     expect(await screen.findByRole("heading", { name: "Workspaces" })).toBeInTheDocument();
+    expect(screen.getByText("Your session ended. Log in again.")).toBeInTheDocument();
     vi.unstubAllGlobals();
   });
 });
