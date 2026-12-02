@@ -1,5 +1,7 @@
 import { useEffect, useRef, type JSX } from "react";
 import { useStore } from "react-redux";
+import { ChipButton } from "../../ui/ChipButton";
+import { ArtifactsIcon } from "../../ui/icons";
 import { useAppDispatch, useAppSelector, type RootState } from "../../store";
 import { artifactLinkOpened, loadArtifacts } from "./artifactsSlice";
 import styles from "./ArtifactRef.module.css";
@@ -7,7 +9,7 @@ import styles from "./ArtifactRef.module.css";
 export interface ArtifactRefProps {
   readonly id: string;
   readonly rev: number | null;
-  /** What the text said, shown until the artifact's title is known. */
+  /** What the text said; it is not shown, since the id is not a name. */
   readonly raw: string;
 }
 
@@ -81,32 +83,32 @@ const useRefetchWhenMissing = (missing: boolean): (() => void) => {
 };
 
 /**
- * A reference to an artifact, as a link that opens it in the app at the
+ * A reference to an artifact, as a chip that opens it in the app at the
  * revision it names (ADR 0084). It shows the title or name once the list
- * has loaded. An id the list lacks stays a link showing its raw text, and
- * the list is refetched in case the artifact is new.
+ * has loaded. An id the list lacks shows "Artifact not found", and the list
+ * is refetched in case the artifact is new.
  */
-export const ArtifactRef = ({ id, rev, raw }: ArtifactRefProps): JSX.Element => {
+export const ArtifactRef = ({ id, rev }: ArtifactRefProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const loaded = useArtifactsLoaded();
   const artifact = useAppSelector((s) => s.artifacts.items.find((item) => item.id === id));
   const unresolved = loaded && artifact === undefined;
   const refetch = useRefetchWhenMissing(unresolved);
-  const label = artifact === undefined ? raw : `${artifact.title ?? artifact.name}${rev === null ? "" : ` (r${rev})`}`;
+  const label = artifact === undefined ? "Artifact not found" : `${artifact.title ?? artifact.name}${rev === null ? "" : ` (r${rev})`}`;
   return (
-    <a
-      href={`#${id}`}
-      className={unresolved ? styles.unresolved : styles.link}
-      title={unresolved ? "not in the store yet" : raw}
-      onClick={(event) => {
-        event.preventDefault();
-        if (unresolved) {
-          refetch();
-        }
-        dispatch(artifactLinkOpened({ id, rev }));
-      }}
-    >
-      {label}
-    </a>
+    <span className={unresolved ? styles.unresolved : undefined}>
+      <ChipButton
+        icon={<ArtifactsIcon />}
+        onClick={() => {
+          if (unresolved) {
+            refetch();
+          }
+          dispatch(artifactLinkOpened({ id, rev }));
+        }}
+      >
+        <span className="sr-only">Open artifact</span>{" "}
+        {label}
+      </ChipButton>
+    </span>
   );
 };

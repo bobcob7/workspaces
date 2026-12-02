@@ -129,6 +129,21 @@ describe("MarkdownViewer", () => {
     );
   });
 
+  it("offers the Comment button for a selection that fires no mouseup, as a touch selection does", async () => {
+    const onComment = vi.fn();
+    const { container } = renderViewer({ source: "Today the cache is shared.\n", onComment });
+    const paragraph = container.querySelector("p") as HTMLParagraphElement;
+    const range = document.createRange();
+    range.selectNodeContents(paragraph);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+
+    document.dispatchEvent(new Event("selectionchange"));
+    await userEvent.click(await screen.findByRole("button", { name: "Comment" }));
+
+    expect(onComment).toHaveBeenCalledWith(expect.objectContaining({ quote: "Today the cache is shared." }), false, paragraph);
+  });
+
   it("places the selection Comment button in the viewer's box, with the class that positions it", async () => {
     const { container } = renderViewer({ source: "Today the cache is shared.\n", onComment: vi.fn() });
     const range = document.createRange();

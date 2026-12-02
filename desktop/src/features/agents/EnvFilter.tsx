@@ -1,5 +1,7 @@
 import type { JSX } from "react";
 import type { RemoteEnvironment } from "../../api";
+import { ChipButton } from "../../ui/ChipButton";
+import { StatusDot, type DotStatus } from "../../ui/StatusDot";
 import styles from "./EnvFilter.module.css";
 
 export interface EnvFilterProps {
@@ -9,46 +11,27 @@ export interface EnvFilterProps {
   readonly onChange: (environment: string | null) => void;
 }
 
-const dots: Readonly<Record<RemoteEnvironment["status"], string>> = {
-  online: "●",
-  offline: "○",
-  unknown: "○",
-  pending: "◌",
+/** The environment's state word beside its chip; the dot is never the only signal (ui/StatusDot). */
+const dotStatus: Readonly<Record<RemoteEnvironment["status"], DotStatus>> = {
+  online: "online",
+  offline: "offline",
+  unknown: "unknown",
+  pending: "pending",
 };
 
-interface ChipProps {
-  readonly label: string;
-  readonly dot?: string;
-  readonly status?: string;
-  readonly pressed: boolean;
-  readonly onClick: () => void;
-}
-
-const Chip = ({ label, dot, status, pressed, onClick }: ChipProps): JSX.Element => (
-  <button type="button" className={styles.chip} aria-pressed={pressed} title={status} onClick={onClick}>
-    {dot !== undefined && (
-      <span aria-hidden="true" data-status={status}>
-        {dot}
-      </span>
-    )}
-    {label}
-  </button>
-);
-
-/** The Agents list's environment chips: All, this machine, and each environment with its status dot (ADR 0075). */
+/** The Agents list's environment chips: All, This machine, and each environment with its status word (ADR 0075). */
 export const EnvFilter = ({ environments, value, onChange }: EnvFilterProps): JSX.Element => (
   <div role="group" aria-label="Environment" className={styles.row}>
-    <Chip label="All" pressed={value === null} onClick={() => onChange(null)} />
-    <Chip label="local" dot="●" status="online" pressed={value === "local"} onClick={() => onChange("local")} />
+    <ChipButton pressed={value === null} onClick={() => onChange(null)}>
+      All
+    </ChipButton>
+    <ChipButton pressed={value === "local"} onClick={() => onChange("local")}>
+      This machine
+    </ChipButton>
     {environments.map((env) => (
-      <Chip
-        key={env.name}
-        label={env.name}
-        dot={dots[env.status]}
-        status={env.status}
-        pressed={value === env.name}
-        onClick={() => onChange(env.name)}
-      />
+      <ChipButton key={env.name} pressed={value === env.name} onClick={() => onChange(env.name)}>
+        {env.name} <StatusDot status={dotStatus[env.status]} label={env.status} showLabel />
+      </ChipButton>
     ))}
   </div>
 );

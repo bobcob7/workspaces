@@ -1,5 +1,6 @@
-import { Button } from "@mui/material";
 import { useRef, type ChangeEvent, type JSX } from "react";
+import { AttachIcon, CloseIcon } from "../../ui/icons";
+import { IconButton } from "../../ui/IconButton";
 import { findRefs } from "./references";
 import { useAppSelector } from "../../store";
 import type { Attachments } from "./useAttachments";
@@ -21,9 +22,7 @@ export const AttachButton = ({ onFiles }: AttachButtonProps): JSX.Element => {
   };
   return (
     <>
-      <Button size="small" variant="outlined" onClick={() => input.current?.click()}>
-        Attach
-      </Button>
+      <IconButton label="Attach a file" icon={<AttachIcon />} onClick={() => input.current?.click()} />
       <input ref={input} type="file" multiple accept={artifactAccept} hidden onChange={onChange} />
     </>
   );
@@ -48,14 +47,12 @@ const AttachmentChips = ({ text, onTextChange }: AttachmentChipsProps): JSX.Elem
         return (
           <span key={id} className={styles.chip}>
             {name}
-            <button
-              type="button"
-              className={styles.remove}
-              aria-label={`Remove ${name}`}
+            <IconButton
+              size="sm"
+              label={`Remove ${name}`}
+              icon={<CloseIcon size={16} />}
               onClick={() => onTextChange(removeReference(text, id))}
-            >
-              ✕
-            </button>
+            />
           </span>
         );
       })}

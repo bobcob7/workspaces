@@ -1,16 +1,10 @@
 .section {
-  padding: 8px 0 4px;
-  border-top: 1px solid var(--border);
-}
-
-.summary {
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 600;
+  padding: var(--space-2) 0 var(--space-1);
+  border-top: 1px solid var(--color-border);
 }
 
 .rows {
-  margin: 6px 0 0;
+  margin: var(--space-1-5) 0 0;
   padding: 0;
   list-style: none;
 }
@@ -19,23 +13,22 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  min-height: 32px;
-  padding: 2px 6px;
-  border-radius: 6px;
+  gap: var(--space-2);
+  min-height: var(--row-height);
+  padding: var(--space-0-5) var(--space-1-5);
+  border-radius: var(--radius-md);
 }
 
 .row:hover {
-  background: var(--panel-raised);
+  background: var(--color-surface-hover);
 }
 
 .link,
 .name {
-  min-width: 140px;
   padding: 0;
   border: 0;
   background: none;
-  color: var(--accent);
+  color: var(--color-accent);
   font: inherit;
   text-align: left;
   cursor: pointer;
@@ -43,55 +36,46 @@
 }
 
 .name {
-  color: var(--text);
+  color: var(--color-text);
   cursor: default;
 }
 
 .removed .name {
-  color: var(--text-muted);
+  color: var(--color-text-muted);
 }
 
 .env {
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--status-running) 20%, var(--panel));
+  padding: var(--space-0-5) var(--space-1);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--status-running) 20%, var(--color-surface-raised));
   color: var(--status-running);
-  font-size: 10px;
+  font-size: var(--font-size-2xs);
 }
 
 .chip {
-  padding: 1px 8px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--panel-raised);
-  color: var(--text-muted);
-  font-size: 11px;
+  padding: var(--space-0-5) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-surface-raised);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
   white-space: nowrap;
 }
 
 .gone {
-  color: var(--text-muted);
-  font-size: 11px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
   font-style: italic;
 }
 
 .age {
   margin-left: auto;
-  color: var(--text-muted);
-  font-size: 12px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
 }
 
 @media (max-width: 720px) {
-  .row {
-    min-height: 40px;
-  }
-
   .link {
-    min-height: 40px;
-  }
-
-  .link,
-  .name {
-    min-width: 96px;
+    min-height: var(--control-height-sm);
   }
 }

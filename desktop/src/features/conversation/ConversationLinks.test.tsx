@@ -44,12 +44,12 @@ const reply = (text: string): ConversationItem => ({ kind: "assistant", id: "a",
 describe("ConversationView artifact links", () => {
   it("links a reference in a reply to the artifact, by title", async () => {
     show([reply("Read @artifact:art-1a2b3c4d/r2 first.")]);
-    expect(await screen.findByRole("link", { name: "Pitch: cache sharing (r2)" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Open artifact Pitch: cache sharing (r2)" })).toBeInTheDocument();
   });
 
   it("opens the artifact and revision in the app, not the browser", async () => {
     const { store, api } = show([reply("Read @artifact:art-1a2b3c4d/r2 first.")]);
-    await userEvent.click(await screen.findByRole("link", { name: "Pitch: cache sharing (r2)" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Open artifact Pitch: cache sharing (r2)" }));
     expect(store.getState().artifacts.selected).toBe("art-1a2b3c4d");
     expect(store.getState().artifacts.requestedRev).toBe(2);
     expect(store.getState().ui.section).toBe("artifacts");
@@ -70,7 +70,7 @@ describe("ConversationView artifact links", () => {
 
   it("keeps an id the store doesn't have as a link that still opens it", async () => {
     const { store } = show([reply("Gone: @artifact:art-00c0ffee.")]);
-    await userEvent.click(await screen.findByRole("link", { name: "@artifact:art-00c0ffee" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Open artifact Artifact not found" }));
     expect(store.getState().artifacts.selected).toBe("art-00c0ffee");
   });
 
@@ -78,7 +78,7 @@ describe("ConversationView artifact links", () => {
     show([{ kind: "user", id: "u", at: null, text: appendHint("Fix @artifact:art-1a2b3c4d") }]);
     expect(await screen.findByText("Artifacts:")).toBeInTheDocument();
     expect(screen.queryByText(/ws machine artifact get <id>/)).not.toBeInTheDocument();
-    expect(await screen.findAllByRole("link", { name: "Pitch: cache sharing" })).toHaveLength(2);
+    expect(await screen.findAllByRole("button", { name: "Open artifact Pitch: cache sharing" })).toHaveLength(2);
   });
 
   it("links references in a tool result", async () => {
@@ -87,7 +87,7 @@ describe("ConversationView artifact links", () => {
       { kind: "toolResult", id: "r", at: null, toolUseId: "t1", text: '{"reference": "@artifact:art-1a2b3c4d"}', isError: false },
     ]);
     await userEvent.click(await screen.findByText("add"));
-    expect(screen.getByRole("link", { name: "Pitch: cache sharing" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open artifact Pitch: cache sharing" })).toBeInTheDocument();
   });
 });
 
@@ -103,8 +103,10 @@ describe("Artifacts in this conversation", () => {
     const strip = await screen.findByRole("navigation", { name: "Artifacts in this conversation" });
     expect(strip).toBeInTheDocument();
     expect(artifactList).toHaveBeenCalledWith(null, null, "fix-1");
-    expect(screen.getByRole("button", { name: /Pitch/ })).toHaveAttribute("title", "read, cited (r2)");
+    await userEvent.hover(screen.getByRole("button", { name: /Pitch/ }));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("read, cited (r2)");
     await userEvent.click(screen.getByRole("button", { name: "+2 more" }));
+    expect(screen.getByRole("button", { name: "Open artifact Pitch" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /art-00000008/ })).toBeInTheDocument();
   });
 

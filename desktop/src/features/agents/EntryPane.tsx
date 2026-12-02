@@ -1,10 +1,11 @@
-import { Chip, Tab, Tabs, Tooltip, Typography, useMediaQuery } from "@mui/material";
+import { Button, Chip, Tab, Tabs, Tooltip, Typography, useMediaQuery } from "@mui/material";
 import { useEffect, useState, type JSX } from "react";
 import { api, type Entry, type LoopAttention, type OpenWith } from "../../api";
 import { repoLabel } from "../../format";
 import { isWeb } from "../../platform";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { DisabledReason } from "../../ui/DisabledReason";
+import { EmptyState } from "../../ui/EmptyState";
 import { InlineEditor } from "../../ui/InlineEditor";
 import { PaneHeader, type PaneAction } from "../../ui/PaneHeader";
 import { IconButton as UiIconButton } from "../../ui/IconButton";
@@ -493,6 +494,25 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
             <ReplyBox terminalKey={termKey} disabled={!attached || terminal.state === "opening"} citeWorkspaceId={remote ? null : entry.workspaceId} />
           )}
         </>
+      ) : isAgent && !isRunner && entry.status !== "starting" ? (
+        // Not attached: the terminal tab explains it and offers Attach (or Resume for a stopped agent).
+        // An offline reason is the DisabledReason above, which the button names through aria-describedby.
+        <EmptyState
+          title="Not attached"
+          action={
+            <Button
+              variant="outlined"
+              onClick={attach}
+              aria-disabled={!actions.attach.enabled || undefined}
+              aria-describedby={actions.attach.enabled ? undefined : offline ? `offline-${entry.key}` : `attach-reason-${entry.key}`}
+            >
+              {isLive(entry.status) ? "Attach" : "Resume"}
+            </Button>
+          }
+          secondary={!actions.attach.enabled && !offline ? <DisabledReason id={`attach-reason-${entry.key}`}>{reasonOf(actions.attach)}</DisabledReason> : undefined}
+        >
+          {isLive(entry.status) ? "Attach to show this agent's terminal here." : "Resume attaches to it and restarts it."}
+        </EmptyState>
       ) : (
         <div className={styles.placeholder}>
           {entry.kind === "shell" && "This shell runs in another terminal."}

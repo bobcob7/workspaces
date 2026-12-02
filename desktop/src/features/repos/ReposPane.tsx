@@ -148,7 +148,7 @@ const RepoDetail = ({ repo }: { readonly repo: CachedRepo }): JSX.Element => {
               {workspaces.length === 0 && <li className={styles.none}>No workspace has this repo.</li>}
               {shownWorkspaces.map((entry) => (
                 <li key={entry.key}>
-                  <EntryRow entry={entry} current={false} onClick={() => void dispatch(openInAgents(entry.key))} />
+                  <EntryRow entry={entry} onClick={() => void dispatch(openInAgents(entry.key))} />
                 </li>
               ))}
             </ul>

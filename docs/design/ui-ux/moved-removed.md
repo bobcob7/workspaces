@@ -40,10 +40,16 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Runner Stop button | "Stop" in the header | "Stop runner" in `⋯` (disabled with its reason) | A20, A48 | T16 | done (T16 Part A) |
 | Disabled reasons on agent actions | `title` attribute | Visible reason in the tooltip and `aria-describedby`; one DisabledReason line for offline environments | A48 | T16 | done (T16 Part A) |
 | Phone agent status label | Hidden on phones | Status word always shown | A86 | T16 | done (T16 Part A) |
-| Paste into the terminal (fallback) | Dialog | Inline panel above the terminal | A21e | T18 | planned |
-| Terminal text | Dialog | Drawer (wide) | A21f | T18 | planned |
+| Paste into the terminal (fallback) | Dialog | Inline panel above the terminal (its submit is `Send`, not `Paste`: the toolbar already has a `Paste` button, so the two would share a name) | A21e | T18 | done |
+| Terminal text | Dialog | Drawer (wide) | A21f | T18 | done |
 | New agent, New shell | Dialogs | Drawers (draft kept, dirty guard) | A21a, A21b | T19 | done |
 | "Starting…" on the Start agent button | Text | Button `loading` spinner; label stays "Start agent" | A21b | T19 | done |
+| Reply send failure | Error toast (`noticeShown`) | Inline `Alert` under the reply box; the typed text is kept | A92; feedback.md › Toasts | T18 | done |
+| Attach (reply box and new agent prompt) | Text button "Attach" | Icon button "Attach a file"; chip removal is an icon button | iconography.md; components.md › IconButton | T18 | done |
+| Terminal colours | Fixed hex theme in `registry.ts` | `--color-terminal-*` and `--font-mono` tokens, re-applied on theme change | A58 | T18 | done |
+| Reply box hint | Only in the placeholder | Visible hint: "Enter to send · Shift+Enter for a new line" (desktop), "Enter adds a line" (phone) | A86 | T18 | done |
+| Terminal tab when not attached | Placeholder text, no action ("The agent is stopped. Resume attaches to it…") | `EmptyState` "Not attached" with `Attach` (`Resume` when stopped); offline reason linked to it with `aria-describedby` | A21, A30, A48; conversation.html#terminal-detached | T18 | done |
+| New agent, New shell | Dialogs | Drawers (draft kept, dirty guard) | A21a, A21b | T19 | planned |
 | Watched repos | Top-bar button + dialog | Reviews top bar `⋯` › `Watched repos…` → Drawer | navigation.md (Reviews top bar); A21l | T20 | planned |
 | PR: `Review with options…`, `Dismiss`/`Restore`, `Open agent` | Visible header buttons | Pane header `⋯` | navigation.md › Action priority | T21 | done |
 | Start review (edit before starting) | Dialog | Drawer | A21i | T21 | done |
@@ -108,20 +114,26 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Repo: `New agent…`, `New shell…`, `Fetch` on a phone | Visible buttons | Pane header `⋯` (primary `New agent…` stays visible) | navigation.md › Action priority per pane | T26 | done |
 | Repo: `Fetch all` on a phone | Top bar button | Top bar `⋯` | navigation.md (Reviews and Repos top bars) | T26 | done |
 | Repo URL click (copies the cache path, hint in `title`) | Upstream text button | Visible URL text; the cache path has a visible `Copy` and `⋯` › `Copy cache path` | A81 | T26 | done |
-| Artifact comments margin on compact/phone | Beside the content (squeezed) | Below the content behind a "Comments (n)" button | layout.md › Breakpoints (Compact) | T28 | planned |
-| New comment on a selection | Custom `role=dialog` | Popover (desktop), bottom sheet (phone) | A21y | T28 | planned |
-| Image Fit / 100% | Two buttons | SegmentedControl | A66 | T28 | planned |
+| Artifact comments margin on compact/phone | Beside the content (squeezed) | Below the content behind a "Comments (n)" button | layout.md › Breakpoints (Compact) | T28 | done |
+| New comment on a selection | Custom `role=dialog` | Popover (desktop), bottom sheet (phone) | A21y | T28 | done |
+| Image Fit / 100% | Two buttons | SegmentedControl | A66 | T28 | done |
 | Wiki top bar `Graph`, `Check` | Visible buttons | Top bar `⋯` | navigation.md › Action priority (Wiki top bar) | T29 | planned |
 | Wiki phone mode switcher | Custom switcher | MUI `Tabs` | A15 | T29 | planned |
 | Wiki search syntax help | Popover | Popover (desktop), bottom sheet (phone) | disclosure.md › Rules 8 | T29 | planned |
-| Wiki page `Move…`, `Delete…` | Visible buttons | Pane header `⋯` | navigation.md | T30 | planned |
-| Move wiki page | Dialog | Inline panel under the page header | A22a | T30 | planned |
-| Delete wiki page | Dialog | ConfirmDialog with a busy state | A21z | T30 | planned |
-| Wiki project | Dialog | Inline editor on the project chip | A22c | T30 | planned |
-| Discard unsaved wiki edits | `window.confirm` | ConfirmDialog "Discard changes?" (also on section and mode change) | A22d, A26 | T30 | planned |
-| Wiki editor preview (phone) | Side by side / toggle | Tabs Edit / Preview | layout.md | T30 | planned |
+| Wiki page `Move…`, `Delete…` | Visible buttons | Pane header `⋯` | navigation.md | T30 | done |
+| Move wiki page | Dialog | Inline panel under the page header | A22a | T30 | done |
+| Delete wiki page | Dialog | ConfirmDialog with a busy state | A21z | T30 | done |
+| Wiki project | Dialog | Inline editor on the project chip | A22c | T30 | done |
+| Discard unsaved wiki edits | `window.confirm` | ConfirmDialog "Discard changes?" on Cancel, and on a section, mode, scope or page change (the store guard holds it) | A22d, A26 | T30 | done |
+| Wiki project name suggestions | Autocomplete in the dialog | "Use {name}" choices in the inline editor | A22c | T30 | done |
+| Wiki editor preview (phone) | Side by side / toggle | Tabs Edit / Preview | layout.md | T30 | done
 | Stats cost explanation | `title` "Estimated at API rates" | Status bar cost reads "$17.70 (est.)"; the note "Estimated at API rates." is visible under the Usage card | A81 | T31 | done |
 | Language and share percentages | Tooltips (`title` on the share bar) | The percentage is visible text beside the share bar | A81 | T31 | done |
+| Wiki project name suggestions | Autocomplete in the dialog | "Use {name}" choices in the inline editor | A22c | T30 | done |
+| Wiki edit conflict dialog | Reload or Overwrite, no way out | Blocking dialog with Keep editing (default focus), Reload, Overwrite | A22b, A27 | T30 | done |
+| Wiki save result | Silent: the view left edit mode | SaveStatus "Saved" on the Save line; Save shows loading | A39 | T30 | done |
+| Wiki open-disabled reason | `title` tooltip on Open | Visible DisabledReason line under the row | feedback.md › Disabled states | T30 | done |
+| Mermaid diagram text | `alt` "Diagram" | `alt` from the first line, caption, Show source disclosure | A97 | T30 | done |
 | Settings › Appearance | (new) | First settings group | color-and-theming.md | T3 | done |
 | Reviewer profile editor | Dialog | Pane view in Settings › Reviews | A21t | T32 | done |
 | Delete / reset profile | Dialog | ConfirmDialog | A21u | T32 | done |
@@ -144,12 +156,24 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Keyboard shortcuts help | (none; review shortcuts undiscoverable) | `?` panel and Settings › About › `Keyboard shortcuts…` | A12, A13 | T14, T34 | done (T14: `?` panel); planned (T34: Settings › About entry) |
 | List column width | Fixed 300/220px | Resizable (`ws.layout.listWidth.<section>`), still collapsible with Mod+B | layout.md › Resizable panels | T13 | planned |
 | Pane header tags on phone | Tags row under the title in the pane header | Hidden in the phone `PaneHeader` (one line: Back, title, primary, ⋯); the pane's `Details` disclosure keeps the tags | layout.md › Pane anatomy; kit `.pane-header__sub` hidden at 720px; navigation.md rule 4 | T5 | done |
+| Needs-input "Waiting for you." `Alert` with Terminal, at the end of the column | `ConversationView.tsx` (last item of the column) | Top `Banner` "{name} needs input." with `Attach` (opens the terminal); the permission-prompt sentence stays in the banner | conversation-needs-input; A86 | T17 | done |
+| Read error `Alert`, at the top of the column | `ConversationView.tsx` | `ErrorState` "Couldn't load the conversation" with Retry and Details; Terminal stays in its body. With rows shown, a `Banner` with Terminal | conversation-states; A20 | T17 | done |
+| Loading `CircularProgress` (20 px) | `ConversationView.tsx` | `Spinner` "Loading conversation" (the one spinner size for loading) | A45 | T17 | done |
+| Tool row and Thinking `<details>` | `ConversationView.tsx` rows | `Disclosure level="row"` (keyboard operable, `aria-expanded`), not remembered | A29 | T17 | done |
+| "+n more" `Button` in the artifacts and wiki strips | `ConversationArtifacts.tsx`, `ConversationWiki.tsx` | `ChipButton` that expands the strip in place (every chip stays reachable on phone) | A86; chips in conversation-view | T17 | done |
+| Artifact chip tooltip (`title=` attribute) | `ConversationArtifacts.tsx`, `ConversationWiki.tsx` | MUI `Tooltip` on the chip (artifacts and wiki pages: what the conversation did, revisions) | no `title=` (Top rule 4) | T17 | done |
+| Artifact and wiki chips as links and buttons with text glyphs (`▣ ▤ ▢`) | `ConversationArtifacts.tsx`, `ArtifactRef.tsx`, `WikiRef.tsx`, `ConversationWiki.tsx` | `ChipButton` with the kit kind and wiki icons; the accessible name is "Open artifact {name}" | A78 | T17 | done |
+| Unresolved artifact reference shows its raw `@artifact:<id>` text | `ArtifactRef.tsx` | "Artifact not found" (the chip still refetches the list and opens the artifact) | A94 (no ids in names); the id is not a name anyone reads | T17 | done |
+| Wiki chip named by its raw `@wiki:` reference (`@wiki:wp-<id>` or `@wiki:<scope>/<path>`) | `WikiRef.tsx` | Chip named "Open wiki page {title}" from the page the store has read; an unknown reference shows "Wiki page not found" (the chip still opens the page) | A94 (no ids in names); chip names are human (tasks-impl T17) | T17 | done |
 
 ## Removed (decorations and duplicates only)
 
 | What | Where | Why it can go | Where the information is now | Task | Status |
 |---|---|---|---|---|---|
-| "Refreshing" spinner next to the Agents actions | AgentsActions.tsx:14 | Background polling (every 4 s) shows nothing (feedback.md › Loading; A45) | The list itself updates; polling failures show a banner | T15 | planned |
+| "Refreshing" spinner next to the Agents actions | AgentsActions.tsx:14 | Background polling (every 4 s) shows nothing (feedback.md › Loading; A45) | The list itself updates; polling failures show a banner | T15 | done |
+| Row dimming by opacity (`li[data-hidden]`, `.item[data-dimmed]`) | Sidebar.module.css | Hidden, offline and stale agents are muted text with a `hidden`, `offline` or `stale` tag (A57) | The same rows, with the state in words | T15 | done |
+| Show hidden switch (MUI `Switch`) and the native Status select | FilterBar.tsx | Same toggle as a pressed chip, `Show hidden (n)`; Status is a MUI select (not native) | Same controls | T15 | done |
+| Environment dots `●` `○` `◌` and the `↳` glyph in agent rows | EnvFilter.tsx, EntryRow.tsx | `StatusDot` with the status word; "Started by …" with `ArrowReturnIcon` | Same information, with words | T15 | done |
 | Text glyphs used as icons (▸ ▾ ▴ ⋯ ● ○ ◌ ✕ × ↳ ◆ ▣ ⌂ ◎ ▤ ▢) | many | Replaced by `ui/icons.tsx` components with words next to them (A77–A79) | Same controls, with icons and text | T4, T15–T34 | planned |
 | Hand-drawn SVG chevron and the MUI `SvgIcon` back arrow | EntryPane.tsx:89, App.tsx:48 | Replaced by `ChevronDownIcon`, `ArrowLeftIcon` | Same buttons | T13, T16 | planned |
 | `title=` tooltips (72) | many | Tooltips never hold the only copy (A81); names move to `aria-label` + Tooltip or to visible text | Visible text, `IconButton` labels | T15–T34 | planned |
@@ -164,7 +188,7 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 
 The renames table in [terminology.md](../../ui/terminology.md#renames-this-implies)
 applies in full. The owning tasks: "All workspaces"/"No workspaces yet"/
-"Waiting" → T15; "Rename workspace", "Open...", "Open in Editor", "old
+"Waiting" → T15; "Nothing in the conversation yet." → "No messages yet" and the conversation's "Waiting for you." → "{name} needs input." → T17; "Rename workspace", "Open...", "Open in Editor", "old
 environment" → T16; "New shell workspace"/"Open shell" → T19; "Restore
 stopped (this machine)" → T15; "N waiting for you" → T13; "Event" → T23;
 "Open on GitHub" → T21, T23; "Restart" → T33, T34; Models › "Roles" → T33;

@@ -1,3 +1,11 @@
+.figure {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  min-width: 0;
+}
+
 .frame {
   max-width: 100%;
   overflow-x: auto;
@@ -6,25 +14,33 @@
 .diagram {
   display: block;
   max-width: none;
+  background-color: transparent;
+}
+
+.caption {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
 }
 
 .drawing {
-  color: var(--text-muted);
-  font-size: 12px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
 }
 
 .failed {
-  color: var(--danger);
+  color: var(--color-danger);
 }
 
+/* 10px padding in the source block: no spacing token covers it. */
 .source {
   overflow-x: auto;
   max-width: 100%;
   padding: 10px;
-  border-radius: 6px;
-  background: var(--panel);
-  color: var(--text);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   white-space: pre;
 }

@@ -1,8 +1,15 @@
-import { Button } from "@mui/material";
 import { useState, type JSX } from "react";
 import { formatSize } from "../../format";
+import { SegmentedControl } from "../../ui/SegmentedControl";
 import { dataSource } from "./content";
 import styles from "./ImageViewer.module.css";
+
+type Zoom = "fit" | "natural";
+
+const zoomOptions = [
+  { value: "fit", label: "Fit" },
+  { value: "natural", label: "100%" },
+] as const;
 
 export interface ImageViewerProps {
   readonly name: string;
@@ -20,7 +27,8 @@ interface NaturalSize {
 
 /** An image artifact, fitted to the pane or shown at 100%. Never inlined as SVG or HTML. */
 export const ImageViewer = ({ name, contentType, size, dataBase64, byline }: ImageViewerProps): JSX.Element => {
-  const [fit, setFit] = useState(true);
+  const [zoom, setZoom] = useState<Zoom>("fit");
+  const fit = zoom === "fit";
   const [natural, setNatural] = useState<NaturalSize | null>(null);
   const [broken, setBroken] = useState(false);
   const caption = [contentType, formatSize(size), natural === null ? "" : `${natural.width}×${natural.height}`, byline]
@@ -28,13 +36,8 @@ export const ImageViewer = ({ name, contentType, size, dataBase64, byline }: Ima
     .join(" · ");
   return (
     <figure className={styles.root}>
-      <div className={styles.controls} role="group" aria-label="Zoom">
-        <Button size="small" aria-pressed={fit} onClick={() => setFit(true)}>
-          Fit
-        </Button>
-        <Button size="small" aria-pressed={!fit} onClick={() => setFit(false)}>
-          100%
-        </Button>
+      <div className={styles.controls}>
+        <SegmentedControl label="Zoom" value={zoom} options={zoomOptions} onChange={setZoom} />
       </div>
       {broken ? (
         <p role="alert">Couldn't display {name}.</p>

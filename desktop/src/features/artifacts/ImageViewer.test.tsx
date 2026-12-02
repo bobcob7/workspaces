@@ -29,6 +29,7 @@ describe("ImageViewer", () => {
 
   it("switches between fitting the pane and showing the image at 100%", async () => {
     renderViewer();
+    expect(screen.getByRole("button", { name: "Fit" })).toHaveAttribute("aria-pressed", "true");
 
     await userEvent.click(screen.getByRole("button", { name: "100%" }));
 
