@@ -138,6 +138,22 @@ export const Sidebar = (): JSX.Element => {
           Start an agent or a shell in a new workspace.
         </EmptyState>
       )}
+      {/* The filters apply to the whole list, so they come first, above Needs input (T38; impl-check.md deviation). */}
+      {allEntries.length > 0 && (
+        <FilterBar
+          query={query}
+          status={statusFilter}
+          showHidden={showHidden}
+          hiddenCount={hiddenCount}
+          resultCount={matchCount}
+          environments={enrolled}
+          environmentFilter={environmentFilter}
+          onEnvironmentChange={(name) => dispatch(environmentFilterChanged(name))}
+          onQueryChange={(text) => dispatch(queryChanged(text))}
+          onStatusChange={(value: StatusFilter) => dispatch(statusFilterChanged(value))}
+          onShowHiddenChange={(value) => dispatch(hiddenShown(value))}
+        />
+      )}
       {attention.length > 0 && (
         <section className={styles.group} aria-label="Needs input">
           <h2 id="agents-needs-input" className={styles.heading}>
@@ -159,19 +175,6 @@ export const Sidebar = (): JSX.Element => {
       )}
       {allEntries.length > 0 && (
         <>
-          <FilterBar
-            query={query}
-            status={statusFilter}
-            showHidden={showHidden}
-            hiddenCount={hiddenCount}
-            resultCount={matchCount}
-            environments={enrolled}
-            environmentFilter={environmentFilter}
-            onEnvironmentChange={(name) => dispatch(environmentFilterChanged(name))}
-            onQueryChange={(text) => dispatch(queryChanged(text))}
-            onStatusChange={(value: StatusFilter) => dispatch(statusFilterChanged(value))}
-            onShowHiddenChange={(value) => dispatch(hiddenShown(value))}
-          />
           <section className={styles.group} aria-label="All agents">
             <h2 id="agents-all" className={styles.heading}>
               All agents

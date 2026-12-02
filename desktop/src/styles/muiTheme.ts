@@ -90,10 +90,12 @@ export const buildMuiTheme = (read: TokenReader, options: MuiThemeOptions = {}):
       MuiButton: {
         styleOverrides: {
           // Phone and touch: buttons reach the 44px target (T38; they were 40px).
-          root: { minHeight: "var(--control-height-sm)", [PHONE_OR_TOUCH]: { minHeight: "var(--hit-target-min)" } },
-          // error.main is the solid fill (3:1 as text on a card). A button that is only text uses the text token (T38, F6).
-          textError: { color: "var(--color-danger)" },
-          outlinedError: { color: "var(--color-danger)" },
+          // error.main is the solid fill (3:1 as text on a card): a button that is only text uses the text token (T38, F6).
+          root: ({ ownerState }) => ({
+            minHeight: "var(--control-height-sm)",
+            [PHONE_OR_TOUCH]: { minHeight: "var(--hit-target-min)" },
+            ...(ownerState.color === "error" && ownerState.variant !== "contained" ? { color: "var(--color-danger)" } : {}),
+          }),
           sizeMedium: { minHeight: "var(--control-height-md)", [PHONE_OR_TOUCH]: { minHeight: "var(--hit-target-min)" } },
         },
       },
