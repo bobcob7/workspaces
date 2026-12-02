@@ -1,7 +1,8 @@
+/* Sizes with no token stay literal (no token covers them): 14px and 10px gaps, 15px and 20px and 11.5px text, widths and max-widths such as 260px, 820px and 640px, and the 40px mobile tap target. 1px borders are literal. */
 .owners {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -10,26 +11,26 @@
 .owner {
   display: flex;
   align-items: center;
-  gap: 4px;
-  font-size: 13px;
+  gap: var(--space-1);
+  font-size: var(--font-size-md);
 }
 
 .add {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .facts {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: 4px 16px;
+  gap: var(--space-1) var(--space-4);
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 .facts dt {
-  color: var(--text-muted);
+  color: var(--color-text-muted);
 }
 
 .facts dd {
@@ -40,7 +41,7 @@
 .matches {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-1-5);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -50,11 +51,11 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: var(--space-1);
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 @media (max-width: 720px) {
