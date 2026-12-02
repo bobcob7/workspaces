@@ -99,12 +99,12 @@
             </div>
             <div class="row" role="treeitem" data-level="2" aria-selected="false">
               <span class="dot" data-status="done"></span>
-              <span class="row__main"><span class="row__title">fix-login-t1-impl</span><span class="row__meta">Done · ↳ fix-login · PASS</span></span>
+              <span class="row__main"><span class="row__title">fix-login-t1-impl</span><span class="row__meta">Done · Started by fix-login · PASS</span></span>
               <span class="row__trail">18m</span>
             </div>
             <div class="row" role="treeitem" data-level="2" aria-selected="false">
               <span class="dot" data-status="working"></span>
-              <span class="row__main"><span class="row__title">fix-login-t1-review</span><span class="row__meta">Working · Reading the diff · ↳ fix-login on mini</span></span>
+              <span class="row__main"><span class="row__title">fix-login-t1-review</span><span class="row__meta">Working · Reading the diff · Started by fix-login on mini</span></span>
               <span class="row__trail"><span class="tag"><span class="icon" data-icon="environment"></span>mini</span>1m</span>
             </div>
             <div class="row" role="treeitem" aria-selected="false">
@@ -277,7 +277,7 @@
       <h2>Agent detail: working agent</h2>
       <p class="screen__audit">Audit: A6, A14, A18, A19, A20, A29, A65, A81, A86, A100</p>
       <ul class="screen__notes">
-        <li>Header: status word beside the name; primary Attach. Desktop shows Open ▾, Stop, Rename, Hide and Remove as buttons, the same set EntryPane's desktop header renders (A6, A20). On phone the same actions sit in More actions.</li>
+        <li>Header: status word beside the name; primary Attach. Desktop shows Open (menu), Stop, Rename, Hide and Remove as buttons, the same set EntryPane's desktop header renders (A6, A20). On phone the same actions sit in More actions.</li>
         <li>Project: the ProjectTag chip reads "Project: Auth (inherited from scratch)" and "Edit project…" opens the Wiki project panel, shown inline here so it can be reviewed without a click (the source is a dialog).</li>
         <li>Scope chips carry the state words and the tooltip text from ScopeBadges (online, offline, removed, unknown).</li>
         <li>Details is one disclosure: open on desktop, collapsed on phone (not dropped, A86). Each fact from EntryPane is listed.</li>
@@ -582,10 +582,13 @@
           <div class="stack">
             <p>Their agents are stopped and deleted, and their workspaces removed with anything not pushed:</p>
             <ul class="stack" aria-label="Removed with it">
-              <li><b>fix-login</b> <span class="meta">owner/repo · working</span></li>
-              <li>↳ <b>fix-login-t1-impl</b> <span class="meta">owner/repo · done</span></li>
-              <li>↳ <b>fix-login-t1-review</b> <span class="meta">owner/repo · working</span></li>
-              <li>↳ <b>fix-login-docs</b> <span class="meta">owner/repo · idle</span></li>
+              <li><b>fix-login</b> <span class="meta">owner/repo · working</span>
+                <ul class="stack" aria-label="Started by fix-login" style="padding-left: var(--space-4)">
+                  <li><b>fix-login-t1-impl</b> <span class="meta">owner/repo · done · Started by fix-login</span></li>
+                  <li><b>fix-login-t1-review</b> <span class="meta">owner/repo · working · Started by fix-login</span></li>
+                  <li><b>fix-login-docs</b> <span class="meta">owner/repo · idle · Started by fix-login</span></li>
+                </ul>
+              </li>
             </ul>
             <label class="check"><input type="checkbox"><span>Keep the workspaces it started on this environment; they become top-level</span></label>
             <p class="field__help">Workspaces on other environments (mini) are removed by the controller about a minute after this one, once their environment is online, even if you keep the others.</p>
