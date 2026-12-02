@@ -192,14 +192,14 @@
                   <tbody>
                     <tr>
                       <td data-label="Branch" class="mono">main <span class="tag">default</span></td>
-                      <td data-label="Last commit">Fix session expiry on refresh</td>
+                      <td data-label="Last commit">Fix session expiry on refresh <span class="muted mono" title="2f9c1ab Fix session expiry on refresh">2f9c1ab</span></td>
                       <td data-label="Author" class="muted">mara</td>
                       <td data-label="Updated" class="muted">2h</td>
                       <td data-label="Workspaces"><span class="row-gap"><button type="button" class="chip">wiki-scopes</button><button type="button" class="btn btn--neutral" aria-label="New agent here on main">New agent here</button><button type="button" class="btn btn--neutral" aria-label="New shell here on main">New shell here</button></span></td>
                     </tr>
                     <tr>
                       <td data-label="Branch" class="mono">feat/tabs</td>
-                      <td data-label="Last commit">Add tabs to repo detail</td>
+                      <td data-label="Last commit">Add tabs to repo detail <span class="muted mono" title="9d01e44 Add tabs to repo detail">9d01e44</span></td>
                       <td data-label="Author" class="muted">mara</td>
                       <td data-label="Updated" class="muted">1d</td>
                       <td data-label="Workspaces"><span class="row-gap"><button type="button" class="chip">fix-login</button><button type="button" class="btn btn--neutral" aria-label="New agent here on feat/tabs">New agent here</button><button type="button" class="btn btn--neutral" aria-label="New shell here on feat/tabs">New shell here</button></span></td>
@@ -287,7 +287,8 @@
               <button type="button" class="tab" role="tab" aria-selected="false" aria-controls="repo-tabs-phone">Tags <span class="count count--neutral">6</span></button>
               <button type="button" class="tab" role="tab" aria-selected="true" aria-controls="repo-tabs-phone">Workspaces <span class="count count--neutral">2</span></button>
             </div>
-            <div class="search"><span class="icon" data-icon="search"></span><input class="input" type="search" placeholder="Filter tags" aria-label="Filter tags"></div>
+            <div class="search desk-only"><span class="icon" data-icon="search"></span><input class="input" type="search" placeholder="Filter tags" aria-label="Filter tags"></div>
+            <div class="search phone-only"><span class="icon" data-icon="search"></span><input class="input" type="search" placeholder="Filter workspaces" aria-label="Filter workspaces"></div>
 
             <div id="repo-tabs-desk" class="desk-only" role="tabpanel" aria-label="Tags">
               <table class="table" data-stack aria-label="Tags">
@@ -552,6 +553,7 @@
           <div class="pane-body stack">
             <p class="muted">fetching…</p>
             <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Fetching docs failed: fatal: unable to access 'https://github.com/owner/docs/': Connection refused</span></p>
+            <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>fatal: not a git repository (or any parent up to mount point /)</span></p>
           </div>
         </main>
         <footer class="statusbar" data-kit="statusbar"></footer>
