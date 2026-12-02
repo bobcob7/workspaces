@@ -61,6 +61,17 @@ describe("WikiPane", () => {
     await waitFor(() => expect(api.wikiShow).toHaveBeenCalledWith(page.id, null));
   });
 
+  it("shows the page's warnings as banners", async () => {
+    const api = fakeApi({
+      wikiShow: vi.fn(async () => ({ page, links: { outgoing: 0, broken: 0, backlinks: 0 }, conversations: [], warnings: [] })),
+      wikiLinks: vi.fn(async () => ({ page: { ...page }, outgoing: [], backlinks: [], warnings: ["Backlinks may be stale."] })),
+    });
+    const store = testStore({ api });
+    renderWithStore(<WikiPane />, store);
+    store.dispatch(pageSelected(page.id));
+    expect(await screen.findByText("Backlinks may be stale.")).toBeInTheDocument();
+  });
+
   it("says why a page did not open", async () => {
     const failure = { code: "wiki_unreachable", message: "global is offline" };
     const api = fakeApi({ wikiShow: vi.fn(async () => Promise.reject(failure)), wikiLinks: vi.fn(async () => Promise.reject(failure)) });
