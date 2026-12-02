@@ -69,6 +69,40 @@ describe("ChipButton", () => {
     render(<ChipButton onClick={() => {}}>Reviews</ChipButton>);
     expect(screen.queryByRole("button", { name: /Remove/ })).not.toBeInTheDocument();
   });
+
+  it("shows the check icon, not its icon, when pressed", () => {
+    const { container } = render(
+      <ChipButton onClick={() => {}} pressed icon={<span data-testid="own-icon" />}>
+        Working
+      </ChipButton>,
+    );
+    expect(screen.queryByTestId("own-icon")).not.toBeInTheDocument();
+    expect(container.querySelector("svg path")).toHaveAttribute("d", "M20 6 9 17l-5-5");
+  });
+
+  it("shows its own icon when it is not pressed", () => {
+    render(<ChipButton onClick={() => {}} pressed={false} icon={<span data-testid="own-icon" />}>Working</ChipButton>);
+    expect(screen.getByTestId("own-icon")).toBeInTheDocument();
+  });
+
+  it("does not call onClick when disabled", async () => {
+    const user = userEvent.setup();
+    const onClick = vi.fn();
+    render(<ChipButton onClick={onClick} disabled>Scope</ChipButton>);
+    expect(screen.getByRole("button", { name: "Scope" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Scope" }));
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it("disables its remove button and ignores its clicks when disabled", async () => {
+    const user = userEvent.setup();
+    const onRemove = vi.fn();
+    render(<ChipButton onClick={() => {}} onRemove={onRemove} disabled>Reviews</ChipButton>);
+    const remove = screen.getByRole("button", { name: "Remove Reviews" });
+    expect(remove).toHaveAttribute("aria-disabled", "true");
+    await user.click(remove);
+    expect(onRemove).not.toHaveBeenCalled();
+  });
 });
 
 describe("CountBadge", () => {
