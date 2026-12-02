@@ -1,4 +1,4 @@
-import { createSlice, type PayloadAction, type WritableDraft } from "@reduxjs/toolkit";
+import { createSlice, type PayloadAction, type UnknownAction, type WritableDraft } from "@reduxjs/toolkit";
 import {
   toAppError,
   type AppError,
@@ -68,6 +68,10 @@ export interface WikiState {
   readonly syncing: boolean;
   /** The newest request id per read slice (search, graph, page, or one scope's list); older answers are ignored. */
   readonly requests: Readonly<Record<string, string>>;
+  /** Whether the open editor has unsaved changes; the navigation guard holds a leave while this is true. */
+  readonly editorDirty: boolean;
+  /** A section, mode, scope or page change the guard held because the editor is dirty; null when none waits. */
+  readonly heldNavigation: UnknownAction | null;
 }
 
 const initialState: WikiState = {
@@ -91,6 +95,8 @@ const initialState: WikiState = {
   error: null,
   syncing: false,
   requests: {},
+  editorDirty: false,
+  heldNavigation: null,
 };
 
 /** The fields of one search: the query, the scopes to search (none means all), and the order. */
@@ -421,6 +427,28 @@ const wikiSlice = createSlice({
       state.selected = action.payload;
       state.mode = "read";
     },
+    /** The mounted editor reports whether its draft differs from the last load or save. */
+    wikiEditorDirtyChanged: (state, action: PayloadAction<boolean>) => {
+      state.editorDirty = action.payload;
+    },
+    /** The guard holds a navigation the writer has not decided on yet. */
+    navigationHeld: (state, action: PayloadAction<UnknownAction>) => {
+      state.heldNavigation = action.payload;
+    },
+    /** Keep editing: the held navigation is dropped and the draft stays. */
+    navigationDismissed: (state) => {
+      state.heldNavigation = null;
+    },
+    /** Discard: the draft is dropped so the held navigation can run. */
+    navigationDiscarded: (state) => {
+      state.editorDirty = false;
+      state.heldNavigation = null;
+    },
+    /** The editor unmounted: it no longer has a draft, so nothing is dirty or held. */
+    editorClosed: (state) => {
+      state.editorDirty = false;
+      state.heldNavigation = null;
+    },
   },
   extraReducers: (builder) => {
     builder
@@ -562,6 +590,18 @@ const wikiSlice = createSlice({
   },
 });
 
-export const { wikiLinkOpened, wikiWorkspaceChosen, wikiModeChosen, wikiPageGraphChosen, wikiGraphRootChosen, wikiScopeChosen, pageSelected } =
-  wikiSlice.actions;
+export const {
+  wikiLinkOpened,
+  wikiWorkspaceChosen,
+  wikiModeChosen,
+  wikiPageGraphChosen,
+  wikiGraphRootChosen,
+  wikiScopeChosen,
+  pageSelected,
+  wikiEditorDirtyChanged,
+  navigationHeld,
+  navigationDismissed,
+  navigationDiscarded,
+  editorClosed,
+} = wikiSlice.actions;
 export const wikiReducer = wikiSlice.reducer;

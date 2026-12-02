@@ -93,7 +93,7 @@ describe("WikiMarkdown", () => {
 
   it("draws a Mermaid block as a diagram", async () => {
     renderWithStore(<WikiMarkdown source={"```mermaid\nflowchart LR\n  A --> B\n```"} outgoing={[]} />, testStore());
-    expect(await screen.findByRole("img", { name: "Diagram" })).toBeInTheDocument();
+    expect(await screen.findByRole("img", { name: /^Diagram/ })).toBeInTheDocument();
     expect(mermaid.render).toHaveBeenCalledWith(expect.any(String), "flowchart LR\n  A --> B");
   });
 });

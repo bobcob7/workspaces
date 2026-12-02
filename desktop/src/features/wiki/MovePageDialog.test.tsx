@@ -38,14 +38,30 @@ describe("MovePageDialog", () => {
     const path = screen.getByRole("textbox", { name: "New path" });
     await userEvent.clear(path);
     await userEvent.type(path, "Ops/Deploy");
-    expect(screen.getByRole("button", { name: "Move" })).toBeDisabled();
+    expect(screen.getByText("Lower-case names separated by slashes, with no .md suffix.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Move" }));
     expect(api.wikiMove).not.toHaveBeenCalled();
   });
 
-  it("does not move a page to the path it already has", () => {
+  it("does not move a page to the path it already has, and says so", async () => {
     const api = fakeApi({ wikiMove: vi.fn(async () => moved) });
     renderWithStore(<MovePageDialog page={page} onClose={() => undefined} />, testStore({ api }));
-    expect(screen.getByRole("button", { name: "Move" })).toBeDisabled();
+    expect(screen.getByText("Enter a different path to move the page.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Move" }));
+    expect(api.wikiMove).not.toHaveBeenCalled();
+  });
+
+  it("shows the server's refusal in the panel and keeps the new path", async () => {
+    const api = fakeApi({ wikiMove: vi.fn(async () => Promise.reject({ code: "wiki_conflict", message: "A page already exists at ops/deploy." })) });
+    const onClose = vi.fn();
+    renderWithStore(<MovePageDialog page={page} onClose={onClose} />, testStore({ api }));
+    const path = screen.getByRole("textbox", { name: "New path" });
+    await userEvent.clear(path);
+    await userEvent.type(path, "ops/deploy");
+    await userEvent.click(screen.getByRole("button", { name: "Move" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("A page already exists at ops/deploy.");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(path).toHaveValue("ops/deploy");
   });
 
   it("moves the page to the new path and rewrites links by default", async () => {

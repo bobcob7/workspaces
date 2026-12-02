@@ -1,5 +1,5 @@
-import { Button, TextField, useMediaQuery } from "@mui/material";
-import { useRef, useState, type FormEvent, type JSX } from "react";
+import { Alert, Button, TextField, useMediaQuery } from "@mui/material";
+import { useId, useLayoutEffect, useRef, useState, type FormEvent, type JSX } from "react";
 import { AttachmentBar } from "../artifacts/AttachButton";
 import { appendHint, citationsIn } from "../artifacts/references";
 import { citeArtifacts } from "../conversation/conversationSlice";
@@ -7,11 +7,15 @@ import { insertAtSelection, useAttachments } from "../artifacts/useAttachments";
 import { citeWikiPages } from "../wiki/wikiSlice";
 import { refsIn as wikiRefsIn } from "../wiki/wikiLinks";
 import { useAppDispatch } from "../../store";
+import { PHONE_QUERY } from "../../styles/breakpoints";
 import { messageKeys, sendMessage } from "./terminalsSlice";
 import styles from "./ReplyBox.module.css";
 
 /** The most refs one `ws wiki cite` call takes (constraints.md C11). */
 const maxWikiCiteRefs = 100;
+
+/** The composer's height, which toasts sit above on phone (feedback.md › Placement). */
+const composerHeightProperty = "--composer-height";
 
 export interface ReplyBoxProps {
   readonly terminalKey: string;
@@ -22,15 +26,35 @@ export interface ReplyBoxProps {
 
 export const ReplyBox = ({ terminalKey, disabled, citeWorkspaceId = null }: ReplyBoxProps): JSX.Element => {
   const dispatch = useAppDispatch();
-  const phone = useMediaQuery("(max-width:720px)");
+  const phone = useMediaQuery(PHONE_QUERY);
+  const hintId = useId();
   const [message, setMessage] = useState("");
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const composerRef = useRef<HTMLDivElement | null>(null);
   const attachments = useAttachments(
     (reference, selection) => setMessage((current) => insertAtSelection(current, selection, reference)),
     () => inputRef.current,
   );
   const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const cannotSend = disabled || sending || attachments.busy || message.trim() === "";
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const composer = composerRef.current;
+    const measure = (): void => {
+      root.style.setProperty(composerHeightProperty, `${composer?.offsetHeight ?? 0}px`);
+    };
+    measure();
+    if (composer === null || typeof ResizeObserver === "undefined") {
+      return () => root.style.removeProperty(composerHeightProperty);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(composer);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty(composerHeightProperty);
+    };
+  }, []);
   const submit = (event: FormEvent): void => {
     event.preventDefault();
     if (cannotSend) {
@@ -40,8 +64,13 @@ export const ReplyBox = ({ terminalKey, disabled, citeWorkspaceId = null }: Repl
     const refs = citationsIn(sentMessage);
     const wikiRefs = [...new Set(wikiRefsIn(sentMessage).filter((ref) => ref.kind === "reference").map((ref) => ref.text))].slice(0, maxWikiCiteRefs);
     setSending(true);
+    setError(null);
     void dispatch(sendMessage({ key: terminalKey, text: messageKeys(appendHint(sentMessage)) }))
       .then((result) => {
+        if (sendMessage.rejected.match(result)) {
+          setError(result.payload?.message ?? result.error.message ?? "The terminal isn't open");
+          return;
+        }
         const sent = sendMessage.fulfilled.match(result) && result.payload;
         if (!sent) {
           return;
@@ -61,7 +90,7 @@ export const ReplyBox = ({ terminalKey, disabled, citeWorkspaceId = null }: Repl
       .finally(() => setSending(false));
   };
   return (
-    <>
+    <div ref={composerRef}>
       <form className={styles.root} onSubmit={submit}>
         <TextField
           size="small"
@@ -84,19 +113,29 @@ export const ReplyBox = ({ terminalKey, disabled, citeWorkspaceId = null }: Repl
               submit(e);
             }
           }}
-          slotProps={{ htmlInput: { "aria-label": "Message" } }}
+          slotProps={{ htmlInput: { "aria-label": "Message", "aria-describedby": hintId } }}
         />
         <Button
           type="submit"
           size={phone ? "small" : "medium"}
           className={styles.send}
           variant="contained"
+          loading={sending}
+          loadingPosition="end"
           disabled={cannotSend}
         >
           Send
         </Button>
       </form>
+      <p id={hintId} className={styles.hint}>
+        {phone ? "Enter adds a line" : "Enter to send · Shift+Enter for a new line"}
+      </p>
+      {error !== null && (
+        <Alert severity="error" className={styles.error}>
+          Couldn't send the message: {error}
+        </Alert>
+      )}
       {!disabled && <AttachmentBar text={message} onTextChange={setMessage} attachments={attachments} />}
-    </>
+    </div>
   );
 };

@@ -1,21 +1,15 @@
 .badge {
   display: inline-block;
   flex: 0 0 auto;
-  padding: 0 6px;
+  padding: 0 var(--space-1-5);
   border: 1px solid currentColor;
-  border-radius: 8px;
-  font-size: 0.6875rem;
-  line-height: 1.5;
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-2xs);
+  line-height: var(--line-height-xs);
   white-space: nowrap;
-  opacity: 0.8;
+  color: var(--color-text-muted);
 }
 
 .warn {
-  color: var(--mui-palette-warning-main, #ed6c02);
-  opacity: 1;
-}
-
-.badge[data-state="removed"] {
-  color: var(--mui-palette-error-main, #d32f2f);
-  opacity: 1;
+  color: var(--color-warning);
 }

@@ -1,8 +1,11 @@
 import { Button } from "@mui/material";
-import { useId, useMemo, type JSX } from "react";
+import { useMemo, type JSX } from "react";
 import type { Entry } from "../../api";
 import { useAppDispatch, useAppSelector } from "../../store";
-import { selected } from "../ui/uiSlice";
+import { EmptyState } from "../../ui/EmptyState";
+import { ListSkeleton } from "../../ui/ListSkeleton";
+import { Tree, type TreeNode as UiTreeNode } from "../../ui/Tree";
+import { dialogOpened, selected } from "../ui/uiSlice";
 import {
   environmentFilterChanged,
   filtersCleared,
@@ -13,7 +16,7 @@ import {
 } from "./agentsSlice";
 import { EntryRow } from "./EntryRow";
 import { FilterBar } from "./FilterBar";
-import { attentionEntries, type StatusFilter } from "./status";
+import { attentionEntries, statusFilterOptions, type StatusFilter } from "./status";
 import {
   autoExpandedKeys,
   buildForest,
@@ -26,125 +29,65 @@ import {
 } from "./tree";
 import styles from "./Sidebar.module.css";
 
-/** The listed name of the workspace entry was started from, or null. */
-const parentName = (entries: readonly Entry[], entry: Entry): string | null => parentOf(entries, entry)?.name ?? null;
+/** What one row of the tree shows: the agent, whether it matches the filter, and the parent it's listed under. */
+export interface AgentRowItem {
+  readonly entry: Entry;
+  readonly match: boolean;
+  readonly parentName: string | null;
+  readonly parentEnvironment: string | null;
+}
 
-/** The environment of the workspace entry was started from, when it's another one, or null (ADR 0082). */
-const parentEnvironmentOf = (entries: readonly Entry[], entry: Entry): string | null => {
+/** The parent's name, and the parent's environment when it differs from the agent's (ADR 0082). */
+const parentFor = (entries: readonly Entry[], entry: Entry): Pick<AgentRowItem, "parentName" | "parentEnvironment"> => {
   const parent = parentOf(entries, entry);
-  return parent !== undefined && parent.environment !== entry.environment ? parent.environment : null;
-};
-
-interface TreeListProps {
-  readonly nodes: readonly TreeNode[];
-  readonly depth: number;
-  readonly id?: string;
-  readonly expanded: Readonly<Record<string, boolean>>;
-  readonly auto: ReadonlySet<string>;
-  readonly selectedKey: string | null;
-  /** The name and environment of the parent these nodes hang from, for those on another environment (ADR 0082). */
-  readonly parentName?: string;
-  readonly parentEnvironment?: string;
-}
-
-const TreeList = (props: TreeListProps): JSX.Element => {
-  const { nodes, depth, id, expanded, auto, selectedKey, parentName, parentEnvironment } = props;
-  return (
-    <ul id={id} className={depth === 0 ? styles.list : styles.children} data-capped={depth > 5 ? "true" : undefined}>
-      {nodes.map((node) => (
-        <TreeItem
-          key={node.entry.key}
-          node={node}
-          depth={depth}
-          expanded={expanded}
-          auto={auto}
-          selectedKey={selectedKey}
-          parentName={parentName}
-          parentEnvironment={parentEnvironment}
-        />
-      ))}
-    </ul>
-  );
-};
-
-interface TreeItemProps extends Omit<TreeListProps, "nodes" | "id"> {
-  readonly node: TreeNode;
-}
-
-const TreeItem = (props: TreeItemProps): JSX.Element => {
-  const { node, depth, expanded, auto, selectedKey, parentName, parentEnvironment } = props;
-  const dispatch = useAppDispatch();
-  const childListId = useId();
-  const open = isOpen(node.entry.key, expanded, auto);
-  const hasChildren = node.children.length > 0;
-  const crossEnvironment = parentEnvironment !== undefined && parentEnvironment !== node.entry.environment;
-  return (
-    <li data-context={node.match ? undefined : "true"} data-hidden={node.entry.hidden ? "true" : undefined}>
-      <div className={styles.node}>
-        {hasChildren ? (
-          <button
-            type="button"
-            className={styles.disclosure}
-            aria-expanded={open}
-            aria-controls={open ? childListId : undefined}
-            aria-label={`${open ? "Collapse" : "Expand"} ${node.entry.name}`}
-            onClick={() => dispatch(nodeToggled({ key: node.entry.key, open: !open }))}
-          >
-            <span className={styles.caret} data-open={open} aria-hidden="true">
-              ▸
-            </span>
-          </button>
-        ) : (
-          <span className={styles.spacer} aria-hidden="true" />
-        )}
-        <EntryRow
-          entry={node.entry}
-          current={node.entry.key === selectedKey}
-          parentName={crossEnvironment ? (parentName ?? null) : null}
-          parentEnvironment={crossEnvironment ? parentEnvironment : null}
-          onClick={() => dispatch(selected(node.entry.key))}
-        />
-      </div>
-      {open && hasChildren && (
-        <TreeList
-          nodes={node.children}
-          depth={depth + 1}
-          id={childListId}
-          expanded={expanded}
-          auto={auto}
-          selectedKey={selectedKey}
-          parentName={node.entry.name}
-          parentEnvironment={node.entry.environment}
-        />
-      )}
-    </li>
-  );
-};
-
-interface EmptyTreeProps {
-  readonly filtering: boolean;
-  readonly onClear: () => void;
-}
-
-const EmptyTree = ({ filtering, onClear }: EmptyTreeProps): JSX.Element => {
-  if (!filtering) {
-    return (
-      <div className={styles.empty}>
-        <p>Every workspace is hidden.</p>
-      </div>
-    );
+  if (parent === undefined) {
+    return { parentName: null, parentEnvironment: null };
   }
-  return (
-    <div className={styles.empty}>
-      <p>No workspaces match the filters.</p>
-      <Button size="small" onClick={onClear}>
-        Clear filters
-      </Button>
-    </div>
-  );
+  return {
+    parentName: parent.name,
+    parentEnvironment: parent.environment !== entry.environment ? parent.environment : null,
+  };
 };
 
-/** The Agents list: Needs input, the filter bar, and the tree of root workspaces (ADR 0058). */
+/** The filter-tree as the ui Tree's nodes: keys are the agents' keys, and the parent labels come from the list. */
+const toUiNodes = (nodes: readonly TreeNode[], entries: readonly Entry[]): UiTreeNode<AgentRowItem>[] =>
+  nodes.map((node) => ({
+    key: node.entry.key,
+    item: { entry: node.entry, match: node.match, ...parentFor(entries, node.entry) },
+    children: toUiNodes(node.children, entries),
+  }));
+
+/** The keys of the nodes that show their children now. */
+const openKeys = (nodes: readonly TreeNode[], expanded: Readonly<Record<string, boolean>>, auto: ReadonlySet<string>): Set<string> => {
+  const keys = new Set<string>();
+  const walk = (list: readonly TreeNode[]): void => {
+    for (const node of list) {
+      if (node.children.length > 0 && isOpen(node.entry.key, expanded, auto)) {
+        keys.add(node.entry.key);
+      }
+      walk(node.children);
+    }
+  };
+  walk(nodes);
+  return keys;
+};
+
+/** The filters in words, for the empty state's sentence. */
+const describeFilters = (query: string, status: StatusFilter, environment: string | null): string => {
+  const parts: string[] = [];
+  if (query.trim() !== "") {
+    parts.push(`Search "${query.trim()}"`);
+  }
+  if (status !== "all") {
+    parts.push(`Status: ${statusFilterOptions.find((o) => o.value === status)?.label ?? status}`);
+  }
+  if (environment !== null) {
+    parts.push(`Environment: ${environment === "local" ? "This machine" : environment}`);
+  }
+  return parts.join(" · ");
+};
+
+/** The Agents list: Needs input, the filter bar, and the tree of root agents (ADR 0058). */
 export const Sidebar = (): JSX.Element => {
   const dispatch = useAppDispatch();
   const allEntries = useAppSelector((s) => s.agents.entries);
@@ -171,30 +114,47 @@ export const Sidebar = (): JSX.Element => {
   const attention = useMemo(() => attentionEntries(entries), [entries]);
   const forest = useMemo(() => buildForest(entries, filter, selectedKey), [entries, filter, selectedKey]);
   const auto = useMemo(() => autoExpandedKeys(entries, filter, selectedKey), [entries, filter, selectedKey]);
+  const uiForest = useMemo(() => toUiNodes(forest, entries), [forest, entries]);
+  const expandedKeys = useMemo(() => openKeys(forest, expanded, auto), [forest, expanded, auto]);
+  const attentionNodes = useMemo<UiTreeNode<AgentRowItem>[]>(
+    () => attention.map((entry) => ({ key: entry.key, item: { entry, match: true, ...parentFor(entries, entry) }, children: [] })),
+    [attention, entries],
+  );
   const matchCount = useMemo(() => entries.filter((e) => matchesFilter(e, filter)).length, [entries, filter]);
   const hiddenCount = useMemo(() => entries.filter((e) => e.hidden).length, [entries]);
+  const filtering = isFiltering(filter) || environmentFilter !== null;
   return (
-    <nav className={styles.root} aria-label="Workspaces">
-      {loaded && allEntries.length === 0 && <p className={styles.empty}>No workspaces yet.</p>}
+    <nav className={styles.root} aria-label="Agents">
+      {!loaded && allEntries.length === 0 && <ListSkeleton rows={6} lines={2} label="Loading agents" />}
+      {loaded && allEntries.length === 0 && (
+        <EmptyState
+          title="No agents yet"
+          action={
+            <Button size="small" variant="contained" onClick={() => dispatch(dialogOpened("agent"))}>
+              New agent…
+            </Button>
+          }
+        >
+          Start an agent or a shell in a new workspace.
+        </EmptyState>
+      )}
       {attention.length > 0 && (
         <section className={styles.group} aria-label="Needs input">
-          <h2 className={styles.heading}>
+          <h2 id="agents-needs-input" className={styles.heading}>
             Needs input
             <span className={styles.count}>{attention.length}</span>
           </h2>
-          <ul className={styles.list}>
-            {attention.map((entry) => (
-              <li key={entry.key}>
-                <EntryRow
-                  entry={entry}
-                  current={entry.key === selectedKey}
-                  parentName={parentName(entries, entry)}
-                  parentEnvironment={parentEnvironmentOf(entries, entry)}
-                  onClick={() => dispatch(selected(entry.key))}
-                />
-              </li>
-            ))}
-          </ul>
+          <Tree
+            label="Needs input"
+            nodes={attentionNodes}
+            expandedKeys={new Set<string>()}
+            onToggle={() => undefined}
+            selectedKey={selectedKey}
+            onSelect={(key) => dispatch(selected(key))}
+            renderItem={(item) => (
+              <EntryRow entry={item.entry} parentName={item.parentName} parentEnvironment={item.parentEnvironment} />
+            )}
+          />
         </section>
       )}
       {allEntries.length > 0 && (
@@ -204,6 +164,7 @@ export const Sidebar = (): JSX.Element => {
             status={statusFilter}
             showHidden={showHidden}
             hiddenCount={hiddenCount}
+            resultCount={matchCount}
             environments={enrolled}
             environmentFilter={environmentFilter}
             onEnvironmentChange={(name) => dispatch(environmentFilterChanged(name))}
@@ -211,15 +172,48 @@ export const Sidebar = (): JSX.Element => {
             onStatusChange={(value: StatusFilter) => dispatch(statusFilterChanged(value))}
             onShowHiddenChange={(value) => dispatch(hiddenShown(value))}
           />
-          <section className={styles.group} aria-label="All workspaces">
-            <h2 className={styles.heading}>
-              All workspaces
+          <section className={styles.group} aria-label="All agents">
+            <h2 id="agents-all" className={styles.heading}>
+              All agents
               <span className={styles.count}>{matchCount}</span>
             </h2>
-            {forest.length > 0 ? (
-              <TreeList nodes={forest} depth={0} expanded={expanded} auto={auto} selectedKey={selectedKey} />
+            {uiForest.length > 0 ? (
+              <Tree
+                label="All agents"
+                nodes={uiForest}
+                expandedKeys={expandedKeys}
+                onToggle={(key, open) => dispatch(nodeToggled({ key, open }))}
+                selectedKey={selectedKey}
+                onSelect={(key) => dispatch(selected(key))}
+                renderItem={(item) => (
+                  <EntryRow
+                    entry={item.entry}
+                    muted={!item.match}
+                    parentName={item.parentEnvironment === null ? null : item.parentName}
+                    parentEnvironment={item.parentEnvironment}
+                  />
+                )}
+              />
+            ) : filtering ? (
+              <EmptyState
+                title="No agents match"
+                action={
+                  <Button size="small" onClick={() => dispatch(filtersCleared())}>
+                    Clear filters
+                  </Button>
+                }
+              >
+                {describeFilters(query, statusFilter, environmentFilter)}
+              </EmptyState>
             ) : (
-              <EmptyTree filtering={isFiltering(filter) || environmentFilter !== null} onClear={() => dispatch(filtersCleared())} />
+              <EmptyState
+                title="Every agent is hidden"
+                action={
+                  <Button size="small" onClick={() => dispatch(hiddenShown(true))}>
+                    Show hidden
+                  </Button>
+                }
+              />
             )}
           </section>
         </>

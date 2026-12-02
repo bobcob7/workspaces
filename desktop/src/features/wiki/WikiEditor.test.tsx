@@ -5,6 +5,7 @@ import type { WikiPage, WikiPutResult, WikiScopeStatus } from "../../api";
 import { fakeApi, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
 import { WikiEditor } from "./WikiEditor";
+import { sectionChosen } from "../ui/uiSlice";
 import { loadScopes, openPage, wikiModeChosen } from "./wikiSlice";
 
 const page: WikiPage = {
@@ -121,6 +122,43 @@ describe("WikiEditor", () => {
     expect(api.wikiPut).toHaveBeenCalledWith(expect.objectContaining({ id: page.id, path: page.path, baseEtag: "sha256:one", createOnly: false }), null);
   });
 
+  it("shows Saving while the save is pending, then Saved once it lands", async () => {
+    const settle: Array<() => void> = [];
+    const { api, store } = editorStore({
+      wikiPut: vi.fn(
+        () =>
+          new Promise<WikiPutResult>((resolve) => {
+            settle.push(() => resolve(saved()));
+          }),
+      ),
+    });
+    renderWithStore(<WikiEditor page={page} />, store);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Saving…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    settle[0]?.();
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(screen.queryByText("Saving…")).not.toBeInTheDocument();
+    expect(api.wikiPut).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows why a refused save failed, and Retry saves again", async () => {
+    const { api, store } = editorStore({
+      wikiPut: vi
+        .fn()
+        .mockRejectedValueOnce({ code: "wiki_io", message: "Disk is full", details: {} })
+        .mockResolvedValueOnce(saved()),
+    });
+    renderWithStore(<WikiEditor page={page} />, store);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Disk is full")).toBeInTheDocument();
+    expect(screen.getByText(/Couldn't save\./)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(screen.queryByText("Disk is full")).not.toBeInTheDocument();
+    expect(api.wikiPut).toHaveBeenCalledTimes(2);
+  });
+
   it("creates a new page without an etag", async () => {
     const { api, store } = editorStore();
     renderWithStore(<WikiEditor page={null} />, store);
@@ -144,14 +182,13 @@ describe("WikiEditor", () => {
   });
 
   it("does not treat a new page as edited when its scopes load after it opens", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const store = testStore({ api: fakeApi() });
     renderWithStore(<WikiEditor page={null} />, store);
     act(() => {
       store.dispatch(loadScopes.fulfilled({ workspace: null, scopes: [scopeStatus("local", true)], warnings: [] }, "req", undefined));
     });
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull();
     expect(store.getState().wiki.mode).toBe("read");
   });
 
@@ -164,7 +201,6 @@ describe("WikiEditor", () => {
   });
 
   it("does not treat a saved page as edited", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const { api, store } = editorStore();
     renderWithStore(<WikiEditor page={page} />, store);
     await userEvent.type(screen.getByRole("textbox", { name: "Body" }), " Done.");
@@ -172,7 +208,7 @@ describe("WikiEditor", () => {
     await waitFor(() => expect(api.wikiPut).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(store.getState().wiki.selected).toBe(page.id));
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull();
   });
 
   it("disables Save while the title is empty", async () => {
@@ -249,7 +285,6 @@ describe("WikiEditor", () => {
   });
 
   it("does not ask before leaving once the server copy has been reloaded", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const serverCopy = { ...page, title: "Deploy runbook v2", etag: "sha256:three" };
     const { store } = editorStore({
       wikiPut: vi.fn(async () => Promise.reject({ code: "wiki_conflict", message: "Changed since you opened it", details: {} })),
@@ -262,7 +297,7 @@ describe("WikiEditor", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Reload" }));
     expect(await screen.findByRole("textbox", { name: "Title" })).toHaveValue("Deploy runbook v2");
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull();
     expect(store.getState().wiki.mode).toBe("read");
   });
 
@@ -272,25 +307,140 @@ describe("WikiEditor", () => {
     expect(screen.getByRole("combobox", { name: "Scope" })).toHaveTextContent("local");
   });
 
-  it("asks before leaving with unsaved changes and stays when declined", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  it("asks with a Discard changes dialog before leaving, and stays when kept", async () => {
     const { store } = editorStore();
     store.dispatch(wikiModeChosen("edit"));
     renderWithStore(<WikiEditor page={page} />, store);
     await userEvent.type(screen.getByRole("textbox", { name: "Body" }), "!");
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(confirm).toHaveBeenCalledTimes(1);
+    const dialog = await screen.findByRole("dialog", { name: "Discard changes?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull());
+    expect(screen.getByRole("textbox", { name: "Body" })).toHaveValue("Build, push, roll.!");
     expect(store.getState().wiki.mode).toBe("edit");
   });
 
+  it("leaves the editor when the discard is confirmed", async () => {
+    const { store } = editorStore();
+    store.dispatch(wikiModeChosen("edit"));
+    renderWithStore(<WikiEditor page={page} />, store);
+    await userEvent.type(screen.getByRole("textbox", { name: "Body" }), "!");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(store.getState().wiki.mode).toBe("read"));
+  });
+
+  it("holds a section change while the draft is dirty, and Keep editing stays on the wiki", async () => {
+    const { store } = editorStore();
+    store.dispatch(sectionChosen("wiki"));
+    store.dispatch(wikiModeChosen("edit"));
+    renderWithStore(<WikiEditor page={page} />, store);
+    await userEvent.type(screen.getByRole("textbox", { name: "Body" }), "!");
+    act(() => {
+      store.dispatch(sectionChosen("agents"));
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Discard changes?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull());
+    expect(store.getState().ui.section).toBe("wiki");
+    expect(screen.getByRole("textbox", { name: "Body" })).toHaveValue("Build, push, roll.!");
+  });
+
+  it("changes the section when the held section change is discarded", async () => {
+    const { store } = editorStore();
+    store.dispatch(sectionChosen("wiki"));
+    store.dispatch(wikiModeChosen("edit"));
+    renderWithStore(<WikiEditor page={page} />, store);
+    await userEvent.type(screen.getByRole("textbox", { name: "Body" }), "!");
+    act(() => {
+      store.dispatch(sectionChosen("agents"));
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Discard changes?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(store.getState().ui.section).toBe("agents"));
+    expect(store.getState().wiki.editorDirty).toBe(false);
+  });
+
+  it("holds a mode change from the top bar while the draft is dirty", async () => {
+    const { store } = editorStore();
+    store.dispatch(sectionChosen("wiki"));
+    store.dispatch(wikiModeChosen("edit"));
+    renderWithStore(<WikiEditor page={page} />, store);
+    await userEvent.type(screen.getByRole("textbox", { name: "Body" }), "!");
+    act(() => {
+      store.dispatch(wikiModeChosen("graph"));
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Discard changes?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(store.getState().wiki.mode).toBe("graph"));
+  });
+
+  it("does not ask before a section change when the draft is clean, or when the section is already shown", async () => {
+    const { store } = editorStore();
+    store.dispatch(sectionChosen("wiki"));
+    store.dispatch(wikiModeChosen("edit"));
+    renderWithStore(<WikiEditor page={page} />, store);
+    act(() => {
+      store.dispatch(sectionChosen("wiki"));
+    });
+    expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull();
+    await userEvent.type(screen.getByRole("textbox", { name: "Body" }), "!");
+    act(() => {
+      store.dispatch(sectionChosen("wiki"));
+    });
+    expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull();
+    expect(store.getState().wiki.heldNavigation).toBeNull();
+  });
+
   it("leaves without asking when nothing changed", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     const { store } = editorStore();
     store.dispatch(wikiModeChosen("edit"));
     renderWithStore(<WikiEditor page={page} />, store);
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull();
     expect(store.getState().wiki.mode).toBe("read");
+  });
+
+  it("saves with Mod+Enter from the body", async () => {
+    const { api, store } = editorStore();
+    renderWithStore(<WikiEditor page={page} />, store);
+    fireEvent.change(screen.getByRole("textbox", { name: "Body" }), { target: { value: "Build twice." } });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Body" }), { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(api.wikiPut).toHaveBeenCalledTimes(1));
+    expect(api.wikiPut).toHaveBeenCalledWith(expect.objectContaining({ body: "Build twice." }), null);
+  });
+
+  it("does not save on a plain Enter in the body", () => {
+    const { api, store } = editorStore();
+    renderWithStore(<WikiEditor page={page} />, store);
+    fireEvent.change(screen.getByRole("textbox", { name: "Body" }), { target: { value: "Build twice." } });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Body" }), { key: "Enter" });
+    expect(api.wikiPut).not.toHaveBeenCalled();
+  });
+
+  it("keeps the draft when the writer chooses Keep editing on a conflict", async () => {
+    const { api, store } = editorStore({
+      wikiPut: vi.fn(async () => Promise.reject({ code: "wiki_conflict", message: "Changed since you opened it", details: {} })),
+    });
+    renderWithStore(<WikiEditor page={page} />, store);
+    await userEvent.type(screen.getByRole("textbox", { name: "Body" }), " Kept.");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    const dialog = await screen.findByRole("dialog", { name: "Changed since you opened it" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Changed since you opened it" })).toBeNull());
+    expect(screen.getByRole("textbox", { name: "Body" })).toHaveValue("Build, push, roll. Kept.");
+    expect(api.wikiPut).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not close the conflict dialog on Escape", async () => {
+    const { store } = editorStore({
+      wikiPut: vi.fn(async () => Promise.reject({ code: "wiki_conflict", message: "Changed since you opened it", details: {} })),
+    });
+    renderWithStore(<WikiEditor page={page} />, store);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    const dialog = await screen.findByRole("dialog", { name: "Changed since you opened it" });
+    await userEvent.keyboard("{Escape}");
+    expect(dialog).toBeInTheDocument();
   });
 
   it("shows both panes at a wide width", () => {
@@ -334,7 +484,7 @@ describe("WikiEditor", () => {
       renderWithStore(<WikiEditor page={page} />, store);
       expect(screen.getByRole("textbox", { name: "Body" })).toBeInTheDocument();
       expect(screen.queryByRole("region", { name: "Preview" })).toBeNull();
-      await userEvent.click(screen.getByRole("button", { name: "Preview" }));
+      await userEvent.click(screen.getByRole("tab", { name: "Preview" }));
       expect(screen.queryByRole("textbox", { name: "Body" })).toBeNull();
       expect(screen.getByRole("region", { name: "Preview" })).toBeInTheDocument();
     } finally {

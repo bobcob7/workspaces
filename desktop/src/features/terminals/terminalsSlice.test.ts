@@ -154,11 +154,12 @@ describe("sendMessage", () => {
     expect(writes).toBe(1);
   });
 
-  it("shows a notice when the terminal can't be written", async () => {
+  it("rejects with the message when the terminal can't be written, and shows no notice", async () => {
     const terminals = fakeHost();
     terminals.send = async () => Promise.reject(new Error("The terminal isn't open"));
     const store = testStore({ terminals });
-    await store.dispatch(sendMessage({ key: "attach:a", text: "go on" }));
-    expect(lastNotice(store.getState())?.message).toBe("The terminal isn't open");
+    const result = await store.dispatch(sendMessage({ key: "attach:a", text: "go on" }));
+    expect(sendMessage.rejected.match(result) && result.payload?.message).toBe("The terminal isn't open");
+    expect(lastNotice(store.getState())).toBeNull();
   });
 });

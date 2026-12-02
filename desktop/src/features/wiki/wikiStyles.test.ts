@@ -95,7 +95,7 @@ describe("wiki link buttons on the phone", () => {
       expect(pixelsOf(declarations, "min-height")).toBeGreaterThanOrEqual(40);
       expect(declarations["text-align"]).toBe("left");
       expect(declarations["justify-content"]).toBe("flex-start");
-      expect(declarations.padding).toBe("0 8px");
+      expect(["0 8px", "0 var(--space-2)"]).toContain(declarations.padding);
     },
   );
 });

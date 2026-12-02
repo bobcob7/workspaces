@@ -91,8 +91,10 @@ describe("ThreadList", () => {
   it("keeps resolved threads collapsed", () => {
     const { container } = renderList();
 
-    expect(screen.getByText("Resolved (1)")).toHaveClass("summary");
-    expect(container.querySelector("details")).not.toHaveAttribute("open");
+    const resolved = screen.getByRole("button", { name: /Resolved/ });
+    expect(resolved).toHaveAttribute("aria-expanded", "false");
+    expect(within(itemOf("t4")).queryByRole("button", { name: "Reopen" })).toBeNull();
+    expect(container.querySelector("[data-thread-item='t4']")).not.toBeNull();
   });
 
   it("names a detached thread's quote with the revision it was anchored to", () => {
@@ -124,7 +126,7 @@ describe("ThreadList", () => {
     expect(onChanged).toHaveBeenCalled();
   });
 
-  it("shows Sending... and disables Reply and Resolve while a reply is posting", async () => {
+  it("shows Sending… and disables Reply and Resolve while a reply is posting", async () => {
     let finish = (): void => undefined;
     vi.spyOn(api, "artifactCommentAdd").mockReturnValue(
       new Promise((resolve) => {
@@ -137,7 +139,7 @@ describe("ThreadList", () => {
 
     await userEvent.click(item.getByRole("button", { name: "Reply" }));
 
-    expect(item.getByRole("button", { name: "Sending..." })).toBeDisabled();
+    expect(item.getByRole("button", { name: "Sending…" })).toBeDisabled();
     expect(item.getByRole("button", { name: "Resolve" })).toBeDisabled();
     await act(async () => {
       finish();
@@ -182,6 +184,7 @@ describe("ThreadList", () => {
       expect(lastNotice(store.getState())).toMatchObject({
         severity: "success",
         message: "Thread resolved - see Resolved (2)",
+        undo: { kind: "reopenThread", target: "art-00000001", value: "t1" },
       });
     });
   });
@@ -190,6 +193,7 @@ describe("ThreadList", () => {
     const resolve = vi.spyOn(api, "artifactCommentResolve").mockResolvedValue(threads[3] as Thread);
     renderList();
 
+    await userEvent.click(screen.getByRole("button", { name: /Resolved/ }));
     await userEvent.click(within(itemOf("t4")).getByRole("button", { name: "Reopen" }));
 
     expect(resolve).toHaveBeenCalledWith("art-00000001", "t4", true);
@@ -199,6 +203,7 @@ describe("ThreadList", () => {
     vi.spyOn(api, "artifactCommentResolve").mockResolvedValue(threads[3] as Thread);
     const { store } = renderList();
 
+    await userEvent.click(screen.getByRole("button", { name: /Resolved/ }));
     await userEvent.click(within(itemOf("t4")).getByRole("button", { name: "Reopen" }));
 
     await vi.waitFor(() => {

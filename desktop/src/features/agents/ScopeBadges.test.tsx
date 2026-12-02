@@ -1,4 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { ScopeEnvironment } from "../../api";
 import { ScopeBadges } from "./ScopeBadges";
@@ -29,25 +30,33 @@ describe("ScopeBadges", () => {
     expect(screen.getByText("mac · unknown")).toBeInTheDocument();
   });
 
-  it("titles each state in words", () => {
+  it("explains each state in a tooltip, not a title attribute", async () => {
     renderScope(environments);
 
-    expect(screen.getByText("linux-server")).toHaveAttribute("title", "linux-server is online");
-    expect(screen.getByText("win-rig · offline")).toHaveAttribute(
-      "title",
-      "win-rig is offline; a child can't start there now",
-    );
-    expect(screen.getByText("old-box · removed")).toHaveAttribute(
-      "title",
-      "old-box was removed with ws env rm; a child can't start there",
-    );
-    expect(screen.getByText("mac · unknown")).toHaveAttribute("title", "mac's state is unknown");
+    const badge = screen.getByText("win-rig · offline");
+    expect(badge).not.toHaveAttribute("title");
+    await userEvent.hover(badge);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("win-rig is offline; a child can't start there now");
   });
 
-  it("says the current environment is its own", () => {
+  it("explains each removed, unknown and online state in words", async () => {
     renderScope(environments);
 
-    expect(screen.getByText("local")).toHaveAttribute("title", "local is online (its own environment)");
+    await userEvent.hover(screen.getByText("old-box · removed"));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("old-box was removed with ws env rm; a child can't start there");
+    await userEvent.unhover(screen.getByText("old-box · removed"));
+    await userEvent.hover(screen.getByText("mac · unknown"));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("mac's state is unknown");
+    await userEvent.unhover(screen.getByText("mac · unknown"));
+    await userEvent.hover(screen.getByText("linux-server"));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("linux-server is online");
+  });
+
+  it("says the current environment is its own", async () => {
+    renderScope(environments);
+
+    await userEvent.hover(screen.getByText("local"));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("local is online (its own environment)");
   });
 
   it("keeps the order it is given", () => {
