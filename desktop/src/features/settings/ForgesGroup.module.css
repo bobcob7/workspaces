@@ -51,7 +51,7 @@
 .primary {
   display: block;
   margin-top: var(--space-0-5);
-  font-family: var(--font-sans, inherit);
+  font-family: var(--font-sans);
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
 }
