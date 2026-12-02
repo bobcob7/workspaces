@@ -293,7 +293,7 @@ describe("EntryPane opening a workspace", () => {
     const api = fakeApi();
     renderWithStore(<EntryPane entry={oneRepo} />, testStore({ api }));
     await userEvent.click(screen.getByRole("button", { name: "Open" }));
-    const item = screen.getByRole("menuitem", { name: "Open in Editor" });
+    const item = screen.getByRole("menuitem", { name: "Open in editor" });
     await userEvent.click(item);
     expect(api.workspaceOpen).toHaveBeenCalledWith("editor", "/w/fix-login", ["buff-bear"]);
   });
@@ -301,7 +301,7 @@ describe("EntryPane opening a workspace", () => {
   it("disables the open actions while the workspace is pending", async () => {
     renderWithStore(<EntryPane entry={entry({ kind: "pending" })} />, testStore());
     await userEvent.click(screen.getByRole("button", { name: "Open" }));
-    for (const name of ["Open in Editor", "Open folder", "Open terminal"]) {
+    for (const name of ["Open in editor", "Open folder", "Open terminal"]) {
       expect(screen.getByRole("menuitem", { name })).toHaveAttribute("aria-disabled", "true");
     }
   });
@@ -368,7 +368,7 @@ describe("EntryPane's Open menu", () => {
     renderWithStore(<EntryPane entry={entry()} />, testStore());
     await userEvent.click(screen.getByRole("button", { name: "Open" }));
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-      "Open in Editor",
+      "Open in editor",
       "Open folder",
       "Open terminal",
     ]);
@@ -505,8 +505,22 @@ describe("EntryPane for a remote entry", () => {
     renderWithStore(<EntryPane entry={offlineAgent} />, storeFor({ env: offlineEnv, host }));
     const reason = `linux-server is offline (last seen ${clock("2026-11-23T14:02:00Z", Date.now())})`;
     expectDisabledBy(screen.getByRole("button", { name: "Attach" }), reason);
+    expectDisabledBy(screen.getByRole("button", { name: "Stop" }), reason);
     expect(screen.getByText("offline")).toBeInTheDocument();
     expect(host.open).not.toHaveBeenCalled();
+  });
+
+  it("shows exactly one contained button in the header, the Attach primary", () => {
+    const { container } = renderWithStore(<EntryPane entry={offlineAgent} />, storeFor({ env: offlineEnv, host: fakeHost() }));
+    const contained = container.querySelector("header")?.querySelectorAll(".MuiButton-contained") ?? [];
+    expect(contained).toHaveLength(1);
+    expect(contained[0]).toHaveTextContent("Attach");
+  });
+
+  it("an offline remote agent's menu items are disabled with the same reason", async () => {
+    const reason = `linux-server is offline (last seen ${clock("2026-11-23T14:02:00Z", Date.now())})`;
+    renderWithStore(<EntryPane entry={offlineAgent} />, storeFor({ env: offlineEnv }));
+    expectDisabledBy(await moreItem("Rename…"), reason);
   });
 
   it("a stale remote agent of an online environment keeps its actions", async () => {
@@ -525,7 +539,7 @@ describe("EntryPane for a remote entry", () => {
     const folder = screen.getByRole("menuitem", { name: "Open folder" });
     expect(folder).toHaveAttribute("aria-disabled", "true");
     expectDisabledBy(folder, "The files are on linux-server");
-    expect(screen.getByRole("menuitem", { name: "Open in Editor" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("menuitem", { name: "Open in editor" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.queryByRole("menuitem", { name: "Open terminal" })).not.toBeInTheDocument();
   });
 
@@ -810,5 +824,48 @@ describe("EntryPane actions and their feedback", () => {
     await userEvent.click(screen.getByRole("tab", { name: "Terminal" }));
     expect(store.getState().ui.agentView).toBe("terminal");
     expect(screen.getByRole("tab", { name: "Terminal" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("lists the overflow items in order, with a divider before Remove", async () => {
+    renderWithStore(<EntryPane entry={entry()} />, testStore({ terminals: fakeHost() }));
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+    const menu = screen.getByRole("menu");
+    const rows = Array.from(menu.querySelectorAll("li, hr")).map((row) => (row.tagName === "HR" ? "divider" : row.textContent));
+    expect(rows).toEqual(["Detach", "Rename…", "Hide", "divider", "Remove…"]);
+  });
+
+  it("lists Stop runner above the divider for a running ws runner", async () => {
+    const runner = entry({ key: "rn", workspaceId: "rn", name: "t1-impl", sessionId: "rn-1", runner: "ws", status: "working" });
+    renderWithStore(<EntryPane entry={runner} />, testStore());
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+    const menu = screen.getByRole("menu");
+    const rows = Array.from(menu.querySelectorAll("li, hr")).map((row) => (row.tagName === "HR" ? "divider" : row.textContent));
+    expect(rows).toEqual(["Rename…", "Hide", "Stop runner", "divider", "Remove…"]);
+  });
+
+  it("keeps the rename open with the API's message when the rename fails", async () => {
+    const api = fakeApi({ renameWorkspace: vi.fn(async () => Promise.reject(new Error("Name is taken"))) });
+    renderWithStore(<EntryPane entry={shellWorkspace} />, testStore({ api }));
+    await userEvent.click(await moreItem("Rename…"));
+    await userEvent.clear(screen.getByLabelText("Name"));
+    await userEvent.type(screen.getByLabelText("Name"), "Login-fix{Enter}");
+    expect(await screen.findByText("Name is taken")).toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toBeInTheDocument();
+    expect(api.renameWorkspace).toHaveBeenCalledWith("this-is-a-test-d8efb24f", "Login-fix", "local");
+  });
+
+  it("keeps the remove dialog open and disabled until the removal finishes", async () => {
+    let finish: () => void = () => undefined;
+    const api = fakeApi({ removeEntry: vi.fn(() => new Promise<void>((resolve) => (finish = resolve))) });
+    const agent = entry({ key: "a", workspaceId: "a", sessionId: "s1", name: "fix-login", path: "/w/a", status: "idle" });
+    renderWithStore(<EntryPane entry={agent} />, testStore({ api }));
+    await userEvent.click(await moreItem("Remove…"));
+    const dialog = screen.getByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
+    expect(within(dialog).getByRole("button", { name: "Remove" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(api.removeEntry).toHaveBeenCalledTimes(1);
+    finish();
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 });
