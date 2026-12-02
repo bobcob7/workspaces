@@ -2,6 +2,7 @@ import { Alert, Button, IconButton, TextField } from "@mui/material";
 import { useEffect, useRef, useState, type JSX } from "react";
 import type { AppError, ConfiguredHost, ConfigListing, ConfigSetting, ConfigValue, Resolution, ResolveSource } from "../../api";
 import { useAppDispatch, useAppSelector } from "../../store";
+import { PaneHeader } from "../../ui/PaneHeader";
 import { ChipButton } from "../../ui/ChipButton";
 import { Spinner } from "../../ui/Spinner";
 import { noticeShown } from "../ui/uiSlice";
@@ -280,7 +281,7 @@ export const RepoGroup = (): JSX.Element => {
   }, [dispatch, config]);
   return (
     <section className={settingsStyles.group} aria-label="Repos">
-      <h1 className={settingsStyles.title}>Repos</h1>
+      <PaneHeader title="Repos" actions={[]} />
       {configError !== null && <Alert severity="error">{configError.message}</Alert>}
       {configError === null && config === null && <Spinner label="Loading repos settings" delay={0} />}
       {configError === null && config !== null && (

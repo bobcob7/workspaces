@@ -2,6 +2,7 @@ import { Alert, Button, IconButton, MenuItem, TextField } from "@mui/material";
 import { useEffect, useState, type JSX, type ReactNode } from "react";
 import type { ConfiguredHost, ForgeChoice, ForgeKind, HostView } from "../../api";
 import { useAppDispatch, useAppSelector } from "../../store";
+import { PaneHeader } from "../../ui/PaneHeader";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DataTable, type DataTableColumn } from "../../ui/DataTable";
 import { Disclosure } from "../../ui/Disclosure";
@@ -382,7 +383,7 @@ export const ForgesGroup = (): JSX.Element => {
   };
   return (
     <section className={styles.group} aria-label="Forges">
-      <h1 className={styles.title}>Forges</h1>
+      <PaneHeader title="Forges" actions={[]} />
       {view === null ? (
         fetchError === null ? (
           <Spinner label="Loading forges" delay={0} />

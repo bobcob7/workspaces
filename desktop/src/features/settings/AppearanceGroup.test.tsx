@@ -1,15 +1,18 @@
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { renderWithStore } from "../../test/render";
+import { testStore } from "../../test/fixtures";
 import { installTokenStyles } from "../../test/theme";
 import { AppThemeProvider, SCHEME_KEY, THEME_KEY } from "../../styles/useTheme";
 import { AppearanceGroup } from "./AppearanceGroup";
 
 const renderGroup = () =>
-  render(
+  renderWithStore(
     <AppThemeProvider>
       <AppearanceGroup />
     </AppThemeProvider>,
+    testStore(),
   );
 
 describe("AppearanceGroup", () => {

@@ -5,6 +5,7 @@ import { useAppDispatch, useAppSelector } from "../../store";
 import { models, permissionModes } from "../create/NewAgentDialog";
 import { isWeb } from "../../platform";
 import { BrowserPushRow } from "../../web/BrowserPushRow";
+import { PaneHeader } from "../../ui/PaneHeader";
 import { Spinner } from "../../ui/Spinner";
 import { AboutGroup } from "./AboutGroup";
 import { AppearanceGroup } from "./AppearanceGroup";
@@ -152,7 +153,7 @@ const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.
   };
   return (
     <section className={styles.group} aria-label="Reviews">
-      <h1 className={styles.title}>Reviews</h1>
+      <PaneHeader title="Reviews" actions={[]} />
       <Row
         label="Check for pull requests"
         help="How often watched repos are checked with gh."
@@ -358,7 +359,7 @@ const NotificationsGroup = ({ settings }: { readonly settings: NotificationSetti
   };
   return (
     <section className={styles.group} aria-label="Notifications">
-      <h1 className={styles.title}>Notifications</h1>
+      <PaneHeader title="Notifications" actions={[]} />
       <Row
         label="Notify me"
         help={
@@ -452,7 +453,7 @@ const WorkspacesGroup = ({ settings }: { readonly settings: OpenSettings }): JSX
   }, [dispatch, defaults]);
   return (
     <section className={styles.group} aria-label="Workspaces">
-      <h1 className={styles.title}>Workspaces</h1>
+      <PaneHeader title="Workspaces" actions={[]} />
       {isWeb() && <p className={styles.help}>The web app has no Open buttons. These commands are kept on the server for parity with the desktop app.</p>}
       <OpenCommandRow
         label="File manager"
@@ -541,6 +542,7 @@ export const SettingsPane = (): JSX.Element => {
   if (settings === null) {
     return (
       <div className={styles.loading}>
+        <PaneHeader title="Settings" actions={[]} />
         {error === null ? <Spinner label="Loading settings" delay={0} /> : <Alert severity="error">{error.message}</Alert>}
       </div>
     );

@@ -3,6 +3,7 @@ import { useEffect, type JSX } from "react";
 import type { WikiConversation } from "../../api";
 import { Banner } from "../../ui/Banner";
 import { ErrorState } from "../../ui/ErrorState";
+import { PaneHeader } from "../../ui/PaneHeader";
 import { Spinner } from "../../ui/Spinner";
 import { PHONE_QUERY } from "../../styles/breakpoints";
 import { useAppDispatch, useAppSelector } from "../../store";
@@ -49,6 +50,9 @@ export const WikiPane = (): JSX.Element => {
   const error = useAppSelector((s) => s.wiki.error);
   const warnings = useAppSelector((s) => s.wiki.warnings);
   const showsPage = mode === "read" || mode === "edit";
+  // A page in read mode brings its own PaneHeader (WikiPageView); every other state needs one here, so Back shows on phone.
+  const ownsHeader = mode === "read" && selected !== null && page !== undefined && links !== undefined;
+  const headerTitle = wikiModeViews.find((view) => view.mode === mode)?.label ?? page?.title ?? "Wiki";
   useEffect(() => {
     if (showsPage && selected !== null && page === undefined) {
       void dispatch(openPage(selected));
@@ -96,6 +100,7 @@ export const WikiPane = (): JSX.Element => {
           {warning}
         </Banner>
       ))}
+      {!ownsHeader && <PaneHeader title={headerTitle} actions={[]} />}
       {phone && modeViewNames.has(mode) && <ModeTabs />}
       {renderView()}
     </div>

@@ -1,6 +1,7 @@
 import { Alert, Button, CircularProgress, MenuItem, TextField } from "@mui/material";
 import { useCallback, useEffect, useState, type JSX } from "react";
 import type { AppError, DaemonStatus, EndpointSettings, ModelSettings, RoleSettings, RunnerCheck, RunnerSettings } from "../../api";
+import { PaneHeader } from "../../ui/PaneHeader";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DataTable, type DataTableColumn } from "../../ui/DataTable";
 import { InlinePanel } from "../../ui/InlinePanel";
@@ -1086,7 +1087,7 @@ export const ModelsGroup = (): JSX.Element => {
   }, [refreshStatus, refreshSettings]);
   return (
     <section className={styles.group} aria-label="Models">
-      <h1 className={styles.title}>Models</h1>
+      <PaneHeader title="Models" actions={[]} />
       <RunnerService status={status} error={statusError} onRestart={restart} restarting={restarting} />
       {loadError !== null && <Alert severity="error">{loadError}</Alert>}
       {settings === null ? (
