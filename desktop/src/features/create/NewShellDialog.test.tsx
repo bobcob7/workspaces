@@ -47,6 +47,17 @@ describe("NewShellDialog", () => {
     expect(store.getState().ui.dialog).toBe("shell");
   });
 
+  it("ignores Escape while the shell starts", async () => {
+    const { store, terminals } = open();
+    vi.mocked(terminals.open).mockImplementationOnce(() => new Promise<never>(() => undefined));
+    await userEvent.click(screen.getByRole("button", { name: "Start shell" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Start shell" })).toBeDisabled());
+    // The disabled button drops focus; put it back inside the drawer so Escape reaches it.
+    await userEvent.click(screen.getByLabelText("Name"));
+    await userEvent.keyboard("{Escape}");
+    expect(store.getState().ui.dialog).toBe("shell");
+  });
+
   it("asks before closing a changed draft", async () => {
     open();
     await userEvent.type(screen.getByLabelText("Name"), "API bump");
