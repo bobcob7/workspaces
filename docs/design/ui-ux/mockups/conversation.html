@@ -1,0 +1,637 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mockups · Conversation, terminal and reply</title>
+  <link rel="stylesheet" href="../../../ui/tokens.css">
+  <link rel="stylesheet" href="kit.css">
+  <script src="kit.js"></script>
+</head>
+<body>
+<!--
+  Conversation, terminal and reply (T2). Built on shell.html's structure:
+  one section per screen (id page-screen) with a screen__head and one frame.
+  Phone and desktop share the markup: data-pane picks the column, .desk-only
+  and .phone-only hide an element at one width. Overlays sit after .app.
+-->
+<main class="kit-screens">
+
+  <div class="kit-intro kit-doc">
+    <h1>Conversation, terminal and reply</h1>
+    <p>The agent detail's three views (Conversation, Terminal, Shell) and the reply box under them. Sources:
+      <code>features/conversation</code>, <code>features/terminals</code>, <code>features/artifacts</code> (attach and
+      references), <code>features/wiki</code> (conversation strip and wiki references). Rules:
+      <a href="../../../ui/navigation.md">navigation</a>, <a href="../../../ui/feedback.md">feedback</a>,
+      <a href="../../../ui/disclosure.md">disclosure</a>, <a href="../../../ui/terminology.md">terminology</a>.</p>
+  </div>
+
+  <!-- ================================================================ 1 -->
+  <section class="screen" id="conversation-view">
+    <header class="screen__head">
+      <h2>Conversation tab: messages, disclosures, tool rows, strips and reply box</h2>
+      <p class="screen__audit">Audit: A29, A45, A78, A86, A92, A94; ConversationView.tsx:180-280; rows.ts; ConversationArtifacts.tsx:37; ConversationWiki.tsx:22; ReplyBox.tsx:23; AttachButton.tsx:73</p>
+      <ul class="screen__notes">
+        <li>The transcript is one <code>role="log"</code> with an accessible name; each user message is a <code>role="group"</code> named "You" (was a bare <code>div aria-label</code>, A94). Tool rows, Thinking and Task are one disclosure pattern (A29), with the chevron rotating on open.</li>
+        <li>Artifact and wiki chips in the two strips carry kit icons, not text glyphs (A78). Every chip shows on phone and wraps; nothing is cut to two (A86). <code>+3 more</code> is a chip that expands the strip.</li>
+        <li>Working shows one 12 px spinner and the detail text; "Waiting for you." is an info banner with <code>Terminal</code> (was an Alert, unchanged text). Jump to latest appears when the reader has scrolled up.</li>
+        <li>Reply box: the placeholder is the desktop text at both widths; the attachment bar sits under the composer with a <code>Remove</code> icon button per reference (was a text cross, A78).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Show list (Ctrl+B)" aria-pressed="false"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">New agent…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents"></aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="-1"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title">
+              <span class="dot" data-status="working"></span>
+              <h1>fix-login</h1>
+              <span class="status desk-only">Working</span>
+            </div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn desk-only">Stop</button>
+              <button type="button" class="btn desk-only">Detach</button>
+              <button type="button" class="btn btn--primary">Attach</button>
+              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+            </div>
+            <div class="pane-header__sub">
+              <span class="tag"><span class="icon" data-icon="environment"></span>This machine</span>
+              <span class="tag">workspaces@main</span>
+            </div>
+          </header>
+          <div class="tabs" role="tablist" aria-label="View" style="padding: 0 var(--space-3)">
+            <button type="button" class="tab" role="tab" aria-selected="true"><span class="icon" data-icon="chat"></span>Conversation</button>
+            <button type="button" class="tab" role="tab" aria-selected="false"><span class="icon" data-icon="terminal"></span>Terminal</button>
+            <button type="button" class="tab" role="tab" aria-selected="false">Shell</button>
+          </div>
+          <nav class="row-gap" aria-label="Artifacts in this conversation" style="padding: var(--space-2) var(--space-3)">
+            <span class="muted">Artifacts in this conversation</span>
+            <button type="button" class="chip" title="Created, Read (r2)"><span class="icon" data-icon="document"></span>design-review.md</button>
+            <button type="button" class="chip" title="Read (r1)"><span class="icon" data-icon="image"></span>login-phone.png</button>
+            <button type="button" class="chip" title="Created (r1)"><span class="icon" data-icon="text"></span>bench.txt</button>
+            <button type="button" class="chip" title="Read"><span class="icon" data-icon="document"></span>session-notes.md</button>
+            <button type="button" class="chip" title="Handed to this agent"><span class="icon" data-icon="document"></span>deploy-plan.md</button>
+            <button type="button" class="chip" aria-expanded="false">+3 more</button>
+          </nav>
+          <nav class="row-gap" aria-label="Wiki pages in this conversation" style="padding: 0 var(--space-3) var(--space-2)">
+            <span class="muted">Wiki pages in this conversation</span>
+            <button type="button" class="chip" title="Read, Cited">Wiki scopes</button>
+            <button type="button" class="chip" title="Cited">Session refresh</button>
+          </nav>
+          <div class="pane-body">
+            <div class="readable prose">
+              <div class="row-gap"><span class="muted">Artifacts:</span><a class="chip" href="#login-phone">login-phone.png (r1)</a></div>
+              <div class="row-gap"><span class="muted">Wiki pages:</span><button type="button" class="chip">@wiki:scopes/login-redirect</button></div>
+              <div class="msg msg--user" role="group" aria-label="You">Fix the login redirect loop after the session expires.</div>
+              <div class="msg">
+                <p>The loop comes from <span class="code">refreshSession()</span> retrying with the expired cookie. I'll clear it before the redirect and add a test.</p>
+                <pre class="pre">export async function refreshSession(req) {
+  if (isExpired(req.cookie)) clearSession(req);
+  return redirect("/login");
+}</pre>
+              </div>
+              <section class="disclosure">
+                <button type="button" class="disclosure__header" aria-expanded="false"><span class="icon" data-icon="chevron-right"></span>Task<span class="meta">Check session tests</span></button>
+                <div class="disclosure__body"><p class="muted">Runs the auth suite in a child agent.</p></div>
+              </section>
+              <section class="disclosure">
+                <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-right"></span>Thinking</button>
+                <div class="disclosure__body"><p>The redirect runs before the cookie is cleared, so the retry sees the old session.</p></div>
+              </section>
+              <section class="disclosure disclosure--row">
+                <button type="button" class="disclosure__header" aria-expanded="false"><span class="icon" data-icon="chevron-right"></span><span class="mono">Read</span><span class="meta">auth/session.ts</span></button>
+                <div class="disclosure__body"><pre class="pre">auth/session.ts</pre><pre class="pre">export function isExpired(cookie) { /* … */ }</pre></div>
+              </section>
+              <section class="disclosure disclosure--row">
+                <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-right"></span><span class="mono">Edit</span><span class="meta">auth/session.ts</span></button>
+                <div class="disclosure__body"><pre class="pre">- if (isExpired(req.cookie)) return redirect("/login");
++ if (isExpired(req.cookie)) clearSession(req);</pre><pre class="pre">Edited auth/session.ts</pre></div>
+              </section>
+              <section class="disclosure disclosure--row">
+                <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-right"></span><span class="mono">Bash</span><span class="meta">npm test -- auth</span><span class="tag tag--danger">Failed</span></button>
+                <div class="disclosure__body"><pre class="pre">npm test -- auth</pre><pre class="pre">FAIL auth/session.test.ts · exit 1</pre></div>
+              </section>
+              <div class="banner banner--warning" role="status"><span class="icon" data-icon="warning"></span><span class="banner__text">Rate limit reached. Retrying in 8 s.</span></div>
+              <p class="muted">3 earlier items aren't shown</p>
+              <div class="row-gap" role="status"><span class="spinner spinner--16" aria-hidden="true"></span><span>Editing auth/session.ts</span></div>
+              <div class="banner banner--info" role="status"><span class="icon" data-icon="info"></span><span class="banner__text">Waiting for you. A permission prompt or question shows only in the terminal.</span><button type="button" class="btn btn--neutral">Terminal</button></div>
+            </div>
+          </div>
+          <div class="row-gap" style="padding: var(--space-2) var(--space-3)">
+            <button type="button" class="btn btn--primary">Jump to latest</button>
+          </div>
+          <div class="row-gap" style="padding: 0 var(--space-4) var(--space-2)">
+            <span class="tag"><span class="icon" data-icon="image"></span>login-phone.png</span><button type="button" class="icon-btn" aria-label="Remove login-phone.png"><span class="icon" data-icon="close"></span></button>
+            <span class="tag"><span class="icon" data-icon="text"></span>bench.txt</span><button type="button" class="icon-btn" aria-label="Remove bench.txt"><span class="icon" data-icon="close"></span></button>
+            <button type="button" class="btn btn--outlined">Attach</button>
+          </div>
+          <form class="composer">
+            <textarea class="textarea grow" aria-label="Message" placeholder="Message the agent (Enter to send, Shift+Enter for a new line)"></textarea>
+            <button type="button" class="btn btn--primary btn--md">Send</button>
+          </form>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 2 -->
+  <section class="screen" id="conversation-states">
+    <header class="screen__head">
+      <h2>Conversation: loading, error and empty</h2>
+      <p class="screen__audit">Audit: A45, A20; ConversationView.tsx:233-239 (loading), 246-250 (read error), 254-256 (empty)</p>
+      <ul class="screen__notes">
+        <li>Loading: one spinner size (was 12, 14, 18, 20 or 40 px) with the text <code>Loading conversation</code>, shown in the pane body while the transcript first loads.</li>
+        <li>Read error: an error state with the raw message, <code>Retry</code>, and <code>Terminal</code> to see the agent's own output. Shown on phone here; the desktop uses the same block.</li>
+        <li>Empty: "Nothing in the conversation yet." (source wording kept; the task's "No messages yet" was not used).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Show list (Ctrl+B)" aria-pressed="false"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">New agent…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents"></aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="-1"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><span class="dot" data-status="working"></span><h1>fix-login</h1><span class="status desk-only">Working</span></div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn btn--primary">Attach</button>
+              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+            </div>
+          </header>
+          <div class="tabs" role="tablist" aria-label="View" style="padding: 0 var(--space-3)">
+            <button type="button" class="tab" role="tab" aria-selected="true"><span class="icon" data-icon="chat"></span>Conversation</button>
+            <button type="button" class="tab" role="tab" aria-selected="false"><span class="icon" data-icon="terminal"></span>Terminal</button>
+          </div>
+          <div class="pane-body">
+            <div class="stack">
+              <p class="muted">Loading (desktop)</p>
+              <div class="row-gap" role="status"><span class="spinner" aria-hidden="true"></span><span>Loading conversation</span></div>
+
+              <p class="muted">Read error (phone)</p>
+              <div class="error-state">
+                <span class="icon" data-icon="error"></span>
+                <h3>Couldn't read the conversation</h3>
+                <p>The transcript file was moved while the agent was running.</p>
+                <div class="row-gap">
+                  <button type="button" class="btn btn--outlined">Retry</button>
+                  <button type="button" class="btn">Terminal</button>
+                </div>
+              </div>
+
+              <p class="muted">Empty</p>
+              <div class="empty">
+                <span class="icon" data-icon="chat"></span>
+                <p>Nothing in the conversation yet.</p>
+              </div>
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 3 -->
+  <section class="screen" id="conversation-needs-input">
+    <header class="screen__head">
+      <h2>Conversation: agent needs input</h2>
+      <p class="screen__audit">Audit: A86, A94; ConversationView.tsx:266-270 ("Waiting for you."); ReplyBox.tsx:71-85 (placeholder and Enter); EntryPane.tsx:320 (Attach)</p>
+      <ul class="screen__notes">
+        <li>Top banner names the prompt the agent is waiting on and offers <code>Attach</code>, so the reader can answer in the terminal (a permission prompt shows only there).</li>
+        <li>The reply box is focused. Its placeholder keeps the desktop wording, and the <code>Enter to send</code> hint is visible on phone too (A86). <strong>Open:</strong> on phone the app's Enter inserts a newline, so this hint needs a decision (see the report).</li>
+        <li>The info banner at the end of the column keeps the source text and its <code>Terminal</code> action.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Show list (Ctrl+B)" aria-pressed="false"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <button type="button" class="attention"><span class="dot" data-status="needs-input"></span>3 need input</button>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">New agent…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents"></aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="-1"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><span class="dot" data-status="needs-input"></span><h1>fix-login</h1><span class="status desk-only">Needs input</span></div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn btn--primary">Attach</button>
+              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+            </div>
+            <div class="pane-header__sub"><span class="tag"><span class="icon" data-icon="environment"></span>This machine</span></div>
+          </header>
+          <div class="tabs" role="tablist" aria-label="View" style="padding: 0 var(--space-3)">
+            <button type="button" class="tab" role="tab" aria-selected="true"><span class="icon" data-icon="chat"></span>Conversation</button>
+            <button type="button" class="tab" role="tab" aria-selected="false"><span class="icon" data-icon="terminal"></span>Terminal</button>
+          </div>
+          <div class="banners" style="padding: var(--space-2) var(--space-3) 0">
+            <div class="banner banner--info" role="status">
+              <span class="icon" data-icon="info"></span>
+              <span class="banner__text">fix-login needs input: allow <span class="code">make deploy</span>?</span>
+              <button type="button" class="btn btn--primary">Attach</button>
+            </div>
+          </div>
+          <div class="pane-body">
+            <div class="readable prose">
+              <div class="msg msg--user" role="group" aria-label="You">Deploy the docs once the tests pass.</div>
+              <div class="msg"><p>Tests pass. Deploying the docs needs <span class="code">make deploy</span>, which I can't run without your go-ahead.</p></div>
+              <div class="banner banner--info" role="status"><span class="icon" data-icon="info"></span><span class="banner__text">Waiting for you. A permission prompt or question shows only in the terminal.</span><button type="button" class="btn btn--neutral">Terminal</button></div>
+            </div>
+          </div>
+          <form class="composer">
+            <textarea class="textarea grow is-focus" aria-label="Message" placeholder="Message the agent (Enter to send, Shift+Enter for a new line)"></textarea>
+            <button type="button" class="btn btn--primary btn--md">Send</button>
+          </form>
+          <p class="muted" style="padding: 0 var(--space-4) var(--space-2)">Enter to send</p>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 4 -->
+  <section class="screen" id="terminal-view">
+    <header class="screen__head">
+      <h2>Terminal tab: attached terminal and its tools</h2>
+      <p class="screen__audit">Audit: A58, A21e, A21f, A30, A78; TerminalView.tsx:38; TerminalTools.tsx:124-176; EntryPane.tsx:308-325 (view switch)</p>
+      <ul class="screen__notes">
+        <li>Terminal surface uses the <code>--color-terminal-*</code> tokens in every theme (was a fixed dark colour in the source, A58).</li>
+        <li>The toolbar is one <code>role="toolbar"</code> with <code>Copy</code> (disabled until text is selected; the reason is read by screen readers), <code>Paste</code> and <code>Select text</code>. There is no keys control in the source, so none is drawn.</li>
+        <li><code>Detach</code> closes the terminal view and keeps the agent running.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Show list (Ctrl+B)" aria-pressed="false"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">New agent…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents"></aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="-1"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><span class="dot" data-status="working"></span><h1>fix-login</h1><span class="status desk-only">Working</span></div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn desk-only">Stop</button>
+              <button type="button" class="btn">Detach</button>
+              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+            </div>
+          </header>
+          <div class="tabs" role="tablist" aria-label="View" style="padding: 0 var(--space-3)">
+            <button type="button" class="tab" role="tab" aria-selected="false"><span class="icon" data-icon="chat"></span>Conversation</button>
+            <button type="button" class="tab" role="tab" aria-selected="true"><span class="icon" data-icon="terminal"></span>Terminal</button>
+            <button type="button" class="tab" role="tab" aria-selected="false">Shell</button>
+          </div>
+          <div class="row-gap" role="toolbar" aria-label="Terminal tools" style="padding: var(--space-1) var(--space-3)">
+            <button type="button" class="btn" disabled aria-describedby="copy-why">Copy</button>
+            <span id="copy-why" class="sr-only">Select text in the terminal first</span>
+            <button type="button" class="btn">Paste</button>
+            <button type="button" class="btn">Select text</button>
+          </div>
+          <div class="pane-body" style="padding: 0">
+            <pre class="terminal" aria-label="Terminal output">$ npm test -- auth
+PASS auth/session.test.ts
+PASS auth/cookie.test.ts
+Tests: 14 passed, 14 total
+$ <span class="cursor"> </span></pre>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 5 -->
+  <section class="screen" id="terminal-detached">
+    <header class="screen__head">
+      <h2>Terminal tab: not attached, and offline with the reason</h2>
+      <p class="screen__audit">Audit: A21, A30, A48; EntryPane.tsx:328 (Attach or Resume, reason in <code>title</code> only); EntryPane.tsx:641-647 (placeholder)</p>
+      <ul class="screen__notes">
+        <li>Not attached: an empty state with <code>Attach</code>; for a stopped agent the button reads <code>Resume</code>.</li>
+        <li>Offline: the disabled button is paired with its reason as visible text (was <code>title</code> only, A48).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Show list (Ctrl+B)" aria-pressed="false"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">New agent…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents"></aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="-1"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><span class="dot" data-status="idle"></span><h1>wiki-scopes</h1><span class="status desk-only">Idle</span></div>
+          </header>
+          <div class="tabs" role="tablist" aria-label="View" style="padding: 0 var(--space-3)">
+            <button type="button" class="tab" role="tab" aria-selected="false"><span class="icon" data-icon="chat"></span>Conversation</button>
+            <button type="button" class="tab" role="tab" aria-selected="true"><span class="icon" data-icon="terminal"></span>Terminal</button>
+          </div>
+          <div class="pane-body">
+            <div class="stack">
+              <p class="muted">Not attached</p>
+              <div class="empty">
+                <span class="icon" data-icon="terminal"></span>
+                <h3>Not attached</h3>
+                <p>This shell runs in another terminal.</p>
+                <div class="row-gap"><button type="button" class="btn btn--primary">Attach</button></div>
+              </div>
+
+              <p class="muted">Offline, with the reason</p>
+              <div class="empty">
+                <span class="icon" data-icon="environment-offline"></span>
+                <h3>Not attached</h3>
+                <div class="row-gap"><button type="button" class="btn btn--primary" aria-disabled="true" aria-describedby="offline-why">Attach</button></div>
+                <p class="disabled-reason" id="offline-why"><span class="icon" data-icon="info"></span>mini is offline, so Attach is unavailable until it reconnects.</p>
+              </div>
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 6 -->
+  <section class="screen" id="terminal-paste">
+    <header class="screen__head">
+      <h2>Terminal: paste fallback (clipboard read failed)</h2>
+      <p class="screen__audit">Audit: A21e, A30; TerminalTools.tsx:19-51 (Paste dialog), 145-152 (fallback when the clipboard read fails)</p>
+      <ul class="screen__notes">
+        <li>The paste dialog is an inline panel above the terminal, not a full-screen modal (A21e, A30). It opens when the clipboard read fails.</li>
+        <li>The button label is <code>Send</code>, as in the source, and it stays disabled until text is typed (the reason is read to screen readers). The task's "Paste" wording was not used.</li>
+        <li>The placeholder keeps the source's text, which names the phone gesture and the shortcut.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Show list (Ctrl+B)" aria-pressed="false"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">New agent…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents"></aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="-1"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><span class="dot" data-status="working"></span><h1>fix-login</h1><span class="status desk-only">Working</span></div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn">Detach</button>
+              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+            </div>
+          </header>
+          <div class="tabs" role="tablist" aria-label="View" style="padding: 0 var(--space-3)">
+            <button type="button" class="tab" role="tab" aria-selected="false"><span class="icon" data-icon="chat"></span>Conversation</button>
+            <button type="button" class="tab" role="tab" aria-selected="true"><span class="icon" data-icon="terminal"></span>Terminal</button>
+          </div>
+          <div class="row-gap" role="toolbar" aria-label="Terminal tools" style="padding: var(--space-1) var(--space-3)">
+            <button type="button" class="btn" disabled aria-describedby="copy-why-2">Copy</button>
+            <span id="copy-why-2" class="sr-only">Select text in the terminal first</span>
+            <button type="button" class="btn">Paste</button>
+            <button type="button" class="btn">Select text</button>
+          </div>
+          <div class="pane-body" style="padding: var(--space-3)">
+            <section class="inline-panel" aria-labelledby="paste-title">
+              <h3 id="paste-title" class="inline-panel__title">Paste into the terminal</h3>
+              <textarea class="textarea mono" aria-label="Text to paste" placeholder="Paste here (long-press, or Cmd/Ctrl+V)" rows="4"></textarea>
+              <div class="inline-panel__actions">
+                <button type="button" class="btn">Cancel</button>
+                <button type="button" class="btn btn--primary" disabled aria-describedby="send-why-paste">Send</button>
+                <span id="send-why-paste" class="sr-only">Type or paste text first</span>
+              </div>
+            </section>
+          </div>
+          <pre class="terminal" aria-label="Terminal output" style="margin: 0">$ npm test -- auth
+PASS auth/session.test.ts</pre>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 7 -->
+  <section class="screen" id="terminal-text">
+    <header class="screen__head">
+      <h2>Terminal text: read-only text in a wide drawer, with Copied</h2>
+      <p class="screen__audit">Audit: A21f, A30, A21; TerminalTools.tsx:53-116 (Terminal text dialog), 77-81 (Copy URL, toast "Copied")</p>
+      <ul class="screen__notes">
+        <li>The read-only text is a wide drawer (<code>Terminal text</code>), full screen on phone, not a modal (A21f, A30). It keeps selectable mono text and the links list with a <code>Copy</code> per URL.</li>
+        <li><code>Copied</code> is a success toast, not a filled alert (A21, the toast kinds in the app shell).</li>
+        <li>The drawer's <code>Close</code> is the same in both widths. Link text opens in the browser.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Show list (Ctrl+B)" aria-pressed="false"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">New agent…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents"></aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="-1"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><span class="dot" data-status="working"></span><h1>fix-login</h1></div>
+          </header>
+          <div class="pane-body" style="padding: var(--space-3)">
+            <p class="muted">Terminal text is read-only and selectable.</p>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+
+        <aside class="drawer drawer--wide" role="dialog" aria-label="Terminal text">
+          <div class="drawer__header">
+            <h2>Terminal text</h2>
+            <button type="button" class="icon-btn drawer__close" aria-label="Close"><span class="icon" data-icon="close"></span></button>
+          </div>
+          <div class="drawer__body">
+            <ul class="stack--tight" aria-label="Links" style="list-style: none; padding: 0">
+              <li class="row-gap">
+                <button type="button" class="btn btn--text">http://localhost:3000/login</button>
+                <button type="button" class="btn" aria-label="Copy http://localhost:3000/login">Copy</button>
+              </li>
+            </ul>
+            <textarea class="textarea mono" readonly aria-label="Terminal text" rows="10">$ npm test -- auth
+PASS auth/session.test.ts
+Server ready at http://localhost:3000/login</textarea>
+          </div>
+          <div class="drawer__footer">
+            <button type="button" class="btn">Close</button>
+          </div>
+        </aside>
+        <div class="toast-stack" aria-label="Notifications">
+          <div class="toast toast--success"><span class="icon" data-icon="success"></span><div class="toast__body"><span>Copied</span></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 8 -->
+  <section class="screen" id="shell-view">
+    <header class="screen__head">
+      <h2>Shell tab: directory terminal for an agent</h2>
+      <p class="screen__audit">Audit: A58, A21e; EntryPane.tsx:320-325 (Shell toggle appears only when a directory terminal exists); TerminalView.tsx:38</p>
+      <ul class="screen__notes">
+        <li>The Shell tab is a terminal in the agent's directory, with the same tools as the Terminal tab. It appears only when the agent has a directory terminal.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Show list (Ctrl+B)" aria-pressed="false"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">New agent…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents"></aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="-1"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><span class="dot" data-status="working"></span><h1>fix-login</h1><span class="status desk-only">Working</span></div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn">Detach</button>
+              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+            </div>
+            <div class="pane-header__sub"><span class="tag"><span class="icon" data-icon="environment"></span>This machine</span><span class="tag">~/ws/fix-login-4f2a/workspaces</span></div>
+          </header>
+          <div class="tabs" role="tablist" aria-label="View" style="padding: 0 var(--space-3)">
+            <button type="button" class="tab" role="tab" aria-selected="false"><span class="icon" data-icon="chat"></span>Conversation</button>
+            <button type="button" class="tab" role="tab" aria-selected="false"><span class="icon" data-icon="terminal"></span>Terminal</button>
+            <button type="button" class="tab" role="tab" aria-selected="true">Shell</button>
+          </div>
+          <div class="row-gap" role="toolbar" aria-label="Terminal tools" style="padding: var(--space-1) var(--space-3)">
+            <button type="button" class="btn" disabled aria-describedby="copy-why-3">Copy</button>
+            <span id="copy-why-3" class="sr-only">Select text in the terminal first</span>
+            <button type="button" class="btn">Paste</button>
+            <button type="button" class="btn">Select text</button>
+          </div>
+          <pre class="terminal" aria-label="Shell output">~/ws/fix-login-4f2a/workspaces $ ls
+auth  docs  package.json
+~/ws/fix-login-4f2a/workspaces $ <span class="cursor"> </span></pre>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 9 -->
+  <section class="screen" id="reply-states">
+    <header class="screen__head">
+      <h2>Reply box: empty, typing, sending, send failed</h2>
+      <p class="screen__audit">Audit: A21e, A86, A92; ReplyBox.tsx:23-102; AttachButton.tsx:73-81; terminalsSlice.ts:129-137 (send; error keeps text)</p>
+      <ul class="screen__notes">
+        <li>Empty: Send is disabled and the reason is read to screen readers (<code>Type a message first</code>). The placeholder says what to type.</li>
+        <li>Sending: the Send button shows its loading spinner; the text stays in the box until the send succeeds.</li>
+        <li>Send failed: the error is an inline banner under the box, and the typed text is kept (the source shows an error toast; audit-notes agents-shell.md, "Send reply").</li>
+        <li>Uploading shows as a status line beside Attach, with the references as removable chips.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Show list (Ctrl+B)" aria-pressed="false"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">New agent…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents"></aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="-1"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><span class="dot" data-status="working"></span><h1>fix-login</h1><span class="status desk-only">Working</span></div>
+          </header>
+          <div class="pane-body">
+            <div class="readable prose">
+              <div class="msg"><p class="meta">Reply states, one per block. Each shows its own composer.</p></div>
+            </div>
+          </div>
+
+          <p class="muted" style="padding: var(--space-2) var(--space-4) 0">Empty</p>
+          <form class="composer">
+            <textarea class="textarea grow" aria-label="Message" placeholder="Message the agent (Enter to send, Shift+Enter for a new line)" aria-describedby="empty-why"></textarea>
+            <button type="button" class="btn btn--primary btn--md" disabled aria-describedby="empty-why">Send</button>
+            <span id="empty-why" class="sr-only">Type a message first</span>
+          </form>
+
+          <p class="muted" style="padding: var(--space-2) var(--space-4) 0">Typing, uploading</p>
+          <form class="composer">
+            <textarea class="textarea grow" aria-label="Message">Also add a test for the expired cookie path.</textarea>
+            <button type="button" class="btn btn--primary btn--md">Send</button>
+          </form>
+          <div class="row-gap" style="padding: 0 var(--space-4) var(--space-2)">
+            <button type="button" class="btn btn--outlined">Attach</button>
+            <span role="status">Uploading…</span>
+          </div>
+
+          <p class="muted" style="padding: var(--space-2) var(--space-4) 0">Sending</p>
+          <form class="composer">
+            <textarea class="textarea grow" aria-label="Message">Also add a test for the expired cookie path.</textarea>
+            <button type="button" class="btn btn--primary btn--md is-loading" disabled><span class="spinner spinner--16" aria-hidden="true"></span>Send</button>
+          </form>
+
+          <p class="muted" style="padding: var(--space-2) var(--space-4) 0">Send failed</p>
+          <form class="composer">
+            <textarea class="textarea grow" aria-label="Message">Also add a test for the expired cookie path.</textarea>
+            <button type="button" class="btn btn--primary btn--md">Send</button>
+          </form>
+          <div class="banner banner--danger" role="alert" style="margin: 0 var(--space-4) var(--space-2)">
+            <span class="icon" data-icon="error"></span>
+            <span class="banner__text">Couldn't send. The terminal is not attached. Your message is still here.</span>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+    </div>
+  </section>
+
+</main>
+</body>
+</html>
