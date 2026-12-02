@@ -167,9 +167,10 @@
 .root[data-status="running"] .dot { background: var(--status-running); }
 .root[data-status="pending"] .dot { background: var(--status-pending); }
 .root[data-status="unknown"] .dot { background: var(--status-unknown); }
-.root[data-status="online"] .dot { background: var(--color-success); }
+.root[data-status="online"] .dot { background: var(--status-done); }
 
-/* Shape carries state too: offline is a hollow ring, stale a dashed ring. */
+/* Shape carries state too: offline is a hollow ring, stale a dashed ring.
+   The 1.5px ring width is the kit's value; no token covers a ring width. */
 .root[data-status="offline"] .dot {
   border: 1.5px solid var(--status-stopped);
   background: none;

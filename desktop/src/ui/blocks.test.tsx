@@ -107,12 +107,12 @@ describe("SearchField", () => {
 
   it("announces the result count with the singular noun for one", () => {
     render(<SearchField label="Search agents" value="" onChange={() => {}} resultCount={1} resultNoun={["agent", "agents"]} />);
-    expect(screen.getByRole("status")).toHaveTextContent("1 agent");
+    expect(screen.getByRole("status")).toHaveTextContent(/^1 agent$/);
   });
 
   it("announces the result count with the plural noun for three", () => {
     render(<SearchField label="Search agents" value="" onChange={() => {}} resultCount={3} resultNoun={["agent", "agents"]} />);
-    expect(screen.getByRole("status")).toHaveTextContent("3 agents");
+    expect(screen.getByRole("status")).toHaveTextContent(/^3 agents$/);
   });
 
   it("announces no status when no result count is given", () => {
