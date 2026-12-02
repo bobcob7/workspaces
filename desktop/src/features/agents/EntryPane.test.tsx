@@ -504,10 +504,18 @@ describe("EntryPane for a remote entry", () => {
     const host = fakeHost();
     renderWithStore(<EntryPane entry={offlineAgent} />, storeFor({ env: offlineEnv, host }));
     const reason = `linux-server is offline (last seen ${clock("2026-11-23T14:02:00Z", Date.now())})`;
-    expectDisabledBy(screen.getByRole("button", { name: "Attach" }), reason);
+    for (const button of screen.getAllByRole("button", { name: "Attach" })) expectDisabledBy(button, reason);
     expectDisabledBy(screen.getByRole("button", { name: "Stop" }), reason);
     expect(screen.getByText("offline")).toBeInTheDocument();
     expect(host.open).not.toHaveBeenCalled();
+  });
+
+  it("says the offline terminal isn't attached, and its Attach names the same reason", () => {
+    renderWithStore(<EntryPane entry={offlineAgent} />, storeFor({ env: offlineEnv }));
+    const empty = screen.getByRole("heading", { name: "Not attached" }).parentElement;
+    expect(empty).not.toBeNull();
+    const reason = `linux-server is offline (last seen ${clock("2026-11-23T14:02:00Z", Date.now())})`;
+    expectDisabledBy(within(empty as HTMLElement).getByRole("button", { name: "Attach" }), reason);
   });
 
   it("shows exactly one contained button in the header, the Attach primary", () => {
@@ -696,7 +704,7 @@ describe("EntryPane for a remote entry", () => {
     it("disables every menu action of an offline remote entry with the offline reason", async () => {
       renderWithStore(<EntryPane entry={offlineAgent} />, storeFor({ env: offlineEnv }));
       const reason = `linux-server is offline (last seen ${clock("2026-11-23T14:02:00Z", Date.now())})`;
-      expectDisabledBy(screen.getByRole("button", { name: "Attach" }), reason);
+      for (const button of screen.getAllByRole("button", { name: "Attach" })) expectDisabledBy(button, reason);
       for (const name of ["Rename…", "Hide", "Remove…"]) {
         expectDisabledBy(await moreItem(name), reason);
         await userEvent.keyboard("{Escape}");
@@ -867,5 +875,18 @@ describe("EntryPane actions and their feedback", () => {
     expect(api.removeEntry).toHaveBeenCalledTimes(1);
     finish();
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+});
+
+describe("EntryPane's terminal tab when the agent isn't attached", () => {
+  it("shows Not attached with Resume for a stopped agent, and doesn't attach it", async () => {
+    const host = fakeHost();
+    const stopped = entry({ key: "a", kind: "agent", workspaceId: "a", sessionId: "s1", name: "fix-login", path: "/w/a", status: "stopped" });
+    renderWithStore(<EntryPane entry={stopped} />, testStore({ terminals: host }));
+    await userEvent.click(screen.getByRole("tab", { name: "Terminal" }));
+    const empty = screen.getByRole("heading", { name: "Not attached" }).parentElement as HTMLElement;
+    expect(within(empty).getByText("Resume attaches to it and restarts it.")).toBeInTheDocument();
+    expect(within(empty).getByRole("button", { name: "Resume" })).toBeEnabled();
+    expect(host.open).not.toHaveBeenCalled();
   });
 });

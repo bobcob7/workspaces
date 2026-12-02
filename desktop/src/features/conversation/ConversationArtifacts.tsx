@@ -1,6 +1,9 @@
-import { Button, useMediaQuery } from "@mui/material";
-import { useEffect, useState, type JSX } from "react";
+import { Tooltip, useMediaQuery } from "@mui/material";
+import { useEffect, useState, type JSX, type ReactNode } from "react";
 import type { ArtifactSummary } from "../../api";
+import { PHONE_QUERY } from "../../styles/breakpoints";
+import { ChipButton } from "../../ui/ChipButton";
+import { DocumentIcon, ImageIcon, TextIcon } from "../../ui/icons";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { artifactLinkOpened } from "../artifacts/artifactsSlice";
 import { fetchLinkedArtifacts, linkedArtifactsInterval } from "./conversationSlice";
@@ -10,7 +13,11 @@ import styles from "./ConversationArtifacts.module.css";
 export const stripChips = 8;
 export const phoneStripChips = 2;
 
-const kindIcon: Readonly<Record<ArtifactSummary["kind"], string>> = { image: "▣", markdown: "▤", text: "▢" };
+const kindIcon: Readonly<Record<ArtifactSummary["kind"], ReactNode>> = {
+  image: <ImageIcon />,
+  markdown: <DocumentIcon />,
+  text: <TextIcon />,
+};
 
 /** The tooltip of a chip: what the conversation did with the artifact. */
 export const chipTitle = (item: ArtifactSummary): string => {
@@ -37,7 +44,7 @@ const linkedRev = (item: ArtifactSummary): number | null => {
 export const ConversationArtifacts = ({ workspaceId }: { readonly workspaceId: string }): JSX.Element | null => {
   const dispatch = useAppDispatch();
   const linked = useAppSelector((s) => s.conversations.artifactsByWorkspace[workspaceId]);
-  const phone = useMediaQuery("(max-width:720px)");
+  const phone = useMediaQuery(PHONE_QUERY);
   const [expanded, setExpanded] = useState(false);
   useEffect(() => {
     void dispatch(fetchLinkedArtifacts(workspaceId));
@@ -55,24 +62,19 @@ export const ConversationArtifacts = ({ workspaceId }: { readonly workspaceId: s
     <nav className={styles.strip} aria-label="Artifacts in this conversation">
       <span className={styles.label}>Artifacts in this conversation</span>
       {shown.map((item) => (
-        <button
-          key={item.id}
-          type="button"
-          className={styles.chip}
-          title={chipTitle(item)}
-          onClick={() => dispatch(artifactLinkOpened({ id: item.id, rev: linkedRev(item) }))}
-        >
-          <span className={styles.kind} aria-hidden>
-            {kindIcon[item.kind]}
+        <Tooltip key={item.id} title={chipTitle(item)} describeChild>
+          <span className={styles.chipWrap}>
+            <ChipButton
+              icon={kindIcon[item.kind]}
+              onClick={() => dispatch(artifactLinkOpened({ id: item.id, rev: linkedRev(item) }))}
+            >
+              <span className="sr-only">Open artifact</span>{" "}
+              {item.title ?? item.name}
+            </ChipButton>
           </span>
-          {item.title ?? item.name}
-        </button>
+        </Tooltip>
       ))}
-      {more > 0 && (
-        <Button size="small" className={styles.more} onClick={() => setExpanded(true)}>
-          +{more} more
-        </Button>
-      )}
+      {more > 0 && <ChipButton onClick={() => setExpanded(true)}>{`+${more} more`}</ChipButton>}
     </nav>
   );
 };

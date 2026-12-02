@@ -1,7 +1,8 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
-import { Terminal } from "@xterm/xterm";
+import { Terminal, type ITheme } from "@xterm/xterm";
 import type { Api, TermSpec } from "../../api";
+import { cssTokenReader, type TokenReader } from "../../styles/muiTheme";
 import { copyText } from "./clipboard";
 import type { TerminalHost } from "./host";
 
@@ -9,6 +10,7 @@ interface Handle {
   readonly term: Terminal;
   readonly fit: FitAddon;
   readonly element: HTMLDivElement;
+  readonly observer: MutationObserver;
   id: number | null;
   closed: boolean;
   opened: boolean;
@@ -43,12 +45,13 @@ export const clipboardKeyHandler =
     return false;
   };
 
-const theme = {
-  background: "#14161c",
-  foreground: "#d8dbe2",
-  cursor: "#d8dbe2",
-  selectionBackground: "#3a4152",
-};
+/** The xterm colours of the current theme, read from the terminal tokens. */
+export const terminalTheme = (read: TokenReader): ITheme => ({
+  background: read("--color-terminal-bg"),
+  foreground: read("--color-terminal-fg"),
+  cursor: read("--color-terminal-cursor"),
+  selectionBackground: read("--color-terminal-selection"),
+});
 
 /**
  * Owns each terminal's xterm.js instance and its pty. A terminal keeps its
@@ -58,17 +61,20 @@ const theme = {
 export class TerminalRegistry implements TerminalHost {
   private readonly handles = new Map<string, Handle>();
 
-  constructor(private readonly api: Api) {}
+  constructor(
+    private readonly api: Api,
+    private readonly read: TokenReader = cssTokenReader,
+  ) {}
 
   async open(key: string, spec: TermSpec, onExit: (code: number | null) => void): Promise<void> {
     this.dispose(key);
     const term = new Terminal({
-      fontFamily: '"SF Mono", Menlo, Monaco, "Cascadia Mono", monospace',
+      fontFamily: this.read("--font-mono"),
       fontSize: 13,
       cursorBlink: true,
       allowProposedApi: false,
       scrollback: 5000,
-      theme,
+      theme: terminalTheme(this.read),
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
@@ -82,7 +88,12 @@ export class TerminalRegistry implements TerminalHost {
     const element = document.createElement("div");
     element.style.width = "100%";
     element.style.height = "100%";
-    const handle: Handle = { term, fit, element, id: null, closed: false, opened: false };
+    // Re-theme when the app's theme or scheme changes (useTheme sets these attributes).
+    const observer = new MutationObserver(() => {
+      term.options.theme = terminalTheme(this.read);
+    });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-scheme"] });
+    const handle: Handle = { term, fit, element, observer, id: null, closed: false, opened: false };
     this.handles.set(key, handle);
     term.onData((data) => {
       if (handle.id !== null && !handle.closed) {
@@ -216,6 +227,7 @@ export class TerminalRegistry implements TerminalHost {
       return;
     }
     handle.closed = true;
+    handle.observer.disconnect();
     handle.element.remove();
     handle.term.dispose();
     this.handles.delete(key);

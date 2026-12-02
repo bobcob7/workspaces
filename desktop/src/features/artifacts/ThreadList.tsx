@@ -2,8 +2,12 @@ import { Button, TextField } from "@mui/material";
 import { useEffect, useRef, useState, type FormEvent, type JSX } from "react";
 import { api, toAppError, type Actor, type Thread } from "../../api";
 import { useAppDispatch } from "../../store";
+import { Card } from "../../ui/Card";
+import { Disclosure } from "../../ui/Disclosure";
+import type { UndoAction } from "../../ui/undo";
 import { noticeShown } from "../ui/uiSlice";
 import { LinkedText } from "./LinkedText";
+import "./undo";
 import styles from "./ThreadList.module.css";
 
 export const actorName = (actor: Actor): string => (actor.kind === "person" ? "you" : (actor.workspace ?? actor.name ?? ""));
@@ -68,12 +72,12 @@ const ThreadItem = ({
 
   const resolveNotice = thread.resolved ? "Thread reopened" : `Thread resolved - see Resolved (${resolvedCount + 1})`;
 
-  const perform = async (action: () => Promise<unknown>, success?: string): Promise<void> => {
+  const perform = async (action: () => Promise<unknown>, success?: string, undo?: UndoAction): Promise<void> => {
     setBusy(true);
     try {
       await action();
       if (success !== undefined) {
-        dispatch(noticeShown({ severity: "success", message: success }));
+        dispatch(noticeShown({ severity: "success", message: success, undo }));
       }
       onChanged();
     } catch (err: unknown) {
@@ -97,42 +101,50 @@ const ThreadItem = ({
 
   return (
     <li ref={itemRef} data-thread-item={thread.id} className={active ? styles.itemActive : styles.item}>
-      <button type="button" className={styles.headline} onClick={() => onActivate(thread.id)}>
-        {headline(thread)}
-      </button>
-      <ul className={styles.comments}>
-        {thread.comments.map((comment) => (
-          <li key={comment.id}>
-            <span className={styles.author}>{actorName(comment.author)}:</span> <LinkedText text={comment.body} />
-          </li>
-        ))}
-      </ul>
-      {!readOnly && (
-        <>
-          <form className={styles.reply} onSubmit={sendReply}>
-            <TextField
-              size="small"
-              fullWidth
-              placeholder="Reply…"
-              value={reply}
-              onChange={(event) => setReply(event.target.value)}
-              slotProps={{ htmlInput: { "aria-label": `Reply to ${thread.id}` } }}
-            />
-            <Button type="submit" size="small" disabled={busy || reply.trim() === ""}>
-              {busy ? "Sending..." : "Reply"}
-            </Button>
-          </form>
-          <Button
-            size="small"
-            disabled={busy}
-            onClick={() =>
-              void perform(() => api.artifactCommentResolve(artifactId, thread.id, thread.resolved), resolveNotice)
-            }
-          >
-            {thread.resolved ? "Reopen" : "Resolve"}
-          </Button>
-        </>
-      )}
+      <Card as="div">
+        <div className={styles.card}>
+          <button type="button" className={styles.headline} onClick={() => onActivate(thread.id)}>
+            {headline(thread)}
+          </button>
+          <ul className={styles.comments}>
+            {thread.comments.map((comment) => (
+              <li key={comment.id}>
+                <span className={styles.author}>{actorName(comment.author)}:</span> <LinkedText text={comment.body} />
+              </li>
+            ))}
+          </ul>
+          {!readOnly && (
+            <>
+              <form className={styles.reply} onSubmit={sendReply}>
+                <TextField
+                  size="small"
+                  fullWidth
+                  placeholder="Reply…"
+                  value={reply}
+                  onChange={(event) => setReply(event.target.value)}
+                  slotProps={{ htmlInput: { "aria-label": `Reply to ${thread.id}` } }}
+                />
+                <Button type="submit" size="small" disabled={busy || reply.trim() === ""}>
+                  {busy ? "Sending…" : "Reply"}
+                </Button>
+              </form>
+              <Button
+                size="small"
+                disabled={busy}
+                onClick={() =>
+                  void perform(
+                    () => api.artifactCommentResolve(artifactId, thread.id, thread.resolved),
+                    resolveNotice,
+                    thread.resolved ? undefined : { kind: "reopenThread", target: artifactId, value: thread.id },
+                  )
+                }
+              >
+                {thread.resolved ? "Reopen" : "Resolve"}
+              </Button>
+            </>
+          )}
+        </div>
+      </Card>
     </li>
   );
 };
@@ -182,10 +194,9 @@ export const ThreadList = ({
         </section>
       )}
       {groups.resolved.length > 0 && (
-        <details className={styles.resolved}>
-          <summary className={styles.summary}>Resolved ({groups.resolved.length})</summary>
+        <Disclosure id="artifact-resolved" title="Resolved" count={groups.resolved.length}>
           <ul className={styles.list}>{groups.resolved.map(itemFor)}</ul>
-        </details>
+        </Disclosure>
       )}
     </div>
   );

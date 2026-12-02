@@ -39,12 +39,12 @@ describe("ArtifactRef", () => {
     const store = testStore({ api: fakeApi({ artifactList }) });
     renderWithStore(<ArtifactRef id="art-00000002" rev={null} raw="@artifact:art-00000002" />, store);
 
-    await screen.findByRole("link", { name: "@artifact:art-00000002" });
+    await screen.findByRole("button", { name: "Open artifact Artifact not found" });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(REFERENCE_REFETCH_MS);
     });
 
-    expect(await screen.findByRole("link", { name: "Fresh" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Open artifact Fresh" })).toBeInTheDocument();
     expect(artifactList).toHaveBeenCalledTimes(2);
   });
 
@@ -59,7 +59,7 @@ describe("ArtifactRef", () => {
       </>,
       store,
     );
-    await screen.findAllByRole("link");
+    await screen.findAllByRole("button");
     const before = artifactList.mock.calls.length;
     await act(async () => {
       await vi.advanceTimersByTimeAsync(REFERENCE_REFETCH_MS * 2);
@@ -73,7 +73,7 @@ describe("ArtifactRef", () => {
     const store = testStore({ api: fakeApi({ artifactList }) });
     renderWithStore(<ArtifactRef id="art-0000000a" rev={3} raw="@artifact:art-0000000a/r3" />, store);
 
-    await userEvent.click(await screen.findByRole("link", { name: "@artifact:art-0000000a/r3" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Open artifact Artifact not found" }));
 
     expect(store.getState().artifacts.selected).toBe("art-0000000a");
     expect(store.getState().artifacts.requestedRev).toBe(3);
@@ -83,14 +83,14 @@ describe("ArtifactRef", () => {
   const renderMissing = async (artifactList: () => Promise<readonly ArtifactSummary[]>): Promise<{ unmount: () => void }> => {
     const store = testStore({ api: fakeApi({ artifactList }) });
     const view = renderWithStore(<ArtifactRef id="art-0000000a" rev={null} raw="@artifact:art-0000000a" />, store);
-    await screen.findByRole("link", { name: "@artifact:art-0000000a" });
+    await screen.findByRole("button", { name: "Open artifact Artifact not found" });
     return view;
   };
 
   it("does not load again after it unmounts inside the throttle window", async () => {
     const artifactList = vi.fn(async () => [old]);
     const { unmount } = await renderMissing(artifactList);
-    await userEvent.click(screen.getByRole("link"));
+    await userEvent.click(screen.getByRole("button"));
     const before = artifactList.mock.calls.length;
 
     unmount();
@@ -109,7 +109,7 @@ describe("ArtifactRef", () => {
     });
     const before = artifactList.mock.calls.length;
 
-    await userEvent.click(screen.getByRole("link"));
+    await userEvent.click(screen.getByRole("button"));
     expect(artifactList).toHaveBeenCalledTimes(before);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(REFERENCE_REFETCH_MS);
@@ -124,7 +124,7 @@ describe("ArtifactRef", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(REFERENCE_REFETCH_MS);
     });
-    await userEvent.click(screen.getByRole("link"));
+    await userEvent.click(screen.getByRole("button"));
     const before = artifactList.mock.calls.length;
 
     unmount();
@@ -147,7 +147,7 @@ describe("ArtifactRef", () => {
     });
     const running = artifactList.mock.calls.length;
 
-    await userEvent.click(screen.getByRole("link"));
+    await userEvent.click(screen.getByRole("button"));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(REFERENCE_REFETCH_MS * 2);
     });

@@ -1,9 +1,9 @@
-
 .root {
   flex: 1;
   min-height: 0;
-  padding: 8px 0 0 10px;
-  background: #14161c;
+  /* 10px left inset: no spacing token covers it. */
+  padding: var(--space-2) 0 0 10px;
+  background: var(--color-terminal-bg);
   box-sizing: border-box;
   overflow: hidden;
 }

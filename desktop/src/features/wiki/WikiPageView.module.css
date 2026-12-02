@@ -1,29 +1,24 @@
 .root {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
   min-width: 0;
-  padding: 16px;
+  padding: var(--space-4);
 }
 
+/* Chips are 24px high: no control-height token covers a chip (.scope, .stale, .tag). */
 .header {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-}
-
-.title {
-  margin: 0;
-  font-size: 22px;
-  overflow-wrap: anywhere;
+  gap: var(--space-2);
 }
 
 .meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  color: var(--text-muted);
-  font-size: 12px;
+  gap: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
 }
 
 .scope,
@@ -33,9 +28,9 @@
   display: inline-flex;
   align-items: center;
   height: 24px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
 }
 
 .path {
@@ -50,23 +45,17 @@
 .tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-1-5);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.actions {
-  display: flex;
-  gap: 8px;
-}
-
 @media (max-width: 720px) {
-  .action,
   .tag,
   .scope {
-    min-height: 40px;
-    min-width: 40px;
+    min-height: var(--control-height-lg);
+    min-width: var(--control-height-lg);
     display: inline-flex;
     align-items: center;
   }

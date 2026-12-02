@@ -61,6 +61,7 @@ export const CommentComposer = ({
         fullWidth
         multiline
         minRows={2}
+        autoFocus
         placeholder="Add a comment…"
         value={body}
         onChange={(event) => {
@@ -77,7 +78,7 @@ export const CommentComposer = ({
           </Button>
         )}
         <Button type="submit" size="small" variant="contained" disabled={!canPost}>
-          {posting ? "Posting..." : "Post"}
+          {posting ? "Posting…" : "Post"}
         </Button>
       </div>
     </form>
