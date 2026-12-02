@@ -7,89 +7,89 @@ command again.
 Minimums: 4.5:1 for text (WCAG 2.2 SC 1.4.3)[^contrast], 3:1 for borders of
 controls, focus rings and button fills (SC 1.4.11)[^nontext]. The `contrast`
 scheme also aims for 7:1 on text, as Primer does for its high-contrast
-themes[^primer]; every text pair in it reaches 7:1. `--color-text-disabled` is listed for information:
+themes[^primer]; `contrast.mjs` enforces it: a text pair in that scheme below 7:1 fails the script. `--color-text-disabled` is listed for information:
 text of an inactive control is exempt from SC 1.4.3.
 
 | Foreground | Background | Use | Min | dark/default | dark/contrast | dark/graphite | light/default | light/contrast | light/graphite |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| `--color-text` | `--color-bg` | text | 4.5 | 15.11 | 20.54 | 15.11 | 14.84 | 20.54 | 14.84 |
-| `--color-text` | `--color-surface` | text | 4.5 | 14.07 | 19.57 | 14.07 | 15.80 | 20.54 | 15.80 |
-| `--color-text` | `--color-surface-raised` | text | 4.5 | 12.89 | 17.48 | 12.89 | 15.80 | 20.54 | 15.80 |
-| `--color-text` | `--color-surface-sunken` | text | 4.5 | 15.56 | 21.00 | 15.56 | 14.06 | 17.26 | 14.06 |
-| `--color-text` | `--color-surface-hover` | text | 4.5 | 11.79 | 15.24 | 11.79 | 14.18 | 18.24 | 14.18 |
-| `--color-text` | `--color-surface-selected` | text | 4.5 | 10.60 | 14.68 | 10.72 | 13.70 | 17.98 | 13.93 |
-| `--color-text` | `--color-accent-subtle` | text | 4.5 | 12.20 | 15.60 | 11.79 | 13.89 | 18.47 | 13.55 |
-| `--color-text` | `--color-danger-subtle` | text | 4.5 | 12.87 | 16.09 | 12.87 | 13.78 | 17.91 | 13.78 |
-| `--color-text` | `--color-warning-subtle` | text | 4.5 | 12.42 | 15.53 | 12.42 | 14.66 | 19.05 | 14.66 |
-| `--color-text` | `--color-success-subtle` | text | 4.5 | 12.36 | 15.46 | 12.36 | 14.19 | 18.45 | 14.19 |
-| `--color-text-muted` | `--color-bg` | text | 4.5 | 7.27 | 14.19 | 7.27 | 5.74 | 14.63 | 5.74 |
-| `--color-text-muted` | `--color-surface` | text | 4.5 | 6.77 | 13.52 | 6.77 | 6.11 | 14.63 | 6.11 |
-| `--color-text-muted` | `--color-surface-raised` | text | 4.5 | 6.20 | 12.07 | 6.20 | 6.11 | 14.63 | 6.11 |
-| `--color-text-muted` | `--color-surface-sunken` | text | 4.5 | 7.49 | 14.51 | 7.49 | 5.44 | 12.30 | 5.44 |
-| `--color-text-muted` | `--color-surface-hover` | text | 4.5 | 5.67 | 10.53 | 5.67 | 5.49 | 13.00 | 5.49 |
-| `--color-text-muted` | `--color-surface-selected` | text | 4.5 | 5.10 | 10.14 | 5.16 | 5.30 | 12.81 | 5.39 |
-| `--color-accent` | `--color-bg` | text | 4.5 | 7.48 | 11.92 | 15.11 | 4.88 | 8.03 | 13.76 |
-| `--color-accent` | `--color-surface` | text | 4.5 | 6.96 | 11.36 | 14.07 | 5.19 | 8.03 | 14.65 |
-| `--color-accent` | `--color-surface-raised` | text | 4.5 | 6.38 | 10.15 | 12.89 | 5.19 | 8.03 | 14.65 |
-| `--color-accent` | `--color-surface-hover` | text | 4.5 | 5.84 | 8.85 | 11.79 | 4.66 | 7.13 | 13.16 |
-| `--color-accent` | `--color-accent-subtle` | text | 4.5 | 6.04 | 9.06 | 11.79 | 4.56 | 7.22 | 12.57 |
-| `--color-success` | `--color-bg` | text | 4.5 | 8.60 | 11.99 | 8.60 | 4.77 | 8.10 | 4.77 |
-| `--color-success` | `--color-surface` | text | 4.5 | 8.01 | 11.43 | 8.01 | 5.08 | 8.10 | 5.08 |
-| `--color-success` | `--color-surface-raised` | text | 4.5 | 7.34 | 10.20 | 7.34 | 5.08 | 8.10 | 5.08 |
-| `--color-success` | `--color-success-subtle` | text | 4.5 | 7.04 | 9.02 | 7.04 | 4.56 | 7.28 | 4.56 |
-| `--color-warning` | `--color-bg` | text | 4.5 | 9.07 | 14.59 | 9.07 | 4.57 | 8.10 | 4.57 |
-| `--color-warning` | `--color-surface` | text | 4.5 | 8.44 | 13.91 | 8.44 | 4.87 | 8.10 | 4.87 |
-| `--color-warning` | `--color-surface-raised` | text | 4.5 | 7.73 | 12.42 | 7.73 | 4.87 | 8.10 | 4.87 |
-| `--color-warning` | `--color-warning-subtle` | text | 4.5 | 7.45 | 11.04 | 7.45 | 4.52 | 7.51 | 4.52 |
-| `--color-danger` | `--color-bg` | text | 4.5 | 6.77 | 11.89 | 6.77 | 5.03 | 8.09 | 5.03 |
-| `--color-danger` | `--color-surface` | text | 4.5 | 6.30 | 11.33 | 6.30 | 5.36 | 8.09 | 5.36 |
-| `--color-danger` | `--color-surface-raised` | text | 4.5 | 5.78 | 10.12 | 5.78 | 5.36 | 8.09 | 5.36 |
-| `--color-danger` | `--color-danger-subtle` | text | 4.5 | 5.77 | 9.32 | 5.77 | 4.67 | 7.06 | 4.67 |
-| `--color-info` | `--color-bg` | text | 4.5 | 7.48 | 11.92 | 7.48 | 4.88 | 8.03 | 4.88 |
-| `--color-info` | `--color-surface` | text | 4.5 | 6.96 | 11.36 | 6.96 | 5.19 | 8.03 | 5.19 |
-| `--color-info` | `--color-surface-raised` | text | 4.5 | 6.38 | 10.15 | 6.38 | 5.19 | 8.03 | 5.19 |
-| `--color-info` | `--color-info-subtle` | text | 4.5 | 6.04 | 8.85 | 6.04 | 4.56 | 7.06 | 4.56 |
-| `--color-text-on-accent` | `--color-accent-solid` | text | 4.5 | 7.41 | 11.92 | 13.22 | 5.19 | 8.03 | 14.65 |
-| `--color-text-on-accent` | `--color-accent-solid-hover` | text | 4.5 | 9.02 | 14.22 | 16.55 | 6.85 | 10.18 | 9.85 |
-| `--color-text-on-danger` | `--color-danger-solid` | text | 4.5 | 5.33 | 9.68 | 5.33 | 5.36 | 8.09 | 5.36 |
-| `--color-text-on-danger` | `--color-danger-solid-hover` | text | 4.5 | 6.45 | 11.89 | 6.45 | 7.87 | 10.21 | 7.87 |
-| `--status-working` | `--color-bg` | text | 4.5 | 7.48 | 11.92 | 7.48 | 5.62 | 8.03 | 5.62 |
-| `--status-working` | `--color-surface` | text | 4.5 | 6.96 | 11.36 | 6.96 | 5.99 | 8.03 | 5.99 |
-| `--status-working` | `--color-surface-raised` | text | 4.5 | 6.38 | 10.15 | 6.38 | 5.99 | 8.03 | 5.99 |
-| `--status-working` | `--color-surface-selected` | text | 4.5 | 5.24 | 8.52 | 5.31 | 5.19 | 7.03 | 5.28 |
-| `--status-needs-input` | `--color-bg` | text | 4.5 | 9.07 | 11.89 | 9.07 | 5.69 | 8.09 | 5.69 |
-| `--status-needs-input` | `--color-surface` | text | 4.5 | 8.44 | 11.34 | 8.44 | 6.06 | 8.09 | 6.06 |
-| `--status-needs-input` | `--color-surface-raised` | text | 4.5 | 7.73 | 10.12 | 7.73 | 6.06 | 8.09 | 6.06 |
-| `--status-needs-input` | `--color-surface-selected` | text | 4.5 | 6.36 | 8.51 | 6.43 | 5.25 | 7.08 | 5.34 |
-| `--status-idle` | `--color-bg` | text | 4.5 | 9.21 | 14.59 | 9.21 | 5.41 | 8.82 | 5.41 |
-| `--status-idle` | `--color-surface` | text | 4.5 | 8.57 | 13.91 | 8.57 | 5.76 | 8.82 | 5.76 |
-| `--status-idle` | `--color-surface-raised` | text | 4.5 | 7.85 | 12.42 | 7.85 | 5.76 | 8.82 | 5.76 |
-| `--status-idle` | `--color-surface-selected` | text | 4.5 | 6.46 | 10.44 | 6.53 | 5.00 | 7.73 | 5.08 |
-| `--status-done` | `--color-bg` | text | 4.5 | 8.60 | 11.99 | 8.60 | 5.56 | 8.10 | 5.56 |
-| `--status-done` | `--color-surface` | text | 4.5 | 8.01 | 11.43 | 8.01 | 5.92 | 8.10 | 5.92 |
-| `--status-done` | `--color-surface-raised` | text | 4.5 | 7.34 | 10.20 | 7.34 | 5.92 | 8.10 | 5.92 |
-| `--status-done` | `--color-surface-selected` | text | 4.5 | 6.03 | 8.57 | 6.11 | 5.13 | 7.09 | 5.22 |
-| `--status-starting` | `--color-bg` | text | 4.5 | 7.17 | 11.92 | 7.17 | 5.31 | 8.26 | 5.31 |
-| `--status-starting` | `--color-surface` | text | 4.5 | 6.67 | 11.36 | 6.67 | 5.65 | 8.26 | 5.65 |
-| `--status-starting` | `--color-surface-raised` | text | 4.5 | 6.11 | 10.14 | 6.11 | 5.65 | 8.26 | 5.65 |
-| `--status-starting` | `--color-surface-selected` | text | 4.5 | 5.03 | 8.52 | 5.09 | 4.90 | 7.23 | 4.99 |
-| `--status-stopped` | `--color-bg` | text | 4.5 | 7.27 | 10.88 | 7.27 | 5.74 | 9.85 | 5.74 |
-| `--status-stopped` | `--color-surface` | text | 4.5 | 6.77 | 10.37 | 6.77 | 6.11 | 9.85 | 6.11 |
-| `--status-stopped` | `--color-surface-raised` | text | 4.5 | 6.20 | 9.26 | 6.20 | 6.11 | 9.85 | 6.11 |
-| `--status-stopped` | `--color-surface-selected` | text | 4.5 | 5.10 | 7.78 | 5.16 | 5.30 | 8.62 | 5.39 |
-| `--status-running` | `--color-bg` | text | 4.5 | 7.20 | 11.96 | 7.20 | 5.97 | 8.06 | 5.97 |
-| `--status-running` | `--color-surface` | text | 4.5 | 6.70 | 11.40 | 6.70 | 6.35 | 8.06 | 6.35 |
-| `--status-running` | `--color-surface-raised` | text | 4.5 | 6.14 | 10.18 | 6.14 | 6.35 | 8.06 | 6.35 |
-| `--status-running` | `--color-surface-selected` | text | 4.5 | 5.05 | 8.55 | 5.11 | 5.51 | 7.06 | 5.60 |
-| `--status-pending` | `--color-bg` | text | 4.5 | 7.27 | 10.88 | 7.27 | 6.00 | 9.85 | 6.00 |
-| `--status-pending` | `--color-surface` | text | 4.5 | 6.77 | 10.37 | 6.77 | 6.39 | 9.85 | 6.39 |
-| `--status-pending` | `--color-surface-raised` | text | 4.5 | 6.20 | 9.26 | 6.20 | 6.39 | 9.85 | 6.39 |
-| `--status-pending` | `--color-surface-selected` | text | 4.5 | 5.10 | 7.78 | 5.16 | 5.54 | 8.62 | 5.64 |
-| `--status-unknown` | `--color-bg` | text | 4.5 | 7.27 | 10.88 | 7.27 | 6.00 | 9.85 | 6.00 |
-| `--status-unknown` | `--color-surface` | text | 4.5 | 6.77 | 10.37 | 6.77 | 6.39 | 9.85 | 6.39 |
-| `--status-unknown` | `--color-surface-raised` | text | 4.5 | 6.20 | 9.26 | 6.20 | 6.39 | 9.85 | 6.39 |
-| `--status-unknown` | `--color-surface-selected` | text | 4.5 | 5.10 | 7.78 | 5.16 | 5.54 | 8.62 | 5.64 |
-| `--color-text-on-accent` | `--status-needs-input` | text | 4.5 | 8.98 | 11.89 | 9.07 | 6.06 | 8.09 | 6.06 |
+| `--color-text` | `--color-bg` | text | 4.5 (7 in contrast) | 15.11 | 20.54 | 15.11 | 14.84 | 20.54 | 14.84 |
+| `--color-text` | `--color-surface` | text | 4.5 (7 in contrast) | 14.07 | 19.57 | 14.07 | 15.80 | 20.54 | 15.80 |
+| `--color-text` | `--color-surface-raised` | text | 4.5 (7 in contrast) | 12.89 | 17.48 | 12.89 | 15.80 | 20.54 | 15.80 |
+| `--color-text` | `--color-surface-sunken` | text | 4.5 (7 in contrast) | 15.56 | 21.00 | 15.56 | 14.06 | 17.26 | 14.06 |
+| `--color-text` | `--color-surface-hover` | text | 4.5 (7 in contrast) | 11.79 | 15.24 | 11.79 | 14.18 | 18.24 | 14.18 |
+| `--color-text` | `--color-surface-selected` | text | 4.5 (7 in contrast) | 10.60 | 14.68 | 10.72 | 13.70 | 17.98 | 13.93 |
+| `--color-text` | `--color-accent-subtle` | text | 4.5 (7 in contrast) | 12.20 | 15.60 | 11.79 | 13.89 | 18.47 | 13.55 |
+| `--color-text` | `--color-danger-subtle` | text | 4.5 (7 in contrast) | 12.87 | 16.09 | 12.87 | 13.78 | 17.91 | 13.78 |
+| `--color-text` | `--color-warning-subtle` | text | 4.5 (7 in contrast) | 12.42 | 15.53 | 12.42 | 14.66 | 19.05 | 14.66 |
+| `--color-text` | `--color-success-subtle` | text | 4.5 (7 in contrast) | 12.36 | 15.46 | 12.36 | 14.19 | 18.45 | 14.19 |
+| `--color-text-muted` | `--color-bg` | text | 4.5 (7 in contrast) | 7.27 | 14.19 | 7.27 | 5.74 | 14.63 | 5.74 |
+| `--color-text-muted` | `--color-surface` | text | 4.5 (7 in contrast) | 6.77 | 13.52 | 6.77 | 6.11 | 14.63 | 6.11 |
+| `--color-text-muted` | `--color-surface-raised` | text | 4.5 (7 in contrast) | 6.20 | 12.07 | 6.20 | 6.11 | 14.63 | 6.11 |
+| `--color-text-muted` | `--color-surface-sunken` | text | 4.5 (7 in contrast) | 7.49 | 14.51 | 7.49 | 5.44 | 12.30 | 5.44 |
+| `--color-text-muted` | `--color-surface-hover` | text | 4.5 (7 in contrast) | 5.67 | 10.53 | 5.67 | 5.49 | 13.00 | 5.49 |
+| `--color-text-muted` | `--color-surface-selected` | text | 4.5 (7 in contrast) | 5.10 | 10.14 | 5.16 | 5.30 | 12.81 | 5.39 |
+| `--color-accent` | `--color-bg` | text | 4.5 (7 in contrast) | 7.48 | 11.92 | 15.11 | 4.88 | 8.03 | 13.76 |
+| `--color-accent` | `--color-surface` | text | 4.5 (7 in contrast) | 6.96 | 11.36 | 14.07 | 5.19 | 8.03 | 14.65 |
+| `--color-accent` | `--color-surface-raised` | text | 4.5 (7 in contrast) | 6.38 | 10.15 | 12.89 | 5.19 | 8.03 | 14.65 |
+| `--color-accent` | `--color-surface-hover` | text | 4.5 (7 in contrast) | 5.84 | 8.85 | 11.79 | 4.66 | 7.13 | 13.16 |
+| `--color-accent` | `--color-accent-subtle` | text | 4.5 (7 in contrast) | 6.04 | 9.06 | 11.79 | 4.56 | 7.22 | 12.57 |
+| `--color-success` | `--color-bg` | text | 4.5 (7 in contrast) | 8.60 | 11.99 | 8.60 | 4.77 | 8.10 | 4.77 |
+| `--color-success` | `--color-surface` | text | 4.5 (7 in contrast) | 8.01 | 11.43 | 8.01 | 5.08 | 8.10 | 5.08 |
+| `--color-success` | `--color-surface-raised` | text | 4.5 (7 in contrast) | 7.34 | 10.20 | 7.34 | 5.08 | 8.10 | 5.08 |
+| `--color-success` | `--color-success-subtle` | text | 4.5 (7 in contrast) | 7.04 | 9.02 | 7.04 | 4.56 | 7.28 | 4.56 |
+| `--color-warning` | `--color-bg` | text | 4.5 (7 in contrast) | 9.07 | 14.59 | 9.07 | 4.57 | 8.10 | 4.57 |
+| `--color-warning` | `--color-surface` | text | 4.5 (7 in contrast) | 8.44 | 13.91 | 8.44 | 4.87 | 8.10 | 4.87 |
+| `--color-warning` | `--color-surface-raised` | text | 4.5 (7 in contrast) | 7.73 | 12.42 | 7.73 | 4.87 | 8.10 | 4.87 |
+| `--color-warning` | `--color-warning-subtle` | text | 4.5 (7 in contrast) | 7.45 | 11.04 | 7.45 | 4.52 | 7.51 | 4.52 |
+| `--color-danger` | `--color-bg` | text | 4.5 (7 in contrast) | 6.77 | 11.89 | 6.77 | 5.03 | 8.09 | 5.03 |
+| `--color-danger` | `--color-surface` | text | 4.5 (7 in contrast) | 6.30 | 11.33 | 6.30 | 5.36 | 8.09 | 5.36 |
+| `--color-danger` | `--color-surface-raised` | text | 4.5 (7 in contrast) | 5.78 | 10.12 | 5.78 | 5.36 | 8.09 | 5.36 |
+| `--color-danger` | `--color-danger-subtle` | text | 4.5 (7 in contrast) | 5.77 | 9.32 | 5.77 | 4.67 | 7.06 | 4.67 |
+| `--color-info` | `--color-bg` | text | 4.5 (7 in contrast) | 7.48 | 11.92 | 7.48 | 4.88 | 8.03 | 4.88 |
+| `--color-info` | `--color-surface` | text | 4.5 (7 in contrast) | 6.96 | 11.36 | 6.96 | 5.19 | 8.03 | 5.19 |
+| `--color-info` | `--color-surface-raised` | text | 4.5 (7 in contrast) | 6.38 | 10.15 | 6.38 | 5.19 | 8.03 | 5.19 |
+| `--color-info` | `--color-info-subtle` | text | 4.5 (7 in contrast) | 6.04 | 8.85 | 6.04 | 4.56 | 7.06 | 4.56 |
+| `--color-text-on-accent` | `--color-accent-solid` | text | 4.5 (7 in contrast) | 7.41 | 11.92 | 13.22 | 5.19 | 8.03 | 14.65 |
+| `--color-text-on-accent` | `--color-accent-solid-hover` | text | 4.5 (7 in contrast) | 9.02 | 14.22 | 16.55 | 6.85 | 10.18 | 9.85 |
+| `--color-text-on-danger` | `--color-danger-solid` | text | 4.5 (7 in contrast) | 5.33 | 9.68 | 5.33 | 5.36 | 8.09 | 5.36 |
+| `--color-text-on-danger` | `--color-danger-solid-hover` | text | 4.5 (7 in contrast) | 6.45 | 11.89 | 6.45 | 7.87 | 10.21 | 7.87 |
+| `--status-working` | `--color-bg` | text | 4.5 (7 in contrast) | 7.48 | 11.92 | 7.48 | 5.62 | 8.03 | 5.62 |
+| `--status-working` | `--color-surface` | text | 4.5 (7 in contrast) | 6.96 | 11.36 | 6.96 | 5.99 | 8.03 | 5.99 |
+| `--status-working` | `--color-surface-raised` | text | 4.5 (7 in contrast) | 6.38 | 10.15 | 6.38 | 5.99 | 8.03 | 5.99 |
+| `--status-working` | `--color-surface-selected` | text | 4.5 (7 in contrast) | 5.24 | 8.52 | 5.31 | 5.19 | 7.03 | 5.28 |
+| `--status-needs-input` | `--color-bg` | text | 4.5 (7 in contrast) | 9.07 | 11.89 | 9.07 | 5.69 | 8.09 | 5.69 |
+| `--status-needs-input` | `--color-surface` | text | 4.5 (7 in contrast) | 8.44 | 11.34 | 8.44 | 6.06 | 8.09 | 6.06 |
+| `--status-needs-input` | `--color-surface-raised` | text | 4.5 (7 in contrast) | 7.73 | 10.12 | 7.73 | 6.06 | 8.09 | 6.06 |
+| `--status-needs-input` | `--color-surface-selected` | text | 4.5 (7 in contrast) | 6.36 | 8.51 | 6.43 | 5.25 | 7.08 | 5.34 |
+| `--status-idle` | `--color-bg` | text | 4.5 (7 in contrast) | 9.21 | 14.59 | 9.21 | 5.41 | 8.82 | 5.41 |
+| `--status-idle` | `--color-surface` | text | 4.5 (7 in contrast) | 8.57 | 13.91 | 8.57 | 5.76 | 8.82 | 5.76 |
+| `--status-idle` | `--color-surface-raised` | text | 4.5 (7 in contrast) | 7.85 | 12.42 | 7.85 | 5.76 | 8.82 | 5.76 |
+| `--status-idle` | `--color-surface-selected` | text | 4.5 (7 in contrast) | 6.46 | 10.44 | 6.53 | 5.00 | 7.73 | 5.08 |
+| `--status-done` | `--color-bg` | text | 4.5 (7 in contrast) | 8.60 | 11.99 | 8.60 | 5.56 | 8.10 | 5.56 |
+| `--status-done` | `--color-surface` | text | 4.5 (7 in contrast) | 8.01 | 11.43 | 8.01 | 5.92 | 8.10 | 5.92 |
+| `--status-done` | `--color-surface-raised` | text | 4.5 (7 in contrast) | 7.34 | 10.20 | 7.34 | 5.92 | 8.10 | 5.92 |
+| `--status-done` | `--color-surface-selected` | text | 4.5 (7 in contrast) | 6.03 | 8.57 | 6.11 | 5.13 | 7.09 | 5.22 |
+| `--status-starting` | `--color-bg` | text | 4.5 (7 in contrast) | 7.17 | 11.92 | 7.17 | 5.31 | 8.26 | 5.31 |
+| `--status-starting` | `--color-surface` | text | 4.5 (7 in contrast) | 6.67 | 11.36 | 6.67 | 5.65 | 8.26 | 5.65 |
+| `--status-starting` | `--color-surface-raised` | text | 4.5 (7 in contrast) | 6.11 | 10.14 | 6.11 | 5.65 | 8.26 | 5.65 |
+| `--status-starting` | `--color-surface-selected` | text | 4.5 (7 in contrast) | 5.03 | 8.52 | 5.09 | 4.90 | 7.23 | 4.99 |
+| `--status-stopped` | `--color-bg` | text | 4.5 (7 in contrast) | 7.27 | 10.88 | 7.27 | 5.74 | 9.85 | 5.74 |
+| `--status-stopped` | `--color-surface` | text | 4.5 (7 in contrast) | 6.77 | 10.37 | 6.77 | 6.11 | 9.85 | 6.11 |
+| `--status-stopped` | `--color-surface-raised` | text | 4.5 (7 in contrast) | 6.20 | 9.26 | 6.20 | 6.11 | 9.85 | 6.11 |
+| `--status-stopped` | `--color-surface-selected` | text | 4.5 (7 in contrast) | 5.10 | 7.78 | 5.16 | 5.30 | 8.62 | 5.39 |
+| `--status-running` | `--color-bg` | text | 4.5 (7 in contrast) | 7.20 | 11.96 | 7.20 | 5.97 | 8.06 | 5.97 |
+| `--status-running` | `--color-surface` | text | 4.5 (7 in contrast) | 6.70 | 11.40 | 6.70 | 6.35 | 8.06 | 6.35 |
+| `--status-running` | `--color-surface-raised` | text | 4.5 (7 in contrast) | 6.14 | 10.18 | 6.14 | 6.35 | 8.06 | 6.35 |
+| `--status-running` | `--color-surface-selected` | text | 4.5 (7 in contrast) | 5.05 | 8.55 | 5.11 | 5.51 | 7.06 | 5.60 |
+| `--status-pending` | `--color-bg` | text | 4.5 (7 in contrast) | 7.27 | 10.88 | 7.27 | 6.00 | 9.85 | 6.00 |
+| `--status-pending` | `--color-surface` | text | 4.5 (7 in contrast) | 6.77 | 10.37 | 6.77 | 6.39 | 9.85 | 6.39 |
+| `--status-pending` | `--color-surface-raised` | text | 4.5 (7 in contrast) | 6.20 | 9.26 | 6.20 | 6.39 | 9.85 | 6.39 |
+| `--status-pending` | `--color-surface-selected` | text | 4.5 (7 in contrast) | 5.10 | 7.78 | 5.16 | 5.54 | 8.62 | 5.64 |
+| `--status-unknown` | `--color-bg` | text | 4.5 (7 in contrast) | 7.27 | 10.88 | 7.27 | 6.00 | 9.85 | 6.00 |
+| `--status-unknown` | `--color-surface` | text | 4.5 (7 in contrast) | 6.77 | 10.37 | 6.77 | 6.39 | 9.85 | 6.39 |
+| `--status-unknown` | `--color-surface-raised` | text | 4.5 (7 in contrast) | 6.20 | 9.26 | 6.20 | 6.39 | 9.85 | 6.39 |
+| `--status-unknown` | `--color-surface-selected` | text | 4.5 (7 in contrast) | 5.10 | 7.78 | 5.16 | 5.54 | 8.62 | 5.64 |
+| `--color-text-on-accent` | `--status-needs-input` | text | 4.5 (7 in contrast) | 8.98 | 11.89 | 9.07 | 6.06 | 8.09 | 6.06 |
 | `--color-border-strong` | `--color-bg` | non-text | 3 | 3.97 | 10.88 | 3.97 | 3.50 | 15.41 | 3.50 |
 | `--color-border-strong` | `--color-surface` | non-text | 3 | 3.70 | 10.37 | 3.70 | 3.73 | 15.41 | 3.73 |
 | `--color-border-strong` | `--color-surface-raised` | non-text | 3 | 3.39 | 9.26 | 3.39 | 3.73 | 15.41 | 3.73 |
@@ -101,13 +101,13 @@ text of an inactive control is exempt from SC 1.4.3.
 | `--color-accent-solid` | `--color-surface-raised` | non-text | 3 | 6.38 | 10.15 | 11.27 | 5.19 | 8.03 | 14.65 |
 | `--color-danger-solid` | `--color-surface` | non-text | 3 | 3.30 | 9.23 | 3.30 | 5.36 | 8.09 | 5.36 |
 | `--color-danger-solid` | `--color-surface-raised` | non-text | 3 | 3.03 | 8.24 | 3.03 | 5.36 | 8.09 | 5.36 |
-| `--color-terminal-fg` | `--color-terminal-bg` | text | 4.5 | 13.28 | 21.00 | 13.28 | 14.84 | 20.54 | 14.84 |
-| `--color-terminal-fg` | `--color-terminal-selection` | text | 4.5 | 7.36 | 8.80 | 7.36 | 10.81 | 13.49 | 10.81 |
-| `--color-text` | `--color-highlight` | text | 4.5 | 8.26 | 7.10 | 8.26 | 13.84 | 16.61 | 13.84 |
+| `--color-terminal-fg` | `--color-terminal-bg` | text | 4.5 (7 in contrast) | 13.28 | 21.00 | 13.28 | 14.84 | 20.54 | 14.84 |
+| `--color-terminal-fg` | `--color-terminal-selection` | text | 4.5 (7 in contrast) | 7.36 | 8.80 | 7.36 | 10.81 | 13.49 | 10.81 |
+| `--color-text` | `--color-highlight` | text | 4.5 (7 in contrast) | 8.26 | 7.10 | 8.26 | 13.84 | 16.61 | 13.84 |
 | `--color-terminal-cursor` | `--color-terminal-bg` | non-text | 3 | 13.28 | 21.00 | 13.28 | 14.84 | 20.54 | 14.84 |
 | `--color-text-disabled` | `--color-surface` | info (exempt: inactive control) | — | 3.64 | 8.05 | 3.64 | 3.04 | 6.11 | 3.04 |
 
-[^measured]: Measured 2026-12-02 with Node 20.19.2 running `docs/ui/contrast.mjs`, which applies the WCAG 2.x relative-luminance formula to the 6-digit hex values in `tokens.css` for each theme × scheme. Alpha colours (overlay, shadows) are not checked.
+[^measured]: Measured 2026-12-02 with Node 20.19.2 running `docs/ui/contrast.mjs`, which applies the WCAG 2.x relative-luminance formula to the 6-digit hex values in `tokens.css` for each theme × scheme. Alpha colours (overlay, shadows) are not checked. `node docs/ui/contrast.mjs --self-test` runs the script against inline fixtures to show it can fail.
 [^contrast]: W3C, "Web Content Accessibility Guidelines (WCAG) 2.2," SC 1.4.3. <https://www.w3.org/TR/WCAG22/> (accessed 2026-12-02). "The visual presentation of text and images of text has a contrast ratio of at least 4.5:1, except for the following:"
 [^nontext]: W3C, "Web Content Accessibility Guidelines (WCAG) 2.2," SC 1.4.11. <https://www.w3.org/TR/WCAG22/> (accessed 2026-12-02). "The visual presentation of the following have a contrast ratio of at least 3:1 against adjacent color(s):"
 [^primer]: GitHub Primer, "Color usage." <https://primer.style/product/getting-started/foundations/color-usage/> (accessed 2026-12-02). "For high contrast themes, the goal is to hit a minimum of 7:1 for most text and interactive elements."

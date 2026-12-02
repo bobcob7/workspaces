@@ -27,7 +27,7 @@ the app can do?
 
 ### Relevant facts
 
-- The frontend has 128 non-test `.tsx` files and 91 CSS Modules (7,440 lines of CSS); 88 files import `@mui/material`[^measured].
+- The frontend has 128 non-test `.tsx` files and 91 CSS Modules (7,440 lines of CSS); 89 non-test files import `@mui/material`[^measured].
 - CSS Modules hold 62 hex colour literals; components carry 72 `title=` tooltips and 33 files render a `Dialog`[^measured]. The [audit](../ui/audit.md) lists 116 findings, among them 8 undefined CSS variables, 12 font sizes, 12 radii and 5 disclosure patterns.
 - `index.css` defines 19 dark-only custom properties; `theme.ts` is a dark-only MUI theme with its own hex values.
 - The Tauri CSP is `default-src 'self'`, which blocks inline scripts (`desktop/src-tauri/tauri.conf.json`).
@@ -39,19 +39,19 @@ the app can do?
 
 We will adopt a design system made of four parts:
 
-1. **Tokens.** CSS custom properties in one file, canonical at `docs/ui/tokens.css`, copied byte for byte to `desktop/src/styles/tokens.css` (a unit test enforces it). Semantic names only (`--color-surface`, `--color-text-muted`, `--status-working`, `--space-3`, `--radius-md`, `--z-modal`, `--duration-base`); the existing `--status-*` names stay; the old names become aliases until removed. Values per theme are in [tokens](../ui/tokens.md).
-2. **Themes and schemes.** `data-theme` (`light` / `dark`, resolved from the `ws.theme` preference `system` / `light` / `dark`) and `data-scheme` (`default` / `contrast` / `graphite`, from `ws.scheme`) on `<html>`, set by `public/theme-init.js` before first paint. A theme or scheme only overrides tokens. The MUI theme is built at runtime from the computed token values. Every text pair passes 4.5:1 (7:1 in the contrast scheme), measured by `docs/ui/contrast.mjs`.
-3. **Primitives.** Shared components in `desktop/src/ui/` (IconButton, OverflowMenu, ToastHost, Disclosure, Drawer, ConfirmDialog, SplitPane, EmptyState, Spinner, ErrorState, Banner, Tag, ChipButton, SegmentedControl, SearchField, StatusDot, PaneHeader, List, Tree, DataTable, Card, and helpers) on top of MUI, which stays. Inline SVG icons in one module; no icon package.
+1. **Tokens.** CSS custom properties in one file, canonical at `docs/ui/tokens.css`. PR 3 adds a byte-identical copy at `desktop/src/styles/tokens.css` and a Vitest test that enforces it; until then no copy exists. Semantic names only (`--color-surface`, `--color-text-muted`, `--status-working`, `--space-3`, `--radius-md`, `--z-modal`, `--duration-base`); the existing `--status-*` names stay; the old names become aliases until removed. Values per theme are in [tokens](../ui/tokens.md).
+2. **Themes and schemes.** `data-theme` (`light` / `dark`, resolved from the `ws.theme` preference `system` / `light` / `dark`) and `data-scheme` (`default` / `contrast` / `graphite`, from `ws.scheme`) on `<html>`. PR 3 adds `public/theme-init.js`, which sets them before first paint, and the `ws.theme` and `ws.scheme` preferences; none exist yet. A theme or scheme only overrides tokens. PR 3 builds the MUI theme at runtime from the computed token values. Every text pair passes 4.5:1 (7:1 in the contrast scheme); `docs/ui/contrast.mjs` measures and enforces it today, and fails on a missing block or an unknown selector.
+3. **Primitives.** PR 3 adds shared components in `desktop/src/ui/` (IconButton, OverflowMenu, ToastHost, Disclosure, Drawer, ConfirmDialog, SplitPane, EmptyState, Spinner, ErrorState, Banner, Tag, ChipButton, SegmentedControl, SearchField, StatusDot, PaneHeader, List, Tree, DataTable, Card, and helpers) on top of MUI, which stays; `desktop/src/ui/` does not exist yet. Inline SVG icons in one module; no icon package.
 4. **Guidelines.** `docs/ui/` (principles, layout, navigation, disclosure, feedback, motion, colour, typography, iconography, accessibility, terminology, components, checklist). Modal dialogs only for destructive confirmations and blocking flows; one toast system; resizable, persisted panels following the WAI-ARIA window splitter pattern; breakpoints 720px and 1100px.
 
 ### Why this option
 
-- **No feature loss (1).** Tokens and aliases let PR 3 migrate one screen at a time; the guidelines forbid removing capabilities and map every existing dialog.
+- **No feature loss (1).** Tokens and aliases let PR 3 migrate one screen at a time; the guidelines (this PR) forbid removing capabilities and map every existing dialog.
 - **One source (2).** CSS Modules read tokens directly; MUI reads the same values through `getComputedStyle`. Weak spot: the MUI theme is rebuilt in JavaScript on theme change instead of being pure CSS; acceptable for two attributes that change rarely.
 - **Themes (3).** Attribute-scoped token blocks are plain CSS and work in every webview; the pre-paint script is a file to satisfy the CSP.
 - **Accessibility (4).** Contrast is measured, not assumed; density tokens give 44px targets on phones and coarse pointers.
 - **Dependencies (5).** Nothing new: MUI, CSS Modules and React are already here.
-- **Concrete rules (6).** Every rule names a token, value or component. Weak spot: the docs must be kept in step with the code; the checklist and the byte-identical test make drift visible.
+- **Concrete rules (6).** Every rule names a token, value or component. Weak spot: the docs must be kept in step with the code; the checklist and, from PR 3, the byte-identical test make drift visible.
 
 ## Alternatives
 
@@ -94,7 +94,7 @@ Adopt a complete component library and its tokens.
 
 **Cons**
 
-- Replaces MUI in 88 files or runs two component libraries side by side.
+- Replaces MUI in 89 files or runs two component libraries side by side.
 - A heavy new dependency; its look and density would have to be overridden anyway.
 - Its tokens and naming would not match the existing `--status-*` vocabulary.
 
@@ -114,12 +114,13 @@ Write rules only, and let each screen apply them.
 
 - Easier: themes and schemes, consistent screens, phone use, adding a screen (compose primitives), agents implementing UI (exact rules).
 - Harder: every UI PR goes through the [checklist](../ui/checklist.md); a new visual need starts with a token or a primitive, not a local style.
-- How we'll know: `tokens.test.ts` keeps the two token files identical; `node docs/ui/contrast.mjs` fails on any low-contrast pair; review rejects hex, z-index and duration literals in CSS Modules; the `title=` count goes to 0.
+- Tooling: CI (`.github/workflows/ci.yml`) runs no desktop or Node tests today, and this ADR does not change that. PR 3 adds one Vitest test in `desktop/` that (a) keeps `desktop/src/styles/tokens.css` byte-identical to `docs/ui/tokens.css` and (b) runs the contrast check, so `npm test` in `desktop/` guards both. CI does not run it: contributors and the PR [checklist](../ui/checklist.md) must run it. Until PR 3, `node docs/ui/contrast.mjs` and `node docs/ui/contrast.mjs --self-test` are run by hand.
+- How we'll know: from PR 3, `npm test` in `desktop/` fails when the two token files differ or a pair is low-contrast; `node docs/ui/contrast.mjs` fails on any low-contrast pair today; review rejects hex, z-index and duration literals in CSS Modules; the `title=` count goes to 0.
 - Still unverified: WebKitGTK support for `color-mix()` and `:focus-visible` in the oldest Linux webview we ship to; MUI 9 `Button` `loading` behaviour in our version; that browsers leave Mod+1–8 to the web app. PR 2 (mockups) and PR 3 (implementation) check these.
 
 ## References
 
-[^measured]: Measured 2026-12-02 on the `docs/ui-design-guidelines` branch at `705dc9a` (Linux, GNU grep and find): `find desktop/src -name '*.tsx' ! -name '*.test.tsx'` (128), `-name '*.module.css'` (91), `cat` of all `.css` piped to `wc -l` (7,440), files containing `@mui/material` (88), `grep -oE '#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b'` over `.css` (62), `grep -o 'title='` over non-test `.tsx` (72), files containing `<Dialog` (33). Run once each.
+[^measured]: Measured 2026-12-02 on the `docs/ui-design-guidelines` branch at `705dc9a`, and re-run at `7e4e5c6`, where `desktop/src` is unchanged (Linux, GNU grep and find): `find desktop/src -name '*.tsx' ! -name '*.test.tsx'` (128), `-name '*.module.css'` (91), `cat` of all `.css` piped to `wc -l` (7,440), `grep -rl '@mui/material' desktop/src | grep -vE '\.test\.tsx?$' | wc -l` (89 files; tests excluded, 92 with them), `grep -oE '#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b'` over `.css` (62), `grep -o 'title='` over non-test `.tsx` (72), files containing `<Dialog` (33). Run once each.
 [^mui-vars]: MUI, "CSS theme variables: Overview." <https://mui.com/material-ui/customization/css-theme-variables/overview/> (accessed 2026-12-02). "It lets you prevent dark-mode SSR flickering"
 [^mui-native]: MUI, "Native color." <https://mui.com/material-ui/customization/css-theme-variables/native-color/> (accessed 2026-12-02). "This feature only works in modern browsers"
 [^primer]: GitHub Primer, "Color usage." <https://primer.style/product/getting-started/foundations/color-usage/> (accessed 2026-12-02). "Base color tokens don't respect color modes and should never be used directly in code or design."
