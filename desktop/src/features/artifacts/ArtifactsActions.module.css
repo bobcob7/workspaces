@@ -1,6 +1,6 @@
 @media (max-width: 720px) {
   .upload {
-    min-height: 40px;
-    min-width: 40px;
+    min-height: var(--hit-target-min);
+    min-width: var(--hit-target-min);
   }
 }
