@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Api, ConfigListing, Resolution } from "../../api";
 import { configListing, fakeApi, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
-import { undoHandler } from "../../ui/undo";
+import { undoHandler } from "../undoHandlers";
 import { groupChosen } from "./settingsSlice";
 import { SettingsPane } from "./SettingsPane";
 

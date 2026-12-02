@@ -1,5 +1,5 @@
 import { api, toAppError } from "../../api";
-import { registerUndo, type AppThunk, type UndoAction } from "../../ui/undo";
+import type { AppThunk, UndoAction } from "../../undo";
 import { noticeShown } from "../ui/uiSlice";
 
 /**
@@ -19,5 +19,3 @@ export const reopenThread =
       dispatch(noticeShown({ severity: "error", message: toAppError(err).message }));
     }
   };
-
-registerUndo("reopenThread", reopenThread);

@@ -1,5 +1,5 @@
 import type { Entry, TermSpec } from "../../api";
-import { registerUndo, type AppThunk } from "../../ui/undo";
+import type { AppThunk, UndoHandler } from "../../undo";
 import { attachKey, openTerminal } from "../terminals/terminalsSlice";
 import { setEntryHidden } from "./agentsSlice";
 
@@ -31,11 +31,11 @@ const entryNamed = (key: string): AppThunk<void> => {
 };
 
 // Toast actions for this area: Undo of Hide, and Resume after Stop.
-registerUndo("unhide", ({ target }) => entryNamed(target));
-registerUndo("resumeAgent", ({ target }) => (dispatch, getState) => {
+export const undoUnhide: UndoHandler = ({ target }) => entryNamed(target);
+export const undoResumeAgent: UndoHandler = ({ target }) => (dispatch, getState) => {
   const entry = getState().agents.entries.find((candidate) => candidate.key === target);
   const action = entry === undefined ? null : attachAction(entry);
   if (action !== null) {
     dispatch(action);
   }
-});
+};

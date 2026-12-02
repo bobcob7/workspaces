@@ -31,7 +31,6 @@ import {
   setLoopPaused,
 } from "./loopsSlice";
 import styles from "./LoopsPane.module.css";
-import "./undo";
 
 const nextRun = (loop: Loop): string => {
   if (loop.paused || loop.nextRunAt === null) {

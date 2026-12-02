@@ -7,7 +7,7 @@ import { renderWithStore } from "../../test/render";
 import { LoopsList } from "./LoopsList";
 import { creatingStarted, fetchLoops, loopSelected } from "./loopsSlice";
 import { LoopsPane } from "./LoopsPane";
-import { undoHandler } from "../../ui/undo";
+import { undoHandler } from "../undoHandlers";
 
 const listing = (loops: Loop[]) => ({ loops, warnings: [], environmentStatus: null, loopsUnknown: false });
 const fetched = (loops: Loop[]) => ({ results: [{ environment: "local", listing: listing(loops), error: null }], at: 1 });

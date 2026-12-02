@@ -22,7 +22,6 @@ import { useEnvironmentBlock } from "./remote";
 import { ReviewCard } from "./ReviewCard";
 import { askAboutPr, dismissPr, fetchPlan, openStartDialog, restorePr, startReview, watchedOpened } from "./reviewsSlice";
 import styles from "./ReviewsPane.module.css";
-import "./undo";
 
 const commands = /(brew install gh|gh auth login)/;
 const commandsEverywhere = new RegExp(commands.source, "g");

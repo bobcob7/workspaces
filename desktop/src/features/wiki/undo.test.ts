@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { fakeApi, testStore } from "../../test/fixtures";
-import { undoHandler } from "../../ui/undo";
-import "./undo";
+import { undoHandler } from "../undoHandlers";
 import { syncGlobal } from "./wikiSlice";
 
 describe("wiki undo handlers", () => {

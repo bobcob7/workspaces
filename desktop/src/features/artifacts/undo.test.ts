@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../api";
 import { testStore } from "../../test/fixtures";
-import { undoHandler } from "../../ui/undo";
+import { undoHandler } from "../undoHandlers";
 import { lastNotice } from "../ui/uiSlice";
 import { reopenThread } from "./undo";
 

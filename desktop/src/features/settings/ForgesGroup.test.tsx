@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Api, HostView } from "../../api";
 import { fakeApi, hostView, reviewsView, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
-import { undoHandler } from "../../ui/undo";
+import { undoHandler } from "../undoHandlers";
 import { fetchReviews } from "../reviews/reviewsSlice";
 import { ForgesGroup, hostProblem, moved } from "./ForgesGroup";
 
