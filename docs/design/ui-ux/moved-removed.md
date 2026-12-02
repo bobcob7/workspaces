@@ -116,6 +116,10 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Repo: `Fetch all` on a phone | Top bar button | Top bar `⋯` | navigation.md (Reviews and Repos top bars) | T26 | done |
 | Repo URL click (copies the cache path, hint in `title`) | Upstream text button | Visible URL text; the cache path has a visible `Copy` and `⋯` › `Copy cache path` | A81 | T26 | done |
 | Artifact comments margin on compact/phone | Beside the content (squeezed) | Below the content behind a "Comments (n)" button | layout.md › Breakpoints (Compact) | T28 | done |
+| Agents: `Restore stopped agents`, `New shell…` on a phone | Second row of visible buttons | Top bar `⋯` (primary `New agent…` stays visible) | layout.md › Phone (one header row); navigation.md | T38 | done |
+| Agents: filter bar | Between the Needs input group and All agents | Above Needs input (a filter applies to the whole list) | disclosure.md | T38 | done |
+| Reviews list row: merge tags, checks, age | Right of the title (`trailing`, `meta`) | Second line of the row, after the title (the title never disappears in a narrow column) | typography-spacing.md › Lists | T38 | done |
+| Post review: `Ctrl Enter` hint on a phone or touch screen | Key caps inside the button | Hidden on a coarse pointer (kept on desktop) | accessibility.md | T38 | done |
 | New comment on a selection | Custom `role=dialog` | Popover (desktop), bottom sheet (phone) | A21y | T28 | done |
 | Image Fit / 100% | Two buttons | SegmentedControl | A66 | T28 | done |
 | Wiki top bar `Graph`, `Check` | Visible buttons | Top bar `⋯` | navigation.md › Action priority (Wiki top bar) | T29 | done |
