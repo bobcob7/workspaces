@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type JSX } from "react";
 import type { Mermaid } from "mermaid";
+import { Disclosure } from "../../ui/Disclosure";
 import styles from "./MermaidDiagram.module.css";
 
 /** Diagrams over this many characters are shown as code, not drawn (C11). */
@@ -32,6 +33,23 @@ export const naturalSize = (svg: string): { readonly width: number; readonly hei
   return { width: Number(match[1]), height: Number(match[2]) };
 };
 
+/** The Mermaid theme that matches the app's theme: dark when the document is dark, the default theme otherwise. */
+const mermaidThemeOf = (): "dark" | "default" => (document.documentElement.dataset.theme === "dark" ? "dark" : "default");
+
+/** The Mermaid theme, re-read whenever the app's theme changes (the root's data-theme attribute). */
+const useMermaidTheme = (): "dark" | "default" => {
+  const [theme, setTheme] = useState(mermaidThemeOf);
+  useEffect(() => {
+    const observer = new MutationObserver(() => setTheme(mermaidThemeOf()));
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => observer.disconnect();
+  }, []);
+  return theme;
+};
+
+/** The alt text and caption: the diagram's first line, such as "flowchart LR". */
+export const firstLineOf = (code: string): string => code.trim().split("\n")[0] ?? "";
+
 type DiagramState =
   | { readonly status: "drawing" }
   | { readonly status: "drawn"; readonly src: string; readonly size: ReturnType<typeof naturalSize> }
@@ -46,6 +64,8 @@ export const MermaidDiagram = ({ code }: MermaidDiagramProps): JSX.Element => {
   const id = `mermaid-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   const [state, setState] = useState<DiagramState>({ status: "drawing" });
   const tooLarge = code.length > maxMermaidSource;
+  const theme = useMermaidTheme();
+  const sourceId = `${id}-source`;
   useEffect(() => {
     if (tooLarge) {
       return;
@@ -54,7 +74,13 @@ export const MermaidDiagram = ({ code }: MermaidDiagramProps): JSX.Element => {
     const draw = async (): Promise<void> => {
       try {
         const mermaid = await loadMermaid();
-        mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "default", flowchart: { htmlLabels: false } });
+        mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: "strict",
+          theme,
+          themeVariables: { background: "transparent" },
+          flowchart: { htmlLabels: false },
+        });
         const { svg } = await mermaid.render(id, code);
         if (current) {
           setState({ status: "drawn", src: svgDataUri(svg), size: naturalSize(svg) });
@@ -69,7 +95,7 @@ export const MermaidDiagram = ({ code }: MermaidDiagramProps): JSX.Element => {
     return () => {
       current = false;
     };
-  }, [code, id, tooLarge]);
+  }, [code, id, theme, tooLarge]);
   if (tooLarge) {
     return <pre className={styles.source}>{code}</pre>;
   }
@@ -82,12 +108,19 @@ export const MermaidDiagram = ({ code }: MermaidDiagramProps): JSX.Element => {
     );
   }
   if (state.status === "drawing") {
-    return <p className={styles.drawing}>Drawing diagram...</p>;
+    return <p className={styles.drawing}>Drawing diagram…</p>;
   }
   const size = state.size === null ? undefined : { width: `${state.size.width}px`, height: `${state.size.height}px` };
+  const label = firstLineOf(code);
   return (
-    <div className={styles.frame}>
-      <img className={styles.diagram} alt="Diagram" src={state.src} style={size} />
-    </div>
+    <figure className={styles.figure}>
+      <div className={styles.frame}>
+        <img className={styles.diagram} alt={label === "" ? "Diagram" : `Diagram: ${label}`} src={state.src} style={size} />
+      </div>
+      <figcaption className={styles.caption}>{label}</figcaption>
+      <Disclosure id={sourceId} title="Show source">
+        <pre className={styles.source}>{code}</pre>
+      </Disclosure>
+    </figure>
   );
 };

@@ -114,14 +114,19 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Wiki top bar `Graph`, `Check` | Visible buttons | Top bar `⋯` | navigation.md › Action priority (Wiki top bar) | T29 | planned |
 | Wiki phone mode switcher | Custom switcher | MUI `Tabs` | A15 | T29 | planned |
 | Wiki search syntax help | Popover | Popover (desktop), bottom sheet (phone) | disclosure.md › Rules 8 | T29 | planned |
-| Wiki page `Move…`, `Delete…` | Visible buttons | Pane header `⋯` | navigation.md | T30 | planned |
-| Move wiki page | Dialog | Inline panel under the page header | A22a | T30 | planned |
-| Delete wiki page | Dialog | ConfirmDialog with a busy state | A21z | T30 | planned |
-| Wiki project | Dialog | Inline editor on the project chip | A22c | T30 | planned |
+| Wiki page `Move…`, `Delete…` | Visible buttons | Pane header `⋯` | navigation.md | T30 | done |
+| Move wiki page | Dialog | Inline panel under the page header | A22a | T30 | done |
+| Delete wiki page | Dialog | ConfirmDialog with a busy state | A21z | T30 | done |
+| Wiki project | Dialog | Inline editor on the project chip | A22c | T30 | done |
 | Discard unsaved wiki edits | `window.confirm` | ConfirmDialog "Discard changes?" (also on section and mode change) | A22d, A26 | T30 | planned |
-| Wiki editor preview (phone) | Side by side / toggle | Tabs Edit / Preview | layout.md | T30 | planned |
+| Wiki editor preview (phone) | Side by side / toggle | Tabs Edit / Preview | layout.md | T30 | done
 | Stats cost explanation | `title` "Estimated at API rates" | Status bar cost reads "$17.70 (est.)"; the note "Estimated at API rates." is visible under the Usage card | A81 | T31 | done |
 | Language and share percentages | Tooltips (`title` on the share bar) | The percentage is visible text beside the share bar | A81 | T31 | done |
+| Wiki project name suggestions | Autocomplete in the dialog | "Use {name}" choices in the inline editor | A22c | T30 | done |
+| Wiki edit conflict dialog | Reload or Overwrite, no way out | Blocking dialog with Keep editing (default focus), Reload, Overwrite | A22b, A27 | T30 | done |
+| Wiki save result | Silent: the view left edit mode | SaveStatus "Saved" on the Save line; Save shows loading | A39 | T30 | done |
+| Wiki open-disabled reason | `title` tooltip on Open | Visible DisabledReason line under the row | feedback.md › Disabled states | T30 | done |
+| Mermaid diagram text | `alt` "Diagram" | `alt` from the first line, caption, Show source disclosure | A97 | T30 | done |
 | Settings › Appearance | (new) | First settings group | color-and-theming.md | T3 | done |
 | Reviewer profile editor | Dialog | Pane view in Settings › Reviews | A21t | T32 | planned |
 | Delete / reset profile | Dialog | ConfirmDialog | A21u | T32 | planned |

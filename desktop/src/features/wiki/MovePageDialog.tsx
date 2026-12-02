@@ -1,19 +1,20 @@
-import { Alert, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, TextField } from "@mui/material";
+import { Checkbox, FormControlLabel, TextField } from "@mui/material";
 import { useState, type JSX } from "react";
 import type { WikiPage } from "../../api";
+import { InlinePanel } from "../../ui/InlinePanel";
 import { useAppDispatch } from "../../store";
 import { validPagePath } from "./slug";
 import { movePage } from "./wikiSlice";
-import styles from "./WikiDialog.module.css";
 
 const pathHelp = "Lower-case names separated by slashes, with no .md suffix.";
+const unchangedHelp = "Enter a different path to move the page.";
 
 export interface MovePageDialogProps {
   readonly page: WikiPage;
   readonly onClose: () => void;
 }
 
-/** Moves a page to a new path; links to the old path are rewritten unless the box is cleared. */
+/** Moves a page to a new path in an inline panel under the page header; links to the old path are rewritten unless the box is cleared. */
 export const MovePageDialog = ({ page, onClose }: MovePageDialogProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const [newPath, setNewPath] = useState(page.path);
@@ -22,8 +23,12 @@ export const MovePageDialog = ({ page, onClose }: MovePageDialogProps): JSX.Elem
   const [error, setError] = useState<string | null>(null);
   const valid = validPagePath(newPath);
   const unchanged = newPath === page.path;
+  const help = !valid ? pathHelp : unchanged ? unchangedHelp : undefined;
 
   const submit = async (): Promise<void> => {
+    if (!valid || unchanged) {
+      return;
+    }
     setMoving(true);
     setError(null);
     const result = await dispatch(movePage({ page, newPath, rewrite }));
@@ -36,30 +41,20 @@ export const MovePageDialog = ({ page, onClose }: MovePageDialogProps): JSX.Elem
   };
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>Move page</DialogTitle>
-      <DialogContent>
-        <TextField
-          label="New path"
-          value={newPath}
-          onChange={(event) => setNewPath(event.target.value)}
-          error={!valid}
-          helperText={valid ? undefined : pathHelp}
-          fullWidth
-          margin="dense"
-        />
-        <FormControlLabel
-          control={<Checkbox checked={rewrite} onChange={(event) => setRewrite(event.target.checked)} />}
-          label="Rewrite links to the old path"
-        />
-        {error !== null && <Alert severity="error">{error}</Alert>}
-      </DialogContent>
-      <DialogActions>
-        <Button className={styles.action} onClick={onClose}>Cancel</Button>
-        <Button className={styles.action} variant="contained" disabled={!valid || unchanged || moving} onClick={() => void submit()}>
-          Move
-        </Button>
-      </DialogActions>
-    </Dialog>
+    <InlinePanel open title="Move page" submitLabel="Move" busy={moving} error={error} onSubmit={submit} onCancel={onClose}>
+      <TextField
+        label="New path"
+        value={newPath}
+        onChange={(event) => setNewPath(event.target.value)}
+        error={help !== undefined}
+        helperText={help}
+        fullWidth
+        margin="dense"
+      />
+      <FormControlLabel
+        control={<Checkbox checked={rewrite} onChange={(event) => setRewrite(event.target.checked)} />}
+        label="Rewrite links to the old path"
+      />
+    </InlinePanel>
   );
 };

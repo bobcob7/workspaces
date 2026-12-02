@@ -1,11 +1,17 @@
-import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, TextField, useMediaQuery } from "@mui/material";
-import { useEffect, useRef, useState, type ChangeEvent, type JSX } from "react";
+import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Tab, Tabs, TextField, useMediaQuery } from "@mui/material";
+import { useEffect, useId, useRef, useState, type ChangeEvent, type JSX, type KeyboardEvent } from "react";
 import type { WikiOutgoingLink, WikiPage, WikiPutInput } from "../../api";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { DisabledReason } from "../../ui/DisabledReason";
+import { SaveStatus, useSaveStatus } from "../../ui/SaveStatus";
+import { SplitPane } from "../../ui/SplitPane";
+import { matchesMod } from "../../ui/shortcuts";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { maxTags, slugify, validPagePath, validTag } from "./slug";
 import { WikiMarkdown } from "./WikiMarkdown";
 import { openPage, savePage, wikiModeChosen } from "./wikiSlice";
 import styles from "./WikiEditor.module.css";
+import dialogStyles from "./WikiDialog.module.css";
 
 const previewDelayMs = 300;
 const phoneQuery = "(max-width: 720px)";
@@ -44,6 +50,7 @@ const parseTags = (text: string): readonly string[] =>
 const sameDraft = (a: Draft, b: Draft): boolean =>
   a.title === b.title && a.path === b.path && a.scope === b.scope && a.tags === b.tags && a.body === b.body;
 
+/** The reason Save is unavailable, or null when the draft can be saved. */
 const problemWith = (draft: Draft, isNew: boolean, scope: string): string | null => {
   const tags = parseTags(draft.tags);
   if (draft.title.trim() === "") {
@@ -78,19 +85,28 @@ const putInputOf = (draft: Draft, page: WikiPage | null, scope: string, baseEtag
 
 interface ConflictDialogProps {
   readonly open: boolean;
+  readonly onKeep: () => void;
   readonly onReload: () => void;
   readonly onOverwrite: () => void;
 }
 
-const ConflictDialog = ({ open, onReload, onOverwrite }: ConflictDialogProps): JSX.Element => (
-  <Dialog open={open} aria-labelledby="wiki-conflict-title">
+/** A blocking choice: Esc and the backdrop do not close it, and Keep editing is the safe default with focus. */
+const ConflictDialog = ({ open, onKeep, onReload, onOverwrite }: ConflictDialogProps): JSX.Element => (
+  <Dialog open={open} onClose={() => undefined} aria-labelledby="wiki-conflict-title" aria-describedby="wiki-conflict-body">
     <DialogTitle id="wiki-conflict-title">Changed since you opened it</DialogTitle>
     <DialogContent>
-      <p>Someone saved this page since you opened it. Reload to see their version, or overwrite it with yours.</p>
+      <p id="wiki-conflict-body">
+        Someone saved this page since you opened it. Reload to see their version and drop your draft, or overwrite it with yours.
+      </p>
     </DialogContent>
-    <DialogActions>
-      <Button onClick={onReload}>Reload</Button>
-      <Button color="error" variant="contained" onClick={onOverwrite}>
+    <DialogActions className={dialogStyles.conflictActions}>
+      <Button variant="contained" className={dialogStyles.action} autoFocus onClick={onKeep}>
+        Keep editing
+      </Button>
+      <Button variant="outlined" className={dialogStyles.action} onClick={onReload}>
+        Reload
+      </Button>
+      <Button color="error" variant="contained" className={dialogStyles.action} onClick={onOverwrite}>
         Overwrite
       </Button>
     </DialogActions>
@@ -104,6 +120,7 @@ export const WikiEditor = ({ page }: WikiEditorProps): JSX.Element => {
   const scope = useAppSelector((s) => s.wiki.scope ?? "");
   const savedLinks = useAppSelector((s) => (page === null ? undefined : s.wiki.links[page.id]));
   const phone = useMediaQuery(phoneQuery);
+  const reasonId = useId();
   const [draft, setDraft] = useState<Draft>(() => draftOf(page));
   /** The draft as last loaded or saved; scopes loading later must not make the draft look edited. */
   const baseline = useRef<Draft>(draft);
@@ -111,11 +128,13 @@ export const WikiEditor = ({ page }: WikiEditorProps): JSX.Element => {
   const [previewBody, setPreviewBody] = useState(draft.body);
   const [view, setView] = useState<EditorView>("edit");
   const [conflict, setConflict] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const saveStatus = useSaveStatus();
   const writableScopes = scopes.filter((item) => item.writable);
   const dirty = !sameDraft(draft, baseline.current);
   const problem = problemWith(draft, page === null, scope);
+  const saving = saveStatus.state === "saving";
 
   useEffect(() => {
     const timer = setTimeout(() => setPreviewBody(draft.body), previewDelayMs);
@@ -130,20 +149,24 @@ export const WikiEditor = ({ page }: WikiEditorProps): JSX.Element => {
     setDraft((current) => ({ ...current, [field]: event.target.value }));
   };
 
+  /** Saves the draft. A refused save is an error in the status line; a changed page opens the conflict dialog instead. */
   const save = async (baseEtag: string | null): Promise<void> => {
-    setSaving(true);
+    const snapshot = draft;
+    const input = putInputOf(snapshot, page, scope, baseEtag);
     setError(null);
-    const result = await dispatch(savePage(putInputOf(draft, page, scope, baseEtag)));
-    setSaving(false);
-    if (savePage.fulfilled.match(result)) {
-      baseline.current = draft;
-      return;
-    }
-    if (result.payload?.code === "wiki_conflict") {
-      setConflict(true);
-      return;
-    }
-    setError(result.payload?.message ?? "Could not save the page.");
+    await saveStatus.run(async () => {
+      const result = await dispatch(savePage(input));
+      if (savePage.fulfilled.match(result)) {
+        baseline.current = snapshot;
+        return;
+      }
+      if (result.payload?.code === "wiki_conflict") {
+        setConflict(true);
+      } else {
+        setError(result.payload?.message ?? "Could not save the page.");
+      }
+      throw new Error("The page was not saved.");
+    });
   };
 
   const reload = async (): Promise<void> => {
@@ -167,18 +190,35 @@ export const WikiEditor = ({ page }: WikiEditorProps): JSX.Element => {
     void save(null);
   };
 
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
+    if (event.key !== "Enter" || !matchesMod(event) || event.nativeEvent.isComposing) {
+      return;
+    }
+    event.preventDefault();
+    if (problem === null && !saving) {
+      void save(page?.etag ?? null);
+    }
+  };
+
   const leave = (): void => {
-    if (dirty && !window.confirm("Discard unsaved changes?")) {
+    if (dirty) {
+      setDiscarding(true);
       return;
     }
     dispatch(wikiModeChosen("read"));
   };
 
-  const showEdit = !phone || view === "edit";
-  const showPreview = !phone || view === "preview";
+  const fields = (
+    <TextField label="Body" multiline minRows={12} value={draft.body} onChange={changeField("body")} fullWidth />
+  );
+  const preview = (
+    <div className={styles.preview} role="region" aria-label="Preview">
+      <WikiMarkdown source={previewBody} outgoing={savedLinks?.outgoing ?? noLinks} />
+    </div>
+  );
 
   return (
-    <section className={styles.root} aria-label={page === null ? "New page" : `Edit ${page.title}`}>
+    <section className={styles.root} aria-label={page === null ? "New page" : `Edit ${page.title}`} onKeyDown={onKeyDown}>
       <div className={styles.fields}>
         <TextField label="Title" value={draft.title} onChange={(event) => changeTitle(event.target.value)} fullWidth />
         {page === null && (
@@ -195,35 +235,59 @@ export const WikiEditor = ({ page }: WikiEditorProps): JSX.Element => {
         )}
         <TextField label="Tags" helperText="Comma-separated" value={draft.tags} onChange={changeField("tags")} fullWidth />
       </div>
-      {phone && (
-        <div className={styles.tabs} role="group" aria-label="View">
-          <Button className={styles.tab} aria-pressed={view === "edit"} onClick={() => setView("edit")}>
-            Edit
-          </Button>
-          <Button className={styles.tab} aria-pressed={view === "preview"} onClick={() => setView("preview")}>
-            Preview
-          </Button>
+      {phone ? (
+        <>
+          <Tabs value={view} onChange={(_, next: EditorView) => setView(next)} aria-label="View" variant="fullWidth" className={styles.tabs}>
+            <Tab value="edit" label="Edit" />
+            <Tab value="preview" label="Preview" />
+          </Tabs>
+          {view === "edit" ? fields : preview}
+        </>
+      ) : (
+        <div className={styles.panes}>
+          <SplitPane
+            id="wikiEditorSplit"
+            orientation="vertical"
+            defaultSize="50%"
+            min="30%"
+            max="70%"
+            label="Resize preview"
+            primary={fields}
+            secondary={preview}
+          />
         </div>
       )}
-      <div className={styles.panes}>
-        {showEdit && <TextField label="Body" multiline minRows={12} value={draft.body} onChange={changeField("body")} fullWidth />}
-        {showPreview && (
-          <div className={styles.preview} role="region" aria-label="Preview">
-            <WikiMarkdown source={previewBody} outgoing={savedLinks?.outgoing ?? noLinks} />
-          </div>
-        )}
-      </div>
-      {dirty && problem !== null && <p className={styles.problem}>{problem}</p>}
       {error !== null && <Alert severity="error">{error}</Alert>}
+      {problem !== null && <DisabledReason id={reasonId}>{problem}</DisabledReason>}
       <div className={styles.actions}>
+        <SaveStatus state={conflict ? "idle" : saveStatus.state} onRetry={saveStatus.retry} />
         <Button variant="outlined" onClick={leave}>
           Cancel
         </Button>
-        <Button variant="contained" disabled={problem !== null || saving} onClick={() => void save(page?.etag ?? null)}>
+        <Button
+          variant="contained"
+          loading={saving}
+          disabled={problem !== null || saving}
+          aria-describedby={problem !== null ? reasonId : undefined}
+          onClick={() => void save(page?.etag ?? null)}
+        >
           Save
         </Button>
       </div>
-      <ConflictDialog open={conflict} onReload={() => void reload()} onOverwrite={overwrite} />
+      <ConflictDialog open={conflict} onKeep={() => setConflict(false)} onReload={() => void reload()} onOverwrite={overwrite} />
+      <ConfirmDialog
+        open={discarding}
+        title="Discard changes?"
+        confirmLabel="Discard"
+        cancelLabel="Keep editing"
+        tone="danger"
+        onClose={() => setDiscarding(false)}
+        onConfirm={() => {
+          dispatch(wikiModeChosen("read"));
+        }}
+      >
+        <p>{page === null ? "The new page will be lost." : `Your edits to ${page.title} since the last save will be lost.`}</p>
+      </ConfirmDialog>
     </section>
   );
 };

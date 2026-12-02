@@ -28,8 +28,8 @@ describe("DeletePageDialog", () => {
   it("names the page before anything is removed", () => {
     const api = fakeApi({ wikiRemove: vi.fn() });
     renderWithStore(<DeletePageDialog page={page} onClose={() => undefined} />, testStore({ api }));
-    expect(screen.getByRole("heading", { name: "Delete page?" })).toBeInTheDocument();
-    expect(screen.getByText(/Deploy runbook/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Delete page Deploy runbook?" })).toBeInTheDocument();
+    expect(screen.getByText(/will be removed/)).toBeInTheDocument();
     expect(api.wikiRemove).not.toHaveBeenCalled();
   });
 
@@ -39,7 +39,7 @@ describe("DeletePageDialog", () => {
     });
     const onClose = vi.fn();
     renderWithStore(<DeletePageDialog page={page} onClose={onClose} />, testStore({ api }));
-    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await userEvent.click(screen.getByRole("button", { name: "Delete page" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(api.wikiRemove).toHaveBeenCalledWith(page.id, page.etag, null);
   });
@@ -48,7 +48,7 @@ describe("DeletePageDialog", () => {
     const api = fakeApi({ wikiRemove: vi.fn(async () => Promise.reject({ code: "wiki_conflict", message: "global is offline", details: {} })) });
     const onClose = vi.fn();
     renderWithStore(<DeletePageDialog page={page} onClose={onClose} />, testStore({ api }));
-    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await userEvent.click(screen.getByRole("button", { name: "Delete page" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("global is offline");
     expect(onClose).not.toHaveBeenCalled();
   });
