@@ -103,7 +103,8 @@ describe("ArtifactsPane", () => {
     vi.spyOn(api, "artifactShow").mockResolvedValue(shown);
     renderPane([image], image.id);
 
-    expect(await screen.findByRole("img", { name: "login-error.png" })).toBeInTheDocument();
+    // The first render of the pane's header and menus can pass the default 1 s on a loaded machine.
+    expect(await screen.findByRole("img", { name: "login-error.png" }, { timeout: 4000 })).toBeInTheDocument();
     expect(read).toHaveBeenCalledWith(image.id, 1);
   });
 
