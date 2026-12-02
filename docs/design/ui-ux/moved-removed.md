@@ -114,9 +114,9 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Repo: `New agent…`, `New shell…`, `Fetch` on a phone | Visible buttons | Pane header `⋯` (primary `New agent…` stays visible) | navigation.md › Action priority per pane | T26 | done |
 | Repo: `Fetch all` on a phone | Top bar button | Top bar `⋯` | navigation.md (Reviews and Repos top bars) | T26 | done |
 | Repo URL click (copies the cache path, hint in `title`) | Upstream text button | Visible URL text; the cache path has a visible `Copy` and `⋯` › `Copy cache path` | A81 | T26 | done |
-| Artifact comments margin on compact/phone | Beside the content (squeezed) | Below the content behind a "Comments (n)" button | layout.md › Breakpoints (Compact) | T28 | planned |
-| New comment on a selection | Custom `role=dialog` | Popover (desktop), bottom sheet (phone) | A21y | T28 | planned |
-| Image Fit / 100% | Two buttons | SegmentedControl | A66 | T28 | planned |
+| Artifact comments margin on compact/phone | Beside the content (squeezed) | Below the content behind a "Comments (n)" button | layout.md › Breakpoints (Compact) | T28 | done |
+| New comment on a selection | Custom `role=dialog` | Popover (desktop), bottom sheet (phone) | A21y | T28 | done |
+| Image Fit / 100% | Two buttons | SegmentedControl | A66 | T28 | done |
 | Wiki top bar `Graph`, `Check` | Visible buttons | Top bar `⋯` | navigation.md › Action priority (Wiki top bar) | T29 | planned |
 | Wiki phone mode switcher | Custom switcher | MUI `Tabs` | A15 | T29 | planned |
 | Wiki search syntax help | Popover | Popover (desktop), bottom sheet (phone) | disclosure.md › Rules 8 | T29 | planned |

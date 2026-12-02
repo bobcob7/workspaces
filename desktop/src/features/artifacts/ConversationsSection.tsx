@@ -2,6 +2,7 @@ import type { JSX } from "react";
 import type { ArtifactConversation } from "../../api";
 import { age } from "../../format";
 import { useAppDispatch, useAppSelector } from "../../store";
+import { Disclosure } from "../../ui/Disclosure";
 import { agentFocused, agentViewChosen } from "../ui/uiSlice";
 import styles from "./ConversationsSection.module.css";
 
@@ -33,11 +34,9 @@ const Row = ({ row }: { readonly row: ArtifactConversation }): JSX.Element => {
   return (
     <li className={removed ? `${styles.row} ${styles.removed}` : styles.row}>
       {removed || entryKey === null ? (
-        <span className={styles.name} title={row.workspace}>
-          {name}
-        </span>
+        <span className={styles.name}>{name}</span>
       ) : (
-        <button type="button" className={styles.link} title={`Open ${row.workspace}'s conversation`} onClick={open}>
+        <button type="button" className={styles.link} onClick={open}>
           {name}
         </button>
       )}
@@ -64,13 +63,19 @@ export const ConversationsSection = ({ rows }: { readonly rows: readonly Artifac
     return null;
   }
   return (
-    <details className={styles.section} open={rows.length <= collapseAfter}>
-      <summary className={styles.summary}>Conversations ({rows.length})</summary>
-      <ul className={styles.rows}>
-        {rows.map((row) => (
-          <Row key={row.workspace} row={row} />
-        ))}
-      </ul>
-    </details>
+    <div className={styles.section}>
+      <Disclosure
+        id="artifact-conversations"
+        title="Conversations"
+        count={rows.length}
+        defaultOpen={rows.length <= collapseAfter}
+      >
+        <ul className={styles.rows}>
+          {rows.map((row) => (
+            <Row key={row.workspace} row={row} />
+          ))}
+        </ul>
+      </Disclosure>
+    </div>
   );
 };

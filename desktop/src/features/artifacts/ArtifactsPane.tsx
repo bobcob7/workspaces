@@ -1,14 +1,16 @@
-import { Button, MenuItem, TextField } from "@mui/material";
+import { Button, MenuItem, TextField, useMediaQuery } from "@mui/material";
 import { useEffect, useState, type JSX } from "react";
 import type { AppError, Artifact, ArtifactContent, NewAnchor, Thread } from "../../api";
 import { age } from "../../format";
 import { useAppDispatch, useAppSelector } from "../../store";
+import { WIDE_QUERY } from "../../styles/breakpoints";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { EmptyState } from "../../ui/EmptyState";
 import { ErrorState } from "../../ui/ErrorState";
 import { ArtifactsIcon } from "../../ui/icons";
 import { PaneHeader, type PaneAction } from "../../ui/PaneHeader";
 import { Spinner } from "../../ui/Spinner";
+import { SplitPane } from "../../ui/SplitPane";
 import { noticeShown, narrowBack } from "../ui/uiSlice";
 import { removeArtifact } from "./artifactsSlice";
 import { CommentComposer } from "./CommentComposer";
@@ -72,6 +74,8 @@ const ArtifactBody = ({
   draft,
   setDraft,
 }: ArtifactBodyProps): JSX.Element => {
+  const [showComments, setShowComments] = useState(false);
+  const wide = useMediaQuery(WIDE_QUERY);
   const source = decodeText(content.dataBase64);
   const dismiss = (): void => setDraft(null);
   const popover = draft !== null && (
@@ -110,21 +114,42 @@ const ArtifactBody = ({
   );
 
   if (artifact.kind === "markdown") {
+    const viewer = (
+      <MarkdownViewer
+        source={source}
+        highlights={onLatest ? threads : []}
+        threads={threads}
+        revision={shownRev}
+        onComment={onLatest ? (anchor, wholeBlock, anchorEl) => setDraft({ anchor, wholeBlock, anchorEl }) : null}
+        activeThread={activeThread}
+        onThreadClick={onActivate}
+      />
+    );
+    const margin = <aside className={styles.margin}>{threadList}</aside>;
     return (
       <>
         {notice}
-        <div className={styles.split}>
-          <MarkdownViewer
-            source={source}
-            highlights={onLatest ? threads : []}
-            threads={threads}
-            revision={shownRev}
-            onComment={onLatest ? (anchor, wholeBlock, anchorEl) => setDraft({ anchor, wholeBlock, anchorEl }) : null}
-            activeThread={activeThread}
-            onThreadClick={onActivate}
+        {wide ? (
+          <SplitPane
+            id="artifactMarginWidth"
+            orientation="vertical"
+            defaultSize={300}
+            min={240}
+            max="50%"
+            label="Resize comments"
+            primarySide="end"
+            primary={margin}
+            secondary={viewer}
           />
-          <aside className={styles.margin}>{threadList}</aside>
-        </div>
+        ) : (
+          <>
+            {viewer}
+            <Button size="small" aria-expanded={showComments} onClick={() => setShowComments((shown) => !shown)}>
+              {`Comments (${threads.length})`}
+            </Button>
+            {showComments && margin}
+          </>
+        )}
         {popover}
       </>
     );

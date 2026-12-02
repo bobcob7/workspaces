@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, type Artifact, type ArtifactContent, type ArtifactSummary, type CommentList } from "../../api";
 import { fakeApi, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
+import { WIDE_QUERY } from "../../styles/breakpoints";
 import { ArtifactsPane } from "./ArtifactsPane";
 import { artifactLinkOpened, artifactSelected, loadArtifacts } from "./artifactsSlice";
 
@@ -65,6 +66,20 @@ const renderPane = (items: readonly ArtifactSummary[], selected: string, overrid
   return store;
 };
 
+/** Only the wide breakpoint can match, so the comment margin sits beside the content when `wide` is true. */
+const stubBreakpoint = (wide: boolean): void => {
+  window.matchMedia = ((query: string) => ({
+    matches: wide && query === WIDE_QUERY,
+    media: query,
+    onchange: null,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia;
+};
+
 /** Picks a revision in the Revision menu of the pane header. */
 const pickRevision = async (rev: number): Promise<void> => {
   await userEvent.click(screen.getByRole("combobox", { name: "Revision" }));
@@ -83,11 +98,14 @@ const chooseDeleteFromMenu = async (): Promise<void> => {
 };
 
 beforeEach(() => {
+  localStorage.clear();
+  stubBreakpoint(true);
   vi.spyOn(api, "artifactComments").mockImplementation(async (id) => noComments(id));
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
+  Reflect.deleteProperty(window, "matchMedia");
 });
 
 describe("ArtifactsPane", () => {
@@ -224,7 +242,9 @@ describe("ArtifactsPane", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Comment on the whole artifact" }));
     await screen.findByRole("dialog", { name: "New comment" });
 
-    await pickRevision(1);
+    // The open comment popover is modal, so the rest of the page is hidden from the accessibility tree meanwhile.
+    await userEvent.click(screen.getByRole("combobox", { name: "Revision", hidden: true }));
+    await userEvent.click(await screen.findByRole("option", { name: /^r1\b/, hidden: true }));
 
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "New comment" })).toBeNull());
   });
@@ -273,6 +293,31 @@ describe("ArtifactsPane", () => {
 
     expect(await screen.findByText("Shared how?")).toBeInTheDocument();
     expect(document.querySelector('mark[data-thread="t1"]')).toHaveTextContent("cache is shared");
+  });
+
+  it("puts the comment margin beside the content on a wide screen, and keeps the splitter's size", async () => {
+    localStorage.setItem("ws.layout.artifactMarginWidth", "320");
+    const markdown = "text/markdown; charset=utf-8";
+    vi.spyOn(api, "artifactShow").mockResolvedValue(asArtifact(pitch, [revision(1, markdown), revision(2, markdown)]));
+    vi.spyOn(api, "artifactRead").mockResolvedValue(content({ rev: 2, contentType: markdown, dataBase64: btoa("# Pitch\n") }));
+    renderPane([pitch], pitch.id);
+
+    expect(await screen.findByRole("separator", { name: "Resize comments" })).toHaveAttribute("aria-valuenow", "320");
+  });
+
+  it("stacks the comment margin below the content behind a Comments button on a narrow screen", async () => {
+    stubBreakpoint(false);
+    const markdown = "text/markdown; charset=utf-8";
+    vi.spyOn(api, "artifactShow").mockResolvedValue(asArtifact(pitch, [revision(1, markdown), revision(2, markdown)]));
+    vi.spyOn(api, "artifactRead").mockResolvedValue(content({ rev: 2, contentType: markdown, dataBase64: btoa("# Pitch\n") }));
+    renderPane([pitch], pitch.id);
+
+    const toggle = await screen.findByRole("button", { name: "Comments (0)" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("separator", { name: "Resize comments" })).not.toBeInTheDocument();
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
   });
 
   it("offers the whole-artifact comment as the primary action in the pane header", async () => {
@@ -598,7 +643,7 @@ describe("ArtifactsPane", () => {
       expect(lastNotice(store.getState())).toBeNull();
     });
 
-    it("shows Posting... while the comment is sent, then confirms and activates the new thread", async () => {
+    it("shows Posting… while the comment is sent, then confirms and activates the new thread", async () => {
       vi.spyOn(api, "artifactShow").mockResolvedValue(asArtifact(image, [revision(1, "image/png")]));
       vi.spyOn(api, "artifactRead").mockResolvedValue(content({ rev: 1 }));
       let finish: () => void = () => undefined;
@@ -612,7 +657,7 @@ describe("ArtifactsPane", () => {
 
       await userEvent.click(screen.getByRole("button", { name: "Post" }));
 
-      expect(screen.getByRole("button", { name: "Posting..." })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Posting…" })).toBeDisabled();
       vi.spyOn(api, "artifactComments").mockResolvedValue({ artifactId: image.id, latest: 1, threads: [newThread] });
       finish();
       await waitFor(() => expect(lastNotice(store.getState())).toMatchObject({ severity: "success", message: "Comment posted" }));
