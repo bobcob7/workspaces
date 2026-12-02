@@ -110,6 +110,9 @@ const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.
   const saveConfig = (key: string, config: { readonly key: string; readonly values: readonly string[] }): void => {
     void saves.run(key, () => dispatch(setConfig(config)).then(unwrapSave));
   };
+  const resetConfig = (key: string, configKey: string): void => {
+    void saves.run(key, () => dispatch(unsetConfig(configKey)).then(unwrapSave));
+  };
   const error = (key: ReviewSettingKey): string | undefined => errors[key];
   const intervals = checkIntervals.includes(settings.checkIntervalMinutes)
     ? checkIntervals
@@ -195,7 +198,7 @@ const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.
             ))}
           </TextField>
           {timeout?.set === true && (
-            <Button size="small" onClick={() => void dispatch(unsetConfig("review.timeout"))}>
+            <Button size="small" onClick={() => resetConfig("timeout", "review.timeout")}>
               Reset
             </Button>
           )}

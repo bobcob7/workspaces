@@ -311,6 +311,37 @@ describe("Reviews config", () => {
     expect(api.configUnset).toHaveBeenCalledWith("review.timeout");
   });
 
+  it("shows Couldn't save on the wait timeout row when its Reset fails", async () => {
+    await open(
+      fakeApi({
+        configList: vi.fn(async (): Promise<ConfigListing> => ({
+          path: "/c/config.toml",
+          settings: [{ key: "review.timeout", type: "duration", value: "2h", default: "1h", set: true }],
+        })),
+        configUnset: vi.fn(async () => Promise.reject({ code: "config_value_invalid", message: "config is read-only" })),
+      }),
+    );
+    const row = within(screen.getByRole("group", { name: "Wait for a review" }));
+    await userEvent.click(row.getByRole("button", { name: "Reset" }));
+    expect(await row.findByText(/Couldn't save\./)).toBeInTheDocument();
+  });
+
+  it("shows the config.toml path as visible text in a row's help, not in a tooltip", async () => {
+    await open(
+      fakeApi({
+        configList: vi.fn(async (): Promise<ConfigListing> => ({
+          path: "/c/config.toml",
+          settings: [{ key: "review.timeout", type: "duration", value: "2h", default: "1h", set: true }],
+        })),
+      }),
+    );
+    // The path is in two rows (the wait timeout and clean-up); each row shows it as text, with no title tooltip.
+    for (const name of ["Wait for a review", "Clean up finished reviews"]) {
+      const path = within(screen.getByRole("group", { name })).getByText("/c/config.toml");
+      expect(path).not.toHaveAttribute("title");
+    }
+  });
+
   it("has no wait timeout Reset when config.toml leaves it at its default", async () => {
     await open();
     expect(within(screen.getByRole("group", { name: "Wait for a review" })).queryByRole("button", { name: "Reset" })).not.toBeInTheDocument();
