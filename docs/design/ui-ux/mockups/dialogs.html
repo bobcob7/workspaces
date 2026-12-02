@@ -136,9 +136,10 @@
   <section class="screen" id="dialogs-confirm-failed">
     <header class="screen__head">
       <h2>ConfirmDialog after a failure</h2>
-      <p class="screen__audit">Audit: A22 (input lost on failure), A22e, A21d</p>
+      <p class="screen__audit">Audit: A22 (input lost on failure), A22e, A21d, A29 (disclosure built five ways)</p>
       <ul class="screen__notes">
         <li>The dialog stays open. The error is an inline <code>Alert</code> above the buttons, in words: what failed, that nothing was deleted, and the raw message under Details.</li>
+        <li>A29 is resolved here: Details is the single Disclosure pattern (<code>.disclosure</code>, header row is the button, chevron on the left, <code>aria-expanded</code>), the same one every other disclosure in the app uses. No ▸/▾ glyph and no unstyled header button.</li>
         <li>Buttons are enabled again so the user can retry or cancel. The error is never only a toast.</li>
       </ul>
     </header>
@@ -186,7 +187,7 @@
   <section class="screen" id="dialogs-blocking">
     <header class="screen__head">
       <h2>Blocking dialog (one-time code)</h2>
-      <p class="screen__audit">Audit: A28 (the enrolment code is lost on Esc or backdrop), A22b (conflict dialog needs a safe way out), A21n</p>
+      <p class="screen__audit">Audit: A28 (the enrolment code is lost on Esc or backdrop), A22b (conflict dialog needs a safe way out), A27 (wiki conflict dialog has no way to keep editing), A21n</p>
       <ul class="screen__notes">
         <li>No close button, Esc and the scrim do nothing while the code is shown. Only <code>Done</code> closes it, and it is enabled after <code>Copy</code>.</li>
         <li>The code is shown once; the copy is confirmed in place ("Copied").</li>
