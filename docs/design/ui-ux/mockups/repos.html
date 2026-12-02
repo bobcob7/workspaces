@@ -340,6 +340,7 @@
       <ul class="screen__notes">
         <li>Add repo is an InlinePanel at the top of the list (was a modal). Field, preview line, the bare-copy note, the Watch switch (GitHub repos only), a determinate clone bar, Cancel and <code>Add repo</code>.</li>
         <li>While cloning the field is disabled and the button reads <code>Cloning…</code>. The first repo lives here: the empty list says <code>No cached repos yet.</code> and the pane teaches.</li>
+        <li>Variants: <code>Resolving…</code> while the spec is looked up; then <code>named in full</code>, <code>found in the cache</code>, <code>taken to be on &lt;host&gt; (defaults.host)</code> or <code>found on &lt;host&gt; via defaults.owners</code>, each followed by <code>already cached</code> or <code>not cached yet</code>. Shown here: <code>named in full · not cached yet</code>. A spec that matches several repos shows the candidates (repos-add-candidates).</li>
         <li>Success toasts: <code>Added owner/tools</code> and <code>owner/repo was already cached</code> (shown in repos-list).</li>
       </ul>
     </header>
@@ -439,6 +440,66 @@
             <h2>Couldn't read the repo cache</h2>
             <p>Install ws (make build in this repo) and put it on your PATH.</p>
             <div class="row-gap"><button type="button" class="btn btn--outlined">Retry</button></div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="repos"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 5b -->
+  <section class="screen" id="repos-add-candidates">
+    <header class="screen__head">
+      <h2>Repos: Add repo, several matches</h2>
+      <p class="screen__audit">Audit: A21g (Add repo as an inline panel; the resolve result shows in the panel), A36 (the hint says what to do)</p>
+      <ul class="screen__notes">
+        <li>The spec <code>tools</code> matches two repos, so the preview line becomes <code>Several repos match; pick one:</code> with one chip per candidate (<code>owner/tools</code>, <code>team/tools</code>). Picking a chip fills the field with that repo and the preview runs again.</li>
+        <li>This is a blocking state, as an invalid spec is: <code>Add repo</code> stays disabled until a candidate is picked. The hint is neutral text, not an error, because the user can act on it directly.</li>
+        <li>Shown in the add panel on both widths. The list and the pane behind it are the same as repos-add (no cached repo yet).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Repos</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn desk-only" aria-disabled="true">Fetch all</button>
+          <button type="button" class="btn btn--primary" disabled>Add repo…</button>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="repos"></nav>
+        <aside class="list" aria-label="Repos">
+          <div class="list__header">
+            <section class="inline-panel" aria-labelledby="add-repo-cand-title">
+              <h3 class="inline-panel__title" id="add-repo-cand-title">Add a repo to the cache</h3>
+              <label class="field">
+                <span class="field__label">Repo spec or URL</span>
+                <input class="input mono" value="tools" aria-describedby="add-repo-cand-help">
+              </label>
+              <div class="field__help" id="add-repo-cand-help">
+                Several repos match; pick one:
+                <div class="row-gap">
+                  <button type="button" class="chip" aria-pressed="false">owner/tools</button>
+                  <button type="button" class="chip" aria-pressed="false">team/tools</button>
+                </div>
+              </div>
+              <div class="inline-panel__actions">
+                <button type="button" class="btn">Cancel</button>
+                <button type="button" class="btn btn--primary" disabled>Add repo</button>
+              </div>
+            </section>
+          </div>
+          <div class="list__body">
+            <div class="empty"><p>No cached repos yet.</p></div>
+            <p class="disabled-reason" style="padding: var(--space-3)"><span class="icon" data-icon="info"></span>Fetch all needs a cached repo.</p>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="300" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
+        <main class="main">
+          <div class="empty">
+            <p>Repos you use in workspaces are cached here so new workspaces start fast. Add one to get started.</p>
           </div>
         </main>
         <footer class="statusbar" data-kit="statusbar"></footer>
