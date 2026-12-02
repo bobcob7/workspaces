@@ -204,7 +204,15 @@ export const WikiSearch = (): JSX.Element => {
     <section className={styles.root} aria-label="Search">
       <form className={styles.form} onSubmit={submit}>
         {/* A plain search input, not SearchField: this search runs on submit, and SearchField debounces and drops keys typed fast. */}
-        <TextField type="search" size="small" fullWidth label="Search the wiki" value={query} onChange={(event) => setQuery(event.target.value)} />
+        <TextField
+          type="search"
+          size="small"
+          fullWidth
+          label="Search the wiki"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          slotProps={{ htmlInput: { "aria-describedby": search.error !== null ? "wiki-search-error" : undefined } }}
+        />
         <Button type="submit" variant="contained" size="small" className={styles.action}>
           Search
         </Button>

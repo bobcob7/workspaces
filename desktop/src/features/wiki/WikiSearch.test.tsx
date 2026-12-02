@@ -124,8 +124,12 @@ describe("WikiSearch", () => {
       wikiSearch: vi.fn(async () => Promise.reject({ code: "wiki_invalid", message: "unbalanced (", details: { column: 7 } })),
     });
     renderWithStore(<WikiSearch />, testStore({ api }));
-    await userEvent.type(screen.getByRole("searchbox", { name: "Search the wiki" }), "(a{Enter}");
+    const input = screen.getByRole("searchbox", { name: "Search the wiki" });
+    expect(input).not.toHaveAttribute("aria-describedby");
+    await userEvent.type(input, "(a{Enter}");
     expect(await screen.findByRole("alert")).toHaveTextContent("unbalanced ( (column 7)");
+    expect(input).toHaveAttribute("aria-describedby", "wiki-search-error");
+    expect(document.getElementById("wiki-search-error")).toHaveTextContent("unbalanced ( (column 7)");
   });
 
   it("lists every filter of the query syntax in its help", async () => {
