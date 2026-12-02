@@ -2928,7 +2928,7 @@ $ cd desktop/src-tauri && cargo clippy --all-targets -- -D warnings
 
 **Depends on:** T19. **Parallel with:** T20, T21.
 **Design:** the [Screens](README.md#screens) table and rules, and
-The old `#agents-tree` and `#transcript` screens are now `agents.html#agents-list` and `conversation.html#conversation-view` in [docs/design/ui-ux/mockups/](../ui-ux/mockups/); the PNGs were removed in PR 2 of the UI/UX overhaul.
+The old `#agents-tree` and `#transcript` screens are now `agents.html#agents-list` and `conversation.html#conversation-view` in [docs/ui/mockups/](../../ui/mockups/); the PNGs were removed in PR 2 of the UI/UX overhaul.
 
 **Read:** `desktop/src-tauri/src/model.rs` (`WsSession`,
 `workspace_entry`), `desktop/src-tauri/src/transcript.rs` (public fns),
@@ -3021,7 +3021,7 @@ $ cd desktop/src-tauri && cargo test -j 2 --no-default-features --features onlin
 ## T25. Desktop: Settings › Models, with the Runner service line
 
 **Depends on:** T23, T24. **Parallel with:** T22.
-**Design:** The old `#settings-models` screens are now `settings-2.html#settings-models` in [docs/design/ui-ux/mockups/](../ui-ux/mockups/); the PNGs were removed in PR 2 of the UI/UX overhaul;
+**Design:** The old `#settings-models` screens are now `settings-2.html#settings-models` in [docs/ui/mockups/](../../ui/mockups/); the PNGs were removed in PR 2 of the UI/UX overhaul;
 [0068](../../adrs/0068-ws-daemon.md) (The desktop app hosts the daemon:
 Status).
 
@@ -3111,8 +3111,8 @@ $ cd desktop/src-tauri && cargo test -j 2 --no-default-features --features onlin
 
 **Depends on:** T20, T21, T25. **Parallel with:** T27.
 **ADR:** [0070](../../adrs/0070-runner-agents-for-people-and-loops.md)
-(The desktop app). **Design:** [loops.html#loops-form](../ui-ux/mockups/loops.html#loops-form) (the old `#loop-form`)
-and [mockup](../ui-ux/mockups/loops.html#loops-form).
+(The desktop app). **Design:** [loops.html#loops-form](../../ui/mockups/loops.html#loops-form) (the old `#loop-form`)
+and [mockup](../../ui/mockups/loops.html#loops-form).
 
 **Read:** `desktop/src/features/loops/{LoopForm.tsx,formValues.ts,Card.tsx}`
 (the Agent section and card), `desktop/src/features/create/NewAgentDialog.tsx`

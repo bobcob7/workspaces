@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Mockups · Wiki</title>
-  <link rel="stylesheet" href="../../../ui/tokens.css">
+  <link rel="stylesheet" href="../tokens.css">
   <link rel="stylesheet" href="kit.css">
   <script src="kit.js"></script>
 </head>
@@ -33,16 +33,16 @@
     <p>Pages in four scopes (repo, project, local, global): the tree and workspace picker, the page view with its backlinks
       and conversations, the editor with its conflict, discard and save states, the new-page form, the move, delete and
       project dialogs, search with its syntax help, the graph, the check, and the wiki's loading, error and banner states.
-      Rules: <a href="../../../ui/navigation.md">navigation</a>, <a href="../../../ui/disclosure.md">disclosure</a>,
-      <a href="../../../ui/feedback.md">feedback</a>, <a href="../../../ui/components.md">components</a>,
-      <a href="../../../ui/terminology.md">terminology</a>.</p>
+      Rules: <a href="../navigation.md">navigation</a>, <a href="../disclosure.md">disclosure</a>,
+      <a href="../feedback.md">feedback</a>, <a href="../components.md">components</a>,
+      <a href="../terminology.md">terminology</a>.</p>
   </div>
 
   <!-- ================================================================ 1 -->
   <section class="screen" id="wiki-tree">
     <header class="screen__head">
       <h2>Wiki: workspace picker, scope chips and tree</h2>
-      <p class="screen__audit">Audit: A76 (top bar), A91 (scope shape and label, not colour alone), A90 (pills are not tap targets), <a href="../../../ui/audit-notes/artifacts-wiki-loops.md#wiki">audit D §1.1 Wiki</a></p>
+      <p class="screen__audit">Audit: A76 (top bar), A91 (scope shape and label, not colour alone), A90 (pills are not tap targets), <a href="../audit-notes/artifacts-wiki-loops.md#wiki">audit D §1.1 Wiki</a></p>
       <ul class="screen__notes">
         <li>Top bar: <code>New page…</code> is the one primary; <code>Search</code> is outlined (desktop); <code>Sync</code> only when the global scope is chosen (see wiki-states). <code>Graph</code> and <code>Check</code> move to More actions on both widths (navigation.md, Wiki (top bar)).</li>
         <li>Scope chips show the kind as a shape-and-word icon and label (Repo, Project, Local, Global). The text glyphs of WikiList.tsx:16-21 are replaced by kit icons. Stale and unreachable scopes carry a tag, not colour alone.</li>
@@ -630,7 +630,7 @@ Clone the repo, then run the setup target and open the app.</textarea></label>
   <section class="screen" id="wiki-search">
     <header class="screen__head">
       <h2>Wiki: search and syntax help</h2>
-      <p class="screen__audit">Audit: A66 (scope chips are a filter group, not tabs), A90 (chips keep the 24 px visible size with a padded hit area), <a href="../../../ui/components.md#formfield-and-searchfield">components: FormField and SearchField</a></p>
+      <p class="screen__audit">Audit: A66 (scope chips are a filter group, not tabs), A90 (chips keep the 24 px visible size with a padded hit area), <a href="../components.md#formfield-and-searchfield">components: FormField and SearchField</a></p>
       <ul class="screen__notes">
         <li>Search view: the query field, <code>Search</code>, <code>Syntax</code>, the scope chips, the sort select and the results with their snippets. A non-empty results list shows its count.</li>
         <li>Syntax help is a popover on desktop (14 rows as a table); on phone it is a bottom sheet with the same table (disclosure.md: a popover over ~8 rows becomes a sheet on phone).</li>
@@ -843,7 +843,7 @@ Clone the repo, then run the setup target and open the app.</textarea></label>
   <section class="screen" id="wiki-check">
     <header class="screen__head">
       <h2>Wiki: check results</h2>
-      <p class="screen__audit">Audit: <a href="../../../ui/audit-notes/artifacts-wiki-loops.md#wiki">audit D §1.1 Wiki (WikiCheck)</a>, feedback.md (a result list says what is wrong and where)</p>
+      <p class="screen__audit">Audit: <a href="../audit-notes/artifacts-wiki-loops.md#wiki">audit D §1.1 Wiki (WikiCheck)</a>, feedback.md (a result list says what is wrong and where)</p>
       <ul class="screen__notes">
         <li>Two sections: Broken links (each with the page, the line and the reason) and Orphans (pages nothing links to). Each row's page title opens the page.</li>
         <li>Empty results say so in words: "No broken links." and "No orphan pages.".</li>
@@ -893,7 +893,7 @@ Clone the repo, then run the setup target and open the app.</textarea></label>
   <section class="screen" id="wiki-states">
     <header class="screen__head">
       <h2>Wiki: global unreachable, write warning, page error, sync toasts</h2>
-      <p class="screen__audit">Audit: A43 (write warnings are stored and never shown, wikiSlice.ts:343, :526), A39 (sync success and failure are said), <a href="../../../ui/feedback.md">feedback.md</a> (banners, error states, empty states, skeleton)</p>
+      <p class="screen__audit">Audit: A43 (write warnings are stored and never shown, wikiSlice.ts:343, :526), A39 (sync success and failure are said), <a href="../feedback.md">feedback.md</a> (banners, error states, empty states, skeleton)</p>
       <ul class="screen__notes">
         <li>Global scope unreachable: a danger banner at the top of the section, and the cached tree stays usable with the scope's stale tag. The banner says when the cache was taken.</li>
         <li>Write warning: a warning banner after a save, so warnings are shown (A43).</li>

@@ -37,12 +37,13 @@ the app can do?
 
 ## Decision
 
-We will adopt a design system made of four parts:
+We will adopt a design system made of five parts:
 
 1. **Tokens.** CSS custom properties in one file, canonical at `docs/ui/tokens.css`. PR 3 adds a byte-identical copy at `desktop/src/styles/tokens.css` and a Vitest test that enforces it; until then no copy exists. Semantic names only (`--color-surface`, `--color-text-muted`, `--status-working`, `--space-3`, `--radius-md`, `--z-modal`, `--duration-base`); the existing `--status-*` names stay; the old names become aliases until removed. Values per theme are in [tokens](../ui/tokens.md).
 2. **Themes and schemes.** `data-theme` (`light` / `dark`, resolved from the `ws.theme` preference `system` / `light` / `dark`) and `data-scheme` (`default` / `contrast` / `graphite`, from `ws.scheme`) on `<html>`. PR 3 adds `public/theme-init.js`, which sets them before first paint, and the `ws.theme` and `ws.scheme` preferences; none exist yet. A theme or scheme only overrides tokens. PR 3 builds the MUI theme at runtime from the computed token values. Every text pair passes 4.5:1 (7:1 in the contrast scheme); `docs/ui/contrast.mjs` measures and enforces it today, and fails on a missing block or an unknown selector.
 3. **Primitives.** PR 3 adds shared components in `desktop/src/ui/` (IconButton, OverflowMenu, ToastHost, Disclosure, Drawer, ConfirmDialog, SplitPane, EmptyState, Spinner, ErrorState, Banner, Tag, ChipButton, SegmentedControl, SearchField, StatusDot, PaneHeader, List, Tree, DataTable, Card, and helpers) on top of MUI, which stays; `desktop/src/ui/` does not exist yet. Inline SVG icons in one module; no icon package.
 4. **Guidelines.** `docs/ui/` (principles, layout, navigation, disclosure, feedback, motion, colour, typography, iconography, accessibility, terminology, components, checklist). Modal dialogs only for destructive confirmations and blocking flows; one toast system; resizable, persisted panels following the WAI-ARIA window splitter pattern; breakpoints 720px and 1100px.
+5. **Living mockups.** HTML mockups in `docs/ui/mockups/` (arriving with PR 2) show every screen and state in both themes at desktop and phone widths, with rendered screenshots. They are documentation of the UI as it is, not a one-off design: a PR that changes the UI updates the matching mockup screen and its screenshots in the same PR ([how](../ui/mockups.md)).
 
 ### Why this option
 
@@ -114,6 +115,7 @@ Write rules only, and let each screen apply them.
 
 - Easier: themes and schemes, consistent screens, phone use, adding a screen (compose primitives), agents implementing UI (exact rules).
 - Harder: every UI PR goes through the [checklist](../ui/checklist.md); a new visual need starts with a token or a primitive, not a local style.
+- Mockups are living documentation: HTML mockups in [`docs/ui/mockups/`](../ui/mockups/index.html), kept in step with the UI. Every UI PR carries the matching mockup and screenshot updates ([how](../ui/mockups.md)), so the mockups cost review effort in each such PR. In return, the design is never a stale one-off, and nothing in CI compares them with the app.
 - Tooling: CI (`.github/workflows/ci.yml`) runs no desktop or Node tests today, and this ADR does not change that. PR 3 adds one Vitest test in `desktop/` that (a) keeps `desktop/src/styles/tokens.css` byte-identical to `docs/ui/tokens.css` and (b) runs the contrast check, so `npm test` in `desktop/` guards both. CI does not run it: contributors and the PR [checklist](../ui/checklist.md) must run it. Until PR 3, `node docs/ui/contrast.mjs` and `node docs/ui/contrast.mjs --self-test` are run by hand.
 - How we'll know: from PR 3, `npm test` in `desktop/` fails when the two token files differ or a pair is low-contrast; `node docs/ui/contrast.mjs` fails on any low-contrast pair today; review rejects hex, z-index and duration literals in CSS Modules; the `title=` count goes to 0.
 - Still unverified: WebKitGTK support for `color-mix()` and `:focus-visible` in the oldest Linux webview we ship to; MUI 9 `Button` `loading` behaviour in our version; that browsers leave Mod+1–8 to the web app. PR 2 (mockups) and PR 3 (implementation) check these.

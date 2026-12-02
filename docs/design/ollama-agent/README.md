@@ -37,7 +37,7 @@ tools, budgets, context), [0066](../../adrs/0066-runner-security-boundaries.md)
 that keep alignment). The long-term direction, independence from any one
 model or provider, is the [roadmap](../../roadmap.md). The full contract (flags, JSON, files,
 config, errors) is [reference.md](reference.md). The implementation plan
-is [tasks.md](tasks.md). Screens were in mockups.html and are now in [docs/design/ui-ux/mockups/](../ui-ux/mockups/).
+is [tasks.md](tasks.md). Screens were in mockups.html and are now in [docs/ui/mockups/](../../ui/mockups/).
 
 - [Review comments and where they're answered](#review-comments-and-where-theyre-answered)
 - [Second review: decisions](#second-review-decisions)
@@ -915,20 +915,20 @@ scenario table. In short:
 
 ## Screens
 
-Fake data only. The renders were removed in PR 2 of the UI/UX overhaul; the UI screens are in [docs/design/ui-ux/mockups/](../ui-ux/mockups/). The terminal screens were not UI mockups and have no replacement yet.
+Fake data only. The renders were removed in PR 2 of the UI/UX overhaul; the UI screens are in [docs/ui/mockups/](../../ui/mockups/). The terminal screens were not UI mockups and have no replacement yet.
 
 | Screen | File |
 | ------ | ---- |
-| `ws machine spawn --runner ws` | (mockup removed in PR 2 of the UI/UX overhaul; see docs/design/ui-ux/mockups/) |
-| `ws machine children` and `wait` with mixed runners, a model on every child | (mockup removed in PR 2 of the UI/UX overhaul; see docs/design/ui-ux/mockups/) |
-| Error states: endpoint down, model without tools, runner gave up | (mockup removed in PR 2 of the UI/UX overhaul; see docs/design/ui-ux/mockups/) |
-| `ws list` with a model column (the table layout is illustrative; only `--json` is a contract) | (mockup removed in PR 2 of the UI/UX overhaul; see docs/design/ui-ux/mockups/) |
-| `ws daemon status`, the app-hosted daemon, auto-start on spawn, `stop --keep-runners` | (mockup removed in PR 2 of the UI/UX overhaul; see docs/design/ui-ux/mockups/) |
-| Desktop Agents tree: every agent labelled with its model; Stop on a running `ws` agent | [mockup](../ui-ux/mockups/agents.html#agents-list) |
-| Desktop transcript of a `ws` child | [mockup](../ui-ux/mockups/conversation.html#conversation-view) |
-| Settings › Models (Runner service, endpoints and the models one serves, models with Remove and the default model, role routing and MCP servers) | [mockup](../ui-ux/mockups/settings-2.html#settings-models) |
-| Settings › Models, endpoint unreachable / model lacks tools | [mockup](../ui-ux/mockups/settings-2.html#settings-models) |
-| Loops › Edit loop: the Agent section with runner, model and endpoint pickers | [mockup](../ui-ux/mockups/loops.html#loops-form) |
+| `ws machine spawn --runner ws` | (mockup removed in PR 2 of the UI/UX overhaul; see docs/ui/mockups/) |
+| `ws machine children` and `wait` with mixed runners, a model on every child | (mockup removed in PR 2 of the UI/UX overhaul; see docs/ui/mockups/) |
+| Error states: endpoint down, model without tools, runner gave up | (mockup removed in PR 2 of the UI/UX overhaul; see docs/ui/mockups/) |
+| `ws list` with a model column (the table layout is illustrative; only `--json` is a contract) | (mockup removed in PR 2 of the UI/UX overhaul; see docs/ui/mockups/) |
+| `ws daemon status`, the app-hosted daemon, auto-start on spawn, `stop --keep-runners` | (mockup removed in PR 2 of the UI/UX overhaul; see docs/ui/mockups/) |
+| Desktop Agents tree: every agent labelled with its model; Stop on a running `ws` agent | [mockup](../../ui/mockups/agents.html#agents-list) |
+| Desktop transcript of a `ws` child | [mockup](../../ui/mockups/conversation.html#conversation-view) |
+| Settings › Models (Runner service, endpoints and the models one serves, models with Remove and the default model, role routing and MCP servers) | [mockup](../../ui/mockups/settings-2.html#settings-models) |
+| Settings › Models, endpoint unreachable / model lacks tools | [mockup](../../ui/mockups/settings-2.html#settings-models) |
+| Loops › Edit loop: the Agent section with runner, model and endpoint pickers | [mockup](../../ui/mockups/loops.html#loops-form) |
 
 Desktop rules: **no runner chip, badge or colour**. Every agent row,
 Claude or not, shows its model as quiet secondary text (muted colour,

@@ -1,5 +1,5 @@
 /*
- * Mockup kit runtime (docs/design/ui-ux/mockups). No dependencies.
+ * Mockup kit runtime (docs/ui/mockups). No dependencies.
  *
  * Load it in <head>, after the stylesheets, without defer:
  *   <script src="kit.js"></script>

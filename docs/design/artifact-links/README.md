@@ -173,20 +173,20 @@ None needed. Existing artifacts get `created`, `revised`, `commented` and `resol
 
 ## Mockups
 
-The mockups were removed in PR 2 of the UI/UX overhaul; the screens now live in [docs/design/ui-ux/mockups/](../ui-ux/mockups/).
+The mockups were removed in PR 2 of the UI/UX overhaul; the screens now live in [docs/ui/mockups/](../../ui/mockups/).
 
 The artifact page with its Conversations section:
 
-Mockup: [Artifact page with the Conversations section](../ui-ux/mockups/artifacts.html#artifacts-conversations)
+Mockup: [Artifact page with the Conversations section](../../ui/mockups/artifacts.html#artifacts-conversations)
 
 The conversation view with the strip, linked references, a reference in
 code (not linked) and the collapsed hint row:
 
-Mockup: [Conversation view with the strip](../ui-ux/mockups/conversation.html#conversation-view)
+Mockup: [Conversation view with the strip](../../ui/mockups/conversation.html#conversation-view)
 
 At phone width the strip wraps to "+n more":
 
-Mockup: [Conversation strip on a phone](../ui-ux/mockups/conversation.html#conversation-view)
+Mockup: [Conversation strip on a phone](../../ui/mockups/conversation.html#conversation-view)
 
 ## Answered questions
 

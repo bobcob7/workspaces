@@ -8,7 +8,7 @@ orchestrator merges it into `feat/ui-ux-update`. Environment facts:
 
 ## Top rules (every task)
 
-1. **Read first, in this order:** [constraints.md](constraints.md); [docs/ui/README.md](../../ui/README.md); [components.md](../../ui/components.md); [tokens.md](../../ui/tokens.md); then only the guideline sections your task names; then the mockup screens your task names, opened as files (`docs/design/ui-ux/mockups/<page>.html#<id>`; the CSS for every mockup primitive is in [mockups/kit.css](mockups/kit.css) under the same class name, e.g. `.toast`, `.drawer`, `.splitter`, and uses only tokens: port those rules). If a page your task names is not in the branch yet, use its screen spec in [tasks-mockups.md](tasks-mockups.md) (same id).
+1. **Read first, in this order:** [constraints.md](constraints.md); [docs/ui/README.md](../../ui/README.md); [components.md](../../ui/components.md); [tokens.md](../../ui/tokens.md); then only the guideline sections your task names; then the mockup screens your task names, opened as files (`docs/ui/mockups/<page>.html#<id>`; the CSS for every mockup primitive is in [mockups/kit.css](../../ui/mockups/kit.css) under the same class name, e.g. `.toast`, `.drawer`, `.splitter`, and uses only tokens: port those rules). If a page your task names is not in the branch yet, use its screen spec in [tasks-mockups.md](tasks-mockups.md) (same id).
 2. **Keep every feature.** Every action, field, fact and state of the files you touch stays reachable on desktop and phone. Anything you move (to `⋯`, a drawer, a disclosure, the More sheet) or remove gets a row in [moved-removed.md](moved-removed.md) in your commit (set its Status to `done` if the row exists). Removing a feature is not allowed; removing a duplicate or a decoration (spinner, glyph) is, with a row.
 3. **Tokens only.** In `.module.css` and `style=`: no hex, `rgb()`/`rgba()`, `hsl()`, z-index number, duration in ms, or px value that a token covers (font sizes, line heights, spacing 2/4/6/8/12/16/20/24/32/40/48, radii 2/4/6/8/12/999, control and row heights, icon sizes). Allowed px: 1px borders, 0, and values with no token (state why in a comment). Use `var(--token)` with no fallback. Old alias names (`--bg`, `--panel`, `--panel-raised`, `--border`, `--text`, `--text-muted`, `--accent`, `--selected`, `--danger`) are replaced by their `--color-*` names in every file you touch.
 4. **Primitives, not hand-rolled.** Use `desktop/src/ui/*` (from T3–T12) for buttons with icons, menus, chips, tags, disclosures, drawers, confirms, empty/error/loading states, lists. MUI `Button`, `TextField`, `Tabs`, `Switch`, `Checkbox`, `Select`/`TextField select`, `Alert` (inline form/section messages only) stay MUI, themed. No `title=` attribute (except `<abbr>`/`<iframe>`): use `IconButton` (label → aria-label + Tooltip) or visible text.
@@ -21,6 +21,7 @@ orchestrator merges it into `feat/ui-ux-update`. Environment facts:
 11. **Never wait on a permission prompt.** If a command is refused, pick another way or list it under `## Not run here` in your report; record `PASS` if everything that could run passed.
 12. **Don't change** Rust, Go, `package.json`/`package-lock.json`, or files another task owns (each task lists its files; "owns" means only that task edits them in its group). If you must touch an unlisted file, keep the change minimal and say why in the report.
 13. Report: files changed, tests added/updated (with the mutation results), the moved-removed rows you added, checks run with counts and times, `## Not run here`, and anything that differs from this spec.
+14. **Living mockups.** The mockups in [`docs/ui/mockups/`](../../ui/mockups/index.html) are living documentation of the UI, not part of this design. A task that changes the UI updates the matching mockup screen (and its `index.html` entry) in the same commit and regenerates its screenshots (see [docs/ui/mockups.md](../../ui/mockups.md) and [checklist.md](../../ui/checklist.md)). Screenshots of the implementation (T36) go to `docs/ui/screenshots/`, not into `docs/design/`.
 
 ## Order and parallel groups
 
@@ -677,11 +678,20 @@ moved-removed.md. Verify for every screen task:
 - **Regenerate** the `desktop/docs/*.png` files that `desktop/README.md` links (`grep -o 'docs/[a-z0-9-]*\.png' desktop/README.md | sort -u` gives the list; keep the same names and sizes they have today: phone ones at 390 wide, others at 1440×900 unless the file is clearly a crop), in dark theme.
 - **Report**: the shot list, the check results, layout findings as fix tasks (file, selector, what's wrong, which mockup id it breaks).
 
+
+## T37. Living mockups path
+
+- **Depends on**: T35 · **Group**: I · **Size**: small
+- **Why**: the repo owner asked that the mockups be living documentation, updated with features, so they do not belong under `docs/design/`. PR 2 moved them out of the `mockups/` folder under `docs/design/ui-ux/` to `docs/ui/mockups/` (`index.html`, `kit.css`, `kit.js`, the per-area pages, `shoot.mjs`, `README.md` gallery, `img/`), and PR 1 added the rules: any PR that changes the UI updates the matching mockup screen and its screenshots in the same PR. `docs/design/ui-ux/` keeps only the overhaul plan (`README.md`, `tasks-mockups.md`, `tasks-impl.md`, `constraints.md`, `moved-removed.md`).
+- **Do**: merge `origin/docs/ui-mockups` into this branch; repoint every reference to the old location (including `mockups/…` links relative to `docs/design/ui-ux/`) in `tasks-impl.md`, `moved-removed.md`, and the "Ported from" comments in `desktop/src/ui/{SplitPane,blocks,chips,ToastHost}.module.css`; add top rule 14.
+- **Acceptance**: `git grep -n 'ui-ux/mocku[p]s'` prints nothing; every relative link in the touched Markdown resolves; tests read `docs/ui/tokens.css` only; typecheck, tests and build pass.
+- **Verify**: `cd desktop && npm ci && npm run typecheck && npx vitest run --maxWorkers=4 --testTimeout=60000 --reporter=dot && npm run build`
+
 ---
 
 ## Mockup coverage
 
-Every screen id in [mockups/index.html](mockups/index.html) is named by
+Every screen id in [mockups/index.html](../../ui/mockups/index.html) is named by
 exactly one task above (shell ids by T2, T3, T5–T10, T13, T14; area ids by
 T15–T34; `dialogs-*` by T7, T8 and the area tasks that own each dialog;
 `states-*` by T10 and the area tasks). `dialogs.html#dialogs-map` is the

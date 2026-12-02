@@ -41,7 +41,7 @@ fix-login-d8efb24f  visible
 
 ### Hidden group, collapsed (the default)
 
-Mockup: [Agents with the Hidden group collapsed](../ui-ux/mockups/agents.html#agents-list)
+Mockup: [Agents with the Hidden group collapsed](../../ui/mockups/agents.html#agents-list)
 
 - The app runs `ws list --all --json` and splits the result: visible
   entries are grouped as today; hidden ones go in a **Hidden** group,
@@ -55,7 +55,7 @@ Mockup: [Agents with the Hidden group collapsed](../ui-ux/mockups/agents.html#ag
 
 ### Hidden group open, a hidden review selected
 
-Mockup: [Agents with the Hidden group open](../ui-ux/mockups/agents.html#agents-list)
+Mockup: [Agents with the Hidden group open](../../ui/mockups/agents.html#agents-list)
 
 - Inside the group, entries are sorted by recency like other groups,
   keep their status dots, and are dimmed slightly. Their status still
@@ -90,7 +90,7 @@ Mockup: [Agents with the Hidden group open](../ui-ux/mockups/agents.html#agents-
 
 ## Mockups
 
-The mockups were removed in PR 2 of the UI/UX overhaul; the screens now live in [docs/design/ui-ux/mockups/](../ui-ux/mockups/).
+The mockups were removed in PR 2 of the UI/UX overhaul; the screens now live in [docs/ui/mockups/](../../ui/mockups/).
 
 ## Out of scope
 

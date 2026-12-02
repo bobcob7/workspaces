@@ -45,4 +45,4 @@ commit. Three stacked PRs; the second and third name the base they stack on.
   (`desktop/docs/artifact-links-*.png`, Playwright against Vite and the Tauri
   mock), linked from the PR. These are distinct from the design mockups, which
   T1 rendered from `mockups.html` into an `img/` folder; both were deleted in PR 2 of the UI/UX
-  overhaul. The screens now live in `docs/design/ui-ux/mockups/` (`artifacts.html`, `conversation.html`).
+  overhaul. The screens now live in `docs/ui/mockups/` (`artifacts.html`, `conversation.html`).
