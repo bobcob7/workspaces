@@ -30,7 +30,7 @@ describe("BrowserPushRow", () => {
     ["default", "Turn on to get notifications here when the app is closed."],
     ["denied", "Blocked in the browser's site settings."],
     ["unsupported", "This browser can't receive push notifications."],
-    ["insecure", "Needs HTTPS (or localhost). See docs/online.md."],
+    ["insecure", "Needs a secure connection: open the app over HTTPS, or on localhost."],
   ] as const)("explains the %s state", async (state, help) => {
     const row = await renderRow(state);
     expect(within(row).getByText(help)).toBeInTheDocument();
