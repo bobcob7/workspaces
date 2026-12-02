@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mockups · Empty, loading and error states</title>
+  <link rel="stylesheet" href="../../../ui/tokens.css">
+  <link rel="stylesheet" href="kit.css">
+  <script src="kit.js"></script>
+</head>
+<body>
+<!--
+  Catalogue of the empty, loading, error, disabled and save states. Each
+  screen is one section (class screen, id states-<screen>) with a header and
+  one frame, as in shell.html. The frame holds a single .app whose .main
+  spans the whole frame, so the catalogue scrolls inside .pane-body.
+-->
+<main class="kit-screens">
+
+  <div class="kit-intro kit-doc">
+    <h1>Empty, loading and error states</h1>
+    <p>Every empty, loading, error, disabled and save state of the app, one specimen each, in the forms
+      <a href="../../../ui/feedback.md">feedback</a> requires. Audit: <a href="../../../ui/audit.md#16-empty-loading-and-error-states">§1.6</a>.
+      Rules: <a href="../../../ui/feedback.md">feedback</a>, <a href="../../../ui/components.md">components</a>,
+      <a href="../../../ui/terminology.md">terminology</a>.</p>
+  </div>
+
+  <!-- ================================================================ 1 -->
+  <section class="screen" id="states-empty">
+    <header class="screen__head">
+      <h2>Empty states: the Required copy table</h2>
+      <p class="screen__audit">Audit: A47; feedback.md › Empty states, Required copy</p>
+      <ul class="screen__notes">
+        <li>One <code>EmptyState</code> per row of feedback.md's Required copy table: section-title heading, one sentence, one primary action, centred, 360 px max. Rows with no sentence in the table have no sentence here.</li>
+        <li>The Settings tables row is one specimen (hosts). The same template gives endpoints, models, roles, profiles and owners: <code>No {things} yet</code>, <code>Add {thing}…</code>.</li>
+        <li>Each empty state now has an action (A47). Icons name the section.</li>
+        <li>Phone: one column, the same markup.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <main class="main" style="grid-area: 1 / 1 / -1 / -1">
+          <div class="pane-body">
+            <div class="cards cards--2">
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">Agents list</p>
+                <div class="empty">
+                  <span class="icon" data-icon="agents"></span>
+                  <h2>No agents yet</h2>
+                  <p>Start an agent or a shell in a new workspace.</p>
+                  <div class="row-gap"><button type="button" class="btn btn--primary">New agent…</button></div>
+                </div>
+              </div>
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">Agents detail</p>
+                <div class="empty">
+                  <span class="icon" data-icon="agents"></span>
+                  <h2>Select an agent</h2>
+                  <p>Or start a new one.</p>
+                  <div class="row-gap"><button type="button" class="btn btn--primary">New agent…</button></div>
+                </div>
+              </div>
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">Repos list</p>
+                <div class="empty">
+                  <span class="icon" data-icon="repo"></span>
+                  <h2>No cached repos yet</h2>
+                  <p>Repos are cached when a workspace first uses them.</p>
+                  <div class="row-gap"><button type="button" class="btn btn--primary">Add repo…</button></div>
+                </div>
+              </div>
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">Reviews</p>
+                <div class="empty">
+                  <span class="icon" data-icon="reviews"></span>
+                  <h2>Watch a repo to see its pull requests</h2>
+                  <div class="row-gap"><button type="button" class="btn btn--primary">Watched repos…</button></div>
+                </div>
+              </div>
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">Reviews list, filtered</p>
+                <div class="empty">
+                  <span class="icon" data-icon="filter"></span>
+                  <h2>No pull requests match</h2>
+                  <div class="row-gap"><button type="button" class="btn btn--outlined">Clear filters</button></div>
+                </div>
+              </div>
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">Loops</p>
+                <div class="empty">
+                  <span class="icon" data-icon="loops"></span>
+                  <h2>No loops yet</h2>
+                  <p>A loop starts an agent on a schedule.</p>
+                  <div class="row-gap"><button type="button" class="btn btn--primary">New loop…</button></div>
+                </div>
+              </div>
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">Artifacts</p>
+                <div class="empty">
+                  <span class="icon" data-icon="artifacts"></span>
+                  <h2>No artifacts yet</h2>
+                  <p>Upload a file, drop one here, or paste an image.</p>
+                  <div class="row-gap"><button type="button" class="btn btn--outlined">Upload…</button></div>
+                </div>
+              </div>
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">Wiki scope</p>
+                <div class="empty">
+                  <span class="icon" data-icon="wiki"></span>
+                  <h2>No pages in this scope yet</h2>
+                  <div class="row-gap"><button type="button" class="btn btn--primary">New page…</button></div>
+                </div>
+              </div>
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">Settings tables (hosts shown)</p>
+                <div class="empty">
+                  <span class="icon" data-icon="settings"></span>
+                  <h2>No hosts yet</h2>
+                  <p>Hosts are the machines your agents run on.</p>
+                  <div class="row-gap"><button type="button" class="btn btn--outlined">Add host…</button></div>
+                </div>
+              </div>
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">Memory</p>
+                <div class="empty">
+                  <span class="icon" data-icon="document"></span>
+                  <h2>Nothing remembered yet</h2>
+                  <p>Runs write here.</p>
+                  <div class="row-gap"><button type="button" class="btn btn--outlined">Add memory…</button></div>
+                </div>
+              </div>
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">History</p>
+                <div class="empty">
+                  <span class="icon" data-icon="loops"></span>
+                  <h2>No runs yet</h2>
+                  <div class="row-gap"><button type="button" class="btn btn--outlined">Run now</button></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 2 -->
+  <section class="screen" id="states-loading">
+    <header class="screen__head">
+      <h2>Loading: skeletons, spinners, busy buttons, progress</h2>
+      <p class="screen__audit">Audit: A45, A46, A95; feedback.md › Loading</p>
+      <ul class="screen__notes">
+        <li>Skeletons replace the spinners and text that stood in for lists (A45): static rows matching the layout, no shimmer, shown after 400 ms and at least 500 ms once shown.</li>
+        <li>Only two spinner sizes, 16 px and 24 px. Every spinner has an accessible name (A95).</li>
+        <li>A busy button keeps its label and shows a 16 px spinner, width unchanged, <code>aria-busy</code> (A46). The spinner inside the button is hidden from assistive technology so the button keeps its name.</li>
+        <li>A refresh shows a 2 px indeterminate bar over the content that stays on screen; the content is never blanked.</li>
+        <li>Determinate progress for a known-length task; status text for an unknown-length task over 10 s.</li>
+        <li>Phone: one column.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <main class="main" style="grid-area: 1 / 1 / -1 / -1">
+          <div class="pane-body">
+            <div class="cards cards--2">
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">ListSkeleton, 1-line rows</p>
+                <div class="skeleton" role="status" aria-label="Loading agents">
+                  <div class="skeleton__row"><span class="skeleton__block skeleton__block--dot"></span><span class="skeleton__block" style="width: 60%"></span></div>
+                  <div class="skeleton__row"><span class="skeleton__block skeleton__block--dot"></span><span class="skeleton__block" style="width: 45%"></span></div>
+                  <div class="skeleton__row"><span class="skeleton__block skeleton__block--dot"></span><span class="skeleton__block" style="width: 70%"></span></div>
+                  <div class="skeleton__row"><span class="skeleton__block skeleton__block--dot"></span><span class="skeleton__block" style="width: 55%"></span></div>
+                  <div class="skeleton__row"><span class="skeleton__block skeleton__block--dot"></span><span class="skeleton__block" style="width: 65%"></span></div>
+                  <div class="skeleton__row"><span class="skeleton__block skeleton__block--dot"></span><span class="skeleton__block" style="width: 50%"></span></div>
+                </div>
+              </div>
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">ListSkeleton, 2-line rows</p>
+                <div class="skeleton" role="status" aria-label="Loading pull requests">
+                  <div class="skeleton__row" style="height: auto; padding: var(--space-2) var(--space-3)"><span class="skeleton__block skeleton__block--dot"></span><div class="stack stack--tight grow"><span class="skeleton__block" style="width: 55%"></span><span class="skeleton__block" style="width: 80%"></span></div></div>
+                  <div class="skeleton__row" style="height: auto; padding: var(--space-2) var(--space-3)"><span class="skeleton__block skeleton__block--dot"></span><div class="stack stack--tight grow"><span class="skeleton__block" style="width: 60%"></span><span class="skeleton__block" style="width: 75%"></span></div></div>
+                  <div class="skeleton__row" style="height: auto; padding: var(--space-2) var(--space-3)"><span class="skeleton__block skeleton__block--dot"></span><div class="stack stack--tight grow"><span class="skeleton__block" style="width: 50%"></span><span class="skeleton__block" style="width: 85%"></span></div></div>
+                  <div class="skeleton__row" style="height: auto; padding: var(--space-2) var(--space-3)"><span class="skeleton__block skeleton__block--dot"></span><div class="stack stack--tight grow"><span class="skeleton__block" style="width: 65%"></span><span class="skeleton__block" style="width: 70%"></span></div></div>
+                  <div class="skeleton__row" style="height: auto; padding: var(--space-2) var(--space-3)"><span class="skeleton__block skeleton__block--dot"></span><div class="stack stack--tight grow"><span class="skeleton__block" style="width: 45%"></span><span class="skeleton__block" style="width: 60%"></span></div></div>
+                  <div class="skeleton__row" style="height: auto; padding: var(--space-2) var(--space-3)"><span class="skeleton__block skeleton__block--dot"></span><div class="stack stack--tight grow"><span class="skeleton__block" style="width: 70%"></span><span class="skeleton__block" style="width: 40%"></span></div></div>
+                </div>
+              </div>
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">Spinner 16 px and 24 px, with names</p>
+                <div class="stack">
+                  <p class="row-gap"><span class="spinner spinner--16" role="img" aria-label="Loading conversation"></span><span class="muted">16 px · a list or a row</span></p>
+                  <p class="row-gap"><span class="spinner" role="img" aria-label="Loading reviews"></span><span class="muted">24 px · centred in a region or dialog body</span></p>
+                </div>
+              </div>
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">Button loading</p>
+                <div class="row-gap">
+                  <button type="button" class="btn btn--primary is-loading" aria-busy="true"><span class="spinner spinner--16" aria-hidden="true"></span>Post review</button>
+                  <button type="button" class="btn btn--outlined" disabled>Post review</button>
+                </div>
+                <p class="meta">Left: loading, label kept. Right: idle, for comparison.</p>
+              </div>
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">Refresh over kept content</p>
+                <div class="progress progress--indeterminate" role="progressbar" aria-label="Refreshing pull requests"><span class="progress__bar"></span></div>
+                <div class="stack stack--tight">
+                  <div class="row"><span class="dot" data-status="working"></span><span class="row__main"><span class="row__title">owner/repo#42</span><span class="row__meta">Fix login redirect loop</span></span><span class="row__trail">2m</span></div>
+                  <div class="row"><span class="dot" data-status="done"></span><span class="row__main"><span class="row__title">owner/repo#41</span><span class="row__meta">Add wiki scopes</span></span><span class="row__trail">1h</span></div>
+                </div>
+              </div>
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">Determinate progress</p>
+                <p>Cloning owner/repo… 40 %</p>
+                <div class="progress" role="progressbar" aria-label="Cloning owner/repo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="40" style="--kit-progress: 40%"><span class="progress__bar"></span></div>
+              </div>
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">Long task, unknown length</p>
+                <p class="row-gap" role="status"><span class="spinner spinner--16" role="img" aria-label="Review in progress"></span>Waiting for the review agent… 1 of 4 profiles submitted</p>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 3 -->
+  <section class="screen" id="states-errors">
+    <header class="screen__head">
+      <h2>Errors: region, field, form, toast and banners</h2>
+      <p class="screen__audit">Audit: A37, A38, A41, A42, A44, A93; feedback.md › Errors; App.tsx:106 (list error)</p>
+      <ul class="screen__notes">
+        <li>Region failure: <code>ErrorState</code> with <code>role="alert"</code>, one line, a Details disclosure with the raw message in mono, and <code>Retry</code> (A41, A93). Errors never use <code>role="status"</code> and never muted text.</li>
+        <li>App.tsx:106 (the list error, an inline <code>Alert</code> with the <code>ws</code> install line) becomes the <code>ErrorState</code> below, with its text kept word for word. The raw <code>error.message</code> goes in Details.</li>
+        <li>Field error: under the field, <code>aria-invalid</code>, <code>aria-describedby</code>. Form error: inline <code>Alert</code> above the buttons; the form stays open.</li>
+        <li>Action without a form: an error toast that stays until dismissed; the raw text is in its Details (A37). Not also shown inline (A38).</li>
+        <li>Lasting conditions: danger and warning banners, not dismissible while the condition lasts (A42, A44).</li>
+        <li>Phone: one column; the toast sits above the bottom navigation.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <main class="main" style="grid-area: 1 / 1 / -1 / -1">
+          <div class="pane-body">
+            <div class="cards cards--2">
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">ErrorState, Details open</p>
+                <div class="error-state" role="alert">
+                  <span class="icon" data-icon="error"></span>
+                  <p><strong>Couldn't load pull requests.</strong></p>
+                  <section class="disclosure">
+                    <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-right"></span>Details</button>
+                    <div class="disclosure__body"><p class="mono">gh: HTTP 502 Bad Gateway while listing pull requests for owner/repo</p></div>
+                  </section>
+                  <div class="row-gap"><button type="button" class="btn">Retry</button></div>
+                </div>
+              </div>
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">ErrorState, ws missing (App.tsx:106)</p>
+                <div class="error-state" role="alert">
+                  <span class="icon" data-icon="error"></span>
+                  <p><strong>Couldn't load agents.</strong></p>
+                  <p>Install ws (make build in this repo) and put it on your PATH.</p>
+                  <section class="disclosure">
+                    <button type="button" class="disclosure__header" aria-expanded="false"><span class="icon" data-icon="chevron-right"></span>Details</button>
+                    <div class="disclosure__body"><p class="mono">ws: executable file not found in $PATH</p></div>
+                  </section>
+                  <div class="row-gap"><button type="button" class="btn">Retry</button></div>
+                </div>
+              </div>
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">Field error</p>
+                <div class="field field--error">
+                  <label class="field__label" for="states-err-name">Name</label>
+                  <input class="input" id="states-err-name" value="fix login" aria-invalid="true" aria-describedby="states-err-name-msg">
+                  <p class="field__help" id="states-err-name-msg">Name can't contain spaces.</p>
+                </div>
+              </div>
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">Form error</p>
+                <div class="stack">
+                  <div class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Couldn't post the review: the remote refused the request.</span></div>
+                  <div class="row-gap"><button type="button" class="btn btn--primary">Post review</button><button type="button" class="btn">Cancel</button></div>
+                </div>
+              </div>
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">Error toast, stays until dismissed</p>
+                <div class="toast toast--error">
+                  <span class="icon" data-icon="error"></span>
+                  <div class="toast__body">
+                    <span>Couldn't fetch owner/repo: the remote refused the connection.</span>
+                    <div class="disclosure disclosure--row">
+                      <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-right"></span>Details</button>
+                      <div class="disclosure__body"><p class="mono">fatal: unable to reach the remote for owner/repo: Connection refused</p></div>
+                    </div>
+                    <div class="toast__actions"><button type="button" class="btn">Retry</button></div>
+                  </div>
+                  <button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button>
+                </div>
+              </div>
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">Banners: danger and warning</p>
+                <div class="banners">
+                  <div class="banner banner--danger" role="alert">
+                    <span class="icon" data-icon="error"></span>
+                    <span class="banner__text">Disconnected. Reconnecting in 8 s…</span>
+                    <button type="button" class="btn btn--neutral">Reconnect now</button>
+                  </div>
+                  <div class="banner banner--warning" role="status">
+                    <span class="icon" data-icon="warning"></span>
+                    <span class="banner__text">Couldn't refresh since 14:02. Retrying.</span>
+                    <button type="button" class="btn btn--neutral">Retry now</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 4 -->
+  <section class="screen" id="states-disabled">
+    <header class="screen__head">
+      <h2>Disabled and save states</h2>
+      <p class="screen__audit">Audit: A39, A48, A49; feedback.md › Disabled states, Success</p>
+      <ul class="screen__notes">
+        <li>State-based disabled actions show one <code>DisabledReason</code> line under the action group, and each disabled control points at it (A48). Nothing is disabled without a reason (A49).</li>
+        <li>A disabled menu item shows its reason as a second line inside the item.</li>
+        <li>The reply box disables Send only while it is empty; the placeholder says what to type. Forms do not disable submit for validation.</li>
+        <li><code>SaveStatus</code>: "Saving…" muted, "Saved" with a check for the polite announcement, "Couldn't save. Retry" as an error (<code>role="alert"</code>).</li>
+        <li>Phone: one column; the composer is the same markup as on desktop.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <main class="main" style="grid-area: 1 / 1 / -1 / -1">
+          <div class="pane-body">
+            <div class="cards cards--2">
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">DisabledReason under an action group</p>
+                <div class="row-gap" role="group" aria-label="Environment actions">
+                  <button type="button" class="btn btn--primary" aria-disabled="true" aria-describedby="states-why-group">Attach</button>
+                  <button type="button" class="btn" aria-disabled="true" aria-describedby="states-why-group">Stop</button>
+                  <button type="button" class="btn" aria-disabled="true" aria-describedby="states-why-group">Open in editor</button>
+                </div>
+                <p class="disabled-reason" id="states-why-group"><span class="icon" data-icon="info"></span>mini is offline, so these actions are unavailable until it reconnects.</p>
+              </div>
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">Disabled menu item with reason</p>
+                <div class="menu" role="menu" aria-label="Agent actions" style="position: relative">
+                  <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="edit"></span>Rename…</button>
+                  <button type="button" class="menu__item" role="menuitem" aria-disabled="true"><span class="icon" data-icon="eye-off"></span><span class="grow">Hide<span class="menu__reason">mini is offline</span></span></button>
+                  <div class="menu__divider" role="separator"></div>
+                  <button type="button" class="menu__item menu__item--danger" role="menuitem" aria-disabled="true"><span class="icon" data-icon="trash"></span><span class="grow">Remove…<span class="menu__reason">mini is offline</span></span></button>
+                </div>
+              </div>
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">Composer: Send disabled with placeholder</p>
+                <form class="composer">
+                  <textarea class="textarea grow" aria-label="Reply to fix-login" placeholder="Reply to fix-login (Enter to send)"></textarea>
+                  <button type="button" class="btn btn--primary btn--md" disabled aria-describedby="states-send-why">Send</button>
+                  <span id="states-send-why" class="sr-only">Type a reply first</span>
+                </form>
+              </div>
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">SaveStatus</p>
+                <div class="stack">
+                  <div class="row-gap"><span class="field__label">Auto-review pull requests</span><span class="save-status" role="status">Saving…</span></div>
+                  <div class="row-gap"><span class="field__label">Auto-review pull requests</span><span class="save-status save-status--saved" role="status"><span class="icon" data-icon="check"></span>Saved</span></div>
+                  <div class="row-gap"><span class="field__label">Auto-review pull requests</span><span class="save-status save-status--error" role="alert"><span class="icon" data-icon="error"></span>Couldn't save. <button type="button" class="btn btn--neutral">Retry</button></span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 5 -->
+  <section class="screen" id="states-web-loading">
+    <header class="screen__head">
+      <h2>Web root start-up</h2>
+      <p class="screen__audit">Audit: A45 (a 40 px spinner); WebRoot.tsx (start-up spinner)</p>
+      <ul class="screen__notes">
+        <li>Web root start-up while the session is checked: a centred 24 px spinner named "Loading Workspaces" (was a 40 px <code>CircularProgress</code> named "Loading", A45).</li>
+        <li>The spinner has no visible text; its name is the accessible label, as in the source.</li>
+        <li>Phone: same markup.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <main class="main" style="grid-area: 1 / 1 / -1 / -1">
+          <div class="pane-body" style="display: flex; flex-direction: column; justify-content: center">
+            <div class="loading">
+              <span class="spinner" role="img" aria-label="Loading Workspaces"></span>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 6 -->
+  <section class="screen" id="states-nothing-selected">
+    <header class="screen__head">
+      <h2>Nothing selected: detail empties (wide only)</h2>
+      <p class="screen__audit">Audit: A47 (empty states with no action); App.tsx:71 and App.tsx:116 (detail empty text); ReviewsPane.tsx:391</p>
+      <ul class="screen__notes">
+        <li>The detail pane's empty text is now the heading "Select an agent" with the sentence "Or start a new one." (was "Select a workspace, or start a new agent.", App.tsx:116; App.tsx:71 "Select a workspace." is the same empty with a shell that is gone).</li>
+        <li>Wide screens get the section's create action as a secondary button (<code>New agent…</code>). Reviews has no create action in the source, so its empty detail has none.</li>
+        <li>Phone: n/a. With nothing selected the phone shows the list, so the list's empty states (states-empty) apply; the detail empty is not shown on phone.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <main class="main" style="grid-area: 1 / 1 / -1 / -1">
+          <div class="pane-body desk-only">
+            <div class="cards cards--2">
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">Agents: Select an agent</p>
+                <div class="empty">
+                  <span class="icon" data-icon="agents"></span>
+                  <h2>Select an agent</h2>
+                  <p>Or start a new one.</p>
+                  <div class="row-gap"><button type="button" class="btn btn--outlined wide-only">New agent…</button></div>
+                </div>
+              </div>
+              <div class="card" style="padding: var(--space-3)">
+                <p class="group-label">Reviews: Select a pull request</p>
+                <div class="empty">
+                  <span class="icon" data-icon="reviews"></span>
+                  <h2>Select a pull request</h2>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  </section>
+
+</main>
+</body>
+</html>
