@@ -1,4 +1,4 @@
-/* Ported from docs/design/ui-ux/mockups/kit.css (.tag, .chip, .count, .dot). Tokens only. */
+/* Ported from docs/ui/mockups/kit.css (.tag, .chip, .count, .dot). Tokens only. */
 
 /* Tag: 20px high. No token covers 20px (control-height-sm is 28px), so the height is a literal. */
 .tag {

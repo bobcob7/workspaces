@@ -7,7 +7,7 @@ Nothing that does something is removed. Each task of
 [tasks-impl.md](tasks-impl.md) sets **Status** to `done` for its rows (and
 adds a row for anything it moves that is not listed). Ids are
 [audit](../../ui/audit.md) findings; screen ids are in
-[mockups/index.html](mockups/index.html).
+[mockups/index.html](../../ui/mockups/index.html).
 
 Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 

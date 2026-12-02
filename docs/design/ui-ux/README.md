@@ -43,5 +43,5 @@ the remaining pages are split into tasks in [tasks-mockups.md](tasks-mockups.md)
 Branch `feat/ui-ux-update`, cut from `docs/ui-mockups`.
 
 - [constraints.md](constraints.md): proven environment facts (Node 20 in the pod, Node 22 in the image, no desktop tests in CI, CSP and `theme-init.js`, jsdom limits, Playwright screenshots, tests that pin renamed strings).
-- [tasks-impl.md](tasks-impl.md): 36 tasks in nine groups: tokens and theme (T1–T3), primitives in `desktop/src/ui/` (T4–T12), the shell (T13–T14), one or two tasks per area (T15–T34, all parallel), cleanup (T35) and screenshots (T36).
+- [tasks-impl.md](tasks-impl.md): 37 tasks in nine groups: tokens and theme (T1–T3), primitives in `desktop/src/ui/` (T4–T12), the shell (T13–T14), one or two tasks per area (T15–T34, all parallel), cleanup (T35) and screenshots (T36).
 - [moved-removed.md](moved-removed.md): every control that moves (to `⋯`, a drawer, an inline editor, the More sheet) and every decoration removed, with the task that does it. No feature is removed.
