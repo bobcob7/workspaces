@@ -5,7 +5,8 @@ import { Drawer } from "../../ui/Drawer";
 import { Kbd } from "../../ui/Kbd";
 import { useShortcut } from "../../ui/shortcuts";
 import { useAppDispatch, useAppSelector } from "../../store";
-import { StatusDot } from "../agents/StatusDot";
+import { dotStatusOf, statusLabels } from "../agents/status";
+import { StatusDot } from "../../ui/StatusDot";
 import { fixDialogClosed, sendFix } from "./actionsSlice";
 import styles from "./ActionDialogs.module.css";
 
@@ -100,7 +101,9 @@ const Form = ({ plan, title }: FormProps): JSX.Element => {
           >
             <span className={styles.targetName}>
               Send to {requester.workspaceId}
-              {requester.status !== null && <StatusDot status={requester.status} withLabel />}
+              {requester.status !== null && (
+                <StatusDot status={dotStatusOf(requester.status)} label={statusLabels[requester.status]} showLabel />
+              )}
               {requester.reason !== null && <span className={styles.muted}>{requester.reason}</span>}
             </span>
             <span className={styles.muted}>

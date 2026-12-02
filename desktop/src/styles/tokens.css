@@ -75,6 +75,8 @@
   --rail-width: 72px;
   --topbar-height: 48px;
   --bottom-nav-height: 56px;
+  /* Set on the app root by the reply box while it is shown; 0 otherwise, so toasts clear nothing. */
+  --composer-height: 0px;
   --sidebar-width-default: 300px;
   --sidebar-width-min: 220px;
   --sidebar-width-max: 520px;
@@ -364,17 +366,4 @@
   --color-accent-subtle: #eaeef2;
   --color-text-on-accent: #ffffff;
   --color-focus-ring: #24292f;
-}
-
-/* ---------- Legacy aliases (index.css names; removed once PR 3 migrates every module) ---------- */
-:root {
-  --bg: var(--color-bg);
-  --panel: var(--color-surface);
-  --panel-raised: var(--color-surface-raised);
-  --border: var(--color-border);
-  --text: var(--color-text);
-  --text-muted: var(--color-text-muted);
-  --accent: var(--color-accent);
-  --selected: var(--color-surface-selected);
-  --danger: var(--color-danger);
 }

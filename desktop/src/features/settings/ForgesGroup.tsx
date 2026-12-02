@@ -1,7 +1,10 @@
-import { Alert, Button, IconButton, MenuItem, TextField } from "@mui/material";
+import { Alert, Button, MenuItem, TextField } from "@mui/material";
+import { IconButton } from "../../ui/IconButton";
+import { ArrowDownIcon, ArrowUpIcon, CloseIcon } from "../../ui/icons";
 import { useEffect, useState, type JSX, type ReactNode } from "react";
 import type { ConfiguredHost, ForgeChoice, ForgeKind, HostView } from "../../api";
 import { useAppDispatch, useAppSelector } from "../../store";
+import { PaneHeader } from "../../ui/PaneHeader";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DataTable, type DataTableColumn } from "../../ui/DataTable";
 import { Disclosure } from "../../ui/Disclosure";
@@ -224,18 +227,12 @@ const HostLists = ({ hosts, onSave }: HostListsProps): JSX.Element => {
         return (
           <div className={styles.order}>
             {index > 0 && (
-              <IconButton size="small" aria-label={`Move ${host.host} up`} onClick={() => void onSave(moved(configured, index, -1))}>
-                ↑
-              </IconButton>
+              <IconButton label={`Move ${host.host} up`} icon={<ArrowUpIcon />} onClick={() => void onSave(moved(configured, index, -1))} />
             )}
             {index < configuredViews.length - 1 && (
-              <IconButton size="small" aria-label={`Move ${host.host} down`} onClick={() => void onSave(moved(configured, index, 1))}>
-                ↓
-              </IconButton>
+              <IconButton label={`Move ${host.host} down`} icon={<ArrowDownIcon />} onClick={() => void onSave(moved(configured, index, 1))} />
             )}
-            <IconButton size="small" aria-label={`Remove ${host.host}`} onClick={() => removeHost(host, index)}>
-              ×
-            </IconButton>
+            <IconButton label={`Remove ${host.host}`} icon={<CloseIcon />} onClick={() => removeHost(host, index)} />
           </div>
         );
       },
@@ -382,7 +379,7 @@ export const ForgesGroup = (): JSX.Element => {
   };
   return (
     <section className={styles.group} aria-label="Forges">
-      <h1 className={styles.title}>Forges</h1>
+      <PaneHeader title="Forges" actions={[]} />
       {view === null ? (
         fetchError === null ? (
           <Spinner label="Loading forges" delay={0} />

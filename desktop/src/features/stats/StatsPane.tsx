@@ -6,6 +6,7 @@ import { Card } from "../../ui/Card";
 import { EmptyState } from "../../ui/EmptyState";
 import { ErrorState } from "../../ui/ErrorState";
 import { ListSkeleton } from "../../ui/ListSkeleton";
+import { PaneHeader } from "../../ui/PaneHeader";
 import { LanguagesCard } from "./LanguagesCard";
 import { ModelsCard } from "./ModelsCard";
 import { ProductivityCard } from "./ProductivityCard";
@@ -42,12 +43,11 @@ export const StatsPane = (): JSX.Element => {
   };
   return (
     <div className={styles.root}>
-      <header className={styles.header}>
-        <h1 className={styles.title}>{windowLabels[statsWindow]}</h1>
-        {data !== null && (
-          <p className={styles.muted}>{`Updated ${clock(data.generatedAtMs)} · ${data.scan.files} transcripts`}</p>
-        )}
-      </header>
+      <PaneHeader
+        title={windowLabels[statsWindow]}
+        actions={[]}
+        status={data !== null ? `Updated ${clock(data.generatedAtMs)} · ${data.scan.files} transcripts` : undefined}
+      />
       {data === null && result.error !== null && (
         <ErrorState
           title="Couldn't load stats"

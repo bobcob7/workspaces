@@ -1,5 +1,6 @@
 import { FormControl, FormControlLabel, FormLabel, Radio, RadioGroup } from "@mui/material";
 import { useId, type JSX } from "react";
+import { PaneHeader } from "../../ui/PaneHeader";
 import { SegmentedControl, type SegmentedOption } from "../../ui/SegmentedControl";
 import { useThemeControls, type Scheme, type ThemePreference } from "../../styles/useTheme";
 import styles from "./AppearanceGroup.module.css";
@@ -22,7 +23,7 @@ export const AppearanceGroup = (): JSX.Element => {
   const schemeLabelId = useId();
   return (
     <section className={styles.group} aria-label="Appearance">
-      <h1 className={styles.title}>Appearance</h1>
+      <PaneHeader title="Appearance" actions={[]} />
       <div className={styles.row}>
         <span className={styles.label}>Theme</span>
         <SegmentedControl<ThemePreference> label="Theme" value={preference} options={themeOptions} onChange={setPreference} />

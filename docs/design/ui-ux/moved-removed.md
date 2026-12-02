@@ -22,13 +22,13 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Section rail on phone | Rail (hidden or squeezed) | Bottom navigation: Agents, Reviews, Loops, Wiki, More | Decision 1 (README) | T14 | done |
 | Repos, Artifacts, Stats, Settings on phone | Rail | More sheet (bottom sheet) with their badges | Decision 1 | T14 | done |
 | Status bar values on phone | Bottom status bar | Top of the More sheet | layout.md › App shell (status bar not shown on phone) | T14 | done |
-| Section actions on phone (New agent, Add repo, …) | Top bar | Top bar on list screens; pane header `⋯` on detail screens | navigation.md › Sections | T5, T13 | planned |
+| Section actions on phone (New agent, Add repo, …) | Top bar | Top bar on list screens; pane header `⋯` on detail screens | navigation.md › Sections | T5, T13 | done |
 | Rail shortcut hint | `title="Agents (⌘1)"` | Tooltip with `Kbd` (⌘ on macOS, Ctrl elsewhere) and the `?` shortcuts panel | iconography.md › Rules 2; A10–A13 | T14 | done |
 | Sidebar toggle shortcut hint | `title` "(⌘B)" | IconButton tooltip with `Kbd` | same | T14 | done |
 | Agent: `Detach`, `Rename…`, `Hide`/`Unhide`, `Stop runner`, `Remove…` | Visible buttons / phone menu (disagreeing, A20) | Pane header `⋯` (Remove last after a divider) | navigation.md › Action priority per pane | T16 | done (T16 Part A) |
 | Agent: Open in editor / Open folder / Open terminal | "Open..." text menu with a hand-drawn chevron | `Open ▾` MenuButton, visible on wide | navigation.md; terminology renames | T16 | done (T16 Part A) |
-| Agent details facts | ▴/▾ toggle (desktop) and a `Details` button (phone) | `Details` disclosure (remembered, `ws.agentDetailsExpanded`), resizable against the conversation | disclosure.md › Collapsibles that already exist; A29, A86 | T16 | planned (T16 Part B) |
-| "old environment" explanation | Chip `title` tooltip | Chip text "Started before the daemon" + the explanation in the Details facts | Tooltips never hold the only copy (A81) | T16 | planned (T16 Part B): chip text done (T16 Part A) |
+| Agent details facts | ▴/▾ toggle (desktop) and a `Details` button (phone) | `Details` disclosure (remembered, `ws.agentDetailsExpanded`), resizable against the conversation | disclosure.md › Collapsibles that already exist; A29, A86 | T16 | done (T16 Part B: `ui/SplitPane`, horizontal splitter `ws.layout.agentDetailsHeight`; phone expands with no splitter) |
+| "old environment" explanation | Chip `title` tooltip | Chip text "Started before the daemon" + the explanation in the Details facts | Tooltips never hold the only copy (A81) | T16 | done (chip text T16 Part A; the explanation is visible text in the Details facts, T16 Part B) |
 | Agent view switch | ToggleButtonGroup | `Tabs` (Conversation, Terminal, Shell) | A15 | T16 | done (T16 Part A) |
 | Rename agent | Dialog | Inline editor on the pane title (`Rename…` in `⋯`) | disclosure.md mapping A21c | T16 | done (T16 Part A) |
 | Remove agent | Dialog | ConfirmDialog (stays open until the result) | A21d, A22 | T16 | done (T16 Part A) |
@@ -166,7 +166,7 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Remove / reset role | Dialog | ConfirmDialog | A21w | T34 | done |
 | Remove / cancel environment, Rotate the CA | Dialogs ("Keep" button; CA in primary style) | ConfirmDialogs (`Cancel`; danger verb) | A21o, A21p, A24, A100 | T34 | done |
 | Keyboard shortcuts help | (none; review shortcuts undiscoverable) | `?` panel and Settings › About › `Keyboard shortcuts…` | A12, A13 | T14, T34 | done |
-| List column width | Fixed 300/220px | Resizable (`ws.layout.listWidth.<section>`), still collapsible with Mod+B | layout.md › Resizable panels | T13 | planned |
+| List column width | Fixed 300/220px | Resizable (`ws.layout.listWidth.<section>`), still collapsible with Mod+B | layout.md › Resizable panels | T13 | done |
 | Pane header tags on phone | Tags row under the title in the pane header | Hidden in the phone `PaneHeader` (one line: Back, title, primary, ⋯); the pane's `Details` disclosure keeps the tags | layout.md › Pane anatomy; kit `.pane-header__sub` hidden at 720px; navigation.md rule 4 | T5 | done |
 | Needs-input "Waiting for you." `Alert` with Terminal, at the end of the column | `ConversationView.tsx` (last item of the column) | Top `Banner` "{name} needs input." with `Attach` (opens the terminal); the permission-prompt sentence stays in the banner | conversation-needs-input; A86 | T17 | done |
 | Read error `Alert`, at the top of the column | `ConversationView.tsx` | `ErrorState` "Couldn't load the conversation" with Retry and Details; Terminal stays in its body. With rows shown, a `Banner` with Terminal | conversation-states; A20 | T17 | done |
@@ -187,12 +187,13 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Row dimming by opacity (`li[data-hidden]`, `.item[data-dimmed]`) | Sidebar.module.css | Hidden, offline and stale agents are muted text with a `hidden`, `offline` or `stale` tag (A57) | The same rows, with the state in words | T15 | done |
 | Show hidden switch (MUI `Switch`) and the native Status select | FilterBar.tsx | Same toggle as a pressed chip, `Show hidden (n)`; Status is a MUI select (not native) | Same controls | T15 | done |
 | Environment dots `●` `○` `◌` and the `↳` glyph in agent rows | EnvFilter.tsx, EntryRow.tsx | `StatusDot` with the status word; "Started by …" with `ArrowReturnIcon` | Same information, with words | T15 | done |
-| Text glyphs used as icons (▸ ▾ ▴ ⋯ ● ○ ◌ ✕ × ↳ ◆ ▣ ⌂ ◎ ▤ ▢) | many | Replaced by `ui/icons.tsx` components with words next to them (A77–A79) | Same controls, with icons and text | T4, T15–T34 | planned |
-| Hand-drawn SVG chevron and the MUI `SvgIcon` back arrow | EntryPane.tsx:89, App.tsx:48 | Replaced by `ChevronDownIcon`, `ArrowLeftIcon` | Same buttons | T13, T16 | planned |
-| `title=` tooltips (72) | many | Tooltips never hold the only copy (A81); names move to `aria-label` + Tooltip or to visible text | Visible text, `IconButton` labels | T15–T34 | planned |
-| Legacy colour aliases (`--bg`, `--panel`, …) and `src/theme.ts` hard-coded palette | tokens.css alias block, theme.ts | Replaced by the semantic tokens and the MUI theme built from them | `tokens.css`, `styles/muiTheme.ts` | T2, T35 | planned |
-| The shell's fallback back bar | App.tsx / ShellBackBar.tsx | Every pane has a `PaneHeader` with Back on phone | Pane header | T35 | planned |
-| `features/agents/StatusDot.tsx` | agents | Moved to `ui/StatusDot.tsx` (grows online/offline/stale) | `ui/StatusDot.tsx` | T11, T35 | planned |
+| Text glyphs used as icons (▸ ▾ ▴ ⋯ ● ○ ◌ ✕ × ↳ ◆ ▣ ⌂ ◎ ▤ ▢) | many | Replaced by `ui/icons.tsx` components with words next to them (A77–A79) | Same controls, with icons and text | T4, T15–T34 | done |
+| Hand-drawn SVG chevron and the MUI `SvgIcon` back arrow | EntryPane.tsx:89, App.tsx:48 | Replaced by `ChevronDownIcon`, `ArrowLeftIcon` | Same buttons | T13, T16 | done |
+| `title=` tooltips (72) | many | Tooltips never hold the only copy (A81); names move to `aria-label` + Tooltip or to visible text | Visible text, `IconButton` labels | T15–T34 | done |
+| Legacy colour aliases (`--bg`, `--panel`, …) and `src/theme.ts` hard-coded palette | tokens.css alias block, theme.ts | Replaced by the semantic tokens and the MUI theme built from them | `tokens.css`, `styles/muiTheme.ts` | T2, T35 | done |
+| The shell's fallback back bar | App.tsx / ShellBackBar.tsx | Every pane has a `PaneHeader` with Back on phone | Pane header | T35 | done |
+| Plain section titles (`h1`) in Settings groups, the Stats window title and updated line, and the Wiki view title | `h1` per group, Stats' header block, Wiki's title row | `PaneHeader` in every detail pane (Back on phone); Stats' updated line is its status | Pane header | T35 | done |
+| `features/agents/StatusDot.tsx` | agents | Moved to `ui/StatusDot.tsx` (grows online/offline/stale) | `ui/StatusDot.tsx` | T11, T35 | done |
 | `features/repos/SearchBox.tsx` | repos | Replaced by `ui/SearchField.tsx` | `ui/SearchField.tsx` | T26 | done |
 | Stats `title` tooltips on the token-kind segments, the disk path and the status bar cost | StatsPane cards, StatsBar.tsx | Each value is already visible text: the token list gives every kind's count and share, the disk path is shown, the cost reads "(est.)" | Token kinds list, card text, status bar (A81) | T31 | done |
 | Stats "Loading…" line on first load | StatsPane.tsx | First load shows a skeleton in each card (feedback.md › Loading; A45) | Skeleton cards, then the values | T31 | done |

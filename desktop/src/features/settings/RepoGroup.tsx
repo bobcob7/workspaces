@@ -1,7 +1,10 @@
-import { Alert, Button, IconButton, TextField } from "@mui/material";
+import { Alert, Button, TextField } from "@mui/material";
+import { IconButton } from "../../ui/IconButton";
+import { ArrowDownIcon, ArrowUpIcon } from "../../ui/icons";
 import { useEffect, useRef, useState, type JSX } from "react";
 import type { AppError, ConfiguredHost, ConfigListing, ConfigSetting, ConfigValue, Resolution, ResolveSource } from "../../api";
 import { useAppDispatch, useAppSelector } from "../../store";
+import { PaneHeader } from "../../ui/PaneHeader";
 import { ChipButton } from "../../ui/ChipButton";
 import { Spinner } from "../../ui/Spinner";
 import { noticeShown } from "../ui/uiSlice";
@@ -131,14 +134,10 @@ const OwnersRow = ({ setting, path, error }: OwnersRowProps): JSX.Element => {
               <span className={settingsStyles.mono}>{owner}</span>
             </ChipButton>
             {index > 0 && (
-              <IconButton size="small" aria-label={`Move ${owner} up`} onClick={() => void save(swapped(owners, index, -1))}>
-                ↑
-              </IconButton>
+              <IconButton label={`Move ${owner} up`} icon={<ArrowUpIcon />} onClick={() => void save(swapped(owners, index, -1))} />
             )}
             {index < owners.length - 1 && (
-              <IconButton size="small" aria-label={`Move ${owner} down`} onClick={() => void save(swapped(owners, index, 1))}>
-                ↓
-              </IconButton>
+              <IconButton label={`Move ${owner} down`} icon={<ArrowDownIcon />} onClick={() => void save(swapped(owners, index, 1))} />
             )}
           </li>
         ))}
@@ -280,7 +279,7 @@ export const RepoGroup = (): JSX.Element => {
   }, [dispatch, config]);
   return (
     <section className={settingsStyles.group} aria-label="Repos">
-      <h1 className={settingsStyles.title}>Repos</h1>
+      <PaneHeader title="Repos" actions={[]} />
       {configError !== null && <Alert severity="error">{configError.message}</Alert>}
       {configError === null && config === null && <Spinner label="Loading repos settings" delay={0} />}
       {configError === null && config !== null && (

@@ -36,6 +36,7 @@ const makeIcon = (name: string, body: ReactNode) => {
 
 export const ChevronRightIcon = makeIcon("ChevronRightIcon", <path d="m9 18 6-6-6-6" />);
 export const ChevronDownIcon = makeIcon("ChevronDownIcon", <path d="m6 9 6 6 6-6" />);
+export const ChevronUpIcon = makeIcon("ChevronUpIcon", <path d="m18 15-6-6-6 6" />);
 export const MoreIcon = makeIcon(
   "MoreIcon",
   <>
@@ -46,6 +47,8 @@ export const MoreIcon = makeIcon(
 );
 export const CloseIcon = makeIcon("CloseIcon", <><path d="M18 6 6 18" /><path d="m6 6 12 12" /></>);
 export const CheckIcon = makeIcon("CheckIcon", <path d="M20 6 9 17l-5-5" />);
+export const ArrowUpIcon = makeIcon("ArrowUpIcon", <><path d="m5 12 7-7 7 7" /><path d="M12 19V5" /></>);
+export const ArrowDownIcon = makeIcon("ArrowDownIcon", <><path d="M12 5v14" /><path d="m19 12-7 7-7-7" /></>);
 export const ArrowLeftIcon = makeIcon("ArrowLeftIcon", <><path d="m12 19-7-7 7-7" /><path d="M19 12H5" /></>);
 export const ArrowReturnIcon = makeIcon(
   "ArrowReturnIcon",
@@ -330,6 +333,7 @@ export const iconsByName: Readonly<Record<string, (p: IconProps) => JSX.Element>
   RefreshIcon,
   CopyIcon,
   ExternalLinkIcon,
+  ChevronUpIcon,
   UploadIcon,
   AttachIcon,
   EditIcon,

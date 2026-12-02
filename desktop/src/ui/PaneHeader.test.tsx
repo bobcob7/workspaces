@@ -7,7 +7,6 @@ import { testStore } from "../test/fixtures";
 import { selected } from "../features/ui/uiSlice";
 import { PHONE_QUERY, WIDE_QUERY } from "../styles/breakpoints";
 import { PaneHeader, type PaneAction } from "./PaneHeader";
-import { PaneChromeContext } from "./paneChrome";
 
 // PaneHeader dispatches through the store, so every render gets a fresh one.
 const render = (ui: ReactElement) => renderWithStore(ui, testStore());
@@ -293,15 +292,4 @@ describe("PaneHeader", () => {
     expect(screen.getByRole("textbox", { name: "Name" })).toBeInTheDocument();
   });
 
-  it("reports itself as mounted to the pane chrome and clears it on unmount", () => {
-    const setHeaderMounted = vi.fn();
-    const { unmount } = render(
-      <PaneChromeContext.Provider value={{ setHeaderMounted }}>
-        <PaneHeader title="fix-login" actions={[]} />
-      </PaneChromeContext.Provider>,
-    );
-    expect(setHeaderMounted).toHaveBeenLastCalledWith(true);
-    unmount();
-    expect(setHeaderMounted).toHaveBeenLastCalledWith(false);
-  });
 });

@@ -2,12 +2,6 @@
   max-width: 920px;
 }
 
-.title {
-  margin: 0 0 var(--space-3);
-  font-size: var(--font-size-xl);
-  font-weight: var(--font-weight-bold);
-}
-
 .section {
   margin-top: var(--space-5);
 }

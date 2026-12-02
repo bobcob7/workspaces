@@ -6,10 +6,11 @@ import { isWeb } from "../../platform";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { DisabledReason } from "../../ui/DisabledReason";
 import { EmptyState } from "../../ui/EmptyState";
+import { SplitPane } from "../../ui/SplitPane";
 import { InlineEditor } from "../../ui/InlineEditor";
 import { PaneHeader, type PaneAction } from "../../ui/PaneHeader";
-import { IconButton as UiIconButton } from "../../ui/IconButton";
 import { Tag } from "../../ui/Tag";
+import { ArrowReturnIcon, ChevronDownIcon, ChevronUpIcon, EyeOffIcon } from "../../ui/icons";
 import { type MenuItemSpec } from "../../ui/OverflowMenu";
 import { ConversationView } from "../conversation/ConversationView";
 import { ReplyBox } from "../terminals/ReplyBox";
@@ -29,8 +30,8 @@ import { openWorkspace, renameEntry, setEntryHidden, stopAgent } from "./agentsS
 import { attachAction } from "./undo";
 import { ChildrenCard } from "./ChildrenCard";
 import { EnvBadge } from "./EnvBadge";
-import { StatusDot } from "./StatusDot";
-import { childrenOf, isLive } from "./status";
+import { StatusDot } from "../../ui/StatusDot";
+import { childrenOf, dotStatusOf, isLive, statusLabels } from "./status";
 import { RemoveDialog, asError } from "./RemoveDialog";
 import { entryActions, type ActionState } from "./remote";
 import { ProjectTag } from "../wiki/ProjectTag";
@@ -61,24 +62,6 @@ const terminalFor = (items: readonly TerminalInfo[], entry: Entry): TerminalInfo
 };
 
 const attentionLabel = (attention: LoopAttention): string => (attention === "blocked" ? "Blocked" : "Needs attention");
-
-const EyeOffIcon = (): JSX.Element => (
-  <svg
-    width="14"
-    height="14"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-2.8 3.7M6.6 6.6C3.7 8.4 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6" />
-    <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
-    <path d="m3 3 18 18" />
-  </svg>
-);
 
 export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
   const dispatch = useAppDispatch();
@@ -273,28 +256,215 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
       : []),
   ];
   const offline = remote && !entry.environmentOnline;
+  const showDetailsBlock = detailsShown || cardsShown;
+  const split = !phone && showDetailsBlock;
+  const detailsBlock = showDetailsBlock ? (
+      <div className={`${styles.details} ${split ? styles.detailsSplit : ""}`}>
+        {detailsShown && (
+          <div className={styles.facts}>
+            {entry.stale === true && (
+              <p id="agents-detail-offline" className={styles.factNote}>
+                Started before the daemon; ws restart gives it the new environment
+              </p>
+            )}
+            <div className={styles.meta}>
+              {remote ? (
+                <Tooltip title={actions.openFolder.reason ?? ""} disableHoverListener={actions.openFolder.reason === undefined}>
+                  <span className={styles.mono}>{entry.path}</span>
+                </Tooltip>
+              ) : (
+                <Tooltip title="Open in the file manager">
+                  <button
+                    type="button"
+                    className={styles.path}
+                    aria-label={entry.path}
+                    onClick={() => void dispatch(openWorkspace({ entry, with: "fileManager" }))}
+                  >
+                    {entry.path}
+                  </button>
+                </Tooltip>
+              )}
+              {crossParent && (
+                <span className={styles.note}>{`Started on ${entry.environment} from ${parent.name} on ${parent.environment}`}</span>
+              )}
+              {!crossParent && remote && parent !== undefined && (
+                <span className={styles.note}>Runs on {entry.environment}, like its parent</span>
+              )}
+              {parent === undefined && entry.scopeParent !== null && (
+                <span className={styles.note}>{`Started from ${entry.scopeParent.workspaceId} on ${entry.scopeParent.environment}`}</span>
+              )}
+              {entry.sessionId !== null && <span className={styles.mono}>session {entry.sessionId}</span>}
+              {run?.endpoint && <span className={styles.mono}>endpoint {run.endpoint}</span>}
+              {stepText !== null && <Chip size="small" variant="outlined" label={stepText} />}
+              {usageText !== null && <Chip size="small" variant="outlined" label={usageText} />}
+              {entry.repos.map((r) => (
+                <Tooltip key={r.path} title={r.id}>
+                  <Chip size="small" label={repoLabel(r.id, r.ref)} />
+                </Tooltip>
+              ))}
+              {parent !== undefined && (
+                <Tooltip
+                  title={
+                    crossParent
+                      ? "Started from this workspace; removed by the controller after it is removed"
+                      : "Started from this workspace, and removed with it"
+                  }
+                >
+                  <Chip
+                    size="small"
+                    variant="outlined"
+                    clickable
+                    className={styles.parentChip}
+                    icon={<ArrowReturnIcon />}
+                    label={parent.name}
+                    aria-label={parent.name}
+                    onClick={() => dispatch(selected(parent.key))}
+                  />
+                </Tooltip>
+              )}
+              {entry.scope !== null && <ScopeBadges scope={entry.scope} />}
+              {loopRun !== null && loopRun.attention !== null && (
+                <Tooltip title={`A run of loop ${loopRun.loop}; shown until it's resolved`}>
+                  <Chip size="small" color="warning" label={attentionLabel(loopRun.attention)} />
+                </Tooltip>
+              )}
+              {loopRun !== null && <Chip size="small" variant="outlined" label={`Loop ${loopRun.loop}`} />}
+              {entry.hidden && (
+                <Tooltip title="Left out of the Agents list's groups and the waiting count; Unhide shows it">
+                  <Chip size="small" icon={<EyeOffIcon />} label="Hidden" />
+                </Tooltip>
+              )}
+              {reviewing !== undefined && (
+                <Chip
+                  size="small"
+                  color="primary"
+                  variant="outlined"
+                  clickable
+                  label={`Reviewing ${ownerRepo(reviewing.repo)}#${reviewing.number}`}
+                  onClick={() => {
+                    dispatch(reviewSelected(reviewing.key));
+                    dispatch(sectionChosen("reviews"));
+                  }}
+                />
+              )}
+            </div>
+            {loopRun !== null && loopRun.attention !== null && (
+              <p className={styles.factNote}>{`A run of loop ${loopRun.loop}; shown until it's resolved`}</p>
+            )}
+            {entry.hidden && (
+              <p className={styles.factNote}>Left out of the Agents list's groups and the waiting count; Unhide shows it</p>
+            )}
+            {entry.detail !== null && <p className={styles.detail}>{entry.detail}</p>}
+            {entry.intent !== null && (
+              <details className={styles.intent}>
+                <summary>Task</summary>
+                <p>{entry.intent}</p>
+              </details>
+            )}
+            {entry.result !== null && <p className={styles.result}>{entry.result}</p>}
+            {entry.links.length > 0 && (
+              <div className={styles.links}>
+                {entry.links.map((link) => (
+                  <Chip
+                    key={link.href}
+                    size="small"
+                    color="primary"
+                    variant="outlined"
+                    clickable
+                    label={link.href.replace(/^https:\/\/github\.com\//, "")}
+                    onClick={() => void api.openExternal(link.href)}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        {cardsShown && (
+          <>
+            <RootProgress entry={entry} />
+            <ChildrenCard entry={entry} />
+            {run !== null && <RunCard entry={entry} run={run} />}
+          </>
+        )}
+      </div>
+  ) : null;
+  const lower = (
+    <div className={styles.rest}>
+        {remote && isAgent && !isRunner && <p className={styles.note}>{actions.conversation.reason}</p>}
+        {shellShown && dirTerminal !== undefined ? (
+          <TerminalView terminalKey={dirTerminal.key} generation={dirTerminal.generation} />
+        ) : showConversation && entry.sessionId !== null ? (
+          <>
+            <ConversationView
+              sessionId={entry.sessionId}
+              workspaceId={isRunner ? entry.workspaceId : null}
+              status={entry.status}
+              detail={entry.detail}
+              onShowTerminal={() => dispatch(agentViewChosen("terminal"))}
+              linkWorkspaceId={remote ? null : entry.workspaceId}
+            />
+            {terminal !== undefined && termKey !== null && (
+              <ReplyBox terminalKey={termKey} disabled={!attached || terminal.state === "opening"} citeWorkspaceId={remote ? null : entry.workspaceId} />
+            )}
+          </>
+        ) : terminal !== undefined && termKey !== null ? (
+          <>
+            <TerminalView terminalKey={termKey} generation={terminal.generation} />
+            {isAgent && (
+              <ReplyBox terminalKey={termKey} disabled={!attached || terminal.state === "opening"} citeWorkspaceId={remote ? null : entry.workspaceId} />
+            )}
+          </>
+        ) : isAgent && !isRunner && entry.status !== "starting" ? (
+          // Not attached: the terminal tab explains it and offers Attach (or Resume for a stopped agent).
+          // An offline reason is the DisabledReason above, which the button names through aria-describedby.
+          <EmptyState
+            title="Not attached"
+            action={
+              <Button
+                variant="outlined"
+                onClick={attach}
+                aria-disabled={!actions.attach.enabled || undefined}
+                aria-describedby={actions.attach.enabled ? undefined : offline ? `offline-${entry.key}` : `attach-reason-${entry.key}`}
+              >
+                {isLive(entry.status) ? "Attach" : "Resume"}
+              </Button>
+            }
+            secondary={!actions.attach.enabled && !offline ? <DisabledReason id={`attach-reason-${entry.key}`}>{reasonOf(actions.attach)}</DisabledReason> : undefined}
+          >
+            {isLive(entry.status) ? "Attach to show this agent's terminal here." : "Resume attaches to it and restarts it."}
+          </EmptyState>
+        ) : (
+          <div className={styles.placeholder}>
+            {entry.kind === "shell" && "This shell runs in another terminal."}
+            {entry.kind === "pending" && "ws is still handing this workspace to its session."}
+            {entry.kind === "unknown" && "This directory has no ws state; ws never deletes it."}
+            {isAgent && !isLive(entry.status) && "The agent is stopped. Resume attaches to it and restarts it."}
+            {isAgent && entry.status === "starting" && "The agent is starting."}
+          </div>
+        )}
+    </div>
+  );
   return (
     <section className={styles.root} aria-label={entry.name}>
       <PaneHeader
         title={entry.name}
-        status={<StatusDot status={entry.status} withLabel />}
+        status={<StatusDot status={dotStatusOf(entry.status)} label={statusLabels[entry.status]} showLabel />}
         tags={
           <>
             {!phone && (
-              <UiIconButton
-                label={expanded ? "Collapse details" : "Expand details"}
-                icon={<span aria-hidden="true">{expanded ? "▴" : "▾"}</span>}
-                aria-expanded={expanded}
-                onClick={toggleExpanded}
-              />
+              <Button size="small" startIcon={expanded ? <ChevronUpIcon /> : <ChevronDownIcon />} aria-expanded={expanded} onClick={toggleExpanded}>
+                Details
+              </Button>
             )}
             {phone && (
-              <UiIconButton
-                label="Details"
-                icon={<span aria-hidden="true">{detailsOpen ? "▴" : "▾"}</span>}
+              <Button
+                size="small"
+                startIcon={detailsOpen ? <ChevronUpIcon /> : <ChevronDownIcon />}
                 aria-expanded={detailsOpen}
                 onClick={() => setDetailsOpen((o) => !o)}
-              />
+              >
+                Details
+              </Button>
             )}
             {entry.model !== null && (
               <Tooltip title={modelTooltip(entry) ?? ""} disableHoverListener={modelTooltip(entry) === undefined}>
@@ -343,6 +513,10 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
           {`The directory stays ${entry.workspaceId}.`}
         </Typography>
       )}
+      {offline && <p className={styles.note}>{`${entry.environment} is offline; the last known status is shown`}</p>}
+      {entry.environmentOnline && entry.snapshotStale && (
+        <p className={styles.note}>{`${entry.environment} hasn't reported lately; the status may be old`}</p>
+      )}
       {remote && isAgent && !isRunner && offline && <DisabledReason id={`offline-${entry.key}`}>{actions.attach.reason}</DisabledReason>}
       {isAgent && !isRunner && (
         <Tabs aria-label="View" value={shownView} onChange={(_e, value: AgentView) => dispatch(agentViewChosen(value))}>
@@ -351,176 +525,25 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
           {dirTerminal !== undefined && <Tab value="shell" label="Shell" />}
         </Tabs>
       )}
-      {(detailsShown || cardsShown) && (
-        <div className={styles.details}>
-          {detailsShown && (
-            <div className={styles.facts}>
-              {phone && entry.stale === true && (
-                <Chip size="small" variant="outlined" label="old environment" title="Started before the background service; ws restart gives it the new environment" />
-              )}
-              <div className={styles.meta}>
-                {remote ? (
-                  <span className={styles.mono} title={actions.openFolder.reason}>
-                    {entry.path}
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    className={styles.path}
-                    title="Open in the file manager"
-                    onClick={() => void dispatch(openWorkspace({ entry, with: "fileManager" }))}
-                  >
-                    {entry.path}
-                  </button>
-                )}
-                {crossParent && (
-                  <span className={styles.note}>{`Started on ${entry.environment} from ${parent.name} on ${parent.environment}`}</span>
-                )}
-                {!crossParent && remote && parent !== undefined && (
-                  <span className={styles.note}>Runs on {entry.environment}, like its parent</span>
-                )}
-                {parent === undefined && entry.scopeParent !== null && (
-                  <span className={styles.note}>{`Started from ${entry.scopeParent.workspaceId} on ${entry.scopeParent.environment}`}</span>
-                )}
-                {entry.sessionId !== null && <span className={styles.mono}>session {entry.sessionId}</span>}
-                {run?.endpoint && <span className={styles.mono}>endpoint {run.endpoint}</span>}
-                {stepText !== null && <Chip size="small" variant="outlined" label={stepText} />}
-                {usageText !== null && <Chip size="small" variant="outlined" label={usageText} />}
-                {entry.repos.map((r) => (
-                  <Chip key={r.path} size="small" label={repoLabel(r.id, r.ref)} title={r.id} />
-                ))}
-                {parent !== undefined && (
-                  <Chip
-                    size="small"
-                    variant="outlined"
-                    clickable
-                    className={styles.parentChip}
-                    label={`↳ ${parent.name}`}
-                    title={
-                      crossParent
-                        ? "Started from this workspace; removed by the controller after it is removed"
-                        : "Started from this workspace, and removed with it"
-                    }
-                    onClick={() => dispatch(selected(parent.key))}
-                  />
-                )}
-                {entry.scope !== null && <ScopeBadges scope={entry.scope} />}
-                {loopRun !== null && loopRun.attention !== null && (
-                  <Chip
-                    size="small"
-                    color="warning"
-                    label={attentionLabel(loopRun.attention)}
-                    title={`A run of loop ${loopRun.loop}; shown until it's resolved`}
-                  />
-                )}
-                {loopRun !== null && <Chip size="small" variant="outlined" label={`Loop ${loopRun.loop}`} />}
-                {entry.hidden && (
-                  <Chip
-                    size="small"
-                    icon={<EyeOffIcon />}
-                    label="Hidden"
-                    title="Left out of the Agents list's groups and the waiting count; Unhide shows it"
-                  />
-                )}
-                {reviewing !== undefined && (
-                  <Chip
-                    size="small"
-                    color="primary"
-                    variant="outlined"
-                    clickable
-                    label={`Reviewing ${ownerRepo(reviewing.repo)}#${reviewing.number}`}
-                    onClick={() => {
-                      dispatch(reviewSelected(reviewing.key));
-                      dispatch(sectionChosen("reviews"));
-                    }}
-                  />
-                )}
-              </div>
-              {entry.detail !== null && <p className={styles.detail}>{entry.detail}</p>}
-              {entry.intent !== null && (
-                <details className={styles.intent}>
-                  <summary>Task</summary>
-                  <p>{entry.intent}</p>
-                </details>
-              )}
-              {entry.result !== null && <p className={styles.result}>{entry.result}</p>}
-              {entry.links.length > 0 && (
-                <div className={styles.links}>
-                  {entry.links.map((link) => (
-                    <Chip
-                      key={link.href}
-                      size="small"
-                      color="primary"
-                      variant="outlined"
-                      clickable
-                      label={link.href.replace(/^https:\/\/github\.com\//, "")}
-                      onClick={() => void api.openExternal(link.href)}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-          {cardsShown && (
-            <>
-              <RootProgress entry={entry} />
-              <ChildrenCard entry={entry} />
-              {run !== null && <RunCard entry={entry} run={run} />}
-            </>
-          )}
-        </div>
-      )}
-      {remote && isAgent && !isRunner && <p className={styles.note}>{actions.conversation.reason}</p>}
-      {shellShown && dirTerminal !== undefined ? (
-        <TerminalView terminalKey={dirTerminal.key} generation={dirTerminal.generation} />
-      ) : showConversation && entry.sessionId !== null ? (
-        <>
-          <ConversationView
-            sessionId={entry.sessionId}
-            workspaceId={isRunner ? entry.workspaceId : null}
-            status={entry.status}
-            detail={entry.detail}
-            onShowTerminal={() => dispatch(agentViewChosen("terminal"))}
-            linkWorkspaceId={remote ? null : entry.workspaceId}
+      {split ? (
+        <div className={styles.splitHost}>
+          <SplitPane
+            id="agentDetailsHeight"
+            orientation="horizontal"
+            defaultSize={200}
+            min={80}
+            max="70%"
+            secondaryMin={160}
+            label="Resize details"
+            primary={detailsBlock}
+            secondary={lower}
           />
-          {terminal !== undefined && termKey !== null && (
-            <ReplyBox terminalKey={termKey} disabled={!attached || terminal.state === "opening"} citeWorkspaceId={remote ? null : entry.workspaceId} />
-          )}
-        </>
-      ) : terminal !== undefined && termKey !== null ? (
-        <>
-          <TerminalView terminalKey={termKey} generation={terminal.generation} />
-          {isAgent && (
-            <ReplyBox terminalKey={termKey} disabled={!attached || terminal.state === "opening"} citeWorkspaceId={remote ? null : entry.workspaceId} />
-          )}
-        </>
-      ) : isAgent && !isRunner && entry.status !== "starting" ? (
-        // Not attached: the terminal tab explains it and offers Attach (or Resume for a stopped agent).
-        // An offline reason is the DisabledReason above, which the button names through aria-describedby.
-        <EmptyState
-          title="Not attached"
-          action={
-            <Button
-              variant="outlined"
-              onClick={attach}
-              aria-disabled={!actions.attach.enabled || undefined}
-              aria-describedby={actions.attach.enabled ? undefined : offline ? `offline-${entry.key}` : `attach-reason-${entry.key}`}
-            >
-              {isLive(entry.status) ? "Attach" : "Resume"}
-            </Button>
-          }
-          secondary={!actions.attach.enabled && !offline ? <DisabledReason id={`attach-reason-${entry.key}`}>{reasonOf(actions.attach)}</DisabledReason> : undefined}
-        >
-          {isLive(entry.status) ? "Attach to show this agent's terminal here." : "Resume attaches to it and restarts it."}
-        </EmptyState>
-      ) : (
-        <div className={styles.placeholder}>
-          {entry.kind === "shell" && "This shell runs in another terminal."}
-          {entry.kind === "pending" && "ws is still handing this workspace to its session."}
-          {entry.kind === "unknown" && "This directory has no ws state; ws never deletes it."}
-          {isAgent && !isLive(entry.status) && "The agent is stopped. Resume attaches to it and restarts it."}
-          {isAgent && entry.status === "starting" && "The agent is starting."}
         </div>
+      ) : (
+        <>
+          {detailsBlock}
+          {lower}
+        </>
       )}
       <RemoveDialog entry={entry} open={confirming} onClose={() => setConfirming(false)} />
     </section>

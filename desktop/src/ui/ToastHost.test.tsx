@@ -251,13 +251,17 @@ describe("ToastHost", () => {
     expect(within(stack()).getByText("older")).toBeInTheDocument();
   });
 
-  it("shows the raw backend text in a Details disclosure", () => {
+  it("shows the raw backend text in a Details disclosure", async () => {
     const store = setup();
     act(() => {
       store.dispatch(noticeShown({ severity: "error", message: "Couldn't copy", detail: "EPERM: write denied" }));
     });
-    expect(within(stack()).getByText("Details")).toBeInTheDocument();
-    expect(within(stack()).getByText("EPERM: write denied")).toBeInTheDocument();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const toggle = within(stack()).getByRole("button", { name: "Details" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(within(stack()).getByText("EPERM: write denied")).toBeVisible();
   });
 
   it("opens an href action in the browser and dismisses the toast", async () => {

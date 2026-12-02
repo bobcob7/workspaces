@@ -1,6 +1,7 @@
 import { Checkbox, FormControlLabel } from "@mui/material";
 import { useState, type JSX } from "react";
 import type { Entry } from "../../api";
+import { ArrowReturnIcon } from "../../ui/icons";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { repoLabel } from "../../format";
 import { useAppDispatch, useAppSelector } from "../../store";
@@ -89,7 +90,7 @@ export const RemoveDialog = ({ entry, open, onClose }: RemoveDialogProps): JSX.E
             </li>
             {descendants.map(({ entry: d, depth }) => (
               <li key={d.key} style={{ paddingLeft: `${depth * TREE_INDENT_PX}px` }} className={keepChildren && !swept.has(d.key) ? styles.kept : undefined}>
-                ↳ <b>{d.name}</b> <span className={styles.muted}>{describe(d)}</span>
+                <ArrowReturnIcon /> <b>{d.name}</b> <span className={styles.muted}>{describe(d)}</span>
               </li>
             ))}
           </ul>

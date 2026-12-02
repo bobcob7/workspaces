@@ -1,5 +1,5 @@
 import { useMediaQuery } from "@mui/material";
-import { useEffect, useMemo, useState, type JSX, type MouseEvent } from "react";
+import { useEffect, type JSX, type MouseEvent } from "react";
 import { AgentsActions } from "./features/agents/AgentsActions";
 import { AgentsMain } from "./features/agents/AgentsMain";
 import { fetchEntries } from "./features/agents/agentsSlice";
@@ -39,9 +39,7 @@ import { WikiPane } from "./features/wiki/WikiPane";
 import { followTray } from "./features/ui/tray";
 import { SidebarToggle } from "./features/ui/SidebarToggle";
 import { sidebarToggled, type Section } from "./features/ui/uiSlice";
-import { ShellBackBar } from "./ShellBackBar";
 import { Banner } from "./ui/Banner";
-import { PaneChromeContext, type PaneChrome } from "./ui/paneChrome";
 import { SplitPane } from "./ui/SplitPane";
 import { ShortcutsPanel } from "./ui/ShortcutsPanel";
 import { ToastHost } from "./ui/ToastHost";
@@ -120,8 +118,6 @@ export const App = (): JSX.Element => {
   const sidebarCollapsed = useAppSelector((s) => s.ui.sidebarCollapsed);
   const phone = useMediaQuery(PHONE_QUERY);
   const wide = useMediaQuery(WIDE_QUERY);
-  const [headerMounted, setHeaderMounted] = useState(false);
-  const paneChrome = useMemo<PaneChrome>(() => ({ setHeaderMounted }), []);
   const view = sectionViews[section] ?? agentsView;
   useEnvironmentsPolling();
   useEffect(() => {
@@ -148,7 +144,7 @@ export const App = (): JSX.Element => {
     document.getElementById("main")?.focus();
   };
   return (
-    <PaneChromeContext.Provider value={paneChrome}>
+    <>
       <div className={styles.root} data-narrow-pane={narrowPane}>
         <a href="#main" className={styles.skip} onClick={skipToMain}>
           Skip to content
@@ -185,7 +181,6 @@ export const App = (): JSX.Element => {
               }
               secondary={
                 <main id="main" tabIndex={-1} className={styles.main}>
-                  <ShellBackBar headerMounted={headerMounted} />
                   {phone && <Warnings section={section} />}
                   <view.pane />
                 </main>
@@ -204,6 +199,6 @@ export const App = (): JSX.Element => {
         <FixDialog />
         <ToastHost />
       </div>
-    </PaneChromeContext.Provider>
+    </>
   );
 };

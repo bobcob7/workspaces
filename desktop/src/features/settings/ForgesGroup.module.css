@@ -3,12 +3,6 @@
   max-width: 820px;
 }
 
-.title {
-  margin: 0 0 var(--space-3);
-  font-size: 20px;
-  font-weight: 650;
-}
-
 .scroll {
   overflow-x: auto;
 }
@@ -51,7 +45,7 @@
 .primary {
   display: block;
   margin-top: var(--space-0-5);
-  font-family: var(--font-sans, inherit);
+  font-family: var(--font-sans);
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
 }

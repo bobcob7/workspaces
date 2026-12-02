@@ -2,12 +2,13 @@ import { Button } from "@mui/material";
 import { useId, useState, type JSX } from "react";
 import type { Entry } from "../../api";
 import { useAppDispatch, useAppSelector } from "../../store";
+import { ChevronDownIcon, ChevronRightIcon } from "../../ui/icons";
 import { selected } from "../ui/uiSlice";
 import { EnvBadge } from "./EnvBadge";
 import { RemoveDialog } from "./RemoveDialog";
 import { isFailed } from "./progress";
-import { childrenOf, statusLabels } from "./status";
-import { StatusDot } from "./StatusDot";
+import { StatusDot } from "../../ui/StatusDot";
+import { childrenOf, dotStatusOf, statusLabels } from "./status";
 import { StepProgress } from "./StepProgress";
 import styles from "./ChildrenCard.module.css";
 
@@ -21,7 +22,7 @@ const ChildRow = ({ child }: { readonly child: Entry }): JSX.Element => {
   const rollup = child.rollup;
   return (
     <li className={styles.row}>
-      <StatusDot status={child.status} />
+      <StatusDot status={dotStatusOf(child.status)} label={statusLabels[child.status]} />
       <span className={styles.name}>{child.name}</span>
       {child.environment !== "local" && <EnvBadge label={child.environment} />}
       <span className={styles.muted}>{statusLabels[child.status]}</span>
@@ -61,7 +62,7 @@ export const ChildrenCard = ({ entry }: { readonly entry: Entry }): JSX.Element 
       <h2 className={styles.heading}>
         <button type="button" className={styles.toggle} aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
           <span aria-hidden="true" className={styles.chevron}>
-            {open ? "▾" : "▸"}
+            {open ? <ChevronDownIcon /> : <ChevronRightIcon />}
           </span>
           Started from this workspace <span className={styles.muted}>{children.length} · removed with it</span>
         </button>
