@@ -5,7 +5,7 @@ rail ([ADR 0031](../../adrs/0031-desktop-sections-rail.md)). It has no
 content of its own until a section needs a setting; the Reviews PR adds
 the first group. Shared frame and rules: [README.md](README.md).
 
-![Settings, Reviews group](img/settings.png)
+Mockup: [Settings, Reviews group](../ui-ux/mockups/settings-1.html#settings-reviews)
 
 ## Layout
 

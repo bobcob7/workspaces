@@ -9,7 +9,7 @@ The flow and decisions behind it are in the [design](README.md) and ADRs
 [desktop-sections](../desktop-sections/README.md). The screenshots are
 mockups, not the app; see [Mockups](#mockups).
 
-![A finished review, with decisions made](img/report.png)
+Mockup: [A finished review, with decisions made](../ui-ux/mockups/report.html#report-findings)
 
 ## Where it lives
 
@@ -69,7 +69,7 @@ one row:
 
 Clicking the row (anywhere but the control and the link) expands it:
 
-![One finding expanded, with a suggestion chosen](img/report-finding.png)
+Mockup: [One finding expanded, with a suggestion chosen](../ui-ux/mockups/report.html#report-finding-open)
 
 - the full body (Markdown), and every anchor;
 - the code excerpt, if the reviewer gave one, highlighted, with line
@@ -123,7 +123,7 @@ Pinned to the bottom of the Findings tab:
 
 ## Comment on N…
 
-![Previewing the review that will be posted](img/report-comment.png)
+Mockup: [Previewing the review that will be posted](../ui-ux/mockups/report.html#report-post)
 
 A wide dialog showing exactly what will be posted
 ([0041](../../adrs/0041-desktop-acts-on-findings.md)):
@@ -152,7 +152,7 @@ discard it on GitHub first.", with **Open on GitHub**.
 
 ## Fix N…
 
-![Sending findings to the requesting agent](img/report-fix.png)
+Mockup: [Sending findings to the requesting agent](../ui-ux/mockups/report.html#report-fix)
 
 - **Target**, two options:
   - **Send to `<requester>`**, with its status dot, when the record names
@@ -168,13 +168,12 @@ discard it on GitHub first.", with **Open on GitHub**.
 - **Send to `<requester>`** or **Start fix agent**. After sending, the
   findings show as done, and a Snackbar offers **Open agent**.
 
-The requester sees the message as a user turn in its conversation:
+The requester sees the message as a user turn in its conversation. (Mockup removed in PR 2 of the UI/UX overhaul; no screen shows this yet.)
 
-![The requesting agent receiving the fix request](img/report-requester.png)
 
 ## While a review runs
 
-![A review with three of five profiles in](img/report-reviewing.png)
+Mockup: [A review with three of five profiles in](../ui-ux/mockups/reviews.html#reviews-pr-reviewing)
 
 The Findings tab appears as soon as the first profile submits; the
 report is re-read every 30 s while the agent works
@@ -186,7 +185,7 @@ reads `3 of 5 profiles in`.
 
 ## Out of date, incomplete, and done
 
-![An out-of-date review with a missing profile and findings already acted on](img/report-outdated.png)
+Mockup: [An out-of-date review with a missing profile and findings already acted on](../ui-ux/mockups/reviews.html#reviews-out-of-date)
 
 - **Out of date**: the amber strip names the commits pushed since,
   and says the decisions stay with the reviewed commit. **Review again**
@@ -199,7 +198,7 @@ reads `3 of 5 profiles in`.
 
 ## Settings
 
-![Reviews settings: profiles, models, and when each runs](img/report-settings.png)
+Mockup: [Reviews settings: profiles, models, and when each runs](../ui-ux/mockups/settings-1.html#settings-reviews)
 
 The Reviews group changes in three places:
 
@@ -226,7 +225,7 @@ The Reviews group changes in three places:
     set it to *Off*. Both ask first, saying what comes back.
   - **New profile**, beside Reset to defaults, opens the editor empty.
 
-![Editing a reviewer profile](img/report-profile-edit.png)
+Mockup: [Editing a reviewer profile](../ui-ux/mockups/settings-1.html#settings-profile-editor)
 
   The editor is a wide dialog:
   - **Name**: lowercase letters, digits, and hyphens; editable only when
@@ -262,18 +261,7 @@ The Reviews group changes in three places:
 
 ## Mockups
 
-[`mockups.html`](mockups.html) draws each screen with the app's colors and
-type, reusing the base styles of
-[desktop-sections/mockups.html](../desktop-sections/mockups.html). Open
-it with a hash (`mockups.html#report-fix`). The PNGs in [`img/`](img/)
-are rendered from it at 1280 × 800:
-
-```console
-$ H=$(find ~/Library/Caches/ms-playwright -name chrome-headless-shell -type f | head -1)
-$ for s in report report-finding report-comment report-fix report-reviewing report-outdated report-requester report-settings report-profile-edit; do
-    "$H" --hide-scrollbars --window-size=1280,800 --screenshot="$PWD/img/$s.png" "file://$PWD/mockups.html#$s"
-  done
-```
+The mockups were removed in PR 2 of the UI/UX overhaul; the screens now live in [docs/design/ui-ux/mockups/](../ui-ux/mockups/).
 
 ## Tests (for the implementing PR)
 

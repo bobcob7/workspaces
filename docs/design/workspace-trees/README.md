@@ -76,7 +76,7 @@ $ ws review list --json --repo github.com/bobcob7/buff-bear
 
 ### A parent and its children
 
-![An agent with the workspaces it started](img/agents-tree.png)
+Mockup: [An agent with the workspaces it started](../ui-ux/mockups/agents.html#agents-list)
 
 - A child's row keeps its place in the status groups; its summary starts
   with `↳ <parent>` so the link is visible without nesting rows, which
@@ -93,7 +93,7 @@ $ ws review list --json --repo github.com/bobcob7/buff-bear
 
 ### Removing a parent
 
-![Removing a parent lists what goes with it](img/agents-remove.png)
+Mockup: [Removing a parent lists what goes with it](../ui-ux/mockups/agents.html#agents-remove)
 
 - The Remove dialog lists the workspace and every descendant with its
   repos and status, says reviews' findings are kept, and titles the
@@ -104,7 +104,7 @@ $ ws review list --json --repo github.com/bobcob7/buff-bear
 
 ### A reviewed pull request whose review was removed
 
-![A reviewed pull request with its review agent removed](img/reviews-removed.png)
+Mockup: [A reviewed pull request with its review agent removed](../ui-ux/mockups/reviews.html#reviews-remove-agent)
 
 - The app reads `ws review list --json` with each check, alongside
   `ws list`, and matches runs to pull requests by `review.pr.number`. A
@@ -117,16 +117,7 @@ $ ws review list --json --repo github.com/bobcob7/buff-bear
 
 ## Mockups
 
-[`mockups.html`](mockups.html) draws the three screens with the app's
-colors and type; open it with a hash (`mockups.html#agents-remove`). The
-PNGs in [`img/`](img/) are rendered from it at 1280 × 800:
-
-```console
-$ H=$(find ~/Library/Caches/ms-playwright -name chrome-headless-shell -type f | head -1)
-$ for s in agents-tree agents-remove reviews-removed; do
-    "$H" --hide-scrollbars --window-size=1280,800 --screenshot="$PWD/img/$s.png" "file://$PWD/mockups.html#$s"
-  done
-```
+The mockups were removed in PR 2 of the UI/UX overhaul; the screens now live in [docs/design/ui-ux/mockups/](../ui-ux/mockups/).
 
 ## Out of scope
 

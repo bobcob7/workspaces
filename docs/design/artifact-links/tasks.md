@@ -44,4 +44,4 @@ commit. Three stacked PRs; the second and third name the base they stack on.
 - [x] **T8** Mock data and screenshots of the built app
   (`desktop/docs/artifact-links-*.png`, Playwright against Vite and the Tauri
   mock), linked from the PR. These are distinct from the design mockups in
-  `img/`, which T1 renders from `mockups.html`.
+  `img/`, which T1 rendered from `mockups.html` (both removed in PR 2 of the UI/UX overhaul).

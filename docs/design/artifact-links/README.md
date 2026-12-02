@@ -173,30 +173,20 @@ None needed. Existing artifacts get `created`, `revised`, `commented` and `resol
 
 ## Mockups
 
-[`mockups.html`](mockups.html) draws the screens with the app's colors and
-type; open it with a hash (`mockups.html#artifact-page`). The PNGs in
-[`img/`](img/) are rendered from it:
-
-```console
-$ H=$(find ~/.cache/ms-playwright -name chrome-headless-shell -type f | head -1)
-$ for s in artifact-page conversation-strip; do
-    "$H" --hide-scrollbars --window-size=1280,800 --screenshot="$PWD/img/$s.png" "file://$PWD/mockups.html#$s"
-  done
-$ "$H" --hide-scrollbars --window-size=390,844 --screenshot="$PWD/img/conversation-strip-phone.png" "file://$PWD/mockups.html#conversation-strip"
-```
+The mockups were removed in PR 2 of the UI/UX overhaul; the screens now live in [docs/design/ui-ux/mockups/](../ui-ux/mockups/).
 
 The artifact page with its Conversations section:
 
-![Artifact page with the Conversations section](img/artifact-page.png)
+Mockup: [Artifact page with the Conversations section](../ui-ux/mockups/artifacts.html#artifacts-conversations)
 
 The conversation view with the strip, linked references, a reference in
 code (not linked) and the collapsed hint row:
 
-![Conversation view with the strip](img/conversation-strip.png)
+Mockup: [Conversation view with the strip](../ui-ux/mockups/conversation.html#conversation-view)
 
 At phone width the strip wraps to "+n more":
 
-![Conversation strip on a phone](img/conversation-strip-phone.png)
+Mockup: [Conversation strip on a phone](../ui-ux/mockups/conversation.html#conversation-view)
 
 ## Answered questions
 
