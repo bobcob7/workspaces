@@ -7,6 +7,9 @@
   <link rel="stylesheet" href="../../../ui/tokens.css">
   <link rel="stylesheet" href="kit.css">
   <script src="kit.js"></script>
+  <style>
+    .progress--failed .progress__bar { background: var(--color-danger); }
+  </style>
 </head>
 <body>
 <!--
@@ -35,6 +38,13 @@
           online, offline or unknown beside the dot (A91).</li>
         <li>Idle is shown as Idle, not Waiting, and the count is "need input" (A101).</li>
         <li>Phone: the list is the first screen; the detail opens on tap and Back returns to the list.</li>
+        <li>"Show hidden (2)" is on here, so the hidden agent old-spike is in the list with its Hidden tag; off, it is left out.</li>
+        <li>Renames from EntryRow.tsx:26: "Not in a workspace" (an agent whose session isn't in a ws directory) is "Started outside ws" on old agent rows (triage-notes); "Empty workspace" (an entry with no detail, task or repos) is "No repos" (shell row scratch-2). Both are in the inventory and belong in terminology.md renames when that file is next edited (T1 may not edit it).</li>
+        <li>Each row can end with the model name (EntryRow's model label): fix-login and wiki-scopes show it. The row tooltip carries the model details.</li>
+        <li>A finished agent with a failing verdict (docs-review, FAIL) draws its progress bar in the danger colour (StepProgress failed). The page's one &lt;style&gt; block sets that from a token; listed as a kit gap.</li>
+        <li>Top bar: "Restore stopped agents" reads "Restore stopped agents (this machine)" once an environment is enrolled, as this page has; the result toast names the machine (terminology.md renames).</li>
+        <li>The status select's seven options are on agents-list-status. Freshness is in the status bar (A45), not a refresh spinner.</li>
+        <li>Stale environments: an online environment that hasn't reported lately gets a "stale" tag with the tooltip "{env} hasn't reported lately; the status may be old" (docs-pass row); offline gets "{env} is offline; the last known status is shown".</li>
         <li>An environment that hasn't enrolled yet ("studio hasn't enrolled yet", environments.ts:38) is not a chip here, because the list only offers enrolled environments. It is shown on settings-2 environments (T12).</li>
       </ul>
     </header>
@@ -58,12 +68,12 @@
             </div>
             <div class="row-gap">
               <button type="button" class="select" style="width: auto" aria-label="Status">Status: All statuses <span class="icon" data-icon="chevron-down"></span></button>
-              <button type="button" class="chip" aria-pressed="false"><span class="icon" data-icon="eye-off"></span>Show hidden (2)</button>
+              <button type="button" class="chip" aria-pressed="true"><span class="icon" data-icon="eye-off"></span>Show hidden (2)</button>
             </div>
             <div class="row-gap" role="group" aria-label="Environment">
               <button type="button" class="chip" aria-pressed="true"><span class="icon" data-icon="check"></span>All</button>
-              <button type="button" class="chip" aria-pressed="false" title="online"><span class="dot" data-status="online"></span>This machine</button>
-              <button type="button" class="chip" aria-pressed="false" title="online"><span class="dot" data-status="online"></span>mini</button>
+              <button type="button" class="chip" aria-pressed="false" title="This machine is online"><span class="dot" data-status="online"></span>This machine · online</button>
+              <button type="button" class="chip" aria-pressed="false" title="mini is online"><span class="dot" data-status="online"></span>mini · online</button>
               <button type="button" class="chip" aria-pressed="false" title="studio is offline (last seen 13:40)"><span class="dot" data-status="offline"></span>studio · offline</button>
               <button type="button" class="chip" aria-pressed="false" title="lab is offline (the ws daemon isn't running)"><span class="dot" data-status="stale"></span>lab · unknown</button>
             </div>
@@ -82,16 +92,17 @@
             </div>
             <div class="list__group"><span class="group-label">All agents</span><span class="count count--neutral">12</span></div>
             <div class="row" role="treeitem" aria-selected="true" aria-expanded="true">
-              <span class="row__toggle" aria-expanded="true"><span class="icon" data-icon="chevron-down"></span></span>
+              <span class="row__toggle" aria-expanded="true" aria-label="Collapse fix-login"><span class="icon" data-icon="chevron-down"></span></span>
               <span class="dot" data-status="working"></span>
               <span class="row__main">
                 <span class="row__title">fix-login</span>
-                <span class="row__meta">Needs attention · Working · Editing auth/session.ts</span>
+                <span class="row__meta">Needs attention · Working</span><span class="row__meta">Editing auth/session.ts</span>
                 <span class="row__meta">
                   <span class="meta">3 children</span>
                   <span class="meta">·</span>
                   <span class="meta">Started by scratch</span>
                 </span>
+                <span class="row__meta"><span class="meta">claude-opus-5-5</span></span>
                 <span class="progress" role="progressbar" aria-label="fix-login progress" aria-valuenow="2" aria-valuemin="0" aria-valuemax="5"><span class="progress__bar" style="width: 40%"></span></span>
                 <span class="meta">2 of 5 steps</span>
               </span>
@@ -104,23 +115,32 @@
             </div>
             <div class="row" role="treeitem" data-level="2" aria-selected="false">
               <span class="dot" data-status="working"></span>
-              <span class="row__main"><span class="row__title">fix-login-t1-review</span><span class="row__meta">Working · Reading the diff · Started by fix-login on mini</span></span>
+              <span class="row__main"><span class="row__title">fix-login-t1-review</span><span class="row__meta">Working · Reading the diff</span><span class="row__meta">Started by fix-login</span></span>
               <span class="row__trail"><span class="tag"><span class="icon" data-icon="environment"></span>mini</span>1m</span>
             </div>
             <div class="row" role="treeitem" aria-selected="false">
+              <span class="dot" data-status="done"></span>
+              <span class="row__main">
+                <span class="row__title">docs-review</span>
+                <span class="row__meta">Done · FAIL · 4 of 4 steps</span>
+                <span class="progress progress--failed" role="progressbar" aria-label="docs-review progress" aria-valuenow="4" aria-valuemin="0" aria-valuemax="4"><span class="progress__bar" style="width: 100%"></span></span>
+              </span>
+              <span class="row__trail">35m</span>
+            </div>
+            <div class="row" role="treeitem" aria-selected="false">
               <span class="dot" data-status="idle"></span>
-              <span class="row__main"><span class="row__title">wiki-scopes</span><span class="row__meta">Idle · Finished the turn</span></span>
+              <span class="row__main"><span class="row__title">wiki-scopes</span><span class="row__meta">Idle · Finished the turn · claude-sonnet-5-5</span></span>
               <span class="row__trail">1h</span>
             </div>
             <div class="row" role="treeitem" aria-selected="false">
               <span class="dot" data-status="stopped"></span>
-              <span class="row__main"><span class="row__title">loam-port</span><span class="row__meta">Stopped · from studio · offline</span></span>
+              <span class="row__main"><span class="row__title">loam-port</span><span class="row__meta">Stopped · from studio</span></span>
               <span class="row__trail"><span class="tag tag--warning" title="studio is offline; the last known status is shown"><span class="icon" data-icon="environment-offline"></span>studio · offline</span>2d</span>
             </div>
             <div class="row" role="treeitem" aria-selected="false">
               <span class="dot" data-status="running"></span>
               <span class="row__main"><span class="row__title">docs-pass</span><span class="row__meta">Running · last report 9m ago</span></span>
-              <span class="row__trail"><span class="tag tag--warning">stale</span>9m</span>
+              <span class="row__trail"><span class="tag tag--warning" title="This machine hasn't reported lately; the status may be old">stale</span>9m</span>
             </div>
             <div class="row" role="treeitem" aria-selected="false">
               <span class="dot" data-status="starting"></span>
@@ -139,7 +159,7 @@
             </div>
             <div class="row" role="treeitem" aria-selected="false">
               <span class="dot" data-status="idle"></span>
-              <span class="row__main"><span class="row__title">triage-notes</span><span class="row__meta">Idle · Not in a workspace</span></span>
+              <span class="row__main"><span class="row__title">triage-notes</span><span class="row__meta">Idle · Started outside ws</span></span>
               <span class="row__trail">6h</span>
             </div>
             <div class="row" role="treeitem" aria-selected="false">
@@ -151,6 +171,11 @@
               <span class="icon" data-icon="terminal"></span>
               <span class="row__main"><span class="row__title">scratch</span><span class="row__meta">Shell · ~/ws/scratch</span></span>
               <span class="row__trail">3d</span>
+            </div>
+            <div class="row" role="treeitem" aria-selected="false">
+              <span class="icon" data-icon="terminal"></span>
+              <span class="row__main"><span class="row__title">scratch-2</span><span class="row__meta">Shell · No repos</span></span>
+              <span class="row__trail">4d</span>
             </div>
           </div>
         </aside>
@@ -165,6 +190,50 @@
         </main>
         <footer class="statusbar" data-kit="statusbar"></footer>
         <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 1a -->
+  <section class="screen" id="agents-list-status">
+    <header class="screen__head">
+      <h2>Agents: status filter open</h2>
+      <p class="screen__audit">Audit: A29, A70</p>
+      <ul class="screen__notes">
+        <li>The Status select lists every choice from status.ts (statusFilterOptions): All statuses, Needs input, Working, Done, Stopped, Shells, Other. It is a native select in the source; the mockup draws it open, with the current choice (Needs input) checked.</li>
+        <li>The list then shows only that group; with none matching, the filtered empty state on agents-empty appears.</li>
+        <li>On phone the select opens as the system picker; the same seven words.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Agents</span>
+          <button type="button" class="btn btn--primary">New agent…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents">
+          <div class="list__header">
+            <div class="search"><span class="icon" data-icon="search"></span><input class="input" type="search" placeholder="Filter agents" aria-label="Search"></div>
+            <div class="row-gap">
+              <button type="button" class="select" style="width: auto" aria-label="Status" aria-haspopup="listbox" aria-expanded="true">Status: Needs input <span class="icon" data-icon="chevron-down"></span></button>
+            </div>
+          </div>
+          <div class="list__body"></div>
+        </aside>
+        <main class="main desk-only"></main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+      <div class="menu" role="listbox" aria-label="Status" style="top: 136px; left: var(--space-4)">
+        <button type="button" class="menu__item" role="option" aria-selected="false">All statuses</button>
+        <button type="button" class="menu__item" role="option" aria-selected="true"><span class="icon" data-icon="check"></span>Needs input</button>
+        <button type="button" class="menu__item" role="option" aria-selected="false">Working</button>
+        <button type="button" class="menu__item" role="option" aria-selected="false">Done</button>
+        <button type="button" class="menu__item" role="option" aria-selected="false">Stopped</button>
+        <button type="button" class="menu__item" role="option" aria-selected="false">Shells</button>
+        <button type="button" class="menu__item" role="option" aria-selected="false">Other</button>
       </div>
     </div>
   </section>
@@ -217,8 +286,8 @@
       <h2>Agents: empty</h2>
       <p class="screen__audit">Audit: A86, A99</p>
       <ul class="screen__notes">
-        <li>Nothing yet (desktop list): "No agents yet" with New agent…; desktop detail pane shows "Select an agent".</li>
-        <li>Filtered (phone): "No agents match" with Clear filters. Desktop shows the same filtered list message in the list column.</li>
+        <li>Nothing yet (desktop): the search box is empty and the status is All statuses; the list shows "No agents yet" with New agent…, and the detail pane shows "Select an agent". Desktop shows nothing yet; it does not show the filtered message here.</li>
+        <li>Filtered (phone): the search box holds "deploy" and the status is Needs input, so the list shows "No agents match" with Clear filters. The sample state matches the label on each width.</li>
         <li>Every agent hidden (desktop detail pane): a second EmptyState with Show hidden.</li>
       </ul>
     </header>
@@ -232,8 +301,12 @@
         <nav class="rail" data-kit="rail" data-current="agents"></nav>
         <aside class="list" aria-label="Agents">
           <div class="list__header">
-            <div class="search"><span class="icon" data-icon="search"></span><input class="input" type="search" placeholder="Filter agents" aria-label="Search" value="deploy"></div>
-            <div class="row-gap">
+            <div class="search desk-only"><span class="icon" data-icon="search"></span><input class="input" type="search" placeholder="Filter agents" aria-label="Search"></div>
+            <div class="search phone-only"><span class="icon" data-icon="search"></span><input class="input" type="search" placeholder="Filter agents" aria-label="Search" value="deploy"></div>
+            <div class="row-gap desk-only">
+              <button type="button" class="select" style="width: auto" aria-label="Status">Status: All statuses <span class="icon" data-icon="chevron-down"></span></button>
+            </div>
+            <div class="row-gap phone-only">
               <button type="button" class="select" style="width: auto" aria-label="Status">Status: Needs input <span class="icon" data-icon="chevron-down"></span></button>
             </div>
           </div>
@@ -285,7 +358,8 @@
         <li>Phone More actions is closed in this default state. Its open form, with Detach, is on agents-detail-attached.</li>
         <li>Chips carry their meaning in text; the title tooltips are kept too (A81).</li>
         <li>"Started before the daemon" (EntryPane.tsx:360, the stale-shell chip in terminology.md; was "old environment") is in the header on both widths, and the Details row explains it in words (EntryPane.tsx:501 shows the same chip in phone facts).</li>
-        <li>Children and Run are cards under Details; Progress is the root progress bar.</li>
+        <li>Children and Run are cards under Details; Progress is the root progress bar. The Children header was "Started from this workspace" and now says "agent" (terminology rule 6); each child row has Open and Remove.</li>
+        <li>Stale: an agent on an online environment that hasn't reported lately gets a "stale" tag beside the environment tag, with the tooltip "{env} hasn't reported lately; the status may be old" (EntryPane.tsx:357); the list row shows the same tag (agents-list, docs-pass).</li>
         <li>Variants: the parent note (EntryPane.tsx:521-525) has three forms. This page shows the cross-environment one, "Started on studio from scratch on This machine". The other two are text only: "Runs on studio, like its parent" (a remote child of a remote parent, EntryPane.tsx:521) and "Started from owner/repo on This machine" (a child whose parent is outside this list, EntryPane.tsx:525).</li>
       </ul>
     </header>
@@ -297,7 +371,7 @@
         <nav class="rail desk-only" data-kit="rail" data-current="agents"></nav>
         <aside class="list desk-only" aria-label="Agents">
           <div class="list__body" role="tree" aria-label="Agents">
-            <div class="row" role="treeitem" aria-selected="true"><span class="dot" data-status="working"></span><span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Needs attention · Working · Editing auth/session.ts</span></span><span class="row__trail">2m</span></div>
+            <div class="row" role="treeitem" aria-selected="true"><span class="dot" data-status="working"></span><span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Needs attention · Working</span><span class="row__meta">Editing auth/session.ts</span></span><span class="row__trail">2m</span></div>
           </div>
         </aside>
         <main class="main">
@@ -325,6 +399,7 @@
               <span class="tag">owner/repo</span>
               <span class="tag">3 children</span>
               <span class="tag"><span class="icon" data-icon="project"></span>Project: Auth (inherited from scratch)</span>
+              <span class="tag tag--warning" title="This machine hasn't reported lately; the status may be old">stale</span>
               <span class="tag tag--warning">Blocked</span>
               <span class="tag tag--accent">Loop 2</span>
               <span class="tag tag--warning">Needs attention</span>
@@ -378,7 +453,7 @@
           <div class="pane-body">
             <div class="card" aria-label="Children">
               <div class="card__header">
-                <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-down"></span>Started from this workspace 3 · removed with it</button>
+                <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-down"></span>Started from this agent 3 · removed with it</button>
               </div>
               <div class="card__body">
                 <div class="row" role="treeitem" data-level="2" aria-selected="false">
@@ -389,7 +464,7 @@
                 </div>
                 <div class="row" role="treeitem" data-level="2" aria-selected="false">
                   <span class="dot" data-status="working"></span>
-                  <span class="row__main"><span class="row__title">fix-login-t1-review</span><span class="row__meta">Working · Reading the diff</span><span class="row__meta"><span class="tag" title="Started from this workspace; removed by the controller after it is removed"><span class="icon" data-icon="environment"></span>mini</span> <span class="tag">hidden</span></span></span>
+                  <span class="row__main"><span class="row__title">fix-login-t1-review</span><span class="row__meta">Working</span><span class="row__meta">Reading the diff</span><span class="row__meta"><span class="tag" title="Started from this agent; removed by the controller after it is removed"><span class="icon" data-icon="environment"></span>mini</span> <span class="tag">hidden</span></span></span>
                   <button type="button" class="btn">Open</button>
                   <button type="button" class="btn btn--danger-text">Remove</button>
                 </div>
@@ -448,7 +523,7 @@
         <nav class="rail desk-only" data-kit="rail" data-current="agents"></nav>
         <aside class="list desk-only" aria-label="Agents">
           <div class="list__body" role="tree" aria-label="Agents">
-            <div class="row" role="treeitem" aria-selected="true"><span class="dot" data-status="working"></span><span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Needs attention · Working · Editing auth/session.ts</span></span><span class="row__trail">2m</span></div>
+            <div class="row" role="treeitem" aria-selected="true"><span class="dot" data-status="working"></span><span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Needs attention · Working</span><span class="row__meta">Editing auth/session.ts</span></span><span class="row__trail">2m</span></div>
           </div>
         </aside>
         <main class="main">
@@ -676,6 +751,7 @@
       <ul class="screen__notes">
         <li>Desktop shows the RemoveDialog for an agent that started three others: the title names them, and the tree lists what goes ("Removed with it").</li>
         <li>The checkbox is checked by default: the children are removed with it. Unchecked, they stay and become top-level, and the Remove button counts only what goes (4 checked, 1 unchecked). The label is the task's wording; the dialog says "agents" for rows and "workspaces" only where files are deleted.</li>
+        <li>The Remove button counts what goes ("Remove 4 agents", RemoveDialog.tsx:98); the single-agent form is plain "Remove" (agents-remove-failed). RemoveDialog's review-kind descriptor "review · its findings are kept" is drawn by T4 (reviews), which owns review rows.</li>
         <li>Workspaces on another environment are removed by the controller even if you leave the agents unchecked (the note under the checkbox).</li>
         <li>The session and workspace warning is shown only when nothing was started; that variant is on agents-remove-failed.</li>
         <li>Busy (phone): the same dialog, Remove shows a spinner and the buttons are disabled until the result comes back.</li>
@@ -771,7 +847,9 @@
       <h2>Orphan shell</h2>
       <p class="screen__audit">Audit: A6, A20</p>
       <ul class="screen__notes">
-        <li>A shell with no agent: the header names the shell and says it exited with its workspace removed; Close is in More actions.</li>
+        <li>A shell with no agent: the header names the shell and says "shell exited; workspace removed". Close is in More actions, shown open here (App.tsx OrphanShell: Close appears once the shell has exited, and removes the tab).</li>
+        <li>While the shell still runs, the header line reads just "shell" and there is no Close; the terminal itself is T2's.</li>
+        <li>If the terminal is gone the pane falls back to the "Select an agent" empty state (agents-list).</li>
       </ul>
     </header>
     <div class="frame">
@@ -786,18 +864,21 @@
               <span class="status desk-only">Stopped</span>
             </div>
             <div class="pane-header__actions">
-              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu" aria-expanded="false"><span class="icon" data-icon="more"></span></button>
+              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu" aria-expanded="true"><span class="icon" data-icon="more"></span></button>
             </div>
             <div class="pane-header__sub">
               <span class="meta">shell exited; workspace removed</span>
             </div>
           </header>
           <div class="pane-body">
-            <div class="terminal" aria-label="Terminal output"><p class="muted">The shell has exited. Close it to remove the tab.</p></div>
+            <div class="terminal" aria-label="Terminal output"><p class="muted" style="white-space: normal; padding-top: calc(var(--space-6) * 3)">The shell has exited. Close it to remove the tab.</p></div>
           </div>
         </main>
         <footer class="statusbar" data-kit="statusbar"></footer>
         <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+      <div class="menu" role="menu" aria-label="More actions" data-phone-anchor="header" style="top: 96px; right: var(--space-4)">
+        <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="close"></span>Close</button>
       </div>
     </div>
   </section>
