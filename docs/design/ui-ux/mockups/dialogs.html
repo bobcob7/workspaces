@@ -32,9 +32,9 @@
       <h2>ConfirmDialog anatomy</h2>
       <p class="screen__audit">Audit: A21d, A21h, A21m, A21o, A21p, A21u, A21w, A21x, A21z, A22e, A22i, A22j, A24, A25, A26</p>
       <ul class="screen__notes">
-        <li>Title is the question naming the object ("Remove agent fix-login?"). The body says what is lost and what stays; the irreversible part is bold.</li>
+        <li>Title is the question naming the object. With children it reads "Remove fix-login and 3 workspaces it started?" (RemoveDialog.tsx). The body says what is lost; the irreversible part is bold. The tree of workspaces removed with it is owned by the agents section page.</li>
         <li>Buttons: <code>Cancel</code> (text, left, initial focus ring) and the danger verb (contained, right). Never "Keep", "OK" or "Yes" (A100).</li>
-        <li>The optional checkbox is for a real variant only: "Also remove the 3 agents it started".</li>
+        <li>The optional checkbox is for a real variant only (RemoveDialog.tsx:78). It is <strong>unchecked by default</strong>, so the children are removed with the agent. Checked, it reads "Keep the workspaces it started on this environment; they become top-level" and only those children stay.</li>
         <li>Phone: still a small centred dialog; the two buttons share the row, or stack full width if they don't fit.</li>
       </ul>
     </header>
@@ -71,9 +71,9 @@
       </div>
       <div class="scrim"></div>
       <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-body">
-        <h2 class="dialog__title" id="confirm-title">Remove agent fix-login?</h2>
-        <p id="confirm-body">The workspace <strong>fix-login-4f2a</strong> and its files are deleted. The branch and the commits already pushed stay on the remote.</p>
-        <div class="check" role="checkbox" aria-checked="true" tabindex="0"><span class="check__box"><span class="icon" data-icon="check"></span></span><span>Also remove the 3 agents it started</span></div>
+        <h2 class="dialog__title" id="confirm-title">Remove fix-login and 3 workspaces it started?</h2>
+        <p id="confirm-body">Their agents are stopped and deleted, and their workspaces are removed with <strong>anything not pushed</strong>.</p>
+        <div class="check" role="checkbox" aria-checked="false" tabindex="0"><span class="check__box"></span><span>Keep the workspaces it started on this environment; they become top-level</span></div>
         <div class="dialog__actions">
           <button type="button" class="btn is-focus">Cancel</button>
           <button type="button" class="btn btn--danger">Remove</button>
@@ -120,9 +120,9 @@
       </div>
       <div class="scrim"></div>
       <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="busy-title" aria-describedby="busy-body" aria-busy="true">
-        <h2 class="dialog__title" id="busy-title">Remove agent fix-login?</h2>
-        <p id="busy-body">The workspace <strong>fix-login-4f2a</strong> and its files are deleted. The branch and the commits already pushed stay on the remote.</p>
-        <div class="check" role="checkbox" aria-checked="true" aria-disabled="true" tabindex="-1"><span class="check__box"><span class="icon" data-icon="check"></span></span><span>Also remove the 3 agents it started</span></div>
+        <h2 class="dialog__title" id="busy-title">Remove fix-login and 3 workspaces it started?</h2>
+        <p id="busy-body">Their agents are stopped and deleted, and their workspaces are removed with <strong>anything not pushed</strong>.</p>
+        <div class="check" role="checkbox" aria-checked="false" aria-disabled="true" tabindex="-1"><span class="check__box"></span><span>Keep the workspaces it started on this environment; they become top-level</span></div>
         <div class="dialog__actions">
           <button type="button" class="btn" disabled>Cancel</button>
           <button type="button" class="btn btn--danger is-loading" disabled aria-describedby="busy-why"><span class="spinner" aria-hidden="true"></span>Remove</button>
@@ -169,9 +169,9 @@
       </div>
       <div class="scrim"></div>
       <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="failed-title" aria-describedby="failed-body">
-        <h2 class="dialog__title" id="failed-title">Remove agent fix-login?</h2>
-        <p id="failed-body">The workspace <strong>fix-login-4f2a</strong> and its files are deleted. The branch and the commits already pushed stay on the remote.</p>
-        <div class="check" role="checkbox" aria-checked="true" tabindex="0"><span class="check__box"><span class="icon" data-icon="check"></span></span><span>Also remove the 3 agents it started</span></div>
+        <h2 class="dialog__title" id="failed-title">Remove fix-login and 3 workspaces it started?</h2>
+        <p id="failed-body">Their agents are stopped and deleted, and their workspaces are removed with <strong>anything not pushed</strong>.</p>
+        <div class="check" role="checkbox" aria-checked="false" tabindex="0"><span class="check__box"></span><span>Keep the workspaces it started on this environment; they become top-level</span></div>
         <div class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Couldn't remove fix-login. Nothing was deleted. Try again, or cancel and check the agent first.
           <span class="disclosure disclosure--row"><button type="button" class="disclosure__header" aria-expanded="false"><span class="icon" data-icon="chevron-right"></span>Details</button><span class="disclosure__body"><pre class="pre">workspace is in use by a running shell</pre></span></span></span></div>
         <div class="dialog__actions">
@@ -396,6 +396,7 @@
       <p class="screen__audit">Audit: §1.3 (A21a–A21z, A22a–A22j). Pattern: <a href="../../../ui/disclosure.md#mapping-every-dialog">disclosure › mapping</a></p>
       <ul class="screen__notes">
         <li>Not an app frame: this table is the index. Every audited dialog appears once, with its new pattern and the screen that shows it.</li>
+        <li>Field-level content (each input, option and table column of a dialog) is owned by the section page that the link names (T1, T3–T6, T11, T12). This page covers the shared anatomy and the dialog chrome; it does not repeat every field. This split is accepted for T13 (rule 5 deviation).</li>
       </ul>
     </header>
     <div class="kit-doc">
