@@ -199,6 +199,39 @@ describe("ReplyBox states", () => {
     expect(document.documentElement.style.getPropertyValue("--composer-height")).toBe("");
   });
 
+  it("follows the composer's height with a ResizeObserver, and disconnects it on unmount", () => {
+    const observers: FakeResizeObserver[] = [];
+    class FakeResizeObserver {
+      readonly callback: ResizeObserverCallback;
+      readonly observe = vi.fn();
+      readonly disconnect = vi.fn();
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback;
+        observers.push(this);
+      }
+    }
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(40);
+    try {
+      const { unmount } = renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} />, testStore());
+      // StrictMode mounts the effect twice, so the last observer is the live one.
+      const live = observers[observers.length - 1];
+      expect(live?.observe).toHaveBeenCalledWith(expect.any(HTMLElement));
+      expect(document.documentElement.style.getPropertyValue("--composer-height")).toBe("40px");
+      height.mockReturnValue(72);
+      live?.callback([], live as unknown as ResizeObserver);
+      expect(document.documentElement.style.getPropertyValue("--composer-height")).toBe("72px");
+      unmount();
+      for (const instance of observers) {
+        expect(instance.disconnect).toHaveBeenCalled();
+      }
+      expect(document.documentElement.style.getPropertyValue("--composer-height")).toBe("");
+    } finally {
+      height.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("shows the send and newline keys as a hint on desktop", () => {
     renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} />, testStore());
     expect(screen.getByText("Enter to send · Shift+Enter for a new line")).toBeVisible();
