@@ -27,8 +27,8 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Sidebar toggle shortcut hint | `title` "(⌘B)" | IconButton tooltip with `Kbd` | same | T14 | done |
 | Agent: `Detach`, `Rename…`, `Hide`/`Unhide`, `Stop runner`, `Remove…` | Visible buttons / phone menu (disagreeing, A20) | Pane header `⋯` (Remove last after a divider) | navigation.md › Action priority per pane | T16 | done (T16 Part A) |
 | Agent: Open in editor / Open folder / Open terminal | "Open..." text menu with a hand-drawn chevron | `Open ▾` MenuButton, visible on wide | navigation.md; terminology renames | T16 | done (T16 Part A) |
-| Agent details facts | ▴/▾ toggle (desktop) and a `Details` button (phone) | `Details` disclosure (remembered, `ws.agentDetailsExpanded`), resizable against the conversation | disclosure.md › Collapsibles that already exist; A29, A86 | T16 | planned (T16 Part B) |
-| "old environment" explanation | Chip `title` tooltip | Chip text "Started before the daemon" + the explanation in the Details facts | Tooltips never hold the only copy (A81) | T16 | planned (T16 Part B): chip text done (T16 Part A) |
+| Agent details facts | ▴/▾ toggle (desktop) and a `Details` button (phone) | `Details` disclosure (remembered, `ws.agentDetailsExpanded`), resizable against the conversation | disclosure.md › Collapsibles that already exist; A29, A86 | T16 | done (T16 Part B: `ui/SplitPane`, horizontal splitter `ws.layout.agentDetailsHeight`; phone expands with no splitter) |
+| "old environment" explanation | Chip `title` tooltip | Chip text "Started before the daemon" + the explanation in the Details facts | Tooltips never hold the only copy (A81) | T16 | done (chip text T16 Part A; the explanation is visible text in the Details facts, T16 Part B) |
 | Agent view switch | ToggleButtonGroup | `Tabs` (Conversation, Terminal, Shell) | A15 | T16 | done (T16 Part A) |
 | Rename agent | Dialog | Inline editor on the pane title (`Rename…` in `⋯`) | disclosure.md mapping A21c | T16 | done (T16 Part A) |
 | Remove agent | Dialog | ConfirmDialog (stays open until the result) | A21d, A22 | T16 | done (T16 Part A) |

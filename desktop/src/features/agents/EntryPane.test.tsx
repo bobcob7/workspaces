@@ -253,6 +253,38 @@ describe("EntryPane details", () => {
     expect(screen.getByRole("region", { name: "Started from this workspace" })).toBeInTheDocument();
   });
 
+  it("resizes the details against the conversation with a splitter that remembers its height", async () => {
+    const first = renderWithStore(<EntryPane entry={shellWorkspace} />, testStore());
+    const splitter = screen.getByRole("separator", { name: "Resize details" });
+    expect(splitter).toHaveAttribute("aria-orientation", "horizontal");
+    const before = Number(splitter.getAttribute("aria-valuenow"));
+    splitter.focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(Number(splitter.getAttribute("aria-valuenow"))).toBeGreaterThan(before);
+    first.unmount();
+    expect(window.localStorage.getItem("ws.layout.agentDetailsHeight")).not.toBeNull();
+  });
+
+  it("has no splitter while the details are collapsed", async () => {
+    renderWithStore(<EntryPane entry={shellWorkspace} />, testStore());
+    await userEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(screen.queryByRole("separator", { name: "Resize details" })).not.toBeInTheDocument();
+  });
+
+  it("shows why an agent is stale as text in the details, not only in a tooltip", () => {
+    renderWithStore(<EntryPane entry={{ ...shellWorkspace, stale: true }} />, testStore());
+    expect(screen.getByText("Started before the daemon; ws restart gives it the new environment")).toBeVisible();
+  });
+
+  it("states the hidden and loop-run meaning as text in the details", () => {
+    renderWithStore(
+      <EntryPane entry={{ ...shellWorkspace, hidden: true, loopRun: { loop: "deps-bump", attention: "blocked" } }} />,
+      testStore(),
+    );
+    expect(screen.getByText("Left out of the Agents list's groups and the waiting count; Unhide shows it")).toBeVisible();
+    expect(screen.getByText("A run of loop deps-bump; shown until it's resolved")).toBeVisible();
+  });
+
   it("offers no desktop toggle on a phone, which keeps its Details button", () => {
     const original = window.matchMedia;
     window.matchMedia = ((query: string) => ({
@@ -269,6 +301,7 @@ describe("EntryPane details", () => {
       renderWithStore(<EntryPane entry={shellWorkspace} />, testStore());
       expect(screen.getAllByRole("button", { name: "Details" })).toHaveLength(1);
       expect(screen.getByRole("button", { name: "Details" })).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByRole("separator")).not.toBeInTheDocument();
     } finally {
       window.matchMedia = original;
     }
@@ -539,6 +572,14 @@ describe("EntryPane for a remote entry", () => {
       expect(item).not.toHaveAttribute("aria-disabled", "true");
       await userEvent.keyboard("{Escape}");
     }
+  });
+
+  it("states that an environment is offline or stale as text on the pane", () => {
+    const first = renderWithStore(<EntryPane entry={offlineAgent} />, storeFor({ env: offlineEnv }));
+    expect(screen.getByText("linux-server is offline; the last known status is shown")).toBeVisible();
+    first.unmount();
+    renderWithStore(<EntryPane entry={{ ...remoteAgent, snapshotStale: true }} />, storeFor());
+    expect(screen.getByText("linux-server hasn't reported lately; the status may be old")).toBeVisible();
   });
 
   it("Open folder is disabled for a remote entry", async () => {
