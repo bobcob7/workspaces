@@ -32,9 +32,10 @@
       <h2>ConfirmDialog anatomy</h2>
       <p class="screen__audit">Audit: A21d, A21h, A21m, A21o, A21p, A21u, A21w, A21x, A21z, A22e, A22i, A22j, A24, A25, A26</p>
       <ul class="screen__notes">
-        <li>Title is the question naming the object. With children it reads "Remove fix-login and 3 workspaces it started?" (RemoveDialog.tsx). The body says what is lost; the irreversible part is bold. The tree of workspaces removed with it is owned by the agents section page.</li>
+        <li>Title is the question naming the object. With children it reads "Remove fix-login and 3 agents it started?" (RemoveDialog.tsx:54, which says "workspaces" where this says "agents"). The danger button counts what goes: "Remove 4 agents" (RemoveDialog.tsx:98); with no children it is plain "Remove". The body says what is lost; the irreversible part is bold. The tree of workspaces removed with it is owned by the agents section page.</li>
         <li>Buttons: <code>Cancel</code> (text, left, initial focus ring) and the danger verb (contained, right). Never "Keep", "OK" or "Yes" (A100).</li>
-        <li>The optional checkbox is for a real variant only (RemoveDialog.tsx:78). It is <strong>unchecked by default</strong>, so the children are removed with the agent. Checked, it reads "Keep the workspaces it started on this environment; they become top-level" and only those children stay.</li>
+        <li>The optional checkbox is for a real variant only (RemoveDialog.tsx:78). It is <strong>unchecked by default</strong>, so the children are removed with the agent. Checked, it reads "Keep the agents it started on this environment; they become top-level" and only those children stay.</li>
+        <li>Same dialog as agents.html#agents-remove. The only difference from RemoveDialog.tsx is the rename of workspace to agent in list items (docs/ui/terminology.md).</li>
         <li>Phone: still a small centred dialog; the two buttons share the row, or stack full width if they don't fit.</li>
       </ul>
     </header>
@@ -71,12 +72,12 @@
       </div>
       <div class="scrim"></div>
       <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-body">
-        <h2 class="dialog__title" id="confirm-title">Remove fix-login and 3 workspaces it started?</h2>
+        <h2 class="dialog__title" id="confirm-title">Remove fix-login and 3 agents it started?</h2>
         <p id="confirm-body">Their agents are stopped and deleted, and their workspaces are removed with <strong>anything not pushed</strong>.</p>
-        <div class="check" role="checkbox" aria-checked="false" tabindex="0"><span class="check__box"></span><span>Keep the workspaces it started on this environment; they become top-level</span></div>
+        <div class="check" role="checkbox" aria-checked="false" tabindex="0"><span class="check__box"></span><span>Keep the agents it started on this environment; they become top-level</span></div>
         <div class="dialog__actions">
           <button type="button" class="btn is-focus">Cancel</button>
-          <button type="button" class="btn btn--danger">Remove</button>
+          <button type="button" class="btn btn--danger">Remove 4 agents</button>
         </div>
       </div>
     </div>
@@ -120,12 +121,12 @@
       </div>
       <div class="scrim"></div>
       <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="busy-title" aria-describedby="busy-body" aria-busy="true">
-        <h2 class="dialog__title" id="busy-title">Remove fix-login and 3 workspaces it started?</h2>
+        <h2 class="dialog__title" id="busy-title">Remove fix-login and 3 agents it started?</h2>
         <p id="busy-body">Their agents are stopped and deleted, and their workspaces are removed with <strong>anything not pushed</strong>.</p>
-        <div class="check" role="checkbox" aria-checked="false" aria-disabled="true" tabindex="-1"><span class="check__box"></span><span>Keep the workspaces it started on this environment; they become top-level</span></div>
+        <div class="check" role="checkbox" aria-checked="false" aria-disabled="true" tabindex="-1"><span class="check__box"></span><span>Keep the agents it started on this environment; they become top-level</span></div>
         <div class="dialog__actions">
           <button type="button" class="btn" disabled>Cancel</button>
-          <button type="button" class="btn btn--danger is-loading" disabled aria-describedby="busy-why"><span class="spinner" aria-hidden="true"></span>Remove</button>
+          <button type="button" class="btn btn--danger is-loading" disabled aria-describedby="busy-why"><span class="spinner" aria-hidden="true"></span>Remove 4 agents</button>
         </div>
         <p class="muted" id="busy-why">Removing… Esc and clicking outside do nothing until it finishes.</p>
       </div>
@@ -170,14 +171,14 @@
       </div>
       <div class="scrim"></div>
       <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="failed-title" aria-describedby="failed-body">
-        <h2 class="dialog__title" id="failed-title">Remove fix-login and 3 workspaces it started?</h2>
+        <h2 class="dialog__title" id="failed-title">Remove fix-login and 3 agents it started?</h2>
         <p id="failed-body">Their agents are stopped and deleted, and their workspaces are removed with <strong>anything not pushed</strong>.</p>
-        <div class="check" role="checkbox" aria-checked="false" tabindex="0"><span class="check__box"></span><span>Keep the workspaces it started on this environment; they become top-level</span></div>
+        <div class="check" role="checkbox" aria-checked="false" tabindex="0"><span class="check__box"></span><span>Keep the agents it started on this environment; they become top-level</span></div>
         <div class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Couldn't remove fix-login. Nothing was deleted. Try again, or cancel and check the agent first.
           <span class="disclosure disclosure--row"><button type="button" class="disclosure__header" aria-expanded="false"><span class="icon" data-icon="chevron-right"></span>Details</button><span class="disclosure__body"><pre class="pre">workspace is in use by a running shell</pre></span></span></span></div>
         <div class="dialog__actions">
           <button type="button" class="btn">Cancel</button>
-          <button type="button" class="btn btn--danger">Remove</button>
+          <button type="button" class="btn btn--danger">Remove 4 agents</button>
         </div>
       </div>
     </div>

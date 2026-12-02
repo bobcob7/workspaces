@@ -79,14 +79,15 @@ $ ws review list --json --repo github.com/bobcob7/buff-bear
 Mockup: [An agent with the workspaces it started](../ui-ux/mockups/agents.html#agents-list)
 
 - A child's row keeps its place in the status groups; its summary starts
-  with `↳ <parent>` so the link is visible without nesting rows, which
-  would split a tree across status groups.
+  with "Started by <parent>" so the link is visible without nesting rows,
+  which would split a tree across status groups. (The shipped app still
+  prints `↳ <parent>`; the design drops the glyph, docs/ui rule 9.)
 - A parent's pane gets a **Started from this workspace** card, between
   the header and the conversation, listing each child with its status,
   a hidden chip where it applies, **Open** (selects it, opening the
   Hidden group if needed), and **Remove**. The heading says the children
   are removed with the parent.
-- A child's header meta gets a `↳ fix-login` chip that selects the
+- A child's header meta gets a "Started by fix-login" chip that selects the
   parent.
 - `Entry` gains `parentId: string | null`; children are found by
   `parentId` in the listing, so no extra command is run.
@@ -97,8 +98,11 @@ Mockup: [Removing a parent lists what goes with it](../ui-ux/mockups/agents.html
 
 - The Remove dialog lists the workspace and every descendant with its
   repos and status, says reviews' findings are kept, and titles the
-  action with the count ("Remove 4 workspaces").
-- **Keep the workspaces it started** runs `ws rm --keep-children`.
+  action with the count (the app says "Remove 4 workspaces"; the mockup
+  says "Remove 4 agents", docs/ui/terminology.md).
+- The checkbox is unchecked by default. **Keep the workspaces it started**
+  (the mockup says "Keep the agents it started on this environment; they
+  become top-level") runs `ws rm --keep-children`.
 - Removal runs `ws rm` once; per-item failures from its result show in a
   Snackbar naming what was kept.
 

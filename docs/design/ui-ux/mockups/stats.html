@@ -7,19 +7,6 @@
   <link rel="stylesheet" href="../../../ui/tokens.css">
   <link rel="stylesheet" href="kit.css">
   <script src="kit.js"></script>
-  <style>
-    /* Token-kind bar: the kit has no segmented bar. Tokens only, no colour literals. */
-    .stats-bar { display: flex; height: var(--space-3); overflow: hidden; border-radius: var(--radius-full); background: var(--color-surface-hover); }
-    .stats-bar > span { display: block; height: 100%; }
-    .stats-bar__input { background: var(--color-accent); }
-    .stats-bar__output { background: var(--status-done); }
-    .stats-bar__cache-write { background: var(--status-idle); }
-    .stats-bar__cache-read { background: var(--status-running); }
-    /* Key swatch: same segment class as the bar, so each label maps to its segment. */
-    .stats-key { display: inline-block; width: var(--space-3); height: var(--space-3); border-radius: var(--radius-full); margin-inline-end: var(--space-2); vertical-align: middle; }
-    .stats-meter { display: grid; gap: var(--space-1); padding-bottom: var(--space-2); }
-    .stats-meter__head { display: flex; justify-content: space-between; gap: var(--space-2); font-size: var(--font-size-sm); }
-  </style>
 </head>
 <body>
 <!--
