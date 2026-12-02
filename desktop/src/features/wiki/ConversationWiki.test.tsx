@@ -1,4 +1,5 @@
 import { act, fireEvent, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WikiConversationPage } from "../../api";
 import { fakeApi, testStore } from "../../test/fixtures";
@@ -100,5 +101,24 @@ describe("ConversationWiki", () => {
     await screen.findByRole("button", { name: "Page 1" });
     expect(screen.getAllByRole("button", { name: /^Page \d$/ })).toHaveLength(phoneStripChips);
     expect(screen.getByRole("button", { name: "+3 more" })).toBeInTheDocument();
+  });
+
+  it("expands to every page chip when +3 more is clicked", async () => {
+    setMatchMedia(true);
+    const api = fakeApi({ wikiConversations: vi.fn(async () => ({ pages: pages(5), warnings: [] })) });
+    renderWithStore(<ConversationWiki workspaceId="fix-1" />, testStore({ api }));
+    await userEvent.click(await screen.findByRole("button", { name: "+3 more" }));
+    expect(screen.getAllByRole("button", { name: /^Page \d$/ })).toHaveLength(5);
+    expect(screen.queryByRole("button", { name: /more$/ })).not.toBeInTheDocument();
+  });
+
+  it("shows what the conversation did with a page when its chip is hovered", async () => {
+    const row = pageRow(1);
+    const api = fakeApi({
+      wikiConversations: vi.fn(async () => ({ pages: [{ ...row, actions: ["read", "cited"] }], warnings: [] })),
+    });
+    renderWithStore(<ConversationWiki workspaceId="fix-1" />, testStore({ api }));
+    await userEvent.hover(await screen.findByRole("button", { name: "Page 1" }));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("read, cited");
   });
 });

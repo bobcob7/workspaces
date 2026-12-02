@@ -1,4 +1,4 @@
-import { useMediaQuery } from "@mui/material";
+import { Tooltip, useMediaQuery } from "@mui/material";
 import { useEffect, useState, type JSX } from "react";
 import type { WikiConversationPage } from "../../api";
 import { PHONE_QUERY } from "../../styles/breakpoints";
@@ -45,13 +45,16 @@ export const ConversationWiki = ({ workspaceId }: { readonly workspaceId: string
     <nav className={styles.strip} aria-label="Wiki pages in this conversation">
       <span className={styles.label}>Wiki pages in this conversation</span>
       {shown.map((item) => (
-        <ChipButton
-          key={item.page.id}
-          icon={<WikiIcon />}
-          onClick={() => dispatch(wikiLinkOpened({ id: item.page.id, workspaceId }))}
-        >
-          {item.page.title}
-        </ChipButton>
+        <Tooltip key={item.page.id} title={item.actions.join(", ")} describeChild>
+          <span className={styles.chipWrap}>
+            <ChipButton
+              icon={<WikiIcon />}
+              onClick={() => dispatch(wikiLinkOpened({ id: item.page.id, workspaceId }))}
+            >
+              {item.page.title}
+            </ChipButton>
+          </span>
+        </Tooltip>
       ))}
       {more > 0 && <ChipButton onClick={() => setExpanded(true)}>{`+${more} more`}</ChipButton>}
     </nav>
