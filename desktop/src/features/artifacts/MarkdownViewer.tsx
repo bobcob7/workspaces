@@ -196,6 +196,20 @@ export const MarkdownViewer = ({
     });
   };
 
+  // Touch selections fire no mouseup: a non-empty selection anywhere shows the Comment affordance. A collapse is
+  // left alone, so the tap on Comment itself (which collapses the selection) still reaches its handler.
+  const captureRef = useRef(captureSelection);
+  captureRef.current = captureSelection;
+  useEffect(() => {
+    const onSelectionChange = (): void => {
+      if (window.getSelection()?.isCollapsed === false) {
+        captureRef.current();
+      }
+    };
+    document.addEventListener("selectionchange", onSelectionChange);
+    return () => document.removeEventListener("selectionchange", onSelectionChange);
+  }, []);
+
   const onClick = (event: MouseEvent<HTMLElement>): void => {
     if (!(event.target instanceof Element)) {
       return;
