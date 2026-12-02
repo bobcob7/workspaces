@@ -19,7 +19,7 @@ export type MenuItemSpec =
 
 type ActionItem = Extract<MenuItemSpec, { readonly label: string }>;
 
-const isDivider = (item: MenuItemSpec): item is { readonly divider: true } => item.divider === true;
+export const isDivider = (item: MenuItemSpec): item is { readonly divider: true } => item.divider === true;
 
 export const hasActions = (items: readonly MenuItemSpec[]): boolean => items.some((item) => !isDivider(item));
 

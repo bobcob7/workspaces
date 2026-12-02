@@ -63,6 +63,21 @@ describe("OverflowMenu", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
+  it("colours a danger item with the danger style and leaves other items plain", async () => {
+    const user = userEvent.setup();
+    render(
+      <OverflowMenu
+        items={[
+          { label: "Hide", onSelect: vi.fn() },
+          { label: "Remove…", onSelect: vi.fn(), danger: true },
+        ]}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    expect(await screen.findByRole("menuitem", { name: "Remove…" })).toHaveClass("danger");
+    expect(screen.getByRole("menuitem", { name: "Hide" })).not.toHaveClass("danger");
+  });
+
   it("runs the chosen item once and closes the menu", async () => {
     const user = userEvent.setup();
     const onSelect = vi.fn();
