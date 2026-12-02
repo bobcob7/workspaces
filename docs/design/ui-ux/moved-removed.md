@@ -75,10 +75,11 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Delete / reset profile | Dialog | ConfirmDialog | A21u | T32 | planned |
 | Set token | Dialog | Inline editor in the host row | A21s | T32 | planned |
 | Add / edit endpoint, Add model | Dialogs | Inline panels in their tables | A21q, A21r | T33 | planned |
-| Agent role editor | Dialog | Pane view in Settings › Agent roles | A21v | T34 | planned |
-| Remove / reset role | Dialog | ConfirmDialog | A21w | T34 | planned |
-| Remove / cancel environment, Rotate the CA | Dialogs ("Keep" button; CA in primary style) | ConfirmDialogs (`Cancel`; danger verb) | A21o, A21p, A24, A100 | T34 | planned |
-| Keyboard shortcuts help | (none; review shortcuts undiscoverable) | `?` panel and Settings › About › `Keyboard shortcuts…` | A12, A13 | T14, T34 | done (T14: `?` panel); planned (T34: Settings › About entry) |
+| Agent role editor | Dialog | Pane view in Settings › Agent roles | A21v | T34 | done |
+| New role; Add environment (renamed to `Add role…`, `Add environment…`; the role editor's Cancel asks before discarding edits) | Buttons "New role", "Add environment" | `Add role…` in the pane header; `Add environment…` under the list | terminology.md (…), A21v | T34 | done |
+| Remove / reset role | Dialog | ConfirmDialog | A21w | T34 | done |
+| Remove / cancel environment, Rotate the CA | Dialogs ("Keep" button; CA in primary style) | ConfirmDialogs (`Cancel`; danger verb) | A21o, A21p, A24, A100 | T34 | done |
+| Keyboard shortcuts help | (none; review shortcuts undiscoverable) | `?` panel and Settings › About › `Keyboard shortcuts…` | A12, A13 | T14, T34 | done (T14: `?` panel); done (T34: Settings › About entry) |
 | List column width | Fixed 300/220px | Resizable (`ws.layout.listWidth.<section>`), still collapsible with Mod+B | layout.md › Resizable panels | T13 | planned |
 | Pane header tags on phone | Tags row under the title in the pane header | Hidden in the phone `PaneHeader` (one line: Back, title, primary, ⋯); the pane's `Details` disclosure keeps the tags | layout.md › Pane anatomy; kit `.pane-header__sub` hidden at 720px; navigation.md rule 4 | T5 | done |
 
