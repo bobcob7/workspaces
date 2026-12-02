@@ -10,7 +10,11 @@ import {
   agentFocused,
   dialogClosed,
   dialogOpened,
+  lastNotice,
   narrowBack,
+  noticeDismissed,
+  noticeShown,
+  toastDismissed,
   readSidebarCollapsed,
   sectionChosen,
   selected,
@@ -174,5 +178,77 @@ describe("sidebar storage", () => {
     });
     expect(() => writeSidebarCollapsed(true)).not.toThrow();
     setItem.mockRestore();
+  });
+});
+
+describe("toast queue", () => {
+  const notice = (message: string, extra: Partial<Parameters<typeof noticeShown>[0]> = {}) => ({
+    severity: "success" as const,
+    message,
+    ...extra,
+  });
+  const queued = (...messages: string[]) =>
+    messages.reduce((state, message) => uiReducer(state, noticeShown(notice(message))), initial());
+
+  it("starts with an empty queue", () => {
+    expect(initial()).toMatchObject({ toasts: [], nextToastId: 1 });
+  });
+
+  it("queues a notice with an id and a count of one", () => {
+    const state = queued("Saved");
+    expect(state.toasts).toEqual([expect.objectContaining({ id: 1, count: 1, message: "Saved" })]);
+    expect(state.nextToastId).toBe(2);
+  });
+
+  it("keeps notices with different messages as separate toasts", () => {
+    expect(queued("Saved", "Copied").toasts).toHaveLength(2);
+  });
+
+  it("counts a repeated severity and message instead of stacking it", () => {
+    const state = queued("Saved", "Saved");
+    expect(state.toasts).toHaveLength(1);
+    expect(state.toasts[0]).toMatchObject({ id: 1, count: 2 });
+  });
+
+  it("does not merge the same message with a different severity", () => {
+    const state = uiReducer(queued("Saved"), noticeShown({ severity: "error", message: "Saved" }));
+    expect(state.toasts).toHaveLength(2);
+  });
+
+  it("replaces the toast with the same key and counts it", () => {
+    const state = uiReducer(
+      uiReducer(initial(), noticeShown({ key: "save", severity: "info", message: "Saving" })),
+      noticeShown({ key: "save", severity: "success", message: "Saved" }),
+    );
+    expect(state.toasts).toEqual([expect.objectContaining({ id: 1, count: 2, severity: "success", message: "Saved" })]);
+  });
+
+  it("dismisses a toast by id", () => {
+    const state = uiReducer(queued("one", "two"), toastDismissed(1));
+    expect(state.toasts.map((toast) => toast.message)).toEqual(["two"]);
+  });
+
+  it("ignores a dismissal of an unknown id", () => {
+    expect(uiReducer(queued("one"), toastDismissed(99)).toasts).toHaveLength(1);
+  });
+
+  it("dismisses the oldest toast with noticeDismissed", () => {
+    const state = uiReducer(queued("one", "two"), noticeDismissed());
+    expect(state.toasts.map((toast) => toast.message)).toEqual(["two"]);
+  });
+
+  it("returns the newest toast as a notice, without its id and count", () => {
+    expect(lastNotice({ ui: queued("one", "two") })).toEqual({ severity: "success", message: "two" });
+  });
+
+  it("returns null when the queue is empty", () => {
+    expect(lastNotice({ ui: initial() })).toBeNull();
+  });
+
+  it("keeps the action, detail and undo of the newest toast", () => {
+    const action = { label: "Open", agent: "fix-login" };
+    const undo = { kind: "hide" as const, target: "fix-login" };
+    const state = uiReducer(initial(), noticeShown({ severity: "info", message: "Hid", action, undo, detail: "raw" }));
+    expect(lastNotice({ ui: state })).toEqual({ severity: "info", message: "Hid", action, undo, detail: "raw" });
   });
 });

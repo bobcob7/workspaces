@@ -1,3 +1,4 @@
+import { lastNotice } from "../ui/uiSlice";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commentPlan, fakeApi, fakeHost, fixPlan, head, testStore } from "../../test/fixtures";
 import { attachKey, openTerminal, submitDelay } from "../terminals/terminalsSlice";
@@ -76,7 +77,7 @@ describe("postReview", () => {
       }),
     );
     expect(api.reviewReport).toHaveBeenCalledWith(subject.repo, head, true, "local", undefined);
-    expect(store.getState().ui.notice).toEqual({
+    expect(lastNotice(store.getState())).toEqual({
       severity: "info",
       message: "Posted, but recording it in the review failed: boom",
       action: { label: "View on GitHub", href: url },

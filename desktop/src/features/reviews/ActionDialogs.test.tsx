@@ -1,3 +1,4 @@
+import { lastNotice } from "../ui/uiSlice";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { invoke } from "@tauri-apps/api/core";
@@ -106,7 +107,7 @@ describe("CommentDialog", () => {
       findings: plan.findings,
     }, "local", undefined);
     expect(store.getState().actions.comment).toBeNull();
-    expect(store.getState().ui.notice).toEqual({
+    expect(lastNotice(store.getState())).toEqual({
       severity: "success",
       message: "Review posted.",
       action: { label: "View on GitHub", href: "https://github.com/bobcob7/buff-bear/pull/42#pullrequestreview-99" },
@@ -174,7 +175,7 @@ describe("FixDialog", () => {
     expect(host.send).toHaveBeenNthCalledWith(1, attachKey("e8cdf5d8"), messageKeys(fixPlan().requesterMessage));
     expect(host.send).toHaveBeenNthCalledWith(2, attachKey("e8cdf5d8"), "\r");
     expect(api.reviewFixSent).toHaveBeenCalledWith(repo, head, ["security:spoofable-client-ip-1"], "fix-login-rate", "local", undefined);
-    expect(store.getState().ui.notice?.action).toEqual({ label: "Open agent", agent: "fix-login-rate" });
+    expect(lastNotice(store.getState())?.action).toEqual({ label: "Open agent", agent: "fix-login-rate" });
     expect(store.getState().actions.fix).toBeNull();
   });
 

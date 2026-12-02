@@ -1,3 +1,4 @@
+import { lastNotice } from "../ui/uiSlice";
 import { describe, expect, it, vi } from "vitest";
 import { fakeApi, testStore } from "../../test/fixtures";
 import { realReport } from "../../test/reportFixture";
@@ -39,7 +40,7 @@ describe("decideFindings", () => {
     const api = fakeApi({ reviewDecide: vi.fn(async () => Promise.reject({ code: "finding_not_found", message: "no a:1" })) });
     const store = testStore({ api });
     await store.dispatch(decideFindings({ repo, ref, findings: [{ id: "a:1", note: "" }], decision: "skip" }));
-    expect(store.getState().ui.notice).toEqual({ severity: "error", message: "no a:1" });
+    expect(lastNotice(store.getState())).toEqual({ severity: "error", message: "no a:1" });
     expect(store.getState().reports.deciding).toEqual([]);
   });
 });

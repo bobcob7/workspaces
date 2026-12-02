@@ -1,3 +1,4 @@
+import { lastNotice } from "../ui/uiSlice";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -301,7 +302,7 @@ describe("ArtifactsPane", () => {
       await userEvent.click(screen.getByRole("button", { name: "Copy reference" }));
 
       await waitFor(() =>
-        expect(store.getState().ui.notice).toMatchObject({ severity: "info", message: "Copied @artifact:art-00000002" }),
+        expect(lastNotice(store.getState())).toMatchObject({ severity: "info", message: "Copied @artifact:art-00000002" }),
       );
       expect(writeText).toHaveBeenCalledWith("@artifact:art-00000002");
     });
@@ -313,7 +314,7 @@ describe("ArtifactsPane", () => {
       await userEvent.click(screen.getByRole("button", { name: "Copy reference" }));
 
       await waitFor(() =>
-        expect(store.getState().ui.notice).toMatchObject({ severity: "error", message: "Couldn't copy the reference" }),
+        expect(lastNotice(store.getState())).toMatchObject({ severity: "error", message: "Couldn't copy the reference" }),
       );
     });
 
@@ -324,7 +325,7 @@ describe("ArtifactsPane", () => {
       await userEvent.click(screen.getByRole("button", { name: "Copy reference" }));
 
       await waitFor(() =>
-        expect(store.getState().ui.notice).toMatchObject({ severity: "error", message: "Couldn't copy the reference" }),
+        expect(lastNotice(store.getState())).toMatchObject({ severity: "error", message: "Couldn't copy the reference" }),
       );
     });
   });
@@ -347,7 +348,7 @@ describe("ArtifactsPane", () => {
     expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Deleting..." })).toBeDisabled();
     finish();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(store.getState().ui.notice).toMatchObject({ severity: "success", message: "Deleted login-error.png" });
+    expect(lastNotice(store.getState())).toMatchObject({ severity: "success", message: "Deleted login-error.png" });
     expect(store.getState().ui.narrowPane).toBe("list");
   });
 
@@ -362,7 +363,7 @@ describe("ArtifactsPane", () => {
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(store.getState().ui.notice).toMatchObject({ severity: "error", message: "still in use" });
+    expect(lastNotice(store.getState())).toMatchObject({ severity: "error", message: "still in use" });
     expect(store.getState().artifacts.selected).toBe(image.id);
   });
 
@@ -557,12 +558,12 @@ describe("ArtifactsPane", () => {
       await screen.findByText("Shared how?");
       await userEvent.click(document.querySelector('mark[data-thread="t1"]') as HTMLElement);
       await waitFor(() => expect(document.querySelector('[data-thread-item="t1"]')?.className).toMatch(/itemActive/));
-      expect(store.getState().ui.notice).toBeNull();
+      expect(lastNotice(store.getState())).toBeNull();
 
       await userEvent.selectOptions(screen.getByRole("combobox", { name: "Revision" }), "1");
 
       await screen.findByText("Viewing r1, not the latest. Comments are read-only.");
-      expect(store.getState().ui.notice).toBeNull();
+      expect(lastNotice(store.getState())).toBeNull();
     });
 
     it("shows Posting... while the comment is sent, then confirms and activates the new thread", async () => {
@@ -582,7 +583,7 @@ describe("ArtifactsPane", () => {
       expect(screen.getByRole("button", { name: "Posting..." })).toBeDisabled();
       vi.spyOn(api, "artifactComments").mockResolvedValue({ artifactId: image.id, latest: 1, threads: [newThread] });
       finish();
-      await waitFor(() => expect(store.getState().ui.notice).toMatchObject({ severity: "success", message: "Comment posted" }));
+      await waitFor(() => expect(lastNotice(store.getState())).toMatchObject({ severity: "success", message: "Comment posted" }));
       await waitFor(() => expect(document.querySelector('[data-thread-item="t9"]')?.className).toMatch(/itemActive/));
     });
 
@@ -599,7 +600,7 @@ describe("ArtifactsPane", () => {
 
       expect(await screen.findByRole("alert")).toHaveTextContent("server is down");
       expect(screen.getByRole("textbox", { name: "Comment" })).toHaveValue("Looks wrong");
-      expect(store.getState().ui.notice).toBeNull();
+      expect(lastNotice(store.getState())).toBeNull();
 
       await userEvent.type(screen.getByRole("textbox", { name: "Comment" }), "!");
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();

@@ -1,3 +1,4 @@
+import { lastNotice } from "../ui/uiSlice";
 import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -178,7 +179,7 @@ describe("ThreadList", () => {
     await userEvent.click(within(itemOf("t1")).getByRole("button", { name: "Resolve" }));
 
     await vi.waitFor(() => {
-      expect(store.getState().ui.notice).toMatchObject({
+      expect(lastNotice(store.getState())).toMatchObject({
         severity: "success",
         message: "Thread resolved - see Resolved (2)",
       });
@@ -201,7 +202,7 @@ describe("ThreadList", () => {
     await userEvent.click(within(itemOf("t4")).getByRole("button", { name: "Reopen" }));
 
     await vi.waitFor(() => {
-      expect(store.getState().ui.notice).toMatchObject({ severity: "success", message: "Thread reopened" });
+      expect(lastNotice(store.getState())).toMatchObject({ severity: "success", message: "Thread reopened" });
     });
   });
 

@@ -1,3 +1,4 @@
+import { lastNotice } from "../ui/uiSlice";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -76,7 +77,7 @@ describe("ReplyBox", () => {
     await userEvent.type(box, "go on{Enter}");
     // The send button comes back once the rejected send has settled.
     await vi.waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeEnabled());
-    expect(store.getState().ui.notice?.severity).toBe("error");
+    expect(lastNotice(store.getState())?.severity).toBe("error");
     expect(box).toHaveValue("go on");
   });
 
@@ -232,7 +233,7 @@ describe("ReplyBox citations", () => {
     const store = testStore({ api, terminals });
     renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} citeWorkspaceId="fix-1" />, store);
     await type("see @artifact:art-1a2b3c4d");
-    await vi.waitFor(() => expect(store.getState().ui.notice?.severity).toBe("error"));
+    await vi.waitFor(() => expect(lastNotice(store.getState())?.severity).toBe("error"));
     expect(api.artifactCite).not.toHaveBeenCalled();
   });
 });

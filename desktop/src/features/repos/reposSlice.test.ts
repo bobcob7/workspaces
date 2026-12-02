@@ -1,3 +1,4 @@
+import { lastNotice } from "../ui/uiSlice";
 import { describe, expect, it, vi } from "vitest";
 import { cachedRepo, fakeApi, testStore } from "../../test/fixtures";
 import {
@@ -114,7 +115,7 @@ describe("thunks", () => {
     const api = fakeApi({ cacheFetch: vi.fn(async () => [{ id: "a", error: null }, { id: "b", error: null }]) });
     const store = testStore({ api });
     await store.dispatch(fetchAllRepos());
-    expect(store.getState().ui.notice).toEqual({ severity: "success", message: "Fetched 2 repos" });
+    expect(lastNotice(store.getState())).toEqual({ severity: "success", message: "Fetched 2 repos" });
   });
 
   it("names the first repo Fetch all couldn't fetch", async () => {
@@ -126,7 +127,7 @@ describe("thunks", () => {
     });
     const store = testStore({ api });
     await store.dispatch(fetchAllRepos());
-    expect(store.getState().ui.notice).toEqual({ severity: "error", message: "Fetched 1 of 2; b: offline" });
+    expect(lastNotice(store.getState())).toEqual({ severity: "error", message: "Fetched 1 of 2; b: offline" });
   });
 
   it("removes by id", async () => {

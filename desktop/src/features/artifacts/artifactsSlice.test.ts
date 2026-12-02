@@ -1,3 +1,4 @@
+import { lastNotice } from "../ui/uiSlice";
 import { describe, expect, it, vi } from "vitest";
 import type { Artifact, ArtifactSummary } from "../../api";
 import { MAX_FOLLOW_UP_FETCHES } from "../../refetch";
@@ -71,7 +72,7 @@ describe("artifacts", () => {
     expect(artifactList).toHaveBeenCalled();
     expect(store.getState().artifacts.items.map((item) => item.id)).toEqual(["art-00000001"]);
     expect(store.getState().artifacts.uploads).toEqual([]);
-    expect(store.getState().ui.notice).toEqual({ severity: "error", message: "second.txt: disk full" });
+    expect(lastNotice(store.getState())).toEqual({ severity: "error", message: "second.txt: disk full" });
   });
 
   it("selects the file already stored when a later file fails", async () => {
