@@ -33,7 +33,8 @@ Agents learn the tool by running `ws llm`, which tells them to use only
 commands are for people and the desktop app. A [desktop app](desktop/README.md)
 shows every agent's status, attaches to them, and starts new ones. [Workspace Online](docs/online.md)
 runs the same app on a server, in Docker, for any browser. Common questions, including how to
-set up Claude Code's folder trust, are in the [Q&A](docs/qa.md).
+set up Claude Code's folder trust, are in the [Q&A](docs/qa.md). How the app's UI should look and behave
+is in the [UI design system](docs/ui/README.md).
 
 > **Status:** in progress; see the [roadmap](#roadmap). The commands
 > described here are decided in the [ADRs](docs/adrs/README.md).

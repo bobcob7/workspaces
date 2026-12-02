@@ -43,7 +43,8 @@ thing"[^nng].
 | **Delete** | Destroy user content that can't come back: artifact, wiki page, loop, memory key, profile | Remove |
 | **Clear** | Empty a collection: history, memory, filters | Delete all |
 | **Stop** | End a running process; can be resumed | Kill, Cancel |
-| **Resume** | Restart a stopped agent's session; the bulk top-bar action is "Resume stopped agents" | Restore |
+| **Resume** | Restart one stopped agent's session | Restore |
+| **Restore** | Restart every stopped agent on this machine at once, like `ws restore`: "Restore stopped agents" | Resume |
 | **Hide** / **Unhide** | Take an agent out of default lists, or put it back | Show (that's the "Show hidden" filter) |
 | **Attach** / **Detach** | Connect or disconnect the terminal view | Open, Close |
 | **Dismiss** / **Restore** | Move a PR out of or back into the review queue | Archive |
@@ -75,7 +76,7 @@ thing"[^nng].
 | "Workspaces" (Agents list nav), "All workspaces", "No workspaces yet." | "Agents", "All agents", "No agents yet" | Sidebar.tsx:177-215 |
 | "Rename workspace" | "Rename agent" (shells: "Rename shell") | EntryPane.tsx:133 |
 | "New shell workspace" / "Open shell" | "New shell" / "Start shell" | NewShellDialog.tsx |
-| "Restore stopped (this machine)" | "Resume stopped agents" with environment in the confirm toast | AgentsActions.tsx:16 |
+| "Restore stopped" / "Restore stopped (this machine)" | "Restore stopped agents"; the result toast names the machine | AgentsActions.tsx:16 |
 | "Open..." | "Open ▾" (menu button) | EntryPane.tsx |
 | "Open in Editor", "Open Stats" | "Open in editor", "Open stats" | EntryPane.tsx:278, StatsBar.tsx |
 | "old environment" chip | "Started before the daemon" | EntryPane.tsx:360 |
