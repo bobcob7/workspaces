@@ -92,9 +92,9 @@
   margin-left: auto;
 }
 
-/* Lists and the detail pane keep their last rows clear of the bar. */
-:global([data-has-bottom-nav]) #app-list,
-:global([data-has-bottom-nav]) #main {
+/* The detail pane keeps its last rows clear of the bar; the list column does the same through .sidebar in App.module.css. */
+/* The ids are global: inside a CSS module a bare #id is hashed and would never match (T38, F9, F12). */
+:global([data-has-bottom-nav] #main) {
   padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom));
 }
 
