@@ -81,8 +81,18 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Remove repo | Dialog | ConfirmDialog | A21h | T26 | planned |
 | Repo row actions (New agent here, …) | Shown on row hover | Always visible in the table row | A84 | T26 | planned |
 | Repo tabs (Branches / Tags / Workspaces) | Hand-rolled tabs | MUI `Tabs` | A15 | T26 | planned |
-| Artifact `Delete…` | Visible button | Pane header `⋯` after a divider | navigation.md | T27 | planned |
-| Delete artifact | Dialog | ConfirmDialog | A21x | T27 | planned |
+| Artifact `Delete…` | Visible button | Pane header `⋯` after a divider | navigation.md | T27 | done |
+| Delete artifact | Dialog | ConfirmDialog (busy; failure stays in the dialog) | A21x | T27 | done |
+| Comment on the whole artifact | Button in the viewer's margin (or below it on image and text) | Pane header primary action (only on the latest revision) | navigation.md › Action priority per pane | T27 | done |
+| Copy reference | Button in the pane | Pane header action; says "Copied" for 2 s | navigation.md › Action priority per pane | T27 | done |
+| Revision picker | Native `<select>` | MUI select with the label "Revision", in the pane header | FormField rule (A67) | T27 | done |
+| Artifact search | Native `<input type="search">` | `ui/SearchField` (debounced, `/` focuses it) | A67 | T27 | done |
+| Kind filter chips | Hand-rolled `<button aria-pressed>` chips | `ui/ChipButton pressed` with kind icons | A65 | T27 | done |
+| Artifact rows | Hand-rolled `<button>` rows | `ui/List` rows (listbox, arrow keys) with the kind icon | List and Tree; A68 | T27 | done |
+| Paste to upload an image | Window-wide `paste` listener, any screen | Only while focus is inside the artifact list | A98 | T27 | done |
+| Upload failure | Toast only | Inline `Alert` above the list (the toast stays) | A41 | T27 | done |
+| List load failure | Inline text with `role=status` | `ErrorState` with Retry; raw message in Details | A41, A93 | T27 | done |
+| Empty artifact list | Plain text | `EmptyState` "No artifacts yet" with `Upload…`; "No artifacts match" | A47 | T27 | done |
 | Artifact comments margin on compact/phone | Beside the content (squeezed) | Below the content behind a "Comments (n)" button | layout.md › Breakpoints (Compact) | T28 | planned |
 | New comment on a selection | Custom `role=dialog` | Popover (desktop), bottom sheet (phone) | A21y | T28 | planned |
 | Image Fit / 100% | Two buttons | SegmentedControl | A66 | T28 | planned |
@@ -132,4 +142,4 @@ environment" → T16; "New shell workspace"/"Open shell" → T19; "Restore
 stopped (this machine)" → T15; "N waiting for you" → T13; "Event" → T23;
 "Open on GitHub" → T21, T23; "Restart" → T33, T34; Models › "Roles" → T33;
 "Keep" → T34; "Run code on {env}?" → T24; "Reload"/"Refresh" after errors
-→ T25, T27; "Loading..." → T27, T29; "Open Stats" → T31.
+→ T25, T27; "Loading..." → T27, T29; "Open Stats" → T31; Artifacts "Upload" → "Upload…", "det." → "detached" → T27.
