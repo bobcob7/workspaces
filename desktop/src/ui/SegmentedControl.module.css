@@ -1,0 +1,55 @@
+/* Ported from kit.css `.seg`. The touch sizes come from the tokens: --control-height-* grow on touch and phone. */
+.group {
+  display: inline-flex;
+  padding: var(--space-0-5);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  gap: var(--space-0-5);
+}
+
+.group .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-medium);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.group .button[aria-pressed="true"] {
+  background: var(--color-accent-subtle);
+  color: var(--color-accent);
+}
+
+.group .button:hover {
+  background: var(--color-surface-hover);
+}
+
+.group .button[aria-pressed="true"]:hover {
+  background: var(--color-accent-subtle);
+}
+
+.sm .button {
+  height: calc(var(--control-height-sm) - var(--space-1));
+}
+
+.md .button {
+  height: calc(var(--control-height-md) - var(--space-1));
+}
+
+/* Visually hidden, but still read out through aria-describedby. */
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
