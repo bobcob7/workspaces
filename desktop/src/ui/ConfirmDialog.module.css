@@ -1,0 +1,11 @@
+/* Phone: the two buttons share a row while they fit; a button that wraps takes the full width of its own row. */
+.actions {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 720px) {
+  .actions > * {
+    flex: 1 1 auto;
+    min-height: var(--control-height-md);
+  }
+}
