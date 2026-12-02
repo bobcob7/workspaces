@@ -7,20 +7,16 @@
 .content {
   display: flex;
   flex-direction: column;
-  flex: 1 1 auto;
-  gap: 16px;
-  min-height: 0;
-  overflow-y: auto;
-  padding-top: 8px !important;
+  gap: var(--space-4);
 }
 
 .row {
   display: flex;
-  gap: 12px;
+  gap: var(--space-3);
 }
 
 .hint {
-  margin-top: 6px;
+  margin-top: var(--space-1-5);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
