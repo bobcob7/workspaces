@@ -55,7 +55,7 @@ describe("App", () => {
 
   it("opens on Agents with its actions", () => {
     renderWithStore(<App />, testStore());
-    expect(screen.getByRole("button", { name: "Restore stopped" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Restore stopped agents" })).toBeInTheDocument();
   });
 
   it("shows the Repos section's actions and list when Repos is chosen", async () => {
@@ -102,7 +102,7 @@ describe("App", () => {
     const { container } = renderWithStore(<App />, testStore({ api }));
     const body = (): Element | null => container.querySelector("[data-narrow-pane]");
     expect(body()).toHaveAttribute("data-narrow-pane", "list");
-    await userEvent.click(await screen.findByRole("button", { name: /fix-login/ }));
+    await userEvent.click(await screen.findByRole("treeitem", { name: /fix-login/ }));
     expect(body()).toHaveAttribute("data-narrow-pane", "detail");
     await userEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(body()).toHaveAttribute("data-narrow-pane", "list");
@@ -169,12 +169,12 @@ describe("App", () => {
   it("shows the shell's Back on a phone detail pane, and none on desktop", async () => {
     const api = fakeApi({ listEntries: vi.fn(async () => ({ entries: [entry()], warnings: [] })) });
     const { unmount } = renderWithStore(<App />, testStore({ api }));
-    await userEvent.click(await screen.findByRole("button", { name: /fix-login/ }));
+    await userEvent.click(await screen.findByRole("treeitem", { name: /fix-login/ }));
     expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
     unmount();
     restore = stubPhone();
     renderWithStore(<App />, testStore({ api }));
-    await userEvent.click(await screen.findByRole("button", { name: /fix-login/ }));
+    await userEvent.click(await screen.findByRole("treeitem", { name: /fix-login/ }));
     expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
   });
 });

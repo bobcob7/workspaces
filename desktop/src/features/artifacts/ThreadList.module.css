@@ -1,7 +1,7 @@
 .root {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -9,7 +9,7 @@
 .comments {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -19,16 +19,19 @@
 .itemActive {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  font-size: 0.92em;
+  min-width: 0;
 }
 
+/* 1px: a focus-style outline on the active thread's card. */
 .itemActive {
-  border-color: var(--accent, #2563eb);
-  outline: 1px solid var(--accent, #2563eb);
+  outline: 1px solid var(--color-accent);
+  border-radius: var(--radius-lg);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
 }
 
 .headline {
@@ -37,7 +40,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--muted, inherit);
+  color: var(--color-text);
   font: inherit;
   text-align: left;
   cursor: pointer;
@@ -50,54 +53,49 @@
 
 .reply {
   display: flex;
-  gap: 6px;
+  gap: var(--space-1-5);
   align-items: flex-start;
 }
 
 .heading {
-  margin: 4px 0;
-  font-size: 0.9em;
+  margin: var(--space-1) 0;
+  font-size: var(--font-size-md);
 }
 
 .empty {
   margin: 0;
-  color: var(--muted, inherit);
-  font-size: 0.92em;
-}
-
-.summary {
-  cursor: pointer;
-  color: var(--muted, inherit);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-md);
 }
 
 .composer {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 
+/* 3px: no token for a quote's highlight bar. */
 .quote {
   margin: 0;
-  padding-left: 8px;
-  border-left: 3px solid var(--highlight, #f59e0b);
-  color: var(--muted, inherit);
-  font-size: 0.9em;
+  padding-left: var(--space-2);
+  border-left: 3px solid var(--color-highlight);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-md);
   overflow-wrap: anywhere;
 }
 
 .actions {
   display: flex;
   justify-content: flex-end;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 
 @media (max-width: 720px) {
   .item button,
   .itemActive button,
   .reply button,
-  .actions button,
-  .summary {
-    min-height: 40px;
+  .actions button {
+    min-height: var(--control-height-sm);
     display: flex;
     align-items: center;
   }
@@ -105,5 +103,5 @@
 
 .composerError {
   margin: 0;
-  color: var(--danger, #c0392b);
+  color: var(--color-danger);
 }

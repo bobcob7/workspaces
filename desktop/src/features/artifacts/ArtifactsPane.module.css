@@ -16,25 +16,11 @@
   overflow: auto;
 }
 
-/* The 300px comment margin has no token yet; T28 turns this split into a SplitPane. */
-.split {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
-  gap: var(--space-4);
-  align-items: start;
-}
-
 .margin {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
-}
-
-@media (max-width: 720px) {
-  .split {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 .tags {

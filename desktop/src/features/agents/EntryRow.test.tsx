@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Entry, WsRunner } from "../../api";
 import { entry } from "../../test/fixtures";
@@ -22,27 +23,34 @@ const wsRun: WsRunner = {
 const wsChild = entry({ runner: "ws", model: "qwen/qwen3.5-9b", wsRunner: wsRun, status: "working" });
 const claudeAgent = entry({ runner: "claude", model: "sonnet-5-5", status: "working" });
 
-const renderRow = (agent: Entry) => render(<EntryRow entry={agent} current={false} onClick={vi.fn()} />);
+const renderRow = (agent: Entry) => render(<EntryRow entry={agent} />);
 
 /** The row's element tree as tags and class names, which the text doesn't change. */
 const shape = (container: HTMLElement): string[] =>
   Array.from(container.querySelectorAll("*")).map((el) => `${el.tagName}.${el.className}`);
 
 describe("EntryRow", () => {
-  it("shows a Claude agent's model quietly, with Claude Code in its tooltip", () => {
+  it("shows a Claude agent's model quietly beside its summary", () => {
     renderRow(claudeAgent);
     expect(screen.getByText("sonnet-5-5")).toBeInTheDocument();
-    expect(screen.getByRole("button")).toHaveAttribute("title", "sonnet-5-5 · Claude Code");
   });
 
   it("shows a ws child's model whole, and its step as the summary", () => {
     renderRow(wsChild);
     expect(screen.getByText("qwen/qwen3.5-9b")).toBeInTheDocument();
-    expect(screen.getByText("step 12/80")).toBeInTheDocument();
-    expect(screen.getByRole("button")).toHaveAttribute(
-      "title",
-      "qwen/qwen3.5-9b · alias qwen9b · endpoint gpu (http://gpu-a.inference.svc:1234, OpenAI-compatible)",
-    );
+    expect(screen.getByText(/step 12\/80/)).toBeInTheDocument();
+  });
+
+  it("names the status in words beside its dot", () => {
+    renderRow(entry({ status: "needsInput" }));
+    expect(screen.getByRole("img", { name: "Needs input" })).toBeInTheDocument();
+    expect(screen.getByText("Needs input", { selector: "span" })).toBeInTheDocument();
+  });
+
+  it("names an idle agent Idle", () => {
+    renderRow(entry({ status: "idle" }));
+    expect(screen.getByText("Idle", { selector: "span" })).toBeInTheDocument();
+    expect(screen.queryByText("Waiting")).not.toBeInTheDocument();
   });
 
   it("renders a ws child and a Claude agent with the same markup, apart from the text", () => {
@@ -55,7 +63,7 @@ describe("EntryRow", () => {
 
   it("shows no model for an agent that hasn't answered yet", () => {
     renderRow(entry({ runner: "claude", model: null }));
-    expect(screen.getByRole("button")).not.toHaveAttribute("title");
+    expect(screen.queryByText("sonnet-5-5")).not.toBeInTheDocument();
   });
 
   it("draws a progress bar of the workspace's steps when it has a rollup", () => {
@@ -76,36 +84,49 @@ describe("EntryRow", () => {
     expect(screen.getByRole("progressbar", { name: "t1-review progress" })).toHaveClass("MuiLinearProgress-colorError");
   });
 
-  it("a remote entry shows its environment badge", () => {
-    renderRow(entry({ environment: "linux-server" }));
+  it("a remote entry shows its environment tag, with no offline or stale tag", () => {
+    const { container } = renderRow(entry({ environment: "linux-server" }));
     expect(screen.getByText("linux-server")).toBeInTheDocument();
     expect(screen.queryByText("offline")).not.toBeInTheDocument();
     expect(screen.queryByText("stale")).not.toBeInTheDocument();
-    expect(screen.getByRole("button")).not.toHaveAttribute("data-dimmed");
+    expect(container.querySelector(".muted")).toBeNull();
   });
 
-  it("a local entry has none", () => {
+  it("a local entry has no environment tag", () => {
     renderRow(entry({ environment: "local" }));
     expect(screen.queryByText("local")).not.toBeInTheDocument();
   });
 
-  it("an offline entry is dimmed with offline", () => {
-    renderRow(entry({ environment: "linux-server", environmentOnline: false, snapshotStale: true }));
+  it("an offline entry is muted and names its state in words", () => {
+    const { container } = renderRow(entry({ environment: "linux-server", environmentOnline: false, snapshotStale: true }));
     expect(screen.getByText("offline")).toBeInTheDocument();
     expect(screen.queryByText("stale")).not.toBeInTheDocument();
-    expect(screen.getByRole("button")).toHaveAttribute("data-dimmed", "true");
+    expect(container.querySelector(".muted")).not.toBeNull();
   });
 
-  it("a stale entry of an online environment is dimmed with stale", () => {
-    renderRow(entry({ environment: "linux-server", snapshotStale: true }));
+  it("a stale entry of an online environment is muted and names stale in words", () => {
+    const { container } = renderRow(entry({ environment: "linux-server", snapshotStale: true }));
     expect(screen.getByText("stale")).toBeInTheDocument();
     expect(screen.queryByText("offline")).not.toBeInTheDocument();
-    expect(screen.getByRole("button")).toHaveAttribute("data-dimmed", "true");
+    expect(container.querySelector(".muted")).not.toBeNull();
+  });
+
+  it("a hidden entry is muted and says hidden", () => {
+    const { container } = renderRow(entry({ hidden: true }));
+    expect(screen.getByText("hidden")).toBeInTheDocument();
+    expect(container.querySelector(".muted")).not.toBeNull();
   });
 
   it("keeps the last known status of an offline entry", () => {
     renderRow(entry({ environment: "linux-server", environmentOnline: false, detail: "running tests" }));
-    expect(screen.getByText("running tests")).toBeInTheDocument();
+    expect(screen.getByText(/running tests/)).toBeInTheDocument();
+  });
+
+  it("is a button that reports the click when given an onClick", async () => {
+    const onClick = vi.fn();
+    render(<EntryRow entry={entry({ name: "solo" })} onClick={onClick} />);
+    await userEvent.click(screen.getByRole("button", { name: /solo/ }));
+    expect(onClick).toHaveBeenCalledOnce();
   });
 });
 
@@ -114,34 +135,24 @@ describe("EntryRow started from another environment", () => {
     render(
       <EntryRow
         entry={entry({ environment: "linux-server", detail: "Report the private IP", ...overrides })}
-        current={false}
-        onClick={vi.fn()}
         parentName={parentName}
         parentEnvironment={parentEnvironment}
       />,
     );
 
-  it("names the parent and the environment it runs on in the summary", () => {
+  it("names the parent and the environment it runs on", () => {
     renderChild({}, "plan-scope", "local");
-    expect(screen.getByRole("button")).toHaveTextContent("↳ plan-scope on local · Report the private IP");
+    expect(screen.getByText("Started by plan-scope on local")).toBeInTheDocument();
   });
 
   it("names only the parent's environment when the parent isn't listed", () => {
     renderChild({}, null, "local");
-    expect(screen.getByRole("button")).toHaveTextContent("from local · Report the private IP");
+    expect(screen.getByText("Started from local")).toBeInTheDocument();
   });
 
-  it("explains on the environment badge how the child was started", () => {
-    renderChild({}, "plan-scope", "local");
-    expect(screen.getByText("linux-server")).toHaveAttribute(
-      "title",
-      "Runs on linux-server; started from local with ws machine spawn --env",
-    );
-  });
-
-  it("adds no environment to the summary of a parent on the same environment", () => {
+  it("adds no environment to the parent line of a parent on the same environment", () => {
     renderChild({ environment: "local", detail: "Report" }, "plan-scope", null);
-    expect(screen.getByRole("button")).toHaveTextContent("↳ plan-scope · Report");
-    expect(screen.getByRole("button")).not.toHaveTextContent(" on ");
+    expect(screen.getByText("Started by plan-scope")).toBeInTheDocument();
+    expect(screen.queryByText(/ on /)).not.toBeInTheDocument();
   });
 });
