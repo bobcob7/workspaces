@@ -5,7 +5,6 @@ import { useAppDispatch } from "../store";
 import { PHONE_QUERY, WIDE_QUERY } from "../styles/breakpoints";
 import { ArrowLeftIcon } from "./icons";
 import { MenuButton, OverflowMenu, hasActions, isDivider, type MenuItemSpec } from "./OverflowMenu";
-import { usePaneHeaderMounted } from "./paneChrome";
 import styles from "./PaneHeader.module.css";
 
 export interface PaneAction {
@@ -132,7 +131,6 @@ export const PaneHeader = ({
   onBack,
   titleEditor,
 }: PaneHeaderProps): JSX.Element => {
-  usePaneHeaderMounted();
   const phone = useMediaQuery(PHONE_QUERY);
   const wide = useMediaQuery(WIDE_QUERY);
   const dispatch = useAppDispatch();
