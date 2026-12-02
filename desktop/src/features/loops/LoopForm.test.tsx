@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../api";
@@ -35,7 +35,7 @@ describe("LoopForm", () => {
     await userEvent.click(screen.getByRole("combobox", { name: "Every unit" }));
     await userEvent.click(screen.getByRole("option", { name: "minutes" }));
     await userEvent.type(screen.getByRole("combobox", { name: /Repositories/ }), "buff-bear{Enter}api{Enter}");
-    await userEvent.click(screen.getByRole("button", { name: "Add loop" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(onSubmit).toHaveBeenCalledWith({
       name: "deps",
       title: "deps",
@@ -66,7 +66,7 @@ describe("LoopForm", () => {
     expect(screen.getByText("buff-bear")).toBeInTheDocument();
     await userEvent.clear(screen.getByRole("spinbutton", { name: "Keep runs" }));
     await userEvent.type(screen.getByRole("spinbutton", { name: "Keep runs" }), "3");
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(onSubmit).toHaveBeenCalledWith({
       name: "deps",
       title: "deps",
@@ -88,7 +88,7 @@ describe("LoopForm", () => {
   it("round-trips a ws loop's runner, model and endpoint", async () => {
     const { onSubmit } = renderForm({ loop: wsLoop({ endpoint: "gpu" }) });
     expect(screen.getByRole("combobox", { name: "Runner" })).toHaveTextContent("ws runner");
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({ runner: "ws", model: "qwen9b", endpoint: "gpu", permissionMode: "" }),
     );
@@ -96,7 +96,7 @@ describe("LoopForm", () => {
 
   it("keeps a Claude loop's model and permission mode, with no endpoint", async () => {
     const { onSubmit } = renderForm({ loop: loop({ model: "opus", permissionMode: "acceptEdits" }) });
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({ runner: "claude", model: "opus", permissionMode: "acceptEdits", endpoint: "" }),
     );
@@ -108,7 +108,7 @@ describe("LoopForm", () => {
     await waitFor(() => expect(screen.getByRole("option", { name: "ws runner" })).not.toHaveAttribute("aria-disabled", "true"));
     await userEvent.click(screen.getByRole("option", { name: "ws runner" }));
     expect(screen.queryByRole("combobox", { name: "Permission mode" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({ runner: "ws", model: "", permissionMode: "", endpoint: "" }),
     );
@@ -128,7 +128,7 @@ describe("LoopForm", () => {
   it("submits the loop with hidden turned off", async () => {
     const { onSubmit } = renderForm({ loop: loop({ hidden: true }) });
     await userEvent.click(screen.getByRole("switch", { name: "Hide runs in Agents" }));
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ hidden: false }));
   });
 
@@ -141,7 +141,7 @@ describe("LoopForm", () => {
     await userEvent.click(screen.getByRole("combobox", { name: "Every unit" }));
     await userEvent.click(screen.getByRole("option", { name: "minutes" }));
     expect(screen.getByText("A whole number, 5 minutes to 7 days")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Add loop" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
@@ -151,7 +151,7 @@ describe("LoopForm", () => {
     const repos = screen.getByRole("combobox", { name: /Repositories/ });
     await userEvent.type(repos, "buff-bear{Enter}");
     await userEvent.type(repos, "{Backspace}");
-    await userEvent.click(screen.getByRole("button", { name: "Add loop" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ specs: [] }));
   });
 
@@ -180,7 +180,7 @@ describe("LoopForm", () => {
     await userEvent.type(screen.getByRole("textbox", { name: /Name/ }), "Nightly Deps Bump!");
     expect(screen.getByText("ID: nightly-deps-bump")).toBeInTheDocument();
     await userEvent.type(screen.getByRole("textbox", { name: /Prompt/ }), "Update.");
-    await userEvent.click(screen.getByRole("button", { name: "Add loop" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({ name: "nightly-deps-bump", title: "Nightly Deps Bump!" }),
     );
@@ -190,7 +190,7 @@ describe("LoopForm", () => {
     const { onSubmit } = renderForm();
     await userEvent.type(screen.getByRole("textbox", { name: /Name/ }), "!!!");
     await userEvent.type(screen.getByRole("textbox", { name: /Prompt/ }), "Update.");
-    await userEvent.click(screen.getByRole("button", { name: "Add loop" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(screen.getByText("Use at least one letter or digit")).toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();
   });
@@ -202,7 +202,7 @@ describe("LoopForm", () => {
     expect(name).toHaveValue("Old title");
     await userEvent.clear(name);
     await userEvent.type(name, "New title");
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ name: "deps", title: "New title" }));
   });
 
@@ -213,14 +213,14 @@ describe("LoopForm", () => {
     await userEvent.type(screen.getByRole("combobox", { name: /Repositories/ }), "api");
     await userEvent.click(await screen.findByRole("option", { name: "bobcob7/api" }));
     expect(screen.getByText("bobcob7/api")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Add loop" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ specs: ["bobcob7/api"] }));
   });
 
   it("shows the error and disables submit while submitting", () => {
     renderForm({ error: { code: "loop_invalid", message: "name is taken" }, submitting: true });
     expect(screen.getByRole("alert")).toHaveTextContent("name is taken");
-    expect(screen.getByRole("button", { name: "Add loop" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 
   it("calls onCancel from Cancel", async () => {
@@ -258,8 +258,8 @@ describe("LoopForm on a remote environment", () => {
     await chooseRemote();
     await typeRequiredFields();
     await typeScript();
-    await userEvent.click(screen.getByRole("button", { name: "Add loop" }));
-    expect(screen.getByText("Run code on linux-server?")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByText("Save and allow this script to run on linux-server?")).toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
@@ -268,10 +268,10 @@ describe("LoopForm on a remote environment", () => {
     await chooseRemote();
     await typeRequiredFields();
     await typeScript();
-    await userEvent.click(screen.getByRole("button", { name: "Add loop" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await userEvent.click(screen.getByRole("button", { name: "Cancel", description: "" }));
     expect(onSubmit).not.toHaveBeenCalled();
-    expect(screen.queryByText("Run code on linux-server?")).not.toBeInTheDocument();
+    expect(screen.queryByText("Save and allow this script to run on linux-server?")).not.toBeInTheDocument();
   });
 
   it("confirming sends the environment and confirmed", async () => {
@@ -279,8 +279,8 @@ describe("LoopForm on a remote environment", () => {
     await chooseRemote();
     await typeRequiredFields();
     await typeScript();
-    await userEvent.click(screen.getByRole("button", { name: "Add loop" }));
-    await userEvent.click(screen.getByRole("button", { name: "Run on linux-server" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save and allow" }));
     expect(onSubmit).toHaveBeenCalledOnce();
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ environment: "linux-server", confirmed: true, script: "make check" }));
   });
@@ -291,7 +291,7 @@ describe("LoopForm on a remote environment", () => {
     await typeRequiredFields();
     await userEvent.click(screen.getByRole("combobox", { name: "Permission mode" }));
     await userEvent.click(screen.getByRole("option", { name: "bypassPermissions" }));
-    await userEvent.click(screen.getByRole("button", { name: "Add loop" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(screen.getByText(/with every permission \(bypassPermissions\)/)).toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();
   });
@@ -300,7 +300,7 @@ describe("LoopForm on a remote environment", () => {
     const { onSubmit } = renderRemote();
     await chooseRemote();
     await typeRequiredFields();
-    await userEvent.click(screen.getByRole("button", { name: "Add loop" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(onSubmit).toHaveBeenCalledOnce();
     const sent = onSubmit.mock.calls[0]?.[0];
     expect(sent).toMatchObject({ environment: "linux-server" });
@@ -311,8 +311,8 @@ describe("LoopForm on a remote environment", () => {
     const { onSubmit } = renderRemote();
     await typeRequiredFields();
     await typeScript();
-    await userEvent.click(screen.getByRole("button", { name: "Add loop" }));
-    expect(screen.queryByText(/Run code on/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.queryByText(/Save and allow this script to run on/)).not.toBeInTheDocument();
     const sent = onSubmit.mock.calls[0]?.[0];
     expect(sent).toMatchObject({ script: "make check" });
     expect(sent).not.toHaveProperty("confirmed");
@@ -325,9 +325,9 @@ describe("LoopForm on a remote environment", () => {
     const script = screen.getByRole("textbox", { name: "Script" });
     await userEvent.clear(script);
     await userEvent.type(script, "make check");
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(onSubmit).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "Run on linux-server" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save and allow" }));
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({
         environment: "linux-server",
@@ -344,8 +344,8 @@ describe("LoopForm on a remote environment", () => {
     const name = screen.getByRole("textbox", { name: /Name/ });
     await userEvent.clear(name);
     await userEvent.type(name, "Renamed");
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(screen.queryByText(/Run code on/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.queryByText(/Save and allow this script to run on/)).not.toBeInTheDocument();
     const sent = onSubmit.mock.calls[0]?.[0];
     expect(sent).toMatchObject({ environment: "linux-server", title: "Renamed", previous: expect.objectContaining({ script: "true" }) });
     expect(sent).not.toHaveProperty("confirmed");
@@ -356,10 +356,10 @@ describe("LoopForm on a remote environment", () => {
     await chooseRemote();
     await typeRequiredFields();
     await typeScript();
-    await userEvent.click(screen.getByRole("button", { name: "Add loop" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await userEvent.keyboard("{Escape}");
     expect(onSubmit).not.toHaveBeenCalled();
-    expect(screen.queryByText("Run code on linux-server?")).not.toBeInTheDocument();
+    expect(screen.queryByText("Save and allow this script to run on linux-server?")).not.toBeInTheDocument();
   });
 
   it("changing only the title of an already-bypass remote loop asks nothing", async () => {
@@ -368,8 +368,8 @@ describe("LoopForm on a remote environment", () => {
     const name = screen.getByRole("textbox", { name: /Name/ });
     await userEvent.clear(name);
     await userEvent.type(name, "Renamed");
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(screen.queryByText(/Run code on/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.queryByText(/Save and allow this script to run on/)).not.toBeInTheDocument();
     expect(onSubmit).toHaveBeenCalledOnce();
     expect(onSubmit.mock.calls[0]?.[0]).not.toHaveProperty("confirmed");
   });
@@ -379,8 +379,8 @@ describe("LoopForm on a remote environment", () => {
     const { onSubmit } = renderRemote({ loop: existing });
     await userEvent.click(screen.getByRole("combobox", { name: "Permission mode" }));
     await userEvent.click(screen.getByRole("option", { name: "manual" }));
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(screen.queryByText(/Run code on/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.queryByText(/Save and allow this script to run on/)).not.toBeInTheDocument();
     expect(onSubmit).toHaveBeenCalledOnce();
     expect(onSubmit.mock.calls[0]?.[0]).not.toHaveProperty("confirmed");
   });
@@ -390,11 +390,11 @@ describe("LoopForm on a remote environment", () => {
     const { onSubmit } = renderRemote({ loop: existing });
     await userEvent.click(screen.getByRole("combobox", { name: "Permission mode" }));
     await userEvent.click(screen.getByRole("option", { name: "bypassPermissions" }));
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(onSubmit).not.toHaveBeenCalled();
     expect(screen.getByText(/with every permission \(bypassPermissions\)/)).toBeInTheDocument();
     expect(screen.queryByText(/This script runs as the agent's user/)).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Run on linux-server" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save and allow" }));
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ permissionMode: "bypassPermissions", confirmed: true }));
   });
 
@@ -404,7 +404,7 @@ describe("LoopForm on a remote environment", () => {
     const script = screen.getByRole("textbox", { name: "Script" });
     await userEvent.clear(script);
     await userEvent.type(script, "make check");
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(screen.getByText(/This script runs as the agent's user on linux-server/)).toBeInTheDocument();
     expect(screen.queryByText(/with every permission/)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Script", { selector: "pre" })).toHaveTextContent("make check");
@@ -418,7 +418,7 @@ describe("LoopForm on a remote environment", () => {
     await userEvent.type(script, "make check");
     await userEvent.click(screen.getByRole("combobox", { name: "Permission mode" }));
     await userEvent.click(screen.getByRole("option", { name: "bypassPermissions" }));
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(screen.getByText(/This script runs as the agent's user on linux-server/)).toBeInTheDocument();
     expect(screen.getByText(/with every permission \(bypassPermissions\)/)).toBeInTheDocument();
   });
@@ -436,8 +436,26 @@ describe("LoopForm on a remote environment", () => {
         fetchEnvironments.fulfilled({ listing: { environments: [remoteEnvironment({ status: "offline" })], warnings: [] }, at: 2 }, "env", undefined),
       );
     });
-    await userEvent.click(screen.getByRole("button", { name: "Add loop" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(onSubmit).not.toHaveBeenCalled();
     expect(screen.getByText(/linux-server is no longer available/)).toBeInTheDocument();
+  });
+
+  it("Cancel with unsaved edits asks first, and Discard leaves without saving", async () => {
+    const onCancel = vi.fn();
+    renderForm({ onCancel });
+    await typeRequiredFields();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const dialog = await screen.findByRole("dialog", { name: "Discard changes?" });
+    expect(onCancel).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Discard" }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("Cancel with no edits leaves at once", async () => {
+    const onCancel = vi.fn();
+    renderForm({ onCancel });
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,83 +1,86 @@
 .root {
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--panel);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-raised);
 }
 
 .header {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 12px 8px 14px;
-  border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
 }
 
-.toggle {
+.title {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  cursor: pointer;
+  gap: var(--space-2);
+  min-width: 0;
 }
 
 .name {
-  font-weight: 650;
+  font-weight: var(--font-weight-semibold);
 }
 
 .auto {
-  padding: 1px 7px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 600;
+  padding: var(--space-0-5) var(--space-1-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-xs);
+  font-weight: var(--font-weight-semibold);
 }
 
 .muted {
-  color: var(--text-muted);
-  font-size: 12px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
 }
 
 .spacer {
   flex: 1;
 }
 
+.note {
+  margin: 0;
+  padding: var(--space-1-5) var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
 .body {
+  padding: 0 var(--space-4) var(--space-2);
+}
+
+.content {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px 14px 14px;
+  gap: var(--space-2);
+  padding: var(--space-2) 0 var(--space-3);
 }
 
 .detail {
   margin: 0;
-  color: var(--text-muted);
+  color: var(--color-text-muted);
 }
 
 .result {
   margin: 0;
-  padding: 8px 10px;
-  border-left: 3px solid var(--status-done);
-  background: var(--panel-raised);
-  border-radius: 0 6px 6px 0;
+  /* 3px accent bar: no token for a result rule, sized to read at a glance. */
+  padding: var(--space-2);
+  border-left: 3px solid var(--color-success);
+  background: var(--color-surface-sunken);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
 }
 
 .reply {
-  line-height: 1.55;
+  line-height: var(--line-height-prose);
 }
 
 .root[data-dimmed] {
   opacity: 0.7;
-}
-
-.note {
-  margin: 0;
-  padding: 6px 14px;
-  color: var(--text-muted);
-  font-size: 12px;
 }

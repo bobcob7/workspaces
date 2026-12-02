@@ -1,8 +1,11 @@
-import { Button, Chip } from "@mui/material";
-import type { JSX } from "react";
+import { Button } from "@mui/material";
+import type { JSX, ReactNode } from "react";
 import type { Entry, RefKind, RepoRef } from "../../api";
 import { age } from "../../format";
 import { useAppDispatch } from "../../store";
+import { ChipButton } from "../../ui/ChipButton";
+import { DataTable, type DataTableColumn } from "../../ui/DataTable";
+import { Tag } from "../../ui/Tag";
 import { dialogOpened } from "../ui/uiSlice";
 import { specFor, workspacesOn } from "./repos";
 import { openInAgents } from "./reposSlice";
@@ -14,73 +17,82 @@ export interface RefsTableProps {
   readonly refs: readonly RepoRef[];
   readonly defaultBranch: string;
   readonly entries: readonly Entry[];
+  /** Shown when there are no refs of this kind. */
+  readonly empty?: ReactNode;
 }
 
 /**
- * A repo's branches or tags. Each row lists the workspaces on it; hovering
- * a row puts New agent and New shell for repo@ref in their place.
+ * A repo's branches or tags. Each row lists the workspaces on it as chips, and its New agent here and New shell here
+ * actions, always visible.
  */
-export const RefsTable = ({ repoId, kind, refs, defaultBranch, entries }: RefsTableProps): JSX.Element => {
+export const RefsTable = ({ repoId, kind, refs, defaultBranch, entries, empty }: RefsTableProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const branches = kind === "branch";
+  const columns: DataTableColumn<RepoRef>[] = [
+    {
+      key: "name",
+      header: branches ? "Branch" : "Tag",
+      render: (ref) => (
+        <span className={styles.mono}>
+          {ref.name}
+          {branches && ref.name === defaultBranch ? <Tag>default</Tag> : null}
+        </span>
+      ),
+    },
+    {
+      key: "subject",
+      header: "Last commit",
+      render: (ref) => (
+        <>
+          {ref.subject} <span className={styles.muted}>{ref.commit.slice(0, 7)}</span>
+        </>
+      ),
+    },
+    ...(branches
+      ? [
+          {
+            key: "author",
+            header: "Author",
+            render: (ref: RepoRef): ReactNode => <span className={styles.muted}>{ref.author}</span>,
+          },
+        ]
+      : []),
+    {
+      key: "updated",
+      header: "Updated",
+      render: (ref) => <span className={styles.muted}>{age(ref.date)}</span>,
+    },
+    {
+      key: "workspaces",
+      header: "Workspaces",
+      render: (ref) => {
+        const spec = specFor(repoId, ref.name);
+        const on = workspacesOn(entries, repoId, ref);
+        return (
+          <div className={styles.cell}>
+            {on.map((entry) => (
+              <ChipButton key={entry.key} onClick={() => void dispatch(openInAgents(entry.key))}>
+                {entry.name}
+              </ChipButton>
+            ))}
+            <Button size="small" onClick={() => dispatch(dialogOpened("agent", [spec]))} aria-label={`New agent here on ${ref.name}`}>
+              New agent here
+            </Button>
+            <Button size="small" onClick={() => dispatch(dialogOpened("shell", [spec]))} aria-label={`New shell here on ${ref.name}`}>
+              New shell here
+            </Button>
+          </div>
+        );
+      },
+    },
+  ];
   return (
-    <table className={styles.table} aria-label={branches ? "Branches" : "Tags"}>
-      <thead>
-        <tr>
-          <th className={styles.name}>{branches ? "Branch" : "Tag"}</th>
-          <th className={styles.subject}>Last commit</th>
-          {branches && <th className={styles.author}>Author</th>}
-          <th className={styles.updated}>Updated</th>
-          <th className={styles.workspaces}>Workspaces</th>
-        </tr>
-      </thead>
-      <tbody>
-        {refs.map((ref) => {
-          const spec = specFor(repoId, ref.name);
-          const on = workspacesOn(entries, repoId, ref);
-          return (
-            <tr key={`${ref.kind}:${ref.name}`} className={styles.row}>
-              <td className={`${styles.name} ${styles.mono}`} title={ref.name}>
-                {ref.name}
-                {branches && ref.name === defaultBranch && <span className={styles.defaultChip}>default</span>}
-              </td>
-              <td className={styles.subject} title={`${ref.commit.slice(0, 7)} ${ref.subject}`}>
-                {ref.subject}
-              </td>
-              {branches && (
-                <td className={`${styles.author} ${styles.muted}`} title={ref.author}>
-                  {ref.author}
-                </td>
-              )}
-              <td className={`${styles.updated} ${styles.muted}`} title={ref.date ?? undefined}>
-                {age(ref.date)}
-              </td>
-              <td className={styles.workspaces}>
-                <span className={styles.chips}>
-                  {on.map((entry) => (
-                    <Chip
-                      key={entry.key}
-                      size="small"
-                      label={entry.name}
-                      clickable
-                      className={styles.chip}
-                      onClick={() => void dispatch(openInAgents(entry.key))}
-                    />
-                  ))}
-                </span>
-                <span className={styles.actions}>
-                  <Button size="small" onClick={() => dispatch(dialogOpened("agent", [spec]))} aria-label={`New agent on ${ref.name}`}>
-                    New agent
-                  </Button>
-                  <Button size="small" onClick={() => dispatch(dialogOpened("shell", [spec]))} aria-label={`New shell on ${ref.name}`}>
-                    New shell
-                  </Button>
-                </span>
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+    <DataTable
+      label={branches ? "Branches" : "Tags"}
+      columns={columns}
+      rows={refs}
+      rowKey={(ref) => `${ref.kind}:${ref.name}`}
+      empty={empty}
+    />
   );
 };

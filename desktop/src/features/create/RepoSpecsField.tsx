@@ -1,11 +1,15 @@
-import { Autocomplete, Chip, TextField } from "@mui/material";
+import { Autocomplete, TextField } from "@mui/material";
 import { useEffect, useState, type JSX } from "react";
 import { api } from "../../api";
+import { ChipButton } from "../../ui/ChipButton";
 
 export interface RepoSpecsFieldProps {
   readonly value: readonly string[];
   readonly onChange: (specs: readonly string[]) => void;
 }
+
+// A spec chip only removes itself; clicking its label has nothing to open.
+const noop = (): void => undefined;
 
 /** Repo specs, suggested from the cache; any spec ws accepts can be typed. */
 export const RepoSpecsField = ({ value, onChange }: RepoSpecsFieldProps): JSX.Element => {
@@ -31,11 +35,17 @@ export const RepoSpecsField = ({ value, onChange }: RepoSpecsFieldProps): JSX.El
       options={cached}
       value={[...value]}
       onChange={(_event, specs) => onChange(specs)}
-      renderValue={(specs, getItemProps) =>
-        specs.map((spec, index) => {
-          const { key, ...props } = getItemProps({ index });
-          return <Chip key={key} size="small" label={spec} {...props} />;
-        })
+      renderValue={(specs) =>
+        specs.map((spec, index) => (
+          <ChipButton
+            key={`${index}:${spec}`}
+            onClick={noop}
+            removeLabel={`Remove ${spec}`}
+            onRemove={() => onChange(specs.filter((_, i) => i !== index))}
+          >
+            {spec}
+          </ChipButton>
+        ))
       }
       renderInput={(params) => (
         <TextField

@@ -5,6 +5,7 @@ interface MeterProps {
   readonly label: string;
   /** Fraction used, 0..1; null when unknown. */
   readonly ratio: number | null;
+  /** Shown as visible text beside the label: every value is text, not a tooltip (A81). */
   readonly detail: string;
 }
 
