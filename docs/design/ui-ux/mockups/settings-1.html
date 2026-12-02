@@ -156,6 +156,8 @@
         <li>The profiles table is one table style, and it stacks on phone with a label on each cell (A71). It has no min-width scroll (A88 applies to the models group in T12).</li>
         <li>The row is called <code>Profiles on this machine</code> when an environment is enrolled; without one it reads <code>Reviewer profiles</code>. Shown here: enrolled.</li>
         <li>Wait timeout shows its raw value as an option when it is not in the list (the value <code>20m</code> here).</li>
+        <li>Renamed label: <code>New profile</code> is now <code>Add profile…</code> (ReviewerProfiles.tsx:209). It opens the profile editor pane, so it takes the ellipsis (terminology rule 3).</li>
+        <li>State sample: the error alert ("Couldn't move the profiles") and the info alert are shown together here to sample both. In the app, the error only appears when moving fails.</li>
       </ul>
     </header>
     <div class="frame">
@@ -226,7 +228,7 @@
                 <span class="setting__label" id="rev-profiles">Profiles on this machine</span>
                 <div class="setting__control stack">
                   <span class="field__help">Each runs as its own subagent on the model chosen here. <strong>Always</strong> runs on every review; <strong>When files match</strong> runs when the diff touches its files. From <span class="code">ws review profiles</span>.</span>
-                  <div class="row-gap"><button type="button" class="btn btn--outlined">New profile</button></div>
+                  <div class="row-gap"><button type="button" class="btn btn--outlined">Add profile…</button></div>
                   <div class="table-wrap">
                     <table class="table" data-stack aria-label="Profiles on this machine">
                       <thead><tr><th>Profile</th><th>Runs</th><th>Model</th><th>Files</th><th aria-label="Actions"></th></tr></thead>
@@ -474,6 +476,7 @@
       <p class="screen__audit">Audit: A21s, A25, A38, A71, A96, A106; components.md › InlineEditor, InlinePanel</p>
       <ul class="screen__notes">
         <li>The Set token dialog became an InlineEditor in its row (A21s), with the same caption, Token label, Cancel and Save.</li>
+        <li>Renamed label: <code>Set token</code> is now <code>Set token…</code> on all three rows. It opens a form (the InlineEditor), so it takes the ellipsis (terminology rule 3). The words are otherwise unchanged from ForgesGroup.tsx:135.</li>
         <li>One error, shown once, inline (A38): the save error sits above the hosts table. There is no toast for the same failure.</li>
         <li>The hosts table is the one table style (A71) and stacks on phone. The token help is a disclosure, not a separate page.</li>
         <li>Remove token opens a confirm (trigger shown; the confirm itself is in the dialogs catalogue, T13). Remove host and remove owner stay as they are today (A25 is listed in the report).</li>
@@ -521,21 +524,21 @@
                     <tr>
                       <td data-label="Host"><span class="mono">git.example.com</span></td>
                       <td data-label="Forge"><select class="select" aria-label="Forge for git.example.com" style="width: auto"><option>Auto (detected: Forgejo)</option><option>GitHub</option><option selected>Forgejo</option></select></td>
-                      <td data-label="Token"><div class="stack stack--tight"><span class="field__help" style="overflow-wrap: anywhere">from $WS_FORGEJO_TOKEN_GIT_EXAMPLE_COM</span><div><button type="button" class="btn btn--outlined" aria-describedby="set-note">Set token</button></div></div></td>
+                      <td data-label="Token"><div class="stack stack--tight"><span class="field__help" style="overflow-wrap: anywhere">from $WS_FORGEJO_TOKEN_GIT_EXAMPLE_COM</span><div><button type="button" class="btn btn--outlined" aria-describedby="set-note">Set token…</button></div></div></td>
                       <td data-label="Account">signed in as acme-bot</td>
                       <td class="actions" data-label="Actions"><button type="button" class="icon-btn kit-flip" aria-label="Move git.example.com up"><span class="icon" data-icon="chevron-down"></span></button><button type="button" class="icon-btn" aria-label="Move git.example.com down"><span class="icon" data-icon="chevron-down"></span></button><button type="button" class="icon-btn" aria-label="Remove git.example.com"><span class="icon" data-icon="close"></span></button></td>
                     </tr>
                     <tr>
                       <td data-label="Host"><span class="mono">lab.example.net</span></td>
                       <td data-label="Forge"><select class="select" aria-label="Forge for lab.example.net" style="width: auto"><option>Auto (detected: none)</option><option>GitHub</option><option selected>Forgejo</option></select></td>
-                      <td data-label="Token"><div class="stack stack--tight"><span class="field__help">saved</span><div class="row-gap"><button type="button" class="btn btn--outlined">Set token</button><button type="button" class="btn btn--danger-text" aria-label="Remove token for lab.example.net">Remove token…</button></div></div></td>
+                      <td data-label="Token"><div class="stack stack--tight"><span class="field__help">saved</span><div class="row-gap"><button type="button" class="btn btn--outlined">Set token…</button><button type="button" class="btn btn--danger-text" aria-label="Remove token for lab.example.net">Remove token…</button></div></div></td>
                       <td data-label="Account"><span class="save-status save-status--error"><span class="icon" data-icon="error"></span>Couldn't sign in: the token was rejected.</span></td>
                       <td class="actions" data-label="Actions"><button type="button" class="icon-btn kit-flip" aria-label="Move lab.example.net up"><span class="icon" data-icon="chevron-down"></span></button><button type="button" class="icon-btn" aria-label="Move lab.example.net down"><span class="icon" data-icon="chevron-down"></span></button><button type="button" class="icon-btn" aria-label="Remove lab.example.net"><span class="icon" data-icon="close"></span></button></td>
                     </tr>
                     <tr>
                       <td data-label="Host"><span class="mono">forge.example.org</span></td>
                       <td data-label="Forge"><select class="select" aria-label="Forge for forge.example.org" style="width: auto"><option>Auto (detected: none)</option><option>GitHub</option><option selected>Forgejo</option></select></td>
-                      <td data-label="Token"><div class="stack stack--tight"><span class="field__help">none</span><div><button type="button" class="btn btn--outlined">Set token</button></div></div></td>
+                      <td data-label="Token"><div class="stack stack--tight"><span class="field__help">none</span><div><button type="button" class="btn btn--outlined">Set token…</button></div></div></td>
                       <td data-label="Account"></td>
                       <td class="actions" data-label="Actions"><button type="button" class="icon-btn kit-flip" aria-label="Move forge.example.org up"><span class="icon" data-icon="chevron-down"></span></button><button type="button" class="icon-btn" aria-label="Move forge.example.org down"><span class="icon" data-icon="chevron-down"></span></button><button type="button" class="icon-btn" aria-label="Remove forge.example.org"><span class="icon" data-icon="close"></span></button></td>
                     </tr>
