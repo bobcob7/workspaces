@@ -49,7 +49,8 @@ async function section(p, v, name) {
 /** Open a list row by (part of) its name. */
 async function pick(p, name) {
   const re = name instanceof RegExp ? name : new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const row = p.getByRole("treeitem", { name: re }).or(p.getByRole("option", { name: re })).first();
+  // Match the row's text (it starts with the name), not its accessible name, so /^plan-scope-/ does not hit a child that says "Started by plan-scope-…".
+  const row = p.getByRole("treeitem").or(p.getByRole("option")).filter({ hasText: re }).first();
   await row.click({ timeout: 8000 });
   await settle(p, 700);
 }
@@ -66,39 +67,43 @@ const DARK2 = ["dark-desktop", "dark-phone"];
 const SCREENS = [
   { id: "agents-list", keep: ALL4, mock: "agents.html#agents-list", run: async () => {} },
   { id: "agents-detail", keep: ALL4, mock: "agents.html#agents-detail", run: async (p, v) => { await pick(p, "docs-sweep"); } },
-  { id: "conversation-needs-input", keep: ALL4, mock: "conversation.html#conversation-needs-input", run: async (p) => { await pick(p, /fix-login-d8efb24f/); } },
-  { id: "terminal-tab", keep: DARK2, mock: "conversation.html#conversation-terminal", run: async (p) => { await pick(p, "docs-sweep"); await click(p, "tab", "Terminal"); await settle(p, 900); } },
-  { id: "agents-new-drawer", keep: ALL4, mock: "create.html#create-new-agent", run: async (p) => { await click(p, "button", "New agent…"); await reveal(p, "Start agent"); } },
+  { id: "conversation-needs-input", keep: ALL4, mock: "conversation.html#conversation-needs-input", run: async (p) => { await pick(p, /^fix-login-d8efb24f/); } },
+  { id: "terminal-tab", keep: DARK2, mock: "conversation.html#terminal-view", run: async (p) => { await pick(p, "docs-sweep"); await click(p, "tab", "Terminal"); await settle(p, 900); } },
+  { id: "agents-new-drawer", keep: ALL4, mock: "create.html#create-agent", run: async (p) => { await click(p, "button", "New agent…"); await reveal(p, "Start agent"); } },
   { id: "reviews-list", keep: ALL4, mock: "reviews.html#reviews-list", run: async (p, v) => { await section(p, v, "reviews"); } },
-  { id: "reviews-pr", keep: DARK2, mock: "reviews.html#reviews-detail", run: async (p, v) => { await section(p, v, "reviews"); await pick(p, /#42 /); } },
+  { id: "reviews-pr", keep: DARK2, mock: "reviews.html#reviews-pr", run: async (p, v) => { await section(p, v, "reviews"); await pick(p, /#42 /); } },
   { id: "reviews-report", keep: DARK2, mock: "report.html#report-findings", run: async (p, v) => { await section(p, v, "reviews"); await pick(p, /#7 /); } },
-  { id: "reviews-post-drawer", keep: ["dark-desktop"], mock: "report.html#report-post", run: async (p, v) => { await section(p, v, "reviews"); await pick(p, /#7 /); await click(p, "button", "Comment…"); await settle(p, 700); } },
   { id: "loops-list", keep: ALL4, mock: "loops.html#loops-list", run: async (p, v) => { await section(p, v, "loops"); } },
   { id: "loops-detail", keep: DARK2, mock: "loops.html#loops-detail", run: async (p, v) => { await section(p, v, "loops"); await pick(p, /Dependency bumps/); } },
   { id: "loops-form", keep: DARK2, mock: "loops.html#loops-form", run: async (p, v) => { await section(p, v, "loops"); await click(p, "button", "New loop…"); await settle(p, 700); } },
   { id: "repos-list", keep: ALL4, mock: "repos.html#repos-list", run: async (p, v) => { await section(p, v, "repos"); } },
   { id: "repos-detail", keep: DARK2, mock: "repos.html#repos-detail", run: async (p, v) => { await section(p, v, "repos"); await pick(p, /^api/); } },
   { id: "artifacts-list", keep: ALL4, mock: "artifacts.html#artifacts-list", run: async (p, v) => { await section(p, v, "artifacts"); } },
-  { id: "artifacts-markdown", keep: ALL4, mock: "artifacts.html#artifacts-viewer", run: async (p, v) => { await section(p, v, "artifacts"); await pick(p, /Pitch: cache sharing/); await settle(p, 700); } },
+  { id: "artifacts-markdown", keep: ALL4, mock: "artifacts.html#artifacts-markdown", run: async (p, v) => { await section(p, v, "artifacts"); await pick(p, /Pitch: cache sharing/); await settle(p, 700); } },
   { id: "wiki-page", keep: DARK2, mock: "wiki.html#wiki-page", run: async (p, v) => { await section(p, v, "wiki"); await pick(p, /Deploy runbook/); } },
   { id: "wiki-editor", keep: DARK2, mock: "wiki.html#wiki-editor", run: async (p, v) => { await section(p, v, "wiki"); await pick(p, /Deploy runbook/); await click(p, "button", /^Edit/); await settle(p, 700); } },
-  { id: "stats-page", keep: ALL4, mock: "stats.html#stats-page", run: async (p, v) => { await section(p, v, "stats"); await settle(p, 700); } },
-  { id: "settings-appearance", keep: ALL4, mock: "settings-1.html#settings-appearance", run: async (p, v) => { await section(p, v, "settings"); if (v.phone) await settle(p, 300); } },
-  { id: "settings-models", keep: DARK2, mock: "settings-1.html#settings-models", run: async (p, v) => { await section(p, v, "settings"); await click(p, "option", /^Models/); await settle(p, 500); } },
+  { id: "stats-page", keep: ALL4, mock: "stats.html#stats-overview", run: async (p, v) => { await section(p, v, "stats"); await settle(p, 700); } },
+  { id: "settings-appearance", keep: ALL4, mock: "shell.html#shell-appearance", run: async (p, v) => { await section(p, v, "settings"); if (v.phone) await settle(p, 300); } },
+  { id: "settings-models", keep: DARK2, mock: "settings-2.html#settings-models", run: async (p, v) => { await section(p, v, "settings"); await click(p, "option", /^Models/); await settle(p, 500); } },
   { id: "settings-environments", keep: DARK2, mock: "settings-2.html#settings-environments", run: async (p, v) => { await section(p, v, "settings"); await click(p, "option", /^Environments/); await settle(p, 500); } },
   { id: "more-sheet", keep: ["dark-phone", "light-phone"], phoneOnly: true, mock: "shell.html#shell-more-sheet", run: async (p) => { await click(p, "button", "More", { exact: true }); await settle(p, 600); } },
   { id: "shortcuts-panel", keep: ["dark-desktop", "dark-phone"], mock: "shell.html#shell-shortcuts", run: async (p, v) => {
-      if (v.phone) { await section(p, v, "settings"); await click(p, "option", /^About/); await click(p, "button", /Keyboard shortcuts/); }
+      if (v.phone) { await section(p, v, "settings"); await click(p, "option", /^About/); const kb = p.getByRole("button", { name: /Keyboard shortcuts/ }); await kb.evaluate((e) => e.scrollIntoView({ block: "center" })); await settle(p, 300); await kb.evaluate((e) => e.click()); /* a real tap lands on the bottom bar: see impl-check.md */ }
       else { await p.keyboard.press("?"); }
       await reveal(p, "Open the keyboard shortcuts panel"); await settle(p, 500); } },
-  { id: "toast-stack", keep: ["dark-desktop", "dark-phone"], mock: "dialogs.html#dialogs-toasts", run: async (p, v) => {
+  { id: "toast-stack", keep: ["dark-desktop", "dark-phone"], mock: "shell.html#shell-toasts", run: async (p, v) => {
+      // Fetch all (in the header on desktop, in More actions on a phone) raises a toast each time.
       await section(p, v, "repos");
-      for (let i = 0; i < 3; i++) { await click(p, "button", /Fetch all|More actions/).catch(() => {}); await settle(p, 200); }
-      await section(p, v, "reviews"); await click(p, "button", /Check now/).catch(() => {}); await settle(p, 500); } },
+      for (let i = 0; i < 3; i++) {
+        if (v.phone) { await click(p, "button", "More actions"); await click(p, "menuitem", "Fetch all"); }
+        else await click(p, "button", "Fetch all");
+        await settle(p, 250);
+      }
+      await settle(p, 500); } },
   { id: "confirm-dialog", keep: ["dark-desktop", "dark-phone"], mock: "dialogs.html#dialogs-confirm", run: async (p) => { await pick(p, "docs-sweep"); await openMore(p); await click(p, "menuitem", /^Remove/); await reveal(p, "Remove"); await settle(p, 500); } },
   // The web build (Workspace Online): the same shell with the web mock.
-  { id: "web-agents-list", web: true, keep: ["dark-desktop", "dark-phone"], mock: "shell.html#shell-wide", run: async () => {} },
-  { id: "web-settings-appearance", web: true, keep: ["light-phone"], mock: "settings-1.html#settings-appearance", run: async (p, v) => { await section(p, v, "settings"); } },
+  { id: "web-agents-list", web: true, keep: [], mock: "shell.html#shell-wide", run: async () => {} },
+  { id: "web-settings-appearance", web: true, keep: ["dark-desktop"], mock: "shell.html#shell-appearance", run: async (p, v) => { await section(p, v, "settings"); } },
 ];
 // Looks other than the default scheme, for one screen.
 const SCHEME_SHOTS = [
@@ -145,6 +150,9 @@ function inPageChecks(opts) {
     for (const { el, r } of boxes) {
       // A checkbox or radio input is shown by its label row: measure the label when the input fills nothing.
       let w = r.width, h = r.height;
+      // A text field's hit area is its whole outlined box, not the inner <input>.
+      const field = el.closest(".MuiInputBase-root");
+      if (field) { const fr = field.getBoundingClientRect(); w = fr.width; h = fr.height; }
       const wrap = el.closest("label");
       if (wrap && (el.tagName === "INPUT")) { const lr = wrap.getBoundingClientRect(); w = Math.max(w, lr.width); h = Math.max(h, lr.height); }
       const item = { sel: label(el), w: Math.round(w * 10) / 10, h: Math.round(h * 10) / 10 };
@@ -209,7 +217,9 @@ function inPageChecks(opts) {
     const ratio = (l1 + 0.05) / (l2 + 0.05);
     const size = parseFloat(cs.fontSize), bold = Number(cs.fontWeight) >= 700;
     const large = size >= 24 || (size >= 18.66 && bold);
-    return { sel: label(el), text: (el.textContent || "").trim().slice(0, 24), ratio: Math.round(ratio * 100) / 100, need: large ? 3 : 4.5, size };
+    // Disabled controls are exempt from WCAG 1.4.3; they are listed but not counted as failures.
+    const disabled = !!el.closest("[disabled], .Mui-disabled, [aria-disabled=true]");
+    return { sel: label(el), text: (el.textContent || "").trim().slice(0, 24), ratio: Math.round(ratio * 100) / 100, need: large ? 3 : 4.5, size, disabled };
   });
   return { sw, iw, sh, ih, small, under44, overlaps, toastCover, hasToast: toasts.length, contrast, count: els.length };
 }
@@ -248,6 +258,13 @@ import { README_SHOTS } from "./readme-shots.mjs";
 const only = (opt("--only") || "").split(",").filter(Boolean);
 if (flag("--list")) {
   for (const s of SCREENS) console.log(`${s.id}\t${s.keep.join(",")}\t${s.mock}${s.web ? "\tweb" : ""}`);
+  // Every mock id must exist in docs/ui/mockups (the Deviations table in impl-check.md compares against it).
+  const mdir = path.join(repo, "docs/ui/mockups");
+  for (const s of SCREENS) {
+    const [page, id] = s.mock.split("#");
+    const ok = fs.existsSync(path.join(mdir, page)) && fs.readFileSync(path.join(mdir, page), "utf8").includes(`id="${id}"`);
+    if (!ok) console.log(`  warning: ${s.id}: mockup ${s.mock} not found`);
+  }
   console.log(`${README_SHOTS.length} README shots`);
   process.exit(0);
 }
@@ -316,7 +333,7 @@ if (flag("--readme")) {
     const ctx = await browser.newContext({ viewport: { width: sw, height: sh }, deviceScaleFactor: dsf, ...(small ? { isMobile: true, hasTouch: true } : {}) });
     const p = await newPage(ctx, !!s.web, "dark", "default");
     p.on("console", (m) => { const t = m.text(); if (t.includes("unhandled command")) unhandled.set(t.replace(/^.*unhandled command\s*/, "").trim(), (unhandled.get(t) || new Set()).add(s.file)); else if (m.type() === "error") problems.push(`${s.file}: console error: ${t.slice(0, 160)}`); });
-    p.on("pageerror", (e) => problems.push(`${s.file}: page error: ${e.message.slice(0, 160)}`));
+    p.on("pageerror", (e) => (e.message.includes("unregisterListener") ? mockGaps : problems).push(`${s.file}: page error: ${e.message.slice(0, 160)}`));
     try {
       await p.goto(base + "/", { waitUntil: "load" });
       await p.getByRole("button", { name: /Agents|Settings|Log in|Sign in/ }).first().waitFor({ timeout: 20000 });
@@ -326,8 +343,10 @@ if (flag("--readme")) {
       await settle(p, 300);
       await p.screenshot({ path: path.join(outDir, s.file) });
       written++;
-    } catch (e) { problems.push(`${s.file}: ${e.message.split("\n")[0]}`); }
-    finally { await ctx.close(); }
+    } catch (e) {
+      problems.push(`${s.file}: ${e.message.split("\n")[0]}`);
+      try { await p.screenshot({ path: path.join(outDir, "FAILED-" + s.file) }); } catch { /* ignore */ }
+    } finally { await ctx.close(); }
   }
 } else {
   for (const spec of SCREENS) {
