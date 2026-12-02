@@ -122,6 +122,43 @@ describe("WikiEditor", () => {
     expect(api.wikiPut).toHaveBeenCalledWith(expect.objectContaining({ id: page.id, path: page.path, baseEtag: "sha256:one", createOnly: false }), null);
   });
 
+  it("shows Saving while the save is pending, then Saved once it lands", async () => {
+    const settle: Array<() => void> = [];
+    const { api, store } = editorStore({
+      wikiPut: vi.fn(
+        () =>
+          new Promise<WikiPutResult>((resolve) => {
+            settle.push(() => resolve(saved()));
+          }),
+      ),
+    });
+    renderWithStore(<WikiEditor page={page} />, store);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Saving…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    settle[0]?.();
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(screen.queryByText("Saving…")).not.toBeInTheDocument();
+    expect(api.wikiPut).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows why a refused save failed, and Retry saves again", async () => {
+    const { api, store } = editorStore({
+      wikiPut: vi
+        .fn()
+        .mockRejectedValueOnce({ code: "wiki_io", message: "Disk is full", details: {} })
+        .mockResolvedValueOnce(saved()),
+    });
+    renderWithStore(<WikiEditor page={page} />, store);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Disk is full")).toBeInTheDocument();
+    expect(screen.getByText(/Couldn't save\./)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(screen.queryByText("Disk is full")).not.toBeInTheDocument();
+    expect(api.wikiPut).toHaveBeenCalledTimes(2);
+  });
+
   it("creates a new page without an etag", async () => {
     const { api, store } = editorStore();
     renderWithStore(<WikiEditor page={null} />, store);
