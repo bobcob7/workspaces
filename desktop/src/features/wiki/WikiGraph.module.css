@@ -1,45 +1,47 @@
+/* The Graph of and Depth fields have no width token: a minimum that keeps the label readable. */
 .root {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
-  padding: 16px;
+  padding: var(--space-4);
 }
 
 .heading {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--font-size-xl);
 }
 
 .controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
-.depth {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
+.field {
+  min-width: 140px;
 }
 
-.select {
-  min-width: 40px;
-  min-height: 40px;
-  font: inherit;
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1-5);
+}
+
+.legendShape {
+  fill: var(--color-text-muted);
 }
 
 .action {
-  text-transform: none;
+  white-space: nowrap;
 }
 
 .viewport {
   max-width: 100%;
   overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
 }
 
 .svg {
@@ -47,7 +49,7 @@
 }
 
 .edge {
-  stroke: var(--border);
+  stroke: var(--color-border-strong);
   stroke-width: 1;
 }
 
@@ -56,11 +58,11 @@
 }
 
 .dot {
-  fill: var(--accent);
+  fill: var(--color-accent);
 }
 
 .repo .dot {
-  fill: var(--accent);
+  fill: var(--color-accent);
 }
 
 .project .dot {
@@ -68,29 +70,62 @@
 }
 
 .local .dot {
-  fill: var(--text-muted);
+  fill: var(--color-text-muted);
 }
 
 .global .dot {
-  fill: var(--status-idle, var(--text-muted));
+  fill: var(--status-idle);
 }
 
 .missing {
   fill: none;
-  stroke: var(--text-muted);
+  stroke: var(--color-text-muted);
   stroke-dasharray: 3 2;
   stroke-width: 1.5;
 }
 
 .label {
   fill: currentColor;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
 }
 
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.name {
+  overflow-wrap: anywhere;
+}
+
+.meta,
 .note,
+.empty,
+.loading {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.loading {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-6) var(--space-4);
+}
+
 .empty {
-  color: var(--text-muted);
-  font-size: 12px;
+  padding: var(--space-6) var(--space-4);
 }
 
 .repo,
@@ -106,7 +141,7 @@ g[role="button"] {
 
 @media (max-width: 720px) {
   .action {
-    min-height: 40px;
-    min-width: 40px;
+    min-height: var(--control-height-lg);
+    min-width: var(--control-height-lg);
   }
 }
