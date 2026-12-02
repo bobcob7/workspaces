@@ -2092,6 +2092,52 @@
     "plugin:event|unlisten": () => null,
   });
 
+  // Deciding on findings (the Post and Fix drawers need decided findings) and fetching repos.
+  // Decisions are kept per finding id and laid over the report the handler above returns.
+  const decisions = {};
+  const baseReport = mock.handlers.review_report;
+  const withDecisions = (report) =>
+    report && Array.isArray(report.comments)
+      ? { ...report, comments: report.comments.map((c) => ({ ...c, decision: decisions[c.id] ?? c.decision ?? null })) }
+      : report;
+  Object.assign(mock.handlers, {
+    review_report: (args) => withDecisions(baseReport(args)),
+    review_decide: (args) => {
+      const { request } = args;
+      for (const id of request.findings) {
+        if (request.decision === "clear") delete decisions[id];
+        else decisions[id] = { decision: request.decision, suggestion: request.suggestion ?? null, note: request.note ?? "", at: "2026-01-01T10:00:00Z", done: null };
+      }
+      return withDecisions(baseReport(args));
+    },
+    review_comment_plan: (args) => {
+      const report = withDecisions(baseReport(args));
+      const chosen = report.comments.filter((c) => c.decision?.decision === "comment");
+      const comments = chosen.map((c) => ({
+        finding: c.id,
+        kind: c.anchors.length > 0 ? "line" : "file",
+        path: c.anchors[0]?.file ?? "",
+        line: c.anchors[0]?.end_line ?? c.anchors[0]?.line ?? null,
+        startLine: c.anchors[0]?.end_line ? c.anchors[0].line : null,
+        body: c.body,
+      }));
+      return {
+        number: args.number,
+        commitId: report.ref,
+        head: report.ref,
+        outdated: false,
+        login: "bobcob7",
+        pendingReview: null,
+        prUrl: report.review?.pr?.url ?? "",
+        body: `${chosen.length} finding${chosen.length === 1 ? "" : "s"} from the review.`,
+        comments,
+        findings: chosen.map((c) => c.id),
+        inBody: 0,
+      };
+    },
+    cache_fetch: ({ ids, all }) => (all || !ids || ids.length === 0 ? [buffBear, api, workspaces] : ids).map((id) => ({ id: typeof id === "string" ? id : id.id, error: null })),
+  });
+
   window.__TAURI_MOCK__ = mock;
 
   window.__TAURI_INTERNALS__ = {
