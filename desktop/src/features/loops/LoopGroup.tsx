@@ -1,15 +1,40 @@
 import type { JSX } from "react";
 import type { Loop } from "../../api";
 import { until } from "../../format";
-import { EnvBadge } from "../agents/EnvBadge";
+import { Banner } from "../../ui/Banner";
+import { Disclosure } from "../../ui/Disclosure";
+import { List, ListRow } from "../../ui/List";
+import { StatusDot } from "../../ui/StatusDot";
+import { Tag } from "../../ui/Tag";
 import { loopLabel } from "./formValues";
 import type { LoopGroup as LoopGroupData } from "./loopsSlice";
-import listStyles from "./LoopsList.module.css";
 import styles from "./LoopGroup.module.css";
 
 const nextText = (loop: Loop): string => {
   const next = until(loop.nextRunAt);
   return next === "" ? "—" : `next ${next}`;
+};
+
+/** A loop needs attention when its last run failed to start or ended with an error. */
+const needsAttention = (loop: Loop): boolean => loop.lastRun !== null && loop.lastRun.error !== null;
+
+const LoopRow = ({ loop, online }: { readonly loop: Loop; readonly online: boolean }): JSX.Element => {
+  const status = !online ? "offline" : loop.paused ? "idle" : "online";
+  const label = !online ? "Offline" : loop.paused ? "Paused" : "Active";
+  return (
+    <ListRow
+      leading={<StatusDot status={status} label={label} />}
+      primary={loopLabel(loop)}
+      secondary={`every ${loop.every}${loop.paused ? "" : ` · ${nextText(loop)}`}`}
+      trailing={
+        <>
+          {loop.paused && <Tag>Paused</Tag>}
+          {needsAttention(loop) && <Tag tone="warning">Needs attention</Tag>}
+        </>
+      }
+      muted={loop.paused}
+    />
+  );
 };
 
 export interface LoopGroupProps {
@@ -20,49 +45,44 @@ export interface LoopGroupProps {
   readonly onSelect: (name: string, environment: string) => void;
 }
 
-/** One environment's loops: a heading with its state, a note when it can't be used, and a row per loop. */
+/** One environment's loops: a disclosure with its state, a banner when it can't be used, and a row per loop. */
 export const LoopGroup = ({ group, heading, selected, onSelect }: LoopGroupProps): JSX.Element => {
   const { environment, online, reason, stale, loopsUnknown, items } = group;
   const remote = environment !== "local";
+  const title = remote ? environment : "This machine";
   const list = (
-    <ul className={heading ? styles.items : listStyles.list} aria-label={heading ? undefined : "Loops"}>
-      {items.map((loop) => (
-        <li key={loop.name}>
-          <button
-            type="button"
-            className={listStyles.item}
-            aria-current={loop.name === selected ? "true" : undefined}
-            onClick={() => onSelect(loop.name, environment)}
-          >
-            <span className={listStyles.name}>{loopLabel(loop)}</span>
-            <span className={listStyles.meta}>
-              every {loop.every}
-              {loop.paused && <span className={listStyles.paused}> · Paused</span>}
-            </span>
-            {!loop.paused && <span className={listStyles.next}>{nextText(loop)}</span>}
-          </button>
-        </li>
-      ))}
-    </ul>
+    <List
+      label={heading ? `${title} loops` : "Loops"}
+      items={items}
+      getKey={(loop) => loop.name}
+      selectedKey={selected}
+      onSelect={(name) => onSelect(name, environment)}
+      renderItem={(loop) => <LoopRow loop={loop} online={online} />}
+      empty={<p className={styles.empty}>No loops yet.</p>}
+    />
   );
   if (!heading) {
     return list;
   }
   return (
-    <section role="group" aria-label={`${environment} loops`} className={styles.group} data-offline={!online}>
-      <h2 className={styles.heading}>
-        <span aria-hidden="true">{online ? "●" : "○"}</span>
-        {environment}
-        {remote && stale && online && <EnvBadge label="stale" warn />}
-      </h2>
-      {!online && <p className={styles.note}>{reason}</p>}
+    <Disclosure
+      id={`loops.${environment}`}
+      level="group"
+      defaultOpen
+      count={items.length}
+      title={
+        <span className={styles.heading}>
+          <StatusDot status={online ? "online" : "offline"} label={online ? "Online" : "Offline"} showLabel />
+          {title}
+          {remote && stale && online && <Tag tone="warning">Stale</Tag>}
+        </span>
+      }
+    >
       {!online && (
-        <p className={styles.note}>{`Loops on ${environment} don't run while it is offline; missed runs are skipped, not made up`}</p>
+        <Banner severity="warning">{`${reason}. Loops on ${title} don't run while it is offline; missed runs are skipped, not made up`}</Banner>
       )}
-      {remote && loopsUnknown && online && (
-        <p className={styles.note}>{`${environment} runs an older ws: its loops can't run from here`}</p>
-      )}
-      {items.length === 0 && !loopsUnknown ? <p className={styles.empty}>No loops yet.</p> : list}
-    </section>
+      {remote && loopsUnknown && online && <Banner severity="info">{`${title} runs an older ws: its loops can't run from here`}</Banner>}
+      {list}
+    </Disclosure>
   );
 };

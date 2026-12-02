@@ -75,8 +75,8 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Findings: empty | Success Alert "No findings from N profiles." | `EmptyState` "No findings" with the same sentence; "No findings match the filters" with Clear filters | feedback.md › Empty states | T22 | done |
 | Findings: refresh after a decision | No signal that a decision is being saved | Thin indeterminate `LinearProgress` over the kept findings | feedback.md › Progress | T22 | done |
 | Findings: why Comment… / Fix… are disabled | Disabled with no reason | `DisabledReason` line on the footer; both buttons describe it | A49 | T22 | done |
-| Loop `Delete…` | Visible button | Pane header `⋯` after a divider | navigation.md | T24 | planned |
-| Loop form | (pane view already) | Pane view with a sticky footer and a dirty guard | disclosure.md | T24 | planned |
+| Loop `Delete…` | Visible button | Pane header `⋯` after a divider | navigation.md | T24 | done |
+| Loop form | (pane view already) | Pane view with a sticky footer and a dirty guard | disclosure.md | T24 | done |
 | Run details | Dialog | Drawer | A22g | T25 | done |
 | Add / edit memory | Dialog | Inline editor in the Memory table | A22h | T25 | done |
 | Memory edit Save / Cancel buttons | Dialog buttons | Inline: Ctrl+Enter or leaving the field saves, Esc cancels; Add memory… opens a row at the top | A22h | T25 | done |
@@ -85,6 +85,8 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Run details footer Close | Footer button next to the header Close | Header Close only (the Drawer's) | duplicate control | T25 | done |
 | History and memory load failures | Muted text | ErrorState with Retry | A41 | T25 | done |
 | Run list rows (button with facts inline) | Stacked buttons | DataTable: Run, Status, Started, Duration, Result, Agent | A71, A88 | T25 | done |
+| Offline loop group dimmed (`opacity: 0.55` on its rows) | Dimmed rows | Banner with the reason; the status dot is hollow and labelled "Offline" | A70 (decoration) | T24 | done |
+| Loop header tag for the ID and environment | `muted` span and EnvBadge | Tag in the header tags | A70 | T24 | done |
 | Repo: `Copy cache path`, `Remove…` | Visible buttons | Pane header `⋯` | navigation.md | T26 | planned |
 | Add repo | Dialog | Inline panel at the top of the Repos list | A21g | T26 | planned |
 | Remove repo | Dialog | ConfirmDialog | A21h | T26 | planned |
