@@ -1,16 +1,50 @@
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { fakeApi, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
 import { WikiActions } from "./WikiActions";
-import { wikiScopeChosen } from "./wikiSlice";
+import { syncGlobal, wikiScopeChosen } from "./wikiSlice";
 
 describe("WikiActions", () => {
-  it("offers New page, Search, Graph and Check", () => {
+  it("offers New page… and Search in the top bar", () => {
     renderWithStore(<WikiActions />, testStore());
-    for (const name of ["New page", "Search", "Graph", "Check"]) {
+    for (const name of ["New page…", "Search"]) {
       expect(screen.getByRole("button", { name })).toBeInTheDocument();
     }
+  });
+
+  it("puts Graph and Check in More actions", () => {
+    const store = testStore();
+    renderWithStore(<WikiActions />, store);
+    expect(screen.queryByRole("button", { name: "Graph" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Check" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Graph" }));
+    expect(store.getState().wiki.mode).toBe("graph");
+  });
+
+  it("opens the check from More actions", () => {
+    const store = testStore();
+    renderWithStore(<WikiActions />, store);
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Check" }));
+    expect(store.getState().wiki.mode).toBe("check");
+  });
+
+  it("opens the new page editor from New page…", () => {
+    const store = testStore();
+    renderWithStore(<WikiActions />, store);
+    fireEvent.click(screen.getByRole("button", { name: "New page…" }));
+    expect(store.getState().wiki.mode).toBe("new");
+  });
+
+  it("shows Sync as loading while a global sync runs", () => {
+    const store = testStore();
+    renderWithStore(<WikiActions />, store);
+    act(() => store.dispatch(wikiScopeChosen("global")));
+    act(() => store.dispatch(syncGlobal.pending("r", undefined)));
+    expect(screen.getByRole("button", { name: "Sync" })).toBeDisabled();
+    expect(screen.getByRole("progressbar")).toBeInTheDocument();
   });
 
   it("chooses a view when its button is pressed", () => {
@@ -35,5 +69,6 @@ describe("WikiActions", () => {
     act(() => store.dispatch(wikiScopeChosen("global")));
     fireEvent.click(screen.getByRole("button", { name: "Sync" }));
     expect(wikiSync).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(store.getState().ui.toasts.map((toast) => toast.message)).toContain("Synced 1 global pages"));
   });
 });
