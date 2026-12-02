@@ -1,0 +1,32 @@
+/* InlinePanel: a bordered block under its trigger */
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-raised);
+}
+
+.title {
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-base);
+  font-weight: var(--font-weight-semibold);
+}
+
+.footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* InlineEditor: a small field that replaces the value in place */
+.editor {
+  min-width: 0;
+  /* 360px is the measure of an inline field; no token covers a field width. */
+  max-width: 360px;
+}
