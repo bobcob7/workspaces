@@ -31,7 +31,7 @@ each item or say why it doesn't apply.
 - [ ] Empty, loading (first load and refresh) and error states exist for every new region
 - [ ] Disabled controls show their reason in visible text
 
-**Mockups (docs/ui/mockups.md; the folder arrives with #161, so apply these once it has merged)**
+**Mockups (docs/ui/mockups.md)**
 - [ ] The matching mockup screen in `docs/ui/mockups/` is updated in this PR, or the change has no visible UI
 - [ ] Its screenshots are regenerated (`shoot.mjs`) and committed, and `node docs/ui/mockups/shoot.mjs --check` exits 0
 - [ ] A new screen has a new `<section class="screen" id=…>` and an entry in `docs/ui/mockups/index.html`; a removed screen loses both

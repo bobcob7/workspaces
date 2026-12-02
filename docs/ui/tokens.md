@@ -9,7 +9,7 @@ How themes work is in [colour and theming](color-and-theming.md).
 
 | Copy | Path | Role |
 |---|---|---|
-| Canonical | `docs/ui/tokens.css` | Exists. Edited first. The mockups (PR 2) link it |
+| Canonical | `docs/ui/tokens.css` | Exists. Edited first. The mockups link it |
 | App copy | `desktop/src/styles/tokens.css` | Created by PR 3 as a byte-identical copy, imported first in `main.tsx` |
 | Test | `desktop/src/styles/tokens.test.ts` | PR 3 adds it (Vitest). It (a) fails unless the two files are byte-identical and (b) runs the contrast check |
 

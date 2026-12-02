@@ -1,10 +1,5 @@
 # Updating a mockup and its screenshots
 
-> **The `mockups/` folder arrives with #161, not with this PR.** Until then
-> `mockups/index.html`, `mockups/README.md` and `mockups/shoot.mjs` do not exist
-> and the commands below cannot be run. This page describes the practice that
-> #161 starts.
-
 The mockups in `mockups/` are living documentation
 of the UI, not a one-off design. They show every screen and state, in
 both themes and at desktop and phone widths. A PR that changes the UI
@@ -65,9 +60,14 @@ you are unsure, search it for the screen id.
 
 ## Which one wins
 
-The app is the source of truth for behaviour. When the app and a mockup
-disagree, the PR that changed the app updates the mockup. If the mockup is
-the intended design and the app is wrong, that PR fixes the app instead.
+Three things describe a component: [components.md](components.md) (the
+contract: when to use it, props, states), `desktop/src/ui/` (the real
+component), and `kit.css` / `kit.js` (a hand-kept copy for the mockups; they
+share no markup with the app and only `tokens.css` is shared by name).
+The app is the source of truth for behaviour, and `components.md` for the
+contract. The mockups never win: when they disagree with either, the PR that
+changed the app or `components.md` updates the mockup. If the mockup is the
+intended design and the app is wrong, that PR fixes the app instead.
 
 ## View it
 
@@ -90,9 +90,11 @@ Set them from the URL too: `agents.html?theme=light&scheme=contrast`.
 node docs/ui/mockups/shoot.mjs --check
 ```
 
-It fails when `index.html` and the pages disagree about screen ids: a screen
-missing from the index, an entry with no screen, or an entry linked to the
-wrong page. Run it before every commit that touches a page.
+It runs in CI (the `ui-docs` job) and fails on: a duplicate screen id, a screen
+missing from `index.html`, an entry with no screen or linked to the wrong page,
+a `data-icon` name that is not in the `ICONS` table of `kit.js`, an `EXTRA`
+entry that names no screen, and a curated screenshot missing from `img/`.
+Run it before every commit that touches a page.
 
 ## Regenerate the screenshots
 
@@ -110,15 +112,18 @@ PW_DIR=~/pw node docs/ui/mockups/shoot.mjs --all           # every screen, into 
 
 | Flag or argument | Effect |
 |---|---|
-| (none) | The first screen of each page in dark and light, at desktop and phone; the extra screens named in `EXTRA` in `shoot.mjs`; the shell in the contrast and graphite schemes. Written to `img/` |
+| (none) | The committed set: the first screen of each page in dark and light, at desktop and phone; the extra screens named in `EXTRA` in `shoot.mjs`; the shell in the contrast and graphite schemes. Written to `img/` |
 | `<page>.html` | Only that page |
 | `--all` | Every screen of every page, into `img/all/`, which is gitignored. For local review |
-| `--check` | Only the id check; no browser, no `PW_DIR` |
+| `--check` | Only the static checks above; no browser, no `PW_DIR` |
 
 Desktop is 1440 × 900 at scale 1; phone is 390 × 844 at scale 2, with
 reduced motion. The script waits for fonts and for `kit.js` to apply the
 theme, then fails on a console error, a page error, a wrong screen or a
-wrong theme or scheme. Commit the PNGs it changed together with the HTML.
+wrong theme or scheme. Commit the PNGs it changed together with the HTML. Only the committed set is in git
+(see the [gallery](mockups/README.md#which-screenshots-are-committed)): a change to a page
+regenerates that page's committed shots, and a change to `kit.css` or `kit.js` regenerates
+all of them, so run the full command, not `--all`.
 
 A new screen that should be in the gallery: add its file name to `EXTRA` in
 `shoot.mjs` (first screens of a page are included already), re-shoot, and

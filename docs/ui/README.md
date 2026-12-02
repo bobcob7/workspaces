@@ -18,7 +18,7 @@ and on the web app (Workspace Online), which share one React frontend in
 2. Before changing a screen, find it in the [audit](audit.md) inventory and read its findings.
 3. Build from the [components](components.md) and [tokens](tokens.md); don't hand-roll a button, chip, tab, menu or disclosure, and don't write a colour, size or duration literal.
 4. Pick the pattern for showing more ([disclosure](disclosure.md)) and for telling the user what happened ([feedback](feedback.md)).
-5. Find the screen in the mockups (`mockups/index.html`, from #161) and match it, or update it.
+5. Find the screen in the mockups (`mockups/index.html`) and match it, or update it.
 6. Paste the [checklist](checklist.md) into the PR and tick it.
 
 ## Pages
@@ -40,8 +40,8 @@ and on the web app (Workspace Online), which share one React frontend in
 | [Accessibility](accessibility.md) | WCAG 2.2 AA targets, focus ring, tap targets, keyboard, labels, live regions |
 | [Terminology](terminology.md) | Glossary, verbs, writing rules, renames |
 | [Components](components.md) | Every primitive: when to use it, props, states, what it replaces, whether it exists |
-| Mockups (`mockups/`, arrives with #161) | Living HTML mockups of every screen, in both themes and at desktop and phone widths, with a gallery of screenshots. Not in this PR |
-| [Updating a mockup](mockups.md) | Describes the mockups folder from #161. Which page holds which area, how to edit a screen, view it and regenerate its screenshots |
+| [Mockups](mockups/README.md) | Living HTML mockups of every screen, in both themes and at desktop and phone widths, with a gallery of screenshots |
+| [Updating a mockup](mockups.md) | Which page holds which area, how to edit a screen, view it and regenerate its screenshots |
 | [Checklist](checklist.md) | What every UI PR checks, and how to take screenshots |
 
 ## The plan
@@ -49,13 +49,13 @@ and on the web app (Workspace Online), which share one React frontend in
 This is PR 1 of three ([hand-off](../design/ui-ux/README.md)):
 
 1. **Guidelines** (this folder): documentation only.
-2. **Mockups** (`mockups/`, arrives with #161; it does not exist in this PR): HTML mockups that link [tokens.css](tokens.css) and show every screen in both themes at desktop and phone widths. They are living documentation, not a one-off design (see below).
+2. **Mockups** (`mockups/`): HTML mockups that link [tokens.css](tokens.css) and show every screen in both themes at desktop and phone widths. They are living documentation, not a one-off design (see below).
 3. **Implementation**: PR 3 copies `tokens.css` to `desktop/src/styles/tokens.css` and adds a Vitest test that keeps the two byte-identical and runs the contrast check. It also adds the primitives in `desktop/src/ui/` and moves every screen onto them. None of this exists yet, and the rules in this folder apply to the app only once PR 2 and PR 3 land.
 
 ## Mockups are living documentation
 
 `mockups/` (with its gallery, `mockups/README.md`)
-is part of these docs once #161 lands; this PR does not contain it. **Any PR that changes the UI updates the matching
+is part of these docs. **Any PR that changes the UI updates the matching
 mockup screen and its screenshots in the same PR.** A new screen gets a new
 section id and an index entry. How: [Updating a mockup](mockups.md). The
 [checklist](checklist.md) enforces it.

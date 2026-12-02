@@ -83,7 +83,7 @@
 <tr><td><a href="shell.html#shell-appearance"><code>shell-appearance</code></a></td><td>Settings › Appearance: theme and scheme</td></tr>
 <tr><td><a href="shell.html#shell-login"><code>shell-login</code></a></td><td>Web: log in (session ended)</td></tr>
 </tbody></table>
-<h3><a href="agents.html">agents.html</a> · Agents: list and agent detail <span class="tag">planned, task T1</span></h3>
+<h3><a href="agents.html">agents.html</a> · Agents: list and agent detail</h3>
 <table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
 <tr><td><a href="agents.html#agents-list"><code>agents-list</code></a></td><td>Full list: search, Status select, "Show hidden (n)" chip, environment chips (All, This machine, enrolled envs with online/offline/stale dots + words), groups Needs input / All agents, tree with parents and children …</td></tr>
 <tr><td><a href="agents.html#agents-list-status"><code>agents-list-status</code></a></td><td>Agents: status filter open</td></tr>
@@ -100,7 +100,7 @@
 <tr><td><a href="agents.html#agents-error"><code>agents-error</code></a></td><td>List failed to load ("Couldn't load agents" ErrorState + Retry + Details with the raw message); the <code>ws_missing</code> case explains "Install ws…" in plain words with the command in Details</td></tr>
 <tr><td><a href="agents.html#agents-toasts"><code>agents-toasts</code></a></td><td>Toasts for this area: "Started agent fix-login" + Open; "Hid fix-login" + Undo; "Stopped fix-login" + Resume; error "Couldn't stop …" (stays)</td></tr>
 </tbody></table>
-<h3><a href="conversation.html">conversation.html</a> · Conversation, terminal and reply <span class="tag">planned, task T2</span></h3>
+<h3><a href="conversation.html">conversation.html</a> · Conversation, terminal and reply</h3>
 <table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
 <tr><td><a href="conversation.html#conversation-view"><code>conversation-view</code></a></td><td>Conversation tab: user message, assistant prose with code, Task disclosure (closed), Thinking disclosure (open), tool rows (Bash, Edit, Read) as row disclosures with output in <code>.pre</code>, waiting hint, "Jump to …</td></tr>
 <tr><td><a href="conversation.html#conversation-states"><code>conversation-states</code></a></td><td>First load Spinner "Loading conversation"; an error ErrorState with Retry; an empty "No messages yet"</td></tr>
@@ -112,7 +112,7 @@
 <tr><td><a href="conversation.html#shell-view"><code>shell-view</code></a></td><td>Shell tab (dir terminal) for an agent</td></tr>
 <tr><td><a href="conversation.html#reply-states"><code>reply-states</code></a></td><td>Reply box: empty (Send disabled, placeholder says what to type), typing, sending (Send loading), send failed (inline error under the box)</td></tr>
 </tbody></table>
-<h3><a href="create.html">create.html</a> · New agent and new shell <span class="tag">planned, task T3</span></h3>
+<h3><a href="create.html">create.html</a> · New agent and new shell</h3>
 <table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
 <tr><td><a href="create.html#create-agent"><code>create-agent</code></a></td><td>New agent drawer over the Agents section: every field (Name, Task, repo specs with add/remove and ref, Offline: use the cache…, Environment, May start children on (scope), Runner, Model, Endpoint, Permission mode, role …</td></tr>
 <tr><td><a href="create.html#create-agent-errors"><code>create-agent-errors</code></a></td><td>Field errors on submit (empty Task, invalid name), focus on the first invalid field</td></tr>
@@ -124,7 +124,7 @@
 <tr><td><a href="create.html#create-shell-failed"><code>create-shell-failed</code></a></td><td>New shell waits for the result: busy, then failure inline (A22)</td></tr>
 <tr><td><a href="create.html#create-discard"><code>create-discard</code></a></td><td>Closing a dirty drawer: ConfirmDialog "Discard changes?" <code>Keep editing</code> / <code>Discard</code></td></tr>
 </tbody></table>
-<h3><a href="reviews.html">reviews.html</a> · Reviews: list, pull request and review agent <span class="tag">planned, task T4</span></h3>
+<h3><a href="reviews.html">reviews.html</a> · Reviews: list, pull request and review agent</h3>
 <table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
 <tr><td><a href="reviews.html#reviews-list"><code>reviews-list</code></a></td><td>Top bar: status text ("Checked 2 min ago"), <code>Check now</code>, <code>Watched repos…</code> (in More actions per navigation.md). List: search, the 3 selects, groups To review / Reviewing / Reviewed, Dismissed …</td></tr>
 <tr><td><a href="reviews.html#reviews-pr"><code>reviews-pr</code></a></td><td>PR pane: header (title, <code>owner/repo#n</code>, state, MergeBadge with its reason visible, primary <code>Review</code>, <code>Ask Claude</code>, <code>Open on Forgejo</code>, More actions: Review with options…, …</td></tr>
@@ -137,7 +137,7 @@
 <tr><td><a href="reviews.html#reviews-empty"><code>reviews-empty</code></a></td><td>Not set up: "Watch a repo to see its pull requests" + <code>Watched repos…</code>; filtered: "No pull requests match" + <code>Clear filters</code>; nothing selected</td></tr>
 <tr><td><a href="reviews.html#reviews-errors"><code>reviews-errors</code></a></td><td>List error (ErrorState + Retry); Dismiss toast with Undo; "Couldn't post…" error toast</td></tr>
 </tbody></table>
-<h3><a href="report.html">report.html</a> · Reviews: findings report, Post a review, Fix <span class="tag">planned, task T5</span></h3>
+<h3><a href="report.html">report.html</a> · Reviews: findings report, Post a review, Fix</h3>
 <table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
 <tr><td><a href="report.html#report-findings"><code>report-findings</code></a></td><td>Findings tab: summary line, filter chips (priorities, profiles as tiles, <code>Show superseded</code> as a toggle chip, not a one-item menu), bands (Must fix, Should fix, Optional collapsed), finding rows (priority tag, …</td></tr>
 <tr><td><a href="report.html#report-finding-open"><code>report-finding-open</code></a></td><td>An expanded finding: body, suggestions list (1–9), code excerpt, <code>Act again</code> button, note field</td></tr>
@@ -149,7 +149,7 @@
 <tr><td><a href="report.html#report-fix"><code>report-fix</code></a></td><td>Fix N findings Drawer (wide, A21k): every FixDialog field (agent/runner/model choices, instructions), <code>Start fix</code></td></tr>
 <tr><td><a href="report.html#report-empty"><code>report-empty</code></a></td><td>"No findings" (review clean) and "No findings match the filters" + <code>Clear filters</code></td></tr>
 </tbody></table>
-<h3><a href="loops.html">loops.html</a> · Loops: list, detail, form, history and memory <span class="tag">planned, task T6</span></h3>
+<h3><a href="loops.html">loops.html</a> · Loops: list, detail, form, history and memory</h3>
 <table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
 <tr><td><a href="loops.html#loops-list"><code>loops-list</code></a></td><td>Env filter, groups per environment (offline group with reason), rows: dot (status), name, every/next run, paused tag, attention tag</td></tr>
 <tr><td><a href="loops.html#loops-detail"><code>loops-detail</code></a></td><td>Loop detail: header + every card with every fact (Every, Next run, Last run, Last check, Runs, Keep, Timeout, Runner, Model, Endpoint, Permission mode, Prompt, Gate script, Repos, Variables / "No variables")</td></tr>
@@ -162,7 +162,7 @@
 <tr><td><a href="loops.html#loops-empty"><code>loops-empty</code></a></td><td>"No loops yet" + <code>New loop…</code>; History "No runs yet" + <code>Run now</code>; Memory "Nothing remembered yet" + <code>Add memory…</code></td></tr>
 <tr><td><a href="loops.html#loops-states"><code>loops-states</code></a></td><td>List loading Skeleton; memory/history load ErrorState with Retry (was muted text, A41); env offline banner</td></tr>
 </tbody></table>
-<h3><a href="repos.html">repos.html</a> · Repos <span class="tag">planned, task T7</span></h3>
+<h3><a href="repos.html">repos.html</a> · Repos</h3>
 <table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
 <tr><td><a href="repos.html#repos-list"><code>repos-list</code></a></td><td>Top bar: summary ("14 repos · 2.1 GB"), <code>Fetch all</code>, <code>Add repo…</code>; list with search and host/owner groups, rows (name, last fetched, size)</td></tr>
 <tr><td><a href="repos.html#repos-detail"><code>repos-detail</code></a></td><td>Repo pane: header facts (url, cache path with Copy, default branch, size, last fetch), Branches tab with RefsTable (row actions visible: New agent here, New shell here, …; workspace chips), RepoReviewsCard (auto-review …</td></tr>
@@ -173,7 +173,7 @@
 <tr><td><a href="repos.html#repos-fetch"><code>repos-fetch</code></a></td><td>Fetch running (button loading), Fetch all toast with count, fetch failure error toast with Retry</td></tr>
 <tr><td><a href="repos.html#repos-empty"><code>repos-empty</code></a></td><td>"No cached repos yet" + <code>Add repo…</code>; search no results + Clear</td></tr>
 </tbody></table>
-<h3><a href="artifacts.html">artifacts.html</a> · Artifacts: list, viewers, comments <span class="tag">planned, task T8</span></h3>
+<h3><a href="artifacts.html">artifacts.html</a> · Artifacts: list, viewers, comments</h3>
 <table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
 <tr><td><a href="artifacts.html#artifacts-list"><code>artifacts-list</code></a></td><td>Kind chips, search, rows (kind icon, name, rev, open threads, age), drop zone hint, paste hint</td></tr>
 <tr><td><a href="artifacts.html#artifacts-markdown"><code>artifacts-markdown</code></a></td><td>Markdown artifact: header, revision select, viewer with a highlighted anchor (<code>--color-highlight</code>), comment margin with threads (open + resolved Disclosure), splitter between</td></tr>
@@ -195,7 +195,7 @@
 <tr><td><a href="artifacts.html#artifacts-notices"><code>artifacts-notices</code></a></td><td>Artifacts: thread notices</td></tr>
 <tr><td><a href="artifacts.html#artifacts-no-match"><code>artifacts-no-match</code></a></td><td>Artifacts: no match</td></tr>
 </tbody></table>
-<h3><a href="wiki.html">wiki.html</a> · Wiki <span class="tag">planned, task T9</span></h3>
+<h3><a href="wiki.html">wiki.html</a> · Wiki</h3>
 <table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
 <tr><td><a href="wiki.html#wiki-tree"><code>wiki-tree</code></a></td><td>Workspace picker, scope chips (with stale/unreachable tags), tree with folders and pages, selected page</td></tr>
 <tr><td><a href="wiki.html#wiki-page"><code>wiki-page</code></a></td><td>Page view: title, scope tag, project tag, Markdown with headings, code, a Mermaid diagram (themed), wiki links; Backlinks panel; Conversations panel</td></tr>
@@ -211,7 +211,7 @@
 <tr><td><a href="wiki.html#wiki-check"><code>wiki-check</code></a></td><td>Check results (broken links etc.)</td></tr>
 <tr><td><a href="wiki.html#wiki-states"><code>wiki-states</code></a></td><td>Global scope unreachable Banner + cached tree; write warning Banner (A43); sync running/failed toast; list loading Skeleton; page load ErrorState with Retry; "No pages in this scope yet" + <code>New page…</code></td></tr>
 </tbody></table>
-<h3><a href="stats.html">stats.html</a> · Stats <span class="tag">planned, task T10</span></h3>
+<h3><a href="stats.html">stats.html</a> · Stats</h3>
 <table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
 <tr><td><a href="stats.html#stats-overview"><code>stats-overview</code></a></td><td>Today: every card with every value (System CPU/RAM/disk/load, Usage totals incl. cost "estimated at API rates" visible, Models table, Token kinds bar with labelled segments, Languages with visible % (A81), …</td></tr>
 <tr><td><a href="stats.html#stats-window"><code>stats-window</code></a></td><td>30 days selected (list highlights it), cards with longer ranges</td></tr>
@@ -219,7 +219,7 @@
 <tr><td><a href="stats.html#stats-error"><code>stats-error</code></a></td><td>No data: ErrorState + Retry; with data: warning Banner "Couldn't refresh since 14:02. Retrying." + <code>Retry now</code> (A42)</td></tr>
 <tr><td><a href="stats.html#stats-empty"><code>stats-empty</code></a></td><td>"No usage yet" for a window with no sessions; Models card empty</td></tr>
 </tbody></table>
-<h3><a href="settings-1.html">settings-1.html</a> · Settings (1): Repos, Reviews, Forges, Notifications, Workspaces <span class="tag">planned, task T11</span></h3>
+<h3><a href="settings-1.html">settings-1.html</a> · Settings (1): Repos, Reviews, Forges, Notifications, Workspaces</h3>
 <table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
 <tr><td><a href="settings-1.html#settings-repos"><code>settings-repos</code></a></td><td>Repos group: every row (owners list with remove + Undo, add owner, paths, defaults), SaveStatus "Saved" on one row</td></tr>
 <tr><td><a href="settings-1.html#settings-reviews"><code>settings-reviews</code></a></td><td>Reviews group: every row + reviewer profiles table (name, description visible, badges), <code>Add profile…</code>, <code>Reset to defaults</code> with reason when disabled</td></tr>
@@ -231,7 +231,7 @@
 <tr><td><a href="settings-1.html#settings-save-failed"><code>settings-save-failed</code></a></td><td>An autosaved switch that failed: reverted + "Couldn't save" + Retry</td></tr>
 <tr><td><a href="settings-1.html#settings-loading"><code>settings-loading</code></a></td><td>Group loading (Spinner 24 "Loading settings")</td></tr>
 </tbody></table>
-<h3><a href="settings-2.html">settings-2.html</a> · Settings (2): Models, Agent roles, Environments, About <span class="tag">planned, task T12</span></h3>
+<h3><a href="settings-2.html">settings-2.html</a> · Settings (2): Models, Agent roles, Environments, About</h3>
 <table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
 <tr><td><a href="settings-2.html#settings-models"><code>settings-models</code></a></td><td>Endpoints table + Models table (stacked on phone, A88), health dots with words, "Model roles" (renamed), <code>Restart daemon</code></td></tr>
 <tr><td><a href="settings-2.html#settings-models-edit"><code>settings-models-edit</code></a></td><td>Add/Edit endpoint InlinePanel with field errors; Add model InlinePanel</td></tr>
@@ -243,7 +243,7 @@
 <tr><td><a href="settings-2.html#settings-env-remove"><code>settings-env-remove</code></a></td><td>Remove / cancel environment ConfirmDialog (<code>Cancel</code> not "Keep"); Rotate the CA ConfirmDialog in danger style</td></tr>
 <tr><td><a href="settings-2.html#settings-about"><code>settings-about</code></a></td><td>About: version, paths with Copy (button turns "Copied"), Keyboard shortcuts…, web: Log out</td></tr>
 </tbody></table>
-<h3><a href="dialogs.html">dialogs.html</a> · Dialogs and confirmations catalogue <span class="tag">planned, task T13</span></h3>
+<h3><a href="dialogs.html">dialogs.html</a> · Dialogs and confirmations catalogue</h3>
 <table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
 <tr><td><a href="dialogs.html#dialogs-confirm"><code>dialogs-confirm</code></a></td><td>ConfirmDialog anatomy over a dimmed app: question title, one-sentence body with the irreversible part bold, optional checkbox, <code>Cancel</code> (initial focus ring) + danger verb</td></tr>
 <tr><td><a href="dialogs.html#dialogs-confirm-busy"><code>dialogs-confirm-busy</code></a></td><td>Danger button loading, both disabled, Esc ignored</td></tr>
@@ -254,7 +254,7 @@
 <tr><td><a href="dialogs.html#dialogs-popover"><code>dialogs-popover</code></a></td><td>Popover anatomy; phone bottom sheet</td></tr>
 <tr><td><a href="dialogs.html#dialogs-map"><code>dialogs-map</code></a></td><td>Not an app frame: a <code>.kit-doc</code> table inside the section listing all 36 ids → pattern → link to the screen that shows it (<code>agents.html#agents-remove</code>, …; use the ids fixed in this tasks file). Put …</td></tr>
 </tbody></table>
-<h3><a href="states.html">states.html</a> · Empty, loading and error states catalogue <span class="tag">planned, task T14</span></h3>
+<h3><a href="states.html">states.html</a> · Empty, loading and error states catalogue</h3>
 <table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
 <tr><td><a href="states.html#states-empty"><code>states-empty</code></a></td><td>Every empty state from feedback.md's "Required copy" table as EmptyState specimens (heading, sentence, action), in a grid</td></tr>
 <tr><td><a href="states.html#states-loading"><code>states-loading</code></a></td><td>ListSkeleton (6 rows, 1 and 2 lines), Spinner 16 and 24 with names, button <code>loading</code>, refresh LinearProgress over kept content, determinate progress "Cloning owner/repo… 40 %", long task status text</td></tr>
