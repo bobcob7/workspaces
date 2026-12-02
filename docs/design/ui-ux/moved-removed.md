@@ -40,10 +40,14 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Runner Stop button | "Stop" in the header | "Stop runner" in `⋯` (disabled with its reason) | A20, A48 | T16 | done (T16 Part A) |
 | Disabled reasons on agent actions | `title` attribute | Visible reason in the tooltip and `aria-describedby`; one DisabledReason line for offline environments | A48 | T16 | done (T16 Part A) |
 | Phone agent status label | Hidden on phones | Status word always shown | A86 | T16 | done (T16 Part A) |
-| Paste into the terminal (fallback) | Dialog | Inline panel above the terminal | A21e | T18 | planned |
-| Terminal text | Dialog | Drawer (wide) | A21f | T18 | planned |
+| Paste into the terminal (fallback) | Dialog | Inline panel above the terminal (its submit is `Send`, not `Paste`: the toolbar already has a `Paste` button, so the two would share a name) | A21e | T18 | done |
+| Terminal text | Dialog | Drawer (wide) | A21f | T18 | done |
 | New agent, New shell | Dialogs | Drawers (draft kept, dirty guard) | A21a, A21b | T19 | done |
 | "Starting…" on the Start agent button | Text | Button `loading` spinner; label stays "Start agent" | A21b | T19 | done |
+| Reply send failure | Error toast (`noticeShown`) | Inline `Alert` under the reply box; the typed text is kept | A92; feedback.md › Toasts | T18 | done |
+| Attach (reply box and new agent prompt) | Text button "Attach" | Icon button "Attach a file"; chip removal is an icon button | iconography.md; components.md › IconButton | T18 | done |
+| Terminal colours | Fixed hex theme in `registry.ts` | `--color-terminal-*` and `--font-mono` tokens, re-applied on theme change | A58 | T18 | done |
+| Reply box hint | Only in the placeholder | Visible hint: "Enter to send · Shift+Enter for a new line" (desktop), "Enter adds a line" (phone) | A86 | T18 | done |
 | Watched repos | Top-bar button + dialog | Reviews top bar `⋯` › `Watched repos…` → Drawer | navigation.md (Reviews top bar); A21l | T20 | planned |
 | PR: `Review with options…`, `Dismiss`/`Restore`, `Open agent` | Visible header buttons | Pane header `⋯` | navigation.md › Action priority | T21 | done |
 | Start review (edit before starting) | Dialog | Drawer | A21i | T21 | done |
