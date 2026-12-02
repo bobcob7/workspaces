@@ -1,0 +1,874 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mockups · App shell</title>
+  <link rel="stylesheet" href="../../../ui/tokens.css">
+  <link rel="stylesheet" href="kit.css">
+  <script src="kit.js"></script>
+</head>
+<body>
+<!--
+  Worked example: copy this page's structure for every area page.
+
+  Every screen is one <section class="screen" id="<page>-<screen>"> with:
+    1. <header class="screen__head">: h2 (the screen's name), .screen__audit
+       (the audit ids it resolves) and .screen__notes (what moved, what is new).
+    2. <div class="frame">: one app frame, written once. kit.css lays it out
+       for desktop (1440 × 900) or phone (390 × 844) with the real media
+       queries; kit.js shows it in an iframe at the width the toolbar picks.
+  Phone differences: data-pane="list" | "detail" on .app picks which column a
+  phone shows; .desk-only / .phone-only hide an element at one width.
+  Overlays (menus, drawers, dialogs, sheets, toasts) are absolutely placed
+  inside .frame, after .app.
+-->
+<main class="kit-screens">
+
+  <div class="kit-intro kit-doc">
+    <h1>App shell</h1>
+    <p>The frame every section lives in: rail, top bar, list column, splitters, detail pane, status bar, the phone
+      bottom navigation and its More sheet, banners, toasts, menus, the keyboard shortcuts panel, Settings ›
+      Appearance and the web login page. Rules: <a href="../../../ui/layout.md">layout</a>,
+      <a href="../../../ui/navigation.md">navigation</a>, <a href="../../../ui/feedback.md">feedback</a>,
+      <a href="../../../ui/color-and-theming.md">colour and theming</a>.</p>
+  </div>
+
+  <!-- ================================================================ 1 -->
+  <section class="screen" id="shell-wide">
+    <header class="screen__head">
+      <h2>Shell: Agents list and detail</h2>
+      <p class="screen__audit">Audit: §1.1 Top bar, Rail, Sidebar, Main, StatsBar; A1, A3, A4, A5, A10, A19, A45, A65, A77, A99, A101</p>
+      <ul class="screen__notes">
+        <li>Rail: icon + label + count badge; the current item has <code>aria-current="page"</code> and an accent bar. Settings sits at the bottom.</li>
+        <li>Top bar: sidebar toggle, brand, attention badge "3 need input" (was "3 waiting for you"), section actions. The 4 s polling spinner is gone (A45).</li>
+        <li>Section actions get the ellipsis and one primary: <code>Restore stopped agents</code>, <code>New shell…</code> (outlined), <code>New agent…</code> (contained).</li>
+        <li>List column is resizable (splitter, 300 px default). Its title is "Agents" (was "Workspaces", A99).</li>
+        <li>Phone: list screen with the top bar (primary + the More actions menu for the other section actions) and the bottom navigation; the status bar moves into the More sheet (A5).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <button type="button" class="attention"><span class="dot" data-status="needs-input"></span>3 need input</button>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn desk-only">Restore stopped agents</button>
+          <button type="button" class="btn btn--outlined desk-only">New shell…</button>
+          <button type="button" class="btn btn--primary">New agent…</button>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents">
+          <div class="list__header">
+            <div class="search">
+              <span class="icon" data-icon="search"></span>
+              <input class="input" type="search" placeholder="Filter agents" aria-label="Filter agents">
+            </div>
+            <div class="row-gap">
+              <button type="button" class="select" style="width: auto" aria-label="Status: Any">Status: Any <span class="icon" data-icon="chevron-down"></span></button>
+              <button type="button" class="chip" aria-pressed="false"><span class="icon" data-icon="eye-off"></span>Show hidden (2)</button>
+            </div>
+            <div class="row-gap" role="group" aria-label="Environment">
+              <button type="button" class="chip" aria-pressed="true"><span class="icon" data-icon="check"></span>All</button>
+              <button type="button" class="chip" aria-pressed="false"><span class="dot" data-status="online"></span>This machine</button>
+              <button type="button" class="chip" aria-pressed="false"><span class="dot" data-status="online"></span>mini</button>
+              <button type="button" class="chip" aria-pressed="false"><span class="dot" data-status="offline"></span>studio · offline</button>
+            </div>
+          </div>
+          <div class="list__body" role="tree" aria-label="Agents">
+            <div class="list__group"><span class="group-label">Needs input</span><span class="count count--attention">2</span></div>
+            <div class="row" role="treeitem" aria-selected="false">
+              <span class="dot" data-status="needs-input"></span>
+              <span class="row__main"><span class="row__title">deploy-docs</span><span class="row__meta">Needs input · asks to run make deploy</span></span>
+              <span class="row__trail">4m</span>
+            </div>
+            <div class="row" role="treeitem" aria-selected="false">
+              <span class="dot" data-status="needs-input"></span>
+              <span class="row__main"><span class="row__title">ui-mockups-t3</span><span class="row__meta">Needs input · permission prompt</span></span>
+              <span class="row__trail"><span class="tag"><span class="icon" data-icon="environment"></span>mini</span>9m</span>
+            </div>
+            <div class="list__group"><span class="group-label">All agents</span><span class="count count--neutral">12</span></div>
+            <div class="row" role="treeitem" aria-selected="true" aria-expanded="true">
+              <span class="row__toggle" aria-expanded="true"><span class="icon" data-icon="chevron-right"></span></span>
+              <span class="dot" data-status="working"></span>
+              <span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Working · Editing auth/session.ts</span></span>
+              <span class="row__trail">2m</span>
+            </div>
+            <div class="row" role="treeitem" data-level="2" aria-selected="false">
+              <span class="dot" data-status="done"></span>
+              <span class="row__main"><span class="row__title">fix-login-t1-impl</span><span class="row__meta">Done · PASS</span></span>
+              <span class="row__trail">18m</span>
+            </div>
+            <div class="row" role="treeitem" data-level="2" aria-selected="false">
+              <span class="dot" data-status="working"></span>
+              <span class="row__main"><span class="row__title">fix-login-t1-review</span><span class="row__meta">Working · Reading the diff</span></span>
+              <span class="row__trail"><span class="tag"><span class="icon" data-icon="environment"></span>mini</span>1m</span>
+            </div>
+            <div class="row" role="treeitem" aria-selected="false">
+              <span class="dot" data-status="idle"></span>
+              <span class="row__main"><span class="row__title">wiki-scopes</span><span class="row__meta">Idle · Finished the turn</span></span>
+              <span class="row__trail">1h</span>
+            </div>
+            <div class="row" role="treeitem" aria-selected="false">
+              <span class="dot" data-status="stopped"></span>
+              <span class="row__main"><span class="row__title">loam-port</span><span class="row__meta">Stopped</span></span>
+              <span class="row__trail"><span class="tag tag--warning"><span class="icon" data-icon="environment-offline"></span>studio · offline</span>2d</span>
+            </div>
+            <div class="row" role="treeitem" aria-selected="false">
+              <span class="icon" data-icon="terminal"></span>
+              <span class="row__main"><span class="row__title">scratch</span><span class="row__meta">Shell · ~/ws/scratch</span></span>
+              <span class="row__trail">3d</span>
+            </div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="300" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back" aria-label="Back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title">
+              <span class="dot" data-status="working"></span>
+              <h1>fix-login</h1>
+              <span class="status desk-only">Working</span>
+            </div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn desk-only" aria-haspopup="menu">Open <span class="icon" data-icon="chevron-down"></span></button>
+              <button type="button" class="btn desk-only">Stop</button>
+              <button type="button" class="btn btn--primary">Attach</button>
+              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+            </div>
+            <div class="pane-header__sub">
+              <span class="tag"><span class="icon" data-icon="environment"></span>This machine</span>
+              <span class="tag">workspaces@main</span>
+              <span class="tag">3 children</span>
+            </div>
+          </header>
+          <div class="tabs" role="tablist" aria-label="View" style="padding: 0 var(--space-3)">
+            <button type="button" class="tab" role="tab" aria-selected="true"><span class="icon" data-icon="chat"></span>Conversation</button>
+            <button type="button" class="tab" role="tab" aria-selected="false"><span class="icon" data-icon="terminal"></span>Terminal</button>
+            <button type="button" class="tab" role="tab" aria-selected="false">Shell</button>
+          </div>
+          <section class="disclosure" style="border-bottom: 1px solid var(--color-border)">
+            <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-right"></span>Details<span class="meta">Session 4f2a… · 18m</span></button>
+            <div class="disclosure__body">
+              <dl class="dl">
+                <dt>Path</dt><dd class="mono">~/ws/fix-login-4f2a/workspaces</dd>
+                <dt>Started</dt><dd>2 Dec 14:02 · 18m ago</dd>
+                <dt>Model</dt><dd class="mono">claude-opus-5-5</dd>
+                <dt>Scope</dt><dd>This machine, mini</dd>
+                <dt>Tokens</dt><dd class="num">212k in · 31k out · cache 94 %</dd>
+              </dl>
+            </div>
+          </section>
+          <div class="pane-body">
+            <div class="readable prose">
+              <div class="msg msg--user">Fix the login redirect loop after the session expires.</div>
+              <div class="msg">
+                <p>The loop comes from <span class="code">refreshSession()</span> retrying with the expired cookie. I'll clear it before the redirect and add a test.</p>
+              </div>
+            </div>
+          </div>
+          <form class="composer">
+            <textarea class="textarea grow" aria-label="Reply to fix-login" placeholder="Reply to fix-login (Enter to send)"></textarea>
+            <button type="button" class="btn btn--primary btn--md" disabled aria-describedby="send-why">Send</button>
+            <span id="send-why" class="sr-only">Type a reply first</span>
+          </form>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 2 -->
+  <section class="screen" id="shell-detail">
+    <header class="screen__head">
+      <h2>Shell: detail with the list hidden; phone detail</h2>
+      <p class="screen__audit">Audit: A1, A3, A6, A11, A79, A86, A111</p>
+      <ul class="screen__notes">
+        <li>Desktop: Ctrl/⌘+B hid the list column (the toggle is not pressed); the detail pane takes the width.</li>
+        <li>Phone: the top bar is replaced by the pane header: Back (44 px), title, primary (<code>Attach</code>), the More actions menu. Section actions (<code>New agent…</code>) are in that the More actions menu, so they no longer need Back first (A3).</li>
+        <li>Phone: Details is a collapsed disclosure, not dropped (A86); the reply box sits above the bottom navigation.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Show list (Ctrl+B)" aria-pressed="false"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <button type="button" class="attention"><span class="dot" data-status="needs-input"></span>3 need input</button>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn">Restore stopped agents</button>
+          <button type="button" class="btn btn--outlined">New shell…</button>
+          <button type="button" class="btn btn--primary">New agent…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents"></aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="-1"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title">
+              <span class="dot" data-status="idle" role="img" aria-label="Idle"></span>
+              <h1 tabindex="-1">wiki-scopes</h1>
+              <span class="status desk-only">Idle</span>
+            </div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn desk-only" aria-haspopup="menu">Open <span class="icon" data-icon="chevron-down"></span></button>
+              <button type="button" class="btn desk-only">Stop</button>
+              <button type="button" class="btn btn--primary">Attach</button>
+              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+            </div>
+            <div class="pane-header__sub">
+              <span class="tag"><span class="icon" data-icon="environment"></span>mini</span>
+              <span class="tag">workspaces@feat/wiki</span>
+              <span class="tag tag--warning">Started before the daemon</span>
+            </div>
+          </header>
+          <div class="tabs" role="tablist" aria-label="View" style="padding: 0 var(--space-3)">
+            <button type="button" class="tab" role="tab" aria-selected="true"><span class="icon" data-icon="chat"></span>Conversation</button>
+            <button type="button" class="tab" role="tab" aria-selected="false"><span class="icon" data-icon="terminal"></span>Terminal</button>
+          </div>
+          <section class="disclosure" style="border-bottom: 1px solid var(--color-border)">
+            <button type="button" class="disclosure__header" aria-expanded="false"><span class="icon" data-icon="chevron-right"></span>Details<span class="meta">mini · 1h</span></button>
+            <div class="disclosure__body"></div>
+          </section>
+          <div class="pane-body">
+            <div class="readable prose">
+              <div class="msg msg--user">Add repo, project, local and global scopes to the wiki tree.</div>
+              <div class="msg"><p>Done. The tree now groups pages by scope and the scope chips filter it. Tests pass (1151).</p></div>
+              <div class="msg"><p class="meta">Idle · finished the turn 1h ago</p></div>
+            </div>
+          </div>
+          <form class="composer">
+            <textarea class="textarea grow" aria-label="Reply to wiki-scopes" placeholder="Reply to wiki-scopes"></textarea>
+            <button type="button" class="btn btn--primary btn--md">Send</button>
+          </form>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 3 -->
+  <section class="screen" id="shell-splitters">
+    <header class="screen__head">
+      <h2>Shell: splitters (focus and hover)</h2>
+      <p class="screen__audit">Audit: A1, A6, A16; layout.md › Resizable panels</p>
+      <ul class="screen__notes">
+        <li>List ↔ detail splitter has keyboard focus: 2 px accent line, focus ring, and its value (Arrow keys 16 px, Shift 64 px, Home/End, Enter collapses, double-click resets).</li>
+        <li>Details ↔ conversation splitter (horizontal) is hovered: replaces the 40vh details cap (A6).</li>
+        <li>Phone: no splitters; Details expanded shows every fact in one column.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" style="--kit-list-width: 360px">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn">Restore stopped agents</button>
+          <button type="button" class="btn btn--outlined">New shell…</button>
+          <button type="button" class="btn btn--primary">New agent…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents" data-agents="0"></nav>
+        <aside class="list" aria-label="Agents">
+          <div class="list__body">
+            <div class="list__group"><span class="group-label">All agents</span></div>
+            <div class="row" aria-selected="true"><span class="dot" data-status="working"></span><span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Working · Running the test suite</span></span><span class="row__trail">2m</span></div>
+            <div class="row"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">wiki-scopes</span><span class="row__meta">Idle · Finished the turn</span></span><span class="row__trail">1h</span></div>
+            <div class="row"><span class="dot" data-status="done"></span><span class="row__main"><span class="row__title">artifact-links</span><span class="row__meta">Done</span></span><span class="row__trail">3h</span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list is-focus" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="360" aria-valuemin="220" aria-valuemax="520" tabindex="0">
+          <span class="tooltip splitter__value">Resize list · 360 px <span class="kbd">←</span><span class="kbd">→</span></span>
+        </div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><span class="dot" data-status="working"></span><h1>fix-login</h1><span class="status desk-only">Working</span></div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn desk-only">Open <span class="icon" data-icon="chevron-down"></span></button>
+              <button type="button" class="btn desk-only">Stop</button>
+              <button type="button" class="btn btn--primary">Attach</button>
+              <button type="button" class="icon-btn" aria-label="More actions"><span class="icon" data-icon="more"></span></button>
+            </div>
+          </header>
+          <section class="disclosure">
+            <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-right"></span>Details</button>
+            <div class="disclosure__body">
+              <dl class="dl">
+                <dt>Path</dt><dd class="mono">~/ws/fix-login-4f2a/workspaces</dd>
+                <dt>Session</dt><dd class="mono">4f2a9c1e-77b0-4c4e-9d1a-0b6f3e2a1c55</dd>
+                <dt>Started</dt><dd>2 Dec 14:02</dd>
+                <dt>Repos</dt><dd>workspaces@main</dd>
+                <dt>Model</dt><dd class="mono">claude-opus-5-5</dd>
+                <dt>Scope</dt><dd>This machine, mini</dd>
+              </dl>
+            </div>
+          </section>
+          <div class="splitter splitter--h is-hover desk-only" role="separator" aria-orientation="horizontal" aria-label="Resize details" aria-valuenow="180" aria-valuemin="96" tabindex="0"></div>
+          <div class="pane-body">
+            <div class="readable prose">
+              <div class="msg"><p>Running <span class="code">npm test -- auth</span>…</p></div>
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents" data-agents="0"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 4 -->
+  <section class="screen" id="shell-overflow">
+    <header class="screen__head">
+      <h2>Shell: overflow menu (the More actions menu) in a pane header</h2>
+      <p class="screen__audit">Audit: §1.4 Phone "More actions" menu; A6, A20, A25, A48, A79, A100, A111</p>
+      <ul class="screen__notes">
+        <li>Desktop and phone share one priority list (navigation.md › Action priority): primary <code>Attach</code>; visible <code>Open ▾</code>, <code>Stop</code>; the rest in the More actions menu with destructive last after a divider.</li>
+        <li>A disabled item shows its reason as a second line (A48), here because mini is offline.</li>
+        <li>Phone: the same menu also holds the actions that are visible on desktop (<code>Open terminal</code>, <code>Stop</code>) and the section actions; rows are 48 px.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn">Restore stopped agents</button>
+          <button type="button" class="btn btn--outlined">New shell…</button>
+          <button type="button" class="btn btn--primary">New agent…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents">
+          <div class="list__body">
+            <div class="list__group"><span class="group-label">All agents</span></div>
+            <div class="row" aria-selected="true"><span class="dot" data-status="stopped"></span><span class="row__main"><span class="row__title">loam-port</span><span class="row__meta">Stopped</span></span><span class="row__trail"><span class="tag tag--warning">mini · offline</span></span></div>
+            <div class="row"><span class="dot" data-status="working"></span><span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Working</span></span><span class="row__trail">2m</span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><span class="dot" data-status="stopped"></span><h1>loam-port</h1><span class="status desk-only">Stopped</span></div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn desk-only">Open <span class="icon" data-icon="chevron-down"></span></button>
+              <button type="button" class="btn btn--primary" aria-disabled="true" aria-describedby="offline-why">Resume</button>
+              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu" aria-expanded="true"><span class="icon" data-icon="more"></span></button>
+            </div>
+            <div class="pane-header__sub">
+              <span class="tag tag--warning"><span class="icon" data-icon="environment-offline"></span>mini · offline</span>
+              <p class="disabled-reason" id="offline-why"><span class="icon" data-icon="info"></span>mini is offline, so Resume, Rename, Hide and Remove are unavailable until it reconnects.</p>
+            </div>
+          </header>
+          <div class="pane-body"><div class="readable prose"><div class="msg"><p class="meta">Stopped 2 days ago.</p></div></div></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+      <div class="menu" role="menu" aria-label="More actions" data-phone-anchor="header" style="top: 132px; right: var(--space-4)">
+        <div class="phone-only">
+          <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="terminal"></span>Open terminal</button>
+          <div class="menu__divider" role="separator"></div>
+        </div>
+        <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="close"></span>Detach</button>
+        <button type="button" class="menu__item is-focus" role="menuitem"><span class="icon" data-icon="edit"></span>Rename…</button>
+        <button type="button" class="menu__item" role="menuitem" aria-disabled="true"><span class="icon" data-icon="eye-off"></span><span class="grow">Hide<span class="menu__reason">mini is offline</span></span></button>
+        <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="stop"></span>Stop runner</button>
+        <div class="phone-only">
+          <div class="menu__divider" role="separator"></div>
+          <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="plus"></span>New agent…</button>
+          <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="terminal"></span>New shell…</button>
+          <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="refresh"></span>Restore stopped agents</button>
+        </div>
+        <div class="menu__divider" role="separator"></div>
+        <button type="button" class="menu__item menu__item--danger" role="menuitem" aria-disabled="true"><span class="icon" data-icon="trash"></span><span class="grow">Remove…<span class="menu__reason">mini is offline</span></span></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 5 -->
+  <section class="screen" id="shell-open-menu">
+    <header class="screen__head">
+      <h2>Shell: menu button <code>Open ▾</code>, tooltip; phone section-actions menu</h2>
+      <p class="screen__audit">Audit: §1.4 <code>Open...</code> menu, Tooltips; A11, A79, A80, A81, A107, A110, A111</p>
+      <ul class="screen__notes">
+        <li><code>Open ▾</code> is a MenuButton (was "Open..."): Open in editor, Open folder (desktop only), Open terminal (local only). On web with a remote agent the button is not rendered (A111).</li>
+        <li>Icon buttons get a real tooltip with the name and the shortcut (<code>Kbd</code>, Ctrl on Windows/Linux, ⌘ on macOS), not <code>title=</code> (A11, A79).</li>
+        <li>Phone list screen: the top bar keeps the primary <code>New agent…</code>; the other section actions are in the More actions menu.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only is-hover" aria-label="Hide list" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn desk-only">Restore stopped agents</button>
+          <button type="button" class="btn btn--outlined desk-only">New shell…</button>
+          <button type="button" class="btn btn--primary">New agent…</button>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu" aria-expanded="true"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents" data-agents="0"></nav>
+        <aside class="list" aria-label="Agents">
+          <div class="list__body">
+            <div class="list__group"><span class="group-label">All agents</span></div>
+            <div class="row" aria-selected="true"><span class="dot" data-status="working"></span><span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Working · Editing auth/session.ts</span></span><span class="row__trail">2m</span></div>
+            <div class="row"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">wiki-scopes</span><span class="row__meta">Idle</span></span><span class="row__trail">1h</span></div>
+            <div class="row"><span class="dot" data-status="done"></span><span class="row__main"><span class="row__title">artifact-links</span><span class="row__meta">Done</span></span><span class="row__trail">3h</span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <div class="pane-header__title"><span class="dot" data-status="working"></span><h1>fix-login</h1><span class="status">Working</span></div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn" aria-haspopup="menu" aria-expanded="true">Open <span class="icon" data-icon="chevron-down"></span></button>
+              <button type="button" class="btn">Stop</button>
+              <button type="button" class="btn btn--primary">Attach</button>
+              <button type="button" class="icon-btn" aria-label="More actions"><span class="icon" data-icon="more"></span></button>
+            </div>
+          </header>
+          <div class="pane-body"></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents" data-agents="0"></nav>
+      </div>
+      <span class="tooltip desk-only" role="tooltip" style="top: 44px; left: 52px">Hide list <span class="kbd">Ctrl</span><span class="kbd">B</span></span>
+      <div class="menu desk-only" role="menu" aria-label="Open" style="top: 100px; right: 150px">
+        <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="edit"></span>Open in editor</button>
+        <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="external-link"></span>Open folder</button>
+        <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="terminal"></span>Open terminal</button>
+      </div>
+      <div class="menu phone-only" role="menu" aria-label="More actions" style="top: 48px; right: var(--space-2)">
+        <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="terminal"></span>New shell…</button>
+        <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="refresh"></span>Restore stopped agents</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 6 -->
+  <section class="screen" id="shell-banners">
+    <header class="screen__head">
+      <h2>Shell: banners (warnings, connection lost, polling failed)</h2>
+      <p class="screen__audit">Audit: §1.5 Page banner (App.tsx:141 warnings); A42, A44, A112</p>
+      <ul class="screen__notes">
+        <li>Section warnings become one banner per message, dismissible per message for the session (was one undismissible <code>Alert</code> joined by " · ").</li>
+        <li>Web: "Disconnected. Reconnecting in 8 s…" with <code>Reconnect now</code> while the WebSocket is down (A44, A112); the top bar shows the state too.</li>
+        <li>After 3 failed polls: "Couldn't refresh since 14:02. Retrying." with <code>Retry now</code> (A42).</li>
+        <li>Phone: banners sit under the top bar on list screens and under the pane header on detail screens.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__status"><span class="dot" data-status="offline"></span>Disconnected</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn desk-only">Restore stopped agents</button>
+          <button type="button" class="btn btn--outlined desk-only">New shell…</button>
+          <button type="button" class="btn btn--primary">New agent…</button>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <div class="banners">
+          <div class="banner banner--danger" role="alert">
+            <span class="icon" data-icon="error"></span>
+            <span class="banner__text">Disconnected. Reconnecting in 8 s…</span>
+            <button type="button" class="btn btn--neutral">Reconnect now</button>
+          </div>
+          <div class="banner banner--warning" role="status">
+            <span class="icon" data-icon="warning"></span>
+            <span class="banner__text">Couldn't refresh since 14:02. Retrying.</span>
+            <button type="button" class="btn btn--neutral">Retry now</button>
+          </div>
+          <div class="banner banner--warning">
+            <span class="icon" data-icon="warning"></span>
+            <span class="banner__text">studio hasn't reported for 6 minutes; its agents show their last known status.</span>
+            <button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button>
+          </div>
+        </div>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents">
+          <div class="progress progress--indeterminate" role="progressbar" aria-label="Refreshing agents"><span class="progress__bar"></span></div>
+          <div class="list__body">
+            <div class="list__group"><span class="group-label">All agents</span></div>
+            <div class="row" aria-selected="true"><span class="dot" data-status="working"></span><span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Working</span></span><span class="row__trail">2m</span></div>
+            <div class="row"><span class="dot" data-status="stopped"></span><span class="row__main"><span class="row__title">loam-port</span><span class="row__meta">Stopped</span></span><span class="row__trail"><span class="tag tag--warning">studio · stale</span></span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <div class="pane-header__title"><span class="dot" data-status="working"></span><h1>fix-login</h1><span class="status">Working</span></div>
+            <div class="pane-header__actions"><button type="button" class="btn btn--primary">Attach</button><button type="button" class="icon-btn" aria-label="More actions"><span class="icon" data-icon="more"></span></button></div>
+          </header>
+          <div class="pane-body"></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 7 -->
+  <section class="screen" id="shell-more-sheet">
+    <header class="screen__head">
+      <h2>Shell: phone More sheet; desktop status bar</h2>
+      <p class="screen__audit">Audit: §1.1 Rail, StatsBar; A4, A5, A33, A83; Decision 1 (bottom navigation slots)</p>
+      <ul class="screen__notes">
+        <li>Phone: five slots, Agents, Reviews, Loops, Wiki, More. More opens a bottom sheet with Repos, Artifacts, Stats, Settings (with badges) and the status-bar values at the top (A5). The current section (Artifacts) lives in More, so the More slot is highlighted and shows its icon.</li>
+        <li>Desktop: the status bar keeps all seven values and <code>Open stats</code> (was "Open Stats"). The cost says "estimated at API rates" in its accessible name, not only in <code>title</code> (A81).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">Upload…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="artifacts"></nav>
+        <aside class="list" aria-label="Artifacts">
+          <div class="list__body">
+            <div class="row" aria-selected="true"><span class="icon" data-icon="document"></span><span class="row__main"><span class="row__title">design-review.md</span><span class="row__meta">Document · rev 3 · 2 open threads</span></span><span class="row__trail">1h</span></div>
+            <div class="row"><span class="icon" data-icon="image"></span><span class="row__main"><span class="row__title">login-phone.png</span><span class="row__meta">Image · rev 1</span></span><span class="row__trail">3h</span></div>
+            <div class="row"><span class="icon" data-icon="text"></span><span class="row__main"><span class="row__title">bench.txt</span><span class="row__meta">Text · rev 2</span></span><span class="row__trail">1d</span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <div class="empty"><span class="icon" data-icon="artifacts"></span><h2>Select an artifact</h2><p>Or upload a new one.</p><div class="row-gap"><button type="button" class="btn btn--outlined">Upload…</button></div></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="artifacts"></nav>
+      </div>
+      <div class="phone-only">
+        <div class="scrim"></div>
+        <div class="sheet" role="dialog" aria-label="More sections">
+          <span class="sheet__grip" aria-hidden="true"></span>
+          <div class="sheet__stats" aria-label="Stats">
+            <div class="stat"><span class="stat__value">5 / 12</span><span class="stat__label">agents</span></div>
+            <div class="stat"><span class="stat__value">1.24M</span><span class="stat__label">tokens today</span></div>
+            <div class="stat"><span class="stat__value">92 %</span><span class="stat__label">cache</span></div>
+            <div class="stat"><span class="stat__value">$4.18</span><span class="stat__label">estimated at API rates</span></div>
+            <div class="stat"><span class="stat__value">23 %</span><span class="stat__label">CPU</span></div>
+            <div class="stat"><span class="stat__value">61 % · 48 %</span><span class="stat__label">RAM · disk</span></div>
+          </div>
+          <nav aria-label="More sections">
+            <button type="button" class="sheet__row"><span class="icon" data-icon="repos" data-size="20"></span>Repos</button>
+            <button type="button" class="sheet__row" aria-current="page"><span class="icon" data-icon="artifacts" data-size="20"></span>Artifacts</button>
+            <button type="button" class="sheet__row"><span class="icon" data-icon="stats" data-size="20"></span>Stats</button>
+            <button type="button" class="sheet__row"><span class="icon" data-icon="settings" data-size="20"></span>Settings</button>
+          </nav>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 8 -->
+  <section class="screen" id="shell-toasts">
+    <header class="screen__head">
+      <h2>Shell: toast stack</h2>
+      <p class="screen__audit">Audit: §1.5 Toast; A32, A33, A34, A35, A36, A37, A40</p>
+      <ul class="screen__notes">
+        <li>Desktop: bottom-right above the status bar, newest at the bottom, at most 3; more wait in a queue (A32, A33).</li>
+        <li>Error toasts stay until dismissed and keep the raw backend text in a Details disclosure (A35, A37). Undo toasts last 6 s.</li>
+        <li>Toasts are raised surfaces with a severity icon, not filled colour blocks (A34); errors go to a <code>role="alert"</code> live region, the rest to <code>role="status"</code>.</li>
+        <li>Phone: one toast, bottom-centre, above the reply box and the bottom navigation.</li>
+        <li>Refinement of feedback.md: on desktop too, the stack rises above the reply box (<code>--composer-height</code>) so it never covers <code>Send</code>.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn">Restore stopped agents</button>
+          <button type="button" class="btn btn--outlined">New shell…</button>
+          <button type="button" class="btn btn--primary">New agent…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents">
+          <div class="list__body">
+            <div class="list__group"><span class="group-label">All agents</span></div>
+            <div class="row" aria-selected="true"><span class="dot" data-status="working"></span><span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Working</span></span><span class="row__trail">2m</span></div>
+            <div class="row"><span class="dot" data-status="starting"></span><span class="row__main"><span class="row__title">docs-pass</span><span class="row__meta">Starting</span></span><span class="row__trail">now</span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><span class="dot" data-status="working"></span><h1>fix-login</h1></div>
+            <div class="pane-header__actions"><button type="button" class="btn btn--primary">Attach</button><button type="button" class="icon-btn" aria-label="More actions"><span class="icon" data-icon="more"></span></button></div>
+          </header>
+          <div class="pane-body"><div class="readable prose"><div class="msg"><p>Working on the redirect loop.</p></div></div></div>
+          <form class="composer"><textarea class="textarea grow" aria-label="Reply to fix-login" placeholder="Reply to fix-login"></textarea><button type="button" class="btn btn--primary btn--md">Send</button></form>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+      <section class="toast-stack" aria-label="Notifications" style="--kit-composer-height: 53px">
+        <div class="toast toast--success desk-only">
+          <span class="icon" data-icon="success"></span>
+          <div class="toast__body"><span>Started agent docs-pass</span><div class="toast__actions"><button type="button" class="btn">Open</button></div></div>
+          <button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button>
+        </div>
+        <div class="toast toast--success desk-only">
+          <span class="icon" data-icon="success"></span>
+          <div class="toast__body"><span>Hid wiki-scopes</span><div class="toast__actions"><button type="button" class="btn">Undo</button></div></div>
+          <button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button>
+        </div>
+        <div class="toast toast--error">
+          <span class="icon" data-icon="error"></span>
+          <div class="toast__body">
+            <span>Couldn't stop loam-port: studio is offline.</span>
+            <div class="disclosure disclosure--row">
+              <button type="button" class="disclosure__header" aria-expanded="false"><span class="icon" data-icon="chevron-right"></span>Details</button>
+              <div class="disclosure__body"></div>
+            </div>
+            <div class="toast__actions"><button type="button" class="btn">Retry</button></div>
+          </div>
+          <button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button>
+        </div>
+      </section>
+      <div class="sr-only" role="status">Hid wiki-scopes</div>
+      <div class="sr-only" role="alert">Couldn't stop loam-port: studio is offline.</div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 9 -->
+  <section class="screen" id="shell-toast-kinds">
+    <header class="screen__head">
+      <h2>Shell: every toast kind</h2>
+      <p class="screen__audit">Audit: A34, A35, A36, A37, A40; feedback.md › Toasts, Toast wording</p>
+      <ul class="screen__notes">
+        <li>Specimen screen: each kind once, at real size. Durations: info and success 4 s; warning 6 s; with an action or Undo 6 s; error never auto-hides.</li>
+        <li>Same severity for the same class of action (A36): stop, remove, hide and restore succeeded, so they are <code>success</code>; <code>info</code> is for "nothing to do".</li>
+        <li>Duplicates don't stack: the visible one restarts its timer and shows ×3. Copy gives no toast; the button turns into "Copied" (A40).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar"><span class="topbar__brand" style="padding-left: var(--space-2)">Workspaces</span></header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents"></aside>
+        <div class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="-1"></div>
+        <main class="main">
+          <header class="pane-header"><div class="pane-header__title"><h1>Toast kinds</h1></div></header>
+          <div class="pane-body">
+            <div class="cards cards--2" style="max-width: 760px">
+              <div class="stack">
+                <span class="group-label">Info · 4 s</span>
+                <div class="toast toast--info"><span class="icon" data-icon="info"></span><div class="toast__body"><span>No stopped agents to restore on this machine</span></div><button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button></div>
+                <span class="group-label">Success with action · 6 s</span>
+                <div class="toast toast--success"><span class="icon" data-icon="success"></span><div class="toast__body"><span>Posted the review on owner/repo#42</span><div class="toast__actions"><button type="button" class="btn">View on Forgejo <span class="icon" data-icon="external-link"></span></button></div></div><button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button></div>
+                <span class="group-label">Undo · 6 s</span>
+                <div class="toast toast--success"><span class="icon" data-icon="success"></span><div class="toast__body"><span>Dismissed owner/repo#42</span><div class="toast__actions"><button type="button" class="btn">Undo</button></div></div><button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button></div>
+              </div>
+              <div class="stack">
+                <span class="group-label">Warning · 6 s, repeated</span>
+                <div class="toast toast--warning"><span class="icon" data-icon="warning"></span><div class="toast__body"><span>fix-login is already reviewing it <span class="toast__repeat">×3</span></span></div><button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button></div>
+                <span class="group-label">Error · stays, details open</span>
+                <div class="toast toast--error"><span class="icon" data-icon="error"></span><div class="toast__body"><span>Couldn't fetch owner/repo: the remote refused the connection.</span><div class="disclosure disclosure--row"><button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-right"></span>Details</button><div class="disclosure__body"><pre class="pre">fatal: unable to access 'https://git.example.com/owner/repo/': Connection refused</pre></div></div><div class="toast__actions"><button type="button" class="btn">Retry</button></div></div><button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button></div>
+                <span class="group-label">Copy feedback (no toast)</span>
+                <div class="row-gap"><button type="button" class="btn btn--outlined"><span class="icon" data-icon="copy"></span>Copy path</button><button type="button" class="btn btn--outlined"><span class="icon" data-icon="check"></span>Copied</button></div>
+              </div>
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 10 -->
+  <section class="screen" id="shell-shortcuts">
+    <header class="screen__head">
+      <h2>Shell: keyboard shortcuts panel (<code>?</code>)</h2>
+      <p class="screen__audit">Audit: A10, A11, A12, A13; Decision 2 (no <code>g</code> chords; Mod+1–8 stays)</p>
+      <ul class="screen__notes">
+        <li>A non-modal right drawer, opened with <code>?</code> or Settings › About › Keyboard shortcuts. Lists every shortcut from one table, including the review shortcuts that were hidden (A12).</li>
+        <li>Mod is Ctrl on Windows and Linux (A10 fix), ⌘ on macOS. A browser tab may keep Ctrl+1–8 for its own tabs: the panel says so; the desktop app and the installed web app get them.</li>
+        <li>Phone: a full-screen sheet (reachable from Settings › About; phones rarely have a keyboard).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn">Restore stopped agents</button>
+          <button type="button" class="btn btn--outlined">New shell…</button>
+          <button type="button" class="btn btn--primary">New agent…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="reviews"></nav>
+        <aside class="list" aria-label="Pull requests">
+          <div class="list__body">
+            <div class="list__group"><span class="group-label">To review</span><span class="count">5</span></div>
+            <div class="row" aria-selected="true"><span class="dot" data-status="needs-input"></span><span class="row__main"><span class="row__title">Fix login redirect loop</span><span class="row__meta">owner/repo#42 · eric</span></span><span class="row__trail">2h</span></div>
+            <div class="row"><span class="dot" data-status="pending"></span><span class="row__main"><span class="row__title">Add wiki scopes</span><span class="row__meta">owner/repo#41</span></span><span class="row__trail">5h</span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header"><div class="pane-header__title"><h1>Fix login redirect loop</h1></div><div class="pane-header__actions"><button type="button" class="btn btn--primary">Review</button></div></header>
+          <div class="pane-body"></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="settings"></nav>
+      </div>
+      <aside class="drawer" role="complementary" aria-labelledby="kbd-title">
+        <header class="drawer__header">
+          <h2 id="kbd-title">Keyboard shortcuts</h2>
+          <button type="button" class="icon-btn drawer__close" aria-label="Close"><span class="icon" data-icon="close"></span></button>
+        </header>
+        <div class="drawer__body stack stack--loose">
+          <p class="alert alert--info"><span class="icon" data-icon="info"></span><span>In a browser tab, the browser may keep <span class="kbd">Ctrl</span> <span class="kbd">1</span>–<span class="kbd">8</span> for its own tabs. The desktop app and the installed web app get them.</span></p>
+          <table class="table table--keys">
+            <thead><tr><th colspan="2">Anywhere</th></tr></thead>
+            <tbody>
+              <tr><td><span class="kbd">Ctrl</span> <span class="kbd">1</span> … <span class="kbd">8</span></td><td>Go to Agents, Repos, Reviews, Loops, Artifacts, Wiki, Stats, Settings</td></tr>
+              <tr><td><span class="kbd">Ctrl</span> <span class="kbd">B</span></td><td>Show or hide the list</td></tr>
+              <tr><td><span class="kbd">/</span></td><td>Search the list</td></tr>
+              <tr><td><span class="kbd">?</span></td><td>Show this panel</td></tr>
+              <tr><td><span class="kbd">Esc</span></td><td>Close a menu, popover, drawer or dialog; clear the search</td></tr>
+            </tbody>
+          </table>
+          <table class="table table--keys">
+            <thead><tr><th colspan="2">Lists and trees</th></tr></thead>
+            <tbody>
+              <tr><td><span class="kbd">↑</span> <span class="kbd">↓</span></td><td>Previous or next item</td></tr>
+              <tr><td><span class="kbd">Home</span> <span class="kbd">End</span></td><td>First or last item</td></tr>
+              <tr><td><span class="kbd">←</span> <span class="kbd">→</span></td><td>Collapse or expand (Agents, Wiki)</td></tr>
+              <tr><td><span class="kbd">Enter</span> <span class="kbd">Space</span></td><td>Open or toggle</td></tr>
+            </tbody>
+          </table>
+          <table class="table table--keys">
+            <thead><tr><th colspan="2">Findings</th></tr></thead>
+            <tbody>
+              <tr><td><span class="kbd">C</span> <span class="kbd">F</span> <span class="kbd">S</span></td><td>Decide Comment, Fix or Skip</td></tr>
+              <tr><td><span class="kbd">1</span> … <span class="kbd">9</span></td><td>Choose a suggestion</td></tr>
+              <tr><td><span class="kbd">Backspace</span></td><td>Clear the decision</td></tr>
+            </tbody>
+          </table>
+          <table class="table table--keys">
+            <thead><tr><th colspan="2">Forms and panels</th></tr></thead>
+            <tbody>
+              <tr><td><span class="kbd">Enter</span> / <span class="kbd">Shift</span> <span class="kbd">Enter</span></td><td>Send / new line in the reply box</td></tr>
+              <tr><td><span class="kbd">Ctrl</span> <span class="kbd">Enter</span></td><td>Submit a form with a multi-line field</td></tr>
+              <tr><td><span class="kbd">←</span> <span class="kbd">→</span> <span class="kbd">Shift</span> <span class="kbd">Enter</span></td><td>Resize (16 px, 64 px with Shift) or collapse a focused splitter</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ================================================================ 11 -->
+  <section class="screen" id="shell-appearance">
+    <header class="screen__head">
+      <h2>Settings › Appearance: theme and scheme</h2>
+      <p class="screen__audit">Audit: A50; color-and-theming.md › Settings › Appearance; Decisions 3, 6</p>
+      <ul class="screen__notes">
+        <li>New group, first in the Settings list. Theme: segmented control System · Light · Dark. Scheme: radio group with a one-line description each.</li>
+        <li>Applies at once, no Save, no toast: the change is its own feedback. Same on web and desktop. No density setting (density follows pointer and width).</li>
+        <li>Phone: the settings detail screen; the segmented control and radios use 44 px targets.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="narrow">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="settings"></nav>
+        <aside class="list" aria-label="Settings groups">
+          <div class="list__body" role="listbox" aria-label="Settings groups">
+            <div class="row" role="option" aria-selected="true"><span class="row__main"><span class="row__title">Appearance</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Repos</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Reviews</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Forges</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Models</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Agent roles</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Notifications</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Workspaces</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Environments</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">About</span></span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><h1>Appearance</h1></div>
+          </header>
+          <div class="pane-body">
+            <div class="readable">
+              <div class="setting">
+                <span class="setting__label" id="theme-label">Theme</span>
+                <div class="setting__control">
+                  <div class="seg" role="group" aria-labelledby="theme-label">
+                    <button type="button" class="seg__btn" aria-pressed="true">System</button>
+                    <button type="button" class="seg__btn" aria-pressed="false">Light</button>
+                    <button type="button" class="seg__btn" aria-pressed="false">Dark</button>
+                  </div>
+                  <span class="field__help">System follows your operating system (now: dark).</span>
+                </div>
+              </div>
+              <div class="setting">
+                <span class="setting__label" id="scheme-label">Scheme</span>
+                <div class="setting__control" role="radiogroup" aria-labelledby="scheme-label">
+                  <span class="radio" role="radio" aria-checked="true" tabindex="0"><span class="radio__dot"></span><span class="stack stack--tight"><span>Default</span><span class="field__help">Blue accent.</span></span></span>
+                  <span class="radio" role="radio" aria-checked="false" tabindex="-1"><span class="radio__dot"></span><span class="stack stack--tight"><span>High contrast</span><span class="field__help">Stronger text, borders and status colours, for low vision and bright rooms.</span></span></span>
+                  <span class="radio" role="radio" aria-checked="false" tabindex="-1"><span class="radio__dot"></span><span class="stack stack--tight"><span>Graphite</span><span class="field__help">Neutral accent, so colour only means status.</span></span></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="settings"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 12 -->
+  <section class="screen" id="shell-login">
+    <header class="screen__head">
+      <h2>Web: log in (session ended)</h2>
+      <p class="screen__audit">Audit: §1.1 Web root, Login page; A9, A44, A89, A109</p>
+      <ul class="screen__notes">
+        <li>Same card (Username, Password, <code>Log in</code>), now on the token surfaces. When the session expired the page says "Your session ended. Log in again." (A44).</li>
+        <li>The button shows its spinner while logging in; a failure ("Couldn't reach the server.") stays inline above the button.</li>
+        <li>Phone: 16 px inputs (no iOS zoom, A89); height uses <code>100dvh</code> with a <code>100vh</code> fallback (A9, Decision 4).</li>
+      </ul>
+    </header>
+    <div class="frame" style="display: grid; place-items: center; padding: var(--space-4)">
+      <form class="card stack stack--loose" style="width: min(360px, 100%); padding: var(--space-6)" aria-labelledby="login-title">
+        <div class="stack" style="align-items: center">
+          <span class="icon" data-icon="terminal" data-size="20"></span>
+          <h1 id="login-title" class="title-display">Workspaces</h1>
+        </div>
+        <p class="alert alert--info" role="status"><span class="icon" data-icon="info"></span><span>Your session ended. Log in again.</span></p>
+        <label class="field"><span class="field__label">Username</span><input class="input" autocomplete="username" value="eric"></label>
+        <label class="field"><span class="field__label">Password</span><input class="input is-focus" type="password" autocomplete="current-password" value="hunter22"></label>
+        <button type="button" class="btn btn--primary btn--md btn--block">Log in</button>
+      </form>
+    </div>
+  </section>
+
+</main>
+</body>
+</html>
