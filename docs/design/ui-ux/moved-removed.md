@@ -15,8 +15,8 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 
 | What | From | To | Why | Task | Status |
 |---|---|---|---|---|---|
-| Toasts | One `Snackbar` at the bottom-left, one at a time | Toast stack bottom-right (3 at most) on desktop; bottom-centre above the bottom nav and reply box on phone | feedback.md › Toasts (A32–A38); stack because agents finish in parallel | T6 | planned |
-| Errors after an action | Auto-hiding error toast (8 s) | Error toast that stays until dismissed, raw text in its Details | Errors never rely on an auto-hiding toast (A37) | T6 | planned |
+| Toasts | One `Snackbar` at the bottom-left, one at a time | Toast stack bottom-right (3 at most) on desktop; bottom-centre above the bottom nav and reply box on phone | feedback.md › Toasts (A32–A38); stack because agents finish in parallel | T6 | done |
+| Errors after an action | Auto-hiding error toast (8 s) | Error toast that stays until dismissed, raw text in its Details | Errors never rely on an auto-hiding toast (A37) | T6 | done |
 | App warnings | One `Alert` joining every warning with " · " | One `Banner` per warning under the top bar (phone: under the pane header) | feedback.md › Errors (lasting condition) | T13 | planned |
 | Phone "N waiting" badge | Back bar | Agents slot of the bottom navigation (`CountBadge` "N need input") | layout.md › Phone; rename A101 | T13, T14 | planned |
 | Section rail on phone | Rail (hidden or squeezed) | Bottom navigation: Agents, Reviews, Loops, Wiki, More | Decision 1 (README) | T14 | planned |
