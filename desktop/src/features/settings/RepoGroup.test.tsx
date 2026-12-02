@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Api, ConfigListing, Resolution } from "../../api";
 import { configListing, fakeApi, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
+import { undoHandler } from "../../ui/undo";
 import { groupChosen } from "./settingsSlice";
 import { SettingsPane } from "./SettingsPane";
 
@@ -135,5 +136,16 @@ describe("Repos", () => {
     await waitFor(() => expect(store.getState().settings.searchMatches).toHaveLength(1));
     await userEvent.type(spec(), "{Backspace}{Backspace}");
     await waitFor(() => expect(store.getState().settings.searchMatches).toEqual([]));
+  });
+});
+
+describe("owner undo", () => {
+  it("removing an owner offers Undo, which puts it back at the end of the list", async () => {
+    const { api, store } = await open();
+    await userEvent.click(screen.getByRole("button", { name: "Remove acme" }));
+    expect(api.configSet).toHaveBeenCalledWith("defaults.owners", ["bobcob7"]);
+    expect(store.getState().ui.toasts).toContainEqual(expect.objectContaining({ undo: { kind: "restoreOwner", target: "acme" } }));
+    await store.dispatch(undoHandler("restoreOwner")!({ kind: "restoreOwner", target: "acme" }));
+    expect(api.configSet).toHaveBeenLastCalledWith("defaults.owners", ["bobcob7", "acme"]);
   });
 });
