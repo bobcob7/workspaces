@@ -5,7 +5,7 @@ import type { Entry } from "../../api";
 import { entry, fakeApi, fakeHost, remoteEnvironment, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
 import { clock } from "../environments/environments";
-import { undoHandler } from "../../ui/undo";
+import { undoHandler } from "../undoHandlers";
 import { agentViewChosen } from "../ui/uiSlice";
 import { fetchEntries } from "./agentsSlice";
 import { EntryPane } from "./EntryPane";

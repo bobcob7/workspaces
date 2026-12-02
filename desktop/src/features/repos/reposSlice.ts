@@ -10,7 +10,7 @@ import {
   type Resolution,
 } from "../../api";
 import { createAppThunk } from "../../thunk";
-import { registerUndo } from "../../ui/undo";
+import type { UndoHandler } from "../../undo";
 import { noticeShown, sectionChosen, selected } from "../ui/uiSlice";
 import { nameOf } from "./repos";
 
@@ -124,7 +124,7 @@ export const fetchRepo = createAppThunk<RepoResult, string>(
 );
 
 // A failed single-repo fetch's toast Retry runs the same fetch again.
-registerUndo("fetchRepo", ({ target }) => fetchRepo(target));
+export const undoFetchRepo: UndoHandler = ({ target }) => fetchRepo(target);
 
 const fetchAllMessage = (results: readonly RepoResult[]): string => {
   const failed = results.filter((r) => r.error !== null);
@@ -168,7 +168,7 @@ export const fetchAllRepos = createAppThunk<readonly RepoResult[], void>(
 );
 
 // A failed fetch-all toast's Retry runs the same fetch again.
-registerUndo("fetchAll", () => fetchAllRepos());
+export const undoFetchAll: UndoHandler = () => fetchAllRepos();
 
 /** Resolves the Add repo dialog's spec, for its preview. */
 export const resolveSpec = createAppThunk<Resolution, string>("repos/resolve", async (spec, { extra, rejectWithValue }) => {

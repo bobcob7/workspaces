@@ -1,4 +1,5 @@
 import { useCallback, useId, useRef, useState, type JSX, type ReactNode } from "react";
+import { errorMessage } from "../../errors";
 import { SaveStatus, type SaveState } from "../../ui/SaveStatus";
 import styles from "./SettingsPane.module.css";
 
@@ -113,7 +114,5 @@ export const unwrapSave = (result: {
   if (!result.type.endsWith("/rejected")) {
     return;
   }
-  const payload = result.payload as { readonly message?: unknown } | undefined;
-  const message = typeof payload?.message === "string" ? payload.message : result.error?.message;
-  throw new Error(message ?? "Couldn't save.");
+  throw new Error(errorMessage(result.payload ?? result.error, "Couldn't save."));
 };

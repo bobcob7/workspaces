@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { LoopMemory } from "../../api";
 import { fakeApi, loop, loopMemoryEntry, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
-import { ToastHost } from "../../ui/ToastHost";
+import { ToastHostContainer } from "../ui/ToastHostContainer";
 import { MemoryCard } from "./MemoryCard";
 
 const memory = (overrides: Partial<LoopMemory> = {}): LoopMemory => ({
@@ -115,7 +115,7 @@ describe("MemoryCard", () => {
     renderWithStore(
       <>
         <MemoryCard loop={loop()} />
-        <ToastHost />
+        <ToastHostContainer />
       </>,
       testStore({ api }),
     );
@@ -131,7 +131,7 @@ describe("MemoryCard", () => {
     renderWithStore(
       <>
         <MemoryCard loop={loop()} />
-        <ToastHost />
+        <ToastHostContainer />
       </>,
       testStore({ api }),
     );

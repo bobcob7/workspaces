@@ -1,9 +1,8 @@
 import { useId, type JSX, type ReactNode } from "react";
 import { Button, Tooltip, useMediaQuery } from "@mui/material";
-import { narrowBack } from "../features/ui/uiSlice";
-import { useAppDispatch } from "../store";
 import { PHONE_QUERY, WIDE_QUERY } from "../styles/breakpoints";
 import { ArrowLeftIcon } from "./icons";
+import { usePaneBack } from "./PaneBack";
 import { MenuButton, OverflowMenu, hasActions, isDivider, type MenuItemSpec } from "./OverflowMenu";
 import styles from "./PaneHeader.module.css";
 
@@ -133,7 +132,7 @@ export const PaneHeader = ({
 }: PaneHeaderProps): JSX.Element => {
   const phone = useMediaQuery(PHONE_QUERY);
   const wide = useMediaQuery(WIDE_QUERY);
-  const dispatch = useAppDispatch();
+  const paneBack = usePaneBack();
 
   const primaryAction = primary ? actions[0] : undefined;
   const secondaries = primary ? actions.slice(1) : actions;
@@ -144,7 +143,7 @@ export const PaneHeader = ({
 
   const back = (): void => {
     if (onBack) onBack();
-    else dispatch(narrowBack());
+    else paneBack();
   };
 
   return (

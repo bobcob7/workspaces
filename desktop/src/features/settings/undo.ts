@@ -1,6 +1,6 @@
 import type { ForgeChoice, HostView } from "../../api";
 import type { Notice } from "../ui/uiSlice";
-import { registerUndo } from "../../ui/undo";
+import type { UndoHandler } from "../../undo";
 import { setHosts } from "../reviews/reviewsSlice";
 import { setConfig, settingOf } from "./settingsSlice";
 
@@ -15,22 +15,22 @@ const configuredOf = (hosts: readonly HostView[]): { readonly name: string; read
   hosts.filter((host) => host.configured).map((host) => ({ name: host.host, kind: host.choice }));
 
 // Undo for a removed owner or host: put it back at the end of its list, unless it is already there.
-registerUndo("restoreOwner", (undo) => (dispatch, getState) => {
+export const undoRestoreOwner: UndoHandler = (undo) => (dispatch, getState) => {
   const owners = ownersOf(getState());
   if (owners.includes(undo.target)) {
     return Promise.resolve();
   }
   return dispatch(setConfig({ key: "defaults.owners", values: [...owners, undo.target] }));
-});
+};
 
-registerUndo("restoreHost", (undo) => (dispatch, getState) => {
+export const undoRestoreHost: UndoHandler = (undo) => (dispatch, getState) => {
   const hosts = configuredOf(getState().reviews.view?.hosts ?? []);
   if (hosts.some((host) => host.name === undo.target)) {
     return Promise.resolve();
   }
   const kind: ForgeChoice = undo.value === "github" || undo.value === "forgejo" ? undo.value : "auto";
   return dispatch(setHosts([...hosts, { name: undo.target, kind }]));
-});
+};
 
 /** The toast after an owner is removed, with Undo. */
 export const ownerRemovedNotice = (owner: string): Notice => ({

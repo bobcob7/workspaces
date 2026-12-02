@@ -32,11 +32,14 @@ Node 20/npm 9 and npm 10 resolve optional lock entries differently.
 
 ## CI
 
-`.github/workflows/ci.yml` runs **no desktop tests and no typecheck**:
-Go tests, `make lint`, a Windows build, and the Docker image build (which
-runs `npm ci && npm run build` under Node 22, so a type error breaks CI
-only there). The desktop suites are checked only by the task children and
-the whole-branch verifier. CHECKS for the verifier:
+`.github/workflows/ci.yml` runs, besides the Go tests, `make lint`, a Windows
+build and the Docker image build (`npm ci && npm run build` under Node 22), a
+`ui-docs` job (Node 22) with the token contrast gate, the mockup check and, since
+T39, the desktop `npm ci && npm run typecheck && npx vitest run --maxWorkers=2
+--testTimeout=60000`. That is the Node half of `make desktop-test`; its Rust
+half (`cargo test`, `clippy`) is **not** run in CI. Before T39 CI ran no desktop
+tests and no typecheck. The verifier also runs the build and the contrast check.
+CHECKS for the verifier:
 
 ```bash
 cd desktop && npm ci && npm run typecheck \

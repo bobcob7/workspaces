@@ -3,6 +3,7 @@ import { useMemo, useState, type JSX } from "react";
 import type { Entry } from "../../api";
 import { ArrowReturnIcon } from "../../ui/icons";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { asError } from "../../errors";
 import { repoLabel } from "../../format";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { removeEntry } from "./agentsSlice";
@@ -18,13 +19,6 @@ const removeWarning = (entry: Entry): string =>
 const TREE_INDENT_PX = 14;
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
-
-/** The message of a rejected thunk's value, which is an app error rather than an Error. */
-export const asError = (caught: unknown, fallback: string): Error => {
-  if (caught instanceof Error) return caught;
-  const message = typeof caught === "object" && caught !== null && "message" in caught ? caught.message : undefined;
-  return new Error(typeof message === "string" && message !== "" ? message : fallback);
-};
 
 const describe = (entry: Entry): string => {
   const repos = entry.repos.map((r) => repoLabel(r.id, r.ref)).join(", ");

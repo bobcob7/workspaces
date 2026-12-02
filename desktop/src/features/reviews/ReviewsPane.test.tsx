@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Api, ReviewsView } from "../../api";
 import { entry, fakeApi, pullRequest, reviewRun, reviewsView, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
-import { ToastHost } from "../../ui/ToastHost";
+import { ToastHostContainer } from "../ui/ToastHostContainer";
 import { fetchEntries } from "../agents/agentsSlice";
 import { StartReviewDialog } from "./StartReviewDialog";
 import { fetchReviews, reviewSelected } from "./reviewsSlice";
@@ -232,7 +232,7 @@ describe("ReviewsPane", () => {
     renderWithStore(
       <>
         <ReviewsPane />
-        <ToastHost />
+        <ToastHostContainer />
       </>,
       store,
     );

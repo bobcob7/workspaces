@@ -1,15 +1,18 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { ThemeProvider } from "@mui/material";
+import { fireEvent, render as rtlRender, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderWithStore } from "../test/render";
 import { testStore } from "../test/fixtures";
+import { testTheme } from "../test/theme";
+import { PaneBackProvider } from "../features/ui/PaneBackProvider";
 import { selected } from "../features/ui/uiSlice";
 import { PHONE_QUERY, WIDE_QUERY } from "../styles/breakpoints";
 import { PaneHeader, type PaneAction } from "./PaneHeader";
 
-// PaneHeader dispatches through the store, so every render gets a fresh one.
-const render = (ui: ReactElement) => renderWithStore(ui, testStore());
+// PaneHeader needs no store: only the theme.
+const render = (ui: ReactElement) => rtlRender(<ThemeProvider theme={testTheme}>{ui}</ThemeProvider>);
 
 // Stubs window.matchMedia so only the listed queries match; jsdom has no matchMedia at all.
 const stubMatchMedia = (matching: readonly string[]): void => {
@@ -181,7 +184,13 @@ describe("PaneHeader", () => {
     store.dispatch(selected("fix-login"));
     expect(store.getState().ui.narrowPane).toBe("detail");
 
-    renderWithStore(<PaneHeader title="fix-login" actions={sixActions()} />, store);
+    // The app provides what Back does when a pane gives no onBack: PaneBackProvider dispatches narrowBack.
+    renderWithStore(
+      <PaneBackProvider>
+        <PaneHeader title="fix-login" actions={sixActions()} />
+      </PaneBackProvider>,
+      store,
+    );
     await user.click(screen.getByRole("button", { name: "Back" }));
     expect(store.getState().ui.narrowPane).toBe("list");
   });

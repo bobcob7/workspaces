@@ -1,19 +1,10 @@
 import { Button, useMediaQuery } from "@mui/material";
 import { useCallback, useEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
-import { api } from "../api";
-import {
-  selected,
-  sectionChosen,
-  toastDismissed,
-  type NoticeAction,
-  type Toast as ToastEntry,
-} from "../features/ui/uiSlice";
-import { useAppDispatch, useAppSelector } from "../store";
+import type { NoticeAction, Toast as ToastEntry, UndoAction } from "../notice";
 import { PHONE_QUERY } from "../styles/breakpoints";
 import { CloseIcon, ErrorIcon, InfoIcon, SuccessIcon, WarningIcon } from "./icons";
 import { Disclosure } from "./Disclosure";
 import { IconButton } from "./IconButton";
-import { undoHandler } from "./undo";
 import styles from "./ToastHost.module.css";
 
 /** Toasts visible at once: 3 on desktop (--toast-max-stack), 1 on phone. Extra toasts wait in the queue. */
@@ -47,7 +38,17 @@ const severityClass = {
   error: styles.toastError,
 } as const;
 
-interface ToastItemProps {
+/** What a toast does besides show text; the store-connected wrapper in features/ui supplies these. */
+export interface ToastActions {
+  /** Runs the reversible command of an Undo or a command action. */
+  readonly onUndo: (action: UndoAction) => void;
+  /** Opens a link in the browser. */
+  readonly onOpenLink: (href: string) => void;
+  /** Selects an agent on the Agents section. */
+  readonly onOpenAgent: (agent: string) => void;
+}
+
+interface ToastItemProps extends ToastActions {
   readonly toast: ToastEntry;
   readonly paused: boolean;
   readonly leaving: boolean;
@@ -55,11 +56,18 @@ interface ToastItemProps {
 }
 
 /** One toast: its message, Details, action and Undo, its close button and its auto-hide timer. */
-const ToastItem = ({ toast, paused, leaving, onDismiss }: ToastItemProps): JSX.Element => {
-  const dispatch = useAppDispatch();
+const ToastItem = ({
+  toast,
+  paused,
+  leaving,
+  onDismiss,
+  onUndo,
+  onOpenLink,
+  onOpenAgent,
+}: ToastItemProps): JSX.Element => {
   const duration = durationFor(toast);
   const remaining = useRef<number | null>(duration);
-  const undoRun = toast.undo !== undefined ? undoHandler(toast.undo.kind) : undefined;
+  const undoAction = toast.undo;
   const action = toast.action;
   const Icon = severityIcon[toast.severity];
 
@@ -83,22 +91,18 @@ const ToastItem = ({ toast, paused, leaving, onDismiss }: ToastItemProps): JSX.E
 
   const runAction = (action: NoticeAction): void => {
     if ("href" in action) {
-      void api.openExternal(action.href).catch(() => undefined);
+      onOpenLink(action.href);
     } else if ("agent" in action) {
-      dispatch(sectionChosen("agents"));
-      dispatch(selected(action.agent));
+      onOpenAgent(action.agent);
     } else {
-      const handler = undoHandler(action.command.kind);
-      if (handler !== undefined) {
-        dispatch(handler(action.command));
-      }
+      onUndo(action.command);
     }
     onDismiss(toast.id);
   };
 
   const undo = (): void => {
-    if (undoRun !== undefined && toast.undo !== undefined) {
-      dispatch(undoRun(toast.undo));
+    if (undoAction !== undefined) {
+      onUndo(undoAction);
     }
     onDismiss(toast.id);
   };
@@ -122,14 +126,14 @@ const ToastItem = ({ toast, paused, leaving, onDismiss }: ToastItemProps): JSX.E
             </Disclosure>
           </div>
         )}
-        {(action !== undefined || undoRun !== undefined) && (
+        {(action !== undefined || undoAction !== undefined) && (
           <div className={styles.actions}>
             {action !== undefined && (
               <Button size="small" onClick={() => runAction(action)}>
                 {action.label}
               </Button>
             )}
-            {undoRun !== undefined && (
+            {undoAction !== undefined && (
               <Button size="small" onClick={undo}>
                 Undo
               </Button>
@@ -142,13 +146,18 @@ const ToastItem = ({ toast, paused, leaving, onDismiss }: ToastItemProps): JSX.E
   );
 };
 
+export interface ToastHostProps extends ToastActions {
+  /** The queue, oldest first. */
+  readonly toasts: readonly ToastEntry[];
+  /** Removes a toast from the queue; called once its exit animation has played. */
+  readonly onRemove: (id: number) => void;
+}
+
 /**
- * The toast stack: the queue from uiSlice, shown bottom-right on desktop and bottom-centre above the
+ * The toast stack: the queue it is given, shown bottom-right on desktop and bottom-centre above the
  * bottom navigation on phone. Two live regions stay mounted so screen readers hear each new toast.
  */
-export const ToastHost = (): JSX.Element => {
-  const dispatch = useAppDispatch();
-  const toasts = useAppSelector((s) => s.ui.toasts);
+export const ToastHost = ({ toasts, onRemove, ...actions }: ToastHostProps): JSX.Element => {
   const phone = useMediaQuery(PHONE_QUERY);
   const visible = toasts.slice(0, phone ? PHONE_STACK : DESKTOP_STACK);
   const stackRef = useRef<HTMLElement>(null);
@@ -193,11 +202,11 @@ export const ToastHost = (): JSX.Element => {
     (id: number): void => {
       setLeavingIds((ids) => (ids.includes(id) ? ids : [...ids, id]));
       window.setTimeout(() => {
-        dispatch(toastDismissed(id));
+        onRemove(id);
         setLeavingIds((ids) => ids.filter((leaving) => leaving !== id));
       }, EXIT_MS);
     },
-    [dispatch],
+    [onRemove],
   );
 
   const paused = hovered || focused || hidden;
@@ -239,6 +248,7 @@ export const ToastHost = (): JSX.Element => {
             paused={paused}
             leaving={leavingIds.includes(toast.id)}
             onDismiss={dismiss}
+            {...actions}
           />
         ))}
       </section>

@@ -10,7 +10,6 @@ import { EnvFilter } from "../agents/EnvFilter";
 import { LoopGroup } from "./LoopGroup";
 import { creatingStarted, fetchLoops, loopSelected, selectLoopGroups, type LoopGroup as LoopGroupData } from "./loopsSlice";
 import styles from "./LoopsList.module.css";
-import "./undo";
 
 /** How often the list is refreshed while it's shown. */
 export const loopsPollInterval = 10_000;

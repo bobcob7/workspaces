@@ -247,7 +247,7 @@ describe("toast queue", () => {
 
   it("keeps the action, detail and undo of the newest toast", () => {
     const action = { label: "Open", agent: "fix-login" };
-    const undo = { kind: "hide" as const, target: "fix-login" };
+    const undo = { kind: "unhide" as const, target: "fix-login" };
     const state = uiReducer(initial(), noticeShown({ severity: "info", message: "Hid", action, undo, detail: "raw" }));
     expect(lastNotice({ ui: state })).toEqual({ severity: "info", message: "Hid", action, undo, detail: "raw" });
   });

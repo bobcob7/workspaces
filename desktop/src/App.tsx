@@ -42,7 +42,8 @@ import { sidebarToggled, type Section } from "./features/ui/uiSlice";
 import { Banner } from "./ui/Banner";
 import { SplitPane } from "./ui/SplitPane";
 import { ShortcutsPanel } from "./ui/ShortcutsPanel";
-import { ToastHost } from "./ui/ToastHost";
+import { PaneBackProvider } from "./features/ui/PaneBackProvider";
+import { ToastHostContainer } from "./features/ui/ToastHostContainer";
 import { PHONE_QUERY, WIDE_QUERY } from "./styles/breakpoints";
 import { useAppDispatch, useAppSelector } from "./store";
 import styles from "./App.module.css";
@@ -144,7 +145,7 @@ export const App = (): JSX.Element => {
     document.getElementById("main")?.focus();
   };
   return (
-    <>
+    <PaneBackProvider>
       <div className={styles.root} data-narrow-pane={narrowPane}>
         <a href="#main" className={styles.skip} onClick={skipToMain}>
           Skip to content
@@ -201,8 +202,8 @@ export const App = (): JSX.Element => {
         <StartReviewDialog />
         <CommentDialog />
         <FixDialog />
-        <ToastHost />
+        <ToastHostContainer />
       </div>
-    </>
+    </PaneBackProvider>
   );
 };

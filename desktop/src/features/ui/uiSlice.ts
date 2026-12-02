@@ -1,5 +1,7 @@
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
-import type { UndoAction } from "../../ui/undo";
+import type { Notice, Toast } from "../../notice";
+
+export type { Notice, NoticeAction, Toast } from "../../notice";
 
 /**
  * Action types of other slices, matched by string: importing their action
@@ -25,31 +27,6 @@ export type Section = "agents" | "repos" | "reviews" | "loops" | "artifacts" | "
 
 /** How an agent is shown: its conversation, or the claude attach terminal. */
 export type AgentView = "conversation" | "terminal" | "shell";
-
-/** A toast's button: a link to open in the browser, an agent to select, or a reversible command (such as Resume). */
-export type NoticeAction =
-  | { readonly label: string; readonly href: string }
-  | { readonly label: string; readonly agent: string }
-  | { readonly label: string; readonly command: UndoAction };
-
-export interface Notice {
-  readonly severity: "info" | "success" | "warning" | "error";
-  /** One sentence, 100 characters at most. */
-  readonly message: string;
-  /** Raw backend text, shown in a Details disclosure inside the toast. */
-  readonly detail?: string;
-  readonly action?: NoticeAction;
-  /** Shows an Undo button when a handler is registered for its kind. */
-  readonly undo?: UndoAction;
-  /** A notice with the same key replaces the visible toast instead of stacking. */
-  readonly key?: string;
-}
-
-/** A notice in the queue: its id, and how many times the same notice has been shown (×N). */
-export interface Toast extends Notice {
-  readonly id: number;
-  readonly count: number;
-}
 
 /** Which pane shows below the narrow breakpoint: the section's list or the picked item. */
 export type NarrowPane = "list" | "detail";

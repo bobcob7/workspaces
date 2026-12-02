@@ -1,7 +1,7 @@
 import { lastNotice } from "../ui/uiSlice";
 import { describe, expect, it, vi } from "vitest";
 import { cachedRepo, fakeApi, testStore } from "../../test/fixtures";
-import { undoHandler } from "../../ui/undo";
+import { undoHandler } from "../undoHandlers";
 import {
   addRepo,
   fetchAllRepos,

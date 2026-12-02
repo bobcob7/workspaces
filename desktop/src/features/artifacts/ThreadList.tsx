@@ -4,10 +4,9 @@ import { api, toAppError, type Actor, type Thread } from "../../api";
 import { useAppDispatch } from "../../store";
 import { Card } from "../../ui/Card";
 import { Disclosure } from "../../ui/Disclosure";
-import type { UndoAction } from "../../ui/undo";
+import type { UndoAction } from "../../notice";
 import { noticeShown } from "../ui/uiSlice";
 import { LinkedText } from "./LinkedText";
-import "./undo";
 import styles from "./ThreadList.module.css";
 
 export const actorName = (actor: Actor): string => (actor.kind === "person" ? "you" : (actor.workspace ?? actor.name ?? ""));
