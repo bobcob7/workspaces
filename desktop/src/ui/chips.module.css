@@ -1,0 +1,209 @@
+/* Ported from docs/design/ui-ux/mockups/kit.css (.tag, .chip, .count, .dot). Tokens only. */
+
+/* Tag: 20px high. No token covers 20px (control-height-sm is 28px), so the height is a literal. */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 20px;
+  padding: 0 var(--space-1-5);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-hover);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  white-space: nowrap;
+}
+
+/* Icons inside a Tag are 12px: no icon-size token is that small. */
+.tagIcon {
+  display: inline-flex;
+  width: 12px;
+  height: 12px;
+}
+
+.neutral {
+  background: var(--color-surface-hover);
+  color: var(--color-text-muted);
+}
+
+.accent {
+  background: var(--color-accent-subtle);
+  color: var(--color-accent);
+}
+
+.success {
+  background: var(--color-success-subtle);
+  color: var(--color-success);
+}
+
+.warning {
+  background: var(--color-warning-subtle);
+  color: var(--color-warning);
+}
+
+.danger {
+  background: var(--color-danger-subtle);
+  color: var(--color-danger);
+}
+
+.info {
+  background: var(--color-info-subtle);
+  color: var(--color-info);
+}
+
+/* ChipButton: 24px high. No token covers 24px on desktop (control-height-sm is 28px). */
+.chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 24px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-full);
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--duration-fast);
+}
+
+.chip:hover {
+  background: var(--color-surface-hover);
+}
+
+.chip:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.chip:disabled {
+  color: var(--color-text-disabled);
+  cursor: default;
+}
+
+.chip[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-subtle);
+  color: var(--color-accent);
+}
+
+.removable {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0-5);
+}
+
+/* Phone and touch: the hit area reaches --hit-target-min without changing the drawn chip. */
+@media (max-width: 720px), (pointer: coarse) {
+  .chip::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: var(--hit-target-min);
+    transform: translateY(-50%);
+  }
+}
+
+/* CountBadge: 16px pill. No token covers 16px, so the size is a literal. */
+.count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-full);
+  font-size: var(--font-size-2xs);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-2xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.countAttention {
+  background: var(--status-needs-input);
+  color: var(--color-bg);
+}
+
+.countNeutral {
+  background: var(--color-surface-hover);
+  color: var(--color-text-muted);
+}
+
+.countAccent {
+  background: var(--color-accent-solid);
+  color: var(--color-text-on-accent);
+}
+
+/* StatusDot: 8px circle. No token covers 8px, so the size is a literal. */
+.root {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+
+.dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--status-unknown);
+}
+
+.root[data-status="working"] .dot { background: var(--status-working); }
+.root[data-status="needs-input"] .dot { background: var(--status-needs-input); }
+.root[data-status="idle"] .dot { background: var(--status-idle); }
+.root[data-status="done"] .dot { background: var(--status-done); }
+.root[data-status="starting"] .dot { background: var(--status-starting); }
+.root[data-status="stopped"] .dot { background: var(--status-stopped); }
+.root[data-status="running"] .dot { background: var(--status-running); }
+.root[data-status="pending"] .dot { background: var(--status-pending); }
+.root[data-status="unknown"] .dot { background: var(--status-unknown); }
+.root[data-status="online"] .dot { background: var(--color-success); }
+
+/* Shape carries state too: offline is a hollow ring, stale a dashed ring. */
+.root[data-status="offline"] .dot {
+  border: 1.5px solid var(--status-stopped);
+  background: none;
+}
+
+.root[data-status="stale"] .dot {
+  border: 1.5px dashed var(--status-idle);
+  background: none;
+}
+
+.root[data-status="working"] .dot,
+.root[data-status="starting"] .dot {
+  animation: statusPulse 1.4s ease-in-out infinite;
+}
+
+.label {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-md);
+}
+
+@keyframes statusPulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root[data-status="working"] .dot,
+  .root[data-status="starting"] .dot {
+    animation: none;
+  }
+}
