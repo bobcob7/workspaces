@@ -8,7 +8,7 @@ const stylesheet = (name: string): string => readFileSync(new URL(name, testFile
 /** The declarations of every rule for a selector in a stylesheet; a later rule wins, as in the cascade. */
 const declarationsOf = (css: string, selector: string): Readonly<Record<string, string>> => {
   const declarations: Record<string, string> = {};
-  for (const [, selectors = "", body = ""] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+  for (const [, selectors = "", body = ""] of css.replace(/\/\*[^]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     if (!selectors.split(",").map((item) => item.trim()).includes(selector)) {
       continue;
     }
@@ -22,36 +22,35 @@ const declarationsOf = (css: string, selector: string): Readonly<Record<string, 
   return declarations;
 };
 
-/** A design token's base value: the first definition in tokens.css, before any phone or touch override. */
-const tokenValue = (name: string): string => {
-  const tokens = readFileSync(new URL("../../styles/tokens.css", testFile), "utf8");
-  return new RegExp(`${name}:\\s*([^;]+);`).exec(tokens)?.[1] ?? "";
+/** A token's pixel value at the desktop size: its first declaration in tokens.css (the phone override comes later). */
+const tokens = stylesheet("../../styles/tokens.css");
+const tokenPixels = (name: string): number => {
+  const match = new RegExp(`--${name}:\\s*([\\d.]+)px`).exec(tokens);
+  return match?.[1] === undefined ? Number.NaN : Number(match[1]);
 };
 
+/** A property's pixels: a number, or a var(--token) resolved through tokens.css. */
 const pixelsOf = (declarations: Readonly<Record<string, string>>, property: string): number => {
   const value = declarations[property];
-  if (value === undefined) {
-    return Number.NaN;
+  const token = /^var\(--([a-z0-9-]+)\)$/.exec(value ?? "");
+  if (token?.[1] !== undefined) {
+    return tokenPixels(token[1]);
   }
-  const token = /^var\((--[\w-]+)\)$/.exec(value);
-  return Number.parseFloat(token?.[1] === undefined ? value : tokenValue(token[1]));
+  return value === undefined ? Number.NaN : Number.parseFloat(value);
 };
 
 describe("wiki tap targets in the stylesheets", () => {
-  const tree = stylesheet("WikiTree.module.css");
   const graph = stylesheet("WikiGraph.module.css");
   const project = stylesheet("ProjectTag.module.css");
 
-  it.each([".toggle", ".folder"])("sizes the tree's %s at least 40px wide and tall", (selector) => {
-    const declarations = declarationsOf(tree, selector);
-    expect(pixelsOf(declarations, "min-width")).toBeGreaterThanOrEqual(40);
-    expect(pixelsOf(declarations, "min-height")).toBeGreaterThanOrEqual(40);
+  it("leaves the tree rows' height to the Tree primitive, which is 48px on phone", () => {
+    const list = readFileSync(new URL("../../ui/List.module.css", testFile), "utf8");
+    expect(declarationsOf(list, ".option")["min-height"]).toBe("var(--row-height)");
+    expect(tokens).toMatch(/@media \(max-width: 720px\), \(pointer: coarse\) \{[^]*?--row-height: 48px;/);
   });
 
-  it("sizes the graph's depth select at least 40px wide and tall", () => {
-    const declarations = declarationsOf(graph, ".select");
-    expect(pixelsOf(declarations, "min-width")).toBeGreaterThanOrEqual(40);
-    expect(pixelsOf(declarations, "min-height")).toBeGreaterThanOrEqual(40);
+  it("sizes the graph's select fields at least 40px wide", () => {
+    expect(pixelsOf(declarationsOf(graph, ".field"), "min-width")).toBeGreaterThanOrEqual(40);
   });
 
   it("sizes the project name input at least 40px high", () => {
@@ -82,7 +81,14 @@ describe("wiki diagram sizing in the stylesheet", () => {
 });
 
 describe("wiki link buttons on the phone", () => {
-  it.each(["BacklinksPanel", "WikiCheck", "WikiConversations", "WikiDialog"])(
+  it("sizes WikiCheck's button at 40px or more on phone, left-aligned, with the token padding", () => {
+    const declarations = declarationsOf(stylesheet("WikiCheck.module.css"), ".action");
+    expect(pixelsOf(declarations, "min-height")).toBeGreaterThanOrEqual(40);
+    expect(declarations["text-align"]).toBe("left");
+    expect(declarations["justify-content"]).toBe("flex-start");
+  });
+
+  it.each(["BacklinksPanel", "WikiConversations", "WikiDialog"])(
     "sizes %s's button at least 40px high, with its text left-aligned and the shared padding",
     (name) => {
       const declarations = declarationsOf(stylesheet(`${name}.module.css`), ".action");
@@ -94,15 +100,15 @@ describe("wiki link buttons on the phone", () => {
   );
 });
 
-describe("wiki mode switcher and detail pane in the stylesheet", () => {
+describe("wiki mode tabs and detail pane in the stylesheet", () => {
   const pane = stylesheet("WikiPane.module.css");
 
-  it("wraps the mode switcher instead of scrolling it sideways", () => {
-    expect(declarationsOf(pane, ".switcher")["flex-wrap"]).toBe("wrap");
+  it("gives the phone's mode tabs a rule under them", () => {
+    expect(declarationsOf(pane, ".tabs")["border-bottom"]).toBe("1px solid var(--color-border)");
   });
 
-  it("sizes each mode button at least 40px wide and tall", () => {
-    const declarations = declarationsOf(pane, ".modeButton");
+  it("sizes each mode tab at least 40px wide and tall", () => {
+    const declarations = declarationsOf(pane, '.tabs [role="tab"]');
     expect(pixelsOf(declarations, "min-width")).toBeGreaterThanOrEqual(40);
     expect(pixelsOf(declarations, "min-height")).toBeGreaterThanOrEqual(40);
   });

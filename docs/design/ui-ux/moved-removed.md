@@ -118,16 +118,26 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Artifact comments margin on compact/phone | Beside the content (squeezed) | Below the content behind a "Comments (n)" button | layout.md › Breakpoints (Compact) | T28 | done |
 | New comment on a selection | Custom `role=dialog` | Popover (desktop), bottom sheet (phone) | A21y | T28 | done |
 | Image Fit / 100% | Two buttons | SegmentedControl | A66 | T28 | done |
-| Wiki top bar `Graph`, `Check` | Visible buttons | Top bar `⋯` | navigation.md › Action priority (Wiki top bar) | T29 | planned |
-| Wiki phone mode switcher | Custom switcher | MUI `Tabs` | A15 | T29 | planned |
-| Wiki search syntax help | Popover | Popover (desktop), bottom sheet (phone) | disclosure.md › Rules 8 | T29 | planned |
+| Wiki top bar `Graph`, `Check` | Visible buttons | Top bar `⋯` | navigation.md › Action priority (Wiki top bar) | T29 | done |
+| Wiki phone mode switcher | Custom switcher | MUI `Tabs` (phone only, `fullWidth`) | A15 | T29 | done |
+| Wiki search syntax help | Popover | Popover (desktop), bottom sheet (phone) | disclosure.md › Rules 8 | T29 | done |
+| Wiki scope glyphs `◆ ▣ ⌂ ◎` (WikiList) | Text glyphs before each scope name | Kit icons (`RepoIcon` and the others) with the kind word | A91 | T29 | done |
+| Wiki scope status text (`stale`, `unreachable`) | Plain text after the name | `Tag` (warning and danger tones) | A91 | T29 | done |
+| Wiki workspace picker | Native `<select>` | MUI `TextField select` labelled "Workspace" | FormField rule | T29 | done |
+| Wiki search input | Plain text field | MUI `TextField type="search"`, not `SearchField` (its debounce drops keys typed fast before a submit) | FormField rule | T29 | done |
+| Wiki search "Searching..." and graph/check/tree/page "Loading..." texts | Text | `Spinner` or `ListSkeleton` | A45 | T29 | done |
+| Wiki tree `▸ ▾` toggle buttons | Separate toggle buttons | Tree chevron (`Tree` primitive); folders open and close on ← → and the chevron | components.md › List and Tree | T29 | done |
+| Wiki graph depth native `<select>` | Native select | MUI `TextField select` labelled "Depth" | FormField rule | T29 | done |
+| Wiki graph `Graph of` (whole wiki or page) | Not present as a control | MUI select; choosing "Whole wiki" clears the root | wiki.html#wiki-graph (added) | T29 | done |
+| Wiki graph node shape by scope | Colour only | Circle, square, triangle, diamond; missing dashed | A91 | T29 | done |
+| Wiki graph page list | Not present | Text list of pages with scope and link count (added) | A97 | T29 | done |
+| Wiki check results | Two plain lists | `DataTable` per result | components.md › DataTable | T29 | done |
 | Wiki page `Move…`, `Delete…` | Visible buttons | Pane header `⋯` | navigation.md | T30 | done |
 | Move wiki page | Dialog | Inline panel under the page header | A22a | T30 | done |
 | Delete wiki page | Dialog | ConfirmDialog with a busy state | A21z | T30 | done |
 | Wiki project | Dialog | Inline editor on the project chip | A22c | T30 | done |
 | Discard unsaved wiki edits | `window.confirm` | ConfirmDialog "Discard changes?" on Cancel, and on a section, mode, scope or page change (the store guard holds it) | A22d, A26 | T30 | done |
-| Wiki project name suggestions | Autocomplete in the dialog | "Use {name}" choices in the inline editor | A22c | T30 | done |
-| Wiki editor preview (phone) | Side by side / toggle | Tabs Edit / Preview | layout.md | T30 | done
+| Wiki editor preview (phone) | Side by side / toggle | Tabs Edit / Preview | layout.md | T30 | done |
 | Stats cost explanation | `title` "Estimated at API rates" | Status bar cost reads "$17.70 (est.)"; the note "Estimated at API rates." is visible under the Usage card | A81 | T31 | done |
 | Language and share percentages | Tooltips (`title` on the share bar) | The percentage is visible text beside the share bar | A81 | T31 | done |
 | Wiki project name suggestions | Autocomplete in the dialog | "Use {name}" choices in the inline editor | A22c | T30 | done |

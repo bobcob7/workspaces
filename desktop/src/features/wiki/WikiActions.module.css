@@ -4,6 +4,6 @@
 
 @media (max-width: 720px) {
   .action {
-    min-height: 40px;
+    min-height: var(--control-height-lg);
   }
 }

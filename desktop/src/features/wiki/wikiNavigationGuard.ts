@@ -1,7 +1,7 @@
 import type { Middleware, UnknownAction } from "@reduxjs/toolkit";
 import type { RootState } from "../../store";
 import { sectionChosen } from "../ui/uiSlice";
-import { navigationHeld, pageSelected, wikiModeChosen, wikiPageGraphChosen, wikiScopeChosen } from "./wikiSlice";
+import { navigationHeld, pageSelected, wikiGraphRootChosen, wikiModeChosen, wikiPageGraphChosen, wikiScopeChosen } from "./wikiSlice";
 
 /** Whether an action would take the writer away from the page or mode the open editor shows. Choosing what is already shown does not. */
 const leavesEditor = (state: RootState, action: UnknownAction): boolean => {
@@ -13,6 +13,10 @@ const leavesEditor = (state: RootState, action: UnknownAction): boolean => {
   }
   if (wikiPageGraphChosen.match(action)) {
     return true;
+  }
+  if (wikiGraphRootChosen.match(action)) {
+    // The reducer always shows the graph, so it leaves any other mode.
+    return state.wiki.mode !== "graph";
   }
   if (wikiScopeChosen.match(action)) {
     // The reducer always clears the open page and returns to read, even for the scope already shown.

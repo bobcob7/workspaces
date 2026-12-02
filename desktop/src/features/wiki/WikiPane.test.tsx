@@ -1,10 +1,25 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WikiPage } from "../../api";
 import { fakeApi, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
+import { PHONE_QUERY } from "../../styles/breakpoints";
 import { WikiPane } from "./WikiPane";
 import { pageSelected, wikiModeChosen } from "./wikiSlice";
+
+/** Makes matchMedia answer the phone query as `phone` (jsdom has no matchMedia; restored after each test). */
+const stubPhone = (phone: boolean): void => {
+  window.matchMedia = ((query: string) => ({
+    matches: phone && query === PHONE_QUERY,
+    media: query,
+    onchange: null,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia;
+};
 
 const page: WikiPage = {
   id: "wp-3f9a0c1d2e4b",
@@ -46,13 +61,25 @@ describe("WikiPane", () => {
     await waitFor(() => expect(api.wikiShow).toHaveBeenCalledWith(page.id, null));
   });
 
+  it("shows the page's warnings as banners", async () => {
+    const api = fakeApi({
+      wikiShow: vi.fn(async () => ({ page, links: { outgoing: 0, broken: 0, backlinks: 0 }, conversations: [], warnings: [] })),
+      wikiLinks: vi.fn(async () => ({ page: { ...page }, outgoing: [], backlinks: [], warnings: ["Backlinks may be stale."] })),
+    });
+    const store = testStore({ api });
+    renderWithStore(<WikiPane />, store);
+    store.dispatch(pageSelected(page.id));
+    expect(await screen.findByText("Backlinks may be stale.")).toBeInTheDocument();
+  });
+
   it("says why a page did not open", async () => {
     const failure = { code: "wiki_unreachable", message: "global is offline" };
     const api = fakeApi({ wikiShow: vi.fn(async () => Promise.reject(failure)), wikiLinks: vi.fn(async () => Promise.reject(failure)) });
     const store = testStore({ api });
     renderWithStore(<WikiPane />, store);
     store.dispatch(pageSelected("wp-9"));
-    expect(await screen.findByRole("alert")).toHaveTextContent("global is offline");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't load the page");
+    expect(screen.getByText("global is offline")).toBeInTheDocument();
   });
 
   it("edits the shown page in edit mode", async () => {
@@ -108,31 +135,53 @@ describe("WikiPane", () => {
   });
 });
 
-describe("WikiPane mode switcher", () => {
+describe("WikiPane mode tabs", () => {
   const views = ["New page", "Search", "Graph", "Check"];
+  let restore: typeof window.matchMedia | undefined;
 
-  it("lists the four mode views above an open mode view", async () => {
+  beforeEach(() => {
+    restore = window.matchMedia;
+  });
+
+  afterEach(() => {
+    window.matchMedia = restore as typeof window.matchMedia;
+  });
+
+  it("offers the four mode views as tabs on phone, above an open mode view", async () => {
+    stubPhone(true);
     const store = testStore({ api: shownApi() });
     renderWithStore(<WikiPane />, store);
     store.dispatch(wikiModeChosen("graph"));
-    const switcher = await screen.findByRole("navigation", { name: "Wiki views" });
-    expect(within(switcher).getAllByRole("button").map((button) => button.textContent)).toEqual(views);
+    const tabs = await screen.findByRole("tablist", { name: "Wiki views" });
+    expect(within(tabs).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(views);
+    expect(within(tabs).getByRole("tab", { name: "Graph" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("switches to another mode view without going Back", async () => {
+    stubPhone(true);
     const store = testStore({ api: shownApi() });
     renderWithStore(<WikiPane />, store);
     store.dispatch(wikiModeChosen("graph"));
-    const switcher = await screen.findByRole("navigation", { name: "Wiki views" });
-    fireEvent.click(within(switcher).getByRole("button", { name: "Check" }));
+    const tabs = await screen.findByRole("tablist", { name: "Wiki views" });
+    fireEvent.click(within(tabs).getByRole("tab", { name: "Check" }));
     expect(store.getState().wiki.mode).toBe("check");
   });
 
-  it("shows no mode switcher on a page", async () => {
+  it("shows no mode tabs on a page", async () => {
+    stubPhone(true);
     const store = testStore({ api: shownApi() });
     renderWithStore(<WikiPane />, store);
     store.dispatch(pageSelected(page.id));
     await screen.findByRole("heading", { name: "Deploy runbook" });
-    expect(screen.queryByRole("navigation", { name: "Wiki views" })).toBeNull();
+    expect(screen.queryByRole("tablist", { name: "Wiki views" })).toBeNull();
+  });
+
+  it("leaves the top bar to offer the views on desktop", async () => {
+    stubPhone(false);
+    const store = testStore();
+    renderWithStore(<WikiPane />, store);
+    act(() => store.dispatch(wikiModeChosen("graph")));
+    expect(await screen.findByRole("region", { name: "Graph" })).toBeInTheDocument();
+    expect(screen.queryByRole("tablist", { name: "Wiki views" })).toBeNull();
   });
 });

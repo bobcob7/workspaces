@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { testStore } from "../../test/fixtures";
 import { sectionChosen } from "../ui/uiSlice";
-import { editorClosed, navigationDiscarded, navigationDismissed, pageSelected, wikiEditorDirtyChanged, wikiModeChosen, wikiScopeChosen } from "./wikiSlice";
+import { editorClosed, navigationDiscarded, navigationDismissed, pageSelected, wikiEditorDirtyChanged, wikiGraphRootChosen, wikiModeChosen, wikiScopeChosen } from "./wikiSlice";
 
 describe("wiki navigation guard", () => {
   it("lets a section change through while the editor is clean", () => {
@@ -52,6 +52,22 @@ describe("wiki navigation guard", () => {
     store.dispatch(wikiScopeChosen("local"));
     expect(store.getState().wiki.mode).toBe("edit");
     expect(store.getState().wiki.heldNavigation).toEqual(wikiScopeChosen("local"));
+  });
+
+  it("holds a graph root choice while the editor shows another mode, and lets it through in the graph", () => {
+    const store = testStore();
+    store.dispatch(wikiModeChosen("edit"));
+    store.dispatch(wikiEditorDirtyChanged(true));
+    store.dispatch(wikiGraphRootChosen("p1"));
+    expect(store.getState().wiki.mode).toBe("edit");
+    expect(store.getState().wiki.heldNavigation).toEqual(wikiGraphRootChosen("p1"));
+    store.dispatch(navigationDiscarded());
+    store.dispatch(wikiGraphRootChosen("p1"));
+    expect(store.getState().wiki.mode).toBe("graph");
+    store.dispatch(wikiEditorDirtyChanged(true));
+    store.dispatch(wikiGraphRootChosen(null));
+    expect(store.getState().wiki.heldNavigation).toBeNull();
+    expect(store.getState().wiki.graphRoot).toBeNull();
   });
 
   it("holds a page pick of another page while dirty", () => {

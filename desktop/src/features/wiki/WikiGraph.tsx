@@ -1,9 +1,12 @@
-import { Button } from "@mui/material";
+import { Button, MenuItem, TextField } from "@mui/material";
 import { useEffect, useMemo, useState, type JSX, type KeyboardEvent } from "react";
 import type { WikiGraphNode, WikiGraphResult, WikiScopeKind } from "../../api";
+import { ErrorState } from "../../ui/ErrorState";
+import { Spinner } from "../../ui/Spinner";
+import { Tag } from "../../ui/Tag";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { layout, type Point } from "./graphLayout";
-import { loadGraph, wikiLinkOpened } from "./wikiSlice";
+import { loadGraph, wikiGraphRootChosen, wikiLinkOpened } from "./wikiSlice";
 import styles from "./WikiGraph.module.css";
 
 const VIEW_WIDTH = 800;
@@ -20,6 +23,15 @@ const ZOOM_FACTOR = 1.25;
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 4;
 const DEPTHS: readonly number[] = [1, 2, 3];
+/** The "Graph of" option for the whole wiki. */
+const WHOLE_WIKI = "whole-wiki";
+
+const kindLabels: Readonly<Record<WikiScopeKind, string>> = {
+  repo: "Repo",
+  project: "Project",
+  local: "Local",
+  global: "Global",
+};
 
 const kindClass: Readonly<Record<WikiScopeKind, string>> = {
   repo: styles.repo ?? "",
@@ -39,6 +51,23 @@ const scopeKindOf = (scope: string): WikiScopeKind => {
     return "global";
   }
   return "local";
+};
+
+/**
+ * A node's shape for its scope: circle for repo, square for project, triangle for local, diamond for global.
+ * Shape carries the kind as well as colour (A91).
+ */
+const shapeFor = (kind: WikiScopeKind, x: number, y: number, radius: number, className: string | undefined): JSX.Element => {
+  switch (kind) {
+    case "repo":
+      return <circle cx={x} cy={y} r={radius} className={className} />;
+    case "project":
+      return <rect x={x - radius} y={y - radius} width={2 * radius} height={2 * radius} className={className} />;
+    case "local":
+      return <polygon points={`${x},${y - radius} ${x + radius},${y + radius} ${x - radius},${y + radius}`} className={className} />;
+    case "global":
+      return <polygon points={`${x},${y - radius} ${x + radius},${y} ${x},${y + radius} ${x - radius},${y}`} className={className} />;
+  }
 };
 
 interface PlacedNode {
@@ -79,7 +108,24 @@ const placeGraph = (result: WikiGraphResult | null): PlacedGraph => {
   };
 };
 
-/** The page graph (around one page, depth 1-3) or the whole-wiki graph, drawn as SVG. */
+const Legend = (): JSX.Element => (
+  <div className={styles.legend} aria-label="Legend">
+    {(Object.keys(kindLabels) as WikiScopeKind[]).map((kind) => (
+      <Tag
+        key={kind}
+        icon={
+          <svg width="12" height="12" viewBox="0 0 12 12" focusable="false">
+            {shapeFor(kind, 6, 6, 5, styles.legendShape)}
+          </svg>
+        }
+      >
+        {kindLabels[kind]}
+      </Tag>
+    ))}
+  </div>
+);
+
+/** The page graph (around one page, depth 1-3) or the whole-wiki graph, drawn as SVG and listed as text. */
 export const WikiGraph = (): JSX.Element => {
   const dispatch = useAppDispatch();
   const root = useAppSelector((s) => s.wiki.graphRoot);
@@ -93,50 +139,90 @@ export const WikiGraph = (): JSX.Element => {
   }, [dispatch, root, requestedDepth]);
   const current = view !== null && view.root === root && view.depth === requestedDepth ? view.result : null;
   const placed = useMemo(() => placeGraph(current), [current]);
+  const linkCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const edge of current?.edges ?? []) {
+      counts.set(edge.from, (counts.get(edge.from) ?? 0) + 1);
+      counts.set(edge.to, (counts.get(edge.to) ?? 0) + 1);
+    }
+    return counts;
+  }, [current]);
   if (current === null) {
-    return error === null ? <div className={styles.empty}>Loading...</div> : <div className={styles.empty} role="alert">{error.message}</div>;
+    return error === null ? (
+      <div className={styles.loading}>
+        <Spinner label="Loading graph" />
+      </div>
+    ) : (
+      <div className={styles.empty}>
+        <ErrorState title="Couldn't load the graph" detail={error.message} onRetry={() => void dispatch(loadGraph({ root, depth: requestedDepth }))} />
+      </div>
+    );
   }
   const openNode = (node: WikiGraphNode): void => {
     if (!node.missing) {
       dispatch(wikiLinkOpened({ id: node.id }));
     }
   };
+  const rootTitle = current.nodes.find((node) => node.id === root)?.title ?? root ?? "";
+  const linkWord = (count: number): string => (count === 1 ? "link" : "links");
   return (
     <section className={styles.root} aria-label="Graph">
       <h2 className={styles.heading}>{root === null ? "Whole-wiki graph" : "Page graph"}</h2>
       <div className={styles.controls}>
+        <TextField
+          select
+          size="small"
+          label="Graph of"
+          value={root ?? WHOLE_WIKI}
+          onChange={(event) => dispatch(wikiGraphRootChosen(event.target.value === WHOLE_WIKI ? null : event.target.value))}
+          className={styles.field}
+        >
+          <MenuItem value={WHOLE_WIKI}>Whole wiki</MenuItem>
+          {root !== null && <MenuItem value={root}>{rootTitle}</MenuItem>}
+        </TextField>
         {root !== null && (
-          <label className={styles.depth}>
-            <span>Depth</span>
-            <select aria-label="Depth" className={styles.select} value={depth} onChange={(event) => setDepth(Number(event.target.value))}>
-              {DEPTHS.map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </select>
-          </label>
+          <TextField
+            select
+            size="small"
+            label="Depth"
+            value={depth}
+            onChange={(event) => setDepth(Number(event.target.value))}
+            className={styles.field}
+          >
+            {DEPTHS.map((option) => (
+              <MenuItem key={option} value={option}>
+                {option}
+              </MenuItem>
+            ))}
+          </TextField>
         )}
-        <Button size="small" className={styles.action} onClick={() => setZoom((value) => Math.min(MAX_ZOOM, value * ZOOM_FACTOR))}>
+        <Button variant="outlined" size="small" className={styles.action} onClick={() => setZoom((value) => Math.min(MAX_ZOOM, value * ZOOM_FACTOR))}>
           Zoom in
         </Button>
-        <Button size="small" className={styles.action} onClick={() => setZoom((value) => Math.max(MIN_ZOOM, value / ZOOM_FACTOR))}>
+        <Button variant="outlined" size="small" className={styles.action} onClick={() => setZoom((value) => Math.max(MIN_ZOOM, value / ZOOM_FACTOR))}>
           Zoom out
         </Button>
-        <Button size="small" className={styles.action} onClick={() => setZoom(1)}>
+        <Button variant="outlined" size="small" className={styles.action} onClick={() => setZoom(1)}>
           Reset zoom
         </Button>
       </div>
+      <Legend />
       {current.truncated && <p className={styles.note}>{`Showing the ${current.nodes.length} most linked pages`}</p>}
       {placed.nodes.length === 0 && <p className={styles.empty}>No pages to graph.</p>}
       <div className={styles.viewport}>
-        <svg className={styles.svg} viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`} width={VIEW_WIDTH * zoom} height={VIEW_HEIGHT * zoom}>
+        <svg
+          className={styles.svg}
+          viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}
+          width={VIEW_WIDTH * zoom}
+          height={VIEW_HEIGHT * zoom}
+        >
           {placed.edges.map((edge) => (
             <line key={edge.key} x1={edge.from.x} y1={edge.from.y} x2={edge.to.x} y2={edge.to.y} className={styles.edge} />
           ))}
           {placed.nodes.map(({ node, point }) => {
             const kind = scopeKindOf(node.scope);
             const labelOnLeft = point.x > VIEW_WIDTH / 2;
+            const shapeClass = node.missing ? styles.missing : styles.dot;
             return (
               <g
                 key={node.id}
@@ -154,7 +240,7 @@ export const WikiGraph = (): JSX.Element => {
                 }}
               >
                 <circle cx={point.x} cy={point.y} r={HIT_RADIUS} className={styles.hit} />
-                <circle cx={point.x} cy={point.y} r={NODE_RADIUS} className={node.missing ? styles.missing : styles.dot} />
+                {shapeFor(kind, point.x, point.y, NODE_RADIUS, shapeClass)}
                 <text
                   x={labelOnLeft ? point.x - NODE_RADIUS - LABEL_GAP : point.x + NODE_RADIUS + LABEL_GAP}
                   y={point.y + 4}
@@ -168,6 +254,25 @@ export const WikiGraph = (): JSX.Element => {
           })}
         </svg>
       </div>
+      <h2 className={styles.heading}>Pages in this graph</h2>
+      <ul className={styles.list} aria-label="Graph pages">
+        {placed.nodes.map(({ node }) => {
+          const count = linkCounts.get(node.id) ?? 0;
+          const meta = `${node.scope} · ${count} ${linkWord(count)}`;
+          return (
+            <li key={node.id} className={styles.item}>
+              {node.missing ? (
+                <span className={styles.name}>{node.title} (missing)</span>
+              ) : (
+                <Button variant="text" size="small" className={styles.action} onClick={() => openNode(node)}>
+                  {node.title}
+                </Button>
+              )}
+              <span className={styles.meta}>{meta}</span>
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 };
