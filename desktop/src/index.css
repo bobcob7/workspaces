@@ -1,38 +1,10 @@
-:root {
-  color-scheme: dark;
-  --bg: #0f1115;
-  --panel: #161920;
-  --panel-raised: #1d212a;
-  --border: #2a2f3a;
-  --text: #e3e6ec;
-  --text-muted: #8d94a3;
-  --accent: #58a6ff;
-  --selected: #233047;
-  --danger: #f85149;
-  --status-working: #58a6ff;
-  --status-needs-input: #f0a43a;
-  --status-idle: #d8b04c;
-  --status-done: #56c478;
-  --status-starting: #7aa2d6;
-  --status-stopped: #6e7681;
-  --status-running: #a371f7;
-  --status-pending: #8b949e;
-  --status-unknown: #8b949e;
-  --font-mono: "SF Mono", Menlo, Monaco, "Cascadia Mono", monospace;
-}
-
-html,
-body,
-#root {
-  height: 100%;
-  margin: 0;
-}
-
+:root { color-scheme: dark; }
+html, body, #root { height: 100%; margin: 0; }
 body {
-  background: var(--bg);
-  color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  font-size: 14px;
-  -webkit-font-smoothing: antialiased;
-  overflow: hidden;
+  background: var(--color-bg); color: var(--color-text);
+  font-family: var(--font-sans); font-size: var(--font-size-base); line-height: var(--line-height-base);
+  -webkit-font-smoothing: antialiased; overflow: hidden;
 }
+:focus-visible { outline: var(--focus-ring-width) solid var(--color-focus-ring); outline-offset: var(--focus-ring-offset); }
+mark { background: var(--color-highlight); color: var(--color-text); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
