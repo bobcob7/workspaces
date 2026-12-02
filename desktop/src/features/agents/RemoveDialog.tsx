@@ -1,15 +1,7 @@
-import {
-  Button,
-  Checkbox,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogContentText,
-  DialogTitle,
-  FormControlLabel,
-} from "@mui/material";
+import { Checkbox, FormControlLabel } from "@mui/material";
 import { useState, type JSX } from "react";
 import type { Entry } from "../../api";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { repoLabel } from "../../format";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { removeEntry } from "./agentsSlice";
@@ -22,6 +14,13 @@ const removeWarning = (entry: Entry): string =>
     : `This stops the agent and deletes ${entry.path}, including uncommitted changes, unpushed commits, and stashes.`;
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** The message of a rejected thunk's value, which is an app error rather than an Error. */
+export const asError = (caught: unknown, fallback: string): Error => {
+  if (caught instanceof Error) return caught;
+  const message = typeof caught === "object" && caught !== null && "message" in caught ? caught.message : undefined;
+  return new Error(typeof message === "string" && message !== "" ? message : fallback);
+};
 
 const describe = (entry: Entry): string => {
   const repos = entry.repos.map((r) => repoLabel(r.id, r.ref)).join(", ");
@@ -38,6 +37,7 @@ export interface RemoveDialogProps {
 /**
  * Confirms removing an entry. A workspace that started others lists them,
  * since ws rm removes them first, and offers to keep them (ADR 0044).
+ * The dialog stays open while the removal runs and shows a failure inline.
  */
 export const RemoveDialog = ({ entry, open, onClose }: RemoveDialogProps): JSX.Element => {
   const dispatch = useAppDispatch();
@@ -50,54 +50,53 @@ export const RemoveDialog = ({ entry, open, onClose }: RemoveDialogProps): JSX.E
   ].sort();
   const title =
     descendants.length === 0
-      ? `Remove ${entry.name}?`
-      : `Remove ${entry.name} and ${plural(descendants.length, "workspace")} it started?`;
+      ? `Remove agent ${entry.name}?`
+      : `Remove ${entry.name} and ${plural(descendants.length, "agent")} it started?`;
   return (
-    <Dialog open={open} onClose={onClose}>
-      <DialogTitle>{title}</DialogTitle>
-      <DialogContent>
-        {descendants.length === 0 ? (
-          <DialogContentText>{removeWarning(entry)}</DialogContentText>
-        ) : (
-          <>
-            <DialogContentText>
-              Their agents are stopped and deleted, and their workspaces removed with anything not pushed:
-            </DialogContentText>
-            <ul className={styles.tree} aria-label="Removed with it">
-              <li>
-                <b>{entry.name}</b> <span className={styles.muted}>{describe(entry)}</span>
+    <ConfirmDialog
+      open={open}
+      title={title}
+      tone="danger"
+      confirmLabel={descendants.length === 0 ? "Remove" : `Remove ${plural(removing, "agent")}`}
+      onClose={onClose}
+      onConfirm={async () => {
+        try {
+          await dispatch(removeEntry({ ...entry, keepChildren })).unwrap();
+        } catch (caught) {
+          throw asError(caught, "Couldn't remove the agent.");
+        }
+      }}
+      extra={
+        descendants.length === 0 ? undefined : (
+          <FormControlLabel
+            control={<Checkbox checked={keepChildren} onChange={(e) => setKeepChildren(e.target.checked)} />}
+            label="Keep the agents it started on this environment; they become top-level"
+          />
+        )
+      }
+    >
+      {descendants.length === 0 ? (
+        <p>{removeWarning(entry)}</p>
+      ) : (
+        <>
+          <p>Their agents are stopped and deleted, and their workspaces removed with anything not pushed:</p>
+          <ul className={styles.tree} aria-label="Removed with it">
+            <li>
+              <b>{entry.name}</b> <span className={styles.muted}>{describe(entry)}</span>
+            </li>
+            {descendants.map(({ entry: d, depth }) => (
+              <li key={d.key} style={{ paddingLeft: `${depth * 14}px` }} className={keepChildren && !swept.has(d.key) ? styles.kept : undefined}>
+                ↳ <b>{d.name}</b> <span className={styles.muted}>{describe(d)}</span>
               </li>
-              {descendants.map(({ entry: d, depth }) => (
-                <li key={d.key} style={{ paddingLeft: `${depth * 14}px` }} className={keepChildren && !swept.has(d.key) ? styles.kept : undefined}>
-                  ↳ <b>{d.name}</b> <span className={styles.muted}>{describe(d)}</span>
-                </li>
-              ))}
-            </ul>
-            <FormControlLabel
-              control={<Checkbox checked={keepChildren} onChange={(e) => setKeepChildren(e.target.checked)} />}
-              label="Keep the workspaces it started on this environment; they become top-level"
-            />
-            {otherEnvironments.length > 0 && (
-              <DialogContentText>
-                {`Workspaces on other environments (${otherEnvironments.join(", ")}) are removed by the controller about a minute after this one, once their environment is online, even if you keep the others.`}
-              </DialogContentText>
-            )}
-          </>
-        )}
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose}>Cancel</Button>
-        <Button
-          color="error"
-          variant="contained"
-          onClick={() => {
-            onClose();
-            void dispatch(removeEntry({ ...entry, keepChildren }));
-          }}
-        >
-          {descendants.length === 0 ? "Remove" : `Remove ${plural(removing, "workspace")}`}
-        </Button>
-      </DialogActions>
-    </Dialog>
+            ))}
+          </ul>
+          {otherEnvironments.length > 0 && (
+            <p>
+              {`Workspaces on other environments (${otherEnvironments.join(", ")}) are removed by the controller about a minute after this one, once their environment is online, even if you keep the others.`}
+            </p>
+          )}
+        </>
+      )}
+    </ConfirmDialog>
   );
 };
