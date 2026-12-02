@@ -22,7 +22,7 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Section rail on phone | Rail (hidden or squeezed) | Bottom navigation: Agents, Reviews, Loops, Wiki, More | Decision 1 (README) | T14 | done |
 | Repos, Artifacts, Stats, Settings on phone | Rail | More sheet (bottom sheet) with their badges | Decision 1 | T14 | done |
 | Status bar values on phone | Bottom status bar | Top of the More sheet | layout.md › App shell (status bar not shown on phone) | T14 | done |
-| Section actions on phone (New agent, Add repo, …) | Top bar | Top bar on list screens; pane header `⋯` on detail screens | navigation.md › Sections | T5, T13 | planned |
+| Section actions on phone (New agent, Add repo, …) | Top bar | Top bar on list screens; pane header `⋯` on detail screens | navigation.md › Sections | T5, T13 | done |
 | Rail shortcut hint | `title="Agents (⌘1)"` | Tooltip with `Kbd` (⌘ on macOS, Ctrl elsewhere) and the `?` shortcuts panel | iconography.md › Rules 2; A10–A13 | T14 | done |
 | Sidebar toggle shortcut hint | `title` "(⌘B)" | IconButton tooltip with `Kbd` | same | T14 | done |
 | Agent: `Detach`, `Rename…`, `Hide`/`Unhide`, `Stop runner`, `Remove…` | Visible buttons / phone menu (disagreeing, A20) | Pane header `⋯` (Remove last after a divider) | navigation.md › Action priority per pane | T16 | done (T16 Part A) |
@@ -187,11 +187,12 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Row dimming by opacity (`li[data-hidden]`, `.item[data-dimmed]`) | Sidebar.module.css | Hidden, offline and stale agents are muted text with a `hidden`, `offline` or `stale` tag (A57) | The same rows, with the state in words | T15 | done |
 | Show hidden switch (MUI `Switch`) and the native Status select | FilterBar.tsx | Same toggle as a pressed chip, `Show hidden (n)`; Status is a MUI select (not native) | Same controls | T15 | done |
 | Environment dots `●` `○` `◌` and the `↳` glyph in agent rows | EnvFilter.tsx, EntryRow.tsx | `StatusDot` with the status word; "Started by …" with `ArrowReturnIcon` | Same information, with words | T15 | done |
-| Text glyphs used as icons (▸ ▾ ▴ ⋯ ● ○ ◌ ✕ × ↳ ◆ ▣ ⌂ ◎ ▤ ▢) | many | Replaced by `ui/icons.tsx` components with words next to them (A77–A79) | Same controls, with icons and text | T4, T15–T34 | planned |
-| Hand-drawn SVG chevron and the MUI `SvgIcon` back arrow | EntryPane.tsx:89, App.tsx:48 | Replaced by `ChevronDownIcon`, `ArrowLeftIcon` | Same buttons | T13, T16 | planned |
-| `title=` tooltips (72) | many | Tooltips never hold the only copy (A81); names move to `aria-label` + Tooltip or to visible text | Visible text, `IconButton` labels | T15–T34 | planned |
+| Text glyphs used as icons (▸ ▾ ▴ ⋯ ● ○ ◌ ✕ × ↳ ◆ ▣ ⌂ ◎ ▤ ▢) | many | Replaced by `ui/icons.tsx` components with words next to them (A77–A79) | Same controls, with icons and text | T4, T15–T34 | done |
+| Hand-drawn SVG chevron and the MUI `SvgIcon` back arrow | EntryPane.tsx:89, App.tsx:48 | Replaced by `ChevronDownIcon`, `ArrowLeftIcon` | Same buttons | T13, T16 | done |
+| `title=` tooltips (72) | many | Tooltips never hold the only copy (A81); names move to `aria-label` + Tooltip or to visible text | Visible text, `IconButton` labels | T15–T34 | done |
 | Legacy colour aliases (`--bg`, `--panel`, …) and `src/theme.ts` hard-coded palette | tokens.css alias block, theme.ts | Replaced by the semantic tokens and the MUI theme built from them | `tokens.css`, `styles/muiTheme.ts` | T2, T35 | done |
-| The shell's fallback back bar | App.tsx / ShellBackBar.tsx | Every pane has a `PaneHeader` with Back on phone | Pane header | T35 | planned |
+| The shell's fallback back bar | App.tsx / ShellBackBar.tsx | Every pane has a `PaneHeader` with Back on phone | Pane header | T35 | done |
+| Plain section titles (`h1`) in Settings groups, the Stats window title and updated line, and the Wiki view title | `h1` per group, Stats' header block, Wiki's title row | `PaneHeader` in every detail pane (Back on phone); Stats' updated line is its status | Pane header | T35 | done |
 | `features/agents/StatusDot.tsx` | agents | Moved to `ui/StatusDot.tsx` (grows online/offline/stale) | `ui/StatusDot.tsx` | T11, T35 | done |
 | `features/repos/SearchBox.tsx` | repos | Replaced by `ui/SearchField.tsx` | `ui/SearchField.tsx` | T26 | done |
 | Stats `title` tooltips on the token-kind segments, the disk path and the status bar cost | StatsPane cards, StatsBar.tsx | Each value is already visible text: the token list gives every kind's count and share, the disk path is shown, the cost reads "(est.)" | Token kinds list, card text, status bar (A81) | T31 | done |
