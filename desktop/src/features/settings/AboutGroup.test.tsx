@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Api, OnlineSettings, Versions } from "../../api";
 import { fakeApi, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
+import { ShortcutsPanel } from "../../ui/ShortcutsPanel";
 import { commitOf } from "./AboutGroup";
 import { SettingsList } from "./SettingsList";
 import { groupChosen } from "./settingsSlice";
@@ -112,6 +113,36 @@ describe("About", () => {
     expect(within(screen.getByRole("group", { name: "CLAUDE_CONFIG_DIR" })).getByText("/home/me/.claude-work")).toBeInTheDocument();
     expect(within(screen.getByRole("group", { name: "PATH" })).getByText("/usr/bin:/bin")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy ws config file" })).toBeInTheDocument();
+  });
+
+  it("copies a path and then reads Copied", async () => {
+    let copiedText = "";
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: vi.fn(async (text: string) => void (copiedText = text)) }, configurable: true });
+    try {
+      renderAbout(versions());
+      const button = await screen.findByRole("button", { name: "Copy ws config file" });
+      await userEvent.click(button);
+      expect(copiedText).toBe("/home/me/.config/workspaces/config.toml");
+      expect(button).toHaveTextContent("Copied");
+    } finally {
+      Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
+  it("Keyboard shortcuts… opens the shortcuts panel", async () => {
+    const api = fakeApi({ versions: vi.fn(async () => versions()) });
+    const store = testStore({ api });
+    store.dispatch(groupChosen("about"));
+    renderWithStore(
+      <>
+        <SettingsPane />
+        <ShortcutsPanel />
+      </>,
+      store,
+    );
+    expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Keyboard shortcuts…" }));
+    expect(await screen.findByRole("dialog", { name: "Keyboard shortcuts" })).toBeInTheDocument();
   });
 
   it("leaves out the server when the app isn't Workspace Online", async () => {
