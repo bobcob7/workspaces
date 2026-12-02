@@ -565,8 +565,8 @@
       <p class="screen__audit">Audit: A25, A100, A21d</p>
       <ul class="screen__notes">
         <li>Desktop shows the RemoveDialog for an agent that started three others: the title names them, and the tree lists what goes ("Removed with it").</li>
-        <li>The checkbox is unchecked by default: the children are removed with it. Checked, they stay and become top-level, and the Remove button counts only what goes (4 unchecked, 1 checked). The label is the source's wording.</li>
-        <li>Workspaces on another environment are removed by the controller even if you keep the others (the note under the checkbox).</li>
+        <li>The checkbox is checked by default: the children are removed with it. Unchecked, they stay and become top-level, and the Remove button counts only what goes (4 checked, 1 unchecked). The label is the task's wording; the dialog says "agents" for rows and "workspaces" only where files are deleted.</li>
+        <li>Workspaces on another environment are removed by the controller even if you leave the agents unchecked (the note under the checkbox).</li>
         <li>The session and workspace warning is shown only when nothing was started; that variant is on agents-remove-failed.</li>
         <li>Busy (phone): the same dialog, Remove shows a spinner and the buttons are disabled until the result comes back.</li>
       </ul>
@@ -582,7 +582,7 @@
         </main>
         <div class="scrim" aria-hidden="true"></div>
         <div class="dialog desk-only" role="dialog" aria-modal="true" aria-labelledby="rm-title">
-          <h2 class="dialog__title" id="rm-title">Remove fix-login and 3 workspaces it started?</h2>
+          <h2 class="dialog__title" id="rm-title">Remove agent fix-login?</h2>
           <div class="stack">
             <p>Their agents are stopped and deleted, and their workspaces removed with anything not pushed:</p>
             <ul class="stack" aria-label="Removed with it">
@@ -594,23 +594,23 @@
                 </ul>
               </li>
             </ul>
-            <label class="check"><input type="checkbox"><span>Keep the workspaces it started on this environment; they become top-level</span></label>
+            <label class="check"><input type="checkbox" checked><span>Also remove the 3 agents it started</span></label>
             <p class="field__help">Workspaces on other environments (mini) are removed by the controller about a minute after this one, once their environment is online, even if you keep the others.</p>
           </div>
           <div class="dialog__actions">
             <button type="button" class="btn">Cancel</button>
-            <button type="button" class="btn btn--danger">Remove 4 workspaces</button>
+            <button type="button" class="btn btn--danger">Remove 4 agents</button>
           </div>
         </div>
         <footer class="statusbar" data-kit="statusbar"></footer>
         <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
         <div class="scrim phone-only" aria-hidden="true"></div>
         <div class="dialog phone-only" role="dialog" aria-modal="true" aria-labelledby="rm-title-busy">
-          <h2 class="dialog__title" id="rm-title-busy">Remove fix-login and 3 workspaces it started?</h2>
+          <h2 class="dialog__title" id="rm-title-busy">Remove agent fix-login?</h2>
           <p>Their agents are stopped and deleted, and their workspaces removed with anything not pushed.</p>
           <div class="dialog__actions">
             <button type="button" class="btn" disabled>Cancel</button>
-            <button type="button" class="btn btn--danger" aria-busy="true" disabled><span class="spinner" aria-hidden="true"></span>Remove 4 workspaces</button>
+            <button type="button" class="btn btn--danger" aria-busy="true" disabled><span class="spinner" aria-hidden="true"></span>Remove 4 agents</button>
           </div>
         </div>
       </div>
@@ -638,7 +638,7 @@
         </main>
         <div class="scrim" aria-hidden="true"></div>
         <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="rmf-title">
-          <h2 class="dialog__title" id="rmf-title">Remove fix-login?</h2>
+          <h2 class="dialog__title" id="rmf-title">Remove agent fix-login?</h2>
           <div class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Couldn't remove fix-login. The workspace could not be deleted: permission denied.</span></div>
           <div class="stack">
             <p>This deletes the Claude Code session 4f2a9c1e. Its transcript stays available through claude --resume.</p>
