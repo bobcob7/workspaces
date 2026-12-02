@@ -1,0 +1,866 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mockups · Settings (1)</title>
+  <link rel="stylesheet" href="../../../ui/tokens.css">
+  <link rel="stylesheet" href="kit.css">
+  <script src="kit.js"></script>
+  <style>
+    /* Kit gap: kit.js has no up-arrow icon, so "Move up" turns chevron-down around. Layout only. */
+    .kit-flip .icon svg { transform: rotate(180deg); }
+  </style>
+</head>
+<body>
+<!--
+  Settings (1): Repos, Reviews, Forges, Notifications, Workspaces, plus the
+  reviewer profile editor, its dialogs, the save-failed, and loading states.
+  Source: docs/design/ui-ux/tasks-mockups.md › T11. Each screen is one
+  section with a screen__head and one .frame, as in shell.html.
+-->
+<main class="kit-screens">
+
+  <div class="kit-intro kit-doc">
+    <h1>Settings (1)</h1>
+    <p>Repos, Reviews, Forges, Notifications and Workspaces groups; the reviewer profile editor and its confirms; the
+      save-failed and loading states. Appearance is in <a href="shell.html#shell-appearance">shell</a>. Rules:
+      <a href="../../../ui/components.md">components</a>, <a href="../../../ui/feedback.md">feedback</a>,
+      <a href="../../../ui/terminology.md">terminology</a>.</p>
+  </div>
+
+  <!-- ================================================================ 1 -->
+  <section class="screen" id="settings-repos">
+    <header class="screen__head">
+      <h2>Settings › Repos: owners, hosts and the spec resolver</h2>
+      <p class="screen__audit">Audit: A25, A39, A96, A106; settings-stats.md items on RepoGroup</p>
+      <ul class="screen__notes">
+        <li>Every row keeps its label and helper text. Each row is a named group (A96), so the label is no longer a bare span.</li>
+        <li>Default owners: the remove × keeps its name ("Remove acme"). Its confirm is a fix for A25 and is left to the dialogs catalogue (T13); this page shows the Undo-free remove as today.</li>
+        <li>Autosaved owner changes show <code>Saved</code> on the row (A39). The spec row resolves without saving.</li>
+        <li>The source has no "paths" row. Hosts, default owners and the spec resolver are the whole group.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="settings"></nav>
+        <aside class="list" aria-label="Settings groups">
+          <div class="list__body" role="listbox" aria-label="Settings groups">
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Appearance</span></span></div>
+            <div class="row" role="option" aria-selected="true"><span class="row__main"><span class="row__title">Repos</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Reviews</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Forges</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Models</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Agent roles</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Notifications</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Workspaces</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Environments</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">About</span></span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><h1>Repos</h1></div>
+          </header>
+          <div class="pane-body">
+            <div class="readable stack stack--loose">
+              <div class="setting" role="group" aria-labelledby="repos-hosts">
+                <span class="setting__label" id="repos-hosts">Hosts</span>
+                <div class="setting__control stack">
+                  <ul class="stack stack--tight" aria-label="Hosts">
+                    <li class="row-gap"><span class="mono">github.com</span><span class="tag">primary</span></li>
+                    <li class="row-gap"><span class="mono">git.example.com</span></li>
+                  </ul>
+                  <span class="field__help">Short specs are tried on these hosts in order. <span class="tag" title="~/.config/ws/config.toml"><span class="icon" data-icon="document"></span>from config.toml</span></span>
+                  <div><button type="button" class="btn btn--outlined">Edit in Forges</button></div>
+                </div>
+              </div>
+
+              <div class="setting" role="group" aria-labelledby="repos-owners">
+                <span class="setting__label" id="repos-owners">Default owners</span>
+                <div class="setting__control stack">
+                  <ul class="stack stack--tight" aria-label="Default owners">
+                    <li class="row-gap"><span class="mono">acme</span>
+                      <button type="button" class="icon-btn kit-flip" aria-label="Move acme up"><span class="icon" data-icon="chevron-down"></span></button>
+                      <button type="button" class="icon-btn" aria-label="Move acme down"><span class="icon" data-icon="chevron-down"></span></button>
+                      <button type="button" class="icon-btn" aria-label="Remove acme"><span class="icon" data-icon="close"></span></button>
+                    </li>
+                    <li class="row-gap"><span class="mono">lab</span>
+                      <button type="button" class="icon-btn kit-flip" aria-label="Move lab up"><span class="icon" data-icon="chevron-down"></span></button>
+                      <button type="button" class="icon-btn" aria-label="Move lab down"><span class="icon" data-icon="chevron-down"></span></button>
+                      <button type="button" class="icon-btn" aria-label="Remove lab"><span class="icon" data-icon="close"></span></button>
+                    </li>
+                  </ul>
+                  <div class="row-gap">
+                    <input class="input" type="text" placeholder="owner" aria-label="Add owner">
+                    <button type="button" class="btn btn--outlined">Add</button>
+                  </div>
+                  <span class="field__help">Tried in order for a bare repo name that isn't cached. <span class="tag" title="~/.config/ws/config.toml"><span class="icon" data-icon="document"></span>from config.toml</span></span>
+                  <span class="save-status save-status--saved"><span class="icon" data-icon="check"></span>Saved</span>
+                </div>
+              </div>
+
+              <div class="setting" role="group" aria-labelledby="repos-spec">
+                <span class="setting__label" id="repos-spec">Try a spec</span>
+                <div class="setting__control stack">
+                  <span class="field__help">Shows what a spec resolves to with the settings above, without cloning. Uses ws cache resolve and ws cache search.</span>
+                  <div class="row-gap">
+                    <input class="input grow" type="text" aria-label="Repo spec" placeholder="owner/name, name@branch or a URL" value="acme/app">
+                    <button type="button" class="btn btn--outlined">Resolve</button>
+                  </div>
+                  <ul class="stack stack--tight" aria-label="Cached matches">
+                    <li><button type="button" class="chip" aria-pressed="false">acme/app</button></li>
+                    <li><button type="button" class="chip" aria-pressed="false">acme/app@main</button></li>
+                  </ul>
+                  <dl class="dl" role="status" aria-label="Resolution">
+                    <dt>Repo</dt><dd class="mono">acme/app</dd>
+                    <dt>Ref</dt><dd>default branch</dd>
+                    <dt>Upstream</dt><dd class="mono">github.com/acme/app</dd>
+                    <dt>Cached</dt><dd>Yes</dd>
+                    <dt>Matched by</dt><dd>Found by name in the cache.</dd>
+                  </dl>
+                  <div class="stack stack--tight">
+                    <p class="field__help">Matches more than one cached repo:</p>
+                    <div class="row-gap">
+                      <button type="button" class="chip" aria-pressed="false">acme/app</button>
+                      <button type="button" class="chip" aria-pressed="false">acme/app-tools</button>
+                    </div>
+                  </div>
+                  <p class="alert alert--warning"><span class="icon" data-icon="warning"></span><span>Couldn't resolve acme/old-app: the cache search timed out.</span></p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="settings"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 2 -->
+  <section class="screen" id="settings-reviews">
+    <header class="screen__head">
+      <h2>Settings › Reviews: every row, the profiles table, reset with its reason</h2>
+      <p class="screen__audit">Audit: A21u, A49, A71, A88, A106; settings-stats.md items on SettingsPane and ReviewerProfiles</p>
+      <ul class="screen__notes">
+        <li>Every row keeps its label, help and config source. Where a row shows a setting from config.toml, the source hint says so (ConfigSource).</li>
+        <li><code>Reset to defaults</code> is disabled and says why in plain words (A49); the source gave no reason.</li>
+        <li>The profiles table is one table style, and it stacks on phone with a label on each cell (A71). It has no min-width scroll (A88 applies to the models group in T12).</li>
+        <li>The row is called <code>Profiles on this machine</code> when an environment is enrolled; without one it reads <code>Reviewer profiles</code>. Shown here: enrolled.</li>
+        <li>Wait timeout shows its raw value as an option when it is not in the list (the value <code>20m</code> here).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="settings"></nav>
+        <aside class="list" aria-label="Settings groups">
+          <div class="list__body" role="listbox" aria-label="Settings groups">
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Appearance</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Repos</span></span></div>
+            <div class="row" role="option" aria-selected="true"><span class="row__main"><span class="row__title">Reviews</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Forges</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Models</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Agent roles</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Notifications</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Workspaces</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Environments</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">About</span></span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><h1>Reviews</h1></div>
+          </header>
+          <div class="pane-body">
+            <div class="readable stack stack--loose">
+              <p class="alert alert--info" role="status"><span class="icon" data-icon="info"></span><span>This app still overrides 2 profiles for the reviews it starts. Move them to config.toml so the command line uses them too.</span><button type="button" class="btn btn--neutral">Move to ws config</button></p>
+
+              <div class="setting" role="group" aria-labelledby="rev-check">
+                <span class="setting__label" id="rev-check">Check for pull requests</span>
+                <div class="setting__control stack">
+                  <select class="select" aria-label="Check interval" style="width: auto">
+                    <option>Every 1 minute</option><option>Every 2 minutes</option><option>Every 5 minutes</option><option>Every 10 minutes</option><option>Every 15 minutes</option><option>Every 30 minutes</option><option selected>Every hour</option>
+                  </select>
+                  <span class="field__help">How often watched repos are checked with gh.</span>
+                </div>
+              </div>
+
+              <div class="setting" role="group" aria-labelledby="rev-wait">
+                <span class="setting__label" id="rev-wait">Wait for a review</span>
+                <div class="setting__control stack">
+                  <div class="row-gap">
+                    <select class="select" aria-label="Review wait timeout" style="width: auto">
+                      <option>15 minutes</option><option>30 minutes</option><option>1 hour</option><option>1½ hours</option><option>2 hours</option><option>4 hours</option><option selected>20m</option>
+                    </select>
+                    <button type="button" class="btn btn--outlined">Reset</button>
+                  </div>
+                  <span class="field__help">How long ws review wait waits without --timeout. <span class="tag" title="~/.config/ws/config.toml"><span class="icon" data-icon="document"></span>from config.toml</span></span>
+                </div>
+              </div>
+
+              <div class="setting" role="group" aria-labelledby="rev-clean">
+                <span class="setting__label" id="rev-clean">Clean up finished reviews</span>
+                <div class="setting__control stack">
+                  <label class="check" aria-checked="true" role="checkbox"><span class="check__box"><span class="icon" data-icon="check"></span></span><span>Remove a review's agent and workspace once every reviewer has reported</span></label>
+                  <span class="field__help">The findings are kept. <span class="tag" title="~/.config/ws/config.toml"><span class="icon" data-icon="document"></span>from config.toml · default</span></span>
+                </div>
+              </div>
+
+              <div class="setting" role="group" aria-labelledby="rev-profiles">
+                <span class="setting__label" id="rev-profiles">Profiles on this machine</span>
+                <div class="setting__control stack">
+                  <span class="field__help">Each runs as its own subagent on the model chosen here. <strong>Always</strong> runs on every review; <strong>When files match</strong> runs when the diff touches its files. From <span class="code">ws review profiles</span>.</span>
+                  <div class="row-gap"><button type="button" class="btn btn--outlined">New profile</button></div>
+                  <div class="table-wrap">
+                    <table class="table" data-stack aria-label="Profiles on this machine">
+                      <thead><tr><th>Profile</th><th>Runs</th><th>Model</th><th>Files</th><th aria-label="Actions"></th></tr></thead>
+                      <tbody>
+                        <tr>
+                          <td data-label="Profile"><span class="mono">security</span> <span class="tag">custom</span><br><span class="field__help">Reviews security issues in changed code.</span></td>
+                          <td data-label="Runs"><select class="select" aria-label="Runs for security" style="width: auto"><option>Always</option><option>When files match</option><option>Off</option></select></td>
+                          <td data-label="Model"><select class="select" aria-label="Model for security" style="width: auto"><option>Default</option><option>opus</option><option>sonnet</option><option>Model id…</option></select></td>
+                          <td data-label="Files">—</td>
+                          <td class="actions" data-label="Actions"><button type="button" class="btn btn--outlined" aria-label="Edit security">Edit</button> <button type="button" class="btn btn--danger-text" aria-label="Delete security">Delete</button></td>
+                        </tr>
+                        <tr>
+                          <td data-label="Profile"><span class="mono">tests</span> <span class="tag">edited</span><br><span class="field__help">Checks that changed code has tests.</span></td>
+                          <td data-label="Runs"><select class="select" aria-label="Runs for tests" style="width: auto"><option>Always</option><option selected>When files match</option><option>Off</option></select></td>
+                          <td data-label="Model"><div class="row-gap"><select class="select" aria-label="Model for tests" style="width: auto"><option>Default</option><option selected>Model id…</option></select><input class="input" type="text" aria-label="Model id for tests" placeholder="claude-opus-5-5" value="claude-opus-5-5"></div></td>
+                          <td data-label="Files">*_test.go, *.ts</td>
+                          <td class="actions" data-label="Actions"><div class="row-gap" style="flex-wrap: wrap"><button type="button" class="btn btn--outlined" aria-label="Edit tests">Edit</button> <button type="button" class="btn btn--outlined" aria-label="Reset tests">Reset</button> <button type="button" class="btn btn--danger-text" aria-label="Reset tests to built-in">Reset to built-in</button></div></td>
+                        </tr>
+                        <tr>
+                          <td data-label="Profile"><span class="mono">docs</span><br><span class="field__help">Checks docs match the code they describe.</span></td>
+                          <td data-label="Runs"><select class="select" aria-label="Runs for docs" style="width: auto"><option>Always</option><option>When files match</option><option selected>Off</option></select></td>
+                          <td data-label="Model"><select class="select" aria-label="Model for docs" style="width: auto" disabled><option>Default</option></select></td>
+                          <td data-label="Files">*.md</td>
+                          <td class="actions" data-label="Actions"><button type="button" class="btn btn--outlined" aria-label="Edit docs">Edit</button></td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                  <div class="row-gap">
+                    <button type="button" class="btn" disabled aria-describedby="reset-why">Reset to defaults</button>
+                  </div>
+                  <p id="reset-why" class="disabled-reason"><span class="icon" data-icon="info"></span>Nothing to reset: no profile has been changed.</p>
+                </div>
+              </div>
+
+              <div class="setting" role="group" aria-labelledby="rev-agent">
+                <span class="setting__label" id="rev-agent">Review agent</span>
+                <div class="setting__control stack">
+                  <div class="row-gap">
+                    <label class="field"><span class="field__label">Model</span><select class="select" aria-label="Review agent model" style="width: auto"><option>Default</option><option>opus</option><option>sonnet</option><option>haiku</option><option>fable</option></select></label>
+                    <label class="field"><span class="field__label">Permission mode</span><select class="select" aria-label="Review agent permission mode" style="width: auto"><option>default</option><option>manual</option><option>acceptEdits</option><option>auto</option><option>plan</option><option>dontAsk</option><option>bypassPermissions</option></select></label>
+                  </div>
+                  <span class="field__help">Model and permission mode of the agent that runs the subagents. It runs <span class="code">ws review</span> and <span class="code">git</span>; allow them in Claude Code's permissions, or it waits for you.</span>
+                </div>
+              </div>
+
+              <div class="setting" role="group" aria-labelledby="rev-auto">
+                <span class="setting__label" id="rev-auto">Auto-review only</span>
+                <div class="setting__control stack">
+                  <span class="field__help">Which new PRs in an auto-review repo start a review.</span>
+                  <label class="check" aria-checked="true" role="checkbox"><span class="check__box"><span class="icon" data-icon="check"></span></span><span>Skip drafts</span></label>
+                  <label class="check" aria-checked="false" role="checkbox"><span class="check__box"></span><span>Skip pull requests I opened</span></label>
+                  <label class="check" aria-checked="false" role="checkbox"><span class="check__box"></span><span>Only when my review is requested</span></label>
+                </div>
+              </div>
+
+              <div class="setting" role="group" aria-labelledby="rev-atmost">
+                <span class="setting__label" id="rev-atmost">At most</span>
+                <div class="setting__control stack">
+                  <div class="row-gap">
+                    <input class="input" type="number" min="1" max="20" value="3" aria-label="Auto-reviews at once" style="width: 96px">
+                    <span>review agents</span>
+                  </div>
+                  <span class="field__help">Auto-reviews running at once; the rest wait.</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="settings"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 3 -->
+  <section class="screen" id="settings-profile-editor">
+    <header class="screen__head">
+      <h2>Settings › Reviews › Edit reviewer profile (pane view)</h2>
+      <p class="screen__audit">Audit: A21t, A49, A63, A96, A71; components.md › Pane view</p>
+      <ul class="screen__notes">
+        <li>Was a dialog (A21t). It is a pane view now: Back returns to the profiles table; a dirty profile asks before it closes (dialogs catalogue, T13).</li>
+        <li>The name is fixed when editing (static <code>Name</code>). The Runs select only appears when a profile is created, so it sits in the create-only disclosure.</li>
+        <li>Tabs <code>Write</code> and <code>Preview</code> (the guide), sticky footer, Ctrl Enter saves. The dirty state says <code>Unsaved changes</code>.</li>
+        <li>Errors show once per field after the first Save (as in the source). All validation texts are listed in the disclosure so each is seen once.</li>
+        <li>Radii use the tokens only (A63): the editor's 4 px radius is <code>--radius-sm</code>.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="settings"></nav>
+        <aside class="list" aria-label="Settings groups">
+          <div class="list__body" role="listbox" aria-label="Settings groups">
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Appearance</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Repos</span></span></div>
+            <div class="row" role="option" aria-selected="true"><span class="row__main"><span class="row__title">Reviews</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Forges</span></span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Profiles</button>
+            <div class="pane-header__title"><h1 id="profile-editor-title">Edit reviewer profile</h1></div>
+          </header>
+          <div class="pane-body">
+            <div class="readable stack stack--loose">
+              <p class="alert alert--info" role="status"><span class="icon" data-icon="info"></span><span><strong>tests</strong> is built in. Saving makes an edited copy in your profiles; <strong>Reset to built-in</strong> undoes it.</span></p>
+
+              <div class="field"><span class="field__label">Name</span><span class="mono">tests</span></div>
+
+              <label class="field"><span class="field__label">Description</span><input class="input" type="text" value="Checks that changed code has tests."><span class="field__help">One line, shown in the table and the report</span></label>
+
+              <div class="field" role="group" aria-labelledby="pat-label">
+                <span class="field__label" id="pat-label">File patterns</span>
+                <div class="row-gap" role="list" aria-label="File patterns">
+                  <span class="chip" role="listitem" aria-label="*_test.go">*_test.go<button type="button" class="icon-btn chip__remove" aria-label="Remove *_test.go"><span class="icon" data-icon="close"></span></button></span>
+                  <span class="chip" role="listitem" aria-label="*.ts">*.ts<button type="button" class="icon-btn chip__remove" aria-label="Remove *.ts"><span class="icon" data-icon="close"></span></button></span>
+                </div>
+                <input class="input" type="text" aria-label="Add a file pattern" placeholder="Add a pattern">
+                <span class="field__help">Enter, comma or blur adds a pattern. Backspace on an empty field removes the last one.</span>
+              </div>
+
+              <div class="field">
+                <span class="field__label">Guide</span>
+                <div class="tabs" role="tablist" aria-label="Guide view" style="padding: 0">
+                  <button type="button" class="tab" role="tab" aria-selected="true">Write</button>
+                  <button type="button" class="tab" role="tab" aria-selected="false">Preview</button>
+                </div>
+                <span class="field__help">Markdown · the reviewer's instructions</span>
+                <textarea class="textarea" aria-label="Guide" rows="10">Look for changed behaviour with no test. Name the function and the case it misses.</textarea>
+              </div>
+
+              <section class="disclosure">
+                <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-right"></span>Create-only fields and validation messages<span class="meta">Shown once each</span></button>
+                <div class="disclosure__body stack">
+                  <label class="field"><span class="field__label">Name</span><input class="input" type="text" value="decisions" aria-label="Name (new profile)"><span class="field__help">decisions is reserved; choose another name</span></label>
+                  <label class="field field--error"><span class="field__label">Name</span><input class="input" type="text" value="My Tests" aria-invalid="true"><span class="field__help">Lowercase letters, digits, and hyphens only</span></label>
+                  <label class="field field--error"><span class="field__label">Name</span><input class="input" type="text" value="" aria-invalid="true"><span class="field__help">Give the profile a name</span></label>
+                  <label class="field field--error"><span class="field__label">Name</span><input class="input" type="text" value="tests" aria-invalid="true"><span class="field__help">A profile named tests already exists</span></label>
+                  <label class="field"><span class="field__label">Runs</span><select class="select" aria-label="Runs (new profile)" style="width: auto"><option>Always</option><option>When files match</option><option>Off</option></select></label>
+                  <p class="field__help field--error">When files match needs a file pattern</p>
+                  <label class="field field--error"><span class="field__label">Description</span><input class="input" type="text" value=""><span class="field__help">Say in one line what it reviews</span></label>
+                  <label class="field field--error"><span class="field__label">Description</span><input class="input" type="text" value="A very long description that goes on past the one hundred and twenty character limit for a table row in the reviews group."><span class="field__help">At most 120 characters</span></label>
+                  <div class="field field--error"><span class="field__label">Guide</span><textarea class="textarea" aria-label="Guide (empty)" rows="3"></textarea><span class="field__help">The guide tells the reviewer what to look for; it can't be empty</span></div>
+                  <div class="stack stack--tight">
+                    <span class="field__label">Guide preview</span>
+                    <div class="prose" aria-label="Guide preview"><p>Look for changed behaviour with no test.</p></div>
+                    <p class="muted">Nothing to preview yet.</p>
+                  </div>
+                  <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Couldn't save the profile: saving the profile failed</span></p>
+                  <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Couldn't open the profile: reading the profile failed</span></p>
+                </div>
+              </section>
+            </div>
+          </div>
+          <footer class="pane-footer">
+            <span class="save-status"><span class="icon" data-icon="edit"></span>Unsaved changes</span>
+            <span class="field__help">Applies to reviews started after you save</span>
+            <span class="row-gap"><span class="kbd">Ctrl</span><span class="kbd">Enter</span><span class="field__help">to save</span></span>
+            <button type="button" class="btn btn--outlined">Cancel</button>
+            <button type="button" class="btn btn--primary">Save</button>
+          </footer>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="settings"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 4 -->
+  <section class="screen" id="settings-profile-confirm">
+    <header class="screen__head">
+      <h2>Settings › Reviews › Reset or delete a profile (ConfirmDialog)</h2>
+      <p class="screen__audit">Audit: A21u, A25; disclosure.md › Mapping every dialog</p>
+      <ul class="screen__notes">
+        <li>Two destructive confirms, sized <code>sm</code>: reset of an edited built-in (<code>Reset to built-in</code>) and deleting a custom profile (<code>Delete</code>, danger). Cancel is first; both say what comes back and what goes.</li>
+        <li>Reset to defaults and per-row Reset have no confirm in the source (A25); the confirm pattern here is what they would use.</li>
+        <li>If removing fails, the error sits above the buttons and the buttons are enabled again (feedback.md).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="settings"></nav>
+        <aside class="list" aria-label="Settings groups">
+          <div class="list__body" role="listbox" aria-label="Settings groups">
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Repos</span></span></div>
+            <div class="row" role="option" aria-selected="true"><span class="row__main"><span class="row__title">Reviews</span></span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="-1"></div>
+        <main class="main">
+          <header class="pane-header"><div class="pane-header__title"><h1>Reviews</h1></div></header>
+          <div class="pane-body"></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="settings"></nav>
+      </div>
+      <div class="scrim"></div>
+      <div class="stack" style="position: absolute; inset: var(--space-4); overflow: auto; justify-content: center; z-index: var(--z-modal)">
+        <div role="dialog" aria-labelledby="reset-title" class="dialog" style="position: static; transform: none; left: auto; top: auto; align-self: center">
+          <h2 id="reset-title" class="dialog__title">Reset tests to built-in?</h2>
+          <p>Deletes your edited copy. The built-in tests comes back, with ws's description, file patterns, and guide. Its Runs and Model here stay as they are.</p>
+          <p class="muted">Reviews already running keep the guide they started with.</p>
+          <div class="dialog__actions">
+            <button type="button" class="btn btn--outlined">Cancel</button>
+            <button type="button" class="btn btn--primary">Reset to built-in</button>
+          </div>
+        </div>
+        <div role="dialog" aria-labelledby="delete-title" class="dialog" style="position: static; transform: none; left: auto; top: auto; align-self: center">
+          <h2 id="delete-title" class="dialog__title">Delete security?</h2>
+          <p>Deletes the security profile from your review profiles. It isn't built in, so nothing comes back, and its Runs and Model here go too.</p>
+          <p class="muted">Reviews already running keep the guide they started with.</p>
+          <div class="dialog__actions">
+            <button type="button" class="btn btn--outlined">Cancel</button>
+            <button type="button" class="btn btn--danger">Delete</button>
+          </div>
+        </div>
+        <div role="dialog" aria-labelledby="fail-title" class="dialog" style="position: static; transform: none; left: auto; top: auto; align-self: center">
+          <h2 id="fail-title" class="dialog__title">Delete security?</h2>
+          <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Couldn't delete security: removing the profile failed</span></p>
+          <p>Deletes the security profile from your review profiles. It isn't built in, so nothing comes back, and its Runs and Model here go too.</p>
+          <div class="dialog__actions">
+            <button type="button" class="btn btn--outlined">Cancel</button>
+            <button type="button" class="btn btn--danger">Delete</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 5 -->
+  <section class="screen" id="settings-forges">
+    <header class="screen__head">
+      <h2>Settings › Forges: hosts, tokens and the add-host form</h2>
+      <p class="screen__audit">Audit: A21s, A25, A38, A71, A96, A106; components.md › InlineEditor, InlinePanel</p>
+      <ul class="screen__notes">
+        <li>The Set token dialog became an InlineEditor in its row (A21s), with the same caption, Token label, Cancel and Save.</li>
+        <li>One error, shown once, inline (A38): the save error sits above the hosts table. There is no toast for the same failure.</li>
+        <li>The hosts table is the one table style (A71) and stacks on phone. The token help is a disclosure, not a separate page.</li>
+        <li>Remove token opens a confirm (trigger shown; the confirm itself is in the dialogs catalogue, T13). Remove host and remove owner stay as they are today (A25 is listed in the report).</li>
+        <li>GitHub hosts take no token here: <code>gh auth login</code> is the way to sign in (the help says so).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="settings"></nav>
+        <aside class="list" aria-label="Settings groups">
+          <div class="list__body" role="listbox" aria-label="Settings groups">
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Appearance</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Repos</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Reviews</span></span></div>
+            <div class="row" role="option" aria-selected="true"><span class="row__main"><span class="row__title">Forges</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Models</span></span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><h1>Forges</h1></div>
+          </header>
+          <div class="pane-body">
+            <div class="readable stack stack--loose">
+              <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Couldn't save the hosts: saving the hosts failed</span></p>
+
+              <div class="table-wrap">
+                <table class="table" data-stack aria-label="Hosts">
+                  <thead><tr><th>Host</th><th>Forge</th><th>Token</th><th>Account</th><th>Actions</th></tr></thead>
+                  <tbody>
+                    <tr>
+                      <td data-label="Host"><span class="mono">github.com</span> <span class="tag">primary</span></td>
+                      <td data-label="Forge"><select class="select" aria-label="Forge for github.com" style="width: auto"><option>Auto (detected: GitHub)</option><option>GitHub</option><option>Forgejo</option></select></td>
+                      <td data-label="Token"></td>
+                      <td data-label="Account">signed in as acme-bot</td>
+                      <td class="actions" data-label="Actions"><button type="button" class="icon-btn kit-flip" aria-label="Move github.com up"><span class="icon" data-icon="chevron-down"></span></button><button type="button" class="icon-btn" aria-label="Move github.com down"><span class="icon" data-icon="chevron-down"></span></button><button type="button" class="icon-btn" aria-label="Remove github.com"><span class="icon" data-icon="close"></span></button></td>
+                    </tr>
+                    <tr>
+                      <td data-label="Host"><span class="mono">git.example.com</span></td>
+                      <td data-label="Forge"><select class="select" aria-label="Forge for git.example.com" style="width: auto"><option>Auto (detected: Forgejo)</option><option>GitHub</option><option selected>Forgejo</option></select></td>
+                      <td data-label="Token"><div class="stack stack--tight"><span class="field__help" style="overflow-wrap: anywhere">from $WS_FORGEJO_TOKEN_GIT_EXAMPLE_COM</span><div><button type="button" class="btn btn--outlined" aria-describedby="set-note">Set token</button></div></div></td>
+                      <td data-label="Account">signed in as acme-bot</td>
+                      <td class="actions" data-label="Actions"><button type="button" class="icon-btn kit-flip" aria-label="Move git.example.com up"><span class="icon" data-icon="chevron-down"></span></button><button type="button" class="icon-btn" aria-label="Move git.example.com down"><span class="icon" data-icon="chevron-down"></span></button><button type="button" class="icon-btn" aria-label="Remove git.example.com"><span class="icon" data-icon="close"></span></button></td>
+                    </tr>
+                    <tr>
+                      <td data-label="Host"><span class="mono">lab.example.net</span></td>
+                      <td data-label="Forge"><select class="select" aria-label="Forge for lab.example.net" style="width: auto"><option>Auto (detected: none)</option><option>GitHub</option><option selected>Forgejo</option></select></td>
+                      <td data-label="Token"><div class="stack stack--tight"><span class="field__help">saved</span><div class="row-gap"><button type="button" class="btn btn--outlined">Set token</button><button type="button" class="btn btn--danger-text" aria-label="Remove token for lab.example.net">Remove token…</button></div></div></td>
+                      <td data-label="Account"><span class="save-status save-status--error"><span class="icon" data-icon="error"></span>Couldn't sign in: the token was rejected.</span></td>
+                      <td class="actions" data-label="Actions"><button type="button" class="icon-btn kit-flip" aria-label="Move lab.example.net up"><span class="icon" data-icon="chevron-down"></span></button><button type="button" class="icon-btn" aria-label="Move lab.example.net down"><span class="icon" data-icon="chevron-down"></span></button><button type="button" class="icon-btn" aria-label="Remove lab.example.net"><span class="icon" data-icon="close"></span></button></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <p id="set-note" class="field__help">Short specs such as owner/name are tried on these hosts in order; the first is the primary. Saved in config.toml as [[hosts]]. GitHub hosts use gh's login. Forgejo tokens come from WS_FORGEJO_TOKEN_&lt;HOST&gt; or from the token saved here, which stays on this machine and is never shown again.</p>
+
+              <section class="inline-panel" aria-labelledby="token-title">
+                <span class="inline-panel__title" id="token-title">Set token for git.example.com</span>
+                <p class="field__help">Needs read:repository and read:user on a Forgejo or Gitea host. Open Forges › What access do the credentials need? for details.</p>
+                <label class="field"><span class="field__label">Token for git.example.com</span><input class="input" type="password" autocomplete="off" value=""></label>
+                <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Couldn't save the token: saving the token failed</span></p>
+                <div class="inline-panel__actions"><button type="button" class="btn btn--outlined">Cancel</button><button type="button" class="btn btn--primary" disabled>Save</button></div>
+              </section>
+
+              <div class="table-wrap">
+                <table class="table" data-stack aria-label="Other hosts">
+                  <thead><tr><th>Host</th><th>Forge</th><th>Account</th><th>Add</th></tr></thead>
+                  <tbody>
+                    <tr>
+                      <td data-label="Host"><span class="mono">codeberg.org</span></td>
+                      <td data-label="Forge">Auto (detected: Forgejo)</td>
+                      <td data-label="Account"></td>
+                      <td class="actions" data-label="Add"><button type="button" class="btn btn--outlined" aria-label="Add codeberg.org">Add codeberg.org</button></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <section class="inline-panel" aria-label="Add host">
+                <label class="field field--error"><span class="field__label">New host</span><input class="input" type="text" value="bad host!" placeholder="host or host:port" aria-label="New host"><span class="field__help">Not a host name</span></label>
+                <div class="row-gap">
+                  <select class="select" aria-label="Forge for new host" style="width: auto"><option>Auto</option><option>GitHub</option><option>Forgejo</option></select>
+                  <button type="button" class="btn btn--outlined">Add</button>
+                </div>
+                <div class="stack stack--tight">
+                  <p class="field__help field--error">Already in the list</p>
+                  <input class="input" type="text" value="git.example.com" aria-label="New host (already listed)" aria-invalid="true">
+                </div>
+              </section>
+
+              <section class="disclosure">
+                <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-right"></span>What access do the credentials need?</button>
+                <div class="disclosure__body stack">
+                  <h3>GitHub (including GitHub Enterprise)</h3>
+                  <p>No token is entered here. The app runs gh, so sign in with <span class="code">gh auth login</span> (add <span class="code">--hostname</span> for an Enterprise host) and the app uses that login.</p>
+                  <p>Classic token: repo for private repos, or public_repo for public ones. read:org is only needed for team review requests.</p>
+                  <p>Fine-grained token, on the repos you watch: Metadata (read), Contents (read), Pull requests (read), Commit statuses (read) and Checks (read). Posting a review comment from the app needs Pull requests (write).</p>
+                  <p>Without the status and checks permissions, the Merge status shows no CI result.</p>
+                  <h3>Forgejo and Gitea</h3>
+                  <p>Create a token in the host's Settings › Applications. The app only reads: it never writes to a Forgejo host. Public repos work with no token, but then there is no "me" and rate limits are tighter.</p>
+                  <p>read:repository: lists pull requests, their reviews and CI status.</p>
+                  <p>read:user: finds your login, for the "me" filters.</p>
+                  <p>Approvals required and "needs update" come from branch protection, which some hosts only show to repo admins. Without that access the app assumes one approval is needed and never shows "needs update".</p>
+                  <p>The token is read from WS_FORGEJO_TOKEN_&lt;HOST&gt; (host in capitals, dots and dashes as underscores), or the one saved here, stored in a file only you can read. It is never shown again.</p>
+                </div>
+              </section>
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="settings"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 6 -->
+  <section class="screen" id="settings-notifications">
+    <header class="screen__head">
+      <h2>Settings › Notifications: every row and the browser push row</h2>
+      <p class="screen__audit">Audit: A25, A49, A96, A109; web/push.ts states</p>
+      <ul class="screen__notes">
+        <li>The Notify me help is shown in both wordings: the web app (every browser) and the desktop app (children and hidden workspaces never notify).</li>
+        <li>Disabled child switches say why (A49): <code>Turn on Show notifications to change these.</code></li>
+        <li>The browser row shows its permission state in plain words; the buttons follow the state. Other states sit in the disclosure.</li>
+        <li>Browser errors show once, inline, in the row (A96: the row shows its first error).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="settings"></nav>
+        <aside class="list" aria-label="Settings groups">
+          <div class="list__body" role="listbox" aria-label="Settings groups">
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Appearance</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Reviews</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Forges</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Models</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Agent roles</span></span></div>
+            <div class="row" role="option" aria-selected="true"><span class="row__main"><span class="row__title">Notifications</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Workspaces</span></span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><h1>Notifications</h1></div>
+          </header>
+          <div class="pane-body">
+            <div class="readable stack stack--loose">
+              <div class="setting" role="group" aria-labelledby="notify-me">
+                <span class="setting__label" id="notify-me">Notify me</span>
+                <div class="setting__control stack">
+                  <span class="field__help"><strong>Web app:</strong> When one of your agents needs input or is done. These switches apply to every browser.</span>
+                  <span class="field__help"><strong>Desktop app:</strong> When one of your agents needs input or is done. Children and hidden workspaces never notify.</span>
+                  <span class="switch" role="switch" tabindex="0" aria-checked="true" aria-labelledby="sw-show"><span class="switch__track"></span><span id="sw-show">Show notifications</span></span>
+                  <span class="switch" role="switch" tabindex="0" aria-checked="true" aria-labelledby="sw-input" aria-describedby="why-off"><span class="switch__track"></span><span id="sw-input">When an agent needs input</span></span>
+                  <span class="switch" role="switch" tabindex="0" aria-checked="false" aria-labelledby="sw-done" aria-disabled="true" aria-describedby="why-off"><span class="switch__track"></span><span id="sw-done">When an agent is done</span></span>
+                  <p id="why-off" class="disabled-reason"><span class="icon" data-icon="info"></span>Turn on Show notifications to change these.</p>
+                </div>
+              </div>
+
+              <div class="setting" role="group" aria-labelledby="browser-row">
+                <span class="setting__label" id="browser-row">This browser</span>
+                <div class="setting__control stack">
+                  <span class="field__help">Notifications reach this browser even when the app is closed.</span>
+                  <div class="row-gap">
+                    <button type="button" class="btn btn--outlined">Turn off</button>
+                    <button type="button" class="btn btn--outlined">Send a test</button>
+                  </div>
+                  <p role="status" class="field__help">Sent to 2 devices. 1 device couldn't be reached.</p>
+                </div>
+              </div>
+
+              <section class="disclosure">
+                <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-right"></span>Other browser states<span class="meta">Each permission state, once</span></button>
+                <div class="disclosure__body stack">
+                  <div class="setting" role="group" aria-label="This browser: not allowed yet">
+                    <span class="setting__label">This browser</span>
+                    <div class="setting__control stack"><span class="field__help">Turn on to get notifications here when the app is closed.</span><div><button type="button" class="btn btn--primary">Turn on</button></div><p role="alert" class="field__help field--error">Couldn't turn on notifications.</p></div>
+                  </div>
+                  <div class="setting" role="group" aria-label="This browser: blocked">
+                    <span class="setting__label">This browser</span>
+                    <div class="setting__control stack"><span class="field__help">Blocked in the browser's site settings.</span><p role="alert" class="field__help field--error">Couldn't turn off notifications.</p></div>
+                  </div>
+                  <div class="setting" role="group" aria-label="This browser: not supported">
+                    <span class="setting__label">This browser</span>
+                    <div class="setting__control stack"><span class="field__help">This browser can't receive push notifications.</span></div>
+                  </div>
+                  <div class="setting" role="group" aria-label="This browser: not secure">
+                    <span class="setting__label">This browser</span>
+                    <div class="setting__control stack"><span class="field__help">Needs HTTPS (or localhost). See docs/online.md.</span></div>
+                  </div>
+                  <div class="setting" role="group" aria-label="This browser: test failed">
+                    <span class="setting__label">This browser</span>
+                    <div class="setting__control stack"><span class="field__help">Turn off · Send a test</span><p role="alert" class="field__help field--error">Couldn't send the test.</p></div>
+                  </div>
+                  <div class="setting" role="group" aria-label="This browser: test result, one device">
+                    <span class="setting__label">This browser</span>
+                    <div class="setting__control stack"><p role="status" class="field__help">Sent to 1 device.</p></div>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="settings"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 7 -->
+  <section class="screen" id="settings-workspaces">
+    <header class="screen__head">
+      <h2>Settings › Workspaces: the Open commands (web note)</h2>
+      <p class="screen__audit">Audit: A40, A106, A109; settings-stats.md items on the Open commands</p>
+      <ul class="screen__notes">
+        <li>The web note says plainly why there are no Open buttons on the web app (A109).</li>
+        <li>Commands save on blur and revert when rejected; they have no visible success (A39 is handled by the Saved text on other rows; here a rejected value reverts).</li>
+        <li>Help texts keep their examples but do not use the command line as the only explanation (A106). Full paths are needed: <code>~</code> and <code>$VARS</code> are not expanded.</li>
+        <li>No copy buttons appear in this group. The Copy feedback (A40) is resolved in About (T12).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="settings"></nav>
+        <aside class="list" aria-label="Settings groups">
+          <div class="list__body" role="listbox" aria-label="Settings groups">
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Appearance</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Notifications</span></span></div>
+            <div class="row" role="option" aria-selected="true"><span class="row__main"><span class="row__title">Workspaces</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Environments</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">About</span></span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><h1>Workspaces</h1></div>
+          </header>
+          <div class="pane-body">
+            <div class="readable stack stack--loose">
+              <p class="alert alert--info" role="status"><span class="icon" data-icon="info"></span><span>The web app has no Open buttons. These commands are kept on the server for parity with the desktop app.</span></p>
+
+              <div class="setting" role="group" aria-labelledby="ws-fm">
+                <span class="setting__label" id="ws-fm">File manager</span>
+                <div class="setting__control stack">
+                  <input class="input" type="text" aria-label="File manager command" placeholder="xdg-open">
+                  <span class="field__help">Opens a workspace's folder. Empty uses the system's. The folder is added at the end, or where {path} is.</span>
+                </div>
+              </div>
+
+              <div class="setting" role="group" aria-labelledby="ws-editor">
+                <span class="setting__label" id="ws-editor">Editor</span>
+                <div class="setting__control stack">
+                  <input class="input" type="text" aria-label="Editor command" placeholder="code">
+                  <span class="field__help">Opens a workspace in your editor: its repo when it has exactly one, otherwise the workspace folder. Empty uses VS Code's <span class="code">code</span>. Try <span class="code">open -a "Visual Studio Code"</span>, <span class="code">cursor</span> or <span class="code">zed</span>; use full paths, since ~ and $VARS aren't expanded.</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="settings"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 8 -->
+  <section class="screen" id="settings-save-failed">
+    <header class="screen__head">
+      <h2>Settings › Reviews: an autosaved switch that failed</h2>
+      <p class="screen__audit">Audit: A39, A96; feedback.md › Disabled states, Save status</p>
+      <ul class="screen__notes">
+        <li>The switch reverts to its saved value and the row says <code>Couldn't save</code> with <code>Retry</code> (A39 is no longer silent).</li>
+        <li>The row shows only its first error (A96), in plain words, not the raw file error.</li>
+        <li>Retry sends the same value again; the status goes back to <code>Saving…</code>, then <code>Saved</code>.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="settings"></nav>
+        <aside class="list" aria-label="Settings groups">
+          <div class="list__body" role="listbox" aria-label="Settings groups">
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Repos</span></span></div>
+            <div class="row" role="option" aria-selected="true"><span class="row__main"><span class="row__title">Reviews</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Forges</span></span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><h1>Reviews</h1></div>
+          </header>
+          <div class="pane-body">
+            <div class="readable stack stack--loose">
+              <div class="setting" role="group" aria-labelledby="clean-failed">
+                <span class="setting__label" id="clean-failed">Clean up finished reviews</span>
+                <div class="setting__control stack">
+                  <span class="switch" role="switch" tabindex="0" aria-checked="true" aria-labelledby="clean-failed-sw"><span class="switch__track"></span><span id="clean-failed-sw">Remove a review's agent and workspace once every reviewer has reported</span></span>
+                  <span class="field__help">The findings are kept. <span class="tag" title="~/.config/ws/config.toml"><span class="icon" data-icon="document"></span>from config.toml · default</span></span>
+                  <div class="row-gap">
+                    <span class="save-status save-status--error"><span class="icon" data-icon="error"></span>Couldn't save</span>
+                    <button type="button" class="btn btn--outlined">Retry</button>
+                  </div>
+                  <p class="field__help field--error" role="alert">Couldn't save: this setting can't be written right now.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="settings"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 9 -->
+  <section class="screen" id="settings-loading">
+    <header class="screen__head">
+      <h2>Settings: group loading</h2>
+      <p class="screen__audit">Audit: A39, A106; feedback.md › Loading</p>
+      <ul class="screen__notes">
+        <li>Each group names what it loads: a Spinner 24 with its label, centred in the pane. No <code>Loading...</code> text.</li>
+        <li>The pane and each group show their own spinner, so a slow group does not hide the others.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="settings"></nav>
+        <aside class="list" aria-label="Settings groups">
+          <div class="list__body" role="listbox" aria-label="Settings groups">
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Repos</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Reviews</span></span></div>
+            <div class="row" role="option"><span class="row__main"><span class="row__title">Forges</span></span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><h1>Settings</h1></div>
+          </header>
+          <div class="pane-body">
+            <div class="readable stack stack--loose">
+              <div class="loading" role="status"><span class="spinner" role="img" aria-label="Loading settings"></span><span>Loading settings</span></div>
+              <div class="loading" role="status"><span class="spinner" role="img" aria-label="Loading repos settings"></span><span>Loading repos settings</span></div>
+              <div class="loading" role="status"><span class="spinner" role="img" aria-label="Loading forges"></span><span>Loading forges</span></div>
+              <div class="loading" role="status"><span class="spinner" role="img" aria-label="Loading profiles"></span><span>Loading profiles</span></div>
+              <div class="loading" role="status"><span class="spinner" role="img" aria-label="Loading profile"></span><span>Loading profile</span></div>
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="settings"></nav>
+      </div>
+    </div>
+  </section>
+
+</main>
+</body>
+</html>
