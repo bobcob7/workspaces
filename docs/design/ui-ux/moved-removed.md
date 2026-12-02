@@ -154,6 +154,7 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Artifact chip tooltip (`title=` attribute) | `ConversationArtifacts.tsx` | MUI `Tooltip` on the chip (what the conversation did, revisions) | no `title=` (Top rule 4) | T17 | done |
 | Artifact and wiki chips as links and buttons with text glyphs (`▣ ▤ ▢`) | `ConversationArtifacts.tsx`, `ArtifactRef.tsx`, `WikiRef.tsx`, `ConversationWiki.tsx` | `ChipButton` with the kit kind and wiki icons; the accessible name is "Open artifact {name}" | A78 | T17 | done |
 | Unresolved artifact reference shows its raw `@artifact:<id>` text | `ArtifactRef.tsx` | "Artifact not found" (the chip still refetches the list and opens the artifact) | A94 (no ids in names); the id is not a name anyone reads | T17 | done |
+| Wiki chip named by its raw `@wiki:` reference (`@wiki:wp-<id>` or `@wiki:<scope>/<path>`) | `WikiRef.tsx` | Chip named "Open wiki page {title}" from the page the store has read; an unknown reference shows "Wiki page not found" (the chip still opens the page) | A94 (no ids in names); chip names are human (tasks-impl T17) | T17 | done |
 
 ## Removed (decorations and duplicates only)
 
