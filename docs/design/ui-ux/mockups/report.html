@@ -192,9 +192,9 @@
 <span><span class="muted">59</span>   return redirect("/login");</span>
 <span><span class="muted">60</span> }</span></pre>
                 <div class="stack stack--tight" role="radiogroup" aria-label="Suggestions">
-                  <label class="card stack stack--tight"><span class="row-gap"><input type="radio" name="suggestion-c-01" checked><span>Send the return path through the login form</span></span><span class="row-gap"><span class="tag">effort: small</span><span class="tag">scope: auth</span></span><span class="muted">Pro: no extra state. Con: needs a login page change.</span></label>
-                  <label class="card stack stack--tight"><span class="row-gap"><input type="radio" name="suggestion-c-01"><span>Stop the loop with a one-time flag</span></span><span class="row-gap"><span class="tag">effort: medium</span><span class="tag">scope: auth, session</span></span><span class="muted">Pro: fixes it in one place. Con: adds a cookie.</span></label>
-                  <label class="card stack stack--tight"><span class="row-gap"><input type="radio" name="suggestion-c-01"><span>Return to the home page on a missing cookie</span></span><span class="row-gap"><span class="tag">effort: small</span><span class="tag">scope: auth</span></span><span class="muted">Pro: smallest change. Con: loses the return path.</span></label>
+                  <button type="button" class="card stack stack--tight" role="radio" aria-checked="true"><span class="row-gap"><span class="radio" aria-hidden="true"><span class="radio__dot"></span></span><span>Send the return path through the login form</span></span><span class="row-gap"><span class="tag">effort: small</span><span class="tag">scope: auth</span></span><span class="muted">Pro: no extra state. Con: needs a login page change.</span></button>
+                  <button type="button" class="card stack stack--tight" role="radio" aria-checked="false"><span class="row-gap"><span class="radio" aria-hidden="true"><span class="radio__dot"></span></span><span>Stop the loop with a one-time flag</span></span><span class="row-gap"><span class="tag">effort: medium</span><span class="tag">scope: auth, session</span></span><span class="muted">Pro: fixes it in one place. Con: adds a cookie.</span></button>
+                  <button type="button" class="card stack stack--tight" role="radio" aria-checked="false"><span class="row-gap"><span class="radio" aria-hidden="true"><span class="radio__dot"></span></span><span>Return to the home page on a missing cookie</span></span><span class="row-gap"><span class="tag">effort: small</span><span class="tag">scope: auth</span></span><span class="muted">Pro: smallest change. Con: loses the return path.</span></button>
                 </div>
                 <label class="field"><span class="field__label">Note</span><textarea class="textarea" rows="2">Keep the return path if it is a same-site path.</textarea><span class="field__help">Saved with the decision you choose.</span></label>
                 <div class="row-gap">
@@ -552,21 +552,15 @@
             <button type="button" class="btn btn--primary drawer__primary">Send to fix-login-review</button>
           </header>
           <div class="drawer__body stack stack--loose">
-            <label class="card row-gap">
-              <input type="radio" name="fix-target" checked>
-              <span class="stack stack--tight">
+            <button type="button" class="card row-gap" role="radio" aria-checked="true"><span class="radio" aria-hidden="true"><span class="radio__dot"></span></span><span class="stack stack--tight">
                 <span class="row-gap"><span>Send to fix-login-review</span><span class="dot" data-status="idle"></span><span class="muted">Idle</span></span>
                 <span class="muted">The agent that requested this review. It reads your decisions with <code class="mono">ws review report --decided fix</code>.</span>
-              </span>
-            </label>
-            <label class="card row-gap">
-              <input type="radio" name="fix-target">
-              <span class="stack stack--tight">
+              </span></button>
+            <button type="button" class="card row-gap" role="radio" aria-checked="false"><span class="radio" aria-hidden="true"><span class="radio__dot"></span></span><span class="stack stack--tight">
                 <span>Start a fix agent</span>
                 <span class="mono">ws agent new fix-login-fix --from 9f2c1e4</span>
                 <span class="muted">The pull request comes from a fork, so the agent starts at the reviewed commit and pushes <code class="mono">fix/login-redirect</code> to origin.</span>
-              </span>
-            </label>
+              </span></button>
             <p class="muted">The fix agent runs on this machine</p>
             <p class="alert alert--error"><span class="icon" data-icon="error"></span><span>The fix agent couldn't start: fix-login-fix already exists on this machine.</span></p>
             <label class="field"><span class="field__label">Message</span><textarea class="textarea mono" rows="8">Fix the findings decided "fix" in the review of owner/repo PR 142 (c-01, c-04). Start from the reviewed commit 9f2c1e4 and keep each change small.</textarea></label>
