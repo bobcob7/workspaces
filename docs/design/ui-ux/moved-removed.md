@@ -25,13 +25,21 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Section actions on phone (New agent, Add repo, …) | Top bar | Top bar on list screens; pane header `⋯` on detail screens | navigation.md › Sections | T5, T13 | planned |
 | Rail shortcut hint | `title="Agents (⌘1)"` | Tooltip with `Kbd` (⌘ on macOS, Ctrl elsewhere) and the `?` shortcuts panel | iconography.md › Rules 2; A10–A13 | T14 | done |
 | Sidebar toggle shortcut hint | `title` "(⌘B)" | IconButton tooltip with `Kbd` | same | T14 | done |
-| Agent: `Detach`, `Rename…`, `Hide`/`Unhide`, `Stop runner`, `Remove…` | Visible buttons / phone menu (disagreeing, A20) | Pane header `⋯` (Remove last after a divider) | navigation.md › Action priority per pane | T16 | planned |
-| Agent: Open in editor / Open folder / Open terminal | "Open..." text menu with a hand-drawn chevron | `Open ▾` MenuButton, visible on wide | navigation.md; terminology renames | T16 | planned |
-| Agent details facts | ▴/▾ toggle (desktop) and a `Details` button (phone) | `Details` disclosure (remembered, `ws.agentDetailsExpanded`), resizable against the conversation | disclosure.md › Collapsibles that already exist; A29, A86 | T16 | planned |
-| "old environment" explanation | Chip `title` tooltip | Chip text "Started before the daemon" + the explanation in the Details facts | Tooltips never hold the only copy (A81) | T16 | planned |
-| Agent view switch | ToggleButtonGroup | `Tabs` (Conversation, Terminal, Shell) | A15 | T16 | planned |
-| Rename agent | Dialog | Inline editor on the pane title (`Rename…` in `⋯`) | disclosure.md mapping A21c | T16 | planned |
-| Remove agent | Dialog | ConfirmDialog (stays open until the result) | A21d, A22 | T16 | planned |
+| Agent: `Detach`, `Rename…`, `Hide`/`Unhide`, `Stop runner`, `Remove…` | Visible buttons / phone menu (disagreeing, A20) | Pane header `⋯` (Remove last after a divider) | navigation.md › Action priority per pane | T16 | done (T16 Part A) |
+| Agent: Open in editor / Open folder / Open terminal | "Open..." text menu with a hand-drawn chevron | `Open ▾` MenuButton, visible on wide | navigation.md; terminology renames | T16 | done (T16 Part A) |
+| Agent details facts | ▴/▾ toggle (desktop) and a `Details` button (phone) | `Details` disclosure (remembered, `ws.agentDetailsExpanded`), resizable against the conversation | disclosure.md › Collapsibles that already exist; A29, A86 | T16 | planned (T16 Part B) |
+| "old environment" explanation | Chip `title` tooltip | Chip text "Started before the daemon" + the explanation in the Details facts | Tooltips never hold the only copy (A81) | T16 | planned (T16 Part B): chip text done (T16 Part A) |
+| Agent view switch | ToggleButtonGroup | `Tabs` (Conversation, Terminal, Shell) | A15 | T16 | done (T16 Part A) |
+| Rename agent | Dialog | Inline editor on the pane title (`Rename…` in `⋯`) | disclosure.md mapping A21c | T16 | done (T16 Part A) |
+| Remove agent | Dialog | ConfirmDialog (stays open until the result) | A21d, A22 | T16 | done (T16 Part A) |
+| Agent header model text | Title-row span with a `title` tooltip (endpoint, alias) | `Tag` in the header tags, tooltip on the Tag | A81 | T16 | done (T16 Part A) |
+| Agent project tag | Facts under Details | Header tags (ProjectTag) | navigation.md › Action priority per pane | T16 | done (T16 Part A) |
+| Rename helper "The directory stays …" | Dialog helper text | Caption under the inline editor | A21c | T16 | done (T16 Part A) |
+| Stop and Hide success toasts | Emitted inside the `stopAgent` and `setEntryHidden` thunks | Emitted by the pane, so Stop carries Resume and Hide carries Undo; errors stay in the thunks | A22 | T16 | done (T16 Part A) |
+| Remove dialog wording | "Remove … workspaces it started?", "Remove 4 workspaces" | "Remove … agents it started?", "Remove 4 agents" | terminology.md | T16 | done (T16 Part A) |
+| Runner Stop button | "Stop" in the header | "Stop runner" in `⋯` (disabled with its reason) | A20, A48 | T16 | done (T16 Part A) |
+| Disabled reasons on agent actions | `title` attribute | Visible reason in the tooltip and `aria-describedby`; one DisabledReason line for offline environments | A48 | T16 | done (T16 Part A) |
+| Phone agent status label | Hidden on phones | Status word always shown | A86 | T16 | done (T16 Part A) |
 | Paste into the terminal (fallback) | Dialog | Inline panel above the terminal | A21e | T18 | planned |
 | Terminal text | Dialog | Drawer (wide) | A21f | T18 | planned |
 | New agent, New shell | Dialogs | Drawers (draft kept, dirty guard) | A21a, A21b | T19 | planned |
