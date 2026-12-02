@@ -8,6 +8,7 @@ import { needsAttention } from "./features/agents/status";
 import { NewAgentDialog } from "./features/create/NewAgentDialog";
 import { NewShellDialog } from "./features/create/NewShellDialog";
 import { useEnvironmentsPolling } from "./features/environments/useEnvironmentsPolling";
+import { BottomNav } from "./features/rail/BottomNav";
 import { Rail } from "./features/rail/Rail";
 import { AddRepoDialog } from "./features/repos/AddRepoDialog";
 import { ReposActions } from "./features/repos/ReposActions";
@@ -43,6 +44,7 @@ import { ShellBackBar } from "./ShellBackBar";
 import { Banner } from "./ui/Banner";
 import { PaneChromeContext, type PaneChrome } from "./ui/paneChrome";
 import { SplitPane } from "./ui/SplitPane";
+import { ShortcutsPanel } from "./ui/ShortcutsPanel";
 import { ToastHost } from "./ui/ToastHost";
 import { PHONE_QUERY, WIDE_QUERY } from "./styles/breakpoints";
 import { useAppDispatch, useAppSelector } from "./store";
@@ -193,6 +195,8 @@ export const App = (): JSX.Element => {
           </div>
         </div>
         <StatsBar />
+        <BottomNav />
+        <ShortcutsPanel />
         <NewAgentDialog />
         <NewShellDialog />
         <AddRepoDialog />
