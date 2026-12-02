@@ -28,17 +28,18 @@ describe("MergeBadge", () => {
     expect(screen.getByText("Needs update")).toBeInTheDocument();
   });
 
-  it("lists every reason and the checks summary in its title", () => {
+  it("shows every other reason and the checks summary as visible text", () => {
     render(<MergeBadge merge={merge({ status: "failing", reasons: ["failing", "awaitingApproval"], checks })} />);
-    expect(screen.getByText("Checks failing")).toHaveAttribute(
-      "title",
-      "Checks failing · Awaiting approval · 2 passed, 1 failed",
-    );
+    expect(screen.getByText("Checks failing")).toBeInTheDocument();
+    expect(screen.getByText("Awaiting approval")).toBeInTheDocument();
+    expect(screen.getByText("2 passed, 1 failed")).toBeInTheDocument();
+    expect(screen.getByText("Checks failing")).not.toHaveAttribute("title");
   });
 
-  it("uses the status label as its title when there are no reasons", () => {
+  it("shows the checks summary as visible text when there are no reasons", () => {
     render(<MergeBadge merge={merge()} />);
-    expect(screen.getByText("Ready to merge")).toHaveAttribute("title", "Ready to merge · 2 passed");
+    expect(screen.getByText("Ready to merge")).toBeInTheDocument();
+    expect(screen.getByText("2 passed")).toBeInTheDocument();
   });
 
   it("is toned as an error for conflicts", () => {
