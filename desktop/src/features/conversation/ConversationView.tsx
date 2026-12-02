@@ -90,9 +90,7 @@ const HintRow = ({ ids }: { readonly ids: readonly string[] }): JSX.Element => (
   <div className={styles.hintRow}>
     <span>Artifacts:</span>
     {ids.map((id) => (
-      <span key={id} className={styles.hintChip}>
-        <ArtifactRef id={id} rev={null} raw={`@artifact:${id}`} />
-      </span>
+      <ArtifactRef key={id} id={id} rev={null} raw={`@artifact:${id}`} />
     ))}
   </div>
 );
@@ -102,9 +100,7 @@ const WikiHintRow = ({ refs }: { readonly refs: readonly string[] }): JSX.Elemen
   <div className={styles.hintRow}>
     <span>Wiki pages:</span>
     {refs.map((reference) => (
-      <span key={reference} className={styles.hintChip}>
-        <WikiRef reference={reference} />
-      </span>
+      <WikiRef key={reference} reference={reference} />
     ))}
   </div>
 );
