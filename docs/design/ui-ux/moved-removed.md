@@ -35,7 +35,9 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Paste into the terminal (fallback) | Dialog | Inline panel above the terminal | A21e | T18 | planned |
 | Terminal text | Dialog | Drawer (wide) | A21f | T18 | planned |
 | New agent, New shell | Dialogs | Drawers (draft kept, dirty guard) | A21a, A21b | T19 | planned |
-| Watched repos | Top-bar button + dialog | Reviews top bar `⋯` › `Watched repos…` → Drawer | navigation.md (Reviews top bar); A21l | T20 | planned |
+| Reviews ↓ from the last active row into an open Dismissed group | ReviewsList.tsx arrow keys (one list) | Active and Dismissed are two lists: ↑/↓ stop at the end of each. Dismissed rows are reached by Tab or click | A12 (keyboard hint kept) | T20 | done, deviation: flagged in report |
+| Watched repos | Top-bar button + dialog | Reviews top bar `⋯` › `Watched repos…` → Drawer | navigation.md (Reviews top bar); A21l | T20 | done |
+| Reviews `Dismissed` group (open or collapsed) | Session state only (`dismissedOpen`) | `Disclosure` `reviews-dismissed`, remembered in `ws.disclosure.reviews-dismissed` | Disclosure (disclosure.md) | T20 | done |
 | PR: `Review with options…`, `Dismiss`/`Restore`, `Open agent` | Visible header buttons | Pane header `⋯` | navigation.md › Action priority | T21 | planned |
 | Start review (edit before starting) | Dialog | Drawer | A21i | T21 | planned |
 | Remove review agent | Dialog | ConfirmDialog | A21m | T21 | planned |
@@ -86,6 +88,7 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 
 | What | Where | Why it can go | Where the information is now | Task | Status |
 |---|---|---|---|---|---|
+| Checking spinner next to the Reviews status | ReviewsActions.tsx (CircularProgress beside the status text) | The spinner is the Check now button's `loading` state, and the status reads "Checking…" | Check now (busy, disabled) and the status text | T20 | done |
 | "Refreshing" spinner next to the Agents actions | AgentsActions.tsx:14 | Background polling (every 4 s) shows nothing (feedback.md › Loading; A45) | The list itself updates; polling failures show a banner | T15 | planned |
 | Text glyphs used as icons (▸ ▾ ▴ ⋯ ● ○ ◌ ✕ × ↳ ◆ ▣ ⌂ ◎ ▤ ▢) | many | Replaced by `ui/icons.tsx` components with words next to them (A77–A79) | Same controls, with icons and text | T4, T15–T34 | planned |
 | Hand-drawn SVG chevron and the MUI `SvgIcon` back arrow | EntryPane.tsx:89, App.tsx:48 | Replaced by `ChevronDownIcon`, `ArrowLeftIcon` | Same buttons | T13, T16 | planned |
