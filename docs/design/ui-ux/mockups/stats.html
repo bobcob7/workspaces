@@ -12,9 +12,11 @@
     .stats-bar { display: flex; height: var(--space-3); overflow: hidden; border-radius: var(--radius-full); background: var(--color-surface-hover); }
     .stats-bar > span { display: block; height: 100%; }
     .stats-bar__input { background: var(--color-accent); }
-    .stats-bar__output { background: var(--status-working); }
+    .stats-bar__output { background: var(--status-done); }
     .stats-bar__cache-write { background: var(--status-idle); }
-    .stats-bar__cache-read { background: var(--color-accent-subtle); }
+    .stats-bar__cache-read { background: var(--status-running); }
+    /* Key swatch: same segment class as the bar, so each label maps to its segment. */
+    .stats-key { display: inline-block; width: var(--space-3); height: var(--space-3); border-radius: var(--radius-full); margin-inline-end: var(--space-2); vertical-align: middle; }
     .stats-meter { display: grid; gap: var(--space-1); padding-bottom: var(--space-2); }
     .stats-meter__head { display: flex; justify-content: space-between; gap: var(--space-2); font-size: var(--font-size-sm); }
   </style>
@@ -141,10 +143,10 @@
                     <span class="stats-bar__cache-read" style="flex-basis: 84%"></span>
                   </div>
                   <ul>
-                    <li>Input 58k (5%)</li>
-                    <li>Output 62k (5%)</li>
-                    <li>Cache write 74k (6%)</li>
-                    <li>Cache read 1M (84%)</li>
+                    <li><span class="stats-key stats-bar__input" aria-hidden="true"></span>Input 58k (5%)</li>
+                    <li><span class="stats-key stats-bar__output" aria-hidden="true"></span>Output 62k (5%)</li>
+                    <li><span class="stats-key stats-bar__cache-write" aria-hidden="true"></span>Cache write 74k (6%)</li>
+                    <li><span class="stats-key stats-bar__cache-read" aria-hidden="true"></span>Cache read 1M (84%)</li>
                     <li>Thinking 18k (part of output)</li>
                   </ul>
                 </div>
@@ -298,10 +300,10 @@
                     <span class="stats-bar__cache-read" style="flex-basis: 78%"></span>
                   </div>
                   <ul>
-                    <li>Input 2.8M (9%)</li>
-                    <li>Output 1.9M (6%)</li>
-                    <li>Cache write 2.2M (7%)</li>
-                    <li>Cache read 24M (78%)</li>
+                    <li><span class="stats-key stats-bar__input" aria-hidden="true"></span>Input 2.8M (9%)</li>
+                    <li><span class="stats-key stats-bar__output" aria-hidden="true"></span>Output 1.9M (6%)</li>
+                    <li><span class="stats-key stats-bar__cache-write" aria-hidden="true"></span>Cache write 2.2M (7%)</li>
+                    <li><span class="stats-key stats-bar__cache-read" aria-hidden="true"></span>Cache read 24M (78%)</li>
                     <li>Thinking 620k (part of output)</li>
                   </ul>
                 </div>
@@ -591,10 +593,10 @@
                 <div class="card__body">
                   <div class="stats-bar" aria-hidden="true"><span style="flex-basis: 0%"></span></div>
                   <ul>
-                    <li>Input 0 (0%)</li>
-                    <li>Output 0 (0%)</li>
-                    <li>Cache write 0 (0%)</li>
-                    <li>Cache read 0 (0%)</li>
+                    <li><span class="stats-key stats-bar__input" aria-hidden="true"></span>Input 0 (0%)</li>
+                    <li><span class="stats-key stats-bar__output" aria-hidden="true"></span>Output 0 (0%)</li>
+                    <li><span class="stats-key stats-bar__cache-write" aria-hidden="true"></span>Cache write 0 (0%)</li>
+                    <li><span class="stats-key stats-bar__cache-read" aria-hidden="true"></span>Cache read 0 (0%)</li>
                     <li>Thinking 0 (part of output)</li>
                   </ul>
                 </div>
