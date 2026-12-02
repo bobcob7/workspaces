@@ -63,6 +63,7 @@ describe("AddEnvironmentDialog", () => {
     await addNamed("linux-server");
     await screen.findByText(code);
     await userEvent.click(screen.getByRole("button", { name: "Copy Then run the agent" }));
+    expect(screen.getByRole("button", { name: "Copy Then run the agent" })).toHaveTextContent("Copied");
     expect(copied).toBe("ws env agent run");
   });
 
