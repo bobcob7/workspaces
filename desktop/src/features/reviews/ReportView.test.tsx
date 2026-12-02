@@ -336,6 +336,33 @@ describe("ReportView", () => {
     expect(actions.getByRole("button", { name: "Fix…" })).toHaveAccessibleDescription("Decide at least one finding first");
   });
 
+  it("says the review is still running, and disables Comment… and Fix…, while the agent works with decided findings", async () => {
+    renderReport(realReport, pullRequest({ group: "reviewing", reviews: [reviewRun({ status: "working" })] }));
+    const actions = within(await screen.findByLabelText("Actions"));
+    expect(actions.getByText("The review is still running")).toBeInTheDocument();
+    expect(actions.getByRole("button", { name: "Comment…" })).toBeDisabled();
+    expect(actions.getByRole("button", { name: "Comment…" })).toHaveAccessibleDescription("The review is still running");
+    expect(actions.getByRole("button", { name: "Fix…" })).toBeDisabled();
+    expect(actions.getByRole("button", { name: "Fix…" })).toHaveAccessibleDescription("The review is still running");
+  });
+
+  it("shows the C, F and S hints on the focused finding only, and moves them with focus", async () => {
+    renderReport(reviewReport({ comments: realReport.comments.map((c) => ({ ...c, decision: null })) }));
+    (await screen.findByRole("button", { name: /^9 Any client/ })).focus();
+    expect(screen.getAllByText("C")).toHaveLength(1);
+    const before = document.querySelector<HTMLElement>("[data-focused]");
+    expect(before).not.toBeNull();
+    expect(within(before as HTMLElement).getByText("C")).toBeInTheDocument();
+    expect(within(before as HTMLElement).getByText("F")).toBeInTheDocument();
+    expect(within(before as HTMLElement).getByText("S")).toBeInTheDocument();
+    await userEvent.keyboard("{ArrowDown}");
+    const after = document.querySelector<HTMLElement>("[data-focused]");
+    expect(after).not.toBe(before);
+    expect(within(after as HTMLElement).getByText("C")).toBeInTheDocument();
+    expect(screen.getAllByText("C")).toHaveLength(1);
+    expect(within(before as HTMLElement).queryByText("C")).toBeNull();
+  });
+
   it("shows a skeleton while the first read of the report is in flight", () => {
     // The pane offers the Findings tab only once a report or an error is known, so the first read is rendered directly.
     const review = reviewRun();
