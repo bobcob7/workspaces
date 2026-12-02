@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { fakeApi, pullRequest, reviewsView, testStore } from "../../test/fixtures";
+import {
+  fakeApi,
+  pullRequest,
+  reviewsView,
+  testStore,
+} from "../../test/fixtures";
 import { fetchReviews } from "./reviewsSlice";
 import { undoRestorePr } from "./undo";
 
@@ -16,15 +21,25 @@ describe("restorePr undo", () => {
   it("does nothing when the pull request is no longer in view", async () => {
     const api = fakeApi();
     const store = testStore({ api });
-    store.dispatch(fetchReviews.fulfilled(reviewsView({ prs: [pullRequest()] }), "req"));
-    await store.dispatch(undoRestorePr({ kind: "restorePr", target: "github.com/gone/repo#9" }));
+    store.dispatch(
+      fetchReviews.fulfilled(reviewsView({ prs: [pullRequest()] }), "req"),
+    );
+    const result = await store.dispatch(
+      undoRestorePr({ kind: "restorePr", target: "github.com/gone/repo#9" }),
+    );
+    // The guard returns before dispatching: without it the thunk would dispatch a rejected restore.
+    expect(result).toBeUndefined();
     expect(api.reviewsRestore).not.toHaveBeenCalled();
   });
 
   it("does nothing before the reviews have loaded", async () => {
     const api = fakeApi();
     const store = testStore({ api });
-    await store.dispatch(undoRestorePr({ kind: "restorePr", target: "github.com/gone/repo#9" }));
+    const result = await store.dispatch(
+      undoRestorePr({ kind: "restorePr", target: "github.com/gone/repo#9" }),
+    );
+    // The guard returns before dispatching: without it the thunk would dispatch a rejected restore.
+    expect(result).toBeUndefined();
     expect(api.reviewsRestore).not.toHaveBeenCalled();
   });
 });
