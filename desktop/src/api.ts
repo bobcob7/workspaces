@@ -617,6 +617,262 @@ export interface ProfileRemoved {
 /** Where an agent role comes from: built into `ws`, a user's file, or a user's file replacing a built-in (ADR 0050). */
 export type RoleSource = "builtin" | "user" | "override";
 
+/** The wiki (design.md Desktop): `ws wiki` JSON as ws prints it, snake_case, with `warnings` on every object. */
+export interface WikiPageSummary {
+  readonly id: string;
+  readonly scope: string;
+  readonly path: string;
+  readonly ref: string;
+  readonly title: string;
+  readonly tags: readonly string[];
+  readonly updated_at: string;
+  readonly etag: string;
+  readonly stale: boolean;
+}
+
+export interface WikiPage extends WikiPageSummary {
+  readonly id_provisional: boolean;
+  readonly aliases: readonly string[];
+  readonly frontmatter: Readonly<Record<string, unknown>> | null;
+  readonly created_at: string;
+  readonly size: number;
+  /** Null unless the call asked for the body. */
+  readonly body: string | null;
+}
+
+/** A page as the editor sends it to `wikiPut`; `baseEtag` set means "only if unchanged". */
+export interface WikiPutInput {
+  readonly scope: string;
+  readonly id: string | null;
+  readonly path: string;
+  readonly title: string;
+  readonly tags: readonly string[];
+  readonly frontmatter: Readonly<Record<string, unknown>> | null;
+  readonly body: string;
+  readonly baseEtag: string | null;
+  readonly createOnly: boolean;
+}
+
+export type WikiScopeKind = "repo" | "project" | "local" | "global";
+
+export interface WikiScopeRef {
+  readonly scope: string;
+  readonly status: string;
+  readonly reason: string | null;
+}
+
+export interface WikiScopeStatus extends WikiScopeRef {
+  readonly kind: WikiScopeKind;
+  readonly writable: boolean;
+  readonly pages: number;
+  readonly dir: string | null;
+  readonly cached_at: string | null;
+}
+
+export interface WikiProjectRef {
+  readonly name: string;
+  readonly source: string;
+  readonly from: string | null;
+}
+
+export interface WikiScopesResult {
+  readonly scopes: readonly WikiScopeStatus[];
+  readonly project: WikiProjectRef | null;
+  readonly warnings: readonly string[];
+}
+
+export interface WikiListResult {
+  readonly pages: readonly WikiPageSummary[];
+  readonly truncated: boolean;
+  readonly scopes: readonly WikiScopeRef[];
+  readonly warnings: readonly string[];
+}
+
+export interface WikiSearchHit {
+  readonly page: WikiPageSummary;
+  readonly score: number;
+  readonly snippet: string;
+  /** Rune offsets into `snippet`, as `[start, end)`. */
+  readonly highlights: readonly (readonly [number, number])[];
+}
+
+export interface WikiSearchResult {
+  readonly query: string;
+  readonly results: readonly WikiSearchHit[];
+  readonly total: number;
+  readonly truncated: boolean;
+  readonly scopes: readonly WikiScopeRef[];
+  readonly warnings: readonly string[];
+}
+
+export interface WikiLinkCounts {
+  readonly outgoing: number;
+  readonly broken: number;
+  readonly backlinks: number;
+}
+
+export interface WikiConversation {
+  readonly workspace: string;
+  readonly name: string;
+  readonly environment: string | null;
+  readonly actions: readonly string[];
+  readonly first_at: string;
+  readonly last_at: string;
+  readonly removed: boolean;
+}
+
+export interface WikiShowResult {
+  readonly page: WikiPage;
+  readonly links: WikiLinkCounts;
+  readonly conversations: readonly WikiConversation[];
+  readonly warnings: readonly string[];
+}
+
+export interface WikiLinkIssue {
+  readonly text: string;
+  readonly line: number;
+  readonly reason: string;
+}
+
+export interface WikiPutResult {
+  readonly page: WikiPage;
+  readonly created: boolean;
+  readonly links: {
+    readonly outgoing: number;
+    readonly broken: readonly WikiLinkIssue[];
+    readonly unresolved: readonly WikiLinkIssue[];
+  };
+  readonly warnings: readonly string[];
+}
+
+export interface WikiMoveResult {
+  readonly page: WikiPage;
+  readonly old_path: string;
+  readonly rewritten: readonly WikiPageSummary[];
+  readonly warnings: readonly string[];
+}
+
+export interface WikiRemoveResult {
+  readonly removed: WikiPageSummary;
+  /** Null for global and repo pages, which have no trash. */
+  readonly trash: string | null;
+  readonly warnings: readonly string[];
+}
+
+export interface WikiOutgoingLink {
+  readonly kind: string;
+  readonly text: string;
+  readonly line: number;
+  readonly fragment: string | null;
+  readonly status: string;
+  readonly reason: string | null;
+  readonly target: WikiPageSummary | null;
+}
+
+export interface WikiBacklink {
+  readonly page: WikiPageSummary;
+  readonly kind: string;
+  readonly text: string;
+  readonly line: number;
+}
+
+export interface WikiLinksResult {
+  readonly page: WikiPageSummary;
+  readonly outgoing: readonly WikiOutgoingLink[];
+  readonly backlinks: readonly WikiBacklink[];
+  readonly warnings: readonly string[];
+}
+
+export interface WikiGraphNode {
+  readonly id: string;
+  readonly scope: string;
+  readonly path: string;
+  readonly title: string;
+  readonly tags: readonly string[];
+  readonly degree: number;
+  readonly missing: boolean;
+}
+
+export interface WikiGraphEdge {
+  readonly from: string;
+  readonly to: string;
+  readonly kind: string;
+  readonly count: number;
+}
+
+export interface WikiGraphResult {
+  readonly nodes: readonly WikiGraphNode[];
+  readonly edges: readonly WikiGraphEdge[];
+  readonly truncated: boolean;
+  readonly warnings: readonly string[];
+}
+
+export interface WikiCheckIssue {
+  readonly page: WikiPageSummary;
+  readonly text: string;
+  readonly line: number;
+  readonly reason: string;
+}
+
+export interface WikiCheckResult {
+  readonly broken: readonly WikiCheckIssue[];
+  readonly unresolved: readonly WikiCheckIssue[];
+  readonly orphans: readonly WikiPageSummary[];
+  readonly provisional: readonly WikiPageSummary[];
+  readonly fixed_ids: readonly WikiPageSummary[];
+  readonly warnings: readonly string[];
+}
+
+export interface WikiProjectListResult {
+  readonly projects: readonly {
+    readonly name: string;
+    readonly description: string;
+    readonly created_at: string;
+    readonly pages: number;
+    readonly workspaces: readonly { readonly id: string; readonly name: string; readonly source: string }[];
+  }[];
+  readonly workspaces: readonly {
+    readonly id: string;
+    readonly project: string | null;
+    readonly source: string;
+    readonly from: string | null;
+  }[];
+  readonly warnings: readonly string[];
+}
+
+export interface WikiProjectSetResult {
+  readonly workspace: string;
+  readonly project: WikiProjectRef | null;
+  readonly warnings: readonly string[];
+}
+
+export interface WikiConversationPage {
+  readonly page: WikiPageSummary;
+  readonly actions: readonly string[];
+  readonly first_at: string;
+  readonly last_at: string;
+}
+
+export interface WikiConversationsResult {
+  readonly pages: readonly WikiConversationPage[];
+  readonly warnings: readonly string[];
+}
+
+export interface WikiCiteResult {
+  readonly recorded: number;
+  readonly skipped: readonly { readonly ref: string; readonly reason: string }[];
+  readonly warnings: readonly string[];
+}
+
+export interface WikiSyncResult {
+  readonly fetched: number;
+  readonly removed: number;
+  readonly pages: number;
+  readonly bytes: number;
+  readonly since: string;
+  readonly warnings: readonly string[];
+}
+
 /** Artifacts (ADR 0078): what `ws artifact` stores, camelCase as the app receives it. */
 export type ArtifactKind = "image" | "markdown" | "text";
 
@@ -1622,6 +1878,34 @@ export const api = {
     call<CommentAdded>("artifact_comment_add", { id, body, reply, anchor }),
   artifactCommentResolve: async (id: string, thread: string, reopen: boolean): Promise<Thread> =>
     call<Thread>("artifact_comment_resolve", { id, thread, reopen }),
+  wikiScopes: async (workspace: string | null): Promise<WikiScopesResult> =>
+    call<WikiScopesResult>("wiki_scopes", { workspace }),
+  wikiList: async (scope: string, prefix: string | null, tag: string | null, workspace: string | null): Promise<WikiListResult> =>
+    call<WikiListResult>("wiki_list", { scope, prefix, tag, workspace }),
+  wikiShow: async (reference: string, workspace: string | null): Promise<WikiShowResult> =>
+    call<WikiShowResult>("wiki_show", { reference, workspace }),
+  wikiPut: async (page: WikiPutInput, workspace: string | null): Promise<WikiPutResult> =>
+    call<WikiPutResult>("wiki_put", { page, workspace }),
+  wikiMove: async (reference: string, newPath: string, baseEtag: string | null, rewrite: boolean, workspace: string | null): Promise<WikiMoveResult> =>
+    call<WikiMoveResult>("wiki_move", { reference, newPath, baseEtag, rewrite, workspace }),
+  wikiRemove: async (reference: string, baseEtag: string | null, workspace: string | null): Promise<WikiRemoveResult> =>
+    call<WikiRemoveResult>("wiki_remove", { reference, baseEtag, workspace }),
+  wikiSearch: async (query: string, scopes: readonly string[] | null, limit: number | null, sort: string | null, workspace: string | null): Promise<WikiSearchResult> =>
+    call<WikiSearchResult>("wiki_search", { query, scopes, limit, sort, workspace }),
+  wikiLinks: async (reference: string, workspace: string | null): Promise<WikiLinksResult> =>
+    call<WikiLinksResult>("wiki_links", { reference, workspace }),
+  wikiGraph: async (scopes: readonly string[] | null, root: string | null, depth: number | null, limit: number | null, workspace: string | null): Promise<WikiGraphResult> =>
+    call<WikiGraphResult>("wiki_graph", { scopes, root, depth, limit, workspace }),
+  wikiCheck: async (scopes: readonly string[] | null, workspace: string | null): Promise<WikiCheckResult> =>
+    call<WikiCheckResult>("wiki_check", { scopes, workspace }),
+  wikiProjects: async (): Promise<WikiProjectListResult> => call<WikiProjectListResult>("wiki_projects"),
+  wikiProjectSet: async (workspace: string, project: string | null, mode: "set" | "clear" | "unset"): Promise<WikiProjectSetResult> =>
+    call<WikiProjectSetResult>("wiki_project_set", { workspace, project, mode }),
+  wikiConversations: async (workspace: string): Promise<WikiConversationsResult> =>
+    call<WikiConversationsResult>("wiki_conversations", { workspace }),
+  wikiCite: async (workspace: string, refs: readonly string[]): Promise<WikiCiteResult> =>
+    call<WikiCiteResult>("wiki_cite", { workspace, refs }),
+  wikiSync: async (): Promise<WikiSyncResult> => call<WikiSyncResult>("wiki_sync"),
   reviewsStart: async (plan: ReviewPlan): Promise<Started> => call<Started>("reviews_start", { plan }),
   reviewReport: async (repo: string, gitRef: string, refresh: boolean, environment = "local", reviewId?: string): Promise<ReviewReport> =>
     call<ReviewReport>("review_report", { repo, gitRef, refresh, environment, reviewId }),

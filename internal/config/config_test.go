@@ -431,3 +431,22 @@ func TestConfig_Claude(t *testing.T) {
 		assert.ErrorContains(t, err, `claude.config_dir must be auto, workspace or shared, not "bogus"`)
 	})
 }
+
+func TestParse_WikiGlobal(t *testing.T) {
+	t.Run("decodes [wiki.global]", func(t *testing.T) {
+		cfg, err := parse([]byte(defaultFile + "[wiki.global]\nurl = \"https://wiki.example.com\"\ntimeout = \"30s\"\ncache = false\n"))
+		require.NoError(t, err)
+		assert.Equal(t, "https://wiki.example.com", cfg.Wiki.Global.URL)
+		assert.Equal(t, "30s", cfg.Wiki.Global.Timeout)
+		assert.False(t, cfg.Wiki.Global.CacheOn())
+	})
+	t.Run("a token in the config file is config_invalid", func(t *testing.T) {
+		_, err := parse([]byte(defaultFile + "[wiki.global]\nurl = \"https://wiki.example.com\"\ntoken = \"secret\"\n"))
+		require.ErrorIs(t, err, ErrInvalid)
+	})
+	t.Run("a bad [wiki.global] doesn't stop the config from loading", func(t *testing.T) {
+		cfg, err := parse([]byte(defaultFile + "[wiki.global]\nurl = \"http://wiki.example.com\"\n"))
+		require.NoError(t, err)
+		assert.Equal(t, "http://wiki.example.com", cfg.Wiki.Global.URL)
+	})
+}

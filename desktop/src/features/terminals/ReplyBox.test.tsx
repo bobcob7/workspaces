@@ -190,6 +190,41 @@ describe("ReplyBox citations", () => {
     expect(api.artifactCite).not.toHaveBeenCalled();
   });
 
+  it("records the wiki pages a sent message cites for a local agent", async () => {
+    const api = fakeApi();
+    renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} citeWorkspaceId="fix-1" />, testStore({ api }));
+    await type("compare @wiki:local/notes with @wiki:wp-3f9a0c1d2e4b");
+    await vi.waitFor(() => expect(api.wikiCite).toHaveBeenCalledWith("fix-1", ["@wiki:local/notes", "@wiki:wp-3f9a0c1d2e4b"]));
+  });
+
+  it("records a wiki page once when a sent message names it twice", async () => {
+    const api = fakeApi();
+    renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} citeWorkspaceId="fix-1" />, testStore({ api }));
+    await type("compare @wiki:local/notes with @wiki:local/notes");
+    await vi.waitFor(() => expect(api.wikiCite).toHaveBeenCalledWith("fix-1", ["@wiki:local/notes"]));
+  });
+
+  it("records at most 100 wiki pages, the most one cite call takes", async () => {
+    const api = fakeApi();
+    const terminals = fakeHost();
+    const refs = Array.from({ length: 101 }, (_, index) => `@wiki:local/page-${index}`);
+    renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} citeWorkspaceId="fix-1" />, testStore({ api, terminals }));
+    const box = screen.getByRole("textbox", { name: "Message" });
+    await userEvent.click(box);
+    await userEvent.paste(refs.join(" "));
+    await userEvent.type(box, "{Enter}");
+    await vi.waitFor(() => expect(api.wikiCite).toHaveBeenCalledWith("fix-1", refs.slice(0, 100)));
+  });
+
+  it("records no wiki pages for a message without wiki references", async () => {
+    const api = fakeApi();
+    const terminals = fakeHost();
+    renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} citeWorkspaceId="fix-1" />, testStore({ api, terminals }));
+    await type("go on");
+    await vi.waitFor(() => expect(terminals.send).toHaveBeenLastCalledWith("attach:a", "\r"));
+    expect(api.wikiCite).not.toHaveBeenCalled();
+  });
+
   it("records nothing when the message couldn't be sent", async () => {
     const api = fakeApi();
     const terminals = fakeHost();

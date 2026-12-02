@@ -8,6 +8,9 @@ import { ArtifactRef } from "../artifacts/ArtifactRef";
 import { LinkedText } from "../artifacts/LinkedText";
 import { artifactLinkMark, rehypeArtifactLinks } from "../artifacts/rehypeArtifactLinks";
 import { parseArtifactHref, splitHint } from "../artifacts/references";
+import { ConversationWiki } from "../wiki/ConversationWiki";
+import { WikiRef } from "../wiki/WikiRef";
+import { splitWikiHint } from "../wiki/wikiLinks";
 import { ConversationArtifacts } from "./ConversationArtifacts";
 import { conversationClosed, fetchConversation } from "./conversationSlice";
 import { toRows, type Row } from "./rows";
@@ -88,13 +91,27 @@ const HintRow = ({ ids }: { readonly ids: readonly string[] }): JSX.Element => (
   </div>
 );
 
-/** A user message: its text, references linked, and its hint line as a row. */
+/** The wiki hint line `ws` appends to a prompt, shown as a row of the pages it names. */
+const WikiHintRow = ({ refs }: { readonly refs: readonly string[] }): JSX.Element => (
+  <div className={styles.hintRow}>
+    <span>Wiki pages:</span>
+    {refs.map((reference) => (
+      <span key={reference} className={styles.hintChip}>
+        <WikiRef reference={reference} />
+      </span>
+    ))}
+  </div>
+);
+
+/** A user message: its text, references linked, and its hint lines as rows. */
 const UserText = ({ text }: { readonly text: string }): JSX.Element => {
-  const { body, ids } = splitHint(text);
+  const wikiHint = splitWikiHint(text);
+  const { body, ids } = splitHint(wikiHint.body);
   return (
     <>
       <LinkedText text={body} />
       {ids !== null && <HintRow ids={ids} />}
+      {wikiHint.refs !== null && <WikiHintRow refs={wikiHint.refs} />}
     </>
   );
 };
@@ -223,6 +240,7 @@ export const ConversationView = ({
   return (
     <div className={styles.root}>
       {linkWorkspaceId !== null && <ConversationArtifacts workspaceId={linkWorkspaceId} />}
+      {linkWorkspaceId !== null && <ConversationWiki workspaceId={linkWorkspaceId} />}
       <div ref={scroller} className={styles.scroller} onScroll={onScroll} role="log" aria-label="Conversation">
         <div className={styles.column}>
           {conversation.error !== null && (

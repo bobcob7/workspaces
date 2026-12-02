@@ -12,6 +12,7 @@ ws machine roles [show | add | edit | rm] …
 ws machine memory [list | get | set | rm] …
 ws machine progress [set | step | show] …
 ws machine artifact [add | list | show | get | put | rm] …
+ws machine wiki [get | search | list | scopes | project | create | update | mv | rm | links | graph | check | import-outline] …
 ```
 
 Commands for agents: start, wait for, list, and remove the workspaces your
@@ -55,6 +56,10 @@ changes nothing. Errors are one JSON line on stderr.
   document, and to read a screenshot or log a person uploaded: `get` copies it
   into your workspace and prints its path; `add` and `put` store your file for
   them to read and comment on.
+- `ws machine wiki` to read and write the wiki, the durable documentation the repos, your
+  project and this machine keep: `search` and `get` find a page, `get` copies
+  it into your workspace and prints its file, and `create`, `update`, `mv`, `rm` and
+  `import-outline` write pages.
 - `ws machine envs` to see which environments your children may start on,
   before `ws machine spawn --env <name>`.
 - `ws machine children` to find your helpers and reviews, and check on

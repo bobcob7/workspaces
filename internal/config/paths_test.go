@@ -21,5 +21,6 @@ func TestNewPaths(t *testing.T) {
 		Environments:   "/cfg/environments",
 		Environment:    "/cfg/environment",
 		Artifacts:      "/cfg/artifacts",
+		Wiki:           "/cfg/wiki",
 	}, paths)
 }

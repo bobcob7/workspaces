@@ -654,3 +654,51 @@ func TestClaudeKey(t *testing.T) {
 		require.ErrorIs(t, err, ErrValueInvalid)
 	})
 }
+
+func TestSettings_WikiGlobal(t *testing.T) {
+	t.Run("lists the wiki keys only when config.toml has the wiki table", func(t *testing.T) {
+		without, err := Settings([]byte(defaultFile))
+		require.NoError(t, err)
+		assert.NotContains(t, settingKeys(without), "wiki.global.url")
+		with, err := Settings([]byte(defaultFile + "[wiki.global]\nurl = \"https://wiki.example.com\"\n"))
+		require.NoError(t, err)
+		assert.Contains(t, settingKeys(with), "wiki.global.url")
+	})
+	t.Run("ws config set round trips a wiki key", func(t *testing.T) {
+		out, changed, err := Set([]byte(defaultFile), "wiki.global.url", []string{"https://wiki.example.com"})
+		require.NoError(t, err)
+		assert.True(t, changed)
+		settings, err := Settings(out)
+		require.NoError(t, err)
+		assert.Equal(t, "https://wiki.example.com", settingValue(t, settings, "wiki.global.url"))
+	})
+	t.Run("the timeout and cache keys show their defaults", func(t *testing.T) {
+		settings, err := Settings([]byte(defaultFile + "[wiki.global]\nurl = \"https://wiki.example.com\"\n"))
+		require.NoError(t, err)
+		assert.Equal(t, "15s", settingValue(t, settings, "wiki.global.timeout"))
+		assert.Equal(t, true, settingValue(t, settings, "wiki.global.cache"))
+	})
+	t.Run("a bad timeout is refused by ws config set", func(t *testing.T) {
+		_, _, err := Set([]byte(defaultFile), "wiki.global.timeout", []string{"soon"})
+		require.Error(t, err)
+	})
+}
+
+func settingKeys(settings []Setting) []string {
+	keys := make([]string, 0, len(settings))
+	for _, s := range settings {
+		keys = append(keys, s.Key)
+	}
+	return keys
+}
+
+func settingValue(t *testing.T, settings []Setting, key string) any {
+	t.Helper()
+	for _, s := range settings {
+		if s.Key == key {
+			return s.Value
+		}
+	}
+	require.Failf(t, "no setting", "%s is not listed", key)
+	return nil
+}

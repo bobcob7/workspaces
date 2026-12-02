@@ -129,6 +129,7 @@ children on other environments are still listed.
 | [`ws config`](docs/tools/ws-config.md)   | List, read, and change `config.toml`'s settings      |
 | [`ws review`](docs/tools/ws-review.md)   | Start structured reviews and triage their reports    |
 | [`ws artifact`](docs/tools/ws-artifact.md) | Hidden: share files with agents and read their comments |
+| [`ws wiki`](docs/tools/ws-wiki.md)       | Hidden: read and edit the wiki for people and the desktop app |
 | [`ws machine`](docs/tools/ws-machine.md) | For agents: start, list, and remove their child workspaces |
 | [`ws llm`](docs/tools/ws-llm.md)         | Print guidance for AI agents                         |
 
@@ -291,6 +292,10 @@ its page in [`docs/tools`](docs/tools/README.md), with unit tests.
   on a remote, and Windows
 - [x] **Artifacts** ([0078](docs/adrs/0078-artifacts.md), [0079](docs/adrs/0079-artifact-comments-and-anchors.md), [0087](docs/adrs/0087-artifacts-from-remote-environments.md)): done
 - [x] **Artifact links** ([0084](docs/adrs/0084-bidirectional-artifact-links.md)): done
+- [x] **Wiki** ([0088](docs/adrs/0088-wiki.md), [tasks](docs/design/wiki/tasks.md)): `ws wiki` and
+  `ws machine wiki`, projects, conversation references, `ws wiki serve`, the
+  global wiki's offline cache with `ws wiki sync`, the desktop app's Wiki
+  section, and the end-to-end tests
 - [ ] **Windows environment agent** ([0081](docs/adrs/0081-windows-environment-agent.md),
   proposed): `ws env agent run` built natively for Windows, with terminals and
   `agent.send` on ConPTY ([0086](docs/adrs/0086-windows-conpty-terminals.md))

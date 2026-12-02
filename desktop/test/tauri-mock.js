@@ -1561,6 +1561,169 @@
   };
   Object.assign(mock.handlers, artifactHandlers);
 
+  // Wiki (design.md Desktop › Mock): three scopes plus a stale global one, nested pages, a Mermaid
+  // page, a broken link, an orphan and a page with three backlinks. window.__wikiMock.conflictNext()
+  // makes the next wiki_put answer wiki_conflict.
+  const wikiScopes = [
+    { scope: "repo:github.com/acme/app", kind: "repo", status: "ok", reason: null, writable: true, pages: 3, dir: "/w/app/docs/wiki", cached_at: null },
+    { scope: "project:infra", kind: "project", status: "ok", reason: null, writable: true, pages: 4, dir: "/c/wiki/projects/infra/pages", cached_at: null },
+    { scope: "local", kind: "local", status: "ok", reason: null, writable: true, pages: 2, dir: "/c/wiki/local/pages", cached_at: null },
+    { scope: "global", kind: "global", status: "stale", reason: "offline", writable: false, pages: 1, dir: null, cached_at: "2026-11-29T09:00:00Z" },
+  ];
+  const wikiTime = "2026-11-30T12:00:00Z";
+  const wikiPage = (scope, id, path, title, tags, body, links = [], stale = false) => ({ scope, id, path, title, tags, body, links, stale, updated_at: wikiTime, created_at: "2026-11-01T09:00:00Z" });
+  const wikiPages = [
+    wikiPage("repo:github.com/acme/app", "wp-a1c0ffee0001", "architecture", "Architecture", ["design"], "# Architecture\n\nThe desktop is a Tauri shell over `ws`. The data flow is in [[architecture/data-flow]].\n\nSee also [[release]] and [[Missing page]].\n", [
+      { kind: "wikilink", text: "[[architecture/data-flow]]", line: 3, status: "ok", reason: null, to: "wp-a1c0ffee0002" },
+      { kind: "wikilink", text: "[[release]]", line: 5, status: "ok", reason: null, to: "wp-a1c0ffee0003" },
+      { kind: "wikilink", text: "[[Missing page]]", line: 5, status: "broken", reason: "not_found", to: null },
+    ]),
+    wikiPage("repo:github.com/acme/app", "wp-a1c0ffee0002", "architecture/data-flow", "Data flow", ["design", "diagram"], "# Data flow\n\n```mermaid\nflowchart LR\n  UI[Desktop] --> WS[ws wiki]\n  WS --> Disk[(pages)]\n```\n\nBack to [[architecture]].\n", [
+      { kind: "wikilink", text: "[[architecture]]", line: 10, status: "ok", reason: null, to: "wp-a1c0ffee0001" },
+    ]),
+    wikiPage("repo:github.com/acme/app", "wp-a1c0ffee0003", "release", "Release", ["ops"], "# Release\n\nCut from main after [[architecture]] is current. Open items: [[Release checklist]].\n", [
+      { kind: "wikilink", text: "[[architecture]]", line: 3, status: "ok", reason: null, to: "wp-a1c0ffee0001" },
+      { kind: "wikilink", text: "[[Release checklist]]", line: 3, status: "broken", reason: "not_found", to: null },
+    ]),
+    wikiPage("project:infra", "wp-3f9a0c1d2e41", "runbooks", "Runbooks", ["ops"], "# Runbooks\n\nStart with [[runbooks/deploy]].\n", [
+      { kind: "wikilink", text: "[[runbooks/deploy]]", line: 3, status: "ok", reason: null, to: "wp-3f9a0c1d2e4b" },
+    ]),
+    wikiPage("project:infra", "wp-3f9a0c1d2e4b", "runbooks/deploy", "Deploy runbook", ["ops", "deploy"], "# Deploy runbook\n\nSee [[runbooks/rollback]] and [Go testing](wiki:global/go/testing).\n\n```mermaid\nflowchart TD\n  Build --> Push --> Roll\n```\n", [
+      { kind: "wikilink", text: "[[runbooks/rollback]]", line: 3, status: "ok", reason: null, to: "wp-3f9a0c1d2e42" },
+      { kind: "markdown", text: "[Go testing](wiki:global/go/testing)", line: 3, status: "unknown", reason: "scope_unavailable", to: null },
+    ]),
+    wikiPage("project:infra", "wp-3f9a0c1d2e42", "runbooks/rollback", "Rollback", ["ops"], "# Rollback\n\nUndo with [[runbooks/deploy]]. Notes: [[Old rollback steps]].\n", [
+      { kind: "wikilink", text: "[[runbooks/deploy]]", line: 3, status: "ok", reason: null, to: "wp-3f9a0c1d2e4b" },
+      { kind: "wikilink", text: "[[Old rollback steps]]", line: 3, status: "broken", reason: "not_found", to: null },
+    ]),
+    wikiPage("project:infra", "wp-3f9a0c1d2e43", "inventory/hosts", "Hosts", ["inventory"], "# Hosts\n\nDeploys go to the hosts listed here; see [[runbooks/deploy]].\n", [
+      { kind: "wikilink", text: "[[runbooks/deploy]]", line: 3, status: "ok", reason: null, to: "wp-3f9a0c1d2e4b" },
+    ]),
+    wikiPage("local", "wp-1ca1ca110001", "scratch/ideas", "Ideas", [], "# Ideas\n\nNothing links here yet.\n"),
+    wikiPage("local", "wp-1ca1ca110002", "glossary", "Glossary", ["reference"], "# Glossary\n\nScope: where a page lives.\n"),
+    wikiPage("global", "wp-610ba1000001", "go/testing", "Go testing", ["go"], "# Go testing\n\nUse testify.\n", [], true),
+  ];
+  let wikiConflict = false;
+  window.__wikiMock = {
+    conflictNext: () => {
+      wikiConflict = true;
+    },
+  };
+  const wikiSummaryOf = (p) => ({ id: p.id, scope: p.scope, path: p.path, ref: `@wiki:${p.scope}/${p.path}`, title: p.title, tags: p.tags, updated_at: p.updated_at, etag: `e-${p.id}`, stale: p.stale });
+  const wikiFullOf = (p) => ({ ...wikiSummaryOf(p), id_provisional: false, aliases: [], frontmatter: null, created_at: p.created_at, size: p.body.length, body: p.body });
+  const wikiFind = (reference) => {
+    const bare = reference.replace(/^@wiki:/, "");
+    const found = wikiPages.find((p) => p.id === bare || `${p.scope}/${p.path}` === bare);
+    if (found === undefined) {
+      throw { code: "wiki_not_found", message: `no wiki page ${reference}` };
+    }
+    return found;
+  };
+  const wikiById = (id) => wikiPages.find((p) => p.id === id);
+  const wikiOutgoing = (p) =>
+    p.links.map((l) => ({ kind: l.kind, text: l.text, line: l.line, fragment: null, status: l.status, reason: l.reason, target: l.to === null ? null : wikiSummaryOf(wikiById(l.to)) }));
+  const wikiBacklinks = (p) =>
+    wikiPages
+      .flatMap((other) => other.links.filter((l) => l.to === p.id).map((l) => ({ page: wikiSummaryOf(other), kind: l.kind, text: l.text, line: l.line })));
+  const wikiListed = (scope) => wikiPages.filter((p) => scope === undefined || scope === null || scope.length === 0 || scope.includes(p.scope));
+  const wikiMatches = (query) => {
+    const needle = query.trim().toLowerCase();
+    return wikiPages.filter((p) => p.title.toLowerCase().includes(needle) || p.body.toLowerCase().includes(needle));
+  };
+  const wikiPut = (page) => {
+    if (wikiConflict) {
+      wikiConflict = false;
+      throw { code: "wiki_conflict", message: "Changed since you opened it", details: { reason: "etag" } };
+    }
+    const existing = page.id === null ? undefined : wikiById(page.id);
+    const saved = existing ?? { id: `wp-${String(wikiPages.length + 1).padStart(12, "0")}`, links: [], stale: false, created_at: wikiTime };
+    Object.assign(saved, { scope: page.scope, path: page.path, title: page.title, tags: page.tags, body: page.body, updated_at: wikiTime });
+    if (existing === undefined) {
+      wikiPages.push(saved);
+    }
+    return { page: wikiFullOf(saved), created: existing === undefined, links: { outgoing: 0, broken: [], unresolved: [] }, warnings: [] };
+  };
+  const wikiHandlers = {
+    wiki_scopes: ({ workspace }) => ({ scopes: wikiScopes.filter((s) => s.kind !== "repo" || (workspace !== undefined && workspace !== null)), project: { name: "infra", source: "workspace", from: null }, warnings: [] }),
+    wiki_list: ({ scope, prefix }) => ({
+      pages: wikiListed(scope === undefined || scope === null ? undefined : [scope])
+        .filter((p) => prefix === undefined || prefix === null || p.path.startsWith(prefix))
+        .map(wikiSummaryOf),
+      truncated: false,
+      scopes: wikiScopes.map((s) => ({ scope: s.scope, status: s.status, reason: s.reason })),
+      warnings: [],
+    }),
+    wiki_show: ({ reference }) => {
+      const p = wikiFind(reference);
+      return { page: wikiFullOf(p), links: { outgoing: p.links.length, broken: p.links.filter((l) => l.status === "broken").length, backlinks: wikiBacklinks(p).length }, conversations: [], warnings: [] };
+    },
+    wiki_put: ({ page }) => wikiPut(page),
+    wiki_move: ({ reference, newPath }) => {
+      const p = wikiFind(reference);
+      const oldPath = p.path;
+      p.path = newPath;
+      p.updated_at = wikiTime;
+      return { page: wikiFullOf(p), old_path: oldPath, rewritten: [], warnings: [] };
+    },
+    wiki_remove: ({ reference }) => {
+      const p = wikiFind(reference);
+      wikiPages.splice(wikiPages.indexOf(p), 1);
+      return { removed: wikiSummaryOf(p), trash: null, warnings: [] };
+    },
+    wiki_search: ({ query, scopes }) => {
+      const hits = wikiMatches(query)
+        .filter((p) => scopes === undefined || scopes === null || scopes.length === 0 || scopes.includes(p.scope))
+        .map((p) => {
+          const at = p.body.toLowerCase().indexOf(query.trim().toLowerCase());
+          const start = Math.max(0, at);
+          const snippet = p.body.slice(start, start + 120);
+          return { page: wikiSummaryOf(p), score: 1, snippet, highlights: at < 0 ? [] : [[0, Math.min(query.trim().length, snippet.length)]] };
+        });
+      return { query, results: hits, total: hits.length, truncated: false, scopes: wikiScopes.map((s) => ({ scope: s.scope, status: s.status, reason: s.reason })), warnings: [] };
+    },
+    wiki_links: ({ reference }) => {
+      const p = wikiFind(reference);
+      return { page: wikiSummaryOf(p), outgoing: wikiOutgoing(p), backlinks: wikiBacklinks(p), warnings: [] };
+    },
+    wiki_graph: () => {
+      const edges = wikiPages.flatMap((p) => p.links.filter((l) => l.to !== null).map((l) => ({ from: p.id, to: l.to, kind: l.kind, count: 1 })));
+      const nodes = wikiPages.map((p) => ({ id: p.id, scope: p.scope, path: p.path, title: p.title, tags: p.tags, degree: edges.filter((e) => e.from === p.id || e.to === p.id).length, missing: false }));
+      return { nodes, edges, truncated: false, warnings: [] };
+    },
+    wiki_check: () => {
+      const broken = wikiPages.flatMap((p) => p.links.filter((l) => l.status === "broken").map((l) => ({ page: wikiSummaryOf(p), text: l.text, line: l.line, reason: l.reason })));
+      const unresolved = wikiPages.flatMap((p) => p.links.filter((l) => l.status === "unknown").map((l) => ({ page: wikiSummaryOf(p), text: l.text, line: l.line, reason: l.reason })));
+      const orphans = wikiPages.filter((p) => wikiBacklinks(p).length === 0).map(wikiSummaryOf);
+      return { broken, unresolved, orphans, provisional: [], fixed_ids: [], warnings: [] };
+    },
+    wiki_projects: () => ({
+      projects: [
+        { name: "infra", description: "Deploys and hosts", created_at: "2026-11-01T09:00:00Z", pages: 4, workspaces: [{ id: "orch", name: "orch", source: "set" }] },
+        { name: "docs", description: "Writing", created_at: "2026-11-10T09:00:00Z", pages: 0, workspaces: [] },
+      ],
+      workspaces: [
+        { id: "orch", project: "infra", source: "set", from: null },
+        { id: "wiki-t17-impl", project: "infra", source: "inherited", from: "orch" },
+      ],
+      warnings: [],
+    }),
+    wiki_project_set: ({ workspace, project, mode }) => ({
+      workspace,
+      project: mode === "set" ? { name: project, source: "set", from: null } : null,
+      warnings: [],
+    }),
+    wiki_conversations: () => ({
+      pages: [
+        { page: wikiSummaryOf(wikiById("wp-3f9a0c1d2e4b")), actions: ["read"], first_at: "2026-11-30T10:00:00Z", last_at: "2026-11-30T11:00:00Z" },
+        { page: wikiSummaryOf(wikiById("wp-3f9a0c1d2e42")), actions: ["read", "cite"], first_at: "2026-11-30T10:05:00Z", last_at: "2026-11-30T11:05:00Z" },
+      ],
+      warnings: [],
+    }),
+    wiki_cite: ({ refs }) => ({ recorded: refs.length, skipped: [], warnings: [] }),
+    wiki_sync: () => ({ fetched: 3, removed: 0, pages: 1, bytes: 2048, since: "2026-11-29T09:00:00Z", warnings: [] }),
+  };
+  Object.assign(mock.handlers, wikiHandlers);
+
   Object.assign(mock.handlers, {
     list_entries: () => ({ entries: data.entries, warnings: [] }),
     runner_settings_get: () => data.runnerSettings,

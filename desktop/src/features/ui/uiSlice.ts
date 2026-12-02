@@ -9,15 +9,18 @@ const pickedTypes: readonly string[] = [
   "loops/loopSelected",
   "reviews/reviewSelected",
   "artifacts/artifactSelected",
+  "wiki/pageSelected",
 ];
 /** Actions that open a section's detail pane on a phone. */
 const linkTypes: readonly string[] = ["artifacts/artifactLinkOpened"];
 const openedTypes: readonly string[] = ["loops/creatingStarted", "settings/groupChosen", "stats/windowChosen"];
+/** Wiki actions that show a view in the detail pane: a mode (new, search, graph, check) or a page's graph. */
+const wikiDetailTypes: readonly string[] = ["wiki/wikiModeChosen", "wiki/wikiPageGraphChosen"];
 
 export type Dialog = "agent" | "shell";
 
 /** The app's sections, in rail order (ADR 0031). */
-export type Section = "agents" | "repos" | "reviews" | "loops" | "artifacts" | "stats" | "settings";
+export type Section = "agents" | "repos" | "reviews" | "loops" | "artifacts" | "wiki" | "stats" | "settings";
 
 /** How an agent is shown: its conversation, or the claude attach terminal. */
 export type AgentView = "conversation" | "terminal" | "shell";
@@ -141,6 +144,19 @@ const uiSlice = createSlice({
         (action) => linkTypes.includes(action.type),
         (state) => {
           state.section = "artifacts";
+          state.narrowPane = "detail";
+        },
+      )
+      .addMatcher(
+        (action) => action.type === "wiki/wikiLinkOpened",
+        (state) => {
+          state.section = "wiki";
+          state.narrowPane = "detail";
+        },
+      )
+      .addMatcher(
+        (action) => wikiDetailTypes.includes(action.type),
+        (state) => {
           state.narrowPane = "detail";
         },
       )

@@ -35,6 +35,18 @@ ws machine artifact rm <ID>...
 ws machine artifact comment list <ID> [--open]
 ws machine artifact comment add <ID> (--body <text> | --body-file <path|->) [--reply <thread> | --quote <text> [--line <n>]]
 ws machine artifact comment resolve <ID> <THREAD> [--reopen]
+ws machine wiki get <REF> [--body] [--out <dir>]
+ws machine wiki search <QUERY> [--scope <s>]... [--limit <n>] [--sort relevance|updated|title]
+ws machine wiki list [--scope <s>]... [--prefix <path>] [--tag <t>] [--limit <n>]
+ws machine wiki create <PATH> <FILE|-> [--scope <s>] [--title <t>] [--tag <t>]...
+ws machine wiki update <REF> <FILE|-> [--base-etag <e>] [--title <t>] [--tag <t>]... [--keep-tags]
+ws machine wiki mv <REF> <NEW_PATH> [--base-etag <e>] [--no-rewrite]
+ws machine wiki rm <REF> [--base-etag <e>]
+ws machine wiki links <REF>
+ws machine wiki graph [--scope <s>]... [--root <REF>] [--depth <1-3>] [--limit <n>]
+ws machine wiki check [--scope <s>]... [--fix-ids]
+ws machine wiki scopes
+ws machine wiki project
 ```
 
 ## Description
@@ -590,6 +602,51 @@ or, with `--reply <thread>`, a comment on thread `t<n>`. `--quote` with
 Marks the thread resolved, or with `--reopen` open again. Prints
 `{"artifact_id": "art-…", "thread": <thread>, "warnings": []}`.
 
+## ws machine wiki
+
+The wiki's pages for agents: read, search and write pages in the scopes the
+caller can see. `<REF>` is `@wiki:<scope>/<path>`, `@wiki:wp-<12 hex>`, or a
+bare path, which is looked up in the visible scopes in order (repo, project,
+local, global); the first match wins and the others are named in `warnings`.
+Every command prints one JSON object with `warnings` (`[]` when none), and
+acts for the caller, as the other `ws machine` commands do. Agents see their
+workspace's repos, their effective project, `local`, and `global`; another
+project is `wiki_forbidden`. Outside a workspace, a command fails with
+`outside_workspace`. On an enrolled remote environment, `project` and `local`
+are `wiki_unreachable`.
+
+The global flags (`--config-dir`, `--json`, `--quiet`, `--verbose`) are
+described in [Global flags](README.md#global-flags). The design is in
+[0088](../adrs/0088-wiki.md).
+
+| Command | What it does |
+| --- | --- |
+| `get <REF> [--body] [--out <dir>]` | Copies the page to `<workspace>/.ws-wiki/<scope>/<path>.md`, or into `--out` as `<last segment>.md`, and prints its `file`. `--body` adds the body. A repo page's `file` is its own file in the checkout, and nothing is copied. Records a read |
+| `search <QUERY> [--scope <s>]... [--limit <n>] [--sort relevance\|updated\|title]` | Ranked search over the visible scopes; `--limit` is 1 to 200 (default 20). Each result has `score` (0 to 1), `snippet` and `highlights` |
+| `list [--scope <s>]... [--prefix <path>] [--tag <t>] [--limit <n>]` | Pages sorted by scope order, then path; `--limit` is 1 to 1000 (default 1000) |
+| `create <PATH> <FILE\|-> [--scope <s>] [--title <t>] [--tag <t>]...` | Creates a page from a Markdown file (at most 1 MiB; `-` is stdin), with or without front matter. The scope defaults to your project, else `local`. `wiki_exists` if the path or an alias is taken |
+| `update <REF> <FILE\|-> [--base-etag <e>] [--title <t>] [--tag <t>]... [--keep-tags]` | Replaces the page, keeping its id and path. Tags are replaced only with `--tag`; `--keep-tags` keeps them when the file has tags. An `id` in the file must match the page's |
+| `mv <REF> <NEW_PATH> [--base-etag <e>] [--no-rewrite]` | Moves the page, keeping its id; the old path becomes an alias, and links to it in the same scope are rewritten unless `--no-rewrite` |
+| `rm <REF> [--base-etag <e>]` | Removes the page, moving its file to the trash where the scope keeps one (`trash` is `null` for global and repo) |
+| `links <REF>` | Outgoing links, with each link's `status` (`ok`, `broken`, or unresolved) and its target, and the backlinks into the page |
+| `graph [--scope <s>]... [--root <REF>] [--depth <1-3>] [--limit <n>]` | Nodes and edges. `--root` limits it to pages within `--depth` links; `--limit` is 1 to 2000 (default 2000) |
+| `check [--scope <s>]... [--fix-ids]` | Broken and unresolved links, orphans, and provisional ids. `--fix-ids` writes ids for the scope's provisional pages |
+| `scopes` | The scopes you can read, with `kind`, `writable`, `status`, page count and, for a repo, its `dir` |
+| `project` | The project this workspace's pages belong to: `{"project":{"name","source","from"},"warnings":[]}`, or `{"project":null,…}`. `source` is `set`, `inherited`, `ancestor` or `cleared`. Agents only read it; people set it with [`ws wiki project`](ws-wiki.md) or `ws claude --project` |
+
+The `scopes` output, from `ws wiki scopes` in a temp config directory (the
+same object, for the caller's scopes):
+
+```json
+{"scopes":[{"scope":"project:infra","kind":"project","writable":true,"status":"ok","pages":0,"dir":null,"cached_at":null,"reason":null},{"scope":"local","kind":"local","writable":true,"status":"ok","pages":1,"dir":null,"cached_at":null,"reason":null}],"project":null,"warnings":[]}
+```
+
+`create` and `update` return `{"page":{…,"body":null},"created":true,"links":{"outgoing","broken","unresolved"},"warnings":[…]}`.
+A write without `--base-etag` goes ahead with a warning. `rm` returns
+`{"removed":{summary},"trash":"…"|null,"warnings":[]}`.
+
+Exit codes for `ws machine wiki` are in [Errors](#errors).
+
 ## Errors
 
 | Situation                                       | Error code          | Exit |
@@ -632,6 +689,16 @@ Marks the thread resolved, or with `--reopen` open again. Prints
 | `artifact`: a revision, thread, comment or store limit | `artifact_full` | 4 |
 | `artifact rm` of an artifact another tree or a person created | `artifact_forbidden` | 4 |
 | any `artifact` command on an enrolled environment agent's machine that can't reach the controller's artifact API; `details.reason` is `identity`, `no_endpoint`, `offline`, `certificate` or `refused` | `artifact_unreachable` | 1 |
+| `wiki`: outside a workspace | `outside_workspace` | 2 |
+| `wiki`: bad flags or arguments | `usage` | 2 |
+| `wiki`: a bad path, scope, ref, query, front matter, page over 1 MiB, or invalid UTF-8 | `wiki_invalid` | 2 |
+| `wiki`: no such page or scope | `wiki_unknown` | 3 |
+| `wiki create` or `mv`: the path or an alias is taken | `wiki_exists` | 4 |
+| `wiki`: `--base-etag` doesn't match, or the scope is locked for over 5 s | `wiki_conflict` | 4 |
+| `wiki`: 10 000 pages in the scope, or the global cache or server is full | `wiki_full` | 4 |
+| `wiki`: another project's page, or a repo outside your workspace | `wiki_forbidden` | 4 |
+| `wiki`: global is unreachable and not cached, or `project` or `local` on a remote environment | `wiki_unreachable` | 1 |
+| `wiki`: `[wiki.global]` in `config.toml` is invalid | `config_invalid` | 1 |
 
 `spawn` fails as [`ws claude`](ws-claude.md) does, and `rm`'s items as
 [`ws rm`](ws-rm.md)'s do.

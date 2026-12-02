@@ -34,6 +34,9 @@ mod stats;
 mod test_support;
 mod transcript;
 mod tray;
+mod wiki;
+#[cfg(feature = "desktop")]
+mod wiki_citations;
 mod ws_config;
 
 #[cfg(feature = "desktop")]
@@ -83,6 +86,10 @@ pub fn run() {
             tauri::async_runtime::spawn(state.reviews.clone().run(deps));
             tauri::async_runtime::spawn(loops::tick_forever(state.runner.clone()));
             tauri::async_runtime::spawn(citations::sweep_forever(
+                state.runner.clone(),
+                state.jobs_dir.clone(),
+            ));
+            tauri::async_runtime::spawn(wiki_citations::sweep_forever(
                 state.runner.clone(),
                 state.jobs_dir.clone(),
             ));
@@ -202,6 +209,21 @@ pub fn run() {
             artifacts::artifact_comment_add,
             artifacts::artifact_comment_resolve,
             artifacts::artifact_cite,
+            wiki::wiki_scopes,
+            wiki::wiki_list,
+            wiki::wiki_show,
+            wiki::wiki_put,
+            wiki::wiki_move,
+            wiki::wiki_remove,
+            wiki::wiki_search,
+            wiki::wiki_links,
+            wiki::wiki_graph,
+            wiki::wiki_check,
+            wiki::wiki_projects,
+            wiki::wiki_project_set,
+            wiki::wiki_conversations,
+            wiki::wiki_cite,
+            wiki::wiki_sync,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the app")

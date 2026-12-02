@@ -211,6 +211,29 @@ func TestGuideTopics(t *testing.T) {
 		assert.Contains(t, spawn, "ws machine result PASS --file -")
 		assert.Contains(t, spawn, "ws machine progress")
 	})
+	t.Run("the wiki overview covers the write commands and the read recording", func(t *testing.T) {
+		wikiGuide := mustGuide(t, "machine wiki")
+		synopsis, _, _ := strings.Cut(strings.TrimPrefix(wikiGuide, "# ws machine wiki\n"), "\n\n")
+		for _, op := range []string{"get", "search", "list", "scopes", "project", "create", "update", "mv", "rm", "links", "graph", "check", "import-outline"} {
+			assert.Contains(t, synopsis, op, "the usage line of ws machine wiki omits %s", op)
+		}
+		assert.NotContains(t, wikiGuide, "a person writes them")
+		assert.NotContains(t, wikiGuide, "Reads are not recorded")
+		assert.Contains(t, wikiGuide, "`get` records that your conversation read the page")
+		assert.NotContains(t, wikiGuide, "your workspace read the page")
+		assert.Contains(t, wikiGuide, "`search`, `list` and the other\ncommands record nothing")
+		assert.Contains(t, mustGuide(t, "machine wiki get"), "`get` records that your conversation read the page")
+		assert.NotContains(t, mustGuide(t, "machine wiki get"), "`get` does not change the page.\n")
+		assert.NotContains(t, mustGuide(t, ""), "`ws llm machine wiki`: read the wiki")
+		assert.NotContains(t, mustGuide(t, "machine"), "`ws machine wiki` to read the wiki")
+		assert.Contains(t, mustGuide(t, ""), "`ws llm machine wiki`: read and write the wiki")
+		assert.Contains(t, mustGuide(t, "machine"), "import-outline] …")
+		assert.Contains(t, mustGuide(t, "machine"), "`ws machine wiki` to read and write the wiki")
+		assert.NotContains(t, (&App{}).newMachineWikiCmd().Short, "Read and search")
+		prose, _, _ := strings.Cut(wikiGuide, "\n## Exit codes")
+		assert.Contains(t, prose, "`wiki_forbidden`", "the overview says which scopes agents may not write")
+		assert.Contains(t, mustGuide(t, "machine"), "ws machine wiki [get | search | list | scopes | project | create | update | mv | rm | links | graph | check")
+	})
 	t.Run("the overview points to every guide", func(t *testing.T) {
 		overview := mustGuide(t, "")
 		for _, topic := range guideTopics()[1:] {

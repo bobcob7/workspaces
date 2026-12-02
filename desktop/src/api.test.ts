@@ -163,3 +163,34 @@ describe("api loop commands with an environment", () => {
     expect(invoke).toHaveBeenLastCalledWith("loops_memory_remove", { name: "deps", key: "k", environment: "linux-server" });
   });
 });
+
+describe("api wiki commands", () => {
+  const page = { scope: "local", id: null, path: "notes/a", title: "A", tags: [], frontmatter: null, body: "# A", baseEtag: null, createOnly: true };
+
+  it("wikiPut sends the page and the workspace", async () => {
+    await api.wikiPut(page, null);
+    expect(invoke).toHaveBeenLastCalledWith("wiki_put", { page, workspace: null });
+  });
+
+  it("wikiMove passes the etag, the rewrite flag and the workspace", async () => {
+    await api.wikiMove("local/a", "b", "sha256:1", false, "w-1");
+    expect(invoke).toHaveBeenLastCalledWith("wiki_move", {
+      reference: "local/a",
+      newPath: "b",
+      baseEtag: "sha256:1",
+      rewrite: false,
+      workspace: "w-1",
+    });
+  });
+
+  it("wikiSearch sends the scopes, limit and sort", async () => {
+    await api.wikiSearch("deploy", ["local", "project:infra"], 20, "title", null);
+    expect(invoke).toHaveBeenLastCalledWith("wiki_search", {
+      query: "deploy",
+      scopes: ["local", "project:infra"],
+      limit: 20,
+      sort: "title",
+      workspace: null,
+    });
+  });
+});

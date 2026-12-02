@@ -1,0 +1,9 @@
+.action {
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .action {
+    min-height: 40px;
+  }
+}

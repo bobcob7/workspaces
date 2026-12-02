@@ -100,6 +100,8 @@ type Config struct {
 	Environments Environments `toml:"environments"`
 	// Claude is [claude] (ADR 0085).
 	Claude Claude `toml:"claude"`
+	// Wiki is [wiki] (ADR 0088).
+	Wiki Wiki `toml:"wiki"`
 	// RunnerErr is why the runner's tables can't be used, or nil (ADR 0071).
 	RunnerErr error `toml:"-"`
 	// roleRunners is each runner.roles.<role>.runner as written; roleRunnersBad
@@ -411,6 +413,7 @@ type coreFile struct {
 	Review       Review       `toml:"review"`
 	Environments Environments `toml:"environments"`
 	Claude       Claude       `toml:"claude"`
+	Wiki         Wiki         `toml:"wiki"`
 }
 
 // withoutRunnerTables is data with the runner's sections cut out, so a
@@ -455,7 +458,7 @@ func parseCore(data []byte) (Config, error) {
 	if keys := undecodedNames(meta.Undecoded(), false); len(keys) > 0 {
 		return Config{}, fmt.Errorf("%w: unknown keys %s%s", ErrInvalid, strings.Join(keys, ", "), tokenHint(keys))
 	}
-	cfg := Config{Defaults: core.Defaults, Hosts: core.Hosts, Review: core.Review, Environments: core.Environments, Claude: core.Claude}
+	cfg := Config{Defaults: core.Defaults, Hosts: core.Hosts, Review: core.Review, Environments: core.Environments, Claude: core.Claude, Wiki: core.Wiki}
 	return cfg.normalize(meta.IsDefined("defaults", "host"))
 }
 
@@ -501,7 +504,7 @@ func (c Config) normalize(hostSet bool) (Config, error) { //nolint:gocritic // h
 	if err := c.Claude.check(); err != nil {
 		return Config{}, err
 	}
-	return Config{Defaults: Defaults{Host: host, Owners: owners}, Hosts: hosts, Review: c.Review, Environments: c.Environments, Claude: c.Claude}, nil
+	return Config{Defaults: Defaults{Host: host, Owners: owners}, Hosts: hosts, Review: c.Review, Environments: c.Environments, Claude: c.Claude, Wiki: c.Wiki}, nil
 }
 
 // normalizeHosts lowercases names, fills an empty kind with "auto", and

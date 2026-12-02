@@ -10,7 +10,7 @@ use crate::pty::TermSpec;
 use crate::reviews;
 use crate::runner::AppError;
 use crate::{
-    artifacts, cache, environments, loops, roles, runner_service, secrets, stats, ws_config,
+    artifacts, cache, environments, loops, roles, runner_service, secrets, stats, wiki, ws_config,
 };
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -183,6 +183,21 @@ pub const COMMANDS: &[&str] = &[
     "artifact_comment_add",
     "artifact_comment_resolve",
     "artifact_cite",
+    "wiki_scopes",
+    "wiki_list",
+    "wiki_show",
+    "wiki_put",
+    "wiki_move",
+    "wiki_remove",
+    "wiki_search",
+    "wiki_links",
+    "wiki_graph",
+    "wiki_check",
+    "wiki_projects",
+    "wiki_project_set",
+    "wiki_conversations",
+    "wiki_cite",
+    "wiki_sync",
 ];
 
 /// Runs `command` with Tauri-style camelCase `args` (`Value::Null` = `{}`).
@@ -811,6 +826,122 @@ pub async fn dispatch(
             let (workspace, refs) = args!(args, { workspace: String, refs: Vec<String> });
             result(artifacts::artifact_cite(State::new(&ctx.state), workspace, refs).await)
         }
+        "wiki_scopes" => {
+            let workspace = args!(args, { workspace: Option<String> });
+            result(wiki::wiki_scopes(State::new(&ctx.state), workspace).await)
+        }
+        "wiki_list" => {
+            let (scope, prefix, tag, workspace) = args!(args, {
+                scope: String,
+                prefix: Option<String>,
+                tag: Option<String>,
+                workspace: Option<String>,
+            });
+            result(wiki::wiki_list(State::new(&ctx.state), scope, prefix, tag, workspace).await)
+        }
+        "wiki_show" => {
+            let (reference, workspace) =
+                args!(args, { reference: String, workspace: Option<String> });
+            result(wiki::wiki_show(State::new(&ctx.state), reference, workspace).await)
+        }
+        "wiki_put" => {
+            let (page, workspace) =
+                args!(args, { page: wiki::PutInput, workspace: Option<String> });
+            result(wiki::wiki_put(State::new(&ctx.state), page, workspace).await)
+        }
+        "wiki_move" => {
+            let (reference, new_path, base_etag, rewrite, workspace) = args!(args, {
+                reference: String,
+                new_path: String,
+                base_etag: Option<String>,
+                rewrite: bool,
+                workspace: Option<String>,
+            });
+            result(
+                wiki::wiki_move(
+                    State::new(&ctx.state),
+                    reference,
+                    new_path,
+                    base_etag,
+                    rewrite,
+                    workspace,
+                )
+                .await,
+            )
+        }
+        "wiki_remove" => {
+            let (reference, base_etag, workspace) = args!(args, {
+                reference: String,
+                base_etag: Option<String>,
+                workspace: Option<String>,
+            });
+            result(wiki::wiki_remove(State::new(&ctx.state), reference, base_etag, workspace).await)
+        }
+        "wiki_search" => {
+            let (query, scopes, limit, sort, workspace) = args!(args, {
+                query: String,
+                scopes: Option<Vec<String>>,
+                limit: Option<u32>,
+                sort: Option<String>,
+                workspace: Option<String>,
+            });
+            result(
+                wiki::wiki_search(
+                    State::new(&ctx.state),
+                    query,
+                    scopes,
+                    limit,
+                    sort,
+                    workspace,
+                )
+                .await,
+            )
+        }
+        "wiki_links" => {
+            let (reference, workspace) =
+                args!(args, { reference: String, workspace: Option<String> });
+            result(wiki::wiki_links(State::new(&ctx.state), reference, workspace).await)
+        }
+        "wiki_graph" => {
+            let (scopes, root, depth, limit, workspace) = args!(args, {
+                scopes: Option<Vec<String>>,
+                root: Option<String>,
+                depth: Option<u32>,
+                limit: Option<u32>,
+                workspace: Option<String>,
+            });
+            result(
+                wiki::wiki_graph(
+                    State::new(&ctx.state),
+                    scopes,
+                    root,
+                    depth,
+                    limit,
+                    workspace,
+                )
+                .await,
+            )
+        }
+        "wiki_check" => {
+            let (scopes, workspace) =
+                args!(args, { scopes: Option<Vec<String>>, workspace: Option<String> });
+            result(wiki::wiki_check(State::new(&ctx.state), scopes, workspace).await)
+        }
+        "wiki_projects" => result(wiki::wiki_projects(State::new(&ctx.state)).await),
+        "wiki_project_set" => {
+            let (workspace, project, mode) =
+                args!(args, { workspace: String, project: Option<String>, mode: String });
+            result(wiki::wiki_project_set(State::new(&ctx.state), workspace, project, mode).await)
+        }
+        "wiki_conversations" => {
+            let workspace = args!(args, { workspace: String });
+            result(wiki::wiki_conversations(State::new(&ctx.state), workspace).await)
+        }
+        "wiki_cite" => {
+            let (workspace, refs) = args!(args, { workspace: String, refs: Vec<String> });
+            result(wiki::wiki_cite(State::new(&ctx.state), workspace, refs).await)
+        }
+        "wiki_sync" => result(wiki::wiki_sync(State::new(&ctx.state)).await),
         _ => Err(DispatchError::UnknownCommand(command.to_string())),
     }
 }
@@ -1541,6 +1672,136 @@ esac"#,
         );
         let stdin = std::fs::read_to_string(log.path().join("calls.stdin")).unwrap();
         assert_eq!(stdin, "helloWhy?");
+    }
+
+    fn wiki_ws(log: &std::path::Path) -> String {
+        format!(
+            r#"for arg in "$@"; do printf '%s\037' "$arg" >> "{log}.args"; done
+printf '\n' >> "{log}.args"
+/bin/cat >> "{log}.stdin"
+echo '{{"warnings":[]}}'"#,
+            log = log.display()
+        )
+    }
+
+    #[tokio::test]
+    async fn wiki_commands_reach_ws_with_their_camel_case_args() {
+        let log = tempfile::tempdir().unwrap();
+        let path = log.path().join("calls");
+        let (_dir, ctx) = ctx_with(&wiki_ws(&path), "exit 1", Box::new(|_| {}));
+        let page = serde_json::json!({
+            "scope": "local",
+            "id": null,
+            "path": "notes/a",
+            "title": "A",
+            "tags": [],
+            "frontmatter": null,
+            "body": "# A",
+            "baseEtag": null,
+            "createOnly": true,
+        });
+        let calls = [
+            ("wiki_scopes", serde_json::json!({"workspace": "w-1"})),
+            (
+                "wiki_list",
+                serde_json::json!({"scope": "project:infra", "prefix": "runbooks", "tag": null, "workspace": null}),
+            ),
+            (
+                "wiki_show",
+                serde_json::json!({"reference": "@wiki:local/a", "workspace": "w-1"}),
+            ),
+            (
+                "wiki_put",
+                serde_json::json!({"page": page, "workspace": "w-1"}),
+            ),
+            (
+                "wiki_move",
+                serde_json::json!({"reference": "local/a", "newPath": "b", "baseEtag": "sha256:1", "rewrite": false, "workspace": null}),
+            ),
+            (
+                "wiki_remove",
+                serde_json::json!({"reference": "local/a", "baseEtag": null, "workspace": null}),
+            ),
+            (
+                "wiki_search",
+                serde_json::json!({"query": "deploy", "scopes": ["local"], "limit": 5, "sort": "updated", "workspace": null}),
+            ),
+            (
+                "wiki_links",
+                serde_json::json!({"reference": "local/a", "workspace": null}),
+            ),
+            (
+                "wiki_graph",
+                serde_json::json!({"scopes": null, "root": "local/a", "depth": 2, "limit": 50, "workspace": null}),
+            ),
+            (
+                "wiki_check",
+                serde_json::json!({"scopes": ["local"], "workspace": null}),
+            ),
+            ("wiki_projects", serde_json::Value::Null),
+            (
+                "wiki_project_set",
+                serde_json::json!({"workspace": "w-1", "project": "infra", "mode": "set"}),
+            ),
+            (
+                "wiki_conversations",
+                serde_json::json!({"workspace": "w-1"}),
+            ),
+            (
+                "wiki_cite",
+                serde_json::json!({"workspace": "w-1", "refs": ["@wiki:local/a"]}),
+            ),
+            ("wiki_sync", serde_json::json!({})),
+        ];
+        assert_eq!(calls.len(), 15);
+        for (command, args) in calls {
+            dispatch(&ctx, command, args, None)
+                .await
+                .unwrap_or_else(|e| panic!("{command}: {e:?}"));
+        }
+        let recorded = std::fs::read_to_string(log.path().join("calls.args")).unwrap();
+        let calls_args: Vec<Vec<&str>> = recorded
+            .lines()
+            .map(|line| line.trim_end_matches('\u{1f}').split('\u{1f}').collect())
+            .collect();
+        let expected: Vec<Vec<&str>> = [
+            "wiki scopes --json --workspace=w-1",
+            "wiki list --json --scope=project:infra --prefix=runbooks --limit 1000",
+            "wiki show --json --workspace=w-1 -- @wiki:local/a",
+            "wiki put - --json --workspace=w-1",
+            "wiki mv --json --base-etag=sha256:1 --no-rewrite -- local/a b",
+            "wiki rm --json -- local/a",
+            "wiki search --json --scope=local --limit=5 --sort=updated -- deploy",
+            "wiki links --json -- local/a",
+            "wiki graph --json --root=local/a --depth=2 --limit=50",
+            "wiki check --json --scope=local",
+            "wiki project list --json",
+            "wiki project set --json -- w-1 infra",
+            "wiki conversations --json --workspace=w-1",
+            "wiki cite --json --workspace=w-1 -- @wiki:local/a",
+            "wiki sync --json",
+        ]
+        .iter()
+        .map(|line| line.split(' ').collect())
+        .collect();
+        assert_eq!(calls_args, expected);
+        let stdin = std::fs::read_to_string(log.path().join("calls.stdin")).unwrap();
+        let sent: serde_json::Value = serde_json::from_str(&stdin).unwrap();
+        assert_eq!(
+            sent,
+            serde_json::json!({
+                "version": 1,
+                "scope": "local",
+                "id": null,
+                "path": "notes/a",
+                "title": "A",
+                "tags": [],
+                "frontmatter": null,
+                "body": "# A",
+                "base_etag": null,
+                "create_only": true,
+            })
+        );
     }
 
     #[tokio::test]

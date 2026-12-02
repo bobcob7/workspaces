@@ -97,7 +97,7 @@ func checkWS(words []string) error {
 			continue
 		}
 		if !isAllowedWS(words[i+1:]) {
-			return errors.New(`command refused: ws may only run "ws machine result", "ws machine progress set|step|show" or "ws machine artifact"`)
+			return errors.New(`command refused: ws may only run "ws machine result", "ws machine progress set|step|show", "ws machine artifact" or "ws machine wiki"`)
 		}
 	}
 	return nil
@@ -114,6 +114,9 @@ func isAllowedWS(args []string) bool {
 	}
 	if args[1] == "artifact" {
 		return isAllowedArtifact(args[2:])
+	}
+	if args[1] == "wiki" {
+		return isAllowedWiki(args[2:])
 	}
 	if args[1] != "progress" || len(args) < 3 {
 		return false
@@ -136,6 +139,17 @@ func isAllowedArtifact(args []string) bool {
 		return len(args) > 1 && slices.Contains([]string{"list", "add", "resolve"}, args[1])
 	}
 	return slices.Contains([]string{"add", "list", "show", "get", "put", "rm"}, args[0])
+}
+
+// isAllowedWiki reports whether args, the words after "ws machine wiki", name
+// one of its commands (ADR 0088). Bare "ws machine wiki" and serve are refused.
+// import-outline is allowed too (ADR 0066, amended 2026-12-01): it reads files
+// from a path the agent gives.
+func isAllowedWiki(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	return slices.Contains([]string{"get", "search", "list", "scopes", "project", "create", "update", "mv", "rm", "links", "graph", "check", "import-outline"}, args[0])
 }
 
 // checkPush applies the push rules to the words of one command segment,

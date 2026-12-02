@@ -4,9 +4,14 @@ import { AttachmentBar } from "../artifacts/AttachButton";
 import { appendHint, citationsIn } from "../artifacts/references";
 import { citeArtifacts } from "../conversation/conversationSlice";
 import { insertAtSelection, useAttachments } from "../artifacts/useAttachments";
+import { citeWikiPages } from "../wiki/wikiSlice";
+import { refsIn as wikiRefsIn } from "../wiki/wikiLinks";
 import { useAppDispatch } from "../../store";
 import { messageKeys, sendMessage } from "./terminalsSlice";
 import styles from "./ReplyBox.module.css";
+
+/** The most refs one `ws wiki cite` call takes (constraints.md C11). */
+const maxWikiCiteRefs = 100;
 
 export interface ReplyBoxProps {
   readonly terminalKey: string;
@@ -33,6 +38,7 @@ export const ReplyBox = ({ terminalKey, disabled, citeWorkspaceId = null }: Repl
     }
     const sentMessage = message;
     const refs = citationsIn(sentMessage);
+    const wikiRefs = [...new Set(wikiRefsIn(sentMessage).filter((ref) => ref.kind === "reference").map((ref) => ref.text))].slice(0, maxWikiCiteRefs);
     setSending(true);
     void dispatch(sendMessage({ key: terminalKey, text: messageKeys(appendHint(sentMessage)) }))
       .then((result) => {
@@ -42,8 +48,14 @@ export const ReplyBox = ({ terminalKey, disabled, citeWorkspaceId = null }: Repl
         }
         // Keep anything typed while the send was running.
         setMessage((current) => (current === sentMessage ? "" : current));
-        if (citeWorkspaceId !== null && refs.length > 0) {
+        if (citeWorkspaceId === null) {
+          return;
+        }
+        if (refs.length > 0) {
           void dispatch(citeArtifacts({ workspaceId: citeWorkspaceId, refs }));
+        }
+        if (wikiRefs.length > 0) {
+          void dispatch(citeWikiPages({ workspaceId: citeWorkspaceId, refs: wikiRefs }));
         }
       })
       .finally(() => setSending(false));

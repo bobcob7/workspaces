@@ -19,6 +19,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/daemon"
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/lifetime"
+	"github.com/bobcob7/workspaces/internal/wiki/convo"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
@@ -46,10 +47,17 @@ type claudeOptions struct {
 	// cited is the artifacts the prompt cites, recorded for the new
 	// workspace once it exists (ADR 0084).
 	cited []artifact.Ref
+	// wikiPages is the wiki pages the prompt names, recorded as cited by the
+	// new workspace once it exists (ADR 0088).
+	wikiPages []convo.PageInfo
+	// project is --project: the project the new workspace gets, "" to clear
+	// it, or nil for none (W12).
+	project *string
 }
 
 func (a *App) newClaudeCmd() *cobra.Command {
 	var opts claudeOptions
+	var project string
 	cmd := &cobra.Command{
 		Use:   "claude [OPTIONS] [<SPEC>...] [-- <CLAUDE ARGS>...]",
 		Short: "New workspace with a Claude Code background agent",
@@ -58,11 +66,13 @@ func (a *App) newClaudeCmd() *cobra.Command {
 		RunE: runE(a.withConfig(func(cmd *cobra.Command, args []string) error {
 			opts.specs, opts.claudeArgs = splitAtDash(cmd, args)
 			opts.result = claudeAgentResult(opts.claudeArgs)
+			opts.project = changedString(cmd, "project", project)
 			return a.runClaude(cmd.Context(), &opts)
 		})),
 	}
 	addCreateFlags(cmd, &opts.name, &opts.offline)
 	cmd.Flags().BoolVar(&opts.hidden, "hidden", false, "hide the workspace from ws list and the desktop app's default views")
+	cmd.Flags().StringVar(&project, "project", "", "set the new workspace's wiki project (\"\" clears it); a name is created if new")
 	cmd.Flags().StringVar(&opts.parent, "parent", "", "the workspace this one is removed with, or none; default: the one ws runs in")
 	cmd.Flags().StringVar(&opts.env, "env", "", "run it on this environment (ws env list); default: local, or the parent's")
 	cmd.Flags().StringVar(&opts.runner, "runner", config.RunnerClaude, "claude or ws: which agent runs it; a ws agent needs a prompt and can't be attached")
@@ -139,6 +149,26 @@ type claudeRepo struct {
 	Ref     string `json:"ref"`
 	RefKind string `json:"ref_kind"`
 	Commit  string `json:"commit"`
+}
+
+// changedString is value when the flag name was given, and nil when it wasn't.
+func changedString(cmd *cobra.Command, name, value string) *string {
+	if !cmd.Flags().Changed(name) {
+		return nil
+	}
+	return &value
+}
+
+// chainStarted is one started hook that runs first, then second. A nil first
+// is skipped.
+func chainStarted(first, second func(*workspace.Workspace, string)) func(*workspace.Workspace, string) {
+	if first == nil {
+		return second
+	}
+	return func(ws *workspace.Workspace, session string) {
+		first(ws, session)
+		second(ws, session)
+	}
 }
 
 // artifactHints appends the hint line for the @artifact: references in the
@@ -296,7 +326,9 @@ func (a *App) runClaude(ctx context.Context, opts *claudeOptions) error {
 	}
 	lock.Unlock()
 	a.writeChildScope(ws.ID, scope)
+	a.writeProjectFlag(ws.ID, opts.project)
 	a.recordStartCited(ctx, &ws, opts.cited)
+	a.recordWikiCited(ctx, &ws, opts.wikiPages)
 	if opts.started != nil {
 		opts.started(&ws, started.ID)
 	}
@@ -314,7 +346,14 @@ func (a *App) prepareClaude(ctx context.Context, opts *claudeOptions, runOn stri
 	if err != nil {
 		return err
 	}
+	opts.claudeArgs, opts.wikiPages, err = a.wikiHints(ctx, opts.claudeArgs)
+	if err != nil {
+		return err
+	}
 	opts.cited = promptCitations(opts.claudeArgs)
+	if err = checkClaudeProject(runOn, opts.project); err != nil {
+		return err
+	}
 	return a.checkClaudeConfigFlag(opts.claudeConfigDir, runOn != "", opts.runner)
 }
 
@@ -563,6 +602,7 @@ func (a *App) runWSClaude(ctx context.Context, opts *claudeOptions) error {
 		return err
 	}
 	a.writeChildScope(started.Workspace.ID, scope)
+	a.writeProjectFlag(started.Workspace.ID, opts.project)
 	a.recordStartCited(ctx, &started.Workspace, opts.cited)
 	return a.printClaudeResult(&started.Workspace, started.Session, func(r claudeResult) any {
 		r.Runner = lifetime.RunnerWS

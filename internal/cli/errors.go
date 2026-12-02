@@ -124,6 +124,14 @@ const (
 	codeAnchorNotFound errorCode = "anchor_not_found" // exit 3
 	// ADR 0081: the environment runs an OS the feature isn't built for yet.
 	codePlatformUnsupported errorCode = "platform_unsupported" // exit 1
+	// ADR 0088: the wiki.
+	codeWikiInvalid     errorCode = "wiki_invalid"     // exit 2
+	codeWikiUnknown     errorCode = "wiki_unknown"     // exit 3
+	codeWikiForbidden   errorCode = "wiki_forbidden"   // exit 4
+	codeWikiUnreachable errorCode = "wiki_unreachable" // exit 1
+	codeWikiExists      errorCode = "wiki_exists"      // exit 4
+	codeWikiConflict    errorCode = "wiki_conflict"    // exit 4
+	codeWikiFull        errorCode = "wiki_full"        // exit 4
 )
 
 // shellExitError is ws shell's result once its shell has exited with a non-zero
@@ -169,22 +177,23 @@ func (c errorCode) exitCode() int {
 		codeReviewInvalid, codeReviewUnverifiable, codeReviewTimeout, codeGhMissing, codeGhAuth,
 		codeLoopScriptFailed, codeChildFailed, codeWaitTimeout, codeConfigUneditable, codeDaemonUnavailable,
 		codeEndpointUnreachable, codeModelWithoutTools, codeRunnerFailed, codeRunnerStarting, codeRunnerStateUnknown, codeEnrollmentFailed,
-		codeEnvironmentOffline, codeEnvironmentOutdated, codeOperationLimited, codeArtifactUnreachable, codePlatformUnsupported:
+		codeEnvironmentOffline, codeEnvironmentOutdated, codeOperationLimited, codeArtifactUnreachable, codePlatformUnsupported, codeWikiUnreachable:
 		return exitFailed
 	case codeUsage, codeSpecInvalid, codeNameInvalid, codeProfileUnknown, codeProfileInvalid, codeOutsideWorkspace,
 		codeLoopInvalid, codeResultInvalid, codeRoleInvalid, codeConfigKeyUnknown, codeConfigValueInvalid,
-		codeMemoryInvalid, codeProgressInvalid, codeArtifactInvalid:
+		codeMemoryInvalid, codeProgressInvalid, codeArtifactInvalid, codeWikiInvalid:
 		return exitUsage
 	case codeRepoNotFound, codeRepoAmbiguous, codeRefNotFound, codeWorkspaceNotFound,
 		codeReviewNotFound, codePRNotFound, codeFindingNotFound, codeLoopNotFound, codeRoleUnknown,
 		codeMemoryNotFound, codeEndpointUnknown, codeModelNotServed, codeEnvironmentUnknown, codeArtifactUnknown,
-		codeAnchorNotFound:
+		codeAnchorNotFound, codeWikiUnknown:
 		return exitNotFound
 	case codeWorkspaceExists, codeShellRunning, codeWorkspaceBusy, codeSessionMismatch,
 		codeProfileExists, codeProfileBuiltin, codeChildKept, codeNotDescendant, codeLoopExists,
 		codeLoopSkipped, codeRoleExists, codeRoleBuiltin, codeMemoryConflict, codeMemoryFull, codeNotLoopRun,
 		codeDaemonRunning, codeEnvironmentExists, codeEnrollmentUsed, codeCAInUse, codeEnvironmentMismatch, codeTerminalLimit,
-		codeArtifactConflict, codeArtifactFull, codeArtifactForbidden, codeEnvironmentOutOfScope:
+		codeArtifactConflict, codeArtifactFull, codeArtifactForbidden, codeEnvironmentOutOfScope, codeWikiForbidden,
+		codeWikiExists, codeWikiConflict, codeWikiFull:
 		return exitRefused
 	}
 	return exitFailed
@@ -210,7 +219,9 @@ func (c errorCode) known() bool {
 		codeEnrollmentFailed, codeEnrollmentUsed, codeCAInUse, codeEnvironmentOffline,
 		codeEnvironmentOutdated, codeEnvironmentMismatch, codeTerminalLimit, codeProgressInvalid, codeOperationLimited,
 		codeArtifactInvalid, codeArtifactUnknown, codeArtifactConflict, codeArtifactFull, codeArtifactForbidden,
-		codeArtifactUnreachable, codeAnchorNotFound, codePlatformUnsupported, codeEnvironmentOutOfScope:
+		codeArtifactUnreachable, codeAnchorNotFound, codePlatformUnsupported, codeEnvironmentOutOfScope,
+		codeWikiInvalid, codeWikiUnknown, codeWikiForbidden, codeWikiUnreachable,
+		codeWikiExists, codeWikiConflict, codeWikiFull:
 		return true
 	}
 	return false

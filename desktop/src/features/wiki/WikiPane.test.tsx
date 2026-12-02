@@ -1,0 +1,138 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import type { WikiPage } from "../../api";
+import { fakeApi, testStore } from "../../test/fixtures";
+import { renderWithStore } from "../../test/render";
+import { WikiPane } from "./WikiPane";
+import { pageSelected, wikiModeChosen } from "./wikiSlice";
+
+const page: WikiPage = {
+  id: "wp-3f9a0c1d2e4b",
+  scope: "project:infra",
+  path: "runbooks/deploy",
+  ref: "@wiki:project:infra/runbooks/deploy",
+  title: "Deploy runbook",
+  tags: ["ops"],
+  updated_at: "2026-11-30T12:00:00Z",
+  etag: "e",
+  stale: false,
+  id_provisional: false,
+  aliases: [],
+  frontmatter: null,
+  created_at: "2026-11-01T09:00:00Z",
+  size: 40,
+  body: "Build, push, roll.",
+};
+
+const shownApi = () =>
+  fakeApi({
+    wikiShow: vi.fn(async () => ({ page, links: { outgoing: 0, broken: 0, backlinks: 0 }, conversations: [], warnings: [] })),
+    wikiLinks: vi.fn(async () => ({ page: { ...page }, outgoing: [], backlinks: [], warnings: [] })),
+  });
+
+describe("WikiPane", () => {
+  it("shows the picked page", async () => {
+    const store = testStore({ api: shownApi() });
+    renderWithStore(<WikiPane />, store);
+    store.dispatch(pageSelected(page.id));
+    expect(await screen.findByRole("heading", { name: "Deploy runbook" })).toBeInTheDocument();
+  });
+
+  it("reads a picked page it has not shown yet", async () => {
+    const api = shownApi();
+    const store = testStore({ api });
+    renderWithStore(<WikiPane />, store);
+    store.dispatch(pageSelected(page.id));
+    await waitFor(() => expect(api.wikiShow).toHaveBeenCalledWith(page.id, null));
+  });
+
+  it("says why a page did not open", async () => {
+    const failure = { code: "wiki_unreachable", message: "global is offline" };
+    const api = fakeApi({ wikiShow: vi.fn(async () => Promise.reject(failure)), wikiLinks: vi.fn(async () => Promise.reject(failure)) });
+    const store = testStore({ api });
+    renderWithStore(<WikiPane />, store);
+    store.dispatch(pageSelected("wp-9"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("global is offline");
+  });
+
+  it("edits the shown page in edit mode", async () => {
+    const store = testStore({ api: shownApi() });
+    renderWithStore(<WikiPane />, store);
+    store.dispatch(pageSelected(page.id));
+    await screen.findByRole("heading", { name: "Deploy runbook" });
+    act(() => store.dispatch(wikiModeChosen("edit")));
+    expect(await screen.findByRole("region", { name: "Edit Deploy runbook" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Body" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Path" })).toBeNull();
+  });
+
+  it("shows the editor with a Path field in new mode", () => {
+    const store = testStore();
+    renderWithStore(<WikiPane />, store);
+    act(() => store.dispatch(wikiModeChosen("new")));
+    expect(screen.getByRole("region", { name: "New page" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Path" })).toBeInTheDocument();
+  });
+
+  it("shows the whole-wiki graph in graph mode", async () => {
+    const store = testStore();
+    renderWithStore(<WikiPane />, store);
+    act(() => store.dispatch(wikiModeChosen("graph")));
+    expect(await screen.findByRole("heading", { name: "Whole-wiki graph" })).toBeInTheDocument();
+  });
+
+  it("shows the check in check mode", async () => {
+    const store = testStore();
+    renderWithStore(<WikiPane />, store);
+    act(() => store.dispatch(wikiModeChosen("check")));
+    expect(await screen.findByText("No broken links.")).toBeInTheDocument();
+  });
+
+  it("shows the search in search mode", () => {
+    const store = testStore();
+    renderWithStore(<WikiPane />, store);
+    act(() => store.dispatch(wikiModeChosen("search")));
+    expect(screen.getByRole("region", { name: "Search" })).toBeInTheDocument();
+  });
+
+  it("lists the conversations that used the shown page", async () => {
+    const conversation = { workspace: "fix-login", name: "fix-login", environment: null, actions: ["read"], first_at: "2026-11-30T10:00:00Z", last_at: "2026-11-30T11:00:00Z", removed: false };
+    const api = fakeApi({
+      wikiShow: vi.fn(async () => ({ page, links: { outgoing: 0, broken: 0, backlinks: 0 }, conversations: [conversation], warnings: [] })),
+      wikiLinks: vi.fn(async () => ({ page: { ...page }, outgoing: [], backlinks: [], warnings: [] })),
+    });
+    const store = testStore({ api });
+    renderWithStore(<WikiPane />, store);
+    store.dispatch(pageSelected(page.id));
+    expect(await screen.findByRole("region", { name: "Conversations" })).toBeInTheDocument();
+  });
+});
+
+describe("WikiPane mode switcher", () => {
+  const views = ["New page", "Search", "Graph", "Check"];
+
+  it("lists the four mode views above an open mode view", async () => {
+    const store = testStore({ api: shownApi() });
+    renderWithStore(<WikiPane />, store);
+    store.dispatch(wikiModeChosen("graph"));
+    const switcher = await screen.findByRole("navigation", { name: "Wiki views" });
+    expect(within(switcher).getAllByRole("button").map((button) => button.textContent)).toEqual(views);
+  });
+
+  it("switches to another mode view without going Back", async () => {
+    const store = testStore({ api: shownApi() });
+    renderWithStore(<WikiPane />, store);
+    store.dispatch(wikiModeChosen("graph"));
+    const switcher = await screen.findByRole("navigation", { name: "Wiki views" });
+    fireEvent.click(within(switcher).getByRole("button", { name: "Check" }));
+    expect(store.getState().wiki.mode).toBe("check");
+  });
+
+  it("shows no mode switcher on a page", async () => {
+    const store = testStore({ api: shownApi() });
+    renderWithStore(<WikiPane />, store);
+    store.dispatch(pageSelected(page.id));
+    await screen.findByRole("heading", { name: "Deploy runbook" });
+    expect(screen.queryByRole("navigation", { name: "Wiki views" })).toBeNull();
+  });
+});

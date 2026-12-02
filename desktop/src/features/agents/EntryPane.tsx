@@ -37,6 +37,7 @@ import { ChildrenCard } from "./ChildrenCard";
 import { EnvBadge } from "./EnvBadge";
 import { RemoveDialog } from "./RemoveDialog";
 import { entryActions } from "./remote";
+import { ProjectTag } from "../wiki/ProjectTag";
 import { RootProgress } from "./RootProgress";
 import { ScopeBadges } from "./ScopeBadges";
 import { isLive } from "./status";
@@ -602,6 +603,7 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
               )}
             </div>
           )}
+          {entry.workspaceId !== null && !remote && <ProjectTag workspaceId={entry.workspaceId} />}
           {cardsShown && (
             <>
               <RootProgress entry={entry} />
