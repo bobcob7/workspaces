@@ -44,13 +44,14 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Terminal text | Dialog | Drawer (wide) | A21f | T18 | done |
 | New agent, New shell | Dialogs | Drawers (draft kept, dirty guard) | A21a, A21b | T19 | done |
 | "Starting…" on the Start agent button | Text | Button `loading` spinner; label stays "Start agent" | A21b | T19 | done |
+| Reviews ↓ from the last active row into an open Dismissed group | ReviewsList.tsx arrow keys (one list) | Active and Dismissed are two separate lists, each with its own ↑/↓ navigation; Tab moves between them. Dismissed rows are reached by Tab or click | A12 (keyboard hint kept) | T20 | done, deviation accepted by the orchestrator (shared List primitive unchanged) |
+| Watched repos | Top-bar button + dialog | Reviews top bar `⋯` › `Watched repos…` → Drawer | navigation.md (Reviews top bar); A21l | T20 | done |
+| Reviews `Dismissed` group (open or collapsed) | Session state only (`dismissedOpen`) | `Disclosure` `reviews-dismissed`, remembered in `ws.disclosure.reviews-dismissed` | Disclosure (disclosure.md) | T20 | done |
 | Reply send failure | Error toast (`noticeShown`) | Inline `Alert` under the reply box; the typed text is kept | A92; feedback.md › Toasts | T18 | done |
 | Attach (reply box and new agent prompt) | Text button "Attach" | Icon button "Attach a file"; chip removal is an icon button | iconography.md; components.md › IconButton | T18 | done |
 | Terminal colours | Fixed hex theme in `registry.ts` | `--color-terminal-*` and `--font-mono` tokens, re-applied on theme change | A58 | T18 | done |
 | Reply box hint | Only in the placeholder | Visible hint: "Enter to send · Shift+Enter for a new line" (desktop), "Enter adds a line" (phone) | A86 | T18 | done |
 | Terminal tab when not attached | Placeholder text, no action ("The agent is stopped. Resume attaches to it…") | `EmptyState` "Not attached" with `Attach` (`Resume` when stopped); offline reason linked to it with `aria-describedby` | A21, A30, A48; conversation.html#terminal-detached | T18 | done |
-| New agent, New shell | Dialogs | Drawers (draft kept, dirty guard) | A21a, A21b | T19 | planned |
-| Watched repos | Top-bar button + dialog | Reviews top bar `⋯` › `Watched repos…` → Drawer | navigation.md (Reviews top bar); A21l | T20 | planned |
 | PR: `Review with options…`, `Dismiss`/`Restore`, `Open agent` | Visible header buttons | Pane header `⋯` | navigation.md › Action priority | T21 | done |
 | Start review (edit before starting) | Dialog | Drawer | A21i | T21 | done |
 | Remove review agent | Dialog | ConfirmDialog | A21m | T21 | done |
@@ -160,6 +161,7 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 
 | What | Where | Why it can go | Where the information is now | Task | Status |
 |---|---|---|---|---|---|
+| Checking spinner next to the Reviews status | ReviewsActions.tsx (CircularProgress beside the status text) | The spinner is the Check now button's `loading` state, and the status reads "Checking…" | Check now (busy, disabled) and the status text | T20 | done |
 | "Refreshing" spinner next to the Agents actions | AgentsActions.tsx:14 | Background polling (every 4 s) shows nothing (feedback.md › Loading; A45) | The list itself updates; polling failures show a banner | T15 | done |
 | Row dimming by opacity (`li[data-hidden]`, `.item[data-dimmed]`) | Sidebar.module.css | Hidden, offline and stale agents are muted text with a `hidden`, `offline` or `stale` tag (A57) | The same rows, with the state in words | T15 | done |
 | Show hidden switch (MUI `Switch`) and the native Status select | FilterBar.tsx | Same toggle as a pressed chip, `Show hidden (n)`; Status is a MUI select (not native) | Same controls | T15 | done |

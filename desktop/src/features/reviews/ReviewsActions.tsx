@@ -1,14 +1,29 @@
-import { Button, CircularProgress } from "@mui/material";
+import { Button } from "@mui/material";
 import type { JSX } from "react";
-import { age } from "../../format";
 import { useAppDispatch, useAppSelector } from "../../store";
+import { OverflowMenu } from "../../ui/OverflowMenu";
 import { watchedCount } from "./groups";
 import { checkNow, watchedOpened } from "./reviewsSlice";
 import styles from "./ReviewsActions.module.css";
 
-const checkedAt = (ms: number | null): string => (ms === null ? "not checked yet" : `checked ${age(new Date(ms).toISOString())}`);
+/** How long ago the last check ran, in whole minutes; "just now" under a minute. */
+const checkedAgo = (ms: number): string => {
+  const minutes = Math.floor((Date.now() - ms) / 60_000);
+  return minutes < 1 ? "just now" : `${minutes} min ago`;
+};
 
-/** The Reviews section's top-bar actions: status, Check now, Watched repos. */
+const statusText = (watched: number, checking: boolean, checkedAtMs: number | null): string => {
+  if (watched === 0) {
+    return "No repos watched";
+  }
+  const repos = `${watched} ${watched === 1 ? "repo" : "repos"} watched`;
+  if (checking) {
+    return `${repos} · Checking…`;
+  }
+  return checkedAtMs === null ? `${repos} · Not checked yet` : `${repos} · Checked ${checkedAgo(checkedAtMs)}`;
+};
+
+/** The Reviews section's top-bar actions: status, Check now, and the ⋯ menu with Watched repos. */
 export const ReviewsActions = (): JSX.Element => {
   const dispatch = useAppDispatch();
   const view = useAppSelector((s) => s.reviews.view);
@@ -16,20 +31,13 @@ export const ReviewsActions = (): JSX.Element => {
   const checking = view?.checking === true;
   return (
     <>
-      {checking && <CircularProgress size={14} aria-label="Checking" />}
-      <span className={styles.status}>
-        {watched === 0
-          ? "No repos watched"
-          : `${watched} repo${watched === 1 ? "" : "s"} watched · ${checking ? "checking…" : checkedAt(view?.checkedAtMs ?? null)}`}
-      </span>
+      <span className={styles.status}>{statusText(watched, checking, view?.checkedAtMs ?? null)}</span>
       {watched > 0 && (
-        <Button size="small" disabled={checking} onClick={() => void dispatch(checkNow())}>
+        <Button size="small" loading={checking} onClick={() => void dispatch(checkNow())}>
           Check now
         </Button>
       )}
-      <Button size="small" variant="outlined" onClick={() => dispatch(watchedOpened())}>
-        Watched repos
-      </Button>
+      <OverflowMenu items={[{ label: "Watched repos…", onSelect: () => dispatch(watchedOpened()) }]} />
     </>
   );
 };

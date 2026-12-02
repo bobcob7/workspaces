@@ -5,7 +5,6 @@ import {
   askAboutPr,
   authorFiltered,
   dismissPr,
-  dismissedToggled,
   fetchReviews,
   filtersCleared,
   involvesFiltered,
@@ -34,11 +33,6 @@ describe("reviewsReducer", () => {
     const state = reviewsReducer(loaded, fetchReviews.rejected(null, "r2", undefined, { code: "internal", message: "x" }));
     expect(state.view).not.toBeNull();
     expect(state.error?.message).toBe("x");
-  });
-
-  it("starts with Dismissed collapsed", () => {
-    expect(initial().dismissedOpen).toBe(false);
-    expect(reviewsReducer(initial(), dismissedToggled()).dismissedOpen).toBe(true);
   });
 });
 

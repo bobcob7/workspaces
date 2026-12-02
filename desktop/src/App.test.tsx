@@ -81,7 +81,8 @@ describe("App", () => {
     renderWithStore(<App />, testStore());
     await userEvent.click(screen.getByRole("button", { name: /^Reviews/ }));
     expect(await screen.findByText("#42 Add rate limiting to login")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Watched repos" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+    expect(screen.getByRole("menuitem", { name: "Watched repos…" })).toBeInTheDocument();
   });
 
   it("shows the stats bar under the Agents section", () => {

@@ -181,10 +181,6 @@ export const badgeCount = (view: ReviewsView | null): number =>
 
 export const watchedCount = (view: ReviewsView | null): number => view?.repos.filter((r) => r.watch && r.forge !== null).length ?? 0;
 
-/** The order rows appear in the list, for ↑ and ↓. */
-export const visibleOrder = (groups: readonly PrGroup[], dismissedOpen: boolean): readonly string[] =>
-  groups.filter((g) => g.id !== "dismissed" || dismissedOpen).flatMap((g) => g.prs.map((pr) => pr.key));
-
 /** `ws review start …` as the Review will run card shows it, shortened. */
 export const commandPreview = (plan: ReviewPlan): string => {
   const profiles = plan.profiles.map((p) => `${p.auto ? "--auto" : "--profile"} ${p.model === "" ? p.name : `${p.name}:${p.model}`}`);

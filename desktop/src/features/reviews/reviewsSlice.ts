@@ -40,7 +40,6 @@ export interface ReviewsState {
   readonly filter: string;
   /** Not persisted. */
   readonly filters: PrFilters;
-  readonly dismissedOpen: boolean;
   readonly watchedOpen: boolean;
   readonly startDialog: StartDialog | null;
   /** The default plan for each pull request, for the Review will run card. */
@@ -58,7 +57,6 @@ const initialState: ReviewsState = {
   selectedKey: null,
   filter: "",
   filters: noFilters,
-  dismissedOpen: false,
   watchedOpen: false,
   startDialog: null,
   plans: {},
@@ -113,13 +111,14 @@ export interface WatchChange {
 export const selectReviewEnvironment = (state: RootState, repo: string): string =>
   state.reviews.view?.repos.find((r) => r.id === repo)?.environment ?? "local";
 
+// A failed save is shown inline by the row that made it (SaveStatus), so this does not also raise a notice.
 export const setWatch = createAppThunk<ReviewsView, WatchChange>(
   "reviews/setWatch",
-  async ({ repo, watch, autoReview, environment = "local" }, { extra, dispatch, rejectWithValue }) => {
+  async ({ repo, watch, autoReview, environment = "local" }, { extra, rejectWithValue }) => {
     try {
       return await extra.api.reviewsSetWatch(repo, watch, autoReview, environment);
     } catch (err: unknown) {
-      return rejectWithValue(failed(err, dispatch));
+      return rejectWithValue(toAppError(err));
     }
   },
 );
@@ -282,9 +281,6 @@ const reviewsSlice = createSlice({
     filtersCleared: (state) => {
       state.filters = noFilters;
     },
-    dismissedToggled: (state) => {
-      state.dismissedOpen = !state.dismissedOpen;
-    },
     watchedOpened: (state) => {
       state.watchedOpen = true;
     },
@@ -401,7 +397,6 @@ export const {
   involvesFiltered,
   mergeFiltered,
   filtersCleared,
-  dismissedToggled,
   watchedOpened,
   watchedClosed,
   startDialogClosed,
