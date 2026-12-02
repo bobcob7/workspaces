@@ -48,6 +48,8 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Attach (reply box and new agent prompt) | Text button "Attach" | Icon button "Attach a file"; chip removal is an icon button | iconography.md; components.md › IconButton | T18 | done |
 | Terminal colours | Fixed hex theme in `registry.ts` | `--color-terminal-*` and `--font-mono` tokens, re-applied on theme change | A58 | T18 | done |
 | Reply box hint | Only in the placeholder | Visible hint: "Enter to send · Shift+Enter for a new line" (desktop), "Enter adds a line" (phone) | A86 | T18 | done |
+| Terminal tab when not attached | Placeholder text, no action ("The agent is stopped. Resume attaches to it…") | `EmptyState` "Not attached" with `Attach` (`Resume` when stopped); offline reason linked to it with `aria-describedby` | A21, A30, A48; conversation.html#terminal-detached | T18 | done |
+| New agent, New shell | Dialogs | Drawers (draft kept, dirty guard) | A21a, A21b | T19 | planned |
 | Watched repos | Top-bar button + dialog | Reviews top bar `⋯` › `Watched repos…` → Drawer | navigation.md (Reviews top bar); A21l | T20 | planned |
 | PR: `Review with options…`, `Dismiss`/`Restore`, `Open agent` | Visible header buttons | Pane header `⋯` | navigation.md › Action priority | T21 | done |
 | Start review (edit before starting) | Dialog | Drawer | A21i | T21 | done |
