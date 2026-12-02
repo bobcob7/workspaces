@@ -152,7 +152,7 @@
         <main class="main">
           <header class="pane-header">
             <button type="button" class="btn back" aria-label="Back"><span class="icon" data-icon="arrow-left"></span>Back</button>
-            <div class="pane-header__title"><span class="icon" data-icon="document"></span><h1>Design review</h1><span class="tag">design-review.md</span></div>
+            <div class="pane-header__title"><span class="icon" data-icon="document"></span><h1>Design review</h1></div>
             <div class="pane-header__actions">
                             <button type="button" class="btn desk-only">Copy reference</button>
               <select class="select" aria-label="Revision" style="width: auto">
@@ -403,7 +403,7 @@
       <ul class="screen__notes">
         <li>The thread as a card: headline (quote, "Whole artifact", or quote "on r2" when detached), comments with author, Reply composer with placeholder "Reply…", and <code>Resolve</code>. On an older revision the reply and resolve controls are hidden (read-only).</li>
         <li><code>Resolve</code> shows a toast "Thread resolved - see Resolved (2)" with <code>Undo</code> (it reopens the thread). Undo is new; today the thread only moves to Resolved.</li>
-        <li>Reopen is the same button on a resolved thread.</li>
+        <li>Reopen is the same button on a resolved thread. Undo on the resolve toast reopens the thread and shows "Thread reopened" (ThreadList.tsx:69). The stack shows three toasts: Comment posted, Couldn't open the link, and the newest Undo toast. Desktop shows at most three and phone one; the changed-text notice and "Thread reopened" have their own screen (artifacts-notices).</li>
       </ul>
     </header>
     <div class="frame">
@@ -422,21 +422,6 @@
             <div class="pane-header__title"><span class="icon" data-icon="document"></span><h1>Design review</h1></div>
             <div class="pane-header__actions">
                             <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
-            </div>
-            <div class="toast toast--success">
-              <span class="icon" data-icon="success"></span>
-              <div class="toast__body"><span>Comment posted</span></div>
-              <button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button>
-            </div>
-            <div class="toast toast--info">
-              <span class="icon" data-icon="info"></span>
-              <div class="toast__body"><span>The text this comment was on has changed</span></div>
-              <button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button>
-            </div>
-            <div class="toast toast--error">
-              <span class="icon" data-icon="error"></span>
-              <div class="toast__body"><span>Couldn't open the link</span></div>
-              <button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button>
             </div>
             <div class="pane-header__sub"><button type="button" class="btn btn--primary">Comment on the whole artifact</button></div>
           </header>
@@ -459,6 +444,16 @@
         <nav class="bottom-nav" data-kit="bottom-nav" data-current="artifacts"></nav>
       </div>
           <div class="toast-stack" aria-label="Notifications">
+            <div class="toast toast--success desk-only">
+              <span class="icon" data-icon="success"></span>
+              <div class="toast__body"><span>Comment posted</span></div>
+              <button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button>
+            </div>
+            <div class="toast toast--error desk-only">
+              <span class="icon" data-icon="error"></span>
+              <div class="toast__body"><span>Couldn't open the link</span></div>
+              <button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button>
+            </div>
             <div class="toast toast--success">
               <span class="icon" data-icon="success"></span>
               <div class="toast__body"><span>Thread resolved - see Resolved (2)</span><div class="toast__actions"><button type="button" class="btn">Undo</button></div></div>
@@ -685,6 +680,456 @@
         </main>
         <footer class="statusbar" data-kit="statusbar"></footer>
         <nav class="bottom-nav" data-kit="bottom-nav" data-current="artifacts"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 11 (extra) -->
+  <section class="screen" id="artifacts-loading">
+    <header class="screen__head">
+      <h2>Artifacts: loading</h2>
+      <p class="screen__audit">Audit: feedback.md › Loading (first load of a region: spinner 24 px with the name as its accessible name, no bare "Loading..."), T14 loading catalogue</p>
+      <ul class="screen__notes">
+        <li>Extra screen (T8's list has no loading state). First open of an artifact: the pane shows a centred spinner with "Loading artifact…" (<code>role="status"</code>). The list's first load shows "Loading…" with the same spinner.</li>
+        <li>Switching revision shows "Loading r2…" in the pane; see the next screen.</li>
+        <li>Button actions while they run use the kit <code>is-loading</code> with a 16 px spinner and keep their label (see the busy screens).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Artifacts</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">Upload…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="artifacts"></nav>
+        <aside class="list" aria-label="Artifacts">
+          <div class="list__header">
+            <div class="search"><span class="icon" data-icon="search"></span><input class="input" type="search" placeholder="Search…" aria-label="Search artifacts"></div>
+          </div>
+          <div class="list__body">
+            <div class="loading" role="status"><span class="spinner" aria-hidden="true"></span>Loading…</div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main desk-only">
+          <div class="pane-body">
+            <div class="loading" role="status"><span class="spinner" aria-hidden="true"></span>Loading artifact…</div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="artifacts"></nav>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- ================================================================ 12 (extra) -->
+  <section class="screen" id="artifacts-revision-loading">
+    <header class="screen__head">
+      <h2>Artifacts: loading a revision</h2>
+      <p class="screen__audit">Audit: feedback.md › Loading (the region keeps its header while it loads), ArtifactsPane.tsx:231 label "Loading r{n}…"</p>
+      <ul class="screen__notes">
+        <li>Extra screen. Picking r2 in the revision select keeps the header and shows "Loading r2…" in the body until the revision arrives. Comments are hidden until then.</li>
+        <li>The select shows the chosen revision while it loads; the Copy reference and More actions stay available.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Artifacts</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">Upload…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="artifacts"></nav>
+        <aside class="list" aria-label="Artifacts">
+          <div class="list__body">
+            <button type="button" class="row art-list-row" aria-selected="true"><span class="icon" data-icon="document"></span><span class="row__main"><span class="row__title">Design review</span><span class="row__meta">Document · 4.2 KB · r3 · 2 open · 1 detached · 12m</span></span></button>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back" aria-label="Back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><span class="icon" data-icon="document"></span><h1>Design review</h1></div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn desk-only">Copy reference</button>
+              <select class="select" aria-label="Revision" style="width: auto">
+                <option>r2</option>
+                <option>r3 (latest)</option>
+                <option>r1</option>
+              </select>
+              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+            </div>
+          </header>
+          <div class="pane-body">
+            <p class="loading" role="status"><span class="spinner" aria-hidden="true"></span>Loading r2…</p>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="artifacts"></nav>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- ================================================================ 13 (extra) -->
+  <section class="screen" id="artifacts-older-revision">
+    <header class="screen__head">
+      <h2>Artifacts: older revision</h2>
+      <p class="screen__audit">Audit: feedback.md › Banner (a lasting condition of a pane is a banner, not a toast), ArtifactsPane.tsx:98-100, MarkdownViewer.tsx:165</p>
+      <ul class="screen__notes">
+        <li>Extra screen. Viewing r2 while r3 is latest: a warning banner at the top of the pane says "Viewing r2, not the latest. Comments are read-only." with <code>Go to latest</code>.</li>
+        <li>Read-only: <code>Comment on the whole artifact</code> is disabled, and the threads show no Reply or Resolve.</li>
+        <li>Selecting a thread whose text is not in r2 shows the info toast "This comment's text isn't in r2" (the notice is a toast; it does not change the banner).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Artifacts</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">Upload…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="artifacts"></nav>
+        <aside class="list" aria-label="Artifacts">
+          <div class="list__body">
+            <button type="button" class="row art-list-row" aria-selected="true"><span class="icon" data-icon="document"></span><span class="row__main"><span class="row__title">Design review</span><span class="row__meta">Document · 4.2 KB · r3 · 2 open · 1 detached · 12m</span></span></button>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back" aria-label="Back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><span class="icon" data-icon="document"></span><h1>Design review</h1></div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn desk-only">Copy reference</button>
+              <select class="select" aria-label="Revision" style="width: auto">
+                <option>r2</option>
+                <option>r3 (latest)</option>
+                <option>r1</option>
+              </select>
+              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+            </div>
+            <div class="pane-header__sub"><button type="button" class="btn btn--primary" disabled>Comment on the whole artifact</button>
+              <span class="tag">3 open · 1 resolved · 1 detached</span>
+            </div>
+          </header>
+          <div class="banners">
+            <div class="banner banner--warning" role="status">
+              <span class="icon" data-icon="warning"></span>
+              <span class="banner__text">Viewing r2, not the latest. Comments are read-only.</span>
+              <button type="button" class="btn btn--neutral">Go to latest</button>
+            </div>
+          </div>
+          <div class="art-split">
+            <article class="art-doc prose" aria-label="Document">
+              <h2>Rollout plan</h2>
+              <p>Ship the session fix behind the <span class="art-hl">retry loop guard</span> first, then remove the old redirect path in the next release.</p>
+              <p>Run <span class="code">ws machine check</span> on each environment before the switch. Record the result in this document.</p>
+            </article>
+            <aside class="art-margin">
+              <section class="disclosure" aria-label="Comments">
+                <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-right"></span>Comments (1)</button>
+                <div class="disclosure__body">
+                  <div class="art-thread" data-thread-item="t1">
+                    <button type="button" class="btn">"retry loop guard"</button>
+                    <p><span class="muted">you:</span> Is the guard still needed after the session change?</p>
+                    <p><span class="muted">fix-login:</span> Yes, the retry still hits the expired cookie. See the test.</p>
+                  </div>
+                </div>
+              </section>
+            </aside>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="artifacts"></nav>
+      </div>
+      <div class="toast-stack" aria-label="Notifications">
+        <div class="toast toast--info">
+          <span class="icon" data-icon="info"></span>
+          <div class="toast__body"><span>This comment's text isn't in r2</span></div>
+          <button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- ================================================================ 14 (extra) -->
+  <section class="screen" id="artifacts-image-broken">
+    <header class="screen__head">
+      <h2>Artifacts: image that won't load</h2>
+      <p class="screen__audit">Audit: ImageViewer.tsx:40 (inline alert in the viewer, not a toast), feedback.md › Error</p>
+      <ul class="screen__notes">
+        <li>Extra screen. When the image fails to decode, the frame is replaced by an inline error alert: "Couldn't display screenshot-fit.png." The source has no retry here, so none is drawn.</li>
+        <li>The header, Copy reference, More actions and the Fit / 100% control stay usable (Fit and 100% have no effect while broken).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <span class="topbar__brand">Artifacts</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">Upload…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="artifacts"></nav>
+        <aside class="list" aria-label="Artifacts">
+          <div class="list__body">
+            <button type="button" class="row art-list-row" aria-selected="true"><span class="icon" data-icon="image"></span><span class="row__main"><span class="row__title">screenshot-fit.png</span><span class="row__meta">Image · 218 KB · 1h</span></span></button>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back" aria-label="Back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><span class="icon" data-icon="image"></span><h1>screenshot-fit.png</h1></div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn">Copy reference</button>
+              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+            </div>
+          </header>
+          <div class="pane-body">
+            <div class="seg" role="group" aria-label="Zoom" style="margin-bottom: var(--space-3)">
+              <button type="button" class="seg__btn" aria-pressed="true">Fit</button>
+              <button type="button" class="seg__btn" aria-pressed="false">100%</button>
+            </div>
+            <figure class="stack">
+              <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Couldn't display screenshot-fit.png.</span></p>
+              <figcaption class="muted">image/png · 218 KB · 1280×800 · added by fix-login, 1h ago</figcaption>
+            </figure>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="artifacts"></nav>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- ================================================================ 15 (extra) -->
+  <section class="screen" id="artifacts-reply-busy">
+    <header class="screen__head">
+      <h2>Artifacts: reply sending</h2>
+      <p class="screen__audit">Audit: feedback.md › Loading (button action: 16 px spinner, label kept, aria-busy), ThreadList.tsx:122 ("Sending…" while busy)</p>
+      <ul class="screen__notes">
+        <li>Extra screen. While a reply is sent, Reply keeps its width, shows a 16 px spinner and reads "Sending…" with <code>aria-busy</code>. The thread's Resolve is disabled until the send finishes; the typed text stays in the field.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <span class="topbar__brand">Artifacts</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">Upload…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="artifacts"></nav>
+        <aside class="list" aria-label="Artifacts"><div class="list__body"><button type="button" class="row art-list-row" aria-selected="true"><span class="icon" data-icon="document"></span><span class="row__main"><span class="row__title">Design review</span><span class="row__meta">Document · r3</span></span></button></div></aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back" aria-label="Back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><span class="icon" data-icon="document"></span><h1>Design review</h1></div>
+            <div class="pane-header__actions">
+                            <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+            </div>
+            <div class="pane-header__sub"><button type="button" class="btn btn--primary">Comment on the whole artifact</button></div>
+          </header>
+          <div class="pane-body">
+            <section aria-label="Comment threads" class="stack">
+              <div class="art-thread is-active" data-thread-item="t1">
+                <button type="button" class="btn">"retry loop guard"</button>
+                <p><span class="muted">you:</span> Is the guard still needed after the session change?</p>
+                <p><span class="muted">fix-login:</span> Yes, the retry still hits the expired cookie. See the test.</p>
+                <form class="art-reply">
+                  <input class="input grow" type="text" value="Yes, the loop test covers it now" aria-label="Reply to t1">
+                  <button type="submit" class="btn is-loading" aria-busy="true" disabled><span class="spinner spinner--16" aria-hidden="true"></span>Sending…</button>
+                </form>
+                <div><button type="button" class="btn" disabled>Resolve</button></div>
+              </div>
+            </section>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="artifacts"></nav>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- ================================================================ 16 (extra) -->
+  <section class="screen" id="artifacts-post-busy">
+    <header class="screen__head">
+      <h2>Artifacts: comment posting</h2>
+      <p class="screen__audit">Audit: feedback.md › Loading (button action: 16 px spinner, label kept, aria-busy), CommentComposer.tsx:80 ("Posting…" while busy)</p>
+      <ul class="screen__notes">
+        <li>Extra screen. The composer is the same as the new-comment screen. While posting, Post shows a 16 px spinner and "Posting…" with <code>aria-busy</code>; Cancel stays enabled. The text stays in the box until the comment is saved, and a failure shows an inline error in the composer.</li>
+        <li>Desktop: the popover; phone: the bottom sheet (the same markup, as on the new-comment screen).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <span class="topbar__brand">Artifacts</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">Upload…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="artifacts"></nav>
+        <aside class="list" aria-label="Artifacts"><div class="list__body"><button type="button" class="row art-list-row" aria-selected="true"><span class="icon" data-icon="document"></span><span class="row__main"><span class="row__title">Design review</span><span class="row__meta">Document · r3</span></span></button></div></aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back" aria-label="Back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><span class="icon" data-icon="document"></span><h1>Design review</h1></div>
+            <div class="pane-header__actions">
+                            <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+            </div>
+            <div class="pane-header__sub"><button type="button" class="btn btn--primary">Comment on the whole artifact</button></div>
+          </header>
+          <div class="art-split">
+            <article class="art-doc prose" aria-label="Document">
+              <p>Ship the session fix behind the <span class="art-hl">retry loop guard</span> first, then remove the old redirect path in the next release.</p>
+            </article>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="artifacts"></nav>
+      </div>
+        <div class="popover desk-only" role="dialog" aria-label="New comment" style="top: 250px; left: 30%; width: 360px">
+          <form class="stack stack--tight">
+            <blockquote class="art-quote muted">retry loop guard</blockquote>
+            <textarea class="textarea" aria-label="Comment" rows="3">Keep the rollback owner named in this document.</textarea>
+            <div class="row-gap" style="justify-content: flex-end">
+              <button type="button" class="btn">Cancel</button>
+              <button type="button" class="btn btn--primary is-loading" aria-busy="true" disabled><span class="spinner spinner--16" aria-hidden="true"></span>Posting…</button>
+            </div>
+          </form>
+        </div>
+        <div class="phone-only">
+          <div class="scrim"></div>
+          <div class="sheet" role="dialog" aria-label="New comment">
+            <span class="sheet__grip" aria-hidden="true"></span>
+            <form class="stack stack--tight">
+              <blockquote class="art-quote muted">retry loop guard</blockquote>
+              <textarea class="textarea" aria-label="Comment" rows="3">Keep the rollback owner named in this document.</textarea>
+              <div class="row-gap" style="justify-content: flex-end">
+                <button type="button" class="btn">Cancel</button>
+                <button type="button" class="btn btn--primary is-loading" aria-busy="true" disabled><span class="spinner spinner--16" aria-hidden="true"></span>Posting…</button>
+              </div>
+            </form>
+          </div>
+        </div>
+    </div>
+  </section>
+
+
+  <!-- ================================================================ 17 (extra) -->
+  <section class="screen" id="artifacts-copy">
+    <header class="screen__head">
+      <h2>Artifacts: copy reference</h2>
+      <p class="screen__audit">Audit: ArtifactsPane.tsx:172 (info toast), ArtifactsPane.tsx:174 (error toast), feedback.md › Toasts (an error stays until dismissed)</p>
+      <ul class="screen__notes">
+        <li>Extra screen. Copy reference writes the reference to the clipboard and says so in an info toast "Copied design-review.md" (the reference carries <code>/r2</code> when an older revision is shown).</li>
+        <li>If the clipboard is refused, an error toast "Couldn't copy the reference" stays until dismissed. Both are drawn here; on desktop they can stack, and phone shows one at a time.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <span class="topbar__brand">Artifacts</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">Upload…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="artifacts"></nav>
+        <aside class="list" aria-label="Artifacts"><div class="list__body"><button type="button" class="row art-list-row" aria-selected="true"><span class="icon" data-icon="document"></span><span class="row__main"><span class="row__title">Design review</span><span class="row__meta">Document · r3</span></span></button></div></aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back" aria-label="Back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><span class="icon" data-icon="document"></span><h1>Design review</h1></div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn desk-only">Copy reference</button>
+              <select class="select" aria-label="Revision" style="width: auto"><option>r3 (latest)</option><option>r2</option><option>r1</option></select>
+              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+            </div>
+            <div class="pane-header__sub"><button type="button" class="btn btn--primary">Comment on the whole artifact</button><span class="tag">3 open · 1 resolved · 1 detached</span></div>
+          </header>
+          <div class="pane-body"><div class="readable prose"><p>Ship the session fix behind the retry loop guard first.</p></div></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="artifacts"></nav>
+      </div>
+      <div class="toast-stack" aria-label="Notifications">
+        <div class="toast toast--info desk-only">
+          <span class="icon" data-icon="info"></span>
+          <div class="toast__body"><span>Copied design-review.md</span></div>
+          <button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button>
+        </div>
+        <div class="toast toast--error" role="alert">
+          <span class="icon" data-icon="error"></span>
+          <div class="toast__body"><span>Couldn't copy the reference</span></div>
+          <button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 18 (extra) -->
+  <section class="screen" id="artifacts-notices">
+    <header class="screen__head">
+      <h2>Artifacts: thread notices</h2>
+      <p class="screen__audit">Audit: MarkdownViewer.tsx:163 (info notice on a detached thread), ThreadList.tsx:69 (notice after Resolve or Undo), feedback.md › Toasts (info 4 s)</p>
+      <ul class="screen__notes">
+        <li>Extra screen, so the thread screen's stack stays at three. Selecting a detached thread shows the info toast "The text this comment was on has changed" (the thread stays where it is).</li>
+        <li>Undo on the resolve toast reopens the thread and shows "Thread reopened" in its place (info). Both are drawn here as the app raises them, one after the other.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <span class="topbar__brand">Artifacts</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">Upload…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="artifacts"></nav>
+        <aside class="list" aria-label="Artifacts"><div class="list__body"><button type="button" class="row art-list-row" aria-selected="true"><span class="icon" data-icon="document"></span><span class="row__main"><span class="row__title">Design review</span><span class="row__meta">Document · r3</span></span></button></div></aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back" aria-label="Back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><span class="icon" data-icon="document"></span><h1>Design review</h1></div>
+            <div class="pane-header__actions">
+              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+            </div>
+            <div class="pane-header__sub"><button type="button" class="btn btn--primary">Comment on the whole artifact</button></div>
+          </header>
+          <div class="pane-body">
+            <section aria-label="Comment threads" class="stack">
+              <div class="art-thread" data-thread-item="t3">
+                <button type="button" class="btn">"Install ws first" on r2</button>
+                <p><span class="muted">you:</span> Still needed now that the pod has it?</p>
+                <div><button type="button" class="btn">Resolve</button></div>
+              </div>
+            </section>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="artifacts"></nav>
+      </div>
+      <div class="toast-stack" aria-label="Notifications">
+        <div class="toast toast--info desk-only">
+          <span class="icon" data-icon="info"></span>
+          <div class="toast__body"><span>The text this comment was on has changed</span></div>
+          <button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button>
+        </div>
+        <div class="toast toast--info">
+          <span class="icon" data-icon="info"></span>
+          <div class="toast__body"><span>Thread reopened</span></div>
+          <button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button>
+        </div>
       </div>
     </div>
   </section>
