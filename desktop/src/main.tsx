@@ -1,3 +1,4 @@
+import "./styles/tokens.css";
 import "@xterm/xterm/css/xterm.css";
 import "./index.css";
 import { CssBaseline, ThemeProvider } from "@mui/material";
