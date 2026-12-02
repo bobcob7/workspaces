@@ -81,7 +81,7 @@ export const ReviewsList = (): JSX.Element => {
     const checks = checksSummary(pr.merge.checks);
     return (
       <ListRow
-        leading={<PrDot pr={pr} />}
+        leading={<PrDot pr={pr} withLabel />}
         primary={`#${pr.number} ${pr.title}`}
         secondary={summary(pr, reportOf(pr))}
         meta={age(pr.updatedAt)}
@@ -166,7 +166,7 @@ export const ReviewsList = (): JSX.Element => {
         {view === null && loadError === null && <Spinner label="Loading pull requests" delay={0} />}
         {view !== null && watched === 0 && (
           <EmptyState
-            title="Watch a repo to see its pull requests here"
+            title="Watch a repo to see its pull requests"
             action={
               <Button variant="contained" onClick={() => dispatch(watchedOpened())}>
                 Watched repos…

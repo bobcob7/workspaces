@@ -40,6 +40,15 @@ describe("ReviewsList", () => {
     expect(within(group).getByText("buff-bear · alice · review requested")).toBeInTheDocument();
   });
 
+  it("shows the state word as visible text in each row", async () => {
+    renderList(twoGroups());
+    const group = screen.getByRole("group", { name: "To review" });
+    expect(within(group).getAllByText("To review").length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole("button", { name: /Dismissed/ }));
+    const dismissed = screen.getByRole("option", { name: /WIP: try sqlc/ });
+    expect(within(dismissed).getByText("Dismissed")).toBeInTheDocument();
+  });
+
   it("collapses Dismissed until it's opened", async () => {
     renderList(twoGroups());
     const toggle = screen.getByRole("button", { name: /Dismissed/ });
@@ -148,7 +157,7 @@ describe("ReviewsList", () => {
   it("asks to watch a repo when none is watched", () => {
     const view = reviewsView({ prs: [], repos: reviewsView().repos.map((r) => ({ ...r, watch: false })) });
     renderList(view);
-    expect(screen.getByText("Watch a repo to see its pull requests here")).toBeInTheDocument();
+    expect(screen.getByText("Watch a repo to see its pull requests")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Watched repos…" })).toBeInTheDocument();
   });
 
