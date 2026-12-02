@@ -63,6 +63,17 @@
   gap: var(--space-1-5) var(--space-2);
 }
 
+/* A disabled action keeps focus and its tooltip, but must look disabled: muted label, flat surface, no pointer.
+   Two classes so it beats the MUI button colours it overrides. */
+.actions .unavailable,
+.actions .unavailable:hover {
+  cursor: not-allowed;
+  color: var(--color-text-disabled);
+  border-color: var(--color-border);
+  background: var(--color-surface-sunken);
+  box-shadow: none;
+}
+
 /* Visually hidden, still read by screen readers. The 1px box is the standard clip idiom, not a design size. */
 .srOnly {
   position: absolute;

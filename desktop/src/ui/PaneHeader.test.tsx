@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -229,6 +229,41 @@ describe("PaneHeader", () => {
     expect(stop).toHaveAccessibleName("Stop");
     expect(stop).toHaveAccessibleDescription("mini is offline");
     expect(stop).not.toHaveAttribute("title");
+  });
+
+  it("gives a disabled action the unavailable style, so it looks disabled as well as sounds it", () => {
+    stubMatchMedia([WIDE_QUERY]);
+    render(
+      <PaneHeader
+        title="loam-port"
+        actions={[action("resume", "Resume"), { ...action("stop", "Stop"), disabledReason: "mini is offline" }]}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Stop" })).toHaveClass("unavailable");
+    expect(screen.getByRole("button", { name: "Resume" })).not.toHaveClass("unavailable");
+  });
+
+  it("disables a busy action that collapses into ⋯, with the reason Working…", async () => {
+    stubMatchMedia([PHONE_QUERY]);
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    render(<PaneHeader title="fix-login" actions={[action("attach", "Attach"), { ...action("save", "Save", onSave), busy: true }]} />);
+
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    const save = await screen.findByRole("menuitem", { name: "Save" });
+    expect(save).toHaveAttribute("aria-disabled", "true");
+    expect(save).toHaveAccessibleDescription("Working…");
+    fireEvent.click(save);
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("renders a menu button action as a text button", () => {
+    stubMatchMedia([WIDE_QUERY]);
+    const open: PaneAction = { id: "open", label: "Open", onSelect: vi.fn(), items: [{ label: "Open folder", onSelect: vi.fn() }] };
+    render(<PaneHeader title="fix-login" actions={[action("attach", "Attach"), open]} />);
+    const trigger = screen.getByRole("button", { name: "Open" });
+    expect(trigger).toHaveClass("MuiButton-text");
+    expect(trigger).not.toHaveClass("MuiButton-outlined");
   });
 
   it("does not call onSelect for a disabled action", async () => {

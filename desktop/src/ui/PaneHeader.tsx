@@ -1,10 +1,10 @@
-import { useId, type JSX, type MouseEvent, type ReactNode } from "react";
+import { useId, type JSX, type ReactNode } from "react";
 import { Button, Tooltip, useMediaQuery } from "@mui/material";
 import { narrowBack } from "../features/ui/uiSlice";
 import { useAppDispatch } from "../store";
 import { PHONE_QUERY, WIDE_QUERY } from "../styles/breakpoints";
 import { ArrowLeftIcon } from "./icons";
-import { MenuButton, OverflowMenu, hasActions, type MenuItemSpec } from "./OverflowMenu";
+import { MenuButton, OverflowMenu, hasActions, isDivider, type MenuItemSpec } from "./OverflowMenu";
 import { usePaneHeaderMounted } from "./paneChrome";
 import styles from "./PaneHeader.module.css";
 
@@ -23,17 +23,29 @@ export interface PaneAction {
 // Secondary actions shown beside the primary: wide ≥1100px shows 3, compact shows 2, phone shows none (the primary only).
 const SECONDARY_SLOTS = { wide: 3, compact: 2, phone: 0 } as const;
 
+// A busy action has no reason to be clicked again: once it is in ⋯ it is disabled with this reason.
+const BUSY_REASON = "Working…";
+
+const withBusyReason = (item: MenuItemSpec, busy: boolean): MenuItemSpec =>
+  busy && !isDivider(item) ? { ...item, disabledReason: item.disabledReason ?? BUSY_REASON } : item;
+
 // What an action becomes once it no longer fits: a menu item, or its own items when it is a menu button.
-const asMenuItems = (action: PaneAction): readonly MenuItemSpec[] =>
-  action.items ?? [
-    {
-      label: action.label,
-      onSelect: action.onSelect,
-      icon: action.icon,
-      danger: action.danger,
-      disabledReason: action.disabledReason,
-    },
+const asMenuItems = (action: PaneAction): readonly MenuItemSpec[] => {
+  const busy = action.busy === true;
+  if (action.items !== undefined) return action.items.map((item) => withBusyReason(item, busy));
+  return [
+    withBusyReason(
+      {
+        label: action.label,
+        onSelect: action.onSelect,
+        icon: action.icon,
+        danger: action.danger,
+        disabledReason: action.disabledReason,
+      },
+      busy,
+    ),
   ];
+};
 
 const ActionButton = ({
   action,
@@ -49,10 +61,12 @@ const ActionButton = ({
     <Button
       variant={variant}
       color={action.danger === true ? "error" : "primary"}
+      className={unavailable ? styles.unavailable : undefined}
       startIcon={action.icon}
       loading={action.busy === true}
       // Named by its label: the tooltip would otherwise name the button with the reason.
       aria-label={action.label}
+      // aria-disabled, not disabled: the button keeps focus so its reason stays reachable by keyboard.
       aria-disabled={unavailable || undefined}
       aria-describedby={unavailable ? reasonId : undefined}
       onClick={() => {
@@ -85,7 +99,7 @@ const VisibleAction = ({
   readonly variant: "contained" | "outlined";
 }): JSX.Element =>
   action.items !== undefined ? (
-    <MenuButton label={action.label} items={action.items} variant="outlined" />
+    <MenuButton label={action.label} items={action.items} variant="text" />
   ) : (
     <ActionButton action={action} variant={variant} />
   );
@@ -130,8 +144,7 @@ export const PaneHeader = ({
   const collapsed = secondaries.slice(slots);
   const menuItems: readonly MenuItemSpec[] = [...collapsed.flatMap(asMenuItems), ...overflow];
 
-  const back = (e: MouseEvent<HTMLButtonElement>): void => {
-    e.preventDefault();
+  const back = (): void => {
     if (onBack) onBack();
     else dispatch(narrowBack());
   };
