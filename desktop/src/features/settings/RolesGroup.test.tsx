@@ -42,7 +42,7 @@ describe("RolesGroup", () => {
 
   it("asks before resetting an edited role, then removes its file", async () => {
     const api = await open({ rolesList: vi.fn(async () => withReviewerEdited()) });
-    await userEvent.click(screen.getByRole("button", { name: "Remove reviewer" }));
+    await userEvent.click(screen.getByRole("button", { name: "Reset reviewer" }));
     const dialog = screen.getByRole("dialog", { name: "Reset reviewer to built-in?" });
     expect(dialog).toHaveTextContent("The built-in reviewer comes back");
     expect(api.rolesRemove).not.toHaveBeenCalled();
@@ -67,7 +67,7 @@ describe("RolesGroup", () => {
       rolesList: vi.fn(async () => withReviewerEdited()),
       rolesRemove: vi.fn(async () => Promise.reject({ code: "usage", message: "reviewer is in use" })),
     });
-    await userEvent.click(screen.getByRole("button", { name: "Remove reviewer" }));
+    await userEvent.click(screen.getByRole("button", { name: "Reset reviewer" }));
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Reset to built-in" }));
     expect(await within(screen.getByRole("dialog")).findByText("reviewer is in use")).toBeInTheDocument();
   });
