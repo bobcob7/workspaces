@@ -72,4 +72,13 @@ describe("buildMuiTheme", () => {
   it("defaults the palette mode to dark when no mode is given", () => {
     expect(buildMuiTheme(read).palette.mode).toBe("dark");
   });
+
+  it("grows buttons and text fields to a touch target on a phone or a touch screen", () => {
+    const components = buildMuiTheme(read).components;
+    const phone = "@media (max-width: 720px), (pointer: coarse)";
+    const button = components?.MuiButton?.styleOverrides?.root as Record<string, Record<string, string>>;
+    const field = components?.MuiOutlinedInput?.styleOverrides?.root as Record<string, Record<string, string>>;
+    expect(button[phone]?.minHeight).toBe("var(--hit-target-min)");
+    expect(field[phone]?.minHeight).toBe("var(--control-height-md)");
+  });
 });

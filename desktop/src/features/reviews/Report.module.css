@@ -411,3 +411,12 @@
     padding: var(--space-2) var(--space-3);
   }
 }
+
+/* Phone and touch: the file:line links and the finding toggles are 40px targets at least (T38, F2, F4). */
+@media (max-width: 720px), (pointer: coarse) {
+  .anchor {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--control-height-sm);
+  }
+}

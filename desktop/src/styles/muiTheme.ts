@@ -1,5 +1,8 @@
 import { createTheme, type Theme } from "@mui/material";
 
+// The tokens.css query that grows the control heights on a phone or a touch screen.
+const PHONE_OR_TOUCH = "@media (max-width: 720px), (pointer: coarse)";
+
 /** Reads one CSS custom property by name, e.g. `--color-accent-solid`. */
 export type TokenReader = (name: string) => string;
 
@@ -86,8 +89,15 @@ export const buildMuiTheme = (read: TokenReader, options: MuiThemeOptions = {}):
       },
       MuiButton: {
         styleOverrides: {
-          root: { minHeight: "var(--control-height-sm)" },
-          sizeMedium: { minHeight: "var(--control-height-md)" },
+          // Phone and touch: buttons reach the 44px target (T38; they were 40px).
+          root: { minHeight: "var(--control-height-sm)", [PHONE_OR_TOUCH]: { minHeight: "var(--hit-target-min)" } },
+          sizeMedium: { minHeight: "var(--control-height-md)", [PHONE_OR_TOUCH]: { minHeight: "var(--hit-target-min)" } },
+        },
+      },
+      MuiOutlinedInput: {
+        // A text field is at least a 44px target on a phone or a touch screen (T38, F3).
+        styleOverrides: {
+          root: { [PHONE_OR_TOUCH]: { minHeight: "var(--control-height-md)" } },
         },
       },
       MuiDialog: {
