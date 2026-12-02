@@ -30,7 +30,7 @@
       <h2>Agents: list</h2>
       <p class="screen__audit">Audit: A14, A29, A70, A86, A91, A99, A101, A102</p>
       <ul class="screen__notes">
-        <li>The list is titled Agents (was Workspaces, A99): "All agents", "No agents yet".</li>
+        <li>The list is titled Agents (was Workspaces, A99): "All agents", "No agents yet". The top bar is the app's own ("Workspaces" with the need-input badge and the three actions); the list has no pane title of its own, as built (T38).</li>
         <li>Status dots are never the only signal: each row has the status word; environment chips show the word
           online, offline or unknown beside the dot (A91).</li>
         <li>Idle is shown as Idle, not Waiting, and the count is "need input" (A101).</li>
@@ -49,7 +49,7 @@
       <div class="app" data-pane="list">
         <header class="topbar">
           <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
-          <span class="topbar__brand">Agents</span>
+          <span class="topbar__brand">Workspaces</span>
           <button type="button" class="attention"><span class="dot" data-status="needs-input"></span>2 need input</button>
           <button type="button" class="btn desk-only">Restore stopped agents</button>
           <button type="button" class="btn btn--outlined desk-only">New shell…</button>
@@ -347,7 +347,7 @@
       <h2>Agent detail: working agent</h2>
       <p class="screen__audit">Audit: A6, A14, A18, A19, A20, A29, A65, A81, A86, A100</p>
       <ul class="screen__notes">
-        <li>Header: status word beside the name; primary Attach. Desktop shows Open (menu), Stop, Rename, Hide and Remove as buttons, the same set EntryPane's desktop header renders (A6, A20). On phone the same actions sit in More actions.</li>
+        <li>Header: status word beside the name; primary Attach. Open (menu) and Stop stay visible on both widths; Rename…, Hide and Remove… are in More actions (⋯) on desktop and phone, as EntryPane builds it (A6, A20; navigation.md: primary actions visible, the rest in ⋯). Updated in T38: the earlier drawing showed all five as desktop buttons.</li>
         <li>Project: the ProjectTag chip reads "Project: Auth (inherited from scratch)" and "Edit project…" opens the Wiki project panel, shown inline here so it can be reviewed without a click (the source is a dialog).</li>
         <li>Scope chips carry the state words and the tooltip text from ScopeBadges (online, offline, removed, unknown).</li>
         <li>Details is one disclosure: open on desktop, collapsed on phone (not dropped, A86). Each fact from EntryPane is listed.</li>
@@ -383,11 +383,8 @@
             <div class="pane-header__actions">
               <button type="button" class="btn desk-only" aria-haspopup="menu">Open <span class="icon" data-icon="chevron-down"></span></button>
               <button type="button" class="btn desk-only">Stop</button>
-              <button type="button" class="btn desk-only">Rename</button>
-              <button type="button" class="btn desk-only">Hide</button>
-              <button type="button" class="btn btn--danger-text desk-only">Remove</button>
               <button type="button" class="btn btn--primary">Attach</button>
-              <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu" aria-expanded="false"><span class="icon" data-icon="more"></span></button>
+              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu" aria-expanded="false"><span class="icon" data-icon="more"></span></button>
             </div>
             <div class="pane-header__sub">
               <span class="tag"><span class="icon" data-icon="bolt"></span>claude-opus-5-5</span>

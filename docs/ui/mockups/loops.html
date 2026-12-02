@@ -32,7 +32,7 @@
       <h2>Loops: list grouped by environment</h2>
       <p class="screen__audit">Audit: A41 (per-environment errors as a status line), A70 (status dots, not glyphs), A45 (loading, see loops-states)</p>
       <ul class="screen__notes">
-        <li>Environment filter chips: All, This machine (was <code>local</code>), each enrolled environment with its dot. Groups appear per environment; an offline environment keeps its group with the reason and the "don't run while offline" note.</li>
+        <li>Environment filter chips: All, This machine (was <code>local</code>), each enrolled environment with its dot. Groups appear per environment; an offline environment keeps its group with one warning banner that gives the reason and the "don't run while offline" note (LoopGroup.tsx; T38).</li>
         <li>Rows: status dot (Active online, paused idle, offline environment), name, <code>every</code> and <code>next in</code>, a <code>Paused</code> tag and a <code>Needs attention</code> tag when the last run needs attention.</li>
         <li>Phone: list screen with the top bar's primary <code>New loop…</code> (was <code>New loop</code>, a form opens).</li>
       </ul>
@@ -74,8 +74,7 @@
               <span class="row__trail"></span>
             </div>
             <div class="list__group" role="group" aria-label="studio loops" data-offline="true"><span class="group-label"><span class="dot" data-status="offline"></span>studio · offline</span><span class="count count--neutral">1</span></div>
-            <p class="meta" style="padding: 0 var(--space-3)">studio hasn't been seen since 13:40, so its loops can't run from here.</p>
-            <p class="meta" style="padding: 0 var(--space-3)">Loops on studio don't run while it is offline; missed runs are skipped, not made up.</p>
+            <div class="alert alert--warning" role="status" style="margin: var(--space-2) var(--space-3)"><span class="icon" data-icon="warning"></span>studio is offline (last seen 13:40). Loops on studio don't run while it is offline; missed runs are skipped, not made up</div>
             <div class="row">
               <span class="dot" data-status="offline"></span>
               <span class="row__main"><span class="row__title">Docs lint</span><span class="row__meta">every 6h</span></span>

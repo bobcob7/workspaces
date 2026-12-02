@@ -138,7 +138,7 @@
       <h2>Reviews: pull request</h2>
       <p class="screen__audit">Audit: A15 (tabs), A20 (More actions), A25 (Dismiss gets Undo, see reviews-errors), A49, A80 (…), A81 (Ask Claude and merge reasons visible), A103 (Open on {forge}).</p>
       <ul class="screen__notes">
-        <li>Header: title, status word, primary <code>Review</code> (or <code>Review again</code> when out of date), <code>Open on GitHub</code> (Forgejo PRs read <code>Open on Forgejo</code>), <code>Ask Claude</code> with its explanation in visible text, <code>Dismiss</code> (a dismissed PR shows <code>Restore</code> in the same slot), More actions.</li>
+        <li>Header: title, status word, primary <code>Review</code> (or <code>Review again</code> when out of date), <code>Open on GitHub</code> (Forgejo PRs read <code>Open on Forgejo</code>), <code>Ask Claude</code> with its explanation in visible text, More actions. <code>Dismiss</code> (a dismissed PR shows <code>Restore</code> in its place) is in More actions, as ReviewsPane builds it (T38: the earlier drawing had it as a header button).</li>
         <li>More actions (⋯) on desktop and phone: <code>Review with options…</code>, <code>Dismiss</code>, <code>Open agent</code>. On phone the secondary buttons move into this menu (<code>phone-only</code> items).</li>
         <li>Meta row: <code>bobcob7/buff-bear#42</code> chip (opens the forge), author and age, head → base, sha, additions and deletions, merge reasons as tags, <code>Draft</code>, <code>Review requested from you</code>, <code>Requested by sam</code> chip (opens the agent).</li>
         <li>Tabs: Findings (count), Description, Review agent. Description is selected. The older-reviews menu link sits in the caption.</li>
@@ -163,9 +163,8 @@
               <h1>Add retry to sync</h1>
             </div>
             <div class="pane-header__actions">
-              <button type="button" class="btn desk-only">Open on GitHub</button>
               <button type="button" class="btn desk-only"><span class="icon" data-icon="chat"></span>Ask Claude</button>
-              <button type="button" class="btn desk-only">Dismiss</button>
+              <button type="button" class="btn desk-only">Open on GitHub</button>
               <button type="button" class="btn btn--primary">Review</button>
               <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu" aria-expanded="true" data-phone-anchor="header"><span class="icon" data-icon="more"></span></button>
               <div class="menu" role="menu" style="top: 180px; right: var(--space-4)">
