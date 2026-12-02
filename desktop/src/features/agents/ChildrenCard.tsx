@@ -6,8 +6,8 @@ import { selected } from "../ui/uiSlice";
 import { EnvBadge } from "./EnvBadge";
 import { RemoveDialog } from "./RemoveDialog";
 import { isFailed } from "./progress";
-import { childrenOf, statusLabels } from "./status";
-import { StatusDot } from "./StatusDot";
+import { StatusDot } from "../../ui/StatusDot";
+import { childrenOf, dotStatusOf, statusLabels } from "./status";
 import { StepProgress } from "./StepProgress";
 import styles from "./ChildrenCard.module.css";
 
@@ -21,7 +21,7 @@ const ChildRow = ({ child }: { readonly child: Entry }): JSX.Element => {
   const rollup = child.rollup;
   return (
     <li className={styles.row}>
-      <StatusDot status={child.status} />
+      <StatusDot status={dotStatusOf(child.status)} label={statusLabels[child.status]} />
       <span className={styles.name}>{child.name}</span>
       {child.environment !== "local" && <EnvBadge label={child.environment} />}
       <span className={styles.muted}>{statusLabels[child.status]}</span>

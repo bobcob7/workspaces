@@ -1,4 +1,5 @@
 import type { Entry, Status } from "../../api";
+import type { DotStatus } from "../../ui/StatusDot";
 
 export type GroupId = "attention" | "working" | "done" | "stopped" | "shells" | "other";
 
@@ -18,6 +19,9 @@ const groupTitles: Readonly<Record<GroupId, string>> = {
 };
 
 const groupOrder: readonly GroupId[] = ["attention", "working", "done", "stopped", "shells", "other"];
+
+/** The status word and dot for a status. The dot names the status; the word is always shown beside it. */
+export const dotStatusOf = (status: Status): DotStatus => (status === "needsInput" ? "needs-input" : status);
 
 export const statusLabels: Readonly<Record<Status, string>> = {
   working: "Working",

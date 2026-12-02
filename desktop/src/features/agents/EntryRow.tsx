@@ -1,7 +1,6 @@
 import { Tooltip } from "@mui/material";
 import type { JSX } from "react";
-import type { DotStatus } from "../../ui/StatusDot";
-import type { Entry, LoopAttention, Status } from "../../api";
+import type { Entry, LoopAttention } from "../../api";
 import { age, repoLabel } from "../../format";
 import { ArrowReturnIcon } from "../../ui/icons";
 import { ListRow } from "../../ui/List";
@@ -9,7 +8,7 @@ import { StatusDot } from "../../ui/StatusDot";
 import { Tag } from "../../ui/Tag";
 import { isFailed } from "./progress";
 import { stepLabel } from "./runner";
-import { statusLabels } from "./status";
+import { dotStatusOf, statusLabels } from "./status";
 import { StepProgress } from "./StepProgress";
 import styles from "./EntryRow.module.css";
 
@@ -38,9 +37,6 @@ const summary = (entry: Entry): string => {
   const attention = entry.loopRun?.attention;
   return attention ? attentionPrefix[attention] + agentSummary(entry) : agentSummary(entry);
 };
-
-/** The status word and dot for a status. The dot names the status; the word is always shown beside it. */
-const dotStatusOf = (status: Status): DotStatus => (status === "needsInput" ? "needs-input" : status);
 
 /** "Started by …" for a parent on this environment, and where it runs when it's on another one (ADR 0082). */
 const startedBy = (parentName: string | null, parentEnvironment: string | null): string | null => {

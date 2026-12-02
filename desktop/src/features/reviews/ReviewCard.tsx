@@ -8,7 +8,8 @@ import { Disclosure } from "../../ui/Disclosure";
 import { DisabledReason } from "../../ui/DisabledReason";
 import { removeEntry } from "../agents/agentsSlice";
 import { EnvBadge } from "../agents/EnvBadge";
-import { StatusDot } from "../agents/StatusDot";
+import { dotStatusOf, statusLabels } from "../agents/status";
+import { StatusDot } from "../../ui/StatusDot";
 import { conversationClosed, fetchConversation } from "../conversation/conversationSlice";
 import { MarkdownText } from "../conversation/ConversationView";
 import { sectionChosen, selected } from "../ui/uiSlice";
@@ -89,7 +90,7 @@ export const ReviewCard = ({ review, pr, collapsed = false }: ReviewCardProps): 
     <section className={styles.root} aria-label={review.workspaceId} data-dimmed={note !== "" || undefined}>
       <header className={styles.header}>
         <span className={styles.title}>
-          <StatusDot status={review.status} />
+          <StatusDot status={dotStatusOf(review.status)} label={statusLabels[review.status]} />
           <span className={styles.name}>{review.workspaceId}</span>
         </span>
         {remote && <EnvBadge label={review.environment} warn={note !== ""} />}

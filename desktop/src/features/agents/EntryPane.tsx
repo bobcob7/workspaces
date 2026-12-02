@@ -29,8 +29,8 @@ import { openWorkspace, renameEntry, setEntryHidden, stopAgent } from "./agentsS
 import { attachAction } from "./undo";
 import { ChildrenCard } from "./ChildrenCard";
 import { EnvBadge } from "./EnvBadge";
-import { StatusDot } from "./StatusDot";
-import { childrenOf, isLive } from "./status";
+import { StatusDot } from "../../ui/StatusDot";
+import { childrenOf, dotStatusOf, isLive, statusLabels } from "./status";
 import { RemoveDialog, asError } from "./RemoveDialog";
 import { entryActions, type ActionState } from "./remote";
 import { ProjectTag } from "../wiki/ProjectTag";
@@ -277,7 +277,7 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
     <section className={styles.root} aria-label={entry.name}>
       <PaneHeader
         title={entry.name}
-        status={<StatusDot status={entry.status} withLabel />}
+        status={<StatusDot status={dotStatusOf(entry.status)} label={statusLabels[entry.status]} showLabel />}
         tags={
           <>
             {!phone && (
