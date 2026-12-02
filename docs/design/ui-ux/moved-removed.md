@@ -87,11 +87,11 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Run list rows (button with facts inline) | Stacked buttons | DataTable: Run, Status, Started, Duration, Result, Agent | A71, A88 | T25 | done |
 | Offline loop group dimmed (`opacity: 0.55` on its rows) | Dimmed rows | Banner with the reason; the status dot is hollow and labelled "Offline" | A70 (decoration) | T24 | done |
 | Loop header tag for the ID and environment | `muted` span and EnvBadge | Tag in the header tags | A70 | T24 | done |
-| Repo: `Copy cache path`, `Remove…` | Visible buttons | Pane header `⋯` | navigation.md | T26 | planned |
-| Add repo | Dialog | Inline panel at the top of the Repos list | A21g | T26 | planned |
-| Remove repo | Dialog | ConfirmDialog | A21h | T26 | planned |
-| Repo row actions (New agent here, …) | Shown on row hover | Always visible in the table row | A84 | T26 | planned |
-| Repo tabs (Branches / Tags / Workspaces) | Hand-rolled tabs | MUI `Tabs` | A15 | T26 | planned |
+| Repo: `Copy cache path`, `Remove…` | Visible buttons | Pane header `⋯` | navigation.md | T26 | done |
+| Add repo | Dialog | Inline panel at the top of the Repos list | A21g | T26 | done |
+| Remove repo | Dialog | ConfirmDialog | A21h | T26 | done |
+| Repo row actions (New agent here, …) | Shown on row hover | Always visible in the table row | A84 | T26 | done |
+| Repo tabs (Branches / Tags / Workspaces) | Hand-rolled tabs | MUI `Tabs` | A15 | T26 | done |
 | Artifact `Delete…` | Visible button | Pane header `⋯` after a divider | navigation.md | T27 | done |
 | Delete artifact | Dialog | ConfirmDialog (busy; failure stays in the dialog) | A21x | T27 | done |
 | Comment on the whole artifact | Button in the viewer's margin (or below it on image and text) | Pane header primary action (only on the latest revision) | navigation.md › Action priority per pane | T27 | done |
@@ -104,6 +104,9 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Upload failure | Toast only | Inline `Alert` above the list (the toast stays) | A41 | T27 | done |
 | List load failure | Inline text with `role=status` | `ErrorState` with Retry; raw message in Details | A41, A93 | T27 | done |
 | Empty artifact list | Plain text | `EmptyState` "No artifacts yet" with `Upload…`; "No artifacts match" | A47 | T27 | done |
+| Repo: `New agent…`, `New shell…`, `Fetch` on a phone | Visible buttons | Pane header `⋯` (primary `New agent…` stays visible) | navigation.md › Action priority per pane | T26 | done |
+| Repo: `Fetch all` on a phone | Top bar button | Top bar `⋯` | navigation.md (Reviews and Repos top bars) | T26 | done |
+| Repo URL click (copies the cache path, hint in `title`) | Upstream text button | Visible URL text; the cache path has a visible `Copy` and `⋯` › `Copy cache path` | A81 | T26 | done |
 | Artifact comments margin on compact/phone | Beside the content (squeezed) | Below the content behind a "Comments (n)" button | layout.md › Breakpoints (Compact) | T28 | planned |
 | New comment on a selection | Custom `role=dialog` | Popover (desktop), bottom sheet (phone) | A21y | T28 | planned |
 | Image Fit / 100% | Two buttons | SegmentedControl | A66 | T28 | planned |
@@ -142,7 +145,7 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Legacy colour aliases (`--bg`, `--panel`, …) and `src/theme.ts` hard-coded palette | tokens.css alias block, theme.ts | Replaced by the semantic tokens and the MUI theme built from them | `tokens.css`, `styles/muiTheme.ts` | T2, T35 | planned |
 | The shell's fallback back bar | App.tsx / ShellBackBar.tsx | Every pane has a `PaneHeader` with Back on phone | Pane header | T35 | planned |
 | `features/agents/StatusDot.tsx` | agents | Moved to `ui/StatusDot.tsx` (grows online/offline/stale) | `ui/StatusDot.tsx` | T11, T35 | planned |
-| `features/repos/SearchBox.tsx` | repos | Replaced by `ui/SearchField.tsx` | `ui/SearchField.tsx` | T26 | planned |
+| `features/repos/SearchBox.tsx` | repos | Replaced by `ui/SearchField.tsx` | `ui/SearchField.tsx` | T26 | done |
 
 ## Renamed (no move)
 
