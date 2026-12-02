@@ -171,7 +171,7 @@ describe("EntryPane", () => {
     it("links a child to its parent", async () => {
       const store = loaded();
       renderWithStore(<EntryPane entry={child} />, store);
-      await userEvent.click(screen.getByRole("button", { name: "↳ fix-login" }));
+      await userEvent.click(screen.getByRole("button", { name: "fix-login" }));
       expect(store.getState().ui.selectedKey).toBe("root");
     });
 
@@ -210,14 +210,14 @@ describe("EntryPane details", () => {
 
   it("starts expanded, with the path shown", () => {
     renderWithStore(<EntryPane entry={shellWorkspace} />, testStore());
-    expect(screen.getByRole("button", { name: "Collapse details" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Details" })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("button", { name: shellWorkspace.path })).toBeInTheDocument();
   });
 
   it("collapses to the title row, hiding the path and the details", async () => {
     renderWithStore(<EntryPane entry={shellWorkspace} />, testStore());
-    await userEvent.click(screen.getByRole("button", { name: "Collapse details" }));
-    const toggle = screen.getByRole("button", { name: "Expand details" });
+    await userEvent.click(screen.getByRole("button", { name: "Details" }));
+    const toggle = screen.getByRole("button", { name: "Details" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("button", { name: shellWorkspace.path })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "This is a Test" })).toBeInTheDocument();
@@ -225,18 +225,18 @@ describe("EntryPane details", () => {
 
   it("expands again from the title row", async () => {
     renderWithStore(<EntryPane entry={shellWorkspace} />, testStore());
-    await userEvent.click(screen.getByRole("button", { name: "Collapse details" }));
-    await userEvent.click(screen.getByRole("button", { name: "Expand details" }));
-    expect(screen.getByRole("button", { name: "Collapse details" })).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(screen.getByRole("button", { name: "Details" }));
+    await userEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(screen.getByRole("button", { name: "Details" })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("button", { name: shellWorkspace.path })).toBeInTheDocument();
   });
 
   it("remembers a collapsed choice for the next pane", async () => {
     const first = renderWithStore(<EntryPane entry={shellWorkspace} />, testStore());
-    await userEvent.click(screen.getByRole("button", { name: "Collapse details" }));
+    await userEvent.click(screen.getByRole("button", { name: "Details" }));
     first.unmount();
     renderWithStore(<EntryPane entry={shellWorkspace} />, testStore());
-    expect(screen.getByRole("button", { name: "Expand details" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: "Details" })).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("button", { name: shellWorkspace.path })).not.toBeInTheDocument();
   });
 
@@ -247,9 +247,9 @@ describe("EntryPane details", () => {
     store.dispatch(fetchEntries.fulfilled({ entries: [root, child], warnings: [] }, "req"));
     renderWithStore(<EntryPane entry={root} />, store);
     expect(screen.getByRole("region", { name: "Started from this workspace" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Collapse details" }));
+    await userEvent.click(screen.getByRole("button", { name: "Details" }));
     expect(screen.queryByRole("region", { name: "Started from this workspace" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Expand details" }));
+    await userEvent.click(screen.getByRole("button", { name: "Details" }));
     expect(screen.getByRole("region", { name: "Started from this workspace" })).toBeInTheDocument();
   });
 
@@ -267,7 +267,7 @@ describe("EntryPane details", () => {
     })) as typeof window.matchMedia;
     try {
       renderWithStore(<EntryPane entry={shellWorkspace} />, testStore());
-      expect(screen.queryByRole("button", { name: "Collapse details" })).not.toBeInTheDocument();
+      expect(screen.getAllByRole("button", { name: "Details" })).toHaveLength(1);
       expect(screen.getByRole("button", { name: "Details" })).toHaveAttribute("aria-expanded", "false");
     } finally {
       window.matchMedia = original;
@@ -647,7 +647,7 @@ describe("EntryPane for a remote entry", () => {
     const store = storeFor({ entries: [parent, child] });
     renderWithStore(<EntryPane entry={child} />, store);
     expect(screen.getByText("Started on win-rig from plan-scope on local")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "↳ plan-scope" }));
+    await userEvent.click(screen.getByRole("button", { name: "plan-scope" }));
     expect(store.getState().ui.selectedKey).toBe("plan-scope");
   });
 
@@ -655,7 +655,7 @@ describe("EntryPane for a remote entry", () => {
     const child = { ...remoteAgent, environment: "win-rig", workspaceId: "ip-win", name: "ip-win", scopeParent: { environment: "local", workspaceId: "plan-x" } };
     renderWithStore(<EntryPane entry={child} />, storeFor({ entries: [child] }));
     expect(screen.getByText("Started from plan-x on local")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /↳/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "plan-x" })).not.toBeInTheDocument();
   });
 
   it("a remote agent never reads its transcript, even when the persisted view is shell", async () => {

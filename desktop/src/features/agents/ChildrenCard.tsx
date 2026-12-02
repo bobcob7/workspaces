@@ -2,6 +2,7 @@ import { Button } from "@mui/material";
 import { useId, useState, type JSX } from "react";
 import type { Entry } from "../../api";
 import { useAppDispatch, useAppSelector } from "../../store";
+import { ChevronDownIcon, ChevronRightIcon } from "../../ui/icons";
 import { selected } from "../ui/uiSlice";
 import { EnvBadge } from "./EnvBadge";
 import { RemoveDialog } from "./RemoveDialog";
@@ -61,7 +62,7 @@ export const ChildrenCard = ({ entry }: { readonly entry: Entry }): JSX.Element 
       <h2 className={styles.heading}>
         <button type="button" className={styles.toggle} aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
           <span aria-hidden="true" className={styles.chevron}>
-            {open ? "▾" : "▸"}
+            {open ? <ChevronDownIcon /> : <ChevronRightIcon />}
           </span>
           Started from this workspace <span className={styles.muted}>{children.length} · removed with it</span>
         </button>

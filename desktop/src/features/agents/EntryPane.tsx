@@ -8,8 +8,8 @@ import { DisabledReason } from "../../ui/DisabledReason";
 import { EmptyState } from "../../ui/EmptyState";
 import { InlineEditor } from "../../ui/InlineEditor";
 import { PaneHeader, type PaneAction } from "../../ui/PaneHeader";
-import { IconButton as UiIconButton } from "../../ui/IconButton";
 import { Tag } from "../../ui/Tag";
+import { ArrowReturnIcon, ChevronDownIcon, ChevronUpIcon, EyeOffIcon } from "../../ui/icons";
 import { type MenuItemSpec } from "../../ui/OverflowMenu";
 import { ConversationView } from "../conversation/ConversationView";
 import { ReplyBox } from "../terminals/ReplyBox";
@@ -61,24 +61,6 @@ const terminalFor = (items: readonly TerminalInfo[], entry: Entry): TerminalInfo
 };
 
 const attentionLabel = (attention: LoopAttention): string => (attention === "blocked" ? "Blocked" : "Needs attention");
-
-const EyeOffIcon = (): JSX.Element => (
-  <svg
-    width="14"
-    height="14"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-2.8 3.7M6.6 6.6C3.7 8.4 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6" />
-    <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
-    <path d="m3 3 18 18" />
-  </svg>
-);
 
 export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
   const dispatch = useAppDispatch();
@@ -281,20 +263,19 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
         tags={
           <>
             {!phone && (
-              <UiIconButton
-                label={expanded ? "Collapse details" : "Expand details"}
-                icon={<span aria-hidden="true">{expanded ? "▴" : "▾"}</span>}
-                aria-expanded={expanded}
-                onClick={toggleExpanded}
-              />
+              <Button size="small" startIcon={expanded ? <ChevronUpIcon /> : <ChevronDownIcon />} aria-expanded={expanded} onClick={toggleExpanded}>
+                Details
+              </Button>
             )}
             {phone && (
-              <UiIconButton
-                label="Details"
-                icon={<span aria-hidden="true">{detailsOpen ? "▴" : "▾"}</span>}
+              <Button
+                size="small"
+                startIcon={detailsOpen ? <ChevronUpIcon /> : <ChevronDownIcon />}
                 aria-expanded={detailsOpen}
                 onClick={() => setDetailsOpen((o) => !o)}
-              />
+              >
+                Details
+              </Button>
             )}
             {entry.model !== null && (
               <Tooltip title={modelTooltip(entry) ?? ""} disableHoverListener={modelTooltip(entry) === undefined}>
@@ -356,22 +337,26 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
           {detailsShown && (
             <div className={styles.facts}>
               {phone && entry.stale === true && (
-                <Chip size="small" variant="outlined" label="old environment" title="Started before the background service; ws restart gives it the new environment" />
+                <Tooltip title="Started before the background service; ws restart gives it the new environment">
+                  <Chip size="small" variant="outlined" label="old environment" />
+                </Tooltip>
               )}
               <div className={styles.meta}>
                 {remote ? (
-                  <span className={styles.mono} title={actions.openFolder.reason}>
-                    {entry.path}
-                  </span>
+                  <Tooltip title={actions.openFolder.reason ?? ""} disableHoverListener={actions.openFolder.reason === undefined}>
+                    <span className={styles.mono}>{entry.path}</span>
+                  </Tooltip>
                 ) : (
-                  <button
-                    type="button"
-                    className={styles.path}
-                    title="Open in the file manager"
-                    onClick={() => void dispatch(openWorkspace({ entry, with: "fileManager" }))}
-                  >
-                    {entry.path}
-                  </button>
+                  <Tooltip title="Open in the file manager">
+                    <button
+                      type="button"
+                      className={styles.path}
+                      aria-label={entry.path}
+                      onClick={() => void dispatch(openWorkspace({ entry, with: "fileManager" }))}
+                    >
+                      {entry.path}
+                    </button>
+                  </Tooltip>
                 )}
                 {crossParent && (
                   <span className={styles.note}>{`Started on ${entry.environment} from ${parent.name} on ${parent.environment}`}</span>
@@ -387,40 +372,41 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
                 {stepText !== null && <Chip size="small" variant="outlined" label={stepText} />}
                 {usageText !== null && <Chip size="small" variant="outlined" label={usageText} />}
                 {entry.repos.map((r) => (
-                  <Chip key={r.path} size="small" label={repoLabel(r.id, r.ref)} title={r.id} />
+                  <Tooltip key={r.path} title={r.id}>
+                    <Chip size="small" label={repoLabel(r.id, r.ref)} />
+                  </Tooltip>
                 ))}
                 {parent !== undefined && (
-                  <Chip
-                    size="small"
-                    variant="outlined"
-                    clickable
-                    className={styles.parentChip}
-                    label={`↳ ${parent.name}`}
+                  <Tooltip
                     title={
                       crossParent
                         ? "Started from this workspace; removed by the controller after it is removed"
                         : "Started from this workspace, and removed with it"
                     }
-                    onClick={() => dispatch(selected(parent.key))}
-                  />
+                  >
+                    <Chip
+                      size="small"
+                      variant="outlined"
+                      clickable
+                      className={styles.parentChip}
+                      icon={<ArrowReturnIcon />}
+                      label={parent.name}
+                      aria-label={parent.name}
+                      onClick={() => dispatch(selected(parent.key))}
+                    />
+                  </Tooltip>
                 )}
                 {entry.scope !== null && <ScopeBadges scope={entry.scope} />}
                 {loopRun !== null && loopRun.attention !== null && (
-                  <Chip
-                    size="small"
-                    color="warning"
-                    label={attentionLabel(loopRun.attention)}
-                    title={`A run of loop ${loopRun.loop}; shown until it's resolved`}
-                  />
+                  <Tooltip title={`A run of loop ${loopRun.loop}; shown until it's resolved`}>
+                    <Chip size="small" color="warning" label={attentionLabel(loopRun.attention)} />
+                  </Tooltip>
                 )}
                 {loopRun !== null && <Chip size="small" variant="outlined" label={`Loop ${loopRun.loop}`} />}
                 {entry.hidden && (
-                  <Chip
-                    size="small"
-                    icon={<EyeOffIcon />}
-                    label="Hidden"
-                    title="Left out of the Agents list's groups and the waiting count; Unhide shows it"
-                  />
+                  <Tooltip title="Left out of the Agents list's groups and the waiting count; Unhide shows it">
+                    <Chip size="small" icon={<EyeOffIcon />} label="Hidden" />
+                  </Tooltip>
                 )}
                 {reviewing !== undefined && (
                   <Chip

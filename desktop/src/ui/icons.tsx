@@ -36,6 +36,7 @@ const makeIcon = (name: string, body: ReactNode) => {
 
 export const ChevronRightIcon = makeIcon("ChevronRightIcon", <path d="m9 18 6-6-6-6" />);
 export const ChevronDownIcon = makeIcon("ChevronDownIcon", <path d="m6 9 6 6 6-6" />);
+export const ChevronUpIcon = makeIcon("ChevronUpIcon", <path d="m18 15-6-6-6 6" />);
 export const MoreIcon = makeIcon(
   "MoreIcon",
   <>
@@ -330,6 +331,7 @@ export const iconsByName: Readonly<Record<string, (p: IconProps) => JSX.Element>
   RefreshIcon,
   CopyIcon,
   ExternalLinkIcon,
+  ChevronUpIcon,
   UploadIcon,
   AttachIcon,
   EditIcon,
