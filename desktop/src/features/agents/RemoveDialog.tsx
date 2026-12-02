@@ -13,6 +13,9 @@ const removeWarning = (entry: Entry): string =>
     ? `This deletes the Claude Code session ${entry.sessionId ?? ""}. Its transcript stays available through claude --resume.`
     : `This stops the agent and deletes ${entry.path}, including uncommitted changes, unpushed commits, and stashes.`;
 
+// Indent per tree level. No spacing token is 14px, so the step is named here rather than written inline.
+const TREE_INDENT_PX = 14;
+
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** The message of a rejected thunk's value, which is an app error rather than an Error. */
@@ -85,7 +88,7 @@ export const RemoveDialog = ({ entry, open, onClose }: RemoveDialogProps): JSX.E
               <b>{entry.name}</b> <span className={styles.muted}>{describe(entry)}</span>
             </li>
             {descendants.map(({ entry: d, depth }) => (
-              <li key={d.key} style={{ paddingLeft: `${depth * 14}px` }} className={keepChildren && !swept.has(d.key) ? styles.kept : undefined}>
+              <li key={d.key} style={{ paddingLeft: `${depth * TREE_INDENT_PX}px` }} className={keepChildren && !swept.has(d.key) ? styles.kept : undefined}>
                 ↳ <b>{d.name}</b> <span className={styles.muted}>{describe(d)}</span>
               </li>
             ))}
