@@ -1,9 +1,13 @@
-import { Alert, Button, CircularProgress, IconButton, TextField } from "@mui/material";
-import { useEffect, useState, type JSX } from "react";
+import { Alert, Button, IconButton, TextField } from "@mui/material";
+import { useEffect, useRef, useState, type JSX } from "react";
 import type { AppError, ConfiguredHost, ConfigListing, ConfigSetting, ConfigValue, Resolution, ResolveSource } from "../../api";
 import { useAppDispatch, useAppSelector } from "../../store";
+import { ChipButton } from "../../ui/ChipButton";
+import { Spinner } from "../../ui/Spinner";
+import { noticeShown } from "../ui/uiSlice";
 import { ConfigSource } from "./ConfigSource";
-import { Row } from "./Row";
+import { ownerRemovedNotice } from "./undo";
+import { Row, unwrapSave, useRowSaves } from "./Row";
 import { fetchConfig, groupChosen, resolveSpec, searchCleared, searchSpecs, setConfig, settingOf } from "./settingsSlice";
 import settingsStyles from "./SettingsPane.module.css";
 import styles from "./RepoGroup.module.css";
@@ -88,16 +92,25 @@ const OwnersRow = ({ setting, path, error }: OwnersRowProps): JSX.Element => {
   const value: ConfigValue | undefined = setting?.value;
   const owners = isStringList(value) ? value : [];
   const [newOwner, setNewOwner] = useState("");
-  const save = (next: readonly string[]): void => {
-    void dispatch(setConfig({ key: "defaults.owners", values: next }));
-  };
+  const saves = useRowSaves();
+  const addField = useRef<HTMLInputElement>(null);
+  const save = (next: readonly string[]): Promise<boolean> =>
+    saves.run("owners", () => dispatch(setConfig({ key: "defaults.owners", values: [...next] })).then(unwrapSave));
   const add = (): void => {
     const owner = newOwner.trim().toLowerCase();
     if (owner === "" || owners.includes(owner)) {
       return;
     }
-    save([...owners, owner]);
+    void save([...owners, owner]);
     setNewOwner("");
+  };
+  // A removed owner is one undo away: the toast puts it back at the end of the list.
+  const remove = (owner: string): void => {
+    void save(owners.filter((o) => o !== owner)).then((saved) => {
+      if (saved) {
+        dispatch(noticeShown(ownerRemovedNotice(owner)));
+      }
+    });
   };
   return (
     <Row
@@ -109,30 +122,31 @@ const OwnersRow = ({ setting, path, error }: OwnersRowProps): JSX.Element => {
         </>
       }
       errors={[error]}
+      status={saves.status("owners")}
     >
-      <ul className={styles.owners}>
+      <ul className={styles.owners} aria-label="Default owners">
         {owners.map((owner, index) => (
           <li key={owner} className={styles.owner}>
-            <span className={settingsStyles.mono}>{owner}</span>
+            <ChipButton onClick={() => addField.current?.focus()} onRemove={() => remove(owner)} removeLabel={`Remove ${owner}`}>
+              <span className={settingsStyles.mono}>{owner}</span>
+            </ChipButton>
             {index > 0 && (
-              <IconButton size="small" aria-label={`Move ${owner} up`} onClick={() => save(swapped(owners, index, -1))}>
+              <IconButton size="small" aria-label={`Move ${owner} up`} onClick={() => void save(swapped(owners, index, -1))}>
                 ↑
               </IconButton>
             )}
             {index < owners.length - 1 && (
-              <IconButton size="small" aria-label={`Move ${owner} down`} onClick={() => save(swapped(owners, index, 1))}>
+              <IconButton size="small" aria-label={`Move ${owner} down`} onClick={() => void save(swapped(owners, index, 1))}>
                 ↓
               </IconButton>
             )}
-            <IconButton size="small" aria-label={`Remove ${owner}`} onClick={() => save(owners.filter((o) => o !== owner))}>
-              ×
-            </IconButton>
           </li>
         ))}
       </ul>
       <div className={styles.add}>
         <TextField
           size="small"
+          inputRef={addField}
           value={newOwner}
           placeholder="owner"
           onChange={(e) => setNewOwner(e.target.value)}
@@ -198,9 +212,11 @@ const SpecRow = (): JSX.Element => {
       wide
       help="Shows what a spec resolves to with the settings above, without cloning. Uses ws cache resolve and ws cache search."
       errors={[]}
+      controlId="repo-spec"
     >
       <div className={settingsStyles.inline}>
         <TextField
+          id="repo-spec"
           size="small"
           className={settingsStyles.mono}
           value={text}
@@ -212,7 +228,6 @@ const SpecRow = (): JSX.Element => {
               submit();
             }
           }}
-          slotProps={{ htmlInput: { "aria-label": "Repo spec" } }}
         />
         <Button size="small" disabled={query === ""} onClick={submit}>
           Resolve
@@ -267,7 +282,7 @@ export const RepoGroup = (): JSX.Element => {
     <section className={settingsStyles.group} aria-label="Repos">
       <h1 className={settingsStyles.title}>Repos</h1>
       {configError !== null && <Alert severity="error">{configError.message}</Alert>}
-      {configError === null && config === null && <CircularProgress size={20} aria-label="Loading repos settings" />}
+      {configError === null && config === null && <Spinner label="Loading repos settings" delay={0} />}
       {configError === null && config !== null && (
         <>
           <HostsRow setting={settingOf(config, "hosts")} path={config.path} />

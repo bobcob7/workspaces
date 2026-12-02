@@ -1,17 +1,18 @@
-import { Alert, Button, Checkbox, CircularProgress, FormControlLabel, MenuItem, TextField } from "@mui/material";
+import { Alert, Button, Checkbox, FormControlLabel, MenuItem, TextField } from "@mui/material";
 import { useEffect, useState, type JSX, type ReactNode } from "react";
 import type { ListedProfile, NotificationSettings, OpenSettings, ReviewSettings, Runs } from "../../api";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { models, permissionModes } from "../create/NewAgentDialog";
 import { isWeb } from "../../platform";
 import { BrowserPushRow } from "../../web/BrowserPushRow";
+import { Spinner } from "../../ui/Spinner";
 import { AboutGroup } from "./AboutGroup";
 import { AppearanceGroup } from "./AppearanceGroup";
 import { ConfigSource } from "./ConfigSource";
 import { EnvironmentsGroup } from "./EnvironmentsGroup";
 import { ForgesGroup } from "./ForgesGroup";
 import { ModelsGroup } from "./ModelsGroup";
-import { Row } from "./Row";
+import { Row, unwrapSave, useRowSaves } from "./Row";
 import { RepoGroup } from "./RepoGroup";
 import { RolesGroup } from "./RolesGroup";
 import { profileKeys, ReviewerProfiles, setProfileKeys } from "./ReviewerProfiles";
@@ -89,6 +90,7 @@ const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.
   const config = useAppSelector((s) => s.settings.config);
   const configErrors = useAppSelector((s) => s.settings.configErrors);
   const [max, setMax] = useDraft(String(settings.maxAutoReviews));
+  const saves = useRowSaves();
   useEffect(() => {
     void dispatch(fetchProfiles());
   }, [dispatch]);
@@ -97,12 +99,19 @@ const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.
       void dispatch(fetchConfig());
     }
   }, [dispatch, config]);
-  const save = (change: Partial<ReviewSettings>, revert?: () => void): void => {
-    void dispatch(saveReviewSettings(change)).then((result) => {
-      if (saveReviewSettings.rejected.match(result) && revert !== undefined) {
-        revert();
+  // Each autosaved row has its own key, so its SaveStatus shows its own save. A failed save reverts the row.
+  const save = (key: string, change: Partial<ReviewSettings>, revert?: () => void): void => {
+    void saves.run(key, () => dispatch(saveReviewSettings(change)).then(unwrapSave)).then((saved) => {
+      if (!saved) {
+        revert?.();
       }
     });
+  };
+  const saveConfig = (key: string, config: { readonly key: string; readonly values: readonly string[] }): void => {
+    void saves.run(key, () => dispatch(setConfig(config)).then(unwrapSave));
+  };
+  const resetConfig = (key: string, configKey: string): void => {
+    void saves.run(key, () => dispatch(unsetConfig(configKey)).then(unwrapSave));
   };
   const error = (key: ReviewSettingKey): string | undefined => errors[key];
   const intervals = checkIntervals.includes(settings.checkIntervalMinutes)
@@ -117,24 +126,25 @@ const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.
     .map(([, message]) => message);
   const legacyCount = Object.keys(settings.profiles).length;
   const unsetKeys = (keys: readonly string[]): void => {
-    void Promise.all(keys.map((key) => dispatch(unsetConfig(key)))).then(() => {
+    void saves.run("profiles", async () => {
+      for (const key of keys) {
+        unwrapSave(await dispatch(unsetConfig(key)));
+      }
       void dispatch(fetchProfiles());
     });
   };
   const changeProfile = (profile: ListedProfile, change: ProfileRowChange): void => {
     const keys = profileKeys(profile.name);
-    const refetchIfSaved = (saved: boolean): void => {
-      if (saved) {
-        void dispatch(fetchProfiles());
+    void saves.run("profiles", async () => {
+      if (change.runs !== undefined) {
+        unwrapSave(await dispatch(setConfig({ key: keys.when, values: [change.runs] })));
+      } else if (change.model === undefined || change.model === "") {
+        unwrapSave(await dispatch(unsetConfig(keys.model)));
+      } else {
+        unwrapSave(await dispatch(setConfig({ key: keys.model, values: [change.model] })));
       }
-    };
-    if (change.runs !== undefined) {
-      void dispatch(setConfig({ key: keys.when, values: [change.runs] })).then((result) => refetchIfSaved(setConfig.fulfilled.match(result)));
-    } else if (change.model === undefined || change.model === "") {
-      void dispatch(unsetConfig(keys.model)).then((result) => refetchIfSaved(unsetConfig.fulfilled.match(result)));
-    } else {
-      void dispatch(setConfig({ key: keys.model, values: [change.model] })).then((result) => refetchIfSaved(setConfig.fulfilled.match(result)));
-    }
+      void dispatch(fetchProfiles());
+    });
   };
   const resetProfile = (profile: ListedProfile): void => {
     const keys = profileKeys(profile.name);
@@ -143,13 +153,21 @@ const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.
   return (
     <section className={styles.group} aria-label="Reviews">
       <h1 className={styles.title}>Reviews</h1>
-      <Row label="Check for pull requests" help="How often watched repos are checked with gh." errors={[error("checkIntervalMinutes")]}>
+      <Row
+        label="Check for pull requests"
+        help="How often watched repos are checked with gh."
+        errors={[error("checkIntervalMinutes")]}
+        controlId="check-interval"
+        combobox
+        status={saves.status("checkInterval")}
+      >
         <TextField
+          id="check-interval"
           select
+          slotProps={{ select: { labelId: "check-interval-label" } }}
           size="small"
           value={settings.checkIntervalMinutes}
-          onChange={(e) => save({ checkIntervalMinutes: Number(e.target.value) })}
-          slotProps={{ htmlInput: { "aria-label": "Check interval" } }}
+          onChange={(e) => save("checkInterval", { checkIntervalMinutes: Number(e.target.value) })}
         >
           {intervals.map((m) => (
             <MenuItem key={m} value={m}>
@@ -166,14 +184,18 @@ const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.
           </>
         }
         errors={[configErrors["review.timeout"]]}
+        controlId="review-timeout"
+        combobox
+        status={saves.status("timeout")}
       >
         <div className={styles.inline}>
           <TextField
+            id="review-timeout"
             select
+            slotProps={{ select: { labelId: "review-timeout-label" } }}
             size="small"
             value={timeoutValue}
-            onChange={(e) => void dispatch(setConfig({ key: "review.timeout", values: [e.target.value] }))}
-            slotProps={{ htmlInput: { "aria-label": "Review wait timeout" } }}
+            onChange={(e) => saveConfig("timeout", { key: "review.timeout", values: [e.target.value] })}
           >
             {timeoutOptions(timeoutValue).map((option) => (
               <MenuItem key={option.value} value={option.value}>
@@ -182,7 +204,7 @@ const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.
             ))}
           </TextField>
           {timeout?.set === true && (
-            <Button size="small" onClick={() => void dispatch(unsetConfig("review.timeout"))}>
+            <Button size="small" onClick={() => resetConfig("timeout", "review.timeout")}>
               Reset
             </Button>
           )}
@@ -196,13 +218,16 @@ const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.
           </>
         }
         errors={[configErrors["review.remove_finished"]]}
+        controlId="review-remove-finished"
+        status={saves.status("removeFinished")}
       >
         <FormControlLabel
           control={
             <Checkbox
+              id="review-remove-finished"
               size="small"
               checked={removeFinished?.value === true}
-              onChange={(e) => void dispatch(setConfig({ key: "review.remove_finished", values: [String(e.target.checked)] }))}
+              onChange={(e) => saveConfig("removeFinished", { key: "review.remove_finished", values: [String(e.target.checked)] })}
             />
           }
           label="Remove a review's agent and workspace once every reviewer has reported"
@@ -218,6 +243,7 @@ const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.
           </>
         }
         errors={[error("profiles"), ...profileErrors]}
+        status={saves.status("profiles")}
       >
         {legacyCount > 0 && <LegacyProfileOverrides count={legacyCount} />}
         <ReviewerProfiles
@@ -238,14 +264,18 @@ const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.
           </>
         }
         errors={[error("model"), error("permissionMode")]}
+        controlId="review-agent-model"
+        combobox
+        status={saves.status("reviewAgent")}
       >
         <div className={styles.inline}>
           <TextField
+            id="review-agent-model"
             select
             size="small"
             value={settings.model}
-            onChange={(e) => save({ model: e.target.value })}
-            slotProps={{ select: { displayEmpty: true }, htmlInput: { "aria-label": "Review agent model" } }}
+            onChange={(e) => save("reviewAgent", { model: e.target.value })}
+            slotProps={{ select: { displayEmpty: true, labelId: "review-agent-model-label" } }}
           >
             {models.map((m) => (
               <MenuItem key={m} value={m}>
@@ -257,7 +287,7 @@ const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.
             select
             size="small"
             value={settings.permissionMode}
-            onChange={(e) => save({ permissionMode: e.target.value })}
+            onChange={(e) => save("reviewAgent", { permissionMode: e.target.value })}
             slotProps={{ select: { displayEmpty: true }, htmlInput: { "aria-label": "Review agent permission mode" } }}
           >
             {permissionModes.map((m) => (
@@ -272,37 +302,45 @@ const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.
         label="Auto-review only"
         help="Which new PRs in an auto-review repo start a review."
         errors={[error("skipDrafts"), error("skipMine"), error("onlyRequested")]}
+        status={saves.status("autoReview")}
       >
         <div className={styles.checks}>
           <FormControlLabel
-            control={<Checkbox size="small" checked={settings.skipDrafts} onChange={(e) => save({ skipDrafts: e.target.checked })} />}
+            control={<Checkbox size="small" checked={settings.skipDrafts} onChange={(e) => save("autoReview", { skipDrafts: e.target.checked })} />}
             label="Skip drafts"
           />
           <FormControlLabel
-            control={<Checkbox size="small" checked={settings.skipMine} onChange={(e) => save({ skipMine: e.target.checked })} />}
+            control={<Checkbox size="small" checked={settings.skipMine} onChange={(e) => save("autoReview", { skipMine: e.target.checked })} />}
             label="Skip pull requests I opened"
           />
           <FormControlLabel
             control={
-              <Checkbox size="small" checked={settings.onlyRequested} onChange={(e) => save({ onlyRequested: e.target.checked })} />
+              <Checkbox size="small" checked={settings.onlyRequested} onChange={(e) => save("autoReview", { onlyRequested: e.target.checked })} />
             }
             label="Only when my review is requested"
           />
         </div>
       </Row>
-      <Row label="At most" help="Auto-reviews running at once; the rest wait." errors={[error("maxAutoReviews")]}>
+      <Row
+        label="At most"
+        help="Auto-reviews running at once; the rest wait."
+        errors={[error("maxAutoReviews")]}
+        controlId="auto-reviews-at-once"
+        status={saves.status("maxAutoReviews")}
+      >
         <div className={styles.inline}>
           <TextField
+            id="auto-reviews-at-once"
             size="small"
             type="number"
             value={max}
             onChange={(e) => setMax(e.target.value)}
             onBlur={() => {
               if (Number(max) !== settings.maxAutoReviews) {
-                save({ maxAutoReviews: Number(max) }, () => setMax(String(settings.maxAutoReviews)));
+                save("maxAutoReviews", { maxAutoReviews: Number(max) }, () => setMax(String(settings.maxAutoReviews)));
               }
             }}
-            slotProps={{ htmlInput: { min: 1, max: 20, "aria-label": "Auto-reviews at once", className: styles.number } }}
+            slotProps={{ htmlInput: { min: 1, max: 20, className: styles.number } }}
           />
           <span className={styles.help}>review agents</span>
         </div>
@@ -314,8 +352,9 @@ const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.
 const NotificationsGroup = ({ settings }: { readonly settings: NotificationSettings }): JSX.Element => {
   const dispatch = useAppDispatch();
   const error = useAppSelector((s) => s.settings.notificationsError);
+  const saves = useRowSaves();
   const save = (change: Partial<NotificationSettings>): void => {
-    void dispatch(saveNotificationSettings(change));
+    void saves.run("notify", () => dispatch(saveNotificationSettings(change)).then(unwrapSave));
   };
   return (
     <section className={styles.group} aria-label="Notifications">
@@ -328,6 +367,7 @@ const NotificationsGroup = ({ settings }: { readonly settings: NotificationSetti
             : "When one of your agents needs input or is done. Children and hidden workspaces never notify."
         }
         errors={[error ?? undefined]}
+        status={saves.status("notify")}
       >
         <div className={styles.checks}>
           <FormControlLabel
@@ -360,7 +400,6 @@ const NotificationsGroup = ({ settings }: { readonly settings: NotificationSetti
 
 interface OpenCommandRowProps {
   readonly label: string;
-  readonly inputLabel: string;
   readonly help: ReactNode;
   readonly field: keyof OpenSettings;
   readonly value: string;
@@ -369,24 +408,27 @@ interface OpenCommandRowProps {
 }
 
 /** One command, saved on blur when it changed. A rejected save puts back the saved value. */
-const OpenCommandRow = ({ label, inputLabel, help, field, value, placeholder, error }: OpenCommandRowProps): JSX.Element => {
+const OpenCommandRow = ({ label, help, field, value, placeholder, error }: OpenCommandRowProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const [draft, setDraft] = useDraft(value);
+  const saves = useRowSaves();
+  const id = `open-command-${field}`;
   const save = (): void => {
     const next = draft.trim();
     setDraft(next);
     if (next === value) {
       return;
     }
-    void dispatch(saveOpenSettings({ [field]: next })).then((result) => {
-      if (saveOpenSettings.rejected.match(result)) {
+    void saves.run(field, () => dispatch(saveOpenSettings({ [field]: next })).then(unwrapSave)).then((saved) => {
+      if (!saved) {
         setDraft(value);
       }
     });
   };
   return (
-    <Row label={label} help={help} errors={[error]}>
+    <Row label={label} help={help} errors={[error]} controlId={id} status={saves.status(field)}>
       <TextField
+        id={id}
         size="small"
         fullWidth
         className={styles.mono}
@@ -394,7 +436,6 @@ const OpenCommandRow = ({ label, inputLabel, help, field, value, placeholder, er
         placeholder={placeholder}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={save}
-        slotProps={{ htmlInput: { "aria-label": inputLabel } }}
       />
     </Row>
   );
@@ -415,7 +456,6 @@ const WorkspacesGroup = ({ settings }: { readonly settings: OpenSettings }): JSX
       {isWeb() && <p className={styles.help}>The web app has no Open buttons. These commands are kept on the server for parity with the desktop app.</p>}
       <OpenCommandRow
         label="File manager"
-        inputLabel="File manager command"
         help="Opens a workspace's folder. Empty uses the system's. The folder is added at the end, or where {path} is."
         field="fileManager"
         value={settings.fileManager}
@@ -424,7 +464,6 @@ const WorkspacesGroup = ({ settings }: { readonly settings: OpenSettings }): JSX
       />
       <OpenCommandRow
         label="Editor"
-        inputLabel="Editor command"
         help={
           <>
             Opens a workspace in your editor: its repo when it has exactly one, otherwise the workspace folder. Empty uses VS Code's{" "}
@@ -502,7 +541,7 @@ export const SettingsPane = (): JSX.Element => {
   if (settings === null) {
     return (
       <div className={styles.loading}>
-        {error === null ? <CircularProgress size={20} aria-label="Loading settings" /> : <Alert severity="error">{error.message}</Alert>}
+        {error === null ? <Spinner label="Loading settings" delay={0} /> : <Alert severity="error">{error.message}</Alert>}
       </div>
     );
   }

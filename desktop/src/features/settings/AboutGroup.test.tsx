@@ -59,7 +59,7 @@ describe("About", () => {
   it("is in the settings list", async () => {
     const store = testStore();
     renderWithStore(<SettingsList />, store);
-    await userEvent.click(screen.getByRole("button", { name: "About" }));
+    await userEvent.click(screen.getByRole("option", { name: "About" }));
     expect(store.getState().settings.group).toBe("about");
   });
 

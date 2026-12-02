@@ -146,9 +146,19 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Wiki open-disabled reason | `title` tooltip on Open | Visible DisabledReason line under the row | feedback.md › Disabled states | T30 | done |
 | Mermaid diagram text | `alt` "Diagram" | `alt` from the first line, caption, Show source disclosure | A97 | T30 | done |
 | Settings › Appearance | (new) | First settings group | color-and-theming.md | T3 | done |
-| Reviewer profile editor | Dialog | Pane view in Settings › Reviews | A21t | T32 | planned |
-| Delete / reset profile | Dialog | ConfirmDialog | A21u | T32 | planned |
-| Set token | Dialog | Inline editor in the host row | A21s | T32 | planned |
+| Reviewer profile editor | Dialog | Pane view in Settings › Reviews | A21t | T32 | done |
+| Delete / reset profile | Dialog | ConfirmDialog | A21u | T32 | done |
+| Set token | Dialog | Inline editor in the host row | A21s | T32 | done |
+| Default owners: remove (×) | Icon button beside each owner | Chip with × on each owner; the toast after a removal has Undo (`restoreOwner`) | Owners and hosts lists are chips that can be removed and undone (tasks-impl T32) | T32 | done |
+| Remove a host (×) | Icon button only | Same icon button; the toast after a removal has Undo (`restoreHost`), and the host comes back with its forge | Removing a host is reversible from the toast (tasks-impl T32) | T32 | done |
+| Remove a saved token | Immediate | `ConfirmDialog` with a danger verb; Cancel keeps the token | A destructive action asks first (tasks-impl T32) | T32 | done |
+| Add host form | Fields always open under the table | `Add host…` opens an `InlinePanel`; Enter submits, Esc cancels | A form opens from a button ending in `…` (terminology.md) | T32 | done |
+| New reviewer profile button | `New profile` | `Add profile…` | Verb-first, `…` when it opens a form (terminology.md) | T32 | done |
+| Reset to defaults (disabled) | Disabled with no reason | Disabled with a visible reason (`DisabledReason`) | Disabled controls say why (components.md) | T32 | done |
+| Reviewer profile description | `title` tooltip on the name | Description visible under the name in the table | Tooltips never hold the only copy of a fact (tasks-impl T32) | T32 | done |
+| Settings group marking | `aria-current` on a button | `aria-selected` on an option of a `List` | Selection is `aria-selected` in lists (A19) | T32 | done |
+| Gh sign-in command (GitHub help) | Command inline in the paragraph | Plain sentence; the command sits in a `Details` disclosure | Plain words, command in Details (A106) | T32 | done |
+| Config file path (Reviews, Repos help) | `title` tooltip on "from config.toml" | Path shown as visible monospace text after "from config.toml" | Tooltips never hold the only copy (A81); touch and keyboard users read it | T32 | done |
 | Add / edit endpoint, Add model | Dialogs | Inline panels in their tables | A21q, A21r | T33 | done |
 | Remove endpoint, Remove model | Removed at once, no confirm | ConfirmDialog (danger `Remove`, `Cancel`); stays open with ws's error | A25 | T33 | done |
 | Agent role editor | Dialog | Pane view in Settings › Agent roles | A21v | T34 | done |
