@@ -1,11 +1,16 @@
 # Updating a mockup and its screenshots
 
-The mockups in [`mockups/`](mockups/index.html) are living documentation
+> **The `mockups/` folder arrives with #161, not with this PR.** Until then
+> `mockups/index.html`, `mockups/README.md` and `mockups/shoot.mjs` do not exist
+> and the commands below cannot be run. This page describes the practice that
+> #161 starts.
+
+The mockups in `mockups/` are living documentation
 of the UI, not a one-off design. They show every screen and state, in
 both themes and at desktop and phone widths. A PR that changes the UI
 updates the matching mockup screen and its screenshots in the same PR
 ([checklist](checklist.md)). The gallery of screenshots is
-[`mockups/README.md`](mockups/README.md).
+`mockups/README.md`.
 
 ## What is in the folder
 
@@ -57,6 +62,12 @@ you are unsure, search it for the screen id.
    `<a href="<page>.html#<screen-id>">`. A removed screen loses its entry.
 6. Keep mockup and app in step: if the code and the mockup disagree, fix the
    mockup in this PR, or say in the PR why they differ.
+
+## Which one wins
+
+The app is the source of truth for behaviour. When the app and a mockup
+disagree, the PR that changed the app updates the mockup. If the mockup is
+the intended design and the app is wrong, that PR fixes the app instead.
 
 ## View it
 
