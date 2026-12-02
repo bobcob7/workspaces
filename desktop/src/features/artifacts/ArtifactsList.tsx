@@ -202,7 +202,12 @@ export const ArtifactsList = (): JSX.Element => {
       {uploads.map((upload, index) => (
         <div key={`${upload.name}-${index}`} className={styles.upload} role="status">
           <span>{`Uploading ${upload.name}…`}</span>
-          <LinearProgress aria-label={`Uploading ${upload.name}`} />
+          {/* Determinate: the share of this upload's batch that has settled, since each file is one request. */}
+          <LinearProgress
+            variant="determinate"
+            value={(upload.done / upload.total) * 100}
+            aria-label={`Uploading ${upload.name}`}
+          />
         </div>
       ))}
       {body()}

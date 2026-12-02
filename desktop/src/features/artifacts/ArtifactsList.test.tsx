@@ -234,15 +234,26 @@ describe("ArtifactsList", () => {
     await waitFor(() => expect(artifactAdd).toHaveBeenCalledWith("build.log", null, "b2s="));
   });
 
-  it("shows each upload in progress as a progress bar", async () => {
-    renderList([log], { artifactAdd: vi.fn(() => new Promise<Artifact>(() => undefined)), artifactList: vi.fn(async () => [log]) });
+  it("shows each upload as a determinate progress bar that fills as its batch's files settle", async () => {
+    // The first file stores; the second never settles, so the batch stays half done.
+    const artifactAdd = vi
+      .fn<(...args: unknown[]) => Promise<Artifact>>()
+      .mockResolvedValueOnce(asArtifact(log))
+      .mockImplementation(() => new Promise<Artifact>(() => undefined));
+    renderList([log], { artifactAdd, artifactList: vi.fn(async () => [log]) });
     await screen.findByRole("option", { name: /build.log/ });
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
 
-    await userEvent.upload(input, new File(["ok"], "screenshot-fit.png", { type: "image/png" }));
+    await userEvent.upload(input, [
+      new File(["ok"], "screenshot-fit.png", { type: "image/png" }),
+      new File(["ok"], "notes.txt", { type: "text/plain" }),
+    ]);
 
     expect(await screen.findByText("Uploading screenshot-fit.png…")).toBeInTheDocument();
-    expect(screen.getByRole("progressbar", { name: "Uploading screenshot-fit.png" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("progressbar", { name: "Uploading screenshot-fit.png" })).toHaveAttribute("aria-valuenow", "50"),
+    );
+    expect(screen.getByRole("progressbar", { name: "Uploading notes.txt" })).toHaveAttribute("aria-valuenow", "50");
   });
 
   it("shows an upload failure inline, naming the file", async () => {
