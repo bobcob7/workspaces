@@ -74,6 +74,19 @@ describe("OverflowMenu", () => {
     expect(screen.getByRole("button", { name: "More actions" })).toHaveFocus();
   });
 
+  it("closes the menu before calling onSelect", async () => {
+    const user = userEvent.setup();
+    const expandedWhenSelected: (string | null)[] = [];
+    const onSelect = vi.fn(() => {
+      expandedWhenSelected.push(screen.getByRole("button", { name: "More actions" }).getAttribute("aria-expanded"));
+    });
+    render(<OverflowMenu items={[{ label: "Rename…", onSelect }]} />);
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Rename…" }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(expandedWhenSelected).toEqual(["false"]);
+  });
+
   it("marks a checked item as a menu checkbox", async () => {
     const user = userEvent.setup();
     render(<OverflowMenu items={[{ label: "Show hidden", onSelect: vi.fn(), checked: true }]} />);

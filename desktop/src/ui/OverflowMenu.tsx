@@ -1,4 +1,5 @@
 import { useId, useState, type JSX, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { Button, Divider, Menu, MenuItem } from "@mui/material";
 import { CheckIcon, ChevronDownIcon, MoreIcon } from "./icons";
 import { IconButton } from "./IconButton";
@@ -55,6 +56,7 @@ const MenuRow = ({ item, onChoose }: { readonly item: ActionItem; readonly onCho
 };
 
 // Closes the menu first, then runs the choice, so a dialog it opens takes focus and focus returns to the trigger on close.
+// flushSync commits the close before onSelect runs; otherwise both state updates batch into one render and the order is moot.
 const ItemsMenu = ({
   anchorEl,
   items,
@@ -66,7 +68,7 @@ const ItemsMenu = ({
 }): JSX.Element => {
   const choose = (item: ActionItem): void => {
     if (item.disabledReason !== undefined) return;
-    onClose();
+    flushSync(() => onClose());
     item.onSelect();
   };
 
