@@ -146,6 +146,14 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Keyboard shortcuts help | (none; review shortcuts undiscoverable) | `?` panel and Settings › About › `Keyboard shortcuts…` | A12, A13 | T14, T34 | done (T14: `?` panel); planned (T34: Settings › About entry) |
 | List column width | Fixed 300/220px | Resizable (`ws.layout.listWidth.<section>`), still collapsible with Mod+B | layout.md › Resizable panels | T13 | planned |
 | Pane header tags on phone | Tags row under the title in the pane header | Hidden in the phone `PaneHeader` (one line: Back, title, primary, ⋯); the pane's `Details` disclosure keeps the tags | layout.md › Pane anatomy; kit `.pane-header__sub` hidden at 720px; navigation.md rule 4 | T5 | done |
+| Needs-input "Waiting for you." `Alert` with Terminal, at the end of the column | `ConversationView.tsx` (last item of the column) | Top `Banner` "{name} needs input." with `Attach` (opens the terminal); the permission-prompt sentence stays in the banner | conversation-needs-input; A86 | T17 | done |
+| Read error `Alert`, at the top of the column | `ConversationView.tsx` | `ErrorState` "Couldn't load the conversation" with Retry and Details; Terminal stays in its body. With rows shown, a `Banner` with Terminal | conversation-states; A20 | T17 | done |
+| Loading `CircularProgress` (20 px) | `ConversationView.tsx` | `Spinner` "Loading conversation" (the one spinner size for loading) | A45 | T17 | done |
+| Tool row and Thinking `<details>` | `ConversationView.tsx` rows | `Disclosure level="row"` (keyboard operable, `aria-expanded`), not remembered | A29 | T17 | done |
+| "+n more" `Button` in the artifacts and wiki strips | `ConversationArtifacts.tsx`, `ConversationWiki.tsx` | `ChipButton` that expands the strip in place (every chip stays reachable on phone) | A86; chips in conversation-view | T17 | done |
+| Artifact chip tooltip (`title=` attribute) | `ConversationArtifacts.tsx` | MUI `Tooltip` on the chip (what the conversation did, revisions) | no `title=` (Top rule 4) | T17 | done |
+| Artifact and wiki chips as links and buttons with text glyphs (`▣ ▤ ▢`) | `ConversationArtifacts.tsx`, `ArtifactRef.tsx`, `WikiRef.tsx`, `ConversationWiki.tsx` | `ChipButton` with the kit kind and wiki icons; the accessible name is "Open artifact {name}" | A78 | T17 | done |
+| Unresolved artifact reference shows its raw `@artifact:<id>` text | `ArtifactRef.tsx` | "Artifact not found" (the chip still refetches the list and opens the artifact) | A94 (no ids in names); the id is not a name anyone reads | T17 | done |
 
 ## Removed (decorations and duplicates only)
 
@@ -166,7 +174,7 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 
 The renames table in [terminology.md](../../ui/terminology.md#renames-this-implies)
 applies in full. The owning tasks: "All workspaces"/"No workspaces yet"/
-"Waiting" → T15; "Rename workspace", "Open...", "Open in Editor", "old
+"Waiting" → T15; "Nothing in the conversation yet." → "No messages yet" and the conversation's "Waiting for you." → "{name} needs input." → T17; "Rename workspace", "Open...", "Open in Editor", "old
 environment" → T16; "New shell workspace"/"Open shell" → T19; "Restore
 stopped (this machine)" → T15; "N waiting for you" → T13; "Event" → T23;
 "Open on GitHub" → T21, T23; "Restart" → T33, T34; Models › "Roles" → T33;
