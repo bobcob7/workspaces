@@ -64,6 +64,8 @@ export interface WikiState {
   readonly search: WikiSearchView;
   readonly warnings: readonly string[];
   readonly error: AppError | null;
+  /** True while a global sync runs: its Sync button shows loading. */
+  readonly syncing: boolean;
   /** The newest request id per read slice (search, graph, page, or one scope's list); older answers are ignored. */
   readonly requests: Readonly<Record<string, string>>;
 }
@@ -87,6 +89,7 @@ const initialState: WikiState = {
   search: { result: null, loading: false, error: null },
   warnings: [],
   error: null,
+  syncing: false,
   requests: {},
 };
 
@@ -267,15 +270,19 @@ export const loadCheck = createAppThunk<WikiCheckResult, void>("wiki/loadCheck",
   }
 });
 
+/** One sync toast at a time: running, then done or failed, each replacing the last. */
+const syncNoticeKey = "wiki-sync";
+
 export const syncGlobal = createAppThunk<void, void>("wiki/syncGlobal", async (_, { extra, dispatch, rejectWithValue }) => {
+  dispatch(noticeShown({ severity: "info", message: "Syncing global pages…", key: syncNoticeKey }));
   try {
     const result = await extra.api.wikiSync();
-    dispatch(noticeShown({ severity: "success", message: `Synced ${result.pages} global pages` }));
+    dispatch(noticeShown({ severity: "success", message: `Synced ${result.pages} global pages`, key: syncNoticeKey }));
     await dispatch(loadScopes());
     return undefined;
   } catch (err: unknown) {
     const error = toAppError(err);
-    dispatch(noticeShown({ severity: "error", message: error.message }));
+    dispatch(noticeShown({ severity: "error", message: error.message, key: syncNoticeKey }));
     return rejectWithValue(error);
   }
 });
@@ -392,6 +399,11 @@ const wikiSlice = createSlice({
       state.graphRoot = action.payload;
       state.mode = "graph";
     },
+    /** The graph's "Graph of" choice: a page, or null for the whole wiki. */
+    wikiGraphRootChosen: (state, action: PayloadAction<string | null>) => {
+      state.graphRoot = action.payload;
+      state.mode = "graph";
+    },
     wikiScopeChosen: (state, action: PayloadAction<string>) => {
       state.scope = action.payload;
       state.selected = null;
@@ -405,6 +417,15 @@ const wikiSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
+      .addCase(syncGlobal.pending, (state) => {
+        state.syncing = true;
+      })
+      .addCase(syncGlobal.fulfilled, (state) => {
+        state.syncing = false;
+      })
+      .addCase(syncGlobal.rejected, (state) => {
+        state.syncing = false;
+      })
       .addCase(loadScopes.fulfilled, (state, action) => {
         if (action.payload.workspace !== state.workspace) {
           return;
@@ -534,5 +555,6 @@ const wikiSlice = createSlice({
   },
 });
 
-export const { wikiLinkOpened, wikiWorkspaceChosen, wikiModeChosen, wikiPageGraphChosen, wikiScopeChosen, pageSelected } = wikiSlice.actions;
+export const { wikiLinkOpened, wikiWorkspaceChosen, wikiModeChosen, wikiPageGraphChosen, wikiGraphRootChosen, wikiScopeChosen, pageSelected } =
+  wikiSlice.actions;
 export const wikiReducer = wikiSlice.reducer;
