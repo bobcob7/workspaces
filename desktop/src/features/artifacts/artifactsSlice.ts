@@ -1,5 +1,5 @@
 import { createRefreshQueue } from "../../refetch";
-import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
+import { createAction, createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { toAppError, type AppError, type Artifact, type ArtifactSummary } from "../../api";
 import type { RootState } from "../../store";
 import { createAppThunk } from "../../thunk";
@@ -28,6 +28,8 @@ export interface ArtifactsState {
   readonly loaded: boolean;
   /** Files being uploaded, one row each until their upload settles. */
   uploads: { name: string }[];
+  /** Why the last upload failed for some files, shown inline until the next upload starts. */
+  readonly uploadError: string | null;
 }
 
 /** An in-app link to an artifact, and the revision it names. */
@@ -50,7 +52,11 @@ const initialState: ArtifactsState = {
   loadStartedAt: null,
   loaded: false,
   uploads: [],
+  uploadError: null,
 };
+
+/** Records why an upload failed, for the inline message in the list. */
+const uploadFailed = createAction<string>("artifacts/uploadFailed");
 
 /** `uploads` without one entry per name in `names`. */
 const settledUploads = (uploads: ArtifactsState["uploads"], names: readonly string[]): ArtifactsState["uploads"] =>
@@ -81,11 +87,14 @@ export const uploadArtifacts = createAppThunk<readonly Artifact[], readonly File
     try {
       const { stored, failures } = await uploadFiles(files, extra.api);
       if (failures.length > 0) {
-        dispatch(noticeShown({ severity: "error", message: failureMessage(failures) }));
+        const message = failureMessage(failures);
+        dispatch(uploadFailed(message));
+        dispatch(noticeShown({ severity: "error", message }));
       }
       return stored;
     } catch (err: unknown) {
       const error = toAppError(err);
+      dispatch(uploadFailed(error.message));
       dispatch(noticeShown({ severity: "error", message: error.message }));
       return rejectWithValue(error);
     } finally {
@@ -149,7 +158,11 @@ const artifactsSlice = createSlice({
         state.error = action.payload ?? null;
       })
       .addCase(uploadArtifacts.pending, (state, action) => {
+        state.uploadError = null;
         state.uploads = [...state.uploads, ...action.meta.arg.map((file) => ({ name: file.name }))];
+      })
+      .addCase(uploadFailed, (state, action) => {
+        state.uploadError = action.payload;
       })
       .addCase(uploadArtifacts.fulfilled, (state, action) => {
         state.uploads = settledUploads(state.uploads, action.meta.arg.map((file) => file.name));

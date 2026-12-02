@@ -75,6 +75,31 @@ describe("artifacts", () => {
     expect(lastNotice(store.getState())).toEqual({ severity: "error", message: "second.txt: disk full" });
   });
 
+  it("keeps why a file failed until the next upload starts", async () => {
+    const first = summary("art-00000001");
+    const artifactAdd = vi.fn(async (name: string) => {
+      if (name === "second.txt") {
+        throw { code: "ws_failed", message: "disk full" };
+      }
+      return asArtifact(first);
+    });
+    const store = testStore({ api: fakeApi({ artifactAdd, artifactList: vi.fn(async () => [first]) }) });
+    await store.dispatch(uploadArtifacts([new File(["a"], "first.txt"), new File(["b"], "second.txt")]));
+    expect(store.getState().artifacts.uploadError).toBe("second.txt: disk full");
+
+    const next = store.dispatch(uploadArtifacts([new File(["c"], "third.txt")]));
+    expect(store.getState().artifacts.uploadError).toBeNull();
+    await next;
+  });
+
+  it("records why a whole upload was refused", async () => {
+    const big = new File(["x"], "big.bin");
+    Object.defineProperty(big, "size", { value: 10 * 1024 * 1024 + 1 });
+    const store = testStore({ api: fakeApi({}) });
+    await store.dispatch(uploadArtifacts([big]));
+    expect(store.getState().artifacts.uploadError).toBe("big.bin is over the 10 MiB limit");
+  });
+
   it("selects the file already stored when a later file fails", async () => {
     const first = summary("art-00000001");
     const artifactAdd = vi.fn(async (name: string) => {
