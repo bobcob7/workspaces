@@ -44,6 +44,14 @@ describe("Sidebar", () => {
     expect(within(group).getByText("agent-a")).toBeInTheDocument();
   });
 
+  it("puts the filters above Needs input, since they apply to the whole list", () => {
+    const store = loadedStore([{ key: "a", name: "agent-a", status: "needsInput" }]);
+    renderWithStore(<Sidebar />, store);
+    const filters = screen.getByRole("search", { name: "Filter agents" });
+    const group = screen.getByRole("region", { name: "Needs input" });
+    expect(filters.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("shows what the agent is doing", () => {
     const store = loadedStore([{ key: "a", detail: "running tests" }]);
     renderWithStore(<Sidebar />, store);

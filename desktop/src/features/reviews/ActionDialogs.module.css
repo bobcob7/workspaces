@@ -142,3 +142,21 @@
 .hint {
   margin-left: var(--space-2);
 }
+
+/* Phone and touch: no keyboard, so the Mod+Enter hint goes; the footer buttons keep their label on one line (T38, F13). */
+@media (max-width: 720px), (pointer: coarse) {
+  .hint {
+    display: none;
+  }
+
+  .counts {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-left: 0;
+  }
+
+  .counts ~ :global(.MuiButton-root) {
+    flex: none;
+    white-space: nowrap;
+  }
+}

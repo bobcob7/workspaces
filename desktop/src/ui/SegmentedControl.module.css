@@ -53,3 +53,12 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/* Phone and touch: each segment is a 40px target at least (the group's padding and border sit outside it). T38, F2. */
+@media (max-width: 720px), (pointer: coarse) {
+  .sm .button,
+  .md .button {
+    min-width: var(--hit-target-min);
+    height: var(--hit-target-min);
+  }
+}

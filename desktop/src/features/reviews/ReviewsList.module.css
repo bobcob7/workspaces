@@ -39,6 +39,16 @@
   margin: var(--space-1-5) 0;
 }
 
+/* A row's title keeps its own line; the tags, checks, summary and age wrap onto further lines instead of being cut, so the summary is reachable on a phone (T38, F10). */
+.rowDetail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-1-5);
+  min-width: 0;
+  white-space: normal;
+}
+
 .checks {
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);

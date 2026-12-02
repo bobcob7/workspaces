@@ -148,7 +148,20 @@ function inPageChecks(opts) {
     return !!hit && (hit === el || el.contains(hit) || hit.contains(el));
   };
   const els = [...document.querySelectorAll(INTERACTIVE)].filter((e) => vis(e) && !e.closest("[aria-hidden=true]") && !e.closest(".sr-only") && !(e.tagName === "A" && e.textContent.trim() === "Skip to content")).filter(reached);
-  const boxes = els.map((el) => ({ el, r: el.getBoundingClientRect() }));
+  // The part of an element that can be seen: its box cut by every scrolling or clipping ancestor (a row scrolled half under the
+  // bottom bar is clipped by its scroller, so its hidden half does not overlap the bar).
+  const visibleRect = (el) => {
+    const r = el.getBoundingClientRect();
+    let { left, top, right, bottom } = r;
+    for (let a = el.parentElement; a && a !== document.documentElement; a = a.parentElement) {
+      const cs = getComputedStyle(a);
+      if (cs.overflowX === "visible" && cs.overflowY === "visible") continue;
+      const ar = a.getBoundingClientRect();
+      left = Math.max(left, ar.left); top = Math.max(top, ar.top); right = Math.min(right, ar.right); bottom = Math.min(bottom, ar.bottom);
+    }
+    return { left, top, right, bottom };
+  };
+  const boxes = els.map((el) => ({ el, r: el.getBoundingClientRect(), v: visibleRect(el) }));
 
   // 1. Tap targets (phone only): hit area of the element, or of the largest ancestor that is the same control (label/wrapper).
   const small = [];
@@ -175,8 +188,8 @@ function inPageChecks(opts) {
   for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
     const a = boxes[i], b = boxes[j];
     if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
-    const ix = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
-    const iy = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
+    const ix = Math.min(a.v.right, b.v.right) - Math.max(a.v.left, b.v.left);
+    const iy = Math.min(a.v.bottom, b.v.bottom) - Math.max(a.v.top, b.v.top);
     if (ix > 1 && iy > 1 && ix * iy > 4) overlaps.push({ a: label(a.el), b: label(b.el), px: `${Math.round(ix)}x${Math.round(iy)}` });
   }
   // 4. Toasts versus the bottom nav and the reply box.
