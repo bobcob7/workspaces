@@ -9,7 +9,7 @@ The flow and decisions behind it are in the [design](README.md) and ADRs
 [desktop-sections](../desktop-sections/README.md). The screenshots are
 mockups, not the app; see [Mockups](#mockups).
 
-Mockup: [A finished review, with decisions made](../ui-ux/mockups/report.html#report-findings)
+Mockup: [A finished review, with decisions made](../../ui/mockups/report.html#report-findings)
 
 ## Where it lives
 
@@ -69,7 +69,7 @@ one row:
 
 Clicking the row (anywhere but the control and the link) expands it:
 
-Mockup: [One finding expanded, with a suggestion chosen](../ui-ux/mockups/report.html#report-finding-open)
+Mockup: [One finding expanded, with a suggestion chosen](../../ui/mockups/report.html#report-finding-open)
 
 - the full body (Markdown), and every anchor;
 - the code excerpt, if the reviewer gave one, highlighted, with line
@@ -123,7 +123,7 @@ Pinned to the bottom of the Findings tab:
 
 ## Comment on N…
 
-Mockup: [Previewing the review that will be posted](../ui-ux/mockups/report.html#report-post)
+Mockup: [Previewing the review that will be posted](../../ui/mockups/report.html#report-post)
 
 A wide dialog showing exactly what will be posted
 ([0041](../../adrs/0041-desktop-acts-on-findings.md)):
@@ -152,7 +152,7 @@ discard it on GitHub first.", with **Open on GitHub**.
 
 ## Fix N…
 
-Mockup: [Sending findings to the requesting agent](../ui-ux/mockups/report.html#report-fix)
+Mockup: [Sending findings to the requesting agent](../../ui/mockups/report.html#report-fix)
 
 - **Target**, two options:
   - **Send to `<requester>`**, with its status dot, when the record names
@@ -173,7 +173,7 @@ The requester sees the message as a user turn in its conversation. (Mockup remov
 
 ## While a review runs
 
-Mockup: [A review with three of five profiles in](../ui-ux/mockups/reviews.html#reviews-pr-reviewing)
+Mockup: [A review with three of five profiles in](../../ui/mockups/reviews.html#reviews-pr-reviewing)
 
 The Findings tab appears as soon as the first profile submits; the
 report is re-read every 30 s while the agent works
@@ -185,7 +185,7 @@ reads `3 of 5 profiles in`.
 
 ## Out of date, incomplete, and done
 
-Mockup: [An out-of-date review with a missing profile and findings already acted on](../ui-ux/mockups/reviews.html#reviews-out-of-date)
+Mockup: [An out-of-date review with a missing profile and findings already acted on](../../ui/mockups/reviews.html#reviews-out-of-date)
 
 - **Out of date**: the amber strip names the commits pushed since,
   and says the decisions stay with the reviewed commit. **Review again**
@@ -198,7 +198,7 @@ Mockup: [An out-of-date review with a missing profile and findings already acted
 
 ## Settings
 
-Mockup: [Reviews settings: profiles, models, and when each runs](../ui-ux/mockups/settings-1.html#settings-reviews)
+Mockup: [Reviews settings: profiles, models, and when each runs](../../ui/mockups/settings-1.html#settings-reviews)
 
 The Reviews group changes in three places:
 
@@ -225,7 +225,7 @@ The Reviews group changes in three places:
     set it to *Off*. Both ask first, saying what comes back.
   - **New profile**, beside Reset to defaults, opens the editor empty.
 
-Mockup: [Editing a reviewer profile](../ui-ux/mockups/settings-1.html#settings-profile-editor)
+Mockup: [Editing a reviewer profile](../../ui/mockups/settings-1.html#settings-profile-editor)
 
   The editor is a wide dialog:
   - **Name**: lowercase letters, digits, and hyphens; editable only when
@@ -261,7 +261,7 @@ Mockup: [Editing a reviewer profile](../ui-ux/mockups/settings-1.html#settings-p
 
 ## Mockups
 
-The mockups were removed in PR 2 of the UI/UX overhaul; the screens now live in [docs/design/ui-ux/mockups/](../ui-ux/mockups/).
+The mockups were removed in PR 2 of the UI/UX overhaul; the screens now live in [docs/ui/mockups/](../../ui/mockups/).
 
 ## Tests (for the implementing PR)
 

@@ -25,8 +25,8 @@ and every later UI PR keeps them current
 Taken on 2026-12-02 for PR 2, replacing PR 1's open questions. PR 2's
 mockups and PR 3 follow them.
 
-1. **Phone bottom navigation**: Agents, Reviews, Loops, Wiki, More. The More sheet holds Repos, Artifacts, Stats, Settings and the status-bar values. Accepted as proposed ([mockup](mockups/shell.html#shell-more-sheet)).
-2. **Section shortcuts**: no new `g` + letter chords. Mod+1–8 stays (Ctrl on Windows and Linux, ⌘ on macOS), and the `?` shortcuts panel lists them. Browser-reserved conflicts in a browser tab are documented in the panel, not worked around ([mockup](mockups/shell.html#shell-shortcuts)).
+1. **Phone bottom navigation**: Agents, Reviews, Loops, Wiki, More. The More sheet holds Repos, Artifacts, Stats, Settings and the status-bar values. Accepted as proposed ([mockup](../../ui/mockups/shell.html#shell-more-sheet)).
+2. **Section shortcuts**: no new `g` + letter chords. Mod+1–8 stays (Ctrl on Windows and Linux, ⌘ on macOS), and the `?` shortcuts panel lists them. Browser-reserved conflicts in a browser tab are documented in the panel, not worked around ([mockup](../../ui/mockups/shell.html#shell-shortcuts)).
 3. **Density**: no user density setting. Density follows the pointer and the width.
 4. **Webview support**: PR 3 provides fallbacks for, or avoids, `color-mix()` and `dvh` where WebKitGTK may lack them. `tokens.css` keeps precomputed colour values (no `color-mix()`); every `dvh` height has a `vh` line before it as the fallback. The mockups do the same.
 5. **MUI `Button` `loading`**: PR 3 verifies it exists in the installed MUI; if not, a small wrapper gives the same behaviour.
@@ -35,5 +35,5 @@ mockups and PR 3 follow them.
 
 ## PR 2: mockups
 
-The kit, the worked example and the index are in [mockups/](mockups/index.html);
+The kit, the worked example and the index are in [mockups/](../../ui/mockups/index.html);
 the remaining pages are split into tasks in [tasks-mockups.md](tasks-mockups.md).

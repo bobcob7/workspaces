@@ -67,10 +67,10 @@ screenshots of the running app. The mockup screenshots are made by
 
 ## Mockups
 
-Until PR 3 lands, `docs/design/ui-ux/mockups/` is the design spec; afterwards the app (`desktop/src`) and these
-docs are authoritative and the mockups are a snapshot.
+The mockups in `docs/ui/mockups/` are living documentation of the UI. Until PR 3 lands they are the target it
+builds; afterwards the app (`desktop/src`) and these docs stay in step with them.
 
 - A UI PR that changes a screen's design updates that screen's mockup page and re-shoots it
-  (`PW_DIR=… node docs/design/ui-ux/mockups/shoot.mjs <page>.html`).
-- Before pushing, run `node docs/design/ui-ux/mockups/shoot.mjs --check`. It needs no browser and fails when
+  (`PW_DIR=… node docs/ui/mockups/shoot.mjs <page>.html`).
+- Before pushing, run `node docs/ui/mockups/shoot.mjs --check`. It needs no browser and fails when
   `index.html` and the pages disagree about screen ids.

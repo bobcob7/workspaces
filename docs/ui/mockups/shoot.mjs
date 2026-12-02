@@ -1,6 +1,6 @@
 // Renders mockup screens to PNG, and checks that index.html and the pages agree.
-//   node docs/design/ui-ux/mockups/shoot.mjs --check          ids only, no browser, no Playwright
-//   PW_DIR=/path/to/dir-with-playwright node docs/design/ui-ux/mockups/shoot.mjs [--all] [page.html ...]
+//   node docs/ui/mockups/shoot.mjs --check          ids only, no browser, no Playwright
+//   PW_DIR=/path/to/dir-with-playwright node docs/ui/mockups/shoot.mjs [--all] [page.html ...]
 // Playwright is not a repo dependency: install it in PW_DIR (npm i playwright).
 // Default: a curated set into img/ (committed): the first screen of each page in
 // dark/light x desktop/phone, EXTRA below, and the contrast/graphite shell shots.

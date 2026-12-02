@@ -1,21 +1,21 @@
-# UI/UX mockups
+# UI mockups: living documentation
 
-Static HTML mockups for every screen of the UI/UX overhaul (150 screens in 15 pages), plus a curated set of
-rendered screenshots.
+Static HTML mockups of every screen of the UI (150 screens in 15 pages), plus a curated set of rendered
+screenshots. They are living documentation of the UI, not a design: they are kept current with the app.
 
-## Authority and drift
+## Keeping them current
 
-- **Until PR 3 lands**, the mockups are the design spec for PR 3 (the desktop implementation): build what they show.
-- **Once PR 3 lands**, the app (`desktop/src`) and `docs/ui` are authoritative and the mockups are a snapshot of
-  the design at that point. `kit.css` and `kit.js` are a hand-kept copy of the real components (only
-  `docs/ui/tokens.css` is shared by name), so they can drift; nothing in CI compares them.
-- **A UI PR that changes a screen's design updates that screen's mockup page and re-shoots** (see
-  [docs/ui/checklist.md](../../../ui/checklist.md)).
+- **A PR that changes the UI updates the matching mockup screen and its screenshots in the same PR** (how:
+  [../mockups.md](../mockups.md); checklist: [../checklist.md](../checklist.md)).
+- Until PR 3 of the [UI/UX overhaul](../../design/ui-ux/README.md) lands, the mockups are the target that PR 3
+  builds; afterwards they describe the app as it is.
+- `kit.css` and `kit.js` are a hand-kept copy of the real components (only [`tokens.css`](../tokens.css) is shared
+  by name), so they can drift; nothing in CI compares them. Fix drift in the PR that causes it.
 
-## Removed in this PR
+## Removed in the overhaul
 
 The six per-feature mockups (`docs/design/{artifact-links,desktop-sections,hidden-workspaces,loam-refinery-reviews,ollama-agent,workspace-trees}/mockups.html`)
-and their rendered PNG folders (`img/`) were deleted in this PR. Their screens now live here: agents,
+and their rendered PNG folders (`img/`) were deleted in PR 2. Their screens now live here: agents,
 artifacts, conversation, create, dialogs, loops, report, repos, reviews, settings, shell, states, stats and wiki
 (see [index.html](index.html) for every screen id). The design READMEs link to them.
 
@@ -32,16 +32,16 @@ Check that `index.html` and the pages agree about screen ids. It needs no browse
 non-zero on a mismatch:
 
 ```bash
-node docs/design/ui-ux/mockups/shoot.mjs --check
+node docs/ui/mockups/shoot.mjs --check
 ```
 
 Re-shoot. Playwright is not a repo dependency; install it somewhere outside the repo and point `PW_DIR` at it:
 
 ```bash
 mkdir -p /tmp/pw && cd /tmp/pw && npm init -y && npm i playwright && npx playwright install chromium-headless-shell
-PW_DIR=/tmp/pw node docs/design/ui-ux/mockups/shoot.mjs            # the curated set, into img/ (committed)
-PW_DIR=/tmp/pw node docs/design/ui-ux/mockups/shoot.mjs agents.html # one page
-PW_DIR=/tmp/pw node docs/design/ui-ux/mockups/shoot.mjs --all      # every screen, into img/all/ (gitignored)
+PW_DIR=/tmp/pw node docs/ui/mockups/shoot.mjs            # the curated set, into img/ (committed)
+PW_DIR=/tmp/pw node docs/ui/mockups/shoot.mjs agents.html # one page
+PW_DIR=/tmp/pw node docs/ui/mockups/shoot.mjs --all      # every screen, into img/all/ (gitignored)
 ```
 
 The curated set is the first screen of each page in dark/light × desktop/phone, five screens the PR description

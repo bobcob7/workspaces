@@ -76,7 +76,7 @@ $ ws review list --json --repo github.com/bobcob7/buff-bear
 
 ### A parent and its children
 
-Mockup: [An agent with the workspaces it started](../ui-ux/mockups/agents.html#agents-list)
+Mockup: [An agent with the workspaces it started](../../ui/mockups/agents.html#agents-list)
 
 - A child's row keeps its place in the status groups; its summary starts
   with "Started by <parent>" so the link is visible without nesting rows,
@@ -94,7 +94,7 @@ Mockup: [An agent with the workspaces it started](../ui-ux/mockups/agents.html#a
 
 ### Removing a parent
 
-Mockup: [Removing a parent lists what goes with it](../ui-ux/mockups/agents.html#agents-remove)
+Mockup: [Removing a parent lists what goes with it](../../ui/mockups/agents.html#agents-remove)
 
 - The Remove dialog lists the workspace and every descendant with its
   repos and status, says reviews' findings are kept, and titles the
@@ -108,7 +108,7 @@ Mockup: [Removing a parent lists what goes with it](../ui-ux/mockups/agents.html
 
 ### A reviewed pull request whose review was removed
 
-Mockup: [A reviewed pull request with its review agent removed](../ui-ux/mockups/reviews.html#reviews-remove-agent)
+Mockup: [A reviewed pull request with its review agent removed](../../ui/mockups/reviews.html#reviews-remove-agent)
 
 - The app reads `ws review list --json` with each check, alongside
   `ws list`, and matches runs to pull requests by `review.pr.number`. A
@@ -121,7 +121,7 @@ Mockup: [A reviewed pull request with its review agent removed](../ui-ux/mockups
 
 ## Mockups
 
-The mockups were removed in PR 2 of the UI/UX overhaul; the screens now live in [docs/design/ui-ux/mockups/](../ui-ux/mockups/).
+The mockups were removed in PR 2 of the UI/UX overhaul; the screens now live in [docs/ui/mockups/](../../ui/mockups/).
 
 ## Out of scope
 

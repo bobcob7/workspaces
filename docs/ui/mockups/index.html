@@ -4,18 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>UI mockups · index</title>
-  <link rel="stylesheet" href="../../../ui/tokens.css">
+  <link rel="stylesheet" href="../tokens.css">
   <link rel="stylesheet" href="kit.css">
   <script src="kit.js"></script>
 </head>
 <body>
 <main class="kit-doc">
   <h1>UI mockups</h1>
-  <p>PR 2 of the <a href="../README.md">UI/UX overhaul</a>: every screen, panel, menu, dialog, drawer, inline editor,
-    popover, toast and empty, loading and error state of the desktop app and Workspace Online, in the new design from
-    <a href="../../../ui/README.md">docs/ui</a>. Built only from <a href="../../../ui/tokens.css">tokens.css</a> through
-    <a href="kit.css">kit.css</a> and <a href="kit.js">kit.js</a>. They replace the old per-feature mockups.
-    Tasks: <a href="../tasks-mockups.md">tasks-mockups.md</a>.</p>
+  <p>Living documentation of the UI: every screen, panel, menu, dialog, drawer, inline editor,
+    popover, toast and empty, loading and error state of the desktop app and Workspace Online. A PR that changes the
+    UI updates the matching screen here, in the same PR (<a href="../mockups.md">how</a>). The rules are in
+    <a href="../README.md">docs/ui</a>. Built only from <a href="../tokens.css">tokens.css</a> through
+    <a href="kit.css">kit.css</a> and <a href="kit.js">kit.js</a>. The one-off overhaul plan is in
+    <a href="../../design/ui-ux/README.md">docs/design/ui-ux</a>
+    (<a href="../../design/ui-ux/tasks-mockups.md">tasks-mockups.md</a>).</p>
 
   <h2>How to view</h2>
   <ul>
@@ -39,9 +41,9 @@
   </ul>
 
   <h2>Legend</h2>
-  <p>Kit classes and the <a href="../../../ui/components.md">components</a> they stand for. Icons:
+  <p>Kit classes and the <a href="../components.md">components</a> they stand for. Icons:
     <code>&lt;span class="icon" data-icon="close"&gt;&lt;/span&gt;</code>, names in <code>kit.js</code> (<code>ICONS</code>),
-    style per <a href="../../../ui/iconography.md">iconography</a>.</p>
+    style per <a href="../iconography.md">iconography</a>.</p>
   <table><thead><tr><th>Group</th><th>Classes</th><th>Component</th></tr></thead><tbody>
 <tr><td>Shell</td><td><code>.app (data-pane, data-list), .topbar, .rail[data-kit], .list, .splitter, .main, .pane-header, .pane-body, .pane-footer, .statusbar[data-kit], .bottom-nav[data-kit], .sheet</code></td><td>layout.md › App shell; components.md › PaneHeader, SplitPane, BottomNav</td></tr>
 <tr><td>Rows</td><td><code>.list__group, .row (aria-selected, data-level), .row__toggle, .row__main/__title/__meta, .row__trail</code></td><td>components.md › List and Tree</td></tr>
