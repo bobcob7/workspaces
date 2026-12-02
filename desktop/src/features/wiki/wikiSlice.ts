@@ -282,7 +282,14 @@ export const syncGlobal = createAppThunk<void, void>("wiki/syncGlobal", async (_
     return undefined;
   } catch (err: unknown) {
     const error = toAppError(err);
-    dispatch(noticeShown({ severity: "error", message: error.message, key: syncNoticeKey }));
+    dispatch(
+      noticeShown({
+        severity: "error",
+        message: error.message,
+        key: syncNoticeKey,
+        action: { label: "Retry", command: { kind: "syncGlobal", target: "global" } },
+      }),
+    );
     return rejectWithValue(error);
   }
 });

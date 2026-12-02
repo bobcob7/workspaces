@@ -2,6 +2,7 @@ import { Button } from "@mui/material";
 import type { JSX } from "react";
 import { OverflowMenu } from "../../ui/OverflowMenu";
 import { useAppDispatch, useAppSelector } from "../../store";
+import "./undo";
 import { syncGlobal, wikiModeChosen } from "./wikiSlice";
 import styles from "./WikiActions.module.css";
 
