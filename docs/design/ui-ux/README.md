@@ -15,12 +15,20 @@ rules are in [docs/ui](../../ui/README.md).
 
 Each PR stacks on the previous one.
 
-## Open questions
+## Decisions
 
-1. **Phone bottom navigation slots.** Chosen: Agents, Reviews, Loops, Wiki, More (Repos, Artifacts, Stats, Settings in the sheet). PR 2 should check this against how the app is used from a phone; the slots are one array in `features/rail/`.
-2. **Section shortcuts in a browser tab.** Mod+1–8 is often kept by the browser for its own tabs. Should the web app add an alternative (for example `g` then a letter, as GitHub does), or is the installed PWA enough?
-3. **User density setting.** Density follows the pointer and width only. Is a Compact / Comfortable choice in Settings › Appearance wanted?
-4. **Webview support.** Confirm that the oldest WebKitGTK we ship supports `color-mix()`, `:focus-visible`, `dvh` and `grid-template-rows` transitions; if not, PR 3 needs fallbacks.
-5. **MUI 9 `Button` `loading`.** The feedback rules rely on it; PR 3 confirms the installed MUI version has it, else a small wrapper.
-6. **More schemes.** Two extra schemes ship (High contrast, Graphite). A colour-blind-safe status palette is the obvious third; not designed yet.
-7. **"Agents" list with shells.** The Agents list holds agents and shells; the glossary calls the list "Agents". If shells grow in number, a filter chip "Shells" may be needed.
+Taken on 2026-12-02 for PR 2, replacing PR 1's open questions. PR 2's
+mockups and PR 3 follow them.
+
+1. **Phone bottom navigation**: Agents, Reviews, Loops, Wiki, More. The More sheet holds Repos, Artifacts, Stats, Settings and the status-bar values. Accepted as proposed ([mockup](mockups/shell.html#shell-more-sheet)).
+2. **Section shortcuts**: no new `g` + letter chords. Mod+1–8 stays (Ctrl on Windows and Linux, ⌘ on macOS), and the `?` shortcuts panel lists them. Browser-reserved conflicts in a browser tab are documented in the panel, not worked around ([mockup](mockups/shell.html#shell-shortcuts)).
+3. **Density**: no user density setting. Density follows the pointer and the width.
+4. **Webview support**: PR 3 provides fallbacks for, or avoids, `color-mix()` and `dvh` where WebKitGTK may lack them. `tokens.css` keeps precomputed colour values (no `color-mix()`); every `dvh` height has a `vh` line before it as the fallback. The mockups do the same.
+5. **MUI `Button` `loading`**: PR 3 verifies it exists in the installed MUI; if not, a small wrapper gives the same behaviour.
+6. **Schemes**: no third scheme now (Default, High contrast, Graphite only).
+7. **Shells filter**: no "Shells" filter chip in the Agents list now.
+
+## PR 2: mockups
+
+The kit, the worked example and the index are in [mockups/](mockups/index.html);
+the remaining pages are split into tasks in [tasks-mockups.md](tasks-mockups.md).
