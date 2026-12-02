@@ -314,7 +314,7 @@
               <button type="button" class="btn desk-only">Hide</button>
               <button type="button" class="btn btn--danger-text desk-only">Remove</button>
               <button type="button" class="btn btn--primary">Attach</button>
-              <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+              <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu" aria-expanded="true"><span class="icon" data-icon="more"></span></button>
             </div>
             <div class="pane-header__sub">
               <span class="tag"><span class="icon" data-icon="bolt"></span>claude-opus-5-5</span>
@@ -450,7 +450,7 @@
         <li>Actions disabled for an offline environment; one DisabledReason line under the header says why (A48).</li>
         <li>More actions menu open: disabled items show the reason as a second line inside the item.</li>
         <li>The agent is hidden, so the menu offers Unhide (disabled with its reason); Hide is on the online agent screen above.</li>
-        <li>Remote entries have no Open terminal in the menu (EntryPane: openShell is local only). Open in Editor and Open folder are disabled with "The files are on studio". The Open ▾ menu lists those same two disabled items, so it is never empty for a remote agent (A111).</li>
+        <li>Remote entries have no Open terminal in the menu (EntryPane: openShell is local only). Open in editor and Open folder are disabled with "The files are on studio". The Open ▾ menu lists those same two disabled items, so it is never empty for a remote agent (A111).</li>
         <li>The Conversation tab is disabled with "The conversation of an agent on studio isn't shown here yet. Use Terminal." The stopped placeholder is shown, as in EntryPane.</li>
         <li>The stop-runner reason is shown for a remote running runner: "Stopping a ws runner on studio isn't supported yet". This agent is stopped, so the line sits under the tabs as the runner's reason, not in the menu.</li>
         <li>The Started note is the cross-environment case ("Started on studio from scratch on This machine"); the parent-note variants are listed under agents-detail.</li>
@@ -506,7 +506,7 @@
         <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents" data-agents="0"></nav>
       </div>
       <div class="menu" role="menu" aria-label="More actions" data-phone-anchor="header" style="top: 132px; right: var(--space-4)">
-        <button type="button" class="menu__item" role="menuitem" aria-disabled="true"><span class="icon" data-icon="edit"></span><span class="grow">Open in Editor<span class="menu__reason">The files are on studio</span></span></button>
+        <button type="button" class="menu__item" role="menuitem" aria-disabled="true"><span class="icon" data-icon="edit"></span><span class="grow">Open in editor<span class="menu__reason">The files are on studio</span></span></button>
         <button type="button" class="menu__item" role="menuitem" aria-disabled="true"><span class="icon" data-icon="external-link"></span><span class="grow">Open folder<span class="menu__reason">The files are on studio</span></span></button>
         <div class="menu__divider" role="separator"></div>
         <button type="button" class="menu__item" role="menuitem" aria-disabled="true"><span class="icon" data-icon="edit"></span><span class="grow">Rename…<span class="menu__reason">studio is offline</span></span></button>
