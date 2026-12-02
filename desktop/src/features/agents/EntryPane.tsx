@@ -26,7 +26,6 @@ import { reviewSelected } from "../reviews/reviewsSlice";
 import { agentViewChosen, noticeShown, sectionChosen, selected, type AgentView } from "../ui/uiSlice";
 import { openWorkspace, renameEntry, setEntryHidden, stopAgent } from "./agentsSlice";
 import { attachAction } from "./undo";
-import "./undo";
 import { ChildrenCard } from "./ChildrenCard";
 import { EnvBadge } from "./EnvBadge";
 import { StatusDot } from "./StatusDot";
@@ -209,7 +208,7 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
       ? []
       : [
           {
-            label: "Open in Editor",
+            label: "Open in editor",
             disabledReason: openDisabled(actions.openFolder),
             onSelect: () => openIn("editor"),
           },
@@ -461,7 +460,6 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
               )}
             </div>
           )}
-          {entry.workspaceId !== null && !remote && <ProjectTag workspaceId={entry.workspaceId} />}
           {cardsShown && (
             <>
               <RootProgress entry={entry} />
