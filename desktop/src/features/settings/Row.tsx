@@ -1,4 +1,5 @@
-import type { JSX, ReactNode } from "react";
+import { useCallback, useId, useRef, useState, type JSX, type ReactNode } from "react";
+import { SaveStatus, type SaveState } from "../../ui/SaveStatus";
 import styles from "./SettingsPane.module.css";
 
 export interface RowProps {
@@ -7,20 +8,28 @@ export interface RowProps {
   readonly errors: readonly (string | undefined)[];
   /** The control goes under the text, full width. */
   readonly wide?: boolean;
+  /** The id of the control, so the label names it (a real `<label for>`). */
+  readonly controlId?: string;
+  /** The save status of an autosaved control (SaveStatus), shown after the control. */
+  readonly status?: ReactNode;
   readonly children: ReactNode;
 }
 
-/** One setting: its label and help text, with the control and any error beside them. */
-export const Row = ({ label, help, errors, wide = false, children }: RowProps): JSX.Element => {
+/** One setting: its label and help text, with the control, its save status and any error beside them. */
+export const Row = ({ label, help, errors, wide = false, controlId, status, children }: RowProps): JSX.Element => {
+  const labelId = useId();
   const shown = errors.filter((e) => e !== undefined);
   return (
-    <div className={wide ? styles.wideRow : styles.row} role="group" aria-label={label}>
+    <div className={wide ? styles.wideRow : styles.row} role="group" aria-labelledby={labelId}>
       <div className={wide ? styles.wideText : styles.text}>
-        <span className={styles.label}>{label}</span>
+        <label id={labelId} htmlFor={controlId} className={styles.label}>
+          {label}
+        </label>
         {help !== undefined && <span className={styles.help}>{help}</span>}
       </div>
       <div className={styles.control}>
         {children}
+        {status}
         {shown.length > 0 && (
           <span className={styles.error} role="alert">
             {shown[0]}
@@ -29,4 +38,62 @@ export const Row = ({ label, help, errors, wide = false, children }: RowProps): 
       </div>
     </div>
   );
+};
+
+/** The save of one field: its state, and the save to run again on Retry. */
+export interface RowSaves {
+  /** The SaveStatus of a field's control; a failure shows Retry. */
+  readonly status: (key: string) => ReactNode;
+  /** Runs a save for a field. Resolves true when it saved; a rejected save resolves false (and shows the failure). */
+  readonly run: (key: string, save: () => PromiseLike<void>) => Promise<boolean>;
+}
+
+/** Tracks the save of each autosaved control in a group, one state per key. */
+export const useRowSaves = (): RowSaves => {
+  const [states, setStates] = useState<Readonly<Record<string, SaveState>>>({});
+  const lastSave = useRef<Record<string, () => PromiseLike<void>>>({});
+
+  const run = useCallback(async (key: string, save: () => PromiseLike<void>): Promise<boolean> => {
+    lastSave.current[key] = save;
+    setStates((current) => ({ ...current, [key]: "saving" }));
+    try {
+      await save();
+      setStates((current) => ({ ...current, [key]: "saved" }));
+      return true;
+    } catch {
+      setStates((current) => ({ ...current, [key]: "error" }));
+      return false;
+    }
+  }, []);
+
+  const status = (key: string): ReactNode => (
+    <SaveStatus
+      state={states[key] ?? "idle"}
+      onRetry={() => {
+        const save = lastSave.current[key];
+        if (save !== undefined) {
+          void run(key, save);
+        }
+      }}
+    />
+  );
+
+  return { status, run };
+};
+
+/**
+ * Turns a settled thunk result into a throw when it was rejected, so a save run by useRowSaves
+ * reports the failure. The message is ws's text when there is one.
+ */
+export const unwrapSave = (result: {
+  readonly type: string;
+  readonly payload?: unknown;
+  readonly error?: { readonly message?: string };
+}): void => {
+  if (!result.type.endsWith("/rejected")) {
+    return;
+  }
+  const payload = result.payload as { readonly message?: unknown } | undefined;
+  const message = typeof payload?.message === "string" ? payload.message : result.error?.message;
+  throw new Error(message ?? "Couldn't save.");
 };
