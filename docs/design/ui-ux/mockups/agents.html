@@ -35,6 +35,7 @@
           online, offline or unknown beside the dot (A91).</li>
         <li>Idle is shown as Idle, not Waiting, and the count is "need input" (A101).</li>
         <li>Phone: the list is the first screen; the detail opens on tap and Back returns to the list.</li>
+        <li>An environment that hasn't enrolled yet ("studio hasn't enrolled yet", environments.ts:38) is not a chip here, because the list only offers enrolled environments. It is shown on settings-2 environments (T12).</li>
       </ul>
     </header>
     <div class="frame">
@@ -282,6 +283,7 @@
         <li>Details is one disclosure: open on desktop, collapsed on phone (not dropped, A86). Each fact from EntryPane is listed.</li>
         <li>Chips carry their meaning in text; the title tooltips are kept too (A81).</li>
         <li>Children and Run are cards under Details; Progress is the root progress bar.</li>
+        <li>Variants: the parent note (EntryPane.tsx:521-525) has three forms. This page shows the cross-environment one, "Started on studio from scratch on This machine". The other two are text only: "Runs on studio, like its parent" (a remote child of a remote parent, EntryPane.tsx:521) and "Started from owner/repo on This machine" (a child whose parent is outside this list, EntryPane.tsx:525).</li>
       </ul>
     </header>
     <div class="frame">
@@ -447,7 +449,8 @@
         <li>Remote entries have no Open terminal in the menu (EntryPane: openShell is local only). Open in Editor and Open folder are disabled with "The files are on studio".</li>
         <li>The Conversation tab is disabled with "The conversation of an agent on studio isn't shown here yet. Use Terminal." The stopped placeholder is shown, as in EntryPane.</li>
         <li>The stop-runner reason is shown for a remote running runner: "Stopping a ws runner on studio isn't supported yet". This agent is stopped, so the line sits under the tabs as the runner's reason, not in the menu.</li>
-        <li>The Started note is the cross-environment case ("Started on studio from scratch on This machine"); the other remote case, "Runs on studio, like its parent", uses the same note slot for a child whose parent is also remote.</li>
+        <li>The Started note is the cross-environment case ("Started on studio from scratch on This machine"); the parent-note variants are listed under agents-detail.</li>
+        <li>The other EntryPane placeholders (starting, handing over, shell elsewhere, unknown directory) sit in the view area, which T1 excludes. They are owned by T2 (conversation.html). Only the stopped placeholder is drawn here.</li>
       </ul>
     </header>
     <div class="frame">
