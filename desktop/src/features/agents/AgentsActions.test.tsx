@@ -10,18 +10,27 @@ const storeWith = (items: ReturnType<typeof remoteEnvironment>[]): ReturnType<ty
   });
 
 describe("AgentsActions", () => {
-  it("labels Restore stopped plainly without environments", () => {
+  it("labels the restore action Restore stopped agents without environments", () => {
     renderWithStore(<AgentsActions />, testStore());
-    expect(screen.getByRole("button", { name: "Restore stopped" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Restore stopped agents" })).toBeInTheDocument();
   });
 
-  it("says Restore stopped is for this machine once an environment is enrolled", () => {
+  it("keeps the same restore label once an environment is enrolled, the toast names the machine", () => {
     renderWithStore(<AgentsActions />, storeWith([remoteEnvironment()]));
-    expect(screen.getByRole("button", { name: "Restore stopped (this machine)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Restore stopped agents" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Restore stopped (this machine)" })).not.toBeInTheDocument();
   });
 
-  it("keeps the plain label while the only environment is pending", () => {
-    renderWithStore(<AgentsActions />, storeWith([remoteEnvironment({ state: "pending", status: "pending" })]));
-    expect(screen.getByRole("button", { name: "Restore stopped" })).toBeInTheDocument();
+  it("offers New shell… as an outlined button and New agent… as the contained primary", () => {
+    renderWithStore(<AgentsActions />, testStore());
+    expect(screen.getByRole("button", { name: "New shell…" })).toHaveClass("MuiButton-outlined");
+    expect(screen.getByRole("button", { name: "New agent…" })).toHaveClass("MuiButton-contained");
+  });
+
+  it("shows no refreshing spinner while the list reloads in the background", () => {
+    const store = testStore({ state: { agents: { ...testStore().getState().agents, loading: true } } });
+    renderWithStore(<AgentsActions />, store);
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Refreshing")).not.toBeInTheDocument();
   });
 });

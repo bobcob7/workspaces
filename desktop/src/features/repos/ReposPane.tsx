@@ -125,7 +125,7 @@ const RepoDetail = ({ repo }: { readonly repo: CachedRepo }): JSX.Element => {
                 .filter((e) => matches(e.name, filter))
                 .map((entry) => (
                   <li key={entry.key}>
-                    <EntryRow entry={entry} current={false} onClick={() => void dispatch(openInAgents(entry.key))} />
+                    <EntryRow entry={entry} onClick={() => void dispatch(openInAgents(entry.key))} />
                   </li>
                 ))}
             </ul>

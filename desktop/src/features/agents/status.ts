@@ -22,7 +22,7 @@ const groupOrder: readonly GroupId[] = ["attention", "working", "done", "stopped
 export const statusLabels: Readonly<Record<Status, string>> = {
   working: "Working",
   needsInput: "Needs input",
-  idle: "Waiting",
+  idle: "Idle",
   done: "Done",
   starting: "Starting",
   stopped: "Stopped",

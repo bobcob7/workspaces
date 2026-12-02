@@ -1,0 +1,54 @@
+.primary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.parent {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.model {
+  margin-left: var(--space-2);
+  font-family: var(--font-mono);
+}
+
+.age {
+  font-variant-numeric: tabular-nums;
+}
+
+.button {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
