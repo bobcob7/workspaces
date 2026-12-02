@@ -44,6 +44,49 @@ describe("WikiList", () => {
     expect(screen.getByRole("button", { name: "project:infra Project" })).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("marks only the chosen scope's chip as pressed", async () => {
+    const api = fakeApi({ wikiScopes: vi.fn(async () => ({ scopes, project: null, warnings: [] })), wikiList: vi.fn(async () => listing()) });
+    renderWithStore(<WikiList />, testStore({ api }));
+    const repo = await screen.findByRole("button", { name: "repo:github.com/acme/app Repo" });
+    const project = screen.getByRole("button", { name: "project:infra Project" });
+    const global = screen.getByRole("button", { name: "global Global stale" });
+    expect(repo).toHaveAttribute("aria-pressed", "true");
+    expect(project).toHaveAttribute("aria-pressed", "false");
+    expect(global).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(global);
+    await waitFor(() => expect(global).toHaveAttribute("aria-pressed", "true"));
+    expect(repo).toHaveAttribute("aria-pressed", "false");
+    expect(project).toHaveAttribute("aria-pressed", "false");
+  });
+
+  describe("global unreachable banner", () => {
+    const unreachable = (status: WikiScopeStatus["status"]): readonly WikiScopeStatus[] =>
+      scopes.map((item) => (item.scope === "global" ? { ...item, status } : item));
+    const message = "Global is unreachable. Showing the pages cached on this machine.";
+
+    it("shows when global is chosen and unreachable", async () => {
+      const api = fakeApi({ wikiScopes: vi.fn(async () => ({ scopes: unreachable("unreachable"), project: null, warnings: [] })), wikiList: vi.fn(async () => listing()) });
+      renderWithStore(<WikiList />, testStore({ api }));
+      fireEvent.click(await screen.findByRole("button", { name: "global Global unreachable" }));
+      expect(await screen.findByText(message)).toBeInTheDocument();
+    });
+
+    it("stays hidden while another scope is chosen", async () => {
+      const api = fakeApi({ wikiScopes: vi.fn(async () => ({ scopes: unreachable("unreachable"), project: null, warnings: [] })), wikiList: vi.fn(async () => listing()) });
+      renderWithStore(<WikiList />, testStore({ api }));
+      await screen.findByRole("button", { name: "global Global unreachable" });
+      expect(screen.queryByText(message)).not.toBeInTheDocument();
+    });
+
+    it("stays hidden when global is chosen and its status is ok", async () => {
+      const api = fakeApi({ wikiScopes: vi.fn(async () => ({ scopes: unreachable("ok"), project: null, warnings: [] })), wikiList: vi.fn(async () => listing()) });
+      renderWithStore(<WikiList />, testStore({ api }));
+      fireEvent.click(await screen.findByRole("button", { name: "global Global" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "global Global" })).toHaveAttribute("aria-pressed", "true"));
+      expect(screen.queryByText(message)).not.toBeInTheDocument();
+    });
+  });
+
   describe("workspace picker", () => {
     const repo = { id: "github.com/acme/app", path: "app", ref: null, refKind: null };
     const state = () => ({
