@@ -1,5 +1,5 @@
 import { Checkbox, FormControlLabel } from "@mui/material";
-import { useState, type JSX } from "react";
+import { useMemo, useState, type JSX } from "react";
 import type { Entry } from "../../api";
 import { ArrowReturnIcon } from "../../ui/icons";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
@@ -45,7 +45,9 @@ export interface RemoveDialogProps {
  */
 export const RemoveDialog = ({ entry, open, onClose }: RemoveDialogProps): JSX.Element => {
   const dispatch = useAppDispatch();
-  const descendants = useAppSelector((s) => descendantsOf(s.agents.entries, entry));
+  // Select the stored array and derive the descendants: a selector that builds a new array returns a new reference on every call (T38, F8).
+  const entries = useAppSelector((s) => s.agents.entries);
+  const descendants = useMemo(() => descendantsOf(entries, entry), [entries, entry]);
   const [keepChildren, setKeepChildren] = useState(false);
   const swept = sweptWithRemoval(descendants, entry);
   const removing = keepChildren ? 1 + swept.size : descendants.length + 1;

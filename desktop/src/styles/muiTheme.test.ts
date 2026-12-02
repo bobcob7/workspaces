@@ -81,4 +81,10 @@ describe("buildMuiTheme", () => {
     expect(button[phone]?.minHeight).toBe("var(--hit-target-min)");
     expect(field[phone]?.minHeight).toBe("var(--control-height-md)");
   });
+
+  it("draws text and outlined error buttons in the danger text colour, not the solid fill", () => {
+    const overrides = buildMuiTheme(read).components?.MuiButton?.styleOverrides as Record<string, { color: string }>;
+    expect(overrides.textError?.color).toBe("var(--color-danger)");
+    expect(overrides.outlinedError?.color).toBe("var(--color-danger)");
+  });
 });

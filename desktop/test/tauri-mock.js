@@ -382,8 +382,9 @@
   const remoteLoops = (environment) => {
     const offline = environment === "win-rig";
     const summary = (name, title, every, paused, nextRunAt, hasScript) => ({
-      name, title, every, prompt: null, specs: null, model: null, permissionMode: null, keep: null,
-      paused, createdAt: null, nextRunAt, lastRun: null, script: hasScript ? "" : null, scriptTimeout: null, vars: null,
+      // loops.rs turns the snapshot's nulls (prompt, specs, keep, created_at, vars) into "", [], 0, "" and {} (null_default).
+      name, title, every, prompt: "", specs: [], model: null, permissionMode: null, keep: 0,
+      paused, createdAt: "", nextRunAt, lastRun: null, script: hasScript ? "" : null, scriptTimeout: null, vars: {},
       lastGate: hasScript ? { at: "2026-11-23T08:00:02Z", outcome: "passed", exitCode: 0, message: null } : null,
       hidden: true, runner: "claude", endpoint: null, summary: true, environment, stale: offline,
     });
