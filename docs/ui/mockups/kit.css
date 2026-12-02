@@ -1,10 +1,10 @@
 /*
- * Mockup kit styles (docs/design/ui-ux/mockups). Mockup-only: PR 3 builds the
+ * Mockup kit styles (docs/ui/mockups). Mockup-only: PR 3 builds the
  * real components in desktop/src/ui/ from docs/ui/components.md.
  *
  * Rules for this file and every page that uses it:
  * - Colours, spacing, radii, type, motion and z-index come from
- *   ../../../ui/tokens.css (linked before this file). No hex, rgb-function or named
+ *   ../tokens.css (linked before this file). No hex, rgb-function or named
  *   colours here or in pages; `grep -nE '#[0-9a-fA-F]{3,8}\b|rgb\(' kit.css`
  *   must print nothing.
  * - Sizes the tokens don't name (drawer widths, menu widths) are the values

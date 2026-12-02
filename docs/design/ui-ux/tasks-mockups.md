@@ -5,10 +5,10 @@ Branch `docs/ui-mockups`. The kit and the worked example are done:
 
 | File | What it is |
 |---|---|
-| [mockups/kit.css](mockups/kit.css) | Mockup component styles, tokens only. The class index is at the top of the file |
-| [mockups/kit.js](mockups/kit.js) | Theme / scheme / width toolbar, shot mode, icon sprite, shared rail, bottom navigation and status bar |
-| [mockups/shell.html](mockups/shell.html) | **The worked example.** Copy its structure. Read it fully before you start |
-| [mockups/index.html](mockups/index.html) | Index of every page and screen id (planned ones included), legend, how to view and screenshot |
+| [mockups/kit.css](../../ui/mockups/kit.css) | Mockup component styles, tokens only. The class index is at the top of the file |
+| [mockups/kit.js](../../ui/mockups/kit.js) | Theme / scheme / width toolbar, shot mode, icon sprite, shared rail, bottom navigation and status bar |
+| [mockups/shell.html](../../ui/mockups/shell.html) | **The worked example.** Copy its structure. Read it fully before you start |
+| [mockups/index.html](../../ui/mockups/index.html) | Index of every page and screen id (planned ones included), legend, how to view and screenshot |
 
 Rules the mockups follow are in [docs/ui](../../ui/README.md). The ones
 you need most: [audit](../../ui/audit.md) (the inventory and the finding
@@ -106,7 +106,7 @@ action per slice: read the section for your sources.
 
 ### T1 · Agents: list and agent detail
 
-- **File**: `docs/design/ui-ux/mockups/agents.html`
+- **File**: `docs/ui/mockups/agents.html`
 - **Sources**: `features/agents/Sidebar.tsx`, `FilterBar.tsx`, `EnvFilter.tsx`, `EntryRow.tsx`, `EnvBadge.tsx`, `ScopeBadges.tsx`, `StatusDot.tsx`, `StepProgress.tsx`, `EntryPane.tsx` (header, actions, details, chips, links; **not** the conversation/terminal views), `ChildrenCard.tsx`, `RunCard.tsx`, `RootProgress.tsx`, `RemoveDialog.tsx`, `AgentsActions.tsx`, `status.ts` (status words), `remote.ts` (offline reasons), `App.tsx:65-118` (OrphanShell, empty and error), `features/wiki/ProjectTag.tsx` (shown in the agent pane). Audit notes: `agents-shell.md`.
 - **Primitives**: List/Tree + ListRow, SearchField, ChipButton (filters), Tag, StatusDot, PaneHeader + OverflowMenu + MenuButton (`Open ▾`), Tabs (view switch), Disclosure (Details, children), Card, InlineEditor (rename), ConfirmDialog, DisabledReason, EmptyState, Skeleton.
 - **Screens**:
@@ -132,7 +132,7 @@ action per slice: read the section for your sources.
 
 ### T2 · Conversation, terminal and reply
 
-- **File**: `docs/design/ui-ux/mockups/conversation.html`
+- **File**: `docs/ui/mockups/conversation.html`
 - **Sources**: `features/conversation/ConversationView.tsx`, `rows.ts`, `ConversationArtifacts.tsx`; `features/wiki/ConversationWiki.tsx`; `features/terminals/TerminalView.tsx`, `TerminalTools.tsx` (toolbar, paste fallback A21e, terminal text A21f), `ReplyBox.tsx`; `features/artifacts/AttachButton.tsx` (attachment bar), `ArtifactRef.tsx`; `features/wiki/WikiRef.tsx`; `EntryPane.tsx:300-330` (view switch). Audit notes: `agents-shell.md`.
 - **Primitives**: Tabs, Disclosure (task, thinking, tool rows), ChipButton (artifact and wiki chips), InlinePanel (paste), Drawer (terminal text), IconButton, Spinner, composer (`.composer`).
 - **Screens**:
@@ -156,7 +156,7 @@ action per slice: read the section for your sources.
 
 ### T3 · New agent and new shell
 
-- **File**: `docs/design/ui-ux/mockups/create.html`
+- **File**: `docs/ui/mockups/create.html`
 - **Sources**: `features/create/NewAgentDialog.tsx`, `NewShellDialog.tsx`, `RepoSpecsField.tsx`, `EnvironmentField.tsx`, `ScopeField.tsx`, `RunnerModelFields.tsx`, `usePrefilledSpecs.ts`, `useRunnerSettings.ts`, `features/agents/AgentsActions.tsx`, `features/repos/ReposPane.tsx` (New agent / New shell from a repo prefill). Audit notes: `agents-shell.md`.
 - **Primitives**: Drawer (default width), FormField, select, Switch/Checkbox, ChipButton (repo specs with remove), Alert (inline error), Button `loading`, ConfirmDialog ("Discard changes?").
 - **Screens**:
@@ -180,7 +180,7 @@ action per slice: read the section for your sources.
 
 ### T4 · Reviews: list, pull request and review agent
 
-- **File**: `docs/design/ui-ux/mockups/reviews.html`
+- **File**: `docs/ui/mockups/reviews.html`
 - **Sources**: `features/reviews/ReviewsList.tsx`, `groups.ts`, `PrDot.tsx`, `ReviewsActions.tsx`, `ReviewsPane.tsx` (header, actions, GhAlert, out-of-date strip, tabs, Description tab, older reviews menu, dismiss), `ReviewCard.tsx` (review agent card, remove A21m), `MergeBadge.tsx`, `StartReviewDialog.tsx` (A21i), `WatchedReposDialog.tsx` (A21l), `actionsSlice.ts` and `reviewsSlice.ts` (toasts). **Not** the findings report (T5). Audit notes: `reviews-repos.md`.
 - **Primitives**: List + ListRow, SearchField, select FormFields, Disclosure (Dismissed group), PaneHeader + OverflowMenu + MenuButton (older reviews), Tabs, Banner, Tag, Card, Drawer, Switch, ConfirmDialog, EmptyState.
 - **Screens**:
@@ -205,7 +205,7 @@ action per slice: read the section for your sources.
 
 ### T5 · Reviews: findings report, Post a review, Fix
 
-- **File**: `docs/design/ui-ux/mockups/report.html`
+- **File**: `docs/ui/mockups/report.html`
 - **Sources**: `features/reviews/ReportView.tsx`, `FindingRow.tsx`, `report.ts`, `reportsSlice.ts`, `useReports.ts`, `CommentDialog.tsx` (A21j), `FixDialog.tsx` (A21k), `Report.module.css` (bands, priorities), `RepoSlots.tsx` (if rendered in the report). Audit notes: `reviews-repos.md`.
 - **Primitives**: Disclosure (finding rows, bands, Optional band), SegmentedControl (Comment / Fix / Skip), ChipButton (filter chips, profile tiles), Tag (priority), Button (Act again as a button, not a menu), sticky `.pane-footer` (tally + `Comment…` / `Fix…`), Drawer (wide), Kbd, Skeleton, ErrorState.
 - **Screens**:
@@ -229,7 +229,7 @@ action per slice: read the section for your sources.
 
 ### T6 · Loops: list, detail, form, history and memory
 
-- **File**: `docs/design/ui-ux/mockups/loops.html`
+- **File**: `docs/ui/mockups/loops.html`
 - **Sources**: `features/loops/LoopsList.tsx`, `LoopGroup.tsx`, `LoopsActions.tsx`, `LoopsPane.tsx` (detail cards: Schedule, Agent, Prompt, Gate script, Repos, Variables, History and memory, …; delete A22e), `LoopForm.tsx`, `VarsEditor.tsx`, `AmountInput.tsx`, `Card.tsx`, `gate.ts`, `period.ts`, `ConfirmRemoteCodeDialog.tsx` (A22f), `HistoryCard.tsx` (A22i), `RunDialog.tsx` (A22g), `MemoryCard.tsx` (A22j), `MemoryDialog.tsx` (A22h). Audit notes: `artifacts-wiki-loops.md`.
 - **Primitives**: List grouped by environment (Disclosure group, StatusDot for env), PaneHeader (`Run now` primary, `Pause`/`Resume`, `Edit`, More actions: Delete…), Card, DataTable (`data-stack`), Pane view (form with sticky footer), InlineEditor (memory rows), Drawer (run details), ConfirmDialog, EmptyState, Banner (env offline).
 - **Screens**:
@@ -254,7 +254,7 @@ action per slice: read the section for your sources.
 
 ### T7 · Repos
 
-- **File**: `docs/design/ui-ux/mockups/repos.html`
+- **File**: `docs/ui/mockups/repos.html`
 - **Sources**: `features/repos/ReposList.tsx`, `SearchBox.tsx`, `ReposActions.tsx`, `ReposPane.tsx`, `RefsTable.tsx`, `AddRepoDialog.tsx` (A21g), `RemoveRepoDialog.tsx` (A21h), `repos.ts`, `reposSlice.ts` (toasts); `features/reviews/RepoReviewsCard.tsx` and `RepoSlots.tsx` (shown in the repo pane). Audit notes: `reviews-repos.md`.
 - **Primitives**: List grouped by host/owner, SearchField, PaneHeader (`New agent…` primary, `New shell…`, `Fetch`, More actions: Copy cache path, Remove…), Tabs (Branches / Tags / Workspaces), DataTable with always-visible row actions (A84), Card, Switch, InlinePanel (Add repo), ConfirmDialog, LinearProgress (clone), EmptyState.
 - **Screens**:
@@ -277,7 +277,7 @@ action per slice: read the section for your sources.
 
 ### T8 · Artifacts: list, viewers, comments
 
-- **File**: `docs/design/ui-ux/mockups/artifacts.html`
+- **File**: `docs/ui/mockups/artifacts.html`
 - **Sources**: `features/artifacts/ArtifactsList.tsx`, `ArtifactsActions.tsx`, `ArtifactsPane.tsx` (header, revision select, delete A21x, error), `MarkdownViewer.tsx`, `ImageViewer.tsx`, `TextViewer.tsx`, `ThreadList.tsx`, `CommentPopover.tsx` (A21y), `CommentComposer.tsx`, `ConversationsSection.tsx`, `ArtifactRef.tsx`, `upload.ts`, `artifactsSlice.ts`. Audit notes: `artifacts-wiki-loops.md`.
 - **Primitives**: List, ChipButton (kind filter with icons Image/Document/Text), SearchField, drop zone (dashed `.kit-specimen`-like region built from tokens), PaneHeader (`Comment on the whole artifact` primary, `Copy reference`, More actions: Delete…), select (revision), SegmentedControl (Fit / 100%), SplitPane (content ↔ comment margin, vertical), ThreadList as Cards with Disclosure (Resolved), Popover → bottom sheet on phone, ConfirmDialog, LinearProgress (upload).
 - **Screens**:
@@ -302,7 +302,7 @@ action per slice: read the section for your sources.
 
 ### T9 · Wiki
 
-- **File**: `docs/design/ui-ux/mockups/wiki.html`
+- **File**: `docs/ui/mockups/wiki.html`
 - **Sources**: `features/wiki/WikiList.tsx`, `WorkspacePicker.tsx`, `WikiTree.tsx`, `WikiActions.tsx`, `WikiPane.tsx` (modes, phone ModeSwitcher), `WikiPageView.tsx`, `WikiMarkdown.tsx`, `MermaidDiagram.tsx`, `BacklinksPanel.tsx`, `WikiConversations.tsx`, `ProjectTag.tsx` (A22c), `WikiEditor.tsx` (A22b, A22d), `MovePageDialog.tsx` (A22a), `DeletePageDialog.tsx` (A21z), `WikiSearch.tsx` (syntax popover), `WikiGraph.tsx`, `WikiCheck.tsx`, `WikiRef.tsx`, `wikiSlice.ts` (sync, warnings A43). The old app screenshots in `docs/design/wiki/img/` show today's states. Audit notes: `artifacts-wiki-loops.md`.
 - **Primitives**: Tree, select (workspace picker, not native), ChipButton with scope icons (Repo, Project, Local, Global), PaneHeader (`Edit` primary, `Graph`, More actions: Move…, Delete…), top bar per navigation.md (`New page` primary, `Search`, `Sync` global only, More actions: Graph, Check), Tabs (Edit / Preview), SplitPane (editor ↔ preview), InlineEditor (project tag), InlinePanel (move), Popover (search syntax; bottom sheet on phone), Dialog (conflict, blocking, with `Keep editing`), ConfirmDialog, Banner (global unreachable, write warnings).
 - **Screens**:
@@ -330,7 +330,7 @@ action per slice: read the section for your sources.
 
 ### T10 · Stats
 
-- **File**: `docs/design/ui-ux/mockups/stats.html`
+- **File**: `docs/ui/mockups/stats.html`
 - **Sources**: `features/stats/StatsList.tsx`, `StatsPane.tsx`, `SystemCard.tsx`, `UsageCard.tsx`, `ModelsCard.tsx`, `TokenKindsCard.tsx`, `LanguagesCard.tsx`, `ProductivityCard.tsx`, `Meter.tsx`, `StatsBar.tsx`, `format.ts`, `insights.ts`. Audit notes: `settings-stats.md`. Charts and meters use only `--color-accent`, `--status-*` and `--color-*` tokens, and every value is also shown as text.
 - **Primitives**: List (windows Today / 7 days / 30 days / All), Card grid, Meter (built from `.progress--thick`), DataTable, Banner (polling failed), Skeleton.
 - **Screens**:
@@ -350,7 +350,7 @@ action per slice: read the section for your sources.
 
 ### T11 · Settings (1): Repos, Reviews, Forges, Notifications, Workspaces
 
-- **File**: `docs/design/ui-ux/mockups/settings-1.html`
+- **File**: `docs/ui/mockups/settings-1.html`
 - **Sources**: `features/settings/SettingsList.tsx`, `SettingsPane.tsx` (groups and rows, autosave), `Row.tsx`, `RepoGroup.tsx`, `ReviewerProfiles.tsx`, `ProfileEditor.tsx` (A21t), `RemoveProfileDialog.tsx` (A21u), `ForgesGroup.tsx` (A21s, hosts, tokens), `ConfigSource.tsx`, `web/BrowserPushRow.tsx`, `web/push.ts`. Audit notes: `settings-stats.md`. Appearance is already in `shell.html#shell-appearance`; the settings list here has Appearance first.
 - **Primitives**: List (groups), `.setting` rows with real labels, FormField, Switch, SaveStatus (Saving… → Saved; Couldn't save + Retry), DataTable (`data-stack`), ChipButton with remove (owners, hosts) + Undo toast, InlineEditor (Set token), Pane view (Profile editor, Tabs, sticky footer, dirty guard), ConfirmDialog, EmptyState.
 - **Screens**:
@@ -374,7 +374,7 @@ action per slice: read the section for your sources.
 
 ### T12 · Settings (2): Models, Agent roles, Environments, About
 
-- **File**: `docs/design/ui-ux/mockups/settings-2.html`
+- **File**: `docs/ui/mockups/settings-2.html`
 - **Sources**: `features/settings/ModelsGroup.tsx` (A21q, A21r, model roles, restart daemon), `RolesGroup.tsx` (A21w), `RoleEditor.tsx` (A21v), `EnvironmentsGroup.tsx`, `EnvironmentSettingsCard.tsx`, `AddEnvironmentDialog.tsx` + `EnrollmentCode.tsx` (A21n), `RemoveEnvironmentDialog.tsx` (A21o), `CaCard.tsx` (A21p), `AboutGroup.tsx` (version, paths, Copy, Log out on web, Keyboard shortcuts link), `features/stats/ModelsCard.tsx` only if reused. Audit notes: `settings-stats.md`.
 - **Primitives**: as T11, plus StatusDot (endpoint/model health with words), InlinePanel (Add/Edit endpoint, Add model), Pane view (Role editor), Dialog (blocking enrolment code with `Copy` and `Done` only), ConfirmDialog (danger for Rotate CA, Remove endpoint).
 - **Screens**:
@@ -398,7 +398,7 @@ action per slice: read the section for your sources.
 
 ### T13 · Dialogs and confirmations catalogue
 
-- **File**: `docs/design/ui-ux/mockups/dialogs.html`
+- **File**: `docs/ui/mockups/dialogs.html`
 - **Sources**: [disclosure.md › Mapping every dialog](../../ui/disclosure.md#mapping-every-dialog), [components.md › Dialog and ConfirmDialog](../../ui/components.md#dialog-and-confirmdialog), the 36 dialog files listed in [audit §1.3](../../ui/audit.md#13-dialogs).
 - **What**: one page that proves every one of the 36 audit dialogs (A21a–A22j) has a home, and specifies the shared anatomy once.
 - **Screens**:
@@ -421,7 +421,7 @@ action per slice: read the section for your sources.
 
 ### T14 · Empty, loading and error states catalogue
 
-- **File**: `docs/design/ui-ux/mockups/states.html`
+- **File**: `docs/ui/mockups/states.html`
 - **Sources**: [feedback.md](../../ui/feedback.md) (Loading, Errors, Empty states, Disabled states), [audit §1.6](../../ui/audit.md#16-empty-loading-and-error-states), `web/WebRoot.tsx` (auth spinner), `App.tsx:106` (list error).
 - **Screens**:
 
@@ -445,8 +445,8 @@ action per slice: read the section for your sources.
 - **Steps**:
   1. `git grep -n 'mockups.html'` and `git grep -nE 'img/[A-Za-z0-9_-]+\.png'` over the whole repo, including `docs/adrs/`, `docs/tools/`, READMEs and `tasks.md` files. Record every hit in the report.
   2. Delete the files.
-  3. For every link to a deleted file: point it at the new page that shows that screen (`docs/design/ui-ux/mockups/<page>.html#<screen-id>` with the ids in this tasks file; from `docs/adrs/` the relative path is `../design/ui-ux/mockups/…`), or remove the link and add "(mockup removed in PR 2 of the UI/UX overhaul; see docs/design/ui-ux/mockups/)" when no screen fits. Keep the non-mockup text of each design folder (README.md, tasks.md, report.md…).
-  4. `git grep -n 'mockups.html'` returns only links into `docs/design/ui-ux/mockups/`; a link checker over Markdown (`for f in $(git ls-files '*.md'); do …` resolving every relative link that ends in `.png` or `.html`) finds no missing target.
+  3. For every link to a deleted file: point it at the new page that shows that screen (`docs/ui/mockups/<page>.html#<screen-id>` with the ids in this tasks file; from `docs/adrs/` the relative path is `../ui/mockups/…`), or remove the link and add "(mockup removed in PR 2 of the UI/UX overhaul; see docs/ui/mockups/)" when no screen fits. Keep the non-mockup text of each design folder (README.md, tasks.md, report.md…).
+  4. `git grep -n 'mockups.html'` returns only links into `docs/ui/mockups/`; a link checker over Markdown (`for f in $(git ls-files '*.md'); do …` resolving every relative link that ends in `.png` or `.html`) finds no missing target.
 - **Acceptance**: the six `mockups.html` gone; no dangling relative link to `.html` or `.png` in the repo (except the new pages not yet merged: list them as "pending T1–T14"); wiki screenshots and `desktop/docs` untouched; report lists every edited link old → new.
 
 ---
@@ -455,7 +455,7 @@ action per slice: read the section for your sources.
 
 Runs after T1–T14 and TZ are merged into `docs/ui-mockups`.
 
-- **Files**: `docs/design/ui-ux/mockups/shoot.mjs`, `docs/design/ui-ux/mockups/README.md`, `docs/design/ui-ux/mockups/img/*.png`.
+- **Files**: `docs/ui/mockups/shoot.mjs`, `docs/ui/mockups/README.md`, `docs/ui/mockups/img/*.png`.
 - **shoot.mjs**: committed in the repo; Playwright stays installed outside it, so load it with `createRequire`:
   ```js
   import { createRequire } from "node:module";
@@ -464,5 +464,5 @@ Runs after T1–T14 and TZ are merged into `docs/ui-mockups`.
   ```
   It finds every `mockups/*.html` except `index.html`, reads each page's `section.screen` ids, and writes `img/<page>-<screen>-<theme>-<width>.png` where `<screen>` is the id without the `<page>-` prefix, `<theme>` is `dark`/`light` and `<width>` is `desktop`/`phone`. Desktop: 1440 × 900, scale 1. Phone: 390 × 844, `deviceScaleFactor: 2`, `isMobile`, `hasTouch`. `page.emulateMedia({ reducedMotion: "reduce" })`. Shots: every screen in dark-desktop, dark-phone, light-desktop, light-phone; plus `shell-wide` in `contrast` and `graphite` for both themes at desktop (`shell-wide-<theme>-<scheme>-desktop.png`). Exits non-zero on any console error, printing it.
 - **Size**: PNGs are many; keep phone at scale 2 and run `oxipng`/`pngquant` only if installed (don't install). If the total exceeds 60 MB, drop light-phone shots except for `shell-*` and say so.
-- **README.md**: how to view (open `index.html`; toolbar; `?shot=`), how to re-shoot (`PW_DIR=… node docs/design/ui-ux/mockups/shoot.mjs`), and a gallery: one table per page, a row per screen, columns Dark desktop / Dark phone / Light desktop / Light phone with linked thumbnails (`<img src="img/…" width="240">`), plus the scheme row.
+- **README.md**: how to view (open `index.html`; toolbar; `?shot=`), how to re-shoot (`PW_DIR=… node docs/ui/mockups/shoot.mjs`), and a gallery: one table per page, a row per screen, columns Dark desktop / Dark phone / Light desktop / Light phone with linked thumbnails (`<img src="img/…" width="240">`), plus the scheme row.
 - **Acceptance**: every screen id in every page has its 4 PNGs; README links resolve; the screenshot child looks at every page's dark-desktop and light-phone shots and lists layout defects (clipped text, overlaps, sideways scroll, < 44 px targets) in its report as findings for the page owners.

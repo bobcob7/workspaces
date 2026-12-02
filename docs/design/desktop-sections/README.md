@@ -20,7 +20,7 @@ mockups, not the app; see [Mockups](#mockups).
 
 ## The frame
 
-Mockup: [Agents, now under the section rail](../ui-ux/mockups/agents.html#agents-list)
+Mockup: [Agents, now under the section rail](../../ui/mockups/agents.html#agents-list)
 
 - **Top bar** (unchanged position): the brand and "N waiting for you"
   badge on every section; on the right, the current section's actions.
@@ -90,7 +90,7 @@ conflicts small:
 
 ## Mockups
 
-The mockups were removed in PR 2 of the UI/UX overhaul; the screens now live in [docs/design/ui-ux/mockups/](../ui-ux/mockups/).
+The mockups were removed in PR 2 of the UI/UX overhaul; the screens now live in [docs/ui/mockups/](../../ui/mockups/).
 
 ## Out of scope
 

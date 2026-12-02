@@ -5,7 +5,7 @@ review any of them with an agent in one click, or automatically. Shared
 frame and rules: [README.md](README.md). What a review agent is and how
 the app finds it: [ADR 0032](../../adrs/0032-review-agent-per-pr-head.md).
 
-Mockup: [A pull request waiting for review](../ui-ux/mockups/reviews.html#reviews-pr)
+Mockup: [A pull request waiting for review](../../ui/mockups/reviews.html#reviews-pr)
 
 ## Watching repos
 
@@ -17,7 +17,7 @@ Mockup: [A pull request waiting for review](../ui-ux/mockups/reviews.html#review
 - Only GitHub repos can be watched; others are listed in the dialog as
   "GitHub repos only".
 
-Mockup: [Choosing watched repos](../ui-ux/mockups/reviews.html#reviews-watched)
+Mockup: [Choosing watched repos](../../ui/mockups/reviews.html#reviews-watched)
 
 ## Checking
 
@@ -81,14 +81,14 @@ Body:
 - **Out of date**: a warning strip naming the commits pushed since the
   review, and **Review again**.
 
-Mockup: [A review that's out of date](../ui-ux/mockups/reviews.html#reviews-out-of-date)
+Mockup: [A review that's out of date](../../ui/mockups/reviews.html#reviews-out-of-date)
 
 ## Starting a review
 
 **Review** starts it with no dialog, using the Settings defaults.
 **Edit before starting** opens the dialog first:
 
-Mockup: [Starting a review](../ui-ux/mockups/reviews.html#reviews-start)
+Mockup: [Starting a review](../../ui/mockups/reviews.html#reviews-start)
 
 - Workspace name (ADR 0032's name; editable, but changing it means the
   app won't connect the agent to the pull request; say so under the
@@ -114,7 +114,7 @@ Mockup: [Starting a review](../ui-ux/mockups/reviews.html#reviews-start)
 
 ## Empty states
 
-Mockup: [No watched repos](../ui-ux/mockups/reviews.html#reviews-empty)
+Mockup: [No watched repos](../../ui/mockups/reviews.html#reviews-empty)
 
 - No watched repos: what Reviews does, and **Choose repos to watch**.
 - Watched repos, no open pull requests: "No open pull requests in N
