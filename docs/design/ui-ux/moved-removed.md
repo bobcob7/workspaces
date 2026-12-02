@@ -42,7 +42,8 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Phone agent status label | Hidden on phones | Status word always shown | A86 | T16 | done (T16 Part A) |
 | Paste into the terminal (fallback) | Dialog | Inline panel above the terminal | A21e | T18 | planned |
 | Terminal text | Dialog | Drawer (wide) | A21f | T18 | planned |
-| New agent, New shell | Dialogs | Drawers (draft kept, dirty guard) | A21a, A21b | T19 | planned |
+| New agent, New shell | Dialogs | Drawers (draft kept, dirty guard) | A21a, A21b | T19 | done |
+| "Starting…" on the Start agent button | Text | Button `loading` spinner; label stays "Start agent" | A21b | T19 | done |
 | Watched repos | Top-bar button + dialog | Reviews top bar `⋯` › `Watched repos…` → Drawer | navigation.md (Reviews top bar); A21l | T20 | planned |
 | PR: `Review with options…`, `Dismiss`/`Restore`, `Open agent` | Visible header buttons | Pane header `⋯` | navigation.md › Action priority | T21 | done |
 | Start review (edit before starting) | Dialog | Drawer | A21i | T21 | done |
