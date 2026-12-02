@@ -1,22 +1,14 @@
-import {
-  Alert,
-  Button,
-  Checkbox,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  FormControlLabel,
-  TextField,
-} from "@mui/material";
-import { useRef, useState, type FormEvent, type JSX } from "react";
+import { Alert, Button, Checkbox, FormControlLabel, TextField } from "@mui/material";
+import { useId, useRef, useState, type FormEvent, type JSX } from "react";
 import type { AppError } from "../../api";
+import { Drawer } from "../../ui/Drawer";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { createAgent, createErrorCleared } from "../agents/agentsSlice";
 import { lastChoiceSet } from "../environments/environmentsSlice";
 import { AttachmentBar } from "../artifacts/AttachButton";
 import { insertAtSelection, useAttachments } from "../artifacts/useAttachments";
 import { dialogClosed } from "../ui/uiSlice";
+import { DraftCancel } from "./DraftCancel";
 import { EnvironmentField, useEnvironmentPick } from "./EnvironmentField";
 import { RepoSpecsField } from "./RepoSpecsField";
 import { RunnerModelFields, type RunnerModelValues } from "./RunnerModelFields";
@@ -47,6 +39,7 @@ const errorHint = (error: AppError): string | null => {
 
 export const NewAgentDialog = (): JSX.Element => {
   const dispatch = useAppDispatch();
+  const formId = useId();
   const open = useAppSelector((s) => s.ui.dialog === "agent");
   const creating = useAppSelector((s) => s.agents.creating);
   const error = useAppSelector((s) => s.agents.createError);
@@ -55,6 +48,7 @@ export const NewAgentDialog = (): JSX.Element => {
   const [prompt, setPrompt] = useState("");
   const [runnerFields, setRunnerFields] = useState<RunnerModelValues>(emptyRunner);
   const [offline, setOffline] = useState(false);
+  const [triedSubmit, setTriedSubmit] = useState(false);
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
   const attachments = useAttachments(
     (reference, selection) => setPrompt((current) => insertAtSelection(current, selection, reference)),
@@ -64,8 +58,17 @@ export const NewAgentDialog = (): JSX.Element => {
   const pick = useEnvironmentPick();
   const scope = useScopePick(open, pick.environment);
   const promptMissing = runnerFields.runner === "ws" && prompt.trim() === "";
+  const dirty = name !== "" || prompt !== "" || specs.length > 0;
   usePrefilledSpecs(open, setSpecs);
+  // The drawer stays mounted, so the draft survives an accidental close; only a discard (or a started agent) clears it.
+  const clearDraft = (): void => {
+    setName("");
+    setSpecs([]);
+    setPrompt("");
+    setTriedSubmit(false);
+  };
   const close = (): void => {
+    clearDraft();
     dispatch(dialogClosed());
     dispatch(createErrorCleared());
   };
@@ -77,6 +80,11 @@ export const NewAgentDialog = (): JSX.Element => {
     if (scope.pending) {
       return;
     }
+    if (promptMissing) {
+      setTriedSubmit(true);
+      promptRef.current?.focus();
+      return;
+    }
     const { runner, model, endpoint, permissionMode } = runnerFields;
     const remote = pick.environment === "local" ? {} : { environment: pick.environment };
     const granted = scope.visible ? { envScope: scope.selected } : {};
@@ -85,72 +93,83 @@ export const NewAgentDialog = (): JSX.Element => {
     );
     if (createAgent.fulfilled.match(result)) {
       dispatch(lastChoiceSet(pick.environment));
-      setName("");
-      setSpecs([]);
-      setPrompt("");
+      clearDraft();
     }
   };
   const hint = error === null ? null : errorHint(error);
+  const start = (
+    <Button
+      type="submit"
+      form={formId}
+      variant="contained"
+      loading={creating}
+      disabled={pick.claudeMissing || scope.pending || scope.tooMany || attachments.busy}
+    >
+      Start agent
+    </Button>
+  );
+  const footer = (
+    <>
+      <DraftCancel dirty={dirty} disabled={creating} onLeave={close} />
+      {start}
+    </>
+  );
   return (
-    <Dialog open={open} onClose={creating ? undefined : close} fullWidth maxWidth="sm">
-      <form className={styles.form} onSubmit={(e) => void submit(e)}>
-        <DialogTitle>New agent</DialogTitle>
-        <DialogContent className={styles.content}>
-          <TextField
-            label="Name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Fix login"
-            helperText="Shown in the list, and can be changed later; the workspace id is made from it. Leave empty for a generated id."
-            autoFocus
-          />
-          <EnvironmentField pick={pick} />
-          <ScopeField pick={scope} />
-          {pick.claudeMissing && <Alert severity="warning">claude isn't installed on {pick.environment}.</Alert>}
-          <RepoSpecsField value={specs} onChange={setSpecs} />
-          <TextField
-            label="Task"
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            inputRef={promptRef}
-            onPaste={attachments.onPaste}
-            onDrop={attachments.onDrop}
-            onDragOver={attachments.onDragOver}
-            multiline
-            minRows={4}
-            placeholder={
-              runnerFields.runner === "ws"
-                ? "What should the agent do?"
-                : "What should the agent do? Leave empty to start it waiting for you."
-            }
-            helperText={promptMissing ? "Required for the ws runner" : undefined}
-          />
-          <AttachmentBar text={prompt} onTextChange={setPrompt} attachments={attachments} />
-          <RunnerModelFields {...runnerFields} settings={runnerSettings} onChange={changeRunner} />
-          <FormControlLabel
-            control={<Checkbox checked={offline} onChange={(e) => setOffline(e.target.checked)} />}
-            label="Offline: use the cache as it is, without fetching"
-          />
-          {error !== null && (
-            <Alert severity="error">
-              {error.message}
-              {hint !== null && <div className={styles.hint}>{hint}</div>}
-            </Alert>
-          )}
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={close} disabled={creating}>
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            variant="contained"
-            disabled={creating || promptMissing || pick.claudeMissing || scope.pending || scope.tooMany || attachments.busy}
-          >
-            {creating ? "Starting…" : "Start agent"}
-          </Button>
-        </DialogActions>
+    <Drawer
+      open={open}
+      title="New agent"
+      onClose={close}
+      dirty={dirty}
+      busy={creating}
+      footer={footer}
+      primary={start}
+    >
+      <form id={formId} className={styles.form} onSubmit={(e) => void submit(e)}>
+        <div className={styles.content}>
+        <TextField
+          label="Name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Fix login"
+          helperText="Shown in the list, and can be changed later; the workspace id is made from it. Leave empty for a generated id."
+          autoFocus
+        />
+        <EnvironmentField pick={pick} />
+        <ScopeField pick={scope} />
+        {pick.claudeMissing && <Alert severity="warning">claude isn't installed on {pick.environment}.</Alert>}
+        <RepoSpecsField value={specs} onChange={setSpecs} />
+        <TextField
+          label="Task"
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          inputRef={promptRef}
+          onPaste={attachments.onPaste}
+          onDrop={attachments.onDrop}
+          onDragOver={attachments.onDragOver}
+          multiline
+          minRows={4}
+          error={promptMissing && triedSubmit}
+          placeholder={
+            runnerFields.runner === "ws"
+              ? "What should the agent do?"
+              : "What should the agent do? Leave empty to start it needing input."
+          }
+          helperText={promptMissing && triedSubmit ? "Required for the ws runner" : undefined}
+        />
+        <AttachmentBar text={prompt} onTextChange={setPrompt} attachments={attachments} />
+        <RunnerModelFields {...runnerFields} settings={runnerSettings} onChange={changeRunner} />
+        <FormControlLabel
+          control={<Checkbox checked={offline} onChange={(e) => setOffline(e.target.checked)} />}
+          label="Offline: use the cache as it is, without fetching"
+        />
+        {error !== null && (
+          <Alert severity="error">
+            {error.message}
+            {hint !== null && <div className={styles.hint}>{hint}</div>}
+          </Alert>
+        )}
+        </div>
       </form>
-    </Dialog>
+    </Drawer>
   );
 };

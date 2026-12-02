@@ -155,18 +155,24 @@ describe("NewAgentDialog", () => {
     );
   });
 
-  it("requires a task for the ws runner, and starts once one is typed", async () => {
-    openDialog();
+  it("requires a task for the ws runner: submit focuses it, and starts once one is typed", async () => {
+    const api = fakeApi();
+    openDialog(api);
     await chooseWsRunner();
     const start = screen.getByRole("button", { name: "Start agent" });
-    expect(start).toBeDisabled();
-    await userEvent.type(screen.getByLabelText("Task"), "Fix the bug");
     expect(start).toBeEnabled();
+    await userEvent.click(start);
+    expect(screen.getByLabelText("Task")).toHaveFocus();
+    expect(screen.getByText("Required for the ws runner")).toBeInTheDocument();
+    expect(api.createAgent).not.toHaveBeenCalled();
+    await userEvent.type(screen.getByLabelText("Task"), "Fix the bug");
+    await userEvent.click(start);
+    await waitFor(() => expect(api.createAgent).toHaveBeenCalled());
   });
 
   it("offers to leave the task empty for Claude Code only", async () => {
     openDialog();
-    expect(screen.getByPlaceholderText(/Leave empty to start it waiting for you/)).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/Leave empty to start it needing input/)).toBeInTheDocument();
     await chooseWsRunner();
     expect(screen.queryByPlaceholderText(/Leave empty/)).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText("What should the agent do?")).toBeInTheDocument();
@@ -198,7 +204,44 @@ describe("NewAgentDialog", () => {
     await waitFor(() => expect(screen.getByLabelText("Task")).toHaveValue("@artifact:art-00000009 "));
   });
 
-  it("keeps Start agent in the dialog, with the fields in the scrolling content", () => {
+  it("is a drawer named New agent", () => {
+    openDialog(fakeApi());
+    expect(screen.getByRole("dialog", { name: "New agent" })).toBeInTheDocument();
+  });
+
+  it("ignores Escape while the agent starts", async () => {
+    openDialog(fakeApi({ createAgent: vi.fn(() => new Promise<never>(() => undefined)) }));
+    await userEvent.click(screen.getByRole("button", { name: "Start agent" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Start agent" })).toBeDisabled());
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "New agent" })).toBeInTheDocument();
+  });
+
+  it("keeps the values when the agent doesn't start", async () => {
+    const api = fakeApi({ createAgent: vi.fn(async () => Promise.reject({ code: "x", message: "no" })) });
+    openDialog(api);
+    await userEvent.type(screen.getByLabelText("Name"), "Fix login");
+    await userEvent.type(screen.getByLabelText("Task"), "Fix the bug");
+    await userEvent.click(screen.getByRole("button", { name: "Start agent" }));
+    await screen.findByText("no");
+    expect(screen.getByLabelText("Name")).toHaveValue("Fix login");
+    expect(screen.getByLabelText("Task")).toHaveValue("Fix the bug");
+  });
+
+  it("asks before closing a changed draft, and Keep editing keeps it", async () => {
+    const store = openDialog();
+    await userEvent.type(screen.getByLabelText("Name"), "Fix login");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "Discard changes?" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(screen.getByRole("dialog", { name: "New agent" })).toBeInTheDocument());
+    expect(screen.getByLabelText("Name")).toHaveValue("Fix login");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(store.getState().ui.dialog).toBeNull();
+  });
+
+  it("keeps Start agent in the footer, with the fields in the scrolling content", () => {
     openDialog(fakeApi());
     const dialog = screen.getByRole("dialog");
     const content = dialog.querySelector(".content");
@@ -235,8 +278,10 @@ const deferredConfig = () => {
 };
 
 const startForm = (): HTMLFormElement => {
-  const form = screen.getByRole("button", { name: "Start agent" }).closest("form");
-  if (form === null) {
+  // The Start button sits in the drawer footer, outside the form, and submits it by id.
+  const formId = screen.getByRole("button", { name: "Start agent" }).getAttribute("form");
+  const form = formId === null ? null : document.getElementById(formId);
+  if (!(form instanceof HTMLFormElement)) {
     throw new Error("New agent has no form");
   }
   return form;
