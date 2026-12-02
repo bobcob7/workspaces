@@ -200,6 +200,7 @@
                     <p><span class="muted">you:</span> Add who signs off the rollback.</p>
                     <div><button type="button" class="btn">Resolve</button></div>
                   </div>
+                  <p class="muted">Detached (1)</p>
                   <div class="art-thread" data-thread-item="t3">
                     <button type="button" class="btn">"Install ws first" on r2</button>
                     <p><span class="muted">you:</span> Still needed now that the pod has it?</p>
@@ -314,6 +315,7 @@
           </header>
           <div class="pane-body">
             <pre class="code art-text" aria-label="build.log text"><span class="art-line"><span class="art-ln" aria-hidden="true">1</span>ws machine check: 4 environments, 4 ok</span><span class="art-line"><span class="art-ln" aria-hidden="true">2</span>mini: daemon 0.9.2, agents 5</span><span class="art-line"><span class="art-ln" aria-hidden="true">3</span>studio: offline (last seen 2d)</span><span class="art-line"><span class="art-ln" aria-hidden="true">4</span>build: make check PASS in 41s, 0 warnings, 1 skipped test in the wiki package</span></pre>
+            <p class="muted" style="margin-top: var(--space-3)">No comments yet.</p>
           </div>
         </main>
         <footer class="statusbar" data-kit="statusbar"></footer>
@@ -420,6 +422,21 @@
             <div class="pane-header__title"><span class="icon" data-icon="document"></span><h1>Design review</h1></div>
             <div class="pane-header__actions">
                             <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+            </div>
+            <div class="toast toast--success">
+              <span class="icon" data-icon="success"></span>
+              <div class="toast__body"><span>Comment posted</span></div>
+              <button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button>
+            </div>
+            <div class="toast toast--info">
+              <span class="icon" data-icon="info"></span>
+              <div class="toast__body"><span>The text this comment was on has changed</span></div>
+              <button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button>
+            </div>
+            <div class="toast toast--error">
+              <span class="icon" data-icon="error"></span>
+              <div class="toast__body"><span>Couldn't open the link</span></div>
+              <button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button>
             </div>
             <div class="pane-header__sub"><button type="button" class="btn btn--primary">Comment on the whole artifact</button></div>
           </header>
@@ -582,6 +599,13 @@
           <div class="pane-body"><div class="readable prose"><p>Ship the session fix behind the retry loop guard first.</p></div></div>
         </main>
       </div>
+        <section class="toast-stack" aria-label="Notifications" style="--kit-composer-height: 53px">
+          <div class="toast toast--success">
+            <span class="icon" data-icon="success"></span>
+            <div class="toast__body"><span>Deleted design-review.md</span></div>
+            <button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button>
+          </div>
+        </section>
         <div class="menu" role="menu" aria-label="More actions" style="top: 56px; right: var(--space-4)">
           <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="copy"></span>Copy reference</button>
           <div class="menu__divider" role="separator"></div>
@@ -635,6 +659,7 @@
             <div class="search"><span class="icon" data-icon="search"></span><input class="input" type="search" placeholder="Search…" aria-label="Search artifacts"></div>
           </div>
           <div class="list__body">
+            <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Couldn't reach the daemon on this machine. Check it is running.</span></p>
             <div class="empty">
               <span class="icon" data-icon="artifacts"></span>
               <h2>No artifacts yet</h2>
