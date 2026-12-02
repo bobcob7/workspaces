@@ -68,7 +68,7 @@
               <span class="tag">workspaces@main</span>
             </div>
           </header>
-          <div class="tabs" role="tablist" aria-label="View" style="padding: 0 var(--space-3)">
+          <div class="tabs" role="tablist" aria-label="View" style="padding: 0 var(--space-3); flex-shrink: 0">
             <button type="button" class="tab" role="tab" aria-selected="true"><span class="icon" data-icon="chat"></span>Conversation</button>
             <button type="button" class="tab" role="tab" aria-selected="false"><span class="icon" data-icon="terminal"></span>Terminal</button>
             <button type="button" class="tab" role="tab" aria-selected="false">Shell</button>
@@ -91,6 +91,7 @@
             <div class="readable prose">
               <div class="row-gap"><span class="muted">Artifacts:</span><a class="chip" href="#login-phone">login-phone.png (r1)</a></div>
               <div class="row-gap"><span class="muted">Wiki pages:</span><button type="button" class="chip">@wiki:scopes/login-redirect</button></div>
+              <p class="muted">3 earlier items aren't shown</p>
               <div class="msg msg--user" role="group" aria-label="You">Fix the login redirect loop after the session expires.</div>
               <div class="msg">
                 <p>The loop comes from <span class="code">refreshSession()</span> retrying with the expired cookie. I'll clear it before the redirect and add a test.</p>
@@ -125,7 +126,6 @@
                 <div class="disclosure__body"><pre class="pre">npm run build</pre></div>
               </section>
               <div class="banner banner--warning" role="status"><span class="icon" data-icon="warning"></span><span class="banner__text">Rate limit reached. Retrying in 8 s.</span></div>
-              <p class="muted">3 earlier items aren't shown</p>
               <div class="row-gap" role="status"><span class="spinner spinner--16" aria-hidden="true"></span><span>Editing auth/session.ts</span></div>
               <div class="banner banner--info" role="status"><span class="icon" data-icon="info"></span><span class="banner__text">Waiting for you. A permission prompt or question shows only in the terminal.</span><button type="button" class="btn btn--neutral">Terminal</button></div>
             </div>
@@ -493,7 +493,7 @@ PASS auth/session.test.ts</pre>
           <div class="drawer__body">
             <ul class="stack--tight" aria-label="Links" style="list-style: none; padding: 0">
               <li class="row-gap">
-                <button type="button" class="btn btn--text">http://localhost:3000/login</button>
+                <button type="button" class="btn">http://localhost:3000/login</button>
                 <button type="button" class="btn" aria-label="Copy http://localhost:3000/login">Copy</button>
               </li>
             </ul>
