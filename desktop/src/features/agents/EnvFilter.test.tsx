@@ -31,6 +31,13 @@ describe("EnvFilter", () => {
     expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "false");
   });
 
+  it("marks This machine pressed when local is chosen", () => {
+    render(<EnvFilter environments={environments} value="local" onChange={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "This machine" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: /win-rig/ })).toHaveAttribute("aria-pressed", "false");
+  });
+
   it("reports the chosen environment, This machine, and All as null", async () => {
     const onChange = vi.fn();
     render(<EnvFilter environments={environments} value="local" onChange={onChange} />);
