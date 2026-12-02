@@ -1,3 +1,4 @@
+import { MenuItem, TextField } from "@mui/material";
 import type { ChangeEvent, JSX } from "react";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { liveWorkspaces } from "./liveWorkspaces";
@@ -17,21 +18,18 @@ export const WorkspacePicker = (): JSX.Element => {
   const workspace = useAppSelector((s) => s.wiki.workspace);
   const live = liveWorkspaces(entries);
   const known = workspace === null || live.some((item) => item.id === workspace);
-  const change = (event: ChangeEvent<HTMLSelectElement>): void => {
+  const change = (event: ChangeEvent<HTMLInputElement>): void => {
     dispatch(wikiWorkspaceChosen(event.target.value === none ? null : event.target.value));
   };
   return (
-    <label className={styles.picker}>
-      <span className={styles.label}>Workspace</span>
-      <select className={styles.select} value={workspace ?? none} onChange={change}>
-        <option value={none}>None (no repo scopes)</option>
-        {!known && <option value={workspace ?? none}>{workspace}</option>}
-        {live.map((item) => (
-          <option key={item.id} value={item.id}>
-            {item.name}
-          </option>
-        ))}
-      </select>
-    </label>
+    <TextField select size="small" fullWidth label="Workspace" value={workspace ?? none} onChange={change} className={styles.picker}>
+      <MenuItem value={none}>None (no repo scopes)</MenuItem>
+      {!known && <MenuItem value={workspace ?? none}>{workspace}</MenuItem>}
+      {live.map((item) => (
+        <MenuItem key={item.id} value={item.id}>
+          {item.name}
+        </MenuItem>
+      ))}
+    </TextField>
   );
 };

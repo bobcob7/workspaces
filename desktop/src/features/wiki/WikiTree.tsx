@@ -1,71 +1,29 @@
+import { Button } from "@mui/material";
 import { useMemo, useState, type JSX } from "react";
 import { useAppDispatch, useAppSelector } from "../../store";
+import { EmptyState } from "../../ui/EmptyState";
+import { ListSkeleton } from "../../ui/ListSkeleton";
+import { Tree, type TreeNode } from "../../ui/Tree";
 import { buildTree, type WikiTreeNode } from "./tree";
-import { pageSelected } from "./wikiSlice";
+import { pageSelected, wikiModeChosen } from "./wikiSlice";
 import styles from "./WikiTree.module.css";
 
-const indentPerLevel = 14;
+const folderKeyPrefix = "folder:";
 
-interface TreeItemProps {
-  readonly node: WikiTreeNode;
-  readonly depth: number;
-  readonly selected: string | null;
-  readonly collapsed: ReadonlySet<string>;
-  readonly onToggle: (path: string) => void;
-  readonly onPick: (id: string) => void;
-}
+/** A row's key: the page's id, or the path of a folder that is not a page. */
+const keyOf = (node: WikiTreeNode): string => node.page?.id ?? `${folderKeyPrefix}${node.path}`;
 
-/** A folder or page row, and the rows under it when it is open. */
-const TreeItem = ({ node, depth, selected, collapsed, onToggle, onPick }: TreeItemProps): JSX.Element => {
-  const isOpen = !collapsed.has(node.path);
-  const hasChildren = node.children.length > 0;
-  const page = node.page;
-  const toggle = (): void => onToggle(node.path);
-  return (
-    <li>
-      <div className={styles.row} style={{ paddingLeft: `${8 + depth * indentPerLevel}px` }}>
-        {hasChildren && page !== null && (
-          <button type="button" className={styles.toggle} aria-expanded={isOpen} aria-label={`Toggle ${node.name}`} onClick={toggle}>
-            {isOpen ? "▾" : "▸"}
-          </button>
-        )}
-        {page !== null && (
-          <button
-            type="button"
-            className={styles.page}
-            aria-current={page.id === selected ? "page" : undefined}
-            onClick={() => onPick(page.id)}
-          >
-            {page.title}
-          </button>
-        )}
-        {page === null && hasChildren && (
-          <button type="button" className={styles.folder} aria-expanded={isOpen} onClick={toggle}>
-            {node.name}
-          </button>
-        )}
-        {page === null && !hasChildren && <span className={styles.folder}>{node.name}</span>}
-      </div>
-      {hasChildren && isOpen && (
-        <ul className={styles.list}>
-          {node.children.map((child) => (
-            <TreeItem
-              key={child.path}
-              node={child}
-              depth={depth + 1}
-              selected={selected}
-              collapsed={collapsed}
-              onToggle={onToggle}
-              onPick={onPick}
-            />
-          ))}
-        </ul>
-      )}
-    </li>
-  );
-};
+const toTreeNodes = (nodes: readonly WikiTreeNode[]): readonly TreeNode<WikiTreeNode>[] =>
+  nodes.map((node) => ({ key: keyOf(node), item: node, children: toTreeNodes(node.children) }));
 
-/** The scope's pages as a collapsible tree built from their paths. Picking a page shows it in the detail pane. */
+/** The keys of every node with children: the rows that can open and close. */
+const parentKeys = (nodes: readonly WikiTreeNode[]): readonly string[] =>
+  nodes.flatMap((node) => (node.children.length > 0 ? [keyOf(node), ...parentKeys(node.children)] : []));
+
+/**
+ * The scope's pages as a tree built from their paths. Folders start open; a page opens in the detail pane when picked.
+ * Folder rows only open and close (the chevron, ← and →), so moving focus over a folder changes nothing.
+ */
 export const WikiTree = (): JSX.Element => {
   const dispatch = useAppDispatch();
   const scope = useAppSelector((s) => s.wiki.scope);
@@ -73,38 +31,49 @@ export const WikiTree = (): JSX.Element => {
   const selected = useAppSelector((s) => s.wiki.selected);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const tree = useMemo(() => buildTree(pages ?? []), [pages]);
-  const toggle = (path: string): void => {
+  const nodes = useMemo(() => toTreeNodes(tree), [tree]);
+  const expandedKeys = useMemo(() => new Set(parentKeys(tree).filter((key) => !collapsed.has(key))), [tree, collapsed]);
+  const onToggle = (key: string, expanded: boolean): void => {
     setCollapsed((current) => {
       const next = new Set(current);
-      if (next.has(path)) {
-        next.delete(path);
+      if (expanded) {
+        next.delete(key);
       } else {
-        next.add(path);
+        next.add(key);
       }
       return next;
     });
   };
   if (pages === undefined) {
-    return <p className={styles.status}>Loading pages...</p>;
+    return <ListSkeleton label="Loading pages" />;
   }
   if (pages.length === 0) {
-    return <p className={styles.status}>No pages in this scope yet.</p>;
+    return (
+      <EmptyState
+        title="No pages in this scope yet"
+        action={
+          <Button variant="contained" size="small" onClick={() => dispatch(wikiModeChosen("new"))}>
+            New page…
+          </Button>
+        }
+      >
+        Start the first page in this scope.
+      </EmptyState>
+    );
   }
   return (
-    <nav aria-label="Pages">
-      <ul className={styles.list}>
-        {tree.map((node) => (
-          <TreeItem
-            key={node.path}
-            node={node}
-            depth={0}
-            selected={selected}
-            collapsed={collapsed}
-            onToggle={toggle}
-            onPick={(id) => dispatch(pageSelected(id))}
-          />
-        ))}
-      </ul>
-    </nav>
+    <Tree
+      label="Pages"
+      nodes={nodes}
+      expandedKeys={expandedKeys}
+      onToggle={onToggle}
+      selectedKey={selected}
+      onSelect={(key) => {
+        if (!key.startsWith(folderKeyPrefix)) {
+          dispatch(pageSelected(key));
+        }
+      }}
+      renderItem={(node) => <span className={node.page === null ? styles.folder : styles.page}>{node.page?.title ?? node.name}</span>}
+    />
   );
 };

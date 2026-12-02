@@ -28,15 +28,16 @@ const storeWith = (pages: readonly WikiPageSummary[]): AppStore => {
   return store;
 };
 
-const rowNames = (): string[] => screen.getAllByRole("button").map((button) => button.textContent);
+/** The tree's rows by their names, in the order they are on screen. */
+const rowNames = (): string[] => screen.getAllByRole("treeitem").map((row) => row.textContent ?? "");
 
 describe("WikiTree", () => {
-  it("shows the pages of a folder under it", () => {
+  it("shows the pages of a folder under it, and the folder is open", () => {
     renderWithStore(<WikiTree />, storeWith([page("wp-1", "runbooks/deploy", "Deploy runbook"), page("wp-2", "runbooks/rollback", "Rollback")]));
-    const folder = screen.getByRole("button", { name: "runbooks" });
+    const folder = screen.getByRole("treeitem", { name: "runbooks" });
     expect(folder).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("button", { name: "Deploy runbook" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Rollback" })).toBeInTheDocument();
+    expect(screen.getByRole("treeitem", { name: "Deploy runbook" })).toBeInTheDocument();
+    expect(screen.getByRole("treeitem", { name: "Rollback" })).toBeInTheDocument();
   });
 
   it("sorts sibling rows by name", () => {
@@ -44,45 +45,75 @@ describe("WikiTree", () => {
     expect(rowNames()).toEqual(["Alpha", "Mid", "Zeta"]);
   });
 
-  it("hides a folder's pages when its toggle is pressed", () => {
+  it("hides a folder's pages when ← is pressed on the folder, and shows them again on →", () => {
     renderWithStore(<WikiTree />, storeWith([page("wp-1", "runbooks/deploy", "Deploy runbook")]));
-    fireEvent.click(screen.getByRole("button", { name: "runbooks" }));
-    expect(screen.getByRole("button", { name: "runbooks" })).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("button", { name: "Deploy runbook" })).toBeNull();
+    const folder = screen.getByRole("treeitem", { name: "runbooks" });
+    fireEvent.keyDown(folder, { key: "ArrowLeft" });
+    expect(screen.getByRole("treeitem", { name: "runbooks" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("treeitem", { name: "Deploy runbook" })).toBeNull();
+    fireEvent.keyDown(screen.getByRole("treeitem", { name: "runbooks" }), { key: "ArrowRight" });
+    expect(screen.getByRole("treeitem", { name: "runbooks" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("treeitem", { name: "Deploy runbook" })).toBeInTheDocument();
+  });
+
+  it("does not select or open a folder that is not a page", () => {
+    const store = storeWith([page("wp-1", "runbooks/deploy", "Deploy runbook")]);
+    renderWithStore(<WikiTree />, store);
+    fireEvent.click(screen.getByRole("treeitem", { name: "runbooks" }));
+    expect(store.getState().wiki.selected).toBeNull();
+    expect(screen.getByRole("treeitem", { name: "runbooks" })).toHaveAttribute("aria-expanded", "true");
   });
 
   it("keeps a page that is also a folder selectable and collapsible", () => {
-    renderWithStore(<WikiTree />, storeWith([page("wp-1", "runbooks", "Runbooks"), page("wp-2", "runbooks/deploy", "Deploy runbook")]));
-    const row = screen.getByRole("button", { name: "Runbooks" }).parentElement;
-    expect(row).not.toBeNull();
-    fireEvent.click(within(row ?? document.body).getByRole("button", { name: "Toggle runbooks" }));
-    expect(screen.queryByRole("button", { name: "Deploy runbook" })).toBeNull();
+    const store = storeWith([page("wp-1", "runbooks", "Runbooks"), page("wp-2", "runbooks/deploy", "Deploy runbook")]);
+    renderWithStore(<WikiTree />, store);
+    const row = screen.getByRole("treeitem", { name: "Runbooks" });
+    fireEvent.click(row);
+    expect(store.getState().wiki.selected).toBe("wp-1");
+    fireEvent.keyDown(row, { key: "ArrowLeft" });
+    expect(screen.queryByRole("treeitem", { name: "Deploy runbook" })).toBeNull();
+  });
+
+  it("moves between rows with the arrow keys", () => {
+    renderWithStore(<WikiTree />, storeWith([page("wp-1", "alpha", "Alpha"), page("wp-2", "beta", "Beta")]));
+    const alpha = screen.getByRole("treeitem", { name: "Alpha" });
+    alpha.focus();
+    fireEvent.keyDown(alpha, { key: "ArrowDown" });
+    expect(screen.getByRole("treeitem", { name: "Beta" })).toHaveFocus();
   });
 
   it("shows a picked page in the detail pane", () => {
     const store = storeWith([page("wp-1", "runbooks/deploy", "Deploy runbook")]);
     renderWithStore(<WikiTree />, store);
-    fireEvent.click(screen.getByRole("button", { name: "Deploy runbook" }));
+    fireEvent.click(screen.getByRole("treeitem", { name: "Deploy runbook" }));
     expect(store.getState().wiki.selected).toBe("wp-1");
     expect(store.getState().ui.narrowPane).toBe("detail");
   });
 
-  it("marks the page being shown as the current page", () => {
+  it("marks the page being shown as the selected row", () => {
     const store = storeWith([page("wp-1", "runbooks/deploy", "Deploy runbook")]);
     renderWithStore(<WikiTree />, store);
-    fireEvent.click(screen.getByRole("button", { name: "Deploy runbook" }));
-    expect(screen.getByRole("button", { name: "Deploy runbook" })).toHaveAttribute("aria-current", "page");
+    fireEvent.click(screen.getByRole("treeitem", { name: "Deploy runbook" }));
+    expect(screen.getByRole("treeitem", { name: "Deploy runbook" })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("says the pages are loading before they arrive", () => {
+  it("shows a skeleton while the pages load", () => {
     const store = testStore();
     store.dispatch(wikiScopeChosen(local));
     renderWithStore(<WikiTree />, store);
-    expect(screen.getByText("Loading pages...")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Loading pages" })).toBeInTheDocument();
   });
 
-  it("says a scope has no pages yet", () => {
-    renderWithStore(<WikiTree />, storeWith([]));
-    expect(screen.getByText("No pages in this scope yet.")).toBeInTheDocument();
+  it("says a scope has no pages yet, and offers New page…", () => {
+    const store = storeWith([]);
+    renderWithStore(<WikiTree />, store);
+    expect(screen.getByText("No pages in this scope yet")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "New page…" }));
+    expect(store.getState().wiki.mode).toBe("new");
+  });
+
+  it("names the tree by its label", () => {
+    renderWithStore(<WikiTree />, storeWith([page("wp-1", "alpha", "Alpha")]));
+    expect(within(screen.getByRole("tree", { name: "Pages" })).getByRole("treeitem", { name: "Alpha" })).toBeInTheDocument();
   });
 });
