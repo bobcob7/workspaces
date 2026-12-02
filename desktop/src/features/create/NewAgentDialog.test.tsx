@@ -210,11 +210,13 @@ describe("NewAgentDialog", () => {
   });
 
   it("ignores Escape while the agent starts", async () => {
-    openDialog(fakeApi({ createAgent: vi.fn(() => new Promise<never>(() => undefined)) }));
+    const store = openDialog(fakeApi({ createAgent: vi.fn(() => new Promise<never>(() => undefined)) }));
     await userEvent.click(screen.getByRole("button", { name: "Start agent" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Start agent" })).toBeDisabled());
+    // The disabled button drops focus; put it back inside the drawer so Escape reaches it.
+    await userEvent.click(screen.getByLabelText("Name"));
     await userEvent.keyboard("{Escape}");
-    expect(screen.getByRole("dialog", { name: "New agent" })).toBeInTheDocument();
+    expect(store.getState().ui.dialog).toBe("agent");
   });
 
   it("keeps the values when the agent doesn't start", async () => {
