@@ -83,17 +83,17 @@ export const ReviewsList = (): JSX.Element => {
       <ListRow
         leading={<PrDot pr={pr} withLabel />}
         primary={`#${pr.number} ${pr.title}`}
-        secondary={summary(pr, reportOf(pr))}
-        meta={age(pr.updatedAt)}
-        trailing={
-          <>
+        secondary={
+          <span className={styles.rowDetail}>
             {reasons.map((reason) => (
               <Tag key={reason} tone={toneOf(reason)}>
                 {mergeLabels[reason]}
               </Tag>
             ))}
             {checks === null ? null : <span className={styles.checks}>{checks}</span>}
-          </>
+            <span>{summary(pr, reportOf(pr))}</span>
+            <span>{age(pr.updatedAt)}</span>
+          </span>
         }
       />
     );

@@ -39,6 +39,14 @@
   margin: var(--space-1-5) 0;
 }
 
+/* A row has two lines: the title never gives way to the tags; the second line (tags, checks, summary) is cut instead (T38, F10). */
+.rowDetail {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+
 .checks {
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
