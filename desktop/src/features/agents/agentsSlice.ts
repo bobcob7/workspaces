@@ -220,7 +220,10 @@ export const restoreAgents = createAppThunk<readonly string[], void>(
   async (_arg, { extra, dispatch, rejectWithValue }) => {
     try {
       const restored = await extra.api.restoreAgents();
-      const message = restored.length === 0 ? "No stopped agents to restore" : `Restored ${restored.join(", ")}`;
+      const message =
+        restored.length === 0
+          ? "No stopped agents to restore on this machine"
+          : `Restored ${restored.join(", ")} on this machine`;
       dispatch(noticeShown({ severity: "info", message }));
       return restored;
     } catch (err: unknown) {
