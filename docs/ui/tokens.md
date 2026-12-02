@@ -9,14 +9,19 @@ How themes work is in [colour and theming](color-and-theming.md).
 
 | Copy | Path | Role |
 |---|---|---|
-| Canonical | `docs/ui/tokens.css` | Edited first. The mockups (PR 2) link it |
+| Canonical | `docs/ui/tokens.css` | Exists. Edited first. The mockups (PR 2) link it |
 | App copy | `desktop/src/styles/tokens.css` | Created by PR 3 as a byte-identical copy, imported first in `main.tsx` |
-| Test | `desktop/src/styles/tokens.test.ts` | PR 3. Reads both files and fails unless they are byte-identical |
+| Test | `desktop/src/styles/tokens.test.ts` | PR 3 adds it (Vitest). It (a) fails unless the two files are byte-identical and (b) runs the contrast check |
+
+Until PR 3, no app copy exists and nothing enforces the match.
+
+CI (`.github/workflows/ci.yml`) runs no desktop or Node tests today, and PR 3 does not add them to it. `npm test` in `desktop/` will guard both checks above, so contributors and the PR [checklist](checklist.md) must run it. Until PR 3, run the contrast commands below by hand.
 
 To change a token: edit `docs/ui/tokens.css`, run
 `node docs/ui/contrast.mjs` (exit code 0 means every pair passes), copy the
-file to `desktop/src/styles/tokens.css`, and regenerate
-[contrast.md](contrast.md) with `node docs/ui/contrast.mjs --markdown`.
+file to `desktop/src/styles/tokens.css` (from PR 3), and regenerate
+[contrast.md](contrast.md) with `node docs/ui/contrast.mjs --markdown`; the
+regenerated table must match the committed one.
 
 ## Rules
 
@@ -252,4 +257,10 @@ What moves and when: [motion](motion.md).
 node docs/ui/contrast.mjs                # exit 1 and a FAIL line per pair below its minimum
 node docs/ui/contrast.mjs --all          # every pair with its ratio
 node docs/ui/contrast.mjs --markdown     # the table in contrast.md
+node docs/ui/contrast.mjs --self-test    # runs the script on inline fixtures; exit 1 if it fails to fail
 ```
+
+The script exits 1, with an `ERROR` line, when an expected theme × scheme block
+is missing, a token a pair needs does not resolve, a hex colour token is in no
+pair, or a selector it does not understand appears. Text pairs need 4.5:1, and
+7:1 in the `contrast` scheme. A new token needs a pair in `contrast.mjs`.
