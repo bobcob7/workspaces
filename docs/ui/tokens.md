@@ -15,13 +15,13 @@ How themes work is in [colour and theming](color-and-theming.md).
 
 Until PR 3, no app copy exists and nothing enforces the match.
 
-CI (`.github/workflows/ci.yml`) runs no desktop or Node tests today, and PR 3 does not add them to it. `npm test` in `desktop/` will guard both checks above, so contributors and the PR [checklist](checklist.md) must run it. Until PR 3, run the contrast commands below by hand.
+The `ui-docs` job in `.github/workflows/ci.yml` runs `node docs/ui/contrast.mjs --self-test` and `--check` on every PR: a token below its minimum, a broken script, or a stale [contrast.md](contrast.md) fails CI. The byte-identical copy is enforced by the Vitest test, which #162 runs in its own desktop CI job; until #162 lands there is no copy to drift. The two token files stay separate on purpose ([ADR 0089](../adrs/0089-ui-design-system.md)).
 
 To change a token: edit `docs/ui/tokens.css`, run
 `node docs/ui/contrast.mjs` (exit code 0 means every pair passes), copy the
 file to `desktop/src/styles/tokens.css` (from PR 3), and regenerate
-[contrast.md](contrast.md) with `node docs/ui/contrast.mjs --markdown`; the
-regenerated table must match the committed one.
+the table in [contrast.md](contrast.md) with `node docs/ui/contrast.mjs --markdown`;
+`--check` (and CI) fails until the committed table matches.
 
 ## Rules
 
@@ -257,6 +257,7 @@ What moves and when: [motion](motion.md).
 node docs/ui/contrast.mjs                # exit 1 and a FAIL line per pair below its minimum
 node docs/ui/contrast.mjs --all          # every pair with its ratio
 node docs/ui/contrast.mjs --markdown     # the table in contrast.md
+node docs/ui/contrast.mjs --check        # exit 1 unless contrast.md's table matches the tokens
 node docs/ui/contrast.mjs --self-test    # runs the script on inline fixtures; exit 1 if it fails to fail
 ```
 

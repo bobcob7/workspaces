@@ -41,6 +41,17 @@ jobs:
           check-latest: true
       - run: make lint
 
+  # ADR 0089: the token contrast gate. contrast.mjs has no dependencies, so
+  # there is no npm install; --check fails when docs/ui/contrast.md is stale.
+  ui-docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node docs/ui/contrast.mjs --self-test && node docs/ui/contrast.mjs --check
+
   # ADR 0067: the runner's scenarios against the fakes, on loopback only.
   e2e-runner:
     runs-on: ubuntu-latest

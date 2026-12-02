@@ -13,8 +13,8 @@ each item or say why it doesn't apply.
 **Look**
 - [ ] Only tokens: no hex, rgb, px font size, z-index or duration literals in the diff (`grep -nE '#[0-9a-fA-F]{3,6}\b|z-index: *[0-9]|[0-9]+ms' <changed css>`)
 - [ ] Light and dark themes, and the High contrast scheme, checked
-- [ ] Contrast, if tokens changed: `node docs/ui/contrast.mjs` and `node docs/ui/contrast.mjs --self-test` exit 0, and `docs/ui/contrast.md` matches `node docs/ui/contrast.mjs --markdown`
-- [ ] Tests: `npm test` in `desktop/` passes (CI does not run it; from PR 3 it also checks the token copy and contrast)
+- [ ] Contrast, if tokens changed: `node docs/ui/contrast.mjs` and `node docs/ui/contrast.mjs --self-test` and `node docs/ui/contrast.mjs --check` exit 0 (CI job `ui-docs` runs both); regenerate `docs/ui/contrast.md` with `--markdown` if `--check` fails
+- [ ] Tests: `npm test` in `desktop/` passes (from PR 3 it also checks the token copy and contrast)
 - [ ] Components from `desktop/src/ui/` used; no new hand-rolled button, chip, tab, menu or disclosure
 - [ ] Words follow docs/ui/terminology.md (sentence case, verb-first buttons, `…` for forms)
 
@@ -31,7 +31,7 @@ each item or say why it doesn't apply.
 - [ ] Empty, loading (first load and refresh) and error states exist for every new region
 - [ ] Disabled controls show their reason in visible text
 
-**Mockups (docs/ui/mockups.md)**
+**Mockups (docs/ui/mockups.md; the folder arrives with #161, so apply these once it has merged)**
 - [ ] The matching mockup screen in `docs/ui/mockups/` is updated in this PR, or the change has no visible UI
 - [ ] Its screenshots are regenerated (`shoot.mjs`) and committed, and `node docs/ui/mockups/shoot.mjs --check` exits 0
 - [ ] A new screen has a new `<section class="screen" id=…>` and an entry in `docs/ui/mockups/index.html`; a removed screen loses both

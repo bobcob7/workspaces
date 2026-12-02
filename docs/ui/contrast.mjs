@@ -2,6 +2,7 @@
 // Computes WCAG 2.x contrast ratios for every token pair the guidelines rely on,
 // for each theme x scheme in tokens.css. No dependencies.
 // Usage: node docs/ui/contrast.mjs [path/to/tokens.css] [--all] [--markdown]
+//        node docs/ui/contrast.mjs --check      (contrast.md still matches the tokens)
 //        node docs/ui/contrast.mjs --self-test
 // Exits 1 when a pair is below its minimum, an expected theme x scheme block is
 // missing, a token a pair needs does not resolve, a colour token is covered by
@@ -120,7 +121,7 @@ const lum = (v) => {
   const [r, g, b] = channels(v).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
-const ratio = (a, b) => {
+export const ratio = (a, b) => {
   const [l1, l2] = [lum(a), lum(b)].sort((x, y) => y - x);
   return (l1 + 0.05) / (l2 + 0.05);
 };
@@ -161,8 +162,27 @@ export function analyze(source) {
   return { rows, errors, failures: rows.filter((r) => !r.ok) };
 }
 
+// ---- Markdown -----------------------------------------------------------
+// The table in contrast.md, one string, no trailing newline.
+function markdownTable(rows) {
+  const out = [];
+  const combos = [...new Set(rows.map((x) => `${x.theme}/${x.scheme}`))];
+  out.push(`| Foreground | Background | Use | Min | ${combos.join(" | ")} |`);
+  out.push(`|---|---|---|---:|${combos.map(() => "---:").join("|")}|`);
+  for (const p of pairs) {
+    const cells = combos.map((c) => rows.find((x) => `${x.theme}/${x.scheme}` === c && x.fg === p[0] && x.bg === p[1] && x.kind === p[3]));
+    const fmt = (x) => (x.ok ? x.r.toFixed(2) : `**${x.r.toFixed(2)} FAIL**`);
+    const min = p[3] === "text" ? `${p[2]} (${TEXT_MIN_CONTRAST} in contrast)` : p[2] || "—";
+    out.push(`| \`${p[0]}\` | \`${p[1]}\` | ${p[3]} | ${min} | ${cells.map(fmt).join(" | ")} |`);
+  }
+  return out.join("\n");
+}
+
+// The table lines of a markdown document: every line that starts with "|".
+const tableLines = (md) => md.split("\n").filter((l) => l.startsWith("|")).join("\n");
+
 // ---- Self-test ----------------------------------------------------------
-function fixture({ drop = [], extra = "", rename = [] } = {}) {
+function fixture({ drop = [], extra = "", rename = [], light = "" } = {}) {
   const asFg = new Set(pairs.map((p) => p[0]));
   const asBg = new Set(pairs.map((p) => p[1]));
   const all = new Set([...asFg, ...asBg]);
@@ -172,7 +192,7 @@ function fixture({ drop = [], extra = "", rename = [] } = {}) {
   const scheme = (t, s) => `[data-theme="${t}"][data-scheme="${s}"] {\n  color-scheme: ${t};\n}`;
   let css = [
     `${DARK_BASE} {\n${decls}\n}`,
-    `${themeSel("light")} {\n  color-scheme: light;\n}`,
+    `${themeSel("light")} {\n  color-scheme: light;${light}\n}`,
     ...THEMES.flatMap((t) => ["contrast", "graphite"].map((s) => scheme(t, s))),
     "@media (max-width: 720px) {\n  :root {\n    --row-height: 48px;\n  }\n}",
     extra,
@@ -202,13 +222,38 @@ function selfTest() {
       (r) => r.failures.some((f) => f.theme === "dark" && f.scheme === "graphite" && f.fg === "--color-text-muted" && f.min === 4.5)],
     ["contrast scheme text at ~4.7:1 fails the 7 minimum", fixture({ extra: '[data-theme="dark"][data-scheme="contrast"] {\n  --color-text: #777777;\n}' }),
       (r) => r.failures.length > 0 && r.failures.every((f) => f.scheme === "contrast" && f.min === 7)],
+    // Non-text 3:1: #595959 on black is 2.998, #5a5a5a is 3.045.
+    ["non-text pair at 2.998:1 fails the 3 minimum", fixture({ extra: ":root {\n  --color-border-strong: #595959;\n}" }),
+      (r) => r.failures.length > 0 && r.failures.every((f) => f.fg === "--color-border-strong" && f.kind === "non-text" && f.min === 3)],
+    ["non-text pair at 3.045:1 passes", fixture({ extra: ":root {\n  --color-border-strong: #5a5a5a;\n}" }),
+      (r) => r.errors.length === 0 && r.failures.length === 0],
+    // Text 4.5: #747474 on black is 4.493, #757575 is 4.558.
+    ["text pair at 4.493:1 fails the 4.5 minimum", fixture({ extra: ":root {\n  --color-text-muted: #747474;\n}" }),
+      (r) => r.failures.some((f) => f.fg === "--color-text-muted" && f.scheme === "default" && f.min === 4.5)],
+    ["text pair at 4.558:1 passes the 4.5 minimum", fixture({ extra: ":root {\n  --color-text-muted: #757575;\n}" }),
+      (r) => !r.failures.some((f) => f.scheme === "default" && f.fg === "--color-text-muted")],
+    // Cascade: the light block overrides the base, a scheme block overrides the light block.
+    ["a colour set in the light block is checked in light only", fixture({ light: "\n  --color-text-muted: #333333;" }),
+      (r) => r.failures.some((f) => f.theme === "light" && f.scheme === "default" && f.fg === "--color-text-muted") && !r.failures.some((f) => f.theme === "dark")],
+    ["a scheme block overrides the light block", fixture({ light: "\n  --color-text-muted: #333333;", extra: '[data-theme="light"][data-scheme="graphite"] {\n  --color-text-muted: #ffffff;\n}' }),
+      (r) => r.failures.some((f) => f.theme === "light" && f.scheme === "default") && !r.failures.some((f) => f.theme === "light" && f.scheme === "graphite")],
+    ["disabled text is exempt, however low", fixture({ extra: ":root {\n  --color-text-disabled: #000000;\n}" }),
+      (r) => r.failures.length === 0 && r.rows.some((x) => x.fg === "--color-text-disabled" && x.min === 0 && x.r === 1 && x.ok)],
+    ["unbalanced '{' is an error", fixture({ extra: ":root {\n  --a: 1;" }),
+      (r) => r.errors.some((e) => e.includes("unbalanced '{'"))],
+    ["unbalanced '}' is an error", fixture({ extra: "}" }),
+      (r) => r.errors.some((e) => e.includes("unbalanced '}'"))],
+    ["ratio matches the WCAG reference values", "",
+      () => ratio("#ffffff", "#000000") === 21 && ratio("#ffffff", "#ffffff") === 1 && ratio("#767676", "#ffffff").toFixed(2) === "4.54" && ratio("#777777", "#ffffff").toFixed(2) === "4.48"],
+    ["--check text: a changed table is detected, prose is ignored", "",
+      () => tableLines("intro\n| a |\n| b |\ntail") === "| a |\n| b |" && tableLines("x\n| a |\n| c |") !== tableLines("| a |\n| b |")],
   ];
   let bad = 0;
   for (const [name, css, expect] of cases) {
-    const r = analyze(css);
+    const r = css === "" ? null : analyze(css); // "" marks a case that tests a helper, not a stylesheet
     const ok = expect(r);
     if (!ok) bad++;
-    console.log(`${ok ? "ok  " : "FAIL"} ${name} (${r.errors.length} errors, ${r.failures.length} below minimum)`);
+    console.log(`${ok ? "ok  " : "FAIL"} ${name}${r ? ` (${r.errors.length} errors, ${r.failures.length} below minimum)` : ""}`);
   }
   console.log(`${cases.length} cases, ${bad} unexpected`);
   return bad === 0;
@@ -219,6 +264,7 @@ const args = process.argv.slice(2);
 if (args.includes("--self-test")) process.exit(selfTest() ? 0 : 1);
 
 const markdown = args.includes("--markdown");
+const check = args.includes("--check");
 const file = args.find((a) => !a.startsWith("--")) ?? join(dirname(fileURLToPath(import.meta.url)), "tokens.css");
 const { rows, errors, failures } = analyze(readFileSync(file, "utf8"));
 
@@ -227,16 +273,24 @@ if (errors.length) {
   console.error(`${errors.length} error(s) in ${file}; nothing was checked reliably`);
   process.exit(1);
 }
-if (markdown) {
-  const combos = [...new Set(rows.map((x) => `${x.theme}/${x.scheme}`))];
-  console.log(`| Foreground | Background | Use | Min | ${combos.join(" | ")} |`);
-  console.log(`|---|---|---|---:|${combos.map(() => "---:").join("|")}|`);
-  for (const p of pairs) {
-    const cells = combos.map((c) => rows.find((x) => `${x.theme}/${x.scheme}` === c && x.fg === p[0] && x.bg === p[1] && x.kind === p[3]));
-    const fmt = (x) => (x.ok ? x.r.toFixed(2) : `**${x.r.toFixed(2)} FAIL**`);
-    const min = p[3] === "text" ? `${p[2]} (${TEXT_MIN_CONTRAST} in contrast)` : p[2] || "—";
-    console.log(`| \`${p[0]}\` | \`${p[1]}\` | ${p[3]} | ${min} | ${cells.map(fmt).join(" | ")} |`);
+if (check) {
+  const docFile = join(dirname(fileURLToPath(import.meta.url)), "contrast.md");
+  const committed = tableLines(readFileSync(docFile, "utf8"));
+  const fresh = tableLines(markdownTable(rows));
+  if (committed !== fresh) {
+    const a = committed.split("\n");
+    const b = fresh.split("\n");
+    const i = Array.from({ length: Math.max(a.length, b.length) }, (_, k) => k).find((k) => a[k] !== b[k]);
+    console.error(`${docFile} is out of date with ${file} (first difference on table line ${i + 1}).`);
+    console.error(`committed: ${a[i] ?? "(missing)"}\nexpected:  ${b[i] ?? "(missing)"}`);
+    console.error("Regenerate it: node docs/ui/contrast.mjs --markdown, and paste the table into contrast.md.");
+    process.exit(1);
   }
+  console.log(`contrast.md matches ${rows.length} pairs`);
+  process.exit(failures.length > 0 ? 1 : 0);
+}
+if (markdown) {
+  console.log(markdownTable(rows));
 } else {
   for (const x of rows) if (!x.ok || args.includes("--all")) console.log(`${x.ok ? "ok  " : "FAIL"} ${x.theme}/${x.scheme} ${x.fg} ${x.fgv} on ${x.bg} ${x.bgv}: ${x.r.toFixed(2)} (min ${x.min}, ${x.kind})`);
   console.log(`${rows.length} pairs, ${failures.length} below minimum`);
