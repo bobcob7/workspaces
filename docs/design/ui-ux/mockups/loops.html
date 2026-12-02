@@ -67,7 +67,7 @@
               <span class="row__main"><span class="row__title">PR triage</span><span class="row__meta">every 2h · <span class="muted">Paused</span></span></span>
               <span class="row__trail"><span class="tag tag--warning">Needs attention</span></span>
             </div>
-            <div class="list__group"><span class="group-label"><span class="dot" data-status="online"></span>mini</span><span class="count count--neutral">1</span></div>
+            <div class="list__group"><span class="group-label"><span class="dot" data-status="online"></span>mini</span><span class="tag tag--warning">stale</span><span class="count count--neutral">1</span></div>
             <div class="row">
               <span class="dot" data-status="online"></span>
               <span class="row__main"><span class="row__title">Flaky test sweep</span><span class="row__meta">every 12h · next in 3h</span></span>
@@ -708,6 +708,18 @@
                 </div>
               </div>
             </section>
+            <section class="card" aria-labelledby="loops-empty-repos">
+              <header class="card__header"><h2 id="loops-empty-repos">Repos</h2></header>
+              <div class="card__body"><p class="muted">No repos: each run gets an empty workspace</p></div>
+            </section>
+            <section class="card" aria-labelledby="loops-empty-gate">
+              <header class="card__header"><h2 id="loops-empty-gate">Gate script</h2></header>
+              <div class="card__body"><p class="muted">No gate script: every due run starts.</p></div>
+            </section>
+            <section class="card" aria-labelledby="loops-empty-vars">
+              <header class="card__header"><h2 id="loops-empty-vars">Variables</h2></header>
+              <div class="card__body"><p class="muted">No variables</p></div>
+            </section>
             <section class="card" aria-labelledby="loops-empty-memory">
               <header class="card__header"><h2 id="loops-empty-memory">Memory</h2></header>
               <div class="card__body">
@@ -788,6 +800,23 @@
                   <h2>Couldn't load the memory</h2>
                   <p>mini didn't answer. Check that it is online, then try again.</p>
                   <div class="row-gap"><button type="button" class="btn"><span class="icon" data-icon="refresh"></span>Retry</button></div>
+                </div>
+              </div>
+            </section>
+            <section class="card" aria-labelledby="loops-states-other">
+              <header class="card__header"><h2 id="loops-states-other">Other states from the source</h2></header>
+              <div class="card__body stack">
+                <p class="alert alert--warning" role="status"><span class="icon" data-icon="warning"></span><span>mini runs an older ws: its loops can't run from here</span></p>
+                <section class="card" aria-labelledby="loops-states-offline">
+                  <header class="card__header"><h2 id="loops-states-offline">History and memory</h2></header>
+                  <div class="card__body"><p class="muted">studio hasn't been seen since 13:40, so its loops can't run from here.</p></div>
+                </section>
+                <div class="stack stack--tight">
+                  <p class="meta" role="status">Loading…</p>
+                  <p class="meta">No report was recorded.</p>
+                  <h3 class="field__label">Question</h3>
+                  <p class="meta">Runs: Hidden unless blocked</p>
+                  <p class="field__help">Runner: ws runner is unavailable. Add a model in Settings › Models</p>
                 </div>
               </div>
             </section>
