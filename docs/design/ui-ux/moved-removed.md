@@ -118,7 +118,8 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Move wiki page | Dialog | Inline panel under the page header | A22a | T30 | done |
 | Delete wiki page | Dialog | ConfirmDialog with a busy state | A21z | T30 | done |
 | Wiki project | Dialog | Inline editor on the project chip | A22c | T30 | done |
-| Discard unsaved wiki edits | `window.confirm` | ConfirmDialog "Discard changes?" (also on section and mode change) | A22d, A26 | T30 | planned |
+| Discard unsaved wiki edits | `window.confirm` | ConfirmDialog "Discard changes?" on Cancel, and on a section, mode, scope or page change (the store guard holds it) | A22d, A26 | T30 | done |
+| Wiki project name suggestions | Autocomplete in the dialog | "Use {name}" choices in the inline editor | A22c | T30 | done |
 | Wiki editor preview (phone) | Side by side / toggle | Tabs Edit / Preview | layout.md | T30 | done
 | Stats cost explanation | `title` "Estimated at API rates" | Status bar cost reads "$17.70 (est.)"; the note "Estimated at API rates." is visible under the Usage card | A81 | T31 | done |
 | Language and share percentages | Tooltips (`title` on the share bar) | The percentage is visible text beside the share bar | A81 | T31 | done |
