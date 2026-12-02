@@ -104,7 +104,7 @@ describe("ArtifactsList", () => {
     const open = vi.spyOn(picker, "click").mockImplementation(() => undefined);
 
     // The top bar and the empty state each have an Upload… button; the empty state's comes second.
-    await userEvent.click(screen.getAllByRole("button", { name: "Upload…" })[1]);
+    await userEvent.click(screen.getAllByRole("button", { name: "Upload…" })[1] as HTMLElement);
 
     expect(open).toHaveBeenCalledTimes(1);
   });
