@@ -2,65 +2,21 @@
   display: flex;
   flex-direction: column;
   height: 100%;
+  min-height: 0;
 }
 
-.search {
+.header {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 10px 12px 4px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg);
-  color: var(--text-muted);
-}
-
-.search:focus-within {
-  border-color: var(--accent);
-}
-
-.search input {
-  flex: 1;
-  min-width: 0;
-  padding: 7px 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-}
-
-.groups {
-  flex: 1;
-  overflow-y: auto;
-  padding: 4px 0 16px;
-}
-
-.empty {
-  color: var(--text-muted);
-  padding: 8px 16px;
-  margin: 0;
-  font-size: 13px;
-}
-
-.warning {
-  margin: 6px 12px;
-  padding: 6px 10px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--status-needs-input) 14%, transparent);
-  color: var(--status-needs-input);
-  font-size: 12px;
-  overflow-wrap: anywhere;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
 }
 
 .filters {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin: 6px 12px 0;
+  gap: var(--space-2);
 }
 
 .filters > :global(.MuiTextField-root) {
@@ -69,115 +25,29 @@
 }
 
 .filters :global(.MuiInputBase-root) {
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
-.group + .group {
-  margin-top: 8px;
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--space-2) var(--space-4);
+}
+
+.banner {
+  margin: var(--space-1-5) 0;
+}
+
+.checks {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
 }
 
 @media (max-width: 720px) {
   .filters :global(.MuiInputBase-root),
   .filters :global(.MuiButton-root) {
-    min-height: 40px;
+    min-height: var(--control-height-lg);
   }
-}
-
-.heading {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  padding: 8px 16px 4px;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-muted);
-}
-
-.toggle {
-  width: 100%;
-  border: 0;
-  background: none;
-  font-family: inherit;
-  cursor: pointer;
-}
-
-.toggle:hover {
-  color: var(--text);
-}
-
-.chevron {
-  font-size: 10px;
-}
-
-.count {
-  font-weight: 500;
-  opacity: 0.8;
-}
-
-.list {
-  list-style: none;
-  margin: 0;
-  padding: 0 8px;
-}
-
-.item {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  width: 100%;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.item:hover {
-  background: var(--panel-raised);
-}
-
-.item[aria-current="true"] {
-  background: #233047;
-}
-
-.item:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-
-.row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 600;
-}
-
-.age {
-  flex: none;
-  color: var(--text-muted);
-  font-size: 11px;
-}
-
-.summary {
-  padding-left: 17px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-muted);
-  font-size: 12px;
 }

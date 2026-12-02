@@ -12,7 +12,6 @@ import {
   matchesFilters,
   noFilters,
   summary,
-  visibleOrder,
   watchedCount,
 } from "./groups";
 
@@ -88,14 +87,6 @@ describe("badgeCount", () => {
       ],
     });
     expect(badgeCount(view)).toBe(2);
-  });
-});
-
-describe("visibleOrder", () => {
-  it("skips dismissed pull requests while their group is collapsed", () => {
-    const groups = groupPrs([pullRequest({ key: "t" }), pullRequest({ key: "d", group: "dismissed" })], "");
-    expect(visibleOrder(groups, false)).toEqual(["t"]);
-    expect(visibleOrder(groups, true)).toEqual(["t", "d"]);
   });
 });
 
