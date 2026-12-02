@@ -1,16 +1,7 @@
-import {
-  Alert,
-  Button,
-  Chip,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  LinearProgress,
-  TextField,
-} from "@mui/material";
-import { useEffect, useState, type FormEvent, type JSX } from "react";
+import { Alert, Chip, LinearProgress, TextField } from "@mui/material";
+import { useEffect, useState, type JSX } from "react";
 import type { AppError, Resolution } from "../../api";
+import { InlinePanel } from "../../ui/InlinePanel";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { addClosed, addRepo, previewCleared, resolveSpec, type Preview } from "./reposSlice";
 import { reviewsSlot } from "./reviewsSlot";
@@ -50,6 +41,10 @@ const candidatesOf = (error: AppError): readonly string[] => {
 /** Codes that mean the spec can't be added as typed. */
 const blocking: ReadonlySet<string> = new Set(["repo_not_found", "repo_ambiguous", "spec_invalid"]);
 
+/** Several repos match: the user picks one of the candidates, which is not an error. */
+const isChoice = (preview: Preview | null): boolean =>
+  preview?.error?.code === "repo_ambiguous" && candidatesOf(preview.error).length > 0;
+
 interface PreviewLineProps {
   readonly preview: Preview | null;
   readonly onPick: (id: string) => void;
@@ -73,18 +68,21 @@ const PreviewLine = ({ preview, onPick }: PreviewLineProps): JSX.Element | null 
   if (preview.error === null) {
     return null;
   }
-  const candidates = candidatesOf(preview.error);
-  if (preview.error.code === "repo_ambiguous" && candidates.length > 0) {
+  if (isChoice(preview)) {
     return (
       <div className={styles.hint}>
         Several repos match; pick one:
         <div className={styles.candidates}>
-          {candidates.map((c) => (
+          {candidatesOf(preview.error).map((c) => (
             <Chip key={c} size="small" label={c} clickable onClick={() => onPick(c)} />
           ))}
         </div>
       </div>
     );
+  }
+  // A blocking error is shown on the field itself.
+  if (blocking.has(preview.error.code)) {
+    return null;
   }
   return (
     <div className={`${styles.hint} ${styles.error}`} role="alert">
@@ -93,8 +91,8 @@ const PreviewLine = ({ preview, onPick }: PreviewLineProps): JSX.Element | null 
   );
 };
 
-/** Adds a repo to the cache, previewing what the spec resolves to as it's typed. */
-export const AddRepoDialog = (): JSX.Element => {
+/** Adds a repo to the cache, previewing what the spec resolves to as it's typed. An inline panel at the top of Repos. */
+export const AddRepoPanel = (): JSX.Element => {
   const dispatch = useAppDispatch();
   const open = useAppSelector((s) => s.repos.addOpen);
   const adding = useAppSelector((s) => s.repos.adding);
@@ -119,9 +117,9 @@ export const AddRepoDialog = (): JSX.Element => {
   }, [open]);
   const current = preview?.spec === trimmed ? preview : null;
   const blocked = current?.error != null && blocking.has(current.error.code);
+  const fieldError = blocked && !isChoice(current) ? current?.error?.message : undefined;
   const Watch = reviewsSlot.AddRepoWatchSwitch;
-  const submit = (event: FormEvent): void => {
-    event.preventDefault();
+  const submit = (): void => {
     if (trimmed === "" || blocked || adding) {
       return;
     }
@@ -133,40 +131,35 @@ export const AddRepoDialog = (): JSX.Element => {
     }
   };
   return (
-    <Dialog open={open} onClose={close} fullWidth maxWidth="sm">
-      <form onSubmit={submit}>
-        <DialogTitle>Add a repo to the cache</DialogTitle>
-        <DialogContent className={styles.content}>
-          <TextField
-            label="Repo spec or URL"
-            value={spec}
-            onChange={(e) => setSpec(e.target.value)}
-            placeholder="owner/repo, repo, or https://host/owner/repo.git"
-            disabled={adding}
-            autoFocus
-            fullWidth
-            slotProps={{ htmlInput: { className: styles.mono, spellCheck: false, autoCapitalize: "off" } }}
-          />
-          <PreviewLine preview={current} onPick={setSpec} />
-          <Alert severity="info" icon={false} className={styles.info}>
-            Cloning keeps a bare copy under the cache directory. Workspaces created from it start in under a second and
-            work offline.
-          </Alert>
-          {Watch !== undefined && (
-            <Watch repoId={current?.resolution?.id ?? null} checked={watch} onChange={setWatch} />
-          )}
-          {adding && <LinearProgress aria-label="Cloning" />}
-          {error !== null && <Alert severity="error">{error.message}</Alert>}
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={close} disabled={adding}>
-            Cancel
-          </Button>
-          <Button type="submit" variant="contained" disabled={trimmed === "" || blocked || adding}>
-            {adding ? "Cloning…" : "Add repo"}
-          </Button>
-        </DialogActions>
-      </form>
-    </Dialog>
+    <InlinePanel
+      open={open}
+      title="Add a repo to the cache"
+      submitLabel={adding ? "Cloning…" : "Add repo"}
+      busy={adding}
+      submitDisabled={trimmed === "" || blocked}
+      error={error?.message ?? null}
+      onSubmit={submit}
+      onCancel={close}
+    >
+      <TextField
+        label="Repo spec or URL"
+        value={spec}
+        onChange={(e) => setSpec(e.target.value)}
+        placeholder="owner/repo, repo, or https://host/owner/repo.git"
+        disabled={adding}
+        autoFocus
+        fullWidth
+        error={fieldError !== undefined}
+        helperText={fieldError}
+        slotProps={{ htmlInput: { className: styles.mono, spellCheck: false, autoCapitalize: "off" } }}
+      />
+      <PreviewLine preview={current} onPick={setSpec} />
+      <Alert severity="info">
+        Cloning keeps a bare copy under the cache directory. Workspaces created from it start in under a second and work
+        offline.
+      </Alert>
+      {Watch !== undefined && <Watch repoId={current?.resolution?.id ?? null} checked={watch} onChange={setWatch} />}
+      {adding && <LinearProgress aria-label="Cloning" />}
+    </InlinePanel>
   );
 };

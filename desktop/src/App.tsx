@@ -10,7 +10,6 @@ import { NewShellDialog } from "./features/create/NewShellDialog";
 import { useEnvironmentsPolling } from "./features/environments/useEnvironmentsPolling";
 import { BottomNav } from "./features/rail/BottomNav";
 import { Rail } from "./features/rail/Rail";
-import { AddRepoDialog } from "./features/repos/AddRepoDialog";
 import { ReposActions } from "./features/repos/ReposActions";
 import { ReposList } from "./features/repos/ReposList";
 import { ReposPane } from "./features/repos/ReposPane";
@@ -199,7 +198,6 @@ export const App = (): JSX.Element => {
         <ShortcutsPanel />
         <NewAgentDialog />
         <NewShellDialog />
-        <AddRepoDialog />
         <WatchedReposDialog />
         <StartReviewDialog />
         <CommentDialog />

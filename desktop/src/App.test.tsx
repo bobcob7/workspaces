@@ -71,7 +71,7 @@ describe("App", () => {
     const store = testStore({ api });
     renderWithStore(<App />, store);
     await userEvent.click(screen.getByRole("button", { name: "Repos" }));
-    await userEvent.click(await screen.findByRole("button", { name: /buff-bear/ }));
+    await userEvent.click(await screen.findByRole("option", { name: /buff-bear/ }));
     await userEvent.click(screen.getByRole("button", { name: "Agents" }));
     await userEvent.click(screen.getByRole("button", { name: "Repos" }));
     expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("github.com/bobcob7/buff-bear");
