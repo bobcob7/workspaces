@@ -29,18 +29,20 @@ const modules = (dir: string): string[] =>
 
 describe("layout rules", () => {
   it("draws a chip as tall as a control on a phone or touch screen (no 24px chip)", () => {
-    expect(rule(read("ui/chips.module.css"), ".chip", true)).toContain("min-height: var(--control-height-sm)");
+    const chip = rule(read("ui/chips.module.css"), ".chip", true);
+    expect(chip).toContain("min-height: var(--hit-target-min)");
+    expect(chip).toContain("min-width: var(--hit-target-min)");
   });
 
-  it("makes each segment of a SegmentedControl a 40px target on a phone or touch screen", () => {
+  it("makes each segment of a SegmentedControl a 44px target on a phone or touch screen", () => {
     const declarations = rule(read("ui/SegmentedControl.module.css"), ".sm .button,\n  .md .button", true);
-    expect(declarations).toContain("height: var(--control-height-sm)");
-    expect(declarations).toContain("min-width: var(--control-height-sm)");
+    expect(declarations).toContain("height: var(--hit-target-min)");
+    expect(declarations).toContain("min-width: var(--hit-target-min)");
   });
 
   it("makes the file:line links of a report and the loop run link 40px targets on a phone", () => {
-    expect(rule(read("features/reviews/Report.module.css"), ".anchor", true)).toContain("min-height: var(--control-height-sm)");
-    expect(rule(read("features/loops/LoopsPane.module.css"), ".link", true)).toContain("min-height: var(--control-height-sm)");
+    expect(rule(read("features/reviews/Report.module.css"), ".anchor", true)).toContain("min-height: var(--hit-target-min)");
+    expect(rule(read("features/loops/LoopsPane.module.css"), ".link", true)).toContain("min-height: var(--hit-target-min)");
   });
 
   it("keeps the page from scrolling: the list column and the pane scroll inside the body", () => {

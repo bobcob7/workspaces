@@ -225,6 +225,6 @@
   .link {
     display: inline-flex;
     align-items: center;
-    min-height: var(--control-height-sm);
+    min-height: var(--hit-target-min);
   }
 }

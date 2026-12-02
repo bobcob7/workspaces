@@ -58,7 +58,7 @@
 @media (max-width: 720px), (pointer: coarse) {
   .sm .button,
   .md .button {
-    min-width: var(--control-height-sm);
-    height: var(--control-height-sm);
+    min-width: var(--hit-target-min);
+    height: var(--hit-target-min);
   }
 }

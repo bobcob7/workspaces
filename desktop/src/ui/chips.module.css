@@ -98,10 +98,11 @@
   gap: var(--space-0-5);
 }
 
-/* Phone and touch: the chip is drawn as tall as the hit target (40px), so no tap target is under 40px (T38, F1). */
+/* Phone and touch: the chip is drawn as large as the hit target (44px), so no tap target is under 40px (T38, F1). */
 @media (max-width: 720px), (pointer: coarse) {
   .chip {
-    min-height: var(--control-height-sm);
+    min-width: var(--hit-target-min);
+    min-height: var(--hit-target-min);
     padding: 0 var(--space-3);
   }
 }
