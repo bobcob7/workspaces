@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material";
 import { Provider } from "react-redux";
-import { theme } from "../../theme";
+import { testTheme } from "../../test/theme";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { api, type Thread } from "../../api";
 import { testStore } from "../../test/fixtures";
@@ -221,7 +221,7 @@ describe("MarkdownViewer", () => {
 
       rerender(
         <Provider store={store}>
-          <ThemeProvider theme={theme}>
+          <ThemeProvider theme={testTheme}>
             <MarkdownViewer {...viewerProps({ activeThread: "t1", highlights: [shown], threads: [shown] })} />
           </ThemeProvider>
         </Provider>,
@@ -241,7 +241,7 @@ describe("MarkdownViewer", () => {
       const store = testStore();
       const view = (highlights: Thread[]) => (
         <Provider store={store}>
-          <ThemeProvider theme={theme}>
+          <ThemeProvider theme={testTheme}>
             <MarkdownViewer {...viewerProps({ activeThread: "t1", highlights, threads: highlights })} />
           </ThemeProvider>
         </Provider>

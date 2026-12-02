@@ -2,8 +2,8 @@ import { ThemeProvider } from "@mui/material";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { theme } from "../../theme";
 import { remoteEnvironment } from "../../test/fixtures";
+import { testTheme } from "../../test/theme";
 import { FilterBar, type FilterBarProps } from "./FilterBar";
 
 const renderBar = (overrides: Partial<FilterBarProps> = {}): Readonly<FilterBarProps> => {
@@ -21,7 +21,7 @@ const renderBar = (overrides: Partial<FilterBarProps> = {}): Readonly<FilterBarP
     ...overrides,
   };
   render(
-    <ThemeProvider theme={theme}>
+    <ThemeProvider theme={testTheme}>
       <FilterBar {...props} />
     </ThemeProvider>,
   );
