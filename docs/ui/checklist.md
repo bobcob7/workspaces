@@ -50,7 +50,7 @@ screenshots of the running app. The mockup screenshots are made by
 | Item | Value |
 |---|---|
 | Tool | Playwright (Chromium) against `npm run dev` in `desktop/` (web build); the desktop app only when the change is Tauri-specific |
-| Viewports | 1440 × 900 at device scale 1; 390 × 844 at device scale 2 with `isMobile: true, hasTouch: true` (scale 3 made the committed set too large) |
+| Viewports | 1440 × 900 at device scale 1; 390 × 844 at device scale 3 with `isMobile: true, hasTouch: true` (the T36 app gallery; the mockup shots stay at scale 2) |
 | Themes | Set before load with `page.addInitScript(() => { localStorage.setItem("ws.theme", "dark"); localStorage.setItem("ws.scheme", "default"); })`, then `light` |
 | Motion | `page.emulateMedia({ reducedMotion: "reduce" })` so captures are stable |
 | Names | `<screen>-<state>-<theme>-<width>.png`, e.g. `agents-detail-dark-390.png` |

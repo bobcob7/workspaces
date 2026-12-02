@@ -15,7 +15,7 @@
 //                      `npx vite` itself (in desktop/, port APP_PORT, default 1421) and stops it
 //                      on exit, on a signal and on a crash.
 //
-// Desktop 1440x900 at scale 1; phone 390x844 at scale 2 (isMobile, hasTouch); reduced motion;
+// Desktop 1440x900 at scale 1; phone 390x844 at scale 3 (isMobile, hasTouch); reduced motion;
 // the theme is set before load through localStorage (ws.theme, ws.scheme), like the pre-paint script reads it.
 import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
@@ -54,6 +54,12 @@ async function pick(p, name) {
   await row.click({ timeout: 8000 });
   await settle(p, 700);
 }
+/** Open report #7 and mark its first finding Comment (the Post drawer needs a decided finding). */
+async function decideSome(p, v) {
+  await section(p, v, "reviews"); await pick(p, /#7 /);
+  await p.getByRole("button", { name: /^Comment$/ }).first().click({ timeout: 8000 });
+  await settle(p, 600);
+}
 const reveal = (p, text) => p.getByText(text, { exact: false }).first().waitFor({ timeout: 8000 });
 const openMore = (p) => click(p, "button", "More actions");
 
@@ -63,35 +69,36 @@ const openMore = (p) => click(p, "button", "More actions");
 //   web : use the web build (web-mock.js after tauri-mock.js)
 // ---------------------------------------------------------------------------------------------
 const ALL4 = ["dark-desktop", "light-desktop", "dark-phone", "light-phone"];
-const DARK2 = ["dark-desktop", "dark-phone"];
 const SCREENS = [
   { id: "agents-list", keep: ALL4, mock: "agents.html#agents-list", run: async () => {} },
   { id: "agents-detail", keep: ALL4, mock: "agents.html#agents-detail", run: async (p, v) => { await pick(p, "docs-sweep"); } },
   { id: "conversation-needs-input", keep: ALL4, mock: "conversation.html#conversation-needs-input", run: async (p) => { await pick(p, /^fix-login-d8efb24f/); } },
-  { id: "terminal-tab", keep: DARK2, mock: "conversation.html#terminal-view", run: async (p) => { await pick(p, "docs-sweep"); await click(p, "tab", "Terminal"); await settle(p, 900); } },
+  { id: "terminal-tab", keep: ALL4, mock: "conversation.html#terminal-view", run: async (p) => { await pick(p, "docs-sweep"); await click(p, "tab", "Terminal"); await settle(p, 900); } },
   { id: "agents-new-drawer", keep: ALL4, mock: "create.html#create-agent", run: async (p) => { await click(p, "button", "New agent…"); await reveal(p, "Start agent"); } },
   { id: "reviews-list", keep: ALL4, mock: "reviews.html#reviews-list", run: async (p, v) => { await section(p, v, "reviews"); } },
-  { id: "reviews-pr", keep: DARK2, mock: "reviews.html#reviews-pr", run: async (p, v) => { await section(p, v, "reviews"); await pick(p, /#42 /); } },
-  { id: "reviews-report", keep: DARK2, mock: "report.html#report-findings", run: async (p, v) => { await section(p, v, "reviews"); await pick(p, /#7 /); } },
+  { id: "reviews-pr", keep: ALL4, mock: "reviews.html#reviews-pr", run: async (p, v) => { await section(p, v, "reviews"); await pick(p, /#42 /); } },
+  { id: "reviews-report", keep: ALL4, mock: "report.html#report-findings", run: async (p, v) => { await section(p, v, "reviews"); await pick(p, /#7 /); } },
+  { id: "reviews-report-decided", keep: ALL4, mock: "report.html#report-findings", run: async (p, v) => { await decideSome(p, v); } },
+  { id: "reviews-post-drawer", keep: ALL4, mock: "report.html#report-post", run: async (p, v) => { await decideSome(p, v); const go = p.getByRole("button", { name: /^Comment on \d/ }).first(); if (v.phone) await go.evaluate((e) => e.click()); /* a real tap lands on the bottom bar (F12 in impl-check.md) */ else await go.click(); await reveal(p, "Post review"); await settle(p, 700); } },
   { id: "loops-list", keep: ALL4, mock: "loops.html#loops-list", run: async (p, v) => { await section(p, v, "loops"); } },
-  { id: "loops-detail", keep: DARK2, mock: "loops.html#loops-detail", run: async (p, v) => { await section(p, v, "loops"); await pick(p, /Dependency bumps/); } },
-  { id: "loops-form", keep: DARK2, mock: "loops.html#loops-form", run: async (p, v) => { await section(p, v, "loops"); await click(p, "button", "New loop…"); await settle(p, 700); } },
+  { id: "loops-detail", keep: ALL4, mock: "loops.html#loops-detail", run: async (p, v) => { await section(p, v, "loops"); await pick(p, /Dependency bumps/); } },
+  { id: "loops-form", keep: ALL4, mock: "loops.html#loops-form", run: async (p, v) => { await section(p, v, "loops"); await click(p, "button", "New loop…"); await settle(p, 700); } },
   { id: "repos-list", keep: ALL4, mock: "repos.html#repos-list", run: async (p, v) => { await section(p, v, "repos"); } },
-  { id: "repos-detail", keep: DARK2, mock: "repos.html#repos-detail", run: async (p, v) => { await section(p, v, "repos"); await pick(p, /^api/); } },
+  { id: "repos-detail", keep: ALL4, mock: "repos.html#repos-detail", run: async (p, v) => { await section(p, v, "repos"); await pick(p, /^api/); } },
   { id: "artifacts-list", keep: ALL4, mock: "artifacts.html#artifacts-list", run: async (p, v) => { await section(p, v, "artifacts"); } },
   { id: "artifacts-markdown", keep: ALL4, mock: "artifacts.html#artifacts-markdown", run: async (p, v) => { await section(p, v, "artifacts"); await pick(p, /Pitch: cache sharing/); await settle(p, 700); } },
-  { id: "wiki-page", keep: DARK2, mock: "wiki.html#wiki-page", run: async (p, v) => { await section(p, v, "wiki"); await pick(p, /Deploy runbook/); } },
-  { id: "wiki-editor", keep: DARK2, mock: "wiki.html#wiki-editor", run: async (p, v) => { await section(p, v, "wiki"); await pick(p, /Deploy runbook/); await click(p, "button", /^Edit/); await settle(p, 700); } },
+  { id: "wiki-page", keep: ALL4, mock: "wiki.html#wiki-page", run: async (p, v) => { await section(p, v, "wiki"); await pick(p, /Deploy runbook/); } },
+  { id: "wiki-editor", keep: ALL4, mock: "wiki.html#wiki-editor", run: async (p, v) => { await section(p, v, "wiki"); await pick(p, /Deploy runbook/); await click(p, "button", /^Edit/); await settle(p, 700); } },
   { id: "stats-page", keep: ALL4, mock: "stats.html#stats-overview", run: async (p, v) => { await section(p, v, "stats"); await settle(p, 700); } },
-  { id: "settings-appearance", keep: ALL4, mock: "shell.html#shell-appearance", run: async (p, v) => { await section(p, v, "settings"); if (v.phone) await settle(p, 300); } },
-  { id: "settings-models", keep: DARK2, mock: "settings-2.html#settings-models", run: async (p, v) => { await section(p, v, "settings"); await click(p, "option", /^Models/); await settle(p, 500); } },
-  { id: "settings-environments", keep: DARK2, mock: "settings-2.html#settings-environments", run: async (p, v) => { await section(p, v, "settings"); await click(p, "option", /^Environments/); await settle(p, 500); } },
+  { id: "settings-appearance", keep: ALL4, mock: "shell.html#shell-appearance", run: async (p, v) => { await section(p, v, "settings"); await click(p, "option", /^Appearance/); await reveal(p, "High contrast"); await settle(p, 400); } },
+  { id: "settings-models", keep: ALL4, mock: "settings-2.html#settings-models", run: async (p, v) => { await section(p, v, "settings"); await click(p, "option", /^Models/); await settle(p, 500); } },
+  { id: "settings-environments", keep: ALL4, mock: "settings-2.html#settings-environments", run: async (p, v) => { await section(p, v, "settings"); await click(p, "option", /^Environments/); await settle(p, 500); } },
   { id: "more-sheet", keep: ["dark-phone", "light-phone"], phoneOnly: true, mock: "shell.html#shell-more-sheet", run: async (p) => { await click(p, "button", "More", { exact: true }); await settle(p, 600); } },
-  { id: "shortcuts-panel", keep: ["dark-desktop", "dark-phone"], mock: "shell.html#shell-shortcuts", run: async (p, v) => {
+  { id: "shortcuts-panel", keep: ALL4, mock: "shell.html#shell-shortcuts", run: async (p, v) => {
       if (v.phone) { await section(p, v, "settings"); await click(p, "option", /^About/); const kb = p.getByRole("button", { name: /Keyboard shortcuts/ }); await kb.evaluate((e) => e.scrollIntoView({ block: "center" })); await settle(p, 300); await kb.evaluate((e) => e.click()); /* a real tap lands on the bottom bar: see impl-check.md */ }
       else { await p.keyboard.press("?"); }
       await reveal(p, "Open the keyboard shortcuts panel"); await settle(p, 500); } },
-  { id: "toast-stack", keep: ["dark-desktop", "dark-phone"], mock: "shell.html#shell-toasts", run: async (p, v) => {
+  { id: "toast-stack", keep: ALL4, mock: "shell.html#shell-toasts", run: async (p, v) => {
       // Fetch all (in the header on desktop, in More actions on a phone) raises a toast each time.
       await section(p, v, "repos");
       for (let i = 0; i < 3; i++) {
@@ -100,10 +107,10 @@ const SCREENS = [
         await settle(p, 250);
       }
       await settle(p, 500); } },
-  { id: "confirm-dialog", keep: ["dark-desktop", "dark-phone"], mock: "dialogs.html#dialogs-confirm", run: async (p) => { await pick(p, "docs-sweep"); await openMore(p); await click(p, "menuitem", /^Remove/); await reveal(p, "Remove"); await settle(p, 500); } },
+  { id: "confirm-dialog", keep: ALL4, mock: "dialogs.html#dialogs-confirm", run: async (p) => { await pick(p, "docs-sweep"); await openMore(p); await click(p, "menuitem", /^Remove/); await reveal(p, "Remove"); await settle(p, 500); } },
   // The web build (Workspace Online): the same shell with the web mock.
   { id: "web-agents-list", web: true, keep: [], mock: "shell.html#shell-wide", run: async () => {} },
-  { id: "web-settings-appearance", web: true, keep: ["dark-desktop"], mock: "shell.html#shell-appearance", run: async (p, v) => { await section(p, v, "settings"); } },
+  { id: "web-settings-appearance", web: true, keep: ["dark-desktop"], mock: "shell.html#shell-appearance", run: async (p, v) => { await section(p, v, "settings"); await click(p, "option", /^Appearance/); await reveal(p, "High contrast"); await settle(p, 400); } },
 ];
 // Looks other than the default scheme, for one screen.
 const SCHEME_SHOTS = [
@@ -276,8 +283,9 @@ const checksOnly = flag("--checks-only");
 fs.mkdirSync(outDir, { recursive: true });
 const browser = await chromium.launch();
 
+const viewportOf = (phone) => (phone ? { width: 390, height: 844 } : { width: 1440, height: 900 });
 const viewport = (phone) => (phone
-  ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
+  ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true }
   : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
 
 async function newPage(ctx, web, theme, scheme) {
@@ -314,7 +322,10 @@ async function shoot(spec, theme, scheme, width, save, fileName) {
     await settle(p, 600);
     await spec.run(p, v);
     await p.evaluate(() => document.fonts.ready);
-    await settle(p, 300);
+    // Park the pointer in a corner and blur the focused control so no hover tooltip or ring is painted over the shot.
+    await p.mouse.move(viewportOf(phone).width - 1, viewportOf(phone).height - 1);
+    await p.evaluate(() => { const a = document.activeElement; if (a && a !== document.body && a.closest(".MuiTooltip-popper, nav, [role=tablist]")) a.blur(); });
+    await settle(p, 500);
     const root = await p.evaluate(() => ({ theme: document.documentElement.dataset.theme, scheme: document.documentElement.dataset.scheme }));
     const checks = await p.evaluate(inPageChecks, { phone });
     results.push({ id: spec.id, theme, scheme, width, root, ...checks });

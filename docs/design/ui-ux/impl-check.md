@@ -3,20 +3,21 @@
 Screenshots and layout checks of `desktop/` at the end of PR 3, made on 2026-12-02 with
 [`docs/ui/screenshots/shoot-app.mjs`](../../ui/screenshots/shoot-app.mjs) (Vite dev server, Playwright 1.65.1,
 Chromium headless shell, the mock backends `desktop/test/tauri-mock.js` and `web-mock.js`). The screenshots are in
-[`docs/ui/screenshots/`](../../ui/screenshots/README.md) (76 PNGs, 9.2 MB), the images `desktop/README.md` links in
-`desktop/docs/` (103 PNGs). No app code was changed. Every fix below is a task for someone else; the table in
+[`docs/ui/screenshots/`](../../ui/screenshots/README.md) (110 PNGs, 17 MB), the images `desktop/README.md` links in
+`desktop/docs/` (103 PNGs). No app code was changed; the only code change outside `docs/` is `desktop/test/tauri-mock.js` (it gained `review_decide`, `review_comment_plan` and `cache_fetch`; the file is a test mock, and the Post drawer cannot be shot without them). Every fix below is a task for someone else; the table in
 [Findings](#findings-as-fix-tasks) names the file, the selector and the mockup screen each one breaks.
 
 ## Method
 
 | Item | Value |
 |---|---|
-| Screens | 26 (list in the [gallery](../../ui/screenshots/README.md)), each opened by clicking through the app (rail on desktop; bottom bar and More sheet on a phone) |
-| Variants checked | each screen at 1440 × 900 (scale 1) and 390 × 844 (scale 2, `isMobile`, `hasTouch`), in light and dark: **109 checked shots** (54 desktop, 55 phone), including 3 for High contrast / Graphite |
+| Screens | 28 (list in the [gallery](../../ui/screenshots/README.md)), each opened by clicking through the app (rail on desktop; bottom bar and More sheet on a phone) |
+| Variants checked | each screen at 1440 × 900 (scale 1) and 390 × 844 (scale 3, `isMobile`, `hasTouch`), in light and dark: **117 checked shots** (56 desktop and 58 phone in the default scheme, plus 3 for High contrast / Graphite). Every screen has all four theme × width images, except the More sheet (phone only) |
 | Motion | `prefers-reduced-motion: reduce`; theme set through `localStorage` (`ws.theme`, `ws.scheme`) before load |
 | Interactive elements | `button, a[href], [role=button/tab/menuitem/option/treeitem/switch/checkbox/radio/slider], input, select, textarea, summary` that are visible, not under an `aria-hidden` or `sr-only` ancestor, and **hit** by `elementFromPoint` at their centre (so elements behind a drawer, sheet or dialog are not counted). A text field is measured by its outlined box, not the inner `<input>` |
 | Not counted | The "Skip to content" link (off-screen until focused) |
-| Phone elements checked | 726 in the 54 default-scheme phone shots |
+| Phone elements checked | 762 in the 58 default-scheme phone shots |
+| Pointer | parked in the bottom-right corner before each capture, so no hover tooltip is painted over a shot |
 
 ## Check results
 
@@ -26,9 +27,9 @@ Rule ([accessibility.md](../../ui/accessibility.md#tap-targets)): 44 × 44 recom
 
 | Measure | Result |
 |---|---|
-| Phone shots with at least one element **under 40** in a side | **30 of 54** |
-| Distinct elements under 40 (selector + size) | **39** (table below) |
-| Distinct elements 40–43.9 (below the 44 target, allowed) | 35 (table below) |
+| Phone shots with at least one element **under 40** in a side | **36 of 58** |
+| Distinct elements under 40 (selector + size) | **42** (table below) |
+| Distinct elements 40–43.9 (below the 44 target, allowed) | 36 (table below) |
 | Elements ≥ 44 | the rest of the 726 |
 
 **Offenders: below 40 px** (fix tasks F1–F4):
@@ -48,21 +49,21 @@ Rule ([accessibility.md](../../ui/accessibility.md#tap-targets)): 44 × 44 recom
 | `button "Open artifact login-error.pn"` | 115.4x24 | conversation-needs-input |
 | `button "+1 more"` | 62.4x24 | conversation-needs-input |
 | `input ""` | 366x38.3 | reviews-list |
-| `button "gosonnet-5-5request changes1"` | 251.7x24 | reviews-report |
-| `button "securitysonnet-5-5comment1 w"` | 239x24 | reviews-report |
-| `button "All profiles"` | 93.4x24 | reviews-report |
-| `button "go"` | 31.4x24 | reviews-report |
-| `button "security"` | 59.3x24 | reviews-report |
-| `button "Any category"` | 108x24 | reviews-report |
-| `button "correctness"` | 80x24 | reviews-report |
-| `button "secrets"` | 56.7x24 | reviews-report |
-| `button "Hide decided"` | 88.1x24 | reviews-report |
-| `a "internal/edge/cache.go:48-61"` | 184.8x16.5 | reviews-report |
-| `button "Comment"` | 84.7x36 | reviews-report |
-| `button "Fix"` | 43.7x36 | reviews-report |
-| `button "Skip"` | 52.2x36 | reviews-report |
-| `a "internal/edge/store.go:22"` | 165x16.5 | reviews-report |
-| `button "loop-deps-bump-1a2b3c4d"` | 155.4x19.5 | loops-detail |
+| `button "gosonnet-5-5request changes1"` | 251.7x24 | reviews-report, reviews-report-decided |
+| `button "securitysonnet-5-5comment1 w"` | 239x24 | reviews-report, reviews-report-decided |
+| `button "All profiles"` | 93.4x24 | reviews-report, reviews-report-decided |
+| `button "go"` | 31.4x24 | reviews-report, reviews-report-decided |
+| `button "security"` | 59.3x24 | reviews-report, reviews-report-decided |
+| `button "Any category"` | 108x24 | reviews-report, reviews-report-decided |
+| `button "correctness"` | 80x24 | reviews-report, reviews-report-decided |
+| `button "secrets"` | 56.7x24 | reviews-report, reviews-report-decided |
+| `button "Hide decided"` | 88.1x24 | reviews-report, reviews-report-decided |
+| `a "internal/edge/cache.go:48-61"` | 184.8x16.5 | reviews-report, reviews-report-decided |
+| `button "Comment"` | 84.7x36 | reviews-report, reviews-report-decided |
+| `button "Fix"` | 43.7x36 | reviews-report, reviews-report-decided |
+| `button "Skip"` | 52.2x36 | reviews-report, reviews-report-decided |
+| `a "internal/edge/store.go:22"` | 165x16.5 | reviews-report, reviews-report-decided |
+| `button._link_vyy5a_84 "loop-deps-bump-1a2b3c4d"` | 155.4x19.5 | loops-detail |
 | `input "Nightly deps bump"` | 316x38.3 | loops-form |
 | `input ""` | 120x38.3 | loops-form |
 | `input ""` | 316x38.3 | loops-form |
@@ -74,6 +75,9 @@ Rule ([accessibility.md](../../ui/accessibility.md#tap-targets)): 44 × 44 recom
 | `button "Text"` | 60x24 | artifacts-list |
 | `input ""` | 374x38.3 | artifacts-list |
 | `a "Rollback"` | 56.9x16 | wiki-page |
+| `button "System"` | 70.7x36 | settings-appearance, web-settings-appearance |
+| `button "Light"` | 55.4x36 | settings-appearance, web-settings-appearance |
+| `button "Dark"` | 54.6x36 | settings-appearance, web-settings-appearance |
 
 **Between 40 and 44 px** (below the target; no task, but T38 can pad them):
 
@@ -83,23 +87,25 @@ Rule ([accessibility.md](../../ui/accessibility.md#tap-targets)): 44 × 44 recom
 | `button "New shell…"` | 87.7x40 | agents-list, web-agents-list |
 | `button "New agent…"` | 92.4x40 | agents-list, web-agents-list |
 | `button "Send"` | 53.5x40 | agents-detail, terminal-tab |
-| `button "Started from this workspace "` | 352x40.5 | conversation-needs-input |
+| `button._toggle_sf4ot_14 "Started from this workspace "` | 352x40.5 | conversation-needs-input |
 | `button "Attach"` | 64x40 | conversation-needs-input |
 | `button "Check now"` | 73.7x40 | reviews-list |
 | `button "Edit before starting"` | 120.6x40 | reviews-pr |
+| `button "Open full report"` | 100.5x40 | reviews-report-decided |
+| `button "Edit"` | 64x40 | reviews-post-drawer |
 | `button "New loop…"` | 85.7x40 | loops-list |
 | `button "Add repo…"` | 85x40 | repos-list, toast-stack |
 | `button "Copy cache path"` | 64x40 | repos-detail |
 | `button "New agent here on main"` | 99.2x40 | repos-detail |
 | `button "New shell here on main"` | 94.5x40 | repos-detail |
 | `button "Upload…"` | 73x40 | artifacts-list |
-| `button "fix-login"` | 51.2x40 | artifacts-markdown |
-| `button "build-rig"` | 52.8x40 | artifacts-markdown |
+| `button._link_i4rmg_26 "fix-login"` | 51.2x40 | artifacts-markdown |
+| `button._link_i4rmg_26 "build-rig"` | 52.8x40 | artifacts-markdown |
 | `button "Comments (4)"` | 358x40 | artifacts-markdown |
 | `button "Runbooks"` | 69x40 | wiki-page |
 | `button "Rollback"` | 64x40 | wiki-page |
 | `button "Hosts"` | 64x40 | wiki-page |
-| `button "Back"` | 67.1x40 | settings-models, settings-environments |
+| `button "Back"` | 67.1x40 | settings-appearance, settings-models, settings-environments, web-settings-appearance |
 | `button "Restart daemon"` | 130.3x40 | settings-models |
 | `button "Test connection"` | 101.6x40 | settings-models |
 | `button "Edit…"` | 44.9x40 | settings-models |
@@ -113,7 +119,6 @@ Rule ([accessibility.md](../../ui/accessibility.md#tap-targets)): 44 × 44 recom
 | `button "Add environment…"` | 131.3x40 | settings-environments |
 | `button "Copy Current CA fingerprint"` | 40.2x40 | settings-environments |
 | `button "Rotate CA…"` | 90.4x40 | settings-environments |
-| `button "Retry"` | 64x40 | toast-stack |
 
 The 24 px chips (`_chip_…`: the filter chips, the Wiki and Artifacts chips in conversations, the report's profile and
 category chips), the 36 px `Comment / Fix / Skip` toggles and the 16–20 px inline links are the structural cases;
@@ -121,15 +126,15 @@ everything else under 40 is a text field of 33–38 px or a small link.
 
 ### 2. Sideways scroll
 
-`document.documentElement.scrollWidth <= innerWidth`: **0 px over on all 109 shots** (55 at 390, 54 at 1440).
+`document.documentElement.scrollWidth <= innerWidth`: **0 px over on all 117 shots** (59 at 390, 58 at 1440).
 Passes.
 
 ### 3. The page itself scrolls vertically on desktop
 
 Not in the task's list, found while measuring: at 1440 × 900 `document.documentElement.scrollHeight` is larger than
-the window on **22 of the 54 desktop shots**: Agents list and its drawer/dialog states +344 px (1244 vs 900),
+the window on **20 of the 56 desktop shots**: Agents list and its drawer/dialog states +344 px (1244 vs 900),
 Agents detail, conversation, terminal and the confirm dialog +282, Loops detail +947, Stats +760. On a phone it is
-0 on all 55. The shell (`App.module.css` `._root_`) is exactly 900 px high with `overflow: hidden` on `body`, so the
+0 on all 58. The shell (`App.module.css` `._root_`) is exactly 900 px high with `overflow: hidden` on `body`, so the
 page does not show a scroll bar, but a column inside `._body_` (824 px) grows past it: its last rows paint over
 the status bar (visible in `agents-list-dark-desktop.png`), and a `scrollIntoView` (clicking a row does it) scrolls
 the whole page and moves the top bar out of view (seen in an exploratory shot of `docs-sweep`). Fix F5.
@@ -137,7 +142,7 @@ the whole page and moves the top bar out of view (seen in an exploratory shot of
 ### 4. Overlap of interactive elements
 
 Pairs of interactive elements whose boxes intersect by more than 4 px² and where neither contains the other:
-**0 pairs on all 109 shots.** Passes.
+**0 pairs on all 117 shots.** Passes.
 
 ### 5. Toasts versus the bottom nav and the reply box
 
@@ -149,17 +154,17 @@ over an open conversation was not measured (no action in the mock raises a toast
 ### 6. Contrast spot checks
 
 10 visible text elements per shot (every n-th text node in the viewport, computed colour against the first opaque
-background up the tree, WCAG ratio; large text needs 3, other text 4.5). 518 samples per theme (Default scheme):
+background up the tree, WCAG ratio; large text needs 3, other text 4.5). 558 samples per theme (Default scheme):
 
 | Theme / scheme | Samples | Lowest ratio | Below the threshold | of which disabled controls (exempt) |
 |---|---|---|---|---|
-| dark / default | 518 | 2.55 | 3 | 4 distinct |
-| light / default | 518 | 1.84 | 0 | 4 distinct |
+| dark / default | 558 | 2.55 | 3 | 3 distinct |
+| light / default | 558 | 1.84 | 0 | 3 distinct |
 | dark / High contrast | 10 | 10.14 | 0 | 0 |
 | dark / Graphite | 10 | 5.16 | 0 | 0 |
-| light / High contrast | 10 | 5.97 | 0 | 0 |
+| light / High contrast (Settings › Appearance, phone) | 10 | 7.22 | 0 | 0 |
 
-(The "lowest ratio" of the Default rows is a disabled control; the lowest enabled text is 3.55.)
+(The "lowest ratio" of the Default rows is a disabled control; the lowest enabled text is 3.55 in dark and 4.52 in light.)
 
 | Theme | Element | Text | Ratio | Needs | Result | Seen on |
 |---|---|---|---|---|---|---|
@@ -184,9 +189,9 @@ A screenshot straight after `domcontentloaded` (and the computed colours at that
 | Theme | Width | `data-theme` at DOMContentLoaded | `body` background | Mean luminance of the first screenshot (0–255) | Result |
 |---|---|---|---|---|---|
 | light | desktop | light | rgb(246, 248, 250) | 246.2 | no dark frame |
-| light | phone | light | rgb(246, 248, 250) | 243.3 | no dark frame |
+| light | phone | light | rgb(246, 248, 250) | 243.1 | no dark frame |
 | dark (control) | desktop | dark | rgb(15, 17, 21) | 21.5 | |
-| dark (control) | phone | dark | rgb(15, 17, 21) | 35.2 | |
+| dark (control) | phone | dark | rgb(15, 17, 21) | 35.3 | |
 
 The pre-paint script sets `data-theme` before the first frame (it is already `light` at `DOMContentLoaded`;
 `<html>` background is transparent, the canvas takes `color-scheme: light`). Passes.
@@ -195,12 +200,11 @@ The pre-paint script sets `data-theme` before the first frame (it is already `li
 
 | What | Count | Meaning |
 |---|---|---|
-| `tauri-mock: unhandled command cache_fetch {ids: [], all: true}` | 4 shots (toast stack) | *Fetch all* in Repos calls a command `tauri-mock.js` lacks; the toasts still show |
-| `unhandled command review_decide` | seen while probing the report | Deciding a finding (Comment / Fix / Skip) does nothing in the mock, so *Comment…* and *Fix…* stay disabled and the Post drawer (`report.html#report-post`) **cannot be shot** |
-| Page error `Cannot read properties of undefined (reading 'unregisterListener')` | 101 in the gallery run, 99 in the README run | The mock has no `__TAURI_EVENT_PLUGIN_INTERNALS__`; `App.tsx:136` (`followTray` clean-up) throws on unmount. A mock gap, filtered by the script |
+| `tauri-mock: unhandled command` (any) | **0** in this run | `cache_fetch` (4 shots of the toast stack) and `review_decide` were the two warnings of the first run; `tauri-mock.js` now handles both (plus `review_comment_plan`), so deciding a finding enables *Comment…* and the Post drawer can be shot |
+| Page error `Cannot read properties of undefined (reading 'unregisterListener')` | 109 in the gallery run, 99 in the README run (not re-run) | The mock has no `__TAURI_EVENT_PLUGIN_INTERNALS__`; `App.tsx:136` (`followTray` clean-up) throws on unmount. A mock gap, filtered by the script |
 | Page error `Cannot read properties of null (reading 'length')` | every time a **remote** loop is opened (log-triage, Disk watch) or edited | Whole-screen crash (blank screen) on mock data: either the mock lacks a field or the loop view lacks a null guard. F7 |
 | Redux dev warning `Selector unknown returned a different result` | once per Remove dialog | `features/agents/RemoveDialog.tsx:36` selects a new array each call. F8 |
-| Other console errors or page errors in the 109 shots | 0 | |
+| Other console errors or page errors in the 117 shots | 0 | |
 
 ## Findings as fix tasks
 
@@ -216,7 +220,11 @@ The pre-paint script sets `data-theme` before the first frame (it is already `li
 | F8 | `features/agents/RemoveDialog.tsx:36` | `useSelector` | Returns a new reference every render | `dialogs.html#dialogs-confirm` |
 | F9 | `features/settings/AboutGroup.tsx` / the phone settings pane | *Keyboard shortcuts…* (last control of About) | At the end of the scroll the button is half under the bottom bar: a real tap lands on the bar. The sticky "Back / About" bar also covers the "Locations" heading. The pane needs bottom padding of the nav height + safe area. The shot used a scripted click | `shell.html#shell-shortcuts`, `settings-2.html#settings-about` |
 | F10 | `features/reviews/` list column | rows | The 300 px column squeezes the row: titles are cut to `#311 Move r…` or lost (`To review  39d ago  Checks failing`), the status chips run out of the column | `reviews.html#reviews-list` |
-| F11 | `desktop/test/tauri-mock.js` | `review_decide`, `cache_fetch`, `__TAURI_EVENT_PLUGIN_INTERNALS__` | Missing handlers (see 8) | |
+| F11 | `desktop/test/tauri-mock.js` | `__TAURI_EVENT_PLUGIN_INTERNALS__` | Missing event-plugin internals (see 8). `review_decide`, `review_comment_plan` and `cache_fetch` were added in this task | |
+| F12 | `features/reviews/ReportView.tsx` + `Report.module.css` (`.actionBar`) | `Comment on 1…` and `Fix…` in the report footer on a phone | The second row of the footer is at y 796–836, under the 56 px bottom bar (y 788–844): a real tap hits the bar, so *Comment…* and *Fix…* cannot be used on a phone. The shot of the Post drawer clicks the button by script | `report.html#report-post`, `report.html#report-findings` |
+| F13 | `features/reviews/CommentDialog.tsx` + the drawer footer | `Post review` with its `Ctrl Enter` hint | On a phone the button label wraps ("Post / review") and spills out of the button beside the Cancel text, and the `Ctrl Enter` hint is useless without a keyboard: hide the hint on a coarse pointer, keep the label on one line | `report.html#report-post` |
+| F14 | the phone stacked pane in `features/settings/` (`SettingsPane`, `._stackedPane_`) | the `Appearance` pane header | On a phone the pane starts at y 254 (the pane's `main` is 590 px high in an 844 px window): a 254 px empty band above *Back / Appearance* in `settings-appearance-*-phone.png`. Other settings panes were not measured | `shell.html#shell-appearance` |
+| F2 (addition) | `ui/SegmentedControl` | Settings › Appearance `System` 70.7 × 36, `Light` 55.4 × 36, `Dark` 54.6 × 36 | Under 40 px high on a phone, like the Comment / Fix / Skip toggles | `shell.html#shell-appearance` |
 
 ## Deviations from the mockups
 
@@ -248,7 +256,9 @@ the tie-breaker ([principles.md](../../ui/principles.md): the rule wins unless t
 | `artifacts-list-*` | `artifacts.html#artifacts-list` | Drop box and filter chips as in the mockup; no search field above the chips. | none | |
 | `artifacts-markdown-*` | `artifacts.html#artifacts-markdown` | Same content; *Comments (4)* is a 40 px bar on a phone. | none (44 target) | |
 | `stats-page-*` | `stats.html#stats-overview` | Same cards and tables; the page scrolls (F5). | **App** (F5) | |
-| `settings-appearance-*` | `shell.html#shell-appearance` | Same controls. | none | |
+| `settings-appearance-*` | `shell.html#shell-appearance` | Settings › Appearance (Theme: System / Light / Dark; Scheme: Default, High contrast, Graphite). Same controls as the mockup. On a phone the pane starts 254 px down (F14) and the theme toggles are 36 px high (F2). | **App** (F14, F2) | layout.md, accessibility.md. |
+| `reviews-report-decided-*` | `report.html#report-findings` | The first finding marked *Comment* (the segment is selected) and the footer says *1 to comment*, *Comment on 1…* enabled. | none | |
+| `reviews-post-drawer-*` | `report.html#report-post` | The wide drawer *Post a review on bobcob7/edge#7*: summary, verdict, the draft comment with *Edit*, the `@mentions` note, and the footer *Cancel / Post review*. On a phone the footer wraps the button label (F13) and the footer buttons of the report that open it are under the bottom bar (F12). | **App** (F12, F13) | accessibility.md; feedback.md. |
 | `settings-models-*` | `settings-2.html#settings-models` | Phone endpoint rows list *Test connection / Edit… / Remove…* in a row, 40 px high; the mockup stacks them. | **App** | 44 px target on a phone. |
 | `settings-environments-*` | `settings-2.html#settings-environments` | *Remove…* and *Cancel…* are 3.55:1 (F6); 10 buttons are 40–43 px high on a phone. | **App** | contrast.md, accessibility.md. |
 | `more-sheet-*-phone` | `shell.html#shell-more-sheet` | Same sheet, same items. | none | |
@@ -289,8 +299,8 @@ touched, so they are older than the files above.
 
 ## Not run here
 
-- The Post drawer, the *Fix…* drawer and anything that needs `review_decide`, `cache_fetch` or the `unlisten`
-  plumbing (mock gaps, F11).
+- The *Fix…* drawer (not in the task's shot list; it needs a fix plan the mock does not return) and anything that needs the `unlisten`
+  plumbing (mock gap, F11). The Post drawer is shot now.
 - Real device checks (safe areas, the on-screen keyboard): headless Chromium has neither.
 - The Tauri window itself: the shots are the web view with the Tauri mock, not a native window.
 - A toast over an open conversation (see check 5).
