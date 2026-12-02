@@ -11,6 +11,7 @@ import {
 import { useAppDispatch, useAppSelector } from "../store";
 import { PHONE_QUERY } from "../styles/breakpoints";
 import { CloseIcon, ErrorIcon, InfoIcon, SuccessIcon, WarningIcon } from "./icons";
+import { Disclosure } from "./Disclosure";
 import { IconButton } from "./IconButton";
 import { undoHandler } from "./undo";
 import styles from "./ToastHost.module.css";
@@ -115,10 +116,11 @@ const ToastItem = ({ toast, paused, leaving, onDismiss }: ToastItemProps): JSX.E
           {toast.count > 1 && <span className={styles.repeat}> ×{toast.count}</span>}
         </p>
         {toast.detail !== undefined && (
-          <details className={styles.details}>
-            <summary>Details</summary>
-            <p className={styles.detail}>{toast.detail}</p>
-          </details>
+          <div className={styles.details}>
+            <Disclosure id={`toast-${toast.id}`} title="Details" level="row">
+              <p className={styles.detail}>{toast.detail}</p>
+            </Disclosure>
+          </div>
         )}
         {(action !== undefined || undoRun !== undefined) && (
           <div className={styles.actions}>
