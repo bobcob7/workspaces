@@ -42,8 +42,9 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Phone agent status label | Hidden on phones | Status word always shown | A86 | T16 | done (T16 Part A) |
 | Paste into the terminal (fallback) | Dialog | Inline panel above the terminal | A21e | T18 | planned |
 | Terminal text | Dialog | Drawer (wide) | A21f | T18 | planned |
-| New agent, New shell | Dialogs | Drawers (draft kept, dirty guard) | A21a, A21b | T19 | planned |
-| Reviews ↓ from the last active row into an open Dismissed group | ReviewsList.tsx arrow keys (one list) | Active and Dismissed are two lists: ↑/↓ stop at the end of each. Dismissed rows are reached by Tab or click | A12 (keyboard hint kept) | T20 | done, deviation: flagged in report |
+| New agent, New shell | Dialogs | Drawers (draft kept, dirty guard) | A21a, A21b | T19 | done |
+| "Starting…" on the Start agent button | Text | Button `loading` spinner; label stays "Start agent" | A21b | T19 | done |
+| Reviews ↓ from the last active row into an open Dismissed group | ReviewsList.tsx arrow keys (one list) | Active and Dismissed are two separate lists, each with its own ↑/↓ navigation; Tab moves between them. Dismissed rows are reached by Tab or click | A12 (keyboard hint kept) | T20 | done, deviation accepted by the orchestrator (shared List primitive unchanged) |
 | Watched repos | Top-bar button + dialog | Reviews top bar `⋯` › `Watched repos…` → Drawer | navigation.md (Reviews top bar); A21l | T20 | done |
 | Reviews `Dismissed` group (open or collapsed) | Session state only (`dismissedOpen`) | `Disclosure` `reviews-dismissed`, remembered in `ws.disclosure.reviews-dismissed` | Disclosure (disclosure.md) | T20 | done |
 | PR: `Review with options…`, `Dismiss`/`Restore`, `Open agent` | Visible header buttons | Pane header `⋯` | navigation.md › Action priority | T21 | done |
@@ -121,8 +122,8 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Wiki project | Dialog | Inline editor on the project chip | A22c | T30 | planned |
 | Discard unsaved wiki edits | `window.confirm` | ConfirmDialog "Discard changes?" (also on section and mode change) | A22d, A26 | T30 | planned |
 | Wiki editor preview (phone) | Side by side / toggle | Tabs Edit / Preview | layout.md | T30 | planned |
-| Stats cost explanation | `title` "Estimated at API rates" | Visible text | A81 | T31 | planned |
-| Language and share percentages | Tooltips | Visible text | A81 | T31 | planned |
+| Stats cost explanation | `title` "Estimated at API rates" | Status bar cost reads "$17.70 (est.)"; the note "Estimated at API rates." is visible under the Usage card | A81 | T31 | done |
+| Language and share percentages | Tooltips (`title` on the share bar) | The percentage is visible text beside the share bar | A81 | T31 | done |
 | Settings › Appearance | (new) | First settings group | color-and-theming.md | T3 | done |
 | Reviewer profile editor | Dialog | Pane view in Settings › Reviews | A21t | T32 | planned |
 | Delete / reset profile | Dialog | ConfirmDialog | A21u | T32 | planned |
@@ -149,6 +150,8 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | The shell's fallback back bar | App.tsx / ShellBackBar.tsx | Every pane has a `PaneHeader` with Back on phone | Pane header | T35 | planned |
 | `features/agents/StatusDot.tsx` | agents | Moved to `ui/StatusDot.tsx` (grows online/offline/stale) | `ui/StatusDot.tsx` | T11, T35 | planned |
 | `features/repos/SearchBox.tsx` | repos | Replaced by `ui/SearchField.tsx` | `ui/SearchField.tsx` | T26 | done |
+| Stats `title` tooltips on the token-kind segments, the disk path and the status bar cost | StatsPane cards, StatsBar.tsx | Each value is already visible text: the token list gives every kind's count and share, the disk path is shown, the cost reads "(est.)" | Token kinds list, card text, status bar (A81) | T31 | done |
+| Stats "Loading…" line on first load | StatsPane.tsx | First load shows a skeleton in each card (feedback.md › Loading; A45) | Skeleton cards, then the values | T31 | done |
 
 ## Renamed (no move)
 
