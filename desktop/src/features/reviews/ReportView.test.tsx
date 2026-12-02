@@ -7,6 +7,7 @@ import { fakeApi, head, pullRequest, remoteEnvironment, reviewRun, reviewsView, 
 import { realReport, reportComment, reviewReport } from "../../test/reportFixture";
 import { renderWithStore } from "../../test/render";
 import { clock } from "../environments/environments";
+import { ReportView } from "./ReportView";
 import { ReviewsList } from "./ReviewsList";
 import { ReviewsPane } from "./ReviewsPane";
 import { fetchReport } from "./reportsSlice";
@@ -167,8 +168,7 @@ describe("ReportView", () => {
 
   it("shows superseded findings read-only, without a control", async () => {
     renderReport();
-    await userEvent.click(await screen.findByRole("button", { name: "More filters" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: "Show superseded" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Show superseded" }));
     await userEvent.click(screen.getByRole("button", { name: /Optional/ }));
     const superseded = row("#2:duplicate-name-1");
     expect(superseded).toHaveTextContent("read-only");
@@ -196,7 +196,7 @@ describe("ReportView", () => {
     const first = await screen.findByRole("button", { name: /^9 Any client/ });
     first.focus();
     await userEvent.keyboard("{ArrowDown}");
-    expect(document.getElementById("toggle-security:retry-after-zero-1")).toHaveFocus();
+    expect(row("security:retry-after-zero-1").querySelector("button")).toHaveFocus();
     await userEvent.keyboard("c");
     expect(api.reviewDecide).toHaveBeenLastCalledWith(ws.repo, ws.ref, expect.objectContaining({ findings: ["security:retry-after-zero-1"], decision: "comment" }), "local", undefined);
     await userEvent.keyboard("{ArrowUp}{Backspace}");
@@ -218,8 +218,7 @@ describe("ReportView", () => {
     const report = reviewReport({ comments: [reportComment({ id: "security:a-1", priority: 9, decision: fixSent })] });
     const { api, store } = renderReport(report);
     expect(await screen.findByText("fix-login-rate")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "✓ Fix sent to" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: "Act again" }));
+    await userEvent.click(screen.getByRole("button", { name: "Act again" }));
     expect(api.reviewDecide).toHaveBeenCalledWith(ws.repo, ws.ref, { findings: ["security:a-1"], decision: "fix", suggestion: null, note: "" }, "local", undefined);
     await userEvent.click(screen.getByRole("link", { name: "fix-login-rate" }));
     expect(store.getState().ui.section).toBe("agents");
@@ -262,7 +261,8 @@ describe("ReportView", () => {
 
   it("says when every profile found nothing", async () => {
     renderReport(reviewReport({ comments: [], superseded: [] }));
-    expect(await screen.findByText("No findings from 2 profiles.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "No findings" })).toBeInTheDocument();
+    expect(screen.getByText("No findings from 2 profiles.")).toBeInTheDocument();
   });
 
   it("shows ws's error and keeps the Review agent tab", async () => {
@@ -305,6 +305,77 @@ describe("ReportView", () => {
     renderReport(realReport, reviewed({ reviews: [reviewRun({ recorded: false })] }));
     expect(screen.queryByRole("tab", { name: /Findings/ })).toBeNull();
     expect(screen.getByRole("tab", { name: "Review agent" })).toHaveAttribute("aria-selected", "true");
+  });
+  it("shows Show superseded as a toggle chip, not a menu", async () => {
+    renderReport();
+    const chip = await screen.findByRole("button", { name: "Show superseded" });
+    expect(chip).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("button", { name: "More filters" })).toBeNull();
+    await userEvent.click(chip);
+    expect(chip).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("shows the decision the finding has as a pressed segment", async () => {
+    const report = reviewReport({
+      comments: realReport.comments.map((c) =>
+        c.id === "security:retry-after-zero-1" ? { ...c, decision: { decision: "fix" as const, suggestion: null, note: "", at: "2026-10-26T18:30:00Z", done: null } } : c,
+      ),
+    });
+    renderReport(report);
+    const group = await screen.findByRole("group", { name: "Decision for security:retry-after-zero-1" });
+    expect(within(group).getByRole("button", { name: "Fix" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(group).getByRole("button", { name: "Comment" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("says why Comment… and Fix… are disabled when nothing is decided yet", async () => {
+    renderReport(reviewReport({ comments: realReport.comments.map((c) => ({ ...c, decision: null })) }));
+    const actions = within(await screen.findByLabelText("Actions"));
+    expect(actions.getByText("Decide at least one finding first")).toBeInTheDocument();
+    expect(actions.getByRole("button", { name: "Comment…" })).toBeDisabled();
+    expect(actions.getByRole("button", { name: "Comment…" })).toHaveAccessibleDescription("Decide at least one finding first");
+    expect(actions.getByRole("button", { name: "Fix…" })).toHaveAccessibleDescription("Decide at least one finding first");
+  });
+
+  it("shows a skeleton while the first read of the report is in flight", () => {
+    // The pane offers the Findings tab only once a report or an error is known, so the first read is rendered directly.
+    const review = reviewRun();
+    const pr = pullRequest({ group: "reviewed", reviews: [review] });
+    const store = testStore({ api: fakeApi({ reviewReport: vi.fn(() => new Promise<ReviewReport>(() => undefined)) }) });
+    renderWithStore(<ReportView pr={pr} review={review} working={false} />, store);
+    expect(screen.getByRole("status", { name: "Loading the report" })).toBeInTheDocument();
+    expect(screen.queryByRole("progressbar", { name: "Refreshing the report" })).toBeNull();
+  });
+
+  it("keeps the findings on screen and shows a refresh strip while a decision is saved", async () => {
+    renderReport(realReport, reviewed(), fakeApi({ reviewReport: vi.fn(async () => realReport), reviewDecide: vi.fn(() => new Promise<ReviewReport>(() => undefined)) }));
+    const group = await screen.findByRole("group", { name: "Decision for security:retry-after-zero-1" });
+    await userEvent.click(within(group).getByRole("button", { name: "Comment" }));
+    expect(await screen.findByRole("progressbar", { name: "Refreshing the report" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^7 Retry-After/ })).toBeInTheDocument();
+  });
+
+  it("shows an error with Retry, and Retry reads the report again", async () => {
+    const reviewReportMock = vi
+      .fn<() => Promise<ReviewReport>>()
+      .mockRejectedValueOnce({ code: "review_not_found", message: "no review" })
+      .mockResolvedValue(realReport);
+    renderReport(realReport, reviewed(), fakeApi({ reviewReport: reviewReportMock }));
+    expect(await screen.findByText("Couldn't load the report")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("button", { name: /^7 Retry-After/ })).toBeInTheDocument();
+    expect(reviewReportMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("says no finding matches the filters, and Clear filters brings them back", async () => {
+    const decided = reviewReport({
+      comments: realReport.comments.map((c) => ({ ...c, decision: { decision: "skip" as const, suggestion: null, note: "", at: "2026-10-26T18:30:00Z", done: null } })),
+    });
+    renderReport(decided);
+    await userEvent.click(await screen.findByRole("button", { name: "Hide decided" }));
+    expect(await screen.findByRole("heading", { name: "No findings match the filters" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.queryByRole("heading", { name: "No findings match the filters" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Hide decided" })).toHaveAttribute("aria-pressed", "false");
   });
 });
 
@@ -508,7 +579,7 @@ describe("ReportView on an environment", () => {
     const cut = reviewReport({ comments: realReport.comments.map((c, i) => (i === 0 ? { ...c, truncated: true } : c)) });
     renderRemote({ report: cut });
     await screen.findByRole("tab", { name: "Findings3" });
-    const toggle = document.getElementById(`toggle-${cut.comments[0]?.id}`);
+    const toggle = row(cut.comments[0]?.id ?? "").querySelector<HTMLElement>("button");
     expect(toggle).not.toBeNull();
     await userEvent.click(toggle as HTMLElement);
     expect(screen.getByText("This finding was cut to fit; open the full report on linux-server")).toBeInTheDocument();
