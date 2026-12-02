@@ -188,6 +188,7 @@
           </header>
           <div class="pane-body">
             <div class="readable stack stack--loose">
+              <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Couldn't move the profiles: moving failed</span></p>
               <p class="alert alert--info" role="status"><span class="icon" data-icon="info"></span><span>This app still overrides 2 profiles for the reviews it starts. Move them to config.toml so the command line uses them too.</span><button type="button" class="btn btn--neutral">Move to ws config</button></p>
 
               <div class="setting" role="group" aria-labelledby="rev-check">
@@ -531,6 +532,13 @@
                       <td data-label="Account"><span class="save-status save-status--error"><span class="icon" data-icon="error"></span>Couldn't sign in: the token was rejected.</span></td>
                       <td class="actions" data-label="Actions"><button type="button" class="icon-btn kit-flip" aria-label="Move lab.example.net up"><span class="icon" data-icon="chevron-down"></span></button><button type="button" class="icon-btn" aria-label="Move lab.example.net down"><span class="icon" data-icon="chevron-down"></span></button><button type="button" class="icon-btn" aria-label="Remove lab.example.net"><span class="icon" data-icon="close"></span></button></td>
                     </tr>
+                    <tr>
+                      <td data-label="Host"><span class="mono">forge.example.org</span></td>
+                      <td data-label="Forge"><select class="select" aria-label="Forge for forge.example.org" style="width: auto"><option>Auto (detected: none)</option><option>GitHub</option><option selected>Forgejo</option></select></td>
+                      <td data-label="Token"><div class="stack stack--tight"><span class="field__help">none</span><div><button type="button" class="btn btn--outlined">Set token</button></div></div></td>
+                      <td data-label="Account"></td>
+                      <td class="actions" data-label="Actions"><button type="button" class="icon-btn kit-flip" aria-label="Move forge.example.org up"><span class="icon" data-icon="chevron-down"></span></button><button type="button" class="icon-btn" aria-label="Move forge.example.org down"><span class="icon" data-icon="chevron-down"></span></button><button type="button" class="icon-btn" aria-label="Remove forge.example.org"><span class="icon" data-icon="close"></span></button></td>
+                    </tr>
                   </tbody>
                 </table>
               </div>
@@ -803,6 +811,7 @@
                     <button type="button" class="btn btn--outlined">Retry</button>
                   </div>
                   <p class="field__help field--error" role="alert">Couldn't save: this setting can't be written right now.</p>
+                  <span class="save-status"><span class="icon" data-icon="refresh"></span>Saving…</span>
                 </div>
               </div>
             </div>
