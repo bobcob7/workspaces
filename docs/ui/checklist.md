@@ -31,6 +31,11 @@ each item or say why it doesn't apply.
 - [ ] Empty, loading (first load and refresh) and error states exist for every new region
 - [ ] Disabled controls show their reason in visible text
 
+**Mockups (docs/ui/mockups.md)**
+- [ ] The matching mockup screen in `docs/ui/mockups/` is updated in this PR, or the change has no visible UI
+- [ ] Its screenshots are regenerated (`shoot.mjs`) and committed, and `node docs/ui/mockups/shoot.mjs --check` exits 0
+- [ ] A new screen has a new `<section class="screen" id=…>` and an entry in `docs/ui/mockups/index.html`; a removed screen loses both
+
 **Tests and evidence**
 - [ ] Vitest tests query by role and name (`getByRole("button", { name: "Remove…" })`)
 - [ ] Screenshots attached (method below): before/after, dark and light, wide and phone
@@ -38,7 +43,9 @@ each item or say why it doesn't apply.
 
 ## Screenshots
 
-Take them the same way every time so before/after pairs line up.
+Take them the same way every time so before/after pairs line up. These are
+screenshots of the running app. The mockup screenshots are made by
+`shoot.mjs` instead ([Updating a mockup](mockups.md)).
 
 | Item | Value |
 |---|---|
