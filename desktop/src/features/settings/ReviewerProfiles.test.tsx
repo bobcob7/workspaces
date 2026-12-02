@@ -100,12 +100,12 @@ describe("Reviewer profiles actions", () => {
     expect(await within(screen.getByRole("dialog")).findByText("profile is built in: set it to off instead")).toBeInTheDocument();
   });
 
-  it("opens an empty editor from New profile, beside Reset to defaults", async () => {
+  it("opens an empty editor from Add profile…, beside Reset to defaults", async () => {
     await open();
-    const newProfile = screen.getByRole("button", { name: "New profile" });
+    const newProfile = screen.getByRole("button", { name: "Add profile…" });
     expect(newProfile.nextElementSibling).toBe(screen.getByRole("button", { name: "Reset to defaults" }));
     await userEvent.click(newProfile);
-    const dialog = screen.getByRole("dialog", { name: "New reviewer profile" });
+    const dialog = screen.getByRole("region", { name: "New reviewer profile" });
     expect(within(dialog).getByLabelText("Name")).toHaveValue("");
     expect(within(dialog).getByLabelText("Guide")).toHaveValue("");
   });
