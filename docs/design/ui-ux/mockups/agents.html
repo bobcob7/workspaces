@@ -62,7 +62,7 @@
             </div>
             <div class="row-gap" role="group" aria-label="Environment">
               <button type="button" class="chip" aria-pressed="true"><span class="icon" data-icon="check"></span>All</button>
-              <button type="button" class="chip" aria-pressed="false" title="online"><span class="dot" data-status="online"></span>local</button>
+              <button type="button" class="chip" aria-pressed="false" title="online"><span class="dot" data-status="online"></span>This machine</button>
               <button type="button" class="chip" aria-pressed="false" title="online"><span class="dot" data-status="online"></span>mini</button>
               <button type="button" class="chip" aria-pressed="false" title="studio is offline (last seen 13:40)"><span class="dot" data-status="offline"></span>studio · offline</button>
               <button type="button" class="chip" aria-pressed="false" title="lab is offline (the ws daemon isn't running)"><span class="dot" data-status="stale"></span>lab · unknown</button>
@@ -281,6 +281,8 @@
         <li>Project: the ProjectTag chip reads "Project: Auth (inherited from scratch)" and "Edit project…" opens the Wiki project panel, shown inline here so it can be reviewed without a click (the source is a dialog).</li>
         <li>Scope chips carry the state words and the tooltip text from ScopeBadges (online, offline, removed, unknown).</li>
         <li>Details is one disclosure: open on desktop, collapsed on phone (not dropped, A86). Each fact from EntryPane is listed.</li>
+        <li>View switch: Conversation, Terminal, and Shell. Shell appears only when the agent's directory has a shell open (EntryPane.tsx, view toggle).</li>
+        <li>Phone More actions is closed in this default state. Its open form, with Detach, is on agents-detail-attached.</li>
         <li>Chips carry their meaning in text; the title tooltips are kept too (A81).</li>
         <li>"Started before the daemon" (EntryPane.tsx:360, the stale-shell chip in terminology.md; was "old environment") is in the header on both widths, and the Details row explains it in words (EntryPane.tsx:501 shows the same chip in phone facts).</li>
         <li>Children and Run are cards under Details; Progress is the root progress bar.</li>
@@ -314,7 +316,7 @@
               <button type="button" class="btn desk-only">Hide</button>
               <button type="button" class="btn btn--danger-text desk-only">Remove</button>
               <button type="button" class="btn btn--primary">Attach</button>
-              <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu" aria-expanded="true"><span class="icon" data-icon="more"></span></button>
+              <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu" aria-expanded="false"><span class="icon" data-icon="more"></span></button>
             </div>
             <div class="pane-header__sub">
               <span class="tag"><span class="icon" data-icon="bolt"></span>claude-opus-5-5</span>
@@ -331,6 +333,7 @@
           <div class="tabs" role="tablist" aria-label="View" style="padding: 0 var(--space-3)">
             <button type="button" class="tab" role="tab" aria-selected="true" title="Conversation"><span class="icon" data-icon="chat"></span>Conversation</button>
             <button type="button" class="tab" role="tab" aria-selected="false" title="Open a shell in ~/ws/fix-login-4f2a/workspaces"><span class="icon" data-icon="terminal"></span>Terminal</button>
+            <button type="button" class="tab" role="tab" aria-selected="false" title="The shell open in ~/ws/fix-login-4f2a/workspaces"><span class="icon" data-icon="terminal"></span>Shell</button>
           </div>
 
           <section class="disclosure desk-only">
@@ -386,9 +389,7 @@
                 </div>
                 <div class="row" role="treeitem" data-level="2" aria-selected="false">
                   <span class="dot" data-status="working"></span>
-                  <span class="row__main"><span class="row__title">fix-login-t1-review</span><span class="row__meta">Working · Reading the diff</span></span>
-                  <span class="tag" title="Started from this workspace; removed by the controller after it is removed"><span class="icon" data-icon="environment"></span>mini</span>
-                  <span class="tag">hidden</span>
+                  <span class="row__main"><span class="row__title">fix-login-t1-review</span><span class="row__meta">Working · Reading the diff</span><span class="row__meta"><span class="tag" title="Started from this workspace; removed by the controller after it is removed"><span class="icon" data-icon="environment"></span>mini</span> <span class="tag">hidden</span></span></span>
                   <button type="button" class="btn">Open</button>
                   <button type="button" class="btn btn--danger-text">Remove</button>
                 </div>
@@ -426,6 +427,64 @@
         <footer class="statusbar" data-kit="statusbar"></footer>
         <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
       </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 4a -->
+  <section class="screen" id="agents-detail-attached">
+    <header class="screen__head">
+      <h2>Agent detail: attached</h2>
+      <p class="screen__audit">Audit: A6, A20</p>
+      <ul class="screen__notes">
+        <li>Attached: Detach replaces Attach in the header (EntryPane's Detach button, shown when the agent is attached and its terminal is open). Desktop shows it as a header button; phone has it as the first item in More actions.</li>
+        <li>The More actions menu is open here because Detach is the point of this screen. It holds every item EntryPane's menu has for an attached agent: Open in editor, Open folder, Open terminal, Detach, Stop, Rename…, Hide, Remove….</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="attention"><span class="dot" data-status="needs-input"></span>2 need input</button>
+        </header>
+        <nav class="rail desk-only" data-kit="rail" data-current="agents"></nav>
+        <aside class="list desk-only" aria-label="Agents">
+          <div class="list__body" role="tree" aria-label="Agents">
+            <div class="row" role="treeitem" aria-selected="true"><span class="dot" data-status="working"></span><span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Needs attention · Working · Editing auth/session.ts</span></span><span class="row__trail">2m</span></div>
+          </div>
+        </aside>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back phone-only" aria-label="Back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title">
+              <span class="dot" data-status="working"></span>
+              <h1>fix-login</h1>
+              <span class="status desk-only">Working</span>
+              <span class="status phone-only">Working</span>
+            </div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn desk-only" aria-haspopup="menu">Open <span class="icon" data-icon="chevron-down"></span></button>
+              <button type="button" class="btn desk-only">Detach</button>
+              <button type="button" class="btn desk-only">Stop</button>
+              <button type="button" class="btn desk-only">Rename</button>
+              <button type="button" class="btn desk-only">Hide</button>
+              <button type="button" class="btn btn--danger-text desk-only">Remove</button>
+              <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu" aria-expanded="true"><span class="icon" data-icon="more"></span></button>
+            </div>
+            <div class="pane-header__sub">
+              <span class="tag"><span class="icon" data-icon="bolt"></span>claude-opus-5-5</span>
+              <span class="tag"><span class="icon" data-icon="environment"></span>This machine</span>
+              <span class="tag">owner/repo</span>
+              <span class="tag"><span class="icon" data-icon="project"></span>Project: Auth (inherited from scratch)</span>
+            </div>
+          </header>
+          <div class="tabs" role="tablist" aria-label="View" style="padding: 0 var(--space-3)">
+            <button type="button" class="tab" role="tab" aria-selected="true" title="Conversation"><span class="icon" data-icon="chat"></span>Conversation</button>
+            <button type="button" class="tab" role="tab" aria-selected="false" title="Open a shell in ~/ws/fix-login-4f2a/workspaces"><span class="icon" data-icon="terminal"></span>Terminal</button>
+          </div>
+          <div class="pane-body"></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
       <div class="menu phone-only" role="menu" aria-label="More actions" data-phone-anchor="header" style="top: 132px; right: var(--space-4)">
         <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="edit"></span>Open in editor</button>
         <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="external-link"></span>Open folder</button>
@@ -441,6 +500,56 @@
     </div>
   </section>
 
+  <!-- ================================================================ 4b -->
+  <section class="screen" id="agents-detail-runner">
+    <header class="screen__head">
+      <h2>Agent detail: running runner</h2>
+      <p class="screen__audit">Audit: A6, A20</p>
+      <ul class="screen__notes">
+        <li>A running runner (docs-pass, on This machine) shows Stop as an outlined header button on both widths (EntryPane's runner Stop, shown when the runner is running). Enabled here; the disabled form with its reason is on agents-detail-offline.</li>
+        <li>A runner has no Conversation or Terminal tabs (EntryPane's view toggle is for agents only), so the frame shows the header only.</li>
+        <li>No project: the ProjectTag chip reads "No project" and "Edit project…" opens the project panel (ProjectTag.tsx).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="attention"><span class="dot" data-status="needs-input"></span>2 need input</button>
+        </header>
+        <nav class="rail desk-only" data-kit="rail" data-current="agents"></nav>
+        <aside class="list desk-only" aria-label="Agents">
+          <div class="list__body" role="tree" aria-label="Agents">
+            <div class="row" role="treeitem" aria-selected="true"><span class="dot" data-status="running"></span><span class="row__main"><span class="row__title">docs-pass</span><span class="row__meta">Running · last report 9m ago</span></span><span class="row__trail">9m</span></div>
+          </div>
+        </aside>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back phone-only" aria-label="Back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title">
+              <span class="dot" data-status="running"></span>
+              <h1>docs-pass</h1>
+              <span class="status desk-only">Running</span>
+              <span class="status phone-only">Running</span>
+            </div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn desk-only" aria-haspopup="menu">Open <span class="icon" data-icon="chevron-down"></span></button>
+              <button type="button" class="btn btn--outlined">Stop</button>
+              <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu" aria-expanded="false"><span class="icon" data-icon="more"></span></button>
+            </div>
+            <div class="pane-header__sub">
+              <span class="tag"><span class="icon" data-icon="environment"></span>This machine</span>
+              <span class="chip">No project</span>
+              <button type="button" class="btn btn--outlined">Edit project…</button>
+            </div>
+          </header>
+          <div class="pane-body"></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+    </div>
+  </section>
+
   <!-- ================================================================ 5 -->
   <section class="screen" id="agents-detail-offline">
     <header class="screen__head">
@@ -452,7 +561,7 @@
         <li>The agent is hidden, so the menu offers Unhide (disabled with its reason); Hide is on the online agent screen above.</li>
         <li>Remote entries have no Open terminal in the menu (EntryPane: openShell is local only). Open in editor and Open folder are disabled with "The files are on studio". The Open ▾ menu lists those same two disabled items, so it is never empty for a remote agent (A111).</li>
         <li>The Conversation tab is disabled with "The conversation of an agent on studio isn't shown here yet. Use Terminal." The stopped placeholder is shown, as in EntryPane.</li>
-        <li>The stop-runner reason is shown for a remote running runner: "Stopping a ws runner on studio isn't supported yet". This agent is stopped, so the line sits under the tabs as the runner's reason, not in the menu.</li>
+        <li>Stop is the runner's control, shown disabled with its reason: "Stopping a ws runner on studio isn't supported yet" (remote.ts). EntryPane renders it only for a running runner (see agents-detail-runner for the enabled form). This screen shows the disabled form on a stopped agent so the reason can be reviewed; the reason line sits under the tabs.</li>
         <li>The Started note is the cross-environment case ("Started on studio from scratch on This machine"); the parent-note variants are listed under agents-detail.</li>
         <li>The other EntryPane placeholders (starting, handing over, shell elsewhere, unknown directory) sit in the view area, which T1 excludes. They are owned by T2 (conversation.html). Only the stopped placeholder is drawn here.</li>
       </ul>
@@ -479,6 +588,7 @@
             <div class="pane-header__actions">
               <button type="button" class="btn desk-only" aria-haspopup="menu">Open <span class="icon" data-icon="chevron-down"></span></button>
               <button type="button" class="btn btn--primary" aria-disabled="true" aria-describedby="offline-why">Resume</button>
+              <button type="button" class="btn btn--outlined" aria-disabled="true" aria-describedby="offline-stop">Stop</button>
               <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu" aria-expanded="true"><span class="icon" data-icon="more"></span></button>
             </div>
             <div class="pane-header__sub">
@@ -495,7 +605,7 @@
               <button type="button" class="tab" role="tab" aria-selected="false"><span class="icon" data-icon="terminal"></span>Terminal</button>
             </div>
             <p class="disabled-reason" id="offline-convo"><span class="icon" data-icon="info"></span>The conversation of an agent on studio isn't shown here yet. Use Terminal.</p>
-            <p class="disabled-reason"><span class="icon" data-icon="info"></span>Stopping a ws runner on studio isn't supported yet</p>
+            <p class="disabled-reason" id="offline-stop"><span class="icon" data-icon="info"></span>Stopping a ws runner on studio isn't supported yet</p>
             <p class="meta">The agent is stopped. Resume attaches to it and restarts it.</p>
             <dl class="dl">
               <dt>Started</dt><dd><span class="meta">Started on studio from scratch on This machine</span></dd>
@@ -676,7 +786,7 @@
               <span class="status desk-only">Stopped</span>
             </div>
             <div class="pane-header__actions">
-              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu" aria-expanded="true"><span class="icon" data-icon="more"></span></button>
+              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu" aria-expanded="false"><span class="icon" data-icon="more"></span></button>
             </div>
             <div class="pane-header__sub">
               <span class="meta">shell exited; workspace removed</span>
@@ -688,9 +798,6 @@
         </main>
         <footer class="statusbar" data-kit="statusbar"></footer>
         <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
-      </div>
-      <div class="menu" role="menu" aria-label="More actions" data-phone-anchor="header" style="top: 132px; right: var(--space-4)">
-        <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="close"></span>Close</button>
       </div>
     </div>
   </section>
