@@ -4,6 +4,8 @@ import { api as backend, type Api, type RemoteEnvironment } from "../../api";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { statusIsOld } from "../environments/environments";
 import { fetchEnvironments } from "../environments/environmentsSlice";
+import { PaneHeader } from "../../ui/PaneHeader";
+import { StatusDot, type DotStatus } from "../../ui/StatusDot";
 import { AddEnvironmentDialog } from "./AddEnvironmentDialog";
 import { CaCard } from "./CaCard";
 import { EnvironmentSettingsCard } from "./EnvironmentSettingsCard";
@@ -31,14 +33,15 @@ export const statusText = (env: RemoteEnvironment): string => {
   return env.lastSeen === null ? "offline" : `offline since ${clockOf(env.lastSeen)} (last seen)`;
 };
 
-const dotOf = (env: RemoteEnvironment): { readonly glyph: string; readonly className: string } => {
+/** The dot's status; its shape and word differ too, so the colour is never the only signal. */
+const dotOf = (env: RemoteEnvironment): DotStatus => {
   if (env.status === "online") {
-    return { glyph: "●", className: styles.online ?? "" };
+    return "online";
   }
   if (env.status === "pending" || env.state === "pending") {
-    return { glyph: "◌", className: styles.pending ?? "" };
+    return "pending";
   }
-  return { glyph: "○", className: styles.offline ?? "" };
+  return "offline";
 };
 
 const factsOf = (env: RemoteEnvironment): string => {
@@ -61,22 +64,18 @@ interface RowProps {
 }
 
 const EnvironmentRow = ({ env, onRotate, onRemove }: RowProps): JSX.Element => {
-  const dot = dotOf(env);
   const pending = env.state === "pending";
   return (
     <li className={styles.item} aria-label={env.name}>
-      <span className={`${styles.dot} ${dot.className}`} aria-hidden="true">
-        {dot.glyph}
-      </span>
       <span className={styles.name}>{env.name}</span>
-      <span>{statusText(env)}</span>
+      <StatusDot status={dotOf(env)} label={statusText(env)} showLabel />
       <span className={styles.facts}>{factsOf(env)}</span>
       <span className={styles.buttons}>
         <Button size="small" aria-label={`Rotate ${env.name}`} onClick={onRotate}>
-          Rotate
+          Rotate…
         </Button>
         <Button size="small" color="error" aria-label={`${pending ? "Cancel" : "Remove"} ${env.name}`} onClick={onRemove}>
-          {pending ? "Cancel" : "Remove"}
+          {pending ? "Cancel…" : "Remove…"}
         </Button>
       </span>
       {env.hello?.claude === "missing" && <span className={styles.hint}>Install Claude Code on this machine, then try again.</span>}
@@ -101,7 +100,7 @@ export const EnvironmentsGroup = ({ client = backend }: EnvironmentsGroupProps):
   }, [dispatch]);
   return (
     <section className={styles.group} aria-label="Environments">
-      <h1 className={styles.title}>Environments</h1>
+      <PaneHeader title="Environments" actions={[]} />
       <p className={styles.help}>Other machines whose workspaces and agents show up here. Each one runs <code>ws env agent run</code>.</p>
       {error !== null && <Alert severity="error">{error}</Alert>}
       {warnings.map((warning) => (
@@ -114,11 +113,9 @@ export const EnvironmentsGroup = ({ client = backend }: EnvironmentsGroupProps):
       )}
       <ul className={styles.list} aria-label="Environments list">
         <li className={styles.item} aria-label="local">
-          <span className={`${styles.dot} ${styles.online}`} aria-hidden="true">
-            ●
-          </span>
           <span className={styles.name}>local</span>
-          <span className={styles.facts}>this machine</span>
+          <StatusDot status="online" label="this machine" showLabel />
+          <span className={styles.facts}>This machine</span>
         </li>
         {items.map((env) => (
           <EnvironmentRow
@@ -131,7 +128,7 @@ export const EnvironmentsGroup = ({ client = backend }: EnvironmentsGroupProps):
       </ul>
       <div className={styles.buttons}>
         <Button size="small" variant="outlined" onClick={() => setDialog({ kind: "add" })}>
-          Add environment
+          Add environment…
         </Button>
       </div>
       <CaCard client={client} />
