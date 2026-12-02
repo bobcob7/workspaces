@@ -110,7 +110,7 @@ describe("CommentDialog", () => {
     expect(lastNotice(store.getState())).toEqual({
       severity: "success",
       message: "Review posted.",
-      action: { label: "View on GitHub", href: "https://github.com/bobcob7/buff-bear/pull/42#pullrequestreview-99" },
+      action: { label: "Open on GitHub", href: "https://github.com/bobcob7/buff-bear/pull/42#pullrequestreview-99" },
     });
   });
 
