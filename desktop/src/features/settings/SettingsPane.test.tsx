@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { Api, ConfigListing } from "../../api";
 import { fakeApi, listedProfiles, notificationSettings, openSettings, reviewSettings, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
+import { installTokenStyles } from "../../test/theme";
+import { AppThemeProvider, THEME_KEY } from "../../styles/useTheme";
 import { SettingsList } from "./SettingsList";
 import { groupChosen, saveReviewSettings, settingsReducer } from "./settingsSlice";
 import { SettingsPane } from "./SettingsPane";
@@ -234,9 +236,20 @@ describe("SettingsList", () => {
     return items.map((item) => item.textContent);
   };
 
-  it("lists the seven groups in order", () => {
+  it("lists Appearance first, then the other groups in order", () => {
     renderWithStore(<SettingsList />, testStore());
-    expect(groupNames()).toEqual(["Repos", "Reviews", "Forges", "Models", "Agent roles", "Notifications", "Workspaces", "Environments", "About"]);
+    expect(groupNames()).toEqual([
+      "Appearance",
+      "Repos",
+      "Reviews",
+      "Forges",
+      "Models",
+      "Agent roles",
+      "Notifications",
+      "Workspaces",
+      "Environments",
+      "About",
+    ]);
   });
 
   it("still lists Workspaces in the web app", () => {
@@ -341,5 +354,27 @@ describe("Workspaces in the web app", () => {
     expect(await screen.findByText(/The web app has no Open buttons/)).toBeInTheDocument();
     expect(screen.getByLabelText("File manager command")).toBeInTheDocument();
     expect(screen.getByLabelText("Editor command")).toBeInTheDocument();
+  });
+});
+
+describe("Appearance", () => {
+  it("opens from the list without waiting for the settings to load", async () => {
+    const removeTokenStyles = installTokenStyles();
+    localStorage.setItem(THEME_KEY, "light");
+    try {
+      const store = testStore();
+      store.dispatch(groupChosen("appearance"));
+      renderWithStore(
+        <AppThemeProvider>
+          <SettingsPane />
+        </AppThemeProvider>,
+        store,
+      );
+      expect(await screen.findByRole("heading", { name: "Appearance" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Light" })).toHaveAttribute("aria-pressed", "true");
+    } finally {
+      removeTokenStyles();
+      localStorage.clear();
+    }
   });
 });
