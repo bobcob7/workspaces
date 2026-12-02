@@ -75,10 +75,10 @@ export const RefsTable = ({ repoId, kind, refs, defaultBranch, entries, empty }:
                 {entry.name}
               </ChipButton>
             ))}
-            <Button size="small" onClick={() => dispatch(dialogOpened("agent", [spec]))} aria-label={`New agent on ${ref.name}`}>
+            <Button size="small" onClick={() => dispatch(dialogOpened("agent", [spec]))} aria-label={`New agent here on ${ref.name}`}>
               New agent here
             </Button>
-            <Button size="small" onClick={() => dispatch(dialogOpened("shell", [spec]))} aria-label={`New shell on ${ref.name}`}>
+            <Button size="small" onClick={() => dispatch(dialogOpened("shell", [spec]))} aria-label={`New shell here on ${ref.name}`}>
               New shell here
             </Button>
           </div>

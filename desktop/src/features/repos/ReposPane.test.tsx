@@ -70,7 +70,7 @@ describe("ReposPane", () => {
 
   it("starts an agent on a branch", async () => {
     const { store } = await renderPane();
-    await userEvent.click(screen.getByRole("button", { name: "New agent on feat/rate-limit" }));
+    await userEvent.click(screen.getByRole("button", { name: "New agent here on feat/rate-limit" }));
     expect(store.getState().ui).toMatchObject({ dialog: "agent", dialogSpecs: [`${id}@feat/rate-limit`] });
   });
 
@@ -110,6 +110,19 @@ describe("ReposPane", () => {
     });
     await userEvent.click(screen.getByRole("button", { name: "Fetch" }));
     expect(await screen.findByText(/could not resolve host/)).toBeInTheDocument();
+  });
+
+  it("raises an error toast with Retry when Fetch fails", async () => {
+    const { store } = await renderPane({
+      cacheFetch: vi.fn(async () => [{ id, error: { code: "fetch_failed", message: "could not resolve host" } }]),
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Fetch" }));
+    await waitFor(() =>
+      expect(lastNotice(store.getState())).toMatchObject({
+        severity: "error",
+        action: { label: "Retry", command: { kind: "fetchRepo", target: id } },
+      }),
+    );
   });
 
   it("says which workspaces keep working before removing", async () => {
@@ -170,8 +183,8 @@ describe("ReposPane", () => {
   it("keeps each branch's actions in its row, without hover", async () => {
     await renderPane();
     const row = screen.getByRole("row", { name: /feat\/rate-limit/ });
-    expect(within(row).getByRole("button", { name: "New agent on feat/rate-limit" })).toBeVisible();
-    expect(within(row).getByRole("button", { name: "New shell on feat/rate-limit" })).toBeVisible();
+    expect(within(row).getByRole("button", { name: "New agent here on feat/rate-limit" })).toBeVisible();
+    expect(within(row).getByRole("button", { name: "New shell here on feat/rate-limit" })).toBeVisible();
   });
 
   it("says so when the repo has no tags", async () => {
