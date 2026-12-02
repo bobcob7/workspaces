@@ -37,7 +37,7 @@ const open = async (api: Api = fakeApi()) => {
   return { api, store };
 };
 
-const spec = (): HTMLElement => screen.getByRole("textbox", { name: "Repo spec" });
+const spec = (): HTMLElement => screen.getByRole("textbox", { name: "Try a spec" });
 
 describe("Repos", () => {
   afterEach(() => {

@@ -212,9 +212,11 @@ const SpecRow = (): JSX.Element => {
       wide
       help="Shows what a spec resolves to with the settings above, without cloning. Uses ws cache resolve and ws cache search."
       errors={[]}
+      controlId="repo-spec"
     >
       <div className={settingsStyles.inline}>
         <TextField
+          id="repo-spec"
           size="small"
           className={settingsStyles.mono}
           value={text}
@@ -226,7 +228,6 @@ const SpecRow = (): JSX.Element => {
               submit();
             }
           }}
-          slotProps={{ htmlInput: { "aria-label": "Repo spec" } }}
         />
         <Button size="small" disabled={query === ""} onClick={submit}>
           Resolve

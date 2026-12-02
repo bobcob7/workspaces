@@ -157,14 +157,17 @@ const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.
         label="Check for pull requests"
         help="How often watched repos are checked with gh."
         errors={[error("checkIntervalMinutes")]}
+        controlId="check-interval"
+        combobox
         status={saves.status("checkInterval")}
       >
         <TextField
+          id="check-interval"
           select
+          slotProps={{ select: { labelId: "check-interval-label" } }}
           size="small"
           value={settings.checkIntervalMinutes}
           onChange={(e) => save("checkInterval", { checkIntervalMinutes: Number(e.target.value) })}
-          slotProps={{ htmlInput: { "aria-label": "Check interval" } }}
         >
           {intervals.map((m) => (
             <MenuItem key={m} value={m}>
@@ -181,15 +184,18 @@ const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.
           </>
         }
         errors={[configErrors["review.timeout"]]}
+        controlId="review-timeout"
+        combobox
         status={saves.status("timeout")}
       >
         <div className={styles.inline}>
           <TextField
+            id="review-timeout"
             select
+            slotProps={{ select: { labelId: "review-timeout-label" } }}
             size="small"
             value={timeoutValue}
             onChange={(e) => saveConfig("timeout", { key: "review.timeout", values: [e.target.value] })}
-            slotProps={{ htmlInput: { "aria-label": "Review wait timeout" } }}
           >
             {timeoutOptions(timeoutValue).map((option) => (
               <MenuItem key={option.value} value={option.value}>
@@ -212,11 +218,13 @@ const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.
           </>
         }
         errors={[configErrors["review.remove_finished"]]}
+        controlId="review-remove-finished"
         status={saves.status("removeFinished")}
       >
         <FormControlLabel
           control={
             <Checkbox
+              id="review-remove-finished"
               size="small"
               checked={removeFinished?.value === true}
               onChange={(e) => saveConfig("removeFinished", { key: "review.remove_finished", values: [String(e.target.checked)] })}
@@ -256,15 +264,18 @@ const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.
           </>
         }
         errors={[error("model"), error("permissionMode")]}
+        controlId="review-agent-model"
+        combobox
         status={saves.status("reviewAgent")}
       >
         <div className={styles.inline}>
           <TextField
+            id="review-agent-model"
             select
             size="small"
             value={settings.model}
             onChange={(e) => save("reviewAgent", { model: e.target.value })}
-            slotProps={{ select: { displayEmpty: true }, htmlInput: { "aria-label": "Review agent model" } }}
+            slotProps={{ select: { displayEmpty: true, labelId: "review-agent-model-label" } }}
           >
             {models.map((m) => (
               <MenuItem key={m} value={m}>
@@ -329,7 +340,7 @@ const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.
                 save("maxAutoReviews", { maxAutoReviews: Number(max) }, () => setMax(String(settings.maxAutoReviews)));
               }
             }}
-            slotProps={{ htmlInput: { min: 1, max: 20, "aria-label": "Auto-reviews at once", className: styles.number } }}
+            slotProps={{ htmlInput: { min: 1, max: 20, className: styles.number } }}
           />
           <span className={styles.help}>review agents</span>
         </div>
@@ -389,7 +400,6 @@ const NotificationsGroup = ({ settings }: { readonly settings: NotificationSetti
 
 interface OpenCommandRowProps {
   readonly label: string;
-  readonly inputLabel: string;
   readonly help: ReactNode;
   readonly field: keyof OpenSettings;
   readonly value: string;
@@ -398,7 +408,7 @@ interface OpenCommandRowProps {
 }
 
 /** One command, saved on blur when it changed. A rejected save puts back the saved value. */
-const OpenCommandRow = ({ label, inputLabel, help, field, value, placeholder, error }: OpenCommandRowProps): JSX.Element => {
+const OpenCommandRow = ({ label, help, field, value, placeholder, error }: OpenCommandRowProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const [draft, setDraft] = useDraft(value);
   const saves = useRowSaves();
@@ -426,7 +436,6 @@ const OpenCommandRow = ({ label, inputLabel, help, field, value, placeholder, er
         placeholder={placeholder}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={save}
-        slotProps={{ htmlInput: { "aria-label": inputLabel } }}
       />
     </Row>
   );
@@ -447,7 +456,6 @@ const WorkspacesGroup = ({ settings }: { readonly settings: OpenSettings }): JSX
       {isWeb() && <p className={styles.help}>The web app has no Open buttons. These commands are kept on the server for parity with the desktop app.</p>}
       <OpenCommandRow
         label="File manager"
-        inputLabel="File manager command"
         help="Opens a workspace's folder. Empty uses the system's. The folder is added at the end, or where {path} is."
         field="fileManager"
         value={settings.fileManager}
@@ -456,7 +464,6 @@ const WorkspacesGroup = ({ settings }: { readonly settings: OpenSettings }): JSX
       />
       <OpenCommandRow
         label="Editor"
-        inputLabel="Editor command"
         help={
           <>
             Opens a workspace in your editor: its repo when it has exactly one, otherwise the workspace folder. Empty uses VS Code's{" "}

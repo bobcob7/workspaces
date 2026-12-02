@@ -8,23 +8,43 @@ export interface RowProps {
   readonly errors: readonly (string | undefined)[];
   /** The control goes under the text, full width. */
   readonly wide?: boolean;
-  /** The id of the control, so the label names it (a real `<label for>`). */
+  /** The id of the control, so the label names it (a real `<label for>`). Leave it out for a row with several controls or a list: the label is then plain text naming the group. */
   readonly controlId?: string;
+  /**
+   * The control is a MUI select, whose `id` lands on a `div`, which no `<label for>` can name. The label is then a span
+   * the select names itself by (`labelId` = `${controlId}-label`), and a click on it focuses the select.
+   */
+  readonly combobox?: boolean;
   /** The save status of an autosaved control (SaveStatus), shown after the control. */
   readonly status?: ReactNode;
   readonly children: ReactNode;
 }
 
 /** One setting: its label and help text, with the control, its save status and any error beside them. */
-export const Row = ({ label, help, errors, wide = false, controlId, status, children }: RowProps): JSX.Element => {
-  const labelId = useId();
+export const Row = ({ label, help, errors, wide = false, controlId, combobox = false, status, children }: RowProps): JSX.Element => {
+  const generated = useId();
+  const labelId = controlId === undefined ? generated : `${controlId}-label`;
   const shown = errors.filter((e) => e !== undefined);
   return (
-    <div className={wide ? styles.wideRow : styles.row} role="group" aria-labelledby={labelId}>
+    <div
+      className={wide ? styles.wideRow : styles.row}
+      role="group"
+      {...(controlId === undefined ? { "aria-labelledby": labelId } : {})}
+    >
       <div className={wide ? styles.wideText : styles.text}>
-        <label id={labelId} htmlFor={controlId} className={styles.label}>
-          {label}
-        </label>
+        {controlId === undefined || combobox ? (
+          <span
+            id={labelId}
+            className={styles.label}
+            onClick={combobox && controlId !== undefined ? () => document.getElementById(controlId)?.focus() : undefined}
+          >
+            {label}
+          </span>
+        ) : (
+          <label id={labelId} htmlFor={controlId} className={styles.label}>
+            {label}
+          </label>
+        )}
         {help !== undefined && <span className={styles.help}>{help}</span>}
       </div>
       <div className={styles.control}>

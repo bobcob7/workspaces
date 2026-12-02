@@ -23,6 +23,26 @@ describe("Row", () => {
     expect(screen.getByRole("group", { name: "Check interval" })).toContainElement(screen.getByRole("button", { name: "Pick" }));
   });
 
+  it("renders no label tied to nothing when it has no control id", () => {
+    const { container } = render(
+      <Row label="Hosts" errors={[]}>
+        <button type="button">Edit</button>
+      </Row>,
+    );
+    expect(container.querySelector("label")).toBeNull();
+  });
+
+  it("names a select by its label and focuses it on a click of the label", async () => {
+    render(
+      <Row label="Interval" errors={[]} controlId="interval" combobox>
+        <div id="interval" role="combobox" tabIndex={0} aria-expanded="false" aria-labelledby="interval-label" />
+      </Row>,
+    );
+    expect(screen.getByRole("combobox", { name: "Interval" })).toBeInTheDocument();
+    await userEvent.click(screen.getByText("Interval"));
+    expect(screen.getByRole("combobox")).toHaveFocus();
+  });
+
   it("shows the first error as an alert", () => {
     render(
       <Row label="At most" errors={[undefined, "at most 20", "other"]}>
