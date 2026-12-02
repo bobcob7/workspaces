@@ -20,6 +20,7 @@
 }
 
 .field {
+  /* No token covers a select width: 140px fits the root and depth selects without clipping. */
   min-width: 140px;
 }
 

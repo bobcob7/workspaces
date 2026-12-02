@@ -16,6 +16,7 @@
 }
 
 .form > :first-child {
+  /* No token covers a field basis: 240px keeps the input usable before the controls wrap under it. */
   flex: 1 1 240px;
   min-width: 0;
 }
@@ -36,6 +37,7 @@
 }
 
 .sort {
+  /* No token covers a select width: 160px fits the longest sort label without clipping. */
   min-width: 160px;
 }
 
@@ -45,6 +47,7 @@
 
 .help {
   border-collapse: collapse;
+  /* No token covers a popover width: 520px caps the syntax table so its rows stay readable. */
   max-width: 520px;
   padding: var(--space-3);
   font-size: var(--font-size-md);

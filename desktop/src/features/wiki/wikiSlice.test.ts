@@ -2,7 +2,7 @@ import { lastNotice } from "../ui/uiSlice";
 import { describe, expect, it, vi } from "vitest";
 import type { WikiCheckResult, WikiGraphResult, WikiLinksResult, WikiPage, WikiPageSummary, WikiPutInput, WikiPutResult, WikiScopeStatus, WikiSearchResult } from "../../api";
 import { fakeApi, testStore } from "../../test/fixtures";
-import { citeWikiPages, loadCheck, loadConversationPages, loadGraph, loadPages, loadProject, loadScopes, movePage, openPage, openReference, pageSelected, removePage, runSearch, savePage, setProject, wikiLinkOpened, wikiModeChosen, wikiPageGraphChosen, wikiReducer, wikiScopeChosen, wikiWorkspaceChosen } from "./wikiSlice";
+import { citeWikiPages, loadCheck, loadConversationPages, loadGraph, loadPages, loadProject, loadScopes, movePage, openPage, openReference, pageSelected, removePage, runSearch, savePage, syncGlobal, setProject, wikiLinkOpened, wikiModeChosen, wikiPageGraphChosen, wikiReducer, wikiScopeChosen, wikiWorkspaceChosen } from "./wikiSlice";
 import type { WikiState } from "./wikiSlice";
 
 const scope = (name: string, kind: WikiScopeStatus["kind"]): WikiScopeStatus => ({
@@ -517,6 +517,26 @@ describe("wikiSlice failures and races", () => {
       expect(api.wikiPut).toHaveBeenCalledWith(expect.anything(), "ws-1");
       expect(api.wikiMove).toHaveBeenCalledWith("wp-1", "b", p.etag, false, "ws-1");
       expect(api.wikiRemove).toHaveBeenCalledWith("wp-1", p.etag, "ws-1");
+    });
+  });
+
+  describe("syncGlobal toasts", () => {
+    it("shows a running toast while the sync is pending, then replaces it with the success toast", async () => {
+      let finish: (() => void) | undefined;
+      const wikiSync = vi.fn(
+        () =>
+          new Promise<{ fetched: number; removed: number; pages: number; bytes: number; since: string; warnings: string[] }>((resolve) => {
+            finish = () => resolve({ fetched: 3, removed: 0, pages: 3, bytes: 1, since: "", warnings: [] });
+          }),
+      );
+      const store = testStore({ api: fakeApi({ wikiSync }) });
+      const done = store.dispatch(syncGlobal());
+      expect(store.getState().ui.toasts).toMatchObject([{ severity: "info", message: "Syncing global pages…", key: "wiki-sync" }]);
+      finish?.();
+      await done;
+      const toasts = store.getState().ui.toasts;
+      expect(toasts).toHaveLength(1);
+      expect(toasts[0]).toMatchObject({ severity: "success", message: "Synced 3 global pages", key: "wiki-sync" });
     });
   });
 });
