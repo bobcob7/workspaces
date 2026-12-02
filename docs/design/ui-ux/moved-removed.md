@@ -18,13 +18,13 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Toasts | One `Snackbar` at the bottom-left, one at a time | Toast stack bottom-right (3 at most) on desktop; bottom-centre above the bottom nav and reply box on phone | feedback.md › Toasts (A32–A38); stack because agents finish in parallel | T6 | done |
 | Errors after an action | Auto-hiding error toast (8 s) | Error toast that stays until dismissed, raw text in its Details | Errors never rely on an auto-hiding toast (A37) | T6 | done |
 | App warnings | One `Alert` joining every warning with " · " | One `Banner` per warning under the top bar (phone: under the pane header) | feedback.md › Errors (lasting condition) | T13 | done |
-| Phone "N waiting" badge | Back bar | Agents slot of the bottom navigation (`CountBadge` "N need input") | layout.md › Phone; rename A101 | T13, T14 | done (T13: removed from the back bar); planned (T14: bottom navigation) |
-| Section rail on phone | Rail (hidden or squeezed) | Bottom navigation: Agents, Reviews, Loops, Wiki, More | Decision 1 (README) | T14 | planned |
-| Repos, Artifacts, Stats, Settings on phone | Rail | More sheet (bottom sheet) with their badges | Decision 1 | T14 | planned |
-| Status bar values on phone | Bottom status bar | Top of the More sheet | layout.md › App shell (status bar not shown on phone) | T14 | planned |
+| Phone "N waiting" badge | Back bar | Agents slot of the bottom navigation (`CountBadge` "N need input") | layout.md › Phone; rename A101 | T13, T14 | done (T13: removed from the back bar); done (T14: bottom navigation) |
+| Section rail on phone | Rail (hidden or squeezed) | Bottom navigation: Agents, Reviews, Loops, Wiki, More | Decision 1 (README) | T14 | done |
+| Repos, Artifacts, Stats, Settings on phone | Rail | More sheet (bottom sheet) with their badges | Decision 1 | T14 | done |
+| Status bar values on phone | Bottom status bar | Top of the More sheet | layout.md › App shell (status bar not shown on phone) | T14 | done |
 | Section actions on phone (New agent, Add repo, …) | Top bar | Top bar on list screens; pane header `⋯` on detail screens | navigation.md › Sections | T5, T13 | planned |
-| Rail shortcut hint | `title="Agents (⌘1)"` | Tooltip with `Kbd` (⌘ on macOS, Ctrl elsewhere) and the `?` shortcuts panel | iconography.md › Rules 2; A10–A13 | T14 | planned |
-| Sidebar toggle shortcut hint | `title` "(⌘B)" | IconButton tooltip with `Kbd` | same | T14 | planned |
+| Rail shortcut hint | `title="Agents (⌘1)"` | Tooltip with `Kbd` (⌘ on macOS, Ctrl elsewhere) and the `?` shortcuts panel | iconography.md › Rules 2; A10–A13 | T14 | done |
+| Sidebar toggle shortcut hint | `title` "(⌘B)" | IconButton tooltip with `Kbd` | same | T14 | done |
 | Agent: `Detach`, `Rename…`, `Hide`/`Unhide`, `Stop runner`, `Remove…` | Visible buttons / phone menu (disagreeing, A20) | Pane header `⋯` (Remove last after a divider) | navigation.md › Action priority per pane | T16 | planned |
 | Agent: Open in editor / Open folder / Open terminal | "Open..." text menu with a hand-drawn chevron | `Open ▾` MenuButton, visible on wide | navigation.md; terminology renames | T16 | planned |
 | Agent details facts | ▴/▾ toggle (desktop) and a `Details` button (phone) | `Details` disclosure (remembered, `ws.agentDetailsExpanded`), resizable against the conversation | disclosure.md › Collapsibles that already exist; A29, A86 | T16 | planned |
@@ -78,7 +78,7 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Agent role editor | Dialog | Pane view in Settings › Agent roles | A21v | T34 | planned |
 | Remove / reset role | Dialog | ConfirmDialog | A21w | T34 | planned |
 | Remove / cancel environment, Rotate the CA | Dialogs ("Keep" button; CA in primary style) | ConfirmDialogs (`Cancel`; danger verb) | A21o, A21p, A24, A100 | T34 | planned |
-| Keyboard shortcuts help | (none; review shortcuts undiscoverable) | `?` panel and Settings › About › `Keyboard shortcuts…` | A12, A13 | T14, T34 | planned |
+| Keyboard shortcuts help | (none; review shortcuts undiscoverable) | `?` panel and Settings › About › `Keyboard shortcuts…` | A12, A13 | T14, T34 | done (T14: `?` panel); planned (T34: Settings › About entry) |
 | List column width | Fixed 300/220px | Resizable (`ws.layout.listWidth.<section>`), still collapsible with Mod+B | layout.md › Resizable panels | T13 | planned |
 | Pane header tags on phone | Tags row under the title in the pane header | Hidden in the phone `PaneHeader` (one line: Back, title, primary, ⋯); the pane's `Details` disclosure keeps the tags | layout.md › Pane anatomy; kit `.pane-header__sub` hidden at 720px; navigation.md rule 4 | T5 | done |
 
