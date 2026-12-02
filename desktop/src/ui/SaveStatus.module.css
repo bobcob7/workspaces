@@ -1,0 +1,21 @@
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.check {
+  display: inline-flex;
+  color: var(--color-success);
+}
+
+.saved {
+  color: var(--color-text-muted);
+}
+
+.error {
+  color: var(--color-danger);
+}
