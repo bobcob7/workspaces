@@ -11,6 +11,8 @@ export interface InlineEditorProps {
   readonly validate?: (value: string) => string | null;
   readonly multiline?: boolean;
   readonly autoFocus?: boolean;
+  /** "password" hides the text while it is typed (a token). Not used with multiline. */
+  readonly inputType?: "text" | "password";
 }
 
 // A value edited in place. Enter saves (Mod+Enter when multiline), Esc reverts, leaving the field saves. A rejected save
@@ -23,6 +25,7 @@ export const InlineEditor = ({
   validate,
   multiline = false,
   autoFocus = false,
+  inputType = "text",
 }: InlineEditorProps): JSX.Element => {
   const [draft, setDraftState] = useState(value);
   // Blur and Enter read the ref, so they always see the latest text, even before a render.
@@ -93,6 +96,7 @@ export const InlineEditor = ({
         size="small"
         label={label}
         value={draft}
+        type={multiline ? undefined : inputType}
         multiline={multiline}
         autoFocus={autoFocus}
         fullWidth
