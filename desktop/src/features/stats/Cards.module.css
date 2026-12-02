@@ -1,69 +1,41 @@
-.scroll {
-  max-width: 100%;
-  overflow-x: auto;
-}
-
-.table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-
-.table th,
-.table td {
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--border);
-  text-align: left;
-  white-space: nowrap;
-}
-
-.table th {
-  color: var(--text-muted);
-  font-weight: 500;
-  white-space: normal;
-}
-
-.wideTable {
-  min-width: 0;
-}
-
-.numeric {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.groupRow th {
-  padding-top: 12px;
-  color: var(--text);
-  font-weight: 650;
-}
-
+/* Shared by the stats cards: the share and token bars, the note under a card and the language group headings. Tables use DataTable. */
 .footnote {
-  margin: 8px 0 0;
-  color: var(--text-muted);
-  font-size: 12px;
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
 }
 
 .list {
-  margin: 0 0 12px;
+  margin: 0 0 var(--space-3);
+  /* The list indent has no token. */
   padding-left: 18px;
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-md);
+}
+
+.groupHeading {
+  margin: var(--space-3) 0 var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .bar {
   display: flex;
+  /* A 10px bar has no token. */
   height: 10px;
-  margin-bottom: 12px;
-  border-radius: 5px;
-  background: var(--border);
+  margin-bottom: var(--space-3);
+  border-radius: var(--radius-full);
+  background: var(--color-border);
   overflow: hidden;
 }
 
 .segment {
   min-width: 0;
   height: 100%;
-  background: var(--accent);
+  background: var(--color-accent);
 }
 
 .segmentOutput {
@@ -78,33 +50,30 @@
   opacity: 0.25;
 }
 
+.shareCell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .shareTrack {
+  display: block;
+  /* A share track has no token; 80px (56px on a phone) is its width. */
   width: 80px;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--border);
+  /* A 6px track has no token of its own: the spacing step is 6px. */
+  height: var(--space-1-5);
+  border-radius: var(--radius-xs);
+  background: var(--color-border);
   overflow: hidden;
 }
 
 .shareFill {
+  display: block;
   height: 100%;
-  background: var(--accent);
+  background: var(--color-accent);
 }
 
 @media (max-width: 720px) {
-  .table {
-    font-size: 12px;
-  }
-
-  .table th,
-  .table td {
-    padding: 6px 4px;
-  }
-
-  .wideTable {
-    min-width: 480px;
-  }
-
   .shareTrack {
     width: 56px;
   }
