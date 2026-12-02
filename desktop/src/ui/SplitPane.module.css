@@ -1,0 +1,101 @@
+/* Ported from docs/design/ui-ux/mockups/kit.css (.split, .splitter, .splitter-v, .splitter--h). */
+
+.split {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.splitVertical {
+  flex-direction: row;
+}
+
+.splitHorizontal {
+  flex-direction: column;
+}
+
+.primary {
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.secondary {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.stackedPane {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.splitter {
+  position: relative;
+  flex: none;
+  z-index: var(--z-splitter);
+}
+
+.splitter:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+.splitter::before {
+  content: "";
+  position: absolute;
+  background: var(--color-border);
+}
+
+.splitter:hover::before,
+.splitter:focus-visible::before {
+  background: var(--color-accent);
+}
+
+.splitterVertical {
+  width: var(--splitter-size);
+  height: 100%;
+  cursor: col-resize;
+}
+
+/* 1px is a border width, so it stays literal. */
+.splitterVertical::before {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+}
+
+.splitterVertical:hover::before,
+.splitterVertical:focus-visible::before {
+  width: var(--space-0-5);
+}
+
+.splitterHorizontal {
+  height: var(--splitter-size);
+  width: 100%;
+  cursor: row-resize;
+}
+
+.splitterHorizontal::before {
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: 1px;
+  transform: translateY(-50%);
+}
+
+.splitterHorizontal:hover::before,
+.splitterHorizontal:focus-visible::before {
+  height: var(--space-0-5);
+}
+
+/* Coarse pointers get a 24px hit area: the spacing token of that size. */
+@media (pointer: coarse) {
+  .splitterVertical {
+    width: var(--space-6);
+  }
+}
