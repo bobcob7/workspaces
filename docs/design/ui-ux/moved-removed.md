@@ -166,7 +166,7 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Remove / reset role | Dialog | ConfirmDialog | A21w | T34 | done |
 | Remove / cancel environment, Rotate the CA | Dialogs ("Keep" button; CA in primary style) | ConfirmDialogs (`Cancel`; danger verb) | A21o, A21p, A24, A100 | T34 | done |
 | Keyboard shortcuts help | (none; review shortcuts undiscoverable) | `?` panel and Settings › About › `Keyboard shortcuts…` | A12, A13 | T14, T34 | done |
-| List column width | Fixed 300/220px | Resizable (`ws.layout.listWidth.<section>`), still collapsible with Mod+B | layout.md › Resizable panels | T13 | planned |
+| List column width | Fixed 300/220px | Resizable (`ws.layout.listWidth.<section>`), still collapsible with Mod+B | layout.md › Resizable panels | T13 | done |
 | Pane header tags on phone | Tags row under the title in the pane header | Hidden in the phone `PaneHeader` (one line: Back, title, primary, ⋯); the pane's `Details` disclosure keeps the tags | layout.md › Pane anatomy; kit `.pane-header__sub` hidden at 720px; navigation.md rule 4 | T5 | done |
 | Needs-input "Waiting for you." `Alert` with Terminal, at the end of the column | `ConversationView.tsx` (last item of the column) | Top `Banner` "{name} needs input." with `Attach` (opens the terminal); the permission-prompt sentence stays in the banner | conversation-needs-input; A86 | T17 | done |
 | Read error `Alert`, at the top of the column | `ConversationView.tsx` | `ErrorState` "Couldn't load the conversation" with Retry and Details; Terminal stays in its body. With rows shown, a `Banner` with Terminal | conversation-states; A20 | T17 | done |
@@ -190,9 +190,9 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Text glyphs used as icons (▸ ▾ ▴ ⋯ ● ○ ◌ ✕ × ↳ ◆ ▣ ⌂ ◎ ▤ ▢) | many | Replaced by `ui/icons.tsx` components with words next to them (A77–A79) | Same controls, with icons and text | T4, T15–T34 | planned |
 | Hand-drawn SVG chevron and the MUI `SvgIcon` back arrow | EntryPane.tsx:89, App.tsx:48 | Replaced by `ChevronDownIcon`, `ArrowLeftIcon` | Same buttons | T13, T16 | planned |
 | `title=` tooltips (72) | many | Tooltips never hold the only copy (A81); names move to `aria-label` + Tooltip or to visible text | Visible text, `IconButton` labels | T15–T34 | planned |
-| Legacy colour aliases (`--bg`, `--panel`, …) and `src/theme.ts` hard-coded palette | tokens.css alias block, theme.ts | Replaced by the semantic tokens and the MUI theme built from them | `tokens.css`, `styles/muiTheme.ts` | T2, T35 | planned |
+| Legacy colour aliases (`--bg`, `--panel`, …) and `src/theme.ts` hard-coded palette | tokens.css alias block, theme.ts | Replaced by the semantic tokens and the MUI theme built from them | `tokens.css`, `styles/muiTheme.ts` | T2, T35 | done |
 | The shell's fallback back bar | App.tsx / ShellBackBar.tsx | Every pane has a `PaneHeader` with Back on phone | Pane header | T35 | planned |
-| `features/agents/StatusDot.tsx` | agents | Moved to `ui/StatusDot.tsx` (grows online/offline/stale) | `ui/StatusDot.tsx` | T11, T35 | planned |
+| `features/agents/StatusDot.tsx` | agents | Moved to `ui/StatusDot.tsx` (grows online/offline/stale) | `ui/StatusDot.tsx` | T11, T35 | done |
 | `features/repos/SearchBox.tsx` | repos | Replaced by `ui/SearchField.tsx` | `ui/SearchField.tsx` | T26 | done |
 | Stats `title` tooltips on the token-kind segments, the disk path and the status bar cost | StatsPane cards, StatsBar.tsx | Each value is already visible text: the token list gives every kind's count and share, the disk path is shown, the cost reads "(est.)" | Token kinds list, card text, status bar (A81) | T31 | done |
 | Stats "Loading…" line on first load | StatsPane.tsx | First load shows a skeleton in each card (feedback.md › Loading; A45) | Skeleton cards, then the values | T31 | done |
