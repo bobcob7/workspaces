@@ -135,15 +135,36 @@
     min-height: 0;
   }
 
+  /* One row on a phone: the badge keeps its count and hides its words (still read aloud), and the
+     title may shrink, so Workspaces, the count, ⋯ and New agent… fit at 390px. */
   .topBar {
-    flex-wrap: wrap;
-    row-gap: var(--space-1-5);
+    flex-wrap: nowrap;
+    gap: var(--space-1-5);
     padding: calc(var(--space-1-5) + env(safe-area-inset-top)) 10px var(--space-1-5);
   }
 
   .brand,
   .badge {
     white-space: nowrap;
+  }
+
+  .brand {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .badgeWord {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .badge {
+    position: relative;
+    flex: none;
   }
 
   .main {

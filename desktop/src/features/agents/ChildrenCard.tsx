@@ -1,5 +1,5 @@
 import { Button } from "@mui/material";
-import { useId, useState, type JSX } from "react";
+import { useId, useMemo, useState, type JSX } from "react";
 import type { Entry } from "../../api";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { ChevronDownIcon, ChevronRightIcon } from "../../ui/icons";
@@ -51,7 +51,8 @@ const ChildRow = ({ child }: { readonly child: Entry }): JSX.Element => {
 
 /** The workspaces an entry started, which are removed with it (ADR 0044). */
 export const ChildrenCard = ({ entry }: { readonly entry: Entry }): JSX.Element | null => {
-  const children = useAppSelector((s) => childrenOf(s.agents.entries, entry));
+  const entries = useAppSelector((s) => s.agents.entries);
+  const children = useMemo(() => childrenOf(entries, entry), [entries, entry]);
   const listId = useId();
   const [open, setOpen] = useState(() => children.length <= expandedUpTo);
   if (children.length === 0) {

@@ -144,7 +144,7 @@ describe("App", () => {
       listEntries: vi.fn(async () => ({ entries: [entry({ status: "needsInput" })], warnings: [] })),
     });
     renderWithStore(<App />, testStore({ api }));
-    expect(await screen.findByText("1 need input")).toBeInTheDocument();
+    expect((await screen.findByText("need input")).parentElement).toHaveTextContent("1 need input");
     expect(screen.queryByText(/waiting for you/)).not.toBeInTheDocument();
   });
 
