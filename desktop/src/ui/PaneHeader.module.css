@@ -74,7 +74,8 @@
   white-space: nowrap;
 }
 
-/* Phone: one line, Back, title and the primary action, with the status-bar safe area above. */
+/* Phone: one line, Back, title and the primary action, with the status-bar safe area above.
+   Tags leave the header here; the pane's Details disclosure keeps them (layout.md pane anatomy). */
 @media (max-width: 720px) {
   .header {
     flex-wrap: nowrap;
@@ -85,5 +86,9 @@
   .title {
     font-size: var(--font-size-lg);
     line-height: var(--line-height-lg);
+  }
+
+  .tags {
+    display: none;
   }
 }
