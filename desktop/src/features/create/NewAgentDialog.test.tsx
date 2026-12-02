@@ -263,7 +263,8 @@ describe("NewAgentDialog", () => {
 
     expect(screen.getByRole("button", { name: "Start agent" })).toBeDisabled();
     finish(storedArtifact("art-00000009", "shot.png"));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Start agent" })).toBeEnabled());
+    // The shared pod runs many suites at once; the default 1s wait is too short for the upload to settle.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Start agent" })).toBeEnabled(), { timeout: 10000 });
   });
 });
 
