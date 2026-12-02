@@ -62,10 +62,19 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | "Open {requester} in Agents" hint on the Requested-by chip | `title` tooltip | Removed: the chip still opens the requester's agent; its label names them | A81 | T21 | done |
 | "View on GitHub" (posted review link) | Fixed label | "Open on GitHub" or "Open on Forgejo", by the PR's forge | A103 | T21 | done |
 | New-commits chip | Title row | Tags row, under the merge badge | layout (header) | T21 | done |
-| "Show superseded" filter | One-item `⋯` "More filters" menu | Toggle chip in the filter row | navigation.md rule 5 (a menu with one item is not a menu); A111 | T22 | planned |
-| Finding "Act again" | One-item menu | Button | same | T22 | planned |
-| Finding decision | Three buttons | SegmentedControl Comment / Fix / Skip | A66 | T22 | planned |
+| "Show superseded" filter | One-item `⋯` "More filters" menu | Toggle chip in the filter row | navigation.md rule 5 (a menu with one item is not a menu); A111 | T22 | done |
+| Finding "Act again" | One-item menu | Button | same | T22 | done |
+| Finding decision | Three buttons | SegmentedControl Comment / Fix / Skip | A66 | T22 | done |
 | Post a review, Fix N findings | Dialogs | Drawers (wide); findings stay visible | A21j, A21k | T23 | done |
+| Findings: ⋯ overflow on the filter row | One-item `⋯` menu next to Hide decided | Removed: the only item (Show superseded) is its own toggle chip | navigation.md rule 5; A20 | T22 | done |
+| Findings: decided state | `✓ Fix sent to …` as a button that opens a one-item menu | Plain status text; Act again is a `Button` beside it | navigation.md rule 5; A20 | T22 | done |
+| Findings: Optional band | Hand-rolled toggle button with `aria-expanded` | `Disclosure level="group"`, collapsed by default; its rows mount only when open | disclosure.md; A29 | T22 | done |
+| Findings: row keyboard stop | Roving `tabIndex` on each row’s toggle (only the focused row is a tab stop) | Each row header is a tab stop; ↑/↓ move focus between rows as before | `Disclosure` takes no `tabIndex`; keyboard list kept (A16) | T22 | done |
+| Findings: loading | Bare `CircularProgress` (no text) | `ListSkeleton` labelled "Loading the report" | feedback.md › Loading; decoration removed | T22 | done |
+| Findings: load error | Alert "code: message" | `ErrorState` "Couldn’t load the report" with Retry; code and message under Details | feedback.md › Errors; A37 | T22 | done |
+| Findings: empty | Success Alert "No findings from N profiles." | `EmptyState` "No findings" with the same sentence; "No findings match the filters" with Clear filters | feedback.md › Empty states | T22 | done |
+| Findings: refresh after a decision | No signal that a decision is being saved | Thin indeterminate `LinearProgress` over the kept findings | feedback.md › Progress | T22 | done |
+| Findings: why Comment… / Fix… are disabled | Disabled with no reason | `DisabledReason` line on the footer; both buttons describe it | A49 | T22 | done |
 | Loop `Delete…` | Visible button | Pane header `⋯` after a divider | navigation.md | T24 | planned |
 | Loop form | (pane view already) | Pane view with a sticky footer and a dirty guard | disclosure.md | T24 | planned |
 | Run details | Dialog | Drawer | A22g | T25 | done |
