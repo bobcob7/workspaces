@@ -1,6 +1,7 @@
-import { Alert, Chip, LinearProgress, TextField } from "@mui/material";
+import { Alert, LinearProgress, TextField } from "@mui/material";
 import { useEffect, useState, type JSX } from "react";
 import type { AppError, Resolution } from "../../api";
+import { ChipButton } from "../../ui/ChipButton";
 import { InlinePanel } from "../../ui/InlinePanel";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { addClosed, addRepo, previewCleared, resolveSpec, type Preview } from "./reposSlice";
@@ -74,7 +75,9 @@ const PreviewLine = ({ preview, onPick }: PreviewLineProps): JSX.Element | null 
         Several repos match; pick one:
         <div className={styles.candidates}>
           {candidatesOf(preview.error).map((c) => (
-            <Chip key={c} size="small" label={c} clickable onClick={() => onPick(c)} />
+            <ChipButton key={c} onClick={() => onPick(c)}>
+              {c}
+            </ChipButton>
           ))}
         </div>
       </div>
