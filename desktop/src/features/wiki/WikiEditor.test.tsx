@@ -5,6 +5,7 @@ import type { WikiPage, WikiPutResult, WikiScopeStatus } from "../../api";
 import { fakeApi, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
 import { WikiEditor } from "./WikiEditor";
+import { sectionChosen } from "../ui/uiSlice";
 import { loadScopes, openPage, wikiModeChosen } from "./wikiSlice";
 
 const page: WikiPage = {
@@ -290,6 +291,68 @@ describe("WikiEditor", () => {
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
     await waitFor(() => expect(store.getState().wiki.mode).toBe("read"));
+  });
+
+  it("holds a section change while the draft is dirty, and Keep editing stays on the wiki", async () => {
+    const { store } = editorStore();
+    store.dispatch(sectionChosen("wiki"));
+    store.dispatch(wikiModeChosen("edit"));
+    renderWithStore(<WikiEditor page={page} />, store);
+    await userEvent.type(screen.getByRole("textbox", { name: "Body" }), "!");
+    act(() => {
+      store.dispatch(sectionChosen("agents"));
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Discard changes?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull());
+    expect(store.getState().ui.section).toBe("wiki");
+    expect(screen.getByRole("textbox", { name: "Body" })).toHaveValue("Build, push, roll.!");
+  });
+
+  it("changes the section when the held section change is discarded", async () => {
+    const { store } = editorStore();
+    store.dispatch(sectionChosen("wiki"));
+    store.dispatch(wikiModeChosen("edit"));
+    renderWithStore(<WikiEditor page={page} />, store);
+    await userEvent.type(screen.getByRole("textbox", { name: "Body" }), "!");
+    act(() => {
+      store.dispatch(sectionChosen("agents"));
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Discard changes?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(store.getState().ui.section).toBe("agents"));
+    expect(store.getState().wiki.editorDirty).toBe(false);
+  });
+
+  it("holds a mode change from the top bar while the draft is dirty", async () => {
+    const { store } = editorStore();
+    store.dispatch(sectionChosen("wiki"));
+    store.dispatch(wikiModeChosen("edit"));
+    renderWithStore(<WikiEditor page={page} />, store);
+    await userEvent.type(screen.getByRole("textbox", { name: "Body" }), "!");
+    act(() => {
+      store.dispatch(wikiModeChosen("graph"));
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Discard changes?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(store.getState().wiki.mode).toBe("graph"));
+  });
+
+  it("does not ask before a section change when the draft is clean, or when the section is already shown", async () => {
+    const { store } = editorStore();
+    store.dispatch(sectionChosen("wiki"));
+    store.dispatch(wikiModeChosen("edit"));
+    renderWithStore(<WikiEditor page={page} />, store);
+    act(() => {
+      store.dispatch(sectionChosen("wiki"));
+    });
+    expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull();
+    await userEvent.type(screen.getByRole("textbox", { name: "Body" }), "!");
+    act(() => {
+      store.dispatch(sectionChosen("wiki"));
+    });
+    expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull();
+    expect(store.getState().wiki.heldNavigation).toBeNull();
   });
 
   it("leaves without asking when nothing changed", async () => {

@@ -9,7 +9,15 @@ import { matchesMod } from "../../ui/shortcuts";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { maxTags, slugify, validPagePath, validTag } from "./slug";
 import { WikiMarkdown } from "./WikiMarkdown";
-import { openPage, savePage, wikiModeChosen } from "./wikiSlice";
+import {
+  editorClosed,
+  navigationDiscarded,
+  navigationDismissed,
+  openPage,
+  savePage,
+  wikiEditorDirtyChanged,
+  wikiModeChosen,
+} from "./wikiSlice";
 import styles from "./WikiEditor.module.css";
 import dialogStyles from "./WikiDialog.module.css";
 
@@ -128,18 +136,30 @@ export const WikiEditor = ({ page }: WikiEditorProps): JSX.Element => {
   const [previewBody, setPreviewBody] = useState(draft.body);
   const [view, setView] = useState<EditorView>("edit");
   const [conflict, setConflict] = useState(false);
-  const [discarding, setDiscarding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const saveStatus = useSaveStatus();
   const writableScopes = scopes.filter((item) => item.writable);
   const dirty = !sameDraft(draft, baseline.current);
   const problem = problemWith(draft, page === null, scope);
   const saving = saveStatus.state === "saving";
+  /** A section, mode, scope or page change the guard held because the draft is dirty; the Discard changes dialog answers it. */
+  const held = useAppSelector((s) => s.wiki.heldNavigation);
 
   useEffect(() => {
     const timer = setTimeout(() => setPreviewBody(draft.body), previewDelayMs);
     return () => clearTimeout(timer);
   }, [draft.body]);
+
+  useEffect(() => {
+    dispatch(wikiEditorDirtyChanged(dirty));
+  }, [dispatch, dirty]);
+
+  useEffect(
+    () => () => {
+      dispatch(editorClosed());
+    },
+    [dispatch],
+  );
 
   const changeTitle = (title: string): void => setDraft((current) => ({ ...current, title, path: pathEdited ? current.path : slugify(title) }));
   const changeField = (field: "path" | "scope" | "tags" | "body") => (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
@@ -200,11 +220,8 @@ export const WikiEditor = ({ page }: WikiEditorProps): JSX.Element => {
     }
   };
 
+  /** Cancel leaves for the read view; the guard holds it and asks first when the draft is dirty. */
   const leave = (): void => {
-    if (dirty) {
-      setDiscarding(true);
-      return;
-    }
     dispatch(wikiModeChosen("read"));
   };
 
@@ -276,14 +293,17 @@ export const WikiEditor = ({ page }: WikiEditorProps): JSX.Element => {
       </div>
       <ConflictDialog open={conflict} onKeep={() => setConflict(false)} onReload={() => void reload()} onOverwrite={overwrite} />
       <ConfirmDialog
-        open={discarding}
+        open={held !== null}
         title="Discard changes?"
         confirmLabel="Discard"
         cancelLabel="Keep editing"
         tone="danger"
-        onClose={() => setDiscarding(false)}
+        onClose={() => dispatch(navigationDismissed())}
         onConfirm={() => {
-          dispatch(wikiModeChosen("read"));
+          dispatch(navigationDiscarded());
+          if (held !== null) {
+            dispatch(held);
+          }
         }}
       >
         <p>{page === null ? "The new page will be lost." : `Your edits to ${page.title} since the last save will be lost.`}</p>
