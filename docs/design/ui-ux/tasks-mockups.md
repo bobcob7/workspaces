@@ -1,5 +1,10 @@
 # PR 2 tasks: mockups for every screen
 
+> **Historical plan.** This is the brief the mockups were built from. It is not kept
+> current: where it differs from `docs/ui/mockups/` (for example, `shoot.mjs` commits a
+> curated set of screenshots and writes the rest to the gitignored `img/all/`, and the
+> pages link `../tokens.css`), the folder and [docs/ui/mockups.md](../../ui/mockups.md) win.
+
 Tasks for the implementers of PR 2 of the [UI/UX overhaul](README.md).
 Branch `docs/ui-mockups`. The kit and the worked example are done:
 
@@ -8,7 +13,7 @@ Branch `docs/ui-mockups`. The kit and the worked example are done:
 | [mockups/kit.css](../../ui/mockups/kit.css) | Mockup component styles, tokens only. The class index is at the top of the file |
 | [mockups/kit.js](../../ui/mockups/kit.js) | Theme / scheme / width toolbar, shot mode, icon sprite, shared rail, bottom navigation and status bar |
 | [mockups/shell.html](../../ui/mockups/shell.html) | **The worked example.** Copy its structure. Read it fully before you start |
-| [mockups/index.html](../../ui/mockups/index.html) | Index of every page and screen id (planned ones included), legend, how to view and screenshot |
+| [mockups/index.html](../../ui/mockups/index.html) | Index of every page and screen id, legend, how to view and screenshot |
 
 Rules the mockups follow are in [docs/ui](../../ui/README.md). The ones
 you need most: [audit](../../ui/audit.md) (the inventory and the finding
@@ -23,7 +28,7 @@ error, disabled), [components](../../ui/components.md),
 1. **One task, one HTML page.** Create only the files your task names. Don't edit `kit.css`, `kit.js`, `shell.html`, `index.html` or `tokens.css`. If the kit lacks something, build it from existing kit classes in your page; if that is impossible, use a `<style>` block in your page that only uses `var(--…)` tokens, and list it under `## Kit gaps` in your report.
 2. **Head of every page**, exactly:
    ```html
-   <link rel="stylesheet" href="../../../ui/tokens.css">
+   <link rel="stylesheet" href="../tokens.css">
    <link rel="stylesheet" href="kit.css">
    <script src="kit.js"></script>
    ```

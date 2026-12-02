@@ -7,10 +7,13 @@ screenshots. They are living documentation of the UI, not a design: they are kep
 
 - **A PR that changes the UI updates the matching mockup screen and its screenshots in the same PR** (how:
   [../mockups.md](../mockups.md); checklist: [../checklist.md](../checklist.md)).
-- Until PR 3 of the [UI/UX overhaul](../../design/ui-ux/README.md) lands, the mockups are the target that PR 3
-  builds; afterwards they describe the app as it is.
-- `kit.css` and `kit.js` are a hand-kept copy of the real components (only [`tokens.css`](../tokens.css) is shared
-  by name), so they can drift; nothing in CI compares them. Fix drift in the PR that causes it.
+- The mockups are the target the app is built to; once the app matches, they describe it as it is. The
+  [UI/UX overhaul](../../design/ui-ux/README.md) is where they were made.
+- `kit.css` and `kit.js` are a hand-kept copy of the real components in `desktop/src/ui/` (only
+  [`tokens.css`](../tokens.css) is shared by name), so they can drift; CI does not compare them. The app and
+  [components.md](../components.md) win over the mockups ([which one wins](../mockups.md#which-one-wins)). Fix drift
+  in the PR that causes it.
+- CI (`ui-docs`) runs `node docs/ui/mockups/shoot.mjs --check`: screen ids, icons and the committed screenshots.
 
 ## Removed in the overhaul
 
@@ -44,8 +47,13 @@ PW_DIR=/tmp/pw node docs/ui/mockups/shoot.mjs agents.html # one page
 PW_DIR=/tmp/pw node docs/ui/mockups/shoot.mjs --all      # every screen, into img/all/ (gitignored)
 ```
 
-The curated set is the first screen of each page in dark/light × desktop/phone, five screens the PR description
-links, and the shell in the contrast and graphite schemes. `--all` writes every screen
+### Which screenshots are committed
+
+The committed set (66 PNGs in `img/`) is the first screen of each page in dark/light × desktop/phone, three more
+screens that the design READMEs link (`EXTRA` in `shoot.mjs`), and the shell in the contrast and graphite schemes.
+A change to a page regenerates that page's committed shots (`shoot.mjs <page>.html`); a change to `kit.css` or
+`kit.js` regenerates all of them. `--check` fails if one is missing, but it cannot tell that a shot is out of date,
+so re-shoot in the same PR. Beyond that, `--all` writes every screen
 (`img/all/<screen-id>-<theme>-<width>.png`) for local review and is not committed, so a kit change does not
 re-shoot hundreds of binaries. Files are `img/<screen-id>-<theme>-<width>.png`. Desktop is 1440 × 900 at scale 1;
 phone is 390 × 844 at scale 2.

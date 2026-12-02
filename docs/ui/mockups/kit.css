@@ -1,6 +1,8 @@
 /*
- * Mockup kit styles (docs/ui/mockups). Mockup-only: PR 3 builds the
- * real components in desktop/src/ui/ from docs/ui/components.md.
+ * Mockup kit styles (docs/ui/mockups). Mockup-only: the real
+ * components live in desktop/src/ui/ (rules: docs/ui/components.md); this file
+ * is a hand-kept copy for the mockups. docs/ui/mockups.md says which wins
+ * when they disagree.
  *
  * Rules for this file and every page that uses it:
  * - Colours, spacing, radii, type, motion and z-index come from
