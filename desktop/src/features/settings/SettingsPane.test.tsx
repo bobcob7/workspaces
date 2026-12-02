@@ -41,7 +41,10 @@ describe("SettingsPane", () => {
     await userEvent.clear(max);
     await userEvent.type(max, "0");
     await userEvent.tab();
-    expect(await screen.findByRole("alert")).toHaveTextContent("at most 1 to 20");
+    // The field's error and the save status are both alerts: ws's message under the field, and "Couldn't save." with Retry.
+    expect(await screen.findByText("at most 1 to 20")).toHaveAttribute("role", "alert");
+    expect(screen.getByText("Couldn't save.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
     expect(max).toHaveValue(2);
   });
 });
@@ -61,11 +64,12 @@ describe("Reviewer profiles", () => {
   it("lists every profile ws lists, with when it runs, its model, and its files", async () => {
     await open();
     const rows = within(screen.getByRole("table")).getAllByRole("row").slice(1);
+    // Each row shows the profile's description under its name.
     expect(rows.map((r) => r.textContent?.replaceAll("\u200b", ""))).toEqual([
-      "securityAlwaysDefaultEditReset",
-      "testsAlwayshaikuEdit",
-      "goWhen files matchDefault*.go, go.modEdit",
-      "efficiencyOffDefaultEdit",
+      "securitySecurity: injection, secrets, and authorizationAlwaysDefaultEditReset",
+      "testsTestsAlwayshaikuEdit",
+      "goGoWhen files matchDefault*.go, go.modEdit",
+      "efficiencyEfficiencyOffDefaultEdit",
     ]);
   });
 
@@ -188,7 +192,8 @@ describe("Notifications", () => {
   it("shows why a change didn't save as an alert", async () => {
     await open(fakeApi({ settingsSetNotifications: vi.fn(async () => Promise.reject({ code: "state_newer", message: "newer" })) }));
     await userEvent.click(screen.getByRole("checkbox", { name: "When an agent is done" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("newer");
+    expect(await screen.findByText("newer")).toHaveAttribute("role", "alert");
+    expect(screen.getByText("Couldn't save.")).toBeInTheDocument();
   });
 });
 
@@ -225,14 +230,14 @@ describe("Workspaces", () => {
     const editor = screen.getByLabelText("Editor command");
     await userEvent.type(editor, '"');
     await userEvent.tab();
-    expect(await screen.findByRole("alert")).toHaveTextContent('the editor command has an unclosed "');
+    expect(await screen.findByText('the editor command has an unclosed "')).toHaveAttribute("role", "alert");
     expect(editor).toHaveValue("");
   });
 });
 
 describe("SettingsList", () => {
   const groupNames = (): (string | null)[] => {
-    const items = within(screen.getByRole("navigation", { name: "Settings groups" })).getAllByRole("button");
+    const items = within(screen.getByRole("listbox", { name: "Settings groups" })).getAllByRole("option");
     return items.map((item) => item.textContent);
   };
 
@@ -250,6 +255,14 @@ describe("SettingsList", () => {
       "Environments",
       "About",
     ]);
+  });
+
+  it("marks the chosen group with aria-selected", () => {
+    const store = testStore();
+    store.dispatch(groupChosen("forges"));
+    renderWithStore(<SettingsList />, store);
+    expect(screen.getByRole("option", { name: "Forges" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("option", { name: "Appearance" })).toHaveAttribute("aria-selected", "false");
   });
 
   it("still lists Workspaces in the web app", () => {
