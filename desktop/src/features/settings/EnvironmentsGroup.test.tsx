@@ -115,3 +115,13 @@ describe("EnvironmentsGroup add dialog", () => {
     expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument();
   });
 });
+
+describe("statusText", () => {
+  it("names an unknown status's cause", () => {
+    expect(statusText(remoteEnvironment({ status: "unknown" }))).toBe("offline (the ws daemon isn't running)");
+  });
+
+  it("drops the time of an offline environment never seen", () => {
+    expect(statusText(remoteEnvironment({ status: "offline", lastSeen: null }))).toBe("offline");
+  });
+});
