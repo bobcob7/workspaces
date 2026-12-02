@@ -10,7 +10,7 @@ import { InlinePanel } from "../../ui/InlinePanel";
 import { Spinner } from "../../ui/Spinner";
 import { fetchReviews, setHosts, setToken } from "../reviews/reviewsSlice";
 import { noticeShown } from "../ui/uiSlice";
-import { unwrapSave } from "./Row";
+import { unwrapSave, useRowSaves } from "./Row";
 import styles from "./ForgesGroup.module.css";
 import { fetchConfig } from "./settingsSlice";
 import { hostRemovedNotice } from "./undo";
@@ -357,22 +357,28 @@ export const ForgesGroup = (): JSX.Element => {
   const view = useAppSelector((s) => s.reviews.view);
   const fetchError = useAppSelector((s) => s.reviews.error);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const saves = useRowSaves();
   const needsLoad = view === null;
   useEffect(() => {
     if (needsLoad) {
       void dispatch(fetchReviews());
     }
   }, [dispatch, needsLoad]);
-  // A failed save is shown once, here; the field that caused it keeps what was typed.
+  // Every host save shares one SaveStatus ("Couldn't save." with Retry). The failure's message is shown once, here, as the alert.
   const saveHosts = async (next: readonly ConfiguredHost[]): Promise<boolean> => {
-    setSaveError(null);
-    const result = await dispatch(setHosts(next));
-    if (setHosts.fulfilled.match(result)) {
+    const saved = await saves.run("hosts", async () => {
+      setSaveError(null);
+      const result = await dispatch(setHosts(next));
+      if (!setHosts.fulfilled.match(result)) {
+        const message = result.payload?.message ?? result.error.message ?? "saving the hosts failed";
+        setSaveError(message);
+        throw new Error(message);
+      }
+    });
+    if (saved) {
       void dispatch(fetchConfig());
-      return true;
     }
-    setSaveError(result.payload?.message ?? result.error.message ?? "saving the hosts failed");
-    return false;
+    return saved;
   };
   return (
     <section className={styles.group} aria-label="Forges">
@@ -386,6 +392,7 @@ export const ForgesGroup = (): JSX.Element => {
       ) : (
         <>
           {saveError !== null && <Alert severity="error">{saveError}</Alert>}
+          {saves.status("hosts")}
           <HostLists hosts={view.hosts} onSave={saveHosts} />
         </>
       )}

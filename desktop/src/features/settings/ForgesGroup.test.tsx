@@ -137,7 +137,23 @@ describe("ForgesGroup", () => {
     });
     renderGroup(undefined, api);
     await userEvent.click(screen.getByRole("button", { name: "Remove git.example.com" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("not a host name");
+    expect(await screen.findByText("not a host name")).toBeInTheDocument();
+  });
+
+  it("shows Couldn't save with Retry when a host save fails, and Retry saves the same list again", async () => {
+    const reviewsSetHosts = vi
+      .fn()
+      .mockRejectedValueOnce({ code: "config_value_invalid", message: "not a host name" })
+      .mockResolvedValue(reviewsView({ hosts: [githubHost(), forgejoHost()] }));
+    renderGroup(undefined, fakeApi({ reviewsSetHosts }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove git.example.com" }));
+    expect(await screen.findByText(/Couldn't save\./)).toBeInTheDocument();
+    expect(screen.getByText("not a host name")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(reviewsSetHosts).toHaveBeenCalledTimes(2);
+    expect(reviewsSetHosts).toHaveBeenLastCalledWith([{ name: "github.com", kind: "auto" }]);
+    await waitFor(() => expect(screen.queryByText(/Couldn't save\./)).not.toBeInTheDocument());
+    expect(screen.queryByText("not a host name")).not.toBeInTheDocument();
   });
 
   it("refreshes the config after saving", async () => {
