@@ -10,7 +10,14 @@ import {
   sweptWithRemoval,
   needsAttention,
   statusFilterOptions,
+  statusLabels,
 } from "./status";
+
+describe("statusLabels", () => {
+  it("names an idle agent Idle", () => {
+    expect(statusLabels.idle).toBe("Idle");
+  });
+});
 
 describe("groupOf", () => {
   it("puts agents waiting for an answer in the attention group", () => {

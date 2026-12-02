@@ -47,6 +47,12 @@ describe("EntryRow", () => {
     expect(screen.getByText("Needs input", { selector: "span" })).toBeInTheDocument();
   });
 
+  it("names an idle agent Idle", () => {
+    renderRow(entry({ status: "idle" }));
+    expect(screen.getByText("Idle", { selector: "span" })).toBeInTheDocument();
+    expect(screen.queryByText("Waiting")).not.toBeInTheDocument();
+  });
+
   it("renders a ws child and a Claude agent with the same markup, apart from the text", () => {
     const claude = renderRow(claudeAgent);
     const claudeShape = shape(claude.container);
