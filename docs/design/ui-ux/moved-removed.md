@@ -47,8 +47,14 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Post a review, Fix N findings | Dialogs | Drawers (wide); findings stay visible | A21j, A21k | T23 | planned |
 | Loop `Delete…` | Visible button | Pane header `⋯` after a divider | navigation.md | T24 | planned |
 | Loop form | (pane view already) | Pane view with a sticky footer and a dirty guard | disclosure.md | T24 | planned |
-| Run details | Dialog | Drawer | A22g | T25 | planned |
-| Add / edit memory | Dialog | Inline editor in the Memory table | A22h | T25 | planned |
+| Run details | Dialog | Drawer | A22g | T25 | done |
+| Add / edit memory | Dialog | Inline editor in the Memory table | A22h | T25 | done |
+| Memory edit Save / Cancel buttons | Dialog buttons | Inline: Ctrl+Enter or leaving the field saves, Esc cancels; Add memory… opens a row at the top | A22h | T25 | done |
+| Clear history, Clear memory | Dialogs (plain Dialog, no busy state) | ConfirmDialog: busy while it runs, failure text inside it | A22i, A22j | T25 | done |
+| Memory delete | Deleted at once, silently | Toast "Deleted {key}" with Undo (none for a redacted value) | A25, A39 | T25 | done |
+| Run details footer Close | Footer button next to the header Close | Header Close only (the Drawer's) | duplicate control | T25 | done |
+| History and memory load failures | Muted text | ErrorState with Retry | A41 | T25 | done |
+| Run list rows (button with facts inline) | Stacked buttons | DataTable: Run, Status, Started, Duration, Result, Agent | A71, A88 | T25 | done |
 | Repo: `Copy cache path`, `Remove…` | Visible buttons | Pane header `⋯` | navigation.md | T26 | planned |
 | Add repo | Dialog | Inline panel at the top of the Repos list | A21g | T26 | planned |
 | Remove repo | Dialog | ConfirmDialog | A21h | T26 | planned |
