@@ -6,6 +6,7 @@ import { models, permissionModes } from "../create/NewAgentDialog";
 import { isWeb } from "../../platform";
 import { BrowserPushRow } from "../../web/BrowserPushRow";
 import { AboutGroup } from "./AboutGroup";
+import { AppearanceGroup } from "./AppearanceGroup";
 import { ConfigSource } from "./ConfigSource";
 import { EnvironmentsGroup } from "./EnvironmentsGroup";
 import { ForgesGroup } from "./ForgesGroup";
@@ -449,6 +450,13 @@ export const SettingsPane = (): JSX.Element => {
   useEffect(() => {
     void dispatch(fetchSettings());
   }, [dispatch]);
+  if (group === "appearance") {
+    return (
+      <div className={styles.root}>
+        <AppearanceGroup />
+      </div>
+    );
+  }
   if (group === "about") {
     return (
       <div className={styles.root}>
