@@ -36,11 +36,24 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Terminal text | Dialog | Drawer (wide) | A21f | T18 | planned |
 | New agent, New shell | Dialogs | Drawers (draft kept, dirty guard) | A21a, A21b | T19 | planned |
 | Watched repos | Top-bar button + dialog | Reviews top bar `⋯` › `Watched repos…` → Drawer | navigation.md (Reviews top bar); A21l | T20 | planned |
-| PR: `Review with options…`, `Dismiss`/`Restore`, `Open agent` | Visible header buttons | Pane header `⋯` | navigation.md › Action priority | T21 | planned |
-| Start review (edit before starting) | Dialog | Drawer | A21i | T21 | planned |
-| Remove review agent | Dialog | ConfirmDialog | A21m | T21 | planned |
-| Review tabs (Findings / Description / Review agent) | Hand-rolled tabs | MUI `Tabs` | A15 | T21 | planned |
-| GhAlert, out-of-date strip | Inline alerts/strip | Banners, command in a Details disclosure | A106 | T21 | planned |
+| PR: `Review with options…`, `Dismiss`/`Restore`, `Open agent` | Visible header buttons | Pane header `⋯` | navigation.md › Action priority | T21 | done |
+| Start review (edit before starting) | Dialog | Drawer | A21i | T21 | done |
+| Remove review agent | Dialog | ConfirmDialog | A21m | T21 | done |
+| Review tabs (Findings / Description / Review agent) | Hand-rolled tabs | MUI `Tabs` | A15 | T21 | done |
+| GhAlert, out-of-date strip | Inline alerts/strip | Banners, command in a Details disclosure; strip has `Review again` | A106 | T21 | done |
+| Review agent card toggle | Hand-rolled `⌄` button beside the name | `Disclosure` (level card) for the result and reply; Open agent and Remove stay in the card header | disclosure.md | T21 | done |
+| Older reviews menu | Text link button | `MenuButton` "older reviews (n)" | A66 | T21 | done |
+| Dismiss a pull request | No toast, no undo | Toast "Dismissed {repo}#{n}" with Undo (restores the PR) | A25 | T21 | done |
+| Review, while a review runs | Button hidden | Disabled `Review` with its reason shown under the header | A49 | T21 | done |
+| Remove review agent, while it is busy | Disabled, no reason | Disabled with the reason under the card header | A49 | T21 | done |
+| "Ask Claude" explanation | `title` tooltip on the button | Visible sentence under the header tags | A81 | T21 | done |
+| Pull request URL on the `owner/repo#n` chip | `title` tooltip | Chip still opens the PR; the URL is in the forge link | A81 | T21 | done |
+| Merge reasons and checks summary | `title` on the MergeBadge | Visible text beside the badge | A81 | T21 | done |
+| "agent removed after finishing" explanation | `title` tooltip | Visible sentence under the card header | A81 | T21 | done |
+| Full head SHA on the Start review repo chip | `title` tooltip | Removed: the chip shows the short SHA only (the full SHA was tooltip-only) | A81 | T21 | done |
+| "Open {requester} in Agents" hint on the Requested-by chip | `title` tooltip | Removed: the chip still opens the requester's agent; its label names them | A81 | T21 | done |
+| "View on GitHub" (posted review link) | Fixed label | "Open on GitHub" or "Open on Forgejo", by the PR's forge | A103 | T21 | done |
+| New-commits chip | Title row | Tags row, under the merge badge | layout (header) | T21 | done |
 | "Show superseded" filter | One-item `⋯` "More filters" menu | Toggle chip in the filter row | navigation.md rule 5 (a menu with one item is not a menu); A111 | T22 | planned |
 | Finding "Act again" | One-item menu | Button | same | T22 | planned |
 | Finding decision | Three buttons | SegmentedControl Comment / Fix / Skip | A66 | T22 | planned |
