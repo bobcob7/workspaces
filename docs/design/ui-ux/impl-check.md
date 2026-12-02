@@ -3,8 +3,8 @@
 Screenshots and layout checks of `desktop/` at the end of PR 3, made on 2026-12-02 with
 [`docs/ui/screenshots/shoot-app.mjs`](../../ui/screenshots/shoot-app.mjs) (Vite dev server, Playwright 1.65.1,
 Chromium headless shell, the mock backends `desktop/test/tauri-mock.js` and `web-mock.js`). The screenshots are in
-[`docs/ui/screenshots/`](../../ui/screenshots/README.md) (110 PNGs, 17 MB), the images `desktop/README.md` links in
-`desktop/docs/` (103 PNGs). T36 changed no app code; its only code change outside `docs/` was `desktop/test/tauri-mock.js` (it gained `review_decide`, `review_comment_plan` and `cache_fetch`; the file is a test mock, and the Post drawer cannot be shot without them). Every fix below is a task for someone else; the table in
+[`docs/ui/screenshots/`](../../ui/screenshots/README.md) (110 PNGs, 17 MB: 117 shots are checked and 7 are not saved, see [After T38](#after-t38)), the images `desktop/README.md` links in
+`desktop/docs/` (103 PNGs). When T36 made this check it changed no app code; its only code change outside `docs/` was `desktop/test/tauri-mock.js` (it gained `review_decide`, `review_comment_plan` and `cache_fetch`; the file is a test mock, and the Post drawer cannot be shot without them). The fixes below were left to a later task, and T38 made them in `desktop/src` (see [After T38](#after-t38), which also says what T38 added beyond layout fixes); the table in
 [Findings](#findings-as-fix-tasks) names the file, the selector and the mockup screen each one breaks.
 
 > **T38 update (2026-12-02).** The layout fixes below were made in `desktop/src` and the checks re-run with the same script;
@@ -302,7 +302,7 @@ touched, so they are older than the files above.
 
 ## After T38
 
-Same script (`docs/ui/screenshots/shoot-app.mjs`), same 117 shots (re-run on the final code, after `a6fa02c`: 59 phone and 58 desktop shots), same Vite dev server and mock backends. One change to the
+Same script (`docs/ui/screenshots/shoot-app.mjs`), same 117 checked shots (re-run on the final code, after `a6fa02c`: 59 phone and 58 desktop), of which 110 are saved as PNGs in `docs/ui/screenshots/` (55 phone and 55 desktop). The other 7 are checked and not saved, by the `keep` lists in the script: the 4 `web-agents-list` shots (identical bytes to `agents-list`) and 3 of the 4 `web-settings-appearance` shots (only dark desktop is kept), same Vite dev server and mock backends. One change to the
 script: the overlap check now cuts each box at its scrolling ancestors, because a row scrolled half under the bottom bar is
 clipped by its scroller and its hidden half does not overlap the bar.
 
@@ -320,6 +320,16 @@ clipped by its scroller and its hidden half does not overlap the bar.
 | `tauri-mock: unhandled command` | 0 | **0** |
 | Page error `null.length` on a remote loop | every time | **gone** (F7: the mock sent nulls the Rust side turns into defaults) |
 | Redux selector warning in the Remove dialog | once per dialog | **gone**, with a test |
+
+### What T38 changed beyond layout
+
+Some T38 commits changed behaviour, not only layout, whatever their `fix(...)` prefix says. Each is listed in
+[`moved-removed.md`](moved-removed.md) as done in T38:
+
+- **Agents top bar on a phone** (`f49b862`, `feat`): `Restore stopped agents` and `New shell…` move into a `⋯` menu, so the header is one row; `New agent…` stays visible. `AgentsActions.tsx` now reads the phone breakpoint.
+- **Agents filter bar** (`a724aff`): it sits above the Needs input group, because a filter applies to the whole list.
+- **Reviews list rows** (`9573e2e`, `6467ef5`): merge tags, checks and age move to a second line, so the title never disappears in a narrow column.
+- **Post review** (`b94b3c5`): the `Ctrl Enter` hint is hidden on a coarse pointer.
 
 ### Findings, as fixed
 
