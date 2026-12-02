@@ -1,6 +1,10 @@
-import { Button, MenuItem, Popover, TextField } from "@mui/material";
+import { Alert, Button, MenuItem, Popover, TextField, useMediaQuery } from "@mui/material";
 import { useState, type FormEvent, type JSX, type MouseEvent } from "react";
 import type { WikiSearchHit } from "../../api";
+import { BottomSheet } from "../../ui/Drawer";
+import { ChipButton } from "../../ui/ChipButton";
+import { Spinner } from "../../ui/Spinner";
+import { PHONE_QUERY } from "../../styles/breakpoints";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { wikilinkSource } from "./wikiLinks";
 import { runSearch, wikiLinkOpened } from "./wikiSlice";
@@ -136,27 +140,46 @@ const Snippet = ({ hit }: { readonly hit: WikiSearchHit }): JSX.Element => (
   </p>
 );
 
+/** The syntax table: a popover on desktop, a bottom sheet on phone (disclosure.md, rule 8). */
 const SyntaxHelp = (): JSX.Element => {
+  const phone = useMediaQuery(PHONE_QUERY);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const close = (): void => setAnchor(null);
+  const table = (
+    <table className={styles.help} aria-label="Search syntax">
+      <tbody>
+        {syntaxHelp.map((row) => (
+          <tr key={row.syntax}>
+            <th scope="row">
+              <code>{row.syntax}</code>
+            </th>
+            <td>{row.meaning}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
   return (
     <>
-      <Button size="small" className={styles.action} onClick={(event: MouseEvent<HTMLElement>) => setAnchor(event.currentTarget)}>
+      <Button
+        variant="outlined"
+        size="small"
+        className={styles.action}
+        aria-haspopup="dialog"
+        aria-expanded={anchor !== null}
+        onClick={(event: MouseEvent<HTMLElement>) => setAnchor(event.currentTarget)}
+      >
         Syntax
       </Button>
-      <Popover open={anchor !== null} anchorEl={anchor} onClose={() => setAnchor(null)} aria-label="Search syntax">
-        <table className={styles.help}>
-          <tbody>
-            {syntaxHelp.map((row) => (
-              <tr key={row.syntax}>
-                <th scope="row">
-                  <code>{row.syntax}</code>
-                </th>
-                <td>{row.meaning}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Popover>
+      {phone ? (
+        <BottomSheet open={anchor !== null} title="Search syntax" onClose={close}>
+          {table}
+        </BottomSheet>
+      ) : (
+        <Popover open={anchor !== null} anchorEl={anchor} onClose={close}>
+          {table}
+        </Popover>
+      )}
     </>
   );
 };
@@ -180,14 +203,8 @@ export const WikiSearch = (): JSX.Element => {
   return (
     <section className={styles.root} aria-label="Search">
       <form className={styles.form} onSubmit={submit}>
-        <TextField
-          size="small"
-          fullWidth
-          label="Search the wiki"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          slotProps={{ htmlInput: { "aria-describedby": search.error === null ? undefined : "wiki-search-error" } }}
-        />
+        {/* A plain search input, not SearchField: this search runs on submit, and SearchField debounces and drops keys typed fast. */}
+        <TextField type="search" size="small" fullWidth label="Search the wiki" value={query} onChange={(event) => setQuery(event.target.value)} />
         <Button type="submit" variant="contained" size="small" className={styles.action}>
           Search
         </Button>
@@ -196,15 +213,9 @@ export const WikiSearch = (): JSX.Element => {
       <div className={styles.controls}>
         <div className={styles.chips} role="group" aria-label="Search scopes">
           {scopes.map((item) => (
-            <button
-              key={item.scope}
-              type="button"
-              className={styles.chip}
-              aria-pressed={chosen.includes(item.scope)}
-              onClick={() => toggle(item.scope)}
-            >
+            <ChipButton key={item.scope} pressed={chosen.includes(item.scope)} onClick={() => toggle(item.scope)}>
               {item.scope}
-            </button>
+            </ChipButton>
           ))}
         </div>
         <TextField select size="small" label="Sort" value={sort} onChange={(event) => setSort(event.target.value as WikiSort)} className={styles.sort}>
@@ -216,12 +227,12 @@ export const WikiSearch = (): JSX.Element => {
         </TextField>
       </div>
       {search.error !== null && (
-        <p id="wiki-search-error" role="alert" className={styles.error}>
+        <Alert severity="error" id="wiki-search-error" className={styles.error}>
           {search.error.message}
           {typeof search.error.details?.column === "number" ? ` (column ${search.error.details.column})` : ""}
-        </p>
+        </Alert>
       )}
-      {search.loading && <p className={styles.status}>Searching...</p>}
+      {search.loading && <Spinner label="Searching" />}
       {result !== null && (
         <>
           <p className={styles.status}>{`${result.total} ${result.total === 1 ? "result" : "results"}`}</p>

@@ -1,16 +1,17 @@
+/* Widths below have no token (a field, a sort menu, a help table): tokens cover heights, spacing and type. */
 .root {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-3);
   min-width: 0;
-  padding: 16px;
+  padding: var(--space-4);
 }
 
 .form {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -23,34 +24,15 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-1-5);
   min-width: 0;
-}
-
-.chip {
-  min-height: 28px;
-  max-width: 100%;
-  padding: 3px 10px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--panel-raised);
-  color: var(--text);
-  font: inherit;
-  font-size: 12px;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-
-.chip[aria-pressed="true"] {
-  border-color: var(--accent);
-  color: var(--accent);
 }
 
 .sort {
@@ -58,19 +40,19 @@
 }
 
 .action {
-  text-transform: none;
+  white-space: nowrap;
 }
 
 .help {
   border-collapse: collapse;
   max-width: 520px;
-  padding: 12px;
-  font-size: 13px;
+  padding: var(--space-3);
+  font-size: var(--font-size-md);
 }
 
 .help th,
 .help td {
-  padding: 4px 8px;
+  padding: var(--space-1) var(--space-2);
   text-align: left;
   vertical-align: top;
 }
@@ -78,26 +60,23 @@
 .help code {
   overflow-wrap: anywhere;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .error {
   margin: 0;
-  color: var(--danger);
-  font-size: 13px;
   overflow-wrap: anywhere;
 }
 
 .status {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 12px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
 }
 
 .results {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-1-5);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -107,14 +86,14 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: var(--space-1);
   width: 100%;
   min-width: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--panel-raised);
-  color: var(--text);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
   font: inherit;
   text-align: left;
   cursor: pointer;
@@ -122,46 +101,40 @@
 
 .result:hover,
 .result:focus-visible {
-  border-color: var(--accent);
+  border-color: var(--color-accent);
 }
 
 .title {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   overflow-wrap: anywhere;
 }
 
 .scope,
 .path {
-  color: var(--text-muted);
-  font-size: 12px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
   overflow-wrap: anywhere;
 }
 
 .snippet {
   margin: 0;
-  color: var(--text-muted);
-  font-size: 13px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-md);
   overflow-wrap: anywhere;
 }
 
 .snippet mark {
-  background: var(--accent-soft, rgba(255, 210, 0, 0.35));
+  background: var(--color-highlight);
   color: inherit;
 }
 
 @media (max-width: 720px) {
   .root {
-    padding: 12px 16px;
+    padding: var(--space-3) var(--space-4);
   }
 
-  .chip,
-  .result,
-  .action {
-    min-height: 40px;
-  }
-
-  .chip {
-    min-width: 40px;
+  .result {
+    min-height: var(--control-height-lg);
   }
 
   .sort {

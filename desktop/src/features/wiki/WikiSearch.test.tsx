@@ -1,9 +1,10 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { WikiSearchHit, WikiSearchResult } from "../../api";
 import { fakeApi, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
+import { PHONE_QUERY } from "../../styles/breakpoints";
 import { highlightParts, plainSnippet, snippetParts, syntaxHelp, WikiSearch } from "./WikiSearch";
 
 const hit = (snippet: string, highlights: WikiSearchHit["highlights"], overrides: Partial<WikiSearchHit["page"]> = {}): WikiSearchHit => ({
@@ -57,7 +58,7 @@ describe("WikiSearch", () => {
   it("searches with the typed query when Enter is pressed", async () => {
     const api = fakeApi();
     renderWithStore(<WikiSearch />, testStore({ api }));
-    await userEvent.type(screen.getByRole("textbox", { name: "Search the wiki" }), "deploy{Enter}");
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search the wiki" }), "deploy{Enter}");
     await waitFor(() => expect(api.wikiSearch).toHaveBeenCalledWith("deploy", null, null, "relevance", null));
   });
 
@@ -69,14 +70,14 @@ describe("WikiSearch", () => {
     fireEvent.click(screen.getByRole("button", { name: "project:infra" }));
     fireEvent.mouseDown(screen.getByRole("combobox", { name: "Sort" }));
     fireEvent.click(screen.getByRole("option", { name: "Title" }));
-    await userEvent.type(screen.getByRole("textbox", { name: "Search the wiki" }), "deploy{Enter}");
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search the wiki" }), "deploy{Enter}");
     await waitFor(() => expect(api.wikiSearch).toHaveBeenCalledWith("deploy", ["project:infra"], null, "title", null));
   });
 
   it("shows each result's title, scope, path and snippet", async () => {
     const api = fakeApi({ wikiSearch: vi.fn(async () => answer([hit("Roll out with deploy.", [[14, 20]])])) });
     renderWithStore(<WikiSearch />, testStore({ api }));
-    await userEvent.type(screen.getByRole("textbox", { name: "Search the wiki" }), "deploy{Enter}");
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search the wiki" }), "deploy{Enter}");
     const result = await screen.findByRole("button", { name: /Deploy runbook/ });
     expect(result).toHaveTextContent("project:infra");
     expect(result).toHaveTextContent("runbooks/deploy");
@@ -87,7 +88,7 @@ describe("WikiSearch", () => {
   it("shows a snippet's wikilinks as their labels, without brackets", async () => {
     const api = fakeApi({ wikiSearch: vi.fn(async () => answer([hit("Go to [[runbooks/rollback|Rollback]] first.", [])])) });
     renderWithStore(<WikiSearch />, testStore({ api }));
-    await userEvent.type(screen.getByRole("textbox", { name: "Search the wiki" }), "deploy{Enter}");
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search the wiki" }), "deploy{Enter}");
     const result = await screen.findByRole("button", { name: /Deploy runbook/ });
     expect(result).toHaveTextContent("Go to Rollback first.");
     expect(result).not.toHaveTextContent("[[");
@@ -96,7 +97,7 @@ describe("WikiSearch", () => {
   it("drops code fences from a snippet", async () => {
     const api = fakeApi({ wikiSearch: vi.fn(async () => answer([hit("Run:\n```sh\nmake deploy\n```", [])])) });
     renderWithStore(<WikiSearch />, testStore({ api }));
-    await userEvent.type(screen.getByRole("textbox", { name: "Search the wiki" }), "deploy{Enter}");
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search the wiki" }), "deploy{Enter}");
     const result = await screen.findByRole("button", { name: /Deploy runbook/ });
     expect(result).toHaveTextContent("make deploy");
     expect(result).not.toHaveTextContent("```");
@@ -106,7 +107,7 @@ describe("WikiSearch", () => {
     const api = fakeApi({ wikiSearch: vi.fn(async () => answer([hit("deploy", [[0, 6]])])) });
     const store = testStore({ api });
     renderWithStore(<WikiSearch />, store);
-    await userEvent.type(screen.getByRole("textbox", { name: "Search the wiki" }), "deploy{Enter}");
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search the wiki" }), "deploy{Enter}");
     fireEvent.click(await screen.findByRole("button", { name: /Deploy runbook/ }));
     expect(store.getState().wiki).toMatchObject({ selected: "wp-3f9a0c1d2e4b", mode: "read" });
   });
@@ -114,7 +115,7 @@ describe("WikiSearch", () => {
   it("says when nothing matches", async () => {
     const api = fakeApi({ wikiSearch: vi.fn(async () => answer([])) });
     renderWithStore(<WikiSearch />, testStore({ api }));
-    await userEvent.type(screen.getByRole("textbox", { name: "Search the wiki" }), "zzz{Enter}");
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search the wiki" }), "zzz{Enter}");
     expect(await screen.findByText("No pages match.")).toBeInTheDocument();
   });
 
@@ -123,7 +124,7 @@ describe("WikiSearch", () => {
       wikiSearch: vi.fn(async () => Promise.reject({ code: "wiki_invalid", message: "unbalanced (", details: { column: 7 } })),
     });
     renderWithStore(<WikiSearch />, testStore({ api }));
-    await userEvent.type(screen.getByRole("textbox", { name: "Search the wiki" }), "(a{Enter}");
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search the wiki" }), "(a{Enter}");
     expect(await screen.findByRole("alert")).toHaveTextContent("unbalanced ( (column 7)");
   });
 
@@ -168,5 +169,36 @@ describe("snippetParts", () => {
       { text: "runbooks/rollback", marked: true },
       { text: " now", marked: false },
     ]);
+  });
+});
+
+describe("WikiSearch syntax help", () => {
+  it("opens the syntax table in a popover on desktop", () => {
+    renderWithStore(<WikiSearch />, testStore());
+    fireEvent.click(screen.getByRole("button", { name: "Syntax" }));
+    expect(screen.getByRole("table", { name: "Search syntax" })).toBeInTheDocument();
+    expect(screen.getByText("pages containing the word; * matches a prefix")).toBeInTheDocument();
+  });
+
+  it("opens the same table in a bottom sheet on phone", () => {
+    const restore = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query === PHONE_QUERY,
+      media: query,
+      onchange: null,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+    try {
+      renderWithStore(<WikiSearch />, testStore());
+      fireEvent.click(screen.getByRole("button", { name: "Syntax" }));
+      const sheet = screen.getByRole("dialog", { name: "Search syntax" });
+      expect(within(sheet).getByRole("table", { name: "Search syntax" })).toBeInTheDocument();
+    } finally {
+      window.matchMedia = restore;
+    }
   });
 });
