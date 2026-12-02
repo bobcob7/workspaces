@@ -74,7 +74,8 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Reviewer profile editor | Dialog | Pane view in Settings › Reviews | A21t | T32 | planned |
 | Delete / reset profile | Dialog | ConfirmDialog | A21u | T32 | planned |
 | Set token | Dialog | Inline editor in the host row | A21s | T32 | planned |
-| Add / edit endpoint, Add model | Dialogs | Inline panels in their tables | A21q, A21r | T33 | planned |
+| Add / edit endpoint, Add model | Dialogs | Inline panels in their tables | A21q, A21r | T33 | done |
+| Remove endpoint, Remove model | Removed at once, no confirm | ConfirmDialog (danger `Remove`, `Cancel`); stays open with ws's error | A25 | T33 | done |
 | Agent role editor | Dialog | Pane view in Settings › Agent roles | A21v | T34 | planned |
 | Remove / reset role | Dialog | ConfirmDialog | A21w | T34 | planned |
 | Remove / cancel environment, Rotate the CA | Dialogs ("Keep" button; CA in primary style) | ConfirmDialogs (`Cancel`; danger verb) | A21o, A21p, A24, A100 | T34 | planned |
