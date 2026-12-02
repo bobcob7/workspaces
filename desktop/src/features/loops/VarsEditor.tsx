@@ -1,6 +1,8 @@
-import { Button, IconButton, TextField } from "@mui/material";
+import { Button, TextField } from "@mui/material";
 import type { JSX } from "react";
 import type { LoopVar } from "../../api";
+import { IconButton } from "../../ui/IconButton";
+import { CloseIcon } from "../../ui/icons";
 import styles from "./LoopsPane.module.css";
 
 const blankRow: LoopVar = { key: "", value: "" };
@@ -34,12 +36,10 @@ export const VarsEditor = ({ rows, onChange }: {
             fullWidth
           />
           <IconButton
-            size="small"
-            aria-label={`Remove variable ${index + 1}`}
+            label={`Remove variable ${row.key.trim() === "" ? index + 1 : row.key}`}
+            icon={<CloseIcon />}
             onClick={() => onChange(rows.filter((_, i) => i !== index))}
-          >
-            ×
-          </IconButton>
+          />
         </div>
       ))}
       <div>

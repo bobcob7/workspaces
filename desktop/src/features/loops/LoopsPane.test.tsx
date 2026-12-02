@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Loop } from "../../api";
@@ -7,6 +7,7 @@ import { renderWithStore } from "../../test/render";
 import { LoopsList } from "./LoopsList";
 import { creatingStarted, fetchLoops, loopSelected } from "./loopsSlice";
 import { LoopsPane } from "./LoopsPane";
+import { undoHandler } from "../../ui/undo";
 
 const listing = (loops: Loop[]) => ({ loops, warnings: [], environmentStatus: null, loopsUnknown: false });
 const fetched = (loops: Loop[]) => ({ results: [{ environment: "local", listing: listing(loops), error: null }], at: 1 });
@@ -16,6 +17,12 @@ const storeWithLoop = (api = fakeApi(), overrides: Partial<Loop> = {}) => {
   store.dispatch(fetchLoops.fulfilled(fetched([loop(overrides)]), "req"));
   store.dispatch(loopSelected("deps"));
   return store;
+};
+
+/** Delete… is the last item of the header's More actions menu. */
+const openDelete = async (): Promise<void> => {
+  await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
 };
 
 const remoteLoop = (overrides: Partial<Loop> = {}): Loop => loop({ environment: "linux-server", ...overrides });
@@ -44,7 +51,7 @@ describe("LoopsPane", () => {
     await userEvent.type(screen.getByRole("textbox", { name: /Name/ }), "nightly");
     await userEvent.type(screen.getByRole("textbox", { name: /Prompt/ }), "Lint the repo.");
     await userEvent.type(screen.getByRole("combobox", { name: /Repositories/ }), "buff-bear{Enter}api{Enter}");
-    await userEvent.click(screen.getByRole("button", { name: "Add loop" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(api.loopsAdd).toHaveBeenCalledWith({
       name: "nightly",
       title: "nightly",
@@ -77,7 +84,7 @@ describe("LoopsPane", () => {
     await userEvent.click(screen.getByRole("combobox", { name: "Every unit" }));
     await userEvent.click(screen.getByRole("option", { name: "minutes" }));
     await userEvent.type(screen.getByRole("textbox", { name: /Prompt/ }), "Update.");
-    await userEvent.click(screen.getByRole("button", { name: "Add loop" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText('period "2m" is under 5m')).toBeInTheDocument();
   });
 
@@ -99,7 +106,7 @@ describe("LoopsPane", () => {
   it("deletes a loop once confirmed", async () => {
     const api = fakeApi();
     renderWithStore(<LoopsPane />, storeWithLoop(api));
-    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await openDelete();
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText("Its runs' workspaces stay.")).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
@@ -109,7 +116,7 @@ describe("LoopsPane", () => {
   it("sends no remove until the delete is confirmed, and cancelling sends nothing", async () => {
     const api = fakeApi();
     renderWithStore(<LoopsPane />, storeWithLoop(api));
-    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await openDelete();
     expect(api.loopsRemove).not.toHaveBeenCalled();
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
     expect(api.loopsRemove).not.toHaveBeenCalled();
@@ -119,7 +126,7 @@ describe("LoopsPane", () => {
     const api = fakeApi();
     const store = remoteStore(api, [remoteLoop()]);
     renderWithStore(<LoopsPane />, store);
-    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await openDelete();
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
     expect(api.loopsRemove).toHaveBeenCalledWith("deps", true, "linux-server");
   });
@@ -127,8 +134,9 @@ describe("LoopsPane", () => {
   it("disables the actions of a loop on an offline environment and says why", () => {
     const store = remoteStore(fakeApi(), [remoteLoop({ stale: true })], { status: "offline", lastSeen: "2026-11-23T14:02:00Z" });
     renderWithStore(<LoopsPane />, store);
-    for (const name of ["Edit", "Pause", "Run now", "Delete"]) {
-      expect(screen.getByRole("button", { name })).toBeDisabled();
+    // Unavailable actions stay focusable: aria-disabled, with the reason as their description.
+    for (const name of ["Edit", "Pause", "Run now"]) {
+      expect(screen.getByRole("button", { name })).toHaveAttribute("aria-disabled", "true");
     }
     expect(screen.getAllByText(/linux-server is offline \(last seen/).length).toBeGreaterThan(0);
     expect(screen.queryByRole("table", { name: "Memory" })).not.toBeInTheDocument();
@@ -138,13 +146,13 @@ describe("LoopsPane", () => {
   it("an offline loop's header shows no stale badge", () => {
     const store = remoteStore(fakeApi(), [remoteLoop({ stale: true })], { status: "offline", lastSeen: "2026-11-23T14:02:00Z" });
     renderWithStore(<LoopsPane />, store);
-    expect(screen.queryByText("stale")).not.toBeInTheDocument();
+    expect(screen.queryByText("Stale")).not.toBeInTheDocument();
   });
 
   it("an online loop's header shows the stale badge", () => {
     const store = remoteStore(fakeApi(), [remoteLoop({ stale: true })]);
     renderWithStore(<LoopsPane />, store);
-    expect(screen.getByText("stale")).toBeInTheDocument();
+    expect(screen.getByText("Stale")).toBeInTheDocument();
   });
 
   it("edit shows the environment read-only", async () => {
@@ -174,7 +182,7 @@ describe("LoopsPane", () => {
     await userEvent.click(screen.getByRole("button", { name: "Add variable" }));
     await userEvent.type(screen.getByRole("textbox", { name: "Key 1" }), "REPO");
     await userEvent.type(screen.getByRole("textbox", { name: "Value 1" }), "buff-bear");
-    await userEvent.click(screen.getByRole("button", { name: "Add loop" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(api.loopsAdd).toHaveBeenCalledWith({
       name: "issues",
       title: "issues",
@@ -290,7 +298,7 @@ describe("LoopsPane", () => {
     await userEvent.type(every, "6");
     await userEvent.click(within(form).getByRole("combobox", { name: "Every unit" }));
     await userEvent.click(screen.getByRole("option", { name: "hours" }));
-    await userEvent.click(within(form).getByRole("button", { name: "Save changes" }));
+    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
     expect(api.loopsEdit).toHaveBeenCalledWith(expect.objectContaining({ name: "deps", every: "6h" }));
     const schedule = await screen.findByRole("region", { name: "Schedule" });
     expect(within(schedule).getByText("6h")).toBeInTheDocument();
@@ -304,7 +312,7 @@ describe("LoopsPane", () => {
     });
     renderWithStore(<LoopsPane />, storeWithLoop(api));
     await userEvent.click(screen.getByRole("button", { name: "Edit" }));
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("prompt: is empty")).toBeInTheDocument();
     expect(screen.getByRole("form", { name: "Edit loop" })).toBeInTheDocument();
   });
@@ -335,13 +343,13 @@ describe("LoopsPane", () => {
       </>,
       store,
     );
-    const list = await screen.findByRole("list", { name: "Loops" });
+    const list = await screen.findByRole("listbox", { name: "Loops" });
     expect(within(list).getByText("Dependency bumps")).toBeInTheDocument();
     expect(within(list).getByText("triage")).toBeInTheDocument();
     store.dispatch(loopSelected("deps-bump"));
     expect(await screen.findByRole("heading", { name: "Dependency bumps" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Dependency bumps" })).toBeInTheDocument();
-    expect(screen.getByText("deps-bump")).toHaveClass("muted");
+    expect(screen.getByText("deps-bump")).toBeInTheDocument();
   });
 
   it("shows the name in the detail, with no ID line, when a loop has no title", () => {
@@ -365,5 +373,71 @@ describe("LoopsPane", () => {
     const titles = screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent);
     expect(titles.at(-1)).toBe("History");
     expect(titles.indexOf("Memory")).toBeLessThan(titles.indexOf("History"));
+  });
+});
+
+describe("LoopsPane delete, pause and header", () => {
+  it("keeps the delete dialog open with the error when the delete fails", async () => {
+    const api = fakeApi({ loopsRemove: vi.fn(async () => { throw new Error("ws is busy"); }) });
+    renderWithStore(<LoopsPane />, storeWithLoop(api));
+    await openDelete();
+    const dialog = screen.getByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    expect(await within(dialog).findByText("ws is busy")).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("disables the delete button while the delete is running", async () => {
+    let finish: () => void = () => undefined;
+    const api = fakeApi({
+      loopsRemove: vi.fn(() => new Promise((resolve) => { finish = () => resolve(loop()); })) as never,
+    });
+    renderWithStore(<LoopsPane />, storeWithLoop(api));
+    await openDelete();
+    const dialog = screen.getByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    expect(within(dialog).getByRole("button", { name: "Delete" })).toBeDisabled();
+    finish();
+  });
+
+  it("pausing shows a toast whose Undo resumes the loop", async () => {
+    const api = fakeApi();
+    const store = storeWithLoop(api);
+    renderWithStore(<LoopsPane />, store);
+    await userEvent.click(screen.getByRole("button", { name: "Pause" }));
+    await screen.findByRole("button", { name: "Resume" });
+    const toast = store.getState().ui.toasts.at(-1);
+    expect(toast?.message).toBe("Paused deps");
+    expect(toast?.undo).toEqual({ kind: "resumeLoop", target: "deps", value: "local" });
+    const undo = undoHandler("resumeLoop");
+    expect(undo).toBeDefined();
+    await store.dispatch(undo!(toast!.undo!));
+    expect(api.loopsSetPaused).toHaveBeenLastCalledWith("deps", false, "local");
+  });
+
+  it("puts Run now first and keeps Delete… out of the header, in More actions", async () => {
+    renderWithStore(<LoopsPane />, storeWithLoop());
+    expect(screen.getByRole("button", { name: "Run now" })).toHaveClass("MuiButton-contained");
+    expect(screen.queryByRole("button", { name: "Delete…" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+    expect(screen.getByRole("menuitem", { name: "Delete…" })).toBeInTheDocument();
+  });
+});
+
+describe("LoopsPane unsaved edits", () => {
+  it("selecting another loop with unsaved edits asks first, and Discard selects it", async () => {
+    const api = fakeApi({ loopsList: vi.fn(async () => listing([loop({ name: "deps" }), loop({ name: "triage" })])) });
+    const store = testStore({ api });
+    renderWithStore(<><LoopsList /><LoopsPane /></>, store);
+    await waitFor(() => expect(store.getState().loops.byEnvironment.local?.items.length).toBe(2));
+    store.dispatch(loopSelected("deps"));
+    await userEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    const form = screen.getByRole("form", { name: "Edit loop" });
+    await userEvent.type(within(form).getByRole("textbox", { name: /Name/ }), "x");
+    await userEvent.click(screen.getByRole("option", { name: /triage/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Discard changes?" });
+    expect(store.getState().loops.selected).toBe("deps");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Discard" }));
+    expect(store.getState().loops.selected).toBe("triage");
   });
 });

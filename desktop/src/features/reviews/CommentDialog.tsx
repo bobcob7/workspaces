@@ -1,16 +1,9 @@
-import {
-  Alert,
-  Button,
-  CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  MenuItem,
-  TextField,
-} from "@mui/material";
+import { Alert, Button, CircularProgress, MenuItem, TextField } from "@mui/material";
 import { useState, type JSX } from "react";
 import { api, type CommentPlan, type DraftComment, type ReviewEvent } from "../../api";
+import { Drawer } from "../../ui/Drawer";
+import { Kbd } from "../../ui/Kbd";
+import { useShortcut } from "../../ui/shortcuts";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { MarkdownText } from "../conversation/ConversationView";
 import { commentDialogClosed, postReview } from "./actionsSlice";
@@ -76,7 +69,14 @@ const CommentCard = ({ comment, onChange }: CardProps): JSX.Element => {
   );
 };
 
-const Preview = ({ plan }: { readonly plan: CommentPlan }): JSX.Element => {
+interface PreviewProps {
+  readonly plan: CommentPlan;
+  readonly title: string;
+  /** "GitHub" or "Forgejo": names the link to the pull request. */
+  readonly forge: string;
+}
+
+const Preview = ({ plan, title, forge }: PreviewProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const dialog = useAppSelector((s) => s.actions.comment);
   const [body, setBody] = useState(plan.body);
@@ -86,6 +86,7 @@ const Preview = ({ plan }: { readonly plan: CommentPlan }): JSX.Element => {
   const error = dialog?.error ?? null;
   const pending = error?.code === "review_pending" ? (plan.pendingReview ?? plan.prUrl) : plan.pendingReview;
   const empty = body.trim() === "" && comments.length === 0;
+  const canPost = !posting && !empty && pending === null;
   const post = (): void => {
     if (dialog === null) {
       return;
@@ -99,9 +100,37 @@ const Preview = ({ plan }: { readonly plan: CommentPlan }): JSX.Element => {
       }),
     );
   };
+  // Mod+Enter posts, as the button does (A17); it does nothing while the button is disabled.
+  useShortcut("Mod+Enter", () => {
+    if (canPost) {
+      post();
+    }
+  });
   return (
-    <>
-      <DialogContent className={styles.content}>
+    <Drawer
+      open
+      title={title}
+      width="wide"
+      busy={posting}
+      onClose={() => dispatch(commentDialogClosed())}
+      footer={
+        <>
+          <span className={styles.counts}>{commentCounts(comments, plan.inBody)}</span>
+          <Button onClick={() => dispatch(commentDialogClosed())} disabled={posting}>
+            Cancel
+          </Button>
+          {pending === null && (
+            <Button variant="contained" onClick={post} disabled={!canPost} loading={posting}>
+              Post review
+              <span className={styles.hint} aria-hidden="true">
+                <Kbd keys="Mod+Enter" />
+              </span>
+            </Button>
+          )}
+        </>
+      }
+    >
+      <div className={styles.content}>
         <p className={styles.lead}>
           One review, {plan.login === null ? "as you" : <>as <b>{plan.login}</b></>}, at <code className={styles.mono}>{shortSha(plan.commitId)}</code>
           {plan.outdated ? "" : " (the PR's current head)"}. Nothing is posted until you choose Post review.
@@ -123,7 +152,7 @@ const Preview = ({ plan }: { readonly plan: CommentPlan }): JSX.Element => {
             value={body}
             onChange={(e) => setBody(e.target.value)}
           />
-          <TextField select label="Event" className={styles.event} value={event} onChange={(e) => setEvent(e.target.value as ReviewEvent)}>
+          <TextField select label="Verdict" className={styles.event} value={event} onChange={(e) => setEvent(e.target.value as ReviewEvent)}>
             {events.map((e) => (
               <MenuItem key={e.value} value={e.value}>
                 {e.label}
@@ -146,7 +175,7 @@ const Preview = ({ plan }: { readonly plan: CommentPlan }): JSX.Element => {
             severity="warning"
             action={
               <Button color="inherit" size="small" onClick={() => void api.openExternal(pending)}>
-                Open on GitHub
+                Open on {forge}
               </Button>
             }
           >
@@ -154,24 +183,8 @@ const Preview = ({ plan }: { readonly plan: CommentPlan }): JSX.Element => {
           </Alert>
         )}
         {error !== null && error.code !== "review_pending" && <Alert severity="error">{error.message}</Alert>}
-      </DialogContent>
-      <DialogActions>
-        <span className={styles.counts}>{commentCounts(comments, plan.inBody)}</span>
-        <Button onClick={() => dispatch(commentDialogClosed())} disabled={posting}>
-          Cancel
-        </Button>
-        {pending === null && (
-          <Button
-            variant="contained"
-            onClick={post}
-            disabled={posting || empty}
-            startIcon={posting ? <CircularProgress size={14} color="inherit" /> : undefined}
-          >
-            Post review
-          </Button>
-        )}
-      </DialogActions>
-    </>
+      </div>
+    </Drawer>
   );
 };
 
@@ -181,25 +194,25 @@ export const CommentDialog = (): JSX.Element => {
   const dialog = useAppSelector((s) => s.actions.comment);
   const pr = useAppSelector((s) => s.reviews.view?.prs.find((p) => p.key === dialog?.prKey));
   const title = pr === undefined ? "Post a review" : `Post a review on ${ownerRepo(pr.repo)}#${pr.number}`;
-  const close = (): void => {
-    if (dialog?.posting !== true) {
-      dispatch(commentDialogClosed());
-    }
-  };
+  const forge = pr?.forge === "forgejo" ? "Forgejo" : "GitHub";
+  if (dialog?.plan) {
+    return <Preview key={`${dialog.prKey}@${dialog.ref}`} plan={dialog.plan} title={title} forge={forge} />;
+  }
   return (
-    <Dialog open={dialog !== null} onClose={close} fullWidth maxWidth="md">
-      <DialogTitle>{title}</DialogTitle>
-      {dialog !== null && dialog.plan !== null ? (
-        <Preview key={`${dialog.prKey}@${dialog.ref}`} plan={dialog.plan} />
-      ) : (
-        <DialogContent className={styles.loading}>
-          {dialog?.error != null ? (
-            <Alert severity="error">{dialog.error.message}</Alert>
-          ) : (
-            <CircularProgress size={20} aria-label="Reading the pull request" />
-          )}
-        </DialogContent>
-      )}
-    </Dialog>
+    <Drawer
+      open={dialog !== null}
+      title={title}
+      width="wide"
+      busy={dialog?.posting === true}
+      onClose={() => dispatch(commentDialogClosed())}
+    >
+      <div className={styles.loading}>
+        {dialog?.error != null ? (
+          <Alert severity="error">{dialog.error.message}</Alert>
+        ) : (
+          <CircularProgress size={20} aria-label="Reading the pull request" />
+        )}
+      </div>
+    </Drawer>
   );
 };

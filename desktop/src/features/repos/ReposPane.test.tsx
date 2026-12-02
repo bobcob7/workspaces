@@ -1,10 +1,11 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Api } from "../../api";
 import { cachedRepo, entry, fakeApi, repoRef, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
 import { fetchEntries } from "../agents/agentsSlice";
+import { lastNotice } from "../ui/uiSlice";
 import { ReposPane } from "./ReposPane";
 import { fetchRepos, selectRepo } from "./reposSlice";
 
@@ -69,13 +70,13 @@ describe("ReposPane", () => {
 
   it("starts an agent on a branch", async () => {
     const { store } = await renderPane();
-    await userEvent.click(screen.getByRole("button", { name: "New agent on feat/rate-limit" }));
+    await userEvent.click(screen.getByRole("button", { name: "New agent here on feat/rate-limit" }));
     expect(store.getState().ui).toMatchObject({ dialog: "agent", dialogSpecs: [`${id}@feat/rate-limit`] });
   });
 
   it("starts a shell on the repo from the header", async () => {
     const { store } = await renderPane();
-    await userEvent.click(screen.getByRole("button", { name: "New shell" }));
+    await userEvent.click(screen.getByRole("button", { name: "New shell…" }));
     expect(store.getState().ui).toMatchObject({ dialog: "shell", dialogSpecs: [id] });
   });
 
@@ -88,7 +89,7 @@ describe("ReposPane", () => {
   it("filters branches by name", async () => {
     await renderPane();
     await userEvent.type(screen.getByRole("searchbox", { name: "Filter branches" }), "rate");
-    expect(screen.queryByText("Merge pull request #39")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("Merge pull request #39")).not.toBeInTheDocument());
   });
 
   it("lists the repo's workspaces on the Workspaces tab", async () => {
@@ -111,26 +112,100 @@ describe("ReposPane", () => {
     expect(await screen.findByText(/could not resolve host/)).toBeInTheDocument();
   });
 
+  it("raises an error toast with Retry when Fetch fails", async () => {
+    const { store } = await renderPane({
+      cacheFetch: vi.fn(async () => [{ id, error: { code: "fetch_failed", message: "could not resolve host" } }]),
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Fetch" }));
+    await waitFor(() =>
+      expect(lastNotice(store.getState())).toMatchObject({
+        severity: "error",
+        action: { label: "Retry", command: { kind: "fetchRepo", target: id } },
+      }),
+    );
+  });
+
   it("says which workspaces keep working before removing", async () => {
     await renderPane();
-    await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await chooseFromMore("Remove…");
     expect(screen.getByRole("dialog")).toHaveTextContent("Its 1 workspace, fix-login, keeps working");
   });
 
   it("removes the repo once confirmed", async () => {
     const { api } = await renderPane();
-    await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await chooseFromMore("Remove…");
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
     expect(api.cacheRemove).toHaveBeenCalledWith(id);
   });
+
+  it("keeps the remove dialog open and busy until the remove finishes", async () => {
+    await renderPane({ cacheRemove: vi.fn(() => new Promise<never>(() => undefined)) });
+    await chooseFromMore("Remove…");
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Remove" })).toBeDisabled();
+  });
+
+  it("keeps Copy cache path in the ⋯ menu", async () => {
+    await renderPane();
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+    expect(screen.getByRole("menuitem", { name: /Copy cache path/ })).toBeInTheDocument();
+  });
+
+  it("copies the cache path and says so", async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const { store } = await renderPane();
+    const path = store.getState().repos.repos.find((r) => r.id === id)?.path;
+    expect(path).toBeDefined();
+    await userEvent.click(screen.getByRole("button", { name: "Copy cache path" }));
+    expect(writeText).toHaveBeenCalledWith(path);
+    expect(lastNotice(store.getState())).toEqual({ severity: "info", message: "Copied the cache path" });
+  });
+
+  it("holds Fetch in its loading state while the fetch runs", async () => {
+    await renderPane({ cacheFetch: vi.fn(() => new Promise<never>(() => undefined)) });
+    await userEvent.click(screen.getByRole("button", { name: "Fetch" }));
+    expect(await screen.findByRole("button", { name: "Fetch" })).toBeDisabled();
+  });
+
+  it("wires each tab to the panel it shows", async () => {
+    await renderPane();
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs).toHaveLength(3);
+    const branches = screen.getByRole("tab", { name: /Branches/ });
+    expect(branches).toHaveAttribute("aria-controls", "repo-panel-branches");
+    expect(branches).toHaveAttribute("aria-selected", "true");
+    expect(document.getElementById("repo-panel-branches")).toHaveAttribute("role", "tabpanel");
+  });
+
+  it("keeps each branch's actions in its row, without hover", async () => {
+    await renderPane();
+    const row = screen.getByRole("row", { name: /feat\/rate-limit/ });
+    expect(within(row).getByRole("button", { name: "New agent here on feat/rate-limit" })).toBeVisible();
+    expect(within(row).getByRole("button", { name: "New shell here on feat/rate-limit" })).toBeVisible();
+  });
+
+  it("says so when the repo has no tags", async () => {
+    await renderPane({ cacheRefs: vi.fn(async () => ({ id, defaultBranch: "main", refs: [refs[0]!] })) });
+    await userEvent.click(screen.getByRole("tab", { name: /Tags/ }));
+    expect(screen.getByText("No tags.")).toBeInTheDocument();
+  });
 });
+
+/** Opens the ⋯ menu and chooses the item. */
+const chooseFromMore = async (label: string): Promise<void> => {
+  await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: label }));
+};
 
 describe("ReposPane empty states", () => {
   it("teaches what the section is for when the cache is empty", async () => {
     const store = testStore();
     store.dispatch(fetchRepos.fulfilled({ repos: [], warnings: [] }, "r"));
     renderWithStore(<ReposPane />, store);
-    await userEvent.click(screen.getByRole("button", { name: "Add repo" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add repo…" }));
     expect(store.getState().repos.addOpen).toBe(true);
   });
 

@@ -69,9 +69,9 @@ describe("CommentDialog", () => {
     expect(api.reviewCommentPost).not.toHaveBeenCalled();
   });
 
-  it("defaults the event to Comment", async () => {
+  it("defaults the verdict to Comment", async () => {
     const { dialog } = await openComment();
-    expect(await within(dialog).findByRole("combobox", { name: "Event" })).toHaveTextContent("Comment");
+    expect(await within(dialog).findByRole("combobox", { name: "Verdict" })).toHaveTextContent("Comment");
   });
 
   it("shows each comment's place and kind, with agent mentions as code", async () => {
@@ -94,7 +94,7 @@ describe("CommentDialog", () => {
     const text = within(card).getByLabelText("Text of the comment on ratelimit/limiter.go");
     await userEvent.clear(text);
     await userEvent.type(text, "Edited.");
-    await userEvent.click(within(dialog).getByRole("combobox", { name: "Event" }));
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Verdict" }));
     await userEvent.click(screen.getByRole("option", { name: "Request changes" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Post review" }));
     const plan = commentPlan();
@@ -110,7 +110,7 @@ describe("CommentDialog", () => {
     expect(lastNotice(store.getState())).toEqual({
       severity: "success",
       message: "Review posted.",
-      action: { label: "View on GitHub", href: "https://github.com/bobcob7/buff-bear/pull/42#pullrequestreview-99" },
+      action: { label: "Open on GitHub", href: "https://github.com/bobcob7/buff-bear/pull/42#pullrequestreview-99" },
     });
   });
 
@@ -150,6 +150,40 @@ describe("CommentDialog", () => {
     await userEvent.click(await within(dialog).findByRole("button", { name: "Post review" }));
     expect(await within(dialog).findByRole("button", { name: "Open on GitHub" })).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "Post review" })).not.toBeInTheDocument();
+  });
+
+  it("is a wide drawer that posts with Mod+Enter, shown as a Ctrl Enter hint on the button", async () => {
+    const { api, dialog } = await openComment();
+    expect(dialog).toHaveClass("wide");
+    const post = await within(dialog).findByRole("button", { name: "Post review" });
+    expect(post).toHaveTextContent("Enter");
+    await userEvent.click(within(dialog).getByLabelText("Review summary"));
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    expect(api.reviewCommentPost).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks Escape while the review posts", async () => {
+    const { store, dialog } = await openComment({ reviewCommentPost: vi.fn(() => new Promise<never>(() => {})) });
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Post review" }));
+    // Focus stays in the dialog while it posts, so Escape reaches the drawer.
+    await userEvent.click(within(dialog).getByLabelText("Review summary"));
+    await userEvent.keyboard("{Escape}");
+    expect(store.getState().actions.comment).not.toBeNull();
+    expect(dialog).toBeInTheDocument();
+  });
+
+  it("keeps the summary and the comment edits when posting fails", async () => {
+    const { dialog } = await openComment({
+      reviewCommentPost: vi.fn(async () => {
+        throw { code: "gh_failed", message: "gh: Unprocessable Entity (HTTP 422) Nothing was posted." };
+      }),
+    });
+    const summary = await within(dialog).findByLabelText("Review summary");
+    await userEvent.clear(summary);
+    await userEvent.type(summary, "Keep this summary.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Post review" }));
+    expect(await within(dialog).findByText("gh: Unprocessable Entity (HTTP 422) Nothing was posted.")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Review summary")).toHaveValue("Keep this summary.");
   });
 });
 
@@ -223,6 +257,30 @@ describe("FixDialog", () => {
     await userEvent.click(await within(dialog).findByRole("button", { name: "Start fix agent" }));
     expect(await within(dialog).findByText("not trusted")).toBeInTheDocument();
     expect(store.getState().actions.fix).not.toBeNull();
+  });
+
+  it("is a wide drawer that starts with Mod+Enter, shown as a Ctrl Enter hint on the button", async () => {
+    const plan = fixPlan({ target: "agent" });
+    const { api, dialog } = await openFix({ reviewFixPlan: vi.fn(async () => plan) });
+    expect(dialog).toHaveClass("wide");
+    const start = await within(dialog).findByRole("button", { name: "Start fix agent" });
+    expect(start).toHaveTextContent("Enter");
+    await userEvent.click(within(dialog).getByLabelText("Message"));
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    expect(api.reviewFixStart).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks Escape while the fix agent starts", async () => {
+    const { store, dialog } = await openFix({
+      reviewFixPlan: vi.fn(async () => fixPlan({ target: "agent" })),
+      reviewFixStart: vi.fn(() => new Promise<never>(() => {})),
+    });
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Start fix agent" }));
+    // Focus stays in the dialog while it starts, so Escape reaches the drawer.
+    await userEvent.click(within(dialog).getByLabelText("Message"));
+    await userEvent.keyboard("{Escape}");
+    expect(store.getState().actions.fix).not.toBeNull();
+    expect(dialog).toBeInTheDocument();
   });
 });
 

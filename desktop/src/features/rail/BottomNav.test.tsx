@@ -70,7 +70,7 @@ describe("BottomNav", () => {
     renderWithStore(<BottomNav />, testStore());
     await user.click(screen.getByRole("button", { name: "More" }));
     const sheet = screen.getByRole("dialog", { name: "More" });
-    expect(within(sheet).getByRole("list", { name: "Status" })).toHaveTextContent("workspaces");
+    expect(within(sheet).getByRole("list", { name: "Status" })).toHaveTextContent("agents");
     for (const label of ["Repos", "Artifacts", "Stats", "Settings"]) {
       expect(within(sheet).getByRole("button", { name: label })).toBeInTheDocument();
     }

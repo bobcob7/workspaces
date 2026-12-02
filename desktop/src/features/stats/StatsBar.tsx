@@ -12,7 +12,7 @@ export interface StatusValue {
   readonly value: string;
 }
 
-/** The status bar's values, in order: workspaces, tokens, cache, cost, CPU, RAM, disk. The phone More sheet shows the same. */
+/** The status bar's values, in order: agents, tokens, cache, cost, CPU, RAM, disk. The phone More sheet shows the same. */
 export const useStatusValues = (): readonly StatusValue[] => {
   const entries = useAppSelector((s) => s.agents.entries);
   const data = useAppSelector((s) => s.stats.results.today.data);
@@ -22,17 +22,17 @@ export const useStatusValues = (): readonly StatusValue[] => {
   const memory = usedRatio(system?.memoryUsedBytes ?? null, system?.memoryTotalBytes ?? null);
   const disk = usedRatio(system?.disk?.usedBytes ?? null, system?.disk?.totalBytes ?? null);
   return [
-    { label: "Workspaces", value: `${counts.active} / ${counts.total} workspaces` },
+    { label: "Workspaces", value: `${counts.active} / ${counts.total} agents` },
     { label: "Tokens", value: `${totals ? formatCount(totals.totalTokens) : "—"} tokens` },
     { label: "Cache", value: `cache ${formatPercent(totals?.cacheHitRatio ?? null)}` },
-    { label: "Cost", value: totals ? formatUsd(totals.costUsd) : "—" },
+    { label: "Cost", value: totals ? `${formatUsd(totals.costUsd)} (est.)` : "—" },
     { label: "CPU", value: `CPU ${formatPercentValue(system?.cpuPercent ?? null)}` },
     { label: "RAM", value: `RAM ${formatPercent(memory)}` },
     { label: "Disk", value: `disk ${formatPercent(disk)}` },
   ];
 };
 
-/** The app's bottom bar: today's workspaces, tokens, cache, cost and host load (ADR 0059). */
+/** The app's bottom bar: today's agents, tokens, cache, cost and host load (ADR 0059). */
 export const StatsBar = (): JSX.Element => {
   useStatsPolling("today");
   const dispatch = useAppDispatch();
@@ -40,17 +40,12 @@ export const StatsBar = (): JSX.Element => {
   return (
     <footer className={styles.bar} aria-label="Stats">
       {values.map((item, index) => (
-        <span
-          key={item.label}
-          className={styles.item}
-          data-wide={index >= 3 ? true : undefined}
-          title={item.label === "Cost" ? "Estimated at API rates" : undefined}
-        >
+        <span key={item.label} className={styles.item} data-wide={index >= 3 ? true : undefined}>
           {item.value}
         </span>
       ))}
       <Button size="small" data-wide onClick={() => dispatch(sectionChosen("stats"))}>
-        Open Stats
+        Open stats
       </Button>
     </footer>
   );

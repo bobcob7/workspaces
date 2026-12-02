@@ -1,6 +1,10 @@
-import { Alert, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, TextField } from "@mui/material";
+import { Alert, Button, CircularProgress, MenuItem, TextField } from "@mui/material";
 import { useCallback, useEffect, useState, type JSX } from "react";
 import type { AppError, DaemonStatus, EndpointSettings, ModelSettings, RoleSettings, RunnerCheck, RunnerSettings } from "../../api";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { DataTable, type DataTableColumn } from "../../ui/DataTable";
+import { InlinePanel } from "../../ui/InlinePanel";
+import { StatusDot, type DotStatus } from "../../ui/StatusDot";
 import { useAppDispatch, type AppDispatch } from "../../store";
 import {
   checkRunner,
@@ -11,7 +15,6 @@ import {
   setEndpointToken,
   unsetConfig,
 } from "./settingsSlice";
-import dialogStyles from "./ProfileEditor.module.css";
 import styles from "./ModelsGroup.module.css";
 
 /** One config.toml key to set, or to unset when no values are given. */
@@ -271,11 +274,11 @@ const RunnerService = ({ status, error, onRestart, restarting }: RunnerServicePr
     {error !== null && <Alert severity="error">{error}</Alert>}
     {status !== null && (
       <div className={styles.service}>
-        <span className={status.running ? styles.dotOn : styles.dotOff} aria-hidden="true" />
+        <StatusDot status={status.running ? "online" : "offline"} label={status.running ? "Running" : "Not running"} />
         <span className={styles.serviceText}>{daemonSummary(status)}</span>
         {status.running && (
-          <Button className={styles.target} variant="outlined" disabled={restarting} onClick={() => void onRestart()}>
-            Restart
+          <Button className={styles.target} variant="outlined" loading={restarting} onClick={() => void onRestart()}>
+            Restart daemon
           </Button>
         )}
       </div>
@@ -303,29 +306,43 @@ const tokenNote = (outcome: CheckOutcome | undefined): string => {
   return outcome.result.token_source === null ? "no token" : "token saved";
 };
 
-interface EndpointDialogProps {
+/** The endpoint's health dot and its word: from its last test, or not tested yet. */
+const healthOf = (outcome: CheckOutcome | undefined): { readonly status: DotStatus; readonly label: string } => {
+  if (outcome === undefined) {
+    return { status: "unknown", label: "Not tested" };
+  }
+  return "error" in outcome ? { status: "offline", label: "Didn't answer" } : { status: "online", label: "Responding" };
+};
+
+interface EndpointFieldErrors {
+  readonly name?: string;
+  readonly url?: string;
+}
+
+interface EndpointPanelProps {
   readonly endpoint: EndpointSettings | null;
   readonly onClose: () => void;
   readonly onSaved: () => Promise<void>;
 }
 
-/** Adds an endpoint, or edits one. Each changed key is one ws config set; the token is written only when typed. */
-const EndpointDialog = ({ endpoint, onClose, onSaved }: EndpointDialogProps): JSX.Element => {
+/** Adds an endpoint, or edits one, as an inline panel. Each changed key is one ws config set; the token is written only when typed. */
+const EndpointPanel = ({ endpoint, onClose, onSaved }: EndpointPanelProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const [name, setName] = useState(endpoint?.name ?? "");
   const [draft, setDraft] = useState<EndpointDraft>(draftOf(endpoint));
   const [token, setToken] = useState("");
   const [saving, setSaving] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<EndpointFieldErrors>({});
   const [error, setError] = useState<string | null>(null);
   const update = (key: EndpointKey, value: string): void => setDraft((current) => ({ ...current, [key]: value }));
   const save = async (): Promise<void> => {
     const target = endpoint?.name ?? name.trim();
-    if (!endpointNamePattern.test(target)) {
-      setError("A name is lowercase letters, digits and dashes, starting with a letter");
-      return;
-    }
-    if (draft.url.trim() === "") {
-      setError("A URL is needed");
+    const problems: EndpointFieldErrors = {
+      name: endpointNamePattern.test(target) ? undefined : "A name is lowercase letters, digits and dashes, starting with a letter",
+      url: draft.url.trim() === "" ? "A URL is needed" : undefined,
+    };
+    setFieldErrors(problems);
+    if (problems.name !== undefined || problems.url !== undefined) {
       return;
     }
     setSaving(true);
@@ -334,61 +351,67 @@ const EndpointDialog = ({ endpoint, onClose, onSaved }: EndpointDialogProps): JS
       (await writeAll(dispatch, endpointWrites(target, endpoint, { ...draft, url: draft.url.trim() }))) ??
       (token === "" ? null : await saveToken(dispatch, target, token));
     setSaving(false);
+    // Earlier writes may have landed, so refresh whether or not the save failed.
+    await onSaved();
     if (failure !== null) {
-      // Earlier writes may have landed, so refresh before showing the error.
-      await onSaved();
       setError(failure);
       return;
     }
-    await onSaved();
     onClose();
   };
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>{endpoint === null ? "Add an endpoint" : `Edit ${endpoint.name}`}</DialogTitle>
-      <DialogContent className={dialogStyles.content}>
-        {error !== null && <Alert severity="error">{error}</Alert>}
-        <TextField
-          fullWidth
-          label="Name"
-          value={endpoint?.name ?? name}
-          disabled={endpoint !== null}
-          onChange={(e) => setName(e.target.value)}
-        />
-        <TextField fullWidth label="URL" value={draft.url} onChange={(e) => update("url", e.target.value)} />
-        <TextField select fullWidth label="API" value={draft.api} onChange={(e) => update("api", e.target.value)}>
-          {apiChoices.map((choice) => (
-            <MenuItem key={choice.value} value={choice.value} disabled={choice.disabled === true}>
-              {choice.label}
-            </MenuItem>
-          ))}
-        </TextField>
-        <TextField select fullWidth label="Probe" value={draft.probe} onChange={(e) => update("probe", e.target.value)}>
-          {probeChoices.map((choice) => (
-            <MenuItem key={choice.value} value={choice.value}>
-              {choice.label}
-            </MenuItem>
-          ))}
-        </TextField>
-        <TextField fullWidth label="Request timeout" value={draft.request_timeout} onChange={(e) => update("request_timeout", e.target.value)} />
-        <TextField fullWidth label="Idle timeout" value={draft.idle_timeout} onChange={(e) => update("idle_timeout", e.target.value)} />
-        <TextField
-          fullWidth
-          type="password"
-          label="Token"
-          autoComplete="off"
-          value={token}
-          helperText="Write-only: saved to secrets.env and never shown again. Empty keeps the saved token."
-          onChange={(e) => setToken(e.target.value)}
-        />
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose}>Cancel</Button>
-        <Button variant="contained" disabled={saving} onClick={() => void save()}>
-          Save
-        </Button>
-      </DialogActions>
-    </Dialog>
+    <InlinePanel
+      open
+      title={endpoint === null ? "Add an endpoint" : `Edit ${endpoint.name}`}
+      submitLabel="Save"
+      busy={saving}
+      error={error}
+      onSubmit={save}
+      onCancel={onClose}
+    >
+      <TextField
+        fullWidth
+        label="Name"
+        value={endpoint?.name ?? name}
+        disabled={endpoint !== null}
+        error={fieldErrors.name !== undefined}
+        helperText={fieldErrors.name}
+        onChange={(e) => setName(e.target.value)}
+      />
+      <TextField
+        fullWidth
+        label="URL"
+        value={draft.url}
+        error={fieldErrors.url !== undefined}
+        helperText={fieldErrors.url}
+        onChange={(e) => update("url", e.target.value)}
+      />
+      <TextField select fullWidth label="API" value={draft.api} onChange={(e) => update("api", e.target.value)}>
+        {apiChoices.map((choice) => (
+          <MenuItem key={choice.value} value={choice.value} disabled={choice.disabled === true}>
+            {choice.label}
+          </MenuItem>
+        ))}
+      </TextField>
+      <TextField select fullWidth label="Probe" value={draft.probe} onChange={(e) => update("probe", e.target.value)}>
+        {probeChoices.map((choice) => (
+          <MenuItem key={choice.value} value={choice.value}>
+            {choice.label}
+          </MenuItem>
+        ))}
+      </TextField>
+      <TextField fullWidth label="Request timeout" value={draft.request_timeout} onChange={(e) => update("request_timeout", e.target.value)} />
+      <TextField fullWidth label="Idle timeout" value={draft.idle_timeout} onChange={(e) => update("idle_timeout", e.target.value)} />
+      <TextField
+        fullWidth
+        type="password"
+        label="Token"
+        autoComplete="off"
+        value={token}
+        helperText="Write-only: saved to secrets.env and never shown again. Empty keeps the saved token."
+        onChange={(e) => setToken(e.target.value)}
+      />
+    </InlinePanel>
   );
 };
 
@@ -399,81 +422,6 @@ const servedBy = (outcomes: CheckOutcomes, endpoint: string): readonly string[] 
   const outcome = outcomes[endpoint];
   return outcome === undefined || "error" in outcome ? [] : outcome.result.models;
 };
-
-interface EndpointsSectionProps {
-  readonly endpoints: readonly EndpointSettings[];
-  readonly models: readonly ModelSettings[];
-  readonly outcomes: CheckOutcomes;
-  readonly onTest: (endpoint: string) => Promise<void>;
-  readonly onAddModel: (endpoint: string, id: string) => void;
-  readonly onChanged: () => Promise<void>;
-}
-
-const EndpointsSection = ({ endpoints, models, outcomes, onTest, onAddModel, onChanged }: EndpointsSectionProps): JSX.Element => {
-  const dispatch = useAppDispatch();
-  const [editing, setEditing] = useState<{ readonly endpoint: EndpointSettings | null } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const remove = async (endpoint: EndpointSettings): Promise<void> => {
-    const failure =
-      (await writeAll(dispatch, [{ key: `endpoints.${endpoint.name}`, values: [] }])) ?? (await saveToken(dispatch, endpoint.name, ""));
-    await onChanged();
-    setError(failure);
-  };
-  return (
-    <section className={styles.section} aria-label="Endpoints">
-      <h2 className={styles.heading}>Endpoints</h2>
-      <SectionError message={error} />
-      <div className={styles.scroll}>
-        <table className={styles.table} aria-label="Endpoints table">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>URL</th>
-              <th>API</th>
-              <th>Probe</th>
-              <th>Timeouts</th>
-              <th>Token</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {endpoints.map((endpoint) => {
-              const outcome = outcomes[endpoint.name];
-              return (
-                <EndpointRows
-                  key={endpoint.name}
-                  endpoint={endpoint}
-                  outcome={outcome}
-                  models={models}
-                  onEdit={() => setEditing({ endpoint })}
-                  onRemove={() => void remove(endpoint)}
-                  onTest={() => void onTest(endpoint.name)}
-                  onAddModel={(id) => onAddModel(endpoint.name, id)}
-                />
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      <Button className={styles.target} variant="outlined" onClick={() => setEditing({ endpoint: null })}>
-        Add endpoint
-      </Button>
-      {editing !== null && (
-        <EndpointDialog endpoint={editing.endpoint} onClose={() => setEditing(null)} onSaved={onChanged} />
-      )}
-    </section>
-  );
-};
-
-interface EndpointRowsProps {
-  readonly endpoint: EndpointSettings;
-  readonly outcome: CheckOutcome | undefined;
-  readonly models: readonly ModelSettings[];
-  readonly onEdit: () => void;
-  readonly onRemove: () => void;
-  readonly onTest: () => void;
-  readonly onAddModel: (id: string) => void;
-}
 
 interface ServedModelsProps {
   readonly endpoint: string;
@@ -503,46 +451,23 @@ const ServedModels = ({ endpoint, served, models, onAddModel }: ServedModelsProp
   </ul>
 );
 
-/** One endpoint's row, and under it the result of its last test connection. */
-const EndpointRows = ({ endpoint, outcome, models, onEdit, onRemove, onTest, onAddModel }: EndpointRowsProps): JSX.Element => (
-  <>
-    <tr>
-      <td className={styles.mono}>{endpoint.name}</td>
-      <td className={styles.mono}>{endpoint.url}</td>
-      <td>{endpoint.api}</td>
-      <td>{endpoint.probe}</td>
-      <td className={styles.muted}>{`${endpoint.request_timeout} / ${endpoint.idle_timeout}`}</td>
-      <td className={styles.muted}>{tokenNote(outcome)}</td>
-      <td>
-        <div className={styles.actions}>
-          <Button className={styles.target} size="small" onClick={onTest}>
-            Test connection
-          </Button>
-          <Button className={styles.target} size="small" onClick={onEdit}>
-            Edit
-          </Button>
-          <Button className={styles.target} size="small" onClick={onRemove}>
-            Remove
-          </Button>
-        </div>
-      </td>
-    </tr>
-    {outcome !== undefined && (
-      <tr>
-        <td colSpan={7}>
-          {"error" in outcome ? (
-            <Alert severity="error">{checkFailure(outcome.error)}</Alert>
-          ) : (
-            <>
-              <p className={styles.check}>{checkSummary(outcome.result)}</p>
-              <ServedModels endpoint={endpoint.name} served={outcome.result.models} models={models} onAddModel={onAddModel} />
-            </>
-          )}
-        </td>
-      </tr>
-    )}
-  </>
-);
+interface CheckResultProps {
+  readonly endpoint: string;
+  readonly outcome: CheckOutcome;
+  readonly models: readonly ModelSettings[];
+  readonly onAddModel: (id: string) => void;
+}
+
+/** The result of an endpoint's last test connection, shown under its name. */
+const CheckResult = ({ endpoint, outcome, models, onAddModel }: CheckResultProps): JSX.Element =>
+  "error" in outcome ? (
+    <Alert severity="error">{checkFailure(outcome.error)}</Alert>
+  ) : (
+    <>
+      <p className={styles.check}>{checkSummary(outcome.result)}</p>
+      <ServedModels endpoint={endpoint} served={outcome.result.models} models={models} onAddModel={onAddModel} />
+    </>
+  );
 
 /** Where an Add model form starts: the endpoint and model id to pre-fill, when a served model was picked. */
 interface ModelDraft {
@@ -552,7 +477,14 @@ interface ModelDraft {
 
 const otherModel = "\u0000other";
 
-interface AddModelDialogProps {
+type ModelField = "alias" | "endpoint" | "id" | "context";
+
+interface FieldProblem {
+  readonly field: ModelField;
+  readonly message: string;
+}
+
+interface AddModelPanelProps {
   readonly endpoints: readonly EndpointSettings[];
   readonly models: readonly ModelSettings[];
   readonly start: ModelDraft;
@@ -562,8 +494,8 @@ interface AddModelDialogProps {
   readonly onSaved: () => Promise<void>;
 }
 
-/** Adds a model: one ws config set of models.<alias> with its endpoint, id and context, which ws checks together. */
-const AddModelDialog = ({ endpoints, models, start, outcomes, onTest, onClose, onSaved }: AddModelDialogProps): JSX.Element => {
+/** Adds a model as an inline panel: one ws config set of models.<alias> with its endpoint, id and context, which ws checks together. */
+const AddModelPanel = ({ endpoints, models, start, outcomes, onTest, onClose, onSaved }: AddModelPanelProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const [alias, setAlias] = useState(start.id === "" ? "" : modelAliasFor(start.id));
   const [endpoint, setEndpoint] = useState(start.endpoint);
@@ -572,9 +504,12 @@ const AddModelDialog = ({ endpoints, models, start, outcomes, onTest, onClose, o
   const [context, setContext] = useState(String(defaultContextTokens));
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [problem, setProblem] = useState<FieldProblem | null>(null);
   const [error, setError] = useState<string | null>(null);
   const served = servedBy(outcomes, endpoint);
   const choosing = served.length > 0 && !typing && (id === "" || served.includes(id));
+  const invalid = (field: ModelField): boolean => problem?.field === field;
+  const messageFor = (field: ModelField): string | undefined => (problem?.field === field ? problem.message : undefined);
   const test = async (): Promise<void> => {
     setTesting(true);
     await onTest(endpoint);
@@ -582,26 +517,26 @@ const AddModelDialog = ({ endpoints, models, start, outcomes, onTest, onClose, o
   };
   const save = async (): Promise<void> => {
     const contextTokens = Number(context);
-    const problem = ((): string | null => {
+    const found = ((): FieldProblem | null => {
       if (!endpointNamePattern.test(alias)) {
-        return "An alias is lowercase letters, digits and dashes, starting with a letter";
+        return { field: "alias", message: "An alias is lowercase letters, digits and dashes, starting with a letter" };
       }
       if (models.some((model) => model.alias === alias)) {
-        return `A model named ${alias} already exists`;
+        return { field: "alias", message: `A model named ${alias} already exists` };
       }
       if (endpoint === "") {
-        return "Pick an endpoint";
+        return { field: "endpoint", message: "Pick an endpoint" };
       }
       if (id.trim() === "") {
-        return "A model id is needed";
+        return { field: "id", message: "A model id is needed" };
       }
       if (!Number.isInteger(contextTokens) || contextTokens < minContextTokens) {
-        return `Context tokens must be at least ${minContextTokens}`;
+        return { field: "context", message: `Context tokens must be at least ${minContextTokens}` };
       }
       return null;
     })();
-    if (problem !== null) {
-      setError(problem);
+    setProblem(found);
+    if (found !== null) {
       return;
     }
     setSaving(true);
@@ -618,80 +553,201 @@ const AddModelDialog = ({ endpoints, models, start, outcomes, onTest, onClose, o
     onClose();
   };
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>Add a model</DialogTitle>
-      <DialogContent className={dialogStyles.content}>
-        {error !== null && <Alert severity="error">{error}</Alert>}
-        <TextField fullWidth label="Alias" value={alias} onChange={(e) => setAlias(e.target.value)} />
+    <InlinePanel
+      open
+      title="Add a model"
+      submitLabel="Save"
+      busy={saving}
+      error={error}
+      onSubmit={save}
+      onCancel={onClose}
+    >
+      <TextField
+        fullWidth
+        label="Alias"
+        value={alias}
+        error={invalid("alias")}
+        helperText={messageFor("alias")}
+        onChange={(e) => setAlias(e.target.value)}
+      />
+      <TextField
+        select
+        fullWidth
+        label="Endpoint"
+        value={endpoint}
+        error={invalid("endpoint")}
+        helperText={messageFor("endpoint")}
+        onChange={(e) => {
+          setEndpoint(e.target.value);
+          setTyping(false);
+          setId("");
+        }}
+      >
+        {endpoints.map((choice) => (
+          <MenuItem key={choice.name} value={choice.name}>
+            {choice.name}
+          </MenuItem>
+        ))}
+      </TextField>
+      {choosing ? (
         <TextField
           select
           fullWidth
-          label="Endpoint"
-          value={endpoint}
+          label="Model ID"
+          value={id}
+          error={invalid("id")}
+          helperText={messageFor("id")}
           onChange={(e) => {
-            setEndpoint(e.target.value);
-            setTyping(false);
-            setId("");
+            if (e.target.value === otherModel) {
+              setTyping(true);
+              setId("");
+              return;
+            }
+            setId(e.target.value);
           }}
         >
-          {endpoints.map((choice) => (
-            <MenuItem key={choice.name} value={choice.name}>
-              {choice.name}
+          {served.map((name) => (
+            <MenuItem key={name} value={name}>
+              {name}
             </MenuItem>
           ))}
+          <MenuItem value={otherModel}>Other…</MenuItem>
         </TextField>
-        {choosing ? (
-          <TextField
-            select
-            fullWidth
-            label="Model ID"
-            value={id}
-            onChange={(e) => {
-              if (e.target.value === otherModel) {
-                setTyping(true);
-                setId("");
-                return;
-              }
-              setId(e.target.value);
-            }}
-          >
-            {served.map((name) => (
-              <MenuItem key={name} value={name}>
-                {name}
-              </MenuItem>
-            ))}
-            <MenuItem value={otherModel}>Other…</MenuItem>
-          </TextField>
-        ) : (
-          <TextField
-            fullWidth
-            label="Model ID"
-            value={id}
-            helperText="As the endpoint lists it; on Ollama: qwen3.5:9b"
-            onChange={(e) => setId(e.target.value)}
-          />
-        )}
-        {served.length === 0 && (
-          <Button className={styles.target} size="small" disabled={testing || endpoint === ""} onClick={() => void test()}>
-            List the models this endpoint serves
-          </Button>
-        )}
+      ) : (
         <TextField
           fullWidth
-          type="number"
-          label="Context tokens"
-          value={context}
-          helperText="The server's context length for this model; at least 16384"
-          onChange={(e) => setContext(e.target.value)}
+          label="Model ID"
+          value={id}
+          error={invalid("id")}
+          helperText={messageFor("id") ?? "As the endpoint lists it; on Ollama: qwen3.5:9b"}
+          onChange={(e) => setId(e.target.value)}
         />
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose}>Cancel</Button>
-        <Button variant="contained" disabled={saving} onClick={() => void save()}>
-          Save
+      )}
+      {served.length === 0 && (
+        <Button className={styles.target} size="small" disabled={testing || endpoint === ""} onClick={() => void test()}>
+          List the models this endpoint serves
         </Button>
-      </DialogActions>
-    </Dialog>
+      )}
+      <TextField
+        fullWidth
+        type="number"
+        label="Context tokens"
+        value={context}
+        error={invalid("context")}
+        helperText={messageFor("context") ?? "The server's context length for this model; at least 16384"}
+        onChange={(e) => setContext(e.target.value)}
+      />
+    </InlinePanel>
+  );
+};
+
+interface EndpointsSectionProps {
+  readonly endpoints: readonly EndpointSettings[];
+  readonly models: readonly ModelSettings[];
+  readonly outcomes: CheckOutcomes;
+  readonly onTest: (endpoint: string) => Promise<void>;
+  readonly onAddModel: (endpoint: string, id: string) => void;
+  readonly onChanged: () => Promise<void>;
+}
+
+const EndpointsSection = ({ endpoints, models, outcomes, onTest, onAddModel, onChanged }: EndpointsSectionProps): JSX.Element => {
+  const dispatch = useAppDispatch();
+  const [editing, setEditing] = useState<{ readonly endpoint: EndpointSettings | null } | null>(null);
+  const [removing, setRemoving] = useState<EndpointSettings | null>(null);
+  /** Clears the endpoint's config table and its token. A failure is thrown, so the confirm stays open with it. */
+  const remove = async (endpoint: EndpointSettings): Promise<void> => {
+    const failure =
+      (await writeAll(dispatch, [{ key: `endpoints.${endpoint.name}`, values: [] }])) ?? (await saveToken(dispatch, endpoint.name, ""));
+    await onChanged();
+    if (failure !== null) {
+      throw new Error(failure);
+    }
+  };
+  const columns: readonly DataTableColumn<EndpointSettings>[] = [
+    {
+      key: "name",
+      header: "Name",
+      render: (endpoint) => {
+        const outcome = outcomes[endpoint.name];
+        return (
+          <>
+            <div className={styles.nameLine}>
+              <span className={styles.mono}>{endpoint.name}</span>
+              <StatusDot {...healthOf(outcome)} showLabel />
+            </div>
+            {outcome !== undefined && (
+              <CheckResult
+                endpoint={endpoint.name}
+                outcome={outcome}
+                models={models}
+                onAddModel={(id) => onAddModel(endpoint.name, id)}
+              />
+            )}
+          </>
+        );
+      },
+    },
+    { key: "url", header: "URL", render: (endpoint) => <span className={styles.mono}>{endpoint.url}</span> },
+    { key: "api", header: "API", render: (endpoint) => endpoint.api },
+    { key: "probe", header: "Probe", render: (endpoint) => endpoint.probe },
+    {
+      key: "timeouts",
+      header: "Timeouts",
+      render: (endpoint) => <span className={styles.muted}>{`${endpoint.request_timeout} / ${endpoint.idle_timeout}`}</span>,
+    },
+    { key: "token", header: "Token", render: (endpoint) => <span className={styles.muted}>{tokenNote(outcomes[endpoint.name])}</span> },
+    {
+      key: "actions",
+      header: "Actions",
+      render: (endpoint) => (
+        <div className={styles.actions}>
+          <Button className={styles.target} size="small" onClick={() => void onTest(endpoint.name)}>
+            Test connection
+          </Button>
+          <Button className={styles.target} size="small" onClick={() => setEditing({ endpoint })}>
+            Edit…
+          </Button>
+          <Button className={styles.target} size="small" onClick={() => setRemoving(endpoint)}>
+            Remove…
+          </Button>
+        </div>
+      ),
+    },
+  ];
+  const removingUsers = removing === null ? [] : models.filter((model) => model.endpoint === removing.name).map((model) => model.alias);
+  return (
+    <section className={styles.section} aria-label="Endpoints">
+      <h2 className={styles.heading}>Endpoints</h2>
+      <div className={styles.scroll}>
+        <DataTable
+          label="Endpoints table"
+          columns={columns}
+          rows={endpoints}
+          rowKey={(endpoint) => endpoint.name}
+          empty={<p className={styles.emptyTitle}>No endpoints yet</p>}
+        />
+      </div>
+      <Button className={`${styles.target} ${styles.add}`} variant="outlined" onClick={() => setEditing({ endpoint: null })}>
+        Add endpoint…
+      </Button>
+      {editing !== null && <EndpointPanel endpoint={editing.endpoint} onClose={() => setEditing(null)} onSaved={onChanged} />}
+      {removing !== null && (
+        <ConfirmDialog
+          open
+          title={`Remove ${removing.name}?`}
+          confirmLabel="Remove"
+          tone="danger"
+          onConfirm={() => remove(removing)}
+          onClose={() => setRemoving(null)}
+        >
+          <p>
+            {`Removes the endpoint ${removing.name} and its token from secrets.env. ${
+              removingUsers.length === 0 ? "No models use it." : `Models that use it, ${removingUsers.join(", ")}, can't reach it after this.`
+            }`}
+          </p>
+        </ConfirmDialog>
+      )}
+    </section>
   );
 };
 
@@ -709,6 +765,7 @@ interface ModelsSectionProps {
 const ModelsSection = ({ models, endpoints, defaultModel, outcomes, adding, onAdd, onTest, onChanged }: ModelsSectionProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const [error, setError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<ModelSettings | null>(null);
   const write = async (alias: string, key: string, value: string): Promise<void> => {
     const failure = await writeAll(dispatch, [{ key: `models.${alias}.${key}`, values: [value] }]);
     setError(failure);
@@ -723,7 +780,7 @@ const ModelsSection = ({ models, endpoints, defaultModel, outcomes, adding, onAd
       await onChanged();
     }
   };
-  /** ws refuses to remove the default model, so it is cleared first and put back if the removal fails. */
+  /** ws refuses to remove the default model, so it is cleared first and put back if the removal fails. A failure is thrown, so the confirm stays open with it. */
   const remove = async (model: ModelSettings): Promise<void> => {
     const wasDefault = model.alias === defaultModel;
     let failure = wasDefault ? await writeAll(dispatch, [{ key: "runner.model", values: [] }]) : null;
@@ -731,12 +788,93 @@ const ModelsSection = ({ models, endpoints, defaultModel, outcomes, adding, onAd
     if (failure !== null && wasDefault) {
       await writeAll(dispatch, [{ key: "runner.model", values: [model.alias] }]);
     }
-    setError(failure);
     await onChanged();
+    if (failure !== null) {
+      throw new Error(failure);
+    }
   };
   const endpointChoices: readonly Choice[] = endpoints.map((endpoint) => ({ value: endpoint.name, label: endpoint.name }));
   const defaultChoices: readonly Choice[] = [{ value: "", label: "None" }, ...models.map((model) => ({ value: model.alias, label: model.alias }))];
   const firstEndpoint = endpoints[0]?.name ?? "";
+  const columns: readonly DataTableColumn<ModelSettings>[] = [
+    { key: "alias", header: "Alias", render: (model) => <span className={styles.mono}>{model.alias}</span> },
+    {
+      key: "endpoint",
+      header: "Endpoint",
+      render: (model) => (
+        <SelectCell
+          label={`Endpoint for ${model.alias}`}
+          value={model.endpoint}
+          choices={endpointChoices}
+          onCommit={(value) => void write(model.alias, "endpoint", value)}
+        />
+      ),
+    },
+    {
+      key: "id",
+      header: "ID",
+      render: (model) => (
+        <TextCell label={`ID for ${model.alias}`} wide value={model.id} onCommit={(value) => void write(model.alias, "id", value)} />
+      ),
+    },
+    {
+      key: "context",
+      header: "Context",
+      render: (model) => (
+        <TextCell
+          label={`Context for ${model.alias}`}
+          type="number"
+          value={String(model.context_tokens)}
+          onCommit={(value) => void write(model.alias, "context_tokens", value)}
+        />
+      ),
+    },
+    {
+      key: "maxOutput",
+      header: "Max output",
+      render: (model) => (
+        <TextCell
+          label={`Max output for ${model.alias}`}
+          type="number"
+          value={String(model.max_output)}
+          onCommit={(value) => void write(model.alias, "max_output", value)}
+        />
+      ),
+    },
+    {
+      key: "temperature",
+      header: "Temperature",
+      render: (model) => (
+        <TextCell
+          label={`Temperature for ${model.alias}`}
+          type="number"
+          value={String(model.temperature)}
+          onCommit={(value) => void write(model.alias, "temperature", value)}
+        />
+      ),
+    },
+    {
+      key: "reasoning",
+      header: "Reasoning",
+      render: (model) => (
+        <SelectCell
+          label={`Reasoning for ${model.alias}`}
+          value={model.reasoning}
+          choices={reasoningChoices}
+          onCommit={(value) => void write(model.alias, "reasoning", value)}
+        />
+      ),
+    },
+    {
+      key: "actions",
+      header: "Actions",
+      render: (model) => (
+        <Button className={styles.target} size="small" aria-label={`Remove ${model.alias}`} onClick={() => setRemoving(model)}>
+          Remove…
+        </Button>
+      ),
+    },
+  ];
   return (
     <section className={styles.section} aria-label="Models">
       <h2 className={styles.heading}>Models</h2>
@@ -753,85 +891,7 @@ const ModelsSection = ({ models, endpoints, defaultModel, outcomes, adding, onAd
       ) : (
         <>
           <div className={styles.scroll}>
-            <table className={`${styles.table} ${styles.modelsTable}`} aria-label="Models table">
-              <thead>
-                <tr>
-                  <th>Alias</th>
-                  <th>Endpoint</th>
-                  <th>ID</th>
-                  <th>Context</th>
-                  <th>Max output</th>
-                  <th>Temperature</th>
-                  <th>Reasoning</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-            {models.map((model) => (
-              <tr key={model.alias}>
-                <td className={styles.mono}>{model.alias}</td>
-                <td>
-                  <SelectCell
-                    label={`Endpoint for ${model.alias}`}
-                    value={model.endpoint}
-                    choices={endpointChoices}
-                    onCommit={(value) => void write(model.alias, "endpoint", value)}
-                  />
-                </td>
-                <td>
-                  <TextCell
-                    label={`ID for ${model.alias}`}
-                    wide
-                    value={model.id}
-                    onCommit={(value) => void write(model.alias, "id", value)}
-                  />
-                </td>
-                <td>
-                  <TextCell
-                    label={`Context for ${model.alias}`}
-                    type="number"
-                    value={String(model.context_tokens)}
-                    onCommit={(value) => void write(model.alias, "context_tokens", value)}
-                  />
-                </td>
-                <td>
-                  <TextCell
-                    label={`Max output for ${model.alias}`}
-                    type="number"
-                    value={String(model.max_output)}
-                    onCommit={(value) => void write(model.alias, "max_output", value)}
-                  />
-                </td>
-                <td>
-                  <TextCell
-                    label={`Temperature for ${model.alias}`}
-                    type="number"
-                    value={String(model.temperature)}
-                    onCommit={(value) => void write(model.alias, "temperature", value)}
-                  />
-                </td>
-                <td>
-                  <SelectCell
-                    label={`Reasoning for ${model.alias}`}
-                    value={model.reasoning}
-                    choices={reasoningChoices}
-                    onCommit={(value) => void write(model.alias, "reasoning", value)}
-                  />
-                </td>
-                <td>
-                  <Button
-                    className={styles.target}
-                    size="small"
-                    aria-label={`Remove ${model.alias}`}
-                    onClick={() => void remove(model)}
-                  >
-                    Remove
-                  </Button>
-                </td>
-              </tr>
-            ))}
-              </tbody>
-            </table>
+            <DataTable label="Models table" columns={columns} rows={models} rowKey={(model) => model.alias} />
           </div>
           <div className={styles.defaultModel}>
             <span className={styles.defaultLabel}>Default model</span>
@@ -842,11 +902,16 @@ const ModelsSection = ({ models, endpoints, defaultModel, outcomes, adding, onAd
           )}
         </>
       )}
-      <Button className={`${styles.target} ${styles.add}`} variant="outlined" disabled={endpoints.length === 0} onClick={() => onAdd({ endpoint: firstEndpoint, id: "" })}>
-        Add model
+      <Button
+        className={`${styles.target} ${styles.add}`}
+        variant="outlined"
+        disabled={endpoints.length === 0}
+        onClick={() => onAdd({ endpoint: firstEndpoint, id: "" })}
+      >
+        Add model…
       </Button>
       {adding !== null && (
-        <AddModelDialog
+        <AddModelPanel
           endpoints={endpoints}
           models={models}
           start={adding}
@@ -855,6 +920,24 @@ const ModelsSection = ({ models, endpoints, defaultModel, outcomes, adding, onAd
           onClose={() => onAdd(null)}
           onSaved={onChanged}
         />
+      )}
+      {removing !== null && (
+        <ConfirmDialog
+          open
+          title={`Remove ${removing.alias}?`}
+          confirmLabel="Remove"
+          tone="danger"
+          onConfirm={() => remove(removing)}
+          onClose={() => setRemoving(null)}
+        >
+          <p>
+            {`Agents that name ${removing.alias} can't find it after this. ${
+              removing.alias === defaultModel
+                ? "It is the default model, so the default is cleared first and set back if the removal fails."
+                : "It is not the default model, so the default stays as it is."
+            }`}
+          </p>
+        </ConfirmDialog>
       )}
     </section>
   );
@@ -887,11 +970,11 @@ const RolesSection = ({ settings, onChanged }: RolesSectionProps): JSX.Element =
     ...settings.models.map((model) => ({ value: model.alias, label: model.alias })),
   ];
   return (
-    <section className={styles.section} aria-label="Roles">
-      <h2 className={styles.heading}>Roles</h2>
+    <section className={styles.section} aria-label="Model roles">
+      <h2 className={styles.heading}>Model roles</h2>
       <SectionError message={error} />
       <div className={styles.scroll}>
-        <table className={styles.table} aria-label="Roles table">
+        <table className={styles.table} aria-label="Model roles table">
           <thead>
             <tr>
               <th>Role</th>

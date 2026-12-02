@@ -5,41 +5,25 @@
   min-width: 0;
 }
 
-.header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  padding: 14px 18px 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--panel);
-}
-
-.title {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 650;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.spacer {
+.body {
+  overflow-y: auto;
   flex: 1;
+  padding: var(--space-4) var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
 }
 
 .rows {
   display: grid;
   grid-template-columns: max-content 1fr;
-  gap: 10px 18px;
+  gap: var(--space-2) var(--space-5);
   margin: 0;
-  padding: 16px 18px;
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 .rows dt {
-  color: var(--text-muted);
+  color: var(--color-text-muted);
 }
 
 .rows dd {
@@ -48,123 +32,98 @@
   overflow-wrap: anywhere;
 }
 
-.body {
-  overflow-y: auto;
-  flex: 1;
-  padding: 16px 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.card {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--panel);
-  padding: 12px 14px;
-}
-
-.cardTitle {
-  margin: 0 0 10px;
-  color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.card .rows {
-  padding: 0;
+.code {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-md);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 320px; /* no token: a scroll cap for long prompts and scripts */
+  overflow: auto;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
 }
 
 .code + .rows {
-  margin-top: 8px;
+  margin-top: var(--space-2);
 }
 
 .muted {
   margin: 0;
-  color: var(--text-muted);
-  font-size: 13px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-md);
 }
 
-.code {
-  margin: 0;
+.mono {
   font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.5;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: 320px;
-  overflow: auto;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
 }
 
 .varsTable {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 .varsTable th,
 .varsTable td {
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--border);
+  padding: var(--space-1-5) var(--space-2);
+  border-bottom: 1px solid var(--color-border);
   text-align: left;
   vertical-align: top;
   overflow-wrap: anywhere;
 }
 
 .varsTable th {
-  color: var(--text-muted);
-  font-weight: 500;
+  color: var(--color-text-muted);
+  font-weight: var(--font-weight-medium);
 }
 
 .link {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--accent);
+  color: var(--color-accent);
   font: inherit;
   cursor: pointer;
 }
 
 .link:disabled {
-  color: var(--text-muted);
+  color: var(--color-text-muted);
   cursor: default;
 }
 
 .form {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--space-4);
   box-sizing: border-box;
   height: 100%;
-  max-width: 900px;
+  max-width: 900px; /* no token: the form's reading width */
   overflow-y: auto;
-  padding: 18px;
+  padding: var(--space-4) var(--space-5);
 }
 
 .section {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
   min-width: 0;
   margin: 0;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--panel);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
 }
 
 .legend {
   padding: 0;
-  margin: 0 0 4px;
-  color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 600;
+  margin: 0 0 var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -172,22 +131,23 @@
 /* Beats MUI's InputBase `font: inherit` on the textarea. */
 .form textarea.mono {
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 .amount {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   min-width: 0;
 }
 
 .amountRow {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
+/* Widths of the number and unit fields: no token; they fit a number and "minutes". */
 .amountNumber {
   width: 120px;
 }
@@ -199,13 +159,13 @@
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 
 .formTitle {
   margin: 0;
-  font-size: 18px;
-  font-weight: 650;
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-semibold);
 }
 
 .switchRow {
@@ -215,37 +175,47 @@
 
 @media (max-width: 720px) {
   .switchRow {
-    min-height: 40px;
+    min-height: var(--hit-target-min);
   }
 }
 
 .formButtons {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--z-sticky);
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--space-2);
+  margin-top: auto;
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-bg);
 }
 
 @media (max-width: 720px) {
   .formButtons button,
   .vars button {
-    min-height: 40px;
+    min-height: var(--hit-target-min);
   }
 }
 
 .empty {
-  color: var(--text-muted);
-  padding: 16px;
-  margin: 0;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: var(--space-4);
 }
 
 .vars {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .varRow {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }

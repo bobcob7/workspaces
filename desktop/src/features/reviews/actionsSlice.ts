@@ -3,6 +3,7 @@ import {
   toAppError,
   type AppError,
   type CommentPlan,
+  type ForgeKind,
   type FixFinding,
   type FixPlan,
   type FixTarget,
@@ -54,6 +55,9 @@ export const attachSettle = 2000;
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** "Open on GitHub", or "Open on Forgejo" for a Forgejo or Gitea pull request. */
+export const openOnForge = (forge: ForgeKind | null | undefined): string => (forge === "forgejo" ? "Open on Forgejo" : "Open on GitHub");
+
 /** Reads what Comment would post, for the preview (ADR 0041). Posts nothing. */
 export const openCommentDialog = createAppThunk<CommentPlan, ActionSubject & { readonly number: number }>(
   "actions/commentPlan",
@@ -84,15 +88,16 @@ const settle = async (
 /** Posts the previewed review, then marks its findings commented. */
 export const postReview = createAppThunk<string, ActionSubject & { readonly request: PostRequest }>(
   "actions/post",
-  async ({ request, ...subject }, { extra, dispatch, rejectWithValue }) => {
+  async ({ request, ...subject }, { extra, dispatch, getState, rejectWithValue }) => {
     try {
       const posted = await extra.api.reviewCommentPost(subject.repo, subject.ref, request, subject.environment ?? "local", subject.reviewId);
       await settle(subject, posted.report, dispatch);
+      const forge = getState().reviews.view?.prs.find((p) => p.key === subject.prKey)?.forge;
       dispatch(
         noticeShown({
           severity: posted.warning === null ? "success" : "info",
           message: posted.warning ?? "Review posted.",
-          action: { label: "View on GitHub", href: posted.url },
+          action: { label: openOnForge(forge), href: posted.url },
         }),
       );
       return posted.url;
