@@ -1,0 +1,66 @@
+.button {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: background-color var(--duration-fast), color var(--duration-fast);
+}
+
+.sm {
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+}
+
+.md {
+  width: var(--control-height-md);
+  height: var(--control-height-md);
+}
+
+.button:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text);
+}
+
+.button[aria-pressed="true"],
+.button[aria-expanded="true"] {
+  background: var(--color-surface-selected);
+  color: var(--color-text);
+}
+
+.danger {
+  color: var(--color-danger);
+}
+
+.button[aria-disabled="true"],
+.button[aria-disabled="true"]:hover {
+  background: none;
+  color: var(--color-text-disabled);
+  cursor: default;
+}
+
+.tipReason {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--color-text-muted);
+}
+
+/* Phone and touch: the hit area is at least 44px, and the visible button matches it. */
+@media (max-width: 720px), (pointer: coarse) {
+  .button,
+  .sm,
+  .md {
+    width: var(--control-height-md);
+    height: var(--control-height-md);
+    min-width: var(--hit-target-min);
+    min-height: var(--hit-target-min);
+  }
+}
