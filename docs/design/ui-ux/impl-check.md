@@ -4,8 +4,11 @@ Screenshots and layout checks of `desktop/` at the end of PR 3, made on 2026-12-
 [`docs/ui/screenshots/shoot-app.mjs`](../../ui/screenshots/shoot-app.mjs) (Vite dev server, Playwright 1.65.1,
 Chromium headless shell, the mock backends `desktop/test/tauri-mock.js` and `web-mock.js`). The screenshots are in
 [`docs/ui/screenshots/`](../../ui/screenshots/README.md) (110 PNGs, 17 MB), the images `desktop/README.md` links in
-`desktop/docs/` (103 PNGs). No app code was changed; the only code change outside `docs/` is `desktop/test/tauri-mock.js` (it gained `review_decide`, `review_comment_plan` and `cache_fetch`; the file is a test mock, and the Post drawer cannot be shot without them). Every fix below is a task for someone else; the table in
+`desktop/docs/` (103 PNGs). T36 changed no app code; its only code change outside `docs/` was `desktop/test/tauri-mock.js` (it gained `review_decide`, `review_comment_plan` and `cache_fetch`; the file is a test mock, and the Post drawer cannot be shot without them). Every fix below is a task for someone else; the table in
 [Findings](#findings-as-fix-tasks) names the file, the selector and the mockup screen each one breaks.
+
+> **T38 update (2026-12-02).** The layout fixes below were made in `desktop/src` and the checks re-run with the same script;
+> the numbers after the fixes are in [After T38](#after-t38). The tables further down are the T36 results, as measured before the fixes.
 
 ## Method
 
@@ -296,6 +299,75 @@ reaches; these are **approximations** (the same pixels as another file, or a sta
 
 The old unlinked files in `desktop/docs/` (for example `artifacts-feedback-*`, `runner-*`, `online-*`) were not
 touched, so they are older than the files above.
+
+## After T38
+
+Same script (`docs/ui/screenshots/shoot-app.mjs`), same 117 shots, same Vite dev server and mock backends. One change to the
+script: the overlap check now cuts each box at its scrolling ancestors, because a row scrolled half under the bottom bar is
+clipped by its scroller and its hidden half does not overlap the bar.
+
+| Check | Before (T36) | After (T38) |
+|---|---|---|
+| Phone shots with an element under 40 px | 36 of 58 (42 distinct elements) | **2 of 58**: 1 distinct element, the inline wiki-prose link `a "Rollback"` (56.9 × 16; a link inside a paragraph, which WCAG 2.5.8 exempts; not changed) |
+| Elements 40 to 43.9 px | 36 distinct | **17 distinct**, all exactly 40 px high: the Settings buttons (`Back`, models, environments: their module CSS sets `min-height: var(--control-height-lg)` or the small size), 2 artifact thread links and the *Started from this workspace* toggle. Allowed (40 is the floor, 44 the target) |
+| Phone elements checked | 762 | 762 |
+| Sideways scroll (`scrollWidth > innerWidth`) | 0 of 117 | **0 of 117** |
+| Page taller than the window on desktop | 20 of 56 shots (+282 to +947 px) | **0 of 58** (phone 0 of 58) |
+| Overlapping interactive elements | 0 pairs (but see F9, F12: the bottom bar covered content the check did not measure) | **0 pairs**; the bottom bar now reserves its height on the list column and the pane |
+| Toast over the bottom nav or reply box | 0 px | **0 px** (4 toast shots) |
+| Contrast, lowest enabled text (dark / light) | 3.55 (`Remove…`) / 4.52 | **5.10 / 4.52**; 0 enabled samples under their threshold in either theme (the 4 below are the disabled controls listed above) |
+| Cold load with `ws.theme=light`, mean luminance of the first screenshot | 246.2 / 243.1 | **246.4 / 243.8**, no dark frame (dark control 21.3 / 34.7) |
+| `tauri-mock: unhandled command` | 0 | **0** |
+| Page error `null.length` on a remote loop | every time | **gone** (F7: the mock sent nulls the Rust side turns into defaults) |
+| Redux selector warning in the Remove dialog | once per dialog | **gone**, with a test |
+
+### Findings, as fixed
+
+| Id | Result | What changed |
+|---|---|---|
+| F1 | fixed | `ui/chips.module.css`: on a phone or touch screen a chip is 44 px (`--hit-target-min`) high, with a 44 px minimum width; the old `::after` hit area is gone, so the measured box is the target |
+| F2 | fixed | `ui/SegmentedControl.module.css`: each segment is 44 × 44 at least (Comment / Fix / Skip, System / Light / Dark); `muiTheme.ts`: MUI `Button` is 44 px high on a phone |
+| F3 | fixed | `muiTheme.ts`: `MuiOutlinedInput` is 44 px high on a phone or touch screen (was 33 to 38) |
+| F4 | fixed, one not done | file:line links in the report and the loop run link are 44 px (`Report.module.css`, `LoopsPane.module.css`). Not done: the inline link inside wiki prose (`a "Rollback"`, 16 px), which is text in a sentence |
+| F5 | fixed | Two causes: the list column (`aside`) and the pane (`main`) had no `overflow-y` (`App.module.css`), and `.sr-only` was `position: absolute` inside scrolling columns that are not positioned, so its table captions lengthened the page by up to 947 px (`index.css`: now `fixed`) |
+| F6 | fixed | `muiTheme.ts`: a text or outlined MUI button with `color="error"` uses `--color-danger` (5.1:1 or better) instead of `--color-danger-solid`, the fill colour |
+| F7 | fixed in the mock | `loops.rs` turns a snapshot's `null` prompt, specs, keep, created_at and vars into `""`, `[]`, `0`, `""`, `{}`; `desktop/test/tauri-mock.js` sent the raw nulls. The app was right |
+| F8 | fixed | `RemoveDialog.tsx` selects `s.agents.entries` and derives the descendants with `useMemo` |
+| F9 | fixed | `BottomNav.module.css` wrote `#main` and `#app-list` in a CSS module, where ids are hashed, so the padding never matched. It is now `:global(...)` for `#main`, and the list column gets the padding through `.sidebar` in `App.module.css`. A guard test fails on any bare `#id` in a module |
+| F10 | fixed | `ReviewsList.tsx`: the merge tags, checks, summary and age moved to the row's second line; the title keeps the first line (the status word stays visible, as the test requires) |
+| F11 | partly | The mock gap `__TAURI_EVENT_PLUGIN_INTERNALS__` is still there (109 page errors in the gallery run, filtered by the script); it is a test mock, not the app |
+| F12 | fixed | Same cause as F9: the report footer now ends above the bottom bar, and a real tap on *Comment on 1…* opens the Post drawer (checked with a touch tap) |
+| F13 | fixed | `ActionDialogs.module.css`: on a phone or touch screen the `Ctrl Enter` hint is hidden, *Post review* stays on one line and the counts text shrinks |
+| F14 | fixed | In the phone stack, the pane that is not shown kept a share of the column's height (a 224 px band above *Back / Appearance*). `App.module.css` hides the wrapper of the hidden pane with `:has(> .sidebar)` and `:has(> .main)` |
+
+### Deviations from the mockups, as handled
+
+| Deviation | Result |
+|---|---|
+| agents-list: rows cut in the narrow column | app (F5, F10); the list scrolls inside the column |
+| agents-list: no pane title, global top bar | **mockup changed**: `agents.html#agents-list` shows the top bar "Workspaces" with the badge and the actions |
+| agents-list: filters between the groups | **app changed**: the filter bar is above Needs input (`Sidebar.tsx`, test) |
+| agents-list phone: second row of three buttons | **app changed**: *Restore stopped agents* and *New shell…* are in ⋯ on a phone, *New agent…* stays (`AgentsActions.tsx`, tests); `moved-removed.md` rows |
+| agents-detail: header actions | **mockup changed**: Open ▾ and Stop stay, Rename…, Hide and Remove… are in ⋯ on both widths |
+| conversation chips 24 px | app (F1) |
+| terminal-tab: *Not attached* | none: `conversation.html#terminal-detached` shows that state |
+| agents-new-drawer: scope warning | **mockup changed**: `create.html#create-agent-errors` shows "default_scope lists old-rig, which isn't enrolled; it's left out." |
+| reviews-list rows | app (F10) |
+| reviews-list: one banner against four | **no change**: `ReviewsList.tsx` renders one `Banner` per warning, so four causes are four banners; the mockup was right, the mock data raises one cause |
+| reviews-pr: header actions | **mockup changed**: Ask Claude, Open on GitHub and Review stay, Dismiss and Restore are in ⋯ (ReviewsPane.tsx) |
+| reviews-report: 8 findings against 2 | none: sample data, same component |
+| loops-list: offline group text | **mockup changed**: one warning banner with the reason and the "don't run while offline" note (`LoopGroup.tsx`) |
+| loops-detail, stats-page: page grows | app (F5) |
+| repos-list: no forge grouping | **no change, and the T36 row was wrong**: `ReposList.tsx` groups by host/owner (`groupRepos`); the mock data has one owner, so one heading. The mockup matches the app |
+| repos-detail: 99 × 40 buttons | app (44 px buttons on a phone: the MUI theme; the chip row is 44) |
+| settings-appearance: 254 px band, 36 px toggles | app (F14, F2) |
+| reviews-post-drawer, shortcuts-panel | app (F12, F13, F9) |
+| settings-models, settings-environments: 3.55:1 and 40 px | contrast fixed (F6); the buttons stay at 40 px (see the table above) |
+
+Not done (larger, or outside the app): a pane title ("Agents" with the badge) in the list; forge grouping is not missing; the 17 buttons at exactly
+40 px listed above (each module sets its own `min-height`; raising them to 44 is a one-line change per file but changes the
+settings layout); the mock gap F11; `agents-detail-attached` in the mockup still draws the old desktop header (not in the
+deviations table).
 
 ## Not run here
 
