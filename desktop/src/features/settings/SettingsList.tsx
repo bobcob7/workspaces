@@ -5,6 +5,7 @@ import styles from "./SettingsList.module.css";
 
 /** The settings groups, in list order. */
 const groups: readonly { readonly id: SettingsGroup; readonly title: string }[] = [
+  { id: "appearance", title: "Appearance" },
   { id: "repos", title: "Repos" },
   { id: "reviews", title: "Reviews" },
   { id: "forges", title: "Forges" },
