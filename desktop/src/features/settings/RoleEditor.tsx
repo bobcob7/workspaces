@@ -1,21 +1,12 @@
-import {
-  Alert,
-  Button,
-  CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  MenuItem,
-  TextField,
-  useMediaQuery,
-} from "@mui/material";
-import { useEffect, useState, type JSX } from "react";
+import { Alert, Button, CircularProgress, MenuItem, TextField } from "@mui/material";
+import { useEffect, useId, useState, type JSX } from "react";
 import type { AppError, ListedRole, RoleDetail, RoleDraft } from "../../api";
 import { useAppDispatch } from "../../store";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { PaneHeader } from "../../ui/PaneHeader";
 import { models } from "../create/NewAgentDialog";
 import { fetchRoleDetail, saveRole } from "./settingsSlice";
-import styles from "./ProfileEditor.module.css";
+import styles from "./RoleEditor.module.css";
 
 /** ws's limit on a description, in characters. */
 const maxDescription = 120;
@@ -105,15 +96,27 @@ interface EditorFormProps {
 
 const EditorForm = ({ loaded, onClose }: EditorFormProps): JSX.Element => {
   const dispatch = useAppDispatch();
+  const titleId = useId();
   const isNew = loaded === null;
-  const [form, setForm] = useState<RoleForm>(formOf(loaded));
+  const initial = formOf(loaded);
+  const [form, setForm] = useState<RoleForm>(initial);
   const [typing, setTyping] = useState(form.model !== "" && !models.includes(form.model as (typeof models)[number]));
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<AppError | null>(null);
+  const [discarding, setDiscarding] = useState(false);
   const errors = formErrors(form, isNew);
   const shown: RoleFormErrors = tried ? errors : {};
+  const dirty = JSON.stringify(form) !== JSON.stringify(initial);
   const set = (change: Partial<RoleForm>): void => setForm({ ...form, ...change });
+  // The dirty guard (A21v): leaving with unsaved edits asks first.
+  const requestClose = (): void => {
+    if (dirty) {
+      setDiscarding(true);
+      return;
+    }
+    onClose();
+  };
   const save = async (): Promise<void> => {
     setTried(true);
     if (Object.keys(errors).length > 0) {
@@ -130,8 +133,9 @@ const EditorForm = ({ loaded, onClose }: EditorFormProps): JSX.Element => {
     setFailure(result.payload ?? { code: "internal", message: result.error.message ?? "saving the role failed" });
   };
   return (
-    <>
-      <DialogContent className={styles.content}>
+    <section className={styles.pane} aria-labelledby={titleId}>
+      <PaneHeader title={isNew ? "New agent role" : "Edit agent role"} titleId={titleId} actions={[]} onBack={requestClose} />
+      <div className={styles.body}>
         {loaded?.source === "builtin" && (
           <Alert severity="info">Saving writes your own copy; Remove brings the built-in back.</Alert>
         )}
@@ -162,7 +166,7 @@ const EditorForm = ({ loaded, onClose }: EditorFormProps): JSX.Element => {
             error={shown.description !== undefined}
             helperText={shown.description ?? `${[...form.description].length}/${maxDescription}`}
             onChange={(e) => set({ description: e.target.value })}
-            className={styles.description}
+            className={styles.grow}
           />
         </div>
         <div className={styles.fields}>
@@ -207,7 +211,7 @@ const EditorForm = ({ loaded, onClose }: EditorFormProps): JSX.Element => {
             helperText="Comma-separated, such as PASS"
             onChange={(e) => set({ pass: e.target.value })}
             onBlur={() => set({ pass: form.pass.toUpperCase() })}
-            className={styles.description}
+            className={styles.grow}
           />
           <TextField
             label="Fail verdicts"
@@ -216,7 +220,7 @@ const EditorForm = ({ loaded, onClose }: EditorFormProps): JSX.Element => {
             helperText="Comma-separated, such as FAIL"
             onChange={(e) => set({ fail: e.target.value })}
             onBlur={() => set({ fail: form.fail.toUpperCase() })}
-            className={styles.description}
+            className={styles.grow}
           />
         </div>
         <TextField
@@ -247,15 +251,26 @@ const EditorForm = ({ loaded, onClose }: EditorFormProps): JSX.Element => {
           onChange={(e) => set({ prompt: e.target.value })}
           slotProps={{ htmlInput: { className: styles.mono } }}
         />
-      </DialogContent>
-      <DialogActions>
+      </div>
+      <footer className={styles.footer}>
         <span className={styles.applies}>Applies to agents started after you save</span>
-        <Button onClick={onClose}>Cancel</Button>
+        <Button onClick={requestClose}>Cancel</Button>
         <Button variant="contained" disabled={saving} onClick={() => void save()}>
           {saving ? "Saving…" : "Save"}
         </Button>
-      </DialogActions>
-    </>
+      </footer>
+      <ConfirmDialog
+        open={discarding}
+        title="Discard your changes?"
+        confirmLabel="Discard"
+        cancelLabel="Keep editing"
+        tone="danger"
+        onClose={() => setDiscarding(false)}
+        onConfirm={onClose}
+      >
+        <p>{isNew ? "The new role isn't saved." : `Your edits to ${form.name} aren't saved.`}</p>
+      </ConfirmDialog>
+    </section>
   );
 };
 
@@ -268,12 +283,12 @@ export interface RoleEditorProps {
 
 /**
  * Adds an agent role, or edits its description, model, verdicts, vars,
- * arguments, and prompt (ADR 0050). Saving runs `ws machine roles add` or
- * `edit`; an error keeps the dialog open with ws's message.
+ * arguments, and prompt (ADR 0050), as a pane view with a sticky footer
+ * (A21v). Saving runs `ws machine roles add` or `edit`; an error keeps the
+ * form open with ws's message.
  */
 export const RoleEditor = ({ role, onClose }: RoleEditorProps): JSX.Element => {
   const dispatch = useAppDispatch();
-  const fullScreen = useMediaQuery("(max-width: 720px)");
   const [loaded, setLoaded] = useState<RoleDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const name = role?.name ?? null;
@@ -296,20 +311,15 @@ export const RoleEditor = ({ role, onClose }: RoleEditorProps): JSX.Element => {
       live = false;
     };
   }, [dispatch, name]);
-  const body = (): JSX.Element => {
-    if (role === null || loaded !== null) {
-      return <EditorForm loaded={loaded} onClose={onClose} />;
-    }
-    return (
-      <DialogContent className={styles.loading}>
-        {loadError === null ? <CircularProgress size={20} aria-label="Loading role" /> : <Alert severity="error">{loadError}</Alert>}
-      </DialogContent>
-    );
-  };
+  if (role === null || loaded !== null) {
+    return <EditorForm loaded={loaded} onClose={onClose} />;
+  }
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="md" fullScreen={fullScreen} aria-labelledby="role-editor-title">
-      <DialogTitle id="role-editor-title">{role === null ? "New agent role" : "Edit agent role"}</DialogTitle>
-      {body()}
-    </Dialog>
+    <section className={styles.pane} aria-label="Edit agent role">
+      <PaneHeader title="Edit agent role" actions={[]} onBack={onClose} />
+      <div className={styles.body}>
+        {loadError === null ? <CircularProgress size={20} aria-label="Loading role" /> : <Alert severity="error">{loadError}</Alert>}
+      </div>
+    </section>
   );
 };
