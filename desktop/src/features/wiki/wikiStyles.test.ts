@@ -8,7 +8,7 @@ const stylesheet = (name: string): string => readFileSync(new URL(name, testFile
 /** The declarations of every rule for a selector in a stylesheet; a later rule wins, as in the cascade. */
 const declarationsOf = (css: string, selector: string): Readonly<Record<string, string>> => {
   const declarations: Record<string, string> = {};
-  for (const [, selectors = "", body = ""] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+  for (const [, selectors = "", body = ""] of css.replace(/\/\*[^]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     if (!selectors.split(",").map((item) => item.trim()).includes(selector)) {
       continue;
     }
