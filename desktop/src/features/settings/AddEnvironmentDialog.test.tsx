@@ -130,6 +130,21 @@ describe("AddEnvironmentDialog", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("ignores Escape and a backdrop click while the code is shown; only Done closes", async () => {
+    const onClose = vi.fn();
+    setup({}, onClose);
+    await addNamed("linux-server");
+    expect(await screen.findByText(code)).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    const backdrop = document.querySelector(".MuiBackdrop-root");
+    expect(backdrop).not.toBeNull();
+    await userEvent.click(backdrop as Element);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText(code)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("the code is not in the store", async () => {
     const { store } = setup();
     await addNamed("linux-server");

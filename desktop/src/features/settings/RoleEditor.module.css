@@ -32,10 +32,12 @@
 
 .grow {
   flex: 1;
+  /* No token: keeps the field wide enough to read a role name or a path. */
   min-width: 200px;
 }
 
 .name {
+  /* No token: same minimum as .grow so the name field does not collapse. */
   min-width: 200px;
 }
 

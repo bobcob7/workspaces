@@ -1,4 +1,5 @@
 .group {
+  /* No token: a table of five columns needs more room than the 820px forms. */
   max-width: 1040px;
 }
 
