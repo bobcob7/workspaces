@@ -52,6 +52,14 @@
         <li>Remove endpoint and Remove model now confirm first (A25): see settings-roles-confirm. Forms open as inline panels, not dialogs (A30): see settings-models-edit.</li>
         <li>Phone: the list column is the Back target (Settings groups); the pane is the detail.</li>
       </ul>
+      <div class="kit-doc msg"><h2>Other messages on this screen</h2><ul>
+      <li><b>Runner service, other states:</b> "not running" (no Restart button); started by "this app", "a terminal" or "a service manager"; warnings from the service show one per line under it.</li>
+      <li><b>Endpoint test results:</b> "The endpoint didn't answer." and "The endpoint doesn't serve that model." and "That model can't call tools." (then ws's detail). Token column before any test: "not checked"; after one: "token saved" or "no token".</li>
+      <li><b>Section errors:</b> a failed remove, default change or role save shows ws's message in an error alert above its table. Generic fallback: "saving the setting failed".</li>
+      <li><b>No models yet:</b> "Add an endpoint first, test it, then add a model from the models it serves." (no endpoints yet) or "Test an endpoint above to see the models it serves, then add one. A model is what a ws runner agent runs on; set one as the default model so agents can start without naming one." (endpoints exist).</li>
+      <li><b>No default model:</b> "No default model: ws runner agents need a model named until one is set here." The default menu's first choice is "None".</li>
+      <li><b>Model roles menu:</b> "Default (none set)" when no default model is set; "Default (runner.model: qwen-27b)" when one is.</li>
+      </ul></div>
     </header>
     <div class="frame">
       <div class="app" data-pane="detail">
@@ -152,7 +160,7 @@
                     <tr>
                       <td data-label="Alias" class="mono">qwen-27b</td>
                       <td data-label="Endpoint"><select class="select" style="width: 160px" aria-label="Endpoint for qwen-27b"><option>mini-ollama</option><option>studio-vllm</option></select></td>
-                      <td data-label="ID"><input class="input mono" aria-label="ID for qwen-27b" value="qwen3.5:27b"></td>
+                      <td data-label="ID"><input class="input mono" style="width: 200px" aria-label="ID for qwen-27b" value="qwen3.5:27b"></td>
                       <td data-label="Context"><input class="input" type="number" aria-label="Context for qwen-27b" value="65536"></td>
                       <td data-label="Max output"><input class="input" type="number" aria-label="Max output for qwen-27b" value="8192"></td>
                       <td data-label="Temperature"><input class="input" type="number" aria-label="Temperature for qwen-27b" value="0.2"></td>
@@ -214,14 +222,6 @@
     </div>
   </section>
 
-  <div class="kit-doc msg"><h2>Other messages on this screen</h2><ul>
-<li><b>Runner service, other states:</b> "not running" (no Restart button); started by "this app", "a terminal" or "a service manager"; warnings from the service show one per line under it.</li>
-<li><b>Endpoint test results:</b> "The endpoint didn't answer." and "The endpoint doesn't serve that model." and "That model can't call tools." (then ws's detail). Token column before any test: "not checked"; after one: "token saved" or "no token".</li>
-<li><b>Section errors:</b> a failed remove, default change or role save shows ws's message in an error alert above its table. Generic fallback: "saving the setting failed".</li>
-<li><b>No models yet:</b> "Add an endpoint first, test it, then add a model from the models it serves." (no endpoints yet) or "Test an endpoint above to see the models it serves, then add one. A model is what a ws runner agent runs on; set one as the default model so agents can start without naming one." (endpoints exist).</li>
-<li><b>No default model:</b> "No default model: ws runner agents need a model named until one is set here." The default menu's first choice is "None".</li>
-<li><b>Model roles menu:</b> "Default (none set)" when no default model is set; "Default (runner.model: qwen-27b)" when one is.</li>
-</ul></div>
 
   <!-- ================================================================ 2 -->
   <section class="screen" id="settings-models-edit">
@@ -234,6 +234,13 @@
         <li>Token helper text is unchanged: write-only, never shown again. Its hint says the saved token is kept when it's empty.</li>
         <li>Add model: InlinePanel. When the endpoint has served models, Model ID is a menu of them plus <code>Other…</code>; otherwise a text field with the Ollama example. Context starts at 65536 and must be at least 16384.</li>
       </ul>
+      <div class="kit-doc msg"><h2>Other messages on this screen</h2><ul>
+      <li><b>Endpoint validation:</b> "A name is lowercase letters, digits and dashes, starting with a letter" and "A URL is needed". A failed save shows ws's message in an error alert above the fields.</li>
+      <li><b>Model validation:</b> "An alias is lowercase letters, digits and dashes, starting with a letter"; "A model named qwen-27b already exists" (shown above); "Pick an endpoint"; "A model id is needed"; "Context tokens must be at least 16384".</li>
+      <li><b>Model ID as text:</b> helper "As the endpoint lists it; on Ollama: qwen3.5:9b" (shown when the endpoint has no served list yet).</li>
+      <li><b>List the models this endpoint serves</b> is enabled only when the endpoint has not been tested (shown disabled here, because mini-ollama has been tested).</li>
+      <li><b>Edit endpoint:</b> the Name field is read-only once the endpoint exists; the title becomes "Edit" plus the name.</li>
+      </ul></div>
     </header>
     <div class="frame">
       <div class="app" data-pane="detail">
@@ -340,13 +347,6 @@
     </div>
   </section>
 
-  <div class="kit-doc msg"><h2>Other messages on this screen</h2><ul>
-<li><b>Endpoint validation:</b> "A name is lowercase letters, digits and dashes, starting with a letter" and "A URL is needed". A failed save shows ws's message in an error alert above the fields.</li>
-<li><b>Model validation:</b> "An alias is lowercase letters, digits and dashes, starting with a letter"; "A model named qwen-27b already exists" (shown above); "Pick an endpoint"; "A model id is needed"; "Context tokens must be at least 16384".</li>
-<li><b>Model ID as text:</b> helper "As the endpoint lists it; on Ollama: qwen3.5:9b" (shown when the endpoint has no served list yet).</li>
-<li><b>List the models this endpoint serves</b> is enabled only when the endpoint has not been tested (shown disabled here, because mini-ollama has been tested).</li>
-<li><b>Edit endpoint:</b> the Name field is read-only once the endpoint exists; the title becomes "Edit" plus the name.</li>
-</ul></div>
 
   <!-- ================================================================ 3 -->
   <section class="screen" id="settings-roles">
@@ -359,6 +359,11 @@
         <li><code>New role</code> is now <code>Add role…</code> (it opens the editor). Edit and Remove stay on each row; Remove is hidden for built-ins.</li>
         <li>The help line says what a role is for, and where roles are stored, in plain words.</li>
       </ul>
+      <div class="kit-doc msg"><h2>Other messages on this screen</h2><ul>
+      <li><b>Loading:</b> "Loading roles" (spinner); a load failure shows ws's message in an error alert. Loading states are shown in the states catalogue (T14).</li>
+      <li><b>Empty:</b> none; the table always has the built-in roles.</li>
+      <li><b>Badges:</b> "custom" and "edited" are the only badge texts.</li>
+      </ul></div>
     </header>
     <div class="frame">
       <div class="app" data-pane="detail">
@@ -436,11 +441,6 @@
     </div>
   </section>
 
-  <div class="kit-doc msg"><h2>Other messages on this screen</h2><ul>
-<li><b>Loading:</b> "Loading roles" (spinner); a load failure shows ws's message in an error alert. Loading states are shown in the states catalogue (T14).</li>
-<li><b>Empty:</b> none; the table always has the built-in roles.</li>
-<li><b>Badges:</b> "custom" and "edited" are the only badge texts.</li>
-</ul></div>
 
   <!-- ================================================================ 4 -->
   <section class="screen" id="settings-role-editor">
@@ -453,6 +453,13 @@
         <li>Name is fixed when editing; a new role asks for it. Model is a menu with <code>Type a model id</code>, which opens the Model id field.</li>
         <li>Footer is sticky. The note says saved changes apply to agents started after the save. Save reads <code>Saving…</code> while it runs.</li>
       </ul>
+      <div class="kit-doc msg"><h2>Other messages on this screen</h2><ul>
+      <li><b>New role title:</b> "New agent role"; the Name field then asks for a name with helper "Lowercase letters, digits, and hyphens" and, when wrong, "Lowercase letters, digits, and hyphens, up to 64, starting with a letter or digit".</li>
+      <li><b>Description:</b> empty: "Say in one line what the role does"; too long: "At most 120 characters" (counter shows n/120).</li>
+      <li><b>Prompt:</b> empty: "The prompt is the role's instructions; it can't be empty".</li>
+      <li><b>Failure:</b> ws's message in an error alert at the top of the form; the form stays open.</li>
+      <li><b>Loading:</b> "Loading role" (spinner) before the role's details arrive; a load failure shows ws's message.</li>
+      </ul></div>
     </header>
     <div class="frame">
       <div class="app" data-pane="detail">
@@ -547,13 +554,6 @@ Report PASS or FAIL on the last line.</textarea>
     </div>
   </section>
 
-  <div class="kit-doc msg"><h2>Other messages on this screen</h2><ul>
-<li><b>New role title:</b> "New agent role"; the Name field then asks for a name with helper "Lowercase letters, digits, and hyphens" and, when wrong, "Lowercase letters, digits, and hyphens, up to 64, starting with a letter or digit".</li>
-<li><b>Description:</b> empty: "Say in one line what the role does"; too long: "At most 120 characters" (counter shows n/120).</li>
-<li><b>Prompt:</b> empty: "The prompt is the role's instructions; it can't be empty".</li>
-<li><b>Failure:</b> ws's message in an error alert at the top of the form; the form stays open.</li>
-<li><b>Loading:</b> "Loading role" (spinner) before the role's details arrive; a load failure shows ws's message.</li>
-</ul></div>
 
   <!-- ================================================================ 5 -->
   <section class="screen" id="settings-roles-confirm">
@@ -566,6 +566,11 @@ Report PASS or FAIL on the last line.</textarea>
         <li>Each dialog keeps the verb for its action: <code>Cancel</code> then the action. A failed remove keeps the dialog open with the error above the buttons (see error in settings-environments for the same pattern).</li>
         <li>Shown together in one frame for review; in the app each is opened alone. Phone: each is a full-width dialog with buttons full width.</li>
       </ul>
+      <div class="kit-doc msg"><h2>Other messages on this screen</h2><ul>
+      <li><b>Failure:</b> the message from ws in an error alert above the buttons; the dialog stays open and both buttons are enabled again. Fallback: "removing the role failed".</li>
+      <li><b>Removing:</b> the danger button is disabled while the removal runs.</li>
+      <li><b>Remove endpoint and Remove model</b> keep their dialog open on failure in the same way. Remove model clears the default first and puts it back if the removal fails, so a failure there leaves the default as it was.</li>
+      </ul></div>
     </header>
     <div class="frame">
       <div class="app" data-pane="detail">
@@ -628,11 +633,6 @@ Report PASS or FAIL on the last line.</textarea>
     </div>
   </section>
 
-  <div class="kit-doc msg"><h2>Other messages on this screen</h2><ul>
-<li><b>Failure:</b> the message from ws in an error alert above the buttons; the dialog stays open and both buttons are enabled again. Fallback: "removing the role failed".</li>
-<li><b>Removing:</b> the danger button is disabled while the removal runs.</li>
-<li><b>Remove endpoint and Remove model</b> keep their dialog open on failure in the same way. Remove model clears the default first and puts it back if the removal fails, so a failure there leaves the default as it was.</li>
-</ul></div>
 
   <!-- ================================================================ 6 -->
   <section class="screen" id="settings-environments">
@@ -646,6 +646,14 @@ Report PASS or FAIL on the last line.</textarea>
         <li>Settings card: the <code>[environments]</code> keys as plain labels with their help; the restart button is <code>Restart daemon</code> (same as Models).</li>
         <li>CA card: fingerprints shortened to 16 characters with Copy; <code>Rotate CA</code> and <code>Finish rotation</code> are disabled with the reason beside them (A49).</li>
       </ul>
+      <div class="kit-doc msg"><h2>Other messages on this screen</h2><ul>
+      <li><b>Status words (the app's wording):</b> "online"; "this machine" (local); "waiting for enrollment" (pending); "offline since 14:02 (last seen)"; "offline (the ws daemon isn't running)"; "offline" (never seen). "stale" is the kit's word for a status older than the warning line says.</li>
+      <li><b>Status age:</b> "Environment status as of 14:05" appears when the list was loaded a while ago.</li>
+      <li><b>Install hint:</b> "Install Claude Code on this machine, then try again." appears only when claude is missing there.</li>
+      <li><b>Certificate authority:</b> "No CA yet; adding the first environment creates it." (before the first environment); "Loading the CA" (spinner); a load failure shows ws's message in an error alert.</li>
+      <li><b>Restart failure:</b> ws's message in an error alert under the settings; fallback "restarting the ws daemon failed".</li>
+      <li><b>Field error:</b> a key ws rejects shows its message under that field in the danger colour, announced as an alert (Row.tsx); the text comes from ws.</li>
+      </ul></div>
     </header>
     <div class="frame">
       <div class="app" data-pane="detail">
@@ -763,14 +771,6 @@ Report PASS or FAIL on the last line.</textarea>
     </div>
   </section>
 
-  <div class="kit-doc msg"><h2>Other messages on this screen</h2><ul>
-<li><b>Status words (the app's wording):</b> "online"; "this machine" (local); "waiting for enrollment" (pending); "offline since 14:02 (last seen)"; "offline (the ws daemon isn't running)"; "offline" (never seen). "stale" is the kit's word for a status older than the warning line says.</li>
-<li><b>Status age:</b> "Environment status as of 14:05" appears when the list was loaded a while ago.</li>
-<li><b>Install hint:</b> "Install Claude Code on this machine, then try again." appears only when claude is missing there.</li>
-<li><b>Certificate authority:</b> "No CA yet; adding the first environment creates it." (before the first environment); "Loading the CA" (spinner); a load failure shows ws's message in an error alert.</li>
-<li><b>Restart failure:</b> ws's message in an error alert under the settings; fallback "restarting the ws daemon failed".</li>
-<li><b>Field error:</b> a key ws rejects shows its message under that field in the danger colour, announced as an alert (Row.tsx); the text comes from ws.</li>
-</ul></div>
 
   <!-- ================================================================ 7 -->
   <section class="screen" id="settings-env-add">
@@ -783,6 +783,13 @@ Report PASS or FAIL on the last line.</textarea>
         <li>The code dialog has <code>Done</code> only. Esc and clicking outside it do nothing (A28); the code lives only in this dialog.</li>
         <li>Rotate uses the same dialog with a different title and copy (see settings-env-remove for the rotate confirm style).</li>
       </ul>
+      <div class="kit-doc msg"><h2>Other messages on this screen</h2><ul>
+      <li><b>Name help:</b> "The name the machine goes by, for example laptop" (was "The name the machine goes by: --env &lt;name&gt;", A106).</li>
+      <li><b>Name errors:</b> "local is this machine; pick another name"; "Use a lowercase letter, then lowercase letters, digits or -, up to 32 characters" (shown above). A name the server rejects shows its message under the field.</li>
+      <li><b>Other failures:</b> "Set Public name below first." (set the public name before adding an environment); other server messages in an error alert above the field.</li>
+      <li><b>Rotate variant:</b> title "Rotate mini?"; body "The old code or certificate stops working. The machine must enroll again with the new code."; button "Rotate". Shows a new code in the same code view.</li>
+      <li><b>Code view:</b> "Select the text to copy it." appears when the clipboard is unavailable; the clipboard note is shown above.</li>
+      </ul></div>
     </header>
     <div class="frame">
       <div class="app" data-pane="detail">
@@ -841,13 +848,6 @@ Report PASS or FAIL on the last line.</textarea>
     </div>
   </section>
 
-  <div class="kit-doc msg"><h2>Other messages on this screen</h2><ul>
-<li><b>Name help:</b> "The name the machine goes by, for example laptop" (was "The name the machine goes by: --env &lt;name&gt;", A106).</li>
-<li><b>Name errors:</b> "local is this machine; pick another name"; "Use a lowercase letter, then lowercase letters, digits or -, up to 32 characters" (shown above). A name the server rejects shows its message under the field.</li>
-<li><b>Other failures:</b> "Set Public name below first." (set the public name before adding an environment); other server messages in an error alert above the field.</li>
-<li><b>Rotate variant:</b> title "Rotate mini?"; body "The old code or certificate stops working. The machine must enroll again with the new code."; button "Rotate". Shows a new code in the same code view.</li>
-<li><b>Code view:</b> "Select the text to copy it." appears when the clipboard is unavailable; the clipboard note is shown above.</li>
-</ul></div>
 
   <!-- ================================================================ 8 -->
   <section class="screen" id="settings-env-remove">
@@ -860,6 +860,12 @@ Report PASS or FAIL on the last line.</textarea>
         <li>Rotate the CA: danger style, since old certificates stop working once the rotation finishes. The copy says when the old CA can be finished.</li>
         <li>Shown together for review; in the app each is opened alone. Phone: full-width dialogs, buttons full width.</li>
       </ul>
+      <div class="kit-doc msg"><h2>Other messages on this screen</h2><ul>
+      <li><b>Pending variant (laptop, waiting for enrollment):</b> title "Cancel laptop?"; body "The enrollment code for laptop stops working."; left button "Cancel"; danger button "Cancel enrollment".</li>
+      <li><b>Count wording:</b> "has 1 workspace" or "has 3 workspaces" (plural by count; 0 when unknown).</li>
+      <li><b>Failure:</b> ws's message in an error alert above the buttons; fallbacks "removing the environment failed" and "rotating the CA failed".</li>
+      <li><b>Rotate CA, finished:</b> the stranded list, "Stranded, enroll again: studio, build-box", appears under the CA card when a rotation strands an environment.</li>
+      </ul></div>
     </header>
     <div class="frame">
       <div class="app" data-pane="detail">
@@ -903,12 +909,6 @@ Report PASS or FAIL on the last line.</textarea>
     </div>
   </section>
 
-  <div class="kit-doc msg"><h2>Other messages on this screen</h2><ul>
-<li><b>Pending variant (laptop, waiting for enrollment):</b> title "Cancel laptop?"; body "The enrollment code for laptop stops working."; left button "Cancel"; danger button "Cancel enrollment".</li>
-<li><b>Count wording:</b> "has 1 workspace" or "has 3 workspaces" (plural by count; 0 when unknown).</li>
-<li><b>Failure:</b> ws's message in an error alert above the buttons; fallbacks "removing the environment failed" and "rotating the CA failed".</li>
-<li><b>Rotate CA, finished:</b> the stranded list, "Stranded, enroll again: studio, build-box", appears under the CA card when a rotation strands an environment.</li>
-</ul></div>
 
   <!-- ================================================================ 9 -->
   <section class="screen" id="settings-about">
@@ -922,6 +922,13 @@ Report PASS or FAIL on the last line.</textarea>
         <li><code>Keyboard shortcuts…</code> opens the shortcuts panel. <b>Not in the source today:</b> AboutGroup.tsx has no link; this is the T12 spec's addition (see report).</li>
         <li>Log out: web only (A109).</li>
       </ul>
+      <div class="kit-doc msg"><h2>Other messages on this screen</h2><ul>
+      <li><b>Warning, versions differ:</b> <span class="alert alert--warning"><span class="icon" data-icon="warning"></span><span>ws (9d31e7a) and the app (b81c20e) were built from different commits. Rebuild the older one: make build for ws, make desktop for the app.</span></span></li>
+      <li><b>Build without a commit:</b> "Built outside a git checkout" (in place of "Built from").</li>
+      <li><b>Tool not found:</b> "Not found on the app's PATH" in place of the path; a failed version check shows its error in place of the version.</li>
+      <li><b>Loading:</b> "Reading versions" (spinner); a read failure shows ws's message in an error alert.</li>
+      <li><b>Copied:</b> every Copy button reads "Copied" after a successful copy (shown on WS_CONFIG_DIR).</li>
+      </ul></div>
     </header>
     <div class="frame">
       <div class="app" data-pane="detail">
@@ -1012,13 +1019,6 @@ Report PASS or FAIL on the last line.</textarea>
     </div>
   </section>
 
-  <div class="kit-doc msg"><h2>Other messages on this screen</h2><ul>
-<li><b>Warning, versions differ:</b> <span class="alert alert--warning"><span class="icon" data-icon="warning"></span><span>ws (9d31e7a) and the app (b81c20e) were built from different commits. Rebuild the older one: make build for ws, make desktop for the app.</span></span></li>
-<li><b>Build without a commit:</b> "Built outside a git checkout" (in place of "Built from").</li>
-<li><b>Tool not found:</b> "Not found on the app's PATH" in place of the path; a failed version check shows its error in place of the version.</li>
-<li><b>Loading:</b> "Reading versions" (spinner); a read failure shows ws's message in an error alert.</li>
-<li><b>Copied:</b> every Copy button reads "Copied" after a successful copy (shown on WS_CONFIG_DIR).</li>
-</ul></div>
 
 </main>
 </body>
