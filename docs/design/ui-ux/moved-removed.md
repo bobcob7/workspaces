@@ -57,7 +57,7 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | "Show superseded" filter | One-item `⋯` "More filters" menu | Toggle chip in the filter row | navigation.md rule 5 (a menu with one item is not a menu); A111 | T22 | planned |
 | Finding "Act again" | One-item menu | Button | same | T22 | planned |
 | Finding decision | Three buttons | SegmentedControl Comment / Fix / Skip | A66 | T22 | planned |
-| Post a review, Fix N findings | Dialogs | Drawers (wide); findings stay visible | A21j, A21k | T23 | planned |
+| Post a review, Fix N findings | Dialogs | Drawers (wide); findings stay visible | A21j, A21k | T23 | done |
 | Loop `Delete…` | Visible button | Pane header `⋯` after a divider | navigation.md | T24 | planned |
 | Loop form | (pane view already) | Pane view with a sticky footer and a dirty guard | disclosure.md | T24 | planned |
 | Run details | Dialog | Drawer | A22g | T25 | done |
