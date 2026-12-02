@@ -1,9 +1,20 @@
+/* Conversation view. Tokens only; the literals that remain have no token (see the comments). */
+
 .root {
   position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+
+.bannerRow {
+  flex: none;
+  max-width: var(--content-max-width);
+  width: 100%;
+  margin: 0 auto;
+  padding: var(--space-3) var(--space-4) 0;
+  box-sizing: border-box;
 }
 
 .scroller {
@@ -17,10 +28,11 @@
 .column {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  max-width: 860px;
+  gap: var(--space-2);
+  max-width: var(--content-max-width);
   margin: 0 auto;
-  padding: 18px 22px 28px;
+  padding: var(--space-4) var(--space-6) var(--space-6);
+  box-sizing: border-box;
 }
 
 .center {
@@ -32,15 +44,15 @@
 .user {
   align-self: flex-end;
   max-width: 80%;
-  padding: 8px 12px;
-  border-radius: 12px 12px 4px 12px;
-  background: color-mix(in srgb, var(--accent) 22%, var(--panel-raised));
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-xl) var(--radius-xl) var(--radius-sm) var(--radius-xl);
+  background: var(--color-accent-subtle);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .assistant {
-  line-height: 1.55;
+  line-height: var(--line-height-prose);
 }
 
 .markdown {
@@ -58,32 +70,33 @@
 .markdown p,
 .markdown ul,
 .markdown ol {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-2);
 }
 
 .markdown h1,
 .markdown h2,
 .markdown h3 {
-  margin: 14px 0 6px;
-  font-size: 15px;
+  margin: var(--space-4) 0 var(--space-1-5);
+  font-size: var(--font-size-lg);
 }
 
 .markdown a {
-  color: var(--accent);
+  color: var(--color-accent);
 }
 
 .markdown code {
-  padding: 1px 4px;
-  border-radius: 4px;
-  background: var(--panel-raised);
-  font: 12.5px var(--font-mono);
+  padding: var(--space-0-5) var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
 }
 
 .markdown pre {
-  margin: 0 0 8px;
-  padding: 10px 12px;
-  border-radius: 6px;
-  background: #14161c;
+  margin: 0 0 var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
   overflow-x: auto;
 }
 
@@ -94,59 +107,48 @@
 
 .markdown table {
   border-collapse: collapse;
-  margin: 0 0 8px;
-  font-size: 13px;
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-md);
 }
 
 .markdown th,
 .markdown td {
-  padding: 4px 8px;
-  border: 1px solid var(--border);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
   text-align: left;
 }
 
 .markdown blockquote {
-  margin: 0 0 8px;
-  padding-left: 10px;
-  border-left: 3px solid var(--border);
-  color: var(--text-muted);
+  margin: 0 0 var(--space-2);
+  padding-left: var(--space-2);
+  border-left: 3px solid var(--color-border); /* 3px rule: no token covers it */
+  color: var(--color-text-muted);
 }
 
 .thinking {
-  color: var(--text-muted);
-  font-size: 13px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-md);
 }
 
-.thinking summary {
-  width: fit-content;
-  cursor: pointer;
-  font-style: italic;
+.thinking > div > div {
+  margin-top: var(--space-1-5);
 }
 
-.thinking > div {
-  margin-top: 6px;
-  padding-left: 10px;
-  border-left: 2px solid var(--border);
-}
-
+/* A tool row: its left bar shows the call's state. The 3px bar has no token. */
 .tool {
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-left: 3px solid var(--status-stopped);
-  border-radius: 6px;
-  background: var(--panel);
-  font-size: 12.5px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  font-size: var(--font-size-sm);
 }
 
-.tool summary {
+.toolHeader {
   display: flex;
-  gap: 8px;
-  padding: 5px 10px;
-  cursor: pointer;
-  list-style: none;
-}
-
-.tool summary::-webkit-details-marker {
-  display: none;
+  gap: var(--space-2);
+  min-width: 0;
+  flex: 1;
+  align-items: baseline;
 }
 
 .toolRunning {
@@ -158,18 +160,18 @@
 }
 
 .toolError {
-  border-left-color: var(--status-error, #f85149);
+  border-left-color: var(--color-danger);
 }
 
 .toolName {
   flex: none;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 
 .toolSummary {
   min-width: 0;
   overflow: hidden;
-  color: var(--text-muted);
+  color: var(--color-text-muted);
   font-family: var(--font-mono);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -178,123 +180,83 @@
 .toolInput,
 .toolOutput {
   margin: 0;
-  padding: 8px 10px;
-  border-top: 1px solid var(--border);
-  max-height: 320px;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  border-top: 1px solid var(--color-border);
+  max-height: 320px; /* no token covers a 320px scroll cap */
   overflow: auto;
-  font: 12px var(--font-mono);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .toolOutput {
-  background: #14161c;
+  background: var(--color-surface-sunken);
 }
 
 .notice {
   align-self: center;
   max-width: 90%;
-  color: var(--text-muted);
-  font-size: 12px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
   text-align: center;
   white-space: pre-wrap;
 }
 
 .warning {
   composes: notice;
-  color: var(--status-error, #f85149);
+  color: var(--color-danger);
 }
 
 .working {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   color: var(--status-working);
-  font-size: 13px;
-}
-
-.waiting {
-  margin-top: 4px;
+  font-size: var(--font-size-md);
 }
 
 .jump {
   position: absolute !important;
-  bottom: 14px;
+  bottom: var(--space-4);
   left: 50%;
   transform: translateX(-50%);
 }
 
 @media (max-width: 720px) {
+  .bannerRow {
+    padding: var(--space-2) var(--space-2) 0;
+  }
+
   .column {
-    gap: 6px;
-    padding: 8px 8px 12px;
+    gap: var(--space-1-5);
+    padding: var(--space-2) var(--space-2) var(--space-3);
   }
 
   .scroller {
-    overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
   }
 
   .user {
     max-width: 92%;
-    padding: 6px 10px;
+    padding: var(--space-1-5) var(--space-2);
   }
 
   .assistant {
-    line-height: 1.45;
+    line-height: 1.45; /* no token: the phone prose leading */
   }
 
   .tool {
-    font-size: 12px;
-  }
-
-  .tool summary {
-    padding: 3px 8px;
+    font-size: var(--font-size-sm);
   }
 
   .toolInput,
   .toolOutput {
-    max-height: 200px;
-    padding: 6px 8px;
-  }
-
-  .waiting {
-    margin-top: 0;
-    padding: 0 8px;
-    font-size: 12px;
-    align-items: center;
-  }
-
-  .waiting :global(.MuiAlert-icon) {
-    padding: 4px 0;
-    margin-right: 6px;
-    font-size: 16px;
-  }
-
-  .waiting :global(.MuiAlert-message) {
-    padding: 4px 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-
-  .waiting :global(.MuiAlert-action) {
-    margin-right: -4px;
-    padding: 0 0 0 8px;
-  }
-
-  .waiting :global(.MuiAlert-action .MuiButton-root) {
-    min-height: 40px;
-    min-width: 40px;
-    margin: -6px 0;
-  }
-
-  .waitingMore {
-    display: none;
+    max-height: 200px; /* no token covers a 200px scroll cap */
   }
 
   .jump {
-    bottom: 8px;
+    bottom: var(--space-2);
   }
 }
 
@@ -302,16 +264,13 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  margin-top: 6px;
-  color: var(--text-muted);
-  font-size: 12px;
+  gap: var(--space-1-5);
+  margin-top: var(--space-1-5);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
   white-space: normal;
 }
 
 .hintChip {
-  padding: 2px 8px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--panel-raised);
+  display: inline-flex;
 }

@@ -1,8 +1,14 @@
-import { Alert, Button, CircularProgress } from "@mui/material";
+import { Button } from "@mui/material";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX } from "react";
 import Markdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, type Status } from "../../api";
+import { Banner } from "../../ui/Banner";
+import { Disclosure } from "../../ui/Disclosure";
+import { EmptyState } from "../../ui/EmptyState";
+import { ErrorState } from "../../ui/ErrorState";
+import { Spinner } from "../../ui/Spinner";
+import { useReducedMotion } from "../../styles/useReducedMotion";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { ArtifactRef } from "../artifacts/ArtifactRef";
 import { LinkedText } from "../artifacts/LinkedText";
@@ -126,25 +132,32 @@ const toolState = (row: Extract<Row, { kind: "tool" }>): string => {
 const RowView = ({ row }: { readonly row: Row }): JSX.Element | null => {
   if (row.kind === "tool") {
     return (
-      <details className={`${styles.tool} ${toolState(row)}`}>
-        <summary>
-          <span className={styles.toolName}>{row.use.name}</span>
-          <span className={styles.toolSummary}>{row.use.summary}</span>
-        </summary>
-        <pre className={styles.toolInput}>{row.use.input}</pre>
-        {row.result !== null && row.result.text !== "" && (
-          <pre className={styles.toolOutput}>
-            <LinkedText text={row.result.text} />
-          </pre>
-        )}
-      </details>
+      <div className={`${styles.tool} ${toolState(row)}`}>
+        <Disclosure
+          id={`tool-${row.use.id}`}
+          level="row"
+          title={
+            <span className={styles.toolHeader}>
+              <span className={styles.toolName}>{row.use.name}</span>
+              <span className={styles.toolSummary}>{row.use.summary}</span>
+            </span>
+          }
+        >
+          <pre className={styles.toolInput}>{row.use.input}</pre>
+          {row.result !== null && row.result.text !== "" && (
+            <pre className={styles.toolOutput}>
+              <LinkedText text={row.result.text} />
+            </pre>
+          )}
+        </Disclosure>
+      </div>
     );
   }
   const { item } = row;
   switch (item.kind) {
     case "user":
       return (
-        <div className={styles.user} aria-label="You">
+        <div className={styles.user} role="group" aria-label="You">
           <UserText text={item.text} />
         </div>
       );
@@ -156,10 +169,11 @@ const RowView = ({ row }: { readonly row: Row }): JSX.Element | null => {
       );
     case "thinking":
       return (
-        <details className={styles.thinking}>
-          <summary>Thinking</summary>
-          <MarkdownText text={item.text} />
-        </details>
+        <div className={styles.thinking}>
+          <Disclosure id={`thinking-${item.id}`} level="row" title="Thinking">
+            <MarkdownText text={item.text} />
+          </Disclosure>
+        </div>
       );
     case "notice":
       return (
@@ -187,19 +201,21 @@ export const ConversationView = ({
 }: ConversationViewProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const conversation = useAppSelector((s) => s.conversations.bySession[sessionId]);
+  const name = useAppSelector((s) => s.agents.entries.find((entry) => entry.sessionId === sessionId)?.name);
+  const reducedMotion = useReducedMotion();
   const rows = useMemo(() => toRows(conversation?.items ?? []), [conversation?.items]);
   const scroller = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const [behind, setBehind] = useState(false);
+  const source = useMemo(() => ({ sessionId, workspaceId }), [sessionId, workspaceId]);
   useEffect(() => {
-    const source = { sessionId, workspaceId };
     void dispatch(fetchConversation(source));
     const timer = window.setInterval(() => void dispatch(fetchConversation(source)), followInterval);
     return () => {
       window.clearInterval(timer);
       dispatch(conversationClosed(sessionId));
     };
-  }, [dispatch, sessionId, workspaceId]);
+  }, [dispatch, sessionId, source]);
   useLayoutEffect(() => {
     const element = scroller.current;
     if (element === null) {
@@ -227,46 +243,74 @@ export const ConversationView = ({
       return;
     }
     following.current = true;
-    element.scrollTo({ top: element.scrollHeight, behavior: "smooth" });
+    element.scrollTo({ top: element.scrollHeight, behavior: reducedMotion ? "auto" : "smooth" });
     setBehind(false);
   };
   if (conversation?.loaded !== true) {
     return (
       <div className={styles.center}>
-        <CircularProgress size={20} aria-label="Loading conversation" />
+        <Spinner label="Loading conversation" />
       </div>
     );
   }
+  const failed = conversation.error !== null;
+  const empty = !failed && rows.length === 0;
+  const retry = (): void => {
+    void dispatch(fetchConversation(source));
+  };
   return (
     <div className={styles.root}>
       {linkWorkspaceId !== null && <ConversationArtifacts workspaceId={linkWorkspaceId} />}
       {linkWorkspaceId !== null && <ConversationWiki workspaceId={linkWorkspaceId} />}
+      {status === "needsInput" && (
+        <div className={styles.bannerRow}>
+          <Banner
+            severity="warning"
+            action={
+              <Button size="small" onClick={onShowTerminal}>
+                Attach
+              </Button>
+            }
+          >
+            {`${name ?? "This agent"} needs input. `}
+            <span>A permission prompt or question shows only in the terminal.</span>
+          </Banner>
+        </div>
+      )}
       <div ref={scroller} className={styles.scroller} onScroll={onScroll} role="log" aria-label="Conversation">
         <div className={styles.column}>
-          {conversation.error !== null && (
-            <Alert severity="warning" className={styles.waiting} action={<Button size="small" onClick={onShowTerminal}>Terminal</Button>}>
-              {conversation.error.message}
-            </Alert>
+          {failed && rows.length === 0 && (
+            <ErrorState title="Couldn't load the conversation" detail={conversation.error?.message} onRetry={retry}>
+              The agent's own output is in the terminal.{" "}
+              <Button size="small" onClick={onShowTerminal}>
+                Terminal
+              </Button>
+            </ErrorState>
+          )}
+          {failed && rows.length > 0 && (
+            <Banner
+              severity="warning"
+              action={
+                <Button size="small" onClick={onShowTerminal}>
+                  Terminal
+                </Button>
+              }
+            >
+              {conversation.error?.message}
+            </Banner>
           )}
           {conversation.dropped > 0 && (
             <div className={styles.notice}>{conversation.dropped} earlier items aren't shown</div>
           )}
-          {conversation.error === null && rows.length === 0 && (
-            <div className={styles.notice}>Nothing in the conversation yet.</div>
-          )}
+          {empty && <EmptyState title="No messages yet" />}
           {rows.map((row) => (
             <RowView key={row.kind === "tool" ? row.use.id : row.item.id} row={row} />
           ))}
           {status === "working" && (
             <div className={styles.working}>
-              <CircularProgress size={12} />
+              <Spinner label="Working" size={16} delay={0} />
               <span>{detail ?? "Working"}</span>
             </div>
-          )}
-          {status === "needsInput" && (
-            <Alert severity="info" className={styles.waiting} action={<Button size="small" onClick={onShowTerminal}>Terminal</Button>}>
-              Waiting for you.<span className={styles.waitingMore}> A permission prompt or question shows only in the terminal.</span>
-            </Alert>
           )}
         </div>
       </div>
