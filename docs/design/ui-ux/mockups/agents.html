@@ -41,7 +41,7 @@
       <div class="app" data-pane="list">
         <header class="topbar">
           <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
-          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__brand">Agents</span>
           <button type="button" class="attention"><span class="dot" data-status="needs-input"></span>2 need input</button>
           <button type="button" class="btn desk-only">Restore stopped agents</button>
           <button type="button" class="btn btn--outlined desk-only">New shell…</button>
@@ -63,7 +63,8 @@
               <button type="button" class="chip" aria-pressed="true"><span class="icon" data-icon="check"></span>All</button>
               <button type="button" class="chip" aria-pressed="false" title="online"><span class="dot" data-status="online"></span>local</button>
               <button type="button" class="chip" aria-pressed="false" title="online"><span class="dot" data-status="online"></span>mini</button>
-              <button type="button" class="chip" aria-pressed="false" title="offline"><span class="dot" data-status="offline"></span>studio · offline</button>
+              <button type="button" class="chip" aria-pressed="false" title="studio is offline (last seen 13:40)"><span class="dot" data-status="offline"></span>studio · offline</button>
+              <button type="button" class="chip" aria-pressed="false" title="lab is offline (the ws daemon isn't running)"><span class="dot" data-status="stale"></span>lab · unknown</button>
             </div>
           </div>
           <div class="list__body" role="tree" aria-label="Agents">
@@ -116,9 +117,29 @@
               <span class="row__trail"><span class="tag tag--warning" title="studio is offline; the last known status is shown"><span class="icon" data-icon="environment-offline"></span>studio · offline</span>2d</span>
             </div>
             <div class="row" role="treeitem" aria-selected="false">
-              <span class="dot" data-status="stale"></span>
+              <span class="dot" data-status="running"></span>
               <span class="row__main"><span class="row__title">docs-pass</span><span class="row__meta">Running · last report 9m ago</span></span>
               <span class="row__trail"><span class="tag tag--warning">stale</span>9m</span>
+            </div>
+            <div class="row" role="treeitem" aria-selected="false">
+              <span class="dot" data-status="starting"></span>
+              <span class="row__main"><span class="row__title">lint-sweep</span><span class="row__meta">Starting · ~/ws/lint-sweep</span></span>
+              <span class="row__trail">now</span>
+            </div>
+            <div class="row" role="treeitem" aria-selected="false">
+              <span class="dot" data-status="pending"></span>
+              <span class="row__main"><span class="row__title">ui-mockups-t2</span><span class="row__meta">Handing over · to its session</span></span>
+              <span class="row__trail">30s</span>
+            </div>
+            <div class="row" role="treeitem" aria-selected="false">
+              <span class="dot" data-status="stale"></span>
+              <span class="row__main"><span class="row__title">lab-probe</span><span class="row__meta">Unknown · lab is offline</span></span>
+              <span class="row__trail"><span class="tag tag--warning" title="lab is offline (the ws daemon isn't running)"><span class="icon" data-icon="environment-offline"></span>lab · unknown</span>1d</span>
+            </div>
+            <div class="row" role="treeitem" aria-selected="false">
+              <span class="dot" data-status="idle"></span>
+              <span class="row__main"><span class="row__title">triage-notes</span><span class="row__meta">Idle · Not in a workspace</span></span>
+              <span class="row__trail">6h</span>
             </div>
             <div class="row" role="treeitem" aria-selected="false" style="opacity: 0.78">
               <span class="dot" data-status="idle"></span>
@@ -129,11 +150,6 @@
               <span class="icon" data-icon="terminal"></span>
               <span class="row__main"><span class="row__title">scratch</span><span class="row__meta">Shell · ~/ws/scratch</span></span>
               <span class="row__trail">3d</span>
-            </div>
-          </div>
-          <div class="list__footer">
-            <div class="row-gap" role="group" aria-label="Environment">
-              <span class="meta">Environments</span>
             </div>
           </div>
         </aside>
@@ -166,7 +182,7 @@
       <div class="app" data-pane="list">
         <header class="topbar">
           <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
-          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__brand">Agents</span>
           <button type="button" class="btn desk-only">Restore stopped agents</button>
           <button type="button" class="btn btn--outlined desk-only">New shell…</button>
           <button type="button" class="btn btn--primary">New agent…</button>
@@ -208,7 +224,7 @@
     <div class="frame">
       <div class="app" data-pane="list">
         <header class="topbar">
-          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__brand">Agents</span>
           <button type="button" class="btn desk-only">Restore stopped agents</button>
           <button type="button" class="btn btn--primary">New agent…</button>
         </header>
@@ -260,7 +276,9 @@
       <h2>Agent detail: working agent</h2>
       <p class="screen__audit">Audit: A6, A14, A18, A19, A20, A29, A65, A81, A86, A100</p>
       <ul class="screen__notes">
-        <li>Header: status word beside the name; primary Attach; Open ▾ and Stop on desktop; More actions holds the rest (A6, A20).</li>
+        <li>Header: status word beside the name; primary Attach. Desktop shows Open ▾, Stop, Rename, Hide and Remove as buttons, the same set EntryPane's desktop header renders (A6, A20). On phone the same actions sit in More actions.</li>
+        <li>Project: the ProjectTag chip reads "Project: Auth (inherited from scratch)" and "Edit project…" opens the Wiki project panel, shown inline here so it can be reviewed without a click (the source is a dialog).</li>
+        <li>Scope chips carry the state words and the tooltip text from ScopeBadges (online, offline, removed, unknown).</li>
         <li>Details is one disclosure: open on desktop, collapsed on phone (not dropped, A86). Each fact from EntryPane is listed.</li>
         <li>Chips carry their meaning in text; the title tooltips are kept too (A81).</li>
         <li>Children and Run are cards under Details; Progress is the root progress bar.</li>
@@ -289,15 +307,18 @@
             <div class="pane-header__actions">
               <button type="button" class="btn desk-only" aria-haspopup="menu">Open <span class="icon" data-icon="chevron-down"></span></button>
               <button type="button" class="btn desk-only">Stop</button>
+              <button type="button" class="btn desk-only">Rename</button>
+              <button type="button" class="btn desk-only">Hide</button>
+              <button type="button" class="btn btn--danger-text desk-only">Remove</button>
               <button type="button" class="btn btn--primary">Attach</button>
-              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+              <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
             </div>
             <div class="pane-header__sub">
               <span class="tag"><span class="icon" data-icon="bolt"></span>claude-opus-5-5</span>
               <span class="tag"><span class="icon" data-icon="environment"></span>This machine</span>
               <span class="tag">owner/repo</span>
               <span class="tag">3 children</span>
-              <span class="tag"><span class="icon" data-icon="project"></span>Project: Auth</span>
+              <span class="tag"><span class="icon" data-icon="project"></span>Project: Auth (inherited from scratch)</span>
               <span class="tag tag--warning">Blocked</span>
               <span class="tag tag--accent">Loop 2</span>
               <span class="tag tag--warning">Needs attention</span>
@@ -319,12 +340,24 @@
                 <dt>Runner</dt><dd>Claude Code</dd>
                 <dt>Permission mode</dt><dd>Ask before edits</dd>
                 <dt>Tokens</dt><dd>212k in · 31k out · cache 94 %</dd>
-                <dt>Scope</dt><dd><span class="chip">This machine</span> <span class="chip">mini</span> <span class="chip">studio · offline</span></dd>
+                <dt>Scope</dt><dd><span class="chip" title="This machine is online (its own environment)">This machine</span> <span class="chip" title="mini is online">mini</span> <span class="chip" title="studio is offline; a child can't start there now">studio · offline</span> <span class="chip" title="old-box was removed with ws env rm; a child can't start there">old-box · removed</span> <span class="chip" title="lab's state is unknown">lab · unknown</span></dd>
                 <dt>Links</dt><dd><a href="#">github.com/owner/repo/pull/42</a></dd>
                 <dt>Reviewing</dt><dd><button type="button" class="chip">Reviewing owner/repo#42</button></dd>
                 <dt>Loop</dt><dd><button type="button" class="chip">Loop 2</button> <span class="tag tag--warning">Needs attention</span></dd>
                 <dt>Hidden</dt><dd><span class="tag">Hidden</span> <span class="meta" title="Left out of the Agents list's groups and the waiting count; Unhide shows it">Unhide shows it</span></dd>
+                <dt>Project</dt><dd><span class="chip">Project: Auth (inherited from scratch)</span> <button type="button" class="btn btn--outlined">Edit project…</button></dd>
               </dl>
+              <div class="inline-panel" role="group" aria-label="Wiki project">
+                <p class="inline-panel__title">Wiki project</p>
+                <input class="input" aria-label="Project name" list="project-names" value="Auth">
+                <datalist id="project-names"><option value="Auth"></option><option value="Billing"></option><option value="Docs"></option></datalist>
+                <p role="alert" class="disabled-reason"><span class="icon" data-icon="error"></span>The project could not be set.</p>
+                <div class="inline-panel__actions">
+                  <button type="button" class="btn">Clear</button>
+                  <button type="button" class="btn">Inherit</button>
+                  <button type="button" class="btn btn--primary">Set</button>
+                </div>
+              </div>
               <p class="disabled-reason"><span class="icon" data-icon="info"></span>A run of loop build-check is shown until it's resolved.</p>
             </div>
           </section>
@@ -348,7 +381,7 @@
                 <div class="row" role="treeitem" data-level="2" aria-selected="false">
                   <span class="dot" data-status="working"></span>
                   <span class="row__main"><span class="row__title">fix-login-t1-review</span><span class="row__meta">Working · Reading the diff</span></span>
-                  <span class="tag"><span class="icon" data-icon="environment"></span>mini</span>
+                  <span class="tag" title="Started from this workspace; removed by the controller after it is removed"><span class="icon" data-icon="environment"></span>mini</span>
                   <span class="chip">hidden</span>
                   <button type="button" class="btn">Open</button>
                   <button type="button" class="btn btn--danger-text">Remove</button>
@@ -394,7 +427,6 @@
         <div class="menu__divider" role="separator"></div>
         <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="close"></span>Detach</button>
         <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="stop"></span>Stop</button>
-        <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="stop"></span>Stop runner</button>
         <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="edit"></span>Rename…</button>
         <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="eye-off"></span>Hide</button>
         <div class="menu__divider" role="separator"></div>
@@ -411,6 +443,11 @@
       <ul class="screen__notes">
         <li>Actions disabled for an offline environment; one DisabledReason line under the header says why (A48).</li>
         <li>More actions menu open: disabled items show the reason as a second line inside the item.</li>
+        <li>The agent is hidden, so the menu offers Unhide (disabled with its reason); Hide is on the online agent screen above.</li>
+        <li>Remote entries have no Open terminal in the menu (EntryPane: openShell is local only). Open in Editor and Open folder are disabled with "The files are on studio".</li>
+        <li>The Conversation tab is disabled with "The conversation of an agent on studio isn't shown here yet. Use Terminal." The stopped placeholder is shown, as in EntryPane.</li>
+        <li>The stop-runner reason is shown for a remote running runner: "Stopping a ws runner on studio isn't supported yet". This agent is stopped, so the line sits under the tabs as the runner's reason, not in the menu.</li>
+        <li>The Started note is the cross-environment case ("Started on studio from scratch on This machine"); the other remote case, "Runs on studio, like its parent", uses the same note slot for a child whose parent is also remote.</li>
       </ul>
     </header>
     <div class="frame">
@@ -441,19 +478,32 @@
               <span class="tag tag--warning"><span class="icon" data-icon="environment-offline"></span>studio · offline</span>
               <span class="tag">owner/repo</span>
               <span class="tag tag--warning">Started before the background service</span>
+              <span class="tag">Hidden</span>
             </div>
-            <p class="disabled-reason" id="offline-why"><span class="icon" data-icon="info"></span>studio is offline (last seen 13:40), so Resume, Rename, Hide and Remove are unavailable until it reconnects.</p>
+            <p class="disabled-reason" id="offline-why"><span class="icon" data-icon="info"></span>studio is offline (last seen 13:40), so Resume, Rename, Unhide and Remove are unavailable until it reconnects.</p>
           </header>
-          <div class="pane-body"></div>
+          <div class="pane-body">
+            <div class="tabs" role="tablist" aria-label="View" style="padding: 0 var(--space-3)">
+              <button type="button" class="tab" role="tab" aria-selected="true" disabled aria-describedby="offline-convo"><span class="icon" data-icon="chat"></span>Conversation</button>
+              <button type="button" class="tab" role="tab" aria-selected="false"><span class="icon" data-icon="terminal"></span>Terminal</button>
+            </div>
+            <p class="disabled-reason" id="offline-convo"><span class="icon" data-icon="info"></span>The conversation of an agent on studio isn't shown here yet. Use Terminal.</p>
+            <p class="disabled-reason"><span class="icon" data-icon="info"></span>Stopping a ws runner on studio isn't supported yet</p>
+            <p class="meta">The agent is stopped. Resume attaches to it and restarts it.</p>
+            <dl class="dl">
+              <dt>Started</dt><dd><span class="meta">Started on studio from scratch on This machine</span></dd>
+            </dl>
+          </div>
         </main>
         <footer class="statusbar" data-kit="statusbar"></footer>
         <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents" data-agents="0"></nav>
       </div>
       <div class="menu" role="menu" aria-label="More actions" data-phone-anchor="header" style="top: 132px; right: var(--space-4)">
-        <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="terminal"></span>Open terminal</button>
+        <button type="button" class="menu__item" role="menuitem" aria-disabled="true"><span class="icon" data-icon="edit"></span><span class="grow">Open in Editor<span class="menu__reason">The files are on studio</span></span></button>
+        <button type="button" class="menu__item" role="menuitem" aria-disabled="true"><span class="icon" data-icon="external-link"></span><span class="grow">Open folder<span class="menu__reason">The files are on studio</span></span></button>
         <div class="menu__divider" role="separator"></div>
         <button type="button" class="menu__item" role="menuitem" aria-disabled="true"><span class="icon" data-icon="edit"></span><span class="grow">Rename…<span class="menu__reason">studio is offline</span></span></button>
-        <button type="button" class="menu__item" role="menuitem" aria-disabled="true"><span class="icon" data-icon="eye-off"></span><span class="grow">Hide<span class="menu__reason">studio is offline</span></span></button>
+        <button type="button" class="menu__item" role="menuitem" aria-disabled="true"><span class="icon" data-icon="eye-off"></span><span class="grow">Unhide<span class="menu__reason">studio is offline</span></span></button>
         <div class="menu__divider" role="separator"></div>
         <button type="button" class="menu__item menu__item--danger" role="menuitem" aria-disabled="true"><span class="icon" data-icon="trash"></span><span class="grow">Remove…<span class="menu__reason">studio is offline</span></span></button>
       </div>
@@ -507,10 +557,11 @@
       <h2>Remove agent: confirm and busy</h2>
       <p class="screen__audit">Audit: A25, A100, A21d</p>
       <ul class="screen__notes">
-        <li>Confirm dialog stays small on phone too (rule 7). The title names the object: "Remove fix-login?".</li>
-        <li>Body says what goes (the workspace and uncommitted work) and what stays (the Claude session transcript).</li>
-        <li>Checkbox "Also remove the 3 agents it started" removes the children with it; the rest of the environment's children are removed by the controller.</li>
-        <li>Busy (phone): Remove shows a spinner and the buttons are disabled until the result comes back.</li>
+        <li>Desktop shows the RemoveDialog for an agent that started three others: the title names them, and the tree lists what goes ("Removed with it").</li>
+        <li>The checkbox is unchecked by default: the children are removed with it. Checked, they stay and become top-level, and the Remove button counts only what goes (4 unchecked, 1 checked). The label is the source's wording.</li>
+        <li>Workspaces on another environment are removed by the controller even if you keep the others (the note under the checkbox).</li>
+        <li>The session and workspace warning is shown only when nothing was started; that variant is on agents-remove-failed.</li>
+        <li>Busy (phone): the same dialog, Remove shows a spinner and the buttons are disabled until the result comes back.</li>
       </ul>
     </header>
     <div class="frame">
@@ -524,27 +575,32 @@
         </main>
         <div class="scrim" aria-hidden="true"></div>
         <div class="dialog desk-only" role="dialog" aria-modal="true" aria-labelledby="rm-title">
-          <h2 class="dialog__title" id="rm-title">Remove fix-login?</h2>
+          <h2 class="dialog__title" id="rm-title">Remove fix-login and 3 workspaces it started?</h2>
           <div class="stack">
-            <p>This deletes the Claude Code session 4f2a9c1e. Its transcript stays available through claude --resume.</p>
-            <p>This stops the agent and deletes ~/ws/fix-login-4f2a, including uncommitted changes, unpushed commits, and stashes.</p>
-            <label class="check"><input type="checkbox" checked><span>Also remove the 3 agents it started</span></label>
+            <p>Their agents are stopped and deleted, and their workspaces removed with anything not pushed:</p>
+            <ul class="stack" aria-label="Removed with it">
+              <li><b>fix-login</b> <span class="meta">owner/repo · working</span></li>
+              <li>↳ <b>fix-login-t1-impl</b> <span class="meta">owner/repo · done</span></li>
+              <li>↳ <b>fix-login-t1-review</b> <span class="meta">owner/repo · working</span></li>
+              <li>↳ <b>fix-login-docs</b> <span class="meta">owner/repo · idle</span></li>
+            </ul>
+            <label class="check"><input type="checkbox"><span>Keep the workspaces it started on this environment; they become top-level</span></label>
             <p class="field__help">Workspaces on other environments (mini) are removed by the controller about a minute after this one, once their environment is online, even if you keep the others.</p>
           </div>
           <div class="dialog__actions">
             <button type="button" class="btn">Cancel</button>
-            <button type="button" class="btn btn--danger">Remove 4</button>
+            <button type="button" class="btn btn--danger">Remove 4 workspaces</button>
           </div>
         </div>
         <footer class="statusbar" data-kit="statusbar"></footer>
         <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
         <div class="scrim phone-only" aria-hidden="true"></div>
         <div class="dialog phone-only" role="dialog" aria-modal="true" aria-labelledby="rm-title-busy">
-          <h2 class="dialog__title" id="rm-title-busy">Remove fix-login?</h2>
-          <p>This deletes the Claude Code session 4f2a9c1e and the workspace ~/ws/fix-login-4f2a.</p>
+          <h2 class="dialog__title" id="rm-title-busy">Remove fix-login and 3 workspaces it started?</h2>
+          <p>Their agents are stopped and deleted, and their workspaces removed with anything not pushed.</p>
           <div class="dialog__actions">
             <button type="button" class="btn" disabled>Cancel</button>
-            <button type="button" class="btn btn--primary" aria-busy="true" disabled><span class="spinner" aria-hidden="true"></span>Remove</button>
+            <button type="button" class="btn btn--danger" aria-busy="true" disabled><span class="spinner" aria-hidden="true"></span>Remove 4 workspaces</button>
           </div>
         </div>
       </div>
@@ -558,6 +614,7 @@
       <p class="screen__audit">Audit: A18, A25</p>
       <ul class="screen__notes">
         <li>The dialog stays open with an inline error above the buttons; buttons are enabled again so the user can retry or cancel.</li>
+        <li>This is the variant for an agent that started nothing (RemoveDialog's removeWarning): the session and workspace text is shown, and the button is plain Remove.</li>
       </ul>
     </header>
     <div class="frame">
@@ -641,7 +698,7 @@
     <div class="frame">
       <div class="app" data-pane="list">
         <header class="topbar">
-          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__brand">Agents</span>
           <button type="button" class="btn btn--primary">New agent…</button>
         </header>
         <nav class="rail" data-kit="rail" data-current="agents"></nav>
