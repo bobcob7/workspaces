@@ -18,17 +18,23 @@ const history = (overrides: Partial<LoopHistory> = {}): LoopHistory => ({
 });
 
 describe("HistoryCard", () => {
-  it("lists the runs and says so when there are none", async () => {
+  it("lists the runs in a table with status words, duration and result", async () => {
     const api = fakeApi({ loopsHistory: vi.fn(async () => history()) });
     renderWithStore(<HistoryCard loop={loop()} />, testStore({ api }));
-    const list = await screen.findByRole("list", { name: "Run history" });
-    expect(within(list).getByRole("button", { name: /Run 56/ })).toBeInTheDocument();
-    expect(within(list).getByRole("button", { name: /Run 55/ })).toBeInTheDocument();
+    const table = await screen.findByRole("table", { name: "Run history" });
+    expect(within(table).getByRole("button", { name: "Run details: Run 56" })).toBeInTheDocument();
+    expect(within(table).getByRole("button", { name: "Run details: Run 55" })).toBeInTheDocument();
+    expect(within(table).getByText("Succeeded")).toBeInTheDocument();
+    expect(within(table).getByText("Failed")).toBeInTheDocument();
+    expect(within(table).getByText("agent_failed: exit 1")).toBeInTheDocument();
   });
 
-  it("says there are no runs yet when the history is empty", async () => {
-    renderWithStore(<HistoryCard loop={loop()} />, testStore());
-    expect(await screen.findByText("No runs yet.")).toBeInTheDocument();
+  it("says there are no runs yet and offers Run now when the history is empty", async () => {
+    const api = fakeApi({ loopsHistory: vi.fn(async () => history({ runs: [], total: 0 })) });
+    renderWithStore(<HistoryCard loop={loop()} />, testStore({ api }));
+    expect(await screen.findByRole("heading", { name: "No runs yet" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Run now" }));
+    expect(api.loopsRunNow).toHaveBeenCalledWith("deps", "local");
   });
 
   it("opens a run's report when its row is clicked", async () => {
@@ -42,7 +48,7 @@ describe("HistoryCard", () => {
       })),
     });
     renderWithStore(<HistoryCard loop={loop()} />, testStore({ api }));
-    await userEvent.click(await screen.findByRole("button", { name: /Run 56/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Run details: Run 56" }));
     expect(api.loopsHistoryRun).toHaveBeenCalledWith("deps", 56, "local");
     expect(await screen.findByRole("heading", { name: "Run 56 · Succeeded" })).toBeInTheDocument();
     expect(await screen.findByText("Bumped two packages.")).toBeInTheDocument();
@@ -54,10 +60,10 @@ describe("HistoryCard", () => {
   it("asks for the whole history once and shows it ten runs at a time", async () => {
     const api = fakeApi({ loopsHistory: vi.fn(async () => manyRuns(25)) });
     renderWithStore(<HistoryCard loop={loop()} />, testStore({ api }));
-    const list = await screen.findByRole("list", { name: "Run history" });
+    const table = await screen.findByRole("table", { name: "Run history" });
     expect(api.loopsHistory).toHaveBeenCalledWith("deps", 200, "local");
-    expect(within(list).getAllByRole("listitem")).toHaveLength(10);
-    expect(within(list).getByRole("button", { name: /Run 25\b/ })).toBeInTheDocument();
+    expect(within(table).getAllByRole("button", { name: /^Run details:/ })).toHaveLength(10);
+    expect(within(table).getByRole("button", { name: "Run details: Run 25" })).toBeInTheDocument();
     expect(screen.getByText("Page 1 of 3 · 25 runs")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
   });
@@ -65,12 +71,12 @@ describe("HistoryCard", () => {
   it("moves between pages with Next and Previous", async () => {
     const api = fakeApi({ loopsHistory: vi.fn(async () => manyRuns(25)) });
     renderWithStore(<HistoryCard loop={loop()} />, testStore({ api }));
-    await screen.findByRole("list", { name: "Run history" });
+    await screen.findByRole("table", { name: "Run history" });
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByText("Page 2 of 3 · 25 runs")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Run 15\b/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run details: Run 15" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
-    expect(screen.getAllByRole("listitem")).toHaveLength(5);
+    expect(screen.getAllByRole("button", { name: /^Run details:/ })).toHaveLength(5);
     expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: "Previous" }));
     expect(screen.getByText("Page 2 of 3 · 25 runs")).toBeInTheDocument();
@@ -79,7 +85,7 @@ describe("HistoryCard", () => {
   it("shows no pager when everything fits on one page", async () => {
     const api = fakeApi({ loopsHistory: vi.fn(async () => manyRuns(10)) });
     renderWithStore(<HistoryCard loop={loop()} />, testStore({ api }));
-    await screen.findByRole("list", { name: "Run history" });
+    await screen.findByRole("table", { name: "Run history" });
     expect(screen.queryByRole("navigation", { name: "History pages" })).not.toBeInTheDocument();
   });
 
@@ -87,7 +93,7 @@ describe("HistoryCard", () => {
     const api = fakeApi({ loopsHistory: vi.fn(async (name: string) => ({ ...manyRuns(25), loop: name })) });
     const store = testStore({ api });
     const first = renderWithStore(<HistoryCard loop={loop()} />, store);
-    await screen.findByRole("list", { name: "Run history" });
+    await screen.findByRole("table", { name: "Run history" });
     await userEvent.click(screen.getByRole("button", { name: "Next" }));
     first.unmount();
     renderWithStore(<HistoryCard loop={loop({ name: "nightly" })} />, store);
@@ -111,7 +117,7 @@ describe("HistoryCard", () => {
       })),
     });
     renderWithStore(<HistoryCard loop={loop()} />, testStore({ api }));
-    await userEvent.click(await screen.findByRole("button", { name: /Run 58/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Run details: Run 58" }));
     expect(await screen.findByRole("heading", { name: "Question" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Report" })).not.toBeInTheDocument();
   });
@@ -127,7 +133,7 @@ describe("HistoryCard", () => {
       })),
     });
     renderWithStore(<HistoryCard loop={loop()} />, testStore({ api }));
-    await userEvent.click(await screen.findByRole("button", { name: /Run 56/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Run details: Run 56" }));
     await userEvent.click(await screen.findByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
@@ -135,15 +141,16 @@ describe("HistoryCard", () => {
   it("clears the history once confirmed", async () => {
     const api = fakeApi({ loopsHistory: vi.fn(async () => history()) });
     renderWithStore(<HistoryCard loop={loop()} />, testStore({ api }));
-    await userEvent.click(await screen.findByRole("button", { name: "Clear history" }));
-    await userEvent.click(screen.getByRole("button", { name: "Clear history" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Clear history…" }));
+    expect(screen.getByRole("dialog", { name: "Clear the history of deps?" })).toBeInTheDocument();
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Clear history" }));
     expect(api.loopsHistoryClear).toHaveBeenCalledWith("deps", true, "local");
   });
 
   it("sends no clear until the dialog is confirmed", async () => {
     const api = fakeApi({ loopsHistory: vi.fn(async () => history()) });
     renderWithStore(<HistoryCard loop={loop({ environment: "linux-server" })} />, testStore({ api }));
-    await userEvent.click(await screen.findByRole("button", { name: "Clear history" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Clear history…" }));
     expect(api.loopsHistoryClear).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(api.loopsHistoryClear).not.toHaveBeenCalled();
@@ -152,9 +159,23 @@ describe("HistoryCard", () => {
   it("clears a remote history with confirmed from the confirm click", async () => {
     const api = fakeApi({ loopsHistory: vi.fn(async () => history()) });
     renderWithStore(<HistoryCard loop={loop({ environment: "linux-server" })} />, testStore({ api }));
-    await userEvent.click(await screen.findByRole("button", { name: "Clear history" }));
-    await userEvent.click(screen.getByRole("button", { name: "Clear history" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Clear history…" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Clear history" }));
     expect(api.loopsHistoryClear).toHaveBeenCalledWith("deps", true, "linux-server");
+  });
+
+  it("keeps the clear dialog open with the error when the clear fails", async () => {
+    const api = fakeApi({
+      loopsHistory: vi.fn(async () => history()),
+      loopsHistoryClear: vi.fn(async () => {
+        throw { code: "internal", message: "history is locked" };
+      }),
+    });
+    renderWithStore(<HistoryCard loop={loop()} />, testStore({ api }));
+    await userEvent.click(await screen.findByRole("button", { name: "Clear history…" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Clear history" }));
+    expect(await within(screen.getByRole("dialog")).findByText("history is locked")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Clear the history of deps?" })).toBeInTheDocument();
   });
 
   it("selects the workspace of a run in the agents section", async () => {
@@ -170,14 +191,15 @@ describe("HistoryCard", () => {
     expect(screen.queryByRole("button", { name: "Open loop-deps-55" })).not.toBeInTheDocument();
   });
 
-  it("shows the error and retries the fetch", async () => {
+  it("shows the error with Retry and retries the fetch", async () => {
     const loopsHistory = vi
       .fn<() => Promise<LoopHistory>>()
       .mockRejectedValueOnce({ code: "internal", message: "history unreadable" })
       .mockResolvedValueOnce(history());
     renderWithStore(<HistoryCard loop={loop()} />, testStore({ api: fakeApi({ loopsHistory }) }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("history unreadable");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't load history.");
+    expect(screen.getByRole("alert")).toHaveTextContent("history unreadable");
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByRole("list", { name: "Run history" })).toBeInTheDocument();
+    expect(await screen.findByRole("table", { name: "Run history" })).toBeInTheDocument();
   });
 });

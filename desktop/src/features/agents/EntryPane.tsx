@@ -1,23 +1,15 @@
-import {
-  Button,
-  Chip,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  IconButton,
-  Menu,
-  MenuItem,
-  TextField,
-  ToggleButton,
-  ToggleButtonGroup,
-  useMediaQuery,
-} from "@mui/material";
-import { useEffect, useState, type FormEvent, type JSX } from "react";
-import { api, type Entry, type LoopAttention, type OpenWith, type TermSpec } from "../../api";
+import { Chip, Tab, Tabs, Tooltip, Typography, useMediaQuery } from "@mui/material";
+import { useEffect, useState, type JSX } from "react";
+import { api, type Entry, type LoopAttention, type OpenWith } from "../../api";
 import { repoLabel } from "../../format";
 import { isWeb } from "../../platform";
 import { useAppDispatch, useAppSelector } from "../../store";
+import { DisabledReason } from "../../ui/DisabledReason";
+import { InlineEditor } from "../../ui/InlineEditor";
+import { PaneHeader, type PaneAction } from "../../ui/PaneHeader";
+import { IconButton as UiIconButton } from "../../ui/IconButton";
+import { Tag } from "../../ui/Tag";
+import { type MenuItemSpec } from "../../ui/OverflowMenu";
 import { ConversationView } from "../conversation/ConversationView";
 import { ReplyBox } from "../terminals/ReplyBox";
 import { TerminalView } from "../terminals/TerminalView";
@@ -31,21 +23,22 @@ import {
 } from "../terminals/terminalsSlice";
 import { ownerRepo } from "../reviews/groups";
 import { reviewSelected } from "../reviews/reviewsSlice";
-import { agentViewChosen, sectionChosen, selected, type AgentView } from "../ui/uiSlice";
-import { editorDir, openWorkspace, renameEntry, setEntryHidden, stopAgent } from "./agentsSlice";
+import { agentViewChosen, noticeShown, sectionChosen, selected, type AgentView } from "../ui/uiSlice";
+import { openWorkspace, renameEntry, setEntryHidden, stopAgent } from "./agentsSlice";
+import { attachAction } from "./undo";
 import { ChildrenCard } from "./ChildrenCard";
 import { EnvBadge } from "./EnvBadge";
-import { RemoveDialog } from "./RemoveDialog";
-import { entryActions } from "./remote";
+import { StatusDot } from "./StatusDot";
+import { childrenOf, isLive } from "./status";
+import { RemoveDialog, asError } from "./RemoveDialog";
+import { entryActions, type ActionState } from "./remote";
 import { ProjectTag } from "../wiki/ProjectTag";
 import { RootProgress } from "./RootProgress";
 import { ScopeBadges } from "./ScopeBadges";
-import { isLive } from "./status";
 import { parentOf } from "./tree";
 import { RunCard } from "./RunCard";
 import { readDetailsExpanded, writeDetailsExpanded } from "./detailsPreference";
 import { isRunnerRunning, modelTooltip, stepLabel, tokensLine } from "./runner";
-import { StatusDot } from "./StatusDot";
 import styles from "./EntryPane.module.css";
 
 const PHONE_QUERY = "(max-width:720px)";
@@ -86,73 +79,6 @@ const EyeOffIcon = (): JSX.Element => (
   </svg>
 );
 
-const ChevronDownIcon = (): JSX.Element => (
-  <svg
-    width="10"
-    height="10"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="m6 9 6 6 6-6" />
-  </svg>
-);
-
-interface RenameDialogProps {
-  readonly entry: Entry;
-  readonly open: boolean;
-  readonly onClose: () => void;
-}
-
-/** Changes a workspace's display name with ws rename; its id and directory stay (ADR 0036). */
-const RenameDialog = ({ entry, open, onClose }: RenameDialogProps): JSX.Element => {
-  const dispatch = useAppDispatch();
-  const [name, setName] = useState(entry.name);
-  useEffect(() => {
-    if (open) {
-      setName(entry.name);
-    }
-  }, [open]);
-  const trimmed = name.trim();
-  const submit = (event: FormEvent): void => {
-    event.preventDefault();
-    if (trimmed === "" || trimmed === entry.name) {
-      onClose();
-      return;
-    }
-    void dispatch(renameEntry({ entry, name: trimmed }));
-    onClose();
-  };
-  return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs">
-      <form onSubmit={submit}>
-        <DialogTitle>Rename workspace</DialogTitle>
-        <DialogContent>
-          <TextField
-            label="Name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            helperText={`The directory stays ${entry.workspaceId ?? ""}.`}
-            fullWidth
-            autoFocus
-            margin="dense"
-          />
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="contained" disabled={trimmed === ""}>
-            Rename
-          </Button>
-        </DialogActions>
-      </form>
-    </Dialog>
-  );
-};
-
 export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const isRunner = entry.runner === "ws";
@@ -168,13 +94,12 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
     s.reviews.view?.prs.find((pr) => pr.reviews.some((r) => r.workspaceId === entry.workspaceId)),
   );
   const parent = useAppSelector((s) => parentOf(s.agents.entries, entry));
+  const children = useAppSelector((s) => childrenOf(s.agents.entries, entry));
   const crossParent = parent !== undefined && parent.environment !== entry.environment;
   const environment = useAppSelector((s) => s.environments.items.find((env) => env.name === entry.environment));
   const remote = entry.environment !== "local";
   const actions = entryActions(entry, environment, Date.now());
   const phone = useMediaQuery(PHONE_QUERY);
-  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
-  const [openAnchor, setOpenAnchor] = useState<HTMLElement | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [expanded, setExpanded] = useState(readDetailsExpanded);
   const toggleExpanded = (): void => {
@@ -194,25 +119,11 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
   };
   const renamable = entry.workspaceId !== null && entry.kind !== "unknown";
   const attach = (): void => {
-    if (entry.sessionId === null || !actions.attach.enabled) {
+    const action = attachAction(entry);
+    if (action === null || !actions.attach.enabled) {
       return;
     }
-    const spec: TermSpec = remote
-      ? {
-          kind: "attach",
-          sessionId: entry.sessionId,
-          cwd: entry.path,
-          environment: entry.environment,
-          ...(entry.workspaceId === null ? {} : { workspaceId: entry.workspaceId }),
-        }
-      : { kind: "attach", sessionId: entry.sessionId, cwd: entry.path };
-    void dispatch(
-      openTerminal({
-        key: attachKey(entry.sessionId),
-        title: entry.name,
-        spec,
-      }),
-    );
+    dispatch(action);
   };
   // Attach when an agent that's running is selected, as agent view does.
   // A stopped one waits for Resume, since attaching restarts it.
@@ -253,246 +164,192 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
   const removable = entry.kind !== "shell" && entry.kind !== "unknown";
   const loopRun = entry.loopRun;
   const hideable = renamable && !loopRun?.attention;
-  const closeMenu = (): void => setMenuAnchor(null);
-  const fromMenu = (action: () => void) => (): void => {
-    closeMenu();
-    action();
-  };
   const canStopAgent = !isRunner && isAgent && isLive(entry.status);
   const canStopRunner = isRunnerRunning(entry);
-  const stopAction = canStopRunner ? actions.stopRunner : actions.stop;
   const canDetach = isAgent && attached && termKey !== null;
-  const openItems = (close: () => void): JSX.Element[] => [
+  const reasonOf = (state: ActionState): string | undefined => (state.enabled ? undefined : state.reason || "Not available right now");
+  const openDisabled = (state: ActionState): string | undefined => {
+    if (entry.kind === "pending") return "ws is still handing this workspace to its session";
+    if (busy) return "Working…";
+    if (opening !== null) return "Opening…";
+    return reasonOf(state);
+  };
+  const stop = async (): Promise<void> => {
+    try {
+      await dispatch(stopAgent(entry)).unwrap();
+    } catch {
+      return;
+    }
+    dispatch(
+      noticeShown({
+        severity: "info",
+        message: `Stopped ${entry.name}`,
+        ...(isRunner ? {} : { action: { label: "Resume", command: { kind: "resumeAgent", target: entry.key } } }),
+      }),
+    );
+  };
+  const toggleHidden = async (): Promise<void> => {
+    const hidden = !entry.hidden;
+    try {
+      await dispatch(setEntryHidden({ entry, hidden })).unwrap();
+    } catch {
+      return;
+    }
+    dispatch(
+      noticeShown(
+        hidden
+          ? { severity: "info", message: `Hid ${entry.name}`, undo: { kind: "unhide", target: entry.key } }
+          : { severity: "info", message: `Unhid ${entry.name}` },
+      ),
+    );
+  };
+  const openItems: MenuItemSpec[] = [
     ...(isWeb()
       ? []
       : [
-          <MenuItem
-            key="editor"
-            title={actions.openFolder.enabled ? `Open ${editorDir(entry)} in the editor (Settings › Workspaces)` : actions.openFolder.reason}
-            disabled={entry.kind === "pending" || busy || opening === "editor" || !actions.openFolder.enabled}
-            onClick={() => {
-              close();
-              openIn("editor");
-            }}
-          >
-            Open in Editor
-          </MenuItem>,
-          <MenuItem
-            key="folder"
-            title={actions.openFolder.enabled ? `Open ${entry.path} in the file manager (Settings › Workspaces)` : actions.openFolder.reason}
-            disabled={entry.kind === "pending" || busy || opening === "fileManager" || !actions.openFolder.enabled}
-            onClick={() => {
-              close();
-              openIn("fileManager");
-            }}
-          >
-            Open folder
-          </MenuItem>,
+          {
+            label: "Open in editor",
+            disabledReason: openDisabled(actions.openFolder),
+            onSelect: () => openIn("editor"),
+          },
+          {
+            label: "Open folder",
+            disabledReason: openDisabled(actions.openFolder),
+            onSelect: () => openIn("fileManager"),
+          },
         ]),
     ...(remote
       ? []
       : [
-          <MenuItem
-            key="terminal"
-            title={`Open a shell in ${entry.path}`}
-            disabled={entry.kind === "pending"}
-            onClick={() => {
-              close();
-              openShell();
-            }}
-          >
-            Open terminal
-          </MenuItem>,
+          {
+            label: "Open terminal",
+            disabledReason: entry.kind === "pending" ? openDisabled(actions.openFolder) : undefined,
+            onSelect: openShell,
+          },
         ]),
   ];
-  const viewToggle = isAgent && !isRunner && (
-    <ToggleButtonGroup
-      size="small"
-      exclusive
-      value={shownView}
-      onChange={(_event, value: AgentView | null) => {
-        if (value !== null) {
-          dispatch(agentViewChosen(value));
-        }
-      }}
-      aria-label="View"
-    >
-      <ToggleButton value="conversation" disabled={!actions.conversation.enabled} title={actions.conversation.reason || undefined}>
-        Conversation
-      </ToggleButton>
-      <ToggleButton value="terminal">Terminal</ToggleButton>
-      {dirTerminal !== undefined && <ToggleButton value="shell">Shell</ToggleButton>}
-    </ToggleButtonGroup>
-  );
-  const attachButton = isAgent && !isRunner && !attached && (
-    <Button size="small" variant="contained" disabled={!actions.attach.enabled} title={actions.attach.reason || undefined} onClick={attach}>
-      {isLive(entry.status) ? "Attach" : "Resume"}
-    </Button>
-  );
+  const primaryActions: PaneAction[] = [
+    ...(isAgent && !isRunner && !attached
+      ? [
+          {
+            id: "attach",
+            label: isLive(entry.status) ? "Attach" : "Resume",
+            onSelect: attach,
+            disabledReason: reasonOf(actions.attach),
+            busy,
+          },
+        ]
+      : []),
+    ...(openItems.length > 0
+      ? [{ id: "open", label: "Open", onSelect: () => undefined, items: openItems, busy: opening !== null }]
+      : []),
+    ...(canStopAgent
+      ? [{ id: "stop", label: "Stop", onSelect: () => void stop(), disabledReason: reasonOf(actions.stop), busy }]
+      : []),
+  ];
+  const overflow: MenuItemSpec[] = [
+    ...(canDetach ? [{ label: "Detach", onSelect: () => void dispatch(closeTerminal(termKey)) }] : []),
+    ...(renamable
+      ? [{ label: "Rename…", disabledReason: busy ? "Working…" : reasonOf(actions.rename), onSelect: () => setRenaming(true) }]
+      : []),
+    ...(hideable
+      ? [
+          {
+            label: entry.hidden ? "Unhide" : "Hide",
+            disabledReason: busy ? "Working…" : reasonOf(actions.hide),
+            onSelect: () => void toggleHidden(),
+          },
+        ]
+      : []),
+    ...(canStopRunner
+      ? [{ label: "Stop runner", disabledReason: busy ? "Working…" : reasonOf(actions.stopRunner), onSelect: () => void stop() }]
+      : []),
+    ...(removable
+      ? [
+          { divider: true as const },
+          { label: "Remove…", danger: true, disabledReason: busy ? "Working…" : reasonOf(actions.remove), onSelect: () => setConfirming(true) },
+        ]
+      : []),
+  ];
+  const offline = remote && !entry.environmentOnline;
   return (
     <section className={styles.root} aria-label={entry.name}>
-      <header className={`${styles.header} ${phone ? styles.compact : ""}`}>
-        <div className={styles.titleRow}>
-          {!phone && (
-            <IconButton
-              size="small"
-              aria-label={expanded ? "Collapse details" : "Expand details"}
-              title={expanded ? "Collapse details" : "Expand details"}
-              aria-expanded={expanded}
-              onClick={toggleExpanded}
-            >
-              <span aria-hidden="true">{expanded ? "▴" : "▾"}</span>
-            </IconButton>
-          )}
-          <h1 className={styles.title}>{entry.name}</h1>
-          {entry.model !== null && (
-            <span className={styles.titleModel} title={modelTooltip(entry)}>
-              {entry.model}
-            </span>
-          )}
-          <StatusDot status={entry.status} withLabel={!phone} />
-          {remote && <EnvBadge label={entry.environment} />}
-          {!entry.environmentOnline && <EnvBadge label="offline" warn title={actions.attach.reason} />}
-          {entry.environmentOnline && entry.snapshotStale && (
-            <EnvBadge label="stale" warn title={`${entry.environment} hasn't reported lately; the status may be old`} />
-          )}
-          {!phone && entry.stale === true && (
-            <Chip size="small" variant="outlined" label="old environment" title="Started before the background service; ws restart gives it the new environment" />
-          )}
-          <span className={styles.spacer} />
-          {phone ? (
-            <>
-              {viewToggle}
-              {attachButton}
-              <IconButton size="small" aria-label="More actions" onClick={(e) => setMenuAnchor(e.currentTarget)}>
-                <span aria-hidden="true">⋯</span>
-              </IconButton>
-              <IconButton
-                size="small"
-                aria-label="Details"
+      <PaneHeader
+        title={entry.name}
+        status={<StatusDot status={entry.status} withLabel />}
+        tags={
+          <>
+            {!phone && (
+              <UiIconButton
+                label={expanded ? "Collapse details" : "Expand details"}
+                icon={<span aria-hidden="true">{expanded ? "▴" : "▾"}</span>}
+                aria-expanded={expanded}
+                onClick={toggleExpanded}
+              />
+            )}
+            {phone && (
+              <UiIconButton
+                label="Details"
+                icon={<span aria-hidden="true">{detailsOpen ? "▴" : "▾"}</span>}
                 aria-expanded={detailsOpen}
                 onClick={() => setDetailsOpen((o) => !o)}
-              >
-                <span aria-hidden="true">{detailsOpen ? "▴" : "▾"}</span>
-              </IconButton>
-              <Menu anchorEl={menuAnchor} open={menuAnchor !== null} onClose={closeMenu}>
-                {openItems(closeMenu)}
-                {canDetach && <MenuItem onClick={fromMenu(() => void dispatch(closeTerminal(termKey)))}>Detach</MenuItem>}
-                {(canStopAgent || canStopRunner) && (
-                  <MenuItem
-                    disabled={busy || !stopAction.enabled}
-                    title={stopAction.reason || undefined}
-                    onClick={fromMenu(() => void dispatch(stopAgent(entry)))}
-                  >
-                    Stop
-                  </MenuItem>
-                )}
-                {renamable && (
-                  <MenuItem
-                    disabled={busy || !actions.rename.enabled}
-                    title={actions.rename.reason || undefined}
-                    onClick={fromMenu(() => setRenaming(true))}
-                  >
-                    Rename
-                  </MenuItem>
-                )}
-                {hideable && (
-                  <MenuItem
-                    disabled={busy || !actions.hide.enabled}
-                    title={actions.hide.reason || undefined}
-                    onClick={fromMenu(() => void dispatch(setEntryHidden({ entry, hidden: !entry.hidden })))}
-                  >
-                    {entry.hidden ? "Unhide" : "Hide"}
-                  </MenuItem>
-                )}
-                {removable && (
-                  <MenuItem
-                    disabled={busy || !actions.remove.enabled}
-                    title={actions.remove.reason || undefined}
-                    onClick={fromMenu(() => setConfirming(true))}
-                  >
-                    Remove
-                  </MenuItem>
-                )}
-              </Menu>
-            </>
-          ) : (
-            <>
-          <Button
-            size="small"
-            aria-haspopup="menu"
-            aria-expanded={openAnchor !== null}
-            endIcon={<ChevronDownIcon />}
-            onClick={(e) => setOpenAnchor(e.currentTarget)}
-          >
-            Open...
-          </Button>
-          <Menu anchorEl={openAnchor} open={openAnchor !== null} onClose={() => setOpenAnchor(null)}>
-            {openItems(() => setOpenAnchor(null))}
-          </Menu>
-          {viewToggle}
-          {attachButton}
-          {isAgent && attached && termKey !== null && (
-            <Button size="small" onClick={() => void dispatch(closeTerminal(termKey))}>
-              Detach
-            </Button>
-          )}
-          {canStopAgent && (
-            <Button
-              size="small"
-              disabled={busy || !actions.stop.enabled}
-              title={actions.stop.reason || undefined}
-              onClick={() => void dispatch(stopAgent(entry))}
-            >
-              Stop
-            </Button>
-          )}
-          {renamable && (
-            <Button
-              size="small"
-              disabled={busy || !actions.rename.enabled}
-              title={actions.rename.reason || undefined}
-              onClick={() => setRenaming(true)}
-            >
-              Rename
-            </Button>
-          )}
-          {hideable && (
-            <Button
-              size="small"
-              disabled={busy || !actions.hide.enabled}
-              title={actions.hide.reason || undefined}
-              onClick={() => void dispatch(setEntryHidden({ entry, hidden: !entry.hidden }))}
-            >
-              {entry.hidden ? "Unhide" : "Hide"}
-            </Button>
-          )}
-          {canStopRunner && (
-            <Button
-              size="small"
-              variant="outlined"
-              disabled={busy || !actions.stopRunner.enabled}
-              title={actions.stopRunner.reason || undefined}
-              onClick={() => void dispatch(stopAgent(entry))}
-            >
-              Stop
-            </Button>
-          )}
-          {entry.kind !== "shell" && entry.kind !== "unknown" && (
-            <Button
-              size="small"
-              color="error"
-              disabled={busy || !actions.remove.enabled}
-              title={actions.remove.reason || undefined}
-              onClick={() => setConfirming(true)}
-            >
-              Remove
-            </Button>
-          )}
-            </>
-          )}
-        </div>
-      </header>
+              />
+            )}
+            {entry.model !== null && (
+              <Tooltip title={modelTooltip(entry) ?? ""} disableHoverListener={modelTooltip(entry) === undefined}>
+                <span>
+                  <Tag>{entry.model}</Tag>
+                </span>
+              </Tooltip>
+            )}
+            {remote && <EnvBadge label={entry.environment} />}
+            {offline && <EnvBadge label="offline" warn />}
+            {entry.environmentOnline && entry.snapshotStale && <EnvBadge label="stale" warn />}
+            {entry.stale === true && <Tag tone="warning">Started before the daemon</Tag>}
+            {children.length > 0 && <Tag>{`${children.length} children`}</Tag>}
+            {entry.repos.map((r) => (
+              <Tag key={r.path}>{repoLabel(r.id, r.ref)}</Tag>
+            ))}
+            {entry.workspaceId !== null && !remote && <ProjectTag workspaceId={entry.workspaceId} />}
+          </>
+        }
+        actions={primaryActions}
+        overflow={overflow}
+        titleEditor={
+          renaming ? (
+            <InlineEditor
+              value={entry.name}
+              label="Name"
+              autoFocus
+              validate={(value) =>
+                value.trim() === "" ? "Name can't be empty" : /\s/.test(value.trim()) ? "Name can't contain spaces" : null
+              }
+              onCancel={() => setRenaming(false)}
+              onSave={async (value) => {
+                try {
+                  await dispatch(renameEntry({ entry, name: value.trim() })).unwrap();
+                } catch (caught) {
+                  throw asError(caught, "Couldn't rename the agent.");
+                }
+                setRenaming(false);
+              }}
+            />
+          ) : undefined
+        }
+      />
+      {renaming && entry.workspaceId !== null && (
+        <Typography variant="caption" component="p" color="text.secondary">
+          {`The directory stays ${entry.workspaceId}.`}
+        </Typography>
+      )}
+      {remote && isAgent && !isRunner && offline && <DisabledReason id={`offline-${entry.key}`}>{actions.attach.reason}</DisabledReason>}
+      {isAgent && !isRunner && (
+        <Tabs aria-label="View" value={shownView} onChange={(_e, value: AgentView) => dispatch(agentViewChosen(value))}>
+          <Tab value="conversation" label="Conversation" disabled={!actions.conversation.enabled} />
+          <Tab value="terminal" label="Terminal" />
+          {dirTerminal !== undefined && <Tab value="shell" label="Shell" />}
+        </Tabs>
+      )}
       {(detailsShown || cardsShown) && (
         <div className={styles.details}>
           {detailsShown && (
@@ -603,7 +460,6 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
               )}
             </div>
           )}
-          {entry.workspaceId !== null && !remote && <ProjectTag workspaceId={entry.workspaceId} />}
           {cardsShown && (
             <>
               <RootProgress entry={entry} />
@@ -646,7 +502,6 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
           {isAgent && entry.status === "starting" && "The agent is starting."}
         </div>
       )}
-      {renamable && <RenameDialog entry={entry} open={renaming} onClose={() => setRenaming(false)} />}
       <RemoveDialog entry={entry} open={confirming} onClose={() => setConfirming(false)} />
     </section>
   );

@@ -1,10 +1,12 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Api, ReviewsView } from "../../api";
 import { entry, fakeApi, pullRequest, reviewRun, reviewsView, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
+import { ToastHost } from "../../ui/ToastHost";
 import { fetchEntries } from "../agents/agentsSlice";
+import { StartReviewDialog } from "./StartReviewDialog";
 import { fetchReviews, reviewSelected } from "./reviewsSlice";
 import { ReviewsPane } from "./ReviewsPane";
 
@@ -91,7 +93,8 @@ describe("ReviewsPane", () => {
   it("restores a dismissed pull request", async () => {
     const api = fakeApi();
     renderPane(reviewsView({ prs: [pullRequest({ group: "dismissed" })] }), api);
-    await userEvent.click(screen.getByRole("button", { name: "Restore" }));
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Restore" }));
     expect(api.reviewsRestore).toHaveBeenCalledWith("github.com/bobcob7/buff-bear", 42);
   });
 
@@ -106,7 +109,8 @@ describe("ReviewsPane", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       'alice pushed 2 commits after this review: "Evict on logout" and "Cap the cache". These decisions stay with a41c9f2; Review again reviews 3f2a9c1 from scratch.',
     );
-    expect(screen.getByRole("button", { name: "Review again" })).toBeInTheDocument();
+    // The header's primary and the strip's own action are both named Review again.
+    expect(screen.getAllByRole("button", { name: "Review again" })).toHaveLength(2);
   });
 
   it("shows a finished review's result", () => {
@@ -148,5 +152,96 @@ describe("ReviewsPane", () => {
   it("offers Ask Claude on a dismissed pull request too", () => {
     renderPane(reviewsView({ prs: [pullRequest({ group: "dismissed" })] }));
     expect(screen.getByRole("button", { name: "Ask Claude" })).toBeInTheDocument();
+  });
+
+  it("keeps one contained button in the header and moves the rest to the More actions menu", async () => {
+    renderPane(reviewsView({ prs: [pullRequest({ group: "reviewing", reviews: [reviewRun({ status: "working" })] })] }));
+    const header = screen.getByRole("heading", { level: 1 }).closest("header") as HTMLElement;
+    const contained = header.querySelectorAll(".MuiButton-contained");
+    expect(contained).toHaveLength(1);
+    expect(contained[0]).toHaveTextContent("Review");
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+    expect(screen.getByRole("menuitem", { name: "Review with options…" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Dismiss" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Open agent" })).toBeInTheDocument();
+  });
+
+  it("lists the review's tabs as a tablist", () => {
+    renderPane(reviewsView({ prs: [pullRequest({ group: "reviewed", reviews: [reviewRun()] })] }));
+    const tabs = within(screen.getByRole("tablist", { name: "Pull request view" })).getAllByRole("tab");
+    expect(tabs.map((tab) => tab.textContent)).toEqual(["Description", "Review agent"]);
+    expect(screen.getByRole("tab", { name: "Review agent" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("explains why Review is off while a review runs", () => {
+    renderPane(reviewsView({ prs: [pullRequest({ group: "reviewing", reviews: [reviewRun({ status: "working" })] })] }));
+    expect(screen.getByRole("button", { name: "Review" })).toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.getByText("Review is running. Open the agent to follow it, or wait for it to finish.", { selector: "p" }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the start drawer open on Esc while the review is starting", async () => {
+    const api = fakeApi();
+    api.reviewsStart = vi.fn(() => new Promise<never>(() => undefined));
+    // The start drawer is mounted by App, beside the pane.
+    const store = testStore({ api });
+    store.dispatch(fetchReviews.fulfilled(reviewsView(), "req"));
+    store.dispatch(reviewSelected("github.com/bobcob7/buff-bear#42"));
+    renderWithStore(
+      <>
+        <ReviewsPane />
+        <StartReviewDialog />
+      </>,
+      store,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Edit before starting" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Start review" }));
+    await screen.findByRole("button", { name: "Starting…" });
+    // The disabled Start button has lost focus; focus a field inside the drawer so Esc reaches it.
+    await userEvent.click(screen.getByLabelText("Workspace name"));
+    await userEvent.keyboard("{Escape}");
+    // The store is the synchronous check; the DOM would still hold a closing drawer for its exit transition.
+    expect(store.getState().reviews.startDialog).not.toBeNull();
+    expect(screen.getByRole("dialog", { name: /Review bobcob7\/buff-bear#42/ })).toBeInTheDocument();
+  });
+
+  it("asks before removing a review agent, and removes it only on confirm", async () => {
+    const api = fakeApi();
+    const store = renderPane(reviewsView({ prs: [pullRequest({ group: "reviewed", reviews: [reviewRun()] })] }), api);
+    const workspace = entry({ key: "review-buff-bear-42-3f2a9c1", workspaceId: "review-buff-bear-42-3f2a9c1" });
+    store.dispatch(fetchEntries.fulfilled({ entries: [workspace], warnings: [] }, "req"));
+    await userEvent.click(await screen.findByRole("tab", { name: "Review agent" }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Remove review agent review-buff-bear-42-3f2a9c1?")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(api.removeEntry).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+    const again = await screen.findByRole("dialog");
+    await userEvent.click(within(again).getByRole("button", { name: "Remove" }));
+    expect(api.removeEntry).toHaveBeenCalledWith("review-buff-bear-42-3f2a9c1", "e8cdf5d8", false, "local");
+  });
+
+  it("dismisses a pull request with a toast whose Undo restores it", async () => {
+    const api = fakeApi();
+    const store = testStore({ api });
+    store.dispatch(fetchReviews.fulfilled(reviewsView(), "req"));
+    store.dispatch(reviewSelected("github.com/bobcob7/buff-bear#42"));
+    renderWithStore(
+      <>
+        <ReviewsPane />
+        <ToastHost />
+      </>,
+      store,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Dismiss" }));
+    expect(api.reviewsDismiss).toHaveBeenCalledWith("github.com/bobcob7/buff-bear", 42, expect.any(String));
+    // The live region and the visible toast both carry the message.
+    expect((await screen.findAllByText("Dismissed bobcob7/buff-bear#42")).length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(api.reviewsRestore).toHaveBeenCalledWith("github.com/bobcob7/buff-bear", 42));
   });
 });

@@ -1,5 +1,6 @@
-import { useId, type JSX } from "react";
+import type { JSX } from "react";
 import type { HostStats } from "../../api";
+import { Card } from "../../ui/Card";
 import { formatBytes, formatPercentValue, usedRatio } from "./format";
 import { Meter } from "./Meter";
 import styles from "./StatsPane.module.css";
@@ -8,7 +9,6 @@ const dash = "—";
 
 /** CPU, memory and disk of this host. */
 export const SystemCard = ({ system }: { readonly system: HostStats }): JSX.Element => {
-  const headingId = useId();
   const load = system.loadAverage === null ? dash : system.loadAverage.map((value) => value.toFixed(2)).join(" ");
   const cpuDetail = `${formatPercentValue(system.cpuPercent)} · ${system.cpuCount ?? dash} cores · load ${load}`;
   const memoryDetail =
@@ -18,10 +18,7 @@ export const SystemCard = ({ system }: { readonly system: HostStats }): JSX.Elem
   const disk = system.disk;
   const diskDetail = disk === null ? dash : `${formatBytes(disk.usedBytes)} of ${formatBytes(disk.totalBytes)}`;
   return (
-    <section className={styles.card} aria-labelledby={headingId}>
-      <h2 id={headingId} className={styles.cardTitle}>
-        System
-      </h2>
+    <Card title="System">
       <Meter label="CPU" ratio={system.cpuPercent === null ? null : system.cpuPercent / 100} detail={cpuDetail} />
       <Meter
         label="Memory"
@@ -29,11 +26,7 @@ export const SystemCard = ({ system }: { readonly system: HostStats }): JSX.Elem
         detail={memoryDetail}
       />
       <Meter label="Disk" ratio={usedRatio(disk?.usedBytes ?? null, disk?.totalBytes ?? null)} detail={diskDetail} />
-      {disk !== null && (
-        <p className={styles.path} title={disk.path}>
-          {disk.path}
-        </p>
-      )}
-    </section>
+      {disk !== null && <p className={styles.path}>{disk.path}</p>}
+    </Card>
   );
 };

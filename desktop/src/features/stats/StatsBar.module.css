@@ -1,14 +1,15 @@
+/* The status bar is 24px on a phone (layout.md); no token covers that height. */
 .bar {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 28px;
-  padding: 0 12px;
+  gap: var(--space-3);
+  min-height: var(--control-height-sm);
+  padding: 0 var(--space-3);
   box-sizing: border-box;
-  border-top: 1px solid var(--border);
-  background: var(--panel);
-  color: var(--text-muted);
-  font-size: 12px;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
   white-space: nowrap;
   overflow: hidden;
 }
@@ -20,8 +21,8 @@
 }
 
 .bar > * + * {
-  padding-left: 12px;
-  border-left: 1px solid var(--border);
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--color-border);
 }
 
 .bar [data-wide] {
@@ -36,14 +37,14 @@
 
 @media (max-width: 720px) {
   .bar {
-    gap: 8px;
+    gap: var(--space-2);
     min-height: 24px;
-    padding: 0 10px env(safe-area-inset-bottom);
-    font-size: 11px;
+    padding: 0 var(--space-2) env(safe-area-inset-bottom);
+    font-size: var(--font-size-xs);
   }
 
   .bar > * + * {
-    padding-left: 8px;
+    padding-left: var(--space-2);
   }
 
   .bar [data-wide] {
@@ -51,6 +52,6 @@
   }
 
   .bar button {
-    min-height: 40px;
+    min-height: var(--control-height-sm);
   }
 }

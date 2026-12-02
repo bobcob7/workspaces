@@ -107,11 +107,11 @@
 }
 
 .tabs :global(.MuiTabs-root) {
-  min-height: 32px;
+  min-height: var(--control-height-md);
 }
 
 .tabs :global(.MuiTab-root) {
-  min-height: 32px;
+  min-height: var(--control-height-md);
   padding: var(--space-1) var(--space-3);
 }
 

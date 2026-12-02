@@ -47,6 +47,16 @@ describe("RepoReviewsCard", () => {
     expect(store.getState().reviews.filter).toBe("buff-bear");
   });
 
+  it("says why auto-review is off while Watch is off", () => {
+    const view = reviewsView();
+    const unwatched = { ...view, repos: view.repos.map((r) => ({ ...r, watch: false, autoReview: false })) };
+    const store = testStore();
+    store.dispatch(fetchReviews.fulfilled(unwatched, "req"));
+    renderWithStore(<RepoReviewsCard repoId="github.com/bobcob7/buff-bear" />, store);
+    expect(screen.getByRole("switch", { name: /Review new pull requests automatically/ })).toBeDisabled();
+    expect(screen.getByText("Off until Watch pull requests is on.")).toBeInTheDocument();
+  });
+
   it("renders nothing for a repo that isn't on GitHub", () => {
     renderCard("gitlab.example.com/team/svc");
     expect(screen.queryByRole("region", { name: "Pull request reviews" })).not.toBeInTheDocument();

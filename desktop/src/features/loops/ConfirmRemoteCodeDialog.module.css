@@ -1,12 +1,19 @@
+.text {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-base);
+}
+
 .script {
-  margin: 12px 0 0;
-  padding: 10px 12px;
-  max-height: 240px;
+  margin: var(--space-3) 0 0;
+  padding: var(--space-3) var(--space-3);
+  max-height: 240px; /* no token: a scroll cap for the script */
   overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--panel-raised);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-raised);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
   white-space: pre-wrap;
 }

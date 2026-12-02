@@ -39,7 +39,7 @@ export const RepoReviewsCard = ({ repoId }: RepoReviewsCardProps): JSX.Element |
     <section className={styles.root} aria-label="Pull request reviews" data-dimmed={block !== "" || undefined}>
       <header className={styles.header}>
         <h2>Pull request reviews</h2>
-        {environment !== "local" && <EnvBadge label={environment} warn={block !== ""} title={block === "" ? undefined : block} />}
+        {environment !== "local" && <EnvBadge label={environment} warn={block !== ""} />}
         <span className={styles.spacer} />
         {repo.watch && status.length > 0 && <span className={styles.muted}>{status.join(" · ")}</span>}
         {repo.watch && (
@@ -67,6 +67,7 @@ export const RepoReviewsCard = ({ repoId }: RepoReviewsCardProps): JSX.Element |
         <span className={styles.text}>
           <span className={styles.label}>Review new pull requests automatically</span>
           <span className={styles.muted}>Start a review agent for each new PR that matches your review rules in Settings.</span>
+          {!repo.watch && <span className={styles.muted}>Off until Watch pull requests is on.</span>}
         </span>
         <Switch
           checked={repo.autoReview}

@@ -29,7 +29,13 @@ describe("VarsEditor", () => {
     renderWithStore(<VarsEditor rows={rows} onChange={onChange} />, testStore());
     const group = screen.getByRole("group", { name: "Variables" });
     expect(within(group).getByRole("textbox", { name: "Value 2" })).toHaveValue("bug");
-    await userEvent.click(screen.getByRole("button", { name: "Remove variable 1" }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove variable REPO" }));
     expect(onChange).toHaveBeenCalledWith([{ key: "LABEL", value: "bug" }]);
+  });
+
+  it("names each remove button by its key, or by its number when the key is blank", () => {
+    renderWithStore(<VarsEditor rows={[{ key: "REPO", value: "x" }, { key: "", value: "" }]} onChange={vi.fn()} />, testStore());
+    expect(screen.getByRole("button", { name: "Remove variable REPO" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove variable 2" })).toBeInTheDocument();
   });
 });

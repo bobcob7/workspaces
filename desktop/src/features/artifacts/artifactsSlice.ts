@@ -1,5 +1,5 @@
 import { createRefreshQueue } from "../../refetch";
-import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
+import { createAction, createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { toAppError, type AppError, type Artifact, type ArtifactSummary } from "../../api";
 import type { RootState } from "../../store";
 import { createAppThunk } from "../../thunk";
@@ -26,8 +26,18 @@ export interface ArtifactsState {
   readonly loadStartedAt: number | null;
   /** Whether the list has loaded once, so a missing id means "not in the store". */
   readonly loaded: boolean;
-  /** Files being uploaded, one row each until their upload settles. */
-  uploads: { name: string }[];
+  /** Files being uploaded, one row each until their batch settles. `done` counts the batch's files that have settled. */
+  uploads: UploadRow[];
+  /** Why the last upload failed for some files, shown inline until the next upload starts. */
+  readonly uploadError: string | null;
+}
+
+/** A file in an upload batch: `batch` is the upload's request id; `done` of `total` files are settled. */
+export interface UploadRow {
+  readonly batch: string;
+  readonly name: string;
+  readonly total: number;
+  done: number;
 }
 
 /** An in-app link to an artifact, and the revision it names. */
@@ -50,14 +60,14 @@ const initialState: ArtifactsState = {
   loadStartedAt: null,
   loaded: false,
   uploads: [],
+  uploadError: null,
 };
 
-/** `uploads` without one entry per name in `names`. */
-const settledUploads = (uploads: ArtifactsState["uploads"], names: readonly string[]): ArtifactsState["uploads"] =>
-  names.reduce((left, name) => {
-    const index = left.findIndex((upload) => upload.name === name);
-    return index === -1 ? left : [...left.slice(0, index), ...left.slice(index + 1)];
-  }, uploads);
+/** Records why an upload failed, for the inline message in the list. */
+const uploadFailed = createAction<string>("artifacts/uploadFailed");
+
+/** One more file of the upload batch with this request id has settled. */
+const uploadFileSettled = createAction<string>("artifacts/uploadFileSettled");
 
 const queue = createRefreshQueue<RootState>("artifacts", (state) => state.artifacts.refreshQueued);
 
@@ -77,15 +87,18 @@ export const loadArtifacts = createAppThunk<readonly ArtifactSummary[], void>(
 /** Uploads files, then loads the list again, even when a file fails. Resolves to the artifacts made, which stay when a later file fails. */
 export const uploadArtifacts = createAppThunk<readonly Artifact[], readonly File[]>(
   "artifacts/upload",
-  async (files, { extra, dispatch, rejectWithValue }) => {
+  async (files, { extra, dispatch, requestId, rejectWithValue }) => {
     try {
-      const { stored, failures } = await uploadFiles(files, extra.api);
+      const { stored, failures } = await uploadFiles(files, extra.api, () => dispatch(uploadFileSettled(requestId)));
       if (failures.length > 0) {
-        dispatch(noticeShown({ severity: "error", message: failureMessage(failures) }));
+        const message = failureMessage(failures);
+        dispatch(uploadFailed(message));
+        dispatch(noticeShown({ severity: "error", message }));
       }
       return stored;
     } catch (err: unknown) {
       const error = toAppError(err);
+      dispatch(uploadFailed(error.message));
       dispatch(noticeShown({ severity: "error", message: error.message }));
       return rejectWithValue(error);
     } finally {
@@ -149,14 +162,27 @@ const artifactsSlice = createSlice({
         state.error = action.payload ?? null;
       })
       .addCase(uploadArtifacts.pending, (state, action) => {
-        state.uploads = [...state.uploads, ...action.meta.arg.map((file) => ({ name: file.name }))];
+        state.uploadError = null;
+        const batch = action.meta.requestId;
+        const total = action.meta.arg.length;
+        state.uploads = [...state.uploads, ...action.meta.arg.map((file) => ({ batch, name: file.name, total, done: 0 }))];
+      })
+      .addCase(uploadFailed, (state, action) => {
+        state.uploadError = action.payload;
+      })
+      .addCase(uploadFileSettled, (state, action) => {
+        for (const upload of state.uploads) {
+          if (upload.batch === action.payload) {
+            upload.done += 1;
+          }
+        }
       })
       .addCase(uploadArtifacts.fulfilled, (state, action) => {
-        state.uploads = settledUploads(state.uploads, action.meta.arg.map((file) => file.name));
+        state.uploads = state.uploads.filter((upload) => upload.batch !== action.meta.requestId);
         state.selected = action.payload.at(-1)?.id ?? state.selected;
       })
       .addCase(uploadArtifacts.rejected, (state, action) => {
-        state.uploads = settledUploads(state.uploads, action.meta.arg.map((file) => file.name));
+        state.uploads = state.uploads.filter((upload) => upload.batch !== action.meta.requestId);
       })
       .addCase(removeArtifact.fulfilled, (state, action) => {
         state.items = state.items.filter((item) => item.id !== action.payload);

@@ -1,16 +1,33 @@
-import { Button, Menu, MenuItem, TextField } from "@mui/material";
+import { Button, TextField } from "@mui/material";
 import { useState, type JSX, type MouseEvent } from "react";
 import { api, type DecisionKind, type ReportComment } from "../../api";
 import { age } from "../../format";
+import { Disclosure } from "../../ui/Disclosure";
+import { Kbd } from "../../ui/Kbd";
+import { SegmentedControl } from "../../ui/SegmentedControl";
+import { Tag, type Tone } from "../../ui/Tag";
 import { MarkdownText } from "../conversation/ConversationView";
-import { anchorLabel, anchorUrl, bandOf, clickedDecision, findingTitle, pendingDecision, type Finding } from "./report";
+import { anchorLabel, anchorUrl, bandOf, findingTitle, pendingDecision, type BandId, type Finding } from "./report";
 import styles from "./Report.module.css";
 
-const segments: readonly (readonly [DecisionKind, string])[] = [
-  ["comment", "Comment"],
-  ["fix", "Fix"],
-  ["skip", "Skip"],
+const decisions: readonly { readonly value: DecisionKind; readonly label: string }[] = [
+  { value: "comment", label: "Comment" },
+  { value: "fix", label: "Fix" },
+  { value: "skip", label: "Skip" },
 ];
+
+const toneOf = (band: BandId): Tone => {
+  switch (band) {
+    case "must":
+      return "danger";
+    case "should":
+      return "warning";
+    case "worth":
+      return "info";
+    case "optional":
+      return "neutral";
+  }
+};
 
 export interface DecisionControlProps {
   readonly comment: ReportComment;
@@ -21,25 +38,32 @@ export interface DecisionControlProps {
 /** Comment · Fix · Skip; clicking the selected one again clears it. */
 export const DecisionControl = ({ comment, busy, onDecide }: DecisionControlProps): JSX.Element => {
   const current = pendingDecision(comment);
+  const options = decisions.map((option) => ({
+    ...option,
+    disabledReason: busy ? "Decisions are unavailable right now" : undefined,
+  }));
   return (
-    <span className={styles.seg} role="group" aria-label={`Decision for ${comment.id}`}>
-      {segments.map(([kind, label]) => (
-        <button
-          key={kind}
-          type="button"
-          className={styles.segButton}
-          data-on={current === kind ? kind : undefined}
-          aria-pressed={current === kind}
-          disabled={busy}
-          onClick={(event) => {
-            event.stopPropagation();
-            onDecide(clickedDecision(current, kind));
-          }}
-        >
-          {label}
-        </button>
-      ))}
-    </span>
+    <div
+      className={styles.decision}
+      onClickCapture={(event) => {
+        // A click on the pressed segment makes the group emit no change: that click is the clear.
+        const button = (event.target as HTMLElement).closest("button");
+        if (!busy && current !== null && button?.getAttribute("aria-pressed") === "true") {
+          onDecide("clear");
+        }
+      }}
+    >
+      <SegmentedControl<DecisionKind | "none">
+        label={`Decision for ${comment.id}`}
+        value={current ?? "none"}
+        options={options}
+        onChange={(decision) => {
+          if (decision !== "none") {
+            onDecide(decision);
+          }
+        }}
+      />
+    </div>
   );
 };
 
@@ -51,20 +75,15 @@ interface DoneProps {
 
 /** What was done about a finding, with Act again to put its decision back. */
 const Done = ({ comment, onActAgain, onOpenAgent }: DoneProps): JSX.Element | null => {
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const done = comment.decision?.done;
   if (done === undefined || done === null) {
     return null;
   }
-  const stop = (event: MouseEvent): void => event.stopPropagation();
   return (
-    <span className={styles.done} onClick={stop}>
-      <button type="button" className={styles.doneButton} onClick={(e) => setAnchor(e.currentTarget)}>
-        ✓ {done.commented !== undefined ? "Commented" : "Fix sent to"}
-      </button>
+    <span className={styles.done}>
       {done.commented !== undefined ? (
         <>
-          {" · "}
+          ✓ Commented ·{" "}
           <a
             href={done.commented}
             onClick={(e) => {
@@ -77,7 +96,7 @@ const Done = ({ comment, onActAgain, onOpenAgent }: DoneProps): JSX.Element | nu
         </>
       ) : (
         <>
-          {" "}
+          ✓ Fix sent to{" "}
           <a
             href={`#${done.fix_sent ?? ""}`}
             onClick={(e) => {
@@ -90,16 +109,9 @@ const Done = ({ comment, onActAgain, onOpenAgent }: DoneProps): JSX.Element | nu
           {` · ${age(done.at)}`}
         </>
       )}
-      <Menu anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)}>
-        <MenuItem
-          onClick={() => {
-            setAnchor(null);
-            onActAgain();
-          }}
-        >
-          Act again
-        </MenuItem>
-      </Menu>
+      <Button size="small" onClick={onActAgain}>
+        Act again
+      </Button>
     </span>
   );
 };
@@ -234,7 +246,10 @@ export interface FindingRowProps {
   readonly environment?: string;
 }
 
-/** One finding: a row that expands to its body, anchors, code, suggestions, and note. */
+/**
+ * One finding: a disclosure row (priority, title, profile) with its anchor and decision beside it, and a body with the
+ * anchors, code, suggestions, and note.
+ */
 export const FindingRow = ({
   finding,
   repo,
@@ -263,46 +278,63 @@ export const FindingRow = ({
   const done = comment.decision?.done != null;
   return (
     <div
+      id={`finding-${comment.id}`}
       className={styles.finding}
       data-read-only={readOnly || undefined}
       data-selected={selected || undefined}
       data-focused={focused || undefined}
+      onFocus={onFocus}
+      onClickCapture={(event) => {
+        // A modifier click selects the row; the header's toggle and the anchor are not reached. The trail keeps its own clicks.
+        if ((event.metaKey || event.ctrlKey || event.shiftKey) && !(event.target as HTMLElement).closest("[data-trail]")) {
+          event.preventDefault();
+          event.stopPropagation();
+          onSelect();
+        }
+      }}
     >
-      <div
-        id={`finding-${comment.id}`}
-        className={styles.findingHead}
-        onClick={(event) => {
-          if (event.metaKey || event.ctrlKey || event.shiftKey) {
-            onSelect();
-            return;
+      <div className={styles.head}>
+        <Disclosure
+          id={`finding-${comment.id}`}
+          level="row"
+          open={expanded}
+          onOpenChange={onToggle}
+          title={
+            <>
+              <Tag tone={toneOf(bandOf(comment.priority))}>{comment.priority}</Tag>{" "}
+              <span className={styles.title} data-open={expanded || undefined}>
+                {findingTitle(comment.body)}
+              </span>
+            </>
           }
-          onToggle();
-        }}
-      >
-        <button
-          id={`toggle-${comment.id}`}
-          type="button"
-          className={styles.toggle}
-          tabIndex={focused ? 0 : -1}
-          aria-expanded={expanded}
-          onFocus={onFocus}
-          onClick={(event) => {
-            event.stopPropagation();
-            if (event.metaKey || event.ctrlKey || event.shiftKey) {
-              onSelect();
-              return;
-            }
-            onToggle();
-          }}
+          meta={`${comment.profile} · ${comment.id}`}
         >
-          <span className={styles.priority} data-band={bandOf(comment.priority)}>
-            {comment.priority}
-          </span>{" "}
-          <span className={styles.title} data-open={expanded || undefined}>
-            {findingTitle(comment.body)}
-          </span>
-        </button>
-        <span className={styles.findingId}>{comment.id}</span>
+          {/* A collapsed body is not mounted, so its note field and suggestions don't match the screen's queries. */}
+          {expanded ? (
+            <div className={styles.findingBody}>
+              <MarkdownText text={comment.body} />
+              {comment.truncated === true && environment !== undefined && (
+                <p className={styles.truncated}>This finding was cut to fit; open the full report on {environment}</p>
+              )}
+              {comment.anchors.length > 1 && (
+                <ul className={styles.anchors} aria-label="Anchors">
+                  {comment.anchors.map((a) => (
+                    <li key={anchorLabel(a)}>
+                      <a className={styles.anchor} href={anchorUrl(repo, gitRef, a)} onClick={open(anchorUrl(repo, gitRef, a))}>
+                        {anchorLabel(a)}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <CodeExcerpt comment={comment} />
+              {!readOnly && <Suggestions comment={comment} busy={busy || done} onChoose={(i) => onDecide("fix", i)} />}
+              {!readOnly && !done && <Note comment={comment} draft={draft} onSave={onNote} />}
+            </div>
+          ) : null}
+        </Disclosure>
+      </div>
+      <div className={styles.trail} data-trail>
         {first !== undefined && (
           <a className={styles.anchor} href={anchorUrl(repo, gitRef, first)} onClick={open(anchorUrl(repo, gitRef, first))}>
             {anchorLabel(first)}
@@ -313,33 +345,22 @@ export const FindingRow = ({
         {readOnly ? (
           <span className={styles.muted}>read-only</span>
         ) : done ? (
-          <Done comment={comment} onActAgain={() => comment.decision !== null && onDecide(comment.decision.decision, comment.decision.suggestion ?? undefined)} onOpenAgent={onOpenAgent} />
+          <Done
+            comment={comment}
+            onActAgain={() => comment.decision !== null && onDecide(comment.decision.decision, comment.decision.suggestion ?? undefined)}
+            onOpenAgent={onOpenAgent}
+          />
         ) : (
-          <DecisionControl comment={comment} busy={busy} onDecide={(d) => onDecide(d)} />
+          <>
+            <DecisionControl comment={comment} busy={busy} onDecide={(d) => onDecide(d)} />
+            {focused && (
+              <span className={styles.hints}>
+                <Kbd keys="C" /> <Kbd keys="F" /> <Kbd keys="S" />
+              </span>
+            )}
+          </>
         )}
       </div>
-      {expanded && (
-        <div className={styles.findingBody}>
-          <MarkdownText text={comment.body} />
-          {comment.truncated === true && environment !== undefined && (
-            <p className={styles.truncated}>This finding was cut to fit; open the full report on {environment}</p>
-          )}
-          {comment.anchors.length > 1 && (
-            <ul className={styles.anchors} aria-label="Anchors">
-              {comment.anchors.map((a) => (
-                <li key={anchorLabel(a)}>
-                  <a className={styles.anchor} href={anchorUrl(repo, gitRef, a)} onClick={open(anchorUrl(repo, gitRef, a))}>
-                    {anchorLabel(a)}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          )}
-          <CodeExcerpt comment={comment} />
-          {!readOnly && <Suggestions comment={comment} busy={busy || done} onChoose={(i) => onDecide("fix", i)} />}
-          {!readOnly && !done && <Note comment={comment} draft={draft} onSave={onNote} />}
-        </div>
-      )}
     </div>
   );
 };
