@@ -13,7 +13,8 @@ each item or say why it doesn't apply.
 **Look**
 - [ ] Only tokens: no hex, rgb, px font size, z-index or duration literals in the diff (`grep -nE '#[0-9a-fA-F]{3,6}\b|z-index: *[0-9]|[0-9]+ms' <changed css>`)
 - [ ] Light and dark themes, and the High contrast scheme, checked
-- [ ] Contrast: `node docs/ui/contrast.mjs` passes if tokens changed
+- [ ] Contrast, if tokens changed: `node docs/ui/contrast.mjs` and `node docs/ui/contrast.mjs --self-test` exit 0, and `docs/ui/contrast.md` matches `node docs/ui/contrast.mjs --markdown`
+- [ ] Tests: `npm test` in `desktop/` passes (CI does not run it; from PR 3 it also checks the token copy and contrast)
 - [ ] Components from `desktop/src/ui/` used; no new hand-rolled button, chip, tab, menu or disclosure
 - [ ] Words follow docs/ui/terminology.md (sentence case, verb-first buttons, `…` for forms)
 
@@ -56,3 +57,13 @@ Take them the same way every time so before/after pairs line up.
 4. Resize to 390px. Do the main task by touch emulation. Check the bottom navigation, toasts and reply box don't overlap.
 5. Turn on reduced motion. Open and close a disclosure, a drawer and a menu.
 6. Make the action fail (stop the backend or go offline) and check the error.
+
+## Mockups
+
+Until PR 3 lands, `docs/design/ui-ux/mockups/` is the design spec; afterwards the app (`desktop/src`) and these
+docs are authoritative and the mockups are a snapshot.
+
+- A UI PR that changes a screen's design updates that screen's mockup page and re-shoots it
+  (`PW_DIR=… node docs/design/ui-ux/mockups/shoot.mjs <page>.html`).
+- Before pushing, run `node docs/design/ui-ux/mockups/shoot.mjs --check`. It needs no browser and fails when
+  `index.html` and the pages disagree about screen ids.

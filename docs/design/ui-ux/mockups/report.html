@@ -1,0 +1,708 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mockups · Reviews: findings report, Post a review, Fix</title>
+  <link rel="stylesheet" href="../../../ui/tokens.css">
+  <link rel="stylesheet" href="kit.css">
+  <script src="kit.js"></script>
+  <style>
+    /* Kit gap (T5): finding rows on phone are one column; the title and
+       meta wrap on full-width lines and the decision control sits below
+       them (A87). Tokens only, no colour literals. */
+    @media (max-width: 720px) {
+      #report-findings .finding {
+        flex-wrap: wrap;
+      }
+      #report-findings .finding .row__main,
+      #report-findings .finding .row__trail {
+        flex: 1 1 100%;
+      }
+      #report-findings .finding .row__title,
+      #report-findings .finding .row__meta {
+        overflow: visible;
+        white-space: normal;
+      }
+      /* The kit's phone segment is 40 px; keep the decision buttons at 44 px. */
+      #report-findings .finding .seg__btn {
+        height: var(--hit-target-min);
+      }
+      /* A long body must not squash the tab row (it shrinks in the column). */
+      #report-findings .tabs {
+        flex-shrink: 0;
+      }
+    }
+    /* The finding id stays on one line in the heading. */
+    #report-finding-open .disclosure__header .meta {
+      white-space: nowrap;
+    }
+    /* The kit's .card has no padding, so cards on this page get it (tokens).
+       Suggestion cards are buttons, which centre their text by default. */
+    .card {
+      padding: var(--space-3);
+    }
+    #report-finding-open .card {
+      text-align: start;
+    }
+    #report-finding-open .card > .row-gap:first-child {
+      align-items: flex-start;
+    }
+  </style>
+</head>
+<body>
+<!--
+  Reviews: findings report (task T5). Sources: features/reviews/ReportView.tsx,
+  FindingRow.tsx, report.ts, reportsSlice.ts, useReports.ts, CommentDialog.tsx,
+  FixDialog.tsx, Report.module.css. Audit: A12, A13, A16, A20, A46, A49, A65,
+  A66, A83, A87, A103, A21j, A21k.
+  Sample data is shared by every screen: owner/repo PR 142 "Fix login redirect
+  loop", review agent fix-login-review on This machine.
+-->
+<main class="kit-screens">
+
+  <div class="kit-intro kit-doc">
+    <h1>Reviews: findings report, Post a review, Fix</h1>
+    <p>The Findings tab of a review: profiles, filters, findings by band, decisions (Comment · Fix · Skip), the sticky
+      tally footer, and the two wide drawers that act on the decisions (Post a review, Fix N findings). Rules:
+      <a href="../../../ui/layout.md">layout</a>, <a href="../../../ui/disclosure.md">disclosure</a>,
+      <a href="../../../ui/feedback.md">feedback</a>, <a href="../../../ui/terminology.md">terminology</a>.</p>
+  </div>
+
+  <!-- ================================================================ 1 -->
+  <section class="screen" id="report-findings">
+    <header class="screen__head">
+      <h2>Findings: bands, filters and the tally</h2>
+      <p class="screen__audit">Audit: A12, A13, A16, A20, A65, A66, A83, A87, A103; fixes A49 for the footer (see report-disabled)</p>
+      <ul class="screen__notes">
+        <li>Summary line under the tabs: <code>2 must fix · 5 findings</code>, then the decisions left: <code>3 to comment · 2 to fix</code>. The phone view is one column: rows wrap, no 44 px indents (A87).</li>
+        <li>Filters are one toolbar of chips: profile tiles above (<code>All profiles</code> plus one tile per profile with its verdict and severity), then categories, then <code>Hide decided</code>. <code>Show superseded</code> is a toggle chip in the toolbar instead of the one-item <code>⋯</code> menu (A20, A65).</li>
+        <li>Bands: Must fix, Should fix, Worth fixing, and Optional (collapsed by default, toggle with a chevron icon). A band count reads <code>1 of 2</code> while a filter is on.</li>
+        <li>Each row: priority tag (band colour), title, <code>id</code>, file:line link, profile, then the Comment · Fix · Skip control or the decided state. The focused row shows the keyboard hints <span class="kbd">C</span> <span class="kbd">F</span> <span class="kbd">S</span> <span class="kbd">1</span>…<span class="kbd">9</span> <span class="kbd">Esc</span>; the full list is in the shell shortcuts panel (<a href="shell.html#shell-shortcuts">shell-shortcuts</a>) (A12, A13).</li>
+        <li>Footer is sticky: tally on the left, then <code>Open full report</code>, <code>Comment on 3…</code> and <code>Fix 2…</code> (primary). Counts are in the label when enabled: <code>Comment on 3…</code> is the task's <code>Comment…</code> and <code>Fix 2…</code> is the task's <code>Fix…</code>, each with its count.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Reviews</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="reviews"></nav>
+        <aside class="list" aria-label="Reviews">
+          <div class="list__body" role="tree" aria-label="Reviews">
+            <div class="row" role="treeitem" aria-selected="true"><span class="dot" data-status="working"></span><span class="row__main"><span class="row__title">Fix login redirect loop</span><span class="row__meta">owner/repo · 2 must fix</span></span><span class="row__trail">3m</span></div>
+            <div class="row" role="treeitem" aria-selected="false"><span class="dot" data-status="done"></span><span class="row__main"><span class="row__title">Add session timeout</span><span class="row__meta">owner/repo · all done</span></span><span class="row__trail">1d</span></div>
+            <div class="row" role="treeitem" aria-selected="false"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">Bump deps</span><span class="row__meta">owner/repo · no findings</span></span><span class="row__trail">3d</span></div>
+          </div>
+        </aside>
+        <main class="main">
+          <header class="pane-header">
+            <div class="pane-header__title"><h1>Fix login redirect loop</h1><span class="muted mono">owner/repo PR 142 · fix-login-review</span></div>
+          </header>
+          <div class="tabs" role="tablist" aria-label="Review tabs">
+            <button type="button" class="tab" role="tab" aria-selected="true">Findings</button>
+            <button type="button" class="tab" role="tab" aria-selected="false">Description</button>
+            <button type="button" class="tab" role="tab" aria-selected="false">Review agent</button>
+          </div>
+          <div class="pane-body stack">
+            <p class="muted">2 must fix · 5 findings · 1 superseded</p>
+            <p class="alert alert--warning"><span class="icon" data-icon="warning"></span><span><b>tests</b> never submitted: the review agent finished without it. Its last message: "Done, no tests run." <button type="button" class="btn btn--outlined">Review again</button> or <button type="button" class="btn btn--outlined">Open agent</button>.</span></p>
+            <div class="row-gap" role="group" aria-label="Profiles">
+              <button type="button" class="chip" aria-pressed="true"><b>correctness</b><span class="tag">opus</span><span class="muted">2 must · 1 should</span></button>
+              <button type="button" class="chip" aria-pressed="false"><b>security</b><span class="tag">opus</span><span class="tag tag--warning">request changes</span><span class="muted">2 should · 1 worth</span></button>
+              <button type="button" class="chip" aria-pressed="false" data-state="missing"><b>tests</b><span class="muted">missing</span></button>
+              <button type="button" class="chip" aria-pressed="false"><b>maintainability</b><span class="tag">sonnet</span><span class="muted">1 worth · 2 optional</span></button>
+            </div>
+            <div class="row-gap" role="toolbar" aria-label="Filters">
+              <button type="button" class="chip" aria-pressed="true">All profiles</button>
+              <button type="button" class="chip" aria-pressed="true">Any category</button>
+              <button type="button" class="chip" aria-pressed="false">security</button>
+              <button type="button" class="chip" aria-pressed="false">correctness</button>
+              <button type="button" class="chip" aria-pressed="false">Hide decided</button>
+              <button type="button" class="chip" aria-pressed="false">Show superseded</button>
+            </div>
+            <section aria-label="Must fix">
+              <h3 class="row-gap"><span class="tag tag--danger">Must fix</span><span class="count count--neutral">2</span></h3>
+              <div class="list__body" role="tree" aria-label="Must fix findings">
+                <div class="row finding is-focus" role="treeitem" aria-selected="false">
+                  <span class="tag tag--danger">9</span>
+                  <span class="row__main"><span class="row__title">Redirect loop when the session cookie is missing</span><span class="row__meta">correctness · auth/session.ts:58–61 · c-01</span><span class="muted"><span class="kbd">C</span> <span class="kbd">F</span> <span class="kbd">S</span> <span class="kbd">1</span>…<span class="kbd">9</span> <span class="kbd">Esc</span></span></span>
+                  <span class="row__trail"><span class="seg" role="group" aria-label="Decision for c-01"><button type="button" class="seg__btn" aria-pressed="false">Comment</button><button type="button" class="seg__btn" aria-pressed="true">Fix</button><button type="button" class="seg__btn" aria-pressed="false">Skip</button></span></span>
+                </div>
+                <div class="row finding" role="treeitem" aria-selected="false">
+                  <span class="tag tag--danger">9</span>
+                  <span class="row__main"><span class="row__title">Token compare is not constant time</span><span class="row__meta">security · auth/token.ts:31 · c-02</span></span>
+                  <span class="row__trail"><span class="seg" role="group" aria-label="Decision for c-02"><button type="button" class="seg__btn" aria-pressed="true">Comment</button><button type="button" class="seg__btn" aria-pressed="false">Fix</button><button type="button" class="seg__btn" aria-pressed="false">Skip</button></span></span>
+                </div>
+              </div>
+            </section>
+            <section aria-label="Should fix">
+              <h3 class="row-gap"><span class="tag tag--warning">Should fix</span><span class="count count--neutral">1</span></h3>
+              <div class="list__body" role="tree" aria-label="Should fix findings">
+                <div class="row finding" role="treeitem" aria-selected="false">
+                  <span class="tag tag--warning">7</span>
+                  <span class="row__main"><span class="row__title">Return path is not checked against open redirects</span><span class="row__meta">security · auth/redirect.ts:12–15 · c-03</span></span>
+                  <span class="row__trail"><span class="seg" role="group" aria-label="Decision for c-03"><button type="button" class="seg__btn" aria-pressed="true">Comment</button><button type="button" class="seg__btn" aria-pressed="false">Fix</button><button type="button" class="seg__btn" aria-pressed="false">Skip</button></span></span>
+                </div>
+                <div class="row finding" role="treeitem" data-read-only="true" aria-selected="false">
+                  <span class="tag">7</span>
+                  <span class="row__main"><span class="row__title">Cookie is set without SameSite</span><span class="row__meta">superseded · security · auth/session.ts:40</span></span>
+                  <span class="row__trail"><span class="muted">read-only</span></span>
+                </div>
+              </div>
+            </section>
+            <section aria-label="Worth fixing">
+              <h3 class="row-gap"><span class="tag tag--info">Worth fixing</span><span class="count count--neutral">2</span></h3>
+              <div class="list__body" role="tree" aria-label="Worth fixing findings">
+                <div class="row finding" role="treeitem" aria-selected="false">
+                  <span class="tag tag--info">5</span>
+                  <span class="row__main"><span class="row__title">Logout and login duplicate the cookie helper</span><span class="row__meta">maintainability · auth/login.ts:90 · c-04</span></span>
+                  <span class="row__trail"><span class="seg" role="group" aria-label="Decision for c-04"><button type="button" class="seg__btn" aria-pressed="false">Comment</button><button type="button" class="seg__btn" aria-pressed="true">Fix</button><button type="button" class="seg__btn" aria-pressed="false">Skip</button></span></span>
+                </div>
+                <div class="row finding" role="treeitem" aria-selected="false">
+                  <span class="tag tag--info">4</span>
+                  <span class="row__main"><span class="row__title">Error message names the user</span><span class="row__meta">security · auth/login.ts:44 · c-05</span></span>
+                  <span class="row__trail"><span class="seg" role="group" aria-label="Decision for c-05"><button type="button" class="seg__btn" aria-pressed="true">Comment</button><button type="button" class="seg__btn" aria-pressed="false">Fix</button><button type="button" class="seg__btn" aria-pressed="false">Skip</button></span></span>
+                </div>
+              </div>
+            </section>
+            <section aria-label="Optional">
+              <button type="button" class="disclosure__header" aria-expanded="false"><span class="icon" data-icon="chevron-right"></span>Optional<span class="count count--neutral">2</span><span class="meta">2 hidden</span></button>
+            </section>
+            <p class="muted"><span class="kbd">↑</span> <span class="kbd">↓</span> move · <span class="kbd">Backspace</span> clear · <span class="kbd">Enter</span> expand · <span class="kbd">Esc</span> clear selection · <span class="kbd">C</span> <span class="kbd">F</span> <span class="kbd">S</span> decide the focused row</p>
+          </div>
+          <footer class="pane-footer row-gap">
+            <span class="tally"><b>3</b> to comment · <b>2</b> to fix · <b>1</b> read-only (superseded) · <b>2</b> optional hidden</span>
+            <span class="grow"></span>
+            <button type="button" class="btn">Open full report</button>
+            <button type="button" class="btn btn--outlined">Comment on 3…</button>
+            <button type="button" class="btn btn--primary">Fix 2…</button>
+          </footer>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="reviews"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 2 -->
+  <section class="screen" id="report-finding-open">
+    <header class="screen__head">
+      <h2>Finding: expanded, and a decided one</h2>
+      <p class="screen__audit">Audit: A12, A21k (Fix sends from here), A46, A49, A83; resolves the expanded state of A87</p>
+      <ul class="screen__notes">
+        <li>Expanded body: the finding's text, its anchors (<code>+N</code> more when several), the code excerpt with line numbers, the suggestions (1–9; choosing one decides Fix with it), and the note field. The note is collapsed until opened.</li>
+        <li>Suggestion cards: summary, effort and scope chips, pros and cons, and the code. Keys <span class="kbd">1</span>…<span class="kbd">9</span> choose one.</li>
+        <li>A decided finding shows its state as a button, not a menu: <code>Fix sent to fix-login</code> with <code>Act again</code> as a button beside it (the old one-item menu goes).</li>
+        <li>Note field: <code>Note</code> label and helper text "Saved with the decision you choose." while undecided. Saves on blur, with no separate Save button.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Reviews</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="reviews"></nav>
+        <aside class="list" aria-label="Reviews">
+          <div class="list__body" role="tree" aria-label="Reviews">
+            <div class="row" role="treeitem" aria-selected="true"><span class="dot" data-status="working"></span><span class="row__main"><span class="row__title">Fix login redirect loop</span><span class="row__meta">owner/repo · 2 must fix</span></span><span class="row__trail">3m</span></div>
+            <div class="row" role="treeitem" aria-selected="false"><span class="dot" data-status="done"></span><span class="row__main"><span class="row__title">Add session timeout</span><span class="row__meta">owner/repo · all done</span></span><span class="row__trail">1d</span></div>
+          </div>
+        </aside>
+        <main class="main">
+          <header class="pane-header"><div class="pane-header__title"><h1>Fix login redirect loop</h1><span class="muted mono">owner/repo PR 142 · fix-login-review</span></div></header>
+          <div class="pane-body stack">
+            <section class="disclosure">
+              <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-right"></span><span class="tag tag--danger">9</span>Redirect loop when the session cookie is missing<span class="meta">c-01</span></button>
+              <div class="disclosure__body stack">
+                <p class="muted">This finding was cut to fit; open the full report on studio</p>
+                <div class="prose">
+                  <p>When the session cookie is missing, <code>requireSession</code> redirects to <code>/login</code>, and the login page redirects back to the page the user came from. The two redirects never end.</p>
+                  <p>Reproduced with an empty cookie jar on <code>/settings</code>.</p>
+                </div>
+                <ul class="stack stack--tight" aria-label="Anchors">
+                  <li><a style="display: inline-block; padding: var(--space-3) 0" href="https://github.com/owner/repo/blob/9f2c1e4/auth/session.ts#L58-L61">auth/session.ts:58–61</a></li>
+                  <li><a style="display: inline-block; padding: var(--space-3) 0" href="https://github.com/owner/repo/blob/9f2c1e4/auth/login.ts#L22">auth/login.ts:22</a> <span class="muted">+1</span></li>
+                </ul>
+                <pre class="code" aria-label="Code"><span><span class="muted">58</span> if (!cookie) {</span>
+<span><span class="muted">59</span>   return redirect("/login");</span>
+<span><span class="muted">60</span> }</span></pre>
+                <div class="stack stack--tight" role="radiogroup" aria-label="Suggestions">
+                  <button type="button" class="card stack stack--tight" role="radio" aria-checked="true"><span class="row-gap"><span class="radio" aria-hidden="true"><span class="radio__dot"></span></span><span>Send the return path through the login form</span></span><span class="row-gap"><span class="tag">effort: small</span><span class="tag">scope: auth</span></span><span class="muted">Pro: no extra state. Con: needs a login page change.</span></button>
+                  <button type="button" class="card stack stack--tight" role="radio" aria-checked="false"><span class="row-gap"><span class="radio" aria-hidden="true"><span class="radio__dot"></span></span><span>Stop the loop with a one-time flag</span></span><span class="row-gap"><span class="tag">effort: medium</span><span class="tag">scope: auth, session</span></span><span class="muted">Pro: fixes it in one place. Con: adds a cookie.</span></button>
+                  <button type="button" class="card stack stack--tight" role="radio" aria-checked="false"><span class="row-gap"><span class="radio" aria-hidden="true"><span class="radio__dot"></span></span><span>Return to the home page on a missing cookie</span></span><span class="row-gap"><span class="tag">effort: small</span><span class="tag">scope: auth</span></span><span class="muted">Pro: smallest change. Con: loses the return path.</span></button>
+                </div>
+                <label class="field"><span class="field__label">Note</span><textarea class="textarea" rows="2">Keep the return path if it is a same-site path.</textarea><span class="field__help">Saved with the decision you choose.</span></label>
+                <div class="row-gap">
+                  <div class="seg" role="group" aria-label="Decision for c-01"><button type="button" class="seg__btn" aria-pressed="false">Comment</button><button type="button" class="seg__btn" aria-pressed="true">Fix</button><button type="button" class="seg__btn" aria-pressed="false">Skip</button></div>
+                  <span class="muted">Press <span class="kbd">1</span>…<span class="kbd">3</span> to choose a suggestion</span>
+                </div>
+              </div>
+            </section>
+            <section class="row" role="treeitem" aria-selected="false">
+              <span class="tag tag--info">5</span>
+              <span class="row__main"><span class="row__title">Logout and login duplicate the cookie helper</span><span class="row__meta">c-04 · decided at 9f2c1e4</span></span>
+              <span class="row__trail row-gap"><span class="icon" data-icon="success"></span><span>Fix sent to fix-login · 2h</span><button type="button" class="btn">Act again</button></span>
+            </section>
+            <section class="row" role="treeitem" aria-selected="false">
+              <span class="tag tag--warning">4</span>
+              <span class="row__main"><span class="row__title">Error message names the user</span><span class="row__meta">c-05 · security · auth/login.ts:44 · <span class="muted">decided at 4d5e6f7</span></span>
+                <button type="button" class="btn btn--outlined">Add a note for the fixer or the comment</button></span>
+              <span class="row__trail"><span class="seg" role="group" aria-label="Decision for c-05"><button type="button" class="seg__btn" aria-pressed="false">Comment</button><button type="button" class="seg__btn" aria-pressed="false">Fix</button><button type="button" class="seg__btn" aria-pressed="false">Skip</button></span></span>
+            </section>
+            <section class="row" role="treeitem" aria-selected="false">
+              <span class="tag tag--warning">7</span>
+              <span class="row__main"><span class="row__title">Return path is not checked against open redirects</span><span class="row__meta">c-03 · auth/redirect.ts:12–15</span></span>
+              <span class="row__trail row-gap"><span class="icon" data-icon="success"></span><span>Commented</span><a style="display: inline-block; padding: var(--space-3) 0" href="https://github.com/owner/repo/pull/142#discussion_r1">view on GitHub</a><button type="button" class="btn">Act again</button></span>
+            </section>
+          </div>
+          <footer class="pane-footer row-gap">
+            <span class="tally"><b>0</b> to comment · <b>1</b> to fix · <b>1</b> undecided · <b>2</b> done</span>
+            <span class="grow"></span>
+            <button type="button" class="btn">Open full report</button>
+            <button type="button" class="btn btn--outlined" disabled>Comment…</button>
+            <button type="button" class="btn btn--primary">Fix 1…</button>
+          </footer>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="reviews"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 3 -->
+  <section class="screen" id="report-loading">
+    <header class="screen__head">
+      <h2>Report: loading, and refresh after a decision</h2>
+      <p class="screen__audit">Audit: A45, A46; the spinner-only "Loading the report" is replaced by Skeleton rows</p>
+      <ul class="screen__notes">
+        <li>First open: skeleton rows in the place of the bands, under the tabs. The footer keeps its buttons, disabled, with the reason shown in report-disabled.</li>
+        <li>Refresh after a decision: a thin indeterminate LinearProgress at the top of the pane, and the findings stay on screen (no blanking). Decisions show as they arrive.</li>
+        <li>Both states fit on this screen: the first-open skeleton is above and the refresh strip sits in the findings block below it, on the same frame.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Reviews</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="reviews"></nav>
+        <aside class="list" aria-label="Reviews">
+          <div class="list__body" role="tree" aria-label="Reviews">
+            <div class="row" role="treeitem" aria-selected="true"><span class="dot" data-status="working"></span><span class="row__main"><span class="row__title">Fix login redirect loop</span><span class="row__meta">owner/repo · 2 must fix</span></span><span class="row__trail">3m</span></div>
+          </div>
+        </aside>
+        <main class="main">
+          <header class="pane-header"><div class="pane-header__title"><h1>Fix login redirect loop</h1><span class="muted mono">owner/repo PR 142 · fix-login-review</span></div></header>
+          <div class="tabs" role="tablist" aria-label="Review tabs">
+            <button type="button" class="tab" role="tab" aria-selected="true">Findings</button>
+            <button type="button" class="tab" role="tab" aria-selected="false">Description</button>
+            <button type="button" class="tab" role="tab" aria-selected="false">Review agent</button>
+          </div>
+          <div class="pane-body stack">
+            <p class="alert alert--info"><span class="icon" data-icon="info"></span><span>2 of 3 profiles have submitted. Findings appear as each one does; you can start deciding now.</span></p>
+            <p class="muted">Loading the report</p>
+            <div class="skeleton" aria-label="Loading the report">
+              <div class="skeleton__row"><span class="skeleton__block skeleton__block--dot"></span><span class="skeleton__block" style="width: 60%"></span></div>
+              <div class="skeleton__row"><span class="skeleton__block skeleton__block--dot"></span><span class="skeleton__block" style="width: 80%"></span></div>
+              <div class="skeleton__row"><span class="skeleton__block skeleton__block--dot"></span><span class="skeleton__block" style="width: 45%"></span></div>
+              <div class="skeleton__row"><span class="skeleton__block skeleton__block--dot"></span><span class="skeleton__block" style="width: 70%"></span></div>
+            </div>
+            <div class="progress progress--indeterminate" role="progressbar" aria-label="Refreshing the report"><span class="progress__bar"></span></div>
+            <p class="muted">Refreshing after a decision. Findings stay on screen.</p>
+            <section class="row" role="treeitem" aria-selected="false">
+              <span class="tag tag--danger">9</span>
+              <span class="row__main"><span class="row__title">Redirect loop when the session cookie is missing</span><span class="row__meta">correctness · auth/session.ts:58–61 · c-01</span></span>
+              <span class="row__trail"><span class="seg" role="group" aria-label="Decision for c-01"><button type="button" class="seg__btn" aria-pressed="false" disabled>Comment</button><button type="button" class="seg__btn" aria-pressed="true" disabled>Fix</button><button type="button" class="seg__btn" aria-pressed="false" disabled>Skip</button></span></span>
+            </section>
+          </div>
+          <footer class="pane-footer row-gap">
+            <span class="tally"><b>3</b> to comment · <b>2</b> to fix</span>
+            <span class="grow"></span>
+            <button type="button" class="btn">Open full report</button>
+            <button type="button" class="btn btn--outlined" disabled>Comment…</button>
+            <button type="button" class="btn btn--primary" disabled>Fix…</button>
+          </footer>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="reviews"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 4 -->
+  <section class="screen" id="report-error">
+    <header class="screen__head">
+      <h2>Report: could not load</h2>
+      <p class="screen__audit">Audit: A49 (no silent failure), A83 (Retry at 44 px); the store error code is kept in Details</p>
+      <ul class="screen__notes">
+        <li>Error state replaces the bands. The message is plain: "Couldn't load the report". The store's error code and message sit under Details, closed by default.</li>
+        <li>Retry is the primary action; the tab row and footer stay, with <code>Open full report</code> still enabled (it opens the browser).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Reviews</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="reviews"></nav>
+        <aside class="list" aria-label="Reviews">
+          <div class="list__body" role="tree" aria-label="Reviews">
+            <div class="row" role="treeitem" aria-selected="true"><span class="dot" data-status="working"></span><span class="row__main"><span class="row__title">Fix login redirect loop</span><span class="row__meta">owner/repo · 2 must fix</span></span><span class="row__trail">3m</span></div>
+          </div>
+        </aside>
+        <main class="main">
+          <header class="pane-header"><div class="pane-header__title"><h1>Fix login redirect loop</h1><span class="muted mono">owner/repo PR 142 · fix-login-review</span></div></header>
+          <div class="pane-body stack">
+            <div class="banner banner--warning"><span class="icon" data-icon="warning"></span><span>studio is offline, so decisions are unavailable until it reconnects. <span class="muted">as of 10:42</span></span></div>
+            <div class="error-state">
+              <span class="icon" data-icon="error"></span>
+              <h2>Couldn't load the report</h2>
+              <p>The review's findings are still on the review agent's machine. Try again in a moment.</p>
+              <button type="button" class="btn btn--primary">Retry</button>
+              <details class="disclosure">
+                <summary>Details</summary>
+                <p class="mono">internal_error: the report file could not be read</p>
+              </details>
+            </div>
+          </div>
+          <footer class="pane-footer row-gap">
+            <span class="grow"></span>
+            <button type="button" class="btn">Open full report</button>
+            <button type="button" class="btn btn--outlined" disabled>Comment…</button>
+            <button type="button" class="btn btn--primary" disabled>Fix…</button>
+          </footer>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="reviews"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 5 -->
+  <section class="screen" id="report-disabled">
+    <header class="screen__head">
+      <h2>Footer: disabled, with the reason</h2>
+      <p class="screen__audit">Audit: A49 (Comment… / Fix… disabled with no reason, ReportView.tsx:468-473), A83</p>
+      <ul class="screen__notes">
+        <li>Comment… and Fix… are disabled, and the reason sits on the footer as a DisabledReason line above the buttons (it used to be a code comment, so users saw nothing).</li>
+        <li>Reason A, nothing decided yet: "Decide at least one finding first" (both buttons). Reason B, review still running: "The review is still running" (both buttons).</li>
+        <li>Shown here at once on one frame: the first reason sits above the tally, the second is the note on the Fix button's tooltip (the same text, read by screen readers).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Reviews</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="reviews"></nav>
+        <aside class="list" aria-label="Reviews">
+          <div class="list__body" role="tree" aria-label="Reviews">
+            <div class="row" role="treeitem" aria-selected="true"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">Fix login redirect loop</span><span class="row__meta">owner/repo · undecided 5</span></span><span class="row__trail">3m</span></div>
+          </div>
+        </aside>
+        <main class="main">
+          <header class="pane-header"><div class="pane-header__title"><h1>Fix login redirect loop</h1><span class="muted mono">owner/repo PR 142 · fix-login-review</span></div></header>
+          <div class="pane-body stack">
+            <p class="muted">5 undecided · 0 to comment · 0 to fix</p>
+            <section class="row" role="treeitem" aria-selected="false">
+              <span class="tag tag--danger">9</span>
+              <span class="row__main"><span class="row__title">Redirect loop when the session cookie is missing</span><span class="row__meta">correctness · auth/session.ts:58–61 · c-01</span></span>
+              <span class="row__trail"><span class="seg" role="group" aria-label="Decision for c-01"><button type="button" class="seg__btn" aria-pressed="false">Comment</button><button type="button" class="seg__btn" aria-pressed="false">Fix</button><button type="button" class="seg__btn" aria-pressed="false">Skip</button></span></span>
+            </section>
+          </div>
+          <footer class="pane-footer stack stack--tight">
+            <p class="disabled-reason" id="report-reason-decide"><span class="icon" data-icon="info"></span>Decide at least one finding first</p>
+            <div class="row-gap">
+              <span class="tally"><b>0</b> to comment · <b>0</b> to fix</span>
+              <span class="grow"></span>
+              <button type="button" class="btn">Open full report</button>
+              <button type="button" class="btn btn--outlined" disabled aria-describedby="report-reason-decide">Comment…</button>
+              <button type="button" class="btn btn--primary" disabled aria-describedby="report-reason-decide">Fix…</button>
+            </div>
+          </footer>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="reviews"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 6 -->
+  <section class="screen" id="report-post">
+    <header class="screen__head">
+      <h2>Post a review (drawer)</h2>
+      <p class="screen__audit">Audit: A21j (CommentDialog.tsx), A103 (Event → Verdict), A49, A65</p>
+      <ul class="screen__notes">
+        <li>Wide drawer (640 px on desktop, full screen on phone). The findings stay visible behind it on desktop.</li>
+        <li>Field order: <code>Verdict</code> (was "Event": Comment, Request changes, Approve; Comment is the default, the others never preselected), <code>Review summary</code>, then one card per line or file comment with <code>Edit</code>.</li>
+        <li>Counts line: <code>2 line comments · 0 file comments · 0 in summary</code>. The @mention note is kept: agent text shows @mentions as code, so no one is notified.</li>
+        <li>Footer: <code>Cancel</code> and <code>Post review</code> (primary). Hint <span class="kbd">Ctrl</span> <span class="kbd">Enter</span> (⌘ on macOS) posts.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Reviews</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="reviews"></nav>
+        <main class="main">
+          <header class="pane-header"><div class="pane-header__title"><h1>Fix login redirect loop</h1><span class="muted mono">owner/repo PR 142 · fix-login-review</span></div></header>
+          <div class="pane-body stack">
+            <p class="muted">3 to comment</p>
+            <section class="row" role="treeitem" aria-selected="false"><span class="tag tag--danger">9</span><span class="row__main"><span class="row__title">Token compare is not constant time</span><span class="row__meta">c-02</span></span></section>
+            <section class="row" role="treeitem" aria-selected="false"><span class="tag tag--warning">7</span><span class="row__main"><span class="row__title">Return path is not checked against open redirects</span><span class="row__meta">c-03</span></span></section>
+            <section class="row" role="treeitem" aria-selected="false"><span class="tag tag--info">4</span><span class="row__main"><span class="row__title">Error message names the user</span><span class="row__meta">c-05</span></span></section>
+          </div>
+        </main>
+        <aside class="drawer drawer--wide" role="complementary" aria-labelledby="report-post-title">
+          <header class="drawer__header">
+            <h2 id="report-post-title">Post a review on owner/repo PR 142</h2>
+            <button type="button" class="icon-btn drawer__close" aria-label="Close"><span class="icon" data-icon="close"></span></button>
+            <button type="button" class="btn btn--primary drawer__primary">Post review</button>
+          </header>
+          <div class="drawer__body stack stack--loose">
+            <p class="muted">One review, as <b>eric</b>, at <code class="mono">9f2c1e4</code> (the PR's current head). Nothing is posted until you choose Post review.</p>
+            <p class="alert alert--warning"><span class="icon" data-icon="warning"></span><span>The pull request's head is now <code class="mono">b7e3a10</code>. These comments are pinned to <code class="mono">9f2c1e4</code>, the commit that was reviewed, so GitHub may show them as outdated.</span></p>
+            <div class="row-gap">
+              <label class="field"><span class="field__label">Verdict</span><select class="select"><option>Comment</option><option>Request changes</option><option>Approve</option></select></label>
+            </div>
+            <label class="field"><span class="field__label">Review summary</span><textarea class="textarea" rows="2"></textarea></label>
+            <section class="card stack stack--tight" aria-label="Comment on auth/token.ts">
+              <div class="row-gap"><span class="mono">auth/token.ts</span><span class="muted">line 31</span><span class="grow"></span><span class="muted">line comment</span><button type="button" class="btn">Edit</button></div>
+              <div class="prose"><p>Use <code>crypto.timingSafeEqual</code> for the token compare.</p></div>
+            </section>
+            <section class="card stack stack--tight" aria-label="Comment on auth/redirect.ts">
+              <div class="row-gap"><span class="mono">auth/redirect.ts</span><span class="muted">lines 12–15</span><span class="grow"></span><span class="muted">line comment</span><button type="button" class="btn">Done</button></div>
+              <textarea class="textarea mono" rows="3" aria-label="Text of the comment on auth/redirect.ts">Accept only same-site paths here; //evil.example passes today.</textarea>
+            </section>
+            <section class="card stack stack--tight" aria-label="Comment on auth/login.ts">
+              <div class="row-gap"><span class="mono">auth/login.ts</span><span class="muted">line 44</span><span class="grow"></span><span class="muted">line comment</span><button type="button" class="btn">Edit</button></div>
+              <div class="prose"><p>The message shows the user name; a generic message avoids account enumeration.</p></div>
+            </section>
+            <p class="alert alert--info"><span class="icon" data-icon="info"></span><span>@mentions in agent-written text are shown as code, so nobody is notified by a finding.</span></p>
+          </div>
+          <footer class="drawer__footer row-gap">
+            <span class="muted">3 line comments · 0 file comments · 0 in summary</span>
+            <span class="grow"></span>
+            <button type="button" class="btn">Cancel</button>
+            <button type="button" class="btn btn--primary">Post review <span class="kbd">Ctrl</span><span class="kbd">Enter</span></button>
+          </footer>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 7 -->
+  <section class="screen" id="report-post-busy">
+    <header class="screen__head">
+      <h2>Post a review: posting, and a failure</h2>
+      <p class="screen__audit">Audit: A46 (busy label, spinner and label together), A21j (error shown inline), A49</p>
+      <ul class="screen__notes">
+        <li>Two states, one per width (the desktop drawer is <code>desk-only</code>, the phone drawer is <code>phone-only</code>). Desktop shows <b>loading</b>: the button keeps its label and gains a spinner (<code>Posting…</code>); fields are read-only; the close and Cancel buttons are disabled, so Esc does nothing while it posts.</li>
+        <li>Phone shows <b>error</b>, full screen: an inline error Alert above the footer, with the GitHub message. Fields stay editable and <code>Post review</code> is enabled, so the user can retry without retyping. The drawer keeps the text so nothing is lost.</li>
+        <li>The unsubmitted-review case (another review pending on GitHub) shows as a warning Alert with <code>Open on GitHub</code> in the phone error view, because it is the reason GitHub refused. <code>Post review</code> stays enabled to retry once it is resolved.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Reviews</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="reviews"></nav>
+        <main class="main">
+          <header class="pane-header"><div class="pane-header__title"><h1>Fix login redirect loop</h1><span class="muted mono">owner/repo PR 142 · fix-login-review</span></div></header>
+          <div class="pane-body"></div>
+        </main>
+        <aside class="drawer drawer--wide desk-only" role="complementary" aria-labelledby="report-post-busy-title" aria-busy="true">
+          <header class="drawer__header">
+            <h2 id="report-post-busy-title">Post a review on owner/repo PR 142</h2>
+            <button type="button" class="icon-btn drawer__close" aria-label="Close" disabled><span class="icon" data-icon="close"></span></button>
+            <button type="button" class="btn btn--primary drawer__primary" disabled><span class="spinner spinner--16" aria-hidden="true"></span>Posting…</button>
+          </header>
+          <div class="progress progress--indeterminate" role="progressbar" aria-label="Posting the review"><span class="progress__bar"></span></div>
+          <div class="drawer__body stack stack--loose">
+            <label class="field"><span class="field__label">Verdict</span><select class="select" disabled><option>Request changes</option></select></label>
+            <label class="field"><span class="field__label">Review summary</span><textarea class="textarea" rows="2" disabled>Two must-fix findings; see the inline comments.</textarea></label>
+            <section class="card stack stack--tight" aria-label="Comment on auth/token.ts">
+              <div class="row-gap"><span class="mono">auth/token.ts</span><span class="muted">line 31</span><span class="grow"></span><span class="muted">line comment</span></div>
+            </section>
+          </div>
+          <footer class="drawer__footer row-gap">
+            <span class="muted">3 line comments · 0 file comments · 0 in summary</span>
+            <span class="grow"></span>
+            <button type="button" class="btn" disabled>Cancel</button>
+            <button type="button" class="btn btn--primary" disabled><span class="spinner spinner--16" aria-hidden="true"></span>Posting…</button>
+          </footer>
+        </aside>
+        <aside class="drawer drawer--wide phone-only" role="complementary" aria-labelledby="report-post-failed-title">
+          <header class="drawer__header">
+            <h2 id="report-post-failed-title">Post a review on owner/repo PR 142</h2>
+            <button type="button" class="icon-btn drawer__close" aria-label="Close"><span class="icon" data-icon="close"></span></button>
+            <button type="button" class="btn btn--primary drawer__primary">Post review</button>
+          </header>
+          <div class="drawer__body stack stack--loose">
+            <label class="field"><span class="field__label">Verdict</span><select class="select"><option>Request changes</option></select></label>
+            <label class="field"><span class="field__label">Review summary</span><textarea class="textarea" rows="2">Two must-fix findings; see the inline comments.</textarea></label>
+            <section class="card stack stack--tight" aria-label="Comment on auth/token.ts">
+              <div class="row-gap"><span class="mono">auth/token.ts</span><span class="muted">line 31</span><span class="grow"></span><span class="muted">line comment</span><button type="button" class="btn">Edit</button></div>
+            </section>
+            <p class="alert alert--error"><span class="icon" data-icon="error"></span><span>GitHub didn't accept the review: a pending review by you already exists on this pull request. Finish or discard it on GitHub, then post again.</span></p>
+            <p class="alert alert--warning"><span class="icon" data-icon="warning"></span><span>You have an unsubmitted review on this pull request. Finish or discard it on GitHub first.</span><button type="button" class="btn btn--outlined">Open on GitHub</button></p>
+          </div>
+          <footer class="drawer__footer row-gap">
+            <span class="muted">3 line comments · 0 file comments · 0 in summary</span>
+            <span class="grow"></span>
+            <button type="button" class="btn">Cancel</button>
+            <button type="button" class="btn btn--primary">Post review</button>
+          </footer>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 8 -->
+  <section class="screen" id="report-fix">
+    <header class="screen__head">
+      <h2>Fix 2 findings (drawer)</h2>
+      <p class="screen__audit">Audit: A21k (FixDialog.tsx), A46, A103; every field of the dialog is here</p>
+      <ul class="screen__notes">
+        <li>Wide drawer (640 px desktop, full screen phone). Title <code>Fix 2 findings</code>.</li>
+        <li>Two targets as radio options: <code>Send to fix-login-review</code> (the agent that asked for the review; shows its status and, if unavailable, its reason) and <code>Start a fix agent</code> with the command it will run. Under a remote environment: "The fix agent runs on this machine".</li>
+        <li>Message box (mono) is pre-filled from the chosen target. An edited message stays when you switch targets. The main action follows the target: <code>Start fix agent</code> or <code>Send to fix-login-review</code>.</li>
+        <li>The dialog has no runner or model fields today (checked in FixDialog.tsx); the mockup shows none, and the report lists that as a gap.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Reviews</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="reviews"></nav>
+        <main class="main">
+          <header class="pane-header"><div class="pane-header__title"><h1>Fix login redirect loop</h1><span class="muted mono">owner/repo PR 142 · fix-login-review</span></div></header>
+          <div class="pane-body"></div>
+        </main>
+        <aside class="drawer drawer--wide" role="complementary" aria-labelledby="report-fix-title">
+          <header class="drawer__header">
+            <h2 id="report-fix-title">Fix 2 findings</h2>
+            <button type="button" class="icon-btn drawer__close" aria-label="Close"><span class="icon" data-icon="close"></span></button>
+            <button type="button" class="btn btn--primary drawer__primary">Send to fix-login-review</button>
+          </header>
+          <div class="drawer__body stack stack--loose">
+            <button type="button" class="card row-gap" role="radio" aria-checked="true"><span class="radio" aria-hidden="true"><span class="radio__dot"></span></span><span class="stack stack--tight">
+                <span class="row-gap"><span>Send to fix-login-review</span><span class="dot" data-status="idle"></span><span class="muted">Idle</span></span>
+                <span class="muted">The agent that requested this review. It reads your decisions with <code class="mono">ws review report --decided fix</code>.</span>
+              </span></button>
+            <button type="button" class="card row-gap" role="radio" aria-checked="false"><span class="radio" aria-hidden="true"><span class="radio__dot"></span></span><span class="stack stack--tight">
+                <span>Start a fix agent</span>
+                <span class="mono">ws agent new fix-login-fix --from 9f2c1e4</span>
+                <span class="muted">The pull request comes from a fork, so the agent starts at the reviewed commit and pushes <code class="mono">fix/login-redirect</code> to origin.</span>
+              </span></button>
+            <p class="muted">The fix agent runs on this machine</p>
+            <p class="alert alert--error"><span class="icon" data-icon="error"></span><span>The fix agent couldn't start: fix-login-fix already exists on this machine.</span></p>
+            <label class="field"><span class="field__label">Message</span><textarea class="textarea mono" rows="8">Fix the findings decided "fix" in the review of owner/repo PR 142 (c-01, c-04). Start from the reviewed commit 9f2c1e4 and keep each change small.</textarea></label>
+          </div>
+          <footer class="drawer__footer row-gap">
+            <span class="grow"></span>
+            <button type="button" class="btn">Cancel</button>
+            <button type="button" class="btn btn--primary">Send to fix-login-review</button>
+          </footer>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 9 -->
+  <section class="screen" id="report-empty">
+    <header class="screen__head">
+      <h2>Findings: empty (review clean, and no matches)</h2>
+      <p class="screen__audit">Audit: A65 (empty state shape), A87; the no-findings success line from ReportView.tsx:388 is kept</p>
+      <ul class="screen__notes">
+        <li>Two empty states, both on this frame: <code>No findings</code> (the review is clean; the profile tiles stay so you can see who looked) and <code>No findings match the filters</code> with <code>Clear filters</code>.</li>
+        <li>The clean-review text names the profiles: "No findings from 3 profiles."</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Reviews</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="reviews"></nav>
+        <aside class="list" aria-label="Reviews">
+          <div class="list__body" role="tree" aria-label="Reviews">
+            <div class="row" role="treeitem" aria-selected="true"><span class="dot" data-status="done"></span><span class="row__main"><span class="row__title">Bump deps</span><span class="row__meta">owner/repo · no findings</span></span><span class="row__trail">3d</span></div>
+          </div>
+        </aside>
+        <main class="main">
+          <header class="pane-header"><div class="pane-header__title"><h1>Bump deps</h1><span class="muted mono">owner/repo PR 131 · review-131</span></div></header>
+          <div class="tabs" role="tablist" aria-label="Review tabs">
+            <button type="button" class="tab" role="tab" aria-selected="true">Findings</button>
+            <button type="button" class="tab" role="tab" aria-selected="false">Description</button>
+          </div>
+          <div class="pane-body stack">
+            <p class="alert alert--warning"><span class="icon" data-icon="warning"></span><span>The review agent finished without submitting a review.</span><button type="button" class="btn btn--outlined">Open agent</button><button type="button" class="btn btn--outlined">Review again</button></p>
+            <div class="profiles row-gap" aria-label="Profiles">
+              <button type="button" class="chip" aria-pressed="false"><b>correctness</b><span class="tag tag--success">approve</span><span class="muted">no findings</span></button>
+              <button type="button" class="chip" aria-pressed="false"><b>security</b><span class="tag tag--success">approve</span><span class="muted">no findings</span></button>
+            </div>
+            <div class="empty">
+              <span class="icon" data-icon="success"></span>
+              <h2>No findings</h2>
+              <p>No findings from 2 profiles.</p>
+            </div>
+            <div class="row-gap" role="toolbar" aria-label="Filters">
+              <button type="button" class="chip" aria-pressed="true">All profiles</button>
+              <button type="button" class="chip" aria-pressed="true">Any category</button>
+              <button type="button" class="chip" aria-pressed="true">Hide decided</button>
+            </div>
+            <div class="empty">
+              <span class="icon" data-icon="filter"></span>
+              <h2>No findings match the filters</h2>
+              <p>Hide decided is on. 0 of 5 findings are shown.</p>
+              <button type="button" class="btn btn--outlined">Clear filters</button>
+            </div>
+          </div>
+          <footer class="pane-footer row-gap">
+            <span class="grow"></span>
+            <button type="button" class="btn">Open full report</button>
+            <button type="button" class="btn btn--outlined" disabled>Comment…</button>
+            <button type="button" class="btn btn--primary" disabled>Fix…</button>
+          </footer>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="reviews"></nav>
+      </div>
+    </div>
+  </section>
+
+</main>
+</body>
+</html>

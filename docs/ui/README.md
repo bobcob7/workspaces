@@ -47,7 +47,7 @@ This is PR 1 of three ([hand-off](../design/ui-ux/README.md)):
 
 1. **Guidelines** (this folder): documentation only.
 2. **Mockups**: HTML mockups that link [tokens.css](tokens.css) and show every screen in both themes at desktop and phone widths.
-3. **Implementation**: copies `tokens.css` to `desktop/src/styles/tokens.css` (a unit test keeps the two byte-identical), adds the primitives in `desktop/src/ui/`, and moves every screen onto them.
+3. **Implementation**: PR 3 copies `tokens.css` to `desktop/src/styles/tokens.css` and adds a Vitest test that keeps the two byte-identical and runs the contrast check. It also adds the primitives in `desktop/src/ui/` and moves every screen onto them. None of this exists yet, and the rules in this folder apply to the app only once PR 2 and PR 3 land.
 
 ## Changing these rules
 

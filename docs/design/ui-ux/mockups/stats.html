@@ -1,0 +1,614 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mockups · Stats</title>
+  <link rel="stylesheet" href="../../../ui/tokens.css">
+  <link rel="stylesheet" href="kit.css">
+  <script src="kit.js"></script>
+</head>
+<body>
+<!--
+  Stats (T10). Same markup for desktop and phone; kit.css picks the layout.
+  Phone: .app[data-pane="list"] shows the window list, data-pane="detail" shows the cards.
+  Cards: one <section class="card"> per source card, values copied from features/stats/*.tsx.
+  Values in the samples are invented but consistent across screens of this page
+  (Today: 412 requests, 1.2M tokens, $2.41; Last 30 days: 9.8k requests, $58.14).
+-->
+<main class="kit-screens">
+
+  <div class="kit-intro kit-doc">
+    <h1>Stats</h1>
+    <p>The Stats section: a window list (Today, Last 7 days, Last 30 days, All) and six cards: System, Usage,
+      Usage by model, Tokens by kind, Lines by language and Productivity by model and language. Every value is
+      printed as text; the bars and meters only repeat it. The bottom status bar (<a href="shell.html#shell-wide">shell</a>)
+      shows the same totals on every section. Rules: <a href="../../../ui/audit.md">audit</a> (§1.5–1.7, A42, A45, A68, A69, A71, A81),
+      <a href="../../../ui/feedback.md">feedback</a>, <a href="../../../ui/terminology.md">terminology</a>.</p>
+  </div>
+
+  <!-- ================================================================ 1 -->
+  <section class="screen" id="stats-overview">
+    <header class="screen__head">
+      <h2>Stats: Today</h2>
+      <p class="screen__audit">Audit: settings-stats.md › Stats, §1.5 (empty), §1.6 (loading); A68, A69, A71, A81, A107</p>
+      <ul class="screen__notes">
+        <li>Header: the window name as the title and "Updated 14:02 · 412 transcripts" under it (same words as StatsPane.tsx:27–29).</li>
+        <li>Usage: every fact of UsageCard in a definition list; "Estimated cost" is shown with the note "estimated at API rates" in the card footer and in the status bar's title.</li>
+        <li>Usage by model and Productivity are tables: on phone they stack, one labelled row per value (A71).</li>
+        <li>Languages shows the visible share of lines added as a percentage next to the bar (A81); the bar is decoration.</li>
+        <li>Tokens by kind: bar plus a list with every segment's count and share; Thinking is listed as part of output.</li>
+        <li>Window list: "Today" is current (<code>aria-current="page"</code>, A19). Phone: the bottom "More" slot is current, Stats lives in More (layout.md).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Stats</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="stats"></nav>
+        <aside class="list" aria-label="Stats windows">
+          <div class="list__body">
+            <div class="row" aria-current="page" aria-selected="true"><span class="row__main"><span class="row__title">Today</span></span></div>
+            <div class="row"><span class="row__main"><span class="row__title">Last 7 days</span></span></div>
+            <div class="row"><span class="row__main"><span class="row__title">Last 30 days</span></span></div>
+            <div class="row"><span class="row__main"><span class="row__title">All</span></span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="220" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back" aria-label="Back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><h1>Today</h1></div>
+            <div class="pane-header__sub">
+              <span class="muted">Updated 14:02 · 412 transcripts</span>
+            </div>
+          </header>
+          <div class="pane-body">
+            <div class="cards cards--2">
+
+              <section class="card" aria-labelledby="so-system">
+                <header class="card__header"><h2 id="so-system">System</h2></header>
+                <div class="card__body">
+                  <div class="stats-meter" role="meter" aria-label="CPU" aria-valuemin="0" aria-valuemax="100" aria-valuenow="23" aria-valuetext="23% · 8 cores · load 1.02 0.88 0.71">
+                    <div class="stats-meter__head"><span>CPU</span><span class="muted">23% · 8 cores · load 1.02 0.88 0.71</span></div>
+                    <div class="progress progress--thick"><span class="progress__bar" style="--kit-progress: 23%"></span></div>
+                  </div>
+                  <div class="stats-meter" role="meter" aria-label="Memory" aria-valuemin="0" aria-valuemax="100" aria-valuenow="38" aria-valuetext="12.3 GB of 32 GB">
+                    <div class="stats-meter__head"><span>Memory</span><span class="muted">12.3 GB of 32 GB</span></div>
+                    <div class="progress progress--thick"><span class="progress__bar" style="--kit-progress: 38%"></span></div>
+                  </div>
+                  <div class="stats-meter" role="meter" aria-label="Disk" aria-valuemin="0" aria-valuemax="100" aria-valuenow="45" aria-valuetext="212 GB of 466 GB">
+                    <div class="stats-meter__head"><span>Disk</span><span class="muted">212 GB of 466 GB</span></div>
+                    <div class="progress progress--thick"><span class="progress__bar" style="--kit-progress: 45%"></span></div>
+                  </div>
+                  <p class="muted mono" title="/home/ws">/home/ws</p>
+                </div>
+              </section>
+
+              <section class="card" aria-labelledby="so-usage">
+                <header class="card__header"><h2 id="so-usage">Usage</h2></header>
+                <div class="card__body">
+                  <dl class="dl">
+                    <dt>Requests</dt><dd class="num">412</dd>
+                    <dt>Sessions</dt><dd class="num">9</dd>
+                    <dt>Agent time</dt><dd>2 h 5 min</dd>
+                    <dt>Tokens</dt><dd class="num">1.2M</dd>
+                    <dt>Cache hit</dt><dd class="num">89%</dd>
+                    <dt>Estimated cost</dt><dd class="num">$2.41 <span class="muted">estimated at API rates</span></dd>
+                  </dl>
+                </div>
+              </section>
+
+              <section class="card" aria-labelledby="so-models" style="grid-column: 1 / -1">
+                <header class="card__header"><h2 id="so-models">Usage by model</h2></header>
+                <div class="card__body">
+                  <table class="table" data-stack>
+                    <thead>
+                      <tr><th scope="col">Model</th><th scope="col">Requests</th><th scope="col">Sessions</th><th scope="col">Agent time</th><th scope="col">Tokens</th><th scope="col">Cache hit</th><th scope="col">Est. cost</th></tr>
+                    </thead>
+                    <tbody>
+                      <tr><th scope="row">Opus 5.5</th><td data-label="Requests">284</td><td data-label="Sessions">5</td><td data-label="Agent time">1 h 40 min</td><td data-label="Tokens">800k</td><td data-label="Cache hit">94%</td><td data-label="Est. cost">$1.92</td></tr>
+                      <tr><th scope="row">Sonnet 5.5</th><td data-label="Requests">116</td><td data-label="Sessions">3</td><td data-label="Agent time">22 min</td><td data-label="Tokens">360k</td><td data-label="Cache hit">91%</td><td data-label="Est. cost">$0.49</td></tr>
+                      <tr><th scope="row">Llama 3.3 (local)</th><td data-label="Requests">12</td><td data-label="Sessions">1</td><td data-label="Agent time">3 min</td><td data-label="Tokens">40k</td><td data-label="Cache hit">70%</td><td data-label="Est. cost">$0.00*</td></tr>
+                    </tbody>
+                  </table>
+                  <p class="muted">* No price known for this model; its cost is not counted.</p>
+                </div>
+              </section>
+
+              <section class="card" aria-labelledby="so-tokens">
+                <header class="card__header"><h2 id="so-tokens">Tokens by kind</h2></header>
+                <div class="card__body">
+                  <div class="stats-bar" aria-hidden="true">
+                    <span class="stats-bar__input" style="flex-basis: 5%"></span>
+                    <span class="stats-bar__output" style="flex-basis: 5%"></span>
+                    <span class="stats-bar__cache-write" style="flex-basis: 6%"></span>
+                    <span class="stats-bar__cache-read" style="flex-basis: 84%"></span>
+                  </div>
+                  <ul>
+                    <li><span class="stats-key stats-bar__input" aria-hidden="true"></span>Input 58k (5%)</li>
+                    <li><span class="stats-key stats-bar__output" aria-hidden="true"></span>Output 62k (5%)</li>
+                    <li><span class="stats-key stats-bar__cache-write" aria-hidden="true"></span>Cache write 74k (6%)</li>
+                    <li><span class="stats-key stats-bar__cache-read" aria-hidden="true"></span>Cache read 1M (84%)</li>
+                    <li>Thinking 18k (part of output)</li>
+                  </ul>
+                </div>
+              </section>
+
+              <section class="card" aria-labelledby="so-languages" style="grid-column: 1 / -1">
+                <header class="card__header"><h2 id="so-languages">Lines by language</h2></header>
+                <div class="card__body">
+                  <table class="table" data-stack>
+                    <thead>
+                      <tr><th scope="col">Language</th><th scope="col">Lines added</th><th scope="col">Lines removed</th><th scope="col">Edits</th><th scope="col">Share of added</th></tr>
+                    </thead>
+                    <tbody>
+                      <tr><th scope="row">TypeScript</th><td data-label="Lines added">1.8k</td><td data-label="Lines removed">512</td><td data-label="Edits">48</td><td data-label="Share of added"><span class="muted">72%</span><div class="progress"><span class="progress__bar" style="--kit-progress: 72%"></span></div></td></tr>
+                      <tr><th scope="row">Go</th><td data-label="Lines added">610</td><td data-label="Lines removed">188</td><td data-label="Edits">17</td><td data-label="Share of added"><span class="muted">24%</span><div class="progress"><span class="progress__bar" style="--kit-progress: 24%"></span></div></td></tr>
+                      <tr><th scope="row">Markdown</th><td data-label="Lines added">95</td><td data-label="Lines removed">21</td><td data-label="Edits">6</td><td data-label="Share of added"><span class="muted">4%</span><div class="progress"><span class="progress__bar" style="--kit-progress: 4%"></span></div></td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section class="card" aria-labelledby="so-productivity" style="grid-column: 1 / -1">
+                <header class="card__header"><h2 id="so-productivity">Productivity by model and language</h2></header>
+                <div class="card__body">
+                  <ul>
+                    <li>TypeScript: Opus 5.5 wrote 78% of lines at 19.9 lines/min ($0.0013/line); Sonnet 5.5 takes 6 min per 100 lines.</li>
+                    <li>Go: Sonnet 5.5 wrote 100% of lines at 21.8 lines/min ($0.0010/line).</li>
+                  </ul>
+                  <table class="table" data-stack>
+                    <thead>
+                      <tr><th scope="col">Model</th><th scope="col">Share</th><th scope="col">Lines</th><th scope="col">Agent time</th><th scope="col">Lines/min</th><th scope="col">Min/100 lines</th><th scope="col">Tokens/line</th><th scope="col">Cost/line</th></tr>
+                    </thead>
+                    <tbody>
+                      <tr><th scope="rowgroup" colspan="8">TypeScript</th></tr>
+                      <tr><th scope="row">Opus 5.5</th><td data-label="Share">78%</td><td data-label="Lines">1.4k</td><td data-label="Agent time">1 h 12 min</td><td data-label="Lines/min">19.9</td><td data-label="Min/100 lines">5</td><td data-label="Tokens/line">490</td><td data-label="Cost/line">$0.0013</td></tr>
+                      <tr><th scope="row">Sonnet 5.5</th><td data-label="Share">22%</td><td data-label="Lines">410</td><td data-label="Agent time">26 min</td><td data-label="Lines/min">15.8</td><td data-label="Min/100 lines">6</td><td data-label="Tokens/line">732</td><td data-label="Cost/line">$0.0011</td></tr>
+                      <tr><th scope="rowgroup" colspan="8">Go</th></tr>
+                      <tr><th scope="row">Sonnet 5.5</th><td data-label="Share">100%</td><td data-label="Lines">610</td><td data-label="Agent time">28 min</td><td data-label="Lines/min">21.8</td><td data-label="Min/100 lines">5</td><td data-label="Tokens/line">540</td><td data-label="Cost/line">$0.0010</td></tr>
+                      <tr><th scope="rowgroup" colspan="8">Markdown</th></tr>
+                      <tr><th scope="row">Opus 5.5</th><td data-label="Share">100%</td><td data-label="Lines">95</td><td data-label="Agent time">3 min</td><td data-label="Lines/min">31.7</td><td data-label="Min/100 lines">3</td><td data-label="Tokens/line">210</td><td data-label="Cost/line">$0.0009</td></tr>
+                    </tbody>
+                  </table>
+                  <p class="muted">Lines are lines added by agents' edits; agent time is active session time split by lines changed. Costs are estimates at API rates.</p>
+                </div>
+              </section>
+
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="more"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 2 -->
+  <section class="screen" id="stats-window">
+    <header class="screen__head">
+      <h2>Stats: Last 30 days</h2>
+      <p class="screen__audit">Audit: settings-stats.md › Stats (window select: instant); A19, A68, A71, A81</p>
+      <ul class="screen__notes">
+        <li>The window list is the phone's first screen (<code>data-pane="list"</code>): "Last 30 days" is highlighted with <code>aria-current</code>, and a tap opens the cards.</li>
+        <li>Desktop shows the same cards with the longer window. The header keeps "Updated" and the transcript count.</li>
+        <li>Window names are the source's (Today, Last 7 days, Last 30 days, All); the list shows no separate heading.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Stats</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="stats"></nav>
+        <aside class="list" aria-label="Stats windows">
+          <div class="list__body">
+            <div class="row"><span class="row__main"><span class="row__title">Today</span></span></div>
+            <div class="row"><span class="row__main"><span class="row__title">Last 7 days</span></span></div>
+            <div class="row" aria-current="page" aria-selected="true"><span class="row__main"><span class="row__title">Last 30 days</span></span></div>
+            <div class="row"><span class="row__main"><span class="row__title">All</span></span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="220" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back" aria-label="Back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><h1>Last 30 days</h1></div>
+            <div class="pane-header__sub"><span class="muted">Updated 14:02 · 3,876 transcripts</span></div>
+          </header>
+          <div class="pane-body">
+            <div class="cards cards--2">
+
+              <section class="card" aria-labelledby="sw-system">
+                <header class="card__header"><h2 id="sw-system">System</h2></header>
+                <div class="card__body">
+                  <div class="stats-meter" role="meter" aria-label="CPU" aria-valuemin="0" aria-valuemax="100" aria-valuenow="41" aria-valuetext="41% · 8 cores · load 1.40 1.12 0.95">
+                    <div class="stats-meter__head"><span>CPU</span><span class="muted">41% · 8 cores · load 1.40 1.12 0.95</span></div>
+                    <div class="progress progress--thick"><span class="progress__bar" style="--kit-progress: 41%"></span></div>
+                  </div>
+                  <div class="stats-meter" role="meter" aria-label="Memory" aria-valuemin="0" aria-valuemax="100" aria-valuenow="38" aria-valuetext="12.3 GB of 32 GB">
+                    <div class="stats-meter__head"><span>Memory</span><span class="muted">12.3 GB of 32 GB</span></div>
+                    <div class="progress progress--thick"><span class="progress__bar" style="--kit-progress: 38%"></span></div>
+                  </div>
+                  <div class="stats-meter" role="meter" aria-label="Disk" aria-valuemin="0" aria-valuemax="100" aria-valuenow="45" aria-valuetext="212 GB of 466 GB">
+                    <div class="stats-meter__head"><span>Disk</span><span class="muted">212 GB of 466 GB</span></div>
+                    <div class="progress progress--thick"><span class="progress__bar" style="--kit-progress: 45%"></span></div>
+                  </div>
+                  <p class="muted mono" title="/home/ws">/home/ws</p>
+                </div>
+              </section>
+
+              <section class="card" aria-labelledby="sw-usage">
+                <header class="card__header"><h2 id="sw-usage">Usage</h2></header>
+                <div class="card__body">
+                  <dl class="dl">
+                    <dt>Requests</dt><dd class="num">9.8k</dd>
+                    <dt>Sessions</dt><dd class="num">212</dd>
+                    <dt>Agent time</dt><dd>74 h 20 min</dd>
+                    <dt>Tokens</dt><dd class="num">31M</dd>
+                    <dt>Cache hit</dt><dd class="num">90%</dd>
+                    <dt>Estimated cost</dt><dd class="num">$58.14 <span class="muted">estimated at API rates</span></dd>
+                  </dl>
+                </div>
+              </section>
+
+              <section class="card" aria-labelledby="sw-models" style="grid-column: 1 / -1">
+                <header class="card__header"><h2 id="sw-models">Usage by model</h2></header>
+                <div class="card__body">
+                  <table class="table" data-stack>
+                    <thead>
+                      <tr><th scope="col">Model</th><th scope="col">Requests</th><th scope="col">Sessions</th><th scope="col">Agent time</th><th scope="col">Tokens</th><th scope="col">Cache hit</th><th scope="col">Est. cost</th></tr>
+                    </thead>
+                    <tbody>
+                      <tr><th scope="row">Opus 5.5</th><td data-label="Requests">6.1k</td><td data-label="Sessions">131</td><td data-label="Agent time">46 h 10 min</td><td data-label="Tokens">19M</td><td data-label="Cache hit">93%</td><td data-label="Est. cost">$41.02</td></tr>
+                      <tr><th scope="row">Sonnet 5.5</th><td data-label="Requests">3.5k</td><td data-label="Sessions">70</td><td data-label="Agent time">25 h 40 min</td><td data-label="Tokens">11M</td><td data-label="Cache hit">88%</td><td data-label="Est. cost">$17.12</td></tr>
+                      <tr><th scope="row">Llama 3.3 (local)</th><td data-label="Requests">212</td><td data-label="Sessions">11</td><td data-label="Agent time">2 h 30 min</td><td data-label="Tokens">1M</td><td data-label="Cache hit">71%</td><td data-label="Est. cost">$0.00*</td></tr>
+                    </tbody>
+                  </table>
+                  <p class="muted">* No price known for this model; its cost is not counted.</p>
+                </div>
+              </section>
+
+              <section class="card" aria-labelledby="sw-tokens">
+                <header class="card__header"><h2 id="sw-tokens">Tokens by kind</h2></header>
+                <div class="card__body">
+                  <div class="stats-bar" aria-hidden="true">
+                    <span class="stats-bar__input" style="flex-basis: 9%"></span>
+                    <span class="stats-bar__output" style="flex-basis: 6%"></span>
+                    <span class="stats-bar__cache-write" style="flex-basis: 7%"></span>
+                    <span class="stats-bar__cache-read" style="flex-basis: 78%"></span>
+                  </div>
+                  <ul>
+                    <li><span class="stats-key stats-bar__input" aria-hidden="true"></span>Input 2.8M (9%)</li>
+                    <li><span class="stats-key stats-bar__output" aria-hidden="true"></span>Output 1.9M (6%)</li>
+                    <li><span class="stats-key stats-bar__cache-write" aria-hidden="true"></span>Cache write 2.2M (7%)</li>
+                    <li><span class="stats-key stats-bar__cache-read" aria-hidden="true"></span>Cache read 24M (78%)</li>
+                    <li>Thinking 620k (part of output)</li>
+                  </ul>
+                </div>
+              </section>
+
+              <section class="card" aria-labelledby="sw-languages" style="grid-column: 1 / -1">
+                <header class="card__header"><h2 id="sw-languages">Lines by language</h2></header>
+                <div class="card__body">
+                  <table class="table" data-stack>
+                    <thead>
+                      <tr><th scope="col">Language</th><th scope="col">Lines added</th><th scope="col">Lines removed</th><th scope="col">Edits</th><th scope="col">Share of added</th></tr>
+                    </thead>
+                    <tbody>
+                      <tr><th scope="row">TypeScript</th><td data-label="Lines added">41k</td><td data-label="Lines removed">11k</td><td data-label="Edits">1.1k</td><td data-label="Share of added"><span class="muted">63%</span><div class="progress"><span class="progress__bar" style="--kit-progress: 63%"></span></div></td></tr>
+                      <tr><th scope="row">Go</th><td data-label="Lines added">19k</td><td data-label="Lines removed">6.2k</td><td data-label="Edits">540</td><td data-label="Share of added"><span class="muted">29%</span><div class="progress"><span class="progress__bar" style="--kit-progress: 29%"></span></div></td></tr>
+                      <tr><th scope="row">Markdown</th><td data-label="Lines added">4.6k</td><td data-label="Lines removed">1.1k</td><td data-label="Edits">190</td><td data-label="Share of added"><span class="muted">7%</span><div class="progress"><span class="progress__bar" style="--kit-progress: 7%"></span></div></td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section class="card" aria-labelledby="sw-productivity" style="grid-column: 1 / -1">
+                <header class="card__header"><h2 id="sw-productivity">Productivity by model and language</h2></header>
+                <div class="card__body">
+                  <ul>
+                    <li>TypeScript: Opus 5.5 wrote 71% of lines at 20.4 lines/min ($0.0012/line); Sonnet 5.5 takes 6 min per 100 lines.</li>
+                    <li>Go: Sonnet 5.5 wrote 84% of lines at 22.0 lines/min ($0.0010/line); Opus 5.5 takes 5 min per 100 lines.</li>
+                  </ul>
+                  <table class="table" data-stack>
+                    <thead>
+                      <tr><th scope="col">Model</th><th scope="col">Share</th><th scope="col">Lines</th><th scope="col">Agent time</th><th scope="col">Lines/min</th><th scope="col">Min/100 lines</th><th scope="col">Tokens/line</th><th scope="col">Cost/line</th></tr>
+                    </thead>
+                    <tbody>
+                      <tr><th scope="rowgroup" colspan="8">TypeScript</th></tr>
+                      <tr><th scope="row">Opus 5.5</th><td data-label="Share">71%</td><td data-label="Lines">29k</td><td data-label="Agent time">24 h 20 min</td><td data-label="Lines/min">20.4</td><td data-label="Min/100 lines">5</td><td data-label="Tokens/line">480</td><td data-label="Cost/line">$0.0012</td></tr>
+                      <tr><th scope="row">Sonnet 5.5</th><td data-label="Share">29%</td><td data-label="Lines">12k</td><td data-label="Agent time">12 h 10 min</td><td data-label="Lines/min">16.4</td><td data-label="Min/100 lines">6</td><td data-label="Tokens/line">700</td><td data-label="Cost/line">$0.0011</td></tr>
+                      <tr><th scope="rowgroup" colspan="8">Go</th></tr>
+                      <tr><th scope="row">Sonnet 5.5</th><td data-label="Share">84%</td><td data-label="Lines">16k</td><td data-label="Agent time">12 h 5 min</td><td data-label="Lines/min">22.0</td><td data-label="Min/100 lines">5</td><td data-label="Tokens/line">530</td><td data-label="Cost/line">$0.0010</td></tr>
+                      <tr><th scope="row">Opus 5.5</th><td data-label="Share">16%</td><td data-label="Lines">3k</td><td data-label="Agent time">2 h 40 min</td><td data-label="Lines/min">18.8</td><td data-label="Min/100 lines">5</td><td data-label="Tokens/line">470</td><td data-label="Cost/line">$0.0013</td></tr>
+                    </tbody>
+                  </table>
+                  <p class="muted">Lines are lines added by agents' edits; agent time is active session time split by lines changed. Costs are estimates at API rates.</p>
+                </div>
+              </section>
+
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="more"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 3 -->
+  <section class="screen" id="stats-loading">
+    <header class="screen__head">
+      <h2>Stats: first load</h2>
+      <p class="screen__audit">Audit: §1.6 Loading (StatsPane.tsx:32 "Loading…" replaced); A45</p>
+      <ul class="screen__notes">
+        <li>First load shows Skeleton blocks in each card where the values will go, not a "Loading…" line (A45, feedback.md). Nothing spins.</li>
+        <li>The window list is already usable; the header shows the window name and no "Updated" line until data arrives.</li>
+        <li>Desktop shows the skeleton in the main pane; phone shows it in the detail pane after a tap.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Stats</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="stats"></nav>
+        <aside class="list" aria-label="Stats windows">
+          <div class="list__body">
+            <div class="row" aria-current="page" aria-selected="true"><span class="row__main"><span class="row__title">Today</span></span></div>
+            <div class="row"><span class="row__main"><span class="row__title">Last 7 days</span></span></div>
+            <div class="row"><span class="row__main"><span class="row__title">Last 30 days</span></span></div>
+            <div class="row"><span class="row__main"><span class="row__title">All</span></span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="220" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back" aria-label="Back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><h1>Today</h1></div>
+          </header>
+          <div class="pane-body">
+            <div class="cards cards--2" aria-busy="true" aria-label="Loading stats">
+              <section class="card" aria-label="System, loading">
+                <header class="card__header"><h2>System</h2></header>
+                <div class="card__body skeleton">
+                  <div class="skeleton__row"><span class="skeleton__block" style="width: 100%"></span></div>
+                  <div class="skeleton__row"><span class="skeleton__block" style="width: 80%"></span></div>
+                  <div class="skeleton__row"><span class="skeleton__block" style="width: 60%"></span></div>
+                </div>
+              </section>
+              <section class="card" aria-label="Usage, loading">
+                <header class="card__header"><h2>Usage</h2></header>
+                <div class="card__body skeleton">
+                  <div class="skeleton__row"><span class="skeleton__block" style="width: 90%"></span></div>
+                  <div class="skeleton__row"><span class="skeleton__block" style="width: 70%"></span></div>
+                  <div class="skeleton__row"><span class="skeleton__block" style="width: 50%"></span></div>
+                </div>
+              </section>
+              <section class="card" aria-label="Usage by model, loading" style="grid-column: 1 / -1">
+                <header class="card__header"><h2>Usage by model</h2></header>
+                <div class="card__body skeleton">
+                  <div class="skeleton__row"><span class="skeleton__block skeleton__block--dot"></span><span class="skeleton__block" style="width: 100%"></span></div>
+                  <div class="skeleton__row"><span class="skeleton__block skeleton__block--dot"></span><span class="skeleton__block" style="width: 90%"></span></div>
+                  <div class="skeleton__row"><span class="skeleton__block skeleton__block--dot"></span><span class="skeleton__block" style="width: 75%"></span></div>
+                </div>
+              </section>
+              <section class="card" aria-label="Tokens by kind, loading">
+                <header class="card__header"><h2>Tokens by kind</h2></header>
+                <div class="card__body skeleton">
+                  <div class="skeleton__row"><span class="skeleton__block" style="width: 100%"></span></div>
+                  <div class="skeleton__row"><span class="skeleton__block" style="width: 60%"></span></div>
+                </div>
+              </section>
+              <section class="card" aria-label="Lines by language, loading">
+                <header class="card__header"><h2>Lines by language</h2></header>
+                <div class="card__body skeleton">
+                  <div class="skeleton__row"><span class="skeleton__block" style="width: 100%"></span></div>
+                  <div class="skeleton__row"><span class="skeleton__block" style="width: 85%"></span></div>
+                  <div class="skeleton__row"><span class="skeleton__block" style="width: 65%"></span></div>
+                </div>
+              </section>
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="more"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 4 -->
+  <section class="screen" id="stats-error">
+    <header class="screen__head">
+      <h2>Stats: couldn't load</h2>
+      <p class="screen__audit">Audit: §1.7 Error states; A42 (poll errors hidden once data exists), A45</p>
+      <ul class="screen__notes">
+        <li>Desktop shows the no-data case: ErrorState "Couldn't load stats" with Retry and the raw message under Details. Source showed a bare Alert (StatsPane.tsx:31).</li>
+        <li>Phone shows the with-data case: when a poll fails after data exists, the cards stay and a warning Banner says "Couldn't refresh since 14:02. Retrying." with <code>Retry now</code>. The source hid this (A42). The two states share the screen by breakpoint, one each.</li>
+        <li>The Banner is the only place a poll failure shows; the header keeps "Updated 14:02" and the transcript count.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Stats</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="stats"></nav>
+        <aside class="list" aria-label="Stats windows">
+          <div class="list__body">
+            <div class="row" aria-current="page" aria-selected="true"><span class="row__main"><span class="row__title">Today</span></span></div>
+            <div class="row"><span class="row__main"><span class="row__title">Last 7 days</span></span></div>
+            <div class="row"><span class="row__main"><span class="row__title">Last 30 days</span></span></div>
+            <div class="row"><span class="row__main"><span class="row__title">All</span></span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="220" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back" aria-label="Back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><h1>Today</h1></div>
+          </header>
+          <div class="pane-body">
+            <div class="error-state desk-only">
+              <span class="icon" data-icon="error"></span>
+              <h2>Couldn't load stats</h2>
+              <p>Stats for Today aren't available right now. Usage and cost come from the transcripts on this machine.</p>
+              <div class="row-gap"><button type="button" class="btn btn--primary">Retry</button></div>
+              <section class="disclosure">
+                <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-right"></span>Details</button>
+                <div class="disclosure__body"><pre class="pre">stats: no answer in 5 s</pre></div>
+              </section>
+            </div>
+            <div class="phone-only">
+              <div class="banners">
+                <div class="banner banner--warning" role="status">
+                  <span class="icon" data-icon="warning"></span>
+                  <span class="banner__text">Couldn't refresh since 14:02. Retrying.</span>
+                  <button type="button" class="btn btn--neutral">Retry now</button>
+                </div>
+              </div>
+              <div class="cards">
+                <section class="card" aria-labelledby="se-system">
+                  <header class="card__header"><h2 id="se-system">System</h2></header>
+                  <div class="card__body">
+                    <div class="stats-meter" role="meter" aria-label="CPU" aria-valuemin="0" aria-valuemax="100" aria-valuenow="23" aria-valuetext="23% · 8 cores · load 1.02 0.88 0.71">
+                      <div class="stats-meter__head"><span>CPU</span><span class="muted">23% · 8 cores · load 1.02 0.88 0.71</span></div>
+                      <div class="progress progress--thick"><span class="progress__bar" style="--kit-progress: 23%"></span></div>
+                    </div>
+                    <div class="stats-meter" role="meter" aria-label="Memory" aria-valuemin="0" aria-valuemax="100" aria-valuenow="38" aria-valuetext="12.3 GB of 32 GB">
+                      <div class="stats-meter__head"><span>Memory</span><span class="muted">12.3 GB of 32 GB</span></div>
+                      <div class="progress progress--thick"><span class="progress__bar" style="--kit-progress: 38%"></span></div>
+                    </div>
+                  </div>
+                </section>
+                <section class="card" aria-labelledby="se-usage">
+                  <header class="card__header"><h2 id="se-usage">Usage</h2></header>
+                  <div class="card__body">
+                    <dl class="dl">
+                      <dt>Requests</dt><dd class="num">412</dd>
+                      <dt>Estimated cost</dt><dd class="num">$2.41 <span class="muted">estimated at API rates</span></dd>
+                    </dl>
+                  </div>
+                </section>
+              </div>
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="more"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 5 -->
+  <section class="screen" id="stats-empty">
+    <header class="screen__head">
+      <h2>Stats: no usage in this window</h2>
+      <p class="screen__audit">Audit: §1.5 Empty states (ModelsCard.tsx:17, LanguagesCard.tsx:17, ProductivityCard.tsx:20); A81</p>
+      <ul class="screen__notes">
+        <li>Pane EmptyState "No usage yet" is new copy; the source had only the per-card lines "No requests in this window." and "No edits in this window.", which stay inside their cards.</li>
+        <li>Cards still show with zero values so the layout doesn't jump when data arrives. Cost reads "$0.00" and cache hit "—" (no requests).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Stats</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="stats"></nav>
+        <aside class="list" aria-label="Stats windows">
+          <div class="list__body">
+            <div class="row" aria-current="page" aria-selected="true"><span class="row__main"><span class="row__title">Today</span></span></div>
+            <div class="row"><span class="row__main"><span class="row__title">Last 7 days</span></span></div>
+            <div class="row"><span class="row__main"><span class="row__title">Last 30 days</span></span></div>
+            <div class="row"><span class="row__main"><span class="row__title">All</span></span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="220" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back" aria-label="Back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><h1>Today</h1></div>
+            <div class="pane-header__sub"><span class="muted">Updated 14:02 · 0 transcripts</span></div>
+          </header>
+          <div class="pane-body">
+            <div class="empty">
+              <span class="icon" data-icon="stats"></span>
+              <h2>No usage yet</h2>
+              <p>No agent has run in this window. Usage shows here after the first session.</p>
+            </div>
+            <div class="cards cards--2">
+              <section class="card" aria-labelledby="sm-usage">
+                <header class="card__header"><h2 id="sm-usage">Usage</h2></header>
+                <div class="card__body">
+                  <dl class="dl">
+                    <dt>Requests</dt><dd class="num">0</dd>
+                    <dt>Sessions</dt><dd class="num">0</dd>
+                    <dt>Agent time</dt><dd>&lt;1 min</dd>
+                    <dt>Tokens</dt><dd class="num">0</dd>
+                    <dt>Cache hit</dt><dd class="num">—</dd>
+                    <dt>Estimated cost</dt><dd class="num">$0.00 <span class="muted">estimated at API rates</span></dd>
+                  </dl>
+                </div>
+              </section>
+              <section class="card" aria-labelledby="sm-models" style="grid-column: 1 / -1">
+                <header class="card__header"><h2 id="sm-models">Usage by model</h2></header>
+                <div class="card__body">
+                  <p class="muted">No requests in this window.</p>
+                </div>
+              </section>
+              <section class="card" aria-labelledby="sm-tokens">
+                <header class="card__header"><h2 id="sm-tokens">Tokens by kind</h2></header>
+                <div class="card__body">
+                  <div class="stats-bar" aria-hidden="true"><span style="flex-basis: 0%"></span></div>
+                  <ul>
+                    <li><span class="stats-key stats-bar__input" aria-hidden="true"></span>Input 0 (0%)</li>
+                    <li><span class="stats-key stats-bar__output" aria-hidden="true"></span>Output 0 (0%)</li>
+                    <li><span class="stats-key stats-bar__cache-write" aria-hidden="true"></span>Cache write 0 (0%)</li>
+                    <li><span class="stats-key stats-bar__cache-read" aria-hidden="true"></span>Cache read 0 (0%)</li>
+                    <li>Thinking 0 (part of output)</li>
+                  </ul>
+                </div>
+              </section>
+              <section class="card" aria-labelledby="sm-languages" style="grid-column: 1 / -1">
+                <header class="card__header"><h2 id="sm-languages">Lines by language</h2></header>
+                <div class="card__body">
+                  <p class="muted">No edits in this window.</p>
+                </div>
+              </section>
+              <section class="card" aria-labelledby="sm-productivity" style="grid-column: 1 / -1">
+                <header class="card__header"><h2 id="sm-productivity">Productivity by model and language</h2></header>
+                <div class="card__body">
+                  <p class="muted">No edits in this window.</p>
+                </div>
+              </section>
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="more"></nav>
+      </div>
+    </div>
+  </section>
+
+</main>
+</body>
+</html>

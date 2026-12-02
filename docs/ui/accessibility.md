@@ -99,7 +99,7 @@ How:
 | Check | Tool |
 |---|---|
 | Roles, names, states | Vitest + Testing Library `getByRole(…, { name })` in every component test |
-| Contrast of tokens | `node docs/ui/contrast.mjs` in CI (PR 3 adds it to `make desktop-test`) |
+| Contrast of tokens | `node docs/ui/contrast.mjs` by hand today; PR 3 runs it from a Vitest test (`npm test` in `desktop/`). CI runs no desktop tests |
 | Keyboard path | Manual, per [checklist](checklist.md) |
 | Screen reader smoke test | VoiceOver (macOS, iOS) or NVDA (Windows) on the changed screen |
 

@@ -1,0 +1,844 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mockups · Loops</title>
+  <link rel="stylesheet" href="../../../ui/tokens.css">
+  <link rel="stylesheet" href="kit.css">
+  <script src="kit.js"></script>
+</head>
+<body>
+<!--
+  Loops page. Screen ids: loops-list, loops-detail, loops-form, loops-form-errors,
+  loops-allow-script, loops-history, loops-memory, loops-confirms, loops-empty, loops-states.
+  Sample data is the same on every screen: loops nightly-deps (Nightly deps bump, This machine),
+  pr-triage (PR triage, paused), flaky-sweep (Flaky test sweep, mini, ws runner),
+  docs-lint (Docs lint, studio, offline).
+-->
+<main class="kit-screens">
+
+  <div class="kit-intro kit-doc">
+    <h1>Loops</h1>
+    <p>Agent loops grouped by environment: list, detail with every card, the new and edit form, run history with its
+      run drawer, memory, the confirms, empty and error states. Rules: <a href="../../../ui/disclosure.md">disclosure</a>,
+      <a href="../../../ui/feedback.md">feedback</a>, <a href="../../../ui/terminology.md">terminology</a>,
+      <a href="../../../ui/layout.md">layout</a>.</p>
+  </div>
+
+  <!-- ================================================================ 1 -->
+  <section class="screen" id="loops-list">
+    <header class="screen__head">
+      <h2>Loops: list grouped by environment</h2>
+      <p class="screen__audit">Audit: A41 (per-environment errors as a status line), A70 (status dots, not glyphs), A45 (loading, see loops-states)</p>
+      <ul class="screen__notes">
+        <li>Environment filter chips: All, This machine (was <code>local</code>), each enrolled environment with its dot. Groups appear per environment; an offline environment keeps its group with the reason and the "don't run while offline" note.</li>
+        <li>Rows: status dot (Active online, paused idle, offline environment), name, <code>every</code> and <code>next in</code>, a <code>Paused</code> tag and a <code>Needs attention</code> tag when the last run needs attention.</li>
+        <li>Phone: list screen with the top bar's primary <code>New loop…</code> (was <code>New loop</code>, a form opens).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Loops</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">New loop…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="loops" data-agents="0"></nav>
+        <aside class="list" aria-label="Loops">
+          <div class="list__header">
+            <div class="row-gap" role="group" aria-label="Environment">
+              <button type="button" class="chip" aria-pressed="true"><span class="icon" data-icon="check"></span>All</button>
+              <button type="button" class="chip" aria-pressed="false"><span class="dot" data-status="online"></span>This machine</button>
+              <button type="button" class="chip" aria-pressed="false"><span class="dot" data-status="online"></span>mini</button>
+              <button type="button" class="chip" aria-pressed="false"><span class="dot" data-status="offline"></span>studio · offline</button>
+            </div>
+          </div>
+          <div class="list__body">
+            <div class="list__group"><span class="group-label"><span class="dot" data-status="online"></span>This machine</span><span class="count count--neutral">2</span></div>
+            <div class="row" aria-current="true">
+              <span class="dot" data-status="online"></span>
+              <span class="row__main"><span class="row__title">Nightly deps bump</span><span class="row__meta">every 1d · next in 14h</span></span>
+              <span class="row__trail"></span>
+            </div>
+            <div class="row">
+              <span class="dot" data-status="idle"></span>
+              <span class="row__main"><span class="row__title">PR triage</span><span class="row__meta">every 2h · <span class="muted">Paused</span></span></span>
+              <span class="row__trail"><span class="tag tag--warning">Needs attention</span></span>
+            </div>
+            <div class="list__group"><span class="group-label"><span class="dot" data-status="online"></span>mini</span><span class="tag tag--warning">stale</span><span class="count count--neutral">1</span></div>
+            <div class="row">
+              <span class="dot" data-status="online"></span>
+              <span class="row__main"><span class="row__title">Flaky test sweep</span><span class="row__meta">every 12h · next in 3h</span></span>
+              <span class="row__trail"></span>
+            </div>
+            <div class="list__group" role="group" aria-label="studio loops" data-offline="true"><span class="group-label"><span class="dot" data-status="offline"></span>studio · offline</span><span class="count count--neutral">1</span></div>
+            <p class="meta" style="padding: 0 var(--space-3)">studio hasn't been seen since 13:40, so its loops can't run from here.</p>
+            <p class="meta" style="padding: 0 var(--space-3)">Loops on studio don't run while it is offline; missed runs are skipped, not made up.</p>
+            <div class="row">
+              <span class="dot" data-status="offline"></span>
+              <span class="row__main"><span class="row__title">Docs lint</span><span class="row__meta">every 6h</span></span>
+              <span class="row__trail"></span>
+            </div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <div class="empty">
+            <span class="icon" data-icon="loops"></span>
+            <p>Select a loop, or add one.</p>
+            <div class="row-gap"><button type="button" class="btn btn--outlined">New loop…</button></div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="loops"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 2 -->
+  <section class="screen" id="loops-detail">
+    <header class="screen__head">
+      <h2>Loops: detail with every card</h2>
+      <p class="screen__audit">Audit: A25 (Delete moves into the More actions menu, with a confirm), A39 (Pause shows a toast), A88 (stacked tables on phone)</p>
+      <ul class="screen__notes">
+        <li>Header: <code>Run now</code> primary, <code>Pause</code> (or <code>Resume</code>), <code>Edit</code>, and More actions with <code>Delete…</code> as the destructive last item.</li>
+        <li>Cards: Schedule (Every, Next run, Last run, Keep), Prompt, Repos, Agent (Runner, Model, Permission mode, Runs; Endpoint for the ws runner only, see loops-form), Gate script (Timeout, Last check), Variables table or "No variables". History and Memory cards are on loops-history and loops-memory.</li>
+        <li>Pause now confirms with a toast (was silent, A39). Edit, Pause, Run now and Delete are disabled while the loop's environment is busy, with the reason shown.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Show list (Ctrl+B)" aria-pressed="false"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Loops</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">New loop…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="loops" data-agents="0"></nav>
+        <aside class="list" aria-label="Loops"></aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="-1"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title">
+              <h1>Nightly deps bump</h1>
+              <span class="tag">Active</span>
+            </div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn btn--primary"><span class="icon" data-icon="play"></span>Run now</button>
+              <button type="button" class="btn"><span class="icon" data-icon="pause"></span>Pause</button>
+              <button type="button" class="btn">Edit</button>
+              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu" aria-expanded="true"><span class="icon" data-icon="more"></span></button>
+            </div>
+            <div class="pane-header__sub">
+              <span class="tag">nightly-deps</span>
+              <span class="tag"><span class="icon" data-icon="environment"></span>This machine</span>
+            </div>
+          </header>
+          <div class="pane-body">
+            <div class="cards" style="grid-template-columns: minmax(0, 1fr)">
+              <section class="card" aria-labelledby="loops-detail-schedule">
+                <header class="card__header"><h2 id="loops-detail-schedule">Schedule</h2></header>
+                <div class="card__body">
+                  <dl class="dl">
+                    <dt>Every</dt><dd>24h</dd>
+                    <dt>Next run</dt><dd>Tomorrow 09:00 (in 14h)</dd>
+                    <dt>Last run</dt><dd>3h ago · <button type="button" class="btn">nightly-deps-12</button></dd>
+                    <dt>Keep</dt><dd>7 runs' workspaces</dd>
+                  </dl>
+                </div>
+              </section>
+              <section class="card" aria-labelledby="loops-detail-prompt">
+                <header class="card__header"><h2 id="loops-detail-prompt">Prompt</h2></header>
+                <div class="card__body">
+                  <pre class="pre" aria-label="Prompt" tabindex="0">Bump the outdated dependencies in {{.Vars.REGISTRY}} for team {{.Vars.TEAM}}. Open one pull request. Title: {{.Title}}. Gate output: {{.Stdout}}</pre>
+                </div>
+              </section>
+              <section class="card" aria-labelledby="loops-detail-repos">
+                <header class="card__header"><h2 id="loops-detail-repos">Repos</h2></header>
+                <div class="card__body">
+                  <div class="row-gap"><span class="tag">owner/repo@main</span><span class="tag">owner/docs</span></div>
+                </div>
+              </section>
+              <section class="card" aria-labelledby="loops-detail-agent">
+                <header class="card__header"><h2 id="loops-detail-agent">Agent</h2></header>
+                <div class="card__body">
+                  <dl class="dl">
+                    <dt>Runner</dt><dd>Claude Code</dd>
+                    <dt>Model</dt><dd class="mono">claude-opus-5-5</dd>
+                    <dt>Permission mode</dt><dd>acceptEdits</dd>
+                    <dt>Runs</dt><dd>Shown in Agents</dd>
+                  </dl>
+                </div>
+              </section>
+              <section class="card" aria-labelledby="loops-detail-gate">
+                <header class="card__header"><h2 id="loops-detail-gate">Gate script</h2></header>
+                <div class="card__body">
+                  <pre class="pre" aria-label="Gate script" tabindex="0">make deps-outdated</pre>
+                  <dl class="dl">
+                    <dt>Timeout</dt><dd>1m</dd>
+                    <dt>Last check</dt><dd>2h ago · passed</dd>
+                  </dl>
+                </div>
+              </section>
+              <section class="card" aria-labelledby="loops-detail-vars">
+                <header class="card__header"><h2 id="loops-detail-vars">Variables</h2></header>
+                <div class="card__body">
+                  <table class="table" data-stack>
+                    <thead><tr><th scope="col">Key</th><th scope="col">Value</th></tr></thead>
+                    <tbody>
+                      <tr><td data-label="Key" class="mono">REGISTRY</td><td data-label="Value" class="mono">ghcr.io</td></tr>
+                      <tr><td data-label="Key" class="mono">TEAM</td><td data-label="Value" class="mono">platform</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="loops"></nav>
+      </div>
+      <div class="menu" role="menu" aria-label="More actions" data-phone-anchor="header" style="top: 132px; right: var(--space-4)">
+        <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="edit"></span>Edit</button>
+        <div class="menu__divider" role="separator"></div>
+        <button type="button" class="menu__item menu__item--danger" role="menuitem"><span class="icon" data-icon="trash"></span>Delete…</button>
+      </div>
+      <div class="toast-stack" aria-label="Notifications">
+        <div class="toast toast--success">
+          <span class="icon" data-icon="success"></span>
+          <div class="toast__body"><span>Paused Nightly deps bump</span><div class="toast__actions"><button type="button" class="btn">Resume</button></div></div>
+          <button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 3 -->
+  <section class="screen" id="loops-form">
+    <header class="screen__head">
+      <h2>Loops: new loop form (pane view with a sticky footer)</h2>
+      <p class="screen__audit">Audit: A22 (the form stays open and keeps its values when a save fails), A39 (save returns to the detail with no toast), A105 ("Add loop" names the action)</p>
+      <ul class="screen__notes">
+        <li>Pane view, not a modal (A30): the form takes the detail pane on desktop and the full phone screen. Sections: Schedule, Prompt, Repos, Agent, Gate script, Variables; the footer is sticky with <code>Cancel</code> and <code>Add loop</code> (edit reads <code>Save changes</code>).</li>
+        <li>Environment is chosen only for a new loop; an environment that went offline is shown disabled with "(offline)".</li>
+        <li>Agent fields change with the runner: Claude Code shows Model and Permission mode; the ws runner shows Model and Endpoint (drawn under the Claude Code block, labelled). The variables remove control is an icon with a name (was <code>×</code>).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <span class="topbar__brand">Loops</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="loops" data-agents="0"></nav>
+        <aside class="list" aria-label="Loops"></aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="-1"></div>
+        <main class="main">
+          <form class="form" aria-label="New loop" style="flex: 1 1 auto; min-height: 0">
+            <header class="pane-header">
+              <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+              <div class="pane-header__title"><h1>New loop</h1></div>
+            </header>
+            <div class="pane-body">
+              <div class="stack stack--loose readable">
+                <label class="field"><span class="field__label">Environment</span>
+                  <select class="select" aria-label="Environment"><option>This machine</option><option>mini</option><option disabled>studio (offline)</option></select>
+                </label>
+                <fieldset class="stack">
+                  <legend class="field__label">Schedule</legend>
+                  <label class="field"><span class="field__label">Name</span><input class="input" value="Nightly deps bump"><span class="field__help">ID: nightly-deps-bump</span></label>
+                  <div class="row-gap">
+                    <label class="field grow"><span class="field__label">Every</span><input class="input" type="number" inputmode="numeric" value="1" aria-label="Every"></label>
+                    <label class="field"><span class="field__label">Unit</span><select class="select" aria-label="Every unit"><option>minutes</option><option selected>hours</option><option>days</option></select></label>
+                  </div>
+                  <span class="field__help">5 minutes to 7 days</span>
+                  <label class="field"><span class="field__label">Keep runs</span><input class="input" type="number" value="7" min="1" max="50"><span class="field__help">How many runs' workspaces to keep</span></label>
+                </fieldset>
+                <fieldset class="stack">
+                  <legend class="field__label">Prompt</legend>
+                  <label class="field"><span class="field__label">Prompt</span><textarea class="textarea mono" rows="6">Bump the outdated dependencies in {{.Vars.REGISTRY}} for team {{.Vars.TEAM}}. Open one pull request.</textarea><span class="field__help">A Go template: {{.Vars.KEY}}, {{.Stdout}}, {{.Stderr}}, {{.Name}}, {{.Title}}</span></label>
+                </fieldset>
+                <fieldset class="stack">
+                  <legend class="field__label">Repos</legend>
+                  <div class="row-gap"><span class="chip">owner/repo@main</span><span class="chip">owner/docs</span></div>
+                  <label class="field"><span class="field__label">Repositories</span><input class="input" placeholder="repo, owner/repo, or repo@ref; none for an empty workspace"><span class="field__help">Press Enter after each spec. Add @branch, @tag, or @commit to check one out.</span></label>
+                </fieldset>
+                <fieldset class="stack">
+                  <legend class="field__label">Agent</legend>
+                  <label class="field"><span class="field__label">Runner</span><select class="select" aria-label="Runner"><option selected>Claude Code</option><option>ws runner</option></select></label>
+                  <label class="field"><span class="field__label">Model</span><select class="select" aria-label="Model"><option>Default (runner.model: claude-opus-5-5)</option></select></label>
+                  <label class="field"><span class="field__label">Permission mode</span><select class="select" aria-label="Permission mode"><option selected>acceptEdits</option><option>Default</option><option>bypassPermissions</option></select></label>
+                  <label class="switch" aria-checked="false" role="switch"><span class="switch__track"></span>Hide runs in Agents</label>
+                  <span class="field__help">Blocked runs and runs that need attention are shown anyway</span>
+                  <div class="stack stack--tight" aria-label="When Runner is ws runner">
+                    <span class="meta">If Runner is ws runner, Model and Endpoint show instead of Permission mode:</span>
+                    <label class="field"><span class="field__label">Model</span><select class="select" aria-label="Model (ws runner)"><option>Default</option><option>sonnet · claude-sonnet-5-5</option></select></label>
+                    <label class="field"><span class="field__label">Endpoint</span><select class="select" aria-label="Endpoint (ws runner)"><option>The model's endpoint</option><option>http://mini.local:7412</option></select></label>
+                  </div>
+                </fieldset>
+                <fieldset class="stack">
+                  <legend class="field__label">Gate script</legend>
+                  <label class="field"><span class="field__label">Script</span><textarea class="textarea mono" rows="4">make deps-outdated</textarea><span class="field__help">Runs with /bin/sh -c at each run; the run starts only if it exits 0. Its output is {{.Stdout}} and {{.Stderr}} in the prompt</span></label>
+                  <div class="row-gap">
+                    <label class="field grow"><span class="field__label">Timeout</span><input class="input" type="number" inputmode="numeric" value="1" aria-label="Timeout"></label>
+                    <label class="field"><span class="field__label">Unit</span><select class="select" aria-label="Timeout unit"><option selected>minutes</option><option>seconds</option></select></label>
+                  </div>
+                  <span class="field__help">1 second to 10 minutes</span>
+                </fieldset>
+                <fieldset class="stack">
+                  <legend class="field__label">Variables</legend>
+                  <div class="stack" role="group" aria-label="Variables">
+                    <div class="row-gap">
+                      <label class="field grow"><span class="field__label">Key</span><input class="input mono" value="REGISTRY" aria-label="Key 1"></label>
+                      <label class="field grow"><span class="field__label">Value</span><input class="input mono" value="ghcr.io" aria-label="Value 1"></label>
+                      <button type="button" class="icon-btn" aria-label="Remove variable 1"><span class="icon" data-icon="close"></span></button>
+                    </div>
+                    <div class="row-gap">
+                      <label class="field grow"><span class="field__label">Key</span><input class="input mono" value="TEAM" aria-label="Key 2"></label>
+                      <label class="field grow"><span class="field__label">Value</span><input class="input mono" value="platform" aria-label="Value 2"></label>
+                      <button type="button" class="icon-btn" aria-label="Remove variable 2"><span class="icon" data-icon="close"></span></button>
+                    </div>
+                    <div><button type="button" class="btn"><span class="icon" data-icon="plus"></span>Add variable</button></div>
+                  </div>
+                </fieldset>
+              </div>
+            </div>
+            <footer class="row-gap" style="padding: var(--space-3)">
+              <button type="button" class="btn grow">Cancel</button>
+              <button type="button" class="btn btn--primary grow">Add loop</button>
+            </footer>
+          </form>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="loops"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 4 -->
+  <section class="screen" id="loops-form-errors">
+    <header class="screen__head">
+      <h2>Loops: form validation and a server error</h2>
+      <p class="screen__audit">Audit: A22 (the values stay on a server error), A41 (the error is an inline Alert in the form, not muted text), A93 (one error style)</p>
+      <ul class="screen__notes">
+        <li>Errors show after a field is touched or on submit, each under its own field, with the rule text: <code>Required</code>, <code>1 to 50</code>, <code>A whole number, 5 minutes to 7 days</code>.</li>
+        <li>A server error is an Alert above the footer; the form keeps every value so the person can retry.</li>
+        <li>An environment that went offline while the form was open shows a warning Alert and blocks Add loop until an environment is picked.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <span class="topbar__brand">Loops</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="loops" data-agents="0"></nav>
+        <aside class="list" aria-label="Loops"></aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="-1"></div>
+        <main class="main">
+          <form class="form" aria-label="New loop" style="flex: 1 1 auto; min-height: 0">
+            <header class="pane-header">
+              <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+              <div class="pane-header__title"><h1>New loop</h1></div>
+            </header>
+            <div class="pane-body">
+              <div class="stack stack--loose readable">
+                <p class="alert alert--warning" role="status"><span class="icon" data-icon="warning"></span><span>studio is no longer available; pick an environment to continue</span></p>
+                <label class="field"><span class="field__label">Environment</span><select class="select" aria-label="Environment"><option>studio (offline)</option><option>This machine</option></select></label>
+                <label class="field field--error"><span class="field__label">Name</span><input class="input" value="" aria-invalid="true"><span class="field__help">Required</span></label>
+                <div class="row-gap">
+                  <label class="field field--error grow"><span class="field__label">Every</span><input class="input" type="number" value="0" aria-label="Every"></label>
+                  <label class="field"><span class="field__label">Unit</span><select class="select" aria-label="Every unit"><option>hours</option></select></label>
+                </div>
+                <span class="field__help field--error">A whole number, 5 minutes to 7 days</span>
+                <label class="field field--error"><span class="field__label">Keep runs</span><input class="input" type="number" value="90" aria-label="Keep runs"><span class="field__help">1 to 50</span></label>
+                <label class="field field--error"><span class="field__label">Prompt</span><textarea class="textarea mono" rows="3"></textarea><span class="field__help">Required</span></label>
+                <label class="field"><span class="field__label">Script</span><textarea class="textarea mono" rows="2">make deps-outdated</textarea><span class="field__help">Runs with /bin/sh -c at each run; the run starts only if it exits 0.</span></label>
+                <label class="field field--error"><span class="field__label">Timeout</span><input class="input" type="number" value="0" aria-label="Timeout"><span class="field__help">A whole number, 1 second to 10 minutes</span></label>
+                <fieldset class="stack">
+                  <legend class="field__label">Variables</legend>
+                  <div class="row-gap">
+                    <label class="field grow"><span class="field__label">Key</span><input class="input mono" value="REGISTRY" aria-label="Key 1"></label>
+                    <label class="field grow"><span class="field__label">Value</span><input class="input mono" value="ghcr.io" aria-label="Value 1"></label>
+                  </div>
+                  <div class="row-gap">
+                    <label class="field grow"><span class="field__label">Key</span><input class="input mono" value="REGISTRY" aria-label="Key 2"></label>
+                    <label class="field grow"><span class="field__label">Value</span><input class="input mono" value="ghcr.io/team" aria-label="Value 2"></label>
+                  </div>
+                  <span class="field__help field--error">REGISTRY is given twice</span>
+                </fieldset>
+              </div>
+            </div>
+            <footer class="stack" style="padding: var(--space-3)">
+              <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Couldn't add the loop: mini didn't respond. Your changes are still here; try again.</span></p>
+              <div class="row-gap">
+                <button type="button" class="btn grow">Cancel</button>
+                <button type="button" class="btn btn--primary grow">Add loop</button>
+              </div>
+            </footer>
+          </form>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="loops"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 5 -->
+  <section class="screen" id="loops-allow-script">
+    <header class="screen__head">
+      <h2>Loops: confirm before a script runs on another environment</h2>
+      <p class="screen__audit">Audit: A22f (renamed; it confirms a save, not a run), A105 (button names the action)</p>
+      <ul class="screen__notes">
+        <li>Title is the question <code>Save and allow this script to run on mini?</code>; the button is <code>Save and allow</code> (was <code>Run on mini</code>, A105). Cancel has the focus.</li>
+        <li>The body says what runs and where, then shows the script in a read-only block. The bypass line appears only when the agent newly bypasses permissions.</li>
+        <li>Phone: a small confirm, not full screen. The save stays pending until the person confirms.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <span class="topbar__brand">Loops</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="loops" data-agents="0"></nav>
+        <aside class="list" aria-label="Loops"></aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="-1"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><h1>Flaky test sweep</h1></div>
+          </header>
+          <div class="pane-body"></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="loops"></nav>
+      </div>
+      <div class="scrim"></div>
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="loops-allow-title">
+        <h2 id="loops-allow-title" class="dialog__title">Save and allow this script to run on mini?</h2>
+        <p>This script runs as the agent's user on mini every 12h, outside Claude Code's permissions. Anyone who can use this app can run code there.</p>
+        <p>This loop's agent runs on mini with every permission (bypassPermissions).</p>
+        <pre class="pre" aria-label="Script" tabindex="0">go test -count=3 ./... &gt;/dev/null</pre>
+        <div class="dialog__actions">
+          <button type="button" class="btn is-focus">Cancel</button>
+          <button type="button" class="btn btn--danger">Save and allow</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 6 -->
+  <section class="screen" id="loops-history">
+    <header class="screen__head">
+      <h2>Loops: history table and run details drawer</h2>
+      <p class="screen__audit">Audit: A22g (run details is a read-only Drawer, A30), A22i (Clear history is a confirm), A55 (one status colour system: status tokens), A88 (stacked table on phone)</p>
+      <ul class="screen__notes">
+        <li>Table: Run, Status, Started, Duration, Result, Agent. On phone it stacks with a label on each cell; the agent link keeps its name (<code>Open nightly-deps-12</code>, or <code>(removed)</code> when the workspace is gone).</li>
+        <li>Run details opens a Drawer: full screen on phone, 480 px on desktop. It has every run fact and the report; a blocked run's report is titled <code>Question</code>.</li>
+        <li>Refresh, Clear history… and the pager (<code>Previous</code>, <code>Page 1 of 2 · 14 runs</code>, <code>Next</code>). A failed load shows an error with Retry (was muted text).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <span class="topbar__brand">Loops</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="loops" data-agents="0"></nav>
+        <aside class="list" aria-label="Loops"></aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="-1"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><h1>Nightly deps bump</h1></div>
+          </header>
+          <div class="pane-body">
+            <section class="card" aria-labelledby="loops-history-title">
+              <header class="card__header"><h2 id="loops-history-title">History</h2></header>
+              <div class="card__body stack">
+                <div class="row-gap">
+                  <button type="button" class="btn"><span class="icon" data-icon="refresh"></span>Refresh</button>
+                  <button type="button" class="btn btn--danger"><span class="icon" data-icon="trash"></span>Clear history…</button>
+                </div>
+                <table class="table" data-stack>
+                  <thead><tr><th scope="col">Run</th><th scope="col">Status</th><th scope="col">Started</th><th scope="col">Duration</th><th scope="col">Result</th><th scope="col">Agent</th></tr></thead>
+                  <tbody>
+                    <tr>
+                      <td data-label="Run"><button type="button" class="btn" aria-label="Run details: Run 14">Run 14</button></td>
+                      <td data-label="Status"><span class="tag">Succeeded</span></td>
+                      <td data-label="Started">Today 09:00 · 3h ago</td>
+                      <td data-label="Duration">4m 12s</td>
+                      <td data-label="Result">PASS</td>
+                      <td data-label="Agent"><button type="button" class="btn">Open nightly-deps-14</button></td>
+                    </tr>
+                    <tr>
+                      <td data-label="Run"><button type="button" class="btn" aria-label="Run details: Run 13">Run 13</button></td>
+                      <td data-label="Status"><span class="tag">Skipped ×2</span></td>
+                      <td data-label="Started">Yesterday 09:00 · 1d ago</td>
+                      <td data-label="Duration">–</td>
+                      <td data-label="Result">exit 1: no changes</td>
+                      <td data-label="Agent"><span class="muted">–</span></td>
+                    </tr>
+                    <tr>
+                      <td data-label="Run"><button type="button" class="btn" aria-label="Run details: Run 12">Run 12</button></td>
+                      <td data-label="Status"><span class="tag tag--warning">Needs attention</span></td>
+                      <td data-label="Started">2 Dec 09:00 · 2d ago</td>
+                      <td data-label="Duration">14m 30s</td>
+                      <td data-label="Result">NEEDS_INPUT</td>
+                      <td data-label="Agent"><span class="muted">nightly-deps-12 (removed)</span></td>
+                    </tr>
+                  </tbody>
+                </table>
+                <nav aria-label="History pages" class="row-gap">
+                  <button type="button" class="btn" disabled>Previous</button>
+                  <span class="meta">Page 1 of 2 · 14 runs</span>
+                  <button type="button" class="btn">Next</button>
+                </nav>
+              </div>
+            </section>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="loops"></nav>
+      </div>
+      <div class="scrim"></div>
+      <aside class="drawer drawer--wide" role="complementary" aria-labelledby="loops-run-title">
+        <header class="drawer__header">
+          <h2 id="loops-run-title">Run 14 · Succeeded</h2>
+          <button type="button" class="icon-btn drawer__close" aria-label="Close"><span class="icon" data-icon="close"></span></button>
+        </header>
+        <div class="drawer__body stack stack--loose">
+          <dl class="dl">
+            <dt>Trigger</dt><dd>Schedule</dd>
+            <dt>Started</dt><dd>2 Dec 09:00</dd>
+            <dt>Finished</dt><dd>2 Dec 09:04</dd>
+            <dt>Duration</dt><dd>4m 12s</dd>
+            <dt>Workspace</dt><dd><button type="button" class="btn">nightly-deps-14</button></dd>
+            <dt>Session</dt><dd class="mono">4f2a9c1e-77b0-4c4e-9d1a</dd>
+            <dt>Gate</dt><dd>3h ago · passed</dd>
+            <dt>Error</dt><dd>–</dd>
+            <dt>Verdict</dt><dd>PASS (done)</dd>
+          </dl>
+          <h3 class="field__label">Report</h3>
+          <div class="prose" tabindex="0"><p>Bumped 6 packages in the registry set. Tests pass; one pull request opened.</p></div>
+        </div>
+        <footer class="drawer__footer"><button type="button" class="btn">Close</button></footer>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ================================================================ 7 -->
+  <section class="screen" id="loops-memory">
+    <header class="screen__head">
+      <h2>Loops: memory table with inline editing and undo</h2>
+      <p class="screen__audit">Audit: A22h (add and edit are inline now, not a dialog, A30), A25 (deleting a key has an undo, not a silent delete), A39 (a memory change confirms with a toast), A71 (one table padding)</p>
+      <ul class="screen__notes">
+        <li><code>Add memory…</code> opens an inline row at the top of the table. The key must match the rule shown under it; the value shows its size against the 64 KiB limit.</li>
+        <li>Editing a row: the value becomes an editor with <code>Save</code> and <code>Cancel</code>. A conflict (a run changed the key) shows an Alert with <code>Reload</code>. A secret value is read-only and says how to replace it.</li>
+        <li><code>Delete</code> removes the key at once and shows a toast with <code>Undo</code> (was silent with no confirm). <code>Clear memory…</code> confirms on loops-confirms.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <span class="topbar__brand">Loops</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="loops" data-agents="0"></nav>
+        <aside class="list" aria-label="Loops"></aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="-1"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><h1>Nightly deps bump</h1></div>
+          </header>
+          <div class="pane-body">
+            <section class="card" aria-labelledby="loops-memory-title">
+              <header class="card__header"><h2 id="loops-memory-title">Memory</h2></header>
+              <div class="card__body stack">
+                <div class="row-gap">
+                  <button type="button" class="btn"><span class="icon" data-icon="plus"></span>Add memory…</button>
+                  <button type="button" class="btn btn--danger"><span class="icon" data-icon="trash"></span>Clear memory…</button>
+                </div>
+                <p class="alert alert--warning" role="alert"><span class="icon" data-icon="warning"></span><span>A run changed DEPS_LAST_RUN since you opened it. <button type="button" class="btn">Reload</button></span></p>
+                <table class="table" data-stack aria-label="Memory">
+                  <thead><tr><th scope="col">Key</th><th scope="col">Value</th><th scope="col">Updated</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+                  <tbody>
+                    <tr>
+                      <td data-label="Key"><input class="input mono" value="1DEPS" aria-label="Key" aria-invalid="true"><span class="field__help">Start with a letter or _, then letters, digits or _ (64 at most).</span></td>
+                      <td data-label="Value"><textarea class="textarea mono" aria-label="Value" rows="2"></textarea><span class="meta">0 / 65,536 bytes</span></td>
+                      <td data-label="Updated"><span class="muted">New</span></td>
+                      <td data-label="Actions"><div class="row-gap"><button type="button" class="btn" disabled>Save</button><button type="button" class="btn">Cancel</button></div></td>
+                    </tr>
+                    <tr>
+                      <td data-label="Key" class="mono">DEPS_LAST_RUN</td>
+                      <td data-label="Value"><textarea class="textarea mono" aria-label="Value DEPS_LAST_RUN" rows="3">bumped 6 packages; PR 482 open</textarea><span class="meta">33 / 65,536 bytes</span></td>
+                      <td data-label="Updated">3h ago by nightly-deps-14</td>
+                      <td data-label="Actions"><div class="row-gap"><button type="button" class="btn btn--primary">Save</button><button type="button" class="btn">Cancel</button></div></td>
+                    </tr>
+                    <tr>
+                      <td data-label="Key" class="mono">API_TOKEN</td>
+                      <td data-label="Value"><span class="mono">[redacted]</span><span class="field__help">This value holds a secret and is hidden; set a new value to replace it</span></td>
+                      <td data-label="Updated">5d ago by nightly-deps-9</td>
+                      <td data-label="Actions"><div class="row-gap"><button type="button" class="btn" aria-label="Edit API_TOKEN">Edit</button><button type="button" class="btn btn--danger" aria-label="Delete API_TOKEN">Delete</button></div></td>
+                    </tr>
+                  </tbody>
+                </table>
+                <p class="meta">1.9 KiB of 256 KiB · 3 keys of 100</p>
+              </div>
+            </section>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="loops"></nav>
+      </div>
+      <div class="toast-stack" aria-label="Notifications">
+        <div class="toast toast--success">
+          <span class="icon" data-icon="success"></span>
+          <div class="toast__body"><span>Deleted LAST_TAG</span><div class="toast__actions"><button type="button" class="btn">Undo</button></div></div>
+          <button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 8 -->
+  <section class="screen" id="loops-confirms">
+    <header class="screen__head">
+      <h2>Loops: delete loop, clear history and clear memory confirms</h2>
+      <p class="screen__audit">Audit: A22e (Delete loop confirm; the busy state shows the result is pending), A22i (Clear history), A22j (Clear memory), A25 (destructive confirms)</p>
+      <ul class="screen__notes">
+        <li>Desktop shows <code>Delete loop…</code> in its busy state (spinner on Delete, Cancel still there) and <code>Clear memory…</code>. Phone shows <code>Clear history…</code>; the dialogs are small, not full screen.</li>
+        <li>Each title is the question and the body says what stays: <code>Its runs' workspaces stay.</code>, <code>Saved reports are deleted too.</code>, <code>Every remembered key is deleted.</code></li>
+        <li>Buttons repeat the verb: <code>Delete</code>, <code>Clear history</code>, <code>Clear memory</code>. Cancel is first.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <span class="topbar__brand">Loops</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="loops" data-agents="0"></nav>
+        <aside class="list" aria-label="Loops"></aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="-1"></div>
+        <main class="main">
+          <header class="pane-header">
+            <div class="pane-header__title"><h1>Nightly deps bump</h1></div>
+          </header>
+          <div class="pane-body"></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="loops"></nav>
+      </div>
+      <div class="scrim"></div>
+      <div class="dialog desk-only" role="dialog" aria-modal="true" aria-labelledby="loops-delete-title" style="top: 50%; left: 28%">
+        <h2 id="loops-delete-title" class="dialog__title">Delete loop Nightly deps bump?</h2>
+        <p>Its runs' workspaces stay.</p>
+        <div class="dialog__actions">
+          <button type="button" class="btn">Cancel</button>
+          <button type="button" class="btn btn--danger is-loading" aria-disabled="true"><span class="spinner" aria-hidden="true"></span>Delete</button>
+        </div>
+      </div>
+      <div class="dialog desk-only" role="dialog" aria-modal="true" aria-labelledby="loops-clearmem-title" style="top: 50%; left: 72%">
+        <h2 id="loops-clearmem-title" class="dialog__title">Clear the memory of Nightly deps bump?</h2>
+        <p>Every remembered key is deleted.</p>
+        <div class="dialog__actions">
+          <button type="button" class="btn is-focus">Cancel</button>
+          <button type="button" class="btn btn--danger">Clear memory</button>
+        </div>
+      </div>
+      <div class="dialog phone-only" role="dialog" aria-modal="true" aria-labelledby="loops-clearhist-title">
+        <h2 id="loops-clearhist-title" class="dialog__title">Clear the history of Nightly deps bump?</h2>
+        <p>Saved reports are deleted too.</p>
+        <div class="dialog__actions">
+          <button type="button" class="btn is-focus">Cancel</button>
+          <button type="button" class="btn btn--danger">Clear history</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 9 -->
+  <section class="screen" id="loops-empty">
+    <header class="screen__head">
+      <h2>Loops: empty states (no loops, no runs, nothing remembered)</h2>
+      <p class="screen__audit">Audit: feedback.md › Empty states; A45 (empty is not a spinner)</p>
+      <ul class="screen__notes">
+        <li>Three empty states, each with one action: <code>New loop…</code>, <code>Run now</code>, <code>Add memory…</code>.</li>
+        <li>The memory empty state keeps the explanation in words and the CLI command as a second, secondary line.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <span class="topbar__brand">Loops</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">New loop…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="loops" data-agents="0"></nav>
+        <aside class="list" aria-label="Loops">
+          <div class="list__body">
+            <div class="empty">
+              <span class="icon" data-icon="loops"></span>
+              <h2>No loops yet</h2>
+              <p>A loop starts an agent on a schedule.</p>
+              <div class="row-gap"><button type="button" class="btn btn--outlined">New loop…</button></div>
+            </div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <div class="pane-header__title"><h1>Nightly deps bump</h1></div>
+          </header>
+          <div class="pane-body">
+            <section class="card" aria-labelledby="loops-empty-history">
+              <header class="card__header"><h2 id="loops-empty-history">History</h2></header>
+              <div class="card__body">
+                <div class="empty">
+                  <span class="icon" data-icon="refresh"></span>
+                  <h2>No runs yet</h2>
+                  <p>Runs appear here after the first start.</p>
+                  <div class="row-gap"><button type="button" class="btn"><span class="icon" data-icon="play"></span>Run now</button></div>
+                </div>
+              </div>
+            </section>
+            <section class="card" aria-labelledby="loops-empty-repos">
+              <header class="card__header"><h2 id="loops-empty-repos">Repos</h2></header>
+              <div class="card__body"><p class="muted">No repos: each run gets an empty workspace</p></div>
+            </section>
+            <section class="card" aria-labelledby="loops-empty-gate">
+              <header class="card__header"><h2 id="loops-empty-gate">Gate script</h2></header>
+              <div class="card__body"><p class="muted">No gate script: every due run starts.</p></div>
+            </section>
+            <section class="card" aria-labelledby="loops-empty-vars">
+              <header class="card__header"><h2 id="loops-empty-vars">Variables</h2></header>
+              <div class="card__body"><p class="muted">No variables</p></div>
+            </section>
+            <section class="card" aria-labelledby="loops-empty-memory">
+              <header class="card__header"><h2 id="loops-empty-memory">Memory</h2></header>
+              <div class="card__body">
+                <div class="empty">
+                  <span class="icon" data-icon="text"></span>
+                  <h2>Nothing remembered yet</h2>
+                  <p>Runs save notes here as they work. <span class="meta">Runs write here with ws machine memory set.</span></p>
+                  <div class="row-gap"><button type="button" class="btn"><span class="icon" data-icon="plus"></span>Add memory…</button></div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="loops"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 10 -->
+  <section class="screen" id="loops-states">
+    <header class="screen__head">
+      <h2>Loops: loading, error and environment offline</h2>
+      <p class="screen__audit">Audit: A45 (Skeleton instead of a spinner or "Loading…"), A41 (an error with Retry, not muted text), A105 (Retry, not Reload or Refresh)</p>
+      <ul class="screen__notes">
+        <li>List loading: a Skeleton of group and row shapes while the first load runs; no spinner.</li>
+        <li>History and memory load failure: an ErrorState with the message and <code>Retry</code>. The message is the server's, in plain words.</li>
+        <li>Environment offline: a warning Banner above the list and the group note (see loops-list). The Banner says loops don't run and missed runs are skipped.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <span class="topbar__brand">Loops</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">New loop…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="loops" data-agents="0"></nav>
+        <aside class="list" aria-label="Loops">
+          <div class="banners">
+            <div class="banner banner--warning">
+              <span class="icon" data-icon="environment-offline"></span>
+              <span class="banner__text">studio is offline. Loops on studio don't run while it is offline; missed runs are skipped, not made up.</span>
+            </div>
+          </div>
+          <div class="list__body">
+            <div class="skeleton" role="status" aria-label="Loading loops">
+              <div class="list__group"><span class="skeleton__block" style="width: 120px"></span></div>
+              <div class="skeleton__row"><span class="skeleton__block skeleton__block--dot"></span><span class="skeleton__block" style="width: 60%"></span></div>
+              <div class="skeleton__row"><span class="skeleton__block skeleton__block--dot"></span><span class="skeleton__block" style="width: 45%"></span></div>
+              <div class="list__group"><span class="skeleton__block" style="width: 90px"></span></div>
+              <div class="skeleton__row"><span class="skeleton__block skeleton__block--dot"></span><span class="skeleton__block" style="width: 52%"></span></div>
+            </div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <div class="pane-header__title"><h1>Nightly deps bump</h1></div>
+          </header>
+          <div class="pane-body">
+            <section class="card" aria-labelledby="loops-states-history">
+              <header class="card__header"><h2 id="loops-states-history">History</h2></header>
+              <div class="card__body">
+                <div class="error-state" role="alert">
+                  <span class="icon" data-icon="error"></span>
+                  <h2>Couldn't load the history</h2>
+                  <p>mini didn't answer. Check that it is online, then try again.</p>
+                  <div class="row-gap"><button type="button" class="btn"><span class="icon" data-icon="refresh"></span>Retry</button></div>
+                </div>
+              </div>
+            </section>
+            <section class="card" aria-labelledby="loops-states-memory">
+              <header class="card__header"><h2 id="loops-states-memory">Memory</h2></header>
+              <div class="card__body">
+                <div class="error-state" role="alert">
+                  <span class="icon" data-icon="error"></span>
+                  <h2>Couldn't load the memory</h2>
+                  <p>mini didn't answer. Check that it is online, then try again.</p>
+                  <div class="row-gap"><button type="button" class="btn"><span class="icon" data-icon="refresh"></span>Retry</button></div>
+                </div>
+              </div>
+            </section>
+            <section class="card" aria-labelledby="loops-states-other">
+              <header class="card__header"><h2 id="loops-states-other">Other states from the source</h2></header>
+              <div class="card__body stack">
+                <p class="alert alert--warning" role="status"><span class="icon" data-icon="warning"></span><span>mini runs an older ws: its loops can't run from here</span></p>
+                <section class="card" aria-labelledby="loops-states-offline">
+                  <header class="card__header"><h2 id="loops-states-offline">History and memory</h2></header>
+                  <div class="card__body"><p class="muted">studio hasn't been seen since 13:40, so its loops can't run from here.</p></div>
+                </section>
+                <div class="stack stack--tight">
+                  <p class="meta" role="status">Loading…</p>
+                  <p class="meta">No report was recorded.</p>
+                  <h3 class="field__label">Question</h3>
+                  <p class="meta">Runs: Hidden unless blocked</p>
+                  <p class="field__help">Runner: ws runner is unavailable. Add a model in Settings › Models</p>
+                </div>
+                <dl class="dl">
+                  <dt>Last run</dt><dd>never · 3h ago (no workspace) · 3h ago · exit 1 error: start failed</dd>
+                  <dt>Next run</dt><dd>paused</dd>
+                  <dt>Last check</dt><dd>never · skipped (exit 1): no changes · timed out: 1m · failed: script missing</dd>
+                  <dt>Model</dt><dd>Default</dd>
+                  <dt>Permission mode</dt><dd>Default</dd>
+                </dl>
+                <div class="row-gap" aria-label="Run statuses">
+                  <span class="tag">Failed</span><span class="tag">Couldn't start</span><span class="tag">Running</span><span class="tag">Workspace removed</span><span class="tag">Finished, no verdict</span><span class="tag">Blocked</span>
+                </div>
+                <p class="meta">Edit Nightly deps bump · Save changes · Environment: mini</p>
+              </div>
+            </section>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="loops"></nav>
+      </div>
+    </div>
+  </section>
+
+</main>
+</body>
+</html>

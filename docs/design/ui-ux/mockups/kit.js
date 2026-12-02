@@ -310,5 +310,7 @@
     renderIcons(document);
     if (state.shot) shotMode();
     else browseMode();
+    /* shoot.mjs waits for this: ?shot, theme and scheme are applied and the icons are drawn. */
+    root.dataset.kitReady = "1";
   });
 })();

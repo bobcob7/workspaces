@@ -65,7 +65,7 @@
     <span class="dot" data-status="offline"></span> offline (ring) ·
     <span class="dot" data-status="stale"></span> stale (dashed). Shape and a word always go with colour.</p>
 
-  <h2>Pages and screens (15 pages, 138 screens)</h2>
+  <h2>Pages and screens (15 pages, 150 screens)</h2>
 <h3><a href="shell.html">shell.html</a> · App shell <span class="tag">worked example</span></h3>
 <table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
 <tr><td><a href="shell.html#shell-wide"><code>shell-wide</code></a></td><td>Shell: Agents list and detail</td></tr>
@@ -84,12 +84,15 @@
 <h3><a href="agents.html">agents.html</a> · Agents: list and agent detail <span class="tag">planned, task T1</span></h3>
 <table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
 <tr><td><a href="agents.html#agents-list"><code>agents-list</code></a></td><td>Full list: search, Status select, "Show hidden (n)" chip, environment chips (All, This machine, enrolled envs with online/offline/stale dots + words), groups Needs input / All agents, tree with parents and children …</td></tr>
+<tr><td><a href="agents.html#agents-list-status"><code>agents-list-status</code></a></td><td>Agents: status filter open</td></tr>
 <tr><td><a href="agents.html#agents-list-loading"><code>agents-list-loading</code></a></td><td>First load: <code>ListSkeleton</code> (6 rows, 2 lines) in the list; the detail pane shows nothing selected yet. No polling spinner in the top bar (A45)</td></tr>
 <tr><td><a href="agents.html#agents-empty"><code>agents-empty</code></a></td><td>"No agents yet" + <code>New agent…</code>; filtered: "No agents match" + <code>Clear filters</code>; "Every agent is hidden"</td></tr>
 <tr><td><a href="agents.html#agents-detail"><code>agents-detail</code></a></td><td>Pane header for a working agent: dot + status word, name, tags (env, repos, "3 children", "Started before the daemon", project tag), primary <code>Attach</code>, the <code>Open</code> menu button, <code>Stop</code>, More actions; …</td></tr>
+<tr><td><a href="agents.html#agents-detail-attached"><code>agents-detail-attached</code></a></td><td>Agent detail: attached</td></tr>
+<tr><td><a href="agents.html#agents-detail-runner"><code>agents-detail-runner</code></a></td><td>Agent detail: running runner</td></tr>
 <tr><td><a href="agents.html#agents-detail-offline"><code>agents-detail-offline</code></a></td><td>Agent on an offline environment: actions disabled with one DisabledReason line; More actions menu open with reasons on disabled items</td></tr>
 <tr><td><a href="agents.html#agents-rename"><code>agents-rename</code></a></td><td><code>Rename…</code> from More actions → InlineEditor on the title, with one error ("Name can't contain spaces")</td></tr>
-<tr><td><a href="agents.html#agents-remove"><code>agents-remove</code></a></td><td>ConfirmDialog "Remove agent fix-login?" with body (workspace deleted, what stays), checkbox "Also remove the 3 agents it started" (RemoveDialog), <code>Cancel</code> / <code>Remove</code>; second dialog state: busy …</td></tr>
+<tr><td><a href="agents.html#agents-remove"><code>agents-remove</code></a></td><td>ConfirmDialog "Remove fix-login and 3 agents it started?" with the removed tree, unchecked checkbox "Keep the agents it started on this environment; they become top-level" (RemoveDialog), <code>Cancel</code> / <code>Remove 4 agents</code>; second dialog state: busy …</td></tr>
 <tr><td><a href="agents.html#agents-remove-failed"><code>agents-remove-failed</code></a></td><td>Same dialog after failure: inline error Alert above the buttons, buttons enabled</td></tr>
 <tr><td><a href="agents.html#agents-orphan-shell"><code>agents-orphan-shell</code></a></td><td>A shell with no agent (OrphanShell): header with <code>Close</code> in More actions, terminal area placeholder</td></tr>
 <tr><td><a href="agents.html#agents-error"><code>agents-error</code></a></td><td>List failed to load ("Couldn't load agents" ErrorState + Retry + Details with the raw message); the <code>ws_missing</code> case explains "Install ws…" in plain words with the command in Details</td></tr>
@@ -180,6 +183,15 @@
 <tr><td><a href="artifacts.html#artifacts-upload"><code>artifacts-upload</code></a></td><td>Uploading progress, upload failed Alert, drop zone active state</td></tr>
 <tr><td><a href="artifacts.html#artifacts-delete"><code>artifacts-delete</code></a></td><td>ConfirmDialog "Delete artifact design-review.md?" + busy/failed</td></tr>
 <tr><td><a href="artifacts.html#artifacts-empty-error"><code>artifacts-empty-error</code></a></td><td>"No artifacts yet" + <code>Upload…</code>; pane ErrorState with Retry (sticky error today)</td></tr>
+<tr><td><a href="artifacts.html#artifacts-loading"><code>artifacts-loading</code></a></td><td>Artifacts: loading</td></tr>
+<tr><td><a href="artifacts.html#artifacts-revision-loading"><code>artifacts-revision-loading</code></a></td><td>Artifacts: loading a revision</td></tr>
+<tr><td><a href="artifacts.html#artifacts-older-revision"><code>artifacts-older-revision</code></a></td><td>Artifacts: older revision</td></tr>
+<tr><td><a href="artifacts.html#artifacts-image-broken"><code>artifacts-image-broken</code></a></td><td>Artifacts: image that won't load</td></tr>
+<tr><td><a href="artifacts.html#artifacts-reply-busy"><code>artifacts-reply-busy</code></a></td><td>Artifacts: reply sending</td></tr>
+<tr><td><a href="artifacts.html#artifacts-post-busy"><code>artifacts-post-busy</code></a></td><td>Artifacts: comment posting</td></tr>
+<tr><td><a href="artifacts.html#artifacts-copy"><code>artifacts-copy</code></a></td><td>Artifacts: copy reference</td></tr>
+<tr><td><a href="artifacts.html#artifacts-notices"><code>artifacts-notices</code></a></td><td>Artifacts: thread notices</td></tr>
+<tr><td><a href="artifacts.html#artifacts-no-match"><code>artifacts-no-match</code></a></td><td>Artifacts: no match</td></tr>
 </tbody></table>
 <h3><a href="wiki.html">wiki.html</a> · Wiki <span class="tag">planned, task T9</span></h3>
 <table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
