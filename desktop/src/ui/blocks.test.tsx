@@ -69,6 +69,23 @@ describe("SearchField", () => {
     expect(screen.getByRole("searchbox", { name: "Search agents" })).not.toHaveFocus();
   });
 
+  it("does not take / while focus is inside the terminal", async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <div className="xterm">
+          <div tabIndex={0} data-testid="terminal" />
+        </div>
+        <SearchField label="Search agents" value="" onChange={() => {}} slashFocus />
+      </>,
+    );
+    const terminal = screen.getByTestId("terminal");
+    terminal.focus();
+    await user.keyboard("/");
+    expect(terminal).toHaveFocus();
+    expect(screen.getByRole("searchbox", { name: "Search agents" })).not.toHaveFocus();
+  });
+
   it("does not take / when Ctrl, Alt or Meta is held", async () => {
     const user = userEvent.setup();
     render(<SearchField label="Search agents" value="" onChange={() => {}} slashFocus />);
@@ -187,6 +204,7 @@ describe("DataTable", () => {
     render(<DataTable label="Agents" columns={columns} rows={[]} rowKey={(row) => row.id} empty="No agents yet" />);
     expect(screen.getByText("No agents yet")).toBeInTheDocument();
     expect(screen.getAllByRole("row")).toHaveLength(2);
+    expect(screen.getByText("No agents yet").closest("td")).toHaveAttribute("colspan", String(columns.length));
   });
 
   it("hides the empty content when there are rows", () => {
