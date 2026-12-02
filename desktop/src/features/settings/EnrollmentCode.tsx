@@ -1,6 +1,7 @@
-import { Alert, Button } from "@mui/material";
+import { Alert } from "@mui/material";
 import { useState, type JSX } from "react";
 import type { EnrollmentCode as Code } from "../../api";
+import { CopyButton } from "./CopyButton";
 import styles from "./EnrollmentCode.module.css";
 
 /** The clipboard note of D5: the code is a bearer secret until it is used. */
@@ -15,30 +16,17 @@ interface LineProps {
   readonly onCopyFailed: () => void;
 }
 
-const Line = ({ label, text, onCopyFailed }: LineProps): JSX.Element => {
-  const copy = async (): Promise<void> => {
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      onCopyFailed();
-    }
-  };
-  return (
-    <div className={styles.step}>
-      <span className={styles.label}>{label}</span>
-      <div className={styles.line}>
-        <code className={styles.box} aria-label={label}>
-          {text}
-        </code>
-        {canCopy() && (
-          <Button size="small" className={styles.copy} aria-label={`Copy ${label}`} onClick={() => void copy()}>
-            Copy
-          </Button>
-        )}
-      </div>
+const Line = ({ label, text, onCopyFailed }: LineProps): JSX.Element => (
+  <div className={styles.step}>
+    <span className={styles.label}>{label}</span>
+    <div className={styles.line}>
+      <code className={styles.box} aria-label={label}>
+        {text}
+      </code>
+      {canCopy() && <CopyButton label={label} text={text} className={styles.copy} onFailed={onCopyFailed} />}
     </div>
-  );
-};
+  </div>
+);
 
 interface EnrollmentCodeProps {
   readonly code: Code;

@@ -46,6 +46,7 @@ describe("CaCard", () => {
     await open(status());
     await userEvent.click(screen.getByRole("button", { name: "Copy Current CA fingerprint" }));
     expect(copied).toBe("0123456789abcdef0123456789abcdef");
+    expect(screen.getByRole("button", { name: "Copy Current CA fingerprint" })).toHaveTextContent("Copied");
   });
 
   it("Finish is disabled while environments use the old CA", async () => {
@@ -78,16 +79,20 @@ describe("CaCard", () => {
 
   it("Rotate CA asks first", async () => {
     const api = await open(status());
-    await userEvent.click(screen.getByRole("button", { name: "Rotate CA" }));
+    await userEvent.click(screen.getByRole("button", { name: "Rotate CA…" }));
     expect(api.environmentsCaRotate).not.toHaveBeenCalled();
-    await userEvent.click(within(screen.getByRole("dialog", { name: "Rotate the CA?" })).getByRole("button", { name: "Rotate CA" }));
+    const dialog = screen.getByRole("dialog", { name: "Rotate the CA?" });
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    // A danger verb: the confirm is styled as an error action (A24).
+    expect(within(dialog).getByRole("button", { name: "Rotate CA" })).toHaveClass("MuiButton-colorError");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Rotate CA" }));
     expect(api.environmentsCaRotate).toHaveBeenCalledWith(false, false);
     await waitFor(() => expect(api.environmentsCaStatus).toHaveBeenCalledTimes(2));
   });
 
   it("Rotate CA is disabled while an old CA exists", async () => {
     await open(status({ old: ca("fedcba9876543210ffff", "2030-01-01T00:00:00Z"), environmentsOnOld: 0 }));
-    expect(screen.getByRole("button", { name: "Rotate CA" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Rotate CA…" })).toBeDisabled();
   });
 
   it("shows warnings", async () => {
