@@ -63,6 +63,16 @@ describe("LoginPage", () => {
     await waitFor(() => expect(screen.queryByText("Wrong username or password.")).not.toBeInTheDocument());
   });
 
+  it("says the session ended when it has expired, and not otherwise", () => {
+    renderWithStore(<LoginPage onLoggedIn={vi.fn()} sessionEnded />, testStore());
+    expect(screen.getByText("Your session ended. Log in again.")).toBeInTheDocument();
+  });
+
+  it("shows no session message on a first sign-in", () => {
+    renderLogin();
+    expect(screen.queryByText("Your session ended. Log in again.")).not.toBeInTheDocument();
+  });
+
   it("disables the button while the login is sent", async () => {
     fetchMock.mockReturnValueOnce(new Promise(() => undefined));
     renderLogin();

@@ -1,27 +1,29 @@
 .root {
   display: grid;
   place-items: center;
+  min-height: 100vh;
   min-height: 100dvh;
-  padding: 16px;
+  padding: var(--space-4);
   box-sizing: border-box;
 }
 
+/* 28px top and bottom padding and the 20px title have no token; they are kept. */
 .card {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-4);
   width: 100%;
   max-width: 360px;
-  padding: 28px 24px;
+  padding: 28px var(--space-6);
   box-sizing: border-box;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--panel-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface-raised);
 }
 
 .icon {
   align-self: center;
-  border-radius: 12px;
+  border-radius: var(--radius-xl);
 }
 
 .title {
@@ -29,4 +31,12 @@
   text-align: center;
   font-size: 20px;
   font-weight: 650;
+}
+
+/* Phone: 44px controls (the density token gives 44px at this width). */
+@media (max-width: 720px) {
+  .card :global(.MuiInputBase-root),
+  .card :global(.MuiButton-root) {
+    min-height: var(--control-height-md);
+  }
 }

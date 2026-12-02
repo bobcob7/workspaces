@@ -10,7 +10,14 @@ const messages: Record<Exclude<LoginResult, "ok">, string> = {
 };
 
 /** Asks for the username and password the server was set up with. */
-export const LoginPage = ({ onLoggedIn }: { readonly onLoggedIn: () => void }): JSX.Element => {
+export const LoginPage = ({
+  onLoggedIn,
+  sessionEnded = false,
+}: {
+  readonly onLoggedIn: () => void;
+  /** The browser was signed in and the session has since expired. */
+  readonly sessionEnded?: boolean;
+}): JSX.Element => {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -32,7 +39,7 @@ export const LoginPage = ({ onLoggedIn }: { readonly onLoggedIn: () => void }): 
       <form className={styles.card} onSubmit={(event) => void submit(event)}>
         <img className={styles.icon} src="/icons/icon-192.png" alt="" width={56} height={56} />
         <h1 className={styles.title}>Workspaces</h1>
-        {error !== null && <Alert severity="error">{error}</Alert>}
+        {sessionEnded && <Alert severity="warning">Your session ended. Log in again.</Alert>}
         <TextField
           label="Username"
           autoComplete="username"
@@ -48,6 +55,7 @@ export const LoginPage = ({ onLoggedIn }: { readonly onLoggedIn: () => void }): 
           onChange={(event) => setPassword(event.target.value)}
           fullWidth
         />
+        {error !== null && <Alert severity="error">{error}</Alert>}
         <Button type="submit" variant="contained" disabled={submitting} fullWidth>
           Log in
         </Button>
