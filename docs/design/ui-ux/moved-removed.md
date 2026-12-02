@@ -70,7 +70,7 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Wiki editor preview (phone) | Side by side / toggle | Tabs Edit / Preview | layout.md | T30 | planned |
 | Stats cost explanation | `title` "Estimated at API rates" | Visible text | A81 | T31 | planned |
 | Language and share percentages | Tooltips | Visible text | A81 | T31 | planned |
-| Settings › Appearance | (new) | First settings group | color-and-theming.md | T3 | planned |
+| Settings › Appearance | (new) | First settings group | color-and-theming.md | T3 | done |
 | Reviewer profile editor | Dialog | Pane view in Settings › Reviews | A21t | T32 | planned |
 | Delete / reset profile | Dialog | ConfirmDialog | A21u | T32 | planned |
 | Set token | Dialog | Inline editor in the host row | A21s | T32 | planned |
