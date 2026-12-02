@@ -83,6 +83,7 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Reviewer profile description | `title` tooltip on the name | Description visible under the name in the table | Tooltips never hold the only copy of a fact (tasks-impl T32) | T32 | done |
 | Settings group marking | `aria-current` on a button | `aria-selected` on an option of a `List` | Selection is `aria-selected` in lists (A19) | T32 | done |
 | Gh sign-in command (GitHub help) | Command inline in the paragraph | Plain sentence; the command sits in a `Details` disclosure | Plain words, command in Details (A106) | T32 | done |
+| Config file path (Reviews, Repos help) | `title` tooltip on "from config.toml" | Path shown as visible monospace text after "from config.toml" | Tooltips never hold the only copy (A81); touch and keyboard users read it | T32 | done |
 | Add / edit endpoint, Add model | Dialogs | Inline panels in their tables | A21q, A21r | T33 | planned |
 | Agent role editor | Dialog | Pane view in Settings › Agent roles | A21v | T34 | planned |
 | Remove / reset role | Dialog | ConfirmDialog | A21w | T34 | planned |
