@@ -285,6 +285,17 @@ describe("ArtifactsPane", () => {
     expect(comment.closest("header")).not.toBeNull();
   });
 
+  it("asks to confirm the delete in a dialog titled with the artifact's name", async () => {
+    vi.spyOn(api, "artifactShow").mockResolvedValue(asArtifact(image, [revision(1, "image/png")]));
+    vi.spyOn(api, "artifactRead").mockResolvedValue(content({ rev: 1 }));
+    renderPane([image], image.id);
+    await screen.findByRole("img", { name: "login-error.png" });
+
+    await chooseDeleteFromMenu();
+
+    expect(await screen.findByRole("dialog", { name: "Delete artifact login-error.png?" })).toBeInTheDocument();
+  });
+
   it("removes the artifact after the user confirms the delete", async () => {
     vi.spyOn(api, "artifactShow").mockResolvedValue(asArtifact(image, [revision(1, "image/png")]));
     vi.spyOn(api, "artifactRead").mockResolvedValue(content({ rev: 1 }));
@@ -399,8 +410,10 @@ describe("ArtifactsPane", () => {
     await pickRevision(1);
 
     expect(await screen.findByRole("status")).toHaveTextContent("Viewing r1, not the latest. Comments are read-only.");
+    expect(screen.queryByRole("button", { name: "Comment on the whole artifact" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Go to latest" }));
     await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument());
+    expect(await screen.findByRole("button", { name: "Comment on the whole artifact" })).toBeInTheDocument();
     expectRevisionShown(2);
   });
 
