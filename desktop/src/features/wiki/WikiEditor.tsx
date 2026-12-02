@@ -1,6 +1,7 @@
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Tab, Tabs, TextField, useMediaQuery } from "@mui/material";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type JSX, type KeyboardEvent } from "react";
 import type { WikiOutgoingLink, WikiPage, WikiPutInput } from "../../api";
+import { PHONE_QUERY } from "../../styles/breakpoints";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DisabledReason } from "../../ui/DisabledReason";
 import { SaveStatus, useSaveStatus } from "../../ui/SaveStatus";
@@ -22,7 +23,6 @@ import styles from "./WikiEditor.module.css";
 import dialogStyles from "./WikiDialog.module.css";
 
 const previewDelayMs = 300;
-const phoneQuery = "(max-width: 720px)";
 const noLinks: readonly WikiOutgoingLink[] = [];
 
 type EditorView = "edit" | "preview";
@@ -127,7 +127,7 @@ export const WikiEditor = ({ page }: WikiEditorProps): JSX.Element => {
   const scopes = useAppSelector((s) => s.wiki.scopes);
   const scope = useAppSelector((s) => s.wiki.scope ?? "");
   const savedLinks = useAppSelector((s) => (page === null ? undefined : s.wiki.links[page.id]));
-  const phone = useMediaQuery(phoneQuery);
+  const phone = useMediaQuery(PHONE_QUERY);
   const reasonId = useId();
   const [draft, setDraft] = useState<Draft>(() => draftOf(page));
   /** The draft as last loaded or saved; scopes loading later must not make the draft look edited. */
@@ -173,8 +173,9 @@ export const WikiEditor = ({ page }: WikiEditorProps): JSX.Element => {
   const save = async (baseEtag: string | null): Promise<void> => {
     const snapshot = draft;
     const input = putInputOf(snapshot, page, scope, baseEtag);
-    setError(null);
     await saveStatus.run(async () => {
+      // Inside the run so that Retry, which replays this callback, also clears the last refusal.
+      setError(null);
       const result = await dispatch(savePage(input));
       if (savePage.fulfilled.match(result)) {
         baseline.current = snapshot;
