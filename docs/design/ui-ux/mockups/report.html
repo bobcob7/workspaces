@@ -7,6 +7,29 @@
   <link rel="stylesheet" href="../../../ui/tokens.css">
   <link rel="stylesheet" href="kit.css">
   <script src="kit.js"></script>
+  <style>
+    /* Kit gap (T5): finding rows on phone are one column; the title and
+       meta wrap on full-width lines and the decision control sits below
+       them (A87). Tokens only, no colour literals. */
+    @media (max-width: 720px) {
+      #report-findings .finding {
+        flex-wrap: wrap;
+      }
+      #report-findings .finding .row__main,
+      #report-findings .finding .row__trail {
+        flex: 1 1 100%;
+      }
+      #report-findings .finding .row__title,
+      #report-findings .finding .row__meta {
+        overflow: visible;
+        white-space: normal;
+      }
+      /* The kit's phone segment is 40 px; keep the decision buttons at 44 px. */
+      #report-findings .finding .seg__btn {
+        height: var(--hit-target-min);
+      }
+    }
+  </style>
 </head>
 <body>
 <!--
@@ -85,12 +108,12 @@
             <section aria-label="Must fix">
               <h3 class="row-gap"><span class="tag tag--danger">Must fix</span><span class="count count--neutral">2</span></h3>
               <div class="list__body" role="tree" aria-label="Must fix findings">
-                <div class="row" role="treeitem" data-focused="true" aria-selected="false">
+                <div class="row finding is-focus" role="treeitem" aria-selected="false">
                   <span class="tag tag--danger">9</span>
-                  <span class="row__main"><span class="row__title">Redirect loop when the session cookie is missing</span><span class="row__meta">correctness · auth/session.ts:58–61 · c-01</span></span>
+                  <span class="row__main"><span class="row__title">Redirect loop when the session cookie is missing</span><span class="row__meta">correctness · auth/session.ts:58–61 · c-01</span><span class="muted"><span class="kbd">C</span> <span class="kbd">F</span> <span class="kbd">S</span> <span class="kbd">1</span>…<span class="kbd">9</span> <span class="kbd">Esc</span></span></span>
                   <span class="row__trail"><span class="seg" role="group" aria-label="Decision for c-01"><button type="button" class="seg__btn" aria-pressed="false">Comment</button><button type="button" class="seg__btn" aria-pressed="true">Fix</button><button type="button" class="seg__btn" aria-pressed="false">Skip</button></span></span>
                 </div>
-                <div class="row" role="treeitem" aria-selected="false">
+                <div class="row finding" role="treeitem" aria-selected="false">
                   <span class="tag tag--danger">9</span>
                   <span class="row__main"><span class="row__title">Token compare is not constant time</span><span class="row__meta">security · auth/token.ts:31 · c-02</span></span>
                   <span class="row__trail"><span class="seg" role="group" aria-label="Decision for c-02"><button type="button" class="seg__btn" aria-pressed="true">Comment</button><button type="button" class="seg__btn" aria-pressed="false">Fix</button><button type="button" class="seg__btn" aria-pressed="false">Skip</button></span></span>
@@ -100,12 +123,12 @@
             <section aria-label="Should fix">
               <h3 class="row-gap"><span class="tag tag--warning">Should fix</span><span class="count count--neutral">1</span></h3>
               <div class="list__body" role="tree" aria-label="Should fix findings">
-                <div class="row" role="treeitem" aria-selected="false">
+                <div class="row finding" role="treeitem" aria-selected="false">
                   <span class="tag tag--warning">7</span>
                   <span class="row__main"><span class="row__title">Return path is not checked against open redirects</span><span class="row__meta">security · auth/redirect.ts:12–15 · c-03</span></span>
                   <span class="row__trail"><span class="seg" role="group" aria-label="Decision for c-03"><button type="button" class="seg__btn" aria-pressed="true">Comment</button><button type="button" class="seg__btn" aria-pressed="false">Fix</button><button type="button" class="seg__btn" aria-pressed="false">Skip</button></span></span>
                 </div>
-                <div class="row" role="treeitem" data-read-only="true" aria-selected="false">
+                <div class="row finding" role="treeitem" data-read-only="true" aria-selected="false">
                   <span class="tag">7</span>
                   <span class="row__main"><span class="row__title">Cookie is set without SameSite</span><span class="row__meta">superseded · security · auth/session.ts:40</span></span>
                   <span class="row__trail"><span class="muted">read-only</span></span>
@@ -115,12 +138,12 @@
             <section aria-label="Worth fixing">
               <h3 class="row-gap"><span class="tag tag--info">Worth fixing</span><span class="count count--neutral">2</span></h3>
               <div class="list__body" role="tree" aria-label="Worth fixing findings">
-                <div class="row" role="treeitem" aria-selected="false">
+                <div class="row finding" role="treeitem" aria-selected="false">
                   <span class="tag tag--info">5</span>
                   <span class="row__main"><span class="row__title">Logout and login duplicate the cookie helper</span><span class="row__meta">maintainability · auth/login.ts:90 · c-04</span></span>
                   <span class="row__trail"><span class="seg" role="group" aria-label="Decision for c-04"><button type="button" class="seg__btn" aria-pressed="false">Comment</button><button type="button" class="seg__btn" aria-pressed="true">Fix</button><button type="button" class="seg__btn" aria-pressed="false">Skip</button></span></span>
                 </div>
-                <div class="row" role="treeitem" aria-selected="false">
+                <div class="row finding" role="treeitem" aria-selected="false">
                   <span class="tag tag--info">4</span>
                   <span class="row__main"><span class="row__title">Error message names the user</span><span class="row__meta">security · auth/login.ts:44 · c-05</span></span>
                   <span class="row__trail"><span class="seg" role="group" aria-label="Decision for c-05"><button type="button" class="seg__btn" aria-pressed="true">Comment</button><button type="button" class="seg__btn" aria-pressed="false">Fix</button><button type="button" class="seg__btn" aria-pressed="false">Skip</button></span></span>
@@ -130,7 +153,7 @@
             <section aria-label="Optional">
               <button type="button" class="disclosure__header" aria-expanded="false"><span class="icon" data-icon="chevron-right"></span>Optional<span class="count count--neutral">2</span><span class="meta">2 hidden</span></button>
             </section>
-            <p class="muted"><span class="kbd">↑</span> <span class="kbd">↓</span> move · <span class="kbd">C</span> comment · <span class="kbd">F</span> fix · <span class="kbd">S</span> skip · <span class="kbd">Backspace</span> clear · <span class="kbd">Enter</span> expand · <span class="kbd">Esc</span> clear selection</p>
+            <p class="muted"><span class="kbd">↑</span> <span class="kbd">↓</span> move · <span class="kbd">Backspace</span> clear · <span class="kbd">Enter</span> expand · <span class="kbd">Esc</span> clear selection · <span class="kbd">C</span> <span class="kbd">F</span> <span class="kbd">S</span> decide the focused row</p>
           </div>
           <footer class="pane-footer row-gap">
             <span class="tally"><b>3</b> to comment · <b>2</b> to fix · <b>1</b> read-only (superseded) · <b>2</b> optional hidden</span>
