@@ -1134,6 +1134,51 @@
     </div>
   </section>
 
+  <!-- ================================================================ 19 (extra) -->
+  <section class="screen" id="artifacts-no-match">
+    <header class="screen__head">
+      <h2>Artifacts: no match</h2>
+      <p class="screen__audit">Audit: ArtifactsList.tsx:58 ("No artifacts match." when a filter or search has no result; the empty state for a library with no artifacts is on artifacts-empty-error)</p>
+      <ul class="screen__notes">
+        <li>Extra screen. The search and the kind chip both apply; with no result the list shows "No artifacts match." and no Upload… button (the library is not empty, so the empty state does not apply).</li>
+        <li>Clearing the search or choosing All brings the rows back; the search field keeps its text.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Artifacts</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">Upload…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="artifacts"></nav>
+        <aside class="list" aria-label="Artifacts">
+          <div class="list__header">
+            <div class="search"><span class="icon" data-icon="search"></span><input class="input" type="search" value="screenshot-zz" aria-label="Search artifacts"></div>
+            <div class="row-gap" role="group" aria-label="Kind">
+              <button type="button" class="chip" aria-pressed="false"><span class="icon" data-icon="check"></span>All</button>
+              <button type="button" class="chip" aria-pressed="true"><span class="icon" data-icon="image"></span>Images</button>
+              <button type="button" class="chip" aria-pressed="false"><span class="icon" data-icon="document"></span>Documents</button>
+              <button type="button" class="chip" aria-pressed="false"><span class="icon" data-icon="text"></span>Text</button>
+            </div>
+          </div>
+          <div class="list__body">
+            <div class="empty"><span class="icon" data-icon="search"></span><h2>No artifacts match.</h2></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main desk-only">
+          <div class="pane-body">
+            <div class="empty"><span class="icon" data-icon="artifacts"></span><h2>Select an artifact</h2></div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="artifacts"></nav>
+      </div>
+    </div>
+  </section>
+
 </main>
 </body>
 </html>
