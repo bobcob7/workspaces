@@ -16,7 +16,8 @@ export type UndoKind =
   | "restoreHost"
   | "resumeAgent"
   | "fetchAll"
-  | "fetchRepo";
+  | "fetchRepo"
+  | "syncGlobal";
 
 export interface UndoAction {
   readonly kind: UndoKind;
