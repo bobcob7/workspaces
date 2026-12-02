@@ -152,9 +152,11 @@ export const App = (): JSX.Element => {
         <header className={styles.topBar}>
           <SidebarToggle />
           <span className={styles.brand}>Workspaces</span>
-          {attention > 0 && <span className={styles.badge}>
+          {attention > 0 && (
+            <span className={styles.badge}>
               {attention} <span className={styles.badgeWord}>need input</span>
-            </span>}
+            </span>
+          )}
           <span className={styles.spacer} />
           <view.actions />
         </header>
