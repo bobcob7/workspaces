@@ -65,6 +65,23 @@ const renderPane = (items: readonly ArtifactSummary[], selected: string, overrid
   return store;
 };
 
+/** Picks a revision in the Revision menu of the pane header. */
+const pickRevision = async (rev: number): Promise<void> => {
+  await userEvent.click(screen.getByRole("combobox", { name: "Revision" }));
+  await userEvent.click(await screen.findByRole("option", { name: new RegExp(`^r${rev}\\b`) }));
+};
+
+/** The Revision menu shows this revision. */
+const expectRevisionShown = (rev: number): void => {
+  expect(screen.getByRole("combobox", { name: "Revision" })).toHaveTextContent(new RegExp(`^r${rev}\\b`));
+};
+
+/** Opens the header's ⋯ menu and chooses Delete…. */
+const chooseDeleteFromMenu = async (): Promise<void> => {
+  await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Delete…" }));
+};
+
 beforeEach(() => {
   vi.spyOn(api, "artifactComments").mockImplementation(async (id) => noComments(id));
 });
@@ -97,7 +114,7 @@ describe("ArtifactsPane", () => {
     renderPane([image], image.id);
     await screen.findByRole("img", { name: "login-error.png" });
 
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Revision" }), "1");
+    await pickRevision(1);
 
     await waitFor(() => expect(read).toHaveBeenLastCalledWith(image.id, 1));
   });
@@ -206,7 +223,7 @@ describe("ArtifactsPane", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Comment on the whole artifact" }));
     await screen.findByRole("dialog", { name: "New comment" });
 
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Revision" }), "1");
+    await pickRevision(1);
 
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "New comment" })).toBeNull());
   });
@@ -257,13 +274,14 @@ describe("ArtifactsPane", () => {
     expect(document.querySelector('mark[data-thread="t1"]')).toHaveTextContent("cache is shared");
   });
 
-  it("offers the whole-artifact comment with the class the phone layout sizes", async () => {
+  it("offers the whole-artifact comment as the primary action in the pane header", async () => {
     const markdown = "text/markdown; charset=utf-8";
     vi.spyOn(api, "artifactShow").mockResolvedValue(asArtifact(pitch, [revision(1, markdown), revision(2, markdown)]));
     vi.spyOn(api, "artifactRead").mockResolvedValue(content({ rev: 2, contentType: markdown, dataBase64: btoa("# Pitch\n") }));
     renderPane([pitch], pitch.id);
 
-    expect(await screen.findByRole("button", { name: "Comment on the whole artifact" })).toHaveClass("wholeComment");
+    const comment = await screen.findByRole("button", { name: "Comment on the whole artifact" });
+    expect(comment.closest("header")).not.toBeNull();
   });
 
   it("removes the artifact after the user confirms the delete", async () => {
@@ -273,7 +291,7 @@ describe("ArtifactsPane", () => {
     const store = renderPane([image], image.id, { artifactRemove: remove });
     await screen.findByRole("img", { name: "login-error.png" });
 
-    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await chooseDeleteFromMenu();
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 
@@ -304,6 +322,7 @@ describe("ArtifactsPane", () => {
       await waitFor(() =>
         expect(lastNotice(store.getState())).toMatchObject({ severity: "info", message: "Copied @artifact:art-00000002" }),
       );
+      expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
       expect(writeText).toHaveBeenCalledWith("@artifact:art-00000002");
     });
 
@@ -330,7 +349,7 @@ describe("ArtifactsPane", () => {
     });
   });
 
-  it("confirms the delete with a notice, returns a narrow screen to the list and shows Deleting... while pending", async () => {
+  it("confirms the delete with a notice, returns a narrow screen to the list and shows the confirm button busy while the delete is pending", async () => {
     vi.spyOn(api, "artifactShow").mockResolvedValue(asArtifact(image, [revision(1, "image/png")]));
     vi.spyOn(api, "artifactRead").mockResolvedValue(content({ rev: 1 }));
     let finish: () => void = () => undefined;
@@ -340,30 +359,29 @@ describe("ArtifactsPane", () => {
     const store = renderPane([image], image.id, { artifactRemove: async () => pending });
     await screen.findByRole("img", { name: "login-error.png" });
     store.dispatch(artifactSelected(image.id));
-    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await chooseDeleteFromMenu();
     const dialog = await screen.findByRole("dialog");
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 
-    expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Deleting..." })).toBeDisabled();
+    expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" })).toBeDisabled();
     finish();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(lastNotice(store.getState())).toMatchObject({ severity: "success", message: "Deleted login-error.png" });
     expect(store.getState().ui.narrowPane).toBe("list");
   });
 
-  it("closes the dialog and shows the error when the delete fails", async () => {
+  it("keeps the dialog open and shows the error inline when the delete fails", async () => {
     vi.spyOn(api, "artifactShow").mockResolvedValue(asArtifact(image, [revision(1, "image/png")]));
     vi.spyOn(api, "artifactRead").mockResolvedValue(content({ rev: 1 }));
     const store = renderPane([image], image.id, {
       artifactRemove: async () => Promise.reject({ code: "artifact_busy", message: "still in use" }),
     });
     await screen.findByRole("img", { name: "login-error.png" });
-    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await chooseDeleteFromMenu();
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
 
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(lastNotice(store.getState())).toMatchObject({ severity: "error", message: "still in use" });
+    await waitFor(() => expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent("still in use"));
     expect(store.getState().artifacts.selected).toBe(image.id);
   });
 
@@ -377,12 +395,12 @@ describe("ArtifactsPane", () => {
     await screen.findByRole("button", { name: "Comment on the whole artifact" });
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
 
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Revision" }), "1");
+    await pickRevision(1);
 
     expect(await screen.findByRole("status")).toHaveTextContent("Viewing r1, not the latest. Comments are read-only.");
     await userEvent.click(screen.getByRole("button", { name: "Go to latest" }));
     await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument());
-    expect(screen.getByRole("combobox", { name: "Revision" })).toHaveValue("2");
+    expectRevisionShown(2);
   });
 
   it("shows the error when the artifact can't be read", async () => {
@@ -407,7 +425,7 @@ describe("ArtifactsPane", () => {
     renderPane([pitch], pitch.id);
     await screen.findByText("Latest draft text");
 
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Revision" }), "1");
+    await pickRevision(1);
 
     expect(screen.queryByText("Latest draft text")).toBeNull();
     finishRev1(content({ rev: 1, contentType: "text/markdown; charset=utf-8", dataBase64: btoa("First draft text") }));
@@ -423,10 +441,10 @@ describe("ArtifactsPane", () => {
       vi.spyOn(api, "artifactRead").mockResolvedValue(content({ rev: 1 }));
       renderPane([image], image.id);
 
-      expect(screen.getByRole("status")).toHaveTextContent("Loading artifact...");
+      expect(await screen.findByRole("progressbar", { name: "Loading artifact" })).toBeInTheDocument();
       finish(asArtifact(image, [revision(1, "image/png")]));
       await screen.findByRole("img", { name: "login-error.png" });
-      expect(screen.queryByText("Loading artifact...")).not.toBeInTheDocument();
+      expect(screen.queryByRole("progressbar", { name: "Loading artifact" })).not.toBeInTheDocument();
     });
 
     it("says the chosen revision is loading", async () => {
@@ -437,9 +455,9 @@ describe("ArtifactsPane", () => {
       renderPane([image], image.id);
       await screen.findByRole("img", { name: "login-error.png" });
 
-      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Revision" }), "1");
+      await pickRevision(1);
 
-      expect(await screen.findByText("Loading r1...")).toBeInTheDocument();
+      expect(await screen.findByRole("progressbar", { name: "Loading r1" })).toBeInTheDocument();
     });
 
     it("offers Retry after the artifact can't be read, and loads it again", async () => {
@@ -491,14 +509,14 @@ describe("ArtifactsPane", () => {
       store.dispatch(artifactLinkOpened({ id: image.id, rev: 1 }));
       renderWithStore(<ArtifactsPane />, store);
       await screen.findByRole("img", { name: "login-error.png" });
-      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Revision" }), "2");
-      expect(screen.getByRole("combobox", { name: "Revision" })).toHaveValue("2");
+      await pickRevision(2);
+      expectRevisionShown(2);
 
       act(() => {
         store.dispatch(artifactLinkOpened({ id: image.id, rev: 1 }));
       });
 
-      await waitFor(() => expect(screen.getByRole("combobox", { name: "Revision" })).toHaveValue("1"));
+      await waitFor(() => expectRevisionShown(1));
     });
 
     it("goes back to the last revision that loaded when a revision can't be read", async () => {
@@ -510,10 +528,10 @@ describe("ArtifactsPane", () => {
       renderPane([image], image.id);
       await screen.findByRole("img", { name: "login-error.png" });
 
-      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Revision" }), "1");
+      await pickRevision(1);
 
       expect(await screen.findByRole("alert")).toHaveTextContent("r1 is gone");
-      expect(screen.getByRole("combobox", { name: "Revision" })).toHaveValue("2");
+      expectRevisionShown(2);
       expect(screen.getByRole("img", { name: "login-error.png" })).toBeInTheDocument();
     });
 
@@ -525,13 +543,13 @@ describe("ArtifactsPane", () => {
       );
       renderPane([image], image.id);
       await screen.findByRole("img", { name: "login-error.png" });
-      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Revision" }), "2");
+      await pickRevision(2);
       await screen.findByText("Viewing r2, not the latest. Comments are read-only.");
 
-      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Revision" }), "1");
+      await pickRevision(1);
 
       expect(await screen.findByRole("alert")).toHaveTextContent("r1 is gone");
-      expect(screen.getByRole("combobox", { name: "Revision" })).toHaveValue("2");
+      expectRevisionShown(2);
     });
 
     it("shows no notice when another revision is chosen while a thread is active", async () => {
@@ -560,7 +578,7 @@ describe("ArtifactsPane", () => {
       await waitFor(() => expect(document.querySelector('[data-thread-item="t1"]')?.className).toMatch(/itemActive/));
       expect(lastNotice(store.getState())).toBeNull();
 
-      await userEvent.selectOptions(screen.getByRole("combobox", { name: "Revision" }), "1");
+      await pickRevision(1);
 
       await screen.findByText("Viewing r1, not the latest. Comments are read-only.");
       expect(lastNotice(store.getState())).toBeNull();
