@@ -47,7 +47,7 @@
 }
 
 .projectName input {
-  min-height: 40px;
+  min-height: var(--control-height-lg);
 }
 
 @media (max-width: 720px) {
@@ -56,7 +56,7 @@
   }
 
   .action {
-    min-height: 40px;
-    min-width: 40px;
+    min-height: var(--control-height-lg);
+    min-width: var(--control-height-lg);
   }
 }

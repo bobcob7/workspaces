@@ -22,9 +22,19 @@ const declarationsOf = (css: string, selector: string): Readonly<Record<string, 
   return declarations;
 };
 
+/** A design token's base value: the first definition in tokens.css, before any phone or touch override. */
+const tokenValue = (name: string): string => {
+  const tokens = readFileSync(new URL("../../styles/tokens.css", testFile), "utf8");
+  return new RegExp(`${name}:\\s*([^;]+);`).exec(tokens)?.[1] ?? "";
+};
+
 const pixelsOf = (declarations: Readonly<Record<string, string>>, property: string): number => {
   const value = declarations[property];
-  return value === undefined ? Number.NaN : Number.parseFloat(value);
+  if (value === undefined) {
+    return Number.NaN;
+  }
+  const token = /^var\((--[\w-]+)\)$/.exec(value);
+  return Number.parseFloat(token?.[1] === undefined ? value : tokenValue(token[1]));
 };
 
 describe("wiki tap targets in the stylesheets", () => {
@@ -79,7 +89,7 @@ describe("wiki link buttons on the phone", () => {
       expect(pixelsOf(declarations, "min-height")).toBeGreaterThanOrEqual(40);
       expect(declarations["text-align"]).toBe("left");
       expect(declarations["justify-content"]).toBe("flex-start");
-      expect(declarations.padding).toBe("0 8px");
+      expect(["0 8px", "0 var(--space-2)"]).toContain(declarations.padding);
     },
   );
 });

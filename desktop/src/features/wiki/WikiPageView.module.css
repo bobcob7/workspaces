@@ -54,8 +54,8 @@
 @media (max-width: 720px) {
   .tag,
   .scope {
-    min-height: 40px;
-    min-width: 40px;
+    min-height: var(--control-height-lg);
+    min-width: var(--control-height-lg);
     display: inline-flex;
     align-items: center;
   }
