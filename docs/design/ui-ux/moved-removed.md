@@ -25,37 +25,88 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Section actions on phone (New agent, Add repo, …) | Top bar | Top bar on list screens; pane header `⋯` on detail screens | navigation.md › Sections | T5, T13 | planned |
 | Rail shortcut hint | `title="Agents (⌘1)"` | Tooltip with `Kbd` (⌘ on macOS, Ctrl elsewhere) and the `?` shortcuts panel | iconography.md › Rules 2; A10–A13 | T14 | done |
 | Sidebar toggle shortcut hint | `title` "(⌘B)" | IconButton tooltip with `Kbd` | same | T14 | done |
-| Agent: `Detach`, `Rename…`, `Hide`/`Unhide`, `Stop runner`, `Remove…` | Visible buttons / phone menu (disagreeing, A20) | Pane header `⋯` (Remove last after a divider) | navigation.md › Action priority per pane | T16 | planned |
-| Agent: Open in editor / Open folder / Open terminal | "Open..." text menu with a hand-drawn chevron | `Open ▾` MenuButton, visible on wide | navigation.md; terminology renames | T16 | planned |
-| Agent details facts | ▴/▾ toggle (desktop) and a `Details` button (phone) | `Details` disclosure (remembered, `ws.agentDetailsExpanded`), resizable against the conversation | disclosure.md › Collapsibles that already exist; A29, A86 | T16 | planned |
-| "old environment" explanation | Chip `title` tooltip | Chip text "Started before the daemon" + the explanation in the Details facts | Tooltips never hold the only copy (A81) | T16 | planned |
-| Agent view switch | ToggleButtonGroup | `Tabs` (Conversation, Terminal, Shell) | A15 | T16 | planned |
-| Rename agent | Dialog | Inline editor on the pane title (`Rename…` in `⋯`) | disclosure.md mapping A21c | T16 | planned |
-| Remove agent | Dialog | ConfirmDialog (stays open until the result) | A21d, A22 | T16 | planned |
+| Agent: `Detach`, `Rename…`, `Hide`/`Unhide`, `Stop runner`, `Remove…` | Visible buttons / phone menu (disagreeing, A20) | Pane header `⋯` (Remove last after a divider) | navigation.md › Action priority per pane | T16 | done (T16 Part A) |
+| Agent: Open in editor / Open folder / Open terminal | "Open..." text menu with a hand-drawn chevron | `Open ▾` MenuButton, visible on wide | navigation.md; terminology renames | T16 | done (T16 Part A) |
+| Agent details facts | ▴/▾ toggle (desktop) and a `Details` button (phone) | `Details` disclosure (remembered, `ws.agentDetailsExpanded`), resizable against the conversation | disclosure.md › Collapsibles that already exist; A29, A86 | T16 | planned (T16 Part B) |
+| "old environment" explanation | Chip `title` tooltip | Chip text "Started before the daemon" + the explanation in the Details facts | Tooltips never hold the only copy (A81) | T16 | planned (T16 Part B): chip text done (T16 Part A) |
+| Agent view switch | ToggleButtonGroup | `Tabs` (Conversation, Terminal, Shell) | A15 | T16 | done (T16 Part A) |
+| Rename agent | Dialog | Inline editor on the pane title (`Rename…` in `⋯`) | disclosure.md mapping A21c | T16 | done (T16 Part A) |
+| Remove agent | Dialog | ConfirmDialog (stays open until the result) | A21d, A22 | T16 | done (T16 Part A) |
+| Agent header model text | Title-row span with a `title` tooltip (endpoint, alias) | `Tag` in the header tags, tooltip on the Tag | A81 | T16 | done (T16 Part A) |
+| Agent project tag | Facts under Details | Header tags (ProjectTag) | navigation.md › Action priority per pane | T16 | done (T16 Part A) |
+| Rename helper "The directory stays …" | Dialog helper text | Caption under the inline editor | A21c | T16 | done (T16 Part A) |
+| Stop and Hide success toasts | Emitted inside the `stopAgent` and `setEntryHidden` thunks | Emitted by the pane, so Stop carries Resume and Hide carries Undo; errors stay in the thunks | A22 | T16 | done (T16 Part A) |
+| Remove dialog wording | "Remove … workspaces it started?", "Remove 4 workspaces" | "Remove … agents it started?", "Remove 4 agents" | terminology.md | T16 | done (T16 Part A) |
+| Runner Stop button | "Stop" in the header | "Stop runner" in `⋯` (disabled with its reason) | A20, A48 | T16 | done (T16 Part A) |
+| Disabled reasons on agent actions | `title` attribute | Visible reason in the tooltip and `aria-describedby`; one DisabledReason line for offline environments | A48 | T16 | done (T16 Part A) |
+| Phone agent status label | Hidden on phones | Status word always shown | A86 | T16 | done (T16 Part A) |
 | Paste into the terminal (fallback) | Dialog | Inline panel above the terminal | A21e | T18 | planned |
 | Terminal text | Dialog | Drawer (wide) | A21f | T18 | planned |
 | New agent, New shell | Dialogs | Drawers (draft kept, dirty guard) | A21a, A21b | T19 | planned |
 | Watched repos | Top-bar button + dialog | Reviews top bar `⋯` › `Watched repos…` → Drawer | navigation.md (Reviews top bar); A21l | T20 | planned |
-| PR: `Review with options…`, `Dismiss`/`Restore`, `Open agent` | Visible header buttons | Pane header `⋯` | navigation.md › Action priority | T21 | planned |
-| Start review (edit before starting) | Dialog | Drawer | A21i | T21 | planned |
-| Remove review agent | Dialog | ConfirmDialog | A21m | T21 | planned |
-| Review tabs (Findings / Description / Review agent) | Hand-rolled tabs | MUI `Tabs` | A15 | T21 | planned |
-| GhAlert, out-of-date strip | Inline alerts/strip | Banners, command in a Details disclosure | A106 | T21 | planned |
-| "Show superseded" filter | One-item `⋯` "More filters" menu | Toggle chip in the filter row | navigation.md rule 5 (a menu with one item is not a menu); A111 | T22 | planned |
-| Finding "Act again" | One-item menu | Button | same | T22 | planned |
-| Finding decision | Three buttons | SegmentedControl Comment / Fix / Skip | A66 | T22 | planned |
-| Post a review, Fix N findings | Dialogs | Drawers (wide); findings stay visible | A21j, A21k | T23 | planned |
-| Loop `Delete…` | Visible button | Pane header `⋯` after a divider | navigation.md | T24 | planned |
-| Loop form | (pane view already) | Pane view with a sticky footer and a dirty guard | disclosure.md | T24 | planned |
-| Run details | Dialog | Drawer | A22g | T25 | planned |
-| Add / edit memory | Dialog | Inline editor in the Memory table | A22h | T25 | planned |
-| Repo: `Copy cache path`, `Remove…` | Visible buttons | Pane header `⋯` | navigation.md | T26 | planned |
-| Add repo | Dialog | Inline panel at the top of the Repos list | A21g | T26 | planned |
-| Remove repo | Dialog | ConfirmDialog | A21h | T26 | planned |
-| Repo row actions (New agent here, …) | Shown on row hover | Always visible in the table row | A84 | T26 | planned |
-| Repo tabs (Branches / Tags / Workspaces) | Hand-rolled tabs | MUI `Tabs` | A15 | T26 | planned |
-| Artifact `Delete…` | Visible button | Pane header `⋯` after a divider | navigation.md | T27 | planned |
-| Delete artifact | Dialog | ConfirmDialog | A21x | T27 | planned |
+| PR: `Review with options…`, `Dismiss`/`Restore`, `Open agent` | Visible header buttons | Pane header `⋯` | navigation.md › Action priority | T21 | done |
+| Start review (edit before starting) | Dialog | Drawer | A21i | T21 | done |
+| Remove review agent | Dialog | ConfirmDialog | A21m | T21 | done |
+| Review tabs (Findings / Description / Review agent) | Hand-rolled tabs | MUI `Tabs` | A15 | T21 | done |
+| GhAlert, out-of-date strip | Inline alerts/strip | Banners, command in a Details disclosure; strip has `Review again` | A106 | T21 | done |
+| Review agent card toggle | Hand-rolled `⌄` button beside the name | `Disclosure` (level card) for the result and reply; Open agent and Remove stay in the card header | disclosure.md | T21 | done |
+| Older reviews menu | Text link button | `MenuButton` "older reviews (n)" | A66 | T21 | done |
+| Dismiss a pull request | No toast, no undo | Toast "Dismissed {repo}#{n}" with Undo (restores the PR) | A25 | T21 | done |
+| Review, while a review runs | Button hidden | Disabled `Review` with its reason shown under the header | A49 | T21 | done |
+| Remove review agent, while it is busy | Disabled, no reason | Disabled with the reason under the card header | A49 | T21 | done |
+| "Ask Claude" explanation | `title` tooltip on the button | Visible sentence under the header tags | A81 | T21 | done |
+| Pull request URL on the `owner/repo#n` chip | `title` tooltip | Chip still opens the PR; the URL is in the forge link | A81 | T21 | done |
+| Merge reasons and checks summary | `title` on the MergeBadge | Visible text beside the badge | A81 | T21 | done |
+| "agent removed after finishing" explanation | `title` tooltip | Visible sentence under the card header | A81 | T21 | done |
+| Full head SHA on the Start review repo chip | `title` tooltip | Removed: the chip shows the short SHA only (the full SHA was tooltip-only) | A81 | T21 | done |
+| "Open {requester} in Agents" hint on the Requested-by chip | `title` tooltip | Removed: the chip still opens the requester's agent; its label names them | A81 | T21 | done |
+| "View on GitHub" (posted review link) | Fixed label | "Open on GitHub" or "Open on Forgejo", by the PR's forge | A103 | T21 | done |
+| New-commits chip | Title row | Tags row, under the merge badge | layout (header) | T21 | done |
+| "Show superseded" filter | One-item `⋯` "More filters" menu | Toggle chip in the filter row | navigation.md rule 5 (a menu with one item is not a menu); A111 | T22 | done |
+| Finding "Act again" | One-item menu | Button | same | T22 | done |
+| Finding decision | Three buttons | SegmentedControl Comment / Fix / Skip | A66 | T22 | done |
+| Post a review, Fix N findings | Dialogs | Drawers (wide); findings stay visible | A21j, A21k | T23 | done |
+| Findings: ⋯ overflow on the filter row | One-item `⋯` menu next to Hide decided | Removed: the only item (Show superseded) is its own toggle chip | navigation.md rule 5; A20 | T22 | done |
+| Findings: decided state | `✓ Fix sent to …` as a button that opens a one-item menu | Plain status text; Act again is a `Button` beside it | navigation.md rule 5; A20 | T22 | done |
+| Findings: Optional band | Hand-rolled toggle button with `aria-expanded` | `Disclosure level="group"`, collapsed by default; its rows mount only when open | disclosure.md; A29 | T22 | done |
+| Findings: row keyboard stop | Roving `tabIndex` on each row’s toggle (only the focused row is a tab stop) | Each row header is a tab stop; ↑/↓ move focus between rows as before | `Disclosure` takes no `tabIndex`; keyboard list kept (A16) | T22 | done |
+| Findings: loading | Bare `CircularProgress` (no text) | `ListSkeleton` labelled "Loading the report" | feedback.md › Loading; decoration removed | T22 | done |
+| Findings: load error | Alert "code: message" | `ErrorState` "Couldn’t load the report" with Retry; code and message under Details | feedback.md › Errors; A37 | T22 | done |
+| Findings: empty | Success Alert "No findings from N profiles." | `EmptyState` "No findings" with the same sentence; "No findings match the filters" with Clear filters | feedback.md › Empty states | T22 | done |
+| Findings: refresh after a decision | No signal that a decision is being saved | Thin indeterminate `LinearProgress` over the kept findings | feedback.md › Progress | T22 | done |
+| Findings: why Comment… / Fix… are disabled | Disabled with no reason | `DisabledReason` line on the footer; both buttons describe it | A49 | T22 | done |
+| Loop `Delete…` | Visible button | Pane header `⋯` after a divider | navigation.md | T24 | done |
+| Loop form | (pane view already) | Pane view with a sticky footer and a dirty guard | disclosure.md | T24 | done |
+| Run details | Dialog | Drawer | A22g | T25 | done |
+| Add / edit memory | Dialog | Inline editor in the Memory table | A22h | T25 | done |
+| Memory edit Save / Cancel buttons | Dialog buttons | Inline: Ctrl+Enter or leaving the field saves, Esc cancels; Add memory… opens a row at the top | A22h | T25 | done |
+| Clear history, Clear memory | Dialogs (plain Dialog, no busy state) | ConfirmDialog: busy while it runs, failure text inside it | A22i, A22j | T25 | done |
+| Memory delete | Deleted at once, silently | Toast "Deleted {key}" with Undo (none for a redacted value) | A25, A39 | T25 | done |
+| Run details footer Close | Footer button next to the header Close | Header Close only (the Drawer's) | duplicate control | T25 | done |
+| History and memory load failures | Muted text | ErrorState with Retry | A41 | T25 | done |
+| Run list rows (button with facts inline) | Stacked buttons | DataTable: Run, Status, Started, Duration, Result, Agent | A71, A88 | T25 | done |
+| Offline loop group dimmed (`opacity: 0.55` on its rows) | Dimmed rows | Banner with the reason; the status dot is hollow and labelled "Offline" | A70 (decoration) | T24 | done |
+| Loop header tag for the ID and environment | `muted` span and EnvBadge | Tag in the header tags | A70 | T24 | done |
+| Repo: `Copy cache path`, `Remove…` | Visible buttons | Pane header `⋯` | navigation.md | T26 | done |
+| Add repo | Dialog | Inline panel at the top of the Repos list | A21g | T26 | done |
+| Remove repo | Dialog | ConfirmDialog | A21h | T26 | done |
+| Repo row actions (New agent here, …) | Shown on row hover | Always visible in the table row | A84 | T26 | done |
+| Repo tabs (Branches / Tags / Workspaces) | Hand-rolled tabs | MUI `Tabs` | A15 | T26 | done |
+| Artifact `Delete…` | Visible button | Pane header `⋯` after a divider | navigation.md | T27 | done |
+| Delete artifact | Dialog | ConfirmDialog (busy; failure stays in the dialog) | A21x | T27 | done |
+| Comment on the whole artifact | Button in the viewer's margin (or below it on image and text) | Pane header primary action (only on the latest revision) | navigation.md › Action priority per pane | T27 | done |
+| Copy reference | Button in the pane | Pane header action; says "Copied" for 2 s | navigation.md › Action priority per pane | T27 | done |
+| Revision picker | Native `<select>` | MUI select with the label "Revision", in the pane header | FormField rule (A67) | T27 | done |
+| Artifact search | Native `<input type="search">` | `ui/SearchField` (debounced, `/` focuses it) | A67 | T27 | done |
+| Kind filter chips | Hand-rolled `<button aria-pressed>` chips | `ui/ChipButton pressed` with kind icons | A65 | T27 | done |
+| Artifact rows | Hand-rolled `<button>` rows | `ui/List` rows (listbox, arrow keys) with the kind icon | List and Tree; A68 | T27 | done |
+| Paste to upload an image | Window-wide `paste` listener, any screen | Only while focus is inside the artifact list | A98 | T27 | done |
+| Upload failure | Toast only | Inline `Alert` above the list (the toast stays) | A41 | T27 | done |
+| List load failure | Inline text with `role=status` | `ErrorState` with Retry; raw message in Details | A41, A93 | T27 | done |
+| Empty artifact list | Plain text | `EmptyState` "No artifacts yet" with `Upload…`; "No artifacts match" | A47 | T27 | done |
+| Repo: `New agent…`, `New shell…`, `Fetch` on a phone | Visible buttons | Pane header `⋯` (primary `New agent…` stays visible) | navigation.md › Action priority per pane | T26 | done |
+| Repo: `Fetch all` on a phone | Top bar button | Top bar `⋯` | navigation.md (Reviews and Repos top bars) | T26 | done |
+| Repo URL click (copies the cache path, hint in `title`) | Upstream text button | Visible URL text; the cache path has a visible `Copy` and `⋯` › `Copy cache path` | A81 | T26 | done |
 | Artifact comments margin on compact/phone | Beside the content (squeezed) | Below the content behind a "Comments (n)" button | layout.md › Breakpoints (Compact) | T28 | planned |
 | New comment on a selection | Custom `role=dialog` | Popover (desktop), bottom sheet (phone) | A21y | T28 | planned |
 | Image Fit / 100% | Two buttons | SegmentedControl | A66 | T28 | planned |
@@ -85,7 +136,8 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Reviewer profile editor | Dialog | Pane view in Settings › Reviews | A21t | T32 | planned |
 | Delete / reset profile | Dialog | ConfirmDialog | A21u | T32 | planned |
 | Set token | Dialog | Inline editor in the host row | A21s | T32 | planned |
-| Add / edit endpoint, Add model | Dialogs | Inline panels in their tables | A21q, A21r | T33 | planned |
+| Add / edit endpoint, Add model | Dialogs | Inline panels in their tables | A21q, A21r | T33 | done |
+| Remove endpoint, Remove model | Removed at once, no confirm | ConfirmDialog (danger `Remove`, `Cancel`); stays open with ws's error | A25 | T33 | done |
 | Agent role editor | Dialog | Pane view in Settings › Agent roles | A21v | T34 | planned |
 | Remove / reset role | Dialog | ConfirmDialog | A21w | T34 | planned |
 | Remove / cancel environment, Rotate the CA | Dialogs ("Keep" button; CA in primary style) | ConfirmDialogs (`Cancel`; danger verb) | A21o, A21p, A24, A100 | T34 | planned |
@@ -104,7 +156,7 @@ Status: `planned` (by the designer) · `done` (by the task, in the same commit).
 | Legacy colour aliases (`--bg`, `--panel`, …) and `src/theme.ts` hard-coded palette | tokens.css alias block, theme.ts | Replaced by the semantic tokens and the MUI theme built from them | `tokens.css`, `styles/muiTheme.ts` | T2, T35 | planned |
 | The shell's fallback back bar | App.tsx / ShellBackBar.tsx | Every pane has a `PaneHeader` with Back on phone | Pane header | T35 | planned |
 | `features/agents/StatusDot.tsx` | agents | Moved to `ui/StatusDot.tsx` (grows online/offline/stale) | `ui/StatusDot.tsx` | T11, T35 | planned |
-| `features/repos/SearchBox.tsx` | repos | Replaced by `ui/SearchField.tsx` | `ui/SearchField.tsx` | T26 | planned |
+| `features/repos/SearchBox.tsx` | repos | Replaced by `ui/SearchField.tsx` | `ui/SearchField.tsx` | T26 | done |
 
 ## Renamed (no move)
 
@@ -115,4 +167,4 @@ environment" → T16; "New shell workspace"/"Open shell" → T19; "Restore
 stopped (this machine)" → T15; "N waiting for you" → T13; "Event" → T23;
 "Open on GitHub" → T21, T23; "Restart" → T33, T34; Models › "Roles" → T33;
 "Keep" → T34; "Run code on {env}?" → T24; "Reload"/"Refresh" after errors
-→ T25, T27; "Loading..." → T27, T29; "Open Stats" → T31.
+→ T25, T27; "Loading..." → T27, T29; "Open Stats" → T31; Artifacts "Upload" → "Upload…", "det." → "detached" → T27.

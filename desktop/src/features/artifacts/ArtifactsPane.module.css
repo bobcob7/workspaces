@@ -3,7 +3,7 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 16px;
+  padding: var(--space-4);
   box-sizing: border-box;
 }
 
@@ -11,110 +11,55 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
   min-height: 0;
   overflow: auto;
 }
 
+/* The 300px comment margin has no token yet; T28 turns this split into a SplitPane. */
 .split {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 300px;
-  gap: 16px;
+  gap: var(--space-4);
   align-items: start;
 }
 
 .margin {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
-@media (max-width: 899px) {
+@media (max-width: 720px) {
   .split {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
-.empty {
-  margin: auto;
-  color: var(--muted, inherit);
-}
-
-.header {
+.tags {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.titleRow {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
   flex-wrap: wrap;
-}
-
-.title {
-  margin: 0;
-  font-size: 1.1em;
+  gap: var(--space-2);
 }
 
 .file {
-  color: var(--muted, inherit);
-  font-size: 0.85em;
-}
-
-.actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.revision {
-  min-height: 32px;
-  font: inherit;
-}
-
-.threads {
-  color: var(--muted, inherit);
-  font-size: 0.85em;
-}
-
-.error {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0;
-  padding: 4px 0;
-  background: var(--background, Canvas);
-  color: var(--danger, #c0392b);
-}
-
-.loading {
-  margin: 0;
-  color: var(--muted, inherit);
-}
-
-@media (max-width: 720px) {
-  .actions button,
-  .revision,
-  .wholeComment,
-  .notice button,
-  .error button {
-    min-height: 40px;
-  }
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
 }
 
 .notice {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
   margin: 0;
-  color: var(--muted, inherit);
+  color: var(--color-text-muted);
+}
+
+@media (max-width: 720px) {
+  .notice button {
+    min-height: var(--hit-target-min);
+  }
 }

@@ -1,10 +1,16 @@
-import { Button, Chip, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle } from "@mui/material";
+import { Button } from "@mui/material";
 import { useState, type JSX } from "react";
-import type { Loop } from "../../api";
+import { toAppError, type AppError, type Loop, type NewLoop } from "../../api";
 import { age, until } from "../../format";
 import { useAppDispatch, useAppSelector } from "../../store";
-import { EnvBadge } from "../agents/EnvBadge";
-import { sectionChosen, selected } from "../ui/uiSlice";
+import { Banner } from "../../ui/Banner";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { EmptyState } from "../../ui/EmptyState";
+import { PaneHeader, type PaneAction } from "../../ui/PaneHeader";
+import type { MenuItemSpec } from "../../ui/OverflowMenu";
+import { EditIcon, PauseIcon, PlayIcon, TrashIcon } from "../../ui/icons";
+import { Tag } from "../../ui/Tag";
+import { noticeShown, sectionChosen, selected } from "../ui/uiSlice";
 import { Card, CodeBlock } from "./Card";
 import { HistoryCard } from "./HistoryCard";
 import { MemoryCard } from "./MemoryCard";
@@ -14,6 +20,7 @@ import { LoopForm } from "./LoopForm";
 import {
   addLoop,
   creatingCancelled,
+  creatingStarted,
   editLoop,
   editingCancelled,
   editingStarted,
@@ -24,6 +31,7 @@ import {
   setLoopPaused,
 } from "./loopsSlice";
 import styles from "./LoopsPane.module.css";
+import "./undo";
 
 const nextRun = (loop: Loop): string => {
   if (loop.paused || loop.nextRunAt === null) {
@@ -98,7 +106,7 @@ const ReposCard = ({ loop }: { readonly loop: Loop }): JSX.Element => (
     ) : (
       <div className={styles.chips}>
         {loop.specs.map((spec) => (
-          <Chip key={spec} size="small" label={spec} />
+          <Tag key={spec}>{spec}</Tag>
         ))}
       </div>
     )}
@@ -180,45 +188,94 @@ const VarsCard = ({ loop }: { readonly loop: Loop }): JSX.Element => {
   );
 };
 
-/** One loop: its header actions and a card per setting group, with Pause/Resume, Run now, and Delete. */
+/** Busy and offline loops keep their actions visible; the reason is the tooltip and the accessible description. */
+const BUSY_REASON = "Working…";
+
+/** One loop: its header actions (Run now, Pause or Resume, Edit, and Delete… in ⋯) and a card per setting group. */
 const LoopDetail = ({ loop }: { readonly loop: Loop }): JSX.Element => {
   const dispatch = useAppDispatch();
   const unavailable = useAppSelector((s) => selectLoopBusy(s, loop.name, loop.environment));
   const online = useAppSelector((s) => selectLoopGroups(s).find((g) => g.environment === loop.environment)?.online !== false);
   const reason = useAppSelector((s) => selectLoopGroups(s).find((g) => g.environment === loop.environment)?.reason ?? "");
   const busy = unavailable || !online;
+  const reasonText = !online ? reason : unavailable ? BUSY_REASON : undefined;
+  const label = loopLabel(loop);
   const [confirming, setConfirming] = useState(false);
+
+  const togglePause = async (): Promise<void> => {
+    const result = await dispatch(setLoopPaused({ name: loop.name, paused: !loop.paused, environment: loop.environment }));
+    if (!setLoopPaused.fulfilled.match(result)) {
+      return;
+    }
+    dispatch(
+      loop.paused
+        ? noticeShown({ severity: "success", message: `Resumed ${label}` })
+        : noticeShown({
+            severity: "success",
+            message: `Paused ${label}`,
+            undo: { kind: "resumeLoop", target: loop.name, value: loop.environment },
+          }),
+    );
+  };
+
+  // A failed delete keeps the dialog open; the message is an Error so the dialog shows it.
+  const deleteLoop = async (): Promise<void> => {
+    const result = await dispatch(removeLoop({ name: loop.name, environment: loop.environment, confirmed: true }));
+    if (removeLoop.rejected.match(result)) {
+      throw new Error(toAppError(result.payload ?? result.error).message);
+    }
+  };
+
+  const actions: readonly PaneAction[] = [
+    {
+      id: "run",
+      label: "Run now",
+      icon: <PlayIcon />,
+      disabledReason: reasonText,
+      onSelect: () => void dispatch(runLoopNow({ name: loop.name, environment: loop.environment })),
+    },
+    {
+      id: "pause",
+      label: loop.paused ? "Resume" : "Pause",
+      icon: loop.paused ? <PlayIcon /> : <PauseIcon />,
+      disabledReason: reasonText,
+      onSelect: () => void togglePause(),
+    },
+    {
+      id: "edit",
+      label: "Edit",
+      icon: <EditIcon />,
+      disabledReason: reasonText,
+      onSelect: () => dispatch(editingStarted()),
+    },
+  ];
+  const overflow: readonly MenuItemSpec[] = [
+    { divider: true },
+    {
+      label: "Delete…",
+      icon: <TrashIcon />,
+      danger: true,
+      disabledReason: reasonText,
+      onSelect: () => setConfirming(true),
+    },
+  ];
+
   return (
-    <section className={styles.root} aria-label={loopLabel(loop)}>
-      <header className={styles.header}>
-        <h1 className={styles.title}>{loopLabel(loop)}</h1>
-        {loop.title.trim() !== "" && <span className={styles.muted}>{loop.name}</span>}
-        <Chip size="small" label={loop.paused ? "Paused" : "Active"} />
-        {loop.environment !== "local" && <EnvBadge label={loop.environment} />}
-        {loop.stale && online && <EnvBadge label="stale" warn />}
-        <span className={styles.spacer} />
-        <Button size="small" disabled={busy} onClick={() => dispatch(editingStarted())}>
-          Edit
-        </Button>
-        <Button
-          size="small"
-          disabled={busy}
-          onClick={() => void dispatch(setLoopPaused({ name: loop.name, paused: !loop.paused, environment: loop.environment }))}
-        >
-          {loop.paused ? "Resume" : "Pause"}
-        </Button>
-        <Button size="small" disabled={busy} onClick={() => void dispatch(runLoopNow({ name: loop.name, environment: loop.environment }))}>
-          Run now
-        </Button>
-        <Button size="small" color="error" disabled={busy} onClick={() => setConfirming(true)}>
-          Delete
-        </Button>
-      </header>
-      {!online && (
-        <p className={styles.muted} role="status">
-          {`${reason}. Loops on ${loop.environment} don't run while it is offline; missed runs are skipped, not made up`}
-        </p>
-      )}
+    <section className={styles.root} aria-label={label}>
+      <PaneHeader
+        title={label}
+        tags={
+          <>
+            {loop.title.trim() !== "" && <Tag>{loop.name}</Tag>}
+            <Tag tone={loop.paused ? "neutral" : "success"}>{loop.paused ? "Paused" : "Active"}</Tag>
+            {loop.environment !== "local" && <Tag>{loop.environment}</Tag>}
+            {loop.stale && online && <Tag tone="warning">Stale</Tag>}
+          </>
+        }
+        actions={actions}
+        overflow={overflow}
+      />
+      {!online && <Banner severity="warning">{`${reason}. Loops on ${loop.environment} don't run while it is offline; missed runs are skipped, not made up`}</Banner>}
       <div className={styles.body}>
         <ScheduleCard loop={loop} busy={busy} />
         <PromptCard loop={loop} />
@@ -237,24 +294,16 @@ const LoopDetail = ({ loop }: { readonly loop: Loop }): JSX.Element => {
           </Card>
         )}
       </div>
-      <Dialog open={confirming} onClose={() => setConfirming(false)}>
-        <DialogTitle>Delete loop {loopLabel(loop)}?</DialogTitle>
-        <DialogContent>
-          <DialogContentText>Its runs' workspaces stay.</DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setConfirming(false)}>Cancel</Button>
-          <Button
-            color="error"
-            onClick={() => {
-              setConfirming(false);
-              void dispatch(removeLoop({ name: loop.name, environment: loop.environment, confirmed: true }));
-            }}
-          >
-            Delete
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <ConfirmDialog
+        open={confirming}
+        title={`Delete loop ${label}?`}
+        confirmLabel="Delete"
+        tone="danger"
+        onConfirm={() => deleteLoop()}
+        onClose={() => setConfirming(false)}
+      >
+        Its runs' workspaces stay.
+      </ConfirmDialog>
     </section>
   );
 };
@@ -269,12 +318,17 @@ export const LoopsPane = (): JSX.Element => {
   const selectedName = useAppSelector((s) => s.loops.selected);
   const selectedEnvironment = useAppSelector((s) => s.loops.selectedEnvironment);
   const loop = useAppSelector((s) => s.loops.byEnvironment[selectedEnvironment]?.items.find((l) => l.name === selectedName));
+  // Resolves to the error when the save failed, null when it was saved; the form shows the error and a remote confirm keeps open.
+  const save = async (request: NewLoop, action: typeof addLoop | typeof editLoop): Promise<AppError | null> => {
+    const result = await dispatch(action(request));
+    return action.rejected.match(result) ? (result.payload ?? null) : null;
+  };
   if (creating) {
     return (
       <LoopForm
         error={formError}
         submitting={submitting}
-        onSubmit={(request) => void dispatch(addLoop(request))}
+        onSubmit={(request) => save(request, addLoop)}
         onCancel={() => dispatch(creatingCancelled())}
       />
     );
@@ -286,7 +340,7 @@ export const LoopsPane = (): JSX.Element => {
         loop={loop}
         error={formError}
         submitting={submitting}
-        onSubmit={(request) => void dispatch(editLoop(request))}
+        onSubmit={(request) => save(request, editLoop)}
         onCancel={() => dispatch(editingCancelled())}
       />
     );
@@ -296,7 +350,7 @@ export const LoopsPane = (): JSX.Element => {
   }
   return (
     <div className={styles.empty}>
-      <p>Select a loop, or add one.</p>
+      <EmptyState title="Select a loop, or add one." action={<Button variant="outlined" onClick={() => dispatch(creatingStarted())}>New loop…</Button>} />
     </div>
   );
 };

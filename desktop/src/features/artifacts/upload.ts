@@ -41,9 +41,14 @@ export const failureMessage = (failures: readonly UploadFailure[]): string =>
 /**
  * Uploads each file in order. A file that fails is reported in `failures` and
  * the files already stored stay in `stored`. Refuses the batch before any
- * upload when a file is too large.
+ * upload when a file is too large. `onSettled` runs after each file is stored
+ * or has failed, so a caller can show how many of the batch are done.
  */
-export const uploadFiles = async (files: readonly File[], adder: ArtifactAdder): Promise<UploadResult> => {
+export const uploadFiles = async (
+  files: readonly File[],
+  adder: ArtifactAdder,
+  onSettled: () => void = () => undefined,
+): Promise<UploadResult> => {
   const oversized = files.find((file) => file.size > maxUploadBytes);
   if (oversized) {
     throw tooLarge(oversized.name);
@@ -55,6 +60,7 @@ export const uploadFiles = async (files: readonly File[], adder: ArtifactAdder):
     } catch (err: unknown) {
       result.failures.push({ name: file.name, error: toAppError(err) });
     }
+    onSettled();
   }
   return result;
 };

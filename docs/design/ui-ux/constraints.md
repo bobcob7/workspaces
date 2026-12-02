@@ -126,7 +126,7 @@ assertion; change the expected text):
 | "New shell workspace", "Open shell" | NewShellDialog.tsx | NewShellDialog.test.tsx |
 | "Restore stopped" | AgentsActions.tsx | AgentsActions.test.tsx, App.test.tsx |
 | "Open Stats" | StatsBar.tsx | StatsBar.test.tsx |
-| "Event" | CommentDialog.tsx | ActionDialogs.test.tsx |
+| "Event" (T23 renamed it "Verdict") | CommentDialog.tsx | ActionDialogs.test.tsx |
 | "Open on GitHub" | ReviewsPane.tsx, CommentDialog.tsx | ActionDialogs.test.tsx, ReviewsPane.test.tsx |
 | "Roles" (models) | ModelsGroup.tsx, RolesGroup.tsx | RolesGroup.test.tsx (check ModelsGroup.test.tsx too) |
 | "Run code on …" / "Run on …" | ConfirmRemoteCodeDialog.tsx | ConfirmRemoteCodeDialog.test.tsx, LoopForm.test.tsx |
