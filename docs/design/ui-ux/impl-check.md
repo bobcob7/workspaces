@@ -302,21 +302,21 @@ touched, so they are older than the files above.
 
 ## After T38
 
-Same script (`docs/ui/screenshots/shoot-app.mjs`), same 117 shots, same Vite dev server and mock backends. One change to the
+Same script (`docs/ui/screenshots/shoot-app.mjs`), same 117 shots (re-run on the final code, after `a6fa02c`: 59 phone and 58 desktop shots), same Vite dev server and mock backends. One change to the
 script: the overlap check now cuts each box at its scrolling ancestors, because a row scrolled half under the bottom bar is
 clipped by its scroller and its hidden half does not overlap the bar.
 
 | Check | Before (T36) | After (T38) |
 |---|---|---|
-| Phone shots with an element under 40 px | 36 of 58 (42 distinct elements) | **2 of 58**: 1 distinct element, the inline wiki-prose link `a "Rollback"` (56.9 × 16; a link inside a paragraph, which WCAG 2.5.8 exempts; not changed) |
+| Phone shots with an element under 40 px | 36 of 58 (42 distinct elements) | **2 of 59**: 1 distinct element, the inline wiki-prose link `a "Rollback"` (56.9 × 16; a link inside a paragraph, which WCAG 2.5.8 exempts; not changed) |
 | Elements 40 to 43.9 px | 36 distinct | **17 distinct**, all exactly 40 px high: the Settings buttons (`Back`, models, environments: their module CSS sets `min-height: var(--control-height-lg)` or the small size), 2 artifact thread links and the *Started from this workspace* toggle. Allowed (40 is the floor, 44 the target) |
-| Phone elements checked | 762 | 762 |
+| Phone elements checked | 762 | 769 (final code, re-run after the last app change `a6fa02c` and the reviews-row wrap) |
 | Sideways scroll (`scrollWidth > innerWidth`) | 0 of 117 | **0 of 117** |
-| Page taller than the window on desktop | 20 of 56 shots (+282 to +947 px) | **0 of 58** (phone 0 of 58) |
+| Page taller than the window on desktop | 20 of 56 shots (+282 to +947 px) | **0 of 58** (phone 0 of 59) |
 | Overlapping interactive elements | 0 pairs (but see F9, F12: the bottom bar covered content the check did not measure) | **0 pairs**; the bottom bar now reserves its height on the list column and the pane |
 | Toast over the bottom nav or reply box | 0 px | **0 px** (4 toast shots) |
 | Contrast, lowest enabled text (dark / light) | 3.55 (`Remove…`) / 4.52 | **5.10 / 4.52**; 0 enabled samples under their threshold in either theme (the 4 below are the disabled controls listed above) |
-| Cold load with `ws.theme=light`, mean luminance of the first screenshot | 246.2 / 243.1 | **246.4 / 243.8**, no dark frame (dark control 21.3 / 34.7) |
+| Cold load with `ws.theme=light`, mean luminance of the first screenshot | 246.2 / 243.1 | **246.4 / 243.6**, no dark frame (dark control 21.3 / 34.9) |
 | `tauri-mock: unhandled command` | 0 | **0** |
 | Page error `null.length` on a remote loop | every time | **gone** (F7: the mock sent nulls the Rust side turns into defaults) |
 | Redux selector warning in the Remove dialog | once per dialog | **gone**, with a test |
@@ -334,7 +334,7 @@ clipped by its scroller and its hidden half does not overlap the bar.
 | F7 | fixed in the mock | `loops.rs` turns a snapshot's `null` prompt, specs, keep, created_at and vars into `""`, `[]`, `0`, `""`, `{}`; `desktop/test/tauri-mock.js` sent the raw nulls. The app was right |
 | F8 | fixed | `RemoveDialog.tsx` selects `s.agents.entries` and derives the descendants with `useMemo` |
 | F9 | fixed | `BottomNav.module.css` wrote `#main` and `#app-list` in a CSS module, where ids are hashed, so the padding never matched. It is now `:global(...)` for `#main`, and the list column gets the padding through `.sidebar` in `App.module.css`. A guard test fails on any bare `#id` in a module |
-| F10 | fixed | `ReviewsList.tsx`: the merge tags, checks, summary and age moved to the row's second line; the title keeps the first line (the status word stays visible, as the test requires) |
+| F10 | fixed | `ReviewsList.tsx`: the merge tags, checks, summary and age moved below the title; the title keeps the first line (the status word stays visible, as the test requires). The detail line wraps onto further lines on a phone, so the summary ("2 passed, 1 failed…") is no longer cut off |
 | F11 | partly | The mock gap `__TAURI_EVENT_PLUGIN_INTERNALS__` is still there (109 page errors in the gallery run, filtered by the script); it is a test mock, not the app |
 | F12 | fixed | Same cause as F9: the report footer now ends above the bottom bar, and a real tap on *Comment on 1…* opens the Post drawer (checked with a touch tap) |
 | F13 | fixed | `ActionDialogs.module.css`: on a phone or touch screen the `Ctrl Enter` hint is hidden, *Post review* stays on one line and the counts text shrinks |
