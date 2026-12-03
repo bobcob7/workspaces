@@ -1011,3 +1011,94 @@ with `docs/ui/screenshots/shoot-app.mjs` and the committed mock, open
 Agents, press `Select`, click three rows, then `Remove 3…`; check at
 1440×900 and 390×844 (dark and light): no clipped buttons in the heading or
 bar, no horizontal scroll, bar above the bottom nav, tap targets ≥44px.
+
+---
+
+## T9. Fixes from the screenshot pass
+
+- Depends on: T8
+- Size: normal
+- Parallel with: —
+
+A screenshot pass of the real app (Vite + `desktop/test/tauri-mock.js` +
+Playwright) found five defects the jsdom tests could not see, and mockup
+mismatches. Branch `feat/bulk-agent-actions-t9`. Each fix is test-first.
+
+### Files
+
+Create: `desktop/src/features/agents/openOverlay.ts`, `openOverlay.test.ts`.
+Modify: `Sidebar.tsx`, `Sidebar.test.tsx`, `SelectionHeader.tsx`,
+`SelectionHeader.test.tsx`, `Sidebar.module.css`, `BulkBar.tsx`,
+`BulkBar.module.css`, `BulkBar.test.tsx` (all in `desktop/src/features/agents/`),
+`desktop/src/ui/ToastHost.module.css` (phone offset only) and
+`desktop/src/ui/ToastHost.test.tsx`; `BulkRemoveDialog` only if its initial
+focus is wrong and the fix is local.
+Docs: `docs/ui/mockups/agents.html`, the bulk PNGs from `shoot.mjs`,
+`docs/ui/screenshots/bulk-agent-actions/*.png` (re-taken, plus
+`web-select-light-desktop.png`).
+Must not touch: `ConfirmDialog.tsx`, `kit.css`, `kit.js`, `tokens.css`, the
+"Never touch" list, toast behaviour other than the phone offset.
+
+### The fixes
+
+1. **Esc leaves the mode.** `Sidebar.tsx` bailed when any
+   `[role="dialog"], [role="menu"]` existed; the app always mounts a closed,
+   docked, `visibility: hidden` MUI Drawer with `role="dialog"`. New
+   `hasOpenOverlay()` (`openOverlay.ts`) counts only such elements that are
+   rendered and visible: not `aria-hidden="true"` (self or ancestor), no
+   ancestor-or-self with `display: none`, computed `visibility` not `hidden`.
+   Sidebar uses it.
+2. **Bar height.** The two "Can't be …" disclosures go in one
+   `.skipped` wrapper with `max-height` and `overflow: auto` (tokens only for
+   spacing; the cap is a viewport fraction, so the bar never covers the
+   heading buttons). The disclosure buttons stay focusable inside it, so it
+   scrolls from the keyboard.
+3. **Toast above the bar on phone.** `BulkBar` publishes its height as the CSS
+   variable `--bulk-bar-height` on `document.documentElement` (ResizeObserver
+   when available) and removes it on unmount. `ToastHost.module.css` adds
+   `var(--bulk-bar-height, 0px)` to the phone `.stack` bottom only. Desktop
+   rule unchanged.
+4. **Heading fits 300 px.** In the mode the heading wraps
+   (`flex-wrap: wrap`) and the selection controls take their own full-width
+   line (`.selectionBarOn`), wrapping themselves if still too wide. Phone
+   tap targets stay `var(--hit-target-min)` (44 px on phone).
+5. **Focus.** Entering the mode through the `Select agents` button moves focus
+   to the first mode-on button; leaving the mode (Done, Esc, run finished)
+   moves focus back to `Select agents` when focus was lost (body) or inside
+   the Agents nav. Ctrl-click entry does not move focus.
+6. **Dialog initial focus.** Check that Cancel is focused when the bulk remove
+   dialog opens (`ConfirmDialog` has `autoFocus` on Cancel). Fix only if local.
+
+### Tests (each must fail if its fix is reverted)
+
+| Test | Must fail if… |
+|---|---|
+| `openOverlay.test.ts` `ignores a hidden docked drawer`, `counts an open dialog / menu`, `ignores aria-hidden and display none` | the visibility filter is removed |
+| `Sidebar.test.tsx` `Esc leaves the mode although a hidden docked drawer is mounted`; existing dialog/menu tests stay | the filter is removed, or a real open dialog stops blocking |
+| `BulkBar.test.tsx` `publishes its height as --bulk-bar-height and removes it on unmount` | the variable is not set or not removed |
+| `BulkBar.test.tsx` `the skipped lists sit in a capped scroll area` (class present; CSS file has `max-height` and `overflow: auto` on `.skipped`) | the cap is removed |
+| `ToastHost.test.tsx` `the phone stack is raised by --bulk-bar-height` (reads the CSS) | the offset is removed |
+| `SelectionHeader.test.tsx` / `Sidebar.test.tsx` `focus moves to the first control on Select and back to Select agents on Done and on Esc` (user-event, `toHaveFocus`) | either move is removed |
+| `Sidebar.test.tsx` `bulk remove dialog: Cancel has focus when it opens` | Cancel is not focused |
+
+Layout fixes (2, 4) and the real offset (3) are CSS: they are measured in the
+browser (step 4 of the task) and reported with numbers.
+
+### Mockups
+
+Update `agents-select`, `agents-select-reasons`, `agents-bulk-remove`,
+`agents-bulk-progress`, `agents-bulk-failed` to match the app: controls inline
+in the All agents heading (own line) as text buttons, `Done` not filled;
+disclosure count a muted number without parentheses; `Resume` label when
+nothing is resumable; Details lines `name: message`. Re-shoot with `shoot.mjs
+agents.html`; only the bulk PNGs may change.
+
+### Verify
+
+```bash
+npx vitest run --maxWorkers=2 --testTimeout=60000 src/features/agents src/ui/ToastHost.test.tsx
+npx vitest run --maxWorkers=2 --testTimeout=60000
+npm run typecheck
+cd .. && node docs/ui/mockups/shoot.mjs --check && node docs/ui/contrast.mjs --check
+grep -nE '#[0-9a-fA-F]{3,6}\b|z-index: *[0-9]|[0-9]+ms' desktop/src/features/agents/*.module.css desktop/src/ui/ToastHost.module.css   # no new hits
+```
