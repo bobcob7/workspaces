@@ -11,7 +11,7 @@ import {
   type BulkRun,
 } from "./bulkSlice";
 import { selectionStarted } from "./selectionSlice";
-import { eligibilityContext, planBulk, type BulkPlan } from "./selection";
+import { eligibilityContext, planBulk, withDescendants, type BulkPlan } from "./selection";
 import { runBounded, summarize } from "./bulk";
 import type { RootState } from "../../store";
 
@@ -142,12 +142,12 @@ describe("bulk slice", () => {
     const api = fakeApi({ listEntries: vi.fn(async () => listingOf([])) });
 
     const single = testStore({ api });
-    await single.dispatch(runBulk({ plan: planRemove(single, entries, ["orch"]) }));
+    await single.dispatch(runBulk({ plan: planRemove(single, entries, withDescendants(entries, ["orch"])) }));
     await settle();
     expect(lastToast(single)).toMatchObject({ severity: "success", message: "Removed 1 agent and 3 it started" });
 
     const withSkipped = testStore({ api });
-    await withSkipped.dispatch(runBulk({ plan: planRemove(withSkipped, entries, ["orch", "solo", "shell"]) }));
+    await withSkipped.dispatch(runBulk({ plan: planRemove(withSkipped, entries, withDescendants(entries, ["orch", "solo", "shell"])) }));
     await settle();
     expect(lastToast(withSkipped)).toMatchObject({ severity: "success", message: "Removed 2 agents and 3 they started; skipped 1" });
     expect(withSkipped.getState().bulk.run?.skipped).toBe(1);
@@ -159,12 +159,12 @@ describe("bulk slice", () => {
 
     const openParent = testStore({ api });
     openParent.dispatch(selected("orch"));
-    await openParent.dispatch(runBulk({ plan: planRemove(openParent, entries, ["orch"]) }));
+    await openParent.dispatch(runBulk({ plan: planRemove(openParent, entries, withDescendants(entries, ["orch"])) }));
     expect(openParent.getState().ui.selectedKey).toBeNull();
 
     const openChild = testStore({ api });
     openChild.dispatch(selected("t1"));
-    await openChild.dispatch(runBulk({ plan: planRemove(openChild, entries, ["orch"]) }));
+    await openChild.dispatch(runBulk({ plan: planRemove(openChild, entries, withDescendants(entries, ["orch"])) }));
     expect(openChild.getState().ui.selectedKey).toBeNull();
   });
 
@@ -190,7 +190,7 @@ describe("bulk slice", () => {
     const api = fakeApi({ listEntries: vi.fn(async () => listingOf([])) });
     const store = testStore({ api });
 
-    await store.dispatch(runBulk({ plan: planRemove(store, entries, ["orch"]) }));
+    await store.dispatch(runBulk({ plan: planRemove(store, entries, withDescendants(entries, ["orch"])) }));
 
     const included = store.getState().bulk.run?.items[0]?.included ?? [];
     expect([...included].sort()).toEqual(["rev", "t1", "t1r"]);
@@ -569,7 +569,7 @@ describe("bulk slice: internal errors, ids and plans built by hand", () => {
 
   it("a hand-built resume plan with no workspace id fails that item without calling the backend", async () => {
     const orphan = entry({ key: "x", workspaceId: null, name: "x", sessionId: "s-x", status: "stopped" });
-    const plan: BulkPlan = { action: "resume", items: [{ entry: orphan, included: [] }], skipped: [], covered: [], total: 1 };
+    const plan: BulkPlan = { action: "resume", items: [{ entry: orphan, included: [], keepChildren: false, kept: [], dependsOn: [] }], skipped: [], covered: [], total: 1 };
     const resumeAgent = vi.fn(async (workspaceId: string) => ({ id: workspaceId, restored: true, state: "stopped" }));
     const store = testStore({ api: fakeApi({ resumeAgent, listEntries: vi.fn(async () => listingOf([orphan])) }) });
 

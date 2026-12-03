@@ -6,6 +6,7 @@ import {
   eligibility,
   planBulk,
   plural,
+  withDescendants,
   removeEligibility,
   resumeEligibility,
   type EligibilityContext,
@@ -100,15 +101,20 @@ describe("planBulk", () => {
   const entries = treeEntries();
 
   it("plan: a selected child of a selected parent is covered, not planned", () => {
-    const plan = planBulk("remove", entries, ["orch", "t1"], contextOf);
+    const plan = planBulk("remove", entries, withDescendants(entries, ["orch", "t1"]), contextOf);
     expect(keysOf(plan.items)).toEqual(["orch"]);
-    expect(plan.covered.map((c) => [c.entry.key, c.by.key])).toEqual([["t1", "orch"]]);
+    expect(plan.covered.map((c) => [c.entry.key, c.by.key])).toEqual([
+      ["rev", "orch"],
+      ["t1", "orch"],
+      ["t1r", "orch"],
+    ]);
   });
 
   it("plan: covered by the top-most selected ancestor", () => {
-    const plan = planBulk("remove", entries, ["orch", "t1", "t1r"], contextOf);
+    const plan = planBulk("remove", entries, withDescendants(entries, ["orch", "t1", "t1r"]), contextOf);
     expect(keysOf(plan.items)).toEqual(["orch"]);
     expect(plan.covered.map((c) => [c.entry.key, c.by.key])).toEqual([
+      ["rev", "orch"],
       ["t1", "orch"],
       ["t1r", "orch"],
     ]);
@@ -122,20 +128,20 @@ describe("planBulk", () => {
   });
 
   it("plan: included lists every descendant and total counts each once", () => {
-    const single = planBulk("remove", entries, ["orch"], contextOf);
+    const single = planBulk("remove", entries, withDescendants(entries, ["orch"]), contextOf);
     expect(keysOf(single.items)).toEqual(["orch"]);
     expect(single.items[0]?.included.map((e) => e.key).sort()).toEqual(["rev", "t1", "t1r"]);
     expect(single.total).toBe(4);
 
-    const withCovered = planBulk("remove", entries, ["orch", "t1", "solo"], contextOf);
+    const withCovered = planBulk("remove", entries, withDescendants(entries, ["orch", "t1", "solo"]), contextOf);
     expect(withCovered.total).toBe(5);
   });
 
-  it("plan: resume never covers or includes children", () => {
+  it("plan: resume never covers or includes children, and lists the child first", () => {
     const parent = entry({ key: "p", workspaceId: "p", status: "stopped" });
     const child = entry({ key: "c", workspaceId: "c", parentId: "p", status: "stopped" });
     const plan = planBulk("resume", [parent, child], ["p", "c"], contextOf);
-    expect(keysOf(plan.items)).toEqual(["p", "c"]);
+    expect(keysOf(plan.items)).toEqual(["c", "p"]);
     expect(plan.items.every((i) => i.included.length === 0)).toBe(true);
     expect(plan.covered).toEqual([]);
     expect(plan.total).toBe(2);

@@ -1,7 +1,7 @@
 import type { Entry, RemoteEnvironment } from "../../api";
 import { entryActions, type ActionState } from "./remote";
-import { descendantsOf, isLive } from "./status";
-import { ancestorKeys } from "./tree";
+import { childrenOf, descendantsOf, isLive, sweptWithRemoval } from "./status";
+import { ancestorKeys, buildForest, type TreeNode } from "./tree";
 
 export type BulkAction = "resume" | "remove";
 
@@ -110,7 +110,14 @@ export const eligibility = (action: BulkAction, entry: Entry, ctx: EligibilityCo
 
 export interface PlannedItem {
   readonly entry: Entry;
+  /** Descendants removed with it (remove only): all of them when keepChildren is false, else only the ones the controller sweeps anyway. */
   readonly included: readonly Entry[];
+  /** Remove only: false when every descendant is selected (they go with it), true when some are not. */
+  readonly keepChildren: boolean;
+  /** Remove with keepChildren: the direct children that are neither removed nor swept; they become top-level agents. */
+  readonly kept: readonly Entry[];
+  /** Keys of the plan items that must settle before this one starts (the plan items below it); [] for resume. */
+  readonly dependsOn: readonly string[];
 }
 export interface SkippedItem {
   readonly entry: Entry;
@@ -122,6 +129,7 @@ export interface CoveredItem {
 }
 export interface BulkPlan {
   readonly action: BulkAction;
+  /** Children first (post-order of the tree order). */
   readonly items: readonly PlannedItem[];
   readonly skipped: readonly SkippedItem[];
   readonly covered: readonly CoveredItem[];
@@ -129,9 +137,89 @@ export interface BulkPlan {
   readonly total: number;
 }
 
+/** Every entry, hidden ones too, as the Agents tree orders them (siblings most recent first). */
+const everything = { query: "", status: "all", showHidden: true } as const;
+
+/** The entries in pre-order and in post-order of the tree over all entries. */
+const forestOrder = (entries: readonly Entry[]): { readonly pre: readonly Entry[]; readonly post: readonly Entry[] } => {
+  const pre: Entry[] = [];
+  const post: Entry[] = [];
+  const visit = (node: TreeNode): void => {
+    pre.push(node.entry);
+    node.children.forEach(visit);
+    post.push(node.entry);
+  };
+  buildForest(entries, everything, null).forEach(visit);
+  return { pre, post };
+};
+
+/** All entry keys in tree order (pre-order: a parent, then its children most recent first, each with their own). */
+export const treeOrder = (entries: readonly Entry[]): string[] => forestOrder(entries).pre.map((e) => e.key);
+
+/** The keys of every descendant of the entry with key (all levels), in tree order. */
+export const subtreeKeys = (entries: readonly Entry[], key: string): string[] => {
+  const entry = entries.find((e) => e.key === key);
+  if (entry === undefined) {
+    return [];
+  }
+  const below = new Set(descendantsOf(entries, entry).map((d) => d.entry.key));
+  return treeOrder(entries).filter((k) => below.has(k));
+};
+
+/** The keys and all their descendants, no duplicates, in tree order; keys no entry has come last in the given order. */
+export const withDescendants = (entries: readonly Entry[], keys: readonly string[]): string[] => {
+  const wanted = new Set<string>();
+  for (const key of keys) {
+    wanted.add(key);
+    for (const below of subtreeKeys(entries, key)) {
+      wanted.add(below);
+    }
+  }
+  const ordered = treeOrder(entries).filter((key) => wanted.has(key));
+  const known = new Set(ordered);
+  return [...ordered, ...[...wanted].filter((key) => !known.has(key))];
+};
+
 /**
- * Plans a bulk action over the selected keys, in screen order. Ineligible entries are skipped with their reason.
- * For remove, an eligible entry whose selected, eligible ancestor will remove it is covered by the top-most such ancestor.
+ * The selected keys that stay selected after the rows on screen change: a key stays when its row is visible,
+ * or when one of its ancestors is selected and itself kept (recursively). Keeps the order of keys.
+ */
+export const retainedKeys = (
+  entries: readonly Entry[],
+  keys: readonly string[],
+  visibleKeys: readonly string[],
+): string[] => {
+  const selectedKeys = new Set(keys);
+  const visible = new Set(visibleKeys);
+  const memo = new Map<string, boolean>();
+  const trail = new Set<string>();
+  const kept = (key: string): boolean => {
+    const known = memo.get(key);
+    if (known !== undefined) {
+      return known;
+    }
+    if (visible.has(key)) {
+      memo.set(key, true);
+      return true;
+    }
+    if (trail.has(key)) {
+      return false;
+    }
+    trail.add(key);
+    const result = ancestorKeys(entries, key).some((ancestor) => selectedKeys.has(ancestor) && kept(ancestor));
+    trail.delete(key);
+    memo.set(key, result);
+    return result;
+  };
+  return keys.filter(kept);
+};
+
+/**
+ * Plans a bulk action over the selected keys, in any order (it orders by the tree itself). Ineligible entries are skipped with their reason.
+ * Resume: the eligible ones, every selected descendant before its ancestor (post-order of the tree order).
+ * Remove: each top-most eligible agent is an item; it removes its whole subtree (keepChildren false) when every descendant is selected,
+ * else only itself (keepChildren true) and its unselected direct children become top-level; selected descendants are covered by an item
+ * that removes them, or are items of their own, listed children first, each depending on the items below it.
  */
 export const planBulk = (
   action: BulkAction,
@@ -139,62 +227,82 @@ export const planBulk = (
   orderedKeys: readonly string[],
   contextFor: (entry: Entry) => EligibilityContext,
 ): BulkPlan => {
-  const byKey = new Map(entries.map((e) => [e.key, e] as const));
-  const seen = new Set<string>();
-  const selected: Entry[] = [];
-  for (const key of orderedKeys) {
-    const entry = byKey.get(key);
-    if (entry === undefined || seen.has(key)) {
-      continue;
-    }
-    seen.add(key);
-    selected.push(entry);
-  }
+  const { pre, post } = forestOrder(entries);
+  const wanted = new Set(orderedKeys);
+  const selected = pre.filter((e) => wanted.has(e.key));
 
   const eligibleKeys = new Set<string>();
-  const skipped: SkippedItem[] = [];
+  const ineligible: SkippedItem[] = [];
   for (const entry of selected) {
     const state = eligibility(action, entry, contextFor(entry));
     if (state.enabled) {
       eligibleKeys.add(entry.key);
     } else {
-      skipped.push({ entry, reason: state.reason });
+      ineligible.push({ entry, reason: state.reason });
     }
   }
 
-  const items: PlannedItem[] = [];
-  const covered: CoveredItem[] = [];
-  let total = 0;
-  const counted = new Set<string>();
-  const count = (e: Entry): void => {
-    if (!counted.has(e.key)) {
-      counted.add(e.key);
-      total += 1;
-    }
-  };
+  if (action === "resume") {
+    const items = post
+      .filter((e) => eligibleKeys.has(e.key))
+      .map((entry): PlannedItem => ({ entry, included: [], keepChildren: false, kept: [], dependsOn: [] }));
+    return { action, items, skipped: ineligible, covered: [], total: items.length };
+  }
 
+  const byKey = new Map(entries.map((e) => [e.key, e] as const));
+  const planned = new Map<string, PlannedItem>();
+  const below = new Map<string, ReadonlySet<string>>();
+  const covered: CoveredItem[] = [];
   for (const entry of selected) {
     if (!eligibleKeys.has(entry.key)) {
       continue;
     }
-    if (action === "remove") {
-      // ancestorKeys is nearest first, so the last qualifying key is the top-most one.
-      const by = ancestorKeys(entries, entry.key).filter((key) => eligibleKeys.has(key)).at(-1);
-      const coverer = by === undefined ? undefined : byKey.get(by);
-      if (coverer !== undefined) {
-        covered.push({ entry, by: coverer });
-        continue;
-      }
+    // ancestorKeys is nearest first, so the last qualifying key is the top-most one.
+    const by = ancestorKeys(entries, entry.key).filter((key) => planned.get(key)?.keepChildren === false).at(-1);
+    const coverer = by === undefined ? undefined : byKey.get(by);
+    if (coverer !== undefined) {
+      covered.push({ entry, by: coverer });
+      continue;
     }
-    const included = action === "remove" ? descendantsOf(entries, entry).map((d) => d.entry) : [];
-    items.push({ entry, included });
-    count(entry);
-    for (const child of included) {
-      count(child);
+    const descendants = descendantsOf(entries, entry);
+    below.set(entry.key, new Set(descendants.map((d) => d.entry.key)));
+    const keepChildren = !descendants.every((d) => wanted.has(d.entry.key));
+    if (!keepChildren) {
+      planned.set(entry.key, { entry, included: descendants.map((d) => d.entry), keepChildren, kept: [], dependsOn: [] });
+      continue;
     }
+    const swept = sweptWithRemoval(
+      descendants.filter((d) => !wanted.has(d.entry.key)),
+      entry,
+    );
+    planned.set(entry.key, {
+      entry,
+      included: descendants.filter((d) => swept.has(d.entry.key)).map((d) => d.entry),
+      keepChildren,
+      kept: childrenOf(entries, entry).filter((child) => !eligibleKeys.has(child.key) && !swept.has(child.key)),
+      dependsOn: [],
+    });
   }
 
-  return { action, items, skipped, covered, total };
+  const items = post
+    .filter((e) => planned.has(e.key))
+    .map((e): PlannedItem => {
+      const item = planned.get(e.key) as PlannedItem;
+      const under = below.get(e.key) ?? new Set<string>();
+      return { ...item, dependsOn: post.filter((o) => planned.has(o.key) && under.has(o.key)).map((o) => o.key) };
+    });
+  const removesAll = (key: string): boolean => items.some((item) => !item.keepChildren && below.get(item.entry.key)?.has(key) === true);
+  // A selected agent under an item that removes its whole subtree goes with it, whatever its own eligibility.
+  const skipped = ineligible.filter((s) => !removesAll(s.entry.key));
+
+  const counted = new Set<string>();
+  for (const item of items) {
+    counted.add(item.entry.key);
+    for (const child of item.included) {
+      counted.add(child.key);
+    }
+  }
+  return { action, items, skipped, covered, total: counted.size };
 };
 
 /** "1 agent", "2 agents". */

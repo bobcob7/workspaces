@@ -24,9 +24,9 @@ describe("selection slice", () => {
   });
 
   it("toggling adds then removes a key and moves the anchor", () => {
-    const added = reduce({ active: true, keys: ["a"], anchor: "a" }, keyToggled("b"));
+    const added = reduce({ active: true, keys: ["a"], anchor: "a" }, keyToggled({ key: "b", subtree: [] }));
     expect(added).toEqual({ active: true, keys: ["a", "b"], anchor: "b" });
-    const removed = reduce(added, keyToggled("a"));
+    const removed = reduce(added, keyToggled({ key: "a", subtree: [] }));
     expect(removed).toEqual({ active: true, keys: ["b"], anchor: "a" });
   });
 

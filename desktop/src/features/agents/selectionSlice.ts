@@ -21,11 +21,14 @@ const selectionSlice = createSlice({
       anchor: action.payload.at(-1) ?? null,
     }),
     selectionEnded: (): SelectionState => ({ active: false, keys: [], anchor: null }),
-    keyToggled: (state, action: PayloadAction<string>) => {
-      state.keys = state.keys.includes(action.payload)
-        ? state.keys.filter((key) => key !== action.payload)
-        : [...state.keys, action.payload];
-      state.anchor = action.payload;
+    /** Toggles key and its subtree (the descendant keys, in tree order): a selected key removes them all, else they are appended. The anchor is key. */
+    keyToggled: (state, action: PayloadAction<{ readonly key: string; readonly subtree: readonly string[] }>) => {
+      const { key, subtree } = action.payload;
+      const group = new Set([key, ...subtree]);
+      state.keys = state.keys.includes(key)
+        ? state.keys.filter((k) => !group.has(k))
+        : [...state.keys, ...[...group].filter((k) => !state.keys.includes(k))];
+      state.anchor = key;
     },
     rangeSelected: (state, action: PayloadAction<readonly string[]>) => {
       state.keys = unique([...state.keys, ...action.payload]);

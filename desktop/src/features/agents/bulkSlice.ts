@@ -8,6 +8,7 @@ import { noticeShown, selected, sectionChosen } from "../ui/uiSlice";
 import { fetchEntries } from "./agentsSlice";
 import { BULK_CONCURRENCY, runBounded, summarize, type BulkOutcome, type BulkTask } from "./bulk";
 import { allSelected, selectionEnded, selectionStarted } from "./selectionSlice";
+import { ancestorKeys } from "./tree";
 import { eligibilityContext, planBulk, type BulkAction, type BulkPlan, type EligibilityContext } from "./selection";
 
 export type BulkItemStatus = "queued" | "running" | "done" | "failed" | "cancelled";
@@ -19,6 +20,10 @@ export interface BulkItem {
   readonly error: AppError | null;
   /** Keys removed with it (remove only). */
   readonly included: readonly string[];
+  /** Remove only: false when every descendant went with it, true when it was removed on its own. */
+  readonly keepChildren?: boolean;
+  /** Remove with keepChildren: keys of the direct children that became top-level agents. */
+  readonly kept?: readonly string[];
 }
 
 export interface BulkRun {
@@ -125,6 +130,33 @@ export const eligibilityContextFor = (state: RootState): ((entry: Entry) => Elig
     now: Date.now(),
   });
 
+/** One line per failed item whose nearest ancestor in the plan was then handled (resumed or removed): the child's fate depends on the parent. */
+const childNotes = (
+  plan: BulkPlan,
+  entries: readonly Entry[],
+  outcomes: readonly BulkOutcome[],
+  names: Readonly<Record<string, string>>,
+): string[] => {
+  const status = new Map(outcomes.map((o) => [o.key, o.status] as const));
+  const notes: string[] = [];
+  for (const outcome of outcomes) {
+    if (outcome.status !== "failed") {
+      continue;
+    }
+    const parent = ancestorKeys(entries, outcome.key).find((key) => status.has(key));
+    if (parent === undefined || status.get(parent) !== "done") {
+      continue;
+    }
+    const child = names[outcome.key] ?? outcome.key;
+    notes.push(
+      plan.action === "resume"
+        ? `${child} failed before its parent ${names[parent] ?? parent} was resumed`
+        : `${child} could not be removed and is now a top-level agent`,
+    );
+  }
+  return notes;
+};
+
 /** Runs a plan: refuses (condition) while a run is unfinished or the plan has no items. */
 export const runBulk = createAppThunk<void, { readonly plan: BulkPlan }>(
   "bulk/run",
@@ -137,13 +169,17 @@ export const runBulk = createAppThunk<void, { readonly plan: BulkPlan }>(
       status: "queued",
       error: null,
       included: item.included.map((child) => child.key),
+      keepChildren: item.keepChildren,
+      kept: item.kept.map((child) => child.key),
     }));
+    const entries = getState().agents.entries;
     const included = plan.items.reduce((count, item) => count + item.included.length, 0);
     dispatch(runStarted({ action: plan.action, items, skipped: plan.skipped.length }));
 
     try {
-      const tasks: BulkTask[] = plan.items.map(({ entry }) => ({
+      const tasks: BulkTask[] = plan.items.map(({ entry, keepChildren, dependsOn }) => ({
         key: entry.key,
+        dependsOn,
         run:
           plan.action === "resume"
             ? async () => {
@@ -156,7 +192,7 @@ export const runBulk = createAppThunk<void, { readonly plan: BulkPlan }>(
                 if (entry.sessionId !== null) {
                   await dispatch(closeTerminal(`attach:${entry.sessionId}`));
                 }
-                await extra.api.removeEntry(entry.workspaceId, entry.sessionId, false, entry.environment);
+                await extra.api.removeEntry(entry.workspaceId, entry.sessionId, keepChildren, entry.environment);
               },
       }));
 
@@ -188,7 +224,11 @@ export const runBulk = createAppThunk<void, { readonly plan: BulkPlan }>(
       }
 
       dispatch(runFinished());
-      const summary = summarize(plan.action, outcomes, names, { included, skipped: plan.skipped.length });
+      const summary = summarize(plan.action, outcomes, names, {
+        included,
+        skipped: plan.skipped.length,
+        notes: childNotes(plan, entries, outcomes, names),
+      });
       dispatch(
         noticeShown({
           severity: summary.severity,

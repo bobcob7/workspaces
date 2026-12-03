@@ -28,7 +28,7 @@ import {
   stopRequested,
   type BulkItemStatus,
 } from "./bulkSlice";
-import { eligibilityContext, planBulk } from "./selection";
+import { eligibilityContext, planBulk, withDescendants } from "./selection";
 import {
   allSelected as selectAllKeys,
   keyToggled,
@@ -178,9 +178,9 @@ export const Sidebar = (): JSX.Element => {
     [visibleRows, checkedKeys],
   );
   const resumePlan = useMemo(() => planBulk("resume", allEntries, orderedSelected, ctxFor), [allEntries, orderedSelected, ctxFor]);
-  const removePlan = useMemo(() => planBulk("remove", allEntries, orderedSelected, ctxFor), [allEntries, orderedSelected, ctxFor]);
+  const removePlan = useMemo(() => planBulk("remove", allEntries, withDescendants(allEntries, orderedSelected), ctxFor), [allEntries, orderedSelected, ctxFor]);
   const confirmPlan = useMemo(
-    () => planBulk("remove", allEntries, confirmKeys ?? [], ctxFor),
+    () => planBulk("remove", allEntries, withDescendants(allEntries, confirmKeys ?? []), ctxFor),
     [allEntries, confirmKeys, ctxFor],
   );
   // The status of each row in the run, so its row can show a spinner, a failed tag or not started.
@@ -292,7 +292,7 @@ export const Sidebar = (): JSX.Element => {
                     ? {
                         checkedKeys,
                         anchorKey: selection.anchor,
-                        onToggle: (key) => dispatch(keyToggled(key)),
+                        onToggle: (key) => dispatch(keyToggled({ key, subtree: [] })),
                         onRange: (keys) => dispatch(rangeSelected(keys)),
                       }
                     : undefined

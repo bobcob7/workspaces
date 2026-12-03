@@ -7,6 +7,8 @@ export const BULK_CONCURRENCY: Readonly<Record<BulkAction, number>> = { resume: 
 export interface BulkTask {
   readonly key: string;
   readonly run: () => Promise<unknown>;
+  /** Keys of tasks in the list that must settle (done, failed or cancelled) before this one starts; unknown keys are ignored. */
+  readonly dependsOn?: readonly string[];
 }
 
 export type BulkOutcome =
@@ -41,26 +43,54 @@ const settle = async (task: BulkTask, options: BulkRunOptions): Promise<BulkOutc
   return outcome;
 };
 
-/** Runs at most `concurrency` tasks at once; never rejects; outcomes in task order. */
-export const runBounded = async (
-  tasks: readonly BulkTask[],
-  options: BulkRunOptions,
-): Promise<readonly BulkOutcome[]> => {
+/**
+ * Runs at most `concurrency` tasks at once; a task starts only after every task it depends on has settled (among ready tasks, in list order);
+ * never rejects for a task's failure; outcomes in task order. A dependency cycle doesn't deadlock: when nothing runs, the first waiting task starts.
+ */
+export const runBounded = (tasks: readonly BulkTask[], options: BulkRunOptions): Promise<readonly BulkOutcome[]> => {
   const limit = Number.isNaN(options.concurrency) ? 1 : Math.max(1, Math.floor(options.concurrency));
   const outcomes: BulkOutcome[] = new Array<BulkOutcome>(tasks.length);
-  let next = 0;
-  const worker = async (): Promise<void> => {
-    while (next < tasks.length) {
-      const index = next;
-      next += 1;
-      const task = tasks[index];
-      if (task !== undefined) {
-        outcomes[index] = await settle(task, options);
-      }
+  const keys = new Set(tasks.map((task) => task.key));
+  const started = new Set<number>();
+  const settledKeys = new Set<string>();
+  return new Promise<readonly BulkOutcome[]>((resolve, reject) => {
+    let running = 0;
+    let finished = 0;
+    if (tasks.length === 0) {
+      resolve(outcomes);
+      return;
     }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, tasks.length) }, () => worker()));
-  return outcomes;
+    const isReady = (task: BulkTask): boolean =>
+      (task.dependsOn ?? []).every((dep) => dep === task.key || !keys.has(dep) || settledKeys.has(dep));
+    const pump = (): void => {
+      while (running < limit) {
+        let index = tasks.findIndex((task, i) => !started.has(i) && isReady(task));
+        if (index < 0 && running === 0) {
+          index = tasks.findIndex((_, i) => !started.has(i));
+        }
+        const task = tasks[index];
+        if (task === undefined) {
+          return;
+        }
+        started.add(index);
+        running += 1;
+        settle(task, options)
+          .then((outcome) => {
+            outcomes[index] = outcome;
+            settledKeys.add(task.key);
+            running -= 1;
+            finished += 1;
+            if (finished === tasks.length) {
+              resolve(outcomes);
+            } else {
+              pump();
+            }
+          })
+          .catch(reject);
+      }
+    };
+    pump();
+  });
 };
 
 export interface BulkSummary {
@@ -108,7 +138,12 @@ export const summarize = (
   action: BulkAction,
   outcomes: readonly BulkOutcome[],
   names: Readonly<Record<string, string>>,
-  extra: { readonly included: number; readonly skipped: number },
+  extra: {
+    readonly included: number;
+    readonly skipped: number;
+    /** Extra lines for the detail of a failure toast, after the failures (a child failed before its parent was handled). */
+    readonly notes?: readonly string[];
+  },
 ): BulkSummary => {
   const n = outcomes.length;
   const done = outcomes.filter((o) => o.status === "done").length;
@@ -122,7 +157,7 @@ export const summarize = (
     return {
       severity: "error",
       message: `${prefix}${listNames(prefix, failedNames)}`,
-      detail: failed.map((o) => `${names[o.key] ?? o.key}: ${o.error.message}`).join("\n"),
+      detail: [...failed.map((o) => `${names[o.key] ?? o.key}: ${o.error.message}`), ...(extra.notes ?? [])].join("\n"),
       retry: true,
     };
   }

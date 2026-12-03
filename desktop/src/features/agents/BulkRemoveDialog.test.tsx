@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { entry, treeEntries } from "../../test/fixtures";
 import { BulkRemoveDialog } from "./BulkRemoveDialog";
-import { planBulk } from "./selection";
+import { planBulk, withDescendants } from "./selection";
 
 const noContext = () => ({ environment: undefined, now: 0, busy: false });
 
@@ -12,7 +12,7 @@ const withPaths = () => treeEntries().map((e) => ({ ...e, path: `/w/${e.key}` })
 const WARNING =
   "Their agents are stopped and deleted, and their workspaces removed with anything not pushed: uncommitted changes, unpushed commits and stashes.";
 
-const planFor = (keys: readonly string[], entries = treeEntries()) => planBulk("remove", entries, keys, noContext);
+const planFor = (keys: readonly string[], entries = treeEntries()) => planBulk("remove", entries, withDescendants(entries, keys), noContext);
 
 const renderDialog = (plan: ReturnType<typeof planFor>, entries = treeEntries(), onConfirm = vi.fn(), onClose = vi.fn()) => {
   render(<BulkRemoveDialog plan={plan} entries={entries} open onClose={onClose} onConfirm={onConfirm} />);
