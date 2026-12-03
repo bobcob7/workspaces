@@ -15,7 +15,8 @@ export type UndoKind =
   | "resumeAgent"
   | "fetchAll"
   | "fetchRepo"
-  | "syncGlobal";
+  | "syncGlobal"
+  | "retryBulk";
 
 /** A reversible action: serializable, so a notice carries the kind and its target and the handler is looked up by kind. */
 export interface UndoAction {

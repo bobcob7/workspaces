@@ -3,6 +3,7 @@ import { useDispatch, useSelector, useStore } from "react-redux";
 import type { Api } from "./api";
 import { agentsReducer } from "./features/agents/agentsSlice";
 import { artifactsReducer } from "./features/artifacts/artifactsSlice";
+import { bulkReducer } from "./features/agents/bulkSlice";
 import { actionsReducer } from "./features/reviews/actionsSlice";
 import { environmentsReducer } from "./features/environments/environmentsSlice";
 import { conversationsReducer } from "./features/conversation/conversationSlice";
@@ -31,6 +32,7 @@ export const rootReducer = combineReducers({
   actions: actionsReducer,
   agents: agentsReducer,
   artifacts: artifactsReducer,
+  bulk: bulkReducer,
   conversations: conversationsReducer,
   environments: environmentsReducer,
   loopData: loopDataReducer,

@@ -1,5 +1,6 @@
 import type { UndoHandler, UndoKind } from "../undo";
 import { reopenThread } from "./artifacts/undo";
+import { undoRetryBulk } from "./agents/bulkSlice";
 import { undoResumeAgent, undoUnhide } from "./agents/undo";
 import { undoResumeLoop } from "./loops/undo";
 import { undoRestoreMemory } from "./loops/loopDataSlice";
@@ -25,6 +26,7 @@ const handlers: Readonly<Record<UndoKind, UndoHandler>> = {
   fetchAll: undoFetchAll,
   fetchRepo: undoFetchRepo,
   syncGlobal: undoSyncGlobal,
+  retryBulk: undoRetryBulk,
 };
 
 /** The handler for a kind. */

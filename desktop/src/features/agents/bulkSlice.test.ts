@@ -1,0 +1,281 @@
+import { describe, expect, it, vi } from "vitest";
+import type { Entry, Listing } from "../../api";
+import { entry, fakeApi, fakeHost, remoteEnvironment, testStore, treeEntries } from "../../test/fixtures";
+import { selected } from "../ui/uiSlice";
+import {
+  eligibilityContext,
+  eligibilityContextFor,
+  removeConfirmOpened,
+  runBulk,
+  stopRequested,
+  undoRetryBulk,
+  type BulkRun,
+} from "./bulkSlice";
+import { selectionStarted } from "./selectionSlice";
+import { planBulk } from "./selection";
+import type { RootState } from "../../store";
+
+/** A promise a test settles by hand. */
+const deferred = (): { promise: Promise<void>; resolve: () => void; reject: (reason: unknown) => void } => {
+  let resolve: () => void = () => undefined;
+  let reject: (reason: unknown) => void = () => undefined;
+  const promise = new Promise<void>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+};
+
+/** Lets pending work (the runner, the list refresh) finish. */
+const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+const stopped = (key: string, workspaceId = key): Entry =>
+  entry({ key, workspaceId, name: key, sessionId: `s-${key}`, status: "stopped" });
+
+const planResume = (store: { getState: () => RootState }, entries: readonly Entry[], keys: readonly string[]) =>
+  planBulk("resume", entries, keys, eligibilityContextFor(store.getState()));
+
+const planRemove = (store: { getState: () => RootState }, entries: readonly Entry[], keys: readonly string[]) =>
+  planBulk("remove", entries, keys, eligibilityContextFor(store.getState()));
+
+const listingOf = (entries: readonly Entry[]): Listing => ({ entries, warnings: [] });
+
+const lastToast = (store: { getState: () => RootState }) => store.getState().ui.toasts.at(-1);
+
+describe("bulk slice", () => {
+  it("resume calls resumeAgent once per item, one at a time", async () => {
+    let inflight = 0;
+    let peak = 0;
+    const resumeAgent = vi.fn(async (workspaceId: string) => {
+      inflight += 1;
+      peak = Math.max(peak, inflight);
+      await settle();
+      inflight -= 1;
+      return { id: workspaceId, restored: true, state: "stopped" };
+    });
+    const entries = [stopped("a"), stopped("b")];
+    const api = fakeApi({ resumeAgent, listEntries: vi.fn(async () => listingOf(entries)) });
+    const store = testStore({ api });
+
+    await store.dispatch(runBulk({ plan: planResume(store, entries, ["a", "b"]) }));
+
+    expect(resumeAgent.mock.calls).toEqual([
+      ["a", "local"],
+      ["b", "local"],
+    ]);
+    expect(peak).toBe(1);
+  });
+
+  it("remove closes the attach terminal, then removes with keepChildren false", async () => {
+    const terminals = fakeHost();
+    const api = fakeApi({ listEntries: vi.fn(async () => listingOf([])) });
+    const store = testStore({ api, terminals });
+    const target = entry();
+
+    await store.dispatch(runBulk({ plan: planRemove(store, [target], [target.key]) }));
+
+    expect(terminals.close).toHaveBeenCalledWith("attach:e8cdf5d8");
+    expect(api.removeEntry).toHaveBeenCalledWith("fix-login", "e8cdf5d8", false, "local");
+    const closedAt = vi.mocked(terminals.close).mock.invocationCallOrder[0] ?? Infinity;
+    const removedAt = vi.mocked(api.removeEntry).mock.invocationCallOrder[0] ?? -Infinity;
+    expect(closedAt).toBeLessThan(removedAt);
+  });
+
+  it("partial failure: an error toast with Retry and Details, failed keys stay selected", async () => {
+    const entries = [stopped("a"), stopped("b")];
+    const api = fakeApi({
+      resumeAgent: vi.fn(async (workspaceId: string) => {
+        if (workspaceId === "a") {
+          throw new Error("no respawn");
+        }
+        return { id: workspaceId, restored: true, state: "stopped" };
+      }),
+      listEntries: vi.fn(async () => listingOf(entries)),
+    });
+    const store = testStore({ api });
+
+    await store.dispatch(runBulk({ plan: planResume(store, entries, ["a", "b"]) }));
+    await settle();
+
+    const runId = store.getState().bulk.run?.id;
+    expect(lastToast(store)).toMatchObject({
+      severity: "error",
+      message: "Couldn't resume 1 of 2 agents: a",
+      detail: "a: no respawn",
+      action: { label: "Retry", command: { kind: "retryBulk", target: runId } },
+    });
+    expect(store.getState().selection.keys).toEqual(["a"]);
+  });
+
+  it("success: one success toast, one refresh, selection mode ends", async () => {
+    const entries = [stopped("a"), stopped("b")];
+    const api = fakeApi({ listEntries: vi.fn(async () => listingOf(entries)) });
+    const store = testStore({ api });
+    store.dispatch(selectionStarted(["a", "b"]));
+
+    await store.dispatch(runBulk({ plan: planResume(store, entries, ["a", "b"]) }));
+    await settle();
+
+    const toasts = store.getState().ui.toasts;
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]).toMatchObject({ severity: "success", message: "Resumed 2 agents" });
+    expect(toasts[0]).not.toHaveProperty("action");
+    expect(api.listEntries).toHaveBeenCalledTimes(1);
+    expect(store.getState().selection.active).toBe(false);
+  });
+
+  it("removing the open agent or one included under a removed parent selects nothing", async () => {
+    const entries = treeEntries();
+    const api = fakeApi({ listEntries: vi.fn(async () => listingOf([])) });
+
+    const openParent = testStore({ api });
+    openParent.dispatch(selected("orch"));
+    await openParent.dispatch(runBulk({ plan: planRemove(openParent, entries, ["orch"]) }));
+    expect(openParent.getState().ui.selectedKey).toBeNull();
+
+    const openChild = testStore({ api });
+    openChild.dispatch(selected("t1"));
+    await openChild.dispatch(runBulk({ plan: planRemove(openChild, entries, ["orch"]) }));
+    expect(openChild.getState().ui.selectedKey).toBeNull();
+  });
+
+  it("a second run is refused while one is unfinished", async () => {
+    const gate = deferred();
+    const entries = [stopped("a"), stopped("b")];
+    const resumeAgent = vi.fn(async (workspaceId: string) => {
+      await gate.promise;
+      return { id: workspaceId, restored: true, state: "stopped" };
+    });
+    const store = testStore({ api: fakeApi({ resumeAgent, listEntries: vi.fn(async () => listingOf(entries)) }) });
+
+    const first = store.dispatch(runBulk({ plan: planResume(store, entries, ["a"]) }));
+    await settle();
+    await store.dispatch(runBulk({ plan: planResume(store, entries, ["b"]) }));
+    expect(resumeAgent).toHaveBeenCalledTimes(1);
+
+    gate.resolve();
+    await first;
+    expect(resumeAgent).toHaveBeenCalledTimes(1);
+  });
+
+  it("an empty plan does not start a run", async () => {
+    const api = fakeApi();
+    const store = testStore({ api });
+    await store.dispatch(runBulk({ plan: planResume(store, [], []) }));
+    expect(store.getState().bulk.run).toBeNull();
+    expect(api.resumeAgent).not.toHaveBeenCalled();
+  });
+
+  it("Stop: stopRequested cancels the queued items", async () => {
+    const gate = deferred();
+    const entries = [stopped("a"), stopped("b"), stopped("c")];
+    const resumeAgent = vi.fn(async (workspaceId: string) => {
+      await gate.promise;
+      return { id: workspaceId, restored: true, state: "stopped" };
+    });
+    const store = testStore({ api: fakeApi({ resumeAgent, listEntries: vi.fn(async () => listingOf(entries)) }) });
+
+    const running = store.dispatch(runBulk({ plan: planResume(store, entries, ["a", "b", "c"]) }));
+    await settle();
+    store.dispatch(stopRequested());
+    gate.resolve();
+    await running;
+    await settle();
+
+    expect(resumeAgent).toHaveBeenCalledTimes(1);
+    expect(store.getState().bulk.run?.items.map((item) => item.status)).toEqual(["done", "cancelled", "cancelled"]);
+    expect(lastToast(store)).toMatchObject({ severity: "warning", message: "Stopped after resuming 1 of 3 agents" });
+  });
+
+  it("Retry of a resume re-runs only the failed ones", async () => {
+    const entries = [stopped("a"), stopped("b")];
+    const resumeAgent = vi
+      .fn(async (workspaceId: string, _environment?: string) => ({ id: workspaceId, restored: true, state: "stopped" }))
+      .mockRejectedValueOnce(new Error("first try"));
+    const store = testStore({ api: fakeApi({ resumeAgent, listEntries: vi.fn(async () => listingOf(entries)) }) });
+
+    await store.dispatch(runBulk({ plan: planResume(store, entries, ["a", "b"]) }));
+    await settle();
+    const runId = store.getState().bulk.run?.id ?? "";
+    store.dispatch(undoRetryBulk({ kind: "retryBulk", target: runId }));
+    await settle();
+    await settle();
+
+    expect(resumeAgent.mock.calls).toEqual([
+      ["a", "local"],
+      ["b", "local"],
+      ["a", "local"],
+    ]);
+  });
+
+  it("Retry of a remove reopens the confirmation for the failed ones instead of removing", async () => {
+    const entries = [entry({ key: "a", workspaceId: "a", sessionId: "s-a", name: "a" })];
+    const api = fakeApi({
+      removeEntry: vi.fn(async () => {
+        throw new Error("busy");
+      }),
+      listEntries: vi.fn(async () => listingOf(entries)),
+    });
+    const store = testStore({ api });
+
+    await store.dispatch(runBulk({ plan: planRemove(store, entries, ["a"]) }));
+    await settle();
+    const runId = store.getState().bulk.run?.id ?? "";
+    expect(api.removeEntry).toHaveBeenCalledTimes(1);
+
+    store.dispatch(undoRetryBulk({ kind: "retryBulk", target: runId }));
+
+    expect(api.removeEntry).toHaveBeenCalledTimes(1);
+    expect(store.getState().bulk.confirmKeys).toEqual(["a"]);
+    expect(store.getState().selection).toMatchObject({ active: true, keys: ["a"] });
+    expect(store.getState().ui.section).toBe("agents");
+  });
+
+  it("Retry of an old run says Nothing to retry", async () => {
+    const entries = [stopped("a"), stopped("b")];
+    const store = testStore({ api: fakeApi({ listEntries: vi.fn(async () => listingOf(entries)) }) });
+
+    await store.dispatch(runBulk({ plan: planResume(store, entries, ["a"]) }));
+    const oldId = store.getState().bulk.run?.id ?? "";
+    await store.dispatch(runBulk({ plan: planResume(store, entries, ["b"]) }));
+
+    store.dispatch(undoRetryBulk({ kind: "retryBulk", target: oldId }));
+
+    expect(lastToast(store)).toMatchObject({ severity: "info", message: "Nothing to retry" });
+  });
+
+  it("eligibilityContext marks keys of a running item busy and finds a remote entry's environment", () => {
+    const item = (key: string, status: BulkRun["items"][number]["status"]) => ({
+      key,
+      name: key,
+      status,
+      error: null,
+      included: [],
+    });
+    const run: BulkRun = {
+      id: "bulk-9",
+      action: "resume",
+      items: [item("a", "running"), item("b", "queued"), item("c", "done")],
+      skipped: 0,
+      stopping: false,
+      finished: false,
+    };
+    const environment = remoteEnvironment();
+    const contextFor = eligibilityContext({ busy: [], environments: [environment], run, now: 0 });
+
+    expect(contextFor(entry({ key: "a" })).busy).toBe(true);
+    expect(contextFor(entry({ key: "b" })).busy).toBe(true);
+    expect(contextFor(entry({ key: "c" })).busy).toBe(false);
+    expect(contextFor(entry({ key: "r", environment: "linux-server" })).environment).toBe(environment);
+    expect(contextFor(entry({ key: "l" })).environment).toBeUndefined();
+    expect(eligibilityContext({ busy: ["c"], environments: [], run: null, now: 0 })(entry({ key: "c" })).busy).toBe(true);
+  });
+
+  it("removeConfirmOpened and removeConfirmClosed set the confirmation keys", () => {
+    const store = testStore();
+    store.dispatch(removeConfirmOpened(["a", "b"]));
+    expect(store.getState().bulk.confirmKeys).toEqual(["a", "b"]);
+    store.dispatch({ type: "bulk/removeConfirmClosed" });
+    expect(store.getState().bulk.confirmKeys).toBeNull();
+  });
+});
