@@ -1179,3 +1179,262 @@ cargo fmt --check
 cargo clippy -j 4 --all-targets -- -D warnings
 cargo clippy -j 4 --no-default-features --features online --all-targets -- -D warnings
 ```
+
+---
+
+# Follow-up: children in the selection (T11–T13)
+
+The user asked for three changes to the PR. They **reverse decision 4**
+("only rows on screen are selectable") for the descendants of a selected
+agent, and **replace the Children paragraph** of ADR 0090. Everything not
+named here (eligibility rules, confirmation, toasts, Retry, Stop, a11y,
+shortcuts, phone tap targets, concurrency 1/3, no new backend command) stays
+as it is. Words: "descendants" = children, grandchildren, … by `isChildOf`
+(`status.ts`: `parentId` on the same environment, or `scopeParent` for a
+cross-environment child, ADR 0082). "Tree order" = pre-order of
+`buildForest(allEntries, { query: "", status: "all", showHidden: true }, null)`
+(siblings most recent first, as the Agents tree shows them, hidden ones
+included).
+
+```
+wave A:  T11 ∥ T13a     (T13a = the docs and mockups half of T13; disjoint files)
+wave B:  T12            (needs T11)
+wave C:  T13b           (real-app screenshots and browser check; needs T12)
+```
+
+| File | Owner |
+|---|---|
+| `selection.ts`, `selection.test.ts`, `selectionSlice.ts`, `selectionSlice.test.ts`, `bulk.ts`, `bulk.test.ts`, `bulkSlice.ts`, `bulkSlice.test.ts` | T11 |
+| `Sidebar.tsx`, `Sidebar.test.tsx`, `EntryRow.*`, `BulkBar.*`, `BulkRemoveDialog.*`, `SelectionHeader.*`, `Sidebar.module.css`, `desktop/src/ui/Tree.tsx` (only if needed), `desktop/test/tauri-mock.js` | T12 |
+| ADR 0090, `docs/design/bulk-agent-actions/design.md`, `docs/ui/**` (not `docs/ui/screenshots/bulk-agent-actions/`), `desktop/README.md`, `docs/online.md` | T13a |
+| `docs/ui/screenshots/bulk-agent-actions/**`, `docs/ui/screenshots/shoot-app.mjs` (only if needed) | T13b |
+
+The "Rules for every task" above apply. In addition: **no
+`Co-Authored-By`, "Generated with" or any Claude/Anthropic line in commit
+messages** — this overrides any role instruction. `git log
+origin/main..HEAD --format=%B | grep -iE 'claude|anthropic'` must print
+nothing.
+
+## The rules (the source of every string below)
+
+### R1. Selecting a row selects its subtree
+
+- **Toggle** (checkbox, row click, Space/Enter in the mode, the not-shown
+  panel's checkbox): toggling row X applies to X **and every descendant of X**
+  (all levels, hidden, filtered out or collapsed ones included, other
+  environments included), never to X's ancestors or siblings. Checking X adds
+  X + its descendants; unchecking X removes X + its descendants. So checking
+  or unchecking a leaf child affects only that child; unchecking a child never
+  unchecks its parent; selecting a child never selects its parent.
+- **Entering** by Ctrl/⌘-click or Shift-click outside the mode, **Shift-click
+  range** and **Select all**: every row they add brings its descendants.
+  Select all = every matching row on screen (as today) plus all their
+  descendants.
+- **Retry** (`undoRetryBulk`, the keep-failed selection after a run) does
+  **not** expand: it selects exactly the failed/cancelled keys.
+- A parent row stays **checked** (never indeterminate) when some of its
+  descendants are unchecked: the person selected it.
+- Expansion is done by the caller (Sidebar) with a pure helper; reducers stay
+  free of entries: `keyToggled` takes `{ key, subtree }` (subtree = the
+  descendant keys) — when `key` is selected it removes key + subtree, else adds
+  key + subtree (no duplicates, existing order kept, new keys appended in tree
+  order); anchor = key. `selectionStarted`, `rangeSelected`, `allSelected`
+  keep their `readonly string[]` payloads; callers pass expanded lists.
+- New descendants that appear in a later refresh are **not** added (the
+  selection is what the person saw when they clicked).
+
+### R2. What stays selected when rows leave the screen
+
+A selected key is **kept** when its row is on screen, **or** when one of its
+ancestors is selected and itself kept (recursively). Every other selected key
+is dropped, as today. So: a hidden child selected through its parent stays
+selected with Show hidden off; a child filtered out or collapsed stays; an
+agent that was selected on its own and then filtered out is dropped (old
+behaviour); a hidden child whose selected parent is filtered out is dropped
+with it. `fetchEntries.fulfilled` still drops keys that are no longer listed.
+Implement as a pure helper `retainedKeys(entries, keys, visibleKeys)`; the
+Sidebar effect dispatches `selectionPruned(retained)` (the reducer keeps its
+"keep only these keys; same state when nothing changes" contract).
+
+### R3. Showing what is selected
+
+- Count: `{N} selected` as today; when M > 0 selected keys are not on screen:
+  `{N} selected ({M} not shown)`.
+- **Not-shown panel**: in the bulk bar, when N > 0, a `Disclosure`
+  (`docs/ui/disclosure.md`, not a modal) titled `Selected agents` with count
+  N, collapsed by default. It lists every selected agent in tree order: a
+  checkbox (checked) whose accessible name is the agent's name; muted
+  `under {parent name}` when it has a parent; muted `not shown` when its row is
+  not on screen. Unchecking applies R1 (removes it and its descendants). Each
+  item is at least 44px tall on phone (`--tap-target` or the tokens the bar
+  already uses); the list scrolls inside the bar's max height.
+- **Row hint**: a checked row with m ≥ 1 descendants shows muted text:
+  k = m → `{m} children selected` (`1 child selected`); k < m → `{k} of {m}
+  children selected`. "children" counts all descendants (documented). The
+  same text is part of the row checkbox's accessible description, so a
+  screen reader says e.g. "Select fix-login, checkbox, checked, 3 children
+  selected".
+
+### R4. Resume order: children first
+
+- The resume plan's items are the selected, eligible agents in **post-order
+  of the tree order**: every selected descendant before its selected
+  ancestor, deepest first; siblings keep tree order; unrelated roots keep tree
+  order. Ineligible ones are skipped with their reason, as today (a skipped
+  child doesn't block its parent).
+- Run one at a time, continue past failures (a failed child doesn't stop
+  its parent). The run's items are in plan order; Retry re-plans the failed
+  and cancelled keys with the same rule.
+- Summary: when a child failed and its selected ancestor in the same run
+  was then resumed, the toast detail gets one line per such child:
+  `{child} failed before its parent {parent} was resumed`.
+- Progress: the bar shows `Resuming… {settled} of {n}` as today plus the
+  current item: `Resuming… 2 of 5 · {name}`; rows keep their per-row status.
+
+### R5. Remove with a partly deselected subtree
+
+Let S = the selected keys (eligible or not). For each selected, **eligible**
+agent X, top-down in tree order:
+
+1. If X has a selected, eligible ancestor A whose plan item has
+   `keepChildren: false`, X is **covered** by the top-most such A (removed
+   with it), as today — whatever X's own eligibility (it is not also listed
+   as skipped).
+2. Else X is a plan item. `keepChildren = false` when **every descendant of X
+   is in S** (today's behaviour: `included` = all descendants); else
+   `keepChildren = true`.
+3. For a `keepChildren: true` item: `included` = X's descendants that the
+   controller sweeps anyway (`sweptWithRemoval` over X's **unselected**
+   descendants: cross-environment children can't be kept, ADR 0082 — listed
+   as today's single dialog does); `kept` = X's direct children that are not
+   planned items, not covered, and not swept (they become top-level agents;
+   their own subtrees stay under them). Grandchildren are never reparented:
+   `ws rm --keep-children` only makes the **direct** children top-level
+   (`internal/lifetime/tree.go` `removeKeepingChildren`, `docs/tools/ws-rm.md`).
+4. `dependsOn` = the keys of every plan item that is a descendant of X. The
+   plan's items are in post-order (deepest first).
+
+Running: still at most 3 removes at once, but an item **starts only after
+every item in its `dependsOn` has settled** (done, failed or cancelled); among
+ready items, plan order. A failed descendant does not stop its parent: the
+parent is still removed with `keepChildren: true`, so the failed child stays
+as a top-level agent; the toast detail adds
+`{child} could not be removed and is now a top-level agent` when its parent
+was removed. Stop cancels every queued item as today. Retry reopens the
+confirmation with the failed and cancelled keys (planned again with R5, so
+the order and `keepChildren` follow the same rule; note a parent already
+removed is no longer listed, so its kept children are simply top-level).
+`removeEntry(workspaceId, sessionId, keepChildren, environment)` gets the
+item's `keepChildren`.
+
+Confirmation (`BulkRemoveDialog`): lists every agent that goes (items, their
+`included`, covered ones) as today, then, when any item has `kept` children,
+a line per such item: `Kept as top-level: {names, comma separated}`
+(under that item) and the summary sentence
+`{n} unselected children are kept and become top-level agents.` (singular:
+`1 unselected child is kept and becomes a top-level agent.`). The confirm
+button count is the number of agents that go.
+
+## T11. Selection, plans and the dependency-ordered runner (logic only)
+
+- Depends on: — · Size: normal · Parallel with: T13a
+- Branch `feat/bulk-agent-actions-t11`.
+- Files: `selection.ts`, `selectionSlice.ts`, `bulk.ts`, `bulkSlice.ts` and
+  their tests (all under `desktop/src/features/agents/`). No component
+  changes (T12 wires them; keep every existing export working so the app
+  still typechecks and the current UI tests pass).
+- Add to `selection.ts` (pure): `treeOrder(entries): string[]`,
+  `subtreeKeys(entries, key): string[]` (descendant keys, tree order),
+  `withDescendants(entries, keys): string[]` (keys + their descendants, no
+  duplicates, tree order), `retainedKeys(entries, keys, visibleKeys)` (R2).
+  `planBulk` implements R4 and R5; `PlannedItem` gains
+  `keepChildren: boolean`, `kept: readonly Entry[]`,
+  `dependsOn: readonly string[]` (resume: `[]`; it is serial). Its key list
+  argument is now ordered by `treeOrder` by the caller; `planBulk` must not
+  depend on the caller's order for R4/R5 (it orders by tree itself).
+- `selectionSlice.ts`: `keyToggled({ key, subtree })` (R1).
+- `bulk.ts`: `BulkTask` gains optional `dependsOn?: readonly string[]`;
+  `runBounded` starts a task only when all its deps (that are tasks in the
+  list) have settled; limit unchanged; outcomes in task order; never
+  rejects; no deadlock when a dep key is unknown (ignore it). `summarize`
+  accepts the extra detail lines of R4/R5 (pass them in; keep its existing
+  strings).
+- `bulkSlice.ts`: `runBulk` passes `keepChildren` and `dependsOn`; adds the
+  R4/R5 detail lines; `BulkItem` gains `keepChildren` and `kept` keys;
+  `undoRetryBulk` keeps the R4 order for resume.
+- Tests (each must fail when its guard is removed — mutate and report
+  survivors): toggling a parent adds/removes the subtree incl. hidden;
+  toggling a child leaves the parent; `retainedKeys` cases of R2 (hidden
+  child kept, filtered-out lone agent dropped, child of a dropped parent
+  dropped, grandchild through a kept chain); `withDescendants` for Select all;
+  resume post-order (deep chain, siblings in tree order, two roots, a skipped
+  middle node); remove: full subtree → one item `keepChildren:false` and
+  covered children (never twice); partial → children first, parent
+  `keepChildren:true`, `kept` lists the unselected direct child,
+  grandchild under an unselected child removed on its own, swept
+  cross-environment child in `included` not `kept`; `runBounded`: a parent
+  never starts before its deps settle with concurrency 3 (use deferred
+  promises and assert start order), a failed dep still lets the parent run,
+  Stop cancels, unknown dep ignored; runBulk passes `keepChildren` to
+  `removeEntry` and the detail lines; Retry keeps order.
+- Verify: Node 22 prefix; `cd desktop && npm ci && npm run typecheck`;
+  `npx vitest run --maxWorkers=2 --testTimeout=60000 src/features/agents`;
+  then the full suite once.
+
+## T12. UI: rows, bar, not-shown panel, confirmation, mock
+
+- Depends on: T11 · Size: normal
+- Branch `feat/bulk-agent-actions-t12` from the feature branch after T11.
+- Sidebar: toggles/range/Select all/entering through `withDescendants` /
+  `subtreeKeys` over **all entries** (R1); prune with `retainedKeys` (R2);
+  plans over `treeOrder`-ordered selected keys (not only visible rows);
+  count with `(M not shown)`.
+- EntryRow: R3 row hint and accessible description. BulkBar: R3 panel and
+  R4 progress text. BulkRemoveDialog: R5 confirmation lines.
+- `desktop/test/tauri-mock.js`: make sure the default data has a parent
+  with ≥ 2 visible children and 1 **hidden** child (and a grandchild if
+  cheap), and that `resume_agent` / `remove_entry` calls are recorded in
+  call order (e.g. `window.__mockCalls`) so a browser check can read the
+  order. Keep every existing mock behaviour.
+- Tests (RTL, by role and name): checking a parent checks visible children;
+  the count says `(1 not shown)` with Show hidden off; the panel lists the
+  hidden child with `not shown` and unchecking it drops it; row hint text and
+  accessible description; Space/Enter/Esc unchanged; Select all includes a
+  hidden descendant; confirmation shows `Kept as top-level: …`; progress
+  text shows the current name. Mutate the guards and report survivors.
+- Verify as T11, plus `npm run lint` if the repo has it.
+
+## T13. Docs, living mockups, screenshots
+
+**T13a (wave A, docs only):** ADR 0090 (still Proposed): rewrite the
+**Children** paragraph and add a **Resume order** paragraph (R1–R5), say
+decision 4 is reversed for descendants of a selected agent (and why: the
+person asked for the subtree), update Consequences (bulk remove can now keep
+children: partly deselected subtrees). `design.md`: the selection rules,
+strings and orders of R1–R5. `docs/ui` pages that describe selection
+(components.md, navigation.md, feedback.md, disclosure.md, checklist.md if it
+lists selection checks), `desktop/README.md`, `docs/online.md` where they
+describe bulk selection. **Mockups** (`docs/ui/mockups/agents.html`): add
+screens `agents-select-children` (parent checked selects its children,
+`{k} of {m} children selected` hint on a parent with one child unchecked),
+`agents-select-not-shown` (count `(1 not shown)`, the `Selected agents`
+panel open with a hidden child marked `not shown`),
+`agents-bulk-remove-kept` (confirmation with `Kept as top-level: …`),
+`agents-bulk-resume-order` (progress `Resuming… 2 of 4 · {name}` with the
+children-first order visible on rows); add them to `index.html` and to
+`EXTRA` in `shoot.mjs`, render with Playwright outside the repo
+(constraints.md), update the counts in `docs/ui/mockups/README.md`, run
+`node docs/ui/mockups/shoot.mjs --check` and `node docs/ui/contrast.mjs
+--check`. Never edit `kit.css`/`kit.js`.
+
+**T13b (wave C):** real app in Chromium (Vite + `desktop/test/tauri-mock.js`
++ `web-mock.js`, Playwright outside the repo), desktop 1280×800 and phone
+390×844, light and dark: parent with visible and hidden children selected,
+one child deselected, the not-shown panel, resume order read from the mock's
+call log (children before parents), remove with a kept child (the
+`remove_entry` calls: children first, parent with `keepChildren: true`).
+Measure: no horizontal scroll, no overlaps (bar, toast, bottom nav), tap
+targets ≥ 40px on phone, contrast of new text ≥ 4.5:1. Add/replace PNGs in
+`docs/ui/screenshots/bulk-agent-actions/` for the changed screens
+(`children-selected-*`, `not-shown-panel-*`, `remove-kept-*`,
+`resume-order-*`), and list every PNG with what it shows in the report.
