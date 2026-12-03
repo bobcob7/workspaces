@@ -1,10 +1,11 @@
 import { Button } from "@mui/material";
-import { useMemo, type JSX } from "react";
+import { useEffect, useMemo, type JSX } from "react";
 import type { Entry } from "../../api";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { EmptyState } from "../../ui/EmptyState";
 import { ListSkeleton } from "../../ui/ListSkeleton";
 import { Tree, type TreeNode as UiTreeNode } from "../../ui/Tree";
+import { useShortcut } from "../../ui/shortcuts";
 import { dialogOpened, selected } from "../ui/uiSlice";
 import {
   environmentFilterChanged,
@@ -16,6 +17,16 @@ import {
 } from "./agentsSlice";
 import { EntryRow } from "./EntryRow";
 import { FilterBar } from "./FilterBar";
+import { SelectionHeader } from "./SelectionHeader";
+import {
+  allSelected as selectAllKeys,
+  keyToggled,
+  rangeSelected,
+  selectionCleared,
+  selectionEnded,
+  selectionPruned,
+  selectionStarted,
+} from "./selectionSlice";
 import { attentionEntries, statusFilterOptions, type StatusFilter } from "./status";
 import {
   autoExpandedKeys,
@@ -72,6 +83,16 @@ const openKeys = (nodes: readonly TreeNode[], expanded: Readonly<Record<string, 
   return keys;
 };
 
+/** The rows on screen, in order: a node's children appear only while it is expanded (the Tree's own rule). */
+const visibleTreeRows = (
+  nodes: readonly UiTreeNode<AgentRowItem>[],
+  expanded: ReadonlySet<string>,
+): UiTreeNode<AgentRowItem>[] =>
+  nodes.flatMap((node) => [
+    node,
+    ...(node.children.length > 0 && expanded.has(node.key) ? visibleTreeRows(node.children, expanded) : []),
+  ]);
+
 /** The filters in words, for the empty state's sentence. */
 const describeFilters = (query: string, status: StatusFilter, environment: string | null): string => {
   const parts: string[] = [];
@@ -123,6 +144,34 @@ export const Sidebar = (): JSX.Element => {
   const matchCount = useMemo(() => entries.filter((e) => matchesFilter(e, filter)).length, [entries, filter]);
   const hiddenCount = useMemo(() => entries.filter((e) => e.hidden).length, [entries]);
   const filtering = isFiltering(filter) || environmentFilter !== null;
+  const selection = useAppSelector((s) => s.selection);
+  const selectionActive = selection.active;
+  const checkedKeys = useMemo(() => new Set(selection.keys), [selection.keys]);
+  // Only the rows on screen can be selected; Select all takes the matching ones (dimmed context rows are left out).
+  const visibleRows = useMemo(() => visibleTreeRows(uiForest, expandedKeys), [uiForest, expandedKeys]);
+  const selectableAllKeys = useMemo(
+    () => visibleRows.filter((row) => row.item.match).map((row) => row.key),
+    [visibleRows],
+  );
+  const allMatchingSelected = selectableAllKeys.every((key) => checkedKeys.has(key));
+  const visibleKeysJoined = visibleRows.map((row) => row.key).join("\n");
+  // A filter, a collapse or a refresh can take a selected row off screen: drop it, so nothing unseen is acted on.
+  useEffect(() => {
+    if (selectionActive) {
+      dispatch(selectionPruned(visibleKeysJoined.split("\n")));
+    }
+  }, [dispatch, selectionActive, visibleKeysJoined]);
+  useShortcut(
+    "Escape",
+    () => {
+      // Esc belongs to an open dialog or menu first.
+      if (document.querySelector('[role="dialog"], [role="menu"]') !== null) {
+        return;
+      }
+      dispatch(selectionEnded());
+    },
+    { enabled: selectionActive },
+  );
   return (
     <nav className={styles.root} aria-label="Agents">
       {!loaded && allEntries.length === 0 && <ListSkeleton rows={6} lines={2} label="Loading agents" />}
@@ -154,7 +203,7 @@ export const Sidebar = (): JSX.Element => {
           onShowHiddenChange={(value) => dispatch(hiddenShown(value))}
         />
       )}
-      {attention.length > 0 && (
+      {attention.length > 0 && !selectionActive && (
         <section className={styles.group} aria-label="Needs input">
           <h2 id="agents-needs-input" className={styles.heading}>
             Needs input
@@ -179,6 +228,15 @@ export const Sidebar = (): JSX.Element => {
             <h2 id="agents-all" className={styles.heading}>
               All agents
               <span className={styles.count}>{matchCount}</span>
+              <SelectionHeader
+                active={selectionActive}
+                count={selection.keys.length}
+                allSelected={allMatchingSelected}
+                onStart={() => dispatch(selectionStarted([]))}
+                onSelectAll={() => dispatch(selectAllKeys(selectableAllKeys))}
+                onClear={() => dispatch(selectionCleared())}
+                onDone={() => dispatch(selectionEnded())}
+              />
             </h2>
             {uiForest.length > 0 ? (
               <Tree
@@ -188,6 +246,16 @@ export const Sidebar = (): JSX.Element => {
                 onToggle={(key, open) => dispatch(nodeToggled({ key, open }))}
                 selectedKey={selectedKey}
                 onSelect={(key) => dispatch(selected(key))}
+                multiSelect={
+                  selectionActive
+                    ? {
+                        checkedKeys,
+                        onToggle: (key) => dispatch(keyToggled(key)),
+                        onRange: (keys) => dispatch(rangeSelected(keys)),
+                      }
+                    : undefined
+                }
+                onModifierSelect={selectionActive ? undefined : (_kind, keys) => dispatch(selectionStarted(keys))}
                 renderItem={(item) => (
                   <EntryRow
                     entry={item.entry}
