@@ -15,9 +15,20 @@ import {
   queryChanged,
   statusFilterChanged,
 } from "./agentsSlice";
+import { BulkBar } from "./BulkBar";
+import { BulkRemoveDialog } from "./BulkRemoveDialog";
 import { EntryRow } from "./EntryRow";
 import { FilterBar } from "./FilterBar";
 import { SelectionHeader } from "./SelectionHeader";
+import {
+  eligibilityContext,
+  removeConfirmClosed,
+  removeConfirmOpened,
+  runBulk,
+  stopRequested,
+  type BulkItemStatus,
+} from "./bulkSlice";
+import { planBulk } from "./selection";
 import {
   allSelected as selectAllKeys,
   keyToggled,
@@ -154,6 +165,30 @@ export const Sidebar = (): JSX.Element => {
     [visibleRows],
   );
   const allMatchingSelected = selectableAllKeys.every((key) => checkedKeys.has(key));
+  // Bulk actions: the selection in screen order, planned over every entry (children on other environments included).
+  const busy = useAppSelector((s) => s.agents.busy);
+  const bulkRun = useAppSelector((s) => s.bulk.run);
+  const confirmKeys = useAppSelector((s) => s.bulk.confirmKeys);
+  const ctxFor = useMemo(
+    () => eligibilityContext({ busy, environments, run: bulkRun, now: Date.now() }),
+    [busy, environments, bulkRun],
+  );
+  const orderedSelected = useMemo(
+    () => visibleRows.map((row) => row.key).filter((key) => checkedKeys.has(key)),
+    [visibleRows, checkedKeys],
+  );
+  const resumePlan = useMemo(() => planBulk("resume", allEntries, orderedSelected, ctxFor), [allEntries, orderedSelected, ctxFor]);
+  const removePlan = useMemo(() => planBulk("remove", allEntries, orderedSelected, ctxFor), [allEntries, orderedSelected, ctxFor]);
+  const confirmPlan = useMemo(
+    () => planBulk("remove", allEntries, confirmKeys ?? [], ctxFor),
+    [allEntries, confirmKeys, ctxFor],
+  );
+  // The status of each row in the run, so its row can show a spinner, a failed tag or not started.
+  const bulkStatusByKey = useMemo(
+    () => new Map<string, BulkItemStatus>((bulkRun?.items ?? []).map((item) => [item.key, item.status])),
+    [bulkRun],
+  );
+  const bulkActionOf = bulkRun?.action;
   const visibleKeysJoined = visibleRows.map((row) => row.key).join("\n");
   // A filter, a collapse or a refresh can take a selected row off screen: drop it, so nothing unseen is acted on.
   useEffect(() => {
@@ -217,7 +252,13 @@ export const Sidebar = (): JSX.Element => {
             selectedKey={selectedKey}
             onSelect={(key) => dispatch(selected(key))}
             renderItem={(item) => (
-              <EntryRow entry={item.entry} parentName={item.parentName} parentEnvironment={item.parentEnvironment} />
+              <EntryRow
+                entry={item.entry}
+                parentName={item.parentName}
+                parentEnvironment={item.parentEnvironment}
+                bulkStatus={bulkStatusByKey.get(item.entry.key)}
+                bulkAction={bulkActionOf}
+              />
             )}
           />
         </section>
@@ -262,6 +303,8 @@ export const Sidebar = (): JSX.Element => {
                     muted={!item.match}
                     parentName={item.parentEnvironment === null ? null : item.parentName}
                     parentEnvironment={item.parentEnvironment}
+                    bulkStatus={bulkStatusByKey.get(item.entry.key)}
+                    bulkAction={bulkActionOf}
                   />
                 )}
               />
@@ -287,6 +330,27 @@ export const Sidebar = (): JSX.Element => {
               />
             )}
           </section>
+          {selectionActive || (bulkRun !== null && !bulkRun.finished) ? (
+            <BulkBar
+              selectedCount={orderedSelected.length}
+              resumePlan={resumePlan}
+              removePlan={removePlan}
+              run={bulkRun}
+              onResume={() => void dispatch(runBulk({ plan: resumePlan }))}
+              onRemove={() => dispatch(removeConfirmOpened(orderedSelected))}
+              onStop={() => dispatch(stopRequested())}
+            />
+          ) : null}
+          <BulkRemoveDialog
+            plan={confirmPlan}
+            entries={allEntries}
+            open={confirmKeys !== null}
+            onClose={() => dispatch(removeConfirmClosed())}
+            onConfirm={() => {
+              dispatch(removeConfirmClosed());
+              void dispatch(runBulk({ plan: confirmPlan }));
+            }}
+          />
         </>
       )}
     </nav>

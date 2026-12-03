@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
-import { entry, remoteEnvironment, testStore, treeEntries } from "../../test/fixtures";
+import { describe, expect, it, vi } from "vitest";
+import { entry, fakeApi, remoteEnvironment, testStore, treeEntries } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
 import { selected } from "../ui/uiSlice";
 import { environmentFilterChanged, fetchEntries, nodeToggled } from "./agentsSlice";
@@ -454,5 +454,96 @@ describe("selection mode", () => {
     await user.keyboard("{/Control}");
     expect(store.getState().selection.active).toBe(true);
     expect(store.getState().selection.keys).toEqual(["solo"]);
+  });
+});
+
+describe("bulk actions", () => {
+  const select = async (...names: string[]): Promise<void> => {
+    await userEvent.click(screen.getByRole("button", { name: "Select agents" }));
+    for (const name of names) {
+      await userEvent.click(row(name));
+    }
+  };
+
+  /** A store whose list is `entries` both at load and after a run's refresh, so the selection is kept. */
+  const bulkStore = (entries: ReturnType<typeof entry>[], api: ReturnType<typeof fakeApi>): ReturnType<typeof testStore> => {
+    const store = testStore({ api });
+    vi.mocked(api.listEntries).mockImplementation(async () => ({ entries, warnings: [] }));
+    store.dispatch(fetchEntries.fulfilled({ entries, warnings: [] }, "req"));
+    return store;
+  };
+
+  const stopped = (key: string, name: string): ReturnType<typeof entry> =>
+    entry({ key, name, workspaceId: key, status: "stopped" });
+  const working = (key: string, name: string): ReturnType<typeof entry> =>
+    entry({ key, name, workspaceId: key, status: "working" });
+
+  it("Resume runs for eligible selected agents only", async () => {
+    const api = fakeApi();
+    const store = bulkStore([stopped("alpha", "alpha"), working("gamma", "gamma")], api);
+    renderWithStore(<Sidebar />, store);
+    await select("alpha", "gamma");
+    await userEvent.click(screen.getByRole("button", { name: "Resume 1" }));
+    await waitFor(() => expect(store.getState().bulk.run?.finished).toBe(true));
+    expect(vi.mocked(api.resumeAgent).mock.calls.map((call) => call[0])).toEqual(["alpha"]);
+  });
+
+  it("Remove opens one confirmation listing the selection; Cancel removes nothing", async () => {
+    const api = fakeApi();
+    const store = bulkStore([stopped("alpha", "alpha"), stopped("beta", "beta")], api);
+    renderWithStore(<Sidebar />, store);
+    await select("alpha", "beta");
+    await userEvent.click(screen.getByRole("button", { name: "Remove 2…" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("list", { name: "Removed" })).toHaveTextContent("alpha");
+    expect(within(dialog).getByRole("list", { name: "Removed" })).toHaveTextContent("beta");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(store.getState().bulk.confirmKeys).toBeNull());
+    expect(api.removeEntry).not.toHaveBeenCalled();
+  });
+
+  it("confirming removes each root once, children included, not twice", async () => {
+    const api = fakeApi();
+    vi.mocked(api.listEntries).mockImplementation(async () => ({ entries: [...treeEntries()], warnings: [] }));
+    const store = testStore({ api });
+    store.dispatch(fetchEntries.fulfilled({ entries: [...treeEntries()], warnings: [] }, "req"));
+    renderWithStore(<Sidebar />, store);
+    await expand("orchestrate");
+    await select("orchestrate", "t1-impl");
+    await userEvent.click(screen.getByRole("button", { name: /^Remove \d+…$/ }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^Remove \d+ agents$/ }));
+    await waitFor(() => expect(store.getState().bulk.run?.finished).toBe(true));
+    expect(vi.mocked(api.removeEntry).mock.calls.map((call) => call[0])).toEqual(["orch"]);
+  });
+
+  it("a failure shows an error toast with Retry and keeps the failed row selected", async () => {
+    const api = fakeApi({
+      resumeAgent: vi.fn(async (workspaceId: string) => {
+        if (workspaceId === "beta") {
+          throw new Error("boom");
+        }
+        return { id: workspaceId, restored: true, state: "stopped" as const };
+      }),
+    });
+    const store = bulkStore([stopped("alpha", "alpha"), stopped("beta", "beta")], api);
+    renderWithStore(<Sidebar />, store);
+    await select("alpha", "beta");
+    await userEvent.click(screen.getByRole("button", { name: "Resume 2" }));
+    await waitFor(() => expect(store.getState().bulk.run?.finished).toBe(true));
+    const toast = store.getState().ui.toasts.find((t) => t.severity === "error");
+    expect(toast?.message).toBe("Couldn't resume 1 of 2 agents: beta");
+    expect(toast?.action?.label).toBe("Retry");
+    expect(store.getState().selection.keys).toEqual(["beta"]);
+  });
+
+  it("the bar shows progress while the run is going", async () => {
+    const api = fakeApi({ resumeAgent: vi.fn(() => new Promise<never>(() => undefined)) });
+    const store = bulkStore([stopped("alpha", "alpha")], api);
+    renderWithStore(<Sidebar />, store);
+    await select("alpha");
+    await userEvent.click(screen.getByRole("button", { name: "Resume 1" }));
+    expect(await screen.findByText("Resuming… 0 of 1")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Bulk progress" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
   });
 });
