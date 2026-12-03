@@ -101,18 +101,27 @@ describe("runBounded", () => {
     const gate = deferred();
     let stopped = false;
     const ran: string[] = [];
+    const started: string[] = [];
+    const settled: BulkOutcome[] = [];
     const tasks: BulkTask[] = [
       { key: "a", run: async () => { ran.push("a"); await gate.promise; } },
       { key: "b", run: async () => { ran.push("b"); } },
       { key: "c", run: async () => { ran.push("c"); } },
     ];
-    const finished = runBounded(tasks, { concurrency: 1, shouldStop: () => stopped });
+    const finished = runBounded(tasks, {
+      concurrency: 1,
+      shouldStop: () => stopped,
+      onStart: (key) => started.push(key),
+      onSettle: (outcome) => settled.push(outcome),
+    });
     await flush();
     stopped = true;
     gate.resolve();
     const outcomes = await finished;
     expect(outcomes).toEqual([done("a"), cancelled("b"), cancelled("c")]);
     expect(ran).toEqual(["a"]);
+    expect(started).toEqual(["a"]);
+    expect(settled).toEqual([done("a"), cancelled("b"), cancelled("c")]);
   });
 
   it("concurrency below 1 counts as 1", async () => {

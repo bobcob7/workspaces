@@ -130,6 +130,22 @@ describe("bulk slice", () => {
     expect(store.getState().selection.active).toBe(false);
   });
 
+  it("remove toast counts the agents it started with, and a skipped entry is reported", async () => {
+    const entries = treeEntries();
+    const api = fakeApi({ listEntries: vi.fn(async () => listingOf([])) });
+
+    const single = testStore({ api });
+    await single.dispatch(runBulk({ plan: planRemove(single, entries, ["orch"]) }));
+    await settle();
+    expect(lastToast(single)).toMatchObject({ severity: "success", message: "Removed 1 agent and 3 it started" });
+
+    const withSkipped = testStore({ api });
+    await withSkipped.dispatch(runBulk({ plan: planRemove(withSkipped, entries, ["orch", "solo", "shell"]) }));
+    await settle();
+    expect(lastToast(withSkipped)).toMatchObject({ severity: "success", message: "Removed 2 agents and 3 they started; skipped 1" });
+    expect(withSkipped.getState().bulk.run?.skipped).toBe(1);
+  });
+
   it("removing the open agent or one included under a removed parent selects nothing", async () => {
     const entries = treeEntries();
     const api = fakeApi({ listEntries: vi.fn(async () => listingOf([])) });
@@ -192,6 +208,18 @@ describe("bulk slice", () => {
     expect(resumeAgent).toHaveBeenCalledTimes(1);
     expect(store.getState().bulk.run?.items.map((item) => item.status)).toEqual(["done", "cancelled", "cancelled"]);
     expect(lastToast(store)).toMatchObject({ severity: "warning", message: "Stopped after resuming 1 of 3 agents" });
+  });
+
+  it("Stop after the run has finished changes nothing", async () => {
+    const entries = [stopped("a")];
+    const store = testStore({ api: fakeApi({ listEntries: vi.fn(async () => listingOf(entries)) }) });
+
+    await store.dispatch(runBulk({ plan: planResume(store, entries, ["a"]) }));
+    const before = store.getState().bulk.run;
+    store.dispatch(stopRequested());
+
+    expect(store.getState().bulk.run).toBe(before);
+    expect(store.getState().bulk.run).toMatchObject({ stopping: false, finished: true });
   });
 
   it("Retry of a resume re-runs only the failed ones", async () => {
