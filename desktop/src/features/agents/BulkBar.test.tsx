@@ -182,6 +182,22 @@ describe("BulkBar layout hooks", () => {
     }
   });
 
+  it("publishes the height while a run is in progress and removes it on unmount", () => {
+    const spy = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(96);
+    try {
+      renderBar({
+        keys: ["a"],
+        run: runWith({ items: [{ key: "a", name: "agent-a", status: "running", error: null, included: [] }] }),
+      });
+      expect(screen.getByRole("region", { name: "Bulk actions" })).toBeVisible();
+      expect(document.documentElement.style.getPropertyValue("--bulk-bar-height")).toBe("96px");
+      cleanup();
+      expect(document.documentElement.style.getPropertyValue("--bulk-bar-height")).toBe("");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("re-publishes the height when the bar resizes and stops observing on unmount", () => {
     const observers: { observe: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn>; callback: () => void }[] = [];
     class FakeResizeObserver {
