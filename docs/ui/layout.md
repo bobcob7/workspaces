@@ -65,7 +65,7 @@ Every split that today has a fixed size becomes a `SplitPane` (PR 3,
 
 | Split | Orientation | Default | Min | Max | Storage key | Collapses to |
 |---|---|---|---|---|---|---|
-| List column ↔ detail (every section) | vertical | 300px wide, 260px compact | 220px | min(520px, 50vw) | `ws.layout.listWidth.<section>` | 0 (sidebar hidden; existing `ws.sidebarCollapsed`) |
+| List column ↔ detail (every section) | vertical | 300px wide, 260px compact | 220px | min(520px, 50vw) | `ws.layout.listWidth` (one width for every section) | 0 (sidebar hidden; existing `ws.sidebarCollapsed`) |
 | Agent details ↔ conversation | horizontal | 40% of pane height | 96px | 70% | `ws.layout.agentDetailsHeight` | header row only (existing `ws.agentDetailsExpanded`) |
 | Artifact content ↔ comment margin | vertical | 300px margin | 240px | 50% | `ws.layout.artifactMarginWidth` | margin hidden; a "Comments (n)" button shows it |
 | Wiki editor ↔ preview | vertical | 50% | 30% | 70% | `ws.layout.wikiEditorSplit` | preview hidden |

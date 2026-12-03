@@ -1,4 +1,8 @@
 .group {
+  max-width: none;
+}
+
+.group > :not(header) {
   max-width: 820px;
 }
 

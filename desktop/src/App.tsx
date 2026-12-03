@@ -166,8 +166,7 @@ export const App = (): JSX.Element => {
           <Rail />
           <div className={styles.area}>
             <SplitPane
-              key={section}
-              id={`listWidth.${section}`}
+              id="listWidth"
               orientation="vertical"
               defaultSize={wide ? 300 : 260}
               min={220}

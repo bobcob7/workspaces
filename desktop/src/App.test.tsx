@@ -117,26 +117,25 @@ describe("App", () => {
     expect(screen.getByRole("main")).toHaveFocus();
   });
 
-  it("resizes the list with the keyboard and keeps the size under its section's key", async () => {
+  it("resizes the list with the keyboard and keeps the size under one shared key", async () => {
     renderWithStore(<App />, testStore());
     const splitter = screen.getByRole("separator", { name: "Resize list" });
     const before = Number(splitter.getAttribute("aria-valuenow"));
     splitter.focus();
     await userEvent.keyboard("{ArrowRight}");
     expect(splitter).toHaveAttribute("aria-valuenow", String(before + 16));
-    await waitFor(() => expect(window.localStorage.getItem("ws.layout.listWidth.agents")).toBe(String(before + 16)));
+    await waitFor(() => expect(window.localStorage.getItem("ws.layout.listWidth")).toBe(String(before + 16)));
   });
 
-  it("keeps a separate list width for each section", async () => {
+  it("keeps one list width across sections", async () => {
     renderWithStore(<App />, testStore());
     const splitter = screen.getByRole("separator", { name: "Resize list" });
     const defaultWidth = Number(splitter.getAttribute("aria-valuenow"));
     splitter.focus();
     await userEvent.keyboard("{ArrowRight}");
-    await waitFor(() => expect(window.localStorage.getItem("ws.layout.listWidth.agents")).not.toBeNull());
+    await waitFor(() => expect(window.localStorage.getItem("ws.layout.listWidth")).not.toBeNull());
     await userEvent.click(screen.getByRole("button", { name: "Repos" }));
-    expect(screen.getByRole("separator", { name: "Resize list" })).toHaveAttribute("aria-valuenow", String(defaultWidth));
-    expect(window.localStorage.getItem("ws.layout.listWidth.repos")).toBeNull();
+    expect(screen.getByRole("separator", { name: "Resize list" })).toHaveAttribute("aria-valuenow", String(defaultWidth + 16));
   });
 
   it("shows the attention count as 'N need input'", async () => {
