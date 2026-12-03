@@ -1,0 +1,51 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { SelectionHeader, type SelectionHeaderProps } from "./SelectionHeader";
+
+const props = (overrides: Partial<SelectionHeaderProps> = {}): SelectionHeaderProps => ({
+  active: false,
+  count: 0,
+  allSelected: false,
+  onStart: vi.fn(),
+  onSelectAll: vi.fn(),
+  onClear: vi.fn(),
+  onDone: vi.fn(),
+  ...overrides,
+});
+
+describe("SelectionHeader", () => {
+  it("off: shows Select with the name Select agents", async () => {
+    const onStart = vi.fn();
+    render(<SelectionHeader {...props({ onStart })} />);
+    const select = screen.getByRole("button", { name: "Select agents" });
+    expect(select).toHaveTextContent(/^Select$/);
+    await userEvent.click(select);
+    expect(onStart).toHaveBeenCalledOnce();
+  });
+
+  it("on: shows the count as a status, Select all, Clear and Done", async () => {
+    const onSelectAll = vi.fn();
+    const onClear = vi.fn();
+    const onDone = vi.fn();
+    render(<SelectionHeader {...props({ active: true, count: 2, onSelectAll, onClear, onDone })} />);
+    expect(screen.getByRole("status")).toHaveTextContent("2 selected");
+    expect(screen.queryByRole("button", { name: "Select agents" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Select all" }));
+    await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onSelectAll).toHaveBeenCalledOnce();
+    expect(onClear).toHaveBeenCalledOnce();
+    expect(onDone).toHaveBeenCalledOnce();
+  });
+
+  it("hides Select all when all are selected and Clear when none are", () => {
+    const { unmount } = render(<SelectionHeader {...props({ active: true, count: 3, allSelected: true })} />);
+    expect(screen.queryByRole("button", { name: "Select all" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Clear" })).toBeInTheDocument();
+    unmount();
+    render(<SelectionHeader {...props({ active: true, count: 0 })} />);
+    expect(screen.getByRole("button", { name: "Select all" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clear" })).not.toBeInTheDocument();
+  });
+});
