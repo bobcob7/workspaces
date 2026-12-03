@@ -197,6 +197,30 @@ describe("Tree", () => {
       expect(onSelect).not.toHaveBeenCalled();
     });
 
+    it("Space on the focused row sets the anchor for a later Shift-click", async () => {
+      const user = userEvent.setup();
+      const checks = multi();
+      render(<Tree<string> {...treeProps({ expandedKeys: new Set(["parent"]), multiSelect: checks })} />);
+      screen.getByRole("treeitem", { name: "Leaf" }).focus();
+      await user.keyboard(" ");
+      await user.keyboard("{Shift>}");
+      await user.click(screen.getByRole("treeitem", { name: "Parent" }));
+      await user.keyboard("{/Shift}");
+      expect(checks.onRange).toHaveBeenCalledWith(["parent", "child-1", "child-2", "leaf"]);
+    });
+
+    it("Enter on the focused row sets the anchor for a later Shift-click", async () => {
+      const user = userEvent.setup();
+      const checks = multi();
+      render(<Tree<string> {...treeProps({ expandedKeys: new Set(["parent"]), multiSelect: checks })} />);
+      screen.getByRole("treeitem", { name: "Leaf" }).focus();
+      await user.keyboard("{Enter}");
+      await user.keyboard("{Shift>}");
+      await user.click(screen.getByRole("treeitem", { name: "Parent" }));
+      await user.keyboard("{/Shift}");
+      expect(checks.onRange).toHaveBeenCalledWith(["parent", "child-1", "child-2", "leaf"]);
+    });
+
     it("arrows move focus without selecting", async () => {
       const user = userEvent.setup();
       const onSelect = vi.fn();
@@ -222,6 +246,8 @@ describe("Tree", () => {
       const checkBoxOf = (name: string) => screen.getByRole("treeitem", { name }).firstElementChild;
       expect(checkBoxOf("Leaf")?.querySelector("svg")).not.toBeNull();
       expect(checkBoxOf("First child")?.querySelector("svg")).toBeNull();
+      expect(checkBoxOf("Leaf")).toHaveClass("checkOn");
+      expect(checkBoxOf("First child")).not.toHaveClass("checkOn");
     });
 
     it("Shift-click selects the visible range from the last toggled row", async () => {
@@ -233,6 +259,17 @@ describe("Tree", () => {
       await user.click(screen.getByRole("treeitem", { name: "Leaf" }));
       await user.keyboard("{/Shift}");
       expect(checks.onRange).toHaveBeenCalledWith(["parent", "leaf"]);
+    });
+
+    it("Shift-click leaves out visible rows beyond the clicked row", async () => {
+      const user = userEvent.setup();
+      const checks = multi();
+      render(<Tree<string> {...treeProps({ expandedKeys: new Set(["parent"]), multiSelect: checks })} />);
+      await user.click(screen.getByRole("treeitem", { name: "First child" }));
+      await user.keyboard("{Shift>}");
+      await user.click(screen.getByRole("treeitem", { name: "Second child" }));
+      await user.keyboard("{/Shift}");
+      expect(checks.onRange).toHaveBeenCalledWith(["child-1", "child-2"]);
     });
 
     it("Ctrl-click and ⌘-click toggle", async () => {
@@ -276,6 +313,19 @@ describe("Tree", () => {
       expect(onSelect).not.toHaveBeenCalled();
     });
 
+    it("outside multi-select, a ⌘-click calls onModifierSelect toggle, not onSelect", async () => {
+      const user = userEvent.setup();
+      const onSelect = vi.fn();
+      const onModifierSelect = vi.fn();
+      render(<Tree<string> {...treeProps({ onSelect, onModifierSelect })} />);
+      await user.keyboard("{Meta>}");
+      await user.click(screen.getByRole("treeitem", { name: "Leaf" }));
+      await user.keyboard("{/Meta}");
+      expect(onModifierSelect).toHaveBeenCalledTimes(1);
+      expect(onModifierSelect).toHaveBeenCalledWith("toggle", ["leaf"]);
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+
     it("outside multi-select without onModifierSelect, a Ctrl-click still selects", async () => {
       const user = userEvent.setup();
       const onSelect = vi.fn();
@@ -283,6 +333,16 @@ describe("Tree", () => {
       await user.keyboard("{Control>}");
       await user.click(screen.getByRole("treeitem", { name: "Leaf" }));
       await user.keyboard("{/Control}");
+      expect(onSelect).toHaveBeenCalledWith("leaf");
+    });
+
+    it("outside multi-select without onModifierSelect, a Shift-click still selects", async () => {
+      const user = userEvent.setup();
+      const onSelect = vi.fn();
+      render(<Tree<string> {...treeProps({ onSelect })} />);
+      await user.keyboard("{Shift>}");
+      await user.click(screen.getByRole("treeitem", { name: "Leaf" }));
+      await user.keyboard("{/Shift}");
       expect(onSelect).toHaveBeenCalledWith("leaf");
     });
 
