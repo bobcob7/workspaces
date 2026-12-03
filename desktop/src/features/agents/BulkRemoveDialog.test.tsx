@@ -41,6 +41,12 @@ describe("BulkRemoveDialog", () => {
     expect(screen.getByRole("heading", { name: "Remove 2 agents and 3 they started?" })).toBeInTheDocument();
   });
 
+  it("the title says '1 agent' for a single agent it started", () => {
+    // t1-impl has exactly one child, t1-review.
+    renderTitle(planFor(["t1"]));
+    expect(screen.getByRole("heading", { name: "Remove t1-impl and 1 agent it started?" })).toBeInTheDocument();
+  });
+
   it("the confirm button counts every agent removed", () => {
     renderDialog(planFor(["solo", "orch"]));
     expect(screen.getByRole("button", { name: "Remove 5 agents" })).toBeInTheDocument();
@@ -103,6 +109,32 @@ describe("BulkRemoveDialog", () => {
     expect(toggle).toHaveTextContent(new RegExp(`Workspaces deleted\\s*${paths.length}$`));
   });
 
+  it("the paths toggle controls the body that holds the deleted paths", async () => {
+    const user = userEvent.setup();
+    renderDialog(planFor(["orch"], withPaths()), withPaths());
+    const toggle = screen.getByRole("button", { name: /Workspaces deleted/ });
+    // Disclosure derives its body id from the id prop: disclosure-<id>-body.
+    const controls = toggle.getAttribute("aria-controls");
+    expect(controls).toBe("disclosure-bulk-remove-paths-body");
+    await user.click(toggle);
+    const body = document.getElementById("disclosure-bulk-remove-paths-body");
+    expect(body).not.toBeNull();
+    expect(within(body as HTMLElement).getByRole("list", { name: "Workspaces deleted" })).toBeInTheDocument();
+  });
+
+  it("the disclosure count is the paths listed, not the agents removed, when a bare session goes too", async () => {
+    const user = userEvent.setup();
+    // A bare session has no workspace, so it removes nothing from disk and gets no path.
+    const bare = entry({ key: "bare", workspaceId: null, sessionId: "s-1", name: "bare-session", status: "stopped" });
+    const entries = [...withPaths(), bare];
+    renderDialog(planFor(["bare", "orch"], entries), entries);
+    const toggle = screen.getByRole("button", { name: /Workspaces deleted/ });
+    // Removed: bare-session plus orchestrate, review-42, t1-impl, t1-review (5). Paths: the 4 with a workspace.
+    expect(toggle).toHaveTextContent(/Workspaces deleted\s*4$/);
+    await user.click(toggle);
+    expect(within(screen.getByRole("list", { name: "Workspaces deleted" })).getAllByRole("listitem")).toHaveLength(4);
+  });
+
   it("lists skipped agents with their reasons", () => {
     renderDialog(planFor(["shell", "solo"]));
     expect(screen.getByText("1 selected agent won't be removed:")).toBeInTheDocument();
@@ -110,10 +142,20 @@ describe("BulkRemoveDialog", () => {
     expect(within(skipped).getByText("scratch — A shell is closed from its pane, not removed")).toBeInTheDocument();
   });
 
+  it("pluralises the skipped count when several agents are skipped", () => {
+    const second = entry({ key: "shell-2", workspaceId: "shell-2", name: "scratch-2", kind: "shell", status: "running" });
+    const entries = [...treeEntries(), second];
+    renderDialog(planFor(["solo", "shell", "shell-2"], entries), entries);
+    expect(screen.getByText("2 selected agents won't be removed:")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Not removed" })).getAllByRole("listitem")).toHaveLength(2);
+  });
+
   it("focus starts on Cancel; Confirm calls onConfirm once and closes", async () => {
     const user = userEvent.setup();
     const { onConfirm, onClose } = renderDialog(planFor(["solo"]));
     expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    // The danger tone: ConfirmDialog maps tone "danger" to MUI's error colour on the confirm button.
+    expect(screen.getByRole("button", { name: "Remove" })).toHaveClass("MuiButton-colorError");
     await user.click(screen.getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(onConfirm).toHaveBeenCalledTimes(1);
@@ -176,11 +218,45 @@ describe("BulkRemoveDialog", () => {
     ).toBeInTheDocument();
   });
 
+  it("sorts the other environments alphabetically", () => {
+    // Inserted in reverse alphabetical order, so only the sort can produce "alpha, box".
+    const kids = [
+      remoteKid("kid-box", "box", "remote-box"),
+      remoteKid("kid-alpha", "alpha", "remote-alpha"),
+    ];
+    const entries = [...treeEntries(), ...kids];
+    renderDialog(planFor(["solo"], entries), entries);
+    expect(screen.getByText(/Workspaces on other environments \(alpha, box\)/)).toBeInTheDocument();
+  });
+
+  it("names each other environment once when several children run on it", () => {
+    const kids = [remoteKid("kid-box-1", "box", "remote-one"), remoteKid("kid-box-2", "box", "remote-two")];
+    const entries = [...treeEntries(), ...kids];
+    renderDialog(planFor(["solo"], entries), entries);
+    expect(
+      screen.getByText(
+        "Workspaces on other environments (box) are removed by the controller about a minute after their parent, once their environment is online.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("does not name other environments when every child runs with its parent", () => {
     renderDialog(planFor(["orch"]));
     expect(screen.queryByText(/Workspaces on other environments/)).not.toBeInTheDocument();
   });
 });
+
+// A child of the local agent "solo" that runs on another environment, with no parentId (ADR 0044 scope parent).
+const remoteKid = (key: string, environment: string, name: string) =>
+  entry({
+    key,
+    workspaceId: key,
+    parentId: null,
+    environment,
+    scopeParent: { environment: "local", workspaceId: "solo" },
+    name,
+    path: `/r/${key}`,
+  });
 
 // Renders the dialog for the title tests, returning the unmount for the next case.
 function renderTitle(plan: ReturnType<typeof planFor>) {
