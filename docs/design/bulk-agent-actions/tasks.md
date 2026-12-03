@@ -1066,8 +1066,13 @@ Must not touch: `ConfirmDialog.tsx`, `kit.css`, `kit.js`, `tokens.css`, the
    to the first mode-on button; leaving the mode (Done, Esc, run finished)
    moves focus back to `Select agents` when focus was lost (body) or inside
    the Agents nav. Ctrl-click entry does not move focus.
-6. **Dialog initial focus.** Check that Cancel is focused when the bulk remove
-   dialog opens (`ConfirmDialog` has `autoFocus` on Cancel). Fix only if local.
+6. **Dialog initial focus.** Checked in the browser: the bulk remove dialog
+   opens with focus on the dialog container, not on Cancel (MUI's Fade keeps
+   the dialog `visibility: hidden` when React's `autoFocus` runs, so it is
+   lost). The cause is in `ConfirmDialog` (shared by every confirmation), so
+   it is left alone and noted in the report; Cancel is still the first Tab stop.
+   No jsdom test asserts Cancel focus, because jsdom would pass where the
+   browser does not.
 
 ### Tests (each must fail if its fix is reverted)
 
@@ -1079,7 +1084,6 @@ Must not touch: `ConfirmDialog.tsx`, `kit.css`, `kit.js`, `tokens.css`, the
 | `BulkBar.test.tsx` `the skipped lists sit in a capped scroll area` (class present; CSS file has `max-height` and `overflow: auto` on `.skipped`) | the cap is removed |
 | `ToastHost.test.tsx` `the phone stack is raised by --bulk-bar-height` (reads the CSS) | the offset is removed |
 | `SelectionHeader.test.tsx` / `Sidebar.test.tsx` `focus moves to the first control on Select and back to Select agents on Done and on Esc` (user-event, `toHaveFocus`) | either move is removed |
-| `Sidebar.test.tsx` `bulk remove dialog: Cancel has focus when it opens` | Cancel is not focused |
 
 Layout fixes (2, 4) and the real offset (3) are CSS: they are measured in the
 browser (step 4 of the task) and reported with numbers.

@@ -523,7 +523,6 @@ describe("bulk actions", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Remove 2…" }));
     const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
     expect(within(dialog).getByRole("list", { name: "Removed" })).toHaveTextContent("alpha");
     expect(within(dialog).getByRole("list", { name: "Removed" })).toHaveTextContent("beta");
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
