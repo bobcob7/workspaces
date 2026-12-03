@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState, type JSX } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { ListRow } from "./List";
 import { rangeBetween, Tree, type TreeNode, type TreeProps } from "./Tree";
@@ -165,6 +166,32 @@ describe("Tree", () => {
       onRange: vi.fn(),
     });
 
+    // Mirrors the selection slice: a toggle moves the anchor, a range does not.
+    const Anchored = ({
+      props,
+      checks,
+      anchor = null,
+    }: {
+      props: TreeProps<string>;
+      checks: ReturnType<typeof multi>;
+      anchor?: string | null;
+    }): JSX.Element => {
+      const [anchorKey, setAnchorKey] = useState<string | null>(anchor);
+      return (
+        <Tree<string>
+          {...props}
+          multiSelect={{
+            ...checks,
+            anchorKey,
+            onToggle: (key) => {
+              checks.onToggle(key);
+              setAnchorKey(key);
+            },
+          }}
+        />
+      );
+    };
+
     it("marks the tree multiselectable and each checked row selected", () => {
       render(<Tree<string> {...treeProps({ expandedKeys: new Set(["parent"]), multiSelect: multi(["leaf"]) })} />);
       expect(screen.getByRole("tree", { name: "Pages" })).toHaveAttribute("aria-multiselectable", "true");
@@ -200,7 +227,7 @@ describe("Tree", () => {
     it("Space on the focused row sets the anchor for a later Shift-click", async () => {
       const user = userEvent.setup();
       const checks = multi();
-      render(<Tree<string> {...treeProps({ expandedKeys: new Set(["parent"]), multiSelect: checks })} />);
+      render(<Anchored props={treeProps({ expandedKeys: new Set(["parent"]) })} checks={checks} />);
       screen.getByRole("treeitem", { name: "Leaf" }).focus();
       await user.keyboard(" ");
       await user.keyboard("{Shift>}");
@@ -212,7 +239,7 @@ describe("Tree", () => {
     it("Enter on the focused row sets the anchor for a later Shift-click", async () => {
       const user = userEvent.setup();
       const checks = multi();
-      render(<Tree<string> {...treeProps({ expandedKeys: new Set(["parent"]), multiSelect: checks })} />);
+      render(<Anchored props={treeProps({ expandedKeys: new Set(["parent"]) })} checks={checks} />);
       screen.getByRole("treeitem", { name: "Leaf" }).focus();
       await user.keyboard("{Enter}");
       await user.keyboard("{Shift>}");
@@ -253,7 +280,7 @@ describe("Tree", () => {
     it("Shift-click selects the visible range from the last toggled row", async () => {
       const user = userEvent.setup();
       const checks = multi();
-      render(<Tree<string> {...treeProps({ multiSelect: checks })} />);
+      render(<Anchored props={treeProps({  })} checks={checks} />);
       await user.click(screen.getByRole("treeitem", { name: "Parent" }));
       await user.keyboard("{Shift>}");
       await user.click(screen.getByRole("treeitem", { name: "Leaf" }));
@@ -264,12 +291,80 @@ describe("Tree", () => {
     it("Shift-click leaves out visible rows beyond the clicked row", async () => {
       const user = userEvent.setup();
       const checks = multi();
-      render(<Tree<string> {...treeProps({ expandedKeys: new Set(["parent"]), multiSelect: checks })} />);
+      render(<Anchored props={treeProps({ expandedKeys: new Set(["parent"]) })} checks={checks} />);
       await user.click(screen.getByRole("treeitem", { name: "First child" }));
       await user.keyboard("{Shift>}");
       await user.click(screen.getByRole("treeitem", { name: "Second child" }));
       await user.keyboard("{/Shift}");
       expect(checks.onRange).toHaveBeenCalledWith(["child-1", "child-2"]);
+    });
+
+    it("two Shift-clicks in a row extend from the same anchor", async () => {
+      const user = userEvent.setup();
+      const checks = multi();
+      render(<Anchored props={treeProps({ expandedKeys: new Set(["parent"]) })} checks={checks} />);
+      await user.click(screen.getByRole("treeitem", { name: "First child" }));
+      await user.keyboard("{Shift>}");
+      await user.click(screen.getByRole("treeitem", { name: "Second child" }));
+      await user.click(screen.getByRole("treeitem", { name: "Leaf" }));
+      await user.keyboard("{/Shift}");
+      expect(checks.onRange).toHaveBeenNthCalledWith(1, ["child-1", "child-2"]);
+      expect(checks.onRange).toHaveBeenNthCalledWith(2, ["child-1", "child-2", "leaf"]);
+    });
+
+    it("with no anchor, Shift-click ranges from the selected row", async () => {
+      const user = userEvent.setup();
+      const checks = multi();
+      render(<Tree<string> {...treeProps({ selectedKey: "leaf", multiSelect: { ...checks, anchorKey: null } })} />);
+      await user.keyboard("{Shift>}");
+      await user.click(screen.getByRole("treeitem", { name: "Parent" }));
+      await user.keyboard("{/Shift}");
+      expect(checks.onRange).toHaveBeenCalledWith(["parent", "leaf"]);
+    });
+
+    it("Shift-click uses the anchor it is given, and only the clicked row when there is none", async () => {
+      const user = userEvent.setup();
+      const checks = multi();
+      const open = new Set(["parent"]);
+      const { rerender } = render(<Tree<string> {...treeProps({ expandedKeys: open, multiSelect: { ...checks, anchorKey: "child-1" } })} />);
+      await user.click(screen.getByRole("treeitem", { name: "Leaf" }));
+      // The click above toggled (no Shift); the store then clears the selection and its anchor.
+      rerender(<Tree<string> {...treeProps({ expandedKeys: open, multiSelect: { ...checks, anchorKey: null } })} />);
+      await user.keyboard("{Shift>}");
+      await user.click(screen.getByRole("treeitem", { name: "Second child" }));
+      expect(checks.onRange).toHaveBeenLastCalledWith(["child-2"]);
+      rerender(<Tree<string> {...treeProps({ expandedKeys: open, multiSelect: { ...checks, anchorKey: "parent" } })} />);
+      await user.click(screen.getByRole("treeitem", { name: "Second child" }));
+      await user.keyboard("{/Shift}");
+      expect(checks.onRange).toHaveBeenLastCalledWith(["parent", "child-1", "child-2"]);
+    });
+
+    it("a Shift-click moves the tab stop to the clicked row", async () => {
+      const user = userEvent.setup();
+      const checks = multi();
+      render(<Anchored props={treeProps()} checks={checks} />);
+      await user.click(screen.getByRole("treeitem", { name: "Parent" }));
+      await user.keyboard("{Shift>}");
+      await user.click(screen.getByRole("treeitem", { name: "Leaf" }));
+      await user.keyboard("{/Shift}");
+      expect(screen.getByRole("treeitem", { name: "Leaf" })).toHaveAttribute("tabIndex", "0");
+      expect(screen.getByRole("treeitem", { name: "Parent" })).toHaveAttribute("tabIndex", "-1");
+    });
+
+    it("collapsing the parent of the focused row moves the tab stop to that parent", async () => {
+      const user = userEvent.setup();
+      const checks = multi();
+      const tall: readonly TreeNode<string>[] = [
+        { key: "first", item: "First", children: [] },
+        { key: "group", item: "Group", children: [{ key: "inner", item: "Inner", children: [] }] },
+      ];
+      const props = (expandedKeys: Set<string>) => treeProps({ nodes: tall, expandedKeys, multiSelect: checks });
+      const { rerender } = render(<Tree<string> {...props(new Set(["group"]))} />);
+      await user.click(screen.getByRole("treeitem", { name: "Inner" }));
+      expect(screen.getByRole("treeitem", { name: "Inner" })).toHaveAttribute("tabIndex", "0");
+      rerender(<Tree<string> {...props(new Set())} />);
+      expect(screen.getByRole("treeitem", { name: "Group" })).toHaveAttribute("tabIndex", "0");
+      expect(screen.getByRole("treeitem", { name: "First" })).toHaveAttribute("tabIndex", "-1");
     });
 
     it("Ctrl-click and ⌘-click toggle", async () => {

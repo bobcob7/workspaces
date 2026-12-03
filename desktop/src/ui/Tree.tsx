@@ -11,6 +11,8 @@ export interface TreeNode<T> {
 
 export interface TreeMultiSelect {
   readonly checkedKeys: ReadonlySet<string>;
+  /** The row Shift-click ranges from (the selection slice's anchor); without one, the selected row. */
+  readonly anchorKey?: string | null;
   /** A click, Ctrl/⌘-click, Space or Enter on a row. */
   readonly onToggle: (key: string) => void;
   /** Shift-click: every visible key from the anchor to the clicked key, inclusive, in screen order. */
@@ -37,6 +39,24 @@ const visibleKeys = <T,>(nodes: readonly TreeNode<T>[], expandedKeys: ReadonlySe
     node.key,
     ...(node.children.length > 0 && expandedKeys.has(node.key) ? visibleKeys(node.children, expandedKeys) : []),
   ]);
+
+/** `key` if it is on screen, else its deepest on-screen ancestor, else null. */
+const nearestVisible = <T,>(nodes: readonly TreeNode<T>[], visible: readonly string[], key: string): string | null => {
+  const path = (list: readonly TreeNode<T>[], trail: readonly string[]): readonly string[] | null => {
+    for (const node of list) {
+      if (node.key === key) {
+        return [...trail, node.key];
+      }
+      const found = path(node.children, [...trail, node.key]);
+      if (found !== null) {
+        return found;
+      }
+    }
+    return null;
+  };
+  const chain = path(nodes, []) ?? [];
+  return chain.reduceRight<string | null>((found, k) => found ?? (visible.includes(k) ? k : null), null);
+};
 
 /** Visible keys from `from` to `to` inclusive, in screen order; [to] when from is null or not visible. */
 export const rangeBetween = (
@@ -67,8 +87,9 @@ export const Tree = <T,>({
   const visible = visibleKeys(nodes, expandedKeys);
   // In multi-select, focus is separate from the selection: arrows move it without selecting.
   const [focusKey, setFocusKey] = useState<string | null>(selectedKey);
-  const [anchorKey, setAnchorKey] = useState<string | null>(null);
-  const roving = useRovingFocus(visible, multiSelect ? focusKey : selectedKey);
+  // If the focused row left the list (its parent collapsed), the tab stop moves to its nearest visible ancestor.
+  const activeFocusKey = focusKey === null ? null : (nearestVisible(nodes, visible, focusKey) ?? null);
+  const roving = useRovingFocus(visible, multiSelect ? activeFocusKey : selectedKey);
 
   const renderNodes = (
     siblings: readonly TreeNode<T>[],
@@ -101,11 +122,11 @@ export const Tree = <T,>({
             onClick={(e) => {
               if (multiSelect) {
                 if (e.shiftKey) {
-                  multiSelect.onRange(rangeBetween(visible, anchorKey ?? selectedKey, node.key));
+                  multiSelect.onRange(rangeBetween(visible, multiSelect.anchorKey ?? selectedKey, node.key));
+                  setFocusKey(node.key);
                   return;
                 }
                 multiSelect.onToggle(node.key);
-                setAnchorKey(node.key);
                 setFocusKey(node.key);
                 return;
               }
@@ -151,7 +172,6 @@ export const Tree = <T,>({
               }
               if (e.key === "Enter" || e.key === " ") {
                 multiSelect.onToggle(next);
-                setAnchorKey(next);
                 setFocusKey(next);
               } else {
                 setFocusKey(next);
