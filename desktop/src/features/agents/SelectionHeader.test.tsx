@@ -92,6 +92,14 @@ describe("SelectionHeader", () => {
     expect(screen.getByRole("button", { name: "Select agents" })).toHaveFocus();
   });
 
+  it("the active selection bar gets the wrap class; the inactive one does not", () => {
+    const { unmount } = render(<SelectionHeader {...props({ active: true, count: 1 })} />);
+    expect(screen.getByRole("status").parentElement?.className).toMatch(/selectionBarOn/);
+    unmount();
+    render(<SelectionHeader {...props({ active: false })} />);
+    expect(screen.getByRole("button", { name: "Select agents" }).parentElement?.className).not.toMatch(/selectionBarOn/);
+  });
+
   it("the selection bar wraps onto its own line in the heading", () => {
     const rule = (css: string, selector: string): string => css.match(new RegExp(`${selector.replace(".", "\\.")}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
     const here = import.meta.url;

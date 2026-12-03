@@ -1,9 +1,17 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { hasOpenOverlay } from "./openOverlay";
 
-const mount = (role: string, attrs: Record<string, string> = {}, parentStyle = ""): HTMLElement => {
+const mount = (
+  role: string,
+  attrs: Record<string, string> = {},
+  parentStyle = "",
+  parentAttrs: Record<string, string> = {},
+): HTMLElement => {
   const parent = document.createElement("div");
   parent.setAttribute("style", parentStyle);
+  for (const [name, value] of Object.entries(parentAttrs)) {
+    parent.setAttribute(name, value);
+  }
   const el = document.createElement("div");
   el.setAttribute("role", role);
   for (const [name, value] of Object.entries(attrs)) {
@@ -45,6 +53,11 @@ describe("hasOpenOverlay", () => {
     mount("dialog", { style: "display: none" });
     mount("menu", {}, "display: none");
     mount("dialog", { "aria-hidden": "true" });
+    expect(hasOpenOverlay()).toBe(false);
+  });
+
+  it("ignores an open dialog inside an aria-hidden ancestor", () => {
+    mount("dialog", {}, "", { "aria-hidden": "true" });
     expect(hasOpenOverlay()).toBe(false);
   });
 
