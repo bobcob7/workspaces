@@ -98,9 +98,9 @@ name. No "Loading..." text without an indicator; the ellipsis is always `…`.
 
 A bulk run (several agents resumed or removed, ADR 0090) shows its progress in the Agents list's bulk bar, not in a dialog:
 
-- a determinate `LinearProgress` and the text `{verb}… n of N` (`Resuming…` or `Removing…`), with `Stop`;
+- a determinate `LinearProgress` and the text `{verb}… n of N` (`Resuming…` or `Removing…`), with `Stop`; a resume names the current agent: `Resuming… 2 of 5 · {name}`, and runs children before their parents;
 - each running row shows a 16px spinner labelled with its name; a failed row gets the `failed` danger tag and a cancelled one the `not started` tag;
-- one result toast at the end, with the wording and actions in [design.md §4](../design/bulk-agent-actions/design.md#4-bulk-runner-t5): an error toast stays until dismissed and offers `Retry`, and its `Details` lists one line per failure.
+- one result toast at the end, with the wording and actions in [design.md §4](../design/bulk-agent-actions/design.md#4-bulk-runner-t5): an error toast stays until dismissed and offers `Retry`, and its `Details` lists one line per failure, plus `{child} failed before its parent {parent} was resumed` (resume) or `{child} could not be removed and is now a top-level agent` (remove) when a parent went on after its failed child.
 
 ## Success
 
