@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { entry, remoteEnvironment, testStore, treeEntries } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
 import { selected } from "../ui/uiSlice";
-import { environmentFilterChanged, fetchEntries } from "./agentsSlice";
+import { environmentFilterChanged, fetchEntries, nodeToggled } from "./agentsSlice";
 import { Sidebar } from "./Sidebar";
 
 const loadedStore = (entries: Parameters<typeof entry>[0][]): ReturnType<typeof testStore> => {
@@ -321,5 +321,89 @@ describe("Sidebar with a child on another environment", () => {
       ]),
     );
     await waitFor(() => expect(row("ip-win")).toBeVisible());
+  });
+});
+
+describe("selection mode", () => {
+  const enterSelection = async (): Promise<void> => {
+    await userEvent.click(screen.getByRole("button", { name: "Select agents" }));
+  };
+
+  it("Select enters the mode, hides Needs input and makes the tree multiselectable", async () => {
+    const store = loadedTree();
+    renderWithStore(<Sidebar />, store);
+    expect(screen.getByRole("region", { name: "Needs input" })).toBeInTheDocument();
+    await enterSelection();
+    expect(store.getState().selection.active).toBe(true);
+    expect(screen.queryByRole("region", { name: "Needs input" })).not.toBeInTheDocument();
+    expect(within(tree()).getByRole("tree")).toHaveAttribute("aria-multiselectable", "true");
+  });
+
+  it("clicking rows toggles them and does not open the agent", async () => {
+    const store = loadedTree();
+    renderWithStore(<Sidebar />, store);
+    const openBefore = store.getState().ui.selectedKey;
+    await enterSelection();
+    await userEvent.click(row("orchestrate"));
+    expect(store.getState().selection.keys).toEqual(["orch"]);
+    await userEvent.click(row("orchestrate"));
+    expect(store.getState().selection.keys).toEqual([]);
+    expect(store.getState().ui.selectedKey).toBe(openBefore);
+  });
+
+  it("Select all picks matching rows on screen only", async () => {
+    const store = loadedTree();
+    renderWithStore(<Sidebar />, store);
+    await enterSelection();
+    await userEvent.click(screen.getByRole("button", { name: "Select all" }));
+    // lint-sweep is hidden and shown only as a dimmed context row; the children of collapsed orchestrate are off screen.
+    expect(new Set(store.getState().selection.keys)).toEqual(new Set(["orch", "solo", "shell"]));
+  });
+
+  it("a filter change drops selected rows it hides", async () => {
+    const store = loadedTree();
+    renderWithStore(<Sidebar />, store);
+    await enterSelection();
+    await userEvent.click(row("orchestrate"));
+    await userEvent.click(row("solo"));
+    await userEvent.type(screen.getByLabelText("Search agents"), "orchestrate");
+    await waitFor(() => expect(store.getState().selection.keys).toEqual(["orch"]));
+  });
+
+  it("collapsing a parent drops its selected children", async () => {
+    const store = loadedTree();
+    store.dispatch(nodeToggled({ key: "orch", open: true }));
+    renderWithStore(<Sidebar />, store);
+    await enterSelection();
+    await userEvent.click(row("t1-impl"));
+    expect(store.getState().selection.keys).toEqual(["t1"]);
+    await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
+    expect(within(tree()).queryByText("t1-impl")).not.toBeInTheDocument();
+    expect(store.getState().selection.keys).toEqual([]);
+  });
+
+  it("Esc leaves the mode; not while a dialog is open", async () => {
+    const store = loadedTree();
+    renderWithStore(<Sidebar />, store);
+    await enterSelection();
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    document.body.append(dialog);
+    await userEvent.keyboard("{Escape}");
+    expect(store.getState().selection.active).toBe(true);
+    dialog.remove();
+    await userEvent.keyboard("{Escape}");
+    expect(store.getState().selection.active).toBe(false);
+  });
+
+  it("Ctrl-click a row outside the mode enters it with that row", async () => {
+    const store = loadedTree();
+    renderWithStore(<Sidebar />, store);
+    const user = userEvent.setup();
+    await user.keyboard("{Control>}");
+    await user.click(row("solo"));
+    await user.keyboard("{/Control}");
+    expect(store.getState().selection.active).toBe(true);
+    expect(store.getState().selection.keys).toEqual(["solo"]);
   });
 });
