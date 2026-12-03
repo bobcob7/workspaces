@@ -31,11 +31,12 @@ unavailable in the modal"[^nng-modal].
 
 | The action | Do | Examples |
 |---|---|---|
-| Deletes data or work that can't be brought back | Confirm dialog | Remove agent (deletes the workspace), Remove several agents (one dialog for the whole selection), Remove repo, Delete artifact, page, loop; Clear history, memory; Remove environment, Rotate CA, Remove token, Remove endpoint (holds a key), Reset profile or role |
+| Deletes data or work that can't be brought back | Confirm dialog | Remove agent (deletes the workspace), Remove several agents (one dialog for the whole selection; it names the unselected children that become top-level), Remove repo, Delete artifact, page, loop; Clear history, memory; Remove environment, Rotate CA, Remove token, Remove endpoint (holds a key), Reset profile or role |
 | Runs code somewhere new | Confirm dialog | Run code on {env} (remote loop script) |
 | Can be undone | No confirm; toast with `Undo` for 6 s | Hide, Dismiss PR, Pause loop, Resolve thread, Remove a host or owner from a list, Delete a memory key (Undo puts the value back) |
 | Interrupts but can be resumed | No confirm; toast with the reverse action | Stop agent (`Resume`), Detach (`Attach`) |
 | Bulk and harmless | No confirm; toast with the count | Restore stopped, Fetch all, Resume several agents |
+| Lists what a bulk bar acts on | Disclosure in the bar, closed, not a modal | `Selected agents` (every selected agent, with `not shown` for rows off screen) |
 
 ## Confirm dialog anatomy
 
