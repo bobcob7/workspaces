@@ -2082,6 +2082,7 @@
     terminal_close: () => null,
     stop_agent: () => null,
     remove_entry: () => null,
+    resume_agent: ({ workspaceId }) => ({ id: workspaceId, restored: true, state: "stopped" }),
     open_external: () => null,
     workspace_open: ({ with: openWith, path, repos }) => {
       const dir = openWith === "editor" && repos.length === 1 ? `${path}/${repos[0]}` : path;

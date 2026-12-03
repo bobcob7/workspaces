@@ -275,6 +275,13 @@ export interface HiddenSet {
   readonly hidden: boolean;
 }
 
+/** What resume_agent did: restored is false when the agent was already running. */
+export interface Resumed {
+  readonly id: string;
+  readonly restored: boolean;
+  readonly state: string | null;
+}
+
 /** A program the app runs, as Settings > About shows it. */
 export interface ToolVersion {
   readonly version: string | null;
@@ -1809,6 +1816,8 @@ export const api = {
   runnerStop: async (workspaceId: string): Promise<RunnerStopped> =>
     call<RunnerStopped>("runner_stop", { id: workspaceId }),
   restoreAgents: async (): Promise<readonly string[]> => call<string[]>("restore_agents"),
+  resumeAgent: async (workspaceId: string, environment = "local"): Promise<Resumed> =>
+    call<Resumed>("resume_agent", { workspaceId, environment }),
   openExternal: async (target: string): Promise<void> => {
     if (!isWeb()) {
       return call<void>("open_external", { target });
