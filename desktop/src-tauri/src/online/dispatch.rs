@@ -1570,6 +1570,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn resume_agent_returns_the_restored_result_in_its_wire_shape() {
+        let (_dir, ctx) = ctx_with(
+            r#"echo '{"workspaces":[{"id":"fix-1","session":"s","state":"stopped","restored":true,"error":null}],"warnings":[]}'"#,
+            "exit 1",
+            Box::new(|_| {}),
+        );
+        let args = serde_json::json!({"workspaceId": "fix-1"});
+        let value = dispatch(&ctx, "resume_agent", args, None).await.unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({"id": "fix-1", "restored": true, "state": "stopped"})
+        );
+    }
+
+    #[tokio::test]
     async fn resume_agent_refuses_a_remote_environment() {
         let (_dir, ctx, log) = logging_ctx();
         let args = serde_json::json!({"workspaceId": "fix-1", "environment": "linux-server"});

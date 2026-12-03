@@ -908,6 +908,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn resume_reports_an_error_item_that_follows_a_restored_one() {
+        let dir = fake_programs(
+            r#"echo '{"workspaces":[{"id":"x","session":"s","state":"stopped","restored":true,"error":null},{"id":"y","session":null,"state":null,"restored":false,"error":{"code":"respawn_failed","message":"no luck"}}],"warnings":[]}'; exit 3"#,
+            "exit 0",
+        );
+        let runner = Runner::new(dir.path().display().to_string());
+        let err = resume_one(&runner, "x").await.unwrap_err();
+        assert_eq!(err.code, "respawn_failed");
+        assert_eq!(err.message, "x: no luck");
+    }
+
+    #[tokio::test]
     async fn resume_with_no_item_fails() {
         let dir = fake_programs(r#"echo '{"workspaces":[],"warnings":[]}'"#, "exit 0");
         let runner = Runner::new(dir.path().display().to_string());
