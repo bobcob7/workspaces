@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ListRow } from "./List";
-import { Tree, type TreeNode } from "./Tree";
+import { rangeBetween, Tree, type TreeNode, type TreeProps } from "./Tree";
 
 const nodes: readonly TreeNode<string>[] = [
   {
@@ -145,5 +145,138 @@ describe("Tree", () => {
       />,
     );
     expect(container.querySelector("[aria-current]")).toBeNull();
+  });
+
+  describe("multi-select", () => {
+    const treeProps = (overrides: Partial<TreeProps<string>> = {}): TreeProps<string> => ({
+      label: "Pages",
+      nodes,
+      expandedKeys: new Set<string>(),
+      onToggle: vi.fn(),
+      selectedKey: null,
+      onSelect: vi.fn(),
+      renderItem: (item) => <ListRow primary={item} />,
+      ...overrides,
+    });
+
+    const multi = (checkedKeys: string[] = []) => ({
+      checkedKeys: new Set(checkedKeys),
+      onToggle: vi.fn(),
+      onRange: vi.fn(),
+    });
+
+    it("marks the tree multiselectable and each checked row selected", () => {
+      render(<Tree<string> {...treeProps({ expandedKeys: new Set(["parent"]), multiSelect: multi(["leaf"]) })} />);
+      expect(screen.getByRole("tree", { name: "Pages" })).toHaveAttribute("aria-multiselectable", "true");
+      expect(screen.getByRole("treeitem", { name: "Leaf" })).toHaveAttribute("aria-selected", "true");
+      expect(screen.getByRole("treeitem", { name: "Parent" })).toHaveAttribute("aria-selected", "false");
+    });
+
+    it("a click toggles the row and does not open it", async () => {
+      const user = userEvent.setup();
+      const onSelect = vi.fn();
+      const onToggle = vi.fn();
+      const checks = multi();
+      render(<Tree<string> {...treeProps({ onSelect, onToggle, multiSelect: checks })} />);
+      await user.click(screen.getByRole("treeitem", { name: "Parent" }));
+      expect(checks.onToggle).toHaveBeenCalledWith("parent");
+      expect(onSelect).not.toHaveBeenCalled();
+      expect(onToggle).not.toHaveBeenCalled();
+    });
+
+    it("Space and Enter toggle the focused row without selecting it", async () => {
+      const user = userEvent.setup();
+      const onSelect = vi.fn();
+      const checks = multi();
+      render(<Tree<string> {...treeProps({ onSelect, multiSelect: checks })} />);
+      screen.getByRole("treeitem", { name: "Leaf" }).focus();
+      await user.keyboard(" ");
+      await user.keyboard("{Enter}");
+      expect(checks.onToggle).toHaveBeenNthCalledWith(1, "leaf");
+      expect(checks.onToggle).toHaveBeenNthCalledWith(2, "leaf");
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+
+    it("arrows move focus without selecting or toggling", async () => {
+      const user = userEvent.setup();
+      const onSelect = vi.fn();
+      const checks = multi();
+      render(<Tree<string> {...treeProps({ expandedKeys: new Set(["parent"]), onSelect, multiSelect: checks })} />);
+      screen.getByRole("treeitem", { name: "Parent" }).focus();
+      await user.keyboard("{ArrowDown}");
+      expect(screen.getByRole("treeitem", { name: "First child" })).toHaveFocus();
+      expect(onSelect).not.toHaveBeenCalled();
+      expect(checks.onToggle).not.toHaveBeenCalled();
+    });
+
+    it("Shift-click selects the visible range from the last toggled row, skipping collapsed children", async () => {
+      const user = userEvent.setup();
+      const checks = multi();
+      render(<Tree<string> {...treeProps({ multiSelect: checks })} />);
+      await user.click(screen.getByRole("treeitem", { name: "Parent" }));
+      await user.keyboard("{Shift>}");
+      await user.click(screen.getByRole("treeitem", { name: "Leaf" }));
+      await user.keyboard("{/Shift}");
+      expect(checks.onRange).toHaveBeenCalledWith(["parent", "leaf"]);
+    });
+
+    it("Ctrl-click and ⌘-click toggle", async () => {
+      const user = userEvent.setup();
+      const onSelect = vi.fn();
+      const checks = multi();
+      render(<Tree<string> {...treeProps({ onSelect, multiSelect: checks })} />);
+      await user.keyboard("{Control>}");
+      await user.click(screen.getByRole("treeitem", { name: "Leaf" }));
+      await user.keyboard("{/Control}");
+      await user.keyboard("{Meta>}");
+      await user.click(screen.getByRole("treeitem", { name: "Parent" }));
+      await user.keyboard("{/Meta}");
+      expect(checks.onToggle).toHaveBeenNthCalledWith(1, "leaf");
+      expect(checks.onToggle).toHaveBeenNthCalledWith(2, "parent");
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+
+    it("outside multi-select, Ctrl-click and Shift-click call onModifierSelect, not onSelect", async () => {
+      const user = userEvent.setup();
+      const onSelect = vi.fn();
+      const onModifierSelect = vi.fn();
+      render(
+        <Tree<string>
+          {...treeProps({
+            expandedKeys: new Set(["parent"]),
+            selectedKey: "parent",
+            onSelect,
+            onModifierSelect,
+          })}
+        />,
+      );
+      await user.keyboard("{Control>}");
+      await user.click(screen.getByRole("treeitem", { name: "Leaf" }));
+      await user.keyboard("{/Control}");
+      await user.keyboard("{Shift>}");
+      await user.click(screen.getByRole("treeitem", { name: "Leaf" }));
+      await user.keyboard("{/Shift}");
+      expect(onModifierSelect).toHaveBeenNthCalledWith(1, "toggle", ["leaf"]);
+      expect(onModifierSelect).toHaveBeenNthCalledWith(2, "range", ["parent", "child-1", "child-2", "leaf"]);
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+
+    it("outside multi-select without onModifierSelect, a Ctrl-click still selects", async () => {
+      const user = userEvent.setup();
+      const onSelect = vi.fn();
+      render(<Tree<string> {...treeProps({ onSelect })} />);
+      await user.keyboard("{Control>}");
+      await user.click(screen.getByRole("treeitem", { name: "Leaf" }));
+      await user.keyboard("{/Control}");
+      expect(onSelect).toHaveBeenCalledWith("leaf");
+    });
+
+    it("rangeBetween works both ways and falls back to the clicked key", () => {
+      const visible = ["a", "b", "c", "d"];
+      expect(rangeBetween(visible, "a", "c")).toEqual(["a", "b", "c"]);
+      expect(rangeBetween(visible, "d", "b")).toEqual(["b", "c", "d"]);
+      expect(rangeBetween(visible, null, "c")).toEqual(["c"]);
+      expect(rangeBetween(visible, "gone", "c")).toEqual(["c"]);
+    });
   });
 });
