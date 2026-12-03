@@ -4,9 +4,20 @@ import { describe, expect, it, vi } from "vitest";
 import type { Api, ConfigListing } from "../../api";
 import { fakeApi, listedProfiles, notificationSettings, openSettings, reviewSettings, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
+import { installTokenStyles } from "../../test/theme";
+import { AppThemeProvider, THEME_KEY } from "../../styles/useTheme";
 import { SettingsList } from "./SettingsList";
 import { groupChosen, saveReviewSettings, settingsReducer } from "./settingsSlice";
 import { SettingsPane } from "./SettingsPane";
+
+/** The row of a setting that names one control: the group around the control its label names. */
+const rowOf = (label: string): HTMLElement => {
+  const row = screen.getByLabelText(label).closest<HTMLElement>('[role="group"]');
+  if (row === null) {
+    throw new Error(`no row for ${label}`);
+  }
+  return row;
+};
 
 describe("SettingsPane", () => {
   it("saves a rule as soon as it's changed", async () => {
@@ -18,14 +29,23 @@ describe("SettingsPane", () => {
 
   it("has no Review task setting", async () => {
     renderWithStore(<SettingsPane />, testStore());
-    await screen.findByRole("group", { name: "Review agent" });
+    await screen.findByLabelText("Review agent");
     expect(screen.queryByRole("group", { name: "Review task" })).not.toBeInTheDocument();
+  });
+
+  it("names the single-control rows by their visible label, and focuses the control on a click of it", async () => {
+    renderWithStore(<SettingsPane />, testStore());
+    const interval = await screen.findByLabelText("Check for pull requests");
+    await userEvent.click(screen.getByText("Check for pull requests"));
+    expect(interval).toHaveFocus();
+    expect(screen.getByLabelText("Wait for a review")).toHaveAttribute("role", "combobox");
+    expect(screen.getByLabelText("At most")).toHaveAttribute("type", "number");
   });
 
   it("saves the review agent's model and permission mode", async () => {
     const api = fakeApi();
     renderWithStore(<SettingsPane />, testStore({ api }));
-    await userEvent.click(await screen.findByLabelText("Review agent model"));
+    await userEvent.click(await screen.findByLabelText("Review agent"));
     await userEvent.click(screen.getByRole("option", { name: "opus" }));
     expect(api.settingsSetReviews).toHaveBeenCalledWith(reviewSettings({ model: "opus" }));
   });
@@ -35,11 +55,14 @@ describe("SettingsPane", () => {
       settingsSetReviews: vi.fn(async () => Promise.reject({ code: "setting_invalid", message: "at most 1 to 20" })),
     });
     renderWithStore(<SettingsPane />, testStore({ api }));
-    const max = await screen.findByLabelText("Auto-reviews at once");
+    const max = await screen.findByLabelText("At most");
     await userEvent.clear(max);
     await userEvent.type(max, "0");
     await userEvent.tab();
-    expect(await screen.findByRole("alert")).toHaveTextContent("at most 1 to 20");
+    // The field's error and the save status are both alerts: ws's message under the field, and "Couldn't save." with Retry.
+    expect(await screen.findByText("at most 1 to 20")).toHaveAttribute("role", "alert");
+    expect(screen.getByText("Couldn't save.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
     expect(max).toHaveValue(2);
   });
 });
@@ -59,11 +82,12 @@ describe("Reviewer profiles", () => {
   it("lists every profile ws lists, with when it runs, its model, and its files", async () => {
     await open();
     const rows = within(screen.getByRole("table")).getAllByRole("row").slice(1);
+    // Each row shows the profile's description under its name.
     expect(rows.map((r) => r.textContent?.replaceAll("\u200b", ""))).toEqual([
-      "securityAlwaysDefaultEditReset",
-      "testsAlwayshaikuEdit",
-      "goWhen files matchDefault*.go, go.modEdit",
-      "efficiencyOffDefaultEdit",
+      "securitySecurity: injection, secrets, and authorizationAlwaysDefaultEditReset",
+      "testsTestsAlwayshaikuEdit",
+      "goGoWhen files matchDefault*.go, go.modEdit",
+      "efficiencyEfficiencyOffDefaultEdit",
     ]);
   });
 
@@ -186,7 +210,8 @@ describe("Notifications", () => {
   it("shows why a change didn't save as an alert", async () => {
     await open(fakeApi({ settingsSetNotifications: vi.fn(async () => Promise.reject({ code: "state_newer", message: "newer" })) }));
     await userEvent.click(screen.getByRole("checkbox", { name: "When an agent is done" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("newer");
+    expect(await screen.findByText("newer")).toHaveAttribute("role", "alert");
+    expect(screen.getByText("Couldn't save.")).toBeInTheDocument();
   });
 });
 
@@ -195,19 +220,19 @@ describe("Workspaces", () => {
     const store = testStore({ api });
     store.dispatch(groupChosen("workspaces"));
     renderWithStore(<SettingsPane />, store);
-    await screen.findByRole("group", { name: "File manager" });
+    await screen.findByLabelText("File manager");
     return api;
   };
 
   it("shows the default commands as placeholders", async () => {
     await open();
-    await waitFor(() => expect(screen.getByLabelText("File manager command")).toHaveAttribute("placeholder", "open"));
-    expect(screen.getByLabelText("Editor command")).toHaveAttribute("placeholder", "code");
+    await waitFor(() => expect(screen.getByLabelText("File manager")).toHaveAttribute("placeholder", "open"));
+    expect(screen.getByLabelText("Editor")).toHaveAttribute("placeholder", "code");
   });
 
   it("saves the editor command on blur, trimmed", async () => {
     const api = await open();
-    await userEvent.type(screen.getByLabelText("Editor command"), "  zed  ");
+    await userEvent.type(screen.getByLabelText("Editor"), "  zed  ");
     await userEvent.tab();
     expect(api.settingsSetOpen).toHaveBeenCalledWith({ fileManager: "", editor: "zed" });
   });
@@ -220,23 +245,42 @@ describe("Workspaces", () => {
         ),
       }),
     );
-    const editor = screen.getByLabelText("Editor command");
+    const editor = screen.getByLabelText("Editor");
     await userEvent.type(editor, '"');
     await userEvent.tab();
-    expect(await screen.findByRole("alert")).toHaveTextContent('the editor command has an unclosed "');
+    expect(await screen.findByText('the editor command has an unclosed "')).toHaveAttribute("role", "alert");
     expect(editor).toHaveValue("");
   });
 });
 
 describe("SettingsList", () => {
   const groupNames = (): (string | null)[] => {
-    const items = within(screen.getByRole("navigation", { name: "Settings groups" })).getAllByRole("button");
+    const items = within(screen.getByRole("listbox", { name: "Settings groups" })).getAllByRole("option");
     return items.map((item) => item.textContent);
   };
 
-  it("lists the seven groups in order", () => {
+  it("lists Appearance first, then the other groups in order", () => {
     renderWithStore(<SettingsList />, testStore());
-    expect(groupNames()).toEqual(["Repos", "Reviews", "Forges", "Models", "Agent roles", "Notifications", "Workspaces", "Environments", "About"]);
+    expect(groupNames()).toEqual([
+      "Appearance",
+      "Repos",
+      "Reviews",
+      "Forges",
+      "Models",
+      "Agent roles",
+      "Notifications",
+      "Workspaces",
+      "Environments",
+      "About",
+    ]);
+  });
+
+  it("marks the chosen group with aria-selected", () => {
+    const store = testStore();
+    store.dispatch(groupChosen("forges"));
+    renderWithStore(<SettingsList />, store);
+    expect(screen.getByRole("option", { name: "Forges" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("option", { name: "Appearance" })).toHaveAttribute("aria-selected", "false");
   });
 
   it("still lists Workspaces in the web app", () => {
@@ -249,13 +293,13 @@ describe("SettingsList", () => {
 describe("Reviews config", () => {
   const open = async (api = fakeApi()): Promise<Api> => {
     renderWithStore(<SettingsPane />, testStore({ api }));
-    await screen.findByRole("group", { name: "Wait for a review" });
+    await screen.findByLabelText("Wait for a review");
     return api;
   };
 
   it("saves the review wait timeout to config.toml", async () => {
     const api = await open();
-    await userEvent.click(screen.getByLabelText("Review wait timeout"));
+    await userEvent.click(screen.getByLabelText("Wait for a review"));
     await userEvent.click(screen.getByRole("option", { name: "2 hours" }));
     expect(api.configSet).toHaveBeenCalledWith("review.timeout", ["2h"]);
   });
@@ -269,7 +313,7 @@ describe("Reviews config", () => {
         })),
       }),
     );
-    expect(screen.getByLabelText("Review wait timeout")).toHaveTextContent("45m");
+    expect(screen.getByLabelText("Wait for a review")).toHaveTextContent("45m");
   });
 
   it("resets the wait timeout only when config.toml sets it", async () => {
@@ -281,18 +325,49 @@ describe("Reviews config", () => {
         })),
       }),
     );
-    await userEvent.click(within(screen.getByRole("group", { name: "Wait for a review" })).getByRole("button", { name: "Reset" }));
+    await userEvent.click(within(rowOf("Wait for a review")).getByRole("button", { name: "Reset" }));
     expect(api.configUnset).toHaveBeenCalledWith("review.timeout");
+  });
+
+  it("shows Couldn't save on the wait timeout row when its Reset fails", async () => {
+    await open(
+      fakeApi({
+        configList: vi.fn(async (): Promise<ConfigListing> => ({
+          path: "/c/config.toml",
+          settings: [{ key: "review.timeout", type: "duration", value: "2h", default: "1h", set: true }],
+        })),
+        configUnset: vi.fn(async () => Promise.reject({ code: "config_value_invalid", message: "config is read-only" })),
+      }),
+    );
+    const row = within(rowOf("Wait for a review"));
+    await userEvent.click(row.getByRole("button", { name: "Reset" }));
+    expect(await row.findByText(/Couldn't save\./)).toBeInTheDocument();
+  });
+
+  it("shows the config.toml path as visible text in a row's help, not in a tooltip", async () => {
+    await open(
+      fakeApi({
+        configList: vi.fn(async (): Promise<ConfigListing> => ({
+          path: "/c/config.toml",
+          settings: [{ key: "review.timeout", type: "duration", value: "2h", default: "1h", set: true }],
+        })),
+      }),
+    );
+    // The path is in two rows (the wait timeout and clean-up); each row shows it as text, with no title tooltip.
+    for (const name of ["Wait for a review", "Clean up finished reviews"]) {
+      const path = within(rowOf(name)).getByText("/c/config.toml");
+      expect(path).not.toHaveAttribute("title");
+    }
   });
 
   it("has no wait timeout Reset when config.toml leaves it at its default", async () => {
     await open();
-    expect(within(screen.getByRole("group", { name: "Wait for a review" })).queryByRole("button", { name: "Reset" })).not.toBeInTheDocument();
+    expect(within(rowOf("Wait for a review")).queryByRole("button", { name: "Reset" })).not.toBeInTheDocument();
   });
 
   it("unchecking clean-up saves review.remove_finished as false", async () => {
     const api = await open();
-    await userEvent.click(screen.getByRole("checkbox", { name: "Remove a review's agent and workspace once every reviewer has reported" }));
+    await userEvent.click(screen.getByLabelText("Clean up finished reviews"));
     expect(api.configSet).toHaveBeenCalledWith("review.remove_finished", ["false"]);
   });
 
@@ -339,7 +414,29 @@ describe("Workspaces in the web app", () => {
     store.dispatch(groupChosen("workspaces"));
     renderWithStore(<SettingsPane />, store);
     expect(await screen.findByText(/The web app has no Open buttons/)).toBeInTheDocument();
-    expect(screen.getByLabelText("File manager command")).toBeInTheDocument();
-    expect(screen.getByLabelText("Editor command")).toBeInTheDocument();
+    expect(screen.getByLabelText("File manager")).toBeInTheDocument();
+    expect(screen.getByLabelText("Editor")).toBeInTheDocument();
+  });
+});
+
+describe("Appearance", () => {
+  it("opens from the list without waiting for the settings to load", async () => {
+    const removeTokenStyles = installTokenStyles();
+    localStorage.setItem(THEME_KEY, "light");
+    try {
+      const store = testStore();
+      store.dispatch(groupChosen("appearance"));
+      renderWithStore(
+        <AppThemeProvider>
+          <SettingsPane />
+        </AppThemeProvider>,
+        store,
+      );
+      expect(await screen.findByRole("heading", { name: "Appearance" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Light" })).toHaveAttribute("aria-pressed", "true");
+    } finally {
+      removeTokenStyles();
+      localStorage.clear();
+    }
   });
 });

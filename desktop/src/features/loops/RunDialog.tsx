@@ -1,7 +1,7 @@
-import { Button, Dialog, DialogActions, DialogContent, DialogTitle } from "@mui/material";
 import { useEffect, type JSX } from "react";
 import type { LoopHistoryRun } from "../../api";
 import { useAppDispatch, useAppSelector } from "../../store";
+import { Drawer } from "../../ui/Drawer";
 import { MarkdownText } from "../conversation/ConversationView";
 import { formatDuration, statusLabel } from "./history";
 import { fetchLoopRun, loopKey } from "./loopDataSlice";
@@ -33,7 +33,7 @@ const RunDetails = ({ run }: { readonly run: LoopHistoryRun }): JSX.Element => (
   </dl>
 );
 
-/** One run's details and report, fetched when the dialog opens. */
+/** One run's details and report in a wide drawer, fetched when it opens. The header's Close is the only close. */
 export const RunDialog = ({
   name,
   environment,
@@ -56,22 +56,16 @@ export const RunDialog = ({
   }, [dispatch, name, environment, seq]);
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="md" className={styles.dialog}>
-      <DialogTitle>{title}</DialogTitle>
-      <DialogContent>
-        {loaded !== null && <RunDetails run={loaded.run} />}
-        <h3 className={styles.reportTitle}>{loaded?.run.verdict?.outcome === "blocked" ? "Question" : "Report"}</h3>
-        {loaded === null && <p className={styles.muted}>Loading…</p>}
-        {loaded !== null && loaded.reportText === null && <p className={styles.muted}>No report was recorded.</p>}
-        {loaded !== null && loaded.reportText !== null && (
-          <div className={styles.report} tabIndex={0}>
-            <MarkdownText text={loaded.reportText} />
-          </div>
-        )}
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose}>Close</Button>
-      </DialogActions>
-    </Dialog>
+    <Drawer open title={title} onClose={onClose} width="wide">
+      {loaded !== null && <RunDetails run={loaded.run} />}
+      <h3 className={styles.reportTitle}>{loaded?.run.verdict?.outcome === "blocked" ? "Question" : "Report"}</h3>
+      {loaded === null && <p className={styles.muted}>Loading…</p>}
+      {loaded !== null && loaded.reportText === null && <p className={styles.muted}>No report was recorded.</p>}
+      {loaded !== null && loaded.reportText !== null && (
+        <div className={styles.report} tabIndex={0}>
+          <MarkdownText text={loaded.reportText} />
+        </div>
+      )}
+    </Drawer>
   );
 };

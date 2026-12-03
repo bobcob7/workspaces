@@ -1,9 +1,11 @@
-import { Alert, Button, Checkbox, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel } from "@mui/material";
-import { useCallback, useEffect, useState, type JSX } from "react";
+import { Alert, Button, Checkbox, CircularProgress, FormControlLabel } from "@mui/material";
+import { useCallback, useEffect, useId, useState, type JSX } from "react";
 import { api as backend, toAppError, type Api, type CaInfo, type CaStatus } from "../../api";
 import { rotateCa } from "../environments/environmentsSlice";
 import { useAppDispatch, useAppSelector } from "../../store";
-import dialogStyles from "./ProfileEditor.module.css";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { DisabledReason } from "../../ui/DisabledReason";
+import { CopyButton } from "./CopyButton";
 import styles from "./EnvironmentsGroup.module.css";
 
 const canCopy = (): boolean => typeof navigator !== "undefined" && navigator.clipboard !== undefined;
@@ -17,11 +19,7 @@ const CaLine = ({ label, ca }: { readonly label: string; readonly ca: CaInfo }):
       {ca.fingerprint.slice(0, 16)}
     </code>
     <span className={styles.muted}>expires {dateOf(ca.notAfter)}</span>
-    {canCopy() && (
-      <Button size="small" aria-label={`Copy ${label} fingerprint`} onClick={() => void navigator.clipboard.writeText(ca.fingerprint)}>
-        Copy
-      </Button>
-    )}
+    {canCopy() && <CopyButton label={`${label} fingerprint`} text={ca.fingerprint} />}
   </div>
 );
 
@@ -33,6 +31,7 @@ interface CaCardProps {
 export const CaCard = ({ client = backend }: CaCardProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const items = useAppSelector((s) => s.environments.items);
+  const reasonId = useId();
   const [status, setStatus] = useState<CaStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -50,19 +49,22 @@ export const CaCard = ({ client = backend }: CaCardProps): JSX.Element => {
   useEffect(() => {
     void load();
   }, [load]);
-  const rotate = async (finish: boolean): Promise<void> => {
+  /** Runs a rotation step; returns ws's message when it failed, or null. */
+  const rotate = async (finish: boolean): Promise<string | null> => {
     setBusy(true);
     const result = await dispatch(rotateCa({ finish, force: finish && force }));
     setBusy(false);
-    setConfirming(false);
+    let failure: string | null = null;
     if (rotateCa.fulfilled.match(result)) {
       setError(null);
       setStranded(result.payload.stranded);
       setForce(false);
     } else {
-      setError(result.payload?.message ?? result.error.message ?? "rotating the CA failed");
+      failure = result.payload?.message ?? result.error.message ?? "rotating the CA failed";
+      setError(failure);
     }
     await load();
+    return failure;
   };
   if (status === null) {
     return (
@@ -74,6 +76,8 @@ export const CaCard = ({ client = backend }: CaCardProps): JSX.Element => {
   const onOld = status.environmentsOnOld;
   const oldNames = items.filter((env) => env.certCa === "old").map((env) => env.name);
   const finishBlocked = onOld > 0 && !force;
+  const rotateReason = status.old !== null ? "A rotation is already running. Finish it first." : null;
+  const finishReason = finishBlocked ? `Move the ${onOld} environments to the new CA, or tick Force.` : null;
   return (
     <div className={styles.card} role="group" aria-label="Certificate authority">
       <h2 className={styles.subtitle}>Certificate authority</h2>
@@ -92,15 +96,31 @@ export const CaCard = ({ client = backend }: CaCardProps): JSX.Element => {
       )}
       {stranded.length > 0 && <Alert severity="warning">Stranded, enroll again: {stranded.join(", ")}</Alert>}
       <div className={styles.buttons}>
-        <Button size="small" variant="outlined" disabled={busy || status.old !== null} onClick={() => setConfirming(true)}>
-          Rotate CA
+        <Button
+          size="small"
+          variant="outlined"
+          disabled={busy || rotateReason !== null}
+          aria-describedby={rotateReason !== null ? `${reasonId}-rotate` : undefined}
+          onClick={() => setConfirming(true)}
+        >
+          Rotate CA…
         </Button>
-        {status.old !== null && (
-          <Button size="small" variant="outlined" disabled={busy || finishBlocked} onClick={() => void rotate(true)}>
+        {rotateReason !== null && <DisabledReason id={`${reasonId}-rotate`}>{rotateReason}</DisabledReason>}
+      </div>
+      {status.old !== null && (
+        <div className={styles.buttons}>
+          <Button
+            size="small"
+            variant="outlined"
+            disabled={busy || finishBlocked}
+            aria-describedby={finishReason !== null ? `${reasonId}-finish` : undefined}
+            onClick={() => void rotate(true)}
+          >
             Finish rotation
           </Button>
-        )}
-      </div>
+          {finishReason !== null && <DisabledReason id={`${reasonId}-finish`}>{finishReason}</DisabledReason>}
+        </div>
+      )}
       {status.old !== null && onOld > 0 && (
         <>
           <p className={styles.muted}>{onOld} environments still use the old CA</p>
@@ -110,20 +130,21 @@ export const CaCard = ({ client = backend }: CaCardProps): JSX.Element => {
           />
         </>
       )}
-      {confirming && (
-        <Dialog open onClose={() => setConfirming(false)} fullWidth maxWidth="sm">
-          <DialogTitle>Rotate the CA?</DialogTitle>
-          <DialogContent className={dialogStyles.content}>
-            <p>A new CA signs new certificates. Environments renew onto it on their own; finish the rotation once none use the old one.</p>
-          </DialogContent>
-          <DialogActions>
-            <Button onClick={() => setConfirming(false)}>Cancel</Button>
-            <Button variant="contained" disabled={busy} onClick={() => void rotate(false)}>
-              Rotate CA
-            </Button>
-          </DialogActions>
-        </Dialog>
-      )}
+      <ConfirmDialog
+        open={confirming}
+        title="Rotate the CA?"
+        confirmLabel="Rotate CA"
+        tone="danger"
+        onClose={() => setConfirming(false)}
+        onConfirm={async () => {
+          const failure = await rotate(false);
+          if (failure !== null) {
+            throw new Error(failure);
+          }
+        }}
+      >
+        <p>A new CA signs new certificates. Environments renew onto it on their own; finish the rotation once none use the old one.</p>
+      </ConfirmDialog>
     </div>
   );
 };

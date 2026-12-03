@@ -1,5 +1,7 @@
+import { lastNotice } from "../ui/uiSlice";
 import { describe, expect, it, vi } from "vitest";
 import { cachedRepo, fakeApi, testStore } from "../../test/fixtures";
+import { undoHandler } from "../undoHandlers";
 import {
   addRepo,
   fetchAllRepos,
@@ -114,7 +116,7 @@ describe("thunks", () => {
     const api = fakeApi({ cacheFetch: vi.fn(async () => [{ id: "a", error: null }, { id: "b", error: null }]) });
     const store = testStore({ api });
     await store.dispatch(fetchAllRepos());
-    expect(store.getState().ui.notice).toEqual({ severity: "success", message: "Fetched 2 repos" });
+    expect(lastNotice(store.getState())).toEqual({ severity: "success", message: "Fetched 2 repos" });
   });
 
   it("names the first repo Fetch all couldn't fetch", async () => {
@@ -126,7 +128,52 @@ describe("thunks", () => {
     });
     const store = testStore({ api });
     await store.dispatch(fetchAllRepos());
-    expect(store.getState().ui.notice).toEqual({ severity: "error", message: "Fetched 1 of 2; b: offline" });
+    expect(lastNotice(store.getState())).toEqual({
+      severity: "error",
+      message: "Fetched 1 of 2; b: offline",
+      action: { label: "Retry", command: { kind: "fetchAll", target: "" } },
+    });
+  });
+
+  it("runs Fetch all again from the failed toast's Retry", async () => {
+    const api = fakeApi({
+      cacheFetch: vi.fn(async () => [{ id: "github.com/o/a", error: { code: "fetch_failed", message: "offline" } }]),
+    });
+    const store = testStore({ api });
+    await store.dispatch(fetchAllRepos());
+    const retry = undoHandler("fetchAll");
+    if (retry === undefined) {
+      throw new Error("Fetch all has no Retry handler");
+    }
+    await store.dispatch(retry({ kind: "fetchAll", target: "" }));
+    expect(api.cacheFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("raises an error toast with Retry when a repo's fetch fails", async () => {
+    const api = fakeApi({
+      cacheFetch: vi.fn(async () => [{ id: "github.com/o/n", error: { code: "fetch_failed", message: "offline" } }]),
+    });
+    const store = testStore({ api });
+    await store.dispatch(fetchRepo("github.com/o/n"));
+    expect(lastNotice(store.getState())).toEqual({
+      severity: "error",
+      message: "Fetching n failed: offline",
+      action: { label: "Retry", command: { kind: "fetchRepo", target: "github.com/o/n" } },
+    });
+  });
+
+  it("runs a repo's fetch again from the failed toast's Retry", async () => {
+    const api = fakeApi({
+      cacheFetch: vi.fn(async () => [{ id: "github.com/o/n", error: { code: "fetch_failed", message: "offline" } }]),
+    });
+    const store = testStore({ api });
+    await store.dispatch(fetchRepo("github.com/o/n"));
+    const retry = undoHandler("fetchRepo");
+    if (retry === undefined) {
+      throw new Error("Fetch has no Retry handler");
+    }
+    await store.dispatch(retry({ kind: "fetchRepo", target: "github.com/o/n" }));
+    expect(api.cacheFetch).toHaveBeenNthCalledWith(2, ["github.com/o/n"], false);
   });
 
   it("removes by id", async () => {

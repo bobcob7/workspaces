@@ -1,11 +1,22 @@
-import { Alert, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, MenuItem, TextField } from "@mui/material";
+import { Alert, Button, MenuItem, TextField } from "@mui/material";
+import { IconButton } from "../../ui/IconButton";
+import { ArrowDownIcon, ArrowUpIcon, CloseIcon } from "../../ui/icons";
 import { useEffect, useState, type JSX, type ReactNode } from "react";
 import type { ConfiguredHost, ForgeChoice, ForgeKind, HostView } from "../../api";
 import { useAppDispatch, useAppSelector } from "../../store";
+import { PaneHeader } from "../../ui/PaneHeader";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { DataTable, type DataTableColumn } from "../../ui/DataTable";
+import { Disclosure } from "../../ui/Disclosure";
+import { InlineEditor } from "../../ui/InlineEditor";
+import { InlinePanel } from "../../ui/InlinePanel";
+import { Spinner } from "../../ui/Spinner";
 import { fetchReviews, setHosts, setToken } from "../reviews/reviewsSlice";
-import dialogStyles from "./ProfileEditor.module.css";
+import { noticeShown } from "../ui/uiSlice";
+import { unwrapSave, useRowSaves } from "./Row";
 import styles from "./ForgesGroup.module.css";
 import { fetchConfig } from "./settingsSlice";
+import { hostRemovedNotice } from "./undo";
 
 const choices: readonly { readonly value: ForgeChoice; readonly label: string }[] = [
   { value: "auto", label: "Auto" },
@@ -19,6 +30,14 @@ const hostNamePattern = /^[a-z0-9.-]+(:[0-9]{1,5})?$/;
 export const configuredHosts = (hosts: readonly HostView[]): readonly ConfiguredHost[] =>
   hosts.filter((host) => host.configured).map((host) => ({ name: host.host, kind: host.choice }));
 
+/** "" when name can be added, else the helper text. */
+export const hostProblem = (name: string, configured: readonly ConfiguredHost[]): string => {
+  if (!hostNamePattern.test(name)) {
+    return "Not a host name";
+  }
+  return configured.some((host) => host.name === name) ? "Already in the list" : "";
+};
+
 /** The list with the item at index moved by one place. */
 export const moved = <T,>(list: readonly T[], index: number, by: -1 | 1): readonly T[] => {
   const target = index + by;
@@ -28,21 +47,6 @@ export const moved = <T,>(list: readonly T[], index: number, by: -1 | 1): readon
   }
   const rest = list.filter((_, i) => i !== index);
   return [...rest.slice(0, target), item, ...rest.slice(target)];
-};
-
-/** "" when name can be added, else the helper text. */
-export const hostProblem = (name: string, configured: readonly ConfiguredHost[]): string => {
-  if (!hostNamePattern.test(name)) {
-    return "Not a host name";
-  }
-  return configured.some((host) => host.name === name) ? "Already in the list" : "";
-};
-
-const tokenStatus = (host: HostView): string => {
-  if (host.token === "env") {
-    return `from $${host.tokenEnv ?? ""}`;
-  }
-  return host.token === "file" ? "saved" : "none";
 };
 
 const detectedName = (forge: ForgeKind | null): string => {
@@ -66,15 +70,26 @@ const accountOf = (host: HostView): ReactNode => {
   return host.login === null ? null : `signed in as ${host.login}`;
 };
 
+const tokenStatus = (host: HostView): string => {
+  if (host.token === "env") {
+    return `from $${host.tokenEnv ?? ""}`;
+  }
+  return host.token === "file" ? "saved" : "none";
+};
+
 /** What access each forge's credentials need, so users don't have to read the repo. */
 export const TokenHelp = (): JSX.Element => (
   <details className={styles.help}>
     <summary>What access do the credentials need?</summary>
     <h2 className={styles.helpTitle}>GitHub (including GitHub Enterprise)</h2>
     <p>
-      No token is entered here. The app runs <code>gh</code>, so sign in with <code>gh auth login</code> (add <code>--hostname</code> for an
-      Enterprise host) and the app uses that login.
+      No token is entered here. Sign in to GitHub with the gh command-line tool, and the app uses that login.
     </p>
+    <Disclosure id="forges-github-sign-in" title="Details">
+      <p>
+        Run <code>gh auth login</code> in a terminal. For a GitHub Enterprise host, add <code>--hostname</code> with the host name.
+      </p>
+    </Disclosure>
     <ul>
       <li>
         Classic token: <code>repo</code> for private repos, or <code>public_repo</code> for public ones. <code>read:org</code> is only
@@ -110,79 +125,52 @@ export const TokenHelp = (): JSX.Element => (
   </details>
 );
 
-interface TokenDialogProps {
-  readonly host: string;
-  readonly onClose: () => void;
+interface HostListsProps {
+  readonly hosts: readonly HostView[];
+  /** Saves the whole host list; resolves true when it saved. */
+  readonly onSave: (next: readonly ConfiguredHost[]) => Promise<boolean>;
 }
 
-/** Takes a token for a host. The value lives in this dialog only, and is gone once it closes. */
-const TokenDialog = ({ host, onClose }: TokenDialogProps): JSX.Element => {
+/** The configured hosts, the cached hosts that aren't configured, and the form that adds one. */
+const HostLists = ({ hosts, onSave }: HostListsProps): JSX.Element => {
   const dispatch = useAppDispatch();
-  const [value, setValue] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const save = async (): Promise<void> => {
-    setSaving(true);
-    setError(null);
-    const result = await dispatch(setToken({ host, token: value }));
-    setSaving(false);
-    if (setToken.fulfilled.match(result)) {
-      onClose();
-      return;
-    }
-    setError(result.payload?.message ?? result.error.message ?? "saving the token failed");
+  // The one host whose token is being typed (an inline editor in its row), and the one whose token is being removed.
+  const [editingToken, setEditingToken] = useState<string | null>(null);
+  const [removingToken, setRemovingToken] = useState<string | null>(null);
+  const configured = configuredHosts(hosts);
+  const configuredViews = hosts.filter((host) => host.configured);
+  const others = hosts.filter((host) => !host.configured);
+
+  const removeHost = (host: HostView, index: number): void => {
+    void onSave(configured.filter((_, i) => i !== index)).then((saved) => {
+      if (saved) {
+        dispatch(noticeShown(hostRemovedNotice(host.host, host.choice)));
+      }
+    });
   };
-  return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>Set token for {host}</DialogTitle>
-      <DialogContent className={dialogStyles.content}>
-        {error !== null && <Alert severity="error">{error}</Alert>}
-        <p className={styles.caption}>Needs read:repository and read:user on a Forgejo or Gitea host. Open Forges › What access do the credentials need? for details.</p>
-        <TextField
-          autoFocus
-          fullWidth
-          type="password"
-          label={`Token for ${host}`}
-          autoComplete="off"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-        />
-      </DialogContent>
-      <DialogActions className={styles.actions}>
-        <Button onClick={onClose}>Cancel</Button>
-        <Button variant="contained" disabled={saving || value.trim() === ""} onClick={() => void save()}>
-          Save
-        </Button>
-      </DialogActions>
-    </Dialog>
-  );
-};
 
-interface HostRowProps {
-  readonly host: HostView;
-  readonly first: boolean;
-  readonly last: boolean;
-  readonly onSetToken: (host: string) => void;
-  readonly onKind: (kind: ForgeChoice) => void;
-  readonly onMove: (by: -1 | 1) => void;
-  readonly onRemove: () => void;
-}
-
-const HostRow = ({ host, first, last, onSetToken, onKind, onMove, onRemove }: HostRowProps): JSX.Element => {
-  const dispatch = useAppDispatch();
-  const forgejo = host.forge === "forgejo";
-  return (
-    <tr>
-      <td className={styles.host}>
-        {host.host}
-        {host.primary && <span className={styles.primary}>primary</span>}
-      </td>
-      <td>
+  const configuredColumns: readonly DataTableColumn<HostView>[] = [
+    {
+      key: "host",
+      header: "Host",
+      render: (host) => (
+        <span className={styles.host}>
+          {host.host}
+          {host.primary && <span className={styles.primary}>primary</span>}
+        </span>
+      ),
+    },
+    {
+      key: "forge",
+      header: "Forge",
+      render: (host) => (
         <TextField
           select
           size="small"
           value={host.choice}
-          onChange={(e) => onKind(e.target.value as ForgeChoice)}
+          onChange={(e) =>
+            void onSave(configured.map((item) => (item.name === host.host ? { ...item, kind: e.target.value as ForgeChoice } : item)))
+          }
           slotProps={{ htmlInput: { "aria-label": `Forge for ${host.host}` } }}
         >
           {choices.map((choice) => (
@@ -191,173 +179,89 @@ const HostRow = ({ host, first, last, onSetToken, onKind, onMove, onRemove }: Ho
             </MenuItem>
           ))}
         </TextField>
-      </td>
-      <td>
-        {forgejo && (
+      ),
+    },
+    {
+      key: "token",
+      header: "Token",
+      render: (host) => {
+        if (host.forge !== "forgejo") {
+          return null;
+        }
+        if (editingToken === host.host) {
+          return (
+            <InlineEditor
+              label={`Token for ${host.host}`}
+              value=""
+              inputType="password"
+              autoFocus
+              onCancel={() => setEditingToken(null)}
+              onSave={async (token) => {
+                unwrapSave(await dispatch(setToken({ host: host.host, token })));
+                setEditingToken(null);
+              }}
+            />
+          );
+        }
+        return (
           <div className={styles.token}>
             <span className={styles.muted}>{tokenStatus(host)}</span>
-            <Button size="small" onClick={() => onSetToken(host.host)}>
+            <Button size="small" onClick={() => setEditingToken(host.host)}>
               Set token
             </Button>
             {host.token === "file" && (
-              <Button size="small" onClick={() => void dispatch(setToken({ host: host.host, token: "" }))}>
+              <Button size="small" onClick={() => setRemovingToken(host.host)}>
                 Remove token
               </Button>
             )}
           </div>
-        )}
-      </td>
-      <td className={styles.muted}>{accountOf(host)}</td>
-      <td>
-        <div className={styles.order}>
-          {!first && (
-            <IconButton size="small" aria-label={`Move ${host.host} up`} onClick={() => onMove(-1)}>
-              ↑
-            </IconButton>
-          )}
-          {!last && (
-            <IconButton size="small" aria-label={`Move ${host.host} down`} onClick={() => onMove(1)}>
-              ↓
-            </IconButton>
-          )}
-          <IconButton size="small" aria-label={`Remove ${host.host}`} onClick={onRemove}>
-            ×
-          </IconButton>
-        </div>
-      </td>
-    </tr>
-  );
-};
+        );
+      },
+    },
+    { key: "account", header: "Account", render: (host) => <span className={styles.muted}>{accountOf(host)}</span> },
+    {
+      key: "actions",
+      header: "Actions",
+      render: (host) => {
+        const index = configuredViews.indexOf(host);
+        return (
+          <div className={styles.order}>
+            {index > 0 && (
+              <IconButton label={`Move ${host.host} up`} icon={<ArrowUpIcon />} onClick={() => void onSave(moved(configured, index, -1))} />
+            )}
+            {index < configuredViews.length - 1 && (
+              <IconButton label={`Move ${host.host} down`} icon={<ArrowDownIcon />} onClick={() => void onSave(moved(configured, index, 1))} />
+            )}
+            <IconButton label={`Remove ${host.host}`} icon={<CloseIcon />} onClick={() => removeHost(host, index)} />
+          </div>
+        );
+      },
+    },
+  ];
 
-interface OtherHostRowProps {
-  readonly host: HostView;
-  readonly onAdd: () => void;
-}
+  const otherColumns: readonly DataTableColumn<HostView>[] = [
+    { key: "host", header: "Host", render: (host) => <span className={styles.host}>{host.host}</span> },
+    { key: "forge", header: "Forge", render: (host) => <span className={styles.muted}>{`Auto (detected: ${detectedName(host.forge)})`}</span> },
+    { key: "account", header: "Account", render: (host) => <span className={styles.muted}>{accountOf(host)}</span> },
+    {
+      key: "add",
+      header: "Add",
+      render: (host) => (
+        <Button size="small" onClick={() => void onSave([...configured, { name: host.host, kind: "auto" }])}>
+          {`Add ${host.host}`}
+        </Button>
+      ),
+    },
+  ];
 
-const OtherHostRow = ({ host, onAdd }: OtherHostRowProps): JSX.Element => (
-  <tr>
-    <td className={styles.host}>{host.host}</td>
-    <td className={styles.muted}>{`Auto (detected: ${detectedName(host.forge)})`}</td>
-    <td className={styles.muted}>{accountOf(host)}</td>
-    <td>
-      <Button size="small" onClick={onAdd}>
-        {`Add ${host.host}`}
-      </Button>
-    </td>
-  </tr>
-);
-
-interface AddHostProps {
-  readonly configured: readonly ConfiguredHost[];
-  readonly onAdd: (host: ConfiguredHost) => void;
-}
-
-const AddHost = ({ configured, onAdd }: AddHostProps): JSX.Element => {
-  const [name, setName] = useState("");
-  const [kind, setKind] = useState<ForgeChoice>("auto");
-  const candidate = name.trim().toLowerCase();
-  const problem = candidate === "" ? "" : hostProblem(candidate, configured);
-  const add = (): void => {
-    if (candidate === "" || problem !== "") {
-      return;
-    }
-    onAdd({ name: candidate, kind });
-    setName("");
-  };
-  return (
-    <div className={styles.add}>
-      <TextField
-        size="small"
-        value={name}
-        placeholder="host or host:port"
-        error={problem !== ""}
-        helperText={problem === "" ? undefined : problem}
-        onChange={(e) => setName(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            add();
-          }
-        }}
-        slotProps={{ htmlInput: { "aria-label": "New host" } }}
-      />
-      <TextField
-        select
-        size="small"
-        value={kind}
-        onChange={(e) => setKind(e.target.value as ForgeChoice)}
-        slotProps={{ htmlInput: { "aria-label": "Forge for new host" } }}
-      >
-        {choices.map((choice) => (
-          <MenuItem key={choice.value} value={choice.value}>
-            {choice.label}
-          </MenuItem>
-        ))}
-      </TextField>
-      <Button size="small" disabled={candidate === ""} onClick={add}>
-        Add
-      </Button>
-    </div>
-  );
-};
-
-interface HostListsProps {
-  readonly hosts: readonly HostView[];
-  readonly onSetToken: (host: string) => void;
-  readonly onSave: (next: readonly ConfiguredHost[]) => void;
-}
-
-/** The configured hosts, the cached hosts that aren't configured, and the form that adds one. */
-const HostLists = ({ hosts, onSetToken, onSave }: HostListsProps): JSX.Element => {
-  const configured = configuredHosts(hosts);
-  const configuredViews = hosts.filter((host) => host.configured);
-  const others = hosts.filter((host) => !host.configured);
   return (
     <>
       <div className={styles.scroll}>
-        <table className={styles.table} aria-label="Hosts">
-          <thead>
-            <tr>
-              <th>Host</th>
-              <th>Forge</th>
-              <th>Token</th>
-              <th>Account</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {configuredViews.map((host, index) => (
-              <HostRow
-                key={host.host}
-                host={host}
-                first={index === 0}
-                last={index === configuredViews.length - 1}
-                onSetToken={onSetToken}
-                onKind={(kind) => onSave(configured.map((item) => (item.name === host.host ? { ...item, kind } : item)))}
-                onMove={(by) => onSave(moved(configured, index, by))}
-                onRemove={() => onSave(configured.filter((_, i) => i !== index))}
-              />
-            ))}
-          </tbody>
-        </table>
+        <DataTable label="Hosts" columns={configuredColumns} rows={configuredViews} rowKey={(host) => host.host} />
       </div>
       {others.length > 0 && (
         <div className={styles.scroll}>
-          <table className={styles.table} aria-label="Other hosts">
-            <thead>
-              <tr>
-                <th>Host</th>
-                <th>Forge</th>
-                <th>Account</th>
-                <th>Add</th>
-              </tr>
-            </thead>
-            <tbody>
-              {others.map((host) => (
-                <OtherHostRow key={host.host} host={host} onAdd={() => onSave([...configured, { name: host.host, kind: "auto" }])} />
-              ))}
-            </tbody>
-          </table>
+          <DataTable label="Other hosts" columns={otherColumns} rows={others} rowKey={(host) => host.host} />
         </div>
       )}
       <p className={styles.caption}>
@@ -365,8 +269,81 @@ const HostLists = ({ hosts, onSetToken, onSave }: HostListsProps): JSX.Element =
         hosts use gh&apos;s login. Forgejo tokens come from {"WS_FORGEJO_TOKEN_<HOST>"} or from the token saved here, which stays on this
         machine and is never shown again.
       </p>
-      <AddHost configured={configured} onAdd={(host) => onSave([...configured, host])} />
+      <AddHost configured={configured} onAdd={(host) => void onSave([...configured, host])} />
       <TokenHelp />
+      <ConfirmDialog
+        open={removingToken !== null}
+        title={`Remove the token for ${removingToken ?? ""}?`}
+        confirmLabel="Remove token"
+        tone="danger"
+        onConfirm={async () => {
+          const host = removingToken ?? "";
+          unwrapSave(await dispatch(setToken({ host, token: "" })));
+        }}
+        onClose={() => setRemovingToken(null)}
+      >
+        <p>The token saved here is deleted. The host then reads WS_FORGEJO_TOKEN_&lt;HOST&gt; if that is set, or runs with no token.</p>
+      </ConfirmDialog>
+    </>
+  );
+};
+
+interface AddHostProps {
+  readonly configured: readonly ConfiguredHost[];
+  readonly onAdd: (host: ConfiguredHost) => void;
+}
+
+/** Adds a host to config.toml: a short form that opens under its button. */
+const AddHost = ({ configured, onAdd }: AddHostProps): JSX.Element => {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState<ForgeChoice>("auto");
+  const candidate = name.trim().toLowerCase();
+  const problem = candidate === "" ? "" : hostProblem(candidate, configured);
+  const close = (): void => {
+    setOpen(false);
+    setName("");
+    setKind("auto");
+  };
+  const add = (): void => {
+    if (candidate === "" || problem !== "") {
+      return;
+    }
+    onAdd({ name: candidate, kind });
+    close();
+  };
+  return (
+    <>
+      <Button size="small" variant="outlined" onClick={() => setOpen(true)}>
+        Add host…
+      </Button>
+      <InlinePanel open={open} title="Add a host" submitLabel="Add host" onSubmit={add} onCancel={close}>
+        <div className={styles.add}>
+          <TextField
+            size="small"
+            value={name}
+            placeholder="host or host:port"
+            error={problem !== ""}
+            helperText={problem === "" ? undefined : problem}
+            onChange={(e) => setName(e.target.value)}
+            autoFocus
+            slotProps={{ htmlInput: { "aria-label": "New host" } }}
+          />
+          <TextField
+            select
+            size="small"
+            value={kind}
+            onChange={(e) => setKind(e.target.value as ForgeChoice)}
+            slotProps={{ htmlInput: { "aria-label": "Forge for new host" } }}
+          >
+            {choices.map((choice) => (
+              <MenuItem key={choice.value} value={choice.value}>
+                {choice.label}
+              </MenuItem>
+            ))}
+          </TextField>
+        </div>
+      </InlinePanel>
     </>
   );
 };
@@ -376,39 +353,46 @@ export const ForgesGroup = (): JSX.Element => {
   const dispatch = useAppDispatch();
   const view = useAppSelector((s) => s.reviews.view);
   const fetchError = useAppSelector((s) => s.reviews.error);
-  const [tokenHost, setTokenHost] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const saves = useRowSaves();
   const needsLoad = view === null;
   useEffect(() => {
     if (needsLoad) {
       void dispatch(fetchReviews());
     }
   }, [dispatch, needsLoad]);
-  const saveHosts = async (next: readonly ConfiguredHost[]): Promise<void> => {
-    setSaveError(null);
-    const result = await dispatch(setHosts(next));
-    if (setHosts.fulfilled.match(result)) {
+  // Every host save shares one SaveStatus ("Couldn't save." with Retry). The failure's message is shown once, here, as the alert.
+  const saveHosts = async (next: readonly ConfiguredHost[]): Promise<boolean> => {
+    const saved = await saves.run("hosts", async () => {
+      setSaveError(null);
+      const result = await dispatch(setHosts(next));
+      if (!setHosts.fulfilled.match(result)) {
+        const message = result.payload?.message ?? result.error.message ?? "saving the hosts failed";
+        setSaveError(message);
+        throw new Error(message);
+      }
+    });
+    if (saved) {
       void dispatch(fetchConfig());
-      return;
     }
-    setSaveError(result.payload?.message ?? result.error.message ?? "saving the hosts failed");
+    return saved;
   };
   return (
     <section className={styles.group} aria-label="Forges">
-      <h1 className={styles.title}>Forges</h1>
+      <PaneHeader title="Forges" actions={[]} />
       {view === null ? (
         fetchError === null ? (
-          <CircularProgress size={20} aria-label="Loading forges" />
+          <Spinner label="Loading forges" delay={0} />
         ) : (
           <Alert severity="error">{fetchError.message}</Alert>
         )
       ) : (
         <>
           {saveError !== null && <Alert severity="error">{saveError}</Alert>}
-          <HostLists hosts={view.hosts} onSetToken={setTokenHost} onSave={(next) => void saveHosts(next)} />
+          {saves.status("hosts")}
+          <HostLists hosts={view.hosts} onSave={saveHosts} />
         </>
       )}
-      {tokenHost !== null && <TokenDialog host={tokenHost} onClose={() => setTokenHost(null)} />}
     </section>
   );
 };

@@ -1,107 +1,38 @@
 .content {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
+.toolbar,
 .pager {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  gap: var(--space-2);
+}
+
+.pager {
   justify-content: center;
-  gap: 8px;
 }
 
 .muted {
   margin: 0;
-  color: var(--text-muted);
-  font-size: 13px;
-}
-
-.error {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.runs {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.run {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 8px 10px;
-}
-
-.runButton {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-  width: 100%;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.runTitle {
-  font-weight: 600;
-}
-
-.summary {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.link:disabled {
-  color: var(--text-muted);
-  cursor: default;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-md);
 }
 
 .details {
   display: grid;
   grid-template-columns: max-content 1fr;
-  gap: 8px 18px;
-  margin: 0 0 16px;
-  font-size: 13px;
+  gap: var(--space-2) var(--space-4);
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-md);
 }
 
 .details dt {
-  color: var(--text-muted);
+  color: var(--color-text-muted);
 }
 
 .details dd {
@@ -111,10 +42,11 @@
 }
 
 .reportTitle {
-  margin: 0 0 8px;
-  color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 600;
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  /* 0.06em is a letter-spacing ratio, not a px value a token covers. */
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
@@ -122,23 +54,15 @@
 .report {
   max-height: 50vh;
   overflow: auto;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
-  font-size: 14px;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  font-size: var(--font-size-base);
 }
 
 @media (max-width: 720px) {
-  .content button,
-  .dialog button,
-  .runButton,
-  .link {
-    min-height: 40px;
-  }
-
-  .run {
-    width: 100%;
-    box-sizing: border-box;
+  .content button {
+    min-height: var(--hit-target-min);
   }
 }

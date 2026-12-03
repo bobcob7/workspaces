@@ -8,7 +8,15 @@ import styles from "./ArtifactsActions.module.css";
 export const artifactAccept =
   ".png,.jpg,.jpeg,.gif,.webp,.svg,.md,.markdown,.txt,.log,.json,.diff,.patch,.csv,.yaml,.yml,image/*";
 
-/** The Artifacts section's top-bar actions: Upload, which opens the file picker. */
+/** The id of the section's file picker, so the empty list's Upload button can open the same picker. */
+export const artifactPickerId = "artifacts-file-picker";
+
+/** Opens the section's file picker. Does nothing when the top bar's Upload button is not mounted. */
+export const openArtifactPicker = (): void => {
+  document.getElementById(artifactPickerId)?.click();
+};
+
+/** The Artifacts section's top-bar actions: Upload…, which opens the file picker. */
 export const ArtifactsActions = (): JSX.Element => {
   const dispatch = useAppDispatch();
   const input = useRef<HTMLInputElement>(null);
@@ -21,15 +29,18 @@ export const ArtifactsActions = (): JSX.Element => {
   };
   return (
     <>
-      <Button
-        size="small"
-        variant="contained"
-        className={styles.upload}
-        onClick={() => input.current?.click()}
-      >
-        Upload
+      <Button size="small" variant="contained" className={styles.upload} onClick={openArtifactPicker}>
+        Upload…
       </Button>
-      <input ref={input} type="file" multiple accept={artifactAccept} hidden onChange={onChange} />
+      <input
+        ref={input}
+        id={artifactPickerId}
+        type="file"
+        multiple
+        accept={artifactAccept}
+        hidden
+        onChange={onChange}
+      />
     </>
   );
 };

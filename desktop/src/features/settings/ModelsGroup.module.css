@@ -1,50 +1,32 @@
 .group {
+  max-width: none;
+}
+
+.group > :not(header) {
   max-width: 920px;
 }
 
-.title {
-  margin: 0 0 12px;
-  font-size: 20px;
-  font-weight: 650;
-}
-
 .section {
-  margin-top: 20px;
+  margin-top: var(--space-5);
 }
 
 .heading {
-  margin: 0 0 8px;
-  font-size: 14px;
-  font-weight: 600;
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
 }
 
 .service {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  font-size: 13px;
+  gap: var(--space-3);
+  font-size: var(--font-size-md);
 }
 
 .serviceText {
   min-width: 0;
   overflow-wrap: anywhere;
-}
-
-.dotOn,
-.dotOff {
-  width: 9px;
-  height: 9px;
-  flex: none;
-  border-radius: 50%;
-}
-
-.dotOn {
-  background: #3fb950;
-}
-
-.dotOff {
-  background: var(--text-muted);
 }
 
 .scroll {
@@ -55,71 +37,75 @@
   width: 100%;
   min-width: 640px;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 .table th {
-  padding: 8px;
-  border-bottom: 1px solid var(--border);
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 600;
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
   text-align: left;
 }
 
 .table td {
-  padding: 8px;
-  border-bottom: 1px solid var(--border);
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
   vertical-align: middle;
 }
 
+.nameLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .mono {
-  font: 12px var(--font-mono);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
   overflow-wrap: anywhere;
 }
 
 .muted {
-  color: var(--text-muted);
+  color: var(--color-text-muted);
 }
 
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .check {
   margin: 0;
-  padding: 4px 0;
-  font-size: 13px;
-  color: #3fb950;
+  padding: var(--space-1) 0;
+  font-size: var(--font-size-md);
+  color: var(--color-success);
 }
 
 .caption {
-  margin: 6px 0 0;
-  font-size: 12px;
-  color: var(--text-muted);
+  margin: var(--space-1-5) 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
 }
 
 /* Tap targets are at least 40px tall on phone widths. */
 .target {
-  min-height: 40px;
+  min-height: var(--control-height-lg);
 }
 
 .target.wide {
   min-width: 200px;
 }
 
-/* Wide enough for the number inputs and a whole model id; a phone scrolls the table sideways. */
-.table.modelsTable {
-  min-width: 900px;
-}
-
 .served {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-2);
   padding: 0;
   list-style: none;
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 .servedRow {
@@ -127,34 +113,34 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 2px 0;
-  border-top: 1px solid var(--border);
+  gap: var(--space-2);
+  padding: var(--space-0-5) 0;
+  border-top: 1px solid var(--color-border);
 }
 
 .empty {
-  padding: 12px 0;
+  padding: var(--space-3) 0;
 }
 
 .emptyTitle {
   margin: 0;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
 }
 
 .defaultModel {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  margin: 8px 0 4px;
-  font-size: 13px;
+  gap: var(--space-3);
+  margin: var(--space-2) 0 var(--space-1);
+  font-size: var(--font-size-md);
 }
 
 .defaultLabel {
-  color: var(--text-muted);
+  color: var(--color-text-muted);
 }
 
 .add {
-  margin-top: 8px;
+  margin-top: var(--space-2);
 }

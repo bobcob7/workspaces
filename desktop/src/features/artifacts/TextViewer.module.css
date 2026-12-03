@@ -1,13 +1,13 @@
 .text {
   margin: 0;
-  padding: 12px;
+  padding: var(--space-3);
   overflow: auto;
   flex: 1;
   min-height: 0;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-family: ui-monospace, monospace;
-  font-size: 0.9em;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-md);
 }

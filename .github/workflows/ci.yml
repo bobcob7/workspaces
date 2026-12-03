@@ -42,9 +42,12 @@ jobs:
       - run: make lint
 
   # ADR 0089: the token contrast gate and the mockup consistency check. Both
-  # scripts have no dependencies, so there is no npm install; contrast --check
-  # fails when docs/ui/contrast.md is stale; mockups shoot.mjs --check fails when
+  # scripts have no dependencies; contrast --check fails when
+  # docs/ui/contrast.md is stale; mockups shoot.mjs --check fails when
   # index.html and the pages disagree, an icon is unknown, or a screenshot is missing.
+  # The desktop typecheck and unit tests run here too, so a UI change cannot merge with a type
+  # error or a failing test (the Docker job only builds). This is the Node half of
+  # make desktop-test; the Rust half needs a toolchain and a webview and is not run here.
   ui-docs:
     runs-on: ubuntu-latest
     steps:
@@ -54,6 +57,9 @@ jobs:
           node-version: 22
       - run: node docs/ui/contrast.mjs --self-test && node docs/ui/contrast.mjs --check
       - run: node docs/ui/mockups/shoot.mjs --check
+      - name: desktop typecheck and tests
+        working-directory: desktop
+        run: npm ci && npm run typecheck && npx vitest run --maxWorkers=2 --testTimeout=60000
 
   # ADR 0067: the runner's scenarios against the fakes, on loopback only.
   e2e-runner:

@@ -5,29 +5,23 @@
   overflow-y: auto;
 }
 
-.switcher {
-  display: none;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 8px 12px 0;
+.tabs {
+  min-height: var(--control-height-md);
+  border-bottom: 1px solid var(--color-border);
 }
 
-.modeButton {
-  text-transform: none;
+.tabs [role="tab"] {
+  min-width: var(--control-height-lg);
+  min-height: var(--control-height-lg);
 }
 
 .empty {
-  padding: 24px 16px;
-  color: var(--text-muted);
+  padding: var(--space-6) var(--space-4);
+  color: var(--color-text-muted);
 }
 
-@media (max-width: 720px) {
-  .switcher {
-    display: flex;
-  }
-
-  .modeButton {
-    min-width: 40px;
-    min-height: 40px;
-  }
+.loading {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-6) var(--space-4);
 }

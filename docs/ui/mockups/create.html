@@ -148,6 +148,7 @@
         <li>The ws runner is selected, so Task is required: its helper turns into the error <code>Required for the ws runner</code> (NewAgentDialog.tsx:126). Model and Endpoint appear with the ws runner: Model lists <code>Default (runner.model: …)</code> and the aliases with their ids; Endpoint lists <code>The model's endpoint</code> and the endpoints.</li>
         <li>Name: the source has no client-side name check, so the error shown here (<code>Use letters, numbers and dashes</code>) is a proposed state, not an existing one. It is marked for decision in the report.</li>
         <li>Focus goes to the first invalid field (Name) and the field gets the focus ring; the Task field keeps its error text.</li>
+        <li>Scope warnings: a name in <code>default_scope</code> that was never enrolled shows "default_scope lists old-rig, which isn't enrolled; it's left out." (ScopeField.tsx); the app shows it whenever the config lists such a name (T38).</li>
         <li>Phone: same markup, full screen. Inputs and selects are 16 px (kit <code>--font-size-input</code> at ≤720 px), so iOS does not zoom on focus (A89).</li>
       </ul>
     </header>
@@ -201,6 +202,7 @@
             <span class="check" role="checkbox" aria-checked="false" tabindex="0"><span class="check__box"></span><span>This machine</span></span>
             <span class="field__help">Only you grant this: the agent and its children can narrow it, never widen it. Starts from default_scope in config.toml.</span>
             <div class="field field--error"><span class="field__help">At most 64 environments.</span></div>
+            <p class="alert alert--warning" role="status"><span class="icon" data-icon="warning"></span><span>default_scope lists old-rig, which isn't enrolled; it's left out.</span></p>
             <p class="alert alert--warning" role="status"><span class="icon" data-icon="warning"></span><span>couldn't read default_scope: the ws daemon isn't running; the agent will start with its own environment only.</span></p>
           </fieldset>
           <div class="field">

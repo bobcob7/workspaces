@@ -4,6 +4,7 @@ import type { WikiPage } from "../../api";
 import { fakeApi, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
 import { WikiRef } from "./WikiRef";
+import { wikiReducer } from "./wikiSlice";
 
 const page: WikiPage = {
   id: "wp-3f9a0c1d2e4b",
@@ -23,10 +24,31 @@ const page: WikiPage = {
   body: "Notes",
 };
 
+/** A store whose wiki has read the page, as the Wiki section does when it lists its scope. */
+const storeWithPage = (api = fakeApi()) =>
+  testStore({
+    api,
+    state: { wiki: { ...wikiReducer(undefined, { type: "@@test/init" }), pagesByScope: { local: [page] } } },
+  });
+
 describe("WikiRef", () => {
-  it("shows the reference as the text said it", () => {
-    renderWithStore(<WikiRef reference="@wiki:local/notes" />, testStore());
-    expect(screen.getByRole("button", { name: "@wiki:local/notes" })).toBeInTheDocument();
+  it("names the chip by the page's title, never by its reference or id", () => {
+    renderWithStore(<WikiRef reference="@wiki:local/notes" />, storeWithPage());
+    const chip = screen.getByRole("button", { name: "Open wiki page Notes" });
+    expect(chip).toBeInTheDocument();
+    expect(chip.textContent).not.toMatch(/wp-|@wiki:/);
+  });
+
+  it("names a bare-id reference by the same page", () => {
+    renderWithStore(<WikiRef reference="@wiki:wp-3f9a0c1d2e4b" />, storeWithPage());
+    expect(screen.getByRole("button", { name: "Open wiki page Notes" })).toBeInTheDocument();
+  });
+
+  it("names a reference the store doesn't know with a human fallback, not its id", () => {
+    renderWithStore(<WikiRef reference="@wiki:wp-deadbeef0000" />, testStore());
+    const chip = screen.getByRole("button", { name: "Wiki page not found" });
+    expect(chip.textContent).not.toMatch(/wp-|@wiki:/);
+    expect(screen.queryByRole("button", { name: /wp-/ })).toBeNull();
   });
 
   it("opens the page the reference names", async () => {
@@ -34,9 +56,9 @@ describe("WikiRef", () => {
       wikiShow: vi.fn(async () => ({ page, links: { outgoing: 0, broken: 0, backlinks: 0 }, conversations: [], warnings: [] })),
       wikiLinks: vi.fn(async () => ({ page: { ...page }, outgoing: [], backlinks: [], warnings: [] })),
     });
-    const store = testStore({ api });
+    const store = storeWithPage(api);
     renderWithStore(<WikiRef reference="@wiki:local/notes" />, store);
-    fireEvent.click(screen.getByRole("button", { name: "@wiki:local/notes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open wiki page Notes" }));
     await waitFor(() => expect(store.getState().wiki.selected).toBe(page.id));
     expect(api.wikiShow).toHaveBeenCalledWith("@wiki:local/notes", null);
     expect(store.getState().ui.section).toBe("wiki");

@@ -50,5 +50,8 @@ describe("WikiConversations", () => {
   it("disables Open for a workspace the Agents section doesn't list", () => {
     renderWithStore(<WikiConversations conversations={[conversation({ workspace: "gone" })]} />, testStore());
     expect(screen.getByRole("button", { name: "Open" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Open" })).toHaveAccessibleDescription(
+      "This agent isn't listed in the Agents section, so it can't be opened here.",
+    );
   });
 });

@@ -1,3 +1,4 @@
+import { lastNotice } from "../ui/uiSlice";
 import { describe, expect, it, vi } from "vitest";
 import type { Entry } from "../../api";
 import { MAX_FOLLOW_UP_FETCHES } from "../../refetch";
@@ -107,7 +108,7 @@ describe("thunks", () => {
     await store.dispatch(renameEntry({ entry: entry({ workspaceId: "fix-login-d8efb24f" }), name: "Login fix" }));
     expect(api.renameWorkspace).toHaveBeenCalledWith("fix-login-d8efb24f", "Login fix", "local");
     expect(api.listEntries).toHaveBeenCalled();
-    expect(store.getState().ui.notice?.severity).toBe("success");
+    expect(lastNotice(store.getState())?.severity).toBe("success");
   });
 
   it("shows a failed rename as an error", async () => {
@@ -118,7 +119,7 @@ describe("thunks", () => {
     });
     const store = testStore({ api });
     await store.dispatch(renameEntry({ entry: entry(), name: " " }));
-    expect(store.getState().ui.notice).toMatchObject({ severity: "error", message: "a name can't be empty" });
+    expect(lastNotice(store.getState())).toMatchObject({ severity: "error", message: "a name can't be empty" });
   });
 
   it("removes by workspace id and session id", async () => {
@@ -212,7 +213,7 @@ describe("thunks", () => {
     const api = fakeApi({ stopAgent: vi.fn(async () => Promise.reject({ code: "claude_failed", message: "boom" })) });
     const store = testStore({ api });
     await store.dispatch(stopAgent(entry()));
-    expect(store.getState().ui.notice).toEqual({ severity: "error", message: "boom" });
+    expect(lastNotice(store.getState())).toEqual({ severity: "error", message: "boom" });
   });
 });
 
@@ -251,7 +252,7 @@ describe("openWorkspace", () => {
     });
     const store = testStore({ api });
     await store.dispatch(openWorkspace({ entry: entry(), with: "editor" }));
-    expect(store.getState().ui.notice).toEqual({
+    expect(lastNotice(store.getState())).toEqual({
       severity: "error",
       message: "Couldn't open fix-login: `code` isn't on the app's PATH.",
     });

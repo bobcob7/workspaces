@@ -1,21 +1,10 @@
-import {
-  Alert,
-  Button,
-  Chip,
-  CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  MenuItem,
-  Tab,
-  Tabs,
-  TextField,
-} from "@mui/material";
-import { useEffect, useState, type JSX } from "react";
+import { Alert, Button, Chip, MenuItem, Tab, Tabs, TextField } from "@mui/material";
+import { useEffect, useState, type JSX, type KeyboardEvent } from "react";
 import type { AppError, ListedProfile, ProfileDetail, ProfileDraft, Runs } from "../../api";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { MarkdownText } from "../conversation/ConversationView";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { Spinner } from "../../ui/Spinner";
 import { fetchProfileDetail, saveProfile } from "./settingsSlice";
 import styles from "./ProfileEditor.module.css";
 
@@ -120,6 +109,10 @@ export const draftOf = (form: ProfileForm, loaded: ProfileDetail | null): Profil
   return Object.keys(draft).length === 0 ? null : draft;
 };
 
+/** Whether a new profile's form has anything typed or picked yet. An edit is dirty when draftOf finds a change. */
+const hasNewEntries = (form: ProfileForm): boolean =>
+  form.name !== "" || form.description !== "" || form.patterns.length > 0 || form.guide !== "" || form.runs !== "always";
+
 interface PatternsFieldProps {
   readonly patterns: readonly string[];
   readonly error: string | undefined;
@@ -219,9 +212,13 @@ interface EditorFormProps {
   readonly loaded: ProfileDetail | null;
   readonly taken: readonly string[];
   readonly onClose: () => void;
+  /** Tells the pane whether the form has unsaved changes, for its dirty guard. */
+  readonly onDirtyChange: (dirty: boolean) => void;
+  /** Called with the Cancel button: the pane decides whether to ask first. */
+  readonly onLeave: () => void;
 }
 
-const EditorForm = ({ loaded, taken, onClose }: EditorFormProps): JSX.Element => {
+const EditorForm = ({ loaded, taken, onClose, onDirtyChange, onLeave }: EditorFormProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const creating = loaded === null;
   const [form, setForm] = useState<ProfileForm>(loaded === null ? emptyForm : formOf(loaded));
@@ -231,8 +228,15 @@ const EditorForm = ({ loaded, taken, onClose }: EditorFormProps): JSX.Element =>
   const errors = formErrors(form, creating, taken);
   const shown: FormErrors = tried ? errors : {};
   const nameTaken = failure?.code === "profile_exists" ? failure.message : undefined;
+  const dirty = creating ? hasNewEntries(form) : draftOf(form, loaded) !== null;
+  useEffect(() => {
+    onDirtyChange(dirty);
+  }, [dirty, onDirtyChange]);
   const set = (change: Partial<ProfileForm>): void => setForm({ ...form, ...change });
   const save = async (): Promise<void> => {
+    if (saving) {
+      return;
+    }
     setTried(true);
     if (Object.keys(errors).length > 0) {
       return;
@@ -252,9 +256,16 @@ const EditorForm = ({ loaded, taken, onClose }: EditorFormProps): JSX.Element =>
     }
     setFailure(result.payload ?? { code: "internal", message: result.error.message ?? "saving the profile failed" });
   };
+  // Mod+Enter saves from anywhere in the form, including the guide.
+  const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      void save();
+    }
+  };
   return (
-    <>
-      <DialogContent className={styles.content}>
+    <div className={styles.body} onKeyDown={handleKeyDown}>
+      <div className={styles.content}>
         {loaded?.source === "builtin" && (
           <Alert severity="info">
             <b>{loaded.name}</b> is built in. Saving makes an edited copy in your profiles; <b>Reset to built-in</b> undoes it.
@@ -313,15 +324,15 @@ const EditorForm = ({ loaded, taken, onClose }: EditorFormProps): JSX.Element =>
         </div>
         <PatternsField patterns={form.patterns} error={shown.patterns} onChange={(patterns) => set({ patterns })} />
         <GuideField guide={form.guide} error={shown.guide} onChange={(guide) => set({ guide })} />
-      </DialogContent>
-      <DialogActions>
+      </div>
+      <div className={styles.footer}>
         <span className={styles.applies}>Applies to reviews started after you save</span>
-        <Button onClick={onClose}>Cancel</Button>
-        <Button variant="contained" disabled={saving} onClick={() => void save()}>
-          {saving ? "Saving…" : "Save"}
+        <Button onClick={onLeave}>Cancel</Button>
+        <Button variant="contained" loading={saving} disabled={saving} onClick={() => void save()}>
+          Save
         </Button>
-      </DialogActions>
-    </>
+      </div>
+    </div>
   );
 };
 
@@ -333,14 +344,17 @@ export interface ProfileEditorProps {
 
 /**
  * Adds a reviewer profile, or edits one's description, file patterns, and
- * guide (ADR 0042). Saving runs `ws review profiles add` or `edit`; an
- * error keeps the dialog open with ws's message.
+ * guide (ADR 0042). It is a pane in Settings › Reviews, not a dialog. Saving
+ * runs `ws review profiles add` or `edit`; an error keeps the pane open with
+ * ws's message. Leaving with unsaved changes asks first.
  */
 export const ProfileEditor = ({ profile, onClose }: ProfileEditorProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const profiles = useAppSelector((s) => s.settings.profiles);
   const [loaded, setLoaded] = useState<ProfileDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [confirmingLeave, setConfirmingLeave] = useState(false);
   const name = profile?.name ?? null;
   useEffect(() => {
     if (name === null) {
@@ -362,23 +376,51 @@ export const ProfileEditor = ({ profile, onClose }: ProfileEditorProps): JSX.Ele
     };
   }, [dispatch, name]);
   const taken = (profiles ?? []).map((p) => p.name);
+  const leave = (): void => {
+    if (dirty) {
+      setConfirmingLeave(true);
+      return;
+    }
+    onClose();
+  };
   const body = (): JSX.Element => {
     if (profile === null) {
-      return <EditorForm loaded={null} taken={taken} onClose={onClose} />;
+      return <EditorForm loaded={null} taken={taken} onClose={onClose} onDirtyChange={setDirty} onLeave={leave} />;
     }
     if (loaded !== null) {
-      return <EditorForm loaded={loaded} taken={taken} onClose={onClose} />;
+      return <EditorForm loaded={loaded} taken={taken} onClose={onClose} onDirtyChange={setDirty} onLeave={leave} />;
     }
     return (
-      <DialogContent className={styles.loading}>
-        {loadError === null ? <CircularProgress size={20} aria-label="Loading profile" /> : <Alert severity="error">{loadError}</Alert>}
-      </DialogContent>
+      <div className={styles.loading}>
+        {loadError === null ? <Spinner label="Loading profile" delay={0} /> : <Alert severity="error">{loadError}</Alert>}
+      </div>
     );
   };
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="md" aria-labelledby="profile-editor-title">
-      <DialogTitle id="profile-editor-title">{profile === null ? "New reviewer profile" : "Edit reviewer profile"}</DialogTitle>
+    <section className={styles.pane} aria-labelledby="profile-editor-title">
+      <div className={styles.header}>
+        <Button size="small" onClick={leave}>
+          Back to profiles
+        </Button>
+        <h2 id="profile-editor-title" className={styles.title}>
+          {profile === null ? "New reviewer profile" : "Edit reviewer profile"}
+        </h2>
+      </div>
       {body()}
-    </Dialog>
+      <ConfirmDialog
+        open={confirmingLeave}
+        title="Discard your changes?"
+        confirmLabel="Discard changes"
+        cancelLabel="Keep editing"
+        tone="danger"
+        onConfirm={() => {
+          setConfirmingLeave(false);
+          onClose();
+        }}
+        onClose={() => setConfirmingLeave(false)}
+      >
+        <p>The edits to this profile haven&apos;t been saved. Discarding them can&apos;t be undone.</p>
+      </ConfirmDialog>
+    </section>
   );
 };

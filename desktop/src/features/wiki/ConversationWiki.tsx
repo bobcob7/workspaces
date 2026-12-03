@@ -1,6 +1,9 @@
-import { Button, useMediaQuery } from "@mui/material";
+import { Tooltip, useMediaQuery } from "@mui/material";
 import { useEffect, useState, type JSX } from "react";
 import type { WikiConversationPage } from "../../api";
+import { PHONE_QUERY } from "../../styles/breakpoints";
+import { ChipButton } from "../../ui/ChipButton";
+import { WikiIcon } from "../../ui/icons";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { loadConversationPages, wikiLinkOpened } from "./wikiSlice";
 import styles from "./ConversationWiki.module.css";
@@ -21,7 +24,7 @@ const noPages: readonly WikiConversationPage[] = [];
  */
 export const ConversationWiki = ({ workspaceId }: { readonly workspaceId: string }): JSX.Element | null => {
   const dispatch = useAppDispatch();
-  const phone = useMediaQuery("(max-width:720px)");
+  const phone = useMediaQuery(PHONE_QUERY);
   const pages = useAppSelector((s) => s.wiki.conversationPages[workspaceId] ?? noPages);
   const [expanded, setExpanded] = useState(false);
   useEffect(() => {
@@ -42,21 +45,18 @@ export const ConversationWiki = ({ workspaceId }: { readonly workspaceId: string
     <nav className={styles.strip} aria-label="Wiki pages in this conversation">
       <span className={styles.label}>Wiki pages in this conversation</span>
       {shown.map((item) => (
-        <button
-          key={item.page.id}
-          type="button"
-          className={styles.chip}
-          title={item.actions.join(", ")}
-          onClick={() => dispatch(wikiLinkOpened({ id: item.page.id, workspaceId }))}
-        >
-          {item.page.title}
-        </button>
+        <Tooltip key={item.page.id} title={item.actions.join(", ")} describeChild>
+          <span className={styles.chipWrap}>
+            <ChipButton
+              icon={<WikiIcon />}
+              onClick={() => dispatch(wikiLinkOpened({ id: item.page.id, workspaceId }))}
+            >
+              {item.page.title}
+            </ChipButton>
+          </span>
+        </Tooltip>
       ))}
-      {more > 0 && (
-        <Button size="small" className={styles.more} onClick={() => setExpanded(true)}>
-          +{more} more
-        </Button>
-      )}
+      {more > 0 && <ChipButton onClick={() => setExpanded(true)}>{`+${more} more`}</ChipButton>}
     </nav>
   );
 };

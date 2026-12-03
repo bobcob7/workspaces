@@ -1,0 +1,116 @@
+/*
+ * Widths. 480px and 640px are the kit's drawer widths (--kit-drawer-width, --kit-drawer-width-wide).
+ * No width token exists for them, so they are the only literal sizes in this file.
+ */
+.paper {
+  top: var(--topbar-height);
+  height: auto;
+  width: 480px;
+  max-width: 100%;
+}
+
+.wide {
+  width: 640px;
+}
+
+.belowTopbar {
+  top: var(--topbar-height);
+}
+
+.header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height-lg);
+  padding: var(--space-3) var(--space-4) var(--space-3) var(--space-6);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-4) var(--space-6);
+}
+
+/* Outside the scrolling body, so it stays at the bottom while the body scrolls. */
+.footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-6);
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+@media (max-width: 720px) {
+  .paper {
+    top: 0;
+    width: 100%;
+  }
+
+  .belowTopbar {
+    top: 0;
+  }
+
+  .header {
+    padding: var(--space-1) var(--space-2);
+  }
+
+  .body {
+    padding: var(--space-3);
+  }
+}
+
+/* Bottom sheet */
+.sheet {
+  max-height: 85%;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--color-border);
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+}
+
+/* 36px x 4px grip: no width token exists for it (the kit uses the same literal). */
+.grip {
+  align-self: center;
+  width: 36px;
+  height: var(--space-1);
+  margin: var(--space-2) 0;
+  border-radius: var(--radius-full);
+  background: var(--color-border-strong);
+}
+
+.sheetTitle {
+  margin: 0;
+  padding: 0 var(--space-4) var(--space-2);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+}
+
+.sheetBody {
+  overflow-y: auto;
+  padding-bottom: var(--space-2);
+}
+
+/* Rows are 48px. No token exists (--control-height-lg is 40px), so this is the one literal row height. */
+.sheetBody > * {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 var(--space-4);
+}

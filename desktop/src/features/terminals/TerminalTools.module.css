@@ -1,18 +1,18 @@
 .root {
   display: flex;
-  gap: 4px;
-  padding: 4px 8px;
-  background: #14161c;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  background: var(--color-terminal-bg);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .root .tool,
 .link .tool {
-  min-height: 32px;
+  min-height: var(--control-height-md);
 }
 
 .links {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-2);
   padding: 0;
   list-style: none;
 }
@@ -20,7 +20,7 @@
 .link {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .url {
@@ -31,13 +31,13 @@
 }
 
 .mono {
-  font-family: "SF Mono", Menlo, Monaco, "Cascadia Mono", monospace;
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
 }
 
 @media (max-width: 720px) {
   .root .tool,
   .link .tool {
-    min-height: 40px;
+    min-height: var(--hit-target-min);
   }
 }

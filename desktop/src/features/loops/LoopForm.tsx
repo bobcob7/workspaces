@@ -1,8 +1,10 @@
 import { Alert, Button, FormControlLabel, FormHelperText, Switch, TextField } from "@mui/material";
-import { useState, type FormEvent, type JSX } from "react";
+import { useEffect, useState, type FormEvent, type JSX } from "react";
 import type { AppError, Loop, NewLoop } from "../../api";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { EnvironmentField, useEnvironmentPick } from "../create/EnvironmentField";
 import { lastChoiceSet } from "../environments/environmentsSlice";
+import { formDirtyChanged } from "./loopsSlice";
 import { useAppDispatch } from "../../store";
 import { ConfirmRemoteCodeDialog } from "./ConfirmRemoteCodeDialog";
 import { RepoSpecsField } from "../create/RepoSpecsField";
@@ -41,7 +43,8 @@ export interface LoopFormProps {
   readonly loop?: Loop;
   readonly error: AppError | null;
   readonly submitting: boolean;
-  readonly onSubmit: (request: NewLoop) => void;
+  /** Saves the loop; resolves to the error when it failed, or null when it was saved. */
+  readonly onSubmit: (request: NewLoop) => Promise<AppError | null>;
   readonly onCancel: () => void;
 }
 
@@ -74,6 +77,15 @@ export const LoopForm = (props: LoopFormProps): JSX.Element => {
   const [chosen, setChosen] = useState<string | null>(null);
   const pick = { ...basePick, choose: (name: string): void => { setChosen(name); basePick.choose(name); } };
   const [pending, setPending] = useState<Pending | null>(null);
+  const [initial] = useState(() => (loop === undefined ? emptyValues : valuesOf(loop)));
+  const [discarding, setDiscarding] = useState(false);
+  const dirty = JSON.stringify(values) !== JSON.stringify(initial);
+  useEffect(() => {
+    dispatch(formDirtyChanged(dirty));
+  }, [dirty, dispatch]);
+  useEffect(() => () => {
+    dispatch(formDirtyChanged(false));
+  }, [dispatch]);
   const runnerSettings = useRunnerSettings(true);
   const environment = loop === undefined ? pick.environment : loop.environment;
   const unavailable = loop === undefined && chosen !== null && chosen !== environment;
@@ -101,7 +113,7 @@ export const LoopForm = (props: LoopFormProps): JSX.Element => {
     }
     const request = requestOf(values);
     if (environment === "local") {
-      onSubmit(request);
+      void onSubmit(request);
       return;
     }
     const remote: NewLoop = {
@@ -114,14 +126,26 @@ export const LoopForm = (props: LoopFormProps): JSX.Element => {
       setPending({ ...changes, request: remote });
       return;
     }
-    onSubmit(remote);
+    void onSubmit(remote);
   };
-  const confirm = ({ request }: Pending): void => {
-    setPending(null);
+  // The dialog stays open until the save settles; a failed save keeps it open with the error.
+  const confirm = async ({ request }: Pending): Promise<void> => {
     if (loop === undefined) {
       dispatch(lastChoiceSet(environment));
     }
-    onSubmit({ ...request, confirmed: true });
+    const failed = await onSubmit({ ...request, confirmed: true });
+    if (failed !== null) {
+      throw new Error(failed.message);
+    }
+    setPending(null);
+  };
+  // Cancel with unsaved edits asks first; Discard leaves without saving.
+  const cancel = (): void => {
+    if (dirty) {
+      setDiscarding(true);
+      return;
+    }
+    onCancel();
   };
   return (
     <form className={styles.form} onSubmit={submit} aria-label={loop ? "Edit loop" : "New loop"} noValidate>
@@ -246,11 +270,21 @@ export const LoopForm = (props: LoopFormProps): JSX.Element => {
       {unavailable && <Alert severity="warning">{`${chosen} is no longer available; pick an environment to continue`}</Alert>}
       {error !== null && <Alert severity="error">{error.message}</Alert>}
       <div className={styles.formButtons}>
-        <Button onClick={onCancel}>Cancel</Button>
-        <Button type="submit" variant="contained" disabled={submitting}>
-          {loop ? "Save changes" : "Add loop"}
+        <Button onClick={cancel}>Cancel</Button>
+        <Button type="submit" variant="contained" loading={submitting}>
+          Save
         </Button>
       </div>
+      <ConfirmDialog
+        open={discarding}
+        title="Discard changes?"
+        confirmLabel="Discard"
+        tone="danger"
+        onConfirm={onCancel}
+        onClose={() => setDiscarding(false)}
+      >
+        Your edits to this loop won't be saved.
+      </ConfirmDialog>
     </form>
   );
 };

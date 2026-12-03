@@ -110,6 +110,36 @@ describe("WatchedReposDialog", () => {
     await userEvent.click(screen.getByRole("button", { name: "Review rules…" }));
     expect(store.getState().ui.section).toBe("settings");
   });
+
+  it("shows a switch at its new value while the save is in flight", async () => {
+    const api = fakeApi({ reviewsSetWatch: vi.fn(() => new Promise<never>(() => undefined)) });
+    openDialog(api);
+    const watch = screen.getByLabelText("Watch github.com/bobcob7/buff-bear");
+    await userEvent.click(watch);
+    expect(watch).not.toBeChecked();
+    expect(screen.getByText("Saving…")).toBeInTheDocument();
+  });
+
+  it("keeps the change and says Saved once the save succeeds", async () => {
+    const view = reviewsView();
+    const [first, ...rest] = view.repos;
+    const saved = { ...view, repos: [{ ...first!, autoReview: true }, ...rest] };
+    const api = fakeApi({ reviewsSetWatch: vi.fn(async () => saved) });
+    openDialog(api);
+    await userEvent.click(screen.getByLabelText("Auto-review github.com/bobcob7/buff-bear"));
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(screen.getByLabelText("Auto-review github.com/bobcob7/buff-bear")).toBeChecked();
+  });
+
+  it("reverts a switch whose save fails, with Couldn't save and Retry", async () => {
+    const api = fakeApi({ reviewsSetWatch: vi.fn(async () => Promise.reject(new Error("gh: HTTP 500"))) });
+    openDialog(api);
+    const watch = screen.getByLabelText("Watch github.com/bobcob7/buff-bear");
+    await userEvent.click(watch);
+    expect(await screen.findByText("Couldn't save.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Watch github.com/bobcob7/buff-bear")).toBeChecked();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
 });
 
 describe("StartReviewDialog", () => {

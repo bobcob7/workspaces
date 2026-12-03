@@ -1,4 +1,4 @@
-import { createSlice, type PayloadAction, type WritableDraft } from "@reduxjs/toolkit";
+import { createSlice, type PayloadAction, type UnknownAction, type WritableDraft } from "@reduxjs/toolkit";
 import {
   toAppError,
   type AppError,
@@ -64,8 +64,14 @@ export interface WikiState {
   readonly search: WikiSearchView;
   readonly warnings: readonly string[];
   readonly error: AppError | null;
+  /** True while a global sync runs: its Sync button shows loading. */
+  readonly syncing: boolean;
   /** The newest request id per read slice (search, graph, page, or one scope's list); older answers are ignored. */
   readonly requests: Readonly<Record<string, string>>;
+  /** Whether the open editor has unsaved changes; the navigation guard holds a leave while this is true. */
+  readonly editorDirty: boolean;
+  /** A section, mode, scope or page change the guard held because the editor is dirty; null when none waits. */
+  readonly heldNavigation: UnknownAction | null;
 }
 
 const initialState: WikiState = {
@@ -87,7 +93,10 @@ const initialState: WikiState = {
   search: { result: null, loading: false, error: null },
   warnings: [],
   error: null,
+  syncing: false,
   requests: {},
+  editorDirty: false,
+  heldNavigation: null,
 };
 
 /** The fields of one search: the query, the scopes to search (none means all), and the order. */
@@ -267,15 +276,26 @@ export const loadCheck = createAppThunk<WikiCheckResult, void>("wiki/loadCheck",
   }
 });
 
+/** One sync toast at a time: running, then done or failed, each replacing the last. */
+const syncNoticeKey = "wiki-sync";
+
 export const syncGlobal = createAppThunk<void, void>("wiki/syncGlobal", async (_, { extra, dispatch, rejectWithValue }) => {
+  dispatch(noticeShown({ severity: "info", message: "Syncing global pages…", key: syncNoticeKey }));
   try {
     const result = await extra.api.wikiSync();
-    dispatch(noticeShown({ severity: "success", message: `Synced ${result.pages} global pages` }));
+    dispatch(noticeShown({ severity: "success", message: `Synced ${result.pages} global pages`, key: syncNoticeKey }));
     await dispatch(loadScopes());
     return undefined;
   } catch (err: unknown) {
     const error = toAppError(err);
-    dispatch(noticeShown({ severity: "error", message: error.message }));
+    dispatch(
+      noticeShown({
+        severity: "error",
+        message: error.message,
+        key: syncNoticeKey,
+        action: { label: "Retry", command: { kind: "syncGlobal", target: "global" } },
+      }),
+    );
     return rejectWithValue(error);
   }
 });
@@ -392,6 +412,11 @@ const wikiSlice = createSlice({
       state.graphRoot = action.payload;
       state.mode = "graph";
     },
+    /** The graph's "Graph of" choice: a page, or null for the whole wiki. */
+    wikiGraphRootChosen: (state, action: PayloadAction<string | null>) => {
+      state.graphRoot = action.payload;
+      state.mode = "graph";
+    },
     wikiScopeChosen: (state, action: PayloadAction<string>) => {
       state.scope = action.payload;
       state.selected = null;
@@ -402,9 +427,40 @@ const wikiSlice = createSlice({
       state.selected = action.payload;
       state.mode = "read";
     },
+    /** The mounted editor reports whether its draft differs from the last load or save. */
+    wikiEditorDirtyChanged: (state, action: PayloadAction<boolean>) => {
+      state.editorDirty = action.payload;
+    },
+    /** The guard holds a navigation the writer has not decided on yet. */
+    navigationHeld: (state, action: PayloadAction<UnknownAction>) => {
+      state.heldNavigation = action.payload;
+    },
+    /** Keep editing: the held navigation is dropped and the draft stays. */
+    navigationDismissed: (state) => {
+      state.heldNavigation = null;
+    },
+    /** Discard: the draft is dropped so the held navigation can run. */
+    navigationDiscarded: (state) => {
+      state.editorDirty = false;
+      state.heldNavigation = null;
+    },
+    /** The editor unmounted: it no longer has a draft, so nothing is dirty or held. */
+    editorClosed: (state) => {
+      state.editorDirty = false;
+      state.heldNavigation = null;
+    },
   },
   extraReducers: (builder) => {
     builder
+      .addCase(syncGlobal.pending, (state) => {
+        state.syncing = true;
+      })
+      .addCase(syncGlobal.fulfilled, (state) => {
+        state.syncing = false;
+      })
+      .addCase(syncGlobal.rejected, (state) => {
+        state.syncing = false;
+      })
       .addCase(loadScopes.fulfilled, (state, action) => {
         if (action.payload.workspace !== state.workspace) {
           return;
@@ -534,5 +590,18 @@ const wikiSlice = createSlice({
   },
 });
 
-export const { wikiLinkOpened, wikiWorkspaceChosen, wikiModeChosen, wikiPageGraphChosen, wikiScopeChosen, pageSelected } = wikiSlice.actions;
+export const {
+  wikiLinkOpened,
+  wikiWorkspaceChosen,
+  wikiModeChosen,
+  wikiPageGraphChosen,
+  wikiGraphRootChosen,
+  wikiScopeChosen,
+  pageSelected,
+  wikiEditorDirtyChanged,
+  navigationHeld,
+  navigationDismissed,
+  navigationDiscarded,
+  editorClosed,
+} = wikiSlice.actions;
 export const wikiReducer = wikiSlice.reducer;

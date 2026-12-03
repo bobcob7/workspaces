@@ -132,3 +132,23 @@ kit changed, so unrelated PNGs stay byte-identical.
 
 These screenshots are of the mockups. Screenshots of the running app for a
 PR follow the method in the [checklist](checklist.md#screenshots).
+
+## Screenshots of the app
+
+[`screenshots/`](screenshots/README.md) holds screenshots of the app as it
+is built (not of the mockups), with their [gallery](screenshots/README.md).
+They are regenerated with the committed script, with the same
+Playwright setup as above; the script starts the Vite dev server itself
+and stops it when it exits:
+
+```bash
+PW_DIR=~/pw node docs/ui/screenshots/shoot-app.mjs                  # the gallery set, into docs/ui/screenshots/
+PW_DIR=~/pw node docs/ui/screenshots/shoot-app.mjs --only agents    # screens whose id contains "agents"
+PW_DIR=~/pw node docs/ui/screenshots/shoot-app.mjs --readme         # desktop/docs/*.png that desktop/README.md links
+```
+
+It also runs the layout checks (tap targets, sideways scroll, overlap,
+toasts, contrast, cold load, unhandled mock commands); `--json <file>`
+writes their numbers. A screen that changes in the app is re-shot with
+`--only <id>`, and compared with its mockup screen (the `mock` column
+of `--list`); fix whichever one is wrong in the same PR.

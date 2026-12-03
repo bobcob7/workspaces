@@ -1,17 +1,15 @@
-import { useId, type JSX } from "react";
+import type { JSX } from "react";
 import type { Usage } from "../../api";
+import { Card } from "../../ui/Card";
 import { formatCount, formatMinutes, formatPercent, formatUsd } from "./format";
+import cards from "./Cards.module.css";
 import styles from "./StatsPane.module.css";
 
 /** Requests, sessions, time, tokens, cache hit and estimated cost over the window. */
 export const UsageCard = ({ usage }: { readonly usage: Usage }): JSX.Element => {
-  const headingId = useId();
   const { totals } = usage;
   return (
-    <section className={styles.card} aria-labelledby={headingId}>
-      <h2 id={headingId} className={styles.cardTitle}>
-        Usage
-      </h2>
+    <Card title="Usage">
       <dl className={styles.facts}>
         <dt>Requests</dt>
         <dd>{formatCount(totals.requests)}</dd>
@@ -26,6 +24,7 @@ export const UsageCard = ({ usage }: { readonly usage: Usage }): JSX.Element => 
         <dt>Estimated cost</dt>
         <dd>{formatUsd(totals.costUsd)}</dd>
       </dl>
-    </section>
+      <p className={cards.footnote}>Estimated at API rates.</p>
+    </Card>
   );
 };

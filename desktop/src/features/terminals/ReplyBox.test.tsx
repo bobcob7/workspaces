@@ -1,4 +1,5 @@
-import { screen } from "@testing-library/react";
+import { lastNotice } from "../ui/uiSlice";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { fakeApi, fakeHost, testStore } from "../../test/fixtures";
@@ -76,7 +77,8 @@ describe("ReplyBox", () => {
     await userEvent.type(box, "go on{Enter}");
     // The send button comes back once the rejected send has settled.
     await vi.waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeEnabled());
-    expect(store.getState().ui.notice?.severity).toBe("error");
+    expect(screen.getByRole("alert")).toHaveTextContent("The terminal isn't open");
+    expect(lastNotice(store.getState())).toBeNull();
     expect(box).toHaveValue("go on");
   });
 
@@ -153,10 +155,103 @@ describe("ReplyBox", () => {
     );
   });
 
-  it("offers Attach under the box", () => {
+  it("offers Attach beside the box, in the same row as Send", () => {
     renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} />, testStore());
 
-    expect(screen.getByRole("button", { name: "Attach" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Attach a file" })).toBeInTheDocument();
+  });
+});
+
+describe("ReplyBox states", () => {
+  it("disables Send while the box is empty, and says what to type in the placeholder", () => {
+    renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} />, testStore());
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveAttribute("placeholder", expect.stringContaining("Enter to send"));
+  });
+
+  it("shows Send as loading while the message is sent", async () => {
+    const terminals = fakeHost();
+    let release: () => void = () => undefined;
+    terminals.send = vi.fn(() => new Promise<void>((resolve) => (release = resolve)));
+    renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} />, testStore({ terminals }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Message" }), "go on{Enter}");
+    const send = await screen.findByRole("button", { name: "Send" });
+    await vi.waitFor(() => expect(within(send).getByRole("progressbar")).toBeInTheDocument());
+    expect(send).toBeDisabled();
+    release();
+  });
+
+  it("removes its inline error when the next send starts", async () => {
+    const terminals = fakeHost();
+    vi.mocked(terminals.send).mockRejectedValueOnce(new Error("closed")).mockResolvedValue(undefined);
+    renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} />, testStore({ terminals }));
+    const box = screen.getByRole("textbox", { name: "Message" });
+    await userEvent.type(box, "go on{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent("closed");
+    await userEvent.type(box, "{Enter}");
+    await vi.waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
+
+  it("sets --composer-height while mounted and removes it on unmount", () => {
+    const { unmount } = renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} />, testStore());
+    expect(document.documentElement.style.getPropertyValue("--composer-height")).toMatch(/px$/);
+    unmount();
+    expect(document.documentElement.style.getPropertyValue("--composer-height")).toBe("");
+  });
+
+  it("follows the composer's height with a ResizeObserver, and disconnects it on unmount", () => {
+    const observers: FakeResizeObserver[] = [];
+    class FakeResizeObserver {
+      readonly callback: ResizeObserverCallback;
+      readonly observe = vi.fn();
+      readonly disconnect = vi.fn();
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback;
+        observers.push(this);
+      }
+    }
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(40);
+    try {
+      const { unmount } = renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} />, testStore());
+      // StrictMode mounts the effect twice, so the last observer is the live one.
+      const live = observers[observers.length - 1];
+      expect(live?.observe).toHaveBeenCalledWith(expect.any(HTMLElement));
+      expect(document.documentElement.style.getPropertyValue("--composer-height")).toBe("40px");
+      height.mockReturnValue(72);
+      live?.callback([], live as unknown as ResizeObserver);
+      expect(document.documentElement.style.getPropertyValue("--composer-height")).toBe("72px");
+      unmount();
+      for (const instance of observers) {
+        expect(instance.disconnect).toHaveBeenCalled();
+      }
+      expect(document.documentElement.style.getPropertyValue("--composer-height")).toBe("");
+    } finally {
+      height.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("shows the send and newline keys as a hint on desktop", () => {
+    renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} />, testStore());
+    expect(screen.getByText("Enter to send · Shift+Enter for a new line")).toBeVisible();
+  });
+
+  it("shows Enter adds a line as the hint on a phone", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: true,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+    }));
+    try {
+      renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} />, testStore());
+      expect(screen.getByText("Enter adds a line")).toBeVisible();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
@@ -232,7 +327,7 @@ describe("ReplyBox citations", () => {
     const store = testStore({ api, terminals });
     renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} citeWorkspaceId="fix-1" />, store);
     await type("see @artifact:art-1a2b3c4d");
-    await vi.waitFor(() => expect(store.getState().ui.notice?.severity).toBe("error"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("closed");
     expect(api.artifactCite).not.toHaveBeenCalled();
   });
 });

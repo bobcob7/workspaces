@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { entry, remoteEnvironment, testStore, treeEntries } from "../../test/fixtures";
@@ -21,7 +21,20 @@ const loadedTree = (): ReturnType<typeof testStore> => {
 
 const chips = (): HTMLElement => screen.getByRole("group", { name: "Environment" });
 
-const tree = (): HTMLElement => screen.getByRole("region", { name: "All workspaces" });
+const tree = (): HTMLElement => screen.getByRole("region", { name: "All agents" });
+
+const row = (name: string): HTMLElement => screen.getByRole("treeitem", { name: new RegExp(name) });
+
+/** Opens a parent the way a keyboard user does: select it, then → expands it. */
+const expand = async (name: string): Promise<void> => {
+  await userEvent.click(row(name));
+  await userEvent.keyboard("{ArrowRight}");
+};
+
+const chooseStatus = async (label: string): Promise<void> => {
+  await userEvent.click(screen.getByRole("combobox", { name: "Status" }));
+  await userEvent.click(screen.getByRole("option", { name: label }));
+};
 
 describe("Sidebar", () => {
   it("lists an agent that needs input under Needs input", () => {
@@ -31,32 +44,61 @@ describe("Sidebar", () => {
     expect(within(group).getByText("agent-a")).toBeInTheDocument();
   });
 
+  it("puts the filters above Needs input, since they apply to the whole list", () => {
+    const store = loadedStore([{ key: "a", name: "agent-a", status: "needsInput" }]);
+    renderWithStore(<Sidebar />, store);
+    const filters = screen.getByRole("search", { name: "Filter agents" });
+    const group = screen.getByRole("region", { name: "Needs input" });
+    expect(filters.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("shows what the agent is doing", () => {
     const store = loadedStore([{ key: "a", detail: "running tests" }]);
     renderWithStore(<Sidebar />, store);
-    expect(screen.getByText("running tests")).toBeInTheDocument();
+    expect(screen.getByText(/running tests/)).toBeInTheDocument();
   });
 
   it("selects an entry when clicked", async () => {
     const store = loadedStore([{ key: "a", name: "agent-a" }]);
     renderWithStore(<Sidebar />, store);
-    await userEvent.click(screen.getByRole("button", { name: /agent-a/ }));
+    await userEvent.click(row("agent-a"));
     expect(store.getState().ui.selectedKey).toBe("a");
   });
 
-  it("says so when there are no workspaces", () => {
+  it("moves the selection to the next agent with ↓", async () => {
+    const store = loadedTree();
+    renderWithStore(<Sidebar />, store);
+    await userEvent.click(row("orchestrate"));
+    const before = store.getState().ui.selectedKey;
+    await userEvent.keyboard("{ArrowDown}");
+    expect(store.getState().ui.selectedKey).not.toBe(before);
+    expect(store.getState().ui.selectedKey).not.toBeNull();
+  });
+
+  it("says so when there are no agents, and offers New agent…", () => {
     renderWithStore(<Sidebar />, loadedStore([]));
-    expect(screen.getByText("No workspaces yet.")).toBeInTheDocument();
+    expect(screen.getByText("No agents yet")).toBeInTheDocument();
+    expect(screen.getByText("Start an agent or a shell in a new workspace.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New agent…" })).toBeInTheDocument();
   });
 
-  it("isn't empty when every workspace is hidden", () => {
-    renderWithStore(<Sidebar />, loadedStore([{ key: "r", hidden: true }]));
-    expect(screen.queryByText("No workspaces yet.")).not.toBeInTheDocument();
+  it("shows a loading skeleton before the first load", () => {
+    renderWithStore(<Sidebar />, testStore());
+    expect(screen.getByRole("status", { name: "Loading agents" })).toBeInTheDocument();
+    expect(screen.queryByText("No agents yet")).not.toBeInTheDocument();
   });
 
-  it("says every workspace is hidden when all are and none are shown", () => {
+  it("isn't empty when every agent is hidden", () => {
     renderWithStore(<Sidebar />, loadedStore([{ key: "r", hidden: true }]));
-    expect(screen.getByText("Every workspace is hidden.")).toBeInTheDocument();
+    expect(screen.queryByText("No agents yet")).not.toBeInTheDocument();
+  });
+
+  it("says every agent is hidden when all are and none are shown, and offers Show hidden", async () => {
+    const store = loadedStore([{ key: "r", hidden: true }]);
+    renderWithStore(<Sidebar />, store);
+    expect(screen.getByText("Every agent is hidden")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Show hidden" }));
+    expect(store.getState().agents.showHidden).toBe(true);
   });
 
   it("lists a blocked loop run under Needs input with its state first", () => {
@@ -73,23 +115,24 @@ describe("Sidebar", () => {
     renderWithStore(<Sidebar />, store);
     const group = screen.getByRole("region", { name: "Needs input" });
     expect(within(group).getByText("deps-bump")).toBeInTheDocument();
-    expect(within(group).getByText(/^Blocked · /)).toHaveTextContent("Blocked · Which major version of eslint should I target?");
+    expect(within(group).getByText(/Blocked · Which major version/)).toHaveTextContent("Blocked · Which major version of eslint should I target?");
   });
 
-  it("marks a child in Needs input with the workspace it was started from", () => {
+  it("marks a child in Needs input with the agent it was started from", () => {
     const store = loadedStore([
       { key: "root", workspaceId: "root", name: "fix-login" },
       { key: "c", workspaceId: "c", name: "login-tests", parentId: "root", status: "needsInput", detail: "Writing tests" },
     ]);
     renderWithStore(<Sidebar />, store);
     const group = screen.getByRole("region", { name: "Needs input" });
-    expect(within(group).getByRole("button")).toHaveTextContent("↳ fix-login · Writing tests");
+    expect(within(group).getByRole("treeitem")).toHaveTextContent("Started by fix-login");
+    expect(within(group).getByRole("treeitem")).toHaveTextContent("Writing tests");
   });
 
   it("includes a needs-input child in Needs input, with its parent", () => {
     renderWithStore(<Sidebar />, loadedTree());
     const group = screen.getByRole("region", { name: "Needs input" });
-    expect(within(group).getByRole("button")).toHaveTextContent(/↳ t1-impl/);
+    expect(within(group).getByRole("treeitem")).toHaveTextContent("Started by t1-impl");
   });
 
   it("has no Hidden group", () => {
@@ -97,7 +140,7 @@ describe("Sidebar", () => {
     expect(screen.queryByRole("region", { name: "Hidden" })).not.toBeInTheDocument();
   });
 
-  it("shows only root workspaces at first", () => {
+  it("shows only root agents at first", () => {
     renderWithStore(<Sidebar />, loadedTree());
     expect(within(tree()).getByText("orchestrate")).toBeInTheDocument();
     expect(within(tree()).getByText("solo")).toBeInTheDocument();
@@ -106,58 +149,60 @@ describe("Sidebar", () => {
     expect(within(tree()).queryByText("t1-impl")).not.toBeInTheDocument();
   });
 
-  it("expands and collapses a node with its disclosure button", async () => {
+  it("expands and collapses a node from the keyboard, and reports it with aria-expanded", async () => {
     const store = loadedTree();
     renderWithStore(<Sidebar />, store);
-    await userEvent.click(screen.getByRole("button", { name: "Expand orchestrate" }));
+    await expand("orchestrate");
     expect(within(tree()).getByText("t1-impl")).toBeInTheDocument();
     expect(store.getState().agents.expanded.orch).toBe(true);
-    const collapse = screen.getByRole("button", { name: "Collapse orchestrate" });
-    expect(collapse).toHaveAttribute("aria-expanded", "true");
-    await userEvent.click(collapse);
+    expect(row("orchestrate")).toHaveAttribute("aria-expanded", "true");
+    await userEvent.keyboard("{ArrowLeft}");
     expect(within(tree()).queryByText("t1-impl")).not.toBeInTheDocument();
+    expect(row("orchestrate")).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("keeps a hidden root with a visible child as a dimmed context row", () => {
+  it("keeps a hidden root with a visible child as a muted context row", () => {
     renderWithStore(<Sidebar />, loadedTree());
-    expect(within(tree()).getByText("lint-sweep").closest("li")).toHaveAttribute("data-context", "true");
+    expect(within(tree()).getByText("lint-sweep").closest(".muted")).not.toBeNull();
   });
 
-  it("shows hidden entries when Show hidden is on", async () => {
+  it("shows hidden agents when Show hidden is on, muted and tagged hidden", async () => {
     const store = loadedTree();
     renderWithStore(<Sidebar />, store);
-    await userEvent.click(screen.getByLabelText(/Show hidden/));
+    await userEvent.click(screen.getByRole("button", { name: /Show hidden/ }));
     expect(store.getState().agents.showHidden).toBe(true);
-    await userEvent.click(screen.getByRole("button", { name: "Expand orchestrate" }));
-    expect(within(tree()).getByText("review-42").closest("li")).toHaveAttribute("data-hidden", "true");
+    await expand("orchestrate");
+    expect(within(tree()).getByText("review-42").closest(".muted")).not.toBeNull();
+    expect(within(tree()).getAllByText("hidden").length).toBeGreaterThan(0);
   });
 
-  it("expands toward matches while searching, without clicking Expand", async () => {
+  it("expands toward matches while searching, without any expand action", async () => {
     renderWithStore(<Sidebar />, loadedTree());
-    await userEvent.type(screen.getByLabelText("Search"), "t1-review");
-    expect(within(tree()).getByText("t1-review")).toBeInTheDocument();
-    expect(within(tree()).getByText("orchestrate").closest("li")).toHaveAttribute("data-context", "true");
+    await userEvent.type(screen.getByLabelText("Search agents"), "t1-review");
+    expect(await within(tree()).findByText("t1-review")).toBeInTheDocument();
+    expect(within(tree()).getByText("orchestrate").closest(".muted")).not.toBeNull();
     expect(within(tree()).queryByText("solo")).not.toBeInTheDocument();
   });
 
   it("filters the tree by status", async () => {
     renderWithStore(<Sidebar />, loadedTree());
-    await userEvent.selectOptions(screen.getByLabelText("Status"), "stopped");
+    await chooseStatus("Stopped");
     expect(within(tree()).getByText("solo")).toBeInTheDocument();
     expect(within(tree()).queryByText("orchestrate")).not.toBeInTheDocument();
   });
 
-  it("says nothing matches when a search finds no workspace", async () => {
+  it("says nothing matches when a search finds no agent, and offers Clear filters", async () => {
     renderWithStore(<Sidebar />, loadedTree());
-    await userEvent.type(screen.getByLabelText("Search"), "zzz");
-    expect(screen.getByText("No workspaces match the filters.")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Search agents"), "zzz");
+    expect(await screen.findByText("No agents match")).toBeInTheDocument();
+    expect(screen.getByText('Search "zzz"')).toBeInTheDocument();
   });
 
   it("clears the search and shows the tree again on Clear filters", async () => {
     renderWithStore(<Sidebar />, loadedTree());
-    const search = screen.getByLabelText("Search");
+    const search = screen.getByLabelText("Search agents");
     await userEvent.type(search, "zzz");
-    await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Clear filters" }));
     expect(search).toHaveValue("");
     expect(within(tree()).getByText("orchestrate")).toBeInTheDocument();
   });
@@ -173,7 +218,7 @@ describe("Sidebar", () => {
     const store = loadedTree();
     store.dispatch(selected("t1r"));
     renderWithStore(<Sidebar />, store);
-    expect(within(tree()).getByText("t1-review").closest("button")).toHaveAttribute("aria-current", "true");
+    expect(within(tree()).getByRole("treeitem", { name: /t1-review/ })).toHaveAttribute("aria-selected", "true");
   });
 
   describe("environment filter", () => {
@@ -206,16 +251,16 @@ describe("Sidebar", () => {
 
     it("choosing one filters the list", async () => {
       renderWithStore(<Sidebar />, withEnvironments(["linux-server", "win-rig"]));
-      expect(within(tree()).getAllByRole("button", { name: /agent/ })).toHaveLength(3);
+      expect(within(tree()).getAllByRole("treeitem")).toHaveLength(3);
       await userEvent.click(within(chips()).getByRole("button", { name: /linux-server/ }));
       expect(within(tree()).getByText("far-agent")).toBeInTheDocument();
       expect(within(tree()).queryByText("here-agent")).not.toBeInTheDocument();
       expect(within(tree()).queryByText("rig-agent")).not.toBeInTheDocument();
     });
 
-    it("local shows only this machine's entries, and All shows everything", async () => {
+    it("This machine shows only this machine's entries, and All shows everything", async () => {
       renderWithStore(<Sidebar />, withEnvironments(["linux-server", "win-rig"]));
-      await userEvent.click(within(chips()).getByRole("button", { name: /local/ }));
+      await userEvent.click(within(chips()).getByRole("button", { name: "This machine" }));
       expect(within(tree()).getByText("here-agent")).toBeInTheDocument();
       expect(within(tree()).queryByText("far-agent")).not.toBeInTheDocument();
       await userEvent.click(within(chips()).getByRole("button", { name: "All" }));
@@ -226,7 +271,7 @@ describe("Sidebar", () => {
       const store = withEnvironments(["win-rig"]);
       store.dispatch(environmentFilterChanged("gone"));
       renderWithStore(<Sidebar />, store);
-      expect(within(tree()).getAllByRole("button", { name: /agent/ })).toHaveLength(3);
+      expect(within(tree()).getAllByRole("treeitem")).toHaveLength(3);
     });
 
     it("offers Clear filters when the environment filter leaves nothing", async () => {
@@ -234,7 +279,8 @@ describe("Sidebar", () => {
       store.dispatch(fetchEntries.fulfilled({ entries: remoteEntries.slice(0, 1), warnings: [] }, "req"));
       renderWithStore(<Sidebar />, store);
       await userEvent.click(within(chips()).getByRole("button", { name: /linux-server/ }));
-      expect(screen.getByText("No workspaces match the filters.")).toBeInTheDocument();
+      expect(screen.getByText("No agents match")).toBeInTheDocument();
+      expect(screen.getByText("Environment: linux-server")).toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
       expect(within(tree()).getByText("here-agent")).toBeInTheDocument();
     });
@@ -257,11 +303,11 @@ describe("Sidebar with a child on another environment", () => {
 
   it("nests a remote child under its parent and names the parent's environment", async () => {
     renderWithStore(<Sidebar />, storeWithRemoteChild());
-    await userEvent.click(screen.getByRole("button", { name: "Expand plan-scope" }));
-    expect(within(tree()).getByRole("button", { name: /ip-win/ })).toHaveTextContent("↳ plan-scope on local · Report the private IP");
+    await expand("plan-scope");
+    expect(row("ip-win")).toHaveTextContent("Started by plan-scope on local");
   });
 
-  it("lists a remote child whose parent isn't listed as a root", () => {
+  it("lists a remote child whose parent isn't listed as a root", async () => {
     renderWithStore(
       <Sidebar />,
       loadedStore([
@@ -274,6 +320,6 @@ describe("Sidebar with a child on another environment", () => {
         },
       ]),
     );
-    expect(within(tree()).getByRole("button", { name: /ip-win/ })).toBeVisible();
+    await waitFor(() => expect(row("ip-win")).toBeVisible());
   });
 });

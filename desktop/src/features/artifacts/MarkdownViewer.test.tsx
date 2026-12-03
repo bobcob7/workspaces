@@ -1,8 +1,9 @@
+import { lastNotice } from "../ui/uiSlice";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material";
 import { Provider } from "react-redux";
-import { theme } from "../../theme";
+import { testTheme } from "../../test/theme";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { api, type Thread } from "../../api";
 import { testStore } from "../../test/fixtures";
@@ -91,7 +92,7 @@ describe("MarkdownViewer", () => {
     await userEvent.click(screen.getByRole("link", { name: "docs" }));
 
     await waitFor(() =>
-      expect(store.getState().ui.notice).toMatchObject({ severity: "error", message: "Couldn't open the link" }),
+      expect(lastNotice(store.getState())).toMatchObject({ severity: "error", message: "Couldn't open the link" }),
     );
   });
 
@@ -126,6 +127,21 @@ describe("MarkdownViewer", () => {
       false,
       paragraph,
     );
+  });
+
+  it("offers the Comment button for a selection that fires no mouseup, as a touch selection does", async () => {
+    const onComment = vi.fn();
+    const { container } = renderViewer({ source: "Today the cache is shared.\n", onComment });
+    const paragraph = container.querySelector("p") as HTMLParagraphElement;
+    const range = document.createRange();
+    range.selectNodeContents(paragraph);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+
+    document.dispatchEvent(new Event("selectionchange"));
+    await userEvent.click(await screen.findByRole("button", { name: "Comment" }));
+
+    expect(onComment).toHaveBeenCalledWith(expect.objectContaining({ quote: "Today the cache is shared." }), false, paragraph);
   });
 
   it("places the selection Comment button in the viewer's box, with the class that positions it", async () => {
@@ -203,14 +219,14 @@ describe("MarkdownViewer", () => {
       const other = thread({ id: "t1", anchor: { rev: 1, start: 0, end: 4, lineStart: 1, lineEnd: 1, quote: "Pitch", prefix: "", suffix: "", state: "anchored" } });
       const s = renderActive({ revision: 2, threads: [other], activeThread: "t1" });
 
-      expect(s.getState().ui.notice).toMatchObject({ severity: "info", message: "This comment's text isn't in r2" });
+      expect(lastNotice(s.getState())).toMatchObject({ severity: "info", message: "This comment's text isn't in r2" });
     });
 
     it("says the text a detached comment was on has changed", () => {
       const detached = thread({ id: "t1", anchor: { rev: 2, start: 0, end: 4, lineStart: 1, lineEnd: 1, quote: "gone", prefix: "", suffix: "", state: "detached" } });
       const s = renderActive({ revision: 2, threads: [detached], activeThread: "t1" });
 
-      expect(s.getState().ui.notice).toMatchObject({ severity: "info", message: "The text this comment was on has changed" });
+      expect(lastNotice(s.getState())).toMatchObject({ severity: "info", message: "The text this comment was on has changed" });
     });
 
     it("focuses a thread that is activated before its highlight arrives", () => {
@@ -221,7 +237,7 @@ describe("MarkdownViewer", () => {
 
       rerender(
         <Provider store={store}>
-          <ThemeProvider theme={theme}>
+          <ThemeProvider theme={testTheme}>
             <MarkdownViewer {...viewerProps({ activeThread: "t1", highlights: [shown], threads: [shown] })} />
           </ThemeProvider>
         </Provider>,
@@ -241,7 +257,7 @@ describe("MarkdownViewer", () => {
       const store = testStore();
       const view = (highlights: Thread[]) => (
         <Provider store={store}>
-          <ThemeProvider theme={theme}>
+          <ThemeProvider theme={testTheme}>
             <MarkdownViewer {...viewerProps({ activeThread: "t1", highlights, threads: highlights })} />
           </ThemeProvider>
         </Provider>
@@ -259,7 +275,7 @@ describe("MarkdownViewer", () => {
       const shown = anchoredThread("cache is shared", 3);
       const s = renderActive({ highlights: [shown], threads: [shown], activeThread: "t1" });
 
-      expect(s.getState().ui.notice).toBeNull();
+      expect(lastNotice(s.getState())).toBeNull();
     });
   });
 });

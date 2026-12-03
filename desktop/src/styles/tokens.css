@@ -1,0 +1,369 @@
+/*
+ * Workspaces design tokens (canonical copy).
+ *
+ * Spec: docs/ui/tokens.md and docs/ui/color-and-theming.md.
+ * PR 3 copies this file byte for byte to desktop/src/styles/tokens.css;
+ * a unit test fails when the two differ. Edit this file first.
+ *
+ * Attributes on <html>, set before first paint by public/theme-init.js:
+ *   data-theme  = "dark" | "light"              (resolved; "system" is never set here)
+ *   data-scheme = "default" | "contrast" | "graphite"
+ * A theme or scheme only overrides tokens. Components read tokens only.
+ */
+
+/* ---------- Theme-independent tokens ---------- */
+:root {
+  /* Spacing: 4 px base */
+  --space-0: 0;
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* Radius */
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-full: 999px;
+
+  /* Type */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "SF Mono", Menlo, Monaco, "Cascadia Mono", "DejaVu Sans Mono", Consolas, monospace;
+  --font-size-2xs: 10px;
+  --font-size-xs: 11px;
+  --font-size-sm: 12px;
+  --font-size-md: 13px;
+  --font-size-base: 14px;
+  --font-size-lg: 16px;
+  --font-size-xl: 18px;
+  --font-size-2xl: 22px;
+  --line-height-2xs: 14px;
+  --line-height-xs: 16px;
+  --line-height-sm: 16px;
+  --line-height-md: 20px;
+  --line-height-base: 20px;
+  --line-height-lg: 24px;
+  --line-height-xl: 24px;
+  --line-height-2xl: 28px;
+  --line-height-prose: 1.55;
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+
+  /* Density and controls (desktop, fine pointer) */
+  --control-height-sm: 28px;
+  --control-height-md: 32px;
+  --control-height-lg: 40px;
+  --row-height: 32px;
+  --row-height-dense: 28px;
+  --icon-size-sm: 16px;
+  --icon-size-md: 20px;
+  --hit-target-min: 24px;
+  --font-size-input: 13px;
+
+  /* Layout */
+  --rail-width: 72px;
+  --topbar-height: 48px;
+  --bottom-nav-height: 56px;
+  /* Set on the app root by the reply box while it is shown; 0 otherwise, so toasts clear nothing. */
+  --composer-height: 0px;
+  --sidebar-width-default: 300px;
+  --sidebar-width-min: 220px;
+  --sidebar-width-max: 520px;
+  --splitter-size: 8px;
+  --content-max-width: 960px;
+
+  /* Focus */
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+
+  /* Z-index (matches MUI's default scale, which the MUI theme reads from here) */
+  --z-base: 0;
+  --z-raised: 1;
+  --z-sticky: 100;
+  --z-splitter: 200;
+  --z-app-bar: 1100;
+  --z-drawer: 1200;
+  --z-modal: 1300;
+  --z-toast: 1400;
+  --z-tooltip: 1500;
+
+  /* Motion */
+  --duration-instant: 0ms;
+  --duration-fast: 100ms;
+  --duration-base: 150ms;
+  --duration-moderate: 200ms;
+  --duration-slow: 300ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-enter: cubic-bezier(0, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.3, 0, 1, 1);
+  --ease-linear: linear;
+
+  /* Toasts */
+  --toast-width: 360px;
+  --toast-max-stack: 3;
+}
+
+/* Phone and touch: bigger targets, 16 px inputs (no iOS zoom on focus) */
+@media (max-width: 720px), (pointer: coarse) {
+  :root {
+    --control-height-sm: 40px;
+    --control-height-md: 44px;
+    --control-height-lg: 48px;
+    --row-height: 48px;
+    --row-height-dense: 44px;
+    --hit-target-min: 44px;
+    --font-size-input: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+    --duration-moderate: 0ms;
+    --duration-slow: 0ms;
+  }
+}
+
+/* ---------- Dark (default) ---------- */
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --color-bg: #0f1115;
+  --color-surface: #161920;
+  --color-surface-raised: #1d212a;
+  --color-surface-sunken: #0b0d10;
+  --color-surface-hover: #232834;
+  --color-surface-selected: #233047;
+
+  --color-border: #2a2f3a;
+  --color-border-strong: #6b7385;
+
+  --color-text: #e3e6ec;
+  --color-text-muted: #9aa1ae;
+  --color-text-disabled: #6b7280;
+  --color-text-on-accent: #0b1220;
+  --color-text-on-danger: #ffffff;
+
+  --color-accent: #58a6ff;
+  --color-accent-solid: #58a6ff;
+  --color-accent-solid-hover: #79b8ff;
+  --color-accent-subtle: #17263b;
+
+  --color-success: #56c478;
+  --color-success-subtle: #12291b;
+  --color-warning: #f0a43a;
+  --color-warning-subtle: #2e2210;
+  --color-danger: #ff6b61;
+  --color-danger-solid: #c9302c;
+  --color-danger-solid-hover: #b42723;
+  --color-danger-subtle: #3a1614;
+  --color-info: #58a6ff;
+  --color-info-subtle: #17263b;
+
+  --status-working: #58a6ff;
+  --status-needs-input: #f0a43a;
+  --status-idle: #d8b04c;
+  --status-done: #56c478;
+  --status-starting: #7aa2d6;
+  --status-stopped: #9aa1ae;
+  --status-running: #b48bf9;
+  --status-pending: #9aa1ae;
+  --status-unknown: #9aa1ae;
+
+    --color-highlight: #4d3f0f;
+  --color-terminal-bg: #12141a;
+  --color-terminal-fg: #d8dbe2;
+  --color-terminal-cursor: #d8dbe2;
+  --color-terminal-selection: #3a4152;
+  --color-focus-ring: #79b8ff;
+  --color-overlay: rgb(1 4 9 / 0.6);
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-2: 0 4px 12px rgb(0 0 0 / 0.45);
+  --shadow-3: 0 12px 32px rgb(0 0 0 / 0.55);
+}
+
+/* ---------- Light ---------- */
+[data-theme="light"] {
+  color-scheme: light;
+
+  --color-bg: #f6f8fa;
+  --color-surface: #ffffff;
+  --color-surface-raised: #ffffff;
+  --color-surface-sunken: #eff2f5;
+  --color-surface-hover: #f0f3f6;
+  --color-surface-selected: #e5f0fd;
+
+  --color-border: #d1d9e0;
+  --color-border-strong: #7d8590;
+
+  --color-text: #1f2328;
+  --color-text-muted: #59636e;
+  --color-text-disabled: #8c959f;
+  --color-text-on-accent: #ffffff;
+  --color-text-on-danger: #ffffff;
+
+  --color-accent: #0969da;
+  --color-accent-solid: #0969da;
+  --color-accent-solid-hover: #0757b8;
+  --color-accent-subtle: #ddf4ff;
+
+  --color-success: #1a7f37;
+  --color-success-subtle: #dafbe1;
+  --color-warning: #9a6700;
+  --color-warning-subtle: #fff8c5;
+  --color-danger: #cf222e;
+  --color-danger-solid: #cf222e;
+  --color-danger-solid-hover: #a40e26;
+  --color-danger-subtle: #ffebe9;
+  --color-info: #0969da;
+  --color-info-subtle: #ddf4ff;
+
+  --status-working: #0860c7;
+  --status-needs-input: #a84300;
+  --status-idle: #8a5d00;
+  --status-done: #17733a;
+  --status-starting: #3868a8;
+  --status-stopped: #59636e;
+  --status-running: #7340c9;
+  --status-pending: #57606a;
+  --status-unknown: #57606a;
+
+    --color-highlight: #fff1a8;
+  --color-terminal-bg: #f6f8fa;
+  --color-terminal-fg: #1f2328;
+  --color-terminal-cursor: #1f2328;
+  --color-terminal-selection: #c8d7ea;
+  --color-focus-ring: #0969da;
+  --color-overlay: rgb(31 35 40 / 0.5);
+  --shadow-1: 0 1px 2px rgb(31 35 40 / 0.12);
+  --shadow-2: 0 4px 12px rgb(31 35 40 / 0.15);
+  --shadow-3: 0 12px 32px rgb(31 35 40 / 0.2);
+}
+
+/* ---------- Scheme: contrast (high contrast, >= 7:1 for body text) ---------- */
+[data-theme="dark"][data-scheme="contrast"] {
+  --color-bg: #010409;
+  --color-surface: #0a0c10;
+  --color-surface-raised: #151a21;
+  --color-surface-sunken: #000000;
+  --color-surface-hover: #1f2630;
+  --color-surface-selected: #13284a;
+
+  --color-border: #7a828e;
+  --color-border-strong: #b7bdc8;
+
+  --color-text: #ffffff;
+  --color-text-muted: #d1d7e0;
+  --color-text-disabled: #9ea7b3;
+  --color-text-on-accent: #010409;
+
+  --color-accent: #91cbff;
+  --color-accent-solid: #91cbff;
+  --color-accent-solid-hover: #b5dbff;
+  --color-accent-subtle: #10243f;
+
+  --color-success: #4ae168;
+  --color-warning: #fbd669;
+  --color-danger: #ffb1af;
+  --color-danger-solid: #ff9492;
+  --color-danger-solid-hover: #ffb1af;
+  --color-text-on-danger: #010409;
+  --color-info: #91cbff;
+
+  --status-working: #91cbff;
+  --status-needs-input: #ffb757;
+  --status-idle: #fbd669;
+  --status-done: #4ae168;
+  --status-starting: #a8c8f0;
+  --status-stopped: #b7bdc8;
+  --status-running: #dbb7ff;
+  --status-pending: #b7bdc8;
+  --status-unknown: #b7bdc8;
+
+    --color-highlight: #6b5600;
+  --color-terminal-bg: #000000;
+  --color-terminal-fg: #ffffff;
+  --color-terminal-cursor: #ffffff;
+  --color-terminal-selection: #3d4b63;
+  --color-focus-ring: #ffffff;
+}
+
+[data-theme="light"][data-scheme="contrast"] {
+  --color-bg: #ffffff;
+  --color-surface: #ffffff;
+  --color-surface-raised: #ffffff;
+  --color-surface-sunken: #e7ecf0;
+  --color-surface-hover: #eef2f5;
+  --color-surface-selected: #e6f1ff;
+
+  --color-border: #59636e;
+  --color-border-strong: #20252c;
+
+  --color-text: #010409;
+  --color-text-muted: #25292e;
+  --color-text-disabled: #59636e;
+  --color-text-on-accent: #ffffff;
+
+  --color-accent: #0349b4;
+  --color-accent-solid: #0349b4;
+  --color-accent-solid-hover: #023b95;
+  --color-accent-subtle: #dff7ff;
+
+  --color-success: #055d20;
+  --color-warning: #744500;
+  --color-danger: #a0111f;
+  --color-danger-solid: #a0111f;
+  --color-danger-solid-hover: #86061d;
+  --color-info: #0349b4;
+
+  --status-working: #0349b4;
+  --status-needs-input: #873800;
+  --status-idle: #654400;
+  --status-done: #055d20;
+  --status-starting: #1f4f8a;
+  --status-stopped: #3d444d;
+  --status-running: #622cbc;
+  --status-pending: #3d444d;
+  --status-unknown: #3d444d;
+
+    --color-highlight: #ffe867;
+  --color-terminal-bg: #ffffff;
+  --color-terminal-fg: #010409;
+  --color-terminal-cursor: #010409;
+  --color-terminal-selection: #b6d4fb;
+  --color-focus-ring: #010409;
+}
+
+/* ---------- Scheme: graphite (neutral accent; colour is kept for status) ---------- */
+[data-theme="dark"][data-scheme="graphite"] {
+  --color-surface-selected: #2a2f3a;
+  --color-accent: #e3e6ec;
+  --color-accent-solid: #d4d8df;
+  --color-accent-solid-hover: #eef0f3;
+  --color-accent-subtle: #232834;
+  --color-text-on-accent: #0f1115;
+  --color-focus-ring: #e3e6ec;
+}
+
+[data-theme="light"][data-scheme="graphite"] {
+  --color-surface-selected: #eef1f4;
+  --color-accent: #24292f;
+  --color-accent-solid: #24292f;
+  --color-accent-solid-hover: #3d444d;
+  --color-accent-subtle: #eaeef2;
+  --color-text-on-accent: #ffffff;
+  --color-focus-ring: #24292f;
+}

@@ -1,17 +1,20 @@
-import { Alert, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle } from "@mui/material";
+import { Alert, Button, CircularProgress } from "@mui/material";
 import { useEffect, useState, type JSX } from "react";
 import type { ListedRole, RoleSource } from "../../api";
 import { useAppDispatch, useAppSelector } from "../../store";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { DataTable, type DataTableColumn } from "../../ui/DataTable";
+import { PaneHeader } from "../../ui/PaneHeader";
+import { Tag } from "../../ui/Tag";
 import { RoleEditor } from "./RoleEditor";
 import { fetchRoles, removeRole } from "./settingsSlice";
-import dialogStyles from "./ProfileEditor.module.css";
 import styles from "./RolesGroup.module.css";
 
 /** The badge after a role's name: none for a built-in (ADR 0050). */
-const badges: Readonly<Record<RoleSource, { readonly label: string; readonly className: string } | null>> = {
+const badges: Readonly<Record<RoleSource, { readonly label: string; readonly tone: "accent" | "info" } | null>> = {
   builtin: null,
-  user: { label: "custom", className: styles.custom ?? "" },
-  override: { label: "edited", className: styles.edited ?? "" },
+  user: { label: "custom", tone: "accent" },
+  override: { label: "edited", tone: "info" },
 };
 
 /** The role being edited, or null for a new one. */
@@ -26,51 +29,102 @@ interface RemoveRoleDialogProps {
 
 /**
  * Confirms `ws machine roles rm`: Remove for a custom role, which is gone
- * for good, or Reset to built-in for an edited one, whose built-in comes back.
+ * for good (danger), or Reset to built-in for an edited one, whose built-in
+ * comes back (not red: nothing is lost that the built-in can't bring back).
  */
 const RemoveRoleDialog = ({ role, onClose }: RemoveRoleDialogProps): JSX.Element => {
   const dispatch = useAppDispatch();
-  const [removing, setRemoving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const reset = role.source === "override";
   const confirm = async (): Promise<void> => {
-    setRemoving(true);
-    setError(null);
     const result = await dispatch(removeRole(role.name));
-    setRemoving(false);
-    if (removeRole.fulfilled.match(result)) {
-      onClose();
-      return;
+    if (!removeRole.fulfilled.match(result)) {
+      throw new Error(result.payload?.message ?? result.error.message ?? "removing the role failed");
     }
-    setError(result.payload?.message ?? result.error.message ?? "removing the role failed");
   };
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>{reset ? `Reset ${role.name} to built-in?` : `Remove ${role.name}?`}</DialogTitle>
-      <DialogContent className={dialogStyles.content}>
-        {error !== null && <Alert severity="error">{error}</Alert>}
-        {reset ? (
-          <p>
-            Deletes your edited copy. The built-in <b>{role.name}</b> comes back, with ws&apos;s description, model, and prompt.
-          </p>
-        ) : (
-          <p>
-            Deletes the <b>{role.name}</b> role. It isn&apos;t built in, so nothing comes back.
-          </p>
-        )}
-        <p className={dialogStyles.label}>Agents already started from this role keep the prompt they started with.</p>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose}>Cancel</Button>
-        <Button color={reset ? "primary" : "error"} variant="contained" disabled={removing} onClick={() => void confirm()}>
-          {reset ? "Reset to built-in" : "Remove"}
-        </Button>
-      </DialogActions>
-    </Dialog>
+    <ConfirmDialog
+      open
+      title={reset ? `Reset ${role.name} to built-in?` : `Remove ${role.name}?`}
+      confirmLabel={reset ? "Reset to built-in" : "Remove"}
+      tone={reset ? "default" : "danger"}
+      onConfirm={confirm}
+      onClose={onClose}
+    >
+      {reset ? (
+        <p>
+          Deletes your edited copy. The built-in <b>{role.name}</b> comes back, with ws&apos;s description, model, and prompt.
+        </p>
+      ) : (
+        <p>
+          Deletes the <b>{role.name}</b> role. It isn&apos;t built in, so nothing comes back.
+        </p>
+      )}
+      <p className={styles.muted}>Agents already started from this role keep the prompt they started with.</p>
+    </ConfirmDialog>
   );
 };
 
-/** Agent roles, from `ws machine roles`: the table, and the editor and remove dialogs (ADR 0050). */
+const columns = (
+  onEdit: (role: ListedRole) => void,
+  onRemove: (role: ListedRole) => void,
+): readonly DataTableColumn<ListedRole>[] => [
+  {
+    key: "role",
+    header: "Role",
+    render: (role) => {
+      const badge = badges[role.source];
+      return (
+        <>
+          <span className={styles.name}>{role.name}</span>
+          {badge !== null && <Tag tone={badge.tone}>{badge.label}</Tag>}
+        </>
+      );
+    },
+  },
+  { key: "description", header: "Description", render: (role) => role.description },
+  { key: "model", header: "Model", render: (role) => (role.model === "" ? "Default" : role.model) },
+  {
+    key: "verdicts",
+    header: "Verdicts",
+    render: (role) => (
+      <div className={styles.chips}>
+        {role.pass.map((verdict) => (
+          <Tag key={`pass-${verdict}`} tone="success">
+            {verdict}
+          </Tag>
+        ))}
+        {role.fail.map((verdict) => (
+          <Tag key={`fail-${verdict}`} tone="danger">
+            {verdict}
+          </Tag>
+        ))}
+      </div>
+    ),
+  },
+  {
+    key: "actions",
+    header: "Actions",
+    render: (role) => (
+      <span className={styles.actions}>
+        <Button size="small" aria-label={`Edit ${role.name}`} onClick={() => onEdit(role)}>
+          Edit…
+        </Button>
+        {role.source === "override" && (
+          <Button size="small" color="error" aria-label={`Reset ${role.name}`} onClick={() => onRemove(role)}>
+            Reset…
+          </Button>
+        )}
+        {role.source === "user" && (
+          <Button size="small" color="error" aria-label={`Remove ${role.name}`} onClick={() => onRemove(role)}>
+            Remove…
+          </Button>
+        )}
+      </span>
+    ),
+  },
+];
+
+/** Agent roles, from `ws machine roles`: the table, and the editor pane and the remove or reset confirm (ADR 0050). */
 export const RolesGroup = (): JSX.Element => {
   const dispatch = useAppDispatch();
   const roles = useAppSelector((s) => s.settings.roles);
@@ -80,12 +134,16 @@ export const RolesGroup = (): JSX.Element => {
   useEffect(() => {
     void dispatch(fetchRoles());
   }, [dispatch]);
+  if (editing !== null) {
+    return <RoleEditor role={editing.role} onClose={() => setEditing(null)} />;
+  }
   return (
     <section className={styles.group} aria-label="Agent roles">
-      <h1 className={styles.title}>Agent roles</h1>
-      <p className={styles.help}>
-        What <code>ws machine spawn --role</code> starts a child as. Stored in <code>machine/roles/</code> under the ws config directory.
-      </p>
+      <PaneHeader
+        title="Agent roles"
+        actions={[{ id: "add", label: "Add role…", onSelect: () => setEditing({ role: null }) }]}
+      />
+      <p className={styles.help}>What a child agent starts as when it is spawned with a role. Stored under the ws config folder in machine/roles/.</p>
       {roles === null ? (
         error === null ? (
           <CircularProgress size={20} aria-label="Loading roles" />
@@ -93,61 +151,13 @@ export const RolesGroup = (): JSX.Element => {
           <Alert severity="error">{error.message}</Alert>
         )
       ) : (
-        <div className={styles.root}>
-          <table className={styles.table} aria-label="Roles">
-            <thead>
-              <tr>
-                <th>Role</th>
-                <th>Description</th>
-                <th>Model</th>
-                <th>Verdicts</th>
-                <th aria-label="Actions" />
-              </tr>
-            </thead>
-            <tbody>
-              {roles.map((role) => {
-                const badge = badges[role.source];
-                return (
-                  <tr key={role.name}>
-                    <td className={styles.name}>
-                      {role.name}
-                      {badge !== null && <Chip size="small" label={badge.label} className={`${styles.badge} ${badge.className}`} />}
-                    </td>
-                    <td className={styles.description}>{role.description}</td>
-                    <td className={styles.model}>{role.model === "" ? "Default" : role.model}</td>
-                    <td className={styles.verdicts}>
-                      <div className={styles.chips}>
-                        {role.pass.map((verdict) => (
-                          <Chip key={`pass-${verdict}`} size="small" label={verdict} className={styles.verdict} />
-                        ))}
-                        {role.fail.map((verdict) => (
-                          <Chip key={`fail-${verdict}`} size="small" label={verdict} className={`${styles.verdict} ${styles.fail}`} />
-                        ))}
-                      </div>
-                    </td>
-                    <td className={styles.actions}>
-                      <Button size="small" aria-label={`Edit ${role.name}`} onClick={() => setEditing({ role })}>
-                        Edit
-                      </Button>
-                      {role.source !== "builtin" && (
-                        <Button size="small" color="error" aria-label={`Remove ${role.name}`} onClick={() => setRemoving(role)}>
-                          Remove
-                        </Button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          <div className={styles.buttons}>
-            <Button size="small" variant="outlined" onClick={() => setEditing({ role: null })}>
-              New role
-            </Button>
-          </div>
-        </div>
+        <DataTable
+          label="Roles"
+          columns={columns((role) => setEditing({ role }), setRemoving)}
+          rows={roles}
+          rowKey={(role) => role.name}
+        />
       )}
-      {editing !== null && <RoleEditor role={editing.role} onClose={() => setEditing(null)} />}
       {removing !== null && <RemoveRoleDialog role={removing} onClose={() => setRemoving(null)} />}
     </section>
   );

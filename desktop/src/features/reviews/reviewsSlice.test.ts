@@ -1,10 +1,10 @@
+import { lastNotice } from "../ui/uiSlice";
 import { describe, expect, it, vi } from "vitest";
 import { fakeApi, head, pullRequest, reviewPlan, reviewsView, testStore } from "../../test/fixtures";
 import {
   askAboutPr,
   authorFiltered,
   dismissPr,
-  dismissedToggled,
   fetchReviews,
   filtersCleared,
   involvesFiltered,
@@ -34,11 +34,6 @@ describe("reviewsReducer", () => {
     expect(state.view).not.toBeNull();
     expect(state.error?.message).toBe("x");
   });
-
-  it("starts with Dismissed collapsed", () => {
-    expect(initial().dismissedOpen).toBe(false);
-    expect(reviewsReducer(initial(), dismissedToggled()).dismissedOpen).toBe(true);
-  });
 });
 
 describe("thunks", () => {
@@ -66,14 +61,14 @@ describe("thunks", () => {
     const api = fakeApi({ reviewsStart: vi.fn(async () => ({ id: "review-buff-bear-42-3f2a9c1", already: true })) });
     const store = testStore({ api });
     await store.dispatch(startReview({ pr: pullRequest() }));
-    expect(store.getState().ui.notice).toEqual({ severity: "info", message: "review-buff-bear-42-3f2a9c1 is already reviewing it" });
+    expect(lastNotice(store.getState())).toEqual({ severity: "info", message: "review-buff-bear-42-3f2a9c1 is already reviewing it" });
   });
 
   it("shows a failed one-click review as a notice", async () => {
     const api = fakeApi({ reviewsStart: vi.fn(async () => Promise.reject({ code: "claude_untrusted", message: "not trusted" })) });
     const store = testStore({ api });
     await store.dispatch(startReview({ pr: pullRequest() }));
-    expect(store.getState().ui.notice?.message).toBe("not trusted");
+    expect(lastNotice(store.getState())?.message).toBe("not trusted");
   });
 
   it("keeps the edit dialog open with the error when starting fails", async () => {
@@ -101,7 +96,7 @@ describe("askAboutPr", () => {
     expect(api.listEntries).toHaveBeenCalled();
     expect(store.getState().ui.section).toBe("agents");
     expect(store.getState().ui.selectedKey).toBe("ask-buff-bear-42-3f2a9c1-0a1b2c3d");
-    expect(store.getState().ui.notice).toEqual({
+    expect(lastNotice(store.getState())).toEqual({
       severity: "success",
       message: "Started ask-buff-bear-42-3f2a9c1-0a1b2c3d to answer questions about bobcob7/buff-bear#42",
     });
@@ -113,7 +108,7 @@ describe("askAboutPr", () => {
     });
     const store = testStore({ api });
     await store.dispatch(askAboutPr(pullRequest()));
-    expect(store.getState().ui.notice).toEqual({
+    expect(lastNotice(store.getState())).toEqual({
       severity: "info",
       message: "ask-buff-bear-42-3f2a9c1-0a1b2c3d already answers questions about bobcob7/buff-bear#42",
     });
@@ -123,7 +118,7 @@ describe("askAboutPr", () => {
     const api = fakeApi({ reviewsAsk: vi.fn(async () => Promise.reject({ code: "pr_not_found", message: "gone" })) });
     const store = testStore({ api });
     await store.dispatch(askAboutPr(pullRequest()));
-    expect(store.getState().ui.notice).toEqual({ severity: "error", message: "gone" });
+    expect(lastNotice(store.getState())).toEqual({ severity: "error", message: "gone" });
     expect(store.getState().reviews.asking).toEqual([]);
   });
 

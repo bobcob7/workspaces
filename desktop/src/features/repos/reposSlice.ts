@@ -10,6 +10,7 @@ import {
   type Resolution,
 } from "../../api";
 import { createAppThunk } from "../../thunk";
+import type { UndoHandler } from "../../undo";
 import { noticeShown, sectionChosen, selected } from "../ui/uiSlice";
 import { nameOf } from "./repos";
 
@@ -93,27 +94,37 @@ export const fetchRefs = createAppThunk<RefListing, string>("repos/refs", async 
   }
 });
 
-/** Fetches one repo from upstream, then rereads the list and its refs. */
+/** A failed single-repo fetch's Retry: runs the same fetch again. */
+const retryFetchRepo = (id: string) => ({ label: "Retry", command: { kind: "fetchRepo", target: id } }) as const;
+
+/** Fetches one repo from upstream, then rereads the list and its refs. A failure also raises an error toast with Retry. */
 export const fetchRepo = createAppThunk<RepoResult, string>(
   "repos/fetchRepo",
   async (id, { extra, dispatch, rejectWithValue }) => {
+    const fail = (error: AppError) => {
+      dispatch(noticeShown({ severity: "error", message: `Fetching ${nameOf(id)} failed: ${error.message}`, action: retryFetchRepo(id) }));
+      return rejectWithValue(error);
+    };
     try {
       const [result] = await extra.api.cacheFetch([id], false);
       if (result === undefined) {
-        return rejectWithValue({ code: "unexpected_output", message: "ws cache update printed no repo" });
+        return fail({ code: "unexpected_output", message: "ws cache update printed no repo" });
       }
       if (result.error !== null) {
-        return rejectWithValue(result.error);
+        return fail(result.error);
       }
       return result;
     } catch (err: unknown) {
-      return rejectWithValue(toAppError(err));
+      return fail(toAppError(err));
     } finally {
       void dispatch(fetchRepos());
       void dispatch(fetchRefs(id));
     }
   },
 );
+
+// A failed single-repo fetch's toast Retry runs the same fetch again.
+export const undoFetchRepo: UndoHandler = ({ target }) => fetchRepo(target);
 
 const fetchAllMessage = (results: readonly RepoResult[]): string => {
   const failed = results.filter((r) => r.error !== null);
@@ -124,6 +135,9 @@ const fetchAllMessage = (results: readonly RepoResult[]): string => {
   return `Fetched ${results.length - failed.length} of ${results.length}; ${nameOf(first.id)}: ${first.error?.message ?? "failed"}`;
 };
 
+/** A failed fetch-all toast's Retry: runs the same fetch again. */
+const retryFetchAll = { label: "Retry", command: { kind: "fetchAll", target: "" } } as const;
+
 /** Fetches every cached repo: ws cache update --all. */
 export const fetchAllRepos = createAppThunk<readonly RepoResult[], void>(
   "repos/fetchAll",
@@ -131,11 +145,17 @@ export const fetchAllRepos = createAppThunk<readonly RepoResult[], void>(
     try {
       const results = await extra.api.cacheFetch([], true);
       const failed = results.some((r) => r.error !== null);
-      dispatch(noticeShown({ severity: failed ? "error" : "success", message: fetchAllMessage(results) }));
+      dispatch(
+        noticeShown(
+          failed
+            ? { severity: "error", message: fetchAllMessage(results), action: retryFetchAll }
+            : { severity: "success", message: fetchAllMessage(results) },
+        ),
+      );
       return results;
     } catch (err: unknown) {
       const error = toAppError(err);
-      dispatch(noticeShown({ severity: "error", message: error.message }));
+      dispatch(noticeShown({ severity: "error", message: error.message, action: retryFetchAll }));
       return rejectWithValue(error);
     } finally {
       void dispatch(fetchRepos());
@@ -146,6 +166,9 @@ export const fetchAllRepos = createAppThunk<readonly RepoResult[], void>(
     }
   },
 );
+
+// A failed fetch-all toast's Retry runs the same fetch again.
+export const undoFetchAll: UndoHandler = () => fetchAllRepos();
 
 /** Resolves the Add repo dialog's spec, for its preview. */
 export const resolveSpec = createAppThunk<Resolution, string>("repos/resolve", async (spec, { extra, rejectWithValue }) => {

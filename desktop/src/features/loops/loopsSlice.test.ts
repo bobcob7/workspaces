@@ -1,3 +1,4 @@
+import { lastNotice } from "../ui/uiSlice";
 import { describe, expect, it, vi } from "vitest";
 import { fakeApi, loop, remoteEnvironment, testStore } from "../../test/fixtures";
 import type { AppError } from "../../api";
@@ -64,7 +65,7 @@ describe("loops", () => {
   it("shows a success notice with the workspace to open when a run starts", async () => {
     const store = testStore();
     await store.dispatch(runLoopNow({ name: "deps" }));
-    expect(store.getState().ui.notice).toEqual({
+    expect(lastNotice(store.getState())).toEqual({
       severity: "success",
       message: "Started loop-deps-1",
       action: { label: "Open", agent: "loop-deps-1" },

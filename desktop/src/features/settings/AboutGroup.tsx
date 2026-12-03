@@ -4,6 +4,9 @@ import type { ConfigListing, Environment, OnlineSettings, ToolVersion } from "..
 import { isWeb } from "../../platform";
 import { logout } from "../../web/session";
 import { useAppDispatch, useAppSelector } from "../../store";
+import { PaneHeader } from "../../ui/PaneHeader";
+import { useShortcutsPanel } from "../../ui/shortcuts";
+import { CopyButton } from "./CopyButton";
 import { fetchConfig, fetchEnvironment, fetchVersions } from "./settingsSlice";
 import styles from "./SettingsPane.module.css";
 
@@ -37,11 +40,7 @@ const FactRow = ({ label, value, help, copy = false }: FactRowProps): JSX.Elemen
     </div>
     <div className={styles.control}>
       <Value>{value}</Value>
-      {copy && (
-        <Button size="small" aria-label={`Copy ${label}`} onClick={() => void navigator.clipboard.writeText(value)}>
-          Copy
-        </Button>
-      )}
+      {copy && <CopyButton label={label} text={value} />}
     </div>
   </div>
 );
@@ -107,12 +106,13 @@ export const AboutGroup = (): JSX.Element => {
     void dispatch(fetchEnvironment());
     void dispatch(fetchConfig());
   }, [dispatch]);
+  const { setOpen: setShortcutsOpen } = useShortcutsPanel();
   const appCommit = commitOf(versions?.app.commit ?? null);
   const wsCommit = commitOf(versions?.ws.version ?? null);
   const mismatch = appCommit !== null && wsCommit !== null && appCommit !== wsCommit;
   return (
     <section className={styles.group} aria-label="About">
-      <h1 className={styles.title}>About</h1>
+      <PaneHeader title="About" actions={[]} />
       {error !== null && <Alert severity="error">{error.message}</Alert>}
       {versions === null && error === null && <CircularProgress size={20} aria-label="Reading versions" />}
       {versions !== null && (
@@ -146,13 +146,16 @@ export const AboutGroup = (): JSX.Element => {
       {environmentError !== null && <Alert severity="error">{environmentError.message}</Alert>}
       {config !== null && environment !== null && <Locations config={config} environment={environment} />}
       {environment?.online && <ServerRows online={environment.online} />}
-      {isWeb() && (
-        <div>
+      <div>
+        <Button size="small" variant="outlined" onClick={() => setShortcutsOpen(true)}>
+          Keyboard shortcuts…
+        </Button>
+        {isWeb() && (
           <Button size="small" onClick={() => void logout()}>
             Log out
           </Button>
-        </div>
-      )}
+        )}
+      </div>
     </section>
   );
 };

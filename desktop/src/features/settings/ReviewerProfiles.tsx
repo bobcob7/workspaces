@@ -1,7 +1,10 @@
-import { Alert, Button, Chip, CircularProgress, MenuItem, TextField } from "@mui/material";
-import { useState, type JSX } from "react";
+import { Alert, Button, Chip, MenuItem, TextField } from "@mui/material";
+import { useId, useState, type JSX } from "react";
 import type { ConfigListing, ListedProfile, ProfileSource, Runs } from "../../api";
 import { models } from "../create/NewAgentDialog";
+import { DataTable, type DataTableColumn } from "../../ui/DataTable";
+import { DisabledReason } from "../../ui/DisabledReason";
+import { Spinner } from "../../ui/Spinner";
 import { ProfileEditor, runsLabels } from "./ProfileEditor";
 import { RemoveProfileDialog } from "./RemoveProfileDialog";
 import { settingOf } from "./settingsSlice";
@@ -112,7 +115,8 @@ export interface ReviewerProfilesProps {
  * The Reviewer profiles table: every profile `ws review profiles` lists,
  * with when it runs and on which model. Changes are passed to every review
  * as --profile and --auto (ADR 0038). Profiles are added, edited, and
- * removed from here too (ADR 0042).
+ * removed from here too (ADR 0042). Editing replaces the table with the
+ * profile's pane view.
  */
 export const ReviewerProfiles = ({
   profiles,
@@ -124,97 +128,110 @@ export const ReviewerProfiles = ({
 }: ReviewerProfilesProps): JSX.Element => {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [removing, setRemoving] = useState<ListedProfile | null>(null);
+  const resetReasonId = useId();
   if (profiles === null) {
-    return error === null ? (
-      <CircularProgress size={20} aria-label="Loading profiles" />
-    ) : (
-      <Alert severity="error">{error}</Alert>
-    );
+    return error === null ? <Spinner label="Loading profiles" delay={0} /> : <Alert severity="error">{error}</Alert>;
   }
+  if (editing !== null) {
+    return <ProfileEditor profile={editing.kind === "edit" ? editing.profile : null} onClose={() => setEditing(null)} />;
+  }
+  const columns: readonly DataTableColumn<ListedProfile>[] = [
+    {
+      key: "profile",
+      header: "Profile",
+      render: (profile) => {
+        const badge = badges[profile.source];
+        return (
+          <>
+            <span className={styles.name}>
+              {profile.name}
+              {badge !== null && <Chip size="small" label={badge.label} className={`${styles.badge} ${badge.className}`} />}
+            </span>
+            <span className={styles.description}>{profile.description}</span>
+          </>
+        );
+      },
+    },
+    {
+      key: "runs",
+      header: "Runs",
+      render: (profile) => (
+        <TextField
+          select
+          size="small"
+          value={profile.when}
+          onChange={(e) => onRowChange(profile, { runs: e.target.value as Runs })}
+          slotProps={{ htmlInput: { "aria-label": `Runs for ${profile.name}` } }}
+        >
+          {(["always", "auto", "off"] as const).map((runs) => (
+            <MenuItem key={runs} value={runs} disabled={runs === "auto" && profile.patterns.length === 0}>
+              {runsLabels[runs]}
+            </MenuItem>
+          ))}
+        </TextField>
+      ),
+    },
+    {
+      key: "model",
+      header: "Model",
+      render: (profile) => (
+        <ModelField
+          profile={profile.name}
+          value={profile.model}
+          disabled={profile.when === "off"}
+          onChange={(model) => onRowChange(profile, { model })}
+        />
+      ),
+    },
+    {
+      key: "files",
+      header: "Files",
+      render: (profile) => <span className={styles.files}>{profile.patterns.join(", ")}</span>,
+    },
+    {
+      key: "actions",
+      header: "Actions",
+      render: (profile) => {
+        const keys = profileKeys(profile.name);
+        const resettable = isSet(config, keys.when) || isSet(config, keys.model);
+        return (
+          <span className={styles.actions}>
+            <Button size="small" aria-label={`Edit ${profile.name}`} onClick={() => setEditing({ kind: "edit", profile })}>
+              Edit
+            </Button>
+            {resettable && (
+              <Button size="small" aria-label={`Reset ${profile.name}`} onClick={() => onRowReset(profile)}>
+                Reset
+              </Button>
+            )}
+            {profile.source === "user" && (
+              <Button size="small" color="error" aria-label={`Delete ${profile.name}`} onClick={() => setRemoving(profile)}>
+                Delete
+              </Button>
+            )}
+            {profile.source === "override" && (
+              <Button size="small" aria-label={`Reset ${profile.name} to built-in`} onClick={() => setRemoving(profile)}>
+                Reset to built-in
+              </Button>
+            )}
+          </span>
+        );
+      },
+    },
+  ];
+  const nothingToReset = setProfileKeys(config).length === 0;
   return (
     <div className={styles.root}>
-      <table className={styles.table}>
-        <thead>
-          <tr>
-            <th>Profile</th>
-            <th>Runs</th>
-            <th>Model</th>
-            <th>Files</th>
-            <th aria-label="Actions" />
-          </tr>
-        </thead>
-        <tbody>
-          {profiles.map((profile) => {
-            const off = profile.when === "off";
-            const keys = profileKeys(profile.name);
-            const resettable = isSet(config, keys.when) || isSet(config, keys.model);
-            const badge = badges[profile.source];
-            return (
-              <tr key={profile.name} className={off ? styles.off : undefined}>
-                <td className={styles.name} title={profile.description}>
-                  {profile.name}
-                  {badge !== null && <Chip size="small" label={badge.label} className={`${styles.badge} ${badge.className}`} />}
-                </td>
-                <td>
-                  <TextField
-                    select
-                    size="small"
-                    value={profile.when}
-                    onChange={(e) => onRowChange(profile, { runs: e.target.value as Runs })}
-                    slotProps={{ htmlInput: { "aria-label": `Runs for ${profile.name}` } }}
-                  >
-                    {(["always", "auto", "off"] as const).map((runs) => (
-                      <MenuItem key={runs} value={runs} disabled={runs === "auto" && profile.patterns.length === 0}>
-                        {runsLabels[runs]}
-                      </MenuItem>
-                    ))}
-                  </TextField>
-                </td>
-                <td>
-                  <ModelField
-                    profile={profile.name}
-                    value={profile.model}
-                    disabled={off}
-                    onChange={(model) => onRowChange(profile, { model })}
-                  />
-                </td>
-                <td className={styles.files}>{profile.patterns.join(", ")}</td>
-                <td className={styles.actions}>
-                  <Button size="small" aria-label={`Edit ${profile.name}`} onClick={() => setEditing({ kind: "edit", profile })}>
-                    Edit
-                  </Button>
-                  {resettable && (
-                    <Button size="small" aria-label={`Reset ${profile.name}`} onClick={() => onRowReset(profile)}>
-                      Reset
-                    </Button>
-                  )}
-                  {profile.source === "user" && (
-                    <Button size="small" color="error" aria-label={`Delete ${profile.name}`} onClick={() => setRemoving(profile)}>
-                      Delete
-                    </Button>
-                  )}
-                  {profile.source === "override" && (
-                    <Button size="small" aria-label={`Reset ${profile.name} to built-in`} onClick={() => setRemoving(profile)}>
-                      Reset to built-in
-                    </Button>
-                  )}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      <DataTable label="Profiles" columns={columns} rows={profiles} rowKey={(profile) => profile.name} />
       <div className={styles.buttons}>
         <Button size="small" variant="outlined" onClick={() => setEditing({ kind: "new" })}>
-          New profile
+          Add profile…
         </Button>
-        <Button size="small" disabled={setProfileKeys(config).length === 0} onClick={onResetAll}>
+        <Button size="small" disabled={nothingToReset} aria-describedby={nothingToReset ? resetReasonId : undefined} onClick={onResetAll}>
           Reset to defaults
         </Button>
+        {nothingToReset && <DisabledReason id={resetReasonId}>Every profile is already at its default.</DisabledReason>}
       </div>
-      {editing !== null && (
-        <ProfileEditor profile={editing.kind === "edit" ? editing.profile : null} onClose={() => setEditing(null)} />
-      )}
       {removing !== null && <RemoveProfileDialog profile={removing} onClose={() => setRemoving(null)} />}
     </div>
   );

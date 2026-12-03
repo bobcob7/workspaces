@@ -10,6 +10,7 @@ import {
   type LoopRunDetail,
 } from "../../api";
 import { createAppThunk } from "../../thunk";
+import type { UndoHandler } from "../../undo";
 import { noticeShown } from "../ui/uiSlice";
 import type { LoopTarget } from "./loopsSlice";
 
@@ -206,3 +207,19 @@ const loopDataSlice = createSlice({
 
 export const { runClosed, saveErrorCleared } = loopDataSlice.actions;
 export const loopDataReducer = loopDataSlice.reducer;
+
+/** The expectRev of a key that must not exist yet. */
+const noRev = 0;
+
+// Undo of a memory delete: sets the key back to the value it had. The toast names only the key, so the loop is the
+// one whose memory is held. A redacted value has no text to restore, so its delete has no Undo.
+export const undoRestoreMemory: UndoHandler = (undo) => (dispatch, getState) => {
+  const held = getState().loopData.loop;
+  const slash = held?.indexOf("/") ?? -1;
+  if (held === null || slash < 0 || undo.value === undefined) {
+    return undefined;
+  }
+  return dispatch(
+    saveLoopMemory({ name: held.slice(slash + 1), environment: held.slice(0, slash), key: undo.target, value: undo.value, expectRev: noRev }),
+  );
+};

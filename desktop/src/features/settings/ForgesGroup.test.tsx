@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Api, HostView } from "../../api";
 import { fakeApi, hostView, reviewsView, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
+import { undoHandler } from "../undoHandlers";
 import { fetchReviews } from "../reviews/reviewsSlice";
 import { ForgesGroup, hostProblem, moved } from "./ForgesGroup";
 
@@ -81,10 +82,11 @@ describe("ForgesGroup", () => {
   it("adds a typed host, lowercased, with its kind", async () => {
     const api = fakeApi();
     renderGroup(undefined, api);
+    await userEvent.click(screen.getByRole("button", { name: "Add host…" }));
     await userEvent.type(screen.getByRole("textbox", { name: "New host" }), "Git.Example.com:3000");
     await userEvent.click(screen.getByLabelText("Forge for new host"));
     await userEvent.click(screen.getByRole("option", { name: "Forgejo" }));
-    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add host" }));
     expect(api.reviewsSetHosts).toHaveBeenCalledWith([
       { name: "github.com", kind: "auto" },
       { name: "git.example.com", kind: "auto" },
@@ -95,6 +97,7 @@ describe("ForgesGroup", () => {
   it("adds a host when Enter is pressed", async () => {
     const api = fakeApi();
     renderGroup(undefined, api);
+    await userEvent.click(screen.getByRole("button", { name: "Add host…" }));
     await userEvent.type(screen.getByRole("textbox", { name: "New host" }), "other.example.com{Enter}");
     expect(api.reviewsSetHosts).toHaveBeenCalledWith([
       { name: "github.com", kind: "auto" },
@@ -106,14 +109,15 @@ describe("ForgesGroup", () => {
   it("refuses a bad or repeated host without saving", async () => {
     const api = fakeApi();
     renderGroup(undefined, api);
+    await userEvent.click(screen.getByRole("button", { name: "Add host…" }));
     const field = screen.getByRole("textbox", { name: "New host" });
     await userEvent.type(field, "a/b");
     expect(screen.getByText("Not a host name")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add host" }));
     await userEvent.clear(field);
     await userEvent.type(field, "github.com");
     expect(screen.getByText("Already in the list")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add host" }));
     expect(api.reviewsSetHosts).not.toHaveBeenCalled();
   });
 
@@ -133,7 +137,23 @@ describe("ForgesGroup", () => {
     });
     renderGroup(undefined, api);
     await userEvent.click(screen.getByRole("button", { name: "Remove git.example.com" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("not a host name");
+    expect(await screen.findByText("not a host name")).toBeInTheDocument();
+  });
+
+  it("shows Couldn't save with Retry when a host save fails, and Retry saves the same list again", async () => {
+    const reviewsSetHosts = vi
+      .fn()
+      .mockRejectedValueOnce({ code: "config_value_invalid", message: "not a host name" })
+      .mockResolvedValue(reviewsView({ hosts: [githubHost(), forgejoHost()] }));
+    renderGroup(undefined, fakeApi({ reviewsSetHosts }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove git.example.com" }));
+    expect(await screen.findByText(/Couldn't save\./)).toBeInTheDocument();
+    expect(screen.getByText("not a host name")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(reviewsSetHosts).toHaveBeenCalledTimes(2);
+    expect(reviewsSetHosts).toHaveBeenLastCalledWith([{ name: "github.com", kind: "auto" }]);
+    await waitFor(() => expect(screen.queryByText(/Couldn't save\./)).not.toBeInTheDocument());
+    expect(screen.queryByText("not a host name")).not.toBeInTheDocument();
   });
 
   it("refreshes the config after saving", async () => {
@@ -143,13 +163,12 @@ describe("ForgesGroup", () => {
     await waitFor(() => expect(api.configList).toHaveBeenCalled());
   });
 
-  it("saving a token calls reviewsSetToken and closes the dialog", async () => {
+  it("saving a token calls reviewsSetToken and closes the inline editor", async () => {
     const hosts = [forgejoHost(), githubHost({ primary: false })];
     const api = fakeApi({ reviewsSetToken: vi.fn(async () => reviewsView({ hosts })) });
     renderGroup(hosts, api);
     await userEvent.click(screen.getByRole("button", { name: "Set token" }));
-    await userEvent.type(screen.getByLabelText("Token for git.example.com"), "abc123");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.type(screen.getByLabelText("Token for git.example.com"), "abc123{Enter}");
     expect(api.reviewsSetToken).toHaveBeenCalledWith("git.example.com", "abc123");
     await waitFor(() => expect(screen.queryByLabelText("Token for git.example.com")).not.toBeInTheDocument());
     await userEvent.click(screen.getByRole("button", { name: "Set token" }));
@@ -160,7 +179,9 @@ describe("ForgesGroup", () => {
     const api = fakeApi();
     renderGroup(undefined, api);
     await userEvent.click(screen.getByRole("button", { name: "Remove token" }));
-    expect(api.reviewsSetToken).toHaveBeenCalledWith("git.example.com", "");
+    // Removing a saved token asks first; the confirm button is the dialog's.
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove token" }));
+    await waitFor(() => expect(api.reviewsSetToken).toHaveBeenCalledWith("git.example.com", ""));
   });
 
   it("shows a host's error", () => {
@@ -206,5 +227,40 @@ describe("token help", () => {
     expect(help).toHaveTextContent("read:repository");
     expect(help).toHaveTextContent("read:user");
     expect(help).toHaveTextContent("WS_FORGEJO_TOKEN_");
+  });
+});
+
+describe("inline token and host undo", () => {
+  it("types a token into a password field in the host's row", async () => {
+    renderGroup();
+    await userEvent.click(screen.getByRole("button", { name: "Set token" }));
+    expect(screen.getByLabelText("Token for git.example.com")).toHaveAttribute("type", "password");
+  });
+
+  it("Remove token asks first, and Cancel keeps the token", async () => {
+    const api = fakeApi();
+    renderGroup(undefined, api);
+    await userEvent.click(screen.getByRole("button", { name: "Remove token" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    expect(api.reviewsSetToken).not.toHaveBeenCalled();
+  });
+
+  it("removing a host offers Undo, which adds it back with its forge", async () => {
+    const api = fakeApi();
+    const store = renderGroup(undefined, api);
+    await userEvent.click(screen.getByRole("button", { name: "Remove git.example.com" }));
+    expect(store.getState().ui.toasts).toContainEqual(
+      expect.objectContaining({ undo: { kind: "restoreHost", target: "git.example.com", value: expect.any(String) } }),
+    );
+  });
+
+  it("the restoreHost undo adds a missing host back with its forge", async () => {
+    const api = fakeApi();
+    const store = renderGroup([githubHost()], api);
+    await store.dispatch(undoHandler("restoreHost")!({ kind: "restoreHost", target: "git.example.com", value: "forgejo" }));
+    expect(api.reviewsSetHosts).toHaveBeenCalledWith([
+      { name: "github.com", kind: "auto" },
+      { name: "git.example.com", kind: "forgejo" },
+    ]);
   });
 });

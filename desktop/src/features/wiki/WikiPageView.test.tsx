@@ -61,18 +61,20 @@ describe("WikiPageView", () => {
     expect(store.getState().wiki.mode).toBe("edit");
   });
 
-  it("opens the move dialog when Move is pressed", () => {
+  it("opens the move panel under the header when Move… is chosen", async () => {
     renderWithStore(<WikiPageView page={page()} outgoing={[]} backlinks={[]} />, testStore());
-    expect(screen.queryByRole("dialog", { name: "Move page" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Move" }));
-    expect(screen.getByRole("dialog", { name: "Move page" })).toBeInTheDocument();
+    expect(screen.queryByRole("form", { name: "Move page" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Move…" }));
+    expect(screen.getByRole("form", { name: "Move page" })).toBeInTheDocument();
   });
 
-  it("opens the delete dialog when Delete is pressed", () => {
+  it("opens the delete confirmation when Delete… is chosen", async () => {
     renderWithStore(<WikiPageView page={page()} outgoing={[]} backlinks={[]} />, testStore());
-    expect(screen.queryByRole("dialog", { name: "Delete page?" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    expect(screen.getByRole("dialog", { name: "Delete page?" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Delete page Deploy runbook?" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete…" }));
+    expect(screen.getByRole("dialog", { name: "Delete page Deploy runbook?" })).toBeInTheDocument();
   });
 
   it("lists the pages that link to this one", () => {

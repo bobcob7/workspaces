@@ -1,6 +1,6 @@
+import "./styles/tokens.css";
 import "@xterm/xterm/css/xterm.css";
 import "./index.css";
-import { CssBaseline, ThemeProvider } from "@mui/material";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { Provider } from "react-redux";
@@ -10,7 +10,7 @@ import { TerminalRegistryContext } from "./features/terminals/context";
 import { TerminalRegistry } from "./features/terminals/registry";
 import { isWeb } from "./platform";
 import { createStore } from "./store";
-import { theme } from "./theme";
+import { AppThemeProvider } from "./styles/useTheme";
 import { registerServiceWorker } from "./web/push";
 import { WebRoot } from "./web/WebRoot";
 
@@ -26,8 +26,7 @@ if (isWeb()) {
 createRoot(root).render(
   <StrictMode>
     <Provider store={store}>
-      <ThemeProvider theme={theme}>
-        <CssBaseline />
+      <AppThemeProvider>
         <TerminalRegistryContext.Provider value={terminals}>
           {isWeb() ? (
             <WebRoot>
@@ -37,7 +36,7 @@ createRoot(root).render(
             <App />
           )}
         </TerminalRegistryContext.Provider>
-      </ThemeProvider>
+      </AppThemeProvider>
     </Provider>
   </StrictMode>,
 );

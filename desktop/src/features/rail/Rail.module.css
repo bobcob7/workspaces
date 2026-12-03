@@ -1,85 +1,69 @@
+/* The section rail on wide and compact screens. On phones the bottom navigation replaces it (BottomNav.module.css). */
+
 .root {
-  width: 72px;
+  width: var(--rail-width);
   flex: none;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding: 10px 0;
+  gap: var(--space-1);
+  padding: var(--space-2) 0;
   box-sizing: border-box;
-  border-right: 1px solid var(--border);
-  background: var(--bg);
+  border-right: 1px solid var(--color-border);
+  background: var(--color-bg);
 }
 
 .item {
   position: relative;
+  /* 60px item width inside the 72px rail: no token covers it. */
   width: 60px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  padding: 8px 0 7px;
+  gap: var(--space-1);
+  padding: var(--space-2) 0 var(--space-1);
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: transparent;
-  color: var(--text-muted);
+  color: var(--color-text-muted);
   font-family: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.2;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-xs);
   cursor: pointer;
 }
 
 .item:hover {
-  color: var(--text);
+  color: var(--color-text);
 }
 
 .item[aria-current="page"] {
-  background: var(--selected);
-  color: var(--text);
+  background: var(--color-surface-selected);
+  color: var(--color-text);
 }
 
+/* The accent bar overhangs the rail edge: 3px and -6px have no token. */
 .item[aria-current="page"]::before {
   content: "";
   position: absolute;
   left: -6px;
-  top: 10px;
-  bottom: 10px;
+  top: var(--space-2);
+  bottom: var(--space-2);
   width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--accent);
+  border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+  background: var(--color-accent);
 }
 
 .item:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: calc(var(--focus-ring-offset) * -1);
 }
 
-.icon {
-  width: 20px;
-  height: 20px;
-}
-
-.badge {
+.badgeSlot {
   position: absolute;
-  top: 3px;
-  right: 9px;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  box-sizing: border-box;
-  border-radius: 999px;
-  background: var(--status-needs-input);
-  color: #1a1205;
-  font-size: 10px;
-  font-weight: 700;
-  display: grid;
-  place-items: center;
-}
-
-.badge[data-section="reviews"] {
-  background: var(--accent);
-  color: #0b1220;
+  top: var(--space-0-5);
+  right: var(--space-2);
+  pointer-events: none;
 }
 
 .spacer {
@@ -88,43 +72,6 @@
 
 @media (max-width: 720px) {
   .root {
-    order: 2;
-    width: auto;
-    flex-direction: row;
-    justify-content: space-around;
-    padding: 2px 6px;
-    border-right: 0;
-    border-top: 1px solid var(--border);
-  }
-
-  .item {
-    width: auto;
-    flex: 1;
-    max-width: 72px;
-    min-height: 40px;
-    padding: 6px 0;
-    justify-content: center;
-  }
-
-  .item > span:not(.badge) {
-    display: none;
-  }
-
-  .badge {
-    right: calc(50% - 20px);
-  }
-
-  .item[aria-current="page"]::before {
-    left: 12px;
-    right: 12px;
-    top: -5px;
-    bottom: auto;
-    width: auto;
-    height: 3px;
-    border-radius: 0 0 3px 3px;
-  }
-
-  .spacer {
     display: none;
   }
 }

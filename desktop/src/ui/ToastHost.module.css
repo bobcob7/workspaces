@@ -1,0 +1,126 @@
+/*
+ * The toast stack: components.md › Toast, feedback.md › Toasts. Ported from docs/ui/mockups/kit.css
+ * (.toast-stack, .toast); only tokens, except the 24px status bar offset, which has no token.
+ */
+
+.stack {
+  position: fixed;
+  right: var(--space-4);
+  /* 24px is the status bar (layout.md › App shell): no token covers it. */
+  bottom: calc(var(--space-4) + 24px);
+  z-index: var(--z-toast);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: var(--toast-width);
+}
+
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-1) var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-2);
+  color: var(--color-text);
+  animation: toast-in var(--duration-moderate) var(--ease-enter);
+}
+
+.leaving {
+  animation: toast-out var(--duration-base) var(--ease-exit) forwards;
+}
+
+.icon {
+  display: flex;
+  flex: 0 0 auto;
+  margin-top: var(--space-1-5);
+}
+
+.toastInfo .icon {
+  color: var(--color-info);
+}
+
+.toastSuccess .icon {
+  color: var(--color-success);
+}
+
+.toastWarning .icon {
+  color: var(--color-warning);
+}
+
+.toastError .icon {
+  color: var(--color-danger);
+}
+
+.body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding-top: var(--space-1-5);
+}
+
+.message {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.repeat {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.details {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.detail {
+  margin: var(--space-1) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-1);
+  margin-left: calc(-1 * var(--space-2));
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-2));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(var(--space-2));
+  }
+}
+
+@media (max-width: 720px) {
+  .stack {
+    right: var(--space-3);
+    left: var(--space-3);
+    bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom) + var(--space-2) + var(--composer-height));
+    width: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast,
+  .leaving {
+    animation: none;
+  }
+}

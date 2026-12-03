@@ -1,32 +1,54 @@
+/* The app shell: top bar, then the body (rail, list column and detail), then the status bar. Breakpoints: 720px phone, 1100px wide (layout.md). */
 .root {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100vh;
   height: 100dvh;
 }
 
+/* Top-bar gaps and padding of 10px and 14px have no spacing token; they are kept. */
+
+/* Visually hidden until it takes focus, so it is the first tab stop. */
+.skip {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  z-index: var(--z-modal);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
+.skip:not(:focus) {
+  clip-path: inset(50%);
+}
+
 .topBar {
+  position: relative;
+  z-index: var(--z-app-bar);
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 48px;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--border);
-  background: var(--panel);
+  min-height: var(--topbar-height);
+  padding: calc(var(--space-2) + env(safe-area-inset-top)) 14px var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
 }
 
 .brand {
-  font-weight: 700;
-  font-size: 15px;
+  font-weight: var(--font-weight-bold);
+  font-size: var(--font-size-lg);
 }
 
 .badge {
-  padding: 2px 8px;
-  border-radius: 999px;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--status-needs-input) 18%, transparent);
   color: var(--status-needs-input);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
 }
 
 .spacer {
@@ -34,7 +56,8 @@
 }
 
 .warnings {
-  border-radius: 0 !important;
+  display: flex;
+  flex-direction: column;
 }
 
 .body {
@@ -43,77 +66,34 @@
   min-height: 0;
 }
 
+/* Holds the SplitPane (list column ↔ detail). */
+.area {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* A column that is taller than the body scrolls inside it; the page itself never scrolls (T38, F5). */
 .sidebar {
-  width: 300px;
-  flex: none;
-  border-right: 1px solid var(--border);
-  background: var(--panel);
-}
-
-.sidebar[data-section="stats"],
-.sidebar[data-section="settings"] {
-  width: 220px;
-}
-
-@media (min-width: 721px) {
-  .sidebar[data-collapsed="true"] {
-    width: 0;
-    border-right: 0;
-    overflow: hidden;
-    visibility: hidden;
-  }
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--color-surface);
 }
 
 .main {
   flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.empty {
-  flex: 1;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  color: var(--text-muted);
-}
-
-.orphan {
-  display: flex;
-  flex-direction: column;
   height: 100%;
-}
-
-.orphanHeader {
+  min-width: 0;
+  min-height: 0;
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 18px;
-  border-bottom: 1px solid var(--border);
-  background: var(--panel);
-}
-
-.orphanHeader h1 {
-  margin: 0;
-  font-size: 18px;
-}
-
-.muted {
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.backBar {
-  display: none;
+  flex-direction: column;
+  overflow-y: auto;
 }
 
 @media (max-width: 720px) {
-  .root {
-    padding-top: env(safe-area-inset-top);
-    box-sizing: border-box;
-  }
-
   .root,
   .body {
     min-width: 0;
@@ -125,15 +105,42 @@
     flex-direction: column;
   }
 
-  .sidebar,
-  .main {
+  /* SplitPane renders its panes side by side; on phone they stack and only one shows. */
+  .area > div {
+    flex-direction: column;
+  }
+
+  /* The wrapper of the pane that is not shown takes no space: as a column's flex item it would still be given a share of the height (T38, F14). */
+  .body[data-narrow-pane="detail"] .area > div > div:has(> .sidebar),
+  .body[data-narrow-pane="list"] .area > div > div:has(> .main) {
+    display: none;
+  }
+
+  .area > div > div {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
     min-height: 0;
   }
 
+  /* The list column keeps its last rows clear of the fixed bottom bar (T38, F9). */
+  :global([data-has-bottom-nav]) .sidebar {
+    padding-bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom));
+  }
+
+  .sidebar,
+  .main {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
+  }
+
+  /* One row on a phone: the badge keeps its count and hides its words (still read aloud), and the
+     title may shrink, so Workspaces, the count, ⋯ and New agent… fit at 390px. */
   .topBar {
-    flex-wrap: wrap;
-    row-gap: 6px;
-    padding: 6px 10px;
+    flex-wrap: nowrap;
+    gap: var(--space-1-5);
+    padding: calc(var(--space-1-5) + env(safe-area-inset-top)) 10px var(--space-1-5);
   }
 
   .brand,
@@ -141,12 +148,23 @@
     white-space: nowrap;
   }
 
-  .sidebar,
-  .sidebar[data-section="stats"],
-  .sidebar[data-section="settings"] {
-    flex: 1;
-    width: auto;
+  .brand {
     min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .badgeWord {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .badge {
+    position: relative;
+    flex: none;
   }
 
   .main {
@@ -163,19 +181,5 @@
 
   .root[data-narrow-pane="detail"] > .topBar {
     display: none;
-  }
-
-  .body[data-narrow-pane="detail"] .backBar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 0 6px;
-    min-height: 36px;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .backBar :global(.MuiButton-root) {
-    min-height: 40px;
-    margin: -2px 0;
   }
 }

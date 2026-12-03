@@ -1,5 +1,6 @@
-import { Button } from "@mui/material";
 import { useRef, type ChangeEvent, type JSX } from "react";
+import { AttachIcon, CloseIcon } from "../../ui/icons";
+import { IconButton } from "../../ui/IconButton";
 import { findRefs } from "./references";
 import { useAppSelector } from "../../store";
 import type { Attachments } from "./useAttachments";
@@ -21,9 +22,7 @@ export const AttachButton = ({ onFiles }: AttachButtonProps): JSX.Element => {
   };
   return (
     <>
-      <Button size="small" variant="outlined" onClick={() => input.current?.click()}>
-        Attach
-      </Button>
+      <IconButton label="Attach a file" icon={<AttachIcon />} onClick={() => input.current?.click()} />
       <input ref={input} type="file" multiple accept={artifactAccept} hidden onChange={onChange} />
     </>
   );
@@ -48,17 +47,39 @@ const AttachmentChips = ({ text, onTextChange }: AttachmentChipsProps): JSX.Elem
         return (
           <span key={id} className={styles.chip}>
             {name}
-            <button
-              type="button"
-              className={styles.remove}
-              aria-label={`Remove ${name}`}
+            <IconButton
+              size="sm"
+              label={`Remove ${name}`}
+              icon={<CloseIcon size={16} />}
               onClick={() => onTextChange(removeReference(text, id))}
-            >
-              ✕
-            </button>
+            />
           </span>
         );
       })}
+    </div>
+  );
+};
+
+export interface AttachmentTrayProps {
+  readonly text: string;
+  readonly onTextChange: (text: string) => void;
+  readonly attachments: Attachments;
+}
+
+/** The upload state and the chips of the references in `text`; nothing at all when there is neither. */
+export const AttachmentTray = ({ text, onTextChange, attachments }: AttachmentTrayProps): JSX.Element | null => {
+  const hasChips = findRefs(text).length > 0;
+  if (!attachments.busy && !hasChips) {
+    return null;
+  }
+  return (
+    <div className={styles.bar}>
+      {attachments.busy && (
+        <div className={styles.row}>
+          <span role="status">Uploading…</span>
+        </div>
+      )}
+      <AttachmentChips text={text} onTextChange={onTextChange} />
     </div>
   );
 };

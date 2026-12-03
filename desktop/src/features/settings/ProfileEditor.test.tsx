@@ -92,10 +92,10 @@ describe("ProfileEditor", () => {
     return api;
   };
 
-  const dialog = (): HTMLElement => screen.getByRole("dialog");
+  const dialog = (): HTMLElement => screen.getByRole("region", { name: /reviewer profile/i });
 
   const fillNew = async (): Promise<void> => {
-    await userEvent.click(screen.getByRole("button", { name: "New profile" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add profile…" }));
     await userEvent.type(screen.getByLabelText("Name"), "docs");
     await userEvent.type(screen.getByLabelText("Description"), "Docs: accuracy and links");
     await userEvent.type(screen.getByLabelText("Add a file pattern"), "*.md{Enter}docs/**,");
@@ -114,13 +114,13 @@ describe("ProfileEditor", () => {
       patterns: ["*.md", "docs/**"],
       guide: "Check every link.",
     });
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("region", { name: /reviewer profile/i })).not.toBeInTheDocument());
     expect(api.reviewsProfiles).toHaveBeenCalledTimes(2);
   });
 
   it("shows errors under the fields and saves nothing until they're fixed", async () => {
     const api = await open();
-    await userEvent.click(screen.getByRole("button", { name: "New profile" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add profile…" }));
     await userEvent.type(screen.getByLabelText("Name"), "Go");
     await userEvent.click(within(dialog()).getByRole("button", { name: "Save" }));
     expect(within(dialog()).getByText("Lowercase letters, digits, and hyphens only")).toBeInTheDocument();
@@ -167,7 +167,7 @@ describe("ProfileEditor", () => {
     await userEvent.type(guide, " Webhooks too.");
     await userEvent.click(within(dialog()).getByRole("button", { name: "Save" }));
     expect(api.reviewsProfileEdit).toHaveBeenCalledWith("security", { guide: "Anchor it. Webhooks too." });
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("region", { name: /reviewer profile/i })).not.toBeInTheDocument());
   });
 
   it("closes without running ws when nothing changed", async () => {
@@ -176,7 +176,7 @@ describe("ProfileEditor", () => {
     await within(dialog()).findByLabelText("Guide");
     await userEvent.click(within(dialog()).getByRole("button", { name: "Save" }));
     expect(api.reviewsProfileEdit).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("region", { name: /reviewer profile/i })).not.toBeInTheDocument());
   });
 
   it("has no built-in note for a custom profile, and removes a pattern chip", async () => {
@@ -200,7 +200,7 @@ describe("ProfileEditor", () => {
 
   it("previews the guide as Markdown", async () => {
     await open();
-    await userEvent.click(screen.getByRole("button", { name: "New profile" }));
+    await userEvent.click(screen.getByRole("button", { name: "Add profile…" }));
     await userEvent.type(screen.getByLabelText("Guide"), "Look at **auth**");
     await userEvent.click(screen.getByRole("tab", { name: "Preview" }));
     const preview = screen.getByLabelText("Guide preview");
@@ -215,5 +215,56 @@ describe("ProfileEditor", () => {
     });
     await userEvent.click(screen.getByRole("button", { name: "Edit security" }));
     expect(await within(dialog()).findByText("docs.md doesn't parse")).toBeInTheDocument();
+  });
+});
+
+describe("ProfileEditor pane", () => {
+  const openEditor = async (name: string, overrides: Partial<Api> = {}): Promise<Api> => {
+    const api = fakeApi(overrides);
+    renderWithStore(<SettingsPane />, testStore({ api }));
+    await screen.findByText("efficiency");
+    await userEvent.click(screen.getByRole("button", { name: `Edit ${name}` }));
+    await screen.findByLabelText("Guide");
+    return api;
+  };
+
+  const pane = (): HTMLElement => screen.getByRole("region", { name: /reviewer profile/i });
+
+  it("asks before leaving with unsaved changes, and keeps them when you keep editing", async () => {
+    const api = await openEditor("go");
+    await userEvent.type(screen.getByLabelText("Description"), " more");
+    await userEvent.click(screen.getByRole("button", { name: "Back to profiles" }));
+    const ask = await screen.findByRole("dialog", { name: "Discard your changes?" });
+    await userEvent.click(within(ask).getByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(pane()).toBeInTheDocument();
+    expect((screen.getByLabelText("Description") as HTMLInputElement).value).toContain(" more");
+    expect(api.reviewsProfileEdit).not.toHaveBeenCalled();
+  });
+
+  it("discards the changes when you confirm, and goes back to the table", async () => {
+    const api = await openEditor("go");
+    await userEvent.type(screen.getByLabelText("Description"), " more");
+    await userEvent.click(screen.getByRole("button", { name: "Back to profiles" }));
+    const ask = await screen.findByRole("dialog", { name: "Discard your changes?" });
+    await userEvent.click(within(ask).getByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: /reviewer profile/i })).not.toBeInTheDocument());
+    expect(screen.getByRole("table", { name: "Profiles" })).toBeInTheDocument();
+    expect(api.reviewsProfileEdit).not.toHaveBeenCalled();
+  });
+
+  it("goes back without asking when nothing changed", async () => {
+    await openEditor("go");
+    await userEvent.click(screen.getByRole("button", { name: "Back to profiles" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("region", { name: /reviewer profile/i })).not.toBeInTheDocument());
+  });
+
+  it("saves with Mod+Enter from the guide", async () => {
+    const api = await openEditor("go");
+    await userEvent.type(screen.getByLabelText("Description"), " more");
+    await userEvent.click(screen.getByLabelText("Guide"));
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await waitFor(() => expect(api.reviewsProfileEdit).toHaveBeenCalledWith("go", { description: expect.stringContaining("more") }));
   });
 });

@@ -9,21 +9,22 @@
 }
 
 .article :global(mark) {
-  background: var(--highlight, #fde68a);
-  color: inherit;
+  background: var(--color-highlight);
+  color: var(--color-text);
   cursor: pointer;
 }
 
+/* 3px: no token for a highlight bar; it marks a block that carries a thread. */
 .article :global(.anchoredBlock) {
-  border-left: 3px solid var(--highlight, #f59e0b);
-  padding-left: 8px;
+  border-left: 3px solid var(--color-highlight);
+  padding-left: var(--space-2);
 }
 
 .article :global(pre) {
   overflow-x: auto;
-  padding: 10px;
-  border-radius: 6px;
-  background: var(--surface-muted, rgba(127, 127, 127, 0.1));
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
 }
 
 .article :global(table) {
@@ -34,25 +35,25 @@
 
 .article :global(td),
 .article :global(th) {
-  border: 1px solid var(--border);
-  padding: 4px 8px;
+  border: 1px solid var(--color-border);
+  padding: var(--space-1) var(--space-2);
 }
 
 .article :global([data-focused]) {
-  outline: 2px solid var(--accent, #2563eb);
-  outline-offset: 2px;
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: var(--focus-ring-offset);
 }
 
 /* Two classes, so the MUI button's own `position: relative` does not win. */
 .root .comment {
   position: absolute;
-  transform: translateY(6px);
-  z-index: 1;
+  transform: translateY(var(--space-1-5));
+  z-index: var(--z-raised);
 }
 
 @media (max-width: 720px) {
   .root .comment {
-    min-height: 40px;
-    min-width: 40px;
+    min-height: var(--control-height-sm);
+    min-width: var(--control-height-sm);
   }
 }

@@ -50,11 +50,12 @@ screenshots of the running app. The mockup screenshots are made by
 | Item | Value |
 |---|---|
 | Tool | Playwright (Chromium) against `npm run dev` in `desktop/` (web build); the desktop app only when the change is Tauri-specific |
-| Viewports | 1440 × 900 at device scale 1; 390 × 844 at device scale 3 with `isMobile: true, hasTouch: true` |
+| Viewports | 1440 × 900 at device scale 1; 390 × 844 at device scale 3 with `isMobile: true, hasTouch: true` (the T36 app gallery; the mockup shots stay at scale 2) |
 | Themes | Set before load with `page.addInitScript(() => { localStorage.setItem("ws.theme", "dark"); localStorage.setItem("ws.scheme", "default"); })`, then `light` |
 | Motion | `page.emulateMedia({ reducedMotion: "reduce" })` so captures are stable |
 | Names | `<screen>-<state>-<theme>-<width>.png`, e.g. `agents-detail-dark-390.png` |
-| Where | Attached to the PR; images kept in the repo only for `desktop/README.md` and `docs/online.md` |
+| Where | Attached to the PR; images kept in the repo only for `desktop/README.md`, `docs/online.md` and the gallery in [`screenshots/`](screenshots/README.md) |
+| Script | `PW_DIR=… node docs/ui/screenshots/shoot-app.mjs --only <screen-id>` makes them and runs the layout checks ([Updating a mockup](mockups.md#screenshots-of-the-app)) |
 
 ## Quick manual pass (5 minutes)
 

@@ -1,7 +1,8 @@
+import { lastNotice } from "../ui/uiSlice";
 import { describe, expect, it, vi } from "vitest";
 import type { WikiCheckResult, WikiGraphResult, WikiLinksResult, WikiPage, WikiPageSummary, WikiPutInput, WikiPutResult, WikiScopeStatus, WikiSearchResult } from "../../api";
 import { fakeApi, testStore } from "../../test/fixtures";
-import { citeWikiPages, loadCheck, loadConversationPages, loadGraph, loadPages, loadProject, loadScopes, movePage, openPage, openReference, pageSelected, removePage, runSearch, savePage, setProject, wikiLinkOpened, wikiModeChosen, wikiPageGraphChosen, wikiReducer, wikiScopeChosen, wikiWorkspaceChosen } from "./wikiSlice";
+import { citeWikiPages, loadCheck, loadConversationPages, loadGraph, loadPages, loadProject, loadScopes, movePage, openPage, openReference, pageSelected, removePage, runSearch, savePage, syncGlobal, setProject, wikiLinkOpened, wikiModeChosen, wikiPageGraphChosen, wikiReducer, wikiScopeChosen, wikiWorkspaceChosen } from "./wikiSlice";
 import type { WikiState } from "./wikiSlice";
 
 const scope = (name: string, kind: WikiScopeStatus["kind"]): WikiScopeStatus => ({
@@ -139,7 +140,7 @@ describe("wikiSlice", () => {
     const api = fakeApi({ wikiShow: vi.fn(async () => Promise.reject(failure)), wikiLinks: vi.fn(async () => Promise.reject(failure)) });
     const store = testStore({ api });
     await store.dispatch(openReference("@wiki:local/gone"));
-    expect(store.getState().ui.notice).toMatchObject({ severity: "error", message: "Could not open @wiki:local/gone" });
+    expect(lastNotice(store.getState())).toMatchObject({ severity: "error", message: "Could not open @wiki:local/gone" });
     expect(store.getState().wiki.selected).toBeNull();
   });
 });
@@ -261,14 +262,14 @@ describe("wikiSlice failures and races", () => {
       const store = refreshFails();
       const outcome = await store.dispatch(savePage(putInput));
       expect(outcome.payload).toMatchObject({ refreshed: false });
-      expect(store.getState().ui.notice).toMatchObject({ severity: "error", message: expect.stringContaining("reload") });
+      expect(lastNotice(store.getState())).toMatchObject({ severity: "error", message: expect.stringContaining("reload") });
     });
 
     it("tells the writer the move worked but the view is stale", async () => {
       const store = refreshFails();
       const outcome = await store.dispatch(movePage({ page: page("wp-1", "a"), newPath: "moved", rewrite: true }));
       expect(outcome.payload).toMatchObject({ refreshed: false });
-      expect(store.getState().ui.notice).toMatchObject({ severity: "error", message: expect.stringContaining("reload") });
+      expect(lastNotice(store.getState())).toMatchObject({ severity: "error", message: expect.stringContaining("reload") });
     });
 
     it("says nothing when the page reloads after a save", async () => {
@@ -281,13 +282,13 @@ describe("wikiSlice failures and races", () => {
       });
       const outcome = await store.dispatch(savePage(putInput));
       expect(outcome.payload).toMatchObject({ refreshed: true });
-      expect(store.getState().ui.notice).toBeNull();
+      expect(lastNotice(store.getState())).toBeNull();
     });
 
     it("tells the writer the project changed but the view is stale", async () => {
       const store = testStore({ api: fakeApi({ wikiScopes: vi.fn(async () => Promise.reject(failure)) }) });
       await store.dispatch(setProject({ workspaceId: "fix-1", project: "infra", mode: "set" }));
-      expect(store.getState().ui.notice).toMatchObject({ severity: "error", message: expect.stringContaining("reload") });
+      expect(lastNotice(store.getState())).toMatchObject({ severity: "error", message: expect.stringContaining("reload") });
     });
   });
 
@@ -316,7 +317,7 @@ describe("wikiSlice failures and races", () => {
       });
       await store.dispatch(loadProject("fix-1"));
       expect(store.getState().wiki).toMatchObject({ projectNames: [], error: null });
-      expect(store.getState().ui.notice).toMatchObject({ severity: "error", message: "Could not load the project names." });
+      expect(lastNotice(store.getState())).toMatchObject({ severity: "error", message: "Could not load the project names." });
       expect(store.getState().wiki.projectByWorkspace).toEqual({ "fix-1": null });
     });
   });
@@ -516,6 +517,26 @@ describe("wikiSlice failures and races", () => {
       expect(api.wikiPut).toHaveBeenCalledWith(expect.anything(), "ws-1");
       expect(api.wikiMove).toHaveBeenCalledWith("wp-1", "b", p.etag, false, "ws-1");
       expect(api.wikiRemove).toHaveBeenCalledWith("wp-1", p.etag, "ws-1");
+    });
+  });
+
+  describe("syncGlobal toasts", () => {
+    it("shows a running toast while the sync is pending, then replaces it with the success toast", async () => {
+      let finish: (() => void) | undefined;
+      const wikiSync = vi.fn(
+        () =>
+          new Promise<{ fetched: number; removed: number; pages: number; bytes: number; since: string; warnings: string[] }>((resolve) => {
+            finish = () => resolve({ fetched: 3, removed: 0, pages: 3, bytes: 1, since: "", warnings: [] });
+          }),
+      );
+      const store = testStore({ api: fakeApi({ wikiSync }) });
+      const done = store.dispatch(syncGlobal());
+      expect(store.getState().ui.toasts).toMatchObject([{ severity: "info", message: "Syncing global pages…", key: "wiki-sync" }]);
+      finish?.();
+      await done;
+      const toasts = store.getState().ui.toasts;
+      expect(toasts).toHaveLength(1);
+      expect(toasts[0]).toMatchObject({ severity: "success", message: "Synced 3 global pages", key: "wiki-sync" });
     });
   });
 });

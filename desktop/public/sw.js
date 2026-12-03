@@ -1,5 +1,5 @@
 const CACHE = "ws-shell-v1";
-const SHELL = ["/", "/manifest.webmanifest"];
+const SHELL = ["/", "/manifest.webmanifest", "/theme-init.js"];
 const ICON = "/icons/icon-192.png";
 
 const isApi = (pathname) => pathname === "/api" || pathname.startsWith("/api/");

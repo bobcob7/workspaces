@@ -1,3 +1,4 @@
+import { lastNotice } from "../ui/uiSlice";
 import { describe, expect, it, vi } from "vitest";
 import { fakeApi, loopHistoryRun, loopMemoryEntry, testStore } from "../../test/fixtures";
 import { clearLoopHistory, clearLoopMemory, fetchLoopHistory, fetchLoopMemory, fetchLoopRun, removeLoopMemory, saveLoopMemory } from "./loopDataSlice";
@@ -68,7 +69,7 @@ describe("loop data", () => {
     });
     const store = testStore({ api });
     await store.dispatch(clearLoopHistory({ name: "deps" }));
-    expect(store.getState().ui.notice).toEqual({ severity: "error", message: "no loop named deps" });
+    expect(lastNotice(store.getState())).toEqual({ severity: "error", message: "no loop named deps" });
   });
 
   it("shows an error notice when removing a memory value fails", async () => {
@@ -79,7 +80,7 @@ describe("loop data", () => {
     });
     const store = testStore({ api });
     await store.dispatch(removeLoopMemory({ name: "deps", key: "seen" }));
-    expect(store.getState().ui.notice).toEqual({ severity: "error", message: "no key seen" });
+    expect(lastNotice(store.getState())).toEqual({ severity: "error", message: "no key seen" });
   });
 });
 

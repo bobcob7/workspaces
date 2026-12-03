@@ -2,6 +2,7 @@ import { FormControlLabel, Switch } from "@mui/material";
 import type { JSX } from "react";
 import type { ReviewsView } from "../../api";
 import { useAppSelector } from "../../store";
+import { BoltIcon, EyeIcon } from "../../ui/icons";
 import styles from "./RepoSlots.module.css";
 
 /**
@@ -29,15 +30,8 @@ export const RepoReviewsIcons = ({ repoId }: RepoIdProps): JSX.Element | null =>
   }
   return (
     <span className={styles.icons}>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label="Watched in Reviews">
-        <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
-        <circle cx="12" cy="12" r="3" />
-      </svg>
-      {repo.autoReview && (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label="Auto-review on">
-          <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" />
-        </svg>
-      )}
+      <EyeIcon title="Watched in Reviews" />
+      {repo.autoReview && <BoltIcon title="Auto-review on" />}
     </span>
   );
 };

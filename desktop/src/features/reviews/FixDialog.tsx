@@ -1,8 +1,12 @@
-import { Alert, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Radio, TextField } from "@mui/material";
+import { Alert, Button, CircularProgress, Radio, TextField } from "@mui/material";
 import { useState, type JSX, type ReactNode } from "react";
 import type { FixPlan, FixTarget } from "../../api";
+import { Drawer } from "../../ui/Drawer";
+import { Kbd } from "../../ui/Kbd";
+import { useShortcut } from "../../ui/shortcuts";
 import { useAppDispatch, useAppSelector } from "../../store";
-import { StatusDot } from "../agents/StatusDot";
+import { dotStatusOf, statusLabels } from "../agents/status";
+import { StatusDot } from "../../ui/StatusDot";
 import { fixDialogClosed, sendFix } from "./actionsSlice";
 import styles from "./ActionDialogs.module.css";
 
@@ -33,13 +37,19 @@ const TargetOption = ({ value, chosen, disabled, label, onChoose, children }: Ta
 const messageFor = (plan: FixPlan, target: FixTarget): string =>
   target === "requester" ? plan.requesterMessage : plan.agentMessage;
 
-const Form = ({ plan }: { readonly plan: FixPlan }): JSX.Element => {
+interface FormProps {
+  readonly plan: FixPlan;
+  readonly title: string;
+}
+
+const Form = ({ plan, title }: FormProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const dialog = useAppSelector((s) => s.actions.fix);
   const [target, setTarget] = useState<FixTarget>(plan.target);
   const [message, setMessage] = useState(messageFor(plan, plan.target));
   const sending = dialog?.sending ?? false;
   const requester = plan.requester;
+  const canSend = !sending && message.trim() !== "" && !(target === "requester" && requester?.available !== true);
   const choose = (next: FixTarget): void => {
     // An edited message stays; an untouched one follows the target.
     if (message === messageFor(plan, target)) {
@@ -52,10 +62,35 @@ const Form = ({ plan }: { readonly plan: FixPlan }): JSX.Element => {
       void dispatch(sendFix({ prKey: dialog.prKey, repo: dialog.repo, ref: dialog.ref, plan, target, message }));
     }
   };
+  // Mod+Enter sends, as the button does (A17); it does nothing while the button is disabled.
+  useShortcut("Mod+Enter", () => {
+    if (canSend) {
+      send();
+    }
+  });
   const sendLabel = target === "requester" && requester !== null ? `Send to ${requester.workspaceId}` : "Start fix agent";
   return (
-    <>
-      <DialogContent className={styles.content}>
+    <Drawer
+      open
+      title={title}
+      width="wide"
+      busy={sending}
+      onClose={() => dispatch(fixDialogClosed())}
+      footer={
+        <>
+          <Button onClick={() => dispatch(fixDialogClosed())} disabled={sending}>
+            Cancel
+          </Button>
+          <Button variant="contained" onClick={send} disabled={!canSend} loading={sending}>
+            {sendLabel}
+            <span className={styles.hint} aria-hidden="true">
+              <Kbd keys="Mod+Enter" />
+            </span>
+          </Button>
+        </>
+      }
+    >
+      <div className={styles.content}>
         {requester !== null && (
           <TargetOption
             value="requester"
@@ -66,7 +101,9 @@ const Form = ({ plan }: { readonly plan: FixPlan }): JSX.Element => {
           >
             <span className={styles.targetName}>
               Send to {requester.workspaceId}
-              {requester.status !== null && <StatusDot status={requester.status} withLabel />}
+              {requester.status !== null && (
+                <StatusDot status={dotStatusOf(requester.status)} label={statusLabels[requester.status]} showLabel />
+              )}
               {requester.reason !== null && <span className={styles.muted}>{requester.reason}</span>}
             </span>
             <span className={styles.muted}>
@@ -98,21 +135,8 @@ const Form = ({ plan }: { readonly plan: FixPlan }): JSX.Element => {
           slotProps={{ htmlInput: { className: styles.mono } }}
         />
         {dialog?.error != null && <Alert severity="error">{dialog.error.message}</Alert>}
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={() => dispatch(fixDialogClosed())} disabled={sending}>
-          Cancel
-        </Button>
-        <Button
-          variant="contained"
-          onClick={send}
-          disabled={sending || message.trim() === "" || (target === "requester" && requester?.available !== true)}
-          startIcon={sending ? <CircularProgress size={14} color="inherit" /> : undefined}
-        >
-          {sendLabel}
-        </Button>
-      </DialogActions>
-    </>
+      </div>
+    </Drawer>
   );
 };
 
@@ -121,25 +145,25 @@ export const FixDialog = (): JSX.Element => {
   const dispatch = useAppDispatch();
   const dialog = useAppSelector((s) => s.actions.fix);
   const count = dialog?.plan?.findings.length;
-  const close = (): void => {
-    if (dialog?.sending !== true) {
-      dispatch(fixDialogClosed());
-    }
-  };
+  const title = count === undefined ? "Fix findings" : `Fix ${plural(count, "finding")}`;
+  if (dialog?.plan) {
+    return <Form key={`${dialog.prKey}@${dialog.ref}`} plan={dialog.plan} title={title} />;
+  }
   return (
-    <Dialog open={dialog !== null} onClose={close} fullWidth maxWidth="md">
-      <DialogTitle>{count === undefined ? "Fix findings" : `Fix ${plural(count, "finding")}`}</DialogTitle>
-      {dialog !== null && dialog.plan !== null ? (
-        <Form key={`${dialog.prKey}@${dialog.ref}`} plan={dialog.plan} />
-      ) : (
-        <DialogContent className={styles.loading}>
-          {dialog?.error != null ? (
-            <Alert severity="error">{dialog.error.message}</Alert>
-          ) : (
-            <CircularProgress size={20} aria-label="Reading the review" />
-          )}
-        </DialogContent>
-      )}
-    </Dialog>
+    <Drawer
+      open={dialog !== null}
+      title={title}
+      width="wide"
+      busy={dialog?.sending === true}
+      onClose={() => dispatch(fixDialogClosed())}
+    >
+      <div className={styles.loading}>
+        {dialog?.error != null ? (
+          <Alert severity="error">{dialog.error.message}</Alert>
+        ) : (
+          <CircularProgress size={20} aria-label="Reading the review" />
+        )}
+      </div>
+    </Drawer>
   );
 };

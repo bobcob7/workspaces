@@ -29,7 +29,7 @@ the table in [contrast.md](contrast.md) with `node docs/ui/contrast.mjs --markdo
 2. Never invent a token in a module (`--muted`, `--surface`, `--highlight` today, audit A52). Add it to `tokens.css` first.
 3. No fallback values in `var()`: `var(--color-text-muted)`, not `var(--color-text-muted, #888)`. A missing token must show up in review, not hide behind a fallback.
 4. No opacity to dim text (audit A57). Use `--color-text-muted`; for inactive items use `--color-text-disabled` plus a visible word ("offline", "hidden").
-5. Legacy names (`--bg`, `--panel`, `--panel-raised`, `--border`, `--text`, `--text-muted`, `--accent`, `--selected`, `--danger`) are aliases at the end of `tokens.css`. PR 3 replaces every use and then deletes the alias block.
+5. The legacy names (`--bg`, `--panel`, `--panel-raised`, `--border`, `--text`, `--text-muted`, `--accent`, `--selected`, `--danger`) are gone. PR 3 replaced every use with its `--color-*` name and deleted the alias block; use only the `--color-*` names.
 6. The status names (`--status-working` … `--status-unknown`) keep their names from `index.css`.
 
 ## Colour tokens

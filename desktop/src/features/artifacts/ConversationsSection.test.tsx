@@ -27,7 +27,7 @@ const show = (rows: readonly ArtifactConversation[]) => {
 describe("ConversationsSection", () => {
   it("lists each conversation with its actions", () => {
     show([row(), row({ workspace: "pitch-1", name: "pitch", actions: ["created", "revised"], revs: [1, 2, 3] })]);
-    expect(screen.getByText("Conversations (2)")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Conversations/ })).toHaveTextContent("2");
     expect(screen.getByText("cited")).toBeInTheDocument();
     expect(screen.getByText("revised r2 r3")).toBeInTheDocument();
   });
@@ -53,7 +53,7 @@ describe("ConversationsSection", () => {
 
   it("starts collapsed past 5 rows, and is absent with none", () => {
     const { container } = renderWithStore(<ConversationsSection rows={Array.from({ length: 6 }, (_, i) => row({ workspace: `w${i}` }))} />, testStore());
-    expect(container.querySelector("details")).not.toHaveAttribute("open");
+    expect(container.querySelector("[aria-expanded]")).toHaveAttribute("aria-expanded", "false");
     const empty = renderWithStore(<ConversationsSection rows={[]} />, testStore());
     expect(empty.container).toBeEmptyDOMElement();
   });

@@ -24,13 +24,19 @@ export interface StatsState {
   /** The window the Stats section shows; the bar always shows today. */
   readonly window: StatsWindow;
   readonly results: Readonly<Record<StatsWindow, WindowResult>>;
+  /** Failed fetches in a row per window; a success resets it. From pollFailuresBeforeBanner the pane warns (audit A42). */
+  readonly failures: Readonly<Record<StatsWindow, number>>;
 }
+
+/** Failed fetches in a row before the Stats pane shows "Couldn't refresh". */
+export const pollFailuresBeforeBanner = 3;
 
 const emptyResult: WindowResult = { data: null, error: null, loading: false };
 
 const initialState: StatsState = {
   window: "today",
   results: { today: emptyResult, "7d": emptyResult, "30d": emptyResult, all: emptyResult },
+  failures: { today: 0, "7d": 0, "30d": 0, all: 0 },
 };
 
 const dayMs = 86_400_000;
@@ -65,6 +71,11 @@ const withResult = (state: StatsState, window: StatsWindow, change: Partial<Wind
   results: { ...state.results, [window]: { ...state.results[window], ...change } },
 });
 
+const withFailures = (state: StatsState, window: StatsWindow, failures: number): StatsState => ({
+  ...state,
+  failures: { ...state.failures, [window]: failures },
+});
+
 const statsSlice = createSlice({
   name: "stats",
   initialState,
@@ -76,15 +87,24 @@ const statsSlice = createSlice({
       .addCase(fetchStats.pending, (state, action): StatsState => withResult(state, action.meta.arg.window, { loading: true }))
       .addCase(
         fetchStats.fulfilled,
-        (state, action): StatsState => withResult(state, action.meta.arg.window, { data: action.payload, error: null, loading: false }),
+        (state, action): StatsState =>
+          withFailures(
+            withResult(state, action.meta.arg.window, { data: action.payload, error: null, loading: false }),
+            action.meta.arg.window,
+            0,
+          ),
       )
       .addCase(
         fetchStats.rejected,
         (state, action): StatsState =>
-          withResult(state, action.meta.arg.window, {
-            error: action.payload ?? { code: "internal", message: action.error.message ?? "loading stats failed" },
-            loading: false,
-          }),
+          withFailures(
+            withResult(state, action.meta.arg.window, {
+              error: action.payload ?? { code: "internal", message: action.error.message ?? "loading stats failed" },
+              loading: false,
+            }),
+            action.meta.arg.window,
+            state.failures[action.meta.arg.window] + 1,
+          ),
       );
   },
 });

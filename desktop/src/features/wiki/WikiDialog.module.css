@@ -2,12 +2,26 @@
   text-transform: none;
 }
 
+/* The conflict dialog's three choices stack as wide targets on phone. */
+.conflictActions {
+  flex-wrap: wrap;
+}
+
 @media (max-width: 720px) {
   .action {
-    min-height: 40px;
-    min-width: 40px;
+    min-height: var(--control-height-lg);
+    min-width: var(--control-height-lg);
     justify-content: flex-start;
     text-align: left;
-    padding: 0 8px;
+    padding: 0 var(--space-2);
+  }
+
+  .conflictActions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .conflictActions button {
+    min-height: var(--control-height-lg);
   }
 }

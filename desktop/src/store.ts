@@ -18,6 +18,7 @@ import type { TerminalHost } from "./features/terminals/host";
 import { shellLinkListener } from "./features/terminals/shellLinks";
 import { terminalsReducer } from "./features/terminals/terminalsSlice";
 import { uiReducer } from "./features/ui/uiSlice";
+import { wikiNavigationGuard } from "./features/wiki/wikiNavigationGuard";
 import { wikiReducer } from "./features/wiki/wikiSlice";
 
 export interface ThunkExtra {
@@ -49,7 +50,7 @@ export const createStore = (extra: ThunkExtra, preloadedState?: Partial<RootStat
   configureStore({
     reducer: rootReducer,
     preloadedState,
-    middleware: (getDefault) => getDefault({ thunk: { extraArgument: extra } }).prepend(reviewsListener.middleware, shellLinkListener.middleware),
+    middleware: (getDefault) => getDefault({ thunk: { extraArgument: extra } }).prepend(wikiNavigationGuard, reviewsListener.middleware, shellLinkListener.middleware),
   });
 
 export type AppStore = ReturnType<typeof createStore>;

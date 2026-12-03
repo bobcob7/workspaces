@@ -1,86 +1,37 @@
 import { useEffect, type JSX } from "react";
+import { Tooltip } from "@mui/material";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { needsAttention } from "../agents/status";
 import { badgeCount } from "../reviews/groups";
 import { sectionChosen, type Section } from "../ui/uiSlice";
+import { CountBadge } from "../../ui/CountBadge";
+import { Kbd } from "../../ui/Kbd";
+import {
+  AgentsIcon,
+  ArtifactsIcon,
+  LoopsIcon,
+  ReposIcon,
+  ReviewsIcon,
+  SettingsIcon,
+  StatsIcon,
+  WikiIcon,
+  type IconProps,
+} from "../../ui/icons";
+import { matchesMod } from "../../ui/shortcuts";
 import styles from "./Rail.module.css";
 
-const icon = (paths: JSX.Element): JSX.Element => (
-  <svg
-    className={styles.icon}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    {paths}
-  </svg>
-);
-
-const icons: Readonly<Record<Section, JSX.Element>> = {
-  agents: icon(
-    <>
-      <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z" />
-      <path d="M8.5 12h.01M12 12h.01M15.5 12h.01" />
-    </>,
-  ),
-  repos: icon(
-    <>
-      <circle cx="6" cy="5" r="2.2" />
-      <circle cx="6" cy="19" r="2.2" />
-      <circle cx="18" cy="8" r="2.2" />
-      <path d="M6 7.2v9.6" />
-      <path d="M18 10.2c0 4-6 3.5-11.2 7" />
-    </>,
-  ),
-  reviews: icon(
-    <>
-      <circle cx="6" cy="5" r="2.2" />
-      <circle cx="6" cy="19" r="2.2" />
-      <circle cx="18" cy="19" r="2.2" />
-      <path d="M6 7.2v9.6" />
-      <path d="M18 16.8V9a3 3 0 0 0-3-3h-4" />
-      <path d="M13 3.5 10.5 6 13 8.5" />
-    </>,
-  ),
-  loops: icon(
-    <>
-      <path d="M20 12a8 8 0 1 1-2.3-5.6" />
-      <path d="M20 4v4h-4" />
-    </>,
-  ),
-  artifacts: icon(
-    <>
-      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" />
-      <path d="M14 3v5h5" />
-    </>,
-  ),
-  wiki: icon(
-    <>
-      <path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v15H6.5A2.5 2.5 0 0 0 4 19.5Z" />
-      <path d="M4 19.5V21h16" />
-    </>,
-  ),
-  stats: icon(
-    <>
-      <path d="M4 20V11" />
-      <path d="M10 20V5" />
-      <path d="M16 20v-6" />
-      <path d="M21 20H3" />
-    </>,
-  ),
-  settings: icon(
-    <>
-      <circle cx="12" cy="12" r="3" />
-      <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" />
-    </>,
-  ),
+export const sectionIcons: Readonly<Record<Section, (props: IconProps) => JSX.Element>> = {
+  agents: AgentsIcon,
+  repos: ReposIcon,
+  reviews: ReviewsIcon,
+  loops: LoopsIcon,
+  artifacts: ArtifactsIcon,
+  wiki: WikiIcon,
+  stats: StatsIcon,
+  settings: SettingsIcon,
 };
 
-const labels: Readonly<Record<Section, string>> = {
+export const sectionLabels: Readonly<Record<Section, string>> = {
   agents: "Agents",
   repos: "Repos",
   reviews: "Reviews",
@@ -91,7 +42,7 @@ const labels: Readonly<Record<Section, string>> = {
   settings: "Settings",
 };
 
-/** Every section in rail order; ⌘1–⌘8 choose them by this position. */
+/** Every section in rail order; Mod+1–8 choose them by this position. */
 export const railOrder: readonly Section[] = ["agents", "repos", "reviews", "loops", "artifacts", "wiki", "stats", "settings"];
 
 /** The sections built so far. A section joins the rail when its PR lands. */
@@ -100,16 +51,21 @@ export const shownSections: readonly Section[] = ["agents", "repos", "reviews", 
 /** Settings sits apart, at the bottom of the rail. */
 const bottomSections: ReadonlySet<Section> = new Set(["settings"]);
 
-/** The section ⌘<key> chooses, if that key is ⌘1–⌘8 and its section is shown. */
+/** The section Mod+<key> chooses, if that key is 1–8 and its section is shown. */
 export const shortcutSection = (event: Pick<KeyboardEvent, "key" | "metaKey" | "altKey" | "shiftKey" | "ctrlKey">): Section | null => {
-  if (!event.metaKey || event.altKey || event.shiftKey || event.ctrlKey) {
+  if (!matchesMod(event)) {
     return null;
   }
   const section = railOrder[Number(event.key) - 1];
   return section !== undefined && shownSections.includes(section) ? section : null;
 };
 
-const useBadges = (): Readonly<Partial<Record<Section, number>>> => {
+/** The accessible count for a badge: "2 need input" for Agents, "3 to review" for Reviews. */
+export const badgeLabel = (section: Section, count: number): string =>
+  section === "reviews" ? `${count} to review` : `${count} need input`;
+
+/** Agents counts entries that need input; Reviews counts pull requests to review. Shared by the rail and the bottom navigation. */
+export const useSectionBadges = (): Readonly<Partial<Record<Section, number>>> => {
   const attention = useAppSelector((s) => s.agents.entries.filter(needsAttention).length);
   const toReview = useAppSelector((s) => badgeCount(s.reviews.view));
   return { agents: attention, reviews: toReview };
@@ -118,7 +74,7 @@ const useBadges = (): Readonly<Partial<Record<Section, number>>> => {
 export const Rail = (): JSX.Element => {
   const dispatch = useAppDispatch();
   const current = useAppSelector((s) => s.ui.section);
-  const badges = useBadges();
+  const badges = useSectionBadges();
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       const section = shortcutSection(event);
@@ -131,25 +87,35 @@ export const Rail = (): JSX.Element => {
     return () => window.removeEventListener("keydown", onKey);
   }, [dispatch]);
   const item = (section: Section): JSX.Element => {
+    const Icon = sectionIcons[section];
+    const label = sectionLabels[section];
     const badge = badges[section] ?? 0;
+    const shortcut = `Mod+${railOrder.indexOf(section) + 1}`;
     return (
-      <button
+      <Tooltip
         key={section}
-        type="button"
-        className={styles.item}
-        aria-current={section === current ? "page" : undefined}
-        aria-label={badge > 0 ? `${labels[section]}, ${badge}` : labels[section]}
-        title={`${labels[section]} (⌘${railOrder.indexOf(section) + 1})`}
-        onClick={() => dispatch(sectionChosen(section))}
+        placement="right"
+        title={
+          <>
+            <span>{label}</span>
+            <Kbd keys={shortcut} />
+          </>
+        }
       >
-        {icons[section]}
-        <span>{labels[section]}</span>
-        {badge > 0 && (
-          <span className={styles.badge} data-section={section}>
-            {badge}
+        <button
+          type="button"
+          className={styles.item}
+          aria-current={section === current ? "page" : undefined}
+          aria-label={badge > 0 ? `${label}, ${badgeLabel(section, badge)}` : label}
+          onClick={() => dispatch(sectionChosen(section))}
+        >
+          <Icon size={20} />
+          <span>{label}</span>
+          <span className={styles.badgeSlot}>
+            <CountBadge count={badge} label={badgeLabel(section, badge)} tone={section === "agents" ? "attention" : "accent"} />
           </span>
-        )}
-      </button>
+        </button>
+      </Tooltip>
     );
   };
   const shown = railOrder.filter((s) => shownSections.includes(s));

@@ -1,7 +1,13 @@
-import { Alert, Button, CircularProgress } from "@mui/material";
+import { Alert, Button, Tab, Tabs } from "@mui/material";
 import { useState, type JSX } from "react";
 import type { CachedRepo } from "../../api";
 import { age, formatSize } from "../../format";
+import { EmptyState } from "../../ui/EmptyState";
+import { ErrorState } from "../../ui/ErrorState";
+import { CopyIcon, RefreshIcon, TrashIcon } from "../../ui/icons";
+import { type MenuItemSpec } from "../../ui/OverflowMenu";
+import { PaneHeader, type PaneAction } from "../../ui/PaneHeader";
+import { SearchField } from "../../ui/SearchField";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { EntryRow } from "../agents/EntryRow";
 import { dialogOpened, noticeShown } from "../ui/uiSlice";
@@ -10,7 +16,6 @@ import { RemoveRepoDialog } from "./RemoveRepoDialog";
 import { nameOf, ownerOf, specFor, workspacesWith } from "./repos";
 import { addOpened, fetchRepo, openInAgents, tabChosen, type RepoTab } from "./reposSlice";
 import { reviewsSlot } from "./reviewsSlot";
-import { SearchBox } from "./SearchBox";
 import styles from "./ReposPane.module.css";
 
 const tabLabels: Readonly<Record<RepoTab, string>> = { branches: "Branches", tags: "Tags", workspaces: "Workspaces" };
@@ -24,7 +29,6 @@ const RepoDetail = ({ repo }: { readonly repo: CachedRepo }): JSX.Element => {
   const refsState = useAppSelector((s) => s.repos.refs[repo.id]);
   const fetching = useAppSelector((s) => s.repos.fetching.includes(repo.id) || s.repos.fetchingAll);
   const fetchError = useAppSelector((s) => s.repos.fetchErrors[repo.id]);
-  const removing = useAppSelector((s) => s.repos.removing.includes(repo.id));
   const tab = useAppSelector((s) => s.repos.tab);
   const entries = useAppSelector((s) => s.agents.entries);
   const [filter, setFilter] = useState("");
@@ -47,53 +51,64 @@ const RepoDetail = ({ repo }: { readonly repo: CachedRepo }): JSX.Element => {
       dispatch(noticeShown({ severity: "error", message: "Couldn't copy the cache path" }));
     }
   };
+
+  const actions: readonly PaneAction[] = [
+    { id: "agent", label: "New agent…", onSelect: () => dispatch(dialogOpened("agent", [specFor(repo.id)])) },
+    { id: "shell", label: "New shell…", onSelect: () => dispatch(dialogOpened("shell", [specFor(repo.id)])) },
+    {
+      id: "fetch",
+      label: "Fetch",
+      icon: <RefreshIcon />,
+      busy: fetching,
+      onSelect: () => void dispatch(fetchRepo(repo.id)),
+    },
+  ];
+  const overflow: readonly MenuItemSpec[] = [
+    { label: "Copy cache path", icon: <CopyIcon />, onSelect: () => void copyPath() },
+    { divider: true },
+    { label: "Remove…", icon: <TrashIcon />, danger: true, onSelect: () => setConfirming(true) },
+  ];
+
+  // The refs of the selected tab, filtered; an empty tab says so once the refs have loaded.
+  const refsOfTab = tab === "branches" ? branches : tags;
+  const shownRefs = refsOfTab.filter((r) => matches(r.name, filter));
+  const shownWorkspaces = workspaces.filter((e) => matches(e.name, filter));
+  const shownCount = tab === "workspaces" ? shownWorkspaces.length : shownRefs.length;
+  const emptyText =
+    refsOfTab.length === 0
+      ? `No ${tabLabels[tab].toLowerCase()}.`
+      : `No ${tabLabels[tab].toLowerCase()} match “${filter.trim()}”.`;
+
   return (
     <section className={styles.root} aria-label={repo.id}>
-      <header className={styles.header}>
-        <div className={styles.titleRow}>
-          <h1 className={styles.title}>
+      <PaneHeader
+        title={
+          <>
             <span className={styles.prefix}>{ownerOf(repo.id)}/</span>
             {nameOf(repo.id)}
-          </h1>
-          <span className={styles.spacer} />
-          <Button
-            size="small"
-            disabled={fetching}
-            startIcon={fetching ? <CircularProgress size={12} color="inherit" aria-label="Fetching" /> : undefined}
-            onClick={() => void dispatch(fetchRepo(repo.id))}
-          >
-            Fetch
-          </Button>
-          <Button size="small" onClick={() => dispatch(dialogOpened("agent", [specFor(repo.id)]))}>
-            New agent
-          </Button>
-          <Button size="small" onClick={() => dispatch(dialogOpened("shell", [specFor(repo.id)]))}>
-            New shell
-          </Button>
-          <Button size="small" color="error" disabled={removing} onClick={() => setConfirming(true)}>
-            Remove
-          </Button>
-        </div>
-        <div className={styles.meta}>
-          <button
-            type="button"
-            className={styles.upstream}
-            title={`${repo.path}\nClick to copy the cache path`}
-            onClick={() => void copyPath()}
-          >
-            {repo.upstream}
-          </button>
-          <span>·</span>
-          <span>
-            default <span className={styles.mono}>{repo.defaultBranch}</span>
-          </span>
-          <span>·</span>
-          <span>{formatSize(repo.sizeBytes)}</span>
-          <span>·</span>
-          <span>{fetching ? "fetching…" : `fetched ${age(repo.lastFetchedAt)}`}</span>
-        </div>
-      </header>
+          </>
+        }
+        actions={actions}
+        overflow={overflow}
+      />
       <div className={styles.content}>
+        <dl className={styles.facts}>
+          <dt>URL</dt>
+          <dd className={styles.mono}>{repo.upstream}</dd>
+          <dt>Cache path</dt>
+          <dd className={styles.pathRow}>
+            <span className={styles.mono}>{repo.path}</span>
+            <Button size="small" aria-label="Copy cache path" onClick={() => void copyPath()}>
+              Copy
+            </Button>
+          </dd>
+          <dt>Default branch</dt>
+          <dd className={styles.mono}>{repo.defaultBranch}</dd>
+          <dt>Size</dt>
+          <dd>{formatSize(repo.sizeBytes)}</dd>
+          <dt>Last fetch</dt>
+          <dd>{fetching ? "Fetching…" : age(repo.lastFetchedAt)}</dd>
+        </dl>
         {Card !== undefined && <Card repoId={repo.id} />}
         {fetchError !== undefined && (
           <Alert severity="error">
@@ -101,45 +116,51 @@ const RepoDetail = ({ repo }: { readonly repo: CachedRepo }): JSX.Element => {
           </Alert>
         )}
         {refsState?.error != null && <Alert severity="error">{refsState.error.message}</Alert>}
-        <div>
-          <div className={styles.tabs} role="tablist" aria-label="Refs">
-            {tabs.map((t) => (
-              <button
-                key={t}
-                type="button"
-                role="tab"
-                aria-selected={t === tab}
-                className={styles.tab}
-                onClick={() => dispatch(tabChosen(t))}
-              >
-                {tabLabels[t]}
-                <span className={styles.n}>{counts[t]}</span>
-              </button>
-            ))}
-            <SearchBox compact label={`Filter ${tabLabels[tab].toLowerCase()}`} value={filter} onChange={setFilter} />
-          </div>
+        <Tabs
+          value={tab}
+          onChange={(_event, value: RepoTab) => dispatch(tabChosen(value))}
+          aria-label="Refs"
+          className={styles.tabs}
+        >
+          {tabs.map((t) => (
+            <Tab
+              key={t}
+              value={t}
+              id={`repo-tab-${t}`}
+              aria-controls={`repo-panel-${t}`}
+              label={
+                <>
+                  {tabLabels[t]} <span className={styles.n}>{counts[t]}</span>
+                </>
+              }
+            />
+          ))}
+        </Tabs>
+        <div role="tabpanel" id={`repo-panel-${tab}`} aria-labelledby={`repo-tab-${tab}`} className={styles.panel}>
+          <SearchField
+            label={`Filter ${tabLabels[tab].toLowerCase()}`}
+            value={filter}
+            onChange={setFilter}
+            resultCount={filter.trim() === "" ? undefined : shownCount}
+          />
           {tab === "workspaces" ? (
             <ul className={styles.workspaces} aria-label="Workspaces">
               {workspaces.length === 0 && <li className={styles.none}>No workspace has this repo.</li>}
-              {workspaces
-                .filter((e) => matches(e.name, filter))
-                .map((entry) => (
-                  <li key={entry.key}>
-                    <EntryRow entry={entry} current={false} onClick={() => void dispatch(openInAgents(entry.key))} />
-                  </li>
-                ))}
+              {shownWorkspaces.map((entry) => (
+                <li key={entry.key}>
+                  <EntryRow entry={entry} onClick={() => void dispatch(openInAgents(entry.key))} />
+                </li>
+              ))}
             </ul>
           ) : (
             <RefsTable
               repoId={repo.id}
               kind={tab === "branches" ? "branch" : "tag"}
-              refs={(tab === "branches" ? branches : tags).filter((r) => matches(r.name, filter))}
+              refs={shownRefs}
               defaultBranch={repo.defaultBranch}
               entries={entries}
+              empty={refsState?.listing == null ? undefined : emptyText}
             />
-          )}
-          {tab === "tags" && refsState?.listing != null && tags.length === 0 && (
-            <p className={styles.none}>No tags.</p>
           )}
         </div>
       </div>
@@ -153,7 +174,7 @@ export const ReposPane = (): JSX.Element => {
   const dispatch = useAppDispatch();
   const repo = useAppSelector((s) => s.repos.repos.find((r) => r.id === s.repos.selectedId));
   const loaded = useAppSelector((s) => s.repos.loaded);
-  const count = useAppSelector((s) => s.repos.repos.length);
+  const repoCount = useAppSelector((s) => s.repos.repos.length);
   const error = useAppSelector((s) => s.repos.error);
   if (repo !== undefined) {
     return <RepoDetail key={repo.id} repo={repo} />;
@@ -161,24 +182,30 @@ export const ReposPane = (): JSX.Element => {
   if (error !== null) {
     return (
       <div className={styles.empty}>
-        <Alert severity="error">
-          {error.message}
-          {error.code === "ws_missing" && <div>Install ws (make build in this repo) and put it on your PATH.</div>}
-        </Alert>
+        <ErrorState
+          title="Couldn't read the repo cache."
+          detail={error.message}
+        >
+          {error.code === "ws_missing" ? "Install ws (make build in this repo) and put it on your PATH." : undefined}
+        </ErrorState>
       </div>
     );
   }
-  if (loaded && count === 0) {
+  if (loaded && repoCount === 0) {
     return (
       <div className={styles.empty}>
-        <div className={styles.teach}>
-          <p>Repos you use in workspaces are cached here so new workspaces start fast. Add one to get started.</p>
-          <Button variant="contained" onClick={() => dispatch(addOpened())}>
-            Add repo
-          </Button>
-        </div>
+        <EmptyState
+          title="Cache a repo to start"
+          action={
+            <Button variant="contained" onClick={() => dispatch(addOpened())}>
+              Add repo…
+            </Button>
+          }
+        >
+          Repos you use in workspaces are cached here so new workspaces start fast. Add one to get started.
+        </EmptyState>
       </div>
     );
   }
-  return <div className={styles.empty}>{loaded ? "Select a repo to see its branches." : ""}</div>;
+  return <div className={styles.empty}>{loaded ? <p className={styles.muted}>Select a repo to see its branches.</p> : null}</div>;
 };

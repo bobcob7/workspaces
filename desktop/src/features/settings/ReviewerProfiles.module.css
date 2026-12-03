@@ -1,125 +1,61 @@
+/* The profiles are a DataTable (ui/blocks.module.css draws the table and stacks it on a phone). */
 .root {
   width: 100%;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
-}
-
-.table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-
-.table th {
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--border);
-  color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-align: left;
-  text-transform: uppercase;
-}
-
-.table td {
-  padding: 4px 10px;
-  border-bottom: 1px solid var(--border);
-}
-
-.table :global(.MuiInputBase-root) {
-  font-size: 13px;
+  gap: var(--space-2);
 }
 
 .name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   font-weight: 650;
 }
 
-.off .name {
-  color: var(--text-muted);
+.description {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
 }
 
 .files {
-  color: var(--text-muted);
-  font: 12px var(--font-mono);
+  color: var(--color-text-muted);
+  font: var(--font-size-sm) var(--font-mono);
 }
 
 .modelId {
+  /* 180px: no spacing token fits a model id field */
   width: 180px;
   font-family: var(--font-mono) !important;
 }
 
 .badge {
+  /* 18px: no size token fits a badge */
   height: 18px !important;
-  margin-left: 6px;
-  font-size: 11px !important;
+  margin-left: var(--space-1-5);
+  font-size: var(--font-size-xs) !important;
   font-weight: 600;
 }
 
 .custom {
-  color: var(--accent) !important;
-  background: color-mix(in srgb, var(--accent) 16%, transparent) !important;
+  color: var(--color-accent) !important;
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent) !important;
 }
 
 .edited {
-  color: var(--status-needs-input) !important;
-  background: color-mix(in srgb, var(--status-needs-input) 16%, transparent) !important;
+  color: var(--color-warning) !important;
+  background: color-mix(in srgb, var(--color-warning) 16%, transparent) !important;
 }
 
 .actions {
-  text-align: right;
   white-space: nowrap;
 }
 
 .buttons {
   display: flex;
-  gap: 6px;
-}
-
-@media (max-width: 720px) {
-  .table thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
-
-  .table,
-  .table tbody,
-  .table tr,
-  .table td {
-    display: block;
-    width: 100%;
-  }
-
-  .table tr {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 12px;
-    padding: 10px 0;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .table td {
-    min-width: 0;
-    padding: 0;
-    border: 0;
-  }
-
-  .table td:not(.name):not(.actions) {
-    flex: 1 1 140px;
-  }
-
-  .table :global(.MuiInputBase-root),
-  .modelId {
-    max-width: 100%;
-    width: 100%;
-  }
-
-  .actions {
-    text-align: left;
-  }
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
 }

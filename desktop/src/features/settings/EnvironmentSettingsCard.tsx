@@ -47,6 +47,7 @@ interface KeyRowProps {
 
 const KeyRow = ({ spec, config, error }: KeyRowProps): JSX.Element => {
   const dispatch = useAppDispatch();
+  const id = `env-setting-${spec.key.replace(/[^a-z0-9]+/gi, "-")}`;
   const setting = settingOf(config, spec.key);
   const shown = textOf(setting, spec.fallback);
   const [draft, setDraft] = useState(shown);
@@ -63,12 +64,13 @@ const KeyRow = ({ spec, config, error }: KeyRowProps): JSX.Element => {
     void dispatch(setConfig({ key: spec.key, values: valuesOf(setting, text) }));
   };
   return (
-    <Row label={spec.label} help={spec.help} errors={[error]}>
+    <Row label={spec.label} help={spec.help} errors={[error]} controlId={id}>
       <TextField
+        id={id}
         size="small"
         value={draft}
         placeholder={spec.fallback}
-        slotProps={{ htmlInput: { "aria-label": spec.label, inputMode: spec.numeric === true ? "numeric" : undefined } }}
+        slotProps={{ htmlInput: { inputMode: spec.numeric === true ? "numeric" : undefined } }}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={save}
       />

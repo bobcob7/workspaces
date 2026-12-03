@@ -41,7 +41,8 @@ describe("WikiCheck", () => {
     renderWithStore(<WikiCheck />, testStore({ api: checkedApi(value) }));
     expect(await screen.findByRole("button", { name: "Release" })).toBeInTheDocument();
     expect(screen.getByText("[[Missing]]")).toBeInTheDocument();
-    expect(screen.getByText("line 3, not_found")).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "3" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "not_found" })).toBeInTheDocument();
   });
 
   it("says so when there are no broken links", async () => {

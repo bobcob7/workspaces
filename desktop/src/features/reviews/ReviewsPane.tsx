@@ -1,10 +1,18 @@
-import { Alert, Button, Chip, CircularProgress, Menu, MenuItem } from "@mui/material";
-import { useEffect, useState, type JSX } from "react";
+import { Alert, Button, Chip, CircularProgress, Tab, Tabs } from "@mui/material";
+import { useEffect, useId, type JSX } from "react";
 import { api, type AppError, type PullRequest, type ReviewRun } from "../../api";
 import { age } from "../../format";
 import { useAppDispatch, useAppSelector } from "../../store";
+import { Banner } from "../../ui/Banner";
+import { Card } from "../../ui/Card";
+import { ChatIcon } from "../../ui/icons";
+import { Disclosure } from "../../ui/Disclosure";
+import { DisabledReason } from "../../ui/DisabledReason";
+import { MenuButton, type MenuItemSpec } from "../../ui/OverflowMenu";
+import { PaneHeader, type PaneAction } from "../../ui/PaneHeader";
 import { MarkdownText } from "../conversation/ConversationView";
-import { sectionChosen, selected } from "../ui/uiSlice";
+import { noticeShown, sectionChosen, selected } from "../ui/uiSlice";
+import { openOnForge } from "./actionsSlice";
 import { commandPreview, isReviewing, ownerRepo, shortSha, watchedCount } from "./groups";
 import { MergeBadge } from "./MergeBadge";
 import { PrDot } from "./PrDot";
@@ -16,13 +24,27 @@ import { askAboutPr, dismissPr, fetchPlan, openStartDialog, restorePr, startRevi
 import styles from "./ReviewsPane.module.css";
 
 const commands = /(brew install gh|gh auth login)/;
+const commandsEverywhere = new RegExp(commands.source, "g");
 
-/** `gh` missing or signed out, with the command to run shown as code. */
-export const GhAlert = ({ error }: { readonly error: AppError }): JSX.Element => (
-  <Alert severity="warning" className={styles.ghAlert}>
-    {error.message.split(commands).map((part, i) => (commands.test(part) ? <code key={i}>{part}</code> : part))}
-  </Alert>
-);
+/** `gh` missing or signed out: the plain sentence, with the command in a Details disclosure. */
+export const GhAlert = ({ error }: { readonly error: AppError }): JSX.Element => {
+  const found = error.message.match(commandsEverywhere) ?? [];
+  const plain = error.message.replace(commandsEverywhere, "the command under Details");
+  return (
+    <Banner severity="warning">
+      {plain}
+      {found.length > 0 && (
+        <Disclosure id="gh-setup" title="Details">
+          {found.map((command, i) => (
+            <code key={i} className={styles.ghCommand}>
+              {command}
+            </code>
+          ))}
+        </Disclosure>
+      )}
+    </Banner>
+  );
+};
 
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
 
@@ -41,22 +63,21 @@ const ReviewWillRun = ({ pr }: { readonly pr: PullRequest }): JSX.Element => {
     void dispatch(fetchPlan(pr));
   }, [pr.key, pr.headRefOid]);
   return (
-    <section className={styles.card} aria-label="Review will run">
-      <header className={styles.cardHeader}>
-        <h2>Review will run</h2>
-        <span className={styles.spacer} />
+    <Card
+      title="Review will run"
+      actions={
         <Button size="small" onClick={() => void dispatch(openStartDialog(pr))}>
           Edit before starting
         </Button>
-      </header>
+      }
+    >
       <div className={styles.cardBody}>
         <pre className={styles.command}>{plan === undefined ? "…" : commandPreview(plan)}</pre>
         <p className={styles.caption}>
-          A new workspace with the PR's head commit. The review agent runs one reviewer per profile, and each submits
-          its findings with ws review; nothing is posted to GitHub.
+          A new workspace with the PR's head commit. The review agent runs one reviewer per profile, and each submits its findings with ws review; nothing is posted to GitHub.
         </p>
       </div>
-    </section>
+    </Card>
   );
 };
 
@@ -64,6 +85,8 @@ const openAgent = (dispatch: ReturnType<typeof useAppDispatch>, id: string): voi
   dispatch(sectionChosen("agents"));
   dispatch(selected(id));
 };
+
+const reviewingReason = "Review is running. Open the agent to follow it, or wait for it to finish.";
 
 interface PrHeaderProps {
   readonly pr: PullRequest;
@@ -73,6 +96,7 @@ interface PrHeaderProps {
 
 const PrHeader = ({ pr, review }: PrHeaderProps): JSX.Element => {
   const dispatch = useAppDispatch();
+  const reasonId = useId();
   const requester = useAppSelector((s) =>
     review === undefined || !review.recorded
       ? null
@@ -80,56 +104,55 @@ const PrHeader = ({ pr, review }: PrHeaderProps): JSX.Element => {
   );
   const busy = useAppSelector((s) => s.reviews.busy.includes(pr.key));
   const asking = useAppSelector((s) => s.reviews.asking.includes(pr.key));
+  const reviewing = pr.group === "reviewing";
   const reviewedAtHead = pr.group === "reviewed" && !pr.outOfDate;
-  const primary = pr.group === "reviewing" || reviewedAtHead ? null : pr.outOfDate ? "Review again" : "Review";
   const updatedLater = age(pr.updatedAt) !== age(pr.createdAt);
-  return (
-    <header className={styles.header}>
-      <div className={styles.titleRow}>
-        <h1 className={styles.title}>{pr.title}</h1>
-        <PrDot pr={pr} withLabel />
-        {pr.outOfDate && pr.group === "reviewed" && (
-          <span className={styles.warnChip}>
-            {pr.newCommits === null ? "new commits since review" : `${plural(pr.newCommits.count, "new commit")} since review`}
-          </span>
-        )}
-        <span className={styles.spacer} />
-        <Button size="small" onClick={() => void api.openExternal(pr.url)}>
-          {pr.forge === "forgejo" ? "Open on Forgejo" : "Open on GitHub"}
-        </Button>
-        <Button
-          size="small"
-          title="Start a read-only Claude Code agent at this pull request's head that reads it and answers your questions. It can't change code or post to GitHub."
-          disabled={asking}
-          startIcon={
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
-              <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.9A8 8 0 1 1 21 12Z" />
-            </svg>
-          }
-          onClick={() => void dispatch(askAboutPr(pr))}
-        >
-          {asking ? "Starting…" : "Ask Claude"}
-        </Button>
-        {pr.group === "reviewing" && review !== undefined && (
-          <Button size="small" onClick={() => openAgent(dispatch, review.workspaceId)}>
-            Open agent
-          </Button>
-        )}
-        {pr.group === "dismissed" ? (
-          <Button size="small" onClick={() => void dispatch(restorePr(pr))}>
-            Restore
-          </Button>
-        ) : (
-          <Button size="small" onClick={() => void dispatch(dismissPr(pr))}>
-            Dismiss
-          </Button>
-        )}
-        {primary !== null && (
-          <Button size="small" variant="contained" disabled={busy} onClick={() => void dispatch(startReview({ pr }))}>
-            {busy ? "Starting…" : primary}
-          </Button>
-        )}
-      </div>
+
+  const dismiss = async (): Promise<void> => {
+    const result = await dispatch(dismissPr(pr));
+    if (dismissPr.fulfilled.match(result)) {
+      dispatch(
+        noticeShown({
+          severity: "info",
+          message: `Dismissed ${ownerRepo(pr.repo)}#${pr.number}`,
+          undo: { kind: "restorePr", target: pr.key },
+        }),
+      );
+    }
+  };
+
+  const primary: PaneAction | null = reviewedAtHead
+    ? null
+    : {
+        id: "review",
+        label: busy ? "Starting…" : pr.outOfDate ? "Review again" : "Review",
+        onSelect: () => void dispatch(startReview({ pr })),
+        busy,
+        disabledReason: reviewing ? reviewingReason : undefined,
+      };
+  const actions: PaneAction[] = [
+    ...(primary === null ? [] : [primary]),
+    {
+      id: "ask",
+      label: asking ? "Starting…" : "Ask Claude",
+      icon: <ChatIcon />,
+      busy: asking,
+      onSelect: () => void dispatch(askAboutPr(pr)),
+    },
+    { id: "open", label: openOnForge(pr.forge), onSelect: () => void api.openExternal(pr.url) },
+  ];
+  const overflow: MenuItemSpec[] = [
+    { label: "Review with options…", onSelect: () => void dispatch(openStartDialog(pr)) },
+    pr.group === "dismissed"
+      ? { label: "Restore", onSelect: () => void dispatch(restorePr(pr)) }
+      : { label: "Dismiss", onSelect: () => void dismiss() },
+    ...(reviewing && review !== undefined
+      ? [{ label: "Open agent", onSelect: () => openAgent(dispatch, review.workspaceId) }]
+      : []),
+  ];
+
+  const tags = (
+    <>
       <div className={styles.meta}>
         <Chip
           size="small"
@@ -137,7 +160,6 @@ const PrHeader = ({ pr, review }: PrHeaderProps): JSX.Element => {
           variant="outlined"
           clickable
           label={`${ownerRepo(pr.repo)}#${pr.number}`}
-          title={pr.url}
           onClick={() => void api.openExternal(pr.url)}
         />
         <span>
@@ -158,6 +180,11 @@ const PrHeader = ({ pr, review }: PrHeaderProps): JSX.Element => {
         <MergeBadge merge={pr.merge} />
         {pr.isDraft && <span className={styles.chip}>Draft</span>}
         {pr.requested && <span className={styles.warnChip}>Review requested from you</span>}
+        {pr.outOfDate && pr.group === "reviewed" && (
+          <span className={styles.warnChip}>
+            {pr.newCommits === null ? "new commits since review" : `${plural(pr.newCommits.count, "new commit")} since review`}
+          </span>
+        )}
         {requester !== null && requester !== "" && (
           <Chip
             size="small"
@@ -165,27 +192,39 @@ const PrHeader = ({ pr, review }: PrHeaderProps): JSX.Element => {
             variant="outlined"
             clickable
             label={`Requested by ${requester}`}
-            title={`Open ${requester} in Agents`}
             onClick={() => openAgent(dispatch, requester)}
           />
         )}
       </div>
-    </header>
+      {reviewing && <DisabledReason id={reasonId}>{reviewingReason}</DisabledReason>}
+      <p className={styles.caption}>
+        Ask Claude starts a read-only agent at this pull request's head to answer questions. It can't change code or post
+        to GitHub.
+      </p>
+    </>
+  );
+
+  return (
+    <PaneHeader
+      title={pr.title}
+      status={<PrDot pr={pr} withLabel />}
+      tags={tags}
+      actions={actions}
+      primary={primary !== null}
+      overflow={overflow}
+    />
   );
 };
 
 const Description = ({ pr }: { readonly pr: PullRequest }): JSX.Element => (
-  <section className={styles.card} aria-label="Description">
-    <header className={styles.cardHeader}>
-      <h2>Description</h2>
-    </header>
+  <Card title="Description">
     <div className={styles.cardBody}>
       {pr.body.trim() === "" ? <p className={styles.caption}>No description provided.</p> : <MarkdownText text={pr.body} />}
     </div>
-  </section>
+  </Card>
 );
 
-/** The amber strip over a review of an older commit: what was pushed since, and where its decisions stay. */
+/** What was pushed since a review of an older commit, and where its decisions stay. */
 const OutOfDate = ({ pr, review }: { readonly pr: PullRequest; readonly review: ReviewRun }): JSX.Element => {
   const newest = pr.reviews[0] === review;
   const pushed =
@@ -195,7 +234,7 @@ const OutOfDate = ({ pr, review }: { readonly pr: PullRequest; readonly review: 
         ? `${pr.author.login} pushed ${plural(pr.newCommits.count, "commit")} after this review.`
         : `${pr.author.login} pushed ${plural(pr.newCommits.count, "commit")} after this review: ${quoteList(pr.newCommits.subjects)}.`;
   return (
-    <p className={styles.outOfDate} role="status">
+    <>
       {pushed} These decisions stay with {shortSha(review.sha)}
       {pr.outOfDate ? (
         <>
@@ -204,7 +243,7 @@ const OutOfDate = ({ pr, review }: { readonly pr: PullRequest; readonly review: 
       ) : (
         "."
       )}
-    </p>
+    </>
   );
 };
 
@@ -222,54 +261,48 @@ const tabLabels: Readonly<Record<DetailTab, string>> = {
   agent: "Review agent",
 };
 
-/** Findings / Description / Review agent, with the review shown and links to the others. */
+/** Findings / Description / Review agent, with the review shown and a menu of the others. */
 const TabRow = ({ pr, review, tabs, tab, findings }: TabRowProps): JSX.Element => {
   const dispatch = useAppDispatch();
-  const [menu, setMenu] = useState<HTMLElement | null>(null);
   const others = pr.reviews.filter((r) => r !== review);
   const working = isReviewing(review.status);
+  const items: MenuItemSpec[] = others.map((r) => ({
+    label: `${shortSha(r.sha)} · ${age(r.createdAt)} · ${r.workspaceId}`,
+    onSelect: () => dispatch(reviewViewed({ pr: pr.key, value: r === pr.reviews[0] ? null : r.workspaceId })),
+  }));
   return (
     <div className={styles.tabRow}>
-      <div role="tablist" className={styles.tabs}>
+      <Tabs
+        value={tab}
+        onChange={(_, value: DetailTab) => dispatch(tabChosen({ pr: pr.key, value }))}
+        aria-label="Pull request view"
+      >
         {tabs.map((t) => (
-          <button
+          <Tab
             key={t}
-            type="button"
-            role="tab"
-            className={styles.tab}
-            aria-selected={t === tab}
-            onClick={() => dispatch(tabChosen({ pr: pr.key, value: t }))}
-          >
-            {tabLabels[t]}
-            {t === "findings" && findings !== null && <span className={styles.tabCount}>{findings}</span>}
-          </button>
+            value={t}
+            label={
+              <>
+                {tabLabels[t]}
+                {t === "findings" && findings !== null && <span className={styles.tabCount}>{findings}</span>}
+              </>
+            }
+          />
         ))}
-      </div>
+      </Tabs>
       <span className={styles.spacer} />
       <span className={styles.caption}>
         {review.workspaceId} · {working ? "started" : `reviewed ${shortSha(review.sha)} ·`} {age(review.createdAt)}
-        {others.length > 0 && (
+        {items.length > 0 && (
           <>
             {" · "}
-            <button type="button" className={styles.linkButton} onClick={(e) => setMenu(e.currentTarget)}>
-              {pr.reviews[0] === review ? `older reviews (${others.length})` : "other reviews"}
-            </button>
+            <MenuButton
+              label={pr.reviews[0] === review ? `older reviews (${others.length})` : "other reviews"}
+              items={items}
+            />
           </>
         )}
       </span>
-      <Menu anchorEl={menu} open={menu !== null} onClose={() => setMenu(null)}>
-        {others.map((r) => (
-          <MenuItem
-            key={r.workspaceId}
-            onClick={() => {
-              setMenu(null);
-              dispatch(reviewViewed({ pr: pr.key, value: r === pr.reviews[0] ? null : r.workspaceId }));
-            }}
-          >
-            {shortSha(r.sha)} · {age(r.createdAt)} · {r.workspaceId}
-          </MenuItem>
-        ))}
-      </Menu>
     </div>
   );
 };
@@ -278,6 +311,7 @@ const ReviewedDetail = ({ pr, review }: { readonly pr: PullRequest; readonly rev
   const dispatch = useAppDispatch();
   const triage = useAppSelector((s) => s.reports.triage[pr.key]) ?? defaultTriage;
   const entry = useAppSelector((s) => s.reports.byKey[reportKey(pr.repo, review.sha, review.environment)]);
+  const busy = useAppSelector((s) => s.reviews.busy.includes(pr.key));
   const offline = useEnvironmentBlock(review.environment) !== "";
   const working = isReviewing(review.status);
   useEffect(() => {
@@ -299,7 +333,18 @@ const ReviewedDetail = ({ pr, review }: { readonly pr: PullRequest; readonly rev
       <TabRow pr={pr} review={review} tabs={tabs} tab={tab} findings={report?.comments.length ?? null} />
       {!atHead && !working && (
         <div className={styles.strip}>
-          <OutOfDate pr={pr} review={review} />
+          <Banner
+            severity="warning"
+            action={
+              pr.outOfDate ? (
+                <Button size="small" disabled={busy} onClick={() => void dispatch(startReview({ pr }))}>
+                  Review again
+                </Button>
+              ) : undefined
+            }
+          >
+            <OutOfDate pr={pr} review={review} />
+          </Banner>
         </div>
       )}
       {tab === "findings" ? (

@@ -9,7 +9,7 @@ const helpByState: Record<PushState, string> = {
   default: "Turn on to get notifications here when the app is closed.",
   denied: "Blocked in the browser's site settings.",
   unsupported: "This browser can't receive push notifications.",
-  insecure: "Needs HTTPS (or localhost). See docs/online.md.",
+  insecure: "Needs a secure connection: open the app over HTTPS, or on localhost.",
 };
 
 const resultMessage = ({ sent, failed }: TestResult): string => {

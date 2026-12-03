@@ -1,15 +1,9 @@
-import {
-  Button,
-  Checkbox,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogContentText,
-  DialogTitle,
-  FormControlLabel,
-} from "@mui/material";
-import { useState, type JSX } from "react";
+import { Checkbox, FormControlLabel } from "@mui/material";
+import { useMemo, useState, type JSX } from "react";
 import type { Entry } from "../../api";
+import { ArrowReturnIcon } from "../../ui/icons";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { asError } from "../../errors";
 import { repoLabel } from "../../format";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { removeEntry } from "./agentsSlice";
@@ -20,6 +14,9 @@ const removeWarning = (entry: Entry): string =>
   entry.workspaceId === null
     ? `This deletes the Claude Code session ${entry.sessionId ?? ""}. Its transcript stays available through claude --resume.`
     : `This stops the agent and deletes ${entry.path}, including uncommitted changes, unpushed commits, and stashes.`;
+
+// Indent per tree level. No spacing token is 14px, so the step is named here rather than written inline.
+const TREE_INDENT_PX = 14;
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -38,10 +35,13 @@ export interface RemoveDialogProps {
 /**
  * Confirms removing an entry. A workspace that started others lists them,
  * since ws rm removes them first, and offers to keep them (ADR 0044).
+ * The dialog stays open while the removal runs and shows a failure inline.
  */
 export const RemoveDialog = ({ entry, open, onClose }: RemoveDialogProps): JSX.Element => {
   const dispatch = useAppDispatch();
-  const descendants = useAppSelector((s) => descendantsOf(s.agents.entries, entry));
+  // Select the stored array and derive the descendants: a selector that builds a new array returns a new reference on every call (T38, F8).
+  const entries = useAppSelector((s) => s.agents.entries);
+  const descendants = useMemo(() => descendantsOf(entries, entry), [entries, entry]);
   const [keepChildren, setKeepChildren] = useState(false);
   const swept = sweptWithRemoval(descendants, entry);
   const removing = keepChildren ? 1 + swept.size : descendants.length + 1;
@@ -50,54 +50,53 @@ export const RemoveDialog = ({ entry, open, onClose }: RemoveDialogProps): JSX.E
   ].sort();
   const title =
     descendants.length === 0
-      ? `Remove ${entry.name}?`
-      : `Remove ${entry.name} and ${plural(descendants.length, "workspace")} it started?`;
+      ? `Remove agent ${entry.name}?`
+      : `Remove ${entry.name} and ${plural(descendants.length, "agent")} it started?`;
   return (
-    <Dialog open={open} onClose={onClose}>
-      <DialogTitle>{title}</DialogTitle>
-      <DialogContent>
-        {descendants.length === 0 ? (
-          <DialogContentText>{removeWarning(entry)}</DialogContentText>
-        ) : (
-          <>
-            <DialogContentText>
-              Their agents are stopped and deleted, and their workspaces removed with anything not pushed:
-            </DialogContentText>
-            <ul className={styles.tree} aria-label="Removed with it">
-              <li>
-                <b>{entry.name}</b> <span className={styles.muted}>{describe(entry)}</span>
+    <ConfirmDialog
+      open={open}
+      title={title}
+      tone="danger"
+      confirmLabel={descendants.length === 0 ? "Remove" : `Remove ${plural(removing, "agent")}`}
+      onClose={onClose}
+      onConfirm={async () => {
+        try {
+          await dispatch(removeEntry({ ...entry, keepChildren })).unwrap();
+        } catch (caught) {
+          throw asError(caught, "Couldn't remove the agent.");
+        }
+      }}
+      extra={
+        descendants.length === 0 ? undefined : (
+          <FormControlLabel
+            control={<Checkbox checked={keepChildren} onChange={(e) => setKeepChildren(e.target.checked)} />}
+            label="Keep the agents it started on this environment; they become top-level"
+          />
+        )
+      }
+    >
+      {descendants.length === 0 ? (
+        <p>{removeWarning(entry)}</p>
+      ) : (
+        <>
+          <p>Their agents are stopped and deleted, and their workspaces removed with anything not pushed:</p>
+          <ul className={styles.tree} aria-label="Removed with it">
+            <li>
+              <b>{entry.name}</b> <span className={styles.muted}>{describe(entry)}</span>
+            </li>
+            {descendants.map(({ entry: d, depth }) => (
+              <li key={d.key} style={{ paddingLeft: `${depth * TREE_INDENT_PX}px` }} className={keepChildren && !swept.has(d.key) ? styles.kept : undefined}>
+                <ArrowReturnIcon /> <b>{d.name}</b> <span className={styles.muted}>{describe(d)}</span>
               </li>
-              {descendants.map(({ entry: d, depth }) => (
-                <li key={d.key} style={{ paddingLeft: `${depth * 14}px` }} className={keepChildren && !swept.has(d.key) ? styles.kept : undefined}>
-                  ↳ <b>{d.name}</b> <span className={styles.muted}>{describe(d)}</span>
-                </li>
-              ))}
-            </ul>
-            <FormControlLabel
-              control={<Checkbox checked={keepChildren} onChange={(e) => setKeepChildren(e.target.checked)} />}
-              label="Keep the workspaces it started on this environment; they become top-level"
-            />
-            {otherEnvironments.length > 0 && (
-              <DialogContentText>
-                {`Workspaces on other environments (${otherEnvironments.join(", ")}) are removed by the controller about a minute after this one, once their environment is online, even if you keep the others.`}
-              </DialogContentText>
-            )}
-          </>
-        )}
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose}>Cancel</Button>
-        <Button
-          color="error"
-          variant="contained"
-          onClick={() => {
-            onClose();
-            void dispatch(removeEntry({ ...entry, keepChildren }));
-          }}
-        >
-          {descendants.length === 0 ? "Remove" : `Remove ${plural(removing, "workspace")}`}
-        </Button>
-      </DialogActions>
-    </Dialog>
+            ))}
+          </ul>
+          {otherEnvironments.length > 0 && (
+            <p>
+              {`Workspaces on other environments (${otherEnvironments.join(", ")}) are removed by the controller about a minute after this one, once their environment is online, even if you keep the others.`}
+            </p>
+          )}
+        </>
+      )}
+    </ConfirmDialog>
   );
 };

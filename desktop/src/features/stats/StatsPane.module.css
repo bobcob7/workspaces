@@ -1,127 +1,95 @@
 .root {
+  --stats-pad: var(--space-6);
   height: 100%;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: 20px 28px 32px;
+  padding: 0 var(--stats-pad) var(--space-8);
   box-sizing: border-box;
 }
 
-.header {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  margin-bottom: 16px;
-}
-
-.title {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 650;
-}
-
-.muted {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 12px;
+/* The header runs edge to edge like every other pane's, not as a bordered box inside the padding. */
+.root > header {
+  margin-inline: calc(var(--stats-pad) * -1);
+  margin-bottom: var(--space-4);
 }
 
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: 16px;
+  gap: var(--space-4);
 }
 
 .wide {
   grid-column: 1 / -1;
 }
 
-.card {
-  min-width: 0;
-  padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--panel);
-}
-
-.cardTitle {
-  margin: 0 0 12px;
-  font-size: 14px;
-  font-weight: 650;
-}
-
 .meter {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin-bottom: 12px;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
 }
 
 .meterHead {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
-  font-size: 13px;
-  font-weight: 600;
+  gap: var(--space-3);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
 }
 
 .meterHead .muted {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 400;
+  font-weight: var(--font-weight-regular);
 }
 
 .track {
-  height: 6px;
-  border-radius: 3px;
-  background: var(--border);
+  height: var(--space-1-5);
+  border-radius: var(--radius-xs);
+  background: var(--color-border);
   overflow: hidden;
 }
 
 .fill {
   height: 100%;
-  background: var(--accent);
+  background: var(--color-accent);
 }
 
 .path {
   margin: 0;
-  color: var(--text-muted);
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
 }
 
 .facts {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: 8px 16px;
+  gap: var(--space-2) var(--space-4);
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-size-md);
 }
 
 .facts dt {
-  color: var(--text-muted);
+  color: var(--color-text-muted);
 }
 
 .facts dd {
   margin: 0;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   text-align: right;
+}
+
+.skeleton {
+  margin: 0;
 }
 
 @media (max-width: 720px) {
   .root {
-    padding: 16px 14px 24px;
+    padding: var(--space-4) var(--space-3) var(--space-6);
   }
 
   .cards {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .card {
-    min-width: 0;
   }
 }

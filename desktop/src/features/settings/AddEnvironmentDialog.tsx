@@ -69,8 +69,9 @@ export const AddEnvironmentDialog = ({ rotate, onClose, client = backend }: AddE
       setBusy(false);
     }
   };
+  // Once the code is shown, only Done closes the dialog: Esc and a backdrop click would lose the code (A28).
   const close = (): void => {
-    if (!busy) {
+    if (!busy && code === null) {
       onClose();
     }
   };
@@ -89,7 +90,7 @@ export const AddEnvironmentDialog = ({ rotate, onClose, client = backend }: AddE
             label="Name"
             value={name}
             error={problem !== null || failure?.field != null}
-            helperText={problem ?? failure?.field ?? "The name the machine goes by: --env <name>"}
+            helperText={problem ?? failure?.field ?? "The name the machine goes by, for example laptop"}
             onChange={(e) => setName(e.target.value)}
           />
         ) : (

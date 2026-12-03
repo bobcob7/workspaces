@@ -1,3 +1,4 @@
+import { lastNotice } from "../ui/uiSlice";
 import { describe, expect, it } from "vitest";
 import type { TermSpec } from "../../api";
 import { fakeHost, testStore } from "../../test/fixtures";
@@ -113,7 +114,7 @@ describe("openTerminal", () => {
     terminals.open = async () => Promise.reject({ code: "claude_missing", message: "no claude" });
     const store = testStore({ terminals });
     await store.dispatch(openTerminal({ key: "attach:a", title: "a", spec: attach("a") }));
-    expect(store.getState().ui.notice?.message).toBe("no claude");
+    expect(lastNotice(store.getState())?.message).toBe("no claude");
   });
 });
 
@@ -153,11 +154,12 @@ describe("sendMessage", () => {
     expect(writes).toBe(1);
   });
 
-  it("shows a notice when the terminal can't be written", async () => {
+  it("rejects with the message when the terminal can't be written, and shows no notice", async () => {
     const terminals = fakeHost();
     terminals.send = async () => Promise.reject(new Error("The terminal isn't open"));
     const store = testStore({ terminals });
-    await store.dispatch(sendMessage({ key: "attach:a", text: "go on" }));
-    expect(store.getState().ui.notice?.message).toBe("The terminal isn't open");
+    const result = await store.dispatch(sendMessage({ key: "attach:a", text: "go on" }));
+    expect(sendMessage.rejected.match(result) && result.payload?.message).toBe("The terminal isn't open");
+    expect(lastNotice(store.getState())).toBeNull();
   });
 });

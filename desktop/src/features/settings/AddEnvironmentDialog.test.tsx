@@ -63,6 +63,7 @@ describe("AddEnvironmentDialog", () => {
     await addNamed("linux-server");
     await screen.findByText(code);
     await userEvent.click(screen.getByRole("button", { name: "Copy Then run the agent" }));
+    expect(screen.getByRole("button", { name: "Copy Then run the agent" })).toHaveTextContent("Copied");
     expect(copied).toBe("ws env agent run");
   });
 
@@ -127,6 +128,21 @@ describe("AddEnvironmentDialog", () => {
     await userEvent.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("ignores Escape and a backdrop click while the code is shown; only Done closes", async () => {
+    const onClose = vi.fn();
+    setup({}, onClose);
+    await addNamed("linux-server");
+    expect(await screen.findByText(code)).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    const backdrop = document.querySelector(".MuiBackdrop-root");
+    expect(backdrop).not.toBeNull();
+    await userEvent.click(backdrop as Element);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText(code)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("the code is not in the store", async () => {
