@@ -9,6 +9,9 @@ const noContext = () => ({ environment: undefined, now: 0, busy: false });
 
 const withPaths = () => treeEntries().map((e) => ({ ...e, path: `/w/${e.key}` }));
 
+const WARNING =
+  "Their agents are stopped and deleted, and their workspaces removed with anything not pushed: uncommitted changes, unpushed commits and stashes.";
+
 const planFor = (keys: readonly string[], entries = treeEntries()) => planBulk("remove", entries, keys, noContext);
 
 const renderDialog = (plan: ReturnType<typeof planFor>, entries = treeEntries(), onConfirm = vi.fn(), onClose = vi.fn()) => {
@@ -56,6 +59,28 @@ describe("BulkRemoveDialog", () => {
     ]);
   });
 
+  it("indents each child by its depth under its parent", () => {
+    renderDialog(planFor(["orch"]));
+    const list = screen.getByRole("list", { name: "Removed" });
+    const row = (name: string) => within(list).getByText(name).closest("li");
+    expect(row("t1-impl")).toHaveStyle({ paddingLeft: "calc(var(--space-4) * 1)" });
+    expect(row("t1-review")).toHaveStyle({ paddingLeft: "calc(var(--space-4) * 2)" });
+  });
+
+  it("describes a review as keeping its findings", () => {
+    const review = entry({
+      key: "rv",
+      workspaceId: "rv",
+      name: "reviewer",
+      status: "done",
+      review: { repo: "github.com/o/r", ref: "abc", requester: "root", profiles: [], pr: null },
+    });
+    const entries = [...treeEntries(), review];
+    renderDialog(planFor(["rv"], entries), entries);
+    const list = screen.getByRole("list", { name: "Removed" });
+    expect(within(list).getByRole("listitem")).toHaveTextContent(/reviewer review · its findings are kept$/);
+  });
+
   it("a covered child appears once, under its parent", () => {
     renderDialog(planFor(["orch", "t1r"]));
     const list = screen.getByRole("list", { name: "Removed" });
@@ -66,7 +91,7 @@ describe("BulkRemoveDialog", () => {
   it("says it can't be undone and lists the deleted paths in a closed disclosure", async () => {
     const user = userEvent.setup();
     renderDialog(planFor(["orch"], withPaths()), withPaths());
-    expect(screen.getByText("This can't be undone.")).toBeInTheDocument();
+    expect(screen.getByText("This can't be undone.").closest("p")).toHaveTextContent(`${WARNING} This can't be undone.`);
     const toggle = screen.getByRole("button", { name: /Workspaces deleted/ });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("list", { name: "Workspaces deleted" })).not.toBeInTheDocument();
@@ -102,6 +127,30 @@ describe("BulkRemoveDialog", () => {
 
     renderDialog(planFor(["solo"]));
     expect(screen.queryByText(/Sessions outside a workspace are deleted/)).not.toBeInTheDocument();
+  });
+
+  it("shows the sessions sentence when a bare session is started by a removed agent", () => {
+    const bareKid = entry({ key: "bare-kid", workspaceId: null, sessionId: "s-2", name: "bare-kid", parentId: "orch", status: "stopped" });
+    const entries = [...treeEntries(), bareKid];
+    renderDialog(planFor(["orch"], entries), entries);
+    expect(screen.getByText(/Sessions outside a workspace are deleted/)).toBeInTheDocument();
+  });
+
+  it("lists a remote workspace path with its environment", async () => {
+    const user = userEvent.setup();
+    const remoteKid = entry({
+      key: "kid-box",
+      workspaceId: "kid-box",
+      parentId: null,
+      environment: "box",
+      scopeParent: { environment: "local", workspaceId: "solo" },
+      name: "remote-kid",
+      path: "/r/kid",
+    });
+    const entries = [...treeEntries(), remoteKid];
+    renderDialog(planFor(["solo"], entries), entries);
+    await user.click(screen.getByRole("button", { name: /Workspaces deleted/ }));
+    expect(screen.getByRole("list", { name: "Workspaces deleted" })).toHaveTextContent("box: /r/kid");
   });
 
   it("names the other environments when a child runs elsewhere", () => {
