@@ -96,7 +96,11 @@ describe("BulkRemoveDialog", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("list", { name: "Workspaces deleted" })).not.toBeInTheDocument();
     await user.click(toggle);
+    const paths = within(screen.getByRole("list", { name: "Workspaces deleted" })).getAllByRole("listitem");
+    expect(paths.length).toBeGreaterThan(0);
     expect(screen.getByRole("list", { name: "Workspaces deleted" })).toHaveTextContent("/w/orch");
+    // The disclosure count is the number of paths it lists.
+    expect(toggle).toHaveTextContent(new RegExp(`Workspaces deleted\\s*${paths.length}$`));
   });
 
   it("lists skipped agents with their reasons", () => {
@@ -170,6 +174,11 @@ describe("BulkRemoveDialog", () => {
         "Workspaces on other environments (box) are removed by the controller about a minute after their parent, once their environment is online.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("does not name other environments when every child runs with its parent", () => {
+    renderDialog(planFor(["orch"]));
+    expect(screen.queryByText(/Workspaces on other environments/)).not.toBeInTheDocument();
   });
 });
 
