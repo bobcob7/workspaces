@@ -153,5 +153,6 @@ describe("plural", () => {
   it("plural: 1 agent, 2 agents", () => {
     expect(plural(1, "agent")).toBe("1 agent");
     expect(plural(2, "agent")).toBe("2 agents");
+    expect(plural(0, "agent")).toBe("0 agents");
   });
 });

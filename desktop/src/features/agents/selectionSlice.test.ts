@@ -60,6 +60,13 @@ describe("selection slice", () => {
   it("pruning with nothing to drop returns the same state object", () => {
     const state: SelectionState = { active: true, keys: ["a", "b"], anchor: "b" };
     expect(reduce(state, selectionPruned(["a", "b", "z"]))).toBe(state);
+    const noAnchor: SelectionState = { active: true, keys: ["a"], anchor: null };
+    expect(reduce(noAnchor, selectionPruned(["a"]))).toBe(noAnchor);
+  });
+
+  it("pruning clears an anchor that is off screen even when every key stays", () => {
+    const state = reduce({ active: true, keys: ["a"], anchor: "b" }, selectionPruned(["a"]));
+    expect(state).toEqual({ active: true, keys: ["a"], anchor: null });
   });
 
   it("a refresh drops keys no longer listed", () => {
