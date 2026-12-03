@@ -7,6 +7,7 @@ import { asError } from "../../errors";
 import { repoLabel } from "../../format";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { removeEntry } from "./agentsSlice";
+import { plural } from "./selection";
 import { descendantsOf, statusLabels, sweptWithRemoval } from "./status";
 import styles from "./RemoveDialog.module.css";
 
@@ -17,8 +18,6 @@ const removeWarning = (entry: Entry): string =>
 
 // Indent per tree level. No spacing token is 14px, so the step is named here rather than written inline.
 const TREE_INDENT_PX = 14;
-
-const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 const describe = (entry: Entry): string => {
   const repos = entry.repos.map((r) => repoLabel(r.id, r.ref)).join(", ");

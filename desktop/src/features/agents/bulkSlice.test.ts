@@ -3,7 +3,6 @@ import type { Entry, Listing } from "../../api";
 import { entry, fakeApi, fakeHost, remoteEnvironment, testStore, treeEntries } from "../../test/fixtures";
 import { sectionChosen, selected } from "../ui/uiSlice";
 import {
-  eligibilityContext,
   eligibilityContextFor,
   removeConfirmOpened,
   runBulk,
@@ -12,8 +11,14 @@ import {
   type BulkRun,
 } from "./bulkSlice";
 import { selectionStarted } from "./selectionSlice";
-import { planBulk } from "./selection";
+import { eligibilityContext, planBulk, type BulkPlan } from "./selection";
+import { runBounded, summarize } from "./bulk";
 import type { RootState } from "../../store";
+
+vi.mock("./bulk", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./bulk")>();
+  return { ...actual, runBounded: vi.fn(actual.runBounded), summarize: vi.fn(actual.summarize) };
+});
 
 /** A promise a test settles by hand. */
 const deferred = (): { promise: Promise<void>; resolve: () => void; reject: (reason: unknown) => void } => {
@@ -506,5 +511,73 @@ describe("bulk slice", () => {
     expect(store.getState().bulk.confirmKeys).toEqual(["a", "b"]);
     store.dispatch({ type: "bulk/removeConfirmClosed" });
     expect(store.getState().bulk.confirmKeys).toBeNull();
+  });
+});
+
+describe("bulk slice: internal errors, ids and plans built by hand", () => {
+  it("a throwing summary still finishes the run, so the next run is accepted", async () => {
+    const entries = [stopped("a"), stopped("b")];
+    const resumeAgent = vi.fn(async (workspaceId: string) => ({ id: workspaceId, restored: true, state: "stopped" }));
+    const store = testStore({ api: fakeApi({ resumeAgent, listEntries: vi.fn(async () => listingOf(entries)) }) });
+    vi.mocked(summarize).mockImplementationOnce(() => {
+      throw new Error("boom");
+    });
+
+    await store.dispatch(runBulk({ plan: planResume(store, entries, ["a"]) }));
+
+    expect(store.getState().bulk.run?.finished).toBe(true);
+    expect(lastToast(store)).toMatchObject({ severity: "error" });
+    expect(lastToast(store)?.message).toContain("Internal error: boom");
+    await store.dispatch(runBulk({ plan: planResume(store, entries, ["b"]) }));
+    expect(resumeAgent).toHaveBeenCalledTimes(2);
+  });
+
+  it("an error escaping the runner fails the items still queued or running", async () => {
+    const entries = [stopped("a"), stopped("b")];
+    const store = testStore({ api: fakeApi({ listEntries: vi.fn(async () => listingOf(entries)) }) });
+    vi.mocked(runBounded).mockImplementationOnce(async (_tasks, options) => {
+      options.onStart?.("a");
+      throw new Error("boom");
+    });
+
+    await store.dispatch(runBulk({ plan: planResume(store, entries, ["a", "b"]) }));
+
+    const run = store.getState().bulk.run;
+    expect(run?.finished).toBe(true);
+    expect(run?.items.map((item) => [item.key, item.status, item.error?.message])).toEqual([
+      ["a", "failed", "Internal error: boom"],
+      ["b", "failed", "Internal error: boom"],
+    ]);
+    expect(lastToast(store)).toMatchObject({ severity: "error" });
+    expect(lastToast(store)?.message).toContain("Internal error");
+    expect(store.getState().selection.keys).toEqual(["a", "b"]);
+  });
+
+  it("run ids come from the store: each store starts at bulk-1", async () => {
+    const entries = [stopped("a")];
+    const api = (): ReturnType<typeof fakeApi> => fakeApi({ listEntries: vi.fn(async () => listingOf(entries)) });
+    const first = testStore({ api: api() });
+    const second = testStore({ api: api() });
+
+    await first.dispatch(runBulk({ plan: planResume(first, entries, ["a"]) }));
+    await first.dispatch(runBulk({ plan: planResume(first, entries, ["a"]) }));
+    await second.dispatch(runBulk({ plan: planResume(second, entries, ["a"]) }));
+
+    expect(first.getState().bulk.run?.id).toBe("bulk-2");
+    expect(second.getState().bulk.run?.id).toBe("bulk-1");
+  });
+
+  it("a hand-built resume plan with no workspace id fails that item without calling the backend", async () => {
+    const orphan = entry({ key: "x", workspaceId: null, name: "x", sessionId: "s-x", status: "stopped" });
+    const plan: BulkPlan = { action: "resume", items: [{ entry: orphan, included: [] }], skipped: [], covered: [], total: 1 };
+    const resumeAgent = vi.fn(async (workspaceId: string) => ({ id: workspaceId, restored: true, state: "stopped" }));
+    const store = testStore({ api: fakeApi({ resumeAgent, listEntries: vi.fn(async () => listingOf([orphan])) }) });
+
+    await store.dispatch(runBulk({ plan }));
+
+    expect(resumeAgent).not.toHaveBeenCalled();
+    const item = store.getState().bulk.run?.items[0];
+    expect(item?.status).toBe("failed");
+    expect(item?.error?.message).toContain("no workspace");
   });
 });

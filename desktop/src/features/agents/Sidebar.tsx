@@ -22,14 +22,13 @@ import { FilterBar } from "./FilterBar";
 import { hasOpenOverlay } from "./openOverlay";
 import { SelectionHeader } from "./SelectionHeader";
 import {
-  eligibilityContext,
   removeConfirmClosed,
   removeConfirmOpened,
   runBulk,
   stopRequested,
   type BulkItemStatus,
 } from "./bulkSlice";
-import { planBulk } from "./selection";
+import { eligibilityContext, planBulk } from "./selection";
 import {
   allSelected as selectAllKeys,
   keyToggled,

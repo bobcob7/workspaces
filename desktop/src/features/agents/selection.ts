@@ -18,7 +18,7 @@ const enabled: ActionState = { enabled: true, reason: "" };
 
 const disabled = (reason: string): ActionState => ({ enabled: false, reason });
 
-/** Resume rows of design.md §2, first match wins. */
+/** Why a resume is refused, checked in order: shell, pending, not an agent, ws runner, no workspace, no session, remote, running, session gone, busy. */
 export const resumeEligibility = (entry: Entry, ctx: EligibilityContext): ActionState => {
   if (entry.kind === "shell") {
     return disabled("A shell can't be resumed");
@@ -53,7 +53,7 @@ export const resumeEligibility = (entry: Entry, ctx: EligibilityContext): Action
   return enabled;
 };
 
-/** Remove rows of design.md §2, first match wins. */
+/** Why a remove is refused, checked in order: shell, unknown, the entry's own remove rule, bare remote session, nothing to remove, busy. */
 export const removeEligibility = (entry: Entry, ctx: EligibilityContext): ActionState => {
   if (entry.kind === "shell") {
     return disabled("A shell is closed from its pane, not removed");
@@ -75,6 +75,34 @@ export const removeEligibility = (entry: Entry, ctx: EligibilityContext): Action
     return disabled("Working…");
   }
   return enabled;
+};
+
+/** The pieces eligibility needs, selected separately so components can memoise them. */
+export interface EligibilityInputs {
+  readonly busy: readonly string[]; // state.agents.busy
+  readonly environments: readonly RemoteEnvironment[]; // state.environments.items
+  /** state.bulk.run: only its finished flag and item statuses are read. */
+  readonly run: {
+    readonly finished: boolean;
+    readonly items: readonly { readonly key: string; readonly status: string }[];
+  } | null;
+  readonly now: number; // Date.now()
+}
+
+/** environment = environments.find((e) => e.name === entry.environment) for a remote entry, undefined for local;
+ *  busy = key in inputs.busy, or a queued/running item of an unfinished run. */
+export const eligibilityContext = (inputs: EligibilityInputs): ((entry: Entry) => EligibilityContext) => {
+  const unsettled = new Set(
+    inputs.run !== null && !inputs.run.finished
+      ? inputs.run.items.filter((item) => item.status === "queued" || item.status === "running").map((item) => item.key)
+      : [],
+  );
+  return (entry: Entry): EligibilityContext => ({
+    environment:
+      entry.environment === "local" ? undefined : inputs.environments.find((e) => e.name === entry.environment),
+    now: inputs.now,
+    busy: inputs.busy.includes(entry.key) || unsettled.has(entry.key),
+  });
 };
 
 export const eligibility = (action: BulkAction, entry: Entry, ctx: EligibilityContext): ActionState =>
@@ -169,5 +197,5 @@ export const planBulk = (
   return { action, items, skipped, covered, total };
 };
 
-/** "1 agent", "2 agents"; used by T5, T6 and T8. */
+/** "1 agent", "2 agents". */
 export const plural = (n: number, word: string): string => `${n} ${n === 1 ? word : `${word}s`}`;

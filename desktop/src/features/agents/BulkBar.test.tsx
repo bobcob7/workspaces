@@ -7,8 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { entry } from "../../test/fixtures";
 import type { BulkRun } from "./bulkSlice";
 import { BulkBar, type BulkBarProps } from "./BulkBar";
-import { eligibilityContext } from "./bulkSlice";
-import { planBulk, type BulkPlan } from "./selection";
+import { eligibilityContext, planBulk, type BulkPlan } from "./selection";
 
 const contextFor = eligibilityContext({ busy: [], environments: [], run: null, now: 0 });
 

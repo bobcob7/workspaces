@@ -103,7 +103,7 @@ const listNames = (prefix: string, names: readonly string[]): string => {
   return remaining > 0 ? `${text} and ${remaining} more` : text;
 };
 
-/** The result toast, exactly as design.md §4. names maps key → display name. */
+/** The result toast: an error naming the failures, a warning when stopped, else "Resumed N agents; skipped S". names maps key → display name. */
 export const summarize = (
   action: BulkAction,
   outcomes: readonly BulkOutcome[],

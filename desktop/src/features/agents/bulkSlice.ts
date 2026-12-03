@@ -1,5 +1,5 @@
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
-import type { AppError, Entry, RemoteEnvironment } from "../../api";
+import type { AppError, Entry } from "../../api";
 import type { RootState } from "../../store";
 import { createAppThunk } from "../../thunk";
 import type { UndoHandler } from "../../undo";
@@ -8,7 +8,7 @@ import { noticeShown, selected, sectionChosen } from "../ui/uiSlice";
 import { fetchEntries } from "./agentsSlice";
 import { BULK_CONCURRENCY, runBounded, summarize, type BulkOutcome, type BulkTask } from "./bulk";
 import { allSelected, selectionEnded, selectionStarted } from "./selectionSlice";
-import { planBulk, type BulkAction, type BulkPlan, type EligibilityContext } from "./selection";
+import { eligibilityContext, planBulk, type BulkAction, type BulkPlan, type EligibilityContext } from "./selection";
 
 export type BulkItemStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
@@ -22,7 +22,7 @@ export interface BulkItem {
 }
 
 export interface BulkRun {
-  readonly id: string; // "bulk-1", "bulk-2", … from a module counter
+  readonly id: string; // "bulk-1", "bulk-2", … from BulkState.nextRunId
   readonly action: BulkAction;
   readonly items: readonly BulkItem[];
   readonly skipped: number;
@@ -34,9 +34,11 @@ export interface BulkState {
   readonly run: BulkRun | null;
   /** The remove confirmation is open for these keys (screen order). */
   readonly confirmKeys: readonly string[] | null;
+  /** The number the next run's id ends with; per store, so ids are deterministic. */
+  readonly nextRunId: number;
 }
 
-const initialState: BulkState = { run: null, confirmKeys: null };
+const initialState: BulkState = { run: null, confirmKeys: null, nextRunId: 1 };
 
 const isUnsettled = (item: BulkItem): boolean => item.status === "queued" || item.status === "running";
 
@@ -45,8 +47,6 @@ const withItem = (run: BulkRun, key: string, change: (item: BulkItem) => BulkIte
   items: run.items.map((item) => (item.key === key ? change(item) : item)),
 });
 
-let runCounter = 0;
-
 const bulkSlice = createSlice({
   name: "bulk",
   initialState,
@@ -54,7 +54,6 @@ const bulkSlice = createSlice({
     runStarted: (
       state,
       action: PayloadAction<{
-        readonly id: string;
         readonly action: BulkAction;
         readonly items: readonly BulkItem[];
         readonly skipped: number;
@@ -62,7 +61,7 @@ const bulkSlice = createSlice({
     ): BulkState => ({
       ...state,
       run: {
-        id: action.payload.id,
+        id: `bulk-${state.nextRunId}`,
         action: action.payload.action,
         items: action.payload.items,
         skipped: action.payload.skipped,
@@ -70,6 +69,7 @@ const bulkSlice = createSlice({
         finished: false,
       },
       confirmKeys: null,
+      nextRunId: state.nextRunId + 1,
     }),
     itemStarted: (state, action: PayloadAction<string>): BulkState =>
       state.run === null ? state : { ...state, run: withItem(state.run, action.payload, (item) => ({ ...item, status: "running" })) },
@@ -116,28 +116,6 @@ export const bulkReducer = bulkSlice.reducer;
 export const { runStarted, itemStarted, itemSettled, runFinished, stopRequested, removeConfirmOpened, removeConfirmClosed } =
   bulkSlice.actions;
 
-/** The pieces eligibility needs, selected separately so components can memoise them. */
-export interface EligibilityInputs {
-  readonly busy: readonly string[]; // state.agents.busy
-  readonly environments: readonly RemoteEnvironment[]; // state.environments.items
-  readonly run: BulkRun | null; // state.bulk.run
-  readonly now: number; // Date.now()
-}
-
-/** environment = environments.find((e) => e.name === entry.environment) for a remote entry, undefined for local;
- *  busy = key in inputs.busy, or a queued/running item of an unfinished run. */
-export const eligibilityContext = (inputs: EligibilityInputs): ((entry: Entry) => EligibilityContext) => {
-  const unsettled = new Set(
-    inputs.run !== null && !inputs.run.finished ? inputs.run.items.filter(isUnsettled).map((item) => item.key) : [],
-  );
-  return (entry: Entry): EligibilityContext => ({
-    environment:
-      entry.environment === "local" ? undefined : inputs.environments.find((e) => e.name === entry.environment),
-    now: inputs.now,
-    busy: inputs.busy.includes(entry.key) || unsettled.has(entry.key),
-  });
-};
-
 /** eligibilityContext over the store's state; for thunks only (components use eligibilityContext + useMemo). */
 export const eligibilityContextFor = (state: RootState): ((entry: Entry) => EligibilityContext) =>
   eligibilityContext({
@@ -151,8 +129,7 @@ export const eligibilityContextFor = (state: RootState): ((entry: Entry) => Elig
 export const runBulk = createAppThunk<void, { readonly plan: BulkPlan }>(
   "bulk/run",
   async ({ plan }, { extra, dispatch, getState }) => {
-    runCounter += 1;
-    const id = `bulk-${runCounter}`;
+    const id = `bulk-${getState().bulk.nextRunId}`;
     const names = Object.fromEntries(plan.items.map((item) => [item.entry.key, item.entry.name]));
     const items: BulkItem[] = plan.items.map((item) => ({
       key: item.entry.key,
@@ -162,65 +139,87 @@ export const runBulk = createAppThunk<void, { readonly plan: BulkPlan }>(
       included: item.included.map((child) => child.key),
     }));
     const included = plan.items.reduce((count, item) => count + item.included.length, 0);
-    dispatch(runStarted({ id, action: plan.action, items, skipped: plan.skipped.length }));
+    dispatch(runStarted({ action: plan.action, items, skipped: plan.skipped.length }));
 
-    const tasks: BulkTask[] = plan.items.map(({ entry }) => ({
-      key: entry.key,
-      run:
-        plan.action === "resume"
-          ? () => extra.api.resumeAgent(entry.workspaceId as string, entry.environment)
-          : async () => {
-              if (entry.sessionId !== null) {
-                await dispatch(closeTerminal(`attach:${entry.sessionId}`));
+    try {
+      const tasks: BulkTask[] = plan.items.map(({ entry }) => ({
+        key: entry.key,
+        run:
+          plan.action === "resume"
+            ? async () => {
+                if (entry.workspaceId === null) {
+                  throw new Error(`${entry.name} has no workspace to resume`);
+                }
+                await extra.api.resumeAgent(entry.workspaceId, entry.environment);
               }
-              await extra.api.removeEntry(entry.workspaceId, entry.sessionId, false, entry.environment);
-            },
-    }));
+            : async () => {
+                if (entry.sessionId !== null) {
+                  await dispatch(closeTerminal(`attach:${entry.sessionId}`));
+                }
+                await extra.api.removeEntry(entry.workspaceId, entry.sessionId, false, entry.environment);
+              },
+      }));
 
-    const outcomes = await runBounded(tasks, {
-      concurrency: BULK_CONCURRENCY[plan.action],
-      shouldStop: () => getState().bulk.run?.stopping === true,
-      onStart: (key) => dispatch(itemStarted(key)),
-      onSettle: (outcome) => dispatch(itemSettled(outcome)),
-    });
+      const outcomes = await runBounded(tasks, {
+        concurrency: BULK_CONCURRENCY[plan.action],
+        shouldStop: () => getState().bulk.run?.stopping === true,
+        onStart: (key) => dispatch(itemStarted(key)),
+        onSettle: (outcome) => dispatch(itemSettled(outcome)),
+      });
 
-    if (plan.action === "remove") {
-      const removed = new Set<string>();
-      for (const outcome of outcomes) {
-        if (outcome.status === "done") {
-          removed.add(outcome.key);
-          for (const item of plan.items) {
-            if (item.entry.key === outcome.key) {
-              for (const child of item.included) {
-                removed.add(child.key);
+      if (plan.action === "remove") {
+        const removed = new Set<string>();
+        for (const outcome of outcomes) {
+          if (outcome.status === "done") {
+            removed.add(outcome.key);
+            for (const item of plan.items) {
+              if (item.entry.key === outcome.key) {
+                for (const child of item.included) {
+                  removed.add(child.key);
+                }
               }
             }
           }
         }
+        const open = getState().ui.selectedKey;
+        if (open !== null && removed.has(open)) {
+          dispatch(selected(null));
+        }
       }
-      const open = getState().ui.selectedKey;
-      if (open !== null && removed.has(open)) {
-        dispatch(selected(null));
+
+      dispatch(runFinished());
+      const summary = summarize(plan.action, outcomes, names, { included, skipped: plan.skipped.length });
+      dispatch(
+        noticeShown({
+          severity: summary.severity,
+          message: summary.message,
+          ...(summary.detail === undefined ? {} : { detail: summary.detail }),
+          ...(summary.retry ? { action: { label: "Retry", command: { kind: "retryBulk" as const, target: id } } } : {}),
+        }),
+      );
+      void dispatch(fetchEntries());
+
+      const keep = outcomes.filter((o) => o.status === "failed" || o.status === "cancelled").map((o) => o.key);
+      if (keep.length > 0) {
+        dispatch(allSelected(keep));
+      } else {
+        dispatch(selectionEnded());
       }
-    }
-
-    dispatch(runFinished());
-    const summary = summarize(plan.action, outcomes, names, { included, skipped: plan.skipped.length });
-    dispatch(
-      noticeShown({
-        severity: summary.severity,
-        message: summary.message,
-        ...(summary.detail === undefined ? {} : { detail: summary.detail }),
-        ...(summary.retry ? { action: { label: "Retry", command: { kind: "retryBulk" as const, target: id } } } : {}),
-      }),
-    );
-    void dispatch(fetchEntries());
-
-    const keep = outcomes.filter((o) => o.status === "failed" || o.status === "cancelled").map((o) => o.key);
-    if (keep.length > 0) {
-      dispatch(allSelected(keep));
-    } else {
-      dispatch(selectionEnded());
+    } catch (err: unknown) {
+      // Something outside the tasks threw (a reducer, a listener, the summary). Don't leave the run unfinished.
+      const message = `Internal error: ${err instanceof Error ? err.message : String(err)}`;
+      const unsettled = (getState().bulk.run?.items ?? []).filter(isUnsettled);
+      for (const item of unsettled) {
+        dispatch(itemSettled({ key: item.key, status: "failed", error: { code: "internal", message } }));
+      }
+      dispatch(noticeShown({ severity: "error", message: `${message}. Some agents may not have been ${plan.action === "resume" ? "resumed" : "removed"}.` }));
+      void dispatch(fetchEntries());
+      const keep = (getState().bulk.run?.items ?? []).filter((item) => item.status === "failed" || item.status === "cancelled");
+      dispatch(allSelected(keep.map((item) => item.key)));
+    } finally {
+      if (getState().bulk.run?.finished !== true) {
+        dispatch(runFinished());
+      }
     }
   },
   {
