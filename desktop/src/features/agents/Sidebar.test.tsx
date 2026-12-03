@@ -519,6 +519,46 @@ describe("bulk actions", () => {
     expect(vi.mocked(api.removeEntry).mock.calls.map((call) => call[0])).toEqual(["orch"]);
   });
 
+  it("a filter that hides a selected root's child on another environment still counts and removes that child", async () => {
+    const api = fakeApi();
+    const entries = [
+      stopped("plan-scope", "plan-scope"),
+      entry({
+        key: "win-rig:ip-win",
+        workspaceId: "ip-win",
+        name: "ip-win",
+        environment: "win-rig",
+        status: "stopped",
+        scopeParent: { environment: "local", workspaceId: "plan-scope" },
+      }),
+    ];
+    const store = testStore({
+      api,
+      state: {
+        environments: {
+          items: [remoteEnvironment({ id: "win-rig", name: "win-rig" })],
+          loadedAt: Date.now(),
+          error: null,
+          latestRequestId: null,
+          warnings: [],
+          lastChoice: "local",
+        },
+      },
+    });
+    vi.mocked(api.listEntries).mockImplementation(async () => ({ entries, warnings: [] }));
+    store.dispatch(fetchEntries.fulfilled({ entries, warnings: [] }, "req"));
+    store.dispatch(environmentFilterChanged("local"));
+    renderWithStore(<Sidebar />, store);
+    expect(within(tree()).queryByText("ip-win")).not.toBeInTheDocument();
+    await select("plan-scope");
+    await userEvent.click(screen.getByRole("button", { name: "Remove 2…" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("list", { name: "Removed" })).toHaveTextContent("ip-win");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove 2 agents" }));
+    await waitFor(() => expect(store.getState().bulk.run?.finished).toBe(true));
+    expect(vi.mocked(api.removeEntry).mock.calls.map((call) => call[0])).toEqual(["plan-scope"]);
+  });
+
   it("a remove in progress names the agent on its row and counts it in the bar", async () => {
     const api = fakeApi({ removeEntry: vi.fn(() => new Promise<never>(() => undefined)) });
     const store = bulkStore([stopped("alpha", "alpha")], api);
