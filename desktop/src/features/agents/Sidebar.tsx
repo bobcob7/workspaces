@@ -189,13 +189,13 @@ export const Sidebar = (): JSX.Element => {
     [bulkRun],
   );
   const bulkActionOf = bulkRun?.action;
-  const visibleKeysJoined = visibleRows.map((row) => row.key).join("\n");
+  const visibleKeys = useMemo(() => visibleRows.map((row) => row.key), [visibleRows]);
   // A filter, a collapse or a refresh can take a selected row off screen: drop it, so nothing unseen is acted on.
   useEffect(() => {
     if (selectionActive) {
-      dispatch(selectionPruned(visibleKeysJoined.split("\n")));
+      dispatch(selectionPruned(visibleKeys));
     }
-  }, [dispatch, selectionActive, visibleKeysJoined]);
+  }, [dispatch, selectionActive, visibleKeys]);
   useShortcut(
     "Escape",
     () => {
@@ -291,6 +291,7 @@ export const Sidebar = (): JSX.Element => {
                   selectionActive
                     ? {
                         checkedKeys,
+                        anchorKey: selection.anchor,
                         onToggle: (key) => dispatch(keyToggled(key)),
                         onRange: (keys) => dispatch(rangeSelected(keys)),
                       }

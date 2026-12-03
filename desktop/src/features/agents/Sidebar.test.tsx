@@ -6,6 +6,7 @@ import { renderWithStore } from "../../test/render";
 import { selected } from "../ui/uiSlice";
 import { environmentFilterChanged, fetchEntries, nodeToggled } from "./agentsSlice";
 import { Sidebar } from "./Sidebar";
+import { selectionPruned } from "./selectionSlice";
 
 const loadedStore = (entries: Parameters<typeof entry>[0][]): ReturnType<typeof testStore> => {
   const store = testStore();
@@ -361,6 +362,45 @@ describe("selection mode", () => {
     await userEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(store.getState().selection.keys).toEqual([]);
     expect(store.getState().selection.active).toBe(true);
+  });
+
+  it("Shift-click after Clear ranges from nothing, not from the row toggled before", async () => {
+    const store = loadedTree();
+    renderWithStore(<Sidebar />, store);
+    await enterSelection();
+    await userEvent.click(row("orchestrate"));
+    await userEvent.click(row("solo"));
+    await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(store.getState().selection.anchor).toBeNull();
+    await userEvent.keyboard("{Shift>}");
+    await userEvent.click(row("scratch"));
+    await userEvent.keyboard("{/Shift}");
+    expect(store.getState().selection.keys).toEqual(["shell"]);
+  });
+
+  it("two Shift-clicks in a row both range from the toggled row", async () => {
+    const store = loadedTree();
+    renderWithStore(<Sidebar />, store);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Select agents" }));
+    await user.click(row("orchestrate"));
+    await user.keyboard("{Shift>}");
+    await user.click(row("solo"));
+    await user.click(row("scratch"));
+    await user.keyboard("{/Shift}");
+    expect(store.getState().selection.anchor).toBe("orch");
+    expect(new Set(store.getState().selection.keys)).toEqual(new Set(["orch", "solo", "hid", "shell"]));
+  });
+
+  it("an empty list prunes the selection with an empty key list", async () => {
+    const store = loadedTree();
+    const dispatch = vi.spyOn(store, "dispatch");
+    renderWithStore(<Sidebar />, store);
+    await enterSelection();
+    await userEvent.click(row("orchestrate"));
+    await userEvent.type(screen.getByLabelText("Search agents"), "zzzz-no-such-agent");
+    await waitFor(() => expect(store.getState().selection.keys).toEqual([]));
+    expect(dispatch).toHaveBeenLastCalledWith(selectionPruned([]));
   });
 
   it("Done leaves the mode, shows Needs input again and makes the tree single-select", async () => {
