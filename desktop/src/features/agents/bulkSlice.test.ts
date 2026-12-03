@@ -178,6 +178,7 @@ describe("bulk slice", () => {
     const running = store.dispatch(runBulk({ plan: planResume(store, entries, ["a", "b", "c"]) }));
     await settle();
     store.dispatch(stopRequested());
+    expect(store.getState().bulk.run?.items.map((item) => item.status)).toEqual(["running", "cancelled", "cancelled"]);
     gate.resolve();
     await running;
     await settle();
