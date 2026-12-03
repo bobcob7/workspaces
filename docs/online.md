@@ -24,6 +24,8 @@ Terminal: Copy, Paste and Select text work in the browser and on a phone, and Se
 Notifications for this browser are under Settings › Notifications:
 ![This browser row](../desktop/docs/online-settings-push.png)
 
+The Agents list's Select mode resumes or removes several agents at once, on a phone too ([ADR 0090](adrs/0090-bulk-agent-actions.md)).
+
 ## Quick start
 
 ```console

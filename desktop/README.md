@@ -30,7 +30,7 @@ A window onto your `ws` workspaces and their Claude Code agents, like
   workspace's directory), Stop (`claude stop`), Remove (`ws rm`, after
   confirming), and Restore stopped (`ws restore`). A workspace's name is
   the one it was created with until renamed; its id, and directory, end
-  with a random suffix ([ADR 0036](../docs/adrs/0036-workspace-id-suffix-and-rename.md)).
+  with a random suffix ([ADR 0036](../docs/adrs/0036-workspace-id-suffix-and-rename.md)). Select in the All agents heading picks several agents (Ctrl/⌘- or Shift-click also work) to resume or remove at once; remove asks once and lists everything it deletes ([ADR 0090](../docs/adrs/0090-bulk-agent-actions.md)).
 - **Environments**: Settings › Environments enrolls other machines (a Linux
   server, say) that run `ws env agent run`; New agent and New shell have an
   Environment picker, and the Agents list shows each remote workspace with

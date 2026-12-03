@@ -37,6 +37,18 @@ Rules:
 6. Disabled actions stay in place with a visible reason ([feedback](feedback.md#disabled-states)). Actions that can never apply here (desktop-only on web) are not rendered.
 7. A label that opens a dialog, menu or another view ends with `…` ("Rename…", "Review with options…", "Watched repos…")[^apple-ellipsis]. `▾` icons mark menu buttons instead of `…`.
 
+### Selection mode
+
+The Agents list can select several agents to resume or remove them at once (ADR 0090, design.md §3).
+
+- **Entry points:** the `Select` text button in the All agents heading (desktop and phone); Ctrl/⌘-click a row (starts the selection with that row); Shift-click a row (starts it with the rows from the open row to the clicked one).
+- **In the mode:** a click, tap, Space or Enter on a row toggles it and does not open the agent. Ctrl/⌘-click toggles; Shift-click selects every row on screen between the last toggled row (or the open row) and the clicked one. ↑ ↓ Home End ← → move focus and expand or collapse as they do today, without changing the selection.
+- **Select all** selects every matching row on screen; dimmed context rows are left out but can be toggled one by one. **Clear** empties the selection and stays in the mode. **Done** or **Esc** leaves the mode and clears it. Esc does nothing while a dialog or menu is open, or in a text field.
+- **Only rows on screen can be selected.** When the rows on screen change (search, filters, Show hidden, collapsing a parent, a refresh), selected rows that are no longer shown are dropped.
+- **Needs input** is hidden while selecting, so each agent is one row.
+- **Phone:** the same controls; the whole row is the tap target, and the bar sits above the bottom navigation.
+- No shortcut row is added: the Esc row in the table above already covers leaving the mode.
+
 ### Action priority per pane
 
 Listed highest first. The first is the primary; the next ones stay visible
