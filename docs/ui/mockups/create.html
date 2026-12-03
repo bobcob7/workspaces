@@ -1,0 +1,768 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mockups · New agent and new shell</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="kit.css">
+  <script src="kit.js"></script>
+  <style>
+    /* create.html only: the Environment choices sit in the field, not in a floating menu (Kit gaps). */
+    .create-env-list { position: static; width: 100%; min-width: 0; box-shadow: none; }
+  </style>
+</head>
+<body>
+<!--
+  New agent and new shell: the create drawers (components.md › Drawer) and their
+  states. Same frame and overlay rules as shell.html: the drawer is an <aside>
+  placed inside .frame after .app. On phone the drawer is full screen: Close is
+  left in the header, the primary action is right (.drawer__primary). Desktop
+  shows the footer (.drawer__footer) instead.
+-->
+<main class="kit-screens">
+
+  <div class="kit-intro kit-doc">
+    <h1>New agent and new shell</h1>
+    <p>The create flows, as drawers: New agent, New shell, their validation, busy and failure states, the prefilled
+      form opened from a repo, the disabled environment option, and the discard confirm. Rules:
+      <a href="../disclosure.md">disclosure</a> (drawers, what each dialog becomes),
+      <a href="../feedback.md">feedback</a> (forms, busy, errors),
+      <a href="../components.md">components</a> (Drawer, FormField),
+      <a href="../terminology.md">terminology</a> (New shell, Start shell).</p>
+  </div>
+
+  <!-- ================================================================ 1 -->
+  <section class="screen" id="create-agent">
+    <header class="screen__head">
+      <h2>New agent: the drawer, every field</h2>
+      <p class="screen__audit">Audit: A21a, A23, A46, A80, A89, A99; disclosure.md › Drawer; components.md › Drawer</p>
+      <ul class="screen__notes">
+        <li>Was a centred MUI dialog (NewAgentDialog.tsx:95). Now a right Drawer, 480 px, under the top bar. The draft is kept when it closes (A21a).</li>
+        <li>Every field from the source, in source order: Name, Environment, May start children on (scope), Repositories, Task (with Attach), Runner, Model, Permission mode, Offline checkbox. Endpoint shows with the ws runner (see create-agent-errors). No role field exists in the source, so none is shown.</li>
+        <li>Phone: full screen. Close is left, <code>Start agent</code> is right in the header; the footer is hidden.</li>
+        <li>Submit is enabled; validation runs on submit (feedback.md › Forms), so the empty state does not disable <code>Start agent</code>.</li>
+        <li>Renames: title <code>New agent</code> stays; top bar <code>New agent…</code> and <code>New shell…</code> carry the ellipsis (A80); <code>Restore stopped agents</code> (was "Restore stopped").</li>
+        <li>Runner choices (RunnerModelFields.tsx:64-67): <code>Claude Code</code>, and <code>ws runner</code> (disabled until a model is added in Settings › Models). Shown here with Claude Code.</li>
+        <li>Model choices for Claude Code (RunnerModelFields.tsx:6, 80-89): <code>Default</code>, <code>opus</code>, <code>sonnet</code>, <code>haiku</code>, <code>fable</code>. Permission mode choices (RunnerModelFields.tsx:7, 91-100): <code>Default</code>, <code>manual</code>, <code>acceptEdits</code>, <code>auto</code>, <code>plan</code>, <code>dontAsk</code>, <code>bypassPermissions</code>. Both selects are closed here; a current value not in its list is added to it, so a saved setting is never lost.</li>
+        <li>Phone: inputs and selects are 16 px (kit <code>--font-size-input</code> at ≤720 px), so iOS does not zoom on focus (A89).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn desk-only">Restore stopped agents</button>
+          <button type="button" class="btn btn--outlined desk-only">New shell…</button>
+          <button type="button" class="btn btn--primary" aria-expanded="true">New agent…</button>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents">
+          <div class="list__body" role="tree" aria-label="Agents">
+            <div class="list__group"><span class="group-label">All agents</span><span class="count count--neutral">3</span></div>
+            <div class="row" role="treeitem" aria-selected="true"><span class="dot" data-status="working"></span><span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Working · Editing auth/session.ts</span></span><span class="row__trail">2m</span></div>
+            <div class="row" role="treeitem" aria-selected="false"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">wiki-scopes</span><span class="row__meta">Idle · Finished the turn</span></span><span class="row__trail">1h</span></div>
+            <div class="row" role="treeitem" aria-selected="false"><span class="dot" data-status="stopped"></span><span class="row__main"><span class="row__title">loam-port</span><span class="row__meta">Stopped</span></span><span class="row__trail"><span class="tag tag--warning"><span class="icon" data-icon="environment-offline"></span>studio · offline</span>2d</span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header"><div class="pane-header__title"><h1>Agents</h1></div></header>
+          <div class="pane-body"><div class="empty"><span class="icon" data-icon="agents"></span><h2>Select an agent</h2><p>Or start a new one.</p><div class="row-gap"><button type="button" class="btn btn--outlined">New agent…</button></div></div></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+      <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="create-agent-title">
+        <header class="drawer__header">
+          <button type="button" class="icon-btn drawer__close" aria-label="Close"><span class="icon" data-icon="close"></span></button>
+          <h2 id="create-agent-title">New agent</h2>
+          <button type="button" class="btn btn--primary btn--md drawer__primary">Start agent</button>
+        </header>
+        <div class="drawer__body stack stack--loose">
+          <label class="field">
+            <span class="field__label">Name</span>
+            <input class="input" type="text" value="Fix login" placeholder="Fix login">
+            <span class="field__help">Shown in the list, and can be changed later; the workspace id is made from it. Leave empty for a generated id.</span>
+          </label>
+          <div class="field">
+            <span class="field__label" id="create-agent-env-label">Environment</span>
+            <button type="button" class="select" aria-labelledby="create-agent-env-label create-agent-env-value" aria-haspopup="listbox"><span id="create-agent-env-value">This machine</span><span class="icon" data-icon="chevron-down"></span></button>
+          </div>
+          <fieldset class="stack stack--tight" style="border: 0; margin: 0; padding: 0; min-width: 0">
+            <legend class="field__label">May start children on</legend>
+            <span class="check" role="checkbox" aria-checked="true" aria-disabled="true"><span class="check__box"><span class="icon" data-icon="check"></span></span><span>This machine · its own environment</span></span>
+            <span class="check" role="checkbox" aria-checked="true" tabindex="0"><span class="check__box"><span class="icon" data-icon="check"></span></span><span>mini</span></span>
+            <span class="check" role="checkbox" aria-checked="false" aria-disabled="true"><span class="check__box"></span><span>studio · offline</span></span>
+            <span class="field__help">Only you grant this: the agent and its children can narrow it, never widen it. Starts from default_scope in config.toml.</span>
+          </fieldset>
+          <div class="field">
+            <span class="field__label" id="create-agent-repos-label">Repositories</span>
+            <div class="row-gap" role="group" aria-labelledby="create-agent-repos-label">
+              <span class="chip">owner/repo@main<button type="button" class="icon-btn chip__remove" aria-label="Remove owner/repo@main"><span class="icon" data-icon="close"></span></button></span>
+              <span class="chip">owner/tools<button type="button" class="icon-btn chip__remove" aria-label="Remove owner/tools"><span class="icon" data-icon="close"></span></button></span>
+            </div>
+            <input class="input" type="text" aria-labelledby="create-agent-repos-label" placeholder="">
+            <span class="field__help">Press Enter after each spec. Add @branch, @tag, or @commit to check one out.</span>
+          </div>
+          <label class="field">
+            <span class="field__label">Task</span>
+            <textarea class="textarea" rows="4">Fix the login redirect loop after the session expires. Add a test.</textarea>
+            <span class="field__help">What should the agent do? Leave empty to start it waiting for you.</span>
+          </label>
+          <div class="row-gap">
+            <button type="button" class="btn btn--outlined">Attach</button>
+            <span class="chip">fix-login-notes.md<button type="button" class="icon-btn chip__remove" aria-label="Remove fix-login-notes.md"><span class="icon" data-icon="close"></span></button></span>
+          </div>
+          <div class="field">
+            <span class="field__label" id="create-agent-runner-label">Runner</span>
+            <button type="button" class="select" aria-labelledby="create-agent-runner-label create-agent-runner-value" aria-haspopup="listbox"><span id="create-agent-runner-value">Claude Code</span><span class="icon" data-icon="chevron-down"></span></button>
+          </div>
+          <div class="field">
+            <span class="field__label" id="create-agent-model-label">Model</span>
+            <button type="button" class="select" aria-labelledby="create-agent-model-label create-agent-model-value" aria-haspopup="listbox"><span id="create-agent-model-value">Default</span><span class="icon" data-icon="chevron-down"></span></button>
+          </div>
+          <div class="field">
+            <span class="field__label" id="create-agent-perm-label">Permission mode</span>
+            <button type="button" class="select" aria-labelledby="create-agent-perm-label create-agent-perm-value" aria-haspopup="listbox"><span id="create-agent-perm-value">Default</span><span class="icon" data-icon="chevron-down"></span></button>
+          </div>
+          <span class="check" role="checkbox" aria-checked="false" tabindex="0"><span class="check__box"></span><span>Offline: use the cache as it is, without fetching</span></span>
+        </div>
+        <footer class="drawer__footer">
+          <button type="button" class="btn btn--md">Cancel</button>
+          <button type="button" class="btn btn--primary btn--md">Start agent</button>
+        </footer>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ================================================================ 2 -->
+  <section class="screen" id="create-agent-errors">
+    <header class="screen__head">
+      <h2>New agent: validation on submit, focus on the first invalid field</h2>
+      <p class="screen__audit">Audit: A21a, A80, A89; feedback.md › Errors (form); RunnerModelFields.tsx:60, RepoSpecsField.tsx:44-45</p>
+      <ul class="screen__notes">
+        <li>The ws runner is selected, so Task is required: its helper turns into the error <code>Required for the ws runner</code> (NewAgentDialog.tsx:126). Model and Endpoint appear with the ws runner: Model lists <code>Default (runner.model: …)</code> and the aliases with their ids; Endpoint lists <code>The model's endpoint</code> and the endpoints.</li>
+        <li>Name: the source has no client-side name check, so the error shown here (<code>Use letters, numbers and dashes</code>) is a proposed state, not an existing one. It is marked for decision in the report.</li>
+        <li>Focus goes to the first invalid field (Name) and the field gets the focus ring; the Task field keeps its error text.</li>
+        <li>Phone: same markup, full screen. Inputs and selects are 16 px (kit <code>--font-size-input</code> at ≤720 px), so iOS does not zoom on focus (A89).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn desk-only">Restore stopped agents</button>
+          <button type="button" class="btn btn--outlined desk-only">New shell…</button>
+          <button type="button" class="btn btn--primary">New agent…</button>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents">
+          <div class="list__body" role="tree" aria-label="Agents">
+            <div class="list__group"><span class="group-label">All agents</span><span class="count count--neutral">3</span></div>
+            <div class="row" role="treeitem" aria-selected="true"><span class="dot" data-status="working"></span><span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Working · Editing auth/session.ts</span></span><span class="row__trail">2m</span></div>
+            <div class="row" role="treeitem" aria-selected="false"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">wiki-scopes</span><span class="row__meta">Idle · Finished the turn</span></span><span class="row__trail">1h</span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header"><div class="pane-header__title"><h1>Agents</h1></div></header>
+          <div class="pane-body"></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+      <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="create-agent-errors-title">
+        <header class="drawer__header">
+          <button type="button" class="icon-btn drawer__close" aria-label="Close"><span class="icon" data-icon="close"></span></button>
+          <h2 id="create-agent-errors-title">New agent</h2>
+          <button type="button" class="btn btn--primary btn--md drawer__primary">Start agent</button>
+        </header>
+        <div class="drawer__body stack stack--loose">
+          <div class="field field--error">
+            <span class="field__label">Name</span>
+            <input class="input is-focus" type="text" value="fix login!" aria-invalid="true" aria-describedby="create-agent-errors-name">
+            <span id="create-agent-errors-name" class="field__help">Use letters, numbers and dashes.</span>
+          </div>
+          <div class="field">
+            <span class="field__label" id="create-agent-errors-env-label">Environment</span>
+            <button type="button" class="select" aria-labelledby="create-agent-errors-env-label create-agent-errors-env-value" aria-haspopup="listbox"><span id="create-agent-errors-env-value">mini</span><span class="icon" data-icon="chevron-down"></span></button>
+          </div>
+          <p class="alert alert--warning" role="status"><span class="icon" data-icon="warning"></span><span>claude isn't installed on mini.</span></p>
+          <fieldset class="stack stack--tight" style="border: 0; margin: 0; padding: 0; min-width: 0">
+            <legend class="field__label">May start children on</legend>
+            <span class="check" role="checkbox" aria-checked="true" aria-disabled="true"><span class="check__box"><span class="icon" data-icon="check"></span></span><span>mini · its own environment</span></span>
+            <span class="check" role="checkbox" aria-checked="false" tabindex="0"><span class="check__box"></span><span>This machine</span></span>
+            <span class="field__help">Only you grant this: the agent and its children can narrow it, never widen it. Starts from default_scope in config.toml.</span>
+            <div class="field field--error"><span class="field__help">At most 64 environments.</span></div>
+            <p class="alert alert--warning" role="status"><span class="icon" data-icon="warning"></span><span>couldn't read default_scope: the ws daemon isn't running; the agent will start with its own environment only.</span></p>
+          </fieldset>
+          <div class="field">
+            <span class="field__label">Repositories</span>
+            <input class="input" type="text" aria-label="Repositories" placeholder="repo, owner/repo, or repo@ref; none for an empty workspace">
+            <span class="field__help">Press Enter after each spec. Add @branch, @tag, or @commit to check one out.</span>
+          </div>
+          <div class="field field--error">
+            <span class="field__label">Task</span>
+            <textarea class="textarea" rows="4" aria-invalid="true" aria-describedby="create-agent-errors-task"></textarea>
+            <span id="create-agent-errors-task" class="field__help">Required for the ws runner</span>
+          </div>
+          <div class="row-gap">
+            <button type="button" class="btn btn--outlined" aria-describedby="create-agent-errors-upload">Attach</button>
+            <span id="create-agent-errors-upload" class="muted" role="status"><span class="spinner spinner--16" role="img" aria-label="Uploading"></span>Uploading…</span>
+          </div>
+          <div class="field">
+            <span class="field__label" id="create-agent-errors-runner-label">Runner</span>
+            <button type="button" class="select" aria-labelledby="create-agent-errors-runner-label create-agent-errors-runner-value" aria-haspopup="listbox"><span id="create-agent-errors-runner-value">ws runner</span><span class="icon" data-icon="chevron-down"></span></button>
+          </div>
+          <div class="field">
+            <span class="field__label" id="create-agent-errors-model-label">Model</span>
+            <button type="button" class="select" aria-labelledby="create-agent-errors-model-label create-agent-errors-model-value" aria-haspopup="listbox"><span id="create-agent-errors-model-value">Default (runner.model: opus)</span><span class="icon" data-icon="chevron-down"></span></button>
+          </div>
+          <div class="field">
+            <span class="field__label" id="create-agent-errors-endpoint-label">Endpoint</span>
+            <button type="button" class="select" aria-labelledby="create-agent-errors-endpoint-label create-agent-errors-endpoint-value" aria-haspopup="listbox"><span id="create-agent-errors-endpoint-value">The model's endpoint</span><span class="icon" data-icon="chevron-down"></span></button>
+          </div>
+        </div>
+        <footer class="drawer__footer">
+          <button type="button" class="btn btn--md">Cancel</button>
+          <button type="button" class="btn btn--primary btn--md">Start agent</button>
+        </footer>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ================================================================ 3 -->
+  <section class="screen" id="create-agent-busy">
+    <header class="screen__head">
+      <h2>New agent: submitting (busy)</h2>
+      <p class="screen__audit">Audit: A21a, A23, A46, A89; feedback.md › Loading (button action); disclosure.md › Drawer</p>
+      <ul class="screen__notes">
+        <li><code>Start agent</code> keeps its label and shows the button loading state (16 px spinner, <code>aria-busy</code>, width unchanged), replacing the "Starting…" label (NewAgentDialog.tsx:150; A46).</li>
+        <li>Esc, the Close control and the scrim are ignored while busy (A23; NewAgentDialog.tsx:95 <code>onClose={creating ? undefined : close}</code>). Fields and Cancel are disabled.</li>
+        <li>Phone: full screen; the header's <code>Start agent</code> carries the same loading state. Inputs and selects are 16 px (kit <code>--font-size-input</code> at ≤720 px), so iOS does not zoom on focus (A89).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+          <span class="spinner spinner--16" role="img" aria-label="Refreshing"></span>
+          <button type="button" class="btn desk-only">Restore stopped agents</button>
+          <button type="button" class="btn btn--outlined desk-only">New shell…</button>
+          <button type="button" class="btn btn--primary">New agent…</button>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents">
+          <div class="list__body" role="tree" aria-label="Agents">
+            <div class="list__group"><span class="group-label">All agents</span><span class="count count--neutral">3</span></div>
+            <div class="row" role="treeitem" aria-selected="true"><span class="dot" data-status="working"></span><span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Working · Editing auth/session.ts</span></span><span class="row__trail">2m</span></div>
+            <div class="row" role="treeitem" aria-selected="false"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">wiki-scopes</span><span class="row__meta">Idle · Finished the turn</span></span><span class="row__trail">1h</span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header"><div class="pane-header__title"><h1>Agents</h1></div></header>
+          <div class="pane-body"></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+      <aside class="drawer" role="dialog" aria-modal="true" aria-busy="true" aria-labelledby="create-agent-busy-title">
+        <header class="drawer__header">
+          <button type="button" class="icon-btn drawer__close" aria-label="Close" disabled><span class="icon" data-icon="close"></span></button>
+          <h2 id="create-agent-busy-title">New agent</h2>
+          <button type="button" class="btn btn--primary btn--md drawer__primary is-loading" aria-busy="true"><span class="spinner spinner--16" role="img" aria-label="Starting"></span>Start agent</button>
+        </header>
+        <div class="drawer__body stack stack--loose">
+          <label class="field">
+            <span class="field__label">Name</span>
+            <input class="input" type="text" value="Fix login" disabled>
+          </label>
+          <div class="field">
+            <span class="field__label">Environment</span>
+            <button type="button" class="select" disabled><span>mini</span><span class="icon" data-icon="chevron-down"></span></button>
+          </div>
+          <div class="field">
+            <span class="field__label">Repositories</span>
+            <div class="row-gap" role="group" aria-label="Repositories">
+              <span class="chip">owner/repo@main</span>
+            </div>
+          </div>
+          <label class="field">
+            <span class="field__label">Task</span>
+            <textarea class="textarea" rows="4" disabled>Fix the login redirect loop after the session expires. Add a test.</textarea>
+          </label>
+          <fieldset class="stack stack--tight" style="border: 0; margin: 0; padding: 0; min-width: 0"><legend class="field__label">May start children on</legend><span class="field__help">Loading default_scope…</span></fieldset>
+          <div class="field">
+            <span class="field__label">Runner</span>
+            <button type="button" class="select" disabled><span>Claude Code</span><span class="icon" data-icon="chevron-down"></span></button>
+          </div>
+        </div>
+        <footer class="drawer__footer">
+          <button type="button" class="btn btn--md" disabled>Cancel</button>
+          <button type="button" class="btn btn--primary btn--md is-loading" aria-busy="true"><span class="spinner spinner--16" role="img" aria-label="Starting"></span>Start agent</button>
+        </footer>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ================================================================ 4 -->
+  <section class="screen" id="create-agent-failed">
+    <header class="screen__head">
+      <h2>New agent: server error, drawer stays open with input kept</h2>
+      <p class="screen__audit">Audit: A21a, A22, A37, A89; feedback.md › Errors (form: inline Alert above the buttons); NewAgentDialog.tsx:32-46, 134-139</p>
+      <ul class="screen__notes">
+        <li>The failure is an inline <code>Alert severity="error"</code> above the footer, with the backend text and the hint from the source (NewAgentDialog.tsx:32-46). The drawer stays open and every field keeps its value (A21a, A22).</li>
+        <li>Hint for an untrusted workspace: <code>Trust it once: cd "…" && claude, accept the prompt, and exit.</code> The command appears only as the hint for this one error (rule: no CLI command as the only explanation).</li>
+        <li>Phone: the same Alert, in the full-screen body, above the fields' end. Inputs and selects are 16 px (kit <code>--font-size-input</code> at ≤720 px), so iOS does not zoom on focus (A89).</li>
+        <li>Other hints the same Alert shows, one per error code (NewAgentDialog.tsx:34, 37, 45): <code>An environment in the scope was removed or never enrolled; reopen New agent to refresh the list.</code> · <code>ws refuses a scope from inside a workspace; start the desktop app outside one.</code> · <code>Trust the workspace root once in Claude Code, then try again.</code> (no directory known).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn desk-only">Restore stopped agents</button>
+          <button type="button" class="btn btn--outlined desk-only">New shell…</button>
+          <button type="button" class="btn btn--primary">New agent…</button>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents">
+          <div class="list__body" role="tree" aria-label="Agents">
+            <div class="list__group"><span class="group-label">All agents</span><span class="count count--neutral">3</span></div>
+            <div class="row" role="treeitem" aria-selected="true"><span class="dot" data-status="working"></span><span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Working · Editing auth/session.ts</span></span><span class="row__trail">2m</span></div>
+            <div class="row" role="treeitem" aria-selected="false"><span class="dot" data-status="idle"></span><span class="row__main"><span class="row__title">wiki-scopes</span><span class="row__meta">Idle · Finished the turn</span></span><span class="row__trail">1h</span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header"><div class="pane-header__title"><h1>Agents</h1></div></header>
+          <div class="pane-body"></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+      <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="create-agent-failed-title">
+        <header class="drawer__header">
+          <button type="button" class="icon-btn drawer__close" aria-label="Close"><span class="icon" data-icon="close"></span></button>
+          <h2 id="create-agent-failed-title">New agent</h2>
+          <button type="button" class="btn btn--primary btn--md drawer__primary">Start agent</button>
+        </header>
+        <div class="drawer__body stack stack--loose">
+          <label class="field">
+            <span class="field__label">Name</span>
+            <input class="input" type="text" value="Fix login">
+            <span class="field__help">Shown in the list, and can be changed later; the workspace id is made from it. Leave empty for a generated id.</span>
+          </label>
+          <div class="field">
+            <span class="field__label">Environment</span>
+            <button type="button" class="select" aria-haspopup="listbox"><span>This machine</span><span class="icon" data-icon="chevron-down"></span></button>
+          </div>
+          <div class="field">
+            <span class="field__label">Repositories</span>
+            <div class="row-gap" role="group" aria-label="Repositories"><span class="chip">owner/repo@main<button type="button" class="icon-btn chip__remove" aria-label="Remove owner/repo@main"><span class="icon" data-icon="close"></span></button></span></div>
+          </div>
+          <label class="field">
+            <span class="field__label">Task</span>
+            <textarea class="textarea" rows="4">Fix the login redirect loop after the session expires. Add a test.</textarea>
+          </label>
+          <div class="field">
+            <span class="field__label">Runner</span>
+            <button type="button" class="select" aria-haspopup="listbox"><span>Claude Code</span><span class="icon" data-icon="chevron-down"></span></button>
+          </div>
+          <span class="check" role="checkbox" aria-checked="false" tabindex="0"><span class="check__box"></span><span>Offline: use the cache as it is, without fetching</span></span>
+          <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Couldn't start agent: claude is not trusted for ~/ws/fix-login-4f2a/workspaces.<br>Trust it once: cd "~/ws/fix-login-4f2a/workspaces" &amp;&amp; claude, accept the prompt, and exit.</span></p>
+        </div>
+        <footer class="drawer__footer">
+          <button type="button" class="btn btn--md">Cancel</button>
+          <button type="button" class="btn btn--primary btn--md">Start agent</button>
+        </footer>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ================================================================ 5 -->
+  <section class="screen" id="create-agent-prefilled">
+    <header class="screen__head">
+      <h2>New agent from a repo: repo spec prefilled</h2>
+      <p class="screen__audit">Audit: A21a, A89, A99; ReposPane.tsx:67 (<code>New agent…</code>), usePrefilledSpecs.ts; terminology.md › Renames</p>
+      <ul class="screen__notes">
+        <li>Opened from Repos › <code>New agent…</code> (ReposPane.tsx:67): the repo spec <code>owner/repo</code> is prefilled as a chip, the rest of the form is empty.</li>
+        <li>The prefilled specs are kept for this opening only; the next opening without a repo starts with none (usePrefilledSpecs.ts).</li>
+        <li>Phone: full screen, same chip. Inputs and selects are 16 px (kit <code>--font-size-input</code> at ≤720 px), so iOS does not zoom on focus (A89).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="repos"></nav>
+        <aside class="list" aria-label="Repos">
+          <div class="list__body" role="tree" aria-label="Repos">
+            <div class="row" role="treeitem" aria-selected="true"><span class="icon" data-icon="repo"></span><span class="row__main"><span class="row__title">owner/repo</span><span class="row__meta">main · fetched 2h ago</span></span></div>
+            <div class="row" role="treeitem" aria-selected="false"><span class="icon" data-icon="repo"></span><span class="row__main"><span class="row__title">owner/tools</span><span class="row__meta">main · fetched 1d ago</span></span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <div class="pane-header__title"><h1><span class="muted">owner/</span>repo</h1></div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn desk-only">Fetch</button>
+              <button type="button" class="btn btn--primary">New agent…</button>
+              <button type="button" class="btn desk-only">New shell…</button>
+            </div>
+          </header>
+          <div class="pane-body"></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="repos"></nav>
+      </div>
+      <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="create-agent-prefilled-title">
+        <header class="drawer__header">
+          <button type="button" class="icon-btn drawer__close" aria-label="Close"><span class="icon" data-icon="close"></span></button>
+          <h2 id="create-agent-prefilled-title">New agent</h2>
+          <button type="button" class="btn btn--primary btn--md drawer__primary">Start agent</button>
+        </header>
+        <div class="drawer__body stack stack--loose">
+          <label class="field">
+            <span class="field__label">Name</span>
+            <input class="input" type="text" placeholder="Fix login">
+            <span class="field__help">Shown in the list, and can be changed later; the workspace id is made from it. Leave empty for a generated id.</span>
+          </label>
+          <div class="field">
+            <span class="field__label">Repositories</span>
+            <div class="row-gap" role="group" aria-label="Repositories"><span class="chip">owner/repo<button type="button" class="icon-btn chip__remove" aria-label="Remove owner/repo"><span class="icon" data-icon="close"></span></button></span></div>
+            <input class="input" type="text" aria-label="Repositories" placeholder="">
+            <span class="field__help">Press Enter after each spec. Add @branch, @tag, or @commit to check one out.</span>
+          </div>
+          <label class="field">
+            <span class="field__label">Task</span>
+            <textarea class="textarea" rows="4" placeholder="What should the agent do?"></textarea>
+          </label>
+          <div class="field">
+            <span class="field__label">Runner</span>
+            <button type="button" class="select" aria-haspopup="listbox"><span>Claude Code</span><span class="icon" data-icon="chevron-down"></span></button>
+          </div>
+        </div>
+        <footer class="drawer__footer">
+          <button type="button" class="btn btn--md">Cancel</button>
+          <button type="button" class="btn btn--primary btn--md">Start agent</button>
+        </footer>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ================================================================ 6 -->
+  <section class="screen" id="create-agent-offline-env">
+    <header class="screen__head">
+      <h2>New agent: an offline environment is disabled, with its reason</h2>
+      <p class="screen__audit">Audit: A21a, A89, A99; EnvironmentField.tsx:49-61, 74; ScopeField.tsx:114-125, 161; RunnerModelFields.tsx:60</p>
+      <ul class="screen__notes">
+        <li>The Environment menu lists <code>studio (offline since 14:02)</code>: the option is disabled and its label gives the reason (EnvironmentField.tsx:58). Other labels: <code>(offline)</code> and <code>(the ws daemon isn't running)</code>.</li>
+        <li>When the last choice was offline the helper says <code>studio is offline; using This machine</code> (EnvironmentField.tsx:39).</li>
+        <li>The scope field shows studio as unavailable: disabled, labelled <code>studio · offline</code>, with the source helper. The source leaves an offline environment checkable; the disabled state here is the design's choice and is listed in the report.</li>
+        <li>Runner: the ws runner is disabled with the helper <code>Add a model in Settings › Models</code> (RunnerModelFields.tsx:60, 65).</li>
+        <li>The Environment choices are listed in the field under the closed select, not in a floating menu, so the scope field stays visible at both widths. The choices are the same as the open menu: <code>This machine</code>, <code>mini</code>, <code>studio</code> (offline since 14:02), <code>dev-box</code> (the ws daemon isn't running), <code>lab</code> (offline).</li>
+        <li>Phone: inputs and selects are 16 px (kit <code>--font-size-input</code> at ≤720 px), so iOS does not zoom on focus (A89).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn desk-only">Restore stopped agents</button>
+          <button type="button" class="btn btn--outlined desk-only">New shell…</button>
+          <button type="button" class="btn btn--primary">New agent…</button>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents">
+          <div class="list__body" role="tree" aria-label="Agents">
+            <div class="list__group"><span class="group-label">All agents</span><span class="count count--neutral">3</span></div>
+            <div class="row" role="treeitem" aria-selected="true"><span class="dot" data-status="working"></span><span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Working</span></span><span class="row__trail">2m</span></div>
+            <div class="row" role="treeitem" aria-selected="false"><span class="dot" data-status="stopped"></span><span class="row__main"><span class="row__title">loam-port</span><span class="row__meta">Stopped</span></span><span class="row__trail"><span class="tag tag--warning">studio · offline</span>2d</span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header"><div class="pane-header__title"><h1>Agents</h1></div></header>
+          <div class="pane-body"></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+      <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="create-agent-offline-env-title">
+        <header class="drawer__header">
+          <button type="button" class="icon-btn drawer__close" aria-label="Close"><span class="icon" data-icon="close"></span></button>
+          <h2 id="create-agent-offline-env-title">New agent</h2>
+          <button type="button" class="btn btn--primary btn--md drawer__primary">Start agent</button>
+        </header>
+        <div class="drawer__body stack stack--loose">
+          <label class="field">
+            <span class="field__label">Name</span>
+            <input class="input" type="text" value="Fix login">
+          </label>
+          <div class="field">
+            <span class="field__label" id="create-agent-offline-env-label">Environment</span>
+            <button type="button" class="select" aria-labelledby="create-agent-offline-env-label create-agent-offline-env-value" aria-haspopup="listbox" aria-expanded="false"><span id="create-agent-offline-env-value">This machine</span><span class="icon" data-icon="chevron-down"></span></button>
+            <div class="menu create-env-list" role="listbox" aria-label="Environment">
+              <div class="menu__item" role="option" aria-selected="true"><span class="icon" data-icon="check"></span>This machine</div>
+              <div class="menu__item" role="option" aria-selected="false">mini</div>
+              <div class="menu__item" role="option" aria-selected="false" aria-disabled="true"><span class="icon" data-icon="environment-offline"></span><span class="grow">studio<span class="menu__reason">offline since 14:02</span></span></div>
+              <div class="menu__item" role="option" aria-selected="false" aria-disabled="true"><span class="icon" data-icon="environment-offline"></span><span class="grow">dev-box<span class="menu__reason">the ws daemon isn't running</span></span></div>
+              <div class="menu__item" role="option" aria-selected="false" aria-disabled="true"><span class="icon" data-icon="environment-offline"></span><span class="grow">lab<span class="menu__reason">offline</span></span></div>
+            </div>
+            <span class="field__help">studio is offline; using This machine</span>
+          </div>
+          <fieldset class="stack stack--tight" style="border: 0; margin: 0; padding: 0; min-width: 0">
+            <legend class="field__label">May start children on</legend>
+            <span class="check" role="checkbox" aria-checked="true" aria-disabled="true"><span class="check__box"><span class="icon" data-icon="check"></span></span><span>This machine · its own environment</span></span>
+            <span class="check" role="checkbox" aria-checked="true" tabindex="0"><span class="check__box"><span class="icon" data-icon="check"></span></span><span>mini</span></span>
+            <span class="check" role="checkbox" aria-checked="false" aria-disabled="true" aria-describedby="create-agent-offline-env-studio"><span class="check__box"></span><span>studio · offline</span></span>
+            <span id="create-agent-offline-env-studio" class="field__help">studio is offline: a child can start there once it's back online.</span>
+            <span class="check" role="checkbox" aria-checked="false" aria-disabled="true"><span class="check__box"></span><span>dev-box · status unknown</span></span>
+            <span class="field__help">Only you grant this: the agent and its children can narrow it, never widen it. Starts from default_scope in config.toml.</span>
+            <p class="alert alert--warning" role="status"><span class="icon" data-icon="warning"></span><span>default_scope lists old-box, which isn't enrolled; it's left out.</span></p>
+          </fieldset>
+          <div class="field">
+            <span class="field__label">Runner</span>
+            <button type="button" class="select" aria-haspopup="listbox"><span>Claude Code</span><span class="icon" data-icon="chevron-down"></span></button>
+            <span class="field__help">Add a model in Settings › Models</span>
+          </div>
+        </div>
+        <footer class="drawer__footer">
+          <button type="button" class="btn btn--md">Cancel</button>
+          <button type="button" class="btn btn--primary btn--md">Start agent</button>
+        </footer>
+      </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 7 -->
+  <section class="screen" id="create-shell">
+    <header class="screen__head">
+      <h2>New shell: the drawer</h2>
+      <p class="screen__audit">Audit: A21b, A22, A80, A89, A99; disclosure.md › Drawer (A21b); terminology.md › Renames; NewShellDialog.tsx</p>
+      <ul class="screen__notes">
+        <li>Title <code>New shell</code> (was "New shell workspace"); primary <code>Start shell</code> (was "Open shell"); the top-bar button is <code>New shell…</code> (A80). Empty Name keeps the terminal title "New shell" (NewShellDialog.tsx:29).</li>
+        <li>Fields: Name, Environment, Repositories, then the info Alert: the workspace lives as long as its shell (NewShellDialog.tsx:59-61). No Task, no Runner.</li>
+        <li>Same drawer layout as New agent (A21b). Closing it when the shell opens still happens on success only; a failure keeps the drawer open (create-shell-failed).</li>
+        <li>Phone: full screen, <code>Start shell</code> right in the header. Inputs and selects are 16 px (kit <code>--font-size-input</code> at ≤720 px), so iOS does not zoom on focus (A89).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn desk-only">Restore stopped agents</button>
+          <button type="button" class="btn btn--outlined">New shell…</button>
+          <button type="button" class="btn btn--primary">New agent…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents">
+          <div class="list__body" role="tree" aria-label="Agents">
+            <div class="list__group"><span class="group-label">All agents</span><span class="count count--neutral">3</span></div>
+            <div class="row" role="treeitem" aria-selected="true"><span class="dot" data-status="working"></span><span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Working · Editing auth/session.ts</span></span><span class="row__trail">2m</span></div>
+            <div class="row" role="treeitem" aria-selected="false"><span class="icon" data-icon="terminal"></span><span class="row__main"><span class="row__title">scratch</span><span class="row__meta">Shell · ~/ws/scratch</span></span><span class="row__trail">3d</span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header"><div class="pane-header__title"><h1>fix-login</h1></div></header>
+          <div class="pane-body"></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+      <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="create-shell-title">
+        <header class="drawer__header">
+          <button type="button" class="icon-btn drawer__close" aria-label="Close"><span class="icon" data-icon="close"></span></button>
+          <h2 id="create-shell-title">New shell</h2>
+          <button type="button" class="btn btn--primary btn--md drawer__primary">Start shell</button>
+        </header>
+        <div class="drawer__body stack stack--loose">
+          <label class="field">
+            <span class="field__label">Name</span>
+            <input class="input" type="text" placeholder="API bump">
+            <span class="field__help">Shown in the list, and can be changed later. Leave empty for a generated id.</span>
+          </label>
+          <div class="field">
+            <span class="field__label" id="create-shell-env-label">Environment</span>
+            <button type="button" class="select" aria-labelledby="create-shell-env-label create-shell-env-value" aria-haspopup="listbox"><span id="create-shell-env-value">mini</span><span class="icon" data-icon="chevron-down"></span></button>
+          </div>
+          <div class="field">
+            <span class="field__label">Repositories</span>
+            <input class="input" type="text" aria-label="Repositories" placeholder="repo, owner/repo, or repo@ref; none for an empty workspace">
+            <span class="field__help">Press Enter after each spec. Add @branch, @tag, or @commit to check one out.</span>
+          </div>
+          <p class="alert alert--info" role="status"><span class="icon" data-icon="info"></span><span>The workspace lives as long as its shell: exiting the shell, or quitting this app, removes it.</span></p>
+        </div>
+        <footer class="drawer__footer">
+          <button type="button" class="btn btn--md">Cancel</button>
+          <button type="button" class="btn btn--primary btn--md">Start shell</button>
+        </footer>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ================================================================ 8 -->
+  <section class="screen" id="create-shell-failed">
+    <header class="screen__head">
+      <h2>New shell: waits for the result, failure inline</h2>
+      <p class="screen__audit">Audit: A21b, A22, A46, A89; feedback.md › Errors (form); NewShellDialog.tsx:20-43 (closes before the result today)</p>
+      <ul class="screen__notes">
+        <li>Today the drawer closes at once and a failure only shows as a toast (A22). Now the drawer waits: <code>Start shell</code> shows the loading state, and on failure the error is an inline Alert above the footer with the drawer open and Name, repos and environment kept.</li>
+        <li>The loading state is the one shown in create-agent-busy. This screen shows the failure, because a frame can show one state at both widths: the loading moment comes before it on desktop and phone alike.</li>
+        <li>Phone: full screen; the error Alert sits in the body, above the info Alert. Inputs and selects are 16 px (kit <code>--font-size-input</code> at ≤720 px), so iOS does not zoom on focus (A89).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn desk-only">Restore stopped agents</button>
+          <button type="button" class="btn btn--outlined">New shell…</button>
+          <button type="button" class="btn btn--primary">New agent…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents">
+          <div class="list__body" role="tree" aria-label="Agents">
+            <div class="list__group"><span class="group-label">All agents</span><span class="count count--neutral">3</span></div>
+            <div class="row" role="treeitem" aria-selected="true"><span class="dot" data-status="working"></span><span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Working</span></span><span class="row__trail">2m</span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header"><div class="pane-header__title"><h1>Agents</h1></div></header>
+          <div class="pane-body"></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+      <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="create-shell-failed-title">
+        <header class="drawer__header">
+          <button type="button" class="icon-btn drawer__close" aria-label="Close"><span class="icon" data-icon="close"></span></button>
+          <h2 id="create-shell-failed-title">New shell</h2>
+          <button type="button" class="btn btn--primary btn--md drawer__primary">Start shell</button>
+        </header>
+        <div class="drawer__body stack stack--loose">
+          <label class="field">
+            <span class="field__label">Name</span>
+            <input class="input" type="text" value="API bump">
+          </label>
+          <div class="field">
+            <span class="field__label">Environment</span>
+            <button type="button" class="select" aria-haspopup="listbox"><span>studio</span><span class="icon" data-icon="chevron-down"></span></button>
+          </div>
+          <div class="field">
+            <span class="field__label">Repositories</span>
+            <div class="row-gap" role="group" aria-label="Repositories"><span class="chip">owner/repo<button type="button" class="icon-btn chip__remove" aria-label="Remove owner/repo"><span class="icon" data-icon="close"></span></button></span></div>
+          </div>
+          <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Couldn't open shell: studio is offline.</span></p>
+          <p class="alert alert--info" role="status"><span class="icon" data-icon="info"></span><span>The workspace lives as long as its shell: exiting the shell, or quitting this app, removes it.</span></p>
+        </div>
+        <footer class="drawer__footer">
+          <button type="button" class="btn btn--md">Cancel</button>
+          <button type="button" class="btn btn--primary btn--md">Start shell</button>
+        </footer>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ================================================================ 9 -->
+  <section class="screen" id="create-discard">
+    <header class="screen__head">
+      <h2>Closing a dirty drawer: "Discard changes?"</h2>
+      <p class="screen__audit">Audit: A26, A22; disclosure.md › Confirm dialog, rule 1 (never lose input); feedback.md › Confirm dialogs</p>
+      <ul class="screen__notes">
+        <li>Esc, Close or Cancel on a dirty New agent drawer asks <code>Discard changes?</code>, a small ConfirmDialog with <code>Keep editing</code> and <code>Discard</code> (replaces the native confirm; A26). <code>Keep editing</code> has the focus.</li>
+        <li>The consequence sentence says what is lost. Nothing is started by either choice.</li>
+        <li>Phone: the same small dialog, centred; it is not full screen.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn desk-only">Restore stopped agents</button>
+          <button type="button" class="btn btn--outlined desk-only">New shell…</button>
+          <button type="button" class="btn btn--primary">New agent…</button>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents">
+          <div class="list__body" role="tree" aria-label="Agents">
+            <div class="list__group"><span class="group-label">All agents</span><span class="count count--neutral">3</span></div>
+            <div class="row" role="treeitem" aria-selected="true"><span class="dot" data-status="working"></span><span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Working</span></span><span class="row__trail">2m</span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header"><div class="pane-header__title"><h1>Agents</h1></div></header>
+          <div class="pane-body"></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+      <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="create-discard-drawer-title">
+        <header class="drawer__header">
+          <button type="button" class="icon-btn drawer__close" aria-label="Close"><span class="icon" data-icon="close"></span></button>
+          <h2 id="create-discard-drawer-title">New agent</h2>
+          <button type="button" class="btn btn--primary btn--md drawer__primary">Start agent</button>
+        </header>
+        <div class="drawer__body stack stack--loose">
+          <label class="field">
+            <span class="field__label">Name</span>
+            <input class="input" type="text" value="Fix login">
+          </label>
+          <label class="field">
+            <span class="field__label">Task</span>
+            <textarea class="textarea" rows="4">Fix the login redirect loop after the session expires.</textarea>
+          </label>
+        </div>
+        <footer class="drawer__footer">
+          <button type="button" class="btn btn--md">Cancel</button>
+          <button type="button" class="btn btn--primary btn--md">Start agent</button>
+        </footer>
+      </aside>
+      <div class="scrim" aria-hidden="true"></div>
+      <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="create-discard-title" aria-describedby="create-discard-desc">
+        <h2 id="create-discard-title" class="dialog__title">Discard changes?</h2>
+        <p id="create-discard-desc" class="field__help">The name, task and repositories you entered for this new agent will be lost. Nothing is started.</p>
+        <div class="dialog__actions">
+          <button type="button" class="btn is-focus">Keep editing</button>
+          <button type="button" class="btn btn--danger">Discard</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+</body>
+</html>

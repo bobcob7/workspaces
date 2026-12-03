@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>UI mockups · index</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="kit.css">
+  <script src="kit.js"></script>
+</head>
+<body>
+<main class="kit-doc">
+  <h1>UI mockups</h1>
+  <p>Living documentation of the UI: every screen, panel, menu, dialog, drawer, inline editor,
+    popover, toast and empty, loading and error state of the desktop app and Workspace Online. A PR that changes the
+    UI updates the matching screen here, in the same PR (<a href="../mockups.md">how</a>). The rules are in
+    <a href="../README.md">docs/ui</a>. Built only from <a href="../tokens.css">tokens.css</a> through
+    <a href="kit.css">kit.css</a> and <a href="kit.js">kit.js</a>. The one-off overhaul plan is in
+    <a href="../../design/ui-ux/README.md">docs/design/ui-ux</a>
+    (<a href="../../design/ui-ux/tasks-mockups.md">tasks-mockups.md</a>).</p>
+
+  <h2>How to view</h2>
+  <ul>
+    <li>Open a page in a browser (file:// works). The toolbar switches <strong>theme</strong> (dark, light),
+      <strong>scheme</strong> (default, high contrast, graphite) and <strong>width</strong> (desktop 1440 × 900, phone 390 × 844).
+      The choice is kept in the query string: <code>shell.html?theme=light&amp;scheme=default&amp;width=phone</code>.</li>
+    <li><code>page.html#screen-id</code> scrolls to a screen. Each screen names the audit ids it resolves and what moved.</li>
+    <li>Each frame is the page itself in <em>shot mode</em> inside an iframe, so the real media queries apply
+      (phone density, bottom navigation, full-screen drawers).</li>
+  </ul>
+
+  <h2>How to screenshot</h2>
+  <ul>
+    <li>Shot mode shows one screen filling the viewport: <code>shell.html?shot=shell-wide&amp;theme=dark&amp;scheme=default</code>.</li>
+    <li>Desktop: viewport 1440 × 900, scale 1. Phone: 390 × 844, device scale 2, <code>isMobile</code> and <code>hasTouch</code>.
+      Take every screen in dark and light at both widths, and one screen per extra scheme.</li>
+    <li><code>shoot.mjs</code> (task TS) does this with Playwright installed outside the repo and writes
+      <code>img/&lt;page&gt;-&lt;screen&gt;-&lt;theme&gt;-&lt;width&gt;.png</code>; the gallery is in <code>README.md</code>.</li>
+    <li>Raw headless shell: <code>chrome-headless-shell --no-sandbox --disable-gpu --hide-scrollbars --window-size=1440,900
+      --screenshot=out.png "file:///…/shell.html?shot=shell-wide&amp;theme=light"</code>.</li>
+  </ul>
+
+  <h2>Legend</h2>
+  <p>Kit classes and the <a href="../components.md">components</a> they stand for. Icons:
+    <code>&lt;span class="icon" data-icon="close"&gt;&lt;/span&gt;</code>, names in <code>kit.js</code> (<code>ICONS</code>),
+    style per <a href="../iconography.md">iconography</a>.</p>
+  <table><thead><tr><th>Group</th><th>Classes</th><th>Component</th></tr></thead><tbody>
+<tr><td>Shell</td><td><code>.app (data-pane, data-list), .topbar, .rail[data-kit], .list, .splitter, .main, .pane-header, .pane-body, .pane-footer, .statusbar[data-kit], .bottom-nav[data-kit], .sheet</code></td><td>layout.md › App shell; components.md › PaneHeader, SplitPane, BottomNav</td></tr>
+<tr><td>Rows</td><td><code>.list__group, .row (aria-selected, data-level), .row__toggle, .row__main/__title/__meta, .row__trail</code></td><td>components.md › List and Tree</td></tr>
+<tr><td>Buttons</td><td><code>.btn, .btn--primary, .btn--outlined, .btn--danger, .btn--danger-text, .btn--md, .is-loading + .spinner, .icon-btn, .kbd</code></td><td>Button, IconButton, Kbd</td></tr>
+<tr><td>Menus</td><td><code>.menu, .menu__item (--danger, aria-disabled), .menu__reason, .menu__divider, .tooltip</code></td><td>OverflowMenu, MenuButton, Tooltip</td></tr>
+<tr><td>Labels</td><td><code>.tag (--accent/--success/--warning/--danger/--info), .chip (aria-pressed), .count (--attention/--neutral), .dot[data-status], .status</code></td><td>Tag, ChipButton, CountBadge, StatusDot</td></tr>
+<tr><td>Switchers</td><td><code>.tabs + .tab[aria-selected], .seg + .seg__btn[aria-pressed]</code></td><td>Tabs, SegmentedControl</td></tr>
+<tr><td>Forms</td><td><code>.field (--error), .field__label/__help, .input, .select, .textarea, .search, .switch[aria-checked], .check, .radio, .form, .setting</code></td><td>FormField, SearchField</td></tr>
+<tr><td>Surfaces</td><td><code>.card, .disclosure (--row/--group), .dl, .drawer (--wide), .dialog (--md), .popover, .scrim, .inline-panel, .inline-editor, .table (data-stack)</code></td><td>Card, Disclosure, Drawer, Dialog, ConfirmDialog, InlinePanel, InlineEditor, DataTable</td></tr>
+<tr><td>Feedback</td><td><code>.toast-stack, .toast (--info/--success/--warning/--error), .banner, .alert, .empty, .error-state, .skeleton, .spinner, .progress, .disabled-reason, .save-status</code></td><td>Toast, Banner, ErrorState, EmptyState, Spinner, Skeleton, DisabledReason, SaveStatus</td></tr>
+<tr><td>Content</td><td><code>.prose, .msg, .code, .pre, .terminal, .composer</code></td><td>feedback.md, typography-spacing.md</td></tr>
+<tr><td>Helpers</td><td><code>.desk-only, .phone-only, .wide-only, .row-gap, .stack, .grow, .muted, .meta, .mono, .sr-only, .is-hover, .is-focus</code></td><td>static hover and focus states for mockups</td></tr>
+  </tbody></table>
+  <p>Status dots: <span class="dot" data-status="working"></span> working ·
+    <span class="dot" data-status="needs-input"></span> needs input ·
+    <span class="dot" data-status="idle"></span> idle ·
+    <span class="dot" data-status="done"></span> done ·
+    <span class="dot" data-status="starting"></span> starting ·
+    <span class="dot" data-status="stopped"></span> stopped ·
+    <span class="dot" data-status="running"></span> running ·
+    <span class="dot" data-status="offline"></span> offline (ring) ·
+    <span class="dot" data-status="stale"></span> stale (dashed). Shape and a word always go with colour.</p>
+
+  <h2>Pages and screens (15 pages, 150 screens)</h2>
+<h3><a href="shell.html">shell.html</a> · App shell <span class="tag">worked example</span></h3>
+<table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
+<tr><td><a href="shell.html#shell-wide"><code>shell-wide</code></a></td><td>Shell: Agents list and detail</td></tr>
+<tr><td><a href="shell.html#shell-detail"><code>shell-detail</code></a></td><td>Shell: detail with the list hidden; phone detail</td></tr>
+<tr><td><a href="shell.html#shell-splitters"><code>shell-splitters</code></a></td><td>Shell: splitters (focus and hover)</td></tr>
+<tr><td><a href="shell.html#shell-overflow"><code>shell-overflow</code></a></td><td>Shell: overflow menu (the More actions menu) in a pane header</td></tr>
+<tr><td><a href="shell.html#shell-open-menu"><code>shell-open-menu</code></a></td><td>Shell: menu button the <code>Open</code> menu button, tooltip; phone section-actions menu</td></tr>
+<tr><td><a href="shell.html#shell-banners"><code>shell-banners</code></a></td><td>Shell: banners (warnings, connection lost, polling failed)</td></tr>
+<tr><td><a href="shell.html#shell-more-sheet"><code>shell-more-sheet</code></a></td><td>Shell: phone More sheet; desktop status bar</td></tr>
+<tr><td><a href="shell.html#shell-toasts"><code>shell-toasts</code></a></td><td>Shell: toast stack</td></tr>
+<tr><td><a href="shell.html#shell-toast-kinds"><code>shell-toast-kinds</code></a></td><td>Shell: every toast kind</td></tr>
+<tr><td><a href="shell.html#shell-shortcuts"><code>shell-shortcuts</code></a></td><td>Shell: keyboard shortcuts panel (<code>?</code>)</td></tr>
+<tr><td><a href="shell.html#shell-appearance"><code>shell-appearance</code></a></td><td>Settings › Appearance: theme and scheme</td></tr>
+<tr><td><a href="shell.html#shell-login"><code>shell-login</code></a></td><td>Web: log in (session ended)</td></tr>
+</tbody></table>
+<h3><a href="agents.html">agents.html</a> · Agents: list and agent detail</h3>
+<table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
+<tr><td><a href="agents.html#agents-list"><code>agents-list</code></a></td><td>Full list: search, Status select, "Show hidden (n)" chip, environment chips (All, This machine, enrolled envs with online/offline/stale dots + words), groups Needs input / All agents, tree with parents and children …</td></tr>
+<tr><td><a href="agents.html#agents-list-status"><code>agents-list-status</code></a></td><td>Agents: status filter open</td></tr>
+<tr><td><a href="agents.html#agents-list-loading"><code>agents-list-loading</code></a></td><td>First load: <code>ListSkeleton</code> (6 rows, 2 lines) in the list; the detail pane shows nothing selected yet. No polling spinner in the top bar (A45)</td></tr>
+<tr><td><a href="agents.html#agents-empty"><code>agents-empty</code></a></td><td>"No agents yet" + <code>New agent…</code>; filtered: "No agents match" + <code>Clear filters</code>; "Every agent is hidden"</td></tr>
+<tr><td><a href="agents.html#agents-detail"><code>agents-detail</code></a></td><td>Pane header for a working agent: dot + status word, name, tags (env, repos, "3 children", "Started before the daemon", project tag), primary <code>Attach</code>, the <code>Open</code> menu button, <code>Stop</code>, More actions; …</td></tr>
+<tr><td><a href="agents.html#agents-detail-attached"><code>agents-detail-attached</code></a></td><td>Agent detail: attached</td></tr>
+<tr><td><a href="agents.html#agents-detail-runner"><code>agents-detail-runner</code></a></td><td>Agent detail: running runner</td></tr>
+<tr><td><a href="agents.html#agents-detail-offline"><code>agents-detail-offline</code></a></td><td>Agent on an offline environment: actions disabled with one DisabledReason line; More actions menu open with reasons on disabled items</td></tr>
+<tr><td><a href="agents.html#agents-rename"><code>agents-rename</code></a></td><td><code>Rename…</code> from More actions → InlineEditor on the title, with one error ("Name can't contain spaces")</td></tr>
+<tr><td><a href="agents.html#agents-remove"><code>agents-remove</code></a></td><td>ConfirmDialog "Remove fix-login and 3 agents it started?" with the removed tree, unchecked checkbox "Keep the agents it started on this environment; they become top-level" (RemoveDialog), <code>Cancel</code> / <code>Remove 4 agents</code>; second dialog state: busy …</td></tr>
+<tr><td><a href="agents.html#agents-remove-failed"><code>agents-remove-failed</code></a></td><td>Same dialog after failure: inline error Alert above the buttons, buttons enabled</td></tr>
+<tr><td><a href="agents.html#agents-orphan-shell"><code>agents-orphan-shell</code></a></td><td>A shell with no agent (OrphanShell): header with <code>Close</code> in More actions, terminal area placeholder</td></tr>
+<tr><td><a href="agents.html#agents-error"><code>agents-error</code></a></td><td>List failed to load ("Couldn't load agents" ErrorState + Retry + Details with the raw message); the <code>ws_missing</code> case explains "Install ws…" in plain words with the command in Details</td></tr>
+<tr><td><a href="agents.html#agents-toasts"><code>agents-toasts</code></a></td><td>Toasts for this area: "Started agent fix-login" + Open; "Hid fix-login" + Undo; "Stopped fix-login" + Resume; error "Couldn't stop …" (stays)</td></tr>
+</tbody></table>
+<h3><a href="conversation.html">conversation.html</a> · Conversation, terminal and reply</h3>
+<table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
+<tr><td><a href="conversation.html#conversation-view"><code>conversation-view</code></a></td><td>Conversation tab: user message, assistant prose with code, Task disclosure (closed), Thinking disclosure (open), tool rows (Bash, Edit, Read) as row disclosures with output in <code>.pre</code>, waiting hint, "Jump to …</td></tr>
+<tr><td><a href="conversation.html#conversation-states"><code>conversation-states</code></a></td><td>First load Spinner "Loading conversation"; an error ErrorState with Retry; an empty "No messages yet"</td></tr>
+<tr><td><a href="conversation.html#conversation-needs-input"><code>conversation-needs-input</code></a></td><td>Agent needs input: banner at top of the conversation ("fix-login needs input: allow <code>make deploy</code>?") with the action to Attach; reply box focused with placeholder and "Enter to send" hint visible on phone too …</td></tr>
+<tr><td><a href="conversation.html#terminal-view"><code>terminal-view</code></a></td><td>Terminal tab: <code>.terminal</code> with sample output and cursor, TerminalTools toolbar (every tool button with its label/tooltip: copy, paste, text view, keys…), Detach</td></tr>
+<tr><td><a href="conversation.html#terminal-detached"><code>terminal-detached</code></a></td><td>Terminal not attached: EmptyState "Not attached" + <code>Attach</code>; offline variant with DisabledReason</td></tr>
+<tr><td><a href="conversation.html#terminal-paste"><code>terminal-paste</code></a></td><td>Clipboard read failed → InlinePanel above the terminal "Paste into the terminal" with a text area, <code>Cancel</code>/<code>Paste</code></td></tr>
+<tr><td><a href="conversation.html#terminal-text"><code>terminal-text</code></a></td><td>"Terminal text" Drawer (wide) with selectable mono text and <code>Copy</code> (shows "Copied" state)</td></tr>
+<tr><td><a href="conversation.html#shell-view"><code>shell-view</code></a></td><td>Shell tab (dir terminal) for an agent</td></tr>
+<tr><td><a href="conversation.html#reply-states"><code>reply-states</code></a></td><td>Reply box: empty (Send disabled, placeholder says what to type), typing, sending (Send loading), send failed (inline error under the box)</td></tr>
+</tbody></table>
+<h3><a href="create.html">create.html</a> · New agent and new shell</h3>
+<table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
+<tr><td><a href="create.html#create-agent"><code>create-agent</code></a></td><td>New agent drawer over the Agents section: every field (Name, Task, repo specs with add/remove and ref, Offline: use the cache…, Environment, May start children on (scope), Runner, Model, Endpoint, Permission mode, role …</td></tr>
+<tr><td><a href="create.html#create-agent-errors"><code>create-agent-errors</code></a></td><td>Field errors on submit (empty Task, invalid name), focus on the first invalid field</td></tr>
+<tr><td><a href="create.html#create-agent-busy"><code>create-agent-busy</code></a></td><td>Submitting: <code>Start agent</code> loading, Esc and scrim ignored</td></tr>
+<tr><td><a href="create.html#create-agent-failed"><code>create-agent-failed</code></a></td><td>Server error: inline Alert above the footer, drawer stays open with input kept</td></tr>
+<tr><td><a href="create.html#create-agent-prefilled"><code>create-agent-prefilled</code></a></td><td>Opened from a repo (Repos › <code>New agent…</code>): repo spec prefilled</td></tr>
+<tr><td><a href="create.html#create-agent-offline-env"><code>create-agent-offline-env</code></a></td><td>Environment select with an offline env: option disabled with reason text; scope field shows offline envs as unavailable</td></tr>
+<tr><td><a href="create.html#create-shell"><code>create-shell</code></a></td><td>New shell drawer (title "New shell", button "Start shell"): Name, repos, environment</td></tr>
+<tr><td><a href="create.html#create-shell-failed"><code>create-shell-failed</code></a></td><td>New shell waits for the result: busy, then failure inline (A22)</td></tr>
+<tr><td><a href="create.html#create-discard"><code>create-discard</code></a></td><td>Closing a dirty drawer: ConfirmDialog "Discard changes?" <code>Keep editing</code> / <code>Discard</code></td></tr>
+</tbody></table>
+<h3><a href="reviews.html">reviews.html</a> · Reviews: list, pull request and review agent</h3>
+<table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
+<tr><td><a href="reviews.html#reviews-list"><code>reviews-list</code></a></td><td>Top bar: status text ("Checked 2 min ago"), <code>Check now</code>, <code>Watched repos…</code> (in More actions per navigation.md). List: search, the 3 selects, groups To review / Reviewing / Reviewed, Dismissed …</td></tr>
+<tr><td><a href="reviews.html#reviews-pr"><code>reviews-pr</code></a></td><td>PR pane: header (title, <code>owner/repo#n</code>, state, MergeBadge with its reason visible, primary <code>Review</code>, <code>Ask Claude</code>, <code>Open on Forgejo</code>, More actions: Review with options…, …</td></tr>
+<tr><td><a href="reviews.html#reviews-pr-reviewing"><code>reviews-pr-reviewing</code></a></td><td>Review running: Review agent tab with ReviewCard(s) (status, profile, progress text "1 of 4 profiles submitted", Disclosure body, remove), <code>Review</code> disabled with reason</td></tr>
+<tr><td><a href="reviews.html#reviews-out-of-date"><code>reviews-out-of-date</code></a></td><td>Out-of-date banner ("New commits since this review") with <code>Review again</code> primary; GhAlert banner (gh missing / not signed in) with plain words and the command in Details</td></tr>
+<tr><td><a href="reviews.html#reviews-older-menu"><code>reviews-older-menu</code></a></td><td>Older reviews MenuButton open: items <code>{sha} · {age} · {workspace}</code></td></tr>
+<tr><td><a href="reviews.html#reviews-start"><code>reviews-start</code></a></td><td>"Review with options…" Drawer (A21i): every StartReviewDialog field; busy state (Esc blocked) on phone</td></tr>
+<tr><td><a href="reviews.html#reviews-watched"><code>reviews-watched</code></a></td><td>Watched repos Drawer (A21l): repo rows with switches (auto-review etc. from the source), add, optimistic SaveStatus</td></tr>
+<tr><td><a href="reviews.html#reviews-remove-agent"><code>reviews-remove-agent</code></a></td><td>ConfirmDialog "Remove review agent …?" (A21m)</td></tr>
+<tr><td><a href="reviews.html#reviews-empty"><code>reviews-empty</code></a></td><td>Not set up: "Watch a repo to see its pull requests" + <code>Watched repos…</code>; filtered: "No pull requests match" + <code>Clear filters</code>; nothing selected</td></tr>
+<tr><td><a href="reviews.html#reviews-errors"><code>reviews-errors</code></a></td><td>List error (ErrorState + Retry); Dismiss toast with Undo; "Couldn't post…" error toast</td></tr>
+</tbody></table>
+<h3><a href="report.html">report.html</a> · Reviews: findings report, Post a review, Fix</h3>
+<table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
+<tr><td><a href="report.html#report-findings"><code>report-findings</code></a></td><td>Findings tab: summary line, filter chips (priorities, profiles as tiles, <code>Show superseded</code> as a toggle chip, not a one-item menu), bands (Must fix, Should fix, Optional collapsed), finding rows (priority tag, …</td></tr>
+<tr><td><a href="report.html#report-finding-open"><code>report-finding-open</code></a></td><td>An expanded finding: body, suggestions list (1–9), code excerpt, <code>Act again</code> button, note field</td></tr>
+<tr><td><a href="report.html#report-loading"><code>report-loading</code></a></td><td>Report loading (Skeleton rows) and refresh after a decision (LinearProgress at top, content kept)</td></tr>
+<tr><td><a href="report.html#report-error"><code>report-error</code></a></td><td>"Couldn't load the report" ErrorState with Details + Retry</td></tr>
+<tr><td><a href="report.html#report-disabled"><code>report-disabled</code></a></td><td><code>Comment…</code> / <code>Fix…</code> disabled with a DisabledReason ("Decide at least one finding first" / "The review is still running") (A49)</td></tr>
+<tr><td><a href="report.html#report-post"><code>report-post</code></a></td><td>Post a review Drawer (wide, A21j): Verdict (was "Event": Comment, Approve, Request changes), body, per-finding comments list, <code>Post review</code> primary, Mod+Enter hint; findings stay visible behind it on desktop</td></tr>
+<tr><td><a href="report.html#report-post-busy"><code>report-post-busy</code></a></td><td>Posting (loading), then failure inline Alert; Esc blocked</td></tr>
+<tr><td><a href="report.html#report-fix"><code>report-fix</code></a></td><td>Fix N findings Drawer (wide, A21k): every FixDialog field (agent/runner/model choices, instructions), <code>Start fix</code></td></tr>
+<tr><td><a href="report.html#report-empty"><code>report-empty</code></a></td><td>"No findings" (review clean) and "No findings match the filters" + <code>Clear filters</code></td></tr>
+</tbody></table>
+<h3><a href="loops.html">loops.html</a> · Loops: list, detail, form, history and memory</h3>
+<table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
+<tr><td><a href="loops.html#loops-list"><code>loops-list</code></a></td><td>Env filter, groups per environment (offline group with reason), rows: dot (status), name, every/next run, paused tag, attention tag</td></tr>
+<tr><td><a href="loops.html#loops-detail"><code>loops-detail</code></a></td><td>Loop detail: header + every card with every fact (Every, Next run, Last run, Last check, Runs, Keep, Timeout, Runner, Model, Endpoint, Permission mode, Prompt, Gate script, Repos, Variables / "No variables")</td></tr>
+<tr><td><a href="loops.html#loops-form"><code>loops-form</code></a></td><td>Pane view "Edit loop" / "New loop": every LoopForm field (Name, Every + unit, Keep runs, Timeout, Hide runs in Agents + helper, Agent fields, Prompt, Gate script editor, Repos, Variables editor with add/remove), sticky …</td></tr>
+<tr><td><a href="loops.html#loops-form-errors"><code>loops-form-errors</code></a></td><td>Validation on submit and a server error Alert above the footer</td></tr>
+<tr><td><a href="loops.html#loops-allow-script"><code>loops-allow-script</code></a></td><td>ConfirmDialog "Save and allow this script to run on mini?" / <code>Save and allow</code> (A22f, A105)</td></tr>
+<tr><td><a href="loops.html#loops-history"><code>loops-history</code></a></td><td>History card: DataTable of runs (status, started, duration, agent link, result) with <code>Run details</code> opening a Drawer (A22g) with all RunDialog facts; <code>Clear history…</code></td></tr>
+<tr><td><a href="loops.html#loops-memory"><code>loops-memory</code></a></td><td>Memory card: DataTable key/value with InlineEditor on one row (Save/Cancel), <code>Add memory…</code> inline, delete key → toast with Undo; <code>Clear memory…</code></td></tr>
+<tr><td><a href="loops.html#loops-confirms"><code>loops-confirms</code></a></td><td>Delete loop / Clear history / Clear memory ConfirmDialogs (desktop shows Delete loop busy, phone shows Clear history)</td></tr>
+<tr><td><a href="loops.html#loops-empty"><code>loops-empty</code></a></td><td>"No loops yet" + <code>New loop…</code>; History "No runs yet" + <code>Run now</code>; Memory "Nothing remembered yet" + <code>Add memory…</code></td></tr>
+<tr><td><a href="loops.html#loops-states"><code>loops-states</code></a></td><td>List loading Skeleton; memory/history load ErrorState with Retry (was muted text, A41); env offline banner</td></tr>
+</tbody></table>
+<h3><a href="repos.html">repos.html</a> · Repos</h3>
+<table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
+<tr><td><a href="repos.html#repos-list"><code>repos-list</code></a></td><td>Top bar: summary ("14 repos · 2.1 GB"), <code>Fetch all</code>, <code>Add repo…</code>; list with search and host/owner groups, rows (name, last fetched, size)</td></tr>
+<tr><td><a href="repos.html#repos-detail"><code>repos-detail</code></a></td><td>Repo pane: header facts (url, cache path with Copy, default branch, size, last fetch), Branches tab with RefsTable (row actions visible: New agent here, New shell here, …; workspace chips), RepoReviewsCard (auto-review …</td></tr>
+<tr><td><a href="repos.html#repos-tabs"><code>repos-tabs</code></a></td><td>Tags tab and Workspaces tab (desktop Tags, phone Workspaces)</td></tr>
+<tr><td><a href="repos.html#repos-add"><code>repos-add</code></a></td><td>Add repo InlinePanel at top of the list: url field, preview line, <code>Add</code>; cloning progress (determinate)</td></tr>
+<tr><td><a href="repos.html#repos-add-error"><code>repos-add-error</code></a></td><td>Invalid URL field error; clone failed inline Alert</td></tr>
+<tr><td><a href="repos.html#repos-remove"><code>repos-remove</code></a></td><td>ConfirmDialog "Remove repo owner/name from the cache?" + busy</td></tr>
+<tr><td><a href="repos.html#repos-fetch"><code>repos-fetch</code></a></td><td>Fetch running (button loading), Fetch all toast with count, fetch failure error toast with Retry</td></tr>
+<tr><td><a href="repos.html#repos-empty"><code>repos-empty</code></a></td><td>"No cached repos yet" + <code>Add repo…</code>; search no results + Clear</td></tr>
+</tbody></table>
+<h3><a href="artifacts.html">artifacts.html</a> · Artifacts: list, viewers, comments</h3>
+<table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
+<tr><td><a href="artifacts.html#artifacts-list"><code>artifacts-list</code></a></td><td>Kind chips, search, rows (kind icon, name, rev, open threads, age), drop zone hint, paste hint</td></tr>
+<tr><td><a href="artifacts.html#artifacts-markdown"><code>artifacts-markdown</code></a></td><td>Markdown artifact: header, revision select, viewer with a highlighted anchor (<code>--color-highlight</code>), comment margin with threads (open + resolved Disclosure), splitter between</td></tr>
+<tr><td><a href="artifacts.html#artifacts-image"><code>artifacts-image</code></a></td><td>Image viewer with Fit / 100% segmented control</td></tr>
+<tr><td><a href="artifacts.html#artifacts-text"><code>artifacts-text</code></a></td><td>Text viewer with line numbers</td></tr>
+<tr><td><a href="artifacts.html#artifacts-comment-new"><code>artifacts-comment-new</code></a></td><td>Selection → New comment Popover (focus inside) with composer; phone bottom sheet</td></tr>
+<tr><td><a href="artifacts.html#artifacts-thread"><code>artifacts-thread</code></a></td><td>Thread with replies, Reply composer, <code>Resolve</code> → toast with Undo (reopen)</td></tr>
+<tr><td><a href="artifacts.html#artifacts-conversations"><code>artifacts-conversations</code></a></td><td>ConversationsSection: agents that read/cited this artifact (Disclosure)</td></tr>
+<tr><td><a href="artifacts.html#artifacts-upload"><code>artifacts-upload</code></a></td><td>Uploading progress, upload failed Alert, drop zone active state</td></tr>
+<tr><td><a href="artifacts.html#artifacts-delete"><code>artifacts-delete</code></a></td><td>ConfirmDialog "Delete artifact design-review.md?" + busy/failed</td></tr>
+<tr><td><a href="artifacts.html#artifacts-empty-error"><code>artifacts-empty-error</code></a></td><td>"No artifacts yet" + <code>Upload…</code>; pane ErrorState with Retry (sticky error today)</td></tr>
+<tr><td><a href="artifacts.html#artifacts-loading"><code>artifacts-loading</code></a></td><td>Artifacts: loading</td></tr>
+<tr><td><a href="artifacts.html#artifacts-revision-loading"><code>artifacts-revision-loading</code></a></td><td>Artifacts: loading a revision</td></tr>
+<tr><td><a href="artifacts.html#artifacts-older-revision"><code>artifacts-older-revision</code></a></td><td>Artifacts: older revision</td></tr>
+<tr><td><a href="artifacts.html#artifacts-image-broken"><code>artifacts-image-broken</code></a></td><td>Artifacts: image that won't load</td></tr>
+<tr><td><a href="artifacts.html#artifacts-reply-busy"><code>artifacts-reply-busy</code></a></td><td>Artifacts: reply sending</td></tr>
+<tr><td><a href="artifacts.html#artifacts-post-busy"><code>artifacts-post-busy</code></a></td><td>Artifacts: comment posting</td></tr>
+<tr><td><a href="artifacts.html#artifacts-copy"><code>artifacts-copy</code></a></td><td>Artifacts: copy reference</td></tr>
+<tr><td><a href="artifacts.html#artifacts-notices"><code>artifacts-notices</code></a></td><td>Artifacts: thread notices</td></tr>
+<tr><td><a href="artifacts.html#artifacts-no-match"><code>artifacts-no-match</code></a></td><td>Artifacts: no match</td></tr>
+</tbody></table>
+<h3><a href="wiki.html">wiki.html</a> · Wiki</h3>
+<table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
+<tr><td><a href="wiki.html#wiki-tree"><code>wiki-tree</code></a></td><td>Workspace picker, scope chips (with stale/unreachable tags), tree with folders and pages, selected page</td></tr>
+<tr><td><a href="wiki.html#wiki-page"><code>wiki-page</code></a></td><td>Page view: title, scope tag, project tag, Markdown with headings, code, a Mermaid diagram (themed), wiki links; Backlinks panel; Conversations panel</td></tr>
+<tr><td><a href="wiki.html#wiki-editor"><code>wiki-editor</code></a></td><td>Editor with SplitPane preview (desktop), Tabs Edit/Preview (phone), Save loading → SaveStatus "Saved", Save disabled reason for a new page without a name</td></tr>
+<tr><td><a href="wiki.html#wiki-new-page"><code>wiki-new-page</code></a></td><td>New page: path field, scope select, editor</td></tr>
+<tr><td><a href="wiki.html#wiki-conflict"><code>wiki-conflict</code></a></td><td>Edit conflict Dialog: <code>Keep editing</code>, <code>Reload</code> (drops the draft), <code>Overwrite</code> (danger)</td></tr>
+<tr><td><a href="wiki.html#wiki-discard"><code>wiki-discard</code></a></td><td>"Discard changes?" ConfirmDialog replacing <code>window.confirm</code> (also on section change)</td></tr>
+<tr><td><a href="wiki.html#wiki-move"><code>wiki-move</code></a></td><td>Move InlinePanel under the page header (path field, Move), error case</td></tr>
+<tr><td><a href="wiki.html#wiki-delete"><code>wiki-delete</code></a></td><td>ConfirmDialog "Delete page Setup?" + busy</td></tr>
+<tr><td><a href="wiki.html#wiki-project"><code>wiki-project</code></a></td><td>Project tag InlineEditor (A22c)</td></tr>
+<tr><td><a href="wiki.html#wiki-search"><code>wiki-search</code></a></td><td>Search view: field, scope filter chips, results with snippets (<code>mark</code>), syntax Popover open (14 rows as a table); phone: bottom sheet</td></tr>
+<tr><td><a href="wiki.html#wiki-graph"><code>wiki-graph</code></a></td><td>Graph view: SVG nodes with scope shape + label (not colour only, A91), legend, text alternative list (A97), page filter select</td></tr>
+<tr><td><a href="wiki.html#wiki-check"><code>wiki-check</code></a></td><td>Check results (broken links etc.)</td></tr>
+<tr><td><a href="wiki.html#wiki-states"><code>wiki-states</code></a></td><td>Global scope unreachable Banner + cached tree; write warning Banner (A43); sync running/failed toast; list loading Skeleton; page load ErrorState with Retry; "No pages in this scope yet" + <code>New page…</code></td></tr>
+</tbody></table>
+<h3><a href="stats.html">stats.html</a> · Stats</h3>
+<table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
+<tr><td><a href="stats.html#stats-overview"><code>stats-overview</code></a></td><td>Today: every card with every value (System CPU/RAM/disk/load, Usage totals incl. cost "estimated at API rates" visible, Models table, Token kinds bar with labelled segments, Languages with visible % (A81), …</td></tr>
+<tr><td><a href="stats.html#stats-window"><code>stats-window</code></a></td><td>30 days selected (list highlights it), cards with longer ranges</td></tr>
+<tr><td><a href="stats.html#stats-loading"><code>stats-loading</code></a></td><td>First load Skeleton cards</td></tr>
+<tr><td><a href="stats.html#stats-error"><code>stats-error</code></a></td><td>No data: ErrorState + Retry; with data: warning Banner "Couldn't refresh since 14:02. Retrying." + <code>Retry now</code> (A42)</td></tr>
+<tr><td><a href="stats.html#stats-empty"><code>stats-empty</code></a></td><td>"No usage yet" for a window with no sessions; Models card empty</td></tr>
+</tbody></table>
+<h3><a href="settings-1.html">settings-1.html</a> · Settings (1): Repos, Reviews, Forges, Notifications, Workspaces</h3>
+<table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
+<tr><td><a href="settings-1.html#settings-repos"><code>settings-repos</code></a></td><td>Repos group: every row (owners list with remove + Undo, add owner, paths, defaults), SaveStatus "Saved" on one row</td></tr>
+<tr><td><a href="settings-1.html#settings-reviews"><code>settings-reviews</code></a></td><td>Reviews group: every row + reviewer profiles table (name, description visible, badges), <code>Add profile…</code>, <code>Reset to defaults</code> with reason when disabled</td></tr>
+<tr><td><a href="settings-1.html#settings-profile-editor"><code>settings-profile-editor</code></a></td><td>Profile editor pane view: every field and tab, Mod+Enter hint, sticky footer, dirty state</td></tr>
+<tr><td><a href="settings-1.html#settings-profile-confirm"><code>settings-profile-confirm</code></a></td><td>Delete profile / Reset profile ConfirmDialogs</td></tr>
+<tr><td><a href="settings-1.html#settings-forges"><code>settings-forges</code></a></td><td>Forges: hosts table (host, kind, token state, actions), Set token InlineEditor in a row, Remove token ConfirmDialog trigger, add host InlinePanel; one error shown once (inline only, A38)</td></tr>
+<tr><td><a href="settings-1.html#settings-notifications"><code>settings-notifications</code></a></td><td>Every notification row; web-only browser push row with its permission states and help text in plain words</td></tr>
+<tr><td><a href="settings-1.html#settings-workspaces"><code>settings-workspaces</code></a></td><td>Workspaces group rows (incl. the web-only note)</td></tr>
+<tr><td><a href="settings-1.html#settings-save-failed"><code>settings-save-failed</code></a></td><td>An autosaved switch that failed: reverted + "Couldn't save" + Retry</td></tr>
+<tr><td><a href="settings-1.html#settings-loading"><code>settings-loading</code></a></td><td>Group loading (Spinner 24 "Loading settings")</td></tr>
+</tbody></table>
+<h3><a href="settings-2.html">settings-2.html</a> · Settings (2): Models, Agent roles, Environments, About</h3>
+<table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
+<tr><td><a href="settings-2.html#settings-models"><code>settings-models</code></a></td><td>Endpoints table + Models table (stacked on phone, A88), health dots with words, "Model roles" (renamed), <code>Restart daemon</code></td></tr>
+<tr><td><a href="settings-2.html#settings-models-edit"><code>settings-models-edit</code></a></td><td>Add/Edit endpoint InlinePanel with field errors; Add model InlinePanel</td></tr>
+<tr><td><a href="settings-2.html#settings-roles"><code>settings-roles</code></a></td><td>Agent roles table, <code>Add role…</code>, badges</td></tr>
+<tr><td><a href="settings-2.html#settings-role-editor"><code>settings-role-editor</code></a></td><td>Role editor pane view, every field, sticky footer</td></tr>
+<tr><td><a href="settings-2.html#settings-roles-confirm"><code>settings-roles-confirm</code></a></td><td>Remove role / Reset role ConfirmDialogs; Remove endpoint / Remove model confirms</td></tr>
+<tr><td><a href="settings-2.html#settings-environments"><code>settings-environments</code></a></td><td>Environments: list with status (online/offline/stale with words), per-env settings card, CA card, <code>Add environment…</code></td></tr>
+<tr><td><a href="settings-2.html#settings-env-add"><code>settings-env-add</code></a></td><td>Add / rotate environment Dialog: form, then the one-time code view (<code>Copy</code> → Copied, <code>Done</code>; Esc and backdrop ignored, A28)</td></tr>
+<tr><td><a href="settings-2.html#settings-env-remove"><code>settings-env-remove</code></a></td><td>Remove / cancel environment ConfirmDialog (<code>Cancel</code> not "Keep"); Rotate the CA ConfirmDialog in danger style</td></tr>
+<tr><td><a href="settings-2.html#settings-about"><code>settings-about</code></a></td><td>About: version, paths with Copy (button turns "Copied"), Keyboard shortcuts…, web: Log out</td></tr>
+</tbody></table>
+<h3><a href="dialogs.html">dialogs.html</a> · Dialogs and confirmations catalogue</h3>
+<table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
+<tr><td><a href="dialogs.html#dialogs-confirm"><code>dialogs-confirm</code></a></td><td>ConfirmDialog anatomy over a dimmed app: question title, one-sentence body with the irreversible part bold, optional checkbox, <code>Cancel</code> (initial focus ring) + danger verb</td></tr>
+<tr><td><a href="dialogs.html#dialogs-confirm-busy"><code>dialogs-confirm-busy</code></a></td><td>Danger button loading, both disabled, Esc ignored</td></tr>
+<tr><td><a href="dialogs.html#dialogs-confirm-failed"><code>dialogs-confirm-failed</code></a></td><td>Inline error Alert above the buttons, buttons enabled again</td></tr>
+<tr><td><a href="dialogs.html#dialogs-blocking"><code>dialogs-blocking</code></a></td><td>Blocking Dialog pattern (enrolment code style): no close, <code>Copy</code> + <code>Done</code></td></tr>
+<tr><td><a href="dialogs.html#dialogs-drawer"><code>dialogs-drawer</code></a></td><td>Drawer anatomy: header with Close, scrollable body, sticky footer; light scrim on compact; dirty close → "Discard changes?"</td></tr>
+<tr><td><a href="dialogs.html#dialogs-inline"><code>dialogs-inline</code></a></td><td>InlinePanel and InlineEditor anatomy (one each), with error state</td></tr>
+<tr><td><a href="dialogs.html#dialogs-popover"><code>dialogs-popover</code></a></td><td>Popover anatomy; phone bottom sheet</td></tr>
+<tr><td><a href="dialogs.html#dialogs-map"><code>dialogs-map</code></a></td><td>Not an app frame: a <code>.kit-doc</code> table inside the section listing all 36 ids → pattern → link to the screen that shows it (<code>agents.html#agents-remove</code>, …; use the ids fixed in this tasks file). Put …</td></tr>
+</tbody></table>
+<h3><a href="states.html">states.html</a> · Empty, loading and error states catalogue</h3>
+<table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
+<tr><td><a href="states.html#states-empty"><code>states-empty</code></a></td><td>Every empty state from feedback.md's "Required copy" table as EmptyState specimens (heading, sentence, action), in a grid</td></tr>
+<tr><td><a href="states.html#states-loading"><code>states-loading</code></a></td><td>ListSkeleton (6 rows, 1 and 2 lines), Spinner 16 and 24 with names, button <code>loading</code>, refresh LinearProgress over kept content, determinate progress "Cloning owner/repo… 40 %", long task status text</td></tr>
+<tr><td><a href="states.html#states-errors"><code>states-errors</code></a></td><td>ErrorState with Details open, field error, form error Alert, error toast, Banner (danger and warning)</td></tr>
+<tr><td><a href="states.html#states-disabled"><code>states-disabled</code></a></td><td>DisabledReason under an action group, disabled menu item with reason, composer Send disabled with placeholder, SaveStatus (Saving…, Saved, Couldn't save + Retry)</td></tr>
+<tr><td><a href="states.html#states-web-loading"><code>states-web-loading</code></a></td><td>Web root start-up: centred Spinner 24 "Loading Workspaces" (was 40 px)</td></tr>
+<tr><td><a href="states.html#states-nothing-selected"><code>states-nothing-selected</code></a></td><td>"Select an agent" / "Select a pull request" detail empties with the section's create action as secondary (wide only)</td></tr>
+</tbody></table>
+</main>
+</body>
+</html>

@@ -1,0 +1,708 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mockups · Repos</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="kit.css">
+  <script src="kit.js"></script>
+</head>
+<body>
+<!--
+  Repos (T7). Same structure as shell.html: one section per screen, one frame
+  per section. Sources: desktop/src/features/repos (+ reviews RepoReviewsCard and
+  RepoSlots). Labels are the source labels, or the renames in docs/ui/terminology.md.
+-->
+<main class="kit-screens">
+
+  <div class="kit-intro kit-doc">
+    <h1>Repos</h1>
+    <p>The cached repos: the list grouped by host and owner, the repo pane (facts, the Branches,
+      Tags and Workspaces tabs, the Pull request reviews card), Add repo, Remove repo, Fetch and
+      the empty and error states. Rules: <a href="../layout.md">layout</a>,
+      <a href="../navigation.md">navigation</a>, <a href="../disclosure.md">disclosure</a>,
+      <a href="../feedback.md">feedback</a>, <a href="../terminology.md">terminology</a>.</p>
+  </div>
+
+  <!-- ================================================================ 1 -->
+  <section class="screen" id="repos-list">
+    <header class="screen__head">
+      <h2>Repos: list, nothing selected</h2>
+      <p class="screen__audit">Audit: A36 (toast severity), A74 (Reviews icons in the list), A81 (eye and bolt get labels), A47 (empty actions, see repos-empty and repos-add)</p>
+      <ul class="screen__notes">
+        <li>Top bar: summary "14 repos · 2.1 GB", <code>Fetch all</code> (phone: in More actions), <code>Add repo…</code> (primary; it opens the form).</li>
+        <li>List: search "Filter repos", host/owner groups with counts, rows with name, last fetch or "fetching…", the watched eye and auto-review bolt icons (labelled).</li>
+        <li>Desktop: with nothing selected the pane says "Select a repo to see its branches."</li>
+        <li>Toasts: info for remove, success for add and "already cached" (A36: remove is info, add is success, as in source).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Repos</span>
+          <span class="muted">14 repos · 2.1 GB</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn desk-only">Fetch all</button>
+          <button type="button" class="btn btn--primary">Add repo…</button>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="repos"></nav>
+        <aside class="list" aria-label="Repos">
+          <div class="list__header">
+            <div class="search">
+              <span class="icon" data-icon="search"></span>
+              <input class="input" type="search" placeholder="Filter repos" aria-label="Filter repos">
+            </div>
+          </div>
+          <div class="list__body" role="tree" aria-label="Repos">
+            <div class="list__group"><span class="group-label">github.com/owner</span><span class="count count--neutral">2</span></div>
+            <div class="row" role="treeitem" aria-selected="false">
+              <span class="row__main"><span class="row__title">repo</span><span class="row__meta">main · 14 branches · 3 workspaces</span></span>
+              <span class="row__trail"><span class="icon" data-icon="eye" role="img" aria-label="Watched in Reviews"></span><span class="icon" data-icon="bolt" role="img" aria-label="Auto-review on"></span>2m</span>
+            </div>
+            <div class="row" role="treeitem" aria-selected="false">
+              <span class="row__main"><span class="row__title">docs</span><span class="row__meta">main · 3 branches · 1 workspace</span></span>
+              <span class="row__trail">3d</span>
+            </div>
+            <div class="list__group"><span class="group-label">git.example.com/team</span><span class="count count--neutral">1</span></div>
+            <div class="row" role="treeitem" aria-selected="false">
+              <span class="row__main"><span class="row__title">infra</span><span class="row__meta">main · 6 branches · 2.1 GB</span></span>
+              <span class="row__trail"><span class="icon" data-icon="eye" role="img" aria-label="Watched in Reviews"></span>1h</span>
+            </div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="300" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
+        <main class="main">
+          <div class="empty"><p>Select a repo to see its branches.</p></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="repos"></nav>
+      </div>
+      <div class="menu" role="menu" aria-label="More actions" style="top: 56px; right: var(--space-4)">
+        <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="refresh"></span>Fetch all</button>
+      </div>
+      <section class="toast-stack" aria-label="Notifications">
+        <div class="toast toast--info"><span class="icon" data-icon="info"></span><div class="toast__body"><span>Removed git.example.com/team/infra from the cache</span></div><button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button></div>
+        <div class="toast toast--success"><span class="icon" data-icon="success"></span><div class="toast__body"><span>Added owner/tools</span></div><button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button></div>
+        <div class="toast toast--success"><span class="icon" data-icon="success"></span><div class="toast__body"><span>owner/repo was already cached</span></div><button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button></div>
+        <div class="toast toast--error"><span class="icon" data-icon="error"></span><div class="toast__body"><span>Couldn't remove owner/repo from the cache.</span></div><button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button></div>
+      </section>
+    </div>
+  </section>
+
+  <!-- ================================================================ 2 -->
+  <section class="screen" id="repos-detail">
+    <header class="screen__head">
+      <h2>Repos: repo detail</h2>
+      <p class="screen__audit">Audit: A15 and A66 (tabs with aria-controls), A49 (auto-review reason), A81 (copy hint is visible), A84 (row actions always visible)</p>
+      <ul class="screen__notes">
+        <li>Header: <code>Fetch</code>, <code>New agent…</code> (primary), <code>New shell…</code>, More actions: <code>Copy cache path</code>, <code>New shell…</code>, <code>Remove…</code>.</li>
+        <li>Facts as a list: URL, cache path with <code>Copy</code> (was a hidden title), default branch, size, last fetch.</li>
+        <li>Pull request reviews card: Watch and Auto-review switches, status, <code>Show in Reviews</code>. Auto-review says why it is off when Watch is off.</li>
+        <li>Branches table: row actions (<code>New agent here</code>, <code>New shell here</code>) always visible; workspace chips are kept. Phone: stacked rows.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Repos</span>
+          <span class="muted">14 repos · 2.1 GB</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn desk-only">Fetch all</button>
+          <button type="button" class="btn btn--primary">Add repo…</button>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="repos"></nav>
+        <aside class="list" aria-label="Repos">
+          <div class="list__header">
+            <div class="search"><span class="icon" data-icon="search"></span><input class="input" type="search" placeholder="Filter repos" aria-label="Filter repos"></div>
+          </div>
+          <div class="list__body" role="tree" aria-label="Repos">
+            <div class="list__group"><span class="group-label">github.com/owner</span><span class="count count--neutral">2</span></div>
+            <div class="row" role="treeitem" aria-selected="true" aria-current="true">
+              <span class="row__main"><span class="row__title">repo</span><span class="row__meta">main · 14 branches · 3 workspaces</span></span>
+              <span class="row__trail"><span class="icon" data-icon="eye" role="img" aria-label="Watched in Reviews"></span><span class="icon" data-icon="bolt" role="img" aria-label="Auto-review on"></span>2m</span>
+            </div>
+            <div class="row" role="treeitem" aria-selected="false">
+              <span class="row__main"><span class="row__title">docs</span><span class="row__meta">main · 3 branches · 1 workspace</span></span>
+              <span class="row__trail">3d</span>
+            </div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="300" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back" aria-label="Back"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><h1><span class="muted">owner/</span>repo</h1></div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn desk-only">Fetch</button>
+              <button type="button" class="btn btn--outlined desk-only">New shell…</button>
+              <button type="button" class="btn btn--primary">New agent…</button>
+              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu" aria-expanded="true"><span class="icon" data-icon="more"></span></button>
+            </div>
+          </header>
+          <div class="pane-body stack stack--loose">
+            <dl class="dl">
+              <dt>URL</dt><dd class="mono">https://github.com/owner/repo</dd>
+              <dt>Cache path</dt><dd><span class="mono">~/.cache/ws/repos/github.com/owner/repo</span> <button type="button" class="btn btn--neutral" aria-label="Copy cache path">Copy</button></dd>
+              <dt>Default branch</dt><dd class="mono">main</dd>
+              <dt>Size</dt><dd>412 MB</dd>
+              <dt>Last fetch</dt><dd>3m ago</dd>
+            </dl>
+
+            <section class="card" aria-label="Pull request reviews">
+              <header class="card__header">
+                <h3>Pull request reviews</h3>
+                <span class="grow"></span>
+                <span class="muted">3 open · checked 4m ago</span>
+                <button type="button" class="btn btn--outlined">Show in Reviews</button>
+              </header>
+              <div class="card__body stack">
+                <div class="setting">
+                  <span class="setting__label" id="repo-watch-label">Watch pull requests</span>
+                  <div class="setting__control">
+                    <button type="button" class="switch" role="switch" aria-checked="true" aria-labelledby="repo-watch-label"><span class="switch__track"></span></button>
+                    <span class="field__help">Check this repo's open PRs every 5 minutes and list them in Reviews.</span>
+                  </div>
+                </div>
+                <div class="setting">
+                  <span class="setting__label" id="repo-auto-label">Review new pull requests automatically</span>
+                  <div class="setting__control">
+                    <button type="button" class="switch" role="switch" aria-checked="true" aria-labelledby="repo-auto-label"><span class="switch__track"></span></button>
+                    <span class="field__help">Start a review agent for each new PR that matches your review rules in Settings.</span>
+                  </div>
+                </div>
+                <p class="alert alert--warning" role="status"><span class="icon" data-icon="warning"></span><span>gh: API rate limit reached. Checks resume at 14:20.</span></p>
+              </div>
+            </section>
+
+            <div>
+              <div class="tabs" role="tablist" aria-label="Refs">
+                <button type="button" class="tab" role="tab" aria-selected="true" aria-controls="repo-detail-refs">Branches <span class="count count--neutral">14</span></button>
+                <button type="button" class="tab" role="tab" aria-selected="false">Tags <span class="count count--neutral">6</span></button>
+                <button type="button" class="tab" role="tab" aria-selected="false">Workspaces <span class="count count--neutral">2</span></button>
+              </div>
+              <div class="search"><span class="icon" data-icon="search"></span><input class="input" type="search" placeholder="Filter branches" aria-label="Filter branches"></div>
+              <div id="repo-detail-refs" role="tabpanel" aria-label="Branches">
+                <div class="table-scroll"><table class="table" data-stack aria-label="Branches">
+                  <thead><tr><th>Branch</th><th>Last commit</th><th>Author</th><th>Updated</th><th>Workspaces</th></tr></thead>
+                  <tbody>
+                    <tr>
+                      <td data-label="Branch" class="mono">main <span class="tag">default</span></td>
+                      <td data-label="Last commit">Fix session expiry on refresh <span class="muted mono" title="2f9c1ab Fix session expiry on refresh">2f9c1ab</span></td>
+                      <td data-label="Author" class="muted">mara</td>
+                      <td data-label="Updated" class="muted">2h</td>
+                      <td data-label="Workspaces"><span class="row-gap"><button type="button" class="chip">wiki-scopes</button><button type="button" class="btn btn--neutral" aria-label="New agent here on main">New agent here</button><button type="button" class="btn btn--neutral" aria-label="New shell here on main">New shell here</button></span></td>
+                    </tr>
+                    <tr>
+                      <td data-label="Branch" class="mono">feat/tabs</td>
+                      <td data-label="Last commit">Add tabs to repo detail <span class="muted mono" title="9d01e44 Add tabs to repo detail">9d01e44</span></td>
+                      <td data-label="Author" class="muted">mara</td>
+                      <td data-label="Updated" class="muted">1d</td>
+                      <td data-label="Workspaces"><span class="row-gap"><button type="button" class="chip">fix-login</button><button type="button" class="btn btn--neutral" aria-label="New agent here on feat/tabs">New agent here</button><button type="button" class="btn btn--neutral" aria-label="New shell here on feat/tabs">New shell here</button></span></td>
+                    </tr>
+                    <tr>
+                      <td data-label="Branch" class="mono">ci/cache-warmup</td>
+                      <td data-label="Last commit">Warm the cache in CI</td>
+                      <td data-label="Author" class="muted">ci-bot</td>
+                      <td data-label="Updated" class="muted">5d</td>
+                      <td data-label="Workspaces"><span class="row-gap"><button type="button" class="btn btn--neutral" aria-label="New agent here on ci/cache-warmup">New agent here</button><button type="button" class="btn btn--neutral" aria-label="New shell here on ci/cache-warmup">New shell here</button></span></td>
+                    </tr>
+                  </tbody>
+                </table></div>
+              </div>
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="repos"></nav>
+      </div>
+      <div class="menu" role="menu" aria-label="More actions" style="top: 132px; right: var(--space-4)">
+        <div class="phone-only">
+          <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="refresh"></span>Fetch</button>
+          <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="plus"></span>New shell…</button>
+          <div class="menu__divider" role="separator"></div>
+        </div>
+        <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="copy"></span>Copy cache path</button>
+        <div class="menu__divider" role="separator"></div>
+        <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="trash"></span>Remove…</button>
+      </div>
+      <section class="toast-stack" aria-label="Notifications">
+        <div class="toast toast--info"><span class="icon" data-icon="info"></span><div class="toast__body"><span>Copied the cache path</span></div><button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button></div>
+        <div class="toast toast--error"><span class="icon" data-icon="error"></span><div class="toast__body"><span>Couldn't copy the cache path</span></div><button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button></div>
+      </section>
+    </div>
+  </section>
+
+  <!-- ================================================================ 3 -->
+  <section class="screen" id="repos-tabs">
+    <header class="screen__head">
+      <h2>Repos: Tags and Workspaces tabs</h2>
+      <p class="screen__audit">Audit: A15 and A66 (tabs), A84 (row actions visible), A81 (chip meanings in text)</p>
+      <ul class="screen__notes">
+        <li>Desktop shows the Tags tab; phone shows the Workspaces tab, as the task asks. Both tab sets are in the frame, one per width.</li>
+        <li>Tags table: Tag, Last commit, Updated, Workspaces (stacked on phone). Author is only on Branches.</li>
+        <li>Workspaces tab: agent rows (status dot, name, branch and status), the same rows as in Agents.</li>
+        <li>Filter box is compact ("Filter tags", "Filter workspaces"). Tabs have a visible focus ring and <code>aria-controls</code>.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Repos</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn desk-only">Fetch all</button>
+          <button type="button" class="btn btn--primary">Add repo…</button>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="repos"></nav>
+        <aside class="list" aria-label="Repos">
+          <div class="list__body" role="tree" aria-label="Repos">
+            <div class="list__group"><span class="group-label">github.com/owner</span><span class="count count--neutral">2</span></div>
+            <div class="row" role="treeitem" aria-selected="true" aria-current="true">
+              <span class="row__main"><span class="row__title">repo</span><span class="row__meta">main · 14 branches · 3 workspaces</span></span>
+              <span class="row__trail">2m</span>
+            </div>
+          </div>
+        </aside>
+        <main class="main">
+          <header class="pane-header">
+            <div class="pane-header__title"><h1><span class="muted">owner/</span>repo</h1></div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn">Fetch</button>
+              <button type="button" class="btn btn--primary">New agent…</button>
+            </div>
+          </header>
+          <div class="pane-body">
+            <div class="tabs desk-only" role="tablist" aria-label="Refs">
+              <button type="button" class="tab" role="tab" aria-selected="false" aria-controls="repo-tabs-desk">Branches <span class="count count--neutral">14</span></button>
+              <button type="button" class="tab" role="tab" aria-selected="true" aria-controls="repo-tabs-desk">Tags <span class="count count--neutral">6</span></button>
+            </div>
+            <div class="tabs phone-only" role="tablist" aria-label="Refs">
+              <button type="button" class="tab" role="tab" aria-selected="false" aria-controls="repo-tabs-phone">Branches <span class="count count--neutral">14</span></button>
+              <button type="button" class="tab" role="tab" aria-selected="false" aria-controls="repo-tabs-phone">Tags <span class="count count--neutral">6</span></button>
+              <button type="button" class="tab" role="tab" aria-selected="true" aria-controls="repo-tabs-phone">Workspaces <span class="count count--neutral">2</span></button>
+            </div>
+            <div class="search desk-only"><span class="icon" data-icon="search"></span><input class="input" type="search" placeholder="Filter tags" aria-label="Filter tags"></div>
+            <div class="search phone-only"><span class="icon" data-icon="search"></span><input class="input" type="search" placeholder="Filter workspaces" aria-label="Filter workspaces"></div>
+
+            <div id="repo-tabs-desk" class="desk-only" role="tabpanel" aria-label="Tags">
+              <div class="table-scroll"><table class="table" data-stack aria-label="Tags">
+                <thead><tr><th>Tag</th><th>Last commit</th><th>Updated</th><th>Workspaces</th></tr></thead>
+                <tbody>
+                  <tr>
+                    <td data-label="Tag" class="mono">v1.4.0 <span class="tag">latest</span></td>
+                    <td data-label="Last commit">Release 1.4.0</td>
+                    <td data-label="Updated" class="muted">3w</td>
+                    <td data-label="Workspaces"><span class="row-gap"><button type="button" class="btn btn--neutral" aria-label="New agent here on v1.4.0">New agent here</button><button type="button" class="btn btn--neutral" aria-label="New shell here on v1.4.0">New shell here</button></span></td>
+                  </tr>
+                  <tr>
+                    <td data-label="Tag" class="mono">v1.3.2</td>
+                    <td data-label="Last commit">Patch: keep the cache warm</td>
+                    <td data-label="Updated" class="muted">2mo</td>
+                    <td data-label="Workspaces"><span class="row-gap"><button type="button" class="chip">wiki-scopes</button><button type="button" class="btn btn--neutral" aria-label="New agent here on v1.3.2">New agent here</button><button type="button" class="btn btn--neutral" aria-label="New shell here on v1.3.2">New shell here</button></span></td>
+                  </tr>
+                </tbody>
+              </table></div>
+            </div>
+
+            <div id="repo-tabs-phone" class="phone-only" role="tabpanel" aria-label="Workspaces">
+              <ul class="stack" aria-label="Workspaces">
+                <li class="row" role="treeitem" aria-selected="false">
+                  <span class="dot" data-status="working"></span>
+                  <span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Working · feat/tabs</span></span>
+                  <span class="row__trail">2m</span>
+                </li>
+                <li class="row" role="treeitem" aria-selected="false">
+                  <span class="dot" data-status="idle"></span>
+                  <span class="row__main"><span class="row__title">wiki-scopes</span><span class="row__meta">Idle · main</span></span>
+                  <span class="row__trail">1h</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="repos"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 4 -->
+  <section class="screen" id="repos-add">
+    <header class="screen__head">
+      <h2>Repos: Add repo, cloning</h2>
+      <p class="screen__audit">Audit: A21g (Add repo as an inline panel), A47 (the empty list has a way in), A49 (Fetch all says why it is off)</p>
+      <ul class="screen__notes">
+        <li>Add repo is an InlinePanel at the top of the list (was a modal). Field, preview line, the bare-copy note, the Watch switch (GitHub repos only), a determinate clone bar, Cancel and <code>Add repo</code>.</li>
+        <li>While cloning the field is disabled and the button reads <code>Cloning…</code>. The first repo lives here: the empty list says <code>No cached repos yet.</code> and the pane teaches.</li>
+        <li>Variants: <code>Resolving…</code> while the spec is looked up; then <code>named in full</code>, <code>found in the cache</code>, <code>taken to be on &lt;host&gt; (defaults.host)</code> or <code>found on &lt;host&gt; via defaults.owners</code>, each followed by <code>already cached</code> or <code>not cached yet</code>. Shown here: <code>named in full · not cached yet</code>. A spec that matches several repos shows the candidates (repos-add-error).</li>
+        <li>Success toasts: <code>Added owner/tools</code> and <code>owner/repo was already cached</code> (shown in repos-list).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Repos</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn desk-only" aria-disabled="true">Fetch all</button>
+          <button type="button" class="btn btn--primary" disabled>Add repo…</button>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="repos"></nav>
+        <aside class="list" aria-label="Repos">
+          <div class="list__header">
+            <section class="inline-panel" aria-labelledby="add-repo-title">
+              <h3 class="inline-panel__title" id="add-repo-title">Add a repo to the cache</h3>
+              <label class="field">
+                <span class="field__label">Repo spec or URL</span>
+                <input class="input mono" value="owner/tools" disabled>
+              </label>
+              <span class="field__help" data-testid="resolve-preview"><span class="mono">owner/tools</span> · named in full · not cached yet</span>
+              <p class="alert alert--info">Cloning keeps a bare copy under the cache directory. Workspaces created from it start in under a second and work offline.</p>
+              <div class="setting">
+                <span class="setting__label" id="add-watch-label">Watch pull requests in Reviews</span>
+                <div class="setting__control">
+                  <button type="button" class="switch" role="switch" aria-checked="true" aria-labelledby="add-watch-label"><span class="switch__track"></span></button>
+                </div>
+              </div>
+              <div class="progress" role="progressbar" aria-label="Cloning" aria-valuemin="0" aria-valuemax="100" aria-valuenow="60" style="--kit-progress: 60%"><span class="progress__bar"></span></div>
+              <div class="inline-panel__actions">
+                <button type="button" class="btn" disabled>Cancel</button>
+                <button type="button" class="btn btn--primary" disabled>Cloning…</button>
+              </div>
+            </section>
+          </div>
+          <div class="list__body">
+            <div class="empty"><p>No cached repos yet.</p></div>
+            <p class="disabled-reason" style="padding: var(--space-3)"><span class="icon" data-icon="info"></span>Fetch all needs a cached repo.</p>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="300" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
+        <main class="main">
+          <div class="empty">
+            <p>Repos you use in workspaces are cached here so new workspaces start fast. Add one to get started.</p>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="repos"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 5 -->
+  <section class="screen" id="repos-add-error">
+    <header class="screen__head">
+      <h2>Repos: Add repo, errors</h2>
+      <p class="screen__audit">Audit: A21g (inline error in the panel), A36 (error wording), A81 (the preview's reason is text, not only a title)</p>
+      <ul class="screen__notes">
+        <li>Invalid spec: the field shows the error (danger border and help text). It is the same message the preview line gave in source, now next to the field.</li>
+        <li>Clone failed: an inline error Alert in the panel. <code>Add repo</code> is enabled again so the user can retry.</li>
+        <li>Several matches (the former repos-add-candidates screen, folded in here): the spec <code>tools</code> matches <code>owner/tools</code> and <code>team/tools</code>, so the preview becomes <code>Several repos match; pick one:</code> with one chip per candidate. Picking a chip fills the field and the preview runs again. This is a blocking state, as an invalid spec is: <code>Add repo</code> stays disabled until a candidate is picked. The hint is neutral text, not an error, because the user can act on it directly. It is shown as a second panel under the error panel, since one field cannot show both the invalid URL and the candidates.</li>
+        <li>Pane: the repo cache could not be read. The install hint is the source's text, with a retry (the source had no retry here).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Repos</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary" disabled>Add repo…</button>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="repos"></nav>
+        <aside class="list" aria-label="Repos">
+          <div class="list__header">
+            <section class="inline-panel" aria-labelledby="add-repo-err-title">
+              <h3 class="inline-panel__title" id="add-repo-err-title">Add a repo to the cache</h3>
+              <label class="field field--error">
+                <span class="field__label">Repo spec or URL</span>
+                <input class="input mono" value="https://" aria-invalid="true" aria-describedby="add-repo-err-help">
+                <span class="field__help" id="add-repo-err-help" role="alert">Not a repo: use owner/repo, repo, or https://host/owner/repo.git.</span>
+              </label>
+              <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Cloning owner/tools failed: the remote refused the connection.</span></p>
+              <div class="inline-panel__actions">
+                <button type="button" class="btn">Cancel</button>
+                <button type="button" class="btn btn--primary" disabled>Add repo</button>
+              </div>
+            </section>
+            <section class="inline-panel" aria-labelledby="add-repo-cand-title">
+              <h3 class="inline-panel__title" id="add-repo-cand-title">Add a repo to the cache</h3>
+              <label class="field">
+                <span class="field__label">Repo spec or URL</span>
+                <input class="input mono" value="tools" aria-describedby="add-repo-cand-help">
+              </label>
+              <div class="field__help" id="add-repo-cand-help">
+                Several repos match; pick one:
+                <div class="row-gap">
+                  <button type="button" class="chip" aria-pressed="false">owner/tools</button>
+                  <button type="button" class="chip" aria-pressed="false">team/tools</button>
+                </div>
+              </div>
+              <div class="inline-panel__actions">
+                <button type="button" class="btn">Cancel</button>
+                <button type="button" class="btn btn--primary" disabled>Add repo</button>
+              </div>
+            </section>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="300" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
+        <main class="main">
+          <div class="error-state">
+            <span class="icon" data-icon="error"></span>
+            <h2>Couldn't read the repo cache</h2>
+            <p>Install ws (make build in this repo) and put it on your PATH.</p>
+            <div class="row-gap"><button type="button" class="btn btn--outlined">Retry</button></div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="repos"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 6 -->
+  <section class="screen" id="repos-remove">
+    <header class="screen__head">
+      <h2>Repos: Remove repo</h2>
+      <p class="screen__audit">Audit: A21h (confirm dialog for a destructive remove), A25 (destructive action confirms), A36 (remove is a red danger action with a label that says what happens)</p>
+      <ul class="screen__notes">
+        <li>Confirm dialog title "Remove owner/repo from the cache?". It says what is deleted and what keeps working: the cache copy and its size, the workspaces that use it, and the Reviews note when the repo is watched.</li>
+        <li>Busy: <code>Removing…</code> with the button loading and Cancel disabled. The dialog stays until the remove finishes (source closed it at once and showed the header button busy).</li>
+        <li>Phone: a confirm stays small, as the rules say.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Repos</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">Add repo…</button>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="repos"></nav>
+        <aside class="list" aria-label="Repos">
+          <div class="list__body" role="tree" aria-label="Repos">
+            <div class="list__group"><span class="group-label">github.com/owner</span><span class="count count--neutral">2</span></div>
+            <div class="row" role="treeitem" aria-selected="true" aria-current="true">
+              <span class="row__main"><span class="row__title">repo</span><span class="row__meta">main · 14 branches · 3 workspaces</span></span>
+              <span class="row__trail">2m</span>
+            </div>
+          </div>
+        </aside>
+        <main class="main">
+          <header class="pane-header">
+            <div class="pane-header__title"><h1><span class="muted">owner/</span>repo</h1></div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn">Fetch</button>
+              <button type="button" class="btn btn--primary">New agent…</button>
+            </div>
+          </header>
+          <div class="pane-body"><p class="muted">412 MB · fetched 3m ago</p></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="repos"></nav>
+      </div>
+      <div class="scrim"></div>
+      <div class="dialog" role="dialog" aria-labelledby="remove-repo-title" aria-busy="true">
+        <h2 class="dialog__title" id="remove-repo-title">Remove owner/repo from the cache?</h2>
+        <div class="stack">
+          <p>Deletes the cached copy at <code>…/cache/repos/github.com/owner/repo</code> (412 MB). The next workspace that needs it clones it again from upstream.</p>
+          <p>Its 2 workspaces, <code>fix-login</code> and <code>wiki-scopes</code>, keep working: their repos don't depend on the cache's copy.</p>
+          <p class="field__help">Its pull requests stop being checked and leave Reviews. Review workspaces stay in Agents until you remove them.</p>
+        </div>
+        <div class="dialog__actions">
+          <button type="button" class="btn" disabled>Cancel</button>
+          <button type="button" class="btn btn--danger is-loading" aria-disabled="true"><span class="spinner" aria-hidden="true"></span>Removing…</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 7 -->
+  <section class="screen" id="repos-fetch">
+    <header class="screen__head">
+      <h2>Repos: fetching</h2>
+      <p class="screen__audit">Audit: A36 (Fetch all is success or error, with the count), A49 (Fetch all disabled while it runs), A25 (a failed fetch has a retry)</p>
+      <ul class="screen__notes">
+        <li>Loading: <code>Fetch all</code> reads <code>Fetching…</code> with a spinner, and the single <code>Fetch</code> is loading. The list row and the header say <code>fetching…</code>.</li>
+        <li>Success toast: <code>Fetched 14 repos</code>. Failure toast: the count and the first failure, with <code>Retry</code> (new; the source had no retry).</li>
+        <li>A single fetch that fails stays on the repo as an inline error Alert: <code>Fetching docs failed: …</code>.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Repos</span>
+          <span class="muted">14 repos · 2.1 GB</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn desk-only is-loading" aria-disabled="true"><span class="spinner" aria-hidden="true"></span>Fetching…</button>
+          <button type="button" class="btn btn--primary">Add repo…</button>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="repos"></nav>
+        <aside class="list" aria-label="Repos">
+          <div class="list__body" role="tree" aria-label="Repos">
+            <div class="list__group"><span class="group-label">github.com/owner</span><span class="count count--neutral">2</span></div>
+            <div class="row" role="treeitem" aria-selected="false">
+              <span class="row__main"><span class="row__title">repo</span><span class="row__meta">main · 14 branches · 3 workspaces</span></span>
+              <span class="row__trail">fetching…</span>
+            </div>
+            <div class="row" role="treeitem" aria-selected="true" aria-current="true">
+              <span class="row__main"><span class="row__title">docs</span><span class="row__meta">main · 3 branches · 1 workspace</span></span>
+              <span class="row__trail">fetching…</span>
+            </div>
+          </div>
+        </aside>
+        <main class="main">
+          <header class="pane-header">
+            <div class="pane-header__title"><h1><span class="muted">owner/</span>docs</h1></div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn is-loading" aria-disabled="true"><span class="spinner" aria-hidden="true"></span>Fetch</button>
+              <button type="button" class="btn btn--primary">New agent…</button>
+            </div>
+          </header>
+          <div class="pane-body stack">
+            <p class="muted">fetching…</p>
+            <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Fetching docs failed: fatal: unable to access 'https://github.com/owner/docs/': Connection refused</span></p>
+            <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>fatal: not a git repository (or any parent up to mount point /)</span></p>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="repos"></nav>
+      </div>
+      <section class="toast-stack" aria-label="Notifications">
+        <div class="toast toast--success"><span class="icon" data-icon="success"></span><div class="toast__body"><span>Fetched 14 repos</span></div><button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button></div>
+        <div class="toast toast--error">
+          <span class="icon" data-icon="error"></span>
+          <div class="toast__body">
+            <span>Fetched 12 of 14; owner/docs: Connection refused</span>
+            <div class="disclosure disclosure--row">
+              <button type="button" class="disclosure__header" aria-expanded="false"><span class="icon" data-icon="chevron-right"></span>Details</button>
+              <div class="disclosure__body"></div>
+            </div>
+            <div class="toast__actions"><button type="button" class="btn">Retry</button></div>
+          </div>
+          <button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <!-- ================================================================ 8 -->
+  <section class="screen" id="repos-empty">
+    <header class="screen__head">
+      <h2>Repos: no search results</h2>
+      <p class="screen__audit">Audit: A47 (the empty search has a Clear action), A49 (auto-review says why it is off), A81 (the offline reason is shown, not only in a title)</p>
+      <ul class="screen__notes">
+        <li>Search with no match: <code>No repo matches “tools-x”.</code> and <code>Clear</code>. The selected repo stays open.</li>
+        <li>Selected repo with no tags and no workspaces: <code>No tags.</code> on desktop, <code>No workspace has this repo.</code> on phone.</li>
+        <li>Pull request reviews card on a repo that is not watched: Auto-review is disabled and says why. The env offline reason is shown as text.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Repos</span>
+          <span class="muted">14 repos · 2.1 GB</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn desk-only">Fetch all</button>
+          <button type="button" class="btn btn--primary">Add repo…</button>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="repos"></nav>
+        <aside class="list" aria-label="Repos">
+          <div class="list__header">
+            <div class="search"><span class="icon" data-icon="search"></span><input class="input" type="search" value="tools-x" placeholder="Filter repos" aria-label="Filter repos"></div>
+          </div>
+          <div class="list__body">
+            <div class="empty">
+              <p>No repo matches “tools-x”.</p>
+              <button type="button" class="btn btn--outlined">Clear</button>
+            </div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="300" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <div class="pane-header__title"><h1><span class="muted">team/</span>infra</h1></div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn">Fetch</button>
+              <button type="button" class="btn btn--primary">New agent…</button>
+              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+            </div>
+            <div class="pane-header__sub">
+              <span class="tag tag--warning"><span class="icon" data-icon="environment-offline"></span>studio · offline</span>
+            </div>
+          </header>
+          <div class="pane-body stack stack--loose">
+            <dl class="dl">
+              <dt>URL</dt><dd class="mono">https://git.example.com/team/infra</dd>
+              <dt>Cache path</dt><dd><span class="mono">~/.cache/ws/repos/git.example.com/team/infra</span> <button type="button" class="btn btn--neutral" aria-label="Copy cache path">Copy</button></dd>
+              <dt>Default branch</dt><dd class="mono">main</dd>
+              <dt>Size</dt><dd>2.1 GB</dd>
+              <dt>Last fetch</dt><dd>1h ago</dd>
+            </dl>
+
+            <section class="card" aria-label="Pull request reviews">
+              <header class="card__header">
+                <h3>Pull request reviews</h3>
+                <span class="grow"></span>
+                <span class="tag tag--warning"><span class="icon" data-icon="environment-offline"></span>studio · offline</span>
+              </header>
+              <div class="card__body stack">
+                <p class="muted">studio is offline, so Reviews can't check this repo until it reconnects.</p>
+                <div class="setting">
+                  <span class="setting__label" id="infra-watch-label">Watch pull requests</span>
+                  <div class="setting__control">
+                    <button type="button" class="switch" role="switch" aria-checked="false" aria-labelledby="infra-watch-label"><span class="switch__track"></span></button>
+                    <span class="field__help">Check this repo's open PRs every 5 minutes and list them in Reviews.</span>
+                  </div>
+                </div>
+                <div class="setting">
+                  <span class="setting__label" id="infra-auto-label">Review new pull requests automatically</span>
+                  <div class="setting__control">
+                    <button type="button" class="switch" role="switch" aria-checked="false" aria-disabled="true" aria-labelledby="infra-auto-label"><span class="switch__track"></span></button>
+                    <p class="disabled-reason"><span class="icon" data-icon="info"></span>Turn on Watch pull requests to review new PRs automatically.</p>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <div>
+              <div class="tabs desk-only" role="tablist" aria-label="Refs">
+                <button type="button" class="tab" role="tab" aria-selected="false" aria-controls="repo-empty-desk">Branches <span class="count count--neutral">6</span></button>
+                <button type="button" class="tab" role="tab" aria-selected="true" aria-controls="repo-empty-desk">Tags <span class="count count--neutral">0</span></button>
+              </div>
+              <div class="tabs phone-only" role="tablist" aria-label="Refs">
+                <button type="button" class="tab" role="tab" aria-selected="false" aria-controls="repo-empty-phone">Branches <span class="count count--neutral">6</span></button>
+                <button type="button" class="tab" role="tab" aria-selected="false" aria-controls="repo-empty-phone">Tags <span class="count count--neutral">0</span></button>
+                <button type="button" class="tab" role="tab" aria-selected="true" aria-controls="repo-empty-phone">Workspaces <span class="count count--neutral">0</span></button>
+              </div>
+              <div id="repo-empty-desk" class="desk-only" role="tabpanel" aria-label="Tags">
+                <p class="muted">No tags.</p>
+              </div>
+              <div id="repo-empty-phone" class="phone-only" role="tabpanel" aria-label="Workspaces">
+                <p class="muted">No workspace has this repo.</p>
+              </div>
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="repos"></nav>
+      </div>
+    </div>
+  </section>
+
+</main>
+</body>
+</html>

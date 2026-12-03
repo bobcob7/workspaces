@@ -20,7 +20,7 @@ mockups, not the app; see [Mockups](#mockups).
 
 ## The frame
 
-![Agents, now under the section rail](img/agents.png)
+Mockup: [Agents, now under the section rail](../../ui/mockups/agents.html#agents-list)
 
 - **Top bar** (unchanged position): the brand and "N waiting for you"
   badge on every section; on the right, the current section's actions.
@@ -90,21 +90,7 @@ conflicts small:
 
 ## Mockups
 
-[`mockups.html`](mockups.html) draws every screen with the app's colors and
-type; open it with a hash (`mockups.html#repos`) to pick one. The PNGs in
-[`img/`](img/) are rendered from it at 1280 × 800:
-
-```console
-$ H=$(find ~/Library/Caches/ms-playwright -name chrome-headless-shell -type f | head -1)
-$ for s in agents repos repos-add repos-remove reviews reviews-start reviews-reviewed reviews-watched reviews-empty settings; do
-    "$H" --hide-scrollbars --window-size=1280,800 --screenshot="$PWD/img/$s.png" "file://$PWD/mockups.html#$s"
-  done
-```
-
-Any Chromium works; `chrome-headless-shell` is used because full Chrome's
-`--headless=new` crops the viewport. Once a section ships, its real
-screenshots go in `desktop/docs/` as today, and the mockups stay as the
-record of the design.
+The mockups were removed in PR 2 of the UI/UX overhaul; the screens now live in [docs/ui/mockups/](../../ui/mockups/).
 
 ## Out of scope
 

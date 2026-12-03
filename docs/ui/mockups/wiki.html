@@ -1,0 +1,1043 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mockups · Wiki</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="kit.css">
+  <script src="kit.js"></script>
+</head>
+<body>
+<style>
+  /* SVG fills and strokes for the wiki diagram and graph: tokens only. */
+  .wiki-box { fill: var(--color-surface-raised); stroke: var(--color-border-strong); }
+  .wiki-accent-box { fill: var(--color-accent-subtle); stroke: var(--color-accent); }
+  .wiki-ink { fill: var(--color-text); }
+  .wiki-edge { fill: none; stroke: var(--color-border-strong); }
+  .wiki-line { stroke: var(--color-border-strong); }
+  .wiki-muted { fill: var(--color-text-muted); }
+  .wiki-accent { fill: var(--color-accent); }
+  /* Search results are buttons: reset them to rows. Syntax help code may wrap inside its cell. */
+  .wiki-result { width: 100%; border: 0; background: none; text-align: left; }
+  .wiki-syntax th code { white-space: normal; overflow-wrap: anywhere; }
+  /* The project editor wraps: the name field takes its own line on a phone. */
+  .wiki-project { flex-wrap: wrap; align-items: flex-end; }
+  .wiki-project .wiki-project-name { flex: 1 1 260px; }
+  .wiki-project > .tag { flex: none; }
+</style>
+<main class="kit-screens">
+
+  <div class="kit-intro kit-doc">
+    <h1>Wiki</h1>
+    <p>Pages in four scopes (repo, project, local, global): the tree and workspace picker, the page view with its backlinks
+      and conversations, the editor with its conflict, discard and save states, the new-page form, the move, delete and
+      project dialogs, search with its syntax help, the graph, the check, and the wiki's loading, error and banner states.
+      Rules: <a href="../navigation.md">navigation</a>, <a href="../disclosure.md">disclosure</a>,
+      <a href="../feedback.md">feedback</a>, <a href="../components.md">components</a>,
+      <a href="../terminology.md">terminology</a>.</p>
+  </div>
+
+  <!-- ================================================================ 1 -->
+  <section class="screen" id="wiki-tree">
+    <header class="screen__head">
+      <h2>Wiki: workspace picker, scope chips and tree</h2>
+      <p class="screen__audit">Audit: A76 (top bar), A91 (scope shape and label, not colour alone), A90 (pills are not tap targets), <a href="../audit-notes/artifacts-wiki-loops.md#wiki">audit D §1.1 Wiki</a></p>
+      <ul class="screen__notes">
+        <li>Top bar: <code>New page…</code> is the one primary; <code>Search</code> is outlined (desktop); <code>Sync</code> only when the global scope is chosen (see wiki-states). <code>Graph</code> and <code>Check</code> move to More actions on both widths (navigation.md, Wiki (top bar)).</li>
+        <li>Scope chips show the kind as a shape-and-word icon and label (Repo, Project, Local, Global). The text glyphs of WikiList.tsx:16-21 are replaced by kit icons. Stale and unreachable scopes carry a tag, not colour alone.</li>
+        <li>The phone's mode switcher (WikiPane.tsx:18-34) is gone: Search, Graph and Check are in the top bar's More actions, so no second row of buttons sits above the page.</li>
+        <li>Tree rows are <code>role="tree"</code> with <code>aria-expanded</code> and a level (components.md, List and Tree). Folders toggle; pages open in the detail pane.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Wiki</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--outlined desk-only">Search</button>
+          <button type="button" class="btn btn--primary">New page…</button>
+          <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="wiki"></nav>
+        <aside class="list" aria-label="Wiki">
+          <div class="list__header">
+            <label class="field">
+              <span class="field__label">Workspace</span>
+              <select class="select">
+                <option>None (no repo scopes)</option>
+                <option selected>fix-login</option>
+                <option>wiki-scopes</option>
+              </select>
+            </label>
+            <div class="row-gap" role="group" aria-label="Scope">
+              <button type="button" class="chip" aria-pressed="true"><span class="icon" data-icon="repo"></span>owner/repo <span class="muted">Repo</span></button>
+              <button type="button" class="chip" aria-pressed="false"><span class="icon" data-icon="project"></span>project:infra <span class="muted">Project</span><span class="tag tag--warning">unreachable</span></button>
+              <button type="button" class="chip" aria-pressed="false"><span class="icon" data-icon="local"></span>local <span class="muted">Local</span></button>
+              <button type="button" class="chip" aria-pressed="false"><span class="icon" data-icon="global"></span>global <span class="muted">Global</span><span class="tag tag--warning">stale</span></button>
+            </div>
+          </div>
+          <div class="list__body" role="tree" aria-label="Pages">
+            <div class="row" role="treeitem" aria-expanded="true" aria-selected="false">
+              <span class="row__toggle" aria-expanded="true"><span class="icon" data-icon="chevron-right"></span></span>
+              <span class="row__main"><span class="row__title">Architecture</span><span class="row__meta">architecture</span></span>
+              <span class="row__trail">3d</span>
+            </div>
+            <div class="row" role="treeitem" aria-selected="false">
+              <span class="row__main"><span class="row__title">Glossary</span><span class="row__meta">glossary</span></span>
+              <span class="row__trail">2d</span>
+            </div>
+            <div class="row" role="treeitem" aria-expanded="true" aria-selected="false">
+              <span class="row__toggle" aria-expanded="true"><span class="icon" data-icon="chevron-right"></span></span>
+              <span class="row__main"><span class="row__title">runbooks</span><span class="row__meta">2 pages</span></span>
+            </div>
+            <div class="row" role="treeitem" data-level="2" aria-selected="false">
+              <span class="row__main"><span class="row__title">Deploy</span><span class="row__meta">runbooks/deploy</span></span>
+              <span class="row__trail">1d</span>
+            </div>
+            <div class="row" role="treeitem" data-level="2" aria-selected="false">
+              <span class="row__main"><span class="row__title">Rotate tokens</span><span class="row__meta">runbooks/rotate-tokens</span></span>
+              <span class="row__trail"><span class="tag tag--warning">stale</span>9d</span>
+            </div>
+            <div class="row" role="treeitem" aria-selected="true">
+              <span class="row__main"><span class="row__title">Setup</span><span class="row__meta">setup</span></span>
+              <span class="row__trail">2 Dec</span>
+            </div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="260" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back phone-only"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><h1>Setup</h1></div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn btn--primary">Edit</button>
+              <button type="button" class="btn desk-only">Graph</button>
+              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+            </div>
+            <div class="pane-header__sub">
+              <span class="tag"><span class="icon" data-icon="repo"></span>owner/repo</span>
+              <span class="tag">setup</span>
+              <span class="muted">Updated 2 Dec 13:40</span>
+            </div>
+          </header>
+          <div class="pane-body">
+            <div class="readable prose">
+              <p>The setup page covers the first run on a new checkout. Read <a class="btn" href="#wiki-page">Deploy</a> before you ship.</p>
+            </div>
+          </div>
+        </main>
+        <div class="menu" role="menu" aria-label="More actions" data-phone-anchor="header" style="top: 100px; right: var(--space-4)">
+          <button type="button" class="menu__item phone-only" role="menuitem"><span class="icon" data-icon="search"></span>Search</button>
+          <button type="button" class="menu__item phone-only" role="menuitem"><span class="icon" data-icon="wiki"></span>Graph</button>
+          <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="check"></span>Check</button>
+        </div>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="wiki"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 2 -->
+  <section class="screen" id="wiki-page">
+    <header class="screen__head">
+      <h2>Wiki: page view, backlinks and conversations</h2>
+      <p class="screen__audit">Audit: A73 (one conversations panel), A90 (tag pills are static labels), A21z and A22a (Move…, Delete… in More actions), A97 (diagram has a text alternative)</p>
+      <ul class="screen__notes">
+        <li>Pane header: <code>Edit</code> primary, <code>Graph</code> outlined on desktop, <code>Move…</code> and <code>Delete…</code> in More actions (navigation.md, Wiki page). On phone, Graph moves into the menu.</li>
+        <li>Scope, path and "Updated" are facts in the sub-header; the tags are static labels (components.md, Tag). The <code>stale</code> flag is a warning tag with a word.</li>
+        <li>The Mermaid diagram is drawn as an SVG with a real text alternative (<code>role="img"</code>). The code block and wiki references stay as they are; <code>@wiki:</code> references are chips with the full reference in <code>title</code>.</li>
+        <li>Backlinks are grouped by scope with the page title, the linking text and the line. A broken outgoing link is listed too. Conversations is one panel (A73); <code>Open</code> is disabled with the reason written in words, not only in a tooltip (feedback.md; WikiConversations.tsx:36 is a tooltip only).</li>
+        <li>Phone: the panels stack below the body, so the reader scrolls down to them.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Show list (Ctrl+B)" aria-pressed="false"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Wiki</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--outlined desk-only">Search</button>
+          <button type="button" class="btn btn--primary">New page…</button>
+          <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="wiki"></nav>
+        <aside class="list" aria-label="Wiki"></aside>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back phone-only"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><h1 tabindex="-1">Setup</h1></div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn btn--primary">Edit</button>
+              <button type="button" class="btn desk-only">Graph</button>
+              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu" aria-expanded="true"><span class="icon" data-icon="more"></span></button>
+            </div>
+            <div class="pane-header__sub">
+              <span class="tag"><span class="icon" data-icon="repo"></span>owner/repo</span>
+              <span class="tag">setup</span>
+              <span class="muted">Updated 2 Dec 13:40</span>
+              <span class="tag" aria-label="Tags">ops</span>
+              <span class="tag">onboarding</span>
+            </div>
+          </header>
+          <div class="pane-body">
+            <div class="row-gap phone-only" aria-label="Page facts">
+              <span class="tag"><span class="icon" data-icon="repo"></span>owner/repo</span>
+              <span class="tag">setup</span>
+              <span class="muted">Updated 2 Dec 13:40</span>
+              <span class="tag">ops</span>
+              <span class="tag">onboarding</span>
+            </div>
+            <div class="readable prose">
+              <h2>Install</h2>
+              <p>Clone the repo, then run the setup target. Deploy steps live in <button type="button" class="chip" title="@wiki:owner/repo/runbooks/deploy"><span class="mono">@wiki:owner/repo/runbooks/deploy</span></button>.</p>
+              <pre class="pre"><code>git clone git@github.com:owner/repo.git
+make setup</code></pre>
+              <h2>Diagram</h2>
+              <svg role="img" aria-label="Setup steps: clone the repo, run make setup, then open the app" viewBox="0 0 480 110" width="480" height="110" style="max-width: 100%">
+                <rect x="6" y="30" width="120" height="50" rx="6" class="wiki-box"/>
+                <text x="66" y="60" text-anchor="middle" class="wiki-ink">Clone</text>
+                <rect x="180" y="30" width="120" height="50" rx="6" class="wiki-box"/>
+                <text x="240" y="60" text-anchor="middle" class="wiki-ink">make setup</text>
+                <rect x="354" y="30" width="120" height="50" rx="6" class="wiki-accent-box"/>
+                <text x="414" y="60" text-anchor="middle" class="wiki-ink">Open app</text>
+                <path d="M126 55h48M300 55h48" class="wiki-edge"/>
+              </svg>
+              <p>Wiki link to <a class="btn" href="#wiki-tree">Architecture</a> and a broken one to <span class="muted">Old runbook</span>.</p>
+            </div>
+          </div>
+          <section class="pane-body" aria-label="Backlinks">
+            <h2 class="title-section">Backlinks</h2>
+            <div role="group" aria-label="owner/repo">
+              <h3 class="group-label">owner/repo</h3>
+              <div class="row"><span class="row__main"><span class="row__title">Deploy</span><span class="row__meta">Run the setup target first · line 8</span></span></div>
+              <div class="row"><span class="row__main"><span class="row__title">Architecture</span><span class="row__meta">Setup is described here · line 3</span></span></div>
+            </div>
+            <section aria-label="Broken links">
+              <h3 class="group-label">Broken links</h3>
+              <div class="row"><span class="row__main"><span class="row__title">[[Old runbook]]</span><span class="row__meta">line 12</span></span></div>
+            </section>
+          </section>
+          <section class="pane-body" aria-label="Conversations">
+            <h2 class="title-section">Conversations</h2>
+            <div class="row">
+              <span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">read, cited</span></span>
+              <button type="button" class="btn">Open</button>
+            </div>
+            <div class="row">
+              <span class="row__main"><span class="row__title">scratch</span><span class="row__meta">read · removed</span></span>
+              <button type="button" class="btn" disabled aria-describedby="open-why">Open</button>
+            </div>
+            <p class="disabled-reason" id="open-why"><span class="icon" data-icon="info"></span>This agent isn't listed in the Agents section, so it can't be opened here.</p>
+          </section>
+        </main>
+        <div class="menu" role="menu" aria-label="More actions" data-phone-anchor="header" style="top: 100px; right: var(--space-4)">
+          <button type="button" class="menu__item phone-only" role="menuitem"><span class="icon" data-icon="wiki"></span>Graph</button>
+          <button type="button" class="menu__item" role="menuitem"><span class="icon" data-icon="edit"></span>Move…</button>
+          <div class="menu__divider" role="separator"></div>
+          <button type="button" class="menu__item menu__item--danger" role="menuitem"><span class="icon" data-icon="trash"></span>Delete…</button>
+        </div>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="wiki"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 3 -->
+  <section class="screen" id="wiki-editor">
+    <header class="screen__head">
+      <h2>Wiki: editor, preview and save</h2>
+      <p class="screen__audit">Audit: A39 (a save is confirmed by a status line, not silence), A66 (Edit / Preview are tabs, phone), A22d (discard is a dialog, next screen), A43 (write warnings are shown in wiki-states)</p>
+      <ul class="screen__notes">
+        <li>Save shows its loading state on the button (spinner, disabled) while the status line keeps the last result: <code>Saved 1 min ago</code>. A successful save no longer turns the view silently into read mode without a word (A39).</li>
+        <li>Desktop: the body and a live preview side by side (SplitPane, 50/50 by default). Phone: <code>Edit</code> and <code>Preview</code> are a tab set (components.md, Tabs); the preview is one tap away.</li>
+        <li>Fields keep their labels: Title, Tags (with its help text), Body. The Path and Scope fields are for new pages only (wiki-new-page).</li>
+        <li><code>Cancel</code> asks first when the draft is dirty (wiki-discard), so no native <code>window.confirm</code> is used (A26).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Show list (Ctrl+B)" aria-pressed="false"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Wiki</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--outlined desk-only">Search</button>
+          <button type="button" class="btn btn--primary">New page…</button>
+          <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="wiki"></nav>
+        <aside class="list" aria-label="Wiki"></aside>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back phone-only"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><h1 tabindex="-1">Edit Setup</h1></div>
+            <div class="pane-header__actions">
+              <span class="save-status save-status--saved"><span class="icon" data-icon="success"></span>Saved 1 min ago</span>
+            </div>
+          </header>
+          <div class="tabs phone-only" role="tablist" aria-label="View" style="padding: 0 var(--space-3)">
+            <button type="button" class="tab" role="tab" aria-selected="true">Edit</button>
+            <button type="button" class="tab" role="tab" aria-selected="false">Preview</button>
+          </div>
+          <div class="pane-body">
+            <div class="stack">
+              <label class="field"><span class="field__label">Title</span><input class="input" value="Setup"></label>
+              <label class="field"><span class="field__label">Tags</span><input class="input" value="ops, onboarding"><span class="field__help">Comma-separated</span></label>
+              <div class="split" style="min-height: 320px">
+                <label class="grow field">
+                  <span class="field__label">Body</span>
+                  <textarea class="textarea grow" style="min-height: 280px">## Install
+
+Clone the repo, then run the setup target.
+
+- make setup
+- open the app</textarea>
+                </label>
+                <div class="splitter-v desk-only" role="separator" aria-orientation="vertical" aria-label="Resize preview" tabindex="0"></div>
+                <div class="grow prose desk-only" role="region" aria-label="Preview">
+                  <h2>Install</h2>
+                  <p>Clone the repo, then run the setup target.</p>
+                  <ul><li>make setup</li><li>open the app</li></ul>
+                </div>
+              </div>
+            </div>
+          </div>
+          <footer class="pane-footer">
+            <button type="button" class="btn btn--outlined">Cancel</button>
+            <button type="button" class="btn btn--primary" disabled aria-busy="true"><span class="spinner spinner--16" aria-hidden="true"></span>Saving…</button>
+          </footer>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="wiki"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 4 -->
+  <section class="screen" id="wiki-new-page">
+    <header class="screen__head">
+      <h2>Wiki: new page</h2>
+      <p class="screen__audit">Audit: A76 (primary <code>New page…</code>), A39 (disabled Save states its reason), A22b (the new page is saved with <code>createOnly</code>, so a clash is a conflict, not an overwrite)</p>
+      <ul class="screen__notes">
+        <li>New page: Title, Path (helper text: lower-case names separated by slashes), Scope select and Tags, then the editor. Path is filled from the title until it is edited.</li>
+        <li>Save is disabled while the title is empty, and the reason is shown under the fields, always, not only once the form is dirty (the old rule hid it on a new page, WikiEditor.tsx:216).</li>
+        <li>Scope lists the writable scopes only (<code>writable</code> in WikiEditor.tsx:116).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Show list (Ctrl+B)" aria-pressed="false"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Wiki</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--outlined desk-only">Search</button>
+          <button type="button" class="btn btn--primary">New page…</button>
+          <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="wiki"></nav>
+        <aside class="list" aria-label="Wiki"></aside>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back phone-only"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><h1 tabindex="-1">New page</h1></div>
+          </header>
+          <div class="pane-body">
+            <div class="stack">
+              <label class="field"><span class="field__label">Title</span><input class="input" placeholder="Page title" aria-describedby="title-help"></label>
+              <span id="title-help" class="sr-only">Required</span>
+              <label class="field"><span class="field__label">Path</span><input class="input" value="" aria-describedby="path-help"><span id="path-help" class="field__help">Lower-case names separated by slashes, with no .md suffix.</span></label>
+              <label class="field"><span class="field__label">Scope</span>
+                <select class="select">
+                  <option selected>local</option>
+                  <option>owner/repo</option>
+                  <option>project:infra</option>
+                </select>
+              </label>
+              <label class="field"><span class="field__label">Tags</span><input class="input" placeholder="ops, onboarding"><span class="field__help">Comma-separated</span></label>
+              <label class="field"><span class="field__label">Body</span><textarea class="textarea" rows="8" placeholder="Write the page in Markdown"></textarea></label>
+            </div>
+          </div>
+          <footer class="pane-footer">
+            <span class="disabled-reason" id="save-why"><span class="icon" data-icon="info"></span>A page needs a title.</span>
+            <button type="button" class="btn btn--outlined">Cancel</button>
+            <button type="button" class="btn btn--primary" disabled aria-describedby="save-why">Save</button>
+          </footer>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="wiki"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 5 -->
+  <section class="screen" id="wiki-conflict">
+    <header class="screen__head">
+      <h2>Wiki: edit conflict dialog</h2>
+      <p class="screen__audit">Audit: A22b (blocking choice), A27 (no way to keep editing), disclosure.md rule 4 (a blocking choice always has a safe way out)</p>
+      <ul class="screen__notes">
+        <li>The dialog has three buttons: <code>Keep editing</code> closes it and keeps the draft; <code>Reload</code> drops the draft and shows the saved version; <code>Overwrite</code> is the danger action on the right.</li>
+        <li>It is blocking: no close icon, and Esc or the backdrop do not close it (as today). <code>Keep editing</code> is the safe default and has focus.</li>
+        <li>Phone: the dialog is full width, with the three buttons stacked as wide targets (44 px).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <span class="topbar__brand">Wiki</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">New page…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="wiki"></nav>
+        <aside class="list" aria-label="Wiki"></aside>
+        <main class="main">
+          <header class="pane-header">
+            <div class="pane-header__title"><h1>Edit Setup</h1></div>
+          </header>
+          <div class="pane-body">
+            <div class="stack">
+              <label class="field"><span class="field__label">Title</span><input class="input" value="Setup"></label>
+              <label class="field"><span class="field__label">Body</span><textarea class="textarea" rows="8">## Install
+
+Clone the repo, then run the setup target and open the app.</textarea></label>
+            </div>
+          </div>
+          <footer class="pane-footer">
+            <button type="button" class="btn btn--outlined">Cancel</button>
+            <button type="button" class="btn btn--primary">Save</button>
+          </footer>
+        </main>
+        <div class="scrim"></div>
+        <div class="dialog" role="alertdialog" aria-labelledby="conflict-title" aria-describedby="conflict-body">
+          <h2 class="dialog__title" id="conflict-title">Changed since you opened it</h2>
+          <p id="conflict-body">Someone saved this page since you opened it. Reload to see their version and drop your draft, or overwrite it with yours.</p>
+          <div class="dialog__actions">
+            <button type="button" class="btn btn--primary">Keep editing</button>
+            <button type="button" class="btn">Reload</button>
+            <button type="button" class="btn btn--danger">Overwrite</button>
+          </div>
+        </div>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="wiki"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 6 -->
+  <section class="screen" id="wiki-discard">
+    <header class="screen__head">
+      <h2>Wiki: discard changes confirm</h2>
+      <p class="screen__audit">Audit: A22d (native <code>window.confirm</code>, WikiEditor.tsx:171), A26 (no unsaved-changes guard on section change)</p>
+      <ul class="screen__notes">
+        <li>The native prompt becomes a confirm dialog. It opens from <code>Cancel</code> in the editor, and also when the writer changes section or mode with unsaved changes.</li>
+        <li>The buttons name the action: <code>Cancel</code> keeps editing; <code>Discard changes</code> is the danger action.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <span class="topbar__brand">Wiki</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">New page…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="wiki"></nav>
+        <aside class="list" aria-label="Wiki"></aside>
+        <main class="main">
+          <header class="pane-header">
+            <div class="pane-header__title"><h1>Edit Setup</h1></div>
+          </header>
+          <div class="pane-body">
+            <div class="stack">
+              <label class="field"><span class="field__label">Title</span><input class="input" value="Setup &amp; onboarding"></label>
+              <label class="field"><span class="field__label">Body</span><textarea class="textarea" rows="6">## Install (edited)</textarea></label>
+            </div>
+          </div>
+          <footer class="pane-footer">
+            <button type="button" class="btn btn--outlined">Cancel</button>
+            <button type="button" class="btn btn--primary">Save</button>
+          </footer>
+        </main>
+        <div class="scrim"></div>
+        <div class="dialog" role="alertdialog" aria-labelledby="discard-title" aria-describedby="discard-body">
+          <h2 class="dialog__title" id="discard-title">Discard changes?</h2>
+          <p id="discard-body">Your edits to Setup since the last save will be lost.</p>
+          <div class="dialog__actions">
+            <button type="button" class="btn">Cancel</button>
+            <button type="button" class="btn btn--danger">Discard changes</button>
+          </div>
+        </div>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="wiki"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 7 -->
+  <section class="screen" id="wiki-move">
+    <header class="screen__head">
+      <h2>Wiki: move page panel</h2>
+      <p class="screen__audit">Audit: A22a (move is a form in a dialog today, disclosure.md: inline panel under the header), A39 (a successful move says so)</p>
+      <ul class="screen__notes">
+        <li>Move opens an inline panel under the page header, not a dialog (disclosure.md, A22a). The panel holds the New path field, the rewrite checkbox and Cancel / Move.</li>
+        <li>The path help appears on the field when the path is not valid. Move is disabled while the path is invalid or unchanged; the unchanged state gives its reason in words.</li>
+        <li>Error: the server's refusal appears in an alert in the panel, and the panel stays open with the new path kept.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <span class="topbar__brand">Wiki</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">New page…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="wiki"></nav>
+        <aside class="list" aria-label="Wiki"></aside>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back phone-only"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><h1>Setup</h1></div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn btn--primary">Edit</button>
+              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+            </div>
+            <div class="pane-header__sub"><span class="tag"><span class="icon" data-icon="repo"></span>owner/repo</span><span class="tag">setup</span></div>
+          </header>
+          <section class="inline-panel" aria-labelledby="move-title" style="margin: var(--space-3)">
+            <h2 class="inline-panel__title" id="move-title">Move page</h2>
+            <label class="field field--error">
+              <span class="field__label">New path</span>
+              <input class="input" value="runbooks/deploy" aria-invalid="true" aria-describedby="move-help">
+              <span id="move-help" class="field__help">A page already exists at runbooks/deploy.</span>
+            </label>
+            <span class="check" role="checkbox" aria-checked="true" tabindex="0"><span class="check__box"><span class="icon" data-icon="check"></span></span>Rewrite links to the old path</span>
+            <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Could not move the page.</span></p>
+            <div class="inline-panel__actions">
+              <button type="button" class="btn">Cancel</button>
+              <button type="button" class="btn btn--primary">Move</button>
+            </div>
+          </section>
+          <div class="pane-body">
+            <div class="readable prose">
+              <p>Links to the old path are rewritten when the box is ticked.</p>
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="wiki"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 8 -->
+  <section class="screen" id="wiki-delete">
+    <header class="screen__head">
+      <h2>Wiki: delete page confirm and busy</h2>
+      <p class="screen__audit">Audit: A21z (destructive confirm; busy state added), A39 (a delete says it happened: the page leaves the view), disclosure.md mapping</p>
+      <ul class="screen__notes">
+        <li>The title names the page: "Delete page Setup?". The body says what goes: the title, the scope and the path.</li>
+        <li>Delete page is the danger action and says the verb (terminology.md, rule 4). While it runs it shows a spinner and is disabled; Cancel stays enabled (the delete cannot be stopped, but the dialog can be closed).</li>
+        <li>Phone: the dialog stays small (a confirm, not a form), full width up to the kit's dialog width.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <span class="topbar__brand">Wiki</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">New page…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="wiki"></nav>
+        <aside class="list" aria-label="Wiki"></aside>
+        <main class="main">
+          <header class="pane-header">
+            <div class="pane-header__title"><h1>Setup</h1></div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn btn--primary">Edit</button>
+            </div>
+          </header>
+          <div class="pane-body">
+            <div class="readable prose"><p>The setup page covers the first run on a new checkout.</p></div>
+          </div>
+        </main>
+        <div class="scrim"></div>
+        <div class="dialog" role="alertdialog" aria-labelledby="delete-title" aria-describedby="delete-body" aria-busy="true">
+          <h2 class="dialog__title" id="delete-title">Delete page Setup?</h2>
+          <p id="delete-body">"Setup" (owner/repo/setup) will be removed.</p>
+          <div class="dialog__actions">
+            <button type="button" class="btn">Cancel</button>
+            <button type="button" class="btn btn--danger" disabled><span class="spinner spinner--16" aria-hidden="true"></span>Delete page</button>
+          </div>
+        </div>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="wiki"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 9 -->
+  <section class="screen" id="wiki-project">
+    <header class="screen__head">
+      <h2>Wiki: project tag inline editor</h2>
+      <p class="screen__audit">Audit: A22c (project is a dialog today; becomes an inline editor on the chip), A39 (a set or clear confirms in the chip)</p>
+      <ul class="screen__notes">
+        <li>The chip shows the effective project and where it came from: <code>Project: infra (inherited from owner/repo)</code>, or <code>No project</code>.</li>
+        <li>Editing opens an inline editor on the chip: a Project name field with the known names as suggestions (free text is allowed), then Set, Clear (no project) and Inherit (the parent's again). Set is disabled while the field is empty, and says why.</li>
+        <li>A failure to load the names is shown under the field as an alert, not as a toast (feedback.md).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <span class="topbar__brand">Wiki</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">New page…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="wiki"></nav>
+        <aside class="list" aria-label="Wiki"></aside>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back phone-only"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><h1>Setup</h1></div>
+            <div class="pane-header__sub">
+              <span class="tag"><span class="icon" data-icon="repo"></span>owner/repo</span>
+            </div>
+          </header>
+          <div class="pane-body">
+            <div class="inline-editor wiki-project" style="margin-bottom: var(--space-3)">
+              <span class="tag"><span class="icon" data-icon="project"></span>Project: infra (inherited from owner/repo)</span>
+              <label class="field wiki-project-name">
+                <span class="field__label">Project name</span>
+                <input class="input" value="infra" aria-describedby="project-help">
+                <span id="project-help" class="field__help">Could not load the project names.</span>
+              </label>
+              <button type="button" class="btn btn--primary">Set</button>
+              <button type="button" class="btn">Clear</button>
+              <button type="button" class="btn">Inherit</button>
+              <button type="button" class="btn btn--outlined">Cancel</button>
+            </div>
+            <div class="readable prose">
+              <p>Pages in this workspace are filed under the project's wiki scope.</p>
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="wiki"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 10 -->
+  <section class="screen" id="wiki-search">
+    <header class="screen__head">
+      <h2>Wiki: search and syntax help</h2>
+      <p class="screen__audit">Audit: A66 (scope chips are a filter group, not tabs), A90 (chips keep the 24 px visible size with a padded hit area), <a href="../components.md#formfield-and-searchfield">components: FormField and SearchField</a></p>
+      <ul class="screen__notes">
+        <li>Search view: the query field, <code>Search</code>, <code>Syntax</code>, the scope chips, the sort select and the results with their snippets. A non-empty results list shows its count.</li>
+        <li>Syntax help is a popover on desktop (14 rows as a table); on phone it is a bottom sheet with the same table (disclosure.md: a popover over ~8 rows becomes a sheet on phone).</li>
+        <li>Results are buttons with the title, the scope, the path and the snippet, with the matched text marked. Empty results say "No pages match.", and the query error is an alert tied to the field.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <span class="topbar__brand">Wiki</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">New page…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="wiki"></nav>
+        <aside class="list" aria-label="Wiki"></aside>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back phone-only"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><h1>Search</h1></div>
+          </header>
+          <div class="pane-body">
+            <form class="stack" aria-label="Search">
+              <div class="row-gap">
+                <label class="field grow">
+                  <span class="field__label">Search the wiki</span>
+                  <input class="input" type="search" value="deploy">
+                </label>
+                <button type="submit" class="btn btn--primary">Search</button>
+                <button type="button" class="btn btn--outlined" aria-haspopup="dialog" aria-expanded="true">Syntax</button>
+              </div>
+              <div class="row-gap">
+                <div class="row-gap" role="group" aria-label="Search scopes">
+                  <button type="button" class="chip" aria-pressed="true">owner/repo</button>
+                  <button type="button" class="chip" aria-pressed="false">project:infra</button>
+                  <button type="button" class="chip" aria-pressed="false">local</button>
+                  <button type="button" class="chip" aria-pressed="false">global</button>
+                </div>
+                <label class="field">
+                  <span class="field__label">Sort</span>
+                  <select class="select"><option selected>Relevance</option><option>Recently updated</option><option>Title</option></select>
+                </label>
+              </div>
+              <p class="muted">4 results</p>
+              <ul class="stack" aria-label="Results">
+                <li>
+                  <button type="button" class="row wiki-result">
+                    <span class="row__main">
+                      <span class="row__title">Deploy</span>
+                      <span class="row__meta">owner/repo · runbooks/deploy</span>
+                      <span class="row__meta">Run <mark>deploy</mark> after the setup target has finished.</span>
+                    </span>
+                  </button>
+                </li>
+                <li>
+                  <button type="button" class="row wiki-result">
+                    <span class="row__main">
+                      <span class="row__title">Setup</span>
+                      <span class="row__meta">owner/repo · setup</span>
+                      <span class="row__meta">Not needed for <mark>deploy</mark> on a fresh checkout.</span>
+                    </span>
+                  </button>
+                </li>
+                <li>
+                  <button type="button" class="row wiki-result">
+                    <span class="row__main">
+                      <span class="row__title">Rotate tokens</span>
+                      <span class="row__meta">owner/repo · runbooks/rotate-tokens</span>
+                      <span class="row__meta">Stop the <mark>deploy</mark> pipeline before you rotate.</span>
+                    </span>
+                  </button>
+                </li>
+                <li>
+                  <button type="button" class="row wiki-result">
+                    <span class="row__main">
+                      <span class="row__title">On-call</span>
+                      <span class="row__meta">project:infra · oncall</span>
+                      <span class="row__meta">Page the owner before a <mark>deploy</mark>.</span>
+                    </span>
+                  </button>
+                </li>
+              </ul>
+            </form>
+          </div>
+        </main>
+        <div class="popover desk-only" role="dialog" aria-label="Search syntax" style="top: 110px; right: 170px; width: 460px; max-height: 420px; overflow: auto">
+          <div class="table-scroll"><table class="table table--keys wiki-syntax">
+            <tbody>
+              <tr><th scope="row"><code>word, word*</code></th><td>pages containing the word; * matches a prefix</td></tr>
+              <tr><th scope="row"><code>"two words"</code></th><td>the words in that order</td></tr>
+              <tr><th scope="row"><code>AND, OR, NOT, -word, ( )</code></th><td>combine and group (AND and OR in capitals)</td></tr>
+              <tr><th scope="row"><code>title:word or title:"a b"</code></th><td>the title contains the word or phrase</td></tr>
+              <tr><th scope="row"><code>path:runbooks/</code></th><td>the path starts with runbooks/ (path:runbooks/* matches a pattern)</td></tr>
+              <tr><th scope="row"><code>tag:ops</code></th><td>the page has the tag</td></tr>
+              <tr><th scope="row"><code>scope:local, scope:project:infra, scope:project</code></th><td>the page's scope, or its kind</td></tr>
+              <tr><th scope="row"><code>id:wp-3f9a0c1d2e4b</code></th><td>the page id</td></tr>
+              <tr><th scope="row"><code>links:&lt;target&gt;</code></th><td>pages that link to the target</td></tr>
+              <tr><th scope="row"><code>linkedfrom:&lt;target&gt;</code></th><td>pages the target links to</td></tr>
+              <tr><th scope="row"><code>updated:&gt;2026-11-01, updated:7d</code></th><td>updated after a date, or within the last n days (h, d, w)</td></tr>
+              <tr><th scope="row"><code>created:&lt;2026-11-30</code></th><td>created before a date, same forms as updated</td></tr>
+              <tr><th scope="row"><code>is:orphan, is:broken, is:provisional, is:stale</code></th><td>pages with that state</td></tr>
+              <tr><th scope="row"><code>fm.owner:ops</code></th><td>front matter key owner equals or contains ops</td></tr>
+            </tbody>
+          </table></div>
+        </div>
+        <div class="sheet phone-only" role="dialog" aria-label="Search syntax" style="max-height: 70%; overflow: auto">
+          <span class="sheet__grip" aria-hidden="true"></span>
+          <h2 class="sheet__title">Search syntax</h2>
+          <div class="table-scroll"><table class="table table--keys wiki-syntax">
+            <tbody>
+              <tr><th scope="row"><code>word, word*</code></th><td>pages containing the word; * matches a prefix</td></tr>
+              <tr><th scope="row"><code>"two words"</code></th><td>the words in that order</td></tr>
+              <tr><th scope="row"><code>AND, OR, NOT, -word, ( )</code></th><td>combine and group (AND and OR in capitals)</td></tr>
+              <tr><th scope="row"><code>title:word or title:"a b"</code></th><td>the title contains the word or phrase</td></tr>
+              <tr><th scope="row"><code>path:runbooks/</code></th><td>the path starts with runbooks/ (path:runbooks/* matches a pattern)</td></tr>
+              <tr><th scope="row"><code>tag:ops</code></th><td>the page has the tag</td></tr>
+              <tr><th scope="row"><code>scope:local, scope:project:infra, scope:project</code></th><td>the page's scope, or its kind</td></tr>
+              <tr><th scope="row"><code>id:wp-3f9a0c1d2e4b</code></th><td>the page id</td></tr>
+              <tr><th scope="row"><code>links:&lt;target&gt;</code></th><td>pages that link to the target</td></tr>
+              <tr><th scope="row"><code>linkedfrom:&lt;target&gt;</code></th><td>pages the target links to</td></tr>
+              <tr><th scope="row"><code>updated:&gt;2026-11-01, updated:7d</code></th><td>updated after a date, or within the last n days (h, d, w)</td></tr>
+              <tr><th scope="row"><code>created:&lt;2026-11-30</code></th><td>created before a date, same forms as updated</td></tr>
+              <tr><th scope="row"><code>is:orphan, is:broken, is:provisional, is:stale</code></th><td>pages with that state</td></tr>
+              <tr><th scope="row"><code>fm.owner:ops</code></th><td>front matter key owner equals or contains ops</td></tr>
+            </tbody>
+          </table></div>
+        </div>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="wiki"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 11 -->
+  <section class="screen" id="wiki-graph">
+    <header class="screen__head">
+      <h2>Wiki: graph view</h2>
+      <p class="screen__audit">Audit: A91 (nodes differ by shape and label, not colour alone), A97 (the graph has a text alternative list)</p>
+      <ul class="screen__notes">
+        <li>Graph of: the page's graph or the whole wiki (a select, which replaces the page filter). Depth (1–3) is shown for a page graph only. Zoom in, Zoom out and Reset zoom are buttons.</li>
+        <li>Each node is a shape for its scope (circle repo, square project, triangle local, diamond global) with its title beside it. A missing page is drawn dashed.</li>
+        <li>The list under the graph names every node with its scope and its link count: the text alternative for screen readers and for anyone who cannot use the drawing.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <span class="topbar__brand">Wiki</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">New page…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="wiki"></nav>
+        <aside class="list" aria-label="Wiki"></aside>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back phone-only"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><h1>Graph</h1></div>
+          </header>
+          <div class="pane-body">
+            <section aria-label="Graph" class="stack">
+              <h2 class="title-section">Page graph</h2>
+              <div class="row-gap">
+                <label class="field"><span class="field__label">Graph of</span>
+                  <select class="select"><option selected>Setup</option><option>Whole wiki</option></select>
+                </label>
+                <label class="field"><span class="field__label">Depth</span>
+                  <select class="select" aria-label="Depth"><option>1</option><option selected>2</option><option>3</option></select>
+                </label>
+                <button type="button" class="btn btn--outlined">Zoom in</button>
+                <button type="button" class="btn btn--outlined">Zoom out</button>
+                <button type="button" class="btn btn--outlined">Reset zoom</button>
+              </div>
+              <p class="muted">Showing the 50 most linked pages</p>
+              <div class="row-gap" aria-label="Legend">
+                <span class="tag"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5" class="wiki-muted"/></svg>Repo</span>
+                <span class="tag"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" class="wiki-muted"/></svg>Project</span>
+                <span class="tag"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><polygon points="6,1 11,11 1,11" class="wiki-muted"/></svg>Local</span>
+                <span class="tag"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><polygon points="6,1 11,6 6,11 1,6" class="wiki-muted"/></svg>Global</span>
+              </div>
+              <svg role="img" aria-label="Graph of Setup and its neighbours" viewBox="0 0 800 300" width="800" height="300" style="max-width: 100%">
+                <line x1="200" y1="150" x2="400" y2="90" class="wiki-line"/>
+                <line x1="200" y1="150" x2="400" y2="210" class="wiki-line"/>
+                <line x1="400" y1="90" x2="600" y2="150" class="wiki-line"/>
+                <line x1="400" y1="210" x2="600" y2="150" class="wiki-line" stroke-dasharray="4 4"/>
+                <circle cx="200" cy="150" r="10" class="wiki-accent"/>
+                <text x="216" y="154" class="wiki-ink">Setup</text>
+                <circle cx="400" cy="90" r="8" class="wiki-muted"/>
+                <text x="416" y="94" class="wiki-ink">Deploy</text>
+                <rect x="392" y="202" width="16" height="16" class="wiki-muted"/>
+                <text x="416" y="214" class="wiki-ink">Architecture</text>
+                <polygon points="600,140 610,150 600,160 590,150" class="wiki-muted"/>
+                <text x="616" y="154" class="wiki-ink">Glossary</text>
+              </svg>
+              <h2 class="title-section">Pages in this graph</h2>
+              <ul class="stack" aria-label="Graph pages">
+                <li class="row"><span class="row__main"><span class="row__title">Setup</span><span class="row__meta">owner/repo · 3 links</span></span></li>
+                <li class="row"><span class="row__main"><span class="row__title">Deploy</span><span class="row__meta">owner/repo · 2 links</span></span></li>
+                <li class="row"><span class="row__main"><span class="row__title">Architecture</span><span class="row__meta">project:infra · 2 links</span></span></li>
+                <li class="row"><span class="row__main"><span class="row__title">Glossary</span><span class="row__meta">local · 1 link</span></span></li>
+              </ul>
+            </section>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="wiki"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 12 -->
+  <section class="screen" id="wiki-check">
+    <header class="screen__head">
+      <h2>Wiki: check results</h2>
+      <p class="screen__audit">Audit: <a href="../audit-notes/artifacts-wiki-loops.md#wiki">audit D §1.1 Wiki (WikiCheck)</a>, feedback.md (a result list says what is wrong and where)</p>
+      <ul class="screen__notes">
+        <li>Two sections: Broken links (each with the page, the line and the reason) and Orphans (pages nothing links to). Each row's page title opens the page.</li>
+        <li>Empty results say so in words: "No broken links." and "No orphan pages.".</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <header class="topbar">
+          <span class="topbar__brand">Wiki</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--primary">New page…</button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="wiki"></nav>
+        <aside class="list" aria-label="Wiki"></aside>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back phone-only"><span class="icon" data-icon="arrow-left"></span>Back</button>
+            <div class="pane-header__title"><h1>Check</h1></div>
+          </header>
+          <div class="pane-body">
+            <section aria-label="Check" class="stack">
+              <h2 class="title-section">Broken links</h2>
+              <ul class="stack">
+                <li class="row">
+                  <button type="button" class="btn">Deploy</button>
+                  <span class="muted">[[Old runbook]]</span>
+                  <span class="muted">line 12, target not found</span>
+                </li>
+              </ul>
+              <h2 class="title-section">Orphans</h2>
+              <ul class="stack">
+                <li class="row">
+                  <button type="button" class="btn">Glossary</button>
+                  <span class="muted">glossary</span>
+                </li>
+              </ul>
+            </section>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="wiki"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 13 -->
+  <section class="screen" id="wiki-states">
+    <header class="screen__head">
+      <h2>Wiki: global unreachable, write warning, page error, sync toasts</h2>
+      <p class="screen__audit">Audit: A43 (write warnings are stored and never shown, wikiSlice.ts:343, :526), A39 (sync success and failure are said), <a href="../feedback.md">feedback.md</a> (banners, error states, empty states, skeleton)</p>
+      <ul class="screen__notes">
+        <li>Global scope unreachable: a danger banner at the top of the section, and the cached tree stays usable with the scope's stale tag. The banner says when the cache was taken.</li>
+        <li>Write warning: a warning banner after a save, so warnings are shown (A43).</li>
+        <li>Page load error: an error state in the detail pane with <code>Retry</code> and a Details disclosure for the raw message (feedback.md, error states).</li>
+        <li>Toasts: sync running (info), sync failed (error, stays until dismissed, with Retry), and an open failure for an <code>@wiki:</code> reference.</li>
+        <li>Loading, empty and the other short texts that have no room in the frame are in the specimens under the frame. They use the same markup and the same words.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Wiki</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="btn btn--outlined">Sync</button>
+          <button type="button" class="btn btn--outlined desk-only">Search</button>
+          <button type="button" class="btn btn--primary">New page…</button>
+          <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <div class="banners">
+          <div class="banner banner--danger" role="alert">
+            <span class="icon" data-icon="error"></span>
+            <span class="banner__text">global is unreachable. Showing the cached pages from 1 Dec 09:12.</span>
+            <button type="button" class="btn">Retry</button>
+          </div>
+          <div class="banner banner--warning" role="status">
+            <span class="icon" data-icon="warning"></span>
+            <span class="banner__text">Saved with a warning: Links for this page could not be loaded: timeout.</span>
+          </div>
+        </div>
+        <nav class="rail" data-kit="rail" data-current="wiki"></nav>
+        <aside class="list" aria-label="Wiki">
+          <div class="list__header">
+            <label class="field">
+              <span class="field__label">Workspace</span>
+              <select class="select"><option selected>None (no repo scopes)</option><option>fix-login</option></select>
+            </label>
+            <div class="row-gap" role="group" aria-label="Scope">
+              <button type="button" class="chip" aria-pressed="false"><span class="icon" data-icon="global"></span>global <span class="muted">Global</span><span class="tag tag--warning">unreachable</span></button>
+              <button type="button" class="chip" aria-pressed="true"><span class="icon" data-icon="local"></span>local <span class="muted">Local</span></button>
+            </div>
+          </div>
+          <div class="list__body" role="tree" aria-label="Pages">
+            <div class="row" role="treeitem" aria-selected="false">
+              <span class="row__main"><span class="row__title">Glossary</span><span class="row__meta">glossary · cached</span></span>
+              <span class="row__trail"><span class="tag tag--warning">stale</span>1 Dec</span>
+            </div>
+            <div class="row" role="treeitem" aria-selected="false">
+              <span class="row__main"><span class="row__title">Release checklist</span><span class="row__meta">release · cached</span></span>
+              <span class="row__trail"><span class="tag tag--warning">stale</span>1 Dec</span>
+            </div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="260" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <div class="pane-header__title"><h1>Setup</h1></div>
+          </header>
+          <div class="pane-body">
+            <div class="error-state" role="alert">
+              <span class="icon" data-icon="error"></span>
+              <h2>Couldn't load this page</h2>
+              <p>The page could not be read from the cache.</p>
+              <div class="row-gap"><button type="button" class="btn btn--primary">Retry</button></div>
+              <section class="disclosure">
+                <button type="button" class="disclosure__header" aria-expanded="false"><span class="icon" data-icon="chevron-right"></span>Details</button>
+                <div class="disclosure__body"><p class="mono">wiki: page owner/repo/setup not found in cache</p></div>
+              </section>
+            </div>
+          </div>
+        </main>
+        <div class="toast-stack" aria-label="Notifications">
+          <div class="toast toast--info"><span class="icon" data-icon="info"></span><div class="toast__body"><span>Syncing global pages…</span></div></div>
+          <div class="toast toast--error">
+            <span class="icon" data-icon="error"></span>
+            <div class="toast__body"><span>Sync failed: global is unreachable</span><div class="toast__actions"><button type="button" class="btn">Retry</button></div></div>
+            <button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button>
+          </div>
+          <div class="toast toast--error">
+            <span class="icon" data-icon="error"></span>
+            <div class="toast__body"><span>Could not open @wiki:wp-3f9a0c1d2e4b</span></div>
+            <button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button>
+          </div>
+        </div>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="wiki"></nav>
+      </div>
+    </div>
+
+    <div class="kit-doc stack" style="padding: var(--space-4)">
+      <h3 class="title-section">Also in this screen: the states with no room in the frame</h3>
+      <p class="muted">Same markup and words as the app. Shown at both widths, as the frame above.</p>
+
+      <h4 class="group-label">Loading</h4>
+      <div class="skeleton" role="status" aria-label="Loading pages">
+        <div class="skeleton__row"><span class="skeleton__block skeleton__block--dot"></span><span class="skeleton__block" style="width: 60%"></span></div>
+        <div class="skeleton__row"><span class="skeleton__block skeleton__block--dot"></span><span class="skeleton__block" style="width: 45%"></span></div>
+        <div class="skeleton__row"><span class="skeleton__block skeleton__block--dot"></span><span class="skeleton__block" style="width: 70%"></span></div>
+      </div>
+      <p class="muted"><span class="spinner spinner--16" aria-hidden="true"></span>Loading pages</p>
+      <p class="muted"><span class="spinner spinner--16" aria-hidden="true"></span>Loading Setup</p>
+      <p class="muted"><span class="spinner spinner--16" aria-hidden="true"></span>Checking…</p>
+      <p class="muted"><span class="spinner spinner--16" aria-hidden="true"></span>Searching…</p>
+      <p class="muted"><span class="spinner spinner--16" aria-hidden="true"></span>Drawing diagram…</p>
+
+      <h4 class="group-label">Empty</h4>
+      <div class="empty"><span class="icon" data-icon="wiki"></span><h2>No pages in this scope yet</h2><p>Start the first page in this scope.</p><div class="row-gap"><button type="button" class="btn btn--primary">New page…</button></div></div>
+      <p class="muted">Select a page.</p>
+      <p class="muted">No pages match.</p>
+      <p class="muted">No pages to graph.</p>
+      <p class="muted">No pages link here.</p>
+      <p class="muted">No broken links.</p>
+      <p class="muted">No orphan pages.</p>
+
+      <h4 class="group-label">Remaining messages</h4>
+      <p class="muted">Project chip with no project: <span class="tag"><span class="icon" data-icon="project"></span>No project</span></p>
+      <p class="muted">Loading graph</p>
+      <p class="muted">1 result</p>
+      <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>A page needs a title.</span></p>
+      <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Choose a scope for the page.</span></p>
+      <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>A page has at most {n} tags.</span></p>
+      <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Tags are lower-case letters, digits, dashes, underscores and slashes.</span></p>
+      <p class="alert alert--warning" role="status"><span class="icon" data-icon="warning"></span><span>Saved, but the view could not be reloaded and may be stale.</span></p>
+      <p class="muted">[image: alt text](image.png)</p>
+
+      <h4 class="group-label">Graph heading when the whole wiki is chosen</h4>
+      <h2 class="title-section">Whole-wiki graph</h2>
+
+      <h4 class="group-label">Inline errors and toasts</h4>
+      <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Could not save the page.</span></p>
+      <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Could not reload the page.</span></p>
+      <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Could not delete the page.</span></p>
+      <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>The project could not be set.</span></p>
+      <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Could not load the project names.</span></p>
+      <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Diagram failed: unknown token in the flowchart</span></p>
+      <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Could not open the link</span></p>
+      <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>The query has an error at column 7.</span></p>
+      <div class="toast toast--success"><span class="icon" data-icon="success"></span><div class="toast__body"><span>Synced 42 global pages</span></div></div>
+      <p class="muted">Drawing diagram failed: source is shown below it as code.</p>
+      <pre class="pre">flowchart LR
+  A --&gt; B</pre>
+    </div>
+  </section>
+
+</main>
+</body>
+</html>

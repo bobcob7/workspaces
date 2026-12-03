@@ -31,7 +31,7 @@ each item or say why it doesn't apply.
 - [ ] Empty, loading (first load and refresh) and error states exist for every new region
 - [ ] Disabled controls show their reason in visible text
 
-**Mockups (docs/ui/mockups.md; the folder arrives with #161, so apply these once it has merged)**
+**Mockups (docs/ui/mockups.md)**
 - [ ] The matching mockup screen in `docs/ui/mockups/` is updated in this PR, or the change has no visible UI
 - [ ] Its screenshots are regenerated (`shoot.mjs`) and committed, and `node docs/ui/mockups/shoot.mjs --check` exits 0
 - [ ] A new screen has a new `<section class="screen" id=…>` and an entry in `docs/ui/mockups/index.html`; a removed screen loses both
@@ -64,3 +64,13 @@ screenshots of the running app. The mockup screenshots are made by
 4. Resize to 390px. Do the main task by touch emulation. Check the bottom navigation, toasts and reply box don't overlap.
 5. Turn on reduced motion. Open and close a disclosure, a drawer and a menu.
 6. Make the action fail (stop the backend or go offline) and check the error.
+
+## Mockups
+
+The mockups in `docs/ui/mockups/` are living documentation of the UI. Until PR 3 lands they are the target it
+builds; afterwards the app (`desktop/src`) and these docs stay in step with them.
+
+- A UI PR that changes a screen's design updates that screen's mockup page and re-shoots it
+  (`PW_DIR=… node docs/ui/mockups/shoot.mjs <page>.html`).
+- Before pushing, run `node docs/ui/mockups/shoot.mjs --check`. It needs no browser and fails when
+  `index.html` and the pages disagree about screen ids.

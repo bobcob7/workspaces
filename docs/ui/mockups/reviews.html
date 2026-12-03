@@ -1,0 +1,821 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mockups · Reviews</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="kit.css">
+  <script src="kit.js"></script>
+</head>
+<body>
+<!--
+  T4 · Reviews: list, pull request and review agent.
+  Sample data is the same on every screen: bobcob7/buff-bear (GitHub, watched,
+  auto-review on, local), bobcob7/loam (GitHub, not watched, mini).
+  PRs: #42 Add retry to sync (To review, the open one), #44 Bump the lockfile
+  (draft), #47 Fix login redirect (Reviewing), #38 Cache repo metadata
+  (Reviewed, out of date), #35 Document the cache path (Reviewed), #29 Old
+  spike (Dismissed).
+  Options of every select are listed in the screen notes, because a closed
+  select shows only its value.
+-->
+<main class="kit-screens">
+
+  <div class="kit-intro kit-doc">
+    <h1>Reviews</h1>
+    <p>The Reviews section: the pull request list, the pull request pane with its review agent, and the
+      drawers, dialogs and feedback around them. Rules:
+      <a href="../navigation.md">navigation</a>, <a href="../disclosure.md">disclosure</a>,
+      <a href="../feedback.md">feedback</a>, <a href="../terminology.md">terminology</a>.
+      The findings report is a different page (T5).</p>
+  </div>
+
+  <!-- ============================================================ list -->
+  <section class="screen" id="reviews-list">
+    <header class="screen__head">
+      <h2>Reviews: list</h2>
+      <p class="screen__audit">Audit: A12 (↑/↓ shown), A20 (More actions), A81 (merge reason visible), A49 (Check now busy reason).</p>
+      <ul class="screen__notes">
+        <li>Top bar: status text and the spinner while checking; <code>Check now</code> is disabled while checking. <code>Watched repos…</code> sits in More actions (open here so the item is visible).</li>
+        <li>List: search, three selects, groups To review / Reviewing / Reviewed, Dismissed collapsed with its count. Every row shows its status word, the repo and number, author, review state, age and merge status. Merge reasons are also visible in the row's merge tag.</li>
+        <li>Select options (a closed select shows only its value): Author: All authors, jon, mira, sam. Involves: Anyone, Me: mine or requested, Opened by me, Review requested from me. Merge status: Any status, Ready to merge, Draft, Conflicts, Checks failing, Needs update, Changes requested, Awaiting approval, Blocked, Checks running, Status unknown.</li>
+        <li>Warnings above the groups: no login on a host (&quot;Mine and requested don&apos;t include …&quot;), a host error, a failing repo and an auto-review warning. Each shows once (A38: no matching toast).</li>
+        <li>Keyboard hint: <span class="kbd">↑</span> <span class="kbd">↓</span> move between rows (A12).</li>
+        <li>Phone: the list is the whole screen; the bottom navigation shows Reviews current, with the count of pull requests to review.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <nav class="rail" data-kit="rail" data-current="reviews"></nav>
+        <header class="topbar">
+          <span class="topbar__brand">Reviews</span>
+          <span class="topbar__spacer"></span>
+          <span class="topbar__status" role="status"><span class="spinner spinner--16" role="img" aria-label="Checking"></span>2 repos watched · checking…</span>
+          <button type="button" class="btn btn--neutral" disabled>Check now</button>
+          <button type="button" class="icon-btn" aria-label="More actions" aria-expanded="true"><span class="icon" data-icon="more"></span></button>
+          <div class="menu" role="menu" style="top: var(--topbar-height); right: var(--space-2)">
+            <button type="button" class="menu__item" role="menuitem"><span class="grow">Watched repos…</span></button>
+          </div>
+        </header>
+        <aside class="list" aria-label="Pull requests">
+          <div class="list__header">
+            <div class="search">
+              <span class="icon" data-icon="search"></span>
+              <input class="input" type="search" aria-label="Filter pull requests" placeholder="Filter pull requests">
+            </div>
+            <div class="row-gap">
+              <div class="field" style="width: 150px"><label class="field__label" for="rl-author">Author</label><select id="rl-author" class="select"><option>All authors</option></select></div>
+              <div class="field" style="width: 170px"><label class="field__label" for="rl-involves">Involves</label><select id="rl-involves" class="select"><option>Anyone</option></select></div>
+              <div class="field" style="width: 150px"><label class="field__label" for="rl-merge">Merge status</label><select id="rl-merge" class="select"><option>Any status</option></select></div>
+            </div>
+          </div>
+          <div class="list__body">
+            <div class="alert alert--warning" role="status" style="margin: var(--space-2) var(--space-3)"><span class="icon" data-icon="warning"></span>Mine and requested don&apos;t include gitlab.home.lan: no login there.</div>
+            <div class="alert alert--warning" role="status" style="margin: var(--space-2) var(--space-3)"><span class="icon" data-icon="warning"></span>github.com: rate limit reached; retrying at 14:20.</div>
+            <div class="alert alert--warning" role="status" style="margin: var(--space-2) var(--space-3)"><span class="icon" data-icon="warning"></span>bobcob7/loam: could not fetch the default branch.</div>
+            <div class="alert alert--warning" role="status" style="margin: var(--space-2) var(--space-3)"><span class="icon" data-icon="warning"></span>auto-review: buff-bear has no reviewer profile set.</div>
+
+            <div class="list__group"><h2 class="group-label">To review</h2><span class="count count--attention">2</span></div>
+            <div class="row" aria-selected="true">
+              <span class="dot" data-status="needs-input" role="img" aria-label="To review"></span>
+              <span class="row__main"><span class="row__title">#42 Add retry to sync</span><span class="row__meta">To review · bobcob7/buff-bear#42 · mira · review requested</span></span>
+              <span class="row__trail"><span class="tag tag--success">Ready to merge</span>3h</span>
+            </div>
+            <div class="row" aria-selected="false">
+              <span class="dot" data-status="needs-input" role="img" aria-label="To review"></span>
+              <span class="row__main"><span class="row__title">#44 Bump the lockfile</span><span class="row__meta">To review · bobcob7/buff-bear#44 · sam · draft</span></span>
+              <span class="row__trail"><span class="tag">Draft</span>1d</span>
+            </div>
+
+            <div class="list__group"><h2 class="group-label">Reviewing</h2><span class="count count--neutral">1</span></div>
+            <div class="row" aria-selected="false">
+              <span class="dot" data-status="working" role="img" aria-label="Reviewing"></span>
+              <span class="row__main"><span class="row__title">#47 Fix login redirect</span><span class="row__meta">Reviewing · bobcob7/loam#47 · jon · agent working</span></span>
+              <span class="row__trail"><span class="tag tag--info">Checks running</span>12m</span>
+            </div>
+
+            <div class="list__group"><h2 class="group-label">Reviewed</h2><span class="count count--neutral">2</span></div>
+            <div class="row" aria-selected="false">
+              <span class="dot" data-status="stale" role="img" aria-label="Reviewed, out of date"></span>
+              <span class="row__main"><span class="row__title">#38 Cache repo metadata</span><span class="row__meta">Reviewed · bobcob7/buff-bear#38 · mira · 3 new commits</span></span>
+              <span class="row__trail"><span class="tag tag--warning">Changes requested</span>2d</span>
+            </div>
+            <div class="row" aria-selected="false">
+              <span class="dot" data-status="done" role="img" aria-label="Reviewed"></span>
+              <span class="row__main"><span class="row__title">#35 Document the cache path</span><span class="row__meta">Reviewed · bobcob7/buff-bear#35 · sam · reviewed</span></span>
+              <span class="row__trail"><span class="tag tag--success">Ready to merge</span>5d</span>
+            </div>
+
+            <section class="disclosure disclosure--group" aria-label="Dismissed">
+              <button type="button" class="disclosure__header" aria-expanded="false"><span class="icon" data-icon="chevron-right"></span>Dismissed<span class="count count--neutral">1</span></button>
+              <div class="disclosure__body">
+                <div class="row" aria-selected="false">
+                  <span class="dot" data-status="stopped" role="img" aria-label="Dismissed"></span>
+                  <span class="row__main"><span class="row__title">#29 Old spike</span><span class="row__meta">Dismissed · bobcob7/buff-bear#29 · jon · reviewed</span></span>
+                  <span class="row__trail"><span class="tag">Draft</span>3w</span>
+                </div>
+              </div>
+            </section>
+          </div>
+          <div class="list__footer row-gap">
+            <span class="kbd">↑</span><span class="kbd">↓</span><span class="meta">Move between pull requests</span>
+          </div>
+        </aside>
+        <div class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <div class="empty"><p>Select a pull request.</p></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="reviews"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ pull request -->
+  <section class="screen" id="reviews-pr">
+    <header class="screen__head">
+      <h2>Reviews: pull request</h2>
+      <p class="screen__audit">Audit: A15 (tabs), A20 (More actions), A25 (Dismiss gets Undo, see reviews-errors), A49, A80 (…), A81 (Ask Claude and merge reasons visible), A103 (Open on {forge}).</p>
+      <ul class="screen__notes">
+        <li>Header: title, status word, primary <code>Review</code> (or <code>Review again</code> when out of date), <code>Open on GitHub</code> (Forgejo PRs read <code>Open on Forgejo</code>), <code>Ask Claude</code> with its explanation in visible text, <code>Dismiss</code> (a dismissed PR shows <code>Restore</code> in the same slot), More actions.</li>
+        <li>More actions (⋯) on desktop and phone: <code>Review with options…</code>, <code>Dismiss</code>, <code>Open agent</code>. On phone the secondary buttons move into this menu (<code>phone-only</code> items).</li>
+        <li>Meta row: <code>bobcob7/buff-bear#42</code> chip (opens the forge), author and age, head → base, sha, additions and deletions, merge reasons as tags, <code>Draft</code>, <code>Review requested from you</code>, <code>Requested by sam</code> chip (opens the agent).</li>
+        <li>Tabs: Findings (count), Description, Review agent. Description is selected. The older-reviews menu link sits in the caption.</li>
+        <li>Description card: the body as Markdown, or <code>No description provided.</code> when empty.</li>
+        <li>Phone: pane with a back button; the list is one tap away.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <nav class="rail" data-kit="rail" data-current="reviews"></nav>
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Show list (Ctrl+B)" aria-pressed="false"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Reviews</span>
+          <span class="topbar__spacer"></span>
+          <span class="topbar__status">2 repos watched · checked 2 min ago</span>
+          <button type="button" class="btn btn--neutral">Check now</button>
+        </header>
+        <main class="main">
+          <header class="pane-header">
+            <div class="pane-header__title">
+              <button type="button" class="icon-btn back" aria-label="Back to the list"><span class="icon" data-icon="arrow-left"></span></button>
+              <h1>Add retry to sync</h1>
+            </div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn desk-only">Open on GitHub</button>
+              <button type="button" class="btn desk-only"><span class="icon" data-icon="chat"></span>Ask Claude</button>
+              <button type="button" class="btn desk-only">Dismiss</button>
+              <button type="button" class="btn btn--primary">Review</button>
+              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu" aria-expanded="true" data-phone-anchor="header"><span class="icon" data-icon="more"></span></button>
+              <div class="menu" role="menu" style="top: 180px; right: var(--space-4)">
+                <button type="button" class="menu__item" role="menuitem"><span class="grow">Review with options…</span></button>
+                <button type="button" class="menu__item phone-only" role="menuitem"><span class="grow">Ask Claude</span></button>
+                <button type="button" class="menu__item phone-only" role="menuitem"><span class="grow">Open on GitHub</span></button>
+                <button type="button" class="menu__item" role="menuitem"><span class="grow">Dismiss</span></button>
+                <button type="button" class="menu__item" role="menuitem" disabled><span class="grow">Open agent<span class="menu__reason">No review agent is running</span></span></button>
+              </div>
+            </div>
+            <div class="pane-header__sub">
+              <span class="status"><span class="dot" data-status="needs-input"></span>To review</span>
+              <button type="button" class="chip" title="Open bobcob7/buff-bear#42 on GitHub"><span class="icon" data-icon="external-link"></span>bobcob7/buff-bear#42</button>
+              <span class="meta">mira opened 3d ago, updated 2h ago · feature/retry → main · 3f9c2a1 · <span>+84 −12</span> in 6 files</span>
+            </div>
+          </header>
+          <div class="pane-body">
+            <div class="stack--tight" style="padding: var(--space-3) var(--space-3) 0">
+              <div class="row-gap">
+                <span class="tag tag--success">Ready to merge</span>
+                <span class="tag tag--success">4 checks passed</span>
+                <span class="tag tag--warning">Review requested from you</span>
+                <button type="button" class="chip">Requested by sam</button>
+              </div>
+              <p class="meta">Ask Claude starts a read-only agent at this pull request’s head to answer questions. It can’t change code or post to GitHub.</p>
+            </div>
+            <div class="row-gap" style="justify-content: space-between">
+              <div class="tabs" role="tablist" aria-label="Pull request view" style="padding: 0 var(--space-3)">
+                <button type="button" class="tab" role="tab" aria-selected="false">Findings<span class="count count--neutral">3</span></button>
+                <button type="button" class="tab" role="tab" aria-selected="true">Description</button>
+                <button type="button" class="tab" role="tab" aria-selected="false">Review agent</button>
+              </div>
+              <span class="meta">buff-bear-42-review · reviewed 9be41d0 · 1d · <button type="button" class="btn" aria-haspopup="menu">older reviews (1)</button></span>
+            </div>
+            <div class="readable stack" style="margin-top: var(--space-3)">
+              <section class="card" aria-label="Description">
+                <header class="card__header"><h2>Description</h2></header>
+                <div class="card__body prose">
+                  <p>Retries the sync when the remote drops the connection, with a capped backoff. The retry count is read from the sync config.</p>
+                  <p>Tests cover the timeout path and a successful retry on the second attempt.</p>
+                </div>
+              </section>
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="reviews"></nav>
+      </div>
+    </div>
+    <div class="kit-specimen" aria-label="No review yet">
+      <section class="card" aria-label="Review will run">
+        <header class="card__header"><h2>Review will run</h2><span class="grow"></span><button type="button" class="btn">Edit before starting</button></header>
+        <div class="card__body stack--tight">
+          <pre class="pre">ws review start --pr 42 bobcob7/buff-bear --profile correctness --profile security --profile tests -- "Focus on the timeout path"</pre>
+          <p class="meta">A new workspace with the PR’s head commit. The review agent runs one reviewer per profile, and each submits its findings with ws review; nothing is posted to GitHub.</p>
+        </div>
+      </section>
+      <p class="meta">No reply yet.</p>
+    </div>
+  </section>
+
+  <!-- ============================================================ reviewing -->
+  <section class="screen" id="reviews-pr-reviewing">
+    <header class="screen__head">
+      <h2>Reviews: review running</h2>
+      <p class="screen__audit">Audit: A49 (Review disabled with a visible reason; Remove disabled with a reason), A81 (status and env warning visible).</p>
+      <ul class="screen__notes">
+        <li>The review agent tab is selected. Each ReviewCard shows its status word, environment, <code>auto</code> tag, progress text and the detail, result and reply. The first card is expanded; the older card is collapsed.</li>
+        <li><code>Review</code> is disabled and the reason is visible under the header. <code>Remove</code> is disabled with the same plain reason.</li>
+        <li>Progress: <code>1 of 4 profiles submitted</code> with a progress bar. A removed agent reads <code>agent removed after finishing</code> with the explanation below it.</li>
+        <li>Toasts: <code>Started buff-bear-42-review.</code> (success) and <code>buff-bear-42-ask is already answering questions about bobcob7/buff-bear#42.</code> (info).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <nav class="rail" data-kit="rail" data-current="reviews"></nav>
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Show list (Ctrl+B)" aria-pressed="false"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Reviews</span>
+          <span class="topbar__spacer"></span>
+          <span class="topbar__status">2 repos watched · checked 2 min ago</span>
+          <button type="button" class="btn btn--neutral">Check now</button>
+        </header>
+        <main class="main">
+          <header class="pane-header">
+            <div class="pane-header__title">
+              <button type="button" class="icon-btn back" aria-label="Back to the list"><span class="icon" data-icon="arrow-left"></span></button>
+              <h1>Fix login redirect</h1>
+            </div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn desk-only">Open on GitHub</button>
+              <button type="button" class="btn"><span class="icon" data-icon="external-link"></span>Open agent</button>
+              <button type="button" class="btn desk-only">Dismiss</button>
+              <button type="button" class="btn btn--primary" disabled>Review</button>
+              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu" aria-expanded="false" data-phone-anchor="header"><span class="icon" data-icon="more"></span></button>
+            </div>
+            <div class="pane-header__sub">
+              <span class="status"><span class="dot" data-status="working"></span>Reviewing</span>
+              <button type="button" class="chip" title="Open bobcob7/loam#47 on GitHub"><span class="icon" data-icon="external-link"></span>loam#47</button>
+              <span class="meta">jon opened 1d ago · fix/login-redirect → main · 9a0c7e2</span>
+            </div>
+          </header>
+          <div class="pane-body">
+            <div class="stack--tight" style="padding: var(--space-3) var(--space-3) 0">
+              <div class="row-gap">
+                <span class="tag tag--info">Checks running</span>
+              </div>
+              <span class="disabled-reason"><span class="icon" data-icon="info"></span>Review is running. Open the agent to follow it, or wait for it to finish.</span>
+            </div>
+            <div class="row-gap" style="justify-content: space-between">
+              <div class="tabs" role="tablist" aria-label="Pull request view" style="padding: 0 var(--space-3)">
+                <button type="button" class="tab" role="tab" aria-selected="false">Description</button>
+                <button type="button" class="tab" role="tab" aria-selected="true">Review agent</button>
+              </div>
+              <span class="meta">buff-bear-47-review · started · 4m</span>
+            </div>
+            <div class="readable stack" style="margin-top: var(--space-3)">
+              <section class="card" aria-label="buff-bear-47-review">
+                <div class="row-gap" style="padding: var(--space-2) var(--space-3)">
+                  <button type="button" class="icon-btn" aria-expanded="true" aria-label="Collapse buff-bear-47-review"><span class="icon" data-icon="chevron-down"></span></button>
+                  <span class="dot" data-status="working"></span>
+                  <strong>buff-bear-47-review</strong>
+                  <span class="tag"><span class="icon" data-icon="environment"></span>mini</span>
+                  <span class="tag tag--accent">auto</span>
+                  <span class="meta">reviewing 9a0c7e2 · 4m</span>
+                  <span class="grow"></span>
+                  <button type="button" class="btn">Open agent</button>
+                  <button type="button" class="btn btn--danger-text" disabled>Remove</button>
+                </div>
+                <p class="disabled-reason" style="padding: 0 var(--space-3)"><span class="icon" data-icon="info"></span>Remove is off while the agent is running. Stop it from Agents first.</p>
+                <div class="card__body stack--tight">
+                  <p class="meta">1 of 4 profiles submitted</p>
+                  <div class="progress" role="progressbar" aria-label="Profiles submitted"><div class="progress__bar" style="--kit-progress: 25%"></div></div>
+                  <p>Reading the diff for the redirect handler; correctness reviewer has reported.</p>
+                  <div class="prose"><p>I’m checking the redirect target against the allow-list next.</p></div>
+                </div>
+              </section>
+              <section class="card" aria-label="buff-bear-47-review-1">
+                <div class="row-gap" style="padding: var(--space-2) var(--space-3)">
+                  <span class="dot" data-status="done"></span>
+                  <strong>buff-bear-47-review-1</strong>
+                  <span class="meta">reviewed 7c10e55 · 3d · older commit</span>
+                </div>
+                <p class="meta" style="padding: 0 var(--space-3) var(--space-3)">Agent removed after finishing. The findings are kept.</p>
+              </section>
+            </div>
+          </div>
+        </main>
+        <div class="toast-stack">
+          <div class="toast toast--success"><span class="icon" data-icon="success"></span><div class="toast__body">Started buff-bear-42-review.</div></div>
+          <div class="toast toast--info"><span class="icon" data-icon="info"></span><div class="toast__body">buff-bear-42-ask is already answering questions about bobcob7/buff-bear#42.</div></div>
+        </div>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="reviews"></nav>
+      </div>
+    </div>
+    <div class="kit-specimen" aria-label="Other review states">
+      <div class="stack--tight">
+        <p class="meta">Card note when the environment is offline or its data is stale:</p>
+        <p class="meta">studio’s data may be out of date</p>
+        <p class="meta">Result of the review:</p>
+        <p>Changes requested in parser.ts:88 (2 of 4 profiles).</p>
+        <p class="meta">Ask Claude while starting:</p>
+        <div class="row-gap"><button type="button" class="btn" disabled><span class="spinner spinner--16"></span>Starting…</button></div>
+        <p class="meta">Command preview while the plan loads:</p>
+        <pre class="pre">…</pre>
+        <p class="meta">Header tag on a draft pull request:</p>
+        <div class="row-gap"><span class="tag">Draft</span></div>
+        <p class="meta">List summaries while a review runs:</p>
+        <p class="meta">needs input · agent working</p>
+        <p class="meta">Top bar before the first check:</p>
+        <p class="meta">2 repos watched · not checked yet</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ out of date -->
+  <section class="screen" id="reviews-out-of-date">
+    <header class="screen__head">
+      <h2>Reviews: out of date and GitHub CLI missing</h2>
+      <p class="screen__audit">Audit: A81 (the banner explains the state in visible text), A105 (Retry wording).</p>
+      <ul class="screen__notes">
+        <li>Out-of-date banner: what was pushed since the review, where its decisions stay, and <code>Review again</code> as the primary button.</li>
+        <li>GitHub CLI banner: plain words; the commands are in Details, not in the message. Shown above the pane when <code>gh</code> is missing or signed out.</li>
+        <li>The out-of-date state is not dismissible; it leaves when the review reaches the head.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <nav class="rail" data-kit="rail" data-current="reviews"></nav>
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Show list (Ctrl+B)" aria-pressed="false"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Reviews</span>
+          <span class="topbar__spacer"></span>
+          <span class="topbar__status">2 repos watched · checked 2 min ago</span>
+          <button type="button" class="btn btn--neutral">Check now</button>
+        </header>
+        <aside class="list" aria-label="Pull requests">
+          <div class="list__body">
+            <div class="list__group"><h2 class="group-label">Reviewed</h2><span class="count count--neutral">1</span></div>
+            <div class="row" aria-selected="true">
+              <span class="dot" data-status="stale" role="img" aria-label="Reviewed, out of date"></span>
+              <span class="row__main"><span class="row__title">#42 Add retry to sync</span><span class="row__meta">Reviewed · bobcob7/buff-bear#42 · mira · 3 new commits</span></span>
+              <span class="row__trail">3h</span>
+            </div>
+          </div>
+        </aside>
+        <main class="main">
+          <header class="pane-header">
+            <div class="pane-header__title">
+              <button type="button" class="icon-btn back" aria-label="Back to the list"><span class="icon" data-icon="arrow-left"></span></button>
+              <h1>Add retry to sync</h1>
+            </div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn btn--primary">Review again</button>
+              <button type="button" class="icon-btn" aria-label="More actions" aria-haspopup="menu" aria-expanded="false" data-phone-anchor="header"><span class="icon" data-icon="more"></span></button>
+            </div>
+            <div class="pane-header__sub">
+              <span class="status"><span class="dot" data-status="stale"></span>Reviewed</span>
+              <span class="tag tag--warning">3 new commits since review</span>
+              <span class="meta">bobcob7/buff-bear#42</span>
+            </div>
+          </header>
+          <div class="banners">
+            <div class="banner banner--warning" role="status">
+              <span class="icon" data-icon="warning"></span>
+              <span class="banner__text">mira pushed 3 commits after this review: “Handle 429 from the API”, “Add backoff”, “Drop the old retry”. This review is of 9be41d0; the head is now 3f9c2a1. These decisions stay with 9be41d0; <b>Review again</b> reviews 3f9c2a1 from scratch.</span>
+              <button type="button" class="btn btn--primary">Review again</button>
+            </div>
+            <div class="banner banner--warning" role="alert">
+              <span class="icon" data-icon="warning"></span>
+              <span class="banner__text">
+                Reviews can’t read pull requests: the GitHub CLI isn’t installed.
+                <div class="disclosure" style="margin-top: var(--space-1)">
+                  <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-right"></span>Details</button>
+                  <div class="disclosure__body">
+                    <p>Install it, then sign in: <code class="code">brew install gh</code> and <code class="code">gh auth login</code>.</p>
+                  </div>
+                </div>
+              </span>
+            </div>
+          </div>
+          <div class="pane-body">
+            <div class="row-gap" style="justify-content: space-between">
+              <div class="tabs" role="tablist" aria-label="Pull request view" style="padding: 0 var(--space-3)">
+                <button type="button" class="tab" role="tab" aria-selected="false">Findings<span class="count count--neutral">2</span></button>
+                <button type="button" class="tab" role="tab" aria-selected="false">Description</button>
+                <button type="button" class="tab" role="tab" aria-selected="true">Review agent</button>
+              </div>
+              <span class="meta">buff-bear-42-review · reviewed 9be41d0 · 1d</span>
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="reviews"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ older menu -->
+  <section class="screen" id="reviews-older-menu">
+    <header class="screen__head">
+      <h2>Reviews: older reviews menu</h2>
+      <p class="screen__audit">Audit: A20 (menus in the pane), A66 (tab set).</p>
+      <ul class="screen__notes">
+        <li>The older-reviews link opens a menu. Each item reads <code>{sha} · {age} · {workspace}</code>. Choosing one shows that review; <code>other reviews</code> replaces <code>older reviews (n)</code> while an older one is shown.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <nav class="rail" data-kit="rail" data-current="reviews"></nav>
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Show list (Ctrl+B)" aria-pressed="false"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Reviews</span>
+          <span class="topbar__spacer"></span>
+          <span class="topbar__status">2 repos watched · checked 2 min ago</span>
+          <button type="button" class="btn btn--neutral">Check now</button>
+        </header>
+        <main class="main">
+          <header class="pane-header">
+            <div class="pane-header__title">
+              <button type="button" class="icon-btn back" aria-label="Back to the list"><span class="icon" data-icon="arrow-left"></span></button>
+              <h1>Add retry to sync</h1>
+            </div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn btn--primary">Review</button>
+            </div>
+          </header>
+          <div class="pane-body">
+            <div class="row-gap" style="justify-content: space-between">
+              <div class="tabs" role="tablist" aria-label="Pull request view" style="padding: 0 var(--space-3)">
+                <button type="button" class="tab" role="tab" aria-selected="false">Description</button>
+                <button type="button" class="tab" role="tab" aria-selected="true">Review agent</button>
+              </div>
+              <span class="meta">buff-bear-42-review · reviewed 9be41d0 · 1d · <button type="button" class="btn" aria-haspopup="menu" aria-expanded="true">older reviews (2)</button></span>
+            </div>
+          </div>
+        </main>
+        <div class="menu" role="menu" style="top: 150px; right: var(--space-4)">
+          <button type="button" class="menu__item" role="menuitem"><span class="grow">7c10e55 · 3d · buff-bear-42-review-0</span></button>
+          <button type="button" class="menu__item" role="menuitem"><span class="grow">5b2d9f1 · 6d · buff-bear-42-review-00</span></button>
+        </div>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="reviews"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ start drawer -->
+  <section class="screen" id="reviews-start">
+    <header class="screen__head">
+      <h2>Reviews: review with options</h2>
+      <p class="screen__audit">Audit: A21i (start dialog), A23 (busy form cannot be dismissed), A49 (Start review disabled with a reason), A80 (Watched repos… and Review with options… use the ellipsis).</p>
+      <ul class="screen__notes">
+        <li>Drawer over the list on desktop; full screen on phone. Every StartReviewDialog field is here: workspace name with its helper, the repo and head, the environment, the reviewers line, the reason alert, focus, the review agent model and permission mode, and the error alert.</li>
+        <li>Shown with environment <code>studio</code> offline: the reason is visible, and <code>Start review</code> is disabled because of it.</li>
+        <li>Select options: Review agent model: Default, opus, sonnet, haiku, fable. Permission mode: default, manual, acceptEdits, auto, plan, dontAsk, bypassPermissions (bypassPermissions is removed for a remote environment).</li>
+        <li>Busy state (below): Starting…, Cancel disabled. Esc and the backdrop do nothing while starting, on desktop and phone.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <nav class="rail" data-kit="rail" data-current="reviews"></nav>
+        <header class="topbar">
+          <span class="topbar__brand">Reviews</span>
+          <span class="topbar__spacer"></span>
+          <span class="topbar__status">2 repos watched · checked 2 min ago</span>
+          <button type="button" class="btn btn--neutral">Check now</button>
+        </header>
+        <aside class="list" aria-label="Pull requests">
+          <div class="list__body">
+            <div class="list__group"><h2 class="group-label">To review</h2><span class="count count--attention">2</span></div>
+            <div class="row" aria-selected="true">
+              <span class="dot" data-status="needs-input" role="img" aria-label="To review"></span>
+              <span class="row__main"><span class="row__title">#42 Add retry to sync</span><span class="row__meta">To review · bobcob7/buff-bear#42 · mira</span></span>
+            </div>
+          </div>
+        </aside>
+        <main class="main"><div class="empty"><p>Select a pull request.</p></div></main>
+        <div class="scrim scrim--light"></div>
+        <aside class="drawer" role="dialog" aria-label="Review bobcob7/buff-bear#42">
+          <header class="drawer__header">
+            <button type="button" class="icon-btn drawer__close" aria-label="Cancel"><span class="icon" data-icon="close"></span></button>
+            <h2>Review bobcob7/buff-bear#42</h2>
+            <button type="button" class="btn btn--primary drawer__primary" disabled>Start review</button>
+          </header>
+          <div class="drawer__body stack">
+            <div class="field">
+              <label class="field__label" for="rs-name">Workspace name</label>
+              <input id="rs-name" class="input mono" value="buff-bear-42-review">
+              <span class="field__help">Named after the pull request and its head commit.</span>
+            </div>
+            <div class="field">
+              <span class="field__label">Repo</span>
+              <span class="row-gap"><span class="tag tag--accent mono">bobcob7/buff-bear@3f9c2a1</span><span class="meta">PR head, detached</span></span>
+            </div>
+            <div class="field">
+              <label class="field__label" for="rs-env">Environment</label>
+              <select id="rs-env" class="select"><option>studio (offline)</option></select>
+            </div>
+            <span class="meta">Reviewers on studio: correctness, security, tests</span>
+            <div class="alert alert--warning"><span class="icon" data-icon="warning"></span>studio is offline, so the review can’t start there.</div>
+            <div class="field">
+              <label class="field__label" for="rs-focus">Focus</label>
+              <textarea id="rs-focus" class="textarea" placeholder="Optional: what this review should look at hardest"></textarea>
+              <span class="field__help">Added to every reviewer’s prompt. The reviewers and their models come from Settings.</span>
+            </div>
+            <div class="form__row">
+              <div class="field">
+                <label class="field__label" for="rs-model">Review agent model</label>
+                <select id="rs-model" class="select"><option>Default</option></select>
+              </div>
+              <div class="field">
+                <label class="field__label" for="rs-mode">Permission mode</label>
+                <select id="rs-mode" class="select"><option>default</option></select>
+              </div>
+            </div>
+          </div>
+          <footer class="drawer__footer">
+            <button type="button" class="btn">Cancel</button>
+            <button type="button" class="btn btn--primary" disabled>Start review</button>
+            <span class="disabled-reason"><span class="icon" data-icon="info"></span>Pick an environment that is online.</span>
+          </footer>
+        </aside>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="reviews"></nav>
+      </div>
+    </div>
+    <div class="kit-specimen" aria-label="Busy state">
+      <div class="stack--tight">
+        <p class="meta">Busy state (same drawer, footer while starting):</p>
+        <div class="row-gap">
+          <button type="button" class="btn" disabled>Cancel</button>
+          <button type="button" class="btn btn--primary is-loading" disabled><span class="spinner spinner--16"></span>Starting…</button>
+        </div>
+      </div>
+    </div>
+    <div class="kit-specimen" aria-label="Other start-dialog states">
+      <div class="stack--tight">
+        <p class="meta">Helper when the name differs from the pull request:</p>
+        <p class="field__help">With another name, the app won’t connect the agent to this pull request; it shows only in Agents.</p>
+        <p class="meta">Environment without Claude:</p>
+        <div class="alert alert--warning"><span class="icon" data-icon="warning"></span>claude isn’t installed on studio.</div>
+        <p class="meta">Start failed:</p>
+        <div class="alert alert--error"><span class="icon" data-icon="error"></span>Couldn’t start the review: studio rejected the workspace name.</div>
+        <p class="meta">Dialog while the plan loads:</p>
+        <div class="loading"><span class="spinner"></span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ watched drawer -->
+  <section class="screen" id="reviews-watched">
+    <header class="screen__head">
+      <h2>Reviews: watched repos</h2>
+      <p class="screen__audit">Audit: A21l (watched repos drawer), A49 (Auto-review disabled with a reason), A38 (no double error).</p>
+      <ul class="screen__notes">
+        <li>Drawer with one row per cached repo: repo, environment select (when environments exist), Watch switch, Auto-review switch. Repos with no forge show <code>Choose its forge in Settings › Forges</code> instead of switches.</li>
+        <li>Saved state: the <code>Saved</code> status after a change. Switches show the value the server returns; the change is marked by <code>Saved</code> next to the table (SaveStatus, new per T4).</li>
+        <li>Select options: local, mini, studio (offline) per environment state.</li>
+        <li>Footer: <code>Review rules…</code> closes this drawer and opens Settings › Reviews; <code>Done</code> closes it.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <nav class="rail" data-kit="rail" data-current="reviews"></nav>
+        <header class="topbar">
+          <span class="topbar__brand">Reviews</span>
+          <span class="topbar__spacer"></span>
+          <span class="topbar__status">2 repos watched · checked 2 min ago</span>
+          <button type="button" class="btn btn--neutral">Check now</button>
+        </header>
+        <aside class="list" aria-label="Pull requests">
+          <div class="list__body">
+            <div class="list__group"><h2 class="group-label">To review</h2><span class="count count--attention">2</span></div>
+          </div>
+        </aside>
+        <main class="main"><div class="empty"><p>Select a pull request.</p></div></main>
+        <div class="scrim scrim--light"></div>
+        <aside class="drawer" role="dialog" aria-label="Watched repos">
+          <header class="drawer__header">
+            <button type="button" class="icon-btn drawer__close" aria-label="Close"><span class="icon" data-icon="close"></span></button>
+            <h2>Watched repos</h2>
+            <button type="button" class="btn btn--primary drawer__primary">Done</button>
+          </header>
+          <div class="drawer__body stack">
+            <p>Open pull requests in watched repos are listed in Reviews. Auto-review starts an agent for each new one that matches your review rules.</p>
+            <div class="table-scroll"><table class="table" data-stack>
+              <thead><tr><th>Repo</th><th>Environment</th><th>Watch</th><th>Auto-review</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td data-label="Repo">bobcob7/buff-bear</td>
+                  <td data-label="Environment"><select class="select" aria-label="Environment for bobcob7/buff-bear"><option>local</option></select></td>
+                  <td data-label="Watch"><span class="switch" role="switch" aria-checked="true" aria-label="Watch bobcob7/buff-bear"><span class="switch__track"></span></span></td>
+                  <td data-label="Auto-review"><span class="switch" role="switch" aria-checked="true" aria-label="Auto-review bobcob7/buff-bear"><span class="switch__track"></span></span></td>
+                </tr>
+                <tr>
+                  <td data-label="Repo">bobcob7/loam</td>
+                  <td data-label="Environment"><select class="select" aria-label="Environment for bobcob7/loam"><option>mini</option></select></td>
+                  <td data-label="Watch"><span class="switch" role="switch" aria-checked="false" aria-label="Watch bobcob7/loam"><span class="switch__track"></span></span></td>
+                  <td data-label="Auto-review"><span class="switch" role="switch" aria-checked="false" aria-disabled="true" aria-label="Auto-review bobcob7/loam"><span class="switch__track"></span></span></td>
+                </tr>
+                <tr>
+                  <td data-label="Repo">forge.home.lan/ws/atlas</td>
+                  <td colspan="3" class="meta">Choose its forge in Settings › Forges</td>
+                </tr>
+              </tbody>
+            </table></div>
+            <p class="disabled-reason"><span class="icon" data-icon="info"></span>Turn on Watch to use Auto-review for bobcob7/loam.</p>
+            <span class="save-status save-status--saved"><span class="icon" data-icon="success"></span>Saved</span>
+          </div>
+          <footer class="drawer__footer">
+            <button type="button" class="btn">Review rules…</button>
+            <span class="grow"></span>
+            <button type="button" class="btn btn--primary">Done</button>
+          </footer>
+        </aside>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="reviews"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ remove agent -->
+  <section class="screen" id="reviews-remove-agent">
+    <header class="screen__head">
+      <h2>Reviews: remove review agent</h2>
+      <p class="screen__audit">Audit: A21m (remove review agent confirm), A25 (destructive confirm).</p>
+      <ul class="screen__notes">
+        <li>The confirm dialog for <code>Remove</code> on a review agent. Cancel, Esc and the backdrop keep the agent; Remove deletes its workspace.</li>
+        <li>Small dialog on desktop and phone; the pull request is not touched.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail" data-list="collapsed">
+        <nav class="rail" data-kit="rail" data-current="reviews"></nav>
+        <header class="topbar">
+          <span class="topbar__brand">Reviews</span>
+          <span class="topbar__spacer"></span>
+          <span class="topbar__status">2 repos watched · checked 2 min ago</span>
+        </header>
+        <main class="main">
+          <header class="pane-header">
+            <div class="pane-header__title">
+              <button type="button" class="icon-btn back" aria-label="Back to the list"><span class="icon" data-icon="arrow-left"></span></button>
+              <h1>Add retry to sync</h1>
+            </div>
+            <div class="pane-header__actions">
+              <button type="button" class="btn btn--primary">Review again</button>
+            </div>
+          </header>
+          <div class="pane-body">
+            <div class="tabs" role="tablist" aria-label="Pull request view" style="padding: 0 var(--space-3)">
+              <button type="button" class="tab" role="tab" aria-selected="false">Description</button>
+              <button type="button" class="tab" role="tab" aria-selected="true">Review agent</button>
+            </div>
+          </div>
+        </main>
+        <div class="scrim"></div>
+        <div class="dialog" role="alertdialog" aria-label="Remove review agent buff-bear-42-review?">
+          <h2 class="dialog__title">Remove review agent buff-bear-42-review?</h2>
+          <p>This stops the review agent and deletes its workspace, including anything it changed there. The pull request itself isn’t touched; it goes back to To review unless another review is at its head.</p>
+          <div class="dialog__actions">
+            <button type="button" class="btn">Cancel</button>
+            <button type="button" class="btn btn--danger">Remove</button>
+          </div>
+        </div>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="reviews"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ empty -->
+  <section class="screen" id="reviews-empty">
+    <header class="screen__head">
+      <h2>Reviews: empty states</h2>
+      <p class="screen__audit">Audit: A80 (Choose repos to watch… opens a drawer), A81 (status words), feedback.md empty states.</p>
+      <ul class="screen__notes">
+        <li>Frame: filtered empty. The filter row keeps its values, <code>Clear filters</code> is visible, and the list says <code>No pull requests match</code>. Source label: <code>No pull requests to show.</code>, renamed for this state per T4.</li>
+        <li>Nothing selected: <code>Select a pull request.</code> in the main pane.</li>
+        <li>Not set up (specimen below): <code>Watch a repo to see its pull requests here</code>, <code>Choose repos to watch…</code> (opens the drawer), and the top bar reads <code>No repos watched</code>.</li>
+        <li>Watched but nothing open (specimen below): <code>No open pull requests in 2 watched repos. Checked 2 min ago.</code></li>
+        <li>No cached repos in the drawer: <code>No cached repos. Repos are cached when a workspace first uses them.</code></li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <nav class="rail" data-kit="rail" data-current="reviews"></nav>
+        <header class="topbar">
+          <span class="topbar__brand">Reviews</span>
+          <span class="topbar__spacer"></span>
+          <span class="topbar__status">2 repos watched · checked 2 min ago</span>
+          <button type="button" class="btn btn--neutral">Check now</button>
+        </header>
+        <aside class="list" aria-label="Pull requests">
+          <div class="list__header">
+            <div class="search">
+              <span class="icon" data-icon="search"></span>
+              <input class="input" type="search" aria-label="Filter pull requests" value="#99" placeholder="Filter pull requests">
+            </div>
+            <div class="row-gap">
+              <div class="field" style="width: 150px"><label class="field__label" for="re-author">Author</label><select id="re-author" class="select"><option>jon</option></select></div>
+              <div class="field" style="width: 170px"><label class="field__label" for="re-involves">Involves</label><select id="re-involves" class="select"><option>Opened by me</option></select></div>
+              <div class="field" style="width: 150px"><label class="field__label" for="re-merge">Merge status</label><select id="re-merge" class="select"><option>Draft</option></select></div>
+              <button type="button" class="btn">Clear filters</button>
+            </div>
+          </div>
+          <div class="list__body">
+            <div class="empty">
+              <p><strong>No pull requests match</strong></p>
+              <p>Clear the filters to see every open pull request in your watched repos.</p>
+            </div>
+          </div>
+        </aside>
+        <main class="main"><div class="empty"><p>Select a pull request.</p></div></main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="reviews"></nav>
+      </div>
+    </div>
+    <div class="kit-specimen" aria-label="Not set up and nothing open">
+      <div class="empty">
+        <p class="meta">Top bar, with no repos watched: No repos watched</p>
+        <p><strong>Watch a repo to see its pull requests here</strong></p>
+        <p>Reviews checks your watched repos for open pull requests and starts a review agent for any of them in one click.</p>
+        <div class="row-gap"><button type="button" class="btn btn--primary">Choose repos to watch…</button></div>
+        <div class="alert alert--warning"><span class="icon" data-icon="warning"></span>Reviews can’t read pull requests: the GitHub CLI isn’t installed.</div>
+      </div>
+      <div class="empty">
+        <p>No open pull requests in 2 watched repos. Checked 2 min ago.</p>
+        <p class="meta">No cached repos. Repos are cached when a workspace first uses them.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ errors -->
+  <section class="screen" id="reviews-errors">
+    <header class="screen__head">
+      <h2>Reviews: errors and toasts</h2>
+      <p class="screen__audit">Audit: A25 (Dismiss gets Undo), A36 (severity: Dismissed is info, errors stay), A38 (one error, not two), A105 (Retry).</p>
+      <ul class="screen__notes">
+        <li>List error: <code>ErrorState</code> with <code>Retry</code>. The raw message is in Details; the pane does not repeat it.</li>
+        <li>Dismiss toast: <code>Moved bobcob7/buff-bear#38 to Dismissed.</code> with <code>Undo</code>, info severity, 6 s.</li>
+        <li>Error toast: <code>Couldn’t post the review: GitHub rejected the verdict.</code> It stays until dismissed.</li>
+        <li>Loading state (specimen below): <code>Loading pull requests</code> with a spinner, shown before the first load.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <nav class="rail" data-kit="rail" data-current="reviews"></nav>
+        <header class="topbar">
+          <span class="topbar__brand">Reviews</span>
+          <span class="topbar__spacer"></span>
+          <span class="topbar__status">2 repos watched · checked 2 min ago</span>
+          <button type="button" class="btn btn--neutral">Check now</button>
+        </header>
+        <aside class="list" aria-label="Pull requests">
+          <div class="list__body">
+            <div class="error-state" role="alert">
+              <span class="icon" data-icon="error"></span>
+              <p><strong>Couldn’t load pull requests.</strong></p>
+              <section class="disclosure">
+                <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-right"></span>Details</button>
+                <div class="disclosure__body"><code class="mono">reviews: connection refused (127.0.0.1:7777)</code></div>
+              </section>
+              <button type="button" class="btn btn--primary">Retry</button>
+            </div>
+          </div>
+        </aside>
+        <main class="main"><div class="empty"><p>Select a pull request.</p></div></main>
+        <div class="toast-stack">
+          <div class="toast toast--info"><span class="icon" data-icon="info"></span><div class="toast__body">Moved bobcob7/buff-bear#38 to Dismissed.<div class="toast__actions"><button type="button" class="btn">Undo</button></div></div></div>
+          <div class="toast toast--error"><span class="icon" data-icon="error"></span><div class="toast__body">Couldn’t post the review: GitHub rejected the verdict.</div><button type="button" class="icon-btn" aria-label="Dismiss notification"><span class="icon" data-icon="close"></span></button></div>
+        </div>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="reviews"></nav>
+      </div>
+    </div>
+    <div class="kit-specimen" aria-label="Loading">
+      <div class="loading"><span class="spinner spinner--16" role="img" aria-label="Loading pull requests"></span>Loading pull requests</div>
+    </div>
+    <div class="kit-specimen" aria-label="Other toasts">
+      <div class="stack--tight">
+        <div class="toast toast--success"><span class="icon" data-icon="success"></span><div class="toast__body">Started buff-bear-42-ask to answer questions about bobcob7/buff-bear#42.</div></div>
+        <div class="toast toast--info"><span class="icon" data-icon="info"></span><div class="toast__body">buff-bear-42-review is already reviewing it.</div></div>
+        <div class="toast toast--error"><span class="icon" data-icon="error"></span><div class="toast__body">Couldn’t check now: github.com rate limit reached.</div><button type="button" class="icon-btn" aria-label="Dismiss notification"><span class="icon" data-icon="close"></span></button></div>
+      </div>
+    </div>
+  </section>
+
+</main>
+</body>
+</html>

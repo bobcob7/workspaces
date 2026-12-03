@@ -41,7 +41,7 @@ fix-login-d8efb24f  visible
 
 ### Hidden group, collapsed (the default)
 
-![Agents with the Hidden group collapsed](img/agents.png)
+Mockup: [Agents with the Hidden group collapsed](../../ui/mockups/agents.html#agents-list)
 
 - The app runs `ws list --all --json` and splits the result: visible
   entries are grouped as today; hidden ones go in a **Hidden** group,
@@ -55,7 +55,7 @@ fix-login-d8efb24f  visible
 
 ### Hidden group open, a hidden review selected
 
-![Agents with the Hidden group open](img/agents-hidden.png)
+Mockup: [Agents with the Hidden group open](../../ui/mockups/agents.html#agents-list)
 
 - Inside the group, entries are sorted by recency like other groups,
   keep their status dots, and are dimmed slightly. Their status still
@@ -90,16 +90,7 @@ fix-login-d8efb24f  visible
 
 ## Mockups
 
-[`mockups.html`](mockups.html) draws both screens with the app's colors
-and type; open it with a hash (`mockups.html#agents-hidden`). The PNGs in
-[`img/`](img/) are rendered from it at 1280 × 800:
-
-```console
-$ H=$(find ~/Library/Caches/ms-playwright -name chrome-headless-shell -type f | head -1)
-$ for s in agents agents-hidden; do
-    "$H" --hide-scrollbars --window-size=1280,800 --screenshot="$PWD/img/$s.png" "file://$PWD/mockups.html#$s"
-  done
-```
+The mockups were removed in PR 2 of the UI/UX overhaul; the screens now live in [docs/ui/mockups/](../../ui/mockups/).
 
 ## Out of scope
 

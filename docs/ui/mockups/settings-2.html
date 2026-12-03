@@ -1,0 +1,1023 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mockups · Settings (2)</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="kit.css">
+  <script src="kit.js"></script>
+  <style>
+    /* Kit gap (listed in the T12 report): the stacked-dialog specimens and the sticky role footer. Tokens only. */
+    .dialog-stack { position: absolute; inset: 0; z-index: var(--z-modal); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: center; justify-items: center; gap: var(--space-4); padding: var(--space-4); overflow: auto; }
+    .dialog-stack .dialog { position: relative; top: auto; left: auto; transform: none; width: 100%; max-width: var(--kit-dialog-width); }
+    .dialog-stack .dialog--full { max-width: none; }
+    .list__body .row { width: 100%; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
+    .dl dt .muted { display: block; }
+    @media (max-width: 720px) {
+      .dialog-stack { grid-template-columns: minmax(0, 1fr); align-content: start; padding: 0; gap: 0; }
+      .table[data-stack] .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+      .dialog-stack .dialog { width: 100%; max-width: none; border-radius: 0; min-height: 100%; }
+      .dialog-stack .dialog + .dialog { min-height: auto; }
+    }
+  </style>
+</head>
+<body>
+<!--
+  Settings (2): Models, Agent roles, Environments, About. One section per screen; each has one .frame.
+  Dialogs that are shown together sit in a .dialog-stack (a specimen layout: the dialogs are not
+  overlapping, so each one can be read and checked). Inline panels are in flow, not overlays (A30).
+-->
+<main class="kit-screens">
+
+  <div class="kit-intro kit-doc">
+    <h1>Settings (2): Models, Agent roles, Environments, About</h1>
+    <p>The second half of Settings: model endpoints and models, the runner service, model roles, agent roles and
+      their editor, environments with their enrolment code and certificate authority, and About. Rules:
+      <a href="../disclosure.md">disclosure</a>, <a href="../feedback.md">feedback</a>,
+      <a href="../terminology.md">terminology</a>. Sources: <code>desktop/src/features/settings/</code>.</p>
+  </div>
+
+  <!-- ================================================================ 1 -->
+  <section class="screen" id="settings-models">
+    <header class="screen__head">
+      <h2>Settings › Models</h2>
+      <p class="screen__audit">Audit: A21q, A21r (forms, see settings-models-edit), A25, A49, A70, A88, A104, A106, A109 · ModelsGroup.tsx</p>
+      <ul class="screen__notes">
+        <li>Runner service: the status line with its dot and the one button, <code>Restart daemon</code> (was "Restart" here and "Restart daemon" on Environments, A104).</li>
+        <li>Endpoints table: every endpoint with its health dot and word (Responding, Didn't answer, Not tested); test result under the row with the served models and their <code>Add as model</code> shortcut. Stacked on phone (A88).</li>
+        <li>"Roles" under Models is renamed <code>Model roles</code> (A104). Its runner, model, MCP servers and budget columns are unchanged.</li>
+        <li>Remove endpoint and Remove model now confirm first (A25): see settings-roles-confirm. Forms open as inline panels, not dialogs (A30): see settings-models-edit.</li>
+        <li>Phone: the list column is the Back target (Settings groups); the pane is the detail.</li>
+      </ul>
+      <div class="kit-doc msg"><h2>Other messages on this screen</h2><ul>
+      <li><b>Runner service, other states:</b> "not running" (no Restart button); started by "this app", "a terminal" or "a service manager"; warnings from the service show one per line under it.</li>
+      <li><b>Endpoint test results:</b> "The endpoint didn't answer." and "The endpoint doesn't serve that model." and "That model can't call tools." (then ws's detail). Token column before any test: "not checked"; after one: "token saved" or "no token".</li>
+      <li><b>Section errors:</b> a failed remove, default change or role save shows ws's message in an error alert above its table. Generic fallback: "saving the setting failed".</li>
+      <li><b>No models yet:</b> "Add an endpoint first, test it, then add a model from the models it serves." (no endpoints yet) or "Test an endpoint above to see the models it serves, then add one. A model is what a ws runner agent runs on; set one as the default model so agents can start without naming one." (endpoints exist).</li>
+      <li><b>No default model:</b> "No default model: ws runner agents need a model named until one is set here." The default menu's first choice is "None".</li>
+      <li><b>Model roles menu:</b> "Default (none set)" when no default model is set; "Default (runner.model: qwen-27b)" when one is.</li>
+      </ul></div>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Settings</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="settings"></nav>
+        <aside class="list" aria-label="Settings groups">
+          <div class="list__header"><span class="group-label">Settings</span></div>
+          <nav class="list__body" aria-label="Settings groups">
+            <button type="button" class="row" aria-current="true"><span class="row__main"><span class="row__title">Models</span></span></button>
+            <button type="button" class="row"><span class="row__main"><span class="row__title">Repos</span></span></button>
+            <button type="button" class="row"><span class="row__main"><span class="row__title">Reviews</span></span></button>
+            <button type="button" class="row"><span class="row__main"><span class="row__title">Forges</span></span></button>
+            <button type="button" class="row"><span class="row__main"><span class="row__title">Agent roles</span></span></button>
+            <button type="button" class="row"><span class="row__main"><span class="row__title">Notifications</span></span></button>
+            <button type="button" class="row"><span class="row__main"><span class="row__title">Agents</span></span></button>
+            <button type="button" class="row"><span class="row__main"><span class="row__title">Environments</span></span></button>
+            <button type="button" class="row"><span class="row__main"><span class="row__title">About</span></span></button>
+          </nav>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back phone-only" aria-label="Back to settings"><span class="icon" data-icon="arrow-left"></span>Settings</button>
+            <div class="pane-header__title"><h1>Models</h1></div>
+          </header>
+          <div class="pane-body">
+            <div class="readable stack stack--loose">
+
+              <section class="stack" aria-label="Runner service">
+                <h2>Runner service</h2>
+                <div class="row-gap">
+                  <span class="dot" data-status="online"></span>
+                  <span>running · started by this app · pid 4120 · 2 runners</span>
+                  <button type="button" class="btn btn--outlined">Restart daemon</button>
+                </div>
+                <p class="muted">Changes to models apply after a restart.</p>
+              </section>
+
+              <section class="stack" aria-label="Endpoints">
+                <div class="row-gap"><h2>Endpoints</h2><span class="grow"></span><button type="button" class="btn btn--outlined">Add endpoint…</button></div>
+                <div class="table-scroll"><table class="table" data-stack aria-label="Endpoints table">
+                  <thead><tr><th>Name</th><th>URL</th><th>API</th><th>Probe</th><th>Timeouts</th><th>Token</th><th>Actions</th></tr></thead>
+                  <tbody>
+                    <tr>
+                      <td data-label="Name" class="mono"><span class="dot" data-status="online"></span>mini-ollama <span class="muted">Responding</span></td>
+                      <td data-label="URL" class="mono">http://mini.local:11434/v1</td>
+                      <td data-label="API">openai</td>
+                      <td data-label="Probe">ollama</td>
+                      <td data-label="Timeouts" class="muted">10m / 90s</td>
+                      <td data-label="Token" class="muted">token saved</td>
+                      <td data-label="Actions" class="actions">
+                        <button type="button" class="btn">Test connection</button>
+                        <button type="button" class="btn">Edit…</button>
+                        <button type="button" class="btn btn--danger-text">Remove…</button>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td colspan="7" data-label="Check">
+                        <p><span class="icon" data-icon="success"></span> 2 models · qwen3.5:27b · context 65536 · supports tools</p>
+                        <ul class="stack" aria-label="Models served by mini-ollama">
+                          <li class="row-gap"><span class="mono">qwen3.5:27b</span><span class="muted">added as qwen-27b</span></li>
+                          <li class="row-gap"><span class="mono">llama3.1:8b</span><button type="button" class="btn btn--outlined">Add as model</button></li>
+                        </ul>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td data-label="Name" class="mono"><span class="dot" data-status="offline"></span>studio-vllm <span class="muted">Didn't answer</span></td>
+                      <td data-label="URL" class="mono">http://studio.local:8000/v1</td>
+                      <td data-label="API">openai</td>
+                      <td data-label="Probe">none</td>
+                      <td data-label="Timeouts" class="muted">10m / 90s</td>
+                      <td data-label="Token" class="muted">no token</td>
+                      <td data-label="Actions" class="actions">
+                        <button type="button" class="btn">Test connection</button>
+                        <button type="button" class="btn">Edit…</button>
+                        <button type="button" class="btn btn--danger-text">Remove…</button>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td colspan="7" data-label="Check">
+                        <div class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><div>The endpoint didn't answer. connect ECONNREFUSED 10.0.0.12:8000</div></div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table></div>
+              </section>
+
+              <section class="stack" aria-label="Models">
+                <div class="row-gap"><h2>Models</h2><span class="grow"></span><button type="button" class="btn btn--outlined">Add model…</button></div>
+                <div class="table-scroll"><table class="table" data-stack aria-label="Models table">
+                  <thead><tr><th>Alias</th><th>Endpoint</th><th>ID</th><th>Context</th><th>Max output</th><th>Temperature</th><th>Reasoning</th><th>Actions</th></tr></thead>
+                  <tbody>
+                    <tr>
+                      <td data-label="Alias" class="mono">qwen-27b</td>
+                      <td data-label="Endpoint"><select class="select" style="width: 160px" aria-label="Endpoint for qwen-27b"><option>mini-ollama</option><option>studio-vllm</option></select></td>
+                      <td data-label="ID"><input class="input mono" style="width: 200px" aria-label="ID for qwen-27b" value="qwen3.5:27b"></td>
+                      <td data-label="Context"><input class="input" type="number" style="width: 112px" aria-label="Context for qwen-27b" value="65536"></td>
+                      <td data-label="Max output"><input class="input" type="number" aria-label="Max output for qwen-27b" value="8192"></td>
+                      <td data-label="Temperature"><input class="input" type="number" aria-label="Temperature for qwen-27b" value="0.2"></td>
+                      <td data-label="Reasoning"><select class="select" style="width: 160px" aria-label="Reasoning for qwen-27b"><option>medium</option><option>Server default</option></select></td>
+                      <td data-label="Actions" class="actions"><button type="button" class="btn btn--danger-text" aria-label="Remove qwen-27b">Remove…</button></td>
+                    </tr>
+                    <tr>
+                      <td data-label="Alias" class="mono">llama-8b</td>
+                      <td data-label="Endpoint"><select class="select" style="width: 160px" aria-label="Endpoint for llama-8b"><option>mini-ollama</option><option>studio-vllm</option></select></td>
+                      <td data-label="ID"><input class="input mono" aria-label="ID for llama-8b" value="llama3.1:8b"></td>
+                      <td data-label="Context"><input class="input" type="number" style="width: 112px" aria-label="Context for llama-8b" value="32768"></td>
+                      <td data-label="Max output"><input class="input" type="number" aria-label="Max output for llama-8b" value="4096"></td>
+                      <td data-label="Temperature"><input class="input" type="number" aria-label="Temperature for llama-8b" value="0.7"></td>
+                      <td data-label="Reasoning"><select class="select" style="width: 160px" aria-label="Reasoning for llama-8b"><option>Server default</option><option>none</option></select></td>
+                      <td data-label="Actions" class="actions"><button type="button" class="btn btn--danger-text" aria-label="Remove llama-8b">Remove…</button></td>
+                    </tr>
+                  </tbody>
+                </table></div>
+                <div class="row-gap"><span class="muted">Default model</span><select class="select" aria-label="Default model"><option>None</option><option selected>qwen-27b</option><option>llama-8b</option></select></div>
+              </section>
+
+              <section class="stack" aria-label="Model roles">
+                <h2>Model roles</h2>
+                <p class="muted">Which runner and model each agent role uses. Roles themselves are on Agent roles.</p>
+                <div class="table-scroll"><table class="table" data-stack aria-label="Model roles table">
+                  <thead><tr><th>Role</th><th>Runner</th><th>Model</th><th>MCP servers</th><th>Budget (steps)</th></tr></thead>
+                  <tbody>
+                    <tr>
+                      <td data-label="Role" class="mono">implementer</td>
+                      <td data-label="Runner"><select class="select" aria-label="Runner for implementer"><option>Claude Code</option><option>ws runner</option></select></td>
+                      <td data-label="Model"><select class="select" aria-label="Model for implementer"><option>Default (runner.model: qwen-27b)</option><option>qwen-27b</option></select></td>
+                      <td data-label="MCP servers"><input class="input" aria-label="MCP servers for implementer" placeholder="none"></td>
+                      <td data-label="Budget (steps)"><input class="input" type="number" aria-label="Budget for implementer" value="80"></td>
+                    </tr>
+                    <tr>
+                      <td data-label="Role" class="mono">reviewer</td>
+                      <td data-label="Runner"><select class="select" aria-label="Runner for reviewer"><option>Claude Code</option><option>ws runner</option></select></td>
+                      <td data-label="Model"><select class="select" aria-label="Model for reviewer"><option>Default (runner.model: qwen-27b)</option><option>qwen-27b</option></select></td>
+                      <td data-label="MCP servers"><input class="input" aria-label="MCP servers for reviewer" placeholder="none"></td>
+                      <td data-label="Budget (steps)"><input class="input" type="number" aria-label="Budget for reviewer" value="40"></td>
+                    </tr>
+                    <tr>
+                      <td data-label="Role" class="mono">verifier</td>
+                      <td data-label="Runner"><select class="select" aria-label="Runner for verifier"><option>ws runner</option><option>Claude Code</option></select></td>
+                      <td data-label="Model"><select class="select" aria-label="Model for verifier"><option>qwen-27b</option><option>Default</option></select></td>
+                      <td data-label="MCP servers"><input class="input" aria-label="MCP servers for verifier" value="github, forgejo"></td>
+                      <td data-label="Budget (steps)"><input class="input" type="number" aria-label="Budget for verifier" value="40"></td>
+                    </tr>
+                  </tbody>
+                </table></div>
+              </section>
+
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="settings"></nav>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- ================================================================ 2 -->
+  <section class="screen" id="settings-models-edit">
+    <header class="screen__head">
+      <h2>Settings › Models: add endpoint and add model</h2>
+      <p class="screen__audit">Audit: A21q, A21r, A30 (both forms inline, not modal), A49 (Save never disabled without a reason), A106 (the helper names no CLI)</p>
+      <ul class="screen__notes">
+        <li>Add endpoint: InlinePanel under the Endpoints heading, with the field errors shown in place (name, URL). Save and Cancel are in the panel's footer; Cancel is not "Keep".</li>
+        <li>API offers the three later choices disabled with "(next)" and "(later)" as today.</li>
+        <li>Token helper text is unchanged: write-only, never shown again. Its hint says the saved token is kept when it's empty.</li>
+        <li>Add model: InlinePanel. When the endpoint has served models, Model ID is a menu of them plus <code>Other…</code>; otherwise a text field with the Ollama example. Context starts at 65536 and must be at least 16384.</li>
+      </ul>
+      <div class="kit-doc msg"><h2>Other messages on this screen</h2><ul>
+      <li><b>Endpoint validation:</b> "A name is lowercase letters, digits and dashes, starting with a letter" and "A URL is needed". A failed save shows ws's message in an error alert above the fields.</li>
+      <li><b>Model validation:</b> "An alias is lowercase letters, digits and dashes, starting with a letter"; "A model named qwen-27b already exists" (shown above); "Pick an endpoint"; "A model id is needed"; "Context tokens must be at least 16384".</li>
+      <li><b>Model ID as text:</b> helper "As the endpoint lists it; on Ollama: qwen3.5:9b" (shown when the endpoint has no served list yet).</li>
+      <li><b>List the models this endpoint serves</b> is enabled only when the endpoint has not been tested (shown disabled here, because mini-ollama has been tested).</li>
+      <li><b>Edit endpoint:</b> the Name field is read-only once the endpoint exists; the title becomes "Edit" plus the name.</li>
+      </ul></div>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Settings</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="settings"></nav>
+        <aside class="list" aria-label="Settings groups">
+          <div class="list__header"><span class="group-label">Settings</span></div>
+          <nav class="list__body" aria-label="Settings groups">
+            <button type="button" class="row" aria-current="true"><span class="row__main"><span class="row__title">Models</span></span></button>
+            <button type="button" class="row"><span class="row__main"><span class="row__title">Agent roles</span></span></button>
+            <button type="button" class="row"><span class="row__main"><span class="row__title">Environments</span></span></button>
+            <button type="button" class="row"><span class="row__main"><span class="row__title">About</span></span></button>
+          </nav>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back phone-only" aria-label="Back to settings"><span class="icon" data-icon="arrow-left"></span>Settings</button>
+            <div class="pane-header__title"><h1>Models</h1></div>
+          </header>
+          <div class="pane-body">
+            <div class="readable stack stack--loose">
+
+              <section class="inline-panel" aria-labelledby="endpoint-panel-title">
+                <h2 class="inline-panel__title" id="endpoint-panel-title">Add an endpoint</h2>
+                <label class="field field--error">
+                  <span class="field__label">Name</span>
+                  <input class="input" value="Mini Ollama" aria-invalid="true" aria-describedby="endpoint-name-help">
+                  <span class="field__help" id="endpoint-name-help">A name is lowercase letters, digits and dashes, starting with a letter</span>
+                </label>
+                <label class="field field--error">
+                  <span class="field__label">URL</span>
+                  <input class="input" value="" aria-invalid="true" aria-describedby="endpoint-url-help">
+                  <span class="field__help" id="endpoint-url-help">A URL is needed</span>
+                </label>
+                <label class="field">
+                  <span class="field__label">API</span>
+                  <select class="select" aria-label="API">
+                    <option selected>OpenAI-compatible</option>
+                    <option disabled>Ollama native (next)</option>
+                    <option disabled>OpenAI Responses (later)</option>
+                    <option disabled>Anthropic (later)</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="field__label">Probe</span>
+                  <select class="select" aria-label="Probe"><option selected>auto</option><option>ollama</option><option>none</option></select>
+                </label>
+                <label class="field"><span class="field__label">Request timeout</span><input class="input" value="10m"></label>
+                <label class="field"><span class="field__label">Idle timeout</span><input class="input" value="90s"></label>
+                <label class="field">
+                  <span class="field__label">Token</span>
+                  <input class="input" type="password" value="" autocomplete="off" aria-describedby="token-help">
+                  <span class="field__help" id="token-help">Write-only: saved to secrets.env and never shown again. Empty keeps the saved token.</span>
+                </label>
+                <div class="inline-panel__actions">
+                  <button type="button" class="btn">Cancel</button>
+                  <button type="button" class="btn btn--primary">Save</button>
+                </div>
+              </section>
+
+              <section class="inline-panel" aria-labelledby="model-panel-title">
+                <h2 class="inline-panel__title" id="model-panel-title">Add a model</h2>
+                <label class="field field--error">
+                  <span class="field__label">Alias</span>
+                  <input class="input" value="qwen-27b" aria-invalid="true" aria-describedby="alias-help">
+                  <span class="field__help" id="alias-help">A model named qwen-27b already exists</span>
+                </label>
+                <label class="field">
+                  <span class="field__label">Endpoint</span>
+                  <select class="select" aria-label="Endpoint"><option selected>mini-ollama</option><option>studio-vllm</option></select>
+                </label>
+                <label class="field">
+                  <span class="field__label">Model ID</span>
+                  <select class="select" aria-label="Model ID">
+                    <option selected>llama3.1:8b</option>
+                    <option>qwen3.5:27b</option>
+                    <option>Other…</option>
+                  </select>
+                </label>
+                <button type="button" class="btn btn--outlined" disabled>List the models this endpoint serves</button>
+                <p class="muted">Not needed: this endpoint has been tested.</p>
+                <label class="field">
+                  <span class="field__label">Context tokens</span>
+                  <input class="input" type="number" value="65536" aria-describedby="context-help">
+                  <span class="field__help" id="context-help">The server's context length for this model; at least 16384</span>
+                </label>
+                <div class="inline-panel__actions">
+                  <button type="button" class="btn">Cancel</button>
+                  <button type="button" class="btn btn--primary">Save</button>
+                </div>
+              </section>
+
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="settings"></nav>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- ================================================================ 3 -->
+  <section class="screen" id="settings-roles">
+    <header class="screen__head">
+      <h2>Settings › Agent roles</h2>
+      <p class="screen__audit">Audit: A21w (the role table's actions), A107 (sentence-case headings), A106 (the help line names no CLI command as the only explanation) · RolesGroup.tsx</p>
+      <ul class="screen__notes">
+        <li>Table: Role, Description, Model, Verdicts, actions. Stacked on phone with labels.</li>
+        <li>Badges: none for built-in roles; <code>custom</code> for a role you added; <code>edited</code> for a built-in you changed (Reset brings it back).</li>
+        <li><code>New role</code> is now <code>Add role…</code> (it opens the editor). Edit and Remove stay on each row; Remove is hidden for built-ins.</li>
+        <li>The help line says what a role is for, and where roles are stored, in plain words.</li>
+      </ul>
+      <div class="kit-doc msg"><h2>Other messages on this screen</h2><ul>
+      <li><b>Loading:</b> "Loading roles" (spinner); a load failure shows ws's message in an error alert. Loading states are shown in the states catalogue (T14).</li>
+      <li><b>Empty:</b> none; the table always has the built-in roles.</li>
+      <li><b>Badges:</b> "custom" and "edited" are the only badge texts.</li>
+      </ul></div>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Settings</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="settings"></nav>
+        <aside class="list" aria-label="Settings groups">
+          <div class="list__header"><span class="group-label">Settings</span></div>
+          <nav class="list__body" aria-label="Settings groups">
+            <button type="button" class="row"><span class="row__main"><span class="row__title">Models</span></span></button>
+            <button type="button" class="row" aria-current="true"><span class="row__main"><span class="row__title">Agent roles</span></span></button>
+            <button type="button" class="row"><span class="row__main"><span class="row__title">Environments</span></span></button>
+            <button type="button" class="row"><span class="row__main"><span class="row__title">About</span></span></button>
+          </nav>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back phone-only" aria-label="Back to settings"><span class="icon" data-icon="arrow-left"></span>Settings</button>
+            <div class="pane-header__title"><h1>Agent roles</h1></div>
+            <div class="pane-header__actions"><button type="button" class="btn btn--primary">Add role…</button></div>
+          </header>
+          <div class="pane-body">
+            <div class="readable stack stack--loose">
+              <p class="muted">What a child agent starts as when it is spawned with a role. Stored under the ws config folder in machine/roles/.</p>
+              <div class="table-scroll"><table class="table" data-stack aria-label="Roles">
+                <thead><tr><th>Role</th><th>Description</th><th>Model</th><th>Verdicts</th><th>Actions</th></tr></thead>
+                <tbody>
+                  <tr>
+                    <td data-label="Role" class="mono">implementer</td>
+                    <td data-label="Description">Writes the change and runs the tests</td>
+                    <td data-label="Model">Default</td>
+                    <td data-label="Verdicts"><span class="tag">PASS</span> <span class="tag tag--danger">FAIL</span></td>
+                    <td data-label="Actions" class="actions"><button type="button" class="btn" aria-label="Edit implementer">Edit…</button></td>
+                  </tr>
+                  <tr>
+                    <td data-label="Role" class="mono">reviewer</td>
+                    <td data-label="Description">Reads a diff and passes or fails it</td>
+                    <td data-label="Model">Default</td>
+                    <td data-label="Verdicts"><span class="tag">PASS</span> <span class="tag tag--danger">FAIL</span></td>
+                    <td data-label="Actions" class="actions"><button type="button" class="btn" aria-label="Edit reviewer">Edit…</button></td>
+                  </tr>
+                  <tr>
+                    <td data-label="Role" class="mono">verifier <span class="tag tag--info">edited</span></td>
+                    <td data-label="Description">Runs the checks and reports a verdict</td>
+                    <td data-label="Model">qwen-27b</td>
+                    <td data-label="Verdicts"><span class="tag">PASS</span> <span class="tag tag--danger">FAIL</span></td>
+                    <td data-label="Actions" class="actions">
+                      <button type="button" class="btn" aria-label="Edit verifier">Edit…</button>
+                      <button type="button" class="btn btn--danger-text" aria-label="Reset verifier">Reset…</button>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td data-label="Role" class="mono">docs-writer <span class="tag tag--accent">custom</span></td>
+                    <td data-label="Description">Updates the docs for a change</td>
+                    <td data-label="Model">Default</td>
+                    <td data-label="Verdicts"><span class="tag">PASS</span> <span class="tag tag--danger">FAIL</span></td>
+                    <td data-label="Actions" class="actions">
+                      <button type="button" class="btn" aria-label="Edit docs-writer">Edit…</button>
+                      <button type="button" class="btn btn--danger-text" aria-label="Remove docs-writer">Remove…</button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table></div>
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="settings"></nav>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- ================================================================ 4 -->
+  <section class="screen" id="settings-role-editor">
+    <header class="screen__head">
+      <h2>Settings › Agent roles: role editor</h2>
+      <p class="screen__audit">Audit: A21v (large form: full screen on phone, a pane view here), A49 (Save says why it can't be saved: field errors), A100 · RoleEditor.tsx</p>
+      <ul class="screen__notes">
+        <li>Pane view on both widths (it was a dialog, full screen on phone). Every field of the editor is here, in the same order.</li>
+        <li>Built-in roles show the info line: saving writes your own copy and Remove brings the built-in back.</li>
+        <li>Name is fixed when editing; a new role asks for it. Model is a menu with <code>Type a model id</code>, which opens the Model id field.</li>
+        <li>Footer is sticky. The note says saved changes apply to agents started after the save. Save reads <code>Saving…</code> while it runs.</li>
+      </ul>
+      <div class="kit-doc msg"><h2>Other messages on this screen</h2><ul>
+      <li><b>New role title:</b> "New agent role"; the Name field then asks for a name with helper "Lowercase letters, digits, and hyphens" and, when wrong, "Lowercase letters, digits, and hyphens, up to 64, starting with a letter or digit".</li>
+      <li><b>Description:</b> empty: "Say in one line what the role does"; too long: "At most 120 characters" (counter shows n/120).</li>
+      <li><b>Prompt:</b> empty: "The prompt is the role's instructions; it can't be empty".</li>
+      <li><b>Failure:</b> ws's message in an error alert at the top of the form; the form stays open.</li>
+      <li><b>Loading:</b> "Loading role" (spinner) before the role's details arrive; a load failure shows ws's message.</li>
+      </ul></div>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Settings</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="settings"></nav>
+        <aside class="list" aria-label="Settings groups">
+          <div class="list__header"><span class="group-label">Settings</span></div>
+          <nav class="list__body" aria-label="Settings groups">
+            <button type="button" class="row"><span class="row__main"><span class="row__title">Models</span></span></button>
+            <button type="button" class="row" aria-current="true"><span class="row__main"><span class="row__title">Agent roles</span></span></button>
+            <button type="button" class="row"><span class="row__main"><span class="row__title">Environments</span></span></button>
+          </nav>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back phone-only" aria-label="Back to agent roles"><span class="icon" data-icon="arrow-left"></span>Agent roles</button>
+            <div class="pane-header__title"><h1>Edit agent role</h1></div>
+          </header>
+          <div class="pane-body">
+            <div class="readable stack stack--loose">
+              <div class="alert alert--info"><span class="icon" data-icon="info"></span><div>Saving writes your own copy; Remove brings the built-in back.</div></div>
+
+              <div class="stack">
+                <span class="field__label">Name</span>
+                <span class="mono">verifier</span>
+              </div>
+
+              <label class="field">
+                <span class="field__label">Description</span>
+                <input class="input" value="Runs the checks and reports a verdict" aria-describedby="desc-help">
+                <span class="field__help" id="desc-help">38/120</span>
+              </label>
+
+              <div class="row-gap">
+                <label class="field grow">
+                  <span class="field__label">Model</span>
+                  <select class="select" aria-label="Model"><option selected>qwen-27b</option><option>Default</option><option>Type a model id</option></select>
+                </label>
+              </div>
+              <label class="field">
+                <span class="field__label">Model id</span>
+                <input class="input mono" value="qwen3.5:27b" placeholder="claude-opus-5-5">
+              </label>
+
+              <div class="row-gap">
+                <label class="field grow">
+                  <span class="field__label">Pass verdicts</span>
+                  <input class="input" value="PASS" aria-describedby="pass-help">
+                  <span class="field__help" id="pass-help">Comma-separated, such as PASS</span>
+                </label>
+                <label class="field grow">
+                  <span class="field__label">Fail verdicts</span>
+                  <input class="input" value="FAIL" aria-describedby="fail-help">
+                  <span class="field__help" id="fail-help">Comma-separated, such as FAIL</span>
+                </label>
+              </div>
+
+              <label class="field">
+                <span class="field__label">Vars</span>
+                <input class="input mono" value="TASK, BRANCH" aria-describedby="vars-help">
+                <span class="field__help" id="vars-help">Comma-separated; the names the prompt may use</span>
+              </label>
+
+              <label class="field">
+                <span class="field__label">Claude arguments</span>
+                <textarea class="textarea mono" rows="2" aria-describedby="args-help">--effort high</textarea>
+                <span class="field__help" id="args-help">One per line, such as --effort high; not --model or --settings</span>
+              </label>
+
+              <label class="field">
+                <span class="field__label">Prompt template</span>
+                <textarea class="textarea mono" rows="12" aria-describedby="prompt-help">Run the checks for {{.Vars.TASK}} on {{.Vars.BRANCH}}.
+Report PASS or FAIL on the last line.</textarea>
+                <span class="field__help" id="prompt-help">Markdown with Go template placeholders, such as {{.Vars.TASK}}</span>
+              </label>
+            </div>
+          </div>
+          <footer class="role-footer">
+            <span class="muted">Applies to agents started after you save</span>
+            <button type="button" class="btn">Cancel</button>
+            <button type="button" class="btn btn--primary">Saving…</button>
+          </footer>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="settings"></nav>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- ================================================================ 5 -->
+  <section class="screen" id="settings-roles-confirm">
+    <header class="screen__head">
+      <h2>Settings › Agent roles: confirmations</h2>
+      <p class="screen__audit">Audit: A21w (Remove / Reset role), A24 (one red style: danger for Remove, primary for Reset), A25 (Remove endpoint and Remove model had no confirm), A100 · RolesGroup.tsx, ModelsGroup.tsx</p>
+      <ul class="screen__notes">
+        <li>Remove role (custom) and Reset to built-in (edited) are two ConfirmDialogs with different verbs. Reset is not red: nothing is lost that the built-in can't bring back.</li>
+        <li>Remove endpoint and Remove model are new confirms. The endpoint's token is removed with it, so its copy says so.</li>
+        <li>Each dialog keeps the verb for its action: <code>Cancel</code> then the action. A failed remove keeps the dialog open with the error above the buttons (see error in settings-environments for the same pattern).</li>
+        <li>Shown together in one frame for review; in the app each is opened alone. Phone: each is a full-width dialog with buttons full width.</li>
+      </ul>
+      <div class="kit-doc msg"><h2>Other messages on this screen</h2><ul>
+      <li><b>Failure:</b> the message from ws in an error alert above the buttons; the dialog stays open and both buttons are enabled again. Fallback: "removing the role failed".</li>
+      <li><b>Removing:</b> the danger button is disabled while the removal runs.</li>
+      <li><b>Remove endpoint and Remove model</b> keep their dialog open on failure in the same way. Remove model clears the default first and puts it back if the removal fails, so a failure there leaves the default as it was.</li>
+      </ul></div>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <span class="topbar__brand">Settings</span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="settings"></nav>
+        <aside class="list" aria-label="Settings groups">
+          <div class="list__header"><span class="group-label">Settings</span></div>
+          <nav class="list__body" aria-label="Settings groups">
+            <button type="button" class="row"><span class="row__main"><span class="row__title">Models</span></span></button>
+            <button type="button" class="row" aria-current="true"><span class="row__main"><span class="row__title">Agent roles</span></span></button>
+          </nav>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header"><div class="pane-header__title"><h1>Agent roles</h1></div></header>
+          <div class="pane-body"><div class="readable stack"><p class="muted">Agent roles (behind the dialogs)</p></div></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="settings"></nav>
+        <div class="scrim"></div>
+        <div class="dialog-stack">
+          <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="rc-1">
+            <h2 class="dialog__title" id="rc-1">Remove docs-writer?</h2>
+            <p>Deletes the <b>docs-writer</b> role. It isn't built in, so nothing comes back.</p>
+            <p class="muted">Agents already started from this role keep the prompt they started with.</p>
+            <div class="dialog__actions">
+              <button type="button" class="btn">Cancel</button>
+              <button type="button" class="btn btn--danger">Remove</button>
+            </div>
+          </div>
+          <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="rc-2">
+            <h2 class="dialog__title" id="rc-2">Reset verifier to built-in?</h2>
+            <p>Deletes your edited copy. The built-in <b>verifier</b> comes back, with ws's description, model, and prompt.</p>
+            <p class="muted">Agents already started from this role keep the prompt they started with.</p>
+            <div class="dialog__actions">
+              <button type="button" class="btn">Cancel</button>
+              <button type="button" class="btn btn--primary">Reset to built-in</button>
+            </div>
+          </div>
+          <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="rc-3">
+            <h2 class="dialog__title" id="rc-3">Remove studio-vllm?</h2>
+            <p>Removes the endpoint <b>studio-vllm</b> and its token from secrets.env. No models use it.</p>
+            <div class="dialog__actions">
+              <button type="button" class="btn">Cancel</button>
+              <button type="button" class="btn btn--danger">Remove</button>
+            </div>
+          </div>
+          <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="rc-4">
+            <h2 class="dialog__title" id="rc-4">Remove llama-8b?</h2>
+            <p>Agents that name <b>llama-8b</b> can't find it after this. It is not the default model, so the default stays as it is.</p>
+            <div class="dialog__actions">
+              <button type="button" class="btn">Cancel</button>
+              <button type="button" class="btn btn--danger">Remove</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- ================================================================ 6 -->
+  <section class="screen" id="settings-environments">
+    <header class="screen__head">
+      <h2>Settings › Environments</h2>
+      <p class="screen__audit">Audit: A21n–A21p (entry points), A24, A40, A49 (Rotate CA and Finish rotation say why they're off), A70 (status dots with words), A88, A104 (Restart daemon), A106, A107 · EnvironmentsGroup.tsx, EnvironmentSettingsCard.tsx, CaCard.tsx</p>
+      <ul class="screen__notes">
+        <li>Environment list: every machine with its dot and status word (online, offline since 14:02 (last seen), stale, waiting for enrollment), its facts, and its actions. The local row is shown as <code>this machine</code>.</li>
+        <li>Stale: the environment's status is more than a few minutes old; the warning line above the list gives the time (<code>Environment status as of 14:05</code>).</li>
+        <li><code>Add environment…</code> opens the add dialog (settings-env-add). Cancel is the word for a pending environment's button, not "Keep" (A100).</li>
+        <li>Settings card: the <code>[environments]</code> keys as plain labels with their help; the restart button is <code>Restart daemon</code> (same as Models).</li>
+        <li>CA card: fingerprints shortened to 16 characters with Copy; <code>Rotate CA</code> and <code>Finish rotation</code> are disabled with the reason beside them (A49).</li>
+      </ul>
+      <div class="kit-doc msg"><h2>Other messages on this screen</h2><ul>
+      <li><b>Status words (the app's wording):</b> "online"; "this machine" (local); "waiting for enrollment" (pending); "offline since 14:02 (last seen)"; "offline (the ws daemon isn't running)"; "offline" (never seen). "stale" is the kit's word for a status older than the warning line says.</li>
+      <li><b>Status age:</b> "Environment status as of 14:05" appears when the list was loaded a while ago.</li>
+      <li><b>Install hint:</b> "Install Claude Code on this machine, then try again." appears only when claude is missing there.</li>
+      <li><b>Certificate authority:</b> "No CA yet; adding the first environment creates it." (before the first environment); "Loading the CA" (spinner); a load failure shows ws's message in an error alert.</li>
+      <li><b>Restart failure:</b> ws's message in an error alert under the settings; fallback "restarting the ws daemon failed".</li>
+      <li><b>Field error:</b> a key ws rejects shows its message under that field in the danger colour, announced as an alert (Row.tsx); the text comes from ws.</li>
+      </ul></div>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Settings</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="settings"></nav>
+        <aside class="list" aria-label="Settings groups">
+          <div class="list__header"><span class="group-label">Settings</span></div>
+          <nav class="list__body" aria-label="Settings groups">
+            <button type="button" class="row"><span class="row__main"><span class="row__title">Models</span></span></button>
+            <button type="button" class="row"><span class="row__main"><span class="row__title">Agent roles</span></span></button>
+            <button type="button" class="row" aria-current="true"><span class="row__main"><span class="row__title">Environments</span></span></button>
+            <button type="button" class="row"><span class="row__main"><span class="row__title">About</span></span></button>
+          </nav>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back phone-only" aria-label="Back to settings"><span class="icon" data-icon="arrow-left"></span>Settings</button>
+            <div class="pane-header__title"><h1>Environments</h1></div>
+          </header>
+          <div class="pane-body">
+            <div class="readable stack stack--loose">
+              <p class="muted">Other machines whose workspaces and agents show up here. Each one runs the ws environment agent (its enrolment steps show the commands).</p>
+              <div class="alert alert--warning"><span class="icon" data-icon="warning"></span><div>Environment status as of 14:05</div></div>
+
+              <div class="table-scroll"><table class="table" data-stack aria-label="Environments list">
+                <thead><tr><th>Name</th><th>Status</th><th>Details</th><th>Actions</th></tr></thead>
+                <tbody>
+                  <tr>
+                    <td data-label="Name" class="mono"><span class="icon" data-icon="local"></span>local</td>
+                    <td data-label="Status"><span class="dot" data-status="online"></span>this machine</td>
+                    <td data-label="Details" class="muted">This machine</td>
+                    <td data-label="Actions" class="actions"></td>
+                  </tr>
+                  <tr>
+                    <td data-label="Name" class="mono">mini</td>
+                    <td data-label="Status"><span class="dot" data-status="online"></span>online</td>
+                    <td data-label="Details" class="muted">ws 0.4.0 · darwin/arm64 · claude 1.0.12 · 3 workspaces</td>
+                    <td data-label="Actions" class="actions">
+                      <button type="button" class="btn" aria-label="Rotate mini">Rotate…</button>
+                      <button type="button" class="btn btn--danger-text" aria-label="Remove mini">Remove…</button>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td data-label="Name" class="mono">studio</td>
+                    <td data-label="Status"><span class="dot" data-status="stale"></span>stale · last seen 13:40</td>
+                    <td data-label="Details" class="muted">ws 0.3.9 · linux/amd64 · claude 1.0.9 · 1 workspace</td>
+                    <td data-label="Actions" class="actions">
+                      <button type="button" class="btn" aria-label="Rotate studio">Rotate…</button>
+                      <button type="button" class="btn btn--danger-text" aria-label="Remove studio">Remove…</button>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td data-label="Name" class="mono">build-box</td>
+                    <td data-label="Status"><span class="dot" data-status="offline"></span>offline since 14:02 (last seen)</td>
+                    <td data-label="Details" class="muted">ws 0.4.0 · linux/arm64 · claude missing</td>
+                    <td data-label="Actions" class="actions">
+                      <button type="button" class="btn" aria-label="Rotate build-box">Rotate…</button>
+                      <button type="button" class="btn btn--danger-text" aria-label="Remove build-box">Remove…</button>
+                      <p class="muted">Install Claude Code on this machine, then try again.</p>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td data-label="Name" class="mono">laptop</td>
+                    <td data-label="Status"><span class="dot" data-status="pending"></span>waiting for enrollment</td>
+                    <td data-label="Details" class="muted"></td>
+                    <td data-label="Actions" class="actions">
+                      <button type="button" class="btn" aria-label="Rotate laptop">Rotate…</button>
+                      <button type="button" class="btn btn--danger-text" aria-label="Cancel laptop">Cancel…</button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table></div>
+              <div class="row-gap"><button type="button" class="btn btn--outlined">Add environment…</button></div>
+
+              <section class="card stack" aria-label="Certificate authority">
+                <h2>Certificate authority</h2>
+                <div class="row-gap"><span class="field__label">Current CA</span><code class="mono" aria-label="Current CA fingerprint">3f9a1c0be7d24e58</code><span class="muted">expires 2036-06-01</span><button type="button" class="btn" aria-label="Copy Current CA fingerprint">Copy</button></div>
+                <div class="row-gap"><span class="field__label">Old CA</span><code class="mono" aria-label="Old CA fingerprint">a04be27d19c05f73</code><span class="muted">expires 2029-01-15</span><button type="button" class="btn" aria-label="Copy Old CA fingerprint">Copy</button></div>
+                <p class="muted">2 environments still on the old CA</p>
+                <div class="alert alert--warning"><span class="icon" data-icon="warning"></span><div>Stranded, enroll again: studio</div></div>
+                <div class="row-gap">
+                  <button type="button" class="btn btn--outlined" disabled>Rotate CA</button>
+                  <span class="disabled-reason"><span class="icon" data-icon="info"></span>A rotation is already running. Finish it first.</span>
+                </div>
+                <div class="row-gap">
+                  <button type="button" class="btn btn--outlined" disabled>Finish rotation</button>
+                  <span class="disabled-reason"><span class="icon" data-icon="info"></span>Move the 2 environments to the new CA, or tick Force.</span>
+                </div>
+                <div class="check" role="checkbox" aria-checked="false" tabindex="0"><span class="check__box"></span>Force: studio, build-box will stop connecting</div>
+              </section>
+
+              <section class="card stack" aria-label="Environment settings">
+                <h2>Settings</h2>
+                <dl class="dl">
+                  <dt>Public name</dt><dd><input class="input" aria-label="Public name" placeholder="" value="ws.example.com"><span class="field__help">The host name machines reach this one by. No listener starts until it is set.</span></dd>
+                  <dt>Listen</dt><dd><input class="input" aria-label="Listen" placeholder="0.0.0.0:8883" value="0.0.0.0:8883"><span class="field__help">Where connected machines dial in (MQTT over mTLS).</span></dd>
+                  <dt>Enroll listen</dt><dd><input class="input" aria-label="Enroll listen" placeholder="0.0.0.0:8884" value="0.0.0.0:8884"><span class="field__help">Where a new machine presents its one-time code.</span></dd>
+                  <dt>Renew before (days)</dt><dd><input class="input" type="number" inputmode="numeric" aria-label="Renew before (days)" placeholder="30" value="30"><span class="field__help">Certificates renew this many days before they expire.</span></dd>
+                </dl>
+                <p class="muted">Changes apply when the ws daemon reloads; the desktop restarts it.</p>
+                <div class="row-gap"><button type="button" class="btn btn--outlined">Restart daemon</button></div>
+              </section>
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="settings"></nav>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- ================================================================ 7 -->
+  <section class="screen" id="settings-env-add">
+    <header class="screen__head">
+      <h2>Settings › Environments: add environment</h2>
+      <p class="screen__audit">Audit: A21n (form, then the one-time code), A28 (the code is lost on Esc or backdrop: now ignored), A40 (Copy gives feedback), A106 (the name's help names no command) · AddEnvironmentDialog.tsx, EnrollmentCode.tsx</p>
+      <ul class="screen__notes">
+        <li>Form: Name with its help and validation errors; <code>Add</code> is disabled until the name is valid (with the reason in the help line). Phone: the form is full screen.</li>
+        <li>Code view replaces the form in the same dialog: the one-time code, then the two commands that use it. Each has its own <code>Copy</code>; after a copy it reads <code>Copied</code>.</li>
+        <li>The code dialog has <code>Done</code> only. Esc and clicking outside it do nothing (A28); the code lives only in this dialog.</li>
+        <li>Rotate uses the same dialog with a different title and copy (see settings-env-remove for the rotate confirm style).</li>
+      </ul>
+      <div class="kit-doc msg"><h2>Other messages on this screen</h2><ul>
+      <li><b>Name help:</b> "The name the machine goes by, for example laptop" (was "The name the machine goes by: --env &lt;name&gt;", A106).</li>
+      <li><b>Name errors:</b> "local is this machine; pick another name"; "Use a lowercase letter, then lowercase letters, digits or -, up to 32 characters" (shown above). A name the server rejects shows its message under the field.</li>
+      <li><b>Other failures:</b> "Set Public name below first." (set the public name before adding an environment); other server messages in an error alert above the field.</li>
+      <li><b>Rotate variant:</b> title "Rotate mini?"; body "The old code or certificate stops working. The machine must enroll again with the new code."; button "Rotate". Shows a new code in the same code view.</li>
+      <li><b>Code view:</b> "Select the text to copy it." appears when the clipboard is unavailable; the clipboard note is shown above.</li>
+      </ul></div>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <span class="topbar__brand">Settings</span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="settings"></nav>
+        <aside class="list" aria-label="Settings groups">
+          <div class="list__header"><span class="group-label">Settings</span></div>
+          <nav class="list__body" aria-label="Settings groups">
+            <button type="button" class="row" aria-current="true"><span class="row__main"><span class="row__title">Environments</span></span></button>
+          </nav>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header"><div class="pane-header__title"><h1>Environments</h1></div></header>
+          <div class="pane-body"><div class="readable stack"><p class="muted">Environments (behind the dialogs)</p></div></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="settings"></nav>
+        <div class="scrim"></div>
+        <div class="dialog-stack">
+          <div class="dialog dialog--full" role="dialog" aria-modal="true" aria-labelledby="ea-1">
+            <h2 class="dialog__title" id="ea-1">Add environment</h2>
+            <label class="field field--error">
+              <span class="field__label">Name</span>
+              <input class="input" value="Laptop" aria-invalid="true" aria-describedby="ea-help">
+              <span class="field__help" id="ea-help">Use a lowercase letter, then lowercase letters, digits or -, up to 32 characters</span>
+            </label>
+            <div class="dialog__actions">
+              <button type="button" class="btn">Cancel</button>
+              <button type="button" class="btn btn--primary" disabled>Add</button>
+            </div>
+          </div>
+          <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="ea-2">
+            <h2 class="dialog__title" id="ea-2">Enroll laptop</h2>
+            <div class="stack">
+              <div class="stack">
+                <span class="field__label">Enrollment code</span>
+                <div class="row-gap"><code class="mono" aria-label="Enrollment code">K7Q2-M9XP-4TDR</code><button type="button" class="btn" aria-label="Copy Enrollment code"><span class="icon" data-icon="check"></span>Copied</button></div>
+              </div>
+              <div class="stack">
+                <span class="field__label">On the machine, enroll it</span>
+                <div class="row-gap"><code class="mono" aria-label="On the machine, enroll it">ws env agent enroll K7Q2-M9XP-4TDR</code><button type="button" class="btn" aria-label="Copy On the machine, enroll it">Copy</button></div>
+              </div>
+              <div class="stack">
+                <span class="field__label">Then run the agent</span>
+                <div class="row-gap"><code class="mono" aria-label="Then run the agent">ws env agent run</code><button type="button" class="btn" aria-label="Copy Then run the agent">Copy</button></div>
+              </div>
+              <p class="muted">The code stays in your clipboard until you copy something else. Anyone who reads it first can enroll a machine; Rotate cancels an unused code.</p>
+            </div>
+            <div class="dialog__actions"><button type="button" class="btn btn--primary">Done</button></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- ================================================================ 8 -->
+  <section class="screen" id="settings-env-remove">
+    <header class="screen__head">
+      <h2>Settings › Environments: remove and rotate CA</h2>
+      <p class="screen__audit">Audit: A21o (Remove / cancel environment; "Keep" → Cancel), A21p (Rotate the CA), A24 (danger for both), A100 · RemoveEnvironmentDialog.tsx, CaCard.tsx</p>
+      <ul class="screen__notes">
+        <li>Remove: the copy names the certificate, the workspaces it has, and what stays on the machine. Cancel is the left button (was "Keep").</li>
+        <li>A pending environment (laptop, waiting for enrollment) uses the same dialog: its copy says the code stops working, and the danger button is <code>Cancel enrollment</code>.</li>
+        <li>Rotate the CA: danger style, since old certificates stop working once the rotation finishes. The copy says when the old CA can be finished.</li>
+        <li>Shown together for review; in the app each is opened alone. Phone: full-width dialogs, buttons full width.</li>
+      </ul>
+      <div class="kit-doc msg"><h2>Other messages on this screen</h2><ul>
+      <li><b>Pending variant (laptop, waiting for enrollment):</b> title "Cancel laptop?"; body "The enrollment code for laptop stops working."; left button "Cancel"; danger button "Cancel enrollment".</li>
+      <li><b>Count wording:</b> "has 1 workspace" or "has 3 workspaces" (plural by count; 0 when unknown).</li>
+      <li><b>Failure:</b> ws's message in an error alert above the buttons; fallbacks "removing the environment failed" and "rotating the CA failed".</li>
+      <li><b>Rotate CA, finished:</b> the stranded list, "Stranded, enroll again: studio, build-box", appears under the CA card when a rotation strands an environment.</li>
+      </ul></div>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <span class="topbar__brand">Settings</span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="settings"></nav>
+        <aside class="list" aria-label="Settings groups">
+          <div class="list__header"><span class="group-label">Settings</span></div>
+          <nav class="list__body" aria-label="Settings groups">
+            <button type="button" class="row" aria-current="true"><span class="row__main"><span class="row__title">Environments</span></span></button>
+          </nav>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header"><div class="pane-header__title"><h1>Environments</h1></div></header>
+          <div class="pane-body"><div class="readable stack"><p class="muted">Environments (behind the dialogs)</p></div></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="settings"></nav>
+        <div class="scrim"></div>
+        <div class="dialog-stack">
+          <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="er-1">
+            <h2 class="dialog__title" id="er-1">Remove mini?</h2>
+            <p>Revokes the certificate of <b>mini</b>, which has 3 workspaces. The machine is disconnected; its workspaces stay on it but are no longer listed here.</p>
+            <div class="dialog__actions">
+              <button type="button" class="btn">Cancel</button>
+              <button type="button" class="btn btn--danger">Remove</button>
+            </div>
+          </div>
+          <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="er-2">
+            <h2 class="dialog__title" id="er-2">Rotate the CA?</h2>
+            <p>A new CA signs new certificates. Environments renew onto it on their own; finish the rotation once none use the old one.</p>
+            <div class="dialog__actions">
+              <button type="button" class="btn">Cancel</button>
+              <button type="button" class="btn btn--danger">Rotate CA</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- ================================================================ 9 -->
+  <section class="screen" id="settings-about">
+    <header class="screen__head">
+      <h2>Settings › About</h2>
+      <p class="screen__audit">Audit: A40 (Copy gives feedback now: the button reads Copied), A104, A106 (paths and commands are explained in words), A107, A109 (web only: Log out) · AboutGroup.tsx</p>
+      <ul class="screen__notes">
+        <li>Version, ws and claude with the path each runs from. A mismatch of build commits shows a warning in words, with the rebuild commands second.</li>
+        <li>Locations: each path has its own Copy; after a copy it reads <code>Copied</code> (shown on WS_CONFIG_DIR). The two environment variables say they were set in the environment.</li>
+        <li>Server: the online settings, shown only where the app runs as the server.</li>
+        <li><code>Keyboard shortcuts…</code> opens the shortcuts panel. <b>Not in the source today:</b> AboutGroup.tsx has no link; this is the T12 spec's addition (see report).</li>
+        <li>Log out: web only (A109).</li>
+      </ul>
+      <div class="kit-doc msg"><h2>Other messages on this screen</h2><ul>
+      <li><b>Warning, versions differ:</b> <span class="alert alert--warning"><span class="icon" data-icon="warning"></span><span>ws (9d31e7a) and the app (b81c20e) were built from different commits. Rebuild the older one: make build for ws, make desktop for the app.</span></span></li>
+      <li><b>Build without a commit:</b> "Built outside a git checkout" (in place of "Built from").</li>
+      <li><b>Tool not found:</b> "Not found on the app's PATH" in place of the path; a failed version check shows its error in place of the version.</li>
+      <li><b>Loading:</b> "Reading versions" (spinner); a read failure shows ws's message in an error alert.</li>
+      <li><b>Copied:</b> every Copy button reads "Copied" after a successful copy (shown on WS_CONFIG_DIR).</li>
+      </ul></div>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Settings</span>
+          <span class="topbar__spacer"></span>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="settings"></nav>
+        <aside class="list" aria-label="Settings groups">
+          <div class="list__header"><span class="group-label">Settings</span></div>
+          <nav class="list__body" aria-label="Settings groups">
+            <button type="button" class="row"><span class="row__main"><span class="row__title">Models</span></span></button>
+            <button type="button" class="row"><span class="row__main"><span class="row__title">Agent roles</span></span></button>
+            <button type="button" class="row"><span class="row__main"><span class="row__title">Environments</span></span></button>
+            <button type="button" class="row" aria-current="true"><span class="row__main"><span class="row__title">About</span></span></button>
+          </nav>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" tabindex="0"></div>
+        <main class="main">
+          <header class="pane-header">
+            <button type="button" class="btn back phone-only" aria-label="Back to settings"><span class="icon" data-icon="arrow-left"></span>Settings</button>
+            <div class="pane-header__title"><h1>About</h1></div>
+          </header>
+          <div class="pane-body">
+            <div class="readable stack stack--loose">
+
+              <section class="stack" aria-label="Versions">
+                <h2>Versions</h2>
+                <dl class="dl">
+                  <dt>Workspaces app<span class="muted">Built from</span></dt><dd><span class="mono">0.4.0</span> <span class="mono">9d31e7a</span></dd>
+                  <dt>ws<span class="muted">/usr/local/bin/ws</span></dt><dd><span class="mono">v0.4.0-3-g9d31e7a</span> <button type="button" class="btn" aria-label="Copy ws path">Copy</button></dd>
+                  <dt>claude<span class="muted">/home/mini/.local/bin/claude</span></dt><dd><span class="mono">1.0.12</span> <button type="button" class="btn" aria-label="Copy claude path">Copy</button></dd>
+                </dl>
+                <div><button type="button" class="btn btn--outlined">Check again</button></div>
+              </section>
+
+              <section class="stack" aria-label="Locations">
+                <h2>Locations</h2>
+                <dl class="dl">
+                  <dt>ws config file<span class="muted">Change it with Settings or ws config set</span></dt>
+                  <dd><span class="mono">/home/mini/.config/ws/config.toml</span> <button type="button" class="btn" aria-label="Copy ws config file">Copy</button></dd>
+                  <dt>App settings file</dt>
+                  <dd><span class="mono">/home/mini/.config/ws/app.json</span> <button type="button" class="btn" aria-label="Copy App settings file">Copy</button></dd>
+                  <dt>WS_CONFIG_DIR<span class="muted">Set in the environment the app starts with; restart the app to change it.</span></dt>
+                  <dd><span class="mono">not set (the platform default)</span> <button type="button" class="btn" aria-label="Copy WS_CONFIG_DIR"><span class="icon" data-icon="check"></span>Copied</button></dd>
+                  <dt>CLAUDE_CONFIG_DIR<span class="muted">Set in the environment the app starts with; restart the app to change it.</span></dt>
+                  <dd><span class="mono">not set (~/.claude)</span> <button type="button" class="btn" aria-label="Copy CLAUDE_CONFIG_DIR">Copy</button></dd>
+                  <dt>PATH<span class="muted">The PATH the app runs ws and claude with</span></dt>
+                  <dd><span class="mono">/usr/local/bin:/usr/bin:/bin</span> <button type="button" class="btn" aria-label="Copy PATH">Copy</button></dd>
+                </dl>
+              </section>
+
+              <section class="stack" aria-label="Server">
+                <h2>Server</h2>
+                <p class="muted">From WS_ONLINE_* variables; change them and restart the container.</p>
+                <dl class="dl">
+                  <dt>Username</dt><dd class="mono">admin</dd>
+                  <dt>Address</dt><dd class="mono">:8080</dd>
+                  <dt>Public URL</dt><dd>Not set</dd>
+                  <dt>Secure cookie</dt><dd>Yes</dd>
+                  <dt>Session length</dt><dd>30 days</dd>
+                  <dt>Trust proxy</dt><dd>No</dd>
+                  <dt>Data directory</dt><dd class="mono">/var/lib/ws-online/data</dd>
+                  <dt>Web directory</dt><dd class="mono">/var/lib/ws-online/web</dd>
+                  <dt>Push contact</dt><dd class="mono">mailto:admin@ws.example.com</dd>
+                  <dt>Password</dt><dd>Set as a hash</dd>
+                </dl>
+              </section>
+
+              <section class="stack" aria-label="Help and session">
+                <div class="row-gap">
+                  <button type="button" class="btn btn--outlined"><span class="icon" data-icon="keyboard"></span>Keyboard shortcuts…</button>
+                </div>
+                <div class="row-gap">
+                  <button type="button" class="btn btn--outlined"><span class="icon" data-icon="logout"></span>Log out</button>
+                  <span class="muted">Web only</span>
+                </div>
+              </section>
+
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="settings"></nav>
+      </div>
+    </div>
+  </section>
+
+
+</main>
+</body>
+</html>

@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mockups · Dialogs and confirmations</title>
+  <link rel="stylesheet" href="../tokens.css">
+  <link rel="stylesheet" href="kit.css">
+  <script src="kit.js"></script>
+</head>
+<body>
+<!--
+  Dialogs catalogue (PR 2, task T13). One screen per shared overlay pattern,
+  then the map of all 36 audited dialogs. Every overlay sits inside the app
+  frame, after .app, so the page underneath is dimmed the way it is in the app.
+-->
+<main class="kit-screens">
+
+  <div class="kit-intro kit-doc">
+    <h1>Dialogs and confirmations</h1>
+    <p>The anatomy every overlay uses (confirm, blocking, drawer, inline panel and editor, popover and phone sheet),
+      and where each of the 36 audited dialogs now lives. Rules:
+      <a href="../disclosure.md">disclosure</a> (the mapping and the anatomy),
+      <a href="../components.md">components</a> (Dialog and ConfirmDialog),
+      <a href="../feedback.md">feedback</a>,
+      <a href="../audit.md#13-dialogs">audit §1.3</a>.</p>
+  </div>
+
+  <!-- ================================================================ 1 -->
+  <section class="screen" id="dialogs-confirm">
+    <header class="screen__head">
+      <h2>ConfirmDialog anatomy</h2>
+      <p class="screen__audit">Audit: A21d, A21h, A21m, A21o, A21p, A21u, A21w, A21x, A21z, A22e, A22i, A22j, A24, A25, A26</p>
+      <ul class="screen__notes">
+        <li>Title is the question naming the object. With children it reads "Remove fix-login and 3 agents it started?" (RemoveDialog.tsx:54, which says "workspaces" where this says "agents"). The danger button counts what goes: "Remove 4 agents" (RemoveDialog.tsx:98); with no children it is plain "Remove". The body says what is lost; the irreversible part is bold. The tree of workspaces removed with it is owned by the agents section page.</li>
+        <li>Buttons: <code>Cancel</code> (text, left, initial focus ring) and the danger verb (contained, right). Never "Keep", "OK" or "Yes" (A100).</li>
+        <li>The optional checkbox is for a real variant only (RemoveDialog.tsx:78). It is <strong>unchecked by default</strong>, so the children are removed with the agent. Checked, it reads "Keep the agents it started on this environment; they become top-level" and only those children stay.</li>
+        <li>Same dialog as agents.html#agents-remove. The only difference from RemoveDialog.tsx is the rename of workspace to agent in list items (docs/ui/terminology.md).</li>
+        <li>Phone: still a small centred dialog; the two buttons share the row, or stack full width if they don't fit.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents">
+          <div class="list__body" role="tree" aria-label="Agents">
+            <div class="row" role="treeitem" aria-selected="true">
+              <span class="dot" data-status="working"></span>
+              <span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Working · Editing auth/session.ts</span></span>
+              <span class="row__trail">2m</span>
+            </div>
+            <div class="row" role="treeitem" aria-selected="false">
+              <span class="dot" data-status="idle"></span>
+              <span class="row__main"><span class="row__title">wiki-scopes</span><span class="row__meta">Idle · Finished the turn</span></span>
+              <span class="row__trail">1h</span>
+            </div>
+          </div>
+        </aside>
+        <main class="main">
+          <header class="pane-header">
+            <div class="pane-header__title"><span class="dot" data-status="working"></span><h1>fix-login</h1></div>
+            <div class="pane-header__actions"><button type="button" class="btn btn--primary">Attach</button></div>
+          </header>
+          <div class="pane-body"></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+      <div class="scrim"></div>
+      <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-body">
+        <h2 class="dialog__title" id="confirm-title">Remove fix-login and 3 agents it started?</h2>
+        <p id="confirm-body">Their agents are stopped and deleted, and their workspaces are removed with <strong>anything not pushed</strong>.</p>
+        <div class="check" role="checkbox" aria-checked="false" tabindex="0"><span class="check__box"></span><span>Keep the agents it started on this environment; they become top-level</span></div>
+        <div class="dialog__actions">
+          <button type="button" class="btn is-focus">Cancel</button>
+          <button type="button" class="btn btn--danger">Remove 4 agents</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 2 -->
+  <section class="screen" id="dialogs-confirm-busy">
+    <header class="screen__head">
+      <h2>ConfirmDialog while it runs</h2>
+      <p class="screen__audit">Audit: A23 (Esc and backdrop are not blocked in today's Remove and Delete dialogs), A22e</p>
+      <ul class="screen__notes">
+        <li>Busy: the danger button shows its spinner (<code>is-loading</code>), both buttons are disabled, and Esc and the scrim do nothing.</li>
+        <li>Today the dialog closes before the result (A22). Here it stays open until the result is known.</li>
+        <li>The checkbox is disabled too, so the variant can't change mid-request.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents">
+          <div class="list__body" role="tree" aria-label="Agents">
+            <div class="row" role="treeitem" aria-selected="true">
+              <span class="dot" data-status="stopped"></span>
+              <span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Stopped</span></span>
+              <span class="row__trail">2m</span>
+            </div>
+          </div>
+        </aside>
+        <main class="main">
+          <header class="pane-header">
+            <div class="pane-header__title"><span class="dot" data-status="stopped"></span><h1>fix-login</h1></div>
+          </header>
+          <div class="pane-body"></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+      <div class="scrim"></div>
+      <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="busy-title" aria-describedby="busy-body" aria-busy="true">
+        <h2 class="dialog__title" id="busy-title">Remove fix-login and 3 agents it started?</h2>
+        <p id="busy-body">Their agents are stopped and deleted, and their workspaces are removed with <strong>anything not pushed</strong>.</p>
+        <div class="check" role="checkbox" aria-checked="false" aria-disabled="true" tabindex="-1"><span class="check__box"></span><span>Keep the agents it started on this environment; they become top-level</span></div>
+        <div class="dialog__actions">
+          <button type="button" class="btn" disabled>Cancel</button>
+          <button type="button" class="btn btn--danger is-loading" disabled aria-describedby="busy-why"><span class="spinner" aria-hidden="true"></span>Remove 4 agents</button>
+        </div>
+        <p class="muted" id="busy-why">Removing… Esc and clicking outside do nothing until it finishes.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 3 -->
+  <section class="screen" id="dialogs-confirm-failed">
+    <header class="screen__head">
+      <h2>ConfirmDialog after a failure</h2>
+      <p class="screen__audit">Audit: A22 (input lost on failure), A22e, A21d, A29 (disclosure built five ways)</p>
+      <ul class="screen__notes">
+        <li>The dialog stays open. The error is an inline <code>Alert</code> above the buttons, in words: what failed, that nothing was deleted, and the raw message under Details.</li>
+        <li>A29 is resolved here: Details is the single Disclosure pattern (<code>.disclosure</code>, header row is the button, chevron on the left, <code>aria-expanded</code>), the same one every other disclosure in the app uses. No ▸/▾ glyph and no unstyled header button.</li>
+        <li>Buttons are enabled again so the user can retry or cancel. The error is never only a toast.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents">
+          <div class="list__body" role="tree" aria-label="Agents">
+            <div class="row" role="treeitem" aria-selected="true">
+              <span class="dot" data-status="stopped"></span>
+              <span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Stopped</span></span>
+              <span class="row__trail">2m</span>
+            </div>
+          </div>
+        </aside>
+        <main class="main">
+          <header class="pane-header">
+            <div class="pane-header__title"><span class="dot" data-status="stopped"></span><h1>fix-login</h1></div>
+          </header>
+          <div class="pane-body"></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+      <div class="scrim"></div>
+      <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="failed-title" aria-describedby="failed-body">
+        <h2 class="dialog__title" id="failed-title">Remove fix-login and 3 agents it started?</h2>
+        <p id="failed-body">Their agents are stopped and deleted, and their workspaces are removed with <strong>anything not pushed</strong>.</p>
+        <div class="check" role="checkbox" aria-checked="false" tabindex="0"><span class="check__box"></span><span>Keep the agents it started on this environment; they become top-level</span></div>
+        <div class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Couldn't remove fix-login. Nothing was deleted. Try again, or cancel and check the agent first.
+          <span class="disclosure disclosure--row"><button type="button" class="disclosure__header" aria-expanded="false"><span class="icon" data-icon="chevron-right"></span>Details</button><span class="disclosure__body"><pre class="pre">workspace is in use by a running shell</pre></span></span></span></div>
+        <div class="dialog__actions">
+          <button type="button" class="btn">Cancel</button>
+          <button type="button" class="btn btn--danger">Remove 4 agents</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 4 -->
+  <section class="screen" id="dialogs-blocking">
+    <header class="screen__head">
+      <h2>Blocking dialog (one-time code)</h2>
+      <p class="screen__audit">Audit: A28 (the enrolment code is lost on Esc or backdrop), A22b (conflict dialog needs a safe way out), A27 (wiki conflict dialog has no way to keep editing), A21n</p>
+      <ul class="screen__notes">
+        <li>No close button, Esc and the scrim do nothing while the code is shown. Only <code>Done</code> closes it, and it is enabled after <code>Copy</code>.</li>
+        <li>The code is shown once; the copy is confirmed in place ("Copied").</li>
+        <li>Same anatomy serves the wiki edit conflict (<code>Reload</code>, <code>Overwrite</code>, <code>Keep editing</code> as the safe way out, A27).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="settings"></nav>
+        <aside class="list" aria-label="Settings">
+          <div class="list__body" role="tree" aria-label="Settings">
+            <div class="row" role="treeitem" aria-selected="true"><span class="row__main"><span class="row__title">Environments</span></span></div>
+          </div>
+        </aside>
+        <main class="main">
+          <header class="pane-header"><div class="pane-header__title"><h1>Environments</h1></div></header>
+          <div class="pane-body"></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="settings"></nav>
+      </div>
+      <div class="scrim"></div>
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="enrol-title" aria-describedby="enrol-body">
+        <h2 class="dialog__title" id="enrol-title">Add environment studio</h2>
+        <p id="enrol-body">Enter this code on studio within 10 minutes. It is shown once; copy it now.</p>
+        <p class="mono" aria-label="Enrolment code">K7QM-2XRA-9TWD</p>
+        <div class="dialog__actions">
+          <button type="button" class="btn">Copied</button>
+          <button type="button" class="btn btn--primary">Done</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 5 -->
+  <section class="screen" id="dialogs-drawer">
+    <header class="screen__head">
+      <h2>Drawer (default and dirty)</h2>
+      <p class="screen__audit">Audit: A21a, A21b, A21f, A21i, A21j, A21k, A21l, A22g, A23, A30; A26 (dirty close)</p>
+      <ul class="screen__notes">
+        <li>Header with Close; body scrolls; the footer is sticky. Phone: full screen, Close on the left and the primary on the right (the footer is hidden and the primary moves to the header).</li>
+        <li>Dirty state: the form shows "Unsaved changes" and the primary is enabled; closing asks "Discard changes?" in a ConfirmDialog with <code>Keep editing</code> and <code>Discard</code>.</li>
+        <li>Default state shares this frame: the same drawer without the "Unsaved changes" line and without the discard dialog. Both states fit one frame.</li>
+        <li>Light scrim on compact widths (<code>scrim--light</code>): the page stays readable beside the drawer.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents">
+          <div class="list__body" role="tree" aria-label="Agents">
+            <div class="row" role="treeitem" aria-selected="false"><span class="dot" data-status="working"></span><span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Working</span></span></div>
+          </div>
+        </aside>
+        <main class="main">
+          <header class="pane-header"><div class="pane-header__title"><h1>Agents</h1></div></header>
+          <div class="pane-body"></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+      <div class="scrim scrim--light"></div>
+      <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+        <header class="drawer__header">
+          <button type="button" class="icon-btn drawer__close" aria-label="Close"><span class="icon" data-icon="close"></span></button>
+          <h2 id="drawer-title">New agent</h2>
+          <button type="button" class="btn btn--primary drawer__primary">Start agent</button>
+        </header>
+        <div class="drawer__body stack">
+          <p class="muted">Unsaved changes</p>
+          <label class="field"><span class="field__label">Name</span><input class="input" value="fix-login-2"></label>
+          <label class="field"><span class="field__label">Task</span><textarea class="textarea" aria-label="Task">Fix the login redirect loop after the session expires.</textarea></label>
+          <label class="field"><span class="field__label">Environment</span><select class="select" aria-label="Environment"><option>This machine</option><option>mini</option></select></label>
+        </div>
+        <footer class="drawer__footer">
+          <button type="button" class="btn">Cancel</button>
+          <button type="button" class="btn btn--primary">Start agent</button>
+        </footer>
+      </aside>
+      <div class="scrim"></div>
+      <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="discard-title" aria-describedby="discard-body">
+        <h2 class="dialog__title" id="discard-title">Discard changes?</h2>
+        <p id="discard-body">The name and task you typed in this new agent are <strong>lost</strong>.</p>
+        <div class="dialog__actions">
+          <button type="button" class="btn is-focus">Keep editing</button>
+          <button type="button" class="btn btn--danger">Discard</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 6 -->
+  <section class="screen" id="dialogs-inline">
+    <header class="screen__head">
+      <h2>InlinePanel and InlineEditor</h2>
+      <p class="screen__audit">Audit: A21c, A21e, A21g, A21q, A21r, A21s, A22a, A22c, A22h, A30</p>
+      <ul class="screen__notes">
+        <li>InlinePanel: a bordered block that opens inside the list or pane it belongs to. Title, fields, Cancel and the verb on the right. It blocks nothing, so it doesn't need a modal.</li>
+        <li>InlineEditor: edits one value in place (a title, a host token, a memory value). Enter saves; Esc cancels; on error it stays in edit mode with the error beside it.</li>
+        <li>Error state shown here: the panel has a field error and an Alert above its actions; the editor keeps the typed value.</li>
+        <li>Phone: both stay inline; they don't go full screen.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="repos"></nav>
+        <aside class="list" aria-label="Repos">
+          <div class="list__body" role="tree" aria-label="Repos">
+            <div class="row" role="treeitem" aria-selected="true"><span class="row__main"><span class="row__title">owner/repo</span><span class="row__meta">2.1 GB · fetched 2 min ago</span></span></div>
+          </div>
+        </aside>
+        <main class="main">
+          <header class="pane-header">
+            <div class="pane-header__title"><h1>Repo owner/repo</h1></div>
+          </header>
+          <div class="pane-body stack">
+            <section class="inline-panel" aria-labelledby="panel-title">
+              <h2 class="inline-panel__title" id="panel-title">Add repo to the cache</h2>
+              <label class="field field--error"><span class="field__label">Repository URL</span><input class="input" aria-invalid="true" aria-describedby="url-help" value="git.example.com/owner"><span class="field__help" id="url-help">Enter a URL like https://git.example.com/owner/repo.</span></label>
+              <div class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Couldn't clone it. Nothing was added.</span></div>
+              <div class="inline-panel__actions">
+                <button type="button" class="btn">Cancel</button>
+                <button type="button" class="btn btn--primary">Add</button>
+              </div>
+            </section>
+            <div class="inline-editor" role="group" aria-label="Rename agent">
+              <input class="input" aria-label="Name" value="fix login">
+              <button type="button" class="icon-btn" aria-label="Save"><span class="icon" data-icon="check"></span></button>
+              <button type="button" class="icon-btn" aria-label="Cancel"><span class="icon" data-icon="close"></span></button>
+            </div>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="repos"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 7 -->
+  <section class="screen" id="dialogs-popover">
+    <header class="screen__head">
+      <h2>Popover and phone sheet</h2>
+      <p class="screen__audit">Audit: A21y, A31 (custom popover below the modal layer, no focus trap), A30</p>
+      <ul class="screen__notes">
+        <li>Desktop: a popover on the app's own popover layer (<code>--z-modal</code>), anchored to the selection. Focus moves into it when it opens and returns to the selection when it closes.</li>
+        <li>Phone: the same content as a bottom sheet with a grip; it doesn't float over the text it refers to.</li>
+        <li>Esc closes it; a dirty composer asks before it closes.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="detail">
+        <header class="topbar">
+          <span class="topbar__brand">Workspaces</span>
+          <span class="topbar__spacer"></span>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="artifacts"></nav>
+        <aside class="list" aria-label="Artifacts">
+          <div class="list__body" role="tree" aria-label="Artifacts">
+            <div class="row" role="treeitem" aria-selected="true"><span class="row__main"><span class="row__title">design-review.md</span><span class="row__meta">rev 3 · 2 open threads</span></span></div>
+          </div>
+        </aside>
+        <main class="main">
+          <header class="pane-header"><div class="pane-header__title"><h1>design-review.md</h1></div></header>
+          <div class="pane-body"><p class="prose">The loop comes from <span class="code">refreshSession()</span> retrying with the expired cookie.</p></div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="artifacts"></nav>
+      </div>
+      <div class="popover desk-only" role="dialog" aria-labelledby="pop-title" style="top: 180px; left: 520px">
+        <h2 class="inline-panel__title" id="pop-title">New comment</h2>
+        <textarea class="textarea" aria-label="Comment">Should this retry at most once?</textarea>
+        <div class="inline-panel__actions">
+          <button type="button" class="btn">Cancel</button>
+          <button type="button" class="btn btn--primary">Comment</button>
+        </div>
+      </div>
+      <div class="sheet phone-only" role="dialog" aria-label="New comment">
+        <span class="sheet__grip" aria-hidden="true"></span>
+        <div class="stack" style="padding: var(--space-3)">
+          <h2 class="inline-panel__title">New comment</h2>
+          <textarea class="textarea" aria-label="Comment">Should this retry at most once?</textarea>
+          <div class="inline-panel__actions">
+            <button type="button" class="btn">Cancel</button>
+            <button type="button" class="btn btn--primary">Comment</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 8 -->
+  <section class="screen" id="dialogs-map">
+    <header class="screen__head">
+      <h2>Map: all 36 audited dialogs</h2>
+      <p class="screen__audit">Audit: §1.3 (A21a–A21z, A22a–A22j). Pattern: <a href="../disclosure.md#mapping-every-dialog">disclosure › mapping</a></p>
+      <ul class="screen__notes">
+        <li>Not an app frame: this table is the index. Every audited dialog appears once, with its new pattern and the screen that shows it.</li>
+        <li>Field-level content (each input, option and table column of a dialog) is owned by the section page that the link names (T1, T3–T6, T11, T12). This page covers the shared anatomy and the dialog chrome; it does not repeat every field. This split is accepted for T13 (rule 5 deviation).</li>
+      </ul>
+    </header>
+    <div class="kit-doc">
+      <div class="table-scroll"><table class="table" data-stack>
+        <thead><tr><th>Id</th><th>Dialog today</th><th>Becomes</th><th>Shown on</th></tr></thead>
+        <tbody>
+          <tr><td data-label="Id">A21a</td><td data-label="Dialog today">New agent</td><td data-label="Becomes">Drawer</td><td data-label="Shown on"><a href="create.html#create-agent">create-agent</a></td></tr>
+          <tr><td data-label="Id">A21b</td><td data-label="Dialog today">New shell workspace</td><td data-label="Becomes">Drawer</td><td data-label="Shown on"><a href="create.html#create-shell">create-shell</a></td></tr>
+          <tr><td data-label="Id">A21c</td><td data-label="Dialog today">Rename workspace</td><td data-label="Becomes">Inline editor on the pane title</td><td data-label="Shown on"><a href="agents.html#agents-rename">agents-rename</a></td></tr>
+          <tr><td data-label="Id">A21d</td><td data-label="Dialog today">Remove agent</td><td data-label="Becomes">Confirm dialog</td><td data-label="Shown on"><a href="agents.html#agents-remove">agents-remove</a></td></tr>
+          <tr><td data-label="Id">A21e</td><td data-label="Dialog today">Paste into the terminal</td><td data-label="Becomes">Inline panel above the terminal</td><td data-label="Shown on"><a href="conversation.html#terminal-paste">terminal-paste</a></td></tr>
+          <tr><td data-label="Id">A21f</td><td data-label="Dialog today">Terminal text</td><td data-label="Becomes">Drawer (wide)</td><td data-label="Shown on"><a href="conversation.html#terminal-text">terminal-text</a></td></tr>
+          <tr><td data-label="Id">A21g</td><td data-label="Dialog today">Add a repo to the cache</td><td data-label="Becomes">Inline panel at the top of the Repos list</td><td data-label="Shown on"><a href="repos.html#repos-add">repos-add</a></td></tr>
+          <tr><td data-label="Id">A21h</td><td data-label="Dialog today">Remove repo from the cache</td><td data-label="Becomes">Confirm dialog</td><td data-label="Shown on"><a href="repos.html#repos-remove">repos-remove</a></td></tr>
+          <tr><td data-label="Id">A21i</td><td data-label="Dialog today">Review owner/repo#n (start)</td><td data-label="Becomes">Drawer, opened by <code>Review with options…</code></td><td data-label="Shown on"><a href="reviews.html#reviews-start">reviews-start</a></td></tr>
+          <tr><td data-label="Id">A21j</td><td data-label="Dialog today">Post a review</td><td data-label="Becomes">Drawer (wide)</td><td data-label="Shown on"><a href="report.html#report-post">report-post</a></td></tr>
+          <tr><td data-label="Id">A21k</td><td data-label="Dialog today">Fix N findings</td><td data-label="Becomes">Drawer (wide)</td><td data-label="Shown on"><a href="report.html#report-fix">report-fix</a></td></tr>
+          <tr><td data-label="Id">A21l</td><td data-label="Dialog today">Watched repos</td><td data-label="Becomes">Drawer</td><td data-label="Shown on"><a href="reviews.html#reviews-watched">reviews-watched</a></td></tr>
+          <tr><td data-label="Id">A21m</td><td data-label="Dialog today">Remove review agent</td><td data-label="Becomes">Confirm dialog</td><td data-label="Shown on"><a href="reviews.html#reviews-remove-agent">reviews-remove-agent</a></td></tr>
+          <tr><td data-label="Id">A21n</td><td data-label="Dialog today">Add / rotate environment</td><td data-label="Becomes">Dialog (blocking)</td><td data-label="Shown on"><a href="settings-2.html#settings-env-add">settings-env-add</a></td></tr>
+          <tr><td data-label="Id">A21o</td><td data-label="Dialog today">Remove / cancel environment</td><td data-label="Becomes">Confirm dialog</td><td data-label="Shown on"><a href="settings-2.html#settings-env-remove">settings-env-remove</a></td></tr>
+          <tr><td data-label="Id">A21p</td><td data-label="Dialog today">Rotate the CA</td><td data-label="Becomes">Confirm dialog (danger style)</td><td data-label="Shown on"><a href="settings-2.html#settings-env-remove">settings-env-remove</a></td></tr>
+          <tr><td data-label="Id">A21q</td><td data-label="Dialog today">Add / edit endpoint</td><td data-label="Becomes">Inline panel in the Endpoints table</td><td data-label="Shown on"><a href="settings-2.html#settings-models-edit">settings-models-edit</a></td></tr>
+          <tr><td data-label="Id">A21r</td><td data-label="Dialog today">Add a model</td><td data-label="Becomes">Inline panel in the Models table</td><td data-label="Shown on"><a href="settings-2.html#settings-models-edit">settings-models-edit</a></td></tr>
+          <tr><td data-label="Id">A21s</td><td data-label="Dialog today">Set token</td><td data-label="Becomes">Inline editor in the host row</td><td data-label="Shown on"><a href="settings-1.html#settings-forges">settings-forges</a></td></tr>
+          <tr><td data-label="Id">A21t</td><td data-label="Dialog today">Reviewer profile editor</td><td data-label="Becomes">Pane view in Settings › Reviews</td><td data-label="Shown on"><a href="settings-1.html#settings-profile-editor">settings-profile-editor</a></td></tr>
+          <tr><td data-label="Id">A21u</td><td data-label="Dialog today">Delete / reset profile</td><td data-label="Becomes">Confirm dialog</td><td data-label="Shown on"><a href="settings-1.html#settings-profile-confirm">settings-profile-confirm</a></td></tr>
+          <tr><td data-label="Id">A21v</td><td data-label="Dialog today">Agent role editor</td><td data-label="Becomes">Pane view in Settings › Agent roles</td><td data-label="Shown on"><a href="settings-2.html#settings-role-editor">settings-role-editor</a></td></tr>
+          <tr><td data-label="Id">A21w</td><td data-label="Dialog today">Remove / reset role</td><td data-label="Becomes">Confirm dialog</td><td data-label="Shown on"><a href="settings-2.html#settings-roles-confirm">settings-roles-confirm</a></td></tr>
+          <tr><td data-label="Id">A21x</td><td data-label="Dialog today">Delete artifact</td><td data-label="Becomes">Confirm dialog</td><td data-label="Shown on"><a href="artifacts.html#artifacts-delete">artifacts-delete</a></td></tr>
+          <tr><td data-label="Id">A21y</td><td data-label="Dialog today">New comment (custom <code>role=dialog</code>)</td><td data-label="Becomes">Popover on the popover layer; bottom sheet on phone</td><td data-label="Shown on"><a href="artifacts.html#artifacts-comment-new">artifacts-comment-new</a></td></tr>
+          <tr><td data-label="Id">A21z</td><td data-label="Dialog today">Delete wiki page</td><td data-label="Becomes">Confirm dialog (busy state)</td><td data-label="Shown on"><a href="wiki.html#wiki-delete">wiki-delete</a></td></tr>
+          <tr><td data-label="Id">A22a</td><td data-label="Dialog today">Move wiki page</td><td data-label="Becomes">Inline panel under the page header</td><td data-label="Shown on"><a href="wiki.html#wiki-move">wiki-move</a></td></tr>
+          <tr><td data-label="Id">A22b</td><td data-label="Dialog today">Wiki edit conflict</td><td data-label="Becomes">Dialog (blocking) with <code>Keep editing</code></td><td data-label="Shown on"><a href="wiki.html#wiki-conflict">wiki-conflict</a></td></tr>
+          <tr><td data-label="Id">A22c</td><td data-label="Dialog today">Wiki project</td><td data-label="Becomes">Inline editor on the project chip</td><td data-label="Shown on"><a href="wiki.html#wiki-project">wiki-project</a></td></tr>
+          <tr><td data-label="Id">A22d</td><td data-label="Dialog today">Discard unsaved changes (native <code>window.confirm</code>)</td><td data-label="Becomes">Confirm dialog "Discard changes?"</td><td data-label="Shown on"><a href="wiki.html#wiki-discard">wiki-discard</a></td></tr>
+          <tr><td data-label="Id">A22e</td><td data-label="Dialog today">Delete loop</td><td data-label="Becomes">Confirm dialog</td><td data-label="Shown on"><a href="loops.html#loops-confirms">loops-confirms</a></td></tr>
+          <tr><td data-label="Id">A22f</td><td data-label="Dialog today">Run code on {env}?</td><td data-label="Becomes">Confirm dialog "Allow this script to run on {env}?"; <code>Save and allow</code></td><td data-label="Shown on"><a href="loops.html#loops-allow-script">loops-allow-script</a></td></tr>
+          <tr><td data-label="Id">A22g</td><td data-label="Dialog today">Run details</td><td data-label="Becomes">Drawer</td><td data-label="Shown on"><a href="loops.html#loops-history">loops-history</a></td></tr>
+          <tr><td data-label="Id">A22h</td><td data-label="Dialog today">Add / edit memory</td><td data-label="Becomes">Inline editor in the Memory table</td><td data-label="Shown on"><a href="loops.html#loops-memory">loops-memory</a></td></tr>
+          <tr><td data-label="Id">A22i</td><td data-label="Dialog today">Clear history</td><td data-label="Becomes">Confirm dialog</td><td data-label="Shown on"><a href="loops.html#loops-confirms">loops-confirms</a></td></tr>
+          <tr><td data-label="Id">A22j</td><td data-label="Dialog today">Clear memory</td><td data-label="Becomes">Confirm dialog</td><td data-label="Shown on"><a href="loops.html#loops-confirms">loops-confirms</a></td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </section>
+
+</main>
+</body>
+</html>

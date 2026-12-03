@@ -76,35 +76,39 @@ $ ws review list --json --repo github.com/bobcob7/buff-bear
 
 ### A parent and its children
 
-![An agent with the workspaces it started](img/agents-tree.png)
+Mockup: [An agent with the workspaces it started](../../ui/mockups/agents.html#agents-list)
 
 - A child's row keeps its place in the status groups; its summary starts
-  with `↳ <parent>` so the link is visible without nesting rows, which
-  would split a tree across status groups.
+  with "Started by <parent>" so the link is visible without nesting rows,
+  which would split a tree across status groups. (The shipped app still
+  prints `↳ <parent>`; the design drops the glyph, docs/ui rule 9.)
 - A parent's pane gets a **Started from this workspace** card, between
   the header and the conversation, listing each child with its status,
   a hidden chip where it applies, **Open** (selects it, opening the
   Hidden group if needed), and **Remove**. The heading says the children
   are removed with the parent.
-- A child's header meta gets a `↳ fix-login` chip that selects the
+- A child's header meta gets a "Started by fix-login" chip that selects the
   parent.
 - `Entry` gains `parentId: string | null`; children are found by
   `parentId` in the listing, so no extra command is run.
 
 ### Removing a parent
 
-![Removing a parent lists what goes with it](img/agents-remove.png)
+Mockup: [Removing a parent lists what goes with it](../../ui/mockups/agents.html#agents-remove)
 
 - The Remove dialog lists the workspace and every descendant with its
   repos and status, says reviews' findings are kept, and titles the
-  action with the count ("Remove 4 workspaces").
-- **Keep the workspaces it started** runs `ws rm --keep-children`.
+  action with the count (the app says "Remove 4 workspaces"; the mockup
+  says "Remove 4 agents", docs/ui/terminology.md).
+- The checkbox is unchecked by default. **Keep the workspaces it started**
+  (the mockup says "Keep the agents it started on this environment; they
+  become top-level") runs `ws rm --keep-children`.
 - Removal runs `ws rm` once; per-item failures from its result show in a
   Snackbar naming what was kept.
 
 ### A reviewed pull request whose review was removed
 
-![A reviewed pull request with its review agent removed](img/reviews-removed.png)
+Mockup: [A reviewed pull request with its review agent removed](../../ui/mockups/reviews.html#reviews-remove-agent)
 
 - The app reads `ws review list --json` with each check, alongside
   `ws list`, and matches runs to pull requests by `review.pr.number`. A
@@ -117,16 +121,7 @@ $ ws review list --json --repo github.com/bobcob7/buff-bear
 
 ## Mockups
 
-[`mockups.html`](mockups.html) draws the three screens with the app's
-colors and type; open it with a hash (`mockups.html#agents-remove`). The
-PNGs in [`img/`](img/) are rendered from it at 1280 × 800:
-
-```console
-$ H=$(find ~/Library/Caches/ms-playwright -name chrome-headless-shell -type f | head -1)
-$ for s in agents-tree agents-remove reviews-removed; do
-    "$H" --hide-scrollbars --window-size=1280,800 --screenshot="$PWD/img/$s.png" "file://$PWD/mockups.html#$s"
-  done
-```
+The mockups were removed in PR 2 of the UI/UX overhaul; the screens now live in [docs/ui/mockups/](../../ui/mockups/).
 
 ## Out of scope
 

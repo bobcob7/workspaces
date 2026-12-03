@@ -5,7 +5,7 @@ List and manage the repos in `ws`'s cache
 start work on any of them. Shared frame and rules:
 [README.md](README.md).
 
-![A cached repo with its branches](img/repos.png)
+Mockup: [A cached repo with its branches](../../ui/mockups/repos.html#repos-detail)
 
 The section as built, with sample data: [desktop/docs/repos.png](../../../desktop/docs/repos.png).
 
@@ -58,7 +58,7 @@ shows as an Alert above the tabs with `ws`'s message.
 
 ## Add repo
 
-![Adding a repo](img/repos-add.png)
+Mockup: [Adding a repo](../../ui/mockups/repos.html#repos-add)
 
 - One field: repo spec or URL, as `ws cache add` accepts
   ([0007](../../adrs/0007-repo-spec-syntax-and-resolution.md)).
@@ -73,7 +73,7 @@ shows as an Alert above the tabs with `ws`'s message.
 
 ## Remove repo
 
-![Removing a repo](img/repos-remove.png)
+Mockup: [Removing a repo](../../ui/mockups/repos.html#repos-remove)
 
 Confirm dialog saying what happens, from
 [`ws cache remove`](../../tools/ws-cache.md#remove): the cached copy and

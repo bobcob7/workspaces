@@ -43,7 +43,7 @@ unavailable in the modal"[^nng-modal].
 |---|---|
 | Title | A question naming the object: "Remove agent fix-login?" |
 | Body | One or two sentences: what is lost, what stays. Bold the irreversible part. No CLI commands |
-| Extra choices | Checkboxes only for real variants ("Also remove the 3 workspaces it started") |
+| Extra choices | Checkboxes only for real variants ("Keep the agents it started on this environment; they become top-level", unchecked by default) |
 | Buttons | `Cancel` (text, left) and the verb (contained, danger, right): "Remove", "Delete page", "Clear history". Never "OK" or "Yes" |
 | Initial focus | `Cancel` |
 | Busy | The danger button shows its spinner (`loading`); both buttons disabled; Esc and backdrop do nothing |

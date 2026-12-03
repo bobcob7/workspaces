@@ -2928,8 +2928,7 @@ $ cd desktop/src-tauri && cargo clippy --all-targets -- -D warnings
 
 **Depends on:** T19. **Parallel with:** T20, T21.
 **Design:** the [Screens](README.md#screens) table and rules, and
-[mockups.html](mockups.html) (`#agents-tree`, `#transcript`). Match the
-PNGs in [img/](img/).
+The old `#agents-tree` and `#transcript` screens are now `agents.html#agents-list` and `conversation.html#conversation-view` in [docs/ui/mockups/](../../ui/mockups/); the PNGs were removed in PR 2 of the UI/UX overhaul.
 
 **Read:** `desktop/src-tauri/src/model.rs` (`WsSession`,
 `workspace_entry`), `desktop/src-tauri/src/transcript.rs` (public fns),
@@ -3007,7 +3006,7 @@ PNGs in [img/](img/).
   and `npm test -- --maxWorkers=2 --testTimeout=60000` pass.
 - Layout: at 1280×800 and 390×844, no clipped inputs, no horizontal
   scroll, tap targets ≥ 40px on phone widths (Stop included). A
-  screenshot child checks this against [img/](img/); put it in the report.
+  screenshot child checks this against the mockups (removed in PR 2 of the UI/UX overhaul); put it in the report.
 
 **Verify**
 
@@ -3022,8 +3021,7 @@ $ cd desktop/src-tauri && cargo test -j 2 --no-default-features --features onlin
 ## T25. Desktop: Settings › Models, with the Runner service line
 
 **Depends on:** T23, T24. **Parallel with:** T22.
-**Design:** [mockups.html](mockups.html) (`#settings-models`,
-`#settings-models-errors`) and the PNGs in [img/](img/);
+**Design:** The old `#settings-models` screens are now `settings-2.html#settings-models` in [docs/ui/mockups/](../../ui/mockups/); the PNGs were removed in PR 2 of the UI/UX overhaul;
 [0068](../../adrs/0068-ws-daemon.md) (The desktop app hosts the daemon:
 Status).
 
@@ -3113,8 +3111,8 @@ $ cd desktop/src-tauri && cargo test -j 2 --no-default-features --features onlin
 
 **Depends on:** T20, T21, T25. **Parallel with:** T27.
 **ADR:** [0070](../../adrs/0070-runner-agents-for-people-and-loops.md)
-(The desktop app). **Design:** [mockups.html](mockups.html) (`#loop-form`)
-and [img/loop-form.png](img/loop-form.png).
+(The desktop app). **Design:** [loops.html#loops-form](../../ui/mockups/loops.html#loops-form) (the old `#loop-form`)
+and [mockup](../../ui/mockups/loops.html#loops-form).
 
 **Read:** `desktop/src/features/loops/{LoopForm.tsx,formValues.ts,Card.tsx}`
 (the Agent section and card), `desktop/src/features/create/NewAgentDialog.tsx`
