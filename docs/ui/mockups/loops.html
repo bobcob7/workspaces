@@ -186,13 +186,13 @@
               <section class="card" aria-labelledby="loops-detail-vars">
                 <header class="card__header"><h2 id="loops-detail-vars">Variables</h2></header>
                 <div class="card__body">
-                  <table class="table" data-stack>
+                  <div class="table-scroll"><table class="table" data-stack>
                     <thead><tr><th scope="col">Key</th><th scope="col">Value</th></tr></thead>
                     <tbody>
                       <tr><td data-label="Key" class="mono">REGISTRY</td><td data-label="Value" class="mono">ghcr.io</td></tr>
                       <tr><td data-label="Key" class="mono">TEAM</td><td data-label="Value" class="mono">platform</td></tr>
                     </tbody>
-                  </table>
+                  </table></div>
                 </div>
               </section>
             </div>
@@ -464,7 +464,7 @@
                   <button type="button" class="btn"><span class="icon" data-icon="refresh"></span>Refresh</button>
                   <button type="button" class="btn btn--danger"><span class="icon" data-icon="trash"></span>Clear history…</button>
                 </div>
-                <table class="table" data-stack>
+                <div class="table-scroll"><table class="table" data-stack>
                   <thead><tr><th scope="col">Run</th><th scope="col">Status</th><th scope="col">Started</th><th scope="col">Duration</th><th scope="col">Result</th><th scope="col">Agent</th></tr></thead>
                   <tbody>
                     <tr>
@@ -492,7 +492,7 @@
                       <td data-label="Agent"><span class="muted">nightly-deps-12 (removed)</span></td>
                     </tr>
                   </tbody>
-                </table>
+                </table></div>
                 <nav aria-label="History pages" class="row-gap">
                   <button type="button" class="btn" disabled>Previous</button>
                   <span class="meta">Page 1 of 2 · 14 runs</span>
@@ -565,7 +565,7 @@
                   <button type="button" class="btn btn--danger"><span class="icon" data-icon="trash"></span>Clear memory…</button>
                 </div>
                 <p class="alert alert--warning" role="alert"><span class="icon" data-icon="warning"></span><span>A run changed DEPS_LAST_RUN since you opened it. <button type="button" class="btn">Reload</button></span></p>
-                <table class="table" data-stack aria-label="Memory">
+                <div class="table-scroll"><table class="table" data-stack aria-label="Memory">
                   <thead><tr><th scope="col">Key</th><th scope="col">Value</th><th scope="col">Updated</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
                   <tbody>
                     <tr>
@@ -587,7 +587,7 @@
                       <td data-label="Actions"><div class="row-gap"><button type="button" class="btn" aria-label="Edit API_TOKEN">Edit</button><button type="button" class="btn btn--danger" aria-label="Delete API_TOKEN">Delete</button></div></td>
                     </tr>
                   </tbody>
-                </table>
+                </table></div>
                 <p class="meta">1.9 KiB of 256 KiB · 3 keys of 100</p>
               </div>
             </section>

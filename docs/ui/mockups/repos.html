@@ -187,7 +187,7 @@
               </div>
               <div class="search"><span class="icon" data-icon="search"></span><input class="input" type="search" placeholder="Filter branches" aria-label="Filter branches"></div>
               <div id="repo-detail-refs" role="tabpanel" aria-label="Branches">
-                <table class="table" data-stack aria-label="Branches">
+                <div class="table-scroll"><table class="table" data-stack aria-label="Branches">
                   <thead><tr><th>Branch</th><th>Last commit</th><th>Author</th><th>Updated</th><th>Workspaces</th></tr></thead>
                   <tbody>
                     <tr>
@@ -212,7 +212,7 @@
                       <td data-label="Workspaces"><span class="row-gap"><button type="button" class="btn btn--neutral" aria-label="New agent here on ci/cache-warmup">New agent here</button><button type="button" class="btn btn--neutral" aria-label="New shell here on ci/cache-warmup">New shell here</button></span></td>
                     </tr>
                   </tbody>
-                </table>
+                </table></div>
               </div>
             </div>
           </div>
@@ -291,7 +291,7 @@
             <div class="search phone-only"><span class="icon" data-icon="search"></span><input class="input" type="search" placeholder="Filter workspaces" aria-label="Filter workspaces"></div>
 
             <div id="repo-tabs-desk" class="desk-only" role="tabpanel" aria-label="Tags">
-              <table class="table" data-stack aria-label="Tags">
+              <div class="table-scroll"><table class="table" data-stack aria-label="Tags">
                 <thead><tr><th>Tag</th><th>Last commit</th><th>Updated</th><th>Workspaces</th></tr></thead>
                 <tbody>
                   <tr>
@@ -307,7 +307,7 @@
                     <td data-label="Workspaces"><span class="row-gap"><button type="button" class="chip">wiki-scopes</button><button type="button" class="btn btn--neutral" aria-label="New agent here on v1.3.2">New agent here</button><button type="button" class="btn btn--neutral" aria-label="New shell here on v1.3.2">New shell here</button></span></td>
                   </tr>
                 </tbody>
-              </table>
+              </table></div>
             </div>
 
             <div id="repo-tabs-phone" class="phone-only" role="tabpanel" aria-label="Workspaces">

@@ -716,7 +716,7 @@ Clone the repo, then run the setup target and open the app.</textarea></label>
           </div>
         </main>
         <div class="popover desk-only" role="dialog" aria-label="Search syntax" style="top: 110px; right: 170px; width: 460px; max-height: 420px; overflow: auto">
-          <table class="table table--keys wiki-syntax">
+          <div class="table-scroll"><table class="table table--keys wiki-syntax">
             <tbody>
               <tr><th scope="row"><code>word, word*</code></th><td>pages containing the word; * matches a prefix</td></tr>
               <tr><th scope="row"><code>"two words"</code></th><td>the words in that order</td></tr>
@@ -733,12 +733,12 @@ Clone the repo, then run the setup target and open the app.</textarea></label>
               <tr><th scope="row"><code>is:orphan, is:broken, is:provisional, is:stale</code></th><td>pages with that state</td></tr>
               <tr><th scope="row"><code>fm.owner:ops</code></th><td>front matter key owner equals or contains ops</td></tr>
             </tbody>
-          </table>
+          </table></div>
         </div>
         <div class="sheet phone-only" role="dialog" aria-label="Search syntax" style="max-height: 70%; overflow: auto">
           <span class="sheet__grip" aria-hidden="true"></span>
           <h2 class="sheet__title">Search syntax</h2>
-          <table class="table table--keys wiki-syntax">
+          <div class="table-scroll"><table class="table table--keys wiki-syntax">
             <tbody>
               <tr><th scope="row"><code>word, word*</code></th><td>pages containing the word; * matches a prefix</td></tr>
               <tr><th scope="row"><code>"two words"</code></th><td>the words in that order</td></tr>
@@ -755,7 +755,7 @@ Clone the repo, then run the setup target and open the app.</textarea></label>
               <tr><th scope="row"><code>is:orphan, is:broken, is:provisional, is:stale</code></th><td>pages with that state</td></tr>
               <tr><th scope="row"><code>fm.owner:ops</code></th><td>front matter key owner equals or contains ops</td></tr>
             </tbody>
-          </table>
+          </table></div>
         </div>
         <footer class="statusbar" data-kit="statusbar"></footer>
         <nav class="bottom-nav" data-kit="bottom-nav" data-current="wiki"></nav>

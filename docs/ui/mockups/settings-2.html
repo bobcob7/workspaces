@@ -103,7 +103,7 @@
 
               <section class="stack" aria-label="Endpoints">
                 <div class="row-gap"><h2>Endpoints</h2><span class="grow"></span><button type="button" class="btn btn--outlined">Add endpoint…</button></div>
-                <table class="table" data-stack aria-label="Endpoints table">
+                <div class="table-scroll"><table class="table" data-stack aria-label="Endpoints table">
                   <thead><tr><th>Name</th><th>URL</th><th>API</th><th>Probe</th><th>Timeouts</th><th>Token</th><th>Actions</th></tr></thead>
                   <tbody>
                     <tr>
@@ -147,12 +147,12 @@
                       </td>
                     </tr>
                   </tbody>
-                </table>
+                </table></div>
               </section>
 
               <section class="stack" aria-label="Models">
                 <div class="row-gap"><h2>Models</h2><span class="grow"></span><button type="button" class="btn btn--outlined">Add model…</button></div>
-                <table class="table" data-stack aria-label="Models table">
+                <div class="table-scroll"><table class="table" data-stack aria-label="Models table">
                   <thead><tr><th>Alias</th><th>Endpoint</th><th>ID</th><th>Context</th><th>Max output</th><th>Temperature</th><th>Reasoning</th><th>Actions</th></tr></thead>
                   <tbody>
                     <tr>
@@ -176,14 +176,14 @@
                       <td data-label="Actions" class="actions"><button type="button" class="btn btn--danger-text" aria-label="Remove llama-8b">Remove…</button></td>
                     </tr>
                   </tbody>
-                </table>
+                </table></div>
                 <div class="row-gap"><span class="muted">Default model</span><select class="select" aria-label="Default model"><option>None</option><option selected>qwen-27b</option><option>llama-8b</option></select></div>
               </section>
 
               <section class="stack" aria-label="Model roles">
                 <h2>Model roles</h2>
                 <p class="muted">Which runner and model each agent role uses. Roles themselves are on Agent roles.</p>
-                <table class="table" data-stack aria-label="Model roles table">
+                <div class="table-scroll"><table class="table" data-stack aria-label="Model roles table">
                   <thead><tr><th>Role</th><th>Runner</th><th>Model</th><th>MCP servers</th><th>Budget (steps)</th></tr></thead>
                   <tbody>
                     <tr>
@@ -208,7 +208,7 @@
                       <td data-label="Budget (steps)"><input class="input" type="number" aria-label="Budget for verifier" value="40"></td>
                     </tr>
                   </tbody>
-                </table>
+                </table></div>
               </section>
 
             </div>
@@ -391,7 +391,7 @@
           <div class="pane-body">
             <div class="readable stack stack--loose">
               <p class="muted">What a child agent starts as when it is spawned with a role. Stored under the ws config folder in machine/roles/.</p>
-              <table class="table" data-stack aria-label="Roles">
+              <div class="table-scroll"><table class="table" data-stack aria-label="Roles">
                 <thead><tr><th>Role</th><th>Description</th><th>Model</th><th>Verdicts</th><th>Actions</th></tr></thead>
                 <tbody>
                   <tr>
@@ -429,7 +429,7 @@
                     </td>
                   </tr>
                 </tbody>
-              </table>
+              </table></div>
             </div>
           </div>
         </main>
@@ -682,7 +682,7 @@ Report PASS or FAIL on the last line.</textarea>
               <p class="muted">Other machines whose workspaces and agents show up here. Each one runs the ws environment agent (its enrolment steps show the commands).</p>
               <div class="alert alert--warning"><span class="icon" data-icon="warning"></span><div>Environment status as of 14:05</div></div>
 
-              <table class="table" data-stack aria-label="Environments list">
+              <div class="table-scroll"><table class="table" data-stack aria-label="Environments list">
                 <thead><tr><th>Name</th><th>Status</th><th>Details</th><th>Actions</th></tr></thead>
                 <tbody>
                   <tr>
@@ -729,7 +729,7 @@ Report PASS or FAIL on the last line.</textarea>
                     </td>
                   </tr>
                 </tbody>
-              </table>
+              </table></div>
               <div class="row-gap"><button type="button" class="btn btn--outlined">Add environment…</button></div>
 
               <section class="card stack" aria-label="Certificate authority">
