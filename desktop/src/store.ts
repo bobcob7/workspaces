@@ -12,6 +12,7 @@ import { reposReducer } from "./features/repos/reposSlice";
 import { reportsReducer } from "./features/reviews/reportsSlice";
 import { reviewsListener } from "./features/reviews/reviewsListener";
 import { reviewsReducer } from "./features/reviews/reviewsSlice";
+import { selectionReducer } from "./features/agents/selectionSlice";
 import { settingsReducer } from "./features/settings/settingsSlice";
 import { statsReducer } from "./features/stats/statsSlice";
 import type { TerminalHost } from "./features/terminals/host";
@@ -37,6 +38,7 @@ export const rootReducer = combineReducers({
   repos: reposReducer,
   reports: reportsReducer,
   reviews: reviewsReducer,
+  selection: selectionReducer,
   settings: settingsReducer,
   stats: statsReducer,
   terminals: terminalsReducer,
