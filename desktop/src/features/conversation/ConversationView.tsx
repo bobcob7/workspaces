@@ -202,6 +202,7 @@ export const ConversationView = ({
   const rows = useMemo(() => toRows(conversation?.items ?? []), [conversation?.items]);
   const scroller = useRef<HTMLDivElement>(null);
   const following = useRef(true);
+  const height = useRef(0);
   const [behind, setBehind] = useState(false);
   const source = useMemo(() => ({ sessionId, workspaceId }), [sessionId, workspaceId]);
   useEffect(() => {
@@ -223,11 +224,42 @@ export const ConversationView = ({
     }
     setBehind(true);
   }, [rows.length, status]);
+  // The pane around the conversation settles after the first render (the details block above it, the split, a window
+  // resize), so the bottom moves without a new row. While following, stay on the bottom through that too.
+  const loaded = conversation?.loaded === true;
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (element === null || typeof ResizeObserver === "undefined") {
+      return;
+    }
+    height.current = element.clientHeight;
+    const observer = new ResizeObserver(() => {
+      height.current = element.clientHeight;
+      if (following.current) {
+        element.scrollTop = element.scrollHeight;
+      }
+    });
+    observer.observe(element);
+    if (element.firstElementChild !== null) {
+      observer.observe(element.firstElementChild);
+    }
+    return () => observer.disconnect();
+  }, [loaded]);
   const onScroll = (): void => {
     const element = scroller.current;
     if (element === null) {
       return;
     }
+    // A pane that changes height makes the browser move scrollTop and fire a scroll event the reader did not cause:
+    // keep following (and the bottom) through it, so a resize is never read as scrolling up.
+    if (height.current !== 0 && element.clientHeight !== height.current) {
+      height.current = element.clientHeight;
+      if (following.current) {
+        element.scrollTop = element.scrollHeight;
+      }
+      return;
+    }
+    height.current = element.clientHeight;
     following.current = element.scrollHeight - element.scrollTop - element.clientHeight < stickDistance;
     if (following.current) {
       setBehind(false);

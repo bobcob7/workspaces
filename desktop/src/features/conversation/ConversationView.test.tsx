@@ -210,3 +210,29 @@ describe("ConversationView jump to latest", () => {
     expect(scrollTo).toHaveBeenCalledWith({ top: 1000, behavior: "smooth" });
   });
 });
+
+describe("ConversationView stays on the latest message", () => {
+  it("keeps following when its pane shrinks, instead of reading the browser's scroll event as scrolling up", async () => {
+    const readTranscript = vi.fn().mockResolvedValue({ items, next: 100, reset: false, dropped: 0, found: true });
+    renderWithStore(
+      <ConversationView sessionId="s1" workspaceId={null} status="idle" detail={null} onShowTerminal={vi.fn()} />,
+      testStore({ api: fakeApi({ readTranscript }) }),
+    );
+    const log = await screen.findByRole("log", { name: "Conversation" });
+    let top = 0;
+    let client = 200;
+    Object.defineProperties(log, {
+      scrollHeight: { value: 1000, configurable: true },
+      clientHeight: { get: () => client, configurable: true },
+      scrollTop: { get: () => top, set: (value: number) => void (top = value), configurable: true },
+    });
+    top = 800;
+    fireEvent.scroll(log);
+    // The pane gets shorter: the browser nudges scrollTop and fires a scroll event nobody caused.
+    client = 112;
+    top = 800;
+    fireEvent.scroll(log);
+    expect(top).toBe(1000);
+    expect(screen.queryByRole("button", { name: "Jump to latest" })).not.toBeInTheDocument();
+  });
+});

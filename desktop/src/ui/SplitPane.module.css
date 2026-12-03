@@ -4,7 +4,9 @@
   display: flex;
   /* Fill the parent along both axes: as a flex item with no grow it would shrink to its content, so a short pane
      left blank space and the size limits were measured against that narrow box, not the real container. */
-  flex: 1 1 auto;
+  /* Basis 0, not auto: along a column parent the pane must take the space left, not its content's height, or the
+     content never overflows its own scroller and the whole page scrolls instead. */
+  flex: 1 1 0;
   align-self: stretch;
   width: 100%;
   min-width: 0;
@@ -19,14 +21,20 @@
   flex-direction: column;
 }
 
+/* The panes are flex columns so a child with `flex: 1` (a scroller, a conversation) takes the space the pane leaves
+   instead of its content's height; a block pane would let it grow and the page around it would scroll. */
 .primary {
+  display: flex;
   flex: 0 0 auto;
+  flex-direction: column;
   min-width: 0;
   min-height: 0;
 }
 
 .secondary {
+  display: flex;
   flex: 1 1 0;
+  flex-direction: column;
   min-width: 0;
   min-height: 0;
 }
