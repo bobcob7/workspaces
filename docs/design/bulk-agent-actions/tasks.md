@@ -520,7 +520,7 @@ Style new bits with existing kit classes (`.check`, `.check__box`,
 
 | id | h2 | Shows |
 |---|---|---|
-| `agents-select` | `Agents: selection mode` | Heading `3 selected` · `Select all` · `Clear` · `Done`; Needs input hidden; tree rows with check boxes, three checked (one parent with children); bar `Resume 1` and `Remove 5…`, closed disclosures `Can't be resumed (2)` and `Can't be removed (0)` omitted (only non-empty ones show). Phone: same, bar above the bottom nav |
+| `agents-select` | `Agents: selection mode` | Heading `3 selected` · `Select all` · `Clear` · `Done`; Needs input hidden; tree rows with check boxes, three checked (one parent with children); bar `Resume 1` and `Remove 5…`, and one closed disclosure `Can't be resumed (2)` (an empty `Can't be removed` is not shown). Phone: same, bar above the bottom nav |
 | `agents-select-reasons` | `Agents: selection with disabled reasons` | All checked rows running or on offline `win-rig`; `Resume` disabled with the DisabledReason `None of the selected agents can be resumed.`; disclosure `Can't be resumed (3)` open listing `fix-login — Already running`, `ip-win — Resuming several agents on win-rig isn't supported yet; open it and use Resume`, `scratch — A shell can't be resumed` |
 | `agents-bulk-remove` | `Agents: remove the selection` | ConfirmDialog `Remove 2 agents and 3 they started?`; the `Removed` tree; the warning sentence and bold `This can't be undone.`; the `Workspaces deleted (5)` disclosure **open** with five mono paths; `1 selected agent won't be removed:` `ip-win — win-rig is offline`; buttons `Cancel` / `Remove 5 agents` |
 | `agents-bulk-progress` | `Agents: removing, with progress` | Bar `Removing… 2 of 5` with a determinate progress bar at 40 % and `Stop`; rows: two gone, one with a 16px spinner, two queued |
@@ -643,7 +643,17 @@ export const bulkReducer: Reducer<BulkState>;
 export const { stopRequested, removeConfirmOpened, removeConfirmClosed } = slice.actions;
 // internal actions (exported for tests): runStarted, itemStarted, itemSettled, runFinished
 
-/** The eligibility context for an entry from the store: its environment, Date.now(), busy = agents.busy or an unfinished run's queued/running item. */
+/** The pieces eligibility needs, selected separately so components can memoise them. */
+export interface EligibilityInputs {
+  readonly busy: readonly string[];                       // state.agents.busy
+  readonly environments: readonly RemoteEnvironment[];   // state.environments.items
+  readonly run: BulkRun | null;                          // state.bulk.run
+  readonly now: number;                                  // Date.now()
+}
+/** environment = environments.find((e) => e.name === entry.environment) for a remote entry, undefined for local;
+ *  busy = key in inputs.busy, or a queued/running item of an unfinished run. */
+export const eligibilityContext: (inputs: EligibilityInputs) => (entry: Entry) => EligibilityContext;
+/** eligibilityContext over the store's state; for thunks only (components use eligibilityContext + useMemo). */
 export const eligibilityContextFor: (state: RootState) => (entry: Entry) => EligibilityContext;
 
 /** Runs a plan: refuses (condition) while a run is unfinished or the plan has no items. */
@@ -702,7 +712,7 @@ remove → `dispatch(sectionChosen("agents"))`, `dispatch(selectionStarted(keys)
 | `Retry of a resume re-runs only the failed ones` | retries all |
 | `Retry of a remove reopens the confirmation for the failed ones instead of removing` | remove retried without confirmation |
 | `Retry of an old run says Nothing to retry` | stale run retried |
-| `eligibilityContextFor marks keys of a running item busy` | busy ignores the bulk run |
+| `eligibilityContext marks keys of a running item busy and finds a remote entry's environment` | busy ignores the bulk run, or the environment lookup is missing |
 
 `undoHandlers.test.ts` passes with `retryBulk`.
 
@@ -917,8 +927,8 @@ bottom of the list column (`position: sticky; bottom: 0`, background
   `` `Resuming… ${settled} of ${n}` `` / `` `Removing… ${settled} of ${n}` ``
   (settled = done+failed+cancelled), MUI `LinearProgress variant="determinate"`
   `value={settled / n * 100}` `aria-label="Bulk progress"`, and `Button` `Stop`
-  (`loading` with `Stopping…`-less label: use `loading={run.stopping}` and
-  `disabled={run.stopping}`). No action buttons.
+  with `loading={run.stopping}` and `disabled={run.stopping}` (the label stays
+  `Stop`). No action buttons.
 - Otherwise: `Button` text `Resume ${r}` (r = `resumePlan.items.length`;
   label `Resume` when r is 0) and `Button variant="outlined" color="error"`
   `Remove ${t}…` (t = `removePlan.total`; `Remove…` when 0).
@@ -944,15 +954,18 @@ unchanged.
 ### Sidebar wiring
 
 - Read `s.bulk`. `orderedSelected` = `visibleRowKeys` filtered to selected
-  keys (screen order). `ctxFor = eligibilityContextFor(state)` via
-  `useAppSelector` + `useMemo` (select the pieces, not a new function per
-  render: `agents.busy`, `environments.items`, `bulk.run`).
-- `resumePlan` / `removePlan` = `planBulk(…, entries, orderedSelected, ctxFor)` (memoised).
+  keys (screen order). Select `s.agents.busy`, `s.environments.items` and
+  `s.bulk.run` separately and build `ctxFor = useMemo(() => eligibilityContext({ busy, environments, run, now: Date.now() }), [busy, environments, run])`.
+  Never pass `eligibilityContextFor` to `useAppSelector` (it returns a new
+  function every call).
+- `resumePlan` / `removePlan` = `planBulk(…, allEntries, orderedSelected, ctxFor)`
+  (memoised; `allEntries`, not the environment-filtered list, so children on
+  other environments are included).
 - Render `BulkBar` after the All agents section when `selection.active || (bulk.run !== null && !bulk.run.finished)`.
   `onResume` → `dispatch(runBulk({ plan: resumePlan }))`; `onRemove` →
   `dispatch(removeConfirmOpened(orderedSelected))`; `onStop` → `dispatch(stopRequested())`.
 - Render `BulkRemoveDialog` with `open={bulk.confirmKeys !== null}` and
-  `plan = planBulk("remove", allEntries, bulk.confirmKeys ?? [], ctxFor)`;
+  `plan = planBulk("remove", allEntries, bulk.confirmKeys ?? [], ctxFor)` (memoised);
   `onClose` → `removeConfirmClosed()`; `onConfirm` →
   `dispatch(removeConfirmClosed()); void dispatch(runBulk({ plan }))`.
 - `renderItem` passes `bulkStatus` / `bulkAction` from `bulk.run` items by key.

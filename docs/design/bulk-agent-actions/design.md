@@ -273,7 +273,7 @@ Shown while the mode is on or a run is unfinished.
 |---|---|
 | Nothing selected | `Resume` and `Remove…` disabled, `aria-describedby` → DisabledReason `Select agents to resume or remove them.` |
 | Selected | `Resume {r}` (text button) and `Remove {t}…` (outlined, danger), where r = resume items, t = remove total. A count of 0 disables the button with the DisabledReason `None of the selected agents can be resumed.` / `None of the selected agents can be removed.` Under them, when non-empty, two Disclosures (level `row`, closed): `Can't be resumed` (count) and `Can't be removed` (count), each a list `{name} — {reason}` |
-| Running | `Resuming… {settled} of {n}` / `Removing… {settled} of {n}` with a determinate `LinearProgress` (`aria-label` `Bulk progress`), and `Stop` (becomes busy `Stopping…` once pressed). The action buttons are hidden |
+| Running | `Resuming… {settled} of {n}` / `Removing… {settled} of {n}` with a determinate `LinearProgress` (`aria-label` `Bulk progress`), and `Stop` (shows its spinner and is disabled once pressed; queued items then settle `not started`). The action buttons are hidden |
 
 Rows (T8, `EntryRow` prop `bulkStatus`): `running` → 16px `Spinner`
 labelled `Resuming {name}` / `Removing {name}`; `failed` → `Tag` tone
