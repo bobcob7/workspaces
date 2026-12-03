@@ -978,9 +978,9 @@
       <h2>Agents: selection mode</h2>
       <p class="screen__audit">Audit: ADR 0090</p>
       <ul class="screen__notes">
-        <li>Selection mode is on (design.md §3). The All agents heading shows <code>3 selected</code>, <code>Select all</code>, <code>Clear</code> and <code>Done</code>; Needs input is hidden while selecting, so each agent is one row (design.md §8.5). Built by T7 (SelectionHeader) and T3 (Tree multi-select).</li>
+        <li>Selection mode is on (design.md §3). The All agents heading shows <code>3 selected</code>, <code>Select all</code>, <code>Clear</code> and <code>Done</code> as plain text buttons on their own line under the title (so they fit the 300px list); Done is not filled; Needs input is hidden while selecting, so each agent is one row (design.md §8.5). Built by T7 (SelectionHeader) and T3 (Tree multi-select).</li>
         <li>Each row has a decorative check box before the chevron (design.md §5); the row is the control. Three rows are checked: fix-login, its child fix-login-t1-review, and triage-notes. Checking a parent does not check its children.</li>
-        <li>The bulk bar (T8, design.md §5) reads <code>Resume 1</code> (triage-notes, stopped on this machine) and <code>Remove 5…</code>: fix-login with its three children, plus triage-notes. fix-login-t1-review is covered by fix-login, so it is counted once. Its closed disclosure <code>Can't be resumed (2)</code> lists fix-login and fix-login-t1-review, both already running. No "Can't be removed" disclosure appears, because every selected row can be removed.</li>
+        <li>The bulk bar (T8, design.md §5) reads <code>Resume 1</code> (triage-notes, stopped on this machine) and <code>Remove 5…</code>: fix-login with its three children, plus triage-notes. fix-login-t1-review is covered by fix-login, so it is counted once. Its closed disclosure <code>Can't be resumed</code> with the muted count 2 lists fix-login and fix-login-t1-review, both already running. No "Can't be removed" disclosure appears, because every selected row can be removed.</li>
         <li>Phone: the same controls; the whole row is the tap target (at least 44px), and the bar sits above the bottom navigation (design.md §3).</li>
       </ul>
     </header>
@@ -997,16 +997,15 @@
         </header>
         <nav class="rail" data-kit="rail" data-current="agents"></nav>
         <aside class="list" aria-label="Agents">
-          <div class="list__header">
-            <div class="row-gap" role="group" aria-label="Selection">
-              <span class="meta" role="status">3 selected</span>
-              <button type="button" class="btn btn--outlined">Select all</button>
-              <button type="button" class="btn">Clear</button>
-              <button type="button" class="btn btn--primary">Done</button>
-            </div>
-          </div>
           <div class="list__body" role="tree" aria-label="Agents" aria-multiselectable="true">
-            <div class="list__group"><span class="group-label">All agents</span><span class="count count--neutral">12</span></div>
+            <div class="list__group" style="flex-wrap: wrap"><span class="group-label">All agents</span><span class="count count--neutral">12</span>
+              <div class="row-gap" role="group" aria-label="Selection" style="flex: 1 0 100%; justify-content: space-between">
+                <span class="meta" role="status">3 selected</span>
+                <button type="button" class="btn">Select all</button>
+                <button type="button" class="btn">Clear</button>
+                <button type="button" class="btn">Done</button>
+              </div>
+            </div>
             <div class="row" role="treeitem" aria-selected="true" aria-expanded="true">
               <span class="row__toggle" aria-expanded="true" aria-label="Collapse fix-login"><span class="icon" data-icon="chevron-down"></span></span>
               <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
@@ -1055,7 +1054,7 @@
               <button type="button" class="btn btn--outlined btn--danger-text">Remove 5…</button>
             </div>
             <div class="disclosure disclosure--row">
-              <button type="button" class="disclosure__header" aria-expanded="false"><span class="icon" data-icon="chevron-right"></span>Can't be resumed (2)</button>
+              <button type="button" class="disclosure__header" aria-expanded="false"><span class="icon" data-icon="chevron-right"></span>Can't be resumed<span class="meta">2</span></button>
               <div class="disclosure__body">
                 <ul class="stack" aria-label="Can't be resumed">
                   <li>fix-login — Already running</li>
@@ -1085,9 +1084,9 @@
       <h2>Agents: selection with disabled reasons</h2>
       <p class="screen__audit">Audit: ADR 0090</p>
       <ul class="screen__notes">
-        <li>Nothing in the selection can be resumed, so <code>Resume 0</code> is disabled with the DisabledReason <code>None of the selected agents can be resumed.</code> (design.md §5).</li>
-        <li>The open disclosure <code>Can't be resumed (3)</code> gives each reason in the first matching row of design.md §2: fix-login has status working, which counts as running (Already running); ip-win is on a remote environment, and resuming several agents there isn't supported yet; scratch is a shell.</li>
-        <li>The remove side stays usable: fix-login is removable, so <code>Remove 1…</code> is enabled. ip-win is skipped because win-rig is offline, and scratch is skipped because a shell is closed from its pane. Both are listed in the closed <code>Can't be removed (2)</code> disclosure.</li>
+        <li>Nothing in the selection can be resumed, so <code>Resume</code> is disabled with the DisabledReason <code>None of the selected agents can be resumed.</code> (design.md §5).</li>
+        <li>The open disclosure <code>Can't be resumed</code> with the muted count 3 gives each reason in the first matching row of design.md §2: fix-login has status working, which counts as running (Already running); ip-win is on a remote environment, and resuming several agents there isn't supported yet; scratch is a shell.</li>
+        <li>The remove side stays usable: fix-login is removable, so <code>Remove 1…</code> is enabled. ip-win is skipped because win-rig is offline, and scratch is skipped because a shell is closed from its pane. Both are listed in the closed <code>Can't be removed</code> with the muted count 2 disclosure.</li>
         <li>Strings from design.md §2 (eligibility) and §5 (bar). Built by T1 (selection.ts) and T8 (BulkBar).</li>
       </ul>
     </header>
@@ -1104,15 +1103,14 @@
         </header>
         <nav class="rail" data-kit="rail" data-current="agents"></nav>
         <aside class="list" aria-label="Agents">
-          <div class="list__header">
-            <div class="row-gap" role="group" aria-label="Selection">
-              <span class="meta" role="status">3 selected</span>
-              <button type="button" class="btn">Clear</button>
-              <button type="button" class="btn btn--primary">Done</button>
-            </div>
-          </div>
           <div class="list__body" role="tree" aria-label="Agents" aria-multiselectable="true">
-            <div class="list__group"><span class="group-label">All agents</span><span class="count count--neutral">12</span></div>
+            <div class="list__group" style="flex-wrap: wrap"><span class="group-label">All agents</span><span class="count count--neutral">12</span>
+              <div class="row-gap" role="group" aria-label="Selection" style="flex: 1 0 100%; justify-content: space-between">
+                <span class="meta" role="status">3 selected</span>
+                <button type="button" class="btn">Clear</button>
+                <button type="button" class="btn">Done</button>
+              </div>
+            </div>
             <div class="row" role="treeitem" aria-selected="true">
               <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
               <span class="dot" data-status="working"></span>
@@ -1134,12 +1132,12 @@
           </div>
           <div class="bulk-bar" role="region" aria-label="Bulk actions" style="display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border-top: 1px solid var(--color-border)">
             <div class="row-gap">
-              <button type="button" class="btn" disabled aria-describedby="resume-why">Resume 0</button>
+              <button type="button" class="btn" disabled aria-describedby="resume-why">Resume</button>
               <button type="button" class="btn btn--outlined btn--danger-text">Remove 1…</button>
             </div>
             <p class="disabled-reason" id="resume-why"><span class="icon" data-icon="info"></span>None of the selected agents can be resumed.</p>
             <div class="disclosure disclosure--row">
-              <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-down"></span>Can't be resumed (3)</button>
+              <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-down"></span>Can't be resumed<span class="meta">3</span></button>
               <div class="disclosure__body">
                 <ul class="stack" aria-label="Can't be resumed">
                   <li>fix-login — Already running</li>
@@ -1149,7 +1147,7 @@
               </div>
             </div>
             <div class="disclosure disclosure--row">
-              <button type="button" class="disclosure__header" aria-expanded="false"><span class="icon" data-icon="chevron-right"></span>Can't be removed (2)</button>
+              <button type="button" class="disclosure__header" aria-expanded="false"><span class="icon" data-icon="chevron-right"></span>Can't be removed<span class="meta">2</span></button>
               <div class="disclosure__body">
                 <ul class="stack" aria-label="Can't be removed">
                   <li>ip-win — win-rig is offline</li>
@@ -1210,7 +1208,7 @@
             </ul>
             <p>Their agents are stopped and deleted, and their workspaces removed with anything not pushed: uncommitted changes, unpushed commits and stashes. <strong>This can't be undone.</strong></p>
             <div class="disclosure disclosure--row" id="bulk-remove-paths">
-              <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-down"></span>Workspaces deleted (5)</button>
+              <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-down"></span>Workspaces deleted<span class="meta">5</span></button>
               <div class="disclosure__body">
                 <ul class="stack" aria-label="Workspaces deleted">
                   <li class="mono">~/ws/fix-login-4f2a</li>
@@ -1261,14 +1259,13 @@
         </header>
         <nav class="rail" data-kit="rail" data-current="agents"></nav>
         <aside class="list" aria-label="Agents">
-          <div class="list__header">
-            <div class="row-gap" role="group" aria-label="Selection">
-              <span class="meta" role="status">3 selected</span>
-              <button type="button" class="btn btn--primary">Done</button>
-            </div>
-          </div>
           <div class="list__body" role="tree" aria-label="Agents" aria-multiselectable="true">
-            <div class="list__group"><span class="group-label">All agents</span><span class="count count--neutral">10</span></div>
+            <div class="list__group" style="flex-wrap: wrap"><span class="group-label">All agents</span><span class="count count--neutral">10</span>
+              <div class="row-gap" role="group" aria-label="Selection" style="flex: 1 0 100%; justify-content: space-between">
+                <span class="meta" role="status">3 selected</span>
+                <button type="button" class="btn">Done</button>
+              </div>
+            </div>
             <div class="row" role="treeitem" aria-selected="true">
               <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
               <span class="spinner spinner--16" role="img" aria-label="Removing api-bump"></span>
@@ -1318,8 +1315,8 @@
       <ul class="screen__notes">
         <li>The run finished with two failures out of five (design.md §4). One error toast stays until dismissed: <code>Couldn't remove 2 of 5 agents: docs-sweep, api-bump</code>, with Retry and an open Details listing one line per failure.</li>
         <li>The two failed rows keep their selection and show the <code>failed</code> danger tag; the header reads <code>2 selected</code>. The reasons are in the toast, not repeated inline (feedback rule A38).</li>
-        <li>The bar is back in the selected state: <code>Resume 0</code> is disabled because nothing selected can be resumed, and <code>Remove 2…</code> retries removal of the two failed agents. A remove retry asks for confirmation again (design.md §8.7).</li>
-        <li>On a phone the error toast is raised above the bar (design.md §5), so <code>Resume 0</code> and <code>Remove 2…</code> stay visible. The toast covers the rows above the bar, as toasts do over the kit's list screens. Built by T5 (runner, toast) and T8 (BulkBar, row tag).</li>
+        <li>The bar is back in the selected state: <code>Resume</code> is disabled because nothing selected can be resumed, and <code>Remove 2…</code> retries removal of the two failed agents. A remove retry asks for confirmation again (design.md §8.7).</li>
+        <li>On a phone the error toast is raised above the bar (design.md §5), so <code>Resume</code> and <code>Remove 2…</code> stay visible. The toast covers the rows above the bar, as toasts do over the kit's list screens. Built by T5 (runner, toast) and T8 (BulkBar, row tag).</li>
       </ul>
     </header>
     <div class="frame">
@@ -1335,15 +1332,14 @@
         </header>
         <nav class="rail" data-kit="rail" data-current="agents"></nav>
         <aside class="list" aria-label="Agents">
-          <div class="list__header">
-            <div class="row-gap" role="group" aria-label="Selection">
-              <span class="meta" role="status">2 selected</span>
-              <button type="button" class="btn">Clear</button>
-              <button type="button" class="btn btn--primary">Done</button>
-            </div>
-          </div>
           <div class="list__body" role="tree" aria-label="Agents" aria-multiselectable="true">
-            <div class="list__group"><span class="group-label">All agents</span><span class="count count--neutral">10</span></div>
+            <div class="list__group" style="flex-wrap: wrap"><span class="group-label">All agents</span><span class="count count--neutral">10</span>
+              <div class="row-gap" role="group" aria-label="Selection" style="flex: 1 0 100%; justify-content: space-between">
+                <span class="meta" role="status">2 selected</span>
+                <button type="button" class="btn">Clear</button>
+                <button type="button" class="btn">Done</button>
+              </div>
+            </div>
             <div class="row" role="treeitem" aria-selected="true">
               <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
               <span class="dot" data-status="idle"></span>
@@ -1359,7 +1355,7 @@
           </div>
           <div class="bulk-bar" role="region" aria-label="Bulk actions" style="display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border-top: 1px solid var(--color-border)">
             <div class="row-gap">
-              <button type="button" class="btn" disabled aria-describedby="failed-resume-why">Resume 0</button>
+              <button type="button" class="btn" disabled aria-describedby="failed-resume-why">Resume</button>
               <button type="button" class="btn btn--outlined btn--danger-text">Remove 2…</button>
             </div>
             <p class="disabled-reason" id="failed-resume-why"><span class="icon" data-icon="info"></span>None of the selected agents can be resumed.</p>
@@ -1377,8 +1373,8 @@
               <div class="disclosure disclosure--row">
                 <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-down"></span>Details</button>
                 <div class="disclosure__body">
-                  <p class="mono">docs-sweep: session_mismatch: …</p>
-                  <p class="mono">api-bump: workspace_busy: …</p>
+                  <p>docs-sweep: The workspace is still in use.</p>
+                  <p>api-bump: The workspace is still in use.</p>
                 </div>
               </div>
               <div class="toast__actions"><button type="button" class="btn">Retry</button></div>
