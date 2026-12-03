@@ -1,0 +1,115 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { entry } from "../../test/fixtures";
+import type { BulkRun } from "./bulkSlice";
+import { BulkBar, type BulkBarProps } from "./BulkBar";
+import { eligibilityContext } from "./bulkSlice";
+import { planBulk, type BulkPlan } from "./selection";
+
+const contextFor = eligibilityContext({ busy: [], environments: [], run: null, now: 0 });
+
+const stopped = (key: string, name: string) => entry({ key, name, status: "stopped", workspaceId: key });
+const running = (key: string, name: string) => entry({ key, name, status: "working", workspaceId: key });
+const shell = (key: string, name: string) =>
+  entry({ key, name, kind: "shell", status: "stopped", workspaceId: null, sessionId: null });
+
+const entries = [stopped("a", "agent-a"), stopped("b", "agent-b"), running("c", "agent-c"), shell("s", "shell-s")];
+
+const plansFor = (keys: readonly string[]): { resumePlan: BulkPlan; removePlan: BulkPlan } => ({
+  resumePlan: planBulk("resume", entries, keys, contextFor),
+  removePlan: planBulk("remove", entries, keys, contextFor),
+});
+
+const renderBar = (overrides: Partial<BulkBarProps> & { readonly keys?: readonly string[] } = {}): BulkBarProps => {
+  const { keys = [], ...rest } = overrides;
+  const props: BulkBarProps = {
+    selectedCount: keys.length,
+    ...plansFor(keys),
+    run: null,
+    onResume: vi.fn(),
+    onRemove: vi.fn(),
+    onStop: vi.fn(),
+    ...rest,
+  };
+  render(<BulkBar {...props} />);
+  return props;
+};
+
+const runWith = (overrides: Partial<BulkRun>): BulkRun => ({
+  id: "bulk-1",
+  action: "resume",
+  items: [],
+  skipped: 0,
+  stopping: false,
+  finished: false,
+  ...overrides,
+});
+
+describe("BulkBar", () => {
+  it("counts eligible agents in the button labels", () => {
+    renderBar({ keys: ["a", "b", "c"] });
+    expect(screen.getByRole("button", { name: "Resume 2" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Remove 3…" })).toBeEnabled();
+  });
+
+  it("nothing selected: both disabled with a visible reason linked by aria-describedby", () => {
+    renderBar();
+    const resume = screen.getByRole("button", { name: "Resume" });
+    const remove = screen.getByRole("button", { name: "Remove…" });
+    expect(resume).toBeDisabled();
+    expect(remove).toBeDisabled();
+    expect(resume).toHaveAccessibleDescription("Select agents to resume or remove them.");
+    expect(remove).toHaveAccessibleDescription("Select agents to resume or remove them.");
+  });
+
+  it("none eligible: the action is disabled with its reason and the skipped list", async () => {
+    renderBar({ keys: ["s"] });
+    const resume = screen.getByRole("button", { name: "Resume" });
+    expect(resume).toBeDisabled();
+    expect(resume).toHaveAccessibleDescription("None of the selected agents can be resumed.");
+    expect(screen.getByText("None of the selected agents can be resumed.")).toBeVisible();
+    const remove = screen.getByRole("button", { name: "Remove…" });
+    expect(remove).toBeDisabled();
+    expect(remove).toHaveAccessibleDescription("None of the selected agents can be removed.");
+    expect(screen.getByText("None of the selected agents can be removed.")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: /Can't be resumed/ }));
+    expect(within(screen.getByRole("list")).getByText("shell-s — A shell can't be resumed")).toBeVisible();
+  });
+
+  it("lists skipped agents with reasons in a disclosure", async () => {
+    renderBar({ keys: ["a", "c"] });
+    expect(screen.getByRole("button", { name: "Resume 1" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: /Can't be resumed/ }));
+    expect(within(screen.getByRole("list")).getByText("agent-c — Already running")).toBeVisible();
+  });
+
+  it("running: progress, count and Stop; no action buttons", () => {
+    renderBar({
+      keys: ["a", "b"],
+      run: runWith({
+        items: [
+          { key: "a", name: "agent-a", status: "done", error: null, included: [] },
+          { key: "b", name: "agent-b", status: "running", error: null, included: [] },
+        ],
+      }),
+    });
+    expect(screen.getByText("Resuming… 1 of 2")).toBeVisible();
+    expect(screen.getByRole("progressbar", { name: "Bulk progress" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: /^Resume/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Remove/ })).not.toBeInTheDocument();
+  });
+
+  it("Stop calls onStop; stopping disables it", async () => {
+    const onStop = vi.fn();
+    renderBar({ onStop, run: runWith({ items: [{ key: "a", name: "agent-a", status: "running", error: null, included: [] }] }) });
+    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(onStop).toHaveBeenCalledTimes(1);
+  });
+
+  it("Stop is disabled once stopping", () => {
+    renderBar({ run: runWith({ stopping: true, items: [{ key: "a", name: "agent-a", status: "running", error: null, included: [] }] }) });
+    expect(screen.getByRole("button", { name: "Stop" })).toBeDisabled();
+  });
+});

@@ -156,3 +156,29 @@ describe("EntryRow started from another environment", () => {
     expect(screen.queryByText(/ on /)).not.toBeInTheDocument();
   });
 });
+
+describe("bulk status", () => {
+  it("shows a spinner while its bulk item runs, and failed / not started tags", async () => {
+    const { rerender } = render(<EntryRow entry={entry({ name: "fix-login" })} bulkStatus="running" bulkAction="resume" />);
+    expect(await screen.findByRole("progressbar", { name: "Resuming fix-login" })).toBeInTheDocument();
+    rerender(<EntryRow entry={entry({ name: "fix-login" })} bulkStatus="running" bulkAction="remove" />);
+    expect(await screen.findByRole("progressbar", { name: "Removing fix-login" })).toBeInTheDocument();
+    rerender(<EntryRow entry={entry({ name: "fix-login" })} bulkStatus="failed" bulkAction="remove" />);
+    expect(screen.getByText("failed")).toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    rerender(<EntryRow entry={entry({ name: "fix-login" })} bulkStatus="cancelled" bulkAction="resume" />);
+    expect(screen.getByText("not started")).toBeInTheDocument();
+    expect(screen.queryByText("failed")).not.toBeInTheDocument();
+  });
+
+  it("without bulkStatus nothing changes", () => {
+    const plain = render(<EntryRow entry={entry({ name: "fix-login" })} />);
+    const before = shape(plain.container);
+    plain.unmount();
+    const { container } = render(<EntryRow entry={entry({ name: "fix-login" })} bulkStatus={undefined} bulkAction={undefined} />);
+    expect(shape(container)).toEqual(before);
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(screen.queryByText("failed")).not.toBeInTheDocument();
+    expect(screen.queryByText("not started")).not.toBeInTheDocument();
+  });
+});

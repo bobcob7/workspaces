@@ -1,0 +1,100 @@
+import { Button, LinearProgress } from "@mui/material";
+import type { JSX } from "react";
+import { DisabledReason } from "../../ui/DisabledReason";
+import { Disclosure } from "../../ui/Disclosure";
+import type { BulkItemStatus, BulkRun } from "./bulkSlice";
+import type { BulkPlan, SkippedItem } from "./selection";
+import styles from "./BulkBar.module.css";
+
+const SELECT_FIRST = "Select agents to resume or remove them.";
+const NONE_RESUMABLE = "None of the selected agents can be resumed.";
+const NONE_REMOVABLE = "None of the selected agents can be removed.";
+
+const settledStatuses: ReadonlySet<BulkItemStatus> = new Set<BulkItemStatus>(["done", "failed", "cancelled"]);
+
+const SkippedList = ({ id, title, skipped }: { readonly id: string; readonly title: string; readonly skipped: readonly SkippedItem[] }): JSX.Element | null =>
+  skipped.length === 0 ? null : (
+    <Disclosure id={id} level="row" title={title} count={skipped.length}>
+      <ul className={styles.list}>
+        {skipped.map(({ entry, reason }) => (
+          <li key={entry.key}>{`${entry.name} — ${reason}`}</li>
+        ))}
+      </ul>
+    </Disclosure>
+  );
+
+export interface BulkBarProps {
+  readonly selectedCount: number;
+  readonly resumePlan: BulkPlan;
+  readonly removePlan: BulkPlan;
+  /** Shows progress while !run.finished. */
+  readonly run: BulkRun | null;
+  readonly onResume: () => void;
+  /** Opens the confirmation. */
+  readonly onRemove: () => void;
+  readonly onStop: () => void;
+}
+
+/** The bulk actions for the selected agents, or the progress of a run; sticky at the bottom of the list column. */
+export const BulkBar = ({ selectedCount, resumePlan, removePlan, run, onResume, onRemove, onStop }: BulkBarProps): JSX.Element => {
+  if (run !== null && !run.finished) {
+    const n = run.items.length;
+    const settled = run.items.filter((item) => settledStatuses.has(item.status)).length;
+    const verb = run.action === "remove" ? "Removing" : "Resuming";
+    return (
+      <section aria-label="Bulk actions" className={styles.bar}>
+        <div className={styles.progress}>
+          <p className={styles.status}>{`${verb}… ${settled} of ${n}`}</p>
+          <LinearProgress
+            variant="determinate"
+            value={n === 0 ? 0 : (settled / n) * 100}
+            aria-label="Bulk progress"
+          />
+        </div>
+        <div className={styles.actions}>
+          <Button className={styles.action} loading={run.stopping} disabled={run.stopping} onClick={onStop}>
+            Stop
+          </Button>
+        </div>
+      </section>
+    );
+  }
+
+  const r = resumePlan.items.length;
+  const t = removePlan.total;
+  const nothingSelected = selectedCount === 0;
+  const resumeDisabled = nothingSelected || r === 0;
+  const removeDisabled = nothingSelected || t === 0;
+  // With nothing selected, one reason covers both buttons; otherwise each disabled button has its own.
+  const reasonFor = (none: boolean, id: string): string | undefined => (nothingSelected ? "bulk-reason-select" : none ? id : undefined);
+
+  return (
+    <section aria-label="Bulk actions" className={styles.bar}>
+      <div className={styles.actions}>
+        <Button
+          className={styles.action}
+          disabled={resumeDisabled}
+          aria-describedby={reasonFor(r === 0, "bulk-reason-resume")}
+          onClick={onResume}
+        >
+          {r === 0 ? "Resume" : `Resume ${r}`}
+        </Button>
+        <Button
+          className={styles.action}
+          variant="outlined"
+          color="error"
+          disabled={removeDisabled}
+          aria-describedby={reasonFor(t === 0, "bulk-reason-remove")}
+          onClick={onRemove}
+        >
+          {t === 0 ? "Remove…" : `Remove ${t}…`}
+        </Button>
+      </div>
+      {nothingSelected ? <DisabledReason id="bulk-reason-select">{SELECT_FIRST}</DisabledReason> : null}
+      {nothingSelected || r !== 0 ? null : <DisabledReason id="bulk-reason-resume">{NONE_RESUMABLE}</DisabledReason>}
+      {nothingSelected || t !== 0 ? null : <DisabledReason id="bulk-reason-remove">{NONE_REMOVABLE}</DisabledReason>}
+      <SkippedList id="bulk-skipped-resume" title="Can't be resumed" skipped={resumePlan.skipped} />
+      <SkippedList id="bulk-skipped-remove" title="Can't be removed" skipped={removePlan.skipped} />
+    </section>
+  );
+};
