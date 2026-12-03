@@ -60,6 +60,30 @@ const AttachmentChips = ({ text, onTextChange }: AttachmentChipsProps): JSX.Elem
   );
 };
 
+export interface AttachmentTrayProps {
+  readonly text: string;
+  readonly onTextChange: (text: string) => void;
+  readonly attachments: Attachments;
+}
+
+/** The upload state and the chips of the references in `text`; nothing at all when there is neither. */
+export const AttachmentTray = ({ text, onTextChange, attachments }: AttachmentTrayProps): JSX.Element | null => {
+  const hasChips = findRefs(text).length > 0;
+  if (!attachments.busy && !hasChips) {
+    return null;
+  }
+  return (
+    <div className={styles.bar}>
+      {attachments.busy && (
+        <div className={styles.row}>
+          <span role="status">Uploading…</span>
+        </div>
+      )}
+      <AttachmentChips text={text} onTextChange={onTextChange} />
+    </div>
+  );
+};
+
 export interface AttachmentBarProps {
   readonly text: string;
   readonly onTextChange: (text: string) => void;

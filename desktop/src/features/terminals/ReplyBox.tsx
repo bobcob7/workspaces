@@ -1,6 +1,6 @@
 import { Alert, Button, TextField, useMediaQuery } from "@mui/material";
 import { useId, useLayoutEffect, useRef, useState, type FormEvent, type JSX } from "react";
-import { AttachmentBar } from "../artifacts/AttachButton";
+import { AttachButton, AttachmentTray } from "../artifacts/AttachButton";
 import { appendHint, citationsIn } from "../artifacts/references";
 import { citeArtifacts } from "../conversation/conversationSlice";
 import { insertAtSelection, useAttachments } from "../artifacts/useAttachments";
@@ -92,6 +92,7 @@ export const ReplyBox = ({ terminalKey, disabled, citeWorkspaceId = null }: Repl
   return (
     <div ref={composerRef}>
       <form className={styles.root} onSubmit={submit}>
+        {!disabled && <AttachButton onFiles={(files) => void attachments.attach(files)} />}
         <TextField
           size="small"
           fullWidth
@@ -135,7 +136,7 @@ export const ReplyBox = ({ terminalKey, disabled, citeWorkspaceId = null }: Repl
           Couldn't send the message: {error}
         </Alert>
       )}
-      {!disabled && <AttachmentBar text={message} onTextChange={setMessage} attachments={attachments} />}
+      {!disabled && <AttachmentTray text={message} onTextChange={setMessage} attachments={attachments} />}
     </div>
   );
 };

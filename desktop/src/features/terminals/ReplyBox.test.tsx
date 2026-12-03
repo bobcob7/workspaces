@@ -155,7 +155,7 @@ describe("ReplyBox", () => {
     );
   });
 
-  it("offers Attach under the box", () => {
+  it("offers Attach beside the box, in the same row as Send", () => {
     renderWithStore(<ReplyBox terminalKey="attach:a" disabled={false} />, testStore());
 
     expect(screen.getByRole("button", { name: "Attach a file" })).toBeInTheDocument();
