@@ -30,6 +30,29 @@ describe("selection slice", () => {
     expect(removed).toEqual({ active: true, keys: ["b"], anchor: "a" });
   });
 
+  it("toggling an unselected parent adds it and its subtree once, in order, after the existing keys", () => {
+    const state = reduce(
+      { active: true, keys: ["x", "c1"], anchor: "x" },
+      keyToggled({ key: "p", subtree: ["c1", "c2", "g"] }),
+    );
+    expect(state).toEqual({ active: true, keys: ["x", "c1", "p", "c2", "g"], anchor: "p" });
+  });
+
+  it("toggling a selected parent removes it and its subtree, and leaves the rest", () => {
+    const state = reduce(
+      { active: true, keys: ["x", "p", "c1", "g"], anchor: "g" },
+      keyToggled({ key: "p", subtree: ["c1", "c2", "g"] }),
+    );
+    expect(state).toEqual({ active: true, keys: ["x"], anchor: "p" });
+  });
+
+  it("toggling a child leaves its parent selected, whether it adds or removes the child", () => {
+    const removed = reduce({ active: true, keys: ["p", "c"], anchor: "p" }, keyToggled({ key: "c", subtree: [] }));
+    expect(removed.keys).toEqual(["p"]);
+    const added = reduce(removed, keyToggled({ key: "c", subtree: [] }));
+    expect(added.keys).toEqual(["p", "c"]);
+  });
+
   it("a range adds keys without dropping the existing ones", () => {
     const state = reduce({ active: true, keys: ["a", "b"], anchor: "a" }, rangeSelected(["c", "b", "d"]));
     expect(state).toEqual({ active: true, keys: ["a", "b", "c", "d"], anchor: "a" });

@@ -6,6 +6,9 @@ import {
   eligibility,
   planBulk,
   plural,
+  retainedKeys,
+  subtreeKeys,
+  treeOrder,
   withDescendants,
   removeEligibility,
   resumeEligibility,
@@ -160,5 +163,171 @@ describe("plural", () => {
     expect(plural(1, "agent")).toBe("1 agent");
     expect(plural(2, "agent")).toBe("2 agents");
     expect(plural(0, "agent")).toBe("0 agents");
+  });
+});
+
+/** A stopped local agent; sibling order follows updatedAt (most recent first). */
+const agent = (key: string, parent: string | null = null, updatedAt = "2026-11-11T00:00:00Z"): Entry =>
+  entry({ key, workspaceId: key, name: key, parentId: parent, status: "stopped", updatedAt });
+
+describe("tree helpers", () => {
+  const entries = treeEntries();
+
+  it("treeOrder: parents before children, siblings most recent first, hidden ones included", () => {
+    expect(treeOrder(entries)).toEqual(["orch", "rev", "t1", "t1r", "solo", "hid", "hidkid", "shell"]);
+  });
+
+  it("subtreeKeys: every descendant at every level, in tree order, hidden included; a leaf or unknown key has none", () => {
+    expect(subtreeKeys(entries, "orch")).toEqual(["rev", "t1", "t1r"]);
+    expect(subtreeKeys(entries, "t1")).toEqual(["t1r"]);
+    expect(subtreeKeys(entries, "t1r")).toEqual([]);
+    expect(subtreeKeys(entries, "ghost")).toEqual([]);
+  });
+
+  it("withDescendants: adds the subtrees once, in tree order, and keeps keys no entry has at the end", () => {
+    expect(withDescendants(entries, ["solo", "t1", "t1r"])).toEqual(["t1", "t1r", "solo"]);
+    expect(withDescendants(entries, ["hid", "orch"])).toEqual(["orch", "rev", "t1", "t1r", "hid", "hidkid"]);
+    expect(withDescendants(entries, ["ghost", "solo"])).toEqual(["solo", "ghost"]);
+  });
+});
+
+describe("retainedKeys", () => {
+  const entries = treeEntries();
+
+  it("a hidden child selected through its visible parent stays", () => {
+    expect(retainedKeys(entries, ["orch", "rev"], ["orch"])).toEqual(["orch", "rev"]);
+  });
+
+  it("an agent selected on its own and filtered out is dropped", () => {
+    expect(retainedKeys(entries, ["solo", "orch"], ["orch"])).toEqual(["orch"]);
+  });
+
+  it("a hidden child whose selected parent is dropped is dropped with it", () => {
+    expect(retainedKeys(entries, ["orch", "rev"], [])).toEqual([]);
+    expect(retainedKeys(entries, ["hid", "hidkid"], [])).toEqual([]);
+  });
+
+  it("a child stays only when its parent is selected: an unselected parent does not keep it", () => {
+    expect(retainedKeys(entries, ["rev"], ["orch"])).toEqual([]);
+  });
+
+  it("a grandchild stays through a chain of selected, kept ancestors, in the order given", () => {
+    expect(retainedKeys(entries, ["t1r", "t1", "orch"], ["orch"])).toEqual(["t1r", "t1", "orch"]);
+    expect(retainedKeys(entries, ["orch", "t1r"], ["orch"])).toEqual(["orch", "t1r"]);
+  });
+});
+
+describe("planBulk with children in the selection", () => {
+  const keysIn = (items: readonly { readonly entry: Entry }[]): string[] => items.map((i) => i.entry.key);
+
+  it("resume: a deep chain goes deepest first", () => {
+    const entries = [agent("a"), agent("b", "a"), agent("c", "b"), agent("d", "c")];
+    expect(keysIn(planBulk("resume", entries, ["a", "b", "c", "d"], contextOf).items)).toEqual(["d", "c", "b", "a"]);
+  });
+
+  it("resume: siblings keep tree order and each parent follows its children; the caller's order does not matter", () => {
+    const entries = [
+      agent("p"),
+      agent("old", "p", "2026-11-11T01:00:00Z"),
+      agent("new", "p", "2026-11-11T02:00:00Z"),
+      agent("kid", "new", "2026-11-11T03:00:00Z"),
+    ];
+    const plan = planBulk("resume", entries, ["kid", "p", "old", "new"], contextOf);
+    expect(keysIn(plan.items)).toEqual(["kid", "new", "old", "p"]);
+    expect(plan.items.every((i) => i.dependsOn.length === 0 && !i.keepChildren && i.kept.length === 0)).toBe(true);
+  });
+
+  it("resume: two roots keep tree order, each subtree children first", () => {
+    const entries = [
+      agent("r1", null, "2026-11-11T05:00:00Z"),
+      agent("r1k", "r1"),
+      agent("r2", null, "2026-11-11T04:00:00Z"),
+      agent("r2k", "r2"),
+    ];
+    expect(keysIn(planBulk("resume", entries, ["r2", "r2k", "r1", "r1k"], contextOf).items)).toEqual(["r1k", "r1", "r2k", "r2"]);
+  });
+
+  it("resume: a skipped middle node keeps its reason and does not block the others", () => {
+    const entries = [agent("a"), agent("busy", "a"), agent("c", "busy")];
+    const plan = planBulk("resume", entries, ["a", "busy", "c"], contextOf);
+    expect(keysIn(plan.items)).toEqual(["c", "a"]);
+    expect(plan.skipped.map((s) => [s.entry.key, s.reason])).toEqual([["busy", "Working…"]]);
+  });
+
+  it("remove: a fully selected subtree is one item with keepChildren false; every selected child is covered once, never also an item", () => {
+    const entries = [agent("p"), agent("c", "p"), agent("g", "c")];
+    const plan = planBulk("remove", entries, ["g", "c", "p"], contextOf);
+    expect(keysIn(plan.items)).toEqual(["p"]);
+    expect(plan.items[0]).toMatchObject({ keepChildren: false, kept: [], dependsOn: [] });
+    expect(plan.items[0]?.included.map((e) => e.key)).toEqual(["c", "g"]);
+    expect(plan.covered.map((c) => [c.entry.key, c.by.key])).toEqual([
+      ["c", "p"],
+      ["g", "p"],
+    ]);
+    expect(plan.total).toBe(3);
+  });
+
+  it("remove: a partly selected subtree removes the children first and the parent keeps its unselected child", () => {
+    const entries = [agent("p"), agent("c", "p", "2026-11-11T02:00:00Z"), agent("u", "p", "2026-11-11T01:00:00Z"), agent("g", "c")];
+    const plan = planBulk("remove", entries, ["p", "c"], contextOf);
+    expect(keysIn(plan.items)).toEqual(["c", "p"]);
+    const [child, parent] = plan.items;
+    expect(child).toMatchObject({ keepChildren: true, dependsOn: [] });
+    expect(child?.kept.map((e) => e.key)).toEqual(["g"]);
+    expect(parent).toMatchObject({ keepChildren: true, dependsOn: ["c"] });
+    expect(parent?.kept.map((e) => e.key)).toEqual(["u"]);
+    expect(parent?.included).toEqual([]);
+    expect(plan.covered).toEqual([]);
+    expect(plan.total).toBe(2);
+  });
+
+  it("remove: a grandchild under an unselected child is removed on its own, before the parent", () => {
+    const entries = [agent("p"), agent("u", "p"), agent("w", "u")];
+    const plan = planBulk("remove", entries, ["p", "w"], contextOf);
+    expect(keysIn(plan.items)).toEqual(["w", "p"]);
+    expect(plan.items[0]).toMatchObject({ keepChildren: false, dependsOn: [] });
+    expect(plan.items[1]).toMatchObject({ keepChildren: true, dependsOn: ["w"] });
+    expect(plan.items[1]?.kept.map((e) => e.key)).toEqual(["u"]);
+    expect(plan.covered).toEqual([]);
+  });
+
+  it("remove: an unselected cross-environment child is swept, so it is included and not kept", () => {
+    const remote = entry({
+      key: "win-rig:x",
+      workspaceId: "x",
+      name: "x",
+      environment: "win-rig",
+      status: "stopped",
+      scopeParent: { environment: "local", workspaceId: "p" },
+    });
+    const entries = [agent("p"), agent("c", "p"), agent("u", "p"), remote];
+    const plan = planBulk("remove", entries, ["p", "c"], contextOf);
+    const parent = plan.items.find((i) => i.entry.key === "p");
+    expect(parent?.keepChildren).toBe(true);
+    expect(parent?.included.map((e) => e.key)).toEqual(["win-rig:x"]);
+    expect(parent?.kept.map((e) => e.key)).toEqual(["u"]);
+    expect(plan.total).toBe(3);
+  });
+
+  it("remove: an ineligible selected descendant is covered when the whole subtree goes, and skipped when its parent keeps children", () => {
+    const entries = [agent("p"), agent("busy", "p")];
+    const all = planBulk("remove", entries, ["p", "busy"], contextOf);
+    expect(all.items[0]).toMatchObject({ keepChildren: false });
+    expect(all.items[0]?.included.map((e) => e.key)).toEqual(["busy"]);
+    expect(all.skipped).toEqual([]);
+    expect(all.covered).toEqual([]);
+
+    const more = [...entries, agent("u", "p")];
+    const some = planBulk("remove", more, ["p", "busy"], contextOf);
+    expect(some.items[0]).toMatchObject({ keepChildren: true });
+    expect(some.skipped.map((s) => [s.entry.key, s.reason])).toEqual([["busy", "Working…"]]);
+    expect(some.items[0]?.kept.map((e) => e.key).sort()).toEqual(["busy", "u"]);
+  });
+
+  it("remove: orders by the tree whatever order the keys come in", () => {
+    const entries = [agent("p"), agent("c", "p"), agent("u", "p")];
+    expect(keysIn(planBulk("remove", entries, ["p", "c"], contextOf).items)).toEqual(
+      keysIn(planBulk("remove", entries, ["c", "p"], contextOf).items),
+    );
   });
 });
