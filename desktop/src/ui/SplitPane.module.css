@@ -2,6 +2,11 @@
 
 .split {
   display: flex;
+  /* Fill the parent along both axes: as a flex item with no grow it would shrink to its content, so a short pane
+     left blank space and the size limits were measured against that narrow box, not the real container. */
+  flex: 1 1 auto;
+  align-self: stretch;
+  width: 100%;
   min-width: 0;
   min-height: 0;
 }

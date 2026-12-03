@@ -125,3 +125,7 @@
     font-weight: var(--font-weight-semibold);
   }
 }
+
+.tableScroll {
+  overflow-x: auto;
+}

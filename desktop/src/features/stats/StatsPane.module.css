@@ -1,9 +1,16 @@
 .root {
+  --stats-pad: var(--space-6);
   height: 100%;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: var(--space-5) var(--space-6) var(--space-8);
+  padding: 0 var(--stats-pad) var(--space-8);
   box-sizing: border-box;
+}
+
+/* The header runs edge to edge like every other pane's, not as a bordered box inside the padding. */
+.root > header {
+  margin-inline: calc(var(--stats-pad) * -1);
+  margin-bottom: var(--space-4);
 }
 
 .cards {
