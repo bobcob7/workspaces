@@ -259,6 +259,7 @@
       <p class="screen__audit">Audit: A1, A6, A16; layout.md › Resizable panels</p>
       <ul class="screen__notes">
         <li>List ↔ detail splitter has keyboard focus: 2 px accent line, focus ring, and its value (Arrow keys 16 px, Shift 64 px, Home/End, Enter collapses, double-click resets).</li>
+        <li>The list column keeps one width for every section (<code>ws.layout.listWidth</code>): switching sections swaps its contents and never resets the width.</li>
         <li>Details ↔ conversation splitter (horizontal) is hovered: replaces the 40vh details cap (A6).</li>
         <li>Phone: no splitters; Details expanded shows every fact in one column.</li>
       </ul>
@@ -735,7 +736,7 @@
         </header>
         <div class="drawer__body stack stack--loose">
           <p class="alert alert--info"><span class="icon" data-icon="info"></span><span>In a browser tab, the browser may keep <span class="kbd">Ctrl</span> <span class="kbd">1</span>–<span class="kbd">8</span> for its own tabs. The desktop app and the installed web app get them.</span></p>
-          <table class="table table--keys">
+          <div class="table-scroll"><table class="table table--keys">
             <thead><tr><th colspan="2">Anywhere</th></tr></thead>
             <tbody>
               <tr><td><span class="kbd">Ctrl</span> <span class="kbd">1</span> … <span class="kbd">8</span></td><td>Go to Agents, Repos, Reviews, Loops, Artifacts, Wiki, Stats, Settings</td></tr>
@@ -744,8 +745,8 @@
               <tr><td><span class="kbd">?</span></td><td>Show this panel</td></tr>
               <tr><td><span class="kbd">Esc</span></td><td>Close a menu, popover, drawer or dialog; clear the search</td></tr>
             </tbody>
-          </table>
-          <table class="table table--keys">
+          </table></div>
+          <div class="table-scroll"><table class="table table--keys">
             <thead><tr><th colspan="2">Lists and trees</th></tr></thead>
             <tbody>
               <tr><td><span class="kbd">↑</span> <span class="kbd">↓</span></td><td>Previous or next item</td></tr>
@@ -753,23 +754,23 @@
               <tr><td><span class="kbd">←</span> <span class="kbd">→</span></td><td>Collapse or expand (Agents, Wiki)</td></tr>
               <tr><td><span class="kbd">Enter</span> <span class="kbd">Space</span></td><td>Open or toggle</td></tr>
             </tbody>
-          </table>
-          <table class="table table--keys">
+          </table></div>
+          <div class="table-scroll"><table class="table table--keys">
             <thead><tr><th colspan="2">Findings</th></tr></thead>
             <tbody>
               <tr><td><span class="kbd">C</span> <span class="kbd">F</span> <span class="kbd">S</span></td><td>Decide Comment, Fix or Skip</td></tr>
               <tr><td><span class="kbd">1</span> … <span class="kbd">9</span></td><td>Choose a suggestion</td></tr>
               <tr><td><span class="kbd">Backspace</span></td><td>Clear the decision</td></tr>
             </tbody>
-          </table>
-          <table class="table table--keys">
+          </table></div>
+          <div class="table-scroll"><table class="table table--keys">
             <thead><tr><th colspan="2">Forms and panels</th></tr></thead>
             <tbody>
               <tr><td><span class="kbd">Enter</span> / <span class="kbd">Shift</span> <span class="kbd">Enter</span></td><td>Send / new line in the reply box</td></tr>
               <tr><td><span class="kbd">Ctrl</span> <span class="kbd">Enter</span></td><td>Submit a form with a multi-line field</td></tr>
               <tr><td><span class="kbd">←</span> <span class="kbd">→</span> <span class="kbd">Shift</span> <span class="kbd">Enter</span></td><td>Resize (16 px, 64 px with Shift) or collapse a focused splitter</td></tr>
             </tbody>
-          </table>
+          </table></div>
         </div>
       </aside>
     </div>

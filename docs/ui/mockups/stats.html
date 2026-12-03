@@ -58,7 +58,7 @@
             <div class="row"><span class="row__main"><span class="row__title">All</span></span></div>
           </div>
         </aside>
-        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="220" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="300" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
         <main class="main">
           <header class="pane-header">
             <button type="button" class="btn back" aria-label="Back"><span class="icon" data-icon="arrow-left"></span>Back</button>
@@ -106,7 +106,7 @@
               <section class="card" aria-labelledby="so-models" style="grid-column: 1 / -1">
                 <header class="card__header"><h2 id="so-models">Usage by model</h2></header>
                 <div class="card__body">
-                  <table class="table" data-stack>
+                  <div class="table-scroll"><table class="table" data-stack>
                     <thead>
                       <tr><th scope="col">Model</th><th scope="col">Requests</th><th scope="col">Sessions</th><th scope="col">Agent time</th><th scope="col">Tokens</th><th scope="col">Cache hit</th><th scope="col">Est. cost</th></tr>
                     </thead>
@@ -115,7 +115,7 @@
                       <tr><th scope="row">Sonnet 5.5</th><td data-label="Requests">116</td><td data-label="Sessions">3</td><td data-label="Agent time">22 min</td><td data-label="Tokens">360k</td><td data-label="Cache hit">91%</td><td data-label="Est. cost">$0.49</td></tr>
                       <tr><th scope="row">Llama 3.3 (local)</th><td data-label="Requests">12</td><td data-label="Sessions">1</td><td data-label="Agent time">3 min</td><td data-label="Tokens">40k</td><td data-label="Cache hit">70%</td><td data-label="Est. cost">$0.00*</td></tr>
                     </tbody>
-                  </table>
+                  </table></div>
                   <p class="muted">* No price known for this model; its cost is not counted.</p>
                 </div>
               </section>
@@ -142,7 +142,7 @@
               <section class="card" aria-labelledby="so-languages" style="grid-column: 1 / -1">
                 <header class="card__header"><h2 id="so-languages">Lines by language</h2></header>
                 <div class="card__body">
-                  <table class="table" data-stack>
+                  <div class="table-scroll"><table class="table" data-stack>
                     <thead>
                       <tr><th scope="col">Language</th><th scope="col">Lines added</th><th scope="col">Lines removed</th><th scope="col">Edits</th><th scope="col">Share of added</th></tr>
                     </thead>
@@ -151,7 +151,7 @@
                       <tr><th scope="row">Go</th><td data-label="Lines added">610</td><td data-label="Lines removed">188</td><td data-label="Edits">17</td><td data-label="Share of added"><span class="muted">24%</span><div class="progress"><span class="progress__bar" style="--kit-progress: 24%"></span></div></td></tr>
                       <tr><th scope="row">Markdown</th><td data-label="Lines added">95</td><td data-label="Lines removed">21</td><td data-label="Edits">6</td><td data-label="Share of added"><span class="muted">4%</span><div class="progress"><span class="progress__bar" style="--kit-progress: 4%"></span></div></td></tr>
                     </tbody>
-                  </table>
+                  </table></div>
                 </div>
               </section>
 
@@ -162,7 +162,7 @@
                     <li>TypeScript: Opus 5.5 wrote 78% of lines at 19.9 lines/min ($0.0013/line); Sonnet 5.5 takes 6 min per 100 lines.</li>
                     <li>Go: Sonnet 5.5 wrote 100% of lines at 21.8 lines/min ($0.0010/line).</li>
                   </ul>
-                  <table class="table" data-stack>
+                  <div class="table-scroll"><table class="table" data-stack>
                     <thead>
                       <tr><th scope="col">Model</th><th scope="col">Share</th><th scope="col">Lines</th><th scope="col">Agent time</th><th scope="col">Lines/min</th><th scope="col">Min/100 lines</th><th scope="col">Tokens/line</th><th scope="col">Cost/line</th></tr>
                     </thead>
@@ -175,7 +175,7 @@
                       <tr><th scope="rowgroup" colspan="8">Markdown</th></tr>
                       <tr><th scope="row">Opus 5.5</th><td data-label="Share">100%</td><td data-label="Lines">95</td><td data-label="Agent time">3 min</td><td data-label="Lines/min">31.7</td><td data-label="Min/100 lines">3</td><td data-label="Tokens/line">210</td><td data-label="Cost/line">$0.0009</td></tr>
                     </tbody>
-                  </table>
+                  </table></div>
                   <p class="muted">Lines are lines added by agents' edits; agent time is active session time split by lines changed. Costs are estimates at API rates.</p>
                 </div>
               </section>
@@ -217,7 +217,7 @@
             <div class="row"><span class="row__main"><span class="row__title">All</span></span></div>
           </div>
         </aside>
-        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="220" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="300" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
         <main class="main">
           <header class="pane-header">
             <button type="button" class="btn back" aria-label="Back"><span class="icon" data-icon="arrow-left"></span>Back</button>
@@ -263,7 +263,7 @@
               <section class="card" aria-labelledby="sw-models" style="grid-column: 1 / -1">
                 <header class="card__header"><h2 id="sw-models">Usage by model</h2></header>
                 <div class="card__body">
-                  <table class="table" data-stack>
+                  <div class="table-scroll"><table class="table" data-stack>
                     <thead>
                       <tr><th scope="col">Model</th><th scope="col">Requests</th><th scope="col">Sessions</th><th scope="col">Agent time</th><th scope="col">Tokens</th><th scope="col">Cache hit</th><th scope="col">Est. cost</th></tr>
                     </thead>
@@ -272,7 +272,7 @@
                       <tr><th scope="row">Sonnet 5.5</th><td data-label="Requests">3.5k</td><td data-label="Sessions">70</td><td data-label="Agent time">25 h 40 min</td><td data-label="Tokens">11M</td><td data-label="Cache hit">88%</td><td data-label="Est. cost">$17.12</td></tr>
                       <tr><th scope="row">Llama 3.3 (local)</th><td data-label="Requests">212</td><td data-label="Sessions">11</td><td data-label="Agent time">2 h 30 min</td><td data-label="Tokens">1M</td><td data-label="Cache hit">71%</td><td data-label="Est. cost">$0.00*</td></tr>
                     </tbody>
-                  </table>
+                  </table></div>
                   <p class="muted">* No price known for this model; its cost is not counted.</p>
                 </div>
               </section>
@@ -299,7 +299,7 @@
               <section class="card" aria-labelledby="sw-languages" style="grid-column: 1 / -1">
                 <header class="card__header"><h2 id="sw-languages">Lines by language</h2></header>
                 <div class="card__body">
-                  <table class="table" data-stack>
+                  <div class="table-scroll"><table class="table" data-stack>
                     <thead>
                       <tr><th scope="col">Language</th><th scope="col">Lines added</th><th scope="col">Lines removed</th><th scope="col">Edits</th><th scope="col">Share of added</th></tr>
                     </thead>
@@ -308,7 +308,7 @@
                       <tr><th scope="row">Go</th><td data-label="Lines added">19k</td><td data-label="Lines removed">6.2k</td><td data-label="Edits">540</td><td data-label="Share of added"><span class="muted">29%</span><div class="progress"><span class="progress__bar" style="--kit-progress: 29%"></span></div></td></tr>
                       <tr><th scope="row">Markdown</th><td data-label="Lines added">4.6k</td><td data-label="Lines removed">1.1k</td><td data-label="Edits">190</td><td data-label="Share of added"><span class="muted">7%</span><div class="progress"><span class="progress__bar" style="--kit-progress: 7%"></span></div></td></tr>
                     </tbody>
-                  </table>
+                  </table></div>
                 </div>
               </section>
 
@@ -319,7 +319,7 @@
                     <li>TypeScript: Opus 5.5 wrote 71% of lines at 20.4 lines/min ($0.0012/line); Sonnet 5.5 takes 6 min per 100 lines.</li>
                     <li>Go: Sonnet 5.5 wrote 84% of lines at 22.0 lines/min ($0.0010/line); Opus 5.5 takes 5 min per 100 lines.</li>
                   </ul>
-                  <table class="table" data-stack>
+                  <div class="table-scroll"><table class="table" data-stack>
                     <thead>
                       <tr><th scope="col">Model</th><th scope="col">Share</th><th scope="col">Lines</th><th scope="col">Agent time</th><th scope="col">Lines/min</th><th scope="col">Min/100 lines</th><th scope="col">Tokens/line</th><th scope="col">Cost/line</th></tr>
                     </thead>
@@ -331,7 +331,7 @@
                       <tr><th scope="row">Sonnet 5.5</th><td data-label="Share">84%</td><td data-label="Lines">16k</td><td data-label="Agent time">12 h 5 min</td><td data-label="Lines/min">22.0</td><td data-label="Min/100 lines">5</td><td data-label="Tokens/line">530</td><td data-label="Cost/line">$0.0010</td></tr>
                       <tr><th scope="row">Opus 5.5</th><td data-label="Share">16%</td><td data-label="Lines">3k</td><td data-label="Agent time">2 h 40 min</td><td data-label="Lines/min">18.8</td><td data-label="Min/100 lines">5</td><td data-label="Tokens/line">470</td><td data-label="Cost/line">$0.0013</td></tr>
                     </tbody>
-                  </table>
+                  </table></div>
                   <p class="muted">Lines are lines added by agents' edits; agent time is active session time split by lines changed. Costs are estimates at API rates.</p>
                 </div>
               </section>
@@ -373,7 +373,7 @@
             <div class="row"><span class="row__main"><span class="row__title">All</span></span></div>
           </div>
         </aside>
-        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="220" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="300" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
         <main class="main">
           <header class="pane-header">
             <button type="button" class="btn back" aria-label="Back"><span class="icon" data-icon="arrow-left"></span>Back</button>
@@ -457,7 +457,7 @@
             <div class="row"><span class="row__main"><span class="row__title">All</span></span></div>
           </div>
         </aside>
-        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="220" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="300" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
         <main class="main">
           <header class="pane-header">
             <button type="button" class="btn back" aria-label="Back"><span class="icon" data-icon="arrow-left"></span>Back</button>
@@ -542,7 +542,7 @@
             <div class="row"><span class="row__main"><span class="row__title">All</span></span></div>
           </div>
         </aside>
-        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="220" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="300" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
         <main class="main">
           <header class="pane-header">
             <button type="button" class="btn back" aria-label="Back"><span class="icon" data-icon="arrow-left"></span>Back</button>

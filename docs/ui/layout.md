@@ -70,7 +70,8 @@ Every split that today has a fixed size becomes a `SplitPane` (PR 3,
 | Artifact content ↔ comment margin | vertical | 300px margin | 240px | 50% | `ws.layout.artifactMarginWidth` | margin hidden; a "Comments (n)" button shows it |
 | Wiki editor ↔ preview | vertical | 50% | 30% | 70% | `ws.layout.wikiEditorSplit` | preview hidden |
 
-`<section>` is the `Section` id from `uiSlice.ts` (`agents`, `repos`, …).
+The list column keeps **one width for every section**. Switching sections swaps the list and the detail inside the same
+split; the split is not rebuilt, so the width never resets.
 
 ### Behaviour
 
@@ -87,6 +88,7 @@ Follows the WAI-ARIA window splitter pattern[^apg].
 | Keys | Left/Right (vertical) or Up/Down (horizontal) arrow: 16px. With Shift: 64px. Home: min. End: max. Enter: collapse if open, else restore the previous size. Double-click: reset to default |
 | Clamp | Always within min/max; on window resize, clamp again; the detail pane never goes under 360px (the list shrinks first, then collapses) |
 | Persist | Write `localStorage` on pointer up and 300ms after the last key press, inside `try/catch`. Read once at start; invalid or missing values give the default |
+| Fill | The split fills its parent in both directions. It never shrinks to its content: a short pane keeps the full width, and the limits above are measured against the real container |
 | Phone | No splitters. Panes stack or switch |
 
 ## Phone (720px and below)
@@ -125,9 +127,9 @@ bottom elements inside scrolling content).
 
 Every detail pane, in every section, is built the same way:
 
-1. **Pane header** (`PaneHeader` primitive): title (Page title role), status dot and label, chips (max 3 visible, rest in details), actions. Sticky at `--z-sticky`.
+1. **Pane header** (`PaneHeader` primitive): title (Page title role), status dot and label, chips (max 3 visible, rest in details), actions. Sticky at `--z-sticky`. It runs edge to edge at the top of the pane: a pane that pads its content gives the header a negative inline margin, so it never shows as a bordered box inside the padding.
 2. **Details** (`Disclosure`): facts as a two-column `<dl>` (label in Meta muted, value in Body) on wide screens, one column on phone. Remembered per section.
-3. **Content**: conversation, report, editor, cards. Reading content has `max-width: var(--content-max-width)` and is centred; tables and graphs use the full width.
+3. **Content**: conversation, report, editor, cards. Reading content has `max-width: var(--content-max-width)` and is centred; tables and graphs use the full width. Content that depends on width (a setting's label and control, a card grid) adapts to the **pane's** width with a container query, not the window's, because the list column can take most of a narrow window. A table wider than its card scrolls sideways inside the card; nothing is clipped.
 4. **Sticky footer** (optional): action bars such as the findings tally. `--z-sticky`, `--color-surface` background, top border.
 
 ## References

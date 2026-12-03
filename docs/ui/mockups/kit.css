@@ -781,6 +781,8 @@ html[data-mode="shot"] body {
   min-width: 0;
   min-height: 0;
   background: var(--color-bg);
+  /* Content adapts to the pane's width, not the window's (layout.md › Pane anatomy). */
+  container-type: inline-size;
 }
 
 .pane-header {
@@ -1731,7 +1733,8 @@ html[data-mode="shot"] body {
   gap: var(--space-1);
 }
 
-@media (max-width: 720px) {
+/* 560px: below it a 260px label column leaves the control too little, so the control goes under its label. */
+@container (max-width: 560px) {
   .setting {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -2141,6 +2144,11 @@ html[data-mode="shot"] body {
   max-width: 360px;
   font-size: var(--font-size-lg);
   font-weight: var(--font-weight-semibold);
+}
+
+/* A table wider than its card scrolls sideways inside it; nothing is clipped. */
+.table-scroll {
+  overflow-x: auto;
 }
 
 /* DataTable; stacks on phone when it has data-stack */

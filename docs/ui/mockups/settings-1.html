@@ -226,7 +226,7 @@
                   <span class="field__help">Each runs as its own subagent on the model chosen here. <strong>Always</strong> runs on every review; <strong>When files match</strong> runs when the diff touches its files. From <span class="code">ws review profiles</span>.</span>
                   <div class="row-gap"><button type="button" class="btn btn--outlined">Add profile…</button></div>
                   <div class="table-wrap">
-                    <table class="table" data-stack aria-label="Profiles on this machine">
+                    <div class="table-scroll"><table class="table" data-stack aria-label="Profiles on this machine">
                       <thead><tr><th>Profile</th><th>Runs</th><th>Model</th><th>Files</th><th aria-label="Actions"></th></tr></thead>
                       <tbody>
                         <tr>
@@ -251,7 +251,7 @@
                           <td class="actions" data-label="Actions"><button type="button" class="btn btn--outlined" aria-label="Edit docs">Edit</button></td>
                         </tr>
                       </tbody>
-                    </table>
+                    </table></div>
                   </div>
                   <div class="row-gap">
                     <button type="button" class="btn" disabled aria-describedby="reset-why">Reset to defaults</button>
@@ -507,7 +507,7 @@
               <p class="alert alert--error" role="alert"><span class="icon" data-icon="error"></span><span>Couldn't save the hosts: saving the hosts failed</span></p>
 
               <div class="table-wrap">
-                <table class="table" data-stack aria-label="Hosts">
+                <div class="table-scroll"><table class="table" data-stack aria-label="Hosts">
                   <thead><tr><th>Host</th><th>Forge</th><th>Token</th><th>Account</th><th>Actions</th></tr></thead>
                   <tbody>
                     <tr>
@@ -539,7 +539,7 @@
                       <td class="actions" data-label="Actions"><button type="button" class="icon-btn kit-flip" aria-label="Move forge.example.org up"><span class="icon" data-icon="chevron-down"></span></button><button type="button" class="icon-btn" aria-label="Move forge.example.org down"><span class="icon" data-icon="chevron-down"></span></button><button type="button" class="icon-btn" aria-label="Remove forge.example.org"><span class="icon" data-icon="close"></span></button></td>
                     </tr>
                   </tbody>
-                </table>
+                </table></div>
               </div>
               <p id="set-note" class="field__help">Short specs such as owner/name are tried on these hosts in order; the first is the primary. Saved in config.toml as [[hosts]]. GitHub hosts use gh's login. Forgejo tokens come from WS_FORGEJO_TOKEN_&lt;HOST&gt; or from the token saved here, which stays on this machine and is never shown again.</p>
 
@@ -552,7 +552,7 @@
               </section>
 
               <div class="table-wrap">
-                <table class="table" data-stack aria-label="Other hosts">
+                <div class="table-scroll"><table class="table" data-stack aria-label="Other hosts">
                   <thead><tr><th>Host</th><th>Forge</th><th>Account</th><th>Add</th></tr></thead>
                   <tbody>
                     <tr>
@@ -562,7 +562,7 @@
                       <td class="actions" data-label="Add"><button type="button" class="btn btn--outlined" aria-label="Add codeberg.org">Add codeberg.org</button></td>
                     </tr>
                   </tbody>
-                </table>
+                </table></div>
               </div>
 
               <section class="inline-panel" aria-label="Add host">
