@@ -658,6 +658,19 @@ describe("bulk slice: internal errors, ids and plans built by hand", () => {
       expect(lastToast(store)?.detail).toBe("c: no respawn\nc failed before its parent p was resumed");
     });
 
+    it("no child line when the parent was not resumed either", async () => {
+      const entries = family();
+      const resumeAgent = vi.fn(async () => {
+        throw new Error("no respawn");
+      });
+      const api = fakeApi({ resumeAgent, listEntries: vi.fn(async () => listingOf(entries)) });
+      const store = testStore({ api, state: { agents: { ...testStore().getState().agents, entries } } });
+
+      await store.dispatch(runBulk({ plan: planResume(store, entries, ["p", "c"]) }));
+
+      expect(lastToast(store)?.detail).toBe("c: no respawn\np: no respawn");
+    });
+
     it("Retry of a resume plans the failed keys children first again", async () => {
       const entries = family();
       const resumeAgent = vi.fn(async () => {

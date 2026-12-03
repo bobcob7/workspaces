@@ -324,6 +324,22 @@ describe("planBulk with children in the selection", () => {
     expect(some.items[0]?.kept.map((e) => e.key).sort()).toEqual(["busy", "u"]);
   });
 
+  it("remove: a selected cross-environment child that can't be removed is kept, not swept with its parent", () => {
+    const remote = entry({
+      key: "win-rig:busy",
+      workspaceId: "busy",
+      name: "busy",
+      environment: "win-rig",
+      status: "stopped",
+      scopeParent: { environment: "local", workspaceId: "p" },
+    });
+    const entries = [agent("p"), agent("u", "p"), remote];
+    const plan = planBulk("remove", entries, ["p", "win-rig:busy"], (e) => (e.environment === "local" ? idle : busy));
+    expect(plan.items[0]?.included).toEqual([]);
+    expect(plan.items[0]?.kept.map((e) => e.key).sort()).toEqual(["u", "win-rig:busy"]);
+    expect(plan.skipped.map((s) => s.entry.key)).toEqual(["win-rig:busy"]);
+  });
+
   it("remove: orders by the tree whatever order the keys come in", () => {
     const entries = [agent("p"), agent("c", "p"), agent("u", "p")];
     expect(keysIn(planBulk("remove", entries, ["p", "c"], contextOf).items)).toEqual(
