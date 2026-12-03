@@ -97,5 +97,13 @@ describe("SelectionHeader", () => {
     const here = import.meta.url;
     const css = readFileSync(new URL("./Sidebar.module.css", here), "utf8");
     expect(rule(css, ".selectionBarOn")).toMatch(/flex-wrap:\s*wrap/);
+    expect(rule(css, ".selectionBarOn")).toMatch(/flex:\s*1\s+0\s+100%/);
+  });
+
+  it("the heading itself wraps, so the selection bar can take its own line", () => {
+    const rule = (css: string, selector: string): string => css.match(new RegExp(`${selector.replace(".", "\\.")}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
+    const here = import.meta.url;
+    const css = readFileSync(new URL("./Sidebar.module.css", here), "utf8");
+    expect(rule(css, ".heading")).toMatch(/flex-wrap:\s*wrap/);
   });
 });
