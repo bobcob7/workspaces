@@ -1030,7 +1030,7 @@ Create: `desktop/src/features/agents/openOverlay.ts`, `openOverlay.test.ts`.
 Modify: `Sidebar.tsx`, `Sidebar.test.tsx`, `SelectionHeader.tsx`,
 `SelectionHeader.test.tsx`, `Sidebar.module.css`, `BulkBar.tsx`,
 `BulkBar.module.css`, `BulkBar.test.tsx` (all in `desktop/src/features/agents/`),
-`desktop/src/ui/ToastHost.module.css` (phone offset only) and
+`desktop/src/ui/ToastHost.module.css` (phone offset only), `desktop/src/index.css` (the `:root` default) and
 `desktop/src/ui/ToastHost.test.tsx`; `BulkRemoveDialog` only if its initial
 focus is wrong and the fix is local.
 Docs: `docs/ui/mockups/agents.html`, the bulk PNGs from `shoot.mjs`,
@@ -1056,7 +1056,7 @@ Must not touch: `ConfirmDialog.tsx`, `kit.css`, `kit.js`, `tokens.css`, the
 3. **Toast above the bar on phone.** `BulkBar` publishes its height as the CSS
    variable `--bulk-bar-height` on `document.documentElement` (ResizeObserver
    when available) and removes it on unmount. `ToastHost.module.css` adds
-   `var(--bulk-bar-height, 0px)` to the phone `.stack` bottom only. Desktop
+   `var(--bulk-bar-height)` (default `0px` on `:root` in `index.css`; the guard bans var() fallbacks) to the phone `.stack` bottom only. Desktop
    rule unchanged.
 4. **Heading fits 300 px.** In the mode the heading wraps
    (`flex-wrap: wrap`) and the selection controls take their own full-width

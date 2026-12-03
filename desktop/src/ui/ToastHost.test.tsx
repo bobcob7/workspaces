@@ -92,7 +92,7 @@ describe("ToastHost on a phone", () => {
     const testFile = import.meta.url;
     const css = readFileSync(join(fileURLToPath(new URL("./", testFile)), "ToastHost.module.css"), "utf8");
     const phone = css.slice(css.indexOf("@media (max-width: 720px)"));
-    expect(phone).toMatch(/var\(--bulk-bar-height, 0px\)/);
+    expect(phone).toMatch(/var\(--bulk-bar-height\)/);
     expect(css.slice(0, css.indexOf("@media (max-width: 720px)"))).not.toMatch(/--bulk-bar-height/);
   });
 });

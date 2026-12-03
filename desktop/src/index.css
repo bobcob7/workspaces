@@ -1,4 +1,8 @@
-:root { color-scheme: dark; }
+:root {
+  color-scheme: dark;
+  /* Set by the bulk bar while it is shown; the phone toast stack sits above it. */
+  --bulk-bar-height: 0px;
+}
 html, body, #root { height: 100%; margin: 0; }
 body {
   background: var(--color-bg); color: var(--color-text);
