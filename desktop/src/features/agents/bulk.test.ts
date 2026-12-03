@@ -196,6 +196,45 @@ describe("summarize", () => {
     });
   });
 
+  it("a successful remove that started nothing has no started clause", () => {
+    expect(summarize("remove", [done("a"), done("b")], {}, { included: 0, skipped: 0 })).toEqual({
+      severity: "success",
+      message: "Removed 2 agents",
+      retry: false,
+    });
+    expect(summarize("remove", [done("a")], {}, { included: 0, skipped: 0 }).message).toBe("Removed 1 agent");
+  });
+
+  it("failed names that fit with the prefix in exactly 100 characters stay whole", () => {
+    // prefix "Couldn't remove 2 of 2 agents: " (31) + 30 + ", " (2) + 37 = 100: no "and k more".
+    const result = summarize(
+      "remove",
+      [
+        { key: "a", status: "failed", error: { code: "internal", message: "x" } },
+        { key: "b", status: "failed", error: { code: "internal", message: "y" } },
+      ],
+      { a: "a".repeat(30), b: "b".repeat(37) },
+      { included: 0, skipped: 0 },
+    );
+    expect(result.message).toBe(`Couldn't remove 2 of 2 agents: ${"a".repeat(30)}, ${"b".repeat(37)}`);
+    expect(result.message.length).toBe(100);
+  });
+
+  it("failed names that fit with the prefix in 101 characters are cut to at most 100", () => {
+    // Same prefix (31); the joined names are 70 characters, one over the 69 left, so the second name is cut.
+    const result = summarize(
+      "remove",
+      [
+        { key: "a", status: "failed", error: { code: "internal", message: "x" } },
+        { key: "b", status: "failed", error: { code: "internal", message: "y" } },
+      ],
+      { a: "a".repeat(30), b: "b".repeat(38) },
+      { included: 0, skipped: 0 },
+    );
+    expect(result.message).toBe(`Couldn't remove 2 of 2 agents: ${"a".repeat(30)} and 1 more`);
+    expect(result.message.length).toBeLessThanOrEqual(100);
+  });
+
   it("failures name the agents, cut to 100 characters, with detail lines", () => {
     const short = summarize(
       "resume",
