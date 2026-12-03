@@ -182,7 +182,39 @@ describe("BulkBar layout hooks", () => {
     }
   });
 
-  it("the skipped lists sit in one capped scroll area", () => {
+  it("re-publishes the height when the bar resizes and stops observing on unmount", () => {
+    const observers: { observe: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn>; callback: () => void }[] = [];
+    class FakeResizeObserver {
+      readonly observe = vi.fn();
+      readonly disconnect = vi.fn();
+      readonly callback: () => void;
+      constructor(callback: () => void) {
+        this.callback = callback;
+        observers.push(this);
+      }
+    }
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    const spy = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(100);
+    try {
+      renderBar();
+      const observer = observers[0];
+      if (observer === undefined) {
+        throw new Error("BulkBar did not create a ResizeObserver");
+      }
+      expect(observer.observe).toHaveBeenCalledWith(screen.getByRole("region", { name: "Bulk actions" }));
+      spy.mockReturnValue(140);
+      observer.callback();
+      expect(document.documentElement.style.getPropertyValue("--bulk-bar-height")).toBe("140px");
+      cleanup();
+      expect(observer.disconnect).toHaveBeenCalledOnce();
+      expect(document.documentElement.style.getPropertyValue("--bulk-bar-height")).toBe("");
+    } finally {
+      spy.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("the skipped lists sit in a capped scroll area", () => {
     renderBar({ keys: ["a", "b", "c", "s"] });
     const area = screen.getByRole("button", { name: /Can't be resumed/ }).closest('[class*="skipped"]');
     expect(area).not.toBeNull();

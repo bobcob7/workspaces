@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type JSX } from "react";
@@ -60,5 +61,41 @@ describe("SelectionHeader", () => {
     expect(screen.getByRole("button", { name: "Select all" })).toHaveFocus();
     await userEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.getByRole("button", { name: "Select agents" })).toHaveFocus();
+  });
+
+  it("leaving the mode keeps focus on a control outside the Agents nav", () => {
+    const view = (active: boolean): JSX.Element => (
+      <>
+        <SelectionHeader {...props({ active })} />
+        <button type="button">Elsewhere</button>
+      </>
+    );
+    const { rerender } = render(view(true));
+    screen.getByRole("button", { name: "Elsewhere" }).focus();
+    rerender(view(false));
+    expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Select agents" })).not.toHaveFocus();
+  });
+
+  it("leaving the mode moves focus back to Select agents when focus was inside the Agents nav", () => {
+    const view = (active: boolean): JSX.Element => (
+      <>
+        <nav>
+          <button type="button">Nav item</button>
+        </nav>
+        <SelectionHeader {...props({ active })} />
+      </>
+    );
+    const { rerender } = render(view(true));
+    screen.getByRole("button", { name: "Nav item" }).focus();
+    rerender(view(false));
+    expect(screen.getByRole("button", { name: "Select agents" })).toHaveFocus();
+  });
+
+  it("the selection bar wraps onto its own line in the heading", () => {
+    const rule = (css: string, selector: string): string => css.match(new RegExp(`${selector.replace(".", "\\.")}\\s*\\{([^}]*)\\}`))?.[1] ?? "";
+    const here = import.meta.url;
+    const css = readFileSync(new URL("./Sidebar.module.css", here), "utf8");
+    expect(rule(css, ".selectionBarOn")).toMatch(/flex-wrap:\s*wrap/);
   });
 });

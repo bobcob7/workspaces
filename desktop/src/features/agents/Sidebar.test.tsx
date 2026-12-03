@@ -482,6 +482,17 @@ describe("selection mode", () => {
     expect(store.getState().selection.active).toBe(true);
     expect(store.getState().selection.keys).toEqual(["solo"]);
   });
+
+  it("Ctrl-click entry does not move focus to the first mode-on control", async () => {
+    const store = loadedTree();
+    renderWithStore(<Sidebar />, store);
+    const user = userEvent.setup();
+    await user.keyboard("{Control>}");
+    await user.click(row("solo"));
+    await user.keyboard("{/Control}");
+    expect(store.getState().selection.active).toBe(true);
+    expect(screen.getByRole("button", { name: "Select all" })).not.toHaveFocus();
+  });
 });
 
 describe("bulk actions", () => {
