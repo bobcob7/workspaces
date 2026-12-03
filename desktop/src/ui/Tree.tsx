@@ -158,6 +158,14 @@ export const Tree = <T,>({
               }
             }}
           >
+            {multiSelect ? (
+              <span
+                aria-hidden="true"
+                className={checked ? `${styles.check} ${styles.checkOn}` : styles.check}
+              >
+                {checked ? <CheckIcon size={16} /> : null}
+              </span>
+            ) : null}
             <span
               aria-hidden="true"
               className={expanded ? `${styles.chevron} ${styles.chevronOpen}` : styles.chevron}
@@ -172,14 +180,6 @@ export const Tree = <T,>({
             >
               {hasChildren ? <ChevronRightIcon /> : null}
             </span>
-            {multiSelect ? (
-              <span
-                aria-hidden="true"
-                className={checked ? `${styles.check} ${styles.checkOn}` : styles.check}
-              >
-                {checked ? <CheckIcon size={16} /> : null}
-              </span>
-            ) : null}
             <div id={labelId} className={styles.rowMain}>
               {renderItem(node.item, { selected, level })}
             </div>

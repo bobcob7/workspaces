@@ -184,7 +184,7 @@ describe("Tree", () => {
       expect(onToggle).not.toHaveBeenCalled();
     });
 
-    it("Space and Enter toggle the focused row without selecting it", async () => {
+    it("Space and Enter toggle the focused row", async () => {
       const user = userEvent.setup();
       const onSelect = vi.fn();
       const checks = multi();
@@ -197,19 +197,34 @@ describe("Tree", () => {
       expect(onSelect).not.toHaveBeenCalled();
     });
 
-    it("arrows move focus without selecting or toggling", async () => {
+    it("arrows move focus without selecting", async () => {
       const user = userEvent.setup();
       const onSelect = vi.fn();
-      const checks = multi();
+      const checks = multi(["leaf"]);
       render(<Tree<string> {...treeProps({ expandedKeys: new Set(["parent"]), onSelect, multiSelect: checks })} />);
       screen.getByRole("treeitem", { name: "Parent" }).focus();
       await user.keyboard("{ArrowDown}");
       expect(screen.getByRole("treeitem", { name: "First child" })).toHaveFocus();
+      expect(screen.getByRole("treeitem", { name: "First child" })).toHaveAttribute("tabIndex", "0");
+      expect(screen.getByRole("treeitem", { name: "Leaf" })).toHaveAttribute("tabIndex", "-1");
       expect(onSelect).not.toHaveBeenCalled();
       expect(checks.onToggle).not.toHaveBeenCalled();
     });
 
-    it("Shift-click selects the visible range from the last toggled row, skipping collapsed children", async () => {
+    it("puts the check box before the chevron", () => {
+      render(<Tree<string> {...treeProps({ expandedKeys: new Set(["parent"]), multiSelect: multi(["leaf"]) })} />);
+      const leafRow = screen.getByRole("treeitem", { name: "Leaf" });
+      expect(leafRow.firstElementChild?.querySelector("svg")).not.toBeNull();
+    });
+
+    it("shows the check glyph only on checked rows", () => {
+      render(<Tree<string> {...treeProps({ expandedKeys: new Set(["parent"]), multiSelect: multi(["leaf"]) })} />);
+      const checkBoxOf = (name: string) => screen.getByRole("treeitem", { name }).firstElementChild;
+      expect(checkBoxOf("Leaf")?.querySelector("svg")).not.toBeNull();
+      expect(checkBoxOf("First child")?.querySelector("svg")).toBeNull();
+    });
+
+    it("Shift-click selects the visible range from the last toggled row", async () => {
       const user = userEvent.setup();
       const checks = multi();
       render(<Tree<string> {...treeProps({ multiSelect: checks })} />);
