@@ -162,5 +162,5 @@ through `grep test` instead).
 | `ws.agentDetailsExpanded` | features/agents/detailsPreference.ts | existing, kept (Details disclosure for agents) |
 | `ws.environment.last` | create flows | existing, kept |
 | `ws.theme`, `ws.scheme` | `styles/useTheme.ts`, `public/theme-init.js` | new (T2) |
-| `ws.layout.listWidth.<section>`, `ws.layout.agentDetailsHeight`, `ws.layout.artifactMarginWidth`, `ws.layout.wikiEditorSplit` | `ui/SplitPane.tsx` | new (T9, used by T13, T16, T23, T24) |
+| `ws.layout.listWidth`, `ws.layout.agentDetailsHeight`, `ws.layout.artifactMarginWidth`, `ws.layout.wikiEditorSplit` | `ui/SplitPane.tsx` | new (T9, used by T13, T16, T23, T24) |
 | `ws.disclosure.<id>` | `ui/Disclosure.tsx` | new (T7) |
