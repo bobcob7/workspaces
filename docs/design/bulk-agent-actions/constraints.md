@@ -62,8 +62,11 @@ cargo clippy -j 4 --no-default-features --features online --all-targets -- -D wa
 cargo fmt --check
 ```
 
-Proven: `rm_args` tests pass with default features; `remove_entry` dispatch
-tests pass with `--features online`. Use `-j 4` and run one cargo command at
+Proven: `rm_args` tests pass with default features (65 s cold);
+`remove_entry` dispatch tests pass with `--features online`;
+`cargo clippy --no-default-features --features online --all-targets -- -D warnings`
+and `cargo fmt --check` exit 0 (17 s warm). The default-feature clippy was not
+run here (same toolchain; expected to work, the verifier runs it). Use `-j 4` and run one cargo command at
 a time. If `cargo test` fails with `Text file busy` (ETXTBSY, a known flake
 of the fake-`ws` helpers), rerun with `-- --test-threads=1`.
 
