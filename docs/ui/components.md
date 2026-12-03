@@ -64,7 +64,7 @@ Replaces: agent `Stop` text vs runner `Stop` outlined (A75), the 40px patches
 
 | | |
 |---|---|
-| Use | An action whose icon is universally understood: close, more, back, copy, refresh, disclosure, zoom |
+| Use | An action whose icon is universally understood: close, more, back, copy, refresh, disclosure, zoom, attach. A lone icon action belongs **inline** with the control it serves (the paperclip sits in the composer row, before the box and in line with Send), never on a row of its own |
 | Don't | Any action a word would explain better; primary actions |
 | Props | `label` (required: becomes `aria-label` and the tooltip), `icon`, `size: "sm" \| "md"` (28/32px desktop, 44px touch), `tone: "default" \| "danger"`, `pressed?` (adds `aria-pressed`), `disabled`, `disabledReason?` |
 | States | rest, hover (`--color-surface-hover`), pressed, focus-visible ring, disabled |
