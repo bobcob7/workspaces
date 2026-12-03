@@ -138,7 +138,7 @@ describe("BulkBar", () => {
       run: runWith({
         items: [
           { key: "a", name: "agent-a", status: "done", error: null, included: [] },
-          { key: "b", name: "agent-b", status: "failed", error: "boom", included: [] },
+          { key: "b", name: "agent-b", status: "failed", error: { code: "internal", message: "boom" }, included: [] },
           { key: "c", name: "agent-c", status: "cancelled", error: null, included: [] },
           { key: "s", name: "shell-s", status: "running", error: null, included: [] },
         ],
