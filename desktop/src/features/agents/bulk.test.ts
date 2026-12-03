@@ -141,6 +141,23 @@ describe("runBounded", () => {
     expect(peak).toBe(1);
   });
 
+  it("a NaN concurrency counts as 1", async () => {
+    let inflight = 0;
+    let peak = 0;
+    const task = (key: string): BulkTask => ({
+      key,
+      run: async () => {
+        inflight += 1;
+        peak = Math.max(peak, inflight);
+        await Promise.resolve();
+        inflight -= 1;
+      },
+    });
+    const outcomes = await runBounded([task("a"), task("b"), task("c")], { concurrency: Number.NaN });
+    expect(outcomes).toEqual([done("a"), done("b"), done("c")]);
+    expect(peak).toBe(1);
+  });
+
   it("onStart and onSettle fire once per task", async () => {
     const started: string[] = [];
     const settled: BulkOutcome[] = [];
@@ -218,6 +235,44 @@ describe("summarize", () => {
     );
     expect(single.message.length).toBe(100);
     expect(single.message.endsWith("…")).toBe(true);
+  });
+
+  it("summarize: when the first name alone is too long, it is cut and says how many more", () => {
+    const result = summarize(
+      "resume",
+      [
+        { key: "a", status: "failed", error: { code: "internal", message: "x" } },
+        { key: "b", status: "failed", error: { code: "internal", message: "y" } },
+      ],
+      { a: "z".repeat(150), b: "beta" },
+      { included: 0, skipped: 0 },
+    );
+    // prefix "Couldn't resume 2 of 2 agents: " (31) + 57 name characters + "…" + " and 1 more" (11) = 100
+    expect(result.message).toBe(`Couldn't resume 2 of 2 agents: ${"z".repeat(57)}… and 1 more`);
+    expect(result.message.length).toBe(100);
+  });
+
+  it("summarize: the cut lands exactly on the 100-character limit, and one character over is cut before the name", () => {
+    // prefix "Couldn't remove 4 of 4 agents: " (31); budget 69.
+    const exact = summarize(
+      "remove",
+      ["a", "b", "c", "d"].map((key) => ({ key, status: "failed" as const, error: { code: "internal", message: key } })),
+      { a: "a".repeat(30), b: "b".repeat(26), c: "c", d: "d".repeat(10) },
+      { included: 0, skipped: 0 },
+    );
+    // "a…, b…" is 58 characters; with " and 2 more" (11) it is exactly 69, so it fits.
+    expect(exact.message).toBe(`Couldn't remove 4 of 4 agents: ${"a".repeat(30)}, ${"b".repeat(26)} and 2 more`);
+    expect(exact.message.length).toBe(100);
+
+    const over = summarize(
+      "remove",
+      ["a", "b", "c", "d"].map((key) => ({ key, status: "failed" as const, error: { code: "internal", message: key } })),
+      { a: "a".repeat(30), b: "b".repeat(27), c: "c", d: "d".repeat(10) },
+      { included: 0, skipped: 0 },
+    );
+    // "a…, b…" would be 59 characters, 70 with the tail: one over the budget, so the second name is cut.
+    expect(over.message).toBe(`Couldn't remove 4 of 4 agents: ${"a".repeat(30)} and 3 more`);
+    expect(over.message.length).toBeLessThanOrEqual(100);
   });
 
   it("stopped without failures is a warning with retry", () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Entry, Listing } from "../../api";
 import { entry, fakeApi, fakeHost, remoteEnvironment, testStore, treeEntries } from "../../test/fixtures";
-import { selected } from "../ui/uiSlice";
+import { sectionChosen, selected } from "../ui/uiSlice";
 import {
   eligibilityContext,
   eligibilityContextFor,
@@ -161,6 +161,44 @@ describe("bulk slice", () => {
     expect(openChild.getState().ui.selectedKey).toBeNull();
   });
 
+  it("a failed remove of the open agent keeps it selected", async () => {
+    const entries = treeEntries();
+    const api = fakeApi({
+      removeEntry: vi.fn(async () => {
+        throw new Error("busy");
+      }),
+      listEntries: vi.fn(async () => listingOf([])),
+    });
+    const store = testStore({ api });
+    store.dispatch(selected("orch"));
+
+    await store.dispatch(runBulk({ plan: planRemove(store, entries, ["orch"]) }));
+
+    expect(store.getState().bulk.run?.items[0]).toMatchObject({ key: "orch", status: "failed" });
+    expect(store.getState().ui.selectedKey).toBe("orch");
+  });
+
+  it("a remove item records the keys removed with it", async () => {
+    const entries = treeEntries();
+    const api = fakeApi({ listEntries: vi.fn(async () => listingOf([])) });
+    const store = testStore({ api });
+
+    await store.dispatch(runBulk({ plan: planRemove(store, entries, ["orch"]) }));
+
+    const included = store.getState().bulk.run?.items[0]?.included ?? [];
+    expect([...included].sort()).toEqual(["rev", "t1", "t1r"]);
+  });
+
+  it("starting a run closes the remove confirmation", async () => {
+    const entries = [stopped("a")];
+    const store = testStore({ api: fakeApi({ listEntries: vi.fn(async () => listingOf(entries)) }) });
+    store.dispatch(removeConfirmOpened(["x"]));
+
+    await store.dispatch(runBulk({ plan: planResume(store, entries, ["a"]) }));
+
+    expect(store.getState().bulk.confirmKeys).toBeNull();
+  });
+
   it("a second run is refused while one is unfinished", async () => {
     const gate = deferred();
     const entries = [stopped("a"), stopped("b")];
@@ -222,6 +260,35 @@ describe("bulk slice", () => {
     expect(store.getState().bulk.run).toMatchObject({ stopping: false, finished: true });
   });
 
+  it("Retry after Stop re-runs the items Stop cancelled", async () => {
+    const gate = deferred();
+    const entries = [stopped("a"), stopped("b"), stopped("c")];
+    const resumeAgent = vi.fn(async (workspaceId: string) => {
+      await gate.promise;
+      return { id: workspaceId, restored: true, state: "stopped" };
+    });
+    const store = testStore({ api: fakeApi({ resumeAgent, listEntries: vi.fn(async () => listingOf(entries)) }) });
+
+    const running = store.dispatch(runBulk({ plan: planResume(store, entries, ["a", "b", "c"]) }));
+    await settle();
+    store.dispatch(stopRequested());
+    gate.resolve();
+    await running;
+    await settle();
+    expect(store.getState().bulk.run?.items.map((item) => item.status)).toEqual(["done", "cancelled", "cancelled"]);
+
+    const runId = store.getState().bulk.run?.id ?? "";
+    store.dispatch(undoRetryBulk({ kind: "retryBulk", target: runId }));
+    await settle();
+    await settle();
+
+    expect(resumeAgent.mock.calls).toEqual([
+      ["a", "local"],
+      ["b", "local"],
+      ["c", "local"],
+    ]);
+  });
+
   it("Retry of a resume re-runs only the failed ones", async () => {
     const entries = [stopped("a"), stopped("b")];
     const resumeAgent = vi
@@ -258,6 +325,7 @@ describe("bulk slice", () => {
     const runId = store.getState().bulk.run?.id ?? "";
     expect(api.removeEntry).toHaveBeenCalledTimes(1);
 
+    store.dispatch(sectionChosen("loops"));
     store.dispatch(undoRetryBulk({ kind: "retryBulk", target: runId }));
 
     expect(api.removeEntry).toHaveBeenCalledTimes(1);
