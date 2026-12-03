@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { BULK_CONCURRENCY, runBounded, summarize, type BulkOutcome, type BulkTask } from "./bulk";
 
 /** A promise a test settles by hand. */
@@ -328,5 +328,128 @@ describe("summarize", () => {
     expect(summarize("remove", [done("a"), cancelled("b")], {}, { included: 0, skipped: 0 }).message).toBe(
       "Stopped after removing 1 of 2 agents",
     );
+  });
+});
+
+describe("runBounded with dependencies", () => {
+  it("a parent never starts before the tasks it depends on settle, even with free slots", async () => {
+    const gates = { c1: deferred(), c2: deferred(), p: deferred(), other: deferred() };
+    const started: string[] = [];
+    const task = (key: keyof typeof gates, dependsOn?: readonly string[]): BulkTask => ({
+      key,
+      ...(dependsOn === undefined ? {} : { dependsOn }),
+      run: () => {
+        started.push(key);
+        return gates[key].promise;
+      },
+    });
+    const result = runBounded([task("c1"), task("c2"), task("p", ["c1", "c2"]), task("other")], { concurrency: 3 });
+    await flush();
+    expect(started).toEqual(["c1", "c2", "other"]);
+
+    gates.c1.resolve();
+    await flush();
+    expect(started).toEqual(["c1", "c2", "other"]);
+
+    gates.c2.resolve();
+    await flush();
+    expect(started).toEqual(["c1", "c2", "other", "p"]);
+
+    gates.p.resolve();
+    gates.other.resolve();
+    expect((await result).map((o) => o.status)).toEqual(["done", "done", "done", "done"]);
+  });
+
+  it("a failed dependency still lets its parent run, and outcomes stay in task order", async () => {
+    const started: string[] = [];
+    const tasks: BulkTask[] = [
+      {
+        key: "child",
+        run: async () => {
+          started.push("child");
+          throw new Error("no");
+        },
+      },
+      {
+        key: "parent",
+        dependsOn: ["child"],
+        run: async () => {
+          started.push("parent");
+        },
+      },
+    ];
+    const outcomes = await runBounded(tasks, { concurrency: 3 });
+    expect(started).toEqual(["child", "parent"]);
+    expect(outcomes.map((o) => [o.key, o.status])).toEqual([
+      ["child", "failed"],
+      ["parent", "done"],
+    ]);
+  });
+
+  it("among ready tasks the list order decides", async () => {
+    const started: string[] = [];
+    const gate = deferred();
+    const tasks: BulkTask[] = [
+      { key: "a", run: () => gate.promise },
+      { key: "b", dependsOn: ["a"], run: async () => void started.push("b") },
+      { key: "c", dependsOn: ["a"], run: async () => void started.push("c") },
+    ];
+    const result = runBounded(tasks, { concurrency: 1 });
+    await flush();
+    gate.resolve();
+    await result;
+    expect(started).toEqual(["b", "c"]);
+  });
+
+  it("Stop cancels the waiting parent without running it", async () => {
+    const gate = deferred();
+    let stop = false;
+    const parent = vi.fn(async () => undefined);
+    const tasks: BulkTask[] = [
+      { key: "child", run: () => gate.promise },
+      { key: "parent", dependsOn: ["child"], run: parent },
+    ];
+    const result = runBounded(tasks, { concurrency: 3, shouldStop: () => stop });
+    await flush();
+    stop = true;
+    gate.resolve();
+    expect(await result).toEqual([done("child"), cancelled("parent")]);
+    expect(parent).not.toHaveBeenCalled();
+  });
+
+  it("an unknown or own dependency is ignored, so nothing deadlocks", async () => {
+    const tasks: BulkTask[] = [
+      { key: "a", dependsOn: ["ghost", "a"], run: async () => undefined },
+      { key: "b", dependsOn: ["ghost"], run: async () => undefined },
+    ];
+    expect(await runBounded(tasks, { concurrency: 1 })).toEqual([done("a"), done("b")]);
+  });
+
+  it("a dependency cycle does not deadlock", async () => {
+    const tasks: BulkTask[] = [
+      { key: "a", dependsOn: ["b"], run: async () => undefined },
+      { key: "b", dependsOn: ["a"], run: async () => undefined },
+    ];
+    expect(await runBounded(tasks, { concurrency: 3 })).toEqual([done("a"), done("b")]);
+  });
+
+  it("an empty list settles at once", async () => {
+    expect(await runBounded([], { concurrency: 3 })).toEqual([]);
+  });
+});
+
+describe("summarize notes", () => {
+  it("adds the notes after the failure lines in the detail", () => {
+    const outcomes: BulkOutcome[] = [
+      { key: "c", status: "failed", error: { code: "x", message: "boom" } },
+      done("p"),
+    ];
+    const summary = summarize("resume", outcomes, { c: "c", p: "p" }, {
+      included: 0,
+      skipped: 0,
+      notes: ["c failed before its parent p was resumed"],
+    });
+    expect(summary.detail).toBe("c: boom\nc failed before its parent p was resumed");
+    expect(summary.message).toBe("Couldn't resume 1 of 2 agents: c");
   });
 });

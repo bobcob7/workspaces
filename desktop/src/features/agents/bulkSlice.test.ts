@@ -580,4 +580,98 @@ describe("bulk slice: internal errors, ids and plans built by hand", () => {
     expect(item?.status).toBe("failed");
     expect(item?.error?.message).toContain("no workspace");
   });
+
+  describe("children in the run", () => {
+    const family = (): Entry[] => [
+      stopped("p"),
+      entry({ key: "c", workspaceId: "c", name: "c", sessionId: "s-c", parentId: "p", status: "stopped", updatedAt: "2026-11-11T02:00:00Z" }),
+      entry({ key: "u", workspaceId: "u", name: "u", sessionId: "s-u", parentId: "p", status: "stopped", updatedAt: "2026-11-11T01:00:00Z" }),
+    ];
+
+    it("remove passes keepChildren per item and removes the child before its parent", async () => {
+      const entries = family();
+      const api = fakeApi({ listEntries: vi.fn(async () => listingOf([])) });
+      const store = testStore({ api, state: { agents: { ...testStore().getState().agents, entries } } });
+
+      await store.dispatch(runBulk({ plan: planRemove(store, entries, ["p", "c"]) }));
+
+      expect(vi.mocked(api.removeEntry).mock.calls).toEqual([
+        ["c", "s-c", false, "local"],
+        ["p", "s-p", true, "local"],
+      ]);
+      const items = store.getState().bulk.run?.items ?? [];
+      expect(items.map((i) => [i.key, i.keepChildren, i.kept])).toEqual([
+        ["c", false, []],
+        ["p", true, ["u"]],
+      ]);
+    });
+
+    it("a parent waits for its child even when three removes could run at once", async () => {
+      const entries = family();
+      const gate = deferred();
+      const removeEntry = vi.fn(async (workspaceId: string | null) => {
+        if (workspaceId === "c") {
+          await gate.promise;
+        }
+      });
+      const api = fakeApi({ removeEntry, listEntries: vi.fn(async () => listingOf([])) });
+      const store = testStore({ api, state: { agents: { ...testStore().getState().agents, entries } } });
+
+      const run = store.dispatch(runBulk({ plan: planRemove(store, entries, ["p", "c"]) }));
+      await settle();
+      expect(removeEntry.mock.calls.map((call) => call[0])).toEqual(["c"]);
+      gate.resolve();
+      await run;
+      expect(removeEntry.mock.calls.map((call) => call[0])).toEqual(["c", "p"]);
+    });
+
+    it("a failed child does not stop its parent; the toast says the child is now a top-level agent", async () => {
+      const entries = family();
+      const removeEntry = vi.fn(async (workspaceId: string | null) => {
+        if (workspaceId === "c") {
+          throw new Error("busy");
+        }
+      });
+      const api = fakeApi({ removeEntry, listEntries: vi.fn(async () => listingOf([])) });
+      const store = testStore({ api, state: { agents: { ...testStore().getState().agents, entries } } });
+
+      await store.dispatch(runBulk({ plan: planRemove(store, entries, ["p", "c"]) }));
+
+      expect(removeEntry).toHaveBeenCalledWith("p", "s-p", true, "local");
+      expect(lastToast(store)?.detail).toBe("c: busy\nc could not be removed and is now a top-level agent");
+    });
+
+    it("resume runs the child first, continues past its failure and says so in the detail", async () => {
+      const entries = family();
+      const resumeAgent = vi.fn(async (workspaceId: string) => {
+        if (workspaceId === "c") {
+          throw new Error("no respawn");
+        }
+        return { id: workspaceId, restored: true, state: "stopped" };
+      });
+      const api = fakeApi({ resumeAgent, listEntries: vi.fn(async () => listingOf(entries)) });
+      const store = testStore({ api, state: { agents: { ...testStore().getState().agents, entries } } });
+
+      await store.dispatch(runBulk({ plan: planResume(store, entries, ["p", "c"]) }));
+
+      expect(resumeAgent.mock.calls.map((call) => call[0])).toEqual(["c", "p"]);
+      expect(lastToast(store)?.detail).toBe("c: no respawn\nc failed before its parent p was resumed");
+    });
+
+    it("Retry of a resume plans the failed keys children first again", async () => {
+      const entries = family();
+      const resumeAgent = vi.fn(async () => {
+        throw new Error("no respawn");
+      });
+      const api = fakeApi({ resumeAgent, listEntries: vi.fn(async () => listingOf(entries)) });
+      const store = testStore({ api, state: { agents: { ...testStore().getState().agents, entries } } });
+      await store.dispatch(runBulk({ plan: planResume(store, entries, ["p", "c"]) }));
+      resumeAgent.mockClear();
+
+      store.dispatch(undoRetryBulk({ kind: "retryBulk", target: "bulk-1" }));
+      await settle();
+
+      expect(resumeAgent.mock.calls.map((call) => (call as unknown as [string])[0])).toEqual(["c", "p"]);
+    });
+  });
 });
