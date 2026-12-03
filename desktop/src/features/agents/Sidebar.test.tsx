@@ -351,6 +351,29 @@ describe("selection mode", () => {
     expect(store.getState().ui.selectedKey).toBe(openBefore);
   });
 
+  it("Clear drops every selected row but stays in the mode", async () => {
+    const store = loadedTree();
+    renderWithStore(<Sidebar />, store);
+    await enterSelection();
+    await userEvent.click(row("orchestrate"));
+    await userEvent.click(row("solo"));
+    expect(store.getState().selection.keys).toEqual(["orch", "solo"]);
+    await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(store.getState().selection.keys).toEqual([]);
+    expect(store.getState().selection.active).toBe(true);
+  });
+
+  it("Done leaves the mode, shows Needs input again and makes the tree single-select", async () => {
+    const store = loadedTree();
+    renderWithStore(<Sidebar />, store);
+    await enterSelection();
+    expect(screen.queryByRole("region", { name: "Needs input" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(store.getState().selection.active).toBe(false);
+    expect(screen.getByRole("region", { name: "Needs input" })).toBeInTheDocument();
+    expect(within(tree()).getByRole("tree")).not.toHaveAttribute("aria-multiselectable", "true");
+  });
+
   it("Select all picks matching rows on screen only", async () => {
     const store = loadedTree();
     renderWithStore(<Sidebar />, store);
