@@ -419,6 +419,32 @@ describe("selection mode", () => {
     expect(store.getState().selection.active).toBe(false);
   });
 
+  it("Esc does not leave the mode while a menu is open", async () => {
+    const store = loadedTree();
+    renderWithStore(<Sidebar />, store);
+    await enterSelection();
+    const menu = document.createElement("div");
+    menu.setAttribute("role", "menu");
+    document.body.append(menu);
+    await userEvent.keyboard("{Escape}");
+    expect(store.getState().selection.active).toBe(true);
+    menu.remove();
+    await userEvent.keyboard("{Escape}");
+    expect(store.getState().selection.active).toBe(false);
+  });
+
+  it("Select all hides itself and shows Clear, and comes back when one row is unselected", async () => {
+    const store = loadedTree();
+    renderWithStore(<Sidebar />, store);
+    await enterSelection();
+    await userEvent.click(screen.getByRole("button", { name: "Select all" }));
+    expect(screen.queryByRole("button", { name: "Select all" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Clear" })).toBeInTheDocument();
+    await userEvent.click(row("solo"));
+    expect(store.getState().selection.keys).not.toContain("solo");
+    expect(screen.getByRole("button", { name: "Select all" })).toBeInTheDocument();
+  });
+
   it("Ctrl-click a row outside the mode enters it with that row", async () => {
     const store = loadedTree();
     renderWithStore(<Sidebar />, store);
