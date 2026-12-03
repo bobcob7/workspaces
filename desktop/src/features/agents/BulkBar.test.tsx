@@ -105,12 +105,59 @@ describe("BulkBar", () => {
   it("Stop calls onStop; stopping disables it", async () => {
     const onStop = vi.fn();
     renderBar({ onStop, run: runWith({ items: [{ key: "a", name: "agent-a", status: "running", error: null, included: [] }] }) });
-    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+    const stop = screen.getByRole("button", { name: "Stop" });
+    expect(within(stop).queryByRole("progressbar")).not.toBeInTheDocument();
+    await userEvent.click(stop);
     expect(onStop).toHaveBeenCalledTimes(1);
   });
 
-  it("Stop is disabled once stopping", () => {
+  it("Stop is disabled and shows a busy indicator once stopping", () => {
     renderBar({ run: runWith({ stopping: true, items: [{ key: "a", name: "agent-a", status: "running", error: null, included: [] }] }) });
-    expect(screen.getByRole("button", { name: "Stop" })).toBeDisabled();
+    const stop = screen.getByRole("button", { name: "Stop" });
+    expect(stop).toBeDisabled();
+    expect(within(stop).getByRole("progressbar")).toBeInTheDocument();
+  });
+
+  it("running a remove says Removing and counts settled items", () => {
+    renderBar({
+      keys: ["a", "b"],
+      run: runWith({
+        action: "remove",
+        items: [
+          { key: "a", name: "agent-a", status: "done", error: null, included: [] },
+          { key: "b", name: "agent-b", status: "running", error: null, included: [] },
+        ],
+      }),
+    });
+    expect(screen.getByText("Removing… 1 of 2")).toBeVisible();
+    expect(screen.queryByText(/^Resuming/)).not.toBeInTheDocument();
+  });
+
+  it("counts failed and cancelled items as settled, in the count and the bar", () => {
+    renderBar({
+      run: runWith({
+        items: [
+          { key: "a", name: "agent-a", status: "done", error: null, included: [] },
+          { key: "b", name: "agent-b", status: "failed", error: "boom", included: [] },
+          { key: "c", name: "agent-c", status: "cancelled", error: null, included: [] },
+          { key: "s", name: "shell-s", status: "running", error: null, included: [] },
+        ],
+      }),
+    });
+    expect(screen.getByText("Resuming… 3 of 4")).toBeVisible();
+    expect(screen.getByRole("progressbar", { name: "Bulk progress" })).toHaveAttribute("aria-valuenow", "75");
+  });
+
+  it("lists agents that can't be removed with their reasons", async () => {
+    renderBar({ keys: ["s"] });
+    await userEvent.click(screen.getByRole("button", { name: /Can't be removed/ }));
+    expect(within(screen.getByRole("list")).getByText("shell-s — A shell is closed from its pane, not removed")).toBeVisible();
+  });
+
+  it("shows no skipped disclosure when nothing is skipped", () => {
+    renderBar({ keys: ["a", "b"] });
+    expect(screen.getByRole("button", { name: "Resume 2" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Remove 2…" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: /Can't be (resumed|removed)/ })).not.toBeInTheDocument();
   });
 });

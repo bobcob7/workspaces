@@ -164,7 +164,7 @@ describe("bulk status", () => {
     rerender(<EntryRow entry={entry({ name: "fix-login" })} bulkStatus="running" bulkAction="remove" />);
     expect(await screen.findByRole("progressbar", { name: "Removing fix-login" })).toBeInTheDocument();
     rerender(<EntryRow entry={entry({ name: "fix-login" })} bulkStatus="failed" bulkAction="remove" />);
-    expect(screen.getByText("failed")).toBeInTheDocument();
+    expect(screen.getByText("failed")).toHaveClass("danger");
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
     rerender(<EntryRow entry={entry({ name: "fix-login" })} bulkStatus="cancelled" bulkAction="resume" />);
     expect(screen.getByText("not started")).toBeInTheDocument();

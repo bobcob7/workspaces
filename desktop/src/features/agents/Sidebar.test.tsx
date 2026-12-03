@@ -513,8 +513,21 @@ describe("bulk actions", () => {
     await select("orchestrate", "t1-impl");
     await userEvent.click(screen.getByRole("button", { name: /^Remove \d+…$/ }));
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^Remove \d+ agents$/ }));
+    expect(store.getState().bulk.confirmKeys).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await waitFor(() => expect(store.getState().bulk.run?.finished).toBe(true));
     expect(vi.mocked(api.removeEntry).mock.calls.map((call) => call[0])).toEqual(["orch"]);
+  });
+
+  it("a remove in progress names the agent on its row and counts it in the bar", async () => {
+    const api = fakeApi({ removeEntry: vi.fn(() => new Promise<never>(() => undefined)) });
+    const store = bulkStore([stopped("alpha", "alpha")], api);
+    renderWithStore(<Sidebar />, store);
+    await select("alpha");
+    await userEvent.click(screen.getByRole("button", { name: "Remove 1…" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
+    expect(await screen.findByText("Removing… 0 of 1")).toBeInTheDocument();
+    expect(await screen.findByRole("progressbar", { name: "Removing alpha" })).toBeInTheDocument();
   });
 
   it("a failure shows an error toast with Retry and keeps the failed row selected", async () => {
@@ -547,6 +560,8 @@ describe("bulk actions", () => {
     expect(screen.getByRole("progressbar", { name: "Bulk progress" })).toBeInTheDocument();
     expect(await screen.findByRole("progressbar", { name: "Resuming alpha" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(store.getState().bulk.run?.stopping).toBe(true);
     await userEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.getByText("Resuming… 0 of 1")).toBeInTheDocument();
   });
