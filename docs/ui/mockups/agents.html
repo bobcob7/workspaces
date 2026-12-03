@@ -1319,7 +1319,7 @@
         <li>The run finished with two failures out of five (design.md §4). One error toast stays until dismissed: <code>Couldn't remove 2 of 5 agents: docs-sweep, api-bump</code>, with Retry and an open Details listing one line per failure.</li>
         <li>The two failed rows keep their selection and show the <code>failed</code> danger tag; the header reads <code>2 selected</code>. The reasons are in the toast, not repeated inline (feedback rule A38).</li>
         <li>The bar is back in the selected state: <code>Resume 0</code> is disabled because nothing selected can be resumed, and <code>Remove 2…</code> retries removal of the two failed agents. A remove retry asks for confirmation again (design.md §8.7).</li>
-        <li>On a phone the error toast sits over the bar, as toasts do over the bottom of the kit's screens, so the bar's buttons are covered in this render. Dismissing the toast shows them.</li>
+        <li>On a phone the error toast is raised above the bar (design.md §5), so <code>Resume 0</code> and <code>Remove 2…</code> stay visible. The toast covers the rows above the bar, as toasts do over the kit's list screens. Built by T5 (runner, toast) and T8 (BulkBar, row tag).</li>
       </ul>
     </header>
     <div class="frame">
@@ -1369,7 +1369,7 @@
         <main class="main desk-only"></main>
         <footer class="statusbar" data-kit="statusbar"></footer>
         <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
-        <section class="toast-stack" aria-label="Notifications">
+        <section class="toast-stack" aria-label="Notifications" style="bottom: calc(var(--bottom-nav-height) + var(--control-height-md) * 2 + var(--space-6) * 2)">
           <div class="toast toast--error">
             <span class="icon" data-icon="error"></span>
             <div class="toast__body">
