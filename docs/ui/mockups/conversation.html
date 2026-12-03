@@ -35,7 +35,7 @@
         <li>The transcript is one <code>role="log"</code> with an accessible name; each user message is a <code>role="group"</code> named "You" (was a bare <code>div aria-label</code>, A94). Tool rows, Thinking and Task are one disclosure pattern (A29), with the chevron rotating on open.</li>
         <li>Artifact and wiki chips in the two strips carry kit icons, not text glyphs (A78). Every chip shows on phone and wraps; nothing is cut to two (A86). <code>+3 more</code> is a chip that expands the strip.</li>
         <li>Working shows one 12 px spinner and the detail text; "Waiting for you." is an info banner with <code>Terminal</code> (was an Alert, unchanged text). Jump to latest appears when the reader has scrolled up.</li>
-        <li>Reply box: the placeholder is the desktop text at both widths; the attachment bar sits under the composer with a <code>Remove</code> icon button per reference (was a text cross, A78).</li>
+        <li>Reply box: the placeholder is the desktop text at both widths; the paperclip sits inside the composer row, before the box and in line with Send, so it costs no row of its own; references show as chips under the composer with a <code>Remove</code> icon button each (was a text cross, A78).</li>
       </ul>
     </header>
     <div class="frame">
@@ -136,9 +136,9 @@
           <div class="row-gap" style="padding: 0 var(--space-4) var(--space-2)">
             <span class="tag"><span class="icon" data-icon="image"></span>login-phone.png</span><button type="button" class="icon-btn" aria-label="Remove login-phone.png"><span class="icon" data-icon="close"></span></button>
             <span class="tag"><span class="icon" data-icon="text"></span>bench.txt</span><button type="button" class="icon-btn" aria-label="Remove bench.txt"><span class="icon" data-icon="close"></span></button>
-            <button type="button" class="btn btn--outlined">Attach</button>
           </div>
           <form class="composer">
+            <button type="button" class="icon-btn" aria-label="Attach a file"><span class="icon" data-icon="attach"></span></button>
             <textarea class="textarea grow" aria-label="Message" placeholder="Message the agent (Enter to send, Shift+Enter for a new line)"></textarea>
             <button type="button" class="btn btn--primary btn--md">Send</button>
           </form>
@@ -266,6 +266,7 @@
             </div>
           </div>
           <form class="composer">
+            <button type="button" class="icon-btn" aria-label="Attach a file"><span class="icon" data-icon="attach"></span></button>
             <textarea class="textarea grow is-focus" aria-label="Message" placeholder="Message the agent (Enter to send, Shift+Enter for a new line)"></textarea>
             <button type="button" class="btn btn--primary btn--md">Send</button>
           </form>
@@ -572,7 +573,7 @@ auth  docs  package.json
         <li>Empty: Send is disabled and the reason is read to screen readers (<code>Type a message first</code>). The placeholder says what to type.</li>
         <li>Sending: the Send button shows its loading spinner; the text stays in the box until the send succeeds.</li>
         <li>Send failed: the error is an inline banner under the box, and the typed text is kept (the source shows an error toast; audit-notes agents-shell.md, "Send reply").</li>
-        <li>Uploading shows as a status line beside Attach, with the references as removable chips.</li>
+        <li>Uploading shows as a status line under the composer, and only while it runs, with the references as removable chips.</li>
       </ul>
     </header>
     <div class="frame">
@@ -599,6 +600,7 @@ auth  docs  package.json
 
           <p class="muted" style="padding: var(--space-2) var(--space-4) 0">Empty</p>
           <form class="composer">
+            <button type="button" class="icon-btn" aria-label="Attach a file"><span class="icon" data-icon="attach"></span></button>
             <textarea class="textarea grow" aria-label="Message" placeholder="Message the agent (Enter to send, Shift+Enter for a new line)" aria-describedby="empty-why"></textarea>
             <button type="button" class="btn btn--primary btn--md" disabled aria-describedby="empty-why">Send</button>
             <span id="empty-why" class="sr-only">Type a message first</span>
@@ -606,22 +608,24 @@ auth  docs  package.json
 
           <p class="muted" style="padding: var(--space-2) var(--space-4) 0">Typing, uploading</p>
           <form class="composer">
+            <button type="button" class="icon-btn" aria-label="Attach a file"><span class="icon" data-icon="attach"></span></button>
             <textarea class="textarea grow" aria-label="Message">Also add a test for the expired cookie path.</textarea>
             <button type="button" class="btn btn--primary btn--md">Send</button>
           </form>
           <div class="row-gap" style="padding: 0 var(--space-4) var(--space-2)">
-            <button type="button" class="btn btn--outlined">Attach</button>
             <span role="status">Uploading…</span>
           </div>
 
           <p class="muted" style="padding: var(--space-2) var(--space-4) 0">Sending</p>
           <form class="composer">
+            <button type="button" class="icon-btn" aria-label="Attach a file"><span class="icon" data-icon="attach"></span></button>
             <textarea class="textarea grow" aria-label="Message">Also add a test for the expired cookie path.</textarea>
             <button type="button" class="btn btn--primary btn--md is-loading" disabled><span class="spinner spinner--16" aria-hidden="true"></span>Send</button>
           </form>
 
           <p class="muted" style="padding: var(--space-2) var(--space-4) 0">Send failed</p>
           <form class="composer">
+            <button type="button" class="icon-btn" aria-label="Attach a file"><span class="icon" data-icon="attach"></span></button>
             <textarea class="textarea grow" aria-label="Message">Also add a test for the expired cookie path.</textarea>
             <button type="button" class="btn btn--primary btn--md">Send</button>
           </form>
