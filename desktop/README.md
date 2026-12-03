@@ -143,6 +143,13 @@ designed in
 [ADR 0032](../docs/adrs/0032-review-agent-per-pr-head.md),
 [ADR 0033](../docs/adrs/0033-ws-cache-refs.md)).
 
+A proposed set of look and interaction rules (tokens, themes, layout,
+feedback, components, accessibility) is in the
+[UI design system](../docs/ui/README.md)
+([ADR 0089](../docs/adrs/0089-ui-design-system.md), Proposed). The app does
+not follow it yet: PR 3 of the plan adds the token file and primitives. Once
+they land, check UI changes against its [checklist](../docs/ui/checklist.md).
+
 Everything goes through the `ws`, `claude`, and `gh` CLIs. The app's only
 state is Reviews': watched repos, dismissals, auto-review records, and
 settings, in `desktop.json` in its config directory
