@@ -219,10 +219,11 @@ describe("BulkRemoveDialog", () => {
   });
 
   it("sorts the other environments alphabetically", () => {
-    // Inserted in reverse alphabetical order, so only the sort can produce "alpha, box".
+    // childrenOf lists the more recently active child first, so box comes before alpha in the walk.
+    // Only the sort can turn that into "alpha, box".
     const kids = [
-      remoteKid("kid-box", "box", "remote-box"),
-      remoteKid("kid-alpha", "alpha", "remote-alpha"),
+      { ...remoteKid("kid-box", "box", "remote-box"), updatedAt: "2026-11-11T09:00:00Z" },
+      { ...remoteKid("kid-alpha", "alpha", "remote-alpha"), updatedAt: "2026-11-11T08:00:00Z" },
     ];
     const entries = [...treeEntries(), ...kids];
     renderDialog(planFor(["solo"], entries), entries);
