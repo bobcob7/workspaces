@@ -1,4 +1,7 @@
-import { render, screen, within } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { entry } from "../../test/fixtures";
@@ -15,6 +18,10 @@ const shell = (key: string, name: string) =>
   entry({ key, name, kind: "shell", status: "stopped", workspaceId: null, sessionId: null });
 
 const entries = [stopped("a", "agent-a"), stopped("b", "agent-b"), running("c", "agent-c"), shell("s", "shell-s")];
+
+// Not inlined into new URL(): Vite rewrites that pattern as an asset URL.
+const testFile = import.meta.url;
+const barCss = (): string => readFileSync(join(fileURLToPath(new URL("./", testFile)), "BulkBar.module.css"), "utf8");
 
 const plansFor = (keys: readonly string[]): { resumePlan: BulkPlan; removePlan: BulkPlan } => ({
   resumePlan: planBulk("resume", entries, keys, contextFor),
@@ -159,5 +166,29 @@ describe("BulkBar", () => {
     expect(screen.getByRole("button", { name: "Resume 2" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Remove 2…" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: /Can't be (resumed|removed)/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("BulkBar layout hooks", () => {
+  it("publishes its height as --bulk-bar-height and removes it on unmount", () => {
+    const spy = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(123);
+    try {
+      renderBar();
+      expect(document.documentElement.style.getPropertyValue("--bulk-bar-height")).toBe("123px");
+      cleanup();
+      expect(document.documentElement.style.getPropertyValue("--bulk-bar-height")).toBe("");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("the skipped lists sit in one capped scroll area", () => {
+    renderBar({ keys: ["a", "b", "c", "s"] });
+    const area = screen.getByRole("button", { name: /Can't be resumed/ }).closest('[class*="skipped"]');
+    expect(area).not.toBeNull();
+    const css = barCss();
+    const rule = /\.skipped\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(rule).toMatch(/max-height:/);
+    expect(rule).toMatch(/overflow-y:\s*auto|overflow:\s*auto/);
   });
 });

@@ -19,6 +19,7 @@ import { BulkBar } from "./BulkBar";
 import { BulkRemoveDialog } from "./BulkRemoveDialog";
 import { EntryRow } from "./EntryRow";
 import { FilterBar } from "./FilterBar";
+import { hasOpenOverlay } from "./openOverlay";
 import { SelectionHeader } from "./SelectionHeader";
 import {
   eligibilityContext,
@@ -200,7 +201,7 @@ export const Sidebar = (): JSX.Element => {
     "Escape",
     () => {
       // Esc belongs to an open dialog or menu first.
-      if (document.querySelector('[role="dialog"], [role="menu"]') !== null) {
+      if (hasOpenOverlay()) {
         return;
       }
       dispatch(selectionEnded());

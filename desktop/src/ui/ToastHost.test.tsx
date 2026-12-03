@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { ThemeProvider } from "@mui/material";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -80,5 +83,16 @@ describe("ToastHost", () => {
     expect(p.onUndo).toHaveBeenCalledWith(command);
     expect(p.onOpenLink).toHaveBeenCalledWith("https://example.test/pr/1");
     expect(p.onOpenAgent).toHaveBeenCalledWith("fix-login");
+  });
+});
+
+describe("ToastHost on a phone", () => {
+  it("raises the stack by the bulk bar's height, on the phone rule only", () => {
+    // Not inlined into new URL(): Vite rewrites that pattern as an asset URL.
+    const testFile = import.meta.url;
+    const css = readFileSync(join(fileURLToPath(new URL("./", testFile)), "ToastHost.module.css"), "utf8");
+    const phone = css.slice(css.indexOf("@media (max-width: 720px)"));
+    expect(phone).toMatch(/var\(--bulk-bar-height, 0px\)/);
+    expect(css.slice(0, css.indexOf("@media (max-width: 720px)"))).not.toMatch(/--bulk-bar-height/);
   });
 });

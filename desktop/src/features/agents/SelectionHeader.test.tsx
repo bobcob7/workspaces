@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState, type JSX } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { SelectionHeader, type SelectionHeaderProps } from "./SelectionHeader";
 
@@ -47,5 +48,17 @@ describe("SelectionHeader", () => {
     render(<SelectionHeader {...props({ active: true, count: 0 })} />);
     expect(screen.getByRole("button", { name: "Select all" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Clear" })).not.toBeInTheDocument();
+  });
+
+  it("on: focus moves to the first control after Select; off again: back to Select agents", async () => {
+    const Harness = (): JSX.Element => {
+      const [active, setActive] = useState(false);
+      return <SelectionHeader {...props({ active, onStart: () => setActive(true), onDone: () => setActive(false) })} />;
+    };
+    render(<Harness />);
+    await userEvent.click(screen.getByRole("button", { name: "Select agents" }));
+    expect(screen.getByRole("button", { name: "Select all" })).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByRole("button", { name: "Select agents" })).toHaveFocus();
   });
 });

@@ -1,5 +1,5 @@
 import { Button, LinearProgress } from "@mui/material";
-import type { JSX } from "react";
+import { useLayoutEffect, useRef, type JSX, type RefObject } from "react";
 import { DisabledReason } from "../../ui/DisabledReason";
 import { Disclosure } from "../../ui/Disclosure";
 import type { BulkItemStatus, BulkRun } from "./bulkSlice";
@@ -23,6 +23,27 @@ const SkippedList = ({ id, title, skipped }: { readonly id: string; readonly tit
     </Disclosure>
   );
 
+/** Publishes the bar's height as --bulk-bar-height so the phone toast stack can sit above it. */
+const useBarHeightVariable = (): RefObject<HTMLElement | null> => {
+  const ref = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const root = document.documentElement;
+    if (el === null) {
+      return undefined;
+    }
+    const publish = (): void => root.style.setProperty("--bulk-bar-height", `${el.offsetHeight}px`);
+    publish();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(publish);
+    observer?.observe(el);
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty("--bulk-bar-height");
+    };
+  });
+  return ref;
+};
+
 export interface BulkBarProps {
   readonly selectedCount: number;
   readonly resumePlan: BulkPlan;
@@ -37,12 +58,13 @@ export interface BulkBarProps {
 
 /** The bulk actions for the selected agents, or the progress of a run; sticky at the bottom of the list column. */
 export const BulkBar = ({ selectedCount, resumePlan, removePlan, run, onResume, onRemove, onStop }: BulkBarProps): JSX.Element => {
+  const barRef = useBarHeightVariable();
   if (run !== null && !run.finished) {
     const n = run.items.length;
     const settled = run.items.filter((item) => settledStatuses.has(item.status)).length;
     const verb = run.action === "remove" ? "Removing" : "Resuming";
     return (
-      <section aria-label="Bulk actions" className={styles.bar}>
+      <section ref={barRef} aria-label="Bulk actions" className={styles.bar}>
         <div className={styles.progress}>
           <p className={styles.status}>{`${verb}… ${settled} of ${n}`}</p>
           <LinearProgress
@@ -69,7 +91,7 @@ export const BulkBar = ({ selectedCount, resumePlan, removePlan, run, onResume, 
   const reasonFor = (none: boolean, id: string): string | undefined => (nothingSelected ? "bulk-reason-select" : none ? id : undefined);
 
   return (
-    <section aria-label="Bulk actions" className={styles.bar}>
+    <section ref={barRef} aria-label="Bulk actions" className={styles.bar}>
       <div className={styles.actions}>
         <Button
           className={styles.action}
@@ -93,8 +115,12 @@ export const BulkBar = ({ selectedCount, resumePlan, removePlan, run, onResume, 
       {nothingSelected ? <DisabledReason id="bulk-reason-select">{SELECT_FIRST}</DisabledReason> : null}
       {nothingSelected || r !== 0 ? null : <DisabledReason id="bulk-reason-resume">{NONE_RESUMABLE}</DisabledReason>}
       {nothingSelected || t !== 0 ? null : <DisabledReason id="bulk-reason-remove">{NONE_REMOVABLE}</DisabledReason>}
-      <SkippedList id="bulk-skipped-resume" title="Can't be resumed" skipped={resumePlan.skipped} />
-      <SkippedList id="bulk-skipped-remove" title="Can't be removed" skipped={removePlan.skipped} />
+      {resumePlan.skipped.length === 0 && removePlan.skipped.length === 0 ? null : (
+        <div className={styles.skipped}>
+          <SkippedList id="bulk-skipped-resume" title="Can't be resumed" skipped={resumePlan.skipped} />
+          <SkippedList id="bulk-skipped-remove" title="Can't be removed" skipped={removePlan.skipped} />
+        </div>
+      )}
     </section>
   );
 };

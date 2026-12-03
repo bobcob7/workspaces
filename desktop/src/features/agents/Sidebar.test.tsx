@@ -419,6 +419,33 @@ describe("selection mode", () => {
     expect(store.getState().selection.active).toBe(false);
   });
 
+  it("Esc leaves the mode although a hidden docked drawer (role dialog) is mounted", async () => {
+    const store = loadedTree();
+    renderWithStore(<Sidebar />, store);
+    await enterSelection();
+    const drawer = document.createElement("div");
+    drawer.setAttribute("role", "dialog");
+    drawer.style.visibility = "hidden";
+    document.body.append(drawer);
+    await userEvent.keyboard("{Escape}");
+    expect(store.getState().selection.active).toBe(false);
+    drawer.remove();
+  });
+
+  it("moves focus to the first control on Select and back to Select agents on Done and on Esc", async () => {
+    const store = loadedTree();
+    renderWithStore(<Sidebar />, store);
+    await userEvent.click(screen.getByRole("button", { name: "Select agents" }));
+    expect(screen.getByRole("button", { name: "Select all" })).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByRole("button", { name: "Select agents" })).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "Select agents" }));
+    await userEvent.click(row("solo"));
+    await userEvent.keyboard("{Escape}");
+    expect(store.getState().selection.active).toBe(false);
+    expect(screen.getByRole("button", { name: "Select agents" })).toHaveFocus();
+  });
+
   it("Esc does not leave the mode while a menu is open", async () => {
     const store = loadedTree();
     renderWithStore(<Sidebar />, store);
@@ -496,6 +523,7 @@ describe("bulk actions", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Remove 2…" }));
     const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
     expect(within(dialog).getByRole("list", { name: "Removed" })).toHaveTextContent("alpha");
     expect(within(dialog).getByRole("list", { name: "Removed" })).toHaveTextContent("beta");
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));

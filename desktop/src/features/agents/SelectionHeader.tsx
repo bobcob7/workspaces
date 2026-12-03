@@ -1,5 +1,5 @@
 import { Button } from "@mui/material";
-import type { JSX } from "react";
+import { useEffect, useRef, type JSX } from "react";
 import styles from "./Sidebar.module.css";
 
 export interface SelectionHeaderProps {
@@ -22,17 +22,45 @@ export const SelectionHeader = ({
   onClear,
   onDone,
 }: SelectionHeaderProps): JSX.Element => {
+  const bar = useRef<HTMLSpanElement>(null);
+  const selectButton = useRef<HTMLButtonElement>(null);
+  // Set when the Select button starts the mode: its replacement takes focus, so a keyboard user is not dropped on <body>.
+  const focusFirst = useRef(false);
+  const wasActive = useRef(active);
+  useEffect(() => {
+    if (active && focusFirst.current) {
+      bar.current?.querySelector("button")?.focus();
+    }
+    if (!active && wasActive.current) {
+      // Leaving the mode (Done, Esc, a finished run): back to Select, unless focus went elsewhere on purpose.
+      const current = document.activeElement;
+      if (current === null || current === document.body || current.closest("nav") !== null) {
+        selectButton.current?.focus();
+      }
+    }
+    focusFirst.current = false;
+    wasActive.current = active;
+  }, [active]);
   if (!active) {
     return (
       <span className={styles.selectionBar}>
-        <Button size="small" className={styles.selectAction} aria-label="Select agents" onClick={onStart}>
+        <Button
+          ref={selectButton}
+          size="small"
+          className={styles.selectAction}
+          aria-label="Select agents"
+          onClick={() => {
+            focusFirst.current = true;
+            onStart();
+          }}
+        >
           Select
         </Button>
       </span>
     );
   }
   return (
-    <span className={styles.selectionBar}>
+    <span ref={bar} className={`${styles.selectionBar} ${styles.selectionBarOn}`}>
       <span role="status">{`${count} selected`}</span>
       {allSelected ? null : (
         <Button size="small" className={styles.selectAction} onClick={onSelectAll}>
