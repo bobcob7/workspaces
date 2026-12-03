@@ -62,21 +62,51 @@ resumes or removes the selection.
   enters the mode; Ctrl/⌘-click or Shift-click on a row also enters it. In
   the mode a row click, Space or Enter toggles the row; Shift-click selects
   the range of rows on screen; `Select all` selects every matching row on
-  screen; `Done` or Esc leaves. Only rows on screen can be selected: a filter
-  change, Show hidden off, a collapse or a refresh drops selected rows that
-  are no longer shown. Needs input is hidden while selecting (its agents are
-  in the tree).
+  screen; `Done` or Esc leaves. Every row these add brings its descendants
+  (see Children). Rows the person chose on their own stay on screen only:
+  a filter change, Show hidden off, a collapse or a refresh drops a
+  selected row that is no longer shown, unless an ancestor that is kept
+  selected it. Needs input is hidden while selecting (its agents are in the
+  tree).
 - **Eligibility.** Each action has one pure eligibility function built from
   the single-item guards (`EntryPane`, `remote.ts`). Ineligible agents are
   listed under "Skipped" with their reason before anything runs, and the
   action's button counts only the eligible ones; with none eligible it is
   disabled with a visible reason.
-- **Children.** Remove passes `keepChildren: false` for every root, as the
-  single dialog does by default. A selected agent with a selected, removable
-  ancestor is not removed on its own: it is listed under that ancestor as
-  removed with it. The confirmation lists every agent that goes, with its
-  descendants. Resume acts on the selected agents only; children are never
-  resumed implicitly.
+- **Children.** Selecting a row selects its whole subtree: its children,
+  their children, and so on, including hidden, filtered-out and collapsed
+  ones and those on other environments. Unchecking a row removes it and its
+  subtree. Checking or unchecking a child never changes its parent, and a
+  parent stays checked when some descendants are unchecked. Select all and
+  Shift-click ranges bring descendants too. Retry does not: it selects
+  exactly the failed and cancelled agents. Descendants that appear after the
+  click are not added. A selected agent stays selected while it is on screen
+  or while a selected, kept ancestor holds it, so a hidden child chosen
+  through its parent survives Show hidden off; an agent selected on its own
+  and then filtered out is dropped, as before. The bar says
+  `{N} selected ({M} not shown)` and lists every selected agent in a
+  `Selected agents` disclosure, where each can be unchecked.
+  Remove passes `keepChildren: false` for an agent whose descendants are all
+  selected, as the single dialog does by default; a selected agent with a
+  selected, removable ancestor of that kind is removed with it and listed
+  under it. For an agent with an unselected descendant it passes
+  `keepChildren: true`: its selected descendants go first, and its unselected
+  direct children become top-level agents, with their own subtrees under
+  them (`ws rm --keep-children` reparents only direct children,
+  [0044](0044-workspace-trees.md)). Children on another environment can't be
+  kept; the controller sweeps them ([0082](0082-environment-scopes-for-children.md)).
+  The confirmation says which: `Kept as top-level: {names}` and
+  `{n} unselected children are kept and become top-level agents.` An agent
+  starts only after the selected agents under it have settled; a failed child
+  does not stop its parent, which is then removed with its children kept.
+- **Resume order.** Resume acts on the selected, eligible agents in the
+  order children first: every selected descendant before its selected
+  ancestor, deepest first; siblings and unrelated roots keep tree order. A
+  skipped child doesn't block its parent. Items run one at a time and the run
+  goes on past failures, so a failed child doesn't stop its parent; the toast
+  then adds `{child} failed before its parent {parent} was resumed`. The bar
+  shows the current agent: `Resuming… 2 of 5 · {name}`. Retry re-plans with
+  the same order.
 - **Confirm.** Remove opens one `ConfirmDialog` that lists what goes, says
   every listed workspace is deleted with anything not pushed and that this
   can't be undone, and lists the deleted paths in a disclosure. There is no
@@ -100,7 +130,8 @@ resumes or removes the selection.
 
 1. *Safety:* removal only happens after a confirmation that names every
    workspace and descendant, covered children are never removed twice, and
-   only rows the person can see are acted on. The weakness: the warning about
+   only agents the person chose, or that came with a chosen parent and are
+   listed in the panel, are acted on. The weakness: the warning about
    unpushed work is generic, not measured per workspace.
 2. *Nothing silent:* skips are shown before the run and counted in the
    result toast.
@@ -159,7 +190,16 @@ Probe each repo for uncommitted, unpushed and stashed work.
 
 - People can resume or remove many agents in one step on desktop and web.
 - A single resume and remove behave as before; `remove_entry` is unchanged.
-- Bulk remove can't keep children; that variant stays in the single dialog.
+- Bulk remove can keep children: when a subtree is partly deselected, the
+  unselected direct children become top-level agents. The confirmation lists
+  them, so nothing is kept unseen.
+- Decision 4 in [design.md §8](../design/bulk-agent-actions/design.md) (only
+  rows on screen are selectable) is reversed for the descendants of a selected agent, because the person asked
+  for the subtree. A row chosen on its own is still dropped when it leaves
+  the screen.
+- Resume and remove runs are ordered by the tree, so a run depends on the
+  entries at the moment of planning; a refresh during a run doesn't change
+  the plan.
 - Conformance: unit tests for eligibility, the plan (covered children) and
   the runner (concurrency limit, partial failure, stop, retry), and
   component tests for keyboard and labels; the Rust tests pin the new
