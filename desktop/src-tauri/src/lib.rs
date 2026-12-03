@@ -128,6 +128,7 @@ pub fn run() {
             commands::set_workspace_hidden,
             commands::stop_agent,
             commands::restore_agents,
+            commands::resume_agent,
             commands::open_external,
             commands::read_transcript,
             commands::runner_stop,
