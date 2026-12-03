@@ -48,7 +48,7 @@ const runWith = (overrides: Partial<BulkRun>): BulkRun => ({
 
 describe("BulkBar", () => {
   it("counts eligible agents in the button labels", () => {
-    renderBar({ keys: ["a", "b", "c"] });
+    renderBar({ keys: ["a", "b", "c", "s"] });
     expect(screen.getByRole("button", { name: "Resume 2" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Remove 3…" })).toBeEnabled();
   });
@@ -95,7 +95,8 @@ describe("BulkBar", () => {
       }),
     });
     expect(screen.getByText("Resuming… 1 of 2")).toBeVisible();
-    expect(screen.getByRole("progressbar", { name: "Bulk progress" })).toBeInTheDocument();
+    const progress = screen.getByRole("progressbar", { name: "Bulk progress" });
+    expect(progress).toHaveAttribute("aria-valuenow", "50");
     expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: /^Resume/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Remove/ })).not.toBeInTheDocument();

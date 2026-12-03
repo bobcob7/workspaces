@@ -493,6 +493,7 @@ describe("bulk actions", () => {
     const store = bulkStore([stopped("alpha", "alpha"), stopped("beta", "beta")], api);
     renderWithStore(<Sidebar />, store);
     await select("alpha", "beta");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Remove 2…" }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByRole("list", { name: "Removed" })).toHaveTextContent("alpha");
@@ -544,6 +545,9 @@ describe("bulk actions", () => {
     await userEvent.click(screen.getByRole("button", { name: "Resume 1" }));
     expect(await screen.findByText("Resuming… 0 of 1")).toBeInTheDocument();
     expect(screen.getByRole("progressbar", { name: "Bulk progress" })).toBeInTheDocument();
+    expect(await screen.findByRole("progressbar", { name: "Resuming alpha" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByText("Resuming… 0 of 1")).toBeInTheDocument();
   });
 });
