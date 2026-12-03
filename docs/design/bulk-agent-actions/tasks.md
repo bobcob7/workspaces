@@ -1109,7 +1109,11 @@ grep -nE '#[0-9a-fA-F]{3,6}\b|z-index: *[0-9]|[0-9]+ms' desktop/src/features/age
 
 ## T10. ws review fixes
 
-Depends on T9. Branch `feat/bulk-agent-actions-t10`. Findings of the
+- Depends on: T9
+- Size: normal
+- Parallel with: —
+
+Branch `feat/bulk-agent-actions-t10`. Findings of the
 whole-branch `ws review`; the Tree two-selection-modes refactor, history
 rewrites and ADR status changes are out of scope (follow-ups).
 
