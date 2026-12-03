@@ -1106,3 +1106,72 @@ npm run typecheck
 cd .. && node docs/ui/mockups/shoot.mjs --check && node docs/ui/contrast.mjs --check
 grep -nE '#[0-9a-fA-F]{3,6}\b|z-index: *[0-9]|[0-9]+ms' desktop/src/features/agents/*.module.css desktop/src/ui/ToastHost.module.css   # no new hits
 ```
+
+## T10. ws review fixes
+
+Depends on T9. Branch `feat/bulk-agent-actions-t10`. Findings of the
+whole-branch `ws review`; the Tree two-selection-modes refactor, history
+rewrites and ADR status changes are out of scope (follow-ups).
+
+### Files
+
+`desktop/src/features/agents/bulkSlice.ts`, `bulkSlice.test.ts`, `bulk.ts`,
+`selection.ts`, `selection.test.ts`, `Sidebar.tsx`, `Sidebar.test.tsx`,
+`RemoveDialog.tsx` (only the `plural` import), `desktop/src/ui/Tree.tsx`,
+`Tree.test.tsx`, `desktop/src-tauri/src/online/dispatch.rs`.
+
+### The fixes
+
+- **A. Unfinished run.** In `runBulk`, everything after `runStarted` runs in
+  `try/finally` so `runFinished` is always dispatched. Items still queued or
+  running when an internal error escapes are settled as failed with
+  `Internal error: <message>`; the result toast is an error toast saying so.
+- **B. One range anchor.** `TreeMultiSelect` gets an optional `anchorKey`;
+  Tree drops its local anchor state in multi-select mode and Sidebar passes the
+  selection slice's anchor. Fallback when the slice has no anchor: `selectedKey`
+  (as today). Shift-clicks also set `focusKey`; `focusKey` re-syncs when its
+  row leaves the visible list. `onModifierSelect` (non multi-select) unchanged.
+- **C. Run id from state.** The module `runCounter` is removed; `BulkState`
+  holds `nextRunId`. Ids keep the `bulk-<n>` format; the Retry toast target is
+  unchanged.
+- **D. No `workspaceId as string`.** A null `workspaceId` makes that item fail
+  with a descriptive error (hand-built plan).
+- **E. Prune effect** depends on a memoised `visibleKeys` array; an empty list
+  prunes with `[]`.
+- **F. Eligibility.** The pure `eligibilityContext(inputs)` moves to
+  `selection.ts` next to `planBulk`; `bulkSlice.ts` keeps only
+  `eligibilityContextFor(state)`. No behaviour change.
+- **G. Rust wiring tests.** `dispatch.rs`: a success-path `resume_agent` test
+  (fake `ws` prints a restored result; the serialized result reaches the caller
+  as `{id, restored, state}`), and a `resume_one` test with an error item after
+  a successful one.
+- **H. Deslop.** Replace "exactly as design.md §4" / "Resume rows of design.md
+  §2" comments with a one-line statement of the rule; drop "used by T5, T6 and
+  T8"; export `plural` from `selection.ts` and import it in `RemoveDialog.tsx`
+  (output unchanged).
+
+### Tests (each must fail if its fix is reverted)
+
+| Test | Must fail if… |
+|---|---|
+| `bulkSlice.test.ts` run finishes and a later run is accepted when `summarize` throws; stuck items are failed with `Internal error` | the `finally` is removed |
+| `bulkSlice.test.ts` run ids restart per store | the id comes from a module counter |
+| `bulkSlice.test.ts` hand-built plan with null `workspaceId` fails that item | the cast returns |
+| `Tree.test.tsx` two Shift-clicks share the anchor; fallback to `selectedKey`; anchor after clear / select all / prune; Shift-click moves focus; collapsing the focused row's parent keeps a tab stop | the `anchorKey` prop is ignored, the fallback is dropped, or the focus re-sync is removed |
+| `Sidebar.test.tsx` empty visible list prunes with `[]`; Shift-click uses the slice anchor | the joined-string dependency returns |
+| `dispatch.rs` `resume_agent` success shape; `resume_one` error after success | the arg name, mapping or first-error pick changes |
+
+### Verify
+
+```bash
+export PATH=$(ls -d $CLAUDE_JOB_DIR/tmp/node22/node-*/bin):$PATH
+cd desktop && npm run typecheck
+npx vitest run --maxWorkers=2 --testTimeout=60000 src/features/agents src/ui/Tree.test.tsx
+npx vitest run --maxWorkers=2 --testTimeout=60000
+cd src-tauri
+cargo test -j 4 --no-default-features --features online resume
+cargo test -j 4 resume -- --test-threads=1
+cargo fmt --check
+cargo clippy -j 4 --all-targets -- -D warnings
+cargo clippy -j 4 --no-default-features --features online --all-targets -- -D warnings
+```
