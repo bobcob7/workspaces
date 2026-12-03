@@ -379,6 +379,16 @@ describe("bulk slice", () => {
     expect(eligibilityContext({ busy: ["c"], environments: [], run: null, now: 0 })(entry({ key: "c" })).busy).toBe(true);
   });
 
+  it("eligibilityContext picks the environment whose name matches the entry, not the first one", () => {
+    const first = remoteEnvironment({ id: "env_7f3a", name: "linux-server" });
+    const second = remoteEnvironment({ id: "env_9b2c", name: "mac-box" });
+    const contextFor = eligibilityContext({ busy: [], environments: [first, second], run: null, now: 0 });
+
+    expect(contextFor(entry({ key: "m", environment: "mac-box" })).environment).toBe(second);
+    expect(contextFor(entry({ key: "f", environment: "linux-server" })).environment).toBe(first);
+    expect(contextFor(entry({ key: "u", environment: "unknown-box" })).environment).toBeUndefined();
+  });
+
   it("eligibilityContextFor reads busy agents, the remote environment and the clock from the store", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
