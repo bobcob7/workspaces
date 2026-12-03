@@ -98,6 +98,7 @@ describe("bulk slice", () => {
     await settle();
 
     const runId = store.getState().bulk.run?.id;
+    expect(runId).toMatch(/^bulk-\d+$/);
     expect(lastToast(store)).toMatchObject({
       severity: "error",
       message: "Couldn't resume 1 of 2 agents: a",
@@ -126,6 +127,7 @@ describe("bulk slice", () => {
     expect(toasts).toHaveLength(1);
     expect(toasts[0]).toMatchObject({ severity: "success", message: "Resumed 2 agents" });
     expect(toasts[0]).not.toHaveProperty("action");
+    expect(toasts[0]).not.toHaveProperty("detail");
     expect(api.listEntries).toHaveBeenCalledTimes(1);
     expect(store.getState().selection.active).toBe(false);
   });
@@ -235,6 +237,8 @@ describe("bulk slice", () => {
     });
     const store = testStore({ api: fakeApi({ resumeAgent, listEntries: vi.fn(async () => listingOf(entries)) }) });
 
+    store.dispatch(selectionStarted(["a", "b", "c"]));
+
     const running = store.dispatch(runBulk({ plan: planResume(store, entries, ["a", "b", "c"]) }));
     await settle();
     store.dispatch(stopRequested());
@@ -246,6 +250,7 @@ describe("bulk slice", () => {
     expect(resumeAgent).toHaveBeenCalledTimes(1);
     expect(store.getState().bulk.run?.items.map((item) => item.status)).toEqual(["done", "cancelled", "cancelled"]);
     expect(lastToast(store)).toMatchObject({ severity: "warning", message: "Stopped after resuming 1 of 3 agents" });
+    expect(store.getState().selection).toMatchObject({ active: true, keys: ["b", "c"] });
   });
 
   it("Stop after the run has finished changes nothing", async () => {
@@ -372,6 +377,117 @@ describe("bulk slice", () => {
     expect(contextFor(entry({ key: "r", environment: "linux-server" })).environment).toBe(environment);
     expect(contextFor(entry({ key: "l" })).environment).toBeUndefined();
     expect(eligibilityContext({ busy: ["c"], environments: [], run: null, now: 0 })(entry({ key: "c" })).busy).toBe(true);
+  });
+
+  it("eligibilityContextFor reads busy agents, the remote environment and the clock from the store", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-03T10:00:00Z"));
+      const base = testStore().getState();
+      const offline = remoteEnvironment({ status: "offline" });
+      const store = testStore({
+        state: {
+          agents: { ...base.agents, busy: ["fix-login"] },
+          environments: { ...base.environments, items: [offline] },
+        },
+      });
+
+      const contextFor = eligibilityContextFor(store.getState());
+
+      expect(contextFor(entry({ key: "fix-login" })).busy).toBe(true);
+      expect(contextFor(entry({ key: "other" })).busy).toBe(false);
+      const remote = contextFor(entry({ key: "r", environment: "linux-server" }));
+      expect(remote.environment).toEqual(offline);
+      expect(remote.now).toBe(Date.parse("2026-12-03T10:00:00Z"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Retry with no run at all says Nothing to retry", () => {
+    const store = testStore();
+
+    store.dispatch(undoRetryBulk({ kind: "retryBulk", target: "bulk-1" }));
+
+    expect(lastToast(store)).toMatchObject({ severity: "info", message: "Nothing to retry" });
+  });
+
+  it("a remove of a remote entry passes its environment to removeEntry", async () => {
+    const environment = remoteEnvironment();
+    const base = testStore().getState();
+    const remote = entry({ key: "r", workspaceId: "r", sessionId: "s-r", name: "r", environment: environment.name });
+    const api = fakeApi({ listEntries: vi.fn(async () => listingOf([])) });
+    const store = testStore({ api, state: { environments: { ...base.environments, items: [environment] } } });
+
+    await store.dispatch(runBulk({ plan: planRemove(store, [remote], ["r"]) }));
+
+    expect(api.removeEntry).toHaveBeenCalledWith("r", "s-r", false, environment.name);
+  });
+
+  it("remove runs three at a time, and starts the fourth when one settles", async () => {
+    const gates = new Map<string, ReturnType<typeof deferred>>();
+    const removeEntry = vi.fn(async (workspaceId: string | null) => {
+      const gate = deferred();
+      gates.set(String(workspaceId), gate);
+      await gate.promise;
+    });
+    const keys = ["k0", "k1", "k2", "k3"];
+    const entries = keys.map((key) => entry({ key, workspaceId: key, sessionId: null, name: key }));
+    const store = testStore({ api: fakeApi({ removeEntry, listEntries: vi.fn(async () => listingOf([])) }) });
+
+    const running = store.dispatch(runBulk({ plan: planRemove(store, entries, keys) }));
+    await settle();
+    expect(removeEntry).toHaveBeenCalledTimes(3);
+
+    gates.get("k0")?.resolve();
+    await settle();
+    expect(removeEntry).toHaveBeenCalledTimes(4);
+    expect(removeEntry).toHaveBeenLastCalledWith("k3", null, false, "local");
+
+    for (const gate of gates.values()) {
+      gate.resolve();
+    }
+    await running;
+  });
+
+  /** Runs four removes with three gated in flight, then Stops: k3 is the queued item. */
+  const stopWithQueuedRemove = async (open: string) => {
+    const gates = new Map<string, ReturnType<typeof deferred>>();
+    const removeEntry = vi.fn(async (workspaceId: string | null) => {
+      const gate = deferred();
+      gates.set(String(workspaceId), gate);
+      await gate.promise;
+    });
+    const entries = [
+      ...["k0", "k1", "k2", "k3"].map((key) => entry({ key, workspaceId: key, sessionId: null, name: key })),
+      entry({ key: "k3c", workspaceId: "k3c", sessionId: null, name: "k3c", parentId: "k3" }),
+    ];
+    const store = testStore({ api: fakeApi({ removeEntry, listEntries: vi.fn(async () => listingOf([])) }) });
+    store.dispatch(selected(open));
+
+    const running = store.dispatch(runBulk({ plan: planRemove(store, entries, ["k0", "k1", "k2", "k3"]) }));
+    await settle();
+    store.dispatch(stopRequested());
+    for (const key of ["k0", "k1", "k2"]) {
+      gates.get(key)?.resolve();
+    }
+    await running;
+    await settle();
+    return store;
+  };
+
+  it("Stop cancels a queued open agent and leaves it selected", async () => {
+    const store = await stopWithQueuedRemove("k3");
+
+    expect(store.getState().bulk.run?.items.map((item) => item.status)).toEqual(["done", "done", "done", "cancelled"]);
+    expect(store.getState().ui.selectedKey).toBe("k3");
+  });
+
+  it("Stop cancels the queued parent of the open agent, which stays selected", async () => {
+    const store = await stopWithQueuedRemove("k3c");
+
+    expect(store.getState().bulk.run?.items[3]).toMatchObject({ key: "k3", status: "cancelled" });
+    expect(store.getState().ui.selectedKey).toBe("k3c");
   });
 
   it("removeConfirmOpened and removeConfirmClosed set the confirmation keys", () => {

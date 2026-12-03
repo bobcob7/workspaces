@@ -275,6 +275,11 @@ describe("summarize", () => {
     expect(over.message.length).toBeLessThanOrEqual(100);
   });
 
+  it("a single resumed agent is singular, and included keys do not change a resume", () => {
+    expect(summarize("resume", [done("a")], {}, { included: 0, skipped: 0 }).message).toBe("Resumed 1 agent");
+    expect(summarize("resume", [done("a")], {}, { included: 2, skipped: 0 }).message).toBe("Resumed 1 agent");
+  });
+
   it("stopped without failures is a warning with retry", () => {
     expect(summarize("resume", [done("a"), cancelled("b")], {}, { included: 0, skipped: 0 })).toEqual({
       severity: "warning",
