@@ -152,7 +152,7 @@ phone popovers.
 
 ## SplitPane
 
-`<SplitPane id="listWidth.agents" orientation="vertical" defaultSize={300} min={220} max={520} label="Resize list" primary={<List/>} secondary={<Pane/>} />`
+`<SplitPane id="listWidth" orientation="vertical" defaultSize={300} min={220} max={520} label="Resize list" primary={<List/>} secondary={<Pane/>} />`
 
 | | |
 |---|---|
