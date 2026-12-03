@@ -105,6 +105,12 @@ describe("bulk slice", () => {
       action: { label: "Retry", command: { kind: "retryBulk", target: runId } },
     });
     expect(store.getState().selection.keys).toEqual(["a"]);
+    const items = store.getState().bulk.run?.items ?? [];
+    expect(items.find((item) => item.key === "a")).toMatchObject({
+      status: "failed",
+      error: { code: "internal", message: "no respawn" },
+    });
+    expect(items.find((item) => item.key === "b")).toMatchObject({ status: "done", error: null });
   });
 
   it("success: one success toast, one refresh, selection mode ends", async () => {
