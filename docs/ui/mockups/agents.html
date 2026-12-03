@@ -1086,8 +1086,8 @@
       <p class="screen__audit">Audit: ADR 0090</p>
       <ul class="screen__notes">
         <li>Nothing in the selection can be resumed, so <code>Resume 0</code> is disabled with the DisabledReason <code>None of the selected agents can be resumed.</code> (design.md §5).</li>
-        <li>The open disclosure <code>Can't be resumed (3)</code> gives each reason in the first matching row of design.md §2: lint-sweep is already starting, so it is running; ip-win is on a remote environment, and resuming several agents there isn't supported yet; scratch is a shell.</li>
-        <li>The remove side stays usable: lint-sweep is removable, so <code>Remove 1…</code> is enabled. ip-win is skipped because win-rig is offline, and scratch is skipped because a shell is closed from its pane. Both are listed in the closed <code>Can't be removed (2)</code> disclosure.</li>
+        <li>The open disclosure <code>Can't be resumed (3)</code> gives each reason in the first matching row of design.md §2: fix-login has status working, which counts as running (Already running); ip-win is on a remote environment, and resuming several agents there isn't supported yet; scratch is a shell.</li>
+        <li>The remove side stays usable: fix-login is removable, so <code>Remove 1…</code> is enabled. ip-win is skipped because win-rig is offline, and scratch is skipped because a shell is closed from its pane. Both are listed in the closed <code>Can't be removed (2)</code> disclosure.</li>
         <li>Strings from design.md §2 (eligibility) and §5 (bar). Built by T1 (selection.ts) and T8 (BulkBar).</li>
       </ul>
     </header>
@@ -1115,9 +1115,9 @@
             <div class="list__group"><span class="group-label">All agents</span><span class="count count--neutral">12</span></div>
             <div class="row" role="treeitem" aria-selected="true">
               <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
-              <span class="dot" data-status="starting"></span>
-              <span class="row__main"><span class="row__title">lint-sweep</span><span class="row__meta">Starting · ~/ws/lint-sweep</span></span>
-              <span class="row__trail">now</span>
+              <span class="dot" data-status="working"></span>
+              <span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Working · ~/ws/fix-login-4f2a</span></span>
+              <span class="row__trail">2m</span>
             </div>
             <div class="row" role="treeitem" aria-selected="true">
               <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
@@ -1142,7 +1142,7 @@
               <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-down"></span>Can't be resumed (3)</button>
               <div class="disclosure__body">
                 <ul class="stack" aria-label="Can't be resumed">
-                  <li>lint-sweep — Already running</li>
+                  <li>fix-login — Already running</li>
                   <li>ip-win — Resuming several agents on win-rig isn't supported yet; open it and use Resume</li>
                   <li>scratch — A shell can't be resumed</li>
                 </ul>
