@@ -789,6 +789,14 @@ describe("children in the selection", () => {
     expect(row("kid-b")).toHaveAccessibleDescription("");
   });
 
+  it("shows no hint on an unchecked parent whose child is checked", async () => {
+    setup();
+    await enter();
+    await userEvent.click(row("kid-a"));
+    expect(row("boss")).toHaveAccessibleDescription("");
+    expect(screen.queryByText(/children selected/)).not.toBeInTheDocument();
+  });
+
   it("says 1 child for a single descendant", async () => {
     const entries = [family()[0], family()[1]].filter((e): e is NonNullable<typeof e> => e !== undefined);
     const api = fakeApi();
