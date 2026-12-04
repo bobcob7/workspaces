@@ -176,6 +176,86 @@ describe("runBounded", () => {
   });
 });
 
+describe("runBounded callbacks that throw", () => {
+  it("settles every task, keeps the limit and the dependency order, and starts nothing after it resolves", async () => {
+    const order: string[] = [];
+    let inflight = 0;
+    let peak = 0;
+    let settleCalls = 0;
+    const gates = { a: deferred(), b: deferred(), c: deferred(), d: deferred() };
+    const mk = (key: keyof typeof gates, dependsOn?: string[]): BulkTask => ({
+      key,
+      dependsOn,
+      run: async () => {
+        order.push(`start:${key}`);
+        inflight += 1;
+        peak = Math.max(peak, inflight);
+        await gates[key].promise;
+        inflight -= 1;
+        order.push(`end:${key}`);
+      },
+    });
+    const errors: unknown[] = [];
+    const settledKeys: string[] = [];
+    const finished = runBounded([mk("a"), mk("b"), mk("c", ["a"]), mk("d")], {
+      concurrency: 2,
+      onSettle: (outcome) => {
+        settleCalls += 1;
+        settledKeys.push(outcome.key);
+        if (settleCalls === 1) {
+          throw new Error("listener blew up");
+        }
+      },
+      onCallbackError: (err) => errors.push(err),
+    });
+    const result = vi.fn();
+    void finished.then(result, result);
+    await flush();
+    gates.a.resolve();
+    await flush();
+    expect(result).not.toHaveBeenCalled();
+    expect(order.indexOf("start:c")).toBeGreaterThan(order.indexOf("end:a"));
+    for (const key of ["b", "c", "d"] as const) {
+      gates[key].resolve();
+      await flush();
+    }
+    const outcomes = await finished;
+    expect(outcomes.map((o) => o.status)).toEqual(["done", "done", "done", "done"]);
+    expect(settledKeys.sort()).toEqual(["a", "b", "c", "d"]);
+    expect(peak).toBeLessThanOrEqual(2);
+    expect(errors).toHaveLength(1);
+    const startsAtResolve = order.filter((entry) => entry.startsWith("start:")).length;
+    await flush();
+    expect(order.filter((entry) => entry.startsWith("start:")).length).toBe(startsAtResolve);
+    expect(startsAtResolve).toBe(4);
+  });
+
+  it("a throwing onStart does not reject the run or skip the task", async () => {
+    const ran: string[] = [];
+    const outcomes = await runBounded(
+      [1, 2].map((n) => ({ key: `k${n}`, run: async () => void ran.push(`k${n}`) })),
+      {
+        concurrency: 1,
+        onStart: () => {
+          throw new Error("boom");
+        },
+      },
+    );
+    expect(ran).toEqual(["k1", "k2"]);
+    expect(outcomes.map((o) => o.status)).toEqual(["done", "done"]);
+  });
+
+  it("a throwing shouldStop does not reject the run", async () => {
+    const outcomes = await runBounded([{ key: "k", run: async () => undefined }], {
+      concurrency: 1,
+      shouldStop: () => {
+        throw new Error("boom");
+      },
+    });
+    expect(outcomes).toEqual([done("k")]);
+  });
+});
+
 describe("summarize", () => {
   it("success messages for resume and remove, with included and skipped", () => {
     expect(summarize("resume", [done("a"), done("b")], {}, { included: 0, skipped: 0 })).toEqual({

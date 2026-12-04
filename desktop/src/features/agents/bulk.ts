@@ -23,15 +23,31 @@ export interface BulkRunOptions {
   readonly shouldStop?: () => boolean;
   readonly onStart?: (key: string) => void;
   readonly onSettle?: (outcome: BulkOutcome) => void;
+  /** Receives whatever shouldStop, onStart or onSettle throws; the run goes on. Without it such errors are dropped. */
+  readonly onCallbackError?: (error: unknown) => void;
 }
 
+/** Calls a caller-supplied callback so that a throw is recorded and cannot reject the run or leave tasks orphaned. */
+const guarded = <T>(options: BulkRunOptions, call: () => T, fallback: T): T => {
+  try {
+    return call();
+  } catch (err: unknown) {
+    try {
+      options.onCallbackError?.(err);
+    } catch {
+      // The recorder itself failed: nothing more can be done, and the run must still finish.
+    }
+    return fallback;
+  }
+};
+
 const settle = async (task: BulkTask, options: BulkRunOptions): Promise<BulkOutcome> => {
-  if (options.shouldStop?.() === true) {
+  if (guarded(options, () => options.shouldStop?.() === true, false)) {
     const cancelled: BulkOutcome = { key: task.key, status: "cancelled" };
-    options.onSettle?.(cancelled);
+    guarded(options, () => options.onSettle?.(cancelled), undefined);
     return cancelled;
   }
-  options.onStart?.(task.key);
+  guarded(options, () => options.onStart?.(task.key), undefined);
   let outcome: BulkOutcome;
   try {
     await task.run();
@@ -39,13 +55,13 @@ const settle = async (task: BulkTask, options: BulkRunOptions): Promise<BulkOutc
   } catch (err: unknown) {
     outcome = { key: task.key, status: "failed", error: toAppError(err) };
   }
-  options.onSettle?.(outcome);
+  guarded(options, () => options.onSettle?.(outcome), undefined);
   return outcome;
 };
 
 /**
  * Runs at most `concurrency` tasks at once; a task starts only after every task it depends on has settled (among ready tasks, in list order);
- * never rejects for a task's failure; outcomes in task order. A dependency cycle doesn't deadlock: when nothing runs, the first waiting task starts.
+ * never rejects, for a task's failure or a throwing callback (see onCallbackError); outcomes in task order. A dependency cycle doesn't deadlock: when nothing runs, the first waiting task starts.
  */
 export const runBounded = (tasks: readonly BulkTask[], options: BulkRunOptions): Promise<readonly BulkOutcome[]> => {
   const limit = Number.isNaN(options.concurrency) ? 1 : Math.max(1, Math.floor(options.concurrency));

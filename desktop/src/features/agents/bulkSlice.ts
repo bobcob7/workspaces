@@ -208,6 +208,7 @@ export const runBulk = createAppThunk<void, { readonly plan: BulkPlan }>(
         shouldStop: () => getState().bulk.run?.stopping === true,
         onStart: (key) => dispatch(itemStarted(key)),
         onSettle: (outcome) => dispatch(itemSettled(outcome)),
+        onCallbackError: (error) => console.error("bulk run: a callback threw", error),
       });
 
       if (plan.action === "remove") {
