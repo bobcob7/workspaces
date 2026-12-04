@@ -245,6 +245,33 @@ describe("runBounded callbacks that throw", () => {
     expect(outcomes.map((o) => o.status)).toEqual(["done", "done"]);
   });
 
+  it("a throwing onSettle for a cancelled task does not reject the run", async () => {
+    const outcomes = await runBounded(
+      [1, 2].map((n) => ({ key: `k${n}`, run: async () => undefined })),
+      {
+        concurrency: 1,
+        shouldStop: () => true,
+        onSettle: () => {
+          throw new Error("boom");
+        },
+      },
+    );
+    expect(outcomes).toEqual([cancelled("k1"), cancelled("k2")]);
+  });
+
+  it("a throwing onCallbackError does not reject the run either", async () => {
+    const outcomes = await runBounded([{ key: "k", run: async () => undefined }], {
+      concurrency: 1,
+      onStart: () => {
+        throw new Error("boom");
+      },
+      onCallbackError: () => {
+        throw new Error("recorder boom");
+      },
+    });
+    expect(outcomes).toEqual([done("k")]);
+  });
+
   it("a throwing shouldStop does not reject the run", async () => {
     const outcomes = await runBounded([{ key: "k", run: async () => undefined }], {
       concurrency: 1,
