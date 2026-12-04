@@ -5,6 +5,8 @@ import styles from "./Sidebar.module.css";
 export interface SelectionHeaderProps {
   readonly active: boolean;
   readonly count: number; // selected keys
+  /** How many of them have no row on screen (a hidden, filtered-out or collapsed child selected through its parent). */
+  readonly notShown?: number;
   readonly allSelected: boolean; // every matching row on screen is selected
   readonly onStart: () => void;
   readonly onSelectAll: () => void;
@@ -16,6 +18,7 @@ export interface SelectionHeaderProps {
 export const SelectionHeader = ({
   active,
   count,
+  notShown = 0,
   allSelected,
   onStart,
   onSelectAll,
@@ -61,7 +64,9 @@ export const SelectionHeader = ({
   }
   return (
     <span ref={bar} className={`${styles.selectionBar} ${styles.selectionBarOn}`}>
-      <span role="status">{`${count} selected`}</span>
+      <span role="status" className={notShown > 0 ? styles.selectionCount : undefined}>
+        {notShown > 0 ? `${count} selected (${notShown} not shown)` : `${count} selected`}
+      </span>
       {allSelected ? null : (
         <Button size="small" className={styles.selectAction} onClick={onSelectAll}>
           Select all

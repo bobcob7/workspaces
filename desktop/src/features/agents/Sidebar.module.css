@@ -47,6 +47,11 @@
   white-space: nowrap;
 }
 
+/* The longer "(M not shown)" text takes its own line above the buttons. */
+.selectionCount {
+  flex: 1 0 100%;
+}
+
 @media (max-width: 720px) {
   .selectAction {
     min-height: var(--hit-target-min);
