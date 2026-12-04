@@ -28,7 +28,7 @@ import {
   stopRequested,
   type BulkItemStatus,
 } from "./bulkSlice";
-import { eligibilityContext, planBulk, withDescendants } from "./selection";
+import { eligibilityContext, planBulk, retainedKeys, subtreeKeys, treeOrder, withDescendants } from "./selection";
 import {
   allSelected as selectAllKeys,
   keyToggled,
@@ -104,6 +104,24 @@ const visibleTreeRows = (
     ...(node.children.length > 0 && expanded.has(node.key) ? visibleTreeRows(node.children, expanded) : []),
   ]);
 
+/** The text under a checked parent: how many of its descendants are selected ("3 children selected", "2 of 3 children selected"). */
+const selectionHintOf = (m: number, k: number): string | null => {
+  if (m === 0) {
+    return null;
+  }
+  if (k === m) {
+    return `${m} ${m === 1 ? "child" : "children"} selected`;
+  }
+  return `${k} of ${m} children selected`;
+};
+
+/** `keys` and their descendants, with the last given key still last, so it stays the anchor for a Shift-click range. */
+const expandedKeepingLast = (entries: readonly Entry[], keys: readonly string[]): string[] => {
+  const all = withDescendants(entries, keys);
+  const last = keys.at(-1);
+  return last === undefined ? all : [...all.filter((key) => key !== last), last];
+};
+
 /** The filters in words, for the empty state's sentence. */
 const describeFilters = (query: string, status: StatusFilter, environment: string | null): string => {
   const parts: string[] = [];
@@ -173,14 +191,16 @@ export const Sidebar = (): JSX.Element => {
     () => eligibilityContext({ busy, environments, run: bulkRun, now: Date.now() }),
     [busy, environments, bulkRun],
   );
+  // Tree order over every entry, so selected children that are hidden, filtered out or collapsed are planned too.
   const orderedSelected = useMemo(
-    () => visibleRows.map((row) => row.key).filter((key) => checkedKeys.has(key)),
-    [visibleRows, checkedKeys],
+    () => treeOrder(allEntries).filter((key) => checkedKeys.has(key)),
+    [allEntries, checkedKeys],
   );
   const resumePlan = useMemo(() => planBulk("resume", allEntries, orderedSelected, ctxFor), [allEntries, orderedSelected, ctxFor]);
-  const removePlan = useMemo(() => planBulk("remove", allEntries, withDescendants(allEntries, orderedSelected), ctxFor), [allEntries, orderedSelected, ctxFor]);
+  const removePlan = useMemo(() => planBulk("remove", allEntries, orderedSelected, ctxFor), [allEntries, orderedSelected, ctxFor]);
+  // Retry reopens the confirmation with exactly the failed and cancelled keys: no expansion here (R1).
   const confirmPlan = useMemo(
-    () => planBulk("remove", allEntries, withDescendants(allEntries, confirmKeys ?? []), ctxFor),
+    () => planBulk("remove", allEntries, confirmKeys ?? [], ctxFor),
     [allEntries, confirmKeys, ctxFor],
   );
   // The status of each row in the run, so its row can show a spinner, a failed tag or not started.
@@ -190,12 +210,36 @@ export const Sidebar = (): JSX.Element => {
   );
   const bulkActionOf = bulkRun?.action;
   const visibleKeys = useMemo(() => visibleRows.map((row) => row.key), [visibleRows]);
-  // A filter, a collapse or a refresh can take a selected row off screen: drop it, so nothing unseen is acted on.
+  const selectedKeys = selection.keys;
+  const visibleSet = useMemo(() => new Set(visibleKeys), [visibleKeys]);
+  const notShown = useMemo(() => selectedKeys.filter((key) => !visibleSet.has(key)).length, [selectedKeys, visibleSet]);
+  // The selected agents in tree order, for the bar's Selected agents panel.
+  const selectedAgents = useMemo(() => {
+    const byKey = new Map(allEntries.map((e) => [e.key, e] as const));
+    return orderedSelected.flatMap((key) => {
+      const entry = byKey.get(key);
+      return entry === undefined
+        ? []
+        : [{ key, name: entry.name, parentName: parentOf(allEntries, entry)?.name ?? null, shown: visibleSet.has(key) }];
+    });
+  }, [allEntries, orderedSelected, visibleSet]);
+  // A filter, a collapse or a refresh can take a selected row off screen: drop it, unless a selected ancestor that stays brought it (R2).
   useEffect(() => {
     if (selectionActive) {
-      dispatch(selectionPruned(visibleKeys));
+      dispatch(selectionPruned(retainedKeys(allEntries, selectedKeys, visibleKeys)));
     }
-  }, [dispatch, selectionActive, visibleKeys]);
+  }, [dispatch, selectionActive, allEntries, selectedKeys, visibleKeys]);
+  // How many of a checked row's descendants are selected, for its hint (R3).
+  const hintFor = (key: string): string | null => {
+    if (!checkedKeys.has(key)) {
+      return null;
+    }
+    const below = subtreeKeys(allEntries, key);
+    return selectionHintOf(below.length, below.filter((k) => checkedKeys.has(k)).length);
+  };
+  const toggleKey = (key: string): void => {
+    dispatch(keyToggled({ key, subtree: subtreeKeys(allEntries, key) }));
+  };
   useShortcut(
     "Escape",
     () => {
@@ -272,9 +316,10 @@ export const Sidebar = (): JSX.Element => {
               <SelectionHeader
                 active={selectionActive}
                 count={selection.keys.length}
+                notShown={notShown}
                 allSelected={allMatchingSelected}
                 onStart={() => dispatch(selectionStarted([]))}
-                onSelectAll={() => dispatch(selectAllKeys(selectableAllKeys))}
+                onSelectAll={() => dispatch(selectAllKeys(withDescendants(allEntries, selectableAllKeys)))}
                 onClear={() => dispatch(selectionCleared())}
                 onDone={() => dispatch(selectionEnded())}
               />
@@ -292,15 +337,17 @@ export const Sidebar = (): JSX.Element => {
                     ? {
                         checkedKeys,
                         anchorKey: selection.anchor,
-                        onToggle: (key) => dispatch(keyToggled({ key, subtree: [] })),
-                        onRange: (keys) => dispatch(rangeSelected(keys)),
+                        onToggle: toggleKey,
+                        onRange: (keys) => dispatch(rangeSelected(withDescendants(allEntries, keys))),
                       }
                     : undefined
                 }
-                onModifierSelect={selectionActive ? undefined : (_kind, keys) => dispatch(selectionStarted(keys))}
-                renderItem={(item) => (
+                onModifierSelect={selectionActive ? undefined : (_kind, keys) => dispatch(selectionStarted(expandedKeepingLast(allEntries, keys)))}
+                renderItem={(item, { hintId }) => (
                   <EntryRow
                     entry={item.entry}
+                    selectionHint={selectionActive ? hintFor(item.entry.key) : null}
+                    hintId={hintId}
                     muted={!item.match}
                     parentName={item.parentEnvironment === null ? null : item.parentName}
                     parentEnvironment={item.parentEnvironment}
@@ -334,6 +381,8 @@ export const Sidebar = (): JSX.Element => {
           {selectionActive || (bulkRun !== null && !bulkRun.finished) ? (
             <BulkBar
               selectedCount={orderedSelected.length}
+              selectedAgents={selectedAgents}
+              onToggleSelected={toggleKey}
               resumePlan={resumePlan}
               removePlan={removePlan}
               run={bulkRun}

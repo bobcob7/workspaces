@@ -346,7 +346,8 @@ describe("selection mode", () => {
     const openBefore = store.getState().ui.selectedKey;
     await enterSelection();
     await userEvent.click(row("orchestrate"));
-    expect(store.getState().selection.keys).toEqual(["orch"]);
+    // Checking a parent checks everything it started, hidden children included (R1).
+    expect(store.getState().selection.keys).toEqual(["orch", "rev", "t1", "t1r"]);
     await userEvent.click(row("orchestrate"));
     expect(store.getState().selection.keys).toEqual([]);
     expect(store.getState().ui.selectedKey).toBe(openBefore);
@@ -358,7 +359,7 @@ describe("selection mode", () => {
     await enterSelection();
     await userEvent.click(row("orchestrate"));
     await userEvent.click(row("solo"));
-    expect(store.getState().selection.keys).toEqual(["orch", "solo"]);
+    expect(store.getState().selection.keys).toEqual(["orch", "rev", "t1", "t1r", "solo"]);
     await userEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(store.getState().selection.keys).toEqual([]);
     expect(store.getState().selection.active).toBe(true);
@@ -389,7 +390,7 @@ describe("selection mode", () => {
     await user.click(row("scratch"));
     await user.keyboard("{/Shift}");
     expect(store.getState().selection.anchor).toBe("orch");
-    expect(new Set(store.getState().selection.keys)).toEqual(new Set(["orch", "solo", "hid", "shell"]));
+    expect(new Set(store.getState().selection.keys)).toEqual(new Set(["orch", "rev", "t1", "t1r", "solo", "hid", "hidkid", "shell"]));
   });
 
   it("an empty list prunes the selection with an empty key list", async () => {
@@ -419,8 +420,8 @@ describe("selection mode", () => {
     renderWithStore(<Sidebar />, store);
     await enterSelection();
     await userEvent.click(screen.getByRole("button", { name: "Select all" }));
-    // lint-sweep is hidden and shown only as a dimmed context row; the children of collapsed orchestrate are off screen.
-    expect(new Set(store.getState().selection.keys)).toEqual(new Set(["orch", "solo", "shell"]));
+    // lint-sweep is hidden and shown only as a dimmed context row, so it is left out; orchestrate brings its descendants.
+    expect(new Set(store.getState().selection.keys)).toEqual(new Set(["orch", "rev", "t1", "t1r", "solo", "shell"]));
   });
 
   it("a filter change drops selected rows it hides", async () => {
@@ -430,7 +431,8 @@ describe("selection mode", () => {
     await userEvent.click(row("orchestrate"));
     await userEvent.click(row("solo"));
     await userEvent.type(screen.getByLabelText("Search agents"), "orchestrate");
-    await waitFor(() => expect(store.getState().selection.keys).toEqual(["orch"]));
+    // solo, selected on its own, is dropped; orchestrate keeps what it brought, although those rows are collapsed away (R2).
+    await waitFor(() => expect(store.getState().selection.keys).toEqual(["orch", "rev", "t1", "t1r"]));
   });
 
   it("collapsing a parent drops its selected children", async () => {
@@ -439,7 +441,7 @@ describe("selection mode", () => {
     renderWithStore(<Sidebar />, store);
     await enterSelection();
     await userEvent.click(row("t1-impl"));
-    expect(store.getState().selection.keys).toEqual(["t1"]);
+    expect(store.getState().selection.keys).toEqual(["t1", "t1r"]);
     await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
     expect(within(tree()).queryByText("t1-impl")).not.toBeInTheDocument();
     expect(store.getState().selection.keys).toEqual([]);
@@ -588,7 +590,7 @@ describe("bulk actions", () => {
     store.dispatch(fetchEntries.fulfilled({ entries: [...treeEntries()], warnings: [] }, "req"));
     renderWithStore(<Sidebar />, store);
     await expand("orchestrate");
-    await select("orchestrate", "t1-impl");
+    await select("orchestrate");
     await userEvent.click(screen.getByRole("button", { name: /^Remove \d+…$/ }));
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^Remove \d+ agents$/ }));
     expect(store.getState().bulk.confirmKeys).toBeNull();
@@ -674,13 +676,13 @@ describe("bulk actions", () => {
     renderWithStore(<Sidebar />, store);
     await select("alpha");
     await userEvent.click(screen.getByRole("button", { name: "Resume 1" }));
-    expect(await screen.findByText("Resuming… 0 of 1")).toBeInTheDocument();
+    expect(await screen.findByText("Resuming… 0 of 1 · alpha")).toBeInTheDocument();
     expect(screen.getByRole("progressbar", { name: "Bulk progress" })).toBeInTheDocument();
     expect(await screen.findByRole("progressbar", { name: "Resuming alpha" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
     await userEvent.click(screen.getByRole("button", { name: "Stop" }));
     expect(store.getState().bulk.run?.stopping).toBe(true);
     await userEvent.click(screen.getByRole("button", { name: "Done" }));
-    expect(screen.getByText("Resuming… 0 of 1")).toBeInTheDocument();
+    expect(screen.getByText("Resuming… 0 of 1 · alpha")).toBeInTheDocument();
   });
 });
