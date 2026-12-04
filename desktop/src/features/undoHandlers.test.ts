@@ -16,6 +16,7 @@ const allKinds: readonly UndoKind[] = [
   "fetchAll",
   "fetchRepo",
   "syncGlobal",
+  "retryBulk",
 ];
 
 describe("undo handlers", () => {

@@ -4,8 +4,11 @@ import type { Entry, LoopAttention } from "../../api";
 import { age, repoLabel } from "../../format";
 import { ArrowReturnIcon } from "../../ui/icons";
 import { ListRow } from "../../ui/List";
+import { Spinner } from "../../ui/Spinner";
 import { StatusDot } from "../../ui/StatusDot";
 import { Tag } from "../../ui/Tag";
+import type { BulkItemStatus } from "./bulkSlice";
+import type { BulkAction } from "./selection";
 import { isFailed } from "./progress";
 import { stepLabel } from "./runner";
 import { dotStatusOf, statusLabels } from "./status";
@@ -56,13 +59,51 @@ export interface EntryRowProps {
   readonly parentEnvironment?: string | null;
   /** Makes the row a button; the tree passes none, since its item is clickable. */
   readonly onClick?: () => void;
+  readonly bulkStatus?: BulkItemStatus | undefined;
+  readonly bulkAction?: BulkAction | undefined;
 }
 
+/** The bulk mark for a row: a spinner while it runs, a failed or not-started tag; nothing for the other states. */
+const bulkMarkOf = (
+  name: string,
+  status: BulkItemStatus | undefined,
+  action: BulkAction | undefined,
+): JSX.Element | null => {
+  if (status === "running") {
+    return <Spinner size={16} label={`${action === "remove" ? "Removing" : "Resuming"} ${name}`} />;
+  }
+  if (status === "failed") {
+    return <Tag tone="danger">failed</Tag>;
+  }
+  if (status === "cancelled") {
+    return <Tag>not started</Tag>;
+  }
+  return null;
+};
+
 /** An agent as a list row: status dot and word, name, environment and state tags, the step line, and its age. The row is clickable through its tree item. */
-export const EntryRow = ({ entry, muted = false, parentName = null, parentEnvironment = null, onClick }: EntryRowProps): JSX.Element => {
+export const EntryRow = ({
+  entry,
+  muted = false,
+  parentName = null,
+  parentEnvironment = null,
+  onClick,
+  bulkStatus,
+  bulkAction,
+}: EntryRowProps): JSX.Element => {
   const offline = !entry.environmentOnline;
   const stale = entry.environmentOnline && entry.snapshotStale;
   const parentLine = startedBy(parentName, parentEnvironment);
+  const bulkMark = bulkMarkOf(entry.name, bulkStatus, bulkAction);
+  const progress =
+    entry.rollup !== null ? (
+      <StepProgress
+        label={`${entry.name} progress`}
+        done={entry.rollup.done}
+        total={entry.rollup.total}
+        failed={isFailed(entry)}
+      />
+    ) : null;
   const row = (
     <ListRow
       muted={muted || entry.hidden || offline || stale}
@@ -103,14 +144,12 @@ export const EntryRow = ({ entry, muted = false, parentName = null, parentEnviro
       }
       meta={<span className={styles.age}>{age(entry.updatedAt ?? entry.createdAt)}</span>}
       trailing={
-        entry.rollup !== null ? (
-          <StepProgress
-            label={`${entry.name} progress`}
-            done={entry.rollup.done}
-            total={entry.rollup.total}
-            failed={isFailed(entry)}
-          />
-        ) : undefined
+        bulkMark !== null ? (
+          <>
+            {bulkMark}
+            {progress}
+          </>
+        ) : (progress ?? undefined)
       }
     />
   );

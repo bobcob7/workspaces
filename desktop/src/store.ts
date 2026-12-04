@@ -3,6 +3,7 @@ import { useDispatch, useSelector, useStore } from "react-redux";
 import type { Api } from "./api";
 import { agentsReducer } from "./features/agents/agentsSlice";
 import { artifactsReducer } from "./features/artifacts/artifactsSlice";
+import { bulkReducer } from "./features/agents/bulkSlice";
 import { actionsReducer } from "./features/reviews/actionsSlice";
 import { environmentsReducer } from "./features/environments/environmentsSlice";
 import { conversationsReducer } from "./features/conversation/conversationSlice";
@@ -12,6 +13,7 @@ import { reposReducer } from "./features/repos/reposSlice";
 import { reportsReducer } from "./features/reviews/reportsSlice";
 import { reviewsListener } from "./features/reviews/reviewsListener";
 import { reviewsReducer } from "./features/reviews/reviewsSlice";
+import { selectionReducer } from "./features/agents/selectionSlice";
 import { settingsReducer } from "./features/settings/settingsSlice";
 import { statsReducer } from "./features/stats/statsSlice";
 import type { TerminalHost } from "./features/terminals/host";
@@ -30,6 +32,7 @@ export const rootReducer = combineReducers({
   actions: actionsReducer,
   agents: agentsReducer,
   artifacts: artifactsReducer,
+  bulk: bulkReducer,
   conversations: conversationsReducer,
   environments: environmentsReducer,
   loopData: loopDataReducer,
@@ -37,6 +40,7 @@ export const rootReducer = combineReducers({
   repos: reposReducer,
   reports: reportsReducer,
   reviews: reviewsReducer,
+  selection: selectionReducer,
   settings: settingsReducer,
   stats: statsReducer,
   terminals: terminalsReducer,

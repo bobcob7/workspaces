@@ -37,6 +37,20 @@ Rules:
 6. Disabled actions stay in place with a visible reason ([feedback](feedback.md#disabled-states)). Actions that can never apply here (desktop-only on web) are not rendered.
 7. A label that opens a dialog, menu or another view ends with `…` ("Rename…", "Review with options…", "Watched repos…")[^apple-ellipsis]. `▾` icons mark menu buttons instead of `…`.
 
+### Selection mode
+
+The Agents list can select several agents to resume or remove them at once (ADR 0090, design.md §3).
+
+- **Entry points:** the `Select` text button in the All agents heading (desktop and phone); Ctrl/⌘-click a row (starts the selection with that row); Shift-click a row (starts it with the rows from the open row to the clicked one).
+- **In the mode:** a click, tap, Space or Enter on a row toggles it and does not open the agent. Ctrl/⌘-click toggles; Shift-click selects every row on screen between the last toggled row (or the open row) and the clicked one. ↑ ↓ Home End ← → move focus and expand or collapse as they do today, without changing the selection.
+- **A parent brings its subtree.** Toggling a row applies to it and all its descendants (children, grandchildren, …), hidden, filtered-out and collapsed ones included, never to its ancestors or siblings. Unchecking a child leaves its parent checked, and a parent stays checked, never indeterminate, when some descendants are unchecked. Ctrl/⌘-click, Shift-click, ranges and Select all bring descendants too; Retry does not.
+- **Select all** selects every matching row on screen and all their descendants; dimmed context rows are left out but can be toggled one by one. **Clear** empties the selection and stays in the mode. **Done** or **Esc** leaves the mode and clears it. Esc does nothing while a dialog or menu is open, or in a text field.
+- **What stays selected.** When the rows on screen change (search, filters, Show hidden, collapsing a parent, a refresh), a selected row is kept when it is on screen or when a selected ancestor that is itself kept holds it. Any other selected row is dropped. So a hidden child chosen through its parent stays; an agent chosen on its own and then filtered out is dropped.
+- **Showing what is selected.** The count reads `{N} selected`, or `{N} selected ({M} not shown)`. The bulk bar has a closed `Selected agents` disclosure that lists every selected agent, with `under {parent}` and `not shown`; a checkbox in it unchecks the agent and its descendants. A checked parent row shows `{k} of {m} children selected` (`{m} children selected`, `1 child selected`).
+- **Needs input** is hidden while selecting, so each agent is one row.
+- **Phone:** the same controls; the whole row is the tap target, and the bar sits above the bottom navigation.
+- No shortcut row is added: the Esc row in the table above already covers leaving the mode.
+
 ### Action priority per pane
 
 Listed highest first. The first is the primary; the next ones stay visible

@@ -1,0 +1,87 @@
+.bar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface-raised);
+  border-top: 1px solid var(--color-border);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.action {
+  white-space: nowrap;
+}
+
+.progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.status {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Both "Can't be ..." disclosures can be long: cap them so the bar never covers the heading buttons. */
+.skipped {
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.list {
+  margin: 0;
+  padding-inline-start: var(--space-4);
+}
+
+@media (max-width: 720px) {
+  .action {
+    min-height: var(--hit-target-min);
+  }
+}
+
+/* The Selected agents list scrolls inside the bar, so a long selection never covers the list. */
+.selectedList {
+  display: flex;
+  flex-direction: column;
+  max-height: 30vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+/* An item is never squeezed below its content: the list scrolls instead. */
+.selectedItem {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--hit-target-min);
+}
+
+/* The name and its muted notes stack in one column, so the checkbox stays centred beside them. */
+.selectedText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.muted {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.selectedCheck {
+  min-width: var(--hit-target-min);
+  min-height: var(--hit-target-min);
+}

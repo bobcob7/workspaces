@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Entry, WsRunner } from "../../api";
@@ -154,5 +154,49 @@ describe("EntryRow started from another environment", () => {
     renderChild({ environment: "local", detail: "Report" }, "plan-scope", null);
     expect(screen.getByText("Started by plan-scope")).toBeInTheDocument();
     expect(screen.queryByText(/ on /)).not.toBeInTheDocument();
+  });
+});
+
+describe("bulk status", () => {
+  it("shows a spinner while its bulk item runs, and failed / not started tags", async () => {
+    const { rerender } = render(<EntryRow entry={entry({ name: "fix-login" })} bulkStatus="running" bulkAction="resume" />);
+    expect(await screen.findByRole("progressbar", { name: "Resuming fix-login" })).toBeInTheDocument();
+    rerender(<EntryRow entry={entry({ name: "fix-login" })} bulkStatus="running" bulkAction="remove" />);
+    expect(await screen.findByRole("progressbar", { name: "Removing fix-login" })).toBeInTheDocument();
+    rerender(<EntryRow entry={entry({ name: "fix-login" })} bulkStatus="failed" bulkAction="remove" />);
+    expect(screen.getByText("failed")).toHaveClass("danger");
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    rerender(<EntryRow entry={entry({ name: "fix-login" })} bulkStatus="cancelled" bulkAction="resume" />);
+    expect(screen.getByText("not started")).toBeInTheDocument();
+    expect(screen.queryByText("failed")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["done", "resume"],
+    ["queued", "remove"],
+  ] as const)("shows nothing for a %s bulk item", async (bulkStatus, bulkAction) => {
+    const plain = render(<EntryRow entry={entry({ name: "fix-login" })} />);
+    const before = shape(plain.container);
+    plain.unmount();
+    const { container } = render(
+      <EntryRow entry={entry({ name: "fix-login" })} bulkStatus={bulkStatus} bulkAction={bulkAction} />,
+    );
+    // Spinner renders nothing for its first 400 ms, so wait past that before asserting nothing appeared.
+    await act(() => new Promise<void>((resolve) => window.setTimeout(resolve, 500)));
+    expect(shape(container)).toEqual(before);
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(screen.queryByText("failed")).not.toBeInTheDocument();
+    expect(screen.queryByText("not started")).not.toBeInTheDocument();
+  });
+
+  it("without bulkStatus nothing changes", () => {
+    const plain = render(<EntryRow entry={entry({ name: "fix-login" })} />);
+    const before = shape(plain.container);
+    plain.unmount();
+    const { container } = render(<EntryRow entry={entry({ name: "fix-login" })} bulkStatus={undefined} bulkAction={undefined} />);
+    expect(shape(container)).toEqual(before);
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(screen.queryByText("failed")).not.toBeInTheDocument();
+    expect(screen.queryByText("not started")).not.toBeInTheDocument();
   });
 });

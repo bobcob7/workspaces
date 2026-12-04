@@ -2082,6 +2082,7 @@
     terminal_close: () => null,
     stop_agent: () => null,
     remove_entry: () => null,
+    resume_agent: ({ workspaceId }) => ({ id: workspaceId, restored: true, state: "stopped" }),
     open_external: () => null,
     workspace_open: ({ with: openWith, path, repos }) => {
       const dir = openWith === "editor" && repos.length === 1 ? `${path}/${repos[0]}` : path;
@@ -2140,6 +2141,8 @@
   });
 
   window.__TAURI_MOCK__ = mock;
+  // Every command in call order ({ cmd, args }), e.g. to read the order of resume_agent and remove_entry in a bulk run.
+  window.__mockCalls = mock.calls;
 
   window.__TAURI_INTERNALS__ = {
     metadata: {

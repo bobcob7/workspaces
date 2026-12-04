@@ -27,6 +27,14 @@ const EXTRA = new Set([
   "conversation-needs-input-dark-phone.png",
   "settings-models-light-phone.png",
   "artifacts-notices-light-desktop.png",
+  "agents-select-dark-desktop.png",
+  "agents-select-dark-phone.png",
+  "agents-bulk-remove-light-desktop.png",
+  "agents-bulk-failed-dark-phone.png",
+  "agents-select-children-light-desktop.png",
+  "agents-select-not-shown-dark-phone.png",
+  "agents-bulk-remove-kept-dark-desktop.png",
+  "agents-bulk-resume-order-light-phone.png",
 ]);
 
 const read = (f) => fs.readFileSync(path.join(dir, f), "utf8");

@@ -261,8 +261,21 @@ and moves actions into `⋯` as width shrinks. Phone: Back, title, primary, `⋯
 | Use | Every list column (repos, PRs, loops, artifacts, settings groups, stats windows) | Agents (parents and children), wiki pages |
 | A11y | `role="listbox"` with `aria-activedescendant` or roving `tabIndex`; `aria-selected` | `role="tree"`, `treeitem`, `aria-expanded`, `aria-level` |
 | Keys | ↑ ↓ Home End, Enter | plus ← → |
+| Multi-select | — | Tree only: `aria-multiselectable="true"` on the tree, `aria-selected` on each row, a decorative check box (`aria-hidden`, before the chevron), and the row is the control: no second focusable checkbox, so the roving tab stop stays one per tree. A plain click, Space or Enter toggles the row and its descendants; a checked row with descendants shows muted `{k} of {m} children selected` (also its accessible description); Ctrl/⌘-click and Shift-click extend the selection (see [navigation](navigation.md#selection-mode)) |
 | Row | `ListRow`: leading slot (StatusDot), primary text, meta, trailing slot (tags, age); `--row-height`; selected `--color-surface-selected`; hover `--color-surface-hover` |
 | Replaces | Sidebar TreeList, WikiTree, ReviewsList, ReposList, LoopGroup lists, ArtifactsList, SettingsList and StatsList (copy-pasted, audit A68) |
+
+## BulkBar
+
+The bar for the selection in the Agents list (design.md §5, [ADR 0090](../adrs/0090-bulk-agent-actions.md)). A `region` named `Bulk actions`, sticky at the bottom of the list column; shown while selection mode is on or a run is unfinished.
+
+| State | Content |
+|---|---|
+| Nothing selected | `Resume` and `Remove…` disabled, with the DisabledReason `Select agents to resume or remove them.` (linked with `aria-describedby`) |
+| Selected | The count `{N} selected`, or `{N} selected ({M} not shown)`; a closed `Selected agents` Disclosure (level `row`, count N) that lists every selected agent in tree order with a checked checkbox named for the agent, muted `under {parent}` and `not shown`, each item ≥44px on a phone, the list scrolling inside the bar; then `Resume {r}` (text button) and `Remove {t}…` (outlined, danger), where r counts the resumable items and t the removals including the agents they started. A count of 0 disables its button with its own DisabledReason. Below, two closed Disclosures (level `row`) list the skipped agents: `Can't be resumed` and `Can't be removed`, each `{name} — {reason}` |
+| Running | `Resuming… {settled} of {n} · {name}` (the agent being resumed) or `Removing… {settled} of {n}` with a determinate `LinearProgress` (`aria-label` `Bulk progress`) and `Stop`. `Stop` disables itself once pressed; queued items then settle `not started`. The action buttons are hidden |
+
+Confirmation for removal is a `ConfirmDialog` with the removed tree and the workspace paths; for a partly deselected subtree it adds `Kept as top-level: {names}` under the agent and the summary `{n} unselected children are kept and become top-level agents.`, opened from `Remove…`; progress and results stay in the bar and the toast, not in the dialog.
 
 ## DataTable
 

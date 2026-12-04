@@ -972,6 +972,758 @@
     </div>
   </section>
 
+  <!-- ================================================================ 12 -->
+  <section class="screen" id="agents-select">
+    <header class="screen__head">
+      <h2>Agents: selection mode</h2>
+      <p class="screen__audit">Audit: ADR 0090</p>
+      <ul class="screen__notes">
+        <li>Selection mode is on (design.md §3). The All agents heading shows <code>3 selected</code>, <code>Select all</code>, <code>Clear</code> and <code>Done</code> as plain text buttons on their own line under the title (so they fit the 300px list); Done is not filled; Needs input is hidden while selecting, so each agent is one row (design.md §8.5). Built by T7 (SelectionHeader) and T3 (Tree multi-select).</li>
+        <li>Each row has a decorative check box before the chevron (design.md §5); the row is the control. Five rows are checked: fix-login, the three agents it started, and triage-notes. Checking a parent checks everything it started (design.md §3, Subtree rules), and the row says so: <code>3 children selected</code>.</li>
+        <li>The bulk bar (T8, design.md §5) has the closed <code>Selected agents</code> disclosure with the count 5, then reads <code>Resume 1</code> (triage-notes, stopped on this machine) and <code>Remove 5…</code>: fix-login with its three children, plus triage-notes. The three children are covered by fix-login, so they are counted once. Its closed disclosure <code>Can't be resumed</code> with the muted count 4 lists fix-login and its three children, all already running. No "Can't be removed" disclosure appears, because every selected row can be removed.</li>
+        <li>Phone: the same controls; the whole row is the tap target (at least 44px), and the bar sits above the bottom navigation (design.md §3).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <button type="button" class="attention"><span class="dot" data-status="needs-input"></span>2 need input</button>
+          <button type="button" class="btn desk-only">Restore stopped agents</button>
+          <button type="button" class="btn btn--outlined desk-only">New shell…</button>
+          <button type="button" class="btn btn--primary">New agent…</button>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents">
+          <div class="list__body" role="tree" aria-label="Agents" aria-multiselectable="true">
+            <div class="list__group" style="flex-wrap: wrap"><span class="group-label">All agents</span><span class="count count--neutral">12</span>
+              <div class="row-gap" role="group" aria-label="Selection" style="flex: 1 0 100%; justify-content: space-between">
+                <span class="meta" role="status">5 selected</span>
+                <button type="button" class="btn">Select all</button>
+                <button type="button" class="btn">Clear</button>
+                <button type="button" class="btn">Done</button>
+              </div>
+            </div>
+            <div class="row" role="treeitem" aria-selected="true" aria-expanded="true">
+              <span class="row__toggle" aria-expanded="true" aria-label="Collapse fix-login"><span class="icon" data-icon="chevron-down"></span></span>
+              <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
+              <span class="dot" data-status="working"></span>
+              <span class="row__main">
+                <span class="row__title">fix-login</span>
+                <span class="row__meta">Needs attention · Working</span>
+                <span class="row__meta">3 children selected</span>
+                <span class="row__meta">Started by scratch</span>
+              </span>
+              <span class="row__trail">2m</span>
+            </div>
+            <div class="row" role="treeitem" data-level="2" aria-selected="true">
+              <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
+              <span class="dot" data-status="done"></span>
+              <span class="row__main"><span class="row__title">fix-login-t1-impl</span><span class="row__meta">Done · Started by fix-login · PASS</span></span>
+              <span class="row__trail">18m</span>
+            </div>
+            <div class="row" role="treeitem" data-level="2" aria-selected="true">
+              <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
+              <span class="dot" data-status="working"></span>
+              <span class="row__main"><span class="row__title">fix-login-t1-review</span><span class="row__meta">Working · Reading the diff</span><span class="row__meta">Started by fix-login</span></span>
+              <span class="row__trail">1m</span>
+            </div>
+            <div class="row" role="treeitem" data-level="2" aria-selected="true">
+              <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
+              <span class="dot" data-status="idle"></span>
+              <span class="row__main"><span class="row__title">fix-login-docs</span><span class="row__meta">Idle · Started by fix-login</span></span>
+              <span class="row__trail">12m</span>
+            </div>
+            <div class="row" role="treeitem" aria-selected="false">
+              <span class="check" aria-hidden="true" aria-checked="false"><span class="check__box"></span></span>
+              <span class="dot" data-status="done"></span>
+              <span class="row__main"><span class="row__title">docs-review</span><span class="row__meta">Done · FAIL · 4 of 4 steps</span></span>
+              <span class="row__trail">35m</span>
+            </div>
+            <div class="row" role="treeitem" aria-selected="true">
+              <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
+              <span class="dot" data-status="stopped"></span>
+              <span class="row__main"><span class="row__title">triage-notes</span><span class="row__meta">Stopped · Started outside ws</span></span>
+              <span class="row__trail">6h</span>
+            </div>
+          </div>
+          <div class="bulk-bar" role="region" aria-label="Bulk actions" style="display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border-top: 1px solid var(--color-border)">
+            <div class="row-gap">
+              <button type="button" class="btn">Resume 1</button>
+              <button type="button" class="btn btn--outlined btn--danger-text">Remove 5…</button>
+            </div>
+            <div class="disclosure disclosure--row">
+              <button type="button" class="disclosure__header" aria-expanded="false"><span class="icon" data-icon="chevron-right"></span>Selected agents<span class="meta">5</span></button>
+              <div class="disclosure__body">
+                <ul class="stack" aria-label="Selected agents">
+                  <li class="row-gap" style="align-items: center"><span class="check" style="align-items: center" role="checkbox" aria-checked="true" aria-label="fix-login" tabindex="0"><span class="check__box" style="margin-top: 0"><span class="icon" data-icon="check"></span></span></span><span>fix-login</span></li>
+                  <li class="row-gap" style="align-items: center"><span class="check" style="align-items: center" role="checkbox" aria-checked="true" aria-label="fix-login-t1-impl" tabindex="0"><span class="check__box" style="margin-top: 0"><span class="icon" data-icon="check"></span></span></span><span>fix-login-t1-impl</span><span class="meta">under fix-login</span></li>
+                  <li class="row-gap" style="align-items: center"><span class="check" style="align-items: center" role="checkbox" aria-checked="true" aria-label="fix-login-t1-review" tabindex="0"><span class="check__box" style="margin-top: 0"><span class="icon" data-icon="check"></span></span></span><span>fix-login-t1-review</span><span class="meta">under fix-login</span></li>
+                  <li class="row-gap" style="align-items: center"><span class="check" style="align-items: center" role="checkbox" aria-checked="true" aria-label="fix-login-docs" tabindex="0"><span class="check__box" style="margin-top: 0"><span class="icon" data-icon="check"></span></span></span><span>fix-login-docs</span><span class="meta">under fix-login</span></li>
+                  <li class="row-gap" style="align-items: center"><span class="check" style="align-items: center" role="checkbox" aria-checked="true" aria-label="triage-notes" tabindex="0"><span class="check__box" style="margin-top: 0"><span class="icon" data-icon="check"></span></span></span><span>triage-notes</span></li>
+                </ul>
+              </div>
+            </div>
+            <div class="disclosure disclosure--row">
+              <button type="button" class="disclosure__header" aria-expanded="false"><span class="icon" data-icon="chevron-right"></span>Can't be resumed<span class="meta">4</span></button>
+              <div class="disclosure__body">
+                <ul class="stack" aria-label="Can't be resumed">
+                  <li>fix-login — Already running</li>
+                  <li>fix-login-t1-impl — Already running</li>
+                  <li>fix-login-t1-review — Already running</li>
+                  <li>fix-login-docs — Already running</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="300" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
+        <main class="main desk-only">
+          <div class="empty">
+            <span class="icon" data-icon="agents"></span>
+            <h2>Select an agent</h2>
+            <p>Or start a new one.</p>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 13 -->
+  <section class="screen" id="agents-select-reasons">
+    <header class="screen__head">
+      <h2>Agents: selection with disabled reasons</h2>
+      <p class="screen__audit">Audit: ADR 0090</p>
+      <ul class="screen__notes">
+        <li>Nothing in the selection can be resumed, so <code>Resume</code> is disabled with the DisabledReason <code>None of the selected agents can be resumed.</code> (design.md §5).</li>
+        <li>The open disclosure <code>Can't be resumed</code> with the muted count 3 gives each reason in the first matching row of design.md §2: fix-login has status working, which counts as running (Already running); ip-win is on a remote environment, and resuming several agents there isn't supported yet; scratch is a shell.</li>
+        <li>The remove side stays usable: fix-login is removable, so <code>Remove 1…</code> is enabled. ip-win is skipped because win-rig is offline, and scratch is skipped because a shell is closed from its pane. Both are listed in the closed <code>Can't be removed</code> with the muted count 2 disclosure.</li>
+        <li>Strings from design.md §2 (eligibility) and §5 (bar). Built by T1 (selection.ts) and T8 (BulkBar).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <button type="button" class="attention"><span class="dot" data-status="needs-input"></span>2 need input</button>
+          <button type="button" class="btn desk-only">Restore stopped agents</button>
+          <button type="button" class="btn btn--outlined desk-only">New shell…</button>
+          <button type="button" class="btn btn--primary">New agent…</button>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents">
+          <div class="list__body" role="tree" aria-label="Agents" aria-multiselectable="true">
+            <div class="list__group" style="flex-wrap: wrap"><span class="group-label">All agents</span><span class="count count--neutral">12</span>
+              <div class="row-gap" role="group" aria-label="Selection" style="flex: 1 0 100%; justify-content: space-between">
+                <span class="meta" role="status">3 selected</span>
+                <button type="button" class="btn">Clear</button>
+                <button type="button" class="btn">Done</button>
+              </div>
+            </div>
+            <div class="row" role="treeitem" aria-selected="true">
+              <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
+              <span class="dot" data-status="working"></span>
+              <span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Working · ~/ws/fix-login-4f2a</span></span>
+              <span class="row__trail">2m</span>
+            </div>
+            <div class="row" role="treeitem" aria-selected="true">
+              <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
+              <span class="dot" data-status="stopped"></span>
+              <span class="row__main"><span class="row__title">ip-win</span><span class="row__meta">Stopped · from win-rig</span></span>
+              <span class="row__trail"><span class="tag tag--warning"><span class="icon" data-icon="environment-offline"></span>win-rig · offline</span>1d</span>
+            </div>
+            <div class="row" role="treeitem" aria-selected="true">
+              <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
+              <span class="icon" data-icon="terminal"></span>
+              <span class="row__main"><span class="row__title">scratch</span><span class="row__meta">Shell · ~/ws/scratch</span></span>
+              <span class="row__trail">3d</span>
+            </div>
+          </div>
+          <div class="bulk-bar" role="region" aria-label="Bulk actions" style="display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border-top: 1px solid var(--color-border)">
+            <div class="row-gap">
+              <button type="button" class="btn" disabled aria-describedby="resume-why">Resume</button>
+              <button type="button" class="btn btn--outlined btn--danger-text">Remove 1…</button>
+            </div>
+            <p class="disabled-reason" id="resume-why"><span class="icon" data-icon="info"></span>None of the selected agents can be resumed.</p>
+            <div class="disclosure disclosure--row">
+              <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-down"></span>Can't be resumed<span class="meta">3</span></button>
+              <div class="disclosure__body">
+                <ul class="stack" aria-label="Can't be resumed">
+                  <li>fix-login — Already running</li>
+                  <li>ip-win — Resuming several agents on win-rig isn't supported yet; open it and use Resume</li>
+                  <li>scratch — A shell can't be resumed</li>
+                </ul>
+              </div>
+            </div>
+            <div class="disclosure disclosure--row">
+              <button type="button" class="disclosure__header" aria-expanded="false"><span class="icon" data-icon="chevron-right"></span>Can't be removed<span class="meta">2</span></button>
+              <div class="disclosure__body">
+                <ul class="stack" aria-label="Can't be removed">
+                  <li>ip-win — win-rig is offline</li>
+                  <li>scratch — A shell is closed from its pane, not removed</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="300" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
+        <main class="main desk-only">
+          <div class="empty">
+            <span class="icon" data-icon="agents"></span>
+            <h2>Select an agent</h2>
+            <p>Or start a new one.</p>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 14 -->
+  <section class="screen" id="agents-bulk-remove">
+    <header class="screen__head">
+      <h2>Agents: remove the selection</h2>
+      <p class="screen__audit">Audit: ADR 0090</p>
+      <ul class="screen__notes">
+        <li>One confirmation for the whole selection (design.md §5, T6 BulkRemoveDialog). The title counts the two selected roots and the three agents they started; the button counts all five removed agents, <code>Remove 5 agents</code>.</li>
+        <li>The removed tree shows each root with the agents it started, indented. Every descendant of these roots is selected, so they go with them (<code>keepChildren: false</code>) and there is no keep checkbox. A partly deselected subtree is in <code>agents-bulk-remove-kept</code>.</li>
+        <li>The warning is the generic one for every workspace, with <code>This can't be undone.</code> in bold. Nothing measures unsaved work (design.md §8.1), so the Workspaces deleted disclosure is open to show every path that will go.</li>
+        <li>The skipped part appears last: one selected agent won't be removed, because win-rig is offline.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <nav class="rail desk-only" data-kit="rail" data-current="agents"></nav>
+        <main class="main">
+          <header class="pane-header">
+            <div class="pane-header__title"><span class="dot" data-status="working"></span><h1>fix-login</h1></div>
+          </header>
+          <div class="pane-body"></div>
+        </main>
+        <div class="scrim" aria-hidden="true"></div>
+        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="bulk-rm-title">
+          <h2 class="dialog__title" id="bulk-rm-title">Remove 2 agents and 3 they started?</h2>
+          <div class="stack">
+            <ul class="stack" aria-label="Removed">
+              <li><b>fix-login</b> <span class="meta">owner/repo · working</span>
+                <ul class="stack" aria-label="Started by fix-login" style="padding-left: var(--space-4)">
+                  <li><b>fix-login-t1-impl</b> <span class="meta">owner/repo · done</span></li>
+                  <li><b>fix-login-t1-review</b> <span class="meta">owner/repo · working</span></li>
+                  <li><b>fix-login-docs</b> <span class="meta">owner/repo · idle</span></li>
+                </ul>
+              </li>
+              <li><b>docs-pass</b> <span class="meta">owner/repo · running</span></li>
+            </ul>
+            <p>Their agents are stopped and deleted, and their workspaces removed with anything not pushed: uncommitted changes, unpushed commits and stashes. <strong>This can't be undone.</strong></p>
+            <div class="disclosure disclosure--row" id="bulk-remove-paths">
+              <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-down"></span>Workspaces deleted<span class="meta">5</span></button>
+              <div class="disclosure__body">
+                <ul class="stack" aria-label="Workspaces deleted">
+                  <li class="mono">~/ws/fix-login-4f2a</li>
+                  <li class="mono">~/ws/fix-login-t1-impl</li>
+                  <li class="mono">~/ws/fix-login-t1-review</li>
+                  <li class="mono">~/ws/fix-login-docs</li>
+                  <li class="mono">~/ws/docs-pass</li>
+                </ul>
+              </div>
+            </div>
+            <p>1 selected agent won't be removed:</p>
+            <ul class="stack" aria-label="Not removed">
+              <li>ip-win — win-rig is offline</li>
+            </ul>
+          </div>
+          <div class="dialog__actions">
+            <button type="button" class="btn">Cancel</button>
+            <button type="button" class="btn btn--danger">Remove 5 agents</button>
+          </div>
+        </div>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 15 -->
+  <section class="screen" id="agents-bulk-progress">
+    <header class="screen__head">
+      <h2>Agents: removing, with progress</h2>
+      <p class="screen__audit">Audit: ADR 0090</p>
+      <ul class="screen__notes">
+        <li>The run is in progress (design.md §5, T8). The bar reads <code>Removing… 2 of 5</code> with a determinate progress bar at 40 % and <code>Stop</code>; the action buttons are hidden while it runs.</li>
+        <li>Two agents are gone from the list (fix-login and docs-review, removed, so they are not drawn). api-bump has a 16px spinner labelled <code>Removing api-bump</code>. docs-sweep and lint-sweep are queued and show nothing beyond their selected check box.</li>
+        <li>Stop does not abort a running <code>ws rm</code>. Queued items settle <code>not started</code> once it is pressed (design.md §8.8). It is not pressed here.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <button type="button" class="attention"><span class="dot" data-status="needs-input"></span>2 need input</button>
+          <button type="button" class="btn desk-only">Restore stopped agents</button>
+          <button type="button" class="btn btn--outlined desk-only">New shell…</button>
+          <button type="button" class="btn btn--primary">New agent…</button>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents">
+          <div class="list__body" role="tree" aria-label="Agents" aria-multiselectable="true">
+            <div class="list__group" style="flex-wrap: wrap"><span class="group-label">All agents</span><span class="count count--neutral">10</span>
+              <div class="row-gap" role="group" aria-label="Selection" style="flex: 1 0 100%; justify-content: space-between">
+                <span class="meta" role="status">3 selected</span>
+                <button type="button" class="btn">Done</button>
+              </div>
+            </div>
+            <div class="row" role="treeitem" aria-selected="true">
+              <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
+              <span class="spinner spinner--16" role="img" aria-label="Removing api-bump"></span>
+              <span class="row__main"><span class="row__title">api-bump</span><span class="row__meta">Working · Bumping dependencies</span></span>
+              <span class="row__trail">4m</span>
+            </div>
+            <div class="row" role="treeitem" aria-selected="true">
+              <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
+              <span class="dot" data-status="idle"></span>
+              <span class="row__main"><span class="row__title">docs-sweep</span><span class="row__meta">Idle · Finished the turn</span></span>
+              <span class="row__trail">22m</span>
+            </div>
+            <div class="row" role="treeitem" aria-selected="true">
+              <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
+              <span class="dot" data-status="stopped"></span>
+              <span class="row__main"><span class="row__title">lint-sweep</span><span class="row__meta">Stopped · Started by scratch</span></span>
+              <span class="row__trail">2h</span>
+            </div>
+          </div>
+          <div class="bulk-bar" role="region" aria-label="Bulk actions" style="display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border-top: 1px solid var(--color-border)">
+            <div class="row-gap">
+              <span class="meta" role="status">Removing… 2 of 5</span>
+              <button type="button" class="btn btn--outlined">Stop</button>
+            </div>
+            <div class="progress" role="progressbar" aria-label="Bulk progress" aria-valuenow="2" aria-valuemin="0" aria-valuemax="5"><span class="progress__bar" style="width: 40%"></span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="300" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
+        <main class="main desk-only">
+          <div class="empty">
+            <span class="icon" data-icon="agents"></span>
+            <h2>Select an agent</h2>
+            <p>Or start a new one.</p>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ 16 -->
+  <section class="screen" id="agents-bulk-failed">
+    <header class="screen__head">
+      <h2>Agents: partial failure</h2>
+      <p class="screen__audit">Audit: ADR 0090</p>
+      <ul class="screen__notes">
+        <li>The run finished with two failures out of five (design.md §4). One error toast stays until dismissed: <code>Couldn't remove 2 of 5 agents: docs-sweep, api-bump</code>, with Retry and an open Details listing one line per failure.</li>
+        <li>The two failed rows keep their selection and show the <code>failed</code> danger tag; the header reads <code>2 selected</code>. The reasons are in the toast, not repeated inline (feedback rule A38).</li>
+        <li>The bar is back in the selected state: <code>Resume</code> is disabled because nothing selected can be resumed, and <code>Remove 2…</code> retries removal of the two failed agents. A remove retry asks for confirmation again (design.md §8.7).</li>
+        <li>On a phone the error toast is raised above the bar (design.md §5), so <code>Resume</code> and <code>Remove 2…</code> stay visible. The toast covers the rows above the bar, as toasts do over the kit's list screens. Built by T5 (runner, toast) and T8 (BulkBar, row tag).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <button type="button" class="attention"><span class="dot" data-status="needs-input"></span>2 need input</button>
+          <button type="button" class="btn desk-only">Restore stopped agents</button>
+          <button type="button" class="btn btn--outlined desk-only">New shell…</button>
+          <button type="button" class="btn btn--primary">New agent…</button>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents">
+          <div class="list__body" role="tree" aria-label="Agents" aria-multiselectable="true">
+            <div class="list__group" style="flex-wrap: wrap"><span class="group-label">All agents</span><span class="count count--neutral">10</span>
+              <div class="row-gap" role="group" aria-label="Selection" style="flex: 1 0 100%; justify-content: space-between">
+                <span class="meta" role="status">2 selected</span>
+                <button type="button" class="btn">Clear</button>
+                <button type="button" class="btn">Done</button>
+              </div>
+            </div>
+            <div class="row" role="treeitem" aria-selected="true">
+              <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
+              <span class="dot" data-status="idle"></span>
+              <span class="row__main"><span class="row__title">docs-sweep</span><span class="row__meta">Idle · Finished the turn</span></span>
+              <span class="row__trail"><span class="tag tag--danger">failed</span>22m</span>
+            </div>
+            <div class="row" role="treeitem" aria-selected="true">
+              <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
+              <span class="dot" data-status="stopped"></span>
+              <span class="row__main"><span class="row__title">api-bump</span><span class="row__meta">Stopped · Started by scratch</span></span>
+              <span class="row__trail"><span class="tag tag--danger">failed</span>4m</span>
+            </div>
+          </div>
+          <div class="bulk-bar" role="region" aria-label="Bulk actions" style="display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border-top: 1px solid var(--color-border)">
+            <div class="row-gap">
+              <button type="button" class="btn" disabled aria-describedby="failed-resume-why">Resume</button>
+              <button type="button" class="btn btn--outlined btn--danger-text">Remove 2…</button>
+            </div>
+            <p class="disabled-reason" id="failed-resume-why"><span class="icon" data-icon="info"></span>None of the selected agents can be resumed.</p>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="300" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
+        <main class="main desk-only"></main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+        <section class="toast-stack" aria-label="Notifications" style="bottom: calc(var(--bottom-nav-height) + var(--control-height-md) * 2 + var(--space-6) * 2)">
+          <div class="toast toast--error">
+            <span class="icon" data-icon="error"></span>
+            <div class="toast__body">
+              <span>Couldn't remove 2 of 5 agents: docs-sweep, api-bump</span>
+              <div class="disclosure disclosure--row">
+                <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-down"></span>Details</button>
+                <div class="disclosure__body">
+                  <p>docs-sweep: The workspace is still in use.</p>
+                  <p>api-bump: The workspace is still in use.</p>
+                </div>
+              </div>
+              <div class="toast__actions"><button type="button" class="btn">Retry</button></div>
+            </div>
+            <button type="button" class="icon-btn" aria-label="Dismiss"><span class="icon" data-icon="close"></span></button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ agents-select-children -->
+  <section class="screen" id="agents-select-children">
+    <header class="screen__head">
+      <h2>Agents: a parent selects its children</h2>
+      <p class="screen__audit">Audit: ADR 0090</p>
+      <ul class="screen__notes">
+        <li>Checking a row selects it and everything it started, at every level (design.md §3, Subtree rules). Here fix-login was checked, so fix-login-t1-impl, fix-login-t1-review and fix-login-docs were checked with it. The person then unchecked fix-login-docs. Unchecking a child never unchecks its parent, so fix-login stays checked, never indeterminate.</li>
+        <li>The parent row shows the muted hint <code>2 of 3 children selected</code>. When every child is selected it reads <code>3 children selected</code> (<code>1 child selected</code> for one). The hint counts all descendants, and it is also the accessible description of the row's checkbox.</li>
+        <li>The bar reads <code>Resume 3</code> and <code>Remove 3…</code>. Its closed <code>Selected agents</code> disclosure has the count 3. Remove keeps fix-login-docs: it is not selected, so it will become a top-level agent (see <code>agents-bulk-remove-kept</code>).</li>
+        <li>Phone: the same rows and bar; the whole row is the tap target (at least 44px).</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <button type="button" class="attention"><span class="dot" data-status="needs-input"></span>2 need input</button>
+          <button type="button" class="btn desk-only">Restore stopped agents</button>
+          <button type="button" class="btn btn--outlined desk-only">New shell…</button>
+          <button type="button" class="btn btn--primary">New agent…</button>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents">
+          <div class="list__body" role="tree" aria-label="Agents" aria-multiselectable="true">
+            <div class="list__group" style="flex-wrap: wrap"><span class="group-label">All agents</span><span class="count count--neutral">12</span>
+              <div class="row-gap" role="group" aria-label="Selection" style="flex: 1 0 100%; justify-content: space-between">
+                <span class="meta" role="status">3 selected</span>
+                <button type="button" class="btn">Select all</button>
+                <button type="button" class="btn">Clear</button>
+                <button type="button" class="btn">Done</button>
+              </div>
+            </div>
+            <div class="row" role="treeitem" aria-selected="true" aria-expanded="true">
+              <span class="row__toggle" aria-expanded="true" aria-label="Collapse fix-login"><span class="icon" data-icon="chevron-down"></span></span>
+              <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
+              <span class="dot" data-status="stopped"></span>
+              <span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Stopped · Started outside ws</span><span class="row__meta"><span class="meta">2 of 3 children selected</span></span></span>
+              <span class="row__trail">6h</span>
+            </div>
+            <div class="row" role="treeitem" data-level="2" aria-selected="true">
+              <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
+              <span class="dot" data-status="stopped"></span>
+              <span class="row__main"><span class="row__title">fix-login-t1-impl</span><span class="row__meta">Stopped · Started by fix-login</span></span>
+              <span class="row__trail">18m</span>
+            </div>
+            <div class="row" role="treeitem" data-level="2" aria-selected="true">
+              <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
+              <span class="dot" data-status="stopped"></span>
+              <span class="row__main"><span class="row__title">fix-login-t1-review</span><span class="row__meta">Stopped · Started by fix-login</span></span>
+              <span class="row__trail">17m</span>
+            </div>
+            <div class="row" role="treeitem" data-level="2" aria-selected="false">
+              <span class="check" aria-hidden="true" aria-checked="false"><span class="check__box"></span></span>
+              <span class="dot" data-status="stopped"></span>
+              <span class="row__main"><span class="row__title">fix-login-docs</span><span class="row__meta">Stopped · Started by fix-login</span></span>
+              <span class="row__trail">12m</span>
+            </div>
+            <div class="row" role="treeitem" aria-selected="false">
+              <span class="check" aria-hidden="true" aria-checked="false"><span class="check__box"></span></span>
+              <span class="dot" data-status="done"></span>
+              <span class="row__main"><span class="row__title">docs-review</span><span class="row__meta">Done · FAIL · 4 of 4 steps</span></span>
+              <span class="row__trail">35m</span>
+            </div>
+          </div>
+          <div class="bulk-bar" role="region" aria-label="Bulk actions" style="display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border-top: 1px solid var(--color-border)">
+            <div class="row-gap">
+              <button type="button" class="btn">Resume 3</button>
+              <button type="button" class="btn btn--outlined btn--danger-text">Remove 3…</button>
+            </div>
+            <div class="disclosure disclosure--row">
+              <button type="button" class="disclosure__header" aria-expanded="false"><span class="icon" data-icon="chevron-right"></span>Selected agents<span class="meta">3</span></button>
+              <div class="disclosure__body">
+                <ul class="stack" aria-label="Selected agents">
+                  <li class="row-gap" style="align-items: center"><span class="check" style="align-items: center" role="checkbox" aria-checked="true" aria-label="fix-login" tabindex="0"><span class="check__box" style="margin-top: 0"><span class="icon" data-icon="check"></span></span></span><span>fix-login</span></li>
+                  <li class="row-gap" style="align-items: center"><span class="check" style="align-items: center" role="checkbox" aria-checked="true" aria-label="fix-login-t1-impl" tabindex="0"><span class="check__box" style="margin-top: 0"><span class="icon" data-icon="check"></span></span></span><span>fix-login-t1-impl</span><span class="meta">under fix-login</span></li>
+                  <li class="row-gap" style="align-items: center"><span class="check" style="align-items: center" role="checkbox" aria-checked="true" aria-label="fix-login-t1-review" tabindex="0"><span class="check__box" style="margin-top: 0"><span class="icon" data-icon="check"></span></span></span><span>fix-login-t1-review</span><span class="meta">under fix-login</span></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="300" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
+        <main class="main desk-only">
+          <div class="empty">
+            <span class="icon" data-icon="agents"></span>
+            <h2>Select an agent</h2>
+            <p>Or start a new one.</p>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ agents-select-not-shown -->
+  <section class="screen" id="agents-select-not-shown">
+    <header class="screen__head">
+      <h2>Agents: selected agents that are not shown</h2>
+      <p class="screen__audit">Audit: ADR 0090</p>
+      <ul class="screen__notes">
+        <li>Show hidden is off, so fix-login-docs (a hidden agent) has no row. It was selected through its parent fix-login and stays selected, because its selected ancestor is kept (design.md §3, What stays selected). The count reads <code>4 selected (1 not shown)</code>; the longer text takes its own line above the buttons in the 300px list.</li>
+        <li>The bar has the <code>Selected agents</code> disclosure with the count 4, open here (it is closed by default). It lists every selected agent in tree order: a checked checkbox named for the agent, muted <code>under {parent name}</code> and, for a row that is not on screen, muted <code>not shown</code>. Unchecking an item removes it and its descendants. It is a disclosure in the bar, not a modal.</li>
+        <li>Each item is at least 44px tall on a phone, and the list scrolls inside the bar's maximum height.</li>
+        <li>An agent that was selected on its own and then filtered out would be dropped from the selection, and a hidden child whose selected parent is filtered out goes with it.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <button type="button" class="attention"><span class="dot" data-status="needs-input"></span>2 need input</button>
+          <button type="button" class="btn desk-only">Restore stopped agents</button>
+          <button type="button" class="btn btn--outlined desk-only">New shell…</button>
+          <button type="button" class="btn btn--primary">New agent…</button>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents">
+          <div class="list__body" role="tree" aria-label="Agents" aria-multiselectable="true">
+            <div class="list__group" style="flex-wrap: wrap"><span class="group-label">All agents</span><span class="count count--neutral">11</span>
+              <div class="row-gap" role="group" aria-label="Selection" style="flex: 1 0 100%; justify-content: space-between">
+                <span class="meta" role="status" style="flex: 1 0 100%">4 selected (1 not shown)</span>
+                <button type="button" class="btn">Select all</button>
+                <button type="button" class="btn">Clear</button>
+                <button type="button" class="btn">Done</button>
+              </div>
+            </div>
+            <div class="row" role="treeitem" aria-selected="true" aria-expanded="true">
+              <span class="row__toggle" aria-expanded="true" aria-label="Collapse fix-login"><span class="icon" data-icon="chevron-down"></span></span>
+              <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
+              <span class="dot" data-status="stopped"></span>
+              <span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Stopped · Started outside ws</span><span class="row__meta"><span class="meta">3 children selected</span></span></span>
+              <span class="row__trail">6h</span>
+            </div>
+            <div class="row" role="treeitem" data-level="2" aria-selected="true">
+              <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
+              <span class="dot" data-status="stopped"></span>
+              <span class="row__main"><span class="row__title">fix-login-t1-impl</span><span class="row__meta">Stopped · Started by fix-login</span></span>
+              <span class="row__trail">18m</span>
+            </div>
+            <div class="row" role="treeitem" data-level="2" aria-selected="true">
+              <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
+              <span class="dot" data-status="stopped"></span>
+              <span class="row__main"><span class="row__title">fix-login-t1-review</span><span class="row__meta">Stopped · Started by fix-login</span></span>
+              <span class="row__trail">17m</span>
+            </div>
+            <div class="row" role="treeitem" aria-selected="false">
+              <span class="check" aria-hidden="true" aria-checked="false"><span class="check__box"></span></span>
+              <span class="dot" data-status="done"></span>
+              <span class="row__main"><span class="row__title">docs-review</span><span class="row__meta">Done · FAIL · 4 of 4 steps</span></span>
+              <span class="row__trail">35m</span>
+            </div>
+          </div>
+          <div class="bulk-bar" role="region" aria-label="Bulk actions" style="display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border-top: 1px solid var(--color-border)">
+            <div class="row-gap">
+              <button type="button" class="btn">Resume 4</button>
+              <button type="button" class="btn btn--outlined btn--danger-text">Remove 4…</button>
+            </div>
+            <div class="disclosure disclosure--row">
+              <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-down"></span>Selected agents<span class="meta">4</span></button>
+              <div class="disclosure__body">
+                <ul class="stack" aria-label="Selected agents">
+                  <li class="row-gap" style="align-items: center"><span class="check" style="align-items: center" role="checkbox" aria-checked="true" aria-label="fix-login" tabindex="0"><span class="check__box" style="margin-top: 0"><span class="icon" data-icon="check"></span></span></span><span>fix-login</span></li>
+                  <li class="row-gap" style="align-items: center"><span class="check" style="align-items: center" role="checkbox" aria-checked="true" aria-label="fix-login-t1-impl" tabindex="0"><span class="check__box" style="margin-top: 0"><span class="icon" data-icon="check"></span></span></span><span>fix-login-t1-impl</span><span class="meta">under fix-login</span></li>
+                  <li class="row-gap" style="align-items: center"><span class="check" style="align-items: center" role="checkbox" aria-checked="true" aria-label="fix-login-t1-review" tabindex="0"><span class="check__box" style="margin-top: 0"><span class="icon" data-icon="check"></span></span></span><span>fix-login-t1-review</span><span class="meta">under fix-login</span></li>
+                  <li class="row-gap" style="align-items: center"><span class="check" style="align-items: center" role="checkbox" aria-checked="true" aria-label="fix-login-docs" tabindex="0"><span class="check__box" style="margin-top: 0"><span class="icon" data-icon="check"></span></span></span><span>fix-login-docs</span><span class="meta">under fix-login</span><span class="meta">not shown</span></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="300" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
+        <main class="main desk-only">
+          <div class="empty">
+            <span class="icon" data-icon="agents"></span>
+            <h2>Select an agent</h2>
+            <p>Or start a new one.</p>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ agents-bulk-remove-kept -->
+  <section class="screen" id="agents-bulk-remove-kept">
+    <header class="screen__head">
+      <h2>Agents: remove with children kept</h2>
+      <p class="screen__audit">Audit: ADR 0090</p>
+      <ul class="screen__notes">
+        <li>The selection is fix-login with two of its three children (see <code>agents-select-children</code>). fix-login has an unselected child, so it is removed with its children kept (<code>keepChildren: true</code>, design.md §3). Its selected children go first: the list is in the order they are removed, children before their parent.</li>
+        <li>Under fix-login the muted line <code>Kept as top-level: fix-login-docs</code> names the direct children that stay. After the list comes the summary <code>1 unselected child is kept and becomes a top-level agent.</code> (<code>{n} unselected children are kept and become top-level agents.</code> for several). Only the direct children become top-level; their own subtrees stay under them.</li>
+        <li>The title and the button count the agents that go, three; the kept child is not counted. The generic warning and the open Workspaces deleted list are as in <code>agents-bulk-remove</code>. A failed child does not stop its parent: fix-login is still removed and the failed child stays as a top-level agent, which the result toast says.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <nav class="rail desk-only" data-kit="rail" data-current="agents"></nav>
+        <main class="main">
+          <header class="pane-header">
+            <div class="pane-header__title"><span class="dot" data-status="stopped"></span><h1>fix-login</h1></div>
+          </header>
+          <div class="pane-body"></div>
+        </main>
+        <div class="scrim" aria-hidden="true"></div>
+        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="bulk-rm-kept-title">
+          <h2 class="dialog__title" id="bulk-rm-kept-title">Remove 3 agents?</h2>
+          <div class="stack">
+            <ul class="stack" aria-label="Removed">
+              <li><b>fix-login-t1-impl</b> <span class="meta">owner/repo · stopped</span></li>
+              <li><b>fix-login-t1-review</b> <span class="meta">owner/repo · stopped</span></li>
+              <li><b>fix-login</b> <span class="meta">owner/repo · stopped</span>
+                <p class="meta" style="padding-left: var(--space-4)">Kept as top-level: fix-login-docs</p>
+              </li>
+            </ul>
+            <p>1 unselected child is kept and becomes a top-level agent.</p>
+            <p>Their agents are stopped and deleted, and their workspaces removed with anything not pushed: uncommitted changes, unpushed commits and stashes. <strong>This can't be undone.</strong></p>
+            <div class="disclosure disclosure--row" id="bulk-remove-kept-paths">
+              <button type="button" class="disclosure__header" aria-expanded="true"><span class="icon" data-icon="chevron-down"></span>Workspaces deleted<span class="meta">3</span></button>
+              <div class="disclosure__body">
+                <ul class="stack" aria-label="Workspaces deleted">
+                  <li class="mono">~/ws/fix-login-t1-impl</li>
+                  <li class="mono">~/ws/fix-login-t1-review</li>
+                  <li class="mono">~/ws/fix-login-4f2a</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          <div class="dialog__actions">
+            <button type="button" class="btn">Cancel</button>
+            <button type="button" class="btn btn--danger">Remove 3 agents</button>
+          </div>
+        </div>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================ agents-bulk-resume-order -->
+  <section class="screen" id="agents-bulk-resume-order">
+    <header class="screen__head">
+      <h2>Agents: resuming children first</h2>
+      <p class="screen__audit">Audit: ADR 0090</p>
+      <ul class="screen__notes">
+        <li>A resume run is in progress (design.md §3 and §4). The bar reads <code>Resuming… 2 of 4 · fix-login-docs</code>: two agents are settled and fix-login-docs, the current one, is named. The progress bar is at 50 % and <code>Stop</code> is shown; the action buttons are hidden while it runs.</li>
+        <li>The order is children first. The rows show it: fix-login-t1-impl and fix-login-t1-review are already resumed (status Working), fix-login-docs has the 16px spinner labelled <code>Resuming fix-login-docs</code>, and the parent fix-login, at the top of the tree, is still Stopped and runs last. Siblings keep tree order; unrelated roots keep tree order; a skipped child would not hold its parent back.</li>
+        <li>Resume runs one agent at a time and goes on past a failure. If a child fails and its parent is then resumed, the toast Details add <code>{child} failed before its parent {parent} was resumed</code>.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <header class="topbar">
+          <button type="button" class="icon-btn desk-only" aria-label="Hide list (Ctrl+B)" aria-pressed="true"><span class="icon" data-icon="sidebar"></span></button>
+          <span class="topbar__brand">Workspaces</span>
+          <button type="button" class="attention"><span class="dot" data-status="needs-input"></span>2 need input</button>
+          <button type="button" class="btn desk-only">Restore stopped agents</button>
+          <button type="button" class="btn btn--outlined desk-only">New shell…</button>
+          <button type="button" class="btn btn--primary">New agent…</button>
+          <button type="button" class="icon-btn phone-only" aria-label="More actions" aria-haspopup="menu"><span class="icon" data-icon="more"></span></button>
+        </header>
+        <nav class="rail" data-kit="rail" data-current="agents"></nav>
+        <aside class="list" aria-label="Agents">
+          <div class="list__body" role="tree" aria-label="Agents" aria-multiselectable="true">
+            <div class="list__group" style="flex-wrap: wrap"><span class="group-label">All agents</span><span class="count count--neutral">12</span>
+              <div class="row-gap" role="group" aria-label="Selection" style="flex: 1 0 100%; justify-content: space-between">
+                <span class="meta" role="status">4 selected</span>
+                <button type="button" class="btn">Done</button>
+              </div>
+            </div>
+            <div class="row" role="treeitem" aria-selected="true" aria-expanded="true">
+              <span class="row__toggle" aria-expanded="true" aria-label="Collapse fix-login"><span class="icon" data-icon="chevron-down"></span></span>
+              <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
+              <span class="dot" data-status="stopped"></span>
+              <span class="row__main"><span class="row__title">fix-login</span><span class="row__meta">Stopped · Started outside ws</span><span class="row__meta"><span class="meta">3 children selected</span></span></span>
+              <span class="row__trail">6h</span>
+            </div>
+            <div class="row" role="treeitem" data-level="2" aria-selected="true">
+              <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
+              <span class="dot" data-status="working"></span>
+              <span class="row__main"><span class="row__title">fix-login-t1-impl</span><span class="row__meta">Working · Reading the plan</span></span>
+              <span class="row__trail">18m</span>
+            </div>
+            <div class="row" role="treeitem" data-level="2" aria-selected="true">
+              <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
+              <span class="dot" data-status="working"></span>
+              <span class="row__main"><span class="row__title">fix-login-t1-review</span><span class="row__meta">Working · Reading the diff</span></span>
+              <span class="row__trail">17m</span>
+            </div>
+            <div class="row" role="treeitem" data-level="2" aria-selected="true">
+              <span class="check" aria-hidden="true" aria-checked="true"><span class="check__box"><span class="icon" data-icon="check"></span></span></span>
+              <span class="spinner spinner--16" role="img" aria-label="Resuming fix-login-docs"></span>
+              <span class="row__main"><span class="row__title">fix-login-docs</span><span class="row__meta">Stopped · Started by fix-login</span></span>
+              <span class="row__trail">12m</span>
+            </div>
+          </div>
+          <div class="bulk-bar" role="region" aria-label="Bulk actions" style="display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); border-top: 1px solid var(--color-border)">
+            <div class="row-gap">
+              <span class="meta" role="status">Resuming… 2 of 4 · fix-login-docs</span>
+              <button type="button" class="btn btn--outlined">Stop</button>
+            </div>
+            <div class="progress" role="progressbar" aria-label="Bulk progress" aria-valuenow="2" aria-valuemin="0" aria-valuemax="4"><span class="progress__bar" style="width: 50%"></span></div>
+          </div>
+        </aside>
+        <div class="splitter splitter--list" role="separator" aria-orientation="vertical" aria-label="Resize list" aria-valuenow="300" aria-valuemin="220" aria-valuemax="520" tabindex="0"></div>
+        <main class="main desk-only">
+          <div class="empty">
+            <span class="icon" data-icon="agents"></span>
+            <h2>Select an agent</h2>
+            <p>Or start a new one.</p>
+          </div>
+        </main>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="agents"></nav>
+      </div>
+    </div>
+  </section>
+
 </main>
 </body>
 </html>

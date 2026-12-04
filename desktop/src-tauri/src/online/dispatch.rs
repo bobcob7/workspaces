@@ -102,6 +102,7 @@ pub const COMMANDS: &[&str] = &[
     "set_workspace_hidden",
     "stop_agent",
     "restore_agents",
+    "resume_agent",
     "open_external",
     "read_transcript",
     "runner_stop",
@@ -303,6 +304,11 @@ pub async fn dispatch(
             )
         }
         "restore_agents" => result(commands::restore_agents(State::new(&ctx.state)).await),
+        "resume_agent" => {
+            let (workspace_id, environment) =
+                args!(args, { workspace_id: String, environment: Option<String> });
+            result(commands::resume_agent(State::new(&ctx.state), workspace_id, environment).await)
+        }
         "open_external" => unsupported("open_external"),
         "read_transcript" => {
             let (session_id, offset, workspace_id, environment) = args!(args, {
@@ -1553,6 +1559,77 @@ mod tests {
             panic!("expected the fake ws's failure, got {err:?}");
         };
         assert_eq!(err.message, "rm --json -- fix-1");
+    }
+
+    #[tokio::test]
+    async fn resume_agent_runs_ws_restore_for_one_workspace() {
+        let (_dir, ctx) = ctx_with(r#"echo "$@" >&2; exit 1"#, "exit 1", Box::new(|_| {}));
+        let args = serde_json::json!({"workspaceId": "fix-1"});
+        let err = app_error(&ctx, "resume_agent", args).await;
+        assert_eq!(err.message, "restore --json -- fix-1");
+    }
+
+    #[tokio::test]
+    async fn resume_agent_returns_the_restored_result_in_its_wire_shape() {
+        let (_dir, ctx) = ctx_with(
+            r#"echo '{"workspaces":[{"id":"fix-1","session":"s","state":"stopped","restored":true,"error":null}],"warnings":[]}'"#,
+            "exit 1",
+            Box::new(|_| {}),
+        );
+        let args = serde_json::json!({"workspaceId": "fix-1"});
+        let value = dispatch(&ctx, "resume_agent", args, None).await.unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({"id": "fix-1", "restored": true, "state": "stopped"})
+        );
+    }
+
+    #[tokio::test]
+    async fn resume_agent_maps_a_non_zero_exit_with_valid_json_to_ok() {
+        // ws exits non-zero when any item fails; the item for this agent is fine, so the command is Ok.
+        let (_dir, ctx) = ctx_with(
+            r#"echo '{"workspaces":[{"id":"fix-1","session":"s","state":"idle","restored":false,"error":null}],"warnings":[]}'; exit 3"#,
+            "exit 1",
+            Box::new(|_| {}),
+        );
+        let args = serde_json::json!({"workspaceId": "fix-1"});
+        let value = dispatch(&ctx, "resume_agent", args, None).await.unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({"id": "fix-1", "restored": false, "state": "idle"})
+        );
+    }
+
+    #[tokio::test]
+    async fn resume_agent_passes_the_argv_to_ws_and_returns_its_json_error_when_stdout_is_not_json()
+    {
+        let (_dir, ctx) = ctx_with(
+            r#"echo "{\"error\":{\"code\":\"usage\",\"message\":\"$*\"}}" >&2; exit 2"#,
+            "exit 1",
+            Box::new(|_| {}),
+        );
+        let args = serde_json::json!({"workspaceId": "fix-1"});
+        let err = app_error(&ctx, "resume_agent", args).await;
+        assert_eq!(err.code, "usage");
+        assert_eq!(err.message, "restore --json -- fix-1");
+    }
+
+    #[tokio::test]
+    async fn resume_agent_refuses_a_remote_environment() {
+        let (_dir, ctx, log) = logging_ctx();
+        let args = serde_json::json!({"workspaceId": "fix-1", "environment": "linux-server"});
+        let err = app_error(&ctx, "resume_agent", args).await;
+        assert_eq!(err.code, "local_only");
+        assert!(!log.exists());
+    }
+
+    #[tokio::test]
+    async fn resume_agent_with_a_blank_workspace_id_is_bad_args() {
+        let (_dir, ctx, log) = logging_ctx();
+        let args = serde_json::json!({"workspaceId": "   "});
+        let err = app_error(&ctx, "resume_agent", args).await;
+        assert_eq!(err.code, "bad_args");
+        assert!(!log.exists());
     }
 
     #[tokio::test]

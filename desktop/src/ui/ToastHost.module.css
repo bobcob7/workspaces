@@ -113,7 +113,7 @@
   .stack {
     right: var(--space-3);
     left: var(--space-3);
-    bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom) + var(--space-2) + var(--composer-height));
+    bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom) + var(--space-2) + var(--composer-height) + var(--bulk-bar-height));
     width: auto;
   }
 }

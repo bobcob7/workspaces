@@ -183,6 +183,11 @@ describe("api wiki commands", () => {
     });
   });
 
+  it("resumeAgent invokes resume_agent with the workspace and environment", async () => {
+    await api.resumeAgent("fix-1");
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("resume_agent", { workspaceId: "fix-1", environment: "local" });
+  });
+
   it("wikiSearch sends the scopes, limit and sort", async () => {
     await api.wikiSearch("deploy", ["local", "project:infra"], 20, "title", null);
     expect(invoke).toHaveBeenLastCalledWith("wiki_search", {

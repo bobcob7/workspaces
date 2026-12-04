@@ -1,6 +1,6 @@
 # UI mockups: living documentation
 
-Static HTML mockups of every screen of the UI (150 screens in 15 pages), plus a curated set of rendered
+Static HTML mockups of every screen of the UI (159 screens in 15 pages), plus a curated set of rendered
 screenshots. They are living documentation of the UI, not a design: they are kept current with the app.
 
 ## Keeping them current
@@ -49,7 +49,7 @@ PW_DIR=/tmp/pw node docs/ui/mockups/shoot.mjs --all      # every screen, into im
 
 ### Which screenshots are committed
 
-The committed set (66 PNGs in `img/`) is the first screen of each page in dark/light × desktop/phone, three more
+The committed set (74 PNGs in `img/`) is the first screen of each page in dark/light × desktop/phone, eleven more
 screens that the design READMEs link (`EXTRA` in `shoot.mjs`), and the shell in the contrast and graphite schemes.
 A change to a page regenerates that page's committed shots (`shoot.mjs <page>.html`); a change to `kit.css` or
 `kit.js` regenerates all of them. `--check` fails if one is missing, but it cannot tell that a shot is out of date,
@@ -72,6 +72,13 @@ HTML or the kit changed.
 | Screen | Dark desktop | Dark phone | Light desktop | Light phone |
 |---|---|---|---|---|
 | `agents-list`<br>Agents: list | <a href="img/agents-list-dark-desktop.png"><img src="img/agents-list-dark-desktop.png" width="240" alt="agents-list dark desktop"></a> | <a href="img/agents-list-dark-phone.png"><img src="img/agents-list-dark-phone.png" width="240" alt="agents-list dark phone"></a> | <a href="img/agents-list-light-desktop.png"><img src="img/agents-list-light-desktop.png" width="240" alt="agents-list light desktop"></a> | <a href="img/agents-list-light-phone.png"><img src="img/agents-list-light-phone.png" width="240" alt="agents-list light phone"></a> |
+| `agents-select`<br>Agents: selection mode | <a href="img/agents-select-dark-desktop.png"><img src="img/agents-select-dark-desktop.png" width="240" alt="agents-select dark desktop"></a> | <a href="img/agents-select-dark-phone.png"><img src="img/agents-select-dark-phone.png" width="240" alt="agents-select dark phone"></a> |  |  |
+| `agents-bulk-remove`<br>Agents: remove the selection |  |  | <a href="img/agents-bulk-remove-light-desktop.png"><img src="img/agents-bulk-remove-light-desktop.png" width="240" alt="agents-bulk-remove light desktop"></a> |  |
+| `agents-bulk-failed`<br>Agents: partial failure |  | <a href="img/agents-bulk-failed-dark-phone.png"><img src="img/agents-bulk-failed-dark-phone.png" width="240" alt="agents-bulk-failed dark phone"></a> |  |  |
+| `agents-select-children`<br>Agents: a parent selects its children |  |  | <a href="img/agents-select-children-light-desktop.png"><img src="img/agents-select-children-light-desktop.png" width="240" alt="agents-select-children light desktop"></a> |  |
+| `agents-select-not-shown`<br>Agents: selected agents that are not shown |  | <a href="img/agents-select-not-shown-dark-phone.png"><img src="img/agents-select-not-shown-dark-phone.png" width="240" alt="agents-select-not-shown dark phone"></a> |  |  |
+| `agents-bulk-remove-kept`<br>Agents: remove with children kept | <a href="img/agents-bulk-remove-kept-dark-desktop.png"><img src="img/agents-bulk-remove-kept-dark-desktop.png" width="240" alt="agents-bulk-remove-kept dark desktop"></a> |  |  |  |
+| `agents-bulk-resume-order`<br>Agents: resuming children first |  |  |  | <a href="img/agents-bulk-resume-order-light-phone.png"><img src="img/agents-bulk-resume-order-light-phone.png" width="240" alt="agents-bulk-resume-order light phone"></a> |
 
 ### [artifacts](artifacts.html)
 
