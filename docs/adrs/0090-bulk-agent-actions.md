@@ -194,9 +194,9 @@ Probe each repo for uncommitted, unpushed and stashed work.
   unselected direct children become top-level agents. The confirmation lists
   them, so nothing is kept unseen.
 - Decision 4 in [design.md §8](../design/bulk-agent-actions/design.md) (only
-  rows on screen are selectable) is reversed for the descendants of a selected agent, because the person asked
-  for the subtree. A row chosen on its own is still dropped when it leaves
-  the screen.
+  rows on screen are selectable) is reversed for the descendants of a selected
+  agent, because the person asked for the subtree. A row chosen on its own is
+  still dropped when it leaves the screen.
 - Resume and remove runs are ordered by the tree, so a run depends on the
   entries at the moment of planning; a refresh during a run doesn't change
   the plan.
