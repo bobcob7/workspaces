@@ -531,6 +531,8 @@ struct RestoreResults {
 
 #[derive(Debug, Deserialize)]
 struct RestoreItem {
+    id: String,
+    /// Absent in the output of a ws that predates the field: the agent was not restored.
     #[serde(default)]
     restored: bool,
     state: Option<String>,
@@ -545,7 +547,18 @@ async fn resume_one(runner: &Runner, workspace_id: &str) -> CmdResult<Resumed> {
     let Ok(results) = serde_json::from_slice::<RestoreResults>(&outcome.stdout) else {
         return Err(runner::ws_error(&outcome.stderr));
     };
-    if let Some(error) = results.workspaces.iter().find_map(|r| r.error.as_ref()) {
+    // Only the item for the requested workspace counts: another item's error is not this agent's.
+    let Some(item) = results
+        .workspaces
+        .into_iter()
+        .find(|r| r.id == workspace_id)
+    else {
+        return Err(AppError::new(
+            "ws_failed",
+            format!("ws restore reported nothing for {workspace_id}"),
+        ));
+    };
+    if let Some(error) = &item.error {
         let message = error["message"].as_str().unwrap_or("ws failed");
         return Err(AppError {
             code: error["code"].as_str().unwrap_or("ws_failed").to_string(),
@@ -553,12 +566,6 @@ async fn resume_one(runner: &Runner, workspace_id: &str) -> CmdResult<Resumed> {
             details: None,
         });
     }
-    let Some(item) = results.workspaces.into_iter().next() else {
-        return Err(AppError::new(
-            "ws_failed",
-            format!("ws restore reported nothing for {workspace_id}"),
-        ));
-    };
     Ok(Resumed {
         id: workspace_id.to_string(),
         restored: item.restored,
@@ -908,15 +915,126 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn resume_reports_an_error_item_that_follows_a_restored_one() {
+    async fn resume_ignores_the_error_of_an_item_for_another_workspace() {
+        // resume_one asks about x only: y's failure is not x's, and x was restored.
         let dir = fake_programs(
             r#"echo '{"workspaces":[{"id":"x","session":"s","state":"stopped","restored":true,"error":null},{"id":"y","session":null,"state":null,"restored":false,"error":{"code":"respawn_failed","message":"no luck"}}],"warnings":[]}'; exit 3"#,
+            "exit 0",
+        );
+        let runner = Runner::new(dir.path().display().to_string());
+        let resumed = resume_one(&runner, "x").await.unwrap();
+        assert_eq!(
+            resumed,
+            Resumed {
+                id: "x".to_string(),
+                restored: true,
+                state: Some("stopped".to_string()),
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn resume_attributes_an_error_to_the_requested_item_after_another_one() {
+        let dir = fake_programs(
+            r#"echo '{"workspaces":[{"id":"y","session":"s","state":"stopped","restored":true,"error":null},{"id":"x","session":null,"state":null,"restored":false,"error":{"code":"respawn_failed","message":"no luck"}}],"warnings":[]}'; exit 3"#,
             "exit 0",
         );
         let runner = Runner::new(dir.path().display().to_string());
         let err = resume_one(&runner, "x").await.unwrap_err();
         assert_eq!(err.code, "respawn_failed");
         assert_eq!(err.message, "x: no luck");
+    }
+
+    #[tokio::test]
+    async fn resume_reads_the_item_for_the_requested_id_not_the_first() {
+        let dir = fake_programs(
+            r#"echo '{"workspaces":[{"id":"y","session":"s","state":"idle","restored":false,"error":null},{"id":"x","session":"s","state":"stopped","restored":true,"error":null}],"warnings":[]}'"#,
+            "exit 0",
+        );
+        let runner = Runner::new(dir.path().display().to_string());
+        let resumed = resume_one(&runner, "x").await.unwrap();
+        assert_eq!(
+            resumed,
+            Resumed {
+                id: "x".to_string(),
+                restored: true,
+                state: Some("stopped".to_string()),
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn resume_with_only_another_workspaces_item_reports_nothing_for_the_requested_one() {
+        let dir = fake_programs(
+            r#"echo '{"workspaces":[{"id":"y","session":"s","state":"stopped","restored":true,"error":null}],"warnings":[]}'"#,
+            "exit 0",
+        );
+        let runner = Runner::new(dir.path().display().to_string());
+        let err = resume_one(&runner, "x").await.unwrap_err();
+        assert_eq!(err.code, "ws_failed");
+        assert_eq!(err.message, "ws restore reported nothing for x");
+    }
+
+    #[tokio::test]
+    async fn resume_without_restored_means_not_restored() {
+        let dir = fake_programs(
+            r#"echo '{"workspaces":[{"id":"x","session":"s","state":"idle","error":null}],"warnings":[]}'"#,
+            "exit 0",
+        );
+        let runner = Runner::new(dir.path().display().to_string());
+        let resumed = resume_one(&runner, "x").await.unwrap();
+        assert!(!resumed.restored);
+        assert_eq!(resumed.state.as_deref(), Some("idle"));
+    }
+
+    #[tokio::test]
+    async fn resume_with_valid_json_is_ok_whatever_the_exit_status() {
+        let dir = fake_programs(
+            r#"echo '{"workspaces":[{"id":"x","session":"s","state":"idle","restored":false,"error":null}],"warnings":[]}'; exit 2"#,
+            "exit 0",
+        );
+        let runner = Runner::new(dir.path().display().to_string());
+        let resumed = resume_one(&runner, "x").await.unwrap();
+        assert!(!resumed.restored);
+    }
+
+    #[tokio::test]
+    async fn resume_with_stdout_that_is_not_json_reports_the_json_error_on_stderr() {
+        let dir = fake_programs(
+            r#"echo 'usage: ws restore'; echo '{"error":{"code":"usage","message":"unknown flag --json"}}' >&2; exit 2"#,
+            "exit 0",
+        );
+        let runner = Runner::new(dir.path().display().to_string());
+        let err = resume_one(&runner, "x").await.unwrap_err();
+        assert_eq!(err.code, "usage");
+        assert_eq!(err.message, "unknown flag --json");
+    }
+
+    #[tokio::test]
+    async fn resume_with_stdout_that_is_not_json_and_plain_stderr_is_ws_failed_with_the_stderr() {
+        let dir = fake_programs(r#"echo 'ws crashed' >&2; exit 101"#, "exit 0");
+        let runner = Runner::new(dir.path().display().to_string());
+        let err = resume_one(&runner, "x").await.unwrap_err();
+        assert_eq!(err.code, "ws_failed");
+        assert!(err.message.contains("ws crashed"), "{}", err.message);
+    }
+
+    #[tokio::test]
+    async fn resume_with_no_output_at_all_is_a_generic_ws_failed() {
+        let dir = fake_programs("exit 3", "exit 0");
+        let runner = Runner::new(dir.path().display().to_string());
+        let err = resume_one(&runner, "x").await.unwrap_err();
+        assert_eq!(err.code, "ws_failed");
+        assert_eq!(err.message, "ws failed");
+    }
+
+    #[tokio::test]
+    async fn resume_with_json_of_another_shape_falls_back_to_the_stderr_error() {
+        let dir = fake_programs(r#"echo '{"ok":true}'; echo 'old ws' >&2; exit 2"#, "exit 0");
+        let runner = Runner::new(dir.path().display().to_string());
+        let err = resume_one(&runner, "x").await.unwrap_err();
+        assert_eq!(err.code, "ws_failed");
+        assert!(err.message.contains("old ws"), "{}", err.message);
     }
 
     #[tokio::test]
