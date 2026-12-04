@@ -21,9 +21,9 @@ export interface BulkItem {
   /** Keys removed with it (remove only). */
   readonly included: readonly string[];
   /** Remove only: false when every descendant went with it, true when it was removed on its own. */
-  readonly keepChildren?: boolean;
+  readonly keepChildren: boolean;
   /** Remove with keepChildren: keys of the direct children that became top-level agents. */
-  readonly kept?: readonly string[];
+  readonly kept: readonly string[];
 }
 
 export interface BulkRun {

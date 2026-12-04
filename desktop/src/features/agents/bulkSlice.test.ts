@@ -364,6 +364,8 @@ describe("bulk slice", () => {
       status,
       error: null,
       included: [],
+      keepChildren: false,
+      kept: [],
     });
     const run: BulkRun = {
       id: "bulk-9",
