@@ -192,6 +192,21 @@ describe("Tree", () => {
       );
     };
 
+    it("points each row's aria-describedby at the hint id its item receives, only in multi-select", () => {
+      const renderItem: TreeProps<string>["renderItem"] = (item, { hintId }) => (
+        <span>
+          {item}
+          <span id={hintId}>{`hint for ${item}`}</span>
+        </span>
+      );
+      const { rerender } = render(
+        <Tree<string> {...treeProps({ expandedKeys: new Set(["parent"]), multiSelect: multi([]), renderItem })} />,
+      );
+      expect(screen.getByRole("treeitem", { name: /Leaf/ })).toHaveAccessibleDescription("hint for Leaf");
+      rerender(<Tree<string> {...treeProps({ expandedKeys: new Set(["parent"]), renderItem })} />);
+      expect(screen.getByRole("treeitem", { name: /Leaf/ })).not.toHaveAttribute("aria-describedby");
+    });
+
     it("marks the tree multiselectable and each checked row selected", () => {
       render(<Tree<string> {...treeProps({ expandedKeys: new Set(["parent"]), multiSelect: multi(["leaf"]) })} />);
       expect(screen.getByRole("tree", { name: "Pages" })).toHaveAttribute("aria-multiselectable", "true");

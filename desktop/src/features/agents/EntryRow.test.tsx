@@ -199,4 +199,15 @@ describe("bulk status", () => {
     expect(screen.queryByText("failed")).not.toBeInTheDocument();
     expect(screen.queryByText("not started")).not.toBeInTheDocument();
   });
+
+  it("shows the selection hint under the row, carrying the id the tree item describes itself by", () => {
+    render(<EntryRow entry={entry({ name: "fix-login" })} selectionHint="2 of 3 children selected" hintId="hint-1" />);
+    const hint = screen.getByText("2 of 3 children selected");
+    expect(hint).toHaveAttribute("id", "hint-1");
+  });
+
+  it("shows no hint without one", () => {
+    render(<EntryRow entry={entry({ name: "fix-login" })} />);
+    expect(screen.queryByText(/children selected/)).not.toBeInTheDocument();
+  });
 });
