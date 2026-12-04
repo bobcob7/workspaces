@@ -26,7 +26,11 @@ export interface TreeProps<T> {
   readonly onToggle: (key: string, expanded: boolean) => void;
   readonly selectedKey: string | null;
   readonly onSelect: (key: string) => void;
-  readonly renderItem: (item: T, state: { readonly selected: boolean; readonly level: number }) => ReactNode;
+  /** hintId: in multi-select, the id the row's aria-describedby points at; an item may render an element with it. */
+  readonly renderItem: (
+    item: T,
+    state: { readonly selected: boolean; readonly level: number; readonly hintId: string },
+  ) => ReactNode;
   /** Turns rows into checkable items (aria-multiselectable); rows no longer call onSelect. */
   readonly multiSelect?: TreeMultiSelect;
   /** Without multiSelect: Ctrl/⌘-click ("toggle", [key]) or Shift-click ("range", keys from selectedKey to key). */
@@ -105,6 +109,7 @@ export const Tree = <T,>({
       const selected = multiSelect ? checked : node.key === selectedKey;
       const groupId = `${baseId}-${nodePath}-group`;
       const labelId = `${baseId}-${nodePath}-label`;
+      const hintId = `${baseId}-${nodePath}-hint`;
       const firstChildKey = node.children[0]?.key ?? null;
       return (
         <div key={node.key} role="none">
@@ -114,6 +119,7 @@ export const Tree = <T,>({
             aria-expanded={hasChildren ? expanded : undefined}
             aria-selected={selected}
             aria-labelledby={labelId}
+            aria-describedby={multiSelect ? hintId : undefined}
             aria-owns={expanded ? groupId : undefined}
             tabIndex={roving.tabIndexFor(node.key)}
             ref={roving.register(node.key)}
@@ -201,7 +207,7 @@ export const Tree = <T,>({
               {hasChildren ? <ChevronRightIcon /> : null}
             </span>
             <div id={labelId} className={styles.rowMain}>
-              {renderItem(node.item, { selected, level })}
+              {renderItem(node.item, { selected, level, hintId })}
             </div>
           </div>
           {expanded ? (
