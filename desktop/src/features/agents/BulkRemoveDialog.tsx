@@ -59,6 +59,7 @@ export const BulkRemoveDialog = ({ plan, entries, open, onClose, onConfirm }: Bu
   const workspaces = removed.filter((e) => e.workspaceId !== null);
   const hasBareSession = removed.some((e) => e.workspaceId === null);
   const otherEnvironments = otherEnvironmentsOf(plan.items);
+  const keptCount = plan.items.reduce((n, item) => n + item.kept.length, 0);
 
   return (
     <ConfirmDialog
@@ -72,12 +73,17 @@ export const BulkRemoveDialog = ({ plan, entries, open, onClose, onConfirm }: Bu
       }}
     >
       <ul className={styles.tree} aria-label="Removed">
-        {plan.items.map(({ entry }) => (
+        {plan.items.map(({ entry, kept, included }) => (
           <Fragment key={entry.key}>
             <li>
               <b>{entry.name}</b> <span className={styles.muted}>{describe(entry)}</span>
+              {kept.length > 0 && (
+                <p className={styles.kept}>{`Kept as top-level: ${kept.map((child) => child.name).join(", ")}`}</p>
+              )}
             </li>
-            {descendantsOf(entries, entry).map(({ entry: d, depth }) => (
+            {descendantsOf(entries, entry)
+              .filter(({ entry: d }) => included.some((i) => i.key === d.key))
+              .map(({ entry: d, depth }) => (
               <li key={d.key} style={{ paddingLeft: `calc(var(--space-4) * ${depth})` }}>
                 <ArrowReturnIcon /> <b>{d.name}</b> <span className={styles.muted}>{describe(d)}</span>
               </li>
@@ -85,6 +91,13 @@ export const BulkRemoveDialog = ({ plan, entries, open, onClose, onConfirm }: Bu
           </Fragment>
         ))}
       </ul>
+      {keptCount > 0 && (
+        <p>
+          {keptCount === 1
+            ? "1 unselected child is kept and becomes a top-level agent."
+            : `${keptCount} unselected children are kept and become top-level agents.`}
+        </p>
+      )}
       <p>
         {WARNING} <strong>{UNDONE}</strong>
       </p>

@@ -26,3 +26,10 @@
   font-size: var(--font-size-xs);
   overflow-wrap: anywhere;
 }
+
+.kept {
+  margin: var(--space-1) 0 0;
+  padding-inline-start: var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
