@@ -660,6 +660,19 @@ describe("bulk slice: internal errors, ids and plans built by hand", () => {
       expect(lastToast(store)?.detail).toBe("g: busy");
     });
 
+    it("no top-level note when the parent failed to be removed too", async () => {
+      const entries = family();
+      const removeEntry = vi.fn(async () => {
+        throw new Error("busy");
+      });
+      const api = fakeApi({ removeEntry, listEntries: vi.fn(async () => listingOf(entries)) });
+      const store = testStore({ api, state: { agents: { ...testStore().getState().agents, entries } } });
+
+      await store.dispatch(runBulk({ plan: planRemove(store, entries, ["p", "c"]) }));
+
+      expect(lastToast(store)?.detail).toBe("c: busy\np: busy");
+    });
+
     it("resume runs the child first, continues past its failure and says so in the detail", async () => {
       const entries = family();
       const resumeAgent = vi.fn(async (workspaceId: string) => {
