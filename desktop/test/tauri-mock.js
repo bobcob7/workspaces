@@ -2141,6 +2141,8 @@
   });
 
   window.__TAURI_MOCK__ = mock;
+  // Every command in call order ({ cmd, args }), e.g. to read the order of resume_agent and remove_entry in a bulk run.
+  window.__mockCalls = mock.calls;
 
   window.__TAURI_INTERNALS__ = {
     metadata: {
