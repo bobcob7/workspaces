@@ -425,6 +425,20 @@ describe("runBounded with dependencies", () => {
     expect(await runBounded(tasks, { concurrency: 1 })).toEqual([done("a"), done("b")]);
   });
 
+  it("a task that depends on itself starts at once, beside a running one", async () => {
+    const gate = deferred();
+    const started: string[] = [];
+    const tasks: BulkTask[] = [
+      { key: "a", run: () => (started.push("a"), gate.promise) },
+      { key: "b", dependsOn: ["b"], run: async () => void started.push("b") },
+    ];
+    const result = runBounded(tasks, { concurrency: 3 });
+    await flush();
+    expect(started).toEqual(["a", "b"]);
+    gate.resolve();
+    await result;
+  });
+
   it("a task with an unknown dependency starts at once, beside a running one", async () => {
     const gate = deferred();
     const started: string[] = [];

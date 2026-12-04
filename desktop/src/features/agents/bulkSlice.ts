@@ -8,7 +8,7 @@ import { noticeShown, selected, sectionChosen } from "../ui/uiSlice";
 import { fetchEntries } from "./agentsSlice";
 import { BULK_CONCURRENCY, runBounded, summarize, type BulkOutcome, type BulkTask } from "./bulk";
 import { allSelected, selectionEnded, selectionStarted } from "./selectionSlice";
-import { ancestorKeys } from "./tree";
+import { ancestorKeys, parentOf } from "./tree";
 import { eligibilityContext, planBulk, type BulkAction, type BulkPlan, type EligibilityContext } from "./selection";
 
 export type BulkItemStatus = "queued" | "running" | "done" | "failed" | "cancelled";
@@ -130,7 +130,10 @@ export const eligibilityContextFor = (state: RootState): ((entry: Entry) => Elig
     now: Date.now(),
   });
 
-/** One line per failed item whose nearest ancestor in the plan was then handled (resumed or removed): the child's fate depends on the parent. */
+/**
+ * One line per failed item whose fate depends on a handled parent. Resume: its nearest ancestor in the run was resumed.
+ * Remove: its direct parent was removed with keepChildren, so only then did it become a top-level agent.
+ */
 const childNotes = (
   plan: BulkPlan,
   entries: readonly Entry[],
@@ -138,21 +141,25 @@ const childNotes = (
   names: Readonly<Record<string, string>>,
 ): string[] => {
   const status = new Map(outcomes.map((o) => [o.key, o.status] as const));
+  const keeping = new Set(plan.items.filter((item) => item.keepChildren).map((item) => item.entry.key));
   const notes: string[] = [];
   for (const outcome of outcomes) {
     if (outcome.status !== "failed") {
       continue;
     }
-    const parent = ancestorKeys(entries, outcome.key).find((key) => status.has(key));
-    if (parent === undefined || status.get(parent) !== "done") {
+    const child = names[outcome.key] ?? outcome.key;
+    if (plan.action === "resume") {
+      const parent = ancestorKeys(entries, outcome.key).find((key) => status.has(key));
+      if (parent !== undefined && status.get(parent) === "done") {
+        notes.push(`${child} failed before its parent ${names[parent] ?? parent} was resumed`);
+      }
       continue;
     }
-    const child = names[outcome.key] ?? outcome.key;
-    notes.push(
-      plan.action === "resume"
-        ? `${child} failed before its parent ${names[parent] ?? parent} was resumed`
-        : `${child} could not be removed and is now a top-level agent`,
-    );
+    const entry = entries.find((e) => e.key === outcome.key);
+    const parent = entry === undefined ? undefined : parentOf(entries, entry);
+    if (parent !== undefined && keeping.has(parent.key) && status.get(parent.key) === "done") {
+      notes.push(`${child} could not be removed and is now a top-level agent`);
+    }
   }
   return notes;
 };
