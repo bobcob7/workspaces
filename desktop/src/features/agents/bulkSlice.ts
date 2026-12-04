@@ -278,7 +278,7 @@ export const runBulk = createAppThunk<void, { readonly plan: BulkPlan }>(
   },
 );
 
-/** Toast Retry for run id `target`. */
+/** Retry only if the toast's run is still the current one; a resume reruns at once, a remove reopens its confirmation so the person re-confirms. */
 export const undoRetryBulk: UndoHandler =
   ({ target }) =>
   (dispatch, getState) => {

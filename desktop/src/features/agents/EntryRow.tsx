@@ -59,7 +59,6 @@ export interface EntryRowProps {
   readonly parentEnvironment?: string | null;
   /** Makes the row a button; the tree passes none, since its item is clickable. */
   readonly onClick?: () => void;
-  /** This row's item in the bulk run, when it has one. */
   readonly bulkStatus?: BulkItemStatus | undefined;
   readonly bulkAction?: BulkAction | undefined;
 }

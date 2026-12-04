@@ -44,19 +44,15 @@ const useBarHeightVariable = (): RefObject<HTMLElement | null> => {
   return ref;
 };
 
-/** One selected agent in the Selected agents panel. */
 export interface SelectedAgent {
   readonly key: string;
   readonly name: string;
-  /** The agent it was started from, when it has one. */
   readonly parentName: string | null;
-  /** Its row is on screen. */
   readonly shown: boolean;
 }
 
 export interface BulkBarProps {
   readonly selectedCount: number;
-  /** Every selected agent in tree order, for the Selected agents panel. */
   readonly selectedAgents: readonly SelectedAgent[];
   /** Unchecking an agent in the panel: removes it and its descendants. */
   readonly onToggleSelected: (key: string) => void;
@@ -65,7 +61,6 @@ export interface BulkBarProps {
   /** Shows progress while !run.finished. */
   readonly run: BulkRun | null;
   readonly onResume: () => void;
-  /** Opens the confirmation. */
   readonly onRemove: () => void;
   readonly onStop: () => void;
 }

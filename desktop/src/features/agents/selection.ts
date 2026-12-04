@@ -8,7 +8,7 @@ export type BulkAction = "resume" | "remove";
 export interface EligibilityContext {
   /** The entry's environment record; undefined for local or an unknown one. */
   readonly environment: RemoteEnvironment | undefined;
-  /** Date.now() at render, for offline reasons. */
+  /** The clock offline reasons quote; the Sidebar refreshes it on a timer (useNow), not only on render. */
   readonly now: number;
   /** The key is in agents.busy or in an unfinished bulk run. */
   readonly busy: boolean;
@@ -86,7 +86,7 @@ export interface EligibilityInputs {
     readonly finished: boolean;
     readonly items: readonly { readonly key: string; readonly status: string }[];
   } | null;
-  readonly now: number; // Date.now()
+  readonly now: number;
 }
 
 /** environment = environments.find((e) => e.name === entry.environment) for a remote entry, undefined for local;
