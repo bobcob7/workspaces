@@ -62,10 +62,6 @@ export interface EntryRowProps {
   /** This row's item in the bulk run, when it has one. */
   readonly bulkStatus?: BulkItemStatus | undefined;
   readonly bulkAction?: BulkAction | undefined;
-  /** Selection mode: "3 children selected" under the name; it is also the description of the row's checkbox. */
-  readonly selectionHint?: string | null;
-  /** The id the tree item's aria-describedby points at; the hint carries it. */
-  readonly hintId?: string;
 }
 
 /** The bulk mark for a row: a spinner while it runs, a failed or not-started tag; nothing for the other states. */
@@ -95,8 +91,6 @@ export const EntryRow = ({
   onClick,
   bulkStatus,
   bulkAction,
-  selectionHint = null,
-  hintId,
 }: EntryRowProps): JSX.Element => {
   const offline = !entry.environmentOnline;
   const stale = entry.environmentOnline && entry.snapshotStale;
@@ -147,11 +141,6 @@ export const EntryRow = ({
           <span>{statusLabels[entry.status]}</span>
           <span className={styles.summary}>{` · ${summary(entry)}`}</span>
           {entry.model !== null && <span className={styles.model}>{entry.model}</span>}
-          {selectionHint !== null && (
-            <span id={hintId} className={styles.hint}>
-              {selectionHint}
-            </span>
-          )}
         </span>
       }
       meta={<span className={styles.age}>{age(entry.updatedAt ?? entry.createdAt)}</span>}

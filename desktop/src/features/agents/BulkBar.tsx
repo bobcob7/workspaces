@@ -139,9 +139,11 @@ export const BulkBar = ({ selectedCount, selectedAgents, onToggleSelected, resum
                   onChange={() => onToggleSelected(key)}
                   slotProps={{ input: { "aria-label": name } }}
                 />
-                <span>{name}</span>
-                {parentName === null ? null : <span className={styles.muted}>{`under ${parentName}`}</span>}
-                {shown ? null : <span className={styles.muted}>not shown</span>}
+                <span className={styles.selectedText}>
+                  <span>{name}</span>
+                  {parentName === null ? null : <span className={styles.muted}>{`under ${parentName}`}</span>}
+                  {shown ? null : <span className={styles.muted}>not shown</span>}
+                </span>
               </li>
             ))}
           </ul>

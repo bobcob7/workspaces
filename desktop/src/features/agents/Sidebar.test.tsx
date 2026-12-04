@@ -789,6 +789,15 @@ describe("children in the selection", () => {
     expect(row("kid-b")).toHaveAccessibleDescription("");
   });
 
+  it("keeps the hint out of the row's name and describes only rows that have one", async () => {
+    setup();
+    await enter();
+    await userEvent.click(row("boss"));
+    expect(row("boss").getAttribute("aria-describedby")).not.toBeNull();
+    expect(row("boss")).toHaveAccessibleName(expect.not.stringContaining("children selected"));
+    expect(row("kid-b")).not.toHaveAttribute("aria-describedby");
+  });
+
   it("shows no hint on an unchecked parent whose child is checked", async () => {
     setup();
     await enter();

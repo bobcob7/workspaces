@@ -266,6 +266,17 @@ describe("BulkBar layout hooks", () => {
       expect(child).toHaveTextContent("not shown");
     });
 
+    it("stacks the name and its muted notes in one wrapper beside the checkbox", async () => {
+      renderBar({ keys: ["a"], selectedAgents: agents });
+      await userEvent.click(screen.getByRole("button", { name: /Selected agents/ }));
+      const child = within(screen.getByRole("list", { name: "Selected agents" })).getAllByRole("listitem")[1] as HTMLElement;
+      const wrapper = screen.getByText("kid").parentElement as HTMLElement;
+      expect(wrapper).not.toBe(child);
+      expect(wrapper.parentElement).toBe(child);
+      expect(within(wrapper).getByText("under boss")).toBeInTheDocument();
+      expect(within(wrapper).getByText("not shown")).toBeInTheDocument();
+    });
+
     it("unchecking an item reports its key", async () => {
       const props = renderBar({ keys: ["a"], selectedAgents: agents });
       await userEvent.click(screen.getByRole("button", { name: /Selected agents/ }));

@@ -192,19 +192,19 @@ describe("Tree", () => {
       );
     };
 
-    it("points each row's aria-describedby at the hint id its item receives, only in multi-select", () => {
-      const renderItem: TreeProps<string>["renderItem"] = (item, { hintId }) => (
-        <span>
-          {item}
-          <span id={hintId}>{`hint for ${item}`}</span>
-        </span>
-      );
+    it("describes a row by its hint only when it has one, and keeps the hint out of its name", () => {
+      const renderHint: NonNullable<TreeProps<string>["renderHint"]> = (item) =>
+        item === "Leaf" ? `hint for ${item}` : null;
       const { rerender } = render(
-        <Tree<string> {...treeProps({ expandedKeys: new Set(["parent"]), multiSelect: multi([]), renderItem })} />,
+        <Tree<string> {...treeProps({ expandedKeys: new Set(["parent"]), multiSelect: multi([]), renderHint })} />,
       );
-      expect(screen.getByRole("treeitem", { name: /Leaf/ })).toHaveAccessibleDescription("hint for Leaf");
-      rerender(<Tree<string> {...treeProps({ expandedKeys: new Set(["parent"]), renderItem })} />);
-      expect(screen.getByRole("treeitem", { name: /Leaf/ })).not.toHaveAttribute("aria-describedby");
+      const leaf = screen.getByRole("treeitem", { name: "Leaf" });
+      expect(leaf).toHaveAccessibleName("Leaf");
+      expect(leaf).toHaveAccessibleDescription("hint for Leaf");
+      expect(screen.getByRole("treeitem", { name: "Parent" })).not.toHaveAttribute("aria-describedby");
+      rerender(<Tree<string> {...treeProps({ expandedKeys: new Set(["parent"]), renderHint })} />);
+      expect(screen.getByRole("treeitem", { name: "Leaf" })).not.toHaveAttribute("aria-describedby");
+      expect(screen.queryByText("hint for Leaf")).not.toBeInTheDocument();
     });
 
     it("marks the tree multiselectable and each checked row selected", () => {

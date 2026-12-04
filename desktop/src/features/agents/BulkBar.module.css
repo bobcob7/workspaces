@@ -59,12 +59,21 @@
   list-style: none;
 }
 
+/* An item is never squeezed below its content: the list scrolls instead. */
 .selectedItem {
   display: flex;
-  flex-wrap: wrap;
+  flex: none;
   align-items: center;
   gap: var(--space-2);
   min-height: var(--hit-target-min);
+}
+
+/* The name and its muted notes stack in one column, so the checkbox stays centred beside them. */
+.selectedText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .muted {

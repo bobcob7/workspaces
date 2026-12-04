@@ -100,11 +100,23 @@
   min-width: 0;
 }
 
-/* The row content next to a tree chevron fills the rest of the row. */
+/* The row content next to a tree chevron fills the rest of the row; the hint stacks under the title. */
+.rowBody {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
 .rowMain {
   display: flex;
   flex: 1 1 auto;
   min-width: 0;
+}
+
+.rowHint {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
 }
 
 .muted {

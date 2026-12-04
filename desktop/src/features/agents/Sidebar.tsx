@@ -343,11 +343,10 @@ export const Sidebar = (): JSX.Element => {
                     : undefined
                 }
                 onModifierSelect={selectionActive ? undefined : (_kind, keys) => dispatch(selectionStarted(expandedKeepingLast(allEntries, keys)))}
-                renderItem={(item, { hintId }) => (
+                renderHint={(item) => hintFor(item.entry.key)}
+                renderItem={(item) => (
                   <EntryRow
                     entry={item.entry}
-                    selectionHint={selectionActive ? hintFor(item.entry.key) : null}
-                    hintId={hintId}
                     muted={!item.match}
                     parentName={item.parentEnvironment === null ? null : item.parentName}
                     parentEnvironment={item.parentEnvironment}
