@@ -6,6 +6,7 @@ import { EmptyState } from "../../ui/EmptyState";
 import { ListSkeleton } from "../../ui/ListSkeleton";
 import { Tree, type TreeNode as UiTreeNode } from "../../ui/Tree";
 import { useShortcut } from "../../ui/shortcuts";
+import { useNow } from "../../ui/useNow";
 import { dialogOpened, selected } from "../ui/uiSlice";
 import {
   environmentFilterChanged,
@@ -182,14 +183,17 @@ export const Sidebar = (): JSX.Element => {
     () => visibleRows.filter((row) => row.item.match).map((row) => row.key),
     [visibleRows],
   );
-  const allMatchingSelected = selectableAllKeys.every((key) => checkedKeys.has(key));
+  // With nothing selectable, "all selected" would be vacuously true and offer Clear for an empty selection.
+  const allMatchingSelected = selectableAllKeys.length > 0 && selectableAllKeys.every((key) => checkedKeys.has(key));
   // Bulk actions: the selection in screen order, planned over every entry (children on other environments included).
   const busy = useAppSelector((s) => s.agents.busy);
   const bulkRun = useAppSelector((s) => s.bulk.run);
   const confirmKeys = useAppSelector((s) => s.bulk.confirmKeys);
+  // The clock is part of the context (offline reasons quote it), so it ticks while the selection sits idle.
+  const now = useNow();
   const ctxFor = useMemo(
-    () => eligibilityContext({ busy, environments, run: bulkRun, now: Date.now() }),
-    [busy, environments, bulkRun],
+    () => eligibilityContext({ busy, environments, run: bulkRun, now }),
+    [busy, environments, bulkRun, now],
   );
   // Tree order over every entry, so selected children that are hidden, filtered out or collapsed are planned too.
   const orderedSelected = useMemo(
@@ -198,7 +202,7 @@ export const Sidebar = (): JSX.Element => {
   );
   const resumePlan = useMemo(() => planBulk("resume", allEntries, orderedSelected, ctxFor), [allEntries, orderedSelected, ctxFor]);
   const removePlan = useMemo(() => planBulk("remove", allEntries, orderedSelected, ctxFor), [allEntries, orderedSelected, ctxFor]);
-  // Retry reopens the confirmation with exactly the failed and cancelled keys: no expansion here (R1).
+  // Retry reopens the confirmation with exactly the failed and cancelled keys: no expansion here, because Retry does not add a parent's children.
   const confirmPlan = useMemo(
     () => planBulk("remove", allEntries, confirmKeys ?? [], ctxFor),
     [allEntries, confirmKeys, ctxFor],
@@ -223,13 +227,13 @@ export const Sidebar = (): JSX.Element => {
         : [{ key, name: entry.name, parentName: parentOf(allEntries, entry)?.name ?? null, shown: visibleSet.has(key) }];
     });
   }, [allEntries, orderedSelected, visibleSet]);
-  // A filter, a collapse or a refresh can take a selected row off screen: drop it, unless a selected ancestor that stays brought it (R2).
+  // A filter, a collapse or a refresh can take a selected row off screen: drop it, unless a selected ancestor that stays brought it in.
   useEffect(() => {
     if (selectionActive) {
       dispatch(selectionPruned(retainedKeys(allEntries, selectedKeys, visibleKeys)));
     }
   }, [dispatch, selectionActive, allEntries, selectedKeys, visibleKeys]);
-  // How many of a checked row's descendants are selected, for its hint (R3).
+  // How many of a checked row's descendants are selected, for its hint.
   const hintFor = (key: string): string | null => {
     if (!checkedKeys.has(key)) {
       return null;

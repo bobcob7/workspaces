@@ -1,13 +1,13 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { entry, fakeApi, remoteEnvironment, testStore, treeEntries } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
 import { selected } from "../ui/uiSlice";
 import { environmentFilterChanged, fetchEntries, nodeToggled } from "./agentsSlice";
 import { removeConfirmOpened } from "./bulkSlice";
 import { Sidebar } from "./Sidebar";
-import { selectionPruned } from "./selectionSlice";
+import { selectionPruned, selectionStarted } from "./selectionSlice";
 
 const loadedStore = (entries: Parameters<typeof entry>[0][]): ReturnType<typeof testStore> => {
   const store = testStore();
@@ -347,7 +347,7 @@ describe("selection mode", () => {
     const openBefore = store.getState().ui.selectedKey;
     await enterSelection();
     await userEvent.click(row("orchestrate"));
-    // Checking a parent checks everything it started, hidden children included (R1).
+    // Checking a parent checks everything it started, hidden children included.
     expect(store.getState().selection.keys).toEqual(["orch", "rev", "t1", "t1r"]);
     await userEvent.click(row("orchestrate"));
     expect(store.getState().selection.keys).toEqual([]);
@@ -425,6 +425,16 @@ describe("selection mode", () => {
     expect(new Set(store.getState().selection.keys)).toEqual(new Set(["orch", "rev", "t1", "t1r", "solo", "shell"]));
   });
 
+  it("with no row selectable, Select all stays offered and the header does not read as all selected", async () => {
+    const store = loadedTree();
+    renderWithStore(<Sidebar />, store);
+    await enterSelection();
+    await userEvent.type(screen.getByLabelText("Search agents"), "zzz-no-such-agent");
+    await waitFor(() => expect(screen.queryAllByRole("treeitem")).toHaveLength(0));
+    expect(screen.getByRole("button", { name: "Select all" })).toBeInTheDocument();
+    expect(store.getState().selection.keys).toEqual([]);
+  });
+
   it("a filter change drops selected rows it hides", async () => {
     const store = loadedTree();
     renderWithStore(<Sidebar />, store);
@@ -432,7 +442,7 @@ describe("selection mode", () => {
     await userEvent.click(row("orchestrate"));
     await userEvent.click(row("solo"));
     await userEvent.type(screen.getByLabelText("Search agents"), "orchestrate");
-    // solo, selected on its own, is dropped; orchestrate keeps what it brought, although those rows are collapsed away (R2).
+    // solo, selected on its own, is dropped; orchestrate keeps what it brought, although those rows are collapsed away.
     await waitFor(() => expect(store.getState().selection.keys).toEqual(["orch", "rev", "t1", "t1r"]));
   });
 
@@ -885,7 +895,7 @@ describe("children in the selection", () => {
     const store = setup();
     store.dispatch(removeConfirmOpened(["boss"]));
     const dialog = await screen.findByRole("dialog");
-    // boss is planned alone: its children are not selected, so they are kept, not added (R1: Retry does not expand).
+    // boss is planned alone: its children are not selected, so they are kept, not added (Retry does not expand a parent's children).
     expect(within(dialog).getByRole("heading", { name: "Remove agent boss?" })).toBeInTheDocument();
     const items = within(within(dialog).getByRole("list", { name: "Removed" })).getAllByRole("listitem");
     expect(items).toHaveLength(1);
@@ -897,5 +907,36 @@ describe("children in the selection", () => {
     await enter();
     await userEvent.click(row("boss"));
     expect(within(tree()).queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+});
+
+describe("offline reasons while the selection sits idle", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("refreshes the clock they quote, so a reason does not use the time the selection was made", async () => {
+    vi.useFakeTimers();
+    const local = (day: number, h: number, m: number, sec = 0): Date => new Date(2026, 11, day, h, m, sec);
+    vi.setSystemTime(local(3, 23, 59, 50));
+    const remote = entry({ key: "env:win-rig:far", workspaceId: "far", name: "far-agent", environment: "win-rig", environmentOnline: false, status: "stopped" });
+    const store = testStore({
+      state: {
+        environments: {
+          items: [remoteEnvironment({ id: "win-rig", name: "win-rig", status: "offline", lastSeen: local(3, 23, 50).toISOString() })],
+          loadedAt: Date.now(),
+          error: null,
+          latestRequestId: null,
+          warnings: [],
+          lastChoice: "local",
+        },
+      },
+    });
+    store.dispatch(fetchEntries.fulfilled({ entries: [remote], warnings: [] }, "req"));
+    store.dispatch(selectionStarted([remote.key]));
+    renderWithStore(<Sidebar />, store);
+    expect(document.body.textContent).toContain("win-rig is offline (last seen 23:50)");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(31_000);
+    });
+    expect(document.body.textContent).toContain("win-rig is offline (last seen 2026-12-03 23:50)");
   });
 });
