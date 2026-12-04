@@ -31,6 +31,8 @@ const renderBar = (overrides: Partial<BulkBarProps> & { readonly keys?: readonly
   const { keys = [], ...rest } = overrides;
   const props: BulkBarProps = {
     selectedCount: keys.length,
+    selectedAgents: [],
+    onToggleSelected: vi.fn(),
     ...plansFor(keys),
     run: null,
     onResume: vi.fn(),
@@ -95,12 +97,12 @@ describe("BulkBar", () => {
       keys: ["a", "b"],
       run: runWith({
         items: [
-          { key: "a", name: "agent-a", status: "done", error: null, included: [] },
-          { key: "b", name: "agent-b", status: "running", error: null, included: [] },
+          { key: "a", name: "agent-a", status: "done", error: null, included: [], keepChildren: false, kept: [] },
+          { key: "b", name: "agent-b", status: "running", error: null, included: [], keepChildren: false, kept: [] },
         ],
       }),
     });
-    expect(screen.getByText("Resuming… 1 of 2")).toBeVisible();
+    expect(screen.getByText("Resuming… 1 of 2 · agent-b")).toBeVisible();
     const progress = screen.getByRole("progressbar", { name: "Bulk progress" });
     expect(progress).toHaveAttribute("aria-valuenow", "50");
     expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
@@ -110,7 +112,7 @@ describe("BulkBar", () => {
 
   it("Stop calls onStop; stopping disables it", async () => {
     const onStop = vi.fn();
-    renderBar({ onStop, run: runWith({ items: [{ key: "a", name: "agent-a", status: "running", error: null, included: [] }] }) });
+    renderBar({ onStop, run: runWith({ items: [{ key: "a", name: "agent-a", status: "running", error: null, included: [], keepChildren: false, kept: [] }] }) });
     const stop = screen.getByRole("button", { name: "Stop" });
     expect(within(stop).queryByRole("progressbar")).not.toBeInTheDocument();
     await userEvent.click(stop);
@@ -118,7 +120,7 @@ describe("BulkBar", () => {
   });
 
   it("Stop is disabled and shows a busy indicator once stopping", () => {
-    renderBar({ run: runWith({ stopping: true, items: [{ key: "a", name: "agent-a", status: "running", error: null, included: [] }] }) });
+    renderBar({ run: runWith({ stopping: true, items: [{ key: "a", name: "agent-a", status: "running", error: null, included: [], keepChildren: false, kept: [] }] }) });
     const stop = screen.getByRole("button", { name: "Stop" });
     expect(stop).toBeDisabled();
     expect(within(stop).getByRole("progressbar")).toBeInTheDocument();
@@ -130,8 +132,8 @@ describe("BulkBar", () => {
       run: runWith({
         action: "remove",
         items: [
-          { key: "a", name: "agent-a", status: "done", error: null, included: [] },
-          { key: "b", name: "agent-b", status: "running", error: null, included: [] },
+          { key: "a", name: "agent-a", status: "done", error: null, included: [], keepChildren: false, kept: [] },
+          { key: "b", name: "agent-b", status: "running", error: null, included: [], keepChildren: false, kept: [] },
         ],
       }),
     });
@@ -143,14 +145,14 @@ describe("BulkBar", () => {
     renderBar({
       run: runWith({
         items: [
-          { key: "a", name: "agent-a", status: "done", error: null, included: [] },
-          { key: "b", name: "agent-b", status: "failed", error: { code: "internal", message: "boom" }, included: [] },
-          { key: "c", name: "agent-c", status: "cancelled", error: null, included: [] },
-          { key: "s", name: "shell-s", status: "running", error: null, included: [] },
+          { key: "a", name: "agent-a", status: "done", error: null, included: [], keepChildren: false, kept: [] },
+          { key: "b", name: "agent-b", status: "failed", error: { code: "internal", message: "boom" }, included: [], keepChildren: false, kept: [] },
+          { key: "c", name: "agent-c", status: "cancelled", error: null, included: [], keepChildren: false, kept: [] },
+          { key: "s", name: "shell-s", status: "running", error: null, included: [], keepChildren: false, kept: [] },
         ],
       }),
     });
-    expect(screen.getByText("Resuming… 3 of 4")).toBeVisible();
+    expect(screen.getByText("Resuming… 3 of 4 · shell-s")).toBeVisible();
     expect(screen.getByRole("progressbar", { name: "Bulk progress" })).toHaveAttribute("aria-valuenow", "75");
   });
 
@@ -186,7 +188,7 @@ describe("BulkBar layout hooks", () => {
     try {
       renderBar({
         keys: ["a"],
-        run: runWith({ items: [{ key: "a", name: "agent-a", status: "running", error: null, included: [] }] }),
+        run: runWith({ items: [{ key: "a", name: "agent-a", status: "running", error: null, included: [], keepChildren: false, kept: [] }] }),
       });
       expect(screen.getByRole("region", { name: "Bulk actions" })).toBeVisible();
       expect(document.documentElement.style.getPropertyValue("--bulk-bar-height")).toBe("96px");

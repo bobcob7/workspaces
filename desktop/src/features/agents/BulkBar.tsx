@@ -1,4 +1,4 @@
-import { Button, LinearProgress } from "@mui/material";
+import { Button, Checkbox, LinearProgress } from "@mui/material";
 import { useLayoutEffect, useRef, type JSX, type RefObject } from "react";
 import { DisabledReason } from "../../ui/DisabledReason";
 import { Disclosure } from "../../ui/Disclosure";
@@ -44,8 +44,22 @@ const useBarHeightVariable = (): RefObject<HTMLElement | null> => {
   return ref;
 };
 
+/** One selected agent in the Selected agents panel. */
+export interface SelectedAgent {
+  readonly key: string;
+  readonly name: string;
+  /** The agent it was started from, when it has one. */
+  readonly parentName: string | null;
+  /** Its row is on screen. */
+  readonly shown: boolean;
+}
+
 export interface BulkBarProps {
   readonly selectedCount: number;
+  /** Every selected agent in tree order, for the Selected agents panel. */
+  readonly selectedAgents: readonly SelectedAgent[];
+  /** Unchecking an agent in the panel: removes it and its descendants. */
+  readonly onToggleSelected: (key: string) => void;
   readonly resumePlan: BulkPlan;
   readonly removePlan: BulkPlan;
   /** Shows progress while !run.finished. */
@@ -57,16 +71,17 @@ export interface BulkBarProps {
 }
 
 /** The bulk actions for the selected agents, or the progress of a run; sticky at the bottom of the list column. */
-export const BulkBar = ({ selectedCount, resumePlan, removePlan, run, onResume, onRemove, onStop }: BulkBarProps): JSX.Element => {
+export const BulkBar = ({ selectedCount, selectedAgents, onToggleSelected, resumePlan, removePlan, run, onResume, onRemove, onStop }: BulkBarProps): JSX.Element => {
   const barRef = useBarHeightVariable();
   if (run !== null && !run.finished) {
     const n = run.items.length;
     const settled = run.items.filter((item) => settledStatuses.has(item.status)).length;
     const verb = run.action === "remove" ? "Removing" : "Resuming";
+    const current = run.action === "resume" ? run.items.find((item) => item.status === "running") : undefined;
     return (
       <section ref={barRef} aria-label="Bulk actions" className={styles.bar}>
         <div className={styles.progress}>
-          <p className={styles.status}>{`${verb}… ${settled} of ${n}`}</p>
+          <p className={styles.status}>{current === undefined ? `${verb}… ${settled} of ${n}` : `${verb}… ${settled} of ${n} · ${current.name}`}</p>
           <LinearProgress
             variant="determinate"
             value={n === 0 ? 0 : (settled / n) * 100}
@@ -112,6 +127,26 @@ export const BulkBar = ({ selectedCount, resumePlan, removePlan, run, onResume, 
           {t === 0 ? "Remove…" : `Remove ${t}…`}
         </Button>
       </div>
+      {selectedAgents.length === 0 ? null : (
+        <Disclosure id="bulk-selected" level="row" title="Selected agents" count={selectedAgents.length}>
+          <ul className={styles.selectedList} aria-label="Selected agents">
+            {selectedAgents.map(({ key, name, parentName, shown }) => (
+              <li key={key} className={styles.selectedItem}>
+                <Checkbox
+                  size="small"
+                  className={styles.selectedCheck}
+                  checked
+                  onChange={() => onToggleSelected(key)}
+                  slotProps={{ input: { "aria-label": name } }}
+                />
+                <span>{name}</span>
+                {parentName === null ? null : <span className={styles.muted}>{`under ${parentName}`}</span>}
+                {shown ? null : <span className={styles.muted}>not shown</span>}
+              </li>
+            ))}
+          </ul>
+        </Disclosure>
+      )}
       {nothingSelected ? <DisabledReason id="bulk-reason-select">{SELECT_FIRST}</DisabledReason> : null}
       {nothingSelected || r !== 0 ? null : <DisabledReason id="bulk-reason-resume">{NONE_RESUMABLE}</DisabledReason>}
       {nothingSelected || t !== 0 ? null : <DisabledReason id="bulk-reason-remove">{NONE_REMOVABLE}</DisabledReason>}
