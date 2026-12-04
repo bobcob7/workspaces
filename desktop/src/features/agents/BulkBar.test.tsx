@@ -240,4 +240,60 @@ describe("BulkBar layout hooks", () => {
     expect(rule).toMatch(/max-height:/);
     expect(rule).toMatch(/overflow-y:\s*auto|overflow:\s*auto/);
   });
+  describe("Selected agents panel", () => {
+    const agents = [
+      { key: "p", name: "boss", parentName: null, shown: true },
+      { key: "c", name: "kid", parentName: "boss", shown: false },
+    ];
+
+    it("is closed by default, with the count, and lists a checked checkbox per agent", async () => {
+      renderBar({ keys: ["a"], selectedAgents: agents });
+      const toggle = screen.getByRole("button", { name: /Selected agents/ });
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      expect(toggle).toHaveTextContent("2");
+      await userEvent.click(toggle);
+      expect(screen.getByRole("checkbox", { name: "boss" })).toBeChecked();
+      expect(screen.getByRole("checkbox", { name: "kid" })).toBeChecked();
+    });
+
+    it("marks the child with under {parent} and not shown, and the root with neither", async () => {
+      renderBar({ keys: ["a"], selectedAgents: agents });
+      await userEvent.click(screen.getByRole("button", { name: /Selected agents/ }));
+      const [root, child] = within(screen.getByRole("list", { name: "Selected agents" })).getAllByRole("listitem");
+      expect(root).not.toHaveTextContent("under");
+      expect(root).not.toHaveTextContent("not shown");
+      expect(child).toHaveTextContent("under boss");
+      expect(child).toHaveTextContent("not shown");
+    });
+
+    it("unchecking an item reports its key", async () => {
+      const props = renderBar({ keys: ["a"], selectedAgents: agents });
+      await userEvent.click(screen.getByRole("button", { name: /Selected agents/ }));
+      await userEvent.click(screen.getByRole("checkbox", { name: "kid" }));
+      expect(props.onToggleSelected).toHaveBeenCalledWith("c");
+    });
+
+    it("is absent when nothing is selected", () => {
+      renderBar({ selectedAgents: [] });
+      expect(screen.queryByRole("button", { name: /Selected agents/ })).not.toBeInTheDocument();
+    });
+
+    it("keeps every tap target at the phone minimum and scrolls inside the bar", () => {
+      const css = barCss();
+      expect(css).toMatch(/\.selectedItem \{[^}]*min-height: var\(--hit-target-min\)/);
+      expect(css).toMatch(/\.selectedCheck \{[^}]*min-height: var\(--hit-target-min\)/);
+      expect(css).toMatch(/\.selectedList \{[^}]*overflow-y: auto/);
+    });
+  });
+
+  it("a resume names the item being resumed; a remove does not", () => {
+    const item = (key: string, name: string, status: "done" | "running") => ({ key, name, status, error: null, included: [], keepChildren: false, kept: [] });
+    const { unmount } = render(
+      <BulkBar {...{ ...plansFor([]), selectedCount: 0, selectedAgents: [], onToggleSelected: vi.fn(), onResume: vi.fn(), onRemove: vi.fn(), onStop: vi.fn() }} run={runWith({ items: [item("a", "agent-a", "done"), item("b", "agent-b", "running")] })} />,
+    );
+    expect(screen.getByText("Resuming… 1 of 2 · agent-b")).toBeVisible();
+    unmount();
+    renderBar({ run: runWith({ action: "remove", items: [item("a", "agent-a", "done"), item("b", "agent-b", "running")] }) });
+    expect(screen.getByText("Removing… 1 of 2")).toBeVisible();
+  });
 });

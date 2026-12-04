@@ -247,6 +247,43 @@ describe("BulkRemoveDialog", () => {
   });
 });
 
+describe("BulkRemoveDialog with kept children", () => {
+  const family = () => [
+    entry({ key: "boss", workspaceId: "boss", name: "boss", status: "stopped", updatedAt: "2026-11-11T09:00:00Z" }),
+    entry({ key: "kid-a", workspaceId: "kid-a", name: "kid-a", parentId: "boss", status: "stopped", updatedAt: "2026-11-11T08:00:00Z" }),
+    entry({ key: "kid-b", workspaceId: "kid-b", name: "kid-b", parentId: "boss", status: "stopped", updatedAt: "2026-11-11T07:00:00Z" }),
+    entry({ key: "kid-c", workspaceId: "kid-c", name: "kid-c", parentId: "boss", status: "stopped", updatedAt: "2026-11-11T06:00:00Z" }),
+  ];
+  const partial = (keys: readonly string[]) => planBulk("remove", family(), keys, noContext);
+
+  it("lists children first, the parent last with its Kept as top-level line, and the summary", () => {
+    renderDialog(partial(["boss", "kid-a"]), family());
+    const removed = within(screen.getByRole("list", { name: "Removed" })).getAllByRole("listitem");
+    expect(removed.map((li) => li.querySelector("b")?.textContent)).toEqual(["kid-a", "boss"]);
+    expect(removed[1]).toHaveTextContent("Kept as top-level: kid-b, kid-c");
+    expect(removed[0]).not.toHaveTextContent("Kept as top-level");
+    expect(screen.getByText("2 unselected children are kept and become top-level agents.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Remove 2 agents?" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove 2 agents" })).toBeInTheDocument();
+  });
+
+  it("says 1 unselected child in the singular", () => {
+    renderDialog(partial(["boss", "kid-a", "kid-b"]), family());
+    expect(screen.getByText("1 unselected child is kept and becomes a top-level agent.")).toBeInTheDocument();
+  });
+
+  it("does not list an unselected child as removed, and has no kept text when every child goes", () => {
+    renderDialog(partial(["boss", "kid-a"]), family());
+    expect(within(screen.getByRole("list", { name: "Removed" })).queryByText("kid-b")).not.toBeInTheDocument();
+  });
+
+  it("has no kept text when every child is selected", () => {
+    renderDialog(partial(["boss", "kid-a", "kid-b", "kid-c"]), family());
+    expect(screen.queryByText(/Kept as top-level/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/unselected child/)).not.toBeInTheDocument();
+  });
+});
+
 // A child of the local agent "solo" that runs on another environment, with no parentId (ADR 0044 scope parent).
 const remoteKid = (key: string, environment: string, name: string) =>
   entry({

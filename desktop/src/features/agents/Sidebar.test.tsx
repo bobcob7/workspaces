@@ -5,6 +5,7 @@ import { entry, fakeApi, remoteEnvironment, testStore, treeEntries } from "../..
 import { renderWithStore } from "../../test/render";
 import { selected } from "../ui/uiSlice";
 import { environmentFilterChanged, fetchEntries, nodeToggled } from "./agentsSlice";
+import { removeConfirmOpened } from "./bulkSlice";
 import { Sidebar } from "./Sidebar";
 import { selectionPruned } from "./selectionSlice";
 
@@ -684,5 +685,200 @@ describe("bulk actions", () => {
     expect(store.getState().bulk.run?.stopping).toBe(true);
     await userEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.getByText("Resuming… 0 of 1 · alpha")).toBeInTheDocument();
+  });
+});
+
+describe("children in the selection", () => {
+  const family = () => [
+    entry({ key: "boss", workspaceId: "boss", name: "boss", status: "stopped", updatedAt: "2026-11-11T09:00:00Z" }),
+    entry({ key: "kid-a", workspaceId: "kid-a", name: "kid-a", parentId: "boss", status: "stopped", updatedAt: "2026-11-11T08:00:00Z" }),
+    entry({ key: "kid-b", workspaceId: "kid-b", name: "kid-b", parentId: "boss", status: "stopped", updatedAt: "2026-11-11T07:00:00Z" }),
+    entry({ key: "kid-h", workspaceId: "kid-h", name: "kid-h", parentId: "boss", hidden: true, status: "stopped", updatedAt: "2026-11-11T06:00:00Z" }),
+  ];
+  const setup = (api = fakeApi()): ReturnType<typeof testStore> => {
+    const entries = family();
+    vi.mocked(api.listEntries).mockImplementation(async () => ({ entries, warnings: [] }));
+    const store = testStore({ api });
+    store.dispatch(fetchEntries.fulfilled({ entries, warnings: [] }, "req"));
+    store.dispatch(nodeToggled({ key: "boss", open: true }));
+    renderWithStore(<Sidebar />, store);
+    return store;
+  };
+  const enter = async (): Promise<void> => {
+    await userEvent.click(screen.getByRole("button", { name: "Select agents" }));
+  };
+  const countLine = (): HTMLElement => screen.getByText(/^\d+ selected/);
+  const checked = (name: string): boolean => row(name).getAttribute("aria-selected") === "true";
+
+  it("checking a parent checks its visible children", async () => {
+    setup();
+    await enter();
+    await userEvent.click(row("boss"));
+    expect(checked("boss")).toBe(true);
+    expect(checked("kid-a")).toBe(true);
+    expect(checked("kid-b")).toBe(true);
+  });
+
+  it("unchecking a child leaves the parent checked", async () => {
+    const store = setup();
+    await enter();
+    await userEvent.click(row("boss"));
+    await userEvent.click(row("kid-a"));
+    expect(checked("boss")).toBe(true);
+    expect(checked("kid-a")).toBe(false);
+    expect(store.getState().selection.keys).not.toContain("kid-a");
+  });
+
+  it("selecting a child does not select its parent", async () => {
+    const store = setup();
+    await enter();
+    await userEvent.click(row("kid-a"));
+    expect(store.getState().selection.keys).toEqual(["kid-a"]);
+  });
+
+  it("Space on a focused parent selects its children, and Esc still leaves the mode", async () => {
+    const store = setup();
+    await enter();
+    row("boss").focus();
+    await userEvent.keyboard(" ");
+    expect(checked("kid-a")).toBe(true);
+    await userEvent.keyboard("{Escape}");
+    expect(store.getState().selection.active).toBe(false);
+  });
+
+  it("the count says how many selected agents are not shown", async () => {
+    setup();
+    await enter();
+    await userEvent.click(row("boss"));
+    expect(countLine()).toHaveTextContent("4 selected (1 not shown)");
+    expect(screen.queryByRole("treeitem", { name: /kid-h/ })).not.toBeInTheDocument();
+  });
+
+  it("the Selected agents panel lists the hidden child as not shown, and unchecking it drops it", async () => {
+    const store = setup();
+    await enter();
+    await userEvent.click(row("boss"));
+    await userEvent.click(screen.getByRole("button", { name: /Selected agents/ }));
+    const panel = screen.getByRole("list", { name: "Selected agents" });
+    const hidden = within(panel).getByRole("checkbox", { name: "kid-h" });
+    expect(hidden.closest("li")).toHaveTextContent("under boss");
+    expect(hidden.closest("li")).toHaveTextContent("not shown");
+    expect(within(panel).getByRole("checkbox", { name: "kid-a" }).closest("li")).not.toHaveTextContent("not shown");
+    await userEvent.click(hidden);
+    expect(store.getState().selection.keys).not.toContain("kid-h");
+    expect(store.getState().selection.keys).toContain("boss");
+    expect(countLine()).toHaveTextContent("3 selected");
+    expect(countLine()).not.toHaveTextContent("not shown");
+  });
+
+  it("a hidden child selected through its parent stays selected with Show hidden off", async () => {
+    const store = setup();
+    await enter();
+    await userEvent.click(row("boss"));
+    await waitFor(() => expect(store.getState().selection.keys).toContain("kid-h"));
+  });
+
+  it("says how many children are selected, as text and as the row's description", async () => {
+    setup();
+    await enter();
+    await userEvent.click(row("boss"));
+    expect(row("boss")).toHaveAccessibleDescription("3 children selected");
+    await userEvent.click(row("kid-a"));
+    expect(row("boss")).toHaveAccessibleDescription("2 of 3 children selected");
+    expect(within(row("boss")).getByText("2 of 3 children selected")).toBeInTheDocument();
+    expect(row("kid-b")).toHaveAccessibleDescription("");
+  });
+
+  it("says 1 child for a single descendant", async () => {
+    const entries = [family()[0], family()[1]].filter((e): e is NonNullable<typeof e> => e !== undefined);
+    const api = fakeApi();
+    vi.mocked(api.listEntries).mockImplementation(async () => ({ entries, warnings: [] }));
+    const store = testStore({ api });
+    store.dispatch(fetchEntries.fulfilled({ entries, warnings: [] }, "req"));
+    renderWithStore(<Sidebar />, store);
+    await enter();
+    await userEvent.click(row("boss"));
+    expect(row("boss")).toHaveAccessibleDescription("1 child selected");
+  });
+
+  it("shows no hint outside the mode", () => {
+    setup();
+    expect(screen.queryByText(/children selected/)).not.toBeInTheDocument();
+  });
+
+  it("Select all includes a hidden descendant of a matching row", async () => {
+    const store = setup();
+    await enter();
+    await userEvent.click(screen.getByRole("button", { name: "Select all" }));
+    expect(store.getState().selection.keys).toContain("kid-h");
+    expect(countLine()).toHaveTextContent("4 selected (1 not shown)");
+  });
+
+  it("Ctrl-click outside the mode enters it with the row's subtree", async () => {
+    const store = setup();
+    const user = userEvent.setup();
+    await user.keyboard("{Control>}");
+    await user.click(row("boss"));
+    await user.keyboard("{/Control}");
+    expect(new Set(store.getState().selection.keys)).toEqual(new Set(["boss", "kid-a", "kid-b", "kid-h"]));
+    expect(store.getState().selection.anchor).toBe("boss");
+  });
+
+  it("the remove confirmation names the kept child under its parent, children first", async () => {
+    setup();
+    await enter();
+    await userEvent.click(row("boss"));
+    await userEvent.click(row("kid-b"));
+    await userEvent.click(screen.getByRole("button", { name: "Remove 3…" }));
+    const dialog = screen.getByRole("dialog");
+    const items = within(within(dialog).getByRole("list", { name: "Removed" })).getAllByRole("listitem");
+    expect(items.map((li) => li.querySelector("b")?.textContent)).toEqual(["kid-a", "kid-h", "boss"]);
+    expect(items[2]).toHaveTextContent("Kept as top-level: kid-b");
+    expect(within(dialog).getByText("1 unselected child is kept and becomes a top-level agent.")).toBeInTheDocument();
+  });
+
+  it("removes children first, the parent last with keepChildren", async () => {
+    const api = fakeApi();
+    const store = setup(api);
+    await enter();
+    await userEvent.click(row("boss"));
+    await userEvent.click(row("kid-b"));
+    await userEvent.click(screen.getByRole("button", { name: "Remove 3…" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove 3 agents" }));
+    await waitFor(() => expect(store.getState().bulk.run?.finished).toBe(true));
+    const calls = vi.mocked(api.removeEntry).mock.calls;
+    expect(calls.map((c) => [c[0], c[2]])).toEqual([
+      ["kid-a", false],
+      ["kid-h", false],
+      ["boss", true],
+    ]);
+  });
+
+  it("resumes children before their parent, hidden ones included", async () => {
+    const api = fakeApi();
+    const store = setup(api);
+    await enter();
+    await userEvent.click(row("boss"));
+    await userEvent.click(screen.getByRole("button", { name: "Resume 4" }));
+    await waitFor(() => expect(store.getState().bulk.run?.finished).toBe(true));
+    expect(vi.mocked(api.resumeAgent).mock.calls.map((c) => c[0])).toEqual(["kid-a", "kid-b", "kid-h", "boss"]);
+  });
+
+  it("Retry of a remove reopens the confirmation with exactly the given keys, without their descendants", async () => {
+    const store = setup();
+    store.dispatch(removeConfirmOpened(["boss"]));
+    const dialog = await screen.findByRole("dialog");
+    // boss is planned alone: its children are not selected, so they are kept, not added (R1: Retry does not expand).
+    expect(within(dialog).getByRole("heading", { name: "Remove agent boss?" })).toBeInTheDocument();
+    const items = within(within(dialog).getByRole("list", { name: "Removed" })).getAllByRole("listitem");
+    expect(items).toHaveLength(1);
+    expect(items[0]).toHaveTextContent("Kept as top-level: kid-a, kid-b");
+  });
+
+  it("the Selected agents list is not in the tree, so the tree's roving stop is unchanged", async () => {
+    setup();
+    await enter();
+    await userEvent.click(row("boss"));
+    expect(within(tree()).queryByRole("checkbox")).not.toBeInTheDocument();
   });
 });
