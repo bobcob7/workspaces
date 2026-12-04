@@ -137,7 +137,8 @@ caller (Sidebar) expands them with `withDescendants` (§3, Subtree rules).
 A new slice, not an `agentsSlice` field, so the selection tasks never edit
 `agentsSlice.ts` (owned by single actions). Not persisted.
 
-Reducers: `selectionStarted(keys)`, `selectionEnded()`, `keyToggled({ key, subtree })` (the caller passes the descendant keys),
+Reducers: `selectionStarted(keys)`, `selectionEnded()`,
+`keyToggled({ key, subtree })` (the caller passes the descendant keys),
 `rangeSelected(keys)` (adds), `allSelected(keys)` (replaces),
 `selectionCleared()`, `selectionPruned(visibleKeys)`; and
 `fetchEntries.fulfilled` drops keys no longer listed.
@@ -159,7 +160,7 @@ Reducers: `selectionStarted(keys)`, `selectionEnded()`, `keyToggled({ key, subtr
 - **Clear** empties the selection and stays in the mode. **Done** or **Esc**
   leaves the mode and clears it. Esc does nothing while a dialog or a menu is
   open, or in a text field (the search box keeps its own Esc).
-- **What stays selected.** Whenever the rows on screen change (search,
+- **What stays selected (R2).** Whenever the rows on screen change (search,
   status or environment filter, Show hidden, collapsing a parent, a refresh
   that drops an entry), a selected key is kept when its row is on screen, or
   when one of its ancestors is selected and itself kept (recursively). Every
@@ -216,7 +217,7 @@ siblings most recent first, hidden ones included.
 
 S = the selected keys, eligible or not.
 
-- **Remove.** For each selected, eligible agent X, top-down in tree order:
+- **Remove (R5).** For each selected, eligible agent X, top-down in tree order:
   1. If X has a selected, eligible ancestor A whose item has
      `keepChildren: false`, X is **covered** by the top-most such A and is
      removed with it, whatever X's own eligibility (it is not also listed as
@@ -233,7 +234,7 @@ S = the selected keys, eligible or not.
   4. `dependsOn` = the keys of every item that is a descendant of X.
   An ancestor that is not removable (offline, shell) does not cover: the child
   is removed on its own if it is removable. Nothing is removed twice.
-- **Resume.** Acts on the selected, eligible agents, in post-order of the
+- **Resume (R4).** Acts on the selected, eligible agents, in post-order of the
   tree order: every selected descendant before its selected ancestor, deepest
   first; siblings and unrelated roots keep tree order. An ineligible agent is
   skipped with its reason and does not block its parent. Selecting a parent
@@ -244,7 +245,10 @@ S = the selected keys, eligible or not.
 ```ts
 planBulk(action, entries, orderedKeys, contextFor): BulkPlan
 // orderedKeys: the selection in tree order; planBulk orders by the tree itself and does not depend on it
-// items:   eligible, not covered, in post-order (deepest first). Each has `included`, `keepChildren`, `kept` and `dependsOn` (§3). For resume `included` and `kept` are `[]`, `keepChildren` is `false` and `dependsOn` is `[]`: it runs one at a time
+// items:   eligible, not covered, in post-order (deepest first). Each has
+//            `included`, `keepChildren`, `kept` and `dependsOn` (§3). For resume
+//            `included` and `kept` are `[]`, `keepChildren` is `false` and
+//            `dependsOn` is `[]`: it runs one at a time
 // skipped: ineligible, with the reason from §2
 // covered: selected, eligible, removed with `by` (the top-most selected eligible ancestor)
 // total:   unique keys in items ∪ included
@@ -255,7 +259,10 @@ planBulk(action, entries, orderedKeys, contextFor): BulkPlan
 ```ts
 // features/agents/bulk.ts (pure, no Redux)
 export const BULK_CONCURRENCY: Readonly<Record<BulkAction, number>> = { resume: 1, remove: 3 };
-export const runBounded = (tasks: readonly BulkTask[], options: BulkRunOptions): Promise<readonly BulkOutcome[]>;
+export const runBounded = (
+  tasks: readonly BulkTask[],
+  options: BulkRunOptions,
+): Promise<readonly BulkOutcome[]>;
 ```
 
 - **Order:** a task may name `dependsOn` keys. It starts only after every
@@ -271,8 +278,9 @@ export const runBounded = (tasks: readonly BulkTask[], options: BulkRunOptions):
   on the host and the MQTT operations to an environment).
 - **Per item, resume:** `api.resumeAgent(workspaceId, environment)` (new,
   T2). **Per item, remove:** close the `attach:{session}` terminal if any,
-  then `api.removeEntry(workspaceId, sessionId, keepChildren, environment)` with the item's `keepChildren` (§3); the
-  same steps as `removeEntry` without its per-item toast and refresh.
+  then `api.removeEntry(workspaceId, sessionId, keepChildren, environment)`
+  with the item's `keepChildren` (§3); the same steps as `removeEntry` without
+  its per-item toast and refresh.
 - **Failures:** a task that throws settles `failed` with `toAppError(err)`;
   the others go on. `runBounded` never rejects.
 - **Stop (cancellation):** `Stop` sets `stopping`; no queued item starts
@@ -389,11 +397,20 @@ rule A38).
      comma separated}`. After the list, when any item keeps children, the
      summary `{n} unselected children are kept and become top-level agents.`
      (`1 unselected child is kept and becomes a top-level agent.`).
-  2. `Their agents are stopped and deleted, and their workspaces removed with anything not pushed: uncommitted changes, unpushed commits and stashes.` followed by `<strong>This can't be undone.</strong>`
-  3. If any item or included entry has no workspace: `Sessions outside a workspace are deleted; their transcripts stay available to resume in Claude Code.`
-  4. A Disclosure (level `row`, closed, id `bulk-remove-paths`) `Workspaces deleted` with count w: `<ul aria-label="Workspaces deleted">` of each path (`{environment}: {path}` for a remote one), monospace.
-  5. If any included entry is on another environment than its root: `Workspaces on other environments ({envs}) are removed by the controller about a minute after their parent, once their environment is online.`
-  6. If skipped: `{s} selected agent(s) won't be removed:` and `<ul aria-label="Not removed">` of `{name} — {reason}`.
+  2. `Their agents are stopped and deleted, and their workspaces removed with
+     anything not pushed: uncommitted changes, unpushed commits and stashes.`
+     followed by `<strong>This can't be undone.</strong>`
+  3. If any item or included entry has no workspace: `Sessions outside a
+     workspace are deleted; their transcripts stay available to resume in Claude
+     Code.`
+  4. A Disclosure (level `row`, closed, id `bulk-remove-paths`) `Workspaces
+     deleted` with count w: `<ul aria-label="Workspaces deleted">` of each path
+     (`{environment}: {path}` for a remote one), monospace.
+  5. If any included entry is on another environment than its root: `Workspaces
+     on other environments ({envs}) are removed by the controller about a minute
+     after their parent, once their environment is online.`
+  6. If skipped: `{s} selected agent(s) won't be removed:` and `<ul
+     aria-label="Not removed">` of `{name} — {reason}`.
 - Confirm starts the run and closes at once; progress is in the bar.
 
 The "aggregate unsaved-work warning with expandable detail" is items 2 and 4:
