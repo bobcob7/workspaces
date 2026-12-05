@@ -1,11 +1,11 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { WikiScopeStatus } from "../../api";
 import { fakeApi, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
 import { entry } from "../../test/fixtures";
 import { WikiList } from "./WikiList";
-import { wikiWorkspaceChosen } from "./wikiSlice";
+import { refreshWiki, wikiWorkspaceChosen } from "./wikiSlice";
 
 const scopes: readonly WikiScopeStatus[] = [
   { scope: "repo:github.com/acme/app", kind: "repo", status: "ok", reason: null, writable: true, pages: 3, dir: "/w", cached_at: null },
@@ -86,6 +86,18 @@ describe("WikiList", () => {
       await waitFor(() => expect(screen.getByRole("button", { name: "global Global" })).toHaveAttribute("aria-pressed", "true"));
       expect(screen.queryByText(message)).not.toBeInTheDocument();
     });
+  });
+
+  it("does not read an invalidated scope twice while a refresh runs", async () => {
+    const wikiList = vi.fn(async () => listing());
+    const api = fakeApi({ wikiScopes: vi.fn(async () => ({ scopes, project: null, warnings: [] })), wikiList });
+    const store = testStore({ api });
+    renderWithStore(<WikiList />, store);
+    await waitFor(() => expect(wikiList).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await store.dispatch(refreshWiki());
+    });
+    expect(wikiList).toHaveBeenCalledTimes(2);
   });
 
   describe("workspace picker", () => {
