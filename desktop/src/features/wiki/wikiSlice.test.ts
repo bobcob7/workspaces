@@ -2,7 +2,7 @@ import { lastNotice } from "../ui/uiSlice";
 import { describe, expect, it, vi } from "vitest";
 import type { WikiCheckResult, WikiGraphResult, WikiLinksResult, WikiPage, WikiPageSummary, WikiPutInput, WikiPutResult, WikiScopeStatus, WikiSearchResult } from "../../api";
 import { fakeApi, testStore } from "../../test/fixtures";
-import { citeWikiPages, loadCheck, loadConversationPages, loadGraph, loadPages, loadProject, loadScopes, movePage, openPage, openReference, pageSelected, removePage, runSearch, savePage, syncGlobal, setProject, wikiLinkOpened, wikiModeChosen, wikiPageGraphChosen, wikiReducer, wikiScopeChosen, wikiWorkspaceChosen } from "./wikiSlice";
+import { citeWikiPages, loadCheck, loadConversationPages, loadGraph, loadPages, loadProject, loadScopes, movePage, openPage, openReference, pageSelected, removePage, runSearch, savePage, syncGlobal, setProject, wikiLinkOpened, wikiModeChosen, wikiPageGraphChosen, wikiReducer, wikiScopeChosen, wikiWorkspaceChosen, wikiWorkspaceDefaulted } from "./wikiSlice";
 import type { WikiState } from "./wikiSlice";
 
 const scope = (name: string, kind: WikiScopeStatus["kind"]): WikiScopeStatus => ({
@@ -446,6 +446,23 @@ describe("wikiSlice failures and races", () => {
       expect(state.graph).toBeNull();
       expect(state.check).toBeNull();
       expect(state.search).toEqual({ result: null, loading: false, error: null });
+    });
+
+    it("defaults to a live workspace when none was chosen", () => {
+      const state = wikiReducer(initial(), wikiWorkspaceDefaulted("ws-1"));
+      expect(state.workspace).toBe("ws-1");
+    });
+
+    it("never overrides an explicit choice of None with the default", () => {
+      let state = wikiReducer(initial(), wikiWorkspaceChosen("ws-1"));
+      state = wikiReducer(state, wikiWorkspaceChosen(null));
+      state = wikiReducer(state, wikiWorkspaceDefaulted("ws-2"));
+      expect(state.workspace).toBeNull();
+    });
+
+    it("never overrides a chosen workspace, or one a conversation link opened, with the default", () => {
+      expect(wikiReducer(wikiReducer(initial(), wikiWorkspaceChosen("ws-1")), wikiWorkspaceDefaulted("ws-2")).workspace).toBe("ws-1");
+      expect(wikiReducer(wikiReducer(initial(), wikiLinkOpened({ id: "wp-1", workspaceId: "ws-3" })), wikiWorkspaceDefaulted("ws-2")).workspace).toBe("ws-3");
     });
 
     it("keeps everything when the same workspace is chosen again", () => {
