@@ -2,7 +2,7 @@ import { lastNotice } from "../ui/uiSlice";
 import { describe, expect, it, vi } from "vitest";
 import type { WikiCheckResult, WikiGraphResult, WikiLinksResult, WikiPage, WikiPageSummary, WikiPutInput, WikiPutResult, WikiScopeStatus, WikiSearchResult } from "../../api";
 import { fakeApi, testStore } from "../../test/fixtures";
-import { citeWikiPages, loadCheck, loadConversationPages, loadGraph, loadPages, loadProject, loadScopes, movePage, openPage, openReference, pageSelected, removePage, runSearch, savePage, syncGlobal, setProject, wikiLinkOpened, wikiModeChosen, wikiPageGraphChosen, wikiReducer, wikiScopeChosen, wikiWorkspaceChosen, wikiWorkspaceDefaulted } from "./wikiSlice";
+import { citeWikiPages, loadCheck, loadConversationPages, loadGraph, loadPages, loadProject, loadScopes, movePage, openPage, openReference, pageSelected, refreshWiki, removePage, runSearch, savePage, syncGlobal, setProject, wikiLinkOpened, wikiModeChosen, wikiPageGraphChosen, wikiPagesInvalidated, wikiReducer, wikiScopeChosen, wikiWorkspaceChosen, wikiWorkspaceDefaulted } from "./wikiSlice";
 import type { WikiState } from "./wikiSlice";
 
 const scope = (name: string, kind: WikiScopeStatus["kind"]): WikiScopeStatus => ({
@@ -554,6 +554,82 @@ describe("wikiSlice failures and races", () => {
       const toasts = store.getState().ui.toasts;
       expect(toasts).toHaveLength(1);
       expect(toasts[0]).toMatchObject({ severity: "success", message: "Synced 3 global pages", key: "wiki-sync" });
+    });
+  });
+
+  describe("refresh", () => {
+    const listing = (pages: WikiPageSummary[]) => ({ pages, truncated: false, scopes: [], warnings: [] });
+
+    it("drops every cached list when invalidated, or all but the kept scope", () => {
+      let state = wikiReducer(initial(), loadPages.fulfilled({ workspace: null, scope: "local", pages: [summary("wp-1", "a")], warnings: [] }, "r", "local"));
+      state = wikiReducer(state, loadPages.fulfilled({ workspace: null, scope: "global", pages: [summary("wp-2", "b")], warnings: [] }, "r", "global"));
+      expect(Object.keys(wikiReducer(state, wikiPagesInvalidated(undefined)).pagesByScope)).toEqual([]);
+      expect(Object.keys(wikiReducer(state, wikiPagesInvalidated("local")).pagesByScope)).toEqual(["local"]);
+    });
+
+    it("reads the scopes and the selected scope's pages again, dropping other cached scopes", async () => {
+      const wikiScopes = vi.fn(async () => ({ scopes: [scope("local", "local"), scope("global", "global")], project: null, warnings: [] }));
+      const wikiList = vi.fn(async () => listing([summary("wp-1", "a"), summary("wp-9", "external")]));
+      const store = testStore({ api: fakeApi({ wikiScopes, wikiList }) });
+      store.dispatch(loadScopes.fulfilled({ workspace: null, scopes: [scope("local", "local")], warnings: [] }, "r", undefined));
+      store.dispatch(loadPages.fulfilled({ workspace: null, scope: "local", pages: [summary("wp-1", "a")], warnings: [] }, "r", "local"));
+      store.dispatch(loadPages.fulfilled({ workspace: null, scope: "global", pages: [summary("wp-2", "b")], warnings: [] }, "r", "global"));
+      await store.dispatch(refreshWiki());
+      const wiki = store.getState().wiki;
+      expect(wikiScopes).toHaveBeenCalledTimes(1);
+      expect(wikiList).toHaveBeenCalledWith("local", null, null, null);
+      expect(wiki.scopes).toHaveLength(2);
+      expect(wiki.pagesByScope["local"]?.map((item) => item.id)).toEqual(["wp-1", "wp-9"]);
+      expect(wiki.pagesByScope["global"]).toBeUndefined();
+      expect(wiki.refreshing).toBe(false);
+    });
+
+    it("shows loading while the refresh runs", async () => {
+      let finish: (() => void) | undefined;
+      const wikiScopes = vi.fn(
+        () =>
+          new Promise<{ scopes: WikiScopeStatus[]; project: null; warnings: string[] }>((resolve) => {
+            finish = () => resolve({ scopes: [scope("local", "local")], project: null, warnings: [] });
+          }),
+      );
+      const store = testStore({ api: fakeApi({ wikiScopes, wikiList: vi.fn(async () => listing([])) }) });
+      const done = store.dispatch(refreshWiki());
+      expect(store.getState().wiki.refreshing).toBe(true);
+      finish?.();
+      await done;
+      expect(store.getState().wiki.refreshing).toBe(false);
+    });
+
+    it("keeps the old list and shows the error when the refresh fails", async () => {
+      const wikiScopes = vi.fn(async () => ({ scopes: [scope("local", "local")], project: null, warnings: [] }));
+      const wikiList = vi.fn(async () => {
+        throw new Error("boom");
+      });
+      const store = testStore({ api: fakeApi({ wikiScopes, wikiList }) });
+      store.dispatch(loadScopes.fulfilled({ workspace: null, scopes: [scope("local", "local")], warnings: [] }, "r", undefined));
+      store.dispatch(loadPages.fulfilled({ workspace: null, scope: "local", pages: [summary("wp-1", "a")], warnings: [] }, "r", "local"));
+      store.dispatch(loadPages.fulfilled({ workspace: null, scope: "global", pages: [summary("wp-2", "b")], warnings: [] }, "r", "global"));
+      await store.dispatch(refreshWiki());
+      const wiki = store.getState().wiki;
+      expect(wiki.pagesByScope["local"]?.map((item) => item.id)).toEqual(["wp-1"]);
+      expect(wiki.pagesByScope["global"]).toBeDefined();
+      expect(wiki.error?.message).toContain("boom");
+      expect(wiki.refreshing).toBe(false);
+      expect(store.getState().ui.toasts.map((toast) => toast.severity)).toContain("error");
+    });
+
+    it("keeps the old list when reading the scopes fails", async () => {
+      const wikiScopes = vi.fn(async () => {
+        throw new Error("no scopes");
+      });
+      const wikiList = vi.fn(async () => listing([]));
+      const store = testStore({ api: fakeApi({ wikiScopes, wikiList }) });
+      store.dispatch(loadScopes.fulfilled({ workspace: null, scopes: [scope("local", "local")], warnings: [] }, "r", undefined));
+      store.dispatch(loadPages.fulfilled({ workspace: null, scope: "local", pages: [summary("wp-1", "a")], warnings: [] }, "r", "local"));
+      await store.dispatch(refreshWiki());
+      expect(wikiList).not.toHaveBeenCalled();
+      expect(store.getState().wiki.pagesByScope["local"]).toHaveLength(1);
+      expect(store.getState().wiki.error?.message).toContain("no scopes");
     });
   });
 });

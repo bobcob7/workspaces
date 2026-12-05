@@ -3,12 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 import { fakeApi, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
 import { WikiActions } from "./WikiActions";
-import { syncGlobal, wikiScopeChosen } from "./wikiSlice";
+import { loadScopes, refreshWiki, syncGlobal, wikiScopeChosen } from "./wikiSlice";
 
 describe("WikiActions", () => {
   it("offers New page… and Search in the top bar", () => {
     renderWithStore(<WikiActions />, testStore());
-    for (const name of ["New page…", "Search"]) {
+    for (const name of ["Refresh", "New page…", "Search"]) {
       expect(screen.getByRole("button", { name })).toBeInTheDocument();
     }
   });
@@ -70,5 +70,24 @@ describe("WikiActions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sync" }));
     expect(wikiSync).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(store.getState().ui.toasts.map((toast) => toast.message)).toContain("Synced 1 global pages"));
+  });
+
+  it("refreshes the scopes and the selected scope's pages when Refresh is pressed", async () => {
+    const wikiScopes = vi.fn(async () => ({ scopes: [], project: null, warnings: [] }));
+    const wikiList = vi.fn(async () => ({ pages: [], truncated: false, scopes: [], warnings: [] }));
+    const store = testStore({ api: fakeApi({ wikiScopes, wikiList }) });
+    store.dispatch(loadScopes.fulfilled({ workspace: null, scopes: [{ scope: "local", kind: "local", status: "ok", reason: null, writable: true, pages: 0, dir: null, cached_at: null }], warnings: [] }, "r", undefined));
+    renderWithStore(<WikiActions />, store);
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(wikiList).toHaveBeenCalledWith("local", null, null, null));
+    expect(wikiScopes).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows Refresh as loading while a refresh runs", () => {
+    const store = testStore();
+    renderWithStore(<WikiActions />, store);
+    act(() => store.dispatch(refreshWiki.pending("r", undefined)));
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
+    expect(screen.getByRole("progressbar")).toBeInTheDocument();
   });
 });

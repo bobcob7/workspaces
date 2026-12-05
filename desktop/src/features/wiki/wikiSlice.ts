@@ -68,6 +68,8 @@ export interface WikiState {
   readonly error: AppError | null;
   /** True while a global sync runs: its Sync button shows loading. */
   readonly syncing: boolean;
+  /** True while a refresh re-reads the scopes and the selected scope's pages: its button shows loading. */
+  readonly refreshing: boolean;
   /** The newest request id per read slice (search, graph, page, or one scope's list); older answers are ignored. */
   readonly requests: Readonly<Record<string, string>>;
   /** Whether the open editor has unsaved changes; the navigation guard holds a leave while this is true. */
@@ -97,6 +99,7 @@ const initialState: WikiState = {
   warnings: [],
   error: null,
   syncing: false,
+  refreshing: false,
   requests: {},
   editorDirty: false,
   heldNavigation: null,
@@ -303,6 +306,34 @@ export const syncGlobal = createAppThunk<void, void>("wiki/syncGlobal", async (_
   }
 });
 
+const refreshNoticeKey = "wiki-refresh";
+
+/**
+ * Reads the wiki again, for pages written outside the app: the scopes, then the selected scope's pages, then drops
+ * the other scopes' cached lists so they read again when opened. The old lists stay on screen until the new ones
+ * arrive, and a failed read keeps them, shows the error and leaves the caches alone.
+ */
+export const refreshWiki = createAppThunk<void, void>("wiki/refreshWiki", async (_, { dispatch, getState, rejectWithValue }) => {
+  let failure: AppError | undefined;
+  const scopes = await dispatch(loadScopes());
+  if (loadScopes.rejected.match(scopes)) {
+    failure = scopes.payload ?? toAppError(scopes.error);
+  }
+  const scope = getState().wiki.scope;
+  if (failure === undefined && scope !== null) {
+    const pages = await dispatch(loadPages(scope));
+    if (loadPages.rejected.match(pages)) {
+      failure = pages.payload ?? toAppError(pages.error);
+    }
+  }
+  if (failure !== undefined) {
+    dispatch(noticeShown({ severity: "error", message: `Couldn't refresh the wiki: ${failure.message}`, key: refreshNoticeKey }));
+    return rejectWithValue(failure);
+  }
+  dispatch(wikiPagesInvalidated(scope ?? undefined));
+  return undefined;
+});
+
 /** A save's result; `refreshed` is false when the page was saved but could not be read again. */
 export type WikiSavedPage = WikiPutResult & { readonly refreshed: boolean };
 
@@ -417,6 +448,11 @@ const wikiSlice = createSlice({
         switchWorkspace(state, action.payload);
       }
     },
+    /** Drops the cached page lists so they read again; `keep` names a scope whose fresh list stays. */
+    wikiPagesInvalidated: (state, action: PayloadAction<string | undefined>) => {
+      const keep = action.payload;
+      state.pagesByScope = Object.fromEntries(Object.entries(state.pagesByScope).filter(([name]) => name === keep));
+    },
     wikiModeChosen: (state, action: PayloadAction<WikiMode>) => {
       state.mode = action.payload;
       state.graphRoot = null;
@@ -474,6 +510,15 @@ const wikiSlice = createSlice({
       })
       .addCase(syncGlobal.rejected, (state) => {
         state.syncing = false;
+      })
+      .addCase(refreshWiki.pending, (state) => {
+        state.refreshing = true;
+      })
+      .addCase(refreshWiki.fulfilled, (state) => {
+        state.refreshing = false;
+      })
+      .addCase(refreshWiki.rejected, (state) => {
+        state.refreshing = false;
       })
       .addCase(loadScopes.fulfilled, (state, action) => {
         if (action.payload.workspace !== state.workspace) {
@@ -608,6 +653,7 @@ export const {
   wikiLinkOpened,
   wikiWorkspaceChosen,
   wikiWorkspaceDefaulted,
+  wikiPagesInvalidated,
   wikiModeChosen,
   wikiPageGraphChosen,
   wikiGraphRootChosen,
