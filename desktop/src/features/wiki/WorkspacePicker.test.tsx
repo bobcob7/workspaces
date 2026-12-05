@@ -54,4 +54,27 @@ describe("WorkspacePicker", () => {
     open();
     expect(screen.getAllByRole("option")).toHaveLength(1);
   });
+
+  it("defaults to the first live workspace when none was chosen", () => {
+    const base = testStore().getState();
+    const store = testStore({ state: { agents: { ...base.agents, entries: [entry({ key: "a", name: "alpha", workspaceId: "ws-a", repos: [alpha] })] } } });
+    renderWithStore(<WorkspacePicker />, store);
+    expect(store.getState().wiki.workspace).toBe("ws-a");
+    expect(screen.getByRole("combobox", { name: "Workspace" })).toHaveTextContent("alpha");
+    expect(screen.queryByText("Pick a workspace to see repo scopes")).not.toBeInTheDocument();
+  });
+
+  it("keeps None once it was chosen, even with live workspaces", () => {
+    const base = testStore().getState();
+    const store = testStore({ state: { agents: { ...base.agents, entries: [entry({ key: "a", name: "alpha", workspaceId: "ws-a", repos: [alpha] })] } } });
+    store.dispatch(wikiWorkspaceChosen(null));
+    renderWithStore(<WorkspacePicker />, store);
+    expect(store.getState().wiki.workspace).toBeNull();
+    expect(screen.getByText("Pick a workspace to see repo scopes")).toBeInTheDocument();
+  });
+
+  it("hints to pick a workspace when there is none", () => {
+    renderWithStore(<WorkspacePicker />, testStore());
+    expect(screen.getByText("Pick a workspace to see repo scopes")).toBeInTheDocument();
+  });
 });
