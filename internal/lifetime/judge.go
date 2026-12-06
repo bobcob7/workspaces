@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
+	"regexp"
 	"time"
 
 	"github.com/bobcob7/workspaces/internal/claude"
@@ -183,7 +183,7 @@ func (r *reader) describe(ctx context.Context, s *claude.Session) *Session {
 func blockedOf(s *claude.Session) *Blocked {
 	switch w := s.WaitingFor; {
 	case w == "":
-	case containsFold(w, "login"), containsFold(w, "sign"):
+	case signedOutWaiting.MatchString(w):
 		return &Blocked{Reason: BlockedSignedOut, Detail: w}
 	case w == "permission prompt", w == "sandbox request":
 		return &Blocked{Reason: BlockedApproval, Detail: w}
@@ -196,10 +196,10 @@ func blockedOf(s *claude.Session) *Blocked {
 	return nil
 }
 
-// containsFold reports whether s contains substr, ignoring case.
-func containsFold(s, substr string) bool {
-	return strings.Contains(strings.ToLower(s), strings.ToLower(substr))
-}
+// signedOutWaiting matches a waitingFor that says the session isn't signed
+// in: "login", "log in", "sign in", "sign-in" or "signed out", as whole
+// words, so "design", "assignment", "signal" and "dialog" don't match.
+var signedOutWaiting = regexp.MustCompile(`(?i)\b(sign[- ]in|signed out|log[- ]?in)\b`)
 
 // model is the model that answered session s most recently. A failure is
 // logged and leaves it unknown, since the label isn't worth failing ws list.
