@@ -11,8 +11,10 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-// formatVersion is the newest format version of the session and trust
-// records that this ws reads and writes (ADR 0027).
+// formatVersion is the newest format version of the trust record and of the
+// session records RecordSession writes, shell sessions (ADR 0027). A session
+// record without a version reads as this version. Agent session records
+// are sessionVersion (session.go).
 const formatVersion = 1
 
 const (

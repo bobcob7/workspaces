@@ -96,10 +96,16 @@ empty for a shell:
 A headless record has `kind = "runner"`, `runner = "claude-headless"`, and
 a `provider_session` that is a uuid.
 
-A session record with no `version` is version 1. Older records stay
-readable: a shell or background claude record is version 1, and a runner
-record written before version 3 is version 2, so a `ws` from before runners
-leaves it alone. A version above 3 is refused.
+A session record with no `version` is version 1. `claude --bg` starts and
+runner starts (`ws machine spawn`, and `ws loop` with the ws runner) now
+write version 3. Older records stay readable: a shell record is version 1,
+a background claude record written before version 3 is version 1, and a
+runner record written before version 3 is version 2. Versions 1 to 3 are
+read; a version above 3 is refused.
+
+Compatibility: a `ws` from before version 3 refuses a version 3 record with
+"written by a newer ws", so it can't read a session started by this one
+until it is upgraded.
 
 `workspace.toml` is version 1; version 2 when it has `hidden = true`,
 so a `ws` from before hidden workspaces leaves a hidden one alone
