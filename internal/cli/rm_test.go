@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -412,5 +413,55 @@ func TestApp_runRmRemote(t *testing.T) {
 		e.app.global.json = true
 		require.NoError(t, e.app.runRm(t.Context(), &rmOptions{env: "linux-server", workspaces: []string{"a"}}))
 		assert.JSONEq(t, `{"workspaces":[{"id":"a","parent":null,"removed":true,"error":null}],"warnings":[],"environment":"linux-server"}`, e.stdout.String())
+	})
+}
+
+// makeLegacy turns the one-repo workspace at path, which ws claude made
+// with its repo at the root, into one made before ADR 0091: the repo in
+// the subdirectory sub, recorded as path = sub, with its trust, and its
+// trust record, on <ws>/<sub>. It returns that directory.
+func (e *lifetimeE2E) makeLegacy(t *testing.T, path, sub string) string {
+	t.Helper()
+	id := filepath.Base(path)
+	tmp := path + "-legacy"
+	require.NoError(t, os.Rename(path, tmp))
+	require.NoError(t, os.Mkdir(path, 0o750))
+	require.NoError(t, os.Rename(tmp, filepath.Join(path, sub)))
+	record := filepath.Join(e.paths.State, id, "workspace.toml")
+	data, err := os.ReadFile(record)
+	require.NoError(t, err)
+	require.Contains(t, string(data), `path = "."`)
+	require.NoError(t, os.WriteFile(record, []byte(strings.Replace(string(data), `path = "."`, fmt.Sprintf("path = %q", sub), 1)), 0o600))
+	repoDir := filepath.Join(path, sub)
+	writeClaudeJSON(t, e.claudeJSON, e.paths.Workspaces, repoDir)
+	trust := fmt.Sprintf("version = 1\ndir = %q\ncreated_entry = true\n", repoDir)
+	require.NoError(t, os.WriteFile(filepath.Join(e.paths.State, id, "trust"), []byte(trust), 0o600))
+	return repoDir
+}
+
+func TestApp_rm_legacyAndZeroRepo(t *testing.T) {
+	t.Run("end to end: a legacy workspace's trust on its repo's directory is taken back", func(t *testing.T) {
+		t.Parallel()
+		e := newLifetimeE2E(t)
+		path := e.start(t, "fix-login", "e8cdf5d8")
+		repoDir := e.makeLegacy(t, path, "n")
+		require.Equal(t, []string{e.paths.Workspaces, repoDir}, trustedDirsIn(t, e.claudeJSON))
+		e.setAgents(t, "["+agentJSON("e8cdf5d8", repoDir)+"]")
+		require.Equal(t, exitOK, e.run(t, "rm", filepath.Base(path)), "stderr: %s", e.stderr.String())
+		assert.Equal(t, []string{"stop_e8cdf5d8", "rm_e8cdf5d8"}, e.calls(t), "its session in <ws>/<repo> is still matched")
+		assert.NoDirExists(t, path)
+		assert.Equal(t, []string{e.paths.Workspaces}, trustedDirsIn(t, e.claudeJSON))
+	})
+	t.Run("end to end: a zero-repo agent's trust goes with its workspace", func(t *testing.T) {
+		t.Parallel()
+		e := newLifetimeE2E(t)
+		require.NoError(t, os.WriteFile(filepath.Join(e.scratch, "next-id"), []byte("e8cdf5d8"), 0o600))
+		require.Equal(t, exitOK, e.run(t, "claude", "--name", "notes", "--", "draft"), "stderr: %s", e.stderr.String())
+		path := filepath.Join(e.paths.Workspaces, workspaceID(t, e.paths.State, "notes"))
+		assert.Equal(t, []string{e.paths.Workspaces, path}, trustedDirsIn(t, e.claudeJSON))
+		e.setAgents(t, "["+agentJSON("e8cdf5d8", path)+"]")
+		require.Equal(t, exitOK, e.run(t, "rm", filepath.Base(path)), "stderr: %s", e.stderr.String())
+		assert.NoDirExists(t, path)
+		assert.Equal(t, []string{e.paths.Workspaces}, trustedDirsIn(t, e.claudeJSON))
 	})
 }

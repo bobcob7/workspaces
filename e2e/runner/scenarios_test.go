@@ -248,9 +248,10 @@ func bigText(size int) string {
 	return strings.Repeat("line of big.txt padding for the context check\n", size/46+1)[:size]
 }
 
-// repoOf is the child's clone of o/n, under its workspace.
+// repoOf is the child's clone of o/n: its workspace directory, which holds
+// the one repo (ADR 0091).
 func repoOf(c child) string {
-	return filepath.Join(c.Path, "n")
+	return c.Path
 }
 
 // gitOut runs git in dir and returns its trimmed output.

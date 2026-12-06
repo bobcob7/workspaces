@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -457,6 +458,22 @@ func TestApp_runClaude(t *testing.T) {
 		entries, err := os.ReadDir(filepath.Join(e.paths.Workspaces, res.ID))
 		require.NoError(t, err)
 		assert.Empty(t, entries)
+	})
+	t.Run("end to end: a zero-repo agent's workspace directory is trusted and its trust is recorded", func(t *testing.T) {
+		t.Parallel()
+		e := newClaudeE2E(t, `printf 'backgrounded · e8cdf5d8 · notes\n'`)
+		code := e.app.Run(t.Context(), []string{"claude", "--name", "notes", "--", "draft notes"})
+		require.Equal(t, 0, code, "stderr: %s", e.stderr.String())
+		id := workspaceID(t, e.paths.State, "notes")
+		wsPath := filepath.Join(e.paths.Workspaces, id)
+		assert.Equal(t, []string{e.paths.Workspaces, wsPath}, e.trustedDirs(t))
+		out, err := os.ReadFile(filepath.Join(e.scratch, "out"))
+		require.NoError(t, err)
+		assert.Contains(t, string(out), "pwd="+wsPath)
+		trust, err := os.ReadFile(filepath.Join(e.paths.State, id, "trust"))
+		require.NoError(t, err)
+		assert.Contains(t, string(trust), "dir = "+strconv.Quote(wsPath))
+		takeLock(t, filepath.Join(e.paths.State, id, "lock")).Unlock()
 	})
 	t.Run("end to end: a failed start takes back the trust ws added", func(t *testing.T) {
 		t.Parallel()
