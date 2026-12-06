@@ -1,6 +1,6 @@
 # 0028. A one-repo workspace's session starts in its repo, which `ws claude` trusts in Claude Code's config for the workspace's lifetime
 
-- Status: Proposed
+- Status: Superseded by [0091](0091-session-in-workspace-directory.md)
 - Date: 2026-10-23
 
 ## Context
