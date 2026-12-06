@@ -345,9 +345,9 @@ func TestManager_restoreOne(t *testing.T) {
 	})
 	t.Run("a legacy workspace is re-trusted at its repo's directory", func(t *testing.T) {
 		f := newFixture(t)
-		ws := f.agent("a", "s1")
+		f.agent("a", "s1")
 		f.workspaces[0].Repos = []workspace.Repo{{Path: "buff-bear"}}
-		ws = f.workspaces[0]
+		ws := f.workspaces[0]
 		f.stopped("s1", "/cfg/workspaces/a/buff-bear")
 		r := Restored{Workspace: ws, SessionID: "s1"}
 		f.m.restoreOne(t.Context(), &r, f.sessions, false)
