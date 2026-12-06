@@ -194,13 +194,13 @@ func TestApp_runRm(t *testing.T) {
 		assert.NoDirExists(t, path)
 		assert.NoDirExists(t, filepath.Join(e.paths.State, filepath.Base(path)))
 	})
-	t.Run("end to end: removing an agent takes back the trust ws added for its repo", func(t *testing.T) {
+	t.Run("end to end: removing an agent takes back the trust ws added for its workspace directory", func(t *testing.T) {
 		t.Parallel()
 		e := newLifetimeE2E(t)
 		writeClaudeJSON(t, e.claudeJSON, e.paths.Workspaces)
 		path := e.start(t, "fix-login", "e8cdf5d8")
-		require.Equal(t, []string{e.paths.Workspaces, filepath.Join(path, "n")}, trustedDirsIn(t, e.claudeJSON))
-		e.setAgents(t, "["+agentJSON("e8cdf5d8", filepath.Join(path, "n"))+"]")
+		require.Equal(t, []string{e.paths.Workspaces, path}, trustedDirsIn(t, e.claudeJSON))
+		e.setAgents(t, "["+agentJSON("e8cdf5d8", path)+"]")
 		require.Equal(t, exitOK, e.run(t, "rm", filepath.Base(path)), "stderr: %s", e.stderr.String())
 		assert.NoDirExists(t, path)
 		assert.Equal(t, []string{e.paths.Workspaces}, trustedDirsIn(t, e.claudeJSON))
@@ -210,7 +210,7 @@ func TestApp_runRm(t *testing.T) {
 		e := newLifetimeE2E(t)
 		writeClaudeJSON(t, e.claudeJSON, e.paths.Workspaces)
 		path := e.start(t, "fix-login", "e8cdf5d8")
-		repoDir := filepath.Join(path, "n")
+		repoDir := path
 		// As if the repo's directory was trusted before ws trusted it: ws
 		// records only trust it added.
 		require.NoError(t, os.Remove(filepath.Join(e.paths.State, filepath.Base(path), "trust")))
@@ -237,7 +237,7 @@ func TestApp_runRm(t *testing.T) {
 		require.Equal(t, exitOK, e.run(t, "rm", filepath.Base(path)), "stderr: %s", e.stderr.String())
 		assert.NoDirExists(t, path)
 		assert.NoDirExists(t, filepath.Join(e.paths.State, filepath.Base(path)))
-		assert.Contains(t, e.stderr.String(), "couldn't remove the Claude Code trust ws added for "+filepath.Join(path, "n"))
+		assert.Contains(t, e.stderr.String(), "couldn't remove the Claude Code trust ws added for "+path)
 	})
 	t.Run("end to end: a dry run changes nothing", func(t *testing.T) {
 		t.Parallel()

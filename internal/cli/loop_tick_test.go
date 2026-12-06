@@ -54,6 +54,7 @@ func newTickEnv(t *testing.T) *tickEnv {
 	e.store.RecordSessionFunc = func(string, workspace.SessionKind, string) error { return nil }
 	e.store.RemoveFunc = func(string, workspace.RemoveOptions) error { return nil }
 	e.claude = &claudeClientMock{
+		TrustFunc: func(context.Context, string, string, func(string, bool) error) error { return nil },
 		CheckFunc: func(context.Context) error { return nil },
 		StartFunc: func(context.Context, claude.StartOptions) (claude.Started, error) {
 			return claude.Started{ID: "e8cdf5d8"}, nil

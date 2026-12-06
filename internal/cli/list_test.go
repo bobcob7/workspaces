@@ -346,7 +346,7 @@ func TestApp_runList(t *testing.T) {
 		assert.FileExists(t, claudeMD, "the removal pass leaves CLAUDE.md")
 		assert.Empty(t, e.calls(t), "a gone session needs no claude rm")
 	})
-	t.Run("end to end: an abandoned workspace goes with only the sessions started in it or its one repo", func(t *testing.T) {
+	t.Run("end to end: an abandoned workspace goes with only the sessions started in it", func(t *testing.T) {
 		t.Parallel()
 		e := newLifetimeE2E(t)
 		path := e.start(t, "killed", "e8cdf5d8")
@@ -359,7 +359,7 @@ func TestApp_runList(t *testing.T) {
 		require.NoError(t, os.Chtimes(state, old, old))
 		require.Equal(t, exitOK, e.run(t, "list", "-q"), "stderr: %s", e.stderr.String())
 		assert.Empty(t, e.stdout.String())
-		assert.Equal(t, []string{"rm_e8cdf5d8", "rm_9a9a9a9a"}, e.calls(t))
+		assert.Equal(t, []string{"rm_e8cdf5d8"}, e.calls(t))
 		assert.NoDirExists(t, path)
 		assert.NoDirExists(t, state)
 	})
@@ -381,7 +381,7 @@ func TestApp_runList(t *testing.T) {
 		require.NoError(t, os.Remove(filepath.Join(state, "session")))
 		old := time.Now().Add(-2 * time.Minute)
 		require.NoError(t, os.Chtimes(state, old, old))
-		e.setAgents(t, "["+agentJSON("e8cdf5d8", filepath.Join(path, "n"))+"]")
+		e.setAgents(t, "["+agentJSON("e8cdf5d8", path)+"]")
 		require.Equal(t, exitOK, e.run(t, "list", "-q"), "stderr: %s", e.stderr.String())
 		assert.NoDirExists(t, path)
 		assert.Equal(t, []string{"rm_e8cdf5d8"}, e.calls(t))
