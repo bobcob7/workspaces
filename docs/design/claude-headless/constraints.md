@@ -255,6 +255,7 @@ and never SIGKILL claude alone.
 | `env -i HOME=… PATH=… CLAUDE_CONFIG_DIR=cfgA claude daemon status` | `not running`, `control.sock: unreachable` | VERIFIED |
 | `claude agents --json --all` (shared) | 4 entries before and after; **0** with any probe session id | VERIFIED |
 | Claude daemon processes (`ps`) | one, `claude daemon run --origin transient`, started about 23 min before the probes (etime 1377 s at the end), unchanged | VERIFIED |
+| Same probe in the **shared** config dir (no `CLAUDE_CONFIG_DIR`, `HOME` as usual): `env -i HOME=$HOME PATH=$PATH TERM=dumb ANTHROPIC_BASE_URL=… ANTHROPIC_API_KEY=fake CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 claude -p --model haiku --output-format json --no-session-persistence --setting-sources= --strict-mcp-config --disable-slash-commands --tools=Bash -- "say hi"` | `ok`. `claude agents --json --all` 4 → 4; `~/.claude/jobs` entries 5 → 5; the Claude daemon pid that had been running (95507) unchanged (a second, short-lived daemon pid seen before the run belonged to someone else and was gone after) | VERIFIED |
 | Interaction | none seen: `-p` neither talks to nor starts the daemon. Each `-p` process opens its own messaging socket `/tmp/cc-socks/<pid>.sock` | VERIFIED |
 
 ## Not run (UNVERIFIED)
