@@ -219,6 +219,16 @@ func TestOwnerOf(t *testing.T) {
 		owned := []Overlay{{ConfigDir: "/state/a", WorkspaceDir: workspace}}
 		assert.Equal(t, "/state/a", ownerOf(owned, link))
 	})
+	t.Run("a workspace reached through a symlink owns the cwd it resolves to", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		workspace := filepath.Join(dir, "real", "a")
+		require.NoError(t, os.MkdirAll(filepath.Join(workspace, "repo"), 0o700))
+		link := filepath.Join(dir, "link")
+		require.NoError(t, os.Symlink(workspace, link))
+		owned := []Overlay{{ConfigDir: "/state/a", WorkspaceDir: link}}
+		assert.Equal(t, "/state/a", ownerOf(owned, filepath.Join(workspace, "repo")))
+	})
 }
 
 func TestRunLimited(t *testing.T) {
