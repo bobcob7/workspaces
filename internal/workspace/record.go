@@ -32,6 +32,11 @@ const (
 )
 
 // Workspace is a workspace's state/<id>/workspace.toml (ADR 0012).
+//
+// A one-repo workspace holds its repo at its root (ADR 0091), so no repo
+// can be added to it later: a future add must fail with "workspace <id>
+// holds its one repo at its root; start a new workspace with every repo you
+// need" when RootRepo reports true.
 type Workspace struct {
 	Version int    `toml:"version"`
 	ID      string `toml:"id"`
@@ -69,25 +74,34 @@ type Repo struct {
 	Commit  string `toml:"commit"`
 }
 
-// SessionSubdir is the directory, relative to the workspace, that ws shell
-// and ws claude start a session in: the repo's directory when the
-// workspace has exactly one repo, else empty, for the workspace itself
-// (ADR 0028).
-func (ws *Workspace) SessionSubdir() string {
+// RootRepoPath is the path of a one-repo workspace's repo: the workspace
+// directory itself (ADR 0091).
+const RootRepoPath = "."
+
+// RootRepo reports whether the workspace's one repo is at its root.
+func (ws *Workspace) RootRepo() bool {
+	return len(ws.Repos) == 1 && filepath.Clean(ws.Repos[0].Path) == RootRepoPath
+}
+
+// LegacySubdir is, for a workspace made under ADR 0028 (exactly one repo,
+// whose path is local and isn't "."), that repo's path: the directory its
+// session runs in. Empty for every other workspace.
+func (ws *Workspace) LegacySubdir() string {
 	if len(ws.Repos) != 1 || !filepath.IsLocal(ws.Repos[0].Path) {
 		return ""
 	}
 	sub := filepath.Clean(ws.Repos[0].Path)
-	if sub == "." {
+	if sub == RootRepoPath {
 		return ""
 	}
 	return sub
 }
 
-// SessionDir is the directory ws shell and ws claude start a session in:
-// the workspace's directory joined with SessionSubdir.
-func (ws *Workspace) SessionDir() string {
-	return filepath.Join(ws.Path, ws.SessionSubdir())
+// TrustDir is the directory whose Claude Code trust the session needs:
+// the workspace directory joined with LegacySubdir, i.e. the workspace
+// directory except for a legacy workspace.
+func (ws *Workspace) TrustDir() string {
+	return filepath.Join(ws.Path, ws.LegacySubdir())
 }
 
 var (

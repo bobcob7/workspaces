@@ -287,7 +287,7 @@ func testLoopRunner(t *testing.T) {
 	assert.Contains(t, history.Stdout, started.Session)
 	_, err := os.Stat(filepath.Join(env.runnerDir(started.Workspace), "report.md"))
 	require.NoError(t, err, "a run without a parent writes runner/report.md")
-	assert.Contains(t, gitOut(t, env, filepath.Join(started.Path, "n"), "log", "--oneline", "-1"), "feat: add hello")
+	assert.Contains(t, gitOut(t, env, started.Path, "log", "--oneline", "-1"), "feat: add hello")
 }
 
 // logFiles logs every .log and status.json file under the scenario's config dir.

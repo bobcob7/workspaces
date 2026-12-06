@@ -128,12 +128,13 @@ func sessionElsewhere(ws *workspace.Workspace, s *claude.Session, dir string) er
 
 // sessionDirs are the directories a session of workspace ws may run in,
 // given dir, its directory as the deletion guard resolves it: dir itself,
-// and, for a workspace with one repo, that repo's directory, where ws
-// claude starts its session (ADR 0028). The repo's directory isn't
-// resolved through symlinks, so a repo replaced by a link to elsewhere
-// never matches.
+// and, for a legacy workspace (one repo in a subdirectory, made under ADR
+// 0028), that repo's directory, where its session runs. Every other
+// workspace's session runs in dir (ADR 0091, D6). The repo's directory
+// isn't resolved through symlinks, so a repo replaced by a link to
+// elsewhere never matches.
 func sessionDirs(ws *workspace.Workspace, dir string) []string {
-	sub := ws.SessionSubdir()
+	sub := ws.LegacySubdir()
 	if sub == "" {
 		return []string{dir}
 	}

@@ -11,7 +11,7 @@ Under `CONFIG_DIR` ([config](config.md)):
 
 | Path | What it is | Written |
 | --- | --- | --- |
-| `workspaces/<id>/` | the workspace: the user's repos and files only | moved into place by creation |
+| `workspaces/<id>/` | the workspace: the user's repos and files, plus `.ws-artifacts/`, `.ws-wiki/` and `.ws-out/` (git-excluded in a one-repo workspace) | moved into place by creation |
 | `workspaces/CLAUDE.md` | tells agents to run `ws llm` ([0014](adrs/0014-command-set.md)) | when `workspaces/` is first created, if missing, through a temp file linked into place; never overwritten |
 | `state/<id>/workspace.toml` | the workspace record ([0012](adrs/0012-workspace-layout.md)) | by creation; its `name` rewritten by `ws rename` ([0036](adrs/0036-workspace-id-suffix-and-rename.md)), its `hidden` by `ws hide` and `ws unhide` ([0043](adrs/0043-hidden-workspaces.md)); its `parent` cleared by `ws rm --keep-children` on its parent ([0044](adrs/0044-workspace-trees.md)) |
 | `state/<id>/session` | the session record ([0023](adrs/0023-shell-session-keeps-creation-lock.md)) | once, when the session is known |
@@ -24,7 +24,7 @@ Under `CONFIG_DIR` ([config](config.md)):
 | `reviews/<host>/<owner>/<name>/<sha>/` | submitted reviews and the decisions on their findings; see [Reviews](#reviews) | by `ws review submit`, `decide`, and `acted`; outlives the workspace; removed by `ws cache prune` once the repo isn't cached |
 | `state/<root>/machine/<child>/` | records of `ws machine` children, kept under the **root** of their tree, so a child's outlive its own workspace and go with the root: `spawn.toml` (role, model, verdict lists, vars, ancestors), `result.toml` (verdict, ancestors, time), `report.md` ([0050](adrs/0050-machine-wait-results-and-roles.md)), `progress.toml` (name, total, done, note, time; [0077](adrs/0077-agent-progress-reporting.md)) and, for a runner child, `usage.json` ([0065](adrs/0065-runner-agent-loop-tools-and-budgets.md)) | `spawn.toml` by `ws machine spawn --role` once the child started; `result.toml` and `report.md` by the child's `ws machine result` or its runner, replaced when it runs again; `progress.toml` by the workspace's own `ws machine progress`; `usage.json` by a runner at its exit; read by `ws machine wait`, `children` and `progress show`; deleted with `state/<root>/` |
 | `state/<id>/claude/` | the agent's own Claude Code config directory, an overlay of the user's ([0085](adrs/0085-per-workspace-claude-config.md)): `.ws-overlay` (the base's path), a private `.claude.json`, copies of `settings.json`, `CLAUDE.md` and `keybindings.json`, and symlinks to the base's `.credentials.json`, `hooks/`, `agents/`, `commands/`, `skills/`, `plugins/`, `output-styles/`, `projects/` and `jobs/` where it has them | seeded before the session starts by `ws claude`, `ws machine spawn`, loop ticks and `ws review start`, unless the mode is `shared` ([ws config](tools/ws-config.md)); removed again when Claude Code isn't signed in there; deleted with `state/<id>/`, which removes the symlinks but not their targets |
-| `state/<id>/trust` | the Claude Code trust `ws claude` added for a one-repo workspace's repo ([0028](adrs/0028-single-repo-session-directory.md)) | once, before the trust is written; read by every removal, which takes the trust back |
+| `state/<id>/trust` | the Claude Code trust `ws` added for the workspace directory ([0091](adrs/0091-session-in-workspace-directory.md)) | once, before the trust is written; read by every removal, which takes the trust back |
 | `state/<id>/building/` | the workspace while it's being built ([0022](adrs/0022-workspace-record-before-rename.md)) | by creation, then moved |
 | `state/.removal-pass` | its modification time is when the removal pass last started ([0026](adrs/0026-removal-pass-timing.md)) | by the removal pass |
 | `state/.respawn.lock` | the respawn lock ([0027](adrs/0027-respawn-lock-and-record-versions.md)) | by `ws restore` and `ws restart` |
@@ -235,9 +235,9 @@ minute; `ws list` runs it every time
    only if a workspace needs it.
 2. Removes each gone or abandoned workspace. For an abandoned one it first
    runs `claude rm` on each background session whose working directory is
-   exactly that workspace, or its one repo
+   exactly that workspace (or a legacy one-repo workspace's repo directory)
    ([0025](adrs/0025-ws-claude-session-hand-off.md),
-   [0028](adrs/0028-single-repo-session-directory.md)).
+   [0091](adrs/0091-session-in-workspace-directory.md)).
 3. If the listing fails, keeps agent and abandoned workspaces, with a
    warning.
 
@@ -245,7 +245,7 @@ minute; `ws list` runs it every time
 ([0012](adrs/0012-workspace-layout.md)), then deletes `workspaces/<id>/`,
 then takes back the Claude Code trust recorded in `state/<id>/trust`, if
 any (a failure is a warning), then deletes `state/<id>/`
-([0028](adrs/0028-single-repo-session-directory.md)).
+([0091](adrs/0091-session-in-workspace-directory.md)).
 - A workspace another command already removed counts as removed.
 - One whose removal fails stays listed, with a warning.
 
@@ -382,7 +382,7 @@ stored either: it is read from the snapshot's `agents`, matched by session id.
   - **a running shell**: refuses with `shell_running`;
   - **one being handed off**: refuses with `workspace_busy`;
   - **an agent whose session Claude Code lists in another directory**
-    than the workspace or its one repo:
+    than the workspace (or a legacy one-repo workspace's repo):
     refuses with `session_mismatch`;
   - **any other agent**: stops and removes its session, then the
     workspace ([0026](adrs/0026-removal-pass-timing.md)).

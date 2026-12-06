@@ -226,6 +226,10 @@ describe("editorDir", () => {
     expect(editorDir(entry({ path: "/w/fix-login", repos: [repo("buff-bear")] }))).toBe("/w/fix-login/buff-bear");
   });
 
+  it("opens the workspace when its one repo is at the root", () => {
+    expect(editorDir(entry({ path: "/w/fix-login", repos: [repo(".")] }))).toBe("/w/fix-login");
+  });
+
   it("opens the workspace when it has several repos", () => {
     expect(editorDir(entry({ path: "/w/fix-login", repos: [repo("buff-bear"), repo("api")] }))).toBe("/w/fix-login");
   });

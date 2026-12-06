@@ -39,11 +39,12 @@ every `ws claude` would fail. Outside a git repository, trust "covers any
 subdirectory of that directory apart from a git repository nested inside
 it"[^cc-trust-keys]. The workspace root isn't a git repository, and `ws`
 starts an agent at the top of its workspace, so trusting the root once is
-enough[^bench-trust]. An agent on exactly one repo starts in that repo,
-which is a new clone the root's trust doesn't cover, so `ws` marks it
+enough[^bench-trust]. A workspace with exactly one repo is that repo, a git
+root the root's trust doesn't cover, so `ws` marks the workspace directory
 trusted in `~/.claude.json` first, but only while the root is trusted
-there, and removes that trust again with the workspace
-([0028](adrs/0028-single-repo-session-directory.md)).
+there, removes that trust again with the workspace, and re-asserts it before
+every restore, restart and continue
+([0091](adrs/0091-session-in-workspace-directory.md)).
 
 **Interactively** (recommended):
 
@@ -223,8 +224,8 @@ it continue. Shell workspaces aren't restored.
 Claude Code runs background sessions under its own long-running service, not
 as children of the command that started them, so variables set in your shell
 don't reach them[^bench-env]. Sessions get the environment of whatever
-started that service. The agent's working directory is the workspace, or
-its repo when it has exactly one. For
+started that service. The agent's working directory is the workspace
+directory (the repo, when it has exactly one). For
 settings an agent needs, use Claude Code's settings (`env`) or pass them in
 the prompt.
 

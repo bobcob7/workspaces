@@ -67,10 +67,10 @@ now, not at the first run. To change a loop later, use `ws loop edit`.
 A run's agent should end by recording a verdict with `ws machine result`,
 so the run's history says how it went:
 
-- `ws machine result PASS --file ../report.md` when it did its job, or
+- `ws machine result PASS --file .ws-out/report.md` when it did its job, or
   `FAIL` when it couldn't.
 - To ask a person, write the question to a file and run
-  `ws machine result BLOCKED --file ../question.md`, then stop. The run
+  `ws machine result BLOCKED --file .ws-out/question.md`, then stop. The run
   is shown in the Agents list, even when its loop hides runs, and the
   app notifies once. When the person answers in the conversation, the
   agent carries on and records `PASS`, `FAIL` or `BLOCKED` again; until
@@ -80,11 +80,11 @@ A run that goes idle without recording a verdict needs attention: it is
 shown and notified the same way. End the prompt with the verdict step,
 for example:
 
-> When you're done, write a short report to ../report.md and run
-> `ws machine result PASS --file ../report.md`, or `FAIL` if you
+> When you're done, write a short report to .ws-out/report.md and run
+> `ws machine result PASS --file .ws-out/report.md`, or `FAIL` if you
 > couldn't finish. If you need a decision from a person, write your
-> question to ../question.md, run
-> `ws machine result BLOCKED --file ../question.md`, and stop.
+> question to .ws-out/question.md, run
+> `ws machine result BLOCKED --file .ws-out/question.md`, and stop.
 
 Runs start hidden unless the loop was added with `--show`; see `--hidden`.
 

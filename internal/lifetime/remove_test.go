@@ -241,6 +241,22 @@ func TestManager_checkSessionDir(t *testing.T) {
 		f.listed("5d8d652c", "/elsewhere")
 		assert.NoError(t, f.m.checkSessionDir(t.Context(), &ws, "e8cdf5d8"))
 	})
+	t.Run("a one-repo workspace with its repo at the root refuses a session in a subdirectory", func(t *testing.T) {
+		f := newFixture(t)
+		ws := f.agent("x", "e8cdf5d8")
+		ws.Repos = []workspace.Repo{{ID: "example.test/o/buff-bear", Path: workspace.RootRepoPath}}
+		f.listed("e8cdf5d8", "/cfg/workspaces/x/buff-bear")
+		assert.ErrorIs(t, f.m.checkSessionDir(t.Context(), &ws, "e8cdf5d8"), ErrSessionElsewhere)
+	})
+	t.Run("a legacy one-repo workspace accepts its directory and its repo's", func(t *testing.T) {
+		for _, cwd := range []string{"/cfg/workspaces/x", "/cfg/workspaces/x/buff-bear"} {
+			f := newFixture(t)
+			ws := f.agent("x", "e8cdf5d8")
+			ws.Repos = []workspace.Repo{{ID: "example.test/o/buff-bear", Path: "buff-bear"}}
+			f.listed("e8cdf5d8", cwd)
+			assert.NoError(t, f.m.checkSessionDir(t.Context(), &ws, "e8cdf5d8"), cwd)
+		}
+	})
 	t.Run("a session listed in another directory is refused", func(t *testing.T) {
 		f := newFixture(t)
 		ws := f.agent("x", "e8cdf5d8")

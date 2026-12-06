@@ -274,8 +274,8 @@ func promptCitations(args []string) []artifact.Ref {
 }
 
 // runClaude creates the workspace and hands it to a new Claude Code
-// background session, started in the repo's directory when there is
-// exactly one and Claude Code can trust it (ADRs 0015, 0025, 0028).
+// background session, started in the workspace directory (ADRs 0015, 0025,
+// 0091; a legacy one-repo workspace's repo directory is ADR 0028).
 // Creation's lock stays held until the session record, with the session's
 // id, is written, so the workspace never looks abandoned while
 // `claude --bg` runs. If the session can't start, or can't be recorded,
@@ -644,10 +644,11 @@ func (a *App) startAgent(ctx context.Context, ws *workspace.Workspace, args []st
 		a.removeWorkspace(ws.ID)
 		return claude.Started{}, err
 	}
-	started, err := a.claude.Start(ctx, claude.StartOptions{Dir: a.agentDir(ctx, ws), Name: ws.ID, Args: args, ConfigDir: configDir, Env: extra})
+	dir, trustErr := a.agentDir(ctx, ws)
+	started, err := a.claude.Start(ctx, claude.StartOptions{Dir: dir, Name: ws.ID, Args: args, ConfigDir: configDir, Env: extra})
 	if err != nil {
 		a.removeWorkspace(ws.ID)
-		return claude.Started{}, a.startError(err)
+		return claude.Started{}, a.startError(err, dir, trustErr)
 	}
 	if err := a.workspaces.RecordSession(ws.ID, workspace.SessionClaude, started.ID); err != nil {
 		a.removeSession(ctx, started.ID)
@@ -657,36 +658,35 @@ func (a *App) startAgent(ctx context.Context, ws *workspace.Workspace, args []st
 	return started, nil
 }
 
-// agentDir is the directory the session starts in (ADR 0028): the one
-// repo's directory, once ws has trusted it in Claude Code below the
-// trusted workspace root, else the workspace's. A trust ws adds is
-// recorded first, so removing the workspace, on any path, takes it back. A fresh clone is a new
-// repository to Claude Code, which the root's trust doesn't cover. With
-// the root untrusted, the session starts in the workspace, so the trust
-// error names the root; when trusting fails otherwise, ws warns and does
-// the same.
-func (a *App) agentDir(ctx context.Context, ws *workspace.Workspace) string {
-	if ws.SessionSubdir() == "" {
-		return ws.Path
-	}
-	dir := ws.SessionDir()
+// agentDir is the directory the session starts in (ADR 0091): always the
+// workspace directory, whatever its repo count. ws trusts it in Claude
+// Code first, since a git root there is a trust boundary the workspaces
+// root doesn't cover. A trust ws adds is recorded first, so removing the
+// workspace, on any path, takes it back. The returned error is why
+// trusting failed, for startError; ErrParentUntrusted is quiet here (the
+// start then fails and names the root), any other error is also a warning.
+func (a *App) agentDir(ctx context.Context, ws *workspace.Workspace) (string, error) {
 	record := func(dir string, created bool) error { return a.workspaces.RecordTrust(ws.ID, dir, created) }
-	err := a.claude.Trust(ctx, dir, a.paths.Workspaces, record)
-	if err == nil {
-		return dir
+	err := a.claude.Trust(ctx, ws.Path, a.paths.Workspaces, record)
+	if err != nil && !errors.Is(err, claude.ErrParentUntrusted) {
+		a.warned = append(a.warned, fmt.Sprintf("couldn't trust the workspace directory %s in Claude Code: %v", ws.Path, err))
 	}
-	if !errors.Is(err, claude.ErrParentUntrusted) {
-		a.warned = append(a.warned, fmt.Sprintf("starting the agent in the workspace, not in its repo: %v", err))
-	}
-	return ws.Path
+	return ws.Path, err
 }
 
-// startError is the error for a failed `claude --bg`. An untrusted
+// startError is the error for a failed `claude --bg` in dir. An untrusted
 // workspace says which directory to trust: the workspace root, which
-// covers every workspace (ADR 0015).
-func (a *App) startError(err error) error {
+// covers every workspace (ADR 0015), unless ws itself failed to trust dir
+// (trustErr, not ErrParentUntrusted), when the message names dir and why.
+func (a *App) startError(err error, dir string, trustErr error) error {
 	if !errors.Is(err, claude.ErrUntrusted) {
 		return domainError(err)
+	}
+	if trustErr != nil && !errors.Is(trustErr, claude.ErrParentUntrusted) {
+		ce := newError(codeClaudeUntrusted, fmt.Errorf(
+			"the workspace was removed: Claude Code doesn't trust %s, and ws couldn't trust it: %w", dir, trustErr))
+		ce.details = map[string]any{"directory": dir, "stderr": commandStderr(err)}
+		return ce
 	}
 	root := a.paths.Workspaces
 	ce := newError(codeClaudeUntrusted, fmt.Errorf(

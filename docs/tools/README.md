@@ -93,7 +93,7 @@ specs, the workspace is an empty directory. For each repo spec:
    commit hash missing from the cache, such as a PR-only commit, is fetched
    from upstream; an abbreviated one must already be in the cache.
 
-Then clone each repo from the cache into a directory named after the repo,
+Then clone each repo from the cache (with exactly one repo, at the workspace root; with several, into a directory named after each repo),
 point `origin` at upstream and `cache` at the local cache, and check out
 the requested ref. The repos are cloned inside
 `$CONFIG_DIR/state/<id>/`; once all are ready, `ws` writes

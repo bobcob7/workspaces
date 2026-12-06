@@ -92,7 +92,7 @@ func (a *App) newMachineResultCmd() *cobra.Command {
 		Short: "Record your verdict and report for the agent that started you",
 		Long:  resultLong,
 		Example: "  printf 'Counted to 10\\n' | ws machine result PASS --file -\n" +
-			"  ws machine result FAIL --file ../report.md",
+			"  ws machine result FAIL --file .ws-out/report.md",
 		Args: resultArgs,
 		RunE: runE(a.withConfig(func(_ *cobra.Command, args []string) error {
 			return a.runMachineResult(args[0], file)

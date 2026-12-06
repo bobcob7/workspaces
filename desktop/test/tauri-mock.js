@@ -2085,7 +2085,7 @@
     resume_agent: ({ workspaceId }) => ({ id: workspaceId, restored: true, state: "stopped" }),
     open_external: () => null,
     workspace_open: ({ with: openWith, path, repos }) => {
-      const dir = openWith === "editor" && repos.length === 1 ? `${path}/${repos[0]}` : path;
+      const dir = openWith === "editor" && repos.length === 1 && repos[0] !== "." && repos[0] !== "" ? `${path}/${repos[0]}` : path;
       const program = (data.settings.open[openWith] || data.openDefaults[openWith]).trim();
       return { dir, command: [...program.split(/\s+/), dir] };
     },

@@ -43,7 +43,7 @@ $ WS_CONFIG_DIR="$(mktemp -d)" ws list
 CONFIG_DIR/
   config.toml          settings; see below
   cache/               one bare clone per upstream repo (0008)
-  workspaces/          one directory per workspace, your repos only (0012)
+  workspaces/          one directory per workspace, your repos and files (0012)
     CLAUDE.md          tells agents to run `ws llm` (0014)
   state/<id>/          ws's records and locks per workspace
     claude/            the agent's own Claude Code config directory (0085)

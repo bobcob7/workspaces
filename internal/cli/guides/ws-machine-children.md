@@ -38,7 +38,7 @@ Output is always JSON; `--json` changes nothing.
       "session": {"kind": "agent", "id": "e8cdf5d8", "state": "working", "pid": 4242, "stale": false},
       "hidden": false,
       "parent": "plan-auth-1a2b3c4d",
-      "repos": [{"id": "github.com/bobcob7/buff-bear", "path": "buff-bear", "ref": "main", "ref_kind": "branch"}],
+      "repos": [{"id": "github.com/bobcob7/buff-bear", "path": ".", "ref": "main", "ref_kind": "branch"}],
       "review": null,
       "role": "implementer",
       "result": {"verdict": "PASS", "outcome": "pass",

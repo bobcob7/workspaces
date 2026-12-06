@@ -41,8 +41,8 @@ type Pool struct {
 	// clients is the overlay Client for each config directory, made again
 	// when its extra environment changes.
 	clients map[string]poolClientEntry
-	// routes is the config directory ("" for the base) that lists each
-	// session id.
+	// routes is the config directory ("" for the base) that owns each
+	// session id (ownerOf).
 	routes map[string]string
 }
 
@@ -185,23 +185,34 @@ func withinDir(dir, root string) bool {
 	return dir == root || strings.HasPrefix(dir, root+string(filepath.Separator))
 }
 
-// Agents lists the base's sessions, then each overlay's, at most
-// maxAgentLists overlays at a time. A base error is returned; an overlay's
-// error is logged and its sessions are left out.
+// ownerOf is the config directory that owns a session whose cwd is cwd: the
+// ConfigDir of the overlay whose workspace directory contains cwd (symlinks
+// resolved), else "" for the base. overlays is in ConfigDir order.
+func ownerOf(overlays []Overlay, cwd string) string {
+	want := resolved(cwd)
+	for _, o := range overlays {
+		if withinDir(want, resolved(o.WorkspaceDir)) {
+			return o.ConfigDir
+		}
+	}
+	return ""
+}
+
+// Agents lists every session once: the base's, then the overlays' that the
+// base didn't list, each under the config directory that owns it (ownerOf).
+// At most maxAgentLists overlays are listed at a time. A base error is
+// returned; an overlay's error is logged and its sessions are left out.
 func (p *Pool) Agents(ctx context.Context, opts ListOptions) ([]Session, error) {
 	sessions, _, err := p.listAll(ctx, opts)
 	return sessions, err
 }
 
 // listAll is Agents, and the config directories of the overlays whose
-// listing failed.
+// listing failed. It routes each session it returns to its owner.
 func (p *Pool) listAll(ctx context.Context, opts ListOptions) (sessions []Session, failed []string, err error) {
-	sessions, err = p.base.Agents(ctx, opts)
+	base, err := p.base.Agents(ctx, opts)
 	if err != nil {
 		return nil, nil, err
-	}
-	for i := range sessions {
-		p.setRoute(sessions[i].ID, "")
 	}
 	overlays, err := p.sortedOverlays()
 	if err != nil {
@@ -213,13 +224,50 @@ func (p *Pool) listAll(ctx context.Context, opts ListOptions) (sessions []Sessio
 	runLimited(len(overlays), maxAgentLists, func(i int) {
 		listed[i], errs[i] = p.listOverlay(ctx, overlays[i].ConfigDir, opts)
 	})
-	for i, group := range listed {
-		sessions = append(sessions, group...)
+	for i := range errs {
 		if errs[i] != nil {
 			failed = append(failed, overlays[i].ConfigDir)
 		}
 	}
+	sessions = ownedSessions(overlays, append([][]Session{base}, listed...))
+	for i := range sessions {
+		p.setRoute(sessions[i].ID, sessions[i].ConfigDir)
+	}
 	return sessions, failed, nil
+}
+
+// ownedSessions is one entry per session id, in the order the listings first
+// give it. listings[0] is the base's, the rest the overlays' in overlay order,
+// each session marked with the config directory it was listed under. A
+// session is taken from its owner's listing (ownerOf), when that has it,
+// else from the first listing that does; either way its ConfigDir is the
+// owner, so the result never depends on which listing answered first.
+func ownedSessions(overlays []Overlay, listings [][]Session) []Session {
+	var ids []string
+	copies := make(map[string][]Session)
+	for _, group := range listings {
+		for i := range group {
+			if _, ok := copies[group[i].ID]; !ok {
+				ids = append(ids, group[i].ID)
+			}
+			copies[group[i].ID] = append(copies[group[i].ID], group[i])
+		}
+	}
+	sessions := make([]Session, 0, len(ids))
+	for _, id := range ids {
+		cs := copies[id]
+		owner := ownerOf(overlays, cs[0].Cwd)
+		pick := cs[0]
+		for i := range cs {
+			if cs[i].ConfigDir == owner {
+				pick = cs[i]
+				break
+			}
+		}
+		pick.ConfigDir = owner
+		sessions = append(sessions, pick)
+	}
+	return sessions
 }
 
 // dropRoutesExcept forgets the routes to overlays missing from overlays.
@@ -243,7 +291,6 @@ func (p *Pool) listOverlay(ctx context.Context, dir string, opts ListOptions) ([
 	}
 	for i := range sessions {
 		sessions[i].ConfigDir = dir
-		p.setRoute(sessions[i].ID, dir)
 	}
 	return sessions, nil
 }

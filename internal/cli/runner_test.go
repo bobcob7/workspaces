@@ -91,11 +91,11 @@ func TestApp_runRunner(t *testing.T) {
 		assert.Contains(t, string(data), `"verdict":"PASS"`)
 		assert.Contains(t, string(data), `"exit":"done"`)
 	})
-	t.Run("a workspace with one repo runs the agent in the repo's directory", func(t *testing.T) {
+	t.Run("a workspace with one repo runs the agent in the workspace directory", func(t *testing.T) {
 		app, log := runnerAppForRepos(t, "api")
 		require.NoError(t, app.runRunner(t.Context(), "ws-1", false))
-		assert.Contains(t, log.all(), "instructions from api")
 		assert.Contains(t, log.all(), "instructions from the workspace root")
+		assert.NotContains(t, log.all(), "instructions from api")
 	})
 	t.Run("a workspace with two repos runs the agent in the workspace root", func(t *testing.T) {
 		app, log := runnerAppForRepos(t, "api", "web")

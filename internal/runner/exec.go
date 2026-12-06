@@ -36,7 +36,7 @@ type Input struct {
 	Files     Files
 	Resume    bool
 	Workspace string // the workspace directory: the tools' root and the second place project instructions are read
-	Dir       string // where the agent works: the one repo's directory, else Workspace (ADR 0028); empty means Workspace
+	Dir       string // where the agent works: the workspace directory, or a legacy one-repo workspace's repo directory (ADRs 0091, 0028); empty means Workspace
 	ConfigDir string // CONFIG_DIR: config.toml, read for keep_git_tokens
 	Environ   []string
 	Store     resultStore

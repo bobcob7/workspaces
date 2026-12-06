@@ -195,6 +195,7 @@ func (m *Manager) restoreOne(ctx context.Context, r *Restored, sessions []claude
 	if r.State != StateStopped || dryRun {
 		return
 	}
+	m.ensureTrust(ctx, &r.Workspace, s.ID)
 	err := m.claude.Respawn(ctx, s.ID)
 	switch {
 	case errors.Is(err, claude.ErrNoSession):
@@ -267,7 +268,7 @@ func (m *Manager) warnNoProcess(id string, lastErr error) {
 
 // inWorkspace checks that the listed session s runs in one of workspace
 // ws's session directories, as the deletion guard resolves them (ADRs
-// 0012, 0026, 0028).
+// 0012, 0026, 0091; 0028 for legacy workspaces).
 func (m *Manager) inWorkspace(ws *workspace.Workspace, s *claude.Session) error {
 	dir, err := m.store.GuardedDir(ws.ID)
 	if err != nil {

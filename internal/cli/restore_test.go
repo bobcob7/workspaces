@@ -183,6 +183,7 @@ func TestApp_runRestore(t *testing.T) {
 		assert.Equal(t, "restored  "+a+"  e8cdf5d8\nrunning   "+b+"   3c11e0f2\n", e.stdout.String())
 		assert.Empty(t, e.stderr.String())
 		assert.Equal(t, []string{"respawn_e8cdf5d8"}, e.calls(t))
+		assert.Contains(t, trustedDirsIn(t, e.claudeJSON), stopped, "the respawned session's workspace is re-trusted")
 		require.Equal(t, exitOK, e.run(t, "restore"), "stderr: %s", e.stderr.String())
 		assert.Equal(t, "running  "+a+"  e8cdf5d8\nrunning  "+b+"   3c11e0f2\n", e.stdout.String())
 		assert.Equal(t, []string{"respawn_e8cdf5d8"}, e.calls(t))

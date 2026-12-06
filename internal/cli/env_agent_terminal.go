@@ -49,7 +49,7 @@ func (o *agentOperations) attachCommand(ctx context.Context, args *envproto.Term
 	if err != nil {
 		return envagent.TerminalCommand{}, err
 	}
-	dir := ws.SessionDir()
+	dir := ws.Path
 	if !within(o.app.paths.Workspaces, dir) {
 		return envagent.TerminalCommand{}, &envproto.ReplyError{Code: string(codeUsage), Message: "the workspace is outside workspaces/"}
 	}

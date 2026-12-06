@@ -76,14 +76,22 @@ func TestStore_Create(t *testing.T) {
 		assert.Equal(t, filepath.Join(e.store.root, ws.ID), ws.Path)
 		assert.Equal(t, testNow(), ws.CreatedAt)
 		assert.Equal(t, []Repo{{
-			ID: "example.test/o/n", Spec: "n", Path: "n", Upstream: gittest.URL("o", "n"),
+			ID: "example.test/o/n", Spec: "n", Path: RootRepoPath, Upstream: gittest.URL("o", "n"),
 			Ref: "main", RefKind: "branch", Commit: e.main,
 		}}, ws.Repos)
 		got, err := readRecord(e.store.recordPath(ws.ID))
 		require.NoError(t, err)
 		assert.Equal(t, ws, got)
 		assert.NoDirExists(t, filepath.Join(e.store.stateOf(ws.ID), "building"))
-		assert.Equal(t, "origin/main", e.gitOut(t, filepath.Join(ws.Path, "n"), "rev-parse", "--abbrev-ref", "@{upstream}"))
+		assert.Equal(t, "origin/main", e.gitOut(t, ws.Path, "rev-parse", "--abbrev-ref", "@{upstream}"))
+		assert.DirExists(t, filepath.Join(ws.Path, ".git"))
+		assert.NoDirExists(t, filepath.Join(ws.Path, "n"))
+		assert.True(t, ws.RootRepo())
+		exclude, err := os.ReadFile(filepath.Join(ws.Path, ".git", "info", "exclude"))
+		require.NoError(t, err)
+		for _, line := range WSExcludes {
+			assert.Contains(t, string(exclude), line+"\n")
+		}
 	})
 	t.Run("--name becomes the id with a random suffix", func(t *testing.T) {
 		t.Parallel()
@@ -186,6 +194,9 @@ func TestStore_Create(t *testing.T) {
 		require.Len(t, ws.Repos, 2)
 		assert.DirExists(t, filepath.Join(ws.Path, "n", ".git"))
 		assert.DirExists(t, filepath.Join(ws.Path, "api", ".git"))
+		assert.NoDirExists(t, filepath.Join(ws.Path, ".git"))
+		assert.Equal(t, "n", ws.Repos[0].Path)
+		assert.Equal(t, "api", ws.Repos[1].Path)
 	})
 	t.Run("offline uses the cache as it is", func(t *testing.T) {
 		t.Parallel()
@@ -278,11 +289,11 @@ func TestStore_Create(t *testing.T) {
 		for _, name := range []string{"a", "b"} {
 			ws, err := createUnlocked(t, e.store, CreateOptions{Name: name, Specs: mustSpecs(t, "n@feat")})
 			require.NoError(t, err)
-			e.gitOut(t, filepath.Join(ws.Path, "n"), "commit", "-q", "--allow-empty", "-m", "work in "+name)
+			e.gitOut(t, ws.Path, "commit", "-q", "--allow-empty", "-m", "work in "+name)
 			paths = append(paths, ws.Path)
 		}
-		a := e.gitOut(t, filepath.Join(paths[0], "n"), "rev-parse", "HEAD")
-		b := e.gitOut(t, filepath.Join(paths[1], "n"), "rev-parse", "HEAD")
+		a := e.gitOut(t, paths[0], "rev-parse", "HEAD")
+		b := e.gitOut(t, paths[1], "rev-parse", "HEAD")
 		assert.NotEqual(t, a, b, "ADR 0017")
 	})
 }
@@ -547,14 +558,29 @@ func TestStore_addRepo(t *testing.T) {
 	}
 	t.Run("records the resolved repo", func(t *testing.T) {
 		s := newTestStore(t, okGit(), fakeCache())
-		r, err := s.addRepo(t.Context(), t.TempDir(), new(newTarget(t, s)), false)
+		r, err := s.addRepo(t.Context(), t.TempDir(), new(newTarget(t, s)), false, false)
 		require.NoError(t, err)
 		assert.Equal(t, Repo{ID: "example.test/o/a", Spec: "a@main", Path: "a", Upstream: "https://example.test/o/a.git", Ref: "main", RefKind: "branch", Commit: "abc"}, r)
+	})
+	t.Run("a root repo is recorded at the workspace itself", func(t *testing.T) {
+		s := newTestStore(t, okGit(), fakeCache())
+		r, err := s.addRepo(t.Context(), t.TempDir(), new(newTarget(t, s)), false, true)
+		require.NoError(t, err)
+		assert.Equal(t, RootRepoPath, r.Path)
+	})
+	t.Run("a root repo whose exclude file can't be written", func(t *testing.T) {
+		s := newTestStore(t, okGit(), fakeCache())
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, ".git", "info"), "not a directory")
+		r, err := s.addRepo(t.Context(), dir, new(newTarget(t, s)), false, true)
+		require.Error(t, err)
+		require.ErrorContains(t, err, "excluding ws's files from example.test/o/a")
+		assert.Equal(t, Repo{}, r)
 	})
 	t.Run("offline doesn't touch upstream", func(t *testing.T) {
 		c := fakeCache()
 		s := newTestStore(t, okGit(), c)
-		_, err := s.addRepo(t.Context(), t.TempDir(), new(newTarget(t, s)), true)
+		_, err := s.addRepo(t.Context(), t.TempDir(), new(newTarget(t, s)), true, false)
 		require.NoError(t, err)
 		assert.Empty(t, c.FetchCalls())
 		assert.Empty(t, c.AddCalls())
@@ -563,13 +589,13 @@ func TestStore_addRepo(t *testing.T) {
 		c := fakeCache()
 		c.ResolveRefFunc = func(context.Context, repo.ID, string) (cache.Ref, error) { return cache.Ref{}, cache.ErrRefNotFound }
 		s := newTestStore(t, okGit(), c)
-		_, err := s.addRepo(t.Context(), t.TempDir(), new(newTarget(t, s)), false)
+		_, err := s.addRepo(t.Context(), t.TempDir(), new(newTarget(t, s)), false, false)
 		assert.ErrorIs(t, err, cache.ErrRefNotFound)
 	})
 	t.Run("clone failure", func(t *testing.T) {
 		g := &gitRunnerMock{RunFunc: func(context.Context, string, ...string) ([]byte, error) { return nil, errTest }}
 		s := newTestStore(t, g, fakeCache())
-		_, err := s.addRepo(t.Context(), t.TempDir(), new(newTarget(t, s)), false)
+		_, err := s.addRepo(t.Context(), t.TempDir(), new(newTarget(t, s)), false, false)
 		require.ErrorIs(t, err, errTest)
 		assert.ErrorContains(t, err, "cloning example.test/o/a")
 	})

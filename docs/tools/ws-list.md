@@ -36,7 +36,7 @@ A workspace whose session isn't recorded yet, because `ws claude` or
 `ws shell` is still handing it over, shows `-` as its session (`null` in
 JSON); one left that way for over a minute with nothing holding its lock is
 abandoned, and is removed with any Claude Code session started in exactly
-that directory, or in its one repo's directory ([0023](../adrs/0023-shell-session-keeps-creation-lock.md),
+that directory, or in a legacy one-repo workspace's repo directory ([0023](../adrs/0023-shell-session-keeps-creation-lock.md),
 [0025](../adrs/0025-ws-claude-session-hand-off.md)).
 Directories under `workspaces/` without state are shown last with
 id `unknown` (in JSON, `id`, `name`, `created_at`, and `session` are `null`).
@@ -130,7 +130,7 @@ $ ws list --json
       "created_at": "2026-10-18T08:12:00Z",
       "session": { "kind": "agent", "id": "e8cdf5d8", "state": "stopped", "pid": null, "stale": false },
       "repos": [
-        { "id": "github.com/bobcob7/buff-bear", "path": "buff-bear",
+        { "id": "github.com/bobcob7/buff-bear", "path": ".",
           "ref": "main", "ref_kind": "branch" }
       ],
       "hidden": false,

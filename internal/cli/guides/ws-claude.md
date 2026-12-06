@@ -55,10 +55,11 @@ Everything before `--` is a repo spec, so the prompt must come after `--`.
 Everything after `--` goes to `claude` unchanged: the prompt, and options
 such as `--model opus` or `--permission-mode`. `--settings` is refused
 there (`usage`), since `ws` passes its own. The session is named after the
-workspace id, and its working directory is the workspace, or the repo's
-directory when there is exactly one repo. For that, `ws` marks the repo
-trusted in Claude Code's config, if the workspace root is trusted; a
-warning says when it couldn't, and the agent starts in the workspace.
+workspace id, and its working directory is the workspace directory (with
+exactly one repo, that is the repo; its `path` is `"."`). `ws` marks the
+workspace directory trusted in Claude Code's config, if the workspace root is
+trusted, when it starts the agent and before every restore, restart and
+continue; a warning says when it couldn't.
 
 Creating the workspace: each spec is resolved, cloned into the cache or
 fetched, and its ref checked out. If anything fails, including Claude Code
@@ -93,7 +94,7 @@ Its workspace stays, even after it finishes, until the session is deleted
   "session": "e8cdf5d8",
   "path": "/Users/me/Library/Application Support/workspaces/workspaces/fix-login-d8efb24f",
   "repos": [
-    {"id": "github.com/bobcob7/buff-bear", "path": "buff-bear",
+    {"id": "github.com/bobcob7/buff-bear", "path": ".",
      "ref": "main", "ref_kind": "branch", "commit": "3f2a9c1e4b…"}
   ],
   "warnings": [],

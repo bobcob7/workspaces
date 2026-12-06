@@ -254,26 +254,71 @@ func TestCheckVersion(t *testing.T) {
 	})
 }
 
-func TestWorkspace_SessionDir(t *testing.T) {
+func repoAt(path string) Repo { return Repo{ID: "example.test/o/" + path, Path: path} }
+
+var sessionCases = []struct {
+	name  string
+	repos []Repo
+	want  string
+}{
+	{name: "no repos", want: ""},
+	{name: "one repo at the root", repos: []Repo{repoAt(".")}, want: ""},
+	{name: "one repo in a subdirectory", repos: []Repo{repoAt("buff-bear")}, want: "buff-bear"},
+	{name: "a repo path leaving the workspace", repos: []Repo{repoAt("../x")}, want: ""},
+	{name: "an absolute repo path", repos: []Repo{repoAt("/etc")}, want: ""},
+	{name: "two repos", repos: []Repo{repoAt("api"), repoAt("web")}, want: ""},
+}
+
+func TestWorkspace_RootRepo(t *testing.T) {
 	t.Parallel()
-	repo := func(path string) Repo { return Repo{ID: "example.test/o/" + path, Path: path} }
 	tests := []struct {
 		name  string
 		repos []Repo
-		want  string
+		want  bool
 	}{
-		{name: "no repos is the workspace", want: "/cfg/workspaces/x"},
-		{name: "one repo is its directory", repos: []Repo{repo("api")}, want: "/cfg/workspaces/x/api"},
-		{name: "two repos is the workspace", repos: []Repo{repo("api"), repo("web")}, want: "/cfg/workspaces/x"},
-		{name: "a repo path leaving the workspace is ignored", repos: []Repo{repo("../y")}, want: "/cfg/workspaces/x"},
-		{name: "an absolute repo path is ignored", repos: []Repo{repo("/etc")}, want: "/cfg/workspaces/x"},
-		{name: "a repo path of the workspace itself is ignored", repos: []Repo{repo("./")}, want: "/cfg/workspaces/x"},
+		{name: "no repos"},
+		{name: "one repo at the root", repos: []Repo{repoAt(".")}, want: true},
+		{name: "a cleaned root path", repos: []Repo{repoAt("./")}, want: true},
+		{name: "one repo in a subdirectory", repos: []Repo{repoAt("api")}},
+		{name: "two repos, one at the root", repos: []Repo{repoAt("."), repoAt("web")}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			ws := Workspace{Path: "/cfg/workspaces/x", Repos: tt.repos}
-			assert.Equal(t, tt.want, ws.SessionDir())
+			assert.Equal(t, tt.want, ws.RootRepo())
+		})
+	}
+	assert.Equal(t, ".", RootRepoPath)
+}
+
+func TestWorkspace_LegacySubdir(t *testing.T) {
+	t.Parallel()
+	for _, tt := range sessionCases {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ws := Workspace{Path: "/cfg/workspaces/x", Repos: tt.repos}
+			assert.Equal(t, tt.want, ws.LegacySubdir())
+		})
+	}
+}
+
+func TestWorkspace_TrustDir(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		repos []Repo
+		want  string
+	}{
+		{name: "a root workspace", repos: []Repo{repoAt(".")}, want: "/cfg/workspaces/x"},
+		{name: "a legacy one-repo workspace", repos: []Repo{repoAt("buff-bear")}, want: "/cfg/workspaces/x/buff-bear"},
+		{name: "two repos", repos: []Repo{repoAt("api"), repoAt("web")}, want: "/cfg/workspaces/x"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ws := Workspace{Path: "/cfg/workspaces/x", Repos: tt.repos}
+			assert.Equal(t, tt.want, ws.TrustDir())
 		})
 	}
 }

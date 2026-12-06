@@ -40,5 +40,5 @@ Output is always JSON; `--json` changes nothing.
 ```console
 $ ws machine memory set seen "#412 #415"
 $ ws machine memory set --expect-rev 0 seen "#412"
-$ ws machine memory set --file ../seen.txt seen
+$ ws machine memory set --file .ws-out/seen.txt seen
 ```

@@ -726,7 +726,7 @@ $ ws machine spawn --name t1-impl --role implementer --var TASK=T1 … buff-bear
 $ ws machine wait t1-impl-d8efb24f t2-impl-3be0a9c1
 $ ws machine wait --any --timeout 2h t1-impl-d8efb24f t2-impl-3be0a9c1
 
-$ ws machine result PASS --file ../report.md
+$ ws machine result PASS --file .ws-out/report.md
 $ ws machine result CHANGES_REQUESTED --file - < review.md
 
 $ ws machine children

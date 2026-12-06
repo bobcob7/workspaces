@@ -99,7 +99,7 @@ Run `ws llm machine <op>` for each one's guide.
 $ ws machine spawn --name fix-login buff-bear -- "Fix the login bug, push a branch, and open a PR"
 $ ws machine spawn --name t1-impl --role implementer --var TASK=T1 --var TASKS=docs/tasks.md --var BASE=feat/x --var BRANCH=feat/x-t1 buff-bear@feat/x
 $ ws machine wait t1-impl-d8efb24f
-$ ws machine result PASS --file ../report.md
+$ ws machine result PASS --file .ws-out/report.md
 $ ws machine children
 $ ws machine rm fix-login-d8efb24f
 $ ws machine roles

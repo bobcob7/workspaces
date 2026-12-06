@@ -56,7 +56,7 @@ Returns as soon as the agent has started.
   "id": "review-buff-bear-42-3f2a9c1-d8efb24f",
   "session": "e8cdf5d8",
   "path": "/…/workspaces/review-buff-bear-42-3f2a9c1-d8efb24f",
-  "repos": [{"id": "github.com/bobcob7/buff-bear", "path": "buff-bear", "ref": "3f2a9c1e…", "ref_kind": "commit", "commit": "3f2a9c1e…"}],
+  "repos": [{"id": "github.com/bobcob7/buff-bear", "path": ".", "ref": "3f2a9c1e…", "ref_kind": "commit", "commit": "3f2a9c1e…"}],
   "warnings": [],
   "review": {"version": 1, "repo": "github.com/bobcob7/buff-bear", "ref": "3f2a9c1e…",
              "requester": "fix-login-d8efb24f", "started_at": "2026-10-26T18:00:00Z",

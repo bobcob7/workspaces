@@ -47,7 +47,7 @@ sent, so they can be out of date; see `stale` below.
       "session": {"kind": "agent", "id": "e8cdf5d8", "state": "idle", "pid": 4242, "stale": false, "runner": "claude", "model": "claude-sonnet-5-5", "ws_runner": null},
       "hidden": false,
       "parent": null,
-      "repos": [{"id": "github.com/bobcob7/buff-bear", "path": "buff-bear", "ref": "main", "ref_kind": "branch"}],
+      "repos": [{"id": "github.com/bobcob7/buff-bear", "path": ".", "ref": "main", "ref_kind": "branch"}],
       "review": null,
       "loop_run": null,
       "agent_state": null,

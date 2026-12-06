@@ -70,7 +70,7 @@ func TestAgentOperations_TerminalCommand(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, filepath.Join(childPath(ops), "claude"), cmd.Path)
 		assert.Equal(t, []string{"attach", "ab12cd34"}, cmd.Args)
-		assert.Equal(t, "/cfg/workspaces/"+agentWS+"/buff-bear", cmd.Dir)
+		assert.Equal(t, "/cfg/workspaces/"+agentWS, cmd.Dir)
 		require.NotNil(t, cmd.Session)
 		assert.Equal(t, "ab12cd34", *cmd.Session)
 		require.NotNil(t, cmd.Workspace)

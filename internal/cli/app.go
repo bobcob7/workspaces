@@ -202,6 +202,7 @@ func New(version string, stdin io.Reader, stdout, stderr io.Writer, configs conf
 		c := cache.New(log, gitRunner, paths.Cache, cfg.SpecDefaults())
 		ws := workspace.New(log, gitRunner, c, a.claude, paths.Workspaces, paths.State)
 		lm := lifetime.New(log, ws, a.claude, proc.Reader{}, power.Reader{}, paths.State)
+		lm.SetTrust(trustKeeper{app: a})
 		lm.UseRunners(runner.NewReader(paths.State, proc.Reader{}))
 		lm.UseRunnerControl(daemonRunnerControl{app: a})
 		if cfg.Review.RemovesFinished() {

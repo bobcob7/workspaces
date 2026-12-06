@@ -56,6 +56,13 @@ type fixture struct {
 	clock time.Time
 	// sleeps is every wait the Manager made, which advance clock.
 	sleeps []time.Duration
+	// trust is the trust keeper the Manager re-trusts workspaces with.
+	trust *trustKeeperMock
+	// events is, in order, every trust, respawn and send the fixture saw:
+	// "trust <dir>", "respawn <id>" and "send <id>".
+	events []string
+	// trustErr is what the trust keeper returns.
+	trustErr error
 }
 
 // servicePID is the fixture's background service process.
@@ -106,6 +113,7 @@ func newFixture(t *testing.T) *fixture {
 		StopFunc:   func(context.Context, string) error { return nil },
 		RemoveFunc: func(context.Context, string) error { return nil },
 		RespawnFunc: func(_ context.Context, id string) error {
+			f.events = append(f.events, "respawn "+id)
 			f.giveProcess(id)
 			return nil
 		},
@@ -129,8 +137,15 @@ func newFixture(t *testing.T) *fixture {
 		UsageLimitFunc: func(s *claude.Session, _ string) (*claude.Limit, error) {
 			return f.limits[s.ID], nil
 		},
-		SendFunc: func(context.Context, *claude.Session, string) error { return nil },
+		SendFunc: func(_ context.Context, s *claude.Session, _ string) error {
+			f.events = append(f.events, "send "+s.ID)
+			return nil
+		},
 	}
+	f.trust = &trustKeeperMock{EnsureTrustFunc: func(_ context.Context, ws *workspace.Workspace) error {
+		f.events = append(f.events, "trust "+ws.TrustDir())
+		return f.trustErr
+	}}
 	f.procs = &processReaderMock{StartTimeFunc: func(pid int) (time.Time, error) {
 		if started, ok := f.starts[pid]; ok {
 			return started, nil
@@ -140,6 +155,7 @@ func newFixture(t *testing.T) *fixture {
 	f.power = &powerReaderMock{AwakeFunc: func(context.Context) (bool, error) { return !f.asleep, nil }}
 	f.m = New(slog.New(slog.NewJSONHandler(io.Discard, nil)), f.store, f.claude, f.procs, f.power, f.stateDir)
 	f.clock = testNow()
+	f.m.SetTrust(f.trust)
 	f.m.now = func() time.Time { return f.clock }
 	f.m.sleep = func(_ context.Context, d time.Duration) error {
 		f.sleeps = append(f.sleeps, d)

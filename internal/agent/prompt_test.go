@@ -20,7 +20,7 @@ func TestPreamble(t *testing.T) {
 			Instructions: "Run make test before you finish.",
 		})
 		require.NoError(t, err)
-		assert.Contains(t, text, "You are a coding agent working in /work/repo, a git repository.")
+		assert.Contains(t, text, "You are a coding agent working in /work/repo, the workspace directory.")
 		assert.Contains(t, text, "and the MCP tools listed.")
 		assert.Contains(t, text, "MCP servers that failed to start: billing, search.")
 		assert.Contains(t, text, "metrics: query, alerts")

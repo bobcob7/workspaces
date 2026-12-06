@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -737,7 +738,11 @@ func sessionText(s *lifetime.Session) string {
 func reposText(repos []workspace.Repo) string {
 	parts := make([]string, 0, len(repos))
 	for _, r := range repos {
-		parts = append(parts, withRef(r.Path, r.Ref))
+		name := r.Path
+		if r.Path == "." { // a one-repo workspace's repo is its root (ADR 0091)
+			name = path.Base(r.ID)
+		}
+		parts = append(parts, withRef(name, r.Ref))
 	}
 	return strings.Join(parts, ", ")
 }

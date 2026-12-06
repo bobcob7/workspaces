@@ -308,6 +308,28 @@ describe("EntryPane details", () => {
   });
 });
 
+describe("EntryPane repo chips", () => {
+  it("renders one repo at two refs without duplicate keys", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const twoRefs = entry({
+        key: "fix-login",
+        repos: [
+          { id: "github.com/bobcob7/buff-bear", path: "main", ref: "main", refKind: "branch" },
+          { id: "github.com/bobcob7/buff-bear", path: "v1", ref: "v1", refKind: "tag" },
+        ],
+      });
+      renderWithStore(<EntryPane entry={twoRefs} />, testStore());
+      expect(screen.getAllByText(/buff-bear@main/).length).toBeGreaterThan(0);
+      expect(screen.getAllByText(/buff-bear@v1/).length).toBeGreaterThan(0);
+      const keyWarnings = error.mock.calls.filter((call) => String(call[0]).includes("same key"));
+      expect(keyWarnings).toEqual([]);
+    } finally {
+      error.mockRestore();
+    }
+  });
+});
+
 describe("EntryPane opening a workspace", () => {
   const oneRepo = entry({
     key: "fix-login",
@@ -329,6 +351,18 @@ describe("EntryPane opening a workspace", () => {
     const item = screen.getByRole("menuitem", { name: "Open in editor" });
     await userEvent.click(item);
     expect(api.workspaceOpen).toHaveBeenCalledWith("editor", "/w/fix-login", ["buff-bear"]);
+  });
+
+  it("opens a root-repo workspace's folder in the editor", async () => {
+    const api = fakeApi();
+    const rootRepo = entry({
+      key: "fix-login",
+      repos: [{ id: "github.com/bobcob7/buff-bear", path: ".", ref: "main", refKind: "branch" }],
+    });
+    renderWithStore(<EntryPane entry={rootRepo} />, testStore({ api }));
+    await userEvent.click(screen.getByRole("button", { name: "Open" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Open in editor" }));
+    expect(api.workspaceOpen).toHaveBeenCalledWith("editor", "/w/fix-login", ["."]);
   });
 
   it("disables the open actions while the workspace is pending", async () => {

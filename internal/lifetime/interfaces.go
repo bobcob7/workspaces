@@ -9,7 +9,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
-//go:generate go tool moq -out moq_test.go . workspaceStore claudeClient processReader powerReader reviewJudge runnerReader runnerControl
+//go:generate go tool moq -out moq_test.go . workspaceStore claudeClient processReader powerReader reviewJudge runnerReader runnerControl trustKeeper
 
 // workspaceStore is the set of workspaces and their state (ADRs 0012,
 // 0022, 0023).
@@ -57,6 +57,12 @@ type powerReader interface {
 // has reported (ADR 0045). A workspace that isn't a review isn't complete.
 type reviewJudge interface {
 	Complete(ctx context.Context, ws *workspace.Workspace) (bool, error)
+}
+
+// trustKeeper re-asserts the Claude Code trust a workspace's session needs
+// before it is respawned or continued (ADR 0091, D5).
+type trustKeeper interface {
+	EnsureTrust(ctx context.Context, ws *workspace.Workspace) error
 }
 
 // runnerReader reads runner sessions (ADR 0063); stopping and resuming go

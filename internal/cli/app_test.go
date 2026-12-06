@@ -598,6 +598,7 @@ func newLifetimeE2E(t *testing.T) *lifetimeE2E {
 	}}
 	e.environ = append(slices.Clone(up.Environ), "CLAUDE_CONFIG_DIR="+filepath.Dir(e.jobs))
 	e.claudeJSON = filepath.Join(filepath.Dir(e.jobs), ".claude.json")
+	writeClaudeJSON(t, e.claudeJSON, e.paths.Workspaces)
 	fakeLifetimeClaude(t, e.scratch)
 	return e
 }

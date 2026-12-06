@@ -1086,6 +1086,7 @@ func TestMachine_endToEnd(t *testing.T) {
 	t.Run("spawn prints JSON", func(t *testing.T) {
 		e := newMachineApp(t)
 		e.app.claude = &claudeClientMock{
+			TrustFunc: func(context.Context, string, string, func(string, bool) error) error { return nil },
 			CheckFunc: func(context.Context) error { return nil },
 			StartFunc: func(context.Context, claude.StartOptions) (claude.Started, error) {
 				return claude.Started{ID: "e8cdf5d8", Idle: true}, nil

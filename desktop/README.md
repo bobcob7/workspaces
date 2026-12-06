@@ -41,8 +41,8 @@ A window onto your `ws` workspaces and their Claude Code agents, like
   [Environments](#environments)).
 - **Open a workspace in your tools**: Open folder shows the workspace in
   Finder (Explorer on Windows, the default file manager on Linux), and
-  Open in editor opens it in VS Code (`code`): the repo when the workspace
-  has exactly one, otherwise the workspace folder. Both commands are set
+  Open in editor opens it in VS Code (`code`): the workspace folder, which is the repo when
+  it has exactly one (or the repo's folder for a workspace made before ADR 0091). Both commands are set
   in Settings, Workspaces. A command like `open -a "Visual Studio Code"`
   or `zed` works, and `{path}` puts the folder somewhere other than the
   end. If a command fails, the app shows why

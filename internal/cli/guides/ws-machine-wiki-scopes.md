@@ -25,7 +25,7 @@ Output is always JSON; `--json` changes nothing.
 ```json
 {"scopes": [
    {"scope": "repo:github.com/bobcob7/workspaces", "kind": "repo", "writable": true, "status": "ok",
-    "pages": 12, "dir": "/data/ws/workspaces/orch-1a2b3c4d/workspaces/docs/wiki", "cached_at": null, "reason": null},
+    "pages": 12, "dir": "/data/ws/workspaces/orch-1a2b3c4d/docs/wiki", "cached_at": null, "reason": null},
    {"scope": "project:infra", "kind": "project", "writable": true, "status": "ok", "pages": 40,
     "dir": null, "cached_at": null, "reason": null},
    {"scope": "local", "kind": "local", "writable": true, "status": "ok", "pages": 3,
