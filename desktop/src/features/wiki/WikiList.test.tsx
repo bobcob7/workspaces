@@ -5,6 +5,7 @@ import { fakeApi, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
 import { entry } from "../../test/fixtures";
 import { WikiList } from "./WikiList";
+import { wikiWorkspaceChosen } from "./wikiSlice";
 
 const scopes: readonly WikiScopeStatus[] = [
   { scope: "repo:github.com/acme/app", kind: "repo", status: "ok", reason: null, writable: true, pages: 3, dir: "/w", cached_at: null },
@@ -98,14 +99,26 @@ describe("WikiList", () => {
       fireEvent.click(screen.getByRole("option", { name }));
     };
 
-    it("lists the live workspaces and reads with none at first", async () => {
+    it("lists the live workspaces and reads as the first one when none was chosen", async () => {
       const wikiScopes = vi.fn(async () => ({ scopes, project: null, warnings: [] }));
       renderWithStore(<WikiList />, testStore({ api: fakeApi({ wikiScopes, wikiList: vi.fn(async () => listing()) }), state: state() }));
       fireEvent.mouseDown(await screen.findByRole("combobox", { name: "Workspace" }));
       expect(screen.getByRole("option", { name: "alpha" })).toBeInTheDocument();
       expect(screen.getByRole("option", { name: "beta" })).toBeInTheDocument();
       fireEvent.keyDown(screen.getByRole("listbox"), { key: "Escape" });
+      await waitFor(() => expect(wikiScopes).toHaveBeenCalledWith("ws-a"));
+      expect(wikiScopes).not.toHaveBeenCalledWith(null);
+      expect(screen.queryByText("Pick a workspace to see repo scopes")).not.toBeInTheDocument();
+    });
+
+    it("reads with no workspace, and hints, when None was chosen explicitly", async () => {
+      const wikiScopes = vi.fn(async () => ({ scopes, project: null, warnings: [] }));
+      const store = testStore({ api: fakeApi({ wikiScopes, wikiList: vi.fn(async () => listing()) }), state: state() });
+      store.dispatch(wikiWorkspaceChosen(null));
+      renderWithStore(<WikiList />, store);
       await waitFor(() => expect(wikiScopes).toHaveBeenCalledWith(null));
+      expect(wikiScopes).not.toHaveBeenCalledWith("ws-a");
+      expect(screen.getByText("Pick a workspace to see repo scopes")).toBeInTheDocument();
     });
 
     it("reads the scopes and pages again as the chosen workspace", async () => {

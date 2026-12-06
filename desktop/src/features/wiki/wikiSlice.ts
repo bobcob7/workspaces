@@ -38,6 +38,8 @@ export interface WikiSearchView {
 export interface WikiState {
   /** The workspace the pane reads as: its repo scopes (and uncommitted pages) show. Null reads with no workspace. */
   readonly workspace: string | null;
+  /** True once a workspace, or None, was chosen (or a conversation link opened one): the live-workspace default then never applies. */
+  readonly workspaceChosen: boolean;
   readonly scopes: readonly WikiScopeStatus[];
   /** The scope the sidebar shows, null until the scopes load. */
   readonly scope: string | null;
@@ -76,6 +78,7 @@ export interface WikiState {
 
 const initialState: WikiState = {
   workspace: null,
+  workspaceChosen: false,
   scopes: [],
   scope: null,
   pagesByScope: {},
@@ -391,15 +394,26 @@ const wikiSlice = createSlice({
     /** Shows the page a wiki link names, in read mode. */
     wikiLinkOpened: (state, action: PayloadAction<{ readonly id: string; readonly workspaceId?: string }>) => {
       const { id, workspaceId } = action.payload;
-      if (workspaceId !== undefined && workspaceId !== state.workspace) {
-        switchWorkspace(state, workspaceId);
+      if (workspaceId !== undefined) {
+        state.workspaceChosen = true;
+        if (workspaceId !== state.workspace) {
+          switchWorkspace(state, workspaceId);
+        }
       }
       state.selected = id;
       state.mode = "read";
     },
     /** Reads the wiki as a workspace (its repo scopes show), or with none for null. */
     wikiWorkspaceChosen: (state, action: PayloadAction<string | null>) => {
+      state.workspaceChosen = true;
       if (action.payload !== state.workspace) {
+        switchWorkspace(state, action.payload);
+      }
+    },
+    /** Reads as a live workspace when none was ever chosen; an explicit choice, None included, is never overridden. */
+    wikiWorkspaceDefaulted: (state, action: PayloadAction<string>) => {
+      if (!state.workspaceChosen) {
+        state.workspaceChosen = true;
         switchWorkspace(state, action.payload);
       }
     },
@@ -593,6 +607,7 @@ const wikiSlice = createSlice({
 export const {
   wikiLinkOpened,
   wikiWorkspaceChosen,
+  wikiWorkspaceDefaulted,
   wikiModeChosen,
   wikiPageGraphChosen,
   wikiGraphRootChosen,
