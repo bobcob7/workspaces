@@ -62,9 +62,10 @@ One item per workspace named, in order. `status` is `working`, `idle`,
 `pass` or `fail` from the child's verdict, `missing` when it finished
 without recording one, or `pending` when it hasn't finished. When it
 finished blocked with no verdict, `outcome` is the block's reason:
-`approval`, `input`, `signed_out`, `limited` or `failed`. `role` is
-the role it was spawned with, or `null`; `result` is `null` until it
-records one.
+`approval`, `input`, `signed_out` or `failed`. `limited` is produced only
+by the headless runner, which isn't available yet, so no `--bg` child
+reports it. `role` is the role it was spawned with, or `null`; `result` is
+`null` until it records one.
 
 `blocked` is `{"reason", "detail"}` when the child can't go on by itself
 (a permission prompt, input it is waiting for, not signed in), else `null`.

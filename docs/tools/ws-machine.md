@@ -222,7 +222,7 @@ its output when it exits.
 | `role`     | The role it was spawned with, or `null`                           |
 | `status`   | `working`, `idle`, `starting`, `stopped`, `unknown`, `running` (a shell), or `gone` |
 | `finished` | Whether it finished, as above                                     |
-| `outcome`  | `pass` or `fail` from its result; `missing` when finished with no result; `pending` when not finished; a block's reason (`approval`, `input`, `signed_out`, `limited`, `failed`) when finished blocked with no result |
+| `outcome`  | `pass` or `fail` from its result; `missing` when finished with no result; `pending` when not finished; a block's reason (`approval`, `input`, `signed_out`, `failed`) when finished blocked with no result. `limited` is produced only by the headless runner, which isn't available yet, so no `--bg` child reports it |
 | `blocked`  | `{"reason", "detail"}` when the child can't go on by itself, else `null`. `signed_out`: the child's Claude Code isn't signed in; tell a person, don't respawn |
 | `result`   | The result object, or `null`                                      |
 | `environment` | The environment it runs on: its name, or `local`; for a remote child that was removed, its environment id |
