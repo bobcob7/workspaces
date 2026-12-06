@@ -333,6 +333,69 @@ func TestManager_restoreOne(t *testing.T) {
 		assert.Equal(t, []string{"s1"}, f.respawned())
 		assert.Len(t, f.claude.AgentsCalls(), 1)
 	})
+	t.Run("re-trusts the workspace before respawning a stopped session", func(t *testing.T) {
+		f := newFixture(t)
+		ws := f.agent("a", "s1")
+		f.stopped("s1", "/cfg/workspaces/a")
+		r := Restored{Workspace: ws, SessionID: "s1"}
+		f.m.restoreOne(t.Context(), &r, f.sessions, false)
+		assert.Equal(t, []string{"trust /cfg/workspaces/a", "respawn s1"}, f.events)
+		require.Len(t, f.trust.EnsureTrustCalls(), 1)
+		assert.Equal(t, "a", f.trust.EnsureTrustCalls()[0].Ws.ID)
+	})
+	t.Run("a legacy workspace is re-trusted at its repo's directory", func(t *testing.T) {
+		f := newFixture(t)
+		ws := f.agent("a", "s1")
+		f.workspaces[0].Repos = []workspace.Repo{{Path: "buff-bear"}}
+		ws = f.workspaces[0]
+		f.stopped("s1", "/cfg/workspaces/a/buff-bear")
+		r := Restored{Workspace: ws, SessionID: "s1"}
+		f.m.restoreOne(t.Context(), &r, f.sessions, false)
+		require.NoError(t, r.Err)
+		require.Len(t, f.trust.EnsureTrustCalls(), 1)
+		assert.Equal(t, "/cfg/workspaces/a/buff-bear", f.trust.EnsureTrustCalls()[0].Ws.TrustDir())
+		assert.Equal(t, []string{"trust /cfg/workspaces/a/buff-bear", "respawn s1"}, f.events)
+	})
+	t.Run("a trust error is a warning and the session is still respawned", func(t *testing.T) {
+		f := newFixture(t)
+		f.trustErr = errTest
+		ws := f.agent("a", "s1")
+		f.stopped("s1", "/cfg/workspaces/a")
+		r := Restored{Workspace: ws, SessionID: "s1"}
+		f.m.restoreOne(t.Context(), &r, f.sessions, false)
+		require.NoError(t, r.Err)
+		assert.True(t, r.Respawned)
+		assert.Equal(t, []string{"s1"}, f.respawned())
+		assert.Contains(t, f.m.Warnings(), "couldn't re-trust /cfg/workspaces/a for session s1: boom")
+	})
+	t.Run("a running session is neither re-trusted nor respawned", func(t *testing.T) {
+		f := newFixture(t)
+		ws := f.agent("a", "s1")
+		f.listed("s1", "/cfg/workspaces/a")
+		r := Restored{Workspace: ws, SessionID: "s1"}
+		f.m.restoreOne(t.Context(), &r, f.sessions, false)
+		assert.Empty(t, f.trust.EnsureTrustCalls())
+		assert.Empty(t, f.respawned())
+	})
+	t.Run("a dry run makes no trust call", func(t *testing.T) {
+		f := newFixture(t)
+		ws := f.agent("a", "s1")
+		f.stopped("s1", "/cfg/workspaces/a")
+		r := Restored{Workspace: ws, SessionID: "s1"}
+		f.m.restoreOne(t.Context(), &r, f.sessions, true)
+		assert.Empty(t, f.trust.EnsureTrustCalls())
+		assert.Empty(t, f.respawned())
+	})
+	t.Run("without a trust keeper nothing is re-trusted", func(t *testing.T) {
+		f := newFixture(t)
+		f.m.SetTrust(nil)
+		ws := f.agent("a", "s1")
+		f.stopped("s1", "/cfg/workspaces/a")
+		r := Restored{Workspace: ws, SessionID: "s1"}
+		f.m.restoreOne(t.Context(), &r, f.sessions, false)
+		assert.True(t, r.Respawned)
+		assert.Empty(t, f.trust.EnsureTrustCalls())
+	})
 	t.Run("a respawn that never shows a process still counts as restored", func(t *testing.T) {
 		f := newFixture(t)
 		ws := f.agent("a", "s1")

@@ -49,6 +49,28 @@ type Manager struct {
 	// reviews judges finished reviews, which the removal pass removes;
 	// nil keeps them (ADR 0045).
 	reviews reviewJudge
+	// trust re-asserts a workspace's Claude Code trust before its session
+	// is respawned or continued; nil re-asserts nothing (ADR 0091).
+	trust trustKeeper
+}
+
+// SetTrust makes ws restore, ws restart and ws continue re-assert a
+// workspace's Claude Code trust with k before they respawn or continue its
+// session (ADR 0091, D5).
+func (m *Manager) SetTrust(k trustKeeper) {
+	m.trust = k
+}
+
+// ensureTrust re-asserts ws's trust before session sessionID is respawned
+// or sent to. A failure is a warning: the respawn or send still runs, and
+// decides for itself.
+func (m *Manager) ensureTrust(ctx context.Context, ws *workspace.Workspace, sessionID string) {
+	if m.trust == nil {
+		return
+	}
+	if err := m.trust.EnsureTrust(ctx, ws); err != nil {
+		m.warn("couldn't re-trust %s for session %s: %v", ws.TrustDir(), sessionID, err)
+	}
 }
 
 // UseRunners makes the removal pass and ws list read runner sessions with

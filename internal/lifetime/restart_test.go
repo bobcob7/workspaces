@@ -60,6 +60,32 @@ func TestManager_Restart(t *testing.T) {
 		assert.Equal(t, []string{"agents", "daemon status", "daemon stop", "daemon run", "daemon status", "respawn s1", "agents", "respawn s2", "agents"}, *calls)
 		assert.Empty(t, f.m.Warnings())
 	})
+	t.Run("re-trusts each owned session before respawning it", func(t *testing.T) {
+		f := newFixture(t)
+		f.agent("a", "s1")
+		f.agent("b", "s3")
+		f.workspaces[1].Repos = []workspace.Repo{{Path: "buff-bear"}}
+		f.listed("s1", "/cfg/workspaces/a")
+		f.listed("s2", "/elsewhere")
+		f.listed("s3", "/cfg/workspaces/b/buff-bear")
+		_, err := f.m.Restart(t.Context(), RestartOptions{})
+		require.NoError(t, err)
+		assert.Equal(t, []string{
+			"trust /cfg/workspaces/a", "respawn s1",
+			"respawn s2",
+			"trust /cfg/workspaces/b/buff-bear", "respawn s3",
+		}, f.events)
+	})
+	t.Run("a trust error is a warning and the session is still respawned", func(t *testing.T) {
+		f := newFixture(t)
+		f.trustErr = errTest
+		f.agent("a", "s1")
+		f.listed("s1", "/cfg/workspaces/a")
+		got, err := f.m.Restart(t.Context(), RestartOptions{})
+		require.NoError(t, err)
+		assert.True(t, got[0].Restarted)
+		assert.Contains(t, f.m.Warnings(), "couldn't re-trust /cfg/workspaces/a for session s1: boom")
+	})
 	t.Run("holds the respawn lock from the listing to the last respawn's process", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)

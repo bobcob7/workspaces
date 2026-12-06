@@ -70,6 +70,9 @@ type Restarted struct {
 type restartSession struct {
 	out Restarted
 	pid int
+	// owner is the workspace whose session this is, or nil for a session
+	// ws doesn't own, which gets no trust call.
+	owner *workspace.Workspace
 }
 
 // restartRun is one ws restart.
@@ -205,7 +208,11 @@ func (r *restartRun) record(ctx context.Context) error {
 			continue
 		}
 		rec := Restarted{SessionID: s.ID, Workspace: r.m.owner(owners, s), Working: s.Working()}
-		r.sessions = append(r.sessions, &restartSession{out: rec, pid: s.PID})
+		var owner *workspace.Workspace
+		if ws, ok := owners[s.ID]; ok && rec.Workspace != "" {
+			owner = &ws
+		}
+		r.sessions = append(r.sessions, &restartSession{out: rec, pid: s.PID, owner: owner})
 	}
 	if r.opts.Recorded != nil {
 		r.opts.Recorded(snapshot(r.sessions))
@@ -353,6 +360,9 @@ func (r *restartRun) respawnReady(ctx context.Context) []*restartSession {
 // short, then waits for s's new process (ADR 0027). A session Claude Code
 // no longer has is gone.
 func (r *restartRun) respawn(ctx context.Context, s *restartSession) {
+	if s.owner != nil {
+		r.m.ensureTrust(context.WithoutCancel(ctx), s.owner, s.out.SessionID)
+	}
 	err := r.m.claude.Respawn(context.WithoutCancel(ctx), s.out.SessionID)
 	switch {
 	case errors.Is(err, claude.ErrNoSession):

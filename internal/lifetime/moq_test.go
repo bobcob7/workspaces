@@ -1460,3 +1460,75 @@ func (mock *runnerControlMock) StopCalls() []struct {
 	mock.lockStop.RUnlock()
 	return calls
 }
+
+// Ensure, that trustKeeperMock does implement trustKeeper.
+// If this is not the case, regenerate this file with moq.
+var _ trustKeeper = &trustKeeperMock{}
+
+// trustKeeperMock is a mock implementation of trustKeeper.
+//
+//	func TestSomethingThatUsestrustKeeper(t *testing.T) {
+//
+//		// make and configure a mocked trustKeeper
+//		mockedtrustKeeper := &trustKeeperMock{
+//			EnsureTrustFunc: func(ctx context.Context, ws *workspace.Workspace) error {
+//				panic("mock out the EnsureTrust method")
+//			},
+//		}
+//
+//		// use mockedtrustKeeper in code that requires trustKeeper
+//		// and then make assertions.
+//
+//	}
+type trustKeeperMock struct {
+	// EnsureTrustFunc mocks the EnsureTrust method.
+	EnsureTrustFunc func(ctx context.Context, ws *workspace.Workspace) error
+
+	// calls tracks calls to the methods.
+	calls struct {
+		// EnsureTrust holds details about calls to the EnsureTrust method.
+		EnsureTrust []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Ws is the ws argument value.
+			Ws *workspace.Workspace
+		}
+	}
+	lockEnsureTrust sync.RWMutex
+}
+
+// EnsureTrust calls EnsureTrustFunc.
+func (mock *trustKeeperMock) EnsureTrust(ctx context.Context, ws *workspace.Workspace) error {
+	if mock.EnsureTrustFunc == nil {
+		panic("trustKeeperMock.EnsureTrustFunc: method is nil but trustKeeper.EnsureTrust was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		Ws  *workspace.Workspace
+	}{
+		Ctx: ctx,
+		Ws:  ws,
+	}
+	mock.lockEnsureTrust.Lock()
+	mock.calls.EnsureTrust = append(mock.calls.EnsureTrust, callInfo)
+	mock.lockEnsureTrust.Unlock()
+	return mock.EnsureTrustFunc(ctx, ws)
+}
+
+// EnsureTrustCalls gets all the calls that were made to EnsureTrust.
+// Check the length with:
+//
+//	len(mockedtrustKeeper.EnsureTrustCalls())
+func (mock *trustKeeperMock) EnsureTrustCalls() []struct {
+	Ctx context.Context
+	Ws  *workspace.Workspace
+} {
+	var calls []struct {
+		Ctx context.Context
+		Ws  *workspace.Workspace
+	}
+	mock.lockEnsureTrust.RLock()
+	calls = mock.calls.EnsureTrust
+	mock.lockEnsureTrust.RUnlock()
+	return calls
+}
