@@ -315,6 +315,35 @@ func TestManager_Warnings(t *testing.T) {
 	})
 }
 
+func TestManager_route(t *testing.T) {
+	t.Run("a workspace with no session record routes nothing and warns nothing", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.claude.RouteFunc = func(string, string) {}
+		f.m.route(&workspace.Workspace{ID: "a"}, "s1")
+		assert.Empty(t, f.claude.RouteCalls())
+		assert.Empty(t, f.m.Warnings())
+	})
+	t.Run("a session record that can't be read warns and routes nothing", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.store.SessionFunc = func(string) (workspace.Session, error) { return workspace.Session{}, errTest }
+		f.claude.RouteFunc = func(string, string) {}
+		f.m.route(&workspace.Workspace{ID: "a"}, "s1")
+		assert.Empty(t, f.claude.RouteCalls())
+		assert.Len(t, f.m.Warnings(), 1)
+	})
+	t.Run("a record with no config directory routes nothing", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.records["a"] = workspace.Session{Kind: workspace.SessionClaude, ClaudeSessionID: "s1"}
+		f.claude.RouteFunc = func(string, string) {}
+		f.m.route(&workspace.Workspace{ID: "a"}, "s1")
+		assert.Empty(t, f.claude.RouteCalls())
+		assert.Empty(t, f.m.Warnings())
+	})
+}
+
 func TestSleep(t *testing.T) {
 	t.Run("returns after the duration", func(t *testing.T) {
 		assert.NoError(t, sleep(t.Context(), 0))
