@@ -187,7 +187,31 @@ type Session struct {
 	Model string
 	// WSRunner is a ws runner's details; nil for a Claude agent or a shell.
 	WSRunner *RunnerInfo
+	// Blocked says why the agent can't go on by itself; nil when it can.
+	Blocked *Blocked
 }
+
+// Blocked says why an agent can't go on by itself; nil when it can.
+type Blocked struct {
+	// Reason is one of the Blocked constants.
+	Reason string
+	// Detail is the provider's own words, for people; never a secret.
+	Detail string
+}
+
+// Why an agent is blocked.
+const (
+	// BlockedApproval is a permission prompt or sandbox request.
+	BlockedApproval = "approval"
+	// BlockedInput is input needed, a dialog open, or a worker request.
+	BlockedInput = "input"
+	// BlockedSignedOut is a session that isn't logged in, or has an invalid token.
+	BlockedSignedOut = "signed_out"
+	// BlockedLimited is a usage or rate limit.
+	BlockedLimited = "limited"
+	// BlockedFailed is a session the provider ended as failed.
+	BlockedFailed = "failed"
+)
 
 // RunnerInfo is what ws reads of a ws runner beyond its session (ADR 0063):
 // the endpoint and model it uses now, and its progress.

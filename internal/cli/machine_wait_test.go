@@ -284,6 +284,32 @@ func TestApp_waitTargets(t *testing.T) {
 	})
 }
 
+func TestWaitOutcome(t *testing.T) {
+	blocked := &lifetime.Blocked{Reason: lifetime.BlockedSignedOut, Detail: "login required"}
+	t.Run("pending until finished", func(t *testing.T) {
+		assert.Equal(t, "pending", waitOutcome(&childState{}))
+	})
+	t.Run("a finished child's result outcome", func(t *testing.T) {
+		s := childState{finished: true, record: machine.Record{Result: &machine.Result{Verdict: "PASS"}}}
+		assert.Equal(t, "pass", waitOutcome(&s))
+	})
+	t.Run("finished with no result and blocked is the blocked reason", func(t *testing.T) {
+		assert.Equal(t, "signed_out", waitOutcome(&childState{finished: true, blocked: blocked}))
+	})
+	t.Run("finished with no result and not blocked is missing", func(t *testing.T) {
+		assert.Equal(t, "missing", waitOutcome(&childState{finished: true}))
+	})
+}
+
+func TestChildFinishedError_blocked(t *testing.T) {
+	t.Run("a blocked child with no verdict names its block", func(t *testing.T) {
+		blocked := &lifetime.Blocked{Reason: lifetime.BlockedApproval, Detail: "permission prompt"}
+		err := childFinishedError("a", &machine.Record{}, blocked)
+		requireCode(t, codeChildFailed, err)
+		assert.EqualError(t, err, "a is blocked (approval: permission prompt) and recorded no verdict")
+	})
+}
+
 func TestPollChild(t *testing.T) {
 	ws := machineTree()
 	entry := func(id string, state lifetime.State) lifetime.Entry {
@@ -336,6 +362,12 @@ func TestPollChild(t *testing.T) {
 		got := pollChild(&target, []lifetime.Entry{entry("a", lifetime.StateWorking)}, passed)
 		assert.False(t, got.quiet)
 		assert.False(t, target.quiet)
+	})
+	t.Run("a blocked child carries its block", func(t *testing.T) {
+		target := waitTarget{id: "a"}
+		entries := []lifetime.Entry{{Workspace: ws[2], Session: &lifetime.Session{Kind: lifetime.KindAgent, ID: "s-a", State: lifetime.StateIdle, Blocked: &lifetime.Blocked{Reason: lifetime.BlockedInput, Detail: "input needed"}}}}
+		got := pollChild(&target, entries, machine.Record{})
+		assert.Equal(t, &lifetime.Blocked{Reason: lifetime.BlockedInput, Detail: "input needed"}, got.blocked)
 	})
 	t.Run("a removed child is gone and finished", func(t *testing.T) {
 		target := waitTarget{id: "a", gone: true}

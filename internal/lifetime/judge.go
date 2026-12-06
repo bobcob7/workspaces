@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/bobcob7/workspaces/internal/claude"
@@ -169,11 +170,35 @@ func (r *reader) agent(ctx context.Context, id string) (*Session, verdict) {
 // describe reads a listed session by its pid, status, and start time,
 // never its state (ADR 0024).
 func (r *reader) describe(ctx context.Context, s *claude.Session) *Session {
-	out := &Session{Kind: KindAgent, ID: s.ID, State: stateOf(s, r.m.now()), PID: s.PID, Runner: RunnerClaude, Model: r.model(ctx, s)}
+	out := &Session{Kind: KindAgent, ID: s.ID, State: stateOf(s, r.m.now()), PID: s.PID, Runner: RunnerClaude, Model: r.model(ctx, s), Blocked: blockedOf(s)}
 	if r.stale {
 		out.Stale = r.staleness(ctx, s)
 	}
 	return out
+}
+
+// blockedOf says why listed session s can't go on by itself, from its
+// waitingFor and its state. A blocked state without a waitingFor is not
+// blocked: a fresh idle session also reads blocked (ADR 0024).
+func blockedOf(s *claude.Session) *Blocked {
+	switch w := s.WaitingFor; {
+	case w == "":
+	case containsFold(w, "login"), containsFold(w, "sign"):
+		return &Blocked{Reason: BlockedSignedOut, Detail: w}
+	case w == "permission prompt", w == "sandbox request":
+		return &Blocked{Reason: BlockedApproval, Detail: w}
+	default:
+		return &Blocked{Reason: BlockedInput, Detail: w}
+	}
+	if s.State == claude.StateFailed {
+		return &Blocked{Reason: BlockedFailed}
+	}
+	return nil
+}
+
+// containsFold reports whether s contains substr, ignoring case.
+func containsFold(s, substr string) bool {
+	return strings.Contains(strings.ToLower(s), strings.ToLower(substr))
 }
 
 // model is the model that answered session s most recently. A failure is

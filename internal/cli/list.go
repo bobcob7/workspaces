@@ -114,6 +114,23 @@ type listSessionJSON struct {
 	// Model is the agent's model, or null until it has answered.
 	Model    *string           `json:"model"`
 	WSRunner *listWSRunnerJSON `json:"ws_runner"`
+	// Blocked is why the agent can't go on by itself, or null when it can.
+	Blocked *listBlockedJSON `json:"blocked"`
+}
+
+// listBlockedJSON is why a session is blocked, as ws list and ws machine
+// wait show it.
+type listBlockedJSON struct {
+	Reason string `json:"reason"`
+	Detail string `json:"detail"`
+}
+
+// listBlocked is a session's block as ws shows it, nil when it isn't blocked.
+func listBlocked(b *lifetime.Blocked) *listBlockedJSON {
+	if b == nil {
+		return nil
+	}
+	return &listBlockedJSON{Reason: b.Reason, Detail: b.Detail}
 }
 
 // listWSRunnerJSON is a ws runner child's details, null for any other
@@ -576,7 +593,7 @@ func listSession(s *lifetime.Session) *listSessionJSON {
 	if s == nil {
 		return nil
 	}
-	out := &listSessionJSON{Kind: s.Kind, ID: optional(s.ID), State: s.State, Stale: s.Stale, Runner: optional(s.Runner), Model: optional(s.Model), WSRunner: listWSRunner(s.WSRunner)}
+	out := &listSessionJSON{Kind: s.Kind, ID: optional(s.ID), State: s.State, Stale: s.Stale, Runner: optional(s.Runner), Model: optional(s.Model), WSRunner: listWSRunner(s.WSRunner), Blocked: listBlocked(s.Blocked)}
 	if s.PID != 0 {
 		out.PID = &s.PID
 	}
