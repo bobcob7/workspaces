@@ -3,6 +3,7 @@ package fakeanthropic
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"text/template"
 )
@@ -57,9 +58,9 @@ type templateData struct {
 // lastTurn reads the last message whose role is user. Messages after it, such
 // as the system message Claude Code 2.1.337 sends, are skipped.
 func lastTurn(msgs []message) turn {
-	for i := len(msgs) - 1; i >= 0; i-- {
-		if msgs[i].Role == "user" {
-			return userTurn(msgs[i].Content)
+	for _, m := range slices.Backward(msgs) {
+		if m.Role == "user" {
+			return userTurn(m.Content)
 		}
 	}
 	return turn{}

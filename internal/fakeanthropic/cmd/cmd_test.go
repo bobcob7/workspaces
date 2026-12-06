@@ -51,7 +51,7 @@ func TestRun(t *testing.T) {
 		require.NoError(t, json.Unmarshal(data, &urls))
 		assert.NotEmpty(t, urls.API)
 		assert.NotEmpty(t, urls.Control)
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, urls.API+"/v1/models", nil)
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, urls.API+"/v1/models", http.NoBody)
 		require.NoError(t, err)
 		res, err := http.DefaultClient.Do(req)
 		require.NoError(t, err)

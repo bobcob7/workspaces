@@ -60,7 +60,7 @@ func TestFakeAnthropic(t *testing.T) {
 			case ev, ok := <-events:
 				require.True(t, ok, "claude ended without an api_retry event")
 				if ev["subtype"] == "api_retry" {
-					assert.Equal(t, float64(401), ev["error_status"])
+					assert.InDelta(t, 401, ev["error_status"], 0)
 					return
 				}
 			case <-deadline:
