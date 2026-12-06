@@ -560,10 +560,18 @@ const (
 // can never be a workspace id).
 func DefaultTokenFile(configDir string) string
 
+// Resolved is the credential for one claude start. Name and Value are ""
+// when the env already holds one, or there is none.
+type Resolved struct {
+	Source  Source
+	Name    string // "CLAUDE_CODE_OAUTH_TOKEN" when read from a file
+	Value   string
+	Warning string // e.g. a group-readable WS_CLAUDE_TOKEN_FILE; never the value
+}
+
 // ResolveToken picks the credential for one claude start. env is the
-// host's environment. It returns the name to set and its value, or "" and
-// "" when the env already holds one or there is none.
-func ResolveToken(env map[string]string, configDir string, fs fileReader) (src Source, name, value string, err error)
+// host's environment.
+func ResolveToken(env map[string]string, configDir string, files fileReader) (Resolved, error)
 ```
 
 Order: (1) `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` already in the
@@ -581,7 +589,7 @@ that is group/other-readable is used with a warning in `runner.log`
 (k8s mounts default to 0644 unless `defaultMode: 0400`). Errors name the
 path and the rule, never content.
 
-The child's env (`func ChildEnv(host map[string]string, tokenName, token, configDir, workspace string) []string`):
+The child's env (`func ChildEnv(host map[string]string, r Resolved, configDir, workspace string) []string`):
 the host's env minus every name in `WS_RUNNER_SECRET_NAMES` except
 `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN`, minus
 `WS_RUNNER_SECRET_NAMES` and `WS_CLAUDE_TOKEN_FILE`; plus
