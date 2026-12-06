@@ -236,6 +236,19 @@ func TestBlockedOf(t *testing.T) {
 	t.Run("Sign in to continue is signed out", func(t *testing.T) {
 		assert.Equal(t, &Blocked{Reason: BlockedSignedOut, Detail: "Sign in to continue"}, blocked(claude.StateBlocked, "Sign in to continue"))
 	})
+	t.Run("log in, sign-in and signed out are signed out", func(t *testing.T) {
+		for _, w := range []string{"Log in to continue", "sign-in required", "Signed out, run it again"} {
+			assert.Equal(t, &Blocked{Reason: BlockedSignedOut, Detail: w}, blocked(claude.StateBlocked, w), w)
+		}
+	})
+	t.Run("design, assignment and signal are not signed out", func(t *testing.T) {
+		for _, w := range []string{"design review", "assignment", "signal", "redesign in progress", "dialog in progress"} {
+			assert.Equal(t, &Blocked{Reason: BlockedInput, Detail: w}, blocked(claude.StateBlocked, w), w)
+		}
+	})
+	t.Run("dialog open is input, not a log in", func(t *testing.T) {
+		assert.Equal(t, &Blocked{Reason: BlockedInput, Detail: "dialog open"}, blocked(claude.StateBlocked, "dialog open"))
+	})
 	t.Run("a permission prompt is an approval", func(t *testing.T) {
 		assert.Equal(t, &Blocked{Reason: BlockedApproval, Detail: "permission prompt"}, blocked(claude.StateBlocked, "permission prompt"))
 	})
