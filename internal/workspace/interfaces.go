@@ -15,7 +15,7 @@ type gitRunner interface {
 }
 
 // claudeTrust takes back a directory's trust in Claude Code's config
-// (ADR 0028).
+// (ADRs 0028, 0091).
 type claudeTrust interface {
 	Untrust(dir string, created bool) error
 }

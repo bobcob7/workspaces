@@ -305,11 +305,20 @@ func TestWorkspace_LegacySubdir(t *testing.T) {
 
 func TestWorkspace_TrustDir(t *testing.T) {
 	t.Parallel()
-	for _, tt := range sessionCases {
+	tests := []struct {
+		name  string
+		repos []Repo
+		want  string
+	}{
+		{name: "a root workspace", repos: []Repo{repoAt(".")}, want: "/cfg/workspaces/x"},
+		{name: "a legacy one-repo workspace", repos: []Repo{repoAt("buff-bear")}, want: "/cfg/workspaces/x/buff-bear"},
+		{name: "two repos", repos: []Repo{repoAt("api"), repoAt("web")}, want: "/cfg/workspaces/x"},
+	}
+	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			ws := Workspace{Path: "/cfg/workspaces/x", Repos: tt.repos}
-			assert.Equal(t, filepath.Join(ws.Path, tt.want), ws.TrustDir())
+			assert.Equal(t, tt.want, ws.TrustDir())
 		})
 	}
 }

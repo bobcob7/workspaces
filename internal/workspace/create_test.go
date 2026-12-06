@@ -568,6 +568,15 @@ func TestStore_addRepo(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, RootRepoPath, r.Path)
 	})
+	t.Run("a root repo whose exclude file can't be written", func(t *testing.T) {
+		s := newTestStore(t, okGit(), fakeCache())
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, ".git", "info"), "not a directory")
+		r, err := s.addRepo(t.Context(), dir, new(newTarget(t, s)), false, true)
+		require.Error(t, err)
+		require.ErrorContains(t, err, "excluding ws's files from example.test/o/a")
+		assert.Equal(t, Repo{}, r)
+	})
 	t.Run("offline doesn't touch upstream", func(t *testing.T) {
 		c := fakeCache()
 		s := newTestStore(t, okGit(), c)

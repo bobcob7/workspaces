@@ -16,6 +16,10 @@ import (
 // respawns anything.
 const serviceWait = 10 * time.Second
 
+// trustTimeout bounds the re-trust before a respawn, which runs detached
+// from ws's interruption and so needs a limit of its own.
+const trustTimeout = 30 * time.Second
+
 // workingPoll is how often ws restart lists sessions while it waits for
 // working ones to stop working (ADR 0018).
 const workingPoll = 2 * time.Second
@@ -239,7 +243,7 @@ func (m *Manager) sessionOwners() map[string]workspace.Workspace {
 }
 
 // owner is the id of the workspace whose recorded session s is, if s runs
-// in one of that workspace's session directories (ADRs 0026, 0028); empty
+// in one of that workspace's session directories (ADRs 0026, 0091; 0028 for legacy workspaces); empty
 // otherwise.
 func (m *Manager) owner(owners map[string]workspace.Workspace, s *claude.Session) string {
 	ws, ok := owners[s.ID]
@@ -361,7 +365,9 @@ func (r *restartRun) respawnReady(ctx context.Context) []*restartSession {
 // no longer has is gone.
 func (r *restartRun) respawn(ctx context.Context, s *restartSession) {
 	if s.owner != nil {
-		r.m.ensureTrust(context.WithoutCancel(ctx), s.owner, s.out.SessionID)
+		trustCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), trustTimeout)
+		r.m.ensureTrust(trustCtx, s.owner, s.out.SessionID)
+		cancel()
 	}
 	err := r.m.claude.Respawn(context.WithoutCancel(ctx), s.out.SessionID)
 	switch {

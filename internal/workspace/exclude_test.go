@@ -62,4 +62,20 @@ func TestWriteExclude(t *testing.T) {
 			assert.Contains(t, got, line+"\n")
 		}
 	})
+	t.Run("a CRLF file isn't given its entries twice", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		crlf := strings.ReplaceAll(want, "\n", "\r\n")
+		writeFile(t, filepath.Join(dir, ".git", "info", "exclude"), crlf)
+		require.NoError(t, writeExclude(dir))
+		assert.Equal(t, crlf, read(t, dir))
+	})
+	t.Run("only the missing line is appended, once, in order", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		head := excludeComment + "\n" + WSExcludes[0] + "\n" + WSExcludes[2] + "\n"
+		writeFile(t, filepath.Join(dir, ".git", "info", "exclude"), head)
+		require.NoError(t, writeExclude(dir))
+		assert.Equal(t, head+WSExcludes[1]+"\n", read(t, dir))
+	})
 }

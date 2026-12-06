@@ -30,9 +30,10 @@ trusted there, under Claude Code's own lock on that file, and changes
 nothing else in it. Trusting the repo lets its `.claude/settings.json` allow
 rules apply, so start agents only on repos you trust. `ws` records the trust
 it adds in `state/<id>/trust`, and takes it back when the workspace is
-removed, however that happens. If the root isn't trusted, the agent fails
-with `claude_untrusted`; if the file can't be updated, `ws` warns and the
-start fails with that error
+removed, however that happens. If the root isn't trusted and Claude Code
+then refuses the directory, the agent fails with `claude_untrusted`; if the
+file can't be updated, `ws` warns, and the start fails with that error only
+if Claude Code then refuses the directory as untrusted
 ([0091](../adrs/0091-session-in-workspace-directory.md)).
 
 Everything after `--` goes to `claude` unchanged: the prompt, and options

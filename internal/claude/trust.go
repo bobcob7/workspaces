@@ -16,7 +16,7 @@ import (
 )
 
 // ErrParentUntrusted means Trust was asked to trust a directory none of
-// whose parents Claude Code trusts, so nothing was written (ADR 0028).
+// whose parents Claude Code trusts, so nothing was written (ADRs 0028, 0091).
 var ErrParentUntrusted = errors.New("parent directory not trusted by Claude Code")
 
 // Claude Code's lock on its global config: a directory next to the file,
@@ -47,7 +47,7 @@ func configFile(environ []string) string {
 
 // Trust marks dir as trusted in Claude Code's global config, the way
 // Claude Code's docs say to trust a folder by hand, if parent or one of
-// its parents is trusted there and dir isn't yet (ADR 0028). Both are
+// its parents is trusted there and dir isn't yet (ADRs 0028, 0091). Both are
 // keyed with symlinks resolved. Without a trusted parent it fails with
 // ErrParentUntrusted and writes nothing. When ws is about to add the
 // trust, record is called with the resolved dir and whether ws creates
@@ -77,7 +77,7 @@ func (c *Client) Trust(ctx context.Context, dir, parent string, record func(dir 
 
 // Untrust undoes a Trust that added dir's trust: it removes dir's whole
 // project entry when created, since everything in it then belongs to the
-// removed workspace, and otherwise only the trust key (ADR 0028). A
+// removed workspace, and otherwise only the trust key (ADRs 0028, 0091). A
 // missing file or entry is already untrusted. It waits for Claude Code's
 // lock even once a caller's context has ended, as removal must finish.
 func (c *Client) Untrust(dir string, created bool) error {

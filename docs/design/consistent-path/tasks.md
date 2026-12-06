@@ -1,5 +1,7 @@
 # Consistent session path: tasks
 
+> Historical task breakdown of the build; it is not maintained.
+
 Design: [design.md](design.md) (the source of every rule, name and string
 below). Decision: [ADR 0091](../../adrs/0091-session-in-workspace-directory.md).
 Environment, measurements and the pinned tests: [constraints.md](constraints.md)

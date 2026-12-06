@@ -274,8 +274,8 @@ func promptCitations(args []string) []artifact.Ref {
 }
 
 // runClaude creates the workspace and hands it to a new Claude Code
-// background session, started in the repo's directory when there is
-// exactly one and Claude Code can trust it (ADRs 0015, 0025, 0028).
+// background session, started in the workspace directory (ADRs 0015, 0025,
+// 0091; a legacy one-repo workspace's repo directory is ADR 0028).
 // Creation's lock stays held until the session record, with the session's
 // id, is written, so the workspace never looks abandoned while
 // `claude --bg` runs. If the session can't start, or can't be recorded,

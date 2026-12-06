@@ -299,7 +299,7 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
               {stepText !== null && <Chip size="small" variant="outlined" label={stepText} />}
               {usageText !== null && <Chip size="small" variant="outlined" label={usageText} />}
               {entry.repos.map((r) => (
-                <Tooltip key={r.id} title={r.id}>
+                <Tooltip key={`${r.id}@${r.ref}`} title={r.id}>
                   <Chip size="small" label={repoLabel(r.id, r.ref)} />
                 </Tooltip>
               ))}
@@ -480,7 +480,7 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
             {entry.stale === true && <Tag tone="warning">Started before the daemon</Tag>}
             {children.length > 0 && <Tag>{`${children.length} children`}</Tag>}
             {entry.repos.map((r) => (
-              <Tag key={r.id}>{repoLabel(r.id, r.ref)}</Tag>
+              <Tag key={`${r.id}@${r.ref}`}>{repoLabel(r.id, r.ref)}</Tag>
             ))}
             {entry.workspaceId !== null && !remote && <ProjectTag workspaceId={entry.workspaceId} />}
           </>

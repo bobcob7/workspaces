@@ -308,6 +308,28 @@ describe("EntryPane details", () => {
   });
 });
 
+describe("EntryPane repo chips", () => {
+  it("renders one repo at two refs without duplicate keys", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const twoRefs = entry({
+        key: "fix-login",
+        repos: [
+          { id: "github.com/bobcob7/buff-bear", path: "main", ref: "main", refKind: "branch" },
+          { id: "github.com/bobcob7/buff-bear", path: "v1", ref: "v1", refKind: "tag" },
+        ],
+      });
+      renderWithStore(<EntryPane entry={twoRefs} />, testStore());
+      expect(screen.getAllByText(/buff-bear@main/).length).toBeGreaterThan(0);
+      expect(screen.getAllByText(/buff-bear@v1/).length).toBeGreaterThan(0);
+      const keyWarnings = error.mock.calls.filter((call) => String(call[0]).includes("same key"));
+      expect(keyWarnings).toEqual([]);
+    } finally {
+      error.mockRestore();
+    }
+  });
+});
+
 describe("EntryPane opening a workspace", () => {
   const oneRepo = entry({
     key: "fix-login",

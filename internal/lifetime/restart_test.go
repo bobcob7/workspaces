@@ -84,6 +84,22 @@ func TestManager_Restart(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []string{"respawn s1"}, f.events)
 	})
+	t.Run("the trust call gets a bounded context", func(t *testing.T) {
+		f := newFixture(t)
+		f.agent("a", "s1")
+		f.listed("s1", "/cfg/workspaces/a")
+		var deadline time.Time
+		var hasDeadline bool
+		f.trust.EnsureTrustFunc = func(ctx context.Context, _ *workspace.Workspace) error {
+			deadline, hasDeadline = ctx.Deadline()
+			assert.NoError(t, ctx.Err())
+			return nil
+		}
+		_, err := f.m.Restart(t.Context(), RestartOptions{})
+		require.NoError(t, err)
+		require.True(t, hasDeadline, "the trust call has no deadline")
+		assert.WithinDuration(t, time.Now().Add(trustTimeout), deadline, 5*time.Second)
+	})
 	t.Run("a trust error is a warning and the session is still respawned", func(t *testing.T) {
 		f := newFixture(t)
 		f.trustErr = errTest

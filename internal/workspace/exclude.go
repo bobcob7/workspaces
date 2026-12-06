@@ -2,7 +2,9 @@ package workspace
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 )
@@ -26,12 +28,12 @@ func writeExclude(repoDir string) error {
 	}
 	path := filepath.Join(dir, "exclude")
 	data, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("reading %s: %w", path, err)
 	}
 	have := map[string]bool{}
 	for line := range bytes.SplitSeq(data, []byte("\n")) {
-		have[string(line)] = true
+		have[string(bytes.TrimSuffix(line, []byte("\r")))] = true
 	}
 	var add []byte
 	for _, line := range append([]string{excludeComment}, WSExcludes...) {

@@ -40,8 +40,8 @@ func (a *App) newShellCmd() *cobra.Command {
 	return cmd
 }
 
-// runShell creates the workspace, runs the shell in it, in the repo's
-// directory when there is exactly one (ADR 0028), and removes the
+// runShell creates the workspace, runs the shell in the workspace
+// directory (ADR 0091), and removes the
 // workspace when the shell exits (ADR 0015). The lock creation took is the
 // session lock: ws holds it, and passes it to the shell, from creation
 // until the workspace is gone, so the workspace never looks abandoned in

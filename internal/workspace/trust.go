@@ -11,7 +11,7 @@ import (
 )
 
 // Trust is a workspace's state/<id>/trust record: the Claude Code trust
-// ws added for the workspace's repo, which removal takes back (ADR 0028).
+// ws added for the workspace's session directory, which removal takes back (ADRs 0028, 0091).
 type Trust struct {
 	Version int `toml:"version"`
 	// Dir is the trusted directory, as Claude Code's config keys it.
