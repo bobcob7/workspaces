@@ -184,7 +184,7 @@ func (s *Store) build(ctx context.Context, id string, opts CreateOptions, target
 	}
 	ws := Workspace{ID: id, Name: strings.TrimSpace(opts.Name), Path: s.dir(id), CreatedAt: s.now().UTC().Truncate(time.Second), Hidden: opts.Hidden, Parent: opts.Parent, Environment: s.environmentFor(opts.Parent, opts.Environment)}
 	for i := range targets {
-		r, err := s.addRepo(ctx, building, &targets[i], opts.Offline)
+		r, err := s.addRepo(ctx, building, &targets[i], opts.Offline, len(targets) == 1)
 		if err != nil {
 			return Workspace{}, err
 		}
@@ -219,8 +219,9 @@ func (s *Store) environmentFor(parentID, environment string) string {
 }
 
 // addRepo brings one repo's cache entry up to date, resolves its ref, and
-// clones it into dir.
-func (s *Store) addRepo(ctx context.Context, dir string, t *target, offline bool) (Repo, error) {
+// clones it into dir: into dir itself when root (a one-repo workspace,
+// ADR 0091), else into a subdirectory named for the repo.
+func (s *Store) addRepo(ctx context.Context, dir string, t *target, offline, root bool) (Repo, error) {
 	id := t.res.ID
 	if !offline {
 		if err := s.refreshCache(ctx, &t.res); err != nil {
@@ -232,8 +233,16 @@ func (s *Store) addRepo(ctx context.Context, dir string, t *target, offline bool
 		return Repo{}, err
 	}
 	r := Repo{ID: id.String(), Spec: t.spec.Raw, Path: id.Name, Upstream: t.res.Upstream, Ref: ref.Name, RefKind: string(ref.Kind), Commit: ref.Commit}
+	if root {
+		r.Path = RootRepoPath
+	}
 	if err := s.cloneRepo(ctx, filepath.Join(dir, r.Path), id, &r); err != nil {
 		return Repo{}, fmt.Errorf("cloning %s into the workspace: %w", id, err)
+	}
+	if root {
+		if err := writeExclude(filepath.Join(dir, r.Path)); err != nil {
+			return Repo{}, fmt.Errorf("excluding ws's files from %s: %w", id, err)
+		}
 	}
 	return r, nil
 }
