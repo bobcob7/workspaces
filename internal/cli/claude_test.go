@@ -422,7 +422,7 @@ func TestApp_runClaude(t *testing.T) {
 		}, got)
 		assert.Empty(t, e.stderr.String())
 	})
-	t.Run("end to end: starts the session in the workspace's one repo and records it", func(t *testing.T) {
+	t.Run("end to end: starts the session in the one-repo workspace directory and records it", func(t *testing.T) {
 		t.Parallel()
 		e := newClaudeE2E(t, `printf 'backgrounded · e8cdf5d8 · try-it\n  claude agents  list sessions\n'`)
 		code := e.app.Run(t.Context(), []string{"claude", "--name", "Try It", "n", "--", "--model", "opus", "fix it"})
@@ -433,14 +433,14 @@ func TestApp_runClaude(t *testing.T) {
 		out, err := os.ReadFile(filepath.Join(e.scratch, "out"))
 		require.NoError(t, err)
 		assert.Equal(t, strings.Join([]string{
-			"--bg", "-n", id, "--settings", `{"worktree":{"bgIsolation":"none"}}`, "--model", "opus", "fix it", "pwd=" + filepath.Join(wsPath, "n"),
+			"--bg", "-n", id, "--settings", `{"worktree":{"bgIsolation":"none"}}`, "--model", "opus", "fix it", "pwd=" + wsPath,
 		}, "\n")+"\n", string(out), "claude ran in the workspace without the lock")
-		assert.Equal(t, []string{e.paths.Workspaces, filepath.Join(wsPath, "n")}, e.trustedDirs(t))
+		assert.Equal(t, []string{e.paths.Workspaces, wsPath}, e.trustedDirs(t))
 		session, err := os.ReadFile(filepath.Join(e.paths.State, id, "session"))
 		require.NoError(t, err)
 		assert.Contains(t, string(session), `kind = "claude"`)
 		assert.Contains(t, string(session), `claude_session_id = "e8cdf5d8"`)
-		assert.DirExists(t, filepath.Join(wsPath, "n", ".git"))
+		assert.DirExists(t, filepath.Join(wsPath, ".git"))
 		takeLock(t, filepath.Join(e.paths.State, id, "lock")).Unlock()
 	})
 	t.Run("end to end: no specs starts the session in an empty workspace", func(t *testing.T) {
@@ -546,13 +546,29 @@ func TestApp_handOff(t *testing.T) {
 }
 
 func TestApp_startAgent(t *testing.T) {
-	t.Run("trusts the one repo's directory below the workspace root", func(t *testing.T) {
+	t.Run("trusts the workspace directory for one repo", func(t *testing.T) {
 		e := newClaudeEnv(t)
 		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "")
 		require.NoError(t, err)
 		require.Len(t, e.claude.TrustCalls(), 1)
-		assert.Equal(t, "/cfg/workspaces/x/buff-bear", e.claude.TrustCalls()[0].Dir)
+		assert.Equal(t, "/cfg/workspaces/x", e.claude.TrustCalls()[0].Dir)
 		assert.Equal(t, testPaths().Workspaces, e.claude.TrustCalls()[0].Parent)
+	})
+	t.Run("trusts the workspace directory with no repos", func(t *testing.T) {
+		e := newClaudeEnv(t)
+		e.ws.Repos = nil
+		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "")
+		require.NoError(t, err)
+		require.Len(t, e.claude.TrustCalls(), 1)
+		assert.Equal(t, "/cfg/workspaces/x", e.claude.TrustCalls()[0].Dir)
+	})
+	t.Run("trusts the workspace directory with two repos", func(t *testing.T) {
+		e := newClaudeEnv(t)
+		e.ws.Repos = append(e.ws.Repos, workspace.Repo{ID: "github.com/bobcob7/api", Path: "api"})
+		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "")
+		require.NoError(t, err)
+		require.Len(t, e.claude.TrustCalls(), 1)
+		assert.Equal(t, "/cfg/workspaces/x", e.claude.TrustCalls()[0].Dir)
 	})
 	t.Run("starts in the workspace, quietly, when the root isn't trusted", func(t *testing.T) {
 		e := newClaudeEnv(t)
@@ -573,16 +589,26 @@ func TestApp_startAgent(t *testing.T) {
 		require.Len(t, e.claude.StartCalls(), 1)
 		assert.Equal(t, "/cfg/workspaces/x", e.claude.StartCalls()[0].Opts.Dir)
 		require.Len(t, e.app.warnings(), 1)
-		assert.Contains(t, e.app.warnings()[0], "starting the agent in the workspace, not in its repo")
+		assert.Contains(t, e.app.warnings()[0], "couldn't trust the workspace directory /cfg/workspaces/x in Claude Code:")
 	})
-	t.Run("starts the session in the one repo's directory under the workspace's id", func(t *testing.T) {
+	t.Run("starts the session in the workspace directory under the workspace's id", func(t *testing.T) {
 		e := newClaudeEnv(t)
 		e.ws.Name = "Fix Login"
 		started, err := e.app.startAgent(t.Context(), &e.ws, []string{"fix it"}, "")
 		require.NoError(t, err)
 		assert.Equal(t, "e8cdf5d8", started.ID)
 		require.Len(t, e.claude.StartCalls(), 1)
-		assert.Equal(t, claude.StartOptions{Dir: "/cfg/workspaces/x/buff-bear", Name: "x", Args: []string{"fix it"}, Env: []string{"WS_CONFIG_DIR=/cfg"}}, e.claude.StartCalls()[0].Opts)
+		assert.Equal(t, claude.StartOptions{Dir: "/cfg/workspaces/x", Name: "x", Args: []string{"fix it"}, Env: []string{"WS_CONFIG_DIR=/cfg"}}, e.claude.StartCalls()[0].Opts)
+	})
+	t.Run("an untrusted start after a trust failure names the workspace directory", func(t *testing.T) {
+		e := newClaudeEnv(t)
+		e.claude.TrustFunc = func(context.Context, string, string, func(string, bool) error) error { return errTest }
+		e.claude.StartFunc = func(context.Context, claude.StartOptions) (claude.Started, error) {
+			return claude.Started{}, &claude.CommandError{Err: claude.ErrUntrusted}
+		}
+		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "")
+		requireCode(t, codeClaudeUntrusted, err)
+		assert.Equal(t, "/cfg/workspaces/x", asCLIError(err).details["directory"])
 	})
 	t.Run("starts the session in the workspace with several repos", func(t *testing.T) {
 		e := newClaudeEnv(t)
@@ -638,7 +664,7 @@ func TestApp_startAgent(t *testing.T) {
 func TestApp_startError(t *testing.T) {
 	t.Run("untrusted names the workspace root to trust", func(t *testing.T) {
 		e := newClaudeEnv(t)
-		err := e.app.startError(&claude.CommandError{Stderr: "Workspace not trusted. Run `claude` in /cfg/workspaces/x once", Err: claude.ErrUntrusted})
+		err := e.app.startError(&claude.CommandError{Stderr: "Workspace not trusted. Run `claude` in /cfg/workspaces/x once", Err: claude.ErrUntrusted}, "/cfg/workspaces/x", nil)
 		requireCode(t, codeClaudeUntrusted, err)
 		assert.Equal(t, "the workspace was removed: Claude Code doesn't trust it\n"+
 			"Trust the workspace root once: run `claude` in \"/cfg/workspaces\", accept the trust prompt, then retry", err.Error())
@@ -646,9 +672,24 @@ func TestApp_startError(t *testing.T) {
 		assert.Equal(t, "/cfg/workspaces", ce.details["directory"])
 		assert.Equal(t, "Workspace not trusted. Run `claude` in /cfg/workspaces/x once", ce.details["stderr"])
 	})
+	t.Run("untrusted names the workspace directory when ws couldn't trust it", func(t *testing.T) {
+		e := newClaudeEnv(t)
+		cmdErr := &claude.CommandError{Stderr: "Workspace not trusted", Err: claude.ErrUntrusted}
+		err := e.app.startError(cmdErr, "/cfg/workspaces/x", errTest)
+		requireCode(t, codeClaudeUntrusted, err)
+		assert.Equal(t, "the workspace was removed: Claude Code doesn't trust /cfg/workspaces/x, and ws couldn't trust it: "+errTest.Error(), err.Error())
+		assert.Equal(t, "/cfg/workspaces/x", asCLIError(err).details["directory"])
+	})
+	t.Run("a parent-untrusted error still names the root", func(t *testing.T) {
+		e := newClaudeEnv(t)
+		cmdErr := &claude.CommandError{Stderr: "Workspace not trusted", Err: claude.ErrUntrusted}
+		err := e.app.startError(cmdErr, "/cfg/workspaces/x", claude.ErrParentUntrusted)
+		assert.Contains(t, err.Error(), "Trust the workspace root once")
+		assert.Equal(t, "/cfg/workspaces", asCLIError(err).details["directory"])
+	})
 	t.Run("other failures keep their code", func(t *testing.T) {
 		e := newClaudeEnv(t)
-		requireCode(t, codeClaudeMissing, e.app.startError(claude.ErrNotInstalled))
+		requireCode(t, codeClaudeMissing, e.app.startError(claude.ErrNotInstalled, "/cfg/workspaces/x", nil))
 	})
 }
 
