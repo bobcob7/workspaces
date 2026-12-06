@@ -76,6 +76,14 @@ func TestManager_Restart(t *testing.T) {
 			"trust /cfg/workspaces/b/buff-bear", "respawn s3",
 		}, f.events)
 	})
+	t.Run("a session recorded for a workspace but running elsewhere gets no trust call", func(t *testing.T) {
+		f := newFixture(t)
+		f.agent("a", "s1")
+		f.listed("s1", "/elsewhere")
+		_, err := f.m.Restart(t.Context(), RestartOptions{})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"respawn s1"}, f.events)
+	})
 	t.Run("a trust error is a warning and the session is still respawned", func(t *testing.T) {
 		f := newFixture(t)
 		f.trustErr = errTest
