@@ -86,7 +86,7 @@ func TestWriteStream(t *testing.T) {
 			writeStream(w, streamEvents("msg_fake_1", "m", reply{text: "ok"}, 1), 2)
 		}))
 		t.Cleanup(srv.Close)
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL, nil)
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL, http.NoBody)
 		require.NoError(t, err)
 		res, err := srv.Client().Do(req)
 		require.NoError(t, err)

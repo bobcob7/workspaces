@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -59,8 +60,8 @@ func startFake(t *testing.T) fakeServer {
 	require.NoError(t, cmd.Start())
 	t.Cleanup(func() { _ = cmd.Wait() })
 	require.Eventually(t, func() bool {
-		_, err := os.Stat(ready)
-		return err == nil
+		_, statErr := os.Stat(ready)
+		return statErr == nil
 	}, readyTimeout, 10*time.Millisecond, "fake-anthropic did not write its ready file")
 	data, err := os.ReadFile(ready)
 	require.NoError(t, err)
@@ -149,9 +150,9 @@ func parseEvents(out []byte) []map[string]any {
 // resultEvent returns the final result event of a run.
 func resultEvent(t *testing.T, events []map[string]any) map[string]any {
 	t.Helper()
-	for i := len(events) - 1; i >= 0; i-- {
-		if events[i]["type"] == "result" {
-			return events[i]
+	for _, ev := range slices.Backward(events) {
+		if ev["type"] == "result" {
+			return ev
 		}
 	}
 	require.Fail(t, "no result event in the stream")

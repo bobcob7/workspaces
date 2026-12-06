@@ -2,8 +2,8 @@ package fakeanthropic
 
 import (
 	"context"
-	"fmt"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
@@ -155,7 +155,7 @@ func TestErrorTypeFor(t *testing.T) {
 		529: "overloaded_error",
 	}
 	for status, want := range cases {
-		t.Run(fmt.Sprint(status), func(t *testing.T) {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
 			assert.Equal(t, want, errorTypeFor(status))
 		})
 	}

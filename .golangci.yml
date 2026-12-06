@@ -87,6 +87,7 @@ linters:
             - "!**/internal/cli/**"
             - "!**/cmd/ws/**"
             - "!**/internal/fakeollama/cmd/**"
+            - "!**/internal/fakeanthropic/cmd/**"
           deny:
             - pkg: github.com/spf13/cobra
               desc: cobra is imported only by internal/cli and cmd/ws (ADR 0005)
@@ -227,8 +228,9 @@ linters:
       # internal/fakeollama is copied from llm-router (ADR 0067). Its request
       # and config types are passed by value there too; the copy keeps them.
       # internal/fakemcp is a test fake too (ADR 0067) and takes its Config
-      # by value, as the fake-mcp API does.
-      - path: ^internal/(fakeollama|fakemcp)/
+      # by value, as the fake-mcp API does. internal/fakeanthropic follows suit:
+      # its Fault is a plain value in the YAML config and the control API.
+      - path: ^internal/(fakeollama|fakemcp|fakeanthropic)/
         linters:
           - gocritic
         text: hugeParam
@@ -239,7 +241,7 @@ linters:
           - gocritic
         text: hugeParam
       # main is where the real streams and the exit code belong.
-      - path: ^cmd/(ws|fake-ollama|fake-mcp)/
+      - path: ^cmd/(ws|fake-ollama|fake-mcp|fake-anthropic)/
         linters:
           - forbidigo
         text: os\.(Stdout|Stderr|Stdin|Exit)
