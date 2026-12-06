@@ -331,6 +331,18 @@ describe("EntryPane opening a workspace", () => {
     expect(api.workspaceOpen).toHaveBeenCalledWith("editor", "/w/fix-login", ["buff-bear"]);
   });
 
+  it("opens a root-repo workspace's folder in the editor", async () => {
+    const api = fakeApi();
+    const rootRepo = entry({
+      key: "fix-login",
+      repos: [{ id: "github.com/bobcob7/buff-bear", path: ".", ref: "main", refKind: "branch" }],
+    });
+    renderWithStore(<EntryPane entry={rootRepo} />, testStore({ api }));
+    await userEvent.click(screen.getByRole("button", { name: "Open" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Open in editor" }));
+    expect(api.workspaceOpen).toHaveBeenCalledWith("editor", "/w/fix-login", ["."]);
+  });
+
   it("disables the open actions while the workspace is pending", async () => {
     renderWithStore(<EntryPane entry={entry({ kind: "pending" })} />, testStore());
     await userEvent.click(screen.getByRole("button", { name: "Open" }));

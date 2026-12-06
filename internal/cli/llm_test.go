@@ -378,6 +378,24 @@ func TestApp_runLLM(t *testing.T) {
 	})
 }
 
+func TestGuides_sessionPath(t *testing.T) {
+	t.Run("the ws guide says every session starts in the workspace directory", func(t *testing.T) {
+		app, stdout, _ := newTestApp()
+		require.NoError(t, app.runLLM(false, nil))
+		assert.Contains(t, stdout.String(), "A session always starts in the workspace directory.")
+		assert.NotContains(t, stdout.String(), "in its repo's directory when the workspace has exactly one repo")
+	})
+	t.Run("no guide sends reports outside the workspace", func(t *testing.T) {
+		entries, err := guideFiles.ReadDir("guides")
+		require.NoError(t, err)
+		for _, e := range entries {
+			data, err := guideFiles.ReadFile("guides/" + e.Name())
+			require.NoError(t, err)
+			assert.NotContains(t, string(data), "../report.md", e.Name())
+		}
+	})
+}
+
 func TestApp_printGuideForHelp(t *testing.T) {
 	t.Run("ws llm <command> --help prints that command's guide", func(t *testing.T) {
 		app, stdout, _ := newTestApp()

@@ -81,7 +81,7 @@ $ ws machine wait fix-login-d8efb24f     # as a background command
 
 # Start a child from a stored role, and record a verdict as a child
 $ ws machine spawn --name t1-impl --role implementer --var TASK=T1 --var TASKS=docs/tasks.md --var BASE=feat/x --var BRANCH=feat/x-t1 buff-bear@feat/x
-$ ws machine result PASS --file ../report.md
+$ ws machine result PASS --file .ws-out/report.md
 
 # List the workspaces you started, and their sessions
 $ ws machine children
@@ -121,13 +121,15 @@ created, and lives exactly as long as it:
   back with their conversations.
 - An agent that hits a 5-hour or weekly usage limit waits; a person runs
   `ws continue` to tell it to carry on once the limit resets.
-- A session starts in the workspace, or in its repo's directory when the
-  workspace has exactly one repo.
+- A session always starts in the workspace directory. With exactly one repo,
+  that directory is the repo; with several, each repo is in a subdirectory
+  named after it.
 - Each repo in a workspace is a full clone with two remotes: `origin`
   (upstream, for fetch and push) and `cache` (the local cache). Push to
   `origin`.
-- `ws` writes nothing inside a workspace. Its records live in
-  `$CONFIG_DIR/state/<id>/`.
+- `ws` keeps its records in `$CONFIG_DIR/state/<id>/`. Inside a workspace it
+  writes only `.ws-artifacts/`, `.ws-wiki/` and the `.ws-out/` you write
+  reports to; a one-repo workspace's `.git/info/exclude` lists them.
 
 ## Repo specs
 

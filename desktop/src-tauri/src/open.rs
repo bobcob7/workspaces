@@ -582,6 +582,17 @@ mod tests {
     }
 
     #[test]
+    fn target_dir_is_the_workspace_for_a_root_repo() {
+        // PathBuf equality ignores a trailing ".", so compare the text.
+        assert_eq!(
+            target_dir(OpenWith::Editor, "/w", &words(&["."]))
+                .display()
+                .to_string(),
+            "/w"
+        );
+    }
+
+    #[test]
     fn target_dir_is_the_workspace_for_an_editor_with_two_repos_or_none() {
         assert_eq!(
             target_dir(OpenWith::Editor, "/w", &words(&["a", "b"])),

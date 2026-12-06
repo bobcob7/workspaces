@@ -17,8 +17,8 @@ The report is free-form Markdown; one line is fine. Give it with `--file`,
 never as an argument: `ws machine result PASS "done"` is a `usage` error.
 Without `--file` no report is recorded, and `ws machine wait` shows
 `report: null`, so always give one. It is copied, so it's kept after your
-workspace is removed. Write it outside your repo, such as `../report.md`, so
-it's never committed, or pass it on stdin with `--file -`.
+workspace is removed. Write it in `.ws-out/` in your workspace, such as `.ws-out/report.md` (`mkdir -p .ws-out` first); ws keeps that directory out of git.
+Or pass it on stdin with `--file -`.
 
 Running `result` again replaces your verdict and report.
 
@@ -64,9 +64,9 @@ result is kept, and `role` your role or `null`. `outcome` is `pass` or
 ## Examples
 
 ```console
-$ ws machine result PASS --file ../report.md
+$ ws machine result PASS --file .ws-out/report.md
 $ printf 'Counted to 10\n' | ws machine result PASS --file -
-$ ws machine result CHANGES_REQUESTED --file ../review.md
+$ ws machine result CHANGES_REQUESTED --file .ws-out/review.md
 $ printf 'The build failed: see ../log.txt\n' | ws machine result FAIL --file -
-$ ws machine result BLOCKED --file ../question.md
+$ ws machine result BLOCKED --file .ws-out/question.md
 ```

@@ -135,10 +135,10 @@ exactly as before, with no runner configuration or daemon.
 A run's agent should end by recording a verdict with `ws machine result`,
 so the run's history says how it went:
 
-- `ws machine result PASS --file ../report.md` when it did its job, or
+- `ws machine result PASS --file .ws-out/report.md` when it did its job, or
   `FAIL` when it couldn't.
 - To ask a person, write the question to a file and run
-  `ws machine result BLOCKED --file ../question.md`, then stop. The run
+  `ws machine result BLOCKED --file .ws-out/question.md`, then stop. The run
   is shown in the Agents list, even when its loop hides runs, and the
   app notifies once. When the person answers in the conversation, the
   agent carries on and records `PASS`, `FAIL` or `BLOCKED` again; until
@@ -148,11 +148,11 @@ A run that goes idle without recording a verdict needs attention: it is
 shown and notified the same way. End the prompt with the verdict step,
 for example:
 
-> When you're done, write a short report to ../report.md and run
-> `ws machine result PASS --file ../report.md`, or `FAIL` if you
+> When you're done, write a short report to .ws-out/report.md and run
+> `ws machine result PASS --file .ws-out/report.md`, or `FAIL` if you
 > couldn't finish. If you need a decision from a person, write your
-> question to ../question.md, run
-> `ws machine result BLOCKED --file ../question.md`, and stop.
+> question to .ws-out/question.md, run
+> `ws machine result BLOCKED --file .ws-out/question.md`, and stop.
 
 Runs start hidden unless the loop was added with `--show`; see `--hidden`.
 
@@ -613,7 +613,7 @@ $ ws loop history --limit 5 deps-bump
 $ ws loop history --run 42 deps-bump
 
 # Every hour, triage the issues not yet seen; the prompt reads and extends the memory
-$ ws loop add new-issues --every 1h --prompt 'Triage the open issues in buff-bear that are not in {{memory "seen"}}. Then run `ws machine memory set seen ...` with every number seen so far, and finish with `ws machine result PASS --file ../report.md`.' buff-bear
+$ ws loop add new-issues --every 1h --prompt 'Triage the open issues in buff-bear that are not in {{memory "seen"}}. Then run `ws machine memory set seen ...` with every number seen so far, and finish with `ws machine result PASS --file .ws-out/report.md`.' buff-bear
 
 # Show a loop's runs in Agents as they start, instead of hiding them
 $ ws loop edit deps-bump --show

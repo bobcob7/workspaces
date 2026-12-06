@@ -829,6 +829,9 @@ func TestReposText(t *testing.T) {
 	t.Run("none", func(t *testing.T) {
 		assert.Empty(t, reposText(nil))
 	})
+	t.Run("shows a root repo by its name, never as a dot", func(t *testing.T) {
+		assert.Equal(t, "workspaces@main", reposText([]workspace.Repo{{ID: "github.com/bobcob7/workspaces", Path: ".", Ref: "main"}}))
+	})
 }
 
 func TestAgo(t *testing.T) {
