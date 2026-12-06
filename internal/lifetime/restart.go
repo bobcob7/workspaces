@@ -368,6 +368,7 @@ func (r *restartRun) respawn(ctx context.Context, s *restartSession) {
 		trustCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), trustTimeout)
 		r.m.ensureTrust(trustCtx, s.owner, s.out.SessionID)
 		cancel()
+		r.m.route(s.owner, s.out.SessionID)
 	}
 	err := r.m.claude.Respawn(context.WithoutCancel(ctx), s.out.SessionID)
 	switch {

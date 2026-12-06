@@ -884,6 +884,9 @@ var _ workspaceStore = &workspaceStoreMock{}
 //			ListFunc: func() ([]workspace.Workspace, error) {
 //				panic("mock out the List method")
 //			},
+//			RecordAgentSessionFunc: func(id string, a workspace.AgentSession) error {
+//				panic("mock out the RecordAgentSession method")
+//			},
 //			RecordRunnerSessionFunc: func(id string, runnerSessionID string) error {
 //				panic("mock out the RecordRunnerSession method")
 //			},
@@ -926,6 +929,9 @@ type workspaceStoreMock struct {
 
 	// ListFunc mocks the List method.
 	ListFunc func() ([]workspace.Workspace, error)
+
+	// RecordAgentSessionFunc mocks the RecordAgentSession method.
+	RecordAgentSessionFunc func(id string, a workspace.AgentSession) error
 
 	// RecordRunnerSessionFunc mocks the RecordRunnerSession method.
 	RecordRunnerSessionFunc func(id string, runnerSessionID string) error
@@ -972,6 +978,13 @@ type workspaceStoreMock struct {
 		}
 		// List holds details about calls to the List method.
 		List []struct {
+		}
+		// RecordAgentSession holds details about calls to the RecordAgentSession method.
+		RecordAgentSession []struct {
+			// ID is the id argument value.
+			ID string
+			// A is the a argument value.
+			A workspace.AgentSession
 		}
 		// RecordRunnerSession holds details about calls to the RecordRunnerSession method.
 		RecordRunnerSession []struct {
@@ -1034,6 +1047,7 @@ type workspaceStoreMock struct {
 	lockCreate              sync.RWMutex
 	lockFind                sync.RWMutex
 	lockList                sync.RWMutex
+	lockRecordAgentSession  sync.RWMutex
 	lockRecordRunnerSession sync.RWMutex
 	lockRecordSession       sync.RWMutex
 	lockRecordTrust         sync.RWMutex
@@ -1168,6 +1182,42 @@ func (mock *workspaceStoreMock) ListCalls() []struct {
 	mock.lockList.RLock()
 	calls = mock.calls.List
 	mock.lockList.RUnlock()
+	return calls
+}
+
+// RecordAgentSession calls RecordAgentSessionFunc.
+func (mock *workspaceStoreMock) RecordAgentSession(id string, a workspace.AgentSession) error {
+	if mock.RecordAgentSessionFunc == nil {
+		panic("workspaceStoreMock.RecordAgentSessionFunc: method is nil but workspaceStore.RecordAgentSession was just called")
+	}
+	callInfo := struct {
+		ID string
+		A  workspace.AgentSession
+	}{
+		ID: id,
+		A:  a,
+	}
+	mock.lockRecordAgentSession.Lock()
+	mock.calls.RecordAgentSession = append(mock.calls.RecordAgentSession, callInfo)
+	mock.lockRecordAgentSession.Unlock()
+	return mock.RecordAgentSessionFunc(id, a)
+}
+
+// RecordAgentSessionCalls gets all the calls that were made to RecordAgentSession.
+// Check the length with:
+//
+//	len(mockedworkspaceStore.RecordAgentSessionCalls())
+func (mock *workspaceStoreMock) RecordAgentSessionCalls() []struct {
+	ID string
+	A  workspace.AgentSession
+} {
+	var calls []struct {
+		ID string
+		A  workspace.AgentSession
+	}
+	mock.lockRecordAgentSession.RLock()
+	calls = mock.calls.RecordAgentSession
+	mock.lockRecordAgentSession.RUnlock()
 	return calls
 }
 
@@ -1923,6 +1973,9 @@ var _ claudeClient = &claudeClientMock{}
 //			RespawnFunc: func(ctx context.Context, id string) error {
 //				panic("mock out the Respawn method")
 //			},
+//			RouteFunc: func(id string, dir string)  {
+//				panic("mock out the Route method")
+//			},
 //			RunDaemonFunc: func(ctx context.Context) (int, error) {
 //				panic("mock out the RunDaemon method")
 //			},
@@ -1986,6 +2039,9 @@ type claudeClientMock struct {
 
 	// RespawnFunc mocks the Respawn method.
 	RespawnFunc func(ctx context.Context, id string) error
+
+	// RouteFunc mocks the Route method.
+	RouteFunc func(id string, dir string)
 
 	// RunDaemonFunc mocks the RunDaemon method.
 	RunDaemonFunc func(ctx context.Context) (int, error)
@@ -2078,6 +2134,13 @@ type claudeClientMock struct {
 			// ID is the id argument value.
 			ID string
 		}
+		// Route holds details about calls to the Route method.
+		Route []struct {
+			// ID is the id argument value.
+			ID string
+			// Dir is the dir argument value.
+			Dir string
+		}
 		// RunDaemon holds details about calls to the RunDaemon method.
 		RunDaemon []struct {
 			// Ctx is the ctx argument value.
@@ -2156,6 +2219,7 @@ type claudeClientMock struct {
 	lockModel          sync.RWMutex
 	lockRemove         sync.RWMutex
 	lockRespawn        sync.RWMutex
+	lockRoute          sync.RWMutex
 	lockRunDaemon      sync.RWMutex
 	lockSend           sync.RWMutex
 	lockSignedIn       sync.RWMutex
@@ -2508,6 +2572,42 @@ func (mock *claudeClientMock) RespawnCalls() []struct {
 	mock.lockRespawn.RLock()
 	calls = mock.calls.Respawn
 	mock.lockRespawn.RUnlock()
+	return calls
+}
+
+// Route calls RouteFunc.
+func (mock *claudeClientMock) Route(id string, dir string) {
+	if mock.RouteFunc == nil {
+		panic("claudeClientMock.RouteFunc: method is nil but claudeClient.Route was just called")
+	}
+	callInfo := struct {
+		ID  string
+		Dir string
+	}{
+		ID:  id,
+		Dir: dir,
+	}
+	mock.lockRoute.Lock()
+	mock.calls.Route = append(mock.calls.Route, callInfo)
+	mock.lockRoute.Unlock()
+	mock.RouteFunc(id, dir)
+}
+
+// RouteCalls gets all the calls that were made to Route.
+// Check the length with:
+//
+//	len(mockedclaudeClient.RouteCalls())
+func (mock *claudeClientMock) RouteCalls() []struct {
+	ID  string
+	Dir string
+} {
+	var calls []struct {
+		ID  string
+		Dir string
+	}
+	mock.lockRoute.RLock()
+	calls = mock.calls.Route
+	mock.lockRoute.RUnlock()
 	return calls
 }
 

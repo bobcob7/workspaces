@@ -186,6 +186,7 @@ func due(limit *claude.Limit, now time.Time) bool {
 
 func (m *Manager) send(ctx context.Context, c *Continued, s *claude.Session) {
 	m.ensureTrust(ctx, &c.Workspace, s.ID)
+	m.route(&c.Workspace, s.ID)
 	if err := m.claude.Send(ctx, s, ContinueMessage); err != nil {
 		c.Err = fmt.Errorf("continuing Claude Code session %s: %w", s.ID, err)
 		return

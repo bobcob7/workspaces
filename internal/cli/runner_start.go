@@ -146,7 +146,11 @@ func (a *App) launchRunner(ctx context.Context, client runnerDaemon, ws *workspa
 	if err := files.WriteRun(&run); err != nil {
 		return newError(codeInternal, err)
 	}
-	if err := a.workspaces.RecordRunnerSession(ws.ID, l.session); err != nil {
+	record := workspace.AgentSession{
+		Kind: workspace.SessionRunner, RunnerSessionID: l.session, Runner: workspace.RunnerWS,
+		Ref: workspace.Ref{Provider: workspace.ProviderWS, ID: l.session},
+	}
+	if err := a.workspaces.RecordAgentSession(ws.ID, record); err != nil {
 		return domainError(err)
 	}
 	if _, err := client.StartRunner(ctx, ws.ID, false); err != nil {

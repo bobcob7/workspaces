@@ -53,6 +53,10 @@ type Started struct {
 	// Idle means Claude Code reported the session as waiting for a prompt:
 	// it was started without one (ADR 0025). False when that isn't known.
 	Idle bool
+	// SessionID is the conversation's uuid, as the listing gives it. It is
+	// empty when the listing wasn't read, which is when `claude --bg` printed
+	// the short id on its own.
+	SessionID string
 }
 
 // Start runs `claude --bg -n <name> --settings <no worktree> <args>...` in
@@ -91,8 +95,7 @@ func (c *Client) Start(ctx context.Context, opts StartOptions) (Started, error) 
 		return started, nil
 	}
 	c.log.DebugContext(ctx, "no session id in claude --bg output; looking it up", slog.String("output", string(out)))
-	id, err := runner.findStarted(ctx, opts.Dir)
-	return Started{ID: id}, err
+	return runner.findStarted(ctx, opts.Dir)
 }
 
 // CheckArgs fails with ErrSettingsArg when args, the options passed on to
@@ -152,25 +155,25 @@ func idleAfter(rest, id, name string) bool {
 	return strings.HasPrefix(strings.TrimSpace(tail), idleMarker)
 }
 
-// findStarted returns the id of the one background session started in
-// dir itself, as ADR 0015 first described finding it. Sessions in
-// directories below dir don't count.
-func (c *Client) findStarted(ctx context.Context, dir string) (string, error) {
+// findStarted returns the one background session started in dir itself,
+// as ADR 0015 first described finding it, with its id and conversation
+// uuid from the listing. Sessions in directories below dir don't count.
+func (c *Client) findStarted(ctx context.Context, dir string) (Started, error) {
 	sessions, err := c.Agents(ctx, ListOptions{All: true, Cwd: dir})
 	if err != nil {
-		return "", fmt.Errorf("finding the session started in %s: %w", dir, err)
+		return Started{}, fmt.Errorf("finding the session started in %s: %w", dir, err)
 	}
 	want := resolved(dir)
-	var ids []string
+	var found []Session
 	for i := range sessions {
 		if resolved(sessions[i].Cwd) == want {
-			ids = append(ids, sessions[i].ID)
+			found = append(found, sessions[i])
 		}
 	}
-	if len(ids) != 1 {
-		return "", fmt.Errorf("%w: %d background sessions in %s, want 1", ErrUnexpectedOutput, len(ids), dir)
+	if len(found) != 1 {
+		return Started{}, fmt.Errorf("%w: %d background sessions in %s, want 1", ErrUnexpectedOutput, len(found), dir)
 	}
-	return ids[0], nil
+	return Started{ID: found[0].ID, SessionID: found[0].SessionID}, nil
 }
 
 // resolved is dir with symlinks resolved, as Claude Code reports a

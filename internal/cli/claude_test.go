@@ -268,7 +268,7 @@ func TestApp_runClaude(t *testing.T) {
 			assert.True(t, e.locked(t), "while claude --bg runs")
 			return claude.Started{ID: "e8cdf5d8"}, nil
 		}
-		e.store.RecordSessionFunc = func(string, workspace.SessionKind, string) error {
+		e.store.RecordAgentSessionFunc = func(string, workspace.AgentSession) error {
 			assert.True(t, e.locked(t), "while recording the session")
 			return nil
 		}
@@ -277,12 +277,22 @@ func TestApp_runClaude(t *testing.T) {
 	})
 	t.Run("records the session after it starts", func(t *testing.T) {
 		e := newClaudeEnv(t)
+		const conversation = "0b9f2c1e-5d7a-4c3b-8e21-9a6f4d2b7c10"
+		e.claude.StartFunc = func(context.Context, claude.StartOptions) (claude.Started, error) {
+			return claude.Started{ID: "e8cdf5d8", SessionID: conversation}, nil
+		}
 		require.NoError(t, e.run(t, "fix it"))
-		require.Len(t, e.store.RecordSessionCalls(), 1)
-		rec := e.store.RecordSessionCalls()[0]
+		require.Len(t, e.store.RecordAgentSessionCalls(), 1)
+		rec := e.store.RecordAgentSessionCalls()[0]
 		assert.Equal(t, "x", rec.ID)
-		assert.Equal(t, workspace.SessionClaude, rec.Kind)
-		assert.Equal(t, "e8cdf5d8", rec.ClaudeSessionID)
+		assert.Equal(t, workspace.AgentSession{
+			Kind:            workspace.SessionClaude,
+			ClaudeSessionID: "e8cdf5d8",
+			Ref:             workspace.Ref{Provider: workspace.ProviderClaude, ID: "e8cdf5d8"},
+			Runner:          workspace.RunnerClaudeBG,
+			Conversation:    conversation,
+			ConfigDir:       e.claude.StartCalls()[0].Opts.ConfigDir,
+		}, rec.A)
 		assert.Empty(t, e.store.RemoveCalls())
 	})
 	t.Run("the session gets WS_CONFIG_DIR", func(t *testing.T) {
@@ -320,7 +330,7 @@ func TestApp_runClaude(t *testing.T) {
 		requireCode(t, codeClaudeUntrusted, e.run(t, "fix it"))
 		require.Len(t, e.store.RemoveCalls(), 1)
 		assert.Equal(t, "x", e.store.RemoveCalls()[0].ID)
-		assert.Empty(t, e.store.RecordSessionCalls())
+		assert.Empty(t, e.store.RecordAgentSessionCalls())
 		assert.False(t, e.locked(t))
 		assert.Empty(t, e.stdout.String())
 	})
@@ -336,7 +346,7 @@ func TestApp_runClaude(t *testing.T) {
 	})
 	t.Run("a session that can't be recorded is removed with its workspace", func(t *testing.T) {
 		e := newClaudeEnv(t)
-		e.store.RecordSessionFunc = func(string, workspace.SessionKind, string) error { return errTest }
+		e.store.RecordAgentSessionFunc = func(string, workspace.AgentSession) error { return errTest }
 		err := e.run(t, "fix it")
 		require.ErrorIs(t, err, errTest)
 		assert.Equal(t, codeInternal, asCLIError(err).code)
@@ -513,7 +523,7 @@ func TestApp_handOff(t *testing.T) {
 			assert.NotNil(t, watching, "while claude --bg runs")
 			return claude.Started{ID: "e8cdf5d8"}, nil
 		}
-		e.store.RecordSessionFunc = func(string, workspace.SessionKind, string) error {
+		e.store.RecordAgentSessionFunc = func(string, workspace.AgentSession) error {
 			assert.NotNil(t, watching, "while the session is recorded")
 			return nil
 		}
@@ -546,7 +556,7 @@ func TestApp_handOff(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, hungUp)
 		assert.Equal(t, "e8cdf5d8", started.ID)
-		assert.Len(t, e.store.RecordSessionCalls(), 1)
+		assert.Len(t, e.store.RecordAgentSessionCalls(), 1)
 	})
 	t.Run("end to end: starts the session in the workspace when Claude Code doesn't trust the root", func(t *testing.T) {
 		t.Parallel()
@@ -651,7 +661,7 @@ func TestApp_startAgent(t *testing.T) {
 		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "")
 		requireCode(t, codeClaudeFailed, err)
 		assert.Len(t, e.store.RemoveCalls(), 1)
-		assert.Empty(t, e.store.RecordSessionCalls())
+		assert.Empty(t, e.store.RecordAgentSessionCalls())
 		assert.Empty(t, e.claude.RemoveCalls())
 	})
 	t.Run("interrupted before the start removes the workspace and starts nothing", func(t *testing.T) {
@@ -662,7 +672,7 @@ func TestApp_startAgent(t *testing.T) {
 		require.ErrorIs(t, err, context.Canceled)
 		assert.Empty(t, e.claude.StartCalls())
 		assert.Len(t, e.store.RemoveCalls(), 1)
-		assert.Empty(t, e.store.RecordSessionCalls())
+		assert.Empty(t, e.store.RecordAgentSessionCalls())
 	})
 	t.Run("interrupted during the start still records the session", func(t *testing.T) {
 		e := newClaudeEnv(t)
@@ -673,7 +683,7 @@ func TestApp_startAgent(t *testing.T) {
 		}
 		_, err := e.app.startAgent(ctx, &e.ws, []string{"fix it"}, "")
 		require.NoError(t, err)
-		require.Len(t, e.store.RecordSessionCalls(), 1)
+		require.Len(t, e.store.RecordAgentSessionCalls(), 1)
 		assert.Empty(t, e.store.RemoveCalls())
 	})
 }

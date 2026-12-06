@@ -59,7 +59,7 @@ func newRunnerEnv(t *testing.T, toml string) *runnerEnv {
 		require.True(t, ok)
 		return workspace.Workspace{ID: "fix-login-d8efb24f", Path: "/cfg/workspaces/fix-login-d8efb24f", Parent: opts.Parent}, lock, nil
 	}
-	e.store.RecordRunnerSessionFunc = func(string, string) error { return nil }
+	e.store.RecordAgentSessionFunc = func(string, workspace.AgentSession) error { return nil }
 	e.store.RemoveFunc = func(string, workspace.RemoveOptions) error { return nil }
 	e.store.ContainingFunc = func(string) (workspace.Workspace, error) { return workspace.Workspace{ID: "plan"}, nil }
 	state := e.app.paths.State
@@ -130,8 +130,8 @@ func TestApp_startRunnerAgent(t *testing.T) {
 		require.Len(t, run.EndpointHistory, 1)
 		assert.Equal(t, "spawn", run.EndpointHistory[0].Reason)
 		assert.Equal(t, 65536, run.EndpointHistory[0].ContextTokens)
-		require.Len(t, e.store.RecordRunnerSessionCalls(), 1)
-		assert.Equal(t, got.Session, e.store.RecordRunnerSessionCalls()[0].RunnerSessionID)
+		require.Len(t, e.store.RecordAgentSessionCalls(), 1)
+		assert.Equal(t, workspace.AgentSession{Kind: workspace.SessionRunner, RunnerSessionID: got.Session, Ref: workspace.Ref{Provider: workspace.ProviderWS, ID: got.Session}, Runner: workspace.RunnerWS}, e.store.RecordAgentSessionCalls()[0].A)
 		require.Len(t, e.daemon.StartRunnerCalls(), 1)
 		assert.False(t, e.daemon.StartRunnerCalls()[0].Resume)
 	})

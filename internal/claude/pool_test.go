@@ -412,6 +412,24 @@ func TestPool_Routing(t *testing.T) {
 	})
 }
 
+func TestPool_Route(t *testing.T) {
+	t.Parallel()
+	t.Run("a route sends the next call to its config directory, without listing", func(t *testing.T) {
+		t.Parallel()
+		f := newPoolFixture(t, map[string]string{"base": `[{"id":"b1","kind":"background"}]`, "a": `[]`, "b": `[]`})
+		f.pool.Route("zz99", f.overlayA.ConfigDir)
+		require.NoError(t, f.pool.Stop(t.Context(), "zz99"))
+		assert.Equal(t, []string{f.overlayA.ConfigDir + " stop zz99"}, f.calls(t))
+	})
+	t.Run("an empty directory routes to the base", func(t *testing.T) {
+		t.Parallel()
+		f := newPoolFixture(t, map[string]string{"base": `[]`, "a": `[]`, "b": `[]`})
+		f.pool.Route("zz99", "")
+		require.NoError(t, f.pool.Stop(t.Context(), "zz99"))
+		assert.Equal(t, []string{f.base + " stop zz99"}, f.calls(t))
+	})
+}
+
 func TestPool_Start(t *testing.T) {
 	t.Parallel()
 	t.Run("runs under the overlay and routes the new id there without listing", func(t *testing.T) {

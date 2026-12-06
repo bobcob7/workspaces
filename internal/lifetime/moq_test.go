@@ -452,6 +452,9 @@ var _ claudeClient = &claudeClientMock{}
 //			RespawnFunc: func(ctx context.Context, id string) error {
 //				panic("mock out the Respawn method")
 //			},
+//			RouteFunc: func(id string, dir string)  {
+//				panic("mock out the Route method")
+//			},
 //			RunDaemonFunc: func(ctx context.Context) (int, error) {
 //				panic("mock out the RunDaemon method")
 //			},
@@ -494,6 +497,9 @@ type claudeClientMock struct {
 
 	// RespawnFunc mocks the Respawn method.
 	RespawnFunc func(ctx context.Context, id string) error
+
+	// RouteFunc mocks the Route method.
+	RouteFunc func(id string, dir string)
 
 	// RunDaemonFunc mocks the RunDaemon method.
 	RunDaemonFunc func(ctx context.Context) (int, error)
@@ -555,6 +561,13 @@ type claudeClientMock struct {
 			// ID is the id argument value.
 			ID string
 		}
+		// Route holds details about calls to the Route method.
+		Route []struct {
+			// ID is the id argument value.
+			ID string
+			// Dir is the dir argument value.
+			Dir string
+		}
 		// RunDaemon holds details about calls to the RunDaemon method.
 		RunDaemon []struct {
 			// Ctx is the ctx argument value.
@@ -596,6 +609,7 @@ type claudeClientMock struct {
 	lockModel          sync.RWMutex
 	lockRemove         sync.RWMutex
 	lockRespawn        sync.RWMutex
+	lockRoute          sync.RWMutex
 	lockRunDaemon      sync.RWMutex
 	lockSend           sync.RWMutex
 	lockStop           sync.RWMutex
@@ -840,6 +854,42 @@ func (mock *claudeClientMock) RespawnCalls() []struct {
 	mock.lockRespawn.RLock()
 	calls = mock.calls.Respawn
 	mock.lockRespawn.RUnlock()
+	return calls
+}
+
+// Route calls RouteFunc.
+func (mock *claudeClientMock) Route(id string, dir string) {
+	if mock.RouteFunc == nil {
+		panic("claudeClientMock.RouteFunc: method is nil but claudeClient.Route was just called")
+	}
+	callInfo := struct {
+		ID  string
+		Dir string
+	}{
+		ID:  id,
+		Dir: dir,
+	}
+	mock.lockRoute.Lock()
+	mock.calls.Route = append(mock.calls.Route, callInfo)
+	mock.lockRoute.Unlock()
+	mock.RouteFunc(id, dir)
+}
+
+// RouteCalls gets all the calls that were made to Route.
+// Check the length with:
+//
+//	len(mockedclaudeClient.RouteCalls())
+func (mock *claudeClientMock) RouteCalls() []struct {
+	ID  string
+	Dir string
+} {
+	var calls []struct {
+		ID  string
+		Dir string
+	}
+	mock.lockRoute.RLock()
+	calls = mock.calls.Route
+	mock.lockRoute.RUnlock()
 	return calls
 }
 

@@ -153,6 +153,16 @@ func TestManager_Restore(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []string{"record a", "record b", "agents"}, order)
 	})
+	t.Run("routes the recorded config directory before respawning", func(t *testing.T) {
+		f := newFixture(t)
+		f.agent("a", "s1")
+		f.records["a"] = workspace.Session{Kind: workspace.SessionClaude, ClaudeSessionID: "s1", ConfigDir: "/x"}
+		f.stopped("s1", "/cfg/workspaces/a")
+		f.claude.RouteFunc = func(id, dir string) { f.events = append(f.events, "route "+id+" "+dir) }
+		_, err := f.m.Restore(t.Context(), RestoreOptions{All: true})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"trust /cfg/workspaces/a", "route s1 /x", "respawn s1"}, f.events)
+	})
 	t.Run("doesn't list sessions without an agent", func(t *testing.T) {
 		f := newFixture(t)
 		f.shell("sh")

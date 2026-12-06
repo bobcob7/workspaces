@@ -86,6 +86,14 @@ func (p *Pool) client(dir string) *Client {
 	return c
 }
 
+// Route makes the next call for session id use config directory dir, the
+// base's when dir is "", without listing sessions first. A caller whose
+// record says which directory the session runs in routes it before the
+// call, so ownership doesn't depend on listing order (ADR 0085).
+func (p *Pool) Route(id, dir string) {
+	p.setRoute(id, dir)
+}
+
 func (p *Pool) setRoute(id, dir string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
