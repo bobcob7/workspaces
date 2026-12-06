@@ -226,7 +226,8 @@ const (
 	BlockedInput = "input"
 	// BlockedSignedOut is a session that isn't logged in, or has an invalid token.
 	BlockedSignedOut = "signed_out"
-	// BlockedLimited is a usage or rate limit.
+	// BlockedLimited is a usage or rate limit. Only the headless runner
+	// produces it (ADR 0092); no --bg child does.
 	BlockedLimited = "limited"
 	// BlockedFailed is a session the provider ended as failed.
 	BlockedFailed = "failed"
