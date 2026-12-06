@@ -299,7 +299,6 @@ func TestWorkspace_LegacySubdir(t *testing.T) {
 			t.Parallel()
 			ws := Workspace{Path: "/cfg/workspaces/x", Repos: tt.repos}
 			assert.Equal(t, tt.want, ws.LegacySubdir())
-			assert.Equal(t, tt.want, ws.SessionSubdir())
 		})
 	}
 }
@@ -311,29 +310,6 @@ func TestWorkspace_TrustDir(t *testing.T) {
 			t.Parallel()
 			ws := Workspace{Path: "/cfg/workspaces/x", Repos: tt.repos}
 			assert.Equal(t, filepath.Join(ws.Path, tt.want), ws.TrustDir())
-		})
-	}
-}
-
-func TestWorkspace_SessionDir(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name  string
-		repos []Repo
-		want  string
-	}{
-		{name: "no repos is the workspace", want: "/cfg/workspaces/x"},
-		{name: "one repo at the root is the workspace", repos: []Repo{repoAt(".")}, want: "/cfg/workspaces/x"},
-		{name: "a legacy one repo is its directory", repos: []Repo{repoAt("api")}, want: "/cfg/workspaces/x/api"},
-		{name: "two repos is the workspace", repos: []Repo{repoAt("api"), repoAt("web")}, want: "/cfg/workspaces/x"},
-		{name: "a repo path leaving the workspace is ignored", repos: []Repo{repoAt("../y")}, want: "/cfg/workspaces/x"},
-		{name: "an absolute repo path is ignored", repos: []Repo{repoAt("/etc")}, want: "/cfg/workspaces/x"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			ws := Workspace{Path: "/cfg/workspaces/x", Repos: tt.repos}
-			assert.Equal(t, tt.want, ws.SessionDir())
 		})
 	}
 }

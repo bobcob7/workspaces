@@ -104,18 +104,6 @@ func (ws *Workspace) TrustDir() string {
 	return filepath.Join(ws.Path, ws.LegacySubdir())
 }
 
-// SessionSubdir is LegacySubdir. Deprecated: it goes away once no caller
-// is left.
-func (ws *Workspace) SessionSubdir() string {
-	return ws.LegacySubdir()
-}
-
-// SessionDir is the directory ws shell and ws claude start a session in:
-// the workspace's directory joined with SessionSubdir.
-func (ws *Workspace) SessionDir() string {
-	return filepath.Join(ws.Path, ws.SessionSubdir())
-}
-
 var (
 	// errNoRecord means a state directory has no workspace.toml: a
 	// creation still cloning, or interrupted while it was.

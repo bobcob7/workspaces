@@ -122,7 +122,7 @@ func (a *App) shellSession(ctx context.Context, ws *workspace.Workspace, lock *l
 		return 0, err
 	}
 	return a.shell.Run(ctx, shell.Session{
-		Dir:       ws.SessionDir(),
+		Dir:       ws.Path,
 		Env:       []string{"WS_ID=" + ws.ID, "WS_WORKSPACE=" + ws.Path},
 		Lock:      lock.File(),
 		AfterExit: func() { a.removeWorkspace(ws.ID) },
