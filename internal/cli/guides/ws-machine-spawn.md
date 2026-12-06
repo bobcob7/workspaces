@@ -117,7 +117,7 @@ Output is always JSON; `--json` changes nothing.
   "path": "/…/workspaces/fix-login-d8efb24f",
   "parent": "plan-auth-1a2b3c4d",
   "repos": [
-    {"id": "github.com/bobcob7/buff-bear", "path": "buff-bear",
+    {"id": "github.com/bobcob7/buff-bear", "path": ".",
      "ref": "main", "ref_kind": "branch", "commit": "3f2a9c1e4b…"}
   ],
   "warnings": [],

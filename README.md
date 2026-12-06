@@ -76,8 +76,8 @@ See [0008](docs/adrs/0008-repository-cache.md).
 ### Workspaces
 
 A workspace is a directory under the workspace root (default
-`$CONFIG_DIR/workspaces`) containing one directory per repository and
-nothing else. `ws` keeps its own state about the workspace (metadata,
+`$CONFIG_DIR/workspaces`) containing the repository itself when it has
+exactly one, or one directory per repository. `ws` keeps its own state about the workspace (metadata,
 session record) in `$CONFIG_DIR/state/<id>/`
 ([0012](docs/adrs/0012-workspace-layout.md)). Each repository is a
 hard-linked clone of the cache, not a git worktree

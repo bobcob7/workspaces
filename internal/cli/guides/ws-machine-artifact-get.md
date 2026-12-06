@@ -6,7 +6,7 @@ ws machine artifact get <ID> [--rev <n>] [--out <dir>]
 
 Copies a revision of an artifact (the latest, unless `--rev`) into a file in
 your workspace, and prints its absolute `path`. Read that path with your Read
-tool. The default directory is `<workspace>/.ws-artifacts/<id>/r<n>`. The file
+tool. The default directory is `<workspace>/.ws-artifacts/<id>/r<n>`, which a one-repo workspace keeps out of git. The file
 keeps the artifact's name and is written 0600 in a 0700 directory; an existing
 file is replaced. On an enrolled remote environment the file is written on
 that machine, at the same path under your workspace, and the path printed is
@@ -36,7 +36,7 @@ Output is always JSON; `--json` changes nothing.
   "created_at": "2026-11-23T18:00:00Z", "updated_at": "2026-11-23T18:00:00Z",
   "created_by": {"kind": "person", "workspace": null, "name": null},
   "threads": {"open": 1, "resolved": 0, "detached": 0}, "conversation_count": 1, "conversation": null},
- "rev": 1, "path": "/home/me/work/buff-bear/.ws-artifacts/art-1a2b3c4d/r1/login-error.png",
+ "rev": 1, "path": "/data/ws/workspaces/fix-login-d8efb24f/.ws-artifacts/art-1a2b3c4d/r1/login-error.png",
  "content_type": "image/png", "size": 48213, "warnings": []}
 ```
 

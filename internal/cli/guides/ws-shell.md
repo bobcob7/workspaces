@@ -16,8 +16,7 @@ interactive terminal, blocks until the shell exits, and everything in the
 workspace is lost then. To give work to an agent, a person uses
 `ws claude`, and an agent `ws machine spawn`.
 
-The shell starts in the workspace, or in the repo's directory when there is
-exactly one repo. Inside the shell, `WS_ID` is the workspace id and
+The shell starts in the workspace directory. Inside the shell, `WS_ID` is the workspace id and
 `WS_WORKSPACE` its path.
 While the shell, or anything started from it, runs, `ws rm` refuses to
 remove the workspace (`shell_running`). If `ws` is killed, the workspace

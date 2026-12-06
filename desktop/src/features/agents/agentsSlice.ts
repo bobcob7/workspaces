@@ -125,10 +125,10 @@ export const stopAgent = createAppThunk<void, Entry>(
   },
 );
 
-/** The directory the editor opens: the repo's own when a workspace has exactly one, so VS Code gets its git root and .vscode/ (ADR 0051). */
+/** The directory the editor opens: the workspace, which is the repo's root when it has exactly one (ADR 0091); a workspace made before that has its repo in a subdirectory, which is opened instead (ADR 0051). */
 export const editorDir = (entry: Entry): string => {
   const [onlyRepo] = entry.repos;
-  return entry.repos.length === 1 && onlyRepo !== undefined ? `${entry.path}/${onlyRepo.path}` : entry.path;
+  return entry.repos.length === 1 && onlyRepo !== undefined && onlyRepo.path !== "." && onlyRepo.path !== "" ? `${entry.path}/${onlyRepo.path}` : entry.path;
 };
 
 export const openWorkspace = createAppThunk<Opened, { readonly entry: Entry; readonly with: OpenWith }>(
