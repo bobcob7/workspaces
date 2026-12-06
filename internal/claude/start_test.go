@@ -52,6 +52,22 @@ func TestClient_Start(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []string{"--bg", "--settings", `{"worktree":{"bgIsolation":"none"}}`}, args())
 	})
+	t.Run("takes the conversation id from the listing when --bg prints no id", func(t *testing.T) {
+		t.Parallel()
+		dir := resolved(t.TempDir())
+		body := `printf '%s' '[{"id":"b2","kind":"background","cwd":"` + dir + `","sessionId":"0b9f2c1e-5d7a-4c3b-8e21-9a6f4d2b7c10"}]'`
+		c := New(discardLogger(), fakeClaude(t, body), nil)
+		started, err := c.Start(t.Context(), StartOptions{Dir: dir})
+		require.NoError(t, err)
+		assert.Equal(t, Started{ID: "b2", SessionID: "0b9f2c1e-5d7a-4c3b-8e21-9a6f4d2b7c10"}, started)
+	})
+	t.Run("leaves the conversation id empty when the backgrounded line gives only the short id", func(t *testing.T) {
+		t.Parallel()
+		c := New(discardLogger(), fakeClaude(t, "printf '%s' '"+backgroundedOutput+"'"), nil)
+		started, err := c.Start(t.Context(), StartOptions{Dir: t.TempDir()})
+		require.NoError(t, err)
+		assert.Empty(t, started.SessionID)
+	})
 	t.Run("passes the extra environment to claude", func(t *testing.T) {
 		t.Parallel()
 		environ, read := argsFile(t)
@@ -282,17 +298,25 @@ func TestClient_findStarted(t *testing.T) {
 		link := filepath.Join(t.TempDir(), "link")
 		require.NoError(t, os.Symlink(dir, link))
 		c := New(discardLogger(), fakeClaude(t, startedIn(dir)), nil)
-		id, err := c.findStarted(t.Context(), link)
+		started, err := c.findStarted(t.Context(), link)
 		require.NoError(t, err)
-		assert.Equal(t, "b2", id)
+		assert.Equal(t, "b2", started.ID)
 	})
 	t.Run("ignores sessions below the directory", func(t *testing.T) {
 		t.Parallel()
 		body := `printf '%s' '[{"id":"b1","kind":"background","cwd":"/w/a/repo"},{"id":"b2","kind":"background","cwd":"/w/a"}]'`
 		c := New(discardLogger(), fakeClaude(t, body), nil)
-		id, err := c.findStarted(t.Context(), "/w/a")
+		started, err := c.findStarted(t.Context(), "/w/a")
 		require.NoError(t, err)
-		assert.Equal(t, "b2", id)
+		assert.Equal(t, "b2", started.ID)
+	})
+	t.Run("reports the conversation's uuid from the listing", func(t *testing.T) {
+		t.Parallel()
+		body := `printf '%s' '[{"id":"b2","kind":"background","cwd":"/w/a","sessionId":"0b9f2c1e-5d7a-4c3b-8e21-9a6f4d2b7c10"}]'`
+		c := New(discardLogger(), fakeClaude(t, body), nil)
+		started, err := c.findStarted(t.Context(), "/w/a")
+		require.NoError(t, err)
+		assert.Equal(t, Started{ID: "b2", SessionID: "0b9f2c1e-5d7a-4c3b-8e21-9a6f4d2b7c10"}, started)
 	})
 	t.Run("none", func(t *testing.T) {
 		t.Parallel()

@@ -29,11 +29,35 @@ const (
 )
 
 // sessionVersion is the newest session record format this ws reads and
-// writes for runner sessions; shell and claude records keep formatVersion.
-const sessionVersion = 2
+// writes; version 3 adds the provider, runner and conversation fields
+// that every agent records (design §3).
+const sessionVersion = 3
+
+// runnerSessionVersion is the version RecordRunnerSession writes: a runner
+// record without the version 3 provider fields, which older ws reads.
+const runnerSessionVersion = 2
 
 // runnerSessionPrefix starts every runner session id (internal/runner).
 const runnerSessionPrefix = "rn-"
+
+// How an agent session runs (Session.Runner).
+const (
+	// RunnerClaudeBG is a Claude Code background session (claude --bg).
+	RunnerClaudeBG = "claude-bg"
+	// RunnerClaudeHeadless is a Claude Code session the ws runner drives
+	// over stream-json.
+	RunnerClaudeHeadless = "claude-headless"
+	// RunnerWS is a ws runner session.
+	RunnerWS = "ws"
+)
+
+// Providers that own an agent session (Session.Provider, Ref.Provider).
+const (
+	// ProviderClaude is Claude Code.
+	ProviderClaude = "claude"
+	// ProviderWS is the ws runner.
+	ProviderWS = "ws"
+)
 
 // Session is a workspace's state/<id>/session record (ADR 0027).
 type Session struct {
@@ -47,6 +71,36 @@ type Session struct {
 	// runner session only.
 	RunnerSessionID string    `toml:"runner_session_id,omitempty"`
 	StartedAt       time.Time `toml:"started_at"`
+	// Provider is ProviderClaude or ProviderWS; empty for a shell.
+	Provider string `toml:"provider,omitempty"`
+	// ProviderSession is the id the provider knows the session by: the
+	// --bg short id, a headless uuid, or the runner's rn- id.
+	ProviderSession string `toml:"provider_session,omitempty"`
+	// Runner is RunnerClaudeBG, RunnerClaudeHeadless or RunnerWS.
+	Runner string `toml:"runner,omitempty"`
+	// Conversation is Claude's conversation uuid; empty when unknown.
+	Conversation string `toml:"conversation,omitempty"`
+	// ConfigDir is the CLAUDE_CONFIG_DIR the session runs with; empty is
+	// the base config.
+	ConfigDir string `toml:"config_dir,omitempty"`
+}
+
+// Ref names a session by its provider and the provider's id for it.
+type Ref struct {
+	// Provider is ProviderClaude or ProviderWS.
+	Provider string
+	ID       string
+}
+
+// AgentSession is what an agent's start records beyond its kind.
+type AgentSession struct {
+	Kind            SessionKind
+	ClaudeSessionID string // background Claude sessions only
+	RunnerSessionID string // runner kinds only
+	Ref             Ref
+	Runner          string
+	Conversation    string
+	ConfigDir       string
 }
 
 // RecordSession writes workspace id's session record, started now,
@@ -68,11 +122,53 @@ func (s *Store) RecordRunnerSession(id, runnerSessionID string) error {
 	if !validID(id) {
 		return fmt.Errorf("%w: %q", ErrNotFound, id)
 	}
-	sess := Session{Version: sessionVersion, Kind: SessionRunner, RunnerSessionID: runnerSessionID, StartedAt: s.now().UTC().Truncate(time.Second)}
+	sess := Session{Version: runnerSessionVersion, Kind: SessionRunner, RunnerSessionID: runnerSessionID, StartedAt: s.now().UTC().Truncate(time.Second)}
 	if err := writeTOML(s.sessionPath(id), &sess); err != nil {
 		return fmt.Errorf("writing session record for %s: %w", id, err)
 	}
 	return nil
+}
+
+// RecordAgentSession writes workspace id's version 3 session record for an
+// agent, started now, through a temp file and a rename. It refuses a record
+// that check would reject, so ws never writes one it can't read back.
+//
+//nolint:gocritic // hugeParam: AgentSession is passed by value through workspaceStore, as the other record writers take their values.
+func (s *Store) RecordAgentSession(id string, a AgentSession) error {
+	if !validID(id) {
+		return fmt.Errorf("%w: %q", ErrNotFound, id)
+	}
+	sess := Session{
+		Version: sessionVersion, Kind: a.Kind, ClaudeSessionID: a.ClaudeSessionID,
+		RunnerSessionID: a.RunnerSessionID, StartedAt: s.now().UTC().Truncate(time.Second),
+		Provider: a.Ref.Provider, ProviderSession: a.Ref.ID, Runner: a.Runner,
+		Conversation: a.Conversation, ConfigDir: a.ConfigDir,
+	}
+	if err := sess.check(); err != nil {
+		return fmt.Errorf("session record for %s: %w", id, err)
+	}
+	if err := writeTOML(s.sessionPath(id), &sess); err != nil {
+		return fmt.Errorf("writing session record for %s: %w", id, err)
+	}
+	return nil
+}
+
+// Ref is the session's provider reference. A version 3 record names it in
+// its provider fields; an older record derives it: a claude record is
+// {claude, claude_session_id}, a runner record {ws, runner_session_id}.
+func (sess *Session) Ref() Ref {
+	if sess.Version >= sessionVersion {
+		return Ref{Provider: sess.Provider, ID: sess.ProviderSession}
+	}
+	switch sess.Kind {
+	case SessionClaude:
+		return Ref{Provider: ProviderClaude, ID: sess.ClaudeSessionID}
+	case SessionRunner:
+		return Ref{Provider: ProviderWS, ID: sess.RunnerSessionID}
+	case SessionShell:
+		return Ref{}
+	}
+	return Ref{}
 }
 
 // Session reads workspace id's session record. A workspace without one
@@ -112,6 +208,9 @@ func (s *Store) Session(id string) (Session, error) {
 // check rejects a record ws couldn't have written: an unknown kind, or an
 // agent without its Claude session id.
 func (sess *Session) check() error {
+	if sess.Runner == RunnerClaudeHeadless {
+		return sess.checkHeadless()
+	}
 	switch sess.Kind {
 	case SessionShell:
 		return nil
@@ -127,6 +226,40 @@ func (sess *Session) check() error {
 		return nil
 	}
 	return fmt.Errorf("unknown session kind %q", sess.Kind)
+}
+
+// checkHeadless checks a headless record: a runner session whose provider
+// session is the conversation uuid ws chose for it (design §3).
+func (sess *Session) checkHeadless() error {
+	switch {
+	case sess.Kind != SessionRunner:
+		return fmt.Errorf("%s session of kind %q, want %q", RunnerClaudeHeadless, sess.Kind, SessionRunner)
+	case !strings.HasPrefix(sess.RunnerSessionID, runnerSessionPrefix):
+		return errors.New("runner session without a runner_session_id")
+	case !isUUID(sess.ProviderSession):
+		return fmt.Errorf("%s session with provider_session %q, want a uuid", RunnerClaudeHeadless, sess.ProviderSession)
+	}
+	return nil
+}
+
+// isUUID reports whether s is a uuid in the 8-4-4-4-12 hex form Claude Code
+// uses for conversations.
+func isUUID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i := range len(s) {
+		if i == 8 || i == 13 || i == 18 || i == 23 {
+			if s[i] != '-' {
+				return false
+			}
+			continue
+		}
+		if !strings.ContainsRune("0123456789abcdefABCDEF", rune(s[i])) {
+			return false
+		}
+	}
+	return true
 }
 
 // Locked reports whether workspace id's lock is held: by its shell, or by

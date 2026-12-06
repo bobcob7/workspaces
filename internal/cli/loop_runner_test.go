@@ -211,6 +211,7 @@ func newRunnerTickEnv(t *testing.T) (*tickEnv, *runnerEnv) {
 	e.loops = withLoopStore(t, e.app)
 	e.data = withLoopData(t, e.app)
 	e.store.RecordSessionFunc = func(string, workspace.SessionKind, string) error { return nil }
+	e.store.RecordAgentSessionFunc = func(string, workspace.AgentSession) error { return nil }
 	e.claude = &claudeClientMock{
 		TrustFunc: func(context.Context, string, string, func(string, bool) error) error { return nil },
 		CheckFunc: func(context.Context) error { return nil },

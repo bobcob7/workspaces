@@ -69,6 +69,18 @@ func TestManager_Continue(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []string{"trust /cfg/workspaces/a/buff-bear", "send s1"}, f.events)
 	})
+	t.Run("routes the recorded config directory before sending continue", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.agent("a", "s1")
+		f.records["a"] = workspace.Session{Kind: workspace.SessionClaude, ClaudeSessionID: "s1", ConfigDir: "/x"}
+		f.listed("s1", "/cfg/workspaces/a")
+		f.limited("s1", testNow().Add(-time.Hour))
+		f.claude.RouteFunc = func(id, dir string) { f.events = append(f.events, "route "+id+" "+dir) }
+		_, err := f.m.Continue(t.Context(), ContinueOptions{All: true})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"trust /cfg/workspaces/a", "route s1 /x", "send s1"}, f.events)
+	})
 	t.Run("a trust error is a warning and continue is still sent", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)

@@ -8,6 +8,7 @@ package lifetime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
@@ -70,6 +71,24 @@ func (m *Manager) ensureTrust(ctx context.Context, ws *workspace.Workspace, sess
 	}
 	if err := m.trust.EnsureTrust(ctx, ws); err != nil {
 		m.warn("couldn't re-trust %s for session %s: %v", ws.TrustDir(), sessionID, err)
+	}
+}
+
+// route makes session sessionID run under the config directory that ws's
+// session record names, before the session is respawned or sent to, so
+// ownership doesn't depend on listing order (ADR 0085). A workspace without
+// a recorded directory keeps the routing the listing gave.
+func (m *Manager) route(ws *workspace.Workspace, sessionID string) {
+	sess, err := m.store.Session(ws.ID)
+	if errors.Is(err, workspace.ErrNoSession) {
+		return
+	}
+	if err != nil {
+		m.warn("couldn't read the session record of %s: %v", ws.ID, err)
+		return
+	}
+	if sess.ConfigDir != "" {
+		m.claude.Route(sessionID, sess.ConfigDir)
 	}
 }
 

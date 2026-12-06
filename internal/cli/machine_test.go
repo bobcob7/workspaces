@@ -1100,6 +1100,7 @@ func TestMachine_endToEnd(t *testing.T) {
 			return workspace.Workspace{ID: "x", Path: "/cfg/workspaces/x", Parent: opts.Parent}, lock, nil
 		}
 		e.store.RecordSessionFunc = func(string, workspace.SessionKind, string) error { return nil }
+		e.store.RecordAgentSessionFunc = func(string, workspace.AgentSession) error { return nil }
 		e.app.interactive = true
 		require.Equal(t, exitOK, runMachine(t, e, "machine", "spawn", "--", "fix it"), e.stderr.String())
 		assert.Contains(t, e.stdout.String(), `"parent":"plan"`)

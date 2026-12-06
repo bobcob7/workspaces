@@ -650,7 +650,12 @@ func (a *App) startAgent(ctx context.Context, ws *workspace.Workspace, args []st
 		a.removeWorkspace(ws.ID)
 		return claude.Started{}, a.startError(err, dir, trustErr)
 	}
-	if err := a.workspaces.RecordSession(ws.ID, workspace.SessionClaude, started.ID); err != nil {
+	record := workspace.AgentSession{
+		Kind: workspace.SessionClaude, ClaudeSessionID: started.ID, Runner: workspace.RunnerClaudeBG,
+		Ref:          workspace.Ref{Provider: workspace.ProviderClaude, ID: started.ID},
+		Conversation: started.SessionID, ConfigDir: configDir,
+	}
+	if err := a.workspaces.RecordAgentSession(ws.ID, record); err != nil {
 		a.removeSession(ctx, started.ID)
 		a.removeWorkspace(ws.ID)
 		return claude.Started{}, err

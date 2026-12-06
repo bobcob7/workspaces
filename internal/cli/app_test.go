@@ -796,9 +796,9 @@ func newClaudeEnv(t *testing.T) *claudeEnv {
 			require.True(t, ok)
 			return e.ws, lock, nil
 		},
-		RecordSessionFunc: func(string, workspace.SessionKind, string) error { return nil },
-		RemoveFunc:        func(string, workspace.RemoveOptions) error { return nil },
-		WarningsFunc:      func() []string { return nil },
+		RecordAgentSessionFunc: func(string, workspace.AgentSession) error { return nil },
+		RemoveFunc:             func(string, workspace.RemoveOptions) error { return nil },
+		WarningsFunc:           func() []string { return nil },
 		ContainingFunc: func(string) (workspace.Workspace, error) {
 			return workspace.Workspace{}, workspace.ErrNotFound
 		},
