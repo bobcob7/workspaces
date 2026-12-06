@@ -34,7 +34,8 @@ const (
 const sessionVersion = 3
 
 // runnerSessionVersion is the version RecordRunnerSession writes: a runner
-// record without the version 3 provider fields, which older ws reads.
+// record without the version 3 provider fields, which older ws reads. Runner
+// starts write version 3 through RecordAgentSession instead.
 const runnerSessionVersion = 2
 
 // runnerSessionPrefix starts every runner session id (internal/runner).
@@ -116,8 +117,9 @@ func (s *Store) RecordSession(id string, kind SessionKind, claudeSessionID strin
 	return nil
 }
 
-// RecordRunnerSession writes workspace id's runner session record, started
-// now, through a temp file and a rename.
+// RecordRunnerSession writes workspace id's version 2 runner session record,
+// started now, through a temp file and a rename. Runner starts record
+// version 3 with RecordAgentSession.
 func (s *Store) RecordRunnerSession(id, runnerSessionID string) error {
 	if !validID(id) {
 		return fmt.Errorf("%w: %q", ErrNotFound, id)
