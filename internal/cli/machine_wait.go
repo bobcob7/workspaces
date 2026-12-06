@@ -72,6 +72,7 @@ type machineWaitItemJSON struct {
 	Runner      *string                `json:"runner"`
 	Model       *string                `json:"model"`
 	WSRunner    *machineWaitRunnerJSON `json:"ws_runner"`
+	Blocked     *listBlockedJSON       `json:"blocked"`
 }
 
 // machineWaitRunnerJSON is a ws runner child's details in ws machine wait
@@ -107,6 +108,8 @@ type childState struct {
 	runner   string
 	model    string
 	wsRunner *machineWaitRunnerJSON
+	// blocked is why the child can't go on by itself, nil when it can.
+	blocked  *lifetime.Blocked
 	quiet    bool // idle or stopped, and no descendant working or starting
 	finished bool
 	record   machine.Record
@@ -339,6 +342,7 @@ func pollChild(t *waitTarget, entries []lifetime.Entry, rec machine.Record) chil
 		st.runner = entry.Session.Runner
 		st.model = entry.Session.Model
 		st.wsRunner = waitRunnerJSON(entry.Session.WSRunner)
+		st.blocked = entry.Session.Blocked
 	}
 	idle := st.status == string(lifetime.StateIdle) || st.status == string(lifetime.StateStopped)
 	st.quiet = idle && !busyDescendant(entries, t.id)
@@ -403,6 +407,7 @@ func (a *App) printWait(targets []waitTarget, states []childState, opts *machine
 			Runner:      optional(s.runner),
 			Model:       optional(s.model),
 			WSRunner:    s.wsRunner,
+			Blocked:     listBlocked(s.blocked),
 		}
 		if targets[i].remote != nil {
 			item.Progress, item.Rollup = s.progress, s.rollup
@@ -440,12 +445,14 @@ func (a *App) printSource(ctx context.Context, src progressSource, first []remot
 	return src
 }
 
-// waitOutcome is pending until a child finishes, missing when it finished
-// with no result, and else its result's outcome.
+// waitOutcome is pending until a child finishes; then its result's outcome,
+// else the reason it is blocked, else missing.
 func waitOutcome(s *childState) string {
 	switch {
 	case !s.finished:
 		return "pending"
+	case s.record.Result == nil && s.blocked != nil:
+		return s.blocked.Reason
 	case s.record.Result == nil:
 		return "missing"
 	}
@@ -456,7 +463,7 @@ func waitOutcome(s *childState) string {
 // waitItemError is the error of one child in ws machine wait, or nil.
 func waitItemError(id string, s *childState, opts *machineWaitOptions, anyFinished bool) error {
 	if s.finished {
-		return childFinishedError(id, &s.record)
+		return childFinishedError(id, &s.record, s.blocked)
 	}
 	if opts.any && anyFinished {
 		return nil
@@ -465,10 +472,13 @@ func waitItemError(id string, s *childState, opts *machineWaitOptions, anyFinish
 }
 
 // childFinishedError is child_failed when a finished child's verdict failed
-// or it recorded none, and nil otherwise.
-func childFinishedError(id string, rec *machine.Record) error {
+// or it recorded none, and nil otherwise. A child blocked with no verdict is
+// named by its block.
+func childFinishedError(id string, rec *machine.Record, blocked *lifetime.Blocked) error {
 	outcome, ok := rec.Outcome()
 	switch {
+	case !ok && blocked != nil:
+		return newError(codeChildFailed, fmt.Errorf("%s is blocked (%s: %s) and recorded no verdict", id, blocked.Reason, blocked.Detail))
 	case !ok:
 		return newError(codeChildFailed, fmt.Errorf("%s finished without recording a verdict", id))
 	case outcome == machine.OutcomeFail:

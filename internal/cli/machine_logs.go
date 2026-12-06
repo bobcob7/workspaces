@@ -40,6 +40,8 @@ type machineLogsJSON struct {
 	// Environment is a remote child's environment, absent for a local one.
 	Environment *string  `json:"environment,omitempty"`
 	Warnings    []string `json:"warnings"`
+	// Blocked is why the child's session is blocked, null when it isn't.
+	Blocked *listBlockedJSON `json:"blocked"`
 }
 
 // logChild is a child ws machine logs reads: a listed workspace, or a
@@ -160,15 +162,24 @@ func (a *App) machineLog(ctx context.Context, child *logChild, tail int) (machin
 	out.Session = optional(s.ID)
 	out.Runner = optional(s.Runner)
 	out.Model = optional(s.Model)
+	out.Blocked = listBlocked(s.Blocked)
 	var err error
 	switch s.Runner {
 	case lifetime.RunnerWS:
 		err = runnerLog(runner.FilesFor(a.paths.State, child.id), tail, &out)
 	case lifetime.RunnerClaude:
 		err = a.claudeLog(ctx, s.ID, &out)
+		if err != nil && s.State == lifetime.StateUnknown {
+			out.Warnings = append(out.Warnings, unlistedClaudeWarning)
+			err = nil
+		}
 	}
 	return out, err
 }
+
+// unlistedClaudeWarning is the warning for a Claude Code session that
+// `claude agents` doesn't list, so its log can't be read.
+const unlistedClaudeWarning = "session not listed by Claude Code"
 
 // removedRunnerLog fills out with a removed ws child's log, its session and
 // model from run.toml.

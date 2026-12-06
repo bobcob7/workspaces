@@ -223,14 +223,16 @@ its output when it exits.
 | `role`     | The role it was spawned with, or `null`                           |
 | `status`   | `working`, `idle`, `starting`, `stopped`, `unknown`, `running` (a shell), or `gone` |
 | `finished` | Whether it finished, as above                                     |
-| `outcome`  | `pass` or `fail` from its result; `missing` when finished with no result; `pending` when not finished |
+| `outcome`  | `pass` or `fail` from its result; `missing` when finished with no result; `pending` when not finished; a block's reason (`approval`, `input`, `signed_out`, `limited`, `failed`) when finished blocked with no result |
+| `blocked`  | `{"reason", "detail"}` when the child can't go on by itself, else `null`. `signed_out`: the child's Claude Code isn't signed in; tell a person, don't respawn |
 | `result`   | The result object, or `null`                                      |
 | `environment` | The environment it runs on: its name, or `local`; for a remote child that was removed, its environment id |
 | `error`    | `null`, or `{"code", "message"}`                                  |
 
 Items are in the order the children were named. Each item's `error`:
 
-- `child_failed` when it finished and its outcome is `fail` or `missing`;
+- `child_failed` when it finished and its outcome is `fail`, `missing`, or a
+  block reason (its message names the block);
 - `wait_timeout` when the timeout passed and it hadn't finished. With
   `--any`, unfinished children get no error unless none finished.
 
@@ -296,7 +298,9 @@ Claude child's `claude logs` text. Use it instead of `claude logs`, which
 doesn't know runner sessions (`rn-…`). A remote child's reply has
 `environment` and its log as `text`. A remote child's `--tail` is at most
 2000 lines, and 0 means 200; `truncated` is true when lines were cut, by the
-tail or to fit the reply.
+tail or to fit the reply. `blocked` is the session's block, or `null`. A
+Claude child that Claude Code doesn't list gets the warning `session not
+listed by Claude Code` instead of its text.
 
 ## ws machine rm
 

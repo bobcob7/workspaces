@@ -125,10 +125,10 @@ func TestApp_runList(t *testing.T) {
 		require.NoError(t, e.app.runList(t.Context(), &listOptions{}))
 		assert.JSONEq(t, `{"workspaces":[
 			{"id":"fix-login","name":"Fix login","path":"/cfg/workspaces/fix-login","created_at":"2026-10-19T10:00:00Z",
-			 "session":{"kind":"agent","id":"e8cdf5d8","state":"stopped","pid":null,"stale":false,"runner":"claude","model":"claude-sonnet-5-5","ws_runner":null},
+			 "session":{"kind":"agent","id":"e8cdf5d8","state":"stopped","pid":null,"stale":false,"runner":"claude","model":"claude-sonnet-5-5","ws_runner":null,"blocked":null},
 			 "hidden":false,"parent":null,"repos":[{"id":"github.com/bobcob7/buff-bear","path":"buff-bear","ref":"main","ref_kind":"branch"}],"review":null,"loop_run":null,"progress":null,"rollup":null,"agent_state":null,"scope_parent":null,"scope":null,"environment":"local","environment_status":"online","stale":false},
 			{"id":"api-bump","name":null,"path":"/cfg/workspaces/api-bump","created_at":"2026-10-19T10:00:00Z",
-			 "session":{"kind":"shell","id":null,"state":"running","pid":null,"stale":null,"runner":null,"model":null,"ws_runner":null},
+			 "session":{"kind":"shell","id":null,"state":"running","pid":null,"stale":null,"runner":null,"model":null,"ws_runner":null,"blocked":null},
 			 "hidden":false,"parent":null,"repos":[{"id":"github.com/bobcob7/buff-bear","path":"buff-bear","ref":"main","ref_kind":"branch"}],"review":null,"loop_run":null,"progress":null,"rollup":null,"agent_state":null,"scope_parent":null,"scope":null,"environment":"local","environment_status":"online","stale":false},
 			{"id":null,"name":null,"path":"/cfg/workspaces/stray","created_at":null,"session":null,"hidden":false,"parent":null,"repos":[],"review":null,"loop_run":null,"progress":null,"rollup":null,"agent_state":null,"scope_parent":null,"scope":null,"environment":"local","environment_status":"online","stale":false}
 		],"hidden_count":0,"warnings":[]}`, e.stdout.String())
@@ -669,6 +669,17 @@ func TestListWorkspace(t *testing.T) {
 	})
 }
 
+func TestListSession_blocked(t *testing.T) {
+	t.Run("a blocked session shows its reason and detail", func(t *testing.T) {
+		got := listSession(&lifetime.Session{Kind: lifetime.KindAgent, ID: "x", State: lifetime.StateIdle, Blocked: &lifetime.Blocked{Reason: lifetime.BlockedApproval, Detail: "permission prompt"}})
+		assert.Equal(t, &listBlockedJSON{Reason: "approval", Detail: "permission prompt"}, got.Blocked)
+	})
+	t.Run("an unblocked session has null", func(t *testing.T) {
+		got := listSession(&lifetime.Session{Kind: lifetime.KindAgent, ID: "x", State: lifetime.StateIdle})
+		assert.Nil(t, got.Blocked)
+	})
+}
+
 func TestListSession(t *testing.T) {
 	t.Run("none", func(t *testing.T) {
 		assert.Nil(t, listSession(nil))
@@ -677,13 +688,13 @@ func TestListSession(t *testing.T) {
 		got := listSession(&lifetime.Session{Kind: lifetime.KindAgent, ID: "e8cdf5d8", State: lifetime.StateWorking, PID: 4242, Stale: new(true), Runner: lifetime.RunnerClaude, Model: "claude-sonnet-5-5"})
 		data, err := json.Marshal(got)
 		require.NoError(t, err)
-		assert.JSONEq(t, `{"kind":"agent","id":"e8cdf5d8","state":"working","pid":4242,"stale":true,"runner":"claude","model":"claude-sonnet-5-5","ws_runner":null}`, string(data))
+		assert.JSONEq(t, `{"kind":"agent","id":"e8cdf5d8","state":"working","pid":4242,"stale":true,"runner":"claude","model":"claude-sonnet-5-5","ws_runner":null,"blocked":null}`, string(data))
 	})
 	t.Run("an agent that hasn't answered has no model", func(t *testing.T) {
 		got := listSession(&lifetime.Session{Kind: lifetime.KindAgent, ID: "e8cdf5d8", State: lifetime.StateStarting, Runner: lifetime.RunnerClaude})
 		data, err := json.Marshal(got)
 		require.NoError(t, err)
-		assert.JSONEq(t, `{"kind":"agent","id":"e8cdf5d8","state":"starting","pid":null,"stale":null,"runner":"claude","model":null,"ws_runner":null}`, string(data))
+		assert.JSONEq(t, `{"kind":"agent","id":"e8cdf5d8","state":"starting","pid":null,"stale":null,"runner":"claude","model":null,"ws_runner":null,"blocked":null}`, string(data))
 	})
 	t.Run("a ws runner's details", func(t *testing.T) {
 		exit := "done"
@@ -695,13 +706,13 @@ func TestListSession(t *testing.T) {
 		require.NoError(t, err)
 		assert.JSONEq(t, `{"kind":"agent","id":"rn-3f2a9c1e","state":"idle","pid":null,"stale":null,"runner":"ws","model":"qwen3.5:9b",
 			"ws_runner":{"model_alias":"qwen9b","endpoint":"fake-b","step":12,"max_steps":80,"restarts":0,
-			"usage":{"requests":12,"prompt_tokens":210344,"completion_tokens":9120},"mcp":[],"exit":"done","endpoint_changes":1}}`, string(data))
+			"usage":{"requests":12,"prompt_tokens":210344,"completion_tokens":9120},"mcp":[],"exit":"done","endpoint_changes":1},"blocked":null}`, string(data))
 	})
 	t.Run("a shell", func(t *testing.T) {
 		got := listSession(&lifetime.Session{Kind: lifetime.KindShell, State: lifetime.StateRunning})
 		data, err := json.Marshal(got)
 		require.NoError(t, err)
-		assert.JSONEq(t, `{"kind":"shell","id":null,"state":"running","pid":null,"stale":null,"runner":null,"model":null,"ws_runner":null}`, string(data))
+		assert.JSONEq(t, `{"kind":"shell","id":null,"state":"running","pid":null,"stale":null,"runner":null,"model":null,"ws_runner":null,"blocked":null}`, string(data))
 	})
 }
 
