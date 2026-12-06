@@ -295,6 +295,16 @@ func TestApp_runClaude(t *testing.T) {
 		}, rec.A)
 		assert.Empty(t, e.store.RemoveCalls())
 	})
+	t.Run("records the overlay config dir of an agent started in one", func(t *testing.T) {
+		e, root, _ := overlayEnv(t)
+		e.claude.StartFunc = func(context.Context, claude.StartOptions) (claude.Started, error) {
+			return claude.Started{ID: "e8cdf5d8", SessionID: "0b9f2c1e-5d7a-4c3b-8e21-9a6f4d2b7c10"}, nil
+		}
+		require.NoError(t, e.run(t, "fix it"))
+		require.Len(t, e.store.RecordAgentSessionCalls(), 1)
+		assert.Equal(t, filepath.Join(root, "state", "x", "claude"), e.store.RecordAgentSessionCalls()[0].A.ConfigDir)
+		assert.Equal(t, filepath.Join(root, "state", "x", "claude"), e.claude.StartCalls()[0].Opts.ConfigDir)
+	})
 	t.Run("the session gets WS_CONFIG_DIR", func(t *testing.T) {
 		e := newClaudeEnv(t)
 		require.NoError(t, e.run(t, "fix it"))

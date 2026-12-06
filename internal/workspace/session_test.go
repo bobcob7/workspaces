@@ -287,6 +287,10 @@ func TestSession_check(t *testing.T) {
 		sess := &Session{Version: 3, Kind: SessionClaude, ClaudeSessionID: "fe9beab7", Runner: RunnerClaudeHeadless, Provider: ProviderClaude, ProviderSession: "0b9f2c1e-5d7a-4c3b-8e21-9a6f4d2b7c10"}
 		assert.Error(t, sess.check())
 	})
+	t.Run("headless session of another kind names the kind it wants", func(t *testing.T) {
+		sess := &Session{Version: 3, Kind: SessionClaude, RunnerSessionID: "rn-3f2a9c1e", ClaudeSessionID: "fe9beab7", Runner: RunnerClaudeHeadless, Provider: ProviderClaude, ProviderSession: "0b9f2c1e-5d7a-4c3b-8e21-9a6f4d2b7c10"}
+		assert.EqualError(t, sess.check(), `claude-headless session of kind "claude", want "runner"`)
+	})
 	t.Run("headless session whose provider session isn't a uuid", func(t *testing.T) {
 		sess := &Session{Version: 3, Kind: SessionRunner, RunnerSessionID: "rn-3f2a9c1e", Runner: RunnerClaudeHeadless, Provider: ProviderClaude, ProviderSession: "nope"}
 		assert.Error(t, sess.check())
@@ -306,6 +310,9 @@ func TestIsUUID(t *testing.T) {
 	})
 	t.Run("rejects a short id", func(t *testing.T) {
 		assert.False(t, isUUID("fe9beab7"))
+	})
+	t.Run("rejects a uuid with trailing characters", func(t *testing.T) {
+		assert.False(t, isUUID("0b9f2c1e-5d7a-4c3b-8e21-9a6f4d2b7c10a"))
 	})
 	t.Run("rejects a dash in another place", func(t *testing.T) {
 		assert.False(t, isUUID("0b9f2c1e5-d7a-4c3b-8e21-9a6f4d2b7c10"))
