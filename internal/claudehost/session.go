@@ -372,7 +372,9 @@ func (s *Session) setup(ctx context.Context) (*loop, error) {
 	l.status.ConversationStarted = l.started
 	l.wantPrompt = !l.started
 	if l.started {
-		l.tracker.Resume(prev.Turns, prev.ProfileTokens)
+		l.tracker.Resume(prev.Turns, prev.ProfileTokens, session.Usage{
+			InputTokens: prev.Usage.PromptTokens, OutputTokens: prev.Usage.CompletionTokens, CostUSD: prev.CostUSD,
+		})
 	}
 	if err = l.writeStatus(true); err != nil {
 		l.close()
@@ -522,6 +524,9 @@ func (s *Session) initialStatus(run *runner.Run, prev *runner.Status, token Reso
 		Provider:         "claude",
 		TokenSource:      string(token.Source),
 		Turns:            prev.Turns,
+		Usage:            prev.Usage,
+		CostUSD:          prev.CostUSD,
+		ClaudeVersion:    prev.ClaudeVersion,
 		Interrupted:      prev.Interrupted,
 		UpdatedAt:        s.clock().UTC(),
 	}
@@ -720,6 +725,7 @@ func (l *loop) onLine(line []byte) {
 	if ev.Init != nil {
 		l.child.sawInit = true
 		l.initFails = 0
+		l.status.ClaudeVersion = ev.Init.Version
 	}
 	if ev.Control != nil && ev.Control.Subtype == "can_use_tool" {
 		l.onControl(ev.Control)
@@ -766,6 +772,7 @@ func (l *loop) writeStatus(force bool) error {
 	st.ResetsAt = t.ResetsAt
 	st.ConversationStarted = l.started
 	st.Interrupted = l.interrupted
+	st.CostUSD = t.Usage.CostUSD
 	st.Usage = agent.Usage{
 		Requests:         t.Turns,
 		PromptTokens:     t.Usage.InputTokens + t.Usage.CacheCreationTokens + t.Usage.CacheReadTokens,

@@ -41,7 +41,7 @@ import { ScopeBadges } from "./ScopeBadges";
 import { parentOf } from "./tree";
 import { RunCard } from "./RunCard";
 import { readDetailsExpanded, writeDetailsExpanded } from "./detailsPreference";
-import { isDaemonRunner, isRunnerRunning, modelTooltip, stepLabel, tokensLine } from "./runner";
+import { headlessLine, isDaemonRunner, isRunnerRunning, modelTooltip, stepLabel, tokensLine } from "./runner";
 import styles from "./EntryPane.module.css";
 
 const PHONE_QUERY = "(max-width:720px)";
@@ -73,6 +73,7 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
   const run = entry.wsRunner;
   const stepText = stepLabel(run);
   const usageText = run?.usage ? tokensLine(run.usage) : null;
+  const headlessText = headlessLine(entry.claudeHeadless);
   const terminal = useAppSelector((s) => terminalFor(s.terminals.items, entry));
   const termKey = terminal?.key ?? (entry.kind === "agent" && entry.sessionId !== null ? attachKey(entry.sessionId) : null);
   const busy = useAppSelector((s) => s.agents.busy.includes(entry.key));
@@ -301,6 +302,7 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
               {run?.endpoint && <span className={styles.mono}>endpoint {run.endpoint}</span>}
               {stepText !== null && <Chip size="small" variant="outlined" label={stepText} />}
               {usageText !== null && <Chip size="small" variant="outlined" label={usageText} />}
+              {headlessText !== null && <Chip size="small" variant="outlined" label={headlessText} />}
               {entry.repos.map((r) => (
                 <Tooltip key={`${r.id}@${r.ref}`} title={r.id}>
                   <Chip size="small" label={repoLabel(r.id, r.ref)} />
