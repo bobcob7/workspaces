@@ -1,0 +1,176 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/bobcob7/workspaces/internal/machine"
+	"github.com/bobcob7/workspaces/internal/workspace"
+)
+
+// progressResetJSON is the output of ws machine progress reset and ws progress
+// reset: the target's own record and rollup, and what the reset did.
+type progressResetJSON struct {
+	progressUpdateJSON
+	Reset progressResetInfo `json:"reset"`
+}
+
+// progressResetInfo says what a reset did (ADR 0092 D3).
+type progressResetInfo struct {
+	Own       bool `json:"own"`       // the target's own record was reset
+	Forgotten int  `json:"forgotten"` // removed workspaces forgotten by this reset
+}
+
+// newMachineProgressResetCmd is ws machine progress reset: it acts for the
+// caller, the workspace the working directory is in.
+func (a *App) newMachineProgressResetCmd() *cobra.Command {
+	var own, removed bool
+	cmd := &cobra.Command{
+		Use:   "reset [--own] [--removed]",
+		Short: "Forget your own done steps, or the steps of removed workspaces under you",
+		Args:  noArgs,
+		RunE: runE(a.withConfig(func(_ *cobra.Command, _ []string) error {
+			caller, err := a.caller()
+			if err != nil {
+				return err
+			}
+			return a.resetProgress(caller, own, removed)
+		})),
+	}
+	addResetFlags(cmd, &own, &removed)
+	return cmd
+}
+
+// newProgressCmd is ws progress, for people and the desktop app; agents use ws
+// machine progress.
+func (a *App) newProgressCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:    "progress <OP>",
+		Short:  "Reset a workspace's progress, for people and the desktop app",
+		Hidden: true,
+		Args:   knownOperation,
+		RunE: runE(func(cmd *cobra.Command, _ []string) error {
+			return cmd.Help()
+		}),
+	}
+	cmd.AddCommand(a.newProgressResetCmd())
+	return cmd
+}
+
+// newProgressResetCmd is ws progress reset <workspace>, which acts for the
+// named workspace as if it ran ws machine progress reset there.
+func (a *App) newProgressResetCmd() *cobra.Command {
+	var own, removed bool
+	cmd := &cobra.Command{
+		Use:   "reset [--own] [--removed] [--] <workspace>",
+		Short: "Reset a workspace's own done steps, or those of its removed workspaces",
+		Args:  exactArgs(1, "argument: a workspace"),
+		RunE: runE(a.withConfig(func(_ *cobra.Command, args []string) error {
+			ws, err := a.workspaces.Find(args[0])
+			if err != nil {
+				return domainError(err)
+			}
+			return a.resetProgress(ws.ID, own, removed)
+		})),
+	}
+	addResetFlags(cmd, &own, &removed)
+	return cmd
+}
+
+func addResetFlags(cmd *cobra.Command, own, removed *bool) {
+	cmd.Flags().BoolVar(own, "own", false, "set the workspace's done steps to 0 and clear its note; name and total stay")
+	cmd.Flags().BoolVar(removed, "removed", false, "forget the steps of removed workspaces under it")
+}
+
+// resetProgress does the reset for id and prints the result. Neither flag
+// means both. It never touches a live workspace's record other than id's own;
+// its own forgotten.toml is removed, as set and step remove it.
+func (a *App) resetProgress(id string, own, removed bool) error {
+	if !own && !removed {
+		own, removed = true, true
+	}
+	list, err := a.workspaces.List()
+	if err != nil {
+		return fmt.Errorf("listing workspaces: %w", err)
+	}
+	root := machine.Root(list, id)
+	store := machine.NewStore(a.paths.State)
+	now := a.now().UTC().Truncate(time.Second)
+	var info progressResetInfo
+	if err = store.RemoveForgotten(root, id); err != nil {
+		return err
+	}
+	if own {
+		if info.Own, err = resetOwnProgress(store, root, list, id, now); err != nil {
+			return err
+		}
+	}
+	if removed {
+		if info.Forgotten, err = forgetRemoved(store, root, list, id, now, a.removedUnder(store, root, list)); err != nil {
+			return err
+		}
+		// T4: forget remote retained entries here.
+	}
+	tree, err := progressTreeWithRemoved(store, root, list, id, a.removedUnder(store, root, list))
+	if err != nil {
+		return err
+	}
+	node := progressNode(tree)
+	return a.writeJSON(progressResetJSON{progressUpdateJSON: a.progressUpdate(&node), Reset: info})
+}
+
+// resetOwnProgress sets id's done steps to 0 and clears its note, keeping its
+// name and total, when it has a readable record. It reports whether it did.
+func resetOwnProgress(store *machine.Store, root string, list []workspace.Workspace, id string, now time.Time) (bool, error) {
+	p, err := store.ReadProgress(root, id)
+	if err != nil && !errors.Is(err, machine.ErrInvalid) {
+		return false, fmt.Errorf("reading %s's progress: %w", id, err)
+	}
+	if p == nil {
+		return false, nil
+	}
+	p.Done, p.Note = 0, ""
+	p.UpdatedAt = now
+	p.Ancestors = ancestorsOf(list, id)
+	if err := store.WriteProgress(root, id, p); err != nil {
+		return false, fmt.Errorf("recording %s's progress: %w", id, err)
+	}
+	return true, nil
+}
+
+// forgetRemoved writes forgotten.toml for each removed workspace under id that
+// isn't forgotten yet, and returns how many it wrote. Live workspaces, and
+// their records, are left alone.
+func forgetRemoved(store *machine.Store, root string, list []workspace.Workspace, id string, now time.Time, removed []machine.Removed) (int, error) {
+	tree, err := progressTreeWithRemoved(store, root, list, id, removed)
+	if err != nil {
+		return 0, err
+	}
+	below := removedIn(tree, map[string]bool{})
+	forgotten := 0
+	for i := range removed {
+		r := &removed[i]
+		if !below[r.ID] || r.Forgotten {
+			continue
+		}
+		if err := store.WriteForgotten(root, r.ID, &machine.Forgotten{ForgottenAt: now, By: id}); err != nil {
+			return forgotten, fmt.Errorf("forgetting %s: %w", r.ID, err)
+		}
+		forgotten++
+	}
+	return forgotten, nil
+}
+
+// removedIn adds to ids every removed workspace in the tree n.
+func removedIn(n *machine.ProgressNode, ids map[string]bool) map[string]bool {
+	if n.Removed {
+		ids[n.ID] = true
+	}
+	for _, c := range n.Children {
+		removedIn(c, ids)
+	}
+	return ids
+}

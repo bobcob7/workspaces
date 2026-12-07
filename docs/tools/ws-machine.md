@@ -26,6 +26,7 @@ ws machine memory rm [--expect-rev <N>] <KEY>
 ws machine progress set [--name <name>] [--total <n>] [--done <n>] [--note <text>]
 ws machine progress step [--by <n>] [--note <text>]
 ws machine progress show
+ws machine progress reset [--own] [--removed]
 ws machine artifact add <PATH|-> [--name <name>] [--title <text>] [--note <text>]
 ws machine artifact list [--kind image|markdown|text] [--mine] [--limit <n>]
 ws machine artifact show <ID>
@@ -505,10 +506,12 @@ writes only its own record. A child on another environment adds to `rollup` as
 that environment's last snapshot reported it: an offline environment counts that
 snapshot, and a removed child counts nothing. `set` and `step` stay local.
 
+A removed workspace (one no longer listed whose records remain under its root) keeps its done steps in its ancestors' rollups, as both `done` and `total`, and counts them in `retained`; its undone steps leave the total. `ws machine progress reset --removed` forgets them, and `reset --own` sets your own `done` back to 0.
+
 ```console
 $ ws machine progress set --name "build auth" --total 4
 $ ws machine progress step --note "design done"
-{"id":"plan","progress":{"name":"build auth","total":4,"done":1,"note":"design done","updated_at":"2026-11-22T20:00:00Z"},"rollup":{"total":7,"done":3,"fraction":0.4286},"warnings":[]}
+{"id":"plan","progress":{"name":"build auth","total":4,"done":1,"note":"design done","updated_at":"2026-11-22T20:00:00Z"},"rollup":{"total":7,"done":3,"fraction":0.4286,"retained":0},"warnings":[]}
 
 $ ws machine progress show
 {"id":"plan","progress":{…},"rollup":{…},"tree":{"id":"plan","progress":{…},"rollup":{…},"children":[{"id":"t1-impl-d8efb24f","progress":{…},"rollup":{…},"children":[]}]},"warnings":[]}
@@ -674,7 +677,7 @@ Exit codes for `ws machine wiki` are in [Errors](#errors).
 | `wait`: a child not finished at the timeout (an item's error) | `wait_timeout` | 1 |
 | `roles`: your role file can't be parsed, for `edit` | `config_invalid` | 1  |
 | `progress`: a bad name or note, a step count out of range, or `done` above `total` | `progress_invalid` | 2 |
-| `progress set` with no flag; `progress step --by` under 1 | `usage` | 2 |
+| `progress set` with no flag; `progress step --by` under 1; `progress reset` with an argument | `usage` | 2 |
 | `memory`: a key that isn't valid | `memory_invalid` | 2 |
 | `memory set`: neither or both of `<VALUE>` and `--file` | `usage` | 2 |
 | `memory`: a data file from a newer `ws` | `loop_invalid` | 2 |

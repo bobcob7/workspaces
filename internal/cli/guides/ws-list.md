@@ -116,7 +116,7 @@ sent, so they can be out of date; see `stale` below.
   `(needs attention)` in place of `(hidden)`.
 - `progress`: the workspace's own progress (`name`, `total`, `done`, `note`,
   `updated_at`), or `null` when it reported none. `rollup`: `total`, `done`,
-  and `fraction` for its steps and those of everything it started, or `null`
+  `fraction` and `retained` (the done steps of removed workspaces) for its steps and those of everything it started, or `null`
   when no step is planned. A started workspace with a result but no record
   counts as one step, done only if it passed. Children started on other
   environments count too, from the snapshot each sent: an offline environment's

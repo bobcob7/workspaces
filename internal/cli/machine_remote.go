@@ -525,7 +525,8 @@ func (a *App) nestRemoteProgress(ctx context.Context, node *progressNodeJSON) er
 		return fmt.Errorf("listing workspaces: %w", err)
 	}
 	for _, rc := range a.listRemoteChildren(ctx, caller, descendantIDs(list, caller)) {
-		addLeaf(node, rc.parent, a.remoteLeaf(ctx, &rc))
+		leaf := a.remoteLeaf(ctx, &rc)
+		addLeaf(node, rc.parent, &leaf)
 	}
 	return nil
 }
@@ -558,9 +559,9 @@ func (a *App) remoteLeaf(ctx context.Context, rc *remoteChild) progressNodeJSON 
 
 // addLeaf appends leaf under the node named parent, in n or below it, adds its
 // rollup to every node on the way down, and reports whether it found parent.
-func addLeaf(n *progressNodeJSON, parent string, leaf progressNodeJSON) bool {
+func addLeaf(n *progressNodeJSON, parent string, leaf *progressNodeJSON) bool {
 	if n.ID == parent {
-		n.Children = append(n.Children, leaf)
+		n.Children = append(n.Children, *leaf)
 		n.Rollup = addRollup(n.Rollup, leaf.Rollup)
 		return true
 	}
