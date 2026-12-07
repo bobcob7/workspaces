@@ -4,8 +4,12 @@
 package claudehost
 
 import (
+	"context"
+	"github.com/bobcob7/workspaces/internal/claude"
+	"io"
 	"io/fs"
 	"sync"
+	"syscall"
 )
 
 // Ensure, that fileReaderMock does implement fileReader.
@@ -115,5 +119,328 @@ func (mock *fileReaderMock) StatCalls() []struct {
 	mock.lockStat.RLock()
 	calls = mock.calls.Stat
 	mock.lockStat.RUnlock()
+	return calls
+}
+
+// Ensure, that headlessStarterMock does implement headlessStarter.
+// If this is not the case, regenerate this file with moq.
+var _ headlessStarter = &headlessStarterMock{}
+
+// headlessStarterMock is a mock implementation of headlessStarter.
+//
+//	func TestSomethingThatUsesheadlessStarter(t *testing.T) {
+//
+//		// make and configure a mocked headlessStarter
+//		mockedheadlessStarter := &headlessStarterMock{
+//			StartHeadlessFunc: func(ctx context.Context, spec *claude.HeadlessSpec) (headlessProcess, error) {
+//				panic("mock out the StartHeadless method")
+//			},
+//		}
+//
+//		// use mockedheadlessStarter in code that requires headlessStarter
+//		// and then make assertions.
+//
+//	}
+type headlessStarterMock struct {
+	// StartHeadlessFunc mocks the StartHeadless method.
+	StartHeadlessFunc func(ctx context.Context, spec *claude.HeadlessSpec) (headlessProcess, error)
+
+	// calls tracks calls to the methods.
+	calls struct {
+		// StartHeadless holds details about calls to the StartHeadless method.
+		StartHeadless []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Spec is the spec argument value.
+			Spec *claude.HeadlessSpec
+		}
+	}
+	lockStartHeadless sync.RWMutex
+}
+
+// StartHeadless calls StartHeadlessFunc.
+func (mock *headlessStarterMock) StartHeadless(ctx context.Context, spec *claude.HeadlessSpec) (headlessProcess, error) {
+	if mock.StartHeadlessFunc == nil {
+		panic("headlessStarterMock.StartHeadlessFunc: method is nil but headlessStarter.StartHeadless was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		Spec *claude.HeadlessSpec
+	}{
+		Ctx:  ctx,
+		Spec: spec,
+	}
+	mock.lockStartHeadless.Lock()
+	mock.calls.StartHeadless = append(mock.calls.StartHeadless, callInfo)
+	mock.lockStartHeadless.Unlock()
+	return mock.StartHeadlessFunc(ctx, spec)
+}
+
+// StartHeadlessCalls gets all the calls that were made to StartHeadless.
+// Check the length with:
+//
+//	len(mockedheadlessStarter.StartHeadlessCalls())
+func (mock *headlessStarterMock) StartHeadlessCalls() []struct {
+	Ctx  context.Context
+	Spec *claude.HeadlessSpec
+} {
+	var calls []struct {
+		Ctx  context.Context
+		Spec *claude.HeadlessSpec
+	}
+	mock.lockStartHeadless.RLock()
+	calls = mock.calls.StartHeadless
+	mock.lockStartHeadless.RUnlock()
+	return calls
+}
+
+// Ensure, that headlessProcessMock does implement headlessProcess.
+// If this is not the case, regenerate this file with moq.
+var _ headlessProcess = &headlessProcessMock{}
+
+// headlessProcessMock is a mock implementation of headlessProcess.
+//
+//	func TestSomethingThatUsesheadlessProcess(t *testing.T) {
+//
+//		// make and configure a mocked headlessProcess
+//		mockedheadlessProcess := &headlessProcessMock{
+//			PIDFunc: func() int {
+//				panic("mock out the PID method")
+//			},
+//			SignalFunc: func(sig syscall.Signal) error {
+//				panic("mock out the Signal method")
+//			},
+//			StderrFunc: func() io.Reader {
+//				panic("mock out the Stderr method")
+//			},
+//			StdinFunc: func() io.WriteCloser {
+//				panic("mock out the Stdin method")
+//			},
+//			StdoutFunc: func() io.Reader {
+//				panic("mock out the Stdout method")
+//			},
+//			WaitFunc: func() (int, error) {
+//				panic("mock out the Wait method")
+//			},
+//		}
+//
+//		// use mockedheadlessProcess in code that requires headlessProcess
+//		// and then make assertions.
+//
+//	}
+type headlessProcessMock struct {
+	// PIDFunc mocks the PID method.
+	PIDFunc func() int
+
+	// SignalFunc mocks the Signal method.
+	SignalFunc func(sig syscall.Signal) error
+
+	// StderrFunc mocks the Stderr method.
+	StderrFunc func() io.Reader
+
+	// StdinFunc mocks the Stdin method.
+	StdinFunc func() io.WriteCloser
+
+	// StdoutFunc mocks the Stdout method.
+	StdoutFunc func() io.Reader
+
+	// WaitFunc mocks the Wait method.
+	WaitFunc func() (int, error)
+
+	// calls tracks calls to the methods.
+	calls struct {
+		// PID holds details about calls to the PID method.
+		PID []struct {
+		}
+		// Signal holds details about calls to the Signal method.
+		Signal []struct {
+			// Sig is the sig argument value.
+			Sig syscall.Signal
+		}
+		// Stderr holds details about calls to the Stderr method.
+		Stderr []struct {
+		}
+		// Stdin holds details about calls to the Stdin method.
+		Stdin []struct {
+		}
+		// Stdout holds details about calls to the Stdout method.
+		Stdout []struct {
+		}
+		// Wait holds details about calls to the Wait method.
+		Wait []struct {
+		}
+	}
+	lockPID    sync.RWMutex
+	lockSignal sync.RWMutex
+	lockStderr sync.RWMutex
+	lockStdin  sync.RWMutex
+	lockStdout sync.RWMutex
+	lockWait   sync.RWMutex
+}
+
+// PID calls PIDFunc.
+func (mock *headlessProcessMock) PID() int {
+	if mock.PIDFunc == nil {
+		panic("headlessProcessMock.PIDFunc: method is nil but headlessProcess.PID was just called")
+	}
+	callInfo := struct {
+	}{}
+	mock.lockPID.Lock()
+	mock.calls.PID = append(mock.calls.PID, callInfo)
+	mock.lockPID.Unlock()
+	return mock.PIDFunc()
+}
+
+// PIDCalls gets all the calls that were made to PID.
+// Check the length with:
+//
+//	len(mockedheadlessProcess.PIDCalls())
+func (mock *headlessProcessMock) PIDCalls() []struct {
+} {
+	var calls []struct {
+	}
+	mock.lockPID.RLock()
+	calls = mock.calls.PID
+	mock.lockPID.RUnlock()
+	return calls
+}
+
+// Signal calls SignalFunc.
+func (mock *headlessProcessMock) Signal(sig syscall.Signal) error {
+	if mock.SignalFunc == nil {
+		panic("headlessProcessMock.SignalFunc: method is nil but headlessProcess.Signal was just called")
+	}
+	callInfo := struct {
+		Sig syscall.Signal
+	}{
+		Sig: sig,
+	}
+	mock.lockSignal.Lock()
+	mock.calls.Signal = append(mock.calls.Signal, callInfo)
+	mock.lockSignal.Unlock()
+	return mock.SignalFunc(sig)
+}
+
+// SignalCalls gets all the calls that were made to Signal.
+// Check the length with:
+//
+//	len(mockedheadlessProcess.SignalCalls())
+func (mock *headlessProcessMock) SignalCalls() []struct {
+	Sig syscall.Signal
+} {
+	var calls []struct {
+		Sig syscall.Signal
+	}
+	mock.lockSignal.RLock()
+	calls = mock.calls.Signal
+	mock.lockSignal.RUnlock()
+	return calls
+}
+
+// Stderr calls StderrFunc.
+func (mock *headlessProcessMock) Stderr() io.Reader {
+	if mock.StderrFunc == nil {
+		panic("headlessProcessMock.StderrFunc: method is nil but headlessProcess.Stderr was just called")
+	}
+	callInfo := struct {
+	}{}
+	mock.lockStderr.Lock()
+	mock.calls.Stderr = append(mock.calls.Stderr, callInfo)
+	mock.lockStderr.Unlock()
+	return mock.StderrFunc()
+}
+
+// StderrCalls gets all the calls that were made to Stderr.
+// Check the length with:
+//
+//	len(mockedheadlessProcess.StderrCalls())
+func (mock *headlessProcessMock) StderrCalls() []struct {
+} {
+	var calls []struct {
+	}
+	mock.lockStderr.RLock()
+	calls = mock.calls.Stderr
+	mock.lockStderr.RUnlock()
+	return calls
+}
+
+// Stdin calls StdinFunc.
+func (mock *headlessProcessMock) Stdin() io.WriteCloser {
+	if mock.StdinFunc == nil {
+		panic("headlessProcessMock.StdinFunc: method is nil but headlessProcess.Stdin was just called")
+	}
+	callInfo := struct {
+	}{}
+	mock.lockStdin.Lock()
+	mock.calls.Stdin = append(mock.calls.Stdin, callInfo)
+	mock.lockStdin.Unlock()
+	return mock.StdinFunc()
+}
+
+// StdinCalls gets all the calls that were made to Stdin.
+// Check the length with:
+//
+//	len(mockedheadlessProcess.StdinCalls())
+func (mock *headlessProcessMock) StdinCalls() []struct {
+} {
+	var calls []struct {
+	}
+	mock.lockStdin.RLock()
+	calls = mock.calls.Stdin
+	mock.lockStdin.RUnlock()
+	return calls
+}
+
+// Stdout calls StdoutFunc.
+func (mock *headlessProcessMock) Stdout() io.Reader {
+	if mock.StdoutFunc == nil {
+		panic("headlessProcessMock.StdoutFunc: method is nil but headlessProcess.Stdout was just called")
+	}
+	callInfo := struct {
+	}{}
+	mock.lockStdout.Lock()
+	mock.calls.Stdout = append(mock.calls.Stdout, callInfo)
+	mock.lockStdout.Unlock()
+	return mock.StdoutFunc()
+}
+
+// StdoutCalls gets all the calls that were made to Stdout.
+// Check the length with:
+//
+//	len(mockedheadlessProcess.StdoutCalls())
+func (mock *headlessProcessMock) StdoutCalls() []struct {
+} {
+	var calls []struct {
+	}
+	mock.lockStdout.RLock()
+	calls = mock.calls.Stdout
+	mock.lockStdout.RUnlock()
+	return calls
+}
+
+// Wait calls WaitFunc.
+func (mock *headlessProcessMock) Wait() (int, error) {
+	if mock.WaitFunc == nil {
+		panic("headlessProcessMock.WaitFunc: method is nil but headlessProcess.Wait was just called")
+	}
+	callInfo := struct {
+	}{}
+	mock.lockWait.Lock()
+	mock.calls.Wait = append(mock.calls.Wait, callInfo)
+	mock.lockWait.Unlock()
+	return mock.WaitFunc()
+}
+
+// WaitCalls gets all the calls that were made to Wait.
+// Check the length with:
+//
+//	len(mockedheadlessProcess.WaitCalls())
+func (mock *headlessProcessMock) WaitCalls() []struct {
+} {
+	var calls []struct {
+	}
+	mock.lockWait.RLock()
+	calls = mock.calls.Wait
+	mock.lockWait.RUnlock()
 	return calls
 }

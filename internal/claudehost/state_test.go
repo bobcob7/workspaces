@@ -312,6 +312,23 @@ func TestTracker_Wrote(t *testing.T) {
 	})
 }
 
+func TestTracker_Waiting(t *testing.T) {
+	t.Parallel()
+	t.Run("a starting session becomes idle", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		tr.Waiting()
+		assert.Equal(t, session.StateIdle, tr.Status().State)
+	})
+	t.Run("a working session is left alone", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		observeAll(tr, fixture(t, "api_retry_401"))
+		tr.Waiting()
+		assert.Equal(t, session.StateSignedOut, tr.Status().State)
+	})
+}
+
 func TestTracker_Answered(t *testing.T) {
 	t.Parallel()
 	t.Run("an answer to the pending request clears the approval", func(t *testing.T) {

@@ -1,0 +1,168 @@
+// Command fakeclaude is a stand-in for claude -p in stream-json mode. The
+// claudehost tests build it and run the host against it.
+//
+// It reads user turns on stdin: "hi" answers with init, assistant and result;
+// "ask" or "ask <command>" writes a can_use_tool control_request and waits for
+// the control_response; "leak" answers with the OAuth token it was given;
+// "die" exits 3. EOF exits 0. SIGTERM waits $FAKECLAUDE_TERM_MS, then exits
+// 143. Every start appends "START" and its argv to $FAKECLAUDE_ARGV.
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/signal"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+const maxLine = 1 << 20
+
+func main() {
+	args := os.Args[1:]
+	record(args)
+	if os.Getenv("FAKECLAUDE_MISSING") == "1" && has(args, "--resume") {
+		fmt.Fprintln(os.Stderr, "No conversation found with session ID: "+value(args, "--resume"))
+		os.Exit(1)
+	}
+	handleTerm()
+	session := value(args, "--session-id")
+	if session == "" {
+		session = value(args, "--resume")
+	}
+	sc := bufio.NewScanner(os.Stdin)
+	sc.Buffer(make([]byte, 0, 64<<10), maxLine)
+	out := json.NewEncoder(os.Stdout)
+	turns := 0
+	for sc.Scan() {
+		var line struct {
+			Type    string `json:"type"`
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		}
+		if json.Unmarshal(sc.Bytes(), &line) != nil || line.Type != "user" {
+			continue
+		}
+		turns++
+		text := line.Message.Content
+		switch {
+		case text == "die":
+			os.Exit(3)
+		case text == "ask" || strings.HasPrefix(text, "ask "):
+			reply := ask(out, sc, session, strings.TrimSpace(strings.TrimPrefix(text, "ask")))
+			if reply == "" {
+				return
+			}
+			answer(out, session, turns, reply)
+		case text == "leak":
+			answer(out, session, turns, "token="+os.Getenv("CLAUDE_CODE_OAUTH_TOKEN"))
+		default:
+			answer(out, session, turns, "hello "+text)
+		}
+	}
+}
+
+// answer writes one turn: init, an assistant message, and the result.
+func answer(out *json.Encoder, session string, turns int, text string) {
+	_ = out.Encode(map[string]any{
+		"type": "system", "subtype": "init", "session_id": session, "cwd": cwd(),
+		"model": "fake", "permissionMode": "default", "claude_code_version": "0.0.0-fake",
+		"tools": []string{"Bash"}, "mcp_servers": []string{},
+	})
+	_ = out.Encode(map[string]any{
+		"type": "assistant", "session_id": session,
+		"message": map[string]any{"role": "assistant", "content": []map[string]any{{"type": "text", "text": text}}},
+	})
+	_ = out.Encode(map[string]any{
+		"type": "result", "subtype": "success", "is_error": false, "num_turns": turns,
+		"result": text, "stop_reason": "end_turn", "terminal_reason": "completed", "session_id": session,
+		"usage":              map[string]any{"input_tokens": 10, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0},
+		"total_cost_usd":     0.001,
+		"permission_denials": []any{},
+	})
+}
+
+// ask writes a control_request and waits for its response. It returns the
+// text to answer with, or "" when stdin ended first.
+func ask(out *json.Encoder, sc *bufio.Scanner, session, command string) string {
+	if command == "" {
+		command = "touch asked.txt"
+	}
+	input := map[string]any{"command": command}
+	_ = out.Encode(map[string]any{
+		"type": "control_request", "request_id": "req-1",
+		"request": map[string]any{
+			"subtype": "can_use_tool", "tool_name": "Bash", "input": input,
+			"tool_use_id": "toolu_1", "session_id": session,
+		},
+	})
+	for sc.Scan() {
+		var resp struct {
+			Type     string `json:"type"`
+			Response struct {
+				RequestID string `json:"request_id"`
+				Response  struct {
+					Behavior string `json:"behavior"`
+					Message  string `json:"message"`
+				} `json:"response"`
+			} `json:"response"`
+		}
+		if json.Unmarshal(sc.Bytes(), &resp) != nil || resp.Type != "control_response" {
+			continue
+		}
+		if resp.Response.Response.Behavior == "allow" {
+			return "allowed " + command
+		}
+		return "denied: " + resp.Response.Response.Message
+	}
+	return ""
+}
+
+// handleTerm makes SIGTERM wait $FAKECLAUDE_TERM_MS before the exit.
+func handleTerm() {
+	ch := make(chan os.Signal, 1)
+	signal.Notify(ch, syscall.SIGTERM)
+	go func() {
+		<-ch
+		ms, _ := strconv.Atoi(os.Getenv("FAKECLAUDE_TERM_MS"))
+		time.Sleep(time.Duration(ms) * time.Millisecond)
+		os.Exit(143)
+	}()
+}
+
+func record(args []string) {
+	path := os.Getenv("FAKECLAUDE_ARGV")
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintln(f, "START")
+	for _, a := range args {
+		fmt.Fprintln(f, a)
+	}
+}
+
+func has(args []string, name string) bool { return value(args, name) != "" }
+
+func value(args []string, name string) string {
+	for i, a := range args {
+		if a == name && i+1 < len(args) {
+			return args[i+1]
+		}
+	}
+	return ""
+}
+
+func cwd() string {
+	d, _ := os.Getwd()
+	return d
+}

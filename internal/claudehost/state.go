@@ -56,6 +56,14 @@ func (t *Tracker) Wrote() {
 	}
 }
 
+// Waiting records a session whose claude is resumed (or has exited when idle)
+// with nothing written: it waits for a message, so it is idle.
+func (t *Tracker) Waiting() {
+	if t.state == session.StateStarting {
+		t.setState(session.StateIdle, "")
+	}
+}
+
 // Answered clears a pending approval. An answer to another request is
 // ignored.
 func (t *Tracker) Answered(requestID string) {
