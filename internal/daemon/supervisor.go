@@ -992,6 +992,8 @@ func (s *Supervisor) runnerState(w *watchedRunner) string {
 		return runner.StateStarting
 	case session.StateIdle, session.StateNeedsApproval, session.StateSignedOut, session.StateLimited:
 		return runner.StateIdle
+	case session.StateWorking, session.StateStopped, session.StateFailed:
+		return w.state
 	}
 	return w.state
 }
