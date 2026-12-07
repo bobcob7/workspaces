@@ -185,6 +185,9 @@ const (
 	RunnerClaude = "claude"
 	// RunnerWS is ws's own runner.
 	RunnerWS = "ws"
+	// RunnerClaudeHeadless is a Claude Code driven over stream-json by the
+	// ws runner (ADR 0092).
+	RunnerClaudeHeadless = "claude-headless"
 )
 
 // Session is a workspace's session as ws reads it.

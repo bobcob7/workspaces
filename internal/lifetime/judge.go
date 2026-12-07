@@ -53,15 +53,19 @@ func (r *reader) judge(ctx context.Context, id string, rec *record) (*Session, v
 	case rec.sess.Kind == workspace.SessionShell:
 		return r.shell(id)
 	case rec.sess.Kind == workspace.SessionRunner:
-		return r.runner(id, rec.sess.RunnerSessionID, rec.sess.StartedAt)
+		return r.runner(id, rec.sess.RunnerSessionID, rec.sess.StartedAt, rec.sess.Runner)
 	}
 	return r.agent(ctx, rec.sess.ClaudeSessionID)
 }
 
 // runner judges a ws runner session (ADR 0063): gone only when its runner
 // directory doesn't exist, and kept, unknown, without a runner reader.
-func (r *reader) runner(id, runnerID string, recordedAt time.Time) (*Session, verdict) {
-	unknown := &Session{Kind: KindAgent, ID: runnerID, State: StateUnknown, Runner: RunnerWS}
+func (r *reader) runner(id, runnerID string, recordedAt time.Time, kind string) (*Session, verdict) {
+	which := RunnerWS
+	if kind == workspace.RunnerClaudeHeadless {
+		which = RunnerClaudeHeadless
+	}
+	unknown := &Session{Kind: KindAgent, ID: runnerID, State: StateUnknown, Runner: which}
 	runners := r.m.runners
 	if runners == nil {
 		return unknown, keep
@@ -76,10 +80,31 @@ func (r *reader) runner(id, runnerID string, recordedAt time.Time) (*Session, ve
 		ID:       runnerID,
 		State:    State(state),
 		PID:      pid,
-		Runner:   RunnerWS,
+		Runner:   which,
 		Model:    model,
 		WSRunner: runnerInfo(st, run, endpoint),
+		Blocked:  headlessBlocked(which, st),
 	}, keep
+}
+
+// headlessBlocked maps the extended state a claude-headless host writes to
+// status.json to why the child can't go on by itself (ADR 0092, design 7).
+// A ws runner, and any other state, is not blocked.
+func headlessBlocked(which string, st *runner.Status) *Blocked {
+	if which != RunnerClaudeHeadless || st == nil {
+		return nil
+	}
+	switch st.State {
+	case "needs_approval":
+		return &Blocked{Reason: BlockedApproval, Detail: st.Detail}
+	case "signed_out":
+		return &Blocked{Reason: BlockedSignedOut, Detail: st.Detail}
+	case "limited":
+		return &Blocked{Reason: BlockedLimited, Detail: st.Detail}
+	case "failed":
+		return &Blocked{Reason: BlockedFailed, Detail: st.Detail}
+	}
+	return nil
 }
 
 // currentRunner is the model and endpoint a run uses now: status.json's when

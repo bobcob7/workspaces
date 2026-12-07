@@ -520,3 +520,65 @@ func TestReader_agents(t *testing.T) {
 		assert.Equal(t, []string{"couldn't list Claude Code sessions, so no agent or abandoned workspace was removed: boom"}, f.m.Warnings())
 	})
 }
+
+func TestReader_runner_claudeHeadless(t *testing.T) {
+	recordedAt := testNow()
+	rec := &record{sess: workspace.Session{Kind: workspace.SessionRunner, RunnerSessionID: "rn-3f2a9c1e", Runner: workspace.RunnerClaudeHeadless, StartedAt: recordedAt}}
+	judged := func(t *testing.T, st *runner.Status, state string) *Session {
+		t.Helper()
+		f := newFixture(t)
+		f.m.UseRunners(&runnerReaderMock{
+			ExistsFunc: func(string) bool { return true },
+			StateFunc:  func(string, time.Time) (string, int, *runner.Status, *runner.Run) { return state, 42, st, nil },
+		})
+		sess, v := newReader(f.m, false).judge(t.Context(), "x", rec)
+		require.Equal(t, keep, v)
+		return sess
+	}
+	t.Run("a record without a runner reader is unknown, as claude-headless", func(t *testing.T) {
+		f := newFixture(t)
+		sess, v := newReader(f.m, false).judge(t.Context(), "x", rec)
+		assert.Equal(t, keep, v)
+		assert.Equal(t, &Session{Kind: KindAgent, ID: "rn-3f2a9c1e", State: StateUnknown, Runner: RunnerClaudeHeadless}, sess)
+	})
+	cases := []struct {
+		state  string
+		reason string
+	}{
+		{"needs_approval", BlockedApproval},
+		{"signed_out", BlockedSignedOut},
+		{"limited", BlockedLimited},
+		{"failed", BlockedFailed},
+	}
+	for _, tc := range cases {
+		t.Run(tc.state+" is blocked "+tc.reason, func(t *testing.T) {
+			sess := judged(t, &runner.Status{State: tc.state, Detail: "why " + tc.state}, "working")
+			assert.Equal(t, RunnerClaudeHeadless, sess.Runner)
+			assert.Equal(t, StateWorking, sess.State)
+			assert.Equal(t, 42, sess.PID)
+			assert.Equal(t, &Blocked{Reason: tc.reason, Detail: "why " + tc.state}, sess.Blocked)
+		})
+	}
+	for _, state := range []string{"working", "idle", "starting", ""} {
+		t.Run(state+" is not blocked", func(t *testing.T) {
+			sess := judged(t, &runner.Status{State: state}, "working")
+			assert.Nil(t, sess.Blocked)
+		})
+	}
+	t.Run("no status is not blocked", func(t *testing.T) {
+		assert.Nil(t, judged(t, nil, "unknown").Blocked)
+	})
+	t.Run("a ws runner with a failed state is never blocked", func(t *testing.T) {
+		f := newFixture(t)
+		f.m.UseRunners(&runnerReaderMock{
+			ExistsFunc: func(string) bool { return true },
+			StateFunc: func(string, time.Time) (string, int, *runner.Status, *runner.Run) {
+				return "working", 1, &runner.Status{State: "failed"}, nil
+			},
+		})
+		wsRec := &record{sess: workspace.Session{Kind: workspace.SessionRunner, RunnerSessionID: "rn-3f2a9c1e", Runner: workspace.RunnerWS, StartedAt: recordedAt}}
+		sess, _ := newReader(f.m, false).judge(t.Context(), "x", wsRec)
+		assert.Nil(t, sess.Blocked)
+		assert.Equal(t, RunnerWS, sess.Runner)
+	})
+}
