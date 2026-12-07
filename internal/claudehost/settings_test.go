@@ -13,11 +13,15 @@ func TestWriteSettings(t *testing.T) {
 	t.Run("writes the default profile exactly as the golden file, mode 0600", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), "state", "w1", "runner", "settings.json")
-		s := Settings{Permissions: Permissions{Allow: DefaultAllow, Deny: DefaultDeny}, EnabledPlugins: DisabledBuiltinPlugins()}
+		ws, cfg := "/golden/cfg/workspaces/ws-1", "/golden/cfg"
+		s := Settings{Permissions: Permissions{
+			Allow: ScopeFileAllow(DefaultAllow, ws),
+			Deny:  slicesConcat(DefaultDeny, ConfigDenyRules(ws, cfg, cfg+"/config.toml", cfg+"/secrets.env", cfg+"/state")),
+		}, EnabledPlugins: DisabledBuiltinPlugins()}
 		require.NoError(t, WriteSettings(path, s))
 		got, err := os.ReadFile(path)
 		require.NoError(t, err)
-		want, err := os.ReadFile(filepath.Join("testdata", "settings-defaults.golden.json"))
+		want, err := os.ReadFile(filepath.Join("testdata", "settings-strict.golden.json"))
 		require.NoError(t, err)
 		assert.Equal(t, string(want), string(got))
 		info, err := os.Stat(path)

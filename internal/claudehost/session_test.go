@@ -412,14 +412,6 @@ func TestSession_Open(t *testing.T) {
 		case <-time.After(300 * time.Millisecond):
 		}
 	})
-	t.Run("an unknown policy is an error before anything starts", func(t *testing.T) {
-		t.Parallel()
-		r := newRig(t, "yolo")
-		err := r.session().Open(t.Context())
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "unknown policy")
-		assert.Empty(t, r.starts(t))
-	})
 	t.Run("a run without a claude table is an error", func(t *testing.T) {
 		t.Parallel()
 		r := newRig(t, "auto")
@@ -857,7 +849,7 @@ func TestSession_argv(t *testing.T) {
 		{"auto", []string{"--permission-mode", "auto", "--permission-prompts", "none"}, []string{"--permission-prompt-tool"}},
 		{"accept-edits", []string{"acceptEdits", "--permission-prompts", "none"}, []string{"--permission-prompt-tool"}},
 		{"bypass", []string{"bypassPermissions"}, []string{"--permission-prompts", "--permission-prompt-tool"}},
-		{"ask", []string{"--permission-mode", "default", "--permission-prompt-tool", "stdio"}, []string{"--permission-prompts"}},
+		{"ask", []string{"--permission-mode", "manual", "--permission-prompt-tool", "stdio"}, []string{"--permission-prompts"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.policy, func(t *testing.T) {

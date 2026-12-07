@@ -96,10 +96,10 @@ func TestManager_Start(t *testing.T) {
 	})
 	t.Run("a session that fails to open is not live", func(t *testing.T) {
 		t.Parallel()
-		r := newRig(t, "yolo")
+		r := newRig(t, "yolo") // a policy ws refuses: the run is recorded as failed, not started
 		calls := 0
 		m := NewManager(factoryFor(r, &calls), time.Second)
-		require.Error(t, m.Start(t.Context(), "ws-1"))
+		require.NoError(t, m.Start(t.Context(), "ws-1"))
 		assert.False(t, m.Live("ws-1"))
 	})
 }

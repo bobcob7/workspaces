@@ -193,8 +193,7 @@ func ruleGlob(dir string) string { return "/" + filepath.ToSlash(dir) + "/**" }
 
 // ConfigDenyRules are deny rules for every path in protected: Read, Edit,
 // Write, Glob and Grep, in the // form, as given and symlink-resolved. A
-// directory is denied with /**, a file or a path that does not exist yet
-// exactly.
+// directory is denied with /**, a file exactly, and a path that does not exist yet both ways.
 //
 // Deny wins over allow, and ws keeps the workspace inside its config dir, so
 // a protected dir that holds the workspace cannot be one rule: its entries
@@ -207,14 +206,20 @@ func ConfigDenyRules(workspace string, protected ...string) []string {
 	wsDirs := spellings(workspace)
 	var add func(p string)
 	emit := func(p string) {
-		spec := "/" + filepath.ToSlash(p)
-		if fi, err := os.Stat(p); err == nil && fi.IsDir() {
-			spec = ruleGlob(p)
+		exact, glob := "/"+filepath.ToSlash(p), ruleGlob(p)
+		specs := []string{exact, glob} // a path that is not there yet may become either
+		if fi, err := os.Stat(p); err == nil {
+			specs = []string{exact}
+			if fi.IsDir() {
+				specs = []string{glob}
+			}
 		}
 		for _, tool := range fileToolNames {
-			if r := tool + "(" + spec + ")"; !seen[r] {
-				seen[r] = true
-				rules = append(rules, r)
+			for _, spec := range specs {
+				if r := tool + "(" + spec + ")"; !seen[r] {
+					seen[r] = true
+					rules = append(rules, r)
+				}
 			}
 		}
 	}

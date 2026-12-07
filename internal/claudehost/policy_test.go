@@ -223,7 +223,11 @@ func TestConfigDenyRules(t *testing.T) {
 		tok := filepath.Join(root, "tok")
 		require.NoError(t, os.WriteFile(tok, []byte("x"), 0o600))
 		got := ConfigDenyRules(ws, tok, filepath.Join(root, "missing.env"))
-		assert.Equal(t, append(rulesFor(tok, false), rulesFor(filepath.Join(root, "missing.env"), false)...), got)
+		missing := filepath.Join(root, "missing.env")
+		assert.Subset(t, got, rulesFor(tok, false))
+		assert.Subset(t, got, rulesFor(missing, false))
+		assert.Subset(t, got, rulesFor(missing, true), "a path that is not there yet may become a dir")
+		assert.NotSubset(t, got, rulesFor(tok, true), "an existing file is not a dir")
 	})
 	t.Run("both spellings of a symlinked config dir, no duplicates", func(t *testing.T) {
 		t.Parallel()
