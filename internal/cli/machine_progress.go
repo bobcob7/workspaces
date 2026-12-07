@@ -22,18 +22,22 @@ type progressJSON struct {
 	UpdatedAt *string `json:"updated_at"`
 }
 
-// rollupJSON is the steps in a workspace and everything below it.
+// rollupJSON is the steps in a workspace and everything below it. Retained is
+// how many of its done steps come from removed workspaces (ADR 0092).
 type rollupJSON struct {
 	Total    int      `json:"total"`
 	Done     int      `json:"done"`
 	Fraction *float64 `json:"fraction"`
+	Retained int      `json:"retained"`
 }
 
 // progressNodeJSON is one workspace of ws machine progress show's tree.
+// Removed is true for a workspace that is gone from the list (ADR 0092).
 type progressNodeJSON struct {
 	ID       string             `json:"id"`
 	Progress *progressJSON      `json:"progress"`
 	Rollup   rollupJSON         `json:"rollup"`
+	Removed  bool               `json:"removed"`
 	Children []progressNodeJSON `json:"children"`
 }
 
@@ -62,7 +66,7 @@ func (a *App) newMachineProgressCmd() *cobra.Command {
 			return cmd.Help()
 		}),
 	}
-	cmd.AddCommand(a.newMachineProgressSetCmd(), a.newMachineProgressStepCmd(), a.newMachineProgressShowCmd())
+	cmd.AddCommand(a.newMachineProgressSetCmd(), a.newMachineProgressStepCmd(), a.newMachineProgressShowCmd(), a.newMachineProgressResetCmd())
 	return cmd
 }
 
@@ -179,9 +183,17 @@ func (a *App) updateProgress(ctx context.Context, change func(*machine.Progress)
 	if err = p.Check(); err != nil {
 		return newError(codeProgressInvalid, err)
 	}
+	list, err := a.workspaces.List()
+	if err != nil {
+		return fmt.Errorf("listing workspaces: %w", err)
+	}
 	p.UpdatedAt = a.now().UTC().Truncate(time.Second)
+	p.Ancestors = ancestorsOf(list, caller)
 	if err = store.WriteProgress(root, caller, p); err != nil {
 		return fmt.Errorf("recording %s's progress: %w", caller, err)
+	}
+	if err = store.RemoveForgotten(root, caller); err != nil {
+		return err
 	}
 	node, err := a.callerProgress(ctx)
 	if err != nil {
@@ -201,7 +213,8 @@ func (a *App) callerProgress(ctx context.Context) (progressNodeJSON, error) {
 	if err != nil {
 		return progressNodeJSON{}, fmt.Errorf("listing workspaces: %w", err)
 	}
-	tree, err := progressTreeOf(machine.NewStore(a.paths.State), root, list, caller)
+	store := machine.NewStore(a.paths.State)
+	tree, err := progressTreeWithRemoved(store, root, list, caller, a.removedUnder(store, root, list))
 	if err != nil {
 		return progressNodeJSON{}, err
 	}
@@ -217,9 +230,47 @@ func (a *App) progressUpdate(node *progressNodeJSON) progressUpdateJSON {
 	return progressUpdateJSON{ID: node.ID, Progress: *node.Progress, Rollup: node.Rollup, Warnings: a.warnings()}
 }
 
-// progressTreeOf is id and its descendants in list, with the progress and
-// the outcome each workspace recorded under root.
+// progressTreeOf is id and its live descendants in list, without removed
+// workspaces: for callers that don't read them, see progressTreeWithRemoved.
 func progressTreeOf(store *machine.Store, root string, list []workspace.Workspace, id string) (*machine.ProgressNode, error) {
+	return progressTreeWithRemoved(store, root, list, id, nil)
+}
+
+// removedUnder is the removed workspaces under root, with every id in list
+// counted as live. Skipped records and truncation are warnings; a read that
+// fails is a warning and no removed workspaces.
+func (a *App) removedUnder(store *machine.Store, root string, list []workspace.Workspace) []machine.Removed {
+	live := make(map[string]bool, len(list))
+	for i := range list {
+		live[list[i].ID] = true
+	}
+	removed, skipped, truncated, err := store.RemovedUnder(root, live)
+	if err != nil {
+		a.warnOnce(fmt.Sprintf("couldn't read the removed workspaces under %s: %v", root, err))
+		return nil
+	}
+	for _, id := range skipped {
+		a.warnOnce(fmt.Sprintf("skipped removed workspace %s: its records don't read", id))
+	}
+	if truncated {
+		a.warnOnce(fmt.Sprintf("only the first %d removed workspaces under %s are read", machine.MaxRemoved, root))
+	}
+	return removed
+}
+
+// ancestorsOf is id's ancestors, nearest first, as progress.toml keeps them.
+func ancestorsOf(list []workspace.Workspace, id string) []string {
+	ancestors := machine.Ancestors(list, id)
+	if len(ancestors) > machine.MaxAncestors {
+		ancestors = ancestors[:machine.MaxAncestors]
+	}
+	return ancestors
+}
+
+// progressTreeWithRemoved is id and everything below it in list, with the
+// removed workspaces among them (ADR 0092), each with the progress and the
+// outcome it recorded under root.
+func progressTreeWithRemoved(store *machine.Store, root string, list []workspace.Workspace, id string, removed []machine.Removed) (*machine.ProgressNode, error) {
 	ids := []string{id}
 	for below := range descendants(list, id) {
 		ids = append(ids, below)
@@ -238,7 +289,7 @@ func progressTreeOf(store *machine.Store, root string, list []workspace.Workspac
 			outcomes[one] = outcome
 		}
 	}
-	return machine.ProgressTree(list, id, records, outcomes), nil
+	return machine.ProgressTree(list, id, records, outcomes, removed), nil
 }
 
 // childProgress is a child's own progress and rollup for ws machine wait and
@@ -246,7 +297,7 @@ func progressTreeOf(store *machine.Store, root string, list []workspace.Workspac
 // nil when it has no record and the rollup is nil until a step is planned; both
 // are nil when the tree can't be read, with a warning.
 func (a *App) childProgress(store *machine.Store, root string, list []workspace.Workspace, id string, remote []remoteChild) (*progressJSON, *rollupJSON) {
-	tree, err := progressTreeOf(store, root, list, id)
+	tree, err := progressTreeWithRemoved(store, root, list, id, a.removedUnder(store, root, list))
 	if err != nil {
 		a.warned = append(a.warned, fmt.Sprintf("couldn't read %s's progress: %v", id, err))
 		return nil, nil
@@ -257,9 +308,12 @@ func (a *App) childProgress(store *machine.Store, root string, list []workspace.
 	return nodeProgress(tree)
 }
 
-// addRollup is a plus b, saturated, as ws machine prints rollups.
+// addRollup is a plus b, saturated, as ws machine prints rollups, retained
+// steps included.
 func addRollup(a, b rollupJSON) rollupJSON {
-	return rollupInfo(machine.Rollup{Total: a.Total, Done: a.Done}.Add(machine.Rollup{Total: b.Total, Done: b.Done}))
+	x := machine.Rollup{Total: a.Total, Done: a.Done, Retained: a.Retained}
+	y := machine.Rollup{Total: b.Total, Done: b.Done, Retained: b.Retained}
+	return rollupInfo(x.Add(y))
 }
 
 // nodeProgress is the node's own progress, nil when it has no record, and its
@@ -277,7 +331,7 @@ func nodeProgress(tree *machine.ProgressNode) (*progressJSON, *rollupJSON) {
 }
 
 func progressNode(n *machine.ProgressNode) progressNodeJSON {
-	out := progressNodeJSON{ID: n.ID, Progress: progressInfo(n.Progress), Rollup: rollupInfo(n.Rollup), Children: []progressNodeJSON{}}
+	out := progressNodeJSON{ID: n.ID, Progress: progressInfo(n.Progress), Rollup: rollupInfo(n.Rollup), Removed: n.Removed, Children: []progressNodeJSON{}}
 	for _, c := range n.Children {
 		out.Children = append(out.Children, progressNode(c))
 	}
@@ -296,7 +350,7 @@ func progressInfo(p *machine.Progress) *progressJSON {
 }
 
 func rollupInfo(r machine.Rollup) rollupJSON {
-	out := rollupJSON{Total: r.Total, Done: r.Done}
+	out := rollupJSON{Total: r.Total, Done: r.Done, Retained: r.Retained}
 	if f, ok := r.Fraction(); ok {
 		out.Fraction = &f
 	}

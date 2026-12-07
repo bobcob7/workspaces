@@ -1,6 +1,6 @@
 import type { ClipboardEvent, DragEvent, JSX } from "react";
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, LinearProgress } from "@mui/material";
+import { Alert, Button } from "@mui/material";
 import type { ArtifactSummary } from "../../api";
 import { age, formatSize } from "../../format";
 import { useAppDispatch, useAppSelector } from "../../store";
@@ -10,6 +10,7 @@ import { ErrorState } from "../../ui/ErrorState";
 import { DocumentIcon, ImageIcon, TextIcon, UploadIcon } from "../../ui/icons";
 import { List, ListRow } from "../../ui/List";
 import { ListSkeleton } from "../../ui/ListSkeleton";
+import { ProgressBar } from "../../ui/ProgressBar";
 import { SearchField } from "../../ui/SearchField";
 import {
   artifactFilterChosen,
@@ -203,11 +204,7 @@ export const ArtifactsList = (): JSX.Element => {
         <div key={`${upload.name}-${index}`} className={styles.upload} role="status">
           <span>{`Uploading ${upload.name}…`}</span>
           {/* Determinate: the share of this upload's batch that has settled, since each file is one request. */}
-          <LinearProgress
-            variant="determinate"
-            value={(upload.done / upload.total) * 100}
-            aria-label={`Uploading ${upload.name}`}
-          />
+          <ProgressBar label={`Uploading ${upload.name}`} value={upload.done} max={upload.total} caption={null} />
         </div>
       ))}
       {body()}

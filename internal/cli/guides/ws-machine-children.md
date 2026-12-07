@@ -79,7 +79,7 @@ say how old it is. A warning for an offline environment is the only hint.
 
 A remote child's `rollup` counts its steps and its descendants', merged by the
 controller from each environment's last snapshot, each workspace counted once.
-An offline environment counts that last snapshot; a removed one counts nothing.
+An offline environment counts that last snapshot; a removed child keeps the done steps its last snapshot showed, as `retained` (its undone steps leave the total).
 
 ## Exit codes
 

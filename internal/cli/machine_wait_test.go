@@ -577,3 +577,58 @@ func TestApp_printSource(t *testing.T) {
 		assert.Equal(t, 1, countScopeOp(host.Calls(), "children"))
 	})
 }
+
+// retainedListingHost answers the first children listing with a retained child
+// done under parent a, and each later one with later.
+func retainedListingHost(t *testing.T, done int, later func() envproto.Reply) *childHost {
+	t.Helper()
+	listings := 0
+	return &childHost{answer: func(op string, _ json.RawMessage) envproto.Reply {
+		if op != "children" {
+			return envproto.Reply{Error: &envproto.ReplyError{Code: "usage", Message: "unexpected " + op}}
+		}
+		listings++
+		if listings > 1 {
+			return later()
+		}
+		return scopeOK(t, envproto.ScopeChildrenResult{Retained: []envproto.ScopeRetained{
+			{Environment: linuxRef.Name, Workspace: "gone", Parent: "a", Done: done},
+		}})
+	}}
+}
+
+func TestApp_runMachineWait_retainedRemote(t *testing.T) {
+	prepare := func(t *testing.T) *mockedApp {
+		t.Helper()
+		e := newWaitApp(t)
+		writeCallerScope(t, e.app.paths.State, linuxRef)
+		require.NoError(t, machine.NewStore(e.app.paths.State).WriteProgress("boss", "a", &machine.Progress{Total: 2, Done: 1}))
+		writePassResult(t, e, "a")
+		scriptListing(e, map[string]lifetime.State{"a": lifetime.StateIdle})
+		return e
+	}
+	t.Run("the first listing's removed remote children count in the item's rollup", func(t *testing.T) {
+		e := prepare(t)
+		offline := envproto.Reply{Error: &envproto.ReplyError{Code: string(codeEnvironmentOffline), Message: "linux is offline"}}
+		serveDaemonWith(t, e.app, retainedListingHost(t, 2, func() envproto.Reply { return offline }))
+		require.NoError(t, e.app.runMachineWait(t.Context(), []string{"a"}, waitOptions(time.Minute)))
+		item := parseWait(t, e.stdout.String()).Children[0]
+		require.NotNil(t, item.Rollup)
+		assert.Equal(t, 4, item.Rollup.Total)
+		assert.Equal(t, 3, item.Rollup.Done)
+		assert.Equal(t, 2, item.Rollup.Retained)
+	})
+	t.Run("the refreshed listing's removed remote children count in the item's rollup", func(t *testing.T) {
+		e := prepare(t)
+		refreshed := scopeOK(t, envproto.ScopeChildrenResult{Retained: []envproto.ScopeRetained{
+			{Environment: linuxRef.Name, Workspace: "gone", Parent: "a", Done: 5},
+		}})
+		serveDaemonWith(t, e.app, retainedListingHost(t, 2, func() envproto.Reply { return refreshed }))
+		require.NoError(t, e.app.runMachineWait(t.Context(), []string{"a"}, waitOptions(time.Minute)))
+		item := parseWait(t, e.stdout.String()).Children[0]
+		require.NotNil(t, item.Rollup)
+		assert.Equal(t, 7, item.Rollup.Total)
+		assert.Equal(t, 6, item.Rollup.Done)
+		assert.Equal(t, 5, item.Rollup.Retained)
+	})
+}

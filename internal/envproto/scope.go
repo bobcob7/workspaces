@@ -130,6 +130,17 @@ type ScopeEnv struct {
 // ScopeChildrenResult is the result of scope.children.
 type ScopeChildrenResult struct {
 	Children []ScopeChild `json:"children"`
+	// Retained are the removed cross-environment children of the caller's
+	// workspace and descendants, whose done steps their parent keeps (ADR 0092 D2).
+	Retained []ScopeRetained `json:"retained,omitempty"`
+}
+
+// ScopeRetained is a removed cross-environment child that its parent keeps the done steps of.
+type ScopeRetained struct {
+	Environment string `json:"environment"` // name
+	Workspace   string `json:"workspace"`
+	Parent      string `json:"parent"`
+	Done        int    `json:"done"`
 }
 
 // ScopeChild is one cross-environment child in a scope.children result.
@@ -147,8 +158,9 @@ type ScopeChild struct {
 
 // ScopeRollup is the steps of a scope child and everything below it.
 type ScopeRollup struct {
-	Total int `json:"total"`
-	Done  int `json:"done"`
+	Total    int `json:"total"`
+	Done     int `json:"done"`
+	Retained int `json:"retained,omitempty"` // ADR 0092; 0 from an older controller
 }
 
 // scopeOpSpec returns the rule of a scope operation or machine.record.

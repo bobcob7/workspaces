@@ -1,12 +1,14 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -15,6 +17,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/environment"
 	"github.com/bobcob7/workspaces/internal/envscope"
 	"github.com/bobcob7/workspaces/internal/lifetime"
+	"github.com/bobcob7/workspaces/internal/lockfile"
 	"github.com/bobcob7/workspaces/internal/machine"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
@@ -165,5 +168,83 @@ func TestApp_mergeRollups(t *testing.T) {
 		assertRollup(t, entryOf(t, runScopeList(t, e), "local", "plan").Rollup, 9, 5)
 		got := runRollupList(t, e, listOptions{envs: []string{"linux-server"}})
 		assertRollup(t, entryOf(t, got, "linux-server", "ip-1").Rollup, 2, 2)
+	})
+}
+
+// retainRemoteChild keeps done steps of remote child ip-1 on env under the
+// local workspace plan, as the controller does when the child is gone.
+func retainRemoteChild(t *testing.T, e *mockedApp, env string, done int) {
+	t.Helper()
+	store := envscope.NewRetainedStore(e.app.paths.Environments)
+	require.NoError(t, store.See(t.Context(), env, "ip-1", done, testNow()))
+	require.NoError(t, store.Drop(t.Context(), env, "ip-1", &envscope.Parent{Environment: envscope.Local, Workspace: "plan"}, true, testNow()))
+}
+
+func TestApp_mergeRollups_retained(t *testing.T) {
+	t.Run("a removed remote child's done steps stay in its local parent's rollup", func(t *testing.T) {
+		e := localPlanApp(t, false, false)
+		rec := linuxWithSnapshot(t, e)
+		putLedgerEntry(t, e.app, &envscope.Entry{Environment: rec.ID, Workspace: "ip-9", Scope: []string{envscope.Local, rec.ID}, Parent: &envscope.Parent{Environment: envscope.Local, Workspace: "plan"}})
+		retainRemoteChild(t, e, rec.ID, 2)
+		r := entryOf(t, runScopeList(t, e), "local", "plan").Rollup
+		assertRollup(t, r, 6, 3)
+		assert.Equal(t, 2, r.Retained)
+	})
+	t.Run("a retained child that is listed again counts once", func(t *testing.T) {
+		e := localPlanApp(t, false, false)
+		rec := linuxWithSnapshot(t, e, remoteRollupWorkspace("ip-1", 2, 2))
+		putLedgerEntry(t, e.app, &envscope.Entry{Environment: rec.ID, Workspace: "ip-1", Scope: []string{envscope.Local, rec.ID}, Parent: &envscope.Parent{Environment: envscope.Local, Workspace: "plan"}})
+		retainRemoteChild(t, e, rec.ID, 2)
+		r := entryOf(t, runScopeList(t, e), "local", "plan").Rollup
+		assertRollup(t, r, 6, 3)
+		assert.Equal(t, 0, r.Retained)
+	})
+}
+
+// holdRetainedLock holds retained.json's lock until the test ends, so a read or
+// write of it waits for its context.
+func holdRetainedLock(t *testing.T, e *mockedApp) {
+	t.Helper()
+	unlock, err := lockfile.Exclusive(t.Context(), filepath.Join(e.app.paths.Environments, "retained.lock"))
+	require.NoError(t, err)
+	t.Cleanup(unlock)
+}
+
+// returnsWithin runs fn and fails the test when it is still running after
+// five seconds: it ignored its context.
+func returnsWithin(t *testing.T, what string, fn func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		fn()
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("%s ignored its context while retained.json's lock was held", what)
+	}
+}
+
+func TestApp_mergeRollups_context(t *testing.T) {
+	t.Run("a list stops waiting for retained.json when its context ends, with a warning", func(t *testing.T) {
+		e := localPlanApp(t, false, false)
+		rec := linuxWithSnapshot(t, e)
+		putLedgerEntry(t, e.app, &envscope.Entry{Environment: rec.ID, Workspace: "ip-9", Scope: []string{envscope.Local, rec.ID}, Parent: &envscope.Parent{Environment: envscope.Local, Workspace: "plan"}})
+		holdRetainedLock(t, e)
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		e.app.global.json = true
+		returnsWithin(t, "ws list", func() { require.NoError(t, e.app.runList(ctx, &listOptions{})) })
+		assert.Contains(t, strings.Join(e.app.warned, "\n"), "couldn't read the retained steps")
+	})
+}
+
+func TestStepsOf(t *testing.T) {
+	t.Run("a null rollup has no steps", func(t *testing.T) {
+		assert.Equal(t, envscope.Steps{}, stepsOf(nil))
+	})
+	t.Run("a rollup keeps its retained steps", func(t *testing.T) {
+		assert.Equal(t, envscope.Steps{Total: 4, Done: 3, Retained: 2}, stepsOf(&rollupJSON{Total: 4, Done: 3, Retained: 2}))
 	})
 }

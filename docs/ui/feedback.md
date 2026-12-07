@@ -88,7 +88,7 @@ skeleton, over 10 s a progress bar[^nng-skeleton].
 | Refresh after a user action | Keep the old content; 2px indeterminate `LinearProgress` at the top of the region | 400ms | Never blank the content |
 | Background polling (4 s agents, 10 s loops, 15 s stats) | Nothing | — | The top-bar refresh spinner goes (audit A45). Where freshness matters, show "Updated 14:02" in Meta |
 | Polling failing | After 3 failed polls in a row: warning banner "Couldn't refresh since 14:02. Retrying." with `Retry now` | — | Stats today hides poll errors (audit A42) |
-| Long task with known progress (clone, upload) | Determinate `LinearProgress` + "Cloning owner/repo… 40 %" | 0 | |
+| Long task with known progress (clone, upload) | Determinate `ProgressBar` + "Cloning owner/repo… 40 %" | 0 | |
 | Long task with unknown progress over 10 s | Inline status text that updates ("Waiting for the review agent… 1 of 4 profiles submitted") | — | |
 
 Only two spinner sizes: 16px and 24px. Every spinner has an accessible
@@ -98,7 +98,7 @@ name. No "Loading..." text without an indicator; the ellipsis is always `…`.
 
 A bulk run (several agents resumed or removed, ADR 0090) shows its progress in the Agents list's bulk bar, not in a dialog:
 
-- a determinate `LinearProgress` and the text `{verb}… n of N` (`Resuming…` or `Removing…`), with `Stop`; a resume names the current agent: `Resuming… 2 of 5 · {name}`, and runs children before their parents;
+- a determinate `ProgressBar` and the text `{verb}… n of N` (`Resuming…` or `Removing…`), with `Stop`; a resume names the current agent: `Resuming… 2 of 5 · {name}`, and runs children before their parents;
 - each running row shows a 16px spinner labelled with its name; a failed row gets the `failed` danger tag and a cancelled one the `not started` tag;
 - one result toast at the end, with the wording and actions in [design.md §4](../design/bulk-agent-actions/design.md#4-bulk-runner-t5): an error toast stays until dismissed and offers `Retry`, and its `Details` lists one line per failure, plus `{child} failed before its parent {parent} was resumed` (resume) or `{child} could not be removed and is now a top-level agent` (remove) when a parent went on after its failed child.
 

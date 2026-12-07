@@ -251,9 +251,10 @@ describe("ArtifactsList", () => {
 
     expect(await screen.findByText("Uploading screenshot-fit.png…")).toBeInTheDocument();
     await waitFor(() =>
-      expect(screen.getByRole("progressbar", { name: "Uploading screenshot-fit.png" })).toHaveAttribute("aria-valuenow", "50"),
+      expect(screen.getByRole("progressbar", { name: "Uploading screenshot-fit.png" })).toHaveAttribute("aria-valuenow", "1"),
     );
-    expect(screen.getByRole("progressbar", { name: "Uploading notes.txt" })).toHaveAttribute("aria-valuenow", "50");
+    expect(screen.getByRole("progressbar", { name: "Uploading screenshot-fit.png" })).toHaveAttribute("aria-valuemax", "2");
+    expect(screen.getByRole("progressbar", { name: "Uploading notes.txt" })).toHaveAttribute("aria-valuenow", "1");
   });
 
   it("shows an upload failure inline, naming the file", async () => {

@@ -432,6 +432,39 @@ pub async fn set_workspace_hidden(
         .await
 }
 
+/// `ws progress reset --removed -- <id>` (ADR 0092 D3).
+pub fn reset_progress_args(workspace_id: &str) -> Vec<String> {
+    let mut args = strings(&["progress", "reset", "--removed", "--"]);
+    args.push(workspace_id.to_string());
+    args
+}
+
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
+pub struct ProgressResetInfo {
+    pub own: bool,
+    pub forgotten: u64,
+}
+
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
+pub struct ProgressReset {
+    pub id: String,
+    pub reset: ProgressResetInfo,
+}
+
+/// Forgets the steps removed agents keep in a local workspace's rollup.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn reset_progress(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    environment: Option<String>,
+) -> CmdResult<ProgressReset> {
+    refuse_remote(environment.as_deref(), "Forgetting removed agents' steps")?;
+    state
+        .runner
+        .ws_json(&reset_progress_args(&workspace_id))
+        .await
+}
+
 /// The app's version, and the `ws` and `claude` it runs, for Settings >
 /// About.
 #[cfg(feature = "desktop")]
@@ -1136,6 +1169,35 @@ mod tests {
             .unwrap();
         assert_eq!(set.id, "x-d8efb24f");
         assert!(set.hidden);
+    }
+
+    #[test]
+    fn reset_progress_args_forget_removed_steps() {
+        assert_eq!(
+            reset_progress_args("-x"),
+            ["progress", "reset", "--removed", "--", "-x"]
+        );
+    }
+
+    #[tokio::test]
+    async fn reset_progress_runs_ws_progress_reset() {
+        let dir = fake_programs(
+            r#"printf '{"id":"%s","reset":{"own":false,"forgotten":2}}' "$6""#,
+            "exit 0",
+        );
+        let runner = Runner::new(dir.path().display().to_string());
+        let reset: ProgressReset = runner
+            .ws_json(&reset_progress_args("x-d8efb24f"))
+            .await
+            .unwrap();
+        assert_eq!(reset.id, "x-d8efb24f");
+        assert_eq!(
+            reset.reset,
+            ProgressResetInfo {
+                own: false,
+                forgotten: 2
+            }
+        );
     }
 
     #[tokio::test]

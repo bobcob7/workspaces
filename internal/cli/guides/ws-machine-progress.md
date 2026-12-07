@@ -4,6 +4,7 @@
 ws machine progress set [--name <name>] [--total <n>] [--done <n>] [--note <text>]
 ws machine progress step [--by <n>] [--note <text>]
 ws machine progress show
+ws machine progress reset [--own] [--removed]
 ```
 
 Reports how many steps your task has and has finished, with a short name, so
@@ -27,9 +28,12 @@ before `result`; it is mainly for seeing your descendants' trees.
   raising or lowering `--total` leaves `done` alone, and `--done` leaves `total` alone.
 - `step`: add `--by` (default 1) to done.
 - `show`: your progress and the tree of your descendants, with a rollup per workspace.
+- `reset`: with `--own`, set your done steps to 0 and clear your note; with `--removed`, forget the steps of removed workspaces under you. Neither flag means both.
 
 `set` and `step` print a small object, `{"id", "progress", "rollup", "warnings"}`:
-your own record and your rollup. Only `show` adds the `tree` of descendants.
+your own record and your rollup. `show` adds the `tree` of descendants, and
+`reset` adds a `reset` object, `{"own", "forgotten"}`: whether your own record
+was reset, and how many removed workspaces were forgotten.
 
 ## Rules
 
@@ -37,6 +41,7 @@ your own record and your rollup. Only `show` adds the `tree` of descendants.
 - `0 <= done <= total <= 1000000`. To go past total, raise `--total` first.
 - A rollup is the steps of that workspace and everything below it; `fraction`
   is `null` while no step is planned.
+- A removed workspace keeps its done steps in your rollup, as both done and total; its undone steps leave the total. `retained` says how many of `done` come from removed workspaces. `reset --removed` forgets them.
 - `set` and `step` print a local-only rollup: children on other environments
   are added only by `show`.
 - You write only your own record, and read yours and your descendants'.

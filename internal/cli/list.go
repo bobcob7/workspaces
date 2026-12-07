@@ -183,7 +183,7 @@ func (a *App) runList(ctx context.Context, opts *listOptions) error {
 	switch {
 	case a.global.json:
 		a.annotateScopes(ctx, entries, presence)
-		a.mergeRollups(entries) //nolint:contextcheck // the ledger, snapshot and workspace reads take no context
+		a.mergeRollups(ctx, entries)
 		return a.writeJSON(listJSON{Workspaces: entries, HiddenCount: hidden, Warnings: a.warnings()})
 	case opts.idsOnly:
 		for i := range entries {
@@ -559,19 +559,26 @@ func (a *App) listedWorkspaces(entries []lifetime.Entry, unknown []string, loopR
 	}
 	out := a.listWorkspaces(entries, unknown, loopRuns)
 	store := machine.NewStore(a.paths.State)
+	removed := map[string][]machine.Removed{}
 	for i := range out {
-		if out[i].ID != nil {
-			out[i].Progress, out[i].Rollup = a.workspaceProgress(store, list, *out[i].ID)
+		if out[i].ID == nil {
+			continue
 		}
+		root := machine.Root(list, *out[i].ID)
+		if _, read := removed[root]; !read {
+			removed[root] = a.removedUnder(store, root, list)
+		}
+		out[i].Progress, out[i].Rollup = a.workspaceProgress(store, list, *out[i].ID, removed[root])
 	}
 	return out, nil
 }
 
 // workspaceProgress is id's own progress and its rollup in the tree under its
-// root. The rollup is null when no step is planned. Both are null when the
-// tree can't be read, which is a warning.
-func (a *App) workspaceProgress(store *machine.Store, list []workspace.Workspace, id string) (*progressJSON, *rollupJSON) {
-	tree, err := progressTreeOf(store, machine.Root(list, id), list, id)
+// root, with removed the removed workspaces under that root. The rollup is null
+// when no step is planned. Both are null when the tree can't be read, which is
+// a warning.
+func (a *App) workspaceProgress(store *machine.Store, list []workspace.Workspace, id string, removed []machine.Removed) (*progressJSON, *rollupJSON) {
+	tree, err := progressTreeWithRemoved(store, machine.Root(list, id), list, id, removed)
 	if err != nil {
 		a.warnOnce(fmt.Sprintf("couldn't read %s's progress: %v", id, err))
 		return nil, nil
