@@ -231,7 +231,9 @@ func TestUserTurn(t *testing.T) {
 	t.Parallel()
 	t.Run("a plain message", func(t *testing.T) {
 		t.Parallel()
-		assert.Equal(t, `{"type":"user","message":{"role":"user","content":"hi"}}`+"\n", string(UserTurn("hi")))
+		line := UserTurn("hi")
+		assert.JSONEq(t, `{"type":"user","message":{"role":"user","content":"hi"}}`, string(line))
+		assert.Equal(t, byte('\n'), line[len(line)-1])
 	})
 	t.Run("quotes and newlines stay one line of valid JSON", func(t *testing.T) {
 		t.Parallel()
@@ -254,16 +256,19 @@ func TestControlResponse(t *testing.T) {
 	t.Run("allow runs the tool with the input it asked for", func(t *testing.T) {
 		t.Parallel()
 		line := ControlResponse("req-fake-0001", true, []byte(`{"command":"touch q.txt"}`), "")
-		assert.Equal(t, `{"type":"control_response","response":{"subtype":"success","request_id":"req-fake-0001","response":{"behavior":"allow","updatedInput":{"command":"touch q.txt"}}}}`+"\n", string(line))
+		assert.JSONEq(t, `{"type":"control_response","response":{"subtype":"success","request_id":"req-fake-0001","response":{"behavior":"allow","updatedInput":{"command":"touch q.txt"}}}}`, string(line))
+		assert.Equal(t, byte('\n'), line[len(line)-1])
 	})
 	t.Run("allow without input sends an empty object", func(t *testing.T) {
 		t.Parallel()
 		line := ControlResponse("req-fake-0001", true, nil, "")
-		assert.Equal(t, `{"type":"control_response","response":{"subtype":"success","request_id":"req-fake-0001","response":{"behavior":"allow","updatedInput":{}}}}`+"\n", string(line))
+		assert.JSONEq(t, `{"type":"control_response","response":{"subtype":"success","request_id":"req-fake-0001","response":{"behavior":"allow","updatedInput":{}}}}`, string(line))
+		assert.Equal(t, byte('\n'), line[len(line)-1])
 	})
 	t.Run("deny tells the agent why", func(t *testing.T) {
 		t.Parallel()
 		line := ControlResponse("req-fake-0001", false, nil, "denied by ws policy")
-		assert.Equal(t, `{"type":"control_response","response":{"subtype":"success","request_id":"req-fake-0001","response":{"behavior":"deny","message":"denied by ws policy"}}}`+"\n", string(line))
+		assert.JSONEq(t, `{"type":"control_response","response":{"subtype":"success","request_id":"req-fake-0001","response":{"behavior":"deny","message":"denied by ws policy"}}}`, string(line))
+		assert.Equal(t, byte('\n'), line[len(line)-1])
 	})
 }

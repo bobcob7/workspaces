@@ -207,7 +207,8 @@ func contentBlocks(raw jsontext.Value) ([]StreamBlock, error) {
 		return nil, fmt.Errorf("parsing message content: %w", err)
 	}
 	blocks := make([]StreamBlock, 0, len(wire))
-	for _, b := range wire {
+	for i := range wire {
+		b := &wire[i]
 		content, err := toolResultText(b.Content)
 		if err != nil {
 			return nil, err
@@ -279,28 +280,20 @@ func parseResult(line []byte, ev *StreamEvent) error {
 		TerminalReason: w.TerminalReason,
 		APIErrorStatus: w.APIErrorStatus,
 		APIErrorType:   w.APIErrorType,
-		Usage:          w.Usage.stream(),
+		Usage:          StreamUsage(w.Usage),
 		CostUSD:        w.TotalCostUSD,
 		Denials:        len(w.Denials),
 	}
 	return nil
 }
 
-// wireUsage is a result's usage object.
+// wireUsage is a result's usage object. It has StreamUsage's fields, so the
+// two convert to each other.
 type wireUsage struct {
 	InputTokens              int `json:"input_tokens"`
 	OutputTokens             int `json:"output_tokens"`
 	CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
 	CacheReadInputTokens     int `json:"cache_read_input_tokens"`
-}
-
-func (u wireUsage) stream() StreamUsage {
-	return StreamUsage{
-		InputTokens:              u.InputTokens,
-		OutputTokens:             u.OutputTokens,
-		CacheCreationInputTokens: u.CacheCreationInputTokens,
-		CacheReadInputTokens:     u.CacheReadInputTokens,
-	}
 }
 
 func parseDenied(line []byte, ev *StreamEvent) error {
