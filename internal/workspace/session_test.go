@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -20,7 +21,7 @@ func TestStore_RecordSession(t *testing.T) {
 		putWorkspace(t, s, "x", testNow())
 		require.NoError(t, s.RecordSession("x", SessionShell, ""))
 		var got Session
-		_, err := toml.DecodeFile(s.sessionPath("x"), &got)
+		_, err := toml.DecodeFile(testSessionPath(s), &got)
 		require.NoError(t, err)
 		assert.Equal(t, Session{Version: 1, Kind: SessionShell, StartedAt: testNow()}, got)
 	})
@@ -29,7 +30,7 @@ func TestStore_RecordSession(t *testing.T) {
 		s := newTestStore(t, nil, nil)
 		putWorkspace(t, s, "x", testNow())
 		require.NoError(t, s.RecordSession("x", SessionClaude, "e8cdf5d8"))
-		data, err := os.ReadFile(s.sessionPath("x"))
+		data, err := os.ReadFile(testSessionPath(s))
 		require.NoError(t, err)
 		assert.Contains(t, string(data), `claude_session_id = "e8cdf5d8"`)
 	})
@@ -64,7 +65,7 @@ func TestStore_Session(t *testing.T) {
 	t.Run("a record without a version is version 1", func(t *testing.T) {
 		t.Parallel()
 		s := newTestStore(t, nil, nil)
-		writeFile(t, s.sessionPath("x"), "kind = \"shell\"\n")
+		writeFile(t, testSessionPath(s), "kind = \"shell\"\n")
 		got, err := s.Session("x")
 		require.NoError(t, err)
 		assert.Equal(t, Session{Version: 1, Kind: SessionShell}, got)
@@ -72,7 +73,7 @@ func TestStore_Session(t *testing.T) {
 	t.Run("a runner record is version 2", func(t *testing.T) {
 		t.Parallel()
 		s := newTestStore(t, nil, nil)
-		writeFile(t, s.sessionPath("x"), "version = 2\nkind = \"runner\"\nrunner_session_id = \"rn-3f2a9c1e\"\n")
+		writeFile(t, testSessionPath(s), "version = 2\nkind = \"runner\"\nrunner_session_id = \"rn-3f2a9c1e\"\n")
 		got, err := s.Session("x")
 		require.NoError(t, err)
 		assert.Equal(t, Session{Version: 2, Kind: SessionRunner, RunnerSessionID: "rn-3f2a9c1e"}, got)
@@ -80,7 +81,7 @@ func TestStore_Session(t *testing.T) {
 	t.Run("a version 3 headless record", func(t *testing.T) {
 		t.Parallel()
 		s := newTestStore(t, nil, nil)
-		writeFile(t, s.sessionPath("x"), "version = 3\nkind = \"runner\"\nrunner_session_id = \"rn-3f2a9c1e\"\nprovider = \"claude\"\nprovider_session = \"0b9f2c1e-5d7a-4c3b-8e21-9a6f4d2b7c10\"\nrunner = \"claude-headless\"\nconversation = \"0b9f2c1e-5d7a-4c3b-8e21-9a6f4d2b7c10\"\nconfig_dir = \"/cfg/state/x/claude\"\n")
+		writeFile(t, testSessionPath(s), "version = 3\nkind = \"runner\"\nrunner_session_id = \"rn-3f2a9c1e\"\nprovider = \"claude\"\nprovider_session = \"0b9f2c1e-5d7a-4c3b-8e21-9a6f4d2b7c10\"\nrunner = \"claude-headless\"\nconversation = \"0b9f2c1e-5d7a-4c3b-8e21-9a6f4d2b7c10\"\nconfig_dir = \"/cfg/state/x/claude\"\n")
 		got, err := s.Session("x")
 		require.NoError(t, err)
 		assert.Equal(t, Session{
@@ -92,14 +93,14 @@ func TestStore_Session(t *testing.T) {
 	t.Run("a newer version", func(t *testing.T) {
 		t.Parallel()
 		s := newTestStore(t, nil, nil)
-		writeFile(t, s.sessionPath("x"), "version = 4\nkind = \"shell\"\nhost = \"h\"\n")
+		writeFile(t, testSessionPath(s), "version = 4\nkind = \"shell\"\nhost = \"h\"\n")
 		_, err := s.Session("x")
 		assert.ErrorContains(t, err, "written by a newer ws (version 4; this ws reads up to 3); upgrade ws")
 	})
 	t.Run("a negative version", func(t *testing.T) {
 		t.Parallel()
 		s := newTestStore(t, nil, nil)
-		writeFile(t, s.sessionPath("x"), "version = -1\nkind = \"shell\"\n")
+		writeFile(t, testSessionPath(s), "version = -1\nkind = \"shell\"\n")
 		_, err := s.Session("x")
 		assert.ErrorContains(t, err, "unsupported version -1")
 	})
@@ -111,7 +112,7 @@ func TestStore_Session(t *testing.T) {
 	t.Run("unparsable", func(t *testing.T) {
 		t.Parallel()
 		s := newTestStore(t, nil, nil)
-		writeFile(t, s.sessionPath("x"), "kind = ")
+		writeFile(t, testSessionPath(s), "kind = ")
 		_, err := s.Session("x")
 		require.Error(t, err)
 		assert.NotErrorIs(t, err, ErrNoSession)
@@ -119,28 +120,28 @@ func TestStore_Session(t *testing.T) {
 	t.Run("unknown key", func(t *testing.T) {
 		t.Parallel()
 		s := newTestStore(t, nil, nil)
-		writeFile(t, s.sessionPath("x"), "kind = \"shell\"\npid = 3\n")
+		writeFile(t, testSessionPath(s), "kind = \"shell\"\npid = 3\n")
 		_, err := s.Session("x")
 		assert.ErrorContains(t, err, "unknown key pid")
 	})
 	t.Run("unknown kind", func(t *testing.T) {
 		t.Parallel()
 		s := newTestStore(t, nil, nil)
-		writeFile(t, s.sessionPath("x"), "kind = \"vm\"\n")
+		writeFile(t, testSessionPath(s), "kind = \"vm\"\n")
 		_, err := s.Session("x")
 		assert.ErrorContains(t, err, `unknown session kind "vm"`)
 	})
 	t.Run("an agent without its session id", func(t *testing.T) {
 		t.Parallel()
 		s := newTestStore(t, nil, nil)
-		writeFile(t, s.sessionPath("x"), "kind = \"claude\"\nclaude_session_id = \"\"\n")
+		writeFile(t, testSessionPath(s), "kind = \"claude\"\nclaude_session_id = \"\"\n")
 		_, err := s.Session("x")
 		assert.ErrorContains(t, err, "without a claude_session_id")
 	})
 	t.Run("unreadable", func(t *testing.T) {
 		t.Parallel()
 		s := newTestStore(t, nil, nil)
-		require.NoError(t, os.MkdirAll(s.sessionPath("x"), 0o750))
+		require.NoError(t, os.MkdirAll(testSessionPath(s), 0o750))
 		_, err := s.Session("x")
 		require.Error(t, err)
 		assert.NotErrorIs(t, err, ErrNoSession)
@@ -247,7 +248,7 @@ func TestStore_Abandoned(t *testing.T) {
 		t.Parallel()
 		s := newTestStore(t, nil, nil)
 		putWorkspace(t, s, "x", testNow())
-		writeFile(t, s.sessionPath("x"), "kind = ")
+		writeFile(t, testSessionPath(s), "kind = ")
 		age(t, s, "x", time.Hour)
 		_, err := s.Abandoned("x")
 		assert.Error(t, err)
@@ -350,14 +351,14 @@ func TestStore_RecordAgentSession(t *testing.T) {
 		}
 		require.NoError(t, s.RecordAgentSession("x", a))
 		var got Session
-		_, err := toml.DecodeFile(s.sessionPath("x"), &got)
+		_, err := toml.DecodeFile(testSessionPath(s), &got)
 		require.NoError(t, err)
 		assert.Equal(t, Session{
 			Version: 3, Kind: SessionClaude, ClaudeSessionID: "fe9beab7", StartedAt: testNow(),
 			Provider: ProviderClaude, ProviderSession: "fe9beab7", Runner: RunnerClaudeBG,
 			Conversation: "fe9beab7-022a-4e0f-875a-b183ded4c257", ConfigDir: "/cfg/state/x/claude",
 		}, got)
-		info, err := os.Stat(s.sessionPath("x"))
+		info, err := os.Stat(testSessionPath(s))
 		require.NoError(t, err)
 		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 	})
@@ -403,7 +404,7 @@ func TestStore_RecordRunnerSession(t *testing.T) {
 		putWorkspace(t, s, "x", testNow())
 		require.NoError(t, s.RecordRunnerSession("x", "rn-3f2a9c1e"))
 		var got Session
-		_, err := toml.DecodeFile(s.sessionPath("x"), &got)
+		_, err := toml.DecodeFile(testSessionPath(s), &got)
 		require.NoError(t, err)
 		assert.Equal(t, Session{Version: 2, Kind: SessionRunner, RunnerSessionID: "rn-3f2a9c1e", StartedAt: testNow()}, got)
 	})
@@ -414,7 +415,7 @@ func TestStore_RecordRunnerSession(t *testing.T) {
 	})
 }
 
-func TestStore_sessionPath(t *testing.T) {
-	s := New(discardLogger(), nil, nil, nil, "/cfg/workspaces", "/cfg/state")
-	assert.Equal(t, "/cfg/state/fix-login/session", s.sessionPath("fix-login"))
+// testSessionPath is where the file store keeps workspace x's record.
+func testSessionPath(s *Store) string {
+	return filepath.Join(s.stateOf("x"), "session")
 }
