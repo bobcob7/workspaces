@@ -259,6 +259,13 @@ func TestTracker_Observe(t *testing.T) {
 		tr.Observe(parseLine(t, `{"type":"assistant","message":{"id":"msg_b","role":"assistant","content":[{"type":"text","text":"y"}],"usage":{"input_tokens":3,"cache_creation_input_tokens":50,"cache_read_input_tokens":1000,"output_tokens":5}}}`))
 		assert.Equal(t, 1003, tr.Status().ProfileTokens)
 	})
+	t.Run("lines with no message id: the first one is the profile", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		tr.Observe(parseLine(t, `{"type":"assistant","message":{"role":"assistant","content":[],"usage":{"input_tokens":5}}}`))
+		tr.Observe(parseLine(t, `{"type":"assistant","message":{"role":"assistant","content":[],"usage":{"input_tokens":50}}}`))
+		assert.Equal(t, 5, tr.Status().ProfileTokens)
+	})
 	t.Run("a second message id does not move the profile", func(t *testing.T) {
 		t.Parallel()
 		tr := NewTracker(fixedClock())
