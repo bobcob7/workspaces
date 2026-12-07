@@ -851,19 +851,19 @@ func TestDecide(t *testing.T) {
 	}
 	t.Run("an allow rule allows", func(t *testing.T) {
 		t.Parallel()
-		allow, ok := decide(req("Bash", `{"command":"go test"}`), []string{"Bash(go *)"}, nil)
+		allow, ok := decide(req("Bash", `{"command":"go test"}`), []string{"Bash(go *)"}, nil, pathScope{})
 		assert.True(t, ok)
 		assert.True(t, allow)
 	})
 	t.Run("a deny rule wins over an allow rule", func(t *testing.T) {
 		t.Parallel()
-		allow, ok := decide(req("Bash", `{"command":"rm -rf /"}`), []string{"Bash(rm *)"}, []string{"Bash(rm *)"})
+		allow, ok := decide(req("Bash", `{"command":"rm -rf /"}`), []string{"Bash(rm *)"}, []string{"Bash(rm *)"}, pathScope{})
 		assert.True(t, ok)
 		assert.False(t, allow)
 	})
 	t.Run("no rule leaves the decision to a person", func(t *testing.T) {
 		t.Parallel()
-		_, ok := decide(req("Bash", `{"command":"curl x"}`), []string{"Bash(go *)"}, nil)
+		_, ok := decide(req("Bash", `{"command":"curl x"}`), []string{"Bash(go *)"}, nil, pathScope{})
 		assert.False(t, ok)
 	})
 	t.Run("chained and substituted bash commands", func(t *testing.T) {
@@ -925,7 +925,7 @@ func TestDecide(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				allow, ok := decide(req("Bash", string(mustJSON(t, map[string]string{"command": tt.command}))), tt.allow, tt.deny)
+				allow, ok := decide(req("Bash", string(mustJSON(t, map[string]string{"command": tt.command}))), tt.allow, tt.deny, pathScope{})
 				assert.Equal(t, tt.wantOK, ok, "decided")
 				assert.Equal(t, tt.wantAllow, allow, "allowed")
 			})
@@ -934,14 +934,14 @@ func TestDecide(t *testing.T) {
 	t.Run("malformed bash input is not allowed", func(t *testing.T) {
 		t.Parallel()
 		for _, in := range []string{`{"command":5}`, `{}`, `nope`} {
-			allow, ok := decide(req("Bash", in), nil, nil)
+			allow, ok := decide(req("Bash", in), nil, nil, pathScope{})
 			assert.False(t, ok, in)
 			assert.False(t, allow, in)
 		}
 	})
-	t.Run("a tool name rule allows any input", func(t *testing.T) {
+	t.Run("a tool name rule allows any input inside the workspace", func(t *testing.T) {
 		t.Parallel()
-		allow, ok := decide(req("Write", `{"file_path":"/x"}`), []string{"Write"}, nil)
+		allow, ok := decide(req("Write", `{"file_path":"/w/x"}`), []string{"Write"}, nil, newPathScope("/w"))
 		assert.True(t, ok)
 		assert.True(t, allow)
 	})

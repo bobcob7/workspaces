@@ -296,6 +296,7 @@ type loop struct {
 	status     runner.Status
 	spec       claude.HeadlessSpec
 	prompt     string
+	scope      pathScope // where a file tool may go without a person
 
 	events      chan childEvent
 	done        chan struct{}
@@ -463,9 +464,10 @@ func (l *loop) prepare(policy policyFlag) error {
 		_ = l.transcript.Close()
 		return err
 	}
+	l.scope = newPathScope(cfg.Dir, cfg.ConfigDir, cfg.Files.Dir, cfg.RunnerEnv["WS_CLAUDE_TOKEN_FILE"])
 	settingsPath := filepath.Join(cfg.Files.Dir, settingsFile)
 	err = WriteSettings(settingsPath, Settings{
-		Permissions: Permissions{Allow: l.claudeRun.Allow, Deny: l.claudeRun.Deny},
+		Permissions: Permissions{Allow: l.claudeRun.Allow, Deny: l.denyRules()},
 	})
 	if err != nil {
 		_ = l.stream.close()
@@ -905,7 +907,7 @@ func (l *loop) writeLine(line []byte) error {
 
 // onControl applies the policy (design 5.5) to a can_use_tool request.
 func (l *loop) onControl(c *claude.StreamControl) {
-	if allow, ok := decide(c, l.claudeRun.Allow, l.claudeRun.Deny); ok {
+	if allow, ok := decide(c, l.claudeRun.Allow, l.claudeRun.Deny, l.scope); ok {
 		message := ""
 		if !allow {
 			message = "denied by ws policy"
@@ -918,6 +920,18 @@ func (l *loop) onControl(c *claude.StreamControl) {
 		timeout = defaultApprovalTimeout
 	}
 	l.ask = &pendingAsk{requestID: c.RequestID, input: c.Input, deadline: l.s.clock().Add(timeout)}
+}
+
+// denyRules are the run's deny rules plus file rules for ws's state: Claude
+// applies deny rules even under bypassPermissions, where decide never runs.
+// The state dir holds the token file, secrets.env and every run's files.
+func (l *loop) denyRules() []string {
+	cfg := l.s.cfg
+	dirs := []string{cfg.Files.Dir}
+	if cfg.ConfigDir != "" {
+		dirs = append(dirs, filepath.Dir(DefaultTokenFile(cfg.ConfigDir)))
+	}
+	return slices.Concat(l.claudeRun.Deny, deniedPathRules(dirs...))
 }
 
 // approve applies a person's decision to the pending request.
@@ -1216,7 +1230,10 @@ func secretValues(env map[string]string, token Resolved) []string {
 // allows when every simple command matches one and the command has no
 // substitution, redirection or subshell, which no prefix rule can vouch for.
 // A command that cannot be parsed with confidence is never auto-allowed.
-func decide(c *claude.StreamControl, allow, deny []string) (allowed, ok bool) {
+//
+// A file tool (Read, Edit, Write, Glob, Grep) is only auto-allowed when every
+// path it names lies in the workspace and clear of ws's own dirs (scope).
+func decide(c *claude.StreamControl, allow, deny []string, scope pathScope) (allowed, ok bool) {
 	command := bashCommand(c)
 	segments, safe := []string{command}, true
 	if c.Tool == "Bash" {
@@ -1240,6 +1257,17 @@ func decide(c *claude.StreamControl, allow, deny []string) (allowed, ok bool) {
 	}
 	if !safe {
 		return false, false
+	}
+	if fileTool(c.Tool) {
+		// A file tool is allowed by name only inside the workspace; a path in
+		// ws's own dirs is denied outright, anything else is a person's call.
+		switch scope.judge(c) {
+		case pathProtected:
+			return false, true
+		case pathUnknown:
+			return false, false
+		case pathInside:
+		}
 	}
 	for _, seg := range segments {
 		if !slices.ContainsFunc(allow, func(rule string) bool { return ruleMatches(rule, c.Tool, seg) }) {
