@@ -2,6 +2,7 @@ package claudehost
 
 import (
 	"bufio"
+	"encoding/json/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -151,15 +152,6 @@ func TestTracker_Observe(t *testing.T) {
 		assert.Equal(t, session.StateWorking, st.State)
 		assert.Nil(t, st.Pending)
 	})
-	t.Run("Answered with another id keeps the approval", func(t *testing.T) {
-		t.Parallel()
-		tr := NewTracker(fixedClock())
-		tr.Observe(fixture(t, "control_request")[0])
-		tr.Answered("req-other")
-		st := tr.Status()
-		assert.Equal(t, session.StateNeedsApproval, st.State)
-		require.NotNil(t, st.Pending)
-	})
 	t.Run("permission denial changes nothing", func(t *testing.T) {
 		t.Parallel()
 		tr := NewTracker(fixedClock())
@@ -167,28 +159,6 @@ func TestTracker_Observe(t *testing.T) {
 		changed := tr.Observe(fixture(t, "permission_denied")[0])
 		assert.False(t, changed)
 		assert.Equal(t, session.StateWorking, tr.Status().State)
-	})
-	t.Run("a user turn written makes an idle session working", func(t *testing.T) {
-		t.Parallel()
-		tr := NewTracker(fixedClock())
-		observeAll(tr, fixture(t, "result_success"))
-		require.Equal(t, session.StateIdle, tr.Status().State)
-		tr.Wrote()
-		assert.Equal(t, session.StateWorking, tr.Status().State)
-	})
-	t.Run("a user turn written does not clear signed_out", func(t *testing.T) {
-		t.Parallel()
-		tr := NewTracker(fixedClock())
-		observeAll(tr, fixture(t, "api_retry_401"))
-		tr.Wrote()
-		assert.Equal(t, session.StateSignedOut, tr.Status().State)
-	})
-	t.Run("a successful result clears signed_out", func(t *testing.T) {
-		t.Parallel()
-		tr := NewTracker(fixedClock())
-		observeAll(tr, fixture(t, "result_401"))
-		observeAll(tr, fixture(t, "result_success"))
-		assert.Equal(t, session.StateIdle, tr.Status().State)
 	})
 	t.Run("an error result that is neither signed_out nor limited ends idle", func(t *testing.T) {
 		t.Parallel()
@@ -204,6 +174,13 @@ func TestTracker_Observe(t *testing.T) {
 		observeAll(tr, fixture(t, "assistant_text"))
 		assert.Equal(t, session.StateWorking, tr.Status().State)
 	})
+	t.Run("a successful result clears signed_out", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		observeAll(tr, fixture(t, "result_401"))
+		observeAll(tr, fixture(t, "result_success"))
+		assert.Equal(t, session.StateIdle, tr.Status().State)
+	})
 	t.Run("a successful result clears a usage limit's resetsAt", func(t *testing.T) {
 		t.Parallel()
 		tr := NewTracker(fixedClock())
@@ -218,17 +195,6 @@ func TestTracker_Observe(t *testing.T) {
 		tr.Observe(parseLine(t, `{"type":"result","subtype":"success","is_error":true,"result":"usage_limit_reached","terminal_reason":"api_error"}`))
 		assert.Equal(t, session.StateLimited, tr.Status().State)
 	})
-	t.Run("the status carries the time of the last change", func(t *testing.T) {
-		t.Parallel()
-		now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
-		tr := NewTracker(func() time.Time { return now })
-		tr.Observe(fixture(t, "init")[0])
-		assert.True(t, tr.Status().UpdatedAt.Equal(now))
-	})
-}
-
-func TestTracker_Usage(t *testing.T) {
-	t.Parallel()
 	t.Run("profile tokens come from the first result only", func(t *testing.T) {
 		t.Parallel()
 		tr := NewTracker(fixedClock())
@@ -261,5 +227,96 @@ func TestTracker_Usage(t *testing.T) {
 		assert.Equal(t, 22, st.Usage.OutputTokens)
 		assert.InDelta(t, 0.001, st.Usage.CostUSD, 1e-9)
 		assert.Equal(t, 2, st.Turns)
+	})
+}
+
+func TestTracker_Wrote(t *testing.T) {
+	t.Parallel()
+	t.Run("a user turn written makes an idle session working", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		observeAll(tr, fixture(t, "result_success"))
+		require.Equal(t, session.StateIdle, tr.Status().State)
+		tr.Wrote()
+		assert.Equal(t, session.StateWorking, tr.Status().State)
+	})
+	t.Run("a user turn written does not clear signed_out", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		observeAll(tr, fixture(t, "api_retry_401"))
+		tr.Wrote()
+		assert.Equal(t, session.StateSignedOut, tr.Status().State)
+	})
+	t.Run("a user turn written updates UpdatedAt", func(t *testing.T) {
+		t.Parallel()
+		first := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+		later := first.Add(time.Hour)
+		now := first
+		tr := NewTracker(func() time.Time { return now })
+		observeAll(tr, fixture(t, "result_success"))
+		require.True(t, tr.Status().UpdatedAt.Equal(first))
+		now = later
+		tr.Wrote()
+		st := tr.Status()
+		require.Equal(t, session.StateWorking, st.State)
+		assert.True(t, st.UpdatedAt.Equal(later), "UpdatedAt is %v, want %v", st.UpdatedAt, later)
+	})
+}
+
+func TestTracker_Answered(t *testing.T) {
+	t.Parallel()
+	t.Run("an answer to the pending request clears the approval", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		tr.Observe(fixture(t, "control_request")[0])
+		require.NotNil(t, tr.Status().Pending)
+		tr.Answered("req-fake-0001")
+		st := tr.Status()
+		assert.Equal(t, session.StateWorking, st.State)
+		assert.Nil(t, st.Pending)
+	})
+	t.Run("an answer to another request keeps the approval", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		tr.Observe(fixture(t, "control_request")[0])
+		tr.Answered("req-other")
+		st := tr.Status()
+		assert.Equal(t, session.StateNeedsApproval, st.State)
+		require.NotNil(t, st.Pending)
+	})
+}
+
+func TestTracker_Status(t *testing.T) {
+	t.Parallel()
+	t.Run("the status carries the time of the last change", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+		tr := NewTracker(func() time.Time { return now })
+		tr.Observe(fixture(t, "init")[0])
+		assert.True(t, tr.Status().UpdatedAt.Equal(now))
+	})
+	t.Run("pending input is redacted", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		tr.SetRedactor(canaryRedact)
+		tr.Observe(parseLine(t, `{"type":"control_request","request_id":"req-c","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"echo CANARY","env":["CANARY"],"opts":{"cmd":"CANARY"},"n":3},"blocked_path":"/x","tool_use_id":"t"}}`))
+		st := tr.Status()
+		require.NotNil(t, st.Pending)
+		assert.Equal(t, "echo [redacted]", st.Pending.Input["command"])
+		assert.Equal(t, []any{"[redacted]"}, st.Pending.Input["env"])
+		assert.Equal(t, map[string]any{"cmd": "[redacted]"}, st.Pending.Input["opts"])
+		assert.InDelta(t, 3, st.Pending.Input["n"], 1e-9)
+		raw, err := json.Marshal(st)
+		require.NoError(t, err)
+		assert.NotContains(t, string(raw), "CANARY")
+	})
+	t.Run("the detail is redacted", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		tr.SetRedactor(canaryRedact)
+		tr.Observe(parseLine(t, `{"type":"result","subtype":"success","is_error":true,"result":"Not logged in CANARY","usage":{}}`))
+		st := tr.Status()
+		assert.Equal(t, session.StateSignedOut, st.State)
+		assert.NotContains(t, st.Detail, "CANARY")
 	})
 }

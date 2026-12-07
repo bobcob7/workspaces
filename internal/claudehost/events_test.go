@@ -38,182 +38,181 @@ func payloadMap(t *testing.T, ev agent.Event) map[string]any {
 func TestEvents(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
-	cases := []struct {
-		fixture string
-		kinds   []string
-		check   func(t *testing.T, p map[string]any)
-	}{
-		{"init", []string{"start"}, func(t *testing.T, p map[string]any) {
-			t.Helper()
-			assert.Equal(t, "claude", p["provider"])
-			assert.Equal(t, false, p["resume"])
-			assert.Equal(t, "claude-haiku-5-5", p["model"])
-			assert.Equal(t, "11111111-2222-4333-8444-555555555555", p["conversation"])
-			assert.Equal(t, []string{"Bash", "Read", "Edit", "Write", "Glob", "Grep"}, p["tools"])
-			assert.Empty(t, p["mcp_servers"])
-			assert.Equal(t, "default", p["permission_mode"])
-			assert.Equal(t, "2.1.337", p["claude_version"])
-		}},
-		{"assistant_text", []string{"response"}, func(t *testing.T, p map[string]any) {
-			t.Helper()
-			assert.Equal(t, "ok", p["content"])
-			assert.Empty(t, p["tool_calls"])
-		}},
-		{"assistant_tool_use", []string{"response"}, func(t *testing.T, p map[string]any) {
-			t.Helper()
-			assert.Equal(t, "Running it.", p["content"])
-			calls, ok := p["tool_calls"].([]map[string]any)
-			require.True(t, ok, "tool_calls is %T", p["tool_calls"])
-			require.Len(t, calls, 1)
-			assert.Equal(t, "toolu_fake01", calls[0]["id"])
-			assert.Equal(t, "Bash", calls[0]["name"])
-			assert.JSONEq(t, `{"command":"echo first-run-one"}`, asString(t, calls[0]["arguments"]))
-		}},
-		{"user_tool_result", []string{"tool_result"}, func(t *testing.T, p map[string]any) {
-			t.Helper()
-			assert.Equal(t, "toolu_fake01", p["id"])
-			assert.Equal(t, true, p["ok"])
-			assert.Equal(t, len("first-run-one\nsecond line"), p["bytes"])
-			assert.Equal(t, "first-run-one\nsecond line", p["text"])
-		}},
-		{"permission_denied", []string{"permission_denied"}, func(t *testing.T, p map[string]any) {
-			t.Helper()
-			assert.Equal(t, "Bash", p["tool"])
-			assert.Equal(t, "toolu_fake02", p["id"])
-			assert.Contains(t, p["message"], "needs approval")
-		}},
-		{"control_request", []string{"approval_request"}, func(t *testing.T, p map[string]any) {
-			t.Helper()
-			assert.Equal(t, "req-fake-0001", p["request_id"])
-			assert.Equal(t, "Bash", p["tool"])
-			assert.Equal(t, "/work/ws/p1/q.txt", p["blocked_path"])
-			assert.JSONEq(t, `{"command":"touch q.txt","description":"probe"}`, asString(t, p["input"]))
-		}},
-		{"api_retry_401", []string{"retry"}, func(t *testing.T, p map[string]any) {
-			t.Helper()
-			assert.Equal(t, 1, p["attempt"])
-			assert.Equal(t, 10, p["max"])
-			assert.Equal(t, 401, p["status"])
-			assert.Equal(t, "authentication_failed", p["error"])
-			assert.Equal(t, 604, p["wait_ms"])
-		}},
-		{"result_success", []string{"result"}, func(t *testing.T, p map[string]any) {
-			t.Helper()
-			assert.Equal(t, "success", p["subtype"])
-			assert.Equal(t, false, p["is_error"])
-			assert.Equal(t, 2, p["num_turns"])
-			assert.Equal(t, "end_turn", p["stop_reason"])
-			assert.Equal(t, "completed", p["terminal_reason"])
-			assert.Equal(t, 0, p["denials"])
-			assert.Equal(t, "done: hello-e1", p["text"])
-			assert.InDelta(t, 0.0004, p["cost_usd"], 1e-12)
-			assert.Equal(t, map[string]any{
-				"input_tokens": 20, "output_tokens": 10,
-				"cache_creation_input_tokens": 0, "cache_read_input_tokens": 0,
-			}, p["usage"])
-		}},
-		{"result_denied", []string{"result"}, func(t *testing.T, p map[string]any) {
-			t.Helper()
-			assert.Equal(t, 2, p["denials"])
-		}},
-		{"result_429", []string{"result"}, func(t *testing.T, p map[string]any) {
-			t.Helper()
-			assert.Equal(t, true, p["is_error"])
-			assert.Equal(t, 429, p["api_error_status"])
-			assert.Equal(t, "rate_limit_error", p["api_error_type"])
-		}},
-		{"not_logged_in", []string{"response", "result"}, func(t *testing.T, p map[string]any) {
-			t.Helper()
-			assert.Equal(t, "Not logged in · Please run /login", p["text"])
-			assert.Equal(t, true, p["is_error"])
-		}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.fixture, func(t *testing.T) {
-			t.Parallel()
-			var got []agent.Event
-			for _, ev := range fixture(t, tc.fixture) {
-				got = append(got, Events(ev, 7, now, canaryRedact)...)
-			}
-			var kinds []string
-			for _, ev := range got {
-				kinds = append(kinds, ev.Kind)
-				assert.True(t, ev.Time.Equal(now))
-				assert.Equal(t, 7, ev.Step)
-			}
-			require.Equal(t, tc.kinds, kinds)
-			tc.check(t, payloadMap(t, got[len(got)-1]))
-		})
-	}
+	t.Run("fixtures map to their kinds and fields", func(t *testing.T) {
+		t.Parallel()
+		cases := []struct {
+			fixture string
+			kinds   []string
+			check   func(t *testing.T, p map[string]any)
+		}{
+			{"init", []string{"start"}, func(t *testing.T, p map[string]any) {
+				t.Helper()
+				assert.Equal(t, "claude", p["provider"])
+				assert.Equal(t, false, p["resume"])
+				assert.Equal(t, "claude-haiku-5-5", p["model"])
+				assert.Equal(t, "11111111-2222-4333-8444-555555555555", p["conversation"])
+				assert.Equal(t, []string{"Bash", "Read", "Edit", "Write", "Glob", "Grep"}, p["tools"])
+				assert.Empty(t, p["mcp_servers"])
+				assert.Equal(t, "default", p["permission_mode"])
+				assert.Equal(t, "2.1.337", p["claude_version"])
+			}},
+			{"assistant_text", []string{"response"}, func(t *testing.T, p map[string]any) {
+				t.Helper()
+				assert.Equal(t, "ok", p["content"])
+				assert.Empty(t, p["tool_calls"])
+			}},
+			{"assistant_tool_use", []string{"response"}, func(t *testing.T, p map[string]any) {
+				t.Helper()
+				assert.Equal(t, "Running it.", p["content"])
+				calls, ok := p["tool_calls"].([]map[string]any)
+				require.True(t, ok, "tool_calls is %T", p["tool_calls"])
+				require.Len(t, calls, 1)
+				assert.Equal(t, "toolu_fake01", calls[0]["id"])
+				assert.Equal(t, "Bash", calls[0]["name"])
+				assert.JSONEq(t, `{"command":"echo first-run-one"}`, asString(t, calls[0]["arguments"]))
+			}},
+			{"user_tool_result", []string{"tool_result"}, func(t *testing.T, p map[string]any) {
+				t.Helper()
+				assert.Equal(t, "toolu_fake01", p["id"])
+				assert.Equal(t, true, p["ok"])
+				assert.Equal(t, len("first-run-one\nsecond line"), p["bytes"])
+				assert.Equal(t, "first-run-one\nsecond line", p["text"])
+			}},
+			{"permission_denied", []string{"permission_denied"}, func(t *testing.T, p map[string]any) {
+				t.Helper()
+				assert.Equal(t, "Bash", p["tool"])
+				assert.Equal(t, "toolu_fake02", p["id"])
+				assert.Contains(t, p["message"], "needs approval")
+			}},
+			{"control_request", []string{"approval_request"}, func(t *testing.T, p map[string]any) {
+				t.Helper()
+				assert.Equal(t, "req-fake-0001", p["request_id"])
+				assert.Equal(t, "Bash", p["tool"])
+				assert.Equal(t, "/work/ws/p1/q.txt", p["blocked_path"])
+				assert.JSONEq(t, `{"command":"touch q.txt","description":"probe"}`, asString(t, p["input"]))
+			}},
+			{"api_retry_401", []string{"retry"}, func(t *testing.T, p map[string]any) {
+				t.Helper()
+				assert.Equal(t, 1, p["attempt"])
+				assert.Equal(t, 10, p["max"])
+				assert.Equal(t, 401, p["status"])
+				assert.Equal(t, "authentication_failed", p["error"])
+				assert.Equal(t, 604, p["wait_ms"])
+			}},
+			{"result_success", []string{"result"}, func(t *testing.T, p map[string]any) {
+				t.Helper()
+				assert.Equal(t, "success", p["subtype"])
+				assert.Equal(t, false, p["is_error"])
+				assert.Equal(t, 2, p["num_turns"])
+				assert.Equal(t, "end_turn", p["stop_reason"])
+				assert.Equal(t, "completed", p["terminal_reason"])
+				assert.Equal(t, 0, p["denials"])
+				assert.Equal(t, "done: hello-e1", p["text"])
+				assert.InDelta(t, 0.0004, p["cost_usd"], 1e-12)
+				assert.Equal(t, map[string]any{
+					"input_tokens": 20, "output_tokens": 10,
+					"cache_creation_input_tokens": 0, "cache_read_input_tokens": 0,
+				}, p["usage"])
+			}},
+			{"result_denied", []string{"result"}, func(t *testing.T, p map[string]any) {
+				t.Helper()
+				assert.Equal(t, 2, p["denials"])
+			}},
+			{"result_429", []string{"result"}, func(t *testing.T, p map[string]any) {
+				t.Helper()
+				assert.Equal(t, true, p["is_error"])
+				assert.Equal(t, 429, p["api_error_status"])
+				assert.Equal(t, "rate_limit_error", p["api_error_type"])
+			}},
+			{"not_logged_in", []string{"response", "result"}, func(t *testing.T, p map[string]any) {
+				t.Helper()
+				assert.Equal(t, "Not logged in · Please run /login", p["text"])
+				assert.Equal(t, true, p["is_error"])
+			}},
+		}
+		for _, tc := range cases {
+			t.Run(tc.fixture, func(t *testing.T) {
+				t.Parallel()
+				var got []agent.Event
+				for _, ev := range fixture(t, tc.fixture) {
+					got = append(got, Events(ev, 7, now, canaryRedact)...)
+				}
+				var kinds []string
+				for _, ev := range got {
+					kinds = append(kinds, ev.Kind)
+					assert.True(t, ev.Time.Equal(now))
+					assert.Equal(t, 7, ev.Step)
+				}
+				require.Equal(t, tc.kinds, kinds)
+				tc.check(t, payloadMap(t, got[len(got)-1]))
+			})
+		}
+	})
 	t.Run("an unknown line maps to no event", func(t *testing.T) {
 		t.Parallel()
 		ev := parseLine(t, `{"type":"rate_limit_event","session_id":"x"}`)
 		assert.Empty(t, Events(ev, 0, now, canaryRedact))
 	})
-}
-
-func TestEvents_Redaction(t *testing.T) {
-	t.Parallel()
-	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
-	lines := []string{
-		`{"type":"system","subtype":"init","session_id":"CANARY-sess","cwd":"/CANARY","model":"m","tools":["CANARY"],"mcp_servers":[],"permissionMode":"default","claude_code_version":"CANARY"}`,
-		`{"type":"assistant","session_id":"s","message":{"role":"assistant","content":[{"type":"text","text":"CANARY text"},{"type":"tool_use","id":"CANARY-id","name":"Bash","input":{"command":"CANARY"}}]}}`,
-		`{"type":"user","session_id":"s","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"CANARY-tu","is_error":false,"content":"CANARY out"}]}}`,
-		`{"type":"system","subtype":"permission_denied","session_id":"s","tool_name":"Bash","tool_use_id":"CANARY-d","message":"CANARY msg"}`,
-		`{"type":"control_request","request_id":"CANARY-req","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"CANARY"},"blocked_path":"/CANARY","tool_use_id":"t"}}`,
-		`{"type":"system","subtype":"api_retry","session_id":"s","attempt":1,"max_retries":10,"retry_delay_ms":1,"error_status":401,"error":"CANARY"}`,
-		`{"type":"result","subtype":"success","is_error":true,"num_turns":1,"result":"CANARY result","session_id":"s","stop_reason":"CANARY","terminal_reason":"api_error","api_error_status":429,"api_error_type":"CANARY","usage":{},"total_cost_usd":0,"permission_denials":[]}`,
-	}
-	var got []agent.Event
-	for i, line := range lines {
-		got = append(got, Events(parseLine(t, line), i, now, canaryRedact)...)
-	}
-	got = append(got,
-		UserEvent("CANARY prompt", 0, now, canaryRedact),
-		ExitEvent("failed", 1, "CANARY message", 0, now, canaryRedact),
-	)
-	require.NotEmpty(t, got)
-	for _, ev := range got {
-		raw, err := json.Marshal(ev.Payload)
-		require.NoError(t, err)
-		assert.NotContains(t, string(raw), "CANARY", "kind %s", ev.Kind)
-	}
-}
-
-func TestEvents_Truncation(t *testing.T) {
-	t.Parallel()
-	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
-	t.Run("a long result text is cut at 2 KiB", func(t *testing.T) {
+	t.Run("redaction", func(t *testing.T) {
 		t.Parallel()
-		long := strings.Repeat("a", 3000)
-		ev := parseLine(t, `{"type":"result","subtype":"success","is_error":false,"result":"`+long+`","usage":{}}`)
-		got := Events(ev, 1, now, canaryRedact)
-		require.Len(t, got, 1)
-		text := asString(t, payloadMap(t, got[0])["text"])
-		assert.Len(t, text, 2048)
+		lines := []string{
+			`{"type":"system","subtype":"init","session_id":"CANARY-sess","cwd":"/CANARY","model":"m","tools":["CANARY"],"mcp_servers":[],"permissionMode":"default","claude_code_version":"CANARY"}`,
+			`{"type":"assistant","session_id":"s","message":{"role":"assistant","content":[{"type":"text","text":"CANARY text"},{"type":"tool_use","id":"CANARY-id","name":"Bash","input":{"command":"CANARY"}}]}}`,
+			`{"type":"user","session_id":"s","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"CANARY-tu","is_error":false,"content":"CANARY out"}]}}`,
+			`{"type":"system","subtype":"permission_denied","session_id":"s","tool_name":"Bash","tool_use_id":"CANARY-d","message":"CANARY msg"}`,
+			`{"type":"control_request","request_id":"CANARY-req","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"CANARY"},"blocked_path":"/CANARY","tool_use_id":"t"}}`,
+			`{"type":"system","subtype":"api_retry","session_id":"s","attempt":1,"max_retries":10,"retry_delay_ms":1,"error_status":401,"error":"CANARY"}`,
+			`{"type":"result","subtype":"success","is_error":true,"num_turns":1,"result":"CANARY result","session_id":"s","stop_reason":"CANARY","terminal_reason":"api_error","api_error_status":429,"api_error_type":"CANARY","usage":{},"total_cost_usd":0,"permission_denials":[]}`,
+		}
+		var got []agent.Event
+		for i, line := range lines {
+			got = append(got, Events(parseLine(t, line), i, now, canaryRedact)...)
+		}
+		got = append(got,
+			UserEvent("CANARY prompt", 0, now, canaryRedact),
+			ExitEvent("failed", 1, "CANARY message", 0, now, canaryRedact),
+		)
+		require.NotEmpty(t, got)
+		for _, ev := range got {
+			raw, err := json.Marshal(ev.Payload)
+			require.NoError(t, err)
+			assert.NotContains(t, string(raw), "CANARY", "kind %s", ev.Kind)
+		}
 	})
-	t.Run("a long assistant content is cut at 8 KiB", func(t *testing.T) {
+	t.Run("truncation", func(t *testing.T) {
 		t.Parallel()
-		long := strings.Repeat("b", 9000)
-		ev := parseLine(t, `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"`+long+`"}]}}`)
-		got := Events(ev, 0, now, canaryRedact)
-		require.Len(t, got, 1)
-		assert.Len(t, asString(t, payloadMap(t, got[0])["content"]), 8192)
-	})
-	t.Run("a cut never splits a rune", func(t *testing.T) {
-		t.Parallel()
-		long := "a" + strings.Repeat("é", 2000)
-		got := UserEvent(long, 0, now, canaryRedact)
-		text := asString(t, payloadMap(t, got)["text"])
-		assert.True(t, utf8.ValidString(text))
-		assert.LessOrEqual(t, len(text), 2048)
-	})
-	t.Run("a short text is kept whole", func(t *testing.T) {
-		t.Parallel()
-		got := UserEvent("hello", 3, now, canaryRedact)
-		assert.Equal(t, "user", got.Kind)
-		assert.Equal(t, 3, got.Step)
-		assert.Equal(t, "hello", payloadMap(t, got)["text"])
+		t.Run("a long result text is cut at 2 KiB", func(t *testing.T) {
+			t.Parallel()
+			long := strings.Repeat("a", 3000)
+			ev := parseLine(t, `{"type":"result","subtype":"success","is_error":false,"result":"`+long+`","usage":{}}`)
+			got := Events(ev, 1, now, canaryRedact)
+			require.Len(t, got, 1)
+			text := asString(t, payloadMap(t, got[0])["text"])
+			assert.Len(t, text, 2048)
+		})
+		t.Run("a long assistant content is cut at 8 KiB", func(t *testing.T) {
+			t.Parallel()
+			long := strings.Repeat("b", 9000)
+			ev := parseLine(t, `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"`+long+`"}]}}`)
+			got := Events(ev, 0, now, canaryRedact)
+			require.Len(t, got, 1)
+			assert.Len(t, asString(t, payloadMap(t, got[0])["content"]), 8192)
+		})
+		t.Run("a cut never splits a rune", func(t *testing.T) {
+			t.Parallel()
+			long := "a" + strings.Repeat("é", 2000)
+			got := UserEvent(long, 0, now, canaryRedact)
+			text := asString(t, payloadMap(t, got)["text"])
+			assert.True(t, utf8.ValidString(text))
+			assert.LessOrEqual(t, len(text), 2048)
+		})
+		t.Run("a short text is kept whole", func(t *testing.T) {
+			t.Parallel()
+			got := UserEvent("hello", 3, now, canaryRedact)
+			assert.Equal(t, "user", got.Kind)
+			assert.Equal(t, 3, got.Step)
+			assert.Equal(t, "hello", payloadMap(t, got)["text"])
+		})
 	})
 }
 

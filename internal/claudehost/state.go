@@ -12,6 +12,7 @@ import (
 // Tracker turns stream events into the session's status (design §7).
 type Tracker struct {
 	now           func() time.Time
+	red           func(string) string
 	state         session.State
 	detail        string
 	turns         int
@@ -28,18 +29,24 @@ func NewTracker(now func() time.Time) *Tracker {
 	if now == nil {
 		now = time.Now
 	}
-	return &Tracker{now: now, state: session.StateStarting, updated: now()}
+	return &Tracker{now: now, red: identity, state: session.StateStarting, updated: now()}
+}
+
+// SetRedactor sets the redactor for every string the status keeps: the detail
+// and the pending approval's tool and input (design §5.4). Call it before the
+// first Observe; until then strings are kept as they arrived.
+func (t *Tracker) SetRedactor(red func(string) string) {
+	if red == nil {
+		red = identity
+	}
+	t.red = red
 }
 
 // Observe applies one event and reports whether the state changed.
 func (t *Tracker) Observe(ev claude.StreamEvent) bool { //nolint:gocritic // hugeParam: ev is passed by value, as the Observe contract in design §7 states.
 	before := t.state
 	t.apply(&ev)
-	if t.state == before {
-		return false
-	}
-	t.updated = t.now()
-	return true
+	return t.state != before
 }
 
 // Wrote records a user turn the host wrote: an idle session is working now.
@@ -57,7 +64,6 @@ func (t *Tracker) Answered(requestID string) {
 	}
 	t.pending = nil
 	t.setState(session.StateWorking, "")
-	t.updated = t.now()
 }
 
 // Status is the session's state now.
@@ -103,13 +109,15 @@ func (t *Tracker) apply(ev *claude.StreamEvent) {
 
 // askApproval parks the session until the approval is answered.
 func (t *Tracker) askApproval(c *claude.StreamControl) {
+	now := t.now()
 	t.pending = &session.Approval{
 		RequestID: c.RequestID,
-		Tool:      c.Tool,
-		Input:     controlInput(c.Input),
-		Since:     t.now(),
+		Tool:      t.red(c.Tool),
+		Input:     t.redactInput(controlInput(c.Input)),
+		Since:     now,
 	}
 	t.setState(session.StateNeedsApproval, "")
+	t.updated = now
 }
 
 // turnStarted marks the session working unless it waits on a person or on
@@ -148,15 +156,50 @@ func (t *Tracker) result(r *claude.StreamResult, raw []byte) {
 	}
 }
 
-// setState sets the state and its detail; Observe reports a change of state
-// only.
+// setState sets the state and its redacted detail, and stamps the change.
+// Observe reports a change of state only.
 func (t *Tracker) setState(state session.State, detail string) {
+	detail = t.red(detail)
 	if t.state == state && t.detail == detail {
 		return
 	}
 	t.state = state
 	t.detail = detail
+	t.updated = t.now()
 }
+
+// redactInput copies input with every string value redacted, nested ones too.
+// Keys are kept: they name the tool's parameters.
+func (t *Tracker) redactInput(input map[string]any) map[string]any {
+	if input == nil {
+		return nil
+	}
+	out := make(map[string]any, len(input))
+	for k, v := range input {
+		out[k] = t.redactValue(v)
+	}
+	return out
+}
+
+func (t *Tracker) redactValue(v any) any {
+	switch x := v.(type) {
+	case string:
+		return t.red(x)
+	case map[string]any:
+		return t.redactInput(x)
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = t.redactValue(e)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+// identity returns s unchanged; it is the redactor until SetRedactor sets one.
+func identity(s string) string { return s }
 
 func hasPrefixAny(s string, prefixes ...string) bool {
 	for _, p := range prefixes {
