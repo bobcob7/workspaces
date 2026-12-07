@@ -196,6 +196,7 @@ func headlessInfo(st *runner.Status, run *runner.Run) *HeadlessInfo {
 	info := &HeadlessInfo{}
 	if run != nil && run.Claude != nil {
 		info.Model, info.ConfigDir = run.Claude.Model, run.Claude.ConfigDir
+		info.ConfigDirMode, info.Conversation = run.Claude.ConfigDirMode(), run.Claude.Conversation
 	}
 	if st != nil {
 		info.ClaudeVersion, info.Turns, info.ProfileTokens = st.ClaudeVersion, st.Turns, st.ProfileTokens
