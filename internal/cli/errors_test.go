@@ -46,7 +46,7 @@ func TestErrorCode_exitCode(t *testing.T) {
 	}
 	t.Run("failures exit 1", func(t *testing.T) {
 		assertExit(t, exitFailed, codeFetchFailed, codeCloneFailed, codeGitFailed,
-			codeClaudeMissing, codeClaudeUntrusted, codeClaudeFailed, codeInternal, codeConfigInvalid,
+			codeClaudeMissing, codeClaudeUntrusted, codeClaudeFailed, codeClaudeTooOld, codeInternal, codeConfigInvalid,
 			codeChildFailed, codeWaitTimeout, codeRunnerStarting, codeRunnerStateUnknown, codeEnrollmentFailed, codeEnvironmentOffline, codeEnvironmentOutdated, codeOperationLimited, codeArtifactUnreachable, codePlatformUnsupported, codeWikiUnreachable)
 	})
 	t.Run("usage errors exit 2", func(t *testing.T) {

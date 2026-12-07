@@ -78,3 +78,29 @@ func TestParseVersion(t *testing.T) {
 		assert.ErrorIs(t, err, ErrUnexpectedOutput)
 	})
 }
+
+func TestHeadlessSupported(t *testing.T) {
+	cases := []struct {
+		release string
+		want    bool
+	}{
+		{"2.1.337", true},
+		{"2.1.338", true},
+		{"2.2.0", true},
+		{"3.0.0", true},
+		{"2.1.336", false},
+		{"2.0.999", false},
+		{"2.1.337-beta.1", true},
+	}
+	for _, c := range cases {
+		t.Run(c.release, func(t *testing.T) {
+			got, err := HeadlessSupported(c.release)
+			require.NoError(t, err)
+			assert.Equal(t, c.want, got)
+		})
+	}
+	t.Run("unreadable output is an error", func(t *testing.T) {
+		_, err := HeadlessSupported("nope")
+		require.ErrorIs(t, err, ErrUnexpectedOutput)
+	})
+}

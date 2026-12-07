@@ -448,6 +448,11 @@ func (p *Pool) Check(ctx context.Context) error {
 	return p.base.Check(ctx)
 }
 
+// Version is the base's claude release number (see Client.Version).
+func (p *Pool) Version(ctx context.Context) (string, error) {
+	return p.base.Version(ctx)
+}
+
 // SignedIn reports whether claude is signed in with dir and extra (see
 // Client.SignedIn). It always uses the base.
 func (p *Pool) SignedIn(ctx context.Context, dir string, extra []string) (bool, string, error) {

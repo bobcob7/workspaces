@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/bobcob7/workspaces/internal/artifact"
+	"github.com/bobcob7/workspaces/internal/claude"
 	"github.com/bobcob7/workspaces/internal/claudehost"
 	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/lifetime"
@@ -105,6 +106,9 @@ func (a *App) startHeadlessAgent(ctx context.Context, rs runnerStart) (headlessS
 	if err != nil {
 		return headlessStarted{}, err
 	}
+	if err = a.checkHeadlessClaude(ctx); err != nil {
+		return headlessStarted{}, err
+	}
 	client, err := a.dialDaemon(ctx)
 	if err != nil {
 		return headlessStarted{}, err
@@ -134,6 +138,24 @@ func (a *App) startHeadlessAgent(ctx context.Context, rs runnerStart) (headlessS
 		}
 	}
 	return started, nil
+}
+
+// checkHeadlessClaude fails with claude_too_old when claude is older than the
+// version the headless runner was measured on, and with claude_missing when
+// there is none.
+func (a *App) checkHeadlessClaude(ctx context.Context) error {
+	release, err := a.claude.Version(ctx)
+	if err != nil {
+		return domainError(err)
+	}
+	ok, err := claude.HeadlessSupported(release)
+	if err != nil {
+		return domainError(err)
+	}
+	if !ok {
+		return newError(codeClaudeTooOld, fmt.Errorf("claude %s is too old for claude-headless: need %s or newer", release, claude.MinHeadlessVersion))
+	}
+	return nil
 }
 
 // headlessPrompt is the role, when rs names one, and the prompt the child

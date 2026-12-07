@@ -2003,6 +2003,9 @@ var _ claudeClient = &claudeClientMock{}
 //			UsageLimitFunc: func(s *claude.Session, message string) (*claude.Limit, error) {
 //				panic("mock out the UsageLimit method")
 //			},
+//			VersionFunc: func(ctx context.Context) (string, error) {
+//				panic("mock out the Version method")
+//			},
 //		}
 //
 //		// use mockedclaudeClient in code that requires claudeClient
@@ -2069,6 +2072,9 @@ type claudeClientMock struct {
 
 	// UsageLimitFunc mocks the UsageLimit method.
 	UsageLimitFunc func(s *claude.Session, message string) (*claude.Limit, error)
+
+	// VersionFunc mocks the Version method.
+	VersionFunc func(ctx context.Context) (string, error)
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -2208,6 +2214,11 @@ type claudeClientMock struct {
 			// Message is the message argument value.
 			Message string
 		}
+		// Version holds details about calls to the Version method.
+		Version []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+		}
 	}
 	lockAgents         sync.RWMutex
 	lockAttach         sync.RWMutex
@@ -2229,6 +2240,7 @@ type claudeClientMock struct {
 	lockTrust          sync.RWMutex
 	lockUntrust        sync.RWMutex
 	lockUsageLimit     sync.RWMutex
+	lockVersion        sync.RWMutex
 }
 
 // Agents calls AgentsFunc.
@@ -2940,6 +2952,38 @@ func (mock *claudeClientMock) UsageLimitCalls() []struct {
 	mock.lockUsageLimit.RLock()
 	calls = mock.calls.UsageLimit
 	mock.lockUsageLimit.RUnlock()
+	return calls
+}
+
+// Version calls VersionFunc.
+func (mock *claudeClientMock) Version(ctx context.Context) (string, error) {
+	if mock.VersionFunc == nil {
+		panic("claudeClientMock.VersionFunc: method is nil but claudeClient.Version was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+	}{
+		Ctx: ctx,
+	}
+	mock.lockVersion.Lock()
+	mock.calls.Version = append(mock.calls.Version, callInfo)
+	mock.lockVersion.Unlock()
+	return mock.VersionFunc(ctx)
+}
+
+// VersionCalls gets all the calls that were made to Version.
+// Check the length with:
+//
+//	len(mockedclaudeClient.VersionCalls())
+func (mock *claudeClientMock) VersionCalls() []struct {
+	Ctx context.Context
+} {
+	var calls []struct {
+		Ctx context.Context
+	}
+	mock.lockVersion.RLock()
+	calls = mock.calls.Version
+	mock.lockVersion.RUnlock()
 	return calls
 }
 

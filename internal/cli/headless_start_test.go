@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bobcob7/workspaces/internal/claude"
 	"github.com/bobcob7/workspaces/internal/claudehost"
 	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/runner"
@@ -123,6 +124,28 @@ func TestApp_startHeadlessAgent(t *testing.T) {
 		require.NoError(t, err)
 		assert.Contains(t, string(data), "Bash(ls *)")
 		assert.Contains(t, string(data), "Bash(rm *)")
+	})
+	t.Run("a claude older than 2.1.337 is claude_too_old, and nothing is created", func(t *testing.T) {
+		e := newRunnerEnv(t, headlessToml)
+		e.claude.VersionFunc = func(context.Context) (string, error) { return "2.1.336", nil }
+		_, err := e.app.startHeadlessAgent(t.Context(), runnerStart{Name: "Fix Login", Prompt: "fix it"})
+		requireCode(t, codeClaudeTooOld, err)
+		assert.Equal(t, exitFailed, codeClaudeTooOld.exitCode())
+		assert.Empty(t, e.store.CreateCalls())
+		assert.Empty(t, e.daemon.StartRunnerCalls())
+	})
+	t.Run("a newer claude is fine", func(t *testing.T) {
+		e := newRunnerEnv(t, headlessToml)
+		e.claude.VersionFunc = func(context.Context) (string, error) { return "2.2.0", nil }
+		_, err := e.app.startHeadlessAgent(t.Context(), runnerStart{Name: "Fix Login", Prompt: "fix it"})
+		require.NoError(t, err)
+	})
+	t.Run("no claude is claude_missing", func(t *testing.T) {
+		e := newRunnerEnv(t, headlessToml)
+		e.claude.VersionFunc = func(context.Context) (string, error) { return "", claude.ErrNotInstalled }
+		_, err := e.app.startHeadlessAgent(t.Context(), runnerStart{Name: "Fix Login", Prompt: "fix it"})
+		requireCode(t, codeClaudeMissing, err)
+		assert.Empty(t, e.store.CreateCalls())
 	})
 	t.Run("a missing role creates nothing", func(t *testing.T) {
 		e := newRunnerEnv(t, headlessToml)

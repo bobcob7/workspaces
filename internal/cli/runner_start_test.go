@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bobcob7/workspaces/internal/claude"
 	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/daemon"
 	"github.com/bobcob7/workspaces/internal/lockfile"
@@ -43,6 +44,7 @@ context_tokens = 65536
 type runnerEnv struct {
 	*mockedApp
 	daemon *runnerDaemonMock
+	claude *claudeClientMock
 }
 
 func newRunnerEnv(t *testing.T, toml string) *runnerEnv {
@@ -79,7 +81,9 @@ func newRunnerEnv(t *testing.T, toml string) *runnerEnv {
 	e.app.runnerWait = 2 * time.Second
 	e.app.runnerStopWait = 2 * time.Second
 	e.app.now = testNow
-	return &runnerEnv{mockedApp: e, daemon: d}
+	c := &claudeClientMock{VersionFunc: func(context.Context) (string, error) { return claude.MinHeadlessVersion, nil }}
+	e.app.claude = c
+	return &runnerEnv{mockedApp: e, daemon: d, claude: c}
 }
 
 // loadRunnerConfig reads toml as config.toml. Without a [claude] table the
