@@ -1,7 +1,8 @@
-import { Button, Checkbox, LinearProgress } from "@mui/material";
+import { Button, Checkbox } from "@mui/material";
 import { useLayoutEffect, useRef, type JSX, type RefObject } from "react";
 import { DisabledReason } from "../../ui/DisabledReason";
 import { Disclosure } from "../../ui/Disclosure";
+import { ProgressBar } from "../../ui/ProgressBar";
 import type { BulkItemStatus, BulkRun } from "./bulkSlice";
 import type { BulkPlan, SkippedItem } from "./selection";
 import styles from "./BulkBar.module.css";
@@ -77,11 +78,7 @@ export const BulkBar = ({ selectedCount, selectedAgents, onToggleSelected, resum
       <section ref={barRef} aria-label="Bulk actions" className={styles.bar}>
         <div className={styles.progress}>
           <p className={styles.status}>{current === undefined ? `${verb}… ${settled} of ${n}` : `${verb}… ${settled} of ${n} · ${current.name}`}</p>
-          <LinearProgress
-            variant="determinate"
-            value={n === 0 ? 0 : (settled / n) * 100}
-            aria-label="Bulk progress"
-          />
+          <ProgressBar label="Bulk progress" value={settled} max={n} caption={null} size="md" />
         </div>
         <div className={styles.actions}>
           <Button className={styles.action} loading={run.stopping} disabled={run.stopping} onClick={onStop}>

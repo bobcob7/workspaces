@@ -77,12 +77,12 @@ describe("ChildrenCard", () => {
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
   });
 
-  it("draws a failed child's bar in the error colour and the rest in the primary colour", () => {
+  it("draws a failed child's bar in the danger tone and the rest in the accent tone", () => {
     const failed = entry({ key: "f", workspaceId: "f", name: "f-review", parentId: "root", result: "CHANGES_REQUESTED", rollup: { total: 1, done: 0, fraction: 0 } });
     const passing = entry({ key: "p", workspaceId: "p", name: "p-impl", parentId: "root", rollup: { total: 1, done: 1, fraction: 1 } });
     renderWithStore(<ChildrenCard entry={root} />, loadedWith([failed, passing]));
-    expect(screen.getByRole("progressbar", { name: "f-review progress" })).toHaveClass("MuiLinearProgress-colorError");
-    expect(screen.getByRole("progressbar", { name: "p-impl progress" })).toHaveClass("MuiLinearProgress-colorPrimary");
+    expect(screen.getByRole("progressbar", { name: "f-review progress" })).toHaveAttribute("data-tone", "danger");
+    expect(screen.getByRole("progressbar", { name: "p-impl progress" })).toHaveAttribute("data-tone", "accent");
   });
 
   it("shows the badge of a remote child of a remote parent", () => {

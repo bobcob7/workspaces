@@ -22,7 +22,7 @@ describe("RootProgress", () => {
     const bar = screen.getByRole("progressbar", { name: "fix-login progress" });
     expect(bar).toHaveAttribute("aria-valuenow", "3");
     expect(bar).toHaveAttribute("aria-valuemax", "12");
-    expect(screen.getByText("3/12 steps")).toBeVisible();
+    expect(screen.getByText("3 of 12 steps")).toBeVisible();
   });
 
   it("shows the note of the most recently updated descendant", () => {
@@ -33,10 +33,10 @@ describe("RootProgress", () => {
     expect(screen.queryByText("lint")).not.toBeInTheDocument();
   });
 
-  it("draws a failed workspace's bar in the error colour", () => {
+  it("draws a failed workspace's bar in the danger tone", () => {
     const failed = { ...root, result: "FAIL" };
     renderWithStore(<RootProgress entry={failed} />, loadedWith([failed]));
-    expect(screen.getByRole("progressbar", { name: "fix-login progress" })).toHaveClass("MuiLinearProgress-colorError");
+    expect(screen.getByRole("progressbar", { name: "fix-login progress" })).toHaveAttribute("data-tone", "danger");
   });
 
   it("renders nothing for a workspace that started others", () => {

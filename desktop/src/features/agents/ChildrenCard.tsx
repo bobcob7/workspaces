@@ -3,13 +3,13 @@ import { useId, useMemo, useState, type JSX } from "react";
 import type { Entry } from "../../api";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { ChevronDownIcon, ChevronRightIcon } from "../../ui/icons";
+import { ProgressBar } from "../../ui/ProgressBar";
 import { selected } from "../ui/uiSlice";
 import { EnvBadge } from "./EnvBadge";
 import { RemoveDialog } from "./RemoveDialog";
 import { isFailed } from "./progress";
 import { StatusDot } from "../../ui/StatusDot";
 import { childrenOf, dotStatusOf, statusLabels } from "./status";
-import { StepProgress } from "./StepProgress";
 import styles from "./ChildrenCard.module.css";
 
 /** Up to this many children, the list starts expanded; more start collapsed. */
@@ -29,11 +29,11 @@ const ChildRow = ({ child }: { readonly child: Entry }): JSX.Element => {
       {child.hidden && <span className={styles.chip}>hidden</span>}
       {rollup !== null && (
         <span className={styles.progress}>
-          <StepProgress
+          <ProgressBar
             label={`${child.progress?.name ?? child.name} progress`}
-            done={rollup.done}
-            total={rollup.total}
-            failed={isFailed(child)}
+            value={rollup.done}
+            max={rollup.total}
+            tone={isFailed(child) ? "danger" : "accent"}
           />
         </span>
       )}

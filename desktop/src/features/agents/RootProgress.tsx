@@ -2,7 +2,7 @@ import type { JSX } from "react";
 import type { Entry } from "../../api";
 import { useAppSelector } from "../../store";
 import { isFailed, latestNote } from "./progress";
-import { StepProgress } from "./StepProgress";
+import { ProgressBar } from "../../ui/ProgressBar";
 import { hasParent } from "./tree";
 import styles from "./RootProgress.module.css";
 
@@ -15,12 +15,12 @@ export const RootProgress = ({ entry }: { readonly entry: Entry }): JSX.Element 
   }
   return (
     <div className={styles.root}>
-      <StepProgress
+      <ProgressBar
         label={`${entry.name} progress`}
-        done={rollup.done}
-        total={rollup.total}
-        caption={`${rollup.done}/${rollup.total} steps`}
-        failed={isFailed(entry)}
+        value={rollup.done}
+        max={rollup.total}
+        size="md"
+        tone={isFailed(entry) ? "danger" : "accent"}
       />
       {note !== null && <p className={styles.note}>{note}</p>}
     </div>
