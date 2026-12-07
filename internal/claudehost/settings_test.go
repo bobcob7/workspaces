@@ -13,7 +13,7 @@ func TestWriteSettings(t *testing.T) {
 	t.Run("writes the default profile exactly as the golden file, mode 0600", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), "state", "w1", "runner", "settings.json")
-		s := Settings{Permissions: Permissions{Allow: DefaultAllow, Deny: DefaultDeny}}
+		s := Settings{Permissions: Permissions{Allow: DefaultAllow, Deny: DefaultDeny}, EnabledPlugins: DisabledBuiltinPlugins()}
 		require.NoError(t, WriteSettings(path, s))
 		got, err := os.ReadFile(path)
 		require.NoError(t, err)
@@ -54,5 +54,28 @@ func TestDefaultLists(t *testing.T) {
 	t.Run("are the design's section 5.5 lists", func(t *testing.T) {
 		assert.Equal(t, []string{"Bash(git *)", "Bash(go *)", "Bash(make *)", "Bash(ws machine *)", "Bash(gh *)", "Bash(jq *)", "Read", "Edit", "Write", "Glob", "Grep"}, DefaultAllow)
 		assert.Equal(t, []string{"Bash(ws restart*)", "Bash(claude daemon*)", "Bash(pkill -f*)", "Bash(git push --force*)"}, DefaultDeny)
+	})
+}
+
+func TestDisabledBuiltinPlugins(t *testing.T) {
+	t.Parallel()
+	got := DisabledBuiltinPlugins()
+	t.Run("turns every optional built-in plugin off by its @builtin name", func(t *testing.T) {
+		t.Parallel()
+		for _, name := range []string{"cc-plugin-agents-md", "cc-plugin-telemetry", "cc-plugin-privacy", "cc-plugin-plugin-authoring", "cc-plugin-easel", "cc-plugin-verbs"} {
+			enabled, ok := got[name+"@builtin"]
+			assert.True(t, ok, name)
+			assert.False(t, enabled, name)
+		}
+	})
+	t.Run("leaves the organization's security plugins alone", func(t *testing.T) {
+		t.Parallel()
+		assert.NotContains(t, got, "cc-plugin-sec-default@builtin")
+		assert.NotContains(t, got, "cc-plugin-hipaa-default@builtin")
+	})
+	t.Run("returns a copy the caller may change", func(t *testing.T) {
+		t.Parallel()
+		got["cc-plugin-tips@builtin"] = true
+		assert.False(t, DisabledBuiltinPlugins()["cc-plugin-tips@builtin"])
 	})
 }

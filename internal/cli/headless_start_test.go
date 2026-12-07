@@ -93,6 +93,7 @@ func TestApp_startHeadlessAgent(t *testing.T) {
 		require.NoError(t, json.Unmarshal(data, &settings))
 		assert.Equal(t, claudehost.DefaultAllow, settings.Permissions.Allow)
 		assert.False(t, settings.AutoMemoryEnabled)
+		assert.Equal(t, claudehost.DisabledBuiltinPlugins(), settings.EnabledPlugins)
 		require.Len(t, e.store.RecordAgentSessionCalls(), 1)
 		assert.Equal(t, workspace.AgentSession{
 			Kind: workspace.SessionRunner, RunnerSessionID: run.Session, Runner: workspace.RunnerClaudeHeadless,

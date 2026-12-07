@@ -780,6 +780,13 @@ three lines: you are unattended; nothing can answer a permission prompt;
 finish with `ws machine result`. The task prompt itself is the first user
 turn, as today.
 
+### 6.2a Bundled plugins
+
+`--setting-sources=` does not remove Claude Code's bundled `cc-plugin-*`
+plugins. The settings file ws writes sets `enabledPlugins` to `false` for
+each of them but the two security ones. Measurements, the limits and the
+Mac check: [plugins-research.md](plugins-research.md).
+
 ### 6.3 Measuring the profile
 
 - **Definition.** `profile_tokens` is `input_tokens +

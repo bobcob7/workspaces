@@ -467,7 +467,8 @@ func (l *loop) prepare(policy policyFlag) error {
 	l.scope = newPathScope(cfg.Dir, cfg.ConfigDir, cfg.Files.Dir, cfg.RunnerEnv["WS_CLAUDE_TOKEN_FILE"])
 	settingsPath := filepath.Join(cfg.Files.Dir, settingsFile)
 	err = WriteSettings(settingsPath, Settings{
-		Permissions: Permissions{Allow: l.claudeRun.Allow, Deny: l.denyRules()},
+		Permissions:    Permissions{Allow: l.claudeRun.Allow, Deny: l.denyRules()},
+		EnabledPlugins: DisabledBuiltinPlugins(),
 	})
 	if err != nil {
 		_ = l.stream.close()

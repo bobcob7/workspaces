@@ -199,3 +199,12 @@ func TestSession_settingsDenyStateUnderBypass(t *testing.T) {
 	assert.Contains(t, string(data), "Read("+state+"/**)")
 	assert.Contains(t, string(data), "Edit("+state+"/**)")
 }
+
+func TestSession_settingsDisableBuiltinPlugins(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "bypass")
+	r.open(t)
+	data, err := os.ReadFile(filepath.Join(r.files.Dir, "settings.json"))
+	require.NoError(t, err)
+	assert.Contains(t, string(data), `"cc-plugin-telemetry@builtin": false`)
+}
