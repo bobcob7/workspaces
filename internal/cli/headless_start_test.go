@@ -306,7 +306,9 @@ func TestHeadlessSpawnJSON(t *testing.T) {
 	require.NoError(t, json.Unmarshal(e.stdout.Bytes(), &got))
 	run := readRun(t, e, "fix-login-d8efb24f")
 	assert.Equal(t, run.Session, got["session"], "spawn prints the id run.toml holds, which children and wait show")
-	assert.True(t, strings.HasPrefix(got["session"].(string), runner.SessionPrefix))
+	session, ok := got["session"].(string)
+	require.True(t, ok, "spawn prints the session as a string")
+	assert.True(t, strings.HasPrefix(session, runner.SessionPrefix))
 	assert.Equal(t, run.Claude.Conversation, got["conversation_id"])
 	assert.Equal(t, "claude-headless", got["runner"])
 }
