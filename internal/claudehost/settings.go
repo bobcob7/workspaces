@@ -37,10 +37,10 @@ var (
 
 // optionalBuiltinPlugins are Claude Code 2.1.337's bundled plugins, minus the
 // security ones (sec-default, hipaa-default) that an organization's managed
+// settings rely on. Which of them load depends on the entrypoint, the traffic
 // setting and the platform, so the list names them all. The list is fixed to
-// 2.1.337 on purpose: a name that release lacks is harmless in the settings
-// file (it ships to users), and a newer release adds its plugins here.
-// setting and the platform, so the list names them all.
+// 2.1.337 on purpose: a name another release lacks is harmless in the
+// settings file, and a newer release's new plugin is added here.
 //
 //nolint:gochecknoglobals // a read-only list, copied by DisabledBuiltinPlugins
 var optionalBuiltinPlugins = []string{
