@@ -1,4 +1,4 @@
-# 0092. Provider-neutral agent sessions in the ws daemon
+# 0093. Provider-neutral agent sessions in the ws daemon
 
 - Status: Proposed
 - Date: 2026-12-06
@@ -11,9 +11,9 @@
   Claude adapter keeps the runner id `claude-headless`), the `ws` daemon
   holds `claude`'s pipes itself instead of a host process per session
   (D2, D10), and state stays in files behind a store interface (D11,
-  [0093](0093-embedded-state-database.md))
-- Followed by: [0093](0093-embedded-state-database.md) (embedded state
-  database, proposed) and 0094 (workspace environment variables, the
+  [0094](0094-embedded-state-database.md))
+- Followed by: [0094](0094-embedded-state-database.md) (embedded state
+  database, proposed) and 0095 (workspace environment variables, the
   number the env-vars study's ADR takes, formerly earmarked 0093)
 
 ## Context
@@ -230,7 +230,7 @@ prompt.
 `state/<id>/session` as a TOML file. Every reader and writer goes
 through a small store interface with a file-backed implementation, the
 seam for moving `ws` state to an embedded database later
-([0093](0093-embedded-state-database.md), proposed).
+([0094](0094-embedded-state-database.md), proposed).
 
 ### Why this option
 
@@ -344,7 +344,7 @@ same interface.
 **Cons**
 
 - A bigger change than this decision needs, with a process-model
-  question of its own (see [0093](0093-embedded-state-database.md)).
+  question of its own (see [0094](0094-embedded-state-database.md)).
   D11's store interface keeps the option open.
 
 ### A separate `state/<id>/session.json`
@@ -405,10 +405,10 @@ same interface.
   `--bg` today.
 - **Numbering:** the environment-variables study proposes its ADR as
   "0091", which is taken by
-  [0091](0091-session-in-workspace-directory.md). 0092 is this ADR and
-  0093 is the embedded state database
-  ([0093](0093-embedded-state-database.md)), so the env-vars ADR takes
-  **0094** when it lands (it was earmarked 0093 before).
+  [0091](0091-session-in-workspace-directory.md). 0093 is this ADR and
+  0094 is the embedded state database
+  ([0094](0094-embedded-state-database.md)), so the env-vars ADR takes
+  **0095** when it lands (it was earmarked 0093 before, then 0094).
 - **Conformance:** `internal/session` tests the interface's state
   mapping; the daemon's session tests drive a fake `claude` and the Go
   fake API, including a daemon stop mid-turn (marker, `interrupted`, no

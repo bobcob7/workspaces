@@ -1,11 +1,11 @@
 # agent-sessions: design
 
-The design behind [ADR 0092](../../adrs/0092-agent-sessions.md).
+The design behind [ADR 0093](../../adrs/0093-agent-sessions.md).
 Facts it relies on, with commands and outputs, are in
 [constraints.md](constraints.md) (cited as **C§a** … **C§g**). The task
 split is in [tasks.md](tasks.md).
 
-**Naming.** This design and ADR 0092 are provider-neutral ("agent
+**Naming.** This design and ADR 0093 are provider-neutral ("agent
 sessions"); the interface lives in `internal/session`. `claude-headless`
 is the runner id of the first adapter, and `internal/claudehost` holds
 its Claude-specific code.
@@ -16,7 +16,7 @@ session (§5.2). A daemon restart or upgrade ends the current turn; an
 in-flight marker lets `ws` record the turn as `interrupted` at boot and
 resume the conversation with `--resume` on the next message, never
 replaying it (§8). The session record goes behind a store interface
-(§3.1); moving state to a database is ADR 0093's question. The host
+(§3.1); moving state to a database is ADR 0094's question. The host
 process built by T7 and T8 is removed by T9 ([tasks.md](tasks.md)).
 
 ## 1. Scope
@@ -243,7 +243,7 @@ record before the call, so ownership no longer depends on listing order.
 ### 3.1 The store interface (item 6)
 
 Every reader and writer of `state/<id>/session` goes through one small
-interface, so the record's storage can change (ADR 0093) without
+interface, so the record's storage can change (ADR 0094) without
 touching callers. No behaviour changes: the file, its TOML, its
 versions and its 0600 mode stay as they are, and old records (versions
 1-3) still read.
@@ -872,8 +872,8 @@ for `--bg`. For headless children:
   beyond the vars store itself.
 - **Reserved names** in #169's list must add `WS_CLAUDE_TOKEN_FILE`.
 - **ADR number:** the env study's ADR must be renumbered from 0091 to
-  **0094** (0091 and 0092 are taken, and 0093 is the embedded state
-  database; it was earmarked 0093 before).
+  **0095** (0091, 0092 and 0093 are taken, and 0094 is the embedded state
+  database; it was earmarked 0093, then 0094, before).
 
 The `Spec.Env` field is the hook for this; PR-2 passes nothing through it.
 
@@ -929,6 +929,6 @@ skips with a message.
 - A `ws` daemon restart or upgrade ends every running turn (§8). The
   parent is told (`interrupted`); if long-lived desktop daemons lose too
   much work this way, a host process can come back behind the same
-  interface (ADR 0092, alternatives).
+  interface (ADR 0093, alternatives).
 - A daemon bug or panic now takes the sessions' current turns with it;
   the boot step recovers the conversations.

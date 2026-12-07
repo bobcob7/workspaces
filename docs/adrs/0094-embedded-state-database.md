@@ -1,8 +1,8 @@
-# 0093. `ws` state may move from files to one embedded database, SQLite in WAL mode through a CGO-free driver, reached by every process directly; not in this build
+# 0094. `ws` state may move from files to one embedded database, SQLite in WAL mode through a CGO-free driver, reached by every process directly; not in this build
 
 - Status: Proposed
 - Date: 2026-12-06
-- Related: [0092](0092-agent-sessions.md) (D11: the session record goes
+- Related: [0093](0093-agent-sessions.md) (D11: the session record goes
   behind a store interface first), [0023](0023-shell-session-keeps-creation-lock.md)
   and [0027](0027-respawn-lock-and-record-versions.md) (the session
   record), [0068](0068-ws-daemon.md) (the `ws` daemon),
@@ -17,7 +17,7 @@
 workspace a `workspace.toml`, a `session` record, a `lock`, a `trust`
 file, runner files (`run.toml`, `status.json`, `transcript.jsonl`, …),
 `machine/` records, loop records, artifacts, wiki links and more
-([state](../state.md)). ADR 0092 adds more (`inflight.json`, the v3
+([state](../state.md)). ADR 0093 adds more (`inflight.json`, the v3
 session record's fields). The owner asked in the review of PR #171
 whether an embedded database such as bbolt would be a better home.
 
@@ -34,7 +34,7 @@ would it get there?
    rename.
 3. **Pure Go, no CGO**: `ws` cross-builds for Linux, macOS and Windows.
 4. **Migration without loss**, and a way back for one release.
-5. **Small change to callers**: the store interfaces of ADR 0092 D11 are
+5. **Small change to callers**: the store interfaces of ADR 0093 D11 are
    the seam.
 
 ### Relevant facts
@@ -67,7 +67,7 @@ would it get there?
 
 We recommend, for a later build and not this one:
 
-1. **Keep files now.** ADR 0092 puts the session record behind a store
+1. **Keep files now.** ADR 0093 puts the session record behind a store
    interface with a file-backed implementation (D11). Other records get
    the same treatment as they are touched, so a database can replace the
    implementations one record kind at a time.
@@ -157,7 +157,7 @@ We recommend, for a later build and not this one:
 
 ## Consequences
 
-- Nothing changes in this build beyond ADR 0092's store interface.
+- Nothing changes in this build beyond ADR 0093's store interface.
 - A later ADR accepts or replaces this one before any record moves, with
   measured binary size and build time for `modernc.org/sqlite` and a
   benchmark of `ws list` on files against the database.

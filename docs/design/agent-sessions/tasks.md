@@ -1,6 +1,6 @@
 # agent-sessions: tasks
 
-Design: [design.md](design.md). ADR: [0092](../../adrs/0092-agent-sessions.md).
+Design: [design.md](design.md). ADR: [0093](../../adrs/0093-agent-sessions.md).
 **Every task: read [constraints.md](constraints.md) first**, especially
 "Environment limits for implementers".
 
@@ -12,7 +12,7 @@ PR-2 (items 4-5, 7):   T4 ∥ T5  →  T6  →  T7  →  T8  →  T9   (PR-2 sta
 ```
 
 **Revised 2026-12-06** after the owner's review of PR #171 (design
-"Revised" note, ADR 0092 D2, D10, D11): T1-T8 were built as first
+"Revised" note, ADR 0093 D2, D10, D11): T1-T8 were built as first
 written. T7 and T8 built a host process per session (`ws runner claude`,
 an inbox spool, `host.go`); **T9 removes it** and moves the session into
 the `ws` daemon with finer resume. T7 and T8 below are kept as the
@@ -723,7 +723,7 @@ go generate ./internal/session && go build ./... && go test -p 2 ./internal/conf
 ## T9. Remove the host process: the daemon holds `claude`'s pipes, with finer resume (item 7) — large
 
 Branch `feat/claude-headless-2` (on top of T8). Design §5.2, §5.3, §5.4,
-§7, §8; ADR 0092 D2, D10.
+§7, §8; ADR 0093 D2, D10.
 
 **Split point:** part A (steps 1-5: the session in the daemon, the
 marker, boot resume, with their unit tests) may be recorded `PASS` with
@@ -867,7 +867,7 @@ from `host_test.go` to `session_test.go`.
    files under `state/<id>/runner/` (`inflight.json`, no `inbox/`,
    `status.json`'s `pid` is the daemon's, `child_pid`); `ws daemon stop`
    ends headless turns; README's line links
-   `docs/adrs/0092-agent-sessions.md` and `docs/design/agent-sessions/design.md`;
+   `docs/adrs/0093-agent-sessions.md` and `docs/design/agent-sessions/design.md`;
    `git mv docs/design/claude-headless/fake-anthropic.md docs/design/agent-sessions/`
    if a rebase left it under the old directory; grep for
    `claude-headless-runner`, `design/claude-headless` and `ws runner
@@ -894,7 +894,7 @@ go generate ./internal/claudehost ./internal/daemon ./internal/session && go bui
 ## T10. A store interface in front of the session record (item 6) — small
 
 Branch `feat/claude-headless-1` (PR-1, on top of T2). Design §3.1; ADR
-0092 D11; ADR 0093 is why. **No behaviour change.**
+0093 D11; ADR 0094 is why. **No behaviour change.**
 
 **Files:** `internal/workspace/sessionstore.go`,
 `internal/workspace/sessionstore_test.go`, `internal/workspace/session.go`,
