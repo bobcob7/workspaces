@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { WsRunner } from "../../api";
 import { entry } from "../../test/fixtures";
-import { isRunnerRunning, modelTooltip, stepLabel, tokenCount, tokensLine } from "./runner";
+import { isDaemonRunner, isRunnerRunning, modelTooltip, stepLabel, tokenCount, tokensLine } from "./runner";
 
 const run: WsRunner = {
   modelAlias: "qwen9b",
@@ -70,5 +70,33 @@ describe("isRunnerRunning", () => {
 
   it("is false for a Claude agent", () => {
     expect(isRunnerRunning(entry({ runner: "claude", status: "working" }))).toBe(false);
+  });
+});
+
+describe("isDaemonRunner", () => {
+  it.each([
+    ["ws", true],
+    ["claude-headless", true],
+    ["claude", false],
+    ["", false],
+  ] as const)("is %s: %s", (runner, expected) => {
+    expect(isDaemonRunner(entry({ runner }))).toBe(expected);
+  });
+});
+
+describe("a claude-headless child", () => {
+  it.each([
+    ["working", true],
+    ["starting", true],
+    ["needsInput", true],
+    ["idle", true],
+    ["stopped", false],
+    ["done", false],
+  ] as const)("is %s, so Stop applies: %s", (status, expected) => {
+    expect(isRunnerRunning(entry({ runner: "claude-headless", status }))).toBe(expected);
+  });
+
+  it("names its model with the daemon, not Claude Code's --bg", () => {
+    expect(modelTooltip(entry({ runner: "claude-headless", model: "sonnet-5-5" }))).toBe("sonnet-5-5 · Claude (headless)");
   });
 });
