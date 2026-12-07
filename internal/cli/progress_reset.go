@@ -102,24 +102,27 @@ func (a *App) resetProgress(ctx context.Context, id string, own, removed bool) e
 	store := machine.NewStore(a.paths.State)
 	now := a.now().UTC().Truncate(time.Second)
 	var info progressResetInfo
-	if err = store.RemoveForgotten(root, id); err != nil {
-		return err
-	}
 	removedList := a.removedUnder(store, root, list)
+	// The step most likely to fail (the controller's retained file) goes
+	// first and clearing id's own forgotten.toml last, so an error leaves
+	// as little half applied as it can; the local steps repeat safely.
+	if removed {
+		retained, err := a.forgetRetained(ctx, id, root, list, store, removedList)
+		if err != nil {
+			return err
+		}
+		if info.Forgotten, err = forgetRemoved(store, root, list, id, now, removedList); err != nil {
+			return err
+		}
+		info.Forgotten += retained
+	}
 	if own {
 		if info.Own, err = a.resetOwnProgress(store, root, list, id, now); err != nil {
 			return err
 		}
 	}
-	if removed {
-		if info.Forgotten, err = forgetRemoved(store, root, list, id, now, removedList); err != nil {
-			return err
-		}
-		var retained int
-		if retained, err = a.forgetRetained(ctx, id, root, list, store, removedList); err != nil {
-			return err
-		}
-		info.Forgotten += retained
+	if err = store.RemoveForgotten(root, id); err != nil {
+		return err
 	}
 	tree, err := progressTreeWithRemoved(store, root, list, id, removedList)
 	if err != nil {

@@ -276,3 +276,21 @@ func TestApp_progressResetRetainedBelow(t *testing.T) {
 		assert.Equal(t, "ip-2", retained[0].Workspace)
 	})
 }
+
+func TestApp_progressResetAtomic(t *testing.T) {
+	t.Run("a failing retained step leaves your forgotten.toml and the removed children as they were", func(t *testing.T) {
+		e := newProgressApp(t)
+		e.app.now = testNow
+		store := machine.NewStore(e.app.paths.State)
+		require.NoError(t, store.WriteForgotten("boss", "plan", &machine.Forgotten{ForgottenAt: testNow().Add(-time.Hour), By: "plan"}))
+		require.NoError(t, envscope.NewLedger(e.app.paths.Environments).Put(t.Context(), &envscope.Entry{
+			Environment: linuxRef.ID, Workspace: "ip-9", Scope: []string{linuxRef.ID}, CreatedAt: testNow(),
+			Parent: &envscope.Parent{Environment: envscope.Local, Workspace: "plan"},
+		}))
+		writeRemovedChild(t, e, testNow().Add(-time.Hour))
+		require.NoError(t, os.WriteFile(filepath.Join(e.app.paths.Environments, "retained.json"), []byte(`{"version":2}`), 0o600))
+		require.NotEqual(t, exitOK, runMachine(t, e, "machine", "progress", "reset", "--removed"))
+		assert.FileExists(t, filepath.Join(store.Dir("boss", "plan"), "forgotten.toml"))
+		assert.NoFileExists(t, filepath.Join(store.Dir("boss", "gone"), "forgotten.toml"))
+	})
+}
