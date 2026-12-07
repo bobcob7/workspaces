@@ -140,3 +140,17 @@ func TestCompileRules(t *testing.T) {
 		require.Error(t, err)
 	})
 }
+
+func TestPrefaceRule(t *testing.T) {
+	t.Run("a rule's preface renders with the tool_use", func(t *testing.T) {
+		rules, err := compileRules([]Rule{{Name: "p", Match: "GO:(.+)", Preface: "about to {{ index .Match 1 }}", Tool: "Bash", Input: map[string]string{"command": "{{ index .Match 1 }}"}}})
+		require.NoError(t, err)
+		rep, err := respond(rules, turn{last: "GO:ls"})
+		require.NoError(t, err)
+		assert.Equal(t, reply{preface: "about to ls", tool: "Bash", input: map[string]string{"command": "ls"}}, rep)
+	})
+	t.Run("a preface without a tool is invalid", func(t *testing.T) {
+		_, err := compileRules([]Rule{{Name: "p", Match: ".", Text: "x", Preface: "y"}})
+		require.ErrorIs(t, err, errInvalidConfig)
+	})
+}
