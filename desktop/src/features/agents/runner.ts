@@ -1,4 +1,4 @@
-import type { Entry, WsRunner, WsRunnerUsage } from "../../api";
+import type { ClaudeHeadless, Entry, WsRunner, WsRunnerUsage } from "../../api";
 
 const apiLabels: Readonly<Record<string, string>> = { openai: "OpenAI-compatible" };
 
@@ -15,6 +15,24 @@ export const tokenCount = (count: number): string => {
 
 export const tokensLine = (usage: WsRunnerUsage): string =>
   `tokens ${tokenCount(usage.promptTokens)} in · ${tokenCount(usage.completionTokens)} out`;
+
+/** A headless child's turns, tokens and cost for the pane, null without details. */
+export const headlessLine = (headless: ClaudeHeadless | null): string | null => {
+  if (headless === null) {
+    return null;
+  }
+  const parts: string[] = [];
+  if (headless.turns !== null) {
+    parts.push(`${headless.turns} ${headless.turns === 1 ? "turn" : "turns"}`);
+  }
+  if (headless.usage !== null) {
+    parts.push(tokensLine(headless.usage));
+  }
+  if (headless.costUsd !== null && headless.costUsd > 0) {
+    parts.push(`$${headless.costUsd.toFixed(2)}`);
+  }
+  return parts.length > 0 ? parts.join(" · ") : null;
+};
 
 export const apiLabel = (api: string): string => apiLabels[api] ?? api;
 
@@ -45,7 +63,8 @@ export const modelTooltip = (entry: Entry): string | undefined => {
     return undefined;
   }
   if (entry.runner === "claude-headless") {
-    return `${entry.model} · Claude (headless)`;
+    const version = entry.claudeHeadless?.claudeVersion;
+    return version ? `${entry.model} · Claude (headless ${version})` : `${entry.model} · Claude (headless)`;
   }
   if (entry.runner !== "ws") {
     return `${entry.model} · Claude Code`;

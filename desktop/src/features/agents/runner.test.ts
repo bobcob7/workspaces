@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { WsRunner } from "../../api";
 import { entry } from "../../test/fixtures";
-import { isDaemonRunner, isRunnerRunning, modelTooltip, stepLabel, tokenCount, tokensLine } from "./runner";
+import { headlessLine, isDaemonRunner, isRunnerRunning, modelTooltip, stepLabel, tokenCount, tokensLine } from "./runner";
 
 const run: WsRunner = {
   modelAlias: "qwen9b",
@@ -49,12 +49,40 @@ describe("modelTooltip", () => {
     );
   });
 
+  it("gives a headless child its model and claude release", () => {
+    const headless = { claudeVersion: "2.1.337", model: "sonnet", configDir: null, turns: 3, usage: null, costUsd: null };
+    expect(modelTooltip(entry({ runner: "claude-headless", model: "sonnet-5-5", claudeHeadless: headless }))).toBe(
+      "sonnet-5-5 · Claude (headless 2.1.337)",
+    );
+    expect(modelTooltip(entry({ runner: "claude-headless", model: "sonnet-5-5" }))).toBe("sonnet-5-5 · Claude (headless)");
+  });
+
   it("gives a Claude agent its model and Claude Code", () => {
     expect(modelTooltip(entry({ runner: "claude", model: "sonnet-5-5" }))).toBe("sonnet-5-5 · Claude Code");
   });
 
   it("gives nothing for an agent without a model", () => {
     expect(modelTooltip(entry({ runner: "claude", model: null }))).toBeUndefined();
+  });
+});
+
+describe("headlessLine", () => {
+  const headless = {
+    claudeVersion: "2.1.337",
+    model: null,
+    configDir: null,
+    turns: 3,
+    usage: { requests: 3, promptTokens: 90_000, completionTokens: 1200 },
+    costUsd: 0.254,
+  };
+
+  it("gives the turns, tokens and cost", () => {
+    expect(headlessLine(headless)).toBe("3 turns · tokens 90k in · 1.2k out · $0.25");
+  });
+
+  it("leaves out what the child hasn't reported", () => {
+    expect(headlessLine({ ...headless, turns: 1, usage: null, costUsd: null })).toBe("1 turn");
+    expect(headlessLine(null)).toBeNull();
   });
 });
 
