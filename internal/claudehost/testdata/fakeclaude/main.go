@@ -7,7 +7,9 @@
 // "die" exits 3 before init; "diemid" writes init and an assistant line, then
 // exits 3; "hold" writes init and an assistant line and then waits until it is
 // signalled. EOF exits 0. SIGTERM waits $FAKECLAUDE_TERM_MS, then exits
-// 143. Every start appends "START" and its argv to $FAKECLAUDE_ARGV.
+// 143. Once the SIGTERM handler is installed it creates $FAKECLAUDE_READY, if
+// set, so a test can wait for it before signalling. Every start appends
+// "START" and its argv to $FAKECLAUDE_ARGV.
 // Every user line it reads is appended to $FAKECLAUDE_LOG as "LINE <yes|no>
 // <text>", where yes says $FAKECLAUDE_INFLIGHT existed at that moment, so a
 // test can check what was sent and that the marker came first.
@@ -169,6 +171,11 @@ func ask(out *json.Encoder, sc *bufio.Scanner, session, command string) string {
 func handleTerm() {
 	ch := make(chan os.Signal, 1)
 	signal.Notify(ch, syscall.SIGTERM)
+	if path := os.Getenv("FAKECLAUDE_READY"); path != "" {
+		if f, err := os.Create(path); err == nil {
+			f.Close()
+		}
+	}
 	go func() {
 		<-ch
 		ms, _ := strconv.Atoi(os.Getenv("FAKECLAUDE_TERM_MS"))

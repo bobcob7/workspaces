@@ -325,7 +325,8 @@ func TestSession_Open(t *testing.T) {
 		r := newRig(t, "auto")
 		cmd := exec.CommandContext(t.Context(), fakeClaudePath)
 		cmd.SysProcAttr = procgroup.OwnGroup()
-		cmd.Env = []string{"FAKECLAUDE_TERM_MS=0"}
+		ready := filepath.Join(t.TempDir(), "ready")
+		cmd.Env = []string{"FAKECLAUDE_TERM_MS=0", "FAKECLAUDE_READY=" + ready}
 		stdin, err := cmd.StdinPipe()
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = stdin.Close() })
@@ -336,6 +337,7 @@ func TestSession_Open(t *testing.T) {
 			close(exited)
 		}()
 		t.Cleanup(func() { _ = procgroup.KillTree(cmd.Process.Pid) })
+		require.Eventually(t, func() bool { _, statErr := os.Stat(ready); return statErr == nil }, waitFor, 5*time.Millisecond, "the stale claude never installed its SIGTERM handler")
 		start, err := (proc.Reader{}).StartTime(cmd.Process.Pid)
 		require.NoError(t, err)
 		require.NoError(t, r.files.WriteStatus(&runner.Status{
@@ -357,7 +359,8 @@ func TestSession_Open(t *testing.T) {
 		r.cfg.ShutdownWait = 200 * time.Millisecond
 		cmd := exec.CommandContext(t.Context(), fakeClaudePath)
 		cmd.SysProcAttr = procgroup.OwnGroup()
-		cmd.Env = []string{"FAKECLAUDE_TERM_MS=5000"}
+		ready := filepath.Join(t.TempDir(), "ready")
+		cmd.Env = []string{"FAKECLAUDE_TERM_MS=5000", "FAKECLAUDE_READY=" + ready}
 		stdin, err := cmd.StdinPipe()
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = stdin.Close() })
@@ -368,6 +371,7 @@ func TestSession_Open(t *testing.T) {
 			close(exited)
 		}()
 		t.Cleanup(func() { _ = procgroup.KillTree(cmd.Process.Pid) })
+		require.Eventually(t, func() bool { _, statErr := os.Stat(ready); return statErr == nil }, waitFor, 5*time.Millisecond, "the stale claude never installed its SIGTERM handler")
 		start, err := (proc.Reader{}).StartTime(cmd.Process.Pid)
 		require.NoError(t, err)
 		require.NoError(t, r.files.WriteStatus(&runner.Status{
