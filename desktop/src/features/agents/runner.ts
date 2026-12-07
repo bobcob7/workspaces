@@ -55,6 +55,18 @@ export const endpointLabel = (run: WsRunner): string | null => {
 export const isDaemonRunner = (entry: Entry): boolean => entry.runner === "ws" || entry.runner === "claude-headless";
 
 /**
+ * Why a daemon runner can't be stopped through the local daemon, as a phrase
+ * that follows "<name> has " or "There is "; undefined when it can. The stop
+ * thunk and the Stop runner menu item both read it, so they never disagree.
+ */
+export const runnerStopBlock = (entry: Entry): string | undefined => {
+  if (entry.environment !== "local") {
+    return `no local workspace to stop it through (it runs on ${entry.environment})`;
+  }
+  return entry.workspaceId === null ? "no local workspace to stop it through" : undefined;
+};
+
+/**
  * The row's tooltip for an agent's model: a `ws` child's model, alias and
  * endpoint, or a Claude agent's model; undefined when there is no model.
  */

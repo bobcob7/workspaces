@@ -41,7 +41,7 @@ import { ScopeBadges } from "./ScopeBadges";
 import { parentOf } from "./tree";
 import { RunCard } from "./RunCard";
 import { readDetailsExpanded, writeDetailsExpanded } from "./detailsPreference";
-import { headlessLine, isDaemonRunner, isRunnerRunning, modelTooltip, stepLabel, tokensLine } from "./runner";
+import { headlessLine, isDaemonRunner, isRunnerRunning, modelTooltip, runnerStopBlock, stepLabel, tokensLine } from "./runner";
 import styles from "./EntryPane.module.css";
 
 const PHONE_QUERY = "(max-width:720px)";
@@ -251,7 +251,7 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
         ]
       : []),
     ...(canStopRunner
-      ? [{ label: "Stop runner", disabledReason: busy ? "Working…" : reasonOf(actions.stopRunner) ?? (entry.workspaceId === null ? "There is no local workspace to stop it through" : undefined), onSelect: () => void stop() }]
+      ? [{ label: "Stop runner", disabledReason: busy ? "Working…" : reasonOf(actions.stopRunner) ?? (runnerStopBlock(entry) === undefined ? undefined : `There is ${runnerStopBlock(entry)}`), onSelect: () => void stop() }]
       : []),
     ...(removable
       ? [
