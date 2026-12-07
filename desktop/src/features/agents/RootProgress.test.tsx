@@ -92,4 +92,10 @@ describe("RootProgress", () => {
     await userEvent.click(screen.getByRole("button", { name: "Forget" }));
     expect(api.resetProgress).toHaveBeenCalledWith("root", "local");
   });
+
+  it("renders nothing, Forget row included, for a rollup with no steps", () => {
+    const empty = entry({ key: "root", workspaceId: "root", name: "fix-login", rollup: { total: 0, done: 0, fraction: 0, retained: 0 } });
+    const { container } = renderWithStore(<RootProgress entry={empty} />, loadedWith([empty]));
+    expect(container).toBeEmptyDOMElement();
+  });
 });

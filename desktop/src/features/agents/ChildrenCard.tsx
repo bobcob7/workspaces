@@ -27,7 +27,7 @@ const ChildRow = ({ child }: { readonly child: Entry }): JSX.Element => {
       {child.environment !== "local" && <EnvBadge label={child.environment} />}
       <span className={styles.muted}>{statusLabels[child.status]}</span>
       {child.hidden && <span className={styles.chip}>hidden</span>}
-      {rollup !== null && (
+      {rollup !== null && rollup.total > 0 && (
         <span className={styles.progress}>
           <ProgressBar
             label={`${child.progress?.name ?? child.name} progress`}

@@ -121,4 +121,12 @@ describe("ChildrenCard with a child on another environment", () => {
     expect(screen.getByText("ip-win")).toBeVisible();
     expect(screen.getByText("win-rig")).toBeInTheDocument();
   });
+
+  it("draws no progress wrapper for a child that planned no steps", () => {
+    const planned = entry({ key: "a", workspaceId: "a", name: "a", parentId: "root", rollup: { total: 2, done: 1, fraction: 0.5, retained: 0 } });
+    const empty = entry({ key: "b", workspaceId: "b", name: "b", parentId: "root", rollup: { total: 0, done: 0, fraction: 0, retained: 0 } });
+    const { container } = renderWithStore(<ChildrenCard entry={root} />, loadedWith([planned, empty]));
+    expect(screen.getAllByRole("progressbar")).toHaveLength(1);
+    expect(container.querySelectorAll("li > span[class*='progress']")).toHaveLength(1);
+  });
 });

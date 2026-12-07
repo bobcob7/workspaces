@@ -15,7 +15,7 @@ export const RootProgress = ({ entry }: { readonly entry: Entry }): JSX.Element 
   const [forgetting, setForgetting] = useState(false);
   const note = useAppSelector((s) => latestNote(s.agents.entries, entry));
   const rollup = entry.rollup;
-  if (hasParent(entry) || rollup === null) {
+  if (hasParent(entry) || rollup === null || rollup.total <= 0) {
     return null;
   }
   const local = entry.environment === "local";
