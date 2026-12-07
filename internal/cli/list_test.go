@@ -711,8 +711,10 @@ func TestListSession(t *testing.T) {
 	t.Run("a claude-headless child has claude_headless and a null ws_runner", func(t *testing.T) {
 		got := listSession(&lifetime.Session{
 			Kind: lifetime.KindAgent, ID: "rn-3f2a9c1e", State: lifetime.StateIdle, Runner: lifetime.RunnerClaudeHeadless, Model: "haiku",
-			Headless: &lifetime.HeadlessInfo{ClaudeVersion: "2.1.337", Model: "haiku", ConfigDir: "/cfg/shared", Turns: 3, CostUSD: 0.25, ProfileTokens: 6100,
-				Usage: agent.Usage{Requests: 3, PromptTokens: 90, CompletionTokens: 12}},
+			Headless: &lifetime.HeadlessInfo{
+				ClaudeVersion: "2.1.337", Model: "haiku", ConfigDir: "/cfg/shared", Turns: 3, CostUSD: 0.25, ProfileTokens: 6100,
+				Usage: agent.Usage{Requests: 3, PromptTokens: 90, CompletionTokens: 12},
+			},
 		})
 		data, err := json.Marshal(got)
 		require.NoError(t, err)

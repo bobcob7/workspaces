@@ -207,6 +207,13 @@ func TestDefaultLists(t *testing.T) {
 			"Bash(git commit * -F*)", "Bash(git commit * --file*)", "Bash(git commit * --template*)", "Bash(git commit * -t *)",
 			"Bash(go * -exec*)", "Bash(go * -toolexec*)", "Bash(go * -overlay*)", "Bash(go * -o*)", "Bash(go * --o=*)",
 			"Bash(go * --exec*)", "Bash(go * --toolexec*)", "Bash(go * --overlay*)", "Bash(go * -vettool*)", "Bash(go * --vettool*)",
+			"Bash(git push * --repo*)",
+			"Bash(ws machine spawn * --plugin-dir*)", "Bash(ws machine spawn * --agents*)",
+			"Bash(go * -C*)", "Bash(go * --C*)",
+			"Bash(go * -coverprofile*)", "Bash(go * --coverprofile*)", "Bash(go * -cpuprofile*)", "Bash(go * --cpuprofile*)",
+			"Bash(go * -memprofile*)", "Bash(go * --memprofile*)", "Bash(go * -blockprofile*)", "Bash(go * --blockprofile*)",
+			"Bash(go * -mutexprofile*)", "Bash(go * --mutexprofile*)", "Bash(go * -trace*)", "Bash(go * --trace*)",
+			"Bash(go * -modfile*)", "Bash(go * --modfile*)",
 		}, DefaultDeny)
 	})
 }
