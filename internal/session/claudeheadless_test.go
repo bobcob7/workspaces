@@ -77,7 +77,7 @@ func TestClaudeHeadless_Send(t *testing.T) {
 	t.Run("an unknown conversation is ErrNoSession", func(t *testing.T) {
 		p, d, _ := headlessFixture(t, workingStatus)
 		err := p.Send(t.Context(), Ref{Provider: ProviderClaude, ID: "other"}, Message{Text: "x"})
-		assert.ErrorIs(t, err, ErrNoSession)
+		require.ErrorIs(t, err, ErrNoSession)
 		assert.Empty(t, d.SendRunnerCalls())
 	})
 	t.Run("another provider's ref is ErrNoSession", func(t *testing.T) {
@@ -97,7 +97,7 @@ func TestClaudeHeadless_Approve(t *testing.T) {
 	})
 	t.Run("another request id is ErrNoApproval", func(t *testing.T) {
 		p, d, _ := headlessFixture(t, pending)
-		assert.ErrorIs(t, p.Approve(t.Context(), testRef, Decision{RequestID: "req-2"}), ErrNoApproval)
+		require.ErrorIs(t, p.Approve(t.Context(), testRef, Decision{RequestID: "req-2"}), ErrNoApproval)
 		assert.Empty(t, d.ApproveRunnerCalls())
 	})
 	t.Run("nothing pending is ErrNoApproval", func(t *testing.T) {
@@ -145,7 +145,7 @@ func TestClaudeHeadless_Status(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, os.WriteFile(filepath.Join(dir, statusFile), []byte("{nope"), 0o600))
 		_, err = p.Status(t.Context(), testRef)
-		assert.Error(t, err)
+		require.Error(t, err)
 		assert.NotErrorIs(t, err, ErrNoSession)
 	})
 }

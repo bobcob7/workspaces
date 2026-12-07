@@ -169,7 +169,7 @@ func (p *ClaudeHeadless) Events(_ context.Context, ref Ref, cursor int64, limit 
 		return nil, cursor, fmt.Errorf("opening the transcript: %w", err)
 	}
 	defer f.Close()
-	if _, err := f.Seek(cursor, io.SeekStart); err != nil {
+	if _, err = f.Seek(cursor, io.SeekStart); err != nil {
 		return nil, cursor, fmt.Errorf("seeking the transcript: %w", err)
 	}
 	data, err := io.ReadAll(f)

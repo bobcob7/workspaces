@@ -303,17 +303,11 @@ func (a *App) runClaude(ctx context.Context, opts *claudeOptions) error {
 	if err = a.prepareClaude(ctx, opts, runOn); err != nil {
 		return err
 	}
-	if runOn != "" && opts.runner == config.RunnerClaudeHeadless {
-		return usageErrorf("--runner claude-headless can't start an agent on another environment yet")
-	}
 	if runOn != "" {
 		return a.runRemoteClaude(ctx, opts, runOn, parentID)
 	}
-	if opts.runner == config.RunnerWS {
-		return a.runWSClaude(ctx, opts)
-	}
-	if opts.runner == config.RunnerClaudeHeadless {
-		return a.runHeadlessClaude(ctx, opts)
+	if start := a.ownRunnerClaude(opts.runner); start != nil {
+		return start(ctx, opts)
 	}
 	if err = a.claude.Check(ctx); err != nil {
 		return domainError(err)
@@ -622,6 +616,18 @@ func (a *App) runWSClaude(ctx context.Context, opts *claudeOptions) error {
 		r.WSRunner = wsRunnerJSON(&started.Resolved)
 		return r
 	})
+}
+
+// ownRunnerClaude is the start of an agent that ws itself hosts, for the ws
+// and claude-headless runners; nil for claude.
+func (a *App) ownRunnerClaude(which string) func(context.Context, *claudeOptions) error {
+	switch which {
+	case config.RunnerWS:
+		return a.runWSClaude
+	case config.RunnerClaudeHeadless:
+		return a.runHeadlessClaude
+	}
+	return nil
 }
 
 // runHeadlessClaude starts a claude-headless agent in a new workspace, with

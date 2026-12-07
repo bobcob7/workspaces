@@ -79,8 +79,8 @@ func TestApp_startHeadlessAgent(t *testing.T) {
 		assert.Equal(t, "auto", run.Claude.Policy)
 		assert.Equal(t, claudehost.DefaultAllow, run.Claude.Allow)
 		assert.Equal(t, claudehost.DefaultDeny, run.Claude.Deny)
-		assert.Equal(t, 15*60e9, float64(run.Claude.IdleExit))
-		assert.Equal(t, 10*60e9, float64(run.Claude.ApprovalTimeout))
+		assert.Equal(t, 15*time.Minute, run.Claude.IdleExit)
+		assert.Equal(t, 10*time.Minute, run.Claude.ApprovalTimeout)
 		assert.Contains(t, run.Claude.Instructions, "unattended")
 		path := filepath.Join(e.app.paths.State, "fix-login-d8efb24f", "runner", "settings.json")
 		info, err := os.Stat(path)
@@ -205,13 +205,13 @@ func TestApp_runMachineSpawn_headless(t *testing.T) {
 
 func TestApp_spawnRunner_headless(t *testing.T) {
 	e := newRunnerEnv(t, headlessToml)
-	got, err := e.app.spawnRunner(&machineSpawnOptions{claudeOptions: claudeOptions{runner: "claude-headless"}})
+	got, err := e.app.spawnRunner(&machineSpawnOptions{runner: "claude-headless"})
 	require.NoError(t, err)
 	assert.Equal(t, config.RunnerClaudeHeadless, got)
 	got, err = e.app.spawnRunner(&machineSpawnOptions{role: "verifier"})
 	require.NoError(t, err)
 	assert.Equal(t, config.RunnerClaudeHeadless, got, "from the role")
-	_, err = e.app.spawnRunner(&machineSpawnOptions{claudeOptions: claudeOptions{runner: "claude-headless", endpoint: "cpu"}})
+	_, err = e.app.spawnRunner(&machineSpawnOptions{runner: "claude-headless", endpoint: "cpu"})
 	requireUsageError(t, err)
 }
 
@@ -228,5 +228,20 @@ func TestApp_runHeadlessClaude(t *testing.T) {
 		code := e.app.execute(t.Context(), e.app.newRootCmd(), []string{"--json", "claude", "--runner", "claude-headless", "--name", "Fix Login"})
 		assert.Equal(t, exitUsage, code)
 		assert.Empty(t, e.store.CreateCalls())
+	})
+}
+
+func TestCheckSpawnFlags(t *testing.T) {
+	t.Run("claude-headless on another environment is usage", func(t *testing.T) {
+		requireUsageError(t, checkSpawnFlags("", true, config.RunnerClaudeHeadless))
+	})
+	t.Run("claude-headless with --claude-config-dir is usage", func(t *testing.T) {
+		requireUsageError(t, checkSpawnFlags("shared", false, config.RunnerClaudeHeadless))
+	})
+	t.Run("claude-headless alone is fine", func(t *testing.T) {
+		require.NoError(t, checkSpawnFlags("", false, config.RunnerClaudeHeadless))
+	})
+	t.Run("a ws child on another environment stays fine", func(t *testing.T) {
+		require.NoError(t, checkSpawnFlags("", true, config.RunnerWS))
 	})
 }

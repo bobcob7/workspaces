@@ -261,11 +261,8 @@ func (a *App) runMachineSpawn(ctx context.Context, opts *machineSpawnOptions) er
 		return err
 	}
 	// Only the flag is checked here; its mode value is validated later, in startAgent.
-	if err = checkClaudeConfigDirFlag(opts.claudeConfigDir, remote, which); err != nil {
+	if err = checkSpawnFlags(opts.claudeConfigDir, remote, which); err != nil {
 		return err
-	}
-	if remote && which == config.RunnerClaudeHeadless {
-		return usageErrorf("--runner claude-headless can't start a child on another environment yet")
 	}
 	if remote {
 		return a.runRemoteSpawn(ctx, opts, caller, self)
@@ -275,11 +272,8 @@ func (a *App) runMachineSpawn(ctx context.Context, opts *machineSpawnOptions) er
 		return err
 	}
 	opts.scope = &scope
-	switch which {
-	case config.RunnerWS:
-		return a.runMachineSpawnRunner(ctx, opts, caller)
-	case config.RunnerClaudeHeadless:
-		return a.runMachineSpawnHeadless(ctx, opts, caller)
+	if start := a.ownRunnerSpawn(which); start != nil {
+		return start(ctx, opts, caller)
 	}
 	opts.parent = caller
 	opts.result = func(r claudeResult) any {
@@ -294,6 +288,27 @@ func (a *App) runMachineSpawn(ctx context.Context, opts *machineSpawnOptions) er
 	}
 	opts.started = chainStarted(opts.started, a.inheritedProjectHook(caller))
 	return a.runClaude(ctx, &opts.claudeOptions)
+}
+
+// ownRunnerSpawn is the start of a child that ws itself hosts, for the ws
+// and claude-headless runners; nil for claude.
+func (a *App) ownRunnerSpawn(which string) func(context.Context, *machineSpawnOptions, string) error {
+	switch which {
+	case config.RunnerWS:
+		return a.runMachineSpawnRunner
+	case config.RunnerClaudeHeadless:
+		return a.runMachineSpawnHeadless
+	}
+	return nil
+}
+
+// checkSpawnFlags is checkClaudeConfigDirFlag, and refuses a claude-headless
+// child on another environment, which isn't supported yet.
+func checkSpawnFlags(flag string, remote bool, runner string) error {
+	if remote && runner == config.RunnerClaudeHeadless {
+		return usageErrorf("--runner claude-headless can't start a child on another environment yet")
+	}
+	return checkClaudeConfigDirFlag(flag, remote, runner)
 }
 
 // spawnsRemotely reports whether --env target starts the child on another
