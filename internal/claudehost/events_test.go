@@ -46,6 +46,7 @@ func TestEvents(t *testing.T) {
 		{"init", []string{"start"}, func(t *testing.T, p map[string]any) {
 			t.Helper()
 			assert.Equal(t, "claude", p["provider"])
+			assert.Equal(t, false, p["resume"])
 			assert.Equal(t, "claude-haiku-5-5", p["model"])
 			assert.Equal(t, "11111111-2222-4333-8444-555555555555", p["conversation"])
 			assert.Equal(t, []string{"Bash", "Read", "Edit", "Write", "Glob", "Grep"}, p["tools"])

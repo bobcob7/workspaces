@@ -196,6 +196,28 @@ func TestTracker_Observe(t *testing.T) {
 		tr.Observe(parseLine(t, `{"type":"result","subtype":"success","is_error":true,"num_turns":1,"result":"something else","terminal_reason":"api_error","api_error_status":500}`))
 		assert.Equal(t, session.StateIdle, tr.Status().State)
 	})
+	t.Run("an idle session resumes working on a new turn", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		observeAll(tr, fixture(t, "result_success"))
+		require.Equal(t, session.StateIdle, tr.Status().State)
+		observeAll(tr, fixture(t, "assistant_text"))
+		assert.Equal(t, session.StateWorking, tr.Status().State)
+	})
+	t.Run("a successful result clears a usage limit's resetsAt", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		tr.Observe(parseLine(t, `{"type":"result","subtype":"success","is_error":true,"result":"usage_limit_reached","api_error_status":429,"resetsAt":1799000000}`))
+		require.NotNil(t, tr.Status().ResetsAt)
+		observeAll(tr, fixture(t, "result_success"))
+		assert.Nil(t, tr.Status().ResetsAt)
+	})
+	t.Run("usage_limit_reached text limits without a 429 status", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		tr.Observe(parseLine(t, `{"type":"result","subtype":"success","is_error":true,"result":"usage_limit_reached","terminal_reason":"api_error"}`))
+		assert.Equal(t, session.StateLimited, tr.Status().State)
+	})
 	t.Run("the status carries the time of the last change", func(t *testing.T) {
 		t.Parallel()
 		now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
