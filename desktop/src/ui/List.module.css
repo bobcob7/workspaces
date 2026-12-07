@@ -151,6 +151,11 @@
   white-space: nowrap;
 }
 
+.footer {
+  min-width: 0;
+  margin-top: var(--space-1);
+}
+
 .trailing {
   display: flex;
   flex: none;

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
 )
@@ -187,6 +188,146 @@ func writeTOML(path string, v any) error {
 	return writeAtomic(path, func(w io.Writer) error {
 		return toml.NewEncoder(w).Encode(v)
 	})
+}
+
+// WriteForgotten writes child's forgotten.toml with f.Version set to
+// FormatVersion, creating the directory (0o700).
+func (s *Store) WriteForgotten(root, child string, f *Forgotten) error {
+	dir, err := s.prepareDir(root, child)
+	if err != nil {
+		return err
+	}
+	f.Version = FormatVersion
+	return writeTOML(filepath.Join(dir, forgottenFile), f)
+}
+
+// RemoveForgotten deletes child's forgotten.toml; a missing file is fine.
+func (s *Store) RemoveForgotten(root, child string) error {
+	if err := checkComponents(root, child); err != nil {
+		return err
+	}
+	path := filepath.Join(s.Dir(root, child), forgottenFile)
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("removing %s: %w", path, err)
+	}
+	return nil
+}
+
+// RemovedUnder reads every directory under <state>/<root>/machine/, except
+// "remote" and names starting with "." and ids in live, in name order. It
+// reads at most MaxRemoved of them and sets truncated past that. A directory
+// whose records don't parse, or that has no usable ancestors, is in skipped
+// instead of failing the read. A missing machine directory is no error.
+func (s *Store) RemovedUnder(root string, live map[string]bool) (removed []Removed, skipped []string, truncated bool, err error) {
+	if err = checkComponent("root", root); err != nil {
+		return nil, nil, false, err
+	}
+	entries, err := os.ReadDir(filepath.Join(s.stateDir, root, "machine"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, false, nil
+	}
+	if err != nil {
+		return nil, nil, false, fmt.Errorf("reading the machine directory of %s: %w", root, err)
+	}
+	considered := 0
+	for _, e := range entries {
+		name := e.Name()
+		if !e.IsDir() || name == "remote" || strings.HasPrefix(name, ".") || live[name] {
+			continue
+		}
+		if considered == MaxRemoved {
+			return removed, skipped, true, nil
+		}
+		considered++
+		r, readErr := s.removedOne(root, name)
+		if readErr != nil {
+			skipped = append(skipped, name)
+			continue
+		}
+		removed = append(removed, r)
+	}
+	return removed, skipped, false, nil
+}
+
+// removedOne reads one removed workspace. Its forgotten.toml counts only when
+// it is not older than either record: a newer progress or result undoes it.
+func (s *Store) removedOne(root, id string) (Removed, error) {
+	p, err := s.ReadProgress(root, id)
+	if err != nil {
+		return Removed{}, err
+	}
+	rec, err := s.Read(root, id)
+	if err != nil {
+		return Removed{}, err
+	}
+	anc, err := removedAncestors(p, rec)
+	if err != nil {
+		return Removed{}, fmt.Errorf("%s: %w", id, err)
+	}
+	f, err := s.readForgotten(root, id)
+	if err != nil {
+		return Removed{}, err
+	}
+	r := Removed{ID: id, Ancestors: anc, Progress: p}
+	r.Outcome, _ = rec.Outcome()
+	if f != nil {
+		r.Forgotten = !f.ForgottenAt.Before(progressTime(p)) && !f.ForgottenAt.Before(resultTime(rec))
+	}
+	return r, nil
+}
+
+// removedAncestors is progress.toml's ancestors, else result.toml's, else
+// spawn.toml's, cut to MaxAncestors. It is an error when none is left, or an
+// id is not a single path element.
+func removedAncestors(p *Progress, rec Record) ([]string, error) {
+	anc := rec.Ancestors()
+	if p != nil && len(p.Ancestors) > 0 {
+		anc = p.Ancestors
+	}
+	anc = anc[:min(len(anc), MaxAncestors)]
+	if len(anc) == 0 {
+		return nil, errors.New("no ancestors recorded")
+	}
+	for _, a := range anc {
+		if err := checkComponent("ancestor", a); err != nil {
+			return nil, err
+		}
+	}
+	return anc, nil
+}
+
+// progressTime is when p was last written, or the zero time without a record.
+func progressTime(p *Progress) time.Time {
+	if p == nil {
+		return time.Time{}
+	}
+	return p.UpdatedAt
+}
+
+// resultTime is when rec's result was recorded, or the zero time without one.
+func resultTime(rec Record) time.Time {
+	if rec.Result == nil {
+		return time.Time{}
+	}
+	return rec.Result.RecordedAt
+}
+
+// ReadForgotten reads child's forgotten.toml; a missing file is nil.
+func (s *Store) ReadForgotten(root, child string) (*Forgotten, error) {
+	if err := checkComponents(root, child); err != nil {
+		return nil, err
+	}
+	return s.readForgotten(root, child)
+}
+
+// readForgotten reads child's forgotten.toml; a missing file is nil.
+func (s *Store) readForgotten(root, child string) (*Forgotten, error) {
+	var f Forgotten
+	found, err := readTOML(filepath.Join(s.Dir(root, child), forgottenFile), &f)
+	if err != nil || !found {
+		return nil, err
+	}
+	return &f, nil
 }
 
 // writeAtomic writes through a temp file in path's directory, then renames

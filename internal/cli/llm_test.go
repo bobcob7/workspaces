@@ -207,6 +207,7 @@ func TestGuideTopics(t *testing.T) {
 		assert.Contains(t, progress, "`show` is optional")
 		assert.Contains(t, progress, "leaves `done` alone")
 		assert.Contains(t, progress, "one unit of your own")
+		assert.Contains(t, progress, "removed")
 		spawn := mustGuide(t, "machine spawn")
 		assert.Contains(t, spawn, "ws machine result PASS --file -")
 		assert.Contains(t, spawn, "ws machine progress")

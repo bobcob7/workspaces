@@ -100,6 +100,7 @@ pub const COMMANDS: &[&str] = &[
     "rename_workspace",
     "versions",
     "set_workspace_hidden",
+    "reset_progress",
     "stop_agent",
     "restore_agents",
     "resume_agent",
@@ -285,6 +286,15 @@ pub async fn dispatch(
                     environment,
                 )
                 .await,
+            )
+        }
+        "reset_progress" => {
+            let (workspace_id, environment) = args!(args, {
+                workspace_id: String,
+                environment: Option<String>,
+            });
+            result(
+                commands::reset_progress(State::new(&ctx.state), workspace_id, environment).await,
             )
         }
         "stop_agent" => {
@@ -1201,6 +1211,22 @@ mod tests {
         let args = serde_json::json!({"workspaceId": "fix-1", "hidden": true, "environment": "linux-server"});
         let err = app_error(&ctx, "set_workspace_hidden", args).await;
         assert_eq!(err.message, "hide --json --env=linux-server -- fix-1");
+    }
+
+    #[tokio::test]
+    async fn reset_progress_runs_ws_progress_reset() {
+        let (_dir, ctx) = ctx_with(r#"echo "$@" >&2; exit 1"#, "exit 1", Box::new(|_| {}));
+        let args = serde_json::json!({"workspaceId": "fix-1", "environment": "local"});
+        let err = app_error(&ctx, "reset_progress", args).await;
+        assert_eq!(err.message, "progress --json reset --removed -- fix-1");
+    }
+
+    #[tokio::test]
+    async fn reset_progress_refuses_a_remote_environment() {
+        let (_dir, ctx) = ctx_with(r#"echo "$@" >&2; exit 1"#, "exit 1", Box::new(|_| {}));
+        let args = serde_json::json!({"workspaceId": "fix-1", "environment": "linux-server"});
+        let err = app_error(&ctx, "reset_progress", args).await;
+        assert_eq!(err.code, "local_only");
     }
 
     #[tokio::test]

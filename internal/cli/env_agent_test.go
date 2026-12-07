@@ -303,7 +303,7 @@ func TestAgentSnapshots_Workspaces(t *testing.T) {
 		data, err := agentSnapshots{app: app}.Workspaces(t.Context())
 		require.NoError(t, err)
 		assert.Contains(t, string(data), `"progress":{"name":"impl","total":2,"done":1,"note":null,`)
-		assert.Contains(t, string(data), `"rollup":{"total":2,"done":1,"fraction":0.5}`)
+		assert.Contains(t, string(data), `"rollup":{"total":2,"done":1,"fraction":0.5,"retained":0}`)
 	})
 	t.Run("the progress note is left out", func(t *testing.T) {
 		app := snapshotApp(t, []lifetime.Entry{{Workspace: listedWorkspace("impl")}})
@@ -323,7 +323,7 @@ func TestAgentSnapshots_Workspaces(t *testing.T) {
 		data, err := agentSnapshots{app: app}.Workspaces(t.Context())
 		require.NoError(t, err)
 		assert.Contains(t, string(data), `"id":"boss"`)
-		assert.Contains(t, string(data), `"rollup":{"total":3,"done":1,"fraction":0.3333333333333333}`)
+		assert.Contains(t, string(data), `"rollup":{"total":3,"done":1,"fraction":0.3333333333333333,"retained":0}`)
 	})
 }
 

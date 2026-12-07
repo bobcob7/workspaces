@@ -106,7 +106,7 @@ left, it is that environment's id.
 
 A remote child's `rollup` is merged from its environment's last snapshot, as
 `children` does it: an offline environment counts that snapshot, and a removed
-child counts nothing.
+child keeps the done steps its last snapshot showed, as `retained`.
 
 ## Exit codes
 

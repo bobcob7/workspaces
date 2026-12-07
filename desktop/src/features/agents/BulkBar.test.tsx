@@ -104,7 +104,8 @@ describe("BulkBar", () => {
     });
     expect(screen.getByText("Resuming… 1 of 2 · agent-b")).toBeVisible();
     const progress = screen.getByRole("progressbar", { name: "Bulk progress" });
-    expect(progress).toHaveAttribute("aria-valuenow", "50");
+    expect(progress).toHaveAttribute("aria-valuenow", "1");
+    expect(progress).toHaveAttribute("aria-valuemax", "2");
     expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: /^Resume/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Remove/ })).not.toBeInTheDocument();
@@ -153,7 +154,8 @@ describe("BulkBar", () => {
       }),
     });
     expect(screen.getByText("Resuming… 3 of 4 · shell-s")).toBeVisible();
-    expect(screen.getByRole("progressbar", { name: "Bulk progress" })).toHaveAttribute("aria-valuenow", "75");
+    expect(screen.getByRole("progressbar", { name: "Bulk progress" })).toHaveAttribute("aria-valuenow", "3");
+    expect(screen.getByRole("progressbar", { name: "Bulk progress" })).toHaveAttribute("aria-valuemax", "4");
   });
 
   it("lists agents that can't be removed with their reasons", async () => {

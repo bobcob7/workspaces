@@ -65,8 +65,8 @@ describe("ChildrenCard", () => {
   });
 
   it("names a child's bar by its progress name, else by the child's name", () => {
-    const named = entry({ key: "a", workspaceId: "a", name: "a-impl", parentId: "root", rollup: { total: 3, done: 1, fraction: 0.3333 }, progress: { name: "token bucket", total: 3, done: 1, note: null, updatedAt: null } });
-    const bare = entry({ key: "b", workspaceId: "b", name: "b-impl", parentId: "root", rollup: { total: 1, done: 0, fraction: 0 } });
+    const named = entry({ key: "a", workspaceId: "a", name: "a-impl", parentId: "root", rollup: { total: 3, done: 1, fraction: 0.3333, retained: 0 }, progress: { name: "token bucket", total: 3, done: 1, note: null, updatedAt: null } });
+    const bare = entry({ key: "b", workspaceId: "b", name: "b-impl", parentId: "root", rollup: { total: 1, done: 0, fraction: 0, retained: 0 } });
     renderWithStore(<ChildrenCard entry={root} />, loadedWith([named, bare]));
     expect(screen.getByRole("progressbar", { name: "token bucket progress" })).toHaveAttribute("aria-valuenow", "1");
     expect(screen.getByRole("progressbar", { name: "b-impl progress" })).toHaveAttribute("aria-valuemax", "1");
@@ -77,12 +77,12 @@ describe("ChildrenCard", () => {
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
   });
 
-  it("draws a failed child's bar in the error colour and the rest in the primary colour", () => {
-    const failed = entry({ key: "f", workspaceId: "f", name: "f-review", parentId: "root", result: "CHANGES_REQUESTED", rollup: { total: 1, done: 0, fraction: 0 } });
-    const passing = entry({ key: "p", workspaceId: "p", name: "p-impl", parentId: "root", rollup: { total: 1, done: 1, fraction: 1 } });
+  it("draws a failed child's bar in the danger tone and the rest in the accent tone", () => {
+    const failed = entry({ key: "f", workspaceId: "f", name: "f-review", parentId: "root", result: "CHANGES_REQUESTED", rollup: { total: 1, done: 0, fraction: 0, retained: 0 } });
+    const passing = entry({ key: "p", workspaceId: "p", name: "p-impl", parentId: "root", rollup: { total: 1, done: 1, fraction: 1, retained: 0 } });
     renderWithStore(<ChildrenCard entry={root} />, loadedWith([failed, passing]));
-    expect(screen.getByRole("progressbar", { name: "f-review progress" })).toHaveClass("MuiLinearProgress-colorError");
-    expect(screen.getByRole("progressbar", { name: "p-impl progress" })).toHaveClass("MuiLinearProgress-colorPrimary");
+    expect(screen.getByRole("progressbar", { name: "f-review progress" })).toHaveAttribute("data-tone", "danger");
+    expect(screen.getByRole("progressbar", { name: "p-impl progress" })).toHaveAttribute("data-tone", "accent");
   });
 
   it("shows the badge of a remote child of a remote parent", () => {
@@ -120,5 +120,13 @@ describe("ChildrenCard with a child on another environment", () => {
     renderWithStore(<ChildrenCard entry={root} />, loadedWith([remote]));
     expect(screen.getByText("ip-win")).toBeVisible();
     expect(screen.getByText("win-rig")).toBeInTheDocument();
+  });
+
+  it("draws no progress wrapper for a child that planned no steps", () => {
+    const planned = entry({ key: "a", workspaceId: "a", name: "a", parentId: "root", rollup: { total: 2, done: 1, fraction: 0.5, retained: 0 } });
+    const empty = entry({ key: "b", workspaceId: "b", name: "b", parentId: "root", rollup: { total: 0, done: 0, fraction: 0, retained: 0 } });
+    const { container } = renderWithStore(<ChildrenCard entry={root} />, loadedWith([planned, empty]));
+    expect(screen.getAllByRole("progressbar")).toHaveLength(1);
+    expect(container.querySelectorAll("li > span[class*='progress']")).toHaveLength(1);
   });
 });

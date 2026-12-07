@@ -13,13 +13,23 @@ import (
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
-const progressFile = "progress.toml"
+const (
+	progressFile  = "progress.toml"
+	forgottenFile = "forgotten.toml"
+)
 
 // Limits on a progress record, so a UI can lay it out.
 const (
 	MaxProgressName = 40
 	MaxProgressNote = 200
 	MaxProgressStep = 1_000_000
+)
+
+// Limits on removed workspaces (ADR 0092): how many are read under one root,
+// and how many ancestors each keeps.
+const (
+	MaxRemoved   = 4096
+	MaxAncestors = 64
 )
 
 // ErrProgressInvalid is a progress record that breaks the rules of Progress.Check.
@@ -35,9 +45,21 @@ type Progress struct {
 	Done      int       `toml:"done"`
 	Note      string    `toml:"note,omitempty"`
 	UpdatedAt time.Time `toml:"updated_at"`
+	// Ancestors is the workspace's parent, its parent, … up to its root,
+	// written by set, step and reset (ADR 0092). Optional: old records lack it.
+	Ancestors []string `toml:"ancestors,omitempty"`
 }
 
 func (p *Progress) fileVersion() int { return p.Version }
+
+// Forgotten is forgotten.toml: a removed workspace that reset dropped (ADR 0092 D3).
+type Forgotten struct {
+	Version     int       `toml:"version"`
+	ForgottenAt time.Time `toml:"forgotten_at"`
+	By          string    `toml:"by"`
+}
+
+func (f *Forgotten) fileVersion() int { return f.Version }
 
 // Check is nil when p's name and note are short single-line text, and its
 // steps satisfy 0 <= Done <= Total <= MaxProgressStep.
@@ -120,6 +142,35 @@ func (s *Store) ReadProgressOf(root string, ids []string) (map[string]*Progress,
 type Rollup struct {
 	Total int
 	Done  int
+	// Retained is the part of Done that removed workspaces keep (ADR 0092).
+	Retained int
+}
+
+// Removed is a workspace that is gone from the list but whose records remain
+// under its root's machine directory.
+type Removed struct {
+	ID        string
+	Ancestors []string // nearest first, at most MaxAncestors
+	Progress  *Progress
+	Outcome   Outcome // "" without result.toml
+	Forgotten bool
+}
+
+// Steps is what r keeps in its ancestors' rollups: its done steps as both total
+// and done, all of them retained; none once forgotten. Done is Progress.Done, or
+// with no record 1 when the outcome passed and 0 otherwise (ADR 0077).
+func (r *Removed) Steps() Rollup {
+	if r.Forgotten {
+		return Rollup{}
+	}
+	done := 0
+	switch {
+	case r.Progress != nil:
+		done = r.Progress.Done
+	case r.Outcome == OutcomePass:
+		done = 1
+	}
+	return Rollup{Total: done, Done: done, Retained: done}
 }
 
 // Fraction is Done/Total, and false when no step is planned.
@@ -136,32 +187,32 @@ type ProgressNode struct {
 	Progress *Progress
 	Rollup   Rollup
 	Children []*ProgressNode
+	Removed  bool
 }
 
 // ProgressTree is id and everything below it in list, in list order, with each
 // node's Rollup the sum of its own steps and its children's rollups. A
 // workspace with no record has no steps of its own, except that one with a
 // result in outcomes counts as a single step, done when it passed (ADR 0077).
-// Either way it passes its children's steps up. Ids already placed are
-// skipped, so a cycle in hand-edited parents ends the tree rather than looping.
-func ProgressTree(list []workspace.Workspace, id string, progress map[string]*Progress, outcomes map[string]Outcome) *ProgressNode {
+// Either way it passes its children's steps up. Removed workspaces are nodes
+// too, under their nearest ancestor that is a node (ADR 0092). Ids already
+// placed are skipped, so a cycle in hand-edited parents ends the tree rather
+// than looping.
+func ProgressTree(list []workspace.Workspace, id string, progress map[string]*Progress, outcomes map[string]Outcome, removed []Removed) *ProgressNode {
 	kids := map[string][]string{}
+	isNode := map[string]bool{}
 	for i := range list {
 		kids[list[i].Parent] = append(kids[list[i].Parent], list[i].ID)
+		isNode[list[i].ID] = true
 	}
+	gone := placeRemoved(removed, isNode, kids)
 	seen := map[string]bool{}
 	var build func(string) *ProgressNode
 	build = func(cur string) *ProgressNode {
 		seen[cur] = true
-		n := &ProgressNode{ID: cur, Progress: progress[cur]}
-		switch outcome, finished := outcomes[cur]; {
-		case n.Progress != nil:
-			n.Rollup = Rollup{Total: n.Progress.Total, Done: n.Progress.Done}
-		case finished:
-			n.Rollup = Rollup{Total: 1}
-			if outcome == OutcomePass {
-				n.Rollup.Done = 1
-			}
+		n := &ProgressNode{ID: cur, Progress: progress[cur], Rollup: ownSteps(progress[cur], outcomes, cur)}
+		if r := gone[cur]; r != nil {
+			n.Removed, n.Progress, n.Rollup = true, r.Progress, r.Steps()
 		}
 		for _, k := range kids[cur] {
 			if seen[k] {
@@ -169,18 +220,66 @@ func ProgressTree(list []workspace.Workspace, id string, progress map[string]*Pr
 			}
 			c := build(k)
 			n.Children = append(n.Children, c)
-			n.Rollup.Total += c.Rollup.Total
-			n.Rollup.Done += c.Rollup.Done
+			n.Rollup = n.Rollup.Add(c.Rollup)
 		}
 		return n
 	}
 	return build(id)
 }
 
-// Add is r plus o, saturating like the merged rollups of ADR 0083.
+// ownSteps is the steps a workspace does itself: its record's, or with no
+// record one step, done when its result passed (ADR 0077). None otherwise.
+func ownSteps(p *Progress, outcomes map[string]Outcome, id string) Rollup {
+	outcome, finished := outcomes[id]
+	switch {
+	case p != nil:
+		return Rollup{Total: p.Total, Done: p.Done}
+	case finished && outcome == OutcomePass:
+		return Rollup{Total: 1, Done: 1}
+	case finished:
+		return Rollup{Total: 1}
+	default:
+		return Rollup{}
+	}
+}
+
+// placeRemoved adds each removed workspace to kids under its nearest ancestor
+// that is a node, and marks it in isNode. A live id wins over a removed one,
+// an id counts once, and one with no such ancestor is left out. It returns the
+// removed nodes by id.
+func placeRemoved(removed []Removed, isNode map[string]bool, kids map[string][]string) map[string]*Removed {
+	var kept []*Removed
+	for i := range removed {
+		if !isNode[removed[i].ID] {
+			isNode[removed[i].ID] = true
+			kept = append(kept, &removed[i])
+		}
+	}
+	byID := make(map[string]*Removed, len(kept))
+	for _, r := range kept {
+		byID[r.ID] = r
+		if parent, ok := nearestNode(r.Ancestors, r.ID, isNode); ok {
+			kids[parent] = append(kids[parent], r.ID)
+		}
+	}
+	return byID
+}
+
+// nearestNode is the first of ancestors that is a node other than self.
+func nearestNode(ancestors []string, self string, isNode map[string]bool) (string, bool) {
+	for _, a := range ancestors {
+		if a != self && isNode[a] {
+			return a, true
+		}
+	}
+	return "", false
+}
+
+// Add is r plus o, saturating like the merged rollups of ADR 0083. Retained
+// adds up too, and stays within Done.
 func (r Rollup) Add(o Rollup) Rollup {
 	sum := envscope.Steps{Total: r.Total, Done: r.Done}.Add(envscope.Steps{Total: o.Total, Done: o.Done})
-	return Rollup{Total: sum.Total, Done: sum.Done}
+	return Rollup{Total: sum.Total, Done: sum.Done, Retained: min(r.Retained+o.Retained, sum.Done)}
 }
 
 // AddRemote adds steps to the node with id parent and to each of its ancestors

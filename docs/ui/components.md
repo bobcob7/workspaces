@@ -22,6 +22,7 @@ creates it.
 | [SplitPane](#splitpane) | PR 3 | `ui/SplitPane.tsx` |
 | [EmptyState](#emptystate) | PR 3 | `ui/EmptyState.tsx` |
 | [Spinner and Skeleton](#spinner-and-skeleton) | PR 3 (wrap MUI) | `ui/Spinner.tsx`, `ui/ListSkeleton.tsx` |
+| [ProgressBar](#progressbar) | new | `ui/ProgressBar.tsx` |
 | [ErrorState and Banner](#errorstate-and-banner) | PR 3 (wrap MUI `Alert`) | `ui/ErrorState.tsx`, `ui/Banner.tsx` |
 | [Tag, ChipButton and CountBadge](#tag-chipbutton-and-countbadge) | PR 3 | `ui/Tag.tsx`, `ui/ChipButton.tsx`, `ui/CountBadge.tsx` |
 | [Tabs and SegmentedControl](#tabs-and-segmentedcontrol) | exists (MUI), themed; SegmentedControl PR 3 | `ui/SegmentedControl.tsx` |
@@ -182,6 +183,21 @@ phone popovers.
 | Behaviour | Renders nothing until `delay`, then shows for at least 500ms | Static `--color-surface-hover` blocks at `--row-height`; MUI `Skeleton animation={false}` |
 | Replaces | 12/14/18/20/40px spinners, "Loading..." texts, the polling spinner (audit A45) | Blank lists before first load |
 
+## ProgressBar
+
+`<ProgressBar label="fix-login progress" value={3} max={12} size="sm" tone="accent" />`
+
+| | |
+|---|---|
+| Use | A determinate bar of steps or bytes: agent progress in rows, cards and the root summary, the bulk bar, uploads (ADR 0092 D5). A bar with no known end is not this; use an indeterminate `LinearProgress` or a `Spinner` |
+| Props | `label` (accessible name), `value`, `max` (nothing is drawn unless finite and above 0), `valueText` (aria-valuetext), `caption` (default `{value} of {max} steps`; `null` hides it), `tone` (`accent` or `danger`, for a failing verdict), `size` (`sm` 4px in rows and cards, `md` 6px in the root summary and the bulk bar) |
+| Look | Track `--color-surface-sunken`, fill `--color-accent-solid` or `--color-danger-solid`, `--radius-xs`; the fill is drawn with `transform: scaleX()` and eases with `--duration-base` (durations are 0 under reduced motion); caption `--font-size-2xs`, muted, tabular numbers. The caption always sits beside the bar, so the count never depends on colour |
+| A11y | `role="progressbar"` with `aria-label`, `aria-valuemin`, `aria-valuemax`, `aria-valuenow` and `aria-valuetext` (`{value} of {max} steps, {pct}%`, with `, failed` for the danger tone); not focusable, not a target |
+| Placement | In list rows, below the secondary line across the text column (`ListRow` `footer` slot), never in `trailing` |
+| Replaces | `StepProgress` and the determinate MUI `LinearProgress` in BulkBar and uploads (audit notes) |
+
+The root summary (`features/agents/RootProgress.tsx`) is an `md` ProgressBar. When removed agents' steps are kept in its rollup, a line `Includes {n} steps from removed agents` (`1 step` for one) and a small **Forget** button follow it (ADR 0092 D5). Forget runs `reset_progress` and is local only: for an agent on another machine it is disabled with the `DisabledReason` "Only for agents on this machine". The button is `--hit-target-min` tall (44px on phones).
+
 ## ErrorState and Banner
 
 | | ErrorState | Banner |
@@ -273,7 +289,7 @@ The bar for the selection in the Agents list (design.md §5, [ADR 0090](../adrs/
 |---|---|
 | Nothing selected | `Resume` and `Remove…` disabled, with the DisabledReason `Select agents to resume or remove them.` (linked with `aria-describedby`) |
 | Selected | The count `{N} selected`, or `{N} selected ({M} not shown)`; a closed `Selected agents` Disclosure (level `row`, count N) that lists every selected agent in tree order with a checked checkbox named for the agent, muted `under {parent}` and `not shown`, each item ≥44px on a phone, the list scrolling inside the bar; then `Resume {r}` (text button) and `Remove {t}…` (outlined, danger), where r counts the resumable items and t the removals including the agents they started. A count of 0 disables its button with its own DisabledReason. Below, two closed Disclosures (level `row`) list the skipped agents: `Can't be resumed` and `Can't be removed`, each `{name} — {reason}` |
-| Running | `Resuming… {settled} of {n} · {name}` (the agent being resumed) or `Removing… {settled} of {n}` with a determinate `LinearProgress` (`aria-label` `Bulk progress`) and `Stop`. `Stop` disables itself once pressed; queued items then settle `not started`. The action buttons are hidden |
+| Running | `Resuming… {settled} of {n} · {name}` (the agent being resumed) or `Removing… {settled} of {n}` with a `ProgressBar` (`aria-label` `Bulk progress`, no caption) and `Stop`. `Stop` disables itself once pressed; queued items then settle `not started`. The action buttons are hidden |
 
 Confirmation for removal is a `ConfirmDialog` with the removed tree and the workspace paths; for a partly deselected subtree it adds `Kept as top-level: {names}` under the agent and the summary `{n} unselected children are kept and become top-level agents.`, opened from `Remove…`; progress and results stay in the bar and the toast, not in the dialog.
 
