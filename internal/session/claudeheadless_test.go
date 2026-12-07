@@ -230,7 +230,7 @@ func TestClaudeHeadless_Events(t *testing.T) {
 		some, end, err := p.Events(t.Context(), testRef, 0, 0)
 		require.NoError(t, err)
 		assert.Less(t, len(some), total, "a call stops at the byte cap")
-		assert.Greater(t, len(some), 0)
+		assert.NotEmpty(t, some)
 		assert.Equal(t, int64(len(some)*len(line)), end)
 		more, _, err := p.Events(t.Context(), testRef, end, 0)
 		require.NoError(t, err)
