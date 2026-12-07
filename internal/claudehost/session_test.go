@@ -389,6 +389,47 @@ func TestSession_Open(t *testing.T) {
 		assert.Equal(t, -1, cmd.ProcessState.ExitCode(), "killed by a signal, not its own exit")
 		assert.Zero(t, r.status(t).ChildPID)
 	})
+	t.Run("a cancelled context cuts the wait short and kills the stale claude", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "auto")
+		r.cfg.ShutdownWait = time.Minute
+		cmd := exec.CommandContext(context.Background(), fakeClaudePath)
+		cmd.SysProcAttr = procgroup.OwnGroup()
+		ready := filepath.Join(t.TempDir(), "ready")
+		cmd.Env = []string{"FAKECLAUDE_TERM_MS=60000", "FAKECLAUDE_READY=" + ready}
+		stdin, err := cmd.StdinPipe()
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = stdin.Close() })
+		require.NoError(t, cmd.Start())
+		exited := make(chan struct{})
+		go func() {
+			_ = cmd.Wait()
+			close(exited)
+		}()
+		t.Cleanup(func() { _ = procgroup.KillTree(cmd.Process.Pid) })
+		require.Eventually(t, func() bool { _, statErr := os.Stat(ready); return statErr == nil }, waitFor, 5*time.Millisecond, "the stale claude never installed its SIGTERM handler")
+		start, err := (proc.Reader{}).StartTime(cmd.Process.Pid)
+		require.NoError(t, err)
+		require.NoError(t, r.files.WriteStatus(&runner.Status{
+			Session: "rn-1", ConversationStarted: true, State: "working",
+			ChildPID: cmd.Process.Pid, ChildStartedAt: start.Truncate(time.Second),
+		}))
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		defer cancel()
+		s := r.session()
+		begin := time.Now()
+		_ = s.Open(ctx)
+		assert.Less(t, time.Since(begin), 10*time.Second, "Open did not wait out ShutdownWait")
+		select {
+		case <-exited:
+		case <-time.After(5 * time.Second):
+			require.FailNow(t, "the stale claude was left running")
+		}
+		assert.Equal(t, -1, cmd.ProcessState.ExitCode(), "killed by a signal")
+		shutdownCtx, stop := context.WithTimeout(context.Background(), waitFor)
+		defer stop()
+		_ = s.Shutdown(shutdownCtx)
+	})
 	t.Run("a pid that is not the recorded process is left alone", func(t *testing.T) {
 		t.Parallel()
 		r := newRig(t, "auto")

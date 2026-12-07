@@ -404,9 +404,21 @@ func (s *Session) stopStale(ctx context.Context, prev *runner.Status) {
 	if err = s.signal(prev.ChildPID, syscall.SIGTERM); err != nil {
 		s.log.WarnContext(ctx, "stopping a stale claude failed", "pid", prev.ChildPID, "error", err.Error())
 	}
-	deadline := s.clock().Add(s.cfg.ShutdownWait)
-	for s.alive(prev) && s.clock().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
+	// A cancelled ctx ends the wait early; the stale claude is killed either
+	// way, since leaving it running is worse than not waiting.
+	timer := time.NewTimer(s.cfg.ShutdownWait)
+	defer timer.Stop()
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+wait:
+	for s.alive(prev) {
+		select {
+		case <-ctx.Done():
+			break wait
+		case <-timer.C:
+			break wait
+		case <-tick.C:
+		}
 	}
 	if s.alive(prev) {
 		if err = s.signal(prev.ChildPID, syscall.SIGKILL); err != nil {
