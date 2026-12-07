@@ -236,6 +236,37 @@ func TestClaudeHeadless_Events(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotEmpty(t, more, "the cursor continues where the capped call stopped")
 	})
+	t.Run("a single line over the cap is an error with the cursor unchanged", func(t *testing.T) {
+		p, _, dir := headlessFixture(t, workingStatus)
+		write(t, dir, `{"content":"`+strings.Repeat("x", maxEventsBytes)+`"}`+"\n")
+		events, cursor, err := p.Events(t.Context(), testRef, 0, 0)
+		require.Error(t, err)
+		assert.Empty(t, events)
+		assert.Zero(t, cursor)
+	})
+	t.Run("events before an over-cap line are returned, and the next call at the line is an error", func(t *testing.T) {
+		p, _, dir := headlessFixture(t, workingStatus)
+		good := `{"time":"2026-12-06T10:00:00Z","step":0,"kind":"start"}` + "\n"
+		write(t, dir, good+`{"content":"`+strings.Repeat("x", maxEventsBytes)+`"}`+"\n")
+		events, cursor, err := p.Events(t.Context(), testRef, 0, 0)
+		require.NoError(t, err)
+		require.Len(t, events, 1)
+		assert.Equal(t, "start", events[0].Kind)
+		assert.Equal(t, int64(len(good)), cursor)
+		events, again, err := p.Events(t.Context(), testRef, cursor, 0)
+		require.Error(t, err)
+		assert.Empty(t, events)
+		assert.Equal(t, cursor, again)
+	})
+	t.Run("a line just under the cap with no newline is left for the next call", func(t *testing.T) {
+		p, _, dir := headlessFixture(t, workingStatus)
+		prefix := `{"content":"`
+		write(t, dir, prefix+strings.Repeat("x", maxEventsBytes-1-len(prefix)))
+		events, cursor, err := p.Events(t.Context(), testRef, 0, 0)
+		require.NoError(t, err)
+		assert.Empty(t, events)
+		assert.Zero(t, cursor)
+	})
 }
 
 // codedError is a daemon RemoteError: an error with a code.
