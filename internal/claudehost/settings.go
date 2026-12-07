@@ -29,7 +29,10 @@ type Permissions struct {
 // DefaultAllow and DefaultDeny are the strict policy's lists (design section
 // 5.5, permissions-research.md section 3.2). The Bash entries are named
 // subcommands with exact argument forms: no git without a subcommand (that
-// would free -c and -C), no go run, make with a free target, env, xargs,
+// would free -c and -C; the push deny rules name +refspec, :refspec, -d,
+// --delete, --mirror, --prune and any clustered -f, since a "[a-z]" class is
+// not a glob in Claude Code and ":*" ends a rule in its legacy prefix form,
+// hence ":**"), no go run, make with a free target, env, xargs,
 // find, sed, awk, tar, timeout, curl, gh or jq. The bare file tool names are
 // scoped to the workspace by ScopeFileAllow when the settings are written,
 // and the deny list adds the ws config dir (ConfigDenyRules).
@@ -46,9 +49,15 @@ var (
 	DefaultDeny = []string{
 		"Bash(ws restart*)", "Bash(claude daemon*)", "Bash(pkill *)",
 		"Bash(git push --force*)", "Bash(git push * --force*)", "Bash(git push * -f*)",
+		"Bash(git push * +*)", "Bash(git push * -*f*)", "Bash(git push * --delete*)", "Bash(git push * -d *)",
+		"Bash(git push * --mirror*)", "Bash(git push * --prune*)", "Bash(git push * :**)",
+		"Bash(ws machine spawn * --permission-mode*)", "Bash(ws machine spawn * --dangerously*)",
+		"Bash(ws machine spawn * --allow-dangerously*)", "Bash(ws machine spawn * --permission-prompt-tool*)",
+		"Bash(ws machine spawn * --add-dir*)",
 		"Bash(git * --output*)", "Bash(git * --upload-pack*)", "Bash(git * --receive-pack*)", "Bash(git * --exec*)",
 		"Bash(git commit * -F*)", "Bash(git commit * --file*)", "Bash(git commit * --template*)", "Bash(git commit * -t *)",
-		"Bash(go * -exec*)", "Bash(go * -toolexec*)", "Bash(go * -overlay*)", "Bash(go * -o *)",
+		"Bash(go * -exec*)", "Bash(go * -toolexec*)", "Bash(go * -overlay*)", "Bash(go * -o*)", "Bash(go * --o=*)",
+		"Bash(go * --exec*)", "Bash(go * --toolexec*)", "Bash(go * --overlay*)", "Bash(go * -vettool*)", "Bash(go * --vettool*)",
 	}
 )
 

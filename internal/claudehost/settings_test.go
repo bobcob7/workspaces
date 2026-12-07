@@ -76,3 +76,18 @@ func TestDisabledBuiltinPlugins(t *testing.T) {
 		assert.False(t, DisabledBuiltinPlugins()["cc-plugin-tips@builtin"])
 	})
 }
+
+func TestDefaultDeny_spawnAndPush(t *testing.T) {
+	t.Parallel()
+	for _, rule := range []string{
+		"Bash(ws machine spawn * --permission-mode*)", "Bash(ws machine spawn * --dangerously*)",
+		"Bash(ws machine spawn * --allow-dangerously*)", "Bash(ws machine spawn * --permission-prompt-tool*)",
+		"Bash(ws machine spawn * --add-dir*)",
+		"Bash(git push * +*)", "Bash(git push * -*f*)", "Bash(git push * --delete*)", "Bash(git push * -d *)",
+		"Bash(git push * --mirror*)", "Bash(git push * --prune*)", "Bash(git push * :**)",
+		"Bash(go * --exec*)", "Bash(go * --toolexec*)", "Bash(go * --overlay*)", "Bash(go * -vettool*)",
+		"Bash(go * --vettool*)", "Bash(go * -o*)", "Bash(go * --o=*)",
+	} {
+		assert.Contains(t, DefaultDeny, rule)
+	}
+}

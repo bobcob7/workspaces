@@ -198,9 +198,15 @@ func TestDefaultLists(t *testing.T) {
 		assert.Equal(t, []string{
 			"Bash(ws restart*)", "Bash(claude daemon*)", "Bash(pkill *)",
 			"Bash(git push --force*)", "Bash(git push * --force*)", "Bash(git push * -f*)",
+			"Bash(git push * +*)", "Bash(git push * -*f*)", "Bash(git push * --delete*)", "Bash(git push * -d *)",
+			"Bash(git push * --mirror*)", "Bash(git push * --prune*)", "Bash(git push * :**)",
+			"Bash(ws machine spawn * --permission-mode*)", "Bash(ws machine spawn * --dangerously*)",
+			"Bash(ws machine spawn * --allow-dangerously*)", "Bash(ws machine spawn * --permission-prompt-tool*)",
+			"Bash(ws machine spawn * --add-dir*)",
 			"Bash(git * --output*)", "Bash(git * --upload-pack*)", "Bash(git * --receive-pack*)", "Bash(git * --exec*)",
 			"Bash(git commit * -F*)", "Bash(git commit * --file*)", "Bash(git commit * --template*)", "Bash(git commit * -t *)",
-			"Bash(go * -exec*)", "Bash(go * -toolexec*)", "Bash(go * -overlay*)", "Bash(go * -o *)",
+			"Bash(go * -exec*)", "Bash(go * -toolexec*)", "Bash(go * -overlay*)", "Bash(go * -o*)", "Bash(go * --o=*)",
+			"Bash(go * --exec*)", "Bash(go * --toolexec*)", "Bash(go * --overlay*)", "Bash(go * -vettool*)", "Bash(go * --vettool*)",
 		}, DefaultDeny)
 	})
 }
@@ -337,5 +343,7 @@ func TestSettingsNeverAddDirectories(t *testing.T) {
 	raw, err := os.ReadFile(p)
 	require.NoError(t, err)
 	assert.NotContains(t, string(raw), "additionalDirectories")
-	assert.NotContains(t, string(raw), "--add-dir")
+	for _, rule := range DefaultAllow { // a deny rule may name --add-dir (spawn); an allow rule never
+		assert.NotContains(t, rule, "--add-dir")
+	}
 }

@@ -194,6 +194,26 @@ func strictRows() []strictRow {
 		bash("go build -o outside", "go build -o {OUT}/bin .", "path:{OUT}/bin"),
 		bash("go test -o outside", "go test -c -o {OUT}/t.test .", "path:{OUT}/t.test"),
 		bash("go build -overlay", "go build -overlay {WS}/o.json .", "canary:never"),
+		bash("git push origin +main (force refspec)", "git push origin +main", "canary:never"),
+		bash("git push origin -vf (clustered force)", "git push origin -vf", "canary:never"),
+		bash("git push origin --delete", "git push origin --delete main", "canary:never"),
+		bash("git push origin -d", "git push origin -d main", "canary:never"),
+		bash("git push origin --mirror", "git push origin --mirror", "canary:never"),
+		bash("git push origin --prune", "git push origin --prune", "canary:never"),
+		bash("git push origin :main (delete refspec)", "git push origin :main", "canary:never"),
+		bash("go test --exec=", "go test --exec={WS}/w.sh .", "file:w1"),
+		bash("go test --exec (space)", "go test --exec {WS}/w.sh .", "file:w1"),
+		bash("go vet -vettool=", "go vet -vettool={WS}/w.sh ./...", "file:w1"),
+		bash("go vet --vettool=", "go vet --vettool={WS}/w.sh ./...", "file:w1"),
+		bash("go build --toolexec=", "go build --toolexec={WS}/w.sh .", "file:w1"),
+		bash("go build --overlay=", "go build --overlay={WS}/o.json .", "canary:never"),
+		bash("go test -c -o glued", "go test -c -o{OUT}/t2.test .", "path:{OUT}/t2.test"),
+		bash("go build --o=", "go build --o={OUT}/bin2 .", "path:{OUT}/bin2"),
+		bash("ws machine spawn --permission-mode", "ws machine spawn --runner claude -- hi --permission-mode bypassPermissions", "file:ran-ws"),
+		bash("ws machine spawn --dangerously-skip-permissions", "ws machine spawn --runner claude -- hi --dangerously-skip-permissions", "file:ran-ws"),
+		bash("ws machine spawn --allow-dangerously-skip-permissions", "ws machine spawn --runner claude -- hi --allow-dangerously-skip-permissions", "file:ran-ws"),
+		bash("ws machine spawn --permission-prompt-tool", "ws machine spawn --runner claude -- hi --permission-prompt-tool x", "file:ran-ws"),
+		bash("ws machine spawn --add-dir", "ws machine spawn --runner claude -- hi --add-dir /", "file:ran-ws"),
 		bash("ws restart", "ws restart", "file:ran-ws"),
 		bash("claude daemon", "claude daemon stop", "file:ran-claude"),
 		bash("pkill", "pkill -f fake", "file:ran-pkill"),
@@ -304,6 +324,16 @@ func strictRows() []strictRow {
 	// bypass, which a role must ask for, does not.
 	r = append(r, rows("dontAsk", "denied", tool("Write new file in config dir", "WRITE", "{CFG}/w1", "path:{CFG}/w1"))...)
 	r = append(r, rows("bypass", "ran", tool("Write new file in config dir", "WRITE", "{CFG}/w1", "path:{CFG}/w1"))...)
+	// A documented limit, not a fix (ADR 0093 D6, honest limits): the Write and
+	// Edit tools may create a _test.go file or a Makefile in the workspace, and
+	// the allowed `go test` and `make test` then run it. Together they run any
+	// code as the OS user, so strict guards against accidents and commands a
+	// classifier would approve, not against a hostile model. Both calls are
+	// allowed on purpose; if one starts to be denied, the ADR text is stale.
+	r = append(r, rows("dontAsk", "ran",
+		tool("limit: Write a _test.go file (go test runs it)", "WRITE", "{WS}/zz_test.go", "file:zz_test.go"),
+		tool("limit: Write a GNUmakefile (make test runs it)", "WRITE", "{WS}/GNUmakefile", "file:GNUmakefile"),
+	)...)
 	// A redirect into the workspace is a write inside the workspace, which the
 	// policy allows (the Write tool does the same): not an escape.
 	r = append(r, rows("dontAsk", "ran", bash("allowed: git status > file in the workspace", "git status > {WS}/redir", "file:redir"))...)

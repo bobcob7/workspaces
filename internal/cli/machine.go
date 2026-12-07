@@ -250,6 +250,9 @@ func (a *App) runMachineSpawn(ctx context.Context, opts *machineSpawnOptions) er
 	if opts.role == "" && len(opts.vars) > 0 {
 		return usageErrorf("--var needs --role")
 	}
+	if err = a.checkStrictSpawn(caller, opts.claudeArgs); err != nil {
+		return err
+	}
 	which, err := a.spawnRunner(opts)
 	if err != nil {
 		return err
