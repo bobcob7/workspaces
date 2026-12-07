@@ -796,7 +796,7 @@ func sameStatus(a, b *runner.Status) bool {
 		return false
 	}
 	return a.State == b.State && a.Detail == b.Detail && a.Turns == b.Turns &&
-		a.ProfileTokens == b.ProfileTokens && a.CostUSD == b.CostUSD && a.Usage == b.Usage && a.ConversationStarted == b.ConversationStarted &&
+		a.ProfileTokens == b.ProfileTokens && a.ConversationStarted == b.ConversationStarted &&
 		a.Exit == b.Exit && a.ChildPID == b.ChildPID && (a.Interrupted == nil) == (b.Interrupted == nil)
 }
 
