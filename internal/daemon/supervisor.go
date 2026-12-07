@@ -951,23 +951,51 @@ func (s *Supervisor) Idle() bool {
 	return len(s.runners) == 0
 }
 
-// Runners lists the watched runners, by workspace.
+// Runners lists the watched runners, by workspace. A claude-headless runner is
+// always a live session here, so its state is read from the status.json the
+// session host keeps: working only while a turn runs.
 func (s *Supervisor) Runners() []RunnerStatus {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make([]RunnerStatus, 0, len(s.runners))
+	watched := make([]watchedRunner, 0, len(s.runners))
 	for _, id := range slices.Sorted(maps.Keys(s.runners)) {
-		w := s.runners[id]
+		watched = append(watched, *s.runners[id])
+	}
+	s.mu.Unlock()
+	out := make([]RunnerStatus, 0, len(watched))
+	for i := range watched {
+		w := &watched[i]
 		out = append(out, RunnerStatus{
-			Workspace: id,
+			Workspace: w.workspace,
 			Session:   w.session,
 			PID:       w.pid,
-			State:     w.state,
+			State:     s.runnerState(w),
 			Restarts:  w.restarts,
 			Adopted:   w.adopted,
 		})
 	}
 	return out
+}
+
+// runnerState is w's state for Runners: the process state, except that a
+// claude-headless session waiting for a message, an approval, a sign-in or a
+// limit is idle, as ws machine children judges it.
+func (s *Supervisor) runnerState(w *watchedRunner) string {
+	if w.run.Kind != runner.KindClaudeHeadless || w.state != runner.StateWorking {
+		return w.state
+	}
+	st, err := s.files(w.workspace).ReadStatus()
+	if err != nil {
+		return w.state
+	}
+	switch session.State(st.State) {
+	case session.StateStarting:
+		return runner.StateStarting
+	case session.StateIdle, session.StateNeedsApproval, session.StateSignedOut, session.StateLimited:
+		return runner.StateIdle
+	case session.StateWorking, session.StateStopped, session.StateFailed:
+		return w.state
+	}
+	return w.state
 }
 
 // Warnings are secrets.env's own warning and the config problem the last

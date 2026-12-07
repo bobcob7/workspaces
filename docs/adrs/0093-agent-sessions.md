@@ -159,8 +159,8 @@ permission flags of D6. The settings file (0600) holds
 hooks, and is where #169's resolved env will go. The user's hooks,
 `CLAUDE.md`, MCP servers and skills don't load in this profile; that is
 accepted. `--bare` and `--system-prompt` are never used. The profile is
-recorded per session and its size measured from the first `result`'s
-usage.
+recorded per session and its size measured from the first request's
+usage (the first assistant message's).
 
 **D5. Token source.** The daemon builds each `claude`'s environment
 itself. If `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` is in the

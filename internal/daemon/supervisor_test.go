@@ -1250,6 +1250,53 @@ func headlessMock(live bool) *headlessSessionsMock {
 	}
 }
 
+func TestSupervisor_Runners_headless(t *testing.T) {
+	t.Parallel()
+	start := func(t *testing.T, state session.State) RunnerStatus {
+		t.Helper()
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		sup := f.supervisorWith(f.starter(), headlessMock(false), nil)
+		_, err := sup.Start(t.Context(), "ws-1", false)
+		require.NoError(t, err)
+		f.writeStatus(os.Getpid(), func(st *runner.Status) { st.State = string(state) })
+		require.Len(t, sup.Runners(), 1)
+		return sup.Runners()[0]
+	}
+	t.Run("a session waiting for a message is idle, not working", func(t *testing.T) {
+		assert.Equal(t, "idle", start(t, session.StateIdle).State)
+	})
+	t.Run("a session waiting on a person or the network is idle", func(t *testing.T) {
+		for _, s := range []session.State{session.StateNeedsApproval, session.StateSignedOut, session.StateLimited} {
+			assert.Equal(t, "idle", start(t, s).State, s)
+		}
+	})
+	t.Run("a session in a turn is working", func(t *testing.T) {
+		assert.Equal(t, "working", start(t, session.StateWorking).State)
+	})
+	t.Run("a session still starting is starting", func(t *testing.T) {
+		assert.Equal(t, "starting", start(t, session.StateStarting).State)
+	})
+	t.Run("a session with no status.json yet stays working", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		sup := f.supervisorWith(f.starter(), headlessMock(false), nil)
+		_, err := sup.Start(t.Context(), "ws-1", false)
+		require.NoError(t, err)
+		_, err = f.files.ReadStatus()
+		require.ErrorIs(t, err, fs.ErrNotExist)
+		assert.Equal(t, "working", sup.Runners()[0].State)
+	})
+	t.Run("a ws runner's status.json state does not change its process state", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.writeStatus(7, func(st *runner.Status) { st.State = string(session.StateIdle) })
+		f.procs.alive[7] = true
+		sup := f.supervisor(&processStarterMock{}, nil)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		assert.Equal(t, "working", sup.Runners()[0].State)
+	})
+}
+
 func TestSupervisor_StartHeadless(t *testing.T) {
 	t.Parallel()
 	t.Run("starts the session in the manager and no process", func(t *testing.T) {

@@ -468,8 +468,10 @@ go generate ./internal/claudehost && go build ./... && go test -p 2 ./internal/c
    `signed_out`/`limited`; `needs_approval` only via
    `Observe(control_request)` when the caller doesn't answer at once (the
    host calls `Answered` right after a policy answer). `ProfileTokens` is
-   set from the **first** result's usage (input + cache creation + cache
-   read) and never changed after.
+   set from the **first assistant message's** `message.usage` (input + cache
+   creation + cache read; the first request, as a result's usage sums the
+   whole turn) and never changed after; the first result's usage is the
+   fallback when no assistant message had usage.
 2. `events.go`:
    ```go
    // Events maps one stream event to transcript events (design §5.4);
@@ -488,7 +490,7 @@ go generate ./internal/claudehost && go build ./... && go test -p 2 ./internal/c
 **Acceptance:** table tests over T4's fixtures: the state after each
 fixture sequence (success turn → idle; 401 retry → signed_out; 429 →
 limited, then a success → idle; control_request → needs_approval, then
-`Answered` → working); `ProfileTokens` from the first result only; each
+`Answered` → working); `ProfileTokens` from the first request only (a multi-request fixture); each
 fixture's events have the §5.4 kinds and fields; a canary string passed
 through `red` never appears unredacted.
 
