@@ -83,7 +83,7 @@ func newHLEnv(t *testing.T) *hlEnv {
 	e.git(t, "init", "-q", seed)
 	e.git(t, "-C", seed, "commit", "-q", "--allow-empty", "-m", "init")
 	e.git(t, "-C", seed, "push", "-q", repo, "HEAD:refs/heads/main")
-	require.NoError(t, os.WriteFile(filepath.Join(e.configDir, "config.toml"), []byte("[defaults]\nowners = [\"o\"]\nhost = \"example.test\"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(e.configDir, "config.toml"), []byte("[defaults]\nowners = [\"o\"]\nhost = \"example.test\"\n\n[runner.roles.busy]\nrunner = \"claude-headless\"\nclaude_policy = \"bypass\"\n"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(e.configDir, "secrets.env"), nil, 0o600))
 	tokenFile := filepath.Join(root, "token")
 	require.NoError(t, os.WriteFile(tokenFile, []byte(canary+"\n"), 0o600))
@@ -404,5 +404,88 @@ func TestHeadless(t *testing.T) {
 		res := e.run(t, e.parent, e.path(), "machine", "spawn", "--json", "--runner", "claude-headless", "--name", "old", "o/n", "--", "x")
 		assert.Equal(t, 1, res.Code)
 		assert.Contains(t, res.Stderr+res.Stdout, "claude_too_old")
+	})
+}
+
+const (
+	stopBound = 15 * time.Second
+	toolWait  = 60 * time.Second
+)
+
+// markerRunning reports whether a process with marker in its command line
+// exists. It is one `ps` snapshot, never a pgrep -f wait loop.
+func markerRunning(t *testing.T, marker string) bool {
+	t.Helper()
+	out, err := exec.CommandContext(context.Background(), "ps", "-eo", "args=").Output()
+	require.NoError(t, err)
+	for line := range strings.SplitSeq(string(out), "\n") {
+		if strings.Contains(line, marker) && !strings.HasPrefix(line, "ps ") {
+			return true
+		}
+	}
+	return false
+}
+
+// writeRole writes the ws machine role name, whose body is its prompt. The
+// role's config sets the bypass policy, so the tool runs with no approval.
+func (e *hlEnv) writeRole(t *testing.T, name, body string) {
+	t.Helper()
+	dir := filepath.Join(e.configDir, "machine", "roles")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	text := "---\ndescription: " + name + " role for the stop scenarios\n---\n\n" + body + "\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, name+".md"), []byte(text), 0o600))
+}
+
+// busyChild spawns a child whose turn is a Bash tool that sleeps 300 s, and
+// returns once that tool runs. The marker is unique to this test's command.
+func (e *hlEnv) busyChild(t *testing.T) (id, marker string) {
+	t.Helper()
+	marker = fmt.Sprintf("WSSTOPMARK%d", time.Now().UnixNano())
+	e.writeRole(t, "busy", `TOOL:python3 -c "import time;time.sleep(300)" `+marker)
+	res := e.ws(t, "machine", "spawn", "--json", "--runner", "claude-headless", "--role", "busy", "--name", "child", "o/n")
+	require.Zero(t, res.Code, "stdout %s stderr %s", res.Stdout, res.Stderr)
+	var got struct {
+		ID string `json:"id"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(res.Stdout), &got))
+	id = got.ID
+	require.Eventually(t, func() bool { return markerRunning(t, marker) }, toolWait, pollEvery, "the tool never started; status %v", e.status(id))
+	t.Cleanup(func() {
+		if markerRunning(t, marker) {
+			_ = exec.CommandContext(context.Background(), "pkill", "-KILL", "-f", marker).Run() //nolint:gosec // a unique marker of this test's own tool.
+		}
+	})
+	return id, marker
+}
+
+func TestHeadlessStop(t *testing.T) {
+	t.Run("ws machine rm of a child running a 300 s tool returns in under 15 s and leaves no tool", func(t *testing.T) {
+		e := newHLEnv(t)
+		id, marker := e.busyChild(t)
+		start := time.Now()
+		res := e.ws(t, "machine", "rm", "--json", id)
+		took := time.Since(start)
+		assert.Zero(t, res.Code, "stdout %s stderr %s", res.Stdout, res.Stderr)
+		assert.Less(t, took, stopBound, "rm took %s", took)
+		assert.False(t, markerRunning(t, marker), "the tool outlived the stop")
+		e.noCanary(t)
+	})
+	t.Run("an explicit stop ends the turn as stopped, not as a failure", func(t *testing.T) {
+		e := newHLEnv(t)
+		id, marker := e.busyChild(t)
+		start := time.Now()
+		_, err := e.client().StopRunner(t.Context(), id)
+		require.NoError(t, err)
+		assert.Less(t, time.Since(start), stopBound)
+		assert.False(t, markerRunning(t, marker), "the tool outlived the stop")
+		status := e.status(id)
+		assert.Equal(t, "stopped", status["state"])
+		assert.Equal(t, "stopped", status["exit"])
+		assert.Nil(t, status["interrupted"], "a person's stop is not an interrupted turn")
+		item, res := e.wait(t, id)
+		t.Logf("wait after stop: outcome=%q stdout %s", item.Outcome, res.Stdout)
+		assert.Equal(t, "missing", item.Outcome, "design 7: a stopped child has no verdict; it is never interrupted or a failure of the turn")
+		assert.Nil(t, item.Blocked)
+		e.noCanary(t)
 	})
 }
