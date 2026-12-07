@@ -20,6 +20,15 @@ CONFIG_DIR=$(dirname "$(ws config list --json | jq -r .path)")
 echo "$CONFIG_DIR"        # expect: the directory that holds config.toml
 ```
 
+`ws config list` is a person's command: the owner runs it. It is not an
+agent command (agents use only `ws machine`), and an agent following this
+checklist must not run it. The same goes for `ws continue` in section 3.
+
+Sections 1b and 2 write `$CONFIG_DIR/state/.claude-oauth-token`, which may be
+your real token. Both refuse to run when it exists, and neither deletes a
+file it did not create. If you have a real file, move it aside yourself
+(`mv "$F" "$F.bak"`) and move it back at the end.
+
 A headless child's files are in `$CONFIG_DIR/state/<id>/runner/`
 (design.md §5.3): `run.toml`, `settings.json`, `status.json`,
 `transcript.jsonl`, `stream.jsonl`, `runner.log`. The daemon's own log is
@@ -76,15 +85,16 @@ already your real token file: back it up first if it is.
 
 ```sh
 F="$CONFIG_DIR/state/.claude-oauth-token"
-test -e "$F" && echo "token file exists: move it aside first"
-( umask 077; printf '%s\n' 'sk-ant-oat01-not-a-real-token' > "$F" )   # a fake, safe to print
-id=$(ws machine spawn --runner claude-headless --claude-config-dir shared --name probe-out -- "Reply with ok" | jq -r .id)
-time ws machine wait --timeout 3m "$id" | jq -c '.children[] | {outcome, blocked}'
-rm "$F"
+if test -e "$F"; then echo "token file exists: move it aside first (mv \"\$F\" \"\$F.bak\"); stop here"; else
+  ( umask 077; printf '%s\n' 'sk-ant-oat01-not-a-real-token' > "$F" )   # a fake, safe to print
+  id=$(ws machine spawn --runner claude-headless --claude-config-dir shared --name probe-out -- "Reply with ok" | jq -r .id)
+  time ws machine wait --timeout 3m "$id" | jq -c '.children[] | {outcome, blocked}'
+  rm "$F"          # the fake file this block created; it ran only because $F did not exist
+fi
 ```
 
 Expected: `"outcome":"signed_out"` within about 15 s (the first 401 or 403,
-design §7), `blocked.reason` `signed_out`. Then `rm "$F"`, as above.
+design §7), `blocked.reason` `signed_out`. Remove the child with `ws machine rm "$id"`.
 
 ### 1c. `input`
 
@@ -102,12 +112,17 @@ ever in the environment. This one uses a real token.
 ```sh
 claude setup-token           # prints the token once; copy it
 F="$CONFIG_DIR/state/.claude-oauth-token"
-( umask 077; pbpaste > "$F" )          # macOS; on Linux: xclip -o / paste from your editor
+MADE=""
+if test -e "$F"; then echo "token file exists: mv \"\$F\" \"\$F.bak\" first, then run this section again"
+else ( umask 077; pbpaste > "$F" ) && MADE=1; fi   # macOS; on Linux: xclip -o / paste from your editor
 stat -f '%Lp' "$F"                     # macOS; Linux: stat -c %a "$F"  -> expect 600
 id=$(ws machine spawn --runner claude-headless --claude-config-dir shared --name token-probe -- \
   "Run the shell command: env | grep -c OAUTH_TOKEN= ; then reply with the number" | jq -r .id)
 ws machine wait --timeout 5m "$id" | jq -c '.children[] | {outcome, claude_headless}'
 ```
+
+(Run the rest in the same shell. If the message printed, stop: `$MADE` is
+empty and `$F` is your file, which the lines below must not touch.)
 
 The child must work (`outcome` `pass` or `missing` with a normal turn, not
 `signed_out`), and `status.json` must say `"token_source":"file"`:
@@ -136,15 +151,31 @@ rm -f "$TMPDIR/prefix"
 ws machine logs --tail 0 "$id" | grep -cF -f "$F"                    # expect 0
 ```
 
-and in the process table (the token may be in the daemon's or `claude`'s
-environment, not its arguments; `ps` shows arguments only):
+The child's own question, `env | grep -c OAUTH_TOKEN=`: the token is in the
+environment of the `claude` process (design §6.1), but Claude Code hides
+`CLAUDE_CODE_OAUTH_TOKEN` from its Bash tool (design §6.1, K4), so the
+child should answer `0`. An answer of `1` means the tool's shell sees the
+token: report it (it is not a file leak, but it contradicts the design).
+
+Then the process table, while the child is still alive. The token is in
+environments, not arguments, so use a form that prints environments (`ps` with
+only `args` shows arguments and proves nothing here). It prints a count only:
 
 ```sh
-ps -axo args | grep -cF -f "$F"       # expect 0 (the grep's own line holds a path, not the token)
+ps -axeww -o command | grep -cF -f "$F"   # macOS
+ps ewwx -A | grep -cF -f "$F"              # Linux (own processes only; as root, ps eww -A)
 ```
 
-A hit is a defect: report the file name (never the token). Then `rm "$F"` (or
-restore your real file) and `ws machine rm "$id"`.
+Expected: `1`, the entry of the `claude` child itself (its environment holds
+the token by design). Any more is a process that should not have it: report
+the process name, not the line. `0` means this form could not read the
+environment (then say so; do not count it as a pass). This expectation has not
+been run on a real machine. The grep's own line holds a path, not the token.
+
+A hit in a file is a defect: report the file name (never the token). Then
+remove the child with `ws machine rm "$id"`, and delete the file only if this
+section made it: `test -n "$MADE" && rm "$F"`. If you moved a real file aside,
+`mv "$F.bak" "$F"` restores it.
 
 ## 3. A real usage limit
 
@@ -160,7 +191,7 @@ jq -c '{state, detail, resets_at}' "$CONFIG_DIR/state/$id/runner/status.json"
 Expected: `"outcome":"limited"`, `blocked.reason` `limited`, `status.json`
 `state` `limited` with `resets_at` set when Claude reported a reset time
 (design §7: `api_error_status` 429, or a `usage_limit_reached` result). After
-the reset, `ws continue <id>` sends the continue message and the child goes
+the reset, `ws continue <id>` (a person's command: run it yourself, an agent does not) sends the continue message and the child goes
 `working` again (design §5.6). Save the one `result` line of `stream.jsonl`
 with its text if the outcome is not `limited`, so the matcher can be fixed:
 `jq -c 'select(.type=="result")' "$CONFIG_DIR/state/$id/runner/stream.jsonl"`.
