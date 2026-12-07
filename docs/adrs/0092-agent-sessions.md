@@ -1,4 +1,4 @@
-# 0092. Unattended Claude children can run as headless `claude -p` processes under the `ws` daemon, behind a provider-neutral session interface, opt-in until measured runs make it the default
+# 0092. Provider-neutral agent sessions in the ws daemon
 
 - Status: Proposed
 - Date: 2026-12-06
@@ -6,6 +6,15 @@
   runner value), [0063](0063-runner-children-are-supervised-sessions.md)
   (a second kind of supervised session),
   the session record of [0023](0023-shell-session-keeps-creation-lock.md) and [0027](0027-respawn-lock-and-record-versions.md) (version 3)
+- Revised: 2026-12-06, after the owner's review of PR #171: the name is
+  provider-neutral (this ADR and `docs/design/agent-sessions/`; the
+  Claude adapter keeps the runner id `claude-headless`), the `ws` daemon
+  holds `claude`'s pipes itself instead of a host process per session
+  (D2, D10), and state stays in files behind a store interface (D11,
+  [0093](0093-embedded-state-database.md))
+- Followed by: [0093](0093-embedded-state-database.md) (embedded state
+  database, proposed) and 0094 (workspace environment variables, the
+  number the env-vars study's ADR takes, formerly earmarked 0093)
 
 ## Context
 
@@ -36,7 +45,8 @@ into Claude?
 3. **Status is observed, not inferred**: blocked on approval, signed out
    and usage-limited are states `ws` reports, never `missing`.
 4. **Survives the `ws` daemon restarting and the machine rebooting**,
-   resuming the same conversation.
+   resuming the same conversation. A turn cut off by the restart is
+   reported to the parent, never silently replayed.
 5. **Provider-neutral seam**: the session interface and its records name
    no Claude concept, so other providers can sit behind it later.
 6. **Small, measurable prompt profile** built only from documented flags,
@@ -50,7 +60,7 @@ into Claude?
 
 All measured on Claude Code 2.1.337 against a fake Messages API, details
 and commands in
-[constraints.md](../design/claude-headless/constraints.md)[^measured].
+[constraints.md](../design/agent-sessions/constraints.md)[^measured].
 
 - `claude -p --input-format stream-json --output-format stream-json`
   runs the whole agent loop in one process; several user turns go in on
@@ -84,8 +94,9 @@ and commands in
   from the Bash tool's and hooks' env; `ANTHROPIC_API_KEY` wins when both
   are set.
 - Closing stdin lets the current turn finish, then the process exits 0;
-  SIGTERM exits 143 with no orphans; SIGKILL leaves the running tool's
-  processes behind. An idle process holds about 206 MiB.
+  SIGTERM exits 143 with no orphans, the user turn is already in the
+  conversation, and `--resume` then answers normally; SIGKILL leaves the
+  running tool's processes behind. An idle process holds about 206 MiB.
 - The legal page[^legal] allows "an end user … signing in to the
   unmodified Claude Code binary with their own Claude subscription" and
   prohibits third parties routing requests "through Free, Pro, Max, or
@@ -98,8 +109,13 @@ and commands in
 
 ## Decision
 
-We will add a runner, `claude-headless`, for unattended children, behind
-a provider-neutral session interface in the `ws` daemon.
+We will run agent sessions behind a provider-neutral session interface
+in the `ws` daemon. Its first adapter is the Claude runner
+`claude-headless`, for unattended children. The names of this ADR, its
+design (`docs/design/agent-sessions/`) and the interface
+(`internal/session`) name no provider; `claude-headless` stays the
+adapter's runner id and `internal/claudehost` holds the Claude-specific
+code.
 
 **D1. The session interface.** One Go interface in a new package names
 sessions by `Ref{Provider, ID}` and offers `Start`, `Resume`, `Send`,
@@ -108,22 +124,24 @@ status vocabulary (`starting`, `working`, `idle`, `needs_approval`,
 `signed_out`, `limited`, `stopped`, `failed`). `claude-headless` is its
 first provider; the `ws` runner and the `--bg` path keep their code and
 are wrapped later. Signatures are in the
-[design](../design/claude-headless/design.md).
+[design](../design/agent-sessions/design.md).
 
-**D2. A host process per session.** The daemon's existing supervisor
-starts `ws runner claude <id>` exactly as it starts `ws runner run <id>`.
-That host is the only process that talks to `claude`: it starts
+**D2. The `ws` daemon holds `claude`'s pipes.** There is no host
+process. For a `claude-headless` run the daemon's supervisor starts
 `claude -p --input-format stream-json --output-format stream-json
---verbose` with `--session-id <uuid>` the first time and `--resume <uuid>`
-after, in the workspace directory, in its own process group; feeds it
-user turns from a spool directory; reads its events; writes
-`status.json`, the neutral `transcript.jsonl` that `ws machine logs`
-already reads, and a raw `stream.jsonl` tee; answers approvals by policy;
-and stops it by closing stdin, then SIGTERM to the group, then SIGKILL.
-Because the host, not the daemon, holds the pipes, a daemon restart
-doesn't touch running sessions. A host that dies is resumed by the
-supervisor with its backoff and at daemon boot; `--resume` picks up the
-conversation.
+--verbose` itself, as its own child, with `--session-id <uuid>` the first
+time and `--resume <uuid>` after, in the workspace directory, in its own
+process group. One goroutine per session in the daemon writes user turns
+to `claude`'s stdin (the send and approve routes call it directly, with
+no spool), reads its events, writes `status.json`, the neutral
+`transcript.jsonl` that `ws machine logs` already reads, and a raw
+`stream.jsonl` tee, answers approvals by policy, and stops it by closing
+stdin, then SIGTERM to the group, then SIGKILL to the group.
+`status.json`'s `pid` is the daemon's (the session's owner, so the
+existing pid and start-time liveness check keeps working) and
+`child_pid` is `claude`'s, 0 while no `claude` runs. A `ws` daemon
+restart or upgrade therefore ends the current turn of every session;
+D10 says how `ws` resumes.
 
 **D3. The session record is the source of ownership.** `state/<id>/session`
 becomes version 3 and records `provider`, `provider_session` (the id the
@@ -132,9 +150,9 @@ provider uses), `conversation` (Claude's uuid), `config_dir` and
 `--bg` ones included. `ws` dispatches every command by this record, never
 by which listing a session appears in.
 
-**D4. The minimal profile.** The host always passes
+**D4. The minimal profile.** The daemon always passes
 `--setting-sources ''`, `--strict-mcp-config`, `--disable-slash-commands`,
-`--tools=<role's list>`, `--settings state/<id>/claude-headless/settings.json`
+`--tools=<role's list>`, `--settings state/<id>/runner/settings.json`
 and `--append-system-prompt <ws instructions>`, plus `--model`, and the
 permission flags of D6. The settings file (0600) holds
 `autoMemoryEnabled: false`, the role's permission rules and any `ws`
@@ -144,9 +162,9 @@ accepted. `--bare` and `--system-prompt` are never used. The profile is
 recorded per session and its size measured from the first `result`'s
 usage.
 
-**D5. Token source.** The host builds `claude`'s environment itself. If
-`ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` is in its environment
-(the daemon's, or `secrets.env` per ADR 0085) it passes through
+**D5. Token source.** The daemon builds each `claude`'s environment
+itself. If `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` is in the
+runner environment (the daemon's, or `secrets.env` per ADR 0085) it passes through
 unchanged. Otherwise it reads the file named by `WS_CLAUDE_TOKEN_FILE`,
 else `CONFIG_DIR/state/.claude-oauth-token`, and sets
 `CLAUDE_CODE_OAUTH_TOKEN` in the child's `cmd.Env` only. With neither,
@@ -175,9 +193,44 @@ removed on the Claude daemon as today; no `--bg` conversation is moved to
 
 **D9. Status that names the cause, on both paths.** `ws machine wait`,
 `children` and `logs` report `blocked` with a reason (`approval`,
-`input`, `signed_out`, `limited`, `failed`) instead of `missing`: from
-the host's status for headless children, and from `claude agents
---json`'s `state` and `waitingFor` for `--bg` children.
+`input`, `signed_out`, `limited`, `failed`, and for headless children
+`interrupted`, D10) instead of `missing`: from the session's
+`status.json` for headless children, and from `claude agents --json`'s
+`state` and `waitingFor` for `--bg` children.
+
+**D10. Finer resume: an interrupted turn is recorded, not replayed.**
+Before the daemon writes a user message (the first prompt or a later
+one) to `claude`'s stdin, it writes an in-flight marker,
+`state/<id>/runner/inflight.json` (`{"step":n,"since":<time>}`, atomic,
+0600; no message text), and it removes the marker when that turn's
+`result` arrives. On daemon shutdown (restart, upgrade, `ws daemon
+stop`) it SIGTERMs every `claude` group, waits 10 s, then SIGKILLs the
+group. At daemon boot `Reconcile` takes every headless run whose `exit`
+is unset: if a `claude` recorded in `child_pid` (with its start time) is
+still alive, its group is stopped the same way first; then, if a marker
+exists, the daemon appends an `interrupted` event to `transcript.jsonl`
+(`step`, `since`, `reason`: `daemon_restart`, or `claude_exited` when
+`claude` died on its own mid-turn), sets `status.json`'s
+`interrupted` field (`{"step":n,"since":…,"reason":…}`) with
+`state = "idle"`, and deletes the marker. It does **not** resend the
+last user message: tools may already have run. The parent sees the
+interruption as `blocked: {"reason":"interrupted","detail":…}` in
+`ws machine wait`, `children` and `logs`, and `ws machine wait`'s
+`outcome` is `interrupted` for such a child with no verdict. The session
+then waits, idle and with no `claude` process, for the next message
+(the provider's `Send`, the send route, or `ws continue` run by a
+person); that message clears `interrupted` and starts
+`claude --resume <uuid>`. Sessions that were idle at shutdown come back
+the same way, without the event. The one case that resends is a first
+turn whose conversation is not on disk (`claude` never recorded it, so
+no tool can have run): it starts again with `--session-id` and the
+prompt.
+
+**D11. State stays in files, behind a store.** This build keeps
+`state/<id>/session` as a TOML file. Every reader and writer goes
+through a small store interface with a file-backed implementation, the
+seam for moving `ws` state to an embedded database later
+([0093](0093-embedded-state-database.md), proposed).
 
 ### Why this option
 
@@ -190,10 +243,12 @@ the host's status for headless children, and from `claude agents
 3. Status comes from events (`result`, `permission_denied`,
    `control_request`, `api_retry`, `api_error_status`), not from
    listings.
-4. The host owns the pipes and the supervisor resumes it, so daemon
-   restarts and reboots are covered by machinery that already exists.
-   Weak: background shells the agent started die with the `claude`
-   process (unmeasured how much that matters).
+4. One process per session (`claude`), no second `ws` process beside
+   it. Restarts and reboots resume the conversation with `--resume`
+   (measured), and the in-flight marker tells the parent exactly which
+   turn was cut off. Weak: a daemon restart or upgrade ends the current
+   turn of every session, and background shells the agent started die
+   with the `claude` process (unmeasured how much that matters).
 5. The interface and records are neutral; `claude` appears only in the
    provider. Weak: one provider for now.
 6. 60 % smaller first request, measured per session. Weak: the user's
@@ -252,17 +307,45 @@ the host's status for headless children, and from `claude agents
   permitted), and loses Claude Code's tuned loop; local models have not
   done well. It stays a later provider behind D1.
 
-### The daemon holds `claude`'s pipes directly
+### A host process per session (considered, deferred)
+
+The first version of this ADR: the supervisor starts a detached
+`ws runner claude <id>` per session, which alone holds `claude`'s pipes,
+takes user turns from a spool directory (`runner/inbox/`), and is
+resumed with backoff when it dies. It was built (tasks T7 and T8) and is
+removed by T9.
 
 **Pros**
 
-- One process fewer per session.
+- A `ws` daemon restart or upgrade doesn't touch running sessions: the
+  hosts keep `claude`'s pipes and the new daemon adopts them.
 
 **Cons**
 
-- Every `ws` daemon restart or upgrade would close every session's stdin
-  and end its turn; the supervisor's adopt-and-resume model assumes
-  detached children.
+- A second process (about 10 MiB, plus a spool, a stop file and an
+  adopt protocol) per session, for a benefit that rarely applies. The
+  owner's review: restarts and upgrades usually mean the whole system is
+  upgraded; in Docker the whole container restarts, so the hosts die
+  with the daemon anyway. It helps mostly the local desktop app, and
+  there the cost is better met by finer resume (D10) than by extra
+  processes.
+- An upgraded daemon would still talk to hosts of the old version.
+
+Deferred, not rejected: if measured use shows restarts of a long-lived
+desktop daemon losing too much work, a host can come back behind the
+same interface.
+
+### An embedded database for state now
+
+**Pros**
+
+- One place for the data `ws` spreads over many files.
+
+**Cons**
+
+- A bigger change than this decision needs, with a process-model
+  question of its own (see [0093](0093-embedded-state-database.md)).
+  D11's store interface keeps the option open.
 
 ### A separate `state/<id>/session.json`
 
@@ -291,6 +374,9 @@ the host's status for headless children, and from `claude agents
   real `claude` loop against a fake API in CI.
 - **Harder:** `ws` owns process supervision of `claude` (pipes, groups,
   stops), the event schema, and a policy for approvals.
+- **Lost on a `ws` daemon restart or upgrade:** the turn each headless
+  session was in. The parent is told (`interrupted`) and decides what to
+  send next.
 - **Lost for opted-in children:** `claude agents`, `claude attach`,
   `claude logs` and the live TUI; the user's hooks, skills, MCP servers
   and `CLAUDE.md`. A conversation view and a hand-off to interactive
@@ -298,10 +384,10 @@ the host's status for headless children, and from `claude agents
 - **Security (single-user, local).** The daemon socket stays 0600 in a
   0700 directory with a peer-uid check; the new routes (send, approve) are
   behind it and accept only the caller's descendants, as `ws machine`
-  does. Spool, status, settings, transcript and stream files are 0600 in
+  does. Status, marker, settings, transcript and stream files are 0600 in
   0700 directories. The token file must be a regular file not writable by
   group or others (the default one must be 0600); a looser default file is
-  refused. The token lives only in the host's memory and the child's
+  refused. The token lives only in the daemon's memory and the child's
   environment (`/proc/<pid>/environ` is readable by the same user only).
   Transcripts and the stream tee hold tool output, like Claude's own
   transcripts, and are redacted for known secret names before writing.
@@ -319,10 +405,14 @@ the host's status for headless children, and from `claude agents
   `--bg` today.
 - **Numbering:** the environment-variables study proposes its ADR as
   "0091", which is taken by
-  [0091](0091-session-in-workspace-directory.md); with this ADR at 0092 it
-  must be renumbered to **0093** or later when it lands.
+  [0091](0091-session-in-workspace-directory.md). 0092 is this ADR and
+  0093 is the embedded state database
+  ([0093](0093-embedded-state-database.md)), so the env-vars ADR takes
+  **0094** when it lands (it was earmarked 0093 before).
 - **Conformance:** `internal/session` tests the interface's state
-  mapping; the host's tests drive a fake `claude` and the Go fake API;
+  mapping; the daemon's session tests drive a fake `claude` and the Go
+  fake API, including a daemon stop mid-turn (marker, `interrupted`, no
+  resend);
   an `e2e` scenario runs the real binary against the fake; `make lint`
   keeps `exec.Command("claude")` inside `internal/claude`.
 - **Unverified:** a real subscription token with `-p` outside the daemon;
@@ -333,5 +423,5 @@ the host's status for headless children, and from `claude agents
 
 ## References
 
-[^measured]: Measured 2026-12-06 in the ws-online pod, Linux 6.18.63-talos, Claude Code 2.1.337, against a local fake Anthropic Messages API (`ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY=fake`), fresh `CLAUDE_CONFIG_DIR`s, one run per case. Owner-run token sizes from `measure-minimal.sh` (Haiku, real login). Full commands and outputs: [constraints.md](../design/claude-headless/constraints.md).
+[^measured]: Measured 2026-12-06 in the ws-online pod, Linux 6.18.63-talos, Claude Code 2.1.337, against a local fake Anthropic Messages API (`ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY=fake`), fresh `CLAUDE_CONFIG_DIR`s, one run per case. Owner-run token sizes from `measure-minimal.sh` (Haiku, real login). Full commands and outputs: [constraints.md](../design/agent-sessions/constraints.md).
 [^legal]: Anthropic, "Legal and compliance." <https://code.claude.com/docs/en/legal-and-compliance> (accessed 2026-12-06, as quoted in the off-daemon study). "Anthropic does not permit third-party developers to offer Claude.ai login into their own applications, or to route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users."

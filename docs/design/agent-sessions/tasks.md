@@ -1,15 +1,24 @@
-# claude-headless: tasks
+# agent-sessions: tasks
 
-Design: [design.md](design.md). ADR: [0092](../../adrs/0092-claude-headless-runner.md).
+Design: [design.md](design.md). ADR: [0092](../../adrs/0092-agent-sessions.md).
 **Every task: read [constraints.md](constraints.md) first**, especially
 "Environment limits for implementers".
 
 ## Order, parallelism and PRs
 
 ```
-PR-1 (items 1-3):   T1 ∥ T2 ∥ T3
-PR-2 (items 4-5):   T4 ∥ T5  →  T6  →  T7  →  T8      (PR-2 stacks on PR-1; T8 needs T1, T2, T3)
+PR-1 (items 1-3, 6):   T1 ∥ T2 ∥ T3,  T2 → T10
+PR-2 (items 4-5, 7):   T4 ∥ T5  →  T6  →  T7  →  T8  →  T9   (PR-2 stacks on PR-1; T8 needs T1, T2, T3)
 ```
+
+**Revised 2026-12-06** after the owner's review of PR #171 (design
+"Revised" note, ADR 0092 D2, D10, D11): T1-T8 were built as first
+written. T7 and T8 built a host process per session (`ws runner claude`,
+an inbox spool, `host.go`); **T9 removes it** and moves the session into
+the `ws` daemon with finer resume. T7 and T8 below are kept as the
+record of what was built, with each part T9 removes marked
+**(removed by T9)** or **(changed by T9)**. T10 adds a store interface in
+front of the session record on the PR-1 branch.
 
 | Task | Item | Depends on | Size | Parallel with |
 |---|---|---|---|---|
@@ -21,10 +30,13 @@ PR-2 (items 4-5):   T4 ∥ T5  →  T6  →  T7  →  T8      (PR-2 stacks on PR
 | T6 event → status and transcript mapping | 4 | T4 | small | — |
 | T7 the host process and daemon wiring | 4 | T5, T6 | large (split point marked) | — |
 | T8 spawn, status in `ws`, provider, e2e | 4, 5 | T7, T1, T2, T3 | large (split point marked) | — |
+| T9 remove the host process; the daemon holds `claude`'s pipes; finer resume | 7 | T8 | large (split point marked) | — |
+| T10 session-record store interface | 6 | T2 | small | T1, T3 (on the PR-1 branch) |
 
-Proposed PRs, each stacked on the design PR: **PR-1** = T1-T3 (status,
-records, fake; nothing starts differently). **PR-2** = T4-T8 (the opt-in
-runner). Put the merge order at the top of each PR body.
+Proposed PRs, each stacked on the design PR: **PR-1** = T1-T3 and T10
+(status, records and their store, fake; nothing starts differently),
+branch `feat/claude-headless-1`. **PR-2** = T4-T9 (the opt-in runner),
+branch `feat/claude-headless-2`. Put the merge order at the top of each PR body.
 
 ## Rules for every implementer
 
@@ -180,7 +192,7 @@ go generate ./internal/cli ./internal/lifetime && go build ./... && go test -p 2
 `internal/fakeanthropic/testdata/default.yaml`,
 `internal/fakeanthropic/fakecmd/cmd.go`, `cmd/fake-anthropic/main.go`,
 `Makefile`, `e2e/claude/harness_test.go`, `e2e/claude/fake_test.go`,
-`docs/design/claude-headless/fake-anthropic.md` (a short reference: flags,
+`docs/design/agent-sessions/fake-anthropic.md` (a short reference: flags,
 rules, faults, control API).
 
 **Do:** design §4, modelled on `internal/fakeollama` (read its `server.go`,
@@ -489,6 +501,15 @@ go build ./... && go test -p 2 ./internal/claudehost/ && make lint
 
 ## T7. The host process and daemon wiring (item 4) — large
 
+> **Superseded in part by T9.** Built as written. T9 removes: `host.go`,
+> `host_test.go`, `spool.go`, `spool_test.go` (steps 2-3), `ws runner
+> claude` (step 5), `runnerArgs`' `claude-headless` branch and the inbox
+> delivery (step 6), and the lint allowance for `"runner", "claude"`
+> (step 7). T9 keeps: `runner.Run`'s `Kind` and `ClaudeRun`, the
+> `runner.Status` fields (step 1), `fakeclaude` (step 4, extended), the
+> `send` and `approve` routes and `daemon.Client.SendRunner` /
+> `ApproveRunner` (step 6, rewired to the in-memory session).
+
 **Split point:** part A (steps 1-4) may be recorded `PASS` with part B
 under `## Unfinished`; the orchestrator then spawns part B on the same
 branch.
@@ -522,7 +543,7 @@ their tests, `internal/claudehost/host.go`, `host_test.go`,
    const KindClaudeHeadless = "claude-headless"
    ```
    `runner.Status` gains the design §5.3 fields with `omitzero`.
-2. `spool.go`: `type Inbox struct{ Dir string }`;
+2. **(removed by T9)** `spool.go`: `type Inbox struct{ Dir string }`;
    `func (b Inbox) Put(item InboxItem) error` (temp + rename,
    `<unix-nanos>-<seq>.json`, 0600, dir 0700);
    `func (b Inbox) Take() ([]InboxItem, error)` (name order, deletes each
@@ -530,7 +551,8 @@ their tests, `internal/claudehost/host.go`, `host_test.go`,
    `type InboxItem struct { Type string; Text string; RequestID string; Allow bool; Message string }`
    (`json` tags `type`, `text`, `request_id`, `allow`, `message`; 64 KiB
    max per file).
-3. `host.go`:
+3. **(removed by T9; its loop, policy and stop code move to
+   `session.go`)** `host.go`:
    ```go
    type Config struct {
    	Files     runner.Files
@@ -578,12 +600,13 @@ ignoring SIGTERM for 2 s with `Grace`=100 ms, `KillWait`=200 ms → killed,
 token from a token file appears in no file under the state dir.
 
 **Do (B):**
-5. `ws runner claude [--resume] <id>` (hidden), like `newRunnerRunCmd`:
+5. **(removed by T9)** `ws runner claude [--resume] <id>` (hidden), like `newRunnerRunCmd`:
    loads the workspace and `run.toml`, refuses a run whose `kind` isn't
    `claude-headless`, builds `claudehost.Config` from `os.Environ()`,
    wires `a.claude`'s client as the starter, SIGTERM/SIGINT → ctx cancel →
    the host's stop sequence.
-6. `daemon`: `runnerArgs(id string, resume bool, kind string)` gives
+6. **(changed by T9: no `runner claude` argv, no inbox; the routes call
+   the in-memory session)** `daemon`: `runnerArgs(id string, resume bool, kind string)` gives
    `["runner","claude",…]` for `claude-headless`; `spawn` reads the kind
    from `run.toml`. Routes `POST /v1/runners/{id}/send` and
    `POST /v1/runners/{id}/approve` (`readBodyUpTo` 64 KiB), writing an
@@ -592,7 +615,7 @@ token from a token file appears in no file under the state dir.
    `usage` (empty text, empty request id). `daemon.Client.SendRunner(ctx,
    id, text string) error` and `ApproveRunner(ctx, id string, d
    session.Decision) error`.
-7. Makefile lint: allow `"runner", "claude"` where `"runner", "run"` is
+7. **(removed by T9)** Makefile lint: allow `"runner", "claude"` where `"runner", "run"` is
    allowed.
 
 **Acceptance (B):** supervisor tests with the moq starter: a
@@ -609,6 +632,14 @@ go generate ./internal/claudehost ./internal/daemon && go build ./... && go test
 ---
 
 ## T8. Spawn, status in `ws`, the provider, and e2e (items 4, 5) — large
+
+> **Changed by T9.** Built as written. T9 keeps spawn, the config keys,
+> `lifetime`'s mapping and the provider, and changes: the spawn's wait
+> for `status.json` (now written by the daemon's session, with the
+> daemon's pid), `lifetime`'s mapping (adds `interrupted`), and e2e
+> scenario "kill the host pid → resumed" (replaced by "stop the daemon
+> mid-turn → interrupted, no resend, a send resumes"). The docs of step 6
+> lose the host process and the inbox.
 
 **Split point:** part A (steps 1-4) may be recorded `PASS` with part B
 (steps 5-6) under `## Unfinished`.
@@ -671,7 +702,7 @@ extended state to the right `Blocked`; provider `Send` calls
    from design §10 rows (3)-(6): spawn with prompt `RESULT:PASS` → `ws
    machine wait` `outcome: pass`; a 401 fault → `outcome: signed_out`
    within 15 s; kill the host pid → resumed, a later `ws machine wait`
-   still works; `grep -rF <canary>` over `CONFIG_DIR` and all captured
+   still works **(replaced by T9)**; `grep -rF <canary>` over `CONFIG_DIR` and all captured
    `ws` stdout/stderr finds nothing. Stop the daemon with `ws daemon
    stop` against **its own temp** `CONFIG_DIR` only.
 6. Docs and guides: `--runner claude-headless`, the new outcome values,
@@ -689,6 +720,226 @@ go generate ./internal/session && go build ./... && go test -p 2 ./internal/conf
 
 ---
 
+## T9. Remove the host process: the daemon holds `claude`'s pipes, with finer resume (item 7) — large
+
+Branch `feat/claude-headless-2` (on top of T8). Design §5.2, §5.3, §5.4,
+§7, §8; ADR 0092 D2, D10.
+
+**Split point:** part A (steps 1-5: the session in the daemon, the
+marker, boot resume, with their unit tests) may be recorded `PASS` with
+part B (steps 6-9: wiring out of `ws`, lifetime, e2e, docs) under
+`## Unfinished`; the orchestrator then spawns part B on the same branch.
+
+**Files:** part A: delete `internal/claudehost/host.go`, `host_test.go`,
+`spool.go`, `spool_test.go`; new `internal/claudehost/session.go`,
+`session_test.go`, `manager.go`, `manager_test.go`, `inflight.go`,
+`inflight_test.go`; `internal/claudehost/interfaces.go` (+ regenerated
+`moq_test.go`); `internal/claudehost/testdata/fakeclaude/main.go`;
+`internal/runner/state.go` (+ test); `internal/session/session.go`
+(+ test). Part B: `internal/daemon/supervisor.go`, `supervisor_test.go`,
+`internal/daemon/server.go`, `server_test.go`, `internal/daemon/interfaces.go`
+(+ `moq_test.go`), `internal/cli/daemon.go` (wiring, shutdown),
+`internal/cli/runner.go`, `runner_test.go` (drop `ws runner claude`),
+`internal/cli/headless_start.go` (+ test), `internal/cli/machine_wait.go`
+(+ test), `internal/lifetime/lifetime.go`, `judge.go`, `judge_test.go`,
+`Makefile` (lint), `e2e/claude/headless_test.go`,
+`internal/cli/guides/ws-machine-wait.md`, `ws-machine-children.md`,
+`ws-machine-logs.md`, `docs/tools/ws-machine.md`, `docs/state.md`,
+`docs/tools/ws-daemon.md`, `README.md`. **Keep** unchanged in
+substance: `token.go`, `env.go`, `settings.go`, `state.go` (`Tracker`),
+`events.go`, `internal/claude/stream.go` and `headless.go`.
+
+**Do (A):**
+1. `runner.Status` gains `ChildPID int \`json:"child_pid,omitzero"\``,
+   `ChildStartedAt time.Time \`json:"child_started_at,omitzero"\``,
+   `Interrupted *session.Interrupted \`json:"interrupted,omitzero"\``
+   (import cycle: if `runner` can't import `session`, define the struct
+   in `runner` and alias it from `session`). `internal/session`: the
+   `Interrupted` type and the `Status.ChildPID`, `Status.Interrupted`
+   fields of design §5.1.
+2. `inflight.go`: `type InFlight struct { Step int \`json:"step"\`; Since time.Time \`json:"since"\` }`;
+   `func WriteInFlight(dir string, f InFlight) error` (atomic via
+   `internal/atomicfile`, 0600, `inflight.json`); `func ReadInFlight(dir string) (*InFlight, error)`
+   (nil, nil when absent); `func ClearInFlight(dir string) error`
+   (absent is fine). No message text in the file.
+3. `session.go`: `type Session` driven by one goroutine, built from
+   `host.go`'s stdout loop, policy (§5.5), redaction, stream log and stop
+   escalation:
+   ```go
+   type SessionConfig struct {
+   	Files     runner.Files
+   	Run       runner.Run
+   	Dir       string            // workspace dir
+   	RunnerEnv map[string]string // daemon env plus RunnerEnv (secrets.env)
+   	ConfigDir string            // ws CONFIG_DIR, for the default token file
+   	OwnerPID  int               // the daemon's pid, written as status.json pid
+   	OwnerStartedAt time.Time
+   	Grace, KillWait, ShutdownWait time.Duration // 30 s, 10 s, 10 s
+   }
+   func NewSession(cfg SessionConfig, starter headlessStarter, files fileReader, clock func() time.Time, log *slog.Logger) *Session
+   // Open recovers the session at daemon boot or after Start (design §8
+   // boot step) and leaves it idle with no claude, or starts the first
+   // turn for a new run.
+   func (s *Session) Open(ctx context.Context) error
+   func (s *Session) Send(ctx context.Context, text string) error
+   func (s *Session) Approve(ctx context.Context, d session.Decision) error
+   // Stop is the person's stop: close stdin, Grace, SIGTERM group, KillWait, SIGKILL group; exit = "stopped".
+   func (s *Session) Stop(ctx context.Context) error
+   // Shutdown is the daemon's: SIGTERM group now, ShutdownWait, SIGKILL; exit stays unset, the marker stays.
+   func (s *Session) Shutdown(ctx context.Context) error
+   ```
+   Write the marker before every user line (prompt or `Send`), clear it
+   on `result`. `Send` with no `claude` running starts it with
+   `--resume` (or `--session-id` plus the prompt in the one resend case
+   of design §8), records a `restart` event (`reason: "message"`), and
+   clears `Interrupted`. A `claude` exit with a marker present →
+   `interrupted` event (`reason: "claude_exited"`), status `idle`,
+   `child_pid` 0, marker cleared; three exits before `system/init` in a
+   row (backoff 5 s, 30 s, 2 min) → `exit = "failed"`. Idle exit as
+   design §5.2.
+4. `Open` at boot (design §8): if `child_pid` and `child_started_at`
+   match a live process (`procs` reader from `internal/proc`), stop its
+   group (SIGTERM, `ShutdownWait`, SIGKILL); then if `ReadInFlight`
+   returns a marker and the conversation is on disk, append an
+   `interrupted` event (`reason: "daemon_restart"`), set
+   `status.json` `interrupted` and `state = "idle"`, `child_pid = 0`, and
+   clear the marker. **Never** write the last user message again. If the
+   conversation is not on disk, the next `Send` (or `Open` for a run whose
+   only turn is the prompt) starts with `--session-id` and the prompt.
+5. `manager.go`: `type Manager` holding `map[string]*Session` under a
+   mutex: `Start(ctx, id)`, `Resume(ctx, id)` (= `Open`), `Send`,
+   `Approve`, `Stop`, `Shutdown(ctx)` (every session in parallel, bounded
+   by `ShutdownWait`), `Live(id) bool`. `fakeclaude` gains a `hold` turn
+   (emits init and an assistant line, then waits until signalled) and a
+   `$FAKECLAUDE_LOG` file recording every stdin line it read, so a test
+   can assert that nothing was resent.
+
+**Acceptance (A):** with fakeclaude: first start writes the marker
+before the prompt line (assert file order through `$FAKECLAUDE_LOG` and a
+`fileReader` moq) and clears it on the result; `Shutdown` during a `hold`
+turn → SIGTERM to the group, `exit` nil, marker kept; a new `Session`'s
+`Open` on that state dir → one `interrupted` event with `reason:
+daemon_restart`, status `idle` with `interrupted.step` set, `child_pid`
+0, marker gone, and `$FAKECLAUDE_LOG` of the next process shows **no**
+copy of the held message; a following `Send("go on")` starts fakeclaude
+with `--resume`, clears `interrupted` and reaches `idle` after the
+result; `Open` with no marker → idle, no event; `Open` with a live stale
+fakeclaude (pid + start time) stops it first; fakeclaude `die` mid-turn
+→ `interrupted` with `reason: claude_exited`; three deaths before init →
+`exit = "failed"`; `Stop` → stdin closed, `exit = "stopped"`, marker
+removed; the T7 acceptance items that still apply (policy `ask`,
+approval timeout, stop escalation, canary token in no file) are ported
+from `host_test.go` to `session_test.go`.
+
+**Do (B):**
+6. `daemon`: the supervisor takes a `headlessSessions` consumer interface
+   (`Start`, `Resume`, `Stop`, `Shutdown`, `Live`, `Send`, `Approve`; moq)
+   implemented by `claudehost.Manager`. `spawn` for `kind =
+   "claude-headless"` calls the manager instead of starting a process;
+   `Reconcile` with `ResumeOnStart` calls `Resume` for each headless run
+   whose `exit` is unset; `Watch`'s death handling skips headless runs
+   (the session handles its own `claude`); `runnerArgs` loses its `kind`
+   argument and the `runner claude` branch; `Deliver` and the inbox go,
+   the `send` and `approve` routes call the manager; `Shutdown(keepRunners)`
+   calls `Manager.Shutdown` whatever `keepRunners` says (it keeps `ws`
+   runners only; say so in its doc comment and `docs/tools/ws-daemon.md`).
+   `internal/cli/daemon.go` builds the manager with the daemon's pid and
+   start time and `a.claude`'s client as the starter. Delete `ws runner
+   claude` from `internal/cli/runner.go` and its tests. Makefile lint:
+   back to `"runner", "run"` only.
+7. `lifetime`: `BlockedInterrupted = "interrupted"`; a headless status
+   with `interrupted` set maps to `Blocked{Reason: "interrupted", Detail:
+   "the ws daemon restarted during turn <n>; the message was not resent"}`
+   (or `"claude exited during turn <n>; …"`). `waitOutcome` returns
+   `interrupted` for such a finished child without a verdict
+   (`child_failed`, message as T1's). `ws continue <id>` by a person on an
+   interrupted headless child sends `ContinueMessage` through
+   `SendRunner`; the automatic pass doesn't.
+8. `e2e/claude/headless_test.go`: replace "kill the host pid → resumed"
+   with: spawn with a `slow_first_token` fault (`delay_ms` 30000) set on
+   the fake, wait until `status.json` is `working`, `ws daemon stop`
+   (its own temp `CONFIG_DIR` only), start the daemon again, assert
+   `ws machine wait` reports `blocked.reason = "interrupted"`, the fake's
+   `GET /requests` shows no request after the restart, then clear the
+   fault, send `RESULT:PASS` through the daemon client (or `ws continue`
+   for the temp config) and assert `outcome: pass`.
+9. Docs and guides: the `interrupted` outcome and `blocked` reason; the
+   files under `state/<id>/runner/` (`inflight.json`, no `inbox/`,
+   `status.json`'s `pid` is the daemon's, `child_pid`); `ws daemon stop`
+   ends headless turns; README's line links
+   `docs/adrs/0092-agent-sessions.md` and `docs/design/agent-sessions/design.md`;
+   `git mv docs/design/claude-headless/fake-anthropic.md docs/design/agent-sessions/`
+   if a rebase left it under the old directory; grep for
+   `claude-headless-runner`, `design/claude-headless` and `ws runner
+   claude` across the repo (code comments included) and fix every hit.
+
+**Acceptance (B):** supervisor tests with the moq manager: a
+`claude-headless` run's `Start` calls `Manager.Start` and starts no
+process; `Reconcile` calls `Resume` for an unfinished headless run and
+not for one with `exit` set; `Shutdown(keepRunners=true)` still calls
+`Manager.Shutdown`; route tests: send reaches `Manager.Send` with the
+text, a 65 KiB body is `usage`, a run with `exit` set is
+`session_not_running`; `ws runner claude` is an unknown command; judge
+maps `interrupted`; `waitOutcome` gives `interrupted`; `make e2e-claude`
+passes with the new scenario; `grep -rn 'claude-headless-runner\|design/claude-headless\|runner claude'`
+finds nothing outside `docs/adrs/` history text.
+
+**Verify:**
+```sh
+go generate ./internal/claudehost ./internal/daemon ./internal/session && go build ./... && go test -p 2 ./internal/runner/ ./internal/claudehost/ ./internal/session/ && go test -p 2 ./internal/daemon/ ./internal/lifetime/ && go test -p 2 ./internal/cli/ && make lint && make e2e-claude
+```
+
+---
+
+## T10. A store interface in front of the session record (item 6) — small
+
+Branch `feat/claude-headless-1` (PR-1, on top of T2). Design §3.1; ADR
+0092 D11; ADR 0093 is why. **No behaviour change.**
+
+**Files:** `internal/workspace/sessionstore.go`,
+`internal/workspace/sessionstore_test.go`, `internal/workspace/session.go`,
+`internal/workspace/session_test.go`, `internal/workspace/store.go` (the
+field, set in `New`), `docs/state.md` (one sentence).
+
+**Do:**
+1. `sessionstore.go`: `SessionStore` (`Session(id) (Session, error)`,
+   `Put(id string, sess Session) error`) and `FileSessionStore`
+   (`NewFileSessionStore(stateDir string)`) exactly as design §3.1. The
+   file store does only I/O: read `state/<id>/session` (`ErrNoSession`
+   when absent), TOML-decode with unknown-key detection, write with
+   `writeTOML` (temp file, rename, 0600). It owns the only reference to
+   the file name `session`.
+2. `workspace.Store` holds a `sessions SessionStore` field that `New`
+   sets to the file store (`New`'s signature doesn't change; package
+   tests replace the field, and a later store gets a constructor of its
+   own). `Store.Session` keeps the version default (`0` →
+   `formatVersion`), `checkVersion`, the unknown-key error and `check()`,
+   applied to what the store returns; `RecordSession`,
+   `RecordRunnerSession`, `RecordAgentSession` build the record and call
+   `Put`; `Abandoned` goes through `Store.Session`. Remove
+   `sessionPath` from `session.go`.
+3. No caller outside `internal/workspace` changes: `cli`, `lifetime` and
+   `find.go` keep using `Store`'s methods.
+
+**Acceptance:**
+- Every existing `internal/workspace` test passes unchanged.
+- Version-1 (no `version`), version-2 runner and version-3 records
+  written as bytes on disk read back through `Store.Session` as before
+  (table test with the literal TOML).
+- A `Store` with an in-memory `SessionStore` (a small test double, or
+  moq) records and reads a session with no file under `state/<id>/`.
+- `Store.Session` rejects a version-4 record and a `kind = "nope"` record
+  returned by the in-memory store (checks run above the store).
+- `grep -rn '"session")' internal --include=*.go | grep -v _test` finds
+  only `sessionstore.go`.
+
+**Verify:**
+```sh
+go build ./... && go test -p 2 ./internal/workspace/ ./internal/lifetime/ ./internal/cli/ && make lint
+```
+
+---
+
 ## Pinned values and things that break counts
 
 - `workspace.sessionVersion` goes 2 → 3 (T2); tests that pin the version
@@ -699,8 +950,14 @@ go generate ./internal/session && go build ./... && go test -p 2 ./internal/conf
   keeps working; it will show headless children with the Claude actions
   (attach, logs) that don't apply — a follow-up for the desktop, not this
   build.
-- Daemon routes: two new routes (T7); any test listing routes counts them.
-- `make lint`'s fake-import and `"runner", …` rules change (T3, T7).
+- Daemon routes: two new routes (T7, kept by T9); any test listing routes counts them.
+- `make lint`'s fake-import rule changes (T3); the `"runner", …` rule
+  gains `claude` in T7 and loses it again in T9.
+- `runner.Status` JSON gains `child_pid`, `child_started_at` and
+  `interrupted` (T9, `omitzero`, so `ws` runner status is unchanged);
+  a headless `status.json`'s `pid` becomes the daemon's (T9).
+- `ws machine wait`'s `outcome` and `blocked.reason` gain `interrupted`
+  (T9).
 - Minimum Claude Code for headless: 2.1.337 (the measured version); T8's
   spawn checks `claude --version` with the existing version helper and
   fails with `claude_too_old` below it.
