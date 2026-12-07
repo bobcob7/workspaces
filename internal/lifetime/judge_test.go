@@ -632,3 +632,28 @@ func TestReader_runner_claudeHeadless(t *testing.T) {
 		assert.Equal(t, RunnerWS, sess.Runner)
 	})
 }
+
+// Every session state maps through the one table: a Blocked state is a
+// Blocked child, whatever else is not, and the neutral state stays idle.
+func TestHeadlessStatesFollowSessionStates(t *testing.T) {
+	t.Parallel()
+	states := []session.State{
+		session.StateStarting, session.StateWorking, session.StateIdle, session.StateNeedsApproval,
+		session.StateSignedOut, session.StateLimited, session.StateStopped, session.StateFailed,
+	}
+	for _, s := range states {
+		t.Run(string(s), func(t *testing.T) {
+			t.Parallel()
+			st := &runner.Status{State: string(s), Detail: "d"}
+			blocked := headlessBlocked(RunnerClaudeHeadless, st)
+			assert.Equal(t, s.Blocked(), blocked != nil)
+			if blocked != nil {
+				assert.NotEmpty(t, blocked.Reason)
+				assert.Equal(t, "d", blocked.Detail)
+			}
+			if s.Blocked() && s != session.StateFailed {
+				assert.Equal(t, string(StateIdle), headlessState(RunnerClaudeHeadless, string(StateWorking), st))
+			}
+		})
+	}
+}

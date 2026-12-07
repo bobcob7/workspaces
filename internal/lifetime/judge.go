@@ -97,12 +97,12 @@ func headlessState(which, state string, st *runner.Status) string {
 	if which != RunnerClaudeHeadless || st == nil || (state != string(StateWorking) && state != string(StateIdle)) {
 		return state
 	}
-	switch st.State {
-	case "starting":
+	switch session.State(st.State) {
+	case session.StateStarting:
 		return string(StateStarting)
-	case "idle", "needs_approval", "signed_out", "limited":
+	case session.StateIdle, session.StateNeedsApproval, session.StateSignedOut, session.StateLimited:
 		return string(StateIdle)
-	case "failed", "stopped":
+	case session.StateFailed, session.StateStopped:
 		return string(StateStopped)
 	}
 	return state
@@ -118,17 +118,24 @@ func headlessBlocked(which string, st *runner.Status) *Blocked {
 	if st.Interrupted != nil {
 		return &Blocked{Reason: BlockedInterrupted, Detail: interruptedDetail(st.Interrupted)}
 	}
-	switch st.State {
-	case "needs_approval":
-		return &Blocked{Reason: BlockedApproval, Detail: st.Detail}
-	case "signed_out":
-		return &Blocked{Reason: BlockedSignedOut, Detail: st.Detail}
-	case "limited":
-		return &Blocked{Reason: BlockedLimited, Detail: st.Detail}
-	case "failed":
-		return &Blocked{Reason: BlockedFailed, Detail: st.Detail}
+	if s := session.State(st.State); s.Blocked() {
+		return &Blocked{Reason: blockedReason(s), Detail: st.Detail}
 	}
 	return nil
+}
+
+// blockedReason is the Blocked reason of a session state that is Blocked.
+func blockedReason(s session.State) string {
+	switch s {
+	case session.StateNeedsApproval:
+		return BlockedApproval
+	case session.StateSignedOut:
+		return BlockedSignedOut
+	case session.StateLimited:
+		return BlockedLimited
+	default: // session.StateFailed
+		return BlockedFailed
+	}
 }
 
 // interruptedDetail says what cut off the turn and that its message was not
