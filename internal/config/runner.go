@@ -59,7 +59,7 @@ type RunnerRole struct {
 	ClaudePolicy string   `toml:"claude_policy" json:"claude_policy"` // strict | auto | accept-edits | bypass | ask; default strict
 	ClaudeAllow  []string `toml:"claude_allow" json:"claude_allow"`   // permission rules added to the default (strict) allow list
 	ClaudeDeny   []string `toml:"claude_deny" json:"claude_deny"`     // permission rules added to the default deny list
-	ClaudeTools  []string `toml:"claude_tools" json:"claude_tools"`   // built-in tools offered; empty = the profile's
+	ClaudeTools  []string `toml:"claude_tools" json:"claude_tools"`   // built-in tools offered; empty = the default six (claude.DefaultHeadlessTools)
 }
 
 // Daemon is [daemon].

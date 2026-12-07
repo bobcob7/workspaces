@@ -166,7 +166,7 @@ starts. There is no fallback to Claude Code: spawn again with
 `--runner claude` if you want the task on Claude.
 
 A `claude-headless` child (`--runner claude-headless`) is Claude Code run as
-`claude -p` with stream-json held by the `ws` daemon itself (no process per session), not a `--bg`
+`claude -p` with stream-json held by the `ws` daemon itself (no `ws` host process per session; `claude -p` is still one process per session), not a `--bg`
 session: `claude agents` and `claude attach` don't show it, and
 `ws machine logs <id>` reads its transcript. It takes `--model <m>` after the
 prompt and nothing else (`usage` otherwise; `--endpoint` and

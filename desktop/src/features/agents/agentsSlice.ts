@@ -109,9 +109,10 @@ export const stopAgent = createAppThunk<void, Entry>(
   async (entry, { extra, dispatch, rejectWithValue }) => {
     try {
       if (isDaemonRunner(entry)) {
-        if (entry.workspaceId !== null && entry.environment === "local") {
-          await extra.api.runnerStop(entry.workspaceId);
+        if (entry.workspaceId === null || entry.environment !== "local") {
+          throw new Error(`${entry.name} has no local workspace to stop it through`);
         }
+        await extra.api.runnerStop(entry.workspaceId);
       } else if (entry.sessionId !== null) {
         await extra.api.stopAgent(entry.sessionId, entry.workspaceId, entry.environment);
         await dispatch(closeTerminal(`attach:${entry.sessionId}`));
