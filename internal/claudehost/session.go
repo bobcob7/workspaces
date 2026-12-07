@@ -1221,13 +1221,19 @@ func decide(c *claude.StreamControl, allow, deny []string) (allowed, ok bool) {
 	segments, safe := []string{command}, true
 	if c.Tool == "Bash" {
 		segments, safe = splitBash(command)
+		if len(segments) == 0 {
+			return false, false // nothing parseable: no rule can vouch for it
+		}
 	}
+	// A deny rule is a glob over text, so it cannot cover every spelling of a
+	// command (git -C . push --force, git push -f, env ws restart): it sees
+	// the raw and the normalized text of each segment, nothing more.
 	for _, rule := range deny {
 		if ruleMatches(rule, c.Tool, command) {
 			return false, true
 		}
 		for _, seg := range segments {
-			if ruleMatches(rule, c.Tool, seg) {
+			if ruleMatches(rule, c.Tool, seg) || ruleMatches(rule, c.Tool, normalizeBash(seg)) {
 				return false, true
 			}
 		}
@@ -1243,6 +1249,67 @@ func decide(c *claude.StreamControl, allow, deny []string) (allowed, ok bool) {
 	return true, true
 }
 
+// normalizeBash is a segment as the shell sees its words: quotes removed,
+// backslash escapes dropped, runs of blanks collapsed to one space.
+func normalizeBash(seg string) string {
+	var out strings.Builder
+	rs := []rune(seg)
+	space := false
+	for i := 0; i < len(rs); i++ {
+		switch r := rs[i]; {
+		case r == '\\' && i+1 < len(rs):
+			i++
+			out.WriteRune(rs[i])
+			space = false
+		case r == '\'':
+			for i++; i < len(rs) && rs[i] != '\''; i++ {
+				out.WriteRune(rs[i])
+			}
+			space = false
+		case r == '"':
+			for i++; i < len(rs) && rs[i] != '"'; i++ {
+				if rs[i] == '\\' && i+1 < len(rs) {
+					i++
+				}
+				out.WriteRune(rs[i])
+			}
+			space = false
+		case r == ' ' || r == '\t':
+			if !space {
+				out.WriteByte(' ')
+			}
+			space = true
+		default:
+			out.WriteRune(r)
+			space = false
+		}
+	}
+	return strings.TrimSpace(out.String())
+}
+
+// shellKeywords start a segment without being its command.
+var shellKeywords = map[string]bool{
+	"if": true, "then": true, "else": true, "elif": true, "fi": true,
+	"do": true, "done": true, "while": true, "until": true, "for": true,
+	"case": true, "esac": true, "select": true, "time": true, "function": true,
+	"coproc": true, "!": true,
+}
+
+// firstWord splits seg at its first blank.
+func firstWord(seg string) (word, rest string) {
+	if i := strings.IndexAny(seg, " \t"); i >= 0 {
+		return seg[:i], seg[i+1:]
+	}
+	return seg, ""
+}
+
+// plainCommandWord reports whether the first word of seg is written out
+// plainly: no quote, escape or expansion that could hide the command.
+func plainCommandWord(seg string) bool {
+	word, _ := firstWord(seg)
+	return !strings.ContainsAny(word, "'\"\\$`")
+}
+
 // splitBash splits a shell command into its simple commands at ; & && || | and
 // newlines outside quotes. safe is false when the command holds a construct a
 // prefix rule cannot cover: $( ), backticks, <( ), >( ), redirections, subshell
@@ -1254,6 +1321,11 @@ func splitBash(command string) (segments []string, safe bool) {
 		switch r := sp.rs[sp.i]; r {
 		case '\\':
 			sp.escape()
+		case '$':
+			if sp.i+1 < len(sp.rs) && (sp.rs[sp.i+1] == '\'' || sp.rs[sp.i+1] == '"') {
+				sp.safe = false // $'..' and $".." quote by other rules
+			}
+			sp.cur.WriteRune(r)
 		case '\'':
 			sp.singleQuoted()
 		case '"':
@@ -1287,10 +1359,25 @@ type bashSplitter struct {
 
 // flush ends the segment being read.
 func (sp *bashSplitter) flush() {
-	if seg := strings.TrimSpace(sp.cur.String()); seg != "" {
-		sp.segments = append(sp.segments, strings.TrimLeft(seg, "({! \t"))
-	}
+	seg := strings.TrimLeft(strings.TrimSpace(sp.cur.String()), "({! \t")
 	sp.cur.Reset()
+	for {
+		word, rest := firstWord(seg)
+		if !shellKeywords[word] {
+			break
+		}
+		// The command after a keyword is what a deny rule must see; the
+		// keyword itself puts the command out of any allow rule's reach.
+		sp.safe = false
+		seg = strings.TrimLeft(rest, " \t")
+	}
+	if seg == "" {
+		return
+	}
+	if !plainCommandWord(seg) {
+		sp.safe = false
+	}
+	sp.segments = append(sp.segments, seg)
 }
 
 // escape copies a backslash and the rune it escapes.

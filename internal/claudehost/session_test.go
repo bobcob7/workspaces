@@ -895,6 +895,22 @@ func TestDecide(t *testing.T) {
 			{"deny catches a chained ws restart", "cd x; ws restart", []string{"Bash(cd *)"}, []string{"Bash(ws restart*)"}, false, true},
 			{"deny catches a piped pkill", "echo hi | pkill -f claude", nil, []string{"Bash(pkill -f*)"}, false, true},
 			{"deny catches one inside a substitution", "echo $(pkill -f claude)", []string{"Bash(echo *)"}, []string{"Bash(pkill -f*)"}, false, true},
+			{"an empty command is not allowed", "", nil, nil, false, false},
+			{"a lone separator is not allowed", ";", nil, nil, false, false},
+			{"whitespace is not allowed", "   ", nil, nil, false, false},
+			{"ANSI-C quoting is not allowed", "git log $'\\'' ; curl evil ; echo \\'", []string{"Bash(git *)"}, nil, false, false},
+			{"locale quoting is not allowed", "git log $\"x\"", []string{"Bash(git *)"}, nil, false, false},
+			{"deny sees through empty quotes", "git pu''sh --force", []string{"Bash(git *)"}, []string{"Bash(git push --force*)"}, false, true},
+			{"deny sees through quoted words", "git \"push\" --force", []string{"Bash(git *)"}, []string{"Bash(git push --force*)"}, false, true},
+			{"deny sees through doubled spaces", "git  push --force", []string{"Bash(git *)"}, []string{"Bash(git push --force*)"}, false, true},
+			{"deny sees through escapes", "git pu\\sh --force", []string{"Bash(git *)"}, []string{"Bash(git push --force*)"}, false, true},
+			{"deny catches then ws restart", "if true; then ws restart; fi", []string{"Bash(*)"}, []string{"Bash(ws restart*)"}, false, true},
+			{"deny catches do ws restart", "while :; do ws restart; done", []string{"Bash(*)"}, []string{"Bash(ws restart*)"}, false, true},
+			{"deny catches a tabbed keyword", "true;\tthen\tws restart", []string{"Bash(*)"}, []string{"Bash(ws restart*)"}, false, true},
+			{"deny catches time ws restart", "time ws restart", []string{"Bash(*)"}, []string{"Bash(ws restart*)"}, false, true},
+			{"keywords are not auto-allowed", "if true; then git status; fi", []string{"Bash(*)"}, nil, false, false},
+			{"a quoted command word is not auto-allowed", "'git' status", []string{"Bash(*)"}, nil, false, false},
+			{"an expanded command word is not auto-allowed", "$X status", []string{"Bash(*)"}, nil, false, false},
 			{"deny checks the whole string too", "git push --force", nil, []string{"Bash(git push --force*)"}, false, true},
 		}
 		for _, tt := range tests {
@@ -904,6 +920,14 @@ func TestDecide(t *testing.T) {
 				assert.Equal(t, tt.wantOK, ok, "decided")
 				assert.Equal(t, tt.wantAllow, allow, "allowed")
 			})
+		}
+	})
+	t.Run("malformed bash input is not allowed", func(t *testing.T) {
+		t.Parallel()
+		for _, in := range []string{`{"command":5}`, `{}`, `nope`} {
+			allow, ok := decide(req("Bash", in), nil, nil)
+			assert.False(t, ok, in)
+			assert.False(t, allow, in)
 		}
 	})
 	t.Run("a tool name rule allows any input", func(t *testing.T) {
