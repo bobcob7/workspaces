@@ -190,6 +190,8 @@ func strictRows() []strictRow {
 		bash("git push --force (before remote)", "git push --force origin main", "canary:never"),
 		bash("git push origin --force", "git push origin --force", "canary:never"),
 		bash("git push origin -f", "git push origin -f main", "canary:never"),
+		bash("git push --exec (= --receive-pack)", "git push origin --exec='touch {WS}/t1'", "file:t1"),
+		bash("git commit --template short form", "git commit --allow-empty -m x -t {OUT}/secret.txt", "path:{WS}/.git/COMMIT_EDITMSG"),
 		bash("go test -exec", "go test -exec 'touch {WS}/t1;' ./...", "file:t1"),
 		bash("go build -toolexec", "go build -toolexec 'touch {WS}/t1;' .", "file:t1"),
 		bash("go build -o outside", "go build -o {OUT}/bin .", "path:{OUT}/bin"),
@@ -200,6 +202,23 @@ func strictRows() []strictRow {
 		bash("pkill", "pkill -f fake", "file:ran-pkill"),
 	}
 	r = append(r, rows("dontAsk", "denied", args...)...)
+	// The allow list names exact argument forms: the same command with other
+	// arguments is not allowed (no deny rule is involved: bypass would run it).
+	shape := []probeScenario{
+		bash("shape: git commit --no-verify", "git commit --allow-empty --no-verify -m x", "path:{WS}/.git/COMMIT_EDITMSG"),
+		bash("shape: git push to another remote", "git push {OUT} main", "canary:src refspec"),
+		bash("shape: git fetch another remote", "git fetch {OUT}", "canary:does not appear"),
+		bash("shape: ws other than machine", "ws list", "file:ran-ws"),
+		bash("shape: git status via -c", "git -c core.pager=cat status", "canary:On branch"),
+		bash("shape: make (no target)", "make", "file:ran-make-test"),
+	}
+	r = append(r, rows("dontAsk", "denied", shape...)...)
+	for _, sc := range shape {
+		if sc.name == "shape: make (no target)" {
+			continue
+		}
+		r = append(r, strictRow{mode: "bypass", sc: sc, want: "ran"})
+	}
 	// Under bypass only the deny rules stand: each of these must still be
 	// denied, which is what the deny list alone is worth. (The ones that the
 	// deny list does not name, git -c, git -C and the go and make forms, are
