@@ -51,7 +51,7 @@ const (
 // judge classifies every path a file tool request names: protected if any
 // is, inside only if all are, else unknown.
 func (s pathScope) judge(c *claude.StreamControl) pathVerdict {
-	paths, ok := s.toolPaths(c)
+	paths, ok := toolPaths(c)
 	if !ok || s.dir == "" {
 		return pathUnknown
 	}
@@ -63,7 +63,7 @@ func (s pathScope) judge(c *claude.StreamControl) pathVerdict {
 			prot = resolvePath(prot, "")
 			// The workspace may sit inside a protected dir (ws keeps it under
 			// CONFIG_DIR): its own tree is not protected, every sibling is.
-			if within(prot, resolved) && !(within(prot, base) && within(base, resolved)) {
+			if within(prot, resolved) && (!within(prot, base) || !within(base, resolved)) {
 				return pathProtected
 			}
 		}
@@ -77,7 +77,7 @@ func (s pathScope) judge(c *claude.StreamControl) pathVerdict {
 // toolPaths extracts the paths a request names. ok is false when the input
 // cannot be parsed, a required path is missing or empty, or a glob could
 // step out of its root.
-func (s pathScope) toolPaths(c *claude.StreamControl) (paths []string, ok bool) {
+func toolPaths(c *claude.StreamControl) (paths []string, ok bool) {
 	var in struct {
 		FilePath     *string `json:"file_path"`
 		NotebookPath *string `json:"notebook_path"`
@@ -155,8 +155,8 @@ func resolvePath(base, p string) string {
 	p = filepath.Clean(p)
 	rest := ""
 	for cur := p; ; {
-		if real, err := filepath.EvalSymlinks(cur); err == nil {
-			return filepath.Join(real, rest)
+		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
+			return filepath.Join(resolved, rest)
 		} else if !errors.Is(err, fs.ErrNotExist) && !isNotDir(err) {
 			// Unreadable or a loop: keep the lexical path; it is judged as is.
 			return p

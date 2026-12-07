@@ -244,7 +244,8 @@ func TestManager_Shutdown_inFlightStart(t *testing.T) {
 		}
 		close(release)
 		assert.Empty(t, <-done)
-		<-startErr // nil or a cancelled start: either is fine
+		startResult := <-startErr // nil or a cancelled start: either is fine
+		t.Logf("start: %v", startResult)
 		assert.False(t, m.Live("ws-1"), "a session started during Shutdown must not outlive it")
 	})
 	t.Run("a start after Shutdown is rejected without building anything", func(t *testing.T) {

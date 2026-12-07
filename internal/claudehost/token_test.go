@@ -205,7 +205,7 @@ type endless struct {
 }
 
 func (e *endless) Stat() (fs.FileInfo, error) { return e.info, nil }
-func (e *endless) Close() error               { return nil }
+func (*endless) Close() error                 { return nil }
 func (e *endless) Read(p []byte) (int, error) {
 	e.read += len(p)
 	for i := range p {

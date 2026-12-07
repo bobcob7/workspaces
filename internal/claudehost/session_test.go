@@ -1,12 +1,12 @@
 package claudehost
 
 import (
-	"io/fs"
 	"bufio"
 	"context"
 	"encoding/json/v2"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -300,7 +300,7 @@ func TestSession_Open(t *testing.T) {
 		require.NoError(t, WriteInFlight(r.files.Dir, InFlight{Step: 1, Since: time.Now()}))
 		var patterns []string
 		files := &fileReaderMock{
-			StatFunc:     func(string) (os.FileInfo, error) { return nil, os.ErrNotExist },
+			StatFunc: func(string) (os.FileInfo, error) { return nil, os.ErrNotExist },
 			OpenFunc: func(string) (fs.File, error) { return nil, os.ErrNotExist },
 			GlobFunc: func(pattern string) ([]string, error) {
 				patterns = append(patterns, pattern)

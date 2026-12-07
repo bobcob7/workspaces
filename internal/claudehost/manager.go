@@ -44,7 +44,10 @@ func NewManager(factory SessionFactory, shutdownWait time.Duration) *Manager {
 // serialized, so two callers never build and open it twice; a caller that
 // waited on another's start finds it live, or tries itself if it failed.
 func (m *Manager) Start(ctx context.Context, id string) error {
-	var cancel context.CancelFunc
+	var (
+		cancel   context.CancelFunc
+		startCtx context.Context
+	)
 	for {
 		m.mu.Lock()
 		if m.closing {
@@ -59,7 +62,7 @@ func (m *Manager) Start(ctx context.Context, id string) error {
 		if !busy {
 			m.starting[id] = make(chan struct{})
 			// Shutdown cancels this start; the caller's ctx still bounds it.
-			ctx, cancel = context.WithCancel(ctx)
+			startCtx, cancel = context.WithCancel(ctx) //nolint:fatcontext // ctx is the caller's; this runs once, then the loop breaks.
 			m.cancels[id] = cancel
 			m.mu.Unlock()
 			break
@@ -79,11 +82,11 @@ func (m *Manager) Start(ctx context.Context, id string) error {
 		delete(m.cancels, id)
 		m.mu.Unlock()
 	}()
-	s, err := m.factory(ctx, id)
+	s, err := m.factory(startCtx, id)
 	if err != nil {
 		return fmt.Errorf("building the session of %s: %w", id, err)
 	}
-	if err = s.Open(ctx); err != nil {
+	if err = s.Open(startCtx); err != nil {
 		return fmt.Errorf("opening the session of %s: %w", id, err)
 	}
 	m.mu.Lock()
