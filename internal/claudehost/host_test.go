@@ -126,6 +126,60 @@ func idleWithTurns(n int) func(*runner.Status) bool {
 	return func(st *runner.Status) bool { return st.State == "idle" && st.Turns == n }
 }
 
+// seedConversation writes the transcript claude keeps for testConversation
+// and returns the config dir it is in, as claude has it once it took a turn.
+func seedConversation(t *testing.T) string {
+	t.Helper()
+	base := t.TempDir()
+	seedIn(t, base)
+	return base
+}
+
+// seedIn writes testConversation's transcript under the config dir base.
+func seedIn(t *testing.T, base string) {
+	t.Helper()
+	dir := filepath.Join(base, "projects", "-work-x")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, testConversation+".jsonl"), []byte("{}\n"), 0o600))
+}
+
+func TestConversationOnDisk(t *testing.T) {
+	t.Parallel()
+	t.Run("the run's config dir is searched first", func(t *testing.T) {
+		t.Parallel()
+		base := t.TempDir()
+		seedIn(t, base)
+		assert.True(t, conversationOnDisk(map[string]string{"CLAUDE_CONFIG_DIR": t.TempDir()}, base, testConversation))
+	})
+	t.Run("the host env's CLAUDE_CONFIG_DIR is the default", func(t *testing.T) {
+		t.Parallel()
+		base := t.TempDir()
+		seedIn(t, base)
+		assert.True(t, conversationOnDisk(map[string]string{"CLAUDE_CONFIG_DIR": base, "HOME": t.TempDir()}, "", testConversation))
+	})
+	t.Run("without CLAUDE_CONFIG_DIR the default is HOME's .claude", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		seedIn(t, filepath.Join(home, ".claude"))
+		assert.True(t, conversationOnDisk(map[string]string{"HOME": home}, "", testConversation))
+	})
+	t.Run("a missing transcript is false", func(t *testing.T) {
+		t.Parallel()
+		assert.False(t, conversationOnDisk(map[string]string{"CLAUDE_CONFIG_DIR": t.TempDir()}, "", testConversation))
+	})
+	t.Run("an empty conversation id is false even when a .jsonl exists", func(t *testing.T) {
+		t.Parallel()
+		base := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(base, "projects", "-work-x"), 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(base, "projects", "-work-x", ".jsonl"), []byte("{}\n"), 0o600))
+		assert.False(t, conversationOnDisk(map[string]string{"CLAUDE_CONFIG_DIR": base}, "", ""))
+	})
+	t.Run("no config dir at all is false", func(t *testing.T) {
+		t.Parallel()
+		assert.False(t, conversationOnDisk(map[string]string{}, "", testConversation))
+	})
+}
+
 // kinds lists the transcript's event kinds in order.
 func (r *rig) kinds(t *testing.T) []string {
 	t.Helper()
@@ -204,10 +258,45 @@ func TestHost_Run(t *testing.T) {
 		require.NoError(t, r.files.RequestStop())
 		require.NoError(t, h.wait(t))
 	})
+	t.Run("a resume with no conversation on disk starts it fresh and writes the prompt", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "auto")
+		r.cfg.Resume = true
+		r.cfg.HostEnv["CLAUDE_CONFIG_DIR"] = t.TempDir()
+		r.start(t)
+		st := r.awaitStatus(t, "idle with one result", idleWithTurns(1))
+		assert.True(t, st.ConversationStarted)
+		starts := r.starts(t)
+		require.Len(t, starts, 1)
+		assert.Contains(t, starts[0], "--session-id")
+		assert.NotContains(t, starts[0], "--resume")
+		assert.Len(t, r.events(t, "user"), 1)
+	})
+	t.Run("a host killed after claude's init and before its first turn starts fresh", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "auto")
+		r.cfg.Run.Prompt = "init-hang"
+		h := r.start(t)
+		require.Eventually(t, func() bool {
+			data, err := os.ReadFile(r.files.Transcript())
+			return err == nil && strings.Contains(string(data), `"kind":"start"`)
+		}, waitFor, 10*time.Millisecond, "claude's init was not recorded")
+		h.cancel()
+		_ = h.wait(t)
+		r.cfg.Resume = true
+		r.cfg.Run.Prompt = "hi"
+		r.start(t)
+		r.awaitStatus(t, "idle with one result", idleWithTurns(1))
+		starts := r.starts(t)
+		require.Len(t, starts, 2)
+		assert.Contains(t, starts[1], "--session-id")
+		assert.NotContains(t, starts[1], "--resume")
+	})
 	t.Run("a resume passes --resume and writes no prompt", func(t *testing.T) {
 		t.Parallel()
 		r := newRig(t, "auto")
 		r.cfg.Resume = true
+		r.cfg.HostEnv["CLAUDE_CONFIG_DIR"] = seedConversation(t)
 		r.start(t)
 		st := r.awaitStatus(t, "idle without a turn", func(st *runner.Status) bool { return st.State == "idle" })
 		assert.Zero(t, st.Turns)
@@ -382,6 +471,7 @@ func TestHost_Run(t *testing.T) {
 		r.cfg.Resume = true
 		r.cfg.HostEnv["FAKECLAUDE_MISSING"] = "1"
 		r.cfg.Run.Claude.ConfigDir = "/cfg/x"
+		require.NoError(t, r.files.WriteStatus(&runner.Status{ConversationStarted: true}))
 		h := r.start(t)
 		require.NoError(t, h.wait(t))
 		st, err := r.files.ReadStatus()

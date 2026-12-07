@@ -4,6 +4,7 @@
 // It reads user turns on stdin: "hi" answers with init, assistant and result;
 // "ask" or "ask <command>" writes a can_use_tool control_request and waits for
 // the control_response; "leak" answers with the OAuth token it was given; "hang" never answers and ignores EOF;
+// "init-hang" writes only the init line, then never answers;
 // "die" exits 3. EOF exits 0. SIGTERM waits $FAKECLAUDE_TERM_MS, then exits
 // 143. Every start appends "START" and its argv to $FAKECLAUDE_ARGV.
 package main
@@ -55,6 +56,9 @@ func main() {
 			os.Exit(3)
 		case text == "hang":
 			select {}
+		case text == "init-hang":
+			writeInit(out, session)
+			select {}
 		case text == "ask" || strings.HasPrefix(text, "ask "):
 			reply := ask(out, sc, session, strings.TrimSpace(strings.TrimPrefix(text, "ask")))
 			if reply == "" {
@@ -71,11 +75,7 @@ func main() {
 
 // answer writes one turn: init, an assistant message, and the result.
 func answer(out *json.Encoder, session string, turns int, text string) {
-	_ = out.Encode(map[string]any{
-		"type": "system", "subtype": "init", "session_id": session, "cwd": cwd(),
-		"model": "fake", "permissionMode": "default", "claude_code_version": "0.0.0-fake",
-		"tools": []string{"Bash"}, "mcp_servers": []string{},
-	})
+	writeInit(out, session)
 	_ = out.Encode(map[string]any{
 		"type": "assistant", "session_id": session,
 		"message": map[string]any{"role": "assistant", "content": []map[string]any{{"type": "text", "text": text}}},
@@ -86,6 +86,15 @@ func answer(out *json.Encoder, session string, turns int, text string) {
 		"usage":              map[string]any{"input_tokens": 10, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0},
 		"total_cost_usd":     0.001,
 		"permission_denials": []any{},
+	})
+}
+
+// writeInit writes the init line claude writes when a process starts.
+func writeInit(out *json.Encoder, session string) {
+	_ = out.Encode(map[string]any{
+		"type": "system", "subtype": "init", "session_id": session, "cwd": cwd(),
+		"model": "fake", "permissionMode": "default", "claude_code_version": "0.0.0-fake",
+		"tools": []string{"Bash"}, "mcp_servers": []string{},
 	})
 }
 

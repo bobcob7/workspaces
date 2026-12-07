@@ -203,7 +203,7 @@ func (h *Host) setup() (*hostSession, error) {
 	}
 	red := tools.NewRedactor(secretValues(h.cfg.HostEnv, token)...)
 	prev, _ := h.cfg.Files.ReadStatus()
-	started := prev.ConversationStarted
+	started := prev.ConversationStarted || conversationOnDisk(h.cfg.HostEnv, run.Claude.ConfigDir, run.Claude.Conversation)
 	s := &hostSession{
 		h:          h,
 		run:        run,
@@ -216,8 +216,8 @@ func (h *Host) setup() (*hostSession, error) {
 		events:     make(chan childEvent, 64),
 		done:       make(chan struct{}),
 		started:    started,
-		resumeNext: h.cfg.Resume || started,
-		wantPrompt: !h.cfg.Resume && !started,
+		resumeNext: started,
+		wantPrompt: !started,
 		prompt:     run.Prompt,
 		idleSince:  h.clock(),
 	}
@@ -484,6 +484,8 @@ func (s *hostSession) onLine(line []byte) {
 		s.onControl(ev.Control)
 	}
 	if ev.Result != nil {
+		s.started = true
+		s.resumeNext = true
 		s.idleSince = now
 		if s.tracker.Status().State == session.StateIdle {
 			s.status.Step = s.tracker.Status().Turns
@@ -494,14 +496,32 @@ func (s *hostSession) onLine(line []byte) {
 	}
 }
 
-// markStart notes the conversation exists once claude has begun its first
-// turn, and says in the start event whether it was a resume.
+// markStart says in the start event whether this process resumes. It does
+// not mark the conversation started: claude's init comes before its first
+// turn is on disk, and a host killed in that gap must start fresh.
 func (s *hostSession) markStart(out *agent.Event) {
 	if p, ok := out.Payload.(map[string]any); ok {
 		p["resume"] = s.spec.Resume || s.resumeNext
 	}
-	s.started = true
-	s.resumeNext = true
+}
+
+// conversationOnDisk reports whether claude has the transcript of
+// conversation id, the file it writes once it has taken a turn. claude keeps
+// it under <config dir>/projects/<project>/<id>.jsonl; an empty configDir is
+// claude's default, CLAUDE_CONFIG_DIR from the host env or else ~/.claude.
+func conversationOnDisk(hostEnv map[string]string, configDir, id string) bool {
+	base := configDir
+	if base == "" {
+		base = hostEnv["CLAUDE_CONFIG_DIR"]
+	}
+	if base == "" && hostEnv["HOME"] != "" {
+		base = filepath.Join(hostEnv["HOME"], ".claude")
+	}
+	if base == "" || id == "" {
+		return false
+	}
+	matches, _ := filepath.Glob(filepath.Join(base, "projects", "*", id+".jsonl"))
+	return len(matches) > 0
 }
 
 // persist writes status.json, logging a failure.
