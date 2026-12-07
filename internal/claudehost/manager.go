@@ -3,6 +3,8 @@ package claudehost
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -118,21 +120,31 @@ func (m *Manager) Stop(ctx context.Context, id string) error {
 }
 
 // Shutdown ends every session for the daemon's own shutdown, in parallel,
-// bounded by the shutdown wait. Their exit stays unset.
-func (m *Manager) Shutdown(ctx context.Context) {
+// bounded by the shutdown wait. Their exit stays unset. It returns the ids
+// of the sessions that did not end, sorted.
+func (m *Manager) Shutdown(ctx context.Context) (unfinished []string) {
 	m.mu.Lock()
-	all := make([]*Session, 0, len(m.sessions))
-	for _, s := range m.sessions {
-		all = append(all, s)
-	}
+	all := make(map[string]*Session, len(m.sessions))
+	maps.Copy(all, m.sessions)
 	m.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, m.shutdownWait+time.Second)
 	defer cancel()
-	var wg sync.WaitGroup
-	for _, s := range all {
-		wg.Go(func() { _ = s.Shutdown(ctx) })
+	var (
+		wg sync.WaitGroup
+		mu sync.Mutex
+	)
+	for id, s := range all {
+		wg.Go(func() {
+			if err := s.Shutdown(ctx); err != nil && s.Live() {
+				mu.Lock()
+				unfinished = append(unfinished, id)
+				mu.Unlock()
+			}
+		})
 	}
 	wg.Wait()
+	slices.Sort(unfinished)
+	return unfinished
 }
 
 // Live reports whether workspace id has a running session.

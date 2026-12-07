@@ -1245,7 +1245,7 @@ func headlessMock(live bool) *headlessSessionsMock {
 		SendFunc:     func(context.Context, string, string) error { return nil },
 		ApproveFunc:  func(context.Context, string, session.Decision) error { return nil },
 		StopFunc:     func(context.Context, string) error { return nil },
-		ShutdownFunc: func(context.Context) {},
+		ShutdownFunc: func(context.Context) []string { return nil },
 		LiveFunc:     func(string) bool { return live },
 	}
 }
@@ -1355,6 +1355,32 @@ func TestSupervisor_StopHeadless(t *testing.T) {
 		require.Len(t, hs.StopCalls(), 1)
 		assert.Empty(t, starter.SignalCalls())
 	})
+	t.Run("a finished run reports false and is left alone", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		f.writeStatus(7, func(st *runner.Status) { exit := "done"; st.Exit = &exit })
+		hs := headlessMock(true)
+		sup := f.supervisorWith(f.starter(), hs, nil)
+		stopped, err := sup.Stop(t.Context(), "ws-1")
+		require.NoError(t, err)
+		assert.False(t, stopped)
+		assert.Empty(t, hs.StopCalls())
+		st := f.readStatus()
+		require.NotNil(t, st.Exit)
+		assert.Equal(t, "done", *st.Exit)
+	})
+	t.Run("a manager that fails to stop the session is an error and not stopped", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		f.writeStatus(7, nil)
+		f.procs.alive[7] = true
+		hs := headlessMock(true)
+		hs.StopFunc = func(context.Context, string) error { return errors.New("stuck") }
+		sup := f.supervisorWith(f.starter(), hs, nil)
+		stopped, err := sup.Stop(t.Context(), "ws-1")
+		require.ErrorContains(t, err, "stuck")
+		assert.False(t, stopped)
+	})
 	t.Run("a run with no session is finalized as stopped", func(t *testing.T) {
 		f := newSessionFixture(t)
 		f.makeHeadless()
@@ -1374,16 +1400,58 @@ func TestSupervisor_StopHeadless(t *testing.T) {
 
 func TestSupervisor_StopAllHeadless(t *testing.T) {
 	t.Parallel()
+	track := func(t *testing.T, hs *headlessSessionsMock) (*sessionFixture, *Supervisor, *processStarterMock) {
+		t.Helper()
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		f.writeStatus(7, nil)
+		f.procs.alive[7] = true
+		starter := f.starter()
+		sup := f.supervisorWith(starter, hs, nil)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		require.False(t, sup.Idle(), "the headless run is tracked")
+		return f, sup, starter
+	}
 	for _, keep := range []bool{false, true} {
-		t.Run(fmt.Sprintf("keep=%t shuts the manager down", keep), func(t *testing.T) {
-			f := newSessionFixture(t)
-			f.makeHeadless()
-			hs := headlessMock(false)
-			sup := f.supervisorWith(f.starter(), hs, nil)
-			sup.StopAll(t.Context(), keep)
+		t.Run(fmt.Sprintf("keep=%t stops the session and forgets the run", keep), func(t *testing.T) {
+			hs := headlessMock(true)
+			_, sup, starter := track(t, hs)
+			stopped, kept := sup.StopAll(t.Context(), keep)
+			assert.Equal(t, []string{"rn-1"}, stopped)
+			assert.Empty(t, kept)
 			assert.Len(t, hs.ShutdownCalls(), 1)
+			assert.Empty(t, starter.SignalCalls(), "no process to signal")
+			assert.True(t, sup.Idle(), "the runner is forgotten")
+		})
+		t.Run(fmt.Sprintf("keep=%t keeps a session that did not end", keep), func(t *testing.T) {
+			hs := headlessMock(true)
+			hs.ShutdownFunc = func(context.Context) []string { return []string{"ws-1"} }
+			_, sup, _ := track(t, hs)
+			stopped, kept := sup.StopAll(t.Context(), keep)
+			assert.Empty(t, stopped)
+			assert.Equal(t, []string{"rn-1"}, kept)
+			assert.False(t, sup.Idle(), "the runner stays tracked")
 		})
 	}
+	t.Run("does not hold the lock while the sessions shut down", func(t *testing.T) {
+		hs := headlessMock(true)
+		var sup *Supervisor
+		reached := make(chan bool, 1)
+		hs.ShutdownFunc = func(context.Context) []string {
+			done := make(chan struct{})
+			go func() { sup.Idle(); close(done) }()
+			select {
+			case <-done:
+				reached <- true
+			case <-time.After(2 * time.Second):
+				reached <- false
+			}
+			return nil
+		}
+		_, sup, _ = track(t, hs)
+		sup.StopAll(t.Context(), false)
+		assert.True(t, <-reached, "Idle took the supervisor's lock during Shutdown")
+	})
 }
 
 func TestSupervisor_SendApprove(t *testing.T) {

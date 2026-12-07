@@ -575,7 +575,7 @@ var _ headlessSessions = &headlessSessionsMock{}
 //			SendFunc: func(ctx context.Context, id string, text string) error {
 //				panic("mock out the Send method")
 //			},
-//			ShutdownFunc: func(ctx context.Context)  {
+//			ShutdownFunc: func(ctx context.Context) []string {
 //				panic("mock out the Shutdown method")
 //			},
 //			StartFunc: func(ctx context.Context, id string) error {
@@ -604,7 +604,7 @@ type headlessSessionsMock struct {
 	SendFunc func(ctx context.Context, id string, text string) error
 
 	// ShutdownFunc mocks the Shutdown method.
-	ShutdownFunc func(ctx context.Context)
+	ShutdownFunc func(ctx context.Context) []string
 
 	// StartFunc mocks the Start method.
 	StartFunc func(ctx context.Context, id string) error
@@ -822,7 +822,7 @@ func (mock *headlessSessionsMock) SendCalls() []struct {
 }
 
 // Shutdown calls ShutdownFunc.
-func (mock *headlessSessionsMock) Shutdown(ctx context.Context) {
+func (mock *headlessSessionsMock) Shutdown(ctx context.Context) []string {
 	if mock.ShutdownFunc == nil {
 		panic("headlessSessionsMock.ShutdownFunc: method is nil but headlessSessions.Shutdown was just called")
 	}
@@ -834,7 +834,7 @@ func (mock *headlessSessionsMock) Shutdown(ctx context.Context) {
 	mock.lockShutdown.Lock()
 	mock.calls.Shutdown = append(mock.calls.Shutdown, callInfo)
 	mock.lockShutdown.Unlock()
-	mock.ShutdownFunc(ctx)
+	return mock.ShutdownFunc(ctx)
 }
 
 // ShutdownCalls gets all the calls that were made to Shutdown.

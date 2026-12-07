@@ -32,8 +32,9 @@ type headlessSessions interface {
 	Send(ctx context.Context, id, text string) error
 	Approve(ctx context.Context, id string, d session.Decision) error
 	Stop(ctx context.Context, id string) error
-	// Shutdown ends every session for the daemon's own exit.
-	Shutdown(ctx context.Context)
+	// Shutdown ends every session for the daemon's own exit. It returns the
+	// ids of the sessions that did not end in time.
+	Shutdown(ctx context.Context) (unfinished []string)
 	Live(id string) bool
 }
 

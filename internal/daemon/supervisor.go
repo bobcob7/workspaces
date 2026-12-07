@@ -857,19 +857,26 @@ func (s *Supervisor) awaitExit(ctx context.Context, files runner.Files, recorded
 // running. It lists the sessions it stopped or kept. It ends every headless
 // session whatever keep says, since they live in the daemon: their exit stays
 // unset and the next daemon resumes them, so a turn in flight is interrupted.
+// A session that did not end is listed as kept and stays tracked. The sessions
+// are shut down before the lock is taken, as that can take seconds.
 func (s *Supervisor) StopAll(ctx context.Context, keep bool) (stopped, kept []string) {
+	var unfinished []string
+	if s.headless != nil {
+		unfinished = s.headless.Shutdown(ctx)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	stopped, kept = []string{}, []string{}
-	if s.headless != nil {
-		s.headless.Shutdown(ctx)
-	}
 	for id, w := range s.runners {
 		state, pid, _ := s.files(id).State(s.cfg.Now(), w.run.CreatedAt, s.procs)
 		if state != runner.StateWorking {
 			continue
 		}
 		if w.run.Kind == runner.KindClaudeHeadless {
+			if slices.Contains(unfinished, id) {
+				kept = append(kept, w.session)
+				continue
+			}
 			stopped = append(stopped, w.session)
 			delete(s.runners, id)
 			continue

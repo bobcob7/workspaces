@@ -161,6 +161,14 @@ func TestManager_Stop(t *testing.T) {
 		assert.Equal(t, "stopped", *st.Exit)
 		require.ErrorIs(t, m.Send(t.Context(), "ws-1", "x"), session.ErrNoSession)
 	})
+	t.Run("a session that fails to stop is returned and stays held", func(t *testing.T) {
+		t.Parallel()
+		m := NewManager(nil, time.Second)
+		m.sessions["ws-1"] = newRig(t, "auto").session() // never opened, so Stop fails
+		require.ErrorIs(t, m.Stop(t.Context(), "ws-1"), session.ErrNotRunning)
+		_, err := m.get("ws-1")
+		assert.NoError(t, err, "a failed stop does not forget the session")
+	})
 	t.Run("an unknown id is ErrNoSession", func(t *testing.T) {
 		t.Parallel()
 		m := NewManager(nil, time.Second)
@@ -187,6 +195,16 @@ func TestManager_Shutdown(t *testing.T) {
 			assert.Nil(t, r.status(t).Exit)
 			assert.NotNil(t, r.marker(t))
 		}
+	})
+}
+
+func TestManager_Shutdown_unfinished(t *testing.T) {
+	t.Parallel()
+	t.Run("a session that is not live is not reported", func(t *testing.T) {
+		t.Parallel()
+		m := NewManager(nil, time.Second)
+		m.sessions["ws-1"] = newRig(t, "auto").session()
+		assert.Empty(t, m.Shutdown(t.Context()))
 	})
 }
 
