@@ -3,13 +3,8 @@ package workspace
 import (
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/BurntSushi/toml"
 
 	"github.com/bobcob7/workspaces/internal/lockfile"
 )
@@ -111,7 +106,7 @@ func (s *Store) RecordSession(id string, kind SessionKind, claudeSessionID strin
 		return fmt.Errorf("%w: %q", ErrNotFound, id)
 	}
 	sess := Session{Version: formatVersion, Kind: kind, ClaudeSessionID: claudeSessionID, StartedAt: s.now().UTC().Truncate(time.Second)}
-	if err := writeTOML(s.sessionPath(id), &sess); err != nil {
+	if err := s.sessions.Put(id, sess); err != nil {
 		return fmt.Errorf("writing session record for %s: %w", id, err)
 	}
 	return nil
@@ -125,7 +120,7 @@ func (s *Store) RecordRunnerSession(id, runnerSessionID string) error {
 		return fmt.Errorf("%w: %q", ErrNotFound, id)
 	}
 	sess := Session{Version: runnerSessionVersion, Kind: SessionRunner, RunnerSessionID: runnerSessionID, StartedAt: s.now().UTC().Truncate(time.Second)}
-	if err := writeTOML(s.sessionPath(id), &sess); err != nil {
+	if err := s.sessions.Put(id, sess); err != nil {
 		return fmt.Errorf("writing session record for %s: %w", id, err)
 	}
 	return nil
@@ -149,7 +144,7 @@ func (s *Store) RecordAgentSession(id string, a AgentSession) error {
 	if err := sess.check(); err != nil {
 		return fmt.Errorf("session record for %s: %w", id, err)
 	}
-	if err := writeTOML(s.sessionPath(id), &sess); err != nil {
+	if err := s.sessions.Put(id, sess); err != nil {
 		return fmt.Errorf("writing session record for %s: %w", id, err)
 	}
 	return nil
@@ -173,36 +168,25 @@ func (sess *Session) Ref() Ref {
 	return Ref{}
 }
 
-// Session reads workspace id's session record. A workspace without one
+// Session reads workspace id's session record from the store, applying the
+// version default and the checks every store gets. A workspace without one
 // fails with ErrNoSession.
 func (s *Store) Session(id string) (Session, error) {
 	if !validID(id) {
 		return Session{}, fmt.Errorf("%w: %q", ErrNotFound, id)
 	}
-	path := s.sessionPath(id)
-	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return Session{}, fmt.Errorf("%w: %s", ErrNoSession, id)
-	}
+	sess, err := s.sessions.Session(id)
 	if err != nil {
-		return Session{}, fmt.Errorf("reading %s: %w", path, err)
-	}
-	var sess Session
-	meta, err := toml.Decode(string(data), &sess)
-	if err != nil {
-		return Session{}, fmt.Errorf("parsing %s: %w", path, err)
+		return Session{}, err
 	}
 	if sess.Version == 0 {
 		sess.Version = formatVersion
 	}
 	if err := checkVersion(sess.Version, sessionVersion); err != nil {
-		return Session{}, fmt.Errorf("parsing %s: %w", path, err)
-	}
-	if undecoded := meta.Undecoded(); len(undecoded) > 0 {
-		return Session{}, fmt.Errorf("parsing %s: unknown key %s", path, undecoded[0])
+		return Session{}, fmt.Errorf("session record for %s: %w", id, err)
 	}
 	if err := sess.check(); err != nil {
-		return Session{}, fmt.Errorf("parsing %s: %w", path, err)
+		return Session{}, fmt.Errorf("session record for %s: %w", id, err)
 	}
 	return sess, nil
 }
@@ -287,8 +271,4 @@ func (s *Store) Abandoned(id string) (bool, error) {
 		return false, err
 	}
 	return s.abandoned(id), nil
-}
-
-func (s *Store) sessionPath(id string) string {
-	return filepath.Join(s.stateOf(id), "session")
 }

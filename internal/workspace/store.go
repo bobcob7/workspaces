@@ -21,10 +21,12 @@ import (
 // Store keeps workspaces under CONFIG_DIR/workspaces and their state under
 // CONFIG_DIR/state.
 type Store struct {
-	log      *slog.Logger
-	git      gitRunner
-	cache    repoCache
-	trust    claudeTrust
+	log   *slog.Logger
+	git   gitRunner
+	cache repoCache
+	trust claudeTrust
+	// sessions holds the session records; New sets the file store.
+	sessions SessionStore
 	root     string
 	stateDir string
 	exclude  func(dir string)
@@ -47,6 +49,7 @@ func New(log *slog.Logger, git gitRunner, c repoCache, t claudeTrust, root, stat
 		git:        git,
 		cache:      c,
 		trust:      t,
+		sessions:   NewFileSessionStore(stateDir),
 		root:       root,
 		stateDir:   stateDir,
 		exclude:    func(dir string) { backup.Exclude(log, dir) },
