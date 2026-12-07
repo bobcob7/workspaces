@@ -72,7 +72,7 @@
 
   /** A workspace with no step record counts as one step, done if it passed (ws progress). */
   function leafRollup(done) {
-    return { total: 1, done: done ? 1 : 0, fraction: done ? 1 : 0 };
+    return { total: 1, done: done ? 1 : 0, fraction: done ? 1 : 0, retained: 0 };
   }
 
   const wsRun = (overrides) => ({
@@ -721,7 +721,7 @@
         intent: "Fix the login rate limit",
         updatedAt: "2026-10-24T09:40:00Z",
         progress: { name: "fix login", total: 4, done: 1, note: null, updatedAt: "2026-10-24T09:00:00Z" },
-        rollup: { total: 12, done: 3, fraction: 0.25 },
+        rollup: { total: 16, done: 7, fraction: 7 / 16, retained: 4 },
         repos: [repo(buffBear, "buff-bear", "main", "branch")],
       }),
       entry({
@@ -756,7 +756,7 @@
         intent: "Implement T1: token bucket",
         updatedAt: "2026-10-24T09:35:00Z",
         progress: { name: "token bucket", total: 3, done: 1, note: "tests", updatedAt: "2026-10-24T09:35:00Z" },
-        rollup: { total: 4, done: 1, fraction: 0.25 },
+        rollup: { total: 4, done: 1, fraction: 0.25, retained: 0 },
         repos: [repo(buffBear, "buff-bear", "main", "branch")],
       }),
       entry({
@@ -897,7 +897,7 @@
         workspaceId: "plan-scope-4d5e6f7a", sessionId: "4d5e6f7a", path: "/w/plan-scope-4d5e6f7a",
         status: "working", intent: "Compare each machine's private IP",
         progress: { name: "compare IPs", total: 3, done: 1, note: null, updatedAt: "2026-11-25T10:00:00Z" },
-        rollup: { total: 8, done: 4, fraction: 0.5 },
+        rollup: { total: 8, done: 4, fraction: 0.5, retained: 0 },
         scope: [
           { id: "local", name: "local", state: "online", current: true },
           { id: "env_7f3a", name: "linux-server", state: "online", current: false },
@@ -909,7 +909,7 @@
         workspaceId: "ip-linux-8a9b0c1d", sessionId: "8a9b0c1d", status: "done", result: "PASS",
         intent: "Report the private IP",
         progress: { name: "private IP", total: 2, done: 2, note: null, updatedAt: "2026-11-25T09:58:00Z" },
-        rollup: { total: 3, done: 2, fraction: 2 / 3 },
+        rollup: { total: 3, done: 2, fraction: 2 / 3, retained: 0 },
         scopeParent: { environment: "local", workspaceId: "plan-scope-4d5e6f7a" },
         scope: [
           { id: "env_7f3a", name: "linux-server", state: "online", current: true },
@@ -920,14 +920,14 @@
         workspaceId: "ip-win-2e3f4a5b", sessionId: "2e3f4a5b", status: "idle",
         environmentOnline: false, snapshotStale: true, intent: "Report the private IP",
         progress: { name: "private IP", total: 2, done: 1, note: "Waiting for win-rig", updatedAt: "2026-11-25T09:59:00Z" },
-        rollup: { total: 2, done: 1, fraction: 0.5 },
+        rollup: { total: 2, done: 1, fraction: 0.5, retained: 0 },
         scopeParent: { environment: "local", workspaceId: "plan-scope-4d5e6f7a" },
       }),
       remoteEntry("win-rig", {
         workspaceId: "ip-probe-6c7d8e9f", sessionId: "6c7d8e9f", status: "idle",
         environmentOnline: false, snapshotStale: true, intent: "Probe the route from win-rig",
         progress: { name: "route", total: 1, done: 0, note: null, updatedAt: "2026-11-25T09:41:00Z" },
-        rollup: { total: 1, done: 0, fraction: 0 },
+        rollup: { total: 1, done: 0, fraction: 0, retained: 0 },
         scopeParent: { environment: "linux-server", workspaceId: "ip-linux-8a9b0c1d" },
       }),
     ],
@@ -2082,6 +2082,17 @@
     terminal_close: () => null,
     stop_agent: () => null,
     remove_entry: () => null,
+    // Forgetting the steps of removed agents: the root keeps its own steps only (ADR 0092 D3).
+    reset_progress: ({ workspaceId }) => {
+      const root = data.entries.find((entry) => entry.workspaceId === workspaceId);
+      const forgotten = root?.rollup?.retained ?? 0;
+      if (root !== undefined && forgotten > 0) {
+        const total = root.rollup.total - forgotten;
+        const done = root.rollup.done - forgotten;
+        root.rollup = { total, done, fraction: total > 0 ? done / total : 0, retained: 0 };
+      }
+      return { id: workspaceId, reset: { own: false, forgotten: 1 } };
+    },
     resume_agent: ({ workspaceId }) => ({ id: workspaceId, restored: true, state: "stopped" }),
     open_external: () => null,
     workspace_open: ({ with: openWith, path, repos }) => {
