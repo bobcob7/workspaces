@@ -10,10 +10,10 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
-	"strconv"
-	"syscall"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
