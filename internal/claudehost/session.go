@@ -1332,6 +1332,12 @@ func splitBash(command string) (segments []string, safe bool) {
 				sp.safe = false // $'..' and $".." quote by other rules
 			}
 			sp.cur.WriteRune(r)
+		case '#':
+			if sp.wordStart() {
+				sp.comment()
+				break
+			}
+			sp.cur.WriteRune(r)
 		case '\'':
 			sp.singleQuoted()
 		case '"':
@@ -1386,8 +1392,30 @@ func (sp *bashSplitter) flush() {
 	sp.segments = append(sp.segments, seg)
 }
 
-// escape copies a backslash and the rune it escapes.
+// wordStart reports whether the next rune begins a word: nothing, or a blank,
+// precedes it in the segment.
+func (sp *bashSplitter) wordStart() bool {
+	s := sp.cur.String()
+	return s == "" || s[len(s)-1] == ' ' || s[len(s)-1] == '\t'
+}
+
+// comment skips a # comment up to the newline that ends it. The comment is no
+// command, but nothing a prefix rule covers either, so the command is never
+// auto-allowed; the lines after it are still read for deny rules.
+func (sp *bashSplitter) comment() {
+	sp.safe = false
+	for sp.i+1 < len(sp.rs) && sp.rs[sp.i+1] != '\n' {
+		sp.i++
+	}
+}
+
+// escape copies a backslash and the rune it escapes. A backslash and newline
+// join two lines and are dropped.
 func (sp *bashSplitter) escape() {
+	if sp.i+1 < len(sp.rs) && sp.rs[sp.i+1] == '\n' {
+		sp.i++
+		return
+	}
 	sp.cur.WriteRune(sp.rs[sp.i])
 	if sp.i+1 >= len(sp.rs) {
 		sp.safe = false
@@ -1419,6 +1447,13 @@ func (sp *bashSplitter) doubleQuoted() {
 		switch {
 		case c == '\\' && sp.i+1 < len(sp.rs):
 			sp.i++
+			if sp.rs[sp.i] == '\n' {
+				// A line continuation: drop it with the backslash written above.
+				cut := sp.cur.String()
+				sp.cur.Reset()
+				sp.cur.WriteString(cut[:len(cut)-1])
+				continue
+			}
 			sp.cur.WriteRune(sp.rs[sp.i])
 		case c == '`' || (c == '$' && sp.i+1 < len(sp.rs) && sp.rs[sp.i+1] == '('):
 			sp.safe = false
