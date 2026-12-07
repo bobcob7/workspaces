@@ -293,12 +293,22 @@ func TestStore_RemovedUnder(t *testing.T) {
 		require.NoError(t, store.WriteForgotten("boss", "f2", &Forgotten{ForgottenAt: before, By: "boss"}))
 		require.NoError(t, store.WriteProgress("boss", "f3", &Progress{Total: 2, Done: 2, Ancestors: []string{"boss"}, UpdatedAt: when}))
 		require.NoError(t, store.WriteForgotten("boss", "f3", &Forgotten{ForgottenAt: when, By: "boss"}))
+		// g1: a result newer than the forget undoes it, even with an older progress.
+		require.NoError(t, store.WriteProgress("boss", "g1", &Progress{Total: 2, Done: 2, Ancestors: []string{"boss"}, UpdatedAt: before}))
+		require.NoError(t, store.WriteResult("boss", "g1", &Result{Verdict: "PASS", RecordedAt: when.Add(time.Minute)}, nil))
+		require.NoError(t, store.WriteForgotten("boss", "g1", &Forgotten{ForgottenAt: when, By: "boss"}))
+		// g2: a forget newer than both an older progress and an older result stands.
+		require.NoError(t, store.WriteProgress("boss", "g2", &Progress{Total: 2, Done: 2, Ancestors: []string{"boss"}, UpdatedAt: before}))
+		require.NoError(t, store.WriteResult("boss", "g2", &Result{Verdict: "PASS", RecordedAt: before}, nil))
+		require.NoError(t, store.WriteForgotten("boss", "g2", &Forgotten{ForgottenAt: when, By: "boss"}))
 		removed, _, _, err := store.RemovedUnder("boss", nil)
 		require.NoError(t, err)
-		require.Len(t, removed, 3)
+		require.Len(t, removed, 5)
 		assert.True(t, removed[0].Forgotten)
 		assert.False(t, removed[1].Forgotten)
 		assert.True(t, removed[2].Forgotten)
+		assert.False(t, removed[3].Forgotten, "a result newer than forgotten.toml undoes the forget")
+		assert.True(t, removed[4].Forgotten, "an older result does not undo a forget newer than both records")
 	})
 	t.Run("cuts ancestors at MaxAncestors", func(t *testing.T) {
 		store := NewStore(t.TempDir())
@@ -340,6 +350,16 @@ func TestStore_RemoveForgotten(t *testing.T) {
 		_, err := os.Stat(filepath.Join(store.Dir("boss", "a"), forgottenFile))
 		require.ErrorIs(t, err, os.ErrNotExist)
 		assert.NoError(t, store.RemoveForgotten("boss", "a"))
+	})
+}
+
+func TestStore_WriteForgotten(t *testing.T) {
+	t.Run("writes forgotten.toml with version 1, whatever version the caller set", func(t *testing.T) {
+		store := NewStore(t.TempDir())
+		require.NoError(t, store.WriteForgotten("boss", "a", &Forgotten{Version: 0, ForgottenAt: testTime(), By: "boss"}))
+		raw, err := os.ReadFile(filepath.Join(store.Dir("boss", "a"), forgottenFile))
+		require.NoError(t, err)
+		assert.Contains(t, string(raw), "version = 1\n")
 	})
 }
 
