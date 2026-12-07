@@ -241,6 +241,26 @@ func TestTracker_Observe(t *testing.T) {
 		tr.Observe(parseLine(t, `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":1,"cache_creation_input_tokens":2,"cache_read_input_tokens":3}}}`))
 		assert.Equal(t, 7590, tr.Status().ProfileTokens)
 	})
+	t.Run("the first request's three token kinds are summed", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		tr.Observe(parseLine(t, `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":5,"cache_creation_input_tokens":7,"cache_read_input_tokens":11,"output_tokens":2}}}`))
+		assert.Equal(t, 23, tr.Status().ProfileTokens)
+	})
+	t.Run("a user message's usage is not a profile", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		tr.Observe(parseLine(t, `{"type":"user","message":{"role":"user","content":"x","usage":{"input_tokens":99}}}`))
+		tr.Observe(parseLine(t, `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":4}}}`))
+		assert.Equal(t, 4, tr.Status().ProfileTokens)
+	})
+	t.Run("a session resumed before any turn fixes its profile from the first request", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		tr.Resume(0, 0)
+		tr.Observe(parseLine(t, `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":4}}}`))
+		assert.Equal(t, 4, tr.Status().ProfileTokens)
+	})
 	t.Run("a first result with no tokens fixes the profile at zero", func(t *testing.T) {
 		t.Parallel()
 		tr := NewTracker(fixedClock())
