@@ -31,9 +31,8 @@ func (m *memSessionStore) Put(id string, sess Session) error {
 
 func newMemStore(t *testing.T) (*Store, *memSessionStore) {
 	t.Helper()
-	s := newTestStore(t, nil, nil)
 	m := &memSessionStore{records: map[string]Session{}}
-	s.sessions = m
+	s := newTestStore(t, nil, nil).WithSessionStore(m)
 	return s, m
 }
 
