@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -53,6 +54,21 @@ func TestDecide_fileScope(t *testing.T) {
 	require.NoError(t, os.Symlink(token, link))
 	dirLink := filepath.Join(r.work, "dirlink")
 	require.NoError(t, os.Symlink(r.cfg, dirLink))
+	dangleProt := filepath.Join(r.work, "dangle")
+	require.NoError(t, os.Symlink(filepath.Join(r.cfg, "state", "missing.toml"), dangleProt))
+	dangleOut := filepath.Join(r.work, "dangleout")
+	require.NoError(t, os.Symlink(filepath.Join(r.outside, "missing"), dangleOut))
+	dangleRel := filepath.Join(r.work, "danglerel")
+	require.NoError(t, os.Symlink("../other/missing", dangleRel))
+	danglein := filepath.Join(r.work, "danglein")
+	require.NoError(t, os.Symlink("fresh.go", danglein))
+	loopA := filepath.Join(r.work, "loopa")
+	require.NoError(t, os.Symlink("loopb", loopA))
+	require.NoError(t, os.Symlink("loopa", filepath.Join(r.work, "loopb")))
+	for i := range 45 { // a chain of dangling links longer than the hop limit
+		target := "chain" + strconv.Itoa(i+1)
+		require.NoError(t, os.Symlink(target, filepath.Join(r.work, "chain"+strconv.Itoa(i))))
+	}
 	// the symlink may be relative to the workspace
 	tests := []struct {
 		name        string
@@ -74,6 +90,24 @@ func TestDecide_fileScope(t *testing.T) {
 		{"symlink to the token is denied", "Read", map[string]string{"file_path": "link"}, false, true},
 		{"path through a symlinked dir is denied", "Read", map[string]string{"file_path": "dirlink/state/" + tokenFileName}, false, true},
 		{"write through a symlinked dir to a new file is denied", "Write", map[string]string{"file_path": "dirlink/state/new"}, false, true},
+		{"dangling symlink to a protected path is denied", "Write", map[string]string{"file_path": "dangle"}, false, true},
+		{"dangling symlink to a protected path, as a Read", "Read", map[string]string{"file_path": "dangle"}, false, true},
+		{"dangling symlink to an outside path is not allowed", "Write", map[string]string{"file_path": "dangleout"}, false, false},
+		{"dangling relative symlink outside is not allowed", "Write", map[string]string{"file_path": "danglerel"}, false, false},
+		{"dangling symlink inside the workspace is writable", "Write", map[string]string{"file_path": "danglein"}, true, true},
+		{"a long chain of dangling links is not allowed", "Write", map[string]string{"file_path": "chain0"}, false, false},
+		{"symlink loop is not allowed", "Write", map[string]string{"file_path": "loopa"}, false, false},
+		{"tilde alone is not allowed", "Read", map[string]string{"file_path": "~"}, false, false},
+		{"tilde path is not allowed", "Read", map[string]string{"file_path": "~/.config/x"}, false, false},
+		{"tilde user path is not allowed", "Write", map[string]string{"file_path": "~root/x"}, false, false},
+		{"tilde notebook path is not allowed", "NotebookEdit", map[string]string{"notebook_path": "~/a.ipynb"}, false, false},
+		{"tilde glob pattern is not allowed", "Glob", map[string]string{"pattern": "~/*"}, false, false},
+		{"tilde glob path is not allowed", "Glob", map[string]string{"pattern": "*", "path": "~"}, false, false},
+		{"tilde grep path is not allowed", "Grep", map[string]string{"pattern": "x", "path": "~/.config"}, false, false},
+		{"$VAR path is not allowed", "Read", map[string]string{"file_path": "$HOME/x"}, false, false},
+		{"${VAR} path is not allowed", "Read", map[string]string{"file_path": "${HOME}/x"}, false, false},
+		{"%VAR% path is not allowed", "Read", map[string]string{"file_path": "%USERPROFILE%\\x"}, false, false},
+		{"a tilde inside a name is just a name", "Read", map[string]string{"file_path": "a~b"}, true, true},
 		{"empty path is not allowed", "Read", map[string]string{"file_path": ""}, false, false},
 		{"missing path is not allowed", "Read", map[string]string{}, false, false},
 		{"glob under the config dir is denied", "Glob", map[string]string{"pattern": "*", "path": r.cfg}, false, true},

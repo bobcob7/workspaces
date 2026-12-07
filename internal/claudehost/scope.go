@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -88,6 +89,9 @@ func toolPaths(c *claude.StreamControl) (paths []string, ok bool) {
 	if len(c.Input) == 0 || json.Unmarshal(c.Input, &in) != nil {
 		return nil, false
 	}
+	if anyNeedsExpansion(in.FilePath, in.NotebookPath, in.Path, in.Pattern) {
+		return nil, false
+	}
 	switch c.Tool {
 	case "Read", "Edit", "MultiEdit", "Write":
 		return required(in.FilePath)
@@ -114,6 +118,16 @@ func toolPaths(c *claude.StreamControl) (paths []string, ok bool) {
 		return paths, true
 	}
 	return nil, false
+}
+
+// needsExpansion reports whether Claude Code or a shell may expand p to a
+// path we cannot see: a leading ~ (home, or ~user), $VAR or %VAR%.
+func needsExpansion(p string) bool {
+	return strings.HasPrefix(p, "~") || strings.HasPrefix(p, "$") || strings.HasPrefix(p, "%")
+}
+
+func anyNeedsExpansion(ps ...*string) bool {
+	return slices.ContainsFunc(ps, func(p *string) bool { return p != nil && needsExpansion(*p) })
 }
 
 func required(p *string) ([]string, bool) {
@@ -146,28 +160,68 @@ func globRoot(root, pattern string) string {
 	return filepath.Join(root, pattern)
 }
 
+// maxLinkHops bounds the symlinks followed while resolving one path.
+const maxLinkHops = 40
+
 // resolvePath makes p absolute (relative to base), cleans it, and resolves
-// symlinks in the part that exists, so a link cannot lead out of a dir.
+// symlinks in the part that exists, so a link cannot lead out of a dir. A
+// dangling symlink is followed to its missing target. It returns "" when the
+// path cannot be resolved safely (a link loop, an unreadable entry): "" is
+// within no dir, so it is judged unknown.
 func resolvePath(base, p string) string {
 	if !filepath.IsAbs(p) {
 		p = filepath.Join(base, p)
 	}
 	p = filepath.Clean(p)
 	rest := ""
+	hops := 0
 	for cur := p; ; {
-		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
+		resolved, err := filepath.EvalSymlinks(cur)
+		if err == nil {
 			return filepath.Join(resolved, rest)
-		} else if !errors.Is(err, fs.ErrNotExist) && !isNotDir(err) {
-			// Unreadable or a loop: keep the lexical path; it is judged as is.
-			return p
+		}
+		if !errors.Is(err, fs.ErrNotExist) && !isNotDir(err) {
+			return ""
+		}
+		target, isLink, ok := danglingTarget(cur)
+		if !ok {
+			return ""
+		}
+		if isLink {
+			hops++
+			if hops > maxLinkHops {
+				return ""
+			}
+			cur = target
+			continue
 		}
 		parent := filepath.Dir(cur)
 		if parent == cur {
-			return p
+			return ""
 		}
 		rest = filepath.Join(filepath.Base(cur), rest)
 		cur = parent
 	}
+}
+
+// danglingTarget reads the symlink at p, if it is one, and returns its target
+// as a clean absolute path. ok is false when p cannot be inspected.
+func danglingTarget(p string) (target string, isLink, ok bool) {
+	fi, err := os.Lstat(p)
+	if err != nil {
+		return "", false, errors.Is(err, fs.ErrNotExist) || isNotDir(err)
+	}
+	if fi.Mode()&fs.ModeSymlink == 0 {
+		return "", false, true
+	}
+	target, err = os.Readlink(p)
+	if err != nil {
+		return "", false, false
+	}
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(filepath.Dir(p), target)
+	}
+	return filepath.Clean(target), true, true
 }
 
 func isNotDir(err error) bool {
