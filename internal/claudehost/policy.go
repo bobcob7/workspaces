@@ -290,6 +290,19 @@ func VerifySettings(path string, want Settings) error {
 	return nil
 }
 
+// writeAndVerify writes the settings with write and reads them back. A file
+// that does not hold what was meant is removed, so claude never starts on it.
+func writeAndVerify(path string, s Settings, write func(string, Settings) error) error {
+	if err := write(path, s); err != nil {
+		return err
+	}
+	if err := VerifySettings(path, s); err != nil {
+		_ = os.Remove(path)
+		return err
+	}
+	return nil
+}
+
 // alwaysDangerous are commands that run or read anything the OS user can,
 // whatever their arguments (permissions-research.md 2.5 and 3.6).
 //

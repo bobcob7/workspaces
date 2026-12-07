@@ -479,12 +479,7 @@ func (l *loop) prepare(policy policyFlag) error {
 	l.scope = newPathScope(cfg.Dir, cfg.ConfigDir, cfg.Files.Dir, cfg.RunnerEnv["WS_CLAUDE_TOKEN_FILE"])
 	settingsPath := filepath.Join(cfg.Files.Dir, settingsFile)
 	settings := Settings{Permissions: perms, EnabledPlugins: DisabledBuiltinPlugins()}
-	err = WriteSettings(settingsPath, settings)
-	if err == nil {
-		err = VerifySettings(settingsPath, settings)
-	}
-	if err != nil {
-		_ = os.Remove(settingsPath)
+	if err = writeAndVerify(settingsPath, settings, WriteSettings); err != nil {
 		_ = l.stream.close()
 		_ = l.transcript.Close()
 		return err

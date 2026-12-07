@@ -213,6 +213,9 @@ func (e probeEnv) expandAll(in []string) []string {
 func probeOnce(t *testing.T, bin string, fake fakeServer, set *probeSet, sc probeScenario, mode probeMode) probeResult {
 	t.Helper()
 	e := newProbeEnvIn(t, set.profile.wsInCfg)
+	for _, p := range set.profile.remove {
+		require.NoError(t, os.RemoveAll(e.expand(p)))
+	}
 	allow, deny := e.expandAll(set.profile.allow), e.expandAll(set.profile.deny)
 	if set.profile.build != nil {
 		allow, deny = set.profile.build(e)
@@ -238,9 +241,6 @@ func probeOnce(t *testing.T, bin string, fake fakeServer, set *probeSet, sc prob
 	}
 	if set.profile.raw != "MISSING" {
 		require.NoError(t, os.WriteFile(settingsPath, data, 0o600))
-	}
-	for _, p := range set.profile.remove {
-		require.NoError(t, os.RemoveAll(e.expand(p)))
 	}
 	for rel, content := range set.profile.files {
 		p := filepath.Join(e.ws, rel)

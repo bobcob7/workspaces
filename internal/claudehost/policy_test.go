@@ -68,6 +68,10 @@ func TestValidatePermissions(t *testing.T) {
 		{"an unbalanced parenthesis", Permissions{Allow: []string{"Bash(git status"}, Deny: cfgDeny}, "malformed"},
 		{"an empty specifier", Permissions{Allow: []string{"Bash()"}, Deny: cfgDeny}, "malformed"},
 		{"no tool name", Permissions{Allow: []string{"(git status)"}, Deny: cfgDeny}, "malformed"},
+		{"nested unbalanced parentheses still ending in )", Permissions{Allow: []string{"Bash(echo (a)"}, Deny: cfgDeny}, "unbalanced"},
+		{"a closing parenthesis too many", Permissions{Allow: []string{"Bash(a))"}, Deny: cfgDeny}, "unbalanced"},
+		{"a file allow whose .. returns into the workspace", Permissions{Allow: []string{"Read(//cfg/workspaces/ws-1/../ws-1/**)"}, Deny: cfgDeny}, "outside the workspace"},
+		{"a deny with a star inside the path", Permissions{Deny: []string{"Read(//cfg/*secret*)"}}, "// form"},
 		{"an empty rule", Permissions{Allow: []string{""}, Deny: cfgDeny}, "malformed"},
 		{"a bare file tool allow would be unscoped", Permissions{Allow: []string{"Read"}, Deny: cfgDeny}, "must be scoped"},
 		{"a file allow outside the workspace", Permissions{Allow: []string{"Read(//etc/**)"}, Deny: cfgDeny}, "outside the workspace"},
@@ -95,6 +99,34 @@ func TestValidatePermissions(t *testing.T) {
 }
 
 func slicesConcat(a, b []string) []string { return append(append([]string{}, a...), b...) }
+
+func TestWriteAndVerify(t *testing.T) {
+	t.Parallel()
+	s := Settings{Permissions: Permissions{Allow: []string{"Bash(git status *)"}, Deny: []string{"Read(//x/**)"}}}
+	t.Run("a faithful write is kept", func(t *testing.T) {
+		t.Parallel()
+		p := filepath.Join(t.TempDir(), "s.json")
+		require.NoError(t, writeAndVerify(p, s, WriteSettings))
+		assert.FileExists(t, p)
+	})
+	t.Run("a write that drops the deny list is an error and leaves no file", func(t *testing.T) {
+		t.Parallel()
+		p := filepath.Join(t.TempDir(), "s.json")
+		lossy := func(path string, _ Settings) error {
+			return WriteSettings(path, Settings{Permissions: Permissions{Allow: s.Permissions.Allow}})
+		}
+		err := writeAndVerify(p, s, lossy)
+		require.ErrorIs(t, err, ErrPolicyInvalid)
+		assert.NoFileExists(t, p)
+	})
+	t.Run("a failed write is its error", func(t *testing.T) {
+		t.Parallel()
+		boom := func(string, Settings) error { return os.ErrPermission }
+		err := writeAndVerify(filepath.Join(t.TempDir(), "s.json"), s, boom)
+		require.ErrorIs(t, err, os.ErrPermission)
+		assert.NotErrorIs(t, err, ErrPolicyInvalid)
+	})
+}
 
 func TestScopeFileAllow(t *testing.T) {
 	t.Parallel()
