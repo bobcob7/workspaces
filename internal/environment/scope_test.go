@@ -873,15 +873,21 @@ func TestController_retainedSteps(t *testing.T) {
 	t.Run("a child whose parent is gone keeps no steps", func(t *testing.T) {
 		f := newScopeFixture(t, "env-b")
 		b := f.env("env-b")
+		f.localWS["w"] = envscope.Only(envscope.Ref{ID: envscope.Local, Name: envscope.Local})
 		require.NoError(t, f.ledger.Put(t.Context(), &envscope.Entry{
 			Environment: b.id, Workspace: "c-1", Scope: []string{b.id},
 			Parent: &envscope.Parent{Environment: envscope.Local, Workspace: "w"}, CreatedAt: f.c.now().UTC(),
 		}))
 		writeSnapshot(t, f, `[{"id":"c-1","rollup":{"total":4,"done":3}}]`)
+		f.c.sweepLedger(t.Context()) // the parent exists: the child is kept and its 3 done steps are seen
+		delete(f.localWS, "w")
 		requests := b.captureRequests(t)
 		b.answerRequests(t, envproto.Reply{OK: true, Result: json.RawMessage(`{}`)})
 		f.c.sweepLedger(t.Context())
 		require.Len(t, requests.messages(), 1)
+		_, found, err := f.ledger.Get(b.id, "c-1")
+		require.NoError(t, err)
+		assert.False(t, found)
 		_, retained, err := envscope.RetainedOf(f.ledger).Load()
 		require.NoError(t, err)
 		assert.Empty(t, retained)
