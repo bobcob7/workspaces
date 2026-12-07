@@ -416,20 +416,50 @@ func (c *Controller) scopeChildren(caller string, a *envproto.ScopeChildrenArgs)
 		})
 		found = append(found, e)
 	}
-	if len(children) > 0 {
-		merger := c.rollupMerger(entries)
+	retained := c.retainedEntries()
+	var shown []envproto.ScopeRetained
+	if len(children) > 0 || len(retained) > 0 {
+		merger := c.rollupMerger(entries, retained)
 		for i, e := range found {
 			children[i].Rollup = rollupOf(merger, e)
 		}
+		shown = c.retainedShown(caller, parents, retained, merger)
 	}
-	return okReply(envproto.ScopeChildrenResult{Children: children})
+	return okReply(envproto.ScopeChildrenResult{Children: children, Retained: shown})
 }
 
-// rollupMerger merges the snapshots of every enrolled environment with the ledger entries.
-func (c *Controller) rollupMerger(entries []envscope.Entry) *envscope.Merger {
+// retainedEntries are the removed remote children; none when the file can't be read, which is logged.
+func (c *Controller) retainedEntries() []envscope.RetainedEntry {
+	_, retained, err := envscope.RetainedOf(c.ledger).Load()
+	if err != nil {
+		c.log.Warn("retained steps not read", "error", err)
+		return nil
+	}
+	return retained
+}
+
+// retainedShown are the removed children of parents on caller that aren't live again.
+func (c *Controller) retainedShown(caller string, parents []string, retained []envscope.RetainedEntry, merger *envscope.Merger) []envproto.ScopeRetained {
+	var shown []envproto.ScopeRetained
+	for i := range retained {
+		r := &retained[i]
+		if r.Parent.Environment != caller || !slices.Contains(parents, r.Parent.Workspace) || merger.Live(r.Environment, r.Workspace) {
+			continue
+		}
+		rec, err := c.store.ByID(r.Environment)
+		if err != nil {
+			continue
+		}
+		shown = append(shown, envproto.ScopeRetained{Environment: rec.Name, Workspace: r.Workspace, Parent: r.Parent.Workspace, Done: r.Done})
+	}
+	return shown
+}
+
+// rollupMerger merges the snapshots of every enrolled environment with the ledger entries and the removed children (ADR 0092 D2).
+func (c *Controller) rollupMerger(entries []envscope.Entry, retained []envscope.RetainedEntry) *envscope.Merger {
 	recs, err := c.store.List()
 	if err != nil {
-		return envscope.NewMerger(nil, entries)
+		return envscope.NewMerger(nil, entries).WithRetained(retained)
 	}
 	var listed []envscope.Listed
 	for i := range recs {
@@ -437,7 +467,7 @@ func (c *Controller) rollupMerger(entries []envscope.Entry) *envscope.Merger {
 			listed = append(listed, c.listedWorkspaces(&recs[i])...)
 		}
 	}
-	return envscope.NewMerger(listed, entries)
+	return envscope.NewMerger(listed, entries).WithRetained(retained)
 }
 
 // listedWorkspaces are the workspaces of rec's snapshot; none when it can't be read or decoded.
@@ -459,7 +489,7 @@ func rollupOf(m *envscope.Merger, e *envscope.Entry) *envproto.ScopeRollup {
 	if !ok {
 		return nil
 	}
-	return &envproto.ScopeRollup{Total: steps.Total, Done: steps.Done}
+	return &envproto.ScopeRollup{Total: steps.Total, Done: steps.Done, Retained: steps.Retained}
 }
 
 // childEntry is the ws list object for workspace ws in rec's snapshot, or null.
@@ -520,7 +550,7 @@ func (c *Controller) scopeChild(ctx context.Context, caller string, a *envproto.
 		return scopeFailure(err)
 	}
 	if a.Op == "rm" && (reply.OK || errorCode(reply) == "workspace_not_found") {
-		c.dropEntry(ctx, &envscope.Entry{Environment: rec.ID, Workspace: a.Child})
+		c.dropEntry(ctx, &entry, true)
 	}
 	return reply
 }
@@ -589,11 +619,11 @@ func (c *Controller) sweepEntry(ctx context.Context, e *envscope.Entry) {
 		return
 	}
 	if errors.Is(err, ErrUnknown) || rec.State != StateEnrolled {
-		c.dropEntry(ctx, e)
+		c.dropEntry(ctx, e, true)
 		return
 	}
 	if c.absentFromSnapshot(&rec, e.Workspace, e.CreatedAt) {
-		c.dropEntry(ctx, e)
+		c.dropEntry(ctx, e, true)
 		return
 	}
 	gone, err := c.parentGone(e)
@@ -602,6 +632,7 @@ func (c *Controller) sweepEntry(ctx context.Context, e *envscope.Entry) {
 		return
 	}
 	if !gone {
+		c.seeEntry(ctx, &rec, e.Workspace)
 		return
 	}
 	reply, err := c.forward(ctx, rec.Name, envproto.OpWorkspaceRm, envproto.RmArgs{Workspace: e.Workspace}, "")
@@ -609,7 +640,7 @@ func (c *Controller) sweepEntry(ctx context.Context, e *envscope.Entry) {
 		return
 	}
 	if reply.OK || errorCode(reply) == "workspace_not_found" {
-		c.dropEntry(ctx, e)
+		c.dropEntry(ctx, e, false)
 	}
 }
 
@@ -668,12 +699,35 @@ func cleanupContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 }
 
-// dropEntry removes a ledger entry, logging a failure.
-func (c *Controller) dropEntry(ctx context.Context, e *envscope.Entry) {
+// dropEntry removes a ledger entry, logging a failure. When retain is set,
+// the child's done steps are kept under its parent first (ADR 0092 D2).
+func (c *Controller) dropEntry(ctx context.Context, e *envscope.Entry, retain bool) {
 	ctx, cancel := cleanupContext(ctx)
 	defer cancel()
+	if retain {
+		if rec, err := c.store.ByID(e.Environment); err == nil {
+			c.seeEntry(ctx, &rec, e.Workspace)
+		}
+	}
+	if err := envscope.RetainedOf(c.ledger).Drop(ctx, e.Environment, e.Workspace, e.Parent, retain, c.now()); err != nil {
+		c.log.WarnContext(ctx, "retained steps not dropped", "workspace", e.Workspace, "error", err)
+	}
 	if err := c.ledger.Remove(ctx, e.Environment, e.Workspace); err != nil {
 		c.log.WarnContext(ctx, "scope ledger entry not dropped", "workspace", e.Workspace, "error", err)
+	}
+}
+
+// seeEntry records the done steps of workspace ws on rec as rec's snapshot
+// lists them, so that its removal can keep them (ADR 0092 D2). A failure is logged.
+func (c *Controller) seeEntry(ctx context.Context, rec *Record, ws string) {
+	for _, l := range c.listedWorkspaces(rec) {
+		if l.Workspace != ws {
+			continue
+		}
+		if err := envscope.RetainedOf(c.ledger).See(ctx, rec.ID, ws, l.Base.Done, c.now()); err != nil {
+			c.log.WarnContext(ctx, "retained steps not recorded", "workspace", ws, "error", err)
+		}
+		return
 	}
 }
 
