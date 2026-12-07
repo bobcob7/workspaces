@@ -162,7 +162,7 @@ pub struct WsSession {
     pub id: Option<String>,
     pub state: String,
     pub stale: Option<bool>,
-    /// What runs the session: "claude", "ws", or null for a shell.
+    /// What runs the session: "claude", "ws", "claude-headless", or null for a shell.
     #[serde(default)]
     pub runner: Option<String>,
     /// The session's model id, as `ws list` reports it.
@@ -304,7 +304,7 @@ pub struct Entry {
     pub parent_id: Option<String>,
     /// Set for a loop run's workspace (ADR 0057).
     pub loop_run: Option<WsLoopRun>,
-    /// "claude" or "ws" for an agent, "" for anything else.
+    /// "claude", "ws" or "claude-headless" for an agent, "" for anything else.
     pub runner: String,
     /// The model for display: a `claude-` prefix dropped, any other id whole.
     pub model: Option<String>,

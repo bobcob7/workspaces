@@ -187,7 +187,7 @@ export interface NewAgent {
   readonly model: string;
   readonly permissionMode: string;
   readonly offline: boolean;
-  /** "claude" or "ws" (ADR 0070); left out for claude. */
+  /** "claude", "ws" or "claude-headless" (ADR 0070); left out for claude. */
   readonly runner?: string;
   readonly endpoint?: string;
   /** The environment to create the agent in; left out for this machine. */
@@ -1476,7 +1476,7 @@ export interface Loop {
   readonly lastGate: LoopGate | null;
   /** Whether runs start hidden (ADR 0057). */
   readonly hidden: boolean;
-  /** What runs each run: "claude" or "ws" (ADR 0070). */
+  /** What runs each run: "claude", "ws" or "claude-headless" (ADR 0070). */
   readonly runner: string | null;
   /** The endpoint a ws loop's runs use instead of the model's. */
   readonly endpoint: string | null;
@@ -1524,7 +1524,7 @@ export interface NewLoop {
   readonly vars?: readonly LoopVar[];
   /** Left out to keep ws's default or the loop's setting (ADR 0057). */
   readonly hidden?: boolean;
-  /** "claude" or "ws"; the form sends it on every edit (ADR 0070). */
+  /** "claude", "ws" or "claude-headless"; the form sends it on every edit (ADR 0070). */
   readonly runner?: string;
   readonly endpoint?: string;
   /** The environment the loop lives on; left out for this machine. */
