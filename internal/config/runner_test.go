@@ -510,3 +510,25 @@ func TestRunnerEdit_Settings(t *testing.T) {
 	assert.Equal(t, "models.qwen9b.endpoint", keys[19])
 	assert.Equal(t, "runner.roles.implementer.runner", keys[len(keys)-9])
 }
+
+func TestConfig_RunnerFor_claudeHeadless(t *testing.T) {
+	t.Run("a claude-headless role runs on claude-headless", func(t *testing.T) {
+		cfg := mustParse(t, "[runner.roles.verifier]\nrunner = \"claude-headless\"\n")
+		require.NoError(t, cfg.RunnerError())
+		assert.Equal(t, RunnerClaudeHeadless, cfg.RunnerFor("verifier"))
+	})
+	t.Run("the role's claude keys are read", func(t *testing.T) {
+		cfg := mustParse(t, "[runner.roles.verifier]\nrunner = \"claude-headless\"\nclaude_policy = \"ask\"\nclaude_allow = [\"Bash(ls *)\"]\nclaude_deny = [\"Bash(rm *)\"]\nclaude_tools = [\"Bash\", \"Read\"]\n")
+		require.NoError(t, cfg.RunnerError())
+		role := cfg.Runner.Roles["verifier"]
+		assert.Equal(t, "ask", role.ClaudePolicy)
+		assert.Equal(t, []string{"Bash(ls *)"}, role.ClaudeAllow)
+		assert.Equal(t, []string{"Bash(rm *)"}, role.ClaudeDeny)
+		assert.Equal(t, []string{"Bash", "Read"}, role.ClaudeTools)
+	})
+	t.Run("an unknown claude_policy is refused, naming the key", func(t *testing.T) {
+		cfg := mustParse(t, "[runner.roles.verifier]\nrunner = \"claude-headless\"\nclaude_policy = \"yolo\"\n")
+		require.Error(t, cfg.RunnerError())
+		assert.Contains(t, cfg.RunnerError().Error(), "runner.roles.verifier.claude_policy")
+	})
+}

@@ -55,6 +55,11 @@ type RunnerRole struct {
 	MCPTools   []string      `toml:"mcp_tools" json:"mcp_tools"` // default ["*"]
 	MCPDeny    []string      `toml:"mcp_deny" json:"mcp_deny"`
 	MCPUpfront *int          `toml:"mcp_upfront" json:"mcp_upfront"` // default 8
+	// The claude_* keys are for a role that runs on claude-headless (ADR 0092).
+	ClaudePolicy string   `toml:"claude_policy" json:"claude_policy"` // auto | accept-edits | bypass | ask; default auto
+	ClaudeAllow  []string `toml:"claude_allow" json:"claude_allow"`   // permission rules added to the default allow list
+	ClaudeDeny   []string `toml:"claude_deny" json:"claude_deny"`     // permission rules added to the default deny list
+	ClaudeTools  []string `toml:"claude_tools" json:"claude_tools"`   // built-in tools offered; empty = the profile's
 }
 
 // Daemon is [daemon].
@@ -65,10 +70,11 @@ type Daemon struct {
 // Runner names, the one API ws implements, and the context floor
 // (ADRs 0062, 0064).
 const (
-	RunnerClaude     = "claude"
-	RunnerWS         = "ws"
-	APIOpenAI        = "openai"
-	MinContextTokens = 16384
+	RunnerClaude         = "claude"
+	RunnerWS             = "ws"
+	RunnerClaudeHeadless = "claude-headless"
+	APIOpenAI            = "openai"
+	MinContextTokens     = 16384
 
 	defaultMaxOutput      = 4096
 	defaultTemperature    = "0.2"
@@ -82,6 +88,9 @@ const (
 // implement yet (ADR 0062): "ollama" is planned next (T27, which removes
 // it from this list), the others are reserved.
 func ReservedAPIs() []string { return []string{"ollama", "openai-responses", "anthropic"} }
+
+// ClaudePolicies are the values of a role's claude_policy besides "".
+func ClaudePolicies() []string { return []string{"auto", "accept-edits", "bypass", "ask"} }
 
 // ReasoningLevels are the values of a model's reasoning besides "".
 func ReasoningLevels() []string { return []string{"none", "low", "medium", "high"} }
@@ -234,8 +243,13 @@ func (c *Config) RunnerFor(role string) string {
 	if !ok || value == nil {
 		return RunnerClaude
 	}
-	if name, ok := value.(string); ok && (name == "" || name == RunnerClaude) {
-		return RunnerClaude
+	if name, ok := value.(string); ok {
+		switch name {
+		case "", RunnerClaude:
+			return RunnerClaude
+		case RunnerClaudeHeadless:
+			return RunnerClaudeHeadless
+		}
 	}
 	return RunnerWS
 }
@@ -641,8 +655,11 @@ func (c *Config) checkRoles() error {
 
 func (c *Config) checkRole(role string, r RunnerRole) error { //nolint:gocritic // hugeParam: a map value, checked once.
 	key := "runner.roles." + role
-	if !slices.Contains([]string{"", RunnerClaude, RunnerWS}, r.Runner) {
-		return fmt.Errorf("%s.runner %q must be claude or ws", key, r.Runner)
+	if !slices.Contains([]string{"", RunnerClaude, RunnerWS, RunnerClaudeHeadless}, r.Runner) {
+		return fmt.Errorf("%s.runner %q must be claude, ws or claude-headless", key, r.Runner)
+	}
+	if r.ClaudePolicy != "" && !slices.Contains(ClaudePolicies(), r.ClaudePolicy) {
+		return fmt.Errorf("%s.claude_policy %q must be %s", key, r.ClaudePolicy, strings.Join(ClaudePolicies(), ", "))
 	}
 	if r.Model != "" && !c.hasAlias(r.Model) {
 		return fmt.Errorf("%s.model %q isn't a defined model alias", key, r.Model)
