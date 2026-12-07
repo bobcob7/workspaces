@@ -312,6 +312,14 @@ func resultTime(rec Record) time.Time {
 	return rec.Result.RecordedAt
 }
 
+// ReadForgotten reads child's forgotten.toml; a missing file is nil.
+func (s *Store) ReadForgotten(root, child string) (*Forgotten, error) {
+	if err := checkComponents(root, child); err != nil {
+		return nil, err
+	}
+	return s.readForgotten(root, child)
+}
+
 // readForgotten reads child's forgotten.toml; a missing file is nil.
 func (s *Store) readForgotten(root, child string) (*Forgotten, error) {
 	var f Forgotten

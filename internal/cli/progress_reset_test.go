@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -277,20 +278,147 @@ func TestApp_progressResetRetainedBelow(t *testing.T) {
 	})
 }
 
-func TestApp_progressResetAtomic(t *testing.T) {
-	t.Run("a failing retained step leaves your forgotten.toml and the removed children as they were", func(t *testing.T) {
-		e := newProgressApp(t)
-		e.app.now = testNow
-		store := machine.NewStore(e.app.paths.State)
-		require.NoError(t, store.WriteForgotten("boss", "plan", &machine.Forgotten{ForgottenAt: testNow().Add(-time.Hour), By: "plan"}))
-		require.NoError(t, envscope.NewLedger(e.app.paths.Environments).Put(t.Context(), &envscope.Entry{
-			Environment: linuxRef.ID, Workspace: "ip-9", Scope: []string{linuxRef.ID}, CreatedAt: testNow(),
-			Parent: &envscope.Parent{Environment: envscope.Local, Workspace: "plan"},
+// atomicFixture is a reset's whole state: the caller's own record and
+// forgotten.toml, two removed children, and a retained remote child under the
+// caller.
+type atomicFixture struct {
+	e     *mockedApp
+	store *machine.Store
+}
+
+func newAtomicFixture(t *testing.T) atomicFixture {
+	t.Helper()
+	e := newProgressApp(t)
+	e.app.now = testNow
+	require.Equal(t, exitOK, runMachine(t, e, "machine", "progress", "set", "--total", "4", "--done", "2", "--note", "tests"), e.stderr.String())
+	store := machine.NewStore(e.app.paths.State)
+	require.NoError(t, store.WriteForgotten("boss", "plan", &machine.Forgotten{ForgottenAt: testNow().Add(-time.Hour), By: "plan"}))
+	require.NoError(t, envscope.NewLedger(e.app.paths.Environments).Put(t.Context(), &envscope.Entry{
+		Environment: linuxRef.ID, Workspace: "ip-9", Scope: []string{linuxRef.ID}, CreatedAt: testNow(),
+		Parent: &envscope.Parent{Environment: envscope.Local, Workspace: "plan"},
+	}))
+	writeRemovedChild(t, e, testNow().Add(-time.Hour))
+	require.NoError(t, store.WriteProgress("boss", "gone2", &machine.Progress{Total: 2, Done: 2, UpdatedAt: testNow().Add(-time.Hour), Ancestors: []string{"plan", "boss"}}))
+	retainLinuxChild(t, e, "ip-1", "plan")
+	e.stdout.Reset()
+	e.stderr.Reset()
+	return atomicFixture{e: e, store: store}
+}
+
+// files is every regular file under the state and environments directories,
+// by path, with its content.
+func (f atomicFixture) files(t *testing.T) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for _, root := range []string{f.e.app.paths.State, f.e.app.paths.Environments} {
+		require.NoError(t, filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			data, err := os.ReadFile(path)
+			out[path] = string(data)
+			return err
 		}))
-		writeRemovedChild(t, e, testNow().Add(-time.Hour))
-		require.NoError(t, os.WriteFile(filepath.Join(e.app.paths.Environments, "retained.json"), []byte(`{"version":2}`), 0o600))
-		require.NotEqual(t, exitOK, runMachine(t, e, "machine", "progress", "reset", "--removed"))
-		assert.FileExists(t, filepath.Join(store.Dir("boss", "plan"), "forgotten.toml"))
-		assert.NoFileExists(t, filepath.Join(store.Dir("boss", "gone"), "forgotten.toml"))
+	}
+	return out
+}
+
+// lock makes dir refuse new files and removals until the test ends.
+func lock(t *testing.T, dir string) {
+	t.Helper()
+	require.NoError(t, os.Chmod(dir, 0o500))
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+}
+
+// failsUntouched runs ws machine progress reset with args and checks that it
+// failed and left every file as it was.
+func (f atomicFixture) failsUntouched(t *testing.T, want string, args ...string) {
+	t.Helper()
+	before := f.files(t)
+	require.NotEqual(t, exitOK, runMachine(t, f.e, append([]string{"machine", "progress", "reset"}, args...)...))
+	assert.Contains(t, f.e.stderr.String(), want)
+	assert.Equal(t, before, f.files(t))
+}
+
+func TestApp_progressResetAtomic(t *testing.T) {
+	t.Run("a failing retained step undoes your own reset and the forgotten markers, by default", func(t *testing.T) {
+		f := newAtomicFixture(t)
+		require.NoError(t, os.WriteFile(filepath.Join(f.e.app.paths.Environments, "retained.json"), []byte(`{"version":2}`), 0o600))
+		f.failsUntouched(t, "retained steps")
+		p, err := f.store.ReadProgress("boss", "plan")
+		require.NoError(t, err)
+		assert.Equal(t, 2, p.Done)
+		assert.Equal(t, "tests", p.Note)
+		assert.FileExists(t, filepath.Join(f.store.Dir("boss", "plan"), "forgotten.toml"))
+		assert.NoFileExists(t, filepath.Join(f.store.Dir("boss", "gone"), "forgotten.toml"))
+	})
+	t.Run("a failing retained step undoes the forgotten markers with --removed", func(t *testing.T) {
+		f := newAtomicFixture(t)
+		require.NoError(t, os.WriteFile(filepath.Join(f.e.app.paths.Environments, "retained.json"), []byte(`{"version":2}`), 0o600))
+		f.failsUntouched(t, "retained steps", "--removed")
+	})
+	t.Run("a failing first forgotten marker leaves the retained steps and your record alone", func(t *testing.T) {
+		f := newAtomicFixture(t)
+		lock(t, f.store.Dir("boss", "gone"))
+		f.failsUntouched(t, "forgetting gone")
+		_, retained, err := envscope.NewRetainedStore(f.e.app.paths.Environments).Load(t.Context())
+		require.NoError(t, err)
+		assert.Len(t, retained, 1)
+	})
+	t.Run("a failing later forgotten marker undoes the earlier one", func(t *testing.T) {
+		f := newAtomicFixture(t)
+		lock(t, f.store.Dir("boss", "gone2"))
+		f.failsUntouched(t, "forgetting gone2", "--removed")
+		assert.NoFileExists(t, filepath.Join(f.store.Dir("boss", "gone"), "forgotten.toml"))
+	})
+	t.Run("a failing reset of your own record undoes the forgotten markers", func(t *testing.T) {
+		f := newAtomicFixture(t)
+		lock(t, f.store.Dir("boss", "plan"))
+		f.failsUntouched(t, "recording plan's progress")
+		assert.NoFileExists(t, filepath.Join(f.store.Dir("boss", "gone"), "forgotten.toml"))
+	})
+	t.Run("a failing removal of your forgotten.toml undoes the other steps", func(t *testing.T) {
+		f := newAtomicFixture(t)
+		lock(t, f.store.Dir("boss", "plan"))
+		f.failsUntouched(t, "forgotten.toml", "--removed")
+		assert.NoFileExists(t, filepath.Join(f.store.Dir("boss", "gone"), "forgotten.toml"))
+		assert.FileExists(t, filepath.Join(f.store.Dir("boss", "plan"), "forgotten.toml"))
+	})
+	t.Run("a reset that succeeds changes every step", func(t *testing.T) {
+		f := newAtomicFixture(t)
+		require.Equal(t, exitOK, runMachine(t, f.e, "machine", "progress", "reset"), f.e.stderr.String())
+		assert.InDelta(t, 3, jsonObject(t, jsonObjectOf(t, f.e.stdout.String())["reset"])["forgotten"], 0)
+		p, err := f.store.ReadProgress("boss", "plan")
+		require.NoError(t, err)
+		assert.Equal(t, 0, p.Done)
+		assert.NoFileExists(t, filepath.Join(f.store.Dir("boss", "plan"), "forgotten.toml"))
+		_, retained, err := envscope.NewRetainedStore(f.e.app.paths.Environments).Load(t.Context())
+		require.NoError(t, err)
+		assert.Empty(t, retained)
+	})
+}
+
+func TestResetUndo_rollback(t *testing.T) {
+	t.Run("undoes newest first and returns the cause", func(t *testing.T) {
+		var order []int
+		var u resetUndo
+		for i := range 3 {
+			u.add(func() error { order = append(order, i); return nil })
+		}
+		cause := errors.New("boom")
+		assert.Equal(t, cause, u.rollback(cause))
+		assert.Equal(t, []int{2, 1, 0}, order)
+	})
+	t.Run("says the reset is partly applied when an undo fails, and still runs the rest", func(t *testing.T) {
+		undone := false
+		var u resetUndo
+		u.add(func() error { undone = true; return nil })
+		u.add(func() error { return errors.New("stuck") })
+		cause := errors.New("boom")
+		err := u.rollback(cause)
+		require.ErrorIs(t, err, cause)
+		require.ErrorContains(t, err, "partly applied")
+		require.ErrorContains(t, err, "stuck")
+		assert.True(t, undone)
 	})
 }

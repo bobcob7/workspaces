@@ -18,6 +18,10 @@ A live descendant's own record is never touched: it belongs to that agent.
 Use `reset` when a finished child was removed and its steps should no longer
 count, or when you start a new plan and want `done` back at 0.
 
+A reset is all or nothing: if any step fails, the earlier ones are undone, so
+a failed call changes nothing and you can run it again. If the undo fails
+too, the error says the reset is partly applied; running it again finishes it.
+
 `set --total` is independent of `reset`: retained steps never enter your own
 `total` or `done`, so after `reset --own` any `--total` is accepted.
 
