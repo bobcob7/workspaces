@@ -490,18 +490,19 @@ caller's own steps only: work handed to children is theirs to report.
 - `set` changes the fields whose flags are given; at least one is required.
 - `step` adds `--by` (default 1) to `done`, optionally setting the note.
 - `show` prints the caller's tree.
+- `reset` forgets progress on purpose: `--own` sets your `done` back to 0 and clears your note, `--removed` forgets the removed workspaces below you; neither flag means both. It is all or nothing: if a step fails, the earlier ones are undone ([0092](../adrs/0092-progress-bar-primitive-and-retained-rollups.md)).
 
 Nesting follows the workspace tree ([0044](../adrs/0044-workspace-trees.md)),
 so a child spawned by the caller needs no link. A node's **rollup** is the
 steps of that workspace plus its descendants': `total` and `done` are sums,
 and `fraction` is `done / total`, or `null` while no step is planned. A
 workspace that never reported has no steps of its own, unless it has a result
-(below), and passes its children's up. `set` and `step` print the caller's own `progress` and `rollup`; only `show` adds the `tree` of descendants. `wait` and `children` add the same
+(below), and passes its children's up. `set` and `step` print the caller's own `progress` and `rollup`; `show` adds the `tree` of descendants, and `reset` adds a `reset` object, `{"own", "forgotten"}`: whether your own record was reset, and how many removed workspaces (and retained remote entries) it forgot. `wait` and `children` add the same
 `progress` and `rollup` to each child's item: `progress` is `null` if the child
 never reported, and `rollup` is `null` until a step is planned. A passing `ws machine result` sets `done` to
 `total` when a total was declared, and a finished child with a result but no
 record counts as one step, done only if it passed
-([0077](../adrs/0077-agent-progress-reporting.md)). Every command prints the same object, and an agent
+([0077](../adrs/0077-agent-progress-reporting.md)). Every command prints the same `id`, `progress`, `rollup` and `warnings`, and an agent
 writes only its own record. A child on another environment adds to `rollup` as
 that environment's last snapshot reported it: an offline environment counts that
 snapshot, and a removed child keeps the done steps its last snapshot showed (see `retained` below). `set` and `step` stay local.
