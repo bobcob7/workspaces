@@ -361,7 +361,7 @@ func TestHeadless(t *testing.T) {
 			return next > 0 && next != pid
 		}, resumeWait, pollEvery, "the daemon did not resume the host")
 		item, res := e.wait(t, id)
-		assert.Contains(t, []string{"pass", "missing"}, item.Outcome, "stdout %s stderr %s", res.Stdout, res.Stderr)
+		assert.Equal(t, "pass", item.Outcome, "stdout %s stderr %s", res.Stdout, res.Stderr)
 		e.noCanary(t)
 	})
 	t.Run("a spawn refuses a claude older than 2.1.337", func(t *testing.T) {
