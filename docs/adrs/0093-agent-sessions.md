@@ -255,12 +255,24 @@ workspace), `bypass` does not.
 so a child could ask `spawn` for a looser one. `ws machine spawn` therefore
 refuses `--permission-mode`, `--dangerously*`, `--allow-dangerously*`,
 `--permission-prompt-tool`, `--add-dir`, `--settings`, `--setting-sources`,
-`--allowedTools`, `--allowed-tools` and `--mcp-config` (usage error) when
-its caller is a claude-headless child under `strict`; the deny rules above
+`--allowedTools`, `--allowed-tools`, `--mcp-config`, `--plugin-dir` and `--agents` (usage error) when
+its caller is a claude-headless child under `strict`, or one whose run has
+no claude block (treated as strict); the deny rules above
 are the second layer. Not closed: `spawn --role <name>` starts a child with
 that role's own `claude_args` (the stored roles carry `--permission-mode
 auto`) and `--runner claude-headless --role` with a role's `claude_policy`,
 because a role is configuration a person wrote, not input from the child.
+
+*Flags the deny rules also name.* `git push` with `--repo` (it swaps the
+remote, so "push to origin only" would no longer hold), and for `go`: `-C`
+(runs in another directory), `-modfile` and the output flags `-coverprofile`,
+`-cpuprofile`, `-memprofile`, `-blockprofile`, `-mutexprofile` and `-trace`
+(write outside the workspace), in `-x` and `--x` forms. What stays open: the
+rules match command text, so a form they do not spell (an env var such as
+`GOFLAGS=-modfile=...`, set by a command the allow list permits, or a flag
+`go` adds later) is not caught; and `go test -run` and `-bench` flags that
+write inside the workspace are allowed. `spawn --role implementer` still
+gets `--permission-mode auto`.
 
 *Honest limits.* **`strict` is a guard against accidents and against
 commands a classifier would approve, not against a hostile model.** The
