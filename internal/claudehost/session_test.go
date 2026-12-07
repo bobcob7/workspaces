@@ -1053,3 +1053,49 @@ func flatten(starts [][]string) []string {
 	}
 	return all
 }
+
+// breakingStarter starts the real claude, then breaks status.json (the file
+// becomes a non-empty directory) so the next write of it fails.
+type breakingStarter struct {
+	headlessStarter
+	files runner.Files
+	pid   chan int
+}
+
+func (b breakingStarter) StartHeadless(ctx context.Context, spec *claude.HeadlessSpec) (headlessProcess, error) {
+	p, err := b.headlessStarter.StartHeadless(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
+	b.pid <- p.PID()
+	path := filepath.Join(b.files.Dir, "status.json")
+	if err := os.Remove(path); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Join(path, "x"), 0o700); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+func TestSession_Open_startFailsAfterSpawn(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "auto")
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	starter := breakingStarter{
+		headlessStarter: ClientStarter{Client: claude.New(log, fakeClaudePath, nil)},
+		files:           r.files, pid: make(chan int, 1),
+	}
+	s := NewSession(r.cfg, starter, nil, nil, log)
+	errc := make(chan error, 1)
+	go func() { errc <- s.Open(t.Context()) }()
+	select {
+	case err := <-errc:
+		require.Error(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Open blocked: the claude it started was never stopped")
+	}
+	pid := <-starter.pid
+	require.Eventually(t, func() bool { return !processAlive(pid) }, waitFor, 10*time.Millisecond, "the claude is gone")
+	assert.False(t, s.Live())
+}

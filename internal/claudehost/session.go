@@ -566,6 +566,12 @@ func (s *Session) initialStatus(run *runner.Run, prev *runner.Status, token Reso
 
 // close releases the files.
 func (l *loop) close() {
+	// A claude still running here (a start that failed after the spawn) would
+	// keep the wait goroutine, and so wg.Wait, for as long as it lives.
+	if c := l.child; c != nil {
+		l.signalGroup(c, syscall.SIGKILL)
+		l.closeStdin()
+	}
 	close(l.done)
 	l.wg.Wait()
 	_ = l.stream.close()
