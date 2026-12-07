@@ -26,9 +26,13 @@ check() {
 	fi
 }
 
+# The patterns are literal regex text: their ${...} must not expand.
+# shellcheck disable=SC2016
 check 'bare "${arr[@]}" (unbound under set -u on bash 3.2; use ${arr[@]+"${arr[@]}"})' '(^|[^+])"\$\{[A-Za-z_][A-Za-z_0-9]*\[[@*]\]\}"'
 check 'mapfile/readarray (bash 4)' '(^|[[:space:];|&(])(mapfile|readarray)([[:space:]]|$)'
 check 'associative array (bash 4)' '(declare|local|typeset)[[:space:]]+-[a-zA-Z]*A'
+# The patterns are literal regex text: their ${...} must not expand.
+# shellcheck disable=SC2016
 check 'case-changing expansion ${v,,} ${v^^} (bash 4)' '\$\{[A-Za-z_][A-Za-z_0-9]*(,,|\^\^|,|\^)\}'
 check 'wait -n (bash 4.3)' '(^|[[:space:];|&(])wait[[:space:]]+-n'
 check 'date %N (GNU only)' 'date[^|;&]*%[0-9]*N'
