@@ -20,7 +20,6 @@ import (
 	"github.com/bobcob7/workspaces/internal/agent"
 	"github.com/bobcob7/workspaces/internal/agent/tools"
 	"github.com/bobcob7/workspaces/internal/claude"
-	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/proc"
 	"github.com/bobcob7/workspaces/internal/procgroup"
 	"github.com/bobcob7/workspaces/internal/runner"
@@ -461,31 +460,12 @@ func (l *loop) recover() error {
 	return ClearInFlight(dir)
 }
 
-// permissions are the rules ws writes: the run's allow list with its file
-// tools scoped to the workspace, and its deny list plus the ws config dir,
-// the run's state dir and the token file. It checks them first, so that rules
-// claude would silently drop never reach it.
-func (l *loop) permissions() (Permissions, error) {
-	cfg := l.s.cfg
-	if cfg.ConfigDir == "" {
-		return Permissions{}, policyInvalid("no ws config dir is known, so it cannot be denied")
-	}
-	p := Permissions{
-		Allow: ScopeFileAllow(l.claudeRun.Allow, cfg.Dir),
-		Deny:  slices.Concat(l.claudeRun.Deny, l.denyRules()),
-	}
-	if err := ValidatePermissions(p, cfg.Dir); err != nil {
-		return Permissions{}, err
-	}
-	return p, nil
-}
-
 // prepare opens the stream log, writes settings.json and builds claude's
 // spec. On an error it closes what it opened. A policy ws cannot show to be
 // what it meant is ErrPolicyInvalid and nothing is written or started.
 func (l *loop) prepare(policy policyFlag) error {
 	cfg := l.s.cfg
-	perms, err := l.permissions()
+	perms, err := RunPermissions(l.claudeRun.Allow, l.claudeRun.Deny, cfg.Dir, cfg.ConfigDir, cfg.Files.Dir, cfg.RunnerEnv["WS_CLAUDE_TOKEN_FILE"])
 	if err != nil {
 		_ = l.transcript.Close()
 		return err
@@ -972,20 +952,6 @@ func (l *loop) onControl(c *claude.StreamControl) {
 		timeout = defaultApprovalTimeout
 	}
 	l.ask = &pendingAsk{requestID: c.RequestID, input: c.Input, deadline: l.s.clock().Add(timeout)}
-}
-
-// denyRules are the file rules for ws's own files: the whole config dir
-// (config.toml, secrets.env, the token file, every run's state), the run's
-// state dir and the token file the env names. Claude applies deny rules
-// even under bypassPermissions, where decide never runs.
-func (l *loop) denyRules() []string {
-	cfg := l.s.cfg
-	paths := []string{
-		cfg.ConfigDir, config.NewPaths(cfg.ConfigDir).ConfigFile, filepath.Join(cfg.ConfigDir, config.SecretsFile),
-		filepath.Dir(DefaultTokenFile(cfg.ConfigDir)), DefaultTokenFile(cfg.ConfigDir),
-		cfg.Files.Dir, cfg.RunnerEnv["WS_CLAUDE_TOKEN_FILE"],
-	}
-	return ConfigDenyRules(cfg.Dir, paths...)
 }
 
 // approve applies a person's decision to the pending request.

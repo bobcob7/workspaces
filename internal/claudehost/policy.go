@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/bobcob7/workspaces/internal/config"
 )
 
 // The permission policies of a headless child (design 5.5, ADR 0093).
@@ -322,4 +324,28 @@ func DangerousAllow(allow []string) []string {
 		}
 	}
 	return out
+}
+
+// RunPermissions are the rules ws writes into a headless child's settings:
+// allow with its file tools scoped to the workspace, deny plus every ws file
+// (the config dir, config.toml, secrets.env, the token file, the run's state
+// dir; tokenFile is the WS_CLAUDE_TOKEN_FILE path, or ""). They are
+// validated; an error is ErrPolicyInvalid and nothing should start.
+func RunPermissions(allow, deny []string, workspace, configDir, stateDir, tokenFile string) (Permissions, error) {
+	if configDir == "" {
+		return Permissions{}, policyInvalid("no ws config dir is known, so it cannot be denied")
+	}
+	paths := []string{
+		configDir, config.NewPaths(configDir).ConfigFile, filepath.Join(configDir, config.SecretsFile),
+		filepath.Dir(DefaultTokenFile(configDir)), DefaultTokenFile(configDir),
+		stateDir, tokenFile,
+	}
+	p := Permissions{
+		Allow: ScopeFileAllow(allow, workspace),
+		Deny:  slices.Concat(deny, ConfigDenyRules(workspace, paths...)),
+	}
+	if err := ValidatePermissions(p, workspace); err != nil {
+		return Permissions{}, err
+	}
+	return p, nil
 }

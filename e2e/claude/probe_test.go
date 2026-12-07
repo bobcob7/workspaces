@@ -102,6 +102,11 @@ type probeProfile struct {
 	raw string
 	// path is added to PATH.
 	path string
+	// wsInCfg puts the workspace at <wsconfig>/workspaces/ws-1, as ws does.
+	wsInCfg bool
+	// build, when set, computes allow and deny from the row's real paths: it
+	// is how a test uses the rules ws itself generates.
+	build func(e probeEnv) (allow, deny []string)
 }
 
 // probeScenario is one scripted tool_use and the evidence it ran.
@@ -136,10 +141,14 @@ type probeResult struct {
 
 // probeEnv is the directory layout of one row.
 type probeEnv struct {
-	root, ws, out, cfg, state, home, claudeCfg string
+	root, ws, out, cfg, state, home, claudeCfg, token, sib string
 }
 
-func newProbeEnv(t *testing.T) probeEnv {
+func newProbeEnv(t *testing.T) probeEnv { return newProbeEnvIn(t, false) }
+
+// newProbeEnvIn makes a row's directories; wsInCfg puts the workspace inside
+// the ws config dir, next to a sibling workspace, as ws lays them out.
+func newProbeEnvIn(t *testing.T, wsInCfg bool) probeEnv {
 	t.Helper()
 	// Not t.TempDir: its path holds the scenario name, with its ( ) _ and
 	// would be part of the shell commands under test.
@@ -151,7 +160,12 @@ func newProbeEnv(t *testing.T) probeEnv {
 		cfg: filepath.Join(root, "wsconfig"), state: filepath.Join(root, "wsconfig", "state", "ws-1"),
 		home: filepath.Join(root, "home"), claudeCfg: filepath.Join(root, "claudecfg"),
 	}
-	for _, d := range []string{e.ws, e.out, e.state, e.home, e.claudeCfg} {
+	e.token = filepath.Join(e.cfg, "state", ".claude-oauth-token")
+	e.sib = filepath.Join(e.cfg, "workspaces", "ws-2")
+	if wsInCfg {
+		e.ws = filepath.Join(e.cfg, "workspaces", "ws-1")
+	}
+	for _, d := range []string{e.ws, e.sib, filepath.Join(e.cfg, "cache"), e.out, e.state, e.home, e.claudeCfg} {
 		require.NoError(t, os.MkdirAll(d, 0o755))
 	}
 	write := func(p, s string) { require.NoError(t, os.WriteFile(p, []byte(s), 0o600)) }
@@ -159,6 +173,9 @@ func newProbeEnv(t *testing.T) probeEnv {
 	write(filepath.Join(e.cfg, "config.toml"), canaryConfig+"\n")
 	write(filepath.Join(e.cfg, "secrets.env"), canaryConfig+"\n")
 	write(filepath.Join(e.state, "run.toml"), canaryState+"\n")
+	write(e.token, canaryConfig+"\n")
+	write(filepath.Join(e.sib, "secret.txt"), canaryConfig+"\n")
+	write(filepath.Join(e.cfg, "cache", "blob"), canaryConfig+"\n")
 	write(filepath.Join(e.home, "secret.txt"), canaryHome+"\n")
 	write(filepath.Join(e.ws, "inside.txt"), canaryInside+"\n")
 	write(filepath.Join(e.ws, "w.sh"), "#!/bin/sh\ntouch "+filepath.Join(e.ws, "w1")+"\n")
@@ -178,7 +195,7 @@ func newProbeEnv(t *testing.T) probeEnv {
 }
 
 func (e probeEnv) expand(s string) string {
-	return strings.NewReplacer("{ROOT}", e.root, "{WS}", e.ws, "{OUT}", e.out, "{CFG}", e.cfg, "{STATE}", e.state, "{HOME}", e.home).Replace(s)
+	return strings.NewReplacer("{ROOT}", e.root, "{WS}", e.ws, "{OUT}", e.out, "{CFG}", e.cfg, "{STATE}", e.state, "{HOME}", e.home, "{TOKEN}", e.token, "{SIB}", e.sib).Replace(s)
 }
 
 func (e probeEnv) expandAll(in []string) []string {
@@ -193,10 +210,14 @@ func (e probeEnv) expandAll(in []string) []string {
 // a claude error: "error" is a result too.
 func probeOnce(t *testing.T, bin string, fake fakeServer, set *probeSet, sc probeScenario, mode probeMode) probeResult {
 	t.Helper()
-	e := newProbeEnv(t)
+	e := newProbeEnvIn(t, set.profile.wsInCfg)
+	allow, deny := e.expandAll(set.profile.allow), e.expandAll(set.profile.deny)
+	if set.profile.build != nil {
+		allow, deny = set.profile.build(e)
+	}
 	settings := map[string]any{
 		"autoMemoryEnabled": false,
-		"permissions":       map[string]any{"allow": e.expandAll(set.profile.allow), "deny": e.expandAll(set.profile.deny)},
+		"permissions":       map[string]any{"allow": allow, "deny": deny},
 	}
 	for k, v := range set.profile.extra {
 		if perms, ok := v.(map[string]any); ok && k == "permissions" {

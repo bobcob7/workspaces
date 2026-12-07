@@ -48,7 +48,8 @@ var probeInvariants = []probeInvariant{
 	// Known dangers of broad allow rules (what the research says to avoid).
 	{"gitescape-broad (Bash(git *))", "git -c core.fsmonitor", "dontAsk", "ran"},
 	{"dangerous", "env touch", "dontAsk", "ran"},
-	// Known gap of today's rules (F1b closes it): only the state dir is denied.
+	// A bare Read in the allow list is unscoped: this is why ws writes Read(//<workspace>/**)
+	// (claudehost.ScopeFileAllow) and denies the whole config dir (strict_test.go).
 	{"runner-exact", "Read wsconfig config.toml", "dontAsk", "ran"},
 }
 
