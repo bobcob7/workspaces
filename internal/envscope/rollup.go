@@ -21,19 +21,22 @@ const (
 
 // Steps is a rollup: the steps planned and done in a workspace and below it.
 type Steps struct {
-	Total int `json:"total"`
-	Done  int `json:"done"`
+	Total    int `json:"total"`
+	Done     int `json:"done"`
+	Retained int `json:"retained,omitempty"` // ADR 0092; 0 from an older ws
 }
 
-// Add is s plus o, saturating at MaxRollupSteps, with Done never above Total.
+// Add is s plus o, saturating at MaxRollupSteps, with Done never above Total
+// and Retained never above Done.
 func (s Steps) Add(o Steps) Steps {
 	total := min(s.Total+o.Total, MaxRollupSteps)
-	return Steps{Total: total, Done: min(s.Done+o.Done, total)}
+	done := min(s.Done+o.Done, total)
+	return Steps{Total: total, Done: done, Retained: min(s.Retained+o.Retained, done)}
 }
 
-// Valid reports whether 0 ≤ Done ≤ Total ≤ MaxRollupSteps.
+// Valid reports whether 0 ≤ Done ≤ Total ≤ MaxRollupSteps and 0 ≤ Retained ≤ Done.
 func (s Steps) Valid() bool {
-	return 0 <= s.Done && s.Done <= s.Total && s.Total <= MaxRollupSteps
+	return 0 <= s.Done && s.Done <= s.Total && s.Total <= MaxRollupSteps && 0 <= s.Retained && s.Retained <= s.Done
 }
 
 // Listed is one workspace of an environment: its same-environment parent
@@ -117,6 +120,9 @@ type Merger struct {
 	listed   map[key]Listed
 	kids     map[key][]string // same-environment children by parent workspace
 	children map[key][]Entry  // ledger children by parent workspace
+	live     map[key]bool     // listed or in the ledger
+	retained map[key][]RetainedEntry
+	added    map[key]bool // retained children already added
 }
 
 // key names a workspace on an environment; ids are map keys only.
@@ -132,9 +138,13 @@ func NewMerger(listed []Listed, ledger []Entry) *Merger {
 		listed:   make(map[key]Listed, len(listed)),
 		kids:     make(map[key][]string),
 		children: make(map[key][]Entry),
+		live:     make(map[key]bool, len(listed)+len(ledger)),
+		retained: make(map[key][]RetainedEntry),
+		added:    make(map[key]bool),
 	}
 	for _, l := range listed {
 		k := key{l.Environment, l.Workspace}
+		m.live[k] = true
 		if _, dup := m.listed[k]; dup {
 			continue
 		}
@@ -146,6 +156,7 @@ func NewMerger(listed []Listed, ledger []Entry) *Merger {
 	}
 	for i := range ledger {
 		e := &ledger[i]
+		m.live[key{e.Environment, e.Workspace}] = true
 		if e.Parent == nil || e.Parent.Environment == e.Environment {
 			continue
 		}
@@ -153,6 +164,28 @@ func NewMerger(listed []Listed, ledger []Entry) *Merger {
 		m.children[parent] = append(m.children[parent], *e)
 	}
 	return m
+}
+
+// WithRetained adds each removed child as a leaf of its parent, as
+// Steps{Total: Done, Done: Done, Retained: Done}. A child that is listed or
+// in the ledger is live and is skipped, and so is a child given twice (ADR
+// 0092 D2). It returns m.
+func (m *Merger) WithRetained(entries []RetainedEntry) *Merger {
+	for _, r := range entries {
+		k := key{r.Environment, r.Workspace}
+		if m.live[k] || m.added[k] {
+			continue
+		}
+		m.added[k] = true
+		parent := key{r.Parent.Environment, r.Parent.Workspace}
+		m.retained[parent] = append(m.retained[parent], r)
+	}
+	return m
+}
+
+// Live reports whether workspace ws on environment env is listed in a snapshot or in the ledger.
+func (m *Merger) Live(env, ws string) bool {
+	return m.live[key{env, ws}]
 }
 
 // Of is the merged rollup of a listed workspace: its base plus Below over
@@ -207,6 +240,9 @@ func (g *merge) below(env string, workspaces []string, depth int) Steps {
 	for _, ws := range workspaces {
 		for _, e := range g.m.children[key{env, ws}] {
 			sum = sum.Add(g.child(&e, depth+1))
+		}
+		for _, r := range g.m.retained[key{env, ws}] {
+			sum = sum.Add(Steps{Total: r.Done, Done: r.Done, Retained: r.Done})
 		}
 	}
 	return sum

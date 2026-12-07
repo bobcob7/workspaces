@@ -839,9 +839,196 @@ func TestController_cleanupSurvivesCancelledContext(t *testing.T) {
 		}()
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		f.c.dropEntry(ctx, &entry)
+		f.c.dropEntry(ctx, &entry, false)
 		_, found, err := f.ledger.Get(b.id, "c-1")
 		require.NoError(t, err)
 		assert.False(t, found)
+	})
+}
+
+func TestController_retainedSteps(t *testing.T) {
+	t.Run("a child that leaves its environment's snapshot keeps its done steps for its parent", func(t *testing.T) {
+		f := newScopeFixture(t, "env-b")
+		b := f.env("env-b")
+		f.localWS["w"] = envscope.Only(envscope.Ref{ID: envscope.Local, Name: envscope.Local})
+		parent := envscope.Parent{Environment: envscope.Local, Workspace: "w"}
+		require.NoError(t, f.ledger.Put(t.Context(), &envscope.Entry{
+			Environment: b.id, Workspace: "c-1", Scope: []string{b.id}, Parent: &parent, CreatedAt: f.c.now().UTC(),
+		}))
+		writeSnapshot(t, f, `[{"id":"c-1","rollup":{"total":4,"done":3}}]`)
+		f.c.sweepLedger(t.Context())
+		writeSnapshot(t, f, `[]`)
+		f.c.sweepLedger(t.Context())
+		_, found, err := f.ledger.Get(b.id, "c-1")
+		require.NoError(t, err)
+		assert.False(t, found)
+		_, retained, err := envscope.RetainedOf(f.ledger).Load(t.Context())
+		require.NoError(t, err)
+		require.Len(t, retained, 1)
+		assert.Equal(t, b.id, retained[0].Environment)
+		assert.Equal(t, "c-1", retained[0].Workspace)
+		assert.Equal(t, parent, retained[0].Parent)
+		assert.Equal(t, 3, retained[0].Done)
+	})
+	t.Run("a child whose environment is unenrolled keeps its last seen done steps", func(t *testing.T) {
+		f := newScopeFixture(t, "env-b")
+		b := f.env("env-b")
+		f.localWS["w"] = envscope.Only(envscope.Ref{ID: envscope.Local, Name: envscope.Local})
+		parent := envscope.Parent{Environment: envscope.Local, Workspace: "w"}
+		require.NoError(t, f.ledger.Put(t.Context(), &envscope.Entry{
+			Environment: b.id, Workspace: "c-1", Scope: []string{b.id}, Parent: &parent, CreatedAt: f.c.now().UTC(),
+		}))
+		writeSnapshot(t, f, `[{"id":"c-1","rollup":{"total":4,"done":3}}]`)
+		f.c.sweepLedger(t.Context())
+		_, _, err := f.c.store.Remove(t.Context(), "env-b")
+		require.NoError(t, err)
+		f.c.sweepLedger(t.Context())
+		_, found, err := f.ledger.Get(b.id, "c-1")
+		require.NoError(t, err)
+		assert.False(t, found)
+		_, retained, err := envscope.RetainedOf(f.ledger).Load(t.Context())
+		require.NoError(t, err)
+		require.Len(t, retained, 1)
+		assert.Equal(t, 3, retained[0].Done)
+		assert.Equal(t, parent, retained[0].Parent)
+	})
+	t.Run("a child whose environment is not enrolled any more keeps its last seen done steps", func(t *testing.T) {
+		f := newScopeFixture(t)
+		pending, _, _, err := f.store.Add(t.Context(), "env-p", testBroker)
+		require.NoError(t, err)
+		require.Equal(t, StatePending, pending.State)
+		f.localWS["w"] = envscope.Only(envscope.Ref{ID: envscope.Local, Name: envscope.Local})
+		parent := envscope.Parent{Environment: envscope.Local, Workspace: "w"}
+		require.NoError(t, f.ledger.Put(t.Context(), &envscope.Entry{
+			Environment: pending.ID, Workspace: "c-1", Scope: []string{pending.ID}, Parent: &parent, CreatedAt: f.c.now().UTC(),
+		}))
+		require.NoError(t, envscope.RetainedOf(f.ledger).See(t.Context(), pending.ID, "c-1", 3, f.c.now().UTC()))
+		f.c.sweepLedger(t.Context())
+		_, found, err := f.ledger.Get(pending.ID, "c-1")
+		require.NoError(t, err)
+		assert.False(t, found)
+		_, retained, err := envscope.RetainedOf(f.ledger).Load(t.Context())
+		require.NoError(t, err)
+		require.Len(t, retained, 1)
+		assert.Equal(t, 3, retained[0].Done)
+		assert.Equal(t, parent, retained[0].Parent)
+	})
+	t.Run("a child whose parent is gone keeps no steps", func(t *testing.T) {
+		f := newScopeFixture(t, "env-b")
+		b := f.env("env-b")
+		f.localWS["w"] = envscope.Only(envscope.Ref{ID: envscope.Local, Name: envscope.Local})
+		require.NoError(t, f.ledger.Put(t.Context(), &envscope.Entry{
+			Environment: b.id, Workspace: "c-1", Scope: []string{b.id},
+			Parent: &envscope.Parent{Environment: envscope.Local, Workspace: "w"}, CreatedAt: f.c.now().UTC(),
+		}))
+		writeSnapshot(t, f, `[{"id":"c-1","rollup":{"total":4,"done":3}}]`)
+		f.c.sweepLedger(t.Context()) // the parent exists: the child is kept and its 3 done steps are seen
+		delete(f.localWS, "w")
+		requests := b.captureRequests(t)
+		b.answerRequests(t, envproto.Reply{OK: true, Result: json.RawMessage(`{}`)})
+		f.c.sweepLedger(t.Context())
+		require.Len(t, requests.messages(), 1)
+		_, found, err := f.ledger.Get(b.id, "c-1")
+		require.NoError(t, err)
+		assert.False(t, found)
+		_, retained, err := envscope.RetainedOf(f.ledger).Load(t.Context())
+		require.NoError(t, err)
+		assert.Empty(t, retained)
+	})
+	t.Run("removing a child through its parent keeps its done steps", func(t *testing.T) {
+		f := newScopeFixture(t, "env-a", "env-b")
+		a, b := f.env("env-a"), f.env("env-b")
+		require.NoError(t, f.ledger.Put(t.Context(), &envscope.Entry{
+			Environment: b.id, Workspace: "c-1", Scope: []string{b.id},
+			Parent: &envscope.Parent{Environment: a.id, Workspace: "w"}, CreatedAt: f.c.now().UTC(),
+		}))
+		writeSnapshotOf(t, f, "env-b", `[{"id":"c-1","rollup":{"total":2,"done":2}}]`)
+		requests := b.captureRequests(t)
+		b.answerRequests(t, envproto.Reply{OK: true, Result: json.RawMessage(`{}`)})
+		reply := f.c.Scope(t.Context(), a.id, "child", mustJSON(t, childArgs("w", "c-1", "w", "rm")))
+		require.True(t, reply.OK, "%+v", reply.Error)
+		require.Len(t, requests.messages(), 1)
+		_, retained, err := envscope.RetainedOf(f.ledger).Load(t.Context())
+		require.NoError(t, err)
+		require.Len(t, retained, 1)
+		assert.Equal(t, 2, retained[0].Done)
+		assert.Equal(t, a.id, retained[0].Parent.Environment)
+	})
+	t.Run("children lists the removed children of the caller's workspace", func(t *testing.T) {
+		f := newScopeFixture(t, "env-a", "env-b", "env-c")
+		a, b, c := f.env("env-a"), f.env("env-b"), f.env("env-c")
+		retained := envscope.RetainedOf(f.ledger)
+		require.NoError(t, retained.See(t.Context(), b.id, "c-1", 2, f.c.now().UTC()))
+		require.NoError(t, retained.Drop(t.Context(), b.id, "c-1", &envscope.Parent{Environment: a.id, Workspace: "w"}, true, f.c.now().UTC()))
+		// The same parent workspace id on another environment is not the caller's.
+		require.NoError(t, retained.See(t.Context(), b.id, "c-2", 5, f.c.now().UTC()))
+		require.NoError(t, retained.Drop(t.Context(), b.id, "c-2", &envscope.Parent{Environment: c.id, Workspace: "w"}, true, f.c.now().UTC()))
+		reply := f.c.Scope(t.Context(), a.id, "children", mustJSON(t, envproto.ScopeChildrenArgs{
+			ScopeCallerArgs: callerArgs(new("w"), nil),
+		}))
+		require.True(t, reply.OK, "%+v", reply.Error)
+		assert.JSONEq(t, `{"children":[],"retained":[{"environment":"env-b","workspace":"c-1","parent":"w","done":2}]}`, string(reply.Result))
+		other := f.c.Scope(t.Context(), a.id, "children", mustJSON(t, envproto.ScopeChildrenArgs{
+			ScopeCallerArgs: callerArgs(new("other"), nil),
+		}))
+		require.True(t, other.OK, "%+v", other.Error)
+		assert.JSONEq(t, `{"children":[]}`, string(other.Result))
+	})
+	t.Run("children stops waiting for retained.json when its context ends", func(t *testing.T) {
+		f := newScopeFixture(t, "env-a")
+		a := f.env("env-a")
+		unlock, err := lockfile.Exclusive(t.Context(), filepath.Join(f.ledgerDir, "retained.lock"))
+		require.NoError(t, err)
+		defer unlock()
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		args := mustJSON(t, envproto.ScopeChildrenArgs{ScopeCallerArgs: callerArgs(new("w"), nil)})
+		replied := make(chan envproto.Reply, 1)
+		go func() { replied <- f.c.Scope(ctx, a.id, "children", args) }()
+		select {
+		case reply := <-replied:
+			require.True(t, reply.OK, "%+v", reply.Error)
+			assert.JSONEq(t, `{"children":[]}`, string(reply.Result))
+		case <-time.After(5 * time.Second):
+			t.Fatal("children ignored its context while retained.json's lock was held")
+		}
+	})
+	t.Run("a removed child that is live again is not listed twice", func(t *testing.T) {
+		f := newScopeFixture(t, "env-a", "env-b")
+		a, b := f.env("env-a"), f.env("env-b")
+		require.NoError(t, f.ledger.Put(t.Context(), &envscope.Entry{
+			Environment: b.id, Workspace: "c-1", Scope: []string{b.id},
+			Parent: &envscope.Parent{Environment: a.id, Workspace: "w"}, CreatedAt: f.c.now().UTC(),
+		}))
+		retained := envscope.RetainedOf(f.ledger)
+		require.NoError(t, retained.See(t.Context(), b.id, "c-1", 2, f.c.now().UTC()))
+		require.NoError(t, retained.Drop(t.Context(), b.id, "c-1", &envscope.Parent{Environment: a.id, Workspace: "w"}, true, f.c.now().UTC()))
+		writeSnapshotOf(t, f, "env-b", `[{"id":"c-1","rollup":{"total":2,"done":1}}]`)
+		reply := f.c.Scope(t.Context(), a.id, "children", mustJSON(t, envproto.ScopeChildrenArgs{
+			ScopeCallerArgs: callerArgs(new("w"), nil),
+		}))
+		require.True(t, reply.OK, "%+v", reply.Error)
+		assert.JSONEq(t, `{"children":[{"environment":"env-b","workspace":"c-1","parent":"w","role":null,"entry":{"id":"c-1","rollup":{"total":2,"done":1}},"rollup":{"total":2,"done":1}}]}`, string(reply.Result))
+	})
+	t.Run("a live child's rollup includes the steps of its removed children", func(t *testing.T) {
+		f := newScopeFixture(t, "env-a", "env-b", "env-c")
+		a, b, c := f.env("env-a"), f.env("env-b"), f.env("env-c")
+		require.NoError(t, f.ledger.Put(t.Context(), &envscope.Entry{
+			Environment: b.id, Workspace: "c-1", Scope: []string{b.id},
+			Parent: &envscope.Parent{Environment: a.id, Workspace: "w"}, CreatedAt: f.c.now().UTC(),
+		}))
+		retained := envscope.RetainedOf(f.ledger)
+		require.NoError(t, retained.See(t.Context(), c.id, "g-1", 1, f.c.now().UTC()))
+		require.NoError(t, retained.Drop(t.Context(), c.id, "g-1", &envscope.Parent{Environment: b.id, Workspace: "c-1"}, true, f.c.now().UTC()))
+		writeSnapshotOf(t, f, "env-b", `[{"id":"c-1","rollup":{"total":2,"done":1}}]`)
+		reply := f.c.Scope(t.Context(), a.id, "children", mustJSON(t, envproto.ScopeChildrenArgs{
+			ScopeCallerArgs: callerArgs(new("w"), nil),
+		}))
+		require.True(t, reply.OK, "%+v", reply.Error)
+		var result envproto.ScopeChildrenResult
+		require.NoError(t, json.Unmarshal(reply.Result, &result))
+		require.Len(t, result.Children, 1)
+		assert.Equal(t, &envproto.ScopeRollup{Total: 3, Done: 2, Retained: 1}, result.Children[0].Rollup)
+		assert.Empty(t, result.Retained)
 	})
 }

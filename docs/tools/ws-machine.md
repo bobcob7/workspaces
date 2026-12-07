@@ -26,6 +26,7 @@ ws machine memory rm [--expect-rev <N>] <KEY>
 ws machine progress set [--name <name>] [--total <n>] [--done <n>] [--note <text>]
 ws machine progress step [--by <n>] [--note <text>]
 ws machine progress show
+ws machine progress reset [--own] [--removed]
 ws machine artifact add <PATH|-> [--name <name>] [--title <text>] [--note <text>]
 ws machine artifact list [--kind image|markdown|text] [--mine] [--limit <n>]
 ws machine artifact show <ID>
@@ -489,26 +490,29 @@ caller's own steps only: work handed to children is theirs to report.
 - `set` changes the fields whose flags are given; at least one is required.
 - `step` adds `--by` (default 1) to `done`, optionally setting the note.
 - `show` prints the caller's tree.
+- `reset` forgets progress on purpose: `--own` sets your `done` back to 0 and clears your note, `--removed` forgets the removed workspaces below you; neither flag means both. It is all or nothing: if a step fails, the earlier ones are undone ([0092](../adrs/0092-progress-bar-primitive-and-retained-rollups.md)).
 
 Nesting follows the workspace tree ([0044](../adrs/0044-workspace-trees.md)),
 so a child spawned by the caller needs no link. A node's **rollup** is the
 steps of that workspace plus its descendants': `total` and `done` are sums,
 and `fraction` is `done / total`, or `null` while no step is planned. A
 workspace that never reported has no steps of its own, unless it has a result
-(below), and passes its children's up. `set` and `step` print the caller's own `progress` and `rollup`; only `show` adds the `tree` of descendants. `wait` and `children` add the same
+(below), and passes its children's up. `set` and `step` print the caller's own `progress` and `rollup`; `show` adds the `tree` of descendants, and `reset` adds a `reset` object, `{"own", "forgotten"}`: whether your own record was reset, and how many removed workspaces (and retained remote entries) it forgot. `wait` and `children` add the same
 `progress` and `rollup` to each child's item: `progress` is `null` if the child
 never reported, and `rollup` is `null` until a step is planned. A passing `ws machine result` sets `done` to
 `total` when a total was declared, and a finished child with a result but no
 record counts as one step, done only if it passed
-([0077](../adrs/0077-agent-progress-reporting.md)). Every command prints the same object, and an agent
+([0077](../adrs/0077-agent-progress-reporting.md)). Every command prints the same `id`, `progress`, `rollup` and `warnings`, and an agent
 writes only its own record. A child on another environment adds to `rollup` as
 that environment's last snapshot reported it: an offline environment counts that
-snapshot, and a removed child counts nothing. `set` and `step` stay local.
+snapshot, and a removed child keeps the done steps its last snapshot showed (see `retained` below). `set` and `step` stay local.
+
+A removed workspace (one no longer listed whose records remain under its root) keeps its done steps in its ancestors' rollups, as both `done` and `total`, and counts them in `retained`; its undone steps leave the total. `ws machine progress reset --removed` forgets them, and `reset --own` sets your own `done` back to 0.
 
 ```console
 $ ws machine progress set --name "build auth" --total 4
 $ ws machine progress step --note "design done"
-{"id":"plan","progress":{"name":"build auth","total":4,"done":1,"note":"design done","updated_at":"2026-11-22T20:00:00Z"},"rollup":{"total":7,"done":3,"fraction":0.4286},"warnings":[]}
+{"id":"plan","progress":{"name":"build auth","total":4,"done":1,"note":"design done","updated_at":"2026-11-22T20:00:00Z"},"rollup":{"total":7,"done":3,"fraction":0.4286,"retained":0},"warnings":[]}
 
 $ ws machine progress show
 {"id":"plan","progress":{…},"rollup":{…},"tree":{"id":"plan","progress":{…},"rollup":{…},"children":[{"id":"t1-impl-d8efb24f","progress":{…},"rollup":{…},"children":[]}]},"warnings":[]}
@@ -674,7 +678,7 @@ Exit codes for `ws machine wiki` are in [Errors](#errors).
 | `wait`: a child not finished at the timeout (an item's error) | `wait_timeout` | 1 |
 | `roles`: your role file can't be parsed, for `edit` | `config_invalid` | 1  |
 | `progress`: a bad name or note, a step count out of range, or `done` above `total` | `progress_invalid` | 2 |
-| `progress set` with no flag; `progress step --by` under 1 | `usage` | 2 |
+| `progress set` with no flag; `progress step --by` under 1; `progress reset` with an argument | `usage` | 2 |
 | `memory`: a key that isn't valid | `memory_invalid` | 2 |
 | `memory set`: neither or both of `<VALUE>` and `--file` | `usage` | 2 |
 | `memory`: a data file from a newer `ws` | `loop_invalid` | 2 |

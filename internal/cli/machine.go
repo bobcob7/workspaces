@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -469,15 +470,18 @@ func (a *App) runMachineChildren(ctx context.Context, all bool) error {
 	list := entryWorkspaces(listing.Workspaces)
 	root := machine.Root(list, caller)
 	store := machine.NewStore(a.paths.State)
-	remote := a.listRemoteChildren(ctx, caller, descendantIDs(list, caller))
+	live, removed := a.listRemoteChildren(ctx, caller, descendantIDs(list, caller))
+	// Removed remote children have no item of their own: their retained steps
+	// reach their parents' rollups only (ADR 0092 D2).
+	remote := slices.Concat(live, removed)
 	listed := a.listWorkspaces(entries, nil, nil)
-	children := make([]machineChildJSON, 0, len(listed)+len(remote))
+	children := make([]machineChildJSON, 0, len(listed)+len(live))
 	for i := range listed {
 		children = append(children, a.machineChild(store, root, list, &listed[i], remote))
 	}
-	for i := range remote {
-		if all || remote[i].parent == caller {
-			children = append(children, a.remoteMachineChild(ctx, root, &remote[i]))
+	for i := range live {
+		if all || live[i].parent == caller {
+			children = append(children, a.remoteMachineChild(ctx, root, &live[i]))
 		}
 	}
 	return a.writeJSON(machineChildrenJSON{Workspaces: children, Warnings: a.warnings()})
@@ -542,7 +546,7 @@ func (a *App) runMachineRm(ctx context.Context, opts *machineRmOptions) error {
 	for i := range a.swept {
 		list = append(list, a.swept[i].Workspace)
 	}
-	remote := a.listRemoteChildren(ctx, caller, descendantIDs(list, caller))
+	remote, _ := a.listRemoteChildren(ctx, caller, descendantIDs(list, caller))
 	if opts.all {
 		opts.workspaces = append(directChildren(list, caller), directRemoteIDs(remote, caller)...)
 	}

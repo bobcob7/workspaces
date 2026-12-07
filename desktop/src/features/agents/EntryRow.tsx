@@ -4,6 +4,7 @@ import type { Entry, LoopAttention } from "../../api";
 import { age, repoLabel } from "../../format";
 import { ArrowReturnIcon } from "../../ui/icons";
 import { ListRow } from "../../ui/List";
+import { ProgressBar } from "../../ui/ProgressBar";
 import { Spinner } from "../../ui/Spinner";
 import { StatusDot } from "../../ui/StatusDot";
 import { Tag } from "../../ui/Tag";
@@ -12,7 +13,6 @@ import type { BulkAction } from "./selection";
 import { isFailed } from "./progress";
 import { stepLabel } from "./runner";
 import { dotStatusOf, statusLabels } from "./status";
-import { StepProgress } from "./StepProgress";
 import styles from "./EntryRow.module.css";
 
 const attentionPrefix: Readonly<Record<LoopAttention, string>> = {
@@ -96,12 +96,13 @@ export const EntryRow = ({
   const parentLine = startedBy(parentName, parentEnvironment);
   const bulkMark = bulkMarkOf(entry.name, bulkStatus, bulkAction);
   const progress =
-    entry.rollup !== null ? (
-      <StepProgress
+    entry.rollup !== null && entry.rollup.total > 0 ? (
+      <ProgressBar
         label={`${entry.name} progress`}
-        done={entry.rollup.done}
-        total={entry.rollup.total}
-        failed={isFailed(entry)}
+        value={entry.rollup.done}
+        max={entry.rollup.total}
+        size="sm"
+        tone={isFailed(entry) ? "danger" : "accent"}
       />
     ) : null;
   const row = (
@@ -143,14 +144,8 @@ export const EntryRow = ({
         </span>
       }
       meta={<span className={styles.age}>{age(entry.updatedAt ?? entry.createdAt)}</span>}
-      trailing={
-        bulkMark !== null ? (
-          <>
-            {bulkMark}
-            {progress}
-          </>
-        ) : (progress ?? undefined)
-      }
+      footer={progress ?? undefined}
+      trailing={bulkMark ?? undefined}
     />
   );
   if (onClick === undefined) {

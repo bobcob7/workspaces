@@ -184,4 +184,13 @@ describe("ListRow", () => {
     expect(screen.getByText("Red fruit")).toBeInTheDocument();
     expect(screen.getByText("3 days")).toBeInTheDocument();
   });
+
+  it("draws the footer in the text column, after the secondary text and outside the trailing slot", () => {
+    render(<ListRow primary="Apple" secondary="Red fruit" footer={<span>half eaten</span>} trailing={<span>3 days</span>} />);
+    const secondary = screen.getByText("Red fruit");
+    const footer = screen.getByText("half eaten");
+    expect(footer.parentElement?.parentElement).toBe(secondary.parentElement);
+    expect(secondary.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("3 days").parentElement).not.toContainElement(footer);
+  });
 });

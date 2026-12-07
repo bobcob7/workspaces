@@ -714,3 +714,120 @@ func TestApp_nestRemoteProgress(t *testing.T) {
 		assert.Equal(t, 3, leaf.Progress.Total)
 	})
 }
+
+func TestRemoteChildrenOf_retained(t *testing.T) {
+	scope, err := envscope.New(localRef(), []envscope.Ref{linuxRef})
+	require.NoError(t, err)
+	t.Run("a retained child is a removed child whose steps are all done", func(t *testing.T) {
+		raw, err := json.Marshal(envproto.ScopeChildrenResult{Retained: []envproto.ScopeRetained{
+			{Environment: linuxRef.Name, Workspace: "gone", Parent: "plan", Done: 3},
+		}})
+		require.NoError(t, err)
+		children, warnings := remoteChildrenOf(raw, scope)
+		require.Len(t, children, 1)
+		assert.True(t, children[0].removed)
+		assert.Equal(t, "gone", children[0].id)
+		assert.Equal(t, "plan", children[0].parent)
+		assert.Equal(t, linuxRef.ID, children[0].envID)
+		require.NotNil(t, children[0].rollup)
+		assert.Equal(t, envscope.Steps{Total: 3, Done: 3, Retained: 3}, *children[0].rollup)
+		assert.Empty(t, warnings)
+	})
+	t.Run("a live child is not removed", func(t *testing.T) {
+		raw, err := json.Marshal(envproto.ScopeChildrenResult{Children: []envproto.ScopeChild{remoteHelperChild(t)}})
+		require.NoError(t, err)
+		children, _ := remoteChildrenOf(raw, scope)
+		require.Len(t, children, 1)
+		assert.False(t, children[0].removed)
+	})
+	t.Run("a reply without retained children keeps none", func(t *testing.T) {
+		children, warnings := remoteChildrenOf(json.RawMessage(`{"children":[]}`), scope)
+		assert.Empty(t, children)
+		assert.Empty(t, warnings)
+	})
+	t.Run("a retained child of an environment out of scope is a warning", func(t *testing.T) {
+		raw, err := json.Marshal(envproto.ScopeChildrenResult{Retained: []envproto.ScopeRetained{
+			{Environment: "elsewhere", Workspace: "stray", Parent: "plan", Done: 1},
+		}})
+		require.NoError(t, err)
+		children, warnings := remoteChildrenOf(raw, scope)
+		assert.Empty(t, children)
+		require.Len(t, warnings, 1)
+		assert.Contains(t, warnings[0], "stray")
+		assert.Contains(t, warnings[0], "isn't in your scope")
+	})
+	t.Run("a retained child with negative done is a warning", func(t *testing.T) {
+		raw, err := json.Marshal(envproto.ScopeChildrenResult{Retained: []envproto.ScopeRetained{
+			{Environment: linuxRef.Name, Workspace: "bad", Parent: "plan", Done: -1},
+		}})
+		require.NoError(t, err)
+		children, warnings := remoteChildrenOf(raw, scope)
+		assert.Empty(t, children)
+		require.Len(t, warnings, 1)
+		assert.Contains(t, warnings[0], "bad")
+		assert.Contains(t, warnings[0], "out of range")
+	})
+}
+
+func TestApp_nestRemoteProgress_removed(t *testing.T) {
+	e := newMachineApp(t)
+	writeCallerScope(t, e.app.paths.State, linuxRef)
+	require.NoError(t, machine.NewStore(e.app.paths.State).WriteProgress("boss", "plan", &machine.Progress{Total: 3, Done: 1}))
+	host := &childHost{answer: func(op string, _ json.RawMessage) envproto.Reply {
+		if op == "children" {
+			return scopeOK(t, envproto.ScopeChildrenResult{Retained: []envproto.ScopeRetained{
+				{Environment: linuxRef.Name, Workspace: "gone", Parent: "plan", Done: 2},
+			}})
+		}
+		return envproto.Reply{Error: &envproto.ReplyError{Code: "usage", Message: "unexpected " + op}}
+	}}
+	serveDaemonWith(t, e.app, host)
+	node, err := e.app.callerProgress(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 5, node.Rollup.Total)
+	assert.Equal(t, 3, node.Rollup.Done)
+	assert.Equal(t, 2, node.Rollup.Retained)
+	require.NotEmpty(t, node.Children)
+	leaf := node.Children[len(node.Children)-1]
+	assert.Equal(t, "gone", leaf.ID)
+	assert.True(t, leaf.Removed)
+	assert.Equal(t, 2, leaf.Rollup.Total)
+	assert.Equal(t, 2, leaf.Rollup.Retained)
+	assert.Nil(t, leaf.Progress)
+	assert.Empty(t, e.app.warnings())
+}
+
+func TestApp_nestRemoteProgress_liveRetained(t *testing.T) {
+	e := newMachineApp(t)
+	writeCallerScope(t, e.app.paths.State, linuxRef)
+	require.NoError(t, machine.NewStore(e.app.paths.State).WriteProgress("boss", "plan", &machine.Progress{Total: 3, Done: 1}))
+	child := remoteHelperChild(t)
+	child.Rollup = &envproto.ScopeRollup{Total: 2, Done: 2, Retained: 2}
+	serveChildHost(t, e, []envproto.ScopeChild{child}, helperAnswer(t, remoteHelperRecord(t)))
+	node, err := e.app.callerProgress(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 5, node.Rollup.Total)
+	assert.Equal(t, 3, node.Rollup.Done)
+	assert.Equal(t, 2, node.Rollup.Retained)
+}
+
+func TestApp_runMachineChildren_retained(t *testing.T) {
+	e := newMachineApp(t)
+	writeCallerScope(t, e.app.paths.State, linuxRef)
+	require.NoError(t, machine.NewStore(e.app.paths.State).WriteProgress("boss", "a", &machine.Progress{Total: 2, Done: 1}))
+	host := &childHost{answer: func(op string, _ json.RawMessage) envproto.Reply {
+		if op == "children" {
+			return scopeOK(t, envproto.ScopeChildrenResult{Retained: []envproto.ScopeRetained{
+				{Environment: linuxRef.Name, Workspace: "gone", Parent: "a", Done: 2},
+			}})
+		}
+		return envproto.Reply{Error: &envproto.ReplyError{Code: "usage", Message: "unexpected " + op}}
+	}}
+	serveDaemonWith(t, e.app, host)
+	require.NoError(t, e.app.runMachineChildren(t.Context(), false))
+	a := childNamed(t, jsonObjectOf(t, e.stdout.String())["workspaces"], "a")
+	rollup := jsonObject(t, a["rollup"])
+	assert.InDelta(t, 4, rollup["total"], 0)
+	assert.InDelta(t, 3, rollup["done"], 0)
+	assert.InDelta(t, 2, rollup["retained"], 0)
+}

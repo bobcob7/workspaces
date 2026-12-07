@@ -108,6 +108,14 @@ export interface EntryRollup {
   readonly total: number;
   readonly done: number;
   readonly fraction: number;
+  /** The done steps that removed agents keep in this rollup (ADR 0092). */
+  readonly retained: number;
+}
+
+/** What `ws progress reset --removed` forgot (ADR 0092 D3). */
+export interface ProgressReset {
+  readonly id: string;
+  readonly reset: { readonly own: boolean; readonly forgotten: number };
 }
 
 /** A `ws` runner's progress and endpoint, from ws list (reference.md). */
@@ -1803,6 +1811,8 @@ export const api = {
     call<Renamed>("rename_workspace", { workspaceId, name, environment }),
   setWorkspaceHidden: async (workspaceId: string, hidden: boolean, environment = "local"): Promise<HiddenSet> =>
     call<HiddenSet>("set_workspace_hidden", { workspaceId, hidden, environment }),
+  resetProgress: async (workspaceId: string, environment = "local"): Promise<ProgressReset> =>
+    call<ProgressReset>("reset_progress", { workspaceId, environment }),
   stopAgent: async (sessionId: string, workspaceId: string | null = null, environment = "local"): Promise<void> =>
     call<void>("stop_agent", { sessionId, workspaceId, environment }),
   environmentsList: async (): Promise<EnvironmentListing> => call<EnvironmentListing>("environments_list"),

@@ -18,6 +18,7 @@ import {
   queryChanged,
   removeEntry,
   renameEntry,
+  forgetRemovedSteps,
   setEntryHidden,
   stopAgent,
   statusFilterChanged,
@@ -207,6 +208,52 @@ describe("thunks", () => {
     expect(api.setWorkspaceHidden).toHaveBeenCalledWith("fix-login", true, "linux-server");
     await store.dispatch(setEntryHidden({ entry: entry(), hidden: false }));
     expect(api.setWorkspaceHidden).toHaveBeenLastCalledWith("fix-login", false, "local");
+  });
+
+  it("forgets removed steps on the entry's environment, announces them and refetches", async () => {
+    const api = fakeApi({ resetProgress: vi.fn(async (id: string) => ({ id, reset: { own: false, forgotten: 4 } })) });
+    const store = testStore({ api });
+    const withRemoved = entry({ workspaceId: "fix-login", environment: "linux-server", rollup: { total: 16, done: 7, fraction: 7 / 16, retained: 4 } });
+    await store.dispatch(forgetRemovedSteps({ entry: withRemoved }));
+    expect(api.resetProgress).toHaveBeenCalledWith("fix-login", "linux-server");
+    expect(api.listEntries).toHaveBeenCalled();
+    expect(lastNotice(store.getState())).toEqual({ severity: "success", message: "Forgot 4 steps from removed agents" });
+  });
+
+  it("announces the count the API forgot, not the one the listing showed", async () => {
+    const api = fakeApi({ resetProgress: vi.fn(async (id: string) => ({ id, reset: { own: false, forgotten: 2 } })) });
+    const store = testStore({ api });
+    await store.dispatch(forgetRemovedSteps({ entry: entry({ rollup: { total: 16, done: 7, fraction: 7 / 16, retained: 4 } }) }));
+    expect(lastNotice(store.getState())).toEqual({ severity: "success", message: "Forgot 2 steps from removed agents" });
+  });
+
+  it("says step, not steps, for one forgotten step", async () => {
+    const api = fakeApi({ resetProgress: vi.fn(async (id: string) => ({ id, reset: { own: false, forgotten: 1 } })) });
+    const store = testStore({ api });
+    await store.dispatch(forgetRemovedSteps({ entry: entry({ rollup: { total: 4, done: 1, fraction: 0.25, retained: 1 } }) }));
+    expect(lastNotice(store.getState())).toEqual({ severity: "success", message: "Forgot 1 step from removed agents" });
+  });
+
+  it("says nothing was forgotten when the API forgot nothing", async () => {
+    const store = testStore({ api: fakeApi() });
+    await store.dispatch(forgetRemovedSteps({ entry: entry({ rollup: { total: 4, done: 1, fraction: 0.25, retained: 1 } }) }));
+    expect(lastNotice(store.getState())).toEqual({ severity: "success", message: "No steps from removed agents to forget" });
+  });
+
+  it("tells the user when the entry has no workspace to forget steps for", async () => {
+    const api = fakeApi();
+    const store = testStore({ api });
+    await store.dispatch(forgetRemovedSteps({ entry: entry({ workspaceId: null }) }));
+    expect(api.resetProgress).not.toHaveBeenCalled();
+    expect(lastNotice(store.getState())).toEqual({ severity: "info", message: "This agent has no workspace to forget steps for" });
+  });
+
+  it("shows a failed forget as an error notice", async () => {
+    const api = fakeApi({ resetProgress: vi.fn(async () => Promise.reject({ code: "local_only", message: "boom" })) });
+    const store = testStore({ api });
+    await store.dispatch(forgetRemovedSteps({ entry: entry({ rollup: { total: 4, done: 1, fraction: 0.25, retained: 1 } }) }));
+    expect(lastNotice(store.getState())).toEqual({ severity: "error", message: "boom" });
+    expect(api.listEntries).toHaveBeenCalled();
   });
 
   it("shows a failed stop as an error notice", async () => {

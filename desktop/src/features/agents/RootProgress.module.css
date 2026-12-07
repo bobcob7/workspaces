@@ -10,3 +10,22 @@
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+
+.removed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 4px;
+}
+
+.removedText {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.forget {
+  min-height: var(--hit-target-min);
+}

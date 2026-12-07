@@ -39,33 +39,51 @@ type remoteChild struct {
 	role   *string
 	entry  json.RawMessage
 	rollup *envscope.Steps
+	// removed is a child its environment no longer has: only its retained done
+	// steps count, under its parent (ADR 0092 D2).
+	removed bool
 }
 
 // remoteChildren are the caller's children on other environments, from the
-// controller, and the warnings for the environments that couldn't be asked.
-// Nothing is asked when the caller's scope is this machine alone and there is
-// no ledger, so a default run makes no daemon call (design 1.4).
-func (a *App) remoteChildren(ctx context.Context, caller string, descendants []string) ([]remoteChild, []string) {
+// controller, split into live and removed ones, and the warnings for the
+// environments that couldn't be asked. Nothing is asked when the caller's scope
+// is this machine alone and there is no ledger, so a default run makes no
+// daemon call (design 1.4).
+func (a *App) remoteChildren(ctx context.Context, caller string, descendants []string) (live, removed []remoteChild, warnings []string) {
 	self, err := a.selfRef()
 	if err != nil {
-		return nil, []string{fmt.Sprintf("couldn't ask for children on other environments: %v", err)}
+		return nil, nil, []string{fmt.Sprintf("couldn't ask for children on other environments: %v", err)}
 	}
 	scope := a.workspaceScope(caller)
 	if !scope.WiderThanSelf() && self.ID == envscope.Local && !a.ledgerExists() {
-		return nil, nil
+		return nil, nil, nil
 	}
 	list, err := a.workspaces.List()
 	if err != nil {
-		return nil, []string{fmt.Sprintf("couldn't ask for children on other environments: %v", err)}
+		return nil, nil, []string{fmt.Sprintf("couldn't ask for children on other environments: %v", err)}
 	}
 	raw, err := a.callScope(ctx, self, "children", envproto.ScopeChildrenArgs{
 		ScopeCallerArgs: callerArgs(caller, list, scope),
 		Descendants:     descendants,
 	})
 	if err != nil {
-		return nil, []string{fmt.Sprintf("couldn't list the children on other environments: %v", err)}
+		return nil, nil, []string{fmt.Sprintf("couldn't list the children on other environments: %v", err)}
 	}
-	return remoteChildrenOf(raw, scope)
+	children, warnings := remoteChildrenOf(raw, scope)
+	live, removed = splitRemoved(children)
+	return live, removed, warnings
+}
+
+// splitRemoved is children in two: the live ones, and the removed ones.
+func splitRemoved(children []remoteChild) (live, removed []remoteChild) {
+	for i := range children {
+		if children[i].removed {
+			removed = append(removed, children[i])
+		} else {
+			live = append(live, children[i])
+		}
+	}
+	return live, removed
 }
 
 // ledgerExists reports whether the controller has a scope ledger.
@@ -93,6 +111,19 @@ func remoteChildrenOf(raw json.RawMessage, scope envscope.Scope) ([]remoteChild,
 		}
 		children = append(children, remoteChild{env: c.Environment, envID: ref.ID, id: c.Workspace, parent: c.Parent, role: c.Role, entry: c.Entry, rollup: rollupSteps(c.Rollup)})
 	}
+	for _, r := range res.Retained {
+		ref, ok := scope.ByName(r.Environment)
+		if !ok {
+			warnings = append(warnings, fmt.Sprintf("ignoring retained child %s on %s: that environment isn't in your scope", r.Workspace, r.Environment))
+			continue
+		}
+		steps := envscope.Steps{Total: r.Done, Done: r.Done, Retained: r.Done}
+		if !steps.Valid() {
+			warnings = append(warnings, fmt.Sprintf("ignoring the retained steps of %s on %s: out of range", r.Workspace, r.Environment))
+			continue
+		}
+		children = append(children, remoteChild{env: r.Environment, envID: ref.ID, id: r.Workspace, parent: r.Parent, removed: true, rollup: &steps})
+	}
 	return children, warnings
 }
 
@@ -102,7 +133,7 @@ func rollupSteps(r *envproto.ScopeRollup) *envscope.Steps {
 	if r == nil {
 		return nil
 	}
-	steps := envscope.Steps{Total: r.Total, Done: r.Done}
+	steps := envscope.Steps{Total: r.Total, Done: r.Done, Retained: r.Retained}
 	if !steps.Valid() {
 		return nil
 	}
@@ -115,7 +146,7 @@ func remoteSteps(rc *remoteChild) machine.Rollup {
 	if rc.rollup == nil {
 		return machine.Rollup{}
 	}
-	return machine.Rollup{Total: rc.rollup.Total, Done: rc.rollup.Done}
+	return machine.Rollup{Total: rc.rollup.Total, Done: rc.rollup.Done, Retained: rc.rollup.Retained}
 }
 
 // remoteRollup is rc's rollup from the controller as ws machine prints it, or
@@ -339,10 +370,10 @@ func (a *App) remoteLogs(ctx context.Context, rc *remoteChild, tail int) (machin
 }
 
 // listRemoteChildren is remoteChildren, with its warnings kept for the output.
-func (a *App) listRemoteChildren(ctx context.Context, caller string, descendants []string) []remoteChild {
-	children, warnings := a.remoteChildren(ctx, caller, descendants)
+func (a *App) listRemoteChildren(ctx context.Context, caller string, descendants []string) (live, removed []remoteChild) {
+	live, removed, warnings := a.remoteChildren(ctx, caller, descendants)
 	a.warned = append(a.warned, warnings...)
-	return children
+	return live, removed
 }
 
 // directRemoteIDs is the ids of the remote children that caller started.
@@ -409,7 +440,8 @@ func (a *App) remoteLogsOf(ctx context.Context, caller string, entries []lifetim
 	if !hasErrorCode(err, codeNotDescendant) && !hasErrorCode(err, codeWorkspaceNotFound) {
 		return err
 	}
-	rc, ok := remoteByID(a.listRemoteChildren(ctx, caller, descendantIDs(entryWorkspaces(entries), caller)), arg)
+	live, _ := a.listRemoteChildren(ctx, caller, descendantIDs(entryWorkspaces(entries), caller))
+	rc, ok := remoteByID(live, arg)
 	if !ok {
 		return err
 	}
@@ -514,7 +546,8 @@ func (a *App) warnRemote(t *waitTarget, err error) {
 }
 
 // nestRemoteProgress adds each remote child of the caller under its parent in
-// node, as a leaf (design 1.4).
+// node, as a leaf, and each removed one as a leaf with only its retained steps
+// (design 1.4, ADR 0092 D2).
 func (a *App) nestRemoteProgress(ctx context.Context, node *progressNodeJSON) error {
 	caller, _, err := a.progressCaller()
 	if err != nil {
@@ -524,10 +557,23 @@ func (a *App) nestRemoteProgress(ctx context.Context, node *progressNodeJSON) er
 	if err != nil {
 		return fmt.Errorf("listing workspaces: %w", err)
 	}
-	for _, rc := range a.listRemoteChildren(ctx, caller, descendantIDs(list, caller)) {
-		addLeaf(node, rc.parent, a.remoteLeaf(ctx, &rc))
+	live, removed := a.listRemoteChildren(ctx, caller, descendantIDs(list, caller))
+	for _, rc := range live {
+		leaf := a.remoteLeaf(ctx, &rc)
+		addLeaf(node, rc.parent, &leaf)
+	}
+	for _, rc := range removed {
+		leaf := removedLeaf(&rc)
+		addLeaf(node, rc.parent, &leaf)
 	}
 	return nil
+}
+
+// removedLeaf is a removed remote child in ws machine progress show: its
+// retained steps, with no progress of its own and no question to its
+// environment.
+func removedLeaf(rc *remoteChild) progressNodeJSON {
+	return progressNodeJSON{ID: rc.id, Removed: true, Rollup: rollupInfo(remoteSteps(rc)), Children: []progressNodeJSON{}}
 }
 
 // remoteLeaf is a remote child in ws machine progress show: its progress and
@@ -558,9 +604,9 @@ func (a *App) remoteLeaf(ctx context.Context, rc *remoteChild) progressNodeJSON 
 
 // addLeaf appends leaf under the node named parent, in n or below it, adds its
 // rollup to every node on the way down, and reports whether it found parent.
-func addLeaf(n *progressNodeJSON, parent string, leaf progressNodeJSON) bool {
+func addLeaf(n *progressNodeJSON, parent string, leaf *progressNodeJSON) bool {
 	if n.ID == parent {
-		n.Children = append(n.Children, leaf)
+		n.Children = append(n.Children, *leaf)
 		n.Rollup = addRollup(n.Rollup, leaf.Rollup)
 		return true
 	}

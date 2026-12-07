@@ -24,7 +24,7 @@ rollup are printed; `ws machine progress show` adds the descendants' `tree`:
 ```json
 {"id": "plan-1a2b3c4d",
  "progress": {"name": "fix login", "total": 3, "done": 1, "note": null, "updated_at": "2026-11-22T20:00:00Z"},
- "rollup": {"total": 3, "done": 1, "fraction": 0.3333}, "warnings": []}
+ "rollup": {"total": 3, "done": 1, "fraction": 0.3333, "retained": 0}, "warnings": []}
 ```
 
 ## Exit codes

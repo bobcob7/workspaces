@@ -41,15 +41,18 @@ export interface ListRowProps {
   readonly secondary?: ReactNode;
   readonly meta?: ReactNode;
   readonly trailing?: ReactNode;
+  /** Under the secondary text, across the text column (a progress bar). */
+  readonly footer?: ReactNode;
   readonly muted?: boolean;
 }
 
-export const ListRow = ({ leading, primary, secondary, meta, trailing, muted = false }: ListRowProps): JSX.Element => (
+export const ListRow = ({ leading, primary, secondary, meta, trailing, footer, muted = false }: ListRowProps): JSX.Element => (
   <div className={muted ? `${styles.rowContent} ${styles.muted}` : styles.rowContent}>
     {leading !== undefined ? <div className={styles.leading}>{leading}</div> : null}
     <div className={styles.text}>
       <div className={styles.primary}>{primary}</div>
       {secondary !== undefined ? <div className={styles.secondary}>{secondary}</div> : null}
+      {footer !== undefined ? <div className={styles.footer}>{footer}</div> : null}
     </div>
     {meta !== undefined || trailing !== undefined ? (
       <div className={styles.trailing}>

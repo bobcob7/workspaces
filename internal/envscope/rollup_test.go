@@ -209,3 +209,87 @@ func TestMerger_Below(t *testing.T) {
 		assert.Equal(t, Steps{}, m.Below(Local, []string{"nope"}))
 	})
 }
+
+// retainedUnder is removed child g-1 of env-c with 3 done steps, retained under env-b/parentWS.
+func retainedUnder(parentWS string) RetainedEntry {
+	return RetainedEntry{Environment: "env-c", Workspace: "g-1", Parent: Parent{Environment: "env-b", Workspace: parentWS}, Done: 3}
+}
+
+func TestSteps_Retained(t *testing.T) {
+	t.Run("Add sums retained steps and keeps them at most done", func(t *testing.T) {
+		got := Steps{Total: 3, Done: 2, Retained: 1}.Add(Steps{Total: 2, Done: 2, Retained: 2})
+		assert.Equal(t, Steps{Total: 5, Done: 4, Retained: 3}, got)
+	})
+	t.Run("Add saturating keeps retained at most done", func(t *testing.T) {
+		a := Steps{Total: MaxRollupSteps, Done: MaxRollupSteps, Retained: MaxRollupSteps - 1}
+		got := a.Add(Steps{Total: 1, Done: 1, Retained: 5})
+		assert.Equal(t, Steps{Total: MaxRollupSteps, Done: MaxRollupSteps, Retained: MaxRollupSteps}, got)
+		assert.True(t, got.Valid())
+	})
+	t.Run("Valid rejects retained above done or negative", func(t *testing.T) {
+		assert.False(t, Steps{Total: 3, Done: 1, Retained: 2}.Valid())
+		assert.False(t, Steps{Total: 3, Done: 2, Retained: -1}.Valid())
+		assert.True(t, Steps{Total: 3, Done: 2, Retained: 2}.Valid())
+	})
+}
+
+func TestListedOf_Retained(t *testing.T) {
+	t.Run("keeps the retained steps of a snapshot rollup", func(t *testing.T) {
+		listed, invalid, err := ListedOf("env-1", json.RawMessage(
+			`[{"id":"ip-1","rollup":{"total":4,"done":3,"retained":2}}]`))
+		require.NoError(t, err)
+		assert.Empty(t, invalid)
+		assert.Equal(t, []Listed{{Environment: "env-1", Workspace: "ip-1", Base: Steps{Total: 4, Done: 3, Retained: 2}}}, listed)
+	})
+	t.Run("retained above done makes the rollup invalid", func(t *testing.T) {
+		listed, invalid, err := ListedOf("env-1", json.RawMessage(
+			`[{"id":"ip-1","rollup":{"total":4,"done":1,"retained":2}}]`))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"ip-1"}, invalid)
+		assert.Equal(t, Steps{}, listed[0].Base)
+	})
+}
+
+func TestMerger_WithRetained(t *testing.T) {
+	t.Run("a retained child adds as a leaf of its parent in Of and Below", func(t *testing.T) {
+		m := NewMerger([]Listed{listedAt("env-b", "c-1", "", 2, 1)}, nil).
+			WithRetained([]RetainedEntry{retainedUnder("c-1")})
+		got, ok := m.Of("env-b", "c-1")
+		require.True(t, ok)
+		assert.Equal(t, Steps{Total: 5, Done: 4, Retained: 3}, got)
+		assert.Equal(t, Steps{Total: 3, Done: 3, Retained: 3}, m.Below("env-b", []string{"c-1"}))
+	})
+	t.Run("a retained child is skipped when it is listed again", func(t *testing.T) {
+		m := NewMerger([]Listed{
+			listedAt("env-b", "c-1", "", 2, 1),
+			listedAt("env-c", "g-1", "", 1, 1),
+		}, nil).WithRetained([]RetainedEntry{retainedUnder("c-1")})
+		got, ok := m.Of("env-b", "c-1")
+		require.True(t, ok)
+		assert.Equal(t, Steps{Total: 2, Done: 1}, got)
+	})
+	t.Run("a retained child is skipped when a ledger entry has its key", func(t *testing.T) {
+		ledger := []Entry{ledgerChild("env-c", "g-1", "env-b", "c-1")}
+		m := NewMerger([]Listed{listedAt("env-b", "c-1", "", 2, 1)}, ledger).
+			WithRetained([]RetainedEntry{retainedUnder("c-1")})
+		got, ok := m.Of("env-b", "c-1")
+		require.True(t, ok)
+		assert.Equal(t, Steps{Total: 2, Done: 1}, got)
+	})
+	t.Run("a retained child under a parent that is not listed adds to nothing", func(t *testing.T) {
+		m := NewMerger([]Listed{listedAt("env-b", "c-1", "", 2, 1)}, nil).
+			WithRetained([]RetainedEntry{retainedUnder("other")})
+		assert.Equal(t, Steps{}, m.Below("env-b", []string{"c-1"}))
+	})
+	t.Run("a retained child is counted once when repeated", func(t *testing.T) {
+		r := retainedUnder("c-1")
+		m := NewMerger([]Listed{listedAt("env-b", "c-1", "", 2, 1)}, nil).WithRetained([]RetainedEntry{r, r})
+		assert.Equal(t, Steps{Total: 3, Done: 3, Retained: 3}, m.Below("env-b", []string{"c-1"}))
+	})
+	t.Run("Live reports listed and ledger keys", func(t *testing.T) {
+		m := NewMerger([]Listed{listedAt("env-b", "c-1", "", 2, 1)}, []Entry{ledgerChild("env-c", "g-1", "env-b", "c-1")})
+		assert.True(t, m.Live("env-b", "c-1"))
+		assert.True(t, m.Live("env-c", "g-1"))
+		assert.False(t, m.Live("env-c", "g-2"))
+	})
+}
