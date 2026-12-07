@@ -193,13 +193,19 @@ func (s *Session) Approve(ctx context.Context, d session.Decision) error {
 // Stop is the person's stop: close stdin, Grace, SIGTERM the group, KillWait,
 // SIGKILL the group; exit = "stopped" and the marker is removed.
 func (s *Session) Stop(ctx context.Context) error {
-	return s.end(ctx, func(l *loop) (bool, error) { return true, l.beginStop(false) })
+	return s.end(ctx, func(l *loop) (bool, error) {
+		l.beginStop(false)
+		return true, nil
+	})
 }
 
 // Shutdown is the daemon's: SIGTERM the group now, ShutdownWait, SIGKILL; exit
 // stays unset and the marker stays, so the next daemon resumes.
 func (s *Session) Shutdown(ctx context.Context) error {
-	return s.end(ctx, func(l *loop) (bool, error) { return true, l.beginStop(true) })
+	return s.end(ctx, func(l *loop) (bool, error) {
+		l.beginStop(true)
+		return true, nil
+	})
 }
 
 // end runs a command that ends the loop and waits until the goroutine is gone.
@@ -279,6 +285,7 @@ type pendingAsk struct {
 // it, except for the reader goroutines, which send on events.
 type loop struct {
 	s          *Session
+	ctx        context.Context //nolint:containedctx // the goroutine outlives Open; starts it makes use this, detached from Open's cancellation.
 	claudeRun  runner.ClaudeRun
 	token      Resolved
 	redact     func(string) string
@@ -340,7 +347,7 @@ func (s *Session) setup(ctx context.Context) (*loop, error) {
 	s.stopStale(ctx, &prev)
 	red := tools.NewRedactor(secretValues(s.cfg.RunnerEnv, token)...)
 	l := &loop{
-		s: s, claudeRun: *run.Claude, token: token, redact: red.Redact,
+		s: s, ctx: context.WithoutCancel(ctx), claudeRun: *run.Claude, token: token, redact: red.Redact,
 		tracker: NewTracker(s.clock), prompt: run.Prompt,
 		events: make(chan childEvent, 64), done: make(chan struct{}),
 		idleSince: s.clock(), interrupted: prev.Interrupted,
@@ -808,8 +815,7 @@ func (l *loop) tick() {
 // restartAfterFailure starts claude again after one died before system/init
 // and writes the held turn once more: no tool can have run before init.
 func (l *loop) restartAfterFailure(text string) {
-	ctx := context.Background()
-	if err := l.start(ctx, l.started); err != nil {
+	if err := l.start(l.ctx, l.started); err != nil {
 		l.s.log.Warn("restarting claude failed", "error", err.Error())
 		l.fail("starting claude: "+err.Error(), "")
 		return
@@ -827,7 +833,7 @@ func (l *loop) drain() {
 	queue := l.queue
 	l.queue = nil
 	for _, text := range queue {
-		if err := l.send1(context.Background(), text); err != nil {
+		if err := l.send1(l.ctx, text); err != nil {
 			l.s.log.Warn("writing a queued turn failed", "error", err.Error())
 		}
 	}
@@ -989,7 +995,7 @@ func (l *loop) closeStdin() {
 
 // beginStop starts step 6 (the person's stop: close stdin and let the turn
 // finish) or step 7 (the daemon's shutdown: SIGTERM the group now).
-func (l *loop) beginStop(shutdown bool) error {
+func (l *loop) beginStop(shutdown bool) {
 	l.stopping = true
 	l.shutdown = shutdown
 	l.retry = nil
@@ -998,19 +1004,18 @@ func (l *loop) beginStop(shutdown bool) error {
 	}
 	c := l.child
 	if c == nil {
-		return nil
+		return
 	}
 	now := l.s.clock()
 	if shutdown {
 		c.termAt = now
 		c.killAt = now.Add(l.s.cfg.ShutdownWait)
 		l.escalate(now)
-		return nil
+		return
 	}
 	c.termAt = now.Add(l.s.cfg.Grace)
 	c.killAt = c.termAt.Add(l.s.cfg.KillWait)
 	l.closeStdin()
-	return nil
 }
 
 // escalate is SIGTERM after the grace and SIGKILL after that, both to the

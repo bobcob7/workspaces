@@ -37,7 +37,7 @@ func TestApp_newRunnerCmd(t *testing.T) {
 		for _, sub := range cmd.Commands() {
 			names = append(names, sub.Name())
 		}
-		assert.ElementsMatch(t, []string{"check", "claude", "run", "stop"}, names)
+		assert.ElementsMatch(t, []string{"check", "run", "stop"}, names)
 	})
 	t.Run("without an operation prints its help", func(t *testing.T) {
 		app, stdout, _ := newTestApp()
