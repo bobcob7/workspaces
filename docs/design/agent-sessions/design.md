@@ -442,7 +442,7 @@ type Provider interface {
 }
 
 type StopOptions struct {
-	Grace   time.Duration // close stdin, wait this long before SIGTERM; 0 = 30 s
+	Grace   time.Duration // interrupt and close stdin, wait this long before SIGTERM; 0 = 5 s
 	Discard bool
 }
 
@@ -504,11 +504,29 @@ Life of one session:
      start it first with `--resume`;
    - `Approve(d)` from the approve route, and a `control_request`
      `can_use_tool`: apply the policy (§5.5).
-6. Stop (`Supervisor.Stop`, `ws stop`, `ws machine rm`): close stdin
-   (the current turn finishes, C§f F1); after the grace (30 s) SIGTERM
-   the group; after 10 s SIGKILL the group (never SIGKILL `claude`
-   alone: it orphans tool processes, C§f F5). Record
-   `exit = "stopped"`.
+6. Stop (`Supervisor.Stop`, `ws stop`, `ws machine rm`): a person's stop
+   must not wait for the turn (closing stdin alone is a graceful drain,
+   C§f F1, and a busy child took 183 s to remove). So: deny a pending
+   approval; write the `interrupt` control_request
+   (`{"type":"control_request","request_id":"ws-stop-<n>","request":{"subtype":"interrupt"}}`);
+   close stdin. Measured with `claude` 2.1.337 and fake-anthropic: a
+   running Bash tool (`python3 -c 'import time;time.sleep(300)'`) dies at
+   once, `claude` answers `control_response` success, ends the turn with
+   a `result` (`subtype: error_during_execution`, `is_error: true`,
+   `terminal_reason: aborted_tools`) and exits 1 on the closed stdin
+   also when stdin is closed right after the request. After
+   the grace (**5 s**, `SessionConfig.Grace`) SIGTERM the group; **5 s**
+   later (`KillWait`, 10 s after the stop began) SIGKILL the group (never
+   SIGKILL `claude` alone: it orphans tool processes, C§f F5). `claude`
+   starts in its own process group (`Setpgid`), so the group holds `claude`
+   and its tools. What can survive a SIGKILL of the group: a process that
+   left it with `setsid`/`setpgid` (a daemonized background job, a tool
+   that starts its own session); `ws` does not chase those. Record
+   `exit = "stopped"`: the `error_during_execution` result of the
+   interrupt is an ended turn (state `idle`, never `failed`, no
+   `interrupted` block), the stop then sets `state = "stopped"`, and
+   `ws machine wait` reports outcome `missing` (a stopped child with no
+   verdict, as in the table of §7), not `interrupted`.
 7. Daemon shutdown (restart, upgrade, `ws daemon stop`): SIGTERM every
    session's group at once (C§f F2, F6: exit 143, no orphans, the user
    turn is kept), wait up to 10 s, SIGKILL what is left. `exit` stays
@@ -884,7 +902,7 @@ never finished".
 | Reboot | as a daemon restart: autostart (ADR 0068), `Reconcile`, `interrupted` where a marker was left |
 | The next message (provider `Send`, the send route, `ws continue <id>` by a person) | clears `interrupted`, writes a new marker, starts `claude --resume <uuid>` (C§e R2: the conversation and a new env are picked up), then writes the message |
 | A first turn whose conversation is not on disk | the only resend: `claude` never recorded the turn (no `<config dir>/projects/*/<uuid>.jsonl`), so no tool ran; the next start uses `--session-id` and the prompt from `run.toml` |
-| Person stops it (`ws stop`, `ws machine rm`) | `Supervisor.Stop` calls the session's stop: stdin close, 30 s, SIGTERM, 10 s, SIGKILL group; `exit = "stopped"`, marker removed |
+| Person stops it (`ws stop`, `ws machine rm`) | `Supervisor.Stop` calls the session's stop: interrupt request and stdin close, 5 s, SIGTERM to the group, 5 s, SIGKILL to the group (a busy child ends in about 1 s, at most 10 s); `exit = "stopped"`, marker removed |
 | Config dir moved or wiped | `No conversation found` → `failed`, not retried |
 
 **What the parent sees.** `lifetime` maps `status.json`'s

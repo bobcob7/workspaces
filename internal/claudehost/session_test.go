@@ -11,7 +11,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -683,6 +685,57 @@ func TestSession_Stop(t *testing.T) {
 		require.NotNil(t, st.Exit)
 		assert.Equal(t, "stopped", *st.Exit)
 	})
+	t.Run("an explicit stop interrupts a running tool before it closes stdin", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "auto")
+		r.cfg.RunnerEnv["FAKECLAUDE_HONOR_INTERRUPT"] = "1"
+		toolPID := filepath.Join(t.TempDir(), "toolpid")
+		r.cfg.RunnerEnv["FAKECLAUDE_TOOLPID"] = toolPID
+		r.cfg.Run.Prompt = "tool"
+		s := r.open(t)
+		r.awaitStatus(t, "working with a child", func(st *runner.Status) bool { return st.State == "working" && st.ChildPID != 0 })
+		pid := awaitPID(t, toolPID)
+		begin := time.Now()
+		require.NoError(t, s.Stop(t.Context()))
+		assert.Less(t, time.Since(begin), 3*time.Second, "the interrupt, not the grace, ended the turn")
+		assert.Contains(t, flatten(r.stdinLog(t)), "INTERRUPT", "claude was sent the interrupt control_request")
+		assert.False(t, processAlive(pid), "the tool process is gone")
+		st := r.status(t)
+		require.NotNil(t, st.Exit)
+		assert.Equal(t, "stopped", *st.Exit, "the outcome is stopped, not a failure")
+		assert.Equal(t, "stopped", st.State)
+		assert.Nil(t, st.Interrupted, "an explicit stop is not an interrupted turn")
+		assert.Nil(t, r.marker(t))
+		assert.InDelta(t, 0, r.events(t, "exit")[0]["code"], 0, "not SIGTERMed")
+	})
+	t.Run("a claude that ignores stdin and SIGTERM dies with its tool, group and all", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "auto")
+		r.cfg.RunnerEnv["FAKECLAUDE_TERM_MS"] = "60000"
+		toolPID := filepath.Join(t.TempDir(), "toolpid")
+		r.cfg.RunnerEnv["FAKECLAUDE_TOOLPID"] = toolPID
+		r.cfg.Grace = 100 * time.Millisecond
+		r.cfg.KillWait = 200 * time.Millisecond
+		r.cfg.Run.Prompt = "tool"
+		s := r.open(t)
+		r.awaitStatus(t, "working with a child", func(st *runner.Status) bool { return st.State == "working" && st.ChildPID != 0 })
+		tool := awaitPID(t, toolPID)
+		group := r.status(t).ChildPID
+		begin := time.Now()
+		require.NoError(t, s.Stop(t.Context()))
+		assert.Less(t, time.Since(begin), 3*time.Second)
+		assert.False(t, processAlive(tool), "the tool was killed with claude")
+		require.ErrorIs(t, syscall.Kill(-group, 0), syscall.ESRCH, "no process is left in claude's group")
+		st := r.status(t)
+		require.NotNil(t, st.Exit)
+		assert.Equal(t, "stopped", *st.Exit)
+	})
+	t.Run("the default stop timings end a busy child within 10 s", func(t *testing.T) {
+		t.Parallel()
+		s := NewSession(SessionConfig{}, nil, nil, nil, nil)
+		assert.LessOrEqual(t, s.cfg.Grace, 5*time.Second)
+		assert.LessOrEqual(t, s.cfg.Grace+s.cfg.KillWait, 10*time.Second)
+	})
 	t.Run("a stop of a session with no claude records the exit at once", func(t *testing.T) {
 		t.Parallel()
 		r := newRig(t, "auto")
@@ -976,4 +1029,38 @@ func mustJSON(t *testing.T, v any) []byte {
 	b, err := json.Marshal(v)
 	require.NoError(t, err)
 	return b
+}
+
+// awaitPID waits for the fake's tool to write its pid to path.
+func awaitPID(t *testing.T, path string) int {
+	t.Helper()
+	var pid int
+	require.Eventually(t, func() bool {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return false
+		}
+		pid, err = strconv.Atoi(string(data))
+		return err == nil
+	}, waitFor, 10*time.Millisecond, "the fake never started its tool")
+	return pid
+}
+
+// processAlive reports whether pid is a live process; a zombie is dead.
+func processAlive(pid int) bool {
+	out, err := exec.CommandContext(context.Background(), "ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
+	if err != nil {
+		return false
+	}
+	stat := strings.TrimSpace(string(out))
+	return stat != "" && !strings.HasPrefix(stat, "Z")
+}
+
+// flatten joins the per-start stdin logs.
+func flatten(starts [][]string) []string {
+	var all []string
+	for _, s := range starts {
+		all = append(all, s...)
+	}
+	return all
 }

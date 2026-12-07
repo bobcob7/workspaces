@@ -6,7 +6,12 @@
 // the control_response; "leak" answers with the OAuth token it was given; "hang" never answers and ignores EOF;
 // "die" exits 3 before init; "diemid" writes init and an assistant line, then
 // exits 3; "hold" writes init and an assistant line and then waits until it is
-// signalled. EOF exits 0. SIGTERM waits $FAKECLAUDE_TERM_MS, then exits
+// signalled. "tool" starts a long-running tool process in claude's process
+// group (its pid goes to $FAKECLAUDE_TOOLPID), writes init and an assistant
+// line, and then either honours an interrupt control_request (when
+// $FAKECLAUDE_HONOR_INTERRUPT is 1: it kills the tool, writes an
+// error_during_execution result, and exits 0 on EOF) or ignores stdin, EOF
+// included. Every interrupt it reads is logged as "INTERRUPT". EOF exits 0. SIGTERM waits $FAKECLAUDE_TERM_MS, then exits
 // 143. Once the SIGTERM handler is installed it creates $FAKECLAUDE_READY, if
 // set, so a test can wait for it before signalling. Every start appends
 // "START" and its argv to $FAKECLAUDE_ARGV.
@@ -20,6 +25,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
 	"strconv"
 	"strings"
@@ -69,6 +75,9 @@ func main() {
 			os.Exit(3)
 		case text == "die":
 			os.Exit(3)
+		case text == "tool":
+			runTool(out, sc, session)
+			return
 		case text == "hang":
 			select {}
 		case text == "ask" || strings.HasPrefix(text, "ask "):
@@ -83,6 +92,57 @@ func main() {
 			answer(out, session, turns, "hello "+text)
 		}
 	}
+}
+
+// runTool is the "tool" turn: a tool process in claude's group, and either an
+// honoured interrupt or a claude that ignores stdin.
+func runTool(out *json.Encoder, sc *bufio.Scanner, session string) {
+	tool := exec.Command("sh", "-c", "exec sleep 300", "fakeclaude-tool-marker")
+	if err := tool.Start(); err != nil {
+		fmt.Fprintln(os.Stderr, "starting the tool:", err)
+		os.Exit(4)
+	}
+	if path := os.Getenv("FAKECLAUDE_TOOLPID"); path != "" {
+		_ = os.WriteFile(path, []byte(strconv.Itoa(tool.Process.Pid)), 0o600)
+	}
+	initLine(out, session)
+	assistant(out, session, "running a tool")
+	if os.Getenv("FAKECLAUDE_HONOR_INTERRUPT") != "1" {
+		select {}
+	}
+	for sc.Scan() {
+		var line struct {
+			Type    string `json:"type"`
+			Request struct {
+				Subtype string `json:"subtype"`
+			} `json:"request"`
+		}
+		if json.Unmarshal(sc.Bytes(), &line) != nil || line.Type != "control_request" || line.Request.Subtype != "interrupt" {
+			continue
+		}
+		logRaw("INTERRUPT")
+		_ = tool.Process.Kill()
+		_ = out.Encode(map[string]any{
+			"type": "result", "subtype": "error_during_execution", "is_error": true, "num_turns": 1,
+			"stop_reason": "tool_use", "terminal_reason": "aborted_tools", "session_id": session,
+			"usage":          map[string]any{"input_tokens": 1, "output_tokens": 1},
+			"total_cost_usd": 0, "permission_denials": []any{},
+		})
+	}
+}
+
+// logRaw appends one line to $FAKECLAUDE_LOG.
+func logRaw(text string) {
+	path := os.Getenv("FAKECLAUDE_LOG")
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintln(f, text)
 }
 
 // answer writes one turn: init, an assistant message, and the result.

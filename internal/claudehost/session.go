@@ -27,8 +27,8 @@ import (
 )
 
 const (
-	defaultGrace           = 30 * time.Second
-	defaultKillWait        = 10 * time.Second
+	defaultGrace           = 5 * time.Second
+	defaultKillWait        = 5 * time.Second
 	defaultShutdownWait    = 10 * time.Second
 	defaultPoll            = 250 * time.Millisecond
 	defaultApprovalTimeout = 10 * time.Minute
@@ -62,8 +62,8 @@ type SessionConfig struct {
 	ConfigDir      string            // ws CONFIG_DIR, for the default token file
 	OwnerPID       int               // the daemon's pid, written as status.json pid
 	OwnerStartedAt time.Time
-	Grace          time.Duration   // stop: stdin closed to SIGTERM; 30 s
-	KillWait       time.Duration   // stop: SIGTERM to SIGKILL; 10 s
+	Grace          time.Duration   // stop: interrupt and stdin closed to SIGTERM; 5 s
+	KillWait       time.Duration   // stop: SIGTERM to SIGKILL; 5 s (10 s in all)
 	ShutdownWait   time.Duration   // shutdown: SIGTERM to SIGKILL; 10 s
 	Poll           time.Duration   // housekeeping tick; 250 ms
 	Backoff        []time.Duration // waits after a claude died before init; 5 s, 30 s, 2 min
@@ -191,8 +191,8 @@ func (s *Session) Approve(ctx context.Context, d session.Decision) error {
 	return s.do(ctx, func(l *loop) (bool, error) { return false, l.approve(&d) })
 }
 
-// Stop is the person's stop: close stdin, Grace, SIGTERM the group, KillWait,
-// SIGKILL the group; exit = "stopped" and the marker is removed.
+// Stop is the person's stop: interrupt the turn, close stdin, Grace, SIGTERM
+// the group, KillWait, SIGKILL the group; exit = "stopped" and the marker is removed.
 func (s *Session) Stop(ctx context.Context) error {
 	return s.end(ctx, func(l *loop) (bool, error) {
 		l.beginStop(false)
@@ -313,6 +313,7 @@ type loop struct {
 	retry       *retryStart
 	lastText    string // the turn in flight, in memory only, for a start that died before init
 	stopping    bool
+	stopSeq     int
 	shutdown    bool
 	waiters     []chan error
 	lastWritten runner.Status
@@ -1009,8 +1010,7 @@ func (l *loop) closeStdin() {
 	}
 }
 
-// beginStop starts step 6 (the person's stop: close stdin and let the turn
-// finish) or step 7 (the daemon's shutdown: SIGTERM the group now).
+// beginStop starts step 6 (the person's stop: interrupt the turn, close stdin) or step 7 (the daemon's shutdown: SIGTERM the group now).
 func (l *loop) beginStop(shutdown bool) {
 	l.stopping = true
 	l.shutdown = shutdown
@@ -1031,7 +1031,24 @@ func (l *loop) beginStop(shutdown bool) {
 	}
 	c.termAt = now.Add(l.s.cfg.Grace)
 	c.killAt = c.termAt.Add(l.s.cfg.KillWait)
+	l.interrupt()
 	l.closeStdin()
+}
+
+// interrupt asks claude to abort the turn in flight, so a stop does not wait
+// for it (a running tool dies at once). Claude answers with an
+// error_during_execution result, which the session reads as an ended turn
+// (idle), and the stop then records exit = "stopped". A failed write is only
+// logged: the grace and the signals still end the process.
+func (l *loop) interrupt() {
+	c := l.child
+	if c == nil || c.stdinClosed {
+		return
+	}
+	l.stopSeq++
+	if err := l.writeLine(claude.InterruptRequest(fmt.Sprintf("ws-stop-%d", l.stopSeq))); err != nil {
+		l.s.log.Warn("interrupting claude failed", "error", err.Error())
+	}
 }
 
 // escalate is SIGTERM after the grace and SIGKILL after that, both to the

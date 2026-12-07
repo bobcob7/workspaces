@@ -396,6 +396,26 @@ func UserTurn(text string) []byte {
 	return append(line, '\n')
 }
 
+// interruptRequest is the stdin line that interrupts the turn in flight.
+type interruptRequest struct {
+	Type      string           `json:"type"`
+	RequestID string           `json:"request_id"`
+	Request   interruptSubtype `json:"request"`
+}
+
+type interruptSubtype struct {
+	Subtype string `json:"subtype"`
+}
+
+// InterruptRequest is the stdin line that interrupts the turn in flight:
+// claude aborts the running tools (they die at once), ends the turn with an
+// error_during_execution result, and answers with a success control_response.
+func InterruptRequest(requestID string) []byte {
+	// A struct of strings always marshals.
+	line, _ := json.Marshal(interruptRequest{Type: "control_request", RequestID: requestID, Request: interruptSubtype{Subtype: "interrupt"}})
+	return append(line, '\n')
+}
+
 // controlEnvelope is the stdin line answering a control_request.
 type controlEnvelope struct {
 	Type     string       `json:"type"`

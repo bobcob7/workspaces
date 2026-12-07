@@ -143,7 +143,7 @@ type Provider interface {
 
 // StopOptions controls how a session's process ends.
 type StopOptions struct {
-	Grace   time.Duration // close stdin, wait this long before SIGTERM; 0 = 30 s
+	Grace   time.Duration // interrupt and close stdin, wait this long before SIGTERM; 0 = 5 s
 	Discard bool
 }
 
