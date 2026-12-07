@@ -1,5 +1,5 @@
 // Command fake-anthropic serves a deterministic, fault-injectable imitation of
-// the Anthropic Messages API. See internal/fakeanthropic/cmd.
+// the Anthropic Messages API. See internal/fakeanthropic/fakecmd.
 package main
 
 import (
@@ -9,7 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/bobcob7/workspaces/internal/fakeanthropic/cmd"
+	"github.com/bobcob7/workspaces/internal/fakeanthropic/fakecmd"
 )
 
 func main() {
@@ -23,5 +23,5 @@ func main() {
 func execute(logger *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return cmd.NewCommand(logger).ExecuteContext(ctx)
+	return fakecmd.NewCommand(logger).ExecuteContext(ctx)
 }

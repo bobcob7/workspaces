@@ -1,4 +1,4 @@
-package cmd
+package fakecmd
 
 import (
 	"bytes"

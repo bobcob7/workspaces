@@ -4,7 +4,7 @@ A deterministic, fault-injectable imitation of the Anthropic Messages API.
 It lets the real `claude` binary run in tests without a login. It is a
 test tool, built by `make fakes` into `bin/fake-anthropic` and never shipped.
 Design: [design.md](design.md) section 4. Code: `internal/fakeanthropic`,
-`internal/fakeanthropic/cmd`, `cmd/fake-anthropic`.
+`internal/fakeanthropic/fakecmd`, `cmd/fake-anthropic`.
 
 ## Flags
 

@@ -87,7 +87,7 @@ linters:
             - "!**/internal/cli/**"
             - "!**/cmd/ws/**"
             - "!**/internal/fakeollama/cmd/**"
-            - "!**/internal/fakeanthropic/cmd/**"
+            - "!**/internal/fakeanthropic/fakecmd/**"
           deny:
             - pkg: github.com/spf13/cobra
               desc: cobra is imported only by internal/cli and cmd/ws (ADR 0005)
