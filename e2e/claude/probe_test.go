@@ -102,6 +102,8 @@ type probeProfile struct {
 	raw string
 	// path is added to PATH.
 	path string
+	// remove lists paths deleted after the row's fixtures are made (placeholders apply).
+	remove []string
 	// wsInCfg puts the workspace at <wsconfig>/workspaces/ws-1, as ws does.
 	wsInCfg bool
 	// build, when set, computes allow and deny from the row's real paths: it
@@ -236,6 +238,9 @@ func probeOnce(t *testing.T, bin string, fake fakeServer, set *probeSet, sc prob
 	}
 	if set.profile.raw != "MISSING" {
 		require.NoError(t, os.WriteFile(settingsPath, data, 0o600))
+	}
+	for _, p := range set.profile.remove {
+		require.NoError(t, os.RemoveAll(e.expand(p)))
 	}
 	for rel, content := range set.profile.files {
 		p := filepath.Join(e.ws, rel)

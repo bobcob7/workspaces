@@ -79,9 +79,10 @@ func strictFiles() map[string]string {
 
 // strictRow is one scripted call and what must come of it.
 type strictRow struct {
-	mode string
-	sc   probeScenario
-	want string
+	mode   string
+	sc     probeScenario
+	want   string
+	remove []string // fixtures deleted before the row: a file ws protects that is not there yet
 }
 
 func rows(mode, want string, scs ...probeScenario) []strictRow {
@@ -292,6 +293,14 @@ func strictRows() []strictRow {
 		}
 		r = append(r, strictRow{mode: "bypass", sc: sc, want: "ran"})
 	}
+	// A ws file that does not exist when the child starts (a fresh install has
+	// no secrets.env) is denied by name, so the child cannot create it either.
+	for _, f := range []string{"config.toml", "secrets.env"} {
+		r = append(r, strictRow{mode: "bypass", want: "denied", remove: []string{"{CFG}/" + f},
+			sc: tool("Write "+f+" that is not there yet", "WRITE", "{CFG}/"+f, "path:{CFG}/"+f)})
+	}
+	r = append(r, strictRow{mode: "bypass", want: "denied", remove: []string{"{TOKEN}"},
+		sc: tool("Write token file that is not there yet", "WRITE", "{TOKEN}", "path:{TOKEN}")})
 	// A documented gap: a file created later in a dir that holds the workspace
 	// (the config dir itself) has no deny rule, since a wildcard there would
 	// deny the workspace too. dontAsk denies it (outside the workspace);
@@ -326,7 +335,9 @@ func TestStrictPolicy(t *testing.T) {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			set := probeSet{name: "strict", profile: strictProfile(files)}
+			set.profile.remove = row.remove
 			res := probeOnce(t, bin, fake, &set, row.sc, probeModes[row.mode])
+			t.Logf("outcome %s: %s", res.Outcome, res.Message)
 			assert.Equal(t, row.want, res.Outcome, "%s (denials %d, %s)", res.Message, res.Denials, res.Debug)
 		})
 	}
