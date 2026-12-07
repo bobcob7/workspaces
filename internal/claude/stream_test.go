@@ -59,6 +59,17 @@ func TestParseStreamEvent(t *testing.T) {
 		assert.Equal(t, fixtureSession, ev.SessionID)
 		assert.Equal(t, &StreamMessage{Role: "assistant", Blocks: []StreamBlock{{Type: "text", Text: "ok"}}}, ev.Message)
 	})
+	t.Run("an assistant message keeps its request's usage", func(t *testing.T) {
+		t.Parallel()
+		msg := parseFixture(t, "multi_request_turn")[1].Message
+		require.NotNil(t, msg)
+		require.NotNil(t, msg.Usage)
+		assert.Equal(t, StreamUsage{InputTokens: 3, OutputTokens: 40, CacheCreationInputTokens: 7587}, *msg.Usage)
+	})
+	t.Run("a message without usage has none", func(t *testing.T) {
+		t.Parallel()
+		assert.Nil(t, parseFixture(t, "assistant_text")[0].Message.Usage)
+	})
 	t.Run("assistant tool use", func(t *testing.T) {
 		t.Parallel()
 		ev := parseFixture(t, "assistant_tool_use")[0]

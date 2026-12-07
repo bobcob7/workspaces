@@ -32,6 +32,9 @@ type StreamMessage struct {
 	Role   string
 	Error  string
 	Blocks []StreamBlock
+	// Usage is the tokens of the one API request behind an assistant
+	// message; nil when the line has none.
+	Usage *StreamUsage
 }
 
 // StreamBlock is one content block of a message.
@@ -165,6 +168,7 @@ func parseMessage(line []byte, ev *StreamEvent) error {
 			Role    string         `json:"role"`
 			Error   string         `json:"error"`
 			Content jsontext.Value `json:"content"`
+			Usage   *wireUsage     `json:"usage"`
 		} `json:"message"`
 	}
 	if err := json.Unmarshal(line, &w); err != nil {
@@ -177,6 +181,10 @@ func parseMessage(line []byte, ev *StreamEvent) error {
 	msg := &StreamMessage{Role: w.Message.Role, Error: w.Message.Error, Blocks: blocks}
 	if msg.Error == "" {
 		msg.Error = w.Error
+	}
+	if w.Message.Usage != nil {
+		u := StreamUsage(*w.Message.Usage)
+		msg.Usage = &u
 	}
 	ev.SessionID = w.SessionID
 	ev.Message = msg
