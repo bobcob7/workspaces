@@ -28,6 +28,7 @@ type Request struct {
 	SystemLength  int      `json:"system_length"`
 	APIKey        bool     `json:"x_api_key"`
 	Authorization bool     `json:"authorization"`
+	BodyBytes     int      `json:"body_bytes"`
 }
 
 // Server is a fake Anthropic Messages API.
@@ -85,7 +86,9 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req, parseErr := parseMessages(body)
-	s.record(requestOf(r, req))
+	call := requestOf(r, req)
+	call.BodyBytes = len(body)
+	s.record(call)
 	fault, done := s.inject(r.Context(), w, target{model: req.Model, stream: req.Stream})
 	if done {
 		return
@@ -129,7 +132,9 @@ func (s *Server) handleCountTokens(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req, parseErr := parseMessages(body)
-	s.record(requestOf(r, req))
+	call := requestOf(r, req)
+	call.BodyBytes = len(body)
+	s.record(call)
 	if _, done := s.inject(r.Context(), w, target{model: req.Model}); done {
 		return
 	}

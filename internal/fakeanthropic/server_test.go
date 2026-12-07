@@ -228,6 +228,7 @@ func TestRequestRecording(t *testing.T) {
 			SystemLength:  4,
 			APIKey:        true,
 			Authorization: true,
+			BodyBytes:     len(body),
 		}, reqs[0])
 	})
 	t.Run("records requests that have no headers as sending neither", func(t *testing.T) {

@@ -6,7 +6,7 @@ PLATFORMS := darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64 win
 # filtered from packages that also have unix-only tests.
 WINDOWS_TESTS := ./internal/lockfile ./internal/privfile ./internal/procgroup ./internal/envproto ./internal/redact ./internal/power ./internal/llm ./internal/telemetry
 
-.PHONY: build windows-exe test test-race test-windows fakes e2e-runner e2e-wiki e2e-claude lint fmt generate dist clean desktop desktop-dev desktop-test online online-image online-smoke
+.PHONY: build windows-exe test test-race test-windows fakes e2e-runner e2e-wiki e2e-claude measure-profile lint fmt generate dist clean desktop desktop-dev desktop-test online online-image online-smoke
 
 build:
 	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o $(BIN)/ws ./cmd/ws
@@ -60,6 +60,11 @@ e2e-wiki: build
 # It skips without claude on PATH; it never reaches Anthropic.
 e2e-claude: build fakes
 	WS_E2E_CLAUDE=1 go test -tags e2e -p 1 -timeout 15m ./e2e/claude/
+
+# The headless claude profile's cost (design section 6.3). REAL=1 uses the
+# user's own login and spends real tokens.
+measure-profile:
+	REAL=$(REAL) BIN=$(BIN) bash scripts/measure-profile.sh
 
 lint:
 	go tool golangci-lint run ./...

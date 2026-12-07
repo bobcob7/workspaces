@@ -1,0 +1,26 @@
+{
+  "autoMemoryEnabled": false,
+  "permissions": {
+    "allow": [
+      "Bash(git *)",
+      "Bash(go *)",
+      "Bash(make *)",
+      "Bash(ws machine *)",
+      "Bash(gh *)",
+      "Bash(jq *)",
+      "Read",
+      "Edit",
+      "Write",
+      "Glob",
+      "Grep"
+    ],
+    "deny": [
+      "Bash(ws restart*)",
+      "Bash(claude daemon*)",
+      "Bash(pkill -f*)",
+      "Bash(git push --force*)"
+    ]
+  },
+  "hooks": {},
+  "env": {}
+}
