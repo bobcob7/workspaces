@@ -567,6 +567,38 @@ func TestReader_runner_claudeHeadless(t *testing.T) {
 			assert.Nil(t, sess.Blocked)
 		})
 	}
+	t.Run("the permission policy is status.json's, else run.toml's with strict for an empty one", func(t *testing.T) {
+		assert.Equal(t, "auto", judged(t, &runner.Status{State: "idle", PermissionPolicy: "auto"}, "working").PermissionPolicy)
+		f := newFixture(t)
+		f.m.UseRunners(&runnerReaderMock{
+			ExistsFunc: func(string) bool { return true },
+			StateFunc: func(string, time.Time) (string, int, *runner.Status, *runner.Run) {
+				return "working", 42, nil, &runner.Run{Claude: &runner.ClaudeRun{Policy: "bypass"}}
+			},
+		})
+		sess, _ := newReader(f.m, false).judge(t.Context(), "x", rec)
+		assert.Equal(t, "bypass", sess.PermissionPolicy, "no status yet: the run's own policy")
+		f.m.UseRunners(&runnerReaderMock{
+			ExistsFunc: func(string) bool { return true },
+			StateFunc: func(string, time.Time) (string, int, *runner.Status, *runner.Run) {
+				return "working", 42, nil, &runner.Run{Claude: &runner.ClaudeRun{}}
+			},
+		})
+		sess, _ = newReader(f.m, false).judge(t.Context(), "x", rec)
+		assert.Equal(t, "strict", sess.PermissionPolicy, "an empty policy is the default")
+	})
+	t.Run("a ws runner child has no permission policy", func(t *testing.T) {
+		f := newFixture(t)
+		wsRec := &record{sess: workspace.Session{Kind: workspace.SessionRunner, RunnerSessionID: "rn-1", Runner: workspace.RunnerWS, StartedAt: recordedAt}}
+		f.m.UseRunners(&runnerReaderMock{
+			ExistsFunc: func(string) bool { return true },
+			StateFunc: func(string, time.Time) (string, int, *runner.Status, *runner.Run) {
+				return "working", 42, &runner.Status{}, &runner.Run{}
+			},
+		})
+		sess, _ := newReader(f.m, false).judge(t.Context(), "x", wsRec)
+		assert.Empty(t, sess.PermissionPolicy)
+	})
 	t.Run("an interrupted turn is blocked interrupted, with what cut it off", func(t *testing.T) {
 		for reason, detail := range map[string]string{
 			session.InterruptedDaemonRestart: "the ws daemon restarted during turn 3; the message was not resent",

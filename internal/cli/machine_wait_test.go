@@ -335,6 +335,18 @@ func TestPollChild(t *testing.T) {
 		assert.Equal(t, lifetime.RunnerClaude, got.runner)
 		assert.Equal(t, "claude-sonnet-5-5", got.model)
 	})
+	t.Run("a claude-headless child's permission policy comes from its session", func(t *testing.T) {
+		target := waitTarget{id: "a"}
+		entries := []lifetime.Entry{{Workspace: ws[2], Session: &lifetime.Session{Kind: lifetime.KindAgent, ID: "rn-1", State: lifetime.StateIdle, Runner: lifetime.RunnerClaudeHeadless, PermissionPolicy: "strict"}}}
+		got := pollChild(&target, entries, passed)
+		assert.Equal(t, "strict", got.permissionPolicy)
+		raw, err := json.Marshal(machineWaitItemJSON{PermissionPolicy: got.permissionPolicy})
+		require.NoError(t, err)
+		assert.Contains(t, string(raw), `"permission_policy":"strict"`)
+		raw, err = json.Marshal(machineWaitItemJSON{})
+		require.NoError(t, err)
+		assert.NotContains(t, string(raw), "permission_policy", "other children's JSON is unchanged")
+	})
 	t.Run("a child with no session is starting", func(t *testing.T) {
 		target := waitTarget{id: "a"}
 		got := pollChild(&target, []lifetime.Entry{{Workspace: ws[2]}}, passed)

@@ -209,6 +209,9 @@ type Session struct {
 	Model string
 	// WSRunner is a ws runner's details; nil for a Claude agent or a shell.
 	WSRunner *RunnerInfo
+	// PermissionPolicy is a claude-headless child's policy (strict, auto,
+	// accept-edits, bypass or ask); "" for any other agent.
+	PermissionPolicy string
 	// Blocked says why the agent can't go on by itself; nil when it can.
 	Blocked *Blocked
 }

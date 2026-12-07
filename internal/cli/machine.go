@@ -74,6 +74,8 @@ type machineSpawnJSON struct {
 	Runner   string             `json:"runner"`
 	Model    *string            `json:"model"`
 	WSRunner *spawnWSRunnerJSON `json:"ws_runner"`
+	// PermissionPolicy is a claude-headless child's policy; absent for the others.
+	PermissionPolicy string `json:"permission_policy,omitempty"`
 }
 
 // spawnWSRunnerJSON is a ws runner child's details; null for a Claude child

@@ -73,6 +73,8 @@ type machineWaitItemJSON struct {
 	Model       *string                `json:"model"`
 	WSRunner    *machineWaitRunnerJSON `json:"ws_runner"`
 	Blocked     *listBlockedJSON       `json:"blocked"`
+	// PermissionPolicy is a claude-headless child's policy; absent for the others.
+	PermissionPolicy string `json:"permission_policy,omitempty"`
 }
 
 // machineWaitRunnerJSON is a ws runner child's details in ws machine wait
@@ -103,11 +105,13 @@ type progressSource struct {
 
 // childState is one poll's view of a target.
 type childState struct {
-	status   string
-	session  string
-	runner   string
-	model    string
-	wsRunner *machineWaitRunnerJSON
+	status  string
+	session string
+	runner  string
+	model   string
+	// permissionPolicy is a claude-headless child's policy.
+	permissionPolicy string
+	wsRunner         *machineWaitRunnerJSON
 	// blocked is why the child can't go on by itself, nil when it can.
 	blocked  *lifetime.Blocked
 	quiet    bool // idle or stopped, and no descendant working or starting
@@ -341,6 +345,7 @@ func pollChild(t *waitTarget, entries []lifetime.Entry, rec machine.Record) chil
 		st.session = entry.Session.ID
 		st.runner = entry.Session.Runner
 		st.model = entry.Session.Model
+		st.permissionPolicy = entry.Session.PermissionPolicy
 		st.wsRunner = waitRunnerJSON(entry.Session.WSRunner)
 		st.blocked = entry.Session.Blocked
 	}
@@ -408,6 +413,8 @@ func (a *App) printWait(targets []waitTarget, states []childState, opts *machine
 			Model:       optional(s.model),
 			WSRunner:    s.wsRunner,
 			Blocked:     listBlocked(s.blocked),
+
+			PermissionPolicy: s.permissionPolicy,
 		}
 		if targets[i].remote != nil {
 			item.Progress, item.Rollup = s.progress, s.rollup

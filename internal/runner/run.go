@@ -60,7 +60,7 @@ type ClaudeRun struct {
 	ConfigDir       string        `toml:"config_dir"`
 	Model           string        `toml:"model"`
 	Tools           []string      `toml:"tools"`
-	Policy          string        `toml:"policy"` // auto | accept-edits | bypass | ask
+	Policy          string        `toml:"policy"` // strict (default) | auto | accept-edits | bypass | ask
 	Allow           []string      `toml:"allow"`
 	Deny            []string      `toml:"deny"`
 	ApprovalTimeout time.Duration `toml:"approval_timeout"`

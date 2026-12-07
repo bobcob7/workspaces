@@ -114,6 +114,8 @@ type listSessionJSON struct {
 	// Model is the agent's model, or null until it has answered.
 	Model    *string           `json:"model"`
 	WSRunner *listWSRunnerJSON `json:"ws_runner"`
+	// PermissionPolicy is a claude-headless child's policy; absent for the others.
+	PermissionPolicy string `json:"permission_policy,omitempty"`
 	// Blocked is why the agent can't go on by itself, or null when it can.
 	Blocked *listBlockedJSON `json:"blocked"`
 }
@@ -600,7 +602,7 @@ func listSession(s *lifetime.Session) *listSessionJSON {
 	if s == nil {
 		return nil
 	}
-	out := &listSessionJSON{Kind: s.Kind, ID: optional(s.ID), State: s.State, Stale: s.Stale, Runner: optional(s.Runner), Model: optional(s.Model), WSRunner: listWSRunner(s.WSRunner), Blocked: listBlocked(s.Blocked)}
+	out := &listSessionJSON{Kind: s.Kind, ID: optional(s.ID), State: s.State, Stale: s.Stale, Runner: optional(s.Runner), Model: optional(s.Model), WSRunner: listWSRunner(s.WSRunner), Blocked: listBlocked(s.Blocked), PermissionPolicy: s.PermissionPolicy}
 	if s.PID != 0 {
 		out.PID = &s.PID
 	}
