@@ -234,6 +234,9 @@ const (
 	BlockedLimited = "limited"
 	// BlockedFailed is a session the provider ended as failed.
 	BlockedFailed = "failed"
+	// BlockedInterrupted is a headless turn cut off by a daemon restart or a
+	// dead claude; its message was not resent.
+	BlockedInterrupted = "interrupted"
 )
 
 // RunnerInfo is what ws reads of a ws runner beyond its session (ADR 0063):

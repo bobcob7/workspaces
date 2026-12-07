@@ -296,6 +296,13 @@ func TestWaitOutcome(t *testing.T) {
 	t.Run("finished with no result and blocked is the blocked reason", func(t *testing.T) {
 		assert.Equal(t, "signed_out", waitOutcome(&childState{finished: true, blocked: blocked}))
 	})
+	t.Run("finished with no result and interrupted is interrupted", func(t *testing.T) {
+		interrupted := &lifetime.Blocked{Reason: lifetime.BlockedInterrupted, Detail: "the ws daemon restarted during turn 1; the message was not resent"}
+		s := childState{finished: true, blocked: interrupted}
+		assert.Equal(t, "interrupted", waitOutcome(&s))
+		err := childFinishedError("a", &machine.Record{}, interrupted)
+		require.ErrorContains(t, err, "interrupted: the ws daemon restarted during turn 1")
+	})
 	t.Run("finished with no result and not blocked is missing", func(t *testing.T) {
 		assert.Equal(t, "missing", waitOutcome(&childState{finished: true}))
 	})

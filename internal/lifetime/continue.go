@@ -67,6 +67,10 @@ type Continued struct {
 	Action Action
 	// Err is why the workspace couldn't be continued, or nil.
 	Err error
+	// headless is a claude-headless run; recorded is when its session was
+	// recorded, which the runner's state reads.
+	headless bool
+	recorded time.Time
 }
 
 // Continue sends ContinueMessage to each idle agent whose turn ended at a
@@ -84,7 +88,7 @@ func (m *Manager) Continue(ctx context.Context, opts ContinueOptions) ([]Continu
 	targets := make([]Continued, 0, len(restored))
 	for i := range restored {
 		r := &restored[i]
-		targets = append(targets, Continued{Workspace: r.Workspace, SessionID: r.SessionID, Err: r.Err})
+		targets = append(targets, Continued{Workspace: r.Workspace, SessionID: r.SessionID, Err: r.Err, headless: r.headless, recorded: r.recorded})
 	}
 	if !anyAgent(restored) {
 		return targets, nil
@@ -100,11 +104,47 @@ func (m *Manager) Continue(ctx context.Context, opts ContinueOptions) ([]Continu
 	}
 	awake := m.awakeOnce()
 	for i := range targets {
-		if targets[i].Err == nil {
+		switch {
+		case targets[i].Err != nil:
+		case targets[i].headless:
+			// Only a person's ws continue <id> messages an interrupted
+			// headless run; the automatic pass (--all, --watch) never does.
+			if !opts.All {
+				m.continueHeadless(ctx, &targets[i], opts.DryRun)
+			}
+		default:
 			m.continueOne(ctx, &targets[i], sessions, awake, opts.DryRun)
 		}
 	}
 	return targets, nil
+}
+
+// continueHeadless sends ContinueMessage to c's headless run when a daemon
+// restart or a dead claude cut off its turn, through the daemon. The message
+// that turn held was not resent, so this is the person's call to go on.
+func (m *Manager) continueHeadless(ctx context.Context, c *Continued, dryRun bool) {
+	if m.runners == nil {
+		c.State = StateUnknown
+		return
+	}
+	state, _, st, _ := m.runners.State(c.Workspace.ID, c.recorded)
+	c.State = State(headlessState(RunnerClaudeHeadless, state, st))
+	if st == nil || st.Interrupted == nil || c.State != StateIdle {
+		return
+	}
+	if dryRun {
+		c.Action = ActionWouldContinue
+		return
+	}
+	if m.control == nil {
+		c.Err = fmt.Errorf("continuing runner %s: %w", c.SessionID, errNoRunnerControl)
+		return
+	}
+	if err := m.control.Send(ctx, c.Workspace.ID, ContinueMessage); err != nil {
+		c.Err = fmt.Errorf("continuing runner %s: %w", c.SessionID, err)
+		return
+	}
+	c.Action = ActionContinued
 }
 
 // lockContinue waits for the continue lock, so that one pass sends at a

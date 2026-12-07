@@ -80,4 +80,6 @@ type runnerReader interface {
 type runnerControl interface {
 	Stop(ctx context.Context, id string) error
 	Resume(ctx context.Context, id string) error
+	// Send writes text as the next user turn of a claude-headless run.
+	Send(ctx context.Context, id, text string) error
 }

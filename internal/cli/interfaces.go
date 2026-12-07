@@ -68,6 +68,8 @@ type runnerDaemon interface {
 	Preflight(ctx context.Context, req daemon.PreflightRequest) (daemon.PreflightResponse, error)
 	StartRunner(ctx context.Context, id string, resume bool) (int, error)
 	StopRunner(ctx context.Context, id string) (bool, error)
+	// SendRunner writes text as the next user turn of a claude-headless run.
+	SendRunner(ctx context.Context, id, text string) error
 }
 
 // environmentCaller is the daemon's call endpoint (daemon.Client).

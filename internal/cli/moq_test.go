@@ -3078,6 +3078,9 @@ var _ runnerDaemon = &runnerDaemonMock{}
 //			PreflightFunc: func(ctx context.Context, req daemon.PreflightRequest) (daemon.PreflightResponse, error) {
 //				panic("mock out the Preflight method")
 //			},
+//			SendRunnerFunc: func(ctx context.Context, id string, text string) error {
+//				panic("mock out the SendRunner method")
+//			},
 //			StartRunnerFunc: func(ctx context.Context, id string, resume bool) (int, error) {
 //				panic("mock out the StartRunner method")
 //			},
@@ -3094,6 +3097,9 @@ type runnerDaemonMock struct {
 	// PreflightFunc mocks the Preflight method.
 	PreflightFunc func(ctx context.Context, req daemon.PreflightRequest) (daemon.PreflightResponse, error)
 
+	// SendRunnerFunc mocks the SendRunner method.
+	SendRunnerFunc func(ctx context.Context, id string, text string) error
+
 	// StartRunnerFunc mocks the StartRunner method.
 	StartRunnerFunc func(ctx context.Context, id string, resume bool) (int, error)
 
@@ -3108,6 +3114,15 @@ type runnerDaemonMock struct {
 			Ctx context.Context
 			// Req is the req argument value.
 			Req daemon.PreflightRequest
+		}
+		// SendRunner holds details about calls to the SendRunner method.
+		SendRunner []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID string
+			// Text is the text argument value.
+			Text string
 		}
 		// StartRunner holds details about calls to the StartRunner method.
 		StartRunner []struct {
@@ -3127,6 +3142,7 @@ type runnerDaemonMock struct {
 		}
 	}
 	lockPreflight   sync.RWMutex
+	lockSendRunner  sync.RWMutex
 	lockStartRunner sync.RWMutex
 	lockStopRunner  sync.RWMutex
 }
@@ -3164,6 +3180,46 @@ func (mock *runnerDaemonMock) PreflightCalls() []struct {
 	mock.lockPreflight.RLock()
 	calls = mock.calls.Preflight
 	mock.lockPreflight.RUnlock()
+	return calls
+}
+
+// SendRunner calls SendRunnerFunc.
+func (mock *runnerDaemonMock) SendRunner(ctx context.Context, id string, text string) error {
+	if mock.SendRunnerFunc == nil {
+		panic("runnerDaemonMock.SendRunnerFunc: method is nil but runnerDaemon.SendRunner was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		ID   string
+		Text string
+	}{
+		Ctx:  ctx,
+		ID:   id,
+		Text: text,
+	}
+	mock.lockSendRunner.Lock()
+	mock.calls.SendRunner = append(mock.calls.SendRunner, callInfo)
+	mock.lockSendRunner.Unlock()
+	return mock.SendRunnerFunc(ctx, id, text)
+}
+
+// SendRunnerCalls gets all the calls that were made to SendRunner.
+// Check the length with:
+//
+//	len(mockedrunnerDaemon.SendRunnerCalls())
+func (mock *runnerDaemonMock) SendRunnerCalls() []struct {
+	Ctx  context.Context
+	ID   string
+	Text string
+} {
+	var calls []struct {
+		Ctx  context.Context
+		ID   string
+		Text string
+	}
+	mock.lockSendRunner.RLock()
+	calls = mock.calls.SendRunner
+	mock.lockSendRunner.RUnlock()
 	return calls
 }
 

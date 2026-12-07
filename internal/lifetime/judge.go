@@ -11,6 +11,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/claude"
 	"github.com/bobcob7/workspaces/internal/runner"
+	"github.com/bobcob7/workspaces/internal/session"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
@@ -114,6 +115,9 @@ func headlessBlocked(which string, st *runner.Status) *Blocked {
 	if which != RunnerClaudeHeadless || st == nil {
 		return nil
 	}
+	if st.Interrupted != nil {
+		return &Blocked{Reason: BlockedInterrupted, Detail: interruptedDetail(st.Interrupted)}
+	}
 	switch st.State {
 	case "needs_approval":
 		return &Blocked{Reason: BlockedApproval, Detail: st.Detail}
@@ -125,6 +129,16 @@ func headlessBlocked(which string, st *runner.Status) *Blocked {
 		return &Blocked{Reason: BlockedFailed, Detail: st.Detail}
 	}
 	return nil
+}
+
+// interruptedDetail says what cut off the turn and that its message was not
+// resent.
+func interruptedDetail(in *session.Interrupted) string {
+	what := "the ws daemon restarted"
+	if in.Reason == session.InterruptedClaudeExited {
+		what = "claude exited"
+	}
+	return fmt.Sprintf("%s during turn %d; the message was not resent", what, in.Step)
 }
 
 // currentRunner is the model and endpoint a run uses now: status.json's when

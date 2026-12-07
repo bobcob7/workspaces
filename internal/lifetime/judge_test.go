@@ -11,6 +11,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/agent"
 	"github.com/bobcob7/workspaces/internal/claude"
 	"github.com/bobcob7/workspaces/internal/runner"
+	"github.com/bobcob7/workspaces/internal/session"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
@@ -566,6 +567,29 @@ func TestReader_runner_claudeHeadless(t *testing.T) {
 			assert.Nil(t, sess.Blocked)
 		})
 	}
+	t.Run("an interrupted turn is blocked interrupted, with what cut it off", func(t *testing.T) {
+		for reason, detail := range map[string]string{
+			session.InterruptedDaemonRestart: "the ws daemon restarted during turn 3; the message was not resent",
+			session.InterruptedClaudeExited:  "claude exited during turn 3; the message was not resent",
+		} {
+			st := &runner.Status{State: "idle", Interrupted: &session.Interrupted{Step: 3, Reason: reason}}
+			sess := judged(t, st, "working")
+			assert.Equal(t, StateIdle, sess.State)
+			assert.Equal(t, &Blocked{Reason: BlockedInterrupted, Detail: detail}, sess.Blocked)
+		}
+	})
+	t.Run("a ws runner with interrupted set is never blocked", func(t *testing.T) {
+		f := newFixture(t)
+		f.m.UseRunners(&runnerReaderMock{
+			ExistsFunc: func(string) bool { return true },
+			StateFunc: func(string, time.Time) (string, int, *runner.Status, *runner.Run) {
+				return "working", 1, &runner.Status{State: "idle", Interrupted: &session.Interrupted{Step: 1}}, nil
+			},
+		})
+		wsRec := &record{sess: workspace.Session{Kind: workspace.SessionRunner, RunnerSessionID: "rn-3f2a9c1e", Runner: workspace.RunnerWS, StartedAt: recordedAt}}
+		sess, _ := newReader(f.m, false).judge(t.Context(), "x", wsRec)
+		assert.Nil(t, sess.Blocked)
+	})
 	t.Run("a live host's state comes from status.json", func(t *testing.T) {
 		for hostState, want := range map[string]State{"starting": StateStarting, "working": StateWorking, "idle": StateIdle, "stopped": StateStopped, "": StateWorking} {
 			assert.Equal(t, want, judged(t, &runner.Status{State: hostState}, "working").State, hostState)

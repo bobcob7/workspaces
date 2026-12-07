@@ -76,6 +76,19 @@ func (c daemonRunnerControl) Resume(ctx context.Context, id string) error {
 	return nil
 }
 
+// Send writes text as the next user turn of claude-headless runner id, through
+// the daemon.
+func (c daemonRunnerControl) Send(ctx context.Context, id, text string) error {
+	client, err := c.app.dialDaemon(ctx)
+	if err != nil {
+		return err
+	}
+	if err := client.SendRunner(ctx, id, text); err != nil {
+		return remoteRunnerError(err)
+	}
+	return nil
+}
+
 // stopRunnerDirect stops runner id without the daemon (ADR 0063): it asks the
 // runner to stop after its current step, interrupts its process group, and
 // kills the group if it still works after runnerStopWait. A runner that

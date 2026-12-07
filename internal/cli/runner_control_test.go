@@ -233,3 +233,8 @@ func (d supervisorDaemon) StartRunner(ctx context.Context, id string, resume boo
 func (d supervisorDaemon) StopRunner(ctx context.Context, id string) (bool, error) {
 	return d.sup.Stop(ctx, id)
 }
+
+// SendRunner sends text to runner id through the supervisor.
+func (d supervisorDaemon) SendRunner(ctx context.Context, id, text string) error {
+	return d.sup.Send(ctx, id, text)
+}
