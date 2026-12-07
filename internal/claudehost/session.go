@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -1209,19 +1210,115 @@ func secretValues(env map[string]string, token Resolved) []string {
 
 // decide applies the allow and deny rules to a request: deny wins. ok is
 // false when no rule matches.
+//
+// A Bash command is judged per simple command (see splitBash): a deny rule
+// that matches any of them, or the whole string, denies; an allow rule only
+// allows when every simple command matches one and the command has no
+// substitution, redirection or subshell, which no prefix rule can vouch for.
+// A command that cannot be parsed with confidence is never auto-allowed.
 func decide(c *claude.StreamControl, allow, deny []string) (allowed, ok bool) {
 	command := bashCommand(c)
+	segments, safe := []string{command}, true
+	if c.Tool == "Bash" {
+		segments, safe = splitBash(command)
+	}
 	for _, rule := range deny {
 		if ruleMatches(rule, c.Tool, command) {
 			return false, true
 		}
-	}
-	for _, rule := range allow {
-		if ruleMatches(rule, c.Tool, command) {
-			return true, true
+		for _, seg := range segments {
+			if ruleMatches(rule, c.Tool, seg) {
+				return false, true
+			}
 		}
 	}
-	return false, false
+	if !safe {
+		return false, false
+	}
+	for _, seg := range segments {
+		if !slices.ContainsFunc(allow, func(rule string) bool { return ruleMatches(rule, c.Tool, seg) }) {
+			return false, false
+		}
+	}
+	return true, true
+}
+
+// splitBash splits a shell command into its simple commands at ; & && || |
+// and newlines outside quotes. safe is false when the command holds a
+// construct a prefix rule cannot cover: $( ), backticks, <( ), >( ),
+// redirections, subshell parentheses or braces, or an unclosed quote or
+// trailing backslash. Segments are still returned then, for deny rules.
+func splitBash(command string) (segments []string, safe bool) {
+	safe = true
+	var cur strings.Builder
+	flush := func() {
+		if seg := strings.TrimSpace(cur.String()); seg != "" {
+			segments = append(segments, strings.TrimLeft(seg, "({! \t"))
+		}
+		cur.Reset()
+	}
+	rs := []rune(command)
+	for i := 0; i < len(rs); i++ {
+		r := rs[i]
+		switch r {
+		case '\\':
+			cur.WriteRune(r)
+			if i+1 >= len(rs) {
+				safe = false
+				break
+			}
+			i++
+			cur.WriteRune(rs[i])
+		case '\'':
+			j := slices.Index(rs[i+1:], '\'')
+			if j < 0 {
+				safe = false
+				cur.WriteString(string(rs[i:]))
+				i = len(rs)
+				break
+			}
+			cur.WriteString(string(rs[i : i+j+2]))
+			i += j + 1
+		case '"':
+			cur.WriteRune(r)
+			closed := false
+			for i++; i < len(rs); i++ {
+				c := rs[i]
+				cur.WriteRune(c)
+				if c == '\\' && i+1 < len(rs) {
+					i++
+					cur.WriteRune(rs[i])
+					continue
+				}
+				if c == '`' || (c == '$' && i+1 < len(rs) && rs[i+1] == '(') {
+					safe = false
+				}
+				if c == '"' {
+					closed = true
+					break
+				}
+			}
+			if !closed {
+				safe = false
+			}
+		case '`', '(', ')':
+			// Never allowable, but what is inside is a command a deny rule
+			// must see.
+			safe = false
+			flush()
+		case '<', '>', '{', '}':
+			safe = false
+			cur.WriteRune(r)
+		case '$':
+			cur.WriteRune(r)
+		case ';', '&', '|', '\n':
+			flush()
+		default:
+			cur.WriteRune(r)
+		}
+	}
+	flush()
+	return segments, safe
 }
 
 // bashCommand is the command of a Bash request, else "".
