@@ -407,8 +407,10 @@ func TestHeadless(t *testing.T) {
 	})
 }
 
+// stopBound is well under the 5 s grace: the interrupt ends a busy child in
+// about 1 s, so a bound near the grace would pass without the interrupt.
 const (
-	stopBound = 15 * time.Second
+	stopBound = 4 * time.Second
 	toolWait  = 60 * time.Second
 )
 
@@ -459,7 +461,7 @@ func (e *hlEnv) busyChild(t *testing.T) (id, marker string) {
 }
 
 func TestHeadlessStop(t *testing.T) {
-	t.Run("ws machine rm of a child running a 300 s tool returns in under 15 s and leaves no tool", func(t *testing.T) {
+	t.Run("ws machine rm of a child running a 300 s tool returns in under 4 s and leaves no tool", func(t *testing.T) {
 		e := newHLEnv(t)
 		id, marker := e.busyChild(t)
 		start := time.Now()
