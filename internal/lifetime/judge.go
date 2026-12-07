@@ -76,16 +76,21 @@ func (r *reader) runner(id, runnerID string, recordedAt time.Time, kind string) 
 	}
 	state, pid, st, run := runners.State(id, recordedAt)
 	model, endpoint := currentRunner(st, run)
-	return &Session{
-		Kind:     KindAgent,
-		ID:       runnerID,
-		State:    State(headlessState(which, state, st)),
-		PID:      pid,
-		Runner:   which,
-		Model:    model,
-		WSRunner: runnerInfo(st, run, endpoint),
-		Blocked:  headlessBlocked(which, st),
-	}, keep
+	sess := &Session{
+		Kind:    KindAgent,
+		ID:      runnerID,
+		State:   State(headlessState(which, state, st)),
+		PID:     pid,
+		Runner:  which,
+		Model:   model,
+		Blocked: headlessBlocked(which, st),
+	}
+	if which == RunnerClaudeHeadless {
+		sess.Headless = headlessInfo(st, run)
+	} else {
+		sess.WSRunner = runnerInfo(st, run, endpoint)
+	}
+	return sess, keep
 }
 
 // headlessState is the state of a claude-headless child, from the state the
@@ -177,6 +182,25 @@ func runnerInfo(st *runner.Status, run *runner.Run, endpoint string) *RunnerInfo
 		info.Step, info.MaxSteps, info.Restarts = st.Step, st.MaxSteps, st.Restarts
 		info.Usage, info.MCP, info.Exit = st.Usage, st.MCP, st.Exit
 		info.EndpointChanges = st.EndpointChanges
+	}
+	return info
+}
+
+// headlessInfo is a claude-headless child's details from its status and run,
+// nil without either. The ws runner's endpoint and alias are not part of it:
+// claude has neither.
+func headlessInfo(st *runner.Status, run *runner.Run) *HeadlessInfo {
+	if st == nil && run == nil {
+		return nil
+	}
+	info := &HeadlessInfo{}
+	if run != nil && run.Claude != nil {
+		info.Model, info.ConfigDir = run.Claude.Model, run.Claude.ConfigDir
+	}
+	if st != nil {
+		info.ClaudeVersion, info.Turns = st.ClaudeVersion, st.Turns
+		info.Usage, info.CostUSD = st.Usage, st.CostUSD
+		info.Model = cmp.Or(info.Model, st.Model)
 	}
 	return info
 }
