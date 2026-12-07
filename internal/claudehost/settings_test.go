@@ -87,7 +87,18 @@ func TestDefaultDeny_spawnAndPush(t *testing.T) {
 		"Bash(git push * --mirror*)", "Bash(git push * --prune*)", "Bash(git push * :**)",
 		"Bash(go * --exec*)", "Bash(go * --toolexec*)", "Bash(go * --overlay*)", "Bash(go * -vettool*)",
 		"Bash(go * --vettool*)", "Bash(go * -o*)", "Bash(go * --o=*)",
+		"Bash(git push * --repo*)", "Bash(ws machine spawn * --plugin-dir*)", "Bash(ws machine spawn * --agents*)",
+		"Bash(go * -C*)", "Bash(go * --C*)",
 	} {
+		assert.Contains(t, DefaultDeny, rule)
+	}
+	for _, name := range []string{"coverprofile", "cpuprofile", "memprofile", "blockprofile", "mutexprofile", "trace", "modfile"} {
+		rule := "Bash(go * -" + name + "*)"
+		assert.Contains(t, DefaultDeny, rule)
+		rule = "Bash(go * --" + name + "*)"
+		assert.Contains(t, DefaultDeny, rule)
+	}
+	for _, rule := range []string{} {
 		assert.Contains(t, DefaultDeny, rule)
 	}
 }

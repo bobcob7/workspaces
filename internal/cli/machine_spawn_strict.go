@@ -20,6 +20,7 @@ import (
 var wideningFlags = []string{
 	"--permission-mode", "--dangerously*", "--allow-dangerously*", "--permission-prompt-tool",
 	"--add-dir", "--settings", "--setting-sources", "--allowedTools", "--allowed-tools", "--mcp-config",
+	"--plugin-dir", "--agents",
 }
 
 // wideningArg is the first of args that is a widening claude option, as
@@ -59,7 +60,11 @@ func (a *App) checkStrictSpawn(caller string, args []string) error {
 	if err != nil {
 		return newError(codeInternal, fmt.Errorf("reading the caller's run: %w", err))
 	}
-	if run.Kind != runner.KindClaudeHeadless || run.Claude == nil || cmp.Or(run.Claude.Policy, claudehost.PolicyStrict) != claudehost.PolicyStrict {
+	if run.Kind != runner.KindClaudeHeadless {
+		return nil
+	}
+	// A headless run without a claude block has no recorded policy: strict, the default.
+	if run.Claude != nil && cmp.Or(run.Claude.Policy, claudehost.PolicyStrict) != claudehost.PolicyStrict {
 		return nil
 	}
 	return usageErrorf("%s can't be passed to a child from a session under the strict permission policy: it would widen what the child may do", flag)

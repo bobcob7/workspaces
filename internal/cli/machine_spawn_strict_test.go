@@ -28,6 +28,8 @@ func TestWideningArg(t *testing.T) {
 		{"allowed tools", []string{"p", "--allowedTools", "Bash"}, "--allowedTools"},
 		{"allowed tools kebab", []string{"p", "--allowed-tools=Bash"}, "--allowed-tools"},
 		{"mcp config", []string{"p", "--mcp-config", "x"}, "--mcp-config"},
+		{"plugin dir", []string{"p", "--plugin-dir", "x"}, "--plugin-dir"},
+		{"agents", []string{"p", "--agents={}"}, "--agents"},
 		{"after -- is a prompt, not a flag", []string{"p", "--", "--add-dir"}, ""},
 		{"a similar flag is not matched", []string{"p", "--model", "--add-directory-x"}, ""},
 	}
@@ -51,6 +53,7 @@ func TestApp_checkStrictSpawn(t *testing.T) {
 		{"the default policy is strict", &runner.Run{Kind: runner.KindClaudeHeadless, Claude: &runner.ClaudeRun{}}, wide, true},
 		{"strict headless caller, harmless args", &runner.Run{Kind: runner.KindClaudeHeadless, Claude: &runner.ClaudeRun{}}, []string{"p", "--model", "haiku"}, false},
 		{"bypass caller may widen", &runner.Run{Kind: runner.KindClaudeHeadless, Claude: &runner.ClaudeRun{Policy: "bypass"}}, wide, false},
+		{"a headless caller with no claude block is strict", &runner.Run{Kind: runner.KindClaudeHeadless}, wide, true},
 		{"a ws runner caller is not restricted", &runner.Run{}, wide, false},
 		{"a caller without a run is not restricted", nil, wide, false},
 	}

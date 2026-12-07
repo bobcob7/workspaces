@@ -32,7 +32,10 @@ type Permissions struct {
 // would free -c and -C; the push deny rules name +refspec, :refspec, -d,
 // --delete, --mirror, --prune and any clustered -f, since a "[a-z]" class is
 // not a glob in Claude Code and ":*" ends a rule in its legacy prefix form,
-// hence ":**"), no go run, make with a free target, env, xargs,
+// hence ":**"; --repo swaps the remote, so it is denied too), the go deny
+// rules name the flags that run a program or write or read outside the
+// workspace (-exec, -toolexec, -vettool, -overlay, -o, -C, -modfile and the
+// profile and trace outputs), no go run, make with a free target, env, xargs,
 // find, sed, awk, tar, timeout, curl, gh or jq. The bare file tool names are
 // scoped to the workspace by ScopeFileAllow when the settings are written,
 // and the deny list adds the ws config dir (ConfigDenyRules).
@@ -58,6 +61,13 @@ var (
 		"Bash(git commit * -F*)", "Bash(git commit * --file*)", "Bash(git commit * --template*)", "Bash(git commit * -t *)",
 		"Bash(go * -exec*)", "Bash(go * -toolexec*)", "Bash(go * -overlay*)", "Bash(go * -o*)", "Bash(go * --o=*)",
 		"Bash(go * --exec*)", "Bash(go * --toolexec*)", "Bash(go * --overlay*)", "Bash(go * -vettool*)", "Bash(go * --vettool*)",
+		"Bash(git push * --repo*)",
+		"Bash(ws machine spawn * --plugin-dir*)", "Bash(ws machine spawn * --agents*)",
+		"Bash(go * -C*)", "Bash(go * --C*)",
+		"Bash(go * -coverprofile*)", "Bash(go * --coverprofile*)", "Bash(go * -cpuprofile*)", "Bash(go * --cpuprofile*)",
+		"Bash(go * -memprofile*)", "Bash(go * --memprofile*)", "Bash(go * -blockprofile*)", "Bash(go * --blockprofile*)",
+		"Bash(go * -mutexprofile*)", "Bash(go * --mutexprofile*)", "Bash(go * -trace*)", "Bash(go * --trace*)",
+		"Bash(go * -modfile*)", "Bash(go * --modfile*)",
 	}
 )
 
