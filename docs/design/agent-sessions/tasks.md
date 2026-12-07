@@ -563,7 +563,7 @@ their tests, `internal/claudehost/host.go`, `host_test.go`,
    	HostEnv   map[string]string
    	ConfigDir string            // ws CONFIG_DIR, for the default token file
    	Resume    bool
-   	Grace     time.Duration     // 30 s
+   	Grace     time.Duration     // 5 s (was 30 s; stop interrupts the turn)
    	KillWait  time.Duration     // 10 s
    	Poll      time.Duration     // 250 ms
    }
@@ -776,7 +776,7 @@ substance: `token.go`, `env.go`, `settings.go`, `state.go` (`Tracker`),
    	ConfigDir string            // ws CONFIG_DIR, for the default token file
    	OwnerPID  int               // the daemon's pid, written as status.json pid
    	OwnerStartedAt time.Time
-   	Grace, KillWait, ShutdownWait time.Duration // 30 s, 10 s, 10 s
+   	Grace, KillWait, ShutdownWait time.Duration // 5 s, 5 s, 10 s
    }
    func NewSession(cfg SessionConfig, starter headlessStarter, files fileReader, clock func() time.Time, log *slog.Logger) *Session
    // Open recovers the session at daemon boot or after Start (design §8

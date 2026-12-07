@@ -135,8 +135,10 @@ process group. One goroutine per session in the daemon writes user turns
 to `claude`'s stdin (the send and approve routes call it directly, with
 no spool), reads its events, writes `status.json`, the neutral
 `transcript.jsonl` that `ws machine logs` already reads, and a raw
-`stream.jsonl` tee, answers approvals by policy, and stops it by closing
-stdin, then SIGTERM to the group, then SIGKILL to the group.
+`stream.jsonl` tee, answers approvals by policy, and stops it (a person's
+stop) by sending the stream-json `interrupt` control_request and closing
+stdin, then SIGTERM to the group after 5 s, then SIGKILL to the group 5 s
+later (10 s in all).
 `status.json`'s `pid` is the daemon's (the session's owner, so the
 existing pid and start-time liveness check keeps working) and
 `child_pid` is `claude`'s, 0 while no `claude` runs. A `ws` daemon
