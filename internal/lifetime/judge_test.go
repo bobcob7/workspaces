@@ -659,6 +659,13 @@ func TestReader_runner_claudeHeadless(t *testing.T) {
 			assert.Equal(t, &Blocked{Reason: BlockedInterrupted, Detail: detail}, sess.Blocked)
 		}
 	})
+	t.Run("a resumed or stopped host is no longer interrupted", func(t *testing.T) {
+		// The host clears Interrupted when the next message is written and on
+		// an explicit stop, so status.json then carries none.
+		for _, hostState := range []string{"working", "idle", "stopped"} {
+			assert.Nil(t, judged(t, &runner.Status{State: hostState}, "working").Blocked, hostState)
+		}
+	})
 	t.Run("a ws runner with interrupted set is never blocked", func(t *testing.T) {
 		f := newFixture(t)
 		f.m.UseRunners(&runnerReaderMock{
