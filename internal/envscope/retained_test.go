@@ -17,6 +17,11 @@ func newTestRetained(t *testing.T) *RetainedStore {
 	return NewRetainedStore(t.TempDir())
 }
 
+// validRetainedBody is an empty retained.json with pad (whitespace) before the closing brace.
+func validRetainedBody(pad string) string {
+	return `{"version":1,"seen":[],"retained":[]` + pad + `}`
+}
+
 func retainedAt() time.Time {
 	return time.Unix(1_800_000_000, 0).UTC()
 }
@@ -57,12 +62,34 @@ func TestRetainedStore_Load(t *testing.T) {
 			require.ErrorIs(t, err, ErrInvalid, name)
 		}
 	})
-	t.Run("a file over 1 MiB is ErrInvalid", func(t *testing.T) {
+	t.Run("a file over 1 MiB is ErrInvalid even when it parses", func(t *testing.T) {
 		t.Parallel()
 		r := newTestRetained(t)
-		require.NoError(t, os.WriteFile(r.path, []byte(strings.Repeat(" ", maxRetainedBytes+1)), 0o600))
+		// Valid JSON, so only the size check can reject it.
+		body := validRetainedBody(strings.Repeat(" ", maxRetainedBytes))
+		require.Greater(t, len(body), maxRetainedBytes)
+		require.NoError(t, os.WriteFile(r.path, []byte(body), 0o600))
 		_, _, err := r.Load()
 		require.ErrorIs(t, err, ErrInvalid)
+		assert.ErrorContains(t, err, "is over")
+	})
+	t.Run("a file of exactly 1 MiB is read", func(t *testing.T) {
+		t.Parallel()
+		r := newTestRetained(t)
+		body := validRetainedBody(strings.Repeat(" ", maxRetainedBytes-len(validRetainedBody(""))))
+		require.Len(t, body, maxRetainedBytes)
+		require.NoError(t, os.WriteFile(r.path, []byte(body), 0o600))
+		_, _, err := r.Load()
+		require.NoError(t, err)
+	})
+	t.Run("a file without a version, or with version 0, is ErrRetainedVersion", func(t *testing.T) {
+		t.Parallel()
+		for _, body := range []string{`{"seen":[],"retained":[]}`, `{"version":0,"seen":[],"retained":[]}`} {
+			r := newTestRetained(t)
+			require.NoError(t, os.WriteFile(r.path, []byte(body), 0o600), body)
+			_, _, err := r.Load()
+			require.ErrorIs(t, err, ErrRetainedVersion, body)
+		}
 	})
 	t.Run("more than MaxLedgerEntries entries in a list is ErrInvalid", func(t *testing.T) {
 		t.Parallel()
@@ -93,6 +120,30 @@ func TestRetainedStore_Load(t *testing.T) {
 		for name, entry := range bad {
 			r := newTestRetained(t)
 			body := `{"version":1,"seen":[` + entry + `],"retained":[]}`
+			require.NoError(t, os.WriteFile(r.path, []byte(body), 0o600), name)
+			_, _, err := r.Load()
+			require.ErrorIs(t, err, ErrInvalid, name)
+		}
+	})
+	t.Run("a bad retained entry, parent, done or duplicate is ErrInvalid", func(t *testing.T) {
+		t.Parallel()
+		removedAt := `"removed_at":"2026-12-06T10:00:00Z"`
+		parent := `"parent":{"environment":"` + envB + `","workspace":"orch-1"}`
+		entry := func(env, ws, parent string, done int) string {
+			return fmt.Sprintf(`{"environment":%q,"workspace":%q,%s,"done":%d,%s}`, env, ws, parent, done, removedAt)
+		}
+		bad := map[string]string{
+			"environment id":   entry("local", "c-1", parent, 1),
+			"workspace id":     entry(envA, "c\u0007", parent, 1),
+			"parent env id":    entry(envA, "c-1", `"parent":{"environment":"Bad Env!","workspace":"orch-1"}`, 1),
+			"parent workspace": entry(envA, "c-1", `"parent":{"environment":"`+envB+`","workspace":"c\u0007"}`, 1),
+			"done over cap":    entry(envA, "c-1", parent, MaxRollupSteps+1),
+			"negative done":    entry(envA, "c-1", parent, -1),
+			"duplicate":        entry(envA, "c-1", parent, 1) + "," + entry(envA, "c-1", parent, 2),
+		}
+		for name, e := range bad {
+			r := newTestRetained(t)
+			body := `{"version":1,"seen":[],"retained":[` + e + `]}`
 			require.NoError(t, os.WriteFile(r.path, []byte(body), 0o600), name)
 			_, _, err := r.Load()
 			require.ErrorIs(t, err, ErrInvalid, name)
