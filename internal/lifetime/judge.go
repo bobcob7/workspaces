@@ -78,13 +78,33 @@ func (r *reader) runner(id, runnerID string, recordedAt time.Time, kind string) 
 	return &Session{
 		Kind:     KindAgent,
 		ID:       runnerID,
-		State:    State(state),
+		State:    State(headlessState(which, state, st)),
 		PID:      pid,
 		Runner:   which,
 		Model:    model,
 		WSRunner: runnerInfo(st, run, endpoint),
 		Blocked:  headlessBlocked(which, st),
 	}, keep
+}
+
+// headlessState is the state of a claude-headless child, from the state its
+// host wrote to status.json (design 7). The runner reader calls a live process
+// working, but a host waiting for its next message, an approval, a sign-in or
+// a limit is idle, and one that gave up or was stopped is stopped. A ws runner
+// and a state the reader judged otherwise (dead, unknown) are as they are.
+func headlessState(which, state string, st *runner.Status) string {
+	if which != RunnerClaudeHeadless || st == nil || (state != string(StateWorking) && state != string(StateIdle)) {
+		return state
+	}
+	switch st.State {
+	case "starting":
+		return string(StateStarting)
+	case "idle", "needs_approval", "signed_out", "limited":
+		return string(StateIdle)
+	case "failed", "stopped":
+		return string(StateStopped)
+	}
+	return state
 }
 
 // headlessBlocked maps the extended state a claude-headless host writes to

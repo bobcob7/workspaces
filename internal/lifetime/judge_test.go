@@ -544,17 +544,18 @@ func TestReader_runner_claudeHeadless(t *testing.T) {
 	cases := []struct {
 		state  string
 		reason string
+		want   State
 	}{
-		{"needs_approval", BlockedApproval},
-		{"signed_out", BlockedSignedOut},
-		{"limited", BlockedLimited},
-		{"failed", BlockedFailed},
+		{"needs_approval", BlockedApproval, StateIdle},
+		{"signed_out", BlockedSignedOut, StateIdle},
+		{"limited", BlockedLimited, StateIdle},
+		{"failed", BlockedFailed, StateStopped},
 	}
 	for _, tc := range cases {
 		t.Run(tc.state+" is blocked "+tc.reason, func(t *testing.T) {
 			sess := judged(t, &runner.Status{State: tc.state, Detail: "why " + tc.state}, "working")
 			assert.Equal(t, RunnerClaudeHeadless, sess.Runner)
-			assert.Equal(t, StateWorking, sess.State)
+			assert.Equal(t, tc.want, sess.State)
 			assert.Equal(t, 42, sess.PID)
 			assert.Equal(t, &Blocked{Reason: tc.reason, Detail: "why " + tc.state}, sess.Blocked)
 		})
@@ -565,6 +566,31 @@ func TestReader_runner_claudeHeadless(t *testing.T) {
 			assert.Nil(t, sess.Blocked)
 		})
 	}
+	t.Run("a live host's state comes from status.json", func(t *testing.T) {
+		for hostState, want := range map[string]State{"starting": StateStarting, "working": StateWorking, "idle": StateIdle, "stopped": StateStopped, "": StateWorking} {
+			assert.Equal(t, want, judged(t, &runner.Status{State: hostState}, "working").State, hostState)
+		}
+	})
+	t.Run("a host that exited reads stopped, not idle", func(t *testing.T) {
+		assert.Equal(t, StateStopped, judged(t, &runner.Status{State: "failed"}, "idle").State)
+		assert.Equal(t, StateStopped, judged(t, &runner.Status{State: "stopped"}, "idle").State)
+	})
+	t.Run("a dead or unknown host keeps the reader's state", func(t *testing.T) {
+		assert.Equal(t, StateStopped, judged(t, &runner.Status{State: "idle"}, "stopped").State)
+		assert.Equal(t, StateUnknown, judged(t, &runner.Status{State: "idle"}, "unknown").State)
+	})
+	t.Run("a ws runner's state is the reader's", func(t *testing.T) {
+		f := newFixture(t)
+		f.m.UseRunners(&runnerReaderMock{
+			ExistsFunc: func(string) bool { return true },
+			StateFunc: func(string, time.Time) (string, int, *runner.Status, *runner.Run) {
+				return "working", 1, &runner.Status{State: "idle"}, nil
+			},
+		})
+		wsRec := &record{sess: workspace.Session{Kind: workspace.SessionRunner, RunnerSessionID: "rn-3f2a9c1e", Runner: workspace.RunnerWS, StartedAt: recordedAt}}
+		sess, _ := newReader(f.m, false).judge(t.Context(), "x", wsRec)
+		assert.Equal(t, StateWorking, sess.State)
+	})
 	t.Run("no status is not blocked", func(t *testing.T) {
 		assert.Nil(t, judged(t, nil, "unknown").Blocked)
 	})
