@@ -34,6 +34,12 @@ tell a person what you need.
   the next command that needs the daemon starts a new one from your shell,
   and it adopts the running runners.
 
+A `claude-headless` child (`ws machine spawn --runner claude-headless`) lives
+in the daemon: the daemon holds `claude`'s pipes, so `ws daemon stop` ends its
+turn whatever `--keep-runners` says (only `ws` runners are kept). The next
+daemon reopens it idle, and a turn that was cut off reads `interrupted`; its
+message is not resent.
+
 Claude Code agents don't use it: they run under Claude Code's own service,
 which `ws restart` restarts.
 

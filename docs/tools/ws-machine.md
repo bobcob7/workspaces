@@ -165,15 +165,16 @@ starts. There is no fallback to Claude Code: spawn again with
 `--runner claude` if you want the task on Claude.
 
 A `claude-headless` child (`--runner claude-headless`) is Claude Code run as
-`claude -p` with stream-json by a host process in the `ws` daemon, not a `--bg`
+`claude -p` with stream-json held by the `ws` daemon itself (no host process per session), not a `--bg`
 session: `claude agents` and `claude attach` don't show it, and
 `ws machine logs <id>` reads its transcript. It takes `--model <m>` after the
 prompt and nothing else (`usage` otherwise; `--endpoint` and
 `--claude-config-dir` are `usage` too), and needs Claude Code 2.1.337 or newer:
 an older one fails the spawn with `claude_too_old` and nothing is created. It
 runs a minimal profile (none of your `CLAUDE.md`, hooks, MCP servers or
-skills), unattended under a permission policy, and the daemon resumes it if its
-host dies. Its credential is `ANTHROPIC_API_KEY` or
+skills), unattended under a permission policy. A restart of the daemon ends its
+turn: the daemon resumes the conversation idle, records the turn as `interrupted`,
+and never resends the message. Its credential is `ANTHROPIC_API_KEY` or
 `CLAUDE_CODE_OAUTH_TOKEN` in the daemon's environment, else the file
 `WS_CLAUDE_TOKEN_FILE` names, else `CONFIG_DIR/state/.claude-oauth-token`
 (0600), else the Claude Code login; its value is never printed or written. When
@@ -241,7 +242,7 @@ its output when it exits.
 | `role`     | The role it was spawned with, or `null`                           |
 | `status`   | `working`, `idle`, `starting`, `stopped`, `unknown`, `running` (a shell), or `gone` |
 | `finished` | Whether it finished, as above                                     |
-| `outcome`  | `pass` or `fail` from its result; `missing` when finished with no result; `pending` when not finished; a block's reason (`approval`, `input`, `signed_out`, `limited`, `failed`) when finished blocked with no result. `limited` is produced only by a `claude-headless` child, so no `--bg` child reports it |
+| `outcome`  | `pass` or `fail` from its result; `missing` when finished with no result; `pending` when not finished; a block's reason (`approval`, `input`, `signed_out`, `limited`, `failed`, `interrupted`) when finished blocked with no result. `limited` and `interrupted` are produced only by a `claude-headless` child, so no `--bg` child reports them. `interrupted`: the `ws` daemon restarted, or `claude` died, during a turn; its message was not resent, and `ws continue <id>` sends a continue message |
 | `blocked`  | `{"reason", "detail"}` when the child can't go on by itself, else `null`. `signed_out`: the child's Claude Code isn't signed in; tell a person, don't respawn |
 | `result`   | The result object, or `null`                                      |
 | `environment` | The environment it runs on: its name, or `local`; for a remote child that was removed, its environment id |

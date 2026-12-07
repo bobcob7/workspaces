@@ -62,11 +62,14 @@ One item per workspace named, in order. `status` is `working`, `idle`,
 `pass` or `fail` from the child's verdict, `missing` when it finished
 without recording one, or `pending` when it hasn't finished. When it
 finished blocked with no verdict, `outcome` is the block's reason:
-`approval`, `input`, `signed_out`, `limited` or `failed`. `limited` (a usage
+`approval`, `input`, `signed_out`, `limited`, `failed` or `interrupted`. `limited` (a usage
 or rate limit) is produced only by a `claude-headless` child; a `--bg` child
 never reports it. A `claude-headless` child that needs approval for a tool use
 (`approval`) or isn't signed in (`signed_out`) ends the wait the same way, with
-`child_failed`. `role` is the role it was spawned with, or `null`; `result` is
+`child_failed`. A `claude-headless` child whose turn the `ws` daemon's restart
+or a dead `claude` cut off is `interrupted`: its message was not resent, and
+its `blocked.detail` says which turn. A person's `ws continue <id>` sends it
+a continue message; send your own with the daemon only if a person asks. `role` is the role it was spawned with, or `null`; `result` is
 `null` until it records one.
 
 `blocked` is `{"reason", "detail"}` when the child can't go on by itself
