@@ -154,12 +154,12 @@ func (a *App) runMachineWait(ctx context.Context, args []string, opts *machineWa
 	}
 	root := machine.Root(list, caller)
 	store := machine.NewStore(a.paths.State)
-	remote := a.listRemoteChildren(ctx, caller, descendantIDs(list, caller))
-	targets, err := a.waitTargets(args, list, caller, root, store, remote)
+	live, removed := a.listRemoteChildren(ctx, caller, descendantIDs(list, caller))
+	targets, err := a.waitTargets(args, list, caller, root, store, live)
 	if err != nil {
 		return err
 	}
-	return a.waitForChildren(ctx, targets, root, store, opts, remote)
+	return a.waitForChildren(ctx, targets, root, store, opts, slices.Concat(live, removed))
 }
 
 // waitTargets resolves args, in order, without duplicates. Each must be a
@@ -431,8 +431,9 @@ func (a *App) printSource(ctx context.Context, src progressSource, first []remot
 	}
 	refreshCtx, cancel := context.WithTimeout(ctx, printRefreshTimeout)
 	defer cancel()
-	children, warnings := a.remoteChildren(refreshCtx, caller, descendantIDs(src.list, caller))
+	live, removed, warnings := a.remoteChildren(refreshCtx, caller, descendantIDs(src.list, caller))
 	a.warned = append(a.warned, warnings...)
+	children := slices.Concat(live, removed)
 	if len(children) > 0 || len(warnings) == 0 {
 		src.remote = children
 	}

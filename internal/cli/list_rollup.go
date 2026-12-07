@@ -29,7 +29,7 @@ func (a *App) mergeRollups(entries []listEntryJSON) {
 		a.warnOnce(fmt.Sprintf("listing workspaces: %v", err))
 		return
 	}
-	merger := envscope.NewMerger(a.snapshotListed(), ledger)
+	merger := envscope.NewMerger(a.snapshotListed(), ledger).WithRetained(a.retainedEntries())
 	ids := a.environmentIDs()
 	for i := range entries {
 		e := &entries[i]
@@ -48,6 +48,17 @@ func (a *App) mergeRollups(entries []listEntryJSON) {
 			e.Rollup = rollupOfSteps(steps)
 		}
 	}
+}
+
+// retainedEntries are the removed remote children whose done steps the
+// controller keeps (ADR 0092 D2); none when they can't be read, with a warning.
+func (a *App) retainedEntries() []envscope.RetainedEntry {
+	_, retained, err := envscope.NewRetainedStore(a.paths.Environments).Load()
+	if err != nil {
+		a.warnOnce(fmt.Sprintf("couldn't read the retained steps: %v", err))
+		return nil
+	}
+	return retained
 }
 
 // localMergedRollup is id's own rollup plus the merged rollups of the ledger
@@ -121,7 +132,7 @@ func stepsOf(r *rollupJSON) envscope.Steps {
 	if r == nil {
 		return envscope.Steps{}
 	}
-	return envscope.Steps{Total: r.Total, Done: r.Done}
+	return envscope.Steps{Total: r.Total, Done: r.Done, Retained: r.Retained}
 }
 
 // rollupOfSteps is steps as a rollup, null when no step is planned.
@@ -129,6 +140,6 @@ func rollupOfSteps(s envscope.Steps) *rollupJSON {
 	if s.Total == 0 {
 		return nil
 	}
-	info := rollupInfo(machine.Rollup{Total: s.Total, Done: s.Done})
+	info := rollupInfo(machine.Rollup{Total: s.Total, Done: s.Done, Retained: s.Retained})
 	return &info
 }

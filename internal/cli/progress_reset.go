@@ -1,12 +1,14 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/bobcob7/workspaces/internal/envscope"
 	"github.com/bobcob7/workspaces/internal/machine"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
@@ -32,12 +34,12 @@ func (a *App) newMachineProgressResetCmd() *cobra.Command {
 		Use:   "reset [--own] [--removed]",
 		Short: "Forget your own done steps, or the steps of removed workspaces under you",
 		Args:  noArgs,
-		RunE: runE(a.withConfig(func(_ *cobra.Command, _ []string) error {
+		RunE: runE(a.withConfig(func(cmd *cobra.Command, _ []string) error {
 			caller, err := a.caller()
 			if err != nil {
 				return err
 			}
-			return a.resetProgress(caller, own, removed)
+			return a.resetProgress(cmd.Context(), caller, own, removed)
 		})),
 	}
 	addResetFlags(cmd, &own, &removed)
@@ -68,12 +70,12 @@ func (a *App) newProgressResetCmd() *cobra.Command {
 		Use:   "reset [--own] [--removed] [--] <workspace>",
 		Short: "Reset a workspace's own done steps, or those of its removed workspaces",
 		Args:  exactArgs(1, "argument: a workspace"),
-		RunE: runE(a.withConfig(func(_ *cobra.Command, args []string) error {
+		RunE: runE(a.withConfig(func(cmd *cobra.Command, args []string) error {
 			ws, err := a.workspaces.Find(args[0])
 			if err != nil {
 				return domainError(err)
 			}
-			return a.resetProgress(ws.ID, own, removed)
+			return a.resetProgress(cmd.Context(), ws.ID, own, removed)
 		})),
 	}
 	addResetFlags(cmd, &own, &removed)
@@ -88,7 +90,7 @@ func addResetFlags(cmd *cobra.Command, own, removed *bool) {
 // resetProgress does the reset for id and prints the result. Neither flag
 // means both. It never touches a live workspace's record other than id's own;
 // its own forgotten.toml is removed, as set and step remove it.
-func (a *App) resetProgress(id string, own, removed bool) error {
+func (a *App) resetProgress(ctx context.Context, id string, own, removed bool) error {
 	if !own && !removed {
 		own, removed = true, true
 	}
@@ -113,7 +115,11 @@ func (a *App) resetProgress(id string, own, removed bool) error {
 		if info.Forgotten, err = forgetRemoved(store, root, list, id, now, removedList); err != nil {
 			return err
 		}
-		// T4: forget remote retained entries here.
+		var retained int
+		if retained, err = a.forgetRetained(ctx, id, root, list, store, removedList); err != nil {
+			return err
+		}
+		info.Forgotten += retained
 	}
 	tree, err := progressTreeWithRemoved(store, root, list, id, removedList)
 	if err != nil {
@@ -169,6 +175,28 @@ func forgetRemoved(store *machine.Store, root string, list []workspace.Workspace
 		forgotten++
 	}
 	return forgotten, nil
+}
+
+// forgetRetained deletes the remote children's retained steps under id, which
+// the controller keeps, and returns how many it deleted. Only the controller
+// has them: on another environment that is a warning.
+func (a *App) forgetRetained(ctx context.Context, id, root string, list []workspace.Workspace, store *machine.Store, removed []machine.Removed) (int, error) {
+	if !a.ledgerExists() {
+		self, err := a.selfRef()
+		if err == nil && self.ID != envscope.Local {
+			a.warnOnce("retained steps of removed children on other environments are kept: only the controller can forget them")
+		}
+		return 0, nil
+	}
+	tree, err := progressTreeWithRemoved(store, root, list, id, removed)
+	if err != nil {
+		return 0, err
+	}
+	n, err := envscope.NewRetainedStore(a.paths.Environments).Forget(ctx, envscope.Local, tree.IDs())
+	if err != nil {
+		return 0, fmt.Errorf("forgetting the retained steps under %s: %w", id, err)
+	}
+	return n, nil
 }
 
 // removedIn adds to ids every removed workspace in the tree n.

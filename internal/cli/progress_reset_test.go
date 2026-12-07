@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bobcob7/workspaces/internal/envscope"
 	"github.com/bobcob7/workspaces/internal/machine"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
@@ -209,5 +210,69 @@ func TestApp_machineProgressResetScope(t *testing.T) {
 		require.Equal(t, exitOK, runMachine(t, e, "machine", "progress", "reset"), e.stderr.String())
 		_, err := os.Stat(filepath.Join(store.Dir("boss", "plan"), "forgotten.toml"))
 		assert.ErrorIs(t, err, os.ErrNotExist)
+	})
+}
+
+// retainLinuxChild keeps 2 done steps of remote child ip-N on linux, under
+// the local workspace parent, as the controller does when the child is gone.
+func retainLinuxChild(t *testing.T, e *mockedApp, child, parent string) {
+	t.Helper()
+	store := envscope.NewRetainedStore(e.app.paths.Environments)
+	require.NoError(t, store.See(t.Context(), linuxRef.ID, child, 2, testNow()))
+	require.NoError(t, store.Drop(t.Context(), linuxRef.ID, child, &envscope.Parent{Environment: envscope.Local, Workspace: parent}, true, testNow()))
+}
+
+func TestApp_progressResetRetained(t *testing.T) {
+	t.Run("reset --removed on the controller forgets the retained steps under the caller", func(t *testing.T) {
+		e := newProgressApp(t)
+		require.NoError(t, envscope.NewLedger(e.app.paths.Environments).Put(t.Context(), &envscope.Entry{
+			Environment: linuxRef.ID, Workspace: "ip-9", Scope: []string{linuxRef.ID}, CreatedAt: testNow(),
+			Parent: &envscope.Parent{Environment: envscope.Local, Workspace: "plan"},
+		}))
+		retainLinuxChild(t, e, "ip-1", "plan")
+		retainLinuxChild(t, e, "ip-2", "elsewhere")
+		require.Equal(t, exitOK, runMachine(t, e, "machine", "progress", "reset", "--removed"), e.stderr.String())
+		assert.InDelta(t, 1, jsonObject(t, jsonObjectOf(t, e.stdout.String())["reset"])["forgotten"], 0)
+		_, retained, err := envscope.NewRetainedStore(e.app.paths.Environments).Load()
+		require.NoError(t, err)
+		require.Len(t, retained, 1)
+		assert.Equal(t, "ip-2", retained[0].Workspace)
+	})
+	t.Run("reset --own leaves the retained steps alone", func(t *testing.T) {
+		e := newProgressApp(t)
+		require.NoError(t, envscope.NewLedger(e.app.paths.Environments).Put(t.Context(), &envscope.Entry{
+			Environment: linuxRef.ID, Workspace: "ip-9", Scope: []string{linuxRef.ID}, CreatedAt: testNow(),
+			Parent: &envscope.Parent{Environment: envscope.Local, Workspace: "plan"},
+		}))
+		retainLinuxChild(t, e, "ip-1", "plan")
+		require.Equal(t, exitOK, runMachine(t, e, "machine", "progress", "reset", "--own"), e.stderr.String())
+		_, retained, err := envscope.NewRetainedStore(e.app.paths.Environments).Load()
+		require.NoError(t, err)
+		assert.Len(t, retained, 1)
+	})
+	t.Run("reset --removed on another environment warns that only the controller can forget", func(t *testing.T) {
+		e := newProgressApp(t)
+		enrollThisMachine(t, e.app, addLinuxServer(t, e.app))
+		require.Equal(t, exitOK, runMachine(t, e, "machine", "progress", "reset", "--removed"), e.stderr.String())
+		assert.Contains(t, e.stdout.String(), "retained steps of removed children on other environments are kept: only the controller can forget them")
+	})
+}
+
+func TestApp_progressResetRetainedBelow(t *testing.T) {
+	t.Run("reset --removed also forgets retained steps under removed workspaces below the caller", func(t *testing.T) {
+		e := newProgressApp(t)
+		require.NoError(t, envscope.NewLedger(e.app.paths.Environments).Put(t.Context(), &envscope.Entry{
+			Environment: linuxRef.ID, Workspace: "ip-9", Scope: []string{linuxRef.ID}, CreatedAt: testNow(),
+			Parent: &envscope.Parent{Environment: envscope.Local, Workspace: "plan"},
+		}))
+		writeRemovedChild(t, e, testNow().Add(-time.Hour))
+		retainLinuxChild(t, e, "ip-1", "gone")
+		retainLinuxChild(t, e, "ip-2", "elsewhere")
+		require.Equal(t, exitOK, runMachine(t, e, "machine", "progress", "reset", "--removed"), e.stderr.String())
+		assert.InDelta(t, 2, jsonObject(t, jsonObjectOf(t, e.stdout.String())["reset"])["forgotten"], 0)
+		_, retained, err := envscope.NewRetainedStore(e.app.paths.Environments).Load()
+		require.NoError(t, err)
+		require.Len(t, retained, 1)
+		assert.Equal(t, "ip-2", retained[0].Workspace)
 	})
 }

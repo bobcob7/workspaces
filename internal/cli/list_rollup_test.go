@@ -167,3 +167,42 @@ func TestApp_mergeRollups(t *testing.T) {
 		assertRollup(t, entryOf(t, got, "linux-server", "ip-1").Rollup, 2, 2)
 	})
 }
+
+// retainRemoteChild keeps done steps of remote child ip-1 on env under the
+// local workspace plan, as the controller does when the child is gone.
+func retainRemoteChild(t *testing.T, e *mockedApp, env string, done int) {
+	t.Helper()
+	store := envscope.NewRetainedStore(e.app.paths.Environments)
+	require.NoError(t, store.See(t.Context(), env, "ip-1", done, testNow()))
+	require.NoError(t, store.Drop(t.Context(), env, "ip-1", &envscope.Parent{Environment: envscope.Local, Workspace: "plan"}, true, testNow()))
+}
+
+func TestApp_mergeRollups_retained(t *testing.T) {
+	t.Run("a removed remote child's done steps stay in its local parent's rollup", func(t *testing.T) {
+		e := localPlanApp(t, false, false)
+		rec := linuxWithSnapshot(t, e)
+		putLedgerEntry(t, e.app, &envscope.Entry{Environment: rec.ID, Workspace: "ip-9", Scope: []string{envscope.Local, rec.ID}, Parent: &envscope.Parent{Environment: envscope.Local, Workspace: "plan"}})
+		retainRemoteChild(t, e, rec.ID, 2)
+		r := entryOf(t, runScopeList(t, e), "local", "plan").Rollup
+		assertRollup(t, r, 6, 3)
+		assert.Equal(t, 2, r.Retained)
+	})
+	t.Run("a retained child that is listed again counts once", func(t *testing.T) {
+		e := localPlanApp(t, false, false)
+		rec := linuxWithSnapshot(t, e, remoteRollupWorkspace("ip-1", 2, 2))
+		putLedgerEntry(t, e.app, &envscope.Entry{Environment: rec.ID, Workspace: "ip-1", Scope: []string{envscope.Local, rec.ID}, Parent: &envscope.Parent{Environment: envscope.Local, Workspace: "plan"}})
+		retainRemoteChild(t, e, rec.ID, 2)
+		r := entryOf(t, runScopeList(t, e), "local", "plan").Rollup
+		assertRollup(t, r, 6, 3)
+		assert.Equal(t, 0, r.Retained)
+	})
+}
+
+func TestStepsOf(t *testing.T) {
+	t.Run("a null rollup has no steps", func(t *testing.T) {
+		assert.Equal(t, envscope.Steps{}, stepsOf(nil))
+	})
+	t.Run("a rollup keeps its retained steps", func(t *testing.T) {
+		assert.Equal(t, envscope.Steps{Total: 4, Done: 3, Retained: 2}, stepsOf(&rollupJSON{Total: 4, Done: 3, Retained: 2}))
+	})
+}
