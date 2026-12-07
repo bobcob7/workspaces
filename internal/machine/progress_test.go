@@ -224,12 +224,12 @@ func TestRemoved_Steps(t *testing.T) {
 	})
 }
 
-// writeRaw writes body to file in the machine directory of child under boss,
-// for records that Store can't write itself.
-func writeRaw(t *testing.T, store *Store, child, file, body string) {
+// writeRaw writes body as the progress record of child under boss, for
+// records that Store can't write itself.
+func writeRaw(t *testing.T, store *Store, child, body string) {
 	t.Helper()
 	require.NoError(t, os.MkdirAll(store.Dir("boss", child), 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(store.Dir("boss", child), file), []byte(body), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(store.Dir("boss", child), progressFile), []byte(body), 0o600))
 }
 
 func removedIDs(removed []Removed) []string {
@@ -246,8 +246,8 @@ func TestStore_RemovedUnder(t *testing.T) {
 		require.NoError(t, store.WriteProgress("boss", "a", &Progress{Total: 1}))
 		require.NoError(t, store.WriteProgress("boss", "b", &Progress{Total: 1, Ancestors: []string{"boss"}}))
 		require.NoError(t, store.WriteProgress("boss", "c", &Progress{Total: 1, Ancestors: []string{"boss"}}))
-		writeRaw(t, store, "remote", progressFile, "version = 1\nancestors = [\"boss\"]\n")
-		writeRaw(t, store, ".tmp", progressFile, "version = 1\nancestors = [\"boss\"]\n")
+		writeRaw(t, store, "remote", "version = 1\nancestors = [\"boss\"]\n")
+		writeRaw(t, store, ".tmp", "version = 1\nancestors = [\"boss\"]\n")
 		removed, skipped, truncated, err := store.RemovedUnder("boss", map[string]bool{"a": true})
 		require.NoError(t, err)
 		assert.False(t, truncated)
@@ -275,9 +275,9 @@ func TestStore_RemovedUnder(t *testing.T) {
 	})
 	t.Run("skips a workspace whose records don't parse, fail Check, or have no ancestors", func(t *testing.T) {
 		store := NewStore(t.TempDir())
-		writeRaw(t, store, "d", progressFile, "version = 1\ntotal = [\n")
+		writeRaw(t, store, "d", "version = 1\ntotal = [\n")
 		require.NoError(t, store.WriteProgress("boss", "e", &Progress{Total: 1}))
-		writeRaw(t, store, "h", progressFile, "version = 1\ntotal = 1\ndone = 2\nancestors = [\"boss\"]\n")
+		writeRaw(t, store, "h", "version = 1\ntotal = 1\ndone = 2\nancestors = [\"boss\"]\n")
 		removed, skipped, _, err := store.RemovedUnder("boss", nil)
 		require.NoError(t, err)
 		assert.Empty(t, removed)
@@ -291,11 +291,14 @@ func TestStore_RemovedUnder(t *testing.T) {
 		require.NoError(t, store.WriteForgotten("boss", "f1", &Forgotten{ForgottenAt: when, By: "boss"}))
 		require.NoError(t, store.WriteProgress("boss", "f2", &Progress{Total: 2, Done: 2, Ancestors: []string{"boss"}, UpdatedAt: when}))
 		require.NoError(t, store.WriteForgotten("boss", "f2", &Forgotten{ForgottenAt: before, By: "boss"}))
+		require.NoError(t, store.WriteProgress("boss", "f3", &Progress{Total: 2, Done: 2, Ancestors: []string{"boss"}, UpdatedAt: when}))
+		require.NoError(t, store.WriteForgotten("boss", "f3", &Forgotten{ForgottenAt: when, By: "boss"}))
 		removed, _, _, err := store.RemovedUnder("boss", nil)
 		require.NoError(t, err)
-		require.Len(t, removed, 2)
+		require.Len(t, removed, 3)
 		assert.True(t, removed[0].Forgotten)
 		assert.False(t, removed[1].Forgotten)
+		assert.True(t, removed[2].Forgotten)
 	})
 	t.Run("cuts ancestors at MaxAncestors", func(t *testing.T) {
 		store := NewStore(t.TempDir())
@@ -335,7 +338,7 @@ func TestStore_RemoveForgotten(t *testing.T) {
 		require.NoError(t, store.WriteForgotten("boss", "a", &Forgotten{ForgottenAt: testTime()}))
 		require.NoError(t, store.RemoveForgotten("boss", "a"))
 		_, err := os.Stat(filepath.Join(store.Dir("boss", "a"), forgottenFile))
-		assert.ErrorIs(t, err, os.ErrNotExist)
+		require.ErrorIs(t, err, os.ErrNotExist)
 		assert.NoError(t, store.RemoveForgotten("boss", "a"))
 	})
 }
