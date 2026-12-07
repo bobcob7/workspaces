@@ -443,7 +443,7 @@ fn workspace_entry(ws: WsWorkspace, job_for: &dyn Fn(&str) -> Option<JobState>) 
     let runner = agent_runner(kind, ws.session.as_ref());
     let job = session_id
         .as_deref()
-        .filter(|_| runner != "ws" && !remote)
+        .filter(|_| !daemon_held(&runner) && !remote)
         .and_then(job_for);
     let status = match (&ws.session, kind) {
         (Some(s), Kind::Agent) if remote => {
@@ -546,6 +546,12 @@ fn scope_of(scope: Option<Vec<WsScopeEnv>>) -> Option<Vec<ScopeEnv>> {
 
 /// What runs an agent. `ws` says so; a Claude agent that doesn't say is
 /// `claude`. Shells and workspaces without a session have none.
+/// Whether the ws daemon holds an agent of this runner, so it has no Claude
+/// Code job: a `ws` runner or a `claude-headless` child.
+pub(crate) fn daemon_held(runner: &str) -> bool {
+    matches!(runner, "ws" | "claude-headless")
+}
+
 fn agent_runner(kind: Kind, session: Option<&WsSession>) -> String {
     match (kind, session.and_then(|s| s.runner.as_deref())) {
         (Kind::Agent, Some(runner)) => runner.to_string(),
@@ -885,6 +891,21 @@ mod tests {
         assert_eq!(runner.model_alias.as_deref(), Some("qwen9b"));
         assert_eq!((runner.step, runner.max_steps), (Some(12), Some(80)));
         assert_eq!(runner.mcp[0].loaded, 3);
+    }
+
+    const HEADLESS_CHILD: &str = r#"{"workspaces":[{"id":"h1-impl-aa11bb22","path":"/w/h1",
+        "session":{"kind":"agent","id":"5d0c7a1e-0000-4000-8000-000000000001","state":"working",
+        "runner":"claude-headless","model":"claude-sonnet-5-5"}}],"warnings":[]}"#;
+
+    #[test]
+    fn merge_reads_a_claude_headless_child_without_a_claude_job() {
+        let job_for = |id: &str| -> Option<JobState> { panic!("no Claude job lookup for {id}") };
+        let entries = merge(Some(ws_list(HEADLESS_CHILD)), &[], &job_for, NOW);
+        let e = &entries[0];
+        assert_eq!(e.runner, "claude-headless");
+        assert_eq!(e.status, Status::Working);
+        assert_eq!(e.model.as_deref(), Some("sonnet-5-5"));
+        assert!(e.ws_runner.is_none());
     }
 
     #[test]
