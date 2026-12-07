@@ -98,7 +98,12 @@ sent, so they can be out of date; see `stale` below.
 - `session.model`: the agent's model (`claude-sonnet-5-5`, `qwen/qwen3.5-9b`),
   `null` for a shell or an agent that hasn't answered yet.
 - `session.ws_runner`: details for a `ws` child (see `ws llm machine
-  wait`), otherwise `null`.
+  wait`), otherwise `null`. A `claude-headless` child has `null` here.
+- `session.claude_headless`: present only for a `claude-headless` child:
+  `{"claude_version", "model", "config_dir", "turns", "profile_tokens",
+  "usage": {"requests", "prompt_tokens", "completion_tokens"}, "cost_usd"}`.
+  The totals keep growing across `ws` daemon restarts. The key is left out
+  for every other session.
 - `hidden`: whether the workspace is hidden; see `ws llm hide`. Only
   `true` with `-a`.
 - `parent`: the workspace this one was started from, and is removed

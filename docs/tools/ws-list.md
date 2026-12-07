@@ -197,7 +197,10 @@ shell. `session.model` is the model the agent uses, or `null` until a Claude
 agent has answered. `session.ws_runner` is `null` unless `runner` is `ws`; then
 it is `{"model_alias", "endpoint", "step", "max_steps", "restarts", "usage",
 "mcp", "exit", "endpoint_changes"}`, where `endpoint` and `model` are the ones
-the run uses now. `stale` is `true`
+the run uses now. A `claude-headless` child has `ws_runner: null` and
+`session.claude_headless` instead, `{"claude_version", "model", "config_dir",
+"turns", "profile_tokens", "usage", "cost_usd"}` (left out for other sessions;
+the totals survive daemon restarts). `stale` is `true`
 when the session's process started before the background service's
 process, both start times read from the operating system; the service's
 pid comes from `claude daemon status`. It is `false` for an agent without
