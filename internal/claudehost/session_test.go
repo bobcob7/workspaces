@@ -351,6 +351,38 @@ func TestSession_Open(t *testing.T) {
 		assert.Equal(t, 143, cmd.ProcessState.ExitCode(), "SIGTERM first, so the fake's own exit 143, not a kill")
 		assert.Zero(t, r.status(t).ChildPID)
 	})
+	t.Run("a stale claude that ignores SIGTERM is killed after the shutdown wait", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "auto")
+		r.cfg.ShutdownWait = 200 * time.Millisecond
+		cmd := exec.CommandContext(t.Context(), fakeClaudePath)
+		cmd.SysProcAttr = procgroup.OwnGroup()
+		cmd.Env = []string{"FAKECLAUDE_TERM_MS=5000"}
+		stdin, err := cmd.StdinPipe()
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = stdin.Close() })
+		require.NoError(t, cmd.Start())
+		exited := make(chan struct{})
+		go func() {
+			_ = cmd.Wait()
+			close(exited)
+		}()
+		t.Cleanup(func() { _ = procgroup.KillTree(cmd.Process.Pid) })
+		start, err := (proc.Reader{}).StartTime(cmd.Process.Pid)
+		require.NoError(t, err)
+		require.NoError(t, r.files.WriteStatus(&runner.Status{
+			Session: "rn-1", ConversationStarted: true, State: "working",
+			ChildPID: cmd.Process.Pid, ChildStartedAt: start.Truncate(time.Second),
+		}))
+		r.open(t)
+		select {
+		case <-exited:
+		default:
+			require.FailNow(t, "the stale claude was still running after Open")
+		}
+		assert.Equal(t, -1, cmd.ProcessState.ExitCode(), "killed by a signal, not its own exit")
+		assert.Zero(t, r.status(t).ChildPID)
+	})
 	t.Run("a pid that is not the recorded process is left alone", func(t *testing.T) {
 		t.Parallel()
 		r := newRig(t, "auto")
