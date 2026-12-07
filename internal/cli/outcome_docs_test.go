@@ -50,7 +50,6 @@ func TestOutcomeDocsAgreeWithCode(t *testing.T) {
 	}
 	outcomes["pass"], outcomes["fail"] = "", ""
 	require.Len(t, outcomes, 4+len(blockReasons), "pass fail missing pending + blocks")
-
 	// Every page names the block reasons; the full list is in these two.
 	pages := map[string]bool{ // true: also lists pass, fail, missing, pending
 		"guides/ws-machine-wait.md":     true,
