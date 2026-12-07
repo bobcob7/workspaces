@@ -390,6 +390,26 @@ func TestPollChild(t *testing.T) {
 	})
 }
 
+func TestApp_runMachineWait_claudeHeadless(t *testing.T) {
+	e := newWaitApp(t)
+	writePassResult(t, e, "a")
+	entry := []lifetime.Entry{{Workspace: machineTree()[2], Session: &lifetime.Session{
+		Kind: lifetime.KindAgent, ID: "rn-3f2a9c1e", State: lifetime.StateIdle, Runner: lifetime.RunnerClaudeHeadless, Model: "haiku",
+		Headless: &lifetime.HeadlessInfo{ClaudeVersion: "2.1.337", Model: "haiku", Turns: 2, CostUSD: 0.5,
+			Usage: agent.Usage{Requests: 2, PromptTokens: 40, CompletionTokens: 8}},
+	}}}
+	e.lifetime.ListFunc = func(context.Context) (lifetime.Listing, error) { return lifetime.Listing{Workspaces: entry}, nil }
+	require.NoError(t, e.app.runMachineWait(t.Context(), []string{"a"}, waitOptions(time.Minute)))
+	item := parseWait(t, e.stdout.String()).Children[0]
+	assert.Equal(t, "claude-headless", *item.Runner)
+	assert.Nil(t, item.WSRunner)
+	require.NotNil(t, item.ClaudeHeadless)
+	assert.Equal(t, "2.1.337", *item.ClaudeHeadless.ClaudeVersion)
+	assert.Equal(t, 2, item.ClaudeHeadless.Turns)
+	assert.Equal(t, agent.Usage{Requests: 2, PromptTokens: 40, CompletionTokens: 8}, item.ClaudeHeadless.Usage)
+	assert.InDelta(t, 0.5, item.ClaudeHeadless.CostUSD, 1e-9)
+}
+
 func TestApp_runMachineWait_wsRunner(t *testing.T) {
 	t.Run("a listed ws child reports its session's runner details", func(t *testing.T) {
 		e := newWaitApp(t)
