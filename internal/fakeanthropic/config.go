@@ -41,6 +41,10 @@ type Rule struct {
 	Text string `yaml:"text"`
 	// Tool is the name of a tool to call instead of replying with text.
 	Tool string `yaml:"tool"`
+	// Preface is a text/template for a text block sent before the tool_use
+	// in the same message, so the reply has two content blocks. It needs
+	// Tool.
+	Preface string `yaml:"preface"`
 	// Input maps each field of the tool's input to a text/template.
 	Input map[string]string `yaml:"input"`
 	// AfterTool makes the rule apply only when the last user message holds

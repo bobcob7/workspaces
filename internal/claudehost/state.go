@@ -20,8 +20,11 @@ type Tracker struct {
 	usage         session.Usage
 	profileTokens int
 	profileFixed  bool
-	resetsAt      *time.Time
-	updated       time.Time
+	// profileID is the message id of the request the profile is read from
+	// while it is still open: its lines may yet grow.
+	profileID string
+	resetsAt  *time.Time
+	updated   time.Time
 }
 
 // NewTracker returns a Tracker that starts in the starting state; now gives
@@ -71,6 +74,7 @@ func (t *Tracker) Resume(turns, profileTokens int) {
 	t.turns = turns
 	t.profileTokens = profileTokens
 	t.profileFixed = turns > 0
+	t.profileID = ""
 	t.pending = nil
 	t.setState(session.StateIdle, "")
 }
@@ -160,16 +164,46 @@ func (t *Tracker) turnStarted() {
 	}
 }
 
-// fixProfile fixes the profile size from the first assistant message's usage,
-// which is the first request: input, cache creation and cache read tokens. A
-// result's usage sums every request of the turn, so it would over-report
-// whenever a turn uses a tool.
+// fixProfile follows the profile size: input, cache creation and cache read
+// tokens of the first API request of the session (design §6.3). Claude Code
+// writes one assistant line per content block, each with the request's
+// message id and usage, so lines are told apart by id: the first main-thread
+// id with tokens is the profile, its last line gives the size, and the first
+// line of another id, a tool result or a result closes it. A result's usage
+// sums every request of the turn, so it would over-report whenever a turn
+// uses a tool; a subagent's lines and lines with no tokens are not the
+// session's request.
 func (t *Tracker) fixProfile(m *claude.StreamMessage) {
-	if t.profileFixed || m.Role != "assistant" || m.Usage == nil {
+	if t.profileFixed {
 		return
 	}
-	t.profileTokens = m.Usage.InputTokens + m.Usage.CacheCreationInputTokens + m.Usage.CacheReadInputTokens
-	t.profileFixed = true
+	switch {
+	case m.Role == "user":
+		// A subagent's tool result comes after the main request's lines
+		// anyway; only the main thread's closes the profile.
+		if !m.Sidechain {
+			t.closeProfile()
+		}
+	case m.Role != "assistant" || m.Sidechain || m.Usage == nil:
+	case t.profileID != "" && m.ID == t.profileID:
+		t.profileTokens = promptTokens(m.Usage)
+	case t.profileID != "":
+		t.closeProfile()
+	case promptTokens(m.Usage) > 0:
+		t.profileTokens = promptTokens(m.Usage)
+		t.profileID = m.ID
+		t.profileFixed = m.ID == ""
+	}
+}
+
+// closeProfile ends the first request: the profile is final once a request
+// was seen.
+func (t *Tracker) closeProfile() {
+	t.profileFixed = t.profileFixed || t.profileTokens > 0
+}
+
+func promptTokens(u *claude.StreamUsage) int {
+	return u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens
 }
 
 // result ends a turn. It counts the turn, adds its usage, fixes the profile
@@ -186,7 +220,10 @@ func (t *Tracker) result(r *claude.StreamResult, raw []byte) {
 	t.usage.CostUSD += r.CostUSD
 	if !t.profileFixed {
 		t.profileFixed = true
-		t.profileTokens = r.Usage.InputTokens + r.Usage.CacheCreationInputTokens + r.Usage.CacheReadInputTokens
+		t.profileID = ""
+		if t.profileTokens == 0 {
+			t.profileTokens = r.Usage.InputTokens + r.Usage.CacheCreationInputTokens + r.Usage.CacheReadInputTokens
+		}
 	}
 	t.pending = nil
 	switch {

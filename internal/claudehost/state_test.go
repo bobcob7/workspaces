@@ -234,6 +234,98 @@ func TestTracker_Observe(t *testing.T) {
 		tr.Observe(parseLine(t, `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":1,"cache_creation_input_tokens":2,"cache_read_input_tokens":3}}}`))
 		assert.Equal(t, 7590, tr.Status().ProfileTokens)
 	})
+	t.Run("a real multi-block, multi-request stream profiles its first request", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		observeAll(tr, fixture(t, "real_chain_turn"))
+		// Request 1 is msg_fake_1: 3 input + 13198 cache creation + 0 cache read, on
+		// two lines (text block, tool_use block). The result sums all three requests.
+		assert.Equal(t, 13201, tr.Status().ProfileTokens)
+		assert.Equal(t, 9+13369+26490, tr.Status().Usage.InputTokens+tr.Status().Usage.CacheCreationTokens+tr.Status().Usage.CacheReadTokens)
+	})
+	t.Run("the profile is not the sum of an id's lines", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		for _, ev := range fixture(t, "real_chain_turn")[:3] {
+			tr.Observe(ev)
+		}
+		assert.Equal(t, 13201, tr.Status().ProfileTokens)
+	})
+	t.Run("the last line of the first message id wins when its usage grows", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		tr.Observe(parseLine(t, `{"type":"assistant","message":{"id":"msg_a","role":"assistant","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":3,"cache_creation_input_tokens":100,"cache_read_input_tokens":0,"output_tokens":1}}}`))
+		tr.Observe(parseLine(t, `{"type":"assistant","message":{"id":"msg_a","role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{}}],"usage":{"input_tokens":3,"cache_creation_input_tokens":100,"cache_read_input_tokens":900,"output_tokens":5}}}`))
+		tr.Observe(parseLine(t, `{"type":"assistant","message":{"id":"msg_b","role":"assistant","content":[{"type":"text","text":"y"}],"usage":{"input_tokens":3,"cache_creation_input_tokens":50,"cache_read_input_tokens":1000,"output_tokens":5}}}`))
+		assert.Equal(t, 1003, tr.Status().ProfileTokens)
+	})
+	t.Run("a streamed first line with partial usage: the id's fuller later line is the profile", func(t *testing.T) {
+		t.Parallel()
+		// message_start-like first line: a few input tokens, no cache yet;
+		// the block lines after it carry the whole request's usage.
+		tr := NewTracker(fixedClock())
+		tr.Observe(parseLine(t, `{"type":"assistant","message":{"id":"msg_a","role":"assistant","content":[{"type":"thinking","thinking":"x"}],"usage":{"input_tokens":3,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":1}}}`))
+		require.Equal(t, 3, tr.Status().ProfileTokens)
+		tr.Observe(parseLine(t, `{"type":"assistant","message":{"id":"msg_a","role":"assistant","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":3,"cache_creation_input_tokens":13198,"cache_read_input_tokens":0,"output_tokens":9}}}`))
+		tr.Observe(parseLine(t, `{"type":"assistant","message":{"id":"msg_b","role":"assistant","content":[{"type":"text","text":"y"}],"usage":{"input_tokens":3,"cache_creation_input_tokens":50,"cache_read_input_tokens":13198,"output_tokens":9}}}`))
+		tr.Observe(parseLine(t, `{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"ok","usage":{"input_tokens":6,"cache_creation_input_tokens":13248,"cache_read_input_tokens":13198,"output_tokens":18}}`))
+		assert.Equal(t, 13201, tr.Status().ProfileTokens)
+	})
+	t.Run("a result's summed usage does not overwrite an open profile", func(t *testing.T) {
+		t.Parallel()
+		// One request seen, then the result (a retry or a subagent request
+		// made the sum larger): the profile stays the assistant line's.
+		tr := NewTracker(fixedClock())
+		tr.Observe(parseLine(t, `{"type":"assistant","message":{"id":"msg_a","role":"assistant","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":3,"cache_creation_input_tokens":100,"cache_read_input_tokens":0}}}`))
+		tr.Observe(parseLine(t, `{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"ok","usage":{"input_tokens":9,"cache_creation_input_tokens":300,"cache_read_input_tokens":400,"output_tokens":2}}`))
+		assert.Equal(t, 103, tr.Status().ProfileTokens)
+	})
+	t.Run("a subagent's tool result does not close the profile", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		tr.Observe(parseLine(t, `{"type":"assistant","message":{"id":"msg_a","role":"assistant","content":[],"usage":{"input_tokens":3,"cache_read_input_tokens":60}}}`))
+		tr.Observe(parseLine(t, `{"type":"user","parent_tool_use_id":"toolu_9","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"x"}]}}`))
+		tr.Observe(parseLine(t, `{"type":"assistant","message":{"id":"msg_a","role":"assistant","content":[],"usage":{"input_tokens":3,"cache_read_input_tokens":90}}}`))
+		assert.Equal(t, 93, tr.Status().ProfileTokens)
+	})
+	t.Run("lines with no message id: the first one is the profile", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		tr.Observe(parseLine(t, `{"type":"assistant","message":{"role":"assistant","content":[],"usage":{"input_tokens":5}}}`))
+		tr.Observe(parseLine(t, `{"type":"assistant","message":{"role":"assistant","content":[],"usage":{"input_tokens":50}}}`))
+		assert.Equal(t, 5, tr.Status().ProfileTokens)
+	})
+	t.Run("a second message id does not move the profile", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		tr.Observe(parseLine(t, `{"type":"assistant","message":{"id":"msg_a","role":"assistant","content":[],"usage":{"input_tokens":3,"cache_creation_input_tokens":100}}}`))
+		tr.Observe(parseLine(t, `{"type":"assistant","message":{"id":"msg_b","role":"assistant","content":[],"usage":{"input_tokens":3,"cache_creation_input_tokens":150}}}`))
+		tr.Observe(parseLine(t, `{"type":"assistant","message":{"id":"msg_a","role":"assistant","content":[],"usage":{"input_tokens":3,"cache_creation_input_tokens":999}}}`))
+		assert.Equal(t, 103, tr.Status().ProfileTokens)
+	})
+	t.Run("a subagent's message is not the profile", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		tr.Observe(parseLine(t, `{"type":"assistant","parent_tool_use_id":"toolu_9","message":{"id":"msg_s","role":"assistant","content":[],"usage":{"input_tokens":40}}}`))
+		require.Equal(t, 0, tr.Status().ProfileTokens)
+		tr.Observe(parseLine(t, `{"type":"assistant","parent_tool_use_id":null,"message":{"id":"msg_a","role":"assistant","content":[],"usage":{"input_tokens":3,"cache_read_input_tokens":60}}}`))
+		assert.Equal(t, 63, tr.Status().ProfileTokens)
+	})
+	t.Run("a line with no tokens is not the profile", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		tr.Observe(parseLine(t, `{"type":"assistant","message":{"id":"msg_syn","model":"<synthetic>","role":"assistant","content":[],"usage":{"input_tokens":0,"output_tokens":0}}}`))
+		tr.Observe(parseLine(t, `{"type":"assistant","message":{"id":"msg_a","role":"assistant","content":[],"usage":{"input_tokens":3,"cache_read_input_tokens":60}}}`))
+		assert.Equal(t, 63, tr.Status().ProfileTokens)
+	})
+	t.Run("the first request's tokens are final once a tool result is back", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		tr.Observe(parseLine(t, `{"type":"assistant","message":{"id":"msg_a","role":"assistant","content":[],"usage":{"input_tokens":3,"cache_read_input_tokens":60}}}`))
+		tr.Observe(parseLine(t, `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"x"}]}}`))
+		tr.Observe(parseLine(t, `{"type":"assistant","message":{"id":"msg_a","role":"assistant","content":[],"usage":{"input_tokens":3,"cache_read_input_tokens":999}}}`))
+		assert.Equal(t, 63, tr.Status().ProfileTokens)
+	})
 	t.Run("a resumed session keeps its profile", func(t *testing.T) {
 		t.Parallel()
 		tr := NewTracker(fixedClock())

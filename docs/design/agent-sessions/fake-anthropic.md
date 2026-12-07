@@ -56,9 +56,20 @@ Each rule has a `match` regexp and either:
 |---|---|
 | after a tool result | text `done: <result, 200 chars>` |
 | `TOOL:<cmd>` | `tool_use` Bash `{"command": <cmd>}` |
+| `CHAIN:3` | a turn of three requests: two replies of a text block and a Bash `tool_use` in one message (`CHAIN:2`, then `CHAIN:1` as the command's output), then `done: CHAIN:1` |
 | `WRITE:<path>` | `tool_use` Write `{"file_path": <path>, "content": "x\n"}` |
 | `RESULT:<verdict>` | `tool_use` Bash `printf done \| ws machine result <verdict> --file -` |
 | anything else | text `ok` |
+
+A rule may set `preface` (with `tool`): a text block sent before the
+`tool_use` in the same message, so one message id spans two `assistant`
+lines on the real claude.
+
+Usage is billed like a cached prompt: each request reports `input_tokens: 3`,
+`cache_creation_input_tokens` for the part of the prompt (`len(body)/4`) the
+model's previous request did not have, and `cache_read_input_tokens` for the
+part it did. `message_start` and `message_delta` carry the same input and
+cache numbers; the delta adds the output tokens.
 
 Not implemented: a script keyed by the number of assistant turns. The rule
 schema in [tasks.md](tasks.md) (T3) has no field for it.

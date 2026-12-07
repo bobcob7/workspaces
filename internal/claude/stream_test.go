@@ -237,6 +237,31 @@ func TestParseStreamEvent(t *testing.T) {
 	})
 }
 
+func TestParseStreamEvent_MessageID(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name          string
+		line          string
+		wantID        string
+		wantSidechain bool
+	}{
+		{"an assistant line carries its API message id", `{"type":"assistant","message":{"id":"msg_01","role":"assistant","content":[]}}`, "msg_01", false},
+		{"a line with no id has an empty one", `{"type":"assistant","message":{"role":"assistant","content":[]}}`, "", false},
+		{"a null parent is the main thread", `{"type":"assistant","parent_tool_use_id":null,"message":{"id":"msg_01","role":"assistant","content":[]}}`, "msg_01", false},
+		{"a parent tool use makes a subagent's message a sidechain", `{"type":"assistant","parent_tool_use_id":"toolu_9","message":{"id":"msg_02","role":"assistant","content":[]}}`, "msg_02", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ev, err := ParseStreamEvent([]byte(tt.line))
+			require.NoError(t, err)
+			require.NotNil(t, ev.Message)
+			assert.Equal(t, tt.wantID, ev.Message.ID)
+			assert.Equal(t, tt.wantSidechain, ev.Message.Sidechain)
+		})
+	}
+}
+
 func TestParseStreamEvent_Malformed(t *testing.T) {
 	t.Parallel()
 	for name, line := range map[string]string{

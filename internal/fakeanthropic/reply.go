@@ -30,9 +30,11 @@ type turn struct {
 
 // reply is the answer to a request: text, or a tool_use.
 type reply struct {
-	text  string
-	tool  string
-	input map[string]string
+	text string
+	// preface is a text block sent before the tool_use of the same message.
+	preface string
+	tool    string
+	input   map[string]string
 }
 
 // rule is a compiled Rule.
@@ -42,6 +44,7 @@ type rule struct {
 	afterTool bool
 	text      *template.Template
 	tool      string
+	preface   *template.Template
 	input     map[string]*template.Template
 }
 
@@ -137,6 +140,9 @@ func compileRule(r Rule) (rule, error) {
 	if (r.Text == "") == (r.Tool == "") {
 		return rule{}, fmt.Errorf("%w: set exactly one of text and tool", errInvalidConfig)
 	}
+	if r.Tool == "" && r.Preface != "" {
+		return rule{}, fmt.Errorf("%w: preface needs tool", errInvalidConfig)
+	}
 	if r.Tool == "" && len(r.Input) > 0 {
 		return rule{}, fmt.Errorf("%w: input needs tool", errInvalidConfig)
 	}
@@ -147,6 +153,12 @@ func compileRule(r Rule) (rule, error) {
 	c := rule{name: r.Name, match: match, afterTool: r.AfterTool, tool: r.Tool}
 	if r.Text != "" {
 		c.text, err = parseTemplate(r.Name, r.Text)
+		if err != nil {
+			return rule{}, err
+		}
+	}
+	if r.Preface != "" {
+		c.preface, err = parseTemplate(r.Name, r.Preface)
 		if err != nil {
 			return rule{}, err
 		}
@@ -202,7 +214,15 @@ func (r rule) render(d templateData) (reply, error) {
 		}
 		input[k] = v
 	}
-	return reply{tool: r.tool, input: input}, nil
+	rep := reply{tool: r.tool, input: input}
+	if r.preface != nil {
+		preface, err := execute(r.preface, d)
+		if err != nil {
+			return reply{}, fmt.Errorf("rule %q: preface: %w", r.name, err)
+		}
+		rep.preface = preface
+	}
+	return rep, nil
 }
 
 func execute(tpl *template.Template, d templateData) (string, error) {
