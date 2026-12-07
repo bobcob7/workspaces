@@ -2,6 +2,7 @@ package claudehost
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/session"
 )
+
+var errManagerClosed = errors.New("the daemon is shutting down")
 
 // SessionFactory builds the Session of workspace id: its files, run and
 // environment. The daemon supplies it.
@@ -23,6 +26,8 @@ type Manager struct {
 	mu       sync.Mutex
 	sessions map[string]*Session
 	starting map[string]chan struct{} // ids being built and opened; closed when done
+	cancels  map[string]context.CancelFunc
+	closing  bool // Shutdown has begun: no new start
 }
 
 // NewManager returns a Manager that builds sessions with factory. Shutdown
@@ -31,7 +36,7 @@ func NewManager(factory SessionFactory, shutdownWait time.Duration) *Manager {
 	if shutdownWait <= 0 {
 		shutdownWait = defaultShutdownWait
 	}
-	return &Manager{factory: factory, shutdownWait: shutdownWait, sessions: map[string]*Session{}, starting: map[string]chan struct{}{}}
+	return &Manager{factory: factory, shutdownWait: shutdownWait, sessions: map[string]*Session{}, starting: map[string]chan struct{}{}, cancels: map[string]context.CancelFunc{}}
 }
 
 // Start opens the session of workspace id: a new run starts its first turn.
@@ -39,8 +44,13 @@ func NewManager(factory SessionFactory, shutdownWait time.Duration) *Manager {
 // serialized, so two callers never build and open it twice; a caller that
 // waited on another's start finds it live, or tries itself if it failed.
 func (m *Manager) Start(ctx context.Context, id string) error {
+	var cancel context.CancelFunc
 	for {
 		m.mu.Lock()
+		if m.closing {
+			m.mu.Unlock()
+			return fmt.Errorf("starting the session of %s: %w", id, errManagerClosed)
+		}
 		if s := m.sessions[id]; s != nil && s.Live() {
 			m.mu.Unlock()
 			return nil
@@ -48,6 +58,9 @@ func (m *Manager) Start(ctx context.Context, id string) error {
 		wait, busy := m.starting[id]
 		if !busy {
 			m.starting[id] = make(chan struct{})
+			// Shutdown cancels this start; the caller's ctx still bounds it.
+			ctx, cancel = context.WithCancel(ctx)
+			m.cancels[id] = cancel
 			m.mu.Unlock()
 			break
 		}
@@ -59,9 +72,11 @@ func (m *Manager) Start(ctx context.Context, id string) error {
 		}
 	}
 	defer func() {
+		cancel()
 		m.mu.Lock()
 		close(m.starting[id])
 		delete(m.starting, id)
+		delete(m.cancels, id)
 		m.mu.Unlock()
 	}()
 	s, err := m.factory(ctx, id)
@@ -120,9 +135,27 @@ func (m *Manager) Stop(ctx context.Context, id string) error {
 }
 
 // Shutdown ends every session for the daemon's own shutdown, in parallel,
-// bounded by the shutdown wait. Their exit stays unset. It returns the ids
+// bounded by the shutdown wait. Their exit stays unset. New starts are
+// refused from the first call, and starts in flight are cancelled and waited
+// for first. It returns the ids
 // of the sessions that did not end, sorted.
 func (m *Manager) Shutdown(ctx context.Context) (unfinished []string) {
+	m.mu.Lock()
+	m.closing = true
+	waits := make([]chan struct{}, 0, len(m.starting))
+	for id, wait := range m.starting {
+		m.cancels[id]()
+		waits = append(waits, wait)
+	}
+	m.mu.Unlock()
+	// A start in flight registers its session before it closes its channel,
+	// so once they are all done the snapshot below holds every session.
+	for _, wait := range waits {
+		select {
+		case <-wait:
+		case <-ctx.Done():
+		}
+	}
 	m.mu.Lock()
 	all := make(map[string]*Session, len(m.sessions))
 	maps.Copy(all, m.sessions)

@@ -215,3 +215,63 @@ func TestManager_Live(t *testing.T) {
 		assert.False(t, NewManager(nil, 0).Live("x"))
 	})
 }
+
+func TestManager_Shutdown_inFlightStart(t *testing.T) {
+	t.Parallel()
+	t.Run("a start in flight is waited for and its session is shut down", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "auto")
+		entered, release := make(chan struct{}), make(chan struct{})
+		m := NewManager(func(context.Context, string) (*Session, error) {
+			close(entered)
+			<-release
+			return r.session(), nil
+		}, time.Second)
+		startErr := make(chan error, 1)
+		go func() { startErr <- m.Start(context.Background(), "ws-1") }()
+		<-entered
+		done := make(chan []string, 1)
+		go func() { done <- m.Shutdown(context.Background()) }()
+		require.Eventually(t, func() bool {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			return m.closing
+		}, 5*time.Second, time.Millisecond)
+		select {
+		case <-done:
+			t.Fatal("Shutdown returned while a start was in flight")
+		case <-time.After(50 * time.Millisecond):
+		}
+		close(release)
+		assert.Empty(t, <-done)
+		<-startErr // nil or a cancelled start: either is fine
+		assert.False(t, m.Live("ws-1"), "a session started during Shutdown must not outlive it")
+	})
+	t.Run("a start after Shutdown is rejected without building anything", func(t *testing.T) {
+		t.Parallel()
+		var calls atomic.Int32
+		m := NewManager(func(context.Context, string) (*Session, error) {
+			calls.Add(1)
+			return nil, errors.New("must not be built")
+		}, time.Second)
+		m.Shutdown(context.Background())
+		err := m.Start(context.Background(), "ws-1")
+		require.ErrorIs(t, err, errManagerClosed)
+		assert.Zero(t, calls.Load())
+		require.ErrorIs(t, m.Resume(context.Background(), "ws-1"), errManagerClosed)
+	})
+	t.Run("Shutdown cancels the context of a start in flight", func(t *testing.T) {
+		t.Parallel()
+		entered := make(chan struct{})
+		m := NewManager(func(ctx context.Context, _ string) (*Session, error) {
+			close(entered)
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}, time.Second)
+		startErr := make(chan error, 1)
+		go func() { startErr <- m.Start(context.Background(), "ws-1") }()
+		<-entered
+		assert.Empty(t, m.Shutdown(context.Background()))
+		require.ErrorIs(t, <-startErr, context.Canceled)
+	})
+}
