@@ -1,0 +1,1 @@
+{"type":"system","subtype":"init","session_id":"11111111-2222-4333-8444-555555555555","cwd":"/work/ws/p1","tools":["Bash","Read","Edit","Write","Glob","Grep"],"mcp_servers":[],"model":"claude-haiku-5-5","permissionMode":"default","claude_code_version":"2.1.337","slash_commands":[],"apiKeySource":"none"}
