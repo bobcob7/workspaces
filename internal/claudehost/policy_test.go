@@ -69,6 +69,7 @@ func TestValidatePermissions(t *testing.T) {
 		{"an empty specifier", Permissions{Allow: []string{"Bash()"}, Deny: cfgDeny}, "malformed"},
 		{"no tool name", Permissions{Allow: []string{"(git status)"}, Deny: cfgDeny}, "malformed"},
 		{"nested unbalanced parentheses still ending in )", Permissions{Allow: []string{"Bash(echo (a)"}, Deny: cfgDeny}, "unbalanced"},
+		{"a parenthesis closed before it is opened", Permissions{Allow: []string{"Bash(a))(b)"}, Deny: cfgDeny}, "unbalanced"},
 		{"a closing parenthesis too many", Permissions{Allow: []string{"Bash(a))"}, Deny: cfgDeny}, "unbalanced"},
 		{"a file allow whose .. returns into the workspace", Permissions{Allow: []string{"Read(//cfg/workspaces/ws-1/../ws-1/**)"}, Deny: cfgDeny}, "outside the workspace"},
 		{"a deny with a star inside the path", Permissions{Deny: []string{"Read(//cfg/*secret*)"}}, "// form"},
