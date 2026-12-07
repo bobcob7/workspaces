@@ -399,7 +399,7 @@ type Status struct {
 	Turns        int        `json:"turns"`         // results seen
 	Pending      *Approval  `json:"pending"`       // the approval being waited on, if any
 	Usage        Usage      `json:"usage"`
-	ProfileTokens int       `json:"profile_tokens"` // first request's input+cache tokens; 0 until known
+	ProfileTokens int       `json:"profile_tokens"` // first request's input+cache tokens (§6.3); 0 until known
 	TokenSource  string     `json:"token_source"`   // "env", "file", "cli-login"
 	ResetsAt     *time.Time `json:"resets_at"`      // for limited, when known
 	UpdatedAt    time.Time  `json:"updated_at"`
@@ -782,14 +782,35 @@ turn, as today.
 
 ### 6.3 Measuring the profile
 
-- Every session records `profile_tokens` in `status.json` from the first
-  `assistant` message's `message.usage` (`input_tokens +
-  cache_creation_input_tokens + cache_read_input_tokens`), which is the first
-  request, and the `start` event's tool and MCP names. A `result`'s `usage` is
-  summed over every request of the turn, so a turn that uses a tool would
-  over-report (32 309 for a 7 590 profile); the first `result` is used only
-  when no assistant message carried usage.
-  `ws machine wait` shows it under `claude_headless.profile_tokens`.
+- **Definition.** `profile_tokens` is `input_tokens +
+  cache_creation_input_tokens + cache_read_input_tokens` of the **first API
+  request of the session**, the one that carries the system prompt, the tool
+  schemas and the first user turn. It is written to `status.json` once and
+  never moves (a resumed session keeps it).
+- **Which request.** Claude Code writes one `assistant` line per content
+  block (thinking, text, `tool_use`), so a request with a text block and a
+  tool call is two lines with the same `message.id` and the same
+  `message.usage`. Requests are told apart by `message.id`, never by line:
+  the daemon takes the first main-thread id whose usage has tokens, reads its
+  usage from the **last** line of that id (equal on every line in claude
+  2.1.337 against the fake; the rule covers usage that grows within an id),
+  and the first line of another id, a `user` line (a tool result) or the
+  `result` closes it. A naive sum over lines double-counts a two-block
+  request; a naive "first line" can be a line with no tokens. Lines with a
+  `parent_tool_use_id` (a subagent's) and lines with no tokens are not the
+  session's request. A `result`'s `usage` is summed over every request of
+  the turn, so it would over-report whenever a turn uses a tool (32 309 for a
+  7 590 profile); the first `result` is used only when no assistant line
+  carried tokens.
+- `ws machine wait` shows it under `claude_headless.profile_tokens`.
+  `usage.prompt_tokens` is something else: the sum of the `result` usages,
+  so one turn of N requests is about N times the profile plus what the
+  turn added (`internal/claudehost/state.go`).
+- **Owner check.** To compare with a real run, paste the output of this
+  against `runner/stream.jsonl` (numbers only, no text):
+  `jq -c 'select(.type=="assistant" or .type=="result") | {type, id:(.message.id // null), usage:(.message.usage // .usage | {input_tokens,cache_creation_input_tokens,cache_read_input_tokens,output_tokens})}' runner/stream.jsonl`.
+  The first distinct `id` is the profile request; its three input numbers
+  must add up to `profile_tokens`.
 - `make measure-profile` runs `scripts/measure-profile.sh`: against
   `fake-anthropic` by default (characters of the first request body, per
   flag set, like C§b's table); with `REAL=1` against the user's own login

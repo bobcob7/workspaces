@@ -179,8 +179,13 @@ Recorded in full in the designer's run; the fields ws needs:
   signed-out), `claude_code_version`, `agents`, `skills`, `plugins`,
   `capabilities`, `messaging_socket_path` (`/tmp/cc-socks/<pid>.sock`).
 - **`assistant`**, **`user`** (tool results): `message.content` blocks,
-  `parent_tool_use_id`.
-- **`result`** success: `{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"done: hello-e1","stop_reason":"end_turn","terminal_reason":"completed","session_id":…,"duration_ms":134,"usage":{"input_tokens":20,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":10,…},"modelUsage":{"claude-haiku-5-5":{…,"costUSD":…}},"total_cost_usd":…,"permission_denials":[],"api_error_status":null,"subagent_stats":{…}}`.
+  `parent_tool_use_id`. **One line per content block**: a request with a
+  text block and a `tool_use` is two lines with the same `message.id` and
+  `message.usage` (`input_tokens`, `cache_creation_input_tokens`,
+  `cache_read_input_tokens`, `output_tokens`), measured on 2.1.337 against
+  fake-anthropic with `CHAIN:3` (design §6.3). A subagent's lines carry a
+  non-null `parent_tool_use_id`.
+- **`result`** success: `{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"done: hello-e1","stop_reason":"end_turn","terminal_reason":"completed","session_id":…,"duration_ms":134,"usage":{"input_tokens":20,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":10,…},"modelUsage":{"claude-haiku-5-5":{…,"costUSD":…}},"total_cost_usd":…,"permission_denials":[],"api_error_status":null,"subagent_stats":{…}}`. Its `usage` is summed over every request of the turn (three requests of 13 201, 13 289 and 13 378 tokens give 39 868).
 - **`system/permission_denied`**: see (c).
 - **`system/api_retry`**: `{"subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":604,"error_status":401,"error":"authentication_failed"}`; 529 gives `"error":"overloaded"`.
 - **401** (`authentication_error`): ten `api_retry` events with backoff
