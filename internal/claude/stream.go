@@ -32,6 +32,13 @@ type StreamMessage struct {
 	Role   string
 	Error  string
 	Blocks []StreamBlock
+	// ID is the API message id. Claude Code writes one line per content
+	// block, so one request is several lines with the same id; empty when
+	// the line has none.
+	ID string
+	// Sidechain is set for a subagent's message (the line has a
+	// parent_tool_use_id): its request is not the session's.
+	Sidechain bool
 	// Usage is the tokens of the one API request behind an assistant
 	// message; nil when the line has none.
 	Usage *StreamUsage
@@ -162,9 +169,11 @@ func mcpName(raw jsontext.Value) string {
 
 func parseMessage(line []byte, ev *StreamEvent) error {
 	var w struct {
-		SessionID string `json:"session_id"`
-		Error     string `json:"error"`
+		SessionID string  `json:"session_id"`
+		Error     string  `json:"error"`
+		Parent    *string `json:"parent_tool_use_id"`
 		Message   struct {
+			ID      string         `json:"id"`
 			Role    string         `json:"role"`
 			Error   string         `json:"error"`
 			Content jsontext.Value `json:"content"`
@@ -178,7 +187,7 @@ func parseMessage(line []byte, ev *StreamEvent) error {
 	if err != nil {
 		return err
 	}
-	msg := &StreamMessage{Role: w.Message.Role, Error: w.Message.Error, Blocks: blocks}
+	msg := &StreamMessage{Role: w.Message.Role, Error: w.Message.Error, Blocks: blocks, ID: w.Message.ID, Sidechain: w.Parent != nil && *w.Parent != ""}
 	if msg.Error == "" {
 		msg.Error = w.Error
 	}
