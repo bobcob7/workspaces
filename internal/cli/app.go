@@ -17,6 +17,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/cache"
 	"github.com/bobcob7/workspaces/internal/claude"
+	"github.com/bobcob7/workspaces/internal/claudehost"
 	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/gate"
 	"github.com/bobcob7/workspaces/internal/gh"
@@ -66,6 +67,8 @@ type App struct {
 	shell shellRunner
 	// claude runs the Claude Code CLI; nothing else in ws does.
 	claude claudeClient
+	// headless starts the headless claude that ws runner claude hosts.
+	headless claudehost.ClientStarter
 	// gh runs the GitHub CLI; nothing else in ws does.
 	gh ghClient
 	// environ is the environment git, claude, and the shell run with.
@@ -186,6 +189,7 @@ func New(version string, stdin io.Reader, stdout, stderr io.Writer, configs conf
 		notify:         signal.Notify,
 		stopNotify:     signal.Stop,
 	}
+	a.headless = claudehost.ClientStarter{Client: claude.New(log, "claude", claude.BaseEnviron(environ))}
 	a.claude = claude.NewPool(claude.New(log, "claude", claude.BaseEnviron(environ)), a.claudeOverlays, func(string) []string { return a.overlayEnv() })
 	a.dialDaemon = a.dialDaemonClient
 	a.dialEnvironments = a.dialEnvironmentCaller

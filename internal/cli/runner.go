@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/spf13/cobra"
 
+	"github.com/bobcob7/workspaces/internal/claudehost"
 	"github.com/bobcob7/workspaces/internal/daemon"
 	"github.com/bobcob7/workspaces/internal/machine"
 	"github.com/bobcob7/workspaces/internal/runner"
@@ -28,7 +31,7 @@ func (a *App) newRunnerCmd() *cobra.Command {
 			return cmd.Help()
 		}),
 	}
-	cmd.AddCommand(a.newRunnerRunCmd(), a.newRunnerCheckCmd(), a.newRunnerStopCmd())
+	cmd.AddCommand(a.newRunnerRunCmd(), a.newRunnerClaudeCmd(), a.newRunnerCheckCmd(), a.newRunnerStopCmd())
 	return cmd
 }
 
@@ -193,6 +196,60 @@ func (a *App) runRunner(ctx context.Context, id string, resume bool) error {
 		Store:     runnerRecords{Store: machine.NewStore(a.paths.State), workspaces: a.workspaces},
 	}
 	if err := runner.Execute(ctx, &in); err != nil {
+		return newError(codeInternal, err)
+	}
+	return nil
+}
+
+func (a *App) newRunnerClaudeCmd() *cobra.Command {
+	var resume bool
+	cmd := &cobra.Command{
+		Use:    "claude [--resume] <id>",
+		Short:  "Host a headless claude session until it exits",
+		Hidden: true,
+		Args:   exactlyOneArg("a workspace"),
+		RunE: runE(a.withConfigUnswept(func(cmd *cobra.Command, args []string) error {
+			return a.runClaudeHost(cmd.Context(), args[0], resume)
+		})),
+	}
+	cmd.Flags().BoolVar(&resume, "resume", false, "continue the conversation claude has recorded")
+	return cmd
+}
+
+// runClaudeHost hosts workspace id's headless claude session until it ends.
+// SIGTERM or SIGINT stops it through the host's stop sequence. A run that
+// isn't claude-headless is a usage error.
+func (a *App) runClaudeHost(ctx context.Context, id string, resume bool) error {
+	ws, err := a.workspaces.Find(id)
+	if err != nil {
+		return fmt.Errorf("finding workspace %s: %w", id, err)
+	}
+	files := runner.FilesFor(a.paths.State, ws.ID)
+	run, err := files.ReadRun()
+	if err != nil {
+		return newError(codeInternal, err)
+	}
+	if run.Kind != runner.KindClaudeHeadless {
+		return newError(codeUsage, fmt.Errorf("workspace %s's run is not a claude-headless run; use ws runner run", id))
+	}
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	env := make(map[string]string, len(a.environ))
+	for _, entry := range a.environ {
+		if k, v, ok := strings.Cut(entry, "="); ok {
+			env[k] = v
+		}
+	}
+	cfg := claudehost.Config{
+		Files:     files,
+		Run:       run,
+		Dir:       ws.Path,
+		HostEnv:   env,
+		ConfigDir: a.paths.Root,
+		Resume:    resume,
+	}
+	log := slog.New(slog.NewTextHandler(a.stderr, nil))
+	if err := claudehost.New(cfg, a.headless, nil, nil, log).Run(ctx); err != nil {
 		return newError(codeInternal, err)
 	}
 	return nil

@@ -89,8 +89,8 @@ lint:
 	@! grep -rn 'mcp.CommandTransport' --include='*.go' . | grep -vE '^\./internal/mcp/'
 	@# ADR 0065: the OpenTelemetry SDK is imported by internal/telemetry only.
 	@! grep -rn '"go.opentelemetry.io/' --include='*.go' . | grep -vE '^\./internal/telemetry/'
-	@# The daemon supervises runners: ws runner run is started only from internal/daemon.
-	@! grep -rn '"runner", "run"' --include='*.go' . | grep -vE '^\./internal/(daemon|cli)/' | grep -v '_test\.go:'
+	@# The daemon supervises runners: ws runner run and ws runner claude are started only from internal/daemon.
+	@! grep -rnE '"runner", "(run|claude)"' --include='*.go' . | grep -vE '^\./internal/(daemon|cli)/' | grep -v '_test\.go:'
 	@# The owner's rule: no blank lines inside function bodies (internal/blanklines).
 	go test -count=1 -run '^TestRepository$$' ./internal/blanklines/
 
