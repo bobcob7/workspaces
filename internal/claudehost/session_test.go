@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -390,12 +389,21 @@ func TestSession_Open(t *testing.T) {
 		cmd.SysProcAttr = procgroup.OwnGroup()
 		require.NoError(t, cmd.Start())
 		t.Cleanup(func() { _ = procgroup.KillTree(cmd.Process.Pid) })
+		alive := make(chan struct{})
+		go func() {
+			_ = cmd.Wait()
+			close(alive)
+		}()
 		require.NoError(t, r.files.WriteStatus(&runner.Status{
 			Session: "rn-1", ConversationStarted: true, ChildPID: cmd.Process.Pid,
 			ChildStartedAt: time.Now().Add(-time.Hour),
 		}))
 		r.open(t)
-		require.NoError(t, syscall.Kill(cmd.Process.Pid, 0), "the unrelated process is still alive")
+		select {
+		case <-alive:
+			require.FailNow(t, "the unrelated process was killed")
+		case <-time.After(300 * time.Millisecond):
+		}
 	})
 	t.Run("an unknown policy is an error before anything starts", func(t *testing.T) {
 		t.Parallel()
