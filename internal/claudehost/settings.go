@@ -79,6 +79,8 @@ func DisabledBuiltinPlugins() map[string]bool {
 
 // WriteSettings writes s to path atomically, with mode 0600 in a 0700
 // directory. v2 encodes nil hooks and env as {}, which the golden test pins.
+//
+//nolint:gocritic // hugeParam: written once per start.
 func WriteSettings(path string, s Settings) error {
 	data, err := json.Marshal(s, json.Deterministic(true), jsontext.Multiline(true), jsontext.WithIndent("  "))
 	if err != nil {

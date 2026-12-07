@@ -61,7 +61,6 @@ func PolicyWarning(name string) string {
 //nolint:gochecknoglobals // a read-only set
 var fileToolNames = []string{"Read", "Edit", "Write", "Glob", "Grep"}
 
-//nolint:gochecknoglobals // a read-only pattern
 var toolNamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.:-]*$`)
 
 // parseRule splits "Tool" or "Tool(spec)".
@@ -102,8 +101,21 @@ func parseRule(rule string) (tool, spec string, hasSpec bool, err error) {
 // Claude Code accepts but ignores is an error here, since ignoring would
 // silently drop the protection.
 func ValidatePermissions(p Permissions, workspace string) error {
-	wsDirs := spellings(workspace)
-	for _, r := range p.Allow {
+	if err := validateAllow(p.Allow, spellings(workspace)); err != nil {
+		return err
+	}
+	readDeny, err := validateDeny(p.Deny)
+	if err != nil {
+		return err
+	}
+	if !readDeny {
+		return policyInvalid("no Read deny rule for the ws config dir: refusing to start without one")
+	}
+	return nil
+}
+
+func validateAllow(allow, wsDirs []string) error {
+	for _, r := range allow {
 		tool, spec, hasSpec, err := parseRule(r)
 		if err != nil {
 			return err
@@ -117,29 +129,26 @@ func ValidatePermissions(p Permissions, workspace string) error {
 			}
 		}
 	}
-	readDeny := false
-	for _, r := range p.Deny {
+	return nil
+}
+
+// validateDeny checks the deny rules and reports whether one denies Read of
+// an absolute path.
+func validateDeny(deny []string) (readDeny bool, err error) {
+	for _, r := range deny {
 		tool, spec, hasSpec, err := parseRule(r)
 		if err != nil {
-			return err
+			return false, err
 		}
-		if !slices.Contains(fileToolNames, tool) {
+		if !slices.Contains(fileToolNames, tool) || !hasSpec { // a bare deny of a whole tool is the strictest rule there is
 			continue
 		}
-		if !hasSpec {
-			continue // a bare deny of a whole tool is the strictest rule there is
+		if !strings.HasPrefix(spec, "//") || strings.Contains(strings.TrimSuffix(spec, "/**"), "*") {
+			return false, policyInvalid("deny rule %q must use the // form: // plus the absolute path, with at most a trailing /**; other forms are silently ignored by claude", r)
 		}
-		if !strings.HasPrefix(spec, "//") || (strings.Contains(strings.TrimSuffix(spec, "/**"), "*")) {
-			return policyInvalid("deny rule %q must use the // form: // plus the absolute path, with at most a trailing /**; other forms are silently ignored by claude", r)
-		}
-		if tool == "Read" {
-			readDeny = true
-		}
+		readDeny = readDeny || tool == "Read"
 	}
-	if !readDeny {
-		return policyInvalid("no Read deny rule for the ws config dir: refusing to start without one")
-	}
-	return nil
+	return readDeny, nil
 }
 
 func validateFileAllow(rule, spec string, hasSpec bool, wsDirs []string) error {
@@ -203,60 +212,68 @@ func ruleGlob(dir string) string { return "/" + filepath.ToSlash(dir) + "/**" }
 // entered the same way. Entries created after this call are not listed; the
 // strict policy's allow list, scoped to the workspace, covers them.
 func ConfigDenyRules(workspace string, protected ...string) []string {
-	var rules []string
-	seen := map[string]bool{}
-	wsDirs := spellings(workspace)
-	var add func(p string)
-	emit := func(p string) {
-		exact, glob := "/"+filepath.ToSlash(p), ruleGlob(p)
-		specs := []string{exact, glob} // a path that is not there yet may become either
-		if fi, err := os.Stat(p); err == nil {
-			specs = []string{exact}
-			if fi.IsDir() {
-				specs = []string{glob}
-			}
-		}
-		for _, tool := range fileToolNames {
-			for _, spec := range specs {
-				if r := tool + "(" + spec + ")"; !seen[r] {
-					seen[r] = true
-					rules = append(rules, r)
-				}
-			}
-		}
-	}
-	add = func(p string) {
-		holds := slices.ContainsFunc(wsDirs, func(w string) bool { return within(p, w) })
-		if !holds {
-			emit(p)
-			return
-		}
-		if slices.Contains(wsDirs, p) {
-			return
-		}
-		entries, err := os.ReadDir(p)
-		if err != nil {
-			return // nothing to list: the dir is not there to read
-		}
-		for _, e := range entries {
-			add(filepath.Join(p, e.Name()))
-		}
-	}
+	b := &denyBuilder{wsDirs: spellings(workspace), seen: map[string]bool{}}
 	for _, p := range protected {
 		if p == "" {
 			continue
 		}
 		for _, sp := range spellings(p) {
-			add(sp)
+			b.add(sp)
 		}
 	}
-	return rules
+	return b.rules
+}
+
+// denyBuilder collects the rules of ConfigDenyRules.
+type denyBuilder struct {
+	wsDirs []string
+	seen   map[string]bool
+	rules  []string
+}
+
+// emit denies p for every file tool, once.
+func (b *denyBuilder) emit(p string) {
+	exact, glob := "/"+filepath.ToSlash(p), ruleGlob(p)
+	specs := []string{exact, glob} // a path that is not there yet may become either
+	if fi, err := os.Stat(p); err == nil {
+		specs = []string{exact}
+		if fi.IsDir() {
+			specs = []string{glob}
+		}
+	}
+	for _, tool := range fileToolNames {
+		for _, spec := range specs {
+			if r := tool + "(" + spec + ")"; !b.seen[r] {
+				b.seen[r] = true
+				b.rules = append(b.rules, r)
+			}
+		}
+	}
+}
+
+// add denies p, or, when p holds the workspace, every entry of p but the way
+// to the workspace.
+func (b *denyBuilder) add(p string) {
+	if !slices.ContainsFunc(b.wsDirs, func(w string) bool { return within(p, w) }) {
+		b.emit(p)
+		return
+	}
+	if slices.Contains(b.wsDirs, p) {
+		return
+	}
+	entries, err := os.ReadDir(p)
+	if err != nil {
+		return // nothing to list: the dir is not there to read
+	}
+	for _, e := range entries {
+		b.add(filepath.Join(p, e.Name()))
+	}
 }
 
 // VerifySettings reads the settings file back and checks it holds the
 // permission rules that were meant: Claude Code ignores a file or a key it
 // does not understand without a word, which would drop the deny list.
-func VerifySettings(path string, want Settings) error {
+func VerifySettings(path string, want *Settings) error {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return policyInvalid("reading the settings back: %v", err)
@@ -292,8 +309,8 @@ func VerifySettings(path string, want Settings) error {
 
 // writeAndVerify writes the settings with write and reads them back. A file
 // that does not hold what was meant is removed, so claude never starts on it.
-func writeAndVerify(path string, s Settings, write func(string, Settings) error) error {
-	if err := write(path, s); err != nil {
+func writeAndVerify(path string, s *Settings, write func(string, Settings) error) error {
+	if err := write(path, *s); err != nil {
 		return err
 	}
 	if err := VerifySettings(path, s); err != nil {
@@ -320,23 +337,28 @@ func DangerousAllow(allow []string) []string {
 	var out []string
 	for _, r := range allow {
 		tool, spec, hasSpec, err := parseRule(r)
-		if err != nil || tool != "Bash" || !hasSpec {
-			continue
-		}
-		word, rest, _ := strings.Cut(strings.TrimSpace(spec), " ")
-		next, _, _ := strings.Cut(strings.TrimSpace(rest), " ")
-		switch {
-		case slices.Contains(alwaysDangerous, word) || strings.HasPrefix(word, "python"):
-			out = append(out, r)
-		case word == "git" && (strings.HasPrefix(next, "*") || strings.HasPrefix(next, "-")):
-			out = append(out, r)
-		case word == "go" && (strings.HasPrefix(next, "*") || slices.Contains([]string{"run", "generate", "install", "get", "work", "env"}, next)):
-			out = append(out, r)
-		case word == "make" && (strings.HasPrefix(next, "*") || strings.HasPrefix(next, "-")):
+		if err == nil && tool == "Bash" && hasSpec && dangerousBash(spec) {
 			out = append(out, r)
 		}
 	}
 	return out
+}
+
+// dangerousBash reports whether a Bash rule's command prefix runs or reads
+// beyond what it seems to say.
+func dangerousBash(spec string) bool {
+	word, rest, _ := strings.Cut(strings.TrimSpace(spec), " ")
+	next, _, _ := strings.Cut(strings.TrimSpace(rest), " ")
+	free := strings.HasPrefix(next, "*") || strings.HasPrefix(next, "-")
+	switch {
+	case slices.Contains(alwaysDangerous, word) || strings.HasPrefix(word, "python"):
+		return true
+	case word == "git" || word == "make":
+		return free
+	case word == "go":
+		return strings.HasPrefix(next, "*") || slices.Contains([]string{"run", "generate", "install", "get", "work", "env"}, next)
+	}
+	return false
 }
 
 // RunPermissions are the rules ws writes into a headless child's settings:

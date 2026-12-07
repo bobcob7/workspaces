@@ -335,9 +335,9 @@ func (s *Session) setup(ctx context.Context) (*loop, error) {
 		return nil, errors.New("run.toml has no [claude] table")
 	}
 	prev, _ := s.cfg.Files.ReadStatus()
-	policy, err := policyFlags(run.Claude.Policy)
+	policy, perms, err := s.checkPolicy(&run)
 	if err != nil {
-		return nil, s.failEarly(&run, &prev, err)
+		return nil, s.setupFailure(&run, &prev, err)
 	}
 	token, err := ResolveToken(s.cfg.RunnerEnv, s.cfg.ConfigDir, s.files)
 	if err != nil {
@@ -362,11 +362,8 @@ func (s *Session) setup(ctx context.Context) (*loop, error) {
 	if err != nil {
 		return nil, fmt.Errorf("opening the transcript: %w", err)
 	}
-	if err = l.prepare(policy); err != nil {
-		if errors.Is(err, ErrPolicyInvalid) {
-			return nil, s.failEarly(&run, &prev, err)
-		}
-		return nil, err
+	if err = l.prepare(policy, &perms); err != nil {
+		return nil, s.setupFailure(&run, &prev, err)
 	}
 	l.started = prev.ConversationStarted || s.conversationOnDisk(run.Claude)
 	l.status = s.initialStatus(&run, &prev, token)
@@ -460,16 +457,34 @@ func (l *loop) recover() error {
 	return ClearInFlight(dir)
 }
 
+// checkPolicy resolves the run's policy and the rules ws writes for it; an
+// error is ErrPolicyInvalid and nothing may start.
+func (s *Session) checkPolicy(run *runner.Run) (policyFlag, Permissions, error) {
+	policy, err := policyFlags(run.Claude.Policy)
+	if err != nil {
+		return policyFlag{}, Permissions{}, err
+	}
+	cfg := s.cfg
+	perms, err := RunPermissions(run.Claude.Allow, run.Claude.Deny, cfg.Dir, cfg.ConfigDir, cfg.Files.Dir, cfg.RunnerEnv["WS_CLAUDE_TOKEN_FILE"])
+	return policy, perms, err
+}
+
+// setupFailure records a policy ws refuses as the run's failed exit, so that
+// nothing starts and the reason is in status.json; any other error is
+// returned as it is.
+func (s *Session) setupFailure(run *runner.Run, prev *runner.Status, err error) error {
+	if errors.Is(err, ErrPolicyInvalid) {
+		return s.failEarly(run, prev, err)
+	}
+	return err
+}
+
 // prepare opens the stream log, writes settings.json and builds claude's
 // spec. On an error it closes what it opened. A policy ws cannot show to be
 // what it meant is ErrPolicyInvalid and nothing is written or started.
-func (l *loop) prepare(policy policyFlag) error {
+func (l *loop) prepare(policy policyFlag, perms *Permissions) error {
 	cfg := l.s.cfg
-	perms, err := RunPermissions(l.claudeRun.Allow, l.claudeRun.Deny, cfg.Dir, cfg.ConfigDir, cfg.Files.Dir, cfg.RunnerEnv["WS_CLAUDE_TOKEN_FILE"])
-	if err != nil {
-		_ = l.transcript.Close()
-		return err
-	}
+	var err error
 	l.stream, err = openStreamLog(filepath.Join(cfg.Files.Dir, streamFile), maxStreamFile)
 	if err != nil {
 		_ = l.transcript.Close()
@@ -478,8 +493,8 @@ func (l *loop) prepare(policy policyFlag) error {
 	l.policy = policy
 	l.scope = newPathScope(cfg.Dir, cfg.ConfigDir, cfg.Files.Dir, cfg.RunnerEnv["WS_CLAUDE_TOKEN_FILE"])
 	settingsPath := filepath.Join(cfg.Files.Dir, settingsFile)
-	settings := Settings{Permissions: perms, EnabledPlugins: DisabledBuiltinPlugins()}
-	if err = writeAndVerify(settingsPath, settings, WriteSettings); err != nil {
+	settings := Settings{Permissions: *perms, EnabledPlugins: DisabledBuiltinPlugins()}
+	if err = writeAndVerify(settingsPath, &settings, WriteSettings); err != nil {
 		_ = l.stream.close()
 		_ = l.transcript.Close()
 		return err

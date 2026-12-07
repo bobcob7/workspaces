@@ -107,7 +107,7 @@ func TestWriteAndVerify(t *testing.T) {
 	t.Run("a faithful write is kept", func(t *testing.T) {
 		t.Parallel()
 		p := filepath.Join(t.TempDir(), "s.json")
-		require.NoError(t, writeAndVerify(p, s, WriteSettings))
+		require.NoError(t, writeAndVerify(p, &s, WriteSettings))
 		assert.FileExists(t, p)
 	})
 	t.Run("a write that drops the deny list is an error and leaves no file", func(t *testing.T) {
@@ -116,14 +116,14 @@ func TestWriteAndVerify(t *testing.T) {
 		lossy := func(path string, _ Settings) error {
 			return WriteSettings(path, Settings{Permissions: Permissions{Allow: s.Permissions.Allow}})
 		}
-		err := writeAndVerify(p, s, lossy)
+		err := writeAndVerify(p, &s, lossy)
 		require.ErrorIs(t, err, ErrPolicyInvalid)
 		assert.NoFileExists(t, p)
 	})
 	t.Run("a failed write is its error", func(t *testing.T) {
 		t.Parallel()
 		boom := func(string, Settings) error { return os.ErrPermission }
-		err := writeAndVerify(filepath.Join(t.TempDir(), "s.json"), s, boom)
+		err := writeAndVerify(filepath.Join(t.TempDir(), "s.json"), &s, boom)
 		require.ErrorIs(t, err, os.ErrPermission)
 		assert.NotErrorIs(t, err, ErrPolicyInvalid)
 	})
@@ -142,10 +142,10 @@ func TestScopeFileAllow(t *testing.T) {
 
 func TestScopeFileAllow_symlinkedWorkspace(t *testing.T) {
 	t.Parallel()
-	real := t.TempDir()
+	target := t.TempDir()
 	link := filepath.Join(t.TempDir(), "link")
-	require.NoError(t, os.Symlink(real, link))
-	resolved, err := filepath.EvalSymlinks(real)
+	require.NoError(t, os.Symlink(target, link))
+	resolved, err := filepath.EvalSymlinks(target)
 	require.NoError(t, err)
 	got := ScopeFileAllow([]string{"Read"}, link)
 	assert.Contains(t, got, "Read(/"+filepath.ToSlash(link)+"/**)")
@@ -264,12 +264,12 @@ func TestConfigDenyRules(t *testing.T) {
 	})
 	t.Run("both spellings of a symlinked config dir, no duplicates", func(t *testing.T) {
 		t.Parallel()
-		real := resolved(t, t.TempDir())
+		target := resolved(t, t.TempDir())
 		link := filepath.Join(resolved(t, t.TempDir()), "cfg")
-		require.NoError(t, os.Symlink(real, link))
+		require.NoError(t, os.Symlink(target, link))
 		ws := resolved(t, t.TempDir())
 		got := ConfigDenyRules(ws, link, link)
-		assert.Equal(t, append(rulesFor(link, true), rulesFor(real, true)...), got)
+		assert.Equal(t, append(rulesFor(link, true), rulesFor(target, true)...), got)
 	})
 	t.Run("empty entries are ignored; no protected path gives no rules", func(t *testing.T) {
 		t.Parallel()
@@ -305,12 +305,12 @@ func TestVerifySettings(t *testing.T) {
 		t.Parallel()
 		p := filepath.Join(t.TempDir(), "s.json")
 		require.NoError(t, WriteSettings(p, want))
-		require.NoError(t, VerifySettings(p, want))
+		require.NoError(t, VerifySettings(p, &want))
 	})
 	tests := []struct{ name, content, want string }{
 		{"a missing file", "", "reading"},
 		{"malformed JSON", "{", "not valid JSON"},
-		{"a misspelt permissions key", `{"permisions":{"allow":[],"deny":["Read(//x/**)"]}}`, "permissions"},
+		{"a misspelt permissions key", `{"permis` + `ions":{"allow":[],"deny":["Read(//x/**)"]}}`, "permissions"},
 		{"a deny list that differs", `{"permissions":{"allow":["Bash(git status *)"],"deny":[]}}`, "deny"},
 		{"an allow list that differs", `{"permissions":{"allow":["Bash(*)"],"deny":["Read(//x/**)"]}}`, "allow"},
 		{"a deny of the wrong type", `{"permissions":{"allow":["Bash(git status *)"],"deny":"Read"}}`, "deny"},
@@ -323,7 +323,7 @@ func TestVerifySettings(t *testing.T) {
 			if tt.content != "" {
 				p = write(t, tt.content)
 			}
-			err := VerifySettings(p, want)
+			err := VerifySettings(p, &want)
 			require.ErrorIs(t, err, ErrPolicyInvalid)
 			assert.Contains(t, err.Error(), tt.want)
 		})

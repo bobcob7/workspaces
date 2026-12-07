@@ -401,19 +401,18 @@ func (a *App) printWait(targets []waitTarget, states []childState, opts *machine
 		id := targets[i].id
 		s := &states[i]
 		item := machineWaitItemJSON{
-			ID:          id,
-			Environment: targets[i].environment(),
-			Session:     optional(s.session),
-			Role:        optional(s.record.Role()),
-			Status:      s.status,
-			Finished:    s.finished,
-			Outcome:     waitOutcome(s),
-			Result:      resultInfo(&s.record),
-			Runner:      optional(s.runner),
-			Model:       optional(s.model),
-			WSRunner:    s.wsRunner,
-			Blocked:     listBlocked(s.blocked),
-
+			ID:               id,
+			Environment:      targets[i].environment(),
+			Session:          optional(s.session),
+			Role:             optional(s.record.Role()),
+			Status:           s.status,
+			Finished:         s.finished,
+			Outcome:          waitOutcome(s),
+			Result:           resultInfo(&s.record),
+			Runner:           optional(s.runner),
+			Model:            optional(s.model),
+			WSRunner:         s.wsRunner,
+			Blocked:          listBlocked(s.blocked),
 			PermissionPolicy: s.permissionPolicy,
 		}
 		if targets[i].remote != nil {

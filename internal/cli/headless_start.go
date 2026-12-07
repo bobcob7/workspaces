@@ -89,11 +89,10 @@ func (a *App) runMachineSpawnHeadless(ctx context.Context, opts *machineSpawnOpt
 // runner "claude-headless", the conversation as session, no ws_runner.
 func headlessSpawnJSON(roleName string, started *headlessStarted, r *claudeResult) machineSpawnJSON {
 	return machineSpawnJSON{
-		claudeResult: *r,
-		Role:         optional(roleName),
-		Runner:       lifetime.RunnerClaudeHeadless,
-		Model:        optional(started.Model),
-
+		claudeResult:     *r,
+		Role:             optional(roleName),
+		Runner:           lifetime.RunnerClaudeHeadless,
+		Model:            optional(started.Model),
 		PermissionPolicy: started.PermissionPolicy,
 	}
 }

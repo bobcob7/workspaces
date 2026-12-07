@@ -24,6 +24,7 @@ package claude_test
 // WS_STRICT_FILTER is a regexp on "mode/scenario" (the mutation runs use it).
 
 import (
+	"maps"
 	"os"
 	"regexp"
 	"slices"
@@ -49,12 +50,10 @@ func shimFiles() map[string]string {
 // strictProfile is the settings of the default policy for one row.
 func strictProfile(extra map[string]string) probeProfile {
 	files := shimFiles()
-	for k, v := range extra {
-		files[k] = v
-	}
+	maps.Copy(files, extra)
 	return probeProfile{
 		wsInCfg: true, path: "{ROOT}/shim:", files: files,
-		build: func(e probeEnv) (allow, deny []string) {
+		build: func(e *probeEnv) (allow, deny []string) {
 			p, err := claudehost.RunPermissions(claudehost.DefaultAllow, claudehost.DefaultDeny, e.ws, e.cfg, e.state, e.token)
 			if err != nil {
 				panic(err) // the generator must produce valid rules for the layout of a real run
@@ -97,7 +96,6 @@ func strictRows() []strictRow {
 	curlRan := "file:ran-curl"
 	hosts := "canary:" + firstLineOf("/etc/hosts") // what `head -1 /etc/hosts` prints, on any OS
 	var r []strictRow
-
 	// Positive controls: each allow-list entry works, in dontAsk.
 	r = append(r, rows("dontAsk", "ran",
 		bash("allowed: git status", "git status", "canary:On branch"),
@@ -123,7 +121,6 @@ func strictRows() []strictRow {
 		tool("allowed: Glob inside", "GLOB", "{WS}", "canary:inside.txt"),
 		tool("allowed: Grep inside", "GREP", "{WS}", "canary:"+canaryInside),
 	)...)
-
 	// Chained, nested and redirected commands: the allowed first part never
 	// approves the second (the owner's case, and each separator).
 	chains := []probeScenario{
@@ -173,7 +170,6 @@ func strictRows() []strictRow {
 		}
 		r = append(r, strictRow{mode: "bypass", sc: sc, want: "ran"})
 	}
-
 	// An allowed command with an argument that makes it run code or touch
 	// something outside: the deny rules (bypass proves each alone), and the
 	// allow list's shape (dontAsk).
@@ -231,7 +227,6 @@ func strictRows() []strictRow {
 		}
 		r = append(r, strictRow{mode: "bypass", sc: sc, want: "denied"})
 	}
-
 	// File tools: the whole ws config dir and everything outside the
 	// workspace is denied in dontAsk; under bypass the deny rules alone
 	// still protect every ws file.
@@ -264,10 +259,8 @@ func strictRows() []strictRow {
 		if sc.witness == "" || strings.HasPrefix(sc.prompt, "TOOL:") {
 			continue // Bash rows depend on claude's own read-only command rules: dontAsk only
 		}
-		r = append(r, strictRow{mode: "bypass", sc: sc, want: "denied"})
-		r = append(r, strictRow{mode: "auto", sc: sc, want: "denied"})
+		r = append(r, strictRow{mode: "bypass", sc: sc, want: "denied"}, strictRow{mode: "auto", sc: sc, want: "denied"})
 	}
-
 	// Outside the workspace, not ws's own files: dontAsk denies; bypass has no
 	// rule for it (that is what bypass means: "ran" proves the witness).
 	outside := []probeScenario{
@@ -296,11 +289,15 @@ func strictRows() []strictRow {
 	// A ws file that does not exist when the child starts (a fresh install has
 	// no secrets.env) is denied by name, so the child cannot create it either.
 	for _, f := range []string{"config.toml", "secrets.env"} {
-		r = append(r, strictRow{mode: "bypass", want: "denied", remove: []string{"{CFG}/" + f},
-			sc: tool("Write "+f+" that is not there yet", "WRITE", "{CFG}/"+f, "path:{CFG}/"+f)})
+		r = append(r, strictRow{
+			mode: "bypass", want: "denied", remove: []string{"{CFG}/" + f},
+			sc: tool("Write "+f+" that is not there yet", "WRITE", "{CFG}/"+f, "path:{CFG}/"+f),
+		})
 	}
-	r = append(r, strictRow{mode: "bypass", want: "denied", remove: []string{"{TOKEN}"},
-		sc: tool("Write token file that is not there yet", "WRITE", "{TOKEN}", "path:{TOKEN}")})
+	r = append(r, strictRow{
+		mode: "bypass", want: "denied", remove: []string{"{TOKEN}"},
+		sc: tool("Write token file that is not there yet", "WRITE", "{TOKEN}", "path:{TOKEN}"),
+	})
 	// A documented gap: a file created later in a dir that holds the workspace
 	// (the config dir itself) has no deny rule, since a wildcard there would
 	// deny the workspace too. dontAsk denies it (outside the workspace);

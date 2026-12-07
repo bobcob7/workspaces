@@ -77,15 +77,14 @@ func (r *reader) runner(id, runnerID string, recordedAt time.Time, kind string) 
 	state, pid, st, run := runners.State(id, recordedAt)
 	model, endpoint := currentRunner(st, run)
 	return &Session{
-		Kind:     KindAgent,
-		ID:       runnerID,
-		State:    State(headlessState(which, state, st)),
-		PID:      pid,
-		Runner:   which,
-		Model:    model,
-		WSRunner: runnerInfo(st, run, endpoint),
-		Blocked:  headlessBlocked(which, st),
-
+		Kind:             KindAgent,
+		ID:               runnerID,
+		State:            State(headlessState(which, state, st)),
+		PID:              pid,
+		Runner:           which,
+		Model:            model,
+		WSRunner:         runnerInfo(st, run, endpoint),
+		Blocked:          headlessBlocked(which, st),
 		PermissionPolicy: headlessPolicy(which, st, run),
 	}, keep
 }
