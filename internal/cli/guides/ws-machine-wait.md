@@ -94,10 +94,15 @@ model names in `config.toml` at that moment, and `endpoint_changes`
 counts those moves.
 A `claude-headless` child has `"ws_runner": null` and its own
 `claude_headless` object instead (the key is left out for other children):
-`{"claude_version", "model", "config_dir", "turns", "profile_tokens",
+`{"claude_version", "model", "conversation_id", "config_dir",
+"config_dir_mode", "turns", "profile_tokens",
 "usage": {"requests", "prompt_tokens", "completion_tokens"}, "cost_usd"}`.
-`claude_version` and `model` are `null` until known, and `config_dir` is
-`null` for the daemon's own. `usage` and `cost_usd` are totals over every
+The child's `session` is its own `rn-…` id: the one spawn printed, the same
+in `children` and after a daemon restart. `conversation_id` is Claude's
+conversation uuid. `claude_version` and `model` are `null` until known;
+`config_dir` is `null` for the daemon's own (shared) Claude config, which
+`config_dir_mode` says as `shared`, and `workspace` when the run has a dir
+of its own. `usage` and `cost_usd` are totals over every
 turn and keep growing across `ws` daemon restarts and resumes;
 `profile_tokens` is the first request of the session and never resets.
 `exit` is `null` while it runs, `done` when the model recorded its

@@ -80,7 +80,9 @@ record or none of it.
 The session record holds these fields:
 - `kind`: `"shell"`, `"claude"` or `"runner"`;
 - `claude_session_id`: empty for a shell and a runner;
-- `runner_session_id`: a runner's `rn-` id, empty otherwise;
+- `runner_session_id`: a runner's `rn-` id, empty otherwise. For a
+  `claude-headless` child it is the id `ws machine spawn`, `children`, `wait`
+  and `ws list` show, and it never changes;
 - `started_at`: RFC 3339, UTC.
 
 Version 3, which every agent's record is written in, adds these fields, all
@@ -91,7 +93,8 @@ empty for a shell:
 - `runner`: `"claude-bg"`, `"claude-headless"` or `"ws"`;
 - `conversation`: Claude's conversation uuid, empty when unknown;
 - `config_dir`: the `CLAUDE_CONFIG_DIR` the session runs with, empty for the
-  base config.
+  base (shared) config. A `claude-headless` run's `run.toml` writes the same
+  key under `[claude]`.
 
 Every read and write of the record goes through the `SessionStore` interface (`internal/workspace/sessionstore.go`); the file store keeps `state/<id>/session`, and `Store` applies the version and kind checks above it.
 
