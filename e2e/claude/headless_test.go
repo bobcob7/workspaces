@@ -92,8 +92,8 @@ func newHLEnv(t *testing.T) *hlEnv {
 // writeClaude installs bin/claude: a wrapper that answers the version and the
 // background-session commands of a person's `ws claude` itself, so the parent
 // workspace never starts a real --bg session, and runs the real claude at
-// real for everything else, which is what the headless host starts.
-func (e *hlEnv) writeClaude(t *testing.T, real, version string) {
+// target for everything else, which is what the headless host starts.
+func (e *hlEnv) writeClaude(t *testing.T, target, version string) {
 	t.Helper()
 	script := fmt.Sprintf(`#!/bin/sh
 case "$1" in
@@ -102,13 +102,14 @@ agents) printf '[{"id":"0a1b2c3d1","sessionId":"s-1","name":"fake","cwd":"/","ki
 --bg) echo "backgrounded · 0a1b2c3d1 · parent"; exit 0;;
 esac
 exec %q "$@"
-`, version, real)
+`, version, target)
 	require.NoError(t, os.WriteFile(filepath.Join(e.bin, "claude"), []byte(script), 0o700))
 }
 
 // logRunnerFiles logs each child's runner.log and status.json when the test
 // failed, for the person reading the failure.
 func (e *hlEnv) logRunnerFiles(t *testing.T) {
+	t.Helper()
 	if !t.Failed() {
 		return
 	}
@@ -223,10 +224,10 @@ func (e *hlEnv) run(t *testing.T, dir, path string, args ...string) hlRun {
 	cmd.Stdout, cmd.Stderr = of, ef
 	code := 0
 	var exitErr *exec.ExitError
-	if err := cmd.Run(); errors.As(err, &exitErr) {
+	if runErr := cmd.Run(); errors.As(runErr, &exitErr) {
 		code = exitErr.ExitCode()
 	} else {
-		require.NoError(t, err)
+		require.NoError(t, runErr)
 	}
 	require.NoError(t, of.Close())
 	require.NoError(t, ef.Close())
