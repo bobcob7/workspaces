@@ -67,6 +67,9 @@ type Status struct {
 	ChildPID            int                     `json:"child_pid,omitzero"`
 	ChildStartedAt      time.Time               `json:"child_started_at,omitzero"`
 	Interrupted         *sessionapi.Interrupted `json:"interrupted,omitzero"`
+	// PermissionPolicy is the run's policy name (strict, auto, accept-edits,
+	// bypass, ask), or the unknown name it failed on.
+	PermissionPolicy string `json:"permission_policy,omitzero"`
 }
 
 // State is ADR 0063's state of the run in f: starting, working, idle,

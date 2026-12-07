@@ -149,16 +149,6 @@ func TestDecide_fileScope(t *testing.T) {
 	})
 }
 
-func TestDeniedPaths(t *testing.T) {
-	t.Parallel()
-	r := newScopeRig(t)
-	rules := deniedPathRules(r.cfg, filepath.Join(r.cfg, "state", "ws-1", "runner"))
-	assert.Contains(t, rules, "Read(/"+filepath.ToSlash(r.cfg)+"/**)")
-	assert.Contains(t, rules, "Edit(/"+filepath.ToSlash(r.cfg)+"/**)")
-	assert.Contains(t, rules, "Write(/"+filepath.ToSlash(r.cfg)+"/**)")
-	assert.Empty(t, deniedPathRules(""))
-}
-
 func TestDecide_workspaceInsideConfigDir(t *testing.T) {
 	t.Parallel()
 	cfg := t.TempDir()
@@ -198,6 +188,7 @@ func TestSession_settingsDenyStateUnderBypass(t *testing.T) {
 	state := "/" + filepath.ToSlash(filepath.Join(r.cfg.ConfigDir, "state"))
 	assert.Contains(t, string(data), "Read("+state+"/**)")
 	assert.Contains(t, string(data), "Edit("+state+"/**)")
+	assert.Contains(t, string(data), "Write("+state+"/**)")
 }
 
 func TestSession_settingsDisableBuiltinPlugins(t *testing.T) {

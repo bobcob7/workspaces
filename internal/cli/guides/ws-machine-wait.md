@@ -83,6 +83,10 @@ never reported, and `rollup` sums its steps and its descendants':
 step, done if it passed. `rollup` is `null` until a step is planned. See
 `ws llm machine progress`.
 
+`permission_policy` (`strict`, `auto`, `accept-edits`, `bypass` or `ask`) is
+present for a `claude-headless` child and absent for the others; `strict` is
+the default and the only one that enforces an allow list.
+
 `runner` is `claude`, `ws` or `claude-headless`, and `model` the model the child runs (for
 a Claude child, the one its last answer came from), or `null` when not
 known. For a `ws` child, `ws_runner` is `{"model_alias", "endpoint",

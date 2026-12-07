@@ -77,13 +77,14 @@ func (r *reader) runner(id, runnerID string, recordedAt time.Time, kind string) 
 	state, pid, st, run := runners.State(id, recordedAt)
 	model, endpoint := currentRunner(st, run)
 	sess := &Session{
-		Kind:    KindAgent,
-		ID:      runnerID,
-		State:   State(headlessState(which, state, st)),
-		PID:     pid,
-		Runner:  which,
-		Model:   model,
-		Blocked: headlessBlocked(which, st),
+		Kind:             KindAgent,
+		ID:               runnerID,
+		State:            State(headlessState(which, state, st)),
+		PID:              pid,
+		Runner:           which,
+		Model:            model,
+		Blocked:          headlessBlocked(which, st),
+		PermissionPolicy: headlessPolicy(which, st, run),
 	}
 	if which == RunnerClaudeHeadless {
 		sess.Headless = headlessInfo(st, run)
@@ -91,6 +92,21 @@ func (r *reader) runner(id, runnerID string, recordedAt time.Time, kind string) 
 		sess.WSRunner = runnerInfo(st, run, endpoint)
 	}
 	return sess, keep
+}
+
+// headlessPolicy is a claude-headless child's permission policy: the one its
+// daemon wrote to status.json, else the run's own, where "" is the default,
+// strict. A ws runner has none.
+func headlessPolicy(which string, st *runner.Status, run *runner.Run) string {
+	switch {
+	case which != RunnerClaudeHeadless:
+		return ""
+	case st != nil && st.PermissionPolicy != "":
+		return st.PermissionPolicy
+	case run != nil && run.Claude != nil:
+		return cmp.Or(run.Claude.Policy, "strict")
+	}
+	return ""
 }
 
 // headlessState is the state of a claude-headless child, from the state the

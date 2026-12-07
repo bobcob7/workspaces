@@ -75,6 +75,8 @@ type machineWaitItemJSON struct {
 	// ClaudeHeadless is a claude-headless child's details; absent otherwise.
 	ClaudeHeadless *claudeHeadlessJSON `json:"claude_headless,omitzero"`
 	Blocked        *listBlockedJSON    `json:"blocked"`
+	// PermissionPolicy is a claude-headless child's policy; absent for the others.
+	PermissionPolicy string `json:"permission_policy,omitempty"`
 }
 
 // machineWaitRunnerJSON is a ws runner child's details in ws machine wait
@@ -111,6 +113,8 @@ type childState struct {
 	model    string
 	wsRunner *machineWaitRunnerJSON
 	headless *claudeHeadlessJSON
+	// permissionPolicy is a claude-headless child's policy.
+	permissionPolicy string
 	// blocked is why the child can't go on by itself, nil when it can.
 	blocked  *lifetime.Blocked
 	quiet    bool // idle or stopped, and no descendant working or starting
@@ -344,6 +348,7 @@ func pollChild(t *waitTarget, entries []lifetime.Entry, rec machine.Record) chil
 		st.session = entry.Session.ID
 		st.runner = entry.Session.Runner
 		st.model = entry.Session.Model
+		st.permissionPolicy = entry.Session.PermissionPolicy
 		st.wsRunner = waitRunnerJSON(entry.Session.WSRunner)
 		st.headless = listClaudeHeadless(entry.Session.Headless)
 		st.blocked = entry.Session.Blocked
@@ -400,19 +405,20 @@ func (a *App) printWait(targets []waitTarget, states []childState, opts *machine
 		id := targets[i].id
 		s := &states[i]
 		item := machineWaitItemJSON{
-			ID:             id,
-			Environment:    targets[i].environment(),
-			Session:        optional(s.session),
-			Role:           optional(s.record.Role()),
-			Status:         s.status,
-			Finished:       s.finished,
-			Outcome:        waitOutcome(s),
-			Result:         resultInfo(&s.record),
-			Runner:         optional(s.runner),
-			Model:          optional(s.model),
-			WSRunner:       s.wsRunner,
-			ClaudeHeadless: s.headless,
-			Blocked:        listBlocked(s.blocked),
+			ID:               id,
+			Environment:      targets[i].environment(),
+			Session:          optional(s.session),
+			Role:             optional(s.record.Role()),
+			Status:           s.status,
+			Finished:         s.finished,
+			Outcome:          waitOutcome(s),
+			Result:           resultInfo(&s.record),
+			Runner:           optional(s.runner),
+			Model:            optional(s.model),
+			WSRunner:         s.wsRunner,
+			ClaudeHeadless:   s.headless,
+			Blocked:          listBlocked(s.blocked),
+			PermissionPolicy: s.permissionPolicy,
 		}
 		if targets[i].remote != nil {
 			item.Progress, item.Rollup = s.progress, s.rollup

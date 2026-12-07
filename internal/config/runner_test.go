@@ -526,6 +526,13 @@ func TestConfig_RunnerFor_claudeHeadless(t *testing.T) {
 		assert.Equal(t, []string{"Bash(rm *)"}, role.ClaudeDeny)
 		assert.Equal(t, []string{"Bash", "Read"}, role.ClaudeTools)
 	})
+	t.Run("every documented claude_policy is accepted, strict first", func(t *testing.T) {
+		assert.Equal(t, []string{"strict", "auto", "accept-edits", "bypass", "ask"}, ClaudePolicies())
+		for _, name := range ClaudePolicies() {
+			cfg := mustParse(t, "[runner.roles.verifier]\nrunner = \"claude-headless\"\nclaude_policy = \""+name+"\"\n")
+			require.NoError(t, cfg.RunnerError(), name)
+		}
+	})
 	t.Run("an unknown claude_policy is refused, naming the key", func(t *testing.T) {
 		cfg := mustParse(t, "[runner.roles.verifier]\nrunner = \"claude-headless\"\nclaude_policy = \"yolo\"\n")
 		require.Error(t, cfg.RunnerError())

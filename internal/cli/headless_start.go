@@ -1,11 +1,12 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"fmt"
-	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/bobcob7/workspaces/internal/artifact"
@@ -24,8 +25,7 @@ import (
 const (
 	headlessIdleExit        = 15 * time.Minute
 	headlessApprovalTimeout = 10 * time.Minute
-	headlessDefaultPolicy   = "auto"
-	headlessSettingsFile    = "settings.json"
+	headlessDefaultPolicy   = claudehost.PolicyStrict
 )
 
 // headlessUnattended are the three lines every claude-headless child gets
@@ -40,6 +40,8 @@ type headlessStarted struct {
 	Session       string // the conversation's uuid
 	Model         string
 	RunnerSession string // rn-…, the runner session id
+	// PermissionPolicy is the policy the child runs under (strict unless the role says otherwise).
+	PermissionPolicy string
 }
 
 // runMachineSpawnHeadless starts a claude-headless child (design 5.6). After
@@ -87,10 +89,11 @@ func (a *App) runMachineSpawnHeadless(ctx context.Context, opts *machineSpawnOpt
 // runner "claude-headless", the conversation as session, no ws_runner.
 func headlessSpawnJSON(roleName string, started *headlessStarted, r *claudeResult) machineSpawnJSON {
 	return machineSpawnJSON{
-		claudeResult: *r,
-		Role:         optional(roleName),
-		Runner:       lifetime.RunnerClaudeHeadless,
-		Model:        optional(started.Model),
+		claudeResult:     *r,
+		Role:             optional(roleName),
+		Runner:           lifetime.RunnerClaudeHeadless,
+		Model:            optional(started.Model),
+		PermissionPolicy: started.PermissionPolicy,
 	}
 }
 
@@ -128,10 +131,12 @@ func (a *App) startHeadlessAgent(ctx context.Context, rs runnerStart) (headlessS
 		model = ro.Model
 	}
 	started := headlessStarted{Workspace: ws, Session: conversation, Model: model, RunnerSession: runner.NewSessionID()}
+	started.PermissionPolicy = cmp.Or(a.config.Runner.Roles[rs.Role].ClaudePolicy, headlessDefaultPolicy)
 	if err := a.launchHeadless(ctx, client, &ws, &started, &rs, ro, prompt); err != nil {
 		a.discardRunner(ctx, ws.ID)
 		return headlessStarted{}, err
 	}
+	a.warnPolicy(rs.Role)
 	if ro != nil {
 		if err := a.writeSpawn(ro, rs.Vars, ws.ID); err != nil {
 			a.warned = append(a.warned, fmt.Sprintf("couldn't record role %s for %s: %v", ro.Name, ws.ID, err))
@@ -185,13 +190,6 @@ func (a *App) headlessPrompt(rs *runnerStart) (*role.Role, string, error) {
 func (a *App) launchHeadless(ctx context.Context, client runnerDaemon, ws *workspace.Workspace, st *headlessStarted, rs *runnerStart, ro *role.Role, prompt string) error {
 	files := runner.FilesFor(a.paths.State, ws.ID)
 	run := a.newHeadlessRun(st, rs, ro, prompt)
-	settings := claudehost.Settings{
-		Permissions:    claudehost.Permissions{Allow: run.Claude.Allow, Deny: run.Claude.Deny},
-		EnabledPlugins: claudehost.DisabledBuiltinPlugins(),
-	}
-	if err := claudehost.WriteSettings(filepath.Join(files.Dir, headlessSettingsFile), settings); err != nil {
-		return newError(codeInternal, err)
-	}
 	if err := files.WriteRun(&run); err != nil {
 		return newError(codeInternal, err)
 	}
@@ -207,6 +205,19 @@ func (a *App) launchHeadless(ctx context.Context, client runnerDaemon, ws *works
 		return remoteRunnerError(err)
 	}
 	return awaitRunnerStatus(ctx, files, a.runnerWait)
+}
+
+// warnPolicy adds the warnings of a role's permission policy to the spawn
+// output: a policy that does not enforce the allow list, and claude_allow
+// entries that run or read anything the OS user can.
+func (a *App) warnPolicy(roleName string) {
+	setting := a.config.Runner.Roles[roleName]
+	if w := claudehost.PolicyWarning(setting.ClaudePolicy); w != "" {
+		a.warned = append(a.warned, w)
+	}
+	if danger := claudehost.DangerousAllow(setting.ClaudeAllow); len(danger) > 0 {
+		a.warned = append(a.warned, fmt.Sprintf("claude_allow of role %q lets the child run or read beyond what the rule says: %s; an allow list is not a sandbox", roleName, strings.Join(danger, ", ")))
+	}
 }
 
 // newHeadlessRun is the run.toml of a claude-headless child: the verdicts of

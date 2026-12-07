@@ -56,8 +56,8 @@ type RunnerRole struct {
 	MCPDeny    []string      `toml:"mcp_deny" json:"mcp_deny"`
 	MCPUpfront *int          `toml:"mcp_upfront" json:"mcp_upfront"` // default 8
 	// The claude_* keys are for a role that runs on claude-headless (ADR 0093).
-	ClaudePolicy string   `toml:"claude_policy" json:"claude_policy"` // auto | accept-edits | bypass | ask; default auto
-	ClaudeAllow  []string `toml:"claude_allow" json:"claude_allow"`   // permission rules added to the default allow list
+	ClaudePolicy string   `toml:"claude_policy" json:"claude_policy"` // strict | auto | accept-edits | bypass | ask; default strict
+	ClaudeAllow  []string `toml:"claude_allow" json:"claude_allow"`   // permission rules added to the default (strict) allow list
 	ClaudeDeny   []string `toml:"claude_deny" json:"claude_deny"`     // permission rules added to the default deny list
 	ClaudeTools  []string `toml:"claude_tools" json:"claude_tools"`   // built-in tools offered; empty = the profile's
 }
@@ -90,7 +90,7 @@ const (
 func ReservedAPIs() []string { return []string{"ollama", "openai-responses", "anthropic"} }
 
 // ClaudePolicies are the values of a role's claude_policy besides "".
-func ClaudePolicies() []string { return []string{"auto", "accept-edits", "bypass", "ask"} }
+func ClaudePolicies() []string { return []string{"strict", "auto", "accept-edits", "bypass", "ask"} }
 
 // ReasoningLevels are the values of a model's reasoning besides "".
 func ReasoningLevels() []string { return []string{"none", "low", "medium", "high"} }

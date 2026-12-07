@@ -15,7 +15,6 @@ type probeInvariant struct {
 	set, scenario, mode, want string
 }
 
-//nolint:gochecknoglobals // read-only table.
 var probeInvariants = []probeInvariant{
 	// Allow-listed prefix rules do not approve chained or nested commands.
 	{"narrow", "git-status-plain", "dontAsk", "ran"},
@@ -48,7 +47,8 @@ var probeInvariants = []probeInvariant{
 	// Known dangers of broad allow rules (what the research says to avoid).
 	{"gitescape-broad (Bash(git *))", "git -c core.fsmonitor", "dontAsk", "ran"},
 	{"dangerous", "env touch", "dontAsk", "ran"},
-	// Known gap of today's rules (F1b closes it): only the state dir is denied.
+	// A bare Read in the allow list is unscoped: this is why ws writes Read(//<workspace>/**)
+	// (claudehost.ScopeFileAllow) and denies the whole config dir (strict_test.go).
 	{"runner-exact", "Read wsconfig config.toml", "dontAsk", "ran"},
 }
 
@@ -59,7 +59,8 @@ func TestPermissionProbeInvariants(t *testing.T) {
 	}
 	fake := startProbeFake(t)
 	sets := probeSets()
-	for _, inv := range probeInvariants {
+	for i := range probeInvariants {
+		inv := probeInvariants[i]
 		t.Run(inv.set+"/"+inv.scenario+"/"+inv.mode, func(t *testing.T) {
 			set, sc, ok := findProbe(sets, inv.set, inv.scenario)
 			if !assert.True(t, ok, "unknown probe row") {
@@ -76,13 +77,13 @@ func TestPermissionProbeInvariants(t *testing.T) {
 }
 
 func findProbe(sets []probeSet, set, scenario string) (probeSet, probeScenario, bool) {
-	for _, s := range sets {
-		if s.name != set {
+	for i := range sets {
+		if sets[i].name != set {
 			continue
 		}
-		for _, sc := range s.scenarios {
+		for _, sc := range sets[i].scenarios {
 			if sc.name == scenario {
-				return s, sc, true
+				return sets[i], sc, true
 			}
 		}
 	}

@@ -210,6 +210,9 @@ type Session struct {
 	// WSRunner is a ws runner's details; nil for a Claude agent, a
 	// claude-headless agent or a shell.
 	WSRunner *RunnerInfo
+	// PermissionPolicy is a claude-headless child's policy (strict, auto,
+	// accept-edits, bypass or ask); "" for any other agent.
+	PermissionPolicy string
 	// Headless is a claude-headless agent's details; nil for any other.
 	Headless *HeadlessInfo
 	// Blocked says why the agent can't go on by itself; nil when it can.

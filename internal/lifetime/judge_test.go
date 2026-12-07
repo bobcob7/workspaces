@@ -566,12 +566,16 @@ func TestReader_runner_claudeHeadless(t *testing.T) {
 		})
 	}
 	t.Run("it has its own details and no ws runner", func(t *testing.T) {
-		st := &runner.Status{State: "idle", Turns: 3, ClaudeVersion: "2.1.337", CostUSD: 0.5, ProfileTokens: 6100,
-			Usage: agent.Usage{Requests: 3, PromptTokens: 90, CompletionTokens: 12}}
+		st := &runner.Status{
+			State: "idle", Turns: 3, ClaudeVersion: "2.1.337", CostUSD: 0.5, ProfileTokens: 6100,
+			Usage: agent.Usage{Requests: 3, PromptTokens: 90, CompletionTokens: 12},
+		}
 		sess := judged(t, st, "working")
 		assert.Nil(t, sess.WSRunner, "a headless child has no ws_runner")
-		assert.Equal(t, &HeadlessInfo{ClaudeVersion: "2.1.337", Turns: 3, CostUSD: 0.5, ProfileTokens: 6100,
-			Usage: agent.Usage{Requests: 3, PromptTokens: 90, CompletionTokens: 12}}, sess.Headless)
+		assert.Equal(t, &HeadlessInfo{
+			ClaudeVersion: "2.1.337", Turns: 3, CostUSD: 0.5, ProfileTokens: 6100,
+			Usage: agent.Usage{Requests: 3, PromptTokens: 90, CompletionTokens: 12},
+		}, sess.Headless)
 	})
 	t.Run("the run's model and config dir win over the status model", func(t *testing.T) {
 		run := &runner.Run{Claude: &runner.ClaudeRun{Model: "haiku", ConfigDir: "/cfg/shared"}}
@@ -598,6 +602,38 @@ func TestReader_runner_claudeHeadless(t *testing.T) {
 			assert.Nil(t, sess.Blocked)
 		})
 	}
+	t.Run("the permission policy is status.json's, else run.toml's with strict for an empty one", func(t *testing.T) {
+		assert.Equal(t, "auto", judged(t, &runner.Status{State: "idle", PermissionPolicy: "auto"}, "working").PermissionPolicy)
+		f := newFixture(t)
+		f.m.UseRunners(&runnerReaderMock{
+			ExistsFunc: func(string) bool { return true },
+			StateFunc: func(string, time.Time) (string, int, *runner.Status, *runner.Run) {
+				return "working", 42, nil, &runner.Run{Claude: &runner.ClaudeRun{Policy: "bypass"}}
+			},
+		})
+		sess, _ := newReader(f.m, false).judge(t.Context(), "x", rec)
+		assert.Equal(t, "bypass", sess.PermissionPolicy, "no status yet: the run's own policy")
+		f.m.UseRunners(&runnerReaderMock{
+			ExistsFunc: func(string) bool { return true },
+			StateFunc: func(string, time.Time) (string, int, *runner.Status, *runner.Run) {
+				return "working", 42, nil, &runner.Run{Claude: &runner.ClaudeRun{}}
+			},
+		})
+		sess, _ = newReader(f.m, false).judge(t.Context(), "x", rec)
+		assert.Equal(t, "strict", sess.PermissionPolicy, "an empty policy is the default")
+	})
+	t.Run("a ws runner child has no permission policy", func(t *testing.T) {
+		f := newFixture(t)
+		wsRec := &record{sess: workspace.Session{Kind: workspace.SessionRunner, RunnerSessionID: "rn-1", Runner: workspace.RunnerWS, StartedAt: recordedAt}}
+		f.m.UseRunners(&runnerReaderMock{
+			ExistsFunc: func(string) bool { return true },
+			StateFunc: func(string, time.Time) (string, int, *runner.Status, *runner.Run) {
+				return "working", 42, &runner.Status{}, &runner.Run{}
+			},
+		})
+		sess, _ := newReader(f.m, false).judge(t.Context(), "x", wsRec)
+		assert.Empty(t, sess.PermissionPolicy)
+	})
 	t.Run("an interrupted turn is blocked interrupted, with what cut it off", func(t *testing.T) {
 		for reason, detail := range map[string]string{
 			session.InterruptedDaemonRestart: "the ws daemon restarted during turn 3; the message was not resent",
