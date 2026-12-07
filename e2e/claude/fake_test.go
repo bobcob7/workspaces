@@ -23,6 +23,17 @@ func putFault(t *testing.T, url, body string) *http.Response {
 	return res
 }
 
+// deleteFaults clears the faults of the control API at url.
+func deleteFaults(t *testing.T, url string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodDelete, url+"/faults", http.NoBody)
+	require.NoError(t, err)
+	res, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	_ = res.Body.Close()
+	return res
+}
+
 // streamArgs are the flags of a headless turn on the fake. The prompt follows
 // "--" so claude never reads it as the value of an option.
 func streamArgs(extra ...string) []string {

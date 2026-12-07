@@ -4,10 +4,12 @@ package claude_test
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +20,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/bobcob7/workspaces/internal/daemon"
 )
 
 // The claude-headless scenarios (design section 10, rows 3-6): the built ws
@@ -164,7 +168,7 @@ func mustLookPath(name string) string {
 // it with `ws daemon stop` against the same temp config dir when the test ends.
 func (e *hlEnv) startDaemon(t *testing.T, tokenFile string) {
 	t.Helper()
-	log, err := os.Create(filepath.Join(e.root, "daemon.log"))
+	log, err := os.OpenFile(filepath.Join(e.root, "daemon.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	require.NoError(t, err)
 	ws := filepath.Join(e.bin, "ws")
 	cmd := exec.Command(ws, "daemon", "run") //nolint:noctx // stopped by ws daemon stop below.
@@ -300,9 +304,30 @@ func (e *hlEnv) status(id string) map[string]any {
 	return status
 }
 
-func pidOf(status map[string]any) int {
-	n, _ := status["pid"].(float64)
-	return int(n)
+// requests are the API requests the fake has recorded.
+func (e *hlEnv) requests(t *testing.T) []jsontext.Value {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, e.fake.control+"/requests", http.NoBody)
+	require.NoError(t, err)
+	res, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = res.Body.Close() }()
+	var out []jsontext.Value
+	require.NoError(t, json.UnmarshalRead(res.Body, &out))
+	return out
+}
+
+// client is the daemon client of the scenario's own config dir.
+func (e *hlEnv) client() *daemon.Client {
+	getenv := func(name string) string {
+		for _, entry := range e.environ("", e.path()) {
+			if key, value, ok := strings.Cut(entry, "="); ok && key == name {
+				return value
+			}
+		}
+		return ""
+	}
+	return daemon.Dial(daemon.PathsFor(e.configDir, getenv, os.Getuid()))
 }
 
 // noCanary fails when the canary token is in any file under the config dirs
@@ -346,22 +371,31 @@ func TestHeadless(t *testing.T) {
 		assert.Less(t, time.Since(start), signedOut)
 		e.noCanary(t)
 	})
-	t.Run("a killed host is resumed and wait still works", func(t *testing.T) {
+	t.Run("a daemon restart interrupts the turn, resends nothing, and a message goes on", func(t *testing.T) {
 		e := newHLEnv(t)
-		require.Equal(t, 200, putFault(t, e.fake.control, `{"effect":"slow_first_token","delay_ms":8000}`).StatusCode)
+		require.Equal(t, 200, putFault(t, e.fake.control, `{"effect":"slow_first_token","delay_ms":30000}`).StatusCode)
 		id := e.spawn(t, "RESULT:PASS")
-		var pid int
 		require.Eventually(t, func() bool {
-			pid = pidOf(e.status(id))
-			return pid > 0
-		}, 30*time.Second, pollEvery)
-		require.NoError(t, syscall.Kill(pid, syscall.SIGKILL))
-		require.Eventually(t, func() bool {
-			next := pidOf(e.status(id))
-			return next > 0 && next != pid
-		}, resumeWait, pollEvery, "the daemon did not resume the host")
+			return e.status(id)["state"] == "working"
+		}, 30*time.Second, pollEvery, "the child never read working")
+		require.Eventually(t, func() bool { return len(e.requests(t)) > 0 }, 30*time.Second, pollEvery, "the fake saw no request")
+		before := len(e.requests(t))
+		stop := e.run(t, e.home, e.path(), "daemon", "stop")
+		require.Zero(t, stop.Code, "stdout %s stderr %s", stop.Stdout, stop.Stderr)
+		e.startDaemon(t, filepath.Join(e.root, "token"))
 		item, res := e.wait(t, id)
-		assert.Contains(t, []string{"pass", "missing"}, item.Outcome, "stdout %s stderr %s", res.Stdout, res.Stderr)
+		assert.Equal(t, "interrupted", item.Outcome, "stdout %s stderr %s", res.Stdout, res.Stderr)
+		require.NotNil(t, item.Blocked, "stdout %s", res.Stdout)
+		assert.Equal(t, "interrupted", item.Blocked.Reason)
+		assert.Equal(t, before, len(e.requests(t)), "a request reached the fake after the restart")
+		require.Equal(t, 204, deleteFaults(t, e.fake.control).StatusCode)
+		cont := e.run(t, e.home, e.path(), "continue", "--json", id)
+		assert.Zero(t, cont.Code, "stdout %s stderr %s", cont.Stdout, cont.Stderr)
+		assert.Contains(t, cont.Stdout, "continued")
+		require.Eventually(t, func() bool { return e.status(id)["interrupted"] == nil }, 30*time.Second, pollEvery, "the message didn't clear interrupted")
+		require.NoError(t, e.client().SendRunner(t.Context(), id, "RESULT:PASS"))
+		item, res = e.wait(t, id)
+		assert.Equal(t, "pass", item.Outcome, "stdout %s stderr %s", res.Stdout, res.Stderr)
 		e.noCanary(t)
 	})
 	t.Run("a spawn refuses a claude older than 2.1.337", func(t *testing.T) {
