@@ -32,7 +32,7 @@ func acceptedRunners(accept func(runner string) error) []string {
 
 // runnerLists are the lists after "--runner " in text, such as claude|ws, each
 // sorted. A table cell escapes the bar.
-var runnerListPattern = regexp.MustCompile("--runner ((?:[a-z][a-z-]*\\\\?\\|)+[a-z][a-z-]*)")
+var runnerListPattern = regexp.MustCompile(`--runner ((?:[a-z][a-z-]*\\?\|)+[a-z][a-z-]*)`)
 
 func runnerLists(text string) [][]string {
 	var lists [][]string
@@ -66,12 +66,21 @@ func TestRunnerDocsAgreeWithCode(t *testing.T) {
 		guides []string // under internal/cli/guides
 		pages  []string // relative to the repo root
 	}{
-		{"ws machine spawn", spawn,
-			[]string{"ws-machine.md", "ws-machine-spawn.md"}, []string{"docs/tools/ws-machine.md"}},
-		{"ws claude", claude,
-			[]string{"ws-claude.md"}, []string{"docs/tools/ws-claude.md"}},
-		{"ws loop", loopRun,
-			[]string{"ws-loop-add.md", "ws-loop-edit.md"}, []string{"docs/tools/ws-loop.md"}},
+		{
+			"ws machine spawn", spawn,
+			[]string{"ws-machine.md", "ws-machine-spawn.md"},
+			[]string{"docs/tools/ws-machine.md"},
+		},
+		{
+			"ws claude", claude,
+			[]string{"ws-claude.md"},
+			[]string{"docs/tools/ws-claude.md"},
+		},
+		{
+			"ws loop", loopRun,
+			[]string{"ws-loop-add.md", "ws-loop-edit.md"},
+			[]string{"docs/tools/ws-loop.md"},
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -120,7 +120,9 @@ func TestStreamEventsUsage(t *testing.T) {
 		}, names)
 		assert.Equal(t, map[string]any{"type": "text_delta", "text": "Running it."}, events[2].data["delta"])
 		assert.EqualValues(t, 1, events[4].data["index"])
-		assert.Equal(t, "tool_use", events[4].data["content_block"].(map[string]any)["type"])
+		block, ok := events[4].data["content_block"].(map[string]any)
+		require.True(t, ok, "content_block is an object")
+		assert.Equal(t, "tool_use", block["type"])
 	})
 }
 
