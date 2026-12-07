@@ -216,32 +216,89 @@ func TestEvents(t *testing.T) {
 	})
 }
 
-func TestHostEvents(t *testing.T) {
+func TestUserEvent(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
-	t.Run("ApprovalEvent", func(t *testing.T) {
+	t.Run("a user turn carries its text, step and time", func(t *testing.T) {
+		t.Parallel()
+		ev := UserEvent("hello", 3, now, canaryRedact)
+		assert.Equal(t, "user", ev.Kind)
+		assert.Equal(t, 3, ev.Step)
+		assert.True(t, ev.Time.Equal(now))
+		assert.Equal(t, map[string]any{"text": "hello"}, payloadMap(t, ev))
+	})
+	t.Run("the text is redacted", func(t *testing.T) {
+		t.Parallel()
+		ev := UserEvent("say CANARY", 0, now, canaryRedact)
+		assert.Equal(t, map[string]any{"text": "say [redacted]"}, payloadMap(t, ev))
+	})
+	t.Run("a nil redactor keeps the text as it is", func(t *testing.T) {
+		t.Parallel()
+		ev := UserEvent("say CANARY", 0, now, nil)
+		assert.Equal(t, map[string]any{"text": "say CANARY"}, payloadMap(t, ev))
+	})
+}
+
+func TestApprovalEvent(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	t.Run("a policy answer records by policy", func(t *testing.T) {
 		t.Parallel()
 		ev := ApprovalEvent("req-1", true, "policy", 2, now)
 		assert.Equal(t, "approval", ev.Kind)
 		assert.Equal(t, 2, ev.Step)
 		assert.Equal(t, map[string]any{"request_id": "req-1", "allow": true, "by": "policy"}, payloadMap(t, ev))
 	})
-	t.Run("ExitEvent", func(t *testing.T) {
+	t.Run("a person's answer records by person", func(t *testing.T) {
+		t.Parallel()
+		ev := ApprovalEvent("req-2", false, "person", 2, now)
+		assert.Equal(t, map[string]any{"request_id": "req-2", "allow": false, "by": "person"}, payloadMap(t, ev))
+	})
+	t.Run("a timeout records by timeout", func(t *testing.T) {
+		t.Parallel()
+		ev := ApprovalEvent("req-3", false, "timeout", 2, now)
+		assert.Equal(t, map[string]any{"request_id": "req-3", "allow": false, "by": "timeout"}, payloadMap(t, ev))
+	})
+}
+
+func TestExitEvent(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	t.Run("the reason, code and message are kept", func(t *testing.T) {
 		t.Parallel()
 		ev := ExitEvent("crashed", -9, "killed", 4, now, canaryRedact)
 		assert.Equal(t, "exit", ev.Kind)
+		assert.Equal(t, 4, ev.Step)
 		assert.Equal(t, map[string]any{"reason": "crashed", "code": -9, "message": "killed"}, payloadMap(t, ev))
 	})
-	t.Run("RestartEvent", func(t *testing.T) {
+	t.Run("the message is redacted", func(t *testing.T) {
+		t.Parallel()
+		ev := ExitEvent("failed", 1, "CANARY", 0, now, canaryRedact)
+		assert.Equal(t, "[redacted]", payloadMap(t, ev)["message"])
+	})
+}
+
+func TestRestartEvent(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	t.Run("the restart count and reason are kept", func(t *testing.T) {
 		t.Parallel()
 		ev := RestartEvent(2, "supervisor", 5, now)
 		assert.Equal(t, "restart", ev.Kind)
+		assert.Equal(t, 5, ev.Step)
+		assert.True(t, ev.Time.Equal(now))
 		assert.Equal(t, map[string]any{"restarts": 2, "reason": "supervisor"}, payloadMap(t, ev))
 	})
-	t.Run("BlockedEvent", func(t *testing.T) {
+}
+
+func TestBlockedEvent(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	t.Run("the state and detail are kept", func(t *testing.T) {
 		t.Parallel()
 		ev := BlockedEvent(session.StateSignedOut, "authentication_failed", 1, now)
 		assert.Equal(t, "blocked", ev.Kind)
+		assert.Equal(t, 1, ev.Step)
 		assert.Equal(t, map[string]any{"state": "signed_out", "detail": "authentication_failed"}, payloadMap(t, ev))
 	})
 }
