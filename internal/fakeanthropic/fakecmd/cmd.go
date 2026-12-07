@@ -1,5 +1,5 @@
-// Package cmd implements the fake-anthropic command. See internal/fakeanthropic.
-package cmd
+// Package fakecmd implements the fake-anthropic command. See internal/fakeanthropic.
+package fakecmd
 
 import (
 	"context"

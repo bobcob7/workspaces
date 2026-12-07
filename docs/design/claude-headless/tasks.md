@@ -178,7 +178,7 @@ go generate ./internal/cli ./internal/lifetime && go build ./... && go test -p 2
 **Files:** `internal/fakeanthropic/server.go`, `config.go`, `reply.go`,
 `fault.go`, `control.go`, `sse.go`, each with its `_test.go`,
 `internal/fakeanthropic/testdata/default.yaml`,
-`internal/fakeanthropic/cmd/cmd.go`, `cmd/fake-anthropic/main.go`,
+`internal/fakeanthropic/fakecmd/cmd.go`, `cmd/fake-anthropic/main.go`,
 `Makefile`, `e2e/claude/harness_test.go`, `e2e/claude/fake_test.go`,
 `docs/design/claude-headless/fake-anthropic.md` (a short reference: flags,
 rules, faults, control API).

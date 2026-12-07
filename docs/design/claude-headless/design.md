@@ -224,7 +224,7 @@ record before the call, so ownership no longer depends on listing order.
 A deterministic, fault-injectable imitation of the Anthropic Messages
 API, for running the **real `claude` binary** in tests without a login.
 Built like fake-ollama (ADR 0067): `internal/fakeanthropic` (server),
-`internal/fakeanthropic/cmd` (cobra), `cmd/fake-anthropic/main.go`. Test
+`internal/fakeanthropic/fakecmd` (cobra), `cmd/fake-anthropic/main.go`. Test
 tool only: `make fakes` builds it; never in releases.
 
 **Endpoints** (API port):
