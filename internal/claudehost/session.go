@@ -372,7 +372,9 @@ func (s *Session) setup(ctx context.Context) (*loop, error) {
 	l.status.ConversationStarted = l.started
 	l.wantPrompt = !l.started
 	if l.started {
-		l.tracker.Resume(prev.Turns, prev.ProfileTokens)
+		l.tracker.Resume(prev.Turns, prev.ProfileTokens, session.Usage{
+			InputTokens: prev.Usage.PromptTokens, OutputTokens: prev.Usage.CompletionTokens, CostUSD: prev.CostUSD,
+		})
 	}
 	if err = l.writeStatus(true); err != nil {
 		l.close()
@@ -766,6 +768,7 @@ func (l *loop) writeStatus(force bool) error {
 	st.ResetsAt = t.ResetsAt
 	st.ConversationStarted = l.started
 	st.Interrupted = l.interrupted
+	st.CostUSD = t.Usage.CostUSD
 	st.Usage = agent.Usage{
 		Requests:         t.Turns,
 		PromptTokens:     t.Usage.InputTokens + t.Usage.CacheCreationTokens + t.Usage.CacheReadTokens,
@@ -789,7 +792,7 @@ func sameStatus(a, b *runner.Status) bool {
 		return false
 	}
 	return a.State == b.State && a.Detail == b.Detail && a.Turns == b.Turns &&
-		a.ProfileTokens == b.ProfileTokens && a.ConversationStarted == b.ConversationStarted &&
+		a.ProfileTokens == b.ProfileTokens && a.CostUSD == b.CostUSD && a.Usage == b.Usage && a.ConversationStarted == b.ConversationStarted &&
 		a.Exit == b.Exit && a.ChildPID == b.ChildPID && (a.Interrupted == nil) == (b.Interrupted == nil)
 }
 
