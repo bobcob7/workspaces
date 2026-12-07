@@ -103,3 +103,16 @@ func TestRunnerDocsAgreeWithCode(t *testing.T) {
 		})
 	}
 }
+
+// TestGuidesNameNoFixedConfigDir keeps a guide from hard-coding where ws keeps
+// its config: it depends on WS_CONFIG_DIR and the platform (on macOS the
+// desktop uses ~/Library/Application Support/workspaces).
+func TestGuidesNameNoFixedConfigDir(t *testing.T) {
+	entries, err := guideFiles.ReadDir("guides")
+	require.NoError(t, err)
+	for _, e := range entries {
+		data, err := guideFiles.ReadFile("guides/" + e.Name())
+		require.NoError(t, err)
+		assert.NotContains(t, string(data), ".config/ws", e.Name())
+	}
+}
