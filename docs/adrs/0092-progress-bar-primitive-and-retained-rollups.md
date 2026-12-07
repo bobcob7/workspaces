@@ -59,7 +59,7 @@ A **removed workspace** is one with a directory under `state/<root>/machine/` (n
 
 ### D2. Remote children are retained by the controller
 
-A child on another environment is a root there, so its records vanish with it. The controller keeps a new file, `CONFIG_DIR/environments/retained.json` (same lock as `scopes.json`, `version: 1`, strict, at most 4096 entries per list):
+A child on another environment is a root there, so its records vanish with it. The controller keeps a new file, `CONFIG_DIR/environments/retained.json` (its own lock, `retained.lock`; `version: 1`, strict, at most 4096 entries per list):
 
 ```json
 {"version": 1,
