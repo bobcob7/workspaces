@@ -412,13 +412,18 @@ Life of one host:
 1. Read `run.toml` (`kind = "claude-headless"`, `[claude]` table, §5.3),
    the session record and `settings.json`. Resolve the token (§6.1).
 2. Write `status.json` with its pid (the supervisor's start handshake).
-3. Start `claude` with the profile (§6.2), `--session-id <uuid>` when
-   `status.json` has no `conversation_started: true`, else
-   `--resume <uuid>`; cwd = the workspace dir; `cmd.Env` from §6.1;
-   `SysProcAttr.Setpgid` (unix) / new process group (Windows).
-4. First start only: write the prompt from `run.toml` as the first user
-   turn. On a resume after a crash, write nothing until the inbox has a
-   message (the conversation is already there).
+3. Start `claude` with the profile (§6.2): `--resume <uuid>` when the
+   conversation exists, which is when `status.json` has
+   `conversation_started: true` (a turn finished) or claude's transcript
+   `<config dir>/projects/*/<uuid>.jsonl` is on disk; otherwise
+   `--session-id <uuid>`. cwd = the workspace dir; `cmd.Env` from §6.1;
+   `SysProcAttr.Setpgid` (unix) / new process group (Windows). claude's
+   `init` alone does not count: it comes before the first turn is on disk,
+   and a host killed in that gap starts fresh.
+4. First start only (no conversation yet): write the prompt from
+   `run.toml` as the first user turn. On a resume after a crash, write
+   nothing until the inbox has a message (the conversation is already
+   there).
 5. Loop until stop or exit:
    - read one stdout line (max 8 MiB, longer lines are logged as
      `stream_overflow` and skipped), append it to `stream.jsonl`
