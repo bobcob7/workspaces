@@ -126,6 +126,7 @@ pub fn run() {
             commands::rename_workspace,
             commands::versions,
             commands::set_workspace_hidden,
+            commands::reset_progress,
             commands::stop_agent,
             commands::restore_agents,
             commands::resume_agent,
