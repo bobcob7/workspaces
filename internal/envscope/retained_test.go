@@ -134,9 +134,9 @@ func TestRetainedStore_Load(t *testing.T) {
 		}
 		bad := map[string]string{
 			"environment id":   entry("local", "c-1", parent, 1),
-			"workspace id":     entry(envA, "c\u0007", parent, 1),
+			"workspace id":     `{"environment":"` + envA + `","workspace":"c\u0007",` + parent + `,"done":1,` + removedAt + `}`,
 			"parent env id":    entry(envA, "c-1", `"parent":{"environment":"Bad Env!","workspace":"orch-1"}`, 1),
-			"parent workspace": entry(envA, "c-1", `"parent":{"environment":"`+envB+`","workspace":"c\u0007"}`, 1),
+			"parent workspace": `{"environment":"` + envA + `","workspace":"c-1","parent":{"environment":"` + envB + `","workspace":"c\u0007"},"done":1,` + removedAt + `}`,
 			"done over cap":    entry(envA, "c-1", parent, MaxRollupSteps+1),
 			"negative done":    entry(envA, "c-1", parent, -1),
 			"duplicate":        entry(envA, "c-1", parent, 1) + "," + entry(envA, "c-1", parent, 2),
