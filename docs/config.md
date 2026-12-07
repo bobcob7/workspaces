@@ -375,7 +375,7 @@ decide; `--claude-config-dir` can't be combined with `--env`.
 | `mcp_servers` | strings | `[]` | MCP servers to start |
 | `claude_policy` | string | `"auto"` | With `runner = "claude-headless"`: how the child's permission requests are answered: `auto`, `accept-edits`, `bypass` or `ask` |
 | `claude_allow` | strings | `[]` | With `claude-headless`: permission rules added to the built-in allow list, such as `Bash(ls *)` |
-| `claude_deny` | strings | `[]` | With `claude-headless`: permission rules added to the built-in deny list |
+| `claude_deny` | strings | `[]` | With `claude-headless`: permission rules added to the built-in deny list; deny rules match command text, so they are best-effort, not a sandbox |
 | `claude_tools` | strings | the built-in six (`Bash`, `Read`, `Edit`, `Write`, `Glob`, `Grep`) | With `claude-headless`: the tools the child has |
 | `mcp_tools` | strings | `["*"]` | Allowed tools: full `mcp__<server>__<tool>` names or globs |
 | `mcp_deny` | strings | `[]` | Globs removed from the allowed tools |

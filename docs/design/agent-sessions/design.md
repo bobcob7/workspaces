@@ -588,7 +588,13 @@ Default allow list for unattended roles (owner to confirm):
 `Bash(git *)`, `Bash(go *)`, `Bash(make *)`, `Bash(ws machine *)`,
 `Bash(gh *)`, `Bash(jq *)`, `Read`, `Edit`, `Write`, `Glob`, `Grep`;
 default deny: `Bash(ws restart*)`, `Bash(claude daemon*)`,
-`Bash(pkill -f*)`, `Bash(git push --force*)`.
+`Bash(pkill -f*)`, `Bash(git push --force*)`. The deny list is
+best-effort over command text (it misses `git push -f` and other
+spellings) and `Bash(git *)` is deliberately broad (unattended roles need
+checkout, fetch, rebase and more); neither is a sandbox, see ADR 0093 D6.
+File tools are auto-allowed only for paths inside the workspace and clear
+of `CONFIG_DIR` state, and those state paths are denied in
+`settings.json` under every policy, `bypass` included.
 
 Auto mode with a real login is unverified (C§c S1-S3: against the fake
 its safety check reports itself unavailable and denies risky commands).

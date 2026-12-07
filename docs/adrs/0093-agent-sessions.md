@@ -181,6 +181,20 @@ the agent and `ws` both see. The policy `ask` passes
 `needs_approval` until `Approve` answers or `approval_timeout` (default
 10 min) denies.
 
+The default allow and deny lists are a convenience, not a sandbox. A
+deny rule is a glob over the command text, so it is best-effort: it
+cannot cover every spelling of a command (`git push -f`, `git -C . push
+--force`, `env ws restart`), and the allow rule `Bash(git *)` is broad on
+purpose, because unattended roles need `checkout`, `fetch`, `rebase` and
+the rest. The daemon judges each simple command of a chain and never
+auto-allows what it cannot parse, but the real boundary is the role's
+credentials and the workspace. File tools (`Read`, `Edit`, `Write`,
+`Glob`, `Grep`) are allowed by name only for paths inside the workspace
+(symlinks resolved) and clear of `CONFIG_DIR` state, the token file and
+`secrets.env`; those paths are also written as deny rules to the
+settings file, which Claude Code applies under every policy, `bypass`
+included. A Bash command can still read them, which no rule can stop.
+
 **D7. Opt-in, then measured.** `--runner claude-headless` (flag, role
 config or `[runner.roles.<role>] runner`) selects it; nothing else
 changes. It becomes the default only after the measured runs in the
