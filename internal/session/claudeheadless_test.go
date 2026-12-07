@@ -212,3 +212,76 @@ func TestClaudeHeadless_Events(t *testing.T) {
 		assert.Equal(t, int64(len(good)), cursor)
 	})
 }
+
+// codedError is a daemon RemoteError: an error with a code.
+type codedError struct{ code string }
+
+func (e *codedError) Error() string     { return "remote: " + e.code }
+func (e *codedError) ErrorCode() string { return e.code }
+
+func TestClaudeHeadless_daemonErrorCodes(t *testing.T) {
+	tests := []struct {
+		code string
+		want error
+	}{
+		{"session_not_running", ErrNotRunning},
+		{"workspace_not_found", ErrNoSession},
+		{"no_approval", ErrNoApproval},
+	}
+	pending := `{"pid":42,"state":"needs_approval","conversation":"` + testConversation + `","pending":{"request_id":"r1"}}`
+	for _, tt := range tests {
+		coded := &codedError{tt.code}
+		t.Run("send "+tt.code, func(t *testing.T) {
+			p, d, _ := headlessFixture(t, workingStatus)
+			d.SendRunnerFunc = func(context.Context, string, string) error { return coded }
+			err := p.Send(t.Context(), testRef, Message{Text: "x"})
+			require.ErrorIs(t, err, tt.want)
+			assert.ErrorIs(t, err, coded, "the daemon's error stays in the chain")
+		})
+		t.Run("approve "+tt.code, func(t *testing.T) {
+			p, d, _ := headlessFixture(t, pending)
+			d.ApproveRunnerFunc = func(context.Context, string, Decision) error { return coded }
+			assert.ErrorIs(t, p.Approve(t.Context(), testRef, Decision{RequestID: "r1"}), tt.want)
+		})
+		t.Run("stop "+tt.code, func(t *testing.T) {
+			p, d, _ := headlessFixture(t, workingStatus)
+			d.StopRunnerFunc = func(context.Context, string) (bool, error) { return false, coded }
+			assert.ErrorIs(t, p.Stop(t.Context(), testRef, StopOptions{}), tt.want)
+		})
+	}
+	t.Run("an unrelated code maps to no sentinel", func(t *testing.T) {
+		p, d, _ := headlessFixture(t, workingStatus)
+		d.SendRunnerFunc = func(context.Context, string, string) error { return &codedError{"internal"} }
+		err := p.Send(t.Context(), testRef, Message{Text: "x"})
+		require.Error(t, err)
+		assert.NotErrorIs(t, err, ErrNotRunning)
+		assert.NotErrorIs(t, err, ErrNoSession)
+	})
+}
+
+func TestClaudeHeadless_workspaceCache(t *testing.T) {
+	t.Run("a removed workspace is dropped and found again elsewhere", func(t *testing.T) {
+		p, d, dir := headlessFixture(t, workingStatus)
+		require.NoError(t, p.Send(t.Context(), testRef, Message{Text: "x"}))
+		// The workspace is removed and the conversation moves to another.
+		state := filepath.Dir(filepath.Dir(dir))
+		require.NoError(t, os.RemoveAll(filepath.Join(state, "fix-login-d8efb24f")))
+		err := p.Send(t.Context(), testRef, Message{Text: "y"})
+		require.ErrorIs(t, err, ErrNoSession)
+		assert.Len(t, d.SendRunnerCalls(), 1, "no call for the gone workspace")
+		other := filepath.Join(state, "other-1234", runnerDir)
+		require.NoError(t, os.MkdirAll(other, 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(other, statusFile), []byte(workingStatus), 0o600))
+		require.NoError(t, p.Send(t.Context(), testRef, Message{Text: "z"}))
+		require.Len(t, d.SendRunnerCalls(), 2)
+		assert.Equal(t, "other-1234", d.SendRunnerCalls()[1].ID)
+	})
+	t.Run("a workspace_not_found answer drops the entry", func(t *testing.T) {
+		p, d, _ := headlessFixture(t, workingStatus)
+		d.SendRunnerFunc = func(context.Context, string, string) error { return &codedError{"workspace_not_found"} }
+		require.ErrorIs(t, p.Send(t.Context(), testRef, Message{Text: "x"}), ErrNoSession)
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		assert.Empty(t, p.workspaces)
+	})
+}

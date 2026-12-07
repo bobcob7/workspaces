@@ -65,7 +65,7 @@ func (p *ClaudeHeadless) Resume(ctx context.Context, ref Ref) error {
 		return err
 	}
 	if _, err := p.daemon.StartRunner(ctx, id, true); err != nil {
-		return fmt.Errorf("resuming %s: %w", ref.ID, err)
+		return fmt.Errorf("resuming %s: %w", ref.ID, p.translate(ref, err))
 	}
 	return nil
 }
@@ -77,7 +77,7 @@ func (p *ClaudeHeadless) Send(ctx context.Context, ref Ref, msg Message) error {
 		return err
 	}
 	if err := p.daemon.SendRunner(ctx, id, msg.Text); err != nil {
-		return fmt.Errorf("sending to %s: %w", ref.ID, err)
+		return fmt.Errorf("sending to %s: %w", ref.ID, p.translate(ref, err))
 	}
 	return nil
 }
@@ -97,7 +97,7 @@ func (p *ClaudeHeadless) Approve(ctx context.Context, ref Ref, d Decision) error
 		return ErrNoApproval
 	}
 	if err := p.daemon.ApproveRunner(ctx, id, d); err != nil {
-		return fmt.Errorf("approving for %s: %w", ref.ID, err)
+		return fmt.Errorf("approving for %s: %w", ref.ID, p.translate(ref, err))
 	}
 	return nil
 }
@@ -111,7 +111,7 @@ func (p *ClaudeHeadless) Stop(ctx context.Context, ref Ref, _ StopOptions) error
 		return err
 	}
 	if _, err := p.daemon.StopRunner(ctx, id); err != nil {
-		return fmt.Errorf("stopping %s: %w", ref.ID, err)
+		return fmt.Errorf("stopping %s: %w", ref.ID, p.translate(ref, err))
 	}
 	return nil
 }
@@ -236,6 +236,28 @@ func (p *ClaudeHeadless) readStatus(id string) (headlessStatus, error) {
 	return st, nil
 }
 
+// translate maps the code of a daemon error to the session error it means, so
+// errors.Is works across the daemon boundary; the daemon's error stays in the
+// chain. A workspace_not_found answer also drops ref's cached workspace.
+func (p *ClaudeHeadless) translate(ref Ref, err error) error {
+	var coded interface{ ErrorCode() string }
+	if !errors.As(err, &coded) {
+		return err
+	}
+	switch coded.ErrorCode() {
+	case "session_not_running":
+		return fmt.Errorf("%w: %w", ErrNotRunning, err)
+	case "workspace_not_found":
+		p.mu.Lock()
+		delete(p.workspaces, ref.ID)
+		p.mu.Unlock()
+		return fmt.Errorf("%w: %w", ErrNoSession, err)
+	case "no_approval":
+		return fmt.Errorf("%w: %w", ErrNoApproval, err)
+	}
+	return err
+}
+
 // workspace is the id of the workspace that holds ref's conversation: found
 // by reading each runner's status.json, then remembered. ErrNoSession for a
 // ref that isn't Claude's or isn't found.
@@ -246,7 +268,10 @@ func (p *ClaudeHeadless) workspace(ref Ref) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if id, ok := p.workspaces[ref.ID]; ok {
-		return id, nil
+		if _, err := os.Stat(filepath.Join(p.stateDir, id, runnerDir, statusFile)); err == nil {
+			return id, nil
+		}
+		delete(p.workspaces, ref.ID) // the workspace is gone: look again
 	}
 	entries, err := os.ReadDir(p.stateDir)
 	if err != nil {

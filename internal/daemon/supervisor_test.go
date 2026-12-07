@@ -1483,6 +1483,18 @@ func TestSupervisor_SendApprove(t *testing.T) {
 		assertRemoteCode(t, sup.Send(t.Context(), "ws-1", "hi"), "session_not_running")
 		assert.Empty(t, hs.SendCalls())
 	})
+	t.Run("an approval that is not pending is no_approval", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		hs := headlessMock(true)
+		hs.ApproveFunc = func(context.Context, string, session.Decision) error { return session.ErrNoApproval }
+		sup := f.supervisorWith(f.starter(), hs, nil)
+		assertRemoteCode(t, sup.Approve(t.Context(), "ws-1", session.Decision{RequestID: "r"}), "no_approval")
+	})
+	t.Run("a remote error exposes its code to the session package", func(t *testing.T) {
+		var coded interface{ ErrorCode() string } = &RemoteError{Code: "x"}
+		assert.Equal(t, "x", coded.ErrorCode())
+	})
 	t.Run("a session that ends on the way is session_not_running", func(t *testing.T) {
 		f := newSessionFixture(t)
 		f.makeHeadless()

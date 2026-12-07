@@ -49,6 +49,10 @@ type RemoteError struct {
 
 func (e *RemoteError) Error() string { return e.Message }
 
+// ErrorCode is the error's code; callers that cannot import this package
+// (internal/session) read it through that method.
+func (e *RemoteError) ErrorCode() string { return e.Code }
+
 type errorEnvelope struct {
 	Error RemoteError `json:"error"`
 }
