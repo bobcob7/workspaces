@@ -85,12 +85,11 @@ so they are not used. `--safe-mode` keeps the bundled plugins.
 Start a headless agent, then read its init line:
 
 ```sh
-ws machine spawn --runner claude --claude-config-dir shared --name plugin-probe -- "Reply with ok" 
-jq -c 'select(.type=="system" and .subtype=="init") | [.plugins[]?.name]' \
-  "$(ls -t ~/.local/state/ws/*/runner/stream.jsonl | head -1)"
+ws machine spawn --runner claude --claude-config-dir shared --name plugin-probe -- "Reply with ok"
+# stream.jsonl is in <state>/<workspace id>/runner/ (the state dir is ws's own)
+jq -c 'select(.type=="system" and .subtype=="init") | [.plugins[]?.name]' <state>/<workspace id>/runner/stream.jsonl
 ```
 
 Expected `[]` (or only `cc-plugin-sec-default`/`-hipaa-default` on a managed
-machine). If the state directory differs, find it with
-`ws machine status`. If easel still shows, report the line and the output of
+machine). If easel still shows, report the line and the output of
 `claude --version`.
