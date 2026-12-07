@@ -407,6 +407,37 @@ func TestHeadless(t *testing.T) {
 		assert.Equal(t, "pass", item.Outcome, "stdout %s stderr %s", res.Stdout, res.Stderr)
 		e.noCanary(t)
 	})
+	t.Run("usage totals and the profile survive a daemon restart and keep growing", func(t *testing.T) {
+		e := newHLEnv(t)
+		id := e.spawn(t, "RESULT:PASS")
+		item, res := e.wait(t, id)
+		require.Equal(t, "pass", item.Outcome, "stdout %s stderr %s", res.Stdout, res.Stderr)
+		require.Eventually(t, func() bool { return numField(e.status(id), "turns") == 1 }, 30*time.Second, pollEvery, "no first turn")
+		first := e.status(id)
+		firstUsage, _ := first["usage"].(map[string]any)
+		require.NotZero(t, numField(firstUsage, "prompt_tokens"), "the fake reported no tokens: %v", first)
+		profile := numField(first, "profile_tokens")
+		require.NotZero(t, profile)
+		stop := e.run(t, e.home, e.path(), "daemon", "stop")
+		require.Zero(t, stop.Code, "stdout %s stderr %s", stop.Stdout, stop.Stderr)
+		e.startDaemon(t, filepath.Join(e.root, "token"))
+		item, res = e.wait(t, id)
+		require.Equal(t, "pass", item.Outcome, "stdout %s stderr %s", res.Stdout, res.Stderr)
+		back, _ := e.status(id)["usage"].(map[string]any)
+		assert.Equal(t, numField(firstUsage, "prompt_tokens"), numField(back, "prompt_tokens"), "the restart lost the totals")
+		require.NoError(t, e.client().SendRunner(t.Context(), id, "RESULT:PASS"))
+		require.Eventually(t, func() bool { return numField(e.status(id), "turns") == 2 }, 30*time.Second, pollEvery, "no second turn")
+		second := e.status(id)
+		secondUsage, _ := second["usage"].(map[string]any)
+		assert.Equal(t, float64(2), numField(secondUsage, "requests"))
+		assert.Greater(t, numField(secondUsage, "prompt_tokens"), numField(firstUsage, "prompt_tokens"))
+		assert.Greater(t, numField(secondUsage, "completion_tokens"), numField(firstUsage, "completion_tokens"))
+		assert.Equal(t, profile, numField(second, "profile_tokens"), "the profile is the session's first request")
+		listed := e.ws(t, "machine", "wait", "--json", "--timeout", "60s", id)
+		assert.Contains(t, listed.Stdout, `"claude_headless"`)
+		assert.Contains(t, listed.Stdout, `"ws_runner":null`)
+		e.noCanary(t)
+	})
 	t.Run("a spawn refuses a claude older than 2.1.337", func(t *testing.T) {
 		e := newHLEnv(t)
 		e.writeClaude(t, "/bin/false", "2.1.336")
@@ -414,6 +445,12 @@ func TestHeadless(t *testing.T) {
 		assert.Equal(t, 1, res.Code)
 		assert.Contains(t, res.Stderr+res.Stdout, "claude_too_old")
 	})
+}
+
+// numField reads a JSON number from m, 0 when it is missing.
+func numField(m map[string]any, key string) float64 {
+	n, _ := m[key].(float64)
+	return n
 }
 
 // stopBound is well under the 5 s grace: the interrupt ends a busy child in

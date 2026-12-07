@@ -525,16 +525,20 @@ func TestReader_agents(t *testing.T) {
 func TestReader_runner_claudeHeadless(t *testing.T) {
 	recordedAt := testNow()
 	rec := &record{sess: workspace.Session{Kind: workspace.SessionRunner, RunnerSessionID: "rn-3f2a9c1e", Runner: workspace.RunnerClaudeHeadless, StartedAt: recordedAt}}
-	judged := func(t *testing.T, st *runner.Status, state string) *Session {
+	judgedRun := func(t *testing.T, st *runner.Status, run *runner.Run, state string) *Session {
 		t.Helper()
 		f := newFixture(t)
 		f.m.UseRunners(&runnerReaderMock{
 			ExistsFunc: func(string) bool { return true },
-			StateFunc:  func(string, time.Time) (string, int, *runner.Status, *runner.Run) { return state, 42, st, nil },
+			StateFunc:  func(string, time.Time) (string, int, *runner.Status, *runner.Run) { return state, 42, st, run },
 		})
 		sess, v := newReader(f.m, false).judge(t.Context(), "x", rec)
 		require.Equal(t, keep, v)
 		return sess
+	}
+	judged := func(t *testing.T, st *runner.Status, state string) *Session {
+		t.Helper()
+		return judgedRun(t, st, nil, state)
 	}
 	t.Run("a record without a runner reader is unknown, as claude-headless", func(t *testing.T) {
 		f := newFixture(t)
@@ -561,6 +565,33 @@ func TestReader_runner_claudeHeadless(t *testing.T) {
 			assert.Equal(t, &Blocked{Reason: tc.reason, Detail: "why " + tc.state}, sess.Blocked)
 		})
 	}
+	t.Run("it has its own details and no ws runner", func(t *testing.T) {
+		st := &runner.Status{State: "idle", Turns: 3, ClaudeVersion: "2.1.337", CostUSD: 0.5, ProfileTokens: 6100,
+			Usage: agent.Usage{Requests: 3, PromptTokens: 90, CompletionTokens: 12}}
+		sess := judged(t, st, "working")
+		assert.Nil(t, sess.WSRunner, "a headless child has no ws_runner")
+		assert.Equal(t, &HeadlessInfo{ClaudeVersion: "2.1.337", Turns: 3, CostUSD: 0.5, ProfileTokens: 6100,
+			Usage: agent.Usage{Requests: 3, PromptTokens: 90, CompletionTokens: 12}}, sess.Headless)
+	})
+	t.Run("the run's model and config dir win over the status model", func(t *testing.T) {
+		run := &runner.Run{Claude: &runner.ClaudeRun{Model: "haiku", ConfigDir: "/cfg/shared"}}
+		sess := judgedRun(t, &runner.Status{State: "idle", Model: "sonnet"}, run, "working")
+		require.NotNil(t, sess.Headless)
+		assert.Equal(t, "haiku", sess.Headless.Model)
+		assert.Equal(t, "/cfg/shared", sess.Headless.ConfigDir)
+	})
+	t.Run("the config dir comes from the run alone, without a status", func(t *testing.T) {
+		run := &runner.Run{Claude: &runner.ClaudeRun{Model: "haiku", ConfigDir: "/cfg/shared"}}
+		sess := judgedRun(t, nil, run, "working")
+		require.NotNil(t, sess.Headless)
+		assert.Equal(t, &HeadlessInfo{Model: "haiku", ConfigDir: "/cfg/shared"}, sess.Headless)
+	})
+	t.Run("the status model is the fallback without a run model", func(t *testing.T) {
+		sess := judgedRun(t, &runner.Status{State: "idle", Model: "sonnet"}, &runner.Run{Claude: &runner.ClaudeRun{ConfigDir: "/cfg/shared"}}, "working")
+		require.NotNil(t, sess.Headless)
+		assert.Equal(t, "sonnet", sess.Headless.Model)
+		assert.Equal(t, "/cfg/shared", sess.Headless.ConfigDir)
+	})
 	for _, state := range []string{"working", "idle", "starting", ""} {
 		t.Run(state+" is not blocked", func(t *testing.T) {
 			sess := judged(t, &runner.Status{State: state}, "working")

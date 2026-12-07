@@ -72,7 +72,9 @@ type machineWaitItemJSON struct {
 	Runner      *string                `json:"runner"`
 	Model       *string                `json:"model"`
 	WSRunner    *machineWaitRunnerJSON `json:"ws_runner"`
-	Blocked     *listBlockedJSON       `json:"blocked"`
+	// ClaudeHeadless is a claude-headless child's details; absent otherwise.
+	ClaudeHeadless *claudeHeadlessJSON `json:"claude_headless,omitzero"`
+	Blocked        *listBlockedJSON    `json:"blocked"`
 	// PermissionPolicy is a claude-headless child's policy; absent for the others.
 	PermissionPolicy string `json:"permission_policy,omitempty"`
 }
@@ -105,13 +107,14 @@ type progressSource struct {
 
 // childState is one poll's view of a target.
 type childState struct {
-	status  string
-	session string
-	runner  string
-	model   string
+	status   string
+	session  string
+	runner   string
+	model    string
+	wsRunner *machineWaitRunnerJSON
+	headless *claudeHeadlessJSON
 	// permissionPolicy is a claude-headless child's policy.
 	permissionPolicy string
-	wsRunner         *machineWaitRunnerJSON
 	// blocked is why the child can't go on by itself, nil when it can.
 	blocked  *lifetime.Blocked
 	quiet    bool // idle or stopped, and no descendant working or starting
@@ -347,6 +350,7 @@ func pollChild(t *waitTarget, entries []lifetime.Entry, rec machine.Record) chil
 		st.model = entry.Session.Model
 		st.permissionPolicy = entry.Session.PermissionPolicy
 		st.wsRunner = waitRunnerJSON(entry.Session.WSRunner)
+		st.headless = listClaudeHeadless(entry.Session.Headless)
 		st.blocked = entry.Session.Blocked
 	}
 	idle := st.status == string(lifetime.StateIdle) || st.status == string(lifetime.StateStopped)
@@ -412,6 +416,7 @@ func (a *App) printWait(targets []waitTarget, states []childState, opts *machine
 			Runner:           optional(s.runner),
 			Model:            optional(s.model),
 			WSRunner:         s.wsRunner,
+			ClaudeHeadless:   s.headless,
 			Blocked:          listBlocked(s.blocked),
 			PermissionPolicy: s.permissionPolicy,
 		}

@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bobcob7/workspaces/internal/agent"
 	"github.com/bobcob7/workspaces/internal/claude"
 	"github.com/bobcob7/workspaces/internal/proc"
 	"github.com/bobcob7/workspaces/internal/procgroup"
@@ -496,6 +497,25 @@ func TestSession_Shutdown(t *testing.T) {
 		assert.Equal(t, []string{"LINE yes go on"}, logged[1], "the second process never saw the held message")
 		assert.Equal(t, "message", r.events(t, "restart")[0]["reason"])
 	})
+}
+
+func TestSession_usageSurvivesRestart(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "auto")
+	first := r.open(t)
+	st := r.awaitStatus(t, "first result", idleWithTurns(1))
+	require.Equal(t, agent.Usage{Requests: 1, PromptTokens: 10, CompletionTokens: 5}, st.Usage)
+	assert.Equal(t, "0.0.0-fake", st.ClaudeVersion)
+	shutdown(t, first)
+	second := r.open(t)
+	st = r.status(t)
+	assert.Equal(t, "0.0.0-fake", st.ClaudeVersion, "the version is kept until the next init")
+	assert.Equal(t, agent.Usage{Requests: 1, PromptTokens: 10, CompletionTokens: 5}, st.Usage, "a new host keeps the totals")
+	assert.InDelta(t, 0.001, st.CostUSD, 1e-9)
+	require.NoError(t, second.Send(t.Context(), "again"))
+	st = r.awaitStatus(t, "second result", idleWithTurns(2))
+	assert.Equal(t, agent.Usage{Requests: 2, PromptTokens: 20, CompletionTokens: 10}, st.Usage, "totals keep growing after the resume")
+	assert.InDelta(t, 0.002, st.CostUSD, 1e-9)
 }
 
 func TestSession_Send(t *testing.T) {

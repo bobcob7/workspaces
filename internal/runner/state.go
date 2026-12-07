@@ -62,6 +62,8 @@ type Status struct {
 	TokenSource         string                  `json:"token_source,omitzero"`
 	ResetsAt            *time.Time              `json:"resets_at,omitzero"`
 	Turns               int                     `json:"turns,omitzero"`
+	CostUSD             float64                 `json:"cost_usd,omitzero"`
+	ClaudeVersion       string                  `json:"claude_version,omitzero"`
 	ChildPID            int                     `json:"child_pid,omitzero"`
 	ChildStartedAt      time.Time               `json:"child_started_at,omitzero"`
 	Interrupted         *sessionapi.Interrupted `json:"interrupted,omitzero"`

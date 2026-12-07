@@ -932,6 +932,21 @@ never finished".
 | Person stops it (`ws stop`, `ws machine rm`) | `Supervisor.Stop` calls the session's stop: interrupt request and stdin close, 5 s, SIGTERM to the group, 5 s, SIGKILL to the group (a busy child ends in about 1 s, at most 10 s); `exit = "stopped"`, marker removed |
 | Config dir moved or wiped | `No conversation found` → `failed`, not retried |
 
+**Usage across restarts.** `status.json` keeps `usage` (requests,
+prompt and completion tokens) and `cost_usd` as session totals. A new host
+(daemon restart or takeover, or a resume after `idle_exit`) reads them back
+from the previous `status.json` and adds each `result` to them, so they only
+grow. The prompt side comes back as one number (`prompt_tokens`; the
+input/cache split is not kept). `profile_tokens` is read back too and not
+re-measured. `claude_version` is recorded at each `system/init` and kept.
+
+**Headless status object.** `ws list` and `ws machine wait` give a
+`claude-headless` child `"ws_runner": null` and a `claude_headless` object
+(`claude_version`, `model`, `config_dir`, `turns`, `profile_tokens`, `usage`,
+`cost_usd`), built by `lifetime` from `status.json` and `run.toml`; the key is
+left out for other runners, so their JSON is unchanged. The permission
+policy is not in it (F1b).
+
 **What the parent sees.** `lifetime` maps `status.json`'s
 `interrupted` to `Blocked{Reason: "interrupted", Detail: "the ws daemon
 restarted during turn <n>; the message was not resent"}` (or `"claude

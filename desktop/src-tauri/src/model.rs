@@ -171,6 +171,29 @@ pub struct WsSession {
     /// A `ws` runner's progress and endpoint, null for a Claude agent.
     #[serde(default)]
     pub ws_runner: Option<WsRunner>,
+    /// A claude-headless child's own details, absent for any other session.
+    #[serde(default)]
+    pub claude_headless: Option<ClaudeHeadless>,
+}
+
+/// A claude-headless child's `claude_headless` from `ws list` (ADR 0093).
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all(serialize = "camelCase"))]
+pub struct ClaudeHeadless {
+    #[serde(default)]
+    pub claude_version: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub config_dir: Option<String>,
+    #[serde(default)]
+    pub turns: Option<u64>,
+    #[serde(default)]
+    pub profile_tokens: Option<u64>,
+    #[serde(default)]
+    pub usage: Option<WsRunnerUsage>,
+    #[serde(default)]
+    pub cost_usd: Option<f64>,
 }
 
 /// A `ws` runner's `ws_runner` from `ws list` (reference.md).
@@ -310,6 +333,8 @@ pub struct Entry {
     pub model: Option<String>,
     /// A `ws` runner's progress and endpoint.
     pub ws_runner: Option<WsRunner>,
+    /// A claude-headless child's details.
+    pub claude_headless: Option<ClaudeHeadless>,
     /// The workspace's own step record (ADR 0077).
     pub progress: Option<WsProgress>,
     /// The steps of the workspace and its descendants (ADR 0077).
@@ -467,6 +492,11 @@ fn workspace_entry(ws: WsWorkspace, job_for: &dyn Fn(&str) -> Option<JobState>) 
         .as_ref()
         .and_then(|s| s.ws_runner.clone())
         .filter(|_| runner == "ws");
+    let claude_headless = ws
+        .session
+        .as_ref()
+        .and_then(|s| s.claude_headless.clone())
+        .filter(|_| runner == "claude-headless");
     Entry {
         key,
         kind,
@@ -490,6 +520,7 @@ fn workspace_entry(ws: WsWorkspace, job_for: &dyn Fn(&str) -> Option<JobState>) 
         runner,
         model,
         ws_runner,
+        claude_headless,
         progress: ws.progress,
         rollup: ws.rollup,
         environment,
@@ -584,6 +615,7 @@ fn session_entry(agent: &ClaudeAgent, id: &str, job: Option<JobState>, now_ms: i
         runner: "claude".to_string(),
         model: None,
         ws_runner: None,
+        claude_headless: None,
         progress: None,
         rollup: None,
         environment: "local".to_string(),
@@ -895,7 +927,9 @@ mod tests {
 
     const HEADLESS_CHILD: &str = r#"{"workspaces":[{"id":"h1-impl-aa11bb22","path":"/w/h1",
         "session":{"kind":"agent","id":"5d0c7a1e-0000-4000-8000-000000000001","state":"working",
-        "runner":"claude-headless","model":"claude-sonnet-5-5"}}],"warnings":[]}"#;
+        "runner":"claude-headless","model":"claude-sonnet-5-5","ws_runner":null,
+        "claude_headless":{"claude_version":"2.1.337","model":"sonnet","config_dir":null,"turns":3,
+        "usage":{"requests":3,"prompt_tokens":90,"completion_tokens":12},"cost_usd":0.25}}}],"warnings":[]}"#;
 
     #[test]
     fn merge_reads_a_claude_headless_child_without_a_claude_job() {
@@ -906,6 +940,12 @@ mod tests {
         assert_eq!(e.status, Status::Working);
         assert_eq!(e.model.as_deref(), Some("sonnet-5-5"));
         assert!(e.ws_runner.is_none());
+        let h = e.claude_headless.as_ref().expect("claude_headless details");
+        assert_eq!(h.claude_version.as_deref(), Some("2.1.337"));
+        assert_eq!(h.config_dir, None);
+        assert_eq!(h.turns, Some(3));
+        assert_eq!(h.usage.as_ref().map(|u| u.prompt_tokens), Some(90));
+        assert_eq!(h.cost_usd, Some(0.25));
     }
 
     #[test]

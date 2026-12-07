@@ -296,6 +296,7 @@ pub(crate) mod testing {
             runner: String::new(),
             model: None,
             ws_runner: None,
+            claude_headless: None,
             progress: None,
             rollup: None,
             environment: "local".to_string(),
