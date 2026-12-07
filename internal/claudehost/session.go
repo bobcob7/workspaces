@@ -851,7 +851,6 @@ func (l *loop) send1(ctx context.Context, text string) error {
 		if err := l.start(ctx, resume); err != nil {
 			return fmt.Errorf("restarting claude: %w", err)
 		}
-		l.interrupted = nil
 		l.status.Restarts++
 		l.writeEvent(RestartEvent(l.status.Restarts, "message", l.tracker.Status().Turns, l.s.clock()))
 		l.writeFresh(text)

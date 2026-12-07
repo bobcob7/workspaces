@@ -348,6 +348,7 @@ func TestSession_Open(t *testing.T) {
 		default:
 			require.FailNow(t, "the stale claude was still running after Open")
 		}
+		assert.Equal(t, 143, cmd.ProcessState.ExitCode(), "SIGTERM first, so the fake's own exit 143, not a kill")
 		assert.Zero(t, r.status(t).ChildPID)
 	})
 	t.Run("a pid that is not the recorded process is left alone", func(t *testing.T) {
