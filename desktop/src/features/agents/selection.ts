@@ -32,6 +32,9 @@ export const resumeEligibility = (entry: Entry, ctx: EligibilityContext): Action
   if (entry.runner === "ws") {
     return disabled("A ws runner can't be resumed");
   }
+  if (entry.runner === "claude-headless") {
+    return disabled("A headless Claude child is held by the ws daemon and can't be resumed from here");
+  }
   if (entry.workspaceId === null) {
     return disabled("Not in a workspace; open it and use Resume");
   }

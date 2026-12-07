@@ -32,6 +32,7 @@ describe("resume eligibility", () => {
     ["pending status", entry({ status: "pending" }), idle, "ws is still handing this workspace to its session"],
     ["unknown kind", entry({ kind: "unknown", status: "stopped" }), idle, "Only agents can be resumed"],
     ["ws runner", entry({ runner: "ws", status: "stopped" }), idle, "A ws runner can't be resumed"],
+    ["claude-headless child", entry({ runner: "claude-headless", status: "stopped" }), idle, "A headless Claude child is held by the ws daemon and can't be resumed from here"],
     ["no workspace", entry({ workspaceId: null, status: "stopped" }), idle, "Not in a workspace; open it and use Resume"],
     ["no session", entry({ sessionId: null, status: "stopped" }), idle, "Has no session to resume"],
     [
