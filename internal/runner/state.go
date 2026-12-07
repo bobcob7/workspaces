@@ -8,6 +8,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/agent"
 	"github.com/bobcob7/workspaces/internal/mcp"
+	sessionapi "github.com/bobcob7/workspaces/internal/session"
 )
 
 // The states Files.State names, ADR 0063's. The daemon acts on them too.
@@ -50,6 +51,17 @@ type Status struct {
 	Model            string                `json:"model"`
 	EndpointChanges  int                   `json:"endpoint_changes"`
 	Endpoints        []agent.EndpointUsage `json:"endpoints"`
+	// The fields below are the claude-headless host's (design 5.3); the ws
+	// runner leaves them empty, so its JSON is unchanged.
+	Provider            string               `json:"provider,omitzero"`
+	Conversation        string               `json:"conversation,omitzero"`
+	ConversationStarted bool                 `json:"conversation_started,omitzero"`
+	Detail              string               `json:"detail,omitzero"`
+	Pending             *sessionapi.Approval `json:"pending,omitzero"`
+	ProfileTokens       int                  `json:"profile_tokens,omitzero"`
+	TokenSource         string               `json:"token_source,omitzero"`
+	ResetsAt            *time.Time           `json:"resets_at,omitzero"`
+	Turns               int                  `json:"turns,omitzero"`
 }
 
 // State is ADR 0063's state of the run in f: starting, working, idle,

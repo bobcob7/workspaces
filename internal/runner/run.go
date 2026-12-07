@@ -46,6 +46,26 @@ type Run struct {
 	EndpointAlias    string          `toml:"endpoint_alias"`
 	EndpointFlag     string          `toml:"endpoint_flag"`
 	EndpointHistory  []EndpointEntry `toml:"endpoint_history"`
+	// Kind is "" for the ws runner, or KindClaudeHeadless.
+	Kind   string     `toml:"kind,omitempty"`
+	Claude *ClaudeRun `toml:"claude,omitempty"`
+}
+
+// KindClaudeHeadless is Run.Kind of a run hosted by a headless claude.
+const KindClaudeHeadless = "claude-headless"
+
+// ClaudeRun is run.toml's [claude] table (design 5.3).
+type ClaudeRun struct {
+	Conversation    string        `toml:"conversation"`
+	ConfigDir       string        `toml:"config_dir"`
+	Model           string        `toml:"model"`
+	Tools           []string      `toml:"tools"`
+	Policy          string        `toml:"policy"` // auto | accept-edits | bypass | ask
+	Allow           []string      `toml:"allow"`
+	Deny            []string      `toml:"deny"`
+	ApprovalTimeout time.Duration `toml:"approval_timeout"`
+	IdleExit        time.Duration `toml:"idle_exit"`
+	Instructions    string        `toml:"instructions"`
 }
 
 // EndpointEntry is one [[endpoint_history]] entry.

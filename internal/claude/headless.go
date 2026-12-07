@@ -7,6 +7,7 @@ import (
 	"io"
 	"os/exec"
 	"strings"
+	"syscall"
 
 	"github.com/bobcob7/workspaces/internal/procgroup"
 )
@@ -67,10 +68,10 @@ func HeadlessArgs(spec *HeadlessSpec) []string {
 // HeadlessProcess is a running headless claude. Read Stdout until it ends
 // before calling Wait, which closes the pipes.
 type HeadlessProcess struct {
-	PID    int
-	Stdin  io.WriteCloser
-	Stdout io.ReadCloser
-	Stderr io.ReadCloser
+	pid    int
+	stdin  io.WriteCloser
+	stdout io.ReadCloser
+	stderr io.ReadCloser
 	wait   func() error
 }
 
@@ -92,10 +93,10 @@ func (c *Client) StartHeadless(ctx context.Context, spec *HeadlessSpec) (*Headle
 		return nil, fmt.Errorf("starting headless claude: %w", err)
 	}
 	return &HeadlessProcess{
-		PID:    cmd.Process.Pid,
-		Stdin:  stdin,
-		Stdout: stdout,
-		Stderr: stderr,
+		pid:    cmd.Process.Pid,
+		stdin:  stdin,
+		stdout: stdout,
+		stderr: stderr,
 		wait:   cmd.Wait,
 	}, nil
 }
@@ -118,6 +119,27 @@ func headlessPipes(cmd *exec.Cmd) (io.WriteCloser, io.ReadCloser, io.ReadCloser,
 		return nil, nil, nil, fmt.Errorf("opening claude's stderr: %w", err)
 	}
 	return stdin, stdout, stderr, nil
+}
+
+// PID is the process id, which is also its process group's id.
+func (p *HeadlessProcess) PID() int { return p.pid }
+
+// Stdin is claude's stdin; closing it asks claude to finish its turn and exit.
+func (p *HeadlessProcess) Stdin() io.WriteCloser { return p.stdin }
+
+// Stdout is claude's stdout.
+func (p *HeadlessProcess) Stdout() io.Reader { return p.stdout }
+
+// Stderr is claude's stderr.
+func (p *HeadlessProcess) Stderr() io.Reader { return p.stderr }
+
+// Signal sends sig to claude's whole process group, so tool processes get it
+// too.
+func (p *HeadlessProcess) Signal(sig syscall.Signal) error {
+	if err := procgroup.Signal(p.pid, sig); err != nil {
+		return fmt.Errorf("signalling headless claude's group: %w", err)
+	}
+	return nil
 }
 
 // Wait waits for the process and returns its exit code. A process that

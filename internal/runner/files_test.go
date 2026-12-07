@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/bobcob7/workspaces/internal/agent"
+	sessionapi "github.com/bobcob7/workspaces/internal/session"
 )
 
 // sampleRun is a run with two endpoints in its history.
@@ -74,6 +75,28 @@ func TestFiles_WriteRun(t *testing.T) {
 		assert.InEpsilon(t, want.Temperature, got.Temperature, 1e-9)
 		assert.Equal(t, want.Pass, got.Pass)
 		assert.Equal(t, want.EndpointHistory, got.EndpointHistory)
+	})
+	t.Run("round trips the claude-headless kind and its table", func(t *testing.T) {
+		files := FilesFor(t.TempDir(), "ws-1")
+		want := Run{Session: "rn-1", Kind: KindClaudeHeadless, Claude: &ClaudeRun{
+			Conversation: "11111111-2222-4333-8444-555555555555", ConfigDir: "/c", Model: "haiku",
+			Tools: []string{"Bash", "Read"}, Policy: "ask", Allow: []string{"Bash(go *)"}, Deny: []string{"Bash(rm *)"},
+			ApprovalTimeout: 5 * time.Minute, IdleExit: 15 * time.Minute, Instructions: "be terse",
+		}}
+		require.NoError(t, files.WriteRun(&want))
+		got, err := files.ReadRun()
+		require.NoError(t, err)
+		assert.Equal(t, KindClaudeHeadless, got.Kind)
+		assert.Equal(t, want.Claude, got.Claude)
+	})
+	t.Run("a ws run writes no kind and no claude table", func(t *testing.T) {
+		files := FilesFor(t.TempDir(), "ws-1")
+		want := sampleRun()
+		require.NoError(t, files.WriteRun(&want))
+		raw, err := os.ReadFile(files.path(runFile))
+		require.NoError(t, err)
+		assert.NotContains(t, string(raw), "kind")
+		assert.NotContains(t, string(raw), "claude")
 	})
 	t.Run("writes the file mode 0600", func(t *testing.T) {
 		files := FilesFor(t.TempDir(), "ws-1")
@@ -169,6 +192,36 @@ func TestFiles_WriteStatus(t *testing.T) {
 		assert.Contains(t, string(raw), `"mcp":[]`)
 		assert.Contains(t, string(raw), `"endpoints":[]`)
 		assert.Nil(t, st.MCP, "the caller's status is not changed")
+	})
+	t.Run("a ws runner's status has none of the claude fields", func(t *testing.T) {
+		files := FilesFor(t.TempDir(), "ws-1")
+		st := Status{Session: "rn-1", State: "working"}
+		require.NoError(t, files.WriteStatus(&st))
+		raw, err := os.ReadFile(files.path(statusFile))
+		require.NoError(t, err)
+		for _, key := range []string{"provider", "conversation", "detail", "pending", "profile_tokens", "token_source", "resets_at", "turns"} {
+			assert.NotContains(t, string(raw), `"`+key+`"`)
+		}
+	})
+	t.Run("round trips the claude fields", func(t *testing.T) {
+		files := FilesFor(t.TempDir(), "ws-1")
+		resets := time.Date(2026, 12, 6, 18, 0, 0, 0, time.UTC)
+		st := Status{
+			State: "needs_approval", Provider: "claude", Conversation: "c1", ConversationStarted: true, Detail: "d",
+			Pending:       &sessionapi.Approval{RequestID: "r1", Tool: "Bash"},
+			ProfileTokens: 7, TokenSource: "env", ResetsAt: &resets, Turns: 2,
+		}
+		require.NoError(t, files.WriteStatus(&st))
+		got, err := files.ReadStatus()
+		require.NoError(t, err)
+		assert.Equal(t, "claude", got.Provider)
+		assert.True(t, got.ConversationStarted)
+		require.NotNil(t, got.Pending)
+		assert.Equal(t, "r1", got.Pending.RequestID)
+		assert.Equal(t, 7, got.ProfileTokens)
+		assert.Equal(t, "env", got.TokenSource)
+		assert.True(t, resets.Equal(*got.ResetsAt))
+		assert.Equal(t, 2, got.Turns)
 	})
 	t.Run("fails when the directory can't be created", func(t *testing.T) {
 		parent := t.TempDir()
