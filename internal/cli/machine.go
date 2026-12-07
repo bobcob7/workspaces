@@ -74,6 +74,9 @@ type machineSpawnJSON struct {
 	Runner   string             `json:"runner"`
 	Model    *string            `json:"model"`
 	WSRunner *spawnWSRunnerJSON `json:"ws_runner"`
+	// ConversationID is a claude-headless child's Claude conversation uuid;
+	// absent for any other runner, so their JSON is unchanged.
+	ConversationID *string `json:"conversation_id,omitempty"`
 }
 
 // spawnWSRunnerJSON is a ws runner child's details; null for a Claude child

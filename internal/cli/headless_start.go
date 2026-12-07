@@ -36,10 +36,10 @@ Finish by running ws machine result, with PASS or FAIL and a report file.`
 
 // headlessStarted is a claude-headless agent that started.
 type headlessStarted struct {
-	Workspace     workspace.Workspace
-	Session       string // the conversation's uuid
-	Model         string
-	RunnerSession string // rn-…, the runner session id
+	Workspace    workspace.Workspace
+	Session      string // rn-…, the ws-owned session id, stable for the run's life
+	Conversation string // Claude's conversation uuid
+	Model        string
 }
 
 // runMachineSpawnHeadless starts a claude-headless child (design 5.6). After
@@ -84,13 +84,15 @@ func (a *App) runMachineSpawnHeadless(ctx context.Context, opts *machineSpawnOpt
 }
 
 // headlessSpawnJSON is ws machine spawn's object for a claude-headless child:
-// runner "claude-headless", the conversation as session, no ws_runner.
+// runner "claude-headless", the ws session id as session, the conversation as
+// conversation_id, no ws_runner.
 func headlessSpawnJSON(roleName string, started *headlessStarted, r *claudeResult) machineSpawnJSON {
 	return machineSpawnJSON{
-		claudeResult: *r,
-		Role:         optional(roleName),
-		Runner:       lifetime.RunnerClaudeHeadless,
-		Model:        optional(started.Model),
+		claudeResult:   *r,
+		Role:           optional(roleName),
+		Runner:         lifetime.RunnerClaudeHeadless,
+		Model:          optional(started.Model),
+		ConversationID: optional(started.Conversation),
 	}
 }
 
@@ -127,7 +129,7 @@ func (a *App) startHeadlessAgent(ctx context.Context, rs runnerStart) (headlessS
 	if model == "" && ro != nil {
 		model = ro.Model
 	}
-	started := headlessStarted{Workspace: ws, Session: conversation, Model: model, RunnerSession: runner.NewSessionID()}
+	started := headlessStarted{Workspace: ws, Session: runner.NewSessionID(), Conversation: conversation, Model: model}
 	if err := a.launchHeadless(ctx, client, &ws, &started, &rs, ro, prompt); err != nil {
 		a.discardRunner(ctx, ws.ID)
 		return headlessStarted{}, err
@@ -196,9 +198,9 @@ func (a *App) launchHeadless(ctx context.Context, client runnerDaemon, ws *works
 		return newError(codeInternal, err)
 	}
 	record := workspace.AgentSession{
-		Kind: workspace.SessionRunner, RunnerSessionID: st.RunnerSession, Runner: workspace.RunnerClaudeHeadless,
-		Ref:          workspace.Ref{Provider: workspace.ProviderClaude, ID: st.Session},
-		Conversation: st.Session, ConfigDir: "",
+		Kind: workspace.SessionRunner, RunnerSessionID: st.Session, Runner: workspace.RunnerClaudeHeadless,
+		Ref:          workspace.Ref{Provider: workspace.ProviderClaude, ID: st.Conversation},
+		Conversation: st.Conversation, ConfigDir: "", // empty: the base (shared) dir
 	}
 	if err := a.workspaces.RecordAgentSession(ws.ID, record); err != nil {
 		return domainError(err)
@@ -220,7 +222,7 @@ func (a *App) newHeadlessRun(st *headlessStarted, rs *runnerStart, ro *role.Role
 	}
 	run := runner.Run{
 		Version:   runFileVersion,
-		Session:   st.RunnerSession,
+		Session:   st.Session,
 		Role:      rs.Role,
 		Parent:    rs.Parent,
 		Pass:      slices.Clone(machine.DefaultPass),
@@ -231,7 +233,7 @@ func (a *App) newHeadlessRun(st *headlessStarted, rs *runnerStart, ro *role.Role
 		Kind:      runner.KindClaudeHeadless,
 		Model:     st.Model,
 		Claude: &runner.ClaudeRun{
-			Conversation:    st.Session,
+			Conversation:    st.Conversation,
 			Model:           st.Model,
 			Tools:           slices.Clone(setting.ClaudeTools),
 			Policy:          policy,
