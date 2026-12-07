@@ -1274,6 +1274,27 @@ func TestSupervisor_Runners_headless(t *testing.T) {
 	t.Run("a session in a turn is working", func(t *testing.T) {
 		assert.Equal(t, "working", start(t, session.StateWorking).State)
 	})
+	t.Run("a session still starting is starting", func(t *testing.T) {
+		assert.Equal(t, "starting", start(t, session.StateStarting).State)
+	})
+	t.Run("a session with no status.json yet stays working", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		sup := f.supervisorWith(f.starter(), headlessMock(false), nil)
+		_, err := sup.Start(t.Context(), "ws-1", false)
+		require.NoError(t, err)
+		_, err = f.files.ReadStatus()
+		require.ErrorIs(t, err, fs.ErrNotExist)
+		assert.Equal(t, "working", sup.Runners()[0].State)
+	})
+	t.Run("a ws runner's status.json state does not change its process state", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.writeStatus(7, func(st *runner.Status) { st.State = string(session.StateIdle) })
+		f.procs.alive[7] = true
+		sup := f.supervisor(&processStarterMock{}, nil)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		assert.Equal(t, "working", sup.Runners()[0].State)
+	})
 }
 
 func TestSupervisor_StartHeadless(t *testing.T) {
