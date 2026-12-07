@@ -160,6 +160,19 @@ useful probe. All with SJ + MIN (`--settings` = `{"autoMemoryEnabled":false}`).
 | R8, R9 | `--permission-mode auto` (± none, ± stdio), `touch` in cwd | no | ran, with no classifier request to the fake | VERIFIED |
 | S1-S3 | `--permission-mode auto`, `rm -rf /tmp/<x>` and `curl … \| sh` | no | Denied: "Auto mode is unavailable: its safety check does not run for this session, so Bash was not run. Other actions that need the check will be denied too, and retrying won't help." | VERIFIED against the fake; **with a real token UNVERIFIED** (the check presumably needs Anthropic's API) |
 
+Added 2026-12-07 (F1a/F1b, Claude Code 2.1.337, fake API; the full table is
+[permissions-research.md](permissions-research.md)): `manual` is the name
+of the old `default` mode in `--help` (`default` is still accepted).
+`dontAsk` with `--permission-prompts none` denies everything an allow rule
+does not name, every part of a chained or nested command must match one,
+and reads outside the cwd need an allow rule. A `--settings` file that
+fails validation (bad JSON, a wrong type, an unknown key such as
+`permisions`, an empty file) is **silently ignored**, allow and deny
+together; one invalid rule among valid ones is skipped; a missing file
+makes claude exit before the turn. A deny rule works only as
+`Tool(//<abs>/**)` (`/<abs>` and relative forms silently match nothing).
+`auto` ignores allow rules for `Read`, `Glob` and `Grep`.
+
 Conclusions: an unattended child never hangs on a prompt as long as ws
 passes `--permission-prompts none` (or answers every `control_request`).
 `--permission-prompt-tool stdio` is the only way ws sees and answers a

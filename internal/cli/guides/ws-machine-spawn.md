@@ -97,7 +97,13 @@ prompt, as a `ws` child does, and no other `claude` arguments. Its credential
 is `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` in the daemon's
 environment, else the file `WS_CLAUDE_TOKEN_FILE` names, else
 `CONFIG_DIR/state/.claude-oauth-token` (mode 0600), else the Claude Code login
-of the config dir. A role sets its policy with `claude_policy`, `claude_allow`,
+of the config dir. Its permission policy is `strict` unless a role says otherwise: only a short
+allow list of exact commands (`git status`, `go test`, `make test`, ...) runs,
+a chained command runs only if every part is allowed, and the config dir and
+every path outside the workspace are denied, so a denied call is an event, not
+a prompt: choose another way. The policy is in `permission_policy` of `spawn`,
+`children` and `wait`. A role sets it with `claude_policy` (`auto`, `accept-edits`
+and `bypass` do not enforce the allow list and warn), `claude_allow`,
 `claude_deny` and `claude_tools` under `[runner.roles.<role>]`. When it can't go
 on, `ws machine wait` ends with the block's reason as `outcome`: `approval`,
 `signed_out`, `limited` or `failed`.

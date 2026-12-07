@@ -370,7 +370,7 @@ type Spec struct {
 
 // Policy is a permission policy for unattended sessions.
 type Policy struct {
-	Mode    string   // "auto" (default), "accept-edits", "bypass", "ask"
+	Mode    string   // "strict" (default), "auto", "accept-edits", "bypass", "ask"
 	Allow   []string // permission rules, e.g. "Bash(go test *)"
 	Deny    []string
 	Timeout time.Duration // for "ask": deny after this long unanswered; 0 = 10 min
@@ -593,31 +593,58 @@ Unknown stream-json types are kept in `stream.jsonl` only.
 
 ### 5.5 Approvals by policy
 
+**Deviation (2026-12-07).** This section chose `auto` as the default and
+made a real-login check the condition. The check failed on the owner's
+Mac (a child ran `git status; curl ...` and `cat /etc/hosts | head -1`
+and read `/etc/hosts` and `config.toml`). The default is now `strict`,
+built on `dontAsk`; see ADR 0093 D6 and
+[permissions-research.md](permissions-research.md).
+
 | Policy (`[claude] policy`) | Flags | On a request |
 |---|---|---|
-| `auto` (default for unattended roles) | `--permission-mode auto --permission-prompts none` | none arrives; risky actions are denied by Claude Code (`permission_denied` event) |
-| `accept-edits` | `--permission-mode acceptEdits --permission-prompts none` | edits in the workspace run; other approvals denied |
-| `bypass` | `--permission-mode bypassPermissions` | everything runs (only for roles the owner marks; refused for roles that push) |
-| `ask` | `--permission-mode default --permission-prompt-tool stdio` | the daemon answers `allow` if the tool+input matches an `allow` rule, `deny` if it matches `deny`, else parks the session `needs_approval` until `Approve` or `approval_timeout` (then deny, `by: timeout`) |
+| `strict` (default) | `--permission-mode dontAsk --permission-prompts none` | anything the allow list does not name is denied (`permission_denied` event); nothing is asked or run |
+| `auto` (opt-in) | `--permission-mode auto --permission-prompts none` | Claude Code's classifier decides; it does not enforce the allow list for the file tools; `ws machine spawn` warns |
+| `accept-edits` (opt-in) | `--permission-mode acceptEdits --permission-prompts none` | edits and file-system commands in the workspace run; other approvals denied; warns |
+| `bypass` (opt-in) | `--permission-mode bypassPermissions` | everything runs, only the deny rules hold (only for roles the owner marks; refused for roles that push); warns |
+| `ask` | `--permission-mode manual --permission-prompt-tool stdio` | the daemon answers `allow` if the tool+input matches an `allow` rule, `deny` if it matches `deny`, else parks the session `needs_approval` until `Approve` or `approval_timeout` (then deny, `by: timeout`) |
+
+The policy name is in `status.json` as `permission_policy`, in `ws machine
+spawn` output, and in `ws machine children` and `wait` for a headless
+child (additive keys; absent for other agents). An unknown name fails the
+run with `policy_invalid` (nothing starts); a name is never trimmed or
+case-folded into a looser one. `manual` is Claude Code's name for the old
+`default` mode.
 
 `allow`/`deny` rules are always also written to `settings.json`
-`permissions`, which Claude Code applies itself under every policy (C§a).
-Default allow list for unattended roles (owner to confirm):
-`Bash(git *)`, `Bash(go *)`, `Bash(make *)`, `Bash(ws machine *)`,
-`Bash(gh *)`, `Bash(jq *)`, `Read`, `Edit`, `Write`, `Glob`, `Grep`;
-default deny: `Bash(ws restart*)`, `Bash(claude daemon*)`,
-`Bash(pkill -f*)`, `Bash(git push --force*)`. The deny list is
-best-effort over command text (it misses `git push -f` and other
-spellings) and `Bash(git *)` is deliberately broad (unattended roles need
-checkout, fetch, rebase and more); neither is a sandbox, see ADR 0093 D6.
-File tools are auto-allowed only for paths inside the workspace and clear
-of `CONFIG_DIR` state, and those state paths are denied in
-`settings.json` under every policy, `bypass` included.
+`permissions`, which Claude Code applies itself under every policy
+(C§a); with `--setting-sources=` it is the only source. They are
+validated before writing, and the file is read back and compared
+(`claudehost.RunPermissions`, `ValidatePermissions`, `VerifySettings`).
+A strict child whose `system/init` reports another `permissionMode` than
+`dontAsk` is stopped and the run fails.
 
-Auto mode with a real login is unverified (C§c S1-S3: against the fake
-its safety check reports itself unavailable and denies risky commands).
-The first measured runs (§11) check it; if it fails there, the default
-becomes `accept-edits` plus the allow list.
+Default allow list (`claudehost.DefaultAllow`): `Bash(git status *)`,
+`diff`, `log`, `add`, `commit -m`, `commit --allow-empty -m`, `commit
+-am`, `switch`, `checkout`, `fetch origin`, `push origin`, `Bash(ws
+machine *)`, `go test`, `go vet`, `go build`, `make test`, `make lint`,
+and `Read`, `Edit`, `Write`, `Glob`, `Grep`, which `ws` rewrites to
+`Tool(//<workspace>/**)`. No `git *`, `go *`, `make *`, `gh *`, `jq *`,
+`env`, `xargs`, `find`, `sed`, `awk`, `tar`, `timeout`, `curl`, shells or
+interpreters. Default deny (`claudehost.DefaultDeny`): `ws restart`,
+`claude daemon`, `pkill`, `git push --force/-f`, `git ... --output`,
+`--upload-pack`, `--receive-pack`, `--exec`, `git commit -F/--file/
+--template/-t`, `go ... -exec/-toolexec/-overlay/-o`, plus
+`Read|Edit|Write|Glob|Grep` on every `ws` file: the config dir
+(`config.toml`, `secrets.env`, the token file, every workspace's state,
+the cache, other workspaces) in the `//<abs>/**` form, as given and
+symlink-resolved, under every policy, `bypass` included. The deny list is
+text matching and no allow list is a sandbox: see ADR 0093 D6 for the
+honest limits.
+
+An allow-listed command is not a boundary for what it can run: `git
+commit` runs the repo's hooks and `go test` runs the workspace's code.
+Only an OS boundary (the sandbox, unverified here) stops a process that
+runs.
 
 ### 5.6 Spawn and the daemon
 
@@ -732,7 +759,7 @@ type HeadlessSpec struct {
 	Tools        []string // --tools=<a,b,…>; nil = DefaultHeadlessTools
 	SettingsFile string
 	Instructions string // --append-system-prompt; "" = none
-	PermissionMode string // "auto", "acceptEdits", "bypassPermissions", "default"
+	PermissionMode string // "dontAsk" (strict), "auto", "acceptEdits", "bypassPermissions", "manual"
 	PromptsNone  bool     // --permission-prompts none
 	PromptTool   bool     // --permission-prompt-tool stdio
 	Env          []string
@@ -784,7 +811,7 @@ with commas.
 ```json
 {
   "autoMemoryEnabled": false,
-  "permissions": {"allow": ["Bash(git *)", "…"], "deny": ["Bash(ws restart*)", "…"]},
+  "permissions": {"allow": ["Bash(git status *)", "Read(//<workspace>/**)", "…"], "deny": ["Bash(ws restart*)", "Read(//<config dir>/…)", "…"]},
   "hooks": {},
   "env": {}
 }
@@ -964,8 +991,11 @@ skips with a message.
 3. **Owner checks** (each a short note in the PR):
    a real `setup-token` token in `WS_CLAUDE_TOKEN_FILE` runs one child;
    the CLI login (no token) runs one child; `make measure-profile REAL=1`;
-   `--permission-mode auto` with the real login denies a `curl | sh` and
-   allows `go test` (else switch the default policy, §5.5).
+   the default `strict` policy with the real login runs `go test` and
+   `git status`, and denies `curl` and a read of `config.toml` (done on
+   the fake in `e2e/claude/strict_test.go`; the real login is the owner's).
+   The earlier check of `auto` failed on 2026-12-07, which is why
+   `strict` is the default (§5.5, ADR 0093 D6).
 4. **Measured runs** (ADR 0071 rule 4): the same orchestrated build
    (one design, about 6 implementer and reviewer tasks) twice, once with
    every child on `--bg`, once on `claude-headless`, same models. Record
