@@ -277,6 +277,31 @@ func TestHost_Run(t *testing.T) {
 		assert.Equal(t, false, approvals[0]["allow"])
 		assert.Contains(t, r.events(t, "result")[0]["text"], "denied")
 	})
+	t.Run("an approve item for another request leaves the session parked", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "ask")
+		r.cfg.Run.Prompt = "ask touch x"
+		r.start(t)
+		r.awaitStatus(t, "needs approval", func(st *runner.Status) bool { return st.State == "needs_approval" })
+		require.NoError(t, r.inbox().Put(InboxItem{Type: "approve", RequestID: "other", Allow: true}))
+		time.Sleep(150 * time.Millisecond)
+		st, err := r.files.ReadStatus()
+		require.NoError(t, err)
+		assert.Equal(t, "needs_approval", st.State)
+		assert.Empty(t, r.events(t, "approval"))
+	})
+	t.Run("a stop with an approval pending denies it first", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "ask")
+		r.cfg.Run.Prompt = "ask touch x"
+		h := r.start(t)
+		r.awaitStatus(t, "needs approval", func(st *runner.Status) bool { return st.State == "needs_approval" })
+		require.NoError(t, r.files.RequestStop())
+		require.NoError(t, h.wait(t))
+		approvals := r.events(t, "approval")
+		require.Len(t, approvals, 1)
+		assert.Equal(t, false, approvals[0]["allow"])
+	})
 	t.Run("a late approve item for a request that timed out changes nothing", func(t *testing.T) {
 		t.Parallel()
 		r := newRig(t, "ask")
@@ -311,9 +336,10 @@ func TestHost_Run(t *testing.T) {
 		r.cfg.HostEnv["FAKECLAUDE_TERM_MS"] = "2000"
 		r.cfg.Grace = 100 * time.Millisecond
 		r.cfg.KillWait = 200 * time.Millisecond
-		r.cfg.Run.Prompt = "ask touch x"
+		r.cfg.Run.Prompt = "hang"
 		h := r.start(t)
-		r.awaitStatus(t, "waiting for an answer", func(st *runner.Status) bool { return st.State == "needs_approval" })
+		r.awaitStatus(t, "working", func(st *runner.Status) bool { return st.State == "working" || st.State == "starting" })
+		require.Eventually(t, func() bool { return len(r.starts2(t)) == 1 }, waitFor, 10*time.Millisecond)
 		begin := time.Now()
 		require.NoError(t, r.files.RequestStop())
 		require.NoError(t, h.wait(t))
@@ -460,6 +486,36 @@ func (r *rig) starts2(t *testing.T) [][]string {
 		return nil
 	}
 	return r.starts(t)
+}
+
+func TestHost_Run_argv(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		policy string
+		want   []string
+		not    []string
+	}{
+		{"auto", []string{"--permission-mode", "auto", "--permission-prompts", "none"}, []string{"--permission-prompt-tool"}},
+		{"accept-edits", []string{"acceptEdits", "--permission-prompts", "none"}, []string{"--permission-prompt-tool"}},
+		{"bypass", []string{"bypassPermissions"}, []string{"--permission-prompts", "--permission-prompt-tool"}},
+		{"ask", []string{"--permission-mode", "default", "--permission-prompt-tool", "stdio"}, []string{"--permission-prompts"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.policy, func(t *testing.T) {
+			t.Parallel()
+			r := newRig(t, tt.policy)
+			r.start(t)
+			r.awaitStatus(t, "idle", idleWithTurns(1))
+			starts := r.starts(t)
+			require.Len(t, starts, 1)
+			for _, w := range tt.want {
+				assert.Contains(t, starts[0], w)
+			}
+			for _, n := range tt.not {
+				assert.NotContains(t, starts[0], n)
+			}
+		})
+	}
 }
 
 func TestRuleMatches(t *testing.T) {

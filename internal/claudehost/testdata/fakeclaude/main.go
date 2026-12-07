@@ -3,7 +3,7 @@
 //
 // It reads user turns on stdin: "hi" answers with init, assistant and result;
 // "ask" or "ask <command>" writes a can_use_tool control_request and waits for
-// the control_response; "leak" answers with the OAuth token it was given;
+// the control_response; "leak" answers with the OAuth token it was given; "hang" never answers and ignores EOF;
 // "die" exits 3. EOF exits 0. SIGTERM waits $FAKECLAUDE_TERM_MS, then exits
 // 143. Every start appends "START" and its argv to $FAKECLAUDE_ARGV.
 package main
@@ -53,6 +53,8 @@ func main() {
 		switch {
 		case text == "die":
 			os.Exit(3)
+		case text == "hang":
+			select {}
 		case text == "ask" || strings.HasPrefix(text, "ask "):
 			reply := ask(out, sc, session, strings.TrimSpace(strings.TrimPrefix(text, "ask")))
 			if reply == "" {

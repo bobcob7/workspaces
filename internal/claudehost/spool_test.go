@@ -90,12 +90,12 @@ func TestInbox_Take(t *testing.T) {
 	})
 	t.Run("ignores temp files and directories", func(t *testing.T) {
 		box := Inbox{Dir: t.TempDir()}
-		require.NoError(t, os.WriteFile(filepath.Join(box.Dir, ".tmp-1"), []byte(`{"type":"user","text":"x"}`), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(box.Dir, ".tmp-1.json"), []byte(`{"type":"user","text":"x"}`), 0o600))
 		require.NoError(t, os.Mkdir(filepath.Join(box.Dir, "sub.json"), 0o700))
 		got, err := box.Take()
 		require.NoError(t, err)
 		assert.Empty(t, got)
-		_, err = os.Stat(filepath.Join(box.Dir, ".tmp-1"))
+		_, err = os.Stat(filepath.Join(box.Dir, ".tmp-1.json"))
 		require.NoError(t, err)
 	})
 }
