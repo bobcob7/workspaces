@@ -564,7 +564,7 @@ their tests, `internal/claudehost/host.go`, `host_test.go`,
    	ConfigDir string            // ws CONFIG_DIR, for the default token file
    	Resume    bool
    	Grace     time.Duration     // 5 s (was 30 s; stop interrupts the turn)
-   	KillWait  time.Duration     // 10 s
+   	KillWait  time.Duration     // 5 s
    	Poll      time.Duration     // 250 ms
    }
    func New(cfg Config, starter headlessStarter, files fileReader, clock func() time.Time, log *slog.Logger) *Host
@@ -785,7 +785,8 @@ substance: `token.go`, `env.go`, `settings.go`, `state.go` (`Tracker`),
    func (s *Session) Open(ctx context.Context) error
    func (s *Session) Send(ctx context.Context, text string) error
    func (s *Session) Approve(ctx context.Context, d session.Decision) error
-   // Stop is the person's stop: close stdin, Grace, SIGTERM group, KillWait, SIGKILL group; exit = "stopped".
+   // Stop is the person's stop: interrupt control_request, close stdin, Grace,
+   // SIGTERM group, KillWait, SIGKILL group; exit = "stopped".
    func (s *Session) Stop(ctx context.Context) error
    // Shutdown is the daemon's: SIGTERM group now, ShutdownWait, SIGKILL; exit stays unset, the marker stays.
    func (s *Session) Shutdown(ctx context.Context) error
@@ -828,8 +829,8 @@ with `--resume`, clears `interrupted` and reaches `idle` after the
 result; `Open` with no marker → idle, no event; `Open` with a live stale
 fakeclaude (pid + start time) stops it first; fakeclaude `die` mid-turn
 → `interrupted` with `reason: claude_exited`; three deaths before init →
-`exit = "failed"`; `Stop` → stdin closed, `exit = "stopped"`, marker
-removed; the T7 acceptance items that still apply (policy `ask`,
+`exit = "failed"`; `Stop` → interrupt control_request, stdin closed,
+`exit = "stopped"`, marker removed; the T7 acceptance items that still apply (policy `ask`,
 approval timeout, stop escalation, canary token in no file) are ported
 from `host_test.go` to `session_test.go`.
 
