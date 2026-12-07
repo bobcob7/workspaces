@@ -20,7 +20,7 @@ func (a *App) mergeRollups(ctx context.Context, entries []listEntryJSON) {
 	if !envscope.LedgerExists(a.paths.Environments) {
 		return
 	}
-	ledger, err := envscope.NewLedger(a.paths.Environments).List()
+	ledger, err := envscope.NewLedger(a.paths.Environments).List() //nolint:contextcheck // the scope ledger reads take no context (ADR 0082)
 	if err != nil {
 		a.warnOnce(fmt.Sprintf("couldn't read the scope ledger: %v", err))
 		return

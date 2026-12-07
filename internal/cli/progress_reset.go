@@ -107,7 +107,8 @@ func (a *App) resetProgress(ctx context.Context, id string, own, removed bool) e
 	// first and clearing id's own forgotten.toml last, so an error leaves
 	// as little half applied as it can; the local steps repeat safely.
 	if removed {
-		retained, err := a.forgetRetained(ctx, id, root, list, store, removedList)
+		var retained int
+		retained, err = a.forgetRetained(ctx, id, root, list, store, removedList)
 		if err != nil {
 			return err
 		}

@@ -392,7 +392,7 @@ func (c *Controller) scopeChildren(ctx context.Context, caller string, a *envpro
 		return scopeFailure(&scopeError{code: codeUsage, message: "children needs a workspace"})
 	}
 	parents := append([]string{*a.Workspace}, a.Descendants...)
-	entries, err := c.ledger.List()
+	entries, err := c.ledger.List() //nolint:contextcheck // the scope ledger reads take no context (ADR 0082)
 	if err != nil {
 		return scopeFailure(err)
 	}
@@ -432,7 +432,7 @@ func (c *Controller) scopeChildren(ctx context.Context, caller string, a *envpro
 func (c *Controller) retainedEntries(ctx context.Context) []envscope.RetainedEntry {
 	_, retained, err := envscope.RetainedOf(c.ledger).Load(ctx)
 	if err != nil {
-		c.log.Warn("retained steps not read", "error", err)
+		c.log.WarnContext(ctx, "retained steps not read", "error", err)
 		return nil
 	}
 	return retained
