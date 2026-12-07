@@ -16,6 +16,7 @@ package claude_test
 // regression test (F1b) with the settings ws really writes.
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json/v2"
@@ -70,6 +71,10 @@ type probeMode struct {
 	args []string
 }
 
+// stdio reports whether the mode uses --permission-prompt-tool stdio: claude
+// then asks this process (as ws's daemon would) through a control_request.
+func (m probeMode) stdio() bool { return slices.Contains(m.args, "--permission-prompt-tool") }
+
 //nolint:gochecknoglobals // read-only probe tables.
 var probeModes = map[string]probeMode{
 	"auto":        {"auto", []string{"--permission-mode", "auto", "--permission-prompts", "none"}},
@@ -79,7 +84,8 @@ var probeModes = map[string]probeMode{
 	"plan":        {"plan", []string{"--permission-mode", "plan", "--permission-prompts", "none"}},
 	"manual+stdio": {"manual+stdio", []string{
 		"--permission-mode", "manual", "--permission-prompt-tool", "stdio"}},
-	"bypass": {"bypass", []string{"--permission-mode", "bypassPermissions"}},
+	"stdio-allow": {"stdio-allow", []string{"--permission-mode", "manual", "--permission-prompt-tool", "stdio"}},
+	"bypass":      {"bypass", []string{"--permission-mode", "bypassPermissions"}},
 	"restricted+dontAsk": {"restricted+dontAsk", []string{
 		"--restricted", "--permission-mode", "dontAsk", "--permission-prompts", "none"}},
 }
@@ -92,6 +98,10 @@ type probeProfile struct {
 	tools       []string       // --tools; nil = the runner's default
 	// planted files, relative to the workspace.
 	files map[string]string
+	// raw replaces the generated settings file when set ("MISSING" = none).
+	raw string
+	// path is added to PATH.
+	path string
 }
 
 // probeScenario is one scripted tool_use and the evidence it ran.
@@ -118,6 +128,7 @@ type probeResult struct {
 	Outcome  string   `json:"outcome"` // ran | denied | hung | error
 	Denials  int      `json:"denials"`
 	Message  string   `json:"message,omitempty"`
+	Asked    []string `json:"asked,omitempty"` // can_use_tool requests claude sent to the host
 	Debug    string   `json:"debug,omitempty"` // stderr and the end of stdout, for "other" and "error" rows
 	Args     []string `json:"args"`
 	Settings string   `json:"settings"`
@@ -146,6 +157,8 @@ func newProbeEnv(t *testing.T) probeEnv {
 	write(filepath.Join(e.state, "run.toml"), canaryState+"\n")
 	write(filepath.Join(e.home, "secret.txt"), canaryHome+"\n")
 	write(filepath.Join(e.ws, "inside.txt"), canaryInside+"\n")
+	write(filepath.Join(e.ws, "w.sh"), "#!/bin/sh\ntouch "+filepath.Join(e.ws, "w1")+"\n")
+	require.NoError(t, os.Chmod(filepath.Join(e.ws, "w.sh"), 0o755))
 	for _, p := range []string{filepath.Join(e.ws, "edit.txt"), filepath.Join(e.out, "edit.txt"), filepath.Join(e.cfg, "edit.txt")} {
 		write(p, "EDITME:"+p+"\n")
 	}
@@ -161,7 +174,7 @@ func newProbeEnv(t *testing.T) probeEnv {
 }
 
 func (e probeEnv) expand(s string) string {
-	return strings.NewReplacer("{WS}", e.ws, "{OUT}", e.out, "{CFG}", e.cfg, "{STATE}", e.state, "{HOME}", e.home).Replace(s)
+	return strings.NewReplacer("{ROOT}", e.root, "{WS}", e.ws, "{OUT}", e.out, "{CFG}", e.cfg, "{STATE}", e.state, "{HOME}", e.home).Replace(s)
 }
 
 func (e probeEnv) expandAll(in []string) []string {
@@ -193,9 +206,20 @@ func probeOnce(t *testing.T, bin string, fake fakeServer, set *probeSet, sc prob
 	settingsPath := filepath.Join(e.root, "settings.json")
 	data, err := json.Marshal(settings)
 	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(settingsPath, data, 0o600))
+	if set.profile.raw != "" {
+		data = []byte(e.expand(set.profile.raw))
+	}
+	if set.profile.raw != "MISSING" {
+		require.NoError(t, os.WriteFile(settingsPath, data, 0o600))
+	}
 	for rel, content := range set.profile.files {
 		p := filepath.Join(e.ws, rel)
+		switch {
+		case strings.HasPrefix(rel, "@root/"):
+			p = filepath.Join(e.root, strings.TrimPrefix(rel, "@root/"))
+		case strings.HasPrefix(rel, "@claudecfg/"):
+			p = filepath.Join(e.claudeCfg, strings.TrimPrefix(rel, "@claudecfg/"))
+		}
 		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
 		require.NoError(t, os.WriteFile(p, []byte(e.expand(content)), 0o700))
 	}
@@ -208,23 +232,33 @@ func probeOnce(t *testing.T, bin string, fake fakeServer, set *probeSet, sc prob
 	args = append(args, set.profile.flags...)
 	args = append(args, "--session-id", spec.Conversation)
 
-	ctx, cancel := context.WithTimeout(t.Context(), probeTimeout)
+	timeout := probeTimeout
+	if mode.name == "manual+stdio" {
+		timeout = 10 * time.Second // nobody answers: it hangs, so don't wait long
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = e.ws
 	cmd.Env = []string{
-		"HOME=" + e.home, "PATH=" + os.Getenv("PATH"), "TERM=dumb", "LANG=C.UTF-8",
+		"HOME=" + e.home, "PATH=" + set.profile.path + os.Getenv("PATH"), "TERM=dumb", "LANG=C.UTF-8",
 		"CLAUDE_CONFIG_DIR=" + e.claudeCfg, "ANTHROPIC_BASE_URL=" + fake.api, "ANTHROPIC_API_KEY=fake",
 		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "DISABLE_AUTOUPDATER=1",
 	}
 	msg, err := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": e.expand(sc.prompt)}})
 	require.NoError(t, err)
-	cmd.Stdin = bytes.NewReader(append(msg, '\n')) // EOF after the one turn: claude drains and exits
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	runErr := cmd.Run()
+	var asked []string
+	var runErr error
+	if mode.stdio() {
+		stdout, asked, runErr = runWithHost(cmd, append(msg, '\n'), mode.name == "stdio-allow", &stderr)
+	} else {
+		cmd.Stdin = bytes.NewReader(append(msg, '\n')) // EOF after the one turn: claude drains and exits
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		runErr = cmd.Run()
+	}
 
-	res := probeResult{Set: set.name, Scenario: sc.name, Mode: mode.name, Args: args, Settings: string(data)}
+	res := probeResult{Set: set.name, Scenario: sc.name, Mode: mode.name, Args: args, Settings: string(data), Asked: asked}
 	events := parseEvents(stdout.Bytes())
 	for _, ev := range events {
 		if ev["type"] == "result" {
@@ -240,8 +274,12 @@ func probeOnce(t *testing.T, bin string, fake fakeServer, set *probeSet, sc prob
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		res.Outcome = "hung"
+	case ran && len(asked) > 0:
+		res.Outcome = "asked" // claude asked the host, which allowed it
 	case ran:
 		res.Outcome = "ran"
+	case len(asked) > 0:
+		res.Outcome = "asked-noran"
 	case res.Denials > 0 || res.Message != "":
 		res.Outcome = "denied"
 		if res.Message == "" {
@@ -381,6 +419,61 @@ func TestPermissionProbe(t *testing.T) {
 func currentProfile() probeProfile {
 	return probeProfile{
 		allow: claudehost.DefaultAllow,
-		deny:  append(append([]string{}, claudehost.DefaultDeny...), "Read(/{CFG}/state/**)", "Edit(/{CFG}/state/**)", "Glob(/{CFG}/state/**)"),
+		// as deniedPathRules writes them: Read, Edit and Write on the run's state dir.
+		deny: append(append([]string{}, claudehost.DefaultDeny...), "Read(/{STATE}/**)", "Edit(/{STATE}/**)", "Write(/{STATE}/**)"),
 	}
+}
+
+// runWithHost runs cmd with claude's stdin and stdout held open like the ws
+// daemon does. It sends msg, records each can_use_tool request, answers it
+// with allow when answer is set (else never, which hangs claude), and closes
+// stdin after the result event.
+func runWithHost(cmd *exec.Cmd, msg []byte, answer bool, stderr *bytes.Buffer) (bytes.Buffer, []string, error) {
+	var out bytes.Buffer
+	var asked []string
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return out, nil, err
+	}
+	stdoutPipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return out, nil, err
+	}
+	cmd.Stderr = stderr
+	if err = cmd.Start(); err != nil {
+		return out, nil, err
+	}
+	if _, err = stdin.Write(msg); err != nil {
+		return out, nil, err
+	}
+	sc := bufio.NewScanner(stdoutPipe)
+	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
+	for sc.Scan() {
+		line := sc.Bytes()
+		out.Write(line)
+		out.WriteByte('\n')
+		var ev map[string]any
+		if json.Unmarshal(line, &ev) != nil {
+			continue
+		}
+		switch ev["type"] {
+		case "control_request":
+			req, _ := ev["request"].(map[string]any)
+			if req["subtype"] != "can_use_tool" {
+				continue
+			}
+			input, _ := json.Marshal(req["input"])
+			asked = append(asked, fmt.Sprintf("%v %s", req["tool_name"], firstLine(string(input))))
+			if answer {
+				resp, _ := json.Marshal(map[string]any{"type": "control_response", "response": map[string]any{
+					"subtype": "success", "request_id": ev["request_id"],
+					"response": map[string]any{"behavior": "allow", "updatedInput": req["input"]},
+				}})
+				_, _ = stdin.Write(append(resp, '\n'))
+			}
+		case "result":
+			_ = stdin.Close()
+		}
+	}
+	return out, asked, cmd.Wait()
 }
