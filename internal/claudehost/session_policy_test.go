@@ -49,6 +49,7 @@ func TestSession_policy(t *testing.T) {
 		require.NotNil(t, st.ExitMessage)
 		assert.Contains(t, *st.ExitMessage, "policy_invalid")
 		assert.Contains(t, *st.ExitMessage, "unknown policy")
+		assert.Equal(t, "yolo", st.PermissionPolicy, "status.json names the unknown policy it failed on")
 		assert.Empty(t, r.starts(t))
 		assert.NoFileExists(t, filepath.Join(r.files.Dir, settingsFile), "no settings, so nothing could run with them")
 	})

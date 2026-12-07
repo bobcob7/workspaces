@@ -58,7 +58,7 @@ type Spec struct {
 
 // Policy is a permission policy for unattended sessions.
 type Policy struct {
-	Mode    string   // "auto" (default), "accept-edits", "bypass", "ask"
+	Mode    string   // "strict" (default), "auto", "accept-edits", "bypass", "ask"
 	Allow   []string // permission rules, e.g. "Bash(go test *)"
 	Deny    []string
 	Timeout time.Duration // for "ask": deny after this long unanswered; 0 = 10 min
