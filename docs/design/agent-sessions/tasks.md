@@ -468,10 +468,10 @@ go generate ./internal/claudehost && go build ./... && go test -p 2 ./internal/c
    `signed_out`/`limited`; `needs_approval` only via
    `Observe(control_request)` when the caller doesn't answer at once (the
    host calls `Answered` right after a policy answer). `ProfileTokens` is
-   set from the **first assistant message's** `message.usage` (input + cache
-   creation + cache read; the first request, as a result's usage sums the
-   whole turn) and never changed after; the first result's usage is the
-   fallback when no assistant message had usage.
+   set from the first main-thread API request's usage (input + cache
+   creation + cache read), found by `message.id` and read from that id's last
+   line, as design §6.3 defines; never changed after. The first result's
+   usage is the fallback only when no assistant line had tokens.
 2. `events.go`:
    ```go
    // Events maps one stream event to transcript events (design §5.4);
