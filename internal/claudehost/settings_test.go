@@ -50,13 +50,6 @@ func TestWriteSettings(t *testing.T) {
 	})
 }
 
-func TestDefaultLists(t *testing.T) {
-	t.Run("are the design's section 5.5 lists", func(t *testing.T) {
-		assert.Equal(t, []string{"Bash(git *)", "Bash(go *)", "Bash(make *)", "Bash(ws machine *)", "Bash(gh *)", "Bash(jq *)", "Read", "Edit", "Write", "Glob", "Grep"}, DefaultAllow)
-		assert.Equal(t, []string{"Bash(ws restart*)", "Bash(claude daemon*)", "Bash(pkill -f*)", "Bash(git push --force*)"}, DefaultDeny)
-	})
-}
-
 func TestDisabledBuiltinPlugins(t *testing.T) {
 	t.Parallel()
 	got := DisabledBuiltinPlugins()

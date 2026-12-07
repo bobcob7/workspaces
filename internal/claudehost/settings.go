@@ -26,13 +26,30 @@ type Permissions struct {
 	Deny  []string `json:"deny"`
 }
 
-// DefaultAllow and DefaultDeny are design section 5.5's lists for unattended
-// roles.
+// DefaultAllow and DefaultDeny are the strict policy's lists (design section
+// 5.5, permissions-research.md section 3.2). The Bash entries are named
+// subcommands with exact argument forms: no git without a subcommand (that
+// would free -c and -C), no go run, make with a free target, env, xargs,
+// find, sed, awk, tar, timeout, curl, gh or jq. The bare file tool names are
+// scoped to the workspace by ScopeFileAllow when the settings are written,
+// and the deny list adds the ws config dir (ConfigDenyRules).
 //
 //nolint:gochecknoglobals // read-only rule lists, copied into every settings file
 var (
-	DefaultAllow = []string{"Bash(git *)", "Bash(go *)", "Bash(make *)", "Bash(ws machine *)", "Bash(gh *)", "Bash(jq *)", "Read", "Edit", "Write", "Glob", "Grep"}
-	DefaultDeny  = []string{"Bash(ws restart*)", "Bash(claude daemon*)", "Bash(pkill -f*)", "Bash(git push --force*)"}
+	DefaultAllow = []string{
+		"Bash(git status *)", "Bash(git diff *)", "Bash(git log *)", "Bash(git add *)",
+		"Bash(git commit -m *)", "Bash(git commit --allow-empty -m *)", "Bash(git commit -am *)",
+		"Bash(git switch *)", "Bash(git checkout *)", "Bash(git fetch origin *)", "Bash(git push origin *)",
+		"Bash(ws machine *)", "Bash(go test *)", "Bash(go vet *)", "Bash(go build *)", "Bash(make test)", "Bash(make lint)",
+		"Read", "Edit", "Write", "Glob", "Grep",
+	}
+	DefaultDeny = []string{
+		"Bash(ws restart*)", "Bash(claude daemon*)", "Bash(pkill *)",
+		"Bash(git push --force*)", "Bash(git push * --force*)", "Bash(git push * -f*)",
+		"Bash(git * --output*)", "Bash(git * --upload-pack*)", "Bash(git * --receive-pack*)", "Bash(git * --exec*)",
+		"Bash(git commit * -F*)", "Bash(git commit * --file*)", "Bash(git commit * --template*)", "Bash(git commit * -t *)",
+		"Bash(go * -exec*)", "Bash(go * -toolexec*)", "Bash(go * -overlay*)", "Bash(go * -o *)",
+	}
 )
 
 // optionalBuiltinPlugins are Claude Code 2.1.337's bundled plugins, minus the
