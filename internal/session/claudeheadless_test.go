@@ -254,8 +254,8 @@ func TestClaudeHeadless_daemonErrorCodes(t *testing.T) {
 		d.SendRunnerFunc = func(context.Context, string, string) error { return &codedError{"internal"} }
 		err := p.Send(t.Context(), testRef, Message{Text: "x"})
 		require.Error(t, err)
-		assert.NotErrorIs(t, err, ErrNotRunning)
-		assert.NotErrorIs(t, err, ErrNoSession)
+		require.NotErrorIs(t, err, ErrNotRunning)
+		require.NotErrorIs(t, err, ErrNoSession)
 	})
 }
 

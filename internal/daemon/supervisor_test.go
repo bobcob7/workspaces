@@ -1400,7 +1400,7 @@ func TestSupervisor_StopHeadless(t *testing.T) {
 
 func TestSupervisor_StopAllHeadless(t *testing.T) {
 	t.Parallel()
-	track := func(t *testing.T, hs *headlessSessionsMock) (*sessionFixture, *Supervisor, *processStarterMock) {
+	track := func(t *testing.T, hs *headlessSessionsMock) (*Supervisor, *processStarterMock) {
 		t.Helper()
 		f := newSessionFixture(t)
 		f.makeHeadless()
@@ -1410,12 +1410,12 @@ func TestSupervisor_StopAllHeadless(t *testing.T) {
 		sup := f.supervisorWith(starter, hs, nil)
 		require.NoError(t, sup.Reconcile(t.Context()))
 		require.False(t, sup.Idle(), "the headless run is tracked")
-		return f, sup, starter
+		return sup, starter
 	}
 	for _, keep := range []bool{false, true} {
 		t.Run(fmt.Sprintf("keep=%t stops the session and forgets the run", keep), func(t *testing.T) {
 			hs := headlessMock(true)
-			_, sup, starter := track(t, hs)
+			sup, starter := track(t, hs)
 			stopped, kept := sup.StopAll(t.Context(), keep)
 			assert.Equal(t, []string{"rn-1"}, stopped)
 			assert.Empty(t, kept)
@@ -1426,7 +1426,7 @@ func TestSupervisor_StopAllHeadless(t *testing.T) {
 		t.Run(fmt.Sprintf("keep=%t keeps a session that did not end", keep), func(t *testing.T) {
 			hs := headlessMock(true)
 			hs.ShutdownFunc = func(context.Context) []string { return []string{"ws-1"} }
-			_, sup, _ := track(t, hs)
+			sup, _ := track(t, hs)
 			stopped, kept := sup.StopAll(t.Context(), keep)
 			assert.Empty(t, stopped)
 			assert.Equal(t, []string{"rn-1"}, kept)
@@ -1448,7 +1448,7 @@ func TestSupervisor_StopAllHeadless(t *testing.T) {
 			}
 			return nil
 		}
-		_, sup, _ = track(t, hs)
+		sup, _ = track(t, hs)
 		sup.StopAll(t.Context(), false)
 		assert.True(t, <-reached, "Idle took the supervisor's lock during Shutdown")
 	})

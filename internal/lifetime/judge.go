@@ -104,6 +104,8 @@ func headlessState(which, state string, st *runner.Status) string {
 		return string(StateIdle)
 	case session.StateFailed, session.StateStopped:
 		return string(StateStopped)
+	case session.StateWorking:
+		return state
 	}
 	return state
 }

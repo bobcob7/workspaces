@@ -1243,82 +1243,97 @@ func decide(c *claude.StreamControl, allow, deny []string) (allowed, ok bool) {
 	return true, true
 }
 
-// splitBash splits a shell command into its simple commands at ; & && || |
-// and newlines outside quotes. safe is false when the command holds a
-// construct a prefix rule cannot cover: $( ), backticks, <( ), >( ),
-// redirections, subshell parentheses or braces, or an unclosed quote or
-// trailing backslash. Segments are still returned then, for deny rules.
+// splitBash splits a shell command into its simple commands at ; & && || | and
+// newlines outside quotes. safe is false when the command holds a construct a
+// prefix rule cannot cover: $( ), backticks, <( ), >( ), redirections, subshell
+// parentheses or braces, or an unclosed quote or trailing backslash. Segments
+// are still returned then, for deny rules.
 func splitBash(command string) (segments []string, safe bool) {
-	safe = true
-	var cur strings.Builder
-	flush := func() {
-		if seg := strings.TrimSpace(cur.String()); seg != "" {
-			segments = append(segments, strings.TrimLeft(seg, "({! \t"))
-		}
-		cur.Reset()
-	}
-	rs := []rune(command)
-	for i := 0; i < len(rs); i++ {
-		r := rs[i]
-		switch r {
+	sp := bashSplitter{rs: []rune(command), safe: true}
+	for sp.i = 0; sp.i < len(sp.rs); sp.i++ {
+		switch r := sp.rs[sp.i]; r {
 		case '\\':
-			cur.WriteRune(r)
-			if i+1 >= len(rs) {
-				safe = false
-				break
-			}
-			i++
-			cur.WriteRune(rs[i])
+			sp.escape()
 		case '\'':
-			j := slices.Index(rs[i+1:], '\'')
-			if j < 0 {
-				safe = false
-				cur.WriteString(string(rs[i:]))
-				i = len(rs)
-				break
-			}
-			cur.WriteString(string(rs[i : i+j+2]))
-			i += j + 1
+			sp.singleQuoted()
 		case '"':
-			cur.WriteRune(r)
-			closed := false
-			for i++; i < len(rs); i++ {
-				c := rs[i]
-				cur.WriteRune(c)
-				if c == '\\' && i+1 < len(rs) {
-					i++
-					cur.WriteRune(rs[i])
-					continue
-				}
-				if c == '`' || (c == '$' && i+1 < len(rs) && rs[i+1] == '(') {
-					safe = false
-				}
-				if c == '"' {
-					closed = true
-					break
-				}
-			}
-			if !closed {
-				safe = false
-			}
+			sp.doubleQuoted()
 		case '`', '(', ')':
 			// Never allowable, but what is inside is a command a deny rule
 			// must see.
-			safe = false
-			flush()
+			sp.safe = false
+			sp.flush()
 		case '<', '>', '{', '}':
-			safe = false
-			cur.WriteRune(r)
-		case '$':
-			cur.WriteRune(r)
+			sp.safe = false
+			sp.cur.WriteRune(r)
 		case ';', '&', '|', '\n':
-			flush()
+			sp.flush()
 		default:
-			cur.WriteRune(r)
+			sp.cur.WriteRune(r)
 		}
 	}
-	flush()
-	return segments, safe
+	sp.flush()
+	return sp.segments, sp.safe
+}
+
+// bashSplitter is the state of splitBash: rs[i] is the rune being read.
+type bashSplitter struct {
+	rs       []rune
+	i        int
+	cur      strings.Builder
+	segments []string
+	safe     bool
+}
+
+// flush ends the segment being read.
+func (sp *bashSplitter) flush() {
+	if seg := strings.TrimSpace(sp.cur.String()); seg != "" {
+		sp.segments = append(sp.segments, strings.TrimLeft(seg, "({! \t"))
+	}
+	sp.cur.Reset()
+}
+
+// escape copies a backslash and the rune it escapes.
+func (sp *bashSplitter) escape() {
+	sp.cur.WriteRune(sp.rs[sp.i])
+	if sp.i+1 >= len(sp.rs) {
+		sp.safe = false
+		return
+	}
+	sp.i++
+	sp.cur.WriteRune(sp.rs[sp.i])
+}
+
+// singleQuoted copies a '...' string, which holds no substitution.
+func (sp *bashSplitter) singleQuoted() {
+	j := slices.Index(sp.rs[sp.i+1:], '\'')
+	if j < 0 {
+		sp.safe = false
+		sp.cur.WriteString(string(sp.rs[sp.i:]))
+		sp.i = len(sp.rs)
+		return
+	}
+	sp.cur.WriteString(string(sp.rs[sp.i : sp.i+j+2]))
+	sp.i += j + 1
+}
+
+// doubleQuoted copies a "..." string; $( ) and backticks still substitute in it.
+func (sp *bashSplitter) doubleQuoted() {
+	sp.cur.WriteRune(sp.rs[sp.i])
+	for sp.i++; sp.i < len(sp.rs); sp.i++ {
+		c := sp.rs[sp.i]
+		sp.cur.WriteRune(c)
+		switch {
+		case c == '\\' && sp.i+1 < len(sp.rs):
+			sp.i++
+			sp.cur.WriteRune(sp.rs[sp.i])
+		case c == '`' || (c == '$' && sp.i+1 < len(sp.rs) && sp.rs[sp.i+1] == '('):
+			sp.safe = false
+		case c == '"':
+			return
+		}
+	}
+	sp.safe = false // never closed
 }
 
 // bashCommand is the command of a Bash request, else "".
