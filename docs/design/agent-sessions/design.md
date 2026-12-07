@@ -782,9 +782,13 @@ turn, as today.
 
 ### 6.3 Measuring the profile
 
-- Every session records `profile_tokens` in `status.json` from its first
-  `result`'s `usage` (`input_tokens + cache_creation_input_tokens +
-  cache_read_input_tokens`) and the `start` event's tool and MCP names.
+- Every session records `profile_tokens` in `status.json` from the first
+  `assistant` message's `message.usage` (`input_tokens +
+  cache_creation_input_tokens + cache_read_input_tokens`), which is the first
+  request, and the `start` event's tool and MCP names. A `result`'s `usage` is
+  summed over every request of the turn, so a turn that uses a tool would
+  over-report (32 309 for a 7 590 profile); the first `result` is used only
+  when no assistant message carried usage.
   `ws machine wait` shows it under `claude_headless.profile_tokens`.
 - `make measure-profile` runs `scripts/measure-profile.sh`: against
   `fake-anthropic` by default (characters of the first request body, per
