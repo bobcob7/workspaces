@@ -238,7 +238,7 @@ func progressTreeOf(store *machine.Store, root string, list []workspace.Workspac
 			outcomes[one] = outcome
 		}
 	}
-	return machine.ProgressTree(list, id, records, outcomes), nil
+	return machine.ProgressTree(list, id, records, outcomes, nil), nil
 }
 
 // childProgress is a child's own progress and rollup for ws machine wait and
