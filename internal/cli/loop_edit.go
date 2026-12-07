@@ -42,7 +42,7 @@ func (a *App) newLoopEditCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.every, "every", "", "how often a run starts: whole minutes from 5m to 168h, such as 15m or 24h")
 	cmd.Flags().StringVar(&opts.prompt, "prompt", "", "the prompt each run starts with")
 	cmd.Flags().IntVar(&opts.keep, "keep", 0, "how many runs' workspaces to keep, 1 to 50")
-	cmd.Flags().StringVar(&opts.runner, "runner", "", "what runs each run: claude (Claude Code) or ws (ws's own runner); claude clears the endpoint")
+	cmd.Flags().StringVar(&opts.runner, "runner", "", "what runs each run: claude (Claude Code) or ws (ws's own runner), not claude-headless; claude clears the endpoint")
 	cmd.Flags().StringVar(&opts.endpoint, "endpoint", "", "with --runner ws, another endpoint from config.toml; \"\" clears it")
 	cmd.Flags().StringVar(&opts.model, "model", "", "passed to claude --model; for --runner ws, a model alias or id from config.toml; \"\" clears it")
 	cmd.Flags().StringVar(&opts.permissionMode, "permission-mode", "", "passed to claude --permission-mode; \"\" clears it")

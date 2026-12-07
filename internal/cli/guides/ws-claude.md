@@ -1,7 +1,7 @@
 # ws claude
 
 ```
-ws claude [--runner claude|ws] [--endpoint <name>] [--claude-config-dir auto|workspace|shared] [--name <name>] [--offline] [--hidden] [--parent <id>|none] [--project <name>] [--env <name>] [--env-scope <name>[,<name>...]] [--json] [<spec>...] [-- <claude args>...]
+ws claude [--runner claude|ws|claude-headless] [--endpoint <name>] [--claude-config-dir auto|workspace|shared] [--name <name>] [--offline] [--hidden] [--parent <id>|none] [--project <name>] [--env <name>] [--env-scope <name>[,<name>...]] [--json] [<spec>...] [-- <claude args>...]
 ```
 
 Creates a workspace from the repo specs, or an empty one with none, then
@@ -28,6 +28,11 @@ With `--runner ws`, the agent runs on `ws`'s own runner instead of Claude
 Code, started as `ws machine spawn --runner ws` starts one (ADR 0070). It
 needs a prompt after `--`, takes only `--model` after it, and never attaches.
 The output is the same, with `runner`, `model` and `ws_runner` filled in.
+
+`--runner claude-headless` runs the agent as `ws machine spawn --runner
+claude-headless` does (`claude -p` held by the `ws` daemon; see `ws llm machine
+spawn`). Like `ws`, it needs a prompt after `--`, takes only `--model` after
+it, never attaches, and takes no `--endpoint`. Only `--runner claude` attaches.
 
 With `--env <name>`, the workspace and its agent are created on that
 environment (`ws env list`), by `ws` running there, not on this machine. It
@@ -81,7 +86,7 @@ Its workspace stays, even after it finishes, until the session is deleted
 | `--project <name>` | Set the wiki project of the new workspace, creating the project if needed; `--project ""` clears it. Local workspaces only |
 | `--env <name>` | Run it on this environment (`ws env list`); default: local, or the parent's. See above |
 | `--env-scope <name>[,<name>...]` | The environments it may start children on (`ws env list`, or `local`); repeatable. See above |
-| `--runner claude\|ws` | Which agent runs it: Claude Code (the default) or `ws`'s own runner (see `ws llm machine spawn`). A `ws` agent needs a prompt and can't be attached; after the prompt only `--model <alias or id>` is accepted |
+| `--runner claude\|ws\|claude-headless` | Which agent runs it: Claude Code (the default), `ws`'s own runner, or headless Claude Code under the daemon (see `ws llm machine spawn`). A `ws` or `claude-headless` agent needs a prompt and can't be attached; after the prompt only `--model <alias or id>` is accepted |
 | `--endpoint <name>` | With `--runner ws`, another endpoint from config.toml   |
 | `--claude-config-dir <mode>` | The Claude Code config directory the session runs under: `auto` (own directory when signed in there, else shared with a warning), `workspace` (own directory, else `claude_signed_out`) or `shared` (yours). Default: `WS_CLAUDE_CONFIG_DIR`, then `[claude] config_dir`, then `auto`. Linked entries (hooks, skills, agents, commands, plugins, credentials) are shared read-write with your config |
 | `--json`        | Print the result as JSON                                    |
@@ -121,7 +126,7 @@ added for an environment.
 | ------------------------------------------------------ | ------------------ | ---- |
 | An unparsable spec, the same repo twice, or two repos with the same name | `usage`, `spec_invalid` | 2 |
 | `--settings` after `--`                                | `usage`            | 2    |
-| `--runner ws` with no prompt after `--`, or other arguments after it; `--endpoint` without `--runner ws` | `usage` | 2 |
+| `--runner` other than claude, ws or claude-headless; `--runner ws` or `claude-headless` with no prompt after `--`, or other arguments after it; `--endpoint` without `--runner ws` | `usage` | 2 |
 | `--claude-config-dir` with `--env` or `--runner ws`, or a value other than `auto`, `workspace` or `shared` | `usage` | 2 |
 | `--endpoint` not in config.toml                        | `endpoint_unknown` | 3    |
 | `--model` not served by the endpoint                   | `model_not_served` | 3    |

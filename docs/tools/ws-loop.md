@@ -168,7 +168,7 @@ empty workspace.
 | `--every <PERIOD>` | Required. Whole minutes from `5m` to `168h`, as a Go duration: `15m`, `1h30m`, `24h` |
 | `--prompt <TEXT>` | Required. The prompt each run starts with |
 | `--keep <N>` | How many runs' workspaces to keep, 1–50; default 5 |
-| `--runner claude\|ws` | What runs each run: Claude Code (the default) or `ws`'s own runner. `ws` takes `--model` as a model alias or id from `config.toml`, and no `--permission-mode` |
+| `--runner claude\|ws` | What runs each run: Claude Code (the default) or `ws`'s own runner; `claude-headless` is not accepted for a loop (`loop_invalid`). `ws` takes `--model` as a model alias or id from `config.toml`, and no `--permission-mode` |
 | `--endpoint <name>` | With `--runner ws`, another endpoint from `config.toml` |
 | `--model <M>` | Passed to `claude --model`; for `--runner ws`, a model alias or id |
 | `--permission-mode <P>` | Passed to `claude --permission-mode` |

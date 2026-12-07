@@ -130,7 +130,7 @@ doesn't create a second workspace
 | `--hidden`      | Hide the workspace from `ws list` (without `-a`) and the desktop app's default views; for helpers started by scripts or agents. See [`ws hide`](ws-hide.md) and [0043](../adrs/0043-hidden-workspaces.md) |
 | `--parent <WORKSPACE>\|none` | The workspace this one is removed with ([0044](../adrs/0044-workspace-trees.md)); default: the workspace `ws` runs in, so an agent's helpers are its children; `none` for a top-level workspace |
 | `--env <name>`  | Create and run it on this environment (`ws env list`), not here; `local` is this machine. See [Environments](#environments) |
-| `--runner claude\|ws` | Which agent runs it: Claude Code (the default), or `ws`'s own runner ([0070](../adrs/0070-runner-agents-for-people-and-loops.md)) |
+| `--runner claude\|ws\|claude-headless` | Which agent runs it: Claude Code (the default), `ws`'s own runner, or `claude-headless`, headless Claude Code under the daemon (needs a prompt, never attaches, takes no `--endpoint`; see [ws machine](ws-machine.md)) ([0070](../adrs/0070-runner-agents-for-people-and-loops.md)) |
 | `--endpoint <name>` | With `--runner ws`, another endpoint from `config.toml`; `usage` without it |
 | `--claude-config-dir <mode>` | auto, workspace or shared: the Claude Code config directory the session runs under ([0085](../adrs/0085-per-workspace-claude-config.md)); default: `WS_CLAUDE_CONFIG_DIR`, then `[claude] config_dir`, then `auto`. `usage` with `--env` or `--runner ws` |
 | `--project <name>` | Set the new workspace's wiki project (`""` clears it); a name is created if new. Its wiki pages are in that project's scope. See [`ws wiki`](ws-wiki.md) |
