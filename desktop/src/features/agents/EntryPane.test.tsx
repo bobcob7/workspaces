@@ -535,6 +535,49 @@ describe("EntryPane for a ws runner child", () => {
   });
 });
 
+describe("EntryPane for a claude-headless child", () => {
+  const headless = entry({
+    key: "h1-impl-aa11bb22",
+    name: "h1-impl",
+    workspaceId: "h1-impl-aa11bb22",
+    sessionId: "5d0c7a1e-0000-4000-8000-000000000001",
+    path: "/w/h1-impl-aa11bb22",
+    status: "working",
+    runner: "claude-headless",
+    model: "sonnet-5-5",
+    wsRunner: null,
+  });
+
+  it("offers no Attach, Resume or view toggle, and says why", () => {
+    renderWithStore(<EntryPane entry={headless} />, testStore());
+    expect(screen.queryByRole("button", { name: "Attach" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tablist", { name: "View" })).not.toBeInTheDocument();
+    expect(screen.getByText("A terminal view of a headless Claude child isn't available yet")).toBeInTheDocument();
+  });
+
+  it("stops through the daemon runner stop, once, and leaves Claude's stop alone", async () => {
+    const api = fakeApi();
+    renderWithStore(<EntryPane entry={headless} />, testStore({ api }));
+    await userEvent.click(await moreItem("Stop runner"));
+    expect(api.runnerStop).toHaveBeenCalledTimes(1);
+    expect(api.runnerStop).toHaveBeenCalledWith("h1-impl-aa11bb22");
+    expect(api.stopAgent).not.toHaveBeenCalled();
+  });
+
+  it("reads its conversation from the workspace's runner transcript", async () => {
+    const api = fakeApi();
+    renderWithStore(<EntryPane entry={headless} />, testStore({ api }));
+    await vi.waitFor(() => expect(api.readTranscript).toHaveBeenCalled());
+    expect(api.readTranscript).toHaveBeenCalledWith("5d0c7a1e-0000-4000-8000-000000000001", 0, "h1-impl-aa11bb22");
+  });
+
+  it("offers no Stop once it has stopped", async () => {
+    renderWithStore(<EntryPane entry={{ ...headless, status: "stopped" }} />, testStore());
+    expect(await menuNames()).not.toContain("Stop runner");
+  });
+});
+
 describe("EntryPane for a remote entry", () => {
   const remoteAgent = entry({
     key: "env:linux-server:fix-login",

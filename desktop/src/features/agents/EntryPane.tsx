@@ -41,7 +41,7 @@ import { ScopeBadges } from "./ScopeBadges";
 import { parentOf } from "./tree";
 import { RunCard } from "./RunCard";
 import { readDetailsExpanded, writeDetailsExpanded } from "./detailsPreference";
-import { isRunnerRunning, modelTooltip, stepLabel, tokensLine } from "./runner";
+import { isDaemonRunner, isRunnerRunning, modelTooltip, stepLabel, tokensLine } from "./runner";
 import styles from "./EntryPane.module.css";
 
 const PHONE_QUERY = "(max-width:720px)";
@@ -62,11 +62,14 @@ const terminalFor = (items: readonly TerminalInfo[], entry: Entry): TerminalInfo
   return undefined;
 };
 
+const headlessTerminalNote = "A terminal view of a headless Claude child isn't available yet";
+
 const attentionLabel = (attention: LoopAttention): string => (attention === "blocked" ? "Blocked" : "Needs attention");
 
 export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
   const dispatch = useAppDispatch();
-  const isRunner = entry.runner === "ws";
+  const isRunner = isDaemonRunner(entry);
+  const isHeadless = entry.runner === "claude-headless";
   const run = entry.wsRunner;
   const stepText = stepLabel(run);
   const usageText = run?.usage ? tokensLine(run.usage) : null;
@@ -519,6 +522,7 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
         <p className={styles.note}>{`${entry.environment} hasn't reported lately; the status may be old`}</p>
       )}
       {remote && isAgent && !isRunner && offline && <DisabledReason id={`offline-${entry.key}`}>{actions.attach.reason}</DisabledReason>}
+      {isHeadless && isAgent && <p className={styles.note}>{headlessTerminalNote}</p>}
       {isAgent && !isRunner && (
         <Tabs aria-label="View" value={shownView} onChange={(_e, value: AgentView) => dispatch(agentViewChosen(value))}>
           <Tab value="conversation" label="Conversation" disabled={!actions.conversation.enabled} />
