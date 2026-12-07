@@ -71,6 +71,8 @@ type ClientStarter struct {
 }
 
 // StartHeadless starts claude per spec.
+//
+//nolint:revive // unexported-return: the host consumes the interface; callers only pass the starter in.
 func (s ClientStarter) StartHeadless(ctx context.Context, spec *claude.HeadlessSpec) (headlessProcess, error) {
 	p, err := s.Client.StartHeadless(ctx, spec)
 	if err != nil {
@@ -85,7 +87,7 @@ func New(cfg Config, starter headlessStarter, files fileReader, clock func() tim
 		clock = time.Now
 	}
 	if log == nil {
-		log = slog.New(slog.NewTextHandler(io.Discard, nil))
+		log = slog.New(slog.DiscardHandler)
 	}
 	if files == nil {
 		files = osFiles{}
@@ -197,7 +199,7 @@ func (h *Host) setup() (*hostSession, error) {
 		return nil, h.failEarly(&run, fmt.Errorf("resolving the token: %w", err))
 	}
 	if token.Warning != "" {
-		h.log.Warn(token.Warning)
+		h.log.Warn("token file mode", "detail", token.Warning)
 	}
 	red := tools.NewRedactor(secretValues(h.cfg.HostEnv, token)...)
 	prev, _ := h.cfg.Files.ReadStatus()
@@ -210,12 +212,12 @@ func (h *Host) setup() (*hostSession, error) {
 		red:        red,
 		redact:     red.Redact,
 		tracker:    NewTracker(h.clock),
-		inbox:      Inbox{Dir: filepath.Join(h.cfg.Files.Dir, "inbox")},
+		inbox:      Inbox{Dir: filepath.Join(h.cfg.Files.Dir, "inbox"), Log: h.log},
 		events:     make(chan childEvent, 64),
 		done:       make(chan struct{}),
 		started:    started,
 		resumeNext: h.cfg.Resume || started,
-		wantPrompt: !(h.cfg.Resume || started),
+		wantPrompt: !h.cfg.Resume && !started,
 		prompt:     run.Prompt,
 		idleSince:  h.clock(),
 	}
@@ -227,30 +229,8 @@ func (h *Host) setup() (*hostSession, error) {
 	if err != nil {
 		return nil, fmt.Errorf("opening the transcript: %w", err)
 	}
-	s.stream, err = openStreamLog(filepath.Join(h.cfg.Files.Dir, streamFile), maxStreamFile)
-	if err != nil {
-		_ = s.transcript.Close()
+	if err = s.prepare(policy); err != nil {
 		return nil, err
-	}
-	settingsPath := filepath.Join(h.cfg.Files.Dir, settingsFile)
-	err = WriteSettings(settingsPath, Settings{
-		Permissions: Permissions{Allow: s.claudeRun.Allow, Deny: s.claudeRun.Deny},
-	})
-	if err != nil {
-		s.close()
-		return nil, err
-	}
-	s.spec = claude.HeadlessSpec{
-		Dir:            h.cfg.Dir,
-		Conversation:   s.claudeRun.Conversation,
-		Model:          s.claudeRun.Model,
-		Tools:          s.claudeRun.Tools,
-		SettingsFile:   settingsPath,
-		Instructions:   s.claudeRun.Instructions,
-		PermissionMode: policy.mode,
-		PromptsNone:    policy.promptsNone,
-		PromptTool:     policy.promptTool,
-		Env:            ChildEnv(h.cfg.HostEnv, token, s.claudeRun.ConfigDir, h.cfg.Files.ID),
 	}
 	s.status = h.initialStatus(&run, &prev, token)
 	s.status.ConversationStarted = started
@@ -265,6 +245,39 @@ func (h *Host) setup() (*hostSession, error) {
 		s.writeEvent(RestartEvent(s.status.Restarts, "resume", 0, h.clock()))
 	}
 	return s, nil
+}
+
+// prepare opens the stream log, writes settings.json and builds claude's
+// spec. On an error it closes what it opened.
+func (s *hostSession) prepare(policy policyFlag) error {
+	h := s.h
+	var err error
+	s.stream, err = openStreamLog(filepath.Join(h.cfg.Files.Dir, streamFile), maxStreamFile)
+	if err != nil {
+		_ = s.transcript.Close()
+		return err
+	}
+	settingsPath := filepath.Join(h.cfg.Files.Dir, settingsFile)
+	err = WriteSettings(settingsPath, Settings{
+		Permissions: Permissions{Allow: s.claudeRun.Allow, Deny: s.claudeRun.Deny},
+	})
+	if err != nil {
+		s.close()
+		return err
+	}
+	s.spec = claude.HeadlessSpec{
+		Dir:            h.cfg.Dir,
+		Conversation:   s.claudeRun.Conversation,
+		Model:          s.claudeRun.Model,
+		Tools:          s.claudeRun.Tools,
+		SettingsFile:   settingsPath,
+		Instructions:   s.claudeRun.Instructions,
+		PermissionMode: policy.mode,
+		PromptsNone:    policy.promptsNone,
+		PromptTool:     policy.promptTool,
+		Env:            ChildEnv(h.cfg.HostEnv, s.token, s.claudeRun.ConfigDir, h.cfg.Files.ID),
+	}
+	return nil
 }
 
 // failEarly records a setup failure that retrying cannot fix as the run's exit
@@ -318,7 +331,7 @@ func (s *hostSession) close() {
 func (s *hostSession) loop(ctx context.Context) error {
 	ticker := time.NewTicker(s.h.cfg.Poll)
 	defer ticker.Stop()
-	if err := s.start(); err != nil {
+	if err := s.start(ctx); err != nil {
 		return s.crashed(fmt.Errorf("starting claude: %w", err))
 	}
 	ctxDone := ctx.Done()
@@ -332,7 +345,7 @@ func (s *hostSession) loop(ctx context.Context) error {
 				return err
 			}
 		case <-ticker.C:
-			if done, err := s.tick(); done {
+			if done, err := s.tick(ctx); done {
 				return err
 			}
 		}
@@ -343,37 +356,25 @@ func (s *hostSession) loop(ctx context.Context) error {
 }
 
 // start starts claude (step 3) and, on a first start, writes the prompt (step 4).
-func (s *hostSession) start() error {
+func (s *hostSession) start(ctx context.Context) error {
 	s.gen++
 	spec := s.spec
 	spec.Resume = s.resumeNext
-	p, err := s.h.starter.StartHeadless(context.WithoutCancel(context.Background()), &spec)
+	p, err := s.h.starter.StartHeadless(ctx, &spec)
 	if err != nil {
 		return err
 	}
 	c := &child{gen: s.gen, proc: p}
 	s.child = c
-	s.wg.Add(2)
 	var readers sync.WaitGroup
-	readers.Add(2)
 	var stderrTail string
-	go func() {
-		defer s.wg.Done()
-		defer readers.Done()
-		s.readStdout(c.gen, p.Stdout())
-	}()
-	go func() {
-		defer s.wg.Done()
-		defer readers.Done()
-		stderrTail = s.readStderr(p.Stderr())
-	}()
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
+	readers.Go(func() { s.readStdout(c.gen, p.Stdout()) })
+	readers.Go(func() { stderrTail = s.readStderr(p.Stderr()) })
+	s.wg.Go(func() {
 		readers.Wait()
-		code, err := p.Wait()
-		s.send(childEvent{gen: c.gen, exit: &childExit{code: code, err: err, stderr: stderrTail}})
-	}()
+		code, waitErr := p.Wait()
+		s.send(childEvent{gen: c.gen, exit: &childExit{code: code, err: waitErr, stderr: stderrTail}})
+	})
 	if !s.resumeNext {
 		s.tracker.Wrote()
 	} else if s.tracker.Status().State == session.StateStarting {
@@ -558,7 +559,7 @@ func (s *hostSession) writeEvent(ev agent.Event) {
 
 // tick is step 5's 250 ms work: the inbox, the stop file, approval timeouts,
 // idle exit and the stop escalation.
-func (s *hostSession) tick() (bool, error) {
+func (s *hostSession) tick(ctx context.Context) (bool, error) {
 	now := s.h.clock()
 	if s.stopping {
 		s.escalate(now)
@@ -570,10 +571,10 @@ func (s *hostSession) tick() (bool, error) {
 	}
 	items, err := s.inbox.Take()
 	if err != nil {
-		s.h.log.Warn("reading the inbox failed", "error", err.Error())
+		s.h.log.WarnContext(ctx, "reading the inbox failed", "error", err.Error())
 	}
 	s.queue = append(s.queue, items...)
-	if err = s.drain(); err != nil {
+	if err = s.drain(ctx); err != nil {
 		return true, s.crashed(err)
 	}
 	s.checkApprovalTimeout(now)
@@ -584,11 +585,11 @@ func (s *hostSession) tick() (bool, error) {
 // drain writes the queued inbox items that can be handled now: an approval
 // answer needs a live claude; a user turn starts one when there is none, but
 // waits while one is closing its stdin.
-func (s *hostSession) drain() error {
+func (s *hostSession) drain(ctx context.Context) error {
 	var rest []InboxItem
 	for i := range s.queue {
 		item := s.queue[i]
-		handled, err := s.handle(&item)
+		handled, err := s.handle(ctx, &item)
 		if err != nil {
 			return err
 		}
@@ -600,14 +601,14 @@ func (s *hostSession) drain() error {
 	return nil
 }
 
-func (s *hostSession) handle(item *InboxItem) (bool, error) {
+func (s *hostSession) handle(ctx context.Context, item *InboxItem) (bool, error) {
 	switch item.Type {
 	case "user":
 		if s.child != nil && s.child.stdinClosed {
 			return false, nil
 		}
 		if s.child == nil {
-			if err := s.start(); err != nil {
+			if err := s.start(ctx); err != nil {
 				return false, fmt.Errorf("restarting claude: %w", err)
 			}
 		}
@@ -616,7 +617,7 @@ func (s *hostSession) handle(item *InboxItem) (bool, error) {
 		s.answer(item)
 		return true, nil
 	}
-	s.h.log.Warn("ignoring an inbox item of an unknown type", "type", item.Type)
+	s.h.log.WarnContext(ctx, "ignoring an inbox item of an unknown type", "type", item.Type)
 	return true, nil
 }
 

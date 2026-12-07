@@ -31,6 +31,7 @@ var inboxSeq atomic.Uint64 //nolint:gochecknoglobals // a process-wide counter f
 // daemon's routes put items in it and the host takes them out.
 type Inbox struct {
 	Dir string
+	Log *slog.Logger // for files moved to bad/; nil logs nothing
 }
 
 // InboxItem is one message to the host: a user turn (Type "user") or the
@@ -45,7 +46,7 @@ type InboxItem struct {
 
 // Put writes item as <unix-nanos>-<seq>.json through a temp file and a
 // rename, so Take never reads half an item.
-func (b Inbox) Put(item InboxItem) error { //nolint:gocritic // hugeParam: the spec fixes the by-value signature.
+func (b Inbox) Put(item InboxItem) error {
 	data, err := json.Marshal(item)
 	if err != nil {
 		return fmt.Errorf("encoding the inbox item: %w", err)
@@ -83,26 +84,27 @@ func (b Inbox) Take() ([]InboxItem, error) {
 	slices.Sort(names)
 	var items []InboxItem
 	for _, name := range names {
-		item, err := b.take(name)
+		item, ok, err := b.take(name)
 		if err != nil {
 			return items, err
 		}
-		if item != nil {
-			items = append(items, *item)
+		if ok {
+			items = append(items, item)
 		}
 	}
 	return items, nil
 }
 
-// take reads and removes one file. It returns nil for a file it moved to bad/.
-func (b Inbox) take(name string) (*InboxItem, error) {
+// take reads and removes one file. ok is false for a file it moved to bad/
+// or that is already gone.
+func (b Inbox) take(name string) (InboxItem, bool, error) {
 	path := filepath.Join(b.Dir, name)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return InboxItem{}, false, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("reading inbox file %s: %w", name, err)
+		return InboxItem{}, false, fmt.Errorf("reading inbox file %s: %w", name, err)
 	}
 	var item InboxItem
 	switch {
@@ -112,12 +114,12 @@ func (b Inbox) take(name string) (*InboxItem, error) {
 		err = json.Unmarshal(data, &item)
 	}
 	if err != nil {
-		return nil, b.quarantine(name, err)
+		return InboxItem{}, false, b.quarantine(name, err)
 	}
 	if err = os.Remove(path); err != nil {
-		return nil, fmt.Errorf("removing inbox file %s: %w", name, err)
+		return InboxItem{}, false, fmt.Errorf("removing inbox file %s: %w", name, err)
 	}
-	return &item, nil
+	return item, true, nil
 }
 
 // quarantine moves a bad file to bad/ and logs why. It returns nil: a bad
@@ -130,6 +132,8 @@ func (b Inbox) quarantine(name string, cause error) error {
 	if err := os.Rename(filepath.Join(b.Dir, name), filepath.Join(bad, name)); err != nil {
 		return fmt.Errorf("moving inbox file %s to bad: %w", name, err)
 	}
-	slog.Warn("moved an unreadable inbox file to bad", "file", name, "error", cause.Error())
+	if b.Log != nil {
+		b.Log.Warn("moved an unreadable inbox file to bad", "file", name, "error", cause.Error())
+	}
 	return nil
 }

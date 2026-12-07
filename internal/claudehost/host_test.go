@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json/v2"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -26,7 +27,7 @@ const (
 	waitFor          = 10 * time.Second
 )
 
-var fakeClaudePath string //nolint:gochecknoglobals // built once in TestMain for every test.
+var fakeClaudePath string
 
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "fakeclaude")
@@ -130,7 +131,7 @@ func (r *rig) kinds(t *testing.T) []string {
 	t.Helper()
 	var kinds []string
 	for _, ev := range r.transcript(t) {
-		kinds = append(kinds, ev["kind"].(string)) //nolint:forcetypeassert // the host writes kind as a string.
+		kinds = append(kinds, fmt.Sprint(ev["kind"]))
 	}
 	return kinds
 }
@@ -405,7 +406,7 @@ func TestHost_Run(t *testing.T) {
 		delete(r.cfg.HostEnv, "ANTHROPIC_API_KEY")
 		path := DefaultTokenFile(r.cfg.ConfigDir)
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
-		require.NoError(t, os.WriteFile(path, []byte("tok-1234"), 0o644)) //nolint:gosec // G306: the test needs a loose mode.
+		require.NoError(t, os.WriteFile(path, []byte("tok-1234"), 0o644))
 		require.NoError(t, r.start(t).wait(t))
 		st, err := r.files.ReadStatus()
 		require.NoError(t, err)
