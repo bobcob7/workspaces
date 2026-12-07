@@ -318,6 +318,8 @@ type loop struct {
 	waiters     []chan error
 	lastWritten runner.Status
 	lastExit    *childExit
+	policy      policyFlag
+	violation   string // the policy claude did not apply: the run fails instead of stopping
 }
 
 // retryStart is a start that waits out its backoff.
@@ -332,11 +334,11 @@ func (s *Session) setup(ctx context.Context) (*loop, error) {
 	if run.Claude == nil {
 		return nil, errors.New("run.toml has no [claude] table")
 	}
-	policy, err := policyFlags(run.Claude.Policy)
-	if err != nil {
-		return nil, err
-	}
 	prev, _ := s.cfg.Files.ReadStatus()
+	policy, perms, err := s.checkPolicy(&run)
+	if err != nil {
+		return nil, s.setupFailure(&run, &prev, err)
+	}
 	token, err := ResolveToken(s.cfg.RunnerEnv, s.cfg.ConfigDir, s.files)
 	if err != nil {
 		return nil, s.failEarly(&run, &prev, fmt.Errorf("resolving the token: %w", err))
@@ -360,8 +362,8 @@ func (s *Session) setup(ctx context.Context) (*loop, error) {
 	if err != nil {
 		return nil, fmt.Errorf("opening the transcript: %w", err)
 	}
-	if err = l.prepare(policy); err != nil {
-		return nil, err
+	if err = l.prepare(policy, &perms); err != nil {
+		return nil, s.setupFailure(&run, &prev, err)
 	}
 	l.started = prev.ConversationStarted || s.conversationOnDisk(run.Claude)
 	l.status = s.initialStatus(&run, &prev, token)
@@ -457,9 +459,32 @@ func (l *loop) recover() error {
 	return ClearInFlight(dir)
 }
 
+// checkPolicy resolves the run's policy and the rules ws writes for it; an
+// error is ErrPolicyInvalid and nothing may start.
+func (s *Session) checkPolicy(run *runner.Run) (policyFlag, Permissions, error) {
+	policy, err := policyFlags(run.Claude.Policy)
+	if err != nil {
+		return policyFlag{}, Permissions{}, err
+	}
+	cfg := s.cfg
+	perms, err := RunPermissions(run.Claude.Allow, run.Claude.Deny, cfg.Dir, cfg.ConfigDir, cfg.Files.Dir, cfg.RunnerEnv["WS_CLAUDE_TOKEN_FILE"])
+	return policy, perms, err
+}
+
+// setupFailure records a policy ws refuses as the run's failed exit, so that
+// nothing starts and the reason is in status.json; any other error is
+// returned as it is.
+func (s *Session) setupFailure(run *runner.Run, prev *runner.Status, err error) error {
+	if errors.Is(err, ErrPolicyInvalid) {
+		return s.failEarly(run, prev, err)
+	}
+	return err
+}
+
 // prepare opens the stream log, writes settings.json and builds claude's
-// spec. On an error it closes what it opened.
-func (l *loop) prepare(policy policyFlag) error {
+// spec. On an error it closes what it opened. A policy ws cannot show to be
+// what it meant is ErrPolicyInvalid and nothing is written or started.
+func (l *loop) prepare(policy policyFlag, perms *Permissions) error {
 	cfg := l.s.cfg
 	var err error
 	l.stream, err = openStreamLog(filepath.Join(cfg.Files.Dir, streamFile), maxStreamFile)
@@ -467,13 +492,11 @@ func (l *loop) prepare(policy policyFlag) error {
 		_ = l.transcript.Close()
 		return err
 	}
+	l.policy = policy
 	l.scope = newPathScope(cfg.Dir, cfg.ConfigDir, cfg.Files.Dir, cfg.RunnerEnv["WS_CLAUDE_TOKEN_FILE"])
 	settingsPath := filepath.Join(cfg.Files.Dir, settingsFile)
-	err = WriteSettings(settingsPath, Settings{
-		Permissions:    Permissions{Allow: l.claudeRun.Allow, Deny: l.denyRules()},
-		EnabledPlugins: DisabledBuiltinPlugins(),
-	})
-	if err != nil {
+	settings := Settings{Permissions: *perms, EnabledPlugins: DisabledBuiltinPlugins()}
+	if err = writeAndVerify(settingsPath, &settings, WriteSettings); err != nil {
 		_ = l.stream.close()
 		_ = l.transcript.Close()
 		return err
@@ -531,6 +554,10 @@ func (s *Session) initialStatus(run *runner.Run, prev *runner.Status, token Reso
 		UpdatedAt:        s.clock().UTC(),
 	}
 	if run.Claude != nil {
+		st.PermissionPolicy = run.Claude.Policy
+		if p, err := policyFlags(run.Claude.Policy); err == nil {
+			st.PermissionPolicy = p.name
+		}
 		st.Conversation = run.Claude.Conversation
 		st.Model = run.Claude.Model
 	}
@@ -725,6 +752,7 @@ func (l *loop) onLine(line []byte) {
 	if ev.Init != nil {
 		l.child.sawInit = true
 		l.initFails = 0
+		l.checkInitMode(ev.Init)
 		l.status.ClaudeVersion = ev.Init.Version
 	}
 	if ev.Control != nil && ev.Control.Subtype == "can_use_tool" {
@@ -740,6 +768,18 @@ func (l *loop) onLine(line []byte) {
 	if changed || ev.Init != nil || ev.Result != nil || ev.Control != nil {
 		l.persist(ev.Init != nil)
 	}
+}
+
+// checkInitMode stops a strict child whose claude reports another permission
+// mode than dontAsk: the settings or the flag were dropped, and the child
+// would run under a looser mode than the policy says. The run fails.
+func (l *loop) checkInitMode(in *claude.StreamInit) {
+	if l.policy.name != PolicyStrict || in.PermissionMode == l.policy.mode || l.stopping {
+		return
+	}
+	l.violation = fmt.Sprintf("%s: claude runs in permission mode %q, not %q: stopping the child", ErrPolicyInvalid, in.PermissionMode, l.policy.mode)
+	l.s.log.Error("the permission mode is not the policy's", "got", in.PermissionMode, "want", l.policy.mode)
+	l.beginStop(false)
 }
 
 // markStart notes the conversation exists once claude has begun its first
@@ -929,18 +969,6 @@ func (l *loop) onControl(c *claude.StreamControl) {
 		timeout = defaultApprovalTimeout
 	}
 	l.ask = &pendingAsk{requestID: c.RequestID, input: c.Input, deadline: l.s.clock().Add(timeout)}
-}
-
-// denyRules are the run's deny rules plus file rules for ws's state: Claude
-// applies deny rules even under bypassPermissions, where decide never runs.
-// The state dir holds the token file, secrets.env and every run's files.
-func (l *loop) denyRules() []string {
-	cfg := l.s.cfg
-	dirs := []string{cfg.Files.Dir}
-	if cfg.ConfigDir != "" {
-		dirs = append(dirs, filepath.Dir(DefaultTokenFile(cfg.ConfigDir)))
-	}
-	return slices.Concat(l.claudeRun.Deny, deniedPathRules(dirs...))
 }
 
 // approve applies a person's decision to the pending request.
@@ -1152,6 +1180,10 @@ func (l *loop) finishStop() {
 		l.persist(true)
 		return
 	}
+	if l.violation != "" {
+		l.fail(l.violation, "")
+		return
+	}
 	x := l.lastExit
 	code := 0
 	if x != nil {
@@ -1217,22 +1249,28 @@ func (l *loop) recordExit(exit, state, detail, message string) error {
 
 // policyFlag is the claude flags of one policy (design 5.5).
 type policyFlag struct {
+	name                    string
 	mode                    string
 	promptsNone, promptTool bool
 }
 
+// policyFlags maps a policy name to claude's flags. "" is the default,
+// strict; a name it does not know is ErrPolicyInvalid, never a fallback to a
+// looser mode.
 func policyFlags(name string) (policyFlag, error) {
 	switch name {
-	case "", "auto":
-		return policyFlag{mode: "auto", promptsNone: true}, nil
-	case "accept-edits":
-		return policyFlag{mode: "acceptEdits", promptsNone: true}, nil
-	case "bypass":
-		return policyFlag{mode: "bypassPermissions"}, nil
-	case "ask":
-		return policyFlag{mode: "default", promptTool: true}, nil
+	case "", PolicyStrict:
+		return policyFlag{name: PolicyStrict, mode: "dontAsk", promptsNone: true}, nil
+	case PolicyAuto:
+		return policyFlag{name: PolicyAuto, mode: "auto", promptsNone: true}, nil
+	case PolicyAcceptEdits:
+		return policyFlag{name: PolicyAcceptEdits, mode: "acceptEdits", promptsNone: true}, nil
+	case PolicyBypass:
+		return policyFlag{name: PolicyBypass, mode: "bypassPermissions"}, nil
+	case PolicyAsk:
+		return policyFlag{name: PolicyAsk, mode: "manual", promptTool: true}, nil
 	}
-	return policyFlag{}, fmt.Errorf("unknown policy %q", name)
+	return policyFlag{}, policyInvalid("unknown policy %q: use strict, auto, accept-edits, bypass or ask", name)
 }
 
 // secretValues are the values the redactor hides: the token and the values

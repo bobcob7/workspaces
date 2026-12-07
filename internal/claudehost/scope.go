@@ -234,20 +234,3 @@ func within(dir, p string) bool {
 	rel, err := filepath.Rel(dir, p)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
-
-// deniedPathRules are Claude Code deny rules for the protected dirs. Claude
-// applies deny rules even under bypassPermissions, where it never asks us.
-// A rule path starting with // is absolute.
-func deniedPathRules(dirs ...string) []string {
-	var rules []string
-	for _, d := range dirs {
-		if d == "" {
-			continue
-		}
-		glob := "/" + filepath.ToSlash(filepath.Clean(d)) + "/**"
-		for _, tool := range []string{"Read", "Edit", "Write"} {
-			rules = append(rules, tool+"("+glob+")")
-		}
-	}
-	return rules
-}

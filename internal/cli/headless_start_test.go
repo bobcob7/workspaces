@@ -28,6 +28,14 @@ claude_policy = "accept-edits"
 claude_allow = ["Bash(ls *)"]
 claude_deny = ["Bash(rm *)"]
 claude_tools = ["Bash", "Read"]
+
+[runner.roles.loose]
+runner = "claude-headless"
+claude_policy = "auto"
+
+[runner.roles.risky]
+runner = "claude-headless"
+claude_allow = ["Bash(env *)", "Bash(curl *)", "Bash(ls *)"]
 `
 
 var uuidV4 = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
@@ -79,23 +87,15 @@ func TestApp_startHeadlessAgent(t *testing.T) {
 		assert.Equal(t, got.Conversation, run.Claude.Conversation)
 		assert.Empty(t, run.Claude.ConfigDir)
 		assert.Equal(t, "haiku", run.Claude.Model)
-		assert.Equal(t, "auto", run.Claude.Policy)
+		assert.Equal(t, "strict", run.Claude.Policy)
 		assert.Equal(t, claudehost.DefaultAllow, run.Claude.Allow)
 		assert.Equal(t, claudehost.DefaultDeny, run.Claude.Deny)
 		assert.Equal(t, 15*time.Minute, run.Claude.IdleExit)
 		assert.Equal(t, 10*time.Minute, run.Claude.ApprovalTimeout)
 		assert.Contains(t, run.Claude.Instructions, "unattended")
-		path := filepath.Join(e.app.paths.State, "fix-login-d8efb24f", "runner", "settings.json")
-		info, err := os.Stat(path)
-		require.NoError(t, err)
-		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
-		data, err := os.ReadFile(path)
-		require.NoError(t, err)
-		var settings claudehost.Settings
-		require.NoError(t, json.Unmarshal(data, &settings))
-		assert.Equal(t, claudehost.DefaultAllow, settings.Permissions.Allow)
-		assert.False(t, settings.AutoMemoryEnabled)
-		assert.Equal(t, claudehost.DisabledBuiltinPlugins(), settings.EnabledPlugins)
+		assert.NoFileExists(t, filepath.Join(e.app.paths.State, "fix-login-d8efb24f", "runner", "settings.json"),
+			"the daemon writes settings.json, scoped to the workspace, just before claude starts")
+		assert.Empty(t, e.app.warned, "the default policy warns about nothing")
 		require.Len(t, e.store.RecordAgentSessionCalls(), 1)
 		assert.Equal(t, workspace.AgentSession{
 			Kind: workspace.SessionRunner, RunnerSessionID: run.Session, Runner: workspace.RunnerClaudeHeadless,
@@ -123,10 +123,27 @@ func TestApp_startHeadlessAgent(t *testing.T) {
 		assert.Equal(t, append(append([]string{}, claudehost.DefaultDeny...), "Bash(rm *)"), run.Claude.Deny)
 		assert.Equal(t, []string{"Bash", "Read"}, run.Claude.Tools)
 		assert.True(t, strings.HasPrefix(run.Claude.Instructions, "You are the verifier role"))
-		data, err := os.ReadFile(filepath.Join(e.app.paths.State, "fix-login-d8efb24f", "runner", "settings.json"))
+		assert.Contains(t, e.app.warned, claudehost.PolicyWarning("accept-edits"))
+	})
+	t.Run("a role that asks for auto or bypass gets the loud warning, and the run says so", func(t *testing.T) {
+		e := newRunnerEnv(t, headlessToml)
+		writeRoleFile(t, e, "loose")
+		_, err := e.app.startHeadlessAgent(t.Context(), runnerStart{Name: "Fix Login", Role: "loose", Prompt: "x"})
 		require.NoError(t, err)
-		assert.Contains(t, string(data), "Bash(ls *)")
-		assert.Contains(t, string(data), "Bash(rm *)")
+		assert.Equal(t, "auto", readRun(t, e, "fix-login-d8efb24f").Claude.Policy)
+		require.Len(t, e.app.warned, 1)
+		assert.Contains(t, e.app.warned[0], "does not enforce the allow list")
+	})
+	t.Run("claude_allow entries that run anything are warned about by name", func(t *testing.T) {
+		e := newRunnerEnv(t, headlessToml)
+		writeRoleFile(t, e, "risky")
+		_, err := e.app.startHeadlessAgent(t.Context(), runnerStart{Name: "Fix Login", Role: "risky", Prompt: "x"})
+		require.NoError(t, err)
+		require.Len(t, e.app.warned, 1)
+		assert.Contains(t, e.app.warned[0], "Bash(env *)")
+		assert.Contains(t, e.app.warned[0], "Bash(curl *)")
+		assert.NotContains(t, e.app.warned[0], "Bash(ls *)")
+		assert.Equal(t, "strict", readRun(t, e, "fix-login-d8efb24f").Claude.Policy, "the policy stays strict")
 	})
 	t.Run("a claude older than 2.1.337 is claude_too_old, and nothing is created", func(t *testing.T) {
 		e := newRunnerEnv(t, headlessToml)
@@ -190,6 +207,8 @@ func TestApp_runMachineSpawn_headless(t *testing.T) {
 			Runner   string  `json:"runner"`
 			Model    *string `json:"model"`
 			WSRunner *any    `json:"ws_runner"`
+			// PermissionPolicy is additive: only claude-headless children have it.
+			PermissionPolicy string `json:"permission_policy"`
 		}
 		require.NoError(t, json.Unmarshal(e.stdout.Bytes(), &got), e.stdout.String())
 		assert.Equal(t, "fix-login-d8efb24f", got.ID)
@@ -201,6 +220,7 @@ func TestApp_runMachineSpawn_headless(t *testing.T) {
 		assert.Equal(t, "claude-headless", got.Runner)
 		require.NotNil(t, got.Model)
 		assert.Equal(t, "haiku", *got.Model)
+		assert.Equal(t, "strict", got.PermissionPolicy)
 		assert.Nil(t, got.WSRunner)
 		assert.Equal(t, got.Conv, readRun(t, e, got.ID).Claude.Conversation)
 	})
@@ -289,4 +309,13 @@ func TestHeadlessSpawnJSON(t *testing.T) {
 	assert.True(t, strings.HasPrefix(got["session"].(string), runner.SessionPrefix))
 	assert.Equal(t, run.Claude.Conversation, got["conversation_id"])
 	assert.Equal(t, "claude-headless", got["runner"])
+}
+
+// writeRoleFile stores a minimal role named name, so that the role's
+// [runner.roles.<name>] table in config.toml applies to it.
+func writeRoleFile(t *testing.T, e *runnerEnv, name string) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(e.app.paths.MachineRoles, 0o700))
+	body := "---\ndescription: a test role\nmodel: haiku\n---\n\nDo the work.\n"
+	require.NoError(t, os.WriteFile(filepath.Join(e.app.paths.MachineRoles, name+".md"), []byte(body), 0o600))
 }

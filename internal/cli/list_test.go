@@ -897,3 +897,12 @@ func TestAgo(t *testing.T) {
 		assert.Equal(t, "0s ago", ago(-time.Hour))
 	})
 }
+
+func TestListSession_permissionPolicy(t *testing.T) {
+	raw, err := json.Marshal(listSession(&lifetime.Session{Kind: lifetime.KindAgent, Runner: lifetime.RunnerClaudeHeadless, PermissionPolicy: "auto"}))
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `"permission_policy":"auto"`)
+	raw, err = json.Marshal(listSession(&lifetime.Session{Kind: lifetime.KindAgent, Runner: lifetime.RunnerClaude}))
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), "permission_policy", "an agent without a policy keeps its JSON")
+}

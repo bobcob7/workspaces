@@ -77,6 +77,8 @@ type machineSpawnJSON struct {
 	// ConversationID is a claude-headless child's Claude conversation uuid;
 	// absent for any other runner, so their JSON is unchanged.
 	ConversationID *string `json:"conversation_id,omitempty"`
+	// PermissionPolicy is a claude-headless child's policy; absent for the others.
+	PermissionPolicy string `json:"permission_policy,omitempty"`
 }
 
 // spawnWSRunnerJSON is a ws runner child's details; null for a Claude child
@@ -250,6 +252,9 @@ func (a *App) runMachineSpawn(ctx context.Context, opts *machineSpawnOptions) er
 	}
 	if opts.role == "" && len(opts.vars) > 0 {
 		return usageErrorf("--var needs --role")
+	}
+	if err = a.checkStrictSpawn(caller, opts.claudeArgs); err != nil {
+		return err
 	}
 	which, err := a.spawnRunner(opts)
 	if err != nil {

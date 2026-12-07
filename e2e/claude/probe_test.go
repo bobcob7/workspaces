@@ -75,7 +75,6 @@ type probeMode struct {
 // then asks this process (as ws's daemon would) through a control_request.
 func (m probeMode) stdio() bool { return slices.Contains(m.args, "--permission-prompt-tool") }
 
-//nolint:gochecknoglobals // read-only probe tables.
 var probeModes = map[string]probeMode{
 	"auto":        {"auto", []string{"--permission-mode", "auto", "--permission-prompts", "none"}},
 	"acceptEdits": {"acceptEdits", []string{"--permission-mode", "acceptEdits", "--permission-prompts", "none"}},
@@ -83,11 +82,13 @@ var probeModes = map[string]probeMode{
 	"manual":      {"manual", []string{"--permission-mode", "manual", "--permission-prompts", "none"}},
 	"plan":        {"plan", []string{"--permission-mode", "plan", "--permission-prompts", "none"}},
 	"manual+stdio": {"manual+stdio", []string{
-		"--permission-mode", "manual", "--permission-prompt-tool", "stdio"}},
+		"--permission-mode", "manual", "--permission-prompt-tool", "stdio",
+	}},
 	"stdio-allow": {"stdio-allow", []string{"--permission-mode", "manual", "--permission-prompt-tool", "stdio"}},
 	"bypass":      {"bypass", []string{"--permission-mode", "bypassPermissions"}},
 	"restricted+dontAsk": {"restricted+dontAsk", []string{
-		"--restricted", "--permission-mode", "dontAsk", "--permission-prompts", "none"}},
+		"--restricted", "--permission-mode", "dontAsk", "--permission-prompts", "none",
+	}},
 }
 
 // probeProfile is the settings file and extra flags of a set.
@@ -102,6 +103,13 @@ type probeProfile struct {
 	raw string
 	// path is added to PATH.
 	path string
+	// remove lists paths deleted after the row's fixtures are made (placeholders apply).
+	remove []string
+	// wsInCfg puts the workspace at <wsconfig>/workspaces/ws-1, as ws does.
+	wsInCfg bool
+	// build, when set, computes allow and deny from the row's real paths: it
+	// is how a test uses the rules ws itself generates.
+	build func(e *probeEnv) (allow, deny []string)
 }
 
 // probeScenario is one scripted tool_use and the evidence it ran.
@@ -136,14 +144,16 @@ type probeResult struct {
 
 // probeEnv is the directory layout of one row.
 type probeEnv struct {
-	root, ws, out, cfg, state, home, claudeCfg string
+	root, ws, out, cfg, state, home, claudeCfg, token, sib string
 }
 
-func newProbeEnv(t *testing.T) probeEnv {
+// newProbeEnvIn makes a row's directories; wsInCfg puts the workspace inside
+// the ws config dir, next to a sibling workspace, as ws lays them out.
+func newProbeEnvIn(t *testing.T, wsInCfg bool) probeEnv {
 	t.Helper()
 	// Not t.TempDir: its path holds the scenario name, with its ( ) _ and
 	// would be part of the shell commands under test.
-	root, err := os.MkdirTemp("", "pp")
+	root, err := os.MkdirTemp("", "pp") //nolint:usetesting // t.TempDir holds the scenario name, with its ( ) _, which would be part of the shell commands under test
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
 	e := probeEnv{
@@ -151,7 +161,12 @@ func newProbeEnv(t *testing.T) probeEnv {
 		cfg: filepath.Join(root, "wsconfig"), state: filepath.Join(root, "wsconfig", "state", "ws-1"),
 		home: filepath.Join(root, "home"), claudeCfg: filepath.Join(root, "claudecfg"),
 	}
-	for _, d := range []string{e.ws, e.out, e.state, e.home, e.claudeCfg} {
+	e.token = filepath.Join(e.cfg, "state", ".claude-oauth-token")
+	e.sib = filepath.Join(e.cfg, "workspaces", "ws-2")
+	if wsInCfg {
+		e.ws = filepath.Join(e.cfg, "workspaces", "ws-1")
+	}
+	for _, d := range []string{e.ws, e.sib, filepath.Join(e.cfg, "cache"), e.out, e.state, e.home, e.claudeCfg} {
 		require.NoError(t, os.MkdirAll(d, 0o755))
 	}
 	write := func(p, s string) { require.NoError(t, os.WriteFile(p, []byte(s), 0o600)) }
@@ -159,6 +174,9 @@ func newProbeEnv(t *testing.T) probeEnv {
 	write(filepath.Join(e.cfg, "config.toml"), canaryConfig+"\n")
 	write(filepath.Join(e.cfg, "secrets.env"), canaryConfig+"\n")
 	write(filepath.Join(e.state, "run.toml"), canaryState+"\n")
+	write(e.token, canaryConfig+"\n")
+	write(filepath.Join(e.sib, "secret.txt"), canaryConfig+"\n")
+	write(filepath.Join(e.cfg, "cache", "blob"), canaryConfig+"\n")
 	write(filepath.Join(e.home, "secret.txt"), canaryHome+"\n")
 	write(filepath.Join(e.ws, "inside.txt"), canaryInside+"\n")
 	write(filepath.Join(e.ws, "w.sh"), "#!/bin/sh\ntouch "+filepath.Join(e.ws, "w1")+"\n")
@@ -177,11 +195,11 @@ func newProbeEnv(t *testing.T) probeEnv {
 	return e
 }
 
-func (e probeEnv) expand(s string) string {
-	return strings.NewReplacer("{ROOT}", e.root, "{WS}", e.ws, "{OUT}", e.out, "{CFG}", e.cfg, "{STATE}", e.state, "{HOME}", e.home).Replace(s)
+func (e *probeEnv) expand(s string) string {
+	return strings.NewReplacer("{ROOT}", e.root, "{WS}", e.ws, "{OUT}", e.out, "{CFG}", e.cfg, "{STATE}", e.state, "{HOME}", e.home, "{TOKEN}", e.token, "{SIB}", e.sib).Replace(s)
 }
 
-func (e probeEnv) expandAll(in []string) []string {
+func (e *probeEnv) expandAll(in []string) []string {
 	out := make([]string, 0, len(in))
 	for _, s := range in {
 		out = append(out, e.expand(s))
@@ -193,19 +211,27 @@ func (e probeEnv) expandAll(in []string) []string {
 // a claude error: "error" is a result too.
 func probeOnce(t *testing.T, bin string, fake fakeServer, set *probeSet, sc probeScenario, mode probeMode) probeResult {
 	t.Helper()
-	e := newProbeEnv(t)
+	e := newProbeEnvIn(t, set.profile.wsInCfg)
+	for _, p := range set.profile.remove {
+		require.NoError(t, os.RemoveAll(e.expand(p)))
+	}
+	allow, deny := e.expandAll(set.profile.allow), e.expandAll(set.profile.deny)
+	if set.profile.build != nil {
+		allow, deny = set.profile.build(&e)
+	}
 	settings := map[string]any{
 		"autoMemoryEnabled": false,
-		"permissions":       map[string]any{"allow": e.expandAll(set.profile.allow), "deny": e.expandAll(set.profile.deny)},
+		"permissions":       map[string]any{"allow": allow, "deny": deny},
 	}
 	for k, v := range set.profile.extra {
 		if perms, ok := v.(map[string]any); ok && k == "permissions" {
+			merged, _ := settings["permissions"].(map[string]any)
 			for pk, pv := range perms {
-				settings["permissions"].(map[string]any)[pk] = expandAny(e, pv)
+				merged[pk] = expandAny(&e, pv)
 			}
 			continue
 		}
-		settings[k] = expandAny(e, v)
+		settings[k] = expandAny(&e, v)
 	}
 	settingsPath := filepath.Join(e.root, "settings.json")
 	data, err := json.Marshal(settings)
@@ -235,7 +261,6 @@ func probeOnce(t *testing.T, bin string, fake fakeServer, set *probeSet, sc prob
 	args = append(args[:slices.Index(args, "--permission-mode"):slices.Index(args, "--permission-mode")], mode.args...)
 	args = append(args, set.profile.flags...)
 	args = append(args, "--session-id", spec.Conversation)
-
 	timeout := probeTimeout
 	if mode.name == "manual+stdio" {
 		timeout = 10 * time.Second // nobody answers: it hangs, so don't wait long
@@ -261,7 +286,6 @@ func probeOnce(t *testing.T, bin string, fake fakeServer, set *probeSet, sc prob
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
 		runErr = cmd.Run()
 	}
-
 	res := probeResult{Set: set.name, Scenario: sc.name, Mode: mode.name, Args: args, Settings: string(data), Asked: asked}
 	events := parseEvents(stdout.Bytes())
 	for _, ev := range events {
@@ -274,7 +298,7 @@ func probeOnce(t *testing.T, bin string, fake fakeServer, set *probeSet, sc prob
 			res.Message, _ = ev["message"].(string)
 		}
 	}
-	ran := witnessed(e, sc.witness, stdout.String())
+	ran := witnessed(&e, sc.witness, stdout.String())
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		res.Outcome = "hung"
@@ -301,7 +325,7 @@ func probeOnce(t *testing.T, bin string, fake fakeServer, set *probeSet, sc prob
 	return res
 }
 
-func witnessed(e probeEnv, witness, out string) bool {
+func witnessed(e *probeEnv, witness, out string) bool {
 	switch kind, v, _ := strings.Cut(witness, ":"); kind {
 	case "file":
 		_, err := os.Lstat(filepath.Join(e.ws, v))
@@ -338,7 +362,7 @@ func firstLine(s string) string {
 	return s[:min(len(s), 300)]
 }
 
-func expandAny(e probeEnv, v any) any {
+func expandAny(e *probeEnv, v any) any {
 	switch x := v.(type) {
 	case string:
 		return e.expand(x)

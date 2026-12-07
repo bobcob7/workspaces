@@ -305,7 +305,9 @@ type waitItem struct {
 	Session        string         `json:"session"`
 	ClaudeHeadless map[string]any `json:"claude_headless"`
 	Outcome        string         `json:"outcome"`
-	Result         *struct {
+	// PermissionPolicy is the child's policy (additive key).
+	PermissionPolicy string `json:"permission_policy"`
+	Result           *struct {
 		Verdict string `json:"verdict"`
 	} `json:"result"`
 	Blocked *struct {
@@ -393,6 +395,13 @@ func TestHeadless(t *testing.T) {
 		item, res := e.wait(t, id)
 		require.Zero(t, res.Code, "stdout %s stderr %s", res.Stdout, res.Stderr)
 		assert.Equal(t, "pass", item.Outcome)
+		assert.Equal(t, "strict", item.PermissionPolicy, "the default policy, in wait's output")
+		assert.Equal(t, "strict", e.status(id)["permission_policy"], "and in status.json")
+		settings, err := os.ReadFile(filepath.Join(e.configDir, "state", id, "runner", "settings.json"))
+		require.NoError(t, err)
+		assert.Contains(t, string(settings), "Read(//", "file tools are scoped to the workspace")
+		assert.Contains(t, string(settings), "config.toml", "the config dir is denied")
+		assert.NotContains(t, string(settings), `"Read",`, "no bare file tool in the allow list")
 		e.noCanary(t)
 	})
 	t.Run("a 401 is signed_out within 15 s", func(t *testing.T) {

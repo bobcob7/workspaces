@@ -35,6 +35,9 @@ import (
 
 const maxLine = 1 << 20
 
+// reportedMode is the permissionMode of system/init: the --permission-mode asked for.
+var reportedMode = "default"
+
 func main() {
 	args := os.Args[1:]
 	record(args)
@@ -43,6 +46,10 @@ func main() {
 		os.Exit(1)
 	}
 	handleTerm()
+	reportedMode = value(args, "--permission-mode")
+	if lie := os.Getenv("FAKECLAUDE_MODE"); lie != "" {
+		reportedMode = lie // a claude that dropped the mode it was asked for
+	}
 	session := value(args, "--session-id")
 	if session == "" {
 		session = value(args, "--resume")
@@ -161,7 +168,7 @@ func answer(out *json.Encoder, session string, turns int, text string) {
 func initLine(out *json.Encoder, session string) {
 	_ = out.Encode(map[string]any{
 		"type": "system", "subtype": "init", "session_id": session, "cwd": cwd(),
-		"model": "fake", "permissionMode": "default", "claude_code_version": "0.0.0-fake",
+		"model": "fake", "permissionMode": reportedMode, "claude_code_version": "0.0.0-fake",
 		"tools": []string{"Bash"}, "mcp_servers": []string{},
 	})
 }

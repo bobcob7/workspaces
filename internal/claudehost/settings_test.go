@@ -13,11 +13,15 @@ func TestWriteSettings(t *testing.T) {
 	t.Run("writes the default profile exactly as the golden file, mode 0600", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), "state", "w1", "runner", "settings.json")
-		s := Settings{Permissions: Permissions{Allow: DefaultAllow, Deny: DefaultDeny}, EnabledPlugins: DisabledBuiltinPlugins()}
+		ws, cfg := "/golden/cfg/workspaces/ws-1", "/golden/cfg"
+		s := Settings{Permissions: Permissions{
+			Allow: ScopeFileAllow(DefaultAllow, ws),
+			Deny:  slicesConcat(DefaultDeny, ConfigDenyRules(ws, cfg, cfg+"/config.toml", cfg+"/secrets.env", cfg+"/state")),
+		}, EnabledPlugins: DisabledBuiltinPlugins()}
 		require.NoError(t, WriteSettings(path, s))
 		got, err := os.ReadFile(path)
 		require.NoError(t, err)
-		want, err := os.ReadFile(filepath.Join("testdata", "settings-defaults.golden.json"))
+		want, err := os.ReadFile(filepath.Join("testdata", "settings-strict.golden.json"))
 		require.NoError(t, err)
 		assert.Equal(t, string(want), string(got))
 		info, err := os.Stat(path)
@@ -50,13 +54,6 @@ func TestWriteSettings(t *testing.T) {
 	})
 }
 
-func TestDefaultLists(t *testing.T) {
-	t.Run("are the design's section 5.5 lists", func(t *testing.T) {
-		assert.Equal(t, []string{"Bash(git *)", "Bash(go *)", "Bash(make *)", "Bash(ws machine *)", "Bash(gh *)", "Bash(jq *)", "Read", "Edit", "Write", "Glob", "Grep"}, DefaultAllow)
-		assert.Equal(t, []string{"Bash(ws restart*)", "Bash(claude daemon*)", "Bash(pkill -f*)", "Bash(git push --force*)"}, DefaultDeny)
-	})
-}
-
 func TestDisabledBuiltinPlugins(t *testing.T) {
 	t.Parallel()
 	got := DisabledBuiltinPlugins()
@@ -78,4 +75,30 @@ func TestDisabledBuiltinPlugins(t *testing.T) {
 		got["cc-plugin-tips@builtin"] = true
 		assert.False(t, DisabledBuiltinPlugins()["cc-plugin-tips@builtin"])
 	})
+}
+
+func TestDefaultDeny_spawnAndPush(t *testing.T) {
+	t.Parallel()
+	for _, rule := range []string{
+		"Bash(ws machine spawn * --permission-mode*)", "Bash(ws machine spawn * --dangerously*)",
+		"Bash(ws machine spawn * --allow-dangerously*)", "Bash(ws machine spawn * --permission-prompt-tool*)",
+		"Bash(ws machine spawn * --add-dir*)",
+		"Bash(git push * +*)", "Bash(git push * -*f*)", "Bash(git push * --delete*)", "Bash(git push * -d *)",
+		"Bash(git push * --mirror*)", "Bash(git push * --prune*)", "Bash(git push * :**)",
+		"Bash(go * --exec*)", "Bash(go * --toolexec*)", "Bash(go * --overlay*)", "Bash(go * -vettool*)",
+		"Bash(go * --vettool*)", "Bash(go * -o*)", "Bash(go * --o=*)",
+		"Bash(git push * --repo*)", "Bash(ws machine spawn * --plugin-dir*)", "Bash(ws machine spawn * --agents*)",
+		"Bash(go * -C*)", "Bash(go * --C*)",
+	} {
+		assert.Contains(t, DefaultDeny, rule)
+	}
+	for _, name := range []string{"coverprofile", "cpuprofile", "memprofile", "blockprofile", "mutexprofile", "trace", "modfile"} {
+		rule := "Bash(go * -" + name + "*)"
+		assert.Contains(t, DefaultDeny, rule)
+		rule = "Bash(go * --" + name + "*)"
+		assert.Contains(t, DefaultDeny, rule)
+	}
+	for _, rule := range []string{} {
+		assert.Contains(t, DefaultDeny, rule)
+	}
 }
