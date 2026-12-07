@@ -60,6 +60,13 @@ func New(log *slog.Logger, git gitRunner, c repoCache, t claudeTrust, root, stat
 	}
 }
 
+// WithSessionStore makes the Store keep session records in ss instead of
+// the file store New sets, and returns the Store.
+func (s *Store) WithSessionStore(ss SessionStore) *Store {
+	s.sessions = ss
+	return s
+}
+
 // Warnings are problems that didn't stop an operation, for the command's
 // output (ADR 0016).
 func (s *Store) Warnings() []string {

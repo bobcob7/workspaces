@@ -224,7 +224,8 @@ const (
 	BlockedApproval = "approval"
 	// BlockedInput is input needed, a dialog open, or a worker request.
 	BlockedInput = "input"
-	// BlockedSignedOut is a session that isn't logged in, or has an invalid token.
+	// BlockedSignedOut is a session that isn't logged in: its waitingFor asks
+	// for a login (signedOutWaiting).
 	BlockedSignedOut = "signed_out"
 	// BlockedLimited is a usage or rate limit. Only the headless runner
 	// produces it (ADR 0092); no --bg child does.
