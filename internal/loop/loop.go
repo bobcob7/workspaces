@@ -146,7 +146,7 @@ func (l *Loop) validateRunner() error {
 	switch l.Runner {
 	case "", RunnerClaude, RunnerWS:
 	default:
-		return fmt.Errorf("%w: runner %q is not %s or %s", ErrInvalid, l.Runner, RunnerClaude, RunnerWS)
+		return fmt.Errorf("%w: runner %q is not %s or %s (a loop can't run claude-headless)", ErrInvalid, l.Runner, RunnerClaude, RunnerWS)
 	}
 	if l.RunsOn() == RunnerWS && l.PermissionMode != "" {
 		return fmt.Errorf("%w: permission_mode applies only to claude runs", ErrInvalid)

@@ -255,7 +255,7 @@ func validateLoopOptions(a *LoopSpec) error {
 		return usageError(fmt.Sprintf("keep must be 1 to %d", maxKeepPerLoop))
 	}
 	if a.Runner != nil && *a.Runner != runnerClaude && *a.Runner != runnerWS {
-		return usageError("runner must be claude or ws")
+		return usageError(fmt.Sprintf("runner must be claude or ws, not %q", *a.Runner))
 	}
 	if a.Endpoint != nil {
 		if err := validateEndpoint(*a.Endpoint); err != nil {
