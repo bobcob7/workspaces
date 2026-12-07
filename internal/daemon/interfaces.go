@@ -7,6 +7,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/bobcob7/workspaces/internal/claudehost"
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/machine"
 )
@@ -35,6 +36,8 @@ type RunnerSupervisor interface {
 	// Stop reports false when the runner had already exited.
 	Stop(ctx context.Context, id string) (bool, error)
 	StopAll(ctx context.Context, keep bool) (stopped, kept []string)
+	// Deliver puts item in a claude-headless runner's inbox.
+	Deliver(id string, item claudehost.InboxItem) error
 	Idle() bool // no live runner
 	// Warnings are the configuration problems the daemon reports in its status.
 	Warnings() []string
@@ -205,6 +208,9 @@ func (NopSupervisor) Stop(context.Context, string) (bool, error) { return false,
 
 // StopAll has no runner to stop or keep.
 func (NopSupervisor) StopAll(context.Context, bool) (stopped, kept []string) { return nil, nil }
+
+// Deliver is ErrNotSupervising.
+func (NopSupervisor) Deliver(string, claudehost.InboxItem) error { return ErrNotSupervising }
 
 // Idle is always true: there is no runner.
 func (NopSupervisor) Idle() bool { return true }

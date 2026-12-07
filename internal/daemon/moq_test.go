@@ -6,6 +6,7 @@ package daemon
 import (
 	"context"
 	stdjson "encoding/json"
+	"github.com/bobcob7/workspaces/internal/claudehost"
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/machine"
 	"sync"
@@ -23,6 +24,9 @@ var _ RunnerSupervisor = &RunnerSupervisorMock{}
 //
 //		// make and configure a mocked RunnerSupervisor
 //		mockedRunnerSupervisor := &RunnerSupervisorMock{
+//			DeliverFunc: func(id string, item claudehost.InboxItem) error {
+//				panic("mock out the Deliver method")
+//			},
 //			IdleFunc: func() bool {
 //				panic("mock out the Idle method")
 //			},
@@ -57,6 +61,9 @@ var _ RunnerSupervisor = &RunnerSupervisorMock{}
 //
 //	}
 type RunnerSupervisorMock struct {
+	// DeliverFunc mocks the Deliver method.
+	DeliverFunc func(id string, item claudehost.InboxItem) error
+
 	// IdleFunc mocks the Idle method.
 	IdleFunc func() bool
 
@@ -86,6 +93,13 @@ type RunnerSupervisorMock struct {
 
 	// calls tracks calls to the methods.
 	calls struct {
+		// Deliver holds details about calls to the Deliver method.
+		Deliver []struct {
+			// ID is the id argument value.
+			ID string
+			// Item is the item argument value.
+			Item claudehost.InboxItem
+		}
 		// Idle holds details about calls to the Idle method.
 		Idle []struct {
 		}
@@ -136,6 +150,7 @@ type RunnerSupervisorMock struct {
 			Ctx context.Context
 		}
 	}
+	lockDeliver   sync.RWMutex
 	lockIdle      sync.RWMutex
 	lockPreflight sync.RWMutex
 	lockReconcile sync.RWMutex
@@ -145,6 +160,42 @@ type RunnerSupervisorMock struct {
 	lockStopAll   sync.RWMutex
 	lockWarnings  sync.RWMutex
 	lockWatch     sync.RWMutex
+}
+
+// Deliver calls DeliverFunc.
+func (mock *RunnerSupervisorMock) Deliver(id string, item claudehost.InboxItem) error {
+	if mock.DeliverFunc == nil {
+		panic("RunnerSupervisorMock.DeliverFunc: method is nil but RunnerSupervisor.Deliver was just called")
+	}
+	callInfo := struct {
+		ID   string
+		Item claudehost.InboxItem
+	}{
+		ID:   id,
+		Item: item,
+	}
+	mock.lockDeliver.Lock()
+	mock.calls.Deliver = append(mock.calls.Deliver, callInfo)
+	mock.lockDeliver.Unlock()
+	return mock.DeliverFunc(id, item)
+}
+
+// DeliverCalls gets all the calls that were made to Deliver.
+// Check the length with:
+//
+//	len(mockedRunnerSupervisor.DeliverCalls())
+func (mock *RunnerSupervisorMock) DeliverCalls() []struct {
+	ID   string
+	Item claudehost.InboxItem
+} {
+	var calls []struct {
+		ID   string
+		Item claudehost.InboxItem
+	}
+	mock.lockDeliver.RLock()
+	calls = mock.calls.Deliver
+	mock.lockDeliver.RUnlock()
+	return calls
 }
 
 // Idle calls IdleFunc.
