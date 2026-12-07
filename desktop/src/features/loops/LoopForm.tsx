@@ -217,6 +217,7 @@ export const LoopForm = (props: LoopFormProps): JSX.Element => {
           endpoint={values.endpoint}
           permissionMode={values.permissionMode}
           settings={runnerSettings}
+          fixedRunner={values.otherRunner}
           onChange={patchAgent}
         />
         <FormControlLabel

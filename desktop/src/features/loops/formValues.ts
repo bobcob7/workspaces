@@ -23,6 +23,8 @@ export interface LoopFormValues {
   readonly runner: Runner;
   /** Only for ws: the endpoint's name, or "" for the model's own. */
   readonly endpoint: string;
+  /** A runner the form can't edit (for example claude-headless), kept and sent back unchanged; "" for claude and ws. */
+  readonly otherRunner: string;
 }
 
 /** Errors to show under each field; a missing key is no error. */
@@ -59,6 +61,7 @@ export const emptyValues: LoopFormValues = {
   hidden: true,
   runner: "claude",
   endpoint: "",
+  otherRunner: "",
 };
 
 /** The name to show for a loop: its title, or its ID when it has none. */
@@ -94,6 +97,7 @@ export const valuesOf = (loop: Loop): LoopFormValues => ({
   hidden: loop.hidden,
   runner: loop.runner === "ws" ? "ws" : "claude",
   endpoint: loop.endpoint ?? "",
+  otherRunner: loop.runner === null || loop.runner === "ws" || loop.runner === "claude" ? "" : loop.runner,
 });
 
 /** Whether the form adds a loop, whose ID comes from the title. */
@@ -182,7 +186,7 @@ export const requestOf = (values: LoopFormValues): NewLoop => {
     model: values.model,
     permissionMode: isWs ? "" : values.permissionMode,
     hidden: values.hidden,
-    runner: values.runner,
+    runner: values.otherRunner === "" ? values.runner : values.otherRunner,
     endpoint: isWs ? values.endpoint : "",
     ...(hasScript && scriptTimeout !== null ? { script: values.script, scriptTimeout } : {}),
     ...(vars.length > 0 ? { vars } : {}),

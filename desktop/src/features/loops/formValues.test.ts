@@ -66,6 +66,20 @@ describe("runner and endpoint", () => {
   });
 });
 
+describe("a runner the form does not know", () => {
+  it("is carried from the loop into the request unchanged", () => {
+    const values = valuesOf(loop({ runner: "claude-headless", model: "sonnet", permissionMode: "acceptEdits" }));
+    expect(values.otherRunner).toBe("claude-headless");
+    expect(requestOf(values)).toMatchObject({ runner: "claude-headless", endpoint: "", permissionMode: "acceptEdits" });
+  });
+
+  it("is not set for Claude Code, ws or no runner", () => {
+    expect(valuesOf(loop({ runner: "claude" })).otherRunner).toBe("");
+    expect(valuesOf(loop({ runner: null })).otherRunner).toBe("");
+    expect(valuesOf(wsLoop({ endpoint: "gpu" })).otherRunner).toBe("");
+  });
+});
+
 describe("loopLabel", () => {
   it("returns the title, or the name when the title is blank", () => {
     expect(loopLabel({ name: "deps-bump", title: "Dependency bumps" })).toBe("Dependency bumps");
