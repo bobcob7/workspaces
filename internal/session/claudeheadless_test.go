@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -210,6 +212,29 @@ func TestClaudeHeadless_Events(t *testing.T) {
 		require.Error(t, err)
 		assert.Len(t, events, 1)
 		assert.Equal(t, int64(len(good)), cursor)
+	})
+	t.Run("reads a bounded amount of a large transcript per call", func(t *testing.T) {
+		p, _, dir := headlessFixture(t, workingStatus)
+		line := `{"time":"2026-12-06T10:00:01Z","step":1,"kind":"response","content":"` + strings.Repeat("x", 1000) + `"}` + "\n"
+		total := 3 * maxEventsBytes / len(line)
+		write(t, dir, strings.Repeat(line, total))
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		one, cursor, err := p.Events(t.Context(), testRef, 0, 1)
+		runtime.ReadMemStats(&after)
+		require.NoError(t, err)
+		require.Len(t, one, 1)
+		assert.Equal(t, int64(len(line)), cursor)
+		assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(maxEventsBytes/2), "limit 1 must not read the whole transcript")
+		some, end, err := p.Events(t.Context(), testRef, 0, 0)
+		require.NoError(t, err)
+		assert.Less(t, len(some), total, "a call stops at the byte cap")
+		assert.Greater(t, len(some), 0)
+		assert.Equal(t, int64(len(some)*len(line)), end)
+		more, _, err := p.Events(t.Context(), testRef, end, 0)
+		require.NoError(t, err)
+		assert.NotEmpty(t, more, "the cursor continues where the capped call stopped")
 	})
 }
 

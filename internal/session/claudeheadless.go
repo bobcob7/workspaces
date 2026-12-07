@@ -1,7 +1,7 @@
 package session
 
 import (
-	"bytes"
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -152,8 +152,11 @@ func (p *ClaudeHeadless) Status(_ context.Context, ref Ref) (Status, error) {
 	return out, nil
 }
 
+// maxEventsBytes bounds what one Events call reads of transcript.jsonl.
+const maxEventsBytes = 8 << 20
+
 // Events reads transcript.jsonl from byte offset cursor (0 = the start), at
-// most limit events (0 = all), and returns the cursor after the last one. A
+// most limit events (0 = as many as fit in maxEventsBytes), and returns the cursor after the last one. A
 // line still being written is left for the next call. Payload is the event's
 // fields besides time, step and kind, as decoded JSON.
 func (p *ClaudeHeadless) Events(_ context.Context, ref Ref, cursor int64, limit int) ([]Event, int64, error) {
@@ -172,25 +175,31 @@ func (p *ClaudeHeadless) Events(_ context.Context, ref Ref, cursor int64, limit 
 	if _, err = f.Seek(cursor, io.SeekStart); err != nil {
 		return nil, cursor, fmt.Errorf("seeking the transcript: %w", err)
 	}
-	data, err := io.ReadAll(f)
-	if err != nil {
-		return nil, cursor, fmt.Errorf("reading the transcript: %w", err)
-	}
+	r := bufio.NewReader(io.LimitReader(f, maxEventsBytes))
 	var events []Event
 	for limit <= 0 || len(events) < limit {
-		line, rest, found := bytes.Cut(data, []byte("\n"))
-		if !found {
-			break
+		line, err := r.ReadBytes('\n')
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				if len(line) >= maxEventsBytes {
+					return events, cursor, fmt.Errorf("a transcript line is longer than %d bytes", maxEventsBytes)
+				}
+				// No newline: a line still being written, or the byte cap.
+				break
+			}
+			return events, cursor, fmt.Errorf("reading the transcript: %w", err)
 		}
-		data = rest
-		cursor += int64(len(line)) + 1
+		size := int64(len(line))
+		line = line[:len(line)-1]
 		if len(line) == 0 {
+			cursor += size
 			continue
 		}
 		ev, err := decodeNeutral(line)
 		if err != nil {
-			return events, cursor - int64(len(line)) - 1, err
+			return events, cursor, err
 		}
+		cursor += size
 		events = append(events, ev)
 	}
 	return events, cursor, nil
