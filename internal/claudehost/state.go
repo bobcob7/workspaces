@@ -49,7 +49,7 @@ func (t *Tracker) Observe(ev claude.StreamEvent) bool { //nolint:gocritic // hug
 	return t.state != before
 }
 
-// Wrote records a user turn the host wrote: an idle session is working now.
+// Wrote records a user turn the daemon wrote: an idle session is working now.
 func (t *Tracker) Wrote() {
 	if t.state == session.StateIdle {
 		t.setState(session.StateWorking, "")

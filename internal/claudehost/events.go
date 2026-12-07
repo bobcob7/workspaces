@@ -176,14 +176,14 @@ func resultPayload(r *claude.StreamResult, red func(string) string) map[string]a
 	}
 }
 
-// UserEvent is a user turn the host wrote.
+// UserEvent is a user turn the daemon wrote.
 func UserEvent(text string, step int, now time.Time, red func(string) string) agent.Event {
 	return agent.Event{Time: now, Step: step, Kind: kindUser, Payload: map[string]any{
 		"text": field(redactor(red), text),
 	}}
 }
 
-// ApprovalEvent is the host's answer to an approval request.
+// ApprovalEvent is the daemon's answer to an approval request.
 func ApprovalEvent(requestID string, allow bool, by string, step int, now time.Time) agent.Event {
 	return agent.Event{Time: now, Step: step, Kind: kindApproval, Payload: map[string]any{
 		"request_id": requestID,
@@ -192,7 +192,7 @@ func ApprovalEvent(requestID string, allow bool, by string, step int, now time.T
 	}}
 }
 
-// ExitEvent is the host's record of the claude process ending.
+// ExitEvent is the daemon's record of the claude process ending.
 func ExitEvent(reason string, code int, message string, step int, now time.Time, red func(string) string) agent.Event {
 	red = redactor(red)
 	return agent.Event{Time: now, Step: step, Kind: kindExit, Payload: map[string]any{
@@ -202,7 +202,7 @@ func ExitEvent(reason string, code int, message string, step int, now time.Time,
 	}}
 }
 
-// RestartEvent is the host's record of a supervisor resume.
+// RestartEvent is the daemon's record of a supervisor resume.
 func RestartEvent(restarts int, reason string, step int, now time.Time) agent.Event {
 	return agent.Event{Time: now, Step: step, Kind: kindRestart, Payload: map[string]any{
 		"restarts": restarts,

@@ -1,5 +1,5 @@
 // Command fakeclaude is a stand-in for claude -p in stream-json mode. The
-// claudehost tests build it and run the host against it.
+// claudehost tests build it and run the daemon against it.
 //
 // It reads user turns on stdin: "hi" answers with init, assistant and result;
 // "ask" or "ask <command>" writes a can_use_tool control_request and waits for

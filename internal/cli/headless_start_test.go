@@ -61,7 +61,7 @@ func TestHeadlessInstructions(t *testing.T) {
 }
 
 func TestApp_startHeadlessAgent(t *testing.T) {
-	t.Run("writes run.toml, settings.json and a v3 record, and starts the host", func(t *testing.T) {
+	t.Run("writes run.toml, settings.json and a v3 record, and starts the daemon", func(t *testing.T) {
 		e := newRunnerEnv(t, headlessToml)
 		got, err := e.app.startHeadlessAgent(t.Context(), runnerStart{Name: "Fix Login", Parent: "plan", Prompt: "fix it", Model: "haiku"})
 		require.NoError(t, err)
@@ -162,7 +162,7 @@ func TestApp_startHeadlessAgent(t *testing.T) {
 		assert.Equal(t, "fix-login-d8efb24f", e.store.RemoveCalls()[0].ID)
 		assert.Len(t, e.daemon.StopRunnerCalls(), 1)
 	})
-	t.Run("a host that writes no status is runner_failed", func(t *testing.T) {
+	t.Run("a daemon that writes no status is runner_failed", func(t *testing.T) {
 		e := newRunnerEnv(t, headlessToml)
 		e.app.runnerWait = 50 * time.Millisecond
 		e.daemon.StartRunnerFunc = func(context.Context, string, bool) (int, error) { return 1, nil }
