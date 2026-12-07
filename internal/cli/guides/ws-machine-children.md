@@ -64,7 +64,9 @@ spawn printed, the same in `wait` and after a daemon restart. Its
 `session.blocked` (not a top-level field) is `{"reason", "detail"}` when the
 child can't go on by itself (a permission prompt, input it waits for, not
 signed in, or a headless turn a daemon restart cut off: `interrupted`), else
-`null`.
+`null`. `reason` is `approval`, `input`, `signed_out`, `limited`, `failed` or
+`interrupted`; `wait` turns it into the item's `outcome` only while the child
+has recorded no verdict (see `ws llm machine wait`).
 
 `progress` is the child's own `ws machine progress` record, or `null` if it
 never reported, and `rollup` sums its steps and its descendants':

@@ -136,7 +136,13 @@ func waitOutcome(s *childState) string
 
 So `outcome` gains the values `approval`, `input`, `signed_out`,
 `limited` and `failed` (and `interrupted` for headless children, §8) (documented in `docs/design/machine-orch` reference
-and `ws llm machine wait`). Exit code and error code are unchanged:
+and `ws llm machine wait`). The complete set is `pass`, `fail`, `missing`,
+`pending`, `approval`, `input`, `signed_out`, `limited`, `failed` and
+`interrupted`. A recorded verdict wins over a block (an interrupted child that
+was resumed and finished reports the verdict its resumed run recorded: the
+host clears `Interrupted` when the next message is written), and an explicit
+stop with no verdict is `missing` (the host clears it on stop). Pinned by
+`TestWaitOutcome` and the `a resumed or stopped host` judge test. Exit code and error code are unchanged:
 `child_failed`, with the message `<id> is blocked (<reason>: <detail>)
 and recorded no verdict`. `ws machine logs` adds the same `blocked` field
 and, for a `--bg` child Claude Code no longer lists, says `session not

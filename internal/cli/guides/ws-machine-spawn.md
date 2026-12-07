@@ -110,7 +110,10 @@ A child under `strict` can't pass `--permission-mode`, `--dangerously-skip-permi
 and `bypass` do not enforce the allow list and warn), `claude_allow`,
 `claude_deny` and `claude_tools` under `[runner.roles.<role>]`. When it can't go
 on, `ws machine wait` ends with the block's reason as `outcome`: `approval`,
-`signed_out`, `limited` or `failed`.
+`input`, `signed_out`, `limited`, `failed` or `interrupted` (a turn a daemon
+restart or a dead `claude` cut off; its message is not resent). A recorded
+verdict wins over these, and a child stopped on purpose with no verdict is
+`missing`; see `ws llm machine wait`.
 
 A `ws` child records its own verdict, or `ws` records a fail verdict for
 it with a report whose first line gives the reason, such as `ws runner:

@@ -332,7 +332,10 @@ removed on the Claude daemon as today; no `--bg` conversation is moved to
 **D9. Status that names the cause, on both paths.** `ws machine wait`,
 `children` and `logs` report `blocked` with a reason (`approval`,
 `input`, `signed_out`, `limited`, `failed`, and for headless children
-`interrupted`, D10) instead of `missing`: from the session's
+`interrupted`, D10) instead of `missing`, only while the child has recorded
+no verdict (a verdict always wins, so an interrupted child that was resumed
+and finished reports the verdict its resumed run recorded, and one stopped
+on purpose with no verdict is `missing`): from the session's
 `status.json` for headless children, and from `claude agents --json`'s
 `state` and `waitingFor` for `--bg` children.
 

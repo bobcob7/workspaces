@@ -180,7 +180,11 @@ and never resends the message. Its credential is `ANTHROPIC_API_KEY` or
 `WS_CLAUDE_TOKEN_FILE` names, else `CONFIG_DIR/state/.claude-oauth-token`
 (0600), else the Claude Code login; its value is never printed or written. When
 it can't go on, `ws machine wait` ends with the reason as `outcome`:
-`approval`, `signed_out`, `limited` or `failed`. The role keys
+`approval`, `input`, `signed_out`, `limited`, `failed` or `interrupted` (a turn
+a daemon restart or a dead `claude` cut off). A recorded verdict wins over
+them, so a child that was interrupted, resumed and then finished reports the
+verdict its resumed run recorded; a child stopped on purpose with no verdict
+is `missing`. The role keys
 `claude_policy` (default `strict`: only an allow list of exact commands
 runs, and the config dir and everything outside the workspace is denied; this
 guards against accidents, not a hostile model, which can write a `_test.go`
@@ -247,7 +251,7 @@ its output when it exits.
 | `role`     | The role it was spawned with, or `null`                           |
 | `status`   | `working`, `idle`, `starting`, `stopped`, `unknown`, `running` (a shell), or `gone` |
 | `finished` | Whether it finished, as above                                     |
-| `outcome`  | `pass` or `fail` from its result; `missing` when finished with no result; `pending` when not finished; a block's reason (`approval`, `input`, `signed_out`, `limited`, `failed`, `interrupted`) when finished blocked with no result. `limited` and `interrupted` are produced only by a `claude-headless` child, so no `--bg` child reports them. `interrupted`: the `ws` daemon restarted, or `claude` died, during a turn; its message was not resent, and `ws continue <id>` sends a continue message |
+| `outcome`  | `pass` or `fail` from its result; `missing` when finished with no result; `pending` when not finished; a block's reason (`approval`, `input`, `signed_out`, `limited`, `failed`, `interrupted`) when finished blocked with no result. `limited` and `interrupted` are produced only by a `claude-headless` child, so no `--bg` child reports them. A recorded verdict always wins over a block, so an interrupted child that was resumed and finished is `pass` or `fail`, and one stopped on purpose with no result is `missing`. `interrupted`: the `ws` daemon restarted, or `claude` died, during a turn; its message was not resent, and `ws continue <id>` sends a continue message |
 | `blocked`  | `{"reason", "detail"}` when the child can't go on by itself, else `null`. `signed_out`: the child's Claude Code isn't signed in; tell a person, don't respawn |
 | `result`   | The result object, or `null`                                      |
 | `environment` | The environment it runs on: its name, or `local`; for a remote child that was removed, its environment id |
