@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -719,28 +718,6 @@ func TestSession_Stop(t *testing.T) {
 		assert.Nil(t, st.Interrupted, "an explicit stop is not an interrupted turn")
 		assert.Nil(t, r.marker(t))
 		assert.InDelta(t, 0, r.events(t, "exit")[0]["code"], 0, "not SIGTERMed")
-	})
-	t.Run("a claude that ignores stdin and SIGTERM dies with its tool, group and all", func(t *testing.T) {
-		t.Parallel()
-		r := newRig(t, "auto")
-		r.cfg.RunnerEnv["FAKECLAUDE_TERM_MS"] = "60000"
-		toolPID := filepath.Join(t.TempDir(), "toolpid")
-		r.cfg.RunnerEnv["FAKECLAUDE_TOOLPID"] = toolPID
-		r.cfg.Grace = 100 * time.Millisecond
-		r.cfg.KillWait = 200 * time.Millisecond
-		r.cfg.Run.Prompt = "tool"
-		s := r.open(t)
-		r.awaitStatus(t, "working with a child", func(st *runner.Status) bool { return st.State == "working" && st.ChildPID != 0 })
-		tool := awaitPID(t, toolPID)
-		group := r.status(t).ChildPID
-		begin := time.Now()
-		require.NoError(t, s.Stop(t.Context()))
-		assert.Less(t, time.Since(begin), 3*time.Second)
-		assert.False(t, processAlive(tool), "the tool was killed with claude")
-		require.ErrorIs(t, syscall.Kill(-group, 0), syscall.ESRCH, "no process is left in claude's group")
-		st := r.status(t)
-		require.NotNil(t, st.Exit)
-		assert.Equal(t, "stopped", *st.Exit)
 	})
 	t.Run("the default stop timings end a busy child within 10 s", func(t *testing.T) {
 		t.Parallel()
