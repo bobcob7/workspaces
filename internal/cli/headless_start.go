@@ -186,7 +186,8 @@ func (a *App) launchHeadless(ctx context.Context, client runnerDaemon, ws *works
 	files := runner.FilesFor(a.paths.State, ws.ID)
 	run := a.newHeadlessRun(st, rs, ro, prompt)
 	settings := claudehost.Settings{
-		Permissions: claudehost.Permissions{Allow: run.Claude.Allow, Deny: run.Claude.Deny},
+		Permissions:    claudehost.Permissions{Allow: run.Claude.Allow, Deny: run.Claude.Deny},
+		EnabledPlugins: claudehost.DisabledBuiltinPlugins(),
 	}
 	if err := claudehost.WriteSettings(filepath.Join(files.Dir, headlessSettingsFile), settings); err != nil {
 		return newError(codeInternal, err)

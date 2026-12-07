@@ -17,6 +17,7 @@ type Settings struct {
 	Permissions       Permissions       `json:"permissions"`
 	Hooks             map[string]any    `json:"hooks"`
 	Env               map[string]string `json:"env"`
+	EnabledPlugins    map[string]bool   `json:"enabledPlugins"` //nolint:tagliatelle // Claude Code's settings file format
 }
 
 // Permissions are the allow and deny rules Claude Code applies itself.
@@ -33,6 +34,29 @@ var (
 	DefaultAllow = []string{"Bash(git *)", "Bash(go *)", "Bash(make *)", "Bash(ws machine *)", "Bash(gh *)", "Bash(jq *)", "Read", "Edit", "Write", "Glob", "Grep"}
 	DefaultDeny  = []string{"Bash(ws restart*)", "Bash(claude daemon*)", "Bash(pkill -f*)", "Bash(git push --force*)"}
 )
+
+// optionalBuiltinPlugins are Claude Code 2.1.337's bundled plugins, minus the
+// security ones (sec-default, hipaa-default) that an organization's managed
+// settings rely on. Which of them load depends on the entrypoint, the traffic
+// setting and the platform, so the list names them all.
+//
+//nolint:gochecknoglobals // a read-only list, copied by DisabledBuiltinPlugins
+var optionalBuiltinPlugins = []string{
+	"agents-md", "telemetry", "privacy", "plugin-authoring", "mods-guide", "tips", "mermaid",
+	"responsive-mode", "diff", "promos", "title-mark", "terminal-progress", "keep-awake",
+	"example-prompts", "verbs", "you-should-know", "easel", "claude-test",
+}
+
+// DisabledBuiltinPlugins is the enabledPlugins map that starts claude with no
+// bundled plugin but the security ones. --setting-sources= does not remove
+// them; a "<name>@builtin": false entry in --settings does (plugins-research.md).
+func DisabledBuiltinPlugins() map[string]bool {
+	m := make(map[string]bool, len(optionalBuiltinPlugins))
+	for _, name := range optionalBuiltinPlugins {
+		m["cc-plugin-"+name+"@builtin"] = false
+	}
+	return m
+}
 
 // WriteSettings writes s to path atomically, with mode 0600 in a 0700
 // directory. v2 encodes nil hooks and env as {}, which the golden test pins.
