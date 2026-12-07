@@ -8,12 +8,14 @@ import (
 	"log/slog"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 
+	"github.com/bobcob7/workspaces/internal/claudehost"
 	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/runner"
 )
@@ -380,7 +382,7 @@ func (w *watchedRunner) markResumed(pid, restarts int) {
 // taken back, and w's backoff clock is left as it was.
 func (s *Supervisor) finishResume(ctx context.Context, job resumeJob) {
 	w := job.w
-	pid, warning, err := s.spawn(ctx, w.workspace, true)
+	pid, warning, err := s.spawn(ctx, w.workspace, w.run.Kind, true)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.lastConfigWarning = warning
@@ -409,7 +411,7 @@ func (s *Supervisor) resume(ctx context.Context, w *watchedRunner) error {
 	if err != nil {
 		return err
 	}
-	pid, warning, err := s.spawn(ctx, w.workspace, true)
+	pid, warning, err := s.spawn(ctx, w.workspace, w.run.Kind, true)
 	s.lastConfigWarning = warning
 	if err != nil {
 		return err
@@ -468,7 +470,7 @@ func (s *Supervisor) startOnce(ctx context.Context, id string, run *runner.Run, 
 	call := &startCall{done: make(chan struct{})}
 	s.starting[id] = call
 	s.mu.Unlock()
-	pid, warning, err := s.spawn(ctx, id, resume)
+	pid, warning, err := s.spawn(ctx, id, run.Kind, resume)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.lastConfigWarning = warning
@@ -572,7 +574,7 @@ func (s *Supervisor) endStop(id string, stopped bool) {
 // status.json under its pid. A runner that doesn't is runner_failed. It also
 // returns the config warning the start met, for the caller to record under
 // s.mu: spawn itself doesn't touch the supervisor's state.
-func (s *Supervisor) spawn(ctx context.Context, id string, resume bool) (pid int, warning string, err error) {
+func (s *Supervisor) spawn(ctx context.Context, id, kind string, resume bool) (pid int, warning string, err error) {
 	files := s.files(id)
 	env, warning, err := s.runnerEnv(id)
 	if err != nil {
@@ -581,7 +583,7 @@ func (s *Supervisor) spawn(ctx context.Context, id string, resume bool) (pid int
 	if err = files.ClearStop(); err != nil {
 		return 0, warning, runnerFailed(files, err)
 	}
-	pid, err = s.starter.Start(s.cfg.Exe, runnerArgs(id, resume), files.Dir, files.Log(), env)
+	pid, err = s.starter.Start(s.cfg.Exe, runnerArgs(id, resume, kind), files.Dir, files.Log(), env)
 	if err != nil {
 		return 0, warning, runnerFailed(files, err)
 	}
@@ -595,8 +597,13 @@ func (s *Supervisor) spawn(ctx context.Context, id string, resume bool) (pid int
 	return pid, warning, nil
 }
 
-func runnerArgs(id string, resume bool) []string {
+// runnerArgs is the command line of workspace id's runner: ws runner claude
+// for a claude-headless run, ws runner run for the ws runner.
+func runnerArgs(id string, resume bool, kind string) []string {
 	args := []string{"runner", "run"}
+	if kind == runner.KindClaudeHeadless {
+		args = []string{"runner", "claude"}
+	}
 	if resume {
 		args = append(args, "--resume")
 	}
@@ -800,6 +807,29 @@ func (s *Supervisor) StopAll(ctx context.Context, keep bool) (stopped, kept []st
 		delete(s.runners, id)
 	}
 	return stopped, kept
+}
+
+// Deliver puts item in workspace id's inbox for its claude-headless host. A
+// workspace with no run, or whose run isn't claude-headless, is
+// workspace_not_found; one with no live runner is session_not_running.
+func (s *Supervisor) Deliver(id string, item claudehost.InboxItem) error {
+	run, err := s.readSession(id)
+	if err != nil {
+		return err
+	}
+	if run.Kind != runner.KindClaudeHeadless {
+		return sessionError(id, fs.ErrNotExist)
+	}
+	s.mu.Lock()
+	_, live := s.runners[id]
+	s.mu.Unlock()
+	if !live {
+		return &RemoteError{Code: "session_not_running", Message: fmt.Sprintf("runner %s is not running", id)}
+	}
+	if err := (claudehost.Inbox{Dir: filepath.Join(s.files(id).Dir, "inbox")}).Put(item); err != nil {
+		return fmt.Errorf("writing the inbox of %s: %w", id, err)
+	}
+	return nil
 }
 
 // Idle reports whether no runner is watched.

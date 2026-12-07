@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bobcob7/workspaces/internal/claudehost"
 	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/runner"
 )
@@ -1204,8 +1205,10 @@ func TestSupervisor_diedWithoutExit(t *testing.T) {
 
 func TestRunnerArgs(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, []string{"runner", "run", "ws-1"}, runnerArgs("ws-1", false))
-	assert.Equal(t, []string{"runner", "run", "--resume", "ws-1"}, runnerArgs("ws-1", true))
+	assert.Equal(t, []string{"runner", "run", "ws-1"}, runnerArgs("ws-1", false, ""))
+	assert.Equal(t, []string{"runner", "run", "--resume", "ws-1"}, runnerArgs("ws-1", true, ""))
+	assert.Equal(t, []string{"runner", "claude", "ws-1"}, runnerArgs("ws-1", false, runner.KindClaudeHeadless))
+	assert.Equal(t, []string{"runner", "claude", "--resume", "ws-1"}, runnerArgs("ws-1", true, runner.KindClaudeHeadless))
 }
 
 func TestLogTail(t *testing.T) {
@@ -1221,5 +1224,70 @@ func TestLogTail(t *testing.T) {
 	})
 	t.Run("a missing log is empty", func(t *testing.T) {
 		assert.Empty(t, logTail(filepath.Join(t.TempDir(), "missing")))
+	})
+}
+
+func (f *sessionFixture) makeHeadless() {
+	f.t.Helper()
+	run, err := f.files.ReadRun()
+	require.NoError(f.t, err)
+	run.Kind = runner.KindClaudeHeadless
+	require.NoError(f.t, f.files.WriteRun(&run))
+}
+
+func TestSupervisor_StartHeadless(t *testing.T) {
+	t.Parallel()
+	t.Run("starts runner claude", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		starter := f.starter()
+		sup := f.supervisor(starter, nil)
+		_, err := sup.Start(t.Context(), "ws-1", false)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"runner", "claude", "ws-1"}, starter.StartCalls()[0].Args)
+	})
+	t.Run("a resume at reconcile passes --resume to runner claude", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		f.writeStatus(7, nil)
+		starter := f.starter()
+		sup := f.supervisor(starter, nil)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		require.Len(t, starter.StartCalls(), 1)
+		assert.Equal(t, []string{"runner", "claude", "--resume", "ws-1"}, starter.StartCalls()[0].Args)
+	})
+}
+
+func TestSupervisor_Deliver(t *testing.T) {
+	t.Parallel()
+	item := claudehost.InboxItem{Type: "user", Text: "hello"}
+	t.Run("writes one inbox file for a live headless run", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		sup := f.supervisor(f.starter(), nil)
+		_, err := sup.Start(t.Context(), "ws-1", false)
+		require.NoError(t, err)
+		require.NoError(t, sup.Deliver("ws-1", item))
+		got, err := claudehost.Inbox{Dir: filepath.Join(f.files.Dir, "inbox")}.Take()
+		require.NoError(t, err)
+		assert.Equal(t, []claudehost.InboxItem{item}, got)
+	})
+	t.Run("a stopped run is session_not_running", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		sup := f.supervisor(f.starter(), nil)
+		assertRemoteCode(t, sup.Deliver("ws-1", item), "session_not_running")
+	})
+	t.Run("a ws run is workspace_not_found", func(t *testing.T) {
+		f := newSessionFixture(t)
+		sup := f.supervisor(f.starter(), nil)
+		_, err := sup.Start(t.Context(), "ws-1", false)
+		require.NoError(t, err)
+		assertRemoteCode(t, sup.Deliver("ws-1", item), "workspace_not_found")
+	})
+	t.Run("a missing run is workspace_not_found", func(t *testing.T) {
+		f := newSessionFixture(t)
+		sup := f.supervisor(f.starter(), nil)
+		assertRemoteCode(t, sup.Deliver("ws-nope", item), "workspace_not_found")
 	})
 }
