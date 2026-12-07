@@ -329,7 +329,7 @@ func TestTracker_Observe(t *testing.T) {
 	t.Run("a resumed session keeps its profile", func(t *testing.T) {
 		t.Parallel()
 		tr := NewTracker(fixedClock())
-		tr.Resume(2, 7590)
+		tr.Resume(2, 7590, session.Usage{})
 		tr.Observe(parseLine(t, `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":1,"cache_creation_input_tokens":2,"cache_read_input_tokens":3}}}`))
 		assert.Equal(t, 7590, tr.Status().ProfileTokens)
 	})
@@ -349,7 +349,7 @@ func TestTracker_Observe(t *testing.T) {
 	t.Run("a session resumed before any turn fixes its profile from the first request", func(t *testing.T) {
 		t.Parallel()
 		tr := NewTracker(fixedClock())
-		tr.Resume(0, 0)
+		tr.Resume(0, 0, session.Usage{})
 		tr.Observe(parseLine(t, `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":4}}}`))
 		assert.Equal(t, 4, tr.Status().ProfileTokens)
 	})
@@ -542,7 +542,7 @@ func TestTracker_Resume(t *testing.T) {
 	t.Run("restores the turns and profile size and waits idle", func(t *testing.T) {
 		t.Parallel()
 		tr := NewTracker(fixedClock())
-		tr.Resume(4, 21552)
+		tr.Resume(4, 21552, session.Usage{})
 		st := tr.Status()
 		assert.Equal(t, session.StateIdle, st.State)
 		assert.Equal(t, 4, st.Turns)
@@ -550,12 +550,25 @@ func TestTracker_Resume(t *testing.T) {
 	})
 }
 
+func TestTracker_ResumeKeepsUsage(t *testing.T) {
+	t.Parallel()
+	tr := NewTracker(fixedClock())
+	tr.Resume(2, 7590, session.Usage{InputTokens: 100, OutputTokens: 40, CostUSD: 0.5})
+	tr.Observe(parseLine(t, `{"type":"result","subtype":"success","is_error":false,"result":"ok","usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":3},"total_cost_usd":0.25}`))
+	st := tr.Status()
+	assert.Equal(t, 3, st.Turns)
+	assert.Equal(t, 7590, st.ProfileTokens, "the profile stays the session's first request")
+	assert.Equal(t, 113, st.Usage.InputTokens+st.Usage.CacheReadTokens)
+	assert.Equal(t, 45, st.Usage.OutputTokens)
+	assert.InDelta(t, 0.75, st.Usage.CostUSD, 1e-9)
+}
+
 func TestTracker_Halted(t *testing.T) {
 	t.Parallel()
 	t.Run("a working session becomes idle", func(t *testing.T) {
 		t.Parallel()
 		tr := NewTracker(fixedClock())
-		tr.Resume(0, 0)
+		tr.Resume(0, 0, session.Usage{})
 		tr.Wrote()
 		require.Equal(t, session.StateWorking, tr.Status().State)
 		tr.Halted()

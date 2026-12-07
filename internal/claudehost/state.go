@@ -69,9 +69,13 @@ func (t *Tracker) Waiting() {
 }
 
 // Resume records a session recovered from disk: turns results were seen
-// before, nothing runs, and it waits for a message.
-func (t *Tracker) Resume(turns, profileTokens int) {
+// before, nothing runs, and it waits for a message. prior is the usage those
+// turns added: it is the base the next results add to, so the totals keep
+// growing across a restart. status.json keeps the prompt side as one number,
+// so it comes back as input tokens.
+func (t *Tracker) Resume(turns, profileTokens int, prior session.Usage) {
 	t.turns = turns
+	t.usage = prior
 	t.profileTokens = profileTokens
 	t.profileFixed = turns > 0
 	t.profileID = ""
