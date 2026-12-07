@@ -306,6 +306,21 @@ func TestWaitOutcome(t *testing.T) {
 	t.Run("finished with no result and not blocked is missing", func(t *testing.T) {
 		assert.Equal(t, "missing", waitOutcome(&childState{finished: true}))
 	})
+	t.Run("a resumed interrupted child reports the verdict its resumed run recorded", func(t *testing.T) {
+		interrupted := &lifetime.Blocked{Reason: lifetime.BlockedInterrupted, Detail: "the ws daemon restarted during turn 1; the message was not resent"}
+		for verdict, want := range map[string]string{"PASS": "pass", "FAIL": "fail"} {
+			rec := machine.Record{Result: &machine.Result{Verdict: verdict}}
+			assert.Equal(t, want, waitOutcome(&childState{finished: true, record: rec, blocked: interrupted}), verdict)
+		}
+		rec := machine.Record{Result: &machine.Result{Verdict: "PASS"}}
+		require.NoError(t, childFinishedError("a", &rec, nil))
+		require.NoError(t, childFinishedError("a", &rec, interrupted))
+	})
+	t.Run("an explicitly stopped child with no verdict is missing, not interrupted", func(t *testing.T) {
+		s := childState{finished: true, status: string(lifetime.StateStopped)}
+		assert.Equal(t, "missing", waitOutcome(&s))
+		requireCode(t, codeChildFailed, childFinishedError("a", &machine.Record{}, nil))
+	})
 }
 
 func TestChildFinishedError_blocked(t *testing.T) {

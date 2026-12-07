@@ -72,6 +72,17 @@ its `blocked.detail` says which turn. A person's `ws continue <id>` sends it
 a continue message; send your own with the daemon only if a person asks. `role` is the role it was spawned with, or `null`; `result` is
 `null` until it records one.
 
+The full list of `outcome` values is `pass`, `fail`, `missing`, `pending`,
+`approval`, `input`, `signed_out`, `limited`, `failed` and `interrupted`. A
+recorded verdict always wins: a child that was blocked or `interrupted` and
+was then resumed (a person's `ws continue <id>`, or a message) and recorded a
+verdict reports `pass` or `fail` from the verdict its resumed run recorded,
+and the interruption is no longer shown. With no verdict, the block's reason
+is the outcome, and a child with no verdict and no block is `missing`: so a
+headless child stopped on purpose (`ws stop`, or `ws machine rm`) is
+`missing`, not `interrupted`. `interrupted` is only for a turn a daemon
+restart or a dead `claude` cut off.
+
 `blocked` is `{"reason", "detail"}` when the child can't go on by itself
 (a permission prompt, input it is waiting for, not signed in), else `null`.
 `signed_out`: the child's Claude Code isn't signed in; tell a person, don't

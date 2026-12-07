@@ -136,7 +136,13 @@ func waitOutcome(s *childState) string
 
 So `outcome` gains the values `approval`, `input`, `signed_out`,
 `limited` and `failed` (and `interrupted` for headless children, §8) (documented in `docs/design/machine-orch` reference
-and `ws llm machine wait`). Exit code and error code are unchanged:
+and `ws llm machine wait`). The complete set is `pass`, `fail`, `missing`,
+`pending`, `approval`, `input`, `signed_out`, `limited`, `failed` and
+`interrupted`. A recorded verdict wins over a block (an interrupted child that
+was resumed and finished reports the verdict its resumed run recorded: the
+host clears `Interrupted` when the next message is written), and an explicit
+stop with no verdict is `missing` (the host clears it on stop). Pinned by
+`TestWaitOutcome`, and for the host clearing `Interrupted` on send and stop, `TestSession_Shutdown` ("idle after go on"). Exit code and error code are unchanged:
 `child_failed`, with the message `<id> is blocked (<reason>: <detail>)
 and recorded no verdict`. `ws machine logs` adds the same `blocked` field
 and, for a `--bg` child Claude Code no longer lists, says `session not
@@ -696,7 +702,7 @@ runs.
   `Blocked` (§7). `Session.Runner = "claude-headless"`.
 - `ws machine logs` for such a child prints `transcript.jsonl` events
   (unchanged code path) and `runner: "claude-headless"`.
-- `ws continue` (usage limits): for a `claude-headless` child in
+- `ws continue` (a person's command, not an agent's; usage limits): for a `claude-headless` child in
   `limited`, it sends `ContinueMessage` through `SendRunner` once
   `resets_at` has passed, instead of typing into a PTY. For an
   `interrupted` child, `ws continue <id>` run by a person sends
@@ -1067,3 +1073,26 @@ skips with a message.
   interface (ADR 0093, alternatives).
 - A daemon bug or panic now takes the sessions' current turns with it;
   the boot step recovers the conversations.
+
+## 13. Follow-ups
+
+Not defects of this change; known gaps to schedule.
+
+- `ws machine` has no verb to send a message to a running headless child
+  (the provider has `Send`, and the daemon's `POST /v1/runners/{id}/send`
+  exists). A parent can only start a new child, and a person's `ws continue`
+  sends the continue message to an interrupted or limited one.
+- Every `ws machine children` call prints the pre-existing `air`
+  environment warning. It is not caused by the runner and predates
+  this work.
+- A default (non-headless, `--bg`) child shares `~/.claude` with its parent
+  and every other child, and the spawn warns about it. A `claude-headless`
+  child always runs on the shared config dir too (the workspace-own dir is
+  reserved); only `--runner claude` without `--claude-config-dir shared`
+  can get a dir of its own.
+- `CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR` (§6.1) is undocumented and unused.
+
+## 14. Owner checks
+
+What only the owner can verify is in [owner-checklist.md](owner-checklist.md),
+with the exact commands and the expected output.

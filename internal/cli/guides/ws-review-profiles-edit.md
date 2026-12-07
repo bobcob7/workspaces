@@ -34,7 +34,7 @@ already running keep the guide they started with.
 ```json
 {"name": "go", "description": "Go, our way", "when": "auto", "match": ["*.go", "go.mod"],
  "model": "", "builtin": false, "source": "override", "guide": "Anchor a concurrency finding…",
- "path": "/home/me/.config/ws/review/profiles/go.md", "warnings": []}
+ "path": "<config dir>/review/profiles/go.md", "warnings": []}
 ```
 
 ## Exit codes

@@ -1,7 +1,7 @@
 # ws machine
 
 ```
-ws machine spawn [--runner claude|ws] [--endpoint <name>] [--name <name>] [--offline] [--hidden] [--role <name> [--var KEY=VALUE]...] [<spec>...] -- "<prompt>" [<claude args>... | --model <m>]
+ws machine spawn [--runner claude|ws|claude-headless] [--endpoint <name>] [--name <name>] [--offline] [--hidden] [--role <name> [--var KEY=VALUE]...] [<spec>...] -- "<prompt>" [<claude args>... | --model <m>]
 ws machine wait [--any] [--timeout <duration>] <workspace>...
 ws machine result <VERDICT> [--file <path> | --file -]
 ws machine children [--all]
@@ -76,7 +76,7 @@ Run `ws llm machine <op>` for each one's guide.
 | Situation                                       | Error code            | Exit |
 | ----------------------------------------------- | --------------------- | ---- |
 | Run outside a workspace                         | `outside_workspace`   | 2    |
-| An unknown operation, or wrong arguments or flags; `--runner` isn't claude or ws; `--endpoint` with claude; after a ws child's prompt, anything but `--model <m>` | `usage` | 2    |
+| An unknown operation, or wrong arguments or flags; `--runner` isn't claude, ws or claude-headless; `--endpoint` with claude-headless; `--endpoint` with claude; after a ws child's prompt, anything but `--model <m>` | `usage` | 2    |
 | `result`: a malformed or disallowed verdict, or a bad report | `result_invalid` | 2 |
 | `roles add`, `edit`: an invalid role            | `role_invalid`        | 2    |
 | `spawn --role`, `roles`: no role has the name   | `role_unknown`        | 3    |
