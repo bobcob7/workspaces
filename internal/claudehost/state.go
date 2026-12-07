@@ -19,6 +19,7 @@ type Tracker struct {
 	pending       *session.Approval
 	usage         session.Usage
 	profileTokens int
+	profileFixed  bool
 	resetsAt      *time.Time
 	updated       time.Time
 }
@@ -69,6 +70,7 @@ func (t *Tracker) Waiting() {
 func (t *Tracker) Resume(turns, profileTokens int) {
 	t.turns = turns
 	t.profileTokens = profileTokens
+	t.profileFixed = turns > 0
 	t.pending = nil
 	t.setState(session.StateIdle, "")
 }
@@ -127,6 +129,7 @@ func (t *Tracker) apply(ev *claude.StreamEvent) {
 	case ev.Message != nil && ev.Message.Error == "authentication_failed":
 		t.setState(session.StateSignedOut, ev.Message.Error)
 	case ev.Message != nil:
+		t.fixProfile(ev.Message)
 		t.turnStarted()
 	case ev.Result != nil:
 		t.result(ev.Result, ev.Raw)
@@ -157,8 +160,21 @@ func (t *Tracker) turnStarted() {
 	}
 }
 
+// fixProfile fixes the profile size from the first assistant message's usage,
+// which is the first request: input, cache creation and cache read tokens. A
+// result's usage sums every request of the turn, so it would over-report
+// whenever a turn uses a tool.
+func (t *Tracker) fixProfile(m *claude.StreamMessage) {
+	if t.profileFixed || m.Role != "assistant" || m.Usage == nil {
+		return
+	}
+	t.profileTokens = m.Usage.InputTokens + m.Usage.CacheCreationInputTokens + m.Usage.CacheReadInputTokens
+	t.profileFixed = true
+}
+
 // result ends a turn. It counts the turn, adds its usage, fixes the profile
-// size from the first result's usage (even when that is zero), clears any
+// size from the first result's usage when no assistant message did (even when
+// that is zero), clears any
 // pending approval, and sets the state from the turn's outcome. raw is the
 // result line, for the usage limit's reset time.
 func (t *Tracker) result(r *claude.StreamResult, raw []byte) {
@@ -168,7 +184,8 @@ func (t *Tracker) result(r *claude.StreamResult, raw []byte) {
 	t.usage.CacheCreationTokens += r.Usage.CacheCreationInputTokens
 	t.usage.CacheReadTokens += r.Usage.CacheReadInputTokens
 	t.usage.CostUSD += r.CostUSD
-	if t.turns == 1 {
+	if !t.profileFixed {
+		t.profileFixed = true
 		t.profileTokens = r.Usage.InputTokens + r.Usage.CacheCreationInputTokens + r.Usage.CacheReadInputTokens
 	}
 	t.pending = nil

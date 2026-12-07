@@ -219,6 +219,28 @@ func TestTracker_Observe(t *testing.T) {
 		tr.Observe(parseLine(t, `{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"ok","usage":{"input_tokens":5,"cache_creation_input_tokens":7,"cache_read_input_tokens":11,"output_tokens":2}}`))
 		assert.Equal(t, 23, tr.Status().ProfileTokens)
 	})
+	t.Run("profile tokens come from the first request of a multi-request turn", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		observeAll(tr, fixture(t, "multi_request_turn"))
+		assert.Equal(t, 7590, tr.Status().ProfileTokens)
+		assert.Equal(t, 8623+12+23674, tr.Status().Usage.CacheCreationTokens+tr.Status().Usage.InputTokens+tr.Status().Usage.CacheReadTokens)
+	})
+	t.Run("a later turn's first request does not move the profile", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		observeAll(tr, fixture(t, "multi_request_turn"))
+		observeAll(tr, fixture(t, "multi_request_turn")[2:4])
+		tr.Observe(parseLine(t, `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":1,"cache_creation_input_tokens":2,"cache_read_input_tokens":3}}}`))
+		assert.Equal(t, 7590, tr.Status().ProfileTokens)
+	})
+	t.Run("a resumed session keeps its profile", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		tr.Resume(2, 7590)
+		tr.Observe(parseLine(t, `{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":1,"cache_creation_input_tokens":2,"cache_read_input_tokens":3}}}`))
+		assert.Equal(t, 7590, tr.Status().ProfileTokens)
+	})
 	t.Run("a first result with no tokens fixes the profile at zero", func(t *testing.T) {
 		t.Parallel()
 		tr := NewTracker(fixedClock())
