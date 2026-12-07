@@ -395,7 +395,7 @@ func TestApp_runMachineWait_claudeHeadless(t *testing.T) {
 	writePassResult(t, e, "a")
 	entry := []lifetime.Entry{{Workspace: machineTree()[2], Session: &lifetime.Session{
 		Kind: lifetime.KindAgent, ID: "rn-3f2a9c1e", State: lifetime.StateIdle, Runner: lifetime.RunnerClaudeHeadless, Model: "haiku",
-		Headless: &lifetime.HeadlessInfo{ClaudeVersion: "2.1.337", Model: "haiku", Turns: 2, CostUSD: 0.5,
+		Headless: &lifetime.HeadlessInfo{ClaudeVersion: "2.1.337", Model: "haiku", ConfigDir: "/cfg/shared", Turns: 2, CostUSD: 0.5,
 			Usage: agent.Usage{Requests: 2, PromptTokens: 40, CompletionTokens: 8}},
 	}}}
 	e.lifetime.ListFunc = func(context.Context) (lifetime.Listing, error) { return lifetime.Listing{Workspaces: entry}, nil }
@@ -405,6 +405,8 @@ func TestApp_runMachineWait_claudeHeadless(t *testing.T) {
 	assert.Nil(t, item.WSRunner)
 	require.NotNil(t, item.ClaudeHeadless)
 	assert.Equal(t, "2.1.337", *item.ClaudeHeadless.ClaudeVersion)
+	require.NotNil(t, item.ClaudeHeadless.ConfigDir)
+	assert.Equal(t, "/cfg/shared", *item.ClaudeHeadless.ConfigDir)
 	assert.Equal(t, 2, item.ClaudeHeadless.Turns)
 	assert.Equal(t, agent.Usage{Requests: 2, PromptTokens: 40, CompletionTokens: 8}, item.ClaudeHeadless.Usage)
 	assert.InDelta(t, 0.5, item.ClaudeHeadless.CostUSD, 1e-9)
