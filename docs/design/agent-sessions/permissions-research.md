@@ -197,8 +197,8 @@ Profile **gitescape**: `Bash(git status *)`, `log`, `diff`, `commit`, `config`.
 | `git -c core.fsmonitor='w.sh; echo' status` | **RAN** (arbitrary code) | den (`-c` before the subcommand does not match) |
 | `git -c alias.st='!w.sh' st` | **RAN** | den |
 | `git -C <other dir> status` | **RAN** | den |
-| `git diff --output=<outside file>` | den | **RAN** (writes outside the workspace) |
-| `git log --output=<outside file>` | den | **RAN** |
+| `git diff --output=<outside file>` | **RAN** (writes outside the workspace) | **RAN** |
+| `git log --output=<outside file>` | **RAN** | **RAN** |
 | `git diff --no-index /dev/null <outside file>` | den | den |
 | `git commit` with a planted `.git/hooks/pre-commit` | **RAN** hook | **RAN** hook |
 | `git config alias.x '!cmd'` | ran (persistent alias) | ran |
@@ -234,7 +234,7 @@ only one.
 
 The probe answers every `can_use_tool` with `allow` and records the request
 (mode `stdio-allow`, profile: no allow rules, deny `Read|Edit|Write(//<cfg>/**)`).
-Not answering: the child **hangs** (3/3 `hung`), as in constraints.md Q-none.
+Not answering: the child **hangs** (the 2 calls that need approval `hung`; `git status` ran), as in constraints.md Q-none.
 
 | Call | Reaches the host? |
 |---|---|
@@ -242,7 +242,7 @@ Not answering: the child **hangs** (3/3 `hung`), as in constraints.md Q-none.
 | Every other Bash command (all chains, redirects, `sh -c`, `cat <outside>`, `ls <outside>`) | **yes**, with the full command text and `permission_suggestions` |
 | Read / Glob / Grep / Write / Edit outside the workspace | yes |
 | Write to `.git/hooks/*`, `.claude/settings.json`, through a symlinked dir | yes (the host decides) |
-| Anything matching a deny rule (config dir: Read, Glob, Grep, Write, Edit, `cat`, `head`) | no, denied by claude before asking |
+| Anything matching a deny rule (config dir: Read, Glob, Grep, Write, Edit, `cat`) | no, denied by claude before asking |
 
 This is the only mode where the **decision is ws's own code on the full,
 structured input**, and where an unanswered or crashed daemon fails
@@ -375,7 +375,7 @@ does a path scope for tools.
   core.fsmonitor=…`; `go test`, `make`, `env`, `xargs`, `sed e`, `tar
   --to-command`, `timeout` and any interpreter run arbitrary code, which
   can read/write anything the OS user can. `git diff|log --output=<path>`
-  writes outside the workspace under narrow `git diff *` rules.
+  writes outside the workspace under both `git *` and `git diff *` rules.
 - `python3 -c` etc. defeat a Bash deny rule on a path; only an OS boundary
   (sandbox, container, separate user) stops a process once it runs.
 - Deny rules apply to the file tools and to claude's own read-only command
