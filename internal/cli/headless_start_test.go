@@ -73,16 +73,18 @@ func TestApp_startHeadlessAgent(t *testing.T) {
 		e := newRunnerEnv(t, headlessToml)
 		got, err := e.app.startHeadlessAgent(t.Context(), runnerStart{Name: "Fix Login", Parent: "plan", Prompt: "fix it", Model: "haiku"})
 		require.NoError(t, err)
-		assert.Regexp(t, uuidV4, got.Session)
+		assert.Regexp(t, uuidV4, got.Conversation)
 		assert.Equal(t, "haiku", got.Model)
 		run := readRun(t, e, "fix-login-d8efb24f")
+		assert.Equal(t, run.Session, got.Session, "the session is the ws-owned id in run.toml, not the conversation")
+		assert.NotEqual(t, got.Conversation, got.Session)
 		assert.Equal(t, runner.KindClaudeHeadless, run.Kind)
 		assert.True(t, strings.HasPrefix(run.Session, runner.SessionPrefix))
 		assert.Equal(t, "fix it", run.Prompt)
 		assert.Equal(t, "plan", run.Parent)
 		assert.Equal(t, "haiku", run.Model)
 		require.NotNil(t, run.Claude)
-		assert.Equal(t, got.Session, run.Claude.Conversation)
+		assert.Equal(t, got.Conversation, run.Claude.Conversation)
 		assert.Empty(t, run.Claude.ConfigDir)
 		assert.Equal(t, "haiku", run.Claude.Model)
 		assert.Equal(t, "strict", run.Claude.Policy)
@@ -97,8 +99,8 @@ func TestApp_startHeadlessAgent(t *testing.T) {
 		require.Len(t, e.store.RecordAgentSessionCalls(), 1)
 		assert.Equal(t, workspace.AgentSession{
 			Kind: workspace.SessionRunner, RunnerSessionID: run.Session, Runner: workspace.RunnerClaudeHeadless,
-			Ref:          workspace.Ref{Provider: workspace.ProviderClaude, ID: got.Session},
-			Conversation: got.Session,
+			Ref:          workspace.Ref{Provider: workspace.ProviderClaude, ID: got.Conversation},
+			Conversation: got.Conversation,
 		}, e.store.RecordAgentSessionCalls()[0].A)
 		require.Len(t, e.daemon.StartRunnerCalls(), 1)
 		assert.Equal(t, "fix-login-d8efb24f", e.daemon.StartRunnerCalls()[0].ID)
@@ -200,6 +202,7 @@ func TestApp_runMachineSpawn_headless(t *testing.T) {
 		var got struct {
 			ID       string  `json:"id"`
 			Session  string  `json:"session"`
+			Conv     string  `json:"conversation_id"`
 			Parent   *string `json:"parent"`
 			Runner   string  `json:"runner"`
 			Model    *string `json:"model"`
@@ -209,7 +212,9 @@ func TestApp_runMachineSpawn_headless(t *testing.T) {
 		}
 		require.NoError(t, json.Unmarshal(e.stdout.Bytes(), &got), e.stdout.String())
 		assert.Equal(t, "fix-login-d8efb24f", got.ID)
-		assert.Regexp(t, uuidV4, got.Session)
+		assert.Regexp(t, uuidV4, got.Conv)
+		assert.Equal(t, readRun(t, e, got.ID).Session, got.Session, "the session is the ws id in run.toml")
+		assert.True(t, strings.HasPrefix(got.Session, runner.SessionPrefix))
 		require.NotNil(t, got.Parent)
 		assert.Equal(t, "plan", *got.Parent)
 		assert.Equal(t, "claude-headless", got.Runner)
@@ -217,7 +222,7 @@ func TestApp_runMachineSpawn_headless(t *testing.T) {
 		assert.Equal(t, "haiku", *got.Model)
 		assert.Equal(t, "strict", got.PermissionPolicy)
 		assert.Nil(t, got.WSRunner)
-		assert.Equal(t, got.Session, readRun(t, e, got.ID).Claude.Conversation)
+		assert.Equal(t, got.Conv, readRun(t, e, got.ID).Claude.Conversation)
 	})
 	t.Run("a role routed to claude-headless in config.toml starts one", func(t *testing.T) {
 		e := newRunnerEnv(t, headlessToml)
@@ -288,6 +293,22 @@ func TestCheckSpawnFlags(t *testing.T) {
 	t.Run("a ws child on another environment stays fine", func(t *testing.T) {
 		require.NoError(t, checkSpawnFlags("", true, config.RunnerWS))
 	})
+}
+
+func TestHeadlessSpawnJSON(t *testing.T) {
+	e := newRunnerEnv(t, headlessToml)
+	e.app.global.json = true
+	started, err := e.app.startHeadlessAgent(t.Context(), runnerStart{Name: "Fix Login", Prompt: "fix it"})
+	require.NoError(t, err)
+	result := func(r claudeResult) any { return headlessSpawnJSON("", &started, &r) }
+	require.NoError(t, e.app.printClaudeResult(&started.Workspace, started.Session, result))
+	var got map[string]any
+	require.NoError(t, json.Unmarshal(e.stdout.Bytes(), &got))
+	run := readRun(t, e, "fix-login-d8efb24f")
+	assert.Equal(t, run.Session, got["session"], "spawn prints the id run.toml holds, which children and wait show")
+	assert.True(t, strings.HasPrefix(got["session"].(string), runner.SessionPrefix))
+	assert.Equal(t, run.Claude.Conversation, got["conversation_id"])
+	assert.Equal(t, "claude-headless", got["runner"])
 }
 
 // writeRoleFile stores a minimal role named name, so that the role's

@@ -160,13 +160,35 @@ provider = "claude"                   # "claude" | "ws"; "" for a shell
 provider_session = "fe9beab7"         # the id Ref.ID holds: --bg short id, headless uuid, rn- id
 runner = "claude-bg"                  # "claude-bg" | "claude-headless" | "ws"
 conversation = "fe9beab7-022a-4e0f-875a-b183ded4c257"  # Claude's uuid ("" when unknown)
-config_dir = ""                       # CLAUDE_CONFIG_DIR the session runs with; "" = the base
+config_dir = ""                       # CLAUDE_CONFIG_DIR the session runs with; "" = the base (shared) dir
 ```
 
 A headless session has `kind = "runner"` (it is supervised like one, ADR
 0063), `runner_session_id = "rn-…"`, `provider = "claude"`,
 `runner = "claude-headless"`, and `provider_session = conversation =` the
 uuid ws chose.
+
+**Decision (F5): one stable ws-owned session id.** The id a person or agent
+sees for a headless child is `runner_session_id` (`rn-…`), made once at
+spawn and written to `run.toml` (`session`) and to this record. It is the
+`session` of `ws machine spawn`, `children`, `wait`, `logs` and `ws list`
+(`session.id`), and of `status.json`; a daemon restart or takeover reads it
+and never makes a new one. Claude's conversation uuid is a separate field:
+`conversation` here, `[claude] conversation` in `run.toml`, `conversation_id`
+in spawn's JSON and in `claude_headless`. Runners `claude` (`--bg`, id from
+`claude agents`/`claude logs`) and `ws` (`rn-`) keep their ids as before.
+
+**Decision (F5): empty `config_dir` is the base (shared) dir.** The record
+and `run.toml` carry `config_dir` always; `""` means the daemon's own
+(base) Claude config. Today every headless child runs on that shared dir:
+`checkClaudeConfigDirFlag` rejects `--claude-config-dir` with `--runner
+claude-headless`, and `startHeadlessAgent` always writes `config_dir = ""`, so
+`[claude] config_dir` in `config.toml` and `WS_CLAUDE_CONFIG_DIR` do not apply
+to it. A non-empty value (mode `workspace`, a dir of the run's own) is
+reserved: no code path produces it yet. Nothing
+hardcodes a path: the base comes from the daemon's `CLAUDE_CONFIG_DIR` or
+`HOME`, and `ws`'s own config dir from `WS_CONFIG_DIR` or the platform
+default (on macOS the desktop uses `~/Library/Application Support/workspaces`).
 
 `internal/workspace/session.go`:
 
@@ -942,8 +964,11 @@ re-measured. `claude_version` is recorded at each `system/init` and kept.
 
 **Headless status object.** `ws list` and `ws machine wait` give a
 `claude-headless` child `"ws_runner": null` and a `claude_headless` object
-(`claude_version`, `model`, `config_dir`, `turns`, `profile_tokens`, `usage`,
-`cost_usd`), built by `lifetime` from `status.json` and `run.toml`; the key is
+(`claude_version`, `model`, `conversation_id`, `config_dir`,
+`config_dir_mode`, `turns`, `profile_tokens`, `usage`, `cost_usd`;
+`config_dir_mode` is `shared` when `config_dir` is `null`, else `workspace`
+(reserved: a headless child always runs on the shared dir for now),
+and `null` when `run.toml` can't be read), built by `lifetime` from `status.json` and `run.toml`; the key is
 left out for other runners, so their JSON is unchanged. The permission
 policy is not in it (F1b).
 

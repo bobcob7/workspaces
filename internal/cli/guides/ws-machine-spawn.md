@@ -154,7 +154,10 @@ Output is always JSON; `--json` changes nothing.
 }
 ```
 
-For a `ws` child, `session` is the runner's id (`rn-…`) and:
+For a `claude-headless` child, `session` is its own `rn-…` id, kept by
+`children`, `wait` and `ws list` and across daemon restarts, and
+`conversation_id` is Claude's conversation uuid (the key is left out for
+other children). For a `ws` child, `session` is the runner's id (`rn-…`) and:
 
 ```json
 "runner": "ws",

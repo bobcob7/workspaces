@@ -89,6 +89,21 @@ func TestFiles_WriteRun(t *testing.T) {
 		assert.Equal(t, KindClaudeHeadless, got.Kind)
 		assert.Equal(t, want.Claude, got.Claude)
 	})
+	t.Run("a claude-headless run keeps its ws session id and an empty config dir, which means the shared dir", func(t *testing.T) {
+		files := FilesFor(t.TempDir(), "ws-1")
+		want := Run{Session: "rn-3f2a9c1e", Kind: KindClaudeHeadless, Claude: &ClaudeRun{Conversation: "11111111-2222-4333-8444-555555555555"}}
+		require.NoError(t, files.WriteRun(&want))
+		got, err := files.ReadRun()
+		require.NoError(t, err)
+		assert.Equal(t, "rn-3f2a9c1e", got.Session)
+		assert.Empty(t, got.Claude.ConfigDir)
+		assert.Equal(t, ConfigDirShared, got.Claude.ConfigDirMode())
+		raw, err := os.ReadFile(files.path(runFile))
+		require.NoError(t, err)
+		assert.Contains(t, string(raw), "config_dir = \"\"", "the key is written, empty")
+		want.Claude.ConfigDir = "/cfg/state/ws-1/claude"
+		assert.Equal(t, ConfigDirWorkspace, want.Claude.ConfigDirMode())
+	})
 	t.Run("a ws run writes no kind and no claude table", func(t *testing.T) {
 		files := FilesFor(t.TempDir(), "ws-1")
 		want := sampleRun()

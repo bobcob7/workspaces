@@ -18,6 +18,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/agent"
 	"github.com/bobcob7/workspaces/internal/mcp"
+	"github.com/bobcob7/workspaces/internal/runner"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
@@ -272,7 +273,13 @@ type HeadlessInfo struct {
 	Model string
 	// ConfigDir is the CLAUDE_CONFIG_DIR the run set; "" for the daemon's own.
 	ConfigDir string
-	Turns     int
+	// ConfigDirMode is ConfigDirShared or ConfigDirWorkspace; "" when the
+	// run isn't readable, so it isn't guessed.
+	ConfigDirMode string
+	// Conversation is Claude's conversation uuid, from run.toml; "" when
+	// the run isn't readable. Not the session id, which ws owns.
+	Conversation string
+	Turns        int
 	// ProfileTokens is the first request of the session: the fixed cost of
 	// its prompt and tools; 0 until known.
 	ProfileTokens int
@@ -280,6 +287,12 @@ type HeadlessInfo struct {
 	Usage   agent.Usage
 	CostUSD float64
 }
+
+// HeadlessInfo.ConfigDirMode values.
+const (
+	ConfigDirShared    = runner.ConfigDirShared
+	ConfigDirWorkspace = runner.ConfigDirWorkspace
+)
 
 // Entry is a workspace and its session. Session is nil while the session
 // is still being recorded.

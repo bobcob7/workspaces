@@ -146,8 +146,14 @@ type claudeHeadlessJSON struct {
 	ClaudeVersion *string `json:"claude_version"`
 	// Model is the model the agent was asked for, null for claude's default.
 	Model *string `json:"model"`
+	// ConversationID is Claude's conversation uuid, null while unreadable.
+	// The session id is the ws one (session.id), never this.
+	ConversationID *string `json:"conversation_id"`
 	// ConfigDir is the CLAUDE_CONFIG_DIR the run set, null for the daemon's own.
 	ConfigDir *string `json:"config_dir"`
+	// ConfigDirMode is "shared" (config_dir null: the daemon's own dir) or
+	// "workspace" (config_dir is the run's own dir), null while unreadable.
+	ConfigDirMode *string `json:"config_dir_mode"`
 	// Turns is the turns answered so far, across restarts.
 	Turns int `json:"turns"`
 	// ProfileTokens is the size of the session's first request, 0 until known.
@@ -165,13 +171,15 @@ func listClaudeHeadless(info *lifetime.HeadlessInfo) *claudeHeadlessJSON {
 		return nil
 	}
 	return &claudeHeadlessJSON{
-		ClaudeVersion: optional(info.ClaudeVersion),
-		Model:         optional(info.Model),
-		ConfigDir:     optional(info.ConfigDir),
-		Turns:         info.Turns,
-		ProfileTokens: info.ProfileTokens,
-		Usage:         info.Usage,
-		CostUSD:       info.CostUSD,
+		ClaudeVersion:  optional(info.ClaudeVersion),
+		Model:          optional(info.Model),
+		ConversationID: optional(info.Conversation),
+		ConfigDir:      optional(info.ConfigDir),
+		ConfigDirMode:  optional(info.ConfigDirMode),
+		Turns:          info.Turns,
+		ProfileTokens:  info.ProfileTokens,
+		Usage:          info.Usage,
+		CostUSD:        info.CostUSD,
 	}
 }
 

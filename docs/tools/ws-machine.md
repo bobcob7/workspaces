@@ -116,7 +116,7 @@ instead, as described under [Runners](#runners).
 | `--env-scope <name>` | Narrow the child's scope to these environments, a subset of yours; repeatable |
 | `--runner claude\|ws\|claude-headless` | Which agent runs the child. Default: the role's `runner` in `[runner.roles]`, else `claude` |
 | `--endpoint <name>` | With `--runner ws`: another endpoint from `config.toml`, instead of the model's. `usage` with `claude` |
-| `--claude-config-dir <mode>` | `auto`, `workspace` or `shared`: the Claude Code config the child runs under ([0085](../adrs/0085-per-workspace-claude-config.md)); `usage` with `--env` or `--runner ws` |
+| `--claude-config-dir <mode>` | `auto`, `workspace` or `shared`: the Claude Code config the child runs under ([0085](../adrs/0085-per-workspace-claude-config.md)); `usage` with `--env`, `--runner ws` or `--runner claude-headless` (a headless child always runs on the shared Claude config dir for now; `workspace` is reserved for it) |
 
 Without `--role`, the prompt after `--` is required (`usage`).
 

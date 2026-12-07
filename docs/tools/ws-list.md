@@ -198,9 +198,13 @@ agent has answered. `session.ws_runner` is `null` unless `runner` is `ws`; then
 it is `{"model_alias", "endpoint", "step", "max_steps", "restarts", "usage",
 "mcp", "exit", "endpoint_changes"}`, where `endpoint` and `model` are the ones
 the run uses now. A `claude-headless` child has `ws_runner: null` and
-`session.claude_headless` instead, `{"claude_version", "model", "config_dir",
-"turns", "profile_tokens", "usage", "cost_usd"}` (left out for other sessions;
-the totals survive daemon restarts). `stale` is `true`
+`session.claude_headless` instead, `{"claude_version", "model", "conversation_id",
+"config_dir", "config_dir_mode", "turns", "profile_tokens", "usage", "cost_usd"}` (left out for other sessions;
+the totals survive daemon restarts). `session.id` is the child's `rn-` id, the
+same in every command and across daemon restarts; `conversation_id` is
+Claude's uuid. `config_dir_mode` is `shared` (`config_dir` is `null`: the
+daemon's own Claude config) or `workspace` (`config_dir` is the run's own dir; reserved, since a
+headless child always runs on the shared dir for now). `stale` is `true`
 when the session's process started before the background service's
 process, both start times read from the operating system; the service's
 pid comes from `claude daemon status`. It is `false` for an agent without

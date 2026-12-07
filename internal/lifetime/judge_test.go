@@ -588,7 +588,21 @@ func TestReader_runner_claudeHeadless(t *testing.T) {
 		run := &runner.Run{Claude: &runner.ClaudeRun{Model: "haiku", ConfigDir: "/cfg/shared"}}
 		sess := judgedRun(t, nil, run, "working")
 		require.NotNil(t, sess.Headless)
-		assert.Equal(t, &HeadlessInfo{Model: "haiku", ConfigDir: "/cfg/shared"}, sess.Headless)
+		assert.Equal(t, &HeadlessInfo{Model: "haiku", ConfigDir: "/cfg/shared", ConfigDirMode: ConfigDirWorkspace}, sess.Headless)
+	})
+	t.Run("an empty run config dir is the shared dir, and the conversation is the run's", func(t *testing.T) {
+		run := &runner.Run{Session: "rn-3f2a9c1e", Claude: &runner.ClaudeRun{Model: "haiku", Conversation: "0b6c5e8a-1c0f-4d57-9a6e-6b0e4d2f7a11"}}
+		sess := judgedRun(t, &runner.Status{State: "idle"}, run, "working")
+		require.NotNil(t, sess.Headless)
+		assert.Equal(t, "rn-3f2a9c1e", sess.ID, "the id is the ws-owned one")
+		assert.Equal(t, ConfigDirShared, sess.Headless.ConfigDirMode)
+		assert.Empty(t, sess.Headless.ConfigDir)
+		assert.Equal(t, "0b6c5e8a-1c0f-4d57-9a6e-6b0e4d2f7a11", sess.Headless.Conversation)
+	})
+	t.Run("without a run the config dir mode is unknown, not guessed", func(t *testing.T) {
+		sess := judged(t, &runner.Status{State: "idle"}, "working")
+		require.NotNil(t, sess.Headless)
+		assert.Empty(t, sess.Headless.ConfigDirMode)
 	})
 	t.Run("the status model is the fallback without a run model", func(t *testing.T) {
 		sess := judgedRun(t, &runner.Status{State: "idle", Model: "sonnet"}, &runner.Run{Claude: &runner.ClaudeRun{ConfigDir: "/cfg/shared"}}, "working")

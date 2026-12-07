@@ -151,7 +151,10 @@ D10 says how `ws` resumes.
 becomes version 3 and records `provider`, `provider_session` (the id the
 provider uses), `conversation` (Claude's uuid), `config_dir` and
 `runner` (`claude-bg`, `claude-headless` or `ws`) for every agent,
-`--bg` ones included. `ws` dispatches every command by this record, never
+`--bg` ones included. A headless child's id is its `rn-` runner session
+id, made at spawn and stable across daemon restarts; Claude's uuid is the
+separate `conversation`. An empty `config_dir` means the base (shared) dir.
+`ws` dispatches every command by this record, never
 by which listing a session appears in.
 
 **D4. The minimal profile.** The daemon always passes
