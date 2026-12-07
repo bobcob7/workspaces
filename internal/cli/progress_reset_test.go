@@ -1,15 +1,18 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/BurntSushi/toml"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bobcob7/workspaces/internal/machine"
+	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
 func TestApp_machineProgressReset(t *testing.T) {
@@ -42,6 +45,22 @@ func TestApp_machineProgressReset(t *testing.T) {
 		assert.InDelta(t, 6, rollup["total"], 0)
 		assert.InDelta(t, 4, rollup["done"], 0)
 		assert.InDelta(t, 4, rollup["retained"], 0)
+	})
+	t.Run("reset --own clears the note, keeps name and total, refreshes updated_at and ancestors", func(t *testing.T) {
+		e := newProgressApp(t)
+		e.app.now = testNow
+		store := machine.NewStore(e.app.paths.State)
+		require.NoError(t, store.WriteProgress("boss", "plan", &machine.Progress{Name: "build", Total: 4, Done: 1, Note: "tests", UpdatedAt: testNow().Add(-time.Hour)}))
+		require.Equal(t, exitOK, runMachine(t, e, "machine", "progress", "reset", "--own"), e.stderr.String())
+		got, err := store.ReadProgress("boss", "plan")
+		require.NoError(t, err)
+		require.NotNil(t, got)
+		assert.Equal(t, "build", got.Name)
+		assert.Equal(t, 4, got.Total)
+		assert.Equal(t, 0, got.Done)
+		assert.Empty(t, got.Note)
+		assert.True(t, got.UpdatedAt.Equal(testNow()), "updated_at is %v, want %v", got.UpdatedAt, testNow())
+		assert.Equal(t, []string{"boss"}, got.Ancestors)
 	})
 	t.Run("reset --removed forgets removed children and keeps your own done steps", func(t *testing.T) {
 		e := newProgressApp(t)
@@ -129,6 +148,31 @@ func TestApp_progressReset(t *testing.T) {
 	})
 }
 
+func TestAncestorsOf(t *testing.T) {
+	// chain is n0 under n1 under … under n<last>, so n0 has last ancestors.
+	chain := func(last int) []workspace.Workspace {
+		list := make([]workspace.Workspace, 0, last+1)
+		for i := range last + 1 {
+			w := workspace.Workspace{ID: fmt.Sprintf("n%d", i)}
+			if i < last {
+				w.Parent = fmt.Sprintf("n%d", i+1)
+			}
+			list = append(list, w)
+		}
+		return list
+	}
+	t.Run("keeps every ancestor when there are fewer than MaxAncestors", func(t *testing.T) {
+		got := ancestorsOf(chain(3), "n0")
+		assert.Equal(t, []string{"n1", "n2", "n3"}, got)
+	})
+	t.Run("cuts the chain at MaxAncestors, nearest first", func(t *testing.T) {
+		got := ancestorsOf(chain(machine.MaxAncestors+1), "n0")
+		require.Len(t, got, machine.MaxAncestors)
+		assert.Equal(t, "n1", got[0])
+		assert.Equal(t, fmt.Sprintf("n%d", machine.MaxAncestors), got[len(got)-1])
+	})
+}
+
 func TestApp_machineProgressResetScope(t *testing.T) {
 	t.Run("reset --removed leaves removed workspaces outside your tree alone", func(t *testing.T) {
 		e := newProgressApp(t)
@@ -141,6 +185,22 @@ func TestApp_machineProgressResetScope(t *testing.T) {
 		assert.InDelta(t, 1, jsonObject(t, jsonObjectOf(t, e.stdout.String())["reset"])["forgotten"], 0)
 		_, err := os.Stat(filepath.Join(store.Dir("boss", "elsewhere"), "forgotten.toml"))
 		assert.ErrorIs(t, err, os.ErrNotExist)
+	})
+	t.Run("reset --removed records who forgot each child, and when", func(t *testing.T) {
+		e := newProgressApp(t)
+		e.app.now = testNow
+		store := machine.NewStore(e.app.paths.State)
+		require.Equal(t, exitOK, runMachine(t, e, "machine", "progress", "set", "--total", "2", "--done", "1"))
+		writeRemovedChild(t, e, testNow().Add(-time.Hour))
+		require.Equal(t, exitOK, runMachine(t, e, "machine", "progress", "reset", "--removed"), e.stderr.String())
+		var f struct {
+			By          string    `toml:"by"`
+			ForgottenAt time.Time `toml:"forgotten_at"`
+		}
+		_, err := toml.DecodeFile(filepath.Join(store.Dir("boss", "gone"), "forgotten.toml"), &f)
+		require.NoError(t, err)
+		assert.Equal(t, "plan", f.By)
+		assert.True(t, f.ForgottenAt.Equal(testNow()), "forgotten_at is %v, want %v", f.ForgottenAt, testNow())
 	})
 	t.Run("reset deletes the caller's own forgotten.toml", func(t *testing.T) {
 		e := newProgressApp(t)
