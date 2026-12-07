@@ -101,7 +101,11 @@ of the config dir. Its permission policy is `strict` unless a role says otherwis
 allow list of exact commands (`git status`, `go test`, `make test`, ...) runs,
 a chained command runs only if every part is allowed, and the config dir and
 every path outside the workspace are denied, so a denied call is an event, not
-a prompt: choose another way. The policy is in `permission_policy` of `spawn`,
+a prompt: choose another way. `strict` guards against accidents, not a hostile
+model: a test file or `Makefile` you write runs with `go test` or `make test`.
+A child under `strict` can't pass `--permission-mode`, `--dangerously-skip-permissions`,
+`--add-dir`, `--permission-prompt-tool`, `--settings` or similar flags to `spawn`
+(`usage`). The policy is in `permission_policy` of `spawn`,
 `children` and `wait`. A role sets it with `claude_policy` (`auto`, `accept-edits`
 and `bypass` do not enforce the allow list and warn), `claude_allow`,
 `claude_deny` and `claude_tools` under `[runner.roles.<role>]`. When it can't go
@@ -170,7 +174,7 @@ default), and `ws_runner` the model's endpoint for a `ws` child, else
 | Situation                                              | Error code         | Exit |
 | ------------------------------------------------------ | ------------------ | ---- |
 | Run outside a workspace                                | `outside_workspace` | 2   |
-| No prompt after `--` without `--role`, or `--settings` after it | `usage`   | 2    |
+| No prompt after `--` without `--role`, or `--settings` after it; from a `strict` claude-headless child, a permission-widening flag after the prompt | `usage`   | 2    |
 | `--var` without `--role`, a var the role doesn't list, a key given twice, or a role prompt that doesn't render with the vars given | `usage` | 2 |
 | No role has the name                                   | `role_unknown`     | 3    |
 | An unparsable spec, the same repo twice, or two repos with the same name | `spec_invalid` | 2 |

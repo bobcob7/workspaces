@@ -182,7 +182,9 @@ and never resends the message. Its credential is `ANTHROPIC_API_KEY` or
 it can't go on, `ws machine wait` ends with the reason as `outcome`:
 `approval`, `signed_out`, `limited` or `failed`. The role keys
 `claude_policy` (default `strict`: only an allow list of exact commands
-runs, and the config dir and everything outside the workspace is denied),
+runs, and the config dir and everything outside the workspace is denied; this
+guards against accidents, not a hostile model, which can write a `_test.go`
+file or `Makefile` and run it with the allowed `go test` or `make test`),
 `claude_allow`, `claude_deny` and `claude_tools` set its
 permissions ([config](../config.md#runnerrolesrole)). Its files are under
 `state/<id>/runner/` ([state](../state.md)).

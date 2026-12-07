@@ -320,3 +320,11 @@ never resends it (design §8).
   `internal/claude`; fakes imported only by themselves, `cmd/fake-*` and
   `e2e/`; `"runner", "run"` only in `internal/daemon` and `internal/cli`;
   no blank lines inside function bodies.
+
+## Not changed: the `--bg` runner stays `auto`
+
+The built-in roles `implementer`, `reviewer` and `verifier` (and the guides
+`ws-machine-roles.md` and `ws-machine-roles-show.md`) carry `claude_args =
+["--permission-mode", "auto"]`. That is the `--bg` runner (`--runner
+claude`), which the strict default of ADR 0093 D6 does not touch. Only
+`--runner claude-headless` defaults to `strict`.

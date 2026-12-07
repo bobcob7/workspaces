@@ -224,8 +224,14 @@ anything. Git is limited to named subcommands, `commit` to the `-m`
 forms, `fetch` and `push` to `origin`; the deny list adds `--output`
 (writes outside the workspace), `--upload-pack`, `--receive-pack` and
 `--exec` (run a program), `commit -F/--file/--template/-t` (read a file
-outside into a commit message), `push --force` and `-f`, `go -exec`,
-`-toolexec`, `-overlay`, `-o`, `pkill`, `ws restart`, `claude daemon`. A
+outside into a commit message), a push that forces, deletes or mirrors
+(`--force`, `-f` and any clustered `-vf`, a `+ref` or `:ref` refspec,
+`--delete`, `-d`, `--mirror`, `--prune`), `go -exec`, `-toolexec`,
+`-overlay`, `-vettool` and `-o` in the single and double dash forms and
+with `=`, `ws machine spawn` with a flag that widens permissions
+(`--permission-mode`, `--dangerously*`, `--allow-dangerously*`,
+`--permission-prompt-tool`, `--add-dir`), `pkill`, `ws restart`, `claude
+daemon`. A
 role's `claude_allow` is not refused when it names such a command; `ws
 machine spawn` warns, naming the entries.
 
@@ -245,7 +251,25 @@ workspace created after the child started) has no rule, since a wildcard
 there would deny the workspace; `strict` denies it anyway (outside the
 workspace), `bypass` does not.
 
-*Honest limits.* No allow list is a sandbox. A Bash command can do what the
+*`ws machine spawn` from a strict child.* `Bash(ws machine *)` is allowed,
+so a child could ask `spawn` for a looser one. `ws machine spawn` therefore
+refuses `--permission-mode`, `--dangerously*`, `--allow-dangerously*`,
+`--permission-prompt-tool`, `--add-dir`, `--settings`, `--setting-sources`,
+`--allowedTools`, `--allowed-tools` and `--mcp-config` (usage error) when
+its caller is a claude-headless child under `strict`; the deny rules above
+are the second layer. Not closed: `spawn --role <name>` starts a child with
+that role's own `claude_args` (the stored roles carry `--permission-mode
+auto`) and `--runner claude-headless --role` with a role's `claude_policy`,
+because a role is configuration a person wrote, not input from the child.
+
+*Honest limits.* **`strict` is a guard against accidents and against
+commands a classifier would approve, not against a hostile model.** The
+`Write` and `Edit` tools may create a `*_test.go` file or a `Makefile` in
+the workspace, and the allowed `go test` and `make test` then run it as the
+OS user: it can read `/etc/hosts` or any file the user can, call `curl`,
+and reach the network. Writing then running is a full escape and is not
+blocked on purpose (`e2e/claude/strict_test.go`, the "limit:" rows, assert
+that the writes are allowed). No allow list is a sandbox. A Bash command can do what the
 allowed commands can: `git commit` runs the hooks of the repo, `go test`
 and `make test` run code from the workspace, and a test can read anything
 the OS user can. A deny rule on Bash is text matching. `auto` is not an
@@ -273,6 +297,14 @@ measurements are in
 [permissions-research.md](../design/agent-sessions/permissions-research.md)
 (1 036 rows, Claude Code 2.1.337 against the fake) and the regression
 rows in `e2e/claude/strict_test.go`.
+
+*Not changed: the `--bg` runner stays `auto`.* The built-in roles
+(`implementer`, `reviewer`, `verifier`) carry `claude_args = ["--permission-mode",
+"auto"]` and their guides show it. That is the `--bg` (`--runner claude`)
+runner, which this decision does not touch; only `--runner claude-headless`
+defaults to `strict`. *Follow-up:* a role's `claude_allow` that names a
+dangerous command only warns; refusing it unless the role is trusted is not
+implemented.
 
 **D7. Opt-in, then measured.** `--runner claude-headless` (flag, role
 config or `[runner.roles.<role>] runner`) selects it; nothing else
