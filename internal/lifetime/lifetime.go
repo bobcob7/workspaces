@@ -207,8 +207,11 @@ type Session struct {
 	// Model is the model that answered the agent most recently; "" until
 	// it has answered, and for a shell.
 	Model string
-	// WSRunner is a ws runner's details; nil for a Claude agent or a shell.
+	// WSRunner is a ws runner's details; nil for a Claude agent, a
+	// claude-headless agent or a shell.
 	WSRunner *RunnerInfo
+	// Headless is a claude-headless agent's details; nil for any other.
+	Headless *HeadlessInfo
 	// Blocked says why the agent can't go on by itself; nil when it can.
 	Blocked *Blocked
 }
@@ -254,6 +257,22 @@ type RunnerInfo struct {
 	MCP             []mcp.Status
 	Exit            *string
 	EndpointChanges int
+}
+
+// HeadlessInfo is what ws reads of a claude-headless agent beyond its session
+// (ADR 0093): only what status.json and run.toml know to be true.
+type HeadlessInfo struct {
+	// ClaudeVersion is the claude release that ran the last turn; "" until
+	// it has started.
+	ClaudeVersion string
+	// Model is the model the agent was asked for ("" for claude's default).
+	Model string
+	// ConfigDir is the CLAUDE_CONFIG_DIR the run set; "" for the daemon's own.
+	ConfigDir string
+	Turns     int
+	// Usage is the totals over every turn, across restarts.
+	Usage   agent.Usage
+	CostUSD float64
 }
 
 // Entry is a workspace and its session. Session is nil while the session
