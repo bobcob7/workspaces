@@ -524,6 +524,9 @@ func (s *Session) initialStatus(run *runner.Run, prev *runner.Status, token Reso
 		Provider:         "claude",
 		TokenSource:      string(token.Source),
 		Turns:            prev.Turns,
+		Usage:            prev.Usage,
+		CostUSD:          prev.CostUSD,
+		ClaudeVersion:    prev.ClaudeVersion,
 		Interrupted:      prev.Interrupted,
 		UpdatedAt:        s.clock().UTC(),
 	}
@@ -722,6 +725,7 @@ func (l *loop) onLine(line []byte) {
 	if ev.Init != nil {
 		l.child.sawInit = true
 		l.initFails = 0
+		l.status.ClaudeVersion = ev.Init.Version
 	}
 	if ev.Control != nil && ev.Control.Subtype == "can_use_tool" {
 		l.onControl(ev.Control)
