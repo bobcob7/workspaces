@@ -203,7 +203,8 @@ the run uses now. A `claude-headless` child has `ws_runner: null` and
 the totals survive daemon restarts). `session.id` is the child's `rn-` id, the
 same in every command and across daemon restarts; `conversation_id` is
 Claude's uuid. `config_dir_mode` is `shared` (`config_dir` is `null`: the
-daemon's own Claude config) or `workspace` (`config_dir` is the run's own dir). `stale` is `true`
+daemon's own Claude config) or `workspace` (`config_dir` is the run's own dir; reserved, since a
+headless child always runs on the shared dir for now). `stale` is `true`
 when the session's process started before the background service's
 process, both start times read from the operating system; the service's
 pid comes from `claude daemon status`. It is `false` for an agent without

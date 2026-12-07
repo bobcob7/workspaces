@@ -180,8 +180,12 @@ in spawn's JSON and in `claude_headless`. Runners `claude` (`--bg`, id from
 
 **Decision (F5): empty `config_dir` is the base (shared) dir.** The record
 and `run.toml` carry `config_dir` always; `""` means the daemon's own
-(base) Claude config, which is what `--claude-config-dir shared` gives a
-headless child. A non-empty value is a dir of the run's own. Nothing
+(base) Claude config. Today every headless child runs on that shared dir:
+`checkClaudeConfigDirFlag` rejects `--claude-config-dir` with `--runner
+claude-headless`, and `startHeadlessAgent` always writes `config_dir = ""`, so
+`[claude] config_dir` in `config.toml` and `WS_CLAUDE_CONFIG_DIR` do not apply
+to it. A non-empty value (mode `workspace`, a dir of the run's own) is
+reserved: no code path produces it yet. Nothing
 hardcodes a path: the base comes from the daemon's `CLAUDE_CONFIG_DIR` or
 `HOME`, and `ws`'s own config dir from `WS_CONFIG_DIR` or the platform
 default (on macOS the desktop uses `~/Library/Application Support/workspaces`).
@@ -962,7 +966,8 @@ re-measured. `claude_version` is recorded at each `system/init` and kept.
 `claude-headless` child `"ws_runner": null` and a `claude_headless` object
 (`claude_version`, `model`, `conversation_id`, `config_dir`,
 `config_dir_mode`, `turns`, `profile_tokens`, `usage`, `cost_usd`;
-`config_dir_mode` is `shared` when `config_dir` is `null`, else `workspace`,
+`config_dir_mode` is `shared` when `config_dir` is `null`, else `workspace`
+(reserved: a headless child always runs on the shared dir for now),
 and `null` when `run.toml` can't be read), built by `lifetime` from `status.json` and `run.toml`; the key is
 left out for other runners, so their JSON is unchanged. The permission
 policy is not in it (F1b).
