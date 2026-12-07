@@ -243,9 +243,16 @@ and the first start fixes `--append-system-prompt` for the conversation.
 | F7 | `sleep 41; echo late` as a Bash command | refused by Claude Code itself ("Blocked: sleep 41 followed by …") | VERIFIED (only matters for probes) |
 | F8 | idle stream-json process after one turn, stdin open | RSS **206 MiB** (211 396 KiB) at 6 s; exits on stdin EOF | VERIFIED |
 
-So the host must start claude in its own process group, stop it with
-"close stdin, then SIGTERM to the group after a grace, then SIGKILL",
-and never SIGKILL claude alone.
+So whoever holds claude's pipes (the `ws` daemon itself since the
+2026-12-06 revision; a per-session host process in the first design)
+must start claude in its own process group, stop it with "close stdin,
+then SIGTERM to the group after a grace, then SIGKILL", and never
+SIGKILL claude alone. F2 and F6 are also what a `ws` daemon shutdown
+relies on: SIGTERM ends the turn at once, leaves no orphans, keeps the
+user turn in the conversation, and `--resume` continues it. Whether a
+turn's tools had already run when the SIGTERM came is not visible from
+outside, which is why `ws` records such a turn as `interrupted` and
+never resends it (design §8).
 
 ## (g) The Claude daemon already running on this host
 
@@ -270,6 +277,12 @@ and never SIGKILL claude alone.
    scope).
 5. Whether background shells (`run_in_background`) outlive a `-p`
    process's exit.
+5a. What `claude -p` does when the process holding its pipes dies
+   without signalling it (the `ws` daemon killed with SIGKILL): stdin
+   EOF lets the turn finish (F1), but whether it then exits on the
+   closed stdout, or keeps running, was not measured. The daemon's boot
+   step stops a still-running `claude` by `child_pid` and start time
+   either way.
 6. macOS and Windows.
 
 ## Environment limits for implementers
