@@ -67,7 +67,7 @@ describe("EntryRow", () => {
   });
 
   it("draws a progress bar of the workspace's steps when it has a rollup", () => {
-    renderRow(entry({ name: "fix-login", rollup: { total: 4, done: 1, fraction: 0.25 } }));
+    renderRow(entry({ name: "fix-login", rollup: { total: 4, done: 1, fraction: 0.25, retained: 0 } }));
     const bar = screen.getByRole("progressbar", { name: "fix-login progress" });
     expect(bar).toHaveAttribute("aria-valuenow", "1");
     expect(bar).toHaveAttribute("aria-valuemax", "4");
@@ -75,7 +75,7 @@ describe("EntryRow", () => {
   });
 
   it("draws the progress bar under the row text, not in the trailing slot", () => {
-    renderRow(entry({ name: "fix-login", rollup: { total: 4, done: 1, fraction: 0.25 } }));
+    renderRow(entry({ name: "fix-login", rollup: { total: 4, done: 1, fraction: 0.25, retained: 0 } }));
     const bar = screen.getByRole("progressbar", { name: "fix-login progress" });
     expect(bar.closest(".text")).not.toBeNull();
     expect(bar.closest(".trailing")).toBeNull();
@@ -87,7 +87,7 @@ describe("EntryRow", () => {
   });
 
   it("draws a failed entry's progress bar in the danger tone", () => {
-    renderRow(entry({ name: "t1-review", result: "FAIL", rollup: { total: 1, done: 0, fraction: 0 } }));
+    renderRow(entry({ name: "t1-review", result: "FAIL", rollup: { total: 1, done: 0, fraction: 0, retained: 0 } }));
     expect(screen.getByRole("progressbar", { name: "t1-review progress" })).toHaveAttribute("data-tone", "danger");
   });
 
