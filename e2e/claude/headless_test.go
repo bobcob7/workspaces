@@ -252,25 +252,60 @@ func (e *hlEnv) ws(t *testing.T, args ...string) hlRun {
 // spawn starts a claude-headless child with prompt and returns its workspace id.
 func (e *hlEnv) spawn(t *testing.T, prompt string) string {
 	t.Helper()
+	id, _, _ := e.spawnIDs(t, prompt)
+	return id
+}
+
+// spawnIDs is spawn, and also the session and conversation_id spawn printed.
+func (e *hlEnv) spawnIDs(t *testing.T, prompt string) (id, session, conversation string) {
+	t.Helper()
 	res := e.ws(t, "machine", "spawn", "--json", "--runner", "claude-headless", "--name", "child", "o/n", "--", prompt)
 	require.Zero(t, res.Code, "stdout %s stderr %s", res.Stdout, res.Stderr)
 	var got struct {
-		ID      string `json:"id"`
-		Runner  string `json:"runner"`
-		Session string `json:"session"`
+		ID             string `json:"id"`
+		Runner         string `json:"runner"`
+		Session        string `json:"session"`
+		ConversationID string `json:"conversation_id"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(res.Stdout), &got))
 	require.Equal(t, "claude-headless", got.Runner)
 	require.NotEmpty(t, got.Session)
 	require.NotEmpty(t, got.ID)
-	return got.ID
+	return got.ID, got.Session, got.ConversationID
+}
+
+// childSession is the session id and claude_headless object ws machine
+// children shows for child id.
+func (e *hlEnv) childSession(t *testing.T, id string) (session string, headless map[string]any) {
+	t.Helper()
+	res := e.ws(t, "machine", "children", "--json")
+	require.Zero(t, res.Code, "stdout %s stderr %s", res.Stdout, res.Stderr)
+	var out struct {
+		Workspaces []struct {
+			ID      string `json:"id"`
+			Session *struct {
+				ID             string         `json:"id"`
+				ClaudeHeadless map[string]any `json:"claude_headless"`
+			} `json:"session"`
+		} `json:"workspaces"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(res.Stdout), &out), "stdout %s", res.Stdout)
+	for _, w := range out.Workspaces {
+		if w.ID == id && w.Session != nil {
+			return w.Session.ID, w.Session.ClaudeHeadless
+		}
+	}
+	require.Failf(t, "child not listed", "%s in %s", id, res.Stdout)
+	return "", nil
 }
 
 // waitItem is one child of ws machine wait's output.
 type waitItem struct {
-	ID      string `json:"id"`
-	Outcome string `json:"outcome"`
-	Result  *struct {
+	ID             string         `json:"id"`
+	Session        string         `json:"session"`
+	ClaudeHeadless map[string]any `json:"claude_headless"`
+	Outcome        string         `json:"outcome"`
+	Result         *struct {
 		Verdict string `json:"verdict"`
 	} `json:"result"`
 	Blocked *struct {
@@ -374,7 +409,19 @@ func TestHeadless(t *testing.T) {
 	t.Run("a daemon restart interrupts the turn, resends nothing, and a message goes on", func(t *testing.T) {
 		e := newHLEnv(t)
 		require.Equal(t, 200, putFault(t, e.fake.control, `{"effect":"slow_first_token","delay_ms":30000}`).StatusCode)
-		id := e.spawn(t, "RESULT:PASS")
+		id, session, conversation := e.spawnIDs(t, "RESULT:PASS")
+		assert.True(t, strings.HasPrefix(session, "rn-"), "spawn's session %q is the ws-owned id", session)
+		assert.NotEqual(t, conversation, session)
+		assert.Regexp(t, `^[0-9a-f-]{36}$`, conversation)
+		sameIDs := func(when string) {
+			t.Helper()
+			child, headless := e.childSession(t, id)
+			assert.Equal(t, session, child, "children's session %s", when)
+			assert.Equal(t, conversation, headless["conversation_id"], "conversation_id %s", when)
+			assert.Equal(t, "shared", headless["config_dir_mode"], "config_dir_mode %s", when)
+			assert.Nil(t, headless["config_dir"], "config_dir %s", when)
+		}
+		sameIDs("before the restart")
 		require.Eventually(t, func() bool {
 			return e.status(id)["state"] == "working"
 		}, 30*time.Second, pollEvery, "the child never read working")
@@ -385,6 +432,10 @@ func TestHeadless(t *testing.T) {
 		e.startDaemon(t, filepath.Join(e.root, "token"))
 		item, res := e.wait(t, id)
 		assert.Equal(t, "interrupted", item.Outcome, "stdout %s stderr %s", res.Stdout, res.Stderr)
+		assert.Equal(t, session, item.Session, "wait's session after the restart")
+		assert.Equal(t, conversation, item.ClaudeHeadless["conversation_id"], "wait's conversation_id after the restart")
+		sameIDs("after the restart")
+		assert.Equal(t, session, e.status(id)["session"], "status.json's session after the restart")
 		require.NotNil(t, item.Blocked, "stdout %s", res.Stdout)
 		assert.Equal(t, "interrupted", item.Blocked.Reason)
 		assert.Len(t, e.requests(t), before, "a request reached the fake after the restart")
