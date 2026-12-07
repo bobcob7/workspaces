@@ -144,10 +144,10 @@ func TestPlugins(t *testing.T) {
 			assert.Empty(t, plugins, "nonessential traffic off: %v", nonessential)
 		}
 	})
-	t.Run("the first request is no larger without the plugins", func(t *testing.T) {
+	t.Run("the first request is the same size without the plugins", func(t *testing.T) {
 		_, with := run(t, nil, false)
 		_, without := run(t, claudehost.DisabledBuiltinPlugins(), false)
-		assert.LessOrEqual(t, without, with)
+		assert.Equal(t, with, without)
 		assert.Positive(t, without)
 	})
 }
