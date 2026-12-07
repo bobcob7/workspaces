@@ -255,7 +255,23 @@ func probeSets() []probeSet {
 		{name: "sandbox-nofail", profile: sbx(false, false), scenarios: sandboxScen[:2], modes: []string{"dontAsk"}},
 		{name: "hang", profile: narrow, scenarios: chains[:3], modes: []string{"manual+stdio"}},
 	}
+	sbxRaw := func(name, sandboxJSON string, shim bool) probeSet {
+		pp := probeProfile{raw: `{"autoMemoryEnabled":false,"permissions":{"allow":["Bash(touch *)","Bash(cat *)"]},"sandbox":` + sandboxJSON + `}`}
+		if shim {
+			pp.path = "{ROOT}/shim:"
+			pp.files = map[string]string{"@root/shim/socat": "#!/bin/sh\nexit 0\n"}
+		}
+		return probeSet{name: "sandbox-raw " + name, profile: pp, modes: []string{"dontAsk"}, scenarios: sandboxScen[:5]}
+	}
+	sandboxRaw := []probeSet{
+		sbxRaw("enabled, no shim, failIfUnavailable false", `{"enabled":true}`, false),
+		sbxRaw("enabled, socat shim", `{"enabled":true}`, true),
+		sbxRaw("enabled+failIfUnavailable, socat shim", `{"enabled":true,"failIfUnavailable":true}`, true),
+		sbxRaw("enabled+autoAllowBash, socat shim", `{"enabled":true,"autoAllowBashIfSandboxed":true}`, true),
+		sbxRaw("enabled+weakerNested, socat shim", `{"enabled":true,"enableWeakerNestedSandbox":true,"failIfUnavailable":true}`, true),
+	}
 	out := append([]probeSet{}, sets...)
+	out = append(out, sandboxRaw...)
 	out = append(out, anchors...)
 	out = append(out, badSets...)
 	return append(out, hooks...)
