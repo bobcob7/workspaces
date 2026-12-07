@@ -391,9 +391,10 @@ func TestApp_progressResetAtomic(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 		defer cancel()
 		before := f.files(t)
+		root := f.e.app.newRootCmd()
 		var code int
 		returnsWithin(t, "ws machine progress reset", func() {
-			code = f.e.app.execute(ctx, f.e.app.newRootCmd(), []string{"machine", "progress", "reset"})
+			code = f.e.app.execute(ctx, root, []string{"machine", "progress", "reset"})
 		})
 		assert.NotEqual(t, exitOK, code)
 		assert.Contains(t, f.e.stderr.String(), "locking retained steps")

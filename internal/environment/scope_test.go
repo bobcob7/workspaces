@@ -961,12 +961,9 @@ func TestController_retainedSteps(t *testing.T) {
 		defer unlock()
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 		defer cancel()
+		args := mustJSON(t, envproto.ScopeChildrenArgs{ScopeCallerArgs: callerArgs(new("w"), nil)})
 		replied := make(chan envproto.Reply, 1)
-		go func() {
-			replied <- f.c.Scope(ctx, a.id, "children", mustJSON(t, envproto.ScopeChildrenArgs{
-				ScopeCallerArgs: callerArgs(new("w"), nil),
-			}))
-		}()
+		go func() { replied <- f.c.Scope(ctx, a.id, "children", args) }()
 		select {
 		case reply := <-replied:
 			require.True(t, reply.OK, "%+v", reply.Error)
