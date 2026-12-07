@@ -247,10 +247,11 @@ func TestRetainedStore_Forget(t *testing.T) {
 		under := &Parent{Environment: Local, Workspace: "orch-1"}
 		deeper := &Parent{Environment: envB, Workspace: "plan-2"}
 		other := &Parent{Environment: Local, Workspace: "orch-2"}
+		sameNameElsewhere := &Parent{Environment: envB, Workspace: "orch-1"}
 		for _, c := range []struct {
 			ws     string
 			parent *Parent
-		}{{"c-1", under}, {"c-2", deeper}, {"c-3", other}} {
+		}{{"c-1", under}, {"c-2", deeper}, {"c-3", other}, {"c-4", sameNameElsewhere}} {
 			require.NoError(t, r.See(t.Context(), envA, c.ws, 2, retainedAt()))
 			require.NoError(t, r.Drop(t.Context(), envA, c.ws, c.parent, true, retainedAt()))
 		}
@@ -259,9 +260,10 @@ func TestRetainedStore_Forget(t *testing.T) {
 		assert.Equal(t, 1, n)
 		_, retained, err := r.Load()
 		require.NoError(t, err)
-		require.Len(t, retained, 2)
+		require.Len(t, retained, 3)
 		assert.Equal(t, "c-2", retained[0].Workspace)
 		assert.Equal(t, "c-3", retained[1].Workspace)
+		assert.Equal(t, "c-4", retained[2].Workspace)
 	})
 	t.Run("nothing matching writes nothing and counts zero", func(t *testing.T) {
 		t.Parallel()
