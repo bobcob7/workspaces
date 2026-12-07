@@ -912,11 +912,14 @@ func TestController_retainedSteps(t *testing.T) {
 		assert.Equal(t, a.id, retained[0].Parent.Environment)
 	})
 	t.Run("children lists the removed children of the caller's workspace", func(t *testing.T) {
-		f := newScopeFixture(t, "env-a", "env-b")
-		a, b := f.env("env-a"), f.env("env-b")
+		f := newScopeFixture(t, "env-a", "env-b", "env-c")
+		a, b, c := f.env("env-a"), f.env("env-b"), f.env("env-c")
 		retained := envscope.RetainedOf(f.ledger)
 		require.NoError(t, retained.See(t.Context(), b.id, "c-1", 2, f.c.now().UTC()))
 		require.NoError(t, retained.Drop(t.Context(), b.id, "c-1", &envscope.Parent{Environment: a.id, Workspace: "w"}, true, f.c.now().UTC()))
+		// The same parent workspace id on another environment is not the caller's.
+		require.NoError(t, retained.See(t.Context(), b.id, "c-2", 5, f.c.now().UTC()))
+		require.NoError(t, retained.Drop(t.Context(), b.id, "c-2", &envscope.Parent{Environment: c.id, Workspace: "w"}, true, f.c.now().UTC()))
 		reply := f.c.Scope(t.Context(), a.id, "children", mustJSON(t, envproto.ScopeChildrenArgs{
 			ScopeCallerArgs: callerArgs(new("w"), nil),
 		}))
