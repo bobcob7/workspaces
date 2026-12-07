@@ -23,6 +23,7 @@ func (m *memSessionStore) Session(id string) (Session, error) {
 	return sess, nil
 }
 
+//nolint:gocritic // hugeParam: implements SessionStore.
 func (m *memSessionStore) Put(id string, sess Session) error {
 	m.records[id] = sess
 	return nil
@@ -46,19 +47,25 @@ func TestStore_Session_versionsOnDisk(t *testing.T) {
 		toml string
 		want Session
 	}{
-		{"version 1 has no version key", "kind = \"claude\"\nclaude_session_id = \"e8cdf5d8\"\nstarted_at = 2026-12-01T10:00:00Z\n",
-			Session{Version: 1, Kind: SessionClaude, ClaudeSessionID: "e8cdf5d8", StartedAt: started}},
-		{"version 2 runner", "version = 2\nkind = \"runner\"\nrunner_session_id = \"rn-3f2a9c1e\"\nstarted_at = 2026-12-01T10:00:00Z\n",
-			Session{Version: 2, Kind: SessionRunner, RunnerSessionID: "rn-3f2a9c1e", StartedAt: started}},
-		{"version 3 headless", "version = 3\nkind = \"runner\"\nrunner_session_id = \"rn-3f2a9c1e\"\nstarted_at = 2026-12-01T10:00:00Z\nprovider = \"claude\"\nprovider_session = \"" + headlessUUID + "\"\nrunner = \"claude-headless\"\nconversation = \"" + headlessUUID + "\"\nconfig_dir = \"/cfg/state/x/claude\"\n",
-			Session{Version: 3, Kind: SessionRunner, RunnerSessionID: "rn-3f2a9c1e", StartedAt: started, Provider: ProviderClaude, ProviderSession: headlessUUID, Runner: RunnerClaudeHeadless, Conversation: headlessUUID, ConfigDir: "/cfg/state/x/claude"}},
+		{
+			"version 1 has no version key", "kind = \"claude\"\nclaude_session_id = \"e8cdf5d8\"\nstarted_at = 2026-12-01T10:00:00Z\n",
+			Session{Version: 1, Kind: SessionClaude, ClaudeSessionID: "e8cdf5d8", StartedAt: started},
+		},
+		{
+			"version 2 runner", "version = 2\nkind = \"runner\"\nrunner_session_id = \"rn-3f2a9c1e\"\nstarted_at = 2026-12-01T10:00:00Z\n",
+			Session{Version: 2, Kind: SessionRunner, RunnerSessionID: "rn-3f2a9c1e", StartedAt: started},
+		},
+		{
+			"version 3 headless", "version = 3\nkind = \"runner\"\nrunner_session_id = \"rn-3f2a9c1e\"\nstarted_at = 2026-12-01T10:00:00Z\nprovider = \"claude\"\nprovider_session = \"" + headlessUUID + "\"\nrunner = \"claude-headless\"\nconversation = \"" + headlessUUID + "\"\nconfig_dir = \"/cfg/state/x/claude\"\n",
+			Session{Version: 3, Kind: SessionRunner, RunnerSessionID: "rn-3f2a9c1e", StartedAt: started, Provider: ProviderClaude, ProviderSession: headlessUUID, Runner: RunnerClaudeHeadless, Conversation: headlessUUID, ConfigDir: "/cfg/state/x/claude"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			s := newTestStore(t, nil, nil)
 			putWorkspace(t, s, "x", testNow())
-			writeFile(t, testSessionPath(s, "x"), tt.toml)
+			writeFile(t, testSessionPath(s), tt.toml)
 			got, err := s.Session("x")
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
@@ -77,7 +84,7 @@ func TestStore_inMemorySessionStore(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, Session{Version: 1, Kind: SessionClaude, ClaudeSessionID: "e8cdf5d8", StartedAt: testNow()}, got)
 		assert.Contains(t, m.records, "x")
-		assert.NoFileExists(t, testSessionPath(s, "x"))
+		assert.NoFileExists(t, testSessionPath(s))
 		assert.NoDirExists(t, filepath.Join(s.stateOf("x"), "session"))
 	})
 	t.Run("agent and runner records", func(t *testing.T) {
@@ -111,8 +118,7 @@ func TestStore_inMemorySessionStore(t *testing.T) {
 		m.records["v4"] = Session{Version: 4, Kind: SessionShell}
 		m.records["nope"] = Session{Version: 1, Kind: "nope"}
 		_, err := s.Session("v4")
-		require.Error(t, err)
-		assert.ErrorContains(t, err, "version 4")
+		require.ErrorContains(t, err, "version 4")
 		_, err = s.Session("nope")
 		assert.ErrorContains(t, err, `unknown session kind "nope"`)
 	})

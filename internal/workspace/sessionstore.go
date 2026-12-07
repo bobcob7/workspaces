@@ -56,6 +56,8 @@ func (f *FileSessionStore) Session(id string) (Session, error) {
 }
 
 // Put writes workspace id's session file through a temp file and a rename.
+//
+//nolint:gocritic // hugeParam: the signature is the design's (§3.1); records are passed by value.
 func (f *FileSessionStore) Put(id string, sess Session) error {
 	return writeTOML(f.path(id), &sess)
 }
