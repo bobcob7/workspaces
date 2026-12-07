@@ -213,6 +213,30 @@ export const setEntryHidden = createAppThunk<void, { readonly entry: Entry; read
   },
 );
 
+export const forgetRemovedSteps = createAppThunk<void, { readonly entry: Entry }>(
+  "agents/forgetRemovedSteps",
+  async ({ entry }, { extra, dispatch, rejectWithValue }) => {
+    if (entry.workspaceId === null) {
+      dispatch(noticeShown({ severity: "info", message: "This agent has no workspace to forget steps for" }));
+      return;
+    }
+    try {
+      const { reset } = await extra.api.resetProgress(entry.workspaceId, entry.environment);
+      const message =
+        reset.forgotten === 0
+          ? "No steps from removed agents to forget"
+          : `Forgot ${reset.forgotten} ${reset.forgotten === 1 ? "step" : "steps"} from removed agents`;
+      dispatch(noticeShown({ severity: "success", message }));
+    } catch (err: unknown) {
+      const error = toAppError(err);
+      dispatch(noticeShown({ severity: "error", message: error.message }));
+      return rejectWithValue(error);
+    } finally {
+      void dispatch(fetchEntries());
+    }
+  },
+);
+
 export const restoreAgents = createAppThunk<readonly string[], void>(
   "agents/restore",
   async (_arg, { extra, dispatch, rejectWithValue }) => {

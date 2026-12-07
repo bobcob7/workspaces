@@ -108,6 +108,9 @@ pub struct WsRollup {
     pub total: u64,
     pub done: u64,
     pub fraction: f64,
+    /// The done steps that removed agents keep in this rollup (ADR 0092).
+    #[serde(default)]
+    pub retained: u64,
 }
 
 /// A loop run's `loop_run` from `ws list` (ADR 0057).
@@ -1151,5 +1154,17 @@ mod tests {
             Value::Null,
         );
         assert_eq!(control.scope_parent, None);
+    }
+
+    #[test]
+    fn ws_rollup_reads_retained_with_or_without_it() {
+        let with: WsRollup = serde_json::from_value(
+            json!({"total": 16, "done": 7, "fraction": 0.4375, "retained": 4}),
+        )
+        .unwrap();
+        assert_eq!(with.retained, 4);
+        let without: WsRollup =
+            serde_json::from_value(json!({"total": 4, "done": 1, "fraction": 0.25})).unwrap();
+        assert_eq!(without.retained, 0);
     }
 }

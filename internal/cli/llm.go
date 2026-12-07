@@ -128,6 +128,7 @@ func guideTopicsFromReview() []string {
 		"machine progress set",
 		"machine progress step",
 		"machine progress show",
+		"machine progress reset",
 		"machine artifact",
 		"machine artifact add",
 		"machine artifact list",

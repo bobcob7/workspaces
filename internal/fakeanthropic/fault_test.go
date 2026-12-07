@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http/httptest"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -137,10 +138,17 @@ func TestInject(t *testing.T) {
 	t.Run("hangs until the request ends", func(t *testing.T) {
 		s := newTestServer(t, Config{Faults: []Fault{{Effect: effectHang}}})
 		ctx, cancel := context.WithCancel(t.Context())
-		time.AfterFunc(20*time.Millisecond, cancel)
+		var cancelledAt atomic.Int64
+		time.AfterFunc(20*time.Millisecond, func() {
+			cancelledAt.Store(time.Now().UnixNano())
+			cancel()
+		})
 		_, done := s.inject(ctx, httptest.NewRecorder(), target{})
+		returnedAt := time.Now().UnixNano()
 		assert.True(t, done)
-		assert.Error(t, ctx.Err())
+		require.NotZero(t, cancelledAt.Load(), "inject returned before the context was cancelled")
+		assert.GreaterOrEqual(t, returnedAt, cancelledAt.Load())
+		assert.ErrorIs(t, ctx.Err(), context.Canceled)
 	})
 }
 

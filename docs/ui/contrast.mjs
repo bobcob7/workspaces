@@ -47,6 +47,8 @@ ui("--color-border-strong", ["--color-bg", "--color-surface", "--color-surface-r
 ui("--color-focus-ring", ["--color-bg", "--color-surface", "--color-surface-raised", "--color-surface-selected"]);
 ui("--color-accent-solid", ["--color-surface", "--color-surface-raised"]);
 ui("--color-danger-solid", ["--color-surface", "--color-surface-raised"]);
+ui("--color-accent-solid", ["--color-surface-sunken"]);
+ui("--color-danger-solid", ["--color-surface-sunken"]);
 text("--color-terminal-fg", ["--color-terminal-bg", "--color-terminal-selection"]);
 text("--color-text", ["--color-highlight"]);
 ui("--color-terminal-cursor", ["--color-terminal-bg"]);

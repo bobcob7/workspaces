@@ -101,6 +101,8 @@ text of an inactive control is exempt from SC 1.4.3.
 | `--color-accent-solid` | `--color-surface-raised` | non-text | 3 | 6.38 | 10.15 | 11.27 | 5.19 | 8.03 | 14.65 |
 | `--color-danger-solid` | `--color-surface` | non-text | 3 | 3.30 | 9.23 | 3.30 | 5.36 | 8.09 | 5.36 |
 | `--color-danger-solid` | `--color-surface-raised` | non-text | 3 | 3.03 | 8.24 | 3.03 | 5.36 | 8.09 | 5.36 |
+| `--color-accent-solid` | `--color-surface-sunken` | non-text | 3 | 7.70 | 12.19 | 13.61 | 4.62 | 6.75 | 13.04 |
+| `--color-danger-solid` | `--color-surface-sunken` | non-text | 3 | 3.65 | 9.90 | 3.65 | 4.77 | 6.80 | 4.77 |
 | `--color-terminal-fg` | `--color-terminal-bg` | text | 4.5 (7 in contrast) | 13.28 | 21.00 | 13.28 | 14.84 | 20.54 | 14.84 |
 | `--color-terminal-fg` | `--color-terminal-selection` | text | 4.5 (7 in contrast) | 7.36 | 8.80 | 7.36 | 10.81 | 13.49 | 10.81 |
 | `--color-text` | `--color-highlight` | text | 4.5 (7 in contrast) | 8.26 | 7.10 | 8.26 | 13.84 | 16.61 | 13.84 |

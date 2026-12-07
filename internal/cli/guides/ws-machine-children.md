@@ -56,9 +56,10 @@ Output is always JSON; `--json` changes nothing.
 role the workspace was spawned with, or `null`. `result` is its verdict
 from `ws machine result`, or `null` until it records one: `outcome` is
 `pass` or `fail`, and `report` the kept report's path, or `null`.
-`blocked` is `{"reason", "detail"}` when the child can't go on by itself (a
-permission prompt, input it waits for, not signed in, or a headless turn a
-daemon restart cut off: `interrupted`), else `null`.
+`session.blocked` (not a top-level field) is `{"reason", "detail"}` when the
+child can't go on by itself (a permission prompt, input it waits for, not
+signed in, or a headless turn a daemon restart cut off: `interrupted`), else
+`null`.
 
 `progress` is the child's own `ws machine progress` record, or `null` if it
 never reported, and `rollup` sums its steps and its descendants':
@@ -79,7 +80,7 @@ say how old it is. A warning for an offline environment is the only hint.
 
 A remote child's `rollup` counts its steps and its descendants', merged by the
 controller from each environment's last snapshot, each workspace counted once.
-An offline environment counts that last snapshot; a removed one counts nothing.
+An offline environment counts that last snapshot; a removed child keeps the done steps its last snapshot showed, as `retained` (its undone steps leave the total).
 
 ## Exit codes
 

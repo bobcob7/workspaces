@@ -232,6 +232,7 @@ For agents:
   - `ws llm machine progress set`: name your task, and set its steps and note
   - `ws llm machine progress step`: finish steps of your task
   - `ws llm machine progress show`: show your progress and your descendants'
+  - `ws llm machine progress reset`: forget your own done steps, or the steps of removed workspaces under you
   - `ws llm machine artifact`: share files with people, and read the ones they shared
   - `ws llm machine artifact add`: store a file as a new artifact, for people to read
   - `ws llm machine artifact list`: list artifacts, latest first

@@ -11,6 +11,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/envproto"
+	"github.com/bobcob7/workspaces/internal/lifetime"
 	"github.com/bobcob7/workspaces/internal/machine"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
@@ -119,26 +120,26 @@ func TestApp_machineProgress(t *testing.T) {
 		require.Equal(t, exitOK, runMachine(t, e, "machine", "progress", "set", "--name", "build", "--total", "4", "--done", "3"))
 		assert.Equal(t, exitUsage, runMachine(t, e, "machine", "progress", "set", "--total", "2"))
 		assert.Contains(t, e.stderr.String(), "progress_invalid")
-		assertStoredProgress(t, e, &machine.Progress{Name: "build", Total: 4, Done: 3})
+		assertStoredProgress(t, e, &machine.Progress{Name: "build", Total: 4, Done: 3, Ancestors: []string{"boss"}})
 	})
 	t.Run("set --done above total is progress_invalid and leaves the record alone", func(t *testing.T) {
 		e := newProgressApp(t)
 		require.Equal(t, exitOK, runMachine(t, e, "machine", "progress", "set", "--name", "build", "--total", "4", "--done", "3"))
 		assert.Equal(t, exitUsage, runMachine(t, e, "machine", "progress", "set", "--done", "5"))
 		assert.Contains(t, e.stderr.String(), "progress_invalid")
-		assertStoredProgress(t, e, &machine.Progress{Name: "build", Total: 4, Done: 3})
+		assertStoredProgress(t, e, &machine.Progress{Name: "build", Total: 4, Done: 3, Ancestors: []string{"boss"}})
 	})
 	t.Run("set --name empty clears the name and keeps the other fields", func(t *testing.T) {
 		e := newProgressApp(t)
 		require.Equal(t, exitOK, runMachine(t, e, "machine", "progress", "set", "--name", "build", "--total", "4", "--done", "1", "--note", "tests"))
 		require.Equal(t, exitOK, runMachine(t, e, "machine", "progress", "set", "--name", ""), e.stderr.String())
-		assertStoredProgress(t, e, &machine.Progress{Total: 4, Done: 1, Note: "tests"})
+		assertStoredProgress(t, e, &machine.Progress{Total: 4, Done: 1, Note: "tests", Ancestors: []string{"boss"}})
 	})
 	t.Run("set --note empty clears the note and keeps the other fields", func(t *testing.T) {
 		e := newProgressApp(t)
 		require.Equal(t, exitOK, runMachine(t, e, "machine", "progress", "set", "--name", "build", "--total", "4", "--done", "1", "--note", "tests"))
 		require.Equal(t, exitOK, runMachine(t, e, "machine", "progress", "set", "--note", ""), e.stderr.String())
-		assertStoredProgress(t, e, &machine.Progress{Name: "build", Total: 4, Done: 1})
+		assertStoredProgress(t, e, &machine.Progress{Name: "build", Total: 4, Done: 1, Ancestors: []string{"boss"}})
 	})
 	t.Run("set with no flag is usage", func(t *testing.T) {
 		e := newProgressApp(t)
@@ -240,4 +241,116 @@ func mapKeys(m map[string]any) []string {
 		keys = append(keys, k)
 	}
 	return keys
+}
+
+// writeRemovedChild writes the progress of gone, a child of plan that is no
+// longer listed, with 4 of 4 steps done, under root boss, with ancestors plan
+// and boss (ADR 0092).
+func writeRemovedChild(t *testing.T, e *mockedApp, updated time.Time) {
+	t.Helper()
+	p := &machine.Progress{Total: 4, Done: 4, UpdatedAt: updated, Ancestors: []string{"plan", "boss"}}
+	require.NoError(t, machine.NewStore(e.app.paths.State).WriteProgress("boss", "gone", p))
+}
+
+// childNamed is the child with id among the JSON children list.
+func childNamed(t *testing.T, children any, id string) map[string]any {
+	t.Helper()
+	list, ok := children.([]any)
+	require.True(t, ok)
+	for _, c := range list {
+		if node := jsonObject(t, c); node["id"] == id {
+			return node
+		}
+	}
+	require.Failf(t, "missing child", "no child %s", id)
+	return nil
+}
+
+func TestApp_machineProgressRemoved(t *testing.T) {
+	t.Run("show keeps a removed child's done steps in the rollup and marks the child removed", func(t *testing.T) {
+		e := newProgressApp(t)
+		require.Equal(t, exitOK, runMachine(t, e, "machine", "progress", "set", "--total", "2", "--done", "1"))
+		writeRemovedChild(t, e, testNow())
+		e.stdout.Reset()
+		require.Equal(t, exitOK, runMachine(t, e, "machine", "progress", "show"), e.stderr.String())
+		tree := jsonObject(t, jsonObjectOf(t, e.stdout.String())["tree"])
+		rollup := jsonObject(t, tree["rollup"])
+		assert.InDelta(t, 6, rollup["total"], 0)
+		assert.InDelta(t, 5, rollup["done"], 0)
+		assert.InDelta(t, 4, rollup["retained"], 0)
+		gone := childNamed(t, tree["children"], "gone")
+		assert.Equal(t, true, gone["removed"])
+		assert.InDelta(t, 4, jsonObject(t, gone["rollup"])["retained"], 0)
+		assert.Equal(t, false, childNamed(t, tree["children"], "a")["removed"])
+	})
+	t.Run("ws list rolls a removed child's done steps into its parent", func(t *testing.T) {
+		e := newProgressApp(t)
+		writeRemovedChild(t, e, testNow())
+		var entries []lifetime.Entry
+		for _, w := range machineTree() {
+			entries = append(entries, lifetime.Entry{Workspace: w})
+		}
+		out, err := e.app.listedWorkspaces(entries, nil, nil)
+		require.NoError(t, err)
+		var plan *listWorkspaceJSON
+		for i := range out {
+			if out[i].ID != nil && *out[i].ID == "plan" {
+				plan = &out[i]
+			}
+		}
+		require.NotNil(t, plan)
+		require.NotNil(t, plan.Rollup)
+		assert.InDelta(t, 4, plan.Rollup.Retained, 0)
+		assert.InDelta(t, 4, plan.Rollup.Done, 0)
+	})
+	t.Run("set records the caller's ancestors, nearest first", func(t *testing.T) {
+		e := newProgressApp(t)
+		require.Equal(t, exitOK, runMachine(t, e, "machine", "progress", "set", "--total", "2"), e.stderr.String())
+		p, err := machine.NewStore(e.app.paths.State).ReadProgress("boss", "plan")
+		require.NoError(t, err)
+		require.NotNil(t, p)
+		assert.Equal(t, []string{"boss"}, p.Ancestors)
+	})
+	t.Run("set prints the rollup's retained steps", func(t *testing.T) {
+		e := newProgressApp(t)
+		require.Equal(t, exitOK, runMachine(t, e, "machine", "progress", "set", "--total", "2"), e.stderr.String())
+		rollup := jsonObject(t, jsonObjectOf(t, e.stdout.String())["rollup"])
+		assert.InDelta(t, 0, rollup["retained"], 0)
+	})
+	t.Run("set deletes the caller's own forgotten.toml", func(t *testing.T) {
+		e := newProgressApp(t)
+		store := machine.NewStore(e.app.paths.State)
+		require.NoError(t, store.WriteForgotten("boss", "plan", &machine.Forgotten{ForgottenAt: testNow(), By: "boss"}))
+		require.Equal(t, exitOK, runMachine(t, e, "machine", "progress", "set", "--total", "2"), e.stderr.String())
+		_, err := os.Stat(filepath.Join(store.Dir("boss", "plan"), "forgotten.toml"))
+		assert.ErrorIs(t, err, os.ErrNotExist)
+	})
+}
+
+func TestApp_childProgressRemoved(t *testing.T) {
+	t.Run("a child's rollup keeps the steps of its removed children", func(t *testing.T) {
+		e := newProgressApp(t)
+		writeRemovedChild(t, e, testNow())
+		progress, rollup := e.app.childProgress(machine.NewStore(e.app.paths.State), "boss", machineTree(), "plan", nil)
+		assert.Nil(t, progress)
+		require.NotNil(t, rollup)
+		assert.InDelta(t, 4, rollup.Total, 0)
+		assert.InDelta(t, 4, rollup.Done, 0)
+		assert.InDelta(t, 4, rollup.Retained, 0)
+	})
+}
+
+func TestAddRollup(t *testing.T) {
+	t.Run("sums retained steps with done", func(t *testing.T) {
+		got := addRollup(rollupJSON{Total: 4, Done: 4, Retained: 4}, rollupJSON{Total: 2, Done: 1})
+		assert.Equal(t, 6, got.Total)
+		assert.Equal(t, 5, got.Done)
+		assert.Equal(t, 4, got.Retained)
+	})
+	t.Run("caps retained at done", func(t *testing.T) {
+		got := addRollup(rollupJSON{Total: 1, Done: 1, Retained: 1}, rollupJSON{Total: 1, Done: 0, Retained: 5})
+		assert.Equal(t, 2, got.Total)
+		assert.Equal(t, 1, got.Done)
+		assert.Equal(t, 1, got.Retained)
+	})
 }
