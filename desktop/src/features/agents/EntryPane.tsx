@@ -62,7 +62,7 @@ const terminalFor = (items: readonly TerminalInfo[], entry: Entry): TerminalInfo
   return undefined;
 };
 
-const headlessTerminalNote = "A terminal view of a headless Claude child isn't available yet";
+const headlessTerminalNote = "A terminal view of a headless Claude child isn't available yet, and it can't be resumed here";
 
 const attentionLabel = (attention: LoopAttention): string => (attention === "blocked" ? "Blocked" : "Needs attention");
 

@@ -553,7 +553,9 @@ describe("EntryPane for a claude-headless child", () => {
     expect(screen.queryByRole("button", { name: "Attach" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
     expect(screen.queryByRole("tablist", { name: "View" })).not.toBeInTheDocument();
-    expect(screen.getByText("A terminal view of a headless Claude child isn't available yet")).toBeInTheDocument();
+    expect(
+      screen.getByText("A terminal view of a headless Claude child isn't available yet, and it can't be resumed here"),
+    ).toBeInTheDocument();
   });
 
   it("stops through the daemon runner stop, once, and leaves Claude's stop alone", async () => {
