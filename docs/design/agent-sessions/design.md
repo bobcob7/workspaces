@@ -5,9 +5,23 @@ Facts it relies on, with commands and outputs, are in
 [constraints.md](constraints.md) (cited as **C§a** … **C§g**). The task
 split is in [tasks.md](tasks.md).
 
+**Naming.** This design and ADR 0092 are provider-neutral ("agent
+sessions"); the interface lives in `internal/session`. `claude-headless`
+is the runner id of the first adapter, and `internal/claudehost` holds
+its Claude-specific code.
+
+**Revised 2026-12-06** after the owner's review of PR #171: the `ws`
+daemon holds `claude`'s pipes itself; there is no host process per
+session (§5.2). A daemon restart or upgrade ends the current turn; an
+in-flight marker lets `ws` record the turn as `interrupted` at boot and
+resume the conversation with `--resume` on the next message, never
+replaying it (§8). The session record goes behind a store interface
+(§3.1); moving state to a database is ADR 0093's question. The host
+process built by T7 and T8 is removed by T9 ([tasks.md](tasks.md)).
+
 ## 1. Scope
 
-Five items, in two PRs stacked on the design PR:
+Seven items, in two PRs stacked on the design PR:
 
 | # | Item | PR |
 |---|---|---|
@@ -16,6 +30,8 @@ Five items, in two PRs stacked on the design PR:
 | 3 | A fake Anthropic Messages server in Go (`fake-anthropic`), next to fake-ollama | PR-1 |
 | 4 | A provider-neutral session interface in the `ws` daemon and an opt-in `claude-headless` runner for unattended children | PR-2 |
 | 5 | The token source and the minimal profile, measurable | PR-2 |
+| 6 | A store interface in front of the session record, file-backed (§3.1) | PR-1 |
+| 7 | The daemon holds `claude`'s pipes; no host process; finer resume (§5.2, §8) | PR-2 |
 
 **Not in scope:** a conversation or attach view for people, a hand-off to
 interactive `claude --resume`, moving `--bg` sessions, making headless the
@@ -27,13 +43,15 @@ behind the new interface beyond item 1's status, macOS/Windows testing.
         │ writes run.toml (kind=claude-headless),          │ read state/<id>/session (v3),
         │ session (v3), settings.json                      │ runner/status.json, transcript.jsonl
         ▼                                                  ▲
- ws daemon ── Supervisor.Start(id) ──► ws runner claude <id>   (the host, detached, own session)
-   POST /v1/runners/{id}/send|approve      │  writes status.json, transcript.jsonl, stream.jsonl
-        └─► runner/inbox/*.json ──────────►│  reads inbox/, stop
+ ws daemon ── Supervisor.Start(id) ──► claudehost.Manager: one Session per run (a goroutine)
+   POST /v1/runners/{id}/send|approve ──► Session.Send / Approve (in memory, no spool)
+                                           │  writes status.json, transcript.jsonl, stream.jsonl,
+                                           │  runner/inflight.json while a turn runs
                                            ▼  stdin: stream-json user turns, control_responses
                                      claude -p --input-format stream-json --output-format stream-json
                                        --verbose --session-id|--resume <uuid> <profile flags>
-                                     (own process group, cwd = workspace dir, cmd.Env built by the host)
+                                     (the daemon's child, own process group, cwd = workspace dir,
+                                      cmd.Env built by the daemon)
 ```
 
 ## 2. Item 1: blocked and signed-out `--bg` children
@@ -78,6 +96,9 @@ const (
 	BlockedSignedOut = "signed_out" // not logged in, invalid token
 	BlockedLimited   = "limited"    // usage or rate limit
 	BlockedFailed    = "failed"     // the provider ended the session as failed
+	// BlockedInterrupted is a headless turn cut off by a daemon restart or
+	// a provider crash (§8); added with T9, never set for --bg children.
+	BlockedInterrupted = "interrupted"
 )
 
 type Session struct {
@@ -101,7 +122,7 @@ Mapping for a `--bg` session, in `lifetime/judge.go` `describe`
 The usage-limit check that `ws continue` already does
 (`claude.Pool.UsageLimit`) is not added here: it reads transcripts and
 costs a file read per session. `limited` comes only from the headless
-host in PR-2.
+runner in PR-2.
 
 **Outputs.** `machineWaitItemJSON` and `ws machine children`'s item gain
 `"blocked": {"reason": "signed_out", "detail": "login required"}` or
@@ -114,7 +135,7 @@ func waitOutcome(s *childState) string
 ```
 
 So `outcome` gains the values `approval`, `input`, `signed_out`,
-`limited` and `failed` (documented in `docs/design/machine-orch` reference
+`limited` and `failed` (and `interrupted` for headless children, §8) (documented in `docs/design/machine-orch` reference
 and `ws llm machine wait`). Exit code and error code are unchanged:
 `child_failed`, with the message `<id> is blocked (<reason>: <detail>)
 and recorded no verdict`. `ws machine logs` adds the same `blocked` field
@@ -219,12 +240,46 @@ record before the call, so ownership no longer depends on listing order.
 
 `docs/state.md`'s session-record section lists the new fields.
 
+### 3.1 The store interface (item 6)
+
+Every reader and writer of `state/<id>/session` goes through one small
+interface, so the record's storage can change (ADR 0093) without
+touching callers. No behaviour changes: the file, its TOML, its
+versions and its 0600 mode stay as they are, and old records (versions
+1-3) still read.
+
+```go
+// SessionStore reads and writes workspaces' session records.
+type SessionStore interface {
+	// Session reads workspace id's record; ErrNoSession when it has none.
+	Session(id string) (Session, error)
+	// Put writes workspace id's record whole (temp file and rename for
+	// the file store).
+	Put(id string, sess Session) error
+}
+
+// FileSessionStore is the SessionStore of state/<id>/session files.
+type FileSessionStore struct{ /* stateDir string */ }
+
+func NewFileSessionStore(stateDir string) *FileSessionStore
+```
+
+It lives in `internal/workspace/sessionstore.go`. `workspace.Store`
+holds a `SessionStore` (the file one by default, another through an
+option) and its `Session`, `RecordSession`, `RecordRunnerSession`,
+`RecordAgentSession` and `Abandoned` go through it; version checks and
+`check()` stay in `Store` so every implementation gets them. Callers
+(`internal/cli`, `internal/lifetime`, `workspace/find.go`) keep their
+consumer interfaces over `Store` and don't change. A test fails if any
+non-test file other than `sessionstore.go` names the `session` file
+path.
+
 ## 4. Item 3: fake-anthropic
 
 A deterministic, fault-injectable imitation of the Anthropic Messages
 API, for running the **real `claude` binary** in tests without a login.
 Built like fake-ollama (ADR 0067): `internal/fakeanthropic` (server),
-`internal/fakeanthropic/cmd` (cobra), `cmd/fake-anthropic/main.go`. Test
+`internal/fakeanthropic/fakecmd` (cobra), `cmd/fake-anthropic/main.go`. Test
 tool only: `make fakes` builds it; never in releases.
 
 **Endpoints** (API port):
@@ -338,7 +393,9 @@ type Status struct {
 	Ref          Ref        `json:"ref"`
 	State        State      `json:"state"`
 	Detail       string     `json:"detail"`        // the provider's words for State, never a secret
-	PID          int        `json:"pid"`           // the host's pid, 0 without one
+	PID          int        `json:"pid"`           // the owning process: the ws daemon's pid; 0 without one
+	ChildPID     int        `json:"child_pid"`     // the provider process (claude), 0 while none runs
+	Interrupted  *Interrupted `json:"interrupted"` // the turn a restart cut off, until the next message (§8)
 	Turns        int        `json:"turns"`         // results seen
 	Pending      *Approval  `json:"pending"`       // the approval being waited on, if any
 	Usage        Usage      `json:"usage"`
@@ -346,6 +403,14 @@ type Status struct {
 	TokenSource  string     `json:"token_source"`   // "env", "file", "cli-login"
 	ResetsAt     *time.Time `json:"resets_at"`      // for limited, when known
 	UpdatedAt    time.Time  `json:"updated_at"`
+}
+
+// Interrupted is a turn that ended without its result because the
+// daemon restarted or the provider process died (§8).
+type Interrupted struct {
+	Step   int       `json:"step"`
+	Since  time.Time `json:"since"`  // when that turn's message was written
+	Reason string    `json:"reason"` // "daemon_restart" or "claude_exited"
 }
 
 type Approval struct {
@@ -395,56 +460,76 @@ reads both runners the same way; §5.4 lists the kinds.
 
 The `claude-headless` provider (`internal/session/claudeheadless.go`)
 implements it over the daemon client (`Start`/`Resume`/`Stop` →
-`/v1/runners/{id}/start|stop`; `Send`/`Approve` → the new routes;
-`Status`/`Events` → the files). It is the only provider in PR-2; wrapping
+`/v1/runners/{id}/start|stop`; `Send`/`Approve` → the new routes, which
+call the daemon's in-memory session; `Status`/`Events` → the files). It is the only provider in PR-2; wrapping
 the `ws` runner and `--bg` is later work (Status for `--bg` is item 1).
 
-### 5.2 The host: `ws runner claude <id>`
+### 5.2 The session in the daemon (no host process)
 
-A hidden subcommand beside `ws runner run`, started only by the daemon's
-supervisor (lint rule: `"runner", "claude"` only in `internal/daemon` and
-`internal/cli`). Code in `internal/claudehost`; the process start is in
+The `ws` daemon runs each headless session itself: a
+`claudehost.Manager` owned by the daemon keeps one `claudehost.Session`
+per `claude-headless` run, each driven by one goroutine. The supervisor
+hands `claude-headless` runs to the manager instead of spawning a
+`ws runner` process; `ws` runner runs are unchanged. Code in
+`internal/claudehost/session.go` (it takes over the stdout loop, policy
+and stop code of the removed `host.go`); the process start stays in
 `internal/claude/headless.go` (lint: `exec.Command("claude")` only in
-`internal/claude`).
+`internal/claude`). There is no `ws runner claude` command and no inbox
+spool.
 
-Life of one host:
+Life of one session:
 
 1. Read `run.toml` (`kind = "claude-headless"`, `[claude]` table, §5.3),
-   the session record and `settings.json`. Resolve the token (§6.1).
-2. Write `status.json` with its pid (the supervisor's start handshake).
-3. Start `claude` with the profile (§6.2), `--session-id <uuid>` when
-   `status.json` has no `conversation_started: true`, else
-   `--resume <uuid>`; cwd = the workspace dir; `cmd.Env` from §6.1;
-   `SysProcAttr.Setpgid` (unix) / new process group (Windows).
-4. First start only: write the prompt from `run.toml` as the first user
-   turn. On a resume after a crash, write nothing until the inbox has a
-   message (the conversation is already there).
+   the session record (through the store, §3.1) and `settings.json`.
+   Resolve the token (§6.1).
+2. Write `status.json` with the daemon's pid and start time as `pid` and
+   `process_started_at`, so the existing liveness check (ADR 0063) reads
+   the session as alive while the daemon owns it.
+3. Start `claude` with the profile (§6.2): `--resume <uuid>` when the
+   conversation exists (`status.json` has `conversation_started: true`,
+   or `<config dir>/projects/*/<uuid>.jsonl` is on disk), else
+   `--session-id <uuid>`; cwd = the workspace dir; `cmd.Env` from §6.1;
+   `SysProcAttr.Setpgid` (unix) / new process group (Windows). Record
+   its pid and start time as `child_pid` and `child_started_at`.
+4. First start only: write the in-flight marker (§8), then the prompt
+   from `run.toml` as the first user turn.
 5. Loop until stop or exit:
    - read one stdout line (max 8 MiB, longer lines are logged as
      `stream_overflow` and skipped), append it to `stream.jsonl`
      (redacted, rotated at 32 MiB to `stream.1.jsonl`), parse it, write
-     the neutral event(s) to `transcript.jsonl`, update the status;
-   - every 250 ms: take inbox files in name order (§5.3), write each as a
-     stdin line, then delete it; check the `stop` file;
-   - for a `control_request` `can_use_tool`: apply the policy (§5.5).
-6. Stop: close stdin (the current turn finishes, C§f F1); after the
-   grace (30 s) SIGTERM the group; after 10 s SIGKILL the group (never
-   SIGKILL `claude` alone: it orphans tool processes, C§f F5). Record
+     the neutral event(s) to `transcript.jsonl`, update the status; on a
+     `result`, remove the in-flight marker;
+   - `Send(text)` from the send route: write the in-flight marker, then
+     the user line; if no `claude` runs (idle exit, or after a boot),
+     start it first with `--resume`;
+   - `Approve(d)` from the approve route, and a `control_request`
+     `can_use_tool`: apply the policy (§5.5).
+6. Stop (`Supervisor.Stop`, `ws stop`, `ws machine rm`): close stdin
+   (the current turn finishes, C§f F1); after the grace (30 s) SIGTERM
+   the group; after 10 s SIGKILL the group (never SIGKILL `claude`
+   alone: it orphans tool processes, C§f F5). Record
    `exit = "stopped"`.
-7. `claude` exited by itself: exit 0 after stdin was closed is normal; any
-   other exit records `exit_message` (last stderr lines, redacted) and the
-   host exits 1 **without** setting `exit`, so the supervisor resumes it
-   with its backoff (5 s, 30 s, 2 min) and then marks it `crashed` (ADR
-   0068). Exit 1 on `No conversation found` is not retried: the host sets
-   `exit = "failed"`, `detail = "conversation missing in <config dir>"`.
+7. Daemon shutdown (restart, upgrade, `ws daemon stop`): SIGTERM every
+   session's group at once (C§f F2, F6: exit 143, no orphans, the user
+   turn is kept), wait up to 10 s, SIGKILL what is left. `exit` stays
+   unset and the marker stays, so the next daemon resumes (§8).
+8. `claude` exited by itself: exit 0 after stdin was closed is normal.
+   Any other exit records `exit_message` (last stderr lines, redacted);
+   if a marker exists, the turn is `interrupted` with reason
+   `claude_exited` (§8) and the session waits idle for the next message.
+   A start that exits before `system/init` three times in a row (backoff
+   5 s, 30 s, 2 min) sets `exit = "failed"`. Exit 1 on `No conversation
+   found` is not retried: `exit = "failed"`,
+   `detail = "conversation missing in <config dir>"`.
 
-**Idle exit.** After a `result` with no inbox message and no pending
-approval for `idle_exit` (default 15 min; `0` = never), the host closes
-`claude`'s stdin, lets it exit, and stays as a ~10 MiB Go process with
-state `idle` and no `claude` child; the next inbox message restarts
-`claude` with `--resume`. This keeps a finished child that nobody has
-removed from holding ~206 MiB (C§f F8). Background shells the agent
-started die then; unattended children that are done don't need them.
+**Idle exit.** After a `result` with no pending approval and no message
+for `idle_exit` (default 15 min; `0` = never), the session closes
+`claude`'s stdin and lets it exit; the session stays in the daemon with
+state `idle`, `child_pid` 0 and no `claude` process, and the next
+message starts `claude` with `--resume`. This keeps a finished child
+that nobody has removed from holding ~206 MiB (C§f F8). Background
+shells the agent started die then; unattended children that are done
+don't need them.
 
 ### 5.3 Files
 
@@ -454,13 +539,12 @@ directories 0700, files 0600, written atomically where noted:
 | File | Writer | Content |
 |---|---|---|
 | `run.toml` | spawn | `kind = "claude-headless"` (new field; empty means the `ws` runner), `session = "rn-…"`, `role`, `parent`, `prompt`, `created_at`, `pass`/`fail` verdicts, and a `[claude]` table: `conversation` (uuid), `config_dir` (`""` = base), `model`, `tools` (list), `policy` (mode), `allow`, `deny`, `approval_timeout`, `idle_exit`, `instructions` (the text for `--append-system-prompt`) |
-| `settings.json` | spawn, re-written by the host at each start | `--settings` file, §6.2 |
-| `status.json` | host (atomic) | `runner.Status` (existing fields) plus `provider`, `conversation`, `conversation_started`, `state` extended with `needs_approval`, `signed_out`, `limited`, `failed`, `detail`, `pending`, `profile_tokens`, `token_source`, `resets_at`, `turns` |
-| `transcript.jsonl` | host (append) | neutral events, §5.4 |
-| `stream.jsonl` | host (append, rotated) | raw stream-json lines, redacted |
-| `runner.log` | host stderr (the supervisor's `logPath`) | the host's own slog JSON |
-| `inbox/<unix-nanos>-<seq>.json` | daemon routes (write temp, rename) | `{"type":"user","text":"…"}` or `{"type":"approve","request_id":"…","allow":true,"message":""}` |
-| `stop` | `Supervisor.Stop` (existing) | presence requests a stop |
+| `settings.json` | spawn, re-written by the daemon at each `claude` start | `--settings` file, §6.2 |
+| `status.json` | the daemon's session (atomic) | `runner.Status` (existing fields; `pid` and `process_started_at` are the daemon's) plus `provider`, `conversation`, `conversation_started`, `child_pid`, `child_started_at`, `state` extended with `needs_approval`, `signed_out`, `limited`, `failed`, `detail`, `pending`, `interrupted`, `profile_tokens`, `token_source`, `resets_at`, `turns` |
+| `inflight.json` | the daemon's session (atomic), before each user message is written; removed on that turn's `result` | `{"step":n,"since":"<time>"}`; no message text (§8) |
+| `transcript.jsonl` | the daemon's session (append) | neutral events, §5.4 |
+| `stream.jsonl` | the daemon's session (append, rotated) | raw stream-json lines, redacted |
+| `runner.log` | the daemon's session | the session's own slog JSON (`claude`'s stderr tail goes into `exit_message`) |
 
 `runner.Status` grows the fields above with `omitzero`; the `ws` runner
 leaves them empty, so its JSON is unchanged.
@@ -474,17 +558,18 @@ redactor (ADR 0066) before writing.
 | `kind` | From stream-json | Fields |
 |---|---|---|
 | `start` | `system/init` (first per process) | `provider: "claude"`, `model`, `conversation`, `resume` (bool), `tools` (names), `mcp_servers` (names), `permission_mode`, `claude_version` |
-| `user` | a line the host wrote | `text` (first 2 KiB) |
+| `user` | a line the daemon wrote | `text` (first 2 KiB) |
 | `response` | `assistant` | `content` (text blocks joined, first 8 KiB), `tool_calls` [{`id`,`name`,`arguments` (first 2 KiB)}] |
 | `tool_result` | `user` with `tool_result` blocks | `id`, `ok` (`!is_error`), `bytes`, `text` (first 2 KiB) |
 | `permission_denied` | `system/permission_denied` | `tool`, `id`, `message` |
 | `approval_request` | `control_request` `can_use_tool` | `request_id`, `tool`, `input` (first 2 KiB), `blocked_path` |
-| `approval` | the host's `control_response` | `request_id`, `allow`, `by` (`policy`, `person`, `timeout`) |
+| `approval` | the daemon's `control_response` | `request_id`, `allow`, `by` (`policy`, `person`, `timeout`) |
 | `retry` | `system/api_retry` | `attempt`, `max`, `status`, `error`, `wait_ms` |
 | `result` | `result` | `subtype`, `is_error`, `num_turns`, `stop_reason`, `terminal_reason`, `api_error_status`, `api_error_type`, `usage`, `cost_usd`, `denials` (count), `text` (first 2 KiB) |
 | `blocked` | derived (§7) | `state`, `detail` |
-| `restart` | the host after a supervisor resume | `restarts`, `reason` |
-| `exit` | the host | `reason` (`stopped`, `failed`, `crashed`, `idle_exit`), `code`, `message` |
+| `interrupted` | the daemon at boot, or when `claude` died mid-turn, with an in-flight marker (§8) | `step`, `since`, `reason` (`daemon_restart`, `claude_exited`) |
+| `restart` | the daemon started `claude` again with `--resume` | `restarts`, `reason` (`message`, `boot`) |
+| `exit` | the daemon's session | `reason` (`stopped`, `failed`, `idle_exit`), `code`, `message` |
 
 Unknown stream-json types are kept in `stream.jsonl` only.
 
@@ -495,7 +580,7 @@ Unknown stream-json types are kept in `stream.jsonl` only.
 | `auto` (default for unattended roles) | `--permission-mode auto --permission-prompts none` | none arrives; risky actions are denied by Claude Code (`permission_denied` event) |
 | `accept-edits` | `--permission-mode acceptEdits --permission-prompts none` | edits in the workspace run; other approvals denied |
 | `bypass` | `--permission-mode bypassPermissions` | everything runs (only for roles the owner marks; refused for roles that push) |
-| `ask` | `--permission-mode default --permission-prompt-tool stdio` | the host answers `allow` if the tool+input matches an `allow` rule, `deny` if it matches `deny`, else parks the session `needs_approval` until `Approve` or `approval_timeout` (then deny, `by: timeout`) |
+| `ask` | `--permission-mode default --permission-prompt-tool stdio` | the daemon answers `allow` if the tool+input matches an `allow` rule, `deny` if it matches `deny`, else parks the session `needs_approval` until `Approve` or `approval_timeout` (then deny, `by: timeout`) |
 
 `allow`/`deny` rules are always also written to `settings.json`
 `permissions`, which Claude Code applies itself under every policy (C§a).
@@ -524,13 +609,15 @@ becomes `accept-edits` plus the allow list.
   session (v3), call `StartRunner`, wait for `status.json`. JSON output:
   `machineSpawnJSON` with `runner: "claude-headless"`,
   `session: "<uuid>"`.
-- Daemon: `runnerArgs` reads `run.toml`'s `kind` and starts
-  `ws runner claude [--resume] <id>` for `claude-headless`. New routes:
-  `POST /v1/runners/{id}/send` (`{"text":"…"}`, 64 KiB max) and
-  `POST /v1/runners/{id}/approve` (`Decision`), both writing an inbox
-  file; `workspace_not_found` for an id without a headless run;
-  `session_not_running` when the host is gone (the caller resumes first).
-  `daemon.Client.SendRunner` and `ApproveRunner`.
+- Daemon: the supervisor reads `run.toml`'s `kind` and hands a
+  `claude-headless` run to its `claudehost.Manager` (no `ws runner`
+  process). New routes: `POST /v1/runners/{id}/send` (`{"text":"…"}`,
+  64 KiB max) and `POST /v1/runners/{id}/approve` (`Decision`), both
+  calling the session in memory; `workspace_not_found` for an id
+  without a headless run; `session_not_running` when the run has
+  `exit` set (a person resumes it first); a send to an idle session
+  with no `claude` starts `claude --resume`. `daemon.Client.SendRunner`
+  and `ApproveRunner`.
 - `lifetime`: `judge` for `runner = "claude-headless"` reads the runner
   state as for `ws` runners, then maps `status.json`'s extended state to
   `Blocked` (§7). `Session.Runner = "claude-headless"`.
@@ -538,7 +625,9 @@ becomes `accept-edits` plus the allow list.
   (unchanged code path) and `runner: "claude-headless"`.
 - `ws continue` (usage limits): for a `claude-headless` child in
   `limited`, it sends `ContinueMessage` through `SendRunner` once
-  `resets_at` has passed, instead of typing into a PTY.
+  `resets_at` has passed, instead of typing into a PTY. For an
+  `interrupted` child, `ws continue <id>` run by a person sends
+  `ContinueMessage` too; the automatic pass doesn't (§8).
 
 ## 6. Item 5: token source and the minimal profile
 
@@ -551,7 +640,7 @@ becomes `accept-edits` plus the allow list.
 type Source string
 
 const (
-	SourceEnv      Source = "env"       // ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN in the host's env
+	SourceEnv      Source = "env"       // ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN in the runner env
 	SourceFile     Source = "file"      // WS_CLAUDE_TOKEN_FILE or the default file
 	SourceCLILogin Source = "cli-login" // none: the CLI's own login
 )
@@ -570,12 +659,12 @@ type Resolved struct {
 }
 
 // ResolveToken picks the credential for one claude start. env is the
-// host's environment.
+// runner environment the daemon builds for the session.
 func ResolveToken(env map[string]string, configDir string, files fileReader) (Resolved, error)
 ```
 
 Order: (1) `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` already in the
-host's env (the daemon's env, or `secrets.env` through `RunnerEnv`, ADR
+runner env (the daemon's env, or `secrets.env` through `RunnerEnv`, ADR
 0085) → `SourceEnv`, nothing to add. (2) `WS_CLAUDE_TOKEN_FILE` set → that
 file; missing or unreadable is an error (`token_file_unreadable`, the
 start fails: a person pointed at it on purpose). (3) the default file if it
@@ -590,7 +679,7 @@ that is group/other-readable is used with a warning in `runner.log`
 path and the rule, never content.
 
 The child's env (`func ChildEnv(host map[string]string, r Resolved, configDir, workspace string) []string`):
-the host's env minus every name in `WS_RUNNER_SECRET_NAMES` except
+the runner env (`host` below: the daemon's env plus `RunnerEnv`) minus every name in `WS_RUNNER_SECRET_NAMES` except
 `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN`, minus
 `WS_RUNNER_SECRET_NAMES` and `WS_CLAUDE_TOKEN_FILE`; plus
 `WS_RUNNER=claude-headless`, `WS_WORKSPACE=<id>`,
@@ -704,36 +793,61 @@ real-token figure is the owner's first `REAL=1` run.
 
 ## 7. Status → ws outcomes
 
-The host derives `status.json`'s `state` from events; `lifetime` maps it
+The daemon's session derives `status.json`'s `state` from events; `lifetime` maps it
 to its `State` and `Blocked`, and `ws machine wait` to `outcome`:
 
-| Host state | Set when | Cleared when | `lifetime.State` | `Blocked.Reason` | `wait` outcome when quiet and no verdict |
+| Session state | Set when | Cleared when | `lifetime.State` | `Blocked.Reason` | `wait` outcome when quiet and no verdict |
 |---|---|---|---|---|---|
-| `starting` | host started, before `system/init` | `system/init` | starting | | (not quiet) |
+| `starting` | session started, before `system/init` | `system/init` | starting | | (not quiet) |
 | `working` | a user turn written, `system/init`, `assistant`, `user` | `result` | working | | (not quiet) |
-| `idle` | `result` with `is_error: false` | next user turn | idle | | `missing` (as today) |
+| `idle` | `result` with `is_error: false`; boot or idle exit with no `claude` | next user turn | idle | | `missing` (as today) |
+| `idle` + `interrupted` set | boot (`daemon_restart`) or `claude` died mid-turn (`claude_exited`) with an in-flight marker, §8 | next user turn | idle | `interrupted` | `interrupted` |
 | `needs_approval` | `control_request` not answered by policy | answer, timeout | idle | `approval` | `approval` |
 | `signed_out` | `api_retry` with `error_status` 401 or 403; `result` text `Not logged in` or `Invalid API key`; `assistant.error = "authentication_failed"` | next successful `result` | idle | `signed_out` | `signed_out` |
 | `limited` | `result` with `api_error_status` 429, or a usage-limit `result` (`usage_limit_reached`, `resetsAt` → `resets_at`) | next successful `result` | idle | `limited` | `limited` |
-| `failed` | `exit = failed` (conversation missing, token file unreadable), or `crashed` from the supervisor | resume by a person | stopped | `failed` | `failed` |
+| `failed` | `exit = failed` (conversation missing, token file unreadable, `claude` dying before `system/init` three times) | resume by a person | stopped | `failed` | `failed` |
 | `stopped` | `exit = stopped` | resume | stopped | | `missing` |
 
 A child with a verdict reports its verdict whatever its state.
 `signed_out` is set on the **first** 401 retry, not after Claude Code's
-ten retries (three minutes, C§d), and the host then closes stdin so the
+ten retries (three minutes, C§d), and the daemon then closes stdin so the
 retries stop. `ws machine wait`'s outcome for a blocked child ends the
 wait like `missing` does today, with `child_failed` and the reason.
 
-## 8. Restart and resume
+## 8. Restart and resume ("finer resume")
+
+The daemon holds `claude`'s pipes, so a daemon restart or upgrade ends
+every session's current turn. The owner's rationale for accepting that:
+restarts and upgrades usually come with the whole system (in Docker the
+container restarts and every process dies anyway), so a host process
+would mostly help the desktop, and resume is the cheaper fix.
+
+**The in-flight marker.** Before the daemon writes a user message to
+`claude`'s stdin (the first prompt or any later one), it writes
+`state/<id>/runner/inflight.json` (`{"step":n,"since":"<time>"}`,
+atomic, 0600; no message text). It removes the file when that turn's
+`result` arrives. A marker on disk therefore means "a turn started and
+never finished".
 
 | Event | What happens |
 |---|---|
-| `ws` daemon restarts or upgrades | Hosts are detached (own session, ADR 0068's starter), keep running and keep `claude`'s pipes; the new daemon's `Reconcile` adopts them by `status.json` pid and start time |
-| Host crashes | `claude` gets EOF on stdin, finishes its turn and exits (C§f F1); the supervisor sees the host dead and resumes it (`ws runner claude --resume`), which starts `claude --resume <uuid>`; 3 tries with backoff, then `crashed` |
-| `claude` crashes | the host exits 1 without `exit`; same as above |
-| Reboot | the daemon starts (autostart, ADR 0068) and `Reconcile` resumes every headless run whose `exit` is unset (`ResumeOnStart`), with `--resume <uuid>`; nothing is sent until the inbox has a message, except a resume of a run that never got its `result` for the first turn: then the host writes `ContinueMessage`-like text "You were interrupted by a restart; carry on with your task." |
-| Person stops it (`ws stop`, `ws machine rm`) | `Supervisor.Stop` writes `stop`; the host drains (stdin close, 30 s, SIGTERM, 10 s, SIGKILL group) |
+| `ws` daemon restarts or upgrades | Shutdown SIGTERMs every `claude` group, waits 10 s, SIGKILLs the rest (§5.2 step 7); `exit` stays unset and markers stay. At boot, `Reconcile` takes each headless run with `exit` unset (`ResumeOnStart`): it stops a still-running `claude` recorded in `child_pid` (pid and `child_started_at` both match) the same way; then, **if a marker exists**, it appends an `interrupted` event (`reason: daemon_restart`), sets `status.json`'s `interrupted` (`step`, `since`, `reason`) with `state = "idle"`, `child_pid = 0`, and deletes the marker. It does **not** resend the last user message: tools may already have run. Without a marker the session simply comes back `idle`. No `claude` is started at boot |
+| The daemon dies without a shutdown (SIGKILL, OOM, panic) | `claude` gets EOF on stdin and finishes its turn with nobody reading (C§f F1; whether it then exits on the closed stdout is **UNVERIFIED**); the boot step above stops it if it is still alive, then records `interrupted` |
+| `claude` dies mid-turn on its own | the session sees the exit with a marker: `interrupted` (`reason: claude_exited`), `exit_message` from stderr, idle without `claude` |
+| Reboot | as a daemon restart: autostart (ADR 0068), `Reconcile`, `interrupted` where a marker was left |
+| The next message (provider `Send`, the send route, `ws continue <id>` by a person) | clears `interrupted`, writes a new marker, starts `claude --resume <uuid>` (C§e R2: the conversation and a new env are picked up), then writes the message |
+| A first turn whose conversation is not on disk | the only resend: `claude` never recorded the turn (no `<config dir>/projects/*/<uuid>.jsonl`), so no tool ran; the next start uses `--session-id` and the prompt from `run.toml` |
+| Person stops it (`ws stop`, `ws machine rm`) | `Supervisor.Stop` calls the session's stop: stdin close, 30 s, SIGTERM, 10 s, SIGKILL group; `exit = "stopped"`, marker removed |
 | Config dir moved or wiped | `No conversation found` → `failed`, not retried |
+
+**What the parent sees.** `lifetime` maps `status.json`'s
+`interrupted` to `Blocked{Reason: "interrupted", Detail: "the ws daemon
+restarted during turn <n>; the message was not resent"}` (or `"claude
+exited during turn <n>"`). `ws machine wait`, `children` and `logs`
+show `"blocked": {"reason":"interrupted","detail":…}`, and `ws machine
+wait`'s `outcome` for such a child with no verdict is `interrupted`
+(`child_failed`, as for the other blocked reasons). The parent decides:
+tell a person, or have the work re-done; nothing is replayed for it.
 
 Resuming always re-passes every profile flag (Claude Code doesn't keep
 them, docs) except `--append-system-prompt`, whose first text is kept by
@@ -744,7 +858,7 @@ the snapshot anyway.
 #169 phase 1 builds a resolver and writes `state/<id>/claude-settings.json`
 for `--bg`. For headless children:
 
-- **Env** goes into `cmd.Env` directly: the host merges the resolved
+- **Env** goes into `cmd.Env` directly: the daemon merges the resolved
   variables into `ChildEnv` at every start and resume, and a tombstone
   is a deletion. That is exact for `claude`, its hooks, MCP servers and
   the Bash tool (C§e R2 shows a resumed process's tool seeing the new
@@ -758,7 +872,8 @@ for `--bg`. For headless children:
   beyond the vars store itself.
 - **Reserved names** in #169's list must add `WS_CLAUDE_TOKEN_FILE`.
 - **ADR number:** the env study's ADR must be renumbered from 0091 to
-  0093 or later (0091 and 0092 are taken).
+  **0094** (0091 and 0092 are taken, and 0093 is the embedded state
+  database; it was earmarked 0093 before).
 
 The `Spec.Env` field is the hook for this; PR-2 passes nothing through it.
 
@@ -766,10 +881,10 @@ The `Spec.Env` field is the hook for this; PR-2 passes nothing through it.
 
 | Level | What | Where |
 |---|---|---|
-| Unit | `blockedOf` mapping; `waitOutcome`; record v3 round trip and `Ref()` for v1/v2; stream-json parser over fixtures copied from C§c/d/e (init, assistant, user, result success/429/401, permission_denied, control_request, api_retry); `HeadlessArgs` golden argv for each policy; `ResolveToken` order and file rules; `ChildEnv`; settings JSON; state machine of §7; inbox ordering; stop sequence with a fake process | each package's `_test.go`, moq mocks from `interfaces.go` |
-| Host with a fake `claude` | a Go test binary (`internal/claudehost/testdata/fakeclaude`, built in `TestMain`) that speaks stream-json from a script: emits init, echoes turns, emits a control_request, exits on EOF, ignores SIGTERM for N ms | `internal/claudehost/host_test.go` |
+| Unit | `blockedOf` mapping; `waitOutcome`; record v3 round trip and `Ref()` for v1/v2; stream-json parser over fixtures copied from C§c/d/e (init, assistant, user, result success/429/401, permission_denied, control_request, api_retry); `HeadlessArgs` golden argv for each policy; `ResolveToken` order and file rules; `ChildEnv`; settings JSON; state machine of §7; the in-flight marker (written before the message, removed on `result`); boot with a marker → `interrupted`, no resend; stop and shutdown sequences with a fake process; `SessionStore` over the file store, old records | each package's `_test.go`, moq mocks from `interfaces.go` |
+| Daemon session with a fake `claude` | a Go test binary (`internal/claudehost/testdata/fakeclaude`, built in `TestMain`) that speaks stream-json from a script: emits init, echoes turns, emits a control_request, holds a turn open, exits on EOF, ignores SIGTERM for N ms | `internal/claudehost/session_test.go`, `internal/daemon/supervisor_test.go` |
 | Fake server | fake-anthropic's own tests (rules, faults, SSE framing, control API) | `internal/fakeanthropic` |
-| Real binary, hermetic | `e2e/claude` (tag `e2e`, `WS_E2E_CLAUDE=1`): real `claude` against `fake-anthropic`: (1) minimal profile request size below 25 000 chars and no `CLAUDE.md`/skills/MCP markers; (2) a `TOOL:` turn round trip; (3) `ws machine spawn --runner claude-headless` with a built `ws` and its own daemon in a temp `CONFIG_DIR`, child finishes with `RESULT:PASS`, `ws machine wait` gives `pass`; (4) a 401 fault gives `outcome: signed_out` within 15 s; (5) kill the host, it resumes and the conversation continues; (6) a canary token from a `WS_CLAUDE_TOKEN_FILE` appears in no file under `CONFIG_DIR` and no `ws` output | `make e2e-claude` |
+| Real binary, hermetic | `e2e/claude` (tag `e2e`, `WS_E2E_CLAUDE=1`): real `claude` against `fake-anthropic`: (1) minimal profile request size below 25 000 chars and no `CLAUDE.md`/skills/MCP markers; (2) a `TOOL:` turn round trip; (3) `ws machine spawn --runner claude-headless` with a built `ws` and its own daemon in a temp `CONFIG_DIR`, child finishes with `RESULT:PASS`, `ws machine wait` gives `pass`; (4) a 401 fault gives `outcome: signed_out` within 15 s; (5) stop the daemon mid-turn (a `slow_first_token` fault), start it again: the child reports `blocked: interrupted`, the message is not resent (the fake's request log), and a send resumes the conversation with `--resume`; (6) a canary token from a `WS_CLAUDE_TOKEN_FILE` appears in no file under `CONFIG_DIR` and no `ws` output | `make e2e-claude` |
 | Owner-run | `make measure-profile REAL=1`; one `ws machine spawn --runner claude-headless` on the owner's own login; resuming with the real token after a daemon restart | §11 |
 
 Nothing in CI calls Anthropic. CI runs unit tests and, when `claude` is
@@ -811,3 +926,9 @@ skips with a message.
 - Losing the user's skills, hooks and `CLAUDE.md` may change agent
   quality; the measured runs are the check.
 - A process per live session at ~206 MiB; idle exit bounds it.
+- A `ws` daemon restart or upgrade ends every running turn (§8). The
+  parent is told (`interrupted`); if long-lived desktop daemons lose too
+  much work this way, a host process can come back behind the same
+  interface (ADR 0092, alternatives).
+- A daemon bug or panic now takes the sessions' current turns with it;
+  the boot step recovers the conversations.
