@@ -187,7 +187,7 @@ A started workspace with a result but no record counts as one step, done only if
 it passed ([0077](../adrs/0077-agent-progress-reporting.md)). Children started
 on another environment count too, from the last snapshot that environment sent
 ([0083](../adrs/0083-env-scope-followups.md)); an offline environment counts its
-last snapshot, and a removed one counts nothing.
+last snapshot, and a removed child keeps the done steps its last snapshot showed, as `retained` ([0092](../adrs/0092-progress-bar-primitive-and-retained-rollups.md)).
 
 `session.state` is `working`, `idle`, `starting`, `stopped`, `unknown`, or
 `running` for a shell. It is `ws`'s reading, not Claude Code's own `state`

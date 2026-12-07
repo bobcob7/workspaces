@@ -36,7 +36,7 @@ shown as a leaf under its parent, with the progress and rollup its environment
 last reported. A child whose environment can't be asked has no progress.
 
 Its `rollup` counts in its ancestors' rollups too. An offline environment's last
-snapshot counts, and a removed child counts nothing.
+snapshot counts, and a removed child keeps the done steps its last snapshot showed, as `retained`.
 
 ## Exit codes
 

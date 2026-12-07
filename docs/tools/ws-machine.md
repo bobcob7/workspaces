@@ -504,7 +504,7 @@ record counts as one step, done only if it passed
 ([0077](../adrs/0077-agent-progress-reporting.md)). Every command prints the same object, and an agent
 writes only its own record. A child on another environment adds to `rollup` as
 that environment's last snapshot reported it: an offline environment counts that
-snapshot, and a removed child counts nothing. `set` and `step` stay local.
+snapshot, and a removed child keeps the done steps its last snapshot showed (see `retained` below). `set` and `step` stay local.
 
 A removed workspace (one no longer listed whose records remain under its root) keeps its done steps in its ancestors' rollups, as both `done` and `total`, and counts them in `retained`; its undone steps leave the total. `ws machine progress reset --removed` forgets them, and `reset --own` sets your own `done` back to 0.
 

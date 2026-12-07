@@ -121,7 +121,7 @@ sent, so they can be out of date; see `stale` below.
   A started workspace with a result but no record counts as one step, done only
   if it passed. Children started on other environments count too, from the
   snapshot each sent: an offline environment's last snapshot counts, and a
-  removed one counts nothing.
+  removed child keeps the done steps its last snapshot showed, as `retained`.
 - `session` is `null` while `ws claude` or `ws shell` is still handing the
   workspace to its session.
 - A directory under the workspace root that isn't a workspace is listed

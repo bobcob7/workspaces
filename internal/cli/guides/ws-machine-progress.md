@@ -31,7 +31,9 @@ before `result`; it is mainly for seeing your descendants' trees.
 - `reset`: with `--own`, set your done steps to 0 and clear your note; with `--removed`, forget the steps of removed workspaces under you. Neither flag means both.
 
 `set` and `step` print a small object, `{"id", "progress", "rollup", "warnings"}`:
-your own record and your rollup. Only `show` adds the `tree` of descendants.
+your own record and your rollup. `show` adds the `tree` of descendants, and
+`reset` adds a `reset` object, `{"own", "forgotten"}`: whether your own record
+was reset, and how many removed workspaces were forgotten.
 
 ## Rules
 
