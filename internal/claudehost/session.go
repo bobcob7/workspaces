@@ -1261,18 +1261,8 @@ func normalizeBash(seg string) string {
 			i++
 			out.WriteRune(rs[i])
 			space = false
-		case r == '\'':
-			for i++; i < len(rs) && rs[i] != '\''; i++ {
-				out.WriteRune(rs[i])
-			}
-			space = false
-		case r == '"':
-			for i++; i < len(rs) && rs[i] != '"'; i++ {
-				if rs[i] == '\\' && i+1 < len(rs) {
-					i++
-				}
-				out.WriteRune(rs[i])
-			}
+		case r == '\'' || r == '"':
+			i = copyQuoted(&out, rs, i)
 			space = false
 		case r == ' ' || r == '\t':
 			if !space {
@@ -1287,12 +1277,28 @@ func normalizeBash(seg string) string {
 	return strings.TrimSpace(out.String())
 }
 
-// shellKeywords start a segment without being its command.
-var shellKeywords = map[string]bool{
-	"if": true, "then": true, "else": true, "elif": true, "fi": true,
-	"do": true, "done": true, "while": true, "until": true, "for": true,
-	"case": true, "esac": true, "select": true, "time": true, "function": true,
-	"coproc": true, "!": true,
+// copyQuoted writes the text of the quoted string opening at rs[i], without
+// its quotes, and returns the index of its closing quote.
+func copyQuoted(out *strings.Builder, rs []rune, i int) int {
+	quote := rs[i]
+	for i++; i < len(rs) && rs[i] != quote; i++ {
+		if quote == '"' && rs[i] == '\\' && i+1 < len(rs) {
+			i++
+		}
+		out.WriteRune(rs[i])
+	}
+	return i
+}
+
+// isShellKeyword reports whether word starts a segment without being its
+// command.
+func isShellKeyword(word string) bool {
+	switch word {
+	case "if", "then", "else", "elif", "fi", "do", "done", "while", "until",
+		"for", "case", "esac", "select", "time", "function", "coproc":
+		return true
+	}
+	return false
 }
 
 // firstWord splits seg at its first blank.
@@ -1363,7 +1369,7 @@ func (sp *bashSplitter) flush() {
 	sp.cur.Reset()
 	for {
 		word, rest := firstWord(seg)
-		if !shellKeywords[word] {
+		if !isShellKeyword(word) {
 			break
 		}
 		// The command after a keyword is what a deny rule must see; the
