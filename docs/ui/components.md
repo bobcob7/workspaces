@@ -196,6 +196,8 @@ phone popovers.
 | Placement | In list rows, below the secondary line across the text column (`ListRow` `footer` slot), never in `trailing` |
 | Replaces | `StepProgress` and the determinate MUI `LinearProgress` in BulkBar and uploads (audit notes) |
 
+The root summary (`features/agents/RootProgress.tsx`) is an `md` ProgressBar. When removed agents' steps are kept in its rollup, a line `Includes {n} steps from removed agents` (`1 step` for one) and a small **Forget** button follow it (ADR 0092 D5). Forget runs `reset_progress` and is local only: for an agent on another machine it is disabled with the `DisabledReason` "Only for agents on this machine". The button is `--hit-target-min` tall (44px on phones).
+
 ## ErrorState and Banner
 
 | | ErrorState | Banner |
