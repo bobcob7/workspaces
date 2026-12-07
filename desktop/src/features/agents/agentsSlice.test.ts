@@ -163,6 +163,25 @@ describe("thunks", () => {
     expect(stopAgentApi).not.toHaveBeenCalled();
   });
 
+  it("stops a claude-headless child through the daemon runner stop, and leaves Claude's stop alone", async () => {
+    const runnerStop = vi.fn(async () => ({ id: "h1", session: "9f1c", stopped: true, warnings: [] }));
+    const stopAgentApi = vi.fn(async () => undefined);
+    const store = testStore({ api: fakeApi({ runnerStop, stopAgent: stopAgentApi }) });
+    await store.dispatch(stopAgent(entry({ key: "h1", runner: "claude-headless", workspaceId: "h1", sessionId: "9f1c", status: "working" })));
+    expect(runnerStop).toHaveBeenCalledWith("h1");
+    expect(stopAgentApi).not.toHaveBeenCalled();
+  });
+
+  it("never calls runner_stop or Claude's stop for a remote claude-headless child", async () => {
+    const api = fakeApi();
+    const store = testStore({ api });
+    await store.dispatch(
+      stopAgent(entry({ runner: "claude-headless", environment: "linux-server", workspaceId: "h1", sessionId: "9f1c", status: "working" })),
+    );
+    expect(api.runnerStop).not.toHaveBeenCalled();
+    expect(api.stopAgent).not.toHaveBeenCalled();
+  });
+
   it("never calls runner_stop for a remote ws runner", async () => {
     const api = fakeApi();
     const store = testStore({ api });

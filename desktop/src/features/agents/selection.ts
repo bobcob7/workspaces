@@ -18,7 +18,7 @@ const enabled: ActionState = { enabled: true, reason: "" };
 
 const disabled = (reason: string): ActionState => ({ enabled: false, reason });
 
-/** Why a resume is refused, checked in order: shell, pending, not an agent, ws runner, no workspace, no session, remote, running, session gone, busy. */
+/** Why a resume is refused, checked in order: shell, pending, not an agent, daemon-held runner (ws or claude-headless), no workspace, no session, remote, running, session gone, busy. */
 export const resumeEligibility = (entry: Entry, ctx: EligibilityContext): ActionState => {
   if (entry.kind === "shell") {
     return disabled("A shell can't be resumed");
@@ -31,6 +31,9 @@ export const resumeEligibility = (entry: Entry, ctx: EligibilityContext): Action
   }
   if (entry.runner === "ws") {
     return disabled("A ws runner can't be resumed");
+  }
+  if (entry.runner === "claude-headless") {
+    return disabled("A headless Claude child is held by the ws daemon and can't be resumed from here");
   }
   if (entry.workspaceId === null) {
     return disabled("Not in a workspace; open it and use Resume");

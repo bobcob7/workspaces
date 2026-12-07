@@ -162,7 +162,7 @@ pub struct WsSession {
     pub id: Option<String>,
     pub state: String,
     pub stale: Option<bool>,
-    /// What runs the session: "claude", "ws", or null for a shell.
+    /// What runs the session: "claude", "ws", "claude-headless", or null for a shell.
     #[serde(default)]
     pub runner: Option<String>,
     /// The session's model id, as `ws list` reports it.
@@ -304,7 +304,7 @@ pub struct Entry {
     pub parent_id: Option<String>,
     /// Set for a loop run's workspace (ADR 0057).
     pub loop_run: Option<WsLoopRun>,
-    /// "claude" or "ws" for an agent, "" for anything else.
+    /// "claude", "ws" or "claude-headless" for an agent, "" for anything else.
     pub runner: String,
     /// The model for display: a `claude-` prefix dropped, any other id whole.
     pub model: Option<String>,
@@ -443,7 +443,7 @@ fn workspace_entry(ws: WsWorkspace, job_for: &dyn Fn(&str) -> Option<JobState>) 
     let runner = agent_runner(kind, ws.session.as_ref());
     let job = session_id
         .as_deref()
-        .filter(|_| runner != "ws" && !remote)
+        .filter(|_| !daemon_held(&runner) && !remote)
         .and_then(job_for);
     let status = match (&ws.session, kind) {
         (Some(s), Kind::Agent) if remote => {
@@ -542,6 +542,12 @@ fn scope_of(scope: Option<Vec<WsScopeEnv>>) -> Option<Vec<ScopeEnv>> {
         .filter_map(scope_env_of)
         .collect();
     (!envs.is_empty()).then_some(envs)
+}
+
+/// Whether the ws daemon holds an agent of this runner, so it has no Claude
+/// Code job: a `ws` runner or a `claude-headless` child.
+pub(crate) fn daemon_held(runner: &str) -> bool {
+    matches!(runner, "ws" | "claude-headless")
 }
 
 /// What runs an agent. `ws` says so; a Claude agent that doesn't say is
@@ -885,6 +891,21 @@ mod tests {
         assert_eq!(runner.model_alias.as_deref(), Some("qwen9b"));
         assert_eq!((runner.step, runner.max_steps), (Some(12), Some(80)));
         assert_eq!(runner.mcp[0].loaded, 3);
+    }
+
+    const HEADLESS_CHILD: &str = r#"{"workspaces":[{"id":"h1-impl-aa11bb22","path":"/w/h1",
+        "session":{"kind":"agent","id":"5d0c7a1e-0000-4000-8000-000000000001","state":"working",
+        "runner":"claude-headless","model":"claude-sonnet-5-5"}}],"warnings":[]}"#;
+
+    #[test]
+    fn merge_reads_a_claude_headless_child_without_a_claude_job() {
+        let job_for = |id: &str| -> Option<JobState> { panic!("no Claude job lookup for {id}") };
+        let entries = merge(Some(ws_list(HEADLESS_CHILD)), &[], &job_for, NOW);
+        let e = &entries[0];
+        assert_eq!(e.runner, "claude-headless");
+        assert_eq!(e.status, Status::Working);
+        assert_eq!(e.model.as_deref(), Some("sonnet-5-5"));
+        assert!(e.ws_runner.is_none());
     }
 
     #[test]

@@ -379,7 +379,11 @@ pub fn targets(list: &WsList, state_dir: &Path, jobs_dir: Option<&Path>) -> Vec<
         .filter_map(|w| {
             let id = w.id.as_deref().filter(|id| valid_workspace(id))?;
             let session = w.session.as_ref().filter(|s| s.kind != "shell")?;
-            if session.runner.as_deref() == Some("ws") {
+            if session
+                .runner
+                .as_deref()
+                .is_some_and(crate::model::daemon_held)
+            {
                 let path = state_dir.join(id).join("runner").join("transcript.jsonl");
                 return Some(Target {
                     workspace: id.to_string(),
@@ -1065,6 +1069,7 @@ esac
     fn targets_are_local_agents_with_a_transcript() {
         let list: WsList = serde_json::from_value(serde_json::json!({"workspaces": [
             {"id": "run-1", "path": "/w/run-1", "created_at": null, "session": {"kind": "agent", "id": "s1", "state": "running", "stale": null, "runner": "ws"}},
+            {"id": "hl-1", "path": "/w/hl-1", "created_at": null, "session": {"kind": "agent", "id": "uuid-1", "state": "running", "stale": null, "runner": "claude-headless"}},
             {"id": "far-1", "path": "/w/far-1", "created_at": null, "environment": "win-rig", "session": {"kind": "agent", "id": "s2", "state": "running", "stale": null, "runner": "ws"}},
             {"id": "sh-1", "path": "/w/sh-1", "created_at": null, "session": {"kind": "shell", "id": null, "state": "running", "stale": null}},
             {"id": "../x", "path": "/w/x", "created_at": null, "session": {"kind": "agent", "id": "s3", "state": "running", "stale": null, "runner": "ws"}}
@@ -1072,11 +1077,18 @@ esac
         let found = targets(&list, Path::new("/cfg/state"), None);
         assert_eq!(
             found,
-            [Target {
-                workspace: "run-1".into(),
-                path: PathBuf::from("/cfg/state/run-1/runner/transcript.jsonl"),
-                format: Format::Runner
-            }]
+            [
+                Target {
+                    workspace: "run-1".into(),
+                    path: PathBuf::from("/cfg/state/run-1/runner/transcript.jsonl"),
+                    format: Format::Runner
+                },
+                Target {
+                    workspace: "hl-1".into(),
+                    path: PathBuf::from("/cfg/state/hl-1/runner/transcript.jsonl"),
+                    format: Format::Runner
+                }
+            ]
         );
     }
 }
