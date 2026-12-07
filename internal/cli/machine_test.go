@@ -1159,6 +1159,7 @@ func TestApp_runMachineSpawnRunner(t *testing.T) {
 		require.Equal(t, exitOK, code, e.stderr.String())
 		assert.Contains(t, e.stdout.String(), `"runner":"claude"`)
 		assert.Contains(t, e.stdout.String(), `"ws_runner":null`)
+		assert.NotContains(t, e.stdout.String(), "conversation_id", "only a claude-headless child has one")
 	})
 	t.Run("--endpoint with the Claude runner is usage, and nothing is created", func(t *testing.T) {
 		e := newClaudeEnv(t)
@@ -1193,6 +1194,7 @@ func TestApp_runMachineSpawnRunner(t *testing.T) {
 		require.NotNil(t, got.Parent)
 		assert.Equal(t, "plan", *got.Parent)
 		assert.Equal(t, "ws", got.Runner)
+		assert.NotContains(t, e.stdout.String(), "conversation_id", "only a claude-headless child has one")
 		require.NotNil(t, got.Model)
 		assert.Equal(t, "qwen/qwen3.5-9b", *got.Model)
 		require.NotNil(t, got.WSRunner)
