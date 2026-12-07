@@ -3,6 +3,8 @@ package claudehost
 import (
 	"context"
 	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -42,6 +44,47 @@ func TestManager_Start(t *testing.T) {
 		require.NoError(t, m.Start(t.Context(), "ws-1"))
 		require.NoError(t, m.Resume(t.Context(), "ws-1"))
 		assert.Equal(t, 1, calls)
+	})
+	t.Run("concurrent starts of one id build and open one session", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "auto")
+		var calls atomic.Int32
+		m := NewManager(func(context.Context, string) (*Session, error) {
+			calls.Add(1)
+			time.Sleep(50 * time.Millisecond)
+			return r.session(), nil
+		}, time.Second)
+		t.Cleanup(func() { m.Shutdown(context.Background()) })
+		var wg sync.WaitGroup
+		errs := make([]error, 8)
+		for i := range errs {
+			wg.Go(func() { errs[i] = m.Start(t.Context(), "ws-1") })
+		}
+		wg.Wait()
+		for _, err := range errs {
+			require.NoError(t, err)
+		}
+		assert.Equal(t, int32(1), calls.Load())
+		assert.True(t, m.Live("ws-1"))
+	})
+	t.Run("a start that waits for a failed start tries again", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "auto")
+		var calls atomic.Int32
+		m := NewManager(func(context.Context, string) (*Session, error) {
+			if calls.Add(1) == 1 {
+				time.Sleep(50 * time.Millisecond)
+				return nil, errors.New("first fails")
+			}
+			return r.session(), nil
+		}, time.Second)
+		t.Cleanup(func() { m.Shutdown(context.Background()) })
+		first := make(chan error, 1)
+		go func() { first <- m.Start(t.Context(), "ws-1") }()
+		time.Sleep(10 * time.Millisecond)
+		require.NoError(t, m.Start(t.Context(), "ws-1"))
+		require.Error(t, <-first)
+		assert.True(t, m.Live("ws-1"))
 	})
 	t.Run("a factory error is returned and nothing is live", func(t *testing.T) {
 		t.Parallel()

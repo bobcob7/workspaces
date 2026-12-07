@@ -20,6 +20,7 @@ type Manager struct {
 
 	mu       sync.Mutex
 	sessions map[string]*Session
+	starting map[string]chan struct{} // ids being built and opened; closed when done
 }
 
 // NewManager returns a Manager that builds sessions with factory. Shutdown
@@ -28,15 +29,39 @@ func NewManager(factory SessionFactory, shutdownWait time.Duration) *Manager {
 	if shutdownWait <= 0 {
 		shutdownWait = defaultShutdownWait
 	}
-	return &Manager{factory: factory, shutdownWait: shutdownWait, sessions: map[string]*Session{}}
+	return &Manager{factory: factory, shutdownWait: shutdownWait, sessions: map[string]*Session{}, starting: map[string]chan struct{}{}}
 }
 
 // Start opens the session of workspace id: a new run starts its first turn.
-// A session that is already live is left alone.
+// A session that is already live is left alone. Starts of one id are
+// serialized, so two callers never build and open it twice; a caller that
+// waited on another's start finds it live, or tries itself if it failed.
 func (m *Manager) Start(ctx context.Context, id string) error {
-	if m.Live(id) {
-		return nil
+	for {
+		m.mu.Lock()
+		if s := m.sessions[id]; s != nil && s.Live() {
+			m.mu.Unlock()
+			return nil
+		}
+		wait, busy := m.starting[id]
+		if !busy {
+			m.starting[id] = make(chan struct{})
+			m.mu.Unlock()
+			break
+		}
+		m.mu.Unlock()
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return fmt.Errorf("waiting for the session of %s to start: %w", id, ctx.Err())
+		}
 	}
+	defer func() {
+		m.mu.Lock()
+		close(m.starting[id])
+		delete(m.starting, id)
+		m.mu.Unlock()
+	}()
 	s, err := m.factory(ctx, id)
 	if err != nil {
 		return fmt.Errorf("building the session of %s: %w", id, err)
