@@ -26,8 +26,8 @@ var _ fileReader = &fileReaderMock{}
 //			GlobFunc: func(pattern string) ([]string, error) {
 //				panic("mock out the Glob method")
 //			},
-//			ReadFileFunc: func(path string) ([]byte, error) {
-//				panic("mock out the ReadFile method")
+//			OpenFunc: func(path string) (fs.File, error) {
+//				panic("mock out the Open method")
 //			},
 //			StatFunc: func(path string) (fs.FileInfo, error) {
 //				panic("mock out the Stat method")
@@ -42,8 +42,8 @@ type fileReaderMock struct {
 	// GlobFunc mocks the Glob method.
 	GlobFunc func(pattern string) ([]string, error)
 
-	// ReadFileFunc mocks the ReadFile method.
-	ReadFileFunc func(path string) ([]byte, error)
+	// OpenFunc mocks the Open method.
+	OpenFunc func(path string) (fs.File, error)
 
 	// StatFunc mocks the Stat method.
 	StatFunc func(path string) (fs.FileInfo, error)
@@ -55,8 +55,8 @@ type fileReaderMock struct {
 			// Pattern is the pattern argument value.
 			Pattern string
 		}
-		// ReadFile holds details about calls to the ReadFile method.
-		ReadFile []struct {
+		// Open holds details about calls to the Open method.
+		Open []struct {
 			// Path is the path argument value.
 			Path string
 		}
@@ -66,9 +66,9 @@ type fileReaderMock struct {
 			Path string
 		}
 	}
-	lockGlob     sync.RWMutex
-	lockReadFile sync.RWMutex
-	lockStat     sync.RWMutex
+	lockGlob sync.RWMutex
+	lockOpen sync.RWMutex
+	lockStat sync.RWMutex
 }
 
 // Glob calls GlobFunc.
@@ -103,35 +103,35 @@ func (mock *fileReaderMock) GlobCalls() []struct {
 	return calls
 }
 
-// ReadFile calls ReadFileFunc.
-func (mock *fileReaderMock) ReadFile(path string) ([]byte, error) {
-	if mock.ReadFileFunc == nil {
-		panic("fileReaderMock.ReadFileFunc: method is nil but fileReader.ReadFile was just called")
+// Open calls OpenFunc.
+func (mock *fileReaderMock) Open(path string) (fs.File, error) {
+	if mock.OpenFunc == nil {
+		panic("fileReaderMock.OpenFunc: method is nil but fileReader.Open was just called")
 	}
 	callInfo := struct {
 		Path string
 	}{
 		Path: path,
 	}
-	mock.lockReadFile.Lock()
-	mock.calls.ReadFile = append(mock.calls.ReadFile, callInfo)
-	mock.lockReadFile.Unlock()
-	return mock.ReadFileFunc(path)
+	mock.lockOpen.Lock()
+	mock.calls.Open = append(mock.calls.Open, callInfo)
+	mock.lockOpen.Unlock()
+	return mock.OpenFunc(path)
 }
 
-// ReadFileCalls gets all the calls that were made to ReadFile.
+// OpenCalls gets all the calls that were made to Open.
 // Check the length with:
 //
-//	len(mockedfileReader.ReadFileCalls())
-func (mock *fileReaderMock) ReadFileCalls() []struct {
+//	len(mockedfileReader.OpenCalls())
+func (mock *fileReaderMock) OpenCalls() []struct {
 	Path string
 } {
 	var calls []struct {
 		Path string
 	}
-	mock.lockReadFile.RLock()
-	calls = mock.calls.ReadFile
-	mock.lockReadFile.RUnlock()
+	mock.lockOpen.RLock()
+	calls = mock.calls.Open
+	mock.lockOpen.RUnlock()
 	return calls
 }
 

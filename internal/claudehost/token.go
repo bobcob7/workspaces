@@ -5,10 +5,12 @@ package claudehost
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // Source says where a credential came from; never the value.
@@ -68,11 +70,18 @@ func ResolveToken(env map[string]string, configDir string, files fileReader) (Re
 	return Resolved{Source: SourceCLILogin}, nil
 }
 
-// readTokenFile reads one token file. The default file must be private
+// readTokenFile reads one token file through one open handle. The default file must be private
 // (0600); an explicit WS_CLAUDE_TOKEN_FILE may be group- or other-readable,
 // with a warning. Neither may be writable by group or others.
 func readTokenFile(files fileReader, path string, isDefault bool) (Resolved, error) {
-	info, err := files.Stat(path)
+	f, err := files.Open(path)
+	if err != nil {
+		return Resolved{}, fmt.Errorf("token file %s: %w: %w", path, errTokenFileUnreadable, err)
+	}
+	defer func() { _ = f.Close() }()
+	// Everything below judges the file that was opened, not whatever the
+	// path names by now.
+	info, err := f.Stat()
 	if err != nil {
 		return Resolved{}, fmt.Errorf("token file %s: %w: %w", path, errTokenFileUnreadable, err)
 	}
@@ -86,7 +95,7 @@ func readTokenFile(files fileReader, path string, isDefault bool) (Resolved, err
 	if info.Size() > maxTokenFileSize {
 		return Resolved{}, fmt.Errorf("token file %s: %w", path, errTokenFileTooBig)
 	}
-	data, err := files.ReadFile(path)
+	data, err := io.ReadAll(io.LimitReader(f, maxTokenFileSize+1))
 	if err != nil {
 		return Resolved{}, fmt.Errorf("token file %s: %w: %w", path, errTokenFileUnreadable, err)
 	}
@@ -110,6 +119,9 @@ type osFiles struct{}
 
 func (osFiles) Stat(path string) (fs.FileInfo, error) { return os.Stat(path) }
 
-func (osFiles) ReadFile(path string) ([]byte, error) { return os.ReadFile(path) }
+// Open does not block on a FIFO, which the regular-file check then refuses.
+func (osFiles) Open(path string) (fs.File, error) {
+	return os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+}
 
 func (osFiles) Glob(pattern string) ([]string, error) { return filepath.Glob(pattern) }

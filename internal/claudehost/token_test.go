@@ -156,9 +156,9 @@ func TestResolveToken(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, Resolved{Source: SourceCLILogin}, r)
 	})
-	t.Run("a stat failure is reported as unreadable", func(t *testing.T) {
+	t.Run("an open failure is reported as unreadable", func(t *testing.T) {
 		files := &fileReaderMock{
-			StatFunc: func(string) (fs.FileInfo, error) { return nil, errors.New("boom") },
+			OpenFunc: func(string) (fs.File, error) { return nil, errors.New("boom") },
 		}
 		_, err := ResolveToken(map[string]string{"WS_CLAUDE_TOKEN_FILE": "/x/tok"}, t.TempDir(), files)
 		assert.ErrorIs(t, err, errTokenFileUnreadable)
@@ -195,5 +195,61 @@ func TestResolveToken(t *testing.T) {
 		r, err := ResolveToken(map[string]string{"WS_CLAUDE_TOKEN_FILE": file}, dir, osFiles{})
 		require.NoError(t, err)
 		assert.NotContains(t, r.Warning, canary)
+	})
+}
+
+// endless is a regular file's stat and a body that never ends.
+type endless struct {
+	info fs.FileInfo
+	read int
+}
+
+func (e *endless) Stat() (fs.FileInfo, error) { return e.info, nil }
+func (e *endless) Close() error               { return nil }
+func (e *endless) Read(p []byte) (int, error) {
+	e.read += len(p)
+	for i := range p {
+		p[i] = 'a'
+	}
+	return len(p), nil
+}
+
+func TestReadTokenFile_singleOpen(t *testing.T) {
+	t.Parallel()
+	t.Run("the file is opened once and its checks use that handle", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		path := filepath.Join(dir, "tok")
+		writeTokenFile(t, path, "tok-5", 0o600)
+		var opens, stats int
+		files := &fileReaderMock{
+			StatFunc: func(string) (fs.FileInfo, error) { stats++; return os.Stat(path) },
+			OpenFunc: func(p string) (fs.File, error) { opens++; return os.Open(p) },
+		}
+		r, err := ResolveToken(map[string]string{"WS_CLAUDE_TOKEN_FILE": path}, dir, files)
+		require.NoError(t, err)
+		assert.Equal(t, "tok-5", r.Value)
+		assert.Equal(t, 1, opens)
+		assert.Zero(t, stats, "no stat by path before or after the open")
+	})
+	t.Run("a body longer than its stat says is read only up to the limit", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		path := filepath.Join(dir, "tok")
+		writeTokenFile(t, path, "x", 0o600)
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		body := &endless{info: info}
+		files := &fileReaderMock{OpenFunc: func(string) (fs.File, error) { return body, nil }}
+		_, err = ResolveToken(map[string]string{"WS_CLAUDE_TOKEN_FILE": path}, dir, files)
+		require.ErrorIs(t, err, errTokenFileTooBig)
+		assert.LessOrEqual(t, body.read, 64<<10, "the read is bounded")
+	})
+	t.Run("an open failure is unreadable and does not name the token", func(t *testing.T) {
+		t.Parallel()
+		files := &fileReaderMock{OpenFunc: func(string) (fs.File, error) { return nil, fs.ErrPermission }}
+		_, err := ResolveToken(map[string]string{"WS_CLAUDE_TOKEN_FILE": "/x/tok"}, t.TempDir(), files)
+		require.ErrorIs(t, err, errTokenFileUnreadable)
+		assert.NotContains(t, err.Error(), canary)
 	})
 }

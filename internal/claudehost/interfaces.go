@@ -17,7 +17,8 @@ import (
 //go:generate go tool moq -out moq_test.go . fileReader headlessStarter headlessProcess processReader
 type fileReader interface {
 	Stat(path string) (fs.FileInfo, error)
-	ReadFile(path string) ([]byte, error)
+	// Open opens a token file; its checks and its read use the one handle.
+	Open(path string) (fs.File, error)
 	// Glob lists the paths matching pattern, to find a conversation on disk.
 	Glob(pattern string) ([]string, error)
 }

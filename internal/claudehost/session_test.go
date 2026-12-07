@@ -1,6 +1,7 @@
 package claudehost
 
 import (
+	"io/fs"
 	"bufio"
 	"context"
 	"encoding/json/v2"
@@ -300,7 +301,7 @@ func TestSession_Open(t *testing.T) {
 		var patterns []string
 		files := &fileReaderMock{
 			StatFunc:     func(string) (os.FileInfo, error) { return nil, os.ErrNotExist },
-			ReadFileFunc: func(string) ([]byte, error) { return nil, os.ErrNotExist },
+			OpenFunc: func(string) (fs.File, error) { return nil, os.ErrNotExist },
 			GlobFunc: func(pattern string) ([]string, error) {
 				patterns = append(patterns, pattern)
 				return nil, nil
