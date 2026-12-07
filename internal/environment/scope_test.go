@@ -953,6 +953,28 @@ func TestController_retainedSteps(t *testing.T) {
 		require.True(t, other.OK, "%+v", other.Error)
 		assert.JSONEq(t, `{"children":[]}`, string(other.Result))
 	})
+	t.Run("children stops waiting for retained.json when its context ends", func(t *testing.T) {
+		f := newScopeFixture(t, "env-a")
+		a := f.env("env-a")
+		unlock, err := lockfile.Exclusive(t.Context(), filepath.Join(f.ledgerDir, "retained.lock"))
+		require.NoError(t, err)
+		defer unlock()
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		replied := make(chan envproto.Reply, 1)
+		go func() {
+			replied <- f.c.Scope(ctx, a.id, "children", mustJSON(t, envproto.ScopeChildrenArgs{
+				ScopeCallerArgs: callerArgs(new("w"), nil),
+			}))
+		}()
+		select {
+		case reply := <-replied:
+			require.True(t, reply.OK, "%+v", reply.Error)
+			assert.JSONEq(t, `{"children":[]}`, string(reply.Result))
+		case <-time.After(5 * time.Second):
+			t.Fatal("children ignored its context while retained.json's lock was held")
+		}
+	})
 	t.Run("a removed child that is live again is not listed twice", func(t *testing.T) {
 		f := newScopeFixture(t, "env-a", "env-b")
 		a, b := f.env("env-a"), f.env("env-b")

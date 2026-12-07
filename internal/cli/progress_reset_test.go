@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -383,6 +384,20 @@ func TestApp_progressResetAtomic(t *testing.T) {
 		f.failsUntouched(t, "forgotten.toml", "--removed")
 		assert.NoFileExists(t, filepath.Join(f.store.Dir("boss", "gone"), "forgotten.toml"))
 		assert.FileExists(t, filepath.Join(f.store.Dir("boss", "plan"), "forgotten.toml"))
+	})
+	t.Run("a reset stops waiting for retained.json when its context ends, and undoes the rest", func(t *testing.T) {
+		f := newAtomicFixture(t)
+		holdRetainedLock(t, f.e)
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		before := f.files(t)
+		var code int
+		returnsWithin(t, "ws machine progress reset", func() {
+			code = f.e.app.execute(ctx, f.e.app.newRootCmd(), []string{"machine", "progress", "reset"})
+		})
+		assert.NotEqual(t, exitOK, code)
+		assert.Contains(t, f.e.stderr.String(), "locking retained steps")
+		assert.Equal(t, before, f.files(t))
 	})
 	t.Run("a reset that succeeds changes every step", func(t *testing.T) {
 		f := newAtomicFixture(t)
