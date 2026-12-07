@@ -62,9 +62,11 @@ One item per workspace named, in order. `status` is `working`, `idle`,
 `pass` or `fail` from the child's verdict, `missing` when it finished
 without recording one, or `pending` when it hasn't finished. When it
 finished blocked with no verdict, `outcome` is the block's reason:
-`approval`, `input`, `signed_out` or `failed`. `limited` is produced only
-by the headless runner, which isn't available yet, so no `--bg` child
-reports it. `role` is the role it was spawned with, or `null`; `result` is
+`approval`, `input`, `signed_out`, `limited` or `failed`. `limited` (a usage
+or rate limit) is produced only by a `claude-headless` child; a `--bg` child
+never reports it. A `claude-headless` child that needs approval for a tool use
+(`approval`) or isn't signed in (`signed_out`) ends the wait the same way, with
+`child_failed`. `role` is the role it was spawned with, or `null`; `result` is
 `null` until it records one.
 
 `blocked` is `{"reason", "detail"}` when the child can't go on by itself
@@ -78,7 +80,7 @@ never reported, and `rollup` sums its steps and its descendants':
 step, done if it passed. `rollup` is `null` until a step is planned. See
 `ws llm machine progress`.
 
-`runner` is `claude` or `ws`, and `model` the model the child runs (for
+`runner` is `claude`, `ws` or `claude-headless`, and `model` the model the child runs (for
 a Claude child, the one its last answer came from), or `null` when not
 known. For a `ws` child, `ws_runner` is `{"model_alias", "endpoint",
 "exit", "steps", "restarts", "usage": {"requests", "prompt_tokens",

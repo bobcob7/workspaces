@@ -7,7 +7,7 @@ children are started from.
 ## Synopsis
 
 ```
-ws machine spawn [OPTIONS] [--env <name>] [--env-scope <name>]... [--runner claude|ws] [--endpoint <name>] [--role <name> [--var KEY=VALUE]...] [<spec>...] -- "<prompt>" [<claude args>... | --model <m>]
+ws machine spawn [OPTIONS] [--env <name>] [--env-scope <name>]... [--runner claude|ws|claude-headless] [--endpoint <name>] [--role <name> [--var KEY=VALUE]...] [<spec>...] -- "<prompt>" [<claude args>... | --model <m>]
 ws machine wait [--any] [--timeout <duration>] <WORKSPACE>...
 ws machine result <VERDICT> [--file <path> | --file -]
 ws machine children [--all]
@@ -113,7 +113,7 @@ instead, as described under [Runners](#runners).
 | `--var KEY=VALUE`   | A value for the role's prompt; repeatable; only with `--role` |
 | `--env <name>`      | Start the child on this environment, one `ws machine envs` lists; default: this machine |
 | `--env-scope <name>` | Narrow the child's scope to these environments, a subset of yours; repeatable |
-| `--runner claude\|ws` | Which agent runs the child. Default: the role's `runner` in `[runner.roles]`, else `claude` |
+| `--runner claude\|ws\|claude-headless` | Which agent runs the child. Default: the role's `runner` in `[runner.roles]`, else `claude` |
 | `--endpoint <name>` | With `--runner ws`: another endpoint from `config.toml`, instead of the model's. `usage` with `claude` |
 | `--claude-config-dir <mode>` | `auto`, `workspace` or `shared`: the Claude Code config the child runs under ([0085](../adrs/0085-per-workspace-claude-config.md)); `usage` with `--env` or `--runner ws` |
 
@@ -142,7 +142,7 @@ Every check in steps 1 and 2 happens before anything is created.
 
 Prints `ws claude --json`'s object plus `role`, `runner` and `model`:
 `{"id", "session", "path", "parent", "repos", "warnings", "role", "runner", "model", "ws_runner"}`.
-`role` is the role's name, or `null`. `runner` is `claude` or `ws`, and
+`role` is the role's name, or `null`. `runner` is `claude`, `ws` or `claude-headless`, and
 `model` is the child's model, or `null`. `ws_runner` is `null` for a Claude
 child; for a `ws` child it has `model_alias`, `endpoint`, `url`, `api`,
 `context_tokens` and `mcp_servers`.
@@ -163,6 +163,25 @@ supports tools: `endpoint_unreachable`, `model_not_served`,
 `model_without_tools`. A failed check fails the spawn and nothing else
 starts. There is no fallback to Claude Code: spawn again with
 `--runner claude` if you want the task on Claude.
+
+A `claude-headless` child (`--runner claude-headless`) is Claude Code run as
+`claude -p` with stream-json by a host process in the `ws` daemon, not a `--bg`
+session: `claude agents` and `claude attach` don't show it, and
+`ws machine logs <id>` reads its transcript. It takes `--model <m>` after the
+prompt and nothing else (`usage` otherwise; `--endpoint` and
+`--claude-config-dir` are `usage` too), and needs Claude Code 2.1.337 or newer:
+an older one fails the spawn with `claude_too_old` and nothing is created. It
+runs a minimal profile (none of your `CLAUDE.md`, hooks, MCP servers or
+skills), unattended under a permission policy, and the daemon resumes it if its
+host dies. Its credential is `ANTHROPIC_API_KEY` or
+`CLAUDE_CODE_OAUTH_TOKEN` in the daemon's environment, else the file
+`WS_CLAUDE_TOKEN_FILE` names, else `CONFIG_DIR/state/.claude-oauth-token`
+(0600), else the Claude Code login; its value is never printed or written. When
+it can't go on, `ws machine wait` ends with the reason as `outcome`:
+`approval`, `signed_out`, `limited` or `failed`. The role keys
+`claude_policy`, `claude_allow`, `claude_deny` and `claude_tools` set its
+permissions ([config](../config.md#runnerrolesrole)). Its files are under
+`state/<id>/runner/` ([state](../state.md)).
 
 A `claude` child never uses the daemon, and never reads the runner's
 configuration, so a broken `[runner]` table can't stop it.
@@ -222,7 +241,7 @@ its output when it exits.
 | `role`     | The role it was spawned with, or `null`                           |
 | `status`   | `working`, `idle`, `starting`, `stopped`, `unknown`, `running` (a shell), or `gone` |
 | `finished` | Whether it finished, as above                                     |
-| `outcome`  | `pass` or `fail` from its result; `missing` when finished with no result; `pending` when not finished; a block's reason (`approval`, `input`, `signed_out`, `failed`) when finished blocked with no result. `limited` is produced only by the headless runner, which isn't available yet, so no `--bg` child reports it |
+| `outcome`  | `pass` or `fail` from its result; `missing` when finished with no result; `pending` when not finished; a block's reason (`approval`, `input`, `signed_out`, `limited`, `failed`) when finished blocked with no result. `limited` is produced only by a `claude-headless` child, so no `--bg` child reports it |
 | `blocked`  | `{"reason", "detail"}` when the child can't go on by itself, else `null`. `signed_out`: the child's Claude Code isn't signed in; tell a person, don't respawn |
 | `result`   | The result object, or `null`                                      |
 | `environment` | The environment it runs on: its name, or `local`; for a remote child that was removed, its environment id |
@@ -661,7 +680,8 @@ Exit codes for `ws machine wiki` are in [Errors](#errors).
 | `result BLOCKED`: from anything but a loop run's own workspace, or without `--file` | `result_invalid` | 2 |
 | `roles add` and `edit`: an invalid name, description, verdict, var name, or `claude_args`, the same verdict in `pass` and `fail`, an empty `pass` or `fail`, or a prompt that is blank, doesn't parse, or doesn't render with its `vars` | `role_invalid` | 2 |
 | `spawn --role`, `roles show`, `edit`, `rm`: no role has the name | `role_unknown` | 3 |
-| `spawn`: `--runner` isn't `claude` or `ws`; `--endpoint` with `claude`; after a `ws` child's prompt, anything but `--model <m>` | `usage` | 2 |
+| `spawn`: `--runner` isn't `claude`, `ws` or `claude-headless`; `--endpoint` with `claude` or `claude-headless`; after a `ws` or `claude-headless` child's prompt, anything but `--model <m>` | `usage` | 2 |
+| `spawn --runner claude-headless`: `claude` is older than 2.1.337 | `claude_too_old` | 1 |
 | `spawn`: `--claude-config-dir` with `--env` or `--runner ws` | `usage` | 2 |
 | `spawn --runner ws`: no model is configured, or a `[runner]` table is broken | `config_invalid` | 1 |
 | `spawn --runner ws`: the endpoint isn't in `config.toml` | `endpoint_unknown` | 3 |

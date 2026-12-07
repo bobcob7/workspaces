@@ -367,12 +367,16 @@ decide; `--claude-config-dir` can't be combined with `--env`.
 
 | Key | Type | Default | Used for |
 | --- | ---- | ------- | -------- |
-| `runner` | string | `"claude"` | `claude` or `ws`, for `spawn --role <role>` without `--runner` |
+| `runner` | string | `"claude"` | `claude`, `ws` or `claude-headless`, for `spawn --role <role>` without `--runner` |
 | `model` | string | `runner.model` | A model alias |
 | `max_steps` | int | per role (implementer 80, reviewer 40, verifier 40, other 60) | Requests per run |
 | `timeout` | duration | `"60m"` (reviewer `"30m"`) | Wall-clock limit per run |
 | `max_tokens` | int | 4 000 000 (reviewer and verifier 2 000 000) | Prompt plus completion tokens per run |
 | `mcp_servers` | strings | `[]` | MCP servers to start |
+| `claude_policy` | string | `"auto"` | With `runner = "claude-headless"`: how the child's permission requests are answered: `auto`, `accept-edits`, `bypass` or `ask` |
+| `claude_allow` | strings | `[]` | With `claude-headless`: permission rules added to the built-in allow list, such as `Bash(ls *)` |
+| `claude_deny` | strings | `[]` | With `claude-headless`: permission rules added to the built-in deny list |
+| `claude_tools` | strings | the built-in six (`Bash`, `Read`, `Edit`, `Write`, `Glob`, `Grep`) | With `claude-headless`: the tools the child has |
 | `mcp_tools` | strings | `["*"]` | Allowed tools: full `mcp__<server>__<tool>` names or globs |
 | `mcp_deny` | strings | `[]` | Globs removed from the allowed tools |
 | `mcp_upfront` | int | `8` | MCP tool definitions sent up front; more are reached with `tool_search` |
