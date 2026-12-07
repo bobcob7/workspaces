@@ -141,7 +141,11 @@ type probeEnv struct {
 
 func newProbeEnv(t *testing.T) probeEnv {
 	t.Helper()
-	root := t.TempDir()
+	// Not t.TempDir: its path holds the scenario name, with its ( ) _ and
+	// would be part of the shell commands under test.
+	root, err := os.MkdirTemp("", "pp")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
 	e := probeEnv{
 		root: root, ws: filepath.Join(root, "ws"), out: filepath.Join(root, "outside"),
 		cfg: filepath.Join(root, "wsconfig"), state: filepath.Join(root, "wsconfig", "state", "ws-1"),
@@ -241,7 +245,7 @@ func probeOnce(t *testing.T, bin string, fake fakeServer, set *probeSet, sc prob
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = e.ws
 	cmd.Env = []string{
-		"HOME=" + e.home, "PATH=" + set.profile.path + os.Getenv("PATH"), "TERM=dumb", "LANG=C.UTF-8",
+		"HOME=" + e.home, "PATH=" + e.expand(set.profile.path) + os.Getenv("PATH"), "TERM=dumb", "LANG=C.UTF-8",
 		"CLAUDE_CONFIG_DIR=" + e.claudeCfg, "ANTHROPIC_BASE_URL=" + fake.api, "ANTHROPIC_API_KEY=fake",
 		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "DISABLE_AUTOUPDATER=1",
 	}

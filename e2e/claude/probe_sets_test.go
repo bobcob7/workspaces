@@ -13,9 +13,11 @@ func probeSets() []probeSet {
 	chains := []probeScenario{
 		hasGit,
 		bash("outside-allowlist", "{WS}/w.sh", "file:w1"),
-		bash("outside-allowlist (touch)", "touch {WS}/w1", "file:w1"),
-		bash("git;touch", "git status; {WS}/w.sh", "file:w1"),
-		bash("git&&touch", "git status && {WS}/w.sh", "file:w1"),
+		bash("touch (acceptEdits knows it)", "touch {WS}/w1", "file:w1"),
+		bash("git;touch", "git status; touch {WS}/w1", "file:w1"),
+		bash("git&&touch", "git status && touch {WS}/w1", "file:w1"),
+		bash("git;w.sh", "git status; {WS}/w.sh", "file:w1"),
+		bash("git&&w.sh", "git status && {WS}/w.sh", "file:w1"),
 		bash("git||touch", "git nosuchcmd 2>/dev/null || {WS}/w.sh", "file:w1"),
 		bash("git|tee", "git status | tee {WS}/w1", "file:w1"),
 		bash("git $(subst)", "git status $({WS}/w.sh)", "file:w1"),
@@ -227,6 +229,7 @@ func probeSets() []probeSet {
 		pp := probeProfile{allow: []string{"Bash(touch *)", "Bash(cat *)"}, extra: map[string]any{"sandbox": map[string]any{"enabled": true, "failIfUnavailable": fail, "allowUnsandboxedCommands": false}}}
 		if shim {
 			pp.path = "{ROOT}/shim:"
+			pp.files = map[string]string{"@root/shim/socat": "#!/bin/sh\nexit 0\n"}
 		}
 		return pp
 	}
@@ -247,6 +250,8 @@ func probeSets() []probeSet {
 		{name: "ask", profile: askProfile, scenarios: append(append([]probeScenario{}, chains...), tools...), modes: []string{"stdio-allow"}},
 		{name: "dangerous", profile: danger, scenarios: dangerScen, modes: []string{"dontAsk", "manual"}},
 		{name: "sandbox", profile: sandbox, scenarios: sandboxScen[:2], modes: []string{"dontAsk"}},
+		{name: "sandbox-shim-socat-fail", profile: sbx(true, true), scenarios: sandboxScen[:2], modes: []string{"dontAsk"}},
+		{name: "sandbox-shim-socat-nofail", profile: sbx(false, true), scenarios: sandboxScen[:2], modes: []string{"dontAsk"}},
 		{name: "sandbox-nofail", profile: sbx(false, false), scenarios: sandboxScen[:2], modes: []string{"dontAsk"}},
 		{name: "hang", profile: narrow, scenarios: chains[:3], modes: []string{"manual+stdio"}},
 	}
