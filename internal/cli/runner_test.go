@@ -525,15 +525,20 @@ func TestApp_runClaudeHost(t *testing.T) {
 			Version: 1, Session: "rn-1", Kind: runner.KindClaudeHeadless,
 			Claude: &runner.ClaudeRun{Conversation: "11111111-2222-3333-4444-555555555555", Model: "haiku", Policy: "bypass"},
 		})
+		argv := filepath.Join(t.TempDir(), "argv")
 		script := filepath.Join(t.TempDir(), "claude")
-		require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\ncat >/dev/null\n"), 0o700)) //nolint:gosec // G306: a test script must be executable.
+		require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\necho \"$@\" > "+argv+"\ncat >/dev/null\n"), 0o700)) //nolint:gosec // G306: a test script must be executable.
 		app.headless = claudehost.ClientStarter{Client: claude.New(slog.New(slog.DiscardHandler), script, os.Environ())}
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan error, 1)
-		go func() { done <- app.runClaudeHost(ctx, "ws-1", false) }()
+		go func() { done <- app.runClaudeHost(ctx, "ws-1", true) }()
 		require.Eventually(t, func() bool {
 			st, err := files.ReadStatus()
 			return err == nil && st.PID != 0
+		}, 5*time.Second, 20*time.Millisecond)
+		require.Eventually(t, func() bool {
+			got, err := os.ReadFile(argv)
+			return err == nil && strings.Contains(string(got), "--resume 11111111-2222-3333-4444-555555555555")
 		}, 5*time.Second, 20*time.Millisecond)
 		cancel()
 		select {
