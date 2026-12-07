@@ -13,7 +13,7 @@ matter. `path` is the file it's read from, or null for a built-in.
 ```json
 {"name": "go", "description": "Go: concurrency, error wrapping, …", "when": "auto",
  "match": ["*.go", "go.mod"], "model": "", "builtin": false, "source": "override",
- "guide": "Anchor a concurrency finding at…", "path": "/home/me/.config/ws/review/profiles/go.md",
+ "guide": "Anchor a concurrency finding at…", "path": "<config dir>/review/profiles/go.md",
  "warnings": []}
 ```
 

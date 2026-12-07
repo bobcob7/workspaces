@@ -126,7 +126,8 @@ status vocabulary (`starting`, `working`, `idle`, `needs_approval`,
 `signed_out`, `limited`, `stopped`, `failed`). `claude-headless` is its
 first provider; the `ws` runner and the `--bg` path keep their code and
 are wrapped later. Signatures are in the
-[design](../design/agent-sessions/design.md).
+[design](../design/agent-sessions/design.md). What only the owner can verify, with the exact commands, is the
+[owner checklist](../design/agent-sessions/owner-checklist.md).
 
 **D2. The `ws` daemon holds `claude`'s pipes.** There is no host
 process. For a `claude-headless` run the daemon's supervisor starts
@@ -243,8 +244,8 @@ the token file, the state of every workspace, the cache, every other
 workspace) is denied for `Read`, `Edit`, `Write`, `Glob` and `Grep` in
 the `//<abs>/**` form (the only form Claude Code applies, measured), as
 given and with symlinks resolved. The config dir is the daemon's own
-resolution (`~/Library/Application Support/workspaces` on macOS, not a
-hard-coded `~/.config/ws`). `ws` keeps workspaces inside it, and a deny
+resolution (`~/Library/Application Support/workspaces` on macOS; `WS_CONFIG_DIR` may be unset, so no
+document or guide spells a fixed path). `ws` keeps workspaces inside it, and a deny
 wins over an allow, so the dir cannot be one rule: its entries are
 listed when the child starts and denied one by one, except the one on the
 way to the child's workspace. `config.toml`, `secrets.env` and the token

@@ -1073,3 +1073,26 @@ skips with a message.
   interface (ADR 0093, alternatives).
 - A daemon bug or panic now takes the sessions' current turns with it;
   the boot step recovers the conversations.
+
+## 13. Follow-ups
+
+Not defects of this change; known gaps to schedule.
+
+- `ws machine` has no verb to send a message to a running headless child
+  (the provider has `Send`, and the daemon's `POST /v1/runners/{id}/send`
+  exists). A parent can only start a new child, and a person's `ws continue`
+  sends the continue message to an interrupted or limited one.
+- Every `ws machine children` call prints the pre-existing `air`
+  environment warning. It is not caused by the runner and predates
+  this work.
+- A default (non-headless, `--bg`) child shares `~/.claude` with its parent
+  and every other child, and the spawn warns about it. A `claude-headless`
+  child always runs on the shared config dir too (the workspace-own dir is
+  reserved); only `--runner claude` without `--claude-config-dir shared`
+  can get a dir of its own.
+- `CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR` (§6.1) is undocumented and unused.
+
+## 14. Owner checks
+
+What only the owner can verify is in [owner-checklist.md](owner-checklist.md),
+with the exact commands and the expected output.

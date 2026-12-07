@@ -14,7 +14,7 @@ Reviews already running aren't affected.
 ## JSON output
 
 ```json
-{"name": "go", "path": "/home/me/.config/ws/review/profiles/go.md", "restored": true, "warnings": []}
+{"name": "go", "path": "<config dir>/review/profiles/go.md", "restored": true, "warnings": []}
 ```
 
 ## Exit codes

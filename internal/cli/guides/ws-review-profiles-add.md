@@ -33,7 +33,7 @@ started afterwards.
 ```json
 {"name": "docs", "description": "Docs: accuracy and links", "when": "auto", "match": ["*.md"],
  "model": "", "builtin": false, "source": "user", "guide": "Check every link…",
- "path": "/home/me/.config/ws/review/profiles/docs.md", "warnings": []}
+ "path": "<config dir>/review/profiles/docs.md", "warnings": []}
 ```
 
 ## Exit codes

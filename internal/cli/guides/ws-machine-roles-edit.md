@@ -32,7 +32,7 @@ Output is always JSON; `--json` changes nothing.
  "model": "opus", "pass": ["APPROVED"], "fail": ["CHANGES_REQUESTED"], "vars": ["TASK", "TASKS", "BASE", "KNOWN_ISSUES"],
  "claude_args": ["--permission-mode", "auto"], "source": "override",
  "prompt": "You are the reviewer who must sign off on task {{.Vars.TASK}}. …",
- "path": "/home/me/.config/ws/machine/roles/reviewer.md", "warnings": []}
+ "path": "<config dir>/machine/roles/reviewer.md", "warnings": []}
 ```
 
 The role, as `ws machine roles show` prints it.
