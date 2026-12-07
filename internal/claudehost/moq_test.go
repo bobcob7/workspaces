@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"sync"
 	"syscall"
+	"time"
 )
 
 // Ensure, that fileReaderMock does implement fileReader.
@@ -22,6 +23,9 @@ var _ fileReader = &fileReaderMock{}
 //
 //		// make and configure a mocked fileReader
 //		mockedfileReader := &fileReaderMock{
+//			GlobFunc: func(pattern string) ([]string, error) {
+//				panic("mock out the Glob method")
+//			},
 //			ReadFileFunc: func(path string) ([]byte, error) {
 //				panic("mock out the ReadFile method")
 //			},
@@ -35,6 +39,9 @@ var _ fileReader = &fileReaderMock{}
 //
 //	}
 type fileReaderMock struct {
+	// GlobFunc mocks the Glob method.
+	GlobFunc func(pattern string) ([]string, error)
+
 	// ReadFileFunc mocks the ReadFile method.
 	ReadFileFunc func(path string) ([]byte, error)
 
@@ -43,6 +50,11 @@ type fileReaderMock struct {
 
 	// calls tracks calls to the methods.
 	calls struct {
+		// Glob holds details about calls to the Glob method.
+		Glob []struct {
+			// Pattern is the pattern argument value.
+			Pattern string
+		}
 		// ReadFile holds details about calls to the ReadFile method.
 		ReadFile []struct {
 			// Path is the path argument value.
@@ -54,8 +66,41 @@ type fileReaderMock struct {
 			Path string
 		}
 	}
+	lockGlob     sync.RWMutex
 	lockReadFile sync.RWMutex
 	lockStat     sync.RWMutex
+}
+
+// Glob calls GlobFunc.
+func (mock *fileReaderMock) Glob(pattern string) ([]string, error) {
+	if mock.GlobFunc == nil {
+		panic("fileReaderMock.GlobFunc: method is nil but fileReader.Glob was just called")
+	}
+	callInfo := struct {
+		Pattern string
+	}{
+		Pattern: pattern,
+	}
+	mock.lockGlob.Lock()
+	mock.calls.Glob = append(mock.calls.Glob, callInfo)
+	mock.lockGlob.Unlock()
+	return mock.GlobFunc(pattern)
+}
+
+// GlobCalls gets all the calls that were made to Glob.
+// Check the length with:
+//
+//	len(mockedfileReader.GlobCalls())
+func (mock *fileReaderMock) GlobCalls() []struct {
+	Pattern string
+} {
+	var calls []struct {
+		Pattern string
+	}
+	mock.lockGlob.RLock()
+	calls = mock.calls.Glob
+	mock.lockGlob.RUnlock()
+	return calls
 }
 
 // ReadFile calls ReadFileFunc.
@@ -442,5 +487,71 @@ func (mock *headlessProcessMock) WaitCalls() []struct {
 	mock.lockWait.RLock()
 	calls = mock.calls.Wait
 	mock.lockWait.RUnlock()
+	return calls
+}
+
+// Ensure, that processReaderMock does implement processReader.
+// If this is not the case, regenerate this file with moq.
+var _ processReader = &processReaderMock{}
+
+// processReaderMock is a mock implementation of processReader.
+//
+//	func TestSomethingThatUsesprocessReader(t *testing.T) {
+//
+//		// make and configure a mocked processReader
+//		mockedprocessReader := &processReaderMock{
+//			StartTimeFunc: func(pid int) (time.Time, error) {
+//				panic("mock out the StartTime method")
+//			},
+//		}
+//
+//		// use mockedprocessReader in code that requires processReader
+//		// and then make assertions.
+//
+//	}
+type processReaderMock struct {
+	// StartTimeFunc mocks the StartTime method.
+	StartTimeFunc func(pid int) (time.Time, error)
+
+	// calls tracks calls to the methods.
+	calls struct {
+		// StartTime holds details about calls to the StartTime method.
+		StartTime []struct {
+			// Pid is the pid argument value.
+			Pid int
+		}
+	}
+	lockStartTime sync.RWMutex
+}
+
+// StartTime calls StartTimeFunc.
+func (mock *processReaderMock) StartTime(pid int) (time.Time, error) {
+	if mock.StartTimeFunc == nil {
+		panic("processReaderMock.StartTimeFunc: method is nil but processReader.StartTime was just called")
+	}
+	callInfo := struct {
+		Pid int
+	}{
+		Pid: pid,
+	}
+	mock.lockStartTime.Lock()
+	mock.calls.StartTime = append(mock.calls.StartTime, callInfo)
+	mock.lockStartTime.Unlock()
+	return mock.StartTimeFunc(pid)
+}
+
+// StartTimeCalls gets all the calls that were made to StartTime.
+// Check the length with:
+//
+//	len(mockedprocessReader.StartTimeCalls())
+func (mock *processReaderMock) StartTimeCalls() []struct {
+	Pid int
+} {
+	var calls []struct {
+		Pid int
+	}
+	mock.lockStartTime.RLock()
+	calls = mock.calls.StartTime
+	mock.lockStartTime.RUnlock()
 	return calls
 }

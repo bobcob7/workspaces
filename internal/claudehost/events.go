@@ -22,6 +22,7 @@ const (
 	kindRetry            = "retry"
 	kindResult           = "result"
 	kindBlocked          = "blocked"
+	kindInterrupted      = "interrupted"
 	kindRestart          = "restart"
 	kindExit             = "exit"
 )
@@ -206,6 +207,14 @@ func RestartEvent(restarts int, reason string, step int, now time.Time) agent.Ev
 	return agent.Event{Time: now, Step: step, Kind: kindRestart, Payload: map[string]any{
 		"restarts": restarts,
 		"reason":   reason,
+	}}
+}
+
+// InterruptedEvent records a turn cut off without its result (design §8).
+func InterruptedEvent(step int, since time.Time, reason string, now time.Time) agent.Event {
+	return agent.Event{Time: now, Step: step, Kind: kindInterrupted, Payload: map[string]any{
+		"since":  since.UTC().Format(time.RFC3339),
+		"reason": reason,
 	}}
 }
 

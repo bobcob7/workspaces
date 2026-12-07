@@ -78,17 +78,33 @@ type Decision struct {
 
 // Status is a session's state now.
 type Status struct {
-	Ref           Ref        `json:"ref"`
-	State         State      `json:"state"`
-	Detail        string     `json:"detail"`  // the provider's words for State, never a secret
-	PID           int        `json:"pid"`     // the host's pid, 0 without one
-	Turns         int        `json:"turns"`   // results seen
-	Pending       *Approval  `json:"pending"` // the approval being waited on, if any
-	Usage         Usage      `json:"usage"`
-	ProfileTokens int        `json:"profile_tokens"` // first request's input+cache tokens; 0 until known
-	TokenSource   string     `json:"token_source"`   // "env", "file", "cli-login"
-	ResetsAt      *time.Time `json:"resets_at"`      // for limited, when known
-	UpdatedAt     time.Time  `json:"updated_at"`
+	Ref           Ref          `json:"ref"`
+	State         State        `json:"state"`
+	Detail        string       `json:"detail"`      // the provider's words for State, never a secret
+	PID           int          `json:"pid"`         // the owning process: the ws daemon's pid, 0 without one
+	ChildPID      int          `json:"child_pid"`   // the provider process (claude), 0 while none runs
+	Interrupted   *Interrupted `json:"interrupted"` // the turn a restart cut off, until the next message
+	Turns         int          `json:"turns"`       // results seen
+	Pending       *Approval    `json:"pending"`     // the approval being waited on, if any
+	Usage         Usage        `json:"usage"`
+	ProfileTokens int          `json:"profile_tokens"` // first request's input+cache tokens; 0 until known
+	TokenSource   string       `json:"token_source"`   // "env", "file", "cli-login"
+	ResetsAt      *time.Time   `json:"resets_at"`      // for limited, when known
+	UpdatedAt     time.Time    `json:"updated_at"`
+}
+
+// The reasons of an Interrupted turn.
+const (
+	InterruptedDaemonRestart = "daemon_restart"
+	InterruptedClaudeExited  = "claude_exited"
+)
+
+// Interrupted is a turn that ended without its result because the daemon
+// restarted or the provider process died; the message is never resent.
+type Interrupted struct {
+	Step   int       `json:"step"`
+	Since  time.Time `json:"since"`  // when that turn's message was written
+	Reason string    `json:"reason"` // InterruptedDaemonRestart or InterruptedClaudeExited
 }
 
 // Approval is a tool use waiting for a decision.

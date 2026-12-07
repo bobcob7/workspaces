@@ -1,0 +1,156 @@
+package claudehost
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/bobcob7/workspaces/internal/runner"
+	"github.com/bobcob7/workspaces/internal/session"
+)
+
+// factoryFor builds the rig's session for workspace "ws-1" and counts calls.
+func factoryFor(r *rig, calls *int) SessionFactory {
+	return func(context.Context, string) (*Session, error) {
+		*calls++
+		return r.session(), nil
+	}
+}
+
+func TestManager_Start(t *testing.T) {
+	t.Parallel()
+	t.Run("opens a session that then runs the first turn", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "auto")
+		calls := 0
+		m := NewManager(factoryFor(r, &calls), time.Second)
+		t.Cleanup(func() { m.Shutdown(context.Background()) })
+		require.NoError(t, m.Start(t.Context(), "ws-1"))
+		assert.True(t, m.Live("ws-1"))
+		r.awaitStatus(t, "first result", idleWithTurns(1))
+	})
+	t.Run("a live session is left alone", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "auto")
+		calls := 0
+		m := NewManager(factoryFor(r, &calls), time.Second)
+		t.Cleanup(func() { m.Shutdown(context.Background()) })
+		require.NoError(t, m.Start(t.Context(), "ws-1"))
+		require.NoError(t, m.Resume(t.Context(), "ws-1"))
+		assert.Equal(t, 1, calls)
+	})
+	t.Run("a factory error is returned and nothing is live", func(t *testing.T) {
+		t.Parallel()
+		m := NewManager(func(context.Context, string) (*Session, error) { return nil, errors.New("no run") }, time.Second)
+		err := m.Start(t.Context(), "ws-1")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "no run")
+		assert.False(t, m.Live("ws-1"))
+	})
+	t.Run("a session that fails to open is not live", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "yolo")
+		calls := 0
+		m := NewManager(factoryFor(r, &calls), time.Second)
+		require.Error(t, m.Start(t.Context(), "ws-1"))
+		assert.False(t, m.Live("ws-1"))
+	})
+}
+
+func TestManager_Send(t *testing.T) {
+	t.Parallel()
+	t.Run("reaches the session of that id", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "auto")
+		calls := 0
+		m := NewManager(factoryFor(r, &calls), time.Second)
+		t.Cleanup(func() { m.Shutdown(context.Background()) })
+		require.NoError(t, m.Start(t.Context(), "ws-1"))
+		r.awaitStatus(t, "first result", idleWithTurns(1))
+		require.NoError(t, m.Send(t.Context(), "ws-1", "again"))
+		r.awaitStatus(t, "second result", idleWithTurns(2))
+	})
+	t.Run("an unknown id is ErrNoSession", func(t *testing.T) {
+		t.Parallel()
+		m := NewManager(nil, time.Second)
+		require.ErrorIs(t, m.Send(t.Context(), "nope", "x"), session.ErrNoSession)
+	})
+}
+
+func TestManager_Approve(t *testing.T) {
+	t.Parallel()
+	t.Run("reaches the session of that id", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "ask")
+		r.cfg.Run.Prompt = "ask touch x"
+		calls := 0
+		m := NewManager(factoryFor(r, &calls), time.Second)
+		t.Cleanup(func() { m.Shutdown(context.Background()) })
+		require.NoError(t, m.Start(t.Context(), "ws-1"))
+		r.awaitStatus(t, "needs approval", needsApproval)
+		require.NoError(t, m.Approve(t.Context(), "ws-1", session.Decision{RequestID: "req-1", Allow: true}))
+		r.awaitStatus(t, "idle", idleWithTurns(1))
+	})
+	t.Run("an unknown id is ErrNoSession", func(t *testing.T) {
+		t.Parallel()
+		m := NewManager(nil, time.Second)
+		require.ErrorIs(t, m.Approve(t.Context(), "nope", session.Decision{}), session.ErrNoSession)
+	})
+}
+
+func TestManager_Stop(t *testing.T) {
+	t.Parallel()
+	t.Run("ends the session, records exit stopped and forgets it", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "auto")
+		calls := 0
+		m := NewManager(factoryFor(r, &calls), time.Second)
+		require.NoError(t, m.Start(t.Context(), "ws-1"))
+		r.awaitStatus(t, "first result", idleWithTurns(1))
+		require.NoError(t, m.Stop(t.Context(), "ws-1"))
+		assert.False(t, m.Live("ws-1"))
+		st := r.status(t)
+		require.NotNil(t, st.Exit)
+		assert.Equal(t, "stopped", *st.Exit)
+		require.ErrorIs(t, m.Send(t.Context(), "ws-1", "x"), session.ErrNoSession)
+	})
+	t.Run("an unknown id is ErrNoSession", func(t *testing.T) {
+		t.Parallel()
+		m := NewManager(nil, time.Second)
+		require.ErrorIs(t, m.Stop(t.Context(), "nope"), session.ErrNoSession)
+	})
+}
+
+func TestManager_Shutdown(t *testing.T) {
+	t.Parallel()
+	t.Run("ends every session with the marker kept and exit unset", func(t *testing.T) {
+		t.Parallel()
+		a, b := newRig(t, "auto"), newRig(t, "auto")
+		a.cfg.Run.Prompt, b.cfg.Run.Prompt = "hold", "hold"
+		rigs := map[string]*rig{"a": a, "b": b}
+		m := NewManager(func(_ context.Context, id string) (*Session, error) { return rigs[id].session(), nil }, 5*time.Second)
+		require.NoError(t, m.Start(t.Context(), "a"))
+		require.NoError(t, m.Start(t.Context(), "b"))
+		for _, r := range rigs {
+			r.awaitStatus(t, "working with a child", func(st *runner.Status) bool { return st.State == "working" && st.ChildPID != 0 })
+		}
+		m.Shutdown(t.Context())
+		for id, r := range rigs {
+			assert.False(t, m.Live(id))
+			assert.Nil(t, r.status(t).Exit)
+			assert.NotNil(t, r.marker(t))
+		}
+	})
+}
+
+func TestManager_Live(t *testing.T) {
+	t.Parallel()
+	t.Run("an unknown id is not live", func(t *testing.T) {
+		t.Parallel()
+		assert.False(t, NewManager(nil, 0).Live("x"))
+	})
+}

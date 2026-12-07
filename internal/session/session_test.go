@@ -65,8 +65,22 @@ func TestStatus_JSONKeys(t *testing.T) {
 	require.NoError(t, err)
 	var keys map[string]any
 	require.NoError(t, json.Unmarshal(data, &keys))
-	for _, key := range []string{"ref", "state", "detail", "pid", "turns", "pending", "usage", "profile_tokens", "token_source", "resets_at", "updated_at"} {
+	for _, key := range []string{"ref", "state", "detail", "pid", "child_pid", "interrupted", "turns", "pending", "usage", "profile_tokens", "token_source", "resets_at", "updated_at"} {
 		assert.Contains(t, keys, key)
 	}
 	assert.Equal(t, "limited", keys["state"])
+}
+
+func TestInterrupted_JSONKeys(t *testing.T) {
+	t.Parallel()
+	t.Run("uses the design's keys", func(t *testing.T) {
+		t.Parallel()
+		data, err := json.Marshal(Interrupted{Step: 2, Since: time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC), Reason: InterruptedDaemonRestart})
+		require.NoError(t, err)
+		var keys map[string]any
+		require.NoError(t, json.Unmarshal(data, &keys))
+		assert.Equal(t, "daemon_restart", keys["reason"])
+		assert.InDelta(t, 2, keys["step"], 0)
+		assert.Contains(t, keys, "since")
+	})
 }

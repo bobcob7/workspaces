@@ -5,6 +5,7 @@ import (
 	"io"
 	"io/fs"
 	"syscall"
+	"time"
 
 	"github.com/bobcob7/workspaces/internal/claude"
 )
@@ -13,10 +14,17 @@ import (
 // headlessStarter starts a headless claude; ClientStarter is the real one.
 // headlessProcess is a running one.
 //
-//go:generate go tool moq -out moq_test.go . fileReader headlessStarter headlessProcess
+//go:generate go tool moq -out moq_test.go . fileReader headlessStarter headlessProcess processReader
 type fileReader interface {
 	Stat(path string) (fs.FileInfo, error)
 	ReadFile(path string) ([]byte, error)
+	// Glob lists the paths matching pattern, to find a conversation on disk.
+	Glob(pattern string) ([]string, error)
+}
+
+// processReader reads a process's start time; proc.Reader is the real one.
+type processReader interface {
+	StartTime(pid int) (time.Time, error)
 }
 
 type headlessStarter interface {

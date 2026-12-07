@@ -64,6 +64,26 @@ func (t *Tracker) Waiting() {
 	}
 }
 
+// Resume records a session recovered from disk: turns results were seen
+// before, nothing runs, and it waits for a message.
+func (t *Tracker) Resume(turns, profileTokens int) {
+	t.turns = turns
+	t.profileTokens = profileTokens
+	t.pending = nil
+	t.setState(session.StateIdle, "")
+}
+
+// Halted records claude gone mid-turn: nothing runs and nothing waits on a
+// person, so the session is idle until the next message. A session that is
+// signed out or limited keeps that state.
+func (t *Tracker) Halted() {
+	t.pending = nil
+	if t.state == session.StateSignedOut || t.state == session.StateLimited {
+		return
+	}
+	t.setState(session.StateIdle, "")
+}
+
 // Answered clears a pending approval. An answer to another request is
 // ignored.
 func (t *Tracker) Answered(requestID string) {

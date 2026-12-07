@@ -20,8 +20,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/bobcob7/workspaces/internal/claude"
-	"github.com/bobcob7/workspaces/internal/claudehost"
 	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/daemon"
 	"github.com/bobcob7/workspaces/internal/machine"
@@ -478,78 +476,4 @@ func TestApp_supervisorConfig(t *testing.T) {
 	assert.Equal(t, app.paths.Root, cfg.ConfigDir)
 	assert.Equal(t, "/bin/ws", cfg.Exe)
 	assert.True(t, cfg.ResumeOnStart)
-}
-
-func TestApp_newRunnerClaudeCmd(t *testing.T) {
-	t.Run("is hidden, needs one workspace and has a resume flag", func(t *testing.T) {
-		app, _, _ := newTestApp()
-		cmd := app.newRunnerClaudeCmd()
-		assert.True(t, cmd.Hidden)
-		requireUsageError(t, cmd.Args(cmd, nil))
-		flag := cmd.Flags().Lookup("resume")
-		require.NotNil(t, flag)
-		assert.Equal(t, "false", flag.DefValue)
-	})
-}
-
-func TestApp_runClaudeHost(t *testing.T) {
-	headlessApp := func(t *testing.T, run *runner.Run) (*App, runner.Files) {
-		t.Helper()
-		root := t.TempDir()
-		app, _, _ := newRunnerTestApp(t, root)
-		files := runner.FilesFor(filepath.Join(root, "state"), "ws-1")
-		require.NoError(t, files.WriteRun(run))
-		dir := t.TempDir()
-		app.workspaces = &workspaceStoreMock{
-			FindFunc: func(string) (workspace.Workspace, error) { return workspace.Workspace{ID: "ws-1", Path: dir}, nil },
-		}
-		return app, files
-	}
-	t.Run("an unknown workspace is an error", func(t *testing.T) {
-		app, _, _ := newRunnerTestApp(t, t.TempDir())
-		app.workspaces = &workspaceStoreMock{
-			FindFunc: func(string) (workspace.Workspace, error) { return workspace.Workspace{}, errors.New("no workspace") },
-		}
-		err := app.runClaudeHost(t.Context(), "ws-1", false)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "finding workspace ws-1")
-	})
-	t.Run("a ws run is refused with a clear error", func(t *testing.T) {
-		app, _ := headlessApp(t, &runner.Run{Version: 1, Session: "rn-1", Role: "implementer"})
-		err := app.runClaudeHost(t.Context(), "ws-1", false)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "not a claude-headless run")
-	})
-	t.Run("hosts the session and stops it on cancel", func(t *testing.T) {
-		app, files := headlessApp(t, &runner.Run{
-			Version: 1, Session: "rn-1", Kind: runner.KindClaudeHeadless,
-			Claude: &runner.ClaudeRun{Conversation: "11111111-2222-3333-4444-555555555555", Model: "haiku", Policy: "bypass"},
-		})
-		argv := filepath.Join(t.TempDir(), "argv")
-		script := filepath.Join(t.TempDir(), "claude")
-		require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\necho \"$@\" > "+argv+"\ncat >/dev/null\n"), 0o700))
-		app.headless = claudehost.ClientStarter{Client: claude.New(slog.New(slog.DiscardHandler), script, os.Environ())}
-		ctx, cancel := context.WithCancel(t.Context())
-		done := make(chan error, 1)
-		go func() { done <- app.runClaudeHost(ctx, "ws-1", true) }()
-		require.Eventually(t, func() bool {
-			st, err := files.ReadStatus()
-			return err == nil && st.PID != 0
-		}, 5*time.Second, 20*time.Millisecond)
-		require.Eventually(t, func() bool {
-			got, err := os.ReadFile(argv)
-			return err == nil && strings.Contains(string(got), "--resume 11111111-2222-3333-4444-555555555555")
-		}, 5*time.Second, 20*time.Millisecond)
-		cancel()
-		select {
-		case err := <-done:
-			require.NoError(t, err)
-		case <-time.After(10 * time.Second):
-			t.Fatal("the host did not stop")
-		}
-		st, err := files.ReadStatus()
-		require.NoError(t, err)
-		require.NotNil(t, st.Exit)
-		assert.Equal(t, "stopped", *st.Exit)
-	})
 }

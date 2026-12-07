@@ -4,8 +4,13 @@
 // It reads user turns on stdin: "hi" answers with init, assistant and result;
 // "ask" or "ask <command>" writes a can_use_tool control_request and waits for
 // the control_response; "leak" answers with the OAuth token it was given; "hang" never answers and ignores EOF;
-// "die" exits 3. EOF exits 0. SIGTERM waits $FAKECLAUDE_TERM_MS, then exits
+// "die" exits 3 before init; "diemid" writes init and an assistant line, then
+// exits 3; "hold" writes init and an assistant line and then waits until it is
+// signalled. EOF exits 0. SIGTERM waits $FAKECLAUDE_TERM_MS, then exits
 // 143. Every start appends "START" and its argv to $FAKECLAUDE_ARGV.
+// Every user line it reads is appended to $FAKECLAUDE_LOG as "LINE <yes|no>
+// <text>", where yes says $FAKECLAUDE_INFLIGHT existed at that moment, so a
+// test can check what was sent and that the marker came first.
 package main
 
 import (
@@ -50,7 +55,16 @@ func main() {
 		}
 		turns++
 		text := line.Message.Content
+		logLine(text)
 		switch {
+		case text == "hold":
+			initLine(out, session)
+			assistant(out, session, "holding")
+			select {}
+		case text == "diemid":
+			initLine(out, session)
+			assistant(out, session, "dying")
+			os.Exit(3)
 		case text == "die":
 			os.Exit(3)
 		case text == "hang":
@@ -71,15 +85,8 @@ func main() {
 
 // answer writes one turn: init, an assistant message, and the result.
 func answer(out *json.Encoder, session string, turns int, text string) {
-	_ = out.Encode(map[string]any{
-		"type": "system", "subtype": "init", "session_id": session, "cwd": cwd(),
-		"model": "fake", "permissionMode": "default", "claude_code_version": "0.0.0-fake",
-		"tools": []string{"Bash"}, "mcp_servers": []string{},
-	})
-	_ = out.Encode(map[string]any{
-		"type": "assistant", "session_id": session,
-		"message": map[string]any{"role": "assistant", "content": []map[string]any{{"type": "text", "text": text}}},
-	})
+	initLine(out, session)
+	assistant(out, session, text)
 	_ = out.Encode(map[string]any{
 		"type": "result", "subtype": "success", "is_error": false, "num_turns": turns,
 		"result": text, "stop_reason": "end_turn", "terminal_reason": "completed", "session_id": session,
@@ -87,6 +94,39 @@ func answer(out *json.Encoder, session string, turns int, text string) {
 		"total_cost_usd":     0.001,
 		"permission_denials": []any{},
 	})
+}
+
+func initLine(out *json.Encoder, session string) {
+	_ = out.Encode(map[string]any{
+		"type": "system", "subtype": "init", "session_id": session, "cwd": cwd(),
+		"model": "fake", "permissionMode": "default", "claude_code_version": "0.0.0-fake",
+		"tools": []string{"Bash"}, "mcp_servers": []string{},
+	})
+}
+
+func assistant(out *json.Encoder, session, text string) {
+	_ = out.Encode(map[string]any{
+		"type": "assistant", "session_id": session,
+		"message": map[string]any{"role": "assistant", "content": []map[string]any{{"type": "text", "text": text}}},
+	})
+}
+
+// logLine records a user line in $FAKECLAUDE_LOG.
+func logLine(text string) {
+	path := os.Getenv("FAKECLAUDE_LOG")
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	marker := "no"
+	if _, err = os.Stat(os.Getenv("FAKECLAUDE_INFLIGHT")); err == nil {
+		marker = "yes"
+	}
+	fmt.Fprintf(f, "LINE %s %s\n", marker, text)
 }
 
 // ask writes a control_request and waits for its response. It returns the
@@ -138,6 +178,12 @@ func handleTerm() {
 }
 
 func record(args []string) {
+	if path := os.Getenv("FAKECLAUDE_LOG"); path != "" {
+		if f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
+			fmt.Fprintln(f, "START")
+			f.Close()
+		}
+	}
 	path := os.Getenv("FAKECLAUDE_ARGV")
 	if path == "" {
 		return

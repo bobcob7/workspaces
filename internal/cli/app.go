@@ -67,7 +67,7 @@ type App struct {
 	shell shellRunner
 	// claude runs the Claude Code CLI; nothing else in ws does.
 	claude claudeClient
-	// headless starts the headless claude that ws runner claude hosts.
+	// headless starts the headless claudes of the daemon's sessions.
 	headless claudehost.ClientStarter
 	// gh runs the GitHub CLI; nothing else in ws does.
 	gh ghClient

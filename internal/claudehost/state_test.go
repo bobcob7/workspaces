@@ -402,3 +402,36 @@ func TestTracker_Status(t *testing.T) {
 		assert.NotContains(t, st.Detail, "CANARY")
 	})
 }
+
+func TestTracker_Resume(t *testing.T) {
+	t.Parallel()
+	t.Run("restores the turns and profile size and waits idle", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		tr.Resume(4, 21552)
+		st := tr.Status()
+		assert.Equal(t, session.StateIdle, st.State)
+		assert.Equal(t, 4, st.Turns)
+		assert.Equal(t, 21552, st.ProfileTokens)
+	})
+}
+
+func TestTracker_Halted(t *testing.T) {
+	t.Parallel()
+	t.Run("a working session becomes idle", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		tr.Resume(0, 0)
+		tr.Wrote()
+		require.Equal(t, session.StateWorking, tr.Status().State)
+		tr.Halted()
+		assert.Equal(t, session.StateIdle, tr.Status().State)
+	})
+	t.Run("a signed-out session keeps its state", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		observeAll(tr, fixture(t, "api_retry_401"))
+		tr.Halted()
+		assert.Equal(t, session.StateSignedOut, tr.Status().State)
+	})
+}

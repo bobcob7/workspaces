@@ -1,0 +1,1328 @@
+package claudehost
+
+import (
+	"bufio"
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/bobcob7/workspaces/internal/agent"
+	"github.com/bobcob7/workspaces/internal/agent/tools"
+	"github.com/bobcob7/workspaces/internal/claude"
+	"github.com/bobcob7/workspaces/internal/proc"
+	"github.com/bobcob7/workspaces/internal/procgroup"
+	"github.com/bobcob7/workspaces/internal/runner"
+	"github.com/bobcob7/workspaces/internal/session"
+)
+
+const (
+	defaultGrace           = 30 * time.Second
+	defaultKillWait        = 10 * time.Second
+	defaultShutdownWait    = 10 * time.Second
+	defaultPoll            = 250 * time.Millisecond
+	defaultApprovalTimeout = 10 * time.Minute
+	maxStreamLine          = 8 << 20
+	maxStreamFile          = 32 << 20
+	stderrTailLines        = 20
+	maxInitFailures        = 3
+	conversationMissing    = "No conversation found"
+	streamFile             = "stream.jsonl"
+	streamRotated          = "stream.1.jsonl"
+	settingsFile           = "settings.json"
+	exitStopped            = "stopped"
+	exitFailed             = "failed"
+	approvedByPolicy       = "policy"
+	approvedByPerson       = "person"
+	approvedByTimeout      = "timeout"
+)
+
+// defaultBackoff is the wait before a start after a claude that died before
+// system/init, by how many have died in a row (design §5.2 step 8).
+//
+//nolint:gochecknoglobals // a read-only default.
+var defaultBackoff = []time.Duration{5 * time.Second, 30 * time.Second, 2 * time.Minute}
+
+// SessionConfig is what one session runs with.
+type SessionConfig struct {
+	Files          runner.Files
+	Run            runner.Run
+	Dir            string            // workspace dir
+	RunnerEnv      map[string]string // daemon env plus RunnerEnv (secrets.env)
+	ConfigDir      string            // ws CONFIG_DIR, for the default token file
+	OwnerPID       int               // the daemon's pid, written as status.json pid
+	OwnerStartedAt time.Time
+	Grace          time.Duration   // stop: stdin closed to SIGTERM; 30 s
+	KillWait       time.Duration   // stop: SIGTERM to SIGKILL; 10 s
+	ShutdownWait   time.Duration   // shutdown: SIGTERM to SIGKILL; 10 s
+	Poll           time.Duration   // housekeeping tick; 250 ms
+	Backoff        []time.Duration // waits after a claude died before init; 5 s, 30 s, 2 min
+}
+
+// Session is one headless claude session, driven by one goroutine (design
+// §5.2). Open starts the goroutine; the other methods hand it a command.
+type Session struct {
+	cfg     SessionConfig
+	starter headlessStarter
+	files   fileReader
+	procs   processReader
+	signal  func(pgid int, sig syscall.Signal) error
+	clock   func() time.Time
+	log     *slog.Logger
+
+	cmds chan command
+	mu   sync.Mutex
+	done chan struct{} // closed when the goroutine has ended; nil before Open
+}
+
+// command is one request to the session's goroutine. run returns wait true
+// when the reply comes at the end of the loop (stop and shutdown).
+type command struct {
+	run   func(l *loop) (wait bool, err error)
+	reply chan error
+}
+
+// ClientStarter starts headless claudes with a claude.Client.
+type ClientStarter struct {
+	Client *claude.Client
+}
+
+// StartHeadless starts claude per spec.
+//
+//nolint:revive // unexported-return: the session consumes the interface; callers only pass the starter in.
+func (s ClientStarter) StartHeadless(ctx context.Context, spec *claude.HeadlessSpec) (headlessProcess, error) {
+	p, err := s.Client.StartHeadless(ctx, spec)
+	if err != nil {
+		return nil, fmt.Errorf("starting claude: %w", err)
+	}
+	return p, nil
+}
+
+// NewSession returns a Session. files reads the token file and finds the
+// conversation on disk; clock gives the time.
+func NewSession(cfg SessionConfig, starter headlessStarter, files fileReader, clock func() time.Time, log *slog.Logger) *Session { //nolint:gocritic // hugeParam: the spec fixes the by-value signature.
+	if clock == nil {
+		clock = time.Now
+	}
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	if files == nil {
+		files = osFiles{}
+	}
+	if cfg.Grace <= 0 {
+		cfg.Grace = defaultGrace
+	}
+	if cfg.KillWait <= 0 {
+		cfg.KillWait = defaultKillWait
+	}
+	if cfg.ShutdownWait <= 0 {
+		cfg.ShutdownWait = defaultShutdownWait
+	}
+	if cfg.Poll <= 0 {
+		cfg.Poll = defaultPoll
+	}
+	if len(cfg.Backoff) == 0 {
+		cfg.Backoff = defaultBackoff
+	}
+	return &Session{
+		cfg: cfg, starter: starter, files: files, procs: proc.Reader{}, signal: procgroup.Signal,
+		clock: clock, log: log, cmds: make(chan command),
+	}
+}
+
+// Live reports whether the session's goroutine is running.
+func (s *Session) Live() bool {
+	s.mu.Lock()
+	done := s.done
+	s.mu.Unlock()
+	if done == nil {
+		return false
+	}
+	select {
+	case <-done:
+		return false
+	default:
+		return true
+	}
+}
+
+// Open recovers the session at daemon boot or after Start (design §8) and
+// leaves it idle with no claude, or starts the first turn for a new run. A
+// setup failure that retrying cannot fix is recorded as the run's exit and
+// returns nil, leaving the session not live.
+func (s *Session) Open(ctx context.Context) error {
+	if s.Live() {
+		return nil
+	}
+	l, err := s.setup(ctx)
+	if err != nil || l == nil {
+		return err
+	}
+	done := make(chan struct{})
+	s.mu.Lock()
+	s.done = done
+	s.mu.Unlock()
+	go func() {
+		defer close(done)
+		l.run()
+	}()
+	return nil
+}
+
+// Send writes text as the next user turn, starting claude with --resume first
+// when none runs.
+func (s *Session) Send(ctx context.Context, text string) error {
+	return s.do(ctx, func(l *loop) (bool, error) { return false, l.send(ctx, text) })
+}
+
+// Approve answers the pending approval request.
+func (s *Session) Approve(ctx context.Context, d session.Decision) error {
+	return s.do(ctx, func(l *loop) (bool, error) { return false, l.approve(&d) })
+}
+
+// Stop is the person's stop: close stdin, Grace, SIGTERM the group, KillWait,
+// SIGKILL the group; exit = "stopped" and the marker is removed.
+func (s *Session) Stop(ctx context.Context) error {
+	return s.end(ctx, func(l *loop) (bool, error) { return true, l.beginStop(false) })
+}
+
+// Shutdown is the daemon's: SIGTERM the group now, ShutdownWait, SIGKILL; exit
+// stays unset and the marker stays, so the next daemon resumes.
+func (s *Session) Shutdown(ctx context.Context) error {
+	return s.end(ctx, func(l *loop) (bool, error) { return true, l.beginStop(true) })
+}
+
+// end runs a command that ends the loop and waits until the goroutine is gone.
+func (s *Session) end(ctx context.Context, run func(l *loop) (bool, error)) error {
+	if err := s.do(ctx, run); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	done := s.done
+	s.mu.Unlock()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("waiting for the session to end: %w", ctx.Err())
+	}
+}
+
+// do hands c to the goroutine and waits for its reply.
+func (s *Session) do(ctx context.Context, run func(l *loop) (bool, error)) error {
+	s.mu.Lock()
+	done := s.done
+	s.mu.Unlock()
+	if done == nil {
+		return session.ErrNotRunning
+	}
+	c := command{run: run, reply: make(chan error, 1)}
+	select {
+	case s.cmds <- c:
+	case <-done:
+		return session.ErrNotRunning
+	case <-ctx.Done():
+		return fmt.Errorf("sending to the session: %w", ctx.Err())
+	}
+	select {
+	case err := <-c.reply:
+		return err
+	case <-ctx.Done():
+		return fmt.Errorf("waiting for the session: %w", ctx.Err())
+	}
+}
+
+// childEvent is one thing a claude process's reader goroutines found.
+type childEvent struct {
+	gen      int
+	line     []byte
+	overflow bool
+	exit     *childExit
+}
+
+type childExit struct {
+	code   int
+	err    error
+	stderr string
+}
+
+// child is the running claude and what the session has done to it.
+type child struct {
+	gen         int
+	proc        headlessProcess
+	stdinClosed bool
+	idleExit    bool // stdin closed because the session was idle
+	sawInit     bool
+	termAt      time.Time
+	killAt      time.Time
+	termSent    bool
+}
+
+// pendingAsk is an approval the session is waiting on.
+type pendingAsk struct {
+	requestID string
+	input     jsontext.Value
+	deadline  time.Time
+}
+
+// loop is the state of the session's goroutine. Only that goroutine touches
+// it, except for the reader goroutines, which send on events.
+type loop struct {
+	s          *Session
+	claudeRun  runner.ClaudeRun
+	token      Resolved
+	redact     func(string) string
+	tracker    *Tracker
+	transcript *agent.Transcript
+	stream     *streamLog
+	status     runner.Status
+	spec       claude.HeadlessSpec
+	prompt     string
+
+	events      chan childEvent
+	done        chan struct{}
+	wg          sync.WaitGroup
+	gen         int
+	child       *child
+	queue       []string // user turns that wait for a closing claude to exit
+	ask         *pendingAsk
+	started     bool // the conversation exists: claude saw its first turn
+	wantPrompt  bool // the first turn's prompt has not been written
+	idleSince   time.Time
+	interrupted *session.Interrupted
+	initFails   int
+	retry       *retryStart
+	lastText    string // the turn in flight, in memory only, for a start that died before init
+	stopping    bool
+	shutdown    bool
+	waiters     []chan error
+	lastWritten runner.Status
+	lastExit    *childExit
+}
+
+// retryStart is a start that waits out its backoff.
+type retryStart struct {
+	at   time.Time
+	text string
+}
+
+// setup is Open's work: the boot step of design §8, then the first status.
+func (s *Session) setup(ctx context.Context) (*loop, error) {
+	run := s.cfg.Run
+	if run.Claude == nil {
+		return nil, errors.New("run.toml has no [claude] table")
+	}
+	policy, err := policyFlags(run.Claude.Policy)
+	if err != nil {
+		return nil, err
+	}
+	prev, _ := s.cfg.Files.ReadStatus()
+	token, err := ResolveToken(s.cfg.RunnerEnv, s.cfg.ConfigDir, s.files)
+	if err != nil {
+		return nil, s.failEarly(&run, &prev, fmt.Errorf("resolving the token: %w", err))
+	}
+	if token.Warning != "" {
+		s.log.WarnContext(ctx, "token file mode", "detail", token.Warning)
+	}
+	if err = os.MkdirAll(s.cfg.Files.Dir, 0o700); err != nil {
+		return nil, fmt.Errorf("creating the runner directory: %w", err)
+	}
+	s.stopStale(ctx, &prev)
+	red := tools.NewRedactor(secretValues(s.cfg.RunnerEnv, token)...)
+	l := &loop{
+		s: s, claudeRun: *run.Claude, token: token, redact: red.Redact,
+		tracker: NewTracker(s.clock), prompt: run.Prompt,
+		events: make(chan childEvent, 64), done: make(chan struct{}),
+		idleSince: s.clock(), interrupted: prev.Interrupted,
+	}
+	l.tracker.SetRedactor(red.Redact)
+	l.transcript, err = agent.OpenTranscript(s.cfg.Files.Transcript(), red)
+	if err != nil {
+		return nil, fmt.Errorf("opening the transcript: %w", err)
+	}
+	if err = l.prepare(policy); err != nil {
+		return nil, err
+	}
+	l.started = prev.ConversationStarted || s.conversationOnDisk(run.Claude)
+	l.status = s.initialStatus(&run, &prev, token)
+	if err = l.recover(); err != nil {
+		l.close()
+		return nil, err
+	}
+	l.status.ConversationStarted = l.started
+	l.wantPrompt = !l.started
+	if l.started {
+		l.tracker.Resume(prev.Turns, prev.ProfileTokens)
+	}
+	if err = l.writeStatus(true); err != nil {
+		l.close()
+		return nil, err
+	}
+	if l.wantPrompt && l.prompt != "" {
+		if err = l.firstTurn(ctx); err != nil {
+			l.close()
+			return nil, err
+		}
+	}
+	return l, nil
+}
+
+// stopStale stops a claude a dead daemon left running, by child_pid and its
+// start time, the way a shutdown does (design §8).
+func (s *Session) stopStale(ctx context.Context, prev *runner.Status) {
+	if prev.ChildPID == 0 || prev.ChildStartedAt.IsZero() {
+		return
+	}
+	start, err := s.procs.StartTime(prev.ChildPID)
+	if err != nil || !sameStartTime(start, prev.ChildStartedAt) {
+		return
+	}
+	if err = s.signal(prev.ChildPID, syscall.SIGTERM); err != nil {
+		s.log.WarnContext(ctx, "stopping a stale claude failed", "pid", prev.ChildPID, "error", err.Error())
+	}
+	deadline := s.clock().Add(s.cfg.ShutdownWait)
+	for s.alive(prev) && s.clock().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if s.alive(prev) {
+		if err = s.signal(prev.ChildPID, syscall.SIGKILL); err != nil {
+			s.log.WarnContext(ctx, "killing a stale claude failed", "pid", prev.ChildPID, "error", err.Error())
+		}
+	}
+}
+
+func (s *Session) alive(prev *runner.Status) bool {
+	start, err := s.procs.StartTime(prev.ChildPID)
+	return err == nil && sameStartTime(start, prev.ChildStartedAt)
+}
+
+func sameStartTime(a, b time.Time) bool {
+	d := a.Sub(b)
+	return d < time.Second && d > -time.Second
+}
+
+// conversationOnDisk reports whether claude recorded the conversation under
+// its config dir (CLAUDE_CONFIG_DIR, else ~/.claude).
+func (s *Session) conversationOnDisk(c *runner.ClaudeRun) bool {
+	base := c.ConfigDir
+	if base == "" {
+		base = s.cfg.RunnerEnv["CLAUDE_CONFIG_DIR"]
+	}
+	if base == "" {
+		base = filepath.Join(s.cfg.RunnerEnv["HOME"], ".claude")
+	}
+	matches, err := s.files.Glob(filepath.Join(base, "projects", "*", c.Conversation+".jsonl"))
+	return err == nil && len(matches) > 0
+}
+
+// recover is the marker half of the boot step: a marker with the conversation
+// on disk is an interrupted turn, which is never resent; a marker with no
+// conversation means claude never recorded the turn, so the first turn starts
+// again with --session-id and the prompt.
+func (l *loop) recover() error {
+	dir := l.s.cfg.Files.Dir
+	marker, err := ReadInFlight(dir)
+	if err != nil {
+		return err
+	}
+	if marker == nil {
+		return nil
+	}
+	if l.started {
+		l.interrupted = &session.Interrupted{Step: marker.Step, Since: marker.Since, Reason: session.InterruptedDaemonRestart}
+		l.writeEvent(InterruptedEvent(marker.Step, marker.Since, session.InterruptedDaemonRestart, l.s.clock()))
+	}
+	return ClearInFlight(dir)
+}
+
+// prepare opens the stream log, writes settings.json and builds claude's
+// spec. On an error it closes what it opened.
+func (l *loop) prepare(policy policyFlag) error {
+	cfg := l.s.cfg
+	var err error
+	l.stream, err = openStreamLog(filepath.Join(cfg.Files.Dir, streamFile), maxStreamFile)
+	if err != nil {
+		_ = l.transcript.Close()
+		return err
+	}
+	settingsPath := filepath.Join(cfg.Files.Dir, settingsFile)
+	err = WriteSettings(settingsPath, Settings{
+		Permissions: Permissions{Allow: l.claudeRun.Allow, Deny: l.claudeRun.Deny},
+	})
+	if err != nil {
+		_ = l.stream.close()
+		_ = l.transcript.Close()
+		return err
+	}
+	l.spec = claude.HeadlessSpec{
+		Dir:            cfg.Dir,
+		Conversation:   l.claudeRun.Conversation,
+		Model:          l.claudeRun.Model,
+		Tools:          l.claudeRun.Tools,
+		SettingsFile:   settingsPath,
+		Instructions:   l.claudeRun.Instructions,
+		PermissionMode: policy.mode,
+		PromptsNone:    policy.promptsNone,
+		PromptTool:     policy.promptTool,
+		Env:            ChildEnv(cfg.RunnerEnv, l.token, l.claudeRun.ConfigDir, cfg.Files.ID),
+	}
+	return nil
+}
+
+// failEarly records a setup failure that retrying cannot fix as the run's
+// exit and returns nil, so the session is not live and nothing resumes it.
+func (s *Session) failEarly(run *runner.Run, prev *runner.Status, cause error) error {
+	st := s.initialStatus(run, prev, Resolved{})
+	msg := cause.Error()
+	exit := exitFailed
+	st.Exit = &exit
+	st.ExitMessage = &msg
+	st.State = string(session.StateFailed)
+	st.Detail = msg
+	if err := s.cfg.Files.WriteStatus(&st); err != nil {
+		return fmt.Errorf("recording the failure %q: %w", msg, err)
+	}
+	s.log.Error("the session cannot start", "error", msg)
+	return nil
+}
+
+func (s *Session) initialStatus(run *runner.Run, prev *runner.Status, token Resolved) runner.Status {
+	started := s.cfg.OwnerStartedAt
+	if started.IsZero() {
+		started = s.clock()
+	}
+	st := runner.Status{
+		Session:          run.Session,
+		PID:              s.cfg.OwnerPID,
+		ProcessStartedAt: started.Truncate(time.Second),
+		State:            string(session.StateIdle),
+		Restarts:         prev.Restarts,
+		Provider:         "claude",
+		TokenSource:      string(token.Source),
+		Turns:            prev.Turns,
+		Interrupted:      prev.Interrupted,
+		UpdatedAt:        s.clock().UTC(),
+	}
+	if run.Claude != nil {
+		st.Conversation = run.Claude.Conversation
+		st.Model = run.Claude.Model
+	}
+	return st
+}
+
+// close releases the files.
+func (l *loop) close() {
+	close(l.done)
+	l.wg.Wait()
+	_ = l.stream.close()
+	_ = l.transcript.Close()
+}
+
+// run is the loop of design §5.2 steps 5 to 8.
+func (l *loop) run() {
+	defer l.close()
+	ticker := time.NewTicker(l.s.cfg.Poll)
+	defer ticker.Stop()
+	for {
+		select {
+		case c := <-l.s.cmds:
+			wait, err := c.run(l)
+			if wait && err == nil {
+				l.waiters = append(l.waiters, c.reply)
+			} else {
+				c.reply <- err
+			}
+		case ev := <-l.events:
+			if l.onEvent(&ev) {
+				l.release()
+				return
+			}
+		case <-ticker.C:
+			l.tick()
+		}
+		if l.stopping && l.child == nil {
+			l.finishStop()
+			l.release()
+			return
+		}
+	}
+}
+
+// release answers the stop and shutdown calls waiting for the end.
+func (l *loop) release() {
+	for _, w := range l.waiters {
+		w <- nil
+	}
+	l.waiters = nil
+}
+
+// firstTurn starts claude with --session-id and writes the run's prompt.
+func (l *loop) firstTurn(ctx context.Context) error {
+	l.wantPrompt = false
+	if err := l.start(ctx, false); err != nil {
+		return fmt.Errorf("starting claude: %w", err)
+	}
+	l.writeFresh(l.prompt)
+	return nil
+}
+
+// writeFresh writes a turn to a claude that has just started. If that fails
+// the claude is already gone; its exit is handled like any other, so the
+// error is only logged.
+func (l *loop) writeFresh(text string) {
+	if err := l.writeUser(text); err != nil {
+		l.s.log.Warn("writing to a new claude failed", "error", err.Error())
+	}
+}
+
+// start starts claude (design §5.2 step 3).
+func (l *loop) start(ctx context.Context, resume bool) error {
+	l.gen++
+	spec := l.spec
+	spec.Resume = resume
+	p, err := l.s.starter.StartHeadless(ctx, &spec)
+	if err != nil {
+		return err
+	}
+	c := &child{gen: l.gen, proc: p}
+	l.child = c
+	l.status.ChildPID = p.PID()
+	started, err := l.s.procs.StartTime(p.PID())
+	if err != nil {
+		started = l.s.clock()
+	}
+	l.status.ChildStartedAt = started.Truncate(time.Second)
+	var readers sync.WaitGroup
+	var stderrTail string
+	readers.Go(func() { l.readStdout(c.gen, p.Stdout()) })
+	readers.Go(func() { stderrTail = l.readStderr(p.Stderr()) })
+	l.wg.Go(func() {
+		readers.Wait()
+		code, waitErr := p.Wait()
+		l.emit(childEvent{gen: c.gen, exit: &childExit{code: code, err: waitErr, stderr: stderrTail}})
+	})
+	l.idleSince = l.s.clock()
+	return l.writeStatus(true)
+}
+
+// emit delivers ev to the loop unless the loop is gone.
+func (l *loop) emit(ev childEvent) {
+	select {
+	case l.events <- ev:
+	case <-l.done:
+	}
+}
+
+// readStdout sends each stdout line, up to maxStreamLine bytes, to the loop.
+func (l *loop) readStdout(gen int, r io.Reader) {
+	br := bufio.NewReaderSize(r, 64<<10)
+	var line []byte
+	overflow := false
+	for {
+		frag, isPrefix, err := br.ReadLine()
+		if err != nil {
+			if len(line) > 0 && !overflow {
+				l.emit(childEvent{gen: gen, line: line})
+			}
+			return
+		}
+		if !overflow {
+			line = append(line, frag...)
+			if len(line) > maxStreamLine {
+				overflow = true
+				line = nil
+			}
+		}
+		if isPrefix {
+			continue
+		}
+		if overflow {
+			l.emit(childEvent{gen: gen, overflow: true})
+		} else if len(line) > 0 {
+			l.emit(childEvent{gen: gen, line: line})
+		}
+		line, overflow = nil, false
+	}
+}
+
+// readStderr keeps the last lines of stderr, redacted, for exit_message.
+func (l *loop) readStderr(r io.Reader) string {
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 0, 64<<10), maxStreamLine)
+	var lines []string
+	for sc.Scan() {
+		lines = append(lines, sc.Text())
+		if len(lines) > stderrTailLines {
+			lines = lines[1:]
+		}
+	}
+	_, _ = io.Copy(io.Discard, r)
+	return clip(l.redact(strings.Join(lines, "\n")), textLimit)
+}
+
+// onEvent handles one reader event. It reports true when the loop is over.
+func (l *loop) onEvent(ev *childEvent) bool {
+	if l.child == nil || ev.gen != l.child.gen {
+		return false
+	}
+	switch {
+	case ev.exit != nil:
+		return l.childExited(ev.exit)
+	case ev.overflow:
+		l.s.log.Warn("a stream line was too long and was skipped", "event", "stream_overflow")
+		return false
+	}
+	l.onLine(ev.line)
+	return false
+}
+
+// onLine is step 5's read: log the raw line, parse it, write the events and
+// move the status. A result ends the turn, so the marker goes.
+func (l *loop) onLine(line []byte) {
+	if err := l.stream.write(l.redact(string(line))); err != nil {
+		l.s.log.Warn("writing stream.jsonl failed", "error", err.Error())
+	}
+	ev, err := claude.ParseStreamEvent(line)
+	if err != nil {
+		l.s.log.Warn("skipping an unparsable stream line", "error", err.Error())
+		return
+	}
+	changed := l.tracker.Observe(ev)
+	now := l.s.clock()
+	for _, out := range Events(ev, l.tracker.Status().Turns, now, l.redact) {
+		if out.Kind == kindStart {
+			l.markStart(&out)
+		}
+		l.writeEvent(out)
+	}
+	if ev.Init != nil {
+		l.child.sawInit = true
+		l.initFails = 0
+	}
+	if ev.Control != nil && ev.Control.Subtype == "can_use_tool" {
+		l.onControl(ev.Control)
+	}
+	if ev.Result != nil {
+		l.idleSince = now
+		l.lastText = ""
+		if err = ClearInFlight(l.s.cfg.Files.Dir); err != nil {
+			l.s.log.Warn("removing the in-flight marker failed", "error", err.Error())
+		}
+	}
+	if changed || ev.Init != nil || ev.Result != nil || ev.Control != nil {
+		l.persist(ev.Init != nil)
+	}
+}
+
+// markStart notes the conversation exists once claude has begun its first
+// turn, and says in the start event whether it was a resume.
+func (l *loop) markStart(out *agent.Event) {
+	if p, ok := out.Payload.(map[string]any); ok {
+		p["resume"] = l.started
+	}
+	l.started = true
+}
+
+// persist writes status.json, logging a failure.
+func (l *loop) persist(force bool) {
+	if err := l.writeStatus(force); err != nil {
+		l.s.log.Warn("writing status.json failed", "error", err.Error())
+	}
+}
+
+// writeStatus fills status.json from the tracker and writes it. A write of
+// an unchanged status is skipped unless force.
+func (l *loop) writeStatus(force bool) error {
+	t := l.tracker.Status()
+	st := l.status
+	st.State = string(t.State)
+	st.Detail = t.Detail
+	st.Turns = t.Turns
+	st.Step = t.Turns
+	st.Pending = t.Pending
+	st.ProfileTokens = t.ProfileTokens
+	st.ResetsAt = t.ResetsAt
+	st.ConversationStarted = l.started
+	st.Interrupted = l.interrupted
+	st.Usage = agent.Usage{
+		Requests:         t.Turns,
+		PromptTokens:     t.Usage.InputTokens + t.Usage.CacheCreationTokens + t.Usage.CacheReadTokens,
+		CompletionTokens: t.Usage.OutputTokens,
+	}
+	st.UpdatedAt = t.UpdatedAt.UTC()
+	if !force && sameStatus(&st, &l.lastWritten) {
+		return nil
+	}
+	l.status = st
+	if err := l.s.cfg.Files.WriteStatus(&st); err != nil {
+		return fmt.Errorf("writing status: %w", err)
+	}
+	l.lastWritten = st
+	return nil
+}
+
+func sameStatus(a, b *runner.Status) bool {
+	ap, bp := a.Pending, b.Pending
+	if (ap == nil) != (bp == nil) || (ap != nil && ap.RequestID != bp.RequestID) {
+		return false
+	}
+	return a.State == b.State && a.Detail == b.Detail && a.Turns == b.Turns &&
+		a.ProfileTokens == b.ProfileTokens && a.ConversationStarted == b.ConversationStarted &&
+		a.Exit == b.Exit && a.ChildPID == b.ChildPID && (a.Interrupted == nil) == (b.Interrupted == nil)
+}
+
+func (l *loop) writeEvent(ev agent.Event) {
+	if err := l.transcript.Write(ev); err != nil {
+		l.s.log.Warn("writing the transcript failed", "error", err.Error())
+	}
+}
+
+// tick is the housekeeping: a start waiting out its backoff, queued turns,
+// approval timeouts, idle exit and the stop escalation.
+func (l *loop) tick() {
+	now := l.s.clock()
+	if l.stopping {
+		l.escalate(now)
+		return
+	}
+	if l.retry != nil && !now.Before(l.retry.at) {
+		r := l.retry
+		l.retry = nil
+		l.restartAfterFailure(r.text)
+	}
+	l.drain()
+	l.checkApprovalTimeout(now)
+	l.checkIdle(now)
+}
+
+// restartAfterFailure starts claude again after one died before system/init
+// and writes the held turn once more: no tool can have run before init.
+func (l *loop) restartAfterFailure(text string) {
+	ctx := context.Background()
+	if err := l.start(ctx, l.started); err != nil {
+		l.s.log.Warn("restarting claude failed", "error", err.Error())
+		l.fail("starting claude: "+err.Error(), "")
+		return
+	}
+	if err := l.writeUser(text); err != nil {
+		l.s.log.Warn("writing the held turn failed", "error", err.Error())
+	}
+}
+
+// drain writes the turns that waited for a closing claude to exit.
+func (l *loop) drain() {
+	if len(l.queue) == 0 || (l.child != nil && l.child.stdinClosed) || l.retry != nil {
+		return
+	}
+	queue := l.queue
+	l.queue = nil
+	for _, text := range queue {
+		if err := l.send1(context.Background(), text); err != nil {
+			l.s.log.Warn("writing a queued turn failed", "error", err.Error())
+		}
+	}
+}
+
+// send handles Send: a closing claude queues the turn, else it is written.
+func (l *loop) send(ctx context.Context, text string) error {
+	if l.stopping {
+		return session.ErrNotRunning
+	}
+	if l.child != nil && l.child.stdinClosed || l.retry != nil {
+		l.queue = append(l.queue, text)
+		return nil
+	}
+	return l.send1(ctx, text)
+}
+
+func (l *loop) send1(ctx context.Context, text string) error {
+	if l.child == nil {
+		resume := l.started
+		if err := l.start(ctx, resume); err != nil {
+			return fmt.Errorf("restarting claude: %w", err)
+		}
+		l.interrupted = nil
+		l.status.Restarts++
+		l.writeEvent(RestartEvent(l.status.Restarts, "message", l.tracker.Status().Turns, l.s.clock()))
+		l.writeFresh(text)
+		return nil
+	}
+	return l.writeUser(text)
+}
+
+// writeUser writes the in-flight marker, then one user turn to claude's stdin.
+func (l *loop) writeUser(text string) error {
+	if l.child == nil || l.child.stdinClosed {
+		return errors.New("claude's stdin is closed")
+	}
+	line, err := json.Marshal(map[string]any{
+		"type":    "user",
+		"message": map[string]any{"role": "user", "content": text},
+	})
+	if err != nil {
+		return fmt.Errorf("encoding a user turn: %w", err)
+	}
+	step := l.tracker.Status().Turns + 1
+	if err = WriteInFlight(l.s.cfg.Files.Dir, InFlight{Step: step, Since: l.s.clock().UTC()}); err != nil {
+		return err
+	}
+	l.lastText = text
+	if err = l.writeLine(line); err != nil {
+		return err
+	}
+	l.interrupted = nil
+	l.writeEvent(UserEvent(text, l.tracker.Status().Turns, l.s.clock(), l.redact))
+	l.tracker.Wrote()
+	l.persist(true)
+	return nil
+}
+
+func (l *loop) writeLine(line []byte) error {
+	if l.child == nil || l.child.stdinClosed {
+		return errors.New("claude's stdin is closed")
+	}
+	if _, err := l.child.proc.Stdin().Write(append(line, '\n')); err != nil {
+		return fmt.Errorf("writing to claude: %w", err)
+	}
+	return nil
+}
+
+// onControl applies the policy (design 5.5) to a can_use_tool request.
+func (l *loop) onControl(c *claude.StreamControl) {
+	if allow, ok := decide(c, l.claudeRun.Allow, l.claudeRun.Deny); ok {
+		message := ""
+		if !allow {
+			message = "denied by ws policy"
+		}
+		l.respond(c.RequestID, c.Input, allow, message, approvedByPolicy)
+		return
+	}
+	timeout := l.claudeRun.ApprovalTimeout
+	if timeout <= 0 {
+		timeout = defaultApprovalTimeout
+	}
+	l.ask = &pendingAsk{requestID: c.RequestID, input: c.Input, deadline: l.s.clock().Add(timeout)}
+}
+
+// approve applies a person's decision to the pending request.
+func (l *loop) approve(d *session.Decision) error {
+	if l.ask == nil || l.ask.requestID != d.RequestID {
+		return session.ErrNoApproval
+	}
+	message := d.Message
+	if !d.Allow && message == "" {
+		message = "denied by a person"
+	}
+	l.respond(d.RequestID, l.ask.input, d.Allow, message, approvedByPerson)
+	return nil
+}
+
+// checkApprovalTimeout denies a request nobody answered in time.
+func (l *loop) checkApprovalTimeout(now time.Time) {
+	if l.ask != nil && !now.Before(l.ask.deadline) {
+		l.respond(l.ask.requestID, l.ask.input, false, "no one answered in time", approvedByTimeout)
+	}
+}
+
+// respond writes the control_response for requestID and records it.
+func (l *loop) respond(requestID string, input jsontext.Value, allow bool, message, by string) {
+	inner := map[string]any{"behavior": "deny", "message": message}
+	if allow {
+		inner = map[string]any{"behavior": "allow", "updatedInput": input}
+		if len(input) == 0 {
+			inner["updatedInput"] = map[string]any{}
+		}
+	}
+	line, err := json.Marshal(map[string]any{
+		"type": "control_response",
+		"response": map[string]any{
+			"subtype":    "success",
+			"request_id": requestID,
+			"response":   inner,
+		},
+	})
+	if err == nil {
+		err = l.writeLine(line)
+	}
+	if err != nil {
+		l.s.log.Warn("answering an approval failed", "request_id", requestID, "error", err.Error())
+		return
+	}
+	l.ask = nil
+	l.writeEvent(ApprovalEvent(requestID, allow, by, l.tracker.Status().Turns, l.s.clock()))
+	l.tracker.Answered(requestID)
+	l.persist(false)
+}
+
+// checkIdle closes claude's stdin once the session has been idle for idle_exit.
+func (l *loop) checkIdle(now time.Time) {
+	c := l.child
+	if c == nil || c.stdinClosed || l.claudeRun.IdleExit <= 0 || len(l.queue) > 0 || l.ask != nil {
+		return
+	}
+	if l.tracker.Status().State != session.StateIdle || now.Sub(l.idleSince) < l.claudeRun.IdleExit {
+		return
+	}
+	c.idleExit = true
+	l.closeStdin()
+}
+
+func (l *loop) closeStdin() {
+	c := l.child
+	if c == nil || c.stdinClosed {
+		return
+	}
+	c.stdinClosed = true
+	if err := c.proc.Stdin().Close(); err != nil {
+		l.s.log.Warn("closing claude's stdin failed", "error", err.Error())
+	}
+}
+
+// beginStop starts step 6 (the person's stop: close stdin and let the turn
+// finish) or step 7 (the daemon's shutdown: SIGTERM the group now).
+func (l *loop) beginStop(shutdown bool) error {
+	l.stopping = true
+	l.shutdown = shutdown
+	l.retry = nil
+	if l.ask != nil {
+		l.respond(l.ask.requestID, l.ask.input, false, "the session is stopping", approvedByPolicy)
+	}
+	c := l.child
+	if c == nil {
+		return nil
+	}
+	now := l.s.clock()
+	if shutdown {
+		c.termAt = now
+		c.killAt = now.Add(l.s.cfg.ShutdownWait)
+		l.escalate(now)
+		return nil
+	}
+	c.termAt = now.Add(l.s.cfg.Grace)
+	c.killAt = c.termAt.Add(l.s.cfg.KillWait)
+	l.closeStdin()
+	return nil
+}
+
+// escalate is SIGTERM after the grace and SIGKILL after that, both to the
+// group, never to claude alone.
+func (l *loop) escalate(now time.Time) {
+	c := l.child
+	if c == nil {
+		return
+	}
+	if !c.termSent && !now.Before(c.termAt) {
+		c.termSent = true
+		l.signalGroup(c, syscall.SIGTERM)
+	}
+	if c.termSent && !now.Before(c.killAt) {
+		l.signalGroup(c, syscall.SIGKILL)
+	}
+}
+
+func (l *loop) signalGroup(c *child, sig syscall.Signal) {
+	if err := c.proc.Signal(sig); err != nil {
+		l.s.log.Warn("signalling claude's group failed", "signal", sig.String(), "error", err.Error())
+	}
+}
+
+// childExited is step 8 and the end of steps 6 and 7. It reports true when
+// the loop is over.
+func (l *loop) childExited(x *childExit) bool {
+	c := l.child
+	l.child = nil
+	l.ask = nil
+	l.status.ChildPID = 0
+	l.status.ChildStartedAt = time.Time{}
+	if x.err != nil {
+		l.s.log.Warn("waiting for claude failed", "error", x.err.Error())
+	}
+	switch {
+	case l.stopping:
+		l.lastExit = x
+	case c.idleExit && x.code == 0:
+		l.writeEvent(ExitEvent("idle_exit", x.code, "", l.tracker.Status().Turns, l.s.clock(), l.redact))
+		l.persist(true)
+	case strings.Contains(x.stderr, conversationMissing):
+		l.conversationMissing(x)
+		return true
+	case !c.sawInit:
+		return l.diedBeforeInit(x)
+	default:
+		l.diedMidSession(x)
+	}
+	return false
+}
+
+// diedBeforeInit retries a claude that exited before system/init after a
+// backoff, and fails the session on the third in a row (design §5.2 step 8).
+func (l *loop) diedBeforeInit(x *childExit) bool {
+	l.initFails++
+	msg := fmt.Sprintf("claude exited with code %d before it started: %s", x.code, x.stderr)
+	if l.initFails >= maxInitFailures {
+		l.fail(msg, x.stderr)
+		return true
+	}
+	wait := l.s.cfg.Backoff[min(l.initFails-1, len(l.s.cfg.Backoff)-1)]
+	l.retry = &retryStart{at: l.s.clock().Add(wait), text: l.lastText}
+	l.status.ExitMessage = &msg
+	l.persist(true)
+	return false
+}
+
+// diedMidSession handles a claude that exited by itself after it started: a
+// marker means the turn is interrupted; the session waits idle for a message.
+func (l *loop) diedMidSession(x *childExit) {
+	msg := clip(l.redact(fmt.Sprintf("claude exited with code %d: %s", x.code, x.stderr)), textLimit)
+	l.status.ExitMessage = &msg
+	dir := l.s.cfg.Files.Dir
+	marker, err := ReadInFlight(dir)
+	if err != nil {
+		l.s.log.Warn("reading the in-flight marker failed", "error", err.Error())
+	}
+	if marker != nil {
+		l.interrupted = &session.Interrupted{Step: marker.Step, Since: marker.Since, Reason: session.InterruptedClaudeExited}
+		l.writeEvent(InterruptedEvent(marker.Step, marker.Since, session.InterruptedClaudeExited, l.s.clock()))
+		if err = ClearInFlight(dir); err != nil {
+			l.s.log.Warn("removing the in-flight marker failed", "error", err.Error())
+		}
+	}
+	l.tracker.Halted()
+	l.persist(true)
+}
+
+// finishStop records the end of a stop: exit stopped and the marker gone; a
+// shutdown records nothing but the dead child, so the next daemon resumes.
+func (l *loop) finishStop() {
+	if l.shutdown {
+		l.persist(true)
+		return
+	}
+	x := l.lastExit
+	code := 0
+	if x != nil {
+		code = x.code
+	}
+	l.writeEvent(ExitEvent(exitStopped, code, "", l.tracker.Status().Turns, l.s.clock(), l.redact))
+	if err := ClearInFlight(l.s.cfg.Files.Dir); err != nil {
+		l.s.log.Warn("removing the in-flight marker failed", "error", err.Error())
+	}
+	l.interrupted = nil
+	if err := l.recordExit(exitStopped, string(session.StateStopped), "", ""); err != nil {
+		l.s.log.Error("recording the stop failed", "error", err.Error())
+	}
+}
+
+// conversationMissing is the one exit 1 the session does not retry.
+func (l *loop) conversationMissing(x *childExit) {
+	where := l.claudeRun.ConfigDir
+	if where == "" {
+		where = "the default config dir"
+	}
+	detail := "conversation missing in " + where
+	l.writeEvent(ExitEvent(exitFailed, x.code, detail, l.tracker.Status().Turns, l.s.clock(), l.redact))
+	if err := l.recordExit(exitFailed, string(session.StateFailed), detail, x.stderr); err != nil {
+		l.s.log.Error("recording the failure failed", "error", err.Error())
+	}
+}
+
+// fail records exit = failed with msg.
+func (l *loop) fail(msg, stderr string) {
+	msg = clip(l.redact(msg), textLimit)
+	l.writeEvent(ExitEvent(exitFailed, -1, msg, l.tracker.Status().Turns, l.s.clock(), l.redact))
+	if err := l.recordExit(exitFailed, string(session.StateFailed), msg, stderr); err != nil {
+		l.s.log.Error("recording the failure failed", "error", err.Error())
+	}
+}
+
+// recordExit writes the final status: exit set, the process gone.
+func (l *loop) recordExit(exit, state, detail, message string) error {
+	if err := l.writeStatus(true); err != nil {
+		return err
+	}
+	st := l.status
+	st.State = state
+	st.Exit = &exit
+	if detail != "" {
+		st.Detail = detail
+	}
+	if message != "" {
+		st.ExitMessage = &message
+	} else if detail != "" {
+		st.ExitMessage = &detail
+	}
+	st.Pending = nil
+	st.ChildPID = 0
+	st.UpdatedAt = l.s.clock().UTC()
+	if err := l.s.cfg.Files.WriteStatus(&st); err != nil {
+		return fmt.Errorf("writing the final status: %w", err)
+	}
+	l.status = st
+	return nil
+}
+
+// policyFlag is the claude flags of one policy (design 5.5).
+type policyFlag struct {
+	mode                    string
+	promptsNone, promptTool bool
+}
+
+func policyFlags(name string) (policyFlag, error) {
+	switch name {
+	case "", "auto":
+		return policyFlag{mode: "auto", promptsNone: true}, nil
+	case "accept-edits":
+		return policyFlag{mode: "acceptEdits", promptsNone: true}, nil
+	case "bypass":
+		return policyFlag{mode: "bypassPermissions"}, nil
+	case "ask":
+		return policyFlag{mode: "default", promptTool: true}, nil
+	}
+	return policyFlag{}, fmt.Errorf("unknown policy %q", name)
+}
+
+// secretValues are the values the redactor hides: the token and the values
+// of the names the host's env lists as secrets.
+func secretValues(env map[string]string, token Resolved) []string {
+	values := []string{token.Value, env["ANTHROPIC_API_KEY"], env[tokenEnvName]}
+	for name := range strings.SplitSeq(env["WS_RUNNER_SECRET_NAMES"], ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			values = append(values, env[name])
+		}
+	}
+	return values
+}
+
+// decide applies the allow and deny rules to a request: deny wins. ok is
+// false when no rule matches.
+func decide(c *claude.StreamControl, allow, deny []string) (allowed, ok bool) {
+	command := bashCommand(c)
+	for _, rule := range deny {
+		if ruleMatches(rule, c.Tool, command) {
+			return false, true
+		}
+	}
+	for _, rule := range allow {
+		if ruleMatches(rule, c.Tool, command) {
+			return true, true
+		}
+	}
+	return false, false
+}
+
+// bashCommand is the command of a Bash request, else "".
+func bashCommand(c *claude.StreamControl) string {
+	if c.Tool != "Bash" {
+		return ""
+	}
+	var in struct {
+		Command string `json:"command"`
+	}
+	if err := json.Unmarshal(c.Input, &in); err != nil {
+		return ""
+	}
+	return in.Command
+}
+
+// ruleMatches reports whether rule covers a tool use: "Tool" matches the tool
+// by name, "Bash(pattern)" matches a Bash command against pattern, where *
+// stands for any text. Other Tool(pattern) rules never match here; Claude Code
+// applies them itself.
+func ruleMatches(rule, tool, command string) bool {
+	name, pattern, hasPattern := strings.Cut(rule, "(")
+	if !hasPattern {
+		return rule == tool
+	}
+	if name != "Bash" || tool != "Bash" || !strings.HasSuffix(pattern, ")") {
+		return false
+	}
+	return glob(strings.TrimSuffix(pattern, ")"), command)
+}
+
+// glob matches s against pattern, where * stands for any run of characters.
+func glob(pattern, s string) bool {
+	parts := strings.Split(pattern, "*")
+	if len(parts) == 1 {
+		return pattern == s
+	}
+	if !strings.HasPrefix(s, parts[0]) {
+		return false
+	}
+	s = s[len(parts[0]):]
+	last := parts[len(parts)-1]
+	for _, mid := range parts[1 : len(parts)-1] {
+		i := strings.Index(s, mid)
+		if i < 0 {
+			return false
+		}
+		s = s[i+len(mid):]
+	}
+	return strings.HasSuffix(s, last)
+}
+
+// streamLog is stream.jsonl, rotated to stream.1.jsonl at a size limit.
+type streamLog struct {
+	path  string
+	limit int64
+	file  *os.File
+	size  int64
+}
+
+func openStreamLog(path string, limit int64) (*streamLog, error) {
+	l := &streamLog{path: path, limit: limit}
+	if err := l.open(); err != nil {
+		return nil, err
+	}
+	return l, nil
+}
+
+func (l *streamLog) open() error {
+	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return fmt.Errorf("opening stream.jsonl: %w", err)
+	}
+	info, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return fmt.Errorf("reading stream.jsonl's size: %w", err)
+	}
+	l.file, l.size = f, info.Size()
+	return nil
+}
+
+// write appends line, rotating first when it would pass the limit.
+func (l *streamLog) write(line string) error {
+	n := int64(len(line) + 1)
+	if l.size > 0 && l.size+n > l.limit {
+		if err := l.rotate(); err != nil {
+			return err
+		}
+	}
+	if _, err := l.file.WriteString(line + "\n"); err != nil {
+		return fmt.Errorf("writing stream.jsonl: %w", err)
+	}
+	l.size += n
+	return nil
+}
+
+func (l *streamLog) rotate() error {
+	if err := l.file.Close(); err != nil {
+		return fmt.Errorf("closing stream.jsonl: %w", err)
+	}
+	if err := os.Rename(l.path, filepath.Join(filepath.Dir(l.path), streamRotated)); err != nil {
+		return fmt.Errorf("rotating stream.jsonl: %w", err)
+	}
+	return l.open()
+}
+
+func (l *streamLog) close() error { return l.file.Close() }

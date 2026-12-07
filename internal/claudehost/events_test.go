@@ -302,3 +302,17 @@ func TestBlockedEvent(t *testing.T) {
 		assert.Equal(t, map[string]any{"state": "signed_out", "detail": "authentication_failed"}, payloadMap(t, ev))
 	})
 }
+
+func TestInterruptedEvent(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	since := time.Date(2026, 12, 6, 11, 0, 0, 0, time.UTC)
+	t.Run("the step, since and reason are kept", func(t *testing.T) {
+		t.Parallel()
+		ev := InterruptedEvent(3, since, "daemon_restart", now)
+		assert.Equal(t, "interrupted", ev.Kind)
+		assert.Equal(t, 3, ev.Step)
+		assert.True(t, ev.Time.Equal(now))
+		assert.Equal(t, map[string]any{"since": "2026-12-06T11:00:00Z", "reason": "daemon_restart"}, payloadMap(t, ev))
+	})
+}

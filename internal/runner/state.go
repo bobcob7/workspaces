@@ -51,17 +51,20 @@ type Status struct {
 	Model            string                `json:"model"`
 	EndpointChanges  int                   `json:"endpoint_changes"`
 	Endpoints        []agent.EndpointUsage `json:"endpoints"`
-	// The fields below are the claude-headless host's (design 5.3); the ws
+	// The fields below are the claude-headless session's (design 5.3); the ws
 	// runner leaves them empty, so its JSON is unchanged.
-	Provider            string               `json:"provider,omitzero"`
-	Conversation        string               `json:"conversation,omitzero"`
-	ConversationStarted bool                 `json:"conversation_started,omitzero"`
-	Detail              string               `json:"detail,omitzero"`
-	Pending             *sessionapi.Approval `json:"pending,omitzero"`
-	ProfileTokens       int                  `json:"profile_tokens,omitzero"`
-	TokenSource         string               `json:"token_source,omitzero"`
-	ResetsAt            *time.Time           `json:"resets_at,omitzero"`
-	Turns               int                  `json:"turns,omitzero"`
+	Provider            string                  `json:"provider,omitzero"`
+	Conversation        string                  `json:"conversation,omitzero"`
+	ConversationStarted bool                    `json:"conversation_started,omitzero"`
+	Detail              string                  `json:"detail,omitzero"`
+	Pending             *sessionapi.Approval    `json:"pending,omitzero"`
+	ProfileTokens       int                     `json:"profile_tokens,omitzero"`
+	TokenSource         string                  `json:"token_source,omitzero"`
+	ResetsAt            *time.Time              `json:"resets_at,omitzero"`
+	Turns               int                     `json:"turns,omitzero"`
+	ChildPID            int                     `json:"child_pid,omitzero"`
+	ChildStartedAt      time.Time               `json:"child_started_at,omitzero"`
+	Interrupted         *sessionapi.Interrupted `json:"interrupted,omitzero"`
 }
 
 // State is ADR 0063's state of the run in f: starting, working, idle,

@@ -111,3 +111,5 @@ type osFiles struct{}
 func (osFiles) Stat(path string) (fs.FileInfo, error) { return os.Stat(path) }
 
 func (osFiles) ReadFile(path string) ([]byte, error) { return os.ReadFile(path) }
+
+func (osFiles) Glob(pattern string) ([]string, error) { return filepath.Glob(pattern) }
