@@ -179,7 +179,11 @@ func (t *Tracker) fixProfile(m *claude.StreamMessage) {
 	}
 	switch {
 	case m.Role == "user":
-		t.closeProfile()
+		// A subagent's tool result comes after the main request's lines
+		// anyway; only the main thread's closes the profile.
+		if !m.Sidechain {
+			t.closeProfile()
+		}
 	case m.Role != "assistant" || m.Sidechain || m.Usage == nil:
 	case t.profileID != "" && m.ID == t.profileID:
 		t.profileTokens = promptTokens(m.Usage)
