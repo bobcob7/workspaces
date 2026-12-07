@@ -210,7 +210,7 @@ func newTestSupervisor(e *runnerEnv, procs *fakeRunnerProcesses) *daemon.Supervi
 		StopWait:   time.Second,
 		Store:      runnerRecords{Store: machine.NewStore(e.app.paths.State), workspaces: e.store},
 	}
-	return daemon.NewSupervisor(cfg, procs, procs, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	return daemon.NewSupervisor(cfg, procs, procs, nil, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 }
 
 // supervisorDaemon answers the runner requests as the daemon does, with its

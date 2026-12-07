@@ -15,7 +15,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/bobcob7/workspaces/internal/claudehost"
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/session"
 )
@@ -395,7 +394,7 @@ func (s *server) handleStop(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, stopResponse{Stopped: stopped})
 }
 
-// handleSend writes a user turn into a claude-headless runner's inbox.
+// handleSend writes a user turn to a claude-headless run's session.
 func (s *server) handleSend(w http.ResponseWriter, r *http.Request) {
 	var req sendRequest
 	if !readBodyUpTo(w, r, &req, maxBodyBytes) {
@@ -405,11 +404,14 @@ func (s *server) handleSend(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "usage", "the text is empty", nil)
 		return
 	}
-	s.deliver(w, r.PathValue("id"), claudehost.InboxItem{Type: "user", Text: req.Text})
+	if err := s.sup.Send(r.Context(), r.PathValue("id"), req.Text); err != nil {
+		writeFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, deliverResponse{Delivered: true})
 }
 
-// handleApprove writes an approval decision into a claude-headless runner's
-// inbox.
+// handleApprove answers a claude-headless run's pending approval.
 func (s *server) handleApprove(w http.ResponseWriter, r *http.Request) {
 	var req session.Decision
 	if !readBodyUpTo(w, r, &req, maxBodyBytes) {
@@ -419,11 +421,7 @@ func (s *server) handleApprove(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "usage", "the request id is empty", nil)
 		return
 	}
-	s.deliver(w, r.PathValue("id"), claudehost.InboxItem{Type: "approve", RequestID: req.RequestID, Allow: req.Allow, Message: req.Message})
-}
-
-func (s *server) deliver(w http.ResponseWriter, id string, item claudehost.InboxItem) {
-	if err := s.sup.Deliver(id, item); err != nil {
+	if err := s.sup.Approve(r.Context(), r.PathValue("id"), req); err != nil {
 		writeFailure(w, err)
 		return
 	}

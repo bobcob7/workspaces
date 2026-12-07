@@ -8,16 +8,15 @@ import (
 	"log/slog"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 
-	"github.com/bobcob7/workspaces/internal/claudehost"
 	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/runner"
+	"github.com/bobcob7/workspaces/internal/session"
 )
 
 // Exit reasons the daemon records for a runner it ends (reference.md).
@@ -64,7 +63,9 @@ type Supervisor struct {
 	cfg     SupervisorConfig
 	procs   processReader
 	starter processStarter
-	log     *slog.Logger
+	// headless holds the claude-headless sessions, which live in the daemon.
+	headless headlessSessions
+	log      *slog.Logger
 
 	mu                sync.Mutex
 	runners           map[string]*watchedRunner
@@ -101,15 +102,17 @@ type watchedRunner struct {
 }
 
 // NewSupervisor returns a supervisor of the runner sessions under cfg.StateDir.
-// It starts nothing until Reconcile or Start.
+// It starts nothing until Reconcile or Start. headless holds the
+// claude-headless sessions (claudehost.Manager); nil refuses such runs.
 //
 //nolint:gocritic // hugeParam: the config is taken by value, as the daemon hands it over once.
-func NewSupervisor(cfg SupervisorConfig, procs processReader, starter processStarter, log *slog.Logger) *Supervisor {
+func NewSupervisor(cfg SupervisorConfig, procs processReader, starter processStarter, headless headlessSessions, log *slog.Logger) *Supervisor { //nolint:revive // unexported-return is about results; the consumer interface is the point.
 	withDefaults(&cfg)
 	return &Supervisor{
 		cfg:      cfg,
 		procs:    procs,
 		starter:  starter,
+		headless: headless,
 		log:      log,
 		runners:  map[string]*watchedRunner{},
 		starting: map[string]*startCall{},
@@ -189,11 +192,27 @@ func (s *Supervisor) resumeAtStart(ctx context.Context, id string, run *runner.R
 	if !s.cfg.ResumeOnStart {
 		return
 	}
+	if run.Kind == runner.KindClaudeHeadless {
+		s.resumeHeadlessAtStart(ctx, id, run)
+		return
+	}
 	w := s.track(id, run, 0, runner.StateStopped)
 	if err := s.resume(ctx, w); err != nil {
 		s.log.WarnContext(ctx, "resuming a runner at start", "session", w.session, "error", err)
 		w.deadSince = s.cfg.Now()
 	}
+}
+
+// resumeHeadlessAtStart reopens the session of a headless run found at start:
+// it comes back idle, an interrupted turn recorded, and is no restart to count.
+// One that can't be reopened is left as it is; a person's send or stop finds
+// it stopped.
+func (s *Supervisor) resumeHeadlessAtStart(ctx context.Context, id string, run *runner.Run) {
+	if _, _, err := s.spawn(ctx, id, run.Kind, true); err != nil {
+		s.log.WarnContext(ctx, "resuming a headless session at start", "workspace", id, "error", err)
+		return
+	}
+	s.track(id, run, os.Getpid(), runner.StateWorking)
 }
 
 // Watch checks every runner each Poll until ctx ends.
@@ -218,6 +237,13 @@ func (s *Supervisor) poll(ctx context.Context) {
 	var jobs []resumeJob
 	for id, w := range s.runners {
 		if s.starting[id] != nil || w.stopping {
+			continue
+		}
+		if w.run.Kind == runner.KindClaudeHeadless {
+			// The session handles its own claude; only forget it once it ends.
+			if s.headless == nil || !s.headless.Live(id) {
+				delete(s.runners, id)
+			}
 			continue
 		}
 		gone, due := s.check(ctx, id, w)
@@ -576,6 +602,9 @@ func (s *Supervisor) endStop(id string, stopped bool) {
 // s.mu: spawn itself doesn't touch the supervisor's state.
 func (s *Supervisor) spawn(ctx context.Context, id, kind string, resume bool) (pid int, warning string, err error) {
 	files := s.files(id)
+	if kind == runner.KindClaudeHeadless {
+		return s.spawnHeadless(ctx, id, resume)
+	}
 	env, warning, err := s.runnerEnv(id)
 	if err != nil {
 		return 0, warning, runnerFailed(files, err)
@@ -583,7 +612,7 @@ func (s *Supervisor) spawn(ctx context.Context, id, kind string, resume bool) (p
 	if err = files.ClearStop(); err != nil {
 		return 0, warning, runnerFailed(files, err)
 	}
-	pid, err = s.starter.Start(s.cfg.Exe, runnerArgs(id, resume, kind), files.Dir, files.Log(), env)
+	pid, err = s.starter.Start(s.cfg.Exe, runnerArgs(id, resume), files.Dir, files.Log(), env)
 	if err != nil {
 		return 0, warning, runnerFailed(files, err)
 	}
@@ -597,13 +626,28 @@ func (s *Supervisor) spawn(ctx context.Context, id, kind string, resume bool) (p
 	return pid, warning, nil
 }
 
-// runnerArgs is the command line of workspace id's runner: ws runner claude
-// for a claude-headless run, ws runner run for the ws runner.
-func runnerArgs(id string, resume bool, kind string) []string {
-	args := []string{"runner", "run"}
-	if kind == runner.KindClaudeHeadless {
-		args = []string{"runner", "claude"}
+// spawnHeadless opens workspace id's session in the daemon instead of starting
+// a process. The pid is the daemon's own: status.json names it as the owner.
+func (s *Supervisor) spawnHeadless(ctx context.Context, id string, resume bool) (pid int, warning string, err error) {
+	if s.headless == nil {
+		return 0, "", runnerFailed(s.files(id), errors.New("this daemon holds no headless sessions"))
 	}
+	open := s.headless.Start
+	if resume {
+		open = s.headless.Resume
+	}
+	if err = open(ctx, id); err != nil {
+		if ctx.Err() != nil {
+			return 0, "", fmt.Errorf("opening the session of %s: %w", id, ctx.Err())
+		}
+		return 0, "", runnerFailed(s.files(id), err)
+	}
+	return os.Getpid(), "", nil
+}
+
+// runnerArgs is the command line of workspace id's ws runner.
+func runnerArgs(id string, resume bool) []string {
+	args := []string{"runner", "run"}
 	if resume {
 		args = append(args, "--resume")
 	}
@@ -720,6 +764,10 @@ func (s *Supervisor) Stop(ctx context.Context, id string) (bool, error) {
 	stopped := false
 	defer func() { s.endStop(id, stopped) }()
 	state, pid, _ := files.State(s.cfg.Now(), run.CreatedAt, s.procs)
+	if run.Kind == runner.KindClaudeHeadless {
+		stopped, err = s.stopHeadless(ctx, files, &run, state)
+		return stopped, err
+	}
 	switch state {
 	case runner.StateIdle:
 		stopped = true
@@ -739,6 +787,26 @@ func (s *Supervisor) Stop(ctx context.Context, id string) (bool, error) {
 			return false, err
 		}
 		stopped = true
+	}
+	return true, nil
+}
+
+// stopHeadless is Stop for a claude-headless run: the person's stop of its
+// session. One that is finished reports false; one with no session running (a
+// daemon restart left it) is finalized as stopped. It reports whether the run
+// is stopped and so no longer tracked.
+func (s *Supervisor) stopHeadless(ctx context.Context, files runner.Files, run *runner.Run, state string) (bool, error) {
+	if state == runner.StateIdle {
+		return false, nil
+	}
+	if s.headless != nil && s.headless.Live(files.ID) {
+		if err := s.headless.Stop(ctx, files.ID); err != nil {
+			return false, fmt.Errorf("stopping the session of %s: %w", files.ID, err)
+		}
+		return true, nil
+	}
+	if err := s.finish(files, run, exitStopped, "stopped with no session running"); err != nil {
+		return false, err
 	}
 	return true, nil
 }
@@ -785,15 +853,25 @@ func (s *Supervisor) awaitExit(ctx context.Context, files runner.Files, recorded
 	}
 }
 
-// StopAll interrupts every working runner, or with keep leaves them running.
-// It lists the sessions it stopped or kept.
+// StopAll interrupts every working ws runner, or with keep leaves them
+// running. It lists the sessions it stopped or kept. It ends every headless
+// session whatever keep says, since they live in the daemon: their exit stays
+// unset and the next daemon resumes them, so a turn in flight is interrupted.
 func (s *Supervisor) StopAll(ctx context.Context, keep bool) (stopped, kept []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	stopped, kept = []string{}, []string{}
+	if s.headless != nil {
+		s.headless.Shutdown(ctx)
+	}
 	for id, w := range s.runners {
 		state, pid, _ := s.files(id).State(s.cfg.Now(), w.run.CreatedAt, s.procs)
 		if state != runner.StateWorking {
+			continue
+		}
+		if w.run.Kind == runner.KindClaudeHeadless {
+			stopped = append(stopped, w.session)
+			delete(s.runners, id)
 			continue
 		}
 		if keep {
@@ -809,10 +887,28 @@ func (s *Supervisor) StopAll(ctx context.Context, keep bool) (stopped, kept []st
 	return stopped, kept
 }
 
-// Deliver puts item in workspace id's inbox for its claude-headless host. A
-// workspace with no run, or whose run isn't claude-headless, is
-// workspace_not_found; one with no live runner is session_not_running.
-func (s *Supervisor) Deliver(id string, item claudehost.InboxItem) error {
+// Send writes text as the next user turn of workspace id's claude-headless
+// session. A workspace with no run, or whose run isn't claude-headless, is
+// workspace_not_found; one with no live session is session_not_running.
+func (s *Supervisor) Send(ctx context.Context, id, text string) error {
+	if err := s.checkHeadless(id); err != nil {
+		return err
+	}
+	return s.headlessError(id, s.headless.Send(ctx, id, text))
+}
+
+// Approve answers the pending approval of workspace id's claude-headless
+// session, with Send's errors.
+func (s *Supervisor) Approve(ctx context.Context, id string, d session.Decision) error {
+	if err := s.checkHeadless(id); err != nil {
+		return err
+	}
+	return s.headlessError(id, s.headless.Approve(ctx, id, d))
+}
+
+// checkHeadless is nil when workspace id is a claude-headless run with a live
+// session.
+func (s *Supervisor) checkHeadless(id string) error {
 	run, err := s.readSession(id)
 	if err != nil {
 		return err
@@ -820,16 +916,22 @@ func (s *Supervisor) Deliver(id string, item claudehost.InboxItem) error {
 	if run.Kind != runner.KindClaudeHeadless {
 		return sessionError(id, fs.ErrNotExist)
 	}
-	s.mu.Lock()
-	_, live := s.runners[id]
-	s.mu.Unlock()
-	if !live {
-		return &RemoteError{Code: "session_not_running", Message: fmt.Sprintf("runner %s is not running", id)}
-	}
-	if err := (claudehost.Inbox{Dir: filepath.Join(s.files(id).Dir, "inbox")}).Put(item); err != nil {
-		return fmt.Errorf("writing the inbox of %s: %w", id, err)
+	if s.headless == nil || !s.headless.Live(id) {
+		return notRunning(id)
 	}
 	return nil
+}
+
+// headlessError is session_not_running for a session that ended on the way.
+func (s *Supervisor) headlessError(id string, err error) error {
+	if errors.Is(err, session.ErrNotRunning) || errors.Is(err, session.ErrNoSession) {
+		return notRunning(id)
+	}
+	return err
+}
+
+func notRunning(id string) error {
+	return &RemoteError{Code: "session_not_running", Message: fmt.Sprintf("runner %s is not running", id)}
 }
 
 // Idle reports whether no runner is watched.

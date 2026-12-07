@@ -88,7 +88,7 @@ func preflightSupervisor(t *testing.T, path, configDir string) *Supervisor {
 		BaseEnv:    []string{"PATH=/usr/bin"},
 		LoadConfig: func() (config.Config, error) { return config.ReadFile(path) },
 	}
-	return NewSupervisor(cfg, nil, nil, discardLog())
+	return NewSupervisor(cfg, nil, nil, nil, discardLog())
 }
 
 func writeConfigFile(t *testing.T, body string) string {
@@ -169,7 +169,7 @@ func TestSupervisor_Preflight(t *testing.T) {
 	t.Run("a config that can't be loaded is config_invalid", func(t *testing.T) {
 		sup := NewSupervisor(SupervisorConfig{
 			LoadConfig: func() (config.Config, error) { return config.Config{}, errors.New("broken") },
-		}, nil, nil, discardLog())
+		}, nil, nil, nil, discardLog())
 		_, err := sup.Preflight(t.Context(), PreflightRequest{Check: true})
 		assertRemoteCode(t, err, "config_invalid")
 	})

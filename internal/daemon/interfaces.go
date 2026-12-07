@@ -7,12 +7,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/bobcob7/workspaces/internal/claudehost"
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/machine"
+	"github.com/bobcob7/workspaces/internal/session"
 )
 
-//go:generate go tool moq -out moq_test.go . RunnerSupervisor processReader processStarter RunnerRecords EnvironmentHost TerminalStream
+//go:generate go tool moq -out moq_test.go . RunnerSupervisor headlessSessions processReader processStarter RunnerRecords EnvironmentHost TerminalStream
 
 // Errors the daemon's callers test with errors.Is.
 var (
@@ -21,6 +21,21 @@ var (
 	ErrUnavailable    = errors.New("the ws daemon is unavailable")
 	ErrNotSupervising = errors.New("this daemon doesn't supervise runners")
 )
+
+// headlessSessions is the daemon's claude-headless sessions; claudehost.Manager
+// is the real one. The sessions live in the daemon, so they have no runner
+// process to supervise.
+type headlessSessions interface {
+	Start(ctx context.Context, id string) error
+	// Resume reopens a session after a daemon boot.
+	Resume(ctx context.Context, id string) error
+	Send(ctx context.Context, id, text string) error
+	Approve(ctx context.Context, id string, d session.Decision) error
+	Stop(ctx context.Context, id string) error
+	// Shutdown ends every session for the daemon's own exit.
+	Shutdown(ctx context.Context)
+	Live(id string) bool
+}
 
 // RunnerSupervisor is what the server serves: Supervisor, or NopSupervisor
 // for a daemon that starts no runners.
@@ -35,9 +50,13 @@ type RunnerSupervisor interface {
 	Start(ctx context.Context, id string, resume bool) (int, error)
 	// Stop reports false when the runner had already exited.
 	Stop(ctx context.Context, id string) (bool, error)
+	// StopAll interrupts the ws runners, or with keep leaves them running. It
+	// ends every headless session whatever keep says: they live in the daemon.
 	StopAll(ctx context.Context, keep bool) (stopped, kept []string)
-	// Deliver puts item in a claude-headless runner's inbox.
-	Deliver(id string, item claudehost.InboxItem) error
+	// Send writes text as the next user turn of a claude-headless run.
+	Send(ctx context.Context, id, text string) error
+	// Approve answers a claude-headless run's pending approval.
+	Approve(ctx context.Context, id string, d session.Decision) error
 	Idle() bool // no live runner
 	// Warnings are the configuration problems the daemon reports in its status.
 	Warnings() []string
@@ -209,8 +228,13 @@ func (NopSupervisor) Stop(context.Context, string) (bool, error) { return false,
 // StopAll has no runner to stop or keep.
 func (NopSupervisor) StopAll(context.Context, bool) (stopped, kept []string) { return nil, nil }
 
-// Deliver is ErrNotSupervising.
-func (NopSupervisor) Deliver(string, claudehost.InboxItem) error { return ErrNotSupervising }
+// Send is ErrNotSupervising.
+func (NopSupervisor) Send(context.Context, string, string) error { return ErrNotSupervising }
+
+// Approve is ErrNotSupervising.
+func (NopSupervisor) Approve(context.Context, string, session.Decision) error {
+	return ErrNotSupervising
+}
 
 // Idle is always true: there is no runner.
 func (NopSupervisor) Idle() bool { return true }

@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -46,4 +47,22 @@ func formatEnv(env map[string]string) []string {
 		out = append(out, name+"="+env[name])
 	}
 	return out
+}
+
+// RunnerEnvMap is workspace id's headless session environment, built as
+// RunnerEnv documents from cfg: the daemon's own environment, the config's
+// [runner.env] and secrets.env. A config.toml that can't be used leaves out its
+// [runner.env], as a runner start does.
+func RunnerEnvMap(cfg *SupervisorConfig, id string) (map[string]string, error) {
+	secrets, _, err := config.ReadSecrets(cfg.ConfigDir)
+	if err != nil {
+		return nil, fmt.Errorf("reading secrets.env: %w", err)
+	}
+	var runnerCfg config.Runner
+	if cfg.LoadConfig != nil {
+		if c, loadErr := cfg.LoadConfig(); loadErr == nil && c.RunnerError() == nil {
+			runnerCfg = c.Runner
+		}
+	}
+	return parseEnv(RunnerEnv(cfg.BaseEnv, runnerCfg, secrets, id, cfg.ConfigDir)), nil
 }

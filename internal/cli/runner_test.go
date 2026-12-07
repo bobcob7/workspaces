@@ -293,7 +293,7 @@ func serveRunnerDaemon(t *testing.T, app *App) {
 	ctx, cancel := context.WithCancel(daemon.WithVersion(t.Context(), app.version))
 	t.Cleanup(cancel)
 	log := slog.New(slog.NewJSONHandler(io.Discard, nil))
-	sup := daemon.NewSupervisor(app.supervisorConfig(os.Args[0]), proc.Reader{}, daemon.OSStarter{}, log)
+	sup := daemon.NewSupervisor(app.supervisorConfig(os.Args[0]), proc.Reader{}, daemon.OSStarter{}, nil, log)
 	go func() {
 		_ = daemon.Serve(ctx, app.daemonPaths(), daemon.OriginManaged, sup, daemon.NopEnvironments{}, log)
 	}()

@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/bobcob7/workspaces/internal/claudehost"
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/session"
 )
@@ -187,46 +186,50 @@ func TestClient_CallEnvironment(t *testing.T) {
 	})
 }
 
-func deliverSupervisor(deliver func(string, claudehost.InboxItem) error) *RunnerSupervisorMock {
+func deliverSupervisor(send func(string, string) error, approve func(string, session.Decision) error) *RunnerSupervisorMock {
 	return &RunnerSupervisorMock{
 		ReconcileFunc: noopReconcile, WatchFunc: noopWatch, WarningsFunc: noWarnings,
 		IdleFunc:    func() bool { return true },
 		RunnersFunc: func() []RunnerStatus { return nil },
-		DeliverFunc: deliver,
+		SendFunc:    func(_ context.Context, id, text string) error { return send(id, text) },
+		ApproveFunc: func(_ context.Context, id string, d session.Decision) error { return approve(id, d) },
 	}
 }
 
+func sendOK(string, string) error              { return nil }
+func approveOK(string, session.Decision) error { return nil }
+
 func TestClient_SendRunner(t *testing.T) {
 	t.Parallel()
-	t.Run("delivers a user item", func(t *testing.T) {
+	t.Run("delivers the text", func(t *testing.T) {
 		p := testPaths(t)
-		sup := deliverSupervisor(func(string, claudehost.InboxItem) error { return nil })
+		sup := deliverSupervisor(sendOK, approveOK)
 		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: sup, opts: fastOptions()})
 		require.NoError(t, Dial(p).SendRunner(t.Context(), "ws-1", "hello"))
-		calls := sup.DeliverCalls()
+		calls := sup.SendCalls()
 		require.Len(t, calls, 1)
 		assert.Equal(t, "ws-1", calls[0].ID)
-		assert.Equal(t, claudehost.InboxItem{Type: "user", Text: "hello"}, calls[0].Item)
+		assert.Equal(t, "hello", calls[0].Text)
 	})
 	t.Run("empty text is usage and delivers nothing", func(t *testing.T) {
 		p := testPaths(t)
-		sup := deliverSupervisor(func(string, claudehost.InboxItem) error { return nil })
+		sup := deliverSupervisor(sendOK, approveOK)
 		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: sup, opts: fastOptions()})
 		assertRemoteCode(t, Dial(p).SendRunner(t.Context(), "ws-1", ""), "usage")
-		assert.Empty(t, sup.DeliverCalls())
+		assert.Empty(t, sup.SendCalls())
 	})
 	t.Run("a body over 64 KiB is usage", func(t *testing.T) {
 		p := testPaths(t)
-		sup := deliverSupervisor(func(string, claudehost.InboxItem) error { return nil })
+		sup := deliverSupervisor(sendOK, approveOK)
 		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: sup, opts: fastOptions()})
 		assertRemoteCode(t, Dial(p).SendRunner(t.Context(), "ws-1", strings.Repeat("a", 65<<10)), "usage")
-		assert.Empty(t, sup.DeliverCalls())
+		assert.Empty(t, sup.SendCalls())
 	})
 	t.Run("session_not_running passes through", func(t *testing.T) {
 		p := testPaths(t)
-		sup := deliverSupervisor(func(string, claudehost.InboxItem) error {
+		sup := deliverSupervisor(func(string, string) error {
 			return &RemoteError{Code: "session_not_running", Message: "no"}
-		})
+		}, approveOK)
 		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: sup, opts: fastOptions()})
 		assertRemoteCode(t, Dial(p).SendRunner(t.Context(), "ws-1", "hi"), "session_not_running")
 	})
@@ -239,20 +242,21 @@ func TestClient_SendRunner(t *testing.T) {
 
 func TestClient_ApproveRunner(t *testing.T) {
 	t.Parallel()
-	t.Run("delivers an approve item", func(t *testing.T) {
+	t.Run("delivers the decision", func(t *testing.T) {
 		p := testPaths(t)
-		sup := deliverSupervisor(func(string, claudehost.InboxItem) error { return nil })
+		sup := deliverSupervisor(sendOK, approveOK)
 		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: sup, opts: fastOptions()})
 		require.NoError(t, Dial(p).ApproveRunner(t.Context(), "ws-1", session.Decision{RequestID: "r1", Allow: true, Message: "ok"}))
-		calls := sup.DeliverCalls()
+		calls := sup.ApproveCalls()
 		require.Len(t, calls, 1)
-		assert.Equal(t, claudehost.InboxItem{Type: "approve", RequestID: "r1", Allow: true, Message: "ok"}, calls[0].Item)
+		assert.Equal(t, "ws-1", calls[0].ID)
+		assert.Equal(t, session.Decision{RequestID: "r1", Allow: true, Message: "ok"}, calls[0].D)
 	})
 	t.Run("an empty request id is usage", func(t *testing.T) {
 		p := testPaths(t)
-		sup := deliverSupervisor(func(string, claudehost.InboxItem) error { return nil })
+		sup := deliverSupervisor(sendOK, approveOK)
 		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: sup, opts: fastOptions()})
 		assertRemoteCode(t, Dial(p).ApproveRunner(t.Context(), "ws-1", session.Decision{Allow: true}), "usage")
-		assert.Empty(t, sup.DeliverCalls())
+		assert.Empty(t, sup.ApproveCalls())
 	})
 }
