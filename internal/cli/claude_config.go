@@ -62,8 +62,8 @@ func checkClaudeConfigDirFlag(flag string, remote bool, runner string) error {
 		return nil
 	case remote:
 		return usageErrorf("--claude-config-dir can't be used with --env; the environment's own setting applies")
-	case runner == config.RunnerWS:
-		return usageErrorf("--claude-config-dir can't be used with --runner ws")
+	case runner == config.RunnerWS || runner == config.RunnerClaudeHeadless:
+		return usageErrorf("--claude-config-dir can't be used with --runner %s", runner)
 	}
 	return nil
 }

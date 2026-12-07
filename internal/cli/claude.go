@@ -75,7 +75,7 @@ func (a *App) newClaudeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&project, "project", "", "set the new workspace's wiki project (\"\" clears it); a name is created if new")
 	cmd.Flags().StringVar(&opts.parent, "parent", "", "the workspace this one is removed with, or none; default: the one ws runs in")
 	cmd.Flags().StringVar(&opts.env, "env", "", "run it on this environment (ws env list); default: local, or the parent's")
-	cmd.Flags().StringVar(&opts.runner, "runner", config.RunnerClaude, "claude or ws: which agent runs it; a ws agent needs a prompt and can't be attached")
+	cmd.Flags().StringVar(&opts.runner, "runner", config.RunnerClaude, "claude, ws or claude-headless: which agent runs it; the latter two need a prompt and can't be attached")
 	cmd.Flags().StringVar(&opts.claudeConfigDir, "claude-config-dir", "", "auto, workspace or shared: the Claude Code config the session runs under (ADR 0085); default: WS_CLAUDE_CONFIG_DIR, then [claude] config_dir, then auto")
 	cmd.Flags().StringVar(&opts.endpoint, "endpoint", "", "with --runner ws, another endpoint from config.toml")
 	cmd.Flags().StringSliceVar(&opts.envScope, "env-scope", nil, "environments the new workspace may start children on (ws env list, or local); repeatable")
@@ -129,8 +129,14 @@ func checkClaudeRunner(runner, endpoint string, after []string) error {
 	case config.RunnerWS:
 		_, _, err := runnerPromptArgs(after)
 		return err
+	case config.RunnerClaudeHeadless:
+		if endpoint != "" {
+			return usageErrorf("--endpoint needs --runner ws")
+		}
+		_, _, err := runnerPromptArgs(after)
+		return err
 	}
-	return usageErrorf("--runner must be claude or ws, not %q", runner)
+	return usageErrorf("--runner must be claude, ws or claude-headless, not %q", runner)
 }
 
 // runnerPromptArgs reads a ws agent's arguments after "--": the prompt, which
@@ -297,11 +303,17 @@ func (a *App) runClaude(ctx context.Context, opts *claudeOptions) error {
 	if err = a.prepareClaude(ctx, opts, runOn); err != nil {
 		return err
 	}
+	if runOn != "" && opts.runner == config.RunnerClaudeHeadless {
+		return usageErrorf("--runner claude-headless can't start an agent on another environment yet")
+	}
 	if runOn != "" {
 		return a.runRemoteClaude(ctx, opts, runOn, parentID)
 	}
 	if opts.runner == config.RunnerWS {
 		return a.runWSClaude(ctx, opts)
+	}
+	if opts.runner == config.RunnerClaudeHeadless {
+		return a.runHeadlessClaude(ctx, opts)
 	}
 	if err = a.claude.Check(ctx); err != nil {
 		return domainError(err)
@@ -608,6 +620,38 @@ func (a *App) runWSClaude(ctx context.Context, opts *claudeOptions) error {
 		r.Runner = lifetime.RunnerWS
 		r.Model = optional(started.Resolved.ModelID)
 		r.WSRunner = wsRunnerJSON(&started.Resolved)
+		return r
+	})
+}
+
+// runHeadlessClaude starts a claude-headless agent in a new workspace, with
+// the parent ws claude chooses. It never attaches a terminal.
+func (a *App) runHeadlessClaude(ctx context.Context, opts *claudeOptions) error {
+	prompt, model, err := runnerPromptArgs(opts.claudeArgs)
+	if err != nil {
+		return err
+	}
+	parent, err := a.enclosingOr(opts.parent)
+	if err != nil {
+		return err
+	}
+	scope, err := a.startScope(opts, parent)
+	if err != nil {
+		return err
+	}
+	started, err := a.startHeadlessAgent(ctx, runnerStart{
+		Name: opts.name, Parent: parent, Model: model,
+		Specs: opts.specs, Hidden: opts.hidden, Offline: opts.offline, Prompt: prompt,
+	})
+	if err != nil {
+		return err
+	}
+	a.writeChildScope(started.Workspace.ID, scope)
+	a.writeProjectFlag(started.Workspace.ID, opts.project)
+	a.recordStartCited(ctx, &started.Workspace, opts.cited)
+	return a.printClaudeResult(&started.Workspace, started.Session, func(r claudeResult) any {
+		r.Runner = lifetime.RunnerClaudeHeadless
+		r.Model = optional(started.Model)
 		return r
 	})
 }

@@ -1,0 +1,246 @@
+package cli
+
+import (
+	"context"
+	"crypto/rand"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"github.com/bobcob7/workspaces/internal/artifact"
+	"github.com/bobcob7/workspaces/internal/claudehost"
+	"github.com/bobcob7/workspaces/internal/config"
+	"github.com/bobcob7/workspaces/internal/lifetime"
+	"github.com/bobcob7/workspaces/internal/loop"
+	"github.com/bobcob7/workspaces/internal/machine"
+	"github.com/bobcob7/workspaces/internal/machine/role"
+	"github.com/bobcob7/workspaces/internal/runner"
+	"github.com/bobcob7/workspaces/internal/workspace"
+)
+
+// The defaults of a claude-headless run (design 5.3, 5.5).
+const (
+	headlessIdleExit        = 15 * time.Minute
+	headlessApprovalTimeout = 10 * time.Minute
+	headlessDefaultPolicy   = "auto"
+	headlessSettingsFile    = "settings.json"
+)
+
+// headlessUnattended are the three lines every claude-headless child gets
+// in its appended system prompt (design 6.2).
+const headlessUnattended = `You are running unattended: no person is watching this session.
+Nothing can answer a permission prompt, so an action that needs approval is denied; choose another way.
+Finish by running ws machine result, with PASS or FAIL and a report file.`
+
+// headlessStarted is a claude-headless agent that started.
+type headlessStarted struct {
+	Workspace     workspace.Workspace
+	Session       string // the conversation's uuid
+	Model         string
+	RunnerSession string // rn-…, the runner session id
+}
+
+// runMachineSpawnHeadless starts a claude-headless child (design 5.6). After
+// the prompt only --model <m> may follow, as with the ws runner; the role,
+// when there is one, is rendered into the prompt.
+func (a *App) runMachineSpawnHeadless(ctx context.Context, opts *machineSpawnOptions, caller string) error {
+	var prompt string
+	after := opts.claudeArgs
+	if len(after) > 0 {
+		prompt, after = after[0], after[1:]
+	}
+	hinted, err := a.artifactHints(ctx, []string{prompt}, "")
+	if err != nil {
+		return err
+	}
+	hinted, wikiPages, err := a.wikiHints(ctx, hinted)
+	if err != nil {
+		return err
+	}
+	prompt = hinted[0]
+	model, err := runnerModelArgs(after)
+	if err != nil {
+		return err
+	}
+	vars, err := loop.ParseVars(opts.vars)
+	if err != nil {
+		return newError(codeUsage, err)
+	}
+	started, err := a.startHeadlessAgent(ctx, runnerStart{
+		Name: opts.name, Role: opts.role, Parent: caller, Model: model,
+		Specs: opts.specs, Hidden: opts.hidden, Offline: opts.offline, Vars: vars, Prompt: prompt,
+	})
+	if err != nil {
+		return err
+	}
+	a.writeChildScope(started.Workspace.ID, *opts.scope)
+	a.inheritProject(started.Workspace.ID, caller)
+	a.recordStartCited(ctx, &started.Workspace, artifact.FindCitations(prompt))
+	a.recordWikiCited(ctx, &started.Workspace, wikiPages)
+	result := func(r claudeResult) any { return headlessSpawnJSON(opts.role, &started, &r) }
+	return a.printClaudeResult(&started.Workspace, started.Session, result)
+}
+
+// headlessSpawnJSON is ws machine spawn's object for a claude-headless child:
+// runner "claude-headless", the conversation as session, no ws_runner.
+func headlessSpawnJSON(roleName string, started *headlessStarted, r *claudeResult) machineSpawnJSON {
+	return machineSpawnJSON{
+		claudeResult: *r,
+		Role:         optional(roleName),
+		Runner:       lifetime.RunnerClaudeHeadless,
+		Model:        optional(started.Model),
+	}
+}
+
+// startHeadlessAgent starts one claude-headless agent (design 5.6): it
+// creates the workspace, picks the conversation's uuid, writes run.toml and
+// settings.json, records the session, has the daemon start the host, and
+// waits for its status. A failure after the workspace exists stops the runner
+// and removes the workspace, as startRunnerAgent does.
+//
+//nolint:gocritic // hugeParam: the request is built once per start, and read-only.
+func (a *App) startHeadlessAgent(ctx context.Context, rs runnerStart) (headlessStarted, error) {
+	ro, prompt, err := a.headlessPrompt(&rs)
+	if err != nil {
+		return headlessStarted{}, err
+	}
+	client, err := a.dialDaemon(ctx)
+	if err != nil {
+		return headlessStarted{}, err
+	}
+	ws, lock, err := a.workspaces.Create(ctx, workspace.CreateOptions{Name: rs.Name, Specs: parseSpecs(rs.Specs), Offline: rs.Offline, Hidden: rs.Hidden, Parent: rs.Parent, Environment: a.environment})
+	if err != nil {
+		return headlessStarted{}, domainError(err)
+	}
+	defer lock.Unlock()
+	conversation, err := newUUID()
+	if err != nil {
+		a.discardRunner(ctx, ws.ID)
+		return headlessStarted{}, newError(codeInternal, err)
+	}
+	model := rs.Model
+	if model == "" && ro != nil {
+		model = ro.Model
+	}
+	started := headlessStarted{Workspace: ws, Session: conversation, Model: model, RunnerSession: runner.NewSessionID()}
+	if err := a.launchHeadless(ctx, client, &ws, &started, &rs, ro, prompt); err != nil {
+		a.discardRunner(ctx, ws.ID)
+		return headlessStarted{}, err
+	}
+	if ro != nil {
+		if err := a.writeSpawn(ro, rs.Vars, ws.ID); err != nil {
+			a.warned = append(a.warned, fmt.Sprintf("couldn't record role %s for %s: %v", ro.Name, ws.ID, err))
+		}
+	}
+	return started, nil
+}
+
+// headlessPrompt is the role, when rs names one, and the prompt the child
+// starts with: the role's, rendered for a Claude Code child with the vars
+// and the prompt after "--" (ADR 0050), else that prompt.
+func (a *App) headlessPrompt(rs *runnerStart) (*role.Role, string, error) {
+	if rs.Role == "" {
+		return nil, rs.Prompt, nil
+	}
+	ro, err := a.loadRole(rs.Role)
+	if err != nil {
+		return nil, "", err
+	}
+	model := rs.Model
+	if model == "" {
+		model = ro.Model
+	}
+	prompt, err := ro.RenderFor(rs.Vars, rs.Prompt, config.RunnerClaude, model)
+	if err != nil {
+		return nil, "", newError(codeUsage, err)
+	}
+	return &ro, prompt, nil
+}
+
+// launchHeadless writes the child's run and settings, records its session,
+// has the daemon start the host, and waits for the host to write its status.
+func (a *App) launchHeadless(ctx context.Context, client runnerDaemon, ws *workspace.Workspace, st *headlessStarted, rs *runnerStart, ro *role.Role, prompt string) error {
+	files := runner.FilesFor(a.paths.State, ws.ID)
+	run := a.newHeadlessRun(st, rs, ro, prompt)
+	settings := claudehost.Settings{
+		Permissions: claudehost.Permissions{Allow: run.Claude.Allow, Deny: run.Claude.Deny},
+	}
+	if err := claudehost.WriteSettings(filepath.Join(files.Dir, headlessSettingsFile), settings); err != nil {
+		return newError(codeInternal, err)
+	}
+	if err := files.WriteRun(&run); err != nil {
+		return newError(codeInternal, err)
+	}
+	record := workspace.AgentSession{
+		Kind: workspace.SessionRunner, RunnerSessionID: st.RunnerSession, Runner: workspace.RunnerClaudeHeadless,
+		Ref:          workspace.Ref{Provider: workspace.ProviderClaude, ID: st.Session},
+		Conversation: st.Session, ConfigDir: "",
+	}
+	if err := a.workspaces.RecordAgentSession(ws.ID, record); err != nil {
+		return domainError(err)
+	}
+	if _, err := client.StartRunner(ctx, ws.ID, false); err != nil {
+		return remoteRunnerError(err)
+	}
+	return awaitRunnerStatus(ctx, files, a.runnerWait)
+}
+
+// newHeadlessRun is the run.toml of a claude-headless child: the verdicts of
+// its role, and a [claude] table from the role's claude_* keys over the
+// defaults of design 5.5.
+func (a *App) newHeadlessRun(st *headlessStarted, rs *runnerStart, ro *role.Role, prompt string) runner.Run {
+	setting := a.config.Runner.Roles[rs.Role]
+	policy := setting.ClaudePolicy
+	if policy == "" {
+		policy = headlessDefaultPolicy
+	}
+	run := runner.Run{
+		Version:   runFileVersion,
+		Session:   st.RunnerSession,
+		Role:      rs.Role,
+		Parent:    rs.Parent,
+		Pass:      slices.Clone(machine.DefaultPass),
+		Fail:      slices.Clone(machine.DefaultFail),
+		Branch:    rs.Vars["BRANCH"],
+		Prompt:    prompt,
+		CreatedAt: a.now().UTC().Truncate(time.Second),
+		Kind:      runner.KindClaudeHeadless,
+		Model:     st.Model,
+		Claude: &runner.ClaudeRun{
+			Conversation:    st.Session,
+			Model:           st.Model,
+			Tools:           slices.Clone(setting.ClaudeTools),
+			Policy:          policy,
+			Allow:           slices.Concat(claudehost.DefaultAllow, setting.ClaudeAllow),
+			Deny:            slices.Concat(claudehost.DefaultDeny, setting.ClaudeDeny),
+			ApprovalTimeout: headlessApprovalTimeout,
+			IdleExit:        headlessIdleExit,
+			Instructions:    headlessInstructions(rs.Role),
+		},
+	}
+	if ro != nil {
+		run.Pass, run.Fail = ro.Pass, ro.Fail
+	}
+	return run
+}
+
+// headlessInstructions is the text appended to Claude Code's system prompt:
+// the role's name, when there is one, and the unattended lines.
+func headlessInstructions(roleName string) string {
+	if roleName == "" {
+		return headlessUnattended
+	}
+	return fmt.Sprintf("You are the %s role of a ws machine child.\n%s", roleName, headlessUnattended)
+}
+
+// newUUID is a random (version 4) uuid, in its text form.
+func newUUID() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", fmt.Errorf("making a conversation id: %w", err)
+	}
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:]), nil
+}

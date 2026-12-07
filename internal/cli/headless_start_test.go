@@ -1,0 +1,232 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/bobcob7/workspaces/internal/claudehost"
+	"github.com/bobcob7/workspaces/internal/config"
+	"github.com/bobcob7/workspaces/internal/runner"
+	"github.com/bobcob7/workspaces/internal/workspace"
+)
+
+const headlessToml = runnerToml + `
+[runner.roles.verifier]
+runner = "claude-headless"
+claude_policy = "accept-edits"
+claude_allow = ["Bash(ls *)"]
+claude_deny = ["Bash(rm *)"]
+claude_tools = ["Bash", "Read"]
+`
+
+var uuidV4 = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+
+func TestNewUUID(t *testing.T) {
+	t.Run("is a version 4 uuid", func(t *testing.T) {
+		got, err := newUUID()
+		require.NoError(t, err)
+		assert.Regexp(t, uuidV4, got)
+	})
+	t.Run("differs each time", func(t *testing.T) {
+		a, err := newUUID()
+		require.NoError(t, err)
+		b, err := newUUID()
+		require.NoError(t, err)
+		assert.NotEqual(t, a, b)
+	})
+}
+
+func TestHeadlessInstructions(t *testing.T) {
+	t.Run("without a role it holds the three unattended lines", func(t *testing.T) {
+		got := headlessInstructions("")
+		assert.Equal(t, 3, strings.Count(got, "\n")+1)
+		assert.Contains(t, got, "unattended")
+		assert.Contains(t, got, "permission prompt")
+		assert.Contains(t, got, "ws machine result")
+	})
+	t.Run("a role is named first", func(t *testing.T) {
+		assert.True(t, strings.HasPrefix(headlessInstructions("verifier"), "You are the verifier role"))
+	})
+}
+
+func TestApp_startHeadlessAgent(t *testing.T) {
+	t.Run("writes run.toml, settings.json and a v3 record, and starts the host", func(t *testing.T) {
+		e := newRunnerEnv(t, headlessToml)
+		got, err := e.app.startHeadlessAgent(t.Context(), runnerStart{Name: "Fix Login", Parent: "plan", Prompt: "fix it", Model: "haiku"})
+		require.NoError(t, err)
+		assert.Regexp(t, uuidV4, got.Session)
+		assert.Equal(t, "haiku", got.Model)
+		run := readRun(t, e, "fix-login-d8efb24f")
+		assert.Equal(t, runner.KindClaudeHeadless, run.Kind)
+		assert.True(t, strings.HasPrefix(run.Session, runner.SessionPrefix))
+		assert.Equal(t, "fix it", run.Prompt)
+		assert.Equal(t, "plan", run.Parent)
+		assert.Equal(t, "haiku", run.Model)
+		require.NotNil(t, run.Claude)
+		assert.Equal(t, got.Session, run.Claude.Conversation)
+		assert.Empty(t, run.Claude.ConfigDir)
+		assert.Equal(t, "haiku", run.Claude.Model)
+		assert.Equal(t, "auto", run.Claude.Policy)
+		assert.Equal(t, claudehost.DefaultAllow, run.Claude.Allow)
+		assert.Equal(t, claudehost.DefaultDeny, run.Claude.Deny)
+		assert.Equal(t, 15*60e9, float64(run.Claude.IdleExit))
+		assert.Equal(t, 10*60e9, float64(run.Claude.ApprovalTimeout))
+		assert.Contains(t, run.Claude.Instructions, "unattended")
+		path := filepath.Join(e.app.paths.State, "fix-login-d8efb24f", "runner", "settings.json")
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+		data, err := os.ReadFile(path)
+		require.NoError(t, err)
+		var settings claudehost.Settings
+		require.NoError(t, json.Unmarshal(data, &settings))
+		assert.Equal(t, claudehost.DefaultAllow, settings.Permissions.Allow)
+		assert.False(t, settings.AutoMemoryEnabled)
+		require.Len(t, e.store.RecordAgentSessionCalls(), 1)
+		assert.Equal(t, workspace.AgentSession{
+			Kind: workspace.SessionRunner, RunnerSessionID: run.Session, Runner: workspace.RunnerClaudeHeadless,
+			Ref:          workspace.Ref{Provider: workspace.ProviderClaude, ID: got.Session},
+			Conversation: got.Session,
+		}, e.store.RecordAgentSessionCalls()[0].A)
+		require.Len(t, e.daemon.StartRunnerCalls(), 1)
+		assert.Equal(t, "fix-login-d8efb24f", e.daemon.StartRunnerCalls()[0].ID)
+		assert.False(t, e.daemon.StartRunnerCalls()[0].Resume)
+		assert.Empty(t, e.daemon.PreflightCalls(), "claude needs no endpoint check")
+	})
+	t.Run("a role's claude keys add to the defaults, and its verdicts, model and prompt are used", func(t *testing.T) {
+		e := newRunnerEnv(t, headlessToml)
+		got, err := e.app.startHeadlessAgent(t.Context(), runnerStart{Name: "Fix Login", Role: "verifier", Parent: "plan", Vars: map[string]string{"BRANCH": "feat/x", "CHECKS": "make test"}})
+		require.NoError(t, err)
+		assert.Equal(t, "haiku", got.Model, "the role's model")
+		run := readRun(t, e, "fix-login-d8efb24f")
+		assert.Equal(t, "verifier", run.Role)
+		assert.Equal(t, []string{"PASS", "FLAKY"}, run.Pass)
+		assert.Equal(t, []string{"FAIL"}, run.Fail)
+		assert.Equal(t, "feat/x", run.Branch)
+		assert.Contains(t, run.Prompt, "make test")
+		assert.Equal(t, "accept-edits", run.Claude.Policy)
+		assert.Equal(t, append(append([]string{}, claudehost.DefaultAllow...), "Bash(ls *)"), run.Claude.Allow)
+		assert.Equal(t, append(append([]string{}, claudehost.DefaultDeny...), "Bash(rm *)"), run.Claude.Deny)
+		assert.Equal(t, []string{"Bash", "Read"}, run.Claude.Tools)
+		assert.True(t, strings.HasPrefix(run.Claude.Instructions, "You are the verifier role"))
+		data, err := os.ReadFile(filepath.Join(e.app.paths.State, "fix-login-d8efb24f", "runner", "settings.json"))
+		require.NoError(t, err)
+		assert.Contains(t, string(data), "Bash(ls *)")
+		assert.Contains(t, string(data), "Bash(rm *)")
+	})
+	t.Run("a missing role creates nothing", func(t *testing.T) {
+		e := newRunnerEnv(t, headlessToml)
+		_, err := e.app.startHeadlessAgent(t.Context(), runnerStart{Name: "Fix Login", Role: "nope", Prompt: "x"})
+		require.Error(t, err)
+		assert.Empty(t, e.store.CreateCalls())
+	})
+	t.Run("a failed start removes the workspace", func(t *testing.T) {
+		e := newRunnerEnv(t, headlessToml)
+		e.daemon.StartRunnerFunc = func(context.Context, string, bool) (int, error) { return 0, errors.New("daemon says no") }
+		_, err := e.app.startHeadlessAgent(t.Context(), runnerStart{Name: "Fix Login", Prompt: "fix it"})
+		require.Error(t, err)
+		require.Len(t, e.store.RemoveCalls(), 1)
+		assert.Equal(t, "fix-login-d8efb24f", e.store.RemoveCalls()[0].ID)
+		assert.Len(t, e.daemon.StopRunnerCalls(), 1)
+	})
+	t.Run("a host that writes no status is runner_failed", func(t *testing.T) {
+		e := newRunnerEnv(t, headlessToml)
+		e.app.runnerWait = 50 * time.Millisecond
+		e.daemon.StartRunnerFunc = func(context.Context, string, bool) (int, error) { return 1, nil }
+		_, err := e.app.startHeadlessAgent(t.Context(), runnerStart{Name: "Fix Login", Prompt: "fix it"})
+		var ce *cliError
+		require.ErrorAs(t, err, &ce)
+		assert.Equal(t, codeRunnerFailed, ce.code)
+		assert.Len(t, e.store.RemoveCalls(), 1)
+	})
+}
+
+func TestApp_runMachineSpawn_headless(t *testing.T) {
+	t.Run("a claude-headless child is started and printed as its JSON", func(t *testing.T) {
+		e := newRunnerEnv(t, headlessToml)
+		code := e.app.execute(t.Context(), e.app.newRootCmd(), []string{"machine", "spawn", "--runner", "claude-headless", "--name", "Fix Login", "--", "fix it", "--model", "haiku"})
+		require.Equal(t, exitOK, code, e.stderr.String())
+		var got struct {
+			ID       string  `json:"id"`
+			Session  string  `json:"session"`
+			Parent   *string `json:"parent"`
+			Runner   string  `json:"runner"`
+			Model    *string `json:"model"`
+			WSRunner *any    `json:"ws_runner"`
+		}
+		require.NoError(t, json.Unmarshal(e.stdout.Bytes(), &got), e.stdout.String())
+		assert.Equal(t, "fix-login-d8efb24f", got.ID)
+		assert.Regexp(t, uuidV4, got.Session)
+		require.NotNil(t, got.Parent)
+		assert.Equal(t, "plan", *got.Parent)
+		assert.Equal(t, "claude-headless", got.Runner)
+		require.NotNil(t, got.Model)
+		assert.Equal(t, "haiku", *got.Model)
+		assert.Nil(t, got.WSRunner)
+		assert.Equal(t, got.Session, readRun(t, e, got.ID).Claude.Conversation)
+	})
+	t.Run("a role routed to claude-headless in config.toml starts one", func(t *testing.T) {
+		e := newRunnerEnv(t, headlessToml)
+		code := e.app.execute(t.Context(), e.app.newRootCmd(), []string{"machine", "spawn", "--role", "verifier", "--var", "BRANCH=feat/x", "--var", "CHECKS=make test", "--name", "Fix Login"})
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.Contains(t, e.stdout.String(), `"runner":"claude-headless"`)
+		assert.Equal(t, runner.KindClaudeHeadless, readRun(t, e, "fix-login-d8efb24f").Kind)
+	})
+	t.Run("--endpoint is usage, and nothing is created", func(t *testing.T) {
+		e := newRunnerEnv(t, headlessToml)
+		code := e.app.execute(t.Context(), e.app.newRootCmd(), []string{"machine", "spawn", "--endpoint", "x", "--runner", "claude-headless", "--name", "Fix Login", "--", "fix it"})
+		assert.Equal(t, exitUsage, code)
+		assert.Equal(t, "usage", errorCodeOf(t, e.stderr))
+		assert.Empty(t, e.store.CreateCalls())
+	})
+	t.Run("anything but --model after the prompt is usage, and nothing is created", func(t *testing.T) {
+		e := newRunnerEnv(t, headlessToml)
+		code := e.app.execute(t.Context(), e.app.newRootCmd(), []string{"machine", "spawn", "--runner", "claude-headless", "--name", "Fix Login", "--", "fix it", "--permission-mode", "auto"})
+		assert.Equal(t, exitUsage, code)
+		assert.Empty(t, e.store.CreateCalls())
+	})
+	t.Run("--claude-config-dir is usage", func(t *testing.T) {
+		e := newRunnerEnv(t, headlessToml)
+		code := e.app.execute(t.Context(), e.app.newRootCmd(), []string{"machine", "spawn", "--runner", "claude-headless", "--claude-config-dir", "shared", "--", "fix it"})
+		assert.Equal(t, exitUsage, code)
+		assert.Empty(t, e.store.CreateCalls())
+	})
+}
+
+func TestApp_spawnRunner_headless(t *testing.T) {
+	e := newRunnerEnv(t, headlessToml)
+	got, err := e.app.spawnRunner(&machineSpawnOptions{claudeOptions: claudeOptions{runner: "claude-headless"}})
+	require.NoError(t, err)
+	assert.Equal(t, config.RunnerClaudeHeadless, got)
+	got, err = e.app.spawnRunner(&machineSpawnOptions{role: "verifier"})
+	require.NoError(t, err)
+	assert.Equal(t, config.RunnerClaudeHeadless, got, "from the role")
+	_, err = e.app.spawnRunner(&machineSpawnOptions{claudeOptions: claudeOptions{runner: "claude-headless", endpoint: "cpu"}})
+	requireUsageError(t, err)
+}
+
+func TestApp_runHeadlessClaude(t *testing.T) {
+	t.Run("ws claude --runner claude-headless starts one", func(t *testing.T) {
+		e := newRunnerEnv(t, headlessToml)
+		code := e.app.execute(t.Context(), e.app.newRootCmd(), []string{"--json", "claude", "--runner", "claude-headless", "--name", "Fix Login", "--", "fix it"})
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.Contains(t, e.stdout.String(), `"runner":"claude-headless"`)
+		require.Len(t, e.daemon.StartRunnerCalls(), 1)
+	})
+	t.Run("without a prompt is usage", func(t *testing.T) {
+		e := newRunnerEnv(t, headlessToml)
+		code := e.app.execute(t.Context(), e.app.newRootCmd(), []string{"--json", "claude", "--runner", "claude-headless", "--name", "Fix Login"})
+		assert.Equal(t, exitUsage, code)
+		assert.Empty(t, e.store.CreateCalls())
+	})
+}
