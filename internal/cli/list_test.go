@@ -711,14 +711,22 @@ func TestListSession(t *testing.T) {
 	t.Run("a claude-headless child has claude_headless and a null ws_runner", func(t *testing.T) {
 		got := listSession(&lifetime.Session{
 			Kind: lifetime.KindAgent, ID: "rn-3f2a9c1e", State: lifetime.StateIdle, Runner: lifetime.RunnerClaudeHeadless, Model: "haiku",
-			Headless: &lifetime.HeadlessInfo{ClaudeVersion: "2.1.337", Model: "haiku", ConfigDir: "/cfg/shared", Turns: 3, CostUSD: 0.25, ProfileTokens: 6100,
-				Usage: agent.Usage{Requests: 3, PromptTokens: 90, CompletionTokens: 12}},
+			Headless: &lifetime.HeadlessInfo{
+				ClaudeVersion: "2.1.337", Model: "haiku", ConfigDir: "/cfg/shared", ConfigDirMode: lifetime.ConfigDirWorkspace, Conversation: "0b6c5e8a-1c0f-4d57-9a6e-6b0e4d2f7a11", Turns: 3, CostUSD: 0.25, ProfileTokens: 6100,
+				Usage: agent.Usage{Requests: 3, PromptTokens: 90, CompletionTokens: 12},
+			},
 		})
 		data, err := json.Marshal(got)
 		require.NoError(t, err)
 		assert.JSONEq(t, `{"kind":"agent","id":"rn-3f2a9c1e","state":"idle","pid":null,"stale":null,"runner":"claude-headless","model":"haiku",
-			"ws_runner":null,"claude_headless":{"claude_version":"2.1.337","model":"haiku","config_dir":"/cfg/shared","turns":3,"profile_tokens":6100,
+			"ws_runner":null,"claude_headless":{"claude_version":"2.1.337","model":"haiku","conversation_id":"0b6c5e8a-1c0f-4d57-9a6e-6b0e4d2f7a11","config_dir":"/cfg/shared","config_dir_mode":"workspace","turns":3,"profile_tokens":6100,
 			"usage":{"requests":3,"prompt_tokens":90,"completion_tokens":12},"cost_usd":0.25},"blocked":null}`, string(data))
+	})
+	t.Run("a headless child on the shared dir says so and has a null config_dir", func(t *testing.T) {
+		got := listClaudeHeadless(&lifetime.HeadlessInfo{ConfigDirMode: lifetime.ConfigDirShared})
+		data, err := json.Marshal(got)
+		require.NoError(t, err)
+		assert.Contains(t, string(data), `"config_dir":null,"config_dir_mode":"shared"`)
 	})
 	t.Run("a shell", func(t *testing.T) {
 		got := listSession(&lifetime.Session{Kind: lifetime.KindShell, State: lifetime.StateRunning})
