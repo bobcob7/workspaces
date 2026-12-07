@@ -172,6 +172,15 @@ describe("thunks", () => {
     expect(stopAgentApi).not.toHaveBeenCalled();
   });
 
+  it("says so, and rejects, when a daemon runner has no workspace to stop through", async () => {
+    const runnerStop = vi.fn(async () => ({ id: "h1", session: "9f1c", stopped: true, warnings: [] }));
+    const store = testStore({ api: fakeApi({ runnerStop }) });
+    const result = await store.dispatch(stopAgent(entry({ key: "h1", name: "h1", runner: "claude-headless", workspaceId: null, sessionId: "9f1c", status: "working" })));
+    expect(result.meta.requestStatus).toBe("rejected");
+    expect(runnerStop).not.toHaveBeenCalled();
+    expect(lastNotice(store.getState())).toEqual({ severity: "error", message: "h1 has no local workspace to stop it through" });
+  });
+
   it("never calls runner_stop or Claude's stop for a remote claude-headless child", async () => {
     const api = fakeApi();
     const store = testStore({ api });

@@ -251,7 +251,7 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
         ]
       : []),
     ...(canStopRunner
-      ? [{ label: "Stop runner", disabledReason: busy ? "Working…" : reasonOf(actions.stopRunner), onSelect: () => void stop() }]
+      ? [{ label: "Stop runner", disabledReason: busy ? "Working…" : reasonOf(actions.stopRunner) ?? (entry.workspaceId === null ? "There is no local workspace to stop it through" : undefined), onSelect: () => void stop() }]
       : []),
     ...(removable
       ? [

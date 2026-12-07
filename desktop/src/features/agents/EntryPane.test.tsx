@@ -567,6 +567,13 @@ describe("EntryPane for a claude-headless child", () => {
     expect(api.stopAgent).not.toHaveBeenCalled();
   });
 
+  it("disables Stop runner, with the reason, when there is no workspace to stop it through", async () => {
+    const api = fakeApi();
+    renderWithStore(<EntryPane entry={{ ...headless, workspaceId: null }} />, testStore({ api }));
+    expectDisabledBy(await moreItem("Stop runner"), "There is no local workspace to stop it through");
+    expect(api.runnerStop).not.toHaveBeenCalled();
+  });
+
   it("reads its conversation from the workspace's runner transcript", async () => {
     const api = fakeApi();
     renderWithStore(<EntryPane entry={headless} />, testStore({ api }));
