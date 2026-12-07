@@ -29,6 +29,11 @@ The owner's Mac run of the minimal profile showed 5 plugins
 
 ## Measured
 
+The body sizes and the rows for short names, `--safe-mode`, `--bare`,
+the other entrypoints and `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS` are ad hoc
+runs of the author; the committed probe does not reproduce them. The probe
+covers the plugin lists and the equal request size of rows 2 and 4.
+
 `init` = plugins in the `system/init` line; `body` = `body_bytes` of the
 first `/v1/messages` request the fake received for "say hi". MIN is the
 runner's flags (`claude.HeadlessArgs`) with `autoMemoryEnabled: false`.
@@ -75,7 +80,10 @@ so they are not used. `--safe-mode` keeps the bundled plugins.
 - A new Claude Code release can add a bundled plugin. It would load until
   its name is added to `optionalBuiltinPlugins`. The e2e probe asserts
   "no plugin at all" on the installed binary, so `make e2e-claude` catches
-  it after an upgrade.
+  it after an upgrade, but only a plugin that loads on Linux under the
+  probe's two traffic-switch settings. A plugin gated to the Mac (like
+  easel) or to a managed machine is missed: after each upgrade also run
+  the Mac check below.
 - Managed (organization) policy plugins are out of reach by design.
 - Whether the Mac's easel plugin is switched off is UNVERIFIED; it did not
   load on Linux.
@@ -85,10 +93,19 @@ so they are not used. `--safe-mode` keeps the bundled plugins.
 Start a headless agent, then read its init line:
 
 ```sh
-ws machine spawn --runner claude --claude-config-dir shared --name plugin-probe -- "Reply with ok"
-# stream.jsonl is in <state>/<workspace id>/runner/ (the state dir is ws's own)
-jq -c 'select(.type=="system" and .subtype=="init") | [.plugins[]?.name]' <state>/<workspace id>/runner/stream.jsonl
+# CONFIG_DIR is ws's config directory: the one that holds config.toml.
+id=$(ws machine spawn --runner claude-headless --claude-config-dir shared --name plugin-probe -- "Reply with ok" | jq -r .id)
+# the runner's files are CONFIG_DIR/state/<id>/runner/ (design.md 5.3)
+jq -c 'select(.type=="system" and .subtype=="init") | [.plugins[]?.name]' "$CONFIG_DIR/state/$id/runner/stream.jsonl"
 ```
+
+`--runner claude-headless` is required: the default (`claude`) starts the
+interactive runner, which has a different profile and writes no
+`stream.jsonl`. If `.id` is not the workspace id in the spawn JSON, take
+the id from `ws machine children`.
+
+If the owner has a managed machine, run the same check there too: it
+settles the UNVERIFIED sec-default/hipaa-default claims above.
 
 Expected `[]` (or only `cc-plugin-sec-default`/`-hipaa-default` on a managed
 machine). If easel still shows, report the line and the output of
