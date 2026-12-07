@@ -71,8 +71,8 @@ func RetainedOf(ledger *Ledger) *RetainedStore {
 
 // Load returns the seen and retained entries; a missing file is empty. A
 // version other than 1 is ErrRetainedVersion.
-func (r *RetainedStore) Load() ([]Seen, []RetainedEntry, error) {
-	unlock, err := lockfile.Shared(context.Background(), r.lock)
+func (r *RetainedStore) Load(ctx context.Context) ([]Seen, []RetainedEntry, error) {
+	unlock, err := lockfile.Shared(ctx, r.lock)
 	if err != nil {
 		return nil, nil, fmt.Errorf("locking retained steps: %w", err)
 	}

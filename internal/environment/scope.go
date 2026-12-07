@@ -69,7 +69,7 @@ func (c *Controller) scope(ctx context.Context, caller, op string, args json.Raw
 	case *envproto.ScopeSpawnArgs:
 		return c.scopeSpawn(ctx, caller, a, requestID)
 	case *envproto.ScopeChildrenArgs:
-		return c.scopeChildren(caller, a) //nolint:contextcheck // the scope ledger reads take no context (ADR 0082)
+		return c.scopeChildren(ctx, caller, a)
 	case *envproto.ScopeChildArgs:
 		return c.scopeChild(ctx, caller, a)
 	}
@@ -387,7 +387,7 @@ func spawnReply(reply envproto.Reply, name string, child envscope.Scope) envprot
 }
 
 // scopeChildren lists the ledger children of the caller's workspace and its descendants.
-func (c *Controller) scopeChildren(caller string, a *envproto.ScopeChildrenArgs) envproto.Reply {
+func (c *Controller) scopeChildren(ctx context.Context, caller string, a *envproto.ScopeChildrenArgs) envproto.Reply {
 	if a.Workspace == nil {
 		return scopeFailure(&scopeError{code: codeUsage, message: "children needs a workspace"})
 	}
@@ -416,7 +416,7 @@ func (c *Controller) scopeChildren(caller string, a *envproto.ScopeChildrenArgs)
 		})
 		found = append(found, e)
 	}
-	retained := c.retainedEntries()
+	retained := c.retainedEntries(ctx)
 	var shown []envproto.ScopeRetained
 	if len(children) > 0 || len(retained) > 0 {
 		merger := c.rollupMerger(entries, retained)
@@ -429,8 +429,8 @@ func (c *Controller) scopeChildren(caller string, a *envproto.ScopeChildrenArgs)
 }
 
 // retainedEntries are the removed remote children; none when the file can't be read, which is logged.
-func (c *Controller) retainedEntries() []envscope.RetainedEntry {
-	_, retained, err := envscope.RetainedOf(c.ledger).Load()
+func (c *Controller) retainedEntries(ctx context.Context) []envscope.RetainedEntry {
+	_, retained, err := envscope.RetainedOf(c.ledger).Load(ctx)
 	if err != nil {
 		c.log.Warn("retained steps not read", "error", err)
 		return nil

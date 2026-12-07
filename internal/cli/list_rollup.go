@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -15,7 +16,7 @@ import (
 // mergeRollups adds remote children's steps to every entry's rollup (ADR 0083
 // D1): local entries get their descendants' ledger children, remote entries
 // get their merged rollup. Nothing is read without a scope ledger.
-func (a *App) mergeRollups(entries []listEntryJSON) {
+func (a *App) mergeRollups(ctx context.Context, entries []listEntryJSON) {
 	if !envscope.LedgerExists(a.paths.Environments) {
 		return
 	}
@@ -29,7 +30,7 @@ func (a *App) mergeRollups(entries []listEntryJSON) {
 		a.warnOnce(fmt.Sprintf("listing workspaces: %v", err))
 		return
 	}
-	merger := envscope.NewMerger(a.snapshotListed(), ledger).WithRetained(a.retainedEntries())
+	merger := envscope.NewMerger(a.snapshotListed(), ledger).WithRetained(a.retainedEntries(ctx))
 	ids := a.environmentIDs()
 	for i := range entries {
 		e := &entries[i]
@@ -52,8 +53,8 @@ func (a *App) mergeRollups(entries []listEntryJSON) {
 
 // retainedEntries are the removed remote children whose done steps the
 // controller keeps (ADR 0092 D2); none when they can't be read, with a warning.
-func (a *App) retainedEntries() []envscope.RetainedEntry {
-	_, retained, err := envscope.NewRetainedStore(a.paths.Environments).Load()
+func (a *App) retainedEntries(ctx context.Context) []envscope.RetainedEntry {
+	_, retained, err := envscope.NewRetainedStore(a.paths.Environments).Load(ctx)
 	if err != nil {
 		a.warnOnce(fmt.Sprintf("couldn't read the retained steps: %v", err))
 		return nil

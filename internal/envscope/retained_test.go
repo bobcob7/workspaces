@@ -1,6 +1,7 @@
 package envscope
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/bobcob7/workspaces/internal/lockfile"
 )
 
 func newTestRetained(t *testing.T) *RetainedStore {
@@ -30,7 +33,7 @@ func TestRetainedStore_Load(t *testing.T) {
 	t.Parallel()
 	t.Run("a missing file is empty", func(t *testing.T) {
 		t.Parallel()
-		seen, retained, err := newTestRetained(t).Load()
+		seen, retained, err := newTestRetained(t).Load(t.Context())
 		require.NoError(t, err)
 		assert.Empty(t, seen)
 		assert.Empty(t, retained)
@@ -40,7 +43,7 @@ func TestRetainedStore_Load(t *testing.T) {
 		r := newTestRetained(t)
 		body := `{"version":2,"seen":[],"retained":[],"future":true}`
 		require.NoError(t, os.WriteFile(r.path, []byte(body), 0o600))
-		_, _, err := r.Load()
+		_, _, err := r.Load(t.Context())
 		require.ErrorIs(t, err, ErrRetainedVersion)
 		data, err := os.ReadFile(r.path)
 		require.NoError(t, err)
@@ -58,7 +61,7 @@ func TestRetainedStore_Load(t *testing.T) {
 		for name, body := range bad {
 			r := newTestRetained(t)
 			require.NoError(t, os.WriteFile(r.path, []byte(body), 0o600), name)
-			_, _, err := r.Load()
+			_, _, err := r.Load(t.Context())
 			require.ErrorIs(t, err, ErrInvalid, name)
 		}
 	})
@@ -69,7 +72,7 @@ func TestRetainedStore_Load(t *testing.T) {
 		body := validRetainedBody(strings.Repeat(" ", maxRetainedBytes))
 		require.Greater(t, len(body), maxRetainedBytes)
 		require.NoError(t, os.WriteFile(r.path, []byte(body), 0o600))
-		_, _, err := r.Load()
+		_, _, err := r.Load(t.Context())
 		require.ErrorIs(t, err, ErrInvalid)
 		assert.ErrorContains(t, err, "is over")
 	})
@@ -79,7 +82,7 @@ func TestRetainedStore_Load(t *testing.T) {
 		body := validRetainedBody(strings.Repeat(" ", maxRetainedBytes-len(validRetainedBody(""))))
 		require.Len(t, body, maxRetainedBytes)
 		require.NoError(t, os.WriteFile(r.path, []byte(body), 0o600))
-		_, _, err := r.Load()
+		_, _, err := r.Load(t.Context())
 		require.NoError(t, err)
 	})
 	t.Run("a file without a version, or with version 0, is ErrRetainedVersion", func(t *testing.T) {
@@ -87,7 +90,7 @@ func TestRetainedStore_Load(t *testing.T) {
 		for _, body := range []string{`{"seen":[],"retained":[]}`, `{"version":0,"seen":[],"retained":[]}`} {
 			r := newTestRetained(t)
 			require.NoError(t, os.WriteFile(r.path, []byte(body), 0o600), body)
-			_, _, err := r.Load()
+			_, _, err := r.Load(t.Context())
 			require.ErrorIs(t, err, ErrRetainedVersion, body)
 		}
 	})
@@ -104,7 +107,7 @@ func TestRetainedStore_Load(t *testing.T) {
 		}
 		b.WriteString(`]}`)
 		require.NoError(t, os.WriteFile(r.path, []byte(b.String()), 0o600))
-		_, _, err := r.Load()
+		_, _, err := r.Load(t.Context())
 		require.ErrorIs(t, err, ErrInvalid)
 	})
 	t.Run("a bad id, an out of range done or a duplicate is ErrInvalid", func(t *testing.T) {
@@ -121,7 +124,7 @@ func TestRetainedStore_Load(t *testing.T) {
 			r := newTestRetained(t)
 			body := `{"version":1,"seen":[` + entry + `],"retained":[]}`
 			require.NoError(t, os.WriteFile(r.path, []byte(body), 0o600), name)
-			_, _, err := r.Load()
+			_, _, err := r.Load(t.Context())
 			require.ErrorIs(t, err, ErrInvalid, name)
 		}
 	})
@@ -145,7 +148,7 @@ func TestRetainedStore_Load(t *testing.T) {
 			r := newTestRetained(t)
 			body := `{"version":1,"seen":[],"retained":[` + e + `]}`
 			require.NoError(t, os.WriteFile(r.path, []byte(body), 0o600), name)
-			_, _, err := r.Load()
+			_, _, err := r.Load(t.Context())
 			require.ErrorIs(t, err, ErrInvalid, name)
 		}
 	})
@@ -154,7 +157,7 @@ func TestRetainedStore_Load(t *testing.T) {
 		r := newTestRetained(t)
 		require.NoError(t, r.See(t.Context(), envA, "c-1", 3, retainedAt()))
 		require.NoError(t, r.Drop(t.Context(), envA, "c-1", &Parent{Environment: Local, Workspace: "orch-1"}, true, retainedAt()))
-		_, retained, err := r.Load()
+		_, retained, err := r.Load(t.Context())
 		require.NoError(t, err)
 		require.Len(t, retained, 1)
 	})
@@ -166,7 +169,7 @@ func TestRetainedStore_See(t *testing.T) {
 		t.Parallel()
 		r := newTestRetained(t)
 		require.NoError(t, r.See(t.Context(), envA, "c-1", 3, retainedAt()))
-		seen, _, err := r.Load()
+		seen, _, err := r.Load(t.Context())
 		require.NoError(t, err)
 		assert.Equal(t, []Seen{{Environment: envA, Workspace: "c-1", Done: 3, SeenAt: retainedAt()}}, seen)
 	})
@@ -175,7 +178,7 @@ func TestRetainedStore_See(t *testing.T) {
 		r := newTestRetained(t)
 		require.NoError(t, r.See(t.Context(), envA, "c-1", 1, retainedAt()))
 		require.NoError(t, r.See(t.Context(), envA, "c-1", 4, retainedAt().Add(time.Minute)))
-		seen, _, err := r.Load()
+		seen, _, err := r.Load(t.Context())
 		require.NoError(t, err)
 		require.Len(t, seen, 1)
 		assert.Equal(t, 4, seen[0].Done)
@@ -234,7 +237,7 @@ func TestRetainedStore_Drop(t *testing.T) {
 		r := newTestRetained(t)
 		require.NoError(t, r.See(t.Context(), envA, "c-1", 3, retainedAt()))
 		require.NoError(t, r.Drop(t.Context(), envA, "c-1", parent, true, retainedAt().Add(time.Minute)))
-		seen, retained, err := r.Load()
+		seen, retained, err := r.Load(t.Context())
 		require.NoError(t, err)
 		assert.Empty(t, seen)
 		assert.Equal(t, []RetainedEntry{{
@@ -246,7 +249,7 @@ func TestRetainedStore_Drop(t *testing.T) {
 		r := newTestRetained(t)
 		require.NoError(t, r.See(t.Context(), envA, "c-1", 3, retainedAt()))
 		require.NoError(t, r.Drop(t.Context(), envA, "c-1", parent, false, retainedAt()))
-		seen, retained, err := r.Load()
+		seen, retained, err := r.Load(t.Context())
 		require.NoError(t, err)
 		assert.Empty(t, seen)
 		assert.Empty(t, retained)
@@ -256,7 +259,7 @@ func TestRetainedStore_Drop(t *testing.T) {
 		r := newTestRetained(t)
 		require.NoError(t, r.See(t.Context(), envA, "c-1", 3, retainedAt()))
 		require.NoError(t, r.Drop(t.Context(), envA, "c-1", nil, true, retainedAt()))
-		_, retained, err := r.Load()
+		_, retained, err := r.Load(t.Context())
 		require.NoError(t, err)
 		assert.Empty(t, retained)
 	})
@@ -265,7 +268,7 @@ func TestRetainedStore_Drop(t *testing.T) {
 		r := newTestRetained(t)
 		require.NoError(t, r.See(t.Context(), envA, "c-1", 0, retainedAt()))
 		require.NoError(t, r.Drop(t.Context(), envA, "c-1", parent, true, retainedAt()))
-		_, retained, err := r.Load()
+		_, retained, err := r.Load(t.Context())
 		require.NoError(t, err)
 		assert.Empty(t, retained)
 	})
@@ -283,7 +286,7 @@ func TestRetainedStore_Drop(t *testing.T) {
 		require.NoError(t, r.Drop(t.Context(), envA, "c-1", parent, true, retainedAt()))
 		require.NoError(t, r.See(t.Context(), envA, "c-1", 5, retainedAt()))
 		require.NoError(t, r.Drop(t.Context(), envA, "c-1", parent, true, retainedAt()))
-		_, retained, err := r.Load()
+		_, retained, err := r.Load(t.Context())
 		require.NoError(t, err)
 		require.Len(t, retained, 1)
 		assert.Equal(t, 5, retained[0].Done)
@@ -309,7 +312,7 @@ func TestRetainedStore_Forget(t *testing.T) {
 		n, err := r.Forget(t.Context(), Local, []string{"orch-1", "plan-9"})
 		require.NoError(t, err)
 		assert.Equal(t, 1, n)
-		_, retained, err := r.Load()
+		_, retained, err := r.Load(t.Context())
 		require.NoError(t, err)
 		require.Len(t, retained, 3)
 		assert.Equal(t, "c-2", retained[0].Workspace)
@@ -343,4 +346,25 @@ func TestRetainedOf(t *testing.T) {
 		assert.Equal(t, filepath.Join(dir, retainedName), r.path)
 		assert.Equal(t, filepath.Join(dir, retainedLockName), r.lock)
 	})
+}
+
+func TestRetainedStore_loadHonoursContext(t *testing.T) {
+	t.Parallel()
+	r := newTestRetained(t)
+	unlock, err := lockfile.Exclusive(t.Context(), r.lock)
+	require.NoError(t, err)
+	defer unlock()
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, _, loadErr := r.Load(ctx)
+		done <- loadErr
+	}()
+	select {
+	case loadErr := <-done:
+		require.ErrorIs(t, loadErr, context.DeadlineExceeded)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Load ignored its context while the lock was held")
+	}
 }
