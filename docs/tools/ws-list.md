@@ -191,8 +191,9 @@ last snapshot, and a removed child keeps the done steps its last snapshot showed
 
 `session.state` is `working`, `idle`, `starting`, `stopped`, `unknown`, or
 `running` for a shell. It is `ws`'s reading, not Claude Code's own `state`
-field, which stays `working` on an idle session. `session.runner` is `claude`
-or `ws` for an agent (`ws` for a runner session, ADR 0063) and `null` for a
+field, which stays `working` on an idle session. `session.runner` is `claude`,
+`ws` or `claude-headless` for an agent (`ws` for a runner session, ADR 0063;
+`claude-headless` for a headless Claude child, ADR 0093) and `null` for a
 shell. `session.model` is the model the agent uses, or `null` until a Claude
 agent has answered. `session.ws_runner` is `null` unless `runner` is `ws`; then
 it is `{"model_alias", "endpoint", "step", "max_steps", "restarts", "usage",
