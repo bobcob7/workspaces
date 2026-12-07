@@ -142,7 +142,7 @@ and `ws llm machine wait`). The complete set is `pass`, `fail`, `missing`,
 was resumed and finished reports the verdict its resumed run recorded: the
 host clears `Interrupted` when the next message is written), and an explicit
 stop with no verdict is `missing` (the host clears it on stop). Pinned by
-`TestWaitOutcome` and the `a resumed or stopped host` judge test. Exit code and error code are unchanged:
+`TestWaitOutcome`, and for the host clearing `Interrupted` on send and stop, `TestSession_Shutdown` ("idle after go on"). Exit code and error code are unchanged:
 `child_failed`, with the message `<id> is blocked (<reason>: <detail>)
 and recorded no verdict`. `ws machine logs` adds the same `blocked` field
 and, for a `--bg` child Claude Code no longer lists, says `session not
@@ -702,7 +702,7 @@ runs.
   `Blocked` (§7). `Session.Runner = "claude-headless"`.
 - `ws machine logs` for such a child prints `transcript.jsonl` events
   (unchanged code path) and `runner: "claude-headless"`.
-- `ws continue` (usage limits): for a `claude-headless` child in
+- `ws continue` (a person's command, not an agent's; usage limits): for a `claude-headless` child in
   `limited`, it sends `ContinueMessage` through `SendRunner` once
   `resets_at` has passed, instead of typing into a PTY. For an
   `interrupted` child, `ws continue <id>` run by a person sends
