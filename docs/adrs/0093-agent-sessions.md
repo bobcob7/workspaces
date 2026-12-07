@@ -268,10 +268,8 @@ remote, so "push to origin only" would no longer hold), and for `go`: `-C`
 (runs in another directory), `-modfile` and the output flags `-coverprofile`,
 `-cpuprofile`, `-memprofile`, `-blockprofile`, `-mutexprofile` and `-trace`
 (write outside the workspace), in `-x` and `--x` forms. What stays open: the
-rules match command text, so a form they do not spell (an env var such as
-`GOFLAGS=-modfile=...`, set by a command the allow list permits, or a flag
-`go` adds later) is not caught; and `go test -run` and `-bench` flags that
-write inside the workspace are allowed. `spawn --role implementer` still
+rules match command text, so a form they do not spell (a flag `go` adds later, or a
+`GOFLAGS` set in a file the child writes) is not caught. `spawn --role implementer` still
 gets `--permission-mode auto`.
 
 *Honest limits.* **`strict` is a guard against accidents and against
