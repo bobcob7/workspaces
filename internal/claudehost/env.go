@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-// ChildEnv builds the environment of one headless claude from the host's
-// env, sorted as KEY=value. Secrets the host listed in WS_RUNNER_SECRET_NAMES
+// ChildEnv builds the environment of one headless claude from the daemon's
+// env, sorted as KEY=value. Secrets the daemon listed in WS_RUNNER_SECRET_NAMES
 // are dropped except the two auth names, and so are WS_RUNNER_SECRET_NAMES
 // and WS_CLAUDE_TOKEN_FILE. The token from a file is added under its name.
 func ChildEnv(host map[string]string, r Resolved, configDir, workspace string) []string {

@@ -76,7 +76,7 @@ type HeadlessProcess struct {
 }
 
 // StartHeadless starts claude per spec in its own process group. Unlike
-// Start, it doesn't kill claude when ctx ends: the host stops it by closing
+// Start, it doesn't kill claude when ctx ends: the caller stops it by closing
 // stdin, then signalling the group, so a stop never leaves its children.
 func (c *Client) StartHeadless(ctx context.Context, spec *HeadlessSpec) (*HeadlessProcess, error) {
 	ctx = context.WithoutCancel(ctx)

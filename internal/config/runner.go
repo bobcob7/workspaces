@@ -55,7 +55,7 @@ type RunnerRole struct {
 	MCPTools   []string      `toml:"mcp_tools" json:"mcp_tools"` // default ["*"]
 	MCPDeny    []string      `toml:"mcp_deny" json:"mcp_deny"`
 	MCPUpfront *int          `toml:"mcp_upfront" json:"mcp_upfront"` // default 8
-	// The claude_* keys are for a role that runs on claude-headless (ADR 0092).
+	// The claude_* keys are for a role that runs on claude-headless (ADR 0093).
 	ClaudePolicy string   `toml:"claude_policy" json:"claude_policy"` // auto | accept-edits | bypass | ask; default auto
 	ClaudeAllow  []string `toml:"claude_allow" json:"claude_allow"`   // permission rules added to the default allow list
 	ClaudeDeny   []string `toml:"claude_deny" json:"claude_deny"`     // permission rules added to the default deny list

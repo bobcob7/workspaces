@@ -1197,7 +1197,7 @@ func policyFlags(name string) (policyFlag, error) {
 }
 
 // secretValues are the values the redactor hides: the token and the values
-// of the names the host's env lists as secrets.
+// of the names the daemon's env lists as secrets.
 func secretValues(env map[string]string, token Resolved) []string {
 	values := []string{token.Value, env["ANTHROPIC_API_KEY"], env[tokenEnvName]}
 	for name := range strings.SplitSeq(env["WS_RUNNER_SECRET_NAMES"], ",") {

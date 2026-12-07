@@ -88,9 +88,9 @@ func (r *reader) runner(id, runnerID string, recordedAt time.Time, kind string) 
 	}, keep
 }
 
-// headlessState is the state of a claude-headless child, from the state its
-// host wrote to status.json (design 7). The runner reader calls a live process
-// working, but a host waiting for its next message, an approval, a sign-in or
+// headlessState is the state of a claude-headless child, from the state the
+// daemon wrote to status.json (design 7). The runner reader calls a live process
+// working, but a session waiting for its next message, an approval, a sign-in or
 // a limit is idle, and one that gave up or was stopped is stopped. A ws runner
 // and a state the reader judged otherwise (dead, unknown) are as they are.
 func headlessState(which, state string, st *runner.Status) string {
@@ -108,8 +108,8 @@ func headlessState(which, state string, st *runner.Status) string {
 	return state
 }
 
-// headlessBlocked maps the extended state a claude-headless host writes to
-// status.json to why the child can't go on by itself (ADR 0092, design 7).
+// headlessBlocked maps the extended state the daemon writes to status.json
+// for a claude-headless child to why it can't go on by itself (ADR 0093, design 7).
 // A ws runner, and any other state, is not blocked.
 func headlessBlocked(which string, st *runner.Status) *Blocked {
 	if which != RunnerClaudeHeadless || st == nil {

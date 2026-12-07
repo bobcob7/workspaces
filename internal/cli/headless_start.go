@@ -96,7 +96,7 @@ func headlessSpawnJSON(roleName string, started *headlessStarted, r *claudeResul
 
 // startHeadlessAgent starts one claude-headless agent (design 5.6): it
 // creates the workspace, picks the conversation's uuid, writes run.toml and
-// settings.json, records the session, has the daemon start the host, and
+// settings.json, records the session, has the daemon open the session, and
 // waits for its status. A failure after the workspace exists stops the runner
 // and removes the workspace, as startRunnerAgent does.
 //
@@ -181,7 +181,7 @@ func (a *App) headlessPrompt(rs *runnerStart) (*role.Role, string, error) {
 }
 
 // launchHeadless writes the child's run and settings, records its session,
-// has the daemon start the host, and waits for the host to write its status.
+// has the daemon open the session, and waits for the daemon to write its status.
 func (a *App) launchHeadless(ctx context.Context, client runnerDaemon, ws *workspace.Workspace, st *headlessStarted, rs *runnerStart, ro *role.Role, prompt string) error {
 	files := runner.FilesFor(a.paths.State, ws.ID)
 	run := a.newHeadlessRun(st, rs, ro, prompt)

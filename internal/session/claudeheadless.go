@@ -27,9 +27,9 @@ const (
 	transcriptFile = "transcript.jsonl"
 )
 
-// ClaudeHeadless is the Provider of claude-headless runners (ADR 0092): a
-// Claude Code driven over stream-json by a host process the daemon starts.
-// It reads the host's files under the state directory and acts through the
+// ClaudeHeadless is the Provider of claude-headless runners (ADR 0093): a
+// Claude Code driven over stream-json by the daemon, which holds its pipes.
+// It reads the session's files under the state directory and acts through the
 // daemon. A session's Ref is {"claude", <conversation uuid>}.
 //
 // Start isn't supported yet: ws machine spawn starts these sessions, in the
@@ -58,7 +58,7 @@ func (*ClaudeHeadless) Start(context.Context, Spec) (Ref, error) {
 	return Ref{}, fmt.Errorf("starting a claude-headless session from the provider: %w", ErrUnsupported)
 }
 
-// Resume restarts the host of ref's session, which continues the conversation.
+// Resume reopens ref's session in the daemon, which continues the conversation.
 func (p *ClaudeHeadless) Resume(ctx context.Context, ref Ref) error {
 	id, err := p.workspace(ref)
 	if err != nil {
@@ -102,7 +102,7 @@ func (p *ClaudeHeadless) Approve(ctx context.Context, ref Ref, d Decision) error
 	return nil
 }
 
-// Stop ends the session's host process. The conversation is always kept:
+// Stop ends the session's claude. The conversation is always kept:
 // opts.Discard and opts.Grace aren't used yet, the daemon's stop applies its
 // own grace.
 func (p *ClaudeHeadless) Stop(ctx context.Context, ref Ref, _ StopOptions) error {

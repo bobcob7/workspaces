@@ -87,12 +87,12 @@ daemon, starts and watches the child; spawn starts the daemon when it isn't
 running.
 
 A `claude-headless` child runs Claude Code too, but as `claude -p` with
-stream-json through a host process in the `ws` daemon, not as a `--bg` session:
+stream-json, with the `ws` daemon holding its pipes, not as a `--bg` session:
 `claude agents`, `claude attach` and `claude logs` don't show it. Read its
 log with `ws machine logs <id>`. It needs Claude Code 2.1.337 or newer
 (`claude_too_old` below that). It uses a minimal profile (no `CLAUDE.md`, user
 hooks, MCP servers or skills of yours), runs unattended with a permission policy,
-and is resumed by the daemon if its host dies. It uses `--model <m>` after the
+and is resumed when the daemon restarts (a turn cut off then is recorded as interrupted). It uses `--model <m>` after the
 prompt, as a `ws` child does, and no other `claude` arguments. Its credential
 is `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` in the daemon's
 environment, else the file `WS_CLAUDE_TOKEN_FILE` names, else

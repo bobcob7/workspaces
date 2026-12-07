@@ -16,7 +16,7 @@ type Source string
 
 // The sources of a credential.
 const (
-	SourceEnv      Source = "env"       // ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN in the host's env
+	SourceEnv      Source = "env"       // ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN in the daemon's env
 	SourceFile     Source = "file"      // WS_CLAUDE_TOKEN_FILE or the default file
 	SourceCLILogin Source = "cli-login" // none: the CLI's own login
 )
@@ -51,7 +51,7 @@ type Resolved struct {
 }
 
 // ResolveToken picks the credential for one claude start. env is the
-// host's environment.
+// daemon's environment.
 func ResolveToken(env map[string]string, configDir string, files fileReader) (Resolved, error) {
 	if env["ANTHROPIC_API_KEY"] != "" || env[tokenEnvName] != "" {
 		return Resolved{Source: SourceEnv}, nil

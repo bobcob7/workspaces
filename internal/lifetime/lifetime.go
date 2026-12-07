@@ -186,7 +186,7 @@ const (
 	// RunnerWS is ws's own runner.
 	RunnerWS = "ws"
 	// RunnerClaudeHeadless is a Claude Code driven over stream-json by the
-	// ws runner (ADR 0092).
+	// ws runner (ADR 0093).
 	RunnerClaudeHeadless = "claude-headless"
 )
 

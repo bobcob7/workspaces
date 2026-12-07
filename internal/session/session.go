@@ -1,6 +1,6 @@
 // Package session is the provider-neutral interface to agent sessions: a
 // session is a conversation with an agent that runs in a workspace, whatever
-// process runs it (ADR 0092).
+// process runs it (ADR 0093).
 package session
 
 import (
