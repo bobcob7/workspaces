@@ -527,7 +527,7 @@ func TestApp_runClaudeHost(t *testing.T) {
 		})
 		argv := filepath.Join(t.TempDir(), "argv")
 		script := filepath.Join(t.TempDir(), "claude")
-		require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\necho \"$@\" > "+argv+"\ncat >/dev/null\n"), 0o700)) //nolint:gosec // G306: a test script must be executable.
+		require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\necho \"$@\" > "+argv+"\ncat >/dev/null\n"), 0o700))
 		app.headless = claudehost.ClientStarter{Client: claude.New(slog.New(slog.DiscardHandler), script, os.Environ())}
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan error, 1)
