@@ -84,6 +84,7 @@ func TestDecide_fileScope(t *testing.T) {
 		{"grep in the workspace", "Grep", map[string]string{"pattern": "foo", "path": "."}, true, true},
 		{"grep of the state dir is denied", "Grep", map[string]string{"pattern": "tok", "path": filepath.Join(r.cfg, "state")}, false, true},
 		{"grep outside is not allowed", "Grep", map[string]string{"pattern": "x", "path": r.outside}, false, false},
+		{"grep with an empty path is not allowed", "Grep", map[string]string{"pattern": "x", "path": ""}, false, false},
 		{"grep with a dotdot glob", "Grep", map[string]string{"pattern": "x", "glob": "../**"}, false, false},
 	}
 	for _, tt := range tests {
