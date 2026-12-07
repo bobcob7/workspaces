@@ -544,14 +544,14 @@ fn scope_of(scope: Option<Vec<WsScopeEnv>>) -> Option<Vec<ScopeEnv>> {
     (!envs.is_empty()).then_some(envs)
 }
 
-/// What runs an agent. `ws` says so; a Claude agent that doesn't say is
-/// `claude`. Shells and workspaces without a session have none.
 /// Whether the ws daemon holds an agent of this runner, so it has no Claude
 /// Code job: a `ws` runner or a `claude-headless` child.
 pub(crate) fn daemon_held(runner: &str) -> bool {
     matches!(runner, "ws" | "claude-headless")
 }
 
+/// What runs an agent. `ws` says so; a Claude agent that doesn't say is
+/// `claude`. Shells and workspaces without a session have none.
 fn agent_runner(kind: Kind, session: Option<&WsSession>) -> String {
     match (kind, session.and_then(|s| s.runner.as_deref())) {
         (Kind::Agent, Some(runner)) => runner.to_string(),
