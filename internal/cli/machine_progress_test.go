@@ -339,3 +339,18 @@ func TestApp_childProgressRemoved(t *testing.T) {
 		assert.InDelta(t, 4, rollup.Retained, 0)
 	})
 }
+
+func TestAddRollup(t *testing.T) {
+	t.Run("sums retained steps with done", func(t *testing.T) {
+		got := addRollup(rollupJSON{Total: 4, Done: 4, Retained: 4}, rollupJSON{Total: 2, Done: 1})
+		assert.Equal(t, 6, got.Total)
+		assert.Equal(t, 5, got.Done)
+		assert.Equal(t, 4, got.Retained)
+	})
+	t.Run("caps retained at done", func(t *testing.T) {
+		got := addRollup(rollupJSON{Total: 1, Done: 1, Retained: 1}, rollupJSON{Total: 1, Done: 0, Retained: 5})
+		assert.Equal(t, 2, got.Total)
+		assert.Equal(t, 1, got.Done)
+		assert.Equal(t, 1, got.Retained)
+	})
+}

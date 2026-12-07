@@ -308,9 +308,12 @@ func (a *App) childProgress(store *machine.Store, root string, list []workspace.
 	return nodeProgress(tree)
 }
 
-// addRollup is a plus b, saturated, as ws machine prints rollups.
+// addRollup is a plus b, saturated, as ws machine prints rollups, retained
+// steps included.
 func addRollup(a, b rollupJSON) rollupJSON {
-	return rollupInfo(machine.Rollup{Total: a.Total, Done: a.Done}.Add(machine.Rollup{Total: b.Total, Done: b.Done}))
+	x := machine.Rollup{Total: a.Total, Done: a.Done, Retained: a.Retained}
+	y := machine.Rollup{Total: b.Total, Done: b.Done, Retained: b.Retained}
+	return rollupInfo(x.Add(y))
 }
 
 // nodeProgress is the node's own progress, nil when it has no record, and its

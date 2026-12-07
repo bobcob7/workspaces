@@ -103,18 +103,19 @@ func (a *App) resetProgress(id string, own, removed bool) error {
 	if err = store.RemoveForgotten(root, id); err != nil {
 		return err
 	}
+	removedList := a.removedUnder(store, root, list)
 	if own {
-		if info.Own, err = resetOwnProgress(store, root, list, id, now); err != nil {
+		if info.Own, err = a.resetOwnProgress(store, root, list, id, now); err != nil {
 			return err
 		}
 	}
 	if removed {
-		if info.Forgotten, err = forgetRemoved(store, root, list, id, now, a.removedUnder(store, root, list)); err != nil {
+		if info.Forgotten, err = forgetRemoved(store, root, list, id, now, removedList); err != nil {
 			return err
 		}
 		// T4: forget remote retained entries here.
 	}
-	tree, err := progressTreeWithRemoved(store, root, list, id, a.removedUnder(store, root, list))
+	tree, err := progressTreeWithRemoved(store, root, list, id, removedList)
 	if err != nil {
 		return err
 	}
@@ -124,9 +125,13 @@ func (a *App) resetProgress(id string, own, removed bool) error {
 
 // resetOwnProgress sets id's done steps to 0 and clears its note, keeping its
 // name and total, when it has a readable record. It reports whether it did.
-func resetOwnProgress(store *machine.Store, root string, list []workspace.Workspace, id string, now time.Time) (bool, error) {
+func (a *App) resetOwnProgress(store *machine.Store, root string, list []workspace.Workspace, id string, now time.Time) (bool, error) {
 	p, err := store.ReadProgress(root, id)
-	if err != nil && !errors.Is(err, machine.ErrInvalid) {
+	if errors.Is(err, machine.ErrInvalid) {
+		a.warnOnce(fmt.Sprintf("couldn't read %s's progress, so it was not reset: %v", id, err))
+		return false, nil
+	}
+	if err != nil {
 		return false, fmt.Errorf("reading %s's progress: %w", id, err)
 	}
 	if p == nil {
@@ -159,6 +164,8 @@ func forgetRemoved(store *machine.Store, root string, list []workspace.Workspace
 		if err := store.WriteForgotten(root, r.ID, &machine.Forgotten{ForgottenAt: now, By: id}); err != nil {
 			return forgotten, fmt.Errorf("forgetting %s: %w", r.ID, err)
 		}
+		// Mark it here too: the tree printed after this reset reads the list.
+		r.Forgotten = true
 		forgotten++
 	}
 	return forgotten, nil
