@@ -14,8 +14,11 @@ export type Status =
 
 export type EntryKind = "agent" | "shell" | "pending" | "unknown";
 
-/** What runs an agent: `claude`, `ws`, or "" for a shell or a workspace with no agent (ADR 0063). */
-export type EntryRunner = "claude" | "ws" | "";
+/**
+ * What runs an agent: `claude`, `ws`, `claude-headless` (a `claude -p` the ws
+ * daemon holds), or "" for a shell or a workspace with no agent (ADR 0063).
+ */
+export type EntryRunner = "claude" | "ws" | "claude-headless" | "";
 
 export interface Repo {
   readonly id: string;
