@@ -265,8 +265,8 @@ func NewFileSessionStore(stateDir string) *FileSessionStore
 ```
 
 It lives in `internal/workspace/sessionstore.go`. `workspace.Store`
-holds a `SessionStore` (the file one by default, another through an
-option) and its `Session`, `RecordSession`, `RecordRunnerSession`,
+holds a `SessionStore` (`New` sets the file one; package tests replace
+it) and its `Session`, `RecordSession`, `RecordRunnerSession`,
 `RecordAgentSession` and `Abandoned` go through it; version checks and
 `check()` stay in `Store` so every implementation gets them. Callers
 (`internal/cli`, `internal/lifetime`, `workspace/find.go`) keep their
