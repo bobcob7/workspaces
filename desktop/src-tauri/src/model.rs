@@ -189,6 +189,8 @@ pub struct ClaudeHeadless {
     #[serde(default)]
     pub turns: Option<u64>,
     #[serde(default)]
+    pub profile_tokens: Option<u64>,
+    #[serde(default)]
     pub usage: Option<WsRunnerUsage>,
     #[serde(default)]
     pub cost_usd: Option<f64>,

@@ -198,7 +198,7 @@ func headlessInfo(st *runner.Status, run *runner.Run) *HeadlessInfo {
 		info.Model, info.ConfigDir = run.Claude.Model, run.Claude.ConfigDir
 	}
 	if st != nil {
-		info.ClaudeVersion, info.Turns = st.ClaudeVersion, st.Turns
+		info.ClaudeVersion, info.Turns, info.ProfileTokens = st.ClaudeVersion, st.Turns, st.ProfileTokens
 		info.Usage, info.CostUSD = st.Usage, st.CostUSD
 		info.Model = cmp.Or(info.Model, st.Model)
 	}

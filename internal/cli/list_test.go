@@ -711,13 +711,13 @@ func TestListSession(t *testing.T) {
 	t.Run("a claude-headless child has claude_headless and a null ws_runner", func(t *testing.T) {
 		got := listSession(&lifetime.Session{
 			Kind: lifetime.KindAgent, ID: "rn-3f2a9c1e", State: lifetime.StateIdle, Runner: lifetime.RunnerClaudeHeadless, Model: "haiku",
-			Headless: &lifetime.HeadlessInfo{ClaudeVersion: "2.1.337", Model: "haiku", Turns: 3, CostUSD: 0.25,
+			Headless: &lifetime.HeadlessInfo{ClaudeVersion: "2.1.337", Model: "haiku", Turns: 3, CostUSD: 0.25, ProfileTokens: 6100,
 				Usage: agent.Usage{Requests: 3, PromptTokens: 90, CompletionTokens: 12}},
 		})
 		data, err := json.Marshal(got)
 		require.NoError(t, err)
 		assert.JSONEq(t, `{"kind":"agent","id":"rn-3f2a9c1e","state":"idle","pid":null,"stale":null,"runner":"claude-headless","model":"haiku",
-			"ws_runner":null,"claude_headless":{"claude_version":"2.1.337","model":"haiku","config_dir":null,"turns":3,
+			"ws_runner":null,"claude_headless":{"claude_version":"2.1.337","model":"haiku","config_dir":null,"turns":3,"profile_tokens":6100,
 			"usage":{"requests":3,"prompt_tokens":90,"completion_tokens":12},"cost_usd":0.25},"blocked":null}`, string(data))
 	})
 	t.Run("a shell", func(t *testing.T) {

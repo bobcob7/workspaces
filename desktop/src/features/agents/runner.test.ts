@@ -50,7 +50,7 @@ describe("modelTooltip", () => {
   });
 
   it("gives a headless child its model and claude release", () => {
-    const headless = { claudeVersion: "2.1.337", model: "sonnet", configDir: null, turns: 3, usage: null, costUsd: null };
+    const headless = { claudeVersion: "2.1.337", model: "sonnet", configDir: null, turns: 3, profileTokens: 0, usage: null, costUsd: null };
     expect(modelTooltip(entry({ runner: "claude-headless", model: "sonnet-5-5", claudeHeadless: headless }))).toBe(
       "sonnet-5-5 · Claude (headless 2.1.337)",
     );
@@ -72,6 +72,7 @@ describe("headlessLine", () => {
     model: null,
     configDir: null,
     turns: 3,
+    profileTokens: 6100,
     usage: { requests: 3, promptTokens: 90_000, completionTokens: 1200 },
     costUsd: 0.254,
   };

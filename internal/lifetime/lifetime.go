@@ -270,6 +270,9 @@ type HeadlessInfo struct {
 	// ConfigDir is the CLAUDE_CONFIG_DIR the run set; "" for the daemon's own.
 	ConfigDir string
 	Turns     int
+	// ProfileTokens is the first request of the session: the fixed cost of
+	// its prompt and tools; 0 until known.
+	ProfileTokens int
 	// Usage is the totals over every turn, across restarts.
 	Usage   agent.Usage
 	CostUSD float64

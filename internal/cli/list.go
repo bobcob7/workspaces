@@ -148,6 +148,8 @@ type claudeHeadlessJSON struct {
 	ConfigDir *string `json:"config_dir"`
 	// Turns is the turns answered so far, across restarts.
 	Turns int `json:"turns"`
+	// ProfileTokens is the size of the session's first request, 0 until known.
+	ProfileTokens int `json:"profile_tokens"`
 	// Usage is the totals over every turn, across restarts; prompt_tokens
 	// counts input, cache creation and cache read tokens.
 	Usage   agent.Usage `json:"usage"`
@@ -165,6 +167,7 @@ func listClaudeHeadless(info *lifetime.HeadlessInfo) *claudeHeadlessJSON {
 		Model:         optional(info.Model),
 		ConfigDir:     optional(info.ConfigDir),
 		Turns:         info.Turns,
+		ProfileTokens: info.ProfileTokens,
 		Usage:         info.Usage,
 		CostUSD:       info.CostUSD,
 	}

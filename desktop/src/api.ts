@@ -147,6 +147,8 @@ export interface ClaudeHeadless {
   readonly model: string | null;
   readonly configDir: string | null;
   readonly turns: number | null;
+  /** The session's first request, in tokens; 0 until known. */
+  readonly profileTokens: number | null;
   /** Totals over every turn, across daemon restarts. */
   readonly usage: WsRunnerUsage | null;
   readonly costUsd: number | null;

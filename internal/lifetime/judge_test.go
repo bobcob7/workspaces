@@ -562,11 +562,11 @@ func TestReader_runner_claudeHeadless(t *testing.T) {
 		})
 	}
 	t.Run("it has its own details and no ws runner", func(t *testing.T) {
-		st := &runner.Status{State: "idle", Turns: 3, ClaudeVersion: "2.1.337", CostUSD: 0.5,
+		st := &runner.Status{State: "idle", Turns: 3, ClaudeVersion: "2.1.337", CostUSD: 0.5, ProfileTokens: 6100,
 			Usage: agent.Usage{Requests: 3, PromptTokens: 90, CompletionTokens: 12}}
 		sess := judged(t, st, "working")
 		assert.Nil(t, sess.WSRunner, "a headless child has no ws_runner")
-		assert.Equal(t, &HeadlessInfo{ClaudeVersion: "2.1.337", Turns: 3, CostUSD: 0.5,
+		assert.Equal(t, &HeadlessInfo{ClaudeVersion: "2.1.337", Turns: 3, CostUSD: 0.5, ProfileTokens: 6100,
 			Usage: agent.Usage{Requests: 3, PromptTokens: 90, CompletionTokens: 12}}, sess.Headless)
 	})
 	for _, state := range []string{"working", "idle", "starting", ""} {
