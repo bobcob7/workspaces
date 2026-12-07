@@ -152,6 +152,16 @@ func TestTracker_Observe(t *testing.T) {
 		assert.Equal(t, session.StateWorking, st.State)
 		assert.Nil(t, st.Pending)
 	})
+	t.Run("a result ends a pending approval with the turn", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		observeAll(tr, fixture(t, "control_request"))
+		require.NotNil(t, tr.Status().Pending)
+		observeAll(tr, fixture(t, "result_success"))
+		st := tr.Status()
+		assert.Equal(t, session.StateIdle, st.State)
+		assert.Nil(t, st.Pending)
+	})
 	t.Run("permission denial changes nothing", func(t *testing.T) {
 		t.Parallel()
 		tr := NewTracker(fixedClock())
@@ -209,13 +219,13 @@ func TestTracker_Observe(t *testing.T) {
 		tr.Observe(parseLine(t, `{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"ok","usage":{"input_tokens":5,"cache_creation_input_tokens":7,"cache_read_input_tokens":11,"output_tokens":2}}`))
 		assert.Equal(t, 23, tr.Status().ProfileTokens)
 	})
-	t.Run("a first result with no tokens does not fix the profile", func(t *testing.T) {
+	t.Run("a first result with no tokens fixes the profile at zero", func(t *testing.T) {
 		t.Parallel()
 		tr := NewTracker(fixedClock())
 		observeAll(tr, fixture(t, "result_401"))
 		require.Equal(t, 0, tr.Status().ProfileTokens)
 		observeAll(tr, fixture(t, "result_success"))
-		assert.Equal(t, 20, tr.Status().ProfileTokens)
+		assert.Equal(t, 0, tr.Status().ProfileTokens)
 	})
 	t.Run("usage and cost add up over results", func(t *testing.T) {
 		t.Parallel()
@@ -227,6 +237,45 @@ func TestTracker_Observe(t *testing.T) {
 		assert.Equal(t, 22, st.Usage.OutputTokens)
 		assert.InDelta(t, 0.001, st.Usage.CostUSD, 1e-9)
 		assert.Equal(t, 2, st.Turns)
+	})
+}
+
+func TestNewTracker(t *testing.T) {
+	t.Parallel()
+	t.Run("starts starting, stamped with the clock", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+		st := NewTracker(func() time.Time { return now }).Status()
+		assert.Equal(t, session.StateStarting, st.State)
+		assert.True(t, st.UpdatedAt.Equal(now))
+		assert.Zero(t, st.Turns)
+		assert.Zero(t, st.ProfileTokens)
+		assert.Nil(t, st.Pending)
+	})
+	t.Run("a nil clock uses the wall clock", func(t *testing.T) {
+		t.Parallel()
+		before := time.Now()
+		st := NewTracker(nil).Status()
+		assert.False(t, st.UpdatedAt.Before(before))
+	})
+}
+
+func TestTracker_SetRedactor(t *testing.T) {
+	t.Parallel()
+	t.Run("the redactor applies to the detail", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		tr.SetRedactor(canaryRedact)
+		tr.Observe(parseLine(t, `{"type":"result","subtype":"success","is_error":true,"result":"Not logged in CANARY","usage":{}}`))
+		assert.NotContains(t, tr.Status().Detail, "CANARY")
+	})
+	t.Run("nil restores the identity redactor", func(t *testing.T) {
+		t.Parallel()
+		tr := NewTracker(fixedClock())
+		tr.SetRedactor(canaryRedact)
+		tr.SetRedactor(nil)
+		tr.Observe(parseLine(t, `{"type":"result","subtype":"success","is_error":true,"result":"Not logged in CANARY","usage":{}}`))
+		assert.Equal(t, "Not logged in CANARY", tr.Status().Detail)
 	})
 }
 

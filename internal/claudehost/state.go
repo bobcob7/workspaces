@@ -130,8 +130,9 @@ func (t *Tracker) turnStarted() {
 }
 
 // result ends a turn. It counts the turn, adds its usage, fixes the profile
-// size on the first turn that used tokens, and sets the state from the
-// turn's outcome. raw is the result line, for the usage limit's reset time.
+// size from the first result's usage (even when that is zero), clears any
+// pending approval, and sets the state from the turn's outcome. raw is the
+// result line, for the usage limit's reset time.
 func (t *Tracker) result(r *claude.StreamResult, raw []byte) {
 	t.turns++
 	t.usage.InputTokens += r.Usage.InputTokens
@@ -139,9 +140,10 @@ func (t *Tracker) result(r *claude.StreamResult, raw []byte) {
 	t.usage.CacheCreationTokens += r.Usage.CacheCreationInputTokens
 	t.usage.CacheReadTokens += r.Usage.CacheReadInputTokens
 	t.usage.CostUSD += r.CostUSD
-	if t.profileTokens == 0 {
+	if t.turns == 1 {
 		t.profileTokens = r.Usage.InputTokens + r.Usage.CacheCreationInputTokens + r.Usage.CacheReadInputTokens
 	}
+	t.pending = nil
 	switch {
 	case hasPrefixAny(r.Text, "Not logged in", "Invalid API key"):
 		t.setState(session.StateSignedOut, r.Text)
