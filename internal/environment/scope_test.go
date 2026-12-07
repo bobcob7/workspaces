@@ -870,6 +870,28 @@ func TestController_retainedSteps(t *testing.T) {
 		assert.Equal(t, parent, retained[0].Parent)
 		assert.Equal(t, 3, retained[0].Done)
 	})
+	t.Run("a child whose environment is unenrolled keeps its last seen done steps", func(t *testing.T) {
+		f := newScopeFixture(t, "env-b")
+		b := f.env("env-b")
+		f.localWS["w"] = envscope.Only(envscope.Ref{ID: envscope.Local, Name: envscope.Local})
+		parent := envscope.Parent{Environment: envscope.Local, Workspace: "w"}
+		require.NoError(t, f.ledger.Put(t.Context(), &envscope.Entry{
+			Environment: b.id, Workspace: "c-1", Scope: []string{b.id}, Parent: &parent, CreatedAt: f.c.now().UTC(),
+		}))
+		writeSnapshot(t, f, `[{"id":"c-1","rollup":{"total":4,"done":3}}]`)
+		f.c.sweepLedger(t.Context())
+		_, _, err := f.c.store.Remove(t.Context(), "env-b")
+		require.NoError(t, err)
+		f.c.sweepLedger(t.Context())
+		_, found, err := f.ledger.Get(b.id, "c-1")
+		require.NoError(t, err)
+		assert.False(t, found)
+		_, retained, err := envscope.RetainedOf(f.ledger).Load(t.Context())
+		require.NoError(t, err)
+		require.Len(t, retained, 1)
+		assert.Equal(t, 3, retained[0].Done)
+		assert.Equal(t, parent, retained[0].Parent)
+	})
 	t.Run("a child whose parent is gone keeps no steps", func(t *testing.T) {
 		f := newScopeFixture(t, "env-b")
 		b := f.env("env-b")
