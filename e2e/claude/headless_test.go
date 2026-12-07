@@ -1,0 +1,373 @@
+//go:build e2e
+
+package claude_test
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// The claude-headless scenarios (design section 10, rows 3-6): the built ws
+// and its own daemon, in temporary directories, run a real claude against
+// fake-anthropic. The credential is a canary in a token file, and
+// ANTHROPIC_API_KEY is never set, so nothing reaches Anthropic.
+
+const (
+	canary     = "sk-ant-oat01-CANARY-e2e-0123456789"
+	wsWait     = 2 * time.Minute
+	signedOut  = 15 * time.Second
+	pollEvery  = 100 * time.Millisecond
+	resumeWait = 90 * time.Second
+)
+
+// hlEnv is one scenario's world: a config dir, a home, a Claude config dir,
+// a daemon socket dir, a bare upstream o/n and a parent workspace.
+type hlEnv struct {
+	root, configDir, home, claudeDir, runtime, bin, gitConf, upstream string
+	fake                                                              fakeServer
+	parent                                                            string
+	outputs                                                           []string
+}
+
+// wsRun is the outcome of one ws invocation.
+type hlRun struct {
+	Stdout, Stderr string
+	Code           int
+}
+
+func newHLEnv(t *testing.T) *hlEnv {
+	t.Helper()
+	claudeBin := claudeBinary(t)
+	fake := startFake(t)
+	root, err := os.MkdirTemp("", "wshl") //nolint:usetesting // short: unix socket paths are limited.
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	e := &hlEnv{
+		root: root, fake: fake,
+		configDir: filepath.Join(root, "cfg"), home: filepath.Join(root, "home"),
+		claudeDir: filepath.Join(root, "claudecfg"), runtime: filepath.Join(root, "run"),
+		bin:     filepath.Join(root, "bin"),
+		gitConf: filepath.Join(root, "gitconfig"), upstream: filepath.Join(root, "up"),
+	}
+	for _, dir := range []string{e.configDir, e.home, e.claudeDir, e.bin, e.upstream} {
+		require.NoError(t, os.MkdirAll(dir, 0o755))
+	}
+	require.NoError(t, os.Mkdir(e.runtime, 0o700))
+	ws, err := filepath.Abs(filepath.Join("..", "..", "bin", "ws"))
+	require.NoError(t, err)
+	_, err = os.Stat(ws)
+	require.NoError(t, err, "build it first: make build")
+	require.NoError(t, os.Symlink(ws, filepath.Join(e.bin, "ws")))
+	e.writeClaude(t, claudeBin, "2.1.337")
+	body := fmt.Sprintf("[url %q]\n\tinsteadOf = https://example.test/\n[user]\n\tname = t\n\temail = t@example.test\n[init]\n\tdefaultBranch = main\n", e.upstream+"/")
+	require.NoError(t, os.WriteFile(e.gitConf, []byte(body), 0o600))
+	repo, seed := filepath.Join(e.upstream, "o", "n.git"), filepath.Join(e.upstream, "seed")
+	e.git(t, "init", "-q", "--bare", repo)
+	e.git(t, "init", "-q", seed)
+	e.git(t, "-C", seed, "commit", "-q", "--allow-empty", "-m", "init")
+	e.git(t, "-C", seed, "push", "-q", repo, "HEAD:refs/heads/main")
+	require.NoError(t, os.WriteFile(filepath.Join(e.configDir, "config.toml"), []byte("[defaults]\nowners = [\"o\"]\nhost = \"example.test\"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(e.configDir, "secrets.env"), nil, 0o600))
+	tokenFile := filepath.Join(root, "token")
+	require.NoError(t, os.WriteFile(tokenFile, []byte(canary+"\n"), 0o600))
+	e.startDaemon(t, tokenFile)
+	t.Cleanup(func() { e.logRunnerFiles(t) })
+	e.parent = e.makeParent(t)
+	return e
+}
+
+// writeClaude installs bin/claude: a wrapper that answers the version and the
+// background-session commands of a person's `ws claude` itself, so the parent
+// workspace never starts a real --bg session, and runs the real claude at
+// real for everything else, which is what the headless host starts.
+func (e *hlEnv) writeClaude(t *testing.T, real, version string) {
+	t.Helper()
+	script := fmt.Sprintf(`#!/bin/sh
+case "$1" in
+--version) echo "%s (Claude Code)"; exit 0;;
+agents) printf '[{"id":"0a1b2c3d1","sessionId":"s-1","name":"fake","cwd":"/","kind":"background","state":"idle","status":"idle","pid":1,"startedAt":1}]\n'; exit 0;;
+--bg) echo "backgrounded · 0a1b2c3d1 · parent"; exit 0;;
+esac
+exec %q "$@"
+`, version, real)
+	require.NoError(t, os.WriteFile(filepath.Join(e.bin, "claude"), []byte(script), 0o700))
+}
+
+// logRunnerFiles logs each child's runner.log and status.json when the test
+// failed, for the person reading the failure.
+func (e *hlEnv) logRunnerFiles(t *testing.T) {
+	if !t.Failed() {
+		return
+	}
+	files, _ := filepath.Glob(filepath.Join(e.configDir, "state", "*", "runner", "*"))
+	for _, f := range files {
+		if base := filepath.Base(f); base == "runner.log" || base == "status.json" || base == "transcript.jsonl" {
+			data, _ := os.ReadFile(f)
+			t.Logf("%s:\n%s", f, data)
+		}
+	}
+}
+
+func (e *hlEnv) git(t *testing.T, args ...string) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "git", args...)
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + e.home, "GIT_CONFIG_GLOBAL=" + e.gitConf, "GIT_CONFIG_NOSYSTEM=1"}
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "git %v: %s", args, out)
+}
+
+// environ is the whole environment of ws and of the daemon: ANTHROPIC_API_KEY
+// is not in it, WS_CLAUDE_TOKEN_FILE is, and claude is the real one.
+func (e *hlEnv) environ(tokenFile, path string) []string {
+	env := []string{
+		"PATH=" + path, "HOME=" + e.home, "TERM=dumb", "LANG=C.UTF-8",
+		"XDG_RUNTIME_DIR=" + e.runtime, "WS_CONFIG_DIR=" + e.configDir,
+		"CLAUDE_CONFIG_DIR=" + e.claudeDir,
+		"GIT_CONFIG_GLOBAL=" + e.gitConf, "GIT_CONFIG_NOSYSTEM=1",
+		"ANTHROPIC_BASE_URL=" + e.fake.api,
+		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "DISABLE_AUTOUPDATER=1",
+	}
+	if tokenFile != "" {
+		env = append(env, "WS_CLAUDE_TOKEN_FILE="+tokenFile)
+	}
+	return env
+}
+
+func (e *hlEnv) path() string {
+	return e.bin + string(os.PathListSeparator) + "/usr/bin:/bin:" + filepath.Dir(mustLookPath("git"))
+}
+
+func mustLookPath(name string) string {
+	p, err := exec.LookPath(name)
+	if err != nil {
+		return "/usr/bin/" + name
+	}
+	return p
+}
+
+// startDaemon runs `ws daemon run` in the scenario's world, so every host it
+// starts has the fake's URL and the token file in its environment, and stops
+// it with `ws daemon stop` against the same temp config dir when the test ends.
+func (e *hlEnv) startDaemon(t *testing.T, tokenFile string) {
+	t.Helper()
+	log, err := os.Create(filepath.Join(e.root, "daemon.log"))
+	require.NoError(t, err)
+	ws := filepath.Join(e.bin, "ws")
+	cmd := exec.Command(ws, "daemon", "run") //nolint:noctx // stopped by ws daemon stop below.
+	cmd.Env = e.environ(tokenFile, e.path())
+	cmd.Dir = e.home
+	cmd.Stdout, cmd.Stderr = log, log
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	require.NoError(t, cmd.Start())
+	exited := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(exited) }()
+	t.Cleanup(func() {
+		stop := exec.Command(ws, "daemon", "stop") //nolint:noctx // bounded by the daemon.
+		stop.Env = e.environ(tokenFile, e.path())
+		_ = stop.Run()
+		select {
+		case <-exited:
+		case <-time.After(30 * time.Second):
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+		_ = log.Close()
+	})
+	require.Eventually(t, func() bool {
+		res := e.run(t, e.home, e.path(), "daemon", "status")
+		return res.Code == 0 && strings.Contains(res.Stdout, "running")
+	}, 30*time.Second, 200*time.Millisecond, "the daemon did not start")
+}
+
+// makeParent makes the workspace ws commands act for, with the stand-in claude.
+func (e *hlEnv) makeParent(t *testing.T) string {
+	t.Helper()
+	res := e.run(t, e.home, e.path(), "claude", "--json", "--name", "parent", "o/n", "--", "x")
+	require.Zero(t, res.Code, res.Stderr)
+	var got struct {
+		Path string `json:"path"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(res.Stdout), &got))
+	require.NotEmpty(t, got.Path)
+	_, statErr := os.Stat(got.Path)
+	require.NoError(t, statErr, "stdout %s", res.Stdout)
+	return got.Path
+}
+
+// run runs ws in dir with PATH path. Output goes to files, and is kept for
+// the canary check.
+func (e *hlEnv) run(t *testing.T, dir, path string, args ...string) hlRun {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), wsWait)
+	defer cancel()
+	out, errf := filepath.Join(t.TempDir(), "out"), filepath.Join(t.TempDir(), "err")
+	of, err := os.Create(out)
+	require.NoError(t, err)
+	ef, err := os.Create(errf)
+	require.NoError(t, err)
+	cmd := exec.CommandContext(ctx, filepath.Join(e.bin, "ws"), args...)
+	cmd.Dir = dir
+	cmd.Env = e.environ(filepath.Join(e.root, "token"), path)
+	cmd.Stdout, cmd.Stderr = of, ef
+	code := 0
+	var exitErr *exec.ExitError
+	if err := cmd.Run(); errors.As(err, &exitErr) {
+		code = exitErr.ExitCode()
+	} else {
+		require.NoError(t, err)
+	}
+	require.NoError(t, of.Close())
+	require.NoError(t, ef.Close())
+	stdout, err := os.ReadFile(out)
+	require.NoError(t, err)
+	stderr, err := os.ReadFile(errf)
+	require.NoError(t, err)
+	e.outputs = append(e.outputs, string(stdout), string(stderr))
+	return hlRun{Stdout: string(stdout), Stderr: string(stderr), Code: code}
+}
+
+// ws runs ws in the parent workspace, as the scenario's agent would.
+func (e *hlEnv) ws(t *testing.T, args ...string) hlRun {
+	t.Helper()
+	return e.run(t, e.parent, e.path(), args...)
+}
+
+// spawn starts a claude-headless child with prompt and returns its workspace id.
+func (e *hlEnv) spawn(t *testing.T, prompt string) string {
+	t.Helper()
+	res := e.ws(t, "machine", "spawn", "--json", "--runner", "claude-headless", "--name", "child", "o/n", "--", prompt)
+	require.Zero(t, res.Code, "stdout %s stderr %s", res.Stdout, res.Stderr)
+	var got struct {
+		ID      string `json:"id"`
+		Runner  string `json:"runner"`
+		Session string `json:"session"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(res.Stdout), &got))
+	require.Equal(t, "claude-headless", got.Runner)
+	require.NotEmpty(t, got.Session)
+	require.NotEmpty(t, got.ID)
+	return got.ID
+}
+
+// waitItem is one child of ws machine wait's output.
+type waitItem struct {
+	ID      string `json:"id"`
+	Outcome string `json:"outcome"`
+	Result  *struct {
+		Verdict string `json:"verdict"`
+	} `json:"result"`
+	Blocked *struct {
+		Reason string `json:"reason"`
+	} `json:"blocked"`
+}
+
+// wait runs ws machine wait on id and returns the child it reports.
+func (e *hlEnv) wait(t *testing.T, id string) (waitItem, hlRun) {
+	t.Helper()
+	res := e.ws(t, "machine", "wait", "--json", "--timeout", "60s", id)
+	var out struct {
+		Children []waitItem `json:"children"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(res.Stdout), &out), "stdout %s stderr %s", res.Stdout, res.Stderr)
+	items := out.Children
+	require.Len(t, items, 1, "stdout %s", res.Stdout)
+	return items[0], res
+}
+
+// status reads a child's runner status.json, or nil while it can't be read.
+func (e *hlEnv) status(id string) map[string]any {
+	data, err := os.ReadFile(filepath.Join(e.configDir, "state", id, "runner", "status.json"))
+	if errors.Is(err, fs.ErrNotExist) || err != nil {
+		return nil
+	}
+	var status map[string]any
+	if json.Unmarshal(data, &status) != nil {
+		return nil
+	}
+	return status
+}
+
+func pidOf(status map[string]any) int {
+	n, _ := status["pid"].(float64)
+	return int(n)
+}
+
+// noCanary fails when the canary token is in any file under the config dirs
+// or in anything ws printed.
+func (e *hlEnv) noCanary(t *testing.T) {
+	t.Helper()
+	for _, out := range e.outputs {
+		assert.NotContains(t, out, canary, "a ws command printed the token")
+	}
+	for _, dir := range []string{e.configDir, e.claudeDir} {
+		_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || d.Type()&fs.ModeSocket != 0 {
+				return nil //nolint:nilerr // unreadable entries can't hold it.
+			}
+			data, readErr := os.ReadFile(path)
+			if readErr == nil {
+				assert.NotContains(t, string(data), canary, "the token is in %s", path)
+			}
+			return nil
+		})
+	}
+}
+
+func TestHeadless(t *testing.T) {
+	t.Run("a child finishes with RESULT:PASS and wait reports pass", func(t *testing.T) {
+		e := newHLEnv(t)
+		id := e.spawn(t, "RESULT:PASS")
+		item, res := e.wait(t, id)
+		require.Zero(t, res.Code, "stdout %s stderr %s", res.Stdout, res.Stderr)
+		assert.Equal(t, "pass", item.Outcome)
+		e.noCanary(t)
+	})
+	t.Run("a 401 is signed_out within 15 s", func(t *testing.T) {
+		e := newHLEnv(t)
+		require.Equal(t, 200, putFault(t, e.fake.control, `{"effect":"status","status":401}`).StatusCode)
+		id := e.spawn(t, "say hi")
+		start := time.Now()
+		item, res := e.wait(t, id)
+		assert.Equal(t, "signed_out", item.Outcome, "stdout %s stderr %s", res.Stdout, res.Stderr)
+		assert.NotZero(t, res.Code)
+		assert.Less(t, time.Since(start), signedOut)
+		e.noCanary(t)
+	})
+	t.Run("a killed host is resumed and wait still works", func(t *testing.T) {
+		e := newHLEnv(t)
+		require.Equal(t, 200, putFault(t, e.fake.control, `{"effect":"slow_first_token","delay_ms":8000}`).StatusCode)
+		id := e.spawn(t, "RESULT:PASS")
+		var pid int
+		require.Eventually(t, func() bool {
+			pid = pidOf(e.status(id))
+			return pid > 0
+		}, 30*time.Second, pollEvery)
+		require.NoError(t, syscall.Kill(pid, syscall.SIGKILL))
+		require.Eventually(t, func() bool {
+			next := pidOf(e.status(id))
+			return next > 0 && next != pid
+		}, resumeWait, pollEvery, "the daemon did not resume the host")
+		item, res := e.wait(t, id)
+		assert.Contains(t, []string{"pass", "missing"}, item.Outcome, "stdout %s stderr %s", res.Stdout, res.Stderr)
+		e.noCanary(t)
+	})
+	t.Run("a spawn refuses a claude older than 2.1.337", func(t *testing.T) {
+		e := newHLEnv(t)
+		e.writeClaude(t, "/bin/false", "2.1.336")
+		res := e.run(t, e.parent, e.path(), "machine", "spawn", "--json", "--runner", "claude-headless", "--name", "old", "o/n", "--", "x")
+		assert.Equal(t, 1, res.Code)
+		assert.Contains(t, res.Stderr+res.Stdout, "claude_too_old")
+	})
+}
