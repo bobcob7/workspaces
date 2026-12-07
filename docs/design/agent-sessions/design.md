@@ -802,6 +802,15 @@ turn, as today.
   the turn, so it would over-report whenever a turn uses a tool (32 309 for a
   7 590 profile); the first `result` is used only when no assistant line
   carried tokens.
+- **What is and is not reproduced.** The `real_chain_turn` fixture
+  (recorded against fake-anthropic) is a regression guard: there the first
+  line of an id carries the same usage as its last, so even a naive
+  first-line tracker gives 13 201. The owner's "profile == prompt_tokens"
+  is **not** reproduced here. The tests that discriminate from the naive
+  tracker use a first line with partial usage followed by a fuller line of
+  the same id (what a streamed `message_start` would give), a subagent
+  line, and a no-token line. Whether real Anthropic streams grow usage
+  within an id is unverified without an owner token.
 - `ws machine wait` shows it under `claude_headless.profile_tokens`.
   `usage.prompt_tokens` is something else: the sum of the `result` usages,
   so one turn of N requests is about N times the profile plus what the
