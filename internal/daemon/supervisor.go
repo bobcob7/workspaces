@@ -106,7 +106,7 @@ type watchedRunner struct {
 // claude-headless sessions (claudehost.Manager); nil refuses such runs.
 //
 //nolint:gocritic // hugeParam: the config is taken by value, as the daemon hands it over once.
-func NewSupervisor(cfg SupervisorConfig, procs processReader, starter processStarter, headless headlessSessions, log *slog.Logger) *Supervisor { //nolint:revive // unexported-return is about results; the consumer interface is the point.
+func NewSupervisor(cfg SupervisorConfig, procs processReader, starter processStarter, headless headlessSessions, log *slog.Logger) *Supervisor {
 	withDefaults(&cfg)
 	return &Supervisor{
 		cfg:      cfg,
@@ -758,7 +758,7 @@ func (s *Supervisor) Stop(ctx context.Context, id string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if err := s.beginStop(ctx, id); err != nil {
+	if err = s.beginStop(ctx, id); err != nil {
 		return false, err
 	}
 	stopped := false
@@ -894,7 +894,7 @@ func (s *Supervisor) Send(ctx context.Context, id, text string) error {
 	if err := s.checkHeadless(id); err != nil {
 		return err
 	}
-	return s.headlessError(id, s.headless.Send(ctx, id, text))
+	return headlessError(id, s.headless.Send(ctx, id, text))
 }
 
 // Approve answers the pending approval of workspace id's claude-headless
@@ -903,7 +903,7 @@ func (s *Supervisor) Approve(ctx context.Context, id string, d session.Decision)
 	if err := s.checkHeadless(id); err != nil {
 		return err
 	}
-	return s.headlessError(id, s.headless.Approve(ctx, id, d))
+	return headlessError(id, s.headless.Approve(ctx, id, d))
 }
 
 // checkHeadless is nil when workspace id is a claude-headless run with a live
@@ -923,7 +923,7 @@ func (s *Supervisor) checkHeadless(id string) error {
 }
 
 // headlessError is session_not_running for a session that ended on the way.
-func (s *Supervisor) headlessError(id string, err error) error {
+func headlessError(id string, err error) error {
 	if errors.Is(err, session.ErrNotRunning) || errors.Is(err, session.ErrNoSession) {
 		return notRunning(id)
 	}

@@ -387,7 +387,7 @@ func TestHeadless(t *testing.T) {
 		assert.Equal(t, "interrupted", item.Outcome, "stdout %s stderr %s", res.Stdout, res.Stderr)
 		require.NotNil(t, item.Blocked, "stdout %s", res.Stdout)
 		assert.Equal(t, "interrupted", item.Blocked.Reason)
-		assert.Equal(t, before, len(e.requests(t)), "a request reached the fake after the restart")
+		assert.Len(t, e.requests(t), before, "a request reached the fake after the restart")
 		require.Equal(t, 204, deleteFaults(t, e.fake.control).StatusCode)
 		cont := e.run(t, e.home, e.path(), "continue", "--json", id)
 		assert.Zero(t, cont.Code, "stdout %s stderr %s", cont.Stdout, cont.Stderr)
