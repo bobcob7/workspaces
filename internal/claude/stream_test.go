@@ -299,3 +299,11 @@ func TestControlResponse(t *testing.T) {
 		assert.Equal(t, byte('\n'), line[len(line)-1])
 	})
 }
+
+func TestInterruptRequest(t *testing.T) {
+	t.Parallel()
+	line := InterruptRequest("ws-stop-1")
+	assert.JSONEq(t, `{"type":"control_request","request_id":"ws-stop-1","request":{"subtype":"interrupt"}}`, string(line))
+	assert.Equal(t, byte('\n'), line[len(line)-1])
+	assert.Equal(t, 1, bytes.Count(line, []byte("\n")))
+}
