@@ -452,7 +452,7 @@ func (e *hlEnv) busyChild(t *testing.T) (id, marker string) {
 	require.Eventually(t, func() bool { return markerRunning(t, marker) }, toolWait, pollEvery, "the tool never started; status %v", e.status(id))
 	t.Cleanup(func() {
 		if markerRunning(t, marker) {
-			_ = exec.CommandContext(context.Background(), "pkill", "-KILL", "-f", marker).Run() //nolint:gosec // a unique marker of this test's own tool.
+			_ = exec.CommandContext(context.Background(), "pkill", "-KILL", "-f", marker).Run()
 		}
 	})
 	return id, marker

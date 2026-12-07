@@ -725,7 +725,7 @@ func TestSession_Stop(t *testing.T) {
 		require.NoError(t, s.Stop(t.Context()))
 		assert.Less(t, time.Since(begin), 3*time.Second)
 		assert.False(t, processAlive(tool), "the tool was killed with claude")
-		assert.ErrorIs(t, syscall.Kill(-group, 0), syscall.ESRCH, "no process is left in claude's group")
+		require.ErrorIs(t, syscall.Kill(-group, 0), syscall.ESRCH, "no process is left in claude's group")
 		st := r.status(t)
 		require.NotNil(t, st.Exit)
 		assert.Equal(t, "stopped", *st.Exit)

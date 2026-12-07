@@ -513,8 +513,8 @@ Life of one session:
    running Bash tool (`python3 -c 'import time;time.sleep(300)'`) dies at
    once, `claude` answers `control_response` success, ends the turn with
    a `result` (`subtype: error_during_execution`, `is_error: true`,
-   `terminal_reason: aborted_tools`) and exits 1 on the closed stdin (0 if
-   nothing ran), also when stdin is closed right after the request. After
+   `terminal_reason: aborted_tools`) and exits 1 on the closed stdin
+   also when stdin is closed right after the request. After
    the grace (**5 s**, `SessionConfig.Grace`) SIGTERM the group; **5 s**
    later (`KillWait`, 10 s after the stop began) SIGKILL the group (never
    SIGKILL `claude` alone: it orphans tool processes, C§f F5). `claude`

@@ -390,7 +390,7 @@ func UserTurn(text string) []byte {
 // interruptRequest is the stdin line that interrupts the turn in flight.
 type interruptRequest struct {
 	Type      string           `json:"type"`
-	RequestID string           `json:"request_id"` //nolint:tagliatelle // the wire name is snake_case.
+	RequestID string           `json:"request_id"`
 	Request   interruptSubtype `json:"request"`
 }
 
