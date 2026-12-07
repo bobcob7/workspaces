@@ -93,6 +93,8 @@ empty for a shell:
 - `config_dir`: the `CLAUDE_CONFIG_DIR` the session runs with, empty for the
   base config.
 
+Every read and write of the record goes through the `SessionStore` interface (`internal/workspace/sessionstore.go`); the file store keeps `state/<id>/session`, and `Store` applies the version and kind checks above it.
+
 A headless record has `kind = "runner"`, `runner = "claude-headless"`, and
 a `provider_session` that is a uuid.
 
