@@ -1,4 +1,4 @@
-# claude-headless: measured constraints
+# agent-sessions: measured constraints
 
 What the design rests on, measured on 2026-12-06 in the ws-online pod
 (Linux 6.18.63-talos, 48 cores, 128 GiB), Claude Code **2.1.337**, `ws`

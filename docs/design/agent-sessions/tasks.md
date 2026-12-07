@@ -1,6 +1,6 @@
-# claude-headless: tasks
+# agent-sessions: tasks
 
-Design: [design.md](design.md). ADR: [0092](../../adrs/0092-claude-headless-runner.md).
+Design: [design.md](design.md). ADR: [0092](../../adrs/0092-agent-sessions.md).
 **Every task: read [constraints.md](constraints.md) first**, especially
 "Environment limits for implementers".
 
@@ -180,7 +180,7 @@ go generate ./internal/cli ./internal/lifetime && go build ./... && go test -p 2
 `internal/fakeanthropic/testdata/default.yaml`,
 `internal/fakeanthropic/cmd/cmd.go`, `cmd/fake-anthropic/main.go`,
 `Makefile`, `e2e/claude/harness_test.go`, `e2e/claude/fake_test.go`,
-`docs/design/claude-headless/fake-anthropic.md` (a short reference: flags,
+`docs/design/agent-sessions/fake-anthropic.md` (a short reference: flags,
 rules, faults, control API).
 
 **Do:** design §4, modelled on `internal/fakeollama` (read its `server.go`,

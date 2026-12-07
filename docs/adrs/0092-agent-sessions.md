@@ -50,7 +50,7 @@ into Claude?
 
 All measured on Claude Code 2.1.337 against a fake Messages API, details
 and commands in
-[constraints.md](../design/claude-headless/constraints.md)[^measured].
+[constraints.md](../design/agent-sessions/constraints.md)[^measured].
 
 - `claude -p --input-format stream-json --output-format stream-json`
   runs the whole agent loop in one process; several user turns go in on
@@ -108,7 +108,7 @@ status vocabulary (`starting`, `working`, `idle`, `needs_approval`,
 `signed_out`, `limited`, `stopped`, `failed`). `claude-headless` is its
 first provider; the `ws` runner and the `--bg` path keep their code and
 are wrapped later. Signatures are in the
-[design](../design/claude-headless/design.md).
+[design](../design/agent-sessions/design.md).
 
 **D2. A host process per session.** The daemon's existing supervisor
 starts `ws runner claude <id>` exactly as it starts `ws runner run <id>`.
@@ -333,5 +333,5 @@ the host's status for headless children, and from `claude agents
 
 ## References
 
-[^measured]: Measured 2026-12-06 in the ws-online pod, Linux 6.18.63-talos, Claude Code 2.1.337, against a local fake Anthropic Messages API (`ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY=fake`), fresh `CLAUDE_CONFIG_DIR`s, one run per case. Owner-run token sizes from `measure-minimal.sh` (Haiku, real login). Full commands and outputs: [constraints.md](../design/claude-headless/constraints.md).
+[^measured]: Measured 2026-12-06 in the ws-online pod, Linux 6.18.63-talos, Claude Code 2.1.337, against a local fake Anthropic Messages API (`ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY=fake`), fresh `CLAUDE_CONFIG_DIR`s, one run per case. Owner-run token sizes from `measure-minimal.sh` (Haiku, real login). Full commands and outputs: [constraints.md](../design/agent-sessions/constraints.md).
 [^legal]: Anthropic, "Legal and compliance." <https://code.claude.com/docs/en/legal-and-compliance> (accessed 2026-12-06, as quoted in the off-daemon study). "Anthropic does not permit third-party developers to offer Claude.ai login into their own applications, or to route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users."

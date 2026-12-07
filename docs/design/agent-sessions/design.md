@@ -1,6 +1,6 @@
-# claude-headless: design
+# agent-sessions: design
 
-The design behind [ADR 0092](../../adrs/0092-claude-headless-runner.md).
+The design behind [ADR 0092](../../adrs/0092-agent-sessions.md).
 Facts it relies on, with commands and outputs, are in
 [constraints.md](constraints.md) (cited as **C§a** … **C§g**). The task
 split is in [tasks.md](tasks.md).
