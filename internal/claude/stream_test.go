@@ -81,6 +81,15 @@ func TestParseStreamEvent(t *testing.T) {
 			Content:   "first-run-one\nsecond line",
 		}}}, ev.Message)
 	})
+	t.Run("a tool result keeps only its text parts", func(t *testing.T) {
+		t.Parallel()
+		line := []byte(`{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":[{"type":"text","text":"kept"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgo="}},{"type":"text","text":"also kept"}]}]}}`)
+		ev, err := ParseStreamEvent(line)
+		require.NoError(t, err)
+		require.NotNil(t, ev.Message)
+		require.Len(t, ev.Message.Blocks, 1)
+		assert.Equal(t, "kept\nalso kept", ev.Message.Blocks[0].Content)
+	})
 	t.Run("result success", func(t *testing.T) {
 		t.Parallel()
 		ev := parseFixture(t, "result_success")[0]
@@ -95,6 +104,13 @@ func TestParseStreamEvent(t *testing.T) {
 			Usage:          StreamUsage{InputTokens: 20, OutputTokens: 10},
 			CostUSD:        0.0004,
 		}, ev.Result)
+	})
+	t.Run("result counts the permission denials", func(t *testing.T) {
+		t.Parallel()
+		ev := parseFixture(t, "result_denied")[0]
+		require.NotNil(t, ev.Result)
+		assert.Equal(t, 2, ev.Result.Denials)
+		assert.Equal(t, "could not run them", ev.Result.Text)
 	})
 	t.Run("result 429 is a rate limit", func(t *testing.T) {
 		t.Parallel()
