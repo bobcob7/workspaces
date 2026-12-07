@@ -6,7 +6,7 @@ PLATFORMS := darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64 win
 # filtered from packages that also have unix-only tests.
 WINDOWS_TESTS := ./internal/lockfile ./internal/privfile ./internal/procgroup ./internal/envproto ./internal/redact ./internal/power ./internal/llm ./internal/telemetry
 
-.PHONY: build windows-exe test test-race test-windows fakes e2e-runner e2e-wiki e2e-claude measure-profile lint fmt generate dist clean desktop desktop-dev desktop-test online online-image online-smoke
+.PHONY: build windows-exe test test-race test-windows fakes e2e-runner e2e-wiki e2e-claude measure-profile check-scripts lint fmt generate dist clean desktop desktop-dev desktop-test online online-image online-smoke
 
 build:
 	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o $(BIN)/ws ./cmd/ws
@@ -63,10 +63,17 @@ e2e-claude: build fakes
 
 # The headless claude profile's cost (design section 6.3). REAL=1 uses the
 # user's own login and spends real tokens.
-measure-profile:
+measure-profile: fakes
 	REAL=$(REAL) BIN=$(BIN) bash scripts/measure-profile.sh
 
-lint:
+# The scripts run on macOS, whose bash is 3.2 and whose tools are BSD: this
+# greps for what breaks there (scripts/check-portable.sh), and runs shellcheck
+# when it is installed. Part of lint.
+check-scripts:
+	bash scripts/check-portable.sh
+	@if command -v shellcheck >/dev/null 2>&1; then shellcheck scripts/*.sh; else echo "shellcheck not installed: skipped"; fi
+
+lint: check-scripts
 	go tool golangci-lint run ./...
 	go tool golangci-lint run --build-tags e2e ./e2e/...
 	@# ADR 0003: git runs only through internal/git.
