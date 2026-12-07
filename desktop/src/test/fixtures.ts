@@ -699,6 +699,7 @@ export const fakeApi = (overrides: Partial<Api> = {}): Api => ({
   removeEntry: vi.fn(async () => undefined),
   renameWorkspace: vi.fn(async (id: string, name: string) => ({ id, name })),
   setWorkspaceHidden: vi.fn(async (id: string, hidden: boolean) => ({ id, hidden })),
+  resetProgress: vi.fn(async (id: string) => ({ id, reset: { own: false, forgotten: 0 } })),
   stopAgent: vi.fn(async () => undefined),
   runnerStop: vi.fn(async (workspaceId: string) => ({ id: workspaceId, session: "", stopped: true, warnings: [] })),
   restoreAgents: vi.fn(async () => []),
