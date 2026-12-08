@@ -712,7 +712,9 @@ type pagedMail struct {
 func (p pagedMail) Query(_ context.Context, _ string, q mail.Query) ([]mail.Entry, error) { //nolint:gocritic // hugeParam: the mailStore signature.
 	var out []mail.Entry
 	for seq := q.AfterSeq + 1; seq <= int64(p.n) && len(out) < q.Limit; seq++ {
-		out = append(out, mail.Entry{Message: mail.Message{ID: fmt.Sprintf("m-%d", seq), Seq: seq}})
+		var e mail.Entry
+		e.ID, e.Seq = fmt.Sprintf("m-%d", seq), seq
+		out = append(out, e)
 	}
 	return out, nil
 }
