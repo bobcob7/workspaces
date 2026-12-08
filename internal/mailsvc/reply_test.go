@@ -165,6 +165,30 @@ func TestServiceReply(t *testing.T) {
 			require.NotEmpty(t, f.notify.NotifyCalls())
 			assert.Equal(t, "kid", f.notify.NotifyCalls()[0].Workspace)
 		})
+		t.Run("reads and writes the mailbox of the tree that holds the named workspace", func(t *testing.T) {
+			f := newFixture(t)
+			q := askedPerson(f, mail.KindQuestion)
+			root, ok := f.tree.Root("kid")
+			require.True(t, ok)
+			require.Equal(t, "boss", root)
+			f.mem.appendRoots, f.mem.queryRoots = nil, nil
+			_, err := f.svc.Reply(t.Context(), person, mailapi.ReplyRequest{ID: q.ID, Body: "v2", Workspace: "kid"})
+			require.NoError(t, err)
+			require.NotEmpty(t, f.mem.queryRoots)
+			for _, r := range f.mem.queryRoots {
+				assert.Equal(t, root, r)
+			}
+			assert.Equal(t, []string{root}, f.mem.appendRoots)
+			assert.Equal(t, root, f.mem.rootOf[f.mem.appends[len(f.mem.appends)-1].ID])
+		})
+		t.Run("a workspace of another tree does not find the message", func(t *testing.T) {
+			f := newFixture(t)
+			q := askedPerson(f, mail.KindQuestion)
+			n := len(f.mem.appends)
+			_, err := f.svc.Reply(t.Context(), person, mailapi.ReplyRequest{ID: q.ID, Body: "v2", Workspace: "other"})
+			assertCode(t, err, mailapi.CodeNoMessage)
+			assert.Len(t, f.mem.appends, n)
+		})
 		t.Run("decides an approval request", func(t *testing.T) {
 			f := newFixture(t)
 			q := askedPerson(f, mail.KindApprovalRequest)
@@ -202,8 +226,9 @@ func TestServiceReply(t *testing.T) {
 }
 
 // askedPerson stores a question (or kind) from kid to the person.
+// The message is in the mailbox of the root of kid's tree.
 func askedPerson(f *fixture, kind mail.Kind) mail.Entry {
-	return f.mem.add(mail.Message{
+	return f.mem.addIn("boss", mail.Message{
 		Kind: kind, From: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"},
 		To: mail.Party{Kind: mail.PartyPerson}, Body: "ok?",
 	}, mail.StateQueued)

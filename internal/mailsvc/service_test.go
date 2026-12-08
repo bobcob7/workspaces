@@ -75,11 +75,17 @@ type memStore struct {
 	entries []mail.Entry
 	seq     int64
 	appends []mail.Message
+	// rootOf is the mailbox an entry was stored in; an entry added without
+	// one is visible from every root. appendRoots and queryRoots are the root
+	// of each Append and Query call, in order.
+	rootOf      map[string]string
+	appendRoots []string
+	queryRoots  []string
 	// appendErr, when set, is what Append returns instead of storing.
 	appendErr error
 }
 
-func (s *memStore) append(_ context.Context, _ string, m mail.Message) (mail.Message, error) { //nolint:gocritic // hugeParam: the signature of mail.Store.
+func (s *memStore) append(_ context.Context, root string, m mail.Message) (mail.Message, error) { //nolint:gocritic // hugeParam: the signature of mail.Store.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.appendErr != nil {
@@ -102,6 +108,13 @@ func (s *memStore) append(_ context.Context, _ string, m mail.Message) (mail.Mes
 	}
 	m.V, m.CreatedAt = mail.Version, testNow
 	s.appends = append(s.appends, m)
+	s.appendRoots = append(s.appendRoots, root)
+	if root != "" {
+		if s.rootOf == nil {
+			s.rootOf = map[string]string{}
+		}
+		s.rootOf[m.ID] = root
+	}
 	if m.ReplyTo != "" && (m.Kind == mail.KindAnswer || m.Kind == mail.KindDecision) {
 		for i := range s.entries {
 			if s.entries[i].ID == m.ReplyTo && s.entries[i].State != mail.StateAnswered {
@@ -125,13 +138,16 @@ func (s *memStore) receipt(_ context.Context, _ string, r mail.Receipt) error { 
 	return mail.ErrNoMessage
 }
 
-func (s *memStore) query(_ context.Context, _ string, q mail.Query) ([]mail.Entry, error) { //nolint:gocritic // hugeParam: the signature of mail.Store.
+func (s *memStore) query(_ context.Context, root string, q mail.Query) ([]mail.Entry, error) { //nolint:gocritic // hugeParam: the signature of mail.Store.
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.queryRoots = append(s.queryRoots, root)
 	var out []mail.Entry
 	for i := range s.entries {
 		e := s.entries[i]
 		switch {
+		case s.rootOf[e.ID] != "" && s.rootOf[e.ID] != root:
+			continue
 		case q.ID != "" && e.ID != q.ID,
 			q.From != "" && e.From.Workspace != q.From,
 			q.To != "" && e.To.Workspace != q.To,
@@ -157,6 +173,18 @@ func (s *memStore) add(m mail.Message, state mail.State) mail.Entry { //nolint:g
 	defer s.mu.Unlock()
 	s.entries[len(s.entries)-1].State = state
 	return s.entries[len(s.entries)-1]
+}
+
+// addIn stores an entry in the mailbox of root.
+func (s *memStore) addIn(root string, m mail.Message, state mail.State) mail.Entry { //nolint:gocritic // hugeParam: a test helper.
+	e := s.add(m, state)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.rootOf == nil {
+		s.rootOf = map[string]string{}
+	}
+	s.rootOf[e.ID] = root
+	return e
 }
 
 type fixture struct {
