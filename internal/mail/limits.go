@@ -189,7 +189,7 @@ func checkShare(root string, m *Message, log []Entry) error {
 	if err != nil {
 		return err
 	}
-	var mine, all, mineBytes, allBytes = 1, 1, size, size
+	mine, all, mineBytes, allBytes := 1, 1, size, size
 	for i := range log {
 		e := &log[i]
 		if e.From.Kind != PartyAgent || e.From.Workspace == root {

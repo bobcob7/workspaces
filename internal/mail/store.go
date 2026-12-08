@@ -86,6 +86,8 @@ func (s *FileStore) dir(root string) (string, error) {
 	return filepath.Join(s.stateDir, root, mailDir), nil
 }
 
+// Append stores m under the mailbox's exclusive file lock, so processes sharing the log
+// see one seq order.
 func (s *FileStore) Append(ctx context.Context, root string, m Message) (Message, error) { //nolint:gocritic // hugeParam: Store takes Message by value (design §4.4).
 	if !m.Kind.Valid() {
 		return Message{}, fmt.Errorf("appending a message: unknown kind %q", m.Kind)
@@ -145,6 +147,7 @@ func stamp(root string, m *Message, lg *folded, now time.Time) error {
 	return checkShare(root, m, lg.entries)
 }
 
+// Receipt appends r under the exclusive file lock; the fold applies it only if it advances the message.
 func (s *FileStore) Receipt(ctx context.Context, root string, r Receipt) error { //nolint:gocritic // hugeParam: Store takes Receipt by value (design §4.4).
 	if !r.State.Valid() {
 		return fmt.Errorf("appending a receipt: unknown state %q", r.State)
@@ -172,6 +175,7 @@ func (s *FileStore) Receipt(ctx context.Context, root string, r Receipt) error {
 	return writeLine(dir, logLine{Receipt: &r})
 }
 
+// Query reads and folds the whole log under a shared file lock.
 func (s *FileStore) Query(ctx context.Context, root string, q Query) ([]Entry, error) { //nolint:gocritic // hugeParam: Store takes Query by value (design §4.4).
 	dir, err := s.dir(root)
 	if err != nil {
@@ -315,19 +319,11 @@ func (s *FileStore) fold(lg *folded, root string, n int, raw []byte) {
 // stateRank orders the states of design §4.3 by how far along a message is.
 // queued and held are one rank: a cancel's hold and its release go both ways.
 func stateRank(s State) int {
-	switch s {
-	case StateWritten:
-		return 1
-	case StateDelivered:
-		return 2
-	case StateRead:
-		return 3
-	case StateCancelled, StateExpired:
-		return 4
-	case StateAnswered:
-		return 5
-	}
-	return 0
+	return stateRanks[s] // queued, held and any other state rank 0
+}
+
+var stateRanks = map[State]int{ //nolint:gochecknoglobals // a read-only table.
+	StateWritten: 1, StateDelivered: 2, StateRead: 3, StateCancelled: 4, StateExpired: 4, StateAnswered: 5,
 }
 
 // advances reports whether a receipt of state next moves a message that is in
@@ -340,8 +336,7 @@ func advances(cur, next State) bool {
 	if cur == StateAnswered {
 		return false
 	}
-	switch next {
-	case StateQueued, StateHeld:
+	if next == StateQueued || next == StateHeld {
 		return stateRank(cur) <= stateRank(StateWritten)
 	}
 	return stateRank(next) > stateRank(cur)

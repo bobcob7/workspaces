@@ -23,7 +23,7 @@ type fakeMail struct {
 	receipts   []mail.Receipt
 }
 
-func (f *fakeMail) Query(_ context.Context, _ string, q mail.Query) ([]mail.Entry, error) {
+func (f *fakeMail) Query(_ context.Context, _ string, q mail.Query) ([]mail.Entry, error) { //nolint:gocritic // hugeParam: mailStore takes Query by value.
 	f.queries = append(f.queries, q)
 	if f.queryErr != nil {
 		return nil, f.queryErr
@@ -49,7 +49,7 @@ func (f *fakeMail) Query(_ context.Context, _ string, q mail.Query) ([]mail.Entr
 	return out, nil
 }
 
-func (f *fakeMail) Receipt(_ context.Context, _ string, r mail.Receipt) error {
+func (f *fakeMail) Receipt(_ context.Context, _ string, r mail.Receipt) error { //nolint:gocritic // hugeParam: mailStore takes Receipt by value.
 	f.receipts = append(f.receipts, r)
 	return f.receiptErr
 }
@@ -138,7 +138,7 @@ func TestSession_inboxFailures(t *testing.T) {
 		s := inboxSession(t, files, workspace, &fakeMail{queryErr: boom})
 		frames, err := s.inbox(t.Context())
 		require.ErrorIs(t, err, boom)
-		assert.ErrorContains(t, err, "reading the queued messages of ws-1")
+		require.ErrorContains(t, err, "reading the queued messages of ws-1")
 		assert.Empty(t, frames)
 	})
 	t.Run("a failing Lineage is returned, wrapped, before the mailbox is read", func(t *testing.T) {
@@ -150,7 +150,7 @@ func TestSession_inboxFailures(t *testing.T) {
 		s.in.Store = erroringLineage{Store: machine.NewStore(stateDir(files)), err: boom}
 		frames, err := s.inbox(t.Context())
 		require.ErrorIs(t, err, boom)
-		assert.ErrorContains(t, err, "finding the lineage of ws-1")
+		require.ErrorContains(t, err, "finding the lineage of ws-1")
 		assert.Empty(t, frames)
 		assert.Empty(t, f.queries)
 	})

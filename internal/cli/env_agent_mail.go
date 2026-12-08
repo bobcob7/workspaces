@@ -27,11 +27,8 @@ func (o *agentOperations) mailAppend(ctx context.Context, a *envproto.MailAppend
 	if err := jsonv2.Unmarshal(a.Message, &msg); err != nil {
 		return nil, mailUsage("the message isn't a mail message")
 	}
-	if msg.From.Kind != mail.PartyAgent || msg.From.Workspace == "" || msg.To.Kind != mail.PartyAgent || msg.To.Workspace == "" {
-		return nil, mailUsage("a message between environments goes from one workspace to another")
-	}
-	if !mail.ValidID(msg.From.Workspace) || !mail.ValidID(msg.To.Workspace) {
-		return nil, mailUsage("a workspace id in a message must be 1 to 80 letters, digits, or . _ : -")
+	if err := checkRemoteEnds(&msg); err != nil {
+		return nil, err
 	}
 	list, err := o.app.workspaces.List()
 	if err != nil {
@@ -55,6 +52,19 @@ func (o *agentOperations) mailAppend(ctx context.Context, a *envproto.MailAppend
 		return nil, err
 	}
 	return storeMail(ctx, o.app.mail, root, &msg)
+}
+
+// checkRemoteEnds refuses a message that is not from one agent workspace to
+// another, or whose workspace ids are not plain tokens: an id from another
+// environment reaches a model's input in frames and notices.
+func checkRemoteEnds(msg *mail.Message) error {
+	if msg.From.Kind != mail.PartyAgent || msg.From.Workspace == "" || msg.To.Kind != mail.PartyAgent || msg.To.Workspace == "" {
+		return mailUsage("a message between environments goes from one workspace to another")
+	}
+	if !mail.ValidID(msg.From.Workspace) || !mail.ValidID(msg.To.Workspace) {
+		return mailUsage("a workspace id in a message must be 1 to 80 letters, digits, or . _ : -")
+	}
+	return nil
 }
 
 // mailIDPattern is what a message id may be (design C10).
