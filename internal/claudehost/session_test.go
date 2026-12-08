@@ -372,9 +372,11 @@ func TestSession_Open(t *testing.T) {
 			ChildPID: cmd.Process.Pid, ChildStartedAt: start.Truncate(time.Second),
 		}))
 		r.open(t)
+		// Open returns as soon as the stale claude is gone or has been sent SIGKILL;
+		// cmd.Wait reaps it a moment later, which a slow runner (macOS) can stretch.
 		select {
 		case <-exited:
-		default:
+		case <-time.After(waitFor):
 			require.FailNow(t, "the stale claude was still running after Open")
 		}
 		assert.Equal(t, 143, cmd.ProcessState.ExitCode(), "SIGTERM first, so the fake's own exit 143, not a kill")
@@ -406,9 +408,11 @@ func TestSession_Open(t *testing.T) {
 			ChildPID: cmd.Process.Pid, ChildStartedAt: start.Truncate(time.Second),
 		}))
 		r.open(t)
+		// Open returns as soon as the stale claude is gone or has been sent SIGKILL;
+		// cmd.Wait reaps it a moment later, which a slow runner (macOS) can stretch.
 		select {
 		case <-exited:
-		default:
+		case <-time.After(waitFor):
 			require.FailNow(t, "the stale claude was still running after Open")
 		}
 		assert.Equal(t, -1, cmd.ProcessState.ExitCode(), "killed by a signal, not its own exit")
