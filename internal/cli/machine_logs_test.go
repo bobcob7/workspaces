@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -221,4 +223,227 @@ func assertCliCode(t *testing.T, err error, code errorCode) {
 	var ce *cliError
 	require.ErrorAs(t, err, &ce)
 	assert.Equal(t, code, ce.code)
+}
+
+// appendEvents appends events to child's runner transcript.
+func appendEvents(t *testing.T, e *mockedApp, child string, events ...agent.Event) {
+	t.Helper()
+	files := runner.FilesFor(e.app.paths.State, child)
+	require.NoError(t, os.MkdirAll(files.Dir, 0o700))
+	tr, err := agent.OpenTranscript(files.Transcript(), nil)
+	require.NoError(t, err)
+	for _, ev := range events {
+		require.NoError(t, tr.Write(ev))
+	}
+	require.NoError(t, tr.Close())
+}
+
+// mixedEvents is a nudge, a truncated, a nudge and an exit event, seq 1 to 4.
+func mixedEvents() []agent.Event {
+	return []agent.Event{
+		{Step: 1, Kind: agent.KindNudge, Payload: agent.NudgeEvent{Reason: "first"}},
+		{Step: 1, Kind: agent.KindTruncated, Payload: agent.TruncatedEvent{EstimatedTokens: 5, PromptTokens: 1}},
+		{Step: 2, Kind: agent.KindNudge, Payload: agent.NudgeEvent{Reason: "second"}},
+		{Step: 2, Kind: agent.KindExit, Payload: agent.ExitEvent{Reason: "done"}},
+	}
+}
+
+// followSessions is an idle ws child a, whose own child a1 is idle too, so
+// a is not waiting on a busy descendant.
+func followSessions() map[string]*lifetime.Session {
+	return map[string]*lifetime.Session{"a": runnerSession(), "a1": runnerSession()}
+}
+
+func recordResult(t *testing.T, e *mockedApp, child string) {
+	t.Helper()
+	require.NoError(t, machine.NewStore(e.app.paths.State).WriteResult("boss", child, &machine.Result{
+		Verdict:    "PASS",
+		Ancestors:  []string{"plan", "boss"},
+		RecordedAt: testNow(),
+	}, nil))
+}
+
+// followLines splits follow output into its JSON objects.
+func followLines(t *testing.T, out string) []map[string]any {
+	t.Helper()
+	var lines []map[string]any
+	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
+		var m map[string]any
+		require.NoError(t, json.Unmarshal([]byte(l), &m), l)
+		lines = append(lines, m)
+	}
+	return lines
+}
+
+func TestApp_runMachineLogs_flags(t *testing.T) {
+	t.Run("the default output carries v and seq on each event", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		appendEvents(t, e, "a", mixedEvents()...)
+		require.NoError(t, e.app.runMachineLogs(t.Context(), "a", &machineLogsOptions{tail: 200}))
+		got := parseLogs(t, e.stdout.String())
+		require.Len(t, got.Events, 4)
+		assert.InDelta(t, 1, got.Events[0]["v"], 0)
+		assert.InDelta(t, 3, got.Events[2]["seq"], 0)
+	})
+	t.Run("kinds keeps only the named kinds", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		appendEvents(t, e, "a", mixedEvents()...)
+		require.NoError(t, e.app.runMachineLogs(t.Context(), "a", &machineLogsOptions{tail: 200, kinds: "nudge,exit"}))
+		got := parseLogs(t, e.stdout.String())
+		require.Len(t, got.Events, 3)
+		for _, ev := range got.Events {
+			assert.NotEqual(t, "truncated", ev["kind"])
+		}
+	})
+	t.Run("since skips the events up to that seq", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		appendEvents(t, e, "a", mixedEvents()...)
+		require.NoError(t, e.app.runMachineLogs(t.Context(), "a", &machineLogsOptions{tail: 200, since: 2}))
+		got := parseLogs(t, e.stdout.String())
+		require.Len(t, got.Events, 2)
+		assert.InDelta(t, 3, got.Events[0]["seq"], 0)
+	})
+	t.Run("tail applies after the filters", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		appendEvents(t, e, "a", mixedEvents()...)
+		require.NoError(t, e.app.runMachineLogs(t.Context(), "a", &machineLogsOptions{tail: 1, kinds: "nudge"}))
+		got := parseLogs(t, e.stdout.String())
+		require.Len(t, got.Events, 1)
+		assert.Equal(t, "second", got.Events[0]["reason"])
+		assert.True(t, got.Truncated)
+	})
+	t.Run("text puts the rendering in text and leaves events empty", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		appendEvents(t, e, "a", mixedEvents()...)
+		require.NoError(t, e.app.runMachineLogs(t.Context(), "a", &machineLogsOptions{tail: 200, format: "text"}))
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(e.stdout.Bytes(), &raw))
+		assert.Equal(t, "text", raw["format"])
+		assert.Empty(t, raw["events"])
+		var want strings.Builder
+		require.NoError(t, agent.Render(&want, mustTail(t, e, "a"), agent.FormatText))
+		assert.Equal(t, want.String(), raw["text"])
+		assert.Contains(t, raw["text"], "nudge")
+	})
+	t.Run("markdown puts the markdown rendering in text", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		appendEvents(t, e, "a", mixedEvents()...)
+		require.NoError(t, e.app.runMachineLogs(t.Context(), "a", &machineLogsOptions{tail: 200, format: "markdown"}))
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(e.stdout.Bytes(), &raw))
+		assert.Equal(t, "markdown", raw["format"])
+		var want strings.Builder
+		require.NoError(t, agent.Render(&want, mustTail(t, e, "a"), agent.FormatMarkdown))
+		assert.Equal(t, want.String(), raw["text"])
+	})
+	t.Run("an unknown format, a negative since and an empty kind are usage errors", func(t *testing.T) {
+		for _, opts := range []*machineLogsOptions{
+			{tail: 200, format: "yaml"},
+			{tail: 200, since: -1},
+			{tail: 200, kinds: "nudge,"},
+		} {
+			e := logsApp(t, followSessions(), &claudeClientMock{})
+			assertCliCode(t, e.app.runMachineLogs(t.Context(), "a", opts), codeUsage)
+		}
+	})
+	t.Run("follow-timeout outside 0..60m is a usage error", func(t *testing.T) {
+		for _, d := range []time.Duration{0, -time.Second, 61 * time.Minute} {
+			e := logsApp(t, followSessions(), &claudeClientMock{})
+			err := e.app.runMachineLogs(t.Context(), "a", &machineLogsOptions{tail: 200, follow: true, followTimeout: d})
+			assertCliCode(t, err, codeUsage)
+		}
+	})
+	t.Run("follow on a Claude --bg child is a usage error", func(t *testing.T) {
+		sess := &lifetime.Session{Kind: lifetime.KindAgent, ID: "e8cdf5d8", State: lifetime.StateIdle, Runner: lifetime.RunnerClaude}
+		e := logsApp(t, map[string]*lifetime.Session{"a": sess}, &claudeClientMock{})
+		err := e.app.runMachineLogs(t.Context(), "a", &machineLogsOptions{tail: 200, follow: true, followTimeout: time.Minute})
+		assertCliCode(t, err, codeUsage)
+		assert.Empty(t, e.stdout.String())
+	})
+}
+
+func mustTail(t *testing.T, e *mockedApp, child string) []agent.Event {
+	t.Helper()
+	events, _, err := agent.Tail(runner.FilesFor(e.app.paths.State, child).Transcript(), 1000)
+	require.NoError(t, err)
+	return events
+}
+
+func TestApp_runMachineLogs_follow(t *testing.T) {
+	t.Run("it prints the events, then ends finished when the child records a result", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		e.app.machinePoll, e.app.followPoll = time.Millisecond, time.Millisecond
+		appendEvents(t, e, "a", mixedEvents()...)
+		recordResult(t, e, "a")
+		require.NoError(t, e.app.runMachineLogs(t.Context(), "a", &machineLogsOptions{tail: 200, follow: true, followTimeout: time.Minute}))
+		lines := followLines(t, e.stdout.String())
+		require.Len(t, lines, 5)
+		for _, l := range lines[:4] {
+			ev, ok := l["event"].(map[string]any)
+			require.True(t, ok)
+			assert.NotEmpty(t, ev["kind"])
+		}
+		assert.Equal(t, map[string]any{"end": "finished"}, lines[4])
+	})
+	t.Run("it ends timeout when nothing finishes it", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		e.app.machinePoll, e.app.followPoll = time.Millisecond, time.Millisecond
+		appendEvents(t, e, "a", mixedEvents()[:1]...)
+		require.NoError(t, e.app.runMachineLogs(t.Context(), "a", &machineLogsOptions{tail: 200, follow: true, followTimeout: 50 * time.Millisecond}))
+		lines := followLines(t, e.stdout.String())
+		require.Len(t, lines, 2)
+		assert.Equal(t, map[string]any{"end": "timeout"}, lines[1])
+	})
+	t.Run("events appended while it follows are printed once each", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		e.app.machinePoll, e.app.followPoll = time.Millisecond, time.Millisecond
+		appendEvents(t, e, "a", mixedEvents()[:1]...)
+		done := make(chan error, 1)
+		go func() {
+			done <- e.app.runMachineLogs(t.Context(), "a", &machineLogsOptions{tail: 200, follow: true, followTimeout: 30 * time.Second})
+		}()
+		time.Sleep(30 * time.Millisecond)
+		appendEvents(t, e, "a", mixedEvents()[2:]...)
+		time.Sleep(30 * time.Millisecond)
+		recordResult(t, e, "a")
+		require.NoError(t, <-done)
+		lines := followLines(t, e.stdout.String())
+		require.Len(t, lines, 4)
+		var seqs []float64
+		for _, l := range lines[:3] {
+			seqs = append(seqs, l["event"].(map[string]any)["seq"].(float64))
+		}
+		assert.Equal(t, []float64{1, 2, 3}, seqs)
+		assert.Equal(t, map[string]any{"end": "finished"}, lines[3])
+	})
+	t.Run("since and kinds apply to what it prints", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		e.app.machinePoll, e.app.followPoll = time.Millisecond, time.Millisecond
+		appendEvents(t, e, "a", mixedEvents()...)
+		recordResult(t, e, "a")
+		require.NoError(t, e.app.runMachineLogs(t.Context(), "a", &machineLogsOptions{tail: 200, since: 1, kinds: "nudge", follow: true, followTimeout: time.Minute}))
+		lines := followLines(t, e.stdout.String())
+		require.Len(t, lines, 2)
+		assert.InDelta(t, 3, lines[0]["event"].(map[string]any)["seq"], 0)
+	})
+	t.Run("text format prints text objects", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		e.app.machinePoll, e.app.followPoll = time.Millisecond, time.Millisecond
+		appendEvents(t, e, "a", mixedEvents()...)
+		recordResult(t, e, "a")
+		require.NoError(t, e.app.runMachineLogs(t.Context(), "a", &machineLogsOptions{tail: 200, format: "text", follow: true, followTimeout: time.Minute}))
+		lines := followLines(t, e.stdout.String())
+		require.Len(t, lines, 2)
+		assert.Contains(t, lines[0]["text"], "nudge")
+		assert.NotContains(t, lines[0], "event")
+		assert.Equal(t, map[string]any{"end": "finished"}, lines[1])
+	})
+	t.Run("a cancelled context stops it with an error", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		e.app.machinePoll, e.app.followPoll = time.Millisecond, time.Millisecond
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		err := e.app.runMachineLogs(ctx, "a", &machineLogsOptions{tail: 200, follow: true, followTimeout: time.Minute})
+		require.ErrorIs(t, err, context.Canceled)
+	})
 }

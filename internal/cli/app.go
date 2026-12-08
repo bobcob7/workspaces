@@ -83,6 +83,8 @@ type App struct {
 	reviewPoll time.Duration
 	// machinePoll is how often ws machine wait reads the sessions.
 	machinePoll time.Duration
+	// followPoll is how often ws machine logs --follow reads the transcript.
+	followPoll time.Duration
 	// remotePoll is how often ws machine wait asks an environment about a child there.
 	remotePoll time.Duration
 	// continuePoll is how often ws continue --watch runs a pass.
@@ -180,6 +182,7 @@ func New(version string, stdin io.Reader, stdout, stderr io.Writer, configs conf
 		getwd:          os.Getwd,
 		reviewPoll:     defaultReviewPoll,
 		machinePoll:    defaultMachinePoll,
+		followPoll:     defaultFollowPoll,
 		remotePoll:     defaultRemoteWaitPoll,
 		continuePoll:   defaultContinuePoll,
 		awake:          power.Reader{},
