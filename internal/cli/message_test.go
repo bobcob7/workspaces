@@ -2,7 +2,9 @@ package cli
 
 import (
 	"context"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -67,8 +69,7 @@ func TestMessage_send(t *testing.T) {
 		require.Equal(t, exitOK, runMessage(t, e, "send", "a", "hello"), e.stderr.String())
 		stored := storedAll(t, e)
 		require.Len(t, stored, 1)
-		assert.Contains(t, e.stdout.String(), stored[0].ID)
-		assert.NotContains(t, e.stdout.String(), "{")
+		assert.Equal(t, stored[0].ID+" instruction to a: queued\n", e.stdout.String())
 	})
 	t.Run("inside a workspace with no agent session it is allowed", func(t *testing.T) {
 		e := newMailApp(t)
@@ -119,10 +120,25 @@ func TestMessage_list(t *testing.T) {
 		require.Equal(t, exitOK, runMessage(t, e, "--json", "list", "other"), e.stderr.String())
 		assert.Empty(t, inboxMessages(t, jsonObjectOf(t, e.stdout.String())))
 	})
+	t.Run("as text, one line per message", func(t *testing.T) {
+		e := newMailApp(t)
+		e.outside()
+		require.Equal(t, exitOK, runMessage(t, e, "send", "a", "do   it\nnow"), e.stderr.String())
+		require.Equal(t, exitOK, runMessage(t, e, "list", "a"), e.stderr.String())
+		lines := strings.Split(strings.TrimSpace(e.stdout.String()), "\n")
+		require.Len(t, lines, 1)
+		fields := strings.Split(lines[0], "\t")
+		require.Len(t, fields, 5)
+		assert.Equal(t, "instruction", fields[1])
+		assert.Equal(t, "queued", fields[2])
+		assert.Equal(t, "a", fields[3])
+		assert.Equal(t, "do it now", fields[4])
+	})
 	t.Run("--open lists only the questions to you that nobody has answered", func(t *testing.T) {
 		e := newMailApp(t)
 		e.outside()
 		q := seed(t, e, &mail.Message{Kind: mail.KindQuestion, From: agentParty("a"), To: personParty(), Body: "which branch?"})
+		require.Equal(t, exitOK, runMessage(t, e, "send", "--kind", "question", "a", "which one?"), e.stderr.String())
 		require.Equal(t, exitOK, runMessage(t, e, "--json", "list", "--open"), e.stderr.String())
 		open := inboxMessages(t, jsonObjectOf(t, e.stdout.String()))
 		require.Len(t, open, 1)
@@ -179,6 +195,23 @@ func TestMessage_reply(t *testing.T) {
 		assert.True(t, decision.Decision.Allow)
 		assert.Equal(t, q.ID, decision.Decision.RequestID)
 		assert.Equal(t, agentParty("a"), decision.To)
+	})
+	t.Run("--allow on a question is not_a_question", func(t *testing.T) {
+		e := newMailApp(t)
+		e.outside()
+		q := seed(t, e, &mail.Message{Kind: mail.KindQuestion, From: agentParty("a"), To: personParty(), Body: "which branch?"})
+		require.Equal(t, exitRefused, runMessage(t, e, "--json", "reply", q.ID, "--allow", "x"))
+		assert.Equal(t, "not_a_question", mailErrCode(t, e))
+		assert.Len(t, storedAll(t, e), 1)
+	})
+	t.Run("an expired question takes no answer", func(t *testing.T) {
+		e := newMailApp(t)
+		e.outside()
+		past := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+		q := seed(t, e, &mail.Message{Kind: mail.KindQuestion, From: agentParty("a"), To: personParty(), Body: "x", ExpiresAt: &past})
+		require.Equal(t, exitRefused, runMessage(t, e, "--json", "reply", q.ID, "main"))
+		assert.Equal(t, "not_a_question", mailErrCode(t, e))
+		assert.Len(t, storedAll(t, e), 1)
 	})
 	t.Run("a question takes one answer", func(t *testing.T) {
 		e := newMailApp(t)

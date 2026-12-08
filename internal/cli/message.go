@@ -212,46 +212,16 @@ func (a *App) runMessageList(ctx context.Context, args []string, opts *messageLi
 	if err != nil {
 		return fmt.Errorf("listing workspaces: %w", err)
 	}
-	roots := personRoots(list)
-	peer := ""
-	if len(args) == 1 {
-		ws, err := a.workspaces.Find(args[0])
-		if err != nil {
-			return domainError(err)
-		}
-		peer = ws.ID
-		roots = []string{machine.Root(list, ws.ID)}
+	roots, peer, err := a.personScope(list, args)
+	if err != nil {
+		return err
 	}
-	now := a.now()
-	var found []mail.Entry
-	for _, root := range roots {
-		entries, err := a.queryAll(ctx, root, &mail.Query{Party: mail.PartyPerson})
-		if err != nil {
-			return err
-		}
-		for i := range entries {
-			e := &entries[i]
-			if peer != "" && personPeer(e) != peer {
-				continue
-			}
-			if opts.open && !awaitsPerson(e, now) {
-				continue
-			}
-			found = append(found, *e)
-		}
+	found, err := a.personMessages(ctx, roots, peer, opts.open, a.now())
+	if err != nil {
+		return err
 	}
-	slices.SortFunc(found, func(x, y mail.Entry) int {
-		return cmp.Or(x.CreatedAt.Compare(y.CreatedAt), strings.Compare(x.ID, y.ID))
-	})
 	if !a.global.json {
-		for i := range found {
-			e := &found[i]
-			if _, err := fmt.Fprintf(a.stdout, "%s\t%s\t%s\t%s\t%s\n", e.ID, e.Kind, e.State, personPeer(e), oneLine(e.Body)); err != nil {
-				return fmt.Errorf("writing the messages: %w", err)
-			}
-		}
-		a.printWarnings()
-		return nil
+		return a.printMessageLines(found)
 	}
 	out := messageListJSON{Messages: make([]mailItemJSON, 0, len(found)), Warnings: a.warnings()}
 	for i := range found {
@@ -259,6 +229,55 @@ func (a *App) runMessageList(ctx context.Context, args []string, opts *messageLi
 		out.Messages = append(out.Messages, (&mailActor{}).itemJSON(&found[i]))
 	}
 	return a.writeJSON(out)
+}
+
+// personScope is the mailbox roots a list reads, and the workspace it is
+// limited to ("" for all), from the workspace argument if there is one.
+func (a *App) personScope(list []workspace.Workspace, args []string) ([]string, string, error) {
+	if len(args) == 0 {
+		return personRoots(list), "", nil
+	}
+	ws, err := a.workspaces.Find(args[0])
+	if err != nil {
+		return nil, "", domainError(err)
+	}
+	return []string{machine.Root(list, ws.ID)}, ws.ID, nil
+}
+
+// personMessages is the messages in roots to or from the person, oldest first:
+// those with peer on the other end when peer isn't "", and, when open is set,
+// only those still awaiting the person's answer.
+func (a *App) personMessages(ctx context.Context, roots []string, peer string, open bool, now time.Time) ([]mail.Entry, error) {
+	var found []mail.Entry
+	for _, root := range roots {
+		entries, err := a.queryAll(ctx, root, &mail.Query{Party: mail.PartyPerson})
+		if err != nil {
+			return nil, err
+		}
+		for i := range entries {
+			e := &entries[i]
+			if (peer == "" || personPeer(e) == peer) && (!open || awaitsPerson(e, now)) {
+				found = append(found, *e)
+			}
+		}
+	}
+	slices.SortFunc(found, func(x, y mail.Entry) int {
+		return cmp.Or(x.CreatedAt.Compare(y.CreatedAt), strings.Compare(x.ID, y.ID))
+	})
+	return found, nil
+}
+
+// printMessageLines prints one line of text per message: its id, kind, state,
+// the workspace on the other end, and the body.
+func (a *App) printMessageLines(found []mail.Entry) error {
+	for i := range found {
+		e := &found[i]
+		if _, err := fmt.Fprintf(a.stdout, "%s\t%s\t%s\t%s\t%s\n", e.ID, e.Kind, e.State, personPeer(e), oneLine(e.Body)); err != nil {
+			return fmt.Errorf("writing the messages: %w", err)
+		}
+	}
+	a.printWarnings()
+	return nil
 }
 
 // personPeer is the workspace on the other end of a message to or from the
@@ -390,26 +409,12 @@ func (a *App) personMessage(ctx context.Context, list []workspace.Workspace, id 
 // personReply is the answer or decision to q, which is addressed to the
 // person, checked against q's state.
 func (a *App) personReply(q *mail.Entry, opts *messageReplyOptions) (mail.Message, error) {
-	var kind mail.Kind
-	switch q.Kind {
-	case mail.KindQuestion:
-		kind = mail.KindAnswer
-	case mail.KindApprovalRequest:
-		kind = mail.KindDecision
-	default:
-		return mail.Message{}, newError(codeNotAQuestion, fmt.Errorf("%s is a %s, not a question or an approval request", q.ID, q.Kind))
+	kind, err := personReplyKind(q, opts)
+	if err != nil {
+		return mail.Message{}, err
 	}
-	if kind == mail.KindAnswer && (opts.allow || opts.deny) {
-		return mail.Message{}, newError(codeNotAQuestion, fmt.Errorf("%s is a question: --allow and --deny are for an approval request; answer with text", q.ID))
-	}
-	if kind == mail.KindDecision && !opts.allow && !opts.deny {
-		return mail.Message{}, usageErrorf("%s is an approval request: give --allow or --deny", q.ID)
-	}
-	if q.State == mail.StateAnswered || q.Answer != "" {
-		return mail.Message{}, newError(codeAlreadyAnswered, fmt.Errorf("%s is already answered: %w", q.ID, mail.ErrAlreadyAnswered))
-	}
-	if q.State == mail.StateExpired || q.State == mail.StateCancelled || (q.ExpiresAt != nil && !q.ExpiresAt.After(a.now())) {
-		return mail.Message{}, newError(codeNotAQuestion, fmt.Errorf("%s is %s: it no longer takes an answer", q.ID, closedWord(q)))
+	if err = a.checkPersonAnswerable(q); err != nil {
+		return mail.Message{}, err
 	}
 	body, err := a.readMailBody(&opts.mailInputOptions, kind == mail.KindAnswer)
 	if err != nil {
@@ -423,4 +428,34 @@ func (a *App) personReply(q *mail.Entry, opts *messageReplyOptions) (mail.Messag
 		msg.Decision = &mail.Decision{RequestID: q.ID, Allow: opts.allow, Message: strings.TrimSpace(body.text)}
 	}
 	return msg, nil
+}
+
+// personReplyKind is the kind of the reply to q: an answer to a question, or a
+// decision on an approval request, which takes --allow or --deny.
+func personReplyKind(q *mail.Entry, opts *messageReplyOptions) (mail.Kind, error) {
+	if q.Kind == mail.KindQuestion {
+		if opts.allow || opts.deny {
+			return "", newError(codeNotAQuestion, fmt.Errorf("%s is a question: --allow and --deny are for an approval request; answer with text", q.ID))
+		}
+		return mail.KindAnswer, nil
+	}
+	if q.Kind == mail.KindApprovalRequest {
+		if !opts.allow && !opts.deny {
+			return "", usageErrorf("%s is an approval request: give --allow or --deny", q.ID)
+		}
+		return mail.KindDecision, nil
+	}
+	return "", newError(codeNotAQuestion, fmt.Errorf("%s is a %s, not a question or an approval request", q.ID, q.Kind))
+}
+
+// checkPersonAnswerable refuses a reply to q once it is answered, cancelled or
+// expired.
+func (a *App) checkPersonAnswerable(q *mail.Entry) error {
+	if q.State == mail.StateAnswered || q.Answer != "" {
+		return newError(codeAlreadyAnswered, fmt.Errorf("%s is already answered: %w", q.ID, mail.ErrAlreadyAnswered))
+	}
+	if q.State == mail.StateExpired || q.State == mail.StateCancelled || (q.ExpiresAt != nil && !q.ExpiresAt.After(a.now())) {
+		return newError(codeNotAQuestion, fmt.Errorf("%s is %s: it no longer takes an answer", q.ID, closedWord(q)))
+	}
+	return nil
 }
