@@ -795,9 +795,7 @@ func (l *loop) onLine(line []byte) {
 		}
 		l.writeEvent(out)
 	}
-	if ev.Type == "user" && ev.Message != nil && ev.Message.Replay {
-		l.onEcho(ev.Message.UUID)
-	}
+	l.noteEcho(&ev)
 	if ev.Init != nil {
 		l.child.sawInit = true
 		l.initFails = 0
@@ -1031,6 +1029,13 @@ func (l *loop) receipt(id string, state mail.State, detail string) {
 	r := mail.Receipt{ID: id, State: state, At: l.s.clock().UTC(), By: "claude-headless", Detail: detail}
 	if err := l.s.cfg.Mail.Receipt(l.ctx, l.s.cfg.Root, r); err != nil {
 		l.s.log.Warn("recording a receipt failed", "message", id, "state", string(state), "error", err.Error())
+	}
+}
+
+// noteEcho passes the replay echo of a user line to onEcho; other lines are not echoes.
+func (l *loop) noteEcho(ev *claude.StreamEvent) {
+	if ev.Type == "user" && ev.Message != nil && ev.Message.Replay {
+		l.onEcho(ev.Message.UUID)
 	}
 }
 

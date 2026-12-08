@@ -29,7 +29,7 @@ func (r *rig) countInLog(t *testing.T, parts ...string) int {
 	data, err := os.ReadFile(filepath.Join(filepath.Dir(r.files.Dir), "mail", "log.jsonl"))
 	require.NoError(t, err)
 	n := 0
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		ok := true
 		for _, p := range parts {
 			ok = ok && strings.Contains(line, p)
