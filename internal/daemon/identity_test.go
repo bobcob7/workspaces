@@ -144,6 +144,12 @@ func TestIdentityResolver(t *testing.T) {
 		require.Error(t, err)
 		assert.Equal(t, mailapi.CodeCallerMismatch, mailCode(t, err), "the reused pid must not be bound to the session")
 	})
+	t.Run("a connection whose start time was not read is unbound even for a live pid", func(t *testing.T) {
+		t.Parallel()
+		_, err := newResolver(t).identity(connWith(210, 0), mailapi.Caller{Kind: mailapi.KindAgent, Workspace: "kid"})
+		require.Error(t, err)
+		assert.Equal(t, mailapi.CodeCallerMismatch, mailCode(t, err))
+	})
 	t.Run("a connection whose pid is unknown is unbound", func(t *testing.T) {
 		t.Parallel()
 		id, err := newResolver(t).identity(connWith(0, 0), mailapi.Caller{Kind: mailapi.KindAgent, Workspace: "elsewhere"})

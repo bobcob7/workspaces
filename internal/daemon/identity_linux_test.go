@@ -358,6 +358,17 @@ func TestMailRequestBounds(t *testing.T) {
 		assert.Equal(t, http.StatusRequestEntityTooLarge, status)
 		assert.Equal(t, mailapi.CodeMessageTooLarge, mailErrorCode(t, out))
 	})
+	t.Run("a 200 KiB request is refused at the route, before the service sees it", func(t *testing.T) {
+		t.Parallel()
+		svc := &MailServiceMock{SendFunc: func(context.Context, mailsvc.Identity, mailapi.SendRequest) (mailapi.Sent, error) {
+			return mailapi.Sent{}, nil
+		}}
+		p := startMailDaemon(t, svc)
+		status, out := postRaw(t, p, "/v1/mail/send", []byte(sendJSON(person, "kid", strings.Repeat("x", 200<<10))))
+		assert.Equal(t, http.StatusRequestEntityTooLarge, status)
+		assert.Equal(t, mailapi.CodeMessageTooLarge, mailErrorCode(t, out))
+		assert.Empty(t, svc.SendCalls(), "the body bound is the route's, not the store's")
+	})
 	t.Run("a 33 KiB body is refused by the store as message_too_large", func(t *testing.T) {
 		t.Parallel()
 		svc, stateDir := realMail(t, "kid")
