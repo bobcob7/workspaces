@@ -52,10 +52,9 @@ func mailMessage(from, to string) json.RawMessage {
 }
 
 func scopeMailArgs(ws string, ancestors []string, msg json.RawMessage) envproto.ScopeMailArgs {
-	return envproto.ScopeMailArgs{
-		ScopeCallerArgs: envproto.ScopeCallerArgs{Workspace: &ws, Ancestors: ancestors, Scope: []string{}},
-		Message:         msg,
-	}
+	args := envproto.ScopeMailArgs{Message: msg}
+	args.Workspace, args.Ancestors, args.Scope = &ws, ancestors, []string{}
+	return args
 }
 
 func TestController_scopeMail(t *testing.T) {

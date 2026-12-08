@@ -47,12 +47,12 @@ func (o *agentOperations) mailAppend(ctx context.Context, a *envproto.MailAppend
 	}
 	msg.From.Environment = file.Parent.Environment
 	msg.To.Environment = ""
-	return storeMail(ctx, o.app.mail, root, msg)
+	return storeMail(ctx, o.app.mail, root, &msg)
 }
 
 // storeMail appends msg to root's log in store and returns the result of mail.append.
-func storeMail(ctx context.Context, store mailStore, root string, msg mail.Message) (json.RawMessage, error) {
-	got, err := store.Append(ctx, root, msg)
+func storeMail(ctx context.Context, store mailStore, root string, msg *mail.Message) (json.RawMessage, error) {
+	got, err := store.Append(ctx, root, *msg)
 	duplicate := errors.Is(err, mail.ErrDuplicate)
 	if err != nil && !duplicate {
 		return nil, replyError(mailError(err))
@@ -102,7 +102,7 @@ func (l localMail) Append(ctx context.Context, id, from string, raw json.RawMess
 		return envproto.MailResult{}, environment.ErrWorkspaceNotFound
 	}
 	msg.From.Environment, msg.To.Environment = from, ""
-	out, err := storeMail(ctx, l.app.mail, machine.Root(list, id), msg)
+	out, err := storeMail(ctx, l.app.mail, machine.Root(list, id), &msg)
 	if err != nil {
 		return envproto.MailResult{}, err
 	}
@@ -152,9 +152,9 @@ func (l localMail) Outbox(ctx context.Context, limit int) ([]environment.MailOut
 }
 
 // Sent marks message id of root's log written, appended on environment.
-func (l localMail) Sent(ctx context.Context, root, id, environment string) error {
+func (l localMail) Sent(ctx context.Context, root, id, env string) error {
 	err := l.app.mail.Receipt(ctx, root, mail.Receipt{
-		ID: id, State: mail.StateWritten, At: l.app.now().UTC(), By: remoteMailBy, Detail: "appended on " + environment,
+		ID: id, State: mail.StateWritten, At: l.app.now().UTC(), By: remoteMailBy, Detail: "appended on " + env,
 	})
 	if err != nil {
 		return fmt.Errorf("marking %s written: %w", id, err)

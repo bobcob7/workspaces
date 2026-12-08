@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -130,7 +131,6 @@ func TestMail_roundTripBetweenControllerAndAgent(t *testing.T) {
 	remoteTree(t, agent)
 	ops := &agentOperations{app: agent.app, name: linuxRef.Name, self: localRef()}
 	controller := localMail{app: ctl.app}
-
 	rkid := envproto.ScopeChild{Environment: linuxRef.Name, Workspace: "rkid", Parent: "plan", Entry: json.RawMessage(`{"id":"rkid","path":"/remote/rkid","hidden":false,"parent":"plan","repos":[],"session":null}`)}
 	serveChildHost(t, ctl, []envproto.ScopeChild{rkid}, func(op string, args envproto.ScopeChildArgs) envproto.Reply {
 		if op != "mail" {
@@ -138,7 +138,8 @@ func TestMail_roundTripBetweenControllerAndAgent(t *testing.T) {
 		}
 		out, err := ops.mailAppend(t.Context(), &envproto.MailAppendArgs{Root: args.Root, Message: args.Message})
 		if err != nil {
-			return envproto.Reply{Error: replyError(err).(*envproto.ReplyError)} //nolint:errorlint // replyError returns the ReplyError itself
+			re, _ := errors.AsType[*envproto.ReplyError](replyError(err))
+			return envproto.Reply{Error: re}
 		}
 		return envproto.Reply{OK: true, Result: out}
 	})
@@ -153,7 +154,6 @@ func TestMail_roundTripBetweenControllerAndAgent(t *testing.T) {
 		}
 		return scopeOK(t, res)
 	}})
-
 	t.Run("a message down lands in the agent's log from the controller's workspace", func(t *testing.T) {
 		code, out := runMail(t, ctl, "send", "rkid", "start now")
 		require.Equal(t, exitOK, code, ctl.stderr.String())

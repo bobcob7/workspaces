@@ -273,6 +273,21 @@ func (a *App) execute(ctx context.Context, root *cobra.Command, args []string) i
 	return ce.exitCode()
 }
 
+// beforeCommand is what every command does first: it sets the log level,
+// makes the commands for agents print JSON (ADR 0046), and has every ws
+// machine call retry the messages it left queued for another environment.
+func (a *App) beforeCommand(cmd *cobra.Command) {
+	if a.global.verbose {
+		a.level.Set(slog.LevelDebug)
+	}
+	if isAgentCommand(cmd) {
+		a.global.json = true
+	}
+	if isMachineCommand(cmd) {
+		a.retryRemoteMail(cmd.Context())
+	}
+}
+
 func (a *App) newRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "ws",
@@ -281,22 +296,10 @@ func (a *App) newRootCmd() *cobra.Command {
 			"Agents: read `ws llm` first, then use only the ws machine commands, " +
 			"and ws review to get your work reviewed. The commands for people " +
 			"and the desktop app aren't yours to run.",
-		Version:       a.version,
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		PersistentPreRun: func(cmd *cobra.Command, _ []string) {
-			if a.global.verbose {
-				a.level.Set(slog.LevelDebug)
-			}
-			// Commands for agents always print JSON (ADR 0046).
-			if isAgentCommand(cmd) {
-				a.global.json = true
-			}
-			// Every ws machine call retries the messages it left queued for another environment.
-			if isMachineCommand(cmd) {
-				a.retryRemoteMail(cmd.Context())
-			}
-		},
+		Version:          a.version,
+		SilenceUsage:     true,
+		SilenceErrors:    true,
+		PersistentPreRun: func(cmd *cobra.Command, _ []string) { a.beforeCommand(cmd) },
 	}
 	root.SetOut(a.stdout)
 	root.SetErr(a.stderr)

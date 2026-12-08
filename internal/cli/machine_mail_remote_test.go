@@ -130,7 +130,7 @@ func TestApp_machineSend_remoteParent(t *testing.T) {
 	}
 	mailHost := func(t *testing.T, e *mockedApp, fail *envproto.ReplyError) *childHost {
 		t.Helper()
-		host := &childHost{answer: func(op string, raw json.RawMessage) envproto.Reply {
+		host := &childHost{answer: func(op string, _ json.RawMessage) envproto.Reply {
 			if op != "mail" || fail != nil {
 				if fail == nil {
 					fail = &envproto.ReplyError{Code: "usage", Message: "unexpected " + op}

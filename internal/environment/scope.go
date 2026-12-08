@@ -534,11 +534,6 @@ func snapshotWorkspace(snap *envproto.Snapshot, ws string) (json.RawMessage, boo
 // scopeChild forwards one operation to a child the caller spawned, when the
 // ledger says the caller or one of its descendants is the child's parent.
 func (c *Controller) scopeChild(ctx context.Context, caller string, a *envproto.ScopeChildArgs) envproto.Reply {
-	if a.Op == "mail" {
-		if _, err := mailEnds(a.Message, a.Workspace); err != nil {
-			return scopeFailure(err)
-		}
-	}
 	rec, err := c.store.Get(a.Environment)
 	if err != nil && !errors.Is(err, ErrUnknown) {
 		return scopeFailure(err)
@@ -582,6 +577,9 @@ func (c *Controller) forwardChild(ctx context.Context, name string, a *envproto.
 	case "record":
 		return c.forward(ctx, name, envproto.OpMachineRecord, envproto.WorkspaceArgs{Workspace: a.Child}, "")
 	case "mail":
+		if _, err := mailEnds(a.Message, a.Workspace); err != nil {
+			return envproto.Reply{}, err
+		}
 		return c.forward(ctx, name, envproto.OpMailAppend, envproto.MailAppendArgs{Root: a.Root, Message: a.Message}, "")
 	}
 	return envproto.Reply{}, &scopeError{code: codeUsage, message: "op must be status, logs, rm, record or mail"}
@@ -927,8 +925,8 @@ func (c *Controller) scopeMail(ctx context.Context, caller string, a *envproto.S
 // ledger entry, or whose entry has no parent on the controller, has none.
 func (c *Controller) treeParent(env, workspace string, ancestors []string) (string, error) {
 	chain := append([]string{workspace}, ancestors...)
-	for i := len(chain) - 1; i >= 0; i-- {
-		entry, found, err := c.ledger.Get(env, chain[i])
+	for _, id := range slices.Backward(chain) {
+		entry, found, err := c.ledger.Get(env, id)
 		if err != nil {
 			return "", err
 		}
@@ -976,8 +974,8 @@ func (c *Controller) pushMail(ctx context.Context, m *MailOut) error {
 		return fmt.Errorf("%s isn't a child of a local workspace", m.To)
 	}
 	if entry.Parent.Workspace != m.Sender {
-		ancestors, err := c.mail.Ancestors(entry.Parent.Workspace)
-		if err != nil || !slices.Contains(ancestors, m.Sender) {
+		ancestors, ancErr := c.mail.Ancestors(entry.Parent.Workspace)
+		if ancErr != nil || !slices.Contains(ancestors, m.Sender) {
 			return notInTree(m.To)
 		}
 	}
