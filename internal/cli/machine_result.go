@@ -198,7 +198,7 @@ func (a *App) runMachineResult(verdict, file, dataSource string) error {
 	if err = store.WriteResultData(root, caller, result, report, data); err != nil {
 		return fmt.Errorf("recording %s's result: %w", caller, err)
 	}
-	a.recordStructured(caller, v, data, schemaSHA)
+	a.recordStructured(caller, v, data, resultDataPath(store, root, caller), schemaSHA)
 	if err = a.completeProgress(store, root, caller, machine.OutcomeOf(rec.Spawn, v)); err != nil {
 		a.warned = append(a.warned, fmt.Sprintf("couldn't finish %s's progress: %v", caller, err))
 	}
@@ -344,18 +344,18 @@ func (a *App) readResultData(source string) ([]byte, error) {
 
 // recordStructured appends data's structured_result event to caller's
 // transcript; a failure is a warning, since the result is already kept.
-func (a *App) recordStructured(caller, verdict string, data []byte, schemaSHA string) {
+func (a *App) recordStructured(caller, verdict string, data []byte, dataPath, schemaSHA string) {
 	if data == nil {
 		return
 	}
-	if err := a.appendStructuredResult(caller, verdict, data, schemaSHA); err != nil {
+	if err := a.appendStructuredResult(caller, verdict, data, dataPath, schemaSHA); err != nil {
 		a.warned = append(a.warned, fmt.Sprintf("couldn't add %s's structured result to its transcript: %v", caller, err))
 	}
 }
 
 // appendStructuredResult adds a structured_result event to caller's
 // transcript when it has one (design §5.2).
-func (a *App) appendStructuredResult(caller, verdict string, data []byte, schemaSHA string) error {
+func (a *App) appendStructuredResult(caller, verdict string, data []byte, dataPath, schemaSHA string) error {
 	path := runner.FilesFor(a.paths.State, caller).Transcript()
 	if _, err := os.Stat(path); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -367,7 +367,15 @@ func (a *App) appendStructuredResult(caller, verdict string, data []byte, schema
 	if err != nil {
 		return fmt.Errorf("opening the transcript: %w", err)
 	}
-	payload := map[string]any{"verdict": verdict, "data": json.RawMessage(data)}
+	payload := map[string]any{"verdict": verdict}
+	// Only small data goes inline; the rest is referenced by its file, which
+	// also keeps child-supplied data out of a transcript redactor that lacks
+	// the runner's secrets (design §3).
+	if len(data) <= maxInlineData {
+		payload["data"] = json.RawMessage(data)
+	} else {
+		payload["data_file"] = dataPath
+	}
 	if schemaSHA != "" {
 		payload["schema"] = "sha256:" + schemaSHA
 	}
@@ -463,4 +471,14 @@ func (a *App) completeProgress(store *machine.Store, root, caller string, outcom
 		return fmt.Errorf("recording %s's progress: %w", caller, err)
 	}
 	return nil
+}
+
+// resultDataPath is the path of caller's stored result.json, or "" when it
+// can't be read.
+func resultDataPath(store *machine.Store, root, caller string) string {
+	rec, err := store.Read(root, caller)
+	if err != nil {
+		return ""
+	}
+	return rec.DataPath
 }
