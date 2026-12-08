@@ -1,0 +1,531 @@
+//! The person's side of the mailbox (design §7.3): sends, lists and answers
+//! messages through `ws message … --json`. The app never reads or writes a
+//! mailbox file itself.
+
+use crate::artifacts::valid_workspace;
+use crate::commands::AppState;
+use crate::ipc::State;
+use crate::pty::{check_env_name, remote_env};
+use crate::runner::{AppError, Runner};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+type CmdResult<T> = Result<T, AppError>;
+
+/// The longest message body the mailbox takes (design §4.7).
+const MAX_TEXT_BYTES: usize = 32 * 1024;
+
+/// The kinds a person sends with `ws message send`.
+const SEND_KINDS: [&str; 4] = ["instruction", "note", "cancel", "question"];
+
+/// A message as `ws message list --json` prints it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all(serialize = "camelCase"))]
+pub struct MailMessage {
+    pub id: String,
+    #[serde(default)]
+    pub seq: i64,
+    #[serde(default)]
+    pub thread: String,
+    #[serde(default)]
+    pub reply_to: Option<String>,
+    pub kind: String,
+    pub from: MailParty,
+    pub to: MailParty,
+    #[serde(default)]
+    pub subject: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub data: Option<Value>,
+    #[serde(default)]
+    pub options: Vec<String>,
+    #[serde(default)]
+    pub decision: Option<Value>,
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub expires_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MailParty {
+    pub kind: String,
+    #[serde(default)]
+    pub workspace: String,
+    #[serde(default)]
+    pub environment: String,
+}
+
+/// What `ws message send` and `reply` print.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all(serialize = "camelCase"))]
+pub struct MailSent {
+    pub id: String,
+    #[serde(default)]
+    pub seq: i64,
+    #[serde(default)]
+    pub thread: String,
+    pub kind: String,
+    #[serde(default)]
+    pub state: String,
+    #[serde(default)]
+    pub duplicate: bool,
+}
+
+#[derive(Deserialize)]
+struct MailList {
+    messages: Vec<MailMessage>,
+}
+
+fn bad_args(message: impl Into<String>) -> AppError {
+    AppError::new("bad_args", message)
+}
+
+/// Sends a message to a workspace. With `reply_to` it answers that message
+/// instead (`ws message send` has no reply flag), and `kind` is only checked.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn mail_send(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    environment: Option<String>,
+    kind: String,
+    text: String,
+    reply_to: Option<String>,
+) -> CmdResult<MailSent> {
+    send(
+        &state.runner,
+        &workspace_id,
+        environment.as_deref(),
+        &kind,
+        &text,
+        reply_to.as_deref(),
+    )
+    .await
+}
+
+/// The messages to and from the person with a workspace.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn mail_list(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    environment: Option<String>,
+    open_only: bool,
+) -> CmdResult<Vec<MailMessage>> {
+    list(
+        &state.runner,
+        &workspace_id,
+        environment.as_deref(),
+        open_only,
+    )
+    .await
+}
+
+/// Answers a question, or decides an approval request with `allow`.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn mail_reply(
+    state: State<'_, AppState>,
+    id: String,
+    text: String,
+    allow: Option<bool>,
+) -> CmdResult<MailSent> {
+    reply(&state.runner, &id, &text, allow).await
+}
+
+async fn send(
+    runner: &Runner,
+    workspace_id: &str,
+    environment: Option<&str>,
+    kind: &str,
+    text: &str,
+    reply_to: Option<&str>,
+) -> CmdResult<MailSent> {
+    let args = send_args(workspace_id, environment, kind, reply_to)?;
+    check_text(text)?;
+    runner
+        .ws_json_with_input(&args, Some(text.as_bytes()))
+        .await
+}
+
+async fn list(
+    runner: &Runner,
+    workspace_id: &str,
+    environment: Option<&str>,
+    open_only: bool,
+) -> CmdResult<Vec<MailMessage>> {
+    let args = list_args(workspace_id, environment, open_only)?;
+    let listing: MailList = runner.ws_json_as_given(&args).await?;
+    Ok(listing.messages)
+}
+
+async fn reply(runner: &Runner, id: &str, text: &str, allow: Option<bool>) -> CmdResult<MailSent> {
+    let args = reply_args(id, allow)?;
+    check_text(text)?;
+    runner
+        .ws_json_with_input(&args, Some(text.as_bytes()))
+        .await
+}
+
+fn send_args(
+    workspace_id: &str,
+    environment: Option<&str>,
+    kind: &str,
+    reply_to: Option<&str>,
+) -> CmdResult<Vec<String>> {
+    check_kind(kind)?;
+    check_workspace(workspace_id)?;
+    check_env(environment)?;
+    if let Some(id) = reply_to {
+        check_message_id(id)?;
+        return reply_args(id, None);
+    }
+    let mut args = base_args("send", environment);
+    args.push(format!("--kind={kind}"));
+    args.push("--file=-".to_string());
+    args.push("--".to_string());
+    args.push(workspace_id.to_string());
+    Ok(args)
+}
+
+fn list_args(
+    workspace_id: &str,
+    environment: Option<&str>,
+    open_only: bool,
+) -> CmdResult<Vec<String>> {
+    check_workspace(workspace_id)?;
+    check_env(environment)?;
+    let mut args = base_args("list", environment);
+    if open_only {
+        args.push("--open".to_string());
+    }
+    args.push("--".to_string());
+    args.push(workspace_id.to_string());
+    Ok(args)
+}
+
+fn reply_args(id: &str, allow: Option<bool>) -> CmdResult<Vec<String>> {
+    check_message_id(id)?;
+    let mut args = base_args("reply", None);
+    match allow {
+        Some(true) => args.push("--allow".to_string()),
+        Some(false) => args.push("--deny".to_string()),
+        None => {}
+    }
+    args.push("--file=-".to_string());
+    args.push("--".to_string());
+    args.push(id.to_string());
+    Ok(args)
+}
+
+/// `message <op> --json`, and `--env=<name>` for a remote environment.
+fn base_args(op: &str, environment: Option<&str>) -> Vec<String> {
+    let mut args = vec!["message".to_string(), op.to_string(), "--json".to_string()];
+    if let Some(env) = remote_env(environment) {
+        args.push(format!("--env={env}"));
+    }
+    args
+}
+
+fn check_kind(kind: &str) -> CmdResult<()> {
+    if SEND_KINDS.contains(&kind) {
+        return Ok(());
+    }
+    Err(bad_args(format!(
+        "{kind:?} is not a kind a person sends: use instruction, note, cancel or question"
+    )))
+}
+
+fn check_workspace(id: &str) -> CmdResult<()> {
+    if valid_workspace(id) && !id.starts_with('-') {
+        return Ok(());
+    }
+    Err(bad_args(format!("{id:?} is not a workspace id")))
+}
+
+fn check_env(environment: Option<&str>) -> CmdResult<()> {
+    match remote_env(environment) {
+        Some(env) => check_env_name(env),
+        None => Ok(()),
+    }
+}
+
+fn check_text(text: &str) -> CmdResult<()> {
+    if text.len() <= MAX_TEXT_BYTES {
+        return Ok(());
+    }
+    Err(bad_args(format!(
+        "a message is at most {MAX_TEXT_BYTES} bytes"
+    )))
+}
+
+/// A message id: `m-` and 26 Crockford base32 characters.
+pub(crate) fn valid_message_id(id: &str) -> bool {
+    let Some(rest) = id.strip_prefix("m-") else {
+        return false;
+    };
+    rest.len() == 26
+        && rest
+            .bytes()
+            .all(|b| b"0123456789ABCDEFGHJKMNPQRSTVWXYZ".contains(&b))
+}
+
+fn check_message_id(id: &str) -> CmdResult<()> {
+    if valid_message_id(id) {
+        return Ok(());
+    }
+    Err(bad_args(format!("{id:?} is not a message id")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    const ID: &str = "m-01JFA2C7XK3M9V0T8R4Q6W2B1D";
+
+    fn fake_ws(body: &str) -> (tempfile::TempDir, Runner) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ws");
+        let script = format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"{args}\"\ncat > \"{stdin}\"\n{body}\n",
+            args = dir.path().join("args").display(),
+            stdin = dir.path().join("stdin").display(),
+        );
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_support::wait_until_executable(&path);
+        let runner = Runner::new(format!("{}:/bin:/usr/bin", dir.path().display()));
+        (dir, runner)
+    }
+
+    fn lines(dir: &tempfile::TempDir) -> Vec<String> {
+        std::fs::read_to_string(dir.path().join("args"))
+            .unwrap()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
+    fn strs(parts: &[&str]) -> Vec<String> {
+        parts.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn code<T: std::fmt::Debug>(r: CmdResult<T>) -> String {
+        r.unwrap_err().code
+    }
+
+    const SENT: &str = r#"{"id":"m-01JFA2C7XK3M9V0T8R4Q6W2B1D","seq":3,"thread":"m-01JFA2C7XK3M9V0T8R4Q6W2B1D","kind":"instruction","to":{"kind":"agent","workspace":"w","environment":""},"state":"queued","duplicate":false,"warnings":[]}"#;
+
+    #[test]
+    fn valid_message_id_accepts_only_prefix_and_26_base32() {
+        assert!(valid_message_id(ID));
+        for bad in [
+            "",
+            "m-",
+            "--flag",
+            "-m-01JFA2C7XK3M9V0T8R4Q6W2B1D",
+            "m-01JFA2C7XK3M9V0T8R4Q6W2B1",
+            "m-01JFA2C7XK3M9V0T8R4Q6W2B1DD",
+            "m-01JFA2C7XK3M9V0T8R4Q6W2B1U",
+            "m-01jfa2c7xk3m9v0t8r4q6w2b1d",
+            "x-01JFA2C7XK3M9V0T8R4Q6W2B1D",
+        ] {
+            assert!(!valid_message_id(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn send_args_name_kind_and_workspace_after_the_separator() {
+        let args = send_args("fix-login-d8efb24f", None, "note", None).unwrap();
+        assert_eq!(
+            args,
+            strs(&[
+                "message",
+                "send",
+                "--json",
+                "--kind=note",
+                "--file=-",
+                "--",
+                "fix-login-d8efb24f"
+            ])
+        );
+        let remote = send_args("w1", Some("box"), "question", None).unwrap();
+        assert!(remote.contains(&"--env=box".to_string()));
+        let local = send_args("w1", Some("local"), "question", None).unwrap();
+        assert!(!local.iter().any(|a| a.starts_with("--env")));
+    }
+
+    #[test]
+    fn send_args_with_reply_to_answer_that_message() {
+        let args = send_args("w1", None, "note", Some(ID)).unwrap();
+        assert_eq!(&args[..2], strs(&["message", "reply"]).as_slice());
+        assert_eq!(args.last().map(String::as_str), Some(ID));
+    }
+
+    #[test]
+    fn send_args_refuse_bad_input() {
+        for kind in [
+            "",
+            "answer",
+            "decision",
+            "approval_request",
+            "--kind",
+            "Note",
+        ] {
+            assert_eq!(
+                code(send_args("w1", None, kind, None)),
+                "bad_args",
+                "{kind}"
+            );
+        }
+        for ws in ["", "-rf", "--all", "a/b", ".hidden", "a\nb"] {
+            assert_eq!(code(send_args(ws, None, "note", None)), "bad_args", "{ws}");
+        }
+        for env in ["-x", "a b"] {
+            assert_eq!(
+                code(send_args("w1", Some(env), "note", None)),
+                "bad_args",
+                "{env}"
+            );
+        }
+        for id in ["", "--allow", "m-short", "-m-01JFA2C7XK3M9V0T8R4Q6W2B1D"] {
+            assert_eq!(
+                code(send_args("w1", None, "note", Some(id))),
+                "bad_args",
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
+    fn list_args_open_flag_and_checks() {
+        let all = list_args("w1", None, false).unwrap();
+        assert_eq!(all, strs(&["message", "list", "--json", "--", "w1"]));
+        let open = list_args("w1", Some("box"), true).unwrap();
+        assert_eq!(
+            open,
+            strs(&[
+                "message",
+                "list",
+                "--json",
+                "--env=box",
+                "--open",
+                "--",
+                "w1"
+            ])
+        );
+        assert_eq!(code(list_args("-x", None, false)), "bad_args");
+        assert_eq!(code(list_args("", None, true)), "bad_args");
+        assert_eq!(code(list_args("w1", Some("--env"), true)), "bad_args");
+    }
+
+    #[test]
+    fn reply_args_allow_and_deny() {
+        assert_eq!(
+            reply_args(ID, None).unwrap(),
+            strs(&["message", "reply", "--json", "--file=-", "--", ID])
+        );
+        assert!(reply_args(ID, Some(true))
+            .unwrap()
+            .contains(&"--allow".to_string()));
+        let deny = reply_args(ID, Some(false)).unwrap();
+        assert!(deny.contains(&"--deny".to_string()));
+        assert!(!deny.contains(&"--allow".to_string()));
+        for id in ["", "--deny", "-m-01JFA2C7XK3M9V0T8R4Q6W2B1D", "m-0"] {
+            assert_eq!(code(reply_args(id, None)), "bad_args", "{id}");
+        }
+    }
+
+    #[test]
+    fn check_text_limit() {
+        assert!(check_text(&"x".repeat(MAX_TEXT_BYTES)).is_ok());
+        assert_eq!(
+            code(check_text(&"x".repeat(MAX_TEXT_BYTES + 1))),
+            "bad_args"
+        );
+    }
+
+    #[tokio::test]
+    async fn send_passes_the_text_on_stdin() {
+        let (dir, runner) = fake_ws(&format!("echo '{SENT}'"));
+        let sent = send(&runner, "w1", None, "instruction", "do it -- now", None)
+            .await
+            .unwrap();
+        assert_eq!(sent.id, ID);
+        assert_eq!(sent.state, "queued");
+        assert_eq!(lines(&dir).last().map(String::as_str), Some("w1"));
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("stdin")).unwrap(),
+            "do it -- now"
+        );
+    }
+
+    #[tokio::test]
+    async fn bad_arguments_never_run_ws() {
+        let (dir, runner) = fake_ws(&format!("echo '{SENT}'"));
+        // The readiness probe in fake_ws ran the script once.
+        let _ = std::fs::remove_file(dir.path().join("args"));
+        assert_eq!(
+            code(send(&runner, "w1", None, "answer", "x", None).await),
+            "bad_args"
+        );
+        assert_eq!(
+            code(
+                send(
+                    &runner,
+                    "w1",
+                    None,
+                    "note",
+                    &"x".repeat(MAX_TEXT_BYTES + 1),
+                    None
+                )
+                .await
+            ),
+            "bad_args"
+        );
+        assert_eq!(
+            code(reply(&runner, "--allow", "x", Some(true)).await),
+            "bad_args"
+        );
+        assert_eq!(code(list(&runner, "-x", None, false).await), "bad_args");
+        assert!(!dir.path().join("args").exists());
+    }
+
+    #[tokio::test]
+    async fn list_parses_messages() {
+        let json = r#"{"messages":[{"id":"m-01JFA2C7XK3M9V0T8R4Q6W2B1D","seq":18,"thread":"m-01JFA2C7XK3M9V0T8R4Q6W2B1D","reply_to":null,"kind":"question","from":{"kind":"agent","workspace":"fix-1","environment":""},"to":{"kind":"person","workspace":"","environment":""},"subject":"Which?","body":"v1 or v2?","data":null,"options":["v1","v2"],"state":"queued","created_at":"2026-12-08T10:01:55Z","expires_at":null}],"warnings":[]}"#;
+        let (dir, runner) = fake_ws(&format!("echo '{json}'"));
+        let got = list(&runner, "fix-1", None, true).await.unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].kind, "question");
+        assert_eq!(got[0].from.workspace, "fix-1");
+        assert_eq!(got[0].options, strs(&["v1", "v2"]));
+        assert!(lines(&dir).contains(&"--open".to_string()));
+        let value = serde_json::to_value(&got[0]).unwrap();
+        assert_eq!(value["createdAt"], "2026-12-08T10:01:55Z");
+        assert_eq!(value["replyTo"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn ws_errors_keep_their_code() {
+        let (_dir, runner) =
+            fake_ws(r#"echo '{"error":{"code":"already_answered","message":"gone"}}' >&2; exit 1"#);
+        assert_eq!(
+            code(reply(&runner, ID, "yes", None).await),
+            "already_answered"
+        );
+    }
+
+    #[tokio::test]
+    async fn reply_sends_decision_flag_and_text() {
+        let (dir, runner) = fake_ws(&format!("echo '{SENT}'"));
+        reply(&runner, ID, "ok", Some(true)).await.unwrap();
+        assert!(lines(&dir).contains(&"--allow".to_string()));
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("stdin")).unwrap(),
+            "ok"
+        );
+    }
+}
