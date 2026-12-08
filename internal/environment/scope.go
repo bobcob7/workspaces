@@ -755,8 +755,8 @@ func (c *Controller) sweepEvery(ctx context.Context, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-ticks:
-			c.sweepLedger(ctx)
 			c.retryMail(ctx)
+			c.sweepLedger(ctx)
 		}
 	}
 }

@@ -86,6 +86,16 @@ func TestApp_machineSend_remote(t *testing.T) {
 		assert.Contains(t, warnings[0], "linux")
 		assert.Len(t, mailChildCalls(t, host), 1)
 	})
+	t.Run("a repeated send with the same key does not push a message that already went", func(t *testing.T) {
+		e, host := newRemoteMailApp(t, nil)
+		code, _ := runMail(t, e, "send", "helper", "once", "--idempotency-key", "k1")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		code, out := runMail(t, e, "send", "helper", "once", "--idempotency-key", "k1")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.Equal(t, true, out["duplicate"])
+		assert.Equal(t, "written", out["state"])
+		assert.Len(t, mailChildCalls(t, host), 1)
+	})
 	t.Run("a message to a workspace outside the caller's tree is refused and sends nothing", func(t *testing.T) {
 		e, host := newRemoteMailApp(t, nil)
 		code, _ := runMail(t, e, "send", "other", "hello")

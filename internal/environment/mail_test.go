@@ -3,7 +3,10 @@ package environment
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -16,8 +19,15 @@ import (
 type mailFake struct {
 	ancestors map[string][]string
 	appended  []mailAppended
+	mu        sync.Mutex
 	outbox    []MailOut
 	sent      []string
+}
+
+func (m *mailFake) sentIDs() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.sent)
 }
 
 type mailAppended struct {
@@ -39,10 +49,14 @@ func (m *mailFake) Append(_ context.Context, workspace, from string, raw json.Ra
 }
 
 func (m *mailFake) Outbox(_ context.Context, limit int) ([]MailOut, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	return m.outbox[:min(limit, len(m.outbox))], nil
 }
 
 func (m *mailFake) Sent(_ context.Context, _, id, environment string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.sent = append(m.sent, id+"@"+environment)
 	return nil
 }
@@ -60,7 +74,7 @@ func scopeMailArgs(ws string, ancestors []string, msg json.RawMessage) envproto.
 func TestController_scopeMail(t *testing.T) {
 	setup := func(t *testing.T) (scopeFixture, callFixture, *mailFake) {
 		t.Helper()
-		f := newScopeFixture(t, "env-a")
+		f := newScopeFixture(t, "env-a", "env-z")
 		a := f.env("env-a")
 		mf := &mailFake{ancestors: map[string][]string{"p-1": {"gp-1"}, "gp-1": {}, "other": {}}}
 		f.c.SetLocalMail(mf)
@@ -103,6 +117,16 @@ func TestController_scopeMail(t *testing.T) {
 		f, a, mf := setup(t)
 		reply := f.c.Scope(t.Context(), a.id, "mail", mustJSON(t, scopeMailArgs("c-1", nil, mailMessage("someone-else", "p-1"))))
 		assertScopeError(t, reply, "usage")
+		assert.Empty(t, mf.appended)
+	})
+	t.Run("refuses a tree whose root was granted by a workspace on another environment", func(t *testing.T) {
+		f, a, mf := setup(t)
+		require.NoError(t, f.ledger.Put(t.Context(), &envscope.Entry{
+			Environment: a.id, Workspace: "c-3", Scope: []string{a.id},
+			Parent: &envscope.Parent{Environment: f.env("env-z").id, Workspace: "p-1"}, CreatedAt: f.c.now().UTC(),
+		}))
+		reply := f.c.Scope(t.Context(), a.id, "mail", mustJSON(t, scopeMailArgs("c-3", nil, mailMessage("c-3", "p-1"))))
+		assertScopeError(t, reply, "not_in_tree")
 		assert.Empty(t, mf.appended)
 	})
 	t.Run("refuses a person's grant, whose entry has no parent", func(t *testing.T) {
@@ -208,7 +232,7 @@ func TestController_retryMail(t *testing.T) {
 			sent := requests.messages()
 			require.Len(t, sent, 1, sender)
 			assert.Equal(t, envproto.OpMailAppend, requestOf(t, &sent[0]).Op)
-			assert.Equal(t, []string{"m-1@env-b"}, mf.sent, sender)
+			assert.Equal(t, []string{"m-1@env-b"}, mf.sentIDs(), sender)
 		}
 	})
 	t.Run("keeps a message to a child of someone else's workspace queued and sends nothing", func(t *testing.T) {
@@ -217,7 +241,7 @@ func TestController_retryMail(t *testing.T) {
 		mf.outbox = []MailOut{out("other", "c-1")}
 		f.c.retryMail(guardContext(t))
 		assert.Empty(t, requests.messages())
-		assert.Empty(t, mf.sent)
+		assert.Empty(t, mf.sentIDs())
 	})
 	t.Run("keeps a message to a workspace the ledger does not have queued", func(t *testing.T) {
 		f, b, mf := setup(t)
@@ -225,13 +249,38 @@ func TestController_retryMail(t *testing.T) {
 		mf.outbox = []MailOut{out("w", "ghost")}
 		f.c.retryMail(guardContext(t))
 		assert.Empty(t, requests.messages())
-		assert.Empty(t, mf.sent)
+		assert.Empty(t, mf.sentIDs())
 	})
 	t.Run("keeps a message queued when the agent refuses it", func(t *testing.T) {
 		f, b, mf := setup(t)
 		b.answerRequests(t, envproto.Reply{Error: &envproto.ReplyError{Code: "not_in_tree", Message: "no"}})
 		mf.outbox = []MailOut{out("w", "c-1")}
 		f.c.retryMail(t.Context())
-		assert.Empty(t, mf.sent)
+		assert.Empty(t, mf.sentIDs())
 	})
+}
+
+func TestController_sweepEvery_retriesMail(t *testing.T) {
+	f := newScopeFixture(t, "env-b")
+	b := f.env("env-b")
+	mf := &mailFake{ancestors: map[string][]string{"w": {}}}
+	f.c.SetLocalMail(mf)
+	require.NoError(t, f.ledger.Put(t.Context(), &envscope.Entry{
+		Environment: b.id, Workspace: "c-1", Scope: []string{b.id},
+		Parent: &envscope.Parent{Environment: envscope.Local, Workspace: "w"}, CreatedAt: f.c.now().UTC(),
+	}))
+	b.answerRequests(t, envproto.Reply{OK: true, Result: json.RawMessage(`{"id":"m-1"}`)})
+	mf.outbox = []MailOut{{Root: "w", ID: "m-1", Sender: "w", To: "c-1", Environment: "env-b", Message: mailMessage("w", "c-1")}}
+	ticks := make(chan time.Time)
+	f.c.newSweepTicker = func(time.Duration) (<-chan time.Time, func()) { return ticks, func() {} }
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f.c.sweepEvery(ctx, time.Minute)
+	}()
+	ticks <- time.Now()
+	require.Eventually(t, func() bool { return len(mf.sentIDs()) == 1 }, 5*time.Second, 10*time.Millisecond)
+	cancel()
+	<-done
 }

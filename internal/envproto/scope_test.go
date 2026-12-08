@@ -358,7 +358,7 @@ func TestValidate_mail(t *testing.T) {
 		}
 	})
 	t.Run("refuses a message over the limit", func(t *testing.T) {
-		big := json.RawMessage(`{"body":"` + strings.Repeat("a", MaxMailMessageBytes) + `"}`)
+		big := json.RawMessage(`{"body":"` + strings.Repeat("a", 112<<10) + `"}`)
 		assertArgsError(t, Validate(&MailAppendArgs{Root: "w1", Message: big}), "usage")
 		assertArgsError(t, Validate(&ScopeMailArgs{ScopeCallerArgs: scopeTestCaller(), Message: big}), "usage")
 	})
@@ -366,6 +366,8 @@ func TestValidate_mail(t *testing.T) {
 		args := ScopeChildArgs{ScopeCallerArgs: scopeTestCaller(), Environment: "box", Child: "c1", Parent: "w1", Op: "mail", Root: "c1", Message: msg}
 		require.NoError(t, Validate(&args))
 		args.Message = nil
+		assertArgsError(t, Validate(&args), "usage")
+		args.Message, args.Root = msg, "../x"
 		assertArgsError(t, Validate(&args), "usage")
 	})
 	t.Run("decodes the two ops strictly", func(t *testing.T) {
