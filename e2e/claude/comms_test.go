@@ -56,6 +56,32 @@ func (e *hlEnv) mailState(t *testing.T, id, msg string) string {
 	return ""
 }
 
+// receipted reports whether the mailbox log holds a receipt of state for msg.
+// The folded state is monotonic, so a message the child read through its ask's
+// tool result folds to "read" even though the echo's "delivered" receipt came
+// after it; the log is where that receipt stays visible.
+func (e *hlEnv) receipted(t *testing.T, msg, state string) bool {
+	t.Helper()
+	logs, err := filepath.Glob(filepath.Join(e.configDir, "state", "*", "mail", "log.jsonl"))
+	require.NoError(t, err)
+	for _, name := range logs {
+		data, err := os.ReadFile(name)
+		require.NoError(t, err)
+		for line := range strings.SplitSeq(string(data), "\n") {
+			var l struct {
+				Receipt *struct {
+					ID    string `json:"id"`
+					State string `json:"state"`
+				} `json:"receipt"`
+			}
+			if json.Unmarshal([]byte(line), &l) == nil && l.Receipt != nil && l.Receipt.ID == msg && l.Receipt.State == state {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // waitIdle waits until the child's status reads idle: a turn ended.
 func (e *hlEnv) waitIdle(t *testing.T, id string) {
 	t.Helper()
@@ -173,7 +199,11 @@ func TestComms(t *testing.T) {
 		reply := e.ws(t, "machine", "reply", "--json", question.ID, "use sqlite")
 		require.Zero(t, reply.Code, "stdout %s stderr %s", reply.Stdout, reply.Stderr)
 		answer := replyID(t, reply.Stdout)
-		require.Eventually(t, func() bool { return e.mailState(t, id, answer) == "delivered" }, commsWait, pollEvery, "the answer was never delivered")
+		// The ask returns the answer to the model as its tool result, which reads it
+		// before the echo's "delivered" receipt lands, so the folded state may skip
+		// "delivered" for "read". The receipt must still be recorded.
+		require.Eventually(t, func() bool { return e.receipted(t, answer, "delivered") }, commsWait, pollEvery, "the answer was never delivered")
+		assert.Contains(t, []string{"delivered", "read"}, e.mailState(t, id, answer), "the folded state never falls behind delivered")
 		assert.Equal(t, 1, e.framed(t, id, answer), "the answer reached claude as one <ws-message>")
 		assert.Equal(t, 1, e.taken(t, id, answer), "and the model took it")
 		// The answer is absorbed with the ask's tool result, so the fake's last-text rule
