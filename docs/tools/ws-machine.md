@@ -13,6 +13,7 @@ ws machine result <VERDICT> [--file <path> | --file -] [--data <path> | --data -
 ws machine result --schema
 ws machine children [--all]
 ws machine logs [--tail <n>] [--format json|text|markdown] [--kinds <k,k>] [--since <seq>] [--follow [--follow-timeout <duration>]] <WORKSPACE>
+ws machine search [--child <WORKSPACE>]... [--kinds <k,k>] [--limit <n>] <REGEXP>
 ws machine rm [--dry-run] [--keep-children] (<WORKSPACE>... | --all)
 ws machine envs
 ws machine roles
@@ -374,6 +375,30 @@ one JSON object per line (`{"event":{…}}`, or `{"text":"…"}` for the other
 formats), until the child is gone or has recorded a result, or
 `--follow-timeout` (default 10m, at most 60m) passes. The last line is
 `{"end":"finished"}` or `{"end":"timeout"}`.
+
+## ws machine search
+
+Searches the transcripts of your workspace and its descendants, removed ones
+included, for events whose payload text matches `REGEXP` (a Go regular
+expression). Each hit is one event: its workspace `id`, its `seq`, `time`,
+`kind`, and a `snippet` of up to 160 characters around the first match.
+`--child` narrows the search to named descendants; `--kinds` keeps only some
+event kinds; `--limit` caps the hits (default 50, at most 500). The envelope
+fields `v`, `seq`, `time`, `step` and `kind` are never matched.
+
+A search reads at most 256 MiB of transcripts per call. When it stops there,
+or when hits were left past `--limit`, `more` is `true`. A transcript line
+over 64 KiB, or one that isn't JSON, is skipped with a warning.
+
+| Option | Description |
+| --- | --- |
+| `--child <WORKSPACE>` | Search only this descendant; repeatable. Named as `ws machine logs` names one; not one of yours is `not_descendant` |
+| `--kinds a,b` | Only these event kinds |
+| `--limit <n>` | At most `n` hits, from 1 to 500; default `50` |
+
+Output is always JSON: `{"hits": [{"id", "seq", "time", "kind", "snippet"}], "more", "warnings"}`.
+A bad regular expression, a `--limit` outside 1 to 500, or an empty kind in
+`--kinds` is a `usage` error.
 
 ## ws machine rm
 

@@ -70,18 +70,29 @@ func (o *machineLogsOptions) filter() (logFilter, error) {
 		f.format = format
 	}
 	if o.kinds != "" {
-		f.kinds = map[string]bool{}
-		for k := range strings.SplitSeq(o.kinds, ",") {
-			if k == "" {
-				return logFilter{}, usageErrorf("--kinds %q has an empty kind", o.kinds)
-			}
-			f.kinds[k] = true
+		kinds, err := parseKinds(o.kinds)
+		if err != nil {
+			return logFilter{}, err
 		}
+		f.kinds = kinds
 	}
 	if o.follow && (o.followTimeout <= 0 || o.followTimeout > maxFollowTimeout) {
 		return logFilter{}, usageErrorf("--follow-timeout must be above 0 and at most %s, got %s", maxFollowTimeout, o.followTimeout)
 	}
 	return f, nil
+}
+
+// parseKinds is the set of kinds in list, a comma-separated --kinds value
+// that is not empty.
+func parseKinds(list string) (map[string]bool, error) {
+	kinds := map[string]bool{}
+	for k := range strings.SplitSeq(list, ",") {
+		if k == "" {
+			return nil, usageErrorf("--kinds %q has an empty kind", list)
+		}
+		kinds[k] = true
+	}
+	return kinds, nil
 }
 
 // keep reports whether ev passes the filter.
