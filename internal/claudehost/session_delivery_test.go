@@ -1,6 +1,8 @@
 package claudehost
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -186,4 +188,134 @@ func TestSession_Send_retryAfterDeathBeforeInitKeepsTheMessageID(t *testing.T) {
 	require.Len(t, lines, 3, "the prompt, the message, and the message again after the retry")
 	assert.Equal(t, mail.UUIDFor(sent.ID), lines[1])
 	assert.Equal(t, mail.UUIDFor(sent.ID), lines[2], "the retry keeps the message's uuid")
+}
+
+// uuidsOf reads the uuids the fake claude saw on the wire, in order.
+func uuidsOf(t *testing.T, path string) []string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	require.NoError(t, err)
+	return strings.Fields(string(data))
+}
+
+func TestSession_inFlightMarkerNamesTheMessage(t *testing.T) {
+	t.Parallel()
+	t.Run("a message written to an idle session starts a turn whose marker names it", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "auto")
+		r.cfg.RunnerEnv["FAKECLAUDE_ECHO"] = "1"
+		s := r.open(t)
+		r.awaitStatus(t, "first result", idleWithTurns(1))
+		sent, err := s.Send(t.Context(), "hold")
+		require.NoError(t, err)
+		require.Eventually(t, func() bool { m := r.marker(t); return m != nil && m.Message == sent.ID }, waitFor, 10*time.Millisecond)
+		assert.Positive(t, r.marker(t).Step)
+	})
+	t.Run("an echo that starts a turn by itself after a result writes the marker", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "auto")
+		r.cfg.RunnerEnv["FAKECLAUDE_ECHO"] = "1"
+		s := r.open(t)
+		r.awaitStatus(t, "first result", idleWithTurns(1))
+		sent, err := s.Send(t.Context(), "late")
+		require.NoError(t, err)
+		require.Eventually(t, func() bool { return r.entry(t).State == mail.StateDelivered }, waitFor, 10*time.Millisecond)
+		// the result of the first answer cleared the marker; the echo put it back.
+		require.Eventually(t, func() bool { m := r.marker(t); return m != nil && m.Message == sent.ID }, waitFor, 10*time.Millisecond)
+	})
+	t.Run("the result clears the marker with its message", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "auto")
+		r.cfg.RunnerEnv["FAKECLAUDE_ECHO"] = "1"
+		s := r.open(t)
+		r.awaitStatus(t, "first result", idleWithTurns(1))
+		_, err := s.Send(t.Context(), "again")
+		require.NoError(t, err)
+		r.awaitStatus(t, "second result", idleWithTurns(2))
+		assert.Nil(t, r.marker(t))
+	})
+}
+
+func TestSession_Reconcile_resendsUnechoedMessagesOnce(t *testing.T) {
+	t.Parallel()
+	t.Run("a message written and never echoed is queued again and written once after the resume, with its uuid", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "auto")
+		uuids := filepath.Join(t.TempDir(), "uuids")
+		r.cfg.RunnerEnv["FAKECLAUDE_UUIDS"] = uuids
+		s := r.open(t)
+		r.awaitStatus(t, "first result", idleWithTurns(1))
+		sent, err := s.Send(t.Context(), "lost")
+		require.NoError(t, err)
+		require.Equal(t, mail.StateWritten, r.entry(t).State)
+		shutdown(t, s) // the daemon goes down with the line not taken (C5)
+		r.cfg.RunnerEnv["FAKECLAUDE_ECHO"] = "1"
+		r.open(t) // the restart reconciles
+		require.Eventually(t, func() bool { return r.entry(t).State == mail.StateDelivered }, waitFor, 10*time.Millisecond)
+		time.Sleep(200 * time.Millisecond)
+		assert.Equal(t, 1, r.countInLog(t, `"state":"queued"`))
+		assert.Equal(t, 1, r.countInLog(t, `"state":"delivered"`))
+		assert.Len(t, r.events(t, "message_in"), 1)
+		want := mail.UUIDFor(sent.ID)
+		assert.Equal(t, []string{uuidsOf(t, uuids)[0], want, want}, uuidsOf(t, uuids), "written once before the restart and once after, one uuid")
+	})
+	t.Run("an echo in stream.jsonl with no receipt makes the message delivered and it is not written again", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "auto")
+		uuids := filepath.Join(t.TempDir(), "uuids")
+		r.cfg.RunnerEnv["FAKECLAUDE_UUIDS"] = uuids
+		s := r.open(t)
+		r.awaitStatus(t, "first result", idleWithTurns(1))
+		sent, err := s.Send(t.Context(), "taken")
+		require.NoError(t, err)
+		shutdown(t, s)
+		before := uuidsOf(t, uuids)
+		require.Len(t, before, 2)
+		// the daemon saw the echo and died before the receipt.
+		echo := `{"type":"user","uuid":"` + mail.UUIDFor(sent.ID) + `","isReplay":true,"message":{"role":"user","content":"taken"}}` + "\n"
+		f, err := os.OpenFile(filepath.Join(r.files.Dir, "stream.jsonl"), os.O_APPEND|os.O_WRONLY, 0o600)
+		require.NoError(t, err)
+		_, err = f.WriteString(echo)
+		require.NoError(t, err)
+		require.NoError(t, f.Close())
+		// a late second echo of the same uuid arrives after the restart.
+		late := filepath.Join(t.TempDir(), "late.jsonl")
+		require.NoError(t, os.WriteFile(late, []byte(echo), 0o600))
+		r.cfg.RunnerEnv["FAKECLAUDE_REPLAY"] = late
+		s = r.open(t)
+		require.Eventually(t, func() bool { return r.entry(t).State == mail.StateDelivered }, waitFor, 10*time.Millisecond)
+		assert.Equal(t, before, uuidsOf(t, uuids), "nothing is written for it again")
+		_, err = s.Send(t.Context(), "replay")
+		require.NoError(t, err)
+		require.Eventually(t, func() bool { return len(uuidsOf(t, uuids)) == 3 }, waitFor, 10*time.Millisecond)
+		time.Sleep(300 * time.Millisecond)
+		assert.Equal(t, 1, r.countInLog(t, sent.ID, `"state":"delivered"`), "the late echo adds no receipt")
+		assert.Len(t, r.events(t, "message_in"), 1, "and no second message_in")
+		assert.Equal(t, 0, r.countInLog(t, `"state":"queued"`))
+	})
+	t.Run("two unechoed messages are resent in seq order, each once", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "auto")
+		uuids := filepath.Join(t.TempDir(), "uuids")
+		r.cfg.RunnerEnv["FAKECLAUDE_UUIDS"] = uuids
+		s := r.open(t)
+		r.awaitStatus(t, "first result", idleWithTurns(1))
+		one, err := s.Send(t.Context(), "one")
+		require.NoError(t, err)
+		two, err := s.Send(t.Context(), "two")
+		require.NoError(t, err)
+		shutdown(t, s)
+		r.cfg.RunnerEnv["FAKECLAUDE_ECHO"] = "1"
+		r.open(t)
+		require.Eventually(t, func() bool { return len(uuidsOf(t, uuids)) >= 5 }, waitFor, 10*time.Millisecond)
+		time.Sleep(200 * time.Millisecond)
+		got := uuidsOf(t, uuids)
+		require.Len(t, got, 5)
+		assert.Equal(t, []string{mail.UUIDFor(one.ID), mail.UUIDFor(two.ID)}, got[1:3])
+		assert.Equal(t, []string{mail.UUIDFor(one.ID), mail.UUIDFor(two.ID)}, got[3:], "resent in seq order")
+		assert.Equal(t, 2, r.countInLog(t, `"state":"delivered"`))
+	})
 }

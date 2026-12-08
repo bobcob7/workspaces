@@ -20,6 +20,8 @@
 // Every user line it reads is appended to $FAKECLAUDE_LOG as "LINE <yes|no>
 // <text>", where yes says $FAKECLAUDE_INFLIGHT existed at that moment, so a
 // test can check what was sent and that the marker came first.
+// "late" answers like "hi" and then echoes the line, which starts a turn by
+// itself, and holds.
 // "dieonce" exits 3 before init the first time, when $FAKECLAUDE_DIE_ONCE names
 // a file it can create, and answers like "hi" after that.
 // Every uuid it reads is appended to $FAKECLAUDE_UUIDS, one per line, so a test
@@ -84,6 +86,14 @@ func main() {
 		}
 		if text == "dieonce" && dieOnce() {
 			os.Exit(3)
+		}
+		if text == "late" {
+			// the line arrives while the final answer streams: the answer's result
+			// comes first, then the echo starts the next turn by itself.
+			answer(out, session, turns, "hello late")
+			echo(out, line.UUID, text)
+			assistant(out, session, "holding")
+			select {}
 		}
 		echo(out, line.UUID, text)
 		switch {

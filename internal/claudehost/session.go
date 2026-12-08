@@ -2,6 +2,7 @@ package claudehost
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json/jsontext"
@@ -406,6 +407,7 @@ func (s *Session) setup(ctx context.Context) (*loop, error) {
 			InputTokens: prev.Usage.PromptTokens, OutputTokens: prev.Usage.CompletionTokens, CostUSD: prev.CostUSD,
 		})
 	}
+	l.reconcile()
 	if err = l.writeStatus(true); err != nil {
 		l.close()
 		return nil, err
@@ -416,6 +418,7 @@ func (s *Session) setup(ctx context.Context) (*loop, error) {
 			return nil, err
 		}
 	}
+	l.drain()
 	return l, nil
 }
 
@@ -1003,7 +1006,8 @@ func (l *loop) writeUser(t turn) error {
 		return fmt.Errorf("encoding a user turn: %w", err)
 	}
 	step := l.tracker.Status().Turns + 1
-	if err = WriteInFlight(l.s.cfg.Files.Dir, InFlight{Step: step, Since: l.s.clock().UTC()}); err != nil {
+	marker := InFlight{Step: step, Since: l.s.clock().UTC(), Message: l.markerMessage(t.id)}
+	if err = WriteInFlight(l.s.cfg.Files.Dir, marker); err != nil {
 		return err
 	}
 	l.lastText = t.text
@@ -1059,6 +1063,7 @@ func (l *loop) onEcho(uuid string) {
 	if id == "" || l.s.cfg.Mail == nil {
 		return
 	}
+	l.markTurnStart(id)
 	got, err := l.s.cfg.Mail.Query(l.ctx, l.s.cfg.Root, mail.Query{ID: id})
 	if err != nil || len(got) != 1 {
 		l.s.log.Warn("reading a delivered message failed", "message", id, "error", fmt.Sprint(err))
@@ -1066,6 +1071,98 @@ func (l *loop) onEcho(uuid string) {
 	}
 	l.receipt(id, mail.StateDelivered, "")
 	l.writeEvent(MessageInEvent(&got[0], l.tracker.Status().Turns, l.s.clock(), l.redact))
+}
+
+// markerMessage is the Message of the marker a write of message id puts down:
+// the message when it starts the turn, the running turn's own message when it
+// is absorbed into one that is in flight.
+func (l *loop) markerMessage(id string) string {
+	cur, err := ReadInFlight(l.s.cfg.Files.Dir)
+	if err == nil && cur != nil {
+		return cur.Message
+	}
+	return id
+}
+
+// markTurnStart writes the marker for a turn that the echo of message id
+// started by itself (C2): the result of the answer before it cleared the
+// marker, and claude begins the next turn with no write from ws. A turn that
+// has a marker already keeps it.
+func (l *loop) markTurnStart(id string) {
+	dir := l.s.cfg.Files.Dir
+	cur, err := ReadInFlight(dir)
+	if err != nil || cur != nil {
+		return
+	}
+	m := InFlight{Step: l.tracker.Status().Turns + 1, Since: l.s.clock().UTC(), Message: id}
+	if err = WriteInFlight(dir, m); err != nil {
+		l.s.log.Warn("writing the in-flight marker failed", "error", err.Error())
+	}
+}
+
+// reconcile is the mailbox half of the boot step (design §6.2, §4.8): a message
+// written to the dead claude with no delivered receipt is delivered when the
+// raw stream holds its echo, and queued again otherwise. The queue is written
+// once the conversation is resumed, in seq order, with the message's own uuid.
+func (l *loop) reconcile() {
+	if l.s.cfg.Mail == nil {
+		return
+	}
+	got, err := l.s.cfg.Mail.Query(l.ctx, l.s.cfg.Root, mail.Query{To: l.s.cfg.Files.ID, States: []mail.State{mail.StateWritten}})
+	if err != nil {
+		l.s.log.Warn("reading the written messages failed", "error", err.Error())
+		return
+	}
+	if len(got) == 0 {
+		return
+	}
+	want := make(map[string]struct{}, len(got))
+	for i := range got {
+		want[mail.UUIDFor(got[i].ID)] = struct{}{}
+	}
+	seen := l.echoesInStream(want)
+	for i := range got {
+		e := &got[i]
+		uuid := mail.UUIDFor(e.ID)
+		if _, ok := seen[uuid]; ok {
+			l.echoed[uuid] = struct{}{}
+			l.receipt(e.ID, mail.StateDelivered, "")
+			l.writeEvent(MessageInEvent(e, l.tracker.Status().Turns, l.s.clock(), l.redact))
+			continue
+		}
+		l.receipt(e.ID, mail.StateQueued, "resent after a restart")
+		l.queue = append(l.queue, turn{text: e.Body, id: e.ID})
+	}
+}
+
+// echoesInStream returns the uuids among want that stream.jsonl (and its
+// rotated half) holds a replay echo for.
+func (l *loop) echoesInStream(want map[string]struct{}) map[string]struct{} {
+	seen := map[string]struct{}{}
+	dir := l.s.cfg.Files.Dir
+	for _, name := range []string{streamRotated, streamFile} {
+		f, err := os.Open(filepath.Join(dir, name))
+		if err != nil {
+			continue
+		}
+		sc := bufio.NewScanner(f)
+		sc.Buffer(make([]byte, 0, 64<<10), maxStreamLine)
+		for sc.Scan() {
+			line := sc.Bytes()
+			if !bytes.Contains(line, []byte("isReplay")) {
+				continue
+			}
+			ev, perr := claude.ParseStreamEvent(line)
+			if perr != nil || ev.Message == nil || !ev.Message.Replay {
+				continue
+			}
+			if _, ok := want[ev.Message.UUID]; ok {
+				seen[ev.Message.UUID] = struct{}{}
+			}
+		}
+		_ = f.Close()
+	}
+	return seen
 }
 
 func (l *loop) writeLine(line []byte) error {
