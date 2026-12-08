@@ -386,6 +386,7 @@ func (a *App) configured(sweep bool, fn func(cmd *cobra.Command, args []string) 
 		if sweep {
 			a.swept = a.lifetime.Sweep(cmd.Context())
 		}
+		a.addMailHint(cmd.Context(), cmd)
 		return fn(cmd, args)
 	}
 }

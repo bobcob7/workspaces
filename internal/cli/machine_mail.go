@@ -962,9 +962,7 @@ func (a *App) queryAll(ctx context.Context, root string, query *mail.Query) ([]m
 func inboxWants(e *mail.Entry, opts *mailInboxOptions, unreadOnly bool, now time.Time) bool {
 	if opts.open {
 		isAsk := e.Kind == mail.KindQuestion || e.Kind == mail.KindApprovalRequest
-		closed := e.State == mail.StateAnswered || e.State == mail.StateExpired || e.State == mail.StateCancelled ||
-			(e.ExpiresAt != nil && !e.ExpiresAt.After(now))
-		return isAsk && !closed
+		return isAsk && !isClosed(e, now)
 	}
 	if unreadOnly {
 		return e.State == mail.StateQueued || e.State == mail.StateWritten || e.State == mail.StateDelivered || e.State == mail.StateHeld

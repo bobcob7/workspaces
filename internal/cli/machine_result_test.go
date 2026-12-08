@@ -13,6 +13,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/loop"
 	"github.com/bobcob7/workspaces/internal/machine"
+	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
@@ -274,5 +275,80 @@ func TestResultArgs(t *testing.T) {
 		requireUsageError(t, err)
 		require.ErrorContains(t, err, "takes exactly one verdict, got 2 arguments")
 		require.ErrorContains(t, err, "pass the report with --file PATH or --file - (stdin)")
+	})
+}
+
+func TestApp_runMachineResultMessage(t *testing.T) {
+	inbox := func(t *testing.T, e *mockedApp) []mail.Entry {
+		t.Helper()
+		got, err := e.app.mail.Query(t.Context(), "boss", mail.Query{Kinds: []mail.Kind{mail.KindResult}})
+		require.NoError(t, err)
+		return got
+	}
+	t.Run("appends a result message to the parent", func(t *testing.T) {
+		e := newMachineApp(t)
+		withMailbox(e)
+		file := writeReportFile(t, []byte("# Report\n"))
+		require.NoError(t, e.app.runMachineResult("pass", file, ""))
+		got := inbox(t, e)
+		require.Len(t, got, 1)
+		m := got[0]
+		assert.Equal(t, mail.PartyAgent, m.From.Kind)
+		assert.Equal(t, "plan", m.From.Workspace)
+		assert.Equal(t, mail.Party{Kind: mail.PartyAgent, Workspace: "boss"}, m.To)
+		assert.Contains(t, m.Subject, "PASS")
+		var data map[string]any
+		require.NoError(t, json.Unmarshal(m.Data, &data))
+		assert.Equal(t, "PASS", data["verdict"])
+		assert.Equal(t, "pass", data["outcome"])
+		assert.Equal(t, filepath.Join(machine.NewStore(e.app.paths.State).Dir("boss", "plan"), "report.md"), data["report"])
+		assert.Nil(t, data["data"])
+		assert.Nil(t, data["data_file"])
+	})
+	t.Run("carries the structured data inline, or its file when it is large", func(t *testing.T) {
+		e := newMachineApp(t)
+		withMailbox(e)
+		data := writeReportFile(t, []byte(`{"n":1}`))
+		require.NoError(t, e.app.runMachineResult("pass", "", data))
+		var got map[string]any
+		require.NoError(t, json.Unmarshal(inbox(t, e)[0].Data, &got))
+		assert.Equal(t, map[string]any{"n": float64(1)}, got["data"])
+		assert.Nil(t, got["data_file"])
+		e = newMachineApp(t)
+		withMailbox(e)
+		big := writeReportFile(t, []byte(`{"s":"`+strings.Repeat("x", maxInlineData)+`"}`))
+		require.NoError(t, e.app.runMachineResult("pass", "", big))
+		got = nil
+		require.NoError(t, json.Unmarshal(inbox(t, e)[0].Data, &got))
+		assert.Nil(t, got["data"])
+		assert.Equal(t, filepath.Join(machine.NewStore(e.app.paths.State).Dir("boss", "plan"), "result.json"), got["data_file"])
+	})
+	t.Run("a result that is refused records no message", func(t *testing.T) {
+		e := newMachineApp(t)
+		withMailbox(e)
+		requireCode(t, codeResultInvalid, e.app.runMachineResult("not a verdict", "", ""))
+		assert.Empty(t, inbox(t, e))
+	})
+	t.Run("a workspace with no parent sends nothing", func(t *testing.T) {
+		e := newMachineApp(t)
+		withMailbox(e)
+		e.store.ContainingFunc = func(string) (workspace.Workspace, error) { return machineTree()[0], nil }
+		require.NoError(t, e.app.runMachineResult("pass", "", ""))
+		assert.Empty(t, inbox(t, e))
+	})
+	t.Run("a refused message is a warning, and the result is still recorded", func(t *testing.T) {
+		e := newMachineApp(t)
+		e.app.global.json = true
+		withMailbox(e)
+		for range mail.RateLimitPerMinute {
+			seed(t, e, &mail.Message{Kind: mail.KindNote, From: agentParty("plan"), To: agentParty("boss"), Body: "n"})
+		}
+		require.NoError(t, e.app.runMachineResult("pass", "", ""))
+		assert.Empty(t, inbox(t, e))
+		out := jsonObjectOf(t, e.stdout.String())
+		assert.Contains(t, strings.Join(hintWarnings(t, out), "\n"), "result message")
+		rec, err := machine.NewStore(e.app.paths.State).Read("boss", "plan")
+		require.NoError(t, err)
+		require.NotNil(t, rec.Result)
 	})
 }

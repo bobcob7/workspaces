@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/agent"
 	"github.com/bobcob7/workspaces/internal/machine"
+	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/runner"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
@@ -92,6 +94,9 @@ type machineChildJSON struct {
 	Rollup   *rollupJSON            `json:"rollup"`
 	// Environment is a remote child's environment, absent for a local one.
 	Environment *string `json:"environment,omitempty"`
+	// Messages are the open questions and approval requests the child or its
+	// descendants have asked the caller: subject and options only.
+	Messages []askMessageJSON `json:"messages,omitzero"`
 }
 
 // machineChildrenJSON is ws machine children's output.
@@ -210,6 +215,7 @@ func (a *App) runMachineResult(verdict, file, dataSource string) error {
 	if info == nil {
 		return fmt.Errorf("reading back %s's result: none recorded", caller)
 	}
+	a.sendResultMessage(machine.Ancestors(list, caller), caller, &rec, info)
 	return a.writeJSON(machineResultJSON{ID: caller, Root: root, Role: optional(rec.Role()), Result: *info, Warnings: a.warnings()})
 }
 
@@ -508,4 +514,44 @@ func resultDataPath(store *machine.Store, root, caller string) string {
 		return ""
 	}
 	return rec.DataPath
+}
+
+// resultMessageTimeout bounds the append of the result message.
+const resultMessageTimeout = 10 * time.Second
+
+// resultMessageJSON is the data of a result message (design §4.2).
+type resultMessageJSON struct {
+	Verdict  string          `json:"verdict"`
+	Outcome  string          `json:"outcome"`
+	Report   *string         `json:"report"`
+	Data     json.RawMessage `json:"data"`
+	DataFile *string         `json:"data_file"`
+}
+
+// sendResultMessage appends a result message from caller to its parent, the
+// first of ancestors, once the result is recorded. A workspace with no parent
+// sends none. The result is already recorded, so a message that can't be
+// stored is one warning, not a failure.
+func (a *App) sendResultMessage(ancestors []string, caller string, rec *machine.Record, info *machineResultInfoJSON) {
+	if a.mail == nil || len(ancestors) == 0 {
+		return
+	}
+	data, err := json.Marshal(resultMessageJSON{Verdict: info.Verdict, Outcome: info.Outcome, Report: info.Report, Data: info.Data, DataFile: info.DataFile})
+	if err != nil {
+		a.warned = append(a.warned, fmt.Sprintf("couldn't encode the result message for %s: %v", ancestors[0], err))
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), resultMessageTimeout)
+	defer cancel()
+	msg := mail.Message{
+		Kind:    mail.KindResult,
+		From:    mail.Party{Kind: mail.PartyAgent, Workspace: caller, Role: rec.Role()},
+		To:      mail.Party{Kind: mail.PartyAgent, Workspace: ancestors[0]},
+		Subject: fmt.Sprintf("%s recorded verdict %s", caller, info.Verdict),
+		Data:    data,
+	}
+	root := ancestors[len(ancestors)-1]
+	if _, err := a.mail.Append(ctx, root, msg); err != nil {
+		a.warned = append(a.warned, fmt.Sprintf("couldn't append the result message for %s: %v", ancestors[0], err))
+	}
 }

@@ -76,10 +76,13 @@ const (
 	codeMessageTooLarge errorCode = "message_too_large"
 	codeChildFailed     errorCode = "child_failed"
 	codeWaitTimeout     errorCode = "wait_timeout"
-	codeRoleInvalid     errorCode = "role_invalid"
-	codeRoleUnknown     errorCode = "role_unknown"
-	codeRoleExists      errorCode = "role_exists"
-	codeRoleBuiltin     errorCode = "role_builtin"
+	// codeChildInput is a child with an open question or approval request to
+	// the caller, which ws machine wait returns on (design §6.3).
+	codeChildInput  errorCode = "child_input"
+	codeRoleInvalid errorCode = "role_invalid"
+	codeRoleUnknown errorCode = "role_unknown"
+	codeRoleExists  errorCode = "role_exists"
+	codeRoleBuiltin errorCode = "role_builtin"
 	// From ADR 0054.
 	codeConfigKeyUnknown   errorCode = "config_key_unknown"
 	codeConfigValueInvalid errorCode = "config_value_invalid"
@@ -192,7 +195,7 @@ func (c errorCode) exitCode() int {
 	case codeFetchFailed, codeCloneFailed, codeGitFailed, codeClaudeMissing,
 		codeClaudeUntrusted, codeClaudeSignedOut, codeClaudeFailed, codeClaudeTooOld, codeInternal, codeConfigInvalid,
 		codeReviewInvalid, codeReviewUnverifiable, codeReviewTimeout, codeGhMissing, codeGhAuth,
-		codeLoopScriptFailed, codeChildFailed, codeWaitTimeout, codeConfigUneditable, codeDaemonUnavailable,
+		codeLoopScriptFailed, codeChildFailed, codeChildInput, codeWaitTimeout, codeConfigUneditable, codeDaemonUnavailable,
 		codeEndpointUnreachable, codeModelWithoutTools, codeRunnerFailed, codeRunnerStarting, codeRunnerStateUnknown, codeEnrollmentFailed,
 		codeEnvironmentOffline, codeEnvironmentOutdated, codeOperationLimited, codeArtifactUnreachable, codePlatformUnsupported, codeWikiUnreachable, codeRateLimited:
 		return exitFailed
@@ -228,7 +231,7 @@ func (c errorCode) known() bool {
 		codeProfileUnknown, codeReviewNotFound, codeReviewTimeout, codeGhMissing, codeGhAuth,
 		codePRNotFound, codeFindingNotFound, codeProfileInvalid, codeProfileExists, codeProfileBuiltin,
 		codeChildKept, codeOutsideWorkspace, codeNotDescendant, codeLoopInvalid, codeLoopNotFound,
-		codeLoopExists, codeLoopSkipped, codeLoopScriptFailed, codeResultInvalid, codeResultMismatch, codeMessageTooLarge, codeChildFailed,
+		codeLoopExists, codeLoopSkipped, codeLoopScriptFailed, codeResultInvalid, codeResultMismatch, codeMessageTooLarge, codeChildFailed, codeChildInput,
 		codeWaitTimeout, codeRoleInvalid, codeRoleUnknown, codeRoleExists, codeRoleBuiltin,
 		codeConfigKeyUnknown, codeConfigValueInvalid, codeConfigUneditable, codeMemoryInvalid,
 		codeMemoryNotFound, codeMemoryConflict, codeMemoryFull, codeNotLoopRun, codeDaemonUnavailable,

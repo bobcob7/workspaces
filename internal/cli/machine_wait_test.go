@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/lifetime"
 	"github.com/bobcob7/workspaces/internal/machine"
+	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/runner"
 )
 
@@ -699,5 +701,125 @@ func TestApp_runMachineWait_retainedRemote(t *testing.T) {
 		assert.Equal(t, 7, item.Rollup.Total)
 		assert.Equal(t, 6, item.Rollup.Done)
 		assert.Equal(t, 5, item.Rollup.Retained)
+	})
+}
+
+// withMailbox gives e's app a real mailbox under its state dir.
+func withMailbox(e *mockedApp) {
+	e.app.mail = mail.NewFileStore(e.app.paths.State, nil)
+}
+
+// ask seeds an open message of kind from workspace from to plan, the caller.
+func ask(t *testing.T, e *mockedApp, from string, kind mail.Kind, subject string, options ...string) mail.Message {
+	t.Helper()
+	return seed(t, e, &mail.Message{Kind: kind, From: agentParty(from), To: agentParty("plan"), Subject: subject, Body: "SECRET-BODY", Options: options})
+}
+
+// waitItems is the children of ws machine wait's output, as plain maps.
+func waitItems(t *testing.T, out string) []map[string]any {
+	t.Helper()
+	var got struct {
+		Children []map[string]any `json:"children"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &got))
+	return got.Children
+}
+
+func TestApp_runMachineWaitQuestions(t *testing.T) {
+	working := map[string]lifetime.State{"a": lifetime.StateWorking, "b": lifetime.StateWorking, "a1": lifetime.StateWorking}
+	t.Run("an open question from a child returns the wait as input, the others stay pending", func(t *testing.T) {
+		e := newWaitApp(t)
+		withMailbox(e)
+		q := ask(t, e, "a", mail.KindQuestion, "Which endpoint?", "v1", "v2")
+		polls := scriptListing(e, working)
+		err := e.app.runMachineWait(t.Context(), []string{"a", "b"}, waitOptions(time.Minute))
+		requireCode(t, codeChildInput, err)
+		assert.Equal(t, 1, polls())
+		items := waitItems(t, e.stdout.String())
+		require.Len(t, items, 2)
+		a, b := items[0], items[1]
+		assert.Equal(t, "input", a["outcome"])
+		assert.Equal(t, map[string]any{"reason": "input", "detail": "question " + q.ID + ": Which endpoint?"}, a["blocked"])
+		assert.Equal(t, "child_input", a["error"].(map[string]any)["code"])
+		msgs := a["messages"].([]any)
+		require.Len(t, msgs, 1)
+		m := msgs[0].(map[string]any)
+		assert.Equal(t, q.ID, m["id"])
+		assert.Equal(t, "question", m["kind"])
+		assert.Equal(t, "a", m["from"])
+		assert.Equal(t, "Which endpoint?", m["subject"])
+		assert.Equal(t, []any{"v1", "v2"}, m["options"])
+		assert.NotContains(t, m, "body", "a message carries its subject and options only")
+		assert.NotContains(t, e.stdout.String(), "SECRET-BODY")
+		assert.Equal(t, "pending", b["outcome"])
+		assert.Equal(t, "working", b["status"])
+		assert.Nil(t, b["error"], "an item that waits on is not a timeout")
+		assert.NotContains(t, b, "messages")
+	})
+	t.Run("a question from a descendant of a target counts for the target", func(t *testing.T) {
+		e := newWaitApp(t)
+		withMailbox(e)
+		ask(t, e, "a1", mail.KindQuestion, "Deep?")
+		scriptListing(e, working)
+		requireCode(t, codeChildInput, e.app.runMachineWait(t.Context(), []string{"a"}, waitOptions(time.Minute)))
+		items := waitItems(t, e.stdout.String())
+		assert.Equal(t, "input", items[0]["outcome"])
+		assert.Equal(t, "a1", items[0]["messages"].([]any)[0].(map[string]any)["from"])
+	})
+	t.Run("an approval request is outcome approval", func(t *testing.T) {
+		e := newWaitApp(t)
+		withMailbox(e)
+		r := ask(t, e, "a", mail.KindApprovalRequest, "Run rm?")
+		scriptListing(e, working)
+		requireCode(t, codeChildInput, e.app.runMachineWait(t.Context(), []string{"a"}, waitOptions(time.Minute)))
+		a := waitItems(t, e.stdout.String())[0]
+		assert.Equal(t, "approval", a["outcome"])
+		assert.Equal(t, map[string]any{"reason": "approval", "detail": "approval_request " + r.ID + ": Run rm?"}, a["blocked"])
+	})
+	t.Run("the detail is the first 80 characters of the body when there is no subject", func(t *testing.T) {
+		e := newWaitApp(t)
+		withMailbox(e)
+		seed(t, e, &mail.Message{Kind: mail.KindQuestion, From: agentParty("a"), To: agentParty("plan"), Body: strings.Repeat("x", 100)})
+		scriptListing(e, working)
+		requireCode(t, codeChildInput, e.app.runMachineWait(t.Context(), []string{"a"}, waitOptions(time.Minute)))
+		detail := waitItems(t, e.stdout.String())[0]["blocked"].(map[string]any)["detail"].(string)
+		assert.True(t, strings.HasSuffix(detail, ": "+strings.Repeat("x", 80)), detail)
+	})
+	t.Run("--ignore-questions keeps waiting as before", func(t *testing.T) {
+		e := newWaitApp(t)
+		withMailbox(e)
+		ask(t, e, "a", mail.KindQuestion, "Which endpoint?")
+		scriptListing(e, working)
+		opts := waitOptions(20 * time.Millisecond)
+		opts.ignoreQuestions = true
+		requireCode(t, codeWaitTimeout, e.app.runMachineWait(t.Context(), []string{"a"}, opts))
+		a := waitItems(t, e.stdout.String())[0]
+		assert.Equal(t, "pending", a["outcome"])
+		assert.NotContains(t, a, "messages")
+	})
+	t.Run("a recorded verdict wins over an open question", func(t *testing.T) {
+		e := newWaitApp(t)
+		withMailbox(e)
+		ask(t, e, "a", mail.KindQuestion, "Which endpoint?")
+		writePassResult(t, e, "a")
+		scriptListing(e, map[string]lifetime.State{"a": lifetime.StateIdle})
+		require.NoError(t, e.app.runMachineWait(t.Context(), []string{"a"}, waitOptions(time.Minute)))
+		a := waitItems(t, e.stdout.String())[0]
+		assert.Equal(t, "pass", a["outcome"])
+		assert.Nil(t, a["error"])
+	})
+	t.Run("questions that are answered, expired, to another, or from outside the target don't count", func(t *testing.T) {
+		e := newWaitApp(t)
+		withMailbox(e)
+		answered := ask(t, e, "a", mail.KindQuestion, "answered")
+		seed(t, e, &mail.Message{Kind: mail.KindAnswer, ReplyTo: answered.ID, From: agentParty("plan"), To: agentParty("a"), Body: "yes"})
+		past := testNow().Add(-time.Hour)
+		seed(t, e, &mail.Message{Kind: mail.KindQuestion, From: agentParty("a"), To: agentParty("plan"), Subject: "expired", ExpiresAt: &past})
+		seed(t, e, &mail.Message{Kind: mail.KindQuestion, From: agentParty("a"), To: agentParty("boss"), Subject: "to boss"})
+		seed(t, e, &mail.Message{Kind: mail.KindNote, From: agentParty("a"), To: agentParty("plan"), Subject: "just a note"})
+		ask(t, e, "b", mail.KindQuestion, "from b")
+		scriptListing(e, working)
+		requireCode(t, codeWaitTimeout, e.app.runMachineWait(t.Context(), []string{"a"}, waitOptions(20*time.Millisecond)))
+		assert.Equal(t, "pending", waitItems(t, e.stdout.String())[0]["outcome"])
 	})
 }
