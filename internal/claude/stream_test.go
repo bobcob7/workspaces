@@ -262,6 +262,31 @@ func TestParseStreamEvent_MessageID(t *testing.T) {
 	}
 }
 
+func TestParseStreamEvent_Replay(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		line       string
+		wantUUID   string
+		wantReplay bool
+	}{
+		{"an echoed user line has its uuid and isReplay", `{"type":"user","message":{"role":"user","content":"hi"},"uuid":"aaaaaaaa-0000-4000-8000-000000000001","isReplay":true}`, "aaaaaaaa-0000-4000-8000-000000000001", true},
+		{"a user line that is not an echo has no replay flag", `{"type":"user","message":{"role":"user","content":[]},"uuid":"u-2"}`, "u-2", false},
+		{"a user line with neither has neither", `{"type":"user","message":{"role":"user","content":"x"}}`, "", false},
+		{"an assistant line has its uuid too", `{"type":"assistant","uuid":"u-3","message":{"role":"assistant","content":[]}}`, "u-3", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ev, err := ParseStreamEvent([]byte(tt.line))
+			require.NoError(t, err)
+			require.NotNil(t, ev.Message)
+			assert.Equal(t, tt.wantUUID, ev.Message.UUID)
+			assert.Equal(t, tt.wantReplay, ev.Message.Replay)
+		})
+	}
+}
+
 func TestParseStreamEvent_Malformed(t *testing.T) {
 	t.Parallel()
 	for name, line := range map[string]string{

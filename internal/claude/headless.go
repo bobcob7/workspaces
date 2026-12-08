@@ -41,7 +41,7 @@ func HeadlessArgs(spec *HeadlessSpec) []string {
 	}
 	args := []string{
 		"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-		"--setting-sources=", "--strict-mcp-config", "--disable-slash-commands",
+		"--replay-user-messages", "--setting-sources=", "--strict-mcp-config", "--disable-slash-commands",
 		"--tools=" + strings.Join(tools, ","),
 		"--settings", spec.SettingsFile,
 	}
