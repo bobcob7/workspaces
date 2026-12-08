@@ -184,3 +184,19 @@ func TestApp_runMachineSpawnRunner_resultSchema(t *testing.T) {
 		assert.Empty(t, e.store.CreateCalls())
 	})
 }
+
+func TestApp_runMachineSpawn_headlessResultSchema(t *testing.T) {
+	t.Run("a claude-headless child stores its result schema under its own root", func(t *testing.T) {
+		e := newRunnerEnv(t, headlessToml)
+		code := e.app.execute(t.Context(), e.app.newRootCmd(), []string{"machine", "spawn", "--runner", "claude-headless", "--name", "Fix Login", "--result-schema", verdictSchema, "--", "fix it"})
+		require.Equal(t, exitOK, code, e.stderr.String())
+		store := machine.NewStore(e.app.paths.State)
+		schema, err := store.ReadSchema("fix-login-d8efb24f", "fix-login-d8efb24f")
+		require.NoError(t, err)
+		assert.JSONEq(t, verdictSchema, string(schema))
+		rec, err := store.Read("fix-login-d8efb24f", "fix-login-d8efb24f")
+		require.NoError(t, err)
+		require.NotNil(t, rec.Spawn)
+		assert.Len(t, rec.Spawn.ResultSchema, 64)
+	})
+}
