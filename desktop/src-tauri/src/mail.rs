@@ -80,6 +80,37 @@ struct MailList {
     messages: Vec<MailMessage>,
 }
 
+impl MailMessage {
+    /// This message as attention input, when it waits for an answer from the
+    /// person or from an agent; None for kinds that never wait.
+    pub fn open_mail(&self) -> Option<crate::tray::attention::OpenMail> {
+        if !matches!(self.kind.as_str(), "question" | "approval_request") {
+            return None;
+        }
+        if matches!(self.state.as_str(), "answered" | "cancelled" | "expired") {
+            return None;
+        }
+        let to_person = self.to.kind == "person";
+        let peer = if to_person { &self.from } else { &self.to };
+        Some(crate::tray::attention::OpenMail {
+            id: self.id.clone(),
+            kind: self.kind.clone(),
+            workspace: peer.workspace.clone(),
+            environment: peer.environment.clone(),
+            body: self.body.clone(),
+            to_person,
+            created_ms: crate::stats::time::parse_utc_ms(&self.created_at),
+        })
+    }
+}
+
+/// Every message that awaits the person's answer (`ws message list --open`).
+pub async fn list_open(runner: &Runner) -> CmdResult<Vec<MailMessage>> {
+    let args = ["message", "list", "--json", "--open"].map(str::to_string);
+    let listing: MailList = runner.ws_json_as_given(&args).await?;
+    Ok(listing.messages)
+}
+
 fn bad_args(message: impl Into<String>) -> AppError {
     AppError::new("bad_args", message)
 }
@@ -436,6 +467,71 @@ mod tests {
         for id in ["", "--deny", "-m-01JFA2C7XK3M9V0T8R4Q6W2B1D", "m-0"] {
             assert_eq!(code(reply_args(id, None)), "bad_args", "{id}");
         }
+    }
+
+    fn message(kind: &str, to: &str, state: &str) -> MailMessage {
+        let party = |kind: &str, workspace: &str| MailParty {
+            kind: kind.to_string(),
+            workspace: workspace.to_string(),
+            environment: "box".to_string(),
+        };
+        MailMessage {
+            id: ID.to_string(),
+            seq: 1,
+            thread: ID.to_string(),
+            reply_to: None,
+            kind: kind.to_string(),
+            from: if to == "person" {
+                party("agent", "w1")
+            } else {
+                party("person", "")
+            },
+            to: if to == "person" {
+                party("person", "")
+            } else {
+                party("agent", "w2")
+            },
+            subject: String::new(),
+            body: "hi".to_string(),
+            data: None,
+            options: Vec::new(),
+            decision: None,
+            state: state.to_string(),
+            created_at: "1970-01-01T00:00:01Z".to_string(),
+            expires_at: None,
+        }
+    }
+
+    #[test]
+    fn open_mail_names_the_peer_and_skips_closed_or_other_kinds() {
+        let open = message("question", "person", "queued").open_mail().unwrap();
+        assert_eq!((open.workspace.as_str(), open.to_person), ("w1", true));
+        assert_eq!(open.environment, "box");
+        assert_eq!(open.created_ms, Some(1_000));
+        let to_agent = message("question", "agent", "delivered")
+            .open_mail()
+            .unwrap();
+        assert_eq!(
+            (to_agent.workspace.as_str(), to_agent.to_person),
+            ("w2", false)
+        );
+        for state in ["answered", "cancelled", "expired"] {
+            assert!(
+                message("question", "person", state).open_mail().is_none(),
+                "{state}"
+            );
+        }
+        assert!(message("note", "person", "queued").open_mail().is_none());
+        assert!(message("approval_request", "person", "queued")
+            .open_mail()
+            .is_some());
+    }
+
+    #[tokio::test]
+    async fn list_open_asks_for_every_workspace() {
+        let (dir, runner) = fake_ws(r#"echo '{"messages":[],"warnings":[]}'"#);
+        assert!(list_open(&runner).await.unwrap().is_empty());
+        assert_eq!(lines(&dir), strs(&["message", "list", "--json", "--open"]));
     }
 
     #[test]

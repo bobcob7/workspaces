@@ -1,7 +1,9 @@
 //! Feeds each listing to the attention step, and lists by itself when the
 //! frontend hasn't for a while, as when the window is closed (ADR 0050).
 
-use super::attention::{self, Attention, Candidate, Event, LoopSnapshot, Snapshot};
+use super::attention::{
+    self, Attention, Candidate, Event, LoopSnapshot, MailSnapshot, OpenMail, Snapshot,
+};
 use super::view::TrayView;
 #[cfg(feature = "desktop")]
 use crate::commands::AppState;
@@ -37,6 +39,9 @@ pub struct Watcher {
 struct Inner {
     snapshot: Snapshot,
     loop_snapshot: LoopSnapshot,
+    mail_snapshot: MailSnapshot,
+    /// The last listing's entries, to name the workspace a message is about.
+    last_entries: Vec<Entry>,
     last_observed_ms: Option<i64>,
     last_view: Option<TrayView>,
 }
@@ -57,8 +62,19 @@ impl Watcher {
         inner.snapshot = snapshot;
         inner.loop_snapshot = loop_snapshot;
         inner.last_observed_ms = Some(now_ms);
+        inner.last_entries = entries.to_vec();
         events.extend(loop_events);
         Observed { candidates, events }
+    }
+
+    /// The events for open mail (design §7.3), one per message id, named from
+    /// the last listing.
+    pub fn observe_mail(&self, open: &[OpenMail], now_ms: i64) -> Vec<Event> {
+        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        let (snapshot, events) =
+            attention::mail_step(&inner.mail_snapshot, open, &inner.last_entries, now_ms);
+        inner.mail_snapshot = snapshot;
+        events
     }
 
     /// True, and remembers `view`, when it differs from the last one.
@@ -122,6 +138,17 @@ pub async fn watch_forever(app: AppHandle) {
                 super::publish(&app, &observed);
             }
             Err(err) => eprintln!("tray: listing failed: {}: {}", err.code, err.message),
+        }
+        match crate::mail::list_open(&state.runner).await {
+            Ok(messages) => {
+                let open: Vec<OpenMail> = messages
+                    .iter()
+                    .filter_map(crate::mail::MailMessage::open_mail)
+                    .collect();
+                let events = state.watcher.observe_mail(&open, crate::commands::now_ms());
+                super::publish_events(&app, &events);
+            }
+            Err(err) => eprintln!("tray: listing mail failed: {}: {}", err.code, err.message),
         }
     }
 }
@@ -279,6 +306,27 @@ mod tests {
         assert!(watcher.observe(&back, 8_000).events.is_empty());
         let third = watcher.observe(&back, 12_000);
         assert_eq!(third.events, vec![event(key, Attention::NeedsInput)]);
+    }
+
+    #[test]
+    fn observe_mail_names_the_entry_of_the_last_listing_once() {
+        let watcher = Watcher::default();
+        let mut listed = entry("w1", Status::Working);
+        listed.name = "Fix login".to_string();
+        watcher.observe(&[listed], 0);
+        let open = [OpenMail {
+            id: "m-1".to_string(),
+            kind: "question".to_string(),
+            workspace: "w1".to_string(),
+            environment: String::new(),
+            body: "v1 or v2?".to_string(),
+            to_person: true,
+            created_ms: Some(0),
+        }];
+        let events = watcher.observe_mail(&open, 5_000);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].name, "Fix login");
+        assert!(watcher.observe_mail(&open, 9_000).is_empty());
     }
 
     #[test]

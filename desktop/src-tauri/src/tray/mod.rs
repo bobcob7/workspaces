@@ -10,6 +10,8 @@ pub mod watcher;
 #[cfg(feature = "desktop")]
 use crate::commands::AppState;
 #[cfg(feature = "desktop")]
+use attention::Event;
+#[cfg(feature = "desktop")]
 use tauri::{AppHandle, Manager};
 #[cfg(feature = "desktop")]
 use tauri_plugin_notification::NotificationExt;
@@ -25,8 +27,15 @@ pub fn publish(app: &AppHandle, observed: &Observed) {
     if state.watcher.view_changed(&view) {
         menu::refresh(app, &view);
     }
+    publish_events(app, &observed.events);
+}
+
+/// Sends the notifications the settings allow for `events`.
+#[cfg(feature = "desktop")]
+pub fn publish_events(app: &AppHandle, events: &[Event]) {
+    let state = app.state::<AppState>();
     let settings = state.store.get().settings.notifications;
-    for notice in view::notices(&watcher::wanted(&observed.events, &settings)) {
+    for notice in view::notices(&watcher::wanted(events, &settings)) {
         if let Err(err) = app
             .notification()
             .builder()
