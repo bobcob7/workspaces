@@ -287,6 +287,13 @@ func TestApp_runMachineLogs_flags(t *testing.T) {
 		assert.InDelta(t, 1, got.Events[0]["v"], 0)
 		assert.InDelta(t, 3, got.Events[2]["seq"], 0)
 	})
+	t.Run("a headless child prints its transcript", func(t *testing.T) {
+		sess := &lifetime.Session{Kind: lifetime.KindAgent, ID: "h1", State: lifetime.StateIdle, Runner: lifetime.RunnerClaudeHeadless}
+		e := logsApp(t, map[string]*lifetime.Session{"a": sess}, &claudeClientMock{})
+		appendEvents(t, e, mixedEvents()...)
+		require.NoError(t, e.app.runMachineLogs(t.Context(), "a", &machineLogsOptions{tail: 200}))
+		assert.Len(t, parseLogs(t, e.stdout.String()).Events, 4)
+	})
 	t.Run("kinds keeps only the named kinds", func(t *testing.T) {
 		e := logsApp(t, followSessions(), &claudeClientMock{})
 		appendEvents(t, e, mixedEvents()...)
@@ -434,6 +441,16 @@ func TestApp_runMachineLogs_follow(t *testing.T) {
 		require.NoError(t, e.app.runMachineLogs(t.Context(), "a", &machineLogsOptions{tail: 200, since: 1, kinds: "nudge", follow: true, followTimeout: time.Minute}))
 		lines := followLines(t, e.stdout.String())
 		require.Len(t, lines, 2)
+		assert.InDelta(t, 3, eventOf(t, lines[0])["seq"], 0)
+	})
+	t.Run("tail limits the events it starts with", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		e.app.machinePoll, e.app.followPoll = time.Millisecond, time.Millisecond
+		appendEvents(t, e, mixedEvents()...)
+		recordResult(t, e)
+		require.NoError(t, e.app.runMachineLogs(t.Context(), "a", &machineLogsOptions{tail: 2, follow: true, followTimeout: time.Minute}))
+		lines := followLines(t, e.stdout.String())
+		require.Len(t, lines, 3)
 		assert.InDelta(t, 3, eventOf(t, lines[0])["seq"], 0)
 	})
 	t.Run("text format prints text objects", func(t *testing.T) {
