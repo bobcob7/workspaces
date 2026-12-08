@@ -19,6 +19,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/daemon"
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/machine"
+	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/proc"
 	"github.com/bobcob7/workspaces/internal/runner"
 )
@@ -94,6 +95,7 @@ func (a *App) headlessFactory(cfg *daemon.SupervisorConfig, log *slog.Logger) cl
 		log.Warn("reading the daemon's start time", "error", err)
 		startedAt = time.Now()
 	}
+	store := mail.NewFileStore(cfg.StateDir, nil)
 	return func(_ context.Context, id string) (*claudehost.Session, error) {
 		ws, err := a.workspaces.Find(id)
 		if err != nil {
@@ -111,7 +113,12 @@ func (a *App) headlessFactory(cfg *daemon.SupervisorConfig, log *slog.Logger) cl
 		if err != nil {
 			return nil, err
 		}
+		list, err := a.workspaces.List()
+		if err != nil {
+			return nil, fmt.Errorf("listing workspaces for the mailbox root of %s: %w", id, err)
+		}
 		sc := claudehost.SessionConfig{
+			Mail: store, Root: machine.Root(list, ws.ID),
 			Files: files, Run: run, Dir: ws.Path, RunnerEnv: env, ConfigDir: a.paths.Root,
 			OwnerPID: pid, OwnerStartedAt: startedAt,
 		}

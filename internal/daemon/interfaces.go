@@ -29,7 +29,7 @@ type headlessSessions interface {
 	Start(ctx context.Context, id string) error
 	// Resume reopens a session after a daemon boot.
 	Resume(ctx context.Context, id string) error
-	Send(ctx context.Context, id, text string) error
+	Send(ctx context.Context, id, text string) (session.Sent, error)
 	Approve(ctx context.Context, id string, d session.Decision) error
 	Stop(ctx context.Context, id string) error
 	// Shutdown ends every session for the daemon's own exit. It returns the
@@ -54,8 +54,9 @@ type RunnerSupervisor interface {
 	// StopAll interrupts the ws runners, or with keep leaves them running. It
 	// ends every headless session whatever keep says: they live in the daemon.
 	StopAll(ctx context.Context, keep bool) (stopped, kept []string)
-	// Send writes text as the next user turn of a claude-headless run.
-	Send(ctx context.Context, id, text string) error
+	// Send writes text as the next user turn of a claude-headless run. The
+	// state it reports is "written" until the model has taken the message.
+	Send(ctx context.Context, id, text string) (session.Sent, error)
 	// Approve answers a claude-headless run's pending approval.
 	Approve(ctx context.Context, id string, d session.Decision) error
 	Idle() bool // no live runner
@@ -230,7 +231,9 @@ func (NopSupervisor) Stop(context.Context, string) (bool, error) { return false,
 func (NopSupervisor) StopAll(context.Context, bool) (stopped, kept []string) { return nil, nil }
 
 // Send is ErrNotSupervising.
-func (NopSupervisor) Send(context.Context, string, string) error { return ErrNotSupervising }
+func (NopSupervisor) Send(context.Context, string, string) (session.Sent, error) {
+	return session.Sent{}, ErrNotSupervising
+}
 
 // Approve is ErrNotSupervising.
 func (NopSupervisor) Approve(context.Context, string, session.Decision) error {

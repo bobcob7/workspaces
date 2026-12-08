@@ -76,7 +76,7 @@ func (p *ClaudeHeadless) Send(ctx context.Context, ref Ref, msg Message) error {
 	if err != nil {
 		return err
 	}
-	if err := p.daemon.SendRunner(ctx, id, msg.Text); err != nil {
+	if _, err := p.daemon.SendRunner(ctx, id, msg.Text); err != nil {
 		return fmt.Errorf("sending to %s: %w", ref.ID, p.translate(ref, err))
 	}
 	return nil

@@ -15,6 +15,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/lockfile"
 	"github.com/bobcob7/workspaces/internal/loop"
 	"github.com/bobcob7/workspaces/internal/repo"
+	"github.com/bobcob7/workspaces/internal/session"
 	"github.com/bobcob7/workspaces/internal/shell"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
@@ -69,7 +70,7 @@ type runnerDaemon interface {
 	StartRunner(ctx context.Context, id string, resume bool) (int, error)
 	StopRunner(ctx context.Context, id string) (bool, error)
 	// SendRunner writes text as the next user turn of a claude-headless run.
-	SendRunner(ctx context.Context, id, text string) error
+	SendRunner(ctx context.Context, id, text string) (session.Sent, error)
 }
 
 // environmentCaller is the daemon's call endpoint (daemon.Client).

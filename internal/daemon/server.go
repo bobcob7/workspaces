@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/bobcob7/workspaces/internal/envproto"
+	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/session"
 )
 
@@ -404,11 +405,14 @@ func (s *server) handleSend(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "usage", "the text is empty", nil)
 		return
 	}
-	if err := s.sup.Send(r.Context(), r.PathValue("id"), req.Text); err != nil {
+	sent, err := s.sup.Send(r.Context(), r.PathValue("id"), req.Text)
+	if err != nil {
 		writeFailure(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, deliverResponse{Delivered: true})
+	// The line is on claude's stdin, which is not delivery: a line the model
+	// has not taken is lost when claude stops (constraints C5).
+	writeJSON(w, http.StatusOK, deliverResponse{Delivered: sent.State == string(mail.StateDelivered), State: sent.State, ID: sent.ID})
 }
 
 // handleApprove answers a claude-headless run's pending approval.

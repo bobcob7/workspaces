@@ -39,7 +39,7 @@ var _ RunnerSupervisor = &RunnerSupervisorMock{}
 //			RunnersFunc: func() []RunnerStatus {
 //				panic("mock out the Runners method")
 //			},
-//			SendFunc: func(ctx context.Context, id string, text string) error {
+//			SendFunc: func(ctx context.Context, id string, text string) (session.Sent, error) {
 //				panic("mock out the Send method")
 //			},
 //			StartFunc: func(ctx context.Context, id string, resume bool) (int, error) {
@@ -80,7 +80,7 @@ type RunnerSupervisorMock struct {
 	RunnersFunc func() []RunnerStatus
 
 	// SendFunc mocks the Send method.
-	SendFunc func(ctx context.Context, id string, text string) error
+	SendFunc func(ctx context.Context, id string, text string) (session.Sent, error)
 
 	// StartFunc mocks the Start method.
 	StartFunc func(ctx context.Context, id string, resume bool) (int, error)
@@ -343,7 +343,7 @@ func (mock *RunnerSupervisorMock) RunnersCalls() []struct {
 }
 
 // Send calls SendFunc.
-func (mock *RunnerSupervisorMock) Send(ctx context.Context, id string, text string) error {
+func (mock *RunnerSupervisorMock) Send(ctx context.Context, id string, text string) (session.Sent, error) {
 	if mock.SendFunc == nil {
 		panic("RunnerSupervisorMock.SendFunc: method is nil but RunnerSupervisor.Send was just called")
 	}
@@ -572,7 +572,7 @@ var _ headlessSessions = &headlessSessionsMock{}
 //			ResumeFunc: func(ctx context.Context, id string) error {
 //				panic("mock out the Resume method")
 //			},
-//			SendFunc: func(ctx context.Context, id string, text string) error {
+//			SendFunc: func(ctx context.Context, id string, text string) (session.Sent, error) {
 //				panic("mock out the Send method")
 //			},
 //			ShutdownFunc: func(ctx context.Context) []string {
@@ -601,7 +601,7 @@ type headlessSessionsMock struct {
 	ResumeFunc func(ctx context.Context, id string) error
 
 	// SendFunc mocks the Send method.
-	SendFunc func(ctx context.Context, id string, text string) error
+	SendFunc func(ctx context.Context, id string, text string) (session.Sent, error)
 
 	// ShutdownFunc mocks the Shutdown method.
 	ShutdownFunc func(ctx context.Context) []string
@@ -782,7 +782,7 @@ func (mock *headlessSessionsMock) ResumeCalls() []struct {
 }
 
 // Send calls SendFunc.
-func (mock *headlessSessionsMock) Send(ctx context.Context, id string, text string) error {
+func (mock *headlessSessionsMock) Send(ctx context.Context, id string, text string) (session.Sent, error) {
 	if mock.SendFunc == nil {
 		panic("headlessSessionsMock.SendFunc: method is nil but headlessSessions.Send was just called")
 	}

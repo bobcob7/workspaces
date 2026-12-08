@@ -191,10 +191,15 @@ func deliverSupervisor(send func(string, string) error, approve func(string, ses
 		ReconcileFunc: noopReconcile, WatchFunc: noopWatch, WarningsFunc: noWarnings,
 		IdleFunc:    func() bool { return true },
 		RunnersFunc: func() []RunnerStatus { return nil },
-		SendFunc:    func(_ context.Context, id, text string) error { return send(id, text) },
+		SendFunc: func(_ context.Context, id, text string) (session.Sent, error) {
+			return session.Sent{ID: "m-1", State: "written"}, send(id, text)
+		},
 		ApproveFunc: func(_ context.Context, id string, d session.Decision) error { return approve(id, d) },
 	}
 }
+
+// sendErr is the error of a SendRunner call.
+func sendErr(_ session.Sent, err error) error { return err }
 
 func sendOK(string, string) error              { return nil }
 func approveOK(string, session.Decision) error { return nil }
@@ -205,24 +210,33 @@ func TestClient_SendRunner(t *testing.T) {
 		p := testPaths(t)
 		sup := deliverSupervisor(sendOK, approveOK)
 		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: sup, opts: fastOptions()})
-		require.NoError(t, Dial(p).SendRunner(t.Context(), "ws-1", "hello"))
+		_, err := Dial(p).SendRunner(t.Context(), "ws-1", "hello")
+		require.NoError(t, err)
 		calls := sup.SendCalls()
 		require.Len(t, calls, 1)
 		assert.Equal(t, "ws-1", calls[0].ID)
 		assert.Equal(t, "hello", calls[0].Text)
 	})
+	t.Run("a session that has not echoed answers written, not delivered", func(t *testing.T) {
+		p := testPaths(t)
+		sup := deliverSupervisor(sendOK, approveOK)
+		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: sup, opts: fastOptions()})
+		sent, err := Dial(p).SendRunner(t.Context(), "ws-1", "hello")
+		require.NoError(t, err)
+		assert.Equal(t, session.Sent{ID: "m-1", State: "written"}, sent)
+	})
 	t.Run("empty text is usage and delivers nothing", func(t *testing.T) {
 		p := testPaths(t)
 		sup := deliverSupervisor(sendOK, approveOK)
 		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: sup, opts: fastOptions()})
-		assertRemoteCode(t, Dial(p).SendRunner(t.Context(), "ws-1", ""), "usage")
+		assertRemoteCode(t, sendErr(Dial(p).SendRunner(t.Context(), "ws-1", "")), "usage")
 		assert.Empty(t, sup.SendCalls())
 	})
 	t.Run("a body over 64 KiB is usage", func(t *testing.T) {
 		p := testPaths(t)
 		sup := deliverSupervisor(sendOK, approveOK)
 		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: sup, opts: fastOptions()})
-		assertRemoteCode(t, Dial(p).SendRunner(t.Context(), "ws-1", strings.Repeat("a", 65<<10)), "usage")
+		assertRemoteCode(t, sendErr(Dial(p).SendRunner(t.Context(), "ws-1", strings.Repeat("a", 65<<10))), "usage")
 		assert.Empty(t, sup.SendCalls())
 	})
 	t.Run("session_not_running passes through", func(t *testing.T) {
@@ -231,12 +245,12 @@ func TestClient_SendRunner(t *testing.T) {
 			return &RemoteError{Code: "session_not_running", Message: "no"}
 		}, approveOK)
 		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: sup, opts: fastOptions()})
-		assertRemoteCode(t, Dial(p).SendRunner(t.Context(), "ws-1", "hi"), "session_not_running")
+		assertRemoteCode(t, sendErr(Dial(p).SendRunner(t.Context(), "ws-1", "hi")), "session_not_running")
 	})
 	t.Run("a daemon that doesn't supervise answers not_supervising", func(t *testing.T) {
 		p := testPaths(t)
 		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: NopSupervisor{}, opts: fastOptions()})
-		assertRemoteCode(t, Dial(p).SendRunner(t.Context(), "ws-1", "hi"), "not_supervising")
+		assertRemoteCode(t, sendErr(Dial(p).SendRunner(t.Context(), "ws-1", "hi")), "not_supervising")
 	})
 }
 

@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/bobcob7/workspaces/internal/envproto"
+	"github.com/bobcob7/workspaces/internal/session"
 )
 
 // testPaths returns a config directory's daemon paths, with the socket under
@@ -585,6 +586,38 @@ func TestServer_handleCallEnvironment(t *testing.T) {
 			assert.Equal(t, http.StatusBadRequest, callStatus(t, p.Socket, op))
 		}
 		assert.False(t, called.Load())
+	})
+}
+
+func TestServer_handleSend(t *testing.T) {
+	// sendBody posts a send to ws-1 over a raw connection and returns the status and the body.
+	sendBody := func(t *testing.T, sent session.Sent) (int, string) {
+		t.Helper()
+		sup := deliverSupervisor(sendOK, approveOK)
+		sup.SendFunc = func(context.Context, string, string) (session.Sent, error) { return sent, nil }
+		p := testPaths(t)
+		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: sup, opts: fastOptions()})
+		body := `{"text":"hello"}`
+		resp := dialRaw(t, p.Socket).send(t, "POST /v1/runners/ws-1/send HTTP/1.1\r\nHost: ws-daemon\r\nContent-Type: application/json\r\nContent-Length: "+strconv.Itoa(len(body))+"\r\n\r\n"+body)
+		defer func() { _ = resp.Body.Close() }()
+		raw, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		return resp.StatusCode, string(raw)
+	}
+	t.Run("a session that has not echoed answers delivered false and state written", func(t *testing.T) {
+		status, raw := sendBody(t, session.Sent{ID: "m-1", State: "written"})
+		assert.Equal(t, http.StatusOK, status)
+		assert.JSONEq(t, `{"delivered": false, "state": "written", "id": "m-1"}`, raw)
+	})
+	t.Run("an echoed message answers delivered true", func(t *testing.T) {
+		status, raw := sendBody(t, session.Sent{ID: "m-1", State: "delivered"})
+		assert.Equal(t, http.StatusOK, status)
+		assert.JSONEq(t, `{"delivered": true, "state": "delivered", "id": "m-1"}`, raw)
+	})
+	t.Run("a message a closing claude holds answers queued", func(t *testing.T) {
+		status, raw := sendBody(t, session.Sent{ID: "m-1", State: "queued"})
+		assert.Equal(t, http.StatusOK, status)
+		assert.JSONEq(t, `{"delivered": false, "state": "queued", "id": "m-1"}`, raw)
 	})
 }
 

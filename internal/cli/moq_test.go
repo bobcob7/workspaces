@@ -15,6 +15,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/lifetime"
 	"github.com/bobcob7/workspaces/internal/lockfile"
 	"github.com/bobcob7/workspaces/internal/repo"
+	"github.com/bobcob7/workspaces/internal/session"
 	"github.com/bobcob7/workspaces/internal/shell"
 	"github.com/bobcob7/workspaces/internal/workspace"
 	"sync"
@@ -3078,7 +3079,7 @@ var _ runnerDaemon = &runnerDaemonMock{}
 //			PreflightFunc: func(ctx context.Context, req daemon.PreflightRequest) (daemon.PreflightResponse, error) {
 //				panic("mock out the Preflight method")
 //			},
-//			SendRunnerFunc: func(ctx context.Context, id string, text string) error {
+//			SendRunnerFunc: func(ctx context.Context, id string, text string) (session.Sent, error) {
 //				panic("mock out the SendRunner method")
 //			},
 //			StartRunnerFunc: func(ctx context.Context, id string, resume bool) (int, error) {
@@ -3098,7 +3099,7 @@ type runnerDaemonMock struct {
 	PreflightFunc func(ctx context.Context, req daemon.PreflightRequest) (daemon.PreflightResponse, error)
 
 	// SendRunnerFunc mocks the SendRunner method.
-	SendRunnerFunc func(ctx context.Context, id string, text string) error
+	SendRunnerFunc func(ctx context.Context, id string, text string) (session.Sent, error)
 
 	// StartRunnerFunc mocks the StartRunner method.
 	StartRunnerFunc func(ctx context.Context, id string, resume bool) (int, error)
@@ -3184,7 +3185,7 @@ func (mock *runnerDaemonMock) PreflightCalls() []struct {
 }
 
 // SendRunner calls SendRunnerFunc.
-func (mock *runnerDaemonMock) SendRunner(ctx context.Context, id string, text string) error {
+func (mock *runnerDaemonMock) SendRunner(ctx context.Context, id string, text string) (session.Sent, error) {
 	if mock.SendRunnerFunc == nil {
 		panic("runnerDaemonMock.SendRunnerFunc: method is nil but runnerDaemon.SendRunner was just called")
 	}

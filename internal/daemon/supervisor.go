@@ -897,11 +897,12 @@ func (s *Supervisor) StopAll(ctx context.Context, keep bool) (stopped, kept []st
 // Send writes text as the next user turn of workspace id's claude-headless
 // session. A workspace with no run, or whose run isn't claude-headless, is
 // workspace_not_found; one with no live session is session_not_running.
-func (s *Supervisor) Send(ctx context.Context, id, text string) error {
+func (s *Supervisor) Send(ctx context.Context, id, text string) (session.Sent, error) {
 	if err := s.checkHeadless(id); err != nil {
-		return err
+		return session.Sent{}, err
 	}
-	return headlessError(id, s.headless.Send(ctx, id, text))
+	sent, err := s.headless.Send(ctx, id, text)
+	return sent, headlessError(id, err)
 }
 
 // Approve answers the pending approval of workspace id's claude-headless

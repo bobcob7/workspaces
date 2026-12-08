@@ -83,7 +83,7 @@ func (c daemonRunnerControl) Send(ctx context.Context, id, text string) error {
 	if err != nil {
 		return err
 	}
-	if err := client.SendRunner(ctx, id, text); err != nil {
+	if _, err := client.SendRunner(ctx, id, text); err != nil {
 		return remoteRunnerError(err)
 	}
 	return nil

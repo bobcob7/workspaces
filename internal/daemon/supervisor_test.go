@@ -1242,7 +1242,7 @@ func headlessMock(live bool) *headlessSessionsMock {
 	return &headlessSessionsMock{
 		StartFunc:    func(context.Context, string) error { return nil },
 		ResumeFunc:   func(context.Context, string) error { return nil },
-		SendFunc:     func(context.Context, string, string) error { return nil },
+		SendFunc:     func(context.Context, string, string) (session.Sent, error) { return session.Sent{}, nil },
 		ApproveFunc:  func(context.Context, string, session.Decision) error { return nil },
 		StopFunc:     func(context.Context, string) error { return nil },
 		ShutdownFunc: func(context.Context) []string { return nil },
@@ -1508,7 +1508,8 @@ func TestSupervisor_SendApprove(t *testing.T) {
 		f.makeHeadless()
 		hs := headlessMock(true)
 		sup := f.supervisorWith(f.starter(), hs, nil)
-		require.NoError(t, sup.Send(t.Context(), "ws-1", "hello"))
+		_, err := sup.Send(t.Context(), "ws-1", "hello")
+		require.NoError(t, err)
 		require.Len(t, hs.SendCalls(), 1)
 		assert.Equal(t, "hello", hs.SendCalls()[0].Text)
 	})
@@ -1527,7 +1528,7 @@ func TestSupervisor_SendApprove(t *testing.T) {
 		f.makeHeadless()
 		hs := headlessMock(false)
 		sup := f.supervisorWith(f.starter(), hs, nil)
-		assertRemoteCode(t, sup.Send(t.Context(), "ws-1", "hi"), "session_not_running")
+		assertRemoteCode(t, sendErr(sup.Send(t.Context(), "ws-1", "hi")), "session_not_running")
 		assert.Empty(t, hs.SendCalls())
 	})
 	t.Run("an approval that is not pending is no_approval", func(t *testing.T) {
@@ -1546,18 +1547,20 @@ func TestSupervisor_SendApprove(t *testing.T) {
 		f := newSessionFixture(t)
 		f.makeHeadless()
 		hs := headlessMock(true)
-		hs.SendFunc = func(context.Context, string, string) error { return session.ErrNotRunning }
+		hs.SendFunc = func(context.Context, string, string) (session.Sent, error) {
+			return session.Sent{}, session.ErrNotRunning
+		}
 		sup := f.supervisorWith(f.starter(), hs, nil)
-		assertRemoteCode(t, sup.Send(t.Context(), "ws-1", "hi"), "session_not_running")
+		assertRemoteCode(t, sendErr(sup.Send(t.Context(), "ws-1", "hi")), "session_not_running")
 	})
 	t.Run("a ws run is workspace_not_found", func(t *testing.T) {
 		f := newSessionFixture(t)
 		sup := f.supervisorWith(f.starter(), headlessMock(true), nil)
-		assertRemoteCode(t, sup.Send(t.Context(), "ws-1", "hi"), "workspace_not_found")
+		assertRemoteCode(t, sendErr(sup.Send(t.Context(), "ws-1", "hi")), "workspace_not_found")
 	})
 	t.Run("a missing run is workspace_not_found", func(t *testing.T) {
 		f := newSessionFixture(t)
 		sup := f.supervisorWith(f.starter(), headlessMock(true), nil)
-		assertRemoteCode(t, sup.Send(t.Context(), "ws-nope", "hi"), "workspace_not_found")
+		assertRemoteCode(t, sendErr(sup.Send(t.Context(), "ws-nope", "hi")), "workspace_not_found")
 	})
 }

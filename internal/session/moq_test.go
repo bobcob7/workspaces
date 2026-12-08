@@ -21,7 +21,7 @@ var _ runnerDaemon = &runnerDaemonMock{}
 //			ApproveRunnerFunc: func(ctx context.Context, id string, d Decision) error {
 //				panic("mock out the ApproveRunner method")
 //			},
-//			SendRunnerFunc: func(ctx context.Context, id string, text string) error {
+//			SendRunnerFunc: func(ctx context.Context, id string, text string) (Sent, error) {
 //				panic("mock out the SendRunner method")
 //			},
 //			StartRunnerFunc: func(ctx context.Context, id string, resume bool) (int, error) {
@@ -41,7 +41,7 @@ type runnerDaemonMock struct {
 	ApproveRunnerFunc func(ctx context.Context, id string, d Decision) error
 
 	// SendRunnerFunc mocks the SendRunner method.
-	SendRunnerFunc func(ctx context.Context, id string, text string) error
+	SendRunnerFunc func(ctx context.Context, id string, text string) (Sent, error)
 
 	// StartRunnerFunc mocks the StartRunner method.
 	StartRunnerFunc func(ctx context.Context, id string, resume bool) (int, error)
@@ -133,7 +133,7 @@ func (mock *runnerDaemonMock) ApproveRunnerCalls() []struct {
 }
 
 // SendRunner calls SendRunnerFunc.
-func (mock *runnerDaemonMock) SendRunner(ctx context.Context, id string, text string) error {
+func (mock *runnerDaemonMock) SendRunner(ctx context.Context, id string, text string) (Sent, error) {
 	if mock.SendRunnerFunc == nil {
 		panic("runnerDaemonMock.SendRunnerFunc: method is nil but runnerDaemon.SendRunner was just called")
 	}
