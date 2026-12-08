@@ -313,6 +313,8 @@ func (a *App) appendMail(ctx context.Context, m *mailActor, msg *mail.Message) (
 		if entry, err = a.mailEntry(ctx, m.root, got.ID); err != nil {
 			return mail.Entry{}, false, err
 		}
+	} else if !duplicate && entry.To.Kind == mail.PartyAgent && a.nudgeDelivery != nil {
+		a.nudgeDelivery(ctx, entry.To.Workspace) // stored first: the daemon reads the log
 	}
 	return entry, duplicate, nil
 }

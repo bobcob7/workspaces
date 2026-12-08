@@ -31,6 +31,10 @@ type headlessSessions interface {
 	Resume(ctx context.Context, id string) error
 	Send(ctx context.Context, id, text string) (session.Sent, error)
 	Approve(ctx context.Context, id string, d session.Decision) error
+	// Deliver writes the messages the mailbox holds for id's session now.
+	Deliver(ctx context.Context, id string) (session.Delivery, error)
+	// Interrupt ends the turn in flight without ending the process.
+	Interrupt(ctx context.Context, id string) error
 	Stop(ctx context.Context, id string) error
 	// Shutdown ends every session for the daemon's own exit. It returns the
 	// ids of the sessions that did not end in time.
@@ -59,6 +63,11 @@ type RunnerSupervisor interface {
 	Send(ctx context.Context, id, text string) (session.Sent, error)
 	// Approve answers a claude-headless run's pending approval.
 	Approve(ctx context.Context, id string, d session.Decision) error
+	// Deliver writes the messages the mailbox holds for a claude-headless run
+	// now (design §6.5).
+	Deliver(ctx context.Context, id string) (session.Delivery, error)
+	// Interrupt ends the turn a claude-headless run has in flight.
+	Interrupt(ctx context.Context, id string) error
 	Idle() bool // no live runner
 	// Warnings are the configuration problems the daemon reports in its status.
 	Warnings() []string
@@ -239,6 +248,14 @@ func (NopSupervisor) Send(context.Context, string, string) (session.Sent, error)
 func (NopSupervisor) Approve(context.Context, string, session.Decision) error {
 	return ErrNotSupervising
 }
+
+// Deliver is ErrNotSupervising.
+func (NopSupervisor) Deliver(context.Context, string) (session.Delivery, error) {
+	return session.Delivery{}, ErrNotSupervising
+}
+
+// Interrupt is ErrNotSupervising.
+func (NopSupervisor) Interrupt(context.Context, string) error { return ErrNotSupervising }
 
 // Idle is always true: there is no runner.
 func (NopSupervisor) Idle() bool { return true }

@@ -118,7 +118,7 @@ func (a *App) headlessFactory(cfg *daemon.SupervisorConfig, log *slog.Logger) cl
 			return nil, fmt.Errorf("listing workspaces for the mailbox root of %s: %w", id, err)
 		}
 		sc := claudehost.SessionConfig{
-			Mail: store, Root: machine.Root(list, ws.ID),
+			Mail: store, Root: machine.Root(list, ws.ID), Ancestors: machine.Ancestors(list, ws.ID),
 			Files: files, Run: run, Dir: ws.Path, RunnerEnv: env, ConfigDir: a.paths.Root,
 			OwnerPID: pid, OwnerStartedAt: startedAt,
 		}

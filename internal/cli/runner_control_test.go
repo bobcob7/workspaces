@@ -239,3 +239,37 @@ func (d supervisorDaemon) StopRunner(ctx context.Context, id string) (bool, erro
 func (d supervisorDaemon) SendRunner(ctx context.Context, id, text string) (session.Sent, error) {
 	return d.sup.Send(ctx, id, text)
 }
+
+// DeliverRunner delivers to runner id through the supervisor.
+func (d supervisorDaemon) DeliverRunner(ctx context.Context, id string) (session.Delivery, error) {
+	return d.sup.Deliver(ctx, id)
+}
+
+// InterruptRunner interrupts runner id through the supervisor.
+func (d supervisorDaemon) InterruptRunner(ctx context.Context, id string) error {
+	return d.sup.Interrupt(ctx, id)
+}
+
+func TestDaemonRunnerControl_DeliverInterrupt(t *testing.T) {
+	t.Run("deliver asks the daemon and returns its counts", func(t *testing.T) {
+		e := newRunnerEnv(t, runnerToml)
+		e.daemon.DeliverRunnerFunc = func(context.Context, string) (session.Delivery, error) {
+			return session.Delivery{Written: 1, Queued: 2}, nil
+		}
+		got, err := daemonRunnerControl{app: e.app}.Deliver(t.Context(), "x")
+		require.NoError(t, err)
+		assert.Equal(t, session.Delivery{Written: 1, Queued: 2}, got)
+		require.Len(t, e.daemon.DeliverRunnerCalls(), 1)
+		assert.Equal(t, "x", e.daemon.DeliverRunnerCalls()[0].ID)
+	})
+	t.Run("interrupt asks the daemon, and its refusal keeps its code", func(t *testing.T) {
+		e := newRunnerEnv(t, runnerToml)
+		e.daemon.InterruptRunnerFunc = func(context.Context, string) error { return nil }
+		require.NoError(t, daemonRunnerControl{app: e.app}.Interrupt(t.Context(), "x"))
+		e.daemon.InterruptRunnerFunc = func(context.Context, string) error {
+			return &daemon.RemoteError{Code: "session_not_running", Message: "no"}
+		}
+		err := daemonRunnerControl{app: e.app}.Interrupt(t.Context(), "x")
+		requireCode(t, errorCode("session_not_running"), err)
+	})
+}

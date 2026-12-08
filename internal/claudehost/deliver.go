@@ -175,31 +175,38 @@ func (l *loop) runCancels(due []mail.Entry) []mail.Entry {
 		}
 		c := due[i]
 		turnRuns := l.turnInFlight()
-		l.holdUntil = l.s.clock().Add(cancelHoldMax)
-		rest := due[:0:0]
-		for j := range due {
-			e := &due[j]
-			if j != i && e.From == c.From && e.Seq < c.Seq {
-				l.receipt(e.ID, mail.StateCancelled, "cancelled by "+c.ID)
-				continue
-			}
-			if j != i {
-				rest = append(rest, *e)
-			}
+		if turnRuns {
+			l.holdUntil = l.s.clock().Add(cancelHoldMax) // the turn's result ends it; with none in flight no result will
 		}
+		rest := l.dropCancelled(due, i)
 		if turnRuns {
 			if err := l.interruptTurn("ws-cancel"); err != nil {
 				l.s.log.Warn("interrupting claude for a cancel failed", "error", err.Error())
 			}
-		}
-		if !turnRuns {
-			l.holdUntil = time.Time{} // no result will end the hold
 		}
 		if err := l.writeEntry(&c); err != nil {
 			l.s.log.Warn("writing a cancel failed", "message", c.ID, "error", err.Error())
 		}
 		due = rest
 	}
+}
+
+// dropCancelled marks the earlier undelivered messages of cancel due[i]'s sender
+// cancelled and returns the entries that remain, the cancel itself left out.
+func (l *loop) dropCancelled(due []mail.Entry, i int) []mail.Entry {
+	c := &due[i]
+	var rest []mail.Entry
+	for j := range due {
+		e := &due[j]
+		switch {
+		case j == i:
+		case e.From == c.From && e.Seq < c.Seq:
+			l.receipt(e.ID, mail.StateCancelled, "cancelled by "+c.ID)
+		default:
+			rest = append(rest, *e)
+		}
+	}
+	return rest
 }
 
 // turnInFlight reports whether claude runs a turn a result will end.

@@ -914,6 +914,25 @@ func (s *Supervisor) Approve(ctx context.Context, id string, d session.Decision)
 	return headlessError(id, s.headless.Approve(ctx, id, d))
 }
 
+// Deliver writes the messages the mailbox holds for workspace id's claude-headless
+// session now, with Send's errors.
+func (s *Supervisor) Deliver(ctx context.Context, id string) (session.Delivery, error) {
+	if err := s.checkHeadless(id); err != nil {
+		return session.Delivery{}, err
+	}
+	d, err := s.headless.Deliver(ctx, id)
+	return d, headlessError(id, err)
+}
+
+// Interrupt ends the turn in flight of workspace id's claude-headless session,
+// with Send's errors.
+func (s *Supervisor) Interrupt(ctx context.Context, id string) error {
+	if err := s.checkHeadless(id); err != nil {
+		return err
+	}
+	return headlessError(id, s.headless.Interrupt(ctx, id))
+}
+
 // checkHeadless is nil when workspace id is a claude-headless run with a live
 // session.
 func (s *Supervisor) checkHeadless(id string) error {

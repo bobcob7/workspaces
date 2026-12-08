@@ -1240,13 +1240,17 @@ func (f *sessionFixture) makeHeadless() {
 // headlessMock is a headlessSessions that answers every call as live says.
 func headlessMock(live bool) *headlessSessionsMock {
 	return &headlessSessionsMock{
-		StartFunc:    func(context.Context, string) error { return nil },
-		ResumeFunc:   func(context.Context, string) error { return nil },
-		SendFunc:     func(context.Context, string, string) (session.Sent, error) { return session.Sent{}, nil },
-		ApproveFunc:  func(context.Context, string, session.Decision) error { return nil },
-		StopFunc:     func(context.Context, string) error { return nil },
-		ShutdownFunc: func(context.Context) []string { return nil },
-		LiveFunc:     func(string) bool { return live },
+		StartFunc:   func(context.Context, string) error { return nil },
+		ResumeFunc:  func(context.Context, string) error { return nil },
+		SendFunc:    func(context.Context, string, string) (session.Sent, error) { return session.Sent{}, nil },
+		ApproveFunc: func(context.Context, string, session.Decision) error { return nil },
+		DeliverFunc: func(context.Context, string) (session.Delivery, error) {
+			return session.Delivery{Written: 1}, nil
+		},
+		InterruptFunc: func(context.Context, string) error { return nil },
+		StopFunc:      func(context.Context, string) error { return nil },
+		ShutdownFunc:  func(context.Context) []string { return nil },
+		LiveFunc:      func(string) bool { return live },
 	}
 }
 
@@ -1562,5 +1566,54 @@ func TestSupervisor_SendApprove(t *testing.T) {
 		f := newSessionFixture(t)
 		sup := f.supervisorWith(f.starter(), headlessMock(true), nil)
 		assertRemoteCode(t, sendErr(sup.Send(t.Context(), "ws-nope", "hi")), "workspace_not_found")
+	})
+}
+
+func TestSupervisor_DeliverInterrupt(t *testing.T) {
+	t.Parallel()
+	t.Run("deliver reaches the manager and returns its counts", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		hs := headlessMock(true)
+		sup := f.supervisorWith(f.starter(), hs, nil)
+		got, err := sup.Deliver(t.Context(), "ws-1")
+		require.NoError(t, err)
+		assert.Equal(t, session.Delivery{Written: 1}, got)
+		require.Len(t, hs.DeliverCalls(), 1)
+		assert.Equal(t, "ws-1", hs.DeliverCalls()[0].ID)
+	})
+	t.Run("interrupt reaches the manager", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		hs := headlessMock(true)
+		sup := f.supervisorWith(f.starter(), hs, nil)
+		require.NoError(t, sup.Interrupt(t.Context(), "ws-1"))
+		require.Len(t, hs.InterruptCalls(), 1)
+	})
+	t.Run("a session that isn't live is session_not_running", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		hs := headlessMock(false)
+		sup := f.supervisorWith(f.starter(), hs, nil)
+		_, err := sup.Deliver(t.Context(), "ws-1")
+		assertRemoteCode(t, err, "session_not_running")
+		assertRemoteCode(t, sup.Interrupt(t.Context(), "ws-1"), "session_not_running")
+		assert.Empty(t, hs.DeliverCalls())
+		assert.Empty(t, hs.InterruptCalls())
+	})
+	t.Run("a session that ends on the way is session_not_running", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		hs := headlessMock(true)
+		hs.InterruptFunc = func(context.Context, string) error { return session.ErrNotRunning }
+		sup := f.supervisorWith(f.starter(), hs, nil)
+		assertRemoteCode(t, sup.Interrupt(t.Context(), "ws-1"), "session_not_running")
+	})
+	t.Run("a ws run is workspace_not_found", func(t *testing.T) {
+		f := newSessionFixture(t)
+		sup := f.supervisorWith(f.starter(), headlessMock(true), nil)
+		_, err := sup.Deliver(t.Context(), "ws-1")
+		assertRemoteCode(t, err, "workspace_not_found")
+		assertRemoteCode(t, sup.Interrupt(t.Context(), "ws-1"), "workspace_not_found")
 	})
 }

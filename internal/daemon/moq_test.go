@@ -27,8 +27,14 @@ var _ RunnerSupervisor = &RunnerSupervisorMock{}
 //			ApproveFunc: func(ctx context.Context, id string, d session.Decision) error {
 //				panic("mock out the Approve method")
 //			},
+//			DeliverFunc: func(ctx context.Context, id string) (session.Delivery, error) {
+//				panic("mock out the Deliver method")
+//			},
 //			IdleFunc: func() bool {
 //				panic("mock out the Idle method")
+//			},
+//			InterruptFunc: func(ctx context.Context, id string) error {
+//				panic("mock out the Interrupt method")
 //			},
 //			PreflightFunc: func(ctx context.Context, req PreflightRequest) (PreflightResponse, error) {
 //				panic("mock out the Preflight method")
@@ -67,8 +73,14 @@ type RunnerSupervisorMock struct {
 	// ApproveFunc mocks the Approve method.
 	ApproveFunc func(ctx context.Context, id string, d session.Decision) error
 
+	// DeliverFunc mocks the Deliver method.
+	DeliverFunc func(ctx context.Context, id string) (session.Delivery, error)
+
 	// IdleFunc mocks the Idle method.
 	IdleFunc func() bool
+
+	// InterruptFunc mocks the Interrupt method.
+	InterruptFunc func(ctx context.Context, id string) error
 
 	// PreflightFunc mocks the Preflight method.
 	PreflightFunc func(ctx context.Context, req PreflightRequest) (PreflightResponse, error)
@@ -108,8 +120,22 @@ type RunnerSupervisorMock struct {
 			// D is the d argument value.
 			D session.Decision
 		}
+		// Deliver holds details about calls to the Deliver method.
+		Deliver []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID string
+		}
 		// Idle holds details about calls to the Idle method.
 		Idle []struct {
+		}
+		// Interrupt holds details about calls to the Interrupt method.
+		Interrupt []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID string
 		}
 		// Preflight holds details about calls to the Preflight method.
 		Preflight []struct {
@@ -168,7 +194,9 @@ type RunnerSupervisorMock struct {
 		}
 	}
 	lockApprove   sync.RWMutex
+	lockDeliver   sync.RWMutex
 	lockIdle      sync.RWMutex
+	lockInterrupt sync.RWMutex
 	lockPreflight sync.RWMutex
 	lockReconcile sync.RWMutex
 	lockRunners   sync.RWMutex
@@ -220,6 +248,42 @@ func (mock *RunnerSupervisorMock) ApproveCalls() []struct {
 	return calls
 }
 
+// Deliver calls DeliverFunc.
+func (mock *RunnerSupervisorMock) Deliver(ctx context.Context, id string) (session.Delivery, error) {
+	if mock.DeliverFunc == nil {
+		panic("RunnerSupervisorMock.DeliverFunc: method is nil but RunnerSupervisor.Deliver was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		ID  string
+	}{
+		Ctx: ctx,
+		ID:  id,
+	}
+	mock.lockDeliver.Lock()
+	mock.calls.Deliver = append(mock.calls.Deliver, callInfo)
+	mock.lockDeliver.Unlock()
+	return mock.DeliverFunc(ctx, id)
+}
+
+// DeliverCalls gets all the calls that were made to Deliver.
+// Check the length with:
+//
+//	len(mockedRunnerSupervisor.DeliverCalls())
+func (mock *RunnerSupervisorMock) DeliverCalls() []struct {
+	Ctx context.Context
+	ID  string
+} {
+	var calls []struct {
+		Ctx context.Context
+		ID  string
+	}
+	mock.lockDeliver.RLock()
+	calls = mock.calls.Deliver
+	mock.lockDeliver.RUnlock()
+	return calls
+}
+
 // Idle calls IdleFunc.
 func (mock *RunnerSupervisorMock) Idle() bool {
 	if mock.IdleFunc == nil {
@@ -244,6 +308,42 @@ func (mock *RunnerSupervisorMock) IdleCalls() []struct {
 	mock.lockIdle.RLock()
 	calls = mock.calls.Idle
 	mock.lockIdle.RUnlock()
+	return calls
+}
+
+// Interrupt calls InterruptFunc.
+func (mock *RunnerSupervisorMock) Interrupt(ctx context.Context, id string) error {
+	if mock.InterruptFunc == nil {
+		panic("RunnerSupervisorMock.InterruptFunc: method is nil but RunnerSupervisor.Interrupt was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		ID  string
+	}{
+		Ctx: ctx,
+		ID:  id,
+	}
+	mock.lockInterrupt.Lock()
+	mock.calls.Interrupt = append(mock.calls.Interrupt, callInfo)
+	mock.lockInterrupt.Unlock()
+	return mock.InterruptFunc(ctx, id)
+}
+
+// InterruptCalls gets all the calls that were made to Interrupt.
+// Check the length with:
+//
+//	len(mockedRunnerSupervisor.InterruptCalls())
+func (mock *RunnerSupervisorMock) InterruptCalls() []struct {
+	Ctx context.Context
+	ID  string
+} {
+	var calls []struct {
+		Ctx context.Context
+		ID  string
+	}
+	mock.lockInterrupt.RLock()
+	calls = mock.calls.Interrupt
+	mock.lockInterrupt.RUnlock()
 	return calls
 }
 
@@ -566,6 +666,12 @@ var _ headlessSessions = &headlessSessionsMock{}
 //			ApproveFunc: func(ctx context.Context, id string, d session.Decision) error {
 //				panic("mock out the Approve method")
 //			},
+//			DeliverFunc: func(ctx context.Context, id string) (session.Delivery, error) {
+//				panic("mock out the Deliver method")
+//			},
+//			InterruptFunc: func(ctx context.Context, id string) error {
+//				panic("mock out the Interrupt method")
+//			},
 //			LiveFunc: func(id string) bool {
 //				panic("mock out the Live method")
 //			},
@@ -593,6 +699,12 @@ var _ headlessSessions = &headlessSessionsMock{}
 type headlessSessionsMock struct {
 	// ApproveFunc mocks the Approve method.
 	ApproveFunc func(ctx context.Context, id string, d session.Decision) error
+
+	// DeliverFunc mocks the Deliver method.
+	DeliverFunc func(ctx context.Context, id string) (session.Delivery, error)
+
+	// InterruptFunc mocks the Interrupt method.
+	InterruptFunc func(ctx context.Context, id string) error
 
 	// LiveFunc mocks the Live method.
 	LiveFunc func(id string) bool
@@ -622,6 +734,20 @@ type headlessSessionsMock struct {
 			ID string
 			// D is the d argument value.
 			D session.Decision
+		}
+		// Deliver holds details about calls to the Deliver method.
+		Deliver []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID string
+		}
+		// Interrupt holds details about calls to the Interrupt method.
+		Interrupt []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID string
 		}
 		// Live holds details about calls to the Live method.
 		Live []struct {
@@ -664,13 +790,15 @@ type headlessSessionsMock struct {
 			ID string
 		}
 	}
-	lockApprove  sync.RWMutex
-	lockLive     sync.RWMutex
-	lockResume   sync.RWMutex
-	lockSend     sync.RWMutex
-	lockShutdown sync.RWMutex
-	lockStart    sync.RWMutex
-	lockStop     sync.RWMutex
+	lockApprove   sync.RWMutex
+	lockDeliver   sync.RWMutex
+	lockInterrupt sync.RWMutex
+	lockLive      sync.RWMutex
+	lockResume    sync.RWMutex
+	lockSend      sync.RWMutex
+	lockShutdown  sync.RWMutex
+	lockStart     sync.RWMutex
+	lockStop      sync.RWMutex
 }
 
 // Approve calls ApproveFunc.
@@ -710,6 +838,78 @@ func (mock *headlessSessionsMock) ApproveCalls() []struct {
 	mock.lockApprove.RLock()
 	calls = mock.calls.Approve
 	mock.lockApprove.RUnlock()
+	return calls
+}
+
+// Deliver calls DeliverFunc.
+func (mock *headlessSessionsMock) Deliver(ctx context.Context, id string) (session.Delivery, error) {
+	if mock.DeliverFunc == nil {
+		panic("headlessSessionsMock.DeliverFunc: method is nil but headlessSessions.Deliver was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		ID  string
+	}{
+		Ctx: ctx,
+		ID:  id,
+	}
+	mock.lockDeliver.Lock()
+	mock.calls.Deliver = append(mock.calls.Deliver, callInfo)
+	mock.lockDeliver.Unlock()
+	return mock.DeliverFunc(ctx, id)
+}
+
+// DeliverCalls gets all the calls that were made to Deliver.
+// Check the length with:
+//
+//	len(mockedheadlessSessions.DeliverCalls())
+func (mock *headlessSessionsMock) DeliverCalls() []struct {
+	Ctx context.Context
+	ID  string
+} {
+	var calls []struct {
+		Ctx context.Context
+		ID  string
+	}
+	mock.lockDeliver.RLock()
+	calls = mock.calls.Deliver
+	mock.lockDeliver.RUnlock()
+	return calls
+}
+
+// Interrupt calls InterruptFunc.
+func (mock *headlessSessionsMock) Interrupt(ctx context.Context, id string) error {
+	if mock.InterruptFunc == nil {
+		panic("headlessSessionsMock.InterruptFunc: method is nil but headlessSessions.Interrupt was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		ID  string
+	}{
+		Ctx: ctx,
+		ID:  id,
+	}
+	mock.lockInterrupt.Lock()
+	mock.calls.Interrupt = append(mock.calls.Interrupt, callInfo)
+	mock.lockInterrupt.Unlock()
+	return mock.InterruptFunc(ctx, id)
+}
+
+// InterruptCalls gets all the calls that were made to Interrupt.
+// Check the length with:
+//
+//	len(mockedheadlessSessions.InterruptCalls())
+func (mock *headlessSessionsMock) InterruptCalls() []struct {
+	Ctx context.Context
+	ID  string
+} {
+	var calls []struct {
+		Ctx context.Context
+		ID  string
+	}
+	mock.lockInterrupt.RLock()
+	calls = mock.calls.Interrupt
+	mock.lockInterrupt.RUnlock()
 	return calls
 }
 

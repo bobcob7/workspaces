@@ -360,7 +360,7 @@ type loop struct {
 	lastWritten runner.Status
 	lastExit    *childExit
 	policy      policyFlag
-	violation   string // the policy claude did not apply: the run fails instead of stopping
+	violation   string    // the policy claude did not apply: the run fails instead of stopping
 	holdUntil   time.Time // a cancel is in progress until its turn's result or this time; zero = none
 	lastDeliver time.Time // when the delivery loop last ran
 	interrupts  int       // interrupts written, for their request ids

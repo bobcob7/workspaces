@@ -72,6 +72,10 @@ type runnerDaemon interface {
 	StopRunner(ctx context.Context, id string) (bool, error)
 	// SendRunner writes text as the next user turn of a claude-headless run.
 	SendRunner(ctx context.Context, id, text string) (session.Sent, error)
+	// DeliverRunner asks the daemon to write what the mailbox holds for a run now.
+	DeliverRunner(ctx context.Context, id string) (session.Delivery, error)
+	// InterruptRunner ends the turn a claude-headless run has in flight.
+	InterruptRunner(ctx context.Context, id string) error
 }
 
 // mailStore is the mailbox the agent verbs of design §4 use (mail.FileStore).

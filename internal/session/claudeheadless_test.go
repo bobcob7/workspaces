@@ -359,3 +359,44 @@ func TestClaudeHeadless_workspaceCache(t *testing.T) {
 		assert.Empty(t, p.workspaces)
 	})
 }
+
+func TestClaudeHeadless_Interrupt(t *testing.T) {
+	t.Run("asks the daemon to interrupt the workspace's turn", func(t *testing.T) {
+		p, d, _ := headlessFixture(t, workingStatus)
+		d.InterruptRunnerFunc = func(context.Context, string) error { return nil }
+		var _ Interrupter = p
+		require.NoError(t, p.Interrupt(t.Context(), testRef))
+		require.Len(t, d.InterruptRunnerCalls(), 1)
+		assert.Equal(t, "fix-login-d8efb24f", d.InterruptRunnerCalls()[0].ID)
+	})
+	t.Run("a daemon error is wrapped", func(t *testing.T) {
+		p, d, _ := headlessFixture(t, workingStatus)
+		boom := errors.New("boom")
+		d.InterruptRunnerFunc = func(context.Context, string) error { return boom }
+		assert.ErrorIs(t, p.Interrupt(t.Context(), testRef), boom)
+	})
+	t.Run("another conversation is not this provider's", func(t *testing.T) {
+		p, d, _ := headlessFixture(t, workingStatus)
+		require.Error(t, p.Interrupt(t.Context(), Ref{Provider: ProviderClaude, ID: "other"}))
+		assert.Empty(t, d.InterruptRunnerCalls())
+	})
+}
+
+func TestClaudeHeadless_Deliver(t *testing.T) {
+	t.Run("asks the daemon to deliver and returns its counts", func(t *testing.T) {
+		p, d, _ := headlessFixture(t, workingStatus)
+		d.DeliverRunnerFunc = func(context.Context, string) (Delivery, error) { return Delivery{Written: 2, Queued: 1}, nil }
+		got, err := p.Deliver(t.Context(), testRef)
+		require.NoError(t, err)
+		assert.Equal(t, Delivery{Written: 2, Queued: 1}, got)
+		require.Len(t, d.DeliverRunnerCalls(), 1)
+		assert.Equal(t, "fix-login-d8efb24f", d.DeliverRunnerCalls()[0].ID)
+	})
+	t.Run("a daemon error is wrapped", func(t *testing.T) {
+		p, d, _ := headlessFixture(t, workingStatus)
+		boom := errors.New("boom")
+		d.DeliverRunnerFunc = func(context.Context, string) (Delivery, error) { return Delivery{}, boom }
+		_, err := p.Deliver(t.Context(), testRef)
+		assert.ErrorIs(t, err, boom)
+	})
+}

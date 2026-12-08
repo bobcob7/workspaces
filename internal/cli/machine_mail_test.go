@@ -762,3 +762,50 @@ func TestMachineMail_queryAll(t *testing.T) {
 		assert.Len(t, got, 1000)
 	})
 }
+
+func TestMachineMail_nudgesDelivery(t *testing.T) {
+	record := func(e *mockedApp) *[]string {
+		var ids []string
+		e.app.nudgeDelivery = func(_ context.Context, id string) { ids = append(ids, id) }
+		return &ids
+	}
+	t.Run("send to a child asks the daemon to deliver to that workspace, after the message is stored", func(t *testing.T) {
+		e := newMailApp(t)
+		var storedAtNudge int
+		e.app.nudgeDelivery = func(ctx context.Context, id string) {
+			assert.Equal(t, "a", id)
+			got, err := e.app.mail.Query(ctx, mailRoot, mail.Query{})
+			require.NoError(t, err)
+			storedAtNudge = len(got)
+		}
+		code, _ := runMail(t, e, "send", "a", "do the thing")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.Equal(t, 1, storedAtNudge, "the daemon is asked once the message is on disk")
+	})
+	t.Run("ask and reply nudge the recipient too", func(t *testing.T) {
+		e := newMailApp(t)
+		ids := record(e)
+		code, _ := runMail(t, e, "ask", "a", "which one?")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		q := seed(t, e, &mail.Message{Kind: mail.KindQuestion, From: agentParty("a"), To: agentParty("plan"), Body: "which?"})
+		code, _ = runMail(t, e, "reply", q.ID, "this one")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.Equal(t, []string{"a", "a"}, *ids)
+	})
+	t.Run("a duplicate send does not nudge again", func(t *testing.T) {
+		e := newMailApp(t)
+		ids := record(e)
+		for range 2 {
+			code, _ := runMail(t, e, "send", "a", "same", "--idempotency-key", "k1")
+			require.Equal(t, exitOK, code, e.stderr.String())
+		}
+		assert.Equal(t, []string{"a"}, *ids)
+	})
+	t.Run("a refused send stores nothing and nudges nothing", func(t *testing.T) {
+		e := newMailApp(t)
+		ids := record(e)
+		code, _ := runMail(t, e, "send", "parent", "x", "--kind", "cancel")
+		require.NotEqual(t, exitOK, code)
+		assert.Empty(t, *ids)
+	})
+}

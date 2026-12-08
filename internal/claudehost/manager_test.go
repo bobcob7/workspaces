@@ -3,6 +3,7 @@ package claudehost
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/runner"
 	"github.com/bobcob7/workspaces/internal/session"
 )
@@ -287,5 +289,43 @@ func TestManager_Shutdown_inFlightStart(t *testing.T) {
 		<-entered
 		assert.Empty(t, m.Shutdown(context.Background()))
 		require.ErrorIs(t, <-startErr, context.Canceled)
+	})
+}
+
+func TestManager_DeliverInterrupt(t *testing.T) {
+	t.Parallel()
+	t.Run("deliver reaches the session of that id", func(t *testing.T) {
+		t.Parallel()
+		r := deliverRig(t)
+		calls := 0
+		m := NewManager(factoryFor(r, &calls), time.Second)
+		t.Cleanup(func() { m.Shutdown(context.Background()) })
+		require.NoError(t, m.Start(t.Context(), "ws-1"))
+		r.awaitStatus(t, "first result", idleWithTurns(1))
+		msg := r.put(t, "parent-1", mail.KindNote, "hello")
+		got, err := m.Deliver(t.Context(), "ws-1")
+		require.NoError(t, err)
+		assert.Equal(t, 1, got.Written)
+		r.awaitState(t, msg.ID, mail.StateDelivered)
+	})
+	t.Run("interrupt reaches the session of that id", func(t *testing.T) {
+		t.Parallel()
+		r := deliverRig(t)
+		r.cfg.RunnerEnv["FAKECLAUDE_HONOR_INTERRUPT"] = "1"
+		r.cfg.Run.Prompt = "tool"
+		calls := 0
+		m := NewManager(factoryFor(r, &calls), time.Second)
+		t.Cleanup(func() { m.Shutdown(context.Background()) })
+		require.NoError(t, m.Start(t.Context(), "ws-1"))
+		r.awaitStatus(t, "working", func(st *runner.Status) bool { return st.State == "working" })
+		require.NoError(t, m.Interrupt(t.Context(), "ws-1"))
+		require.Eventually(t, func() bool { return strings.Contains(r.wire(t), "INTERRUPT") }, waitFor, 10*time.Millisecond)
+	})
+	t.Run("an unknown id is ErrNoSession", func(t *testing.T) {
+		t.Parallel()
+		m := NewManager(nil, time.Second)
+		_, err := m.Deliver(t.Context(), "nope")
+		require.ErrorIs(t, err, session.ErrNoSession)
+		require.ErrorIs(t, m.Interrupt(t.Context(), "nope"), session.ErrNoSession)
 	})
 }

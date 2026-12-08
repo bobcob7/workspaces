@@ -3076,6 +3076,12 @@ var _ runnerDaemon = &runnerDaemonMock{}
 //
 //		// make and configure a mocked runnerDaemon
 //		mockedrunnerDaemon := &runnerDaemonMock{
+//			DeliverRunnerFunc: func(ctx context.Context, id string) (session.Delivery, error) {
+//				panic("mock out the DeliverRunner method")
+//			},
+//			InterruptRunnerFunc: func(ctx context.Context, id string) error {
+//				panic("mock out the InterruptRunner method")
+//			},
 //			PreflightFunc: func(ctx context.Context, req daemon.PreflightRequest) (daemon.PreflightResponse, error) {
 //				panic("mock out the Preflight method")
 //			},
@@ -3095,6 +3101,12 @@ var _ runnerDaemon = &runnerDaemonMock{}
 //
 //	}
 type runnerDaemonMock struct {
+	// DeliverRunnerFunc mocks the DeliverRunner method.
+	DeliverRunnerFunc func(ctx context.Context, id string) (session.Delivery, error)
+
+	// InterruptRunnerFunc mocks the InterruptRunner method.
+	InterruptRunnerFunc func(ctx context.Context, id string) error
+
 	// PreflightFunc mocks the Preflight method.
 	PreflightFunc func(ctx context.Context, req daemon.PreflightRequest) (daemon.PreflightResponse, error)
 
@@ -3109,6 +3121,20 @@ type runnerDaemonMock struct {
 
 	// calls tracks calls to the methods.
 	calls struct {
+		// DeliverRunner holds details about calls to the DeliverRunner method.
+		DeliverRunner []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID string
+		}
+		// InterruptRunner holds details about calls to the InterruptRunner method.
+		InterruptRunner []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID string
+		}
 		// Preflight holds details about calls to the Preflight method.
 		Preflight []struct {
 			// Ctx is the ctx argument value.
@@ -3142,10 +3168,84 @@ type runnerDaemonMock struct {
 			ID string
 		}
 	}
-	lockPreflight   sync.RWMutex
-	lockSendRunner  sync.RWMutex
-	lockStartRunner sync.RWMutex
-	lockStopRunner  sync.RWMutex
+	lockDeliverRunner   sync.RWMutex
+	lockInterruptRunner sync.RWMutex
+	lockPreflight       sync.RWMutex
+	lockSendRunner      sync.RWMutex
+	lockStartRunner     sync.RWMutex
+	lockStopRunner      sync.RWMutex
+}
+
+// DeliverRunner calls DeliverRunnerFunc.
+func (mock *runnerDaemonMock) DeliverRunner(ctx context.Context, id string) (session.Delivery, error) {
+	if mock.DeliverRunnerFunc == nil {
+		panic("runnerDaemonMock.DeliverRunnerFunc: method is nil but runnerDaemon.DeliverRunner was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		ID  string
+	}{
+		Ctx: ctx,
+		ID:  id,
+	}
+	mock.lockDeliverRunner.Lock()
+	mock.calls.DeliverRunner = append(mock.calls.DeliverRunner, callInfo)
+	mock.lockDeliverRunner.Unlock()
+	return mock.DeliverRunnerFunc(ctx, id)
+}
+
+// DeliverRunnerCalls gets all the calls that were made to DeliverRunner.
+// Check the length with:
+//
+//	len(mockedrunnerDaemon.DeliverRunnerCalls())
+func (mock *runnerDaemonMock) DeliverRunnerCalls() []struct {
+	Ctx context.Context
+	ID  string
+} {
+	var calls []struct {
+		Ctx context.Context
+		ID  string
+	}
+	mock.lockDeliverRunner.RLock()
+	calls = mock.calls.DeliverRunner
+	mock.lockDeliverRunner.RUnlock()
+	return calls
+}
+
+// InterruptRunner calls InterruptRunnerFunc.
+func (mock *runnerDaemonMock) InterruptRunner(ctx context.Context, id string) error {
+	if mock.InterruptRunnerFunc == nil {
+		panic("runnerDaemonMock.InterruptRunnerFunc: method is nil but runnerDaemon.InterruptRunner was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		ID  string
+	}{
+		Ctx: ctx,
+		ID:  id,
+	}
+	mock.lockInterruptRunner.Lock()
+	mock.calls.InterruptRunner = append(mock.calls.InterruptRunner, callInfo)
+	mock.lockInterruptRunner.Unlock()
+	return mock.InterruptRunnerFunc(ctx, id)
+}
+
+// InterruptRunnerCalls gets all the calls that were made to InterruptRunner.
+// Check the length with:
+//
+//	len(mockedrunnerDaemon.InterruptRunnerCalls())
+func (mock *runnerDaemonMock) InterruptRunnerCalls() []struct {
+	Ctx context.Context
+	ID  string
+} {
+	var calls []struct {
+		Ctx context.Context
+		ID  string
+	}
+	mock.lockInterruptRunner.RLock()
+	calls = mock.calls.InterruptRunner
+	mock.lockInterruptRunner.RUnlock()
+	return calls
 }
 
 // Preflight calls PreflightFunc.

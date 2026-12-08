@@ -112,6 +112,24 @@ func (m *Manager) Send(ctx context.Context, id, text string) (session.Sent, erro
 	return s.Send(ctx, text)
 }
 
+// Deliver writes the messages the mailbox holds for workspace id's session now.
+func (m *Manager) Deliver(ctx context.Context, id string) (session.Delivery, error) {
+	s, err := m.get(id)
+	if err != nil {
+		return session.Delivery{}, err
+	}
+	return s.Deliver(ctx)
+}
+
+// Interrupt ends the turn in flight of workspace id's session.
+func (m *Manager) Interrupt(ctx context.Context, id string) error {
+	s, err := m.get(id)
+	if err != nil {
+		return err
+	}
+	return s.Interrupt(ctx)
+}
+
 // Approve answers the pending approval of workspace id's session.
 func (m *Manager) Approve(ctx context.Context, id string, d session.Decision) error {
 	s, err := m.get(id)
