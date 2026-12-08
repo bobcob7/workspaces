@@ -85,7 +85,18 @@ func TestSchemaValidateData(t *testing.T) {
 		t.Parallel()
 		errs := ValidateData(schema, []byte(`{"verdict":`))
 		require.Len(t, errs, 1)
-		assert.NotEmpty(t, errs[0].Message)
+		assert.True(t, strings.HasPrefix(errs[0].Message, "not JSON: "), errs[0].Message)
+	})
+	t.Run("escapes / and ~ in the pointer per RFC 6901", func(t *testing.T) {
+		t.Parallel()
+		escSchema, err := CompileSchema([]byte(`{"type":"object","properties":{"a/b":{"type":"integer"},"c~d":{"type":"integer"}}}`))
+		require.NoError(t, err)
+		errs := ValidateData(escSchema, []byte(`{"a/b":"x","c~d":"y"}`))
+		paths := make([]string, 0, len(errs))
+		for _, e := range errs {
+			paths = append(paths, e.Path)
+		}
+		assert.ElementsMatch(t, []string{"/a~1b", "/c~0d"}, paths)
 	})
 	t.Run("returns at most 20 errors", func(t *testing.T) {
 		t.Parallel()
