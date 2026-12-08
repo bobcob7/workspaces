@@ -1197,28 +1197,27 @@ func TestSession_Open_startFailsAfterSpawnClosesStdin(t *testing.T) {
 	r := newRig(t, "auto")
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	starter := swallowingStarter{
-		breakingStarter: breakingStarter{
-			headlessStarter: ClientStarter{Client: claude.New(log, fakeClaudePath, nil)},
-			files:           r.files, pid: make(chan int, 1),
-		},
-		proc: make(chan *signalSwallower, 1),
+		headlessStarter: ClientStarter{Client: claude.New(log, fakeClaudePath, nil)},
+		files:           r.files,
+		pid:             make(chan int, 1),
+		proc:            make(chan *signalSwallower, 1),
 	}
 	s := NewSession(r.cfg, starter, nil, nil, log)
 	errc := make(chan error, 1)
 	go func() { errc <- s.Open(t.Context()) }()
-	proc := <-starter.proc
+	swallower := <-starter.proc
 	pid := <-starter.pid
 	// Whatever happens, do not leave the claude behind.
-	t.Cleanup(func() { _ = proc.headlessProcess.Signal(syscall.SIGKILL) })
+	t.Cleanup(func() { _ = swallower.headlessProcess.Signal(syscall.SIGKILL) })
 	select {
 	case err := <-errc:
 		require.Error(t, err)
 	case <-time.After(5 * time.Second):
 		t.Fatal("Open blocked: close did not close the stdin of a claude that survived the signal")
 	}
-	assert.Equal(t, syscall.SIGKILL, <-proc.signals)
+	assert.Equal(t, syscall.SIGKILL, <-swallower.signals)
 	select {
-	case <-proc.stdin.closed:
+	case <-swallower.stdin.closed:
 	default:
 		t.Fatal("claude's stdin was never closed")
 	}
