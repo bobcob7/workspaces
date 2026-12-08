@@ -696,6 +696,27 @@ func TestSession_inbox(t *testing.T) {
 		assert.Equal(t, mail.StateQueued, entryOf(t, store, sent.ID).State)
 		assert.NotContains(t, readTranscript(t, files), `"kind":"message_in"`)
 	})
+	t.Run("a grandparent is framed as an ancestor, the parent as parent, and an unrelated agent stays queued", func(t *testing.T) {
+		t.Parallel()
+		files, workspace := newRunFixture(t, "http://gpu.example", nil)
+		store := mail.NewFileStore(stateDir(files), nil)
+		grand := sendMail(t, store, "ws-1", mail.Party{Kind: mail.PartyAgent, Workspace: "grand-1"}, "from the grandparent")
+		parent := sendMail(t, store, "ws-1", mail.Party{Kind: mail.PartyAgent, Workspace: "parent-1"}, "from the parent")
+		other := sendMail(t, store, "ws-1", mail.Party{Kind: mail.PartyAgent, Workspace: "stranger-1"}, "from nobody known")
+		s := inboxSessionIn(t, files, workspace, store, []string{"parent-1", "grand-1"})
+		frames, err := s.inbox(t.Context())
+		require.NoError(t, err)
+		require.Len(t, frames, 2)
+		assert.Contains(t, frames[0], `from="agent:grand-1" relation="ancestor"`)
+		assert.Contains(t, frames[1], `from="agent:parent-1" relation="parent"`)
+		assert.Equal(t, mail.StateDelivered, entryOf(t, store, grand.ID).State)
+		assert.Equal(t, mail.StateDelivered, entryOf(t, store, parent.ID).State)
+		assert.Equal(t, mail.StateQueued, entryOf(t, store, other.ID).State)
+		transcript := readTranscript(t, files)
+		assert.Contains(t, transcript, `"relation":"ancestor"`)
+		assert.Contains(t, transcript, `"relation":"parent"`)
+		assert.NotContains(t, transcript, "stranger-1")
+	})
 	t.Run("a person's message is framed with the person as its sender", func(t *testing.T) {
 		t.Parallel()
 		files, workspace := newRunFixture(t, "http://gpu.example", nil)
@@ -758,10 +779,17 @@ func entryOf(t *testing.T, store mailStore, id string) mail.Entry {
 // is store and whose transcript is open.
 func inboxSession(t *testing.T, files Files, workspace string, store mailStore) *session {
 	t.Helper()
+	return inboxSessionIn(t, files, workspace, store, []string{"boss-1"})
+}
+
+// inboxSessionIn is inboxSession for a workspace whose ancestors are given,
+// its parent first.
+func inboxSessionIn(t *testing.T, files Files, workspace string, store mailStore, ancestors []string) *session {
+	t.Helper()
 	run, err := files.ReadRun()
 	require.NoError(t, err)
 	in := testInput(t, files, workspace, false)
-	in.Store = childOfBoss(stateDir(files))
+	in.Store = fixedLineage{Store: machine.NewStore(stateDir(files)), root: "boss-1", ancestors: ancestors}
 	in.Mail = store
 	s, err := openSession(in, &run)
 	require.NoError(t, err)
