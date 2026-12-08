@@ -30,7 +30,7 @@ func TestCompileSchema(t *testing.T) {
 	t.Run("refuses a remote $dynamicRef at the loader", func(t *testing.T) {
 		t.Parallel()
 		_, err := CompileSchema([]byte(`{"$dynamicRef":"https://example.com/x.json"}`))
-		assert.ErrorIs(t, err, ErrSchemaInvalid)
+		require.ErrorIs(t, err, ErrSchemaInvalid)
 		assert.ErrorContains(t, err, "is not local")
 	})
 	t.Run("refuses a relative file $ref", func(t *testing.T) {
