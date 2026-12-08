@@ -228,6 +228,16 @@ describe("api mail commands", () => {
     expect(invoke).toHaveBeenCalledExactlyOnceWith("mail_list", { workspaceId: "w1", environment: "local", openOnly: true });
   });
 
+  it("mailList passes a non-local environment through", async () => {
+    await api.mailList("w1", "edge", false);
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("mail_list", { workspaceId: "w1", environment: "edge", openOnly: false });
+  });
+
+  it("mailList defaults the environment to local", async () => {
+    await api.mailList("w1", undefined, true);
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("mail_list", { workspaceId: "w1", environment: "local", openOnly: true });
+  });
+
   it("mailReply passes the id, text and decision", async () => {
     await api.mailReply("m-1", "yes", true);
     expect(invoke).toHaveBeenCalledExactlyOnceWith("mail_reply", { id: "m-1", text: "yes", allow: true });
