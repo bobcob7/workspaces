@@ -289,6 +289,21 @@ func TestAgentOperations_mailAppend_verbRules(t *testing.T) {
 		assertReplyCode(t, send(o, map[string]any{"id": "m-twice", "kind": "answer", "reply_to": q.ID}), "already_answered")
 		require.NoError(t, send(o, map[string]any{"id": "m-ok", "kind": "answer", "reply_to": q.ID}), "a retry of the stored answer is a duplicate")
 	})
+	t.Run("refuses an answer to a cancelled question", func(t *testing.T) {
+		o, e := newMailAppendOps(t, granted)
+		q := seedMail(t, e, &mail.Message{Kind: mail.KindQuestion, From: mail.Party{Kind: mail.PartyAgent, Workspace: "a1"}, To: mail.Party{Kind: mail.PartyAgent, Workspace: "ctl", Environment: envscope.Local}})
+		require.NoError(t, e.app.mail.Receipt(t.Context(), mailRoot, mail.Receipt{ID: q.ID, State: mail.StateCancelled}))
+		assertReplyCode(t, send(o, map[string]any{"id": "m-late", "kind": "answer", "reply_to": q.ID}), "not_a_question")
+		assert.Len(t, storedAll(t, e), 1)
+	})
+	t.Run("refuses a decision that names another request or none", func(t *testing.T) {
+		o, e := newMailAppendOps(t, granted)
+		req := seedMail(t, e, &mail.Message{Kind: mail.KindApprovalRequest, From: mail.Party{Kind: mail.PartyAgent, Workspace: "a1"}, To: mail.Party{Kind: mail.PartyAgent, Workspace: "ctl", Environment: envscope.Local}})
+		assertReplyCode(t, send(o, map[string]any{"kind": "decision", "reply_to": req.ID}), "usage")
+		assertReplyCode(t, send(o, map[string]any{"kind": "decision", "reply_to": req.ID, "decision": map[string]any{"request_id": "other", "allow": true}}), "usage")
+		assert.Len(t, storedAll(t, e), 1)
+		require.NoError(t, send(o, map[string]any{"kind": "decision", "reply_to": req.ID, "decision": map[string]any{"request_id": req.ID, "allow": true}}))
+	})
 	t.Run("refuses a kind that does not go down", func(t *testing.T) {
 		o, e := newMailAppendOps(t, granted)
 		for _, kind := range []string{"result", "approval_request", "bogus"} {
