@@ -1,0 +1,30 @@
+[1] 10:00:00 start  model haiku
+[2] 10:00:01 user  Review the plan.
+[3] 10:00:02 message_in  ← parent (answer m-01JFA2C7XK3M9V0T8R4Q6W2B1D): Use the v2 endpoint.
+[4] 10:00:03 message_out  → parent (question m-01JFA2D0Q3W4E5R6T7Y8U9I0O1): Which endpoint?
+[5] 10:00:04 request  3 messages, 9 tools
+[6] 10:00:05 response  Checking the docs. $ ls docs
+[7] 10:00:06 tool_result  Bash: a.md\nb.md
+[8] 10:00:07 usage  1200 in, 80 out (haiku)
+[9] 10:00:08 notice  mail: 1 new message
+[10] 10:00:09 permission_denied  rm -rf /
+[11] 10:00:10 approval_request  Bash: needs approval
+[12] 10:00:11 approval  allow by parent:plan-auth-1a2b3c4d
+[13] 10:00:12 retry  attempt 1: overloaded
+[14] 10:00:13 response  The endpoint is v2.
+[15] 10:00:14 structured_result  verdict PASS
+[16] 10:00:15 result  end_turn
+[17] 10:00:16 usage  900 in, 40 out (haiku)
+[18] 10:00:17 blocked  budget exhausted
+[19] 10:00:18 interrupted  daemon restart
+[20] 10:00:19 restart  resumed
+[21] 10:00:20 exit  done
+[22] 10:00:21 compaction
+[23] 10:00:22 config_warning  ignored
+[24] 10:00:23 endpoint_changed  a
+[25] 10:00:24 endpoint_rejected  401
+[26] 10:00:25 invalid_call  unknown tool
+[27] 10:00:26 nudge  no_result
+[28] 10:00:27 truncated
+[0] 10:00:28 response  Legacy reply.
+[30] 10:00:29 future_kind  first string
