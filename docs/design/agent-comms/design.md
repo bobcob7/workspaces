@@ -175,7 +175,7 @@ the CLI for any runner. New in v1 in **bold**.
 | `retry` | R H | as today |
 | **`usage`** | R H | one per API request: `input_tokens`, `output_tokens`, `cache_creation_input_tokens`, `cache_read_input_tokens`, `model`, `request` (provider message id, deduplicated: Claude repeats it per content block) |
 | `result` | H | as today (turn totals, `cost_usd`) |
-| **`structured_result`** | D | `verdict`, `data` (≤ 16 KiB inline, else `data_file`), `schema` (sha256 of the schema) |
+| **`structured_result`** | D | `verdict`, `data` (inline only when ≤ 16 KiB **and** it holds no string value, else `data_file`; see §3.3), `schema` (sha256 of the schema) |
 | `blocked`, `interrupted`, `restart`, `exit` | H (R for `exit`) | as today |
 | `compaction`, `config_warning`, `endpoint_changed`, `endpoint_rejected`, `invalid_call`, `nudge`, `truncated` | R | as today |
 
@@ -197,6 +197,15 @@ writers use them, so a kind is spelled once.
   `restart`, `exit`, and `message_in`/`message_out` without
   `body`. No rotation: the desktop's citation scans keep byte offsets per
   transcript path (`desktop/src-tauri/src/citations.rs`).
+- **Uncappable lines:** an event that cannot be cut under 64 KiB is
+  replaced by `{"kind":"truncated","reason":"line","dropped_kind":"<kind>"}`,
+  which keeps the dropped event's `seq`, so the gap is visible. `truncated`
+  therefore has two reasons: `size` (the transcript hit 64 MiB) and `line`.
+- **`structured_result` data:** `ws machine result` runs in its own process
+  and has no runner redactor, so it applies the redaction rule itself: `data`
+  goes inline only when it is ≤ 16 KiB and holds no string value (object keys
+  are not checked; the child chose them). Anything else is written to a 0600
+  `data_file` and the event carries its path.
 - **Forward compatibility:** readers ignore unknown fields and show an
   unknown kind as a generic row with its `kind`; they never fail on one.
   A breaking change bumps `v`; adding a kind or a field does not.

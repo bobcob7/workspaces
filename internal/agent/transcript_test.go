@@ -435,3 +435,26 @@ func TestReadFrom(t *testing.T) {
 		assert.GreaterOrEqual(t, len(again), 3)
 	})
 }
+
+func TestTranscript_Write_uncappableLine(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "transcript.jsonl")
+	tr, err := OpenTranscript(path, nil)
+	require.NoError(t, err)
+	// No string to cut: the payload is a long list of numbers.
+	big := make([]int, 40000)
+	require.NoError(t, tr.Write(Event{Step: 1, Kind: KindStructuredResult, Payload: map[string]any{"data": big}}))
+	require.NoError(t, tr.Write(Event{Step: 2, Kind: KindNudge, Payload: NudgeEvent{Reason: "repeat"}}))
+	require.NoError(t, tr.Close())
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	require.Len(t, lines, 2)
+	var first map[string]any
+	require.NoError(t, json.Unmarshal([]byte(lines[0]), &first))
+	assert.Equal(t, "truncated", first["kind"])
+	assert.Equal(t, "line", first["reason"])
+	assert.Equal(t, KindStructuredResult, first["dropped_kind"])
+	assert.EqualValues(t, 1, first["seq"])
+	assert.Contains(t, lines[1], `"seq":2`)
+}
