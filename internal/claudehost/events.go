@@ -41,12 +41,68 @@ type kindPayload struct {
 
 // Events maps one stream event to transcript events (design §5.4);
 // red redacts every string. step is the number of results so far.
+// It maps one line on its own, so a usage event is written for any assistant
+// line with tokens; a stream goes through a Mapper, which writes one per
+// request.
 func Events(ev claude.StreamEvent, step int, now time.Time, red func(string) string) []agent.Event { //nolint:gocritic // hugeParam: ev is passed by value, as the Events contract in design §5.4 states.
+	var m Mapper
+	return m.Events(ev, step, now, red)
+}
+
+// Mapper maps the lines of one stream. It remembers which requests it has
+// reported, because Claude repeats a request's message id and tokens on
+// every content block's line (design §3.2). The zero value is ready.
+type Mapper struct {
+	// requests holds the ids of the requests seen since the last result.
+	requests map[string]struct{}
+}
+
+// Events is Events for a stream: an assistant line adds a usage event for
+// its request the first time that request's id is seen, and a later line
+// with the same id adds none.
+func (m *Mapper) Events(ev claude.StreamEvent, step int, now time.Time, red func(string) string) []agent.Event { //nolint:gocritic // hugeParam: ev is passed by value, as the Events contract in design §5.4 states.
+	red = redactor(red)
 	var out []agent.Event
-	for _, p := range mapped(&ev, redactor(red)) {
+	for _, p := range mapped(&ev, red) {
 		out = append(out, agent.Event{Time: now, Step: step, Kind: p.kind, Payload: p.payload})
 	}
+	if ev.Result != nil {
+		clear(m.requests)
+	}
+	if p := m.usage(&ev, red); p != nil {
+		out = append(out, agent.Event{Time: now, Step: step, Kind: agent.KindUsage, Payload: p})
+	}
 	return out
+}
+
+// usage is the payload of the usage event for ev, or nil when ev is not an
+// assistant line with tokens or its request was already reported.
+func (m *Mapper) usage(ev *claude.StreamEvent, red func(string) string) map[string]any {
+	msg := ev.Message
+	if msg == nil || ev.Type != "assistant" || msg.Usage == nil {
+		return nil
+	}
+	u := msg.Usage
+	if u.InputTokens+u.OutputTokens+u.CacheCreationInputTokens+u.CacheReadInputTokens == 0 {
+		return nil
+	}
+	if msg.ID != "" {
+		if _, seen := m.requests[msg.ID]; seen {
+			return nil
+		}
+		if m.requests == nil {
+			m.requests = map[string]struct{}{}
+		}
+		m.requests[msg.ID] = struct{}{}
+	}
+	return map[string]any{
+		"input_tokens":                u.InputTokens,
+		"output_tokens":               u.OutputTokens,
+		"cache_creation_input_tokens": u.CacheCreationInputTokens,
+		"cache_read_input_tokens":     u.CacheReadInputTokens,
+		"model":                       field(red, msg.Model),
+		"request":                     field(red, msg.ID),
+	}
 }
 
 // mapped builds the transcript events of one stream event, with every string
