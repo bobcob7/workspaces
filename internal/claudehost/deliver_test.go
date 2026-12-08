@@ -1,16 +1,21 @@
 package claudehost
 
 import (
+	"bytes"
 	"context"
+	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bobcob7/workspaces/internal/claude"
 	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/runner"
 	"github.com/bobcob7/workspaces/internal/session"
@@ -293,6 +298,36 @@ func TestSession_Cancel(t *testing.T) {
 		assert.NotContains(t, r.wire(t), other.ID)
 		assert.Equal(t, mail.StateHeld, r.stateOf(t, other.ID))
 	})
+	t.Run("the hold times out when the interrupted turn never ends, and the queue is released", func(t *testing.T) {
+		t.Parallel()
+		r := deliverRig(t)
+		r.cfg.Run.Prompt = "tool" // ignores stdin: no result ever ends the turn
+		var offset atomic.Int64
+		clock := func() time.Time { return time.Now().Add(time.Duration(offset.Load())) }
+		log := slog.New(slog.NewTextHandler(r.logs, nil))
+		s := NewSession(r.cfg, ClientStarter{Client: claude.New(log, fakeClaudePath, nil)}, nil, clock, log)
+		require.NoError(t, s.Open(t.Context()))
+		t.Cleanup(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), waitFor)
+			defer cancel()
+			_ = s.Shutdown(ctx)
+		})
+		r.awaitStatus(t, "working", func(st *runner.Status) bool { return st.State == "working" })
+		_ = r.put(t, "parent-1", mail.KindCancel, "stop")
+		other := r.put(t, "person", mail.KindInstruction, "released by the timeout")
+		_, err := s.Deliver(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, mail.StateHeld, r.stateOf(t, other.ID))
+		offset.Store(int64(cancelHoldMax / 2))
+		got, err := s.Deliver(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, 1, got.Queued, "halfway through the hold the queue is still held")
+		assert.Equal(t, mail.StateHeld, r.stateOf(t, other.ID))
+		offset.Store(int64(cancelHoldMax + time.Second))
+		_, err = s.Deliver(t.Context())
+		require.NoError(t, err)
+		r.awaitState(t, other.ID, mail.StateWritten)
+	})
 	t.Run("the hold ends when the interrupted turn's result arrives, and the queue goes on", func(t *testing.T) {
 		t.Parallel()
 		r := deliverRig(t)
@@ -379,4 +414,82 @@ func TestLoop_dueEntries(t *testing.T) {
 		ids = append(ids, e.ID)
 	}
 	assert.Equal(t, []string{"m-ok", "m-unexpired", "m-person"}, ids)
+}
+
+// holdLoop is a loop over a real mailbox with one queued message from a person,
+// for the deliver guards that need no claude: a held loop must write nothing.
+func holdLoop(t *testing.T) (l *loop, store *mail.FileStore, id string, wrote *bytes.Buffer) {
+	t.Helper()
+	state := t.TempDir()
+	store = mail.NewFileStore(state, nil)
+	cfg := SessionConfig{Mail: store, Root: "ws-1", Files: runner.FilesFor(state, "ws-1")}
+	s := &Session{cfg: cfg, clock: time.Now, log: slog.New(slog.NewTextHandler(&lockedBuffer{}, nil))}
+	m, err := store.Append(t.Context(), "ws-1", mail.Message{
+		Kind: mail.KindNote, From: mail.Party{Kind: mail.PartyPerson}, To: mail.Party{Kind: mail.PartyAgent, Workspace: "ws-1"}, Body: "hold me",
+	})
+	require.NoError(t, err)
+	wrote = &bytes.Buffer{}
+	proc := &headlessProcessMock{StdinFunc: func() io.WriteCloser { return nopCloser{wrote} }}
+	l = &loop{ctx: t.Context(), s: s, tracker: NewTracker(time.Now), pending: map[string]string{}, child: &child{proc: proc}}
+	return l, store, m.ID, wrote
+}
+
+type nopCloser struct{ io.Writer }
+
+func (nopCloser) Close() error { return nil }
+
+func TestLoop_deliverHolds(t *testing.T) {
+	t.Parallel()
+	stateOf := func(t *testing.T, store *mail.FileStore, id string) mail.State {
+		t.Helper()
+		got, err := store.Query(t.Context(), "ws-1", mail.Query{ID: id})
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		return got[0].State
+	}
+	hold := func(t *testing.T, store *mail.FileStore, id string) {
+		t.Helper()
+		require.NoError(t, store.Receipt(t.Context(), "ws-1", mail.Receipt{ID: id, State: mail.StateHeld, At: time.Now(), By: "test"}))
+	}
+	t.Run("a stopping session writes nothing and gives no receipt", func(t *testing.T) {
+		t.Parallel()
+		l, store, id, wrote := holdLoop(t)
+		l.stopping = true
+		got, err := l.deliver()
+		require.NoError(t, err)
+		assert.Equal(t, session.Delivery{}, got)
+		assert.Zero(t, wrote.Len())
+		assert.Equal(t, mail.StateQueued, stateOf(t, store, id))
+	})
+	t.Run("a closing stdin holds the message and counts it queued", func(t *testing.T) {
+		t.Parallel()
+		l, store, id, wrote := holdLoop(t)
+		l.child.stdinClosed = true
+		hold(t, store, id)
+		got, err := l.deliver()
+		require.NoError(t, err)
+		assert.Equal(t, session.Delivery{Queued: 1}, got)
+		assert.Zero(t, wrote.Len())
+		assert.Equal(t, mail.StateHeld, stateOf(t, store, id), "a held message gets no receipt while the pass is held")
+	})
+	t.Run("a pending restart retry holds the message and counts it queued", func(t *testing.T) {
+		t.Parallel()
+		l, store, id, wrote := holdLoop(t)
+		l.retry = &retryStart{}
+		hold(t, store, id)
+		got, err := l.deliver()
+		require.NoError(t, err)
+		assert.Equal(t, session.Delivery{Queued: 1}, got)
+		assert.Zero(t, wrote.Len())
+		assert.Equal(t, mail.StateHeld, stateOf(t, store, id), "a held message gets no receipt while the pass is held")
+	})
+}
+
+func TestLoop_interruptTurn(t *testing.T) {
+	t.Parallel()
+	l, _, _, wrote := holdLoop(t)
+	require.NoError(t, l.interruptTurn("ws-cancel"))
+	require.NoError(t, l.interruptTurn("ws-cancel"))
+	assert.Contains(t, wrote.String(), `"request_id":"ws-cancel-1"`)
+	assert.Contains(t, wrote.String(), `"request_id":"ws-cancel-2"`, "each interrupt has its own request id")
 }
