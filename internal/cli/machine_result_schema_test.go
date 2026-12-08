@@ -129,9 +129,7 @@ func TestApp_runMachineSpawn_resultSchema(t *testing.T) {
 		require.Len(t, e.claude.StartCalls(), 1)
 		args := e.claude.StartCalls()[0].Opts.Args
 		require.NotEmpty(t, args)
-		assert.Contains(t, args[0], "fix it")
-		assert.Contains(t, args[0], "ws machine result <VERDICT>")
-		assert.Contains(t, args[0], "ws machine result --schema")
+		assert.Equal(t, "fix it\n\n"+resultSchemaPrompt, args[0])
 		store := machine.NewStore(e.app.paths.State)
 		schema, err := store.ReadSchema("boss", "x")
 		require.NoError(t, err)
