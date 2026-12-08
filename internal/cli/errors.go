@@ -148,6 +148,7 @@ const (
 	codeAlreadyAnswered errorCode = "already_answered" // exit 4
 	codeNotAQuestion    errorCode = "not_a_question"   // exit 4
 	codeWrongDirection  errorCode = "wrong_direction"  // exit 2
+	codePersonOnly      errorCode = "person_only"      // exit 4
 )
 
 // shellExitError is ws shell's result once its shell has exited with a non-zero
@@ -210,7 +211,7 @@ func (c errorCode) exitCode() int {
 		codeDaemonRunning, codeEnvironmentExists, codeEnrollmentUsed, codeCAInUse, codeEnvironmentMismatch, codeTerminalLimit,
 		codeArtifactConflict, codeArtifactFull, codeArtifactForbidden, codeEnvironmentOutOfScope, codeWikiForbidden,
 		codeWikiExists, codeWikiConflict, codeWikiFull, codeNotInTree, codeNoParent, codeCallerMismatch, codeTooManyOpen,
-		codeMailboxFull, codeAlreadyAnswered, codeNotAQuestion:
+		codeMailboxFull, codeAlreadyAnswered, codeNotAQuestion, codePersonOnly:
 		return exitRefused
 	}
 	return exitFailed
@@ -239,7 +240,7 @@ func (c errorCode) known() bool {
 		codeArtifactUnreachable, codeAnchorNotFound, codePlatformUnsupported, codeEnvironmentOutOfScope,
 		codeWikiInvalid, codeWikiUnknown, codeWikiForbidden, codeWikiUnreachable,
 		codeWikiExists, codeWikiConflict, codeWikiFull, codeNotInTree, codeNoParent, codeCallerMismatch, codeRateLimited,
-		codeTooManyOpen, codeMailboxFull, codeNoMessage, codeAlreadyAnswered, codeNotAQuestion, codeWrongDirection:
+		codeTooManyOpen, codeMailboxFull, codeNoMessage, codeAlreadyAnswered, codeNotAQuestion, codeWrongDirection, codePersonOnly:
 		return true
 	}
 	return false

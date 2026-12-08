@@ -326,6 +326,7 @@ func (a *App) newRootCmd() *cobra.Command {
 		a.newEnvCmd(),
 		a.newArtifactCmd(),
 		a.newWikiCmd(),
+		a.newMessageCmd(),
 	} {
 		cmd.GroupID = peopleGroup
 		root.AddCommand(cmd)

@@ -84,6 +84,10 @@ func guideTopicsBeforeReview() []string {
 		"env ca",
 		"env ca rotate",
 		"env ca status",
+		"message",
+		"message send",
+		"message list",
+		"message reply",
 	}
 }
 

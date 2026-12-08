@@ -1,0 +1,46 @@
+# ws message
+
+```
+ws message send <WORKSPACE> [--kind instruction|note|cancel|question] [--file <path> | --file - | <TEXT>]
+ws message list [<WORKSPACE>] [--open]
+ws message reply <MESSAGE-ID> [--file <path> | --file - | <TEXT>] [--allow | --deny]
+```
+
+The person's side of the mailbox: write to a workspace on this machine,
+list the messages you sent and received, and answer a question or decide
+an approval request sent to you. A person, or the desktop app, uses it.
+Agents don't: an agent writes with `ws machine send`, `ask`, `reply` and
+`inbox`.
+
+## When to use it
+
+- To give a running agent an instruction, a note, a cancel, or a question,
+  use `send`. The message is stored from `person`, so the agent sees it as
+  yours.
+- To see what you sent, or what an agent is waiting on, use `list`; `--open`
+  shows only the questions and approval requests to you that nobody has
+  answered.
+- To answer a question or decide an approval request, use `reply`.
+
+## Refused for agents
+
+Inside an agent's workspace, or with `WS_AGENT_WORKSPACE` set, every
+subcommand is refused with `person_only` (exit 4), so an agent can't speak
+as the person. The strict policy denies `ws message` as well.
+
+## Exit codes
+
+| Situation | Error code | Exit |
+| --- | --- | --- |
+| Inside an agent's workspace, or `WS_AGENT_WORKSPACE` set | `person_only` | 4 |
+| No such workspace, or no such message | `workspace_not_found`, `no_message` | 3 |
+| Bad arguments, or a `--kind` a person doesn't send | `usage` | 2 |
+| A message that takes no answer, or is already answered | `not_a_question`, `already_answered` | 4 |
+
+## Examples
+
+```console
+$ ws message send fix-login-d8efb24f "Stop and summarize where you are."
+$ ws message list --open
+$ ws message reply m-01JFA3C7XK3M9V0T8R4Q6W2B1D --allow "Go ahead."
+```

@@ -68,6 +68,7 @@ var (
 		"Bash(go * -memprofile*)", "Bash(go * --memprofile*)", "Bash(go * -blockprofile*)", "Bash(go * --blockprofile*)",
 		"Bash(go * -mutexprofile*)", "Bash(go * --mutexprofile*)", "Bash(go * -trace*)", "Bash(go * --trace*)",
 		"Bash(go * -modfile*)", "Bash(go * --modfile*)",
+		"Bash(ws message *)",
 	}
 )
 
