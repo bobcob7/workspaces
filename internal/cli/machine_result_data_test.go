@@ -175,7 +175,16 @@ func TestApp_runMachineResultData(t *testing.T) {
 		e := newMachineApp(t)
 		require.NoError(t, e.app.runMachineResult("PASS", "", writeDataFile(t, `{}`)))
 		_, err := os.Stat(runner.FilesFor(e.app.paths.State, "plan").Transcript())
-		assert.ErrorIs(t, err, os.ErrNotExist)
+		require.ErrorIs(t, err, os.ErrNotExist)
+		assert.Empty(t, e.app.warnings())
+		assert.Empty(t, e.app.warned)
+	})
+	t.Run("both flags can't read stdin", func(t *testing.T) {
+		e := newMachineApp(t)
+		err := e.app.runMachineResult("PASS", "-", "-")
+		require.Error(t, err)
+		assert.Equal(t, codeUsage, asCLIError(err).code)
+		assert.False(t, recorded(t, e))
 	})
 }
 
