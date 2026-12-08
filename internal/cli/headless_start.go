@@ -73,6 +73,7 @@ func (a *App) runMachineSpawnHeadless(ctx context.Context, opts *machineSpawnOpt
 	started, err := a.startHeadlessAgent(ctx, runnerStart{
 		Name: opts.name, Role: opts.role, Parent: caller, Model: model,
 		Specs: opts.specs, Hidden: opts.hidden, Offline: opts.offline, Vars: vars, Prompt: prompt,
+		Schema: opts.schema,
 	})
 	if err != nil {
 		return err
@@ -139,9 +140,9 @@ func (a *App) startHeadlessAgent(ctx context.Context, rs runnerStart) (headlessS
 		return headlessStarted{}, err
 	}
 	a.warnPolicy(rs.Role)
-	if ro != nil {
-		if err := a.writeSpawn(ro, rs.Vars, ws.ID); err != nil {
-			a.warned = append(a.warned, fmt.Sprintf("couldn't record role %s for %s: %v", ro.Name, ws.ID, err))
+	if ro != nil || rs.Schema != nil {
+		if err := a.writeSpawn(ro, rs.Vars, ws.ID, rs.Schema); err != nil {
+			a.warned = append(a.warned, recordWarning(ro, ws.ID, err))
 		}
 	}
 	return started, nil

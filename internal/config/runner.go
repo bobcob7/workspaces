@@ -60,6 +60,10 @@ type RunnerRole struct {
 	ClaudeAllow  []string `toml:"claude_allow" json:"claude_allow"`   // permission rules added to the default (strict) allow list
 	ClaudeDeny   []string `toml:"claude_deny" json:"claude_deny"`     // permission rules added to the default deny list
 	ClaudeTools  []string `toml:"claude_tools" json:"claude_tools"`   // built-in tools offered; empty = the default six (claude.DefaultHeadlessTools)
+	// ResultSchema is the result schema a child of the role must meet
+	// (ADR 0096 §5.2): a path relative to the machine roles dir, or inline
+	// JSON when it starts with "{". Empty = no schema.
+	ResultSchema string `toml:"result_schema" json:"result_schema"`
 }
 
 // Daemon is [daemon].
@@ -227,6 +231,15 @@ func lenientRoleRunners(data []byte) (map[string]any, bool) {
 		values[name] = role.Runner
 	}
 	return values, false
+}
+
+// ResultSchemaFor is runner.roles.<role>.result_schema, "" when the role
+// has none or there is no such role.
+func (c *Config) ResultSchemaFor(role string) string {
+	if role == "" {
+		return ""
+	}
+	return c.Runner.Roles[role].ResultSchema
 }
 
 // RunnerFor is runner.roles.<role>.runner, or RunnerClaude. A value that
