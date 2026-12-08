@@ -93,7 +93,9 @@ func (c *Client) Start(ctx context.Context, opts StartOptions) (Started, error) 
 	}
 	args = append(args, "--settings", noWorktreeSettings)
 	if len(opts.DisallowedTools) > 0 {
-		args = append(args, "--disallowedTools", strings.Join(opts.DisallowedTools, ","))
+		// One token: --disallowedTools is variadic in claude, so a separate
+		// value would also swallow the prompt that follows.
+		args = append(args, "--disallowedTools="+strings.Join(opts.DisallowedTools, ","))
 	}
 	runner, extra := c, opts.Env
 	if opts.ConfigDir != "" {

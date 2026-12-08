@@ -52,9 +52,20 @@ func TestClient_Start(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []string{
 			"--bg", "-n", "fix-login", "--settings", `{"worktree":{"bgIsolation":"none"}}`,
-			"--disallowedTools", "SendMessage,ListAgents",
+			"--disallowedTools=SendMessage,ListAgents",
 			"--model", "opus", "fix it",
 		}, args())
+	})
+	t.Run("keeps --disallowedTools one token so the variadic option can't swallow the prompt", func(t *testing.T) {
+		t.Parallel()
+		environ, args := argsFile(t)
+		c := New(discardLogger(), fakeClaude(t, recordArgs+"; printf '%s' '"+backgroundedOutput+"'"), environ)
+		_, err := c.Start(t.Context(), StartOptions{Dir: t.TempDir(), DisallowedTools: PeerTools(), Args: []string{"say hi"}})
+		require.NoError(t, err)
+		got := args()
+		assert.NotContains(t, got, "--disallowedTools")
+		assert.Equal(t, "say hi", got[len(got)-1])
+		assert.True(t, strings.HasPrefix(got[len(got)-2], "--disallowedTools="), got)
 	})
 	t.Run("passes no --disallowedTools when it is given none", func(t *testing.T) {
 		t.Parallel()
