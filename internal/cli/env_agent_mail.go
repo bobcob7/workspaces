@@ -57,10 +57,13 @@ func (o *agentOperations) mailAppend(ctx context.Context, a *envproto.MailAppend
 // mailIDPattern is what a message id may be (design C10).
 var mailIDPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,80}$`)
 
-var (
-	upKinds   = []mail.Kind{mail.KindNote, mail.KindAnswer, mail.KindQuestion, mail.KindApprovalRequest}
-	downKinds = []mail.Kind{mail.KindInstruction, mail.KindNote, mail.KindCancel, mail.KindAnswer, mail.KindQuestion, mail.KindDecision}
-)
+// remoteKinds is the kinds a message between environments may be going up or down.
+func remoteKinds(up bool) []mail.Kind {
+	if up {
+		return []mail.Kind{mail.KindNote, mail.KindAnswer, mail.KindQuestion, mail.KindApprovalRequest}
+	}
+	return []mail.Kind{mail.KindInstruction, mail.KindNote, mail.KindCancel, mail.KindAnswer, mail.KindQuestion, mail.KindDecision}
+}
 
 // checkRemoteMail applies to a message from another environment the rules a
 // local send goes through: the kind must be one its direction carries, the id
@@ -69,11 +72,7 @@ var (
 // message it follows. Fields ws owns are cleared. A message already stored
 // (a retry) passes untouched, so Append reports it as a duplicate.
 func checkRemoteMail(ctx context.Context, store mailStore, root string, msg *mail.Message, up bool) error {
-	allowed := downKinds
-	if up {
-		allowed = upKinds
-	}
-	if !slices.Contains(allowed, msg.Kind) {
+	if !slices.Contains(remoteKinds(up), msg.Kind) {
 		way := "down"
 		if up {
 			way = "up"
@@ -93,6 +92,12 @@ func checkRemoteMail(ctx context.Context, store mailStore, root string, msg *mai
 			return nil
 		}
 	}
+	return checkReplyTo(ctx, store, root, msg)
+}
+
+// checkReplyTo links msg to the message it follows and, for an answer or
+// decision, checks it closes that message.
+func checkReplyTo(ctx context.Context, store mailStore, root string, msg *mail.Message) error {
 	closing := msg.Kind == mail.KindAnswer || msg.Kind == mail.KindDecision
 	if msg.ReplyTo == "" {
 		if closing {
@@ -198,7 +203,7 @@ func (l localMail) Append(ctx context.Context, id, from string, raw json.RawMess
 	}
 	msg.From.Environment, msg.To.Environment = from, ""
 	root := machine.Root(list, id)
-	if err := checkRemoteMail(ctx, l.app.mail, root, &msg, true); err != nil {
+	if err = checkRemoteMail(ctx, l.app.mail, root, &msg, true); err != nil {
 		return envproto.MailResult{}, err
 	}
 	out, err := storeMail(ctx, l.app.mail, root, &msg)

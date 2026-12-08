@@ -241,9 +241,9 @@ func remoteParty(ws, env string) map[string]any {
 }
 
 // seedMail stores a message in the tree's log the way a local send would.
-func seedMail(t *testing.T, e *mockedApp, msg mail.Message) mail.Message {
+func seedMail(t *testing.T, e *mockedApp, msg *mail.Message) mail.Message {
 	t.Helper()
-	got, err := e.app.mail.Append(t.Context(), mailRoot, msg)
+	got, err := e.app.mail.Append(t.Context(), mailRoot, *msg)
 	require.NoError(t, err)
 	return got
 }
@@ -257,7 +257,7 @@ func TestAgentOperations_mailAppend_verbRules(t *testing.T) {
 	}
 	t.Run("a down answer to a question the workspace asked the sender is stored in that thread", func(t *testing.T) {
 		o, e := newMailAppendOps(t, granted)
-		q := seedMail(t, e, mail.Message{Kind: mail.KindQuestion, From: mail.Party{Kind: mail.PartyAgent, Workspace: "a1"}, To: mail.Party{Kind: mail.PartyAgent, Workspace: "ctl", Environment: envscope.Local}, Body: "?"})
+		q := seedMail(t, e, &mail.Message{Kind: mail.KindQuestion, From: mail.Party{Kind: mail.PartyAgent, Workspace: "a1"}, To: mail.Party{Kind: mail.PartyAgent, Workspace: "ctl", Environment: envscope.Local}, Body: "?"})
 		require.NoError(t, send(o, map[string]any{"id": "m-ans", "kind": "answer", "reply_to": q.ID, "thread": "forged"}))
 		got := storedAll(t, e)
 		require.Len(t, got, 2)
@@ -266,7 +266,7 @@ func TestAgentOperations_mailAppend_verbRules(t *testing.T) {
 	})
 	t.Run("refuses a decision to an approval request addressed to someone else", func(t *testing.T) {
 		o, e := newMailAppendOps(t, granted)
-		req := seedMail(t, e, mail.Message{Kind: mail.KindApprovalRequest, From: mail.Party{Kind: mail.PartyAgent, Workspace: "a1"}, To: mail.Party{Kind: mail.PartyPerson}, Body: "may I?"})
+		req := seedMail(t, e, &mail.Message{Kind: mail.KindApprovalRequest, From: mail.Party{Kind: mail.PartyAgent, Workspace: "a1"}, To: mail.Party{Kind: mail.PartyPerson}, Body: "may I?"})
 		err := send(o, map[string]any{"id": "m-forged", "kind": "decision", "reply_to": req.ID, "decision": map[string]any{"request_id": req.ID, "allow": true}})
 		assertReplyCode(t, err, "usage")
 		assert.Len(t, storedAll(t, e), 1)
@@ -274,7 +274,7 @@ func TestAgentOperations_mailAppend_verbRules(t *testing.T) {
 	})
 	t.Run("refuses an answer to a question addressed to someone else", func(t *testing.T) {
 		o, e := newMailAppendOps(t, granted)
-		q := seedMail(t, e, mail.Message{Kind: mail.KindQuestion, From: mail.Party{Kind: mail.PartyAgent, Workspace: "a1"}, To: mail.Party{Kind: mail.PartyAgent, Workspace: "plan"}, Body: "?"})
+		q := seedMail(t, e, &mail.Message{Kind: mail.KindQuestion, From: mail.Party{Kind: mail.PartyAgent, Workspace: "a1"}, To: mail.Party{Kind: mail.PartyAgent, Workspace: "plan"}, Body: "?"})
 		assertReplyCode(t, send(o, map[string]any{"id": "m-forged", "kind": "answer", "reply_to": q.ID}), "usage")
 		assert.Len(t, storedAll(t, e), 1)
 	})
@@ -282,9 +282,9 @@ func TestAgentOperations_mailAppend_verbRules(t *testing.T) {
 		o, e := newMailAppendOps(t, granted)
 		assertReplyCode(t, send(o, map[string]any{"kind": "answer"}), "usage")
 		assertReplyCode(t, send(o, map[string]any{"kind": "answer", "reply_to": "ghost"}), "no_message")
-		note := seedMail(t, e, mail.Message{Kind: mail.KindNote, From: mail.Party{Kind: mail.PartyAgent, Workspace: "a1"}, To: mail.Party{Kind: mail.PartyAgent, Workspace: "ctl", Environment: envscope.Local}})
+		note := seedMail(t, e, &mail.Message{Kind: mail.KindNote, From: mail.Party{Kind: mail.PartyAgent, Workspace: "a1"}, To: mail.Party{Kind: mail.PartyAgent, Workspace: "ctl", Environment: envscope.Local}})
 		assertReplyCode(t, send(o, map[string]any{"kind": "answer", "reply_to": note.ID}), "not_a_question")
-		q := seedMail(t, e, mail.Message{Kind: mail.KindQuestion, From: mail.Party{Kind: mail.PartyAgent, Workspace: "a1"}, To: mail.Party{Kind: mail.PartyAgent, Workspace: "ctl", Environment: envscope.Local}})
+		q := seedMail(t, e, &mail.Message{Kind: mail.KindQuestion, From: mail.Party{Kind: mail.PartyAgent, Workspace: "a1"}, To: mail.Party{Kind: mail.PartyAgent, Workspace: "ctl", Environment: envscope.Local}})
 		require.NoError(t, send(o, map[string]any{"id": "m-ok", "kind": "answer", "reply_to": q.ID}))
 		assertReplyCode(t, send(o, map[string]any{"id": "m-twice", "kind": "answer", "reply_to": q.ID}), "already_answered")
 		require.NoError(t, send(o, map[string]any{"id": "m-ok", "kind": "answer", "reply_to": q.ID}), "a retry of the stored answer is a duplicate")
@@ -322,13 +322,13 @@ func TestLocalMail_Append_verbRules(t *testing.T) {
 	remoteAsker := mail.Party{Kind: mail.PartyAgent, Workspace: "plan"}
 	t.Run("an up answer to a question the controller workspace asked the sender is stored", func(t *testing.T) {
 		e := newMailApp(t)
-		q := seedMail(t, e, mail.Message{Kind: mail.KindQuestion, From: remoteAsker, To: mail.Party{Kind: mail.PartyAgent, Workspace: "rkid", Environment: linuxRef.Name}})
+		q := seedMail(t, e, &mail.Message{Kind: mail.KindQuestion, From: remoteAsker, To: mail.Party{Kind: mail.PartyAgent, Workspace: "rkid", Environment: linuxRef.Name}})
 		require.NoError(t, send(e, map[string]any{"kind": "answer", "reply_to": q.ID}))
 		assert.Equal(t, mail.StateAnswered, stateOf(t, e, q.ID))
 	})
 	t.Run("refuses a decision to an approval request nobody asked the sender", func(t *testing.T) {
 		e := newMailApp(t)
-		req := seedMail(t, e, mail.Message{Kind: mail.KindApprovalRequest, From: remoteAsker, To: mail.Party{Kind: mail.PartyPerson}})
+		req := seedMail(t, e, &mail.Message{Kind: mail.KindApprovalRequest, From: remoteAsker, To: mail.Party{Kind: mail.PartyPerson}})
 		err := send(e, map[string]any{"id": "m-forged", "kind": "decision", "reply_to": req.ID, "decision": map[string]any{"request_id": req.ID, "allow": true}})
 		assertReplyCode(t, err, "wrong_direction")
 		assert.Len(t, storedAll(t, e), 1)
@@ -336,7 +336,7 @@ func TestLocalMail_Append_verbRules(t *testing.T) {
 	})
 	t.Run("refuses an answer to someone else's question", func(t *testing.T) {
 		e := newMailApp(t)
-		q := seedMail(t, e, mail.Message{Kind: mail.KindQuestion, From: remoteAsker, To: mail.Party{Kind: mail.PartyAgent, Workspace: "other", Environment: linuxRef.Name}})
+		q := seedMail(t, e, &mail.Message{Kind: mail.KindQuestion, From: remoteAsker, To: mail.Party{Kind: mail.PartyAgent, Workspace: "other", Environment: linuxRef.Name}})
 		assertReplyCode(t, send(e, map[string]any{"kind": "answer", "reply_to": q.ID}), "usage")
 		assert.Len(t, storedAll(t, e), 1)
 	})
