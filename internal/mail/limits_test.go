@@ -107,6 +107,22 @@ func TestCheck(t *testing.T) {
 		// The first one leaves the hour 1 s from now.
 		assert.Equal(t, time.Second, rl.RetryAfter)
 	})
+	t.Run("a sender over the minute limit waits for its 30th newest message to leave, not the oldest", func(t *testing.T) {
+		// 35 sent from 50 s before now, one per second: the sixth oldest, sent
+		// 45 s before now, is the 30th newest.
+		log := sentBy(limitFrom, 35, limitNow.Add(-50*time.Second), time.Second, KindNote, StateQueued)
+		var rl *RateLimitError
+		require.ErrorAs(t, check(limitMsg(), log, limitNow), &rl)
+		assert.Equal(t, 15*time.Second, rl.RetryAfter)
+	})
+	t.Run("a sender over the hour limit waits for its 300th newest message to leave, not the oldest", func(t *testing.T) {
+		// 305 sent over the hour, none in the last minute: the sixth oldest,
+		// sent 3544 s before now, is the 300th newest.
+		log := sentBy(limitFrom, 305, limitNow.Add(-3599*time.Second), 11*time.Second, KindNote, StateQueued)
+		var rl *RateLimitError
+		require.ErrorAs(t, check(limitMsg(), log, limitNow), &rl)
+		assert.Equal(t, 56*time.Second, rl.RetryAfter)
+	})
 	t.Run("the rate counts only the sender's own messages", func(t *testing.T) {
 		other := Party{Kind: PartyAgent, Workspace: "c"}
 		log := sentBy(other, 30, limitNow.Add(-50*time.Second), time.Second, KindNote, StateQueued)
