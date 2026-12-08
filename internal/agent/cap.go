@@ -5,6 +5,7 @@ import (
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -61,27 +62,102 @@ func CapEvent(ev *Event) error {
 // missing or empty file. A last line with no newline is a torn write and is
 // not counted.
 func NextSeq(path string) (int64, error) {
-	raw, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return 1, nil
 	}
 	if err != nil {
 		return 0, fmt.Errorf("reading transcript seq: %w", err)
 	}
-	lines := completeLines(raw)
-	if len(lines) == 0 {
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return 0, fmt.Errorf("reading transcript seq: %w", err)
+	}
+	last, err := lastCompleteLine(f, info.Size())
+	if err != nil {
+		return 0, fmt.Errorf("reading transcript seq: %w", err)
+	}
+	if last == nil {
 		return 1, nil
 	}
-	var last struct {
+	var head struct {
 		V   int   `json:"v"`
 		Seq int64 `json:"seq"`
 	}
 	// A last line that does not decode is read as v0, so a corrupt file still
 	// opens; the reader reports the corruption when it reads the file.
-	if err := json.Unmarshal(lines[len(lines)-1], &last); err != nil || last.V == 0 {
-		return int64(len(lines)) + 1, nil //nolint:nilerr // a line that does not decode is v0; the reader reports it.
+	if err := json.Unmarshal(last, &head); err != nil || head.V == 0 {
+		n, err := countCompleteLines(f, info.Size())
+		if err != nil {
+			return 0, fmt.Errorf("reading transcript seq: %w", err)
+		}
+		return n + 1, nil //nolint:nilerr // a line that does not decode is v0; the reader reports it.
 	}
-	return last.Seq + 1, nil
+	return head.Seq + 1, nil
+}
+
+// lastCompleteLine is the last non-empty line of f that ends in a newline, or
+// nil when there is none. It reads a window from the end, doubling it until
+// the line is whole, so a large file costs the size of its last line.
+func lastCompleteLine(f *os.File, size int64) ([]byte, error) {
+	window := int64(LineCap) * 2
+	for {
+		start := max(size-window, 0)
+		buf := make([]byte, size-start)
+		if _, err := f.ReadAt(buf, start); err != nil && !errors.Is(err, io.EOF) {
+			return nil, err
+		}
+		if start > 0 {
+			// The window may begin inside a line: drop up to the first newline.
+			_, rest, ok := bytes.Cut(buf, []byte{'\n'})
+			if !ok {
+				window *= 2
+				continue
+			}
+			buf = rest
+		}
+		lines := completeLines(buf)
+		if len(lines) > 0 {
+			return lines[len(lines)-1], nil
+		}
+		if start == 0 {
+			return nil, nil
+		}
+		window *= 2
+	}
+}
+
+// countCompleteLines is the number of non-empty lines of f that end in a
+// newline, counted in chunks so the file is never held whole.
+func countCompleteLines(f *os.File, size int64) (int64, error) {
+	var (
+		n       int64
+		buf     = make([]byte, 64<<10)
+		offset  int64
+		pending bool // the line since the last newline has content
+	)
+	for offset < size {
+		got, err := f.ReadAt(buf[:min(int64(len(buf)), size-offset)], offset)
+		if err != nil && !errors.Is(err, io.EOF) {
+			return 0, err
+		}
+		if got == 0 {
+			break
+		}
+		for _, c := range buf[:got] {
+			if c == '\n' {
+				if pending {
+					n++
+				}
+				pending = false
+			} else {
+				pending = true
+			}
+		}
+		offset += int64(got)
+	}
+	return n, nil
 }
 
 // completeLines returns the non-empty lines that end in a newline.

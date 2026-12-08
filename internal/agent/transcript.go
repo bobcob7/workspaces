@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"strings"
 	"time"
@@ -16,12 +17,12 @@ import (
 
 // Transcript appends redacted events to a run's transcript.jsonl.
 type Transcript struct {
-	file     *os.File
-	path     string
-	redactor *tools.Redactor
-	seq      int64 // the next event's seq
-	size     int64 // bytes in the file, including what was there at open
-	capped   bool  // FileCap was reached and the size marker written
+	file   *os.File
+	path   string
+	red    func(string) string
+	seq    int64 // the next event's seq
+	size   int64 // bytes in the file, including what was there at open
+	capped bool  // FileCap was reached and the size marker written
 }
 
 // Event is one transcript line. Payload is one of the kind's structs; Tail
@@ -38,6 +39,15 @@ type Event struct {
 // OpenTranscript opens path for appending, mode 0o600. The next event
 // continues the file's seq (see NextSeq).
 func OpenTranscript(path string, r *tools.Redactor) (*Transcript, error) {
+	if r == nil {
+		r = tools.NewRedactor()
+	}
+	return OpenTranscriptFunc(path, r.Redact)
+}
+
+// OpenTranscriptFunc is OpenTranscript for a writer whose redaction is a
+// function; nil leaves strings as they are.
+func OpenTranscriptFunc(path string, red func(string) string) (*Transcript, error) {
 	seq, err := NextSeq(path)
 	if err != nil {
 		return nil, err
@@ -51,10 +61,10 @@ func OpenTranscript(path string, r *tools.Redactor) (*Transcript, error) {
 		_ = f.Close()
 		return nil, fmt.Errorf("opening transcript: %w", err)
 	}
-	if r == nil {
-		r = tools.NewRedactor()
+	if red == nil {
+		red = func(s string) string { return s }
 	}
-	t := &Transcript{file: f, path: path, redactor: r, seq: seq, size: info.Size()}
+	t := &Transcript{file: f, path: path, red: red, seq: seq, size: info.Size()}
 	if t.size >= FileCap {
 		t.capped, err = hasSizeMarker(path, t.size)
 		if err != nil {
@@ -161,7 +171,7 @@ func (t *Transcript) resync() error {
 	return nil
 }
 
-// Close closes the file.
+// Close closes the file. Writes are unbuffered, so there is nothing to flush.
 func (t *Transcript) Close() error {
 	return t.file.Close()
 }
@@ -190,7 +200,11 @@ func (t *Transcript) encode(ev Event) ([]byte, error) { //nolint:gocritic // hug
 	}
 	ev.Payload = redacted
 	if err := CapEvent(&ev); err != nil {
-		return nil, fmt.Errorf("capping %s: %w", ev.Kind, err)
+		// An event that cannot be cut to a line is replaced by a small marker
+		// that keeps its place in the seq, so the transcript shows the gap.
+		slog.Warn("transcript event dropped", "kind", ev.Kind, "error", err.Error())
+		ev.Payload = map[string]any{"reason": "line", "dropped_kind": ev.Kind}
+		ev.Kind = KindTruncated
 	}
 	return encodeEvent(ev)
 }
@@ -240,7 +254,7 @@ func (ev Event) MarshalJSON() ([]byte, error) { //nolint:gocritic // hugeParam: 
 func (t *Transcript) redact(v any) any {
 	switch x := v.(type) {
 	case string:
-		return t.redactor.Redact(x)
+		return t.red(x)
 	case []any:
 		for i := range x {
 			x[i] = t.redact(x[i])

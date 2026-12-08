@@ -164,6 +164,44 @@ func TestNewEventWriter(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 1, strings.Count(string(raw[agent.FileCap:]), `"reason":"size"`))
 	})
+	t.Run("a structured_result appended by another handle between two writes keeps seq gapless", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "transcript.jsonl")
+		w, err := newEventWriter(path, nil)
+		require.NoError(t, err)
+		require.NoError(t, w.write(ev("usage", map[string]any{"input_tokens": 1})))
+		other, err := agent.OpenTranscript(path, nil)
+		require.NoError(t, err)
+		require.NoError(t, other.Write(ev(agent.KindStructuredResult, map[string]any{"verdict": "PASS"})))
+		require.NoError(t, other.Close())
+		require.NoError(t, w.write(ev("usage", map[string]any{"input_tokens": 2})))
+		require.NoError(t, w.Close())
+		lines := readLines(t, path)
+		require.Len(t, lines, 3)
+		for i, l := range lines {
+			assert.EqualValues(t, i+1, l["seq"])
+		}
+		assert.Equal(t, "structured_result", lines[1]["kind"])
+	})
+	t.Run("an event that cannot be capped leaves a placeholder and a seq, not a gap", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "transcript.jsonl")
+		w, err := newEventWriter(path, nil)
+		require.NoError(t, err)
+		huge := make([]any, 40000)
+		for i := range huge {
+			huge[i] = i
+		}
+		require.NoError(t, w.write(ev("usage", map[string]any{"nums": huge})))
+		require.NoError(t, w.write(ev("exit", nil)))
+		require.NoError(t, w.Close())
+		lines := readLines(t, path)
+		require.Len(t, lines, 2)
+		assert.Equal(t, "truncated", lines[0]["kind"])
+		assert.Equal(t, "line", lines[0]["reason"])
+		assert.Equal(t, "usage", lines[0]["dropped_kind"])
+		assert.EqualValues(t, 2, lines[1]["seq"])
+	})
 	t.Run("an unopenable path is an error", func(t *testing.T) {
 		t.Parallel()
 		_, err := newEventWriter(filepath.Join(t.TempDir(), "missing", "t.jsonl"), nil)
