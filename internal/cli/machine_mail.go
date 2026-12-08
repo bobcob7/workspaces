@@ -16,6 +16,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/bobcob7/workspaces/internal/envscope"
 	"github.com/bobcob7/workspaces/internal/machine"
 	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/workspace"
@@ -109,6 +110,12 @@ type mailTarget struct {
 	up bool
 }
 
+// remoteParent is the target of the workspace on another machine that granted
+// the caller's tree: its parent when the tree's root is the caller's own, else an ancestor.
+func remoteParent(p *envscope.Parent, relation string) mailTarget {
+	return mailTarget{party: mail.Party{Kind: mail.PartyAgent, Workspace: p.Workspace, Environment: p.Environment}, relation: relation, up: true}
+}
+
 // mailBody is the text and data of a message, as the flags gave them.
 type mailBody struct {
 	text string
@@ -176,6 +183,10 @@ func (m *mailActor) partyJSON(p *mail.Party) mailPartyJSON {
 // is not_in_tree.
 func (a *App) resolveTarget(ctx context.Context, m *mailActor, arg string) (mailTarget, error) {
 	ancestors := machine.Ancestors(m.list, m.id)
+	granter := a.scopeParent(m)
+	if arg == relationParent && len(ancestors) == 0 && granter != nil {
+		return remoteParent(granter, relationParent), nil
+	}
 	if arg == relationParent {
 		if len(ancestors) == 0 {
 			return mailTarget{}, newError(codeNoParent, fmt.Errorf("%s has no parent: nothing started it", m.id))
@@ -190,6 +201,9 @@ func (a *App) resolveTarget(ctx context.Context, m *mailActor, arg string) (mail
 		return mailTarget{party: mail.Party{Kind: mail.PartyAgent, Workspace: arg}, relation: rel, up: true}, nil
 	case relationChild:
 		return mailTarget{party: mail.Party{Kind: mail.PartyAgent, Workspace: arg}, relation: rel}, nil
+	}
+	if granter != nil && arg == granter.Workspace {
+		return remoteParent(granter, relationAncestor), nil
 	}
 	live, _ := a.listRemoteChildren(ctx, m.id, descendantIDs(m.list, m.id))
 	if rc, ok := remoteByID(live, arg); ok {

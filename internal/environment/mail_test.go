@@ -16,6 +16,8 @@ import (
 type mailFake struct {
 	ancestors map[string][]string
 	appended  []mailAppended
+	outbox    []MailOut
+	sent      []string
 }
 
 type mailAppended struct {
@@ -34,6 +36,15 @@ func (m *mailFake) Ancestors(id string) ([]string, error) {
 func (m *mailFake) Append(_ context.Context, workspace, from string, raw json.RawMessage) (envproto.MailResult, error) {
 	m.appended = append(m.appended, mailAppended{workspace: workspace, from: from, message: raw})
 	return envproto.MailResult{ID: "m-1"}, nil
+}
+
+func (m *mailFake) Outbox(_ context.Context, limit int) ([]MailOut, error) {
+	return m.outbox[:min(limit, len(m.outbox))], nil
+}
+
+func (m *mailFake) Sent(_ context.Context, _, id, environment string) error {
+	m.sent = append(m.sent, id+"@"+environment)
+	return nil
 }
 
 func mailMessage(from, to string) json.RawMessage {
@@ -169,5 +180,59 @@ func TestController_scopeChildMail(t *testing.T) {
 		reply := f.c.Scope(ctx, a.id, "child", mustJSON(t, mailChild(mailMessage("w", "c-1"))))
 		assertScopeError(t, reply, "environment_outdated")
 		assert.Empty(t, requests.messages())
+	})
+}
+
+func TestController_retryMail(t *testing.T) {
+	setup := func(t *testing.T) (scopeFixture, callFixture, *mailFake) {
+		t.Helper()
+		f := newScopeFixture(t, "env-b")
+		b := f.env("env-b")
+		mf := &mailFake{ancestors: map[string][]string{"w": {"top"}, "top": {}, "other": {}}}
+		f.c.SetLocalMail(mf)
+		require.NoError(t, f.ledger.Put(t.Context(), &envscope.Entry{
+			Environment: b.id, Workspace: "c-1", Scope: []string{b.id},
+			Parent: &envscope.Parent{Environment: envscope.Local, Workspace: "w"}, CreatedAt: f.c.now().UTC(),
+		}))
+		return f, b, mf
+	}
+	out := func(sender, to string) MailOut {
+		return MailOut{Root: "top", ID: "m-1", Sender: sender, To: to, Environment: "env-b", Message: mailMessage(sender, to)}
+	}
+	t.Run("pushes a queued message to a child of its sender, or of a descendant, and marks it sent", func(t *testing.T) {
+		for _, sender := range []string{"w", "top"} {
+			f, b, mf := setup(t)
+			requests := b.captureRequests(t)
+			b.answerRequests(t, envproto.Reply{OK: true, Result: json.RawMessage(`{"id":"m-1"}`)})
+			mf.outbox = []MailOut{out(sender, "c-1")}
+			f.c.retryMail(t.Context())
+			sent := requests.messages()
+			require.Len(t, sent, 1, sender)
+			assert.Equal(t, envproto.OpMailAppend, requestOf(t, &sent[0]).Op)
+			assert.Equal(t, []string{"m-1@env-b"}, mf.sent, sender)
+		}
+	})
+	t.Run("keeps a message to a child of someone else's workspace queued and sends nothing", func(t *testing.T) {
+		f, b, mf := setup(t)
+		requests := b.captureRequests(t)
+		mf.outbox = []MailOut{out("other", "c-1")}
+		f.c.retryMail(guardContext(t))
+		assert.Empty(t, requests.messages())
+		assert.Empty(t, mf.sent)
+	})
+	t.Run("keeps a message to a workspace the ledger does not have queued", func(t *testing.T) {
+		f, b, mf := setup(t)
+		requests := b.captureRequests(t)
+		mf.outbox = []MailOut{out("w", "ghost")}
+		f.c.retryMail(guardContext(t))
+		assert.Empty(t, requests.messages())
+		assert.Empty(t, mf.sent)
+	})
+	t.Run("keeps a message queued when the agent refuses it", func(t *testing.T) {
+		f, b, mf := setup(t)
+		b.answerRequests(t, envproto.Reply{Error: &envproto.ReplyError{Code: "not_in_tree", Message: "no"}})
+		mf.outbox = []MailOut{out("w", "c-1")}
+		f.c.retryMail(t.Context())
+		assert.Empty(t, mf.sent)
 	})
 }

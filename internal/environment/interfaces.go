@@ -31,6 +31,21 @@ type LocalMail interface {
 	// is addressed to. The id of a stored message is kept, so a repeat is a
 	// duplicate.
 	Append(ctx context.Context, id, from string, raw json.RawMessage) (envproto.MailResult, error)
+	// Outbox lists at most limit messages from local workspaces that wait to
+	// be appended on an environment, oldest first.
+	Outbox(ctx context.Context, limit int) ([]MailOut, error)
+	// Sent marks the message id of root's log as appended on its environment.
+	Sent(ctx context.Context, root, id, environment string) error
+}
+
+// MailOut is a queued message to a workspace on another environment.
+type MailOut struct {
+	Root        string          // the log it is in
+	ID          string          // the message id
+	Sender      string          // the local workspace that sent it
+	To          string          // the workspace on Environment
+	Environment string          // the environment's name
+	Message     json.RawMessage // the message, as mail.append takes it
 }
 
 // broker is the MQTT 5 broker the daemon embeds (ADR 0074). envtest.Broker

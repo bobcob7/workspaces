@@ -42,6 +42,7 @@ func (a *App) daemonEnvironments(log *slog.Logger) daemon.EnvironmentHost {
 	}
 	ctrl := environment.NewController(log, a.envStore(), broker, settings, a.now)
 	ctrl.SetLocalScopes(localScopes{workspaces: a.workspaces, state: a.paths.State}, envscope.NewLedger(a.paths.Environments))
+	ctrl.SetLocalMail(localMail{app: a})
 	ctrl.SetArtifactAPI(a.artifactAPI())
 	return envHost{ctrl: ctrl}
 }

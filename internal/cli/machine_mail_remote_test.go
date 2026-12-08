@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/bobcob7/workspaces/internal/envproto"
+	"github.com/bobcob7/workspaces/internal/envscope"
 	"github.com/bobcob7/workspaces/internal/mail"
 )
 
@@ -117,5 +118,70 @@ func TestApp_machineSend_remote(t *testing.T) {
 			}
 		}
 		assert.Equal(t, 5, written)
+	})
+}
+
+func TestApp_machineSend_remoteParent(t *testing.T) {
+	grant := func(t *testing.T, e *mockedApp) {
+		t.Helper()
+		scope, err := envscope.New(localRef(), nil)
+		require.NoError(t, err)
+		require.NoError(t, envscope.Write(e.app.paths.State, mailRoot, envscope.FileFor(scope, "granted", &envscope.Parent{Environment: envscope.Local, Workspace: "ctl"}, testNow())))
+	}
+	mailHost := func(t *testing.T, e *mockedApp, fail *envproto.ReplyError) *childHost {
+		t.Helper()
+		host := &childHost{answer: func(op string, raw json.RawMessage) envproto.Reply {
+			if op != "mail" || fail != nil {
+				if fail == nil {
+					fail = &envproto.ReplyError{Code: "usage", Message: "unexpected " + op}
+				}
+				return envproto.Reply{Error: fail}
+			}
+			return scopeOK(t, envproto.MailResult{ID: "m-up"})
+		}}
+		serveDaemonWith(t, e.app, host)
+		return host
+	}
+	upCalls := func(host *childHost) []envproto.ScopeMailArgs {
+		var out []envproto.ScopeMailArgs
+		for _, c := range host.Calls() {
+			if c.op == "mail" {
+				var args envproto.ScopeMailArgs
+				require.NoError(t, json.Unmarshal(c.args, &args))
+				out = append(out, args)
+			}
+		}
+		return out
+	}
+	t.Run("a message to the workspace that granted the tree goes up with scope.mail", func(t *testing.T) {
+		e := newMailApp(t)
+		grant(t, e)
+		host := mailHost(t, e, nil)
+		code, out := runMail(t, e, "send", "ctl", "done")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.Equal(t, "written", out["state"])
+		calls := upCalls(host)
+		require.Len(t, calls, 1)
+		require.NotNil(t, calls[0].Workspace)
+		assert.Equal(t, "plan", *calls[0].Workspace)
+		var sent mail.Message
+		require.NoError(t, json.Unmarshal(calls[0].Message, &sent))
+		assert.Equal(t, "ctl", sent.To.Workspace)
+		assert.Equal(t, "plan", sent.From.Workspace)
+	})
+	t.Run("a tree nobody granted has no such parent", func(t *testing.T) {
+		e := newMailApp(t)
+		code, _ := runMail(t, e, "send", "ctl", "done")
+		assert.Equal(t, exitRefused, code)
+		assert.Equal(t, "not_in_tree", mailErrCode(t, e))
+	})
+	t.Run("an unreachable controller leaves the message queued with a warning", func(t *testing.T) {
+		e := newMailApp(t)
+		grant(t, e)
+		mailHost(t, e, &envproto.ReplyError{Code: "environment_outdated", Message: "protocol 5"})
+		code, out := runMail(t, e, "send", "ctl", "done")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.Equal(t, "queued", out["state"])
+		assert.NotEmpty(t, out["warnings"])
 	})
 }

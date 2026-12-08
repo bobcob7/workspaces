@@ -758,6 +758,7 @@ func (c *Controller) sweepEvery(ctx context.Context, interval time.Duration) {
 			return
 		case <-ticks:
 			c.sweepLedger(ctx)
+			c.retryMail(ctx)
 		}
 	}
 }
@@ -940,4 +941,52 @@ func (c *Controller) treeParent(env, workspace string, ancestors []string) (stri
 		return entry.Parent.Workspace, nil
 	}
 	return "", notInTree(workspace)
+}
+
+// maxMailRetries is how many queued messages one sweep pushes to environments.
+const maxMailRetries = 5
+
+// retryMail pushes the messages queued for children on environments. Each
+// goes only if the ledger says the target is a child of its sender or of a
+// descendant of the sender: the check scope.child makes for a person's call.
+func (c *Controller) retryMail(ctx context.Context) {
+	if c.mail == nil || c.ledger == nil {
+		return
+	}
+	out, err := c.mail.Outbox(ctx, maxMailRetries)
+	if err != nil {
+		c.log.WarnContext(ctx, "queued mail not read", "error", err)
+		return
+	}
+	for i := range out {
+		if err := c.pushMail(ctx, &out[i]); err != nil {
+			c.log.DebugContext(ctx, "queued mail stays queued", "id", out[i].ID, "environment", out[i].Environment, "error", err)
+		}
+	}
+}
+
+// pushMail appends m on its environment and marks it sent.
+func (c *Controller) pushMail(ctx context.Context, m *MailOut) error {
+	rec, err := c.store.Get(m.Environment)
+	if err != nil || rec.State != StateEnrolled {
+		return fmt.Errorf("no environment %s", m.Environment)
+	}
+	entry, found, err := c.ledger.Get(rec.ID, m.To) //nolint:contextcheck // the scope ledger reads take no context (ADR 0082)
+	if err != nil || !found || entry.Parent == nil || entry.Parent.Environment != envscope.Local {
+		return fmt.Errorf("%s isn't a child of a local workspace", m.To)
+	}
+	if entry.Parent.Workspace != m.Sender {
+		ancestors, err := c.mail.Ancestors(entry.Parent.Workspace)
+		if err != nil || !slices.Contains(ancestors, m.Sender) {
+			return notInTree(m.To)
+		}
+	}
+	reply, err := c.forward(ctx, rec.Name, envproto.OpMailAppend, envproto.MailAppendArgs{Root: m.To, Message: m.Message}, "")
+	if err != nil {
+		return err
+	}
+	if !reply.OK {
+		return fmt.Errorf("%s answered %s", rec.Name, errorCode(reply))
+	}
+	return c.mail.Sent(ctx, m.Root, m.ID, rec.Name)
 }
