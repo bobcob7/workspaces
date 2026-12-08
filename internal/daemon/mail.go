@@ -190,8 +190,10 @@ func (s *server) mailRoutes(mux *http.ServeMux) {
 		},
 	}.handler(s))
 	mux.HandleFunc("POST /v1/mail/remote", mailRoute[mailapi.RemoteRequest, mailapi.RemoteResult]{
-		limit:  mailMessageBodyBytes,
-		caller: func(*mailapi.RemoteRequest) mailapi.Caller { return mailapi.Caller{} },
+		limit: mailMessageBodyBytes,
+		// A remote append has no claim: it is resolved as the person, so a
+		// process of a daemon-held session (bound) is refused person_only.
+		caller: func(*mailapi.RemoteRequest) mailapi.Caller { return mailapi.Caller{Kind: mailapi.KindPerson} },
 		call: func(ctx context.Context, svc MailService, _ mailsvc.Identity, r mailapi.RemoteRequest) (mailapi.RemoteResult, error) {
 			// A remote append has no caller: the environment agent's own
 			// connection is the person's, never bound to a session.

@@ -309,6 +309,15 @@ func TestMailImpersonation(t *testing.T) {
 			assert.Equal(t, mailapi.CodeNotInTree, code, body)
 		}
 	})
+	t.Run("a bound child appending a remote message is person_only", func(t *testing.T) {
+		t.Parallel()
+		p, held, rec := setup(t, "kid")
+		out := runHelper(t, p, held, "kid", helperPath+"=/v1/mail/remote", helperBody+`={"up":true,"message":{"id":"m-9"}}`)
+		status, code := helperAnswer(t, out)
+		assert.Equal(t, http.StatusForbidden, status, out)
+		assert.Equal(t, mailapi.CodePersonOnly, code)
+		assert.Empty(t, rec.ids)
+	})
 	t.Run("a bound child sending to a sibling is not_in_tree", func(t *testing.T) {
 		t.Parallel()
 		p, held, _ := setup(t, "kid", "sib")
