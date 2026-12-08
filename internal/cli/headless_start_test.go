@@ -33,6 +33,11 @@ claude_tools = ["Bash", "Read"]
 runner = "claude-headless"
 claude_policy = "auto"
 
+[runner.roles.delegating]
+runner = "claude-headless"
+claude_policy = "ask"
+claude_approver = "parent"
+
 [runner.roles.risky]
 runner = "claude-headless"
 claude_allow = ["Bash(env *)", "Bash(curl *)", "Bash(ls *)"]
@@ -104,6 +109,7 @@ func TestApp_startHeadlessAgent(t *testing.T) {
 		assert.Empty(t, run.Claude.ConfigDir)
 		assert.Equal(t, "haiku", run.Claude.Model)
 		assert.Equal(t, "strict", run.Claude.Policy)
+		assert.Equal(t, "person", run.Claude.Approver, "the person approves unless the role says otherwise")
 		assert.Equal(t, claudehost.DefaultAllow, run.Claude.Allow)
 		assert.Equal(t, claudehost.DefaultDeny, run.Claude.Deny)
 		assert.Equal(t, 15*time.Minute, run.Claude.IdleExit)
@@ -140,6 +146,15 @@ func TestApp_startHeadlessAgent(t *testing.T) {
 		assert.Equal(t, []string{"Bash", "Read"}, run.Claude.Tools)
 		assert.True(t, strings.HasPrefix(run.Claude.Instructions, "You are the verifier role"))
 		assert.Contains(t, e.app.warned, claudehost.PolicyWarning("accept-edits"))
+	})
+	t.Run("a role with claude_approver parent records it in run.toml", func(t *testing.T) {
+		e := newRunnerEnv(t, headlessToml)
+		writeRoleFile(t, e, "delegating")
+		_, err := e.app.startHeadlessAgent(t.Context(), runnerStart{Name: "Fix Login", Role: "delegating", Parent: "plan", Prompt: "x"})
+		require.NoError(t, err)
+		run := readRun(t, e, "fix-login-d8efb24f")
+		assert.Equal(t, "ask", run.Claude.Policy)
+		assert.Equal(t, "parent", run.Claude.Approver)
 	})
 	t.Run("a role that asks for auto or bypass gets the loud warning, and the run says so", func(t *testing.T) {
 		e := newRunnerEnv(t, headlessToml)

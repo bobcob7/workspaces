@@ -257,6 +257,7 @@ func (a *App) newHeadlessRun(st *headlessStarted, rs *runnerStart, ro *role.Role
 			Model:           st.Model,
 			Tools:           slices.Clone(setting.ClaudeTools),
 			Policy:          policy,
+			Approver:        a.config.ClaudeApproverFor(rs.Role),
 			Allow:           slices.Concat(claudehost.DefaultAllow, setting.ClaudeAllow),
 			Deny:            slices.Concat(claudehost.DefaultDeny, setting.ClaudeDeny),
 			ApprovalTimeout: headlessApprovalTimeout,

@@ -3076,6 +3076,9 @@ var _ runnerDaemon = &runnerDaemonMock{}
 //
 //		// make and configure a mocked runnerDaemon
 //		mockedrunnerDaemon := &runnerDaemonMock{
+//			ApproveRunnerFunc: func(ctx context.Context, id string, d session.Decision) error {
+//				panic("mock out the ApproveRunner method")
+//			},
 //			DeliverRunnerFunc: func(ctx context.Context, id string) (session.Delivery, error) {
 //				panic("mock out the DeliverRunner method")
 //			},
@@ -3101,6 +3104,9 @@ var _ runnerDaemon = &runnerDaemonMock{}
 //
 //	}
 type runnerDaemonMock struct {
+	// ApproveRunnerFunc mocks the ApproveRunner method.
+	ApproveRunnerFunc func(ctx context.Context, id string, d session.Decision) error
+
 	// DeliverRunnerFunc mocks the DeliverRunner method.
 	DeliverRunnerFunc func(ctx context.Context, id string) (session.Delivery, error)
 
@@ -3121,6 +3127,15 @@ type runnerDaemonMock struct {
 
 	// calls tracks calls to the methods.
 	calls struct {
+		// ApproveRunner holds details about calls to the ApproveRunner method.
+		ApproveRunner []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID string
+			// D is the d argument value.
+			D session.Decision
+		}
 		// DeliverRunner holds details about calls to the DeliverRunner method.
 		DeliverRunner []struct {
 			// Ctx is the ctx argument value.
@@ -3168,12 +3183,53 @@ type runnerDaemonMock struct {
 			ID string
 		}
 	}
+	lockApproveRunner   sync.RWMutex
 	lockDeliverRunner   sync.RWMutex
 	lockInterruptRunner sync.RWMutex
 	lockPreflight       sync.RWMutex
 	lockSendRunner      sync.RWMutex
 	lockStartRunner     sync.RWMutex
 	lockStopRunner      sync.RWMutex
+}
+
+// ApproveRunner calls ApproveRunnerFunc.
+func (mock *runnerDaemonMock) ApproveRunner(ctx context.Context, id string, d session.Decision) error {
+	if mock.ApproveRunnerFunc == nil {
+		panic("runnerDaemonMock.ApproveRunnerFunc: method is nil but runnerDaemon.ApproveRunner was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		ID  string
+		D   session.Decision
+	}{
+		Ctx: ctx,
+		ID:  id,
+		D:   d,
+	}
+	mock.lockApproveRunner.Lock()
+	mock.calls.ApproveRunner = append(mock.calls.ApproveRunner, callInfo)
+	mock.lockApproveRunner.Unlock()
+	return mock.ApproveRunnerFunc(ctx, id, d)
+}
+
+// ApproveRunnerCalls gets all the calls that were made to ApproveRunner.
+// Check the length with:
+//
+//	len(mockedrunnerDaemon.ApproveRunnerCalls())
+func (mock *runnerDaemonMock) ApproveRunnerCalls() []struct {
+	Ctx context.Context
+	ID  string
+	D   session.Decision
+} {
+	var calls []struct {
+		Ctx context.Context
+		ID  string
+		D   session.Decision
+	}
+	mock.lockApproveRunner.RLock()
+	calls = mock.calls.ApproveRunner
+	mock.lockApproveRunner.RUnlock()
+	return calls
 }
 
 // DeliverRunner calls DeliverRunnerFunc.

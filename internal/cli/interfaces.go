@@ -76,6 +76,8 @@ type runnerDaemon interface {
 	DeliverRunner(ctx context.Context, id string) (session.Delivery, error)
 	// InterruptRunner ends the turn a claude-headless run has in flight.
 	InterruptRunner(ctx context.Context, id string) error
+	// ApproveRunner answers the pending approval of a claude-headless run.
+	ApproveRunner(ctx context.Context, id string, d session.Decision) error
 }
 
 // mailStore is the mailbox the agent verbs of design §4 use (mail.FileStore).

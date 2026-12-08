@@ -16,9 +16,11 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/bobcob7/workspaces/internal/daemon"
 	"github.com/bobcob7/workspaces/internal/envscope"
 	"github.com/bobcob7/workspaces/internal/machine"
 	"github.com/bobcob7/workspaces/internal/mail"
+	"github.com/bobcob7/workspaces/internal/session"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
@@ -463,6 +465,32 @@ func (a *App) runMachineSend(ctx context.Context, targetArg string, opts *mailSe
 	return a.writeJSON(a.sentJSON(&m, &entry, dup))
 }
 
+// approveChild hands the parent's decision on approval request q to the child's
+// session, which answers claude with it (design §6.2, decision 3). The decision
+// is already stored; a failure here is a warning, since a request that timed
+// out was denied by the child already.
+func (a *App) approveChild(ctx context.Context, q *mail.Entry, d *mail.Decision) string {
+	var data struct {
+		RequestID string `json:"request_id"`
+	}
+	if q.From.Kind != mail.PartyAgent || q.From.Environment != "" || json.Unmarshal(q.Data, &data) != nil || data.RequestID == "" {
+		return ""
+	}
+	client, err := a.dialDaemon(ctx)
+	if err == nil {
+		err = client.ApproveRunner(ctx, q.From.Workspace, session.Decision{
+			RequestID: data.RequestID, Allow: d.Allow, Message: d.Message, By: "parent:" + q.To.Workspace,
+		})
+	}
+	if err == nil {
+		return ""
+	}
+	if remote, ok := errors.AsType[*daemon.RemoteError](err); ok && (remote.Code == "no_approval" || remote.Code == "session_not_running") {
+		return fmt.Sprintf("%s is no longer waiting on this request (it timed out and was denied, or the session ended); the decision is stored", q.From.Workspace)
+	}
+	return fmt.Sprintf("the decision is stored but %s could not be told: %v", q.From.Workspace, err)
+}
+
 // linkReply makes msg follow message replyTo: it joins the thread, and an
 // answer must be to an open question addressed to the sender.
 func (a *App) linkReply(ctx context.Context, m *mailActor, msg *mail.Message, replyTo string) error {
@@ -742,7 +770,13 @@ func (a *App) runMachineReply(ctx context.Context, id string, opts *mailReplyOpt
 	if err != nil {
 		return err
 	}
-	return a.writeJSON(a.sentJSON(&m, &entry, dup))
+	out := a.sentJSON(&m, &entry, dup)
+	if msg.Kind == mail.KindDecision && !dup {
+		if warning := a.approveChild(ctx, &q, msg.Decision); warning != "" {
+			out.Warnings = append(out.Warnings, warning)
+		}
+	}
+	return a.writeJSON(out)
 }
 
 // replyMessage is the answer or decision to q, checked against q's state.

@@ -250,6 +250,11 @@ func (d supervisorDaemon) InterruptRunner(ctx context.Context, id string) error 
 	return d.sup.Interrupt(ctx, id)
 }
 
+// ApproveRunner answers runner id's approval through the supervisor.
+func (d supervisorDaemon) ApproveRunner(ctx context.Context, id string, dec session.Decision) error {
+	return d.sup.Approve(ctx, id, dec)
+}
+
 func TestDaemonRunnerControl_DeliverInterrupt(t *testing.T) {
 	t.Run("deliver asks the daemon and returns its counts", func(t *testing.T) {
 		e := newRunnerEnv(t, runnerToml)
