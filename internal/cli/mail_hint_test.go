@@ -114,6 +114,14 @@ func TestMailHint(t *testing.T) {
 		require.Equal(t, exitOK, code, e.stderr.String())
 		assert.Contains(t, hintWarnings(t, out), "1 unread message (1 note from a child); run ws machine inbox")
 	})
+	t.Run("mail to a workspace of that name on another environment is not counted", func(t *testing.T) {
+		e := newHintApp(t)
+		seed(t, e, &mail.Message{Kind: mail.KindNote, From: agentParty("a"), To: mail.Party{Kind: mail.PartyAgent, Workspace: "plan", Environment: "lab"}, Body: "elsewhere"})
+		_, out := runMail(t, e, "children")
+		for _, w := range hintWarnings(t, out) {
+			assert.NotContains(t, w, "unread")
+		}
+	})
 	t.Run("an expired question is not unread work", func(t *testing.T) {
 		e := newHintApp(t)
 		past := testNow().Add(-1)

@@ -779,7 +779,7 @@ func TestApp_runMachineWaitQuestions(t *testing.T) {
 	t.Run("the detail is the first 80 characters of the body when there is no subject", func(t *testing.T) {
 		e := newWaitApp(t)
 		withMailbox(e)
-		seed(t, e, &mail.Message{Kind: mail.KindQuestion, From: agentParty("a"), To: agentParty("plan"), Body: strings.Repeat("x", 100)})
+		seed(t, e, &mail.Message{Kind: mail.KindQuestion, From: agentParty("a"), To: agentParty("plan"), Body: strings.Repeat("x", 81)})
 		scriptListing(e, working)
 		requireCode(t, codeChildInput, e.app.runMachineWait(t.Context(), []string{"a"}, waitOptions(time.Minute)))
 		detail := asString(t, asMap(t, waitItems(t, e.stdout.String())[0]["blocked"])["detail"])
@@ -807,6 +807,17 @@ func TestApp_runMachineWaitQuestions(t *testing.T) {
 		a := waitItems(t, e.stdout.String())[0]
 		assert.Equal(t, "pass", a["outcome"])
 		assert.Nil(t, a["error"])
+	})
+	t.Run("a recorded verdict wins even while a descendant still works", func(t *testing.T) {
+		e := newWaitApp(t)
+		withMailbox(e)
+		ask(t, e, "a", mail.KindQuestion, "Which endpoint?")
+		writePassResult(t, e, "a")
+		scriptListing(e, map[string]lifetime.State{"a": lifetime.StateIdle, "a1": lifetime.StateWorking})
+		requireCode(t, codeWaitTimeout, e.app.runMachineWait(t.Context(), []string{"a"}, waitOptions(20*time.Millisecond)))
+		a := waitItems(t, e.stdout.String())[0]
+		assert.Equal(t, "pending", a["outcome"])
+		assert.NotContains(t, a, "messages")
 	})
 	t.Run("questions that are answered, expired, to another, or from outside the target don't count", func(t *testing.T) {
 		e := newWaitApp(t)
