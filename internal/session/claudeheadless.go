@@ -222,7 +222,15 @@ func decodeNeutral(line []byte) (Event, error) {
 	if step, ok := fields["step"].(float64); ok {
 		ev.Step = int(step)
 	}
+	if v, ok := fields["v"].(float64); ok {
+		ev.V = int(v)
+	}
+	if seq, ok := fields["seq"].(float64); ok {
+		ev.Seq = int64(seq)
+	}
 	ev.Kind, _ = fields["kind"].(string)
+	delete(fields, "v")
+	delete(fields, "seq")
 	delete(fields, "time")
 	delete(fields, "step")
 	delete(fields, "kind")

@@ -42,6 +42,9 @@ type StreamMessage struct {
 	// Usage is the tokens of the one API request behind an assistant
 	// message; nil when the line has none.
 	Usage *StreamUsage
+	// Model is the model that answered the request; empty when the line
+	// has none.
+	Model string
 }
 
 // StreamBlock is one content block of a message.
@@ -174,6 +177,7 @@ func parseMessage(line []byte, ev *StreamEvent) error {
 		Parent    *string `json:"parent_tool_use_id"`
 		Message   struct {
 			ID      string         `json:"id"`
+			Model   string         `json:"model"`
 			Role    string         `json:"role"`
 			Error   string         `json:"error"`
 			Content jsontext.Value `json:"content"`
@@ -187,7 +191,7 @@ func parseMessage(line []byte, ev *StreamEvent) error {
 	if err != nil {
 		return err
 	}
-	msg := &StreamMessage{Role: w.Message.Role, Error: w.Message.Error, Blocks: blocks, ID: w.Message.ID, Sidechain: w.Parent != nil && *w.Parent != ""}
+	msg := &StreamMessage{Role: w.Message.Role, Error: w.Message.Error, Blocks: blocks, ID: w.Message.ID, Model: w.Message.Model, Sidechain: w.Parent != nil && *w.Parent != ""}
 	if msg.Error == "" {
 		msg.Error = w.Error
 	}

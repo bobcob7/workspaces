@@ -291,7 +291,8 @@ type loop struct {
 	token      Resolved
 	redact     func(string) string
 	tracker    *Tracker
-	transcript *agent.Transcript
+	transcript *eventWriter
+	mapper     Mapper
 	stream     *streamLog
 	status     runner.Status
 	spec       claude.HeadlessSpec
@@ -358,7 +359,7 @@ func (s *Session) setup(ctx context.Context) (*loop, error) {
 		idleSince: s.clock(), interrupted: prev.Interrupted,
 	}
 	l.tracker.SetRedactor(red.Redact)
-	l.transcript, err = agent.OpenTranscript(s.cfg.Files.Transcript(), red)
+	l.transcript, err = newEventWriter(s.cfg.Files.Transcript(), red.Redact)
 	if err != nil {
 		return nil, fmt.Errorf("opening the transcript: %w", err)
 	}
@@ -761,7 +762,7 @@ func (l *loop) onLine(line []byte) {
 	}
 	changed := l.tracker.Observe(ev)
 	now := l.s.clock()
-	for _, out := range Events(ev, l.tracker.Status().Turns, now, l.redact) {
+	for _, out := range l.mapper.Events(ev, l.tracker.Status().Turns, now, l.redact) {
 		if out.Kind == kindStart {
 			l.markStart(&out)
 		}
@@ -859,7 +860,7 @@ func sameStatus(a, b *runner.Status) bool {
 }
 
 func (l *loop) writeEvent(ev agent.Event) { //nolint:gocritic // hugeParam: Event is passed by value, as design section 3.4 states.
-	if err := l.transcript.Write(ev); err != nil {
+	if err := l.transcript.write(ev); err != nil {
 		l.s.log.Warn("writing the transcript failed", "error", err.Error())
 	}
 }

@@ -57,7 +57,7 @@ func TestParseStreamEvent(t *testing.T) {
 		ev := parseFixture(t, "assistant_text")[0]
 		assert.Equal(t, "assistant", ev.Type)
 		assert.Equal(t, fixtureSession, ev.SessionID)
-		assert.Equal(t, &StreamMessage{Role: "assistant", Blocks: []StreamBlock{{Type: "text", Text: "ok"}}}, ev.Message)
+		assert.Equal(t, &StreamMessage{Role: "assistant", Model: "claude-haiku-5-5", Blocks: []StreamBlock{{Type: "text", Text: "ok"}}}, ev.Message)
 	})
 	t.Run("an assistant message keeps its request's usage", func(t *testing.T) {
 		t.Parallel()
