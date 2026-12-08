@@ -56,6 +56,14 @@ describe("mailSlice", () => {
     expect(state.byWorkspace["local/a"]?.loading).toBe(true);
   });
 
+  it("leaves loaded false while a first read is in flight and keeps it true after", () => {
+    let state = mailReducer(initial(), fetchMail.pending("r1", { workspaceId: "a" }));
+    expect(state.byWorkspace["local/a"]?.loaded).toBe(false);
+    state = mailReducer(state, fetchMail.fulfilled({ key: "local/a", messages: [] }, "r1", { workspaceId: "a" }));
+    state = mailReducer(state, fetchMail.pending("r2", { workspaceId: "a" }));
+    expect(state.byWorkspace["local/a"]).toMatchObject({ loaded: true, loading: true });
+  });
+
   it("stops loading and keeps the last list when a read fails", () => {
     let state = mailReducer(initial(), fetchMail.fulfilled({ key: "local/a", messages: [message()] }, "r1", { workspaceId: "a" }));
     state = mailReducer(state, fetchMail.pending("r2", { workspaceId: "a" }));
