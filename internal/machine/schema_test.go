@@ -27,6 +27,12 @@ func TestCompileSchema(t *testing.T) {
 		_, err := CompileSchema([]byte(raw))
 		assert.ErrorIs(t, err, ErrSchemaInvalid)
 	})
+	t.Run("refuses a remote $dynamicRef at the loader", func(t *testing.T) {
+		t.Parallel()
+		_, err := CompileSchema([]byte(`{"$dynamicRef":"https://example.com/x.json"}`))
+		assert.ErrorIs(t, err, ErrSchemaInvalid)
+		assert.ErrorContains(t, err, "is not local")
+	})
 	t.Run("refuses a relative file $ref", func(t *testing.T) {
 		t.Parallel()
 		raw := `{"type":"object","properties":{"x":{"$ref":"other.json"}}}`
@@ -47,7 +53,7 @@ func TestCompileSchema(t *testing.T) {
 	})
 }
 
-func TestValidateData(t *testing.T) {
+func TestSchemaValidateData(t *testing.T) {
 	t.Parallel()
 	schema, err := CompileSchema([]byte(`{
 		"type":"object",
@@ -88,5 +94,37 @@ func TestValidateData(t *testing.T) {
 		data := "[" + strings.TrimSuffix(strings.Repeat(`"x",`, 30), ",") + "]"
 		errs := ValidateData(arraySchema, []byte(data))
 		assert.Len(t, errs, 20)
+	})
+}
+
+func TestSchemaCheckLocalRefs(t *testing.T) {
+	t.Parallel()
+	t.Run("accepts a fragment ref", func(t *testing.T) {
+		t.Parallel()
+		assert.NoError(t, checkLocalRefs(map[string]any{"$ref": "#/$defs/n"}))
+	})
+	t.Run("refuses a remote ref", func(t *testing.T) {
+		t.Parallel()
+		err := checkLocalRefs(map[string]any{"$ref": "https://example.com/x.json"})
+		assert.ErrorIs(t, err, ErrSchemaInvalid)
+	})
+	t.Run("refuses a relative ref nested in an array", func(t *testing.T) {
+		t.Parallel()
+		doc := map[string]any{"allOf": []any{map[string]any{"$ref": "other.json"}}}
+		assert.ErrorIs(t, checkLocalRefs(doc), ErrSchemaInvalid)
+	})
+	t.Run("ignores a property that is named $ref", func(t *testing.T) {
+		t.Parallel()
+		doc := map[string]any{"properties": map[string]any{"$ref": map[string]any{"type": "string"}}}
+		assert.NoError(t, checkLocalRefs(doc))
+	})
+}
+
+func TestSchemaRefuseLoader(t *testing.T) {
+	t.Parallel()
+	t.Run("refuses every URL with ErrSchemaInvalid", func(t *testing.T) {
+		t.Parallel()
+		_, err := refuseLoader{}.Load("https://example.com/x.json")
+		assert.ErrorIs(t, err, ErrSchemaInvalid)
 	})
 }
