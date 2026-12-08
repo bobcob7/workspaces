@@ -129,6 +129,20 @@ func TestApp_machineSend(t *testing.T) {
 		assert.Equal(t, "boss", to["workspace"])
 		assert.Equal(t, "parent", to["relation"])
 	})
+	t.Run("parent is the nearest ancestor, and a higher ancestor is named by id", func(t *testing.T) {
+		e := newMailApp(t)
+		e.store.ContainingFunc = func(string) (workspace.Workspace, error) { return machineTree()[4], nil } // a1
+		code, out := runMail(t, e, "send", "parent", "x")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		to := jsonObject(t, out["to"])
+		assert.Equal(t, "a", to["workspace"])
+		assert.Equal(t, "parent", to["relation"])
+		code, out = runMail(t, e, "send", "boss", "x")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		to = jsonObject(t, out["to"])
+		assert.Equal(t, "boss", to["workspace"])
+		assert.Equal(t, "ancestor", to["relation"])
+	})
 	t.Run("a grandchild is a valid target", func(t *testing.T) {
 		e := newMailApp(t)
 		code, _ := runMail(t, e, "send", "a1", "hi")
