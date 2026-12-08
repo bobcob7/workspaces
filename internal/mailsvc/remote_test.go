@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -216,6 +217,14 @@ func TestServiceAppendRemoteUp(t *testing.T) {
 		assert.Equal(t, mail.Party{Kind: mail.PartyAgent, Workspace: "far-kid", Environment: "box"}, m.From)
 		assert.Empty(t, m.To.Environment)
 		assert.Equal(t, "boss", f.notify.NotifyCalls()[0].Workspace)
+	})
+	t.Run("an environment that is not a plain id is usage", func(t *testing.T) {
+		for _, env := range []string{"bad env", "a/b", "x\ny", strings.Repeat("e", 200)} {
+			f := remoteFixture(t)
+			_, err := f.svc.AppendRemote(t.Context(), remote, mailapi.RemoteRequest{Up: true, Environment: env, Message: remoteMsg(t, up(mail.KindNote))})
+			assertCode(t, err, mailapi.CodeUsage)
+			assert.Empty(t, f.mem.appends)
+		}
 	})
 	t.Run("a to.environment on the message is cleared and the recipient is notified", func(t *testing.T) {
 		f := remoteFixture(t)

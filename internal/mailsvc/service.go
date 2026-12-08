@@ -220,7 +220,7 @@ func (s *Service) checkAnswerable(f *sender, q *mail.Entry) error {
 	if q.To.Kind != f.party.Kind || q.To.Workspace != f.party.Workspace || q.To.Environment != "" {
 		return mailapi.Wrap(mailapi.CodeNoMessage, fmt.Errorf("no message %s addressed to you: %w", q.ID, mail.ErrNoMessage))
 	}
-	if q.State == mail.StateAnswered || q.Answer != "" {
+	if q.State == mail.StateAnswered {
 		return mailapi.Wrap(mailapi.CodeAlreadyAnswered, fmt.Errorf("%s is already answered: %w", q.ID, mail.ErrAlreadyAnswered))
 	}
 	if q.State == mail.StateExpired || q.State == mail.StateCancelled || (q.ExpiresAt != nil && !q.ExpiresAt.After(s.clock())) {

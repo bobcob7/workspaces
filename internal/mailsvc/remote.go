@@ -56,6 +56,9 @@ func (s *Service) remoteRoot(msg *mail.Message, r *mailapi.RemoteRequest) (strin
 		if r.Environment == "" {
 			return "", mailapi.Errorf(mailapi.CodeUsage, "a message from another environment names it")
 		}
+		if !mail.ValidID(r.Environment) {
+			return "", mailapi.Errorf(mailapi.CodeUsage, "the environment name is not a plain id")
+		}
 		msg.From.Environment = r.Environment
 		return root, nil
 	}
@@ -159,7 +162,7 @@ func checkOpenRequest(reply *mail.Message, prior *mail.Entry) error {
 	if prior.Kind != want || prior.To.Kind != mail.PartyAgent {
 		return mailapi.Errorf(mailapi.CodeNotAQuestion, "%s is a %s, not a %s", prior.ID, prior.Kind, want)
 	}
-	if prior.State == mail.StateAnswered || prior.Answer != "" {
+	if prior.State == mail.StateAnswered {
 		return mailapi.Wrap(mailapi.CodeAlreadyAnswered, fmt.Errorf("%s is already answered: %w", prior.ID, mail.ErrAlreadyAnswered))
 	}
 	if prior.State == mail.StateExpired || prior.State == mail.StateCancelled {
