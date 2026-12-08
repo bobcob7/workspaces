@@ -24,6 +24,7 @@ func TestChildEnv(t *testing.T) {
 			"CLAUDE_CONFIG_DIR=/cfg/claude",
 			"OTHER=1",
 			"PATH=/bin",
+			"WS_AGENT_WORKSPACE=ws1",
 			"WS_RUNNER=claude-headless",
 			"WS_WORKSPACE=ws1",
 		}, got)
@@ -33,6 +34,7 @@ func TestChildEnv(t *testing.T) {
 		assert.Equal(t, []string{
 			"CLAUDE_CODE_OAUTH_TOKEN=tok",
 			"PATH=/bin",
+			"WS_AGENT_WORKSPACE=ws2",
 			"WS_RUNNER=claude-headless",
 			"WS_WORKSPACE=ws2",
 		}, got)
@@ -41,5 +43,10 @@ func TestChildEnv(t *testing.T) {
 		got := ChildEnv(map[string]string{}, Resolved{Source: SourceCLILogin}, "", "ws3")
 		assert.NotContains(t, got, "CLAUDE_CONFIG_DIR=")
 		assert.Contains(t, got, "WS_WORKSPACE=ws3")
+	})
+	t.Run("WS_AGENT_WORKSPACE is the id only, whatever the daemon's env held", func(t *testing.T) {
+		got := ChildEnv(map[string]string{"WS_AGENT_WORKSPACE": "forged", "WS_WORKSPACE": "/some/path"}, Resolved{Source: SourceCLILogin}, "", "ws4")
+		assert.Contains(t, got, "WS_AGENT_WORKSPACE=ws4")
+		assert.NotContains(t, got, "WS_AGENT_WORKSPACE=forged")
 	})
 }

@@ -83,6 +83,7 @@ func main() {
 		turns++
 		text := line.Message.Content
 		logLine(text)
+		text = unframe(text)
 		if line.UUID != "" {
 			logUUID(line.UUID)
 		}
@@ -114,8 +115,9 @@ func main() {
 		case text == "die":
 			os.Exit(3)
 		case text == "tool":
-			runTool(out, sc, session)
-			return
+			if runTool(out, sc, session) {
+				return
+			}
 		case text == "hang":
 			select {}
 		case text == "ask" || strings.HasPrefix(text, "ask "):
@@ -167,8 +169,9 @@ func echo(out *json.Encoder, uuid, text string) {
 }
 
 // runTool is the "tool" turn: a tool process in claude's group, and either an
-// honoured interrupt or a claude that ignores stdin.
-func runTool(out *json.Encoder, sc *bufio.Scanner, session string) {
+// honoured interrupt or a claude that ignores stdin. It reports false after an
+// honoured interrupt, when the turn is over and later lines are still read.
+func runTool(out *json.Encoder, sc *bufio.Scanner, session string) (ended bool) {
 	tool := exec.Command("sh", "-c", "exec sleep 300", "fakeclaude-tool-marker")
 	if err := tool.Start(); err != nil {
 		fmt.Fprintln(os.Stderr, "starting the tool:", err)
@@ -200,7 +203,9 @@ func runTool(out *json.Encoder, sc *bufio.Scanner, session string) {
 			"usage":          map[string]any{"input_tokens": 1, "output_tokens": 1},
 			"total_cost_usd": 0, "permission_denials": []any{},
 		})
+		return false
 	}
+	return true
 }
 
 // logUUID appends a user line's uuid to $FAKECLAUDE_UUIDS.
@@ -259,8 +264,22 @@ func assistant(out *json.Encoder, session, text string) {
 	})
 }
 
-// logLine records a user line in $FAKECLAUDE_LOG.
+// unframe is the body of a <ws-message> frame, so a delivered message drives
+// the fake like a plain line does; any other text is returned as it is.
+func unframe(text string) string {
+	if !strings.HasPrefix(text, "<ws-message") {
+		return text
+	}
+	_, body, ok := strings.Cut(text, ">\n")
+	if !ok {
+		return text
+	}
+	return strings.TrimSuffix(body, "\n</ws-message>")
+}
+
+// logLine records a user line in $FAKECLAUDE_LOG, a line break as a literal \n.
 func logLine(text string) {
+	text = strings.ReplaceAll(text, "\n", `\n`)
 	path := os.Getenv("FAKECLAUDE_LOG")
 	if path == "" {
 		return

@@ -24,6 +24,8 @@ func ChildEnv(host map[string]string, r Resolved, configDir, workspace string) [
 	delete(env, "WS_CLAUDE_TOKEN_FILE")
 	env["WS_RUNNER"] = "claude-headless"
 	env["WS_WORKSPACE"] = workspace
+	// An id only: the child names itself to ws machine, never a path or a token (security check 5).
+	env["WS_AGENT_WORKSPACE"] = workspace
 	if configDir != "" {
 		env["CLAUDE_CONFIG_DIR"] = configDir
 	}

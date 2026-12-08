@@ -79,6 +79,14 @@ type Sent struct {
 	State string `json:"state"`
 }
 
+// Delivery is what one delivery pass over a session's mailbox did: the
+// messages written to the provider, and the ones that stay queued (held by a
+// cancel or a closing provider, or not yet due).
+type Delivery struct {
+	Written int `json:"written"`
+	Queued  int `json:"queued"`
+}
+
 // Decision answers an approval request.
 type Decision struct {
 	RequestID string `json:"request_id"`
@@ -149,6 +157,18 @@ type Provider interface {
 	// Events reads the neutral event log from cursor (0 = start) and
 	// returns the next cursor.
 	Events(ctx context.Context, ref Ref, cursor int64, limit int) ([]Event, int64, error)
+}
+
+// Interrupter is a provider that can end the current turn without ending the
+// process (design §6.2).
+type Interrupter interface {
+	Interrupt(ctx context.Context, ref Ref) error
+}
+
+// Deliverer is a provider that delivers the mailbox's queued messages to the
+// session on a nudge (design §6.5).
+type Deliverer interface {
+	Deliver(ctx context.Context, ref Ref) (Delivery, error)
 }
 
 // StopOptions controls how a session's process ends.

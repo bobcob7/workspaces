@@ -73,6 +73,7 @@ type SessionConfig struct {
 	Backoff        []time.Duration // waits after a claude died before init; 5 s, 30 s, 2 min
 	Mail           mailbox         // the mailbox; nil sends without storing a message
 	Root           string          // the mailbox root: the tree's root workspace id
+	Ancestors      []string        // this workspace's ancestors, nearest (the parent) first: the senders whose mail is framed into its input
 }
 
 // Session is one headless claude session, driven by one goroutine (design
@@ -201,6 +202,25 @@ func (s *Session) Send(ctx context.Context, text string) (session.Sent, error) {
 		return false, err
 	})
 	return sent, err
+}
+
+// Deliver writes the messages the mailbox holds for this workspace now (design
+// §6.2, §6.5): framed, in seq order, once each. It answers how many it wrote
+// and how many stay queued.
+func (s *Session) Deliver(ctx context.Context) (session.Delivery, error) {
+	var d session.Delivery
+	err := s.do(ctx, func(l *loop) (bool, error) {
+		var err error
+		d, err = l.deliver()
+		return false, err
+	})
+	return d, err
+}
+
+// Interrupt ends the turn in flight without ending claude. A session with no
+// claude process is session.ErrNotRunning.
+func (s *Session) Interrupt(ctx context.Context) error {
+	return s.do(ctx, func(l *loop) (bool, error) { return false, l.interruptTurn("ws-interrupt") })
 }
 
 // Approve answers the pending approval request.
@@ -341,6 +361,9 @@ type loop struct {
 	lastExit    *childExit
 	policy      policyFlag
 	violation   string // the policy claude did not apply: the run fails instead of stopping
+	holdUntil   time.Time // a cancel is in progress until its turn's result or this time; zero = none
+	lastDeliver time.Time // when the delivery loop last ran
+	interrupts  int       // interrupts written, for their request ids
 }
 
 // turn is one user turn: its text and the mailbox message it came from, if any.
@@ -632,6 +655,7 @@ func (l *loop) run() {
 	defer l.close()
 	ticker := time.NewTicker(l.s.cfg.Poll)
 	defer ticker.Stop()
+	l.deliverQuiet()
 	for {
 		select {
 		case c := <-l.s.cmds:
@@ -821,6 +845,8 @@ func (l *loop) onLine(line []byte) {
 		if err = ClearInFlight(l.s.cfg.Files.Dir); err != nil {
 			l.s.log.Warn("removing the in-flight marker failed", "error", err.Error())
 		}
+		l.holdUntil = time.Time{}
+		l.deliverQuiet()
 	}
 	if changed || ev.Init != nil || ev.Result != nil || ev.Control != nil {
 		l.persist(ev.Init != nil)
@@ -917,6 +943,9 @@ func (l *loop) tick() {
 		l.restartAfterFailure(turn{text: r.text, id: r.id})
 	}
 	l.drain()
+	if now.Sub(l.lastDeliver) >= deliverEvery {
+		l.deliverQuiet()
+	}
 	l.checkApprovalTimeout(now)
 	l.checkIdle(now)
 }
@@ -1137,7 +1166,9 @@ func (l *loop) reconcile() {
 			continue
 		}
 		l.receipt(e.ID, mail.StateQueued, "resent after a restart")
-		l.queue = append(l.queue, turn{text: e.Body, id: e.ID})
+		if text, ok := l.textOf(e); ok {
+			l.queue = append(l.queue, turn{text: text, id: e.ID})
+		}
 	}
 }
 
