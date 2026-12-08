@@ -58,6 +58,8 @@ type daemonRun struct {
 	sup     RunnerSupervisor
 	envs    EnvironmentHost // NopEnvironments{} when nil
 	opts    options
+	mail    MailService
+	serve   []ServeOption
 }
 
 // startDaemon runs serve in the background and returns when the daemon
@@ -73,7 +75,11 @@ func startDaemon(t *testing.T, p Paths, run daemonRun) <-chan error {
 	if envs == nil {
 		envs = NopEnvironments{}
 	}
-	go func() { done <- serve(ctx, p, run.origin, run.sup, envs, discardLog(), run.opts) }()
+	extra := run.serve
+	if run.mail != nil {
+		extra = append([]ServeOption{WithMail(run.mail)}, extra...)
+	}
+	go func() { done <- serve(ctx, p, run.origin, run.sup, envs, discardLog(), run.opts, extra...) }()
 	require.Eventually(t, func() bool {
 		_, err := Dial(p).Status(ctx)
 		return err == nil

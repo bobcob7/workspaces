@@ -62,13 +62,13 @@ func WithVersion(ctx context.Context, version string) context.Context {
 // starts after the socket is listening, and is closed when serving ends.
 //
 //nolint:gocritic // hugeParam: the contract takes Paths by value.
-func Serve(ctx context.Context, p Paths, origin string, sup RunnerSupervisor, envs EnvironmentHost, log *slog.Logger) error {
+func Serve(ctx context.Context, p Paths, origin string, sup RunnerSupervisor, envs EnvironmentHost, log *slog.Logger, extra ...ServeOption) error {
 	opts := options{idle: idleLimit, parentPoll: parentInterval, getppid: os.Getppid}
-	return serve(ctx, p, origin, sup, envs, log, opts)
+	return serve(ctx, p, origin, sup, envs, log, opts, extra...)
 }
 
 //nolint:gocritic // hugeParam: the contract takes Paths by value.
-func serve(ctx context.Context, p Paths, origin string, sup RunnerSupervisor, envs EnvironmentHost, log *slog.Logger, opts options) error {
+func serve(ctx context.Context, p Paths, origin string, sup RunnerSupervisor, envs EnvironmentHost, log *slog.Logger, opts options, extra ...ServeOption) error {
 	if !validOrigin(origin) {
 		return fmt.Errorf("unknown origin %q", origin)
 	}
@@ -93,6 +93,9 @@ func serve(ctx context.Context, p Paths, origin string, sup RunnerSupervisor, en
 	defer stopWatch()
 	go sup.Watch(watchCtx)
 	s := &server{paths: p, info: info, sup: sup, envs: envs, log: log, opts: opts, stop: make(chan struct{}, 1), done: make(chan struct{})}
+	for _, o := range extra {
+		o(s)
+	}
 	s.startEnvironments(ctx)
 	defer s.closeEnvironments()
 	s.touch()
@@ -115,6 +118,13 @@ type server struct {
 	// done is closed when the daemon begins to shut down: a hijacked
 	// connection outlives http.Server.Shutdown, so terminals watch it.
 	done chan struct{}
+	// mail is the mail service behind /v1/mail, nil when the daemon has none.
+	mail MailService
+	// mailIdentity resolves the caller of a mail request (design §4.10).
+	mailIdentity MailIdentityFunc
+	// mailInFlight counts the mail requests being served: a long-poll is a
+	// request in flight, and the daemon mustn't exit idle under it.
+	mailInFlight atomic.Int64
 	// envStartErr is why the environments didn't start, or nil; the daemon
 	// keeps running and reports it as a warning.
 	envStartErr error
@@ -208,7 +218,7 @@ func (s *server) tick() time.Duration {
 }
 
 func (s *server) idleExit(ctx context.Context) bool {
-	if !s.actsTransient() || !s.sup.Idle() || s.envs.Status().Listening || s.terminals.Load() > 0 {
+	if !s.actsTransient() || !s.sup.Idle() || s.envs.Status().Listening || s.terminals.Load() > 0 || s.mailInFlight.Load() > 0 {
 		return false
 	}
 	if time.Since(time.Unix(0, s.lastRequest.Load())) < s.opts.idle {
@@ -276,6 +286,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /v1/environments/{name}/call", s.handleCallEnvironment)
 	mux.HandleFunc("POST /v1/environments/{name}/terminal", s.handleTerminal)
 	mux.HandleFunc("POST /v1/scope/{op}", s.handleScope)
+	s.mailRoutes(mux)
 	return mux
 }
 

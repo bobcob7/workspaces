@@ -9,10 +9,12 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/machine"
+	"github.com/bobcob7/workspaces/internal/mailapi"
+	"github.com/bobcob7/workspaces/internal/mailsvc"
 	"github.com/bobcob7/workspaces/internal/session"
 )
 
-//go:generate go tool moq -out moq_test.go . RunnerSupervisor headlessSessions processReader processStarter RunnerRecords EnvironmentHost TerminalStream
+//go:generate go tool moq -out moq_test.go . RunnerSupervisor headlessSessions processReader processStarter RunnerRecords EnvironmentHost TerminalStream MailService
 
 // Errors the daemon's callers test with errors.Is.
 var (
@@ -71,6 +73,22 @@ type RunnerSupervisor interface {
 	Idle() bool // no live runner
 	// Warnings are the configuration problems the daemon reports in its status.
 	Warnings() []string
+}
+
+// MailService is the mail logic the /v1/mail routes call: mailsvc.Service. The
+// daemon resolves the caller's Identity; the service decides (design §4.9).
+type MailService interface {
+	Send(ctx context.Context, c mailsvc.Identity, r mailapi.SendRequest) (mailapi.Sent, error)
+	Ask(ctx context.Context, c mailsvc.Identity, r mailapi.AskRequest) (mailapi.Sent, error)
+	Reply(ctx context.Context, c mailsvc.Identity, r mailapi.ReplyRequest) (mailapi.Sent, error)
+	Cancel(ctx context.Context, c mailsvc.Identity, r mailapi.CancelRequest) (mailapi.Sent, error)
+	Inbox(ctx context.Context, c mailsvc.Identity, r mailapi.InboxRequest) (mailapi.Inbox, error)
+	// Count answers an inbox request with count_only.
+	Count(ctx context.Context, c mailsvc.Identity, r mailapi.InboxRequest) (mailapi.Counts, error)
+	Wait(ctx context.Context, c mailsvc.Identity, r mailapi.WaitRequest) (mailapi.Waited, error)
+	Receipt(ctx context.Context, c mailsvc.Identity, r mailapi.ReceiptRequest) (int, error)
+	Watch(ctx context.Context, c mailsvc.Identity, r mailapi.WatchRequest) (mailapi.Watched, error)
+	AppendRemote(ctx context.Context, c mailsvc.Identity, r mailapi.RemoteRequest) (mailapi.RemoteResult, error)
 }
 
 // EnvironmentHost is what serves remote environments in the daemon (ADR
