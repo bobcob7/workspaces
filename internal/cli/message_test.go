@@ -147,6 +147,18 @@ func TestMessage_list(t *testing.T) {
 		require.Equal(t, exitOK, runMessage(t, e, "--json", "list", "--open"), e.stderr.String())
 		assert.Empty(t, inboxMessages(t, jsonObjectOf(t, e.stdout.String())))
 	})
+	t.Run("--open skips an expired question and keeps one that has not expired", func(t *testing.T) {
+		e := newMailApp(t)
+		e.outside()
+		past := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+		future := time.Now().Add(24 * time.Hour)
+		seed(t, e, &mail.Message{Kind: mail.KindQuestion, From: agentParty("a"), To: personParty(), Body: "old", ExpiresAt: &past})
+		live := seed(t, e, &mail.Message{Kind: mail.KindQuestion, From: agentParty("a"), To: personParty(), Body: "new", ExpiresAt: &future})
+		require.Equal(t, exitOK, runMessage(t, e, "--json", "list", "--open"), e.stderr.String())
+		open := inboxMessages(t, jsonObjectOf(t, e.stdout.String()))
+		require.Len(t, open, 1)
+		assert.Equal(t, live.ID, open[0]["id"])
+	})
 	t.Run("inside an agent's workspace it is person_only", func(t *testing.T) {
 		e := newMailApp(t)
 		agentIn(e, "plan")
