@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// Protocol is the newest operation protocol this ws speaks (ADR 0073). Reviews and loops make it 3; scopes and machine.record 4; the artifact API 5.
-const Protocol = 5
+// Protocol is the newest operation protocol this ws speaks (ADR 0073). Reviews and loops make it 3; scopes and machine.record 4; the artifact API 5; the mailbox ops 6.
+const Protocol = 6
 
 // ProtocolReviewsLoops is the protocol review.* and loop.* need (ADR 0080).
 const ProtocolReviewsLoops = 3
@@ -16,6 +16,9 @@ const ProtocolScopes = 4
 
 // ProtocolArtifacts is the protocol api.update and the artifact API need (ADR 0087).
 const ProtocolArtifacts = 5
+
+// ProtocolMail is the protocol mail.append and scope.mail need (agent-comms design §4.4).
+const ProtocolMail = 6
 
 // Statuses an agent reports in its hello and its last will.
 const (
