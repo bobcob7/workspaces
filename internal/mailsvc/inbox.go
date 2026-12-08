@@ -67,6 +67,13 @@ func (s *Service) planInbox(f *sender, r *mailapi.InboxRequest) (inboxPlan, erro
 		}
 		p.kinds = append(p.kinds, mail.Kind(k))
 	}
+	if r.From != "" && r.From != f.party.Workspace {
+		// from only filters the caller's own mail, but naming a workspace
+		// outside the tree must not even answer "nothing" (design §4.10).
+		if _, ok := s.tree.Relation(f.party.Workspace, r.From); !ok {
+			return p, mailapi.Errorf(mailapi.CodeNotInTree, "%s is not in the tree of %s", r.From, f.party.Workspace)
+		}
+	}
 	if r.Child != "" {
 		if rel, ok := s.tree.Relation(f.party.Workspace, r.Child); !ok || rel != relationChild {
 			return p, mailapi.Errorf(mailapi.CodeNotInTree, "%s is not a descendant of %s; only a descendant's mail can be read", r.Child, f.party.Workspace)

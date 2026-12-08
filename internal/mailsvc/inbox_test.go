@@ -134,6 +134,20 @@ func TestServiceInbox(t *testing.T) {
 			assertCode(t, err, mailapi.CodeNotInTree)
 		}
 	})
+	t.Run("from naming a sibling, a cousin or another tree is not in the tree", func(t *testing.T) {
+		for _, from := range []string{"kid2", "other", "ghost", "cousin"} {
+			f := newFixture(t)
+			_, err := f.svc.Inbox(t.Context(), agent("kid"), mailapi.InboxRequest{From: from})
+			assertCode(t, err, mailapi.CodeNotInTree)
+		}
+	})
+	t.Run("from naming the parent or the caller is a filter", func(t *testing.T) {
+		f := newFixture(t)
+		_, err := f.svc.Inbox(t.Context(), agent("kid"), mailapi.InboxRequest{From: "boss"})
+		require.NoError(t, err)
+		_, err = f.svc.Inbox(t.Context(), agent("kid"), mailapi.InboxRequest{From: "kid"})
+		require.NoError(t, err)
+	})
 	t.Run("open lists only the open questions and approval requests to the caller", func(t *testing.T) {
 		f := newFixture(t)
 		open := f.ask(t, "kid")
