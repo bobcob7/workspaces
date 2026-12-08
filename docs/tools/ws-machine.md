@@ -11,7 +11,7 @@ ws machine spawn [OPTIONS] [--env <name>] [--env-scope <name>]... [--runner clau
 ws machine wait [--any] [--timeout <duration>] <WORKSPACE>...
 ws machine result <VERDICT> [--file <path> | --file -]
 ws machine children [--all]
-ws machine logs [--tail <n>] <WORKSPACE>
+ws machine logs [--tail <n>] [--format json|text|markdown] [--kinds <k,k>] [--since <seq>] [--follow [--follow-timeout <duration>]] <WORKSPACE>
 ws machine rm [--dry-run] [--keep-children] (<WORKSPACE>... | --all)
 ws machine envs
 ws machine roles
@@ -342,6 +342,16 @@ doesn't know runner sessions (`rn-…`). A remote child's reply has
 tail or to fit the reply. `blocked` is the session's block, or `null`. A
 Claude child that Claude Code doesn't list gets the warning `session not
 listed by Claude Code` instead of its text.
+
+`--format text|markdown` puts a rendering of the events in `text` (and
+`format`) and leaves `events` empty. `--kinds a,b` keeps those kinds and
+`--since SEQ` the events whose `seq` is greater; `--tail` applies after
+both. `--follow` (only for `ws` runner and headless children; a `--bg`
+child is a `usage` error) prints the events so far and then each new one,
+one JSON object per line (`{"event":{…}}`, or `{"text":"…"}` for the other
+formats), until the child is gone or has recorded a result, or
+`--follow-timeout` (default 10m, at most 60m) passes. The last line is
+`{"end":"finished"}` or `{"end":"timeout"}`.
 
 ## ws machine rm
 

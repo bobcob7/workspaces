@@ -39,7 +39,7 @@ func (a *App) followLogs(ctx context.Context, child *logChild, root string, f *l
 	if child.entry != nil && child.entry.Session != nil && child.entry.Session.Runner == lifetime.RunnerClaude {
 		return usageErrorf("--follow reads a transcript, which a --bg child has none of; use ws machine logs without it")
 	}
-	files := runner.FilesFor(a.paths.State, child.id)
+	fl := &follower{app: a, files: runner.FilesFor(a.paths.State, child.id), filter: f, tail: opts.tail}
 	store := machine.NewStore(a.paths.State)
 	target := waitTarget{id: child.id, gone: child.entry == nil}
 	timer := time.NewTimer(opts.followTimeout)
@@ -47,34 +47,12 @@ func (a *App) followLogs(ctx context.Context, child *logChild, root string, f *l
 	ticker := time.NewTicker(a.followPoll)
 	defer ticker.Stop()
 	var (
-		seen        int
-		first       = true
 		finished    bool
-		failures    int
 		lastChecked time.Time
 	)
 	for {
-		events, err := readTranscript(files)
-		switch {
-		case err != nil:
-			// A line may be half written; only a read that keeps failing is an error.
-			if failures++; failures >= maxFollowReadFailures {
-				return err
-			}
-		case len(events) > seen:
-			failures = 0
-			fresh := f.apply(events[seen:])
-			seen = len(events)
-			if first && opts.tail > 0 && len(fresh) > opts.tail {
-				fresh = fresh[len(fresh)-opts.tail:]
-			}
-			first = false
-			if err := a.writeFollow(fresh, f.format); err != nil {
-				return err
-			}
-		default:
-			failures = 0
-			first = false
+		if err := fl.step(); err != nil {
+			return err
 		}
 		if finished {
 			return a.writeLine(followEnd{End: "finished"})
@@ -88,11 +66,49 @@ func (a *App) followLogs(ctx context.Context, child *logChild, root string, f *l
 		}
 		if time.Since(lastChecked) >= a.machinePoll {
 			lastChecked = time.Now()
+			var err error
 			if finished, err = a.childFinished(ctx, &target, root, store); err != nil {
 				return err
 			}
 		}
 	}
+}
+
+// follower prints what a transcript gained since its last step.
+type follower struct {
+	app    *App
+	files  runner.Files
+	filter *logFilter
+	// tail limits the first batch, 0 for no limit.
+	tail     int
+	seen     int // events already read, filtered out or printed
+	started  bool
+	failures int
+}
+
+// step prints the new events that pass the filter. A line may be half
+// written, so only a read that keeps failing is an error.
+func (fl *follower) step() error {
+	events, err := readTranscript(fl.files)
+	if err != nil {
+		fl.failures++
+		if fl.failures >= maxFollowReadFailures {
+			return err
+		}
+		return nil
+	}
+	fl.failures = 0
+	if len(events) <= fl.seen {
+		fl.started = true
+		return nil
+	}
+	fresh := fl.filter.apply(events[fl.seen:])
+	fl.seen = len(events)
+	if !fl.started && fl.tail > 0 && len(fresh) > fl.tail {
+		fresh = fresh[len(fresh)-fl.tail:]
+	}
+	fl.started = true
+	return fl.app.writeFollow(fresh, fl.filter.format)
 }
 
 // childFinished is whether the child target names is done: it's gone, or
