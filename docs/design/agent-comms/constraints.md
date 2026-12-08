@@ -400,6 +400,18 @@ Observed without reading any value:
   code, measured on `claude` alone).
 - Claude Code's own messaging hold rules (C11, last point).
 - Size limits of a stream-json user line beyond what ADR 0093 measured.
+- **Daemon IPC identity (decision 6, design §4.10), read from the code, not
+  measured:** the daemon already reads the peer uid with `SO_PEERCRED`
+  (`internal/daemon/peercred_linux.go`; the same struct carries the pid);
+  headless `claude` starts in its own process group
+  (`procgroup.OwnGroup`, `Setpgid`), so its group id is its pid. Not yet
+  measured: that the peer pid of a connection made by a grandchild of
+  `claude` (a `ws machine` run by the child's Bash tool) is that process's
+  pid and that `/proc/<pid>/stat` shows `claude`'s group; that a `setsid`
+  child leaves the group; `LOCAL_PEERPID` on macOS; behaviour across pid
+  namespaces (daemon in a container). Task R5 measures the Linux cases
+  first and records them here; Windows has no peer pid (`peerUID` always
+  passes).
 
 ## Appendix A: the drivers
 
