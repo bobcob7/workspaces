@@ -167,3 +167,50 @@ func openAsks(from *Party, log []Entry, now time.Time) int {
 	}
 	return n
 }
+
+// The share of a tree's log (messages and bytes) that agents other than the
+// root may use: each one up to a quarter, all together up to three quarters.
+// The rest is for the person, ws and the root workspace, so a child can't fill
+// the log and lock out a cancel or an instruction.
+const (
+	senderShareDiv = 4
+	agentsShareNum = 3
+)
+
+// checkShare refuses m when its sender, an agent other than root, would use
+// more than its share of the log, or the agents other than root more than
+// theirs. The person, ws and root are never refused here; check's overall
+// limits still apply to them.
+func checkShare(root string, m *Message, log []Entry) error {
+	if m.From.Kind != PartyAgent || m.From.Workspace == root {
+		return nil
+	}
+	size, err := encodedSize(m)
+	if err != nil {
+		return err
+	}
+	var mine, all, mineBytes, allBytes = 1, 1, size, size
+	for i := range log {
+		e := &log[i]
+		if e.From.Kind != PartyAgent || e.From.Workspace == root {
+			continue
+		}
+		n, err := encodedSize(&e.Message)
+		if err != nil {
+			return err
+		}
+		all++
+		allBytes += n
+		if sameSender(&e.From, &m.From) {
+			mine++
+			mineBytes += n
+		}
+	}
+	switch {
+	case mine > MaxLogMessages/senderShareDiv, mineBytes > MaxLogBytes/senderShareDiv:
+		return fmt.Errorf("%s has used its share of the log: %w", m.From.Workspace, ErrFull)
+	case all > MaxLogMessages*agentsShareNum/senderShareDiv, allBytes > MaxLogBytes*agentsShareNum/senderShareDiv:
+		return fmt.Errorf("the agents' share of the log is used: %w", ErrFull)
+	}
+	return nil
+}

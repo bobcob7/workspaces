@@ -561,3 +561,50 @@ func TestHelperAppend(t *testing.T) {
 		require.NoError(t, err)
 	}
 }
+
+func TestFileStoreReceiptNeverRegresses(t *testing.T) {
+	ctx := t.Context()
+	state := func(t *testing.T, s *FileStore, id string) State {
+		t.Helper()
+		es, err := s.Query(ctx, root, Query{ID: id})
+		require.NoError(t, err)
+		require.Len(t, es, 1)
+		return es[0].State
+	}
+	tests := []struct {
+		name   string
+		states []State
+		want   State
+	}{
+		{"a late delivered does not undo read", []State{StateRead, StateDelivered}, StateRead},
+		{"a late written does not undo delivered", []State{StateDelivered, StateWritten}, StateDelivered},
+		{"a late delivered does not undo cancelled", []State{StateCancelled, StateDelivered}, StateCancelled},
+		{"a late read does not undo expired", []State{StateExpired, StateRead}, StateExpired},
+		{"queued does not undo delivered", []State{StateDelivered, StateQueued}, StateDelivered},
+		{"held does not undo read", []State{StateRead, StateHeld}, StateRead},
+		{"a resend resets written to queued", []State{StateWritten, StateQueued}, StateQueued},
+		{"a hold and its release move both ways", []State{StateHeld, StateQueued, StateHeld}, StateHeld},
+		{"delivered advances held", []State{StateHeld, StateDelivered}, StateDelivered},
+		{"read advances delivered", []State{StateDelivered, StateRead}, StateRead},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s, _ := newStore(t)
+			m, err := s.Append(ctx, root, agentMsg("a", "b", KindNote, "x"))
+			require.NoError(t, err)
+			for _, st := range tt.states {
+				require.NoError(t, s.Receipt(ctx, root, Receipt{ID: m.ID, State: st}))
+			}
+			assert.Equal(t, tt.want, state(t, s, m.ID))
+		})
+	}
+	t.Run("the receipt that does not advance leaves the state time", func(t *testing.T) {
+		s, _ := newStore(t)
+		m, _ := s.Append(ctx, root, agentMsg("a", "b", KindNote, "x"))
+		at := t0.Add(time.Hour)
+		require.NoError(t, s.Receipt(ctx, root, Receipt{ID: m.ID, State: StateRead, At: at}))
+		require.NoError(t, s.Receipt(ctx, root, Receipt{ID: m.ID, State: StateDelivered, At: at.Add(time.Hour)}))
+		es, _ := s.Query(ctx, root, Query{ID: m.ID})
+		assert.Equal(t, at, es[0].StateAt)
+	})
+}
