@@ -86,6 +86,9 @@ block for the answer, else end your turn and the answer arrives as a
 "…"` gives a running child an instruction; `--kind cancel` stops its current
 turn. `ws machine reply <id> "…"` answers a question. `ws machine inbox` lists
 what was sent to you. You can reach only your ancestors and your descendants.
+To wake a nested orchestrator, `ws machine send` it; Claude Code's own
+`SendMessage` and `ListAgents` are off for your session, unless your role sets
+`claude_send_message`.
 
 **While you wait on children,** `ws machine wait` returns early with
 `outcome: "input"` when a child asks you something: read `messages[]`, answer

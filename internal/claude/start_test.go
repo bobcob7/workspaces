@@ -44,6 +44,26 @@ func TestClient_Start(t *testing.T) {
 			"--model", "opus", "fix it",
 		}, args())
 	})
+	t.Run("disallows the tools it is given before the caller's args", func(t *testing.T) {
+		t.Parallel()
+		environ, args := argsFile(t)
+		c := New(discardLogger(), fakeClaude(t, recordArgs+"; printf '%s' '"+backgroundedOutput+"'"), environ)
+		_, err := c.Start(t.Context(), StartOptions{Dir: t.TempDir(), Name: "fix-login", DisallowedTools: PeerTools(), Args: []string{"--model", "opus", "fix it"}})
+		require.NoError(t, err)
+		assert.Equal(t, []string{
+			"--bg", "-n", "fix-login", "--settings", `{"worktree":{"bgIsolation":"none"}}`,
+			"--disallowedTools", "SendMessage,ListAgents",
+			"--model", "opus", "fix it",
+		}, args())
+	})
+	t.Run("passes no --disallowedTools when it is given none", func(t *testing.T) {
+		t.Parallel()
+		environ, args := argsFile(t)
+		c := New(discardLogger(), fakeClaude(t, recordArgs+"; printf '%s' '"+backgroundedOutput+"'"), environ)
+		_, err := c.Start(t.Context(), StartOptions{Dir: t.TempDir(), Args: []string{"fix it"}})
+		require.NoError(t, err)
+		assert.NotContains(t, args(), "--disallowedTools")
+	})
 	t.Run("no name", func(t *testing.T) {
 		t.Parallel()
 		environ, args := argsFile(t)
@@ -167,6 +187,10 @@ func TestClient_Start(t *testing.T) {
 		require.ErrorAs(t, err, &cmdErr)
 		assert.Equal(t, "error: bad flag", cmdErr.Stderr)
 	})
+}
+
+func TestPeerTools(t *testing.T) {
+	assert.Equal(t, []string{"SendMessage", "ListAgents"}, PeerTools())
 }
 
 func TestHasSettingsArg(t *testing.T) {

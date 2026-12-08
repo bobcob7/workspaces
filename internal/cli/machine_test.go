@@ -622,6 +622,30 @@ func roleSpawnEnv(t *testing.T) *claudeEnv {
 	return e
 }
 
+func TestApp_runMachineSpawn_peerTools(t *testing.T) {
+	t.Run("a child with no role has no SendMessage or ListAgents", func(t *testing.T) {
+		e := roleSpawnEnv(t)
+		require.NoError(t, e.app.runMachineSpawn(t.Context(), spawnOptions("fix it")))
+		require.Len(t, e.claude.StartCalls(), 1)
+		assert.Equal(t, claude.PeerTools(), e.claude.StartCalls()[0].Opts.DisallowedTools)
+	})
+	t.Run("a role's child has no SendMessage or ListAgents unless the role sets claude_send_message", func(t *testing.T) {
+		e := roleSpawnEnv(t)
+		require.NoError(t, e.app.runMachineSpawn(t.Context(), roleSpawnOptions()))
+		require.Len(t, e.claude.StartCalls(), 1)
+		assert.Equal(t, claude.PeerTools(), e.claude.StartCalls()[0].Opts.DisallowedTools)
+	})
+	t.Run("a role that sets claude_send_message keeps SendMessage and ListAgents", func(t *testing.T) {
+		e := roleSpawnEnv(t)
+		cfg := testConfig()
+		cfg.Runner.Roles = map[string]config.RunnerRole{"implementer": {ClaudeSendMessage: true}}
+		e.app.config = cfg
+		require.NoError(t, e.app.runMachineSpawn(t.Context(), roleSpawnOptions()))
+		require.Len(t, e.claude.StartCalls(), 1)
+		assert.Empty(t, e.claude.StartCalls()[0].Opts.DisallowedTools)
+	})
+}
+
 func TestClaudeModel(t *testing.T) {
 	t.Run("no --model is no model", func(t *testing.T) {
 		assert.Empty(t, claudeModel([]string{"fix it", "--permission-mode", "auto"}))

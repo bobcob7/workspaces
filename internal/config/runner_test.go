@@ -575,4 +575,14 @@ func TestConfig_RunnerFor_claudeHeadless(t *testing.T) {
 		require.Error(t, cfg.RunnerError())
 		assert.Contains(t, cfg.RunnerError().Error(), "runner.roles.verifier.claude_approver")
 	})
+	t.Run("claude_send_message is off by default and keeps SendMessage when true", func(t *testing.T) {
+		cfg := mustParse(t, "[runner.roles.implementer]\nclaude_send_message = false\n")
+		require.NoError(t, cfg.RunnerError())
+		assert.False(t, cfg.ClaudeSendMessageFor("implementer"))
+		assert.False(t, cfg.ClaudeSendMessageFor("nobody"))
+		assert.False(t, cfg.ClaudeSendMessageFor(""))
+		cfg = mustParse(t, "[runner.roles.implementer]\nclaude_send_message = true\n")
+		require.NoError(t, cfg.RunnerError())
+		assert.True(t, cfg.ClaudeSendMessageFor("implementer"))
+	})
 }

@@ -44,7 +44,16 @@ type StartOptions struct {
 	// Env are extra KEY=value entries for claude's environment; a later
 	// entry wins.
 	Env []string
+	// DisallowedTools are tools claude must not offer the session, passed as
+	// --disallowedTools before Args; nil passes no such flag.
+	DisallowedTools []string
 }
+
+// PeerTools are Claude Code's own cross-session tools (ADR 0096 decision 5).
+// A --bg child that isn't kept from them could message another session
+// outside ws's mailbox and its tree rules, so ws disallows them unless the
+// child's role opts in.
+func PeerTools() []string { return []string{"SendMessage", "ListAgents"} }
 
 // Started is a background session Start started.
 type Started struct {
@@ -83,6 +92,9 @@ func (c *Client) Start(ctx context.Context, opts StartOptions) (Started, error) 
 		args = append(args, "-n", opts.Name)
 	}
 	args = append(args, "--settings", noWorktreeSettings)
+	if len(opts.DisallowedTools) > 0 {
+		args = append(args, "--disallowedTools", strings.Join(opts.DisallowedTools, ","))
+	}
 	runner, extra := c, opts.Env
 	if opts.ConfigDir != "" {
 		runner, extra = c.WithConfigDir(opts.ConfigDir, opts.Env), nil

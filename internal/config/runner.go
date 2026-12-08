@@ -63,6 +63,10 @@ type RunnerRole struct {
 	// ClaudeApprover says who settles an ask-policy request no rule settles
 	// (ADR 0096 decision 3): "person" (default) or "parent".
 	ClaudeApprover string `toml:"claude_approver" json:"claude_approver"`
+	// ClaudeSendMessage keeps Claude Code's own SendMessage and ListAgents
+	// for a --bg child of the role, which ws otherwise disallows (ADR 0096
+	// decision 5). false by default.
+	ClaudeSendMessage bool `toml:"claude_send_message" json:"claude_send_message"`
 	// ResultSchema is the result schema a child of the role must meet
 	// (ADR 0096 §5.2): a path relative to the machine roles dir, or inline
 	// JSON when it starts with "{". Empty = no schema.
@@ -261,6 +265,12 @@ func (c *Config) ClaudeApproverFor(role string) string {
 		return a
 	}
 	return ApproverPerson
+}
+
+// ClaudeSendMessageFor is runner.roles.<role>.claude_send_message, false
+// when the role sets none or there is no such role.
+func (c *Config) ClaudeSendMessageFor(role string) bool {
+	return c.Runner.Roles[role].ClaudeSendMessage
 }
 
 // RunnerFor is runner.roles.<role>.runner, or RunnerClaude. A value that
