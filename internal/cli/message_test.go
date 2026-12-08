@@ -208,6 +208,13 @@ func TestMessage_reply(t *testing.T) {
 		assert.Equal(t, q.ID, decision.Decision.RequestID)
 		assert.Equal(t, agentParty("a"), decision.To)
 	})
+	t.Run("--allow with --deny is a usage error and stores nothing", func(t *testing.T) {
+		e := newMailApp(t)
+		e.outside()
+		q := seed(t, e, &mail.Message{Kind: mail.KindApprovalRequest, From: agentParty("a"), To: personParty(), Body: "may I push?"})
+		require.Equal(t, exitUsage, runMessage(t, e, "--json", "reply", q.ID, "--allow", "--deny", "x"))
+		assert.Len(t, storedAll(t, e), 1)
+	})
 	t.Run("--allow on a question is not_a_question", func(t *testing.T) {
 		e := newMailApp(t)
 		e.outside()
