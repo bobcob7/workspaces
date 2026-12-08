@@ -458,6 +458,9 @@ func (a *App) linkReply(ctx context.Context, m *mailActor, msg *mail.Message, re
 	if prior.Kind != mail.KindQuestion {
 		return newError(codeNotAQuestion, fmt.Errorf("%s is a %s, not a question; only a question takes an answer", prior.ID, prior.Kind))
 	}
+	if msg.To != prior.From {
+		return newError(codeWrongDirection, fmt.Errorf("%s was asked by %s; an answer goes back to the asker (use reply)", prior.ID, prior.From.Workspace))
+	}
 	return nil
 }
 
@@ -508,16 +511,15 @@ func checkAnswerable(m *mailActor, q *mail.Entry, now time.Time) error {
 		return newError(codeAlreadyAnswered, fmt.Errorf("%s is already answered: %w", q.ID, mail.ErrAlreadyAnswered))
 	}
 	if q.State == mail.StateExpired || q.State == mail.StateCancelled || (q.ExpiresAt != nil && !q.ExpiresAt.After(now)) {
-		return newError(codeNotAQuestion, fmt.Errorf("%s is %s: it no longer takes an answer", q.ID, closedWord(q, now)))
+		return newError(codeNotAQuestion, fmt.Errorf("%s is %s: it no longer takes an answer", q.ID, closedWord(q)))
 	}
 	return nil
 }
 
-func closedWord(q *mail.Entry, now time.Time) string {
+func closedWord(q *mail.Entry) string {
 	if q.State == mail.StateCancelled {
 		return "cancelled"
 	}
-	_ = now
 	return "expired"
 }
 
