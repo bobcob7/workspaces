@@ -111,6 +111,14 @@ fn citation_of(format: Format, line_at: u64, entry: &Value) -> Option<Citation> 
         let (text, when) = match item {
             Item::User { text, at, .. } if !text.contains(HINT_MARKER) => (text, at),
             Item::Assistant { text, at, .. } => (text, at),
+            // Only the person's own messages count as a user's (design §3.6).
+            Item::Message {
+                direction,
+                from,
+                text,
+                at,
+                ..
+            } if direction == "in" && from == "person" && !text.contains(HINT_MARKER) => (text, at),
             _ => continue,
         };
         for r in refs_in(text) {
@@ -362,6 +370,16 @@ mod tests {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         let runner = Runner::new(format!("{}:/bin:/usr/bin", dir.path().display()));
         (dir, runner)
+    }
+
+    #[test]
+    fn only_a_message_from_the_person_counts_as_a_user_message() {
+        let person = serde_json::json!({"kind": "message_in", "time": TIME, "id": "m-1", "msg_kind": "note", "from": {"kind": "person", "relation": "person"}, "body": "see @wiki:local/notes"});
+        let agent = serde_json::json!({"kind": "message_in", "time": TIME, "id": "m-2", "msg_kind": "note", "from": {"kind": "agent", "workspace": "w1", "relation": "child"}, "body": "see @wiki:local/notes"});
+        let found = citation_of(Format::Runner, 7, &person).unwrap();
+        assert_eq!(found.key, "r7");
+        assert_eq!(found.refs, ["@wiki:local/notes"]);
+        assert!(citation_of(Format::Runner, 8, &agent).is_none());
     }
 
     #[test]
