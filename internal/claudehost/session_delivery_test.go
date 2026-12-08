@@ -295,6 +295,7 @@ func TestSession_Reconcile_resendsUnechoedMessagesOnce(t *testing.T) {
 		assert.Equal(t, 1, r.countInLog(t, sent.ID, `"state":"delivered"`), "the late echo adds no receipt")
 		assert.Len(t, r.events(t, "message_in"), 1, "and no second message_in")
 		assert.Equal(t, 0, r.countInLog(t, `"state":"queued"`))
+		assert.NotContains(t, r.logs.String(), "unknown uuid", "the echo found in stream.jsonl is known to the late one")
 	})
 	t.Run("two unechoed messages are resent in seq order, each once", func(t *testing.T) {
 		t.Parallel()

@@ -402,12 +402,7 @@ func (s *Session) setup(ctx context.Context) (*loop, error) {
 	}
 	l.status.ConversationStarted = l.started
 	l.wantPrompt = !l.started
-	if l.started {
-		l.tracker.Resume(prev.Turns, prev.ProfileTokens, session.Usage{
-			InputTokens: prev.Usage.PromptTokens, OutputTokens: prev.Usage.CompletionTokens, CostUSD: prev.CostUSD,
-		})
-	}
-	l.reconcile()
+	l.resumeCounts(&prev)
 	if err = l.writeStatus(true); err != nil {
 		l.close()
 		return nil, err
@@ -420,6 +415,17 @@ func (s *Session) setup(ctx context.Context) (*loop, error) {
 	}
 	l.drain()
 	return l, nil
+}
+
+// resumeCounts restores the turn and usage totals of a started conversation,
+// then reconciles the mailbox against them.
+func (l *loop) resumeCounts(prev *runner.Status) {
+	if l.started {
+		l.tracker.Resume(prev.Turns, prev.ProfileTokens, session.Usage{
+			InputTokens: prev.Usage.PromptTokens, OutputTokens: prev.Usage.CompletionTokens, CostUSD: prev.CostUSD,
+		})
+	}
+	l.reconcile()
 }
 
 // stopStale stops a claude a dead daemon left running, by child_pid and its
