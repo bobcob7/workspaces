@@ -25,6 +25,10 @@ ws machine memory list
 ws machine memory get <KEY>
 ws machine memory set [--expect-rev <N>] [--file <PATH> | --file -] <KEY> [<VALUE>]
 ws machine memory rm [--expect-rev <N>] <KEY>
+ws machine send <parent|WORKSPACE> [--kind instruction|note|cancel|answer] [--subject <S>] [--file <PATH> | --file - | <TEXT>] [--data <PATH>|-] [--reply-to <ID>] [--idempotency-key <K>]
+ws machine ask <parent|WORKSPACE> [--subject <S>] [--option <O>]... [--expires <DUR>] [--wait <DUR>] [--file <PATH> | --file - | <TEXT>] [--data <PATH>|-]
+ws machine reply <MESSAGE-ID> [--file <PATH> | --file - | <TEXT>] [--data <PATH>|-] [--allow | --deny] [--idempotency-key <K>]
+ws machine inbox [--from <WS>] [--child <WS>] [--kind <K>]... [--open] [--all] [--id <ID>] [--thread <ID>] [--since-seq <N>] [--limit <N>] [--wait <DUR>] [--no-mark-read]
 ws machine progress set [--name <name>] [--total <n>] [--done <n>] [--note <text>]
 ws machine progress step [--by <n>] [--note <text>]
 ws machine progress show
@@ -578,6 +582,23 @@ $ ws machine memory get seen
 {"loop":"deps-bump","entry":{"key":"seen","value":"#412 #415","rev":3,"updated_at":"2026-11-10T08:14:00Z","updated_by":"loop-deps-bump-1a2b3c4d"},"warnings":[]}
 
 $ ws machine memory set --expect-rev 3 seen "#412 #415 #418"
+```
+
+## ws machine send, ask, reply and inbox
+
+Messages between your workspace and its parent, ancestors and descendants (agent-comms design §4, §8.1; the guides `ws llm machine send`, `ask`, `reply` and `inbox` have every flag and error). The mailbox is one log per tree; `ws` writes `from` itself, and a sibling, a cousin or another tree is `not_in_tree`.
+
+- `send <parent|WORKSPACE> TEXT`: an `instruction` down, a `note` up (`--kind` also `cancel` and `answer`). Returns the stored message with `state: "queued"`.
+- `ask <parent|WORKSPACE> TEXT`: a `question`; `--wait DUR` (at most `9m30s`) blocks for the answer, and prints `answer: null, timed_out: true` when it does not come. At most 5 questions may be open.
+- `reply <ID> TEXT`: answers a question sent to you, once (`already_answered`); `--allow`/`--deny` decide an `approval_request`.
+- `inbox`: your unread messages, marked read; `--open`, `--all`, `--child <descendant>`, `--since-seq`, `--wait DUR` (at most `60m`).
+
+Limits: a body of 32 KiB, `data` of 64 KiB, 30 messages a minute and 300 an hour.
+
+```console
+$ ws machine ask parent --option v1 --option v2 --wait 5m "Which endpoint?"
+$ ws machine inbox --open
+$ ws machine reply m-01JFA3C7XK3M9V0T8R4Q6W2B1D "Use v2."
 ```
 
 ## ws machine progress

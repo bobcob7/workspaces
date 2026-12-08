@@ -14,6 +14,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/lifetime"
 	"github.com/bobcob7/workspaces/internal/lockfile"
 	"github.com/bobcob7/workspaces/internal/loop"
+	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/repo"
 	"github.com/bobcob7/workspaces/internal/session"
 	"github.com/bobcob7/workspaces/internal/shell"
@@ -71,6 +72,13 @@ type runnerDaemon interface {
 	StopRunner(ctx context.Context, id string) (bool, error)
 	// SendRunner writes text as the next user turn of a claude-headless run.
 	SendRunner(ctx context.Context, id, text string) (session.Sent, error)
+}
+
+// mailStore is the mailbox the agent verbs of design §4 use (mail.FileStore).
+type mailStore interface {
+	Append(ctx context.Context, root string, m mail.Message) (mail.Message, error)
+	Receipt(ctx context.Context, root string, r mail.Receipt) error
+	Query(ctx context.Context, root string, q mail.Query) ([]mail.Entry, error)
 }
 
 // environmentCaller is the daemon's call endpoint (daemon.Client).

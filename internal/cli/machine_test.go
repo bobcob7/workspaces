@@ -107,12 +107,12 @@ func TestApp_newMachineCmd(t *testing.T) {
 	t.Run("is in the group for agents", func(t *testing.T) {
 		assert.Equal(t, agentsGroup, cmd.GroupID)
 	})
-	t.Run("has spawn, result, wait, children, envs, logs, search, rm, roles, memory, progress, artifact, and wiki", func(t *testing.T) {
+	t.Run("has spawn, result, wait, children, envs, logs, search, rm, roles, memory, progress, artifact, wiki, send, ask, reply, and inbox", func(t *testing.T) {
 		var names []string
 		for _, sub := range cmd.Commands() {
 			names = append(names, sub.Name())
 		}
-		assert.ElementsMatch(t, []string{"spawn", "result", "wait", "children", "envs", "logs", "search", "rm", "roles", "memory", "progress", "artifact", "wiki"}, names)
+		assert.ElementsMatch(t, []string{"spawn", "result", "wait", "children", "envs", "logs", "search", "rm", "roles", "memory", "progress", "artifact", "wiki", "send", "ask", "reply", "inbox"}, names)
 	})
 	t.Run("refuses an unknown operation", func(t *testing.T) {
 		requireUsageError(t, cmd.Args(cmd, []string{"nope"}))

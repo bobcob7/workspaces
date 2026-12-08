@@ -24,6 +24,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/git"
 	"github.com/bobcob7/workspaces/internal/lifetime"
 	"github.com/bobcob7/workspaces/internal/loop"
+	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/mqttbroker"
 	"github.com/bobcob7/workspaces/internal/mqttclient"
 	"github.com/bobcob7/workspaces/internal/power"
@@ -55,6 +56,8 @@ type App struct {
 	loops      loopStore
 	// loopData is the history, memory, and run marks of loops (ADR 0056).
 	loopData *loop.DataStore
+	// mail is the mailbox ws machine send, ask, reply and inbox use (design §4.4).
+	mail mailStore
 	// swept is what the removal pass removed before the command ran.
 	swept []lifetime.Removed
 	// warned are the command's own warnings, reported after the stores'.
@@ -83,6 +86,8 @@ type App struct {
 	reviewPoll time.Duration
 	// machinePoll is how often ws machine wait reads the sessions.
 	machinePoll time.Duration
+	// mailPoll is how often ws machine ask --wait and inbox --wait read the mailbox.
+	mailPoll time.Duration
 	// followPoll is how often ws machine logs --follow reads the transcript.
 	followPoll time.Duration
 	// searchBudget is how many transcript bytes one ws machine search reads.
@@ -218,7 +223,7 @@ func New(version string, stdin io.Reader, stdout, stderr io.Writer, configs conf
 		if cfg.Review.RemovesFinished() {
 			lm.RemoveFinishedReviews(reviewJudge{state: paths.State, store: store.New(paths.Reviews)})
 		}
-		return stores{cache: c, workspaces: ws, lifetime: lm, loops: loop.NewStore(paths.Loops), loopData: loop.NewDataStore(paths.State)}
+		return stores{cache: c, workspaces: ws, lifetime: lm, loops: loop.NewStore(paths.Loops), loopData: loop.NewDataStore(paths.State), mail: mail.NewFileStore(paths.State, nil)}
 	}
 	return a
 }
@@ -230,6 +235,7 @@ type stores struct {
 	lifetime   lifetimeManager
 	loops      loopStore
 	loopData   *loop.DataStore
+	mail       mailStore
 }
 
 // Run executes ws with args, excluding the program name, and returns the
@@ -365,6 +371,7 @@ func (a *App) configured(sweep bool, fn func(cmd *cobra.Command, args []string) 
 		s := a.newStores(paths, cfg)
 		a.cache, a.workspaces, a.lifetime, a.loops = s.cache, s.workspaces, s.lifetime, s.loops
 		a.loopData = s.loopData
+		a.mail = s.mail
 		a.log.Debug("config loaded", slog.String("root", paths.Root))
 		if sweep {
 			a.swept = a.lifetime.Sweep(cmd.Context())

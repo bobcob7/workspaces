@@ -137,6 +137,17 @@ const (
 	codeWikiExists      errorCode = "wiki_exists"      // exit 4
 	codeWikiConflict    errorCode = "wiki_conflict"    // exit 4
 	codeWikiFull        errorCode = "wiki_full"        // exit 4
+	// agent-comms design §8.1: the mailbox verbs.
+	codeNotInTree       errorCode = "not_in_tree"      // exit 4
+	codeNoParent        errorCode = "no_parent"        // exit 4
+	codeCallerMismatch  errorCode = "caller_mismatch"  // exit 4
+	codeRateLimited     errorCode = "rate_limited"     // exit 1
+	codeTooManyOpen     errorCode = "too_many_open"    // exit 4
+	codeMailboxFull     errorCode = "mailbox_full"     // exit 4
+	codeNoMessage       errorCode = "no_message"       // exit 3
+	codeAlreadyAnswered errorCode = "already_answered" // exit 4
+	codeNotAQuestion    errorCode = "not_a_question"   // exit 4
+	codeWrongDirection  errorCode = "wrong_direction"  // exit 2
 )
 
 // shellExitError is ws shell's result once its shell has exited with a non-zero
@@ -182,23 +193,24 @@ func (c errorCode) exitCode() int {
 		codeReviewInvalid, codeReviewUnverifiable, codeReviewTimeout, codeGhMissing, codeGhAuth,
 		codeLoopScriptFailed, codeChildFailed, codeWaitTimeout, codeConfigUneditable, codeDaemonUnavailable,
 		codeEndpointUnreachable, codeModelWithoutTools, codeRunnerFailed, codeRunnerStarting, codeRunnerStateUnknown, codeEnrollmentFailed,
-		codeEnvironmentOffline, codeEnvironmentOutdated, codeOperationLimited, codeArtifactUnreachable, codePlatformUnsupported, codeWikiUnreachable:
+		codeEnvironmentOffline, codeEnvironmentOutdated, codeOperationLimited, codeArtifactUnreachable, codePlatformUnsupported, codeWikiUnreachable, codeRateLimited:
 		return exitFailed
 	case codeUsage, codeSpecInvalid, codeNameInvalid, codeProfileUnknown, codeProfileInvalid, codeOutsideWorkspace,
 		codeLoopInvalid, codeResultInvalid, codeResultMismatch, codeMessageTooLarge, codeRoleInvalid, codeConfigKeyUnknown, codeConfigValueInvalid,
-		codeMemoryInvalid, codeProgressInvalid, codeArtifactInvalid, codeWikiInvalid:
+		codeMemoryInvalid, codeProgressInvalid, codeArtifactInvalid, codeWikiInvalid, codeWrongDirection:
 		return exitUsage
 	case codeRepoNotFound, codeRepoAmbiguous, codeRefNotFound, codeWorkspaceNotFound,
 		codeReviewNotFound, codePRNotFound, codeFindingNotFound, codeLoopNotFound, codeRoleUnknown,
 		codeMemoryNotFound, codeEndpointUnknown, codeModelNotServed, codeEnvironmentUnknown, codeArtifactUnknown,
-		codeAnchorNotFound, codeWikiUnknown:
+		codeAnchorNotFound, codeWikiUnknown, codeNoMessage:
 		return exitNotFound
 	case codeWorkspaceExists, codeShellRunning, codeWorkspaceBusy, codeSessionMismatch,
 		codeProfileExists, codeProfileBuiltin, codeChildKept, codeNotDescendant, codeLoopExists,
 		codeLoopSkipped, codeRoleExists, codeRoleBuiltin, codeMemoryConflict, codeMemoryFull, codeNotLoopRun,
 		codeDaemonRunning, codeEnvironmentExists, codeEnrollmentUsed, codeCAInUse, codeEnvironmentMismatch, codeTerminalLimit,
 		codeArtifactConflict, codeArtifactFull, codeArtifactForbidden, codeEnvironmentOutOfScope, codeWikiForbidden,
-		codeWikiExists, codeWikiConflict, codeWikiFull:
+		codeWikiExists, codeWikiConflict, codeWikiFull, codeNotInTree, codeNoParent, codeCallerMismatch, codeTooManyOpen,
+		codeMailboxFull, codeAlreadyAnswered, codeNotAQuestion:
 		return exitRefused
 	}
 	return exitFailed
@@ -226,7 +238,8 @@ func (c errorCode) known() bool {
 		codeArtifactInvalid, codeArtifactUnknown, codeArtifactConflict, codeArtifactFull, codeArtifactForbidden,
 		codeArtifactUnreachable, codeAnchorNotFound, codePlatformUnsupported, codeEnvironmentOutOfScope,
 		codeWikiInvalid, codeWikiUnknown, codeWikiForbidden, codeWikiUnreachable,
-		codeWikiExists, codeWikiConflict, codeWikiFull:
+		codeWikiExists, codeWikiConflict, codeWikiFull, codeNotInTree, codeNoParent, codeCallerMismatch, codeRateLimited,
+		codeTooManyOpen, codeMailboxFull, codeNoMessage, codeAlreadyAnswered, codeNotAQuestion, codeWrongDirection:
 		return true
 	}
 	return false
