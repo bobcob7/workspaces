@@ -6,6 +6,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 
 	"github.com/bobcob7/workspaces/internal/environment"
@@ -47,7 +48,96 @@ func (o *agentOperations) mailAppend(ctx context.Context, a *envproto.MailAppend
 	}
 	msg.From.Environment = file.Parent.Environment
 	msg.To.Environment = ""
+	if err := checkRemoteMail(ctx, o.app.mail, root, &msg, false); err != nil {
+		return nil, err
+	}
 	return storeMail(ctx, o.app.mail, root, &msg)
+}
+
+// mailIDPattern is what a message id may be (design C10).
+var mailIDPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,80}$`)
+
+var (
+	upKinds   = []mail.Kind{mail.KindNote, mail.KindAnswer, mail.KindQuestion, mail.KindApprovalRequest}
+	downKinds = []mail.Kind{mail.KindInstruction, mail.KindNote, mail.KindCancel, mail.KindAnswer, mail.KindQuestion, mail.KindDecision}
+)
+
+// checkRemoteMail applies to a message from another environment the rules a
+// local send goes through: the kind must be one its direction carries, the id
+// a plain token, an answer or decision must close an open question or approval
+// request that msg.From was asked by msg.To, and the thread comes from the
+// message it follows. Fields ws owns are cleared. A message already stored
+// (a retry) passes untouched, so Append reports it as a duplicate.
+func checkRemoteMail(ctx context.Context, store mailStore, root string, msg *mail.Message, up bool) error {
+	allowed := downKinds
+	if up {
+		allowed = upKinds
+	}
+	if !slices.Contains(allowed, msg.Kind) {
+		way := "down"
+		if up {
+			way = "up"
+		}
+		return mailRefusal(codeWrongDirection, fmt.Errorf("a %q message can't go %s between environments", msg.Kind, way))
+	}
+	if msg.ID != "" && !mailIDPattern.MatchString(msg.ID) {
+		return mailUsage("the message id must be 1 to 80 letters, digits, or . _ : -")
+	}
+	msg.Seq, msg.Thread = 0, ""
+	if msg.ID != "" {
+		stored, err := store.Query(ctx, root, mail.Query{ID: msg.ID, Limit: 1})
+		if err != nil {
+			return fmt.Errorf("reading the mailbox: %w", err)
+		}
+		if len(stored) > 0 {
+			return nil
+		}
+	}
+	closing := msg.Kind == mail.KindAnswer || msg.Kind == mail.KindDecision
+	if msg.ReplyTo == "" {
+		if closing {
+			return mailUsage("an " + string(msg.Kind) + " needs reply_to")
+		}
+		return nil
+	}
+	found, err := store.Query(ctx, root, mail.Query{ID: msg.ReplyTo, Limit: 1})
+	if err != nil {
+		return fmt.Errorf("reading the mailbox: %w", err)
+	}
+	if len(found) == 0 {
+		return mailRefusal(codeNoMessage, fmt.Errorf("no message %s: %w", msg.ReplyTo, mail.ErrNoMessage))
+	}
+	prior := &found[0]
+	if prior.From.Workspace != msg.To.Workspace || prior.To.Workspace != msg.From.Workspace {
+		return mailUsage("message " + prior.ID + " wasn't sent between these two workspaces")
+	}
+	msg.Thread = prior.Thread
+	if !closing {
+		return nil
+	}
+	return checkOpenRequest(msg, prior)
+}
+
+// checkOpenRequest is whether reply closes prior: an answer closes a question, a decision an
+// approval request, once.
+func checkOpenRequest(reply *mail.Message, prior *mail.Entry) error {
+	want := mail.KindQuestion
+	if reply.Kind == mail.KindDecision {
+		want = mail.KindApprovalRequest
+		if reply.Decision == nil || reply.Decision.RequestID != prior.ID {
+			return mailUsage("a decision names the request it decides")
+		}
+	}
+	if prior.Kind != want || prior.To.Kind != mail.PartyAgent {
+		return mailRefusal(codeNotAQuestion, fmt.Errorf("%s is a %s, not a %s", prior.ID, prior.Kind, want))
+	}
+	if prior.State == mail.StateAnswered || prior.Answer != "" {
+		return mailRefusal(codeAlreadyAnswered, fmt.Errorf("%s is already answered: %w", prior.ID, mail.ErrAlreadyAnswered))
+	}
+	if prior.State == mail.StateExpired || prior.State == mail.StateCancelled {
+		return mailRefusal(codeNotAQuestion, fmt.Errorf("%s is %s: it no longer takes an answer", prior.ID, closedWord(prior)))
+	}
+	return nil
 }
 
 // storeMail appends msg to root's log in store and returns the result of mail.append.
@@ -62,6 +152,11 @@ func storeMail(ctx context.Context, store mailStore, root string, msg *mail.Mess
 		return nil, fmt.Errorf("encoding the result: %w", err)
 	}
 	return out, nil
+}
+
+// mailRefusal is a refusal of code made of err, as a reply.
+func mailRefusal(code errorCode, err error) error {
+	return &envproto.ReplyError{Code: string(code), Message: err.Error()}
 }
 
 func mailUsage(message string) error {
@@ -102,7 +197,11 @@ func (l localMail) Append(ctx context.Context, id, from string, raw json.RawMess
 		return envproto.MailResult{}, environment.ErrWorkspaceNotFound
 	}
 	msg.From.Environment, msg.To.Environment = from, ""
-	out, err := storeMail(ctx, l.app.mail, machine.Root(list, id), &msg)
+	root := machine.Root(list, id)
+	if err := checkRemoteMail(ctx, l.app.mail, root, &msg, true); err != nil {
+		return envproto.MailResult{}, err
+	}
+	out, err := storeMail(ctx, l.app.mail, root, &msg)
 	if err != nil {
 		return envproto.MailResult{}, err
 	}
