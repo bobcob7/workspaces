@@ -179,7 +179,8 @@ func (l *pidLimiter) acquire(pid int) (release func(), ok bool) {
 		once.Do(func() {
 			l.mu.Lock()
 			defer l.mu.Unlock()
-			if l.n[pid]--; l.n[pid] <= 0 {
+			l.n[pid]--
+			if l.n[pid] <= 0 {
 				delete(l.n, pid)
 			}
 		})

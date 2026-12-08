@@ -46,7 +46,7 @@ func TestMailIdentityHelper(t *testing.T) {
 	}
 	// Wait for the test to register this process as a session.
 	if os.Getenv("WS_MAIL_IDENTITY_NOGATE") != "1" {
-		_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
+		_, _ = bufio.NewReader(os.NewFile(0, "stdin")).ReadString('\n')
 	}
 	switch os.Getenv(helperMode) {
 	case "setsid":
@@ -54,9 +54,9 @@ func TestMailIdentityHelper(t *testing.T) {
 		cmd.Env = append(os.Environ(), helperMode+"=post", "WS_MAIL_IDENTITY_NOGATE=1")
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		out, err := cmd.Output()
-		fmt.Print(string(out))
+		_, _ = helperOut.Write(out)
 		if err != nil {
-			fmt.Println("helper error:", err)
+			_, _ = fmt.Fprintln(helperOut, "helper error:", err)
 		}
 	case "flood":
 		client := helperClient()
@@ -72,12 +72,15 @@ func TestMailIdentityHelper(t *testing.T) {
 				other++
 			}
 		}
-		fmt.Printf("ok=%d limited=%d other=%d\n", ok, limited, other)
+		_, _ = fmt.Fprintf(helperOut, "ok=%d limited=%d other=%d\n", ok, limited, other)
 	default:
 		status, body := helperPost(helperClient(), os.Getenv(helperPath), os.Getenv(helperBody))
-		fmt.Printf("%d %s\n", status, body)
+		_, _ = fmt.Fprintf(helperOut, "%d %s\n", status, body)
 	}
 }
+
+// helperOut is the helper's standard output, which the test reads.
+var helperOut = os.NewFile(1, "stdout")
 
 func helperClient() *http.Client {
 	return &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -126,7 +129,7 @@ type identityRecorder struct {
 	ids []mailsvc.Identity
 }
 
-func (r *identityRecorder) Send(ctx context.Context, c mailsvc.Identity, req mailapi.SendRequest) (mailapi.Sent, error) {
+func (r *identityRecorder) Send(ctx context.Context, c mailsvc.Identity, req mailapi.SendRequest) (mailapi.Sent, error) { //nolint:gocritic // hugeParam: implements MailService.
 	r.mu.Lock()
 	r.ids = append(r.ids, c)
 	r.mu.Unlock()

@@ -13,7 +13,7 @@ import (
 func TestPeerPID(t *testing.T) {
 	t.Run("a unix connection reports the pid of the peer", func(t *testing.T) {
 		sock := filepath.Join(t.TempDir(), "s")
-		ln, err := net.Listen("unix", sock)
+		ln, err := new(net.ListenConfig).Listen(t.Context(), "unix", sock)
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = ln.Close() })
 		accepted := make(chan net.Conn, 1)
@@ -21,7 +21,7 @@ func TestPeerPID(t *testing.T) {
 			c, _ := ln.Accept()
 			accepted <- c
 		}()
-		client, err := net.Dial("unix", sock)
+		client, err := new(net.Dialer).DialContext(t.Context(), "unix", sock)
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = client.Close() })
 		server := <-accepted

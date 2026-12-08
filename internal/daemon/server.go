@@ -168,7 +168,7 @@ func (s *server) warnings() []string {
 }
 
 func (s *server) run(ctx context.Context, ln net.Listener) error {
-	srv := &http.Server{Handler: s.touching(s.routes()), ReadHeaderTimeout: shutdownWait, ConnContext: func(ctx context.Context, c net.Conn) context.Context { return connContext(ctx, c) }}
+	srv := &http.Server{Handler: s.touching(s.routes()), ReadHeaderTimeout: shutdownWait, ConnContext: connContext}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(peerListener{Listener: ln, uid: os.Getuid(), log: s.log}) }()
 	if s.info.Origin == OriginApp {
