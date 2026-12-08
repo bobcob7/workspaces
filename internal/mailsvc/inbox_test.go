@@ -87,15 +87,45 @@ func TestServiceInbox(t *testing.T) {
 	})
 	t.Run("child lists a descendant's mail to and from it and marks nothing", func(t *testing.T) {
 		f := newFixture(t)
-		up := f.note(t, "grand", "parent", "up")
+		up := f.note(t, "grand", "boss", "up to the caller")
 		down := f.note(t, "kid", "grand", "down")
 		f.note(t, "kid2", "parent", "other")
 		got, err := f.svc.Inbox(t.Context(), agent("boss"), mailapi.InboxRequest{Child: "grand", MarkRead: true})
 		require.NoError(t, err)
 		assert.Equal(t, []string{up, down}, ids(got))
 		for i := range f.mem.entries {
-			assert.Equal(t, mail.StateQueued, f.mem.entries[i].State, "child must not change a state")
+			assert.Equal(t, mail.StateQueued, f.mem.entries[i].State, "child must not change a state, not even of mail to the caller")
 		}
+	})
+	t.Run("child lists a descendant's read mail too, not only the unread", func(t *testing.T) {
+		f := newFixture(t)
+		up := f.note(t, "grand", "boss", "up")
+		_, err := f.svc.Inbox(t.Context(), agent("boss"), mailapi.InboxRequest{MarkRead: true})
+		require.NoError(t, err)
+		down := f.note(t, "kid", "grand", "down")
+		_, err = f.svc.Receipt(t.Context(), agent("grand"), mailapi.ReceiptRequest{IDs: []string{down}, State: "read"})
+		require.NoError(t, err)
+		got, err := f.svc.Inbox(t.Context(), agent("boss"), mailapi.InboxRequest{Child: "grand"})
+		require.NoError(t, err)
+		assert.Equal(t, []string{up, down}, ids(got))
+		assert.Equal(t, mail.StateRead, got.Messages[0].State)
+		assert.Equal(t, mail.StateRead, got.Messages[1].State)
+	})
+	t.Run("all with from lists only that sender's mail to the caller, and open leaves out what the caller sent", func(t *testing.T) {
+		f := newFixture(t)
+		in := f.note(t, "kid", "parent", "in")
+		f.note(t, "kid2", "parent", "from kid2")
+		f.note(t, "boss", "kid", "out")
+		f.ask(t, "kid")
+		_, err := f.svc.Ask(t.Context(), agent("boss"), mailapi.AskRequest{To: "kid", Body: "boss asks"})
+		require.NoError(t, err)
+		got, err := f.svc.Inbox(t.Context(), agent("boss"), mailapi.InboxRequest{All: true, From: "kid", Kinds: []string{"note"}})
+		require.NoError(t, err)
+		assert.Equal(t, []string{in}, ids(got), "from kid must not list boss's own note to kid")
+		got, err = f.svc.Inbox(t.Context(), agent("boss"), mailapi.InboxRequest{All: true, Open: true})
+		require.NoError(t, err)
+		require.Len(t, got.Messages, 1, "the question boss asked is not one boss must answer")
+		assert.Equal(t, "kid", got.Messages[0].From.Workspace)
 	})
 	t.Run("child naming a sibling, the parent, the caller or another tree is not in the tree", func(t *testing.T) {
 		for _, child := range []string{"kid2", "boss", "kid", "other", "ghost", "cousin"} {
@@ -172,6 +202,27 @@ func TestServiceInbox(t *testing.T) {
 		assert.Len(t, rest.Messages, 3)
 		assert.False(t, rest.More)
 	})
+	t.Run("exactly limit plus one messages says there is more", func(t *testing.T) {
+		f := newFixture(t)
+		for range 3 {
+			f.note(t, "kid", "parent", "n")
+		}
+		got, err := f.svc.Inbox(t.Context(), agent("boss"), mailapi.InboxRequest{Limit: 2})
+		require.NoError(t, err)
+		assert.Len(t, got.Messages, 2)
+		assert.True(t, got.More)
+	})
+	t.Run("mail to a workspace of another environment with the caller's id is not the caller's", func(t *testing.T) {
+		f := newFixture(t)
+		f.mem.add(mail.Message{Kind: mail.KindQuestion, From: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"}, To: mail.Party{Kind: mail.PartyAgent, Workspace: "boss", Environment: "remote"}, Body: "q"}, mail.StateQueued)
+		got, err := f.svc.Inbox(t.Context(), agent("boss"), mailapi.InboxRequest{MarkRead: true})
+		require.NoError(t, err)
+		assert.Equal(t, mail.StateQueued, f.mem.entries[0].State, "a message to the remote boss is not marked by the local one")
+		_ = got
+		counts, err := f.svc.Count(t.Context(), agent("boss"), mailapi.InboxRequest{})
+		require.NoError(t, err)
+		assert.Zero(t, counts.Unread)
+	})
 	t.Run("the default limit is 50", func(t *testing.T) {
 		f := newFixture(t)
 		for range 52 {
@@ -180,6 +231,16 @@ func TestServiceInbox(t *testing.T) {
 		got, err := f.svc.Inbox(t.Context(), agent("boss"), mailapi.InboxRequest{})
 		require.NoError(t, err)
 		assert.Len(t, got.Messages, 50)
+		assert.True(t, got.More)
+	})
+	t.Run("a limit over 1000 is cut to 1000", func(t *testing.T) {
+		f := newFixture(t)
+		for range 1002 {
+			f.mem.add(mail.Message{Kind: mail.KindNote, From: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"}, To: mail.Party{Kind: mail.PartyAgent, Workspace: "boss"}, Body: "n"}, mail.StateQueued)
+		}
+		got, err := f.svc.Inbox(t.Context(), agent("boss"), mailapi.InboxRequest{Limit: 5000})
+		require.NoError(t, err)
+		assert.Len(t, got.Messages, 1000)
 		assert.True(t, got.More)
 	})
 	t.Run("bad requests are usage errors", func(t *testing.T) {
@@ -217,6 +278,8 @@ func TestServiceInbox(t *testing.T) {
 		got, err = f.svc.Inbox(t.Context(), agent("boss"), mailapi.InboxRequest{WaitMS: 60, SinceSeq: 1})
 		require.NoError(t, err)
 		assert.Empty(t, got.Messages)
+		assert.NotNil(t, got.Messages)
+		assert.Equal(t, int64(1), got.NextSeq, "a timeout keeps since_seq")
 		assert.GreaterOrEqual(t, time.Since(start), 55*time.Millisecond)
 	})
 	t.Run("wait_ms returns within 50 ms of a message arriving", func(t *testing.T) {
@@ -329,6 +392,7 @@ func TestLongPollCap(t *testing.T) {
 			require.NoError(t, err)
 		}
 		assert.Zero(t, f.svc.polls.active("agent:boss"))
+		assert.Empty(t, f.svc.polls.slots, "an idle identity leaves no entry behind")
 	})
 	t.Run("a poll that finds news at once takes no slot", func(t *testing.T) {
 		f := newFixture(t)

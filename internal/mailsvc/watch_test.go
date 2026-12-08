@@ -105,6 +105,16 @@ func TestServiceWatch(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, rest.Messages, 3)
 	})
+	t.Run("exactly limit plus one messages are cut to the limit", func(t *testing.T) {
+		f := newFixture(t)
+		f.note(t, "kid", "parent", "from 1")
+		f.note(t, "boss", "kid", "to 2")
+		f.note(t, "kid", "parent", "from 3")
+		got, err := f.svc.Watch(t.Context(), person, mailapi.WatchRequest{Workspace: "kid", Limit: 2})
+		require.NoError(t, err)
+		assert.Len(t, got.Messages, 2)
+		assert.Equal(t, int64(2), got.NextSeq)
+	})
 	t.Run("wait_ms returns within 50 ms of a message to or from the workspace", func(t *testing.T) {
 		f := newFixture(t)
 		type res struct {
