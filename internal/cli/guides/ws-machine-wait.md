@@ -1,7 +1,7 @@
 # ws machine wait
 
 ```
-ws machine wait [--any] [--timeout <duration>] <workspace>...
+ws machine wait [--any] [--ignore-questions] [--timeout <duration>] <workspace>...
 ```
 
 Waits for children you started to finish, then prints each one's status,
@@ -32,6 +32,7 @@ previous read. So a child waiting on its own children isn't finished.
 | Flag                   | Meaning                                                      |
 | ---------------------- | ------------------------------------------------------------ |
 | `--any`                | Return when any one child has finished                       |
+| `--ignore-questions`   | Keep waiting although a child asked you a question or for an approval |
 | `--timeout <duration>` | Give up after this long, such as `90m`; default `60m`        |
 
 Output is always JSON; `--json` changes nothing.
@@ -159,6 +160,7 @@ child keeps the done steps its last snapshot showed, as `retained`.
 | Not one you started, or theirs                           | `not_descendant`      | 4    |
 | An item: finished with a failing verdict, or none        | `child_failed`        | 1    |
 | An item: still not finished at the timeout; run `wait` again | `wait_timeout`    | 1    |
+| An item: the child (or a descendant) asked you a question or for an approval; the item's `messages` name it, answer with `ws machine reply`, then `wait` again | `child_input` | 1 |
 
 On `child_failed` with outcome `missing`, read the child's log with
 `ws machine logs <id>` to see why it stopped; if it hit a usage limit,

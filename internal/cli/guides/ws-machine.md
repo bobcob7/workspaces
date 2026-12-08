@@ -94,6 +94,7 @@ Run `ws llm machine <op>` for each one's guide.
 | `roles add`: the name is taken; `roles rm`: a built-in | `role_exists`, `role_builtin` | 4 |
 | `wait`: a child failed, or had no verdict       | `child_failed`        | 1    |
 | `wait`: a child hadn't finished at the timeout  | `wait_timeout`        | 1    |
+| `wait`: a child asked you a question or for an approval | `child_input`  | 1    |
 | `memory`: a bad key, or a value over the limits | `memory_invalid`, `memory_full` | 2, 4 |
 | `memory`: your workspace isn't a loop run       | `not_loop_run`        | 4    |
 | `progress`: a bad name, note or step count        | `progress_invalid`    | 2    |
