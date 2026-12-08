@@ -368,10 +368,11 @@ func (a *App) appendStructuredResult(caller, verdict string, data []byte, dataPa
 		return fmt.Errorf("opening the transcript: %w", err)
 	}
 	payload := map[string]any{"verdict": verdict}
-	// Only small data goes inline; the rest is referenced by its file, which
-	// also keeps child-supplied data out of a transcript redactor that lacks
-	// the runner's secrets (design §3).
-	if len(data) <= maxInlineData {
+	// Only small data without strings goes inline. This process doesn't hold
+	// the runner's redactor, so a string could carry a secret the transcript
+	// would then show; data with strings is referenced by its file instead
+	// (design §3.3).
+	if len(data) <= maxInlineData && !hasString(data) {
 		payload["data"] = json.RawMessage(data)
 	} else {
 		payload["data_file"] = dataPath
@@ -384,6 +385,32 @@ func (a *App) appendStructuredResult(caller, verdict string, data []byte, dataPa
 		werr = cerr
 	}
 	return werr
+}
+
+// hasString reports whether the JSON in data holds a string value, or does
+// not decode (then it is kept out of the transcript too).
+func hasString(data []byte) bool {
+	var v any
+	if err := json.Unmarshal(data, &v); err != nil {
+		return true
+	}
+	return anyString(v)
+}
+
+func anyString(v any) bool {
+	switch x := v.(type) {
+	case string:
+		return true
+	case []any:
+		return slices.ContainsFunc(x, anyString)
+	case map[string]any:
+		for _, e := range x {
+			if anyString(e) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // errBlockedNotRun is the refusal of BLOCKED outside a loop run's own verdict.

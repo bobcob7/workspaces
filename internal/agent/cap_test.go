@@ -1,8 +1,8 @@
 package agent
 
 import (
-	"fmt"
 	json "encoding/json/v2"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -142,7 +142,7 @@ func TestNextSeq(t *testing.T) {
 	})
 	t.Run("a large file, a line near LineCap and a long v0 file all give the right seq", func(t *testing.T) {
 		dir := t.TempDir()
-		v1 := func(seq int, pad int) string {
+		v1 := func(seq, pad int) string {
 			return fmt.Sprintf(`{"v":1,"seq":%d,"time":"2026-12-08T10:00:00Z","step":0,"kind":"nudge","reason":"%s"}`+"\n", seq, strings.Repeat("x", pad))
 		}
 		var big strings.Builder

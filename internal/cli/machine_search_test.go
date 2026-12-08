@@ -13,6 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bobcob7/workspaces/internal/agent"
+	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/machine"
 	"github.com/bobcob7/workspaces/internal/runner"
 )
@@ -252,6 +254,147 @@ func TestApp_newMachineSearchCmd(t *testing.T) {
 	})
 }
 
+func TestApp_runMachineSearch_edges(t *testing.T) {
+	t.Run("a budget that exactly fits the file is more=false with no warning", func(t *testing.T) {
+		e := logsApp(t, nil, &claudeClientMock{})
+		l1, l2 := nudgeLine(t, 1, "needle first"), nudgeLine(t, 2, "needle second")
+		writeSearchLines(t, e, "a", l1, l2)
+		e.app.searchBudget = int64(len(l1) + len(l2) + 2)
+		got := runSearch(t, e, "needle", searchOpts())
+		assert.Len(t, got.Hits, 2)
+		assert.False(t, got.More)
+		assert.Empty(t, got.Warnings)
+	})
+	t.Run("the budget carries from one transcript to the next", func(t *testing.T) {
+		e := logsApp(t, nil, &claudeClientMock{})
+		l1, l2 := nudgeLine(t, 1, "needle one"), nudgeLine(t, 2, "needle two")
+		writeSearchLines(t, e, "plan", l1, l2)
+		writeSearchLines(t, e, "a", nudgeLine(t, 1, "needle a1"), nudgeLine(t, 2, "needle a2"))
+		// plan's file fits, with a byte or two over: a fresh budget per file would read all of a.
+		e.app.searchBudget = int64(len(l1)+len(l2)+2) + 10
+		got := runSearch(t, e, "needle", searchOpts())
+		assert.True(t, got.More)
+		assert.NotEmpty(t, got.Warnings)
+		assert.Len(t, got.Hits, 2)
+		for _, h := range got.Hits {
+			assert.Equal(t, "plan", h.ID)
+		}
+	})
+	t.Run("hits come in the order of the transcripts: the caller, then its descendants", func(t *testing.T) {
+		e := logsApp(t, nil, &claudeClientMock{})
+		for _, id := range []string{"b", "a1", "a", "plan"} {
+			writeSearchLines(t, e, id, nudgeLine(t, 1, "needle in "+id), nudgeLine(t, 2, "needle again in "+id))
+		}
+		got := runSearch(t, e, "needle", searchOpts())
+		var order []string
+		for _, h := range got.Hits {
+			if len(order) == 0 || order[len(order)-1] != h.ID {
+				order = append(order, h.ID)
+			}
+		}
+		require.Len(t, got.Hits, 8)
+		assert.Equal(t, "plan", order[0])
+		assert.Len(t, order, 4)
+	})
+	t.Run("a final line with no newline is still searched", func(t *testing.T) {
+		e := logsApp(t, nil, &claudeClientMock{})
+		files := runner.FilesFor(e.app.paths.State, "a")
+		require.NoError(t, os.MkdirAll(files.Dir, 0o700))
+		body := nudgeLine(t, 1, "needle one") + "\n" + nudgeLine(t, 2, "needle last")
+		require.NoError(t, os.WriteFile(files.Transcript(), []byte(body), 0o600))
+		got := runSearch(t, e, "needle", searchOpts())
+		require.Len(t, got.Hits, 2)
+		assert.Equal(t, int64(2), got.Hits[1].Seq)
+	})
+	t.Run("an over-long final line with no newline is skipped with a warning", func(t *testing.T) {
+		e := logsApp(t, nil, &claudeClientMock{})
+		files := runner.FilesFor(e.app.paths.State, "a")
+		require.NoError(t, os.MkdirAll(files.Dir, 0o700))
+		body := nudgeLine(t, 1, "needle one") + "\n" + nudgeLine(t, 2, strings.Repeat("x", 70<<10)+" needle")
+		require.NoError(t, os.WriteFile(files.Transcript(), []byte(body), 0o600))
+		got := runSearch(t, e, "needle", searchOpts())
+		require.Len(t, got.Hits, 1)
+		require.Len(t, got.Warnings, 1)
+		assert.Contains(t, got.Warnings[0], "64 KiB")
+	})
+	t.Run("an invalid --kinds is a usage error", func(t *testing.T) {
+		e := logsApp(t, nil, &claudeClientMock{})
+		opts := searchOpts()
+		opts.kinds = "nudge,,response"
+		err := e.app.runMachineSearch(t.Context(), "needle", opts)
+		assertCliCode(t, err, codeUsage)
+		assert.Empty(t, e.stdout.String())
+	})
+	t.Run("events written by agent.Transcript are found by their payload, not their envelope", func(t *testing.T) {
+		e := logsApp(t, nil, &claudeClientMock{})
+		files := runner.FilesFor(e.app.paths.State, "a")
+		require.NoError(t, os.MkdirAll(files.Dir, 0o700))
+		tr, err := agent.OpenTranscript(files.Transcript(), nil)
+		require.NoError(t, err)
+		require.NoError(t, tr.Write(agent.Event{Step: 1, Kind: agent.KindNudge, Payload: agent.NudgeEvent{Reason: "needle reason"}}))
+		require.NoError(t, tr.Write(agent.Event{Step: 2, Kind: agent.KindNudge, Payload: agent.NudgeEvent{Reason: "other"}}))
+		require.NoError(t, tr.Close())
+		got := runSearch(t, e, "needle", searchOpts())
+		require.Len(t, got.Hits, 1)
+		assert.Equal(t, int64(1), got.Hits[0].Seq)
+		assert.Equal(t, "nudge", got.Hits[0].Kind)
+		// Every top-level key the writer adds beside the payload stays out of the match.
+		raw, err := os.ReadFile(files.Transcript())
+		require.NoError(t, err)
+		var line map[string]any
+		require.NoError(t, json.Unmarshal([]byte(strings.SplitN(string(raw), "\n", 2)[0]), &line))
+		delete(line, "reason")
+		for k := range line {
+			assert.Contains(t, []string{"v", "seq", "time", "step", "kind"}, k, "the writer added an envelope key search doesn't know")
+		}
+		e.stdout.Reset()
+		assert.Empty(t, runSearch(t, e, `^(1|nudge|2026-)`, searchOpts()).Hits)
+	})
+}
+
+// useStatePaths makes the config loader return e's own paths, so a command run
+// through the root command reads the transcripts the test wrote.
+func useStatePaths(e *mockedApp) {
+	e.app.configs = &configLoaderMock{LoadFunc: func(string) (config.Paths, config.Config, error) {
+		return e.app.paths, testConfig(), nil
+	}}
+}
+
+func TestApp_newMachineSearchCmd_execute(t *testing.T) {
+	t.Run("the flags reach the options: --kinds, --limit and --child", func(t *testing.T) {
+		e := logsApp(t, nil, &claudeClientMock{})
+		files := runner.FilesFor(e.app.paths.State, "a")
+		require.NoError(t, os.MkdirAll(files.Dir, 0o700))
+		writeSearchLines(t, e, "a",
+			nudgeLine(t, 1, "needle nudge 1"),
+			transcriptLine(t, 2, "response", map[string]any{"text": "needle response"}),
+			nudgeLine(t, 3, "needle nudge 2"))
+		writeSearchLines(t, e, "a1", nudgeLine(t, 1, "needle in a1"))
+		useStatePaths(e)
+		require.Equal(t, exitOK, runMachine(t, e, "machine", "search", "--kinds", "nudge", "--limit", "1", "--child", "a", "needle"), e.stderr.String())
+		var got searchResult
+		require.NoError(t, json.Unmarshal(e.stdout.Bytes(), &got))
+		require.Len(t, got.Hits, 1)
+		assert.Equal(t, "a", got.Hits[0].ID)
+		assert.Equal(t, "nudge", got.Hits[0].Kind)
+		assert.True(t, got.More)
+	})
+	t.Run("without flags the default limit applies", func(t *testing.T) {
+		e := logsApp(t, nil, &claudeClientMock{})
+		lines := make([]string, 0, searchDefaultLimit+5)
+		for i := 1; i <= searchDefaultLimit+5; i++ {
+			lines = append(lines, nudgeLine(t, i, "needle"))
+		}
+		writeSearchLines(t, e, "a", lines...)
+		useStatePaths(e)
+		require.Equal(t, exitOK, runMachine(t, e, "machine", "search", "needle"), e.stderr.String())
+		var got searchResult
+		require.NoError(t, json.Unmarshal(e.stdout.Bytes(), &got))
+		assert.Len(t, got.Hits, searchDefaultLimit)
+		assert.True(t, got.More)
+	})
+}
+
 // the missing-dir case: a child with no transcript yet has no hits and no warning.
 func TestApp_runMachineSearch_noTranscript(t *testing.T) {
 	e := logsApp(t, nil, &claudeClientMock{})
@@ -259,4 +402,12 @@ func TestApp_runMachineSearch_noTranscript(t *testing.T) {
 	assert.Empty(t, got.Hits)
 	assert.Empty(t, got.Warnings)
 	assert.False(t, got.More)
+}
+
+func TestApp_newMachineLogsCmd_use(t *testing.T) {
+	e := logsApp(t, nil, &claudeClientMock{})
+	use := e.app.newMachineLogsCmd().Use
+	for _, flag := range []string{"--tail", "--format", "--kinds", "--since", "--follow", "--follow-timeout"} {
+		assert.Contains(t, use, flag)
+	}
 }

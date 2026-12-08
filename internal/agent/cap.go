@@ -92,7 +92,7 @@ func NextSeq(path string) (int64, error) {
 		if err != nil {
 			return 0, fmt.Errorf("reading transcript seq: %w", err)
 		}
-		return n + 1, nil //nolint:nilerr // a line that does not decode is v0; the reader reports it.
+		return n + 1, nil
 	}
 	return head.Seq + 1, nil
 }
