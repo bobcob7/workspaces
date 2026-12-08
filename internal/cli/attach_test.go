@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -21,7 +22,7 @@ func attachApp(t *testing.T) (*mockedApp, *claudeClientMock) {
 	e.app.stdinTerminal = func() bool { return true }
 	e.store.FindFunc = func(arg string) (workspace.Workspace, error) {
 		switch arg {
-		case "a", "sh", "rn":
+		case "a", "sh", "rn", "hl":
 			return workspace.Workspace{ID: arg, Path: "/cfg/workspaces/" + arg}, nil
 		}
 		return workspace.Workspace{}, workspace.ErrNotFound
@@ -31,6 +32,7 @@ func attachApp(t *testing.T) (*mockedApp, *claudeClientMock) {
 			{Workspace: workspace.Workspace{ID: "a"}, Session: &lifetime.Session{Kind: lifetime.KindAgent, ID: "s-a", Runner: lifetime.RunnerClaude}},
 			{Workspace: workspace.Workspace{ID: "sh"}, Session: &lifetime.Session{Kind: lifetime.KindShell}},
 			{Workspace: workspace.Workspace{ID: "rn"}, Session: &lifetime.Session{Kind: lifetime.KindAgent, ID: "rn-1", Runner: lifetime.RunnerWS}},
+			{Workspace: workspace.Workspace{ID: "hl"}, Session: &lifetime.Session{Kind: lifetime.KindAgent, ID: "hl-1", Runner: lifetime.RunnerClaudeHeadless}},
 		}}, nil
 	}
 	mock := &claudeClientMock{AttachFunc: func(context.Context, string) error { return nil }}
@@ -53,10 +55,41 @@ func TestApp_runAttach(t *testing.T) {
 		assert.Contains(t, err.Error(), "only a Claude agent can be attached")
 		assert.Empty(t, mock.AttachCalls())
 	})
-	t.Run("a ws runner workspace is refused", func(t *testing.T) {
+	t.Run("a ws runner workspace prints the live view and starts nothing", func(t *testing.T) {
 		e, mock := attachApp(t)
 		requireUsageError(t, e.app.runAttach(t.Context(), "", "rn"))
+		assert.Equal(t, "ws attach: rn is a ws runner agent (ws); there is no terminal to attach to.\n"+
+			"  Watch it live:     the desktop's Conversation tab, or  ws machine logs rn --follow --format text\n"+
+			"  Talk to it:        the desktop's message box, or  ws message send rn \"...\"   (an agent uses ws machine send)\n",
+			e.stderr.String())
 		assert.Empty(t, mock.AttachCalls())
+	})
+	t.Run("a headless workspace prints the live view and starts nothing", func(t *testing.T) {
+		e, mock := attachApp(t)
+		requireUsageError(t, e.app.runAttach(t.Context(), "", "hl"))
+		assert.Equal(t, "ws attach: hl is a headless agent (claude-headless); there is no terminal to attach to.\n"+
+			"  Watch it live:     the desktop's Conversation tab, or  ws machine logs hl --follow --format text\n"+
+			"  Talk to it:        the desktop's message box, or  ws message send hl \"...\"   (an agent uses ws machine send)\n",
+			e.stderr.String())
+		assert.Empty(t, mock.AttachCalls())
+	})
+	t.Run("--env to a headless or ws runner agent prints the live view and opens no terminal", func(t *testing.T) {
+		for _, c := range []struct{ runner, noun string }{
+			{"claude-headless", "a headless agent (claude-headless)"},
+			{"ws", "a ws runner agent (ws)"},
+		} {
+			t.Run(c.runner, func(t *testing.T) {
+				e, _, rec := newEnvOpApp(t, `{}`)
+				e.app.stdinTerminal = func() bool { return true }
+				writeRemoteSnapshot(t, e.app, rec, testNow(), remoteWorkspaces(remoteAgentWorkspace("api-bump", c.runner)))
+				err := e.app.runAttach(t.Context(), "linux-server", "api-bump")
+				requireUsageError(t, err)
+				assert.Equal(t, "ws attach: api-bump is "+c.noun+"; there is no terminal to attach to.\n"+
+					"  Watch it live:     the desktop's Conversation tab, or  ws machine logs api-bump --follow --format text\n"+
+					"  Talk to it:        the desktop's message box, or  ws message send api-bump \"...\"   (an agent uses ws machine send)\n",
+					e.stderr.String())
+			})
+		}
 	})
 	t.Run("stdin that isn't a terminal is refused", func(t *testing.T) {
 		e, mock := attachApp(t)
@@ -106,6 +139,13 @@ func TestApp_runAttach(t *testing.T) {
 		err := te.app.runAttach(t.Context(), "linux-server", "api-bump")
 		requireCode(t, codeEnvironmentOffline, err)
 	})
+}
+
+// remoteAgentWorkspace is a snapshot entry for workspace id whose session is
+// an agent on runner.
+func remoteAgentWorkspace(id, runner string) string {
+	return fmt.Sprintf(`{"id":%q,"name":null,"path":"/srv/workspaces/%s","created_at":"2026-10-19T10:00:00Z","session":{"kind":"agent","id":"%s-1","state":"running","pid":null,"stale":false,"runner":%q,"model":null,"ws_runner":null,"blocked":null},"hidden":false,"parent":null,"repos":[],"review":null,"loop_run":null}`,
+		id, id, id, runner)
 }
 
 func TestApp_newAttachCmd(t *testing.T) {
