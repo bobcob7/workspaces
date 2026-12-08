@@ -287,6 +287,24 @@ describe("ConversationView messages and approvals", () => {
     expect(outgoing).toHaveTextContent("Done it");
   });
 
+  it("heads a message row with its direction, sender and kind", async () => {
+    renderRunner([messageItem, outItem]);
+    const incoming = await screen.findByRole("group", { name: "Message from parent plan-1" });
+    expect(incoming).toHaveTextContent("From parent plan-1 · instruction");
+    expect(screen.getByRole("group", { name: "Message to person" })).toHaveTextContent("To person · answer");
+  });
+
+  it("disables both buttons while a decision is being sent, and sends it once", async () => {
+    const api = renderRunner([], [approval]);
+    vi.mocked(api.mailReply).mockImplementation(() => new Promise(() => undefined));
+    const allow = await screen.findByRole("button", { name: "Allow" });
+    await userEvent.click(allow);
+    expect(allow).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Deny" })).toBeDisabled();
+    await userEvent.setup({ pointerEventsCheck: 0 }).click(allow);
+    expect(api.mailReply).toHaveBeenCalledTimes(1);
+  });
+
   it("shows an approval card and allows it", async () => {
     const api = renderRunner([], [approval]);
     const card = await screen.findByRole("group", { name: "Approval requested" });

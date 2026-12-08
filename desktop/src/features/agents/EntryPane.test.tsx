@@ -567,6 +567,29 @@ describe("EntryPane for a claude-headless child", () => {
     expect(screen.queryByLabelText(/open message/)).not.toBeInTheDocument();
   });
 
+  it("shows no open-messages badge for a --bg agent", () => {
+    renderWithStore(<EntryPane entry={{ ...headless, runner: "claude", openMessages: 3 }} />, testStore());
+    expect(screen.queryByText("3 open")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/open message/)).not.toBeInTheDocument();
+  });
+
+  it("shows no conversation, message box or mail read for a remote runner", async () => {
+    const api = fakeApi();
+    const remoteRunner = { ...headless, key: "env:linux-server:h1", environment: "linux-server", environmentOnline: true };
+    const store = testStore({
+      api,
+      state: {
+        environments: { items: [remoteEnvironment()], loadedAt: Date.now(), error: null, latestRequestId: null, warnings: [], lastChoice: "local" },
+      },
+    });
+    renderWithStore(<EntryPane entry={remoteRunner} />, store);
+    await screen.findByText(remoteRunner.name);
+    expect(screen.queryByRole("log", { name: "Conversation" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Message" })).not.toBeInTheDocument();
+    expect(api.mailList).not.toHaveBeenCalled();
+    expect(api.readTranscript).not.toHaveBeenCalled();
+  });
+
   it("has a message box in the conversation and no terminal", async () => {
     renderWithStore(<EntryPane entry={headless} />, testStore());
     expect(await screen.findByRole("textbox", { name: "Message" })).toBeInTheDocument();
