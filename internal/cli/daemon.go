@@ -18,8 +18,10 @@ import (
 	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/daemon"
 	"github.com/bobcob7/workspaces/internal/envproto"
+	"github.com/bobcob7/workspaces/internal/envscope"
 	"github.com/bobcob7/workspaces/internal/machine"
 	"github.com/bobcob7/workspaces/internal/mail"
+	"github.com/bobcob7/workspaces/internal/mailsvc"
 	"github.com/bobcob7/workspaces/internal/proc"
 	"github.com/bobcob7/workspaces/internal/runner"
 )
@@ -76,9 +78,13 @@ func (a *App) runDaemonRun(ctx context.Context, origin string) error {
 		return newError(codeInternal, err)
 	}
 	cfg := a.supervisorConfig(exe)
-	sessions := claudehost.NewManager(a.headlessFactory(&cfg, log), 0)
+	// The daemon is the mailbox's one writer (design §4.4): this store, wrapped
+	// so that a write wakes the long-polls, serves the mail service and delivery.
+	store := mailsvc.NewNotifyingStore(mail.NewFileStore(cfg.StateDir, nil, mail.WithSingleWriter()))
+	sessions := claudehost.NewManager(a.headlessFactory(&cfg, store, log), 0)
 	sup := daemon.NewSupervisor(cfg, proc.Reader{}, daemon.OSStarter{}, sessions, log)
-	err = daemon.Serve(daemon.WithVersion(ctx, a.version), paths, origin, sup, a.daemonEnvironments(log), log)
+	svc := a.mailService(store, sessions, log)
+	err = daemon.Serve(daemon.WithVersion(ctx, a.version), paths, origin, sup, a.daemonEnvironments(log), log, daemon.WithMail(svc))
 	// A daemon that ends by a signal or the idle limit ends its headless
 	// sessions too; a stop request has already done it, and this is then a no-op.
 	sessions.Shutdown(context.WithoutCancel(ctx))
@@ -88,14 +94,13 @@ func (a *App) runDaemonRun(ctx context.Context, origin string) error {
 // headlessFactory builds the session of a claude-headless workspace for the
 // daemon: its files, its run, and an environment from the daemon's own, the
 // config's [runner.env] and secrets.env. The daemon is the session's owner.
-func (a *App) headlessFactory(cfg *daemon.SupervisorConfig, log *slog.Logger) claudehost.SessionFactory {
+func (a *App) headlessFactory(cfg *daemon.SupervisorConfig, store mail.Store, log *slog.Logger) claudehost.SessionFactory {
 	pid := os.Getpid()
 	startedAt, err := proc.Reader{}.StartTime(pid)
 	if err != nil {
 		log.Warn("reading the daemon's start time", "error", err)
 		startedAt = time.Now()
 	}
-	store := mail.NewFileStore(cfg.StateDir, nil)
 	return func(_ context.Context, id string) (*claudehost.Session, error) {
 		ws, err := a.workspaces.Find(id)
 		if err != nil {
@@ -124,6 +129,43 @@ func (a *App) headlessFactory(cfg *daemon.SupervisorConfig, log *slog.Logger) cl
 		}
 		return claudehost.NewSession(sc, a.headless, nil, nil, log), nil
 	}
+}
+
+// mailService is the daemon's mail service over store: the workspace tree
+// from the records, delivery woken by Notify, and a cancel's interrupt, both
+// through the headless sessions.
+func (a *App) mailService(store *mailsvc.NotifyingStore, sessions *claudehost.Manager, log *slog.Logger) *mailsvc.Service {
+	tree := mailTree{
+		workspaces: a.workspaces, state: a.paths.State, log: log,
+		self: func() envscope.Ref {
+			if ref, err := a.selfRef(); err == nil {
+				return ref
+			}
+			return localRef()
+		},
+	}
+	return mailsvc.New(store, tree, sessionNotifier{sessions: sessions, log: log}, time.Now,
+		mailsvc.WithInterrupter(sessions), mailsvc.WithLogger(log))
+}
+
+// sessionNotifier wakes a claude-headless session's delivery when mail for it
+// is stored. A workspace with no live session has nothing to wake.
+type sessionNotifier struct {
+	sessions *claudehost.Manager
+	log      *slog.Logger
+}
+
+// Notify asks workspace's session to deliver what the mailbox holds for it, in
+// the background: a store never waits for a model.
+func (n sessionNotifier) Notify(workspace string) {
+	if !n.sessions.Live(workspace) {
+		return
+	}
+	go func() {
+		if _, err := n.sessions.Deliver(context.Background(), workspace); err != nil {
+			n.log.Warn("delivering stored mail", "workspace", workspace, "error", err)
+		}
+	}()
 }
 
 // supervisorConfig is the daemon's supervisor settings for this config
