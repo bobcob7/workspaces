@@ -294,6 +294,12 @@ func (a *App) appendMail(ctx context.Context, m *mailActor, msg *mail.Message) (
 	if err != nil {
 		return mail.Entry{}, false, err
 	}
+	if toOtherEnvironment(&entry) {
+		a.flushRemoteMail(ctx, m, &entry)
+		if entry, err = a.mailEntry(ctx, m.root, got.ID); err != nil {
+			return mail.Entry{}, false, err
+		}
+	}
 	return entry, duplicate, nil
 }
 

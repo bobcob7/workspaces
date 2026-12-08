@@ -339,7 +339,7 @@ func (s *server) handleCallEnvironment(w http.ResponseWriter, r *http.Request) {
 // isScopeOp reports whether op is a scope operation POST /v1/scope/{op} serves (ADR 0082).
 func isScopeOp(op string) bool {
 	switch op {
-	case "envs", "spawn", "children", "child":
+	case "envs", "spawn", "children", "child", "mail":
 		return true
 	}
 	return false

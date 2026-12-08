@@ -77,6 +77,9 @@ func (o *agentOperations) Run(ctx context.Context, op string, args any) (json.Ra
 	if err := checkKind(args); err != nil {
 		return nil, err
 	}
+	if op == envproto.OpMailAppend {
+		return o.runAgent(ctx, op, args)
+	}
 	if strings.HasPrefix(op, "agent.") {
 		return o.runAgent(ctx, op, args)
 	}
@@ -102,6 +105,8 @@ func (o *agentOperations) dispatchAgent(ctx context.Context, op string, args any
 		return o.agentLogs(ctx, a)
 	case *envproto.SendArgs:
 		return o.agentSend(ctx, a)
+	case *envproto.MailAppendArgs:
+		return o.mailAppend(ctx, a)
 	case *envproto.WorkspaceArgs:
 		switch op {
 		case envproto.OpAgentStatus:

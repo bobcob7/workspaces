@@ -58,6 +58,8 @@ type App struct {
 	loopData *loop.DataStore
 	// mail is the mailbox ws machine send, ask, reply and inbox use (design §4.4).
 	mail mailStore
+	// remotePushes counts the messages this call pushed to other environments.
+	remotePushes int
 	// swept is what the removal pass removed before the command ran.
 	swept []lifetime.Removed
 	// warned are the command's own warnings, reported after the stores'.
@@ -289,6 +291,10 @@ func (a *App) newRootCmd() *cobra.Command {
 			// Commands for agents always print JSON (ADR 0046).
 			if isAgentCommand(cmd) {
 				a.global.json = true
+			}
+			// Every ws machine call retries the messages it left queued for another environment.
+			if isMachineCommand(cmd) {
+				a.retryRemoteMail(cmd.Context())
 			}
 		},
 	}
