@@ -76,6 +76,8 @@ func (a *App) newClaudeCmd() *cobra.Command {
 	}
 	addCreateFlags(cmd, &opts.name, &opts.offline)
 	cmd.Flags().BoolVar(&opts.hidden, "hidden", false, "hide the workspace from ws list and the desktop app's default views")
+	cmd.Flags().BoolVar(&opts.noPeerTools, "no-peer-tools", false, "start the session without Claude Code's SendMessage and ListAgents")
+	_ = cmd.Flags().MarkHidden("no-peer-tools") // the environment agent's flag for a child; not for people
 	cmd.Flags().StringVar(&project, "project", "", "set the new workspace's wiki project (\"\" clears it); a name is created if new")
 	cmd.Flags().StringVar(&opts.parent, "parent", "", "the workspace this one is removed with, or none; default: the one ws runs in")
 	cmd.Flags().StringVar(&opts.env, "env", "", "run it on this environment (ws env list); default: local, or the parent's")
@@ -570,6 +572,11 @@ func remoteCreateArgs(opts *claudeOptions, parent string) (*envproto.CreateArgs,
 		return nil, err
 	}
 	args.Prompt, args.Model = optional(prompt), optional(model)
+	// Absent means no peer tools on the environment, so only a start that keeps them says so.
+	if !opts.noPeerTools {
+		keep := true
+		args.PeerTools = &keep
+	}
 	return args, nil
 }
 

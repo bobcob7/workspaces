@@ -128,6 +128,7 @@ doesn't create a second workspace
 | `--name <name>` | Workspace name, shown by `ws list` and changed with [`ws rename`](ws-rename.md); the id derived from it, with a random suffix, also names the session |
 | `--offline`     | Don't fetch; use the cache as-is                            |
 | `--hidden`      | Hide the workspace from `ws list` (without `-a`) and the desktop app's default views; for helpers started by scripts or agents. See [`ws hide`](ws-hide.md) and [0043](../adrs/0043-hidden-workspaces.md) |
+| `--no-peer-tools` | Start the session without Claude Code's own `SendMessage` and `ListAgents`; set by `ws machine spawn` for its children, and by an environment for one started there |
 | `--parent <WORKSPACE>\|none` | The workspace this one is removed with ([0044](../adrs/0044-workspace-trees.md)); default: the workspace `ws` runs in, so an agent's helpers are its children; `none` for a top-level workspace |
 | `--env <name>`  | Create and run it on this environment (`ws env list`), not here; `local` is this machine. See [Environments](#environments) |
 | `--runner claude\|ws\|claude-headless` | Which agent runs it: Claude Code (the default), `ws`'s own runner, or `claude-headless`, headless Claude Code under the daemon (needs a prompt, never attaches, takes no `--endpoint`; see [ws machine](ws-machine.md)) ([0070](../adrs/0070-runner-agents-for-people-and-loops.md)) |

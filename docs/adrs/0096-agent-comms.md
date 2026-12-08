@@ -121,7 +121,8 @@ ancestors and descendants; the person may message any. `ws` fills `from`
 from the caller's workspace; a headless child also carries
 `WS_AGENT_WORKSPACE`, checked against the working directory. Person
 messages come only from `ws message` or the desktop, which refuse inside
-an agent's workspace.
+an agent's workspace. That refusal is guidance that relies on the strict
+deny list, not authentication (design §4.5, open question).
 
 **D3. Framing, and up messages never as input.** Messages to a child are
 one user turn `<ws-message id kind from relation thread reply-to>…</ws-message>`

@@ -287,6 +287,7 @@ func (a *App) runMachineSpawn(ctx context.Context, opts *machineSpawnOptions) er
 	if err = a.prepareResultSchema(opts, remote); err != nil {
 		return err
 	}
+	opts.noPeerTools = !a.config.ClaudeSendMessageFor(opts.role)
 	if remote {
 		return a.runRemoteSpawn(ctx, opts, caller, self)
 	}
@@ -299,7 +300,6 @@ func (a *App) runMachineSpawn(ctx context.Context, opts *machineSpawnOptions) er
 		return start(ctx, opts, caller)
 	}
 	opts.parent = caller
-	opts.noPeerTools = !a.config.ClaudeSendMessageFor(opts.role)
 	opts.result = func(r claudeResult) any {
 		return machineSpawnJSON{claudeResult: r, Role: optional(opts.role), Runner: lifetime.RunnerClaude, Model: optional(claudeModel(opts.claudeArgs))}
 	}

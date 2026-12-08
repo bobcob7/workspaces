@@ -18,9 +18,11 @@ import (
 
 // ws message is the person's side of the mailbox (design §8.3). A person, or
 // the desktop, writes to any workspace on this machine, and answers what was
-// sent to the person. An agent can't speak as the person: every subcommand is
-// refused (person_only) inside an agent's workspace and with WS_AGENT_WORKSPACE
-// set (design §4.5).
+// sent to the person. Every subcommand is refused (person_only) inside an
+// agent's workspace and with WS_AGENT_WORKSPACE set (design §4.5). That is
+// guidance, not authentication: an agent's shell controls its own env and
+// working directory. What keeps an agent from running it is the strict
+// policy's deny list (Bash(ws message *)); see design §4.5 "Open question".
 
 func (a *App) newMessageCmd() *cobra.Command {
 	cmd := &cobra.Command{
@@ -121,9 +123,12 @@ func (a *App) personWorkspace(arg string) (workspace.Workspace, []workspace.Work
 	return ws, list, nil
 }
 
-// checkPerson refuses (person_only) when the caller may be an agent: with
+// checkPerson refuses (person_only) when the caller looks like an agent: with
 // WS_AGENT_WORKSPACE set, or in a workspace that has an agent session (design
 // §4.5). Outside a workspace, or in one with no agent, a person may write.
+// It is a guard against mistakes, not a security boundary: both tests read
+// state an agent's shell can change (unset the variable, cd elsewhere), so it
+// relies on the strict deny list for the real barrier.
 func (a *App) checkPerson(ctx context.Context) error {
 	for _, kv := range a.environ {
 		if strings.HasPrefix(kv, agentWorkspaceEnv+"=") {

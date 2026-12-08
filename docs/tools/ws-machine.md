@@ -603,7 +603,7 @@ Messages between your workspace and its parent, ancestors and descendants (agent
 
 Limits: a body of 32 KiB, `data` of 64 KiB, 30 messages a minute and 300 an hour.
 
-Claude Code's own `SendMessage` and `ListAgents` are disallowed for a child started by `spawn` on `claude` (agent-comms design decision 5), so `send` is the way to reach a nested orchestrator. A role keeps them with `claude_send_message = true`.
+Claude Code's own `SendMessage` and `ListAgents` are disallowed for a `--bg` child started by `spawn` on `claude`, here or on an environment (agent-comms design decision 5; a person's own session, loop ticks and reviews keep them), so `send` is the way to reach a nested orchestrator. A role keeps them with `claude_send_message = true`.
 
 ```console
 $ ws machine ask parent --option v1 --option v2 --wait 5m "Which endpoint?"

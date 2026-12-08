@@ -82,6 +82,7 @@ Its workspace stays, even after it finishes, until the session is deleted
 | `--name <name>` | Name the workspace. The name is shown by `ws list` and can be changed with `ws rename`; the id is made from it once: lowercased, accents dropped, other characters become `-`, and 8 random hex digits added (`"Fix Login"` → `fix-login-d8efb24f`). Without it the id is generated, like `ws-20261018-k3f9qa` |
 | `--offline`     | Don't fetch; use the cache as it is. Uncached repos and refs fail |
 | `--hidden`      | Hide the workspace: `ws list` shows it only with `-a`, and the desktop app keeps it in a collapsed Hidden group that doesn't count as waiting for input. For helpers the user needn't follow; see `ws llm hide` |
+| `--no-peer-tools` | Start the session without Claude Code's own `SendMessage` and `ListAgents`; set by `ws machine spawn` for its children, and by an environment for one started there |
 | `--parent <id>\|none` | The workspace this one is removed with; default: the workspace you run `ws` in, so a helper you start is yours. `none` for work meant to outlive you |
 | `--project <name>` | Set the wiki project of the new workspace, creating the project if needed; `--project ""` clears it. Local workspaces only |
 | `--env <name>` | Run it on this environment (`ws env list`); default: local, or the parent's. See above |

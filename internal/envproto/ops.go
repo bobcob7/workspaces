@@ -148,6 +148,10 @@ type CreateArgs struct {
 	// Scope and Spawn are omitted when nil, so an agent without scopes sees today's bytes (ADR 0082).
 	Scope *ScopeGrant `json:"scope,omitempty"`
 	Spawn *SpawnInfo  `json:"spawn,omitempty"`
+	// PeerTools true keeps Claude Code's own SendMessage and ListAgents for a
+	// KindClaude agent. Absent or false, the environment starts it without
+	// them (ADR 0096 decision 5). Optional, so an older sender is safe by default.
+	PeerTools *bool `json:"peer_tools,omitempty"`
 }
 
 // ListArgs are the arguments of workspace.list.
