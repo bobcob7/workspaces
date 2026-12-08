@@ -148,6 +148,16 @@ func TestSingleWriterQueryReadsNoFile(t *testing.T) {
 	assert.Equal(t, StateRead, got[0].State)
 }
 
+func TestSingleWriterQueryDoesNotTouchLoadedLog(t *testing.T) {
+	s, dir := newSingleStore(t, steppingClock())
+	_, err := s.Append(t.Context(), root, agentMsg("a", "b", KindNote, "one"))
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(logPath(dir)))
+	got, err := s.Query(t.Context(), root, Query{})
+	require.NoError(t, err)
+	require.Len(t, got, 1, "a loaded view answers without touching the log file")
+}
+
 func TestSingleWriterNoLockFile(t *testing.T) {
 	s, dir := newSingleStore(t, steppingClock())
 	_, err := s.Append(t.Context(), root, agentMsg("a", "b", KindNote, "one"))

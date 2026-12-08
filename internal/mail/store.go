@@ -43,7 +43,8 @@ type folded struct {
 	entries []Entry
 	byID    map[string]int
 	lastSeq int64
-	lines   int // lines read or written so far, for warnings
+	lines   int  // lines read or written so far, for warnings
+	stale   bool // a write failed, so the view may differ from the file: reload it
 }
 
 // FileStore is the Store over CONFIG_DIR/state/<root>/mail/log.jsonl, under
@@ -188,6 +189,7 @@ func (s *FileStore) write(lg *folded, root, dir string, l logLine, fold bool) er
 		return fmt.Errorf("encoding a mailbox line: %w", err)
 	}
 	if err := writeBytes(dir, b); err != nil {
+		lg.stale = true // the line may be in the file though not in the view
 		return err
 	}
 	if fold {
@@ -211,7 +213,7 @@ func (s *FileStore) view(root string) *rootView {
 
 // ensureLoaded loads rv from the log once. The caller holds rv.mu.
 func (s *FileStore) ensureLoaded(rv *rootView, root, dir string) error {
-	if rv.loaded {
+	if rv.loaded && !rv.lg.stale {
 		return nil
 	}
 	lg, err := s.loadSingle(root, dir)
@@ -336,17 +338,11 @@ func (s *FileStore) Query(ctx context.Context, root string, q Query) ([]Entry, e
 	if err != nil {
 		return nil, err
 	}
+	if s.single {
+		return s.querySingle(root, dir, &q)
+	}
 	if _, statErr := os.Stat(filepath.Join(dir, logFile)); errors.Is(statErr, fs.ErrNotExist) {
 		return nil, nil
-	}
-	if s.single {
-		rv := s.view(root)
-		rv.mu.Lock()
-		defer rv.mu.Unlock()
-		if loadErr := s.ensureLoaded(rv, root, dir); loadErr != nil {
-			return nil, loadErr
-		}
-		return rv.lg.query(&q), nil
 	}
 	unlock, err := lockfile.Shared(ctx, filepath.Join(dir, lockFile))
 	if err != nil {
@@ -358,6 +354,22 @@ func (s *FileStore) Query(ctx context.Context, root string, q Query) ([]Entry, e
 		return nil, err
 	}
 	return lg.query(&q), nil
+}
+
+// querySingle answers q from the view. Once the view is loaded the log file is not touched.
+func (s *FileStore) querySingle(root, dir string, q *Query) ([]Entry, error) {
+	rv := s.view(root)
+	rv.mu.Lock()
+	defer rv.mu.Unlock()
+	if !rv.loaded {
+		if _, err := os.Stat(filepath.Join(dir, logFile)); errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+	}
+	if err := s.ensureLoaded(rv, root, dir); err != nil {
+		return nil, err
+	}
+	return rv.lg.query(q), nil
 }
 
 // query returns the entries that match q, up to its limit.
