@@ -646,6 +646,42 @@ func TestApp_runMachineSpawn_peerTools(t *testing.T) {
 	})
 }
 
+func TestApp_runMachineSpawn_remotePeerTools(t *testing.T) {
+	spawnRemote := func(t *testing.T, e *claudeEnv, opts *machineSpawnOptions) envproto.CreateArgs {
+		t.Helper()
+		e.app.global.json = true
+		writeCallerScope(t, e.app.paths.State, linuxRef)
+		host := serveScopeHost(t, e.app, scopeOK(t, map[string]any{
+			"id": "x", "session": "e8cdf5d8", "path": "/cfg/workspaces/x", "parent": nil, "repos": []any{},
+			"warnings": []string{}, "runner": "claude", "model": nil, "ws_runner": nil, "scope": []string{"local", "linux"},
+		}))
+		opts.target = linuxRef.Name
+		require.NoError(t, e.app.runMachineSpawn(t.Context(), opts))
+		calls := host.Calls()
+		require.Len(t, calls, 1)
+		var args envproto.ScopeSpawnArgs
+		require.NoError(t, json.Unmarshal(calls[0].args, &args))
+		return args.Create
+	}
+	t.Run("a remote child with no role leaves peer_tools absent, so the environment disallows them", func(t *testing.T) {
+		create := spawnRemote(t, roleSpawnEnv(t), spawnOptions("fix it"))
+		assert.Nil(t, create.PeerTools)
+	})
+	t.Run("a remote role's child leaves peer_tools absent unless the role sets claude_send_message", func(t *testing.T) {
+		create := spawnRemote(t, roleSpawnEnv(t), roleSpawnOptions())
+		assert.Nil(t, create.PeerTools)
+	})
+	t.Run("a remote child of a role that sets claude_send_message carries peer_tools true", func(t *testing.T) {
+		e := roleSpawnEnv(t)
+		cfg := testConfig()
+		cfg.Runner.Roles = map[string]config.RunnerRole{"implementer": {ClaudeSendMessage: true}}
+		e.app.config = cfg
+		create := spawnRemote(t, e, roleSpawnOptions())
+		require.NotNil(t, create.PeerTools)
+		assert.True(t, *create.PeerTools)
+	})
+}
+
 func TestClaudeModel(t *testing.T) {
 	t.Run("no --model is no model", func(t *testing.T) {
 		assert.Empty(t, claudeModel([]string{"fix it", "--permission-mode", "auto"}))

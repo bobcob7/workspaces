@@ -95,6 +95,19 @@ func TestApp_newClaudeCmd(t *testing.T) {
 	})
 }
 
+func TestApp_claudeNoPeerToolsFlag(t *testing.T) {
+	e := newClaudeEnv(t)
+	e.app.newStores = func(config.Paths, config.Config) stores {
+		return stores{cache: stubCache(), workspaces: e.store, lifetime: stubLifetime()}
+	}
+	cmd := e.app.newClaudeCmd()
+	cmd.SetContext(t.Context())
+	require.NoError(t, cmd.ParseFlags([]string{"--no-peer-tools", "buff-bear", "--", "fix it"}))
+	require.NoError(t, cmd.RunE(cmd, cmd.Flags().Args()))
+	require.Len(t, e.claude.StartCalls(), 1)
+	assert.Equal(t, claude.PeerTools(), e.claude.StartCalls()[0].Opts.DisallowedTools)
+}
+
 func TestApp_artifactHints(t *testing.T) {
 	t.Run("a reference to an artifact gets the hint line after the prompt", func(t *testing.T) {
 		e, id := hintEnv(t)
@@ -1168,7 +1181,7 @@ func TestApp_runClaude_environment(t *testing.T) {
 		assert.Equal(t, envproto.OpWorkspaceCreate, call.Req.Op)
 		assert.True(t, envproto.ValidRequestID(call.Req.RequestID))
 		assert.Equal(t, testNow().Add(10*time.Minute), call.Req.Deadline)
-		assert.JSONEq(t, `{"kind":"claude","specs":["buff-bear"],"name":"fix","parent":null,"hidden":true,"offline":false,"prompt":"fix it","model":"opus","endpoint":null}`, string(call.Req.Args))
+		assert.JSONEq(t, `{"kind":"claude","specs":["buff-bear"],"name":"fix","parent":null,"hidden":true,"offline":false,"prompt":"fix it","model":"opus","endpoint":null,"peer_tools":true}`, string(call.Req.Args))
 		assert.Empty(t, e.store.CreateCalls())
 		assert.Empty(t, e.claude.StartCalls())
 	})
