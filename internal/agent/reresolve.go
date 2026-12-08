@@ -53,19 +53,19 @@ func (r *run) failedRetry(res *Resolution) error {
 	if res.Target.Endpoint != "" {
 		name = res.Target.Endpoint
 	}
-	r.record(kindRetry, RetryEvent{Attempt: r.spent, Error: res.Failed.Error(), Endpoint: name})
+	r.record(KindRetry, RetryEvent{Attempt: r.spent, Error: res.Failed.Error(), Endpoint: name})
 	return res.Failed
 }
 
 func (r *run) warn(w ConfigWarning) {
-	r.record(kindConfigWarning, ConfigWarningEvent{Code: w.Code, Message: w.Message, KeptEndpoint: r.target.Endpoint})
+	r.record(KindConfigWarning, ConfigWarningEvent{Code: w.Code, Message: w.Message, KeptEndpoint: r.target.Endpoint})
 	r.agent.log.Warn("configuration not used", "code", w.Code)
 }
 
 // reject keeps the target, remembers the rejection for the exit, and records it.
 func (r *run) reject(rej Rejection, reason string, attempt *int) {
 	r.rejection = &rej
-	r.record(kindEndpointRejected, EndpointRejectedEvent{
+	r.record(KindEndpointRejected, EndpointRejectedEvent{
 		Reason:       reason,
 		Attempt:      attempt,
 		Endpoint:     rej.Endpoint,
@@ -94,7 +94,7 @@ func (r *run) switchTo(res *Resolution, reason string, attempt *int) {
 		return
 	}
 	from := r.target
-	r.record(kindEndpointChanged, changedEvent(&from, res, reason, attempt))
+	r.record(KindEndpointChanged, changedEvent(&from, res, reason, attempt))
 	r.target = res.Target
 	r.applyCompaction(msgs, ev)
 	if from.API != r.target.API {

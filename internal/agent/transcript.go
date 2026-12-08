@@ -11,59 +11,90 @@ import (
 	"github.com/bobcob7/workspaces/internal/llm"
 )
 
-// Event kinds (reference.md, "transcript.jsonl").
-const (
-	kindStart            = "start"
-	kindRequest          = "request"
-	kindResponse         = "response"
-	kindToolResult       = "tool_result"
-	kindInvalidCall      = "invalid_call"
-	kindNudge            = "nudge"
-	kindCompaction       = "compaction"
-	kindTruncated        = "truncated"
-	kindRetry            = "retry"
-	kindEndpointChanged  = "endpoint_changed"
-	kindEndpointRejected = "endpoint_rejected"
-	kindConfigWarning    = "config_warning"
-	kindExit             = "exit"
-)
-
 // Transcript appends redacted events to a run's transcript.jsonl.
 type Transcript struct {
 	file     *os.File
 	redactor *tools.Redactor
+	seq      int64 // the next event's seq
+	size     int64 // bytes in the file, including what was there at open
+	capped   bool  // FileCap was reached and the size marker written
 }
 
 // Event is one transcript line. Payload is one of the kind's structs; Tail
 // and ReadHistory return pointers to them.
 type Event struct {
+	V       int // 0 when read from a v0 line; the writer always writes SchemaVersion
+	Seq     int64
 	Time    time.Time
 	Step    int
 	Kind    string
 	Payload any
 }
 
-// OpenTranscript opens path for appending, mode 0o600.
+// OpenTranscript opens path for appending, mode 0o600. The next event
+// continues the file's seq (see NextSeq).
 func OpenTranscript(path string, r *tools.Redactor) (*Transcript, error) {
+	seq, err := NextSeq(path)
+	if err != nil {
+		return nil, err
+	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
+		return nil, fmt.Errorf("opening transcript: %w", err)
+	}
+	info, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
 		return nil, fmt.Errorf("opening transcript: %w", err)
 	}
 	if r == nil {
 		r = tools.NewRedactor()
 	}
-	return &Transcript{file: f, redactor: r}, nil
+	return &Transcript{file: f, redactor: r, seq: seq, size: info.Size()}, nil
 }
 
-// Write appends ev, with every string field redacted.
-func (t *Transcript) Write(ev Event) error {
+// Write appends ev, with every string field redacted and capped (design
+// §3.3). Past FileCap it writes one size marker, then only the kinds that
+// design section keeps, with message bodies dropped.
+func (t *Transcript) Write(ev Event) error { //nolint:gocritic // hugeParam: Event is passed by value, as design section 3.4 states.
+	if !t.capped && t.size >= FileCap {
+		t.capped = true
+		marker := Event{Time: ev.Time, Step: ev.Step, Kind: KindTruncated, Payload: map[string]any{"reason": "size"}}
+		if err := t.writeLine(marker); err != nil {
+			return err
+		}
+	}
+	if t.capped && !keptWhenCapped(ev.Kind) {
+		return nil
+	}
+	return t.writeLine(ev)
+}
+
+// keptWhenCapped reports whether a transcript past FileCap still takes the
+// kind (design §3.3).
+func keptWhenCapped(kind string) bool {
+	switch kind {
+	case KindStart, KindUsage, KindResult, KindStructuredResult, KindBlocked,
+		KindInterrupted, KindRestart, KindExit, KindMessageIn, KindMessageOut:
+		return true
+	}
+	return false
+}
+
+// writeLine encodes ev with the next seq and writes it as one line.
+func (t *Transcript) writeLine(ev Event) error { //nolint:gocritic // hugeParam: Event is passed by value, as design section 3.4 states.
+	ev.V = SchemaVersion
+	ev.Seq = t.seq
 	line, err := t.encode(ev)
 	if err != nil {
 		return err
 	}
-	if _, err := t.file.Write(append(line, '\n')); err != nil {
+	line = append(line, '\n')
+	if _, err := t.file.Write(line); err != nil {
 		return fmt.Errorf("writing transcript: %w", err)
 	}
+	t.seq++
+	t.size += int64(len(line))
 	return nil
 }
 
@@ -73,25 +104,63 @@ func (t *Transcript) Close() error {
 }
 
 type eventHead struct {
+	V    int       `json:"v"`
+	Seq  int64     `json:"seq"`
 	Time time.Time `json:"time"`
 	Step int       `json:"step"`
 	Kind string    `json:"kind"`
 }
 
-func (t *Transcript) encode(ev Event) ([]byte, error) {
-	head, err := json.Marshal(eventHead{Time: ev.Time, Step: ev.Step, Kind: ev.Kind})
-	if err != nil {
-		return nil, fmt.Errorf("encoding event head: %w", err)
-	}
-	body, err := json.Marshal(ev.Payload)
+// encode redacts ev, then caps it. Redacting first matters: a cut through a
+// secret would leave a fragment the redactor no longer recognises.
+func (t *Transcript) encode(ev Event) ([]byte, error) { //nolint:gocritic // hugeParam: Event is passed by value, as design section 3.4 states.
+	body, err := payloadObject(ev.Payload)
 	if err != nil {
 		return nil, fmt.Errorf("encoding %s: %w", ev.Kind, err)
 	}
-	var generic any
-	if err = json.Unmarshal(body, &generic); err != nil {
-		return nil, fmt.Errorf("decoding %s: %w", ev.Kind, err)
+	redacted, ok := t.redact(body).(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("redacting %s: not an object", ev.Kind)
 	}
-	body, err = json.Marshal(t.redact(generic))
+	if t.capped && (ev.Kind == KindMessageIn || ev.Kind == KindMessageOut) {
+		delete(redacted, "body")
+	}
+	ev.Payload = redacted
+	if err := CapEvent(&ev); err != nil {
+		return nil, fmt.Errorf("capping %s: %w", ev.Kind, err)
+	}
+	return encodeEvent(ev)
+}
+
+// payloadObject is a payload as a decoded JSON object. A nil payload is the
+// empty object.
+func payloadObject(payload any) (map[string]any, error) {
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return nil, fmt.Errorf("encoding payload: %w", err)
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return nil, fmt.Errorf("decoding payload: %w", err)
+	}
+	if obj == nil {
+		obj = map[string]any{}
+	}
+	return obj, nil
+}
+
+// encodeEvent is ev as one transcript object: the head, then the payload's
+// fields. It does not redact or cap; the writer does that first.
+func encodeEvent(ev Event) ([]byte, error) { //nolint:gocritic // hugeParam: Event is passed by value, as design section 3.4 states.
+	head, err := json.Marshal(eventHead{V: ev.V, Seq: ev.Seq, Time: ev.Time, Step: ev.Step, Kind: ev.Kind})
+	if err != nil {
+		return nil, fmt.Errorf("encoding event head: %w", err)
+	}
+	obj, err := payloadObject(ev.Payload)
+	if err != nil {
+		return nil, fmt.Errorf("encoding %s: %w", ev.Kind, err)
+	}
+	body, err := json.Marshal(obj)
 	if err != nil {
 		return nil, fmt.Errorf("encoding %s: %w", ev.Kind, err)
 	}
@@ -100,16 +169,8 @@ func (t *Transcript) encode(ev Event) ([]byte, error) {
 
 // MarshalJSON is ev as one transcript object, the head then the payload's
 // fields. Events are redacted when they are written, so this doesn't again.
-func (ev Event) MarshalJSON() ([]byte, error) {
-	head, err := json.Marshal(eventHead{Time: ev.Time, Step: ev.Step, Kind: ev.Kind})
-	if err != nil {
-		return nil, fmt.Errorf("encoding event head: %w", err)
-	}
-	body, err := json.Marshal(ev.Payload)
-	if err != nil {
-		return nil, fmt.Errorf("encoding %s: %w", ev.Kind, err)
-	}
-	return joinObjects(head, body), nil
+func (ev Event) MarshalJSON() ([]byte, error) { //nolint:gocritic // hugeParam: Event is passed by value, as design section 3.4 states.
+	return encodeEvent(ev)
 }
 
 // redact replaces the strings in a decoded JSON value, recursively.
@@ -158,7 +219,7 @@ func ReadHistory(path string) ([]llm.Message, int, error) {
 	return history, step, nil
 }
 
-func replay(history []llm.Message, ev Event) []llm.Message {
+func replay(history []llm.Message, ev Event) []llm.Message { //nolint:gocritic // hugeParam: Event is passed by value, as design section 3.4 states.
 	switch p := ev.Payload.(type) {
 	case *StartEvent:
 		if len(history) == 0 && len(p.Messages) > 1 {
@@ -224,36 +285,36 @@ func decodeEvent(line []byte) (Event, error) {
 	if err := json.Unmarshal(line, payload); err != nil {
 		return Event{}, fmt.Errorf("decoding %s: %w", head.Kind, err)
 	}
-	return Event{Time: head.Time, Step: head.Step, Kind: head.Kind, Payload: payload}, nil
+	return Event{V: head.V, Seq: head.Seq, Time: head.Time, Step: head.Step, Kind: head.Kind, Payload: payload}, nil
 }
 
 func newPayload(kind string) any {
 	switch kind {
-	case kindStart:
+	case KindStart:
 		return new(StartEvent)
-	case kindRequest:
+	case KindRequest:
 		return new(RequestEvent)
-	case kindResponse:
+	case KindResponse:
 		return new(ResponseEvent)
-	case kindToolResult:
+	case KindToolResult:
 		return new(ToolResultEvent)
-	case kindInvalidCall:
+	case KindInvalidCall:
 		return new(InvalidCallEvent)
-	case kindNudge:
+	case KindNudge:
 		return new(NudgeEvent)
-	case kindCompaction:
+	case KindCompaction:
 		return new(CompactionEvent)
-	case kindTruncated:
+	case KindTruncated:
 		return new(TruncatedEvent)
-	case kindRetry:
+	case KindRetry:
 		return new(RetryEvent)
-	case kindEndpointChanged:
+	case KindEndpointChanged:
 		return new(EndpointChangedEvent)
-	case kindEndpointRejected:
+	case KindEndpointRejected:
 		return new(EndpointRejectedEvent)
-	case kindConfigWarning:
+	case KindConfigWarning:
 		return new(ConfigWarningEvent)
-	case kindExit:
+	case KindExit:
 		return new(ExitEvent)
 	}
 	return new(map[string]any)

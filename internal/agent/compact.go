@@ -260,5 +260,5 @@ func (r *run) applyCompaction(msgs []llm.Message, ev CompactionEvent) {
 	r.history = msgs
 	r.lastPrompt = 0
 	r.measured = 0
-	r.record(kindCompaction, ev)
+	r.record(KindCompaction, ev)
 }

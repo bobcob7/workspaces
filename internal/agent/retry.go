@@ -45,7 +45,7 @@ func (r *run) retry(ctx context.Context, err error) *exitInfo {
 }
 
 func (r *run) recordRetry(err error, wait time.Duration) {
-	r.record(kindRetry, RetryEvent{Attempt: r.spent, Error: err.Error(), WaitMS: wait.Milliseconds(), Endpoint: r.target.Endpoint})
+	r.record(KindRetry, RetryEvent{Attempt: r.spent, Error: err.Error(), WaitMS: wait.Milliseconds(), Endpoint: r.target.Endpoint})
 }
 
 func interrupted() *exitInfo {

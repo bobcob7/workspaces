@@ -253,7 +253,7 @@ func (r *run) send(ctx context.Context) (llm.Response, *exitInfo) {
 	r.spent = 0
 	r.sent = r.estimate()
 	r.step++
-	r.record(kindRequest, RequestEvent{Messages: len(r.history), Tools: len(r.agent.cfg.Tools.Definitions()), EstimatedTokens: r.sent})
+	r.record(KindRequest, RequestEvent{Messages: len(r.history), Tools: len(r.agent.cfg.Tools.Definitions()), EstimatedTokens: r.sent})
 	for {
 		resp, err := r.attempt(ctx)
 		if err == nil {
@@ -303,7 +303,7 @@ func (r *run) accept(resp *llm.Response) {
 		r.lastPrompt = 0
 		r.measured = 0
 	}
-	r.record(kindResponse, responseEvent(resp))
+	r.record(KindResponse, responseEvent(resp))
 	msg := resp.Message
 	msg.Role = llm.RoleAssistant
 	r.history = append(r.history, msg)
@@ -317,7 +317,7 @@ func (r *run) checkTruncation(u llm.Usage) {
 		return
 	}
 	r.truncations++
-	r.record(kindTruncated, TruncatedEvent{EstimatedTokens: r.sent, PromptTokens: u.InputTokens})
+	r.record(KindTruncated, TruncatedEvent{EstimatedTokens: r.sent, PromptTokens: u.InputTokens})
 	if r.truncations >= 2 {
 		r.truncatedTo = u.InputTokens
 	}
@@ -350,7 +350,7 @@ func toolCallViews(calls []llm.ToolCall) []toolCallView {
 }
 
 func (r *run) finish(ex exitInfo) Outcome {
-	r.record(kindExit, ExitEvent{Reason: ex.reason, Message: ex.message, Verdict: nullableString(ex.verdict)})
+	r.record(KindExit, ExitEvent{Reason: ex.reason, Message: ex.message, Verdict: nullableString(ex.verdict)})
 	r.setState("exited")
 	return Outcome{Exit: ex.reason, Message: ex.message, Verdict: ex.verdict, Usage: r.usage, Steps: r.step, Endpoints: r.endpoints}
 }
@@ -367,7 +367,7 @@ func (r *run) recordStart(resume bool) {
 	for _, def := range r.agent.cfg.Tools.Definitions() {
 		names = append(names, def.Name)
 	}
-	r.record(kindStart, StartEvent{
+	r.record(KindStart, StartEvent{
 		Model:         r.target.Model,
 		ModelAlias:    r.agent.cfg.ModelAlias,
 		Endpoint:      r.target.Endpoint,
