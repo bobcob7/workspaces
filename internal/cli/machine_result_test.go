@@ -32,8 +32,8 @@ func TestApp_runMachineResult(t *testing.T) {
 		e := newMachineApp(t)
 		e.app.global.json = true
 		file := writeReportFile(t, []byte("# Report\n"))
-		require.NoError(t, e.app.runMachineResult("pass", file))
-		want := fmt.Sprintf(`{"id":"plan","root":"boss","role":null,"result":{"verdict":"PASS","outcome":"pass","report":%q,"recorded_at":%q},"warnings":[]}`,
+		require.NoError(t, e.app.runMachineResult("pass", file, ""))
+		want := fmt.Sprintf(`{"id":"plan","root":"boss","role":null,"result":{"verdict":"PASS","outcome":"pass","report":%q,"recorded_at":%q,"data":null,"data_file":null},"warnings":[]}`,
 			reportPath(e, "boss", "plan"), formatTime(testNow()))
 		assert.JSONEq(t, want, e.stdout.String())
 		kept, err := os.ReadFile(reportPath(e, "boss", "plan"))
@@ -43,10 +43,10 @@ func TestApp_runMachineResult(t *testing.T) {
 	t.Run("a verdict without a report deletes the earlier one", func(t *testing.T) {
 		e := newMachineApp(t)
 		e.app.global.json = true
-		require.NoError(t, e.app.runMachineResult("pass", writeReportFile(t, []byte("first"))))
+		require.NoError(t, e.app.runMachineResult("pass", writeReportFile(t, []byte("first")), ""))
 		e.stdout.Reset()
-		require.NoError(t, e.app.runMachineResult("FAIL", ""))
-		assert.JSONEq(t, `{"verdict":"FAIL","outcome":"fail","report":null,"recorded_at":"`+formatTime(testNow())+`"}`,
+		require.NoError(t, e.app.runMachineResult("FAIL", "", ""))
+		assert.JSONEq(t, `{"verdict":"FAIL","outcome":"fail","report":null,"recorded_at":"`+formatTime(testNow())+`","data":null,"data_file":null}`,
 			jsonField(t, e.stdout.String(), "result"))
 		_, err := os.Stat(reportPath(e, "boss", "plan"))
 		assert.ErrorIs(t, err, os.ErrNotExist)
@@ -54,14 +54,14 @@ func TestApp_runMachineResult(t *testing.T) {
 	t.Run("reads the report from stdin", func(t *testing.T) {
 		e := newMachineApp(t)
 		e.app.stdin = strings.NewReader("ok")
-		require.NoError(t, e.app.runMachineResult("pass", "-"))
+		require.NoError(t, e.app.runMachineResult("pass", "-", ""))
 		kept, err := os.ReadFile(reportPath(e, "boss", "plan"))
 		require.NoError(t, err)
 		assert.Equal(t, "ok", string(kept))
 	})
 	t.Run("a verdict that isn't a verdict is result_invalid", func(t *testing.T) {
 		e := newMachineApp(t)
-		requireCode(t, codeResultInvalid, e.app.runMachineResult("no way", ""))
+		requireCode(t, codeResultInvalid, e.app.runMachineResult("no way", "", ""))
 	})
 	t.Run("a verdict outside the role's lists is result_invalid", func(t *testing.T) {
 		e := newMachineApp(t)
@@ -70,33 +70,33 @@ func TestApp_runMachineResult(t *testing.T) {
 			Pass: []string{"PASS", "FLAKY"},
 			Fail: []string{"FAIL"},
 		}))
-		err := e.app.runMachineResult("APPROVED", "")
+		err := e.app.runMachineResult("APPROVED", "", "")
 		requireCode(t, codeResultInvalid, err)
 		require.ErrorContains(t, err, "verdict APPROVED isn't one of role reviewer's: PASS, FLAKY, FAIL")
-		require.NoError(t, e.app.runMachineResult("flaky", ""))
+		require.NoError(t, e.app.runMachineResult("flaky", "", ""))
 	})
 	t.Run("an empty report is result_invalid", func(t *testing.T) {
 		e := newMachineApp(t)
-		requireCode(t, codeResultInvalid, e.app.runMachineResult("PASS", writeReportFile(t, nil)))
+		requireCode(t, codeResultInvalid, e.app.runMachineResult("PASS", writeReportFile(t, nil), ""))
 	})
 	t.Run("a report over the limit is result_invalid", func(t *testing.T) {
 		e := newMachineApp(t)
 		big := make([]byte, machine.MaxReportSize+1)
-		requireCode(t, codeResultInvalid, e.app.runMachineResult("PASS", writeReportFile(t, big)))
+		requireCode(t, codeResultInvalid, e.app.runMachineResult("PASS", writeReportFile(t, big), ""))
 	})
 	t.Run("a missing report is result_invalid", func(t *testing.T) {
 		e := newMachineApp(t)
-		requireCode(t, codeResultInvalid, e.app.runMachineResult("PASS", filepath.Join(t.TempDir(), "nope.md")))
+		requireCode(t, codeResultInvalid, e.app.runMachineResult("PASS", filepath.Join(t.TempDir(), "nope.md"), ""))
 	})
 	t.Run("outside a workspace", func(t *testing.T) {
 		e := newMachineApp(t)
 		e.outside()
-		requireCode(t, codeOutsideWorkspace, e.app.runMachineResult("PASS", ""))
+		requireCode(t, codeOutsideWorkspace, e.app.runMachineResult("PASS", "", ""))
 	})
 	t.Run("a listing that fails", func(t *testing.T) {
 		e := newMachineApp(t)
 		e.store.ListFunc = func() ([]workspace.Workspace, error) { return nil, errTest }
-		assert.ErrorIs(t, e.app.runMachineResult("PASS", ""), errTest)
+		assert.ErrorIs(t, e.app.runMachineResult("PASS", "", ""), errTest)
 	})
 }
 
@@ -118,7 +118,7 @@ func TestApp_runMachineResultBlocked(t *testing.T) {
 	t.Run("a loop run's root records its question as blocked", func(t *testing.T) {
 		e := newRunRootApp(t, true)
 		e.app.global.json = true
-		require.NoError(t, e.app.runMachineResult("blocked", writeReportFile(t, []byte("Which version?"))))
+		require.NoError(t, e.app.runMachineResult("blocked", writeReportFile(t, []byte("Which version?")), ""))
 		var got machineResultJSON
 		require.NoError(t, json.Unmarshal(e.stdout.Bytes(), &got))
 		assert.Equal(t, "BLOCKED", got.Result.Verdict)
@@ -126,11 +126,11 @@ func TestApp_runMachineResultBlocked(t *testing.T) {
 	})
 	t.Run("without --file is result_invalid", func(t *testing.T) {
 		e := newRunRootApp(t, true)
-		requireCode(t, codeResultInvalid, e.app.runMachineResult("BLOCKED", ""))
+		requireCode(t, codeResultInvalid, e.app.runMachineResult("BLOCKED", "", ""))
 	})
 	t.Run("from a workspace with no run mark is result_invalid", func(t *testing.T) {
 		e := newRunRootApp(t, false)
-		err := e.app.runMachineResult("BLOCKED", writeReportFile(t, []byte("?")))
+		err := e.app.runMachineResult("BLOCKED", writeReportFile(t, []byte("?")), "")
 		requireCode(t, codeResultInvalid, err)
 		require.ErrorContains(t, err, "BLOCKED is only for a loop run's own verdict")
 	})
@@ -138,14 +138,14 @@ func TestApp_runMachineResultBlocked(t *testing.T) {
 		e := newMachineApp(t)
 		e.app.loopData = withLoopData(t, e.app)
 		require.NoError(t, e.app.loopData.WriteRunMark("boss", loop.RunMark{Loop: "deps-bump", StartedAt: testNow()}))
-		requireCode(t, codeResultInvalid, e.app.runMachineResult("BLOCKED", writeReportFile(t, []byte("?"))))
+		requireCode(t, codeResultInvalid, e.app.runMachineResult("BLOCKED", writeReportFile(t, []byte("?")), ""))
 	})
 	t.Run("a run mark that can't be read is an error, not result_invalid", func(t *testing.T) {
 		e := newRunRootApp(t, false)
 		dir := filepath.Join(e.app.loopData.StateDir(), "boss")
 		require.NoError(t, os.MkdirAll(dir, 0o700))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "loop.toml"), []byte("version = 99\nloop = \"deps-bump\"\n"), 0o600))
-		err := e.app.runMachineResult("BLOCKED", writeReportFile(t, []byte("?")))
+		err := e.app.runMachineResult("BLOCKED", writeReportFile(t, []byte("?")), "")
 		require.Error(t, err)
 		require.ErrorIs(t, err, loop.ErrNewerData)
 		assert.NotErrorIs(t, err, errBlockedNotRun)

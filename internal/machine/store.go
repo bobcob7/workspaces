@@ -139,6 +139,13 @@ func readDir(dir, child string) (Record, error) {
 		}
 		rec.ReportPath = path
 	}
+	if rec.Result != nil && rec.Result.Data {
+		path, err := existingPath(dir, dataFile)
+		if err != nil {
+			return Record{}, err
+		}
+		rec.DataPath = path
+	}
 	return rec, nil
 }
 
@@ -202,7 +209,12 @@ func (r *Result) fileVersion() int { return r.Version }
 // existingReportPath is report.md's absolute path in dir, or "" when the
 // file is gone.
 func existingReportPath(dir string) (string, error) {
-	path := filepath.Join(dir, reportFile)
+	return existingPath(dir, reportFile)
+}
+
+// existingPath is name's absolute path in dir, or "" when the file is gone.
+func existingPath(dir, name string) (string, error) {
+	path := filepath.Join(dir, name)
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return "", nil
 	} else if err != nil {
