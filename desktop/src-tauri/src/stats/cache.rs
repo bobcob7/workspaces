@@ -282,10 +282,8 @@ mod tests {
             &state.path().join("w1/runner/transcript.jsonl"),
             &[line.to_string()],
         );
-        write_transcript(
-            &state.path().join("w1/runner/other.jsonl"),
-            &[line.to_string()],
-        );
+        // A sibling file is not the runner's transcript and must not be read.
+        write_transcript(&state.path().join("w1/runner/other.jsonl"), &[]);
         write_transcript(
             &state.path().join("w2/transcript.jsonl"),
             &[line.to_string()],

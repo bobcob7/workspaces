@@ -578,6 +578,17 @@ mod tests {
     }
 
     #[test]
+    fn an_event_that_only_mentions_the_usage_marker_is_not_a_request() {
+        let mut parser = Parser::default();
+        feed(
+            &mut parser,
+            json!({"kind": "response", "time": second(0), "model": MODEL, "input_tokens": 5,
+                   "reasoning": {"kind": "usage"}}),
+        );
+        assert!(parser.buckets.is_empty());
+    }
+
+    #[test]
     fn other_runner_events_are_not_requests() {
         let mut parser = Parser::default();
         feed(
