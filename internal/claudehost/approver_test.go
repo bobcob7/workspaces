@@ -3,6 +3,7 @@ package claudehost
 import (
 	"context"
 	"encoding/json/v2"
+	"strings"
 	"testing"
 	"time"
 
@@ -57,6 +58,35 @@ func TestApprover_request(t *testing.T) {
 		assert.Equal(t, "Bash", data.Tool)
 		assert.Equal(t, "req-1", data.RequestID)
 		assert.Contains(t, data.Input, "touch x")
+	})
+	t.Run("the tool input is redacted and clipped before it reaches the parent", func(t *testing.T) {
+		t.Parallel()
+		r := parentRig(t, config.ApproverParent)
+		r.cfg.Run.Prompt = "ask echo " + testAPIKey + " " + strings.Repeat("x", 3*textLimit)
+		r.open(t)
+		r.awaitStatus(t, "needs approval", needsApproval)
+		got := r.requests(t)
+		require.Len(t, got, 1)
+		var data struct {
+			Input string `json:"input"`
+		}
+		require.NoError(t, json.Unmarshal(got[0].Data, &data))
+		assert.NotContains(t, data.Input, testAPIKey)
+		assert.Contains(t, data.Input, "echo ")
+		assert.LessOrEqual(t, len(data.Input), textLimit)
+		assert.NotContains(t, string(got[0].Data), testAPIKey)
+		assert.NotContains(t, got[0].Body, testAPIKey)
+	})
+	t.Run("with no ancestors the request goes to the run's parent", func(t *testing.T) {
+		t.Parallel()
+		r := parentRig(t, config.ApproverParent)
+		r.cfg.Ancestors = nil
+		r.cfg.Run.Prompt = "ask touch x"
+		r.open(t)
+		r.awaitStatus(t, "needs approval", needsApproval)
+		got := r.requests(t)
+		require.Len(t, got, 1)
+		assert.Equal(t, "parent-1", got[0].To.Workspace)
 	})
 	t.Run("the default role keeps the person as approver and sends nothing", func(t *testing.T) {
 		t.Parallel()
@@ -132,6 +162,17 @@ func TestApprover_decision(t *testing.T) {
 		require.Len(t, approvals, 1)
 		assert.Equal(t, false, approvals[0]["allow"])
 		assert.Equal(t, "parent:parent-1", approvals[0]["by"])
+		assert.Equal(t, "denied: denied by the parent", r.events(t, "result")[0]["text"])
+	})
+	t.Run("a person's deny with no message says so", func(t *testing.T) {
+		t.Parallel()
+		r := parentRig(t, config.ApproverParent)
+		r.cfg.Run.Prompt = "ask touch x"
+		s := r.open(t)
+		r.awaitStatus(t, "needs approval", needsApproval)
+		require.NoError(t, s.Approve(t.Context(), session.Decision{RequestID: "req-1"}))
+		r.awaitStatus(t, "idle", idleWithTurns(1))
+		assert.Equal(t, "denied: denied by a person", r.events(t, "result")[0]["text"])
 	})
 	t.Run("a decision from anyone but the parent is refused and the request stays open", func(t *testing.T) {
 		t.Parallel()
