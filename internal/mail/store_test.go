@@ -289,6 +289,31 @@ func TestFileStoreReceipt(t *testing.T) {
 		assert.Equal(t, d.ID, es[0].Answer)
 	})
 
+	t.Run("the first answer wins", func(t *testing.T) {
+		s, _ := newStore(t)
+		q, _ := s.Append(ctx, root, agentMsg("a", "b", KindQuestion, "?"))
+		first := agentMsg("b", "a", KindAnswer, "one")
+		first.ReplyTo = q.ID
+		f, err := s.Append(ctx, root, first)
+		require.NoError(t, err)
+		second := agentMsg("c", "a", KindAnswer, "two")
+		second.ReplyTo = q.ID
+		_, err = s.Append(ctx, root, second)
+		require.NoError(t, err)
+		es, _ := s.Query(ctx, root, Query{ID: q.ID})
+		assert.Equal(t, f.ID, es[0].Answer)
+		assert.Equal(t, f.CreatedAt, es[0].StateAt)
+	})
+
+	t.Run("stores a receipt time in UTC", func(t *testing.T) {
+		s, _ := newStore(t)
+		m, _ := s.Append(ctx, root, agentMsg("a", "b", KindNote, "x"))
+		at := time.Date(2026, 12, 8, 12, 0, 0, 0, time.FixedZone("x", 2*3600))
+		require.NoError(t, s.Receipt(ctx, root, Receipt{ID: m.ID, State: StateRead, At: at}))
+		es, _ := s.Query(ctx, root, Query{ID: m.ID})
+		assert.Equal(t, at.UTC(), es[0].StateAt)
+	})
+
 	t.Run("a note with reply_to does not answer anything", func(t *testing.T) {
 		s, _ := newStore(t)
 		q, _ := s.Append(ctx, root, agentMsg("a", "b", KindQuestion, "?"))
@@ -387,6 +412,19 @@ func TestFileStoreQuery(t *testing.T) {
 		assert.Equal(t, []string{"2", "4"}, bodies(es))
 	})
 
+	t.Run("party matches messages to the party as well as from it", func(t *testing.T) {
+		s, _ := newStore(t)
+		_, err := s.Append(ctx, root, Message{Kind: KindQuestion, Body: "up", From: Party{Kind: PartyAgent, Workspace: "a"}, To: Party{Kind: PartyPerson}})
+		require.NoError(t, err)
+		_, err = s.Append(ctx, root, Message{Kind: KindNote, Body: "down", From: Party{Kind: PartyPerson}, To: Party{Kind: PartyAgent, Workspace: "a"}})
+		require.NoError(t, err)
+		_, err = s.Append(ctx, root, agentMsg("a", "b", KindNote, "other"))
+		require.NoError(t, err)
+		es, err := s.Query(ctx, root, Query{Party: "person"})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"up", "down"}, bodies(es))
+	})
+
 	t.Run("limit defaults to 200 and is capped at 1000", func(t *testing.T) {
 		s, dir := newStore(t)
 		require.NoError(t, os.MkdirAll(filepath.Dir(logPath(dir)), 0o700))
@@ -440,6 +478,18 @@ func TestFileStoreWarnings(t *testing.T) {
 		w[0] = "mutated"
 		assert.NotEqual(t, "mutated", s.Warnings()[0])
 	})
+}
+
+func TestFileStoreSeqFollowsTheHighest(t *testing.T) {
+	s, dir := newStore(t)
+	require.NoError(t, os.MkdirAll(filepath.Dir(logPath(dir)), 0o700))
+	line := func(id string, seq int) string {
+		return fmt.Sprintf(`{"message":{"v":1,"id":%q,"seq":%d,"kind":"note","from":{"kind":"person"},"to":{"kind":"agent","workspace":"b"}}}`+"\n", id, seq)
+	}
+	require.NoError(t, os.WriteFile(logPath(dir), []byte(line("m-1", 5)+line("m-2", 3)), 0o600))
+	got, err := s.Append(t.Context(), root, agentMsg("a", "b", KindNote, "x"))
+	require.NoError(t, err)
+	assert.Equal(t, int64(6), got.Seq)
 }
 
 // TestFileStoreProcesses runs this test binary twice, as separate processes,
