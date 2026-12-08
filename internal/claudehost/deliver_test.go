@@ -223,6 +223,8 @@ func TestSession_Deliver(t *testing.T) {
 	t.Run("a message queued before the session opens is delivered on Open", func(t *testing.T) {
 		t.Parallel()
 		r := deliverRig(t)
+		r.cfg.Poll = time.Hour // only Open's own pass can deliver it: there is no first turn whose result would
+		r.cfg.Run.Prompt = ""
 		m := r.put(t, "parent-1", mail.KindNote, "early")
 		s := r.open(t)
 		_ = s
@@ -274,6 +276,22 @@ func TestSession_Cancel(t *testing.T) {
 		wire := r.wire(t)
 		assert.Less(t, strings.Index(wire, "INTERRUPT"), strings.Index(wire, other.ID), "the other sender's message waits for the interrupt")
 		assert.NotContains(t, wire, "mine")
+	})
+	t.Run("the queue is held, not written, while the interrupted turn has not ended", func(t *testing.T) {
+		t.Parallel()
+		r := deliverRig(t)
+		r.cfg.Run.Prompt = "tool" // this claude ignores stdin: no result ends the turn
+		s := r.open(t)
+		r.awaitStatus(t, "working", func(st *runner.Status) bool { return st.State == "working" })
+		_ = r.put(t, "parent-1", mail.KindCancel, "stop")
+		other := r.put(t, "person", mail.KindInstruction, "must wait")
+		got, err := s.Deliver(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, session.Delivery{Written: 1, Queued: 1}, got)
+		assert.Equal(t, mail.StateHeld, r.stateOf(t, other.ID))
+		time.Sleep(200 * time.Millisecond)
+		assert.NotContains(t, r.wire(t), other.ID)
+		assert.Equal(t, mail.StateHeld, r.stateOf(t, other.ID))
 	})
 	t.Run("the hold ends when the interrupted turn's result arrives, and the queue goes on", func(t *testing.T) {
 		t.Parallel()
@@ -334,4 +352,31 @@ func TestSession_Interrupt(t *testing.T) {
 		require.NoError(t, s.Stop(ctx))
 		require.ErrorIs(t, s.Interrupt(t.Context()), session.ErrNotRunning)
 	})
+}
+
+func TestLoop_dueEntries(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(1000, 0)
+	past, future := now.Add(-time.Minute), now.Add(time.Minute)
+	l := &loop{
+		s:       &Session{cfg: SessionConfig{Ancestors: []string{"parent-1"}}},
+		pending: map[string]string{"u1": "m-pending"},
+		queue:   []turn{{id: "m-queued"}},
+	}
+	agent := mail.Party{Kind: mail.PartyAgent, Workspace: "parent-1"}
+	entries := []mail.Entry{
+		{ID: "m-ok", From: agent},
+		{ID: "m-pending", From: agent},
+		{ID: "m-queued", From: agent},
+		{ID: "m-expired", From: agent, ExpiresAt: &past},
+		{ID: "m-unexpired", From: agent, ExpiresAt: &future},
+		{ID: "m-child", From: mail.Party{Kind: mail.PartyAgent, Workspace: "kid-1"}},
+		{ID: "m-remote", From: mail.Party{Kind: mail.PartyAgent, Workspace: "parent-1", Environment: "other"}},
+		{ID: "m-person", From: mail.Party{Kind: mail.PartyPerson}},
+	}
+	var ids []string
+	for _, e := range l.dueEntries(entries, now) {
+		ids = append(ids, e.ID)
+	}
+	assert.Equal(t, []string{"m-ok", "m-unexpired", "m-person"}, ids)
 }

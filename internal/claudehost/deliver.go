@@ -65,7 +65,7 @@ func (l *loop) deliver() (session.Delivery, error) {
 		d.Queued = len(due)
 		return d, nil
 	}
-	due = l.runCancels(due)
+	due, d.Written = l.runCancels(due)
 	for i := range due {
 		e := &due[i]
 		if !l.holdUntil.IsZero() {
@@ -166,19 +166,19 @@ func (l *loop) holdEntry(e *mail.Entry) {
 // marks the sender's earlier undelivered messages cancelled, interrupts the
 // turn (C4: an interrupt does not drop lines already written, which is why the
 // hold comes first), then writes the framed cancel. It returns the entries
-// left to deliver.
-func (l *loop) runCancels(due []mail.Entry) []mail.Entry {
+// left to deliver and how many cancels it wrote.
+func (l *loop) runCancels(due []mail.Entry) (rest []mail.Entry, written int) {
 	for {
 		i := slices.IndexFunc(due, func(e mail.Entry) bool { return e.Kind == mail.KindCancel })
 		if i < 0 {
-			return due
+			return due, written
 		}
 		c := due[i]
 		turnRuns := l.turnInFlight()
 		if turnRuns {
 			l.holdUntil = l.s.clock().Add(cancelHoldMax) // the turn's result ends it; with none in flight no result will
 		}
-		rest := l.dropCancelled(due, i)
+		rest = l.dropCancelled(due, i)
 		if turnRuns {
 			if err := l.interruptTurn("ws-cancel"); err != nil {
 				l.s.log.Warn("interrupting claude for a cancel failed", "error", err.Error())
@@ -186,6 +186,8 @@ func (l *loop) runCancels(due []mail.Entry) []mail.Entry {
 		}
 		if err := l.writeEntry(&c); err != nil {
 			l.s.log.Warn("writing a cancel failed", "message", c.ID, "error", err.Error())
+		} else {
+			written++
 		}
 		due = rest
 	}
