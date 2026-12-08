@@ -54,7 +54,7 @@ func (s *Store) WriteRemote(root, envID, child string, sp *Spawn, r *Result, rep
 			return err
 		}
 	}
-	if err := writeReport(filepath.Join(dir, reportFile), report); err != nil {
+	if err := writeOptional(filepath.Join(dir, reportFile), report); err != nil {
 		return err
 	}
 	r.Version = FormatVersion

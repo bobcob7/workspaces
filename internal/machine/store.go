@@ -1,6 +1,8 @@
 package machine
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +19,8 @@ const (
 	spawnFile  = "spawn.toml"
 	resultFile = "result.toml"
 	reportFile = "report.md"
+	dataFile   = "result.json"
+	schemaFile = "result-schema.json"
 )
 
 // Store reads and writes CONFIG_DIR/state/<root>/machine/<child>/.
@@ -43,21 +47,63 @@ func (s *Store) WriteSpawn(root, child string, sp *Spawn) error {
 	return writeTOML(filepath.Join(dir, spawnFile), sp)
 }
 
-// WriteResult writes report.md when report is non-nil, or deletes it (a
-// missing file is fine) when report is nil, then result.toml with
-// r.Version = FormatVersion and r.Report = report != nil. It creates the
-// directory (0o700).
+// WriteResult is WriteResultData without data: it drops any result.json an
+// earlier result left behind.
 func (s *Store) WriteResult(root, child string, r *Result, report []byte) error {
+	return s.WriteResultData(root, child, r, report, nil)
+}
+
+// WriteResultData writes report.md and result.json (0o600) when report and
+// data are non-nil, or deletes them (a missing file is fine) when nil, then
+// result.toml with r.Version = FormatVersion, r.Report = report != nil and
+// r.Data = data != nil. It creates the directory (0o700).
+func (s *Store) WriteResultData(root, child string, r *Result, report, data []byte) error {
 	dir, err := s.prepareDir(root, child)
 	if err != nil {
 		return err
 	}
-	if err := writeReport(filepath.Join(dir, reportFile), report); err != nil {
+	if err := writeOptional(filepath.Join(dir, reportFile), report); err != nil {
+		return err
+	}
+	if err := writeOptional(filepath.Join(dir, dataFile), data); err != nil {
 		return err
 	}
 	r.Version = FormatVersion
 	r.Report = report != nil
+	r.Data = data != nil
 	return writeTOML(filepath.Join(dir, resultFile), r)
+}
+
+// WriteSchema writes child's result-schema.json (0o600), creating the
+// directory (0o700), and returns the SHA-256 of schema in hex.
+func (s *Store) WriteSchema(root, child string, schema []byte) (string, error) {
+	dir, err := s.prepareDir(root, child)
+	if err != nil {
+		return "", err
+	}
+	if err := writeAtomic(filepath.Join(dir, schemaFile), func(w io.Writer) error {
+		_, err := w.Write(schema)
+		return err
+	}); err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(schema)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// ReadSchema reads child's result-schema.json; a missing file is nil.
+func (s *Store) ReadSchema(root, child string) ([]byte, error) {
+	if err := checkComponents(root, child); err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(filepath.Join(s.Dir(root, child), schemaFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading the result schema of %s: %w", child, err)
+	}
+	return data, nil
 }
 
 // Read reads both files; a missing file leaves its field nil, and a
@@ -169,16 +215,16 @@ func existingReportPath(dir string) (string, error) {
 	return abs, nil
 }
 
-// writeReport replaces path with report, or removes it when report is nil.
-func writeReport(path string, report []byte) error {
-	if report == nil {
+// writeOptional replaces path with data, or removes it when data is nil.
+func writeOptional(path string, data []byte) error {
+	if data == nil {
 		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("removing %s: %w", path, err)
 		}
 		return nil
 	}
 	return writeAtomic(path, func(w io.Writer) error {
-		_, err := w.Write(report)
+		_, err := w.Write(data)
 		return err
 	})
 }
