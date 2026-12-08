@@ -378,7 +378,10 @@ func TestController_retryMail(t *testing.T) {
 }
 
 func TestController_sweepEvery_retriesMail(t *testing.T) {
-	f := newScopeFixture(t, "env-b")
+	// The fake ticker is installed before Start: the controller's own sweep
+	// goroutine reads it, so setting it afterwards would race.
+	ticks := make(chan time.Time)
+	f := newScopeFixtureWith(t, []ControllerOption{withTickers(nil, func(time.Duration) (<-chan time.Time, func()) { return ticks, func() {} })}, "env-b")
 	b := f.env("env-b")
 	mf := &mailFake{ancestors: map[string][]string{"w": {}}}
 	f.c.SetLocalMail(mf)
@@ -388,16 +391,10 @@ func TestController_sweepEvery_retriesMail(t *testing.T) {
 	}))
 	b.answerRequests(t, envproto.Reply{OK: true, Result: json.RawMessage(`{"id":"m-1"}`)})
 	mf.outbox = []MailOut{{Root: "w", ID: "m-1", Sender: "w", To: "c-1", Environment: "env-b", Message: mailMessage("w", "c-1")}}
-	ticks := make(chan time.Time)
-	f.c.newSweepTicker = func(time.Duration) (<-chan time.Time, func()) { return ticks, func() {} }
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		f.c.sweepEvery(ctx, time.Minute)
-	}()
-	ticks <- time.Now()
+	select {
+	case ticks <- time.Now():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the controller's sweep never took the tick")
+	}
 	require.Eventually(t, func() bool { return len(mf.sentIDs()) == 1 }, 5*time.Second, 10*time.Millisecond)
-	cancel()
-	<-done
 }

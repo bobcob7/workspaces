@@ -36,6 +36,13 @@ type scopeFixture struct {
 // Every environment says hello online at protocol 4.
 func newScopeFixture(t *testing.T, names ...string) scopeFixture {
 	t.Helper()
+	return newScopeFixtureWith(t, nil, names...)
+}
+
+// newScopeFixtureWith is newScopeFixture with opts applied to the controller
+// before it starts.
+func newScopeFixtureWith(t *testing.T, opts []ControllerOption, names ...string) scopeFixture {
+	t.Helper()
 	store := newTestStore(t)
 	b := envtest.NewBroker()
 	recs := map[string]Record{}
@@ -45,7 +52,7 @@ func newScopeFixture(t *testing.T, names ...string) scopeFixture {
 		recs[name] = rec
 		certs[name] = &cert
 	}
-	c := startController(t, store, b)
+	c := startController(t, store, b, opts...)
 	ledgerDir := t.TempDir()
 	f := scopeFixture{c: c, b: b, store: store, ledger: envscope.NewLedger(ledgerDir), ledgerDir: ledgerDir, localWS: map[string]envscope.Scope{}, envs: map[string]callFixture{}}
 	for _, name := range names {
