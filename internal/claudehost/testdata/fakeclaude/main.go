@@ -22,6 +22,8 @@
 // test can check what was sent and that the marker came first.
 // "late" answers like "hi" and then echoes the line, which starts a turn by
 // itself, and holds.
+// "gate" holds its turn open: it echoes the next user line while the turn runs,
+// waits for the file $FAKECLAUDE_GATE to exist, then answers both lines.
 // "dieonce" exits 3 before init the first time, when $FAKECLAUDE_DIE_ONCE names
 // a file it can create, and answers like "hi" after that.
 // Every uuid it reads is appended to $FAKECLAUDE_UUIDS, one per line, so a test
@@ -101,6 +103,8 @@ func main() {
 			initLine(out, session)
 			assistant(out, session, "holding")
 			select {}
+		case text == "gate":
+			gate(out, sc, session, &turns)
 		case text == "diemid":
 			initLine(out, session)
 			assistant(out, session, "dying")
@@ -372,4 +376,33 @@ func replay(path string) {
 		os.Exit(4)
 	}
 	_, _ = os.Stdout.Write(data)
+}
+
+// gate is the "gate" turn: the turn stays open while a second user line is read
+// and echoed, and it ends when $FAKECLAUDE_GATE exists.
+func gate(out *json.Encoder, sc *bufio.Scanner, session string, turns *int) {
+	initLine(out, session)
+	assistant(out, session, "gated")
+	var second struct {
+		UUID    string `json:"uuid"`
+		Message struct {
+			Content string `json:"content"`
+		} `json:"message"`
+	}
+	for sc.Scan() {
+		if json.Unmarshal(sc.Bytes(), &second) == nil {
+			break
+		}
+	}
+	logLine(second.Message.Content)
+	echo(out, second.UUID, second.Message.Content)
+	for {
+		if _, err := os.Stat(os.Getenv("FAKECLAUDE_GATE")); err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	answer(out, session, *turns, "hello gate")
+	*turns++
+	answer(out, session, *turns, "hello "+second.Message.Content)
 }

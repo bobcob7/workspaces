@@ -239,6 +239,54 @@ func TestSession_inFlightMarkerNamesTheMessage(t *testing.T) {
 	})
 }
 
+func TestSession_inFlightMarkerSurvivesAMessageInsideARunningTurn(t *testing.T) {
+	t.Parallel()
+	// gated starts a turn for message A that stays open, then writes B into it.
+	gated := func(t *testing.T) (r *rig, a, b string, before *InFlight, gate string) {
+		t.Helper()
+		r = newRig(t, "auto")
+		r.cfg.RunnerEnv["FAKECLAUDE_ECHO"] = "1"
+		gate = filepath.Join(t.TempDir(), "gate")
+		r.cfg.RunnerEnv["FAKECLAUDE_GATE"] = gate
+		s := r.open(t)
+		r.awaitStatus(t, "first result", idleWithTurns(1))
+		sentA, err := s.Send(t.Context(), "gate")
+		require.NoError(t, err)
+		require.Eventually(t, func() bool { m := r.marker(t); return m != nil && m.Message == sentA.ID }, waitFor, 10*time.Millisecond)
+		sentB, err := s.Send(t.Context(), "second")
+		require.NoError(t, err)
+		before = r.marker(t) // B's write may refresh it; the echo of B must not change it
+		require.NotNil(t, before)
+		return r, sentA.ID, sentB.ID, before, gate
+	}
+	t.Run("the marker still names the running turn's message after a second write", func(t *testing.T) {
+		t.Parallel()
+		r, a, b, before, gate := gated(t)
+		require.NotEqual(t, a, b)
+		m := r.marker(t)
+		require.NotNil(t, m)
+		assert.Equal(t, a, m.Message, "B was written into A's turn")
+		assert.Equal(t, before.Step, m.Step)
+		require.NoError(t, os.WriteFile(gate, nil, 0o600))
+		require.Eventually(t, func() bool { return r.marker(t) == nil }, waitFor, 10*time.Millisecond, "the result clears the marker")
+	})
+	t.Run("an echo inside a running turn keeps the marker as it was", func(t *testing.T) {
+		t.Parallel()
+		r, a, b, before, gate := gated(t)
+		require.Eventually(t, func() bool {
+			got, err := r.store.Query(t.Context(), "ws-1", mail.Query{ID: b})
+			return err == nil && len(got) == 1 && got[0].State == mail.StateDelivered
+		}, waitFor, 10*time.Millisecond, "B's echo arrived while A's turn is open")
+		m := r.marker(t)
+		require.NotNil(t, m)
+		assert.Equal(t, a, m.Message)
+		assert.Equal(t, before.Step, m.Step)
+		assert.True(t, before.Since.Equal(m.Since), "Since is unchanged: %v vs %v", before.Since, m.Since)
+		require.NoError(t, os.WriteFile(gate, nil, 0o600))
+		require.Eventually(t, func() bool { return r.marker(t) == nil }, waitFor, 10*time.Millisecond)
+	})
+}
+
 func TestSession_Reconcile_resendsUnechoedMessagesOnce(t *testing.T) {
 	t.Parallel()
 	t.Run("a message written and never echoed is queued again and written once after the resume, with its uuid", func(t *testing.T) {
