@@ -72,6 +72,14 @@ func TestRespond(t *testing.T) {
 		rep := respondTo(t, defaultRules(t), `[{"role":"user","content":"RESULT:PASS"}]`)
 		assert.Equal(t, reply{tool: "Bash", input: map[string]string{"command": "printf done | ws machine result PASS --file -"}}, rep)
 	})
+	t.Run("asks the parent for an ASK: prompt", func(t *testing.T) {
+		rep := respondTo(t, defaultRules(t), `[{"role":"user","content":"ASK:may I use sqlite?"}]`)
+		assert.Equal(t, reply{tool: "Bash", input: map[string]string{"command": `ws machine ask parent --wait 30s "may I use sqlite?"`}}, rep)
+	})
+	t.Run("replies to a message for a REPLY: prompt", func(t *testing.T) {
+		rep := respondTo(t, defaultRules(t), `[{"role":"user","content":"REPLY:m-01JF8Z yes, go on"}]`)
+		assert.Equal(t, reply{tool: "Bash", input: map[string]string{"command": `ws machine reply m-01JF8Z "yes, go on"`}}, rep)
+	})
 	t.Run("answers done with the tool result after a tool call", func(t *testing.T) {
 		rep := respondTo(t, defaultRules(t), `[
 			{"role":"user","content":"TOOL:echo hi"},

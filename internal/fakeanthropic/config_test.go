@@ -76,7 +76,7 @@ func TestDefaultConfig(t *testing.T) {
 		for _, r := range cfg.Rules {
 			names = append(names, r.Name)
 		}
-		assert.Equal(t, []string{"chain-3", "chain-2", "tool-result", "tool", "write", "result", "default"}, names)
+		assert.Equal(t, []string{"chain-3", "chain-2", "tool-result", "tool", "write", "result", "ask", "reply", "default"}, names)
 	})
 }
 

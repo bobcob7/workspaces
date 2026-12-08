@@ -41,6 +41,18 @@ rules:
     tool: Bash
     input:
       command: "printf done | ws machine result {{ index .Match 1 }} --file -"
+  # ASK:<text> asks the parent and waits for the answer; REPLY:<id> <text>
+  # answers a message (agent-comms design section 10).
+  - name: ask
+    match: "ASK:(.+)"
+    tool: Bash
+    input:
+      command: 'ws machine ask parent --wait 30s "{{ index .Match 1 }}"'
+  - name: reply
+    match: "REPLY:(\\S+) (.+)"
+    tool: Bash
+    input:
+      command: 'ws machine reply {{ index .Match 1 }} "{{ index .Match 2 }}"'
   - name: default
     match: "(?s).*"
     text: ok
