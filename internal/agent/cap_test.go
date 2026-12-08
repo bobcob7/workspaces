@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"fmt"
 	json "encoding/json/v2"
 	"os"
 	"path/filepath"
@@ -138,6 +139,31 @@ func TestNextSeq(t *testing.T) {
 		seq, err := NextSeq(path)
 		require.NoError(t, err)
 		assert.Equal(t, int64(2), seq)
+	})
+	t.Run("a large file, a line near LineCap and a long v0 file all give the right seq", func(t *testing.T) {
+		dir := t.TempDir()
+		v1 := func(seq int, pad int) string {
+			return fmt.Sprintf(`{"v":1,"seq":%d,"time":"2026-12-08T10:00:00Z","step":0,"kind":"nudge","reason":"%s"}`+"\n", seq, strings.Repeat("x", pad))
+		}
+		var big strings.Builder
+		for i := 1; i <= 3000; i++ {
+			big.WriteString(v1(i, 100))
+		}
+		big.WriteString(v1(3001, LineCap-200))
+		path := filepath.Join(dir, "big.jsonl")
+		require.NoError(t, os.WriteFile(path, []byte(big.String()), 0o600))
+		seq, err := NextSeq(path)
+		require.NoError(t, err)
+		assert.Equal(t, int64(3002), seq)
+		var v0 strings.Builder
+		for range 3000 {
+			v0.WriteString(`{"time":"2026-12-08T10:00:00Z","step":0,"kind":"nudge","reason":"` + strings.Repeat("y", 100) + `"}` + "\n\n")
+		}
+		path = filepath.Join(dir, "v0.jsonl")
+		require.NoError(t, os.WriteFile(path, []byte(v0.String()), 0o600))
+		seq, err = NextSeq(path)
+		require.NoError(t, err)
+		assert.Equal(t, int64(3001), seq)
 	})
 	t.Run("ignores a torn last line with no newline", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "transcript.jsonl")
