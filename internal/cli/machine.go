@@ -46,6 +46,7 @@ func (a *App) newMachineCmd() *cobra.Command {
 		a.newMachineChildrenCmd(),
 		a.newMachineEnvsCmd(),
 		a.newMachineLogsCmd(),
+		a.newMachineSearchCmd(),
 		a.newMachineRmCmd(),
 		a.newMachineRolesCmd(),
 		a.newMachineMemoryCmd(),

@@ -85,6 +85,8 @@ type App struct {
 	machinePoll time.Duration
 	// followPoll is how often ws machine logs --follow reads the transcript.
 	followPoll time.Duration
+	// searchBudget is how many transcript bytes one ws machine search reads.
+	searchBudget int64
 	// remotePoll is how often ws machine wait asks an environment about a child there.
 	remotePoll time.Duration
 	// continuePoll is how often ws continue --watch runs a pass.
@@ -183,6 +185,7 @@ func New(version string, stdin io.Reader, stdout, stderr io.Writer, configs conf
 		reviewPoll:     defaultReviewPoll,
 		machinePoll:    defaultMachinePoll,
 		followPoll:     defaultFollowPoll,
+		searchBudget:   searchMaxBytes,
 		remotePoll:     defaultRemoteWaitPoll,
 		continuePoll:   defaultContinuePoll,
 		awake:          power.Reader{},

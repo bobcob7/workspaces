@@ -217,6 +217,7 @@ For agents:
   - `ws llm machine children`: list the workspaces yours started
   - `ws llm machine envs`: list the environments your children may start on
   - `ws llm machine logs`: print a child's log: a `ws` child's transcript, or a Claude child's `claude logs`
+  - `ws llm machine search`: search the transcripts of your workspace and its descendants
   - `ws llm machine rm`: remove workspaces yours started, and theirs
   - `ws llm machine roles`: the roles children can be started as
   - `ws llm machine roles show`: one role, with its prompt template
