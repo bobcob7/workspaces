@@ -100,6 +100,15 @@ func TestShellExitError_Error(t *testing.T) {
 	assert.Equal(t, "the shell exited with status 3", (&shellExitError{status: 3}).Error())
 }
 
+func TestErrorCode_exitCode_resultCodes(t *testing.T) {
+	for _, code := range []errorCode{codeResultMismatch, codeMessageTooLarge} {
+		t.Run(string(code), func(t *testing.T) {
+			assert.True(t, code.known())
+			assert.Equal(t, exitUsage, code.exitCode())
+		})
+	}
+}
+
 func TestErrorCode_known(t *testing.T) {
 	t.Run("a code of ws is known", func(t *testing.T) {
 		assert.True(t, codeRepoNotFound.known())
