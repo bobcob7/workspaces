@@ -282,3 +282,26 @@ func TestMailclient_personVerbsDaemonDown(t *testing.T) {
 		})
 	}
 }
+
+func TestMailclient_requests(t *testing.T) {
+	t.Run("inbox asks for 200 messages by default, as it always listed, and marks them read", func(t *testing.T) {
+		e := newMailApp(t)
+		var got mailapi.InboxRequest
+		e.app.dialMail = func(context.Context, bool) (mailClient, error) {
+			return &mailClientMock{MailInboxFunc: func(_ context.Context, r mailapi.InboxRequest) (mailapi.Inbox, error) {
+				got = r
+				return mailapi.Inbox{}, nil
+			}}, nil
+		}
+		code, _ := runMail(t, e, "inbox")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.Equal(t, 200, got.Limit)
+		assert.True(t, got.MarkRead)
+		assert.Equal(t, mailapi.Caller{Kind: mailapi.KindAgent, Workspace: "plan"}, got.Caller)
+		code, _ = runMail(t, e, "inbox", "--limit", "7", "--no-mark-read", "--wait", "2s")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.Equal(t, 7, got.Limit)
+		assert.False(t, got.MarkRead)
+		assert.Equal(t, int64(2000), got.WaitMS)
+	})
+}
