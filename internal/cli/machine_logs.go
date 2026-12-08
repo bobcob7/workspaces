@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -23,18 +24,92 @@ import (
 // defaultMachineLogsTail is ws machine logs' --tail default.
 const defaultMachineLogsTail = 200
 
+// Bounds of ws machine logs' --follow-timeout (design §8.2).
+const (
+	defaultFollowTimeout = 10 * time.Minute
+	maxFollowTimeout     = 60 * time.Minute
+	// defaultFollowPoll is how often --follow reads the transcript.
+	defaultFollowPoll = 500 * time.Millisecond
+	// maxFollowReadFailures is how many reads in a row may fail while following.
+	maxFollowReadFailures = 5
+)
+
 type machineLogsOptions struct {
 	tail int
+	// format is json (or empty), text or markdown.
+	format string
+	// kinds is the comma-separated kinds to keep, "" for all.
+	kinds string
+	// since keeps the events whose seq is greater.
+	since         int64
+	follow        bool
+	followTimeout time.Duration
+}
+
+// logFilter is what --format, --kinds and --since select.
+type logFilter struct {
+	format agent.Format
+	kinds  map[string]bool
+	since  int64
+}
+
+// filter validates the flags of opts.
+func (o *machineLogsOptions) filter() (logFilter, error) {
+	if o.tail < 0 {
+		return logFilter{}, usageErrorf("--tail must not be negative, got %d", o.tail)
+	}
+	if o.since < 0 {
+		return logFilter{}, usageErrorf("--since must not be negative, got %d", o.since)
+	}
+	f := logFilter{format: agent.FormatJSON, since: o.since}
+	if o.format != "" {
+		format, err := agent.ParseFormat(o.format)
+		if err != nil {
+			return logFilter{}, usageErrorf("--format: %v", err)
+		}
+		f.format = format
+	}
+	if o.kinds != "" {
+		f.kinds = map[string]bool{}
+		for k := range strings.SplitSeq(o.kinds, ",") {
+			if k == "" {
+				return logFilter{}, usageErrorf("--kinds %q has an empty kind", o.kinds)
+			}
+			f.kinds[k] = true
+		}
+	}
+	if o.follow && (o.followTimeout <= 0 || o.followTimeout > maxFollowTimeout) {
+		return logFilter{}, usageErrorf("--follow-timeout must be above 0 and at most %s, got %s", maxFollowTimeout, o.followTimeout)
+	}
+	return f, nil
+}
+
+// keep reports whether ev passes the filter.
+func (f *logFilter) keep(ev *agent.Event) bool {
+	return ev.Seq > f.since && (f.kinds == nil || f.kinds[ev.Kind])
+}
+
+// apply is the events that pass the filter.
+func (f *logFilter) apply(events []agent.Event) []agent.Event {
+	var kept []agent.Event
+	for i := range events {
+		if f.keep(&events[i]) {
+			kept = append(kept, events[i])
+		}
+	}
+	return kept
 }
 
 // machineLogsJSON is ws machine logs' output (docs/design reference.md).
 type machineLogsJSON struct {
-	ID      string        `json:"id"`
-	Session *string       `json:"session"`
-	Runner  *string       `json:"runner"`
-	Model   *string       `json:"model"`
-	Events  []agent.Event `json:"events"`
-	Text    *string       `json:"text"`
+	ID      string  `json:"id"`
+	Session *string `json:"session"`
+	Runner  *string `json:"runner"`
+	Model   *string `json:"model"`
+	// Format is text or markdown when Text holds the rendered events.
+	Format string        `json:"format,omitempty"`
+	Events []agent.Event `json:"events"`
+	Text   *string       `json:"text"`
 	// Truncated is whether --tail left older events out.
 	Truncated bool `json:"truncated"`
 	// Environment is a remote child's environment, absent for a local one.
@@ -64,14 +139,20 @@ func (a *App) newMachineLogsCmd() *cobra.Command {
 		})),
 	}
 	cmd.Flags().IntVar(&opts.tail, "tail", defaultMachineLogsTail, "the last n events; 0 for all")
+	cmd.Flags().StringVar(&opts.format, "format", "json", "json, text or markdown; the last two put the rendering in text")
+	cmd.Flags().StringVar(&opts.kinds, "kinds", "", "only these event kinds, comma-separated")
+	cmd.Flags().Int64Var(&opts.since, "since", 0, "only events whose seq is greater than this")
+	cmd.Flags().BoolVar(&opts.follow, "follow", false, "keep printing new events, one JSON object per line, until the child finishes")
+	cmd.Flags().DurationVar(&opts.followTimeout, "follow-timeout", defaultFollowTimeout, "how long --follow runs at most, up to 60m")
 	return cmd
 }
 
 // runMachineLogs prints the log of the child arg names, which must be one of
 // the caller's descendants.
 func (a *App) runMachineLogs(ctx context.Context, arg string, opts *machineLogsOptions) error {
-	if opts.tail < 0 {
-		return usageErrorf("--tail must not be negative, got %d", opts.tail)
+	filter, err := opts.filter()
+	if err != nil {
+		return err
 	}
 	caller, err := a.caller()
 	if err != nil {
@@ -84,9 +165,15 @@ func (a *App) runMachineLogs(ctx context.Context, arg string, opts *machineLogsO
 	root := machine.Root(entryWorkspaces(listing.Workspaces), caller)
 	child, err := a.logChildOf(arg, listing.Workspaces, caller, root)
 	if err != nil {
+		if opts.follow {
+			return err
+		}
 		return a.remoteLogsOf(ctx, caller, listing.Workspaces, arg, opts.tail, err)
 	}
-	out, err := a.machineLog(ctx, &child, opts.tail)
+	if opts.follow {
+		return a.followLogs(ctx, &child, root, &filter, opts)
+	}
+	out, err := a.machineLog(ctx, &child, opts.tail, &filter)
 	if err != nil {
 		return err
 	}
@@ -149,10 +236,10 @@ func plainID(id string) bool {
 
 // machineLog is the log of child: a ws runner's transcript tail, or the text
 // of Claude's log.
-func (a *App) machineLog(ctx context.Context, child *logChild, tail int) (machineLogsJSON, error) {
+func (a *App) machineLog(ctx context.Context, child *logChild, tail int, f *logFilter) (machineLogsJSON, error) {
 	out := machineLogsJSON{ID: child.id, Events: []agent.Event{}, Warnings: a.warnings()}
 	if child.entry == nil {
-		err := a.removedRunnerLog(child, tail, &out)
+		err := a.removedRunnerLog(child, tail, f, &out)
 		return out, err
 	}
 	s := child.entry.Session
@@ -165,8 +252,8 @@ func (a *App) machineLog(ctx context.Context, child *logChild, tail int) (machin
 	out.Blocked = listBlocked(s.Blocked)
 	var err error
 	switch s.Runner {
-	case lifetime.RunnerWS:
-		err = runnerLog(runner.FilesFor(a.paths.State, child.id), tail, &out)
+	case lifetime.RunnerWS, lifetime.RunnerClaudeHeadless:
+		err = runnerLog(runner.FilesFor(a.paths.State, child.id), tail, f, &out)
 	case lifetime.RunnerClaude:
 		err = a.claudeLog(ctx, s.ID, &out)
 		if err != nil && s.State == lifetime.StateUnknown && !cancelledLog(ctx, err) {
@@ -190,7 +277,7 @@ func cancelledLog(ctx context.Context, err error) bool {
 
 // removedRunnerLog fills out with a removed ws child's log, its session and
 // model from run.toml.
-func (a *App) removedRunnerLog(child *logChild, tail int, out *machineLogsJSON) error {
+func (a *App) removedRunnerLog(child *logChild, tail int, f *logFilter, out *machineLogsJSON) error {
 	files := runner.FilesFor(a.paths.State, child.id)
 	run, err := files.ReadRun()
 	if err != nil {
@@ -199,26 +286,45 @@ func (a *App) removedRunnerLog(child *logChild, tail int, out *machineLogsJSON) 
 	out.Session = optional(run.Session)
 	out.Runner = optional(lifetime.RunnerWS)
 	out.Model = optional(run.Current().Model)
-	return runnerLog(files, tail, out)
+	return runnerLog(files, tail, f, out)
 }
 
-// runnerLog fills out with the last tail events of a ws runner's transcript.
-// A transcript that doesn't exist yet has no events.
-func runnerLog(files runner.Files, tail int, out *machineLogsJSON) error {
-	n := tail
-	if n == 0 {
-		n = math.MaxInt
+// runnerLog fills out with the last tail events of a ws runner's transcript
+// that pass f: as events, or rendered into Text for text and markdown. A
+// transcript that doesn't exist yet has no events.
+func runnerLog(files runner.Files, tail int, f *logFilter, out *machineLogsJSON) error {
+	events, err := readTranscript(files)
+	if err != nil {
+		return err
 	}
-	events, more, err := agent.Tail(files.Transcript(), n)
+	events = f.apply(events)
+	if tail > 0 && len(events) > tail {
+		events, out.Truncated = events[len(events)-tail:], true
+	}
+	if f.format == agent.FormatJSON {
+		out.Events = append(out.Events, events...)
+		return nil
+	}
+	var b strings.Builder
+	if err := agent.Render(&b, events, f.format); err != nil {
+		return fmt.Errorf("rendering %s's transcript: %w", files.ID, err)
+	}
+	text := b.String()
+	out.Format, out.Text = string(f.format), &text
+	return nil
+}
+
+// readTranscript is every event of a ws runner's transcript; none if there
+// is no file yet.
+func readTranscript(files runner.Files) ([]agent.Event, error) {
+	events, _, err := agent.Tail(files.Transcript(), math.MaxInt)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return nil
+		return nil, nil
 	case err != nil:
-		return fmt.Errorf("reading %s's transcript: %w", files.ID, err)
+		return nil, fmt.Errorf("reading %s's transcript: %w", files.ID, err)
 	}
-	out.Events = append(out.Events, events...)
-	out.Truncated = more
-	return nil
+	return events, nil
 }
 
 // claudeLog fills out with the text of Claude Code session id's log.
