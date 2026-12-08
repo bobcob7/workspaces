@@ -399,15 +399,28 @@ func TestLoop_dueEntries(t *testing.T) {
 		queue:   []turn{{id: "m-queued"}},
 	}
 	agent := mail.Party{Kind: mail.PartyAgent, Workspace: "parent-1"}
+	here := mail.Party{Kind: mail.PartyAgent, Workspace: "ws-1"}
+	entry := func(id string, from mail.Party) mail.Entry {
+		var e mail.Entry
+		e.ID, e.From, e.To, e.Kind = id, from, here, mail.KindNote
+		return e
+	}
+	expired, unexpired := entry("m-expired", agent), entry("m-unexpired", agent)
+	expired.ExpiresAt, unexpired.ExpiresAt = &past, &future
+	upKind, elsewhere := entry("m-up-kind", agent), entry("m-elsewhere", agent)
+	upKind.Kind = mail.KindResult
+	elsewhere.To.Environment = "other"
 	entries := []mail.Entry{
-		{ID: "m-ok", From: agent},
-		{ID: "m-pending", From: agent},
-		{ID: "m-queued", From: agent},
-		{ID: "m-expired", From: agent, ExpiresAt: &past},
-		{ID: "m-unexpired", From: agent, ExpiresAt: &future},
-		{ID: "m-child", From: mail.Party{Kind: mail.PartyAgent, Workspace: "kid-1"}},
-		{ID: "m-remote", From: mail.Party{Kind: mail.PartyAgent, Workspace: "parent-1", Environment: "other"}},
-		{ID: "m-person", From: mail.Party{Kind: mail.PartyPerson}},
+		entry("m-ok", agent),
+		entry("m-pending", agent),
+		entry("m-queued", agent),
+		expired,
+		unexpired,
+		entry("m-child", mail.Party{Kind: mail.PartyAgent, Workspace: "kid-1"}),
+		entry("m-remote", mail.Party{Kind: mail.PartyAgent, Workspace: "parent-1", Environment: "other"}),
+		entry("m-person", mail.Party{Kind: mail.PartyPerson}),
+		upKind,
+		elsewhere,
 	}
 	var ids []string
 	for _, e := range l.dueEntries(entries, now) {

@@ -21,12 +21,6 @@ const (
 	holdDetail = "a cancel is in progress"
 )
 
-// downKinds are the kinds ws frames into a session's input; up kinds (result,
-// approval_request) never are (design §4.2, §4.6).
-var downKinds = []mail.Kind{ //nolint:gochecknoglobals // a read-only table.
-	mail.KindInstruction, mail.KindQuestion, mail.KindAnswer, mail.KindNote, mail.KindDecision, mail.KindCancel,
-}
-
 // deliverQuiet runs the delivery loop for a trigger that has no caller to
 // answer: a failure is logged and the next trigger tries again.
 func (l *loop) deliverQuiet() {
@@ -52,7 +46,7 @@ func (l *loop) deliver() (session.Delivery, error) {
 		l.holdUntil = time.Time{}
 	}
 	entries, err := cfg.Mail.Query(l.ctx, cfg.Root, mail.Query{
-		To: cfg.Files.ID, States: []mail.State{mail.StateQueued, mail.StateHeld}, Kinds: downKinds, Limit: 1000,
+		To: cfg.Files.ID, States: []mail.State{mail.StateQueued, mail.StateHeld}, Kinds: mail.DownKinds(), Limit: 1000,
 	})
 	if err != nil {
 		return d, fmt.Errorf("reading the queued messages: %w", err)
@@ -100,7 +94,7 @@ func (l *loop) dueEntries(entries []mail.Entry, now time.Time) []mail.Entry {
 	var due []mail.Entry
 	for i := range entries {
 		e := &entries[i]
-		if _, ok := onTheWay[e.ID]; ok || (e.ExpiresAt != nil && !e.ExpiresAt.After(now)) || !l.fromAbove(&e.From) {
+		if _, ok := onTheWay[e.ID]; ok || (e.ExpiresAt != nil && !e.ExpiresAt.After(now)) || !l.framedDown(e) {
 			continue
 		}
 		due = append(due, *e)
@@ -108,34 +102,20 @@ func (l *loop) dueEntries(entries []mail.Entry, now time.Time) []mail.Entry {
 	return due
 }
 
-// fromAbove reports whether p may be framed into this session's input.
-func (l *loop) fromAbove(p *mail.Party) bool {
-	switch p.Kind {
-	case mail.PartyPerson, mail.PartyWS:
-		return true
-	case mail.PartyAgent:
-		return p.Environment == "" && slices.Contains(l.s.cfg.Ancestors, p.Workspace)
-	}
-	return false
-}
-
-// relationOf is what a frame says the sender is to this session.
-func (l *loop) relationOf(p *mail.Party) string {
-	switch p.Kind {
-	case mail.PartyPerson:
-		return "person"
-	case mail.PartyWS:
-		return "ws"
-	}
-	if len(l.s.cfg.Ancestors) > 0 && l.s.cfg.Ancestors[0] == p.Workspace {
-		return "parent"
-	}
-	return "ancestor"
+// framedDown reports whether e may be framed into this session's input.
+func (l *loop) framedDown(e *mail.Entry) bool {
+	_, ok := mail.FramedDown(&e.Message, l.s.cfg.Ancestors)
+	return ok
 }
 
 // textOf is the framed text of e; false (and a log line) when it cannot be framed.
 func (l *loop) textOf(e *mail.Entry) (string, bool) {
-	text, err := mail.Frame(&e.Message, l.relationOf(&e.From))
+	rel, ok := mail.FramedDown(&e.Message, l.s.cfg.Ancestors)
+	if !ok {
+		l.s.log.Warn("a message may not be framed into this session", "message", e.ID)
+		return "", false
+	}
+	text, err := mail.Frame(&e.Message, rel)
 	if err != nil {
 		l.s.log.Warn("a message cannot be framed", "message", e.ID, "error", err.Error())
 		return "", false

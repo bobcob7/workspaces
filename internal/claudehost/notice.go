@@ -70,7 +70,7 @@ func (l *loop) notify() error {
 }
 
 // noticeText is the notice's own words about entries: a count, the kind, and the
-// sender's workspace id. It never holds a subject or a body (design §4.6).
+// sender's workspace id, when that is a plain token. It never holds a subject or a body (design §4.6).
 func noticeText(entries []mail.Entry) string {
 	kinds := map[mail.Kind]struct{}{}
 	senders := map[string]struct{}{}
@@ -88,6 +88,9 @@ func noticeText(entries []mail.Entry) string {
 		}
 	}
 	from := entries[0].From.Workspace
+	if !mail.ValidID(from) {
+		from = "an unnamed workspace" // the id comes from another environment, not ws: never write it
+	}
 	if len(senders) > 1 {
 		from = fmt.Sprintf("%d workspaces", len(senders))
 	}
