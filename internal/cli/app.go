@@ -204,8 +204,7 @@ func New(version string, stdin io.Reader, stdout, stderr io.Writer, configs conf
 	}
 	a.headless = claudehost.ClientStarter{Client: claude.New(log, "claude", claude.BaseEnviron(environ))}
 	a.claude = claude.NewPool(claude.New(log, "claude", claude.BaseEnviron(environ)), a.claudeOverlays, func(string) []string { return a.overlayEnv() })
-	a.dialDaemon = a.dialDaemonClient
-	a.dialMail = a.dialMailDaemon
+	a.dialDaemon, a.dialMail = a.dialDaemonClient, a.dialMailDaemon
 	a.dialEnvironments = a.dialEnvironmentCaller
 	a.presence = a.environmentPresence
 	a.dialTerminals = a.dialTerminalOpener

@@ -27,13 +27,6 @@ func isMailVerb(name string) bool {
 	return false
 }
 
-// isClosed is whether a question or approval request no longer takes an
-// answer: answered, expired, cancelled, or past its expiry.
-func isClosed(e *mail.Entry, now time.Time) bool {
-	return e.State == mail.StateAnswered || e.State == mail.StateExpired || e.State == mail.StateCancelled ||
-		(e.ExpiresAt != nil && !e.ExpiresAt.After(now))
-}
-
 // hintApplies is whether cmd is a ws machine verb that adds the unread hint.
 func hintApplies(cmd *cobra.Command) bool {
 	for c := cmd; c != nil && c.Parent() != nil; c = c.Parent() {

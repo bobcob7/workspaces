@@ -87,7 +87,7 @@ func itemJSON(e *mailapi.Entry) mailItemJSON {
 		CreatedAt: e.CreatedAt, ExpiresAt: e.ExpiresAt,
 	}
 	if len(e.Data) > 0 {
-		item.Data = json.RawMessage(e.Data)
+		item.Data = e.Data
 	}
 	return item
 }

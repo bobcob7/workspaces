@@ -143,10 +143,10 @@ func TestMailHint_daemonDown(t *testing.T) {
 		e, _ := newDaemonlessMailApp(t)
 		withLoopData(t, e.app)
 		var autostarts []bool
-		real := e.app.dialMail
+		dialReal := e.app.dialMail
 		e.app.dialMail = func(ctx context.Context, autostart bool) (mailClient, error) {
 			autostarts = append(autostarts, autostart)
-			return real(ctx, autostart)
+			return dialReal(ctx, autostart)
 		}
 		code, out := runMail(t, e, "children")
 		require.Equal(t, exitOK, code, e.stderr.String())
@@ -160,7 +160,8 @@ func TestMailHint_daemonDown(t *testing.T) {
 		e := newHintApp(t)
 		var dials int
 		e.app.dialMail = func(ctx context.Context, _ bool) (mailClient, error) {
-			if dials++; dials > 1 { // children's own read of the open questions
+			dials++
+			if dials > 1 { // children's own read of the open questions
 				return nil, newError(codeDaemonUnavailable, errors.New("not answering"))
 			}
 			<-ctx.Done()

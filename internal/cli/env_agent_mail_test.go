@@ -14,7 +14,6 @@ import (
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/envscope"
 	"github.com/bobcob7/workspaces/internal/mail"
-	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
 // downMessage is a message from controller workspace ctl to target, as the controller sends it.
@@ -121,28 +120,6 @@ func TestAgentOperations_MailAppend(t *testing.T) {
 		_, err = o.mailAppend(t.Context(), appendArgs("a1", json.RawMessage(`{"from":3}`)))
 		assertReplyCode(t, err, "usage")
 	})
-}
-
-// remoteTree makes e the machine of environment linux: one tree, root rroot
-// with child rkid, which the controller's workspace plan granted; the app runs inside rkid.
-func remoteTree(t *testing.T, e *mockedApp) {
-	t.Helper()
-	tree := []workspace.Workspace{{ID: "rroot", Path: "/cfg/workspaces/rroot"}, {ID: "rkid", Path: "/cfg/workspaces/rkid", Parent: "rroot"}}
-	e.store.ListFunc = func() ([]workspace.Workspace, error) { return tree, nil }
-	e.store.FindFunc = func(arg string) (workspace.Workspace, error) {
-		for i := range tree {
-			if tree[i].ID == arg {
-				return tree[i], nil
-			}
-		}
-		return workspace.Workspace{}, workspace.ErrNotFound
-	}
-	e.store.ContainingFunc = func(string) (workspace.Workspace, error) { return tree[1], nil }
-	e.app.getwd = func() (string, error) { return "/cfg/workspaces/rkid/repo", nil }
-	// The test app reports itself as the local machine, so the file is written for it.
-	scope, err := envscope.New(localRef(), nil)
-	require.NoError(t, err)
-	require.NoError(t, envscope.Write(e.app.paths.State, "rroot", envscope.FileFor(scope, "granted", &envscope.Parent{Environment: envscope.Local, Workspace: "plan"}, time.Now())))
 }
 
 func TestLocalMail(t *testing.T) {
@@ -304,22 +281,3 @@ func TestLocalMail_Append_verbRules(t *testing.T) {
 		assert.Empty(t, storedAll(t, e))
 	})
 }
-
-// mailAppendAnswer answers a mail child call with a stored message, or err when it is not nil.
-func mailAppendAnswer(t *testing.T, fail *envproto.ReplyError) func(string, envproto.ScopeChildArgs) envproto.Reply {
-	t.Helper()
-	return func(op string, args envproto.ScopeChildArgs) envproto.Reply {
-		if op != "mail" {
-			return envproto.Reply{Error: &envproto.ReplyError{Code: "usage", Message: "unexpected " + op}}
-		}
-		if fail != nil {
-			return envproto.Reply{Error: fail}
-		}
-		var m struct {
-			ID string `json:"id"`
-		}
-		require.NoError(t, json.Unmarshal(args.Message, &m))
-		return scopeOK(t, envproto.MailResult{ID: m.ID})
-	}
-}
-
