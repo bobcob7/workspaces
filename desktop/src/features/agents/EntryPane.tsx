@@ -155,6 +155,7 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
   const hideable = renamable && !loopRun?.attention;
   const canStopAgent = !isRunner && isAgent && isLive(entry.status);
   const canStopRunner = isRunnerRunning(entry);
+  const stopBlock = canStopRunner ? runnerStopBlock(entry) : undefined;
   const canDetach = isAgent && attached && termKey !== null;
   const reasonOf = (state: ActionState): string | undefined => (state.enabled ? undefined : state.reason || "Not available right now");
   const openDisabled = (state: ActionState): string | undefined => {
@@ -251,7 +252,7 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
         ]
       : []),
     ...(canStopRunner
-      ? [{ label: "Stop runner", disabledReason: busy ? "Working…" : reasonOf(actions.stopRunner) ?? (runnerStopBlock(entry) === undefined ? undefined : `There is ${runnerStopBlock(entry)}`), onSelect: () => void stop() }]
+      ? [{ label: "Stop runner", disabledReason: busy ? "Working…" : reasonOf(actions.stopRunner) ?? (stopBlock === undefined ? undefined : `There is ${stopBlock}`), onSelect: () => void stop() }]
       : []),
     ...(removable
       ? [
