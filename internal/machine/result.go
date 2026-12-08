@@ -138,6 +138,9 @@ type Record struct {
 	// ReportPath is report.md's absolute path, or "" when Result is nil or
 	// has no report.
 	ReportPath string
+	// DataPath is result.json's absolute path, or "" when Result is nil or
+	// has no data.
+	DataPath string
 }
 
 // Found reports whether either file exists.

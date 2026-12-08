@@ -186,7 +186,7 @@ func TestApp_machineProgressWithResults(t *testing.T) {
 	t.Run("a passing result finishes the declared steps", func(t *testing.T) {
 		e := newProgressApp(t)
 		require.Equal(t, exitOK, runMachine(t, e, "machine", "progress", "set", "--total", "4", "--done", "1"))
-		require.NoError(t, e.app.runMachineResult("pass", ""))
+		require.NoError(t, e.app.runMachineResult("pass", "", ""))
 		p, err := machine.NewStore(e.app.paths.State).ReadProgress("boss", "plan")
 		require.NoError(t, err)
 		require.NotNil(t, p)
@@ -195,7 +195,7 @@ func TestApp_machineProgressWithResults(t *testing.T) {
 	t.Run("a failing result leaves the steps where they were", func(t *testing.T) {
 		e := newProgressApp(t)
 		require.Equal(t, exitOK, runMachine(t, e, "machine", "progress", "set", "--total", "4", "--done", "1"))
-		require.NoError(t, e.app.runMachineResult("fail", ""))
+		require.NoError(t, e.app.runMachineResult("fail", "", ""))
 		p, err := machine.NewStore(e.app.paths.State).ReadProgress("boss", "plan")
 		require.NoError(t, err)
 		require.NotNil(t, p)
@@ -203,7 +203,7 @@ func TestApp_machineProgressWithResults(t *testing.T) {
 	})
 	t.Run("a passing result with no progress records none", func(t *testing.T) {
 		e := newProgressApp(t)
-		require.NoError(t, e.app.runMachineResult("pass", ""))
+		require.NoError(t, e.app.runMachineResult("pass", "", ""))
 		p, err := machine.NewStore(e.app.paths.State).ReadProgress("boss", "plan")
 		require.NoError(t, err)
 		assert.Nil(t, p)

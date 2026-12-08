@@ -70,12 +70,16 @@ const (
 	codeLoopScriptFailed errorCode = "loop_script_failed"
 	// Machine codes from ADR 0050.
 	codeResultInvalid errorCode = "result_invalid"
-	codeChildFailed   errorCode = "child_failed"
-	codeWaitTimeout   errorCode = "wait_timeout"
-	codeRoleInvalid   errorCode = "role_invalid"
-	codeRoleUnknown   errorCode = "role_unknown"
-	codeRoleExists    errorCode = "role_exists"
-	codeRoleBuiltin   errorCode = "role_builtin"
+	// From the agent-comms design §5.2: result data that disagrees with the
+	// verdict, or is over the limit.
+	codeResultMismatch  errorCode = "result_mismatch"
+	codeMessageTooLarge errorCode = "message_too_large"
+	codeChildFailed     errorCode = "child_failed"
+	codeWaitTimeout     errorCode = "wait_timeout"
+	codeRoleInvalid     errorCode = "role_invalid"
+	codeRoleUnknown     errorCode = "role_unknown"
+	codeRoleExists      errorCode = "role_exists"
+	codeRoleBuiltin     errorCode = "role_builtin"
 	// From ADR 0054.
 	codeConfigKeyUnknown   errorCode = "config_key_unknown"
 	codeConfigValueInvalid errorCode = "config_value_invalid"
@@ -181,7 +185,7 @@ func (c errorCode) exitCode() int {
 		codeEnvironmentOffline, codeEnvironmentOutdated, codeOperationLimited, codeArtifactUnreachable, codePlatformUnsupported, codeWikiUnreachable:
 		return exitFailed
 	case codeUsage, codeSpecInvalid, codeNameInvalid, codeProfileUnknown, codeProfileInvalid, codeOutsideWorkspace,
-		codeLoopInvalid, codeResultInvalid, codeRoleInvalid, codeConfigKeyUnknown, codeConfigValueInvalid,
+		codeLoopInvalid, codeResultInvalid, codeResultMismatch, codeMessageTooLarge, codeRoleInvalid, codeConfigKeyUnknown, codeConfigValueInvalid,
 		codeMemoryInvalid, codeProgressInvalid, codeArtifactInvalid, codeWikiInvalid:
 		return exitUsage
 	case codeRepoNotFound, codeRepoAmbiguous, codeRefNotFound, codeWorkspaceNotFound,
@@ -211,7 +215,7 @@ func (c errorCode) known() bool {
 		codeProfileUnknown, codeReviewNotFound, codeReviewTimeout, codeGhMissing, codeGhAuth,
 		codePRNotFound, codeFindingNotFound, codeProfileInvalid, codeProfileExists, codeProfileBuiltin,
 		codeChildKept, codeOutsideWorkspace, codeNotDescendant, codeLoopInvalid, codeLoopNotFound,
-		codeLoopExists, codeLoopSkipped, codeLoopScriptFailed, codeResultInvalid, codeChildFailed,
+		codeLoopExists, codeLoopSkipped, codeLoopScriptFailed, codeResultInvalid, codeResultMismatch, codeMessageTooLarge, codeChildFailed,
 		codeWaitTimeout, codeRoleInvalid, codeRoleUnknown, codeRoleExists, codeRoleBuiltin,
 		codeConfigKeyUnknown, codeConfigValueInvalid, codeConfigUneditable, codeMemoryInvalid,
 		codeMemoryNotFound, codeMemoryConflict, codeMemoryFull, codeNotLoopRun, codeDaemonUnavailable,

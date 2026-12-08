@@ -240,6 +240,7 @@ func TestStoreWriteResultData(t *testing.T) {
 		require.NotNil(t, rec.Result)
 		assert.True(t, rec.Result.Data)
 		assert.Equal(t, "abc", rec.Result.SchemaSHA256)
+		assert.Equal(t, filepath.Join(store.Dir("boss", "a1"), "result.json"), rec.DataPath)
 
 		got, err := os.ReadFile(filepath.Join(store.Dir("boss", "a1"), "result.json"))
 		require.NoError(t, err)

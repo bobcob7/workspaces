@@ -1,7 +1,8 @@
 # ws machine result
 
 ```
-ws machine result <VERDICT> [--file <path> | --file -]
+ws machine result <VERDICT> [--file <path> | --file -] [--data <path> | --data -]
+ws machine result --schema
 ```
 
 Records your own verdict, and a report, for the agent that started you.
@@ -20,6 +21,25 @@ Without `--file` no report is recorded, and `ws machine wait` shows
 workspace is removed. Write it in `.ws-out/` in your workspace, such as `.ws-out/report.md` (`mkdir -p .ws-out` first); ws keeps that directory out of git.
 Or pass it on stdin with `--file -`.
 
+## Structured data
+
+If your prompt says you have a result schema, print it with
+`ws machine result --schema` (`{"schema": {...}}`, or `{"schema": null}`
+when you have none; nothing is recorded). Write your data as JSON to a
+file and give it with `--data <path>` (or `--data -` for stdin, when the
+report is a file). It must match the schema; without a schema `--data`
+only has to be valid JSON. The data is at most 256 KiB.
+
+If the data is wrong, `ws` records **nothing** and exits 2 with
+`result_invalid` and `details.errors`, a list of at most 20
+`{"path": "/findings/0/line", "message": "..."}`; fix the data and run it
+again. A child with a schema that gives no `--data` gets `result_invalid`
+too. If the schema has a top-level `verdict` property, the data's
+`verdict` must equal the verdict you pass, or it is `result_mismatch`.
+
+The agent that waits on you sees the data as `result.data` (inline when it
+is at most 16 KiB, else `null` with `result.data_file` the path).
+
 Running `result` again replaces your verdict and report.
 
 A passing verdict also finishes your `ws machine progress` steps (`done` becomes
@@ -36,6 +56,9 @@ clears it. Anywhere else `BLOCKED` is `result_invalid`.
 | --------------- | --------------------------------------------- |
 | `--file <path>` | Copy this file as the report; 1 byte to 1 MiB |
 | `--file -`      | Read the report from stdin                    |
+| `--data <path>` | Structured result data (JSON), up to 256 KiB; it must match your schema |
+| `--data -`      | Read the data from stdin                      |
+| `--schema`      | Print your result schema as `{"schema": …}` or `null`; records nothing |
 
 Output is always JSON; `--json` changes nothing.
 
@@ -45,7 +68,8 @@ Output is always JSON; `--json` changes nothing.
 {"id": "t1-impl-d8efb24f", "root": "orch-1a2b3c4d", "role": "implementer",
  "result": {"verdict": "PASS", "outcome": "pass",
             "report": "/…/state/orch-1a2b3c4d/machine/t1-impl-d8efb24f/report.md",
-            "recorded_at": "2026-11-06T18:04:05Z"},
+            "recorded_at": "2026-11-06T18:04:05Z",
+            "data": null, "data_file": null},
  "warnings": []}
 ```
 
@@ -59,7 +83,9 @@ result is kept, and `role` your role or `null`. `outcome` is `pass` or
 | ----------------------------------------------------------- | ------------------- | ---- |
 | Run outside a workspace                                     | `outside_workspace` | 2    |
 | Not exactly one verdict, such as the report given as an argument | `usage`        | 2    |
-| A malformed verdict, one your role doesn't allow, or a report that is empty, over 1 MiB, or unreadable | `result_invalid` | 2 |
+| A malformed verdict, one your role doesn't allow, a report that is empty, over 1 MiB, or unreadable, or data that is missing (with a schema), not JSON, or doesn't match the schema | `result_invalid` | 2 |
+| Data whose `verdict` differs from the verdict, when the schema has a `verdict` property | `result_mismatch` | 2 |
+| Data over 256 KiB | `message_too_large` | 2 |
 
 ## Examples
 
@@ -69,4 +95,6 @@ $ printf 'Counted to 10\n' | ws machine result PASS --file -
 $ ws machine result CHANGES_REQUESTED --file .ws-out/review.md
 $ printf 'The build failed: see ../log.txt\n' | ws machine result FAIL --file -
 $ ws machine result BLOCKED --file .ws-out/question.md
+$ ws machine result --schema
+$ ws machine result PASS --file .ws-out/report.md --data .ws-out/result.json
 ```
