@@ -1,0 +1,18 @@
+package mail
+
+import "context"
+
+//go:generate go tool moq -out moq_test.go . Store
+
+// Store is the mailbox. FileStore is the only implementation; ADR 0094 turns
+// it into two tables without changing callers.
+type Store interface {
+	// Append assigns ID (when empty), Seq, UUID, Thread (when empty), V and
+	// CreatedAt, and appends. A repeated idempotency key from the same
+	// sender, or a repeated ID, returns the stored message and ErrDuplicate.
+	Append(ctx context.Context, root string, m Message) (Message, error)
+	// Receipt appends a state change; a receipt for an unknown id is ErrNoMessage.
+	Receipt(ctx context.Context, root string, r Receipt) error
+	// Query returns the messages that match, folded with their state, in seq order.
+	Query(ctx context.Context, root string, q Query) ([]Entry, error)
+}
