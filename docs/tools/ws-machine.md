@@ -8,7 +8,7 @@ children are started from.
 
 ```
 ws machine spawn [OPTIONS] [--env <name>] [--env-scope <name>]... [--runner claude|ws|claude-headless] [--endpoint <name>] [--role <name> [--var KEY=VALUE]...] [--result-schema PATH|-] [<spec>...] -- "<prompt>" [<claude args>... | --model <m>]
-ws machine wait [--any] [--timeout <duration>] <WORKSPACE>...
+ws machine wait [--any] [--ignore-questions] [--timeout <duration>] <WORKSPACE>...
 ws machine result <VERDICT> [--file <path> | --file -] [--data <path> | --data -]
 ws machine result --schema
 ws machine children [--all]
@@ -226,6 +226,7 @@ Waits for children to finish, then prints each one's status and result.
 | Option                 | Description                                                  |
 | ---------------------- | ------------------------------------------------------------ |
 | `--any`                | Return when any one child has finished, not all of them      |
+| `--ignore-questions`   | Keep waiting although a child asked you a question or for an approval; by default the wait returns at once with `child_input` (agent-comms design §6.3) |
 | `--timeout <duration>` | Give up after this long, such as `90m`; default `60m`; must be positive |
 
 Each `WORKSPACE` is an id, path, or agent session id, and must be one of
@@ -279,12 +280,19 @@ its output when it exits.
 | `blocked`  | `{"reason", "detail"}` when the child can't go on by itself, else `null`. `signed_out`: the child's Claude Code isn't signed in; tell a person, don't respawn |
 | `result`   | The result object, or `null`                                      |
 | `environment` | The environment it runs on: its name, or `local`; for a remote child that was removed, its environment id |
+| `messages` | Present (not `null`) only while the child or a descendant has an open question or approval request to you: a list of `{"id", "kind", "from", "subject", "options", "created_at"}`, subject and options only. Text of a child's message is never printed here; read it with `ws machine inbox` |
 | `error`    | `null`, or `{"code", "message"}`                                  |
 
 Items are in the order the children were named. Each item's `error`:
 
 - `child_failed` when it finished and its outcome is `fail`, `missing`, or a
   block reason (its message names the block);
+- `child_input` when a child, or one of its descendants, has an open question
+  or approval request to you and `--ignore-questions` isn't given. The
+  wait returns at once, the other items are reported as they are (`pending`
+  with no error), and the item's `messages` name the question. Answer it with
+  `ws machine reply`, then wait again. A recorded verdict wins over an open
+  question;
 - `wait_timeout` when the timeout passed and it hadn't finished. With
   `--any`, unfinished children get no error unless none finished.
 

@@ -26,6 +26,7 @@ for people and the desktop app ([0046](../adrs/0046-ws-machine.md)).
 | [`ws config`](ws-config.md)   | List, read, and change `config.toml`'s settings, keeping its comments |
 | [`ws review`](ws-review.md)   | Start structured reviews, wait for their reports, and check, store, and explain reviews |
 | [`ws machine`](ws-machine.md) | For agents, and the only commands they run besides `ws review`: start, wait for, list, and remove the workspaces your workspace started, record a verdict, and manage roles |
+| [`ws message`](ws-message.md) | Send, list, and answer messages as a person; agents can't use it |
 | [`ws llm`](ws-llm.md)         | Print guidance for AI agents                             |
 
 > Not every command is implemented yet; the
