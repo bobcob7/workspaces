@@ -49,17 +49,22 @@ func TestManager_Start(t *testing.T) {
 		t.Parallel()
 		r := newRig(t, "auto")
 		var calls atomic.Int32
+		entered, release := make(chan struct{}, 8), make(chan struct{})
 		m := NewManager(func(context.Context, string) (*Session, error) {
 			calls.Add(1)
-			time.Sleep(50 * time.Millisecond)
+			entered <- struct{}{}
+			<-release
 			return r.session(), nil
 		}, time.Second)
 		t.Cleanup(func() { m.Shutdown(context.Background()) })
 		var wg sync.WaitGroup
 		errs := make([]error, 8)
-		for i := range errs {
+		wg.Go(func() { errs[0] = m.Start(t.Context(), "ws-1") })
+		<-entered // the build is in flight; the others start behind it
+		for i := 1; i < len(errs); i++ {
 			wg.Go(func() { errs[i] = m.Start(t.Context(), "ws-1") })
 		}
+		close(release)
 		wg.Wait()
 		for _, err := range errs {
 			require.NoError(t, err)
@@ -71,9 +76,11 @@ func TestManager_Start(t *testing.T) {
 		t.Parallel()
 		r := newRig(t, "auto")
 		var calls atomic.Int32
+		entered, release := make(chan struct{}), make(chan struct{})
 		m := NewManager(func(context.Context, string) (*Session, error) {
 			if calls.Add(1) == 1 {
-				time.Sleep(50 * time.Millisecond)
+				close(entered)
+				<-release
 				return nil, errors.New("first fails")
 			}
 			return r.session(), nil
@@ -81,8 +88,11 @@ func TestManager_Start(t *testing.T) {
 		t.Cleanup(func() { m.Shutdown(context.Background()) })
 		first := make(chan error, 1)
 		go func() { first <- m.Start(t.Context(), "ws-1") }()
-		time.Sleep(10 * time.Millisecond)
-		require.NoError(t, m.Start(t.Context(), "ws-1"))
+		<-entered // the failing build is in flight, so the next Start is the second call
+		second := make(chan error, 1)
+		go func() { second <- m.Start(t.Context(), "ws-1") }()
+		close(release)
+		require.NoError(t, <-second)
 		require.Error(t, <-first)
 		assert.True(t, m.Live("ws-1"))
 	})

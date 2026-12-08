@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -388,6 +390,47 @@ func TestSession_Open(t *testing.T) {
 		}
 		assert.Equal(t, -1, cmd.ProcessState.ExitCode(), "killed by a signal, not its own exit")
 		assert.Zero(t, r.status(t).ChildPID)
+	})
+	t.Run("a cancelled context cuts the wait short and kills the stale claude", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "auto")
+		r.cfg.ShutdownWait = time.Minute
+		cmd := exec.CommandContext(context.Background(), fakeClaudePath)
+		cmd.SysProcAttr = procgroup.OwnGroup()
+		ready := filepath.Join(t.TempDir(), "ready")
+		cmd.Env = []string{"FAKECLAUDE_TERM_MS=60000", "FAKECLAUDE_READY=" + ready}
+		stdin, err := cmd.StdinPipe()
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = stdin.Close() })
+		require.NoError(t, cmd.Start())
+		exited := make(chan struct{})
+		go func() {
+			_ = cmd.Wait()
+			close(exited)
+		}()
+		t.Cleanup(func() { _ = procgroup.KillTree(cmd.Process.Pid) })
+		require.Eventually(t, func() bool { _, statErr := os.Stat(ready); return statErr == nil }, waitFor, 5*time.Millisecond, "the stale claude never installed its SIGTERM handler")
+		start, err := (proc.Reader{}).StartTime(cmd.Process.Pid)
+		require.NoError(t, err)
+		require.NoError(t, r.files.WriteStatus(&runner.Status{
+			Session: "rn-1", ConversationStarted: true, State: "working",
+			ChildPID: cmd.Process.Pid, ChildStartedAt: start.Truncate(time.Second),
+		}))
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		defer cancel()
+		s := r.session()
+		begin := time.Now()
+		_ = s.Open(ctx)
+		assert.Less(t, time.Since(begin), 10*time.Second, "Open did not wait out ShutdownWait")
+		select {
+		case <-exited:
+		case <-time.After(5 * time.Second):
+			require.FailNow(t, "the stale claude was left running")
+		}
+		assert.Equal(t, -1, cmd.ProcessState.ExitCode(), "killed by a signal")
+		shutdownCtx, stop := context.WithTimeout(context.Background(), waitFor)
+		defer stop()
+		_ = s.Shutdown(shutdownCtx)
 	})
 	t.Run("a pid that is not the recorded process is left alone", func(t *testing.T) {
 		t.Parallel()
@@ -1052,4 +1095,132 @@ func flatten(starts [][]string) []string {
 		all = append(all, s...)
 	}
 	return all
+}
+
+// breakingStarter starts the real claude, then breaks status.json (the file
+// becomes a non-empty directory) so the next write of it fails.
+type breakingStarter struct {
+	headlessStarter
+	files runner.Files
+	pid   chan int
+}
+
+func (b breakingStarter) StartHeadless(ctx context.Context, spec *claude.HeadlessSpec) (headlessProcess, error) {
+	p, err := b.headlessStarter.StartHeadless(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
+	b.pid <- p.PID()
+	path := filepath.Join(b.files.Dir, "status.json")
+	if err := os.Remove(path); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Join(path, "x"), 0o700); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+func TestSession_Open_startFailsAfterSpawn(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "auto")
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	starter := breakingStarter{
+		headlessStarter: ClientStarter{Client: claude.New(log, fakeClaudePath, nil)},
+		files:           r.files, pid: make(chan int, 1),
+	}
+	s := NewSession(r.cfg, starter, nil, nil, log)
+	errc := make(chan error, 1)
+	go func() { errc <- s.Open(t.Context()) }()
+	select {
+	case err := <-errc:
+		require.Error(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Open blocked: the claude it started was never stopped")
+	}
+	pid := <-starter.pid
+	require.Eventually(t, func() bool { return !processAlive(pid) }, waitFor, 10*time.Millisecond, "the claude is gone")
+	assert.False(t, s.Live())
+}
+
+// stdinWatch records the close of claude's stdin.
+type stdinWatch struct {
+	io.WriteCloser
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (w *stdinWatch) Close() error {
+	w.once.Do(func() { close(w.closed) })
+	return w.WriteCloser.Close()
+}
+
+// signalSwallower wraps the real claude: it drops every signal (a claude that
+// survives the SIGKILL, or whose signal went astray) and records the close of
+// its stdin, which is then the only way the process ends.
+type signalSwallower struct {
+	headlessProcess
+	stdin   *stdinWatch
+	signals chan syscall.Signal
+}
+
+func (p *signalSwallower) Stdin() io.WriteCloser { return p.stdin }
+
+func (p *signalSwallower) Signal(sig syscall.Signal) error {
+	p.signals <- sig
+	return nil
+}
+
+// swallowingStarter starts the real claude, then breaks status.json like
+// breakingStarter.
+type swallowingStarter struct {
+	breakingStarter
+	proc chan *signalSwallower
+}
+
+func (b swallowingStarter) StartHeadless(ctx context.Context, spec *claude.HeadlessSpec) (headlessProcess, error) {
+	p, err := b.breakingStarter.StartHeadless(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
+	w := &signalSwallower{
+		headlessProcess: p,
+		stdin:           &stdinWatch{WriteCloser: p.Stdin(), closed: make(chan struct{})},
+		signals:         make(chan syscall.Signal, 8),
+	}
+	b.proc <- w
+	return w, nil
+}
+
+func TestSession_Open_startFailsAfterSpawnClosesStdin(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "auto")
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	starter := swallowingStarter{
+		breakingStarter: breakingStarter{
+			headlessStarter: ClientStarter{Client: claude.New(log, fakeClaudePath, nil)},
+			files:           r.files, pid: make(chan int, 1),
+		},
+		proc: make(chan *signalSwallower, 1),
+	}
+	s := NewSession(r.cfg, starter, nil, nil, log)
+	errc := make(chan error, 1)
+	go func() { errc <- s.Open(t.Context()) }()
+	proc := <-starter.proc
+	pid := <-starter.pid
+	// Whatever happens, do not leave the claude behind.
+	t.Cleanup(func() { _ = proc.headlessProcess.Signal(syscall.SIGKILL) })
+	select {
+	case err := <-errc:
+		require.Error(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Open blocked: close did not close the stdin of a claude that survived the signal")
+	}
+	assert.Equal(t, syscall.SIGKILL, <-proc.signals)
+	select {
+	case <-proc.stdin.closed:
+	default:
+		t.Fatal("claude's stdin was never closed")
+	}
+	require.Eventually(t, func() bool { return !processAlive(pid) }, waitFor, 10*time.Millisecond, "the claude is gone")
 }

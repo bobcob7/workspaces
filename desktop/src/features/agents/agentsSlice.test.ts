@@ -191,6 +191,20 @@ describe("thunks", () => {
     expect(api.stopAgent).not.toHaveBeenCalled();
   });
 
+  it.each(["ws", "claude-headless"] as const)("rejects a remote %s runner with the environment in the message", async (runner) => {
+    const api = fakeApi();
+    const store = testStore({ api });
+    const result = await store.dispatch(
+      stopAgent(entry({ name: "r1", runner, environment: "linux-server", workspaceId: "r1", sessionId: "9f1c", status: "working" })),
+    );
+    expect(result.meta.requestStatus).toBe("rejected");
+    expect(api.runnerStop).not.toHaveBeenCalled();
+    expect(lastNotice(store.getState())).toEqual({
+      severity: "error",
+      message: "r1 has no local workspace to stop it through (it runs on linux-server)",
+    });
+  });
+
   it("never calls runner_stop for a remote ws runner", async () => {
     const api = fakeApi();
     const store = testStore({ api });

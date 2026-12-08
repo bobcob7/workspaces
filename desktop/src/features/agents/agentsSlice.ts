@@ -16,7 +16,7 @@ import { closeTerminal } from "../terminals/terminalsSlice";
 import { agentFocused, dialogClosed, noticeShown, sectionChosen, selected } from "../ui/uiSlice";
 import { ancestorKeys } from "./tree";
 import type { StatusFilter } from "./status";
-import { isDaemonRunner } from "./runner";
+import { isDaemonRunner, runnerStopTarget } from "./runner";
 
 export interface AgentsState {
   readonly entries: readonly Entry[];
@@ -109,10 +109,11 @@ export const stopAgent = createAppThunk<void, Entry>(
   async (entry, { extra, dispatch, rejectWithValue }) => {
     try {
       if (isDaemonRunner(entry)) {
-        if (entry.workspaceId === null || entry.environment !== "local") {
-          throw new Error(`${entry.name} has no local workspace to stop it through`);
+        const target = runnerStopTarget(entry);
+        if (target.blocked !== undefined) {
+          throw new Error(`${entry.name} has ${target.blocked}`);
         }
-        await extra.api.runnerStop(entry.workspaceId);
+        await extra.api.runnerStop(target.workspaceId);
       } else if (entry.sessionId !== null) {
         await extra.api.stopAgent(entry.sessionId, entry.workspaceId, entry.environment);
         await dispatch(closeTerminal(`attach:${entry.sessionId}`));
