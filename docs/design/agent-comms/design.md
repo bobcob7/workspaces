@@ -578,7 +578,7 @@ knows no HTTP; the routes and `daemon.Client` methods in
 
 | Method | Route | Does |
 |---|---|---|
-| `Mail.Send` | `POST /v1/mail/send` | store an `instruction`, `note`, `answer` or `cancel`-free message to `parent` or a tree member |
+| `Mail.Send` | `POST /v1/mail/send` | store an `instruction`, `note` or `answer` to `parent` or a tree member |
 | `Mail.Ask` | `POST /v1/mail/ask` | store a `question` (options, expiry) |
 | `Mail.Reply` | `POST /v1/mail/reply` | store the `answer` or `decision` for a message; idempotent by `reply_to` |
 | `Mail.Cancel` | `POST /v1/mail/cancel` | down `cancel`: hold, drop the sender's undelivered messages, interrupt the turn, frame the cancel (§6.2) |
@@ -613,7 +613,9 @@ type SendRequest struct {
 }
 type AskRequest struct {
 	Caller         Caller          `json:"caller"`
-	To, Subject, Body string       // as above, JSON-tagged alike
+	To             string          `json:"to"`
+	Subject        string          `json:"subject,omitempty"`
+	Body           string          `json:"body"`
 	Options        []string        `json:"options,omitempty"`
 	ExpiresIn      string          `json:"expires_in,omitempty"` // a Go duration
 	Data           json.RawMessage `json:"data,omitempty"`
@@ -637,8 +639,10 @@ type InboxRequest struct {
 	From      string   `json:"from,omitempty"`
 	Child     string   `json:"child,omitempty"`
 	Kinds     []string `json:"kinds,omitempty"`
-	Open, All bool
-	ID, Thread string  // JSON-tagged `id`, `thread`
+	Open      bool     `json:"open,omitempty"`
+	All       bool     `json:"all,omitempty"`
+	ID        string   `json:"id,omitempty"`
+	Thread    string   `json:"thread,omitempty"`
 	SinceSeq  int64    `json:"since_seq,omitempty"`
 	Limit     int      `json:"limit,omitempty"` // 0 = 50, max 1000
 	MarkRead  bool     `json:"mark_read"`
@@ -911,14 +915,14 @@ func ValidateData(s *jsonschema.Schema, data []byte) []SchemaError  // nil when 
 
 | Recipient | Down: instruction, question, answer, note, decision, cancel | Up: question, answer, note, approval_request, result |
 |---|---|---|
-| **claude-headless child** | **push**: the daemon writes the framed line to stdin with `uuid` (§6.2); `delivered` on the replay echo; idle or exited sessions are resumed by the message (today's `send1`) | n/a (it sends up with `ws machine ask/send`) |
-| **ws runner child** | **push between steps**: before each model request the runner appends pending messages as one framed user message; `delivered` when appended | n/a |
+| **claude-headless child** | **push, in the daemon**: the service stores the message and wakes the session in the same process; the session writes the framed line to stdin with `uuid` (§6.2); `delivered` on the replay echo; idle or exited sessions are resumed by the message (today's `send1`). The CLI and the child never touch a file | n/a (it sends up with `ws machine ask/send` through the daemon) |
+| **ws runner child** | **push between steps**: before each model request the runner asks the daemon (`Mail.Inbox`, bound to it by pid) and appends pending messages as one framed user message; `Mail.Receipt` `delivered` when appended | n/a |
 | **claude `--bg` child** | **pull** (decision 2): `ws machine inbox`, `ask --wait`, and a warning line on every `ws machine` output (§6.4) | n/a |
 | **parent in `ws machine wait`** | n/a | the wait returns: outcome `input` (question) or `approval` (approval_request), with `messages` (§6.3) |
 | **headless parent, idle** | n/a | **notice** line (decision 1); coalesced, at most one a minute |
 | **`--bg` or interactive Claude parent, not waiting** | n/a | warning line on its next `ws machine` call; `ws machine inbox` |
 | **the person** | n/a | desktop: badge on the agent, Conversation rows, a notification for `question` and `approval_request` to the person and for any question open longer than 10 minutes; `ws message list` |
-| **remote child or parent** | `mail.append` on the environment, then that machine's rules | `scope.mail` up, then this machine's rules |
+| **remote child or parent** | `mail.append` on the environment (its daemon's `Mail.Remote`), then that machine's rules | `scope.mail` up (the controller's in-process service), then this machine's rules |
 
 ### 6.2 claude-headless
 
@@ -926,15 +930,19 @@ Changes in `internal/claudehost`:
 
 - The profile adds `--replay-user-messages` (C3). Task B7 checks it on the
   minimum supported version (2.1.337) and raises the minimum if needed.
-- A per-session **delivery loop** reads `mail.Store` for messages to this
-  workspace in `queued` (and, after a restart, `written` without
-  `delivered`), in `seq` order, and writes each as
+- A per-session **delivery loop**, in the daemon, reads the service's
+  store (the same `mail.Store` value the service writes, in process) for
+  messages to this workspace in `queued` (and, after a restart, `written`
+  without `delivered`), in `seq` order, and writes each as
   `{"type":"user","uuid":"<message uuid>","message":{"role":"user","content":"<frame>"}}`.
-  It runs on `Open`, on the daemon's `deliver` nudge (§6.5), after each
-  `result`, and on the existing tick. It writes while the session is
-  `idle`, `working` (absorbed at the next tool boundary, C1, or the next
-  turn, C2) or `needs_approval`; it holds while a `cancel` is
-  in progress or the session is `stopping`.
+  **The service wakes it:** after `Append` or `Cancel` the service calls
+  `Notifier.Notify(workspace)`, which signals the session's loop; no
+  process polls a file and no route is called to nudge delivery. The loop
+  also runs on `Open`, after each `result`, and on a 30 s safety tick that
+  reads the in-memory store. It writes while the session is `idle`,
+  `working` (absorbed at the next tool boundary, C1, or the next turn, C2)
+  or `needs_approval`; it holds while a `cancel` is in progress or the
+  session is `stopping`.
 - A replay echo (`"isReplay": true`) with a known uuid writes the
   `delivered` receipt and a `message_in` event; an echo that starts a turn
   (the session was idle) writes the in-flight marker, which fixes C2's
@@ -969,8 +977,8 @@ Changes in `internal/claudehost`:
   `queued` unless `stream.jsonl` holds their echo (§4.8); the marker's
   `message` names a turn a message started.
 - The legacy `POST /v1/runners/{id}/send` (used by `ws continue`) stays,
-  and now appends a `person` `instruction` to the mailbox and nudges, so
-  it gets the same acknowledgment.
+  and now appends a `person` `instruction` through the service and wakes
+  the session, so it gets the same acknowledgment.
 - `approval_request` (decision 3): when the role says
   `claude_approver = "parent"` and a `can_use_tool` request is pending
   that the deny list does not settle, `ws` appends an
@@ -995,7 +1003,8 @@ type Interrupter interface {
 	Interrupt(ctx context.Context, ref Ref) error
 }
 
-// internal/claudehost/interfaces.go (consumer side)
+// internal/claudehost/interfaces.go (consumer side): the daemon passes the
+// service's own store, so delivery is an in-process call.
 type mailbox interface {
 	Query(ctx context.Context, root string, q mail.Query) ([]mail.Entry, error)
 	Receipt(ctx context.Context, root string, r mail.Receipt) error
@@ -1004,7 +1013,8 @@ type mailbox interface {
 
 `SessionConfig` gains `Mail mailbox` and `Root string`; `Session` gains
 `Deliver(ctx context.Context) error` and `Interrupt(ctx context.Context) error`;
-`Manager` gains the same two by id.
+`Manager` gains the same two by id. The service reaches them through
+`Notifier` and a small `Interrupter` consumer interface, in process.
 
 ### 6.3 `ws machine wait`
 
@@ -1031,20 +1041,24 @@ type mailbox interface {
 When the caller has unread messages, every `ws machine` command appends
 one string to its JSON `warnings`:
 `"2 unread messages (1 question from your parent); run ws machine inbox"`.
-It is one indexed read of the tree's log (the log's tail since the
-caller's last `read` receipt), so it costs little. `ws machine inbox`,
-`send`, `ask` and `reply` don't add it.
+It is one `Mail.Inbox` call with `count_only` to the daemon (answered
+from its in-memory view, no file read), made without autostart and with a
+1 s timeout; when the daemon is down the hint is left out silently.
+`ws machine inbox`, `send`, `ask` and `reply` don't add it.
 
 ### 6.5 Daemon routes
 
-| Route | Body | Answer |
-|---|---|---|
-| `POST /v1/runners/{id}/deliver` | `{}` | `{"queued": n, "written": n}`: deliver what the mailbox holds for `id` now |
-| `POST /v1/runners/{id}/interrupt` | `{}` | `{"interrupted": true}`, or `session_not_running` |
+The mail routes are in §4.9. The two routes PR-B built for the CLI to
+nudge delivery are **removed**:
 
-The CLI writes to the mailbox itself (no daemon needed to store, ADR 0094
-requirement 1) and then calls `deliver`; a daemon that is down delivers
-at its next start (`Reconcile`).
+| Route | Fate |
+|---|---|
+| `POST /v1/runners/{id}/deliver` | removed: the service wakes the session itself |
+| `POST /v1/runners/{id}/interrupt` | removed: `Mail.Cancel` interrupts in process; no other caller |
+| `POST /v1/runners/{id}/send` | stays (`ws continue`), now through the service |
+
+Because the daemon is the only writer, a daemon that is down stores and
+delivers nothing; at its next start `Reconcile` resends (§6.2).
 
 ### 6.6 Claude Code's cross-session messaging: not a building block
 
@@ -1126,7 +1140,7 @@ conversation, trusts a directory for it, or hosts a PTY for it.
 | File | Change |
 |---|---|
 | `desktop/src-tauri/src/transcript.rs` | map `message_in`, `message_out`, `notice`, `usage`, `structured_result` to `Item`s (a new variant `Message { direction, from, kind, id, text }`; the others as `Notice` or skipped) |
-| `desktop/src-tauri/src/mail.rs` (new) | commands `mail_send(workspace, kind, text, reply_to)`, `mail_list(workspace, open_only)`, `mail_reply(id, text, allow)` calling `ws message … --json` |
+| `desktop/src-tauri/src/mail.rs` (new) | commands `mail_send(workspace, kind, text, reply_to)`, `mail_list(workspace, open_only)`, `mail_reply(id, text, allow)`, **`mail_watch(workspace, after_seq)`**. They run `ws message … --json` (built), which is a thin client of the daemon, so every call reaches the daemon API; `mail_watch` runs `ws message watch --json --after-seq N --wait 25s` (a `Mail.Watch` long-poll) and emits a `mail://<workspace>` Tauri event per batch for the live view and the attention step, replacing the 5 s poll. **Nothing in `desktop/` opens `state/*/mail/` or `log.jsonl`**; a test greps the Rust and TypeScript sources for both |
 | `desktop/src-tauri/src/tray/attention.rs` | attention for open questions and approval requests to the person, and questions open longer than 10 minutes |
 | `desktop/src-tauri/src/stats/ingest.rs` | read `usage` events of runner transcripts |
 | `desktop/src/api.ts` | `Entry.openMessages: number`, type `MailMessage` |
@@ -1135,6 +1149,24 @@ conversation, trusts a directory for it, or hosts a PTY for it.
 | `desktop/src/features/agents/EntryPane.tsx` | replace `headlessTerminalNote` with a pointer to the Conversation tab's message box; a badge with open messages |
 
 `desktop/src-tauri/src/pty.rs` and `terminalsSlice.ts` do not change.
+
+**Why the CLI and not a native socket client in Rust:** one client keeps
+the identity and error rules in one place (`ws message` is the person's
+client; the daemon refuses a bound caller), avoids a second HTTP-over-unix
+client and its Windows AF_UNIX dependency, and the desktop already shells
+out to `ws` for every other operation. A Rust daemon client can replace
+`Runner` for the three commands later without a daemon change (open
+question in tasks.md). **File reads that stay:** transcripts
+(`runner/transcript.jsonl`, Claude's `projects/*.jsonl`) that the app
+already reads from disk, including their `message_in`/`message_out` rows;
+those are the agent's event stream, not the mailbox.
+
+`ws machine logs --follow` likewise keeps tailing `transcript.jsonl` for
+events (already so in PR-A) and gets the mailbox side from the daemon: a
+`{"mail": {…}}` line per message `queued`, `held` or `cancelled` that is
+not yet an event, from `Mail.Watch`, so a follower sees a message the
+child has not taken yet; the end condition (`finished`) stays the child's
+state.
 
 ## 8. CLI reference
 
@@ -1190,7 +1222,12 @@ ws machine inbox [--from WORKSPACE] [--child WORKSPACE] [--kind K]... [--open] [
 
 Errors: `not_in_tree`, `no_parent`, `caller_mismatch`, `message_too_large`,
 `rate_limited`, `too_many_open`, `mailbox_full`, `no_message`,
-`already_answered`, `not_a_question`, `wrong_direction`, `outside_workspace`.
+`already_answered`, `not_a_question`, `wrong_direction`,
+`outside_workspace`, and **`daemon_unavailable`** (exit 1) for every verb
+when no daemon answers (§4.11). The verbs, flags and JSON are unchanged
+for users: each verb is now a client of §4.9, and `send`, `ask` and
+`reply` add an `idempotency_key` of their own to a request that has none,
+so a retry after a daemon restart is safe.
 
 ### 8.2 `ws machine logs`, `search`, `result`, `spawn`, `wait`
 
@@ -1224,6 +1261,7 @@ ws message send <WORKSPACE> [--env NAME] [--kind instruction|note|cancel|questio
                 [--file PATH | TEXT] [--json]
 ws message list [<WORKSPACE>] [--env NAME] [--open] [--json]
 ws message reply <MESSAGE-ID> [--allow|--deny] [--file PATH | TEXT] [--json]
+ws message watch [<WORKSPACE>] [--after-seq N] [--wait DUR] [--json]     (new in the rework: one Mail.Watch long-poll, for the desktop's live view)
 ```
 
 Refused (`person_only`) inside an agent's workspace or with
@@ -1266,15 +1304,38 @@ New guides `ws-machine-send.md`, `ws-machine-ask.md`, `ws-machine-reply.md`,
 
 ## 9. Security notes
 
-- **Scope:** tree-only targets (§4.5); the CLI and daemon routes check it;
-  the daemon socket keeps its 0600 mode and peer-uid check.
-- **Files:** the mailbox log, its lock, `result-schema.json`/`result.json` are 0600 in 0700 directories; the
-  strict policy's existing config-dir deny rules cover them.
+**For reviewers:** this section, §4.10 and the checklist in tasks.md are
+the list to review against. The mailbox is a guardrail against mistakes
+and against a child under the strict permission policy. It is **not** a
+boundary against arbitrary code of the same OS user, and nothing may say
+otherwise.
+
+- **One writer:** only the daemon opens `log.jsonl`; there is no lock file
+  and no other path to it. A same-user process that edits the file
+  directly is outside the model (as before), and the daemon reads the file
+  only at start.
+- **Scope:** tree-only targets (§4.5), decided by the daemon from a
+  verified identity (§4.10); the daemon socket keeps its 0600 mode and
+  peer-uid check, and the socket directory its 0700 check. `from` is never
+  taken from a request.
+- **What the daemon trusts:** the kernel's peer uid and pid, and process
+  ancestry, group and session read from the OS. It does not trust the
+  workspace id a client sends, `WS_AGENT_WORKSPACE`, or the working
+  directory beyond a claim to compare. Bound identities are exact for
+  sessions the daemon started; `--bg` children, the person, remote
+  processes, any process that left its group and every Windows connection
+  are identified by claim only.
+- **Files:** the mailbox log, `result-schema.json`/`result.json` are 0600
+  in 0700 directories; the strict policy's existing config-dir deny rules
+  cover them.
 - **Injection:** §4.6. Up messages never enter a parent's input as text
   (decision 1). Down messages are labelled, escaped and attributed by
   `ws`; the person's messages are `from="person"` and only `ws message` or
-  the desktop can make one. The permission policy is what stops an
-  action (C10).
+  the desktop (an unbound connection) can make one. The permission policy
+  is what stops an action (C10).
+- **Resource limits at the socket:** body size, in-flight requests, blocked
+  long-polls, per-sender rate, open questions and log size (§4.7, §4.10);
+  a hostile child can fill neither the disk nor the daemon's goroutines.
 - **Approvals by agents:** opt-in per role (decision 3); a deny rule
   always wins; the `ask` timeout still denies.
 - **Claude's peer messaging:** off for headless children; decision 5 for
@@ -1282,8 +1343,9 @@ New guides `ws-machine-send.md`, `ws-machine-ask.md`, `ws-machine-reply.md`,
 - **Redaction:** message bodies are redacted in transcripts like any text;
   the mailbox keeps the original (it is the sender's own text, readable
   only by the same user, as reports are).
-- **Not a boundary:** same-user processes (§4.5 honest limit), and a child
-  under `auto` or `bypass` acting on a parent's request.
+- **Not a boundary:** same-user processes (§4.5, §4.10 honest limit), a
+  child under `auto` or `bypass` acting on a parent's request, and the
+  desktop's or a person's shell, which are the person.
 
 ## 10. Test strategy
 
@@ -1294,17 +1356,19 @@ tests), and `e2e/claude` with the real binary against `cmd/fake-anthropic`
 
 | Test | Where | What |
 |---|---|---|
-| `mail` store | `internal/mail/store_test.go` | append, fold receipts, seq order under concurrent appends (two processes via `exectest`), idempotency, every §4.7 limit, a corrupt line skipped with a warning, the 64 MiB cap |
+| `mail` store | `internal/mail/store_test.go` | append, fold receipts, seq order under 64 concurrent goroutines (no lost, duplicate or torn line, `-race`), idempotency, every §4.7 limit, a torn last line truncated at start, the 64 MiB cap. No `lockfile` import and no two-process test |
+| mail service | `internal/mailsvc/service_test.go` | every verb with a fake `Tree` and `Identity`; scope, `from` set by the service, limits, idempotent reply, wait wake-up, cancel, `AppendRemote` checks |
+| daemon routes and identity | `internal/daemon/mail_test.go`, `internal/daemon/identity_*_test.go` | each route on a private socket; pid binding with real processes (a child in its own group, one that `setsid`s away); `caller_mismatch`, `person_only`, unknown-field refusal, body and long-poll bounds |
 | framing | `internal/mail/frame_test.go` | escaping of `<ws-`/`</ws-` in any case, attribute validation, the C10 body produces exactly one frame |
 | ids | `internal/mail/id_test.go` | sortable, unique across 10 000, uuid stable for an id |
-| CLI verbs | `internal/cli/machine_send_test.go` etc. | tree scope (`not_in_tree` for a sibling), `caller_mismatch`, `person_only`, JSON shapes of §8 |
+| CLI verbs | `internal/cli/machine_mail_test.go` etc. | thin clients against a fake daemon client: JSON shapes of §8, `daemon_unavailable` with the hint for every verb, no file written when the daemon is down, idempotency key carried and reused on retry |
 | wait | `internal/cli/machine_wait_test.go` | an open question returns `input` with `messages`, other items stay `pending`, a verdict wins, `--ignore-questions` |
-| headless delivery | `internal/claudehost/session_test.go` with the fake `claude` | write with uuid, `delivered` on echo, mid-turn and next-turn cases (C1, C2), marker on an echo that starts a turn, cancel = hold + interrupt + frame, resend after restart only without echo (C5) |
-| e2e | `e2e/claude/comms_test.go` (real `claude`, fake API) | a child asks (`RESULT`-style fake rule `ASK:<text>` runs `ws machine ask parent`), the parent's `wait` returns `input`, `reply` reaches the child as `<ws-message>` and it finishes `PASS`; a mid-turn instruction (`TOOL:sleep 5` then send) is acknowledged; a daemon restart with an unacknowledged message delivers it once after resume; the C10 injection is denied under `strict` |
+| headless delivery | `internal/claudehost/session_test.go`, `deliver_test.go` with the fake `claude` | woken by `Notify` (no polling),  write with uuid, `delivered` on echo, mid-turn and next-turn cases (C1, C2), marker on an echo that starts a turn, cancel = hold + interrupt + frame, resend after restart only without echo (C5) |
+| e2e | `e2e/claude/comms_test.go` (real `claude`, fake API, **a real private daemon**) | concurrent `ws machine send` processes, daemon down for every verb, daemon restart mid-send and mid-wait, a restart with an unacknowledged message resent exactly once, an impersonation attempt denied; plus a child asks (`RESULT`-style fake rule `ASK:<text>` runs `ws machine ask parent`), the parent's `wait` returns `input`, `reply` reaches the child as `<ws-message>` and it finishes `PASS`; a mid-turn instruction (`TOOL:sleep 5` then send) is acknowledged; a daemon restart with an unacknowledged message delivers it once after resume; the C10 injection is denied under `strict` |
 | structured results | `internal/machine/schema_test.go`, `internal/cli/machine_result_test.go` | compile limits, remote `$ref` refused, `result_invalid` details, `result_mismatch`, inline vs file data |
 | rendering | `internal/agent/render_test.go` | golden text and markdown for a transcript with every kind, v0 lines, an unknown kind |
 | `ws attach` message | `internal/cli/attach_test.go` | a headless and a `ws` runner agent print the §7.2 text and exit 2; a `--bg` agent still runs `claude attach` |
-| desktop | vitest for slices and views; cargo tests for `transcript.rs` mapping and `mail.rs` argument checks | |
+| desktop | vitest for slices and views; cargo tests for `transcript.rs` mapping, `mail.rs` argument checks and `mail_watch` against a fake `ws`; a test that no desktop source names `mail/log.jsonl` | |
 
 The fake gains two rules for e2e (B12): `ASK:<text>` → Bash
 `ws machine ask parent --wait 30s "<text>"`, and `REPLY:<id> <text>` →
@@ -1317,6 +1381,14 @@ Bash `ws machine reply <id> "<text>"`.
 | PR-A: event schema v1 + structured transcripts + structured results | A1 to A8 | on (additive: new fields, kinds, flags) | `--result-schema`, role `result_schema` |
 | PR-B: mailbox, verbs, delivery | B1 to B15 | verbs on for every runner; push delivery only to claude-headless (itself opt-in) and the `ws` runner; `--bg` pull only; the delivered-on-echo fix (§6.2) | role `claude_approver = "parent"`; decision 5's `--disallowedTools` for `--bg` is the last task (B15) |
 | PR-C: live view and attach message | C1 to C4 | live view on; `ws attach` on a headless child prints the pointer | |
+| Rework (decision 6) | R1 to R11 | the mailbox is daemon-owned; verbs are clients | none |
+
+**Rework rule.** PR-A, PR-B and PR-C were built and merged into their
+branches with the file-and-flock design. The rework tasks R1 to R9 and R11
+land on `feat/agent-comms-2` (PR-B) and R10 on `feat/agent-comms-3`
+(PR-C), each as a merge into the branch (never a rebase), after
+`design/agent-comms` has been merged forward through
+`feat/agent-comms-1` and `-2`.
 
 The PRs stack: PR-A (`feat/agent-comms-1`) on `design/agent-comms`, PR-B
 (`feat/agent-comms-2`) on PR-A, PR-C (`feat/agent-comms-3`) on PR-B. Merge
@@ -1326,6 +1398,19 @@ system prompt (it is fixed at the first start); such children still get
 framed messages, without the explanation.
 
 ## 12. Base head
+
+**Update 2026-12-08 (decision 6):** `origin/feat/claude-headless-2` is
+still `eb4db0ef`, so `design/agent-comms` still contains it (no merge was
+needed). The code facts below were re-read on `origin/feat/agent-comms-3`
+(`f2cc43c1`): the mailbox is `internal/mail` (`FileStore` under
+`lockfile.Shared/Exclusive`), built in the CLI (`internal/cli/app.go`),
+the daemon (`internal/cli/daemon.go`) and the `ws` runner
+(`internal/cli/runner.go`); the verbs are `internal/cli/machine_mail.go`
+and `machine_mail_remote.go`; delivery is `internal/claudehost/deliver.go`
+with the `deliver` and `interrupt` routes and `nudgeRunningDaemon`; the
+runner inbox is `internal/runner/inbox.go`; the remote ops are
+`internal/cli/env_agent_mail.go`, `internal/environment/scope.go` and
+`internal/envproto`; the desktop is `desktop/src-tauri/src/mail.rs`.
 
 - First read: `origin/feat/claude-headless-2` = `bfa141ed` ("merge fix10:
   windows test compile").
