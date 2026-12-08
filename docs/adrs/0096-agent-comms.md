@@ -17,7 +17,8 @@
   `feat/claude-headless-2`), **0095** is earmarked for the
   workspace-environment-variables ADR (ADR 0093, "Numbering"). `main` ends
   at 0092 and no other remote branch has a 0095 or later (checked on
-  2026-12-07 across all 25 branches of `origin`). This ADR takes **0096**.
+  2026-12-07 across every branch of `origin`, 25 at the start and 27,
+  including this one, at the final check). This ADR takes **0096**.
 
 ## Context
 

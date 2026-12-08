@@ -1056,5 +1056,5 @@ framed messages, without the explanation.
 
 - Read at the start: `origin/feat/claude-headless-2` = `bfa141ed`
   ("merge fix10: windows test compile").
-- Read again before finalising: see the ADR's and the report's final
-  note; the design is written against `bfa141ed`.
+- Read again before finalising (2026-12-08): still `bfa141ed`; nothing
+  changed in between. `origin/main` was `66622451` both times.
