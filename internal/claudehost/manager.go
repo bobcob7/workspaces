@@ -104,10 +104,10 @@ func (m *Manager) Start(ctx context.Context, id string) error {
 func (m *Manager) Resume(ctx context.Context, id string) error { return m.Start(ctx, id) }
 
 // Send writes text as the next user turn of workspace id's session.
-func (m *Manager) Send(ctx context.Context, id, text string) error {
+func (m *Manager) Send(ctx context.Context, id, text string) (session.Sent, error) {
 	s, err := m.get(id)
 	if err != nil {
-		return err
+		return session.Sent{}, err
 	}
 	return s.Send(ctx, text)
 }

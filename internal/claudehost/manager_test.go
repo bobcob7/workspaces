@@ -124,13 +124,15 @@ func TestManager_Send(t *testing.T) {
 		t.Cleanup(func() { m.Shutdown(context.Background()) })
 		require.NoError(t, m.Start(t.Context(), "ws-1"))
 		r.awaitStatus(t, "first result", idleWithTurns(1))
-		require.NoError(t, m.Send(t.Context(), "ws-1", "again"))
+		_, sendErr := m.Send(t.Context(), "ws-1", "again")
+		require.NoError(t, sendErr)
 		r.awaitStatus(t, "second result", idleWithTurns(2))
 	})
 	t.Run("an unknown id is ErrNoSession", func(t *testing.T) {
 		t.Parallel()
 		m := NewManager(nil, time.Second)
-		require.ErrorIs(t, m.Send(t.Context(), "nope", "x"), session.ErrNoSession)
+		_, sendErr := m.Send(t.Context(), "nope", "x")
+		require.ErrorIs(t, sendErr, session.ErrNoSession)
 	})
 }
 
@@ -169,7 +171,8 @@ func TestManager_Stop(t *testing.T) {
 		st := r.status(t)
 		require.NotNil(t, st.Exit)
 		assert.Equal(t, "stopped", *st.Exit)
-		require.ErrorIs(t, m.Send(t.Context(), "ws-1", "x"), session.ErrNoSession)
+		_, sendErr := m.Send(t.Context(), "ws-1", "x")
+		require.ErrorIs(t, sendErr, session.ErrNoSession)
 	})
 	t.Run("a session that fails to stop is returned and stays held", func(t *testing.T) {
 		t.Parallel()

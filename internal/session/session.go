@@ -67,6 +67,16 @@ type Policy struct {
 // Message is one user turn.
 type Message struct {
 	Text string `json:"text"`
+	ID   string `json:"id,omitempty"`   // the mailbox id; providers that acknowledge use it
+	UUID string `json:"uuid,omitempty"` // the provider-side line id, when it takes one
+}
+
+// Sent is what a send route knows of the turn it handed to a provider: the
+// mailbox id and how far it got. A provider that acknowledges answers
+// "written" until the model has taken the message, then "delivered".
+type Sent struct {
+	ID    string `json:"id"`
+	State string `json:"state"`
 }
 
 // Decision answers an approval request.

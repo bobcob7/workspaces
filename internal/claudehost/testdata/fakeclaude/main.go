@@ -15,6 +15,8 @@
 // 143. Once the SIGTERM handler is installed it creates $FAKECLAUDE_READY, if
 // set, so a test can wait for it before signalling. Every start appends
 // "START" and its argv to $FAKECLAUDE_ARGV.
+// A user line with a "uuid" is echoed back with "isReplay": true $FAKECLAUDE_ECHO
+// times (none when unset), before the turn's answer.
 // Every user line it reads is appended to $FAKECLAUDE_LOG as "LINE <yes|no>
 // <text>", where yes says $FAKECLAUDE_INFLIGHT existed at that moment, so a
 // test can check what was sent and that the marker came first.
@@ -61,6 +63,7 @@ func main() {
 	for sc.Scan() {
 		var line struct {
 			Type    string `json:"type"`
+			UUID    string `json:"uuid"`
 			Message struct {
 				Content string `json:"content"`
 			} `json:"message"`
@@ -71,6 +74,7 @@ func main() {
 		turns++
 		text := line.Message.Content
 		logLine(text)
+		echo(out, line.UUID, text)
 		switch {
 		case text == "hold":
 			initLine(out, session)
@@ -100,6 +104,21 @@ func main() {
 		default:
 			answer(out, session, turns, "hello "+text)
 		}
+	}
+}
+
+// echo writes the replay echo of a user line that has a uuid, as many times as
+// $FAKECLAUDE_ECHO says; unset, claude echoes nothing (a line it has not taken).
+func echo(out *json.Encoder, uuid, text string) {
+	n, _ := strconv.Atoi(os.Getenv("FAKECLAUDE_ECHO"))
+	if uuid == "" {
+		return
+	}
+	for range n {
+		_ = out.Encode(map[string]any{
+			"type": "user", "uuid": uuid, "isReplay": true,
+			"message": map[string]any{"role": "user", "content": text},
+		})
 	}
 }
 

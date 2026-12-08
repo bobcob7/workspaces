@@ -6,6 +6,7 @@ package claudehost
 import (
 	"context"
 	"github.com/bobcob7/workspaces/internal/claude"
+	"github.com/bobcob7/workspaces/internal/mail"
 	"io"
 	"io/fs"
 	"sync"
@@ -553,5 +554,195 @@ func (mock *processReaderMock) StartTimeCalls() []struct {
 	mock.lockStartTime.RLock()
 	calls = mock.calls.StartTime
 	mock.lockStartTime.RUnlock()
+	return calls
+}
+
+// Ensure, that mailboxMock does implement mailbox.
+// If this is not the case, regenerate this file with moq.
+var _ mailbox = &mailboxMock{}
+
+// mailboxMock is a mock implementation of mailbox.
+//
+//	func TestSomethingThatUsesmailbox(t *testing.T) {
+//
+//		// make and configure a mocked mailbox
+//		mockedmailbox := &mailboxMock{
+//			AppendFunc: func(ctx context.Context, root string, m mail.Message) (mail.Message, error) {
+//				panic("mock out the Append method")
+//			},
+//			QueryFunc: func(ctx context.Context, root string, q mail.Query) ([]mail.Entry, error) {
+//				panic("mock out the Query method")
+//			},
+//			ReceiptFunc: func(ctx context.Context, root string, r mail.Receipt) error {
+//				panic("mock out the Receipt method")
+//			},
+//		}
+//
+//		// use mockedmailbox in code that requires mailbox
+//		// and then make assertions.
+//
+//	}
+type mailboxMock struct {
+	// AppendFunc mocks the Append method.
+	AppendFunc func(ctx context.Context, root string, m mail.Message) (mail.Message, error)
+
+	// QueryFunc mocks the Query method.
+	QueryFunc func(ctx context.Context, root string, q mail.Query) ([]mail.Entry, error)
+
+	// ReceiptFunc mocks the Receipt method.
+	ReceiptFunc func(ctx context.Context, root string, r mail.Receipt) error
+
+	// calls tracks calls to the methods.
+	calls struct {
+		// Append holds details about calls to the Append method.
+		Append []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Root is the root argument value.
+			Root string
+			// M is the m argument value.
+			M mail.Message
+		}
+		// Query holds details about calls to the Query method.
+		Query []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Root is the root argument value.
+			Root string
+			// Q is the q argument value.
+			Q mail.Query
+		}
+		// Receipt holds details about calls to the Receipt method.
+		Receipt []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Root is the root argument value.
+			Root string
+			// R is the r argument value.
+			R mail.Receipt
+		}
+	}
+	lockAppend  sync.RWMutex
+	lockQuery   sync.RWMutex
+	lockReceipt sync.RWMutex
+}
+
+// Append calls AppendFunc.
+func (mock *mailboxMock) Append(ctx context.Context, root string, m mail.Message) (mail.Message, error) {
+	if mock.AppendFunc == nil {
+		panic("mailboxMock.AppendFunc: method is nil but mailbox.Append was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		Root string
+		M    mail.Message
+	}{
+		Ctx:  ctx,
+		Root: root,
+		M:    m,
+	}
+	mock.lockAppend.Lock()
+	mock.calls.Append = append(mock.calls.Append, callInfo)
+	mock.lockAppend.Unlock()
+	return mock.AppendFunc(ctx, root, m)
+}
+
+// AppendCalls gets all the calls that were made to Append.
+// Check the length with:
+//
+//	len(mockedmailbox.AppendCalls())
+func (mock *mailboxMock) AppendCalls() []struct {
+	Ctx  context.Context
+	Root string
+	M    mail.Message
+} {
+	var calls []struct {
+		Ctx  context.Context
+		Root string
+		M    mail.Message
+	}
+	mock.lockAppend.RLock()
+	calls = mock.calls.Append
+	mock.lockAppend.RUnlock()
+	return calls
+}
+
+// Query calls QueryFunc.
+func (mock *mailboxMock) Query(ctx context.Context, root string, q mail.Query) ([]mail.Entry, error) {
+	if mock.QueryFunc == nil {
+		panic("mailboxMock.QueryFunc: method is nil but mailbox.Query was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		Root string
+		Q    mail.Query
+	}{
+		Ctx:  ctx,
+		Root: root,
+		Q:    q,
+	}
+	mock.lockQuery.Lock()
+	mock.calls.Query = append(mock.calls.Query, callInfo)
+	mock.lockQuery.Unlock()
+	return mock.QueryFunc(ctx, root, q)
+}
+
+// QueryCalls gets all the calls that were made to Query.
+// Check the length with:
+//
+//	len(mockedmailbox.QueryCalls())
+func (mock *mailboxMock) QueryCalls() []struct {
+	Ctx  context.Context
+	Root string
+	Q    mail.Query
+} {
+	var calls []struct {
+		Ctx  context.Context
+		Root string
+		Q    mail.Query
+	}
+	mock.lockQuery.RLock()
+	calls = mock.calls.Query
+	mock.lockQuery.RUnlock()
+	return calls
+}
+
+// Receipt calls ReceiptFunc.
+func (mock *mailboxMock) Receipt(ctx context.Context, root string, r mail.Receipt) error {
+	if mock.ReceiptFunc == nil {
+		panic("mailboxMock.ReceiptFunc: method is nil but mailbox.Receipt was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		Root string
+		R    mail.Receipt
+	}{
+		Ctx:  ctx,
+		Root: root,
+		R:    r,
+	}
+	mock.lockReceipt.Lock()
+	mock.calls.Receipt = append(mock.calls.Receipt, callInfo)
+	mock.lockReceipt.Unlock()
+	return mock.ReceiptFunc(ctx, root, r)
+}
+
+// ReceiptCalls gets all the calls that were made to Receipt.
+// Check the length with:
+//
+//	len(mockedmailbox.ReceiptCalls())
+func (mock *mailboxMock) ReceiptCalls() []struct {
+	Ctx  context.Context
+	Root string
+	R    mail.Receipt
+} {
+	var calls []struct {
+		Ctx  context.Context
+		Root string
+		R    mail.Receipt
+	}
+	mock.lockReceipt.RLock()
+	calls = mock.calls.Receipt
+	mock.lockReceipt.RUnlock()
 	return calls
 }
