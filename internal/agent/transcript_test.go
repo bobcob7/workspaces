@@ -236,6 +236,26 @@ func TestTail(t *testing.T) {
 	})
 }
 
+func TestTail_Version(t *testing.T) {
+	t.Parallel()
+	t.Run("returns each event's v and seq, and v 0 for a v0 line", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "transcript.jsonl")
+		v0 := `{"time":"2026-11-14T12:00:00Z","step":1,"kind":"nudge","reason":"repeat"}` + "\n"
+		require.NoError(t, os.WriteFile(path, []byte(v0), 0o600))
+		tr, err := OpenTranscript(path, nil)
+		require.NoError(t, err)
+		require.NoError(t, tr.Write(Event{Step: 2, Kind: KindNudge, Payload: NudgeEvent{Reason: nudgeRepeat}}))
+		require.NoError(t, tr.Close())
+		events, _, err := Tail(path, 2)
+		require.NoError(t, err)
+		require.Len(t, events, 2)
+		assert.Equal(t, 0, events[0].V)
+		assert.Equal(t, int64(0), events[0].Seq)
+		assert.Equal(t, SchemaVersion, events[1].V)
+		assert.Equal(t, int64(2), events[1].Seq)
+	})
+}
+
 func TestEvent_MarshalJSON(t *testing.T) {
 	t.Parallel()
 	ev := Event{Step: 2, Kind: KindNudge, Payload: NudgeEvent{Reason: nudgeRepeat}}
