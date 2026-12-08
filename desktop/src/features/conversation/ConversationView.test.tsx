@@ -308,6 +308,12 @@ describe("ConversationView messages and approvals", () => {
     expect(screen.queryByRole("group", { name: "Approval requested" })).not.toBeInTheDocument();
   });
 
+  it("reads only the open mail of the runner's workspace", async () => {
+    const api = renderRunner([messageItem]);
+    await vi.waitFor(() => expect(api.mailList).toHaveBeenCalled());
+    expect(api.mailList).toHaveBeenCalledWith("w1", "local", true);
+  });
+
   it("shows the message box for a runner", async () => {
     renderRunner([messageItem]);
     expect(await screen.findByRole("textbox", { name: "Message" })).toBeInTheDocument();
