@@ -17,6 +17,8 @@ const (
 	// cancelHoldMax is the longest a cancel holds the queue while it waits for
 	// the interrupted turn's result.
 	cancelHoldMax = 10 * time.Second
+	// deliverPage is how many messages one mailbox read returns (the store's cap).
+	deliverPage = 1000
 	// holdDetail is the receipt detail of a message a cancel holds.
 	holdDetail = "a cancel is in progress"
 )
@@ -45,11 +47,9 @@ func (l *loop) deliver() (session.Delivery, error) {
 	if !l.holdUntil.IsZero() && !now.Before(l.holdUntil) {
 		l.holdUntil = time.Time{}
 	}
-	entries, err := cfg.Mail.Query(l.ctx, cfg.Root, mail.Query{
-		To: cfg.Files.ID, States: []mail.State{mail.StateQueued, mail.StateHeld}, Kinds: mail.DownKinds(), Limit: 1000,
-	})
+	entries, err := l.queuedDown()
 	if err != nil {
-		return d, fmt.Errorf("reading the queued messages: %w", err)
+		return d, err
 	}
 	due := l.dueEntries(entries, now)
 	if len(due) == 0 {
@@ -78,6 +78,33 @@ func (l *loop) deliver() (session.Delivery, error) {
 		d.Written++
 	}
 	return d, nil
+}
+
+// queuedDown reads every queued or held down-kind message to this workspace. It
+// pages with AfterSeq until a short page: a child's note stays queued for good
+// (it is never framed down), so a single capped read could fill with those and
+// never reach a later message from a person or the parent, a cancel included.
+func (l *loop) queuedDown() ([]mail.Entry, error) {
+	cfg := &l.s.cfg
+	var all []mail.Entry
+	var after int64
+	for {
+		page, err := cfg.Mail.Query(l.ctx, cfg.Root, mail.Query{
+			To: cfg.Files.ID, States: []mail.State{mail.StateQueued, mail.StateHeld}, Kinds: mail.DownKinds(), AfterSeq: after, Limit: deliverPage,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("reading the queued messages: %w", err)
+		}
+		for i := range page {
+			after = max(after, page[i].Seq)
+			if l.framedDown(&page[i]) {
+				all = append(all, page[i])
+			}
+		}
+		if len(page) < deliverPage {
+			return all, nil
+		}
+	}
 }
 
 // dueEntries keeps the entries that are to be framed now: from a person, ws or

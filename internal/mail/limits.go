@@ -182,7 +182,7 @@ const (
 // theirs. The person, ws and root are never refused here; check's overall
 // limits still apply to them.
 func checkShare(root string, m *Message, log []Entry) error {
-	if m.From.Kind != PartyAgent || m.From.Workspace == root {
+	if m.From.Kind != PartyAgent || isRoot(&m.From, root) {
 		return nil
 	}
 	size, err := encodedSize(m)
@@ -192,7 +192,7 @@ func checkShare(root string, m *Message, log []Entry) error {
 	mine, all, mineBytes, allBytes := 1, 1, size, size
 	for i := range log {
 		e := &log[i]
-		if e.From.Kind != PartyAgent || e.From.Workspace == root {
+		if e.From.Kind != PartyAgent || isRoot(&e.From, root) {
 			continue
 		}
 		n, err := encodedSize(&e.Message)
@@ -214,3 +214,6 @@ func checkShare(root string, m *Message, log []Entry) error {
 	}
 	return nil
 }
+
+// isRoot reports whether p is the root workspace itself, on this machine.
+func isRoot(p *Party, root string) bool { return p.Workspace == root && p.Environment == "" }

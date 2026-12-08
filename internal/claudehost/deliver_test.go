@@ -7,7 +7,9 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -505,4 +507,59 @@ func TestLoop_interruptTurn(t *testing.T) {
 	require.NoError(t, l.interruptTurn("ws-cancel"))
 	assert.Contains(t, wrote.String(), `"request_id":"ws-cancel-1"`)
 	assert.Contains(t, wrote.String(), `"request_id":"ws-cancel-2"`, "each interrupt has its own request id")
+}
+
+func TestLoop_deliverPages(t *testing.T) {
+	t.Parallel()
+	t.Run("a person's message behind more than a page of a child's undeliverable mail is delivered", func(t *testing.T) {
+		t.Parallel()
+		l, _, _, wrote := holdLoop(t)
+		require.NoError(t, os.MkdirAll(l.s.cfg.Files.Dir, 0o700))
+		w, err := newEventWriter(filepath.Join(l.s.cfg.Files.Dir, "events.jsonl"), nil)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = w.Close() })
+		l.transcript = w
+		const children = 1005
+		var all []mail.Entry
+		for i := int64(1); i <= children; i++ {
+			m := mail.Message{
+				Seq: i, ID: "child-" + strconv.FormatInt(i, 10), Kind: mail.KindNote,
+				From: mail.Party{Kind: mail.PartyAgent, Workspace: "child-1"}, To: mail.Party{Kind: mail.PartyAgent, Workspace: "ws-1"},
+			}
+			all = append(all, mail.Entry{Message: m, State: mail.StateQueued})
+		}
+		pm := mail.Message{
+			Seq: children + 1, ID: "person-msg", Kind: mail.KindCancel,
+			From: mail.Party{Kind: mail.PartyPerson}, To: mail.Party{Kind: mail.PartyAgent, Workspace: "ws-1"},
+		}
+		all = append(all, mail.Entry{Message: pm, State: mail.StateQueued})
+		var mu sync.Mutex
+		var receipts []mail.Receipt
+		l.s.cfg.Mail = &mailboxMock{
+			QueryFunc: func(_ context.Context, _ string, q mail.Query) ([]mail.Entry, error) {
+				var out []mail.Entry
+				for i := range all {
+					if all[i].Seq > q.AfterSeq && len(out) < min(q.Limit, 1000) {
+						out = append(out, all[i])
+					}
+				}
+				return out, nil
+			},
+			ReceiptFunc: func(_ context.Context, _ string, r mail.Receipt) error {
+				mu.Lock()
+				defer mu.Unlock()
+				receipts = append(receipts, r)
+				return nil
+			},
+		}
+		_, err = l.deliver()
+		require.NoError(t, err)
+		mu.Lock()
+		defer mu.Unlock()
+		ids := make([]string, 0, len(receipts))
+		for _, r := range receipts {
+			ids = append(ids, r.ID)
+		}
+		assert.Contains(t, wrote.String(), "person-msg", "the later message was framed; receipts %v", ids)
+	})
 }

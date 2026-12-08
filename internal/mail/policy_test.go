@@ -126,4 +126,8 @@ func TestCheckShare(t *testing.T) {
 			require.NoError(t, checkShare(root, msg(p), log), p.Kind)
 		}
 	})
+	t.Run("a workspace on another environment with the root's id is not exempt", func(t *testing.T) {
+		twin := Party{Kind: PartyAgent, Workspace: root, Environment: "other"}
+		require.ErrorIs(t, checkShare(root, msg(twin), fill(twin, MaxLogMessages/4)), ErrFull)
+	})
 }
