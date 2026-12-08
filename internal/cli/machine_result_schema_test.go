@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -111,6 +112,25 @@ func TestApp_spawnResultSchema(t *testing.T) {
 		requireCode(t, codeUsage, e.app.prepareResultSchema(opts, true))
 		assert.Nil(t, opts.schema)
 	})
+	t.Run("a file over 64 KiB is usage and is not read whole", func(t *testing.T) {
+		e := newClaudeEnv(t)
+		path := filepath.Join(t.TempDir(), "big.json")
+		require.NoError(t, os.WriteFile(path, []byte("{"+strings.Repeat(" ", 1<<20)+"}"), 0o600))
+		opts := spawnOptions("fix it")
+		opts.resultSchema = path
+		_, err := schemaFor(e.app, opts)
+		requireCode(t, codeUsage, err)
+	})
+	t.Run("an endless stdin is usage and is read only up to the limit", func(t *testing.T) {
+		e := newClaudeEnv(t)
+		r := &endlessReader{}
+		e.app.stdin = r
+		opts := spawnOptions("fix it")
+		opts.resultSchema = "-"
+		_, err := schemaFor(e.app, opts)
+		requireCode(t, codeUsage, err)
+		assert.LessOrEqual(t, r.read, 1<<20)
+	})
 	t.Run("a schema over 64 KiB is usage", func(t *testing.T) {
 		e := newClaudeEnv(t)
 		opts := spawnOptions("fix it")
@@ -118,6 +138,21 @@ func TestApp_spawnResultSchema(t *testing.T) {
 		_, err := schemaFor(e.app, opts)
 		requireCode(t, codeUsage, err)
 	})
+}
+
+// endlessReader yields spaces forever and counts them, so a read that is not
+// bounded never ends (the test would hang) and one that is shows in read.
+type endlessReader struct{ read int }
+
+func (r *endlessReader) Read(p []byte) (int, error) {
+	if r.read > 1<<30 {
+		return 0, io.ErrUnexpectedEOF
+	}
+	for i := range p {
+		p[i] = ' '
+	}
+	r.read += len(p)
+	return len(p), nil
 }
 
 func TestApp_runMachineSpawn_resultSchema(t *testing.T) {
@@ -140,6 +175,33 @@ func TestApp_runMachineSpawn_resultSchema(t *testing.T) {
 		assert.Len(t, rec.Spawn.ResultSchema, 64)
 		assert.Equal(t, machine.DefaultPass, rec.Spawn.Pass)
 		assert.Equal(t, machine.DefaultFail, rec.Spawn.Fail)
+	})
+	t.Run("a role's result_schema is stored and the role's prompt ends with the verdict line", func(t *testing.T) {
+		e := roleSpawnEnv(t)
+		cfg := testConfig()
+		cfg.Runner.Roles = map[string]config.RunnerRole{"implementer": {ResultSchema: verdictSchema}}
+		e.app.config = cfg
+		require.NoError(t, e.app.runMachineSpawn(t.Context(), roleSpawnOptions()))
+		require.Len(t, e.claude.StartCalls(), 1)
+		args := e.claude.StartCalls()[0].Opts.Args
+		require.NotEmpty(t, args)
+		assert.True(t, strings.HasSuffix(args[0], "\n\n"+resultSchemaPrompt), args[0])
+		store := machine.NewStore(e.app.paths.State)
+		schema, err := store.ReadSchema("boss", "x")
+		require.NoError(t, err)
+		assert.JSONEq(t, verdictSchema, string(schema))
+		rec, err := store.Read("boss", "x")
+		require.NoError(t, err)
+		require.NotNil(t, rec.Spawn)
+		assert.Len(t, rec.Spawn.ResultSchema, 64)
+	})
+	t.Run("a spawn with a schema and no prompt starts the child with the verdict line alone", func(t *testing.T) {
+		e := roleSpawnEnv(t)
+		opts := spawnOptions()
+		opts.resultSchema = verdictSchema
+		require.NoError(t, e.app.runMachineSpawn(t.Context(), opts))
+		require.Len(t, e.claude.StartCalls(), 1)
+		assert.Equal(t, []string{resultSchemaPrompt}, e.claude.StartCalls()[0].Opts.Args)
 	})
 	t.Run("an invalid schema refuses the spawn before anything starts", func(t *testing.T) {
 		e := roleSpawnEnv(t)
