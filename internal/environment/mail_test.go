@@ -24,6 +24,7 @@ type mailFake struct {
 	mu        sync.Mutex
 	outbox    []MailOut
 	outboxErr error
+	sentErr   error
 	sent      []string
 }
 
@@ -63,6 +64,9 @@ func (m *mailFake) Outbox(_ context.Context, limit int) ([]MailOut, error) {
 func (m *mailFake) Sent(_ context.Context, _, id, environment string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.sentErr != nil {
+		return m.sentErr
+	}
 	m.sent = append(m.sent, id+"@"+environment)
 	return nil
 }
@@ -340,6 +344,20 @@ func TestController_retryMail(t *testing.T) {
 		f.c.retryMail(ctx)
 		assert.Empty(t, requests.messages())
 		assert.Empty(t, mf.sentIDs())
+	})
+	t.Run("a message whose sent mark fails is pushed again on the next sweep, so the environment sees it twice", func(t *testing.T) {
+		f, b, mf := setup(t)
+		requests := b.captureRequests(t)
+		b.answerRequests(t, envproto.Reply{OK: true, Result: json.RawMessage(`{"id":"m-1"}`)})
+		mf.sentErr = errors.New("log locked")
+		m := out("w", "c-1")
+		require.Error(t, f.c.pushMail(t.Context(), &m))
+		require.Error(t, f.c.pushMail(t.Context(), &m))
+		sent := requests.messages()
+		require.Len(t, sent, 2)
+		first, second := requestOf(t, &sent[0]), requestOf(t, &sent[1])
+		assert.JSONEq(t, string(first.Args), string(second.Args), "the same message, with the same id, both times")
+		assert.Contains(t, string(first.Args), `"id":"m-1"`)
 	})
 	t.Run("an unreadable outbox sends and marks nothing", func(t *testing.T) {
 		f, b, mf := setup(t)

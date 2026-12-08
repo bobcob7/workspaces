@@ -608,3 +608,27 @@ func TestFileStoreReceiptNeverRegresses(t *testing.T) {
 		assert.Equal(t, at, es[0].StateAt)
 	})
 }
+
+func TestFileStoreAppendKeepsRoomForTheTop(t *testing.T) {
+	ctx := t.Context()
+	s, dir := newStore(t)
+	var b strings.Builder
+	for i := range MaxLogMessages / senderShareDiv {
+		line, err := json.Marshal(logLine{Message: &Message{
+			V: Version, ID: fmt.Sprintf("m-seed-%d", i), Seq: int64(i + 1), Kind: KindNote, Thread: "t",
+			From: Party{Kind: PartyAgent, Workspace: "kid"}, To: Party{Kind: PartyAgent, Workspace: root},
+			CreatedAt: t0.Add(-48 * time.Hour),
+		}})
+		require.NoError(t, err)
+		b.Write(line)
+		b.WriteByte('\n')
+	}
+	require.NoError(t, os.MkdirAll(filepath.Dir(logPath(dir)), 0o700))
+	require.NoError(t, os.WriteFile(logPath(dir), []byte(b.String()), 0o600))
+	_, err := s.Append(ctx, root, agentMsg("kid", root, KindNote, "one more"))
+	require.ErrorIs(t, err, ErrFull, "a child at its share is refused")
+	_, err = s.Append(ctx, root, agentMsg(root, "kid", KindCancel, "stop"))
+	require.NoError(t, err, "the root can still cancel")
+	_, err = s.Append(ctx, root, Message{Kind: KindInstruction, From: Party{Kind: PartyPerson}, To: Party{Kind: PartyAgent, Workspace: "kid"}, Body: "hi"})
+	require.NoError(t, err, "a person can still write")
+}
