@@ -473,4 +473,43 @@ func TestApp_runMachineLogs_follow(t *testing.T) {
 		err := e.app.runMachineLogs(ctx, "a", &machineLogsOptions{tail: 200, follow: true, followTimeout: time.Minute})
 		require.ErrorIs(t, err, context.Canceled)
 	})
+	t.Run("a transcript that keeps failing to read is an error", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		e.app.machinePoll, e.app.followPoll = time.Millisecond, time.Millisecond
+		require.NoError(t, os.MkdirAll(runner.FilesFor(e.app.paths.State, "a").Transcript(), 0o750))
+		err := e.app.runMachineLogs(t.Context(), "a", &machineLogsOptions{tail: 200, follow: true, followTimeout: time.Minute})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "transcript")
+	})
+}
+
+func TestFollower_step_readFailures(t *testing.T) {
+	newFollower := func(t *testing.T) (*follower, string) {
+		t.Helper()
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		files := runner.FilesFor(e.app.paths.State, "a")
+		return &follower{app: e.app, files: files, filter: &logFilter{format: agent.FormatJSON}}, files.Transcript()
+	}
+	t.Run("it errors on the failure that reaches the limit", func(t *testing.T) {
+		fl, path := newFollower(t)
+		require.NoError(t, os.MkdirAll(path, 0o750))
+		for range maxFollowReadFailures - 1 {
+			require.NoError(t, fl.step())
+		}
+		require.Error(t, fl.step())
+	})
+	t.Run("a good read resets the count", func(t *testing.T) {
+		fl, path := newFollower(t)
+		require.NoError(t, os.MkdirAll(path, 0o750))
+		for range maxFollowReadFailures - 1 {
+			require.NoError(t, fl.step())
+		}
+		require.NoError(t, os.Remove(path))
+		require.NoError(t, fl.step())
+		assert.Zero(t, fl.failures)
+		require.NoError(t, os.MkdirAll(path, 0o750))
+		for range maxFollowReadFailures - 1 {
+			require.NoError(t, fl.step())
+		}
+	})
 }
