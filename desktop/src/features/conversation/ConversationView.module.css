@@ -271,3 +271,52 @@
     bottom: var(--space-2);
   }
 }
+
+.message {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-width: 80%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.messageIn {
+  composes: message;
+  align-self: flex-start;
+}
+
+.messageOut {
+  composes: message;
+  align-self: flex-end;
+}
+
+.messageHeader {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.approval {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-lg);
+}
+
+.approvalInput {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.approvalActions {
+  display: flex;
+  gap: var(--space-2);
+}

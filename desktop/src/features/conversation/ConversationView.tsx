@@ -2,7 +2,7 @@ import { Button } from "@mui/material";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX } from "react";
 import Markdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { api, type Status } from "../../api";
+import { api, type MailMessage, type Status } from "../../api";
 import { Banner } from "../../ui/Banner";
 import { Disclosure } from "../../ui/Disclosure";
 import { EmptyState } from "../../ui/EmptyState";
@@ -19,7 +19,9 @@ import { WikiRef } from "../wiki/WikiRef";
 import { splitWikiHint } from "../wiki/wikiLinks";
 import { ConversationArtifacts } from "./ConversationArtifacts";
 import { conversationClosed, fetchConversation } from "./conversationSlice";
-import { toRows, type Row } from "./rows";
+import { MessageComposer } from "../mail/MessageComposer";
+import { fetchMail, mailKey, replyMail } from "../mail/mailSlice";
+import { pendingApprovals, toRows, type Row } from "./rows";
 import styles from "./ConversationView.module.css";
 
 export interface ConversationViewProps {
@@ -31,6 +33,10 @@ export interface ConversationViewProps {
   readonly onShowTerminal: () => void;
   /** The workspace whose linked artifacts the strip lists; null shows no strip (ADR 0084). */
   readonly linkWorkspaceId?: string | null;
+  /** The workspace of a headless or `ws` runner agent: its mail is read, and the message box shown. */
+  readonly mailWorkspaceId?: string | null;
+  /** The environment of that workspace; local when left out. */
+  readonly mailEnvironment?: string;
 }
 
 /** How often the transcript is checked for new lines while it's shown. */
@@ -179,7 +185,53 @@ const RowView = ({ row }: { readonly row: Row }): JSX.Element | null => {
       );
     case "warning":
       return <div className={styles.warning}>{item.text}</div>;
+    case "message": {
+      const incoming = item.direction === "in";
+      return (
+        <div className={incoming ? styles.messageIn : styles.messageOut} role="group" aria-label={`Message ${incoming ? "from" : "to"} ${item.from}`}>
+          <span className={styles.messageHeader}>{`${incoming ? "From" : "To"} ${item.from} · ${item.messageKind}`}</span>
+          <LinkedText text={item.text} />
+        </div>
+      );
+    }
   }
+};
+
+interface ApprovalCardProps {
+  readonly message: MailMessage;
+  readonly workspaceId: string;
+  readonly environment: string | undefined;
+}
+
+/** A pending tool approval, decided with Allow or Deny. */
+const ApprovalCard = ({ message, workspaceId, environment }: ApprovalCardProps): JSX.Element => {
+  const dispatch = useAppDispatch();
+  const [deciding, setDeciding] = useState(false);
+  const data = typeof message.data === "object" && message.data !== null ? (message.data as Record<string, unknown>) : {};
+  const tool = typeof data.tool === "string" ? data.tool : message.subject;
+  const input = typeof data.input === "string" ? data.input : "";
+  const decide = async (allow: boolean): Promise<void> => {
+    setDeciding(true);
+    try {
+      await dispatch(replyMail({ workspaceId, environment, id: message.id, text: "", allow }));
+    } finally {
+      setDeciding(false);
+    }
+  };
+  return (
+    <div className={styles.approval} role="group" aria-label="Approval requested">
+      <strong>{tool}</strong>
+      {input !== "" && <pre className={styles.approvalInput}>{input}</pre>}
+      <div className={styles.approvalActions}>
+        <Button size="small" variant="contained" disabled={deciding} onClick={() => void decide(true)}>
+          Allow
+        </Button>
+        <Button size="small" color="error" disabled={deciding} onClick={() => void decide(false)}>
+          Deny
+        </Button>
+      </div>
+    </div>
+  );
 };
 
 /**
@@ -194,11 +246,17 @@ export const ConversationView = ({
   detail,
   onShowTerminal,
   linkWorkspaceId = null,
+  mailWorkspaceId = null,
+  mailEnvironment,
 }: ConversationViewProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const conversation = useAppSelector((s) => s.conversations.bySession[sessionId]);
   const name = useAppSelector((s) => s.agents.entries.find((entry) => entry.sessionId === sessionId)?.name);
   const reducedMotion = useReducedMotion();
+  const approvals = useAppSelector((s) =>
+    mailWorkspaceId === null ? undefined : s.mail.byWorkspace[mailKey(mailWorkspaceId, mailEnvironment)]?.messages,
+  );
+  const pending = useMemo(() => pendingApprovals(approvals ?? []), [approvals]);
   const rows = useMemo(() => toRows(conversation?.items ?? []), [conversation?.items]);
   const scroller = useRef<HTMLDivElement>(null);
   const following = useRef(true);
@@ -206,13 +264,19 @@ export const ConversationView = ({
   const [behind, setBehind] = useState(false);
   const source = useMemo(() => ({ sessionId, workspaceId }), [sessionId, workspaceId]);
   useEffect(() => {
-    void dispatch(fetchConversation(source));
-    const timer = window.setInterval(() => void dispatch(fetchConversation(source)), followInterval);
+    const poll = (): void => {
+      void dispatch(fetchConversation(source));
+      if (mailWorkspaceId !== null) {
+        void dispatch(fetchMail({ workspaceId: mailWorkspaceId, environment: mailEnvironment, openOnly: true }));
+      }
+    };
+    poll();
+    const timer = window.setInterval(poll, followInterval);
     return () => {
       window.clearInterval(timer);
       dispatch(conversationClosed(sessionId));
     };
-  }, [dispatch, sessionId, source]);
+  }, [dispatch, sessionId, source, mailWorkspaceId, mailEnvironment]);
   useLayoutEffect(() => {
     const element = scroller.current;
     if (element === null) {
@@ -223,7 +287,7 @@ export const ConversationView = ({
       return;
     }
     setBehind(true);
-  }, [rows.length, status]);
+  }, [rows.length, pending.length, status]);
   // The pane around the conversation settles after the first render (the details block above it, the split, a window
   // resize), so the bottom moves without a new row. While following, stay on the bottom through that too.
   const loaded = conversation?.loaded === true;
@@ -334,6 +398,10 @@ export const ConversationView = ({
           {rows.map((row) => (
             <RowView key={row.kind === "tool" ? row.use.id : row.item.id} row={row} />
           ))}
+          {mailWorkspaceId !== null &&
+            pending.map((message) => (
+              <ApprovalCard key={message.id} message={message} workspaceId={mailWorkspaceId} environment={mailEnvironment} />
+            ))}
           {status === "working" && (
             <div className={styles.working}>
               <Spinner label="Working" size={16} delay={0} />
@@ -346,6 +414,9 @@ export const ConversationView = ({
         <Button className={styles.jump} size="small" variant="contained" onClick={jumpToLatest}>
           Jump to latest
         </Button>
+      )}
+      {mailWorkspaceId !== null && (
+        <MessageComposer workspaceId={mailWorkspaceId} environment={mailEnvironment} citeWorkspaceId={linkWorkspaceId} />
       )}
     </div>
   );

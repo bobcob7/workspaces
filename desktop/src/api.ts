@@ -391,6 +391,16 @@ interface ItemBase {
 export type ConversationItem =
   | (ItemBase & { readonly kind: "user" | "assistant" | "thinking" | "notice" | "warning"; readonly text: string })
   | (ItemBase & {
+      readonly kind: "message";
+      /** `in` reached the agent, `out` left it. */
+      readonly direction: string;
+      /** Who is on the other end: a relation (`parent`, `person`) and workspace. */
+      readonly from: string;
+      readonly messageKind: string;
+      readonly messageId: string;
+      readonly text: string;
+    })
+  | (ItemBase & {
       readonly kind: "toolUse";
       readonly toolUseId: string;
       readonly name: string;

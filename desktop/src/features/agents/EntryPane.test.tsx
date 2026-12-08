@@ -553,9 +553,24 @@ describe("EntryPane for a claude-headless child", () => {
     expect(screen.queryByRole("button", { name: "Attach" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
     expect(screen.queryByRole("tablist", { name: "View" })).not.toBeInTheDocument();
-    expect(
-      screen.getByText("A terminal view of a headless Claude child isn't available yet, and it can't be resumed here"),
-    ).toBeInTheDocument();
+    expect(screen.queryByText(/terminal view of a headless/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Talk to it in the Conversation tab's message box; there is no terminal for it.")).toBeInTheDocument();
+  });
+
+  it("badges the messages that wait for an answer", () => {
+    renderWithStore(<EntryPane entry={{ ...headless, openMessages: 2 }} />, testStore());
+    expect(screen.getByLabelText("2 open messages")).toBeInTheDocument();
+  });
+
+  it("shows no badge without open messages", () => {
+    renderWithStore(<EntryPane entry={headless} />, testStore());
+    expect(screen.queryByLabelText(/open message/)).not.toBeInTheDocument();
+  });
+
+  it("has a message box in the conversation and no terminal", async () => {
+    renderWithStore(<EntryPane entry={headless} />, testStore());
+    expect(await screen.findByRole("textbox", { name: "Message" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^attach$|terminal|hand.?off/i })).not.toBeInTheDocument();
   });
 
   it("stops through the daemon runner stop, once, and leaves Claude's stop alone", async () => {
