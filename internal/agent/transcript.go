@@ -17,6 +17,7 @@ import (
 // Transcript appends redacted events to a run's transcript.jsonl.
 type Transcript struct {
 	file     *os.File
+	path     string
 	redactor *tools.Redactor
 	seq      int64 // the next event's seq
 	size     int64 // bytes in the file, including what was there at open
@@ -53,7 +54,7 @@ func OpenTranscript(path string, r *tools.Redactor) (*Transcript, error) {
 	if r == nil {
 		r = tools.NewRedactor()
 	}
-	t := &Transcript{file: f, redactor: r, seq: seq, size: info.Size()}
+	t := &Transcript{file: f, path: path, redactor: r, seq: seq, size: info.Size()}
 	if t.size >= FileCap {
 		t.capped, err = hasSizeMarker(path, t.size)
 		if err != nil {
@@ -116,6 +117,17 @@ func keptWhenCapped(kind string) bool {
 
 // writeLine encodes ev with the next seq and writes it as one line.
 func (t *Transcript) writeLine(ev Event) error { //nolint:gocritic // hugeParam: Event is passed by value, as design section 3.4 states.
+	// Another handle (ws machine result) may append to the same file, so the
+	// seq is taken under an exclusive lock: when the file is not the size this
+	// handle left it, the next seq is read from the file again.
+	unlock, err := lockFile(t.file)
+	if err != nil {
+		return fmt.Errorf("locking transcript: %w", err)
+	}
+	defer unlock()
+	if err = t.resync(); err != nil {
+		return err
+	}
 	ev.V = SchemaVersion
 	ev.Seq = t.seq
 	line, err := t.encode(ev)
@@ -128,6 +140,24 @@ func (t *Transcript) writeLine(ev Event) error { //nolint:gocritic // hugeParam:
 	}
 	t.seq++
 	t.size += int64(len(line))
+	return nil
+}
+
+// resync re-reads the next seq and size when the file grew past what this
+// handle wrote. The caller holds the file lock.
+func (t *Transcript) resync() error {
+	info, err := t.file.Stat()
+	if err != nil {
+		return fmt.Errorf("checking transcript: %w", err)
+	}
+	if info.Size() == t.size {
+		return nil
+	}
+	seq, err := NextSeq(t.path)
+	if err != nil {
+		return err
+	}
+	t.seq, t.size = seq, info.Size()
 	return nil
 }
 
