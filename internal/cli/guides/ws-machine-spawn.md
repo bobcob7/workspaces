@@ -3,7 +3,7 @@
 ```
 ws machine spawn [--runner claude|ws|claude-headless] [--endpoint <name>] [--claude-config-dir auto|workspace|shared] [--name <name>] [--offline] [--hidden]
                  [--env <name>] [--env-scope <name>[,<name>...]]
-                 [--role <name> [--var KEY=VALUE]...] [<spec>...] -- "<prompt>" [<claude args>... | --model <m>]
+                 [--role <name> [--var KEY=VALUE]...] [--result-schema PATH|-] [<spec>...] -- "<prompt>" [<claude args>... | --model <m>]
 ```
 
 Creates a workspace from the repo specs, or an empty one with none, and
@@ -20,6 +20,9 @@ starts an agent in it, as your child: a Claude Code background agent, as
   `reviewer`, `verifier`, or one the user added (`ws machine roles`). The
   role gives the prompt, the model, and the verdicts the child records
   with `ws machine result`.
+- With `--result-schema <file|->` (or a role's `result_schema`), to have the
+  child's verdict come with data that matches a JSON Schema: `spawn` checks
+  the schema first, and the child records the data with `ws machine result`.
 - Remove it with `ws machine rm` once you've used its result.
 - Not to run something yourself: work in your own workspace instead.
 

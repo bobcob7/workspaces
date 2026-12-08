@@ -511,6 +511,26 @@ func TestRunnerEdit_Settings(t *testing.T) {
 	assert.Equal(t, "runner.roles.implementer.runner", keys[len(keys)-9])
 }
 
+func TestConfig_ResultSchemaFor(t *testing.T) {
+	t.Run("a role's result_schema is read", func(t *testing.T) {
+		cfg := mustParse(t, "[runner.roles.reviewer]\nresult_schema = \"schemas/review.json\"\n")
+		require.NoError(t, cfg.RunnerError())
+		assert.Equal(t, "schemas/review.json", cfg.ResultSchemaFor("reviewer"))
+	})
+	t.Run("an inline schema is read as written", func(t *testing.T) {
+		cfg := mustParse(t, "[runner.roles.reviewer]\nresult_schema = '{\"type\":\"object\"}'\n")
+		require.NoError(t, cfg.RunnerError())
+		assert.JSONEq(t, `{"type":"object"}`, cfg.ResultSchemaFor("reviewer"))
+	})
+	t.Run("no result_schema, or no such role, is empty", func(t *testing.T) {
+		cfg := mustParse(t, "[runner.roles.reviewer]\nrunner = \"claude-headless\"\n")
+		require.NoError(t, cfg.RunnerError())
+		assert.Empty(t, cfg.ResultSchemaFor("reviewer"))
+		assert.Empty(t, cfg.ResultSchemaFor("nobody"))
+		assert.Empty(t, cfg.ResultSchemaFor(""))
+	})
+}
+
 func TestConfig_RunnerFor_claudeHeadless(t *testing.T) {
 	t.Run("a claude-headless role runs on claude-headless", func(t *testing.T) {
 		cfg := mustParse(t, "[runner.roles.verifier]\nrunner = \"claude-headless\"\n")

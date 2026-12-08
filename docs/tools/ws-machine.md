@@ -7,7 +7,7 @@ children are started from.
 ## Synopsis
 
 ```
-ws machine spawn [OPTIONS] [--env <name>] [--env-scope <name>]... [--runner claude|ws|claude-headless] [--endpoint <name>] [--role <name> [--var KEY=VALUE]...] [<spec>...] -- "<prompt>" [<claude args>... | --model <m>]
+ws machine spawn [OPTIONS] [--env <name>] [--env-scope <name>]... [--runner claude|ws|claude-headless] [--endpoint <name>] [--role <name> [--var KEY=VALUE]...] [--result-schema PATH|-] [<spec>...] -- "<prompt>" [<claude args>... | --model <m>]
 ws machine wait [--any] [--timeout <duration>] <WORKSPACE>...
 ws machine result <VERDICT> [--file <path> | --file -]
 ws machine children [--all]
@@ -112,6 +112,7 @@ instead, as described under [Runners](#runners).
 | `--hidden`          | Hide the workspace from `ws list` and the desktop app's default views. Off by default: children show in the workspace tree |
 | `--role <name>`     | Start the child from this role: its prompt template, model, `claude` arguments, and verdicts |
 | `--var KEY=VALUE`   | A value for the role's prompt; repeatable; only with `--role` |
+| `--result-schema PATH\|-` | A JSON Schema (2020-12) the child's result data must match: a file, `-` for stdin, or inline JSON. Default: the role's `result_schema` in `[runner.roles.<role>]`, else none. See below |
 | `--env <name>`      | Start the child on this environment, one `ws machine envs` lists; default: this machine |
 | `--env-scope <name>` | Narrow the child's scope to these environments, a subset of yours; repeatable |
 | `--runner claude\|ws\|claude-headless` | Which agent runs the child. Default: the role's `runner` in `[runner.roles]`, else `claude` |
@@ -140,6 +141,18 @@ Without `--role`, the prompt after `--` is required (`usage`).
    verdicts.
 
 Every check in steps 1 and 2 happens before anything is created.
+
+**With `--result-schema`** (or a role's `result_schema`, a path relative to
+the machine roles directory or inline JSON): `spawn` reads and compiles the
+schema before anything is created, so a schema that is not valid 2020-12,
+is over 64 KiB, or has a `$ref` that isn't local (`#…`) is `usage` and
+creates nothing. It also refuses the schema with `--env` to another
+environment. Once the child has started, `spawn` stores the schema as the
+child's `result-schema.json` and its hash in `spawn.toml`, and appends to
+the child's prompt: the child records its verdict with
+`ws machine result <VERDICT> --file <report> --data <json-file>`, and the
+data must match the schema printed by `ws machine result --schema`.
+Works for `--runner claude`, `ws` and `claude-headless` children.
 
 Prints `ws claude --json`'s object plus `role`, `runner` and `model`:
 `{"id", "session", "path", "parent", "repos", "warnings", "role", "runner", "model", "ws_runner"}`.
@@ -688,6 +701,7 @@ Exit codes for `ws machine wiki` are in [Errors](#errors).
 | Situation                                       | Error code          | Exit |
 | ----------------------------------------------- | ------------------- | ---- |
 | Run outside a workspace (every command but `roles`) | `outside_workspace` | 2 |
+| `spawn --result-schema` (or a role's `result_schema`): a schema that is unreadable, over 64 KiB, not valid 2020-12 or has a non-local `$ref`, or a schema with `--env` to another environment | `usage` | 2 |
 | `spawn` without a prompt and without `--role`; `--var` without `--role`, a `--var` not in the role's `vars`, a bad or duplicate `--var`, or a role prompt that doesn't render; `rm` with neither workspaces nor `--all`, or both; `wait` with no workspace or a `--timeout` that isn't positive; `roles add` without `--description` or a prompt; `roles edit` with nothing to change; `--prompt-file` and `-` together; `--vars` with `--no-vars`, `--claude-arg` with `--no-claude-args` | `usage` | 2 |
 | `result`: a malformed verdict, a verdict not in the role's lists, or a report that is empty, over 1 MiB, or unreadable | `result_invalid` | 2 |
 | `result BLOCKED`: from anything but a loop run's own workspace, or without `--file` | `result_invalid` | 2 |
