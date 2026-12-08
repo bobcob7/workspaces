@@ -20,6 +20,8 @@
 // Every user line it reads is appended to $FAKECLAUDE_LOG as "LINE <yes|no>
 // <text>", where yes says $FAKECLAUDE_INFLIGHT existed at that moment, so a
 // test can check what was sent and that the marker came first.
+// "dieonce" exits 3 before init the first time, when $FAKECLAUDE_DIE_ONCE names
+// a file it can create, and answers like "hi" after that.
 // Every uuid it reads is appended to $FAKECLAUDE_UUIDS, one per line, so a test
 // can check the uuid on the wire. After EOF it waits $FAKECLAUDE_LINGER_MS before
 // it exits, a claude that is slow to close.
@@ -80,6 +82,9 @@ func main() {
 		if line.UUID != "" {
 			logUUID(line.UUID)
 		}
+		if text == "dieonce" && dieOnce() {
+			os.Exit(3)
+		}
 		echo(out, line.UUID, text)
 		switch {
 		case text == "hold":
@@ -114,6 +119,22 @@ func main() {
 	if ms, _ := strconv.Atoi(os.Getenv("FAKECLAUDE_LINGER_MS")); ms > 0 {
 		time.Sleep(time.Duration(ms) * time.Millisecond)
 	}
+}
+
+// dieOnce says whether this is the first "dieonce" turn seen: it creates the
+// marker file $FAKECLAUDE_DIE_ONCE the first time and reports true, so the
+// first start dies before init and the retry answers.
+func dieOnce() bool {
+	path := os.Getenv("FAKECLAUDE_DIE_ONCE")
+	if path == "" {
+		return false
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return false
+	}
+	_ = f.Close()
+	return true
 }
 
 // echo writes the replay echo of a user line that has a uuid, as many times as

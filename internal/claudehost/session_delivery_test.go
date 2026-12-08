@@ -159,3 +159,31 @@ func TestSession_Send_queuedBehindAClosingClaude(t *testing.T) {
 	assert.Equal(t, 1, r.countInLog(t, `"state":"delivered"`))
 	assert.Len(t, r.events(t, "message_in"), 1)
 }
+
+func TestSession_Send_retryAfterDeathBeforeInitKeepsTheMessageID(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "auto")
+	r.cfg.Run.Claude.IdleExit = 100 * time.Millisecond
+	r.cfg.RunnerEnv["FAKECLAUDE_ECHO"] = "1"
+	r.cfg.RunnerEnv["FAKECLAUDE_DIE_ONCE"] = filepath.Join(t.TempDir(), "died")
+	uuids := filepath.Join(t.TempDir(), "uuids")
+	r.cfg.RunnerEnv["FAKECLAUDE_UUIDS"] = uuids
+	s := r.open(t)
+	r.awaitStatus(t, "first result", idleWithTurns(1))
+	// idle_exit closes stdin and claude exits, so the send starts a new claude.
+	time.Sleep(500 * time.Millisecond)
+	sent, err := s.Send(t.Context(), "dieonce")
+	require.NoError(t, err)
+	require.NotEmpty(t, sent.ID)
+	require.Eventually(t, func() bool { return r.entry(t).State == mail.StateDelivered }, waitFor, 10*time.Millisecond)
+	time.Sleep(200 * time.Millisecond)
+	assert.Equal(t, sent.ID, r.entry(t).ID)
+	assert.Equal(t, 1, r.countInLog(t, `"state":"delivered"`))
+	assert.Len(t, r.events(t, "message_in"), 1)
+	wire, err := os.ReadFile(uuids)
+	require.NoError(t, err)
+	lines := strings.Fields(string(wire))
+	require.Len(t, lines, 3, "the prompt, the message, and the message again after the retry")
+	assert.Equal(t, mail.UUIDFor(sent.ID), lines[1])
+	assert.Equal(t, mail.UUIDFor(sent.ID), lines[2], "the retry keeps the message's uuid")
+}
