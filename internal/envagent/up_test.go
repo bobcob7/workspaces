@@ -164,7 +164,25 @@ func TestAgent_SocketHandler(t *testing.T) {
 		assert.Nil(t, reply.Error)
 		assert.JSONEq(t, body, string(reply.Result))
 	})
-	t.Run("only the four scope routes are served", func(t *testing.T) {
+	t.Run("the mail route sends scope.mail up and returns the reply", func(t *testing.T) {
+		agent, link, id := newUpAgent(t, testOptions())
+		answerUps(link)
+		connectAgent(t, agent, &id)
+		require.NoError(t, os.MkdirAll(filepath.Join(agent.opts.WorkspacesRoot, "plan-9f8e7d6c"), 0o700))
+		body := `{"workspace":"plan-9f8e7d6c","ancestors":[],"scope":[],"message":{"id":"m-1"}}`
+		code, reply := postScope(t, agent, "mail", body)
+		assert.Equal(t, http.StatusOK, code)
+		assert.True(t, reply.OK)
+		assert.JSONEq(t, body, string(reply.Result))
+	})
+	t.Run("a mail request for a workspace this environment does not have is workspace_not_found", func(t *testing.T) {
+		agent, _, id := newUpAgent(t, testOptions())
+		connectAgent(t, agent, &id)
+		_, reply := postScope(t, agent, "mail", `{"workspace":"plan-9f8e7d6c","ancestors":[],"scope":[],"message":{"id":"m-1"}}`)
+		require.NotNil(t, reply.Error)
+		assert.Equal(t, "workspace_not_found", reply.Error.Code)
+	})
+	t.Run("only the five scope routes are served", func(t *testing.T) {
 		agent, _, id := newUpAgent(t, testOptions())
 		connectAgent(t, agent, &id)
 		for _, route := range []string{"other", "machine/record", "ca/update"} {

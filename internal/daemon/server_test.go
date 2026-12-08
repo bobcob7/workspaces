@@ -413,6 +413,17 @@ func TestServer_handleScope(t *testing.T) {
 		assert.Equal(t, "children", got.op)
 		assert.JSONEq(t, `{"workspace":"w"}`, got.args)
 	})
+	t.Run("the mail operation reaches the controller as local's", func(t *testing.T) {
+		var got string
+		p := scopeDaemon(t, func(_ context.Context, caller, op string, _ json.RawMessage) envproto.Reply {
+			got = caller + "/" + op
+			return envproto.Reply{OK: true, Result: json.RawMessage(`{}`)}
+		})
+		reply, err := Dial(p).Scope(t.Context(), "mail", map[string]any{"message": map[string]any{}})
+		require.NoError(t, err)
+		assert.True(t, reply.OK)
+		assert.Equal(t, envproto.Local+"/mail", got)
+	})
 	t.Run("a refused operation is a 200 carrying the reply", func(t *testing.T) {
 		p := scopeDaemon(t, func(context.Context, string, string, json.RawMessage) envproto.Reply {
 			return envproto.Reply{Error: &envproto.ReplyError{Code: "environment_out_of_scope", Message: "no"}}
