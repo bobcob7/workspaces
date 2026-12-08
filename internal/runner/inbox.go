@@ -3,7 +3,6 @@ package runner
 import (
 	"context"
 	"fmt"
-	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -14,6 +13,11 @@ import (
 // messageInLimit is how many bytes of a body a message_in event keeps (design
 // §3.2). The body is redacted before it is cut.
 const messageInLimit = 8 << 10
+
+// inboxPage is how many queued messages inbox reads at a time. It pages with
+// AfterSeq, so queued messages that are never delivered (a child's) can't
+// push a later message out of the first page.
+const inboxPage = 1000
 
 // inbox returns the frames of the messages queued to this run's workspace,
 // which the agent appends as user messages before its next request (design
@@ -34,50 +38,42 @@ func (s *session) inbox(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("finding the lineage of %s: %w", id, err)
 	}
-	entries, err := s.in.Mail.Query(ctx, root, mail.Query{To: id, States: []mail.State{mail.StateQueued}})
-	if err != nil {
-		return nil, fmt.Errorf("reading the queued messages of %s: %w", id, err)
-	}
 	var frames []string
-	for i := range entries {
-		e := &entries[i]
-		if e.To.Kind != mail.PartyAgent || e.To.Environment != "" {
-			continue
-		}
-		rel, ok := relationOf(&e.From, ancestors)
-		if !ok {
-			continue
-		}
-		frame, err := mail.Frame(&e.Message, rel)
+	var after int64
+	for {
+		entries, err := s.in.Mail.Query(ctx, root, mail.Query{
+			To: id, States: []mail.State{mail.StateQueued}, Kinds: mail.DownKinds(), AfterSeq: after, Limit: inboxPage,
+		})
 		if err != nil {
-			s.log.WarnContext(ctx, "framing a queued message failed", "message", e.ID, "error", err.Error())
-			continue
+			return nil, fmt.Errorf("reading the queued messages of %s: %w", id, err)
 		}
-		frames = append(frames, frame)
-		s.markDelivered(ctx, root, e.ID)
-		s.writeEvent(s.step, agent.KindMessageIn, messageInPayload(e, rel, s.redactor.Redact))
+		for i := range entries {
+			if frame, ok := s.frameEntry(ctx, root, &entries[i], ancestors); ok {
+				frames = append(frames, frame)
+			}
+			after = max(after, entries[i].Seq)
+		}
+		if len(entries) < inboxPage {
+			return frames, nil
+		}
 	}
-	return frames, nil
 }
 
-// relationOf is how a sender stands to this workspace, for the frame: the
-// person, ws, or an ancestor (its parent first). A sender that is not an
-// ancestor, a child included, is not delivered to this run.
-func relationOf(from *mail.Party, ancestors []string) (string, bool) {
-	switch from.Kind {
-	case mail.PartyPerson:
-		return mail.PartyPerson, true
-	case mail.PartyWS:
-		return mail.PartyWS, true
-	case mail.PartyAgent:
-		if len(ancestors) > 0 && from.Workspace == ancestors[0] {
-			return "parent", true
-		}
-		if slices.Contains(ancestors, from.Workspace) {
-			return "ancestor", true
-		}
+// frameEntry frames e for the model when mail.FramedDown admits it, marks it
+// delivered and writes its message_in event.
+func (s *session) frameEntry(ctx context.Context, root string, e *mail.Entry, ancestors []string) (string, bool) {
+	rel, ok := mail.FramedDown(&e.Message, ancestors)
+	if !ok {
+		return "", false
 	}
-	return "", false
+	frame, err := mail.Frame(&e.Message, rel)
+	if err != nil {
+		s.log.WarnContext(ctx, "framing a queued message failed", "message", e.ID, "error", err.Error())
+		return "", false
+	}
+	s.markDelivered(ctx, root, e.ID)
+	s.writeEvent(s.step, agent.KindMessageIn, messageInPayload(e, rel, s.redactor.Redact))
+	return frame, true
 }
 
 // markDelivered records the delivered receipt of message id; a failure is

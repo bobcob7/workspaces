@@ -1043,7 +1043,13 @@ func TestMessageInPayload(t *testing.T) {
 		want := redact(body)[:messageInLimit]
 		assert.Equal(t, want, p["body"])
 		assert.Equal(t, true, p["truncated"])
-		assert.NotContains(t, p["body"], "SE")
+	})
+	t.Run("a secret straddling the cut is redacted whole, never left half", func(t *testing.T) {
+		t.Parallel()
+		body := strings.Repeat("a", messageInLimit-3) + "SECRET"
+		p := messageInPayload(entry(body), "person", redact)
+		assert.Equal(t, strings.Repeat("a", messageInLimit-3)+"[re", p["body"])
+		assert.NotContains(t, p["body"], "SEC")
 	})
 	t.Run("a character straddling the limit is dropped whole", func(t *testing.T) {
 		t.Parallel()
