@@ -426,7 +426,7 @@ It can be revisited as its own ADR; nothing in this one blocks it.
   Windows, where the socket has no peer pid.
 - **Rework of PR-B and PR-C:** tasks A1-A8, B1-B15 and C1-C4 are built and
   merged on `feat/agent-comms-1/2/3` with the file-and-flock design. The
-  rework tasks R1 to R11 in tasks.md replace the store's locking, the CLI
+  rework tasks R1 to R14 in tasks.md replace the store's locking, the CLI
   verbs' direct store access, the runner and environment direct reads and
   the delivery route and its nudge; they keep the B7/B8 delivery
   guarantees, the framing, the limits, the verbs' JSON and the desktop.

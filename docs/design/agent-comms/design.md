@@ -68,7 +68,7 @@ option: a live view only, no hand-off.
    with `daemon_unavailable`; nothing falls back to a file (§4.11).
    Delivery to a headless child happens in the same process that owns the
    mailbox (§6.2), so no files or polling between processes remain.
-   Tasks R1 to R11 in [tasks.md](tasks.md) rework the built PR-B and PR-C.
+   Tasks R1 to R14 in [tasks.md](tasks.md) rework the built PR-B and PR-C.
 
 ## 1. What this adds, and how the parts fit
 
@@ -1381,11 +1381,11 @@ Bash `ws machine reply <id> "<text>"`.
 | PR-A: event schema v1 + structured transcripts + structured results | A1 to A8 | on (additive: new fields, kinds, flags) | `--result-schema`, role `result_schema` |
 | PR-B: mailbox, verbs, delivery | B1 to B15 | verbs on for every runner; push delivery only to claude-headless (itself opt-in) and the `ws` runner; `--bg` pull only; the delivered-on-echo fix (§6.2) | role `claude_approver = "parent"`; decision 5's `--disallowedTools` for `--bg` is the last task (B15) |
 | PR-C: live view and attach message | C1 to C4 | live view on; `ws attach` on a headless child prints the pointer | |
-| Rework (decision 6) | R1 to R11 | the mailbox is daemon-owned; verbs are clients | none |
+| Rework (decision 6) | R1 to R14 | the mailbox is daemon-owned; verbs are clients | none |
 
 **Rework rule.** PR-A, PR-B and PR-C were built and merged into their
-branches with the file-and-flock design. The rework tasks R1 to R9 and R11
-land on `feat/agent-comms-2` (PR-B) and R10 on `feat/agent-comms-3`
+branches with the file-and-flock design. The rework tasks R1 to R11 land
+on `feat/agent-comms-2` (PR-B) and R12 to R14 on `feat/agent-comms-3`
 (PR-C), each as a merge into the branch (never a rebase), after
 `design/agent-comms` has been merged forward through
 `feat/agent-comms-1` and `-2`.
