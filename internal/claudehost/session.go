@@ -364,12 +364,18 @@ type loop struct {
 	holdUntil   time.Time // a cancel is in progress until its turn's result or this time; zero = none
 	lastDeliver time.Time // when the delivery loop last ran
 	interrupts  int       // interrupts written, for their request ids
+	noticedAt   time.Time // when the last notice to this parent was written; zero = none
+	noticedSeq  int64     // the seq of the newest message the last notice named
 }
 
 // turn is one user turn: its text and the mailbox message it came from, if any.
+// A ws notice is a turn too: about names its subject and ids the messages it
+// names, and it is recorded as a notice rather than as the user's text.
 type turn struct {
-	text string
-	id   string
+	text  string
+	id    string
+	about string
+	ids   []string
 }
 
 // retryStart is a start that waits out its backoff.
@@ -945,6 +951,7 @@ func (l *loop) tick() {
 	l.drain()
 	if now.Sub(l.lastDeliver) >= deliverEvery {
 		l.deliverQuiet()
+		l.notifyQuiet()
 	}
 	l.checkApprovalTimeout(now)
 	l.checkIdle(now)
@@ -1053,7 +1060,11 @@ func (l *loop) writeUser(t turn) error {
 	l.pending[uuid] = t.id
 	l.receipt(t.id, mail.StateWritten, "")
 	l.interrupted = nil
-	l.writeEvent(UserEvent(t.text, l.tracker.Status().Turns, l.s.clock(), l.redact))
+	if t.about != "" {
+		l.writeEvent(NoticeEvent(t.about, t.ids, t.text, l.tracker.Status().Turns, l.s.clock(), l.redact))
+	} else {
+		l.writeEvent(UserEvent(t.text, l.tracker.Status().Turns, l.s.clock(), l.redact))
+	}
 	l.tracker.Wrote()
 	l.persist(true)
 	return nil

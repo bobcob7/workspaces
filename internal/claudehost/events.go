@@ -240,6 +240,17 @@ func UserEvent(text string, step int, now time.Time, red func(string) string) ag
 	}}
 }
 
+// NoticeEvent is a ws notice written to a parent: about names the subject, ids
+// the messages it names and text the notice itself. Nothing in it comes from a
+// child's message (design §3.2).
+func NoticeEvent(about string, ids []string, text string, step int, now time.Time, red func(string) string) agent.Event {
+	return agent.Event{Time: now, Step: step, Kind: agent.KindNotice, Payload: map[string]any{
+		"about": about,
+		"ids":   ids,
+		"text":  field(redactor(red), text),
+	}}
+}
+
 // MessageInEvent is a mailbox message that claude took, recorded when its
 // replay echo arrives: the body is redacted and cut at 8 KiB (design §3.2).
 func MessageInEvent(e *mail.Entry, step int, now time.Time, red func(string) string) agent.Event {
