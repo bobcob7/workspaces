@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
@@ -1016,4 +1017,38 @@ func TestMessageInPayload(t *testing.T) {
 		assert.Equal(t, true, p["truncated"])
 		assert.NotContains(t, p["body"], "SE")
 	})
+	t.Run("a character straddling the limit is dropped whole", func(t *testing.T) {
+		t.Parallel()
+		body := strings.Repeat("a", messageInLimit-1) + "é"
+		p := messageInPayload(entry(body), "person", redact)
+		got, ok := p["body"].(string)
+		require.True(t, ok)
+		assert.True(t, utf8.ValidString(got), "the kept body is valid UTF-8")
+		assert.Less(t, len(got), messageInLimit)
+		assert.Equal(t, strings.Repeat("a", messageInLimit-1), got)
+		assert.Equal(t, true, p["truncated"])
+	})
+}
+
+func TestCutPoint(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		s     string
+		limit int
+		want  int
+	}{
+		{"limit at the length", "héllo", 6, 6},
+		{"limit past the length", "héllo", 99, 6},
+		{"limit on a character start", "héllo", 3, 3},
+		{"limit inside a character", "héllo", 2, 1},
+		{"limit inside a 4-byte character", "a😀", 3, 1},
+		{"limit zero", "héllo", 0, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, cutPoint(tt.s, tt.limit))
+		})
+	}
 }
