@@ -429,4 +429,9 @@ func TestReadFrom(t *testing.T) {
 		assert.Empty(t, evs)
 		assert.Equal(t, info.Size(), off3)
 	})
+	t.Run("a file shorter than the offset is read from its start", func(t *testing.T) {
+		again, _, err := ReadFrom(path, 1<<30)
+		require.NoError(t, err)
+		assert.GreaterOrEqual(t, len(again), 3)
+	})
 }

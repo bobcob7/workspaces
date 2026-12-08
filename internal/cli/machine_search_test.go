@@ -366,8 +366,8 @@ func TestApp_newMachineSearchCmd_execute(t *testing.T) {
 		files := runner.FilesFor(e.app.paths.State, "a")
 		require.NoError(t, os.MkdirAll(files.Dir, 0o700))
 		writeSearchLines(t, e, "a",
-			nudgeLine(t, 1, "needle nudge 1"),
-			transcriptLine(t, 2, "response", map[string]any{"text": "needle response"}),
+			transcriptLine(t, 1, "response", map[string]any{"text": "needle response"}),
+			nudgeLine(t, 2, "needle nudge 1"),
 			nudgeLine(t, 3, "needle nudge 2"))
 		writeSearchLines(t, e, "a1", nudgeLine(t, 1, "needle in a1"))
 		useStatePaths(e)
@@ -377,6 +377,7 @@ func TestApp_newMachineSearchCmd_execute(t *testing.T) {
 		require.Len(t, got.Hits, 1)
 		assert.Equal(t, "a", got.Hits[0].ID)
 		assert.Equal(t, "nudge", got.Hits[0].Kind)
+		assert.Equal(t, int64(2), got.Hits[0].Seq)
 		assert.True(t, got.More)
 	})
 	t.Run("without flags the default limit applies", func(t *testing.T) {
