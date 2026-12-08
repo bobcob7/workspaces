@@ -248,3 +248,48 @@ func TestResultArgs_schema(t *testing.T) {
 	require.NoError(t, cmd.Flags().Set("schema", "true"))
 	assert.NoError(t, resultArgs(cmd, nil))
 }
+
+// structuredEvent runs result with data on a caller that has a transcript and
+// returns the structured_result event's line decoded, plus the result.json path.
+func structuredEvent(t *testing.T, data string) (map[string]any, string) {
+	t.Helper()
+	e := newMachineApp(t)
+	files := runner.FilesFor(e.app.paths.State, "plan")
+	require.NoError(t, os.MkdirAll(files.Dir, 0o700))
+	require.NoError(t, os.WriteFile(files.Transcript(), nil, 0o600))
+	require.NoError(t, e.app.runMachineResult("PASS", "", writeDataFile(t, data)))
+	assert.Empty(t, e.app.warned)
+	raw, err := os.ReadFile(files.Transcript())
+	require.NoError(t, err)
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	require.Len(t, lines, 1)
+	var ev map[string]any
+	require.NoError(t, json.Unmarshal([]byte(lines[0]), &ev))
+	rec, err := machine.NewStore(e.app.paths.State).Read("boss", "plan")
+	require.NoError(t, err)
+	return ev, rec.DataPath
+}
+
+// padded is a JSON object of exactly n bytes.
+func padded(n int) string {
+	return `{"x":"` + strings.Repeat("a", n-len(`{"x":""}`)) + `"}`
+}
+
+func TestApp_appendStructuredResult_size(t *testing.T) {
+	t.Run("data of exactly 16 KiB is inline", func(t *testing.T) {
+		ev, _ := structuredEvent(t, padded(16<<10))
+		assert.Contains(t, ev, "data")
+		assert.NotContains(t, ev, "data_file")
+	})
+	t.Run("data over 16 KiB is a data_file, not inline", func(t *testing.T) {
+		ev, path := structuredEvent(t, padded(16<<10+1))
+		assert.NotContains(t, ev, "data")
+		assert.Equal(t, path, ev["data_file"])
+		assert.Equal(t, "PASS", ev["verdict"])
+	})
+	t.Run("data over 64 KiB still lands as a data_file", func(t *testing.T) {
+		ev, path := structuredEvent(t, padded(200<<10))
+		assert.NotContains(t, ev, "data")
+		assert.Equal(t, path, ev["data_file"])
+	})
+}

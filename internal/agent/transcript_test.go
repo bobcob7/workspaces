@@ -361,3 +361,30 @@ func TestEvent_MarshalJSON(t *testing.T) {
 	assert.InDelta(t, 2, got["step"], 0)
 	assert.Equal(t, nudgeRepeat, got["reason"])
 }
+
+func TestTranscript_twoWritersKeepSeqUnique(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "transcript.jsonl")
+	live, err := OpenTranscript(path, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = live.Close() })
+	now := time.Now()
+	require.NoError(t, live.Write(Event{Time: now, Kind: KindStart, Payload: map[string]any{}}))
+	// A second handle, as ws machine result opens, writes between the live
+	// writer's events.
+	other, err := OpenTranscript(path, nil)
+	require.NoError(t, err)
+	require.NoError(t, other.Write(Event{Time: now, Kind: KindStructuredResult, Payload: map[string]any{"verdict": "PASS"}}))
+	require.NoError(t, other.Close())
+	require.NoError(t, live.Write(Event{Time: now, Kind: KindExit, Payload: map[string]any{}}))
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	var seqs []int64
+	for line := range strings.SplitSeq(strings.TrimSpace(string(raw)), "\n") {
+		var head struct {
+			Seq int64 `json:"seq"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(line), &head))
+		seqs = append(seqs, head.Seq)
+	}
+	assert.Equal(t, []int64{1, 2, 3}, seqs)
+}
