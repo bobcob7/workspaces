@@ -452,9 +452,12 @@ func (s *FileStore) load(root, dir string) (*folded, error) {
 func (s *FileStore) foldAll(root string, raw []byte) *folded {
 	lg := &folded{byID: map[string]int{}}
 	for len(raw) > 0 {
-		i := bytes.IndexByte(raw, '\n')
-		line := raw[:i+1]
-		raw = raw[i+1:]
+		end := len(raw)
+		if i := bytes.IndexByte(raw, '\n'); i >= 0 {
+			end = i + 1
+		}
+		line := raw[:end]
+		raw = raw[end:]
 		lg.lines++
 		if len(bytes.TrimSpace(line)) > 0 {
 			s.fold(lg, root, lg.lines, line)
