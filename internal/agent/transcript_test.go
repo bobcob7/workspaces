@@ -166,9 +166,10 @@ func TestTranscript_Write(t *testing.T) {
 		require.NoError(t, tr.Write(Event{Kind: KindMessageIn, Payload: map[string]any{"id": "m-1", "body": "hello"}}))
 		require.NoError(t, tr.Write(Event{Kind: KindNudge, Payload: NudgeEvent{Reason: nudgeRepeat}}))
 		require.NoError(t, tr.Write(Event{Kind: KindUsage, Payload: tokenUsage{InputTokens: 3}}))
+		require.NoError(t, tr.Write(Event{Kind: KindMessageOut, Payload: map[string]any{"id": "m-2", "body": "reply"}}))
 		require.NoError(t, tr.Close())
 		lines := readJSONLines(t, path)
-		require.Len(t, lines, 4)
+		require.Len(t, lines, 5)
 		assert.Equal(t, KindTruncated, lines[1]["kind"])
 		assert.Equal(t, "size", lines[1]["reason"])
 		assert.InDelta(t, 2, lines[1]["seq"], 0)
@@ -176,6 +177,46 @@ func TestTranscript_Write(t *testing.T) {
 		assert.Equal(t, "m-1", lines[2]["id"])
 		assert.NotContains(t, lines[2], "body")
 		assert.Equal(t, KindUsage, lines[3]["kind"])
+		assert.Equal(t, KindMessageOut, lines[4]["kind"])
+		assert.Equal(t, "m-2", lines[4]["id"])
+		assert.NotContains(t, lines[4], "body")
+	})
+	t.Run("crossing FileCap while writing adds exactly one size marker, then drops the other kinds", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "transcript.jsonl")
+		const head = `{"v":1,"seq":1,"time":"2026-12-08T10:00:00Z","step":0,"kind":"start","pad":"`
+		const tail = `"}` + "\n"
+		pad := strings.Repeat("x", FileCap-200-len(head)-len(tail))
+		require.NoError(t, os.WriteFile(path, []byte(head+pad+tail), 0o600))
+		tr, err := OpenTranscript(path, nil)
+		require.NoError(t, err)
+		for range 8 {
+			require.NoError(t, tr.Write(Event{Kind: KindUsage, Payload: tokenUsage{InputTokens: 3}}))
+		}
+		for range 3 {
+			require.NoError(t, tr.Write(Event{Kind: KindNudge, Payload: NudgeEvent{Reason: nudgeRepeat}}))
+		}
+		require.NoError(t, tr.Close())
+		var markers, nudges, usages int
+		var markerIdx, firstUsage int
+		for i, line := range readJSONLines(t, path) {
+			switch line["kind"] {
+			case KindTruncated:
+				markers++
+				markerIdx = i
+			case KindNudge:
+				nudges++
+			case KindUsage:
+				if usages == 0 {
+					firstUsage = i
+				}
+				usages++
+			}
+		}
+		assert.Equal(t, 1, markers)
+		assert.Equal(t, 0, nudges)
+		assert.Equal(t, 8, usages)
+		assert.Equal(t, 1, firstUsage, "the first usage lands before the cap")
+		assert.Greater(t, markerIdx, firstUsage, "the marker comes only once the writer crosses the cap")
 	})
 }
 
