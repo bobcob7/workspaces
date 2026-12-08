@@ -8,7 +8,7 @@
   `feat/claude-headless-2`, PR #174, merged into it; see "Base head" at
   the end). Merge order: #171, #172, #174, #176, then PR-A, PR-B, PR-C.
 
-## DECISIONS (answered by the owner: all five accepted, with D4 changed)
+## DECISIONS (answered by the owner: all five accepted, with D4 changed; a sixth on storage)
 
 The owner answered the five decisions on 2026-12-08. Each is **accepted**
 as recommended, except decision 4, where the owner chose the smaller
@@ -57,6 +57,19 @@ option: a live view only, no hand-off.
    PR-B, after the mailbox works, so no procedure is left without a
    working way to wake a nested orchestrator.
 
+6. **The mailbox is owned by the daemon: ACCEPTED (2026-12-08, from two
+   review comments on PR #176), one writer now, a database later.** No
+   `flock`, no process but the daemon opens `log.jsonl`. The daemon serves
+   a mail service on its existing socket (§4.9); `ws machine
+   send|ask|reply|inbox|cancel` and `ws message` are thin clients; the
+   JSONL file stays as the daemon-owned backing behind `mail.Store`, so
+   the later swap to an embedded database (issue #179, ADR 0094) is local
+   to the store implementation. When the daemon is down the verbs fail
+   with `daemon_unavailable`; nothing falls back to a file (§4.11).
+   Delivery to a headless child happens in the same process that owns the
+   mailbox (§6.2), so no files or polling between processes remain.
+   Tasks R1 to R11 in [tasks.md](tasks.md) rework the built PR-B and PR-C.
+
 ## 1. What this adds, and how the parts fit
 
 Today a parent can spawn a child, wait for its verdict and read its
@@ -69,11 +82,13 @@ Three parts, one path:
 
 ```
   sender (agent via ws machine, person via ws message / desktop)
-     │  ws checks: tree scope, limits, idempotency
+     │  thin client → POST /v1/mail/{op} on the daemon socket (§4.9)
      ▼
-  mailbox (state/<root>/mail/log.jsonl, behind mail.Store)   ◄── ws-generated:
+  daemon mail service: identity from the peer pid (§4.10), tree scope, limits, idempotency
+     ▼
+  mailbox (state/<root>/mail/log.jsonl, daemon-owned, behind mail.Store)   ◄── ws-generated:
      │                                                          result, approval_request
-     │  delivery, per runner (§6)
+     │  delivery, per runner (§6), in the same process for headless
      ├── claude-headless: daemon writes a framed user line, acked by replay (C1, C3)
      ├── ws runner: appended before the next step
      ├── --bg: pull only (ws machine inbox / ask --wait / warning line)
@@ -81,8 +96,8 @@ Three parts, one path:
      ▼
   transcript.jsonl, event schema v1 (§3): message_in / message_out / notice
      │
-     ├── ws machine logs --format text|markdown|json --follow, ws machine search
-     ├── desktop Conversation tab (live view + message box), notifications
+     ├── ws machine logs --format text|markdown|json --follow (mail rows via the daemon), ws machine search
+     ├── desktop Conversation tab (live view + message box via the daemon), notifications
      └── ws attach (prints where the live view is, §7)
 ```
 
@@ -93,8 +108,11 @@ message.
 
 **Out of scope:** messages between siblings, between unrelated trees,
 or to another person; any network service; changes to the Claude `--bg`
-path beyond the pull hints and decision 5; a database (ADR 0094 stays
-proposed; §4.2 keeps the store behind an interface).
+path beyond the pull hints and decision 5; a database now (decision 6:
+the JSONL file stays daemon-owned behind `mail.Store`; the database is
+issue #179 and ADR 0094 stays proposed); messaging that does not go
+through a daemon (§4.11); messaging across two unconnected machines
+(§4.4: only the existing controller to agent paths).
 
 ## 2. Requirements
 
@@ -336,35 +354,42 @@ queued ──► written ──► delivered ──► read ──► answered  
 - `read`: the recipient listed it with `inbox` (its default marks read).
 - `answered`: an `answer` or `decision` with `reply_to` was stored.
 
-### 4.4 Storage
+### 4.4 Storage: the daemon owns the log
 
 One append-only log per **root** workspace's tree, beside the machine
 records that already live there (`machine.Store`):
 
 ```
 CONFIG_DIR/state/<root>/mail/          0700
-  log.jsonl                            0600, one JSON object per line
-  lock                                 flock, internal/lockfile
+  log.jsonl                            0600, one JSON object per line, opened by the daemon only
 ```
 
-A line is either `{"message": {…}}` or `{"receipt": {"id": "m-…",
-"state": "delivered", "at": "…", "by": "claude-headless", "detail": ""}}`.
-Readers fold receipts onto messages. One log per tree keeps threads,
-"sent" views and the "open questions to me" check in one file; a tree
-belongs to one person and is rate-limited, so one lock is enough. It
-goes when the root's state goes, like the machine records, so a parent
-can read a removed child's last question.
+There is **no lock file**. The daemon is the only process that opens the
+file (its pid lock, `daemon.lock`, already guarantees one daemon per
+config directory), appends under an in-process mutex per root, and
+fsyncs before it answers a request. A line is either `{"message": {…}}`
+or `{"receipt": {"id": "m-…", "state": "delivered", "at": "…", "by":
+"claude-headless", "detail": ""}}`. The daemon folds receipts onto
+messages once at start and keeps the folded view in memory, so reads
+and the unread hint cost no file read; a torn last line left by a crash
+is skipped and truncated at start, never fatal. The log goes when the
+root's state goes, like the machine records, so a parent can read a
+removed child's last question (through `Mail.Inbox`).
 
-Remote environments (ADR 0082): each machine keeps the logs of its own
-roots. A message to a child on another environment is appended there
-(op `mail.append`, controller → agent) and mirrored in the sender's log
-with `to.environment` set. A remote child's message up is appended
-locally and pushed up (op `scope.mail`, agent → controller, like
-`scope.spawn`); when the push fails it stays `queued` and every later
-`ws machine` call and the daemon's tick retry it.
+Every consumer reaches the mailbox through the daemon:
+
+| Consumer | Today (built) | After the rework |
+|---|---|---|
+| `ws machine send|ask|reply|inbox`, `ws message` | `mail.NewFileStore` in the CLI process, flock | thin client of `/v1/mail/*` |
+| `ws machine wait|children|result`, the unread hint | the CLI's store | `Mail.Inbox` (`count_only` for the hint) and `Mail.Send` (the `result` message) |
+| claude-headless delivery (`internal/claudehost`) | its own `FileStore`, polled | the daemon's service store in process; woken by the service |
+| `ws` runner inbox (`internal/runner`) | its own `FileStore` in the runner process | `Mail.Inbox` and `Mail.Receipt` through the daemon, identified by its pid |
+| remote `mail.append` handler (`ws env agent`) | the agent's `FileStore` | `Mail.Remote` on that machine's daemon |
+| controller `scope.mail` | the controller's `FileStore` | the controller runs in the daemon: a call into the service |
+| desktop and `ws machine logs --follow` | `ws message … --json` / transcript | through the daemon (`Mail.Watch`, §7.3) |
 
 ```go
-// internal/mail/store.go
+// internal/mail/store.go (unchanged interface; the seam for issue #179)
 type Store interface {
 	// Append assigns ID (when empty), Seq, UUID and CreatedAt, checks the
 	// limits of §4.7 and the idempotency key, and appends. A repeated
@@ -377,61 +402,83 @@ type Store interface {
 	Query(ctx context.Context, root string, q Query) ([]Entry, error)
 }
 
-type Query struct {
-	To, From  string // workspace ids; "" = any
-	Party     string // "person" or "ws" to match those parties
-	Kinds     []Kind
-	States    []State
-	Thread    string
-	ID        string
-	AfterSeq  int64
-	Limit     int // 0 = 200, max 1000
-}
-
-type Entry struct {
-	Message
-	State    State     `json:"state"`
-	StateAt  time.Time `json:"state_at"`
-	Answer   string    `json:"answer_id,omitempty"` // the answering message, if any
-}
-
-// NewFileStore is the Store over CONFIG_DIR/state (config.Paths.State).
+// NewFileStore is the Store over CONFIG_DIR/state (config.Paths.State). It is
+// the single-writer store: no lock, one process. Only the daemon's wiring
+// may call it (a lint rule enforces this); every other process uses
+// daemon.Client.
 func NewFileStore(stateDir string, clock func() time.Time) *FileStore
 ```
 
-The interface is ADR 0093 D11's seam: under ADR 0094 it becomes two
-tables (`mail_messages(root, seq, id, …)`, `mail_receipts(id, state, at,
-…)`) without changing callers. The log is in the "records" class of ADR
-0094 decision 4, not the append-only logs that stay files.
+`Query` and `Entry` are as built (`To`, `From`, `Party`, `Kinds`,
+`States`, `Thread`, `ID`, `AfterSeq`, `Limit`). Under issue #179 the log
+becomes two tables (`mail_messages(root, seq, id, …)`,
+`mail_receipts(id, state, at, …)`) by writing another `Store`; no caller
+changes, since every caller already goes through the service.
+
+**Remote environments (ADR 0082).** The mailbox of a tree lives on the
+environment that owns the workspace tree, and `ws machine` verbs run
+there, so a tree's agents always talk to their own machine's daemon.
+Cross-environment messaging is limited to the paths that exist today,
+between a controller and the agent machine it started: a message to a
+child on another environment is sent with `mail.append` (controller →
+agent, ADR 0082 op, protocol 6) and mirrored in the sender's log with
+`to.environment` set; a remote child's message up is appended locally
+and pushed up with `scope.mail` (agent → controller, like
+`scope.spawn`). The mapping onto the daemon service:
+
+- **`scope.mail` (up)** is handled by the controller, which runs inside
+  the controller machine's daemon: it calls `Service.AppendRemote`
+  in-process (the checks of `mailEnds` and `checkRemoteMail` move into the
+  service).
+- **`mail.append` (down)** arrives at the agent machine's `ws env agent`
+  process, which is not a daemon child: it calls that machine's daemon
+  with `POST /v1/mail/remote` (`Mail.Remote`), with the args of the op
+  unchanged. The daemon accepts it only from a process that is not bound
+  to an agent session, and applies the same ancestry check.
+- **Retries** of a message that stayed `queued` because the other side
+  was offline move from "each `ws machine` call and the daemon tick" to
+  the daemon's environment tick alone (no CLI call writes any more).
+- An agent machine with no running daemon answers `mail.append` with
+  `daemon_unavailable` (the controller leaves the message `queued` and
+  retries). Messaging between two environments that have no
+  controller/agent link, or with a peer at protocol < 6, stays out of
+  scope: `not_in_tree` or `unsupported`, as built.
 
 ### 4.5 Who may message whom
 
-- **Sender identity** is the workspace that contains the working
-  directory, as for every `ws machine` verb (`App.caller`). For a
-  headless child the daemon also sets `WS_AGENT_WORKSPACE=<id>` in
-  `claude`'s environment, and `ws machine send|ask|reply|inbox` refuses
-  (`caller_mismatch`) when it names another workspace than the working
-  directory: a headless child that `cd`s into a sibling cannot speak as
-  it. (`--bg` children don't get the variable: their env comes from
-  Claude's daemon, issue #169.)
+- **Sender identity** is decided by the daemon (§4.10). The client sends
+  the workspace that contains its working directory (as for every `ws
+  machine` verb, `App.caller`) as a *claim*; the daemon checks it against
+  what it knows of the connection and writes `from` itself. There is no
+  `from` field in any request. A headless child also carries
+  `WS_AGENT_WORKSPACE=<id>` in its environment: the client sends it as the
+  claim when it is set, and a request whose claim differs from the
+  working-directory claim, or from the bound workspace, is
+  `caller_mismatch`. (`--bg` children don't get the variable: their env
+  comes from Claude's daemon, issue #169; they are identified by claim
+  only.)
 - **Targets:** `parent`, or a workspace id that is an ancestor or a
-  descendant of the caller in the local list or the remote ledger.
-  Anything else is `not_in_tree`. Siblings, cousins and other trees are
-  refused.
-- **Reading:** `ws machine inbox` lists messages to or from the caller;
-  `--child <id>` lists a descendant's (a parent may read its children's
-  mail); a child cannot read its parent's other mail.
+  descendant of the caller, in the daemon's view of the workspace list or
+  the remote ledger. Anything else is `not_in_tree`. Siblings, cousins and
+  other trees are refused.
+- **Reading:** `Mail.Inbox` lists messages to or from the caller;
+  `child` lists a descendant's (a parent may read its children's mail); a
+  child cannot read its parent's other mail. The request has no `root`:
+  the daemon derives it from the verified workspace, so a client cannot
+  name another tree's mailbox.
 - **The person** uses `ws message` (§8.3) or the desktop, and may write to
-  any workspace on this machine or an environment it can reach.
-  `ws message` refuses (`person_only`) when the working directory is
-  inside a workspace that has an agent session or `WS_AGENT_WORKSPACE` is
-  set, and the strict deny list adds `Bash(ws message *)`.
-- **Honest limit:** single user. A process of the same OS user can write
-  the log file or run `ws message` from elsewhere. The strict policy's
-  deny rules on the config dir keep the file tools out; a child under
-  `auto` or `bypass`, or any program a child runs, is not stopped (ADR
-  0093 D6 "honest limits"). The mailbox labels senders; it is not a
-  boundary against the user's own processes.
+  any workspace on this machine or an environment it can reach. The daemon
+  accepts a person's request only from a connection that is not bound to
+  an agent session and whose claim is no agent workspace; `ws message`
+  also refuses (`person_only`) client-side inside an agent workspace, and
+  the strict deny list adds `Bash(ws message *)`.
+- **Honest limit:** single user. A process of the same OS user can connect
+  to the socket and claim an unbound identity, or run `ws message` from
+  elsewhere. The strict policy's deny rules on the config dir keep the
+  file tools out; a child under `auto` or `bypass`, or any program a child
+  runs that leaves its process group, is not stopped (ADR 0093 D6 "honest
+  limits"). The mailbox labels senders; it is not a boundary against the
+  user's own processes (§9).
 
 ### 4.6 Framing: how a message is shown to a model
 
@@ -499,17 +546,290 @@ Use the v2 endpoint; v1 is going away.
 - **Ordering:** a mailbox's `seq` order is the order messages were stored.
   Delivery to one recipient follows `seq`; there is no order across
   recipients.
-- **Store:** an `Append` that returned is on disk (fsync of the log, then
-  the lock is released).
+- **Store:** an `Append` that returned is on disk (fsync of the log before
+  the daemon answers). A client that loses the connection before the answer
+  does not know whether the message was stored: every send carries an
+  idempotency key (the CLI makes one per invocation when none is given),
+  and the retry after a daemon restart is a no-op that returns the stored
+  message (`duplicate: true`), so a restart mid-send stores it once.
 - **Delivery:** at least once to the provider, with the id in the frame
   so a model can tell a repeat. For claude-headless, effectively once:
   `ws` resends only messages with no replay echo, which never reached the
   model (C5), and before resending it reads its own raw tee
   (`stream.jsonl`, written before a line is processed) for an echo the
-  daemon saw but did not record.
+  daemon saw but did not record. Mailbox and delivery live in the same
+  process, so the receipt and the echo are no longer two processes'
+  separate writes.
 - **Idempotency:** `--idempotency-key` makes a retried `send` a no-op that
   prints the stored message (`"duplicate": true`). `reply` is idempotent
   by `reply_to`: a second reply is `already_answered`.
+
+### 4.9 The daemon mail service
+
+The service is a set of methods on the existing daemon socket, in the
+style of `/v1/runners/{id}/…` and `/v1/scope/{op}`: `POST /v1/mail/{op}`
+with a JSON body, the same 0600 socket and peer-uid check, the same error
+envelope (`{"error": {"code", "message", "details"}}`) and the same body
+bounds (`readBodyUpTo`, a read deadline so a stalled client cannot hold a
+handler). The wire types live in `internal/mailapi` (shared by the
+server, the client and the CLI); the logic in `internal/mailsvc`, which
+knows no HTTP; the routes and `daemon.Client` methods in
+`internal/daemon/mail.go`.
+
+| Method | Route | Does |
+|---|---|---|
+| `Mail.Send` | `POST /v1/mail/send` | store an `instruction`, `note`, `answer` or `cancel`-free message to `parent` or a tree member |
+| `Mail.Ask` | `POST /v1/mail/ask` | store a `question` (options, expiry) |
+| `Mail.Reply` | `POST /v1/mail/reply` | store the `answer` or `decision` for a message; idempotent by `reply_to` |
+| `Mail.Cancel` | `POST /v1/mail/cancel` | down `cancel`: hold, drop the sender's undelivered messages, interrupt the turn, frame the cancel (§6.2) |
+| `Mail.Inbox` | `POST /v1/mail/inbox` | list, mark read; `wait_ms` blocks for news; `count_only` for the hint |
+| `Mail.Wait` | `POST /v1/mail/wait` | block until `id` has an answer (`ask --wait`) or the time passes |
+| `Mail.Receipt` | `POST /v1/mail/receipt` | the recipient records `delivered` or `read` for messages it pulled (pull runners, the `ws` runner) |
+| `Mail.Watch` | `POST /v1/mail/watch` | long-poll for mailbox rows of a workspace after a `seq` (live view, `logs --follow`, desktop attention) |
+| `Mail.Remote` | `POST /v1/mail/remote` | `mail.append` of §4.4, for the environment agent process |
+
+Every request carries `caller` (the claim of §4.10) and no `from`; a
+body with an unknown field is `usage`. Bodies are bounded at 128 KiB
+(`MaxMailMessageBytes` is 112 KiB), long-poll methods at 9 m 30 s
+(`ask --wait`) and 60 m (`inbox --wait`, as §4.7), at most 4 blocked
+requests per identity.
+
+```go
+// internal/mailapi/mailapi.go
+type Caller struct {
+	Kind      string `json:"kind"`                // "agent" or "person"
+	Workspace string `json:"workspace,omitempty"` // claimed: the working directory's workspace, or WS_AGENT_WORKSPACE
+}
+
+type SendRequest struct {
+	Caller         Caller          `json:"caller"`
+	To             string          `json:"to"` // "parent" or a workspace id
+	Kind           string          `json:"kind,omitempty"`
+	Subject        string          `json:"subject,omitempty"`
+	Body           string          `json:"body"`
+	Data           json.RawMessage `json:"data,omitempty"`
+	ReplyTo        string          `json:"reply_to,omitempty"`
+	IdempotencyKey string          `json:"idempotency_key,omitempty"`
+}
+type AskRequest struct {
+	Caller         Caller          `json:"caller"`
+	To, Subject, Body string       // as above, JSON-tagged alike
+	Options        []string        `json:"options,omitempty"`
+	ExpiresIn      string          `json:"expires_in,omitempty"` // a Go duration
+	Data           json.RawMessage `json:"data,omitempty"`
+	IdempotencyKey string          `json:"idempotency_key,omitempty"`
+}
+type ReplyRequest struct {
+	Caller         Caller          `json:"caller"`
+	ID             string          `json:"id"`
+	Body           string          `json:"body,omitempty"`
+	Data           json.RawMessage `json:"data,omitempty"`
+	Allow          *bool           `json:"allow,omitempty"` // only for an approval_request
+	IdempotencyKey string          `json:"idempotency_key,omitempty"`
+}
+type CancelRequest struct {
+	Caller Caller `json:"caller"`
+	To     string `json:"to"`
+	Body   string `json:"body,omitempty"`
+}
+type InboxRequest struct {
+	Caller    Caller   `json:"caller"`
+	From      string   `json:"from,omitempty"`
+	Child     string   `json:"child,omitempty"`
+	Kinds     []string `json:"kinds,omitempty"`
+	Open, All bool
+	ID, Thread string  // JSON-tagged `id`, `thread`
+	SinceSeq  int64    `json:"since_seq,omitempty"`
+	Limit     int      `json:"limit,omitempty"` // 0 = 50, max 1000
+	MarkRead  bool     `json:"mark_read"`
+	WaitMS    int64    `json:"wait_ms,omitempty"`
+	CountOnly bool     `json:"count_only,omitempty"`
+}
+type WaitRequest struct {
+	Caller Caller `json:"caller"`
+	ID     string `json:"id"`      // the question
+	WaitMS int64  `json:"wait_ms"` // ≤ 570000
+}
+type ReceiptRequest struct {
+	Caller Caller   `json:"caller"`
+	IDs    []string `json:"ids"`
+	State  string   `json:"state"` // "delivered" or "read"
+}
+type WatchRequest struct {
+	Caller    Caller `json:"caller"`
+	Workspace string `json:"workspace"` // the workspace whose mail to follow
+	AfterSeq  int64  `json:"after_seq"`
+	WaitMS    int64  `json:"wait_ms,omitempty"` // ≤ 30000
+	Limit     int    `json:"limit,omitempty"`
+}
+
+// internal/daemon/client.go: one method per route, errors as *RemoteError
+// (code from the envelope), ErrNotRunning when nothing listens.
+func (c *Client) MailSend(ctx context.Context, r mailapi.SendRequest) (mailapi.Sent, error)
+func (c *Client) MailAsk(ctx context.Context, r mailapi.AskRequest) (mailapi.Sent, error)
+func (c *Client) MailReply(ctx context.Context, r mailapi.ReplyRequest) (mailapi.Sent, error)
+func (c *Client) MailCancel(ctx context.Context, r mailapi.CancelRequest) (mailapi.Sent, error)
+func (c *Client) MailInbox(ctx context.Context, r mailapi.InboxRequest) (mailapi.Inbox, error)
+func (c *Client) MailWait(ctx context.Context, r mailapi.WaitRequest) (mailapi.Waited, error)
+func (c *Client) MailReceipt(ctx context.Context, r mailapi.ReceiptRequest) (int, error)
+func (c *Client) MailWatch(ctx context.Context, r mailapi.WatchRequest) (mailapi.Watched, error)
+
+// internal/mailsvc/service.go: the same methods, with the resolved caller.
+type Service struct{ /* store mail.Store, tree Tree, notify Notifier, clock */ }
+func New(store mail.Store, tree Tree, notify Notifier, clock func() time.Time) *Service
+func (s *Service) Send(ctx context.Context, c Identity, r mailapi.SendRequest) (mailapi.Sent, error)
+// Ask, Reply, Cancel, Inbox, Wait, Receipt, Watch, AppendRemote alike.
+
+// Identity is what the HTTP layer resolved from the connection (§4.10).
+type Identity struct {
+	Kind      string // "agent" or "person"
+	Workspace string // verified when Bound, else claimed
+	Bound     bool   // the peer pid belongs to this workspace's daemon-held session
+}
+// Tree answers ancestry and root questions from the workspace list and the remote ledger.
+type Tree interface {
+	Root(id string) (string, bool)
+	Relation(from, to string) (relation string, ok bool) // "parent", "ancestor", "child", or not in tree
+	Ancestors(id string) []string
+}
+// Notifier tells the delivery side that mail for workspace was stored or a cancel is due.
+type Notifier interface{ Notify(workspace string) }
+```
+
+JSON examples (the verbs print the same JSON as §8.1; these are the wire
+shapes):
+
+```json
+POST /v1/mail/ask
+{"caller":{"kind":"agent","workspace":"fix-login-d8efb24f"},"to":"parent","subject":"Which endpoint?","body":"v1 or v2?","options":["v1","v2"],"idempotency_key":"k-7QX2"}
+200 {"id":"m-01JFA3…","seq":18,"thread":"m-01JFA3…","kind":"question","to":{"kind":"agent","workspace":"plan-auth-1a2b3c4d","environment":"","relation":"parent"},"state":"queued","duplicate":false}
+
+POST /v1/mail/wait
+{"caller":{"kind":"agent","workspace":"fix-login-d8efb24f"},"id":"m-01JFA3…","wait_ms":540000}
+200 {"entry":{ … the answer, an inbox item … },"timed_out":false}     (or "entry": null, "timed_out": true)
+
+POST /v1/mail/inbox
+{"caller":{"kind":"agent","workspace":"plan-auth-1a2b3c4d"},"open":true,"mark_read":true,"limit":50}
+200 {"messages":[ … §8.1 items … ],"more":false,"next_seq":18}
+POST /v1/mail/inbox  {"caller":{…},"count_only":true}
+200 {"unread":2,"questions":1}
+
+POST /v1/mail/watch
+{"caller":{"kind":"person"},"workspace":"fix-login-d8efb24f","after_seq":40,"wait_ms":25000}
+200 {"messages":[ … ],"next_seq":44}
+```
+
+Errors (HTTP status, `code`): 400 `usage`; 403 `not_in_tree`,
+`caller_mismatch`, `person_only`, `outside_workspace`; 404 `no_message`,
+`no_parent`; 409 `already_answered`, `not_a_question`, `wrong_direction`;
+413 `message_too_large`; 429 `rate_limited` (`details.retry_after_s`),
+`too_many_open`; 507 `mailbox_full`; 500 `internal`. `daemon_unavailable`
+is never sent by the daemon: the client makes it when nothing answers
+(§4.11).
+
+### 4.10 Caller identity and scope over the socket
+
+What the daemon can trust, and what it cannot (single user: processes of
+the same uid are not isolated from each other):
+
+| Source | Trusted? | Use |
+|---|---|---|
+| peer **uid** (`SO_PEERCRED`, kernel; already checked by `peerListener`) | yes, by the kernel | refuse other users, as today |
+| peer **pid** (`SO_PEERCRED` on Linux, `LOCAL_PEERPID` on macOS), read when the connection is accepted | yes for "who connected"; a pid is only as good as the process tree around it | bind the connection to a session |
+| the process's **ancestors, process group and session** (`/proc/<pid>/stat` on Linux, the process table on macOS), read at request time and checked against the pid's start time | yes while the process stays in its group; the child can leave (`setsid`, `setpgid`, double fork then re-group) | match against the groups of **sessions the daemon itself started** |
+| the **workspace id** the client sends (working directory, `WS_AGENT_WORKSPACE`) | **no**: any same-uid process can send any string | a claim, checked against the bound workspace |
+| Windows | no peer pid (`peerUID` always passes; the socket directory's DACL is the guard) | every connection is unbound |
+
+**Binding.** The supervisor knows each session it started: a headless
+`claude` runs in its own process group (`procgroup.OwnGroup`, so the group
+id is the `claude` pid) and a `ws` runner has a pid. For a request the
+daemon takes the connection's pid, walks its parents and reads its process
+group and session id, and looks for a session whose group or process tree
+contains it. A match makes the request **bound** to that session's
+workspace (the daemon's own record, not a string from the client).
+
+| Case | Rule |
+|---|---|
+| bound, claim empty or equal | the bound workspace is the caller |
+| bound, claim differs | `caller_mismatch`; a child that `cd`s into a sibling or sets another `WS_AGENT_WORKSPACE` cannot speak as it |
+| unbound, claim names a workspace that has a daemon-held session | `caller_mismatch`: a process outside the session's group cannot speak as a workspace the daemon runs |
+| unbound, claim names another workspace (a `--bg` child, a remote, a plain checkout) | accepted as claimed: **identity by claim only**, tree scope still applies to that workspace |
+| unbound, no claim and `kind: "person"` | the person (`ws message`, the desktop) |
+| bound, `kind: "person"` | `person_only`: a headless child cannot write as the person |
+
+Scope is then the existing rule, enforced from the resolved identity: the
+target must be an ancestor or descendant (`Tree.Relation`), `inbox` reads
+only the caller's own mail and, with `child`, a descendant's, and the root
+is derived from the identity, never from the request.
+
+**Honest limit.** This is a guardrail against mistakes and against a child
+under the strict permission policy (which has no way to open sockets
+itself, only to run allowed `ws machine` commands), not a boundary against
+arbitrary code of the same user: such code can detach from its group and
+then claim any workspace that has no daemon-held session (a `--bg` child,
+the person), read any file the policy does not deny, or kill the daemon.
+On Windows there is no binding at all. A `--bg` child and the person are
+never bound. These limits are stated in the ADR and the guides; nothing
+here may be described as isolation.
+
+**Limits at the socket** (R4): per-identity rate and open-question limits
+are the store's (§4.7); in addition at most 16 requests in flight per
+connection pid and 4 blocked long-polls per identity, bodies ≤ 128 KiB, a
+body read deadline, and `usage` for a body with an unknown field (so a
+forged `from` is refused, not ignored).
+
+**Attacks the reviewer must try** (each is a test of R4/R9, listed in
+tasks.md):
+
+1. a child impersonates its parent (claims the parent's workspace, sets
+   `WS_AGENT_WORKSPACE` to it, or `cd`s into it): `caller_mismatch`;
+2. a child reads another tree's, a sibling's or its parent's mailbox
+   (`root`, `child`, `from` naming it): refused, and the request has no
+   `root` field;
+3. a request with a `from` (or `to` of kind `person`, or `kind: "person"`
+   from a bound child): `usage` or `person_only`;
+4. a forged `<ws-message …>` or `</ws-message>` in the body, subject or
+   options of a message arrives escaped (§4.6), and an attribute value
+   from a hostile workspace id or subject is refused;
+5. oversized bodies and data (33 KiB body, 65 KiB data, 1 MiB request,
+   many options): `message_too_large` or 413, daemon memory flat;
+6. rate and count limits through the socket: 1000 sends stop at the rate
+   limit, a sixth open question is `too_many_open`, 100 blocked waits are
+   refused beyond 4, a full mailbox is `mailbox_full`;
+7. a process that leaves its group (`setsid`) and claims a daemon-held
+   workspace: `caller_mismatch`;
+8. a connection from another uid is closed (as today); a request on a
+   socket path in a directory that is not 0700 is not served.
+
+### 4.11 The daemon is down
+
+- **Mutating verbs** (`send`, `ask`, `reply`, `cancel`, `ws message
+  send|reply`) and **reads** (`inbox`, `ws message list`) go through the
+  same dial. The dial is the existing one: it starts a daemon when none
+  runs unless `WS_DAEMON_AUTOSTART=0`, as `spawn --runner ws` does; if it
+  cannot reach one, the verb fails with the existing `daemon_unavailable`
+  (exit 1, `details.socket`, `details.log`) and a one-line hint: `the ws
+  daemon is not running; ask the person to start it (the desktop app does),
+  then retry; nothing was stored`.
+- **No fallback** writes `log.jsonl` or reads it. The ADR lists the
+  read-only fallback as rejected (torn last line, receipt folding and rate
+  limits only exist in the daemon).
+- **The daemon dies mid-request:** a connection error after the request
+  was sent is retried up to three times over three seconds with the same
+  idempotency key; if the daemon stays away the verb fails with
+  `daemon_unavailable` and `details.idempotency_key`, with the hint `the
+  message may have been stored; run ws machine inbox --all or retry with
+  --idempotency-key <k>`. A retry after the restart returns the stored
+  message with `duplicate: true`.
+- **`ask --wait`, `inbox --wait`:** if the daemon goes away while they
+  wait, the verb fails with `daemon_unavailable` and prints the id; the
+  answer is still stored when the daemon returns.
+- **Unread hint and other `ws machine` verbs:** they never fail because
+  the daemon is down; the hint is skipped without autostart and without a
+  warning.
+- **Delivery:** nothing is delivered while the daemon is down (the daemon
+  holds the child's pipes, so a child cannot receive anyway); at the next
+  start `Reconcile` resends the unechoed (§6.2).
 
 ## 5. Structured results (PR-A)
 
