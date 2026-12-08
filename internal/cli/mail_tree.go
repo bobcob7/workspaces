@@ -69,7 +69,7 @@ func (t mailTree) Environment(id string) string {
 }
 
 // Granter is the workspace elsewhere that started the tree rooted at root.
-func (t mailTree) Granter(root string) (workspace, environment string, ok bool) {
+func (t mailTree) Granter(root string) (granter, environment string, ok bool) {
 	_, file, err := envscope.Read(t.state, root, t.self())
 	if err != nil || file == nil || file.Parent == nil {
 		return "", "", false

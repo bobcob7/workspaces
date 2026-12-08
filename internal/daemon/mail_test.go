@@ -27,8 +27,6 @@ import (
 )
 
 // startMailDaemon starts a daemon serving svc on a private socket.
-//
-//nolint:gocritic // hugeParam: Paths is passed by value, as the daemon API takes it.
 func startMailDaemon(t *testing.T, svc MailService, opts ...ServeOption) Paths {
 	t.Helper()
 	p := testPaths(t)
@@ -431,9 +429,7 @@ func TestMailThroughTheSocket(t *testing.T) {
 		ids := map[string]bool{}
 		errs := make(chan error, 800)
 		for _, k := range kids {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				c := Dial(p)
 				for i := range 100 {
 					sent, err := c.MailSend(t.Context(), mailapi.SendRequest{
@@ -448,7 +444,7 @@ func TestMailThroughTheSocket(t *testing.T) {
 					ids[sent.ID] = true
 					mu.Unlock()
 				}
-			}()
+			})
 		}
 		wg.Wait()
 		close(errs)
@@ -467,7 +463,7 @@ func TestMailThroughTheSocket(t *testing.T) {
 		lines := bytes.Split(bytes.TrimRight(data, "\n"), []byte("\n"))
 		require.Len(t, lines, 800)
 		for _, line := range lines {
-			require.True(t, json.Unmarshal(line, new(map[string]any)) == nil, string(line))
+			require.NoError(t, json.Unmarshal(line, new(map[string]any)), string(line))
 		}
 		entries, err := mail.NewFileStore(stateDir, nil, mail.WithSingleWriter()).Query(t.Context(), "boss", mail.Query{Limit: 1000})
 		require.NoError(t, err)
@@ -487,8 +483,8 @@ func TestMailThroughTheSocket(t *testing.T) {
 		}
 		got := make(chan result, 1)
 		go func() {
-			w, err := Dial(p).MailWait(t.Context(), mailapi.WaitRequest{Caller: kid, ID: asked.ID, WaitMS: 60000})
-			got <- result{w, err}
+			w, waitErr := Dial(p).MailWait(t.Context(), mailapi.WaitRequest{Caller: kid, ID: asked.ID, WaitMS: 60000})
+			got <- result{w, waitErr}
 		}()
 		select {
 		case r := <-got:
@@ -515,7 +511,7 @@ func TestMailThroughTheSocket(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, status)
 		assert.Equal(t, "usage", mailErrorCode(t, out))
 		_, err := os.Stat(filepath.Join(stateDir, "boss", "mail", "log.jsonl"))
-		assert.True(t, errors.Is(err, os.ErrNotExist), "a log was written: %v", err)
+		assert.ErrorIs(t, err, os.ErrNotExist, "a log was written")
 	})
 	t.Run("a sibling outside the tree is refused through the socket", func(t *testing.T) {
 		t.Parallel()
