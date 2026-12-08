@@ -50,7 +50,6 @@ func TestSingleWriterConcurrentAppends(t *testing.T) {
 	for err := range errs {
 		require.NoError(t, err)
 	}
-
 	f, err := os.Open(logPath(dir))
 	require.NoError(t, err)
 	defer func() { _ = f.Close() }()
@@ -70,7 +69,6 @@ func TestSingleWriterConcurrentAppends(t *testing.T) {
 	for i, seq := range seqs {
 		require.Equal(t, int64(i+1), seq, "seqs are gapless and in file order")
 	}
-
 	liveAll := queryAll(t, s)
 	require.Len(t, liveAll, writers*each)
 	reloaded := NewFileStore(dir, nil, WithSingleWriter())
