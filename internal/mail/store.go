@@ -44,20 +44,47 @@ type FileStore struct {
 	stateDir string
 	clock    func() time.Time
 
+	// single is the single-writer mode (design §4.4): one mutex and one folded
+	// view per root, no lock file. Only the daemon's store uses it.
+	single   bool
+	readFile func(string) ([]byte, error)
+
 	mu       sync.Mutex
 	warnings []string
 	seen     map[string]bool
+	roots    map[string]*rootView
 }
+
+// rootView is the in-memory folded log of one root in single-writer mode.
+type rootView struct {
+	mu     sync.Mutex
+	loaded bool
+	lg     *folded
+}
+
+// Option configures a FileStore.
+type Option func(*FileStore)
+
+// WithSingleWriter makes the store the only writer of its logs: it keeps one
+// mutex and one folded view per root, loaded from log.jsonl at first use,
+// appends under the mutex with an fsync, and takes no lock file. A torn last
+// line is truncated off at load. Without it the store locks the mailbox with
+// flock, for several processes (until the lock path is removed).
+func WithSingleWriter() Option { return func(s *FileStore) { s.single = true } }
 
 var _ Store = (*FileStore)(nil)
 
 // NewFileStore returns a FileStore over stateDir, normally config.Paths.State.
 // clock gives the time of messages and receipts; nil means time.Now.
-func NewFileStore(stateDir string, clock func() time.Time) *FileStore {
+func NewFileStore(stateDir string, clock func() time.Time, opts ...Option) *FileStore {
 	if clock == nil {
 		clock = time.Now
 	}
-	return &FileStore{stateDir: stateDir, clock: clock, seen: map[string]bool{}}
+	s := &FileStore{stateDir: stateDir, clock: clock, seen: map[string]bool{}, roots: map[string]*rootView{}, readFile: os.ReadFile}
+	for _, o := range opts {
+		o(s)
+	}
+	return s
 }
 
 // Warnings returns the log lines the store skipped, each with its root and
@@ -96,6 +123,9 @@ func (s *FileStore) Append(ctx context.Context, root string, m Message) (Message
 	if err != nil {
 		return Message{}, err
 	}
+	if s.single {
+		return s.appendSingle(root, dir, m)
+	}
 	unlock, err := lockMailbox(ctx, dir)
 	if err != nil {
 		return Message{}, err
@@ -105,6 +135,25 @@ func (s *FileStore) Append(ctx context.Context, root string, m Message) (Message
 	if err != nil {
 		return Message{}, err
 	}
+	return s.appendTo(lg, root, dir, m, false)
+}
+
+// appendSingle appends under the root's mutex and folds the line into its view.
+func (s *FileStore) appendSingle(root, dir string, m Message) (Message, error) { //nolint:gocritic // hugeParam: as Append.
+	if err := makeMailDir(dir); err != nil {
+		return Message{}, err
+	}
+	rv := s.view(root)
+	rv.mu.Lock()
+	defer rv.mu.Unlock()
+	if err := s.ensureLoaded(rv, root, dir); err != nil {
+		return Message{}, err
+	}
+	return s.appendTo(rv.lg, root, dir, m, true)
+}
+
+// appendTo checks m against lg, writes it and, when fold is set, folds it into lg.
+func (s *FileStore) appendTo(lg *folded, root, dir string, m Message, fold bool) (Message, error) { //nolint:gocritic // hugeParam: as Append.
 	if i, ok := lg.byID[m.ID]; ok && m.ID != "" {
 		return lg.entries[i].Message, fmt.Errorf("message %s: %w", m.ID, ErrDuplicate)
 	}
@@ -118,10 +167,92 @@ func (s *FileStore) Append(ctx context.Context, root string, m Message) (Message
 	if err := stamp(root, &m, lg, s.clock().UTC()); err != nil {
 		return Message{}, fmt.Errorf("appending a message: %w", err)
 	}
-	if err := writeLine(dir, logLine{Message: &m}); err != nil {
+	if err := s.write(lg, root, dir, logLine{Message: &m}, fold); err != nil {
 		return Message{}, err
 	}
 	return m, nil
+}
+
+// write appends l to the log and, when fold is set, applies the same bytes to lg.
+func (s *FileStore) write(lg *folded, root, dir string, l logLine, fold bool) error { //nolint:gocritic // hugeParam: a small struct of pointers.
+	b, err := json.Marshal(l)
+	if err != nil {
+		return fmt.Errorf("encoding a mailbox line: %w", err)
+	}
+	if err := writeBytes(dir, b); err != nil {
+		return err
+	}
+	if fold {
+		lg.lines++
+		s.fold(lg, root, lg.lines, b)
+	}
+	return nil
+}
+
+// view returns the in-memory view holder of root.
+func (s *FileStore) view(root string) *rootView {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rv := s.roots[root]
+	if rv == nil {
+		rv = &rootView{}
+		s.roots[root] = rv
+	}
+	return rv
+}
+
+// ensureLoaded loads rv from the log once. The caller holds rv.mu.
+func (s *FileStore) ensureLoaded(rv *rootView, root, dir string) error {
+	if rv.loaded {
+		return nil
+	}
+	lg, err := s.loadSingle(root, dir)
+	if err != nil {
+		return err
+	}
+	rv.lg, rv.loaded = lg, true
+	return nil
+}
+
+// loadSingle reads the log, truncating a torn last line off the file.
+func (s *FileStore) loadSingle(root, dir string) (*folded, error) {
+	path := filepath.Join(dir, logFile)
+	raw, err := s.readFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return &folded{byID: map[string]int{}}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading the mailbox log: %w", err)
+	}
+	if keep := goodPrefix(raw); keep < len(raw) {
+		s.warn(fmt.Sprintf("mailbox %s: torn last line (%d bytes) truncated off the log", root, len(raw)-keep))
+		if err := os.Truncate(path, int64(keep)); err != nil { //nolint:gosec // G703: path is inside a validated mailbox directory.
+			return nil, fmt.Errorf("truncating the mailbox log: %w", err)
+		}
+		raw = raw[:keep]
+	}
+	return s.foldAll(root, raw), nil
+}
+
+// goodPrefix returns the length of raw without a torn last line: one with no
+// trailing newline, or whose JSON does not parse.
+func goodPrefix(raw []byte) int {
+	if len(raw) == 0 {
+		return 0
+	}
+	start := bytes.LastIndexByte(raw[:len(raw)-1], '\n') + 1
+	last := raw[start:]
+	if last[len(last)-1] != '\n' {
+		return start
+	}
+	if len(bytes.TrimSpace(last)) == 0 {
+		return len(raw)
+	}
+	var l logLine
+	if json.Unmarshal(last, &l) != nil {
+		return start
+	}
+	return len(raw)
 }
 
 // stamp assigns the fields Append owns (id, seq, uuid, version, time, thread)
@@ -156,6 +287,18 @@ func (s *FileStore) Receipt(ctx context.Context, root string, r Receipt) error {
 	if err != nil {
 		return err
 	}
+	if s.single {
+		if err := makeMailDir(dir); err != nil {
+			return err
+		}
+		rv := s.view(root)
+		rv.mu.Lock()
+		defer rv.mu.Unlock()
+		if err := s.ensureLoaded(rv, root, dir); err != nil {
+			return err
+		}
+		return s.receiptTo(rv.lg, root, dir, &r, true)
+	}
 	unlock, err := lockMailbox(ctx, dir)
 	if err != nil {
 		return err
@@ -165,6 +308,10 @@ func (s *FileStore) Receipt(ctx context.Context, root string, r Receipt) error {
 	if err != nil {
 		return err
 	}
+	return s.receiptTo(lg, root, dir, &r, false)
+}
+
+func (s *FileStore) receiptTo(lg *folded, root, dir string, r *Receipt, fold bool) error {
 	if _, ok := lg.byID[r.ID]; !ok {
 		return fmt.Errorf("receipt for %q: %w", r.ID, ErrNoMessage)
 	}
@@ -172,7 +319,7 @@ func (s *FileStore) Receipt(ctx context.Context, root string, r Receipt) error {
 		r.At = s.clock()
 	}
 	r.At = r.At.UTC()
-	return writeLine(dir, logLine{Receipt: &r})
+	return s.write(lg, root, dir, logLine{Receipt: r}, fold)
 }
 
 // Query reads and folds the whole log under a shared file lock.
@@ -184,6 +331,15 @@ func (s *FileStore) Query(ctx context.Context, root string, q Query) ([]Entry, e
 	if _, statErr := os.Stat(filepath.Join(dir, logFile)); errors.Is(statErr, fs.ErrNotExist) {
 		return nil, nil
 	}
+	if s.single {
+		rv := s.view(root)
+		rv.mu.Lock()
+		defer rv.mu.Unlock()
+		if err := s.ensureLoaded(rv, root, dir); err != nil {
+			return nil, err
+		}
+		return rv.lg.query(&q), nil
+	}
 	unlock, err := lockfile.Shared(ctx, filepath.Join(dir, lockFile))
 	if err != nil {
 		return nil, fmt.Errorf("locking the mailbox: %w", err)
@@ -193,6 +349,11 @@ func (s *FileStore) Query(ctx context.Context, root string, q Query) ([]Entry, e
 	if err != nil {
 		return nil, err
 	}
+	return lg.query(&q), nil
+}
+
+// query returns the entries that match q, up to its limit.
+func (lg *folded) query(q *Query) []Entry {
 	limit := q.Limit
 	if limit <= 0 {
 		limit = defaultLimit
@@ -207,7 +368,7 @@ func (s *FileStore) Query(ctx context.Context, root string, q Query) ([]Entry, e
 			out = append(out, lg.entries[i])
 		}
 	}
-	return out, nil
+	return out
 }
 
 func (q *Query) matches(e *Entry) bool {
@@ -231,11 +392,8 @@ func sameSender(a, b *Party) bool {
 
 // lockMailbox creates the mailbox directory (0700) and takes its exclusive lock.
 func lockMailbox(ctx context.Context, dir string) (func(), error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil { //nolint:gosec // G703: dir comes from FileStore.dir, which validates the root.
-		return nil, fmt.Errorf("creating the mailbox directory: %w", err)
-	}
-	if err := privfile.RestrictDir(dir); err != nil {
-		return nil, fmt.Errorf("restricting the mailbox directory: %w", err)
+	if err := makeMailDir(dir); err != nil {
+		return nil, err
 	}
 	unlock, err := lockfile.Exclusive(ctx, filepath.Join(dir, lockFile))
 	if err != nil {
@@ -244,11 +402,23 @@ func lockMailbox(ctx context.Context, dir string) (func(), error) {
 	return unlock, nil
 }
 
+// makeMailDir creates the mailbox directory, 0700.
+func makeMailDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil { //nolint:gosec // G703: dir comes from FileStore.dir, which validates the root.
+		return fmt.Errorf("creating the mailbox directory: %w", err)
+	}
+	if err := privfile.RestrictDir(dir); err != nil {
+		return fmt.Errorf("restricting the mailbox directory: %w", err)
+	}
+	return nil
+}
+
 // folded is a log read and folded.
 type folded struct {
 	entries []Entry
 	byID    map[string]int
 	lastSeq int64
+	lines   int // lines read or written so far, for warnings
 }
 
 // load reads the log of dir and folds receipts onto messages. The caller
@@ -278,6 +448,21 @@ func (s *FileStore) load(root, dir string) (*folded, error) {
 	}
 }
 
+// foldAll folds the lines of raw, a log that ends in a newline or is empty.
+func (s *FileStore) foldAll(root string, raw []byte) *folded {
+	lg := &folded{byID: map[string]int{}}
+	for len(raw) > 0 {
+		i := bytes.IndexByte(raw, '\n')
+		line := raw[:i+1]
+		raw = raw[i+1:]
+		lg.lines++
+		if len(bytes.TrimSpace(line)) > 0 {
+			s.fold(lg, root, lg.lines, line)
+		}
+	}
+	return lg
+}
+
 func (s *FileStore) fold(lg *folded, root string, n int, raw []byte) {
 	skip := func(why string) { s.warn(fmt.Sprintf("mailbox %s: log line %d skipped: %s", root, n, why)) }
 	var l logLine
@@ -297,7 +482,8 @@ func (s *FileStore) fold(lg *folded, root string, n int, raw []byte) {
 			return
 		}
 		lg.byID[m.ID] = len(lg.entries)
-		lg.entries = append(lg.entries, Entry{Message: m, State: StateQueued, StateAt: m.CreatedAt})
+		size, _ := encodedSize(&m) // 0 on error: the limit checks then encode again
+		lg.entries = append(lg.entries, Entry{Message: m, State: StateQueued, StateAt: m.CreatedAt, size: size})
 		lg.lastSeq = max(lg.lastSeq, m.Seq)
 		lg.answer(&m)
 	case l.Receipt != nil:
@@ -361,13 +547,9 @@ func (lg *folded) answer(m *Message) {
 	e.State, e.StateAt, e.Answer = StateAnswered, m.CreatedAt, m.ID
 }
 
-// writeLine appends l to the log and fsyncs it. A log that ends in a partial
+// writeBytes appends the encoded line b to the log and fsyncs it. A log that ends in a partial
 // line (a crash) gets a newline first, so the new line stands alone.
-func writeLine(dir string, l logLine) error {
-	b, err := json.Marshal(l)
-	if err != nil {
-		return fmt.Errorf("encoding a mailbox line: %w", err)
-	}
+func writeBytes(dir string, b []byte) error {
 	path := filepath.Join(dir, logFile)
 	_, statErr := os.Stat(path) //nolint:gosec // G703: path is inside a validated mailbox directory.
 	created := errors.Is(statErr, fs.ErrNotExist)

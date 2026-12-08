@@ -118,6 +118,8 @@ type Entry struct {
 	State   State     `json:"state"`
 	StateAt time.Time `json:"state_at"`
 	Answer  string    `json:"answer_id,omitempty"` // the answering message, if any
+
+	size int // encoded size of Message, set when the store folds it; 0 means not known
 }
 
 // Query selects entries. The zero value matches everything.

@@ -96,7 +96,7 @@ func checkLogSize(m *Message, log []Entry) error {
 		return err
 	}
 	for i := range log {
-		n, err := encodedSize(&log[i].Message)
+		n, err := entrySize(&log[i])
 		if err != nil {
 			return err
 		}
@@ -106,6 +106,16 @@ func checkLogSize(m *Message, log []Entry) error {
 		return fmt.Errorf("the log is %d bytes, the limit is %d: %w", size, MaxLogBytes, ErrFull)
 	}
 	return nil
+}
+
+// entrySize is the encoded size of e's message, from the size the store
+// remembered when it folded the message, so a limit check is not a re-encode
+// of the whole log.
+func entrySize(e *Entry) (int, error) {
+	if e.size > 0 {
+		return e.size, nil
+	}
+	return encodedSize(&e.Message)
 }
 
 // encodedSize is the length of m as one JSON object.
@@ -195,7 +205,7 @@ func checkShare(root string, m *Message, log []Entry) error {
 		if e.From.Kind != PartyAgent || isRoot(&e.From, root) {
 			continue
 		}
-		n, err := encodedSize(&e.Message)
+		n, err := entrySize(e)
 		if err != nil {
 			return err
 		}
