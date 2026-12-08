@@ -120,19 +120,34 @@ func TestCheck(t *testing.T) {
 		open = append(open, sentBy(limitFrom, 1, limitNow.Add(-time.Minute), time.Second, KindApprovalRequest, StateQueued)...)
 		require.ErrorIs(t, check(m, open, limitNow), ErrTooManyOpen)
 	})
-	t.Run("answered, expired, cancelled and past-due asks are not open", func(t *testing.T) {
-		m := limitMsg()
-		m.Kind = KindQuestion
-		log := sentBy(limitFrom, 2, limitNow.Add(-time.Minute), time.Second, KindQuestion, StateAnswered)
-		log = append(log, sentBy(limitFrom, 1, limitNow.Add(-time.Minute), time.Second, KindQuestion, StateExpired)...)
-		log = append(log, sentBy(limitFrom, 1, limitNow.Add(-time.Minute), time.Second, KindQuestion, StateCancelled)...)
-		past := limitNow.Add(-time.Second)
-		overdue := sentBy(limitFrom, 1, limitNow.Add(-time.Minute), time.Second, KindQuestion, StateQueued)
-		overdue[0].ExpiresAt = &past
-		log = append(log, overdue...)
-		log = append(log, sentBy(limitFrom, 5, limitNow.Add(-time.Minute), time.Second, KindNote, StateQueued)...)
-		require.NoError(t, check(m, log, limitNow))
-	})
+	// Each kind of ask that is no longer open is given five entries: a limit
+	// of five would refuse the sixth question if any of them were counted.
+	past := limitNow.Add(-time.Second)
+	closed := map[string]func() []Entry{
+		"answered": func() []Entry {
+			return sentBy(limitFrom, 5, limitNow.Add(-time.Minute), time.Second, KindQuestion, StateAnswered)
+		},
+		"expired": func() []Entry {
+			return sentBy(limitFrom, 5, limitNow.Add(-time.Minute), time.Second, KindQuestion, StateExpired)
+		},
+		"cancelled": func() []Entry {
+			return sentBy(limitFrom, 5, limitNow.Add(-time.Minute), time.Second, KindQuestion, StateCancelled)
+		},
+		"past its expiry": func() []Entry {
+			es := sentBy(limitFrom, 5, limitNow.Add(-time.Minute), time.Second, KindApprovalRequest, StateQueued)
+			for i := range es {
+				es[i].ExpiresAt = &past
+			}
+			return es
+		},
+	}
+	for name, entries := range closed {
+		t.Run("asks that are "+name+" are not open", func(t *testing.T) {
+			m := limitMsg()
+			m.Kind = KindQuestion
+			require.NoError(t, check(m, entries(), limitNow))
+		})
+	}
 	t.Run("only a question or approval request is counted against the open limit", func(t *testing.T) {
 		m := limitMsg()
 		m.Kind = KindNote
