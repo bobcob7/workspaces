@@ -1,7 +1,7 @@
 # 0096. A `ws`-owned mailbox between agents in one workspace tree, a live view for headless children, and a versioned event schema with structured results
 
-- Status: Proposed (the owner's answers to the five design decisions, all accepted, are recorded below; the ADR stays proposed until its PRs merge)
-- Date: 2026-12-07 (owner's answers applied 2026-12-08)
+- Status: Proposed (the owner's answers to the five design decisions, all accepted, and the mailbox-storage decision of 2026-12-08, "the daemon is the single writer", are recorded below; the ADR stays proposed until its PRs merge)
+- Date: 2026-12-07 (owner's answers applied 2026-12-08; D1 and D2 reworked the same day after two review comments on PR #176)
 - Builds on: [0093](0093-agent-sessions.md) (the session interface, the
   `claude-headless` runner, D10's interrupted turns, D11's store seam),
   [0094](0094-embedded-state-database.md) (the mailbox is a record kind
@@ -99,29 +99,63 @@ option:
 | 4 | Attach for headless children | Accepted as **live view only**: no `ws attach --takeover`, no `ws`-hosted PTY running `claude --resume`, no ConPTY work. Kept: the desktop live view (event stream plus a message box that sends mailbox messages) for any provider; `ws attach` on a headless child prints a message pointing at the live view, `ws machine logs --follow` and `ws machine send` |
 | 5 | Claude Code's own `SendMessage` | Accepted: disable it for `--bg` children (`--disallowedTools SendMessage,ListAgents`) once `ws machine send` ships in this build, and move the orchestration procedure text in the guides to `ws machine send`; headless children already have it off. This is the last step, after the mailbox works |
 
+A sixth answer came from two review comments on PR #176 ("why jsonl?
+wouldn't a database be more effective?" and "instead of flock, the daemon
+could run an IPC server that other ws commands reach out to"):
+
+| # | Question | Answer |
+|---|---|---|
+| 6 | How the mailbox is stored and locked | **The daemon is the single writer, a database later.** No `flock`; the daemon owns the log and serves a mail service on its socket; the CLI verbs are thin clients; the JSONL file stays as the daemon-owned backing behind `mail.Store`; the embedded database is issue #179 and stays local to the store implementation |
+
 ## Decision
 
 We will add an agent-communication layer owned by `ws`, in three parts
 that share one event log. Details, Go signatures and JSON are in the
 [design](../design/agent-comms/design.md).
 
-**D1. A mailbox per workspace tree.** Messages live in
-`state/<root>/mail/log.jsonl` (append-only lines of messages and receipts,
-0600, under an flock), behind a `mail.Store` interface with a file
-implementation (ADR 0093 D11; a table pair under ADR 0094). Kinds:
-`instruction`, `question`, `answer`, `note`, `approval_request`,
-`decision`, `cancel`, `result`; ids `m-<26 base32>`, threads by first
-message, `reply_to`, per-log `seq` order, idempotency keys, and the
-limits of design §4.7 (32 KiB body, 30 messages a minute, 5 open
-questions per sender, 64 MiB per tree). Remote environments append on the
-target's machine (`mail.append` down, `scope.mail` up).
+**D1. A mailbox per workspace tree, owned by the `ws` daemon: one writer, no
+lock file.** Messages live in `state/<root>/mail/log.jsonl` (append-only
+lines of messages and receipts, 0600, 0700 directory), **owned by the
+daemon**: only the daemon process opens the file, and it does so behind a
+`mail.Store` interface (ADR 0093 D11; ADR 0094 or issue #179 later swaps the
+implementation for an embedded database without changing a caller).
+There is **no `flock` and no direct file access anywhere in the mailbox**:
+`ws machine send|ask|reply|inbox|cancel` and `ws message` are thin
+clients of a **daemon mail service** (`Mail.Send`, `Mail.Ask`,
+`Mail.Reply`, `Mail.Inbox`, `Mail.Wait`, `Mail.Receipt`, `Mail.Cancel`,
+`Mail.Watch`, routes `POST /v1/mail/{op}` on the existing daemon socket,
+design §4.9); the daemon serialises appends with an in-process mutex per
+root and fsyncs before it answers. Kinds: `instruction`, `question`,
+`answer`, `note`, `approval_request`, `decision`, `cancel`, `result`; ids
+`m-<26 base32>`, threads by first message, `reply_to`, per-log `seq`
+order, idempotency keys, and the limits of design §4.7 (32 KiB body, 30
+messages a minute, 5 open questions per sender, 64 MiB per tree), all
+enforced in the daemon. **When the daemon is down, `send`, `ask`,
+`reply` and `cancel` fail with `daemon_unavailable` and a one-line hint;
+nothing is written to a file instead. `inbox` and every other read fail
+the same way**: there is no read-only direct-read fallback (see
+"Alternatives"). Remote environments: the mailbox lives on the
+environment that owns the workspace tree and `ws machine` verbs run
+there; the existing `mail.append` (down) and `scope.mail` (up) ops stay
+as the only cross-environment path and become calls into the daemon
+service on each side (design §4.4).
 
-**D2. Tree scope, sender set by `ws`.** A workspace may message its
-ancestors and descendants; the person may message any. `ws` fills `from`
-from the caller's workspace; a headless child also carries
-`WS_AGENT_WORKSPACE`, checked against the working directory. Person
-messages come only from `ws message` or the desktop, which refuse inside
-an agent's workspace.
+**D2. Tree scope, sender set by `ws` from a verified identity.** A
+workspace may message its ancestors and descendants; the person may
+message any. The daemon, not the client, decides `from`: a request has no
+`from` field and a request carrying one is refused. The daemon knows the
+caller by the kernel's peer credentials of the socket connection (uid,
+pid), maps the pid to the workspace of the daemon-started session whose
+process group or process tree contains it (a headless `claude`, a `ws`
+runner), and refuses a claimed workspace (from the working directory, as
+`ws machine` does today, and `WS_AGENT_WORKSPACE`) that disagrees
+(`caller_mismatch`). A caller the daemon cannot bind to a session (a
+`--bg` child, the person's shell, a process that left its group) may
+claim only a workspace that has no daemon-held session. Person messages
+come only from `ws message` or the desktop from an unbound process that
+claims no agent workspace. **Honest limit:** this is a guardrail against
+mistakes and against a child under the strict permission policy, not a
+boundary against arbitrary code of the same OS user (design §9).
 
 **D3. Framing, and up messages never as input.** Messages to a child are
 one user turn `<ws-message id kind from relation thread reply-to>…</ws-message>`
@@ -132,17 +166,21 @@ to a parent is never written into the parent's input: a waiting parent's
 `<ws-notice>` naming the message, and every parent reads the text with
 `ws machine inbox`, as tool output.
 
-**D4. Delivery by runner.** `claude-headless`: the daemon writes framed
-lines with a `uuid` and `--replay-user-messages`, records `delivered` on
+**D4. Delivery by runner, in the daemon.** `claude-headless`: the daemon
+holds the child's pipes **and** owns the mailbox, so delivery is a call
+inside one process, with no files and no polling between processes: a
+stored message wakes the recipient's session loop, which writes the framed
+line with a `uuid` and `--replay-user-messages`, records `delivered` on
 the echo (not at write time), persists an in-flight marker for a turn a
 streamed message started, resends only unechoed messages after a restart,
-exactly once, and implements `cancel` as hold, interrupt, then frame. The
-`ws` runner appends pending messages before each step. Claude `--bg`
-children are pull-only (`ws machine inbox`, `ask --wait`, a warning on
-every `ws machine` command); ADR 0047's PTY typing is not used for
-messages. Claude Code's own `SendMessage` is not a building block, and
-`--bg` children start with it disallowed once `ws machine send` ships
-(decision 5 of the design: the last step).
+exactly once, and implements `cancel` as hold, interrupt, then frame (the
+guarantees of PR-B's tasks B7 and B8 stay, their tests too). The `ws`
+runner (a process the daemon starts) reads its pending messages through
+the daemon service before each step. Claude `--bg` children are pull-only
+(`ws machine inbox`, `ask --wait`, a warning on every `ws machine`
+command); ADR 0047's PTY typing is not used for messages. Claude Code's
+own `SendMessage` is not a building block, and `--bg` children start with
+it disallowed (done in PR-B's last task).
 
 **D5. `ws machine wait` wakes on questions.** An open `question` or
 `approval_request` to the caller from a target or its descendants
@@ -180,9 +218,11 @@ and no ConPTY work; the takeover design is a rejected alternative (below).
 
 1. Provider-neutral: the store, verbs, schema and results name no
    provider; Claude appears only in the headless adapter.
-2. Tree scope is checked by `ws` on every verb. Weak: identity is the
-   working directory (plus the env check for headless), not a boundary
-   against the user's own processes.
+2. Tree scope is checked by the daemon on every request, from an identity
+   bound to the session the daemon started (peer pid, process group)
+   where one exists. Weak: a `--bg` child, the person and a process that
+   escaped its group are identified by claim only, and none of this is a
+   boundary against the user's own code.
 3. Durable and honest: the store is written first, and "delivered" is
    the model's echo (C3). This also fixes a bug in PR #174's send route,
    which reports `delivered: true` at write time although a message the
@@ -247,6 +287,61 @@ and no ConPTY work; the takeover design is a rejected alternative (below).
 - Fixed per process and enforced at the end of every turn; a missing
   payload reports success with `null` (C6); Claude-only.
 
+### Direct file access under `flock` (the first draft; rejected)
+
+Every `ws` process opens `log.jsonl` itself and takes an exclusive
+`flock` to append.
+
+**Pros**
+
+- Works with no daemon; no new protocol; already built (PR-B tasks B1 to
+  B3).
+
+**Cons, and the owner's reason (review of PR #176)**
+
+- **Many writers, one file:** CLI verbs, the daemon, the `ws` runner and
+  the environment agent all append, so correctness rests on a lock
+  protocol that every one of them must follow, on every platform
+  (Windows locking differs), and a crashed writer can leave a torn last
+  line that every reader must tolerate.
+- **Polling:** the daemon, runner and `ask --wait` find new mail by reading
+  the file on a timer (1 s polls, a delivery tick) instead of being told.
+- **Wrong seam for a database:** the day the store becomes a database
+  (issue #179), every process that opened the file has to change; with
+  one owner only the store implementation does.
+- **No place to enforce scope:** a client that appends to the file sets
+  `from` itself, so tree scope and limits are the client's honesty.
+
+### Embedded database now (deferred to issue #179)
+
+**Pros**
+
+- Transactions, indexes, no torn lines; ADR 0094 already plans the
+  tables.
+
+**Cons**
+
+- ADR 0094 is still proposed and brings its own migration, backup and
+  corruption story; the mailbox does not need it to be correct once one
+  process owns it. The daemon-owned `mail.Store` is the seam: swapping
+  the JSONL file for a database is local to the store implementation.
+  Tracked in issue #179.
+
+### A read-only direct-read fallback when the daemon is down
+
+**Pros**
+
+- `inbox` would still work offline.
+
+**Cons**
+
+- A reader can see a torn last line (a write in progress or cut by a
+  crash), reads receipts out of order with the daemon's in-memory
+  folding, cannot count rate limits or mark `read`, and would be a second
+  code path that must track the file format that #179 is about to
+  replace. Conservative choice: no fallback; revisit only with evidence
+  that offline reads matter.
+
 ### A mailbox file per workspace instead of per tree
 
 **Pros**
@@ -256,7 +351,7 @@ and no ConPTY work; the takeover design is a rejected alternative (below).
 **Cons**
 
 - Threads, "sent" views and the open-question check read many files; a
-  tree is one person's and rate-limited, so one lock is enough.
+  tree is one person's and rate-limited, so one writer (the daemon) is enough.
 
 ### Take over a headless child in a `ws`-hosted PTY (deferred; rejected by the owner)
 
@@ -297,7 +392,10 @@ It can be revisited as its own ADR; nothing in this one blocks it.
   exporting and searching any runner's transcript; a person can watch and
   talk to a headless child without a terminal.
 - **Harder:** `ws` owns a message store, delivery bookkeeping per runner,
-  and a schema version for transcripts.
+  and a schema version for transcripts. **The mailbox needs the daemon:**
+  with it down, sending, asking, replying, cancelling and reading fail
+  with `daemon_unavailable`; a child holding mail while the daemon is
+  down cannot receive it anyway, since the daemon holds its pipes.
 - **Changed behaviour:** `ws machine wait` may return before any child
   finishes (`input`), opt out with `--ignore-questions`; the legacy
   `POST /v1/runners/{id}/send` now stores a person `instruction` and
@@ -313,21 +411,40 @@ It can be revisited as its own ADR; nothing in this one blocks it.
   orchestration procedure moves from `SendMessage` to `ws machine send`,
   and `--bg` children start with `--disallowedTools
   SendMessage,ListAgents` (decision 5; the last step of PR-B).
-- **Security:** design §9. Files 0600 in 0700 directories; tree scope on
-  every verb; up messages never as input; parent approvals opt-in per
-  role and never over a deny rule; `ws message` refused in agent
-  workspaces. Not a boundary against same-user processes or a child under
-  `auto`/`bypass` acting on its parent's request.
+- **Security:** design §9 and the reviewer checklist in
+  [tasks.md](../design/agent-comms/tasks.md). Files 0600 in 0700
+  directories and opened by the daemon only; the socket is 0600 with a peer
+  uid check; tree scope and `from` are decided by the daemon from the
+  peer's pid-bound workspace; up messages never as input; parent approvals
+  opt-in per role and never over a deny rule; `ws message` refused in
+  agent workspaces. **Honest limit:** a guardrail against mistakes and
+  against a child under the strict policy, not a boundary against
+  arbitrary code of the same OS user (it can connect to the socket,
+  detach from its process group and claim an unbound identity, or read
+  files the policy does not deny), nor against a child under `auto` or
+  `bypass` acting on its parent's request. Not isolated at all on
+  Windows, where the socket has no peer pid.
+- **Rework of PR-B and PR-C:** tasks A1-A8, B1-B15 and C1-C4 are built and
+  merged on `feat/agent-comms-1/2/3` with the file-and-flock design. The
+  rework tasks R1 to R11 in tasks.md replace the store's locking, the CLI
+  verbs' direct store access, the runner and environment direct reads and
+  the delivery route and its nudge; they keep the B7/B8 delivery
+  guarantees, the framing, the limits, the verbs' JSON and the desktop.
 - **Terms:** unchanged from ADR 0093: the unmodified `claude` binary the
   user installed, on the user's own login or own token read into the
   child's env, for that one user; no `--bare`, no proxying, no stored
   credentials. The mailbox carries no credentials.
 - **Conformance:** `internal/mail` tests the store, limits and framing;
+  `internal/daemon` tests the mail service, identity and scope; a lint rule
+  keeps `mail.NewFileStore` inside the daemon's wiring;
   `internal/claudehost` tests delivery against the fake `claude`;
   `e2e/claude/comms_test.go` runs the real binary
   against the fake API (design §10); `make lint` keeps
   `exec.Command("claude")` inside `internal/claude`.
-- **Unverified:** how a real model
+- **Unverified:** peer pid and process-group binding on macOS and its
+  absence on Windows, and how it behaves when the daemon runs inside a
+  container or pid namespace different from the caller's (design §4.10);
+  how a real model
   treats the `<ws-message>` frame; the minimum `claude` version for
   `--replay-user-messages` (measured on 2.1.339; task B7 checks 2.1.337).
 
