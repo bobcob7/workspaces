@@ -50,6 +50,9 @@ var _ RunnerSupervisor = &RunnerSupervisorMock{}
 //			SendFunc: func(ctx context.Context, id string, text string) (session.Sent, error) {
 //				panic("mock out the Send method")
 //			},
+//			SessionsFunc: func() []Session {
+//				panic("mock out the Sessions method")
+//			},
 //			StartFunc: func(ctx context.Context, id string, resume bool) (int, error) {
 //				panic("mock out the Start method")
 //			},
@@ -95,6 +98,9 @@ type RunnerSupervisorMock struct {
 
 	// SendFunc mocks the Send method.
 	SendFunc func(ctx context.Context, id string, text string) (session.Sent, error)
+
+	// SessionsFunc mocks the Sessions method.
+	SessionsFunc func() []Session
 
 	// StartFunc mocks the Start method.
 	StartFunc func(ctx context.Context, id string, resume bool) (int, error)
@@ -163,6 +169,9 @@ type RunnerSupervisorMock struct {
 			// Text is the text argument value.
 			Text string
 		}
+		// Sessions holds details about calls to the Sessions method.
+		Sessions []struct {
+		}
 		// Start holds details about calls to the Start method.
 		Start []struct {
 			// Ctx is the ctx argument value.
@@ -203,6 +212,7 @@ type RunnerSupervisorMock struct {
 	lockReconcile sync.RWMutex
 	lockRunners   sync.RWMutex
 	lockSend      sync.RWMutex
+	lockSessions  sync.RWMutex
 	lockStart     sync.RWMutex
 	lockStop      sync.RWMutex
 	lockStopAll   sync.RWMutex
@@ -481,6 +491,33 @@ func (mock *RunnerSupervisorMock) SendCalls() []struct {
 	mock.lockSend.RLock()
 	calls = mock.calls.Send
 	mock.lockSend.RUnlock()
+	return calls
+}
+
+// Sessions calls SessionsFunc.
+func (mock *RunnerSupervisorMock) Sessions() []Session {
+	if mock.SessionsFunc == nil {
+		panic("RunnerSupervisorMock.SessionsFunc: method is nil but RunnerSupervisor.Sessions was just called")
+	}
+	callInfo := struct {
+	}{}
+	mock.lockSessions.Lock()
+	mock.calls.Sessions = append(mock.calls.Sessions, callInfo)
+	mock.lockSessions.Unlock()
+	return mock.SessionsFunc()
+}
+
+// SessionsCalls gets all the calls that were made to Sessions.
+// Check the length with:
+//
+//	len(mockedRunnerSupervisor.SessionsCalls())
+func (mock *RunnerSupervisorMock) SessionsCalls() []struct {
+} {
+	var calls []struct {
+	}
+	mock.lockSessions.RLock()
+	calls = mock.calls.Sessions
+	mock.lockSessions.RUnlock()
 	return calls
 }
 

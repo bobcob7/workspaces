@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/bobcob7/workspaces/internal/config"
+	"github.com/bobcob7/workspaces/internal/peerid"
 	"github.com/bobcob7/workspaces/internal/runner"
 	"github.com/bobcob7/workspaces/internal/session"
 )
@@ -992,6 +993,39 @@ func (s *Supervisor) Runners() []RunnerStatus {
 			Restarts:  w.restarts,
 			Adopted:   w.adopted,
 		})
+	}
+	return out
+}
+
+// Sessions lists the processes of the runners the supervisor holds, for mail
+// identity (design §4.10): a headless run's claude (its own process group) and
+// a ws runner's process. A runner with no live process is left out.
+func (s *Supervisor) Sessions() []Session {
+	s.mu.Lock()
+	watched := make([]watchedRunner, 0, len(s.runners))
+	for _, id := range slices.Sorted(maps.Keys(s.runners)) {
+		watched = append(watched, *s.runners[id])
+	}
+	s.mu.Unlock()
+	out := make([]Session, 0, len(watched))
+	for i := range watched {
+		w := &watched[i]
+		pid := w.pid
+		if w.run.Kind == runner.KindClaudeHeadless {
+			st, err := s.files(w.workspace).ReadStatus()
+			if err != nil {
+				continue
+			}
+			pid = st.ChildPID
+		}
+		if pid <= 0 {
+			continue
+		}
+		pgid := pid
+		if p, err := peerid.Lookup(pid); err == nil {
+			pgid = p.PGID
+		}
+		out = append(out, Session{Workspace: w.workspace, PID: pid, PGID: pgid})
 	}
 	return out
 }

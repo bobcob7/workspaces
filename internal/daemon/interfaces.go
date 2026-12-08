@@ -53,6 +53,10 @@ type RunnerSupervisor interface {
 	// Watch resumes or finalizes dead runners until ctx ends.
 	Watch(ctx context.Context)
 	Runners() []RunnerStatus
+	// Sessions lists the processes the daemon holds a session for: the pid and
+	// process group of each headless claude and ws runner, which bind a mail
+	// request to a workspace (design §4.10).
+	Sessions() []Session
 	Preflight(ctx context.Context, req PreflightRequest) (PreflightResponse, error)
 	Start(ctx context.Context, id string, resume bool) (int, error)
 	// Stop reports false when the runner had already exited.
@@ -240,6 +244,9 @@ func (NopSupervisor) Watch(context.Context) {}
 
 // Runners returns no runners.
 func (NopSupervisor) Runners() []RunnerStatus { return []RunnerStatus{} }
+
+// Sessions returns no sessions: nothing is bound.
+func (NopSupervisor) Sessions() []Session { return nil }
 
 // Preflight is ErrNotSupervising.
 func (NopSupervisor) Preflight(context.Context, PreflightRequest) (PreflightResponse, error) {

@@ -17,6 +17,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/mail"
+	"github.com/bobcob7/workspaces/internal/peerid"
 	"github.com/bobcob7/workspaces/internal/session"
 )
 
@@ -92,9 +93,12 @@ func serve(ctx context.Context, p Paths, origin string, sup RunnerSupervisor, en
 	watchCtx, stopWatch := context.WithCancel(ctx)
 	defer stopWatch()
 	go sup.Watch(watchCtx)
-	s := &server{paths: p, info: info, sup: sup, envs: envs, log: log, opts: opts, stop: make(chan struct{}, 1), done: make(chan struct{})}
+	s := &server{paths: p, info: info, sup: sup, envs: envs, log: log, opts: opts, stop: make(chan struct{}, 1), done: make(chan struct{}), mailPeers: newPidLimiter(maxMailInFlightPerPID)}
 	for _, o := range extra {
 		o(s)
+	}
+	if s.mailIdentity == nil {
+		s.mailIdentity = (&identityResolver{sessions: sup.Sessions, lookup: peerid.Lookup}).identity
 	}
 	s.startEnvironments(ctx)
 	defer s.closeEnvironments()
@@ -125,6 +129,8 @@ type server struct {
 	// mailInFlight counts the mail requests being served: a long-poll is a
 	// request in flight, and the daemon mustn't exit idle under it.
 	mailInFlight atomic.Int64
+	// mailPeers bounds the mail requests in flight per peer pid (design §4.10).
+	mailPeers *pidLimiter
 	// envStartErr is why the environments didn't start, or nil; the daemon
 	// keeps running and reports it as a warning.
 	envStartErr error
@@ -162,7 +168,7 @@ func (s *server) warnings() []string {
 }
 
 func (s *server) run(ctx context.Context, ln net.Listener) error {
-	srv := &http.Server{Handler: s.touching(s.routes()), ReadHeaderTimeout: shutdownWait}
+	srv := &http.Server{Handler: s.touching(s.routes()), ReadHeaderTimeout: shutdownWait, ConnContext: func(ctx context.Context, c net.Conn) context.Context { return connContext(ctx, c) }}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(peerListener{Listener: ln, uid: os.Getuid(), log: s.log}) }()
 	if s.info.Origin == OriginApp {

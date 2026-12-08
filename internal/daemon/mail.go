@@ -29,14 +29,10 @@ type ServeOption func(*server)
 func WithMail(svc MailService) ServeOption { return func(s *server) { s.mail = svc } }
 
 // WithMailIdentity sets how a mail request's caller is resolved. The default
-// takes the claim as it is, unbound.
+// binds the connection's peer process to a session the daemon started and
+// checks the request's claim against it (design §4.10).
 func WithMailIdentity(fn MailIdentityFunc) ServeOption {
 	return func(s *server) { s.mailIdentity = fn }
-}
-
-// claimedIdentity is the default MailIdentityFunc: the claim, never bound.
-func claimedIdentity(_ *http.Request, claim mailapi.Caller) (mailsvc.Identity, error) {
-	return mailsvc.Identity{Kind: claim.Kind, Workspace: claim.Workspace}, nil
 }
 
 // mailRoute is one mail operation: the request it decodes, how it finds the
@@ -54,6 +50,14 @@ func (m mailRoute[Req, Resp]) handler(s *server) http.HandlerFunc {
 			writeError(w, http.StatusNotImplemented, "unavailable", "this daemon has no mail service", nil)
 			return
 		}
+		release, ok := s.mailPeers.acquire(peerOf(r.Context()).pid)
+		if !ok {
+			w.Header().Set("Retry-After", "1")
+			writeError(w, mailapi.Status(mailapi.CodeRateLimited), mailapi.CodeRateLimited,
+				"this process has too many mail requests in flight", map[string]any{"retry_after_s": 1})
+			return
+		}
+		defer release()
 		s.mailInFlight.Add(1)
 		defer s.mailInFlight.Add(-1)
 		var req Req
@@ -77,10 +81,10 @@ func (m mailRoute[Req, Resp]) handler(s *server) http.HandlerFunc {
 }
 
 func (s *server) resolveMailIdentity(r *http.Request, claim mailapi.Caller) (mailsvc.Identity, error) {
-	if s.mailIdentity != nil {
-		return s.mailIdentity(r, claim)
+	if s.mailIdentity == nil {
+		return mailsvc.Identity{}, mailapi.Errorf(mailapi.CodeInternal, "this daemon has no way to identify callers")
 	}
-	return claimedIdentity(r, claim)
+	return s.mailIdentity(r, claim)
 }
 
 // mailContext is ctx, also ended when the daemon begins to shut down, so a
