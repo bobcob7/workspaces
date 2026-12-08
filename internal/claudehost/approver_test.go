@@ -1,6 +1,7 @@
 package claudehost
 
 import (
+	"context"
 	"encoding/json/v2"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/mail"
+	"github.com/bobcob7/workspaces/internal/runner"
 	"github.com/bobcob7/workspaces/internal/session"
 )
 
@@ -175,4 +177,48 @@ func TestApprover_decision(t *testing.T) {
 		assert.Equal(t, "timeout", approvals[0]["by"])
 		assert.Equal(t, false, approvals[0]["allow"])
 	})
+}
+
+// failingAppend is a mailbox that cannot store a message.
+type failingAppend struct{ mailbox }
+
+func (failingAppend) Append(context.Context, string, mail.Message) (mail.Message, error) {
+	return mail.Message{}, mail.ErrFull
+}
+
+func TestApprover_requestNotStored(t *testing.T) {
+	t.Parallel()
+	r := parentRig(t, config.ApproverParent)
+	r.cfg.Mail = failingAppend{r.store}
+	r.cfg.Run.Prompt = "ask touch x"
+	s := r.open(t)
+	r.awaitStatus(t, "needs approval", needsApproval)
+	err := s.Approve(t.Context(), session.Decision{RequestID: "req-1", Allow: true, By: "parent:parent-1"})
+	require.ErrorIs(t, err, session.ErrNotApprover, "the parent was never asked")
+	require.NoError(t, s.Approve(t.Context(), session.Decision{RequestID: "req-1", Allow: true}), "the person decides")
+	assert.Equal(t, "person", r.events(t, "approval")[0]["by"])
+}
+
+func TestLoop_parentID(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		policy, approver string
+		ancestors        []string
+		want             string
+	}{
+		"ask with a parent approver":       {PolicyAsk, config.ApproverParent, []string{"p", "g"}, "p"},
+		"the person approver":              {PolicyAsk, config.ApproverPerson, []string{"p"}, ""},
+		"no approver set":                  {PolicyAsk, "", []string{"p"}, ""},
+		"another policy never asks":        {PolicyStrict, config.ApproverParent, []string{"p"}, ""},
+		"a parent approver with no parent": {PolicyAsk, config.ApproverParent, nil, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := &loop{
+				s:         &Session{cfg: SessionConfig{Mail: failingAppend{}, Ancestors: tc.ancestors}},
+				claudeRun: runner.ClaudeRun{Policy: tc.policy, Approver: tc.approver},
+			}
+			assert.Equal(t, tc.want, l.parentID())
+		})
+	}
 }
