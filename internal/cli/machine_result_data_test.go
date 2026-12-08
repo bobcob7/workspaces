@@ -124,14 +124,14 @@ func TestApp_runMachineResultData(t *testing.T) {
 	t.Run("data over 256 KiB is message_too_large", func(t *testing.T) {
 		e := newMachineApp(t)
 		withSchema(t, e, `{"type":"object"}`)
-		big := `{"x":"` + strings.Repeat("a", maxResultData) + `"}`
+		big := `{"x":"` + strings.Repeat("a", 262144) + `"}`
 		requireCode(t, codeMessageTooLarge, e.app.runMachineResult("PASS", "", writeDataFile(t, big)))
 		assert.False(t, recorded(t, e))
 	})
 	t.Run("data of exactly 256 KiB is accepted", func(t *testing.T) {
 		e := newMachineApp(t)
 		withSchema(t, e, `{"type":"object"}`)
-		pad := maxResultData - len(`{"x":""}`)
+		pad := 262144 - len(`{"x":""}`)
 		require.NoError(t, e.app.runMachineResult("PASS", "", writeDataFile(t, `{"x":"`+strings.Repeat("a", pad)+`"}`)))
 	})
 	t.Run("without a schema data must be JSON", func(t *testing.T) {
@@ -179,6 +179,16 @@ func TestApp_runMachineResultData(t *testing.T) {
 		assert.Empty(t, e.app.warnings())
 		assert.Empty(t, e.app.warned)
 	})
+	t.Run("no data means no event even with a transcript", func(t *testing.T) {
+		e := newMachineApp(t)
+		files := runner.FilesFor(e.app.paths.State, "plan")
+		require.NoError(t, os.MkdirAll(files.Dir, 0o700))
+		require.NoError(t, os.WriteFile(files.Transcript(), nil, 0o600))
+		require.NoError(t, e.app.runMachineResult("PASS", "", ""))
+		events, _, err := agent.Tail(files.Transcript(), 10)
+		require.NoError(t, err)
+		assert.Empty(t, events)
+	})
 	t.Run("both flags can't read stdin", func(t *testing.T) {
 		e := newMachineApp(t)
 		err := e.app.runMachineResult("PASS", "-", "-")
@@ -211,13 +221,13 @@ func TestResultInfo_data(t *testing.T) {
 		return &machine.Record{Result: &machine.Result{Verdict: "PASS", Data: true}, DataPath: path}
 	}
 	t.Run("data of 16 KiB is inline", func(t *testing.T) {
-		info := resultInfo(rec(t, maxInlineData))
+		info := resultInfo(rec(t, 16384))
 		require.NotNil(t, info)
 		assert.NotEmpty(t, info.Data)
 		assert.Nil(t, info.DataFile)
 	})
 	t.Run("data over 16 KiB is a file", func(t *testing.T) {
-		r := rec(t, maxInlineData+1)
+		r := rec(t, 16385)
 		info := resultInfo(r)
 		require.NotNil(t, info)
 		assert.Empty(t, info.Data)
