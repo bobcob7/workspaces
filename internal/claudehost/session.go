@@ -858,7 +858,7 @@ func sameStatus(a, b *runner.Status) bool {
 		a.Exit == b.Exit && a.ChildPID == b.ChildPID && (a.Interrupted == nil) == (b.Interrupted == nil)
 }
 
-func (l *loop) writeEvent(ev agent.Event) {
+func (l *loop) writeEvent(ev agent.Event) { //nolint:gocritic // hugeParam: Event is passed by value, as design section 3.4 states.
 	if err := l.transcript.Write(ev); err != nil {
 		l.s.log.Warn("writing the transcript failed", "error", err.Error())
 	}

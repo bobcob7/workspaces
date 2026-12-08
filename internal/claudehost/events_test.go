@@ -28,7 +28,7 @@ func asString(t *testing.T, v any) string {
 }
 
 // payloadMap returns ev's payload as a map.
-func payloadMap(t *testing.T, ev agent.Event) map[string]any {
+func payloadMap(t *testing.T, ev agent.Event) map[string]any { //nolint:gocritic // hugeParam: Event is passed by value, as design section 3.4 states.
 	t.Helper()
 	p, ok := ev.Payload.(map[string]any)
 	require.True(t, ok, "payload of %s is %T", ev.Kind, ev.Payload)

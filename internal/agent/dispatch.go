@@ -67,7 +67,7 @@ func (r *run) invalid(call llm.ToolCall, cause error) *exitInfo {
 	if schema := r.schemaFor(call.Name); schema != nil {
 		text += "; the arguments must match: " + compactJSON(schema)
 	}
-	r.record(kindInvalidCall, InvalidCallEvent{ID: call.ID, Name: call.Name, Error: text})
+	r.record(KindInvalidCall, InvalidCallEvent{ID: call.ID, Name: call.Name, Error: text})
 	r.history = append(r.history, toolMessage(call, text))
 	r.malformed++
 	if r.malformed >= maxMalformed {
@@ -104,7 +104,7 @@ func (r *run) answer(call llm.ToolCall, res tools.Result, err error) *exitInfo {
 		r.noteProgress(call, res.Text)
 	}
 	framed := frameResult(call.Name, res.Server, text)
-	r.record(kindToolResult, ToolResultEvent{ID: call.ID, Name: call.Name, OK: err == nil, Bytes: len(text), Truncated: res.Truncated, Text: framed})
+	r.record(KindToolResult, ToolResultEvent{ID: call.ID, Name: call.Name, OK: err == nil, Bytes: len(text), Truncated: res.Truncated, Text: framed})
 	r.history = append(r.history, toolMessage(call, framed))
 	if err == nil && res.Done {
 		return &exitInfo{reason: ExitDone, verdict: res.Verdict}
@@ -163,7 +163,7 @@ func (r *run) noToolCall(content string) *exitInfo {
 }
 
 func (r *run) nudge(reason string) {
-	r.record(kindNudge, NudgeEvent{Reason: reason})
+	r.record(KindNudge, NudgeEvent{Reason: reason})
 	r.history = append(r.history, llm.Message{Role: llm.RoleUser, Content: nudgeMessage(reason)})
 }
 

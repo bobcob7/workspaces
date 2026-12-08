@@ -23,7 +23,7 @@ func TestTranscript_Write(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "transcript.jsonl")
 		tr, err := OpenTranscript(path, nil)
 		require.NoError(t, err)
-		require.NoError(t, tr.Write(Event{Time: time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC), Step: 1, Kind: kindEndpointChanged, Payload: payload}))
+		require.NoError(t, tr.Write(Event{Time: time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC), Step: 1, Kind: KindEndpointChanged, Payload: payload}))
 		require.NoError(t, tr.Close())
 		raw, err := os.ReadFile(path)
 		require.NoError(t, err)
@@ -34,10 +34,10 @@ func TestTranscript_Write(t *testing.T) {
 		tr, err := OpenTranscript(path, tools.NewRedactor("sk-live-secret-value"))
 		require.NoError(t, err)
 		now := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
-		require.NoError(t, tr.Write(Event{Time: now, Step: 1, Kind: kindToolResult, Payload: ToolResultEvent{
+		require.NoError(t, tr.Write(Event{Time: now, Step: 1, Kind: KindToolResult, Payload: ToolResultEvent{
 			ID: "1", Name: "run", OK: true, Text: "token sk-live-secret-value printed",
 		}}))
-		require.NoError(t, tr.Write(Event{Time: now, Step: 1, Kind: kindResponse, Payload: ResponseEvent{
+		require.NoError(t, tr.Write(Event{Time: now, Step: 1, Kind: KindResponse, Payload: ResponseEvent{
 			Reasoning: "use sk-live-secret-value", ToolCalls: []toolCallView{},
 		}}))
 		require.NoError(t, tr.Close())
@@ -50,11 +50,11 @@ func TestTranscript_Write(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "transcript.jsonl")
 		tr, err := OpenTranscript(path, nil)
 		require.NoError(t, err)
-		require.NoError(t, tr.Write(Event{Time: time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC), Step: 2, Kind: kindNudge, Payload: NudgeEvent{Reason: "repeat"}}))
+		require.NoError(t, tr.Write(Event{Time: time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC), Step: 2, Kind: KindNudge, Payload: NudgeEvent{Reason: "repeat"}}))
 		require.NoError(t, tr.Close())
 		raw, err := os.ReadFile(path)
 		require.NoError(t, err)
-		assert.JSONEq(t, `{"time":"2026-11-14T12:00:00Z","step":2,"kind":"nudge","reason":"repeat"}`, strings.TrimSpace(string(raw)))
+		assert.JSONEq(t, `{"v":1,"seq":1,"time":"2026-11-14T12:00:00Z","step":2,"kind":"nudge","reason":"repeat"}`, strings.TrimSpace(string(raw)))
 	})
 	t.Run("writes version and capabilities as null for an endpoint_changed without a probe", func(t *testing.T) {
 		line := writeChangedLine(t, EndpointChangedEvent{Reason: "retry", Changed: []string{}})
@@ -80,6 +80,120 @@ func TestTranscript_Write(t *testing.T) {
 		}
 		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 	})
+	t.Run("stamps v 1 and seq 1, 2, 3 on a new transcript", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "transcript.jsonl")
+		tr, err := OpenTranscript(path, nil)
+		require.NoError(t, err)
+		for range 3 {
+			require.NoError(t, tr.Write(Event{Kind: KindNudge, Payload: NudgeEvent{Reason: nudgeRepeat}}))
+		}
+		require.NoError(t, tr.Close())
+		lines := readJSONLines(t, path)
+		require.Len(t, lines, 3)
+		for i, line := range lines {
+			assert.InDelta(t, 1, line["v"], 0)
+			assert.InDelta(t, i+1, line["seq"], 0)
+		}
+	})
+	t.Run("continues the seq when the transcript is reopened", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "transcript.jsonl")
+		tr, err := OpenTranscript(path, nil)
+		require.NoError(t, err)
+		require.NoError(t, tr.Write(Event{Kind: KindNudge, Payload: NudgeEvent{Reason: nudgeRepeat}}))
+		require.NoError(t, tr.Write(Event{Kind: KindNudge, Payload: NudgeEvent{Reason: nudgeRepeat}}))
+		require.NoError(t, tr.Close())
+		tr, err = OpenTranscript(path, nil)
+		require.NoError(t, err)
+		require.NoError(t, tr.Write(Event{Kind: KindNudge, Payload: NudgeEvent{Reason: nudgeRepeat}}))
+		require.NoError(t, tr.Close())
+		lines := readJSONLines(t, path)
+		require.Len(t, lines, 3)
+		assert.InDelta(t, 3, lines[2]["seq"], 0)
+	})
+	t.Run("continues a v0 file at its line count plus one", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "transcript.jsonl")
+		v0 := `{"time":"2026-11-14T12:00:00Z","step":1,"kind":"nudge","reason":"repeat"}` + "\n" +
+			`{"time":"2026-11-14T12:00:01Z","step":2,"kind":"nudge","reason":"repeat"}` + "\n"
+		require.NoError(t, os.WriteFile(path, []byte(v0), 0o600))
+		tr, err := OpenTranscript(path, nil)
+		require.NoError(t, err)
+		require.NoError(t, tr.Write(Event{Step: 3, Kind: KindNudge, Payload: NudgeEvent{Reason: nudgeRepeat}}))
+		require.NoError(t, tr.Close())
+		lines := readJSONLines(t, path)
+		require.Len(t, lines, 3)
+		assert.InDelta(t, 1, lines[2]["v"], 0)
+		assert.InDelta(t, 3, lines[2]["seq"], 0)
+	})
+	t.Run("caps a 100 KiB tool result on write to a line of at most LineCap", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "transcript.jsonl")
+		tr, err := OpenTranscript(path, nil)
+		require.NoError(t, err)
+		require.NoError(t, tr.Write(Event{Kind: KindToolResult, Payload: ToolResultEvent{
+			ID: "1", Name: "run", OK: true, Text: strings.Repeat("x", 100<<10),
+		}}))
+		require.NoError(t, tr.Close())
+		raw, err := os.ReadFile(path)
+		require.NoError(t, err)
+		assert.LessOrEqual(t, len(strings.TrimSuffix(string(raw), "\n")), LineCap)
+		lines := readJSONLines(t, path)
+		require.Len(t, lines, 1)
+		assert.Equal(t, true, lines[0]["truncated"])
+	})
+	t.Run("redacts a secret before it caps, so no part of it survives a cut through it", func(t *testing.T) {
+		const secret = "sk-live-secret-value"
+		// The cut lands somewhere in this window, so one offset straddles it.
+		for offset := LineCap - 200; offset <= LineCap-120; offset++ {
+			path := filepath.Join(t.TempDir(), "transcript.jsonl")
+			tr, err := OpenTranscript(path, tools.NewRedactor(secret))
+			require.NoError(t, err)
+			text := strings.Repeat("a", offset) + secret + strings.Repeat("b", 100<<10)
+			require.NoError(t, tr.Write(Event{Kind: KindToolResult, Payload: ToolResultEvent{ID: "1", Name: "run", OK: true, Text: text}}))
+			require.NoError(t, tr.Close())
+			raw, err := os.ReadFile(path)
+			require.NoError(t, err)
+			for _, fragment := range []string{"sk-", "live", "secret", "value"} {
+				assert.NotContains(t, string(raw), fragment, "offset %d", offset)
+			}
+		}
+	})
+	t.Run("past FileCap writes one size truncated event, then only the kinds of design 3.3 with bodies dropped", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "transcript.jsonl")
+		full := `{"v":1,"seq":1,"time":"2026-12-08T10:00:00Z","step":0,"kind":"start","pad":"` +
+			strings.Repeat("x", FileCap) + `"}` + "\n"
+		require.NoError(t, os.WriteFile(path, []byte(full), 0o600))
+		tr, err := OpenTranscript(path, nil)
+		require.NoError(t, err)
+		require.NoError(t, tr.Write(Event{Kind: KindMessageIn, Payload: map[string]any{"id": "m-1", "body": "hello"}}))
+		require.NoError(t, tr.Write(Event{Kind: KindNudge, Payload: NudgeEvent{Reason: nudgeRepeat}}))
+		require.NoError(t, tr.Write(Event{Kind: KindUsage, Payload: tokenUsage{InputTokens: 3}}))
+		require.NoError(t, tr.Close())
+		lines := readJSONLines(t, path)
+		require.Len(t, lines, 4)
+		assert.Equal(t, KindTruncated, lines[1]["kind"])
+		assert.Equal(t, "size", lines[1]["reason"])
+		assert.InDelta(t, 2, lines[1]["seq"], 0)
+		assert.Equal(t, KindMessageIn, lines[2]["kind"])
+		assert.Equal(t, "m-1", lines[2]["id"])
+		assert.NotContains(t, lines[2], "body")
+		assert.Equal(t, KindUsage, lines[3]["kind"])
+	})
+}
+
+// readJSONLines decodes each line of a transcript file as a JSON object.
+func readJSONLines(t *testing.T, path string) []map[string]any {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	var out []map[string]any
+	for line := range strings.SplitSeq(strings.TrimSuffix(string(raw), "\n"), "\n") {
+		if line == "" {
+			continue
+		}
+		var obj map[string]any
+		require.NoError(t, json.Unmarshal([]byte(line), &obj))
+		out = append(out, obj)
+	}
+	return out
 }
 
 func TestReadHistory(t *testing.T) {
@@ -110,7 +224,7 @@ func TestTail(t *testing.T) {
 		tr, err := OpenTranscript(path, nil)
 		require.NoError(t, err)
 		for i := range 3 {
-			require.NoError(t, tr.Write(Event{Step: i, Kind: kindNudge, Payload: NudgeEvent{Reason: nudgeRepeat}}))
+			require.NoError(t, tr.Write(Event{Step: i, Kind: KindNudge, Payload: NudgeEvent{Reason: nudgeRepeat}}))
 		}
 		require.NoError(t, tr.Close())
 		events, more, err := Tail(path, 2)
@@ -124,12 +238,12 @@ func TestTail(t *testing.T) {
 
 func TestEvent_MarshalJSON(t *testing.T) {
 	t.Parallel()
-	ev := Event{Step: 2, Kind: kindNudge, Payload: NudgeEvent{Reason: nudgeRepeat}}
+	ev := Event{Step: 2, Kind: KindNudge, Payload: NudgeEvent{Reason: nudgeRepeat}}
 	raw, err := json.Marshal(ev)
 	require.NoError(t, err)
 	var got map[string]any
 	require.NoError(t, json.Unmarshal(raw, &got))
-	assert.Equal(t, kindNudge, got["kind"])
+	assert.Equal(t, KindNudge, got["kind"])
 	assert.InDelta(t, 2, got["step"], 0)
 	assert.Equal(t, nudgeRepeat, got["reason"])
 }
