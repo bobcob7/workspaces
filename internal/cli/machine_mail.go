@@ -158,12 +158,8 @@ func (m *mailActor) party() mail.Party {
 // relationOf is workspace id's relation to the actor: parent, ancestor,
 // child (any descendant), or "" for anything else.
 func (m *mailActor) relationOf(id string) string {
-	ancestors := machine.Ancestors(m.list, m.id)
-	switch i := slices.Index(ancestors, id); {
-	case i == 0:
-		return relationParent
-	case i > 0:
-		return relationAncestor
+	if rel, ok := mail.Relation(&mail.Party{Kind: mail.PartyAgent, Workspace: id}, machine.Ancestors(m.list, m.id)); ok {
+		return rel
 	}
 	if descendants(m.list, m.id)[id] {
 		return relationChild

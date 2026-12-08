@@ -85,6 +85,9 @@ type Controller struct {
 	callGrace time.Duration
 	// abandonedCloseWait bounds the close sent for a terminal OpenTerminal abandoned.
 	abandonedCloseWait time.Duration
+	// mailPushTimeout bounds one push of queued mail to an environment, so a
+	// hung environment can't hold up the sweep behind it.
+	mailPushTimeout time.Duration
 	// newTicker returns a channel that ticks every d and a func that stops it.
 	newTicker func(d time.Duration) (<-chan time.Time, func())
 	// newSweepTicker is newTicker for the scope ledger sweep, so that a fake
@@ -175,6 +178,7 @@ func NewController(log *slog.Logger, store *Store, b broker, settings Settings, 
 		newSweepTicker:     realTicker,
 		enrollTimeout:      enrollReadTimeout,
 		callGrace:          envproto.Grace,
+		mailPushTimeout:    defaultMailPushTimeout,
 		abandonedCloseWait: defaultAbandonedCloseWait,
 	}
 	for _, opt := range opts {

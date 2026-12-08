@@ -11,6 +11,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/envscope"
+	"github.com/bobcob7/workspaces/internal/mail"
 )
 
 // ErrWorkspaceNotFound is returned by LocalScopes for a workspace that doesn't exist here.
@@ -879,6 +880,9 @@ func mailEnds(raw json.RawMessage, caller *string) (to string, err error) {
 	if m.To.Kind != "agent" || m.To.Workspace == "" {
 		return "", &scopeError{code: codeUsage, message: "a message to another environment names a workspace"}
 	}
+	if !mail.ValidID(m.From.Workspace) || !mail.ValidID(m.To.Workspace) {
+		return "", &scopeError{code: codeUsage, message: "a workspace id in a message must be 1 to 80 letters, digits, or . _ : -"}
+	}
 	return m.To.Workspace, nil
 }
 
@@ -950,6 +954,10 @@ func (c *Controller) treeParent(env, workspace string, ancestors []string) (stri
 // maxMailRetries is how many queued messages one sweep pushes to environments.
 const maxMailRetries = 5
 
+// defaultMailPushTimeout is how long one queued message waits for its
+// environment's reply before the sweep moves on; it stays queued.
+const defaultMailPushTimeout = 5 * time.Second
+
 // retryMail pushes the messages queued for children on environments. Each
 // goes only if the ledger says the target is a child of its sender.
 func (c *Controller) retryMail(ctx context.Context) {
@@ -962,13 +970,19 @@ func (c *Controller) retryMail(ctx context.Context) {
 		return
 	}
 	for i := range out {
+		if ctx.Err() != nil {
+			return
+		}
 		if err := c.pushMail(ctx, &out[i]); err != nil {
 			c.log.DebugContext(ctx, "queued mail stays queued", "id", out[i].ID, "environment", out[i].Environment, "error", err)
 		}
 	}
 }
 
-// pushMail appends m on its environment and marks it sent.
+// pushMail appends m on its environment and marks it sent, waiting at most
+// mailPushTimeout for the reply. If marking it sent fails, the next sweep
+// pushes it again: the environment's mail.append keeps the message's id and
+// answers a repeat as a duplicate, so the push is idempotent.
 func (c *Controller) pushMail(ctx context.Context, m *MailOut) error {
 	rec, err := c.store.Get(m.Environment)
 	if err != nil || rec.State != StateEnrolled {
@@ -981,7 +995,9 @@ func (c *Controller) pushMail(ctx context.Context, m *MailOut) error {
 	if entry.Parent.Workspace != m.Sender {
 		return notInTree(m.To)
 	}
-	reply, err := c.forward(ctx, rec.Name, envproto.OpMailAppend, envproto.MailAppendArgs{Root: m.To, Message: m.Message}, "")
+	pushCtx, cancel := context.WithTimeout(ctx, c.mailPushTimeout)
+	defer cancel()
+	reply, err := c.forward(pushCtx, rec.Name, envproto.OpMailAppend, envproto.MailAppendArgs{Root: m.To, Message: m.Message}, "")
 	if err != nil {
 		return err
 	}

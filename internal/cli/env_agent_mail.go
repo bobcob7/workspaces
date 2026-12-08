@@ -30,6 +30,9 @@ func (o *agentOperations) mailAppend(ctx context.Context, a *envproto.MailAppend
 	if msg.From.Kind != mail.PartyAgent || msg.From.Workspace == "" || msg.To.Kind != mail.PartyAgent || msg.To.Workspace == "" {
 		return nil, mailUsage("a message between environments goes from one workspace to another")
 	}
+	if !mail.ValidID(msg.From.Workspace) || !mail.ValidID(msg.To.Workspace) {
+		return nil, mailUsage("a workspace id in a message must be 1 to 80 letters, digits, or . _ : -")
+	}
 	list, err := o.app.workspaces.List()
 	if err != nil {
 		return nil, fmt.Errorf("listing workspaces: %w", err)
