@@ -362,6 +362,25 @@ func TestValidate_mail(t *testing.T) {
 		assertArgsError(t, Validate(&MailAppendArgs{Root: "w1", Message: big}), "usage")
 		assertArgsError(t, Validate(&ScopeMailArgs{ScopeCallerArgs: scopeTestCaller(), Message: big}), "usage")
 	})
+	t.Run("refuses an empty, null, array or scalar message on both ops", func(t *testing.T) {
+		for _, raw := range []json.RawMessage{nil, json.RawMessage(``), json.RawMessage(`null`), json.RawMessage(`[]`), json.RawMessage(`[{"id":"m-1"}]`), json.RawMessage(`"x"`), json.RawMessage(`7`)} {
+			assertArgsError(t, Validate(&MailAppendArgs{Root: "w1", Message: raw}), "usage")
+			assertArgsError(t, Validate(&ScopeMailArgs{ScopeCallerArgs: scopeTestCaller(), Message: raw}), "usage")
+		}
+	})
+	t.Run("pins the size limit exactly", func(t *testing.T) {
+		pad := func(total int) json.RawMessage {
+			const frame = `{"body":""}`
+			return json.RawMessage(`{"body":"` + strings.Repeat("a", total-len(frame)) + `"}`)
+		}
+		assert.Equal(t, 112<<10, MaxMailMessageBytes)
+		atLimit, over := pad(MaxMailMessageBytes), pad(MaxMailMessageBytes+1)
+		require.Len(t, atLimit, MaxMailMessageBytes)
+		require.NoError(t, Validate(&MailAppendArgs{Root: "w1", Message: atLimit}))
+		require.NoError(t, Validate(&ScopeMailArgs{ScopeCallerArgs: scopeTestCaller(), Message: atLimit}))
+		assertArgsError(t, Validate(&MailAppendArgs{Root: "w1", Message: over}), "usage")
+		assertArgsError(t, Validate(&ScopeMailArgs{ScopeCallerArgs: scopeTestCaller(), Message: over}), "usage")
+	})
 	t.Run("scope.child takes the mail op with a root and a message", func(t *testing.T) {
 		args := ScopeChildArgs{ScopeCallerArgs: scopeTestCaller(), Environment: "box", Child: "c1", Parent: "w1", Op: "mail", Root: "c1", Message: msg}
 		require.NoError(t, Validate(&args))
