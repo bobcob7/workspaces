@@ -1166,6 +1166,9 @@ func (l *loop) echoesInStream(want map[string]struct{}) map[string]struct{} {
 				seen[ev.Message.UUID] = struct{}{}
 			}
 		}
+		if err := sc.Err(); err != nil {
+			l.s.log.Warn("scanning the stream for echoes stopped early", "file", name, "error", err.Error())
+		}
 		_ = f.Close()
 	}
 	return seen

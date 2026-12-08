@@ -297,6 +297,26 @@ func TestSession_Reconcile_resendsUnechoedMessagesOnce(t *testing.T) {
 		assert.Equal(t, 0, r.countInLog(t, `"state":"queued"`))
 		assert.NotContains(t, r.logs.String(), "unknown uuid", "the echo found in stream.jsonl is known to the late one")
 	})
+	t.Run("an echo only in the rotated stream.1.jsonl makes the message delivered and it is not written again", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "auto")
+		uuids := filepath.Join(t.TempDir(), "uuids")
+		r.cfg.RunnerEnv["FAKECLAUDE_UUIDS"] = uuids
+		s := r.open(t)
+		r.awaitStatus(t, "first result", idleWithTurns(1))
+		sent, err := s.Send(t.Context(), "rotated")
+		require.NoError(t, err)
+		shutdown(t, s)
+		before := uuidsOf(t, uuids)
+		require.Len(t, before, 2)
+		echo := `{"type":"user","uuid":"` + mail.UUIDFor(sent.ID) + `","isReplay":true,"message":{"role":"user","content":"rotated"}}` + "\n"
+		require.NoError(t, os.WriteFile(filepath.Join(r.files.Dir, "stream.1.jsonl"), []byte(echo), 0o600))
+		r.open(t)
+		require.Eventually(t, func() bool { return r.entry(t).State == mail.StateDelivered }, waitFor, 10*time.Millisecond)
+		time.Sleep(200 * time.Millisecond)
+		assert.Equal(t, before, uuidsOf(t, uuids), "nothing is written for it again")
+		assert.Equal(t, 0, r.countInLog(t, `"state":"queued"`))
+	})
 	t.Run("two unechoed messages are resent in seq order, each once", func(t *testing.T) {
 		t.Parallel()
 		r := newRig(t, "auto")
