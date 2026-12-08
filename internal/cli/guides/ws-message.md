@@ -25,8 +25,10 @@ Agents don't: an agent writes with `ws machine send`, `ask`, `reply` and
 ## Refused for agents
 
 Inside an agent's workspace, or with `WS_AGENT_WORKSPACE` set, every
-subcommand is refused with `person_only` (exit 4), so an agent can't speak
-as the person. The strict policy denies `ws message` as well.
+subcommand is refused with `person_only` (exit 4). This is guidance, not a
+security boundary: a shell can change its own environment and directory. What
+stops an agent is the strict policy's deny rule for `ws message`; a policy that
+runs arbitrary Bash (`auto`, accept-edits, bypass, ask) does not have it.
 
 ## Exit codes
 

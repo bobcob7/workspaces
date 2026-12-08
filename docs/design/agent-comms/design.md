@@ -51,7 +51,8 @@ option: a live view only, no hand-off.
 5. **Claude Code's own cross-session `SendMessage`: ACCEPTED, as the LAST
    step.** Headless children already have it off (C11). Once
    `ws machine send` ships in this build (PR-B's last task), `--bg`
-   children start with `--disallowedTools SendMessage,ListAgents` unless
+   children that `ws machine spawn` starts, here or on an environment,
+   get `--disallowedTools SendMessage,ListAgents` unless
    the role opts in, and the orchestration procedure text in the guides
    moves from `SendMessage` to `ws machine send`. It is the last task of
    PR-B, after the mailbox works, so no procedure is left without a
@@ -434,13 +435,26 @@ tables (`mail_messages(root, seq, id, …)`, `mail_receipts(id, state, at,
   any workspace on this machine or an environment it can reach.
   `ws message` refuses (`person_only`) when the working directory is
   inside a workspace that has an agent session or `WS_AGENT_WORKSPACE` is
-  set, and the strict deny list adds `Bash(ws message *)`.
+  set, and the strict deny list adds `Bash(ws message *)`. The two tests
+  are guidance, not authentication (see "Open question" below).
 - **Honest limit:** single user. A process of the same OS user can write
   the log file or run `ws message` from elsewhere. The strict policy's
   deny rules on the config dir keep the file tools out; a child under
   `auto` or `bypass`, or any program a child runs, is not stopped (ADR
   0093 D6 "honest limits"). The mailbox labels senders; it is not a
   boundary against the user's own processes.
+- **Open question for the owner: person identity.** `checkPerson` and
+  `WS_AGENT_WORKSPACE` read the caller's env and working directory, both
+  of which an agent's shell controls (`env -u WS_AGENT_WORKSPACE`, or `cd`
+  outside the workspace). So `ws message send` from an agent's shell can
+  write a `relation="person"` frame into any workspace on the machine, and
+  an agent can `cd` into its parent's workspace, unset the variable and
+  `ws machine send` as the parent. Today the only barrier is the strict
+  policy's deny list (`Bash(ws message *)`), a string match that other
+  spellings may miss, and `auto`, accept-edits, bypass and ask policies
+  run arbitrary Bash. Authenticating the person path (a daemon-issued
+  capability or a socket peer check) is not built; decision pending. Until
+  then, treat both checks as guidance that relies on the strict deny list.
 
 ### 4.6 Framing: how a message is shown to a model
 
@@ -916,7 +930,7 @@ ws message reply <MESSAGE-ID> [--allow|--deny] [--file PATH | TEXT] [--json]
 ```
 
 Refused (`person_only`) inside an agent's workspace or with
-`WS_AGENT_WORKSPACE` set (§4.5).
+`WS_AGENT_WORKSPACE` set (§4.5); guidance, not authentication.
 
 ### 8.4 `ws attach`
 
@@ -967,7 +981,9 @@ New guides `ws-machine-send.md`, `ws-machine-ask.md`, `ws-machine-reply.md`,
 - **Approvals by agents:** opt-in per role (decision 3); a deny rule
   always wins; the `ask` timeout still denies.
 - **Claude's peer messaging:** off for headless children; decision 5 for
-  `--bg`.
+  `--bg` children that `ws machine spawn` starts, on this machine or on an
+  environment (`peer_tools` in the create args; absent means off). A
+  person's own session, loop ticks and reviews keep it.
 - **Redaction:** message bodies are redacted in transcripts like any text;
   the mailbox keeps the original (it is the sender's own text, readable
   only by the same user, as reports are).

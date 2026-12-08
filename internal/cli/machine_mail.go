@@ -133,7 +133,9 @@ type mailInputOptions struct {
 	hasText bool
 }
 
-// actor is the caller, checked against WS_AGENT_WORKSPACE, with its tree.
+// mailActor is the caller, checked against WS_AGENT_WORKSPACE, with its tree.
+// The check catches a stale or wrong shell; it is not authentication, since a
+// shell can unset the variable (design §4.5 "Open question").
 func (a *App) mailActor() (mailActor, error) {
 	caller, err := a.caller()
 	if err != nil {
