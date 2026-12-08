@@ -56,9 +56,10 @@ func CapEvent(ev *Event) error {
 	}
 }
 
-// NextSeq is 1 + the seq of path's last complete line; for a v0 file, 1 + its
-// number of lines; 1 for a missing or empty file. A last line with no newline
-// is a torn write and is not counted.
+// NextSeq is 1 + the seq of path's last complete line; for a v0 file, or a
+// last line that does not decode, 1 + the number of complete lines; 1 for a
+// missing or empty file. A last line with no newline is a torn write and is
+// not counted.
 func NextSeq(path string) (int64, error) {
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -75,11 +76,10 @@ func NextSeq(path string) (int64, error) {
 		V   int   `json:"v"`
 		Seq int64 `json:"seq"`
 	}
-	if err := json.Unmarshal(lines[len(lines)-1], &last); err != nil {
-		return 0, fmt.Errorf("decoding last transcript line: %w", err)
-	}
-	if last.V == 0 {
-		return int64(len(lines)) + 1, nil
+	// A last line that does not decode is read as v0, so a corrupt file still
+	// opens; the reader reports the corruption when it reads the file.
+	if err := json.Unmarshal(lines[len(lines)-1], &last); err != nil || last.V == 0 {
+		return int64(len(lines)) + 1, nil //nolint:nilerr // a line that does not decode is v0; the reader reports it.
 	}
 	return last.Seq + 1, nil
 }

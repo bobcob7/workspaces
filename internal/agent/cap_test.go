@@ -112,6 +112,13 @@ func TestNextSeq(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, int64(4), seq)
 	})
+	t.Run("counts a last line that is not JSON as a v0 line, so the open still works", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "transcript.jsonl")
+		require.NoError(t, os.WriteFile(path, []byte("not json\n"), 0o600))
+		seq, err := NextSeq(path)
+		require.NoError(t, err)
+		assert.Equal(t, int64(2), seq)
+	})
 	t.Run("ignores a torn last line with no newline", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "transcript.jsonl")
 		body := `{"v":1,"seq":1,"time":"2026-12-08T10:00:00Z","step":0,"kind":"nudge","reason":"a"}` + "\n" +
