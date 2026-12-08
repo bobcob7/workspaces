@@ -1617,3 +1617,39 @@ func TestSupervisor_DeliverInterrupt(t *testing.T) {
 		assertRemoteCode(t, sup.Interrupt(t.Context(), "ws-1"), "workspace_not_found")
 	})
 }
+
+func TestSupervisor_Sessions(t *testing.T) {
+	t.Parallel()
+	t.Run("a headless session is its claude's pid and group, not the daemon's", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		sup := f.supervisorWith(f.starter(), headlessMock(false), nil)
+		_, err := sup.Start(t.Context(), "ws-1", false)
+		require.NoError(t, err)
+		f.writeStatus(os.Getpid(), func(st *runner.Status) { st.ChildPID = os.Getpid() })
+		got := sup.Sessions()
+		require.Len(t, got, 1)
+		assert.Equal(t, "ws-1", got[0].Workspace)
+		assert.Equal(t, os.Getpid(), got[0].PID)
+		assert.Positive(t, got[0].PGID)
+	})
+	t.Run("a headless session whose claude has not started is left out", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		sup := f.supervisorWith(f.starter(), headlessMock(false), nil)
+		_, err := sup.Start(t.Context(), "ws-1", false)
+		require.NoError(t, err)
+		f.writeStatus(os.Getpid(), func(st *runner.Status) { st.ChildPID = 0 })
+		assert.Empty(t, sup.Sessions(), "the daemon's own pid must never bind a caller")
+	})
+	t.Run("a ws runner is its process", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.writeStatus(7, func(st *runner.Status) { st.State = string(session.StateIdle) })
+		f.procs.alive[7] = true
+		sup := f.supervisor(&processStarterMock{}, nil)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		got := sup.Sessions()
+		require.Len(t, got, 1)
+		assert.Equal(t, 7, got[0].PID)
+	})
+}
