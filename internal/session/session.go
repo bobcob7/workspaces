@@ -92,6 +92,9 @@ type Decision struct {
 	RequestID string `json:"request_id"`
 	Allow     bool   `json:"allow"`
 	Message   string `json:"message"` // shown to the agent on deny
+	// By is who decided: "" for a person, "parent:<workspace id>" for the
+	// parent of a role whose claude_approver is "parent".
+	By string `json:"by,omitempty"`
 }
 
 // Status is a session's state now.
@@ -179,8 +182,10 @@ type StopOptions struct {
 
 // Errors callers test with errors.Is.
 var (
-	ErrNoSession   = errors.New("no such session")
-	ErrNotRunning  = errors.New("the session has no process")
-	ErrNoApproval  = errors.New("no approval is pending with that id")
+	ErrNoSession  = errors.New("no such session")
+	ErrNotRunning = errors.New("the session has no process")
+	ErrNoApproval = errors.New("no approval is pending with that id")
+	// ErrNotApprover is a decision from someone the session does not take it from.
+	ErrNotApprover = errors.New("not the approver of this session")
 	ErrUnsupported = errors.New("the provider doesn't support this")
 )

@@ -317,6 +317,7 @@ type pendingAsk struct {
 	requestID string
 	input     jsontext.Value
 	deadline  time.Time
+	toParent  bool // an approval_request went to the parent
 }
 
 // loop is the state of the session's goroutine. Only that goroutine touches
@@ -1241,6 +1242,13 @@ func (l *loop) onControl(c *claude.StreamControl) {
 		timeout = defaultApprovalTimeout
 	}
 	l.ask = &pendingAsk{requestID: c.RequestID, input: c.Input, deadline: l.s.clock().Add(timeout)}
+	if parent := l.parentID(); parent != "" {
+		if _, err := l.askParent(c, parent); err != nil {
+			l.s.log.Warn("asking the parent failed; the person decides", "request_id", c.RequestID, "error", err.Error())
+		} else {
+			l.ask.toParent = true
+		}
+	}
 }
 
 // approve applies a person's decision to the pending request.
@@ -1248,11 +1256,18 @@ func (l *loop) approve(d *session.Decision) error {
 	if l.ask == nil || l.ask.requestID != d.RequestID {
 		return session.ErrNoApproval
 	}
+	by, err := l.decider(d)
+	if err != nil {
+		return err
+	}
 	message := d.Message
 	if !d.Allow && message == "" {
 		message = "denied by a person"
+		if by != approvedByPerson {
+			message = "denied by the parent"
+		}
 	}
-	l.respond(d.RequestID, l.ask.input, d.Allow, message, approvedByPerson)
+	l.respond(d.RequestID, l.ask.input, d.Allow, message, by)
 	return nil
 }
 
