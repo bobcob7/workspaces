@@ -40,6 +40,9 @@ type Input struct {
 	ConfigDir string // CONFIG_DIR: config.toml, read for keep_git_tokens
 	Environ   []string
 	Store     resultStore
+	// Mail is the mailbox the run reads its inbox from (ws runner children);
+	// nil reads none.
+	Mail mailStore
 	// Sleep waits between retries; nil waits on the wall clock.
 	Sleep func(ctx context.Context, d time.Duration) error
 }
@@ -425,6 +428,7 @@ func (s *session) agentConfig(ctx context.Context, provider llm.Provider, toolse
 		Stop:          s.in.Files.StopRequested,
 		ResultWritten: s.resultWritten,
 		OnStatus:      s.onStatus,
+		Inbox:         s.inbox,
 		Reresolver:    s.rr,
 		OnSwitch: func(from, to agent.Target, endpoint bool, reason string, step int) {
 			s.switched(ctx, from, to, endpoint, reason, step)

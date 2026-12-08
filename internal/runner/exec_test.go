@@ -24,6 +24,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/agent/tools"
 	"github.com/bobcob7/workspaces/internal/llm"
 	"github.com/bobcob7/workspaces/internal/machine"
+	"github.com/bobcob7/workspaces/internal/mail"
 )
 
 const testToken = "sekrit-token-123"
@@ -602,6 +603,128 @@ func TestSession_agentConfig(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 8192, cfg.Target.ContextTokens)
 	})
+}
+
+func TestSession_inbox(t *testing.T) {
+	t.Parallel()
+	t.Run("frames a queued message from the parent, records it delivered and writes message_in", func(t *testing.T) {
+		t.Parallel()
+		files, workspace := newRunFixture(t, "http://gpu.example", nil)
+		store := mail.NewFileStore(stateDir(files), nil)
+		sent := sendMail(t, store, "ws-1", mail.Party{Kind: mail.PartyAgent, Workspace: "boss-1"}, "Use the v2 endpoint.")
+		s := inboxSession(t, files, workspace, store)
+		frames, err := s.inbox(t.Context())
+		require.NoError(t, err)
+		require.Len(t, frames, 1)
+		assert.Equal(t, "<ws-message id=\""+sent.ID+"\" kind=\"instruction\" from=\"agent:boss-1\" relation=\"parent\" thread=\""+sent.ID+"\">\nUse the v2 endpoint.\n</ws-message>", frames[0])
+		assert.Equal(t, mail.StateDelivered, entryOf(t, store, sent.ID).State)
+		assert.Contains(t, readTranscript(t, files), `"kind":"message_in"`)
+	})
+	t.Run("an empty inbox returns no frames and writes no event", func(t *testing.T) {
+		t.Parallel()
+		files, workspace := newRunFixture(t, "http://gpu.example", nil)
+		store := mail.NewFileStore(stateDir(files), nil)
+		s := inboxSession(t, files, workspace, store)
+		frames, err := s.inbox(t.Context())
+		require.NoError(t, err)
+		assert.Empty(t, frames)
+		assert.NotContains(t, readTranscript(t, files), `"kind":"message_in"`)
+	})
+	t.Run("a message to another workspace is not read and stays queued", func(t *testing.T) {
+		t.Parallel()
+		files, workspace := newRunFixture(t, "http://gpu.example", nil)
+		store := mail.NewFileStore(stateDir(files), nil)
+		sent := sendMail(t, store, "ws-2", mail.Party{Kind: mail.PartyAgent, Workspace: "boss-1"}, "not yours")
+		s := inboxSession(t, files, workspace, store)
+		frames, err := s.inbox(t.Context())
+		require.NoError(t, err)
+		assert.Empty(t, frames)
+		assert.Equal(t, mail.StateQueued, entryOf(t, store, sent.ID).State)
+	})
+	t.Run("a message from a child is left queued for ws machine inbox, not framed into the parent's input", func(t *testing.T) {
+		t.Parallel()
+		files, workspace := newRunFixture(t, "http://gpu.example", nil)
+		store := mail.NewFileStore(stateDir(files), nil)
+		sent := sendMail(t, store, "ws-1", mail.Party{Kind: mail.PartyAgent, Workspace: "kid-1"}, "a question")
+		s := inboxSession(t, files, workspace, store)
+		frames, err := s.inbox(t.Context())
+		require.NoError(t, err)
+		assert.Empty(t, frames)
+		assert.Equal(t, mail.StateQueued, entryOf(t, store, sent.ID).State)
+	})
+	t.Run("a person's message is framed with the person as its sender", func(t *testing.T) {
+		t.Parallel()
+		files, workspace := newRunFixture(t, "http://gpu.example", nil)
+		store := mail.NewFileStore(stateDir(files), nil)
+		sent := sendMail(t, store, "ws-1", mail.Party{Kind: mail.PartyPerson}, "stop after this step")
+		s := inboxSession(t, files, workspace, store)
+		frames, err := s.inbox(t.Context())
+		require.NoError(t, err)
+		require.Len(t, frames, 1)
+		assert.Equal(t, "<ws-message id=\""+sent.ID+"\" kind=\"instruction\" from=\"person\" relation=\"person\" thread=\""+sent.ID+"\">\nstop after this step\n</ws-message>", frames[0])
+	})
+	t.Run("a message queued between steps is in the next model request, and its transcript shows message_in", func(t *testing.T) {
+		t.Parallel()
+		var store *mail.FileStore
+		model := newModelServer(t, func(n int, w http.ResponseWriter) {
+			if n == 1 {
+				sendMail(t, store, "ws-1", mail.Party{Kind: mail.PartyAgent, Workspace: "boss-1"}, "Check the v2 endpoint too.")
+				_, _ = io.WriteString(w, toolSSE("c1", "read_file", `{"path":"hello.txt"}`))
+				return
+			}
+			_, _ = io.WriteString(w, recordPass)
+		})
+		files, workspace := newRunFixture(t, model.URL, nil)
+		store = mail.NewFileStore(stateDir(files), nil)
+		in := testInput(t, files, workspace, false)
+		in.Store = childOfBoss(stateDir(files))
+		in.Mail = store
+		require.NoError(t, Execute(t.Context(), in))
+		require.Equal(t, 2, model.requests())
+		assert.Contains(t, model.lastBody(), "Check the v2 endpoint too.")
+		got, err := store.Query(t.Context(), "boss-1", mail.Query{To: "ws-1"})
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Equal(t, mail.StateDelivered, got[0].State)
+		assert.Contains(t, model.lastBody(), got[0].ID)
+		assert.Contains(t, readTranscript(t, files), `"kind":"message_in"`)
+	})
+}
+
+// sendMail stores a message to workspace to, sent by from, in the tree of boss-1.
+func sendMail(t *testing.T, store *mail.FileStore, to string, from mail.Party, body string) mail.Message {
+	t.Helper()
+	m, err := store.Append(t.Context(), "boss-1", mail.Message{
+		Kind: mail.KindInstruction, From: from, To: mail.Party{Kind: mail.PartyAgent, Workspace: to}, Body: body,
+	})
+	require.NoError(t, err)
+	return m
+}
+
+// entryOf is message id as the store folds it.
+func entryOf(t *testing.T, store mailStore, id string) mail.Entry {
+	t.Helper()
+	got, err := store.Query(t.Context(), "boss-1", mail.Query{ID: id, Limit: 1})
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	return got[0]
+}
+
+// inboxSession is a session for workspace ws-1, a child of boss-1, whose mail
+// is store and whose transcript is open.
+func inboxSession(t *testing.T, files Files, workspace string, store mailStore) *session {
+	t.Helper()
+	run, err := files.ReadRun()
+	require.NoError(t, err)
+	in := testInput(t, files, workspace, false)
+	in.Store = childOfBoss(stateDir(files))
+	in.Mail = store
+	s, err := openSession(in, &run)
+	require.NoError(t, err)
+	t.Cleanup(s.close)
+	s.tr, err = agent.OpenTranscript(files.Transcript(), s.redactor)
+	require.NoError(t, err)
+	return s
 }
 
 func TestDropUnanswered(t *testing.T) {
