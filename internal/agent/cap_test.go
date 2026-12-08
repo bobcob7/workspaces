@@ -22,6 +22,26 @@ func TestCapEvent(t *testing.T) {
 		require.NoError(t, CapEvent(&ev))
 		assert.Equal(t, payload, ev.Payload)
 	})
+	t.Run("leaves a line of exactly LineCap alone and cuts one of LineCap+1", func(t *testing.T) {
+		build := func(n int) Event {
+			return Event{Time: at, Step: 1, Kind: KindToolResult, Payload: map[string]any{"text": strings.Repeat("x", n)}}
+		}
+		base, err := encodeEvent(build(0))
+		require.NoError(t, err)
+		fill := LineCap - 1 - len(base)
+		exact := build(fill)
+		require.NoError(t, CapEvent(&exact))
+		raw, err := encodeEvent(exact)
+		require.NoError(t, err)
+		assert.Equal(t, LineCap, len(raw)+1)
+		assert.NotContains(t, string(raw), `"truncated"`)
+		over := build(fill + 1)
+		require.NoError(t, CapEvent(&over))
+		raw, err = encodeEvent(over)
+		require.NoError(t, err)
+		assert.LessOrEqual(t, len(raw)+1, LineCap)
+		assert.Contains(t, string(raw), `"truncated":true`)
+	})
 	t.Run("cuts a 100 KiB tool result to a line of at most LineCap with truncated true", func(t *testing.T) {
 		ev := Event{Time: at, Step: 1, Kind: KindToolResult, Payload: ToolResultEvent{
 			ID: "1", Name: "run", OK: true, Text: strings.Repeat("x", 100<<10),

@@ -1,8 +1,11 @@
 package agent
 
 import (
+	"bytes"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -50,7 +53,35 @@ func OpenTranscript(path string, r *tools.Redactor) (*Transcript, error) {
 	if r == nil {
 		r = tools.NewRedactor()
 	}
-	return &Transcript{file: f, redactor: r, seq: seq, size: info.Size()}, nil
+	t := &Transcript{file: f, redactor: r, seq: seq, size: info.Size()}
+	if t.size >= FileCap {
+		t.capped, err = hasSizeMarker(path, t.size)
+		if err != nil {
+			_ = f.Close()
+			return nil, fmt.Errorf("opening transcript: %w", err)
+		}
+	}
+	return t, nil
+}
+
+// sizeMarker is how the writer's size marker starts after the line head. A
+// quote inside a string value is escaped, so no payload text matches it.
+var sizeMarker = []byte(`"kind":"truncated","reason":"size"`)
+
+// hasSizeMarker reports whether the file holds the size marker. The writer
+// writes it at the first write once the file is at FileCap, so it always
+// starts at or after offset FileCap; only that tail is read.
+func hasSizeMarker(path string, size int64) (bool, error) {
+	rf, err := os.Open(path)
+	if err != nil {
+		return false, fmt.Errorf("reading transcript tail: %w", err)
+	}
+	defer func() { _ = rf.Close() }()
+	tail := make([]byte, size-FileCap)
+	if _, err := rf.ReadAt(tail, FileCap); err != nil && !errors.Is(err, io.EOF) {
+		return false, fmt.Errorf("reading transcript tail: %w", err)
+	}
+	return bytes.Contains(tail, sizeMarker), nil
 }
 
 // Write appends ev, with every string field redacted and capped (design

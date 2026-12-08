@@ -181,6 +181,55 @@ func TestTranscript_Write(t *testing.T) {
 		assert.Equal(t, "m-2", lines[4]["id"])
 		assert.NotContains(t, lines[4], "body")
 	})
+	t.Run("reopening a capped transcript twice leaves exactly one size marker", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "transcript.jsonl")
+		full := `{"v":1,"seq":1,"time":"2026-12-08T10:00:00Z","step":0,"kind":"start","pad":"` +
+			strings.Repeat("x", FileCap) + `"}` + "\n"
+		require.NoError(t, os.WriteFile(path, []byte(full), 0o600))
+		for range 3 {
+			tr, err := OpenTranscript(path, nil)
+			require.NoError(t, err)
+			require.NoError(t, tr.Write(Event{Kind: KindUsage, Payload: tokenUsage{InputTokens: 1}}))
+			require.NoError(t, tr.Close())
+		}
+		var markers, usages int
+		for i, line := range readJSONLines(t, path) {
+			assert.InDelta(t, i+1, line["seq"], 0)
+			switch line["kind"] {
+			case KindTruncated:
+				markers++
+			case KindUsage:
+				usages++
+			}
+		}
+		assert.Equal(t, 1, markers)
+		assert.Equal(t, 3, usages)
+	})
+	t.Run("keeps exactly the kinds of design 3.3 past FileCap", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "transcript.jsonl")
+		full := `{"v":1,"seq":1,"time":"2026-12-08T10:00:00Z","step":0,"kind":"start","pad":"` +
+			strings.Repeat("x", FileCap) + `"}` + "\n"
+		require.NoError(t, os.WriteFile(path, []byte(full), 0o600))
+		tr, err := OpenTranscript(path, nil)
+		require.NoError(t, err)
+		kept := []string{KindStart, KindUsage, KindResult, KindStructuredResult, KindBlocked,
+			KindInterrupted, KindRestart, KindExit, KindMessageIn, KindMessageOut}
+		dropped := []string{KindResponse, KindToolResult, KindNotice}
+		for _, kind := range append(append([]string{}, kept...), dropped...) {
+			require.NoError(t, tr.Write(Event{Kind: kind, Payload: map[string]any{"id": kind}}))
+		}
+		require.NoError(t, tr.Close())
+		got := map[string]bool{}
+		for _, line := range readJSONLines(t, path) {
+			got[line["kind"].(string)] = true
+		}
+		for _, kind := range kept {
+			assert.True(t, got[kind], "kept kind %s is present", kind)
+		}
+		for _, kind := range dropped {
+			assert.False(t, got[kind], "dropped kind %s is absent", kind)
+		}
+	})
 	t.Run("crossing FileCap while writing adds exactly one size marker, then drops the other kinds", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "transcript.jsonl")
 		const head = `{"v":1,"seq":1,"time":"2026-12-08T10:00:00Z","step":0,"kind":"start","pad":"`
