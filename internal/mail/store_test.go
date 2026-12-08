@@ -46,7 +46,6 @@ func logPath(dir string) string { return filepath.Join(dir, root, "mail", "log.j
 
 func TestFileStoreAppend(t *testing.T) {
 	ctx := t.Context()
-
 	t.Run("assigns id, seq, uuid, version, thread and time", func(t *testing.T) {
 		s, _ := newStore(t)
 		got, err := s.Append(ctx, root, agentMsg("a", "b", KindNote, "hi"))
@@ -62,7 +61,6 @@ func TestFileStoreAppend(t *testing.T) {
 		assert.Equal(t, int64(2), second.Seq)
 		assert.NotEqual(t, got.ID, second.ID)
 	})
-
 	t.Run("keeps a given id and thread", func(t *testing.T) {
 		s, _ := newStore(t)
 		m := agentMsg("a", "b", KindNote, "x")
@@ -73,7 +71,6 @@ func TestFileStoreAppend(t *testing.T) {
 		assert.Equal(t, "m-T", got.Thread)
 		assert.Equal(t, UUIDFor("m-GIVEN"), got.UUID)
 	})
-
 	t.Run("a repeated id is a duplicate", func(t *testing.T) {
 		s, _ := newStore(t)
 		m := agentMsg("a", "b", KindNote, "x")
@@ -85,7 +82,6 @@ func TestFileStoreAppend(t *testing.T) {
 		require.ErrorIs(t, err, ErrDuplicate)
 		assert.Equal(t, first, again)
 	})
-
 	t.Run("creates the directory 0700 and the files 0600", func(t *testing.T) {
 		if runtime.GOOS == "windows" {
 			t.Skip("modes are POSIX")
@@ -103,7 +99,6 @@ func TestFileStoreAppend(t *testing.T) {
 			assert.Equal(t, want, fi.Mode().Perm(), p)
 		}
 	})
-
 	t.Run("writes one JSON line tagged message", func(t *testing.T) {
 		s, dir := newStore(t)
 		got, err := s.Append(ctx, root, agentMsg("a", "b", KindNote, "x"))
@@ -118,7 +113,6 @@ func TestFileStoreAppend(t *testing.T) {
 		require.NotNil(t, line.Message)
 		assert.Equal(t, got, *line.Message)
 	})
-
 	t.Run("a repeated idempotency key from the same sender returns the stored message", func(t *testing.T) {
 		s, dir := newStore(t)
 		m := agentMsg("a", "b", KindNote, "x")
@@ -134,7 +128,6 @@ func TestFileStoreAppend(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 1, strings.Count(string(raw), "\n"))
 	})
-
 	t.Run("the same key from another sender or an empty key is no duplicate", func(t *testing.T) {
 		s, _ := newStore(t)
 		m := agentMsg("a", "b", KindNote, "x")
@@ -155,7 +148,6 @@ func TestFileStoreAppend(t *testing.T) {
 			require.NoError(t, err)
 		}
 	})
-
 	t.Run("a person's key is scoped to the person party", func(t *testing.T) {
 		s, _ := newStore(t)
 		m := Message{Kind: KindNote, From: Party{Kind: PartyPerson}, To: Party{Kind: PartyAgent, Workspace: "b"}, IdempotencyKey: "k"}
@@ -167,7 +159,6 @@ func TestFileStoreAppend(t *testing.T) {
 		_, err = s.Append(ctx, root, m)
 		require.NoError(t, err)
 	})
-
 	t.Run("rejects an unknown kind and a bad root", func(t *testing.T) {
 		s, _ := newStore(t)
 		_, err := s.Append(ctx, root, agentMsg("a", "b", Kind("shout"), "x"))
@@ -177,7 +168,6 @@ func TestFileStoreAppend(t *testing.T) {
 			require.Error(t, err, bad)
 		}
 	})
-
 	t.Run("a log that does not end in a newline gets one first", func(t *testing.T) {
 		s, dir := newStore(t)
 		require.NoError(t, os.MkdirAll(filepath.Dir(logPath(dir)), 0o700))
@@ -191,7 +181,6 @@ func TestFileStoreAppend(t *testing.T) {
 		assert.Equal(t, got.ID, entries[0].ID)
 		assert.Len(t, s.Warnings(), 1)
 	})
-
 	t.Run("gives up when the lock is held and the context ends", func(t *testing.T) {
 		s, dir := newStore(t)
 		unlock, err := lockfile.Exclusive(ctx, filepath.Join(dir, root, "mail", "lock"))
@@ -206,7 +195,6 @@ func TestFileStoreAppend(t *testing.T) {
 
 func TestFileStoreReceipt(t *testing.T) {
 	ctx := t.Context()
-
 	t.Run("folds written then delivered then read to read", func(t *testing.T) {
 		s, _ := newStore(t)
 		m, err := s.Append(ctx, root, agentMsg("a", "b", KindNote, "x"))
@@ -226,7 +214,6 @@ func TestFileStoreReceipt(t *testing.T) {
 		assert.Equal(t, StateRead, es[0].State)
 		assert.Equal(t, last, es[0].StateAt)
 	})
-
 	t.Run("a later receipt wins in log order", func(t *testing.T) {
 		s, _ := newStore(t)
 		m, _ := s.Append(ctx, root, agentMsg("a", "b", KindNote, "x"))
@@ -235,7 +222,6 @@ func TestFileStoreReceipt(t *testing.T) {
 		es, _ := s.Query(ctx, root, Query{ID: m.ID})
 		assert.Equal(t, StateQueued, es[0].State)
 	})
-
 	t.Run("stamps the time from the clock when At is zero", func(t *testing.T) {
 		s, _ := newStore(t)
 		m, _ := s.Append(ctx, root, agentMsg("a", "b", KindNote, "x")) // clock tick 1
@@ -243,7 +229,6 @@ func TestFileStoreReceipt(t *testing.T) {
 		es, _ := s.Query(ctx, root, Query{ID: m.ID})
 		assert.Equal(t, t0.Add(2*time.Second), es[0].StateAt)
 	})
-
 	t.Run("an unknown id is ErrNoMessage and writes nothing", func(t *testing.T) {
 		s, dir := newStore(t)
 		_, err := s.Append(ctx, root, agentMsg("a", "b", KindNote, "x"))
@@ -254,13 +239,11 @@ func TestFileStoreReceipt(t *testing.T) {
 		after, _ := os.ReadFile(logPath(dir))
 		assert.Equal(t, before, after)
 	})
-
 	t.Run("an unknown state is refused", func(t *testing.T) {
 		s, _ := newStore(t)
 		m, _ := s.Append(ctx, root, agentMsg("a", "b", KindNote, "x"))
 		require.Error(t, s.Receipt(ctx, root, Receipt{ID: m.ID, State: State("lost")}))
 	})
-
 	t.Run("an answer marks its question answered, and the state sticks", func(t *testing.T) {
 		s, _ := newStore(t)
 		q, err := s.Append(ctx, root, agentMsg("a", "b", KindQuestion, "which?"))
@@ -276,7 +259,6 @@ func TestFileStoreReceipt(t *testing.T) {
 		assert.Equal(t, a.ID, es[0].Answer)
 		assert.Equal(t, a.CreatedAt, es[0].StateAt)
 	})
-
 	t.Run("a decision marks its approval request answered", func(t *testing.T) {
 		s, _ := newStore(t)
 		req, _ := s.Append(ctx, root, Message{Kind: KindApprovalRequest, From: Party{Kind: PartyWS}, To: Party{Kind: PartyAgent, Workspace: "p"}})
@@ -288,7 +270,6 @@ func TestFileStoreReceipt(t *testing.T) {
 		assert.Equal(t, StateAnswered, es[0].State)
 		assert.Equal(t, d.ID, es[0].Answer)
 	})
-
 	t.Run("the first answer wins", func(t *testing.T) {
 		s, _ := newStore(t)
 		q, _ := s.Append(ctx, root, agentMsg("a", "b", KindQuestion, "?"))
@@ -304,7 +285,6 @@ func TestFileStoreReceipt(t *testing.T) {
 		assert.Equal(t, f.ID, es[0].Answer)
 		assert.Equal(t, f.CreatedAt, es[0].StateAt)
 	})
-
 	t.Run("stores a receipt time in UTC", func(t *testing.T) {
 		s, _ := newStore(t)
 		m, _ := s.Append(ctx, root, agentMsg("a", "b", KindNote, "x"))
@@ -313,7 +293,6 @@ func TestFileStoreReceipt(t *testing.T) {
 		es, _ := s.Query(ctx, root, Query{ID: m.ID})
 		assert.Equal(t, at.UTC(), es[0].StateAt)
 	})
-
 	t.Run("a note with reply_to does not answer anything", func(t *testing.T) {
 		s, _ := newStore(t)
 		q, _ := s.Append(ctx, root, agentMsg("a", "b", KindQuestion, "?"))
@@ -329,7 +308,6 @@ func TestFileStoreReceipt(t *testing.T) {
 
 func TestFileStoreQuery(t *testing.T) {
 	ctx := t.Context()
-
 	seed := func(t *testing.T) (*FileStore, []Message) {
 		t.Helper()
 		s, _ := newStore(t)
@@ -354,7 +332,6 @@ func TestFileStoreQuery(t *testing.T) {
 		}
 		return out
 	}
-
 	t.Run("empty log and missing root give nothing", func(t *testing.T) {
 		s, dir := newStore(t)
 		es, err := s.Query(ctx, root, Query{})
@@ -363,14 +340,12 @@ func TestFileStoreQuery(t *testing.T) {
 		_, err = os.Stat(filepath.Join(dir, root))
 		assert.True(t, os.IsNotExist(err), "a read must not create the root's state")
 	})
-
 	t.Run("returns everything in seq order", func(t *testing.T) {
 		s, _ := seed(t)
 		es, err := s.Query(ctx, root, Query{})
 		require.NoError(t, err)
 		assert.Equal(t, []string{"1", "2", "3", "4"}, bodies(es))
 	})
-
 	t.Run("filters", func(t *testing.T) {
 		s, ms := seed(t)
 		cases := []struct {
@@ -399,7 +374,6 @@ func TestFileStoreQuery(t *testing.T) {
 			})
 		}
 	})
-
 	t.Run("filters by state", func(t *testing.T) {
 		s, ms := seed(t)
 		require.NoError(t, s.Receipt(ctx, root, Receipt{ID: ms[0].ID, State: StateDelivered}))
@@ -411,7 +385,6 @@ func TestFileStoreQuery(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []string{"2", "4"}, bodies(es))
 	})
-
 	t.Run("party matches messages to the party as well as from it", func(t *testing.T) {
 		s, _ := newStore(t)
 		_, err := s.Append(ctx, root, Message{Kind: KindQuestion, Body: "up", From: Party{Kind: PartyAgent, Workspace: "a"}, To: Party{Kind: PartyPerson}})
@@ -424,7 +397,6 @@ func TestFileStoreQuery(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []string{"up", "down"}, bodies(es))
 	})
-
 	t.Run("limit defaults to 200 and is capped at 1000", func(t *testing.T) {
 		s, dir := newStore(t)
 		require.NoError(t, os.MkdirAll(filepath.Dir(logPath(dir)), 0o700))
@@ -457,7 +429,6 @@ func TestFileStoreWarnings(t *testing.T) {
 	good2 := `{"message":{"v":1,"id":"m-2","seq":2,"kind":"note","from":{"kind":"person"},"to":{"kind":"agent","workspace":"b"}}}`
 	content := strings.Join([]string{good1, `not json`, `{"neither":true}`, ``, `{"receipt":{"id":"m-1","state":"read","at":"2026-12-08T10:00:00Z"}}`, `{"receipt":{"id":"m-gone","state":"read"}}`, good2}, "\n") + "\n"
 	require.NoError(t, os.WriteFile(logPath(dir), []byte(content), 0o600))
-
 	es, err := s.Query(ctx, root, Query{})
 	require.NoError(t, err, "a bad line is never fatal")
 	require.Len(t, es, 2)
@@ -469,7 +440,6 @@ func TestFileStoreWarnings(t *testing.T) {
 	assert.Contains(t, w[1], "line 3")
 	assert.Contains(t, w[2], "line 6")
 	assert.Contains(t, w[0], root)
-
 	t.Run("appending still works and returns a copy of the warnings", func(t *testing.T) {
 		got, err := s.Append(ctx, root, agentMsg("a", "b", KindNote, "x"))
 		require.NoError(t, err)
@@ -499,7 +469,6 @@ func TestFileStoreProcesses(t *testing.T) {
 	const per = 500
 	script := filepath.Join(t.TempDir(), "append.sh")
 	exectest.WriteScript(t, script, "#!/bin/sh\nexec \"$MAIL_TEST_BIN\" -test.run '^TestHelperAppend$' -test.count=1\n")
-
 	var cmds []*exec.Cmd
 	var outs []*strings.Builder
 	for _, who := range []string{"p1", "p2"} {
@@ -514,7 +483,6 @@ func TestFileStoreProcesses(t *testing.T) {
 	for i, cmd := range cmds {
 		require.NoError(t, cmd.Wait(), outs[i].String())
 	}
-
 	s := NewFileStore(dir, time.Now)
 	es, err := s.Query(t.Context(), root, Query{Limit: 1000})
 	require.NoError(t, err)
@@ -532,7 +500,6 @@ func TestFileStoreProcesses(t *testing.T) {
 	assert.Len(t, ids, 2*per)
 	assert.Equal(t, map[string]int{"p1": per, "p2": per}, counts)
 	assert.Empty(t, s.Warnings())
-
 	f, err := os.Open(logPath(dir))
 	require.NoError(t, err)
 	defer func() { _ = f.Close() }()

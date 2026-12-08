@@ -59,7 +59,6 @@ func TestMessageJSON(t *testing.T) {
 		require.NoError(t, json.Unmarshal(b, &back))
 		assert.Equal(t, m, back)
 	})
-
 	t.Run("keeps data as raw JSON", func(t *testing.T) {
 		m := Message{ID: "m-1", Data: []byte(`{"a":[1,2]}`)}
 		b, err := json.Marshal(m)
@@ -69,7 +68,6 @@ func TestMessageJSON(t *testing.T) {
 		require.NoError(t, json.Unmarshal(b, &back))
 		assert.JSONEq(t, `{"a":[1,2]}`, string(back.Data))
 	})
-
 	t.Run("flattens the message into an entry", func(t *testing.T) {
 		b, err := json.Marshal(Entry{ID: "m-1", State: StateRead, Answer: "m-2"})
 		require.NoError(t, err)
@@ -91,7 +89,6 @@ func TestErrors(t *testing.T) {
 		assert.Equal(t, 12*time.Second, rl.RetryAfter)
 		assert.Contains(t, rl.Error(), "12s")
 	})
-
 	t.Run("sentinels are distinct", func(t *testing.T) {
 		all := []error{ErrDuplicate, ErrNoMessage, ErrTooLarge, ErrRateLimited, ErrTooManyOpen, ErrFull, ErrAlreadyAnswered}
 		for i, a := range all {

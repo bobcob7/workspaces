@@ -23,7 +23,6 @@ func TestNewID(t *testing.T) {
 		require.NoError(t, err)
 		assert.Regexp(t, idPattern, id)
 	})
-
 	t.Run("encodes 48 bits of milliseconds then the random bits", func(t *testing.T) {
 		// ms = 0, rnd = 0 gives all zeros.
 		id, err := NewID(time.UnixMilli(0), bytes.NewReader(make([]byte, 10)))
@@ -44,7 +43,6 @@ func TestNewID(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "m-7"+strings.Repeat("Z", 25), id)
 	})
-
 	t.Run("sorts by time", func(t *testing.T) {
 		base := time.UnixMilli(1_700_000_000_000)
 		var ids []string
@@ -55,7 +53,6 @@ func TestNewID(t *testing.T) {
 		}
 		assert.True(t, sort.StringsAreSorted(ids))
 	})
-
 	t.Run("is unique across 10000 ids from real randomness", func(t *testing.T) {
 		seen := make(map[string]bool, 10000)
 		now := time.UnixMilli(1_700_000_000_000)
@@ -66,14 +63,12 @@ func TestNewID(t *testing.T) {
 			seen[id] = true
 		}
 	})
-
 	t.Run("refuses a time that does not fit 48 bits", func(t *testing.T) {
 		_, err := NewID(time.UnixMilli(1<<48), bytes.NewReader(make([]byte, 10)))
 		require.Error(t, err)
 		_, err = NewID(time.UnixMilli(-1), bytes.NewReader(make([]byte, 10)))
 		require.Error(t, err)
 	})
-
 	t.Run("wraps a failing reader", func(t *testing.T) {
 		boom := errors.New("boom")
 		_, err := NewID(time.UnixMilli(1), iotest.ErrReader(boom))
@@ -85,17 +80,14 @@ func TestNewID(t *testing.T) {
 
 func TestUUIDFor(t *testing.T) {
 	uuidPattern := regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
-
 	t.Run("is a version 8 variant 10 uuid", func(t *testing.T) {
 		assert.Regexp(t, uuidPattern, UUIDFor("m-01JFA2C7XK3M9V0T8R4Q6W2B1D"))
 	})
-
 	t.Run("is stable per id and differs between ids", func(t *testing.T) {
 		a := UUIDFor("m-A")
 		assert.Equal(t, a, UUIDFor("m-A"))
 		assert.NotEqual(t, a, UUIDFor("m-B"))
 	})
-
 	t.Run("is derived from the SHA-256 of the id", func(t *testing.T) {
 		// Pinned: the first 16 bytes of sha256("m-A") with the version and variant bits set.
 		assert.Equal(t, "437605f3-8837-8949-8f00-19afb1053eeb", UUIDFor("m-A"))
