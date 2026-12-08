@@ -486,7 +486,7 @@ func (a *App) approveChild(ctx context.Context, q *mail.Entry, d *mail.Decision)
 		return ""
 	}
 	if remote, ok := errors.AsType[*daemon.RemoteError](err); ok && (remote.Code == "no_approval" || remote.Code == "session_not_running") {
-		return fmt.Sprintf("%s is no longer waiting on this request (it timed out and was denied, or the session ended); the decision is stored", q.From.Workspace)
+		return q.From.Workspace + " is no longer waiting on this request (it timed out and was denied, or the session ended); the decision is stored"
 	}
 	return fmt.Sprintf("the decision is stored but %s could not be told: %v", q.From.Workspace, err)
 }
