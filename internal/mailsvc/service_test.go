@@ -102,6 +102,13 @@ func (s *memStore) append(_ context.Context, _ string, m mail.Message) (mail.Mes
 	}
 	m.V, m.CreatedAt = mail.Version, testNow
 	s.appends = append(s.appends, m)
+	if m.ReplyTo != "" && (m.Kind == mail.KindAnswer || m.Kind == mail.KindDecision) {
+		for i := range s.entries {
+			if s.entries[i].ID == m.ReplyTo && s.entries[i].State != mail.StateAnswered {
+				s.entries[i].State, s.entries[i].Answer = mail.StateAnswered, m.ID
+			}
+		}
+	}
 	s.entries = append(s.entries, mail.Entry{Message: m, State: mail.StateQueued})
 	return m, nil
 }
@@ -129,10 +136,16 @@ func (s *memStore) query(_ context.Context, _ string, q mail.Query) ([]mail.Entr
 			q.From != "" && e.From.Workspace != q.From,
 			q.To != "" && e.To.Workspace != q.To,
 			q.Party != "" && e.From.Kind != q.Party && e.To.Kind != q.Party,
+			q.Thread != "" && e.Thread != q.Thread,
+			e.Seq <= q.AfterSeq,
+			len(q.Kinds) > 0 && !slices.Contains(q.Kinds, e.Kind),
 			len(q.States) > 0 && !slices.Contains(q.States, e.State):
 			continue
 		}
 		out = append(out, e)
+		if q.Limit > 0 && len(out) >= q.Limit {
+			break
+		}
 	}
 	return out, nil
 }

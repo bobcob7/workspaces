@@ -1,0 +1,66 @@
+package mailsvc
+
+import (
+	"context"
+	"sync"
+
+	"github.com/bobcob7/workspaces/internal/mail"
+)
+
+// NotifyingStore is a Store that broadcasts, per root, after an Append or a
+// Receipt succeeds, so a long-poll blocks on a channel instead of polling the
+// mailbox (design §4.8). The daemon hands this one store to the service and to
+// delivery, so a write by either wakes the other's waiters.
+type NotifyingStore struct {
+	Store
+
+	mu    sync.Mutex
+	waits map[string]chan struct{}
+}
+
+// NewNotifyingStore returns s with the broadcast added.
+func NewNotifyingStore(s Store) *NotifyingStore {
+	return &NotifyingStore{Store: s, waits: map[string]chan struct{}{}}
+}
+
+// Changed returns a channel that is closed at the next successful write to
+// root's mailbox. Ask for it before reading, then read, then wait on it: a
+// write between the read and the wait still closes it.
+func (n *NotifyingStore) Changed(root string) <-chan struct{} {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	ch, ok := n.waits[root]
+	if !ok {
+		ch = make(chan struct{})
+		n.waits[root] = ch
+	}
+	return ch
+}
+
+// broadcast wakes everyone waiting on root.
+func (n *NotifyingStore) broadcast(root string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if ch, ok := n.waits[root]; ok {
+		close(ch)
+		delete(n.waits, root)
+	}
+}
+
+// Append stores m and wakes root's waiters. A duplicate or a refusal wakes nobody.
+func (n *NotifyingStore) Append(ctx context.Context, root string, m mail.Message) (mail.Message, error) { //nolint:gocritic // hugeParam: the signature of mail.Store.
+	got, err := n.Store.Append(ctx, root, m)
+	if err == nil {
+		n.broadcast(root)
+	}
+	return got, err //nolint:wrapcheck // the store's error is the answer, unchanged.
+}
+
+// Receipt records r and wakes root's waiters.
+func (n *NotifyingStore) Receipt(ctx context.Context, root string, r mail.Receipt) error { //nolint:gocritic // hugeParam: the signature of mail.Store.
+	err := n.Store.Receipt(ctx, root, r)
+	if err == nil {
+		n.broadcast(root)
+	}
+	return err //nolint:wrapcheck // the store's error is the answer, unchanged.
+}

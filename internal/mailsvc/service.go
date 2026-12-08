@@ -33,6 +33,8 @@ type Service struct {
 	clock     func() time.Time
 	interrupt Interrupter
 	log       *slog.Logger
+	polls     *pollSet
+	changes   *NotifyingStore
 }
 
 // Option customizes a Service.
@@ -45,9 +47,16 @@ func WithInterrupter(i Interrupter) Option { return func(s *Service) { s.interru
 // WithLogger sets the logger; the default discards.
 func WithLogger(l *slog.Logger) Option { return func(s *Service) { s.log = l } }
 
-// New returns a Service over store. clock gives the time of a send.
+// New returns a Service over store. clock gives the time of a send. The store
+// is wrapped in a NotifyingStore unless it is one already, so that what the
+// service writes wakes its own long-polls; the daemon passes the same
+// NotifyingStore to delivery (design §4.8).
 func New(store Store, tree Tree, notify Notifier, clock func() time.Time, opts ...Option) *Service {
-	s := &Service{store: store, tree: tree, notify: notify, clock: clock, log: slog.New(slog.DiscardHandler)}
+	changes, ok := store.(*NotifyingStore)
+	if !ok {
+		changes = NewNotifyingStore(store)
+	}
+	s := &Service{store: changes, changes: changes, tree: tree, notify: notify, clock: clock, log: slog.New(slog.DiscardHandler), polls: newPollSet()}
 	for _, o := range opts {
 		o(s)
 	}
