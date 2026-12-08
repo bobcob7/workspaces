@@ -286,15 +286,13 @@ func TestApp_runMachineSearch_edges(t *testing.T) {
 			writeSearchLines(t, e, id, nudgeLine(t, 1, "needle in "+id), nudgeLine(t, 2, "needle again in "+id))
 		}
 		got := runSearch(t, e, "needle", searchOpts())
-		var order []string
+		ids := make([]string, 0, len(got.Hits))
 		for _, h := range got.Hits {
-			if len(order) == 0 || order[len(order)-1] != h.ID {
-				order = append(order, h.ID)
-			}
+			ids = append(ids, h.ID)
 		}
-		require.Len(t, got.Hits, 8)
-		assert.Equal(t, "plan", order[0])
-		assert.Len(t, order, 4)
+		// The caller first, then its descendants in listing order (not
+		// the order the transcripts were written in).
+		assert.Equal(t, []string{"plan", "plan", "a", "a", "b", "b", "a1", "a1"}, ids)
 	})
 	t.Run("a final line with no newline is still searched", func(t *testing.T) {
 		e := logsApp(t, nil, &claudeClientMock{})
