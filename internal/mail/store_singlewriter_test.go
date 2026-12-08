@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,10 +18,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func newSingleStore(t *testing.T, clock func() time.Time, opts ...Option) (*FileStore, string) {
+func newSingleStore(t *testing.T, clock func() time.Time) (*FileStore, string) {
 	t.Helper()
 	dir := t.TempDir()
-	return NewFileStore(dir, clock, append([]Option{WithSingleWriter()}, opts...)...), dir
+	return NewFileStore(dir, clock, WithSingleWriter()), dir
 }
 
 func steppingClock() func() time.Time {
@@ -210,7 +211,7 @@ func TestSingleWriterLimitsUnderConcurrency(t *testing.T) {
 	}
 	t.Run("the rate limit stops at exactly 30 a minute", func(t *testing.T) {
 		stored, limited, _ := run(t, func(i int) Message {
-			return agentMsg("a", "b", KindNote, fmt.Sprint(i))
+			return agentMsg("a", "b", KindNote, strconv.Itoa(i))
 		})
 		assert.Equal(t, RateLimitPerMinute, stored)
 		assert.Equal(t, writers-RateLimitPerMinute, limited)

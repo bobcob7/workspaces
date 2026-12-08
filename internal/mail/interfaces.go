@@ -4,7 +4,8 @@ import "context"
 
 //go:generate go tool moq -out moq_test.go . Store
 
-// Store is the mailbox. FileStore is the only implementation; ADR 0094 turns
+// Store is the mailbox. FileStore is the only implementation; the daemon
+// builds it with WithSingleWriter and owns the log (design §4.4); ADR 0094 turns
 // it into two tables without changing callers.
 type Store interface {
 	// Append assigns ID (when empty), Seq, UUID, Thread (when empty), V and

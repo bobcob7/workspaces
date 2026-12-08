@@ -38,6 +38,14 @@ type logLine struct {
 	Receipt *Receipt `json:"receipt,omitempty"`
 }
 
+// folded is a log read and folded.
+type folded struct {
+	entries []Entry
+	byID    map[string]int
+	lastSeq int64
+	lines   int // lines read or written so far, for warnings
+}
+
 // FileStore is the Store over CONFIG_DIR/state/<root>/mail/log.jsonl, under
 // the lock beside it (design §4.4). Several processes may use one log.
 type FileStore struct {
@@ -140,14 +148,14 @@ func (s *FileStore) Append(ctx context.Context, root string, m Message) (Message
 
 // appendSingle appends under the root's mutex and folds the line into its view.
 func (s *FileStore) appendSingle(root, dir string, m Message) (Message, error) { //nolint:gocritic // hugeParam: as Append.
-	if err := makeMailDir(dir); err != nil {
-		return Message{}, err
+	if mkErr := makeMailDir(dir); mkErr != nil {
+		return Message{}, mkErr
 	}
 	rv := s.view(root)
 	rv.mu.Lock()
 	defer rv.mu.Unlock()
-	if err := s.ensureLoaded(rv, root, dir); err != nil {
-		return Message{}, err
+	if loadErr := s.ensureLoaded(rv, root, dir); loadErr != nil {
+		return Message{}, loadErr
 	}
 	return s.appendTo(rv.lg, root, dir, m, true)
 }
@@ -174,7 +182,7 @@ func (s *FileStore) appendTo(lg *folded, root, dir string, m Message, fold bool)
 }
 
 // write appends l to the log and, when fold is set, applies the same bytes to lg.
-func (s *FileStore) write(lg *folded, root, dir string, l logLine, fold bool) error { //nolint:gocritic // hugeParam: a small struct of pointers.
+func (s *FileStore) write(lg *folded, root, dir string, l logLine, fold bool) error {
 	b, err := json.Marshal(l)
 	if err != nil {
 		return fmt.Errorf("encoding a mailbox line: %w", err)
@@ -226,7 +234,7 @@ func (s *FileStore) loadSingle(root, dir string) (*folded, error) {
 	}
 	if keep := goodPrefix(raw); keep < len(raw) {
 		s.warn(fmt.Sprintf("mailbox %s: torn last line (%d bytes) truncated off the log", root, len(raw)-keep))
-		if err := os.Truncate(path, int64(keep)); err != nil { //nolint:gosec // G703: path is inside a validated mailbox directory.
+		if err := os.Truncate(path, int64(keep)); err != nil {
 			return nil, fmt.Errorf("truncating the mailbox log: %w", err)
 		}
 		raw = raw[:keep]
@@ -288,14 +296,14 @@ func (s *FileStore) Receipt(ctx context.Context, root string, r Receipt) error {
 		return err
 	}
 	if s.single {
-		if err := makeMailDir(dir); err != nil {
-			return err
+		if mkErr := makeMailDir(dir); mkErr != nil {
+			return mkErr
 		}
 		rv := s.view(root)
 		rv.mu.Lock()
 		defer rv.mu.Unlock()
-		if err := s.ensureLoaded(rv, root, dir); err != nil {
-			return err
+		if loadErr := s.ensureLoaded(rv, root, dir); loadErr != nil {
+			return loadErr
 		}
 		return s.receiptTo(rv.lg, root, dir, &r, true)
 	}
@@ -335,8 +343,8 @@ func (s *FileStore) Query(ctx context.Context, root string, q Query) ([]Entry, e
 		rv := s.view(root)
 		rv.mu.Lock()
 		defer rv.mu.Unlock()
-		if err := s.ensureLoaded(rv, root, dir); err != nil {
-			return nil, err
+		if loadErr := s.ensureLoaded(rv, root, dir); loadErr != nil {
+			return nil, loadErr
 		}
 		return rv.lg.query(&q), nil
 	}
@@ -411,14 +419,6 @@ func makeMailDir(dir string) error {
 		return fmt.Errorf("restricting the mailbox directory: %w", err)
 	}
 	return nil
-}
-
-// folded is a log read and folded.
-type folded struct {
-	entries []Entry
-	byID    map[string]int
-	lastSeq int64
-	lines   int // lines read or written so far, for warnings
 }
 
 // load reads the log of dir and folds receipts onto messages. The caller
