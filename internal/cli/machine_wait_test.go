@@ -740,10 +740,10 @@ func TestApp_runMachineWaitQuestions(t *testing.T) {
 		a, b := items[0], items[1]
 		assert.Equal(t, "input", a["outcome"])
 		assert.Equal(t, map[string]any{"reason": "input", "detail": "question " + q.ID + ": Which endpoint?"}, a["blocked"])
-		assert.Equal(t, "child_input", a["error"].(map[string]any)["code"])
-		msgs := a["messages"].([]any)
+		assert.Equal(t, "child_input", asMap(t, a["error"])["code"])
+		msgs := asList(t, a["messages"])
 		require.Len(t, msgs, 1)
-		m := msgs[0].(map[string]any)
+		m := asMap(t, msgs[0])
 		assert.Equal(t, q.ID, m["id"])
 		assert.Equal(t, "question", m["kind"])
 		assert.Equal(t, "a", m["from"])
@@ -764,7 +764,7 @@ func TestApp_runMachineWaitQuestions(t *testing.T) {
 		requireCode(t, codeChildInput, e.app.runMachineWait(t.Context(), []string{"a"}, waitOptions(time.Minute)))
 		items := waitItems(t, e.stdout.String())
 		assert.Equal(t, "input", items[0]["outcome"])
-		assert.Equal(t, "a1", items[0]["messages"].([]any)[0].(map[string]any)["from"])
+		assert.Equal(t, "a1", asMap(t, asList(t, items[0]["messages"])[0])["from"])
 	})
 	t.Run("an approval request is outcome approval", func(t *testing.T) {
 		e := newWaitApp(t)
@@ -782,7 +782,7 @@ func TestApp_runMachineWaitQuestions(t *testing.T) {
 		seed(t, e, &mail.Message{Kind: mail.KindQuestion, From: agentParty("a"), To: agentParty("plan"), Body: strings.Repeat("x", 100)})
 		scriptListing(e, working)
 		requireCode(t, codeChildInput, e.app.runMachineWait(t.Context(), []string{"a"}, waitOptions(time.Minute)))
-		detail := waitItems(t, e.stdout.String())[0]["blocked"].(map[string]any)["detail"].(string)
+		detail := asString(t, asMap(t, waitItems(t, e.stdout.String())[0]["blocked"])["detail"])
 		assert.True(t, strings.HasSuffix(detail, ": "+strings.Repeat("x", 80)), detail)
 	})
 	t.Run("--ignore-questions keeps waiting as before", func(t *testing.T) {

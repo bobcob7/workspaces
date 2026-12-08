@@ -10,13 +10,35 @@ import (
 )
 
 // warningsOf is the warnings in the JSON object a verb printed.
+// asMap, asList and asString are v as the JSON type it must be.
+func asMap(t *testing.T, v any) map[string]any {
+	t.Helper()
+	m, ok := v.(map[string]any)
+	require.True(t, ok, "not an object: %v", v)
+	return m
+}
+
+func asList(t *testing.T, v any) []any {
+	t.Helper()
+	l, ok := v.([]any)
+	require.True(t, ok, "not a list: %v", v)
+	return l
+}
+
+func asString(t *testing.T, v any) string {
+	t.Helper()
+	str, ok := v.(string)
+	require.True(t, ok, "not a string: %v", v)
+	return str
+}
+
 func hintWarnings(t *testing.T, out map[string]any) []string {
 	t.Helper()
 	raw, ok := out["warnings"].([]any)
 	require.True(t, ok, "no warnings in %v", out)
 	got := make([]string, 0, len(raw))
 	for _, w := range raw {
-		got = append(got, w.(string))
+		got = append(got, asString(t, w))
 	}
 	return got
 }
@@ -109,9 +131,9 @@ func TestMachineChildrenMessages(t *testing.T) {
 		code, out := runMail(t, e, "children", "--all")
 		require.Equal(t, exitOK, code, e.stderr.String())
 		got := map[string]map[string]any{}
-		for _, w := range out["workspaces"].([]any) {
-			item := w.(map[string]any)
-			got[item["id"].(string)] = item
+		for _, w := range asList(t, out["workspaces"]) {
+			item := asMap(t, w)
+			got[asString(t, item["id"])] = item
 		}
 		return got
 	}
@@ -122,7 +144,7 @@ func TestMachineChildrenMessages(t *testing.T) {
 		for _, id := range []string{"a", "a1"} {
 			msgs, ok := kids[id]["messages"].([]any)
 			require.True(t, ok, "%s: %v", id, kids[id])
-			m := msgs[0].(map[string]any)
+			m := asMap(t, msgs[0])
 			assert.Equal(t, q.ID, m["id"])
 			assert.Equal(t, "Deep?", m["subject"])
 			assert.Equal(t, []any{"x", "y"}, m["options"])

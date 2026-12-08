@@ -16,12 +16,20 @@ import (
 // blocked detail when it has no subject (design §6.3).
 const maxAskDetail = 80
 
-// mailVerbs are the ws machine verbs that don't add the unread hint: they
-// read or write the mailbox themselves (design §6.4).
-var mailVerbs = map[string]bool{"send": true, "ask": true, "reply": true, "inbox": true}
+// isMailVerb is whether name is a ws machine verb that reads or writes the
+// mailbox itself, and so doesn't add the unread hint (design §6.4).
+func isMailVerb(name string) bool {
+	switch name {
+	case "send", "ask", "reply", "inbox":
+		return true
+	}
+	return false
+}
 
 // unreadStates are the states of a message its recipient has not read yet.
-var unreadStates = []mail.State{mail.StateQueued, mail.StateWritten, mail.StateDelivered, mail.StateHeld}
+func unreadStates() []mail.State {
+	return []mail.State{mail.StateQueued, mail.StateWritten, mail.StateDelivered, mail.StateHeld}
+}
 
 // isClosed is whether a question or approval request no longer takes an
 // answer: answered, expired, cancelled, or past its expiry.
@@ -34,7 +42,7 @@ func isClosed(e *mail.Entry, now time.Time) bool {
 func hintApplies(cmd *cobra.Command) bool {
 	for c := cmd; c != nil && c.Parent() != nil; c = c.Parent() {
 		if c.Name() == "machine" && c.Parent().Parent() == nil {
-			return !mailVerbs[cmd.Name()] || cmd.Parent() != c
+			return !isMailVerb(cmd.Name()) || cmd.Parent() != c
 		}
 	}
 	return false
@@ -51,7 +59,7 @@ func (a *App) addMailHint(ctx context.Context, cmd *cobra.Command) {
 	if err != nil {
 		return
 	}
-	entries, err := a.queryAll(ctx, m.root, &mail.Query{To: m.id, States: unreadStates})
+	entries, err := a.queryAll(ctx, m.root, &mail.Query{To: m.id, States: unreadStates()})
 	if err != nil {
 		return
 	}
