@@ -55,16 +55,22 @@ export const endpointLabel = (run: WsRunner): string | null => {
 export const isDaemonRunner = (entry: Entry): boolean => entry.runner === "ws" || entry.runner === "claude-headless";
 
 /**
- * Why a daemon runner can't be stopped through the local daemon, as a phrase
- * that follows "<name> has " or "There is "; undefined when it can. The stop
- * thunk and the Stop runner menu item both read it, so they never disagree.
+ * What stopping a daemon runner goes through: the local workspace's id, or the
+ * reason there is none, as a phrase that follows "<name> has " or "There is ".
+ * The stop thunk and the Stop runner menu item both read it, so they never
+ * disagree.
  */
-export const runnerStopBlock = (entry: Entry): string | undefined => {
+export type RunnerStopTarget = { readonly workspaceId: string; readonly blocked?: undefined } | { readonly blocked: string };
+
+export const runnerStopTarget = (entry: Entry): RunnerStopTarget => {
   if (entry.environment !== "local") {
-    return `no local workspace to stop it through (it runs on ${entry.environment})`;
+    return { blocked: `no local workspace to stop it through (it runs on ${entry.environment})` };
   }
-  return entry.workspaceId === null ? "no local workspace to stop it through" : undefined;
+  return entry.workspaceId === null ? { blocked: "no local workspace to stop it through" } : { workspaceId: entry.workspaceId };
 };
+
+/** Why a daemon runner can't be stopped through the local daemon; undefined when it can. */
+export const runnerStopBlock = (entry: Entry): string | undefined => runnerStopTarget(entry).blocked;
 
 /**
  * The row's tooltip for an agent's model: a `ws` child's model, alias and
