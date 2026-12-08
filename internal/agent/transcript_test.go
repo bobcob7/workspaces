@@ -388,3 +388,45 @@ func TestTranscript_twoWritersKeepSeqUnique(t *testing.T) {
 	}
 	assert.Equal(t, []int64{1, 2, 3}, seqs)
 }
+
+func TestReadFrom(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "transcript.jsonl")
+	t.Run("a missing file has no events", func(t *testing.T) {
+		evs, off, err := ReadFrom(path, 0)
+		require.NoError(t, err)
+		assert.Empty(t, evs)
+		assert.Zero(t, off)
+	})
+	tr, err := OpenTranscript(path, nil)
+	require.NoError(t, err)
+	require.NoError(t, tr.Write(Event{Step: 1, Kind: KindNudge, Payload: NudgeEvent{Reason: "a"}}))
+	require.NoError(t, tr.Write(Event{Step: 2, Kind: KindNudge, Payload: NudgeEvent{Reason: "b"}}))
+	evs, off, err := ReadFrom(path, 0)
+	require.NoError(t, err)
+	require.Len(t, evs, 2)
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.Equal(t, info.Size(), off)
+	t.Run("a second read starts where the first stopped", func(t *testing.T) {
+		require.NoError(t, tr.Write(Event{Step: 3, Kind: KindNudge, Payload: NudgeEvent{Reason: "c"}}))
+		more, off2, err := ReadFrom(path, off)
+		require.NoError(t, err)
+		require.Len(t, more, 1)
+		assert.EqualValues(t, 3, more[0].Seq)
+		assert.Greater(t, off2, off)
+	})
+	t.Run("a half-written last line waits for its newline", func(t *testing.T) {
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
+		require.NoError(t, err)
+		_, err = f.WriteString(`{"v":1,"seq":4,`)
+		require.NoError(t, err)
+		require.NoError(t, f.Close())
+		evs, off3, err := ReadFrom(path, info.Size())
+		require.NoError(t, err)
+		assert.Empty(t, evs)
+		assert.Equal(t, info.Size(), off3)
+	})
+}

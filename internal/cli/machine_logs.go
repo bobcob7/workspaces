@@ -142,7 +142,7 @@ type logChild struct {
 func (a *App) newMachineLogsCmd() *cobra.Command {
 	var opts machineLogsOptions
 	cmd := &cobra.Command{
-		Use:   "logs [--tail <N>] <WORKSPACE>",
+		Use:   "logs [--tail <N>] [--format json|text|markdown] [--kinds <k,k>] [--since <seq>] [--follow [--follow-timeout <d>]] <WORKSPACE>",
 		Short: "Print a child's log: a ws runner's transcript, or Claude's log",
 		Args:  exactlyOneArg("a workspace, or a session id"),
 		RunE: runE(a.withConfigUnswept(func(cmd *cobra.Command, args []string) error {

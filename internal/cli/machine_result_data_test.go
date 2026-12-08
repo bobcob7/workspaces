@@ -275,9 +275,32 @@ func padded(n int) string {
 	return `{"x":"` + strings.Repeat("a", n-len(`{"x":""}`)) + `"}`
 }
 
+// paddedNums is a JSON array of numbers, with no string in it, of exactly n bytes, n even.
+func paddedNums(n int) string {
+	return "[" + strings.Repeat("1,", (n-4)/2) + "10]"
+}
+
+func TestApp_appendStructuredResult_strings(t *testing.T) {
+	t.Run("data holding a string is a data_file: the runner's redactor is not here", func(t *testing.T) {
+		ev, path := structuredEvent(t, `{"note":"sk-ant-whatever"}`)
+		assert.NotContains(t, ev, "data")
+		assert.Equal(t, path, ev["data_file"])
+	})
+	t.Run("a string nested in an array is a data_file too", func(t *testing.T) {
+		ev, _ := structuredEvent(t, `{"a":[1,{"b":"x"}]}`)
+		assert.NotContains(t, ev, "data")
+		assert.Contains(t, ev, "data_file")
+	})
+	t.Run("data with only numbers, booleans and null is inline", func(t *testing.T) {
+		ev, _ := structuredEvent(t, `{"a":[1,true,null],"b":2.5}`)
+		assert.Contains(t, ev, "data")
+		assert.NotContains(t, ev, "data_file")
+	})
+}
+
 func TestApp_appendStructuredResult_size(t *testing.T) {
 	t.Run("data of exactly 16 KiB is inline", func(t *testing.T) {
-		ev, _ := structuredEvent(t, padded(16<<10))
+		ev, _ := structuredEvent(t, paddedNums(16<<10))
 		assert.Contains(t, ev, "data")
 		assert.NotContains(t, ev, "data_file")
 	})

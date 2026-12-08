@@ -81,7 +81,7 @@ type follower struct {
 	filter *logFilter
 	// tail limits the first batch, 0 for no limit.
 	tail     int
-	seen     int // events already read, filtered out or printed
+	offset   int64 // bytes of the transcript already read, filtered out or printed
 	started  bool
 	failures int
 }
@@ -89,21 +89,21 @@ type follower struct {
 // step prints the new events that pass the filter. A line may be half
 // written, so only a read that keeps failing is an error.
 func (fl *follower) step() error {
-	events, err := readTranscript(fl.files)
+	events, offset, err := agent.ReadFrom(fl.files.Transcript(), fl.offset)
 	if err != nil {
 		fl.failures++
 		if fl.failures >= maxFollowReadFailures {
-			return err
+			return fmt.Errorf("reading %s's transcript: %w", fl.files.ID, err)
 		}
 		return nil
 	}
 	fl.failures = 0
-	if len(events) <= fl.seen {
+	fl.offset = offset
+	if len(events) == 0 {
 		fl.started = true
 		return nil
 	}
-	fresh := fl.filter.apply(events[fl.seen:])
-	fl.seen = len(events)
+	fresh := fl.filter.apply(events)
 	if !fl.started && fl.tail > 0 && len(fresh) > fl.tail {
 		fresh = fresh[len(fresh)-fl.tail:]
 	}

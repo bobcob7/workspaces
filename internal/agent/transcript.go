@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"strings"
@@ -20,6 +21,7 @@ type Transcript struct {
 	file   *os.File
 	path   string
 	red    func(string) string
+	log    *slog.Logger
 	seq    int64 // the next event's seq
 	size   int64 // bytes in the file, including what was there at open
 	capped bool  // FileCap was reached and the size marker written
@@ -64,7 +66,7 @@ func OpenTranscriptFunc(path string, red func(string) string) (*Transcript, erro
 	if red == nil {
 		red = func(s string) string { return s }
 	}
-	t := &Transcript{file: f, path: path, red: red, seq: seq, size: info.Size()}
+	t := &Transcript{file: f, path: path, red: red, log: slog.Default(), seq: seq, size: info.Size()}
 	if t.size >= FileCap {
 		t.capped, err = hasSizeMarker(path, t.size)
 		if err != nil {
@@ -171,6 +173,9 @@ func (t *Transcript) resync() error {
 	return nil
 }
 
+// SetLogger sets where a dropped event is logged; the default logger until then.
+func (t *Transcript) SetLogger(l *slog.Logger) { t.log = l }
+
 // Close closes the file. Writes are unbuffered, so there is nothing to flush.
 func (t *Transcript) Close() error {
 	return t.file.Close()
@@ -202,7 +207,7 @@ func (t *Transcript) encode(ev Event) ([]byte, error) { //nolint:gocritic // hug
 	if err := CapEvent(&ev); err != nil {
 		// An event that cannot be cut to a line is replaced by a small marker
 		// that keeps its place in the seq, so the transcript shows the gap.
-		slog.Warn("transcript event dropped", "kind", ev.Kind, "error", err.Error())
+		t.log.Warn("transcript event dropped", "kind", ev.Kind, "error", err.Error())
 		ev.Payload = map[string]any{"reason": "line", "dropped_kind": ev.Kind}
 		ev.Kind = KindTruncated
 	}
@@ -332,6 +337,48 @@ func Tail(path string, n int) ([]Event, bool, error) {
 		return events, false, nil
 	}
 	return events[len(events)-n:], true, nil
+}
+
+// ReadFrom returns the events of path's complete lines from byte offset on,
+// and the offset after the last of them, to pass to the next call. A last
+// line with no newline yet is left for a later call. A file shorter than
+// offset is read from its start. A missing file has no events.
+func ReadFrom(path string, offset int64) ([]Event, int64, error) {
+	f, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, offset, fmt.Errorf("reading transcript: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, offset, fmt.Errorf("reading transcript: %w", err)
+	}
+	if info.Size() < offset {
+		offset = 0
+	}
+	raw, err := io.ReadAll(io.NewSectionReader(f, offset, info.Size()-offset))
+	if err != nil {
+		return nil, offset, fmt.Errorf("reading transcript: %w", err)
+	}
+	complete, _, ok := bytes.CutLast(raw, []byte{'\n'})
+	if !ok {
+		return nil, offset, nil
+	}
+	var events []Event
+	for line := range bytes.SplitSeq(complete, []byte{'\n'}) {
+		if len(line) == 0 {
+			continue
+		}
+		ev, err := decodeEvent(line)
+		if err != nil {
+			return nil, offset, err
+		}
+		events = append(events, ev)
+	}
+	return events, offset + int64(len(complete)) + 1, nil
 }
 
 func readEvents(path string) ([]Event, error) {
