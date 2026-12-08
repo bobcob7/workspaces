@@ -69,6 +69,8 @@ func TestSession_Send_acknowledgedDelivery(t *testing.T) {
 		t.Parallel()
 		r := newRig(t, "auto")
 		r.cfg.RunnerEnv["FAKECLAUDE_ECHO"] = "2" // a second echo of the same uuid arrives late
+		uuids := filepath.Join(t.TempDir(), "uuids")
+		r.cfg.RunnerEnv["FAKECLAUDE_UUIDS"] = uuids
 		s := r.open(t)
 		r.awaitStatus(t, "first result", idleWithTurns(1))
 		sent, err := s.Send(t.Context(), "again")
@@ -83,6 +85,12 @@ func TestSession_Send_acknowledgedDelivery(t *testing.T) {
 		assert.Equal(t, sent.ID, in[0]["id"])
 		assert.Equal(t, "again", in[0]["body"])
 		assert.Equal(t, "instruction", in[0]["msg_kind"])
+		assert.NotContains(t, r.logs.String(), "unknown uuid", "a late second echo of a known uuid is not a warning")
+		wire, err := os.ReadFile(uuids)
+		require.NoError(t, err)
+		lines := strings.Fields(string(wire))
+		require.Len(t, lines, 2, "the prompt and the message each carry a uuid")
+		assert.Equal(t, mail.UUIDFor(sent.ID), lines[1], "the line on the wire carries the uuid derived from the message id")
 	})
 	t.Run("an echo with an unknown uuid is ignored with one warning", func(t *testing.T) {
 		t.Parallel()
@@ -103,4 +111,51 @@ func TestSession_Send_acknowledgedDelivery(t *testing.T) {
 		assert.Equal(t, sent.ID, e.ID)
 		assert.Equal(t, mail.StateWritten, e.State)
 	})
+}
+
+func TestMessageInEvent_redactsAndClips(t *testing.T) {
+	t.Parallel()
+	red := func(s string) string { return strings.ReplaceAll(s, "SECRET", "[x]") }
+	now := time.Unix(1, 0)
+	t.Run("a long body is redacted and cut at 8 KiB", func(t *testing.T) {
+		t.Parallel()
+		e := &mail.Entry{ID: "m1", Kind: mail.KindInstruction, Body: "SECRET " + strings.Repeat("a", 9000), Subject: "SECRET"}
+		ev := MessageInEvent(e, 1, now, red)
+		pl, _ := ev.Payload.(map[string]any)
+		body, _ := pl["body"].(string)
+		assert.LessOrEqual(t, len(body), 8<<10)
+		assert.True(t, strings.HasPrefix(body, "[x] "), "the secret is masked: %q", body[:10])
+		assert.NotContains(t, body, "SECRET")
+		assert.Equal(t, true, pl["truncated"])
+		assert.Equal(t, "[x]", pl["subject"])
+	})
+	t.Run("a short body is whole and not truncated", func(t *testing.T) {
+		t.Parallel()
+		e := &mail.Entry{ID: "m2", Kind: mail.KindInstruction, Body: "hi"}
+		ev := MessageInEvent(e, 1, now, red)
+		pl, _ := ev.Payload.(map[string]any)
+		assert.Equal(t, "hi", pl["body"])
+		assert.Equal(t, false, pl["truncated"])
+	})
+}
+
+func TestSession_Send_queuedBehindAClosingClaude(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "auto")
+	r.cfg.Run.Claude.IdleExit = 100 * time.Millisecond
+	r.cfg.RunnerEnv["FAKECLAUDE_LINGER_MS"] = "1500" // claude is slow to exit after its stdin closes
+	r.cfg.RunnerEnv["FAKECLAUDE_ECHO"] = "1"
+	s := r.open(t)
+	r.awaitStatus(t, "first result", idleWithTurns(1))
+	// idle_exit closes stdin 100 ms after the turn; the fake then lingers.
+	time.Sleep(500 * time.Millisecond)
+	sent, err := s.Send(t.Context(), "wait for me")
+	require.NoError(t, err)
+	assert.Equal(t, "queued", sent.State)
+	assert.Equal(t, mail.StateQueued, r.entry(t).State)
+	assert.Equal(t, 0, r.countInLog(t, `"state":"written"`), "nothing is written while claude closes")
+	require.Eventually(t, func() bool { return r.entry(t).State == mail.StateDelivered }, waitFor, 10*time.Millisecond)
+	assert.Equal(t, 1, r.countInLog(t, `"state":"written"`))
+	assert.Equal(t, 1, r.countInLog(t, `"state":"delivered"`))
+	assert.Len(t, r.events(t, "message_in"), 1)
 }

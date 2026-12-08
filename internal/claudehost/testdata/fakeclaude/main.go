@@ -20,6 +20,9 @@
 // Every user line it reads is appended to $FAKECLAUDE_LOG as "LINE <yes|no>
 // <text>", where yes says $FAKECLAUDE_INFLIGHT existed at that moment, so a
 // test can check what was sent and that the marker came first.
+// Every uuid it reads is appended to $FAKECLAUDE_UUIDS, one per line, so a test
+// can check the uuid on the wire. After EOF it waits $FAKECLAUDE_LINGER_MS before
+// it exits, a claude that is slow to close.
 package main
 
 import (
@@ -74,6 +77,9 @@ func main() {
 		turns++
 		text := line.Message.Content
 		logLine(text)
+		if line.UUID != "" {
+			logUUID(line.UUID)
+		}
 		echo(out, line.UUID, text)
 		switch {
 		case text == "hold":
@@ -104,6 +110,9 @@ func main() {
 		default:
 			answer(out, session, turns, "hello "+text)
 		}
+	}
+	if ms, _ := strconv.Atoi(os.Getenv("FAKECLAUDE_LINGER_MS")); ms > 0 {
+		time.Sleep(time.Duration(ms) * time.Millisecond)
 	}
 }
 
@@ -157,6 +166,20 @@ func runTool(out *json.Encoder, sc *bufio.Scanner, session string) {
 			"total_cost_usd": 0, "permission_denials": []any{},
 		})
 	}
+}
+
+// logUUID appends a user line's uuid to $FAKECLAUDE_UUIDS.
+func logUUID(uuid string) {
+	path := os.Getenv("FAKECLAUDE_UUIDS")
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintln(f, uuid)
 }
 
 // logRaw appends one line to $FAKECLAUDE_LOG.
