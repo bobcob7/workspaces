@@ -139,7 +139,7 @@ func (s *Service) Count(ctx context.Context, c Identity, _ mailapi.InboxRequest)
 	var out mailapi.Counts
 	for i := range entries {
 		e := &entries[i]
-		if !forMe(&f, e) {
+		if !forMe(&f, e) || (e.ExpiresAt != nil && !e.ExpiresAt.After(now)) {
 			continue
 		}
 		out.Unread++

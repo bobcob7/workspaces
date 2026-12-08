@@ -6,6 +6,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 
@@ -277,4 +278,59 @@ func (l localMail) Sent(ctx context.Context, root, id, env string) error {
 		return fmt.Errorf("marking %s written: %w", id, err)
 	}
 	return nil
+}
+
+// What follows is the file-backed mail helpers of the remote-environment handlers
+// above; R9 moves them to the daemon and deletes it.
+
+// mailError gives a store error its code (design §8.1).
+func mailError(err error) error {
+	switch {
+	case errors.Is(err, mail.ErrTooLarge):
+		return newError(codeMessageTooLarge, err)
+	case errors.Is(err, mail.ErrUsage):
+		return newError(codeUsage, err)
+	case errors.Is(err, mail.ErrRateLimited):
+		ce := newError(codeRateLimited, err)
+		if rl, ok := errors.AsType[*mail.RateLimitError](err); ok {
+			ce.details = map[string]any{"retry_after_s": int(math.Ceil(rl.RetryAfter.Seconds()))}
+		}
+		return ce
+	case errors.Is(err, mail.ErrTooManyOpen):
+		return newError(codeTooManyOpen, err)
+	case errors.Is(err, mail.ErrFull):
+		return newError(codeMailboxFull, err)
+	case errors.Is(err, mail.ErrNoMessage):
+		return newError(codeNoMessage, err)
+	case errors.Is(err, mail.ErrAlreadyAnswered):
+		return newError(codeAlreadyAnswered, err)
+	}
+	return err
+}
+
+func closedWord(q *mail.Entry) string {
+	if q.State == mail.StateCancelled {
+		return "cancelled"
+	}
+	return "expired"
+}
+
+// queryAll is every match of q: the store returns at most 1000 of the oldest,
+// so it asks again after the last one it got.
+func (a *App) queryAll(ctx context.Context, root string, query *mail.Query) ([]mail.Entry, error) {
+	const page = 1000
+	q := *query
+	q.Limit = page
+	var all []mail.Entry
+	for {
+		got, err := a.mail.Query(ctx, root, q)
+		if err != nil {
+			return nil, fmt.Errorf("reading the mailbox: %w", err)
+		}
+		all = append(all, got...)
+		if len(got) < page {
+			return all, nil
+		}
+		q.AfterSeq = got[len(got)-1].Seq
+	}
 }

@@ -1,58 +1,30 @@
 package cli
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"os"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/bobcob7/workspaces/internal/daemon"
-	"github.com/bobcob7/workspaces/internal/envscope"
-	"github.com/bobcob7/workspaces/internal/machine"
 	"github.com/bobcob7/workspaces/internal/mail"
+	"github.com/bobcob7/workspaces/internal/mailapi"
 	"github.com/bobcob7/workspaces/internal/session"
-	"github.com/bobcob7/workspaces/internal/workspace"
 )
-
-// defaultMailPoll is how often ask --wait and inbox --wait read the mailbox
-// (design §8.1: every second).
-const defaultMailPoll = time.Second
 
 // agentWorkspaceEnv is the variable the daemon sets in a headless child's
 // environment, naming its workspace (design §4.5).
 const agentWorkspaceEnv = "WS_AGENT_WORKSPACE"
 
-// Relations of a workspace to the caller, as design §4.6 and §8.1 name them.
-const (
-	relationParent   = "parent"
-	relationAncestor = "ancestor"
-	relationChild    = "child"
-)
-
-// mailInterval is how often a --wait reads the mailbox.
-func (a *App) mailInterval() time.Duration {
-	if a.mailPoll <= 0 {
-		return defaultMailPoll
-	}
-	return a.mailPoll
-}
-
-// mailActor is the workspace a mail verb acts for and its tree.
-type mailActor struct {
-	id   string
-	root string
-	list []workspace.Workspace
-}
+// defaultInboxLimit is how many messages inbox lists without --limit.
+const defaultInboxLimit = 200
 
 // mailPartyJSON is a party in the output of the mail verbs.
 type mailPartyJSON struct {
@@ -103,19 +75,30 @@ type mailInboxJSON struct {
 	Warnings []string       `json:"warnings"`
 }
 
-// mailTarget is who a send or ask goes to.
-type mailTarget struct {
-	party mail.Party
-	// relation is the target's relation to the caller.
-	relation string
-	// up is whether the target is an ancestor of the caller.
-	up bool
+func partyJSON(p *mailapi.Party) mailPartyJSON {
+	return mailPartyJSON{Kind: p.Kind, Workspace: p.Workspace, Environment: p.Environment, Relation: p.Relation}
 }
 
-// remoteParent is the target of the workspace on another machine that granted
-// the caller's tree: its parent when the tree's root is the caller's own, else an ancestor.
-func remoteParent(p *envscope.Parent, relation string) mailTarget {
-	return mailTarget{party: mail.Party{Kind: mail.PartyAgent, Workspace: p.Workspace, Environment: p.Environment}, relation: relation, up: true}
+// itemJSON is the daemon's entry e as an inbox item.
+func itemJSON(e *mailapi.Entry) mailItemJSON {
+	item := mailItemJSON{
+		ID: e.ID, Seq: e.Seq, Thread: e.Thread, ReplyTo: e.ReplyTo, Kind: e.Kind, From: partyJSON(&e.From), To: partyJSON(&e.To),
+		Subject: e.Subject, Body: e.Body, Options: nonNil(e.Options), Decision: e.Decision, State: e.State,
+		CreatedAt: e.CreatedAt, ExpiresAt: e.ExpiresAt,
+	}
+	if len(e.Data) > 0 {
+		item.Data = json.RawMessage(e.Data)
+	}
+	return item
+}
+
+// sentJSON is the output of a send, ask or reply the daemon answered with s:
+// the warnings the daemon gave join this command's own.
+func (a *App) sentJSON(s *mailapi.Sent) mailSentJSON {
+	return mailSentJSON{
+		ID: s.ID, Seq: s.Seq, Thread: s.Thread, Kind: s.Kind, To: partyJSON(&s.To),
+		State: s.State, Duplicate: s.Duplicate, Warnings: append(a.warnings(), s.Warnings...),
+	}
 }
 
 // mailBody is the text and data of a message, as the flags gave them.
@@ -131,85 +114,6 @@ type mailInputOptions struct {
 	text string
 	// hasText is whether the TEXT argument was given at all.
 	hasText bool
-}
-
-// mailActor is the caller, checked against WS_AGENT_WORKSPACE, with its tree.
-// The check catches a stale or wrong shell; it is not authentication, since a
-// shell can unset the variable (design §4.5 "Open question").
-func (a *App) mailActor() (mailActor, error) {
-	caller, err := a.caller()
-	if err != nil {
-		return mailActor{}, err
-	}
-	for _, kv := range a.environ {
-		if v, ok := strings.CutPrefix(kv, agentWorkspaceEnv+"="); ok && v != caller {
-			return mailActor{}, newError(codeCallerMismatch, fmt.Errorf("%s names another workspace than the working directory's: this shell is not %s's; cd back into your own workspace", agentWorkspaceEnv, v))
-		}
-	}
-	list, err := a.workspaces.List()
-	if err != nil {
-		return mailActor{}, fmt.Errorf("listing workspaces: %w", err)
-	}
-	return mailActor{id: caller, root: machine.Root(list, caller), list: list}, nil
-}
-
-func (m *mailActor) party() mail.Party {
-	return mail.Party{Kind: mail.PartyAgent, Workspace: m.id}
-}
-
-// relationOf is workspace id's relation to the actor: parent, ancestor,
-// child (any descendant), or "" for anything else.
-func (m *mailActor) relationOf(id string) string {
-	if rel, ok := mail.Relation(&mail.Party{Kind: mail.PartyAgent, Workspace: id}, machine.Ancestors(m.list, m.id)); ok {
-		return rel
-	}
-	if descendants(m.list, m.id)[id] {
-		return relationChild
-	}
-	return ""
-}
-
-// partyJSON is p with its relation to the actor.
-func (m *mailActor) partyJSON(p *mail.Party) mailPartyJSON {
-	out := mailPartyJSON{Kind: p.Kind, Workspace: p.Workspace, Environment: p.Environment}
-	if p.Kind == mail.PartyAgent && p.Environment == "" {
-		out.Relation = m.relationOf(p.Workspace)
-	}
-	return out
-}
-
-// resolveTarget is who arg names: parent, or an ancestor or descendant of the
-// actor, here or on an environment of the ledger (design §4.5). Anything else
-// is not_in_tree.
-func (a *App) resolveTarget(ctx context.Context, m *mailActor, arg string) (mailTarget, error) {
-	ancestors := machine.Ancestors(m.list, m.id)
-	granter := a.scopeParent(m)
-	if arg == relationParent && len(ancestors) == 0 && granter != nil {
-		return remoteParent(granter, relationParent), nil
-	}
-	if arg == relationParent {
-		if len(ancestors) == 0 {
-			return mailTarget{}, newError(codeNoParent, fmt.Errorf("%s has no parent: nothing started it", m.id))
-		}
-		arg = ancestors[0]
-	}
-	if ws, err := a.workspaces.Find(arg); err == nil {
-		arg = ws.ID
-	}
-	switch rel := m.relationOf(arg); rel {
-	case relationParent, relationAncestor:
-		return mailTarget{party: mail.Party{Kind: mail.PartyAgent, Workspace: arg}, relation: rel, up: true}, nil
-	case relationChild:
-		return mailTarget{party: mail.Party{Kind: mail.PartyAgent, Workspace: arg}, relation: rel}, nil
-	}
-	if granter != nil && arg == granter.Workspace {
-		return remoteParent(granter, relationAncestor), nil
-	}
-	live, _ := a.listRemoteChildren(ctx, m.id, descendantIDs(m.list, m.id))
-	if rc, ok := remoteByID(live, arg); ok {
-		return mailTarget{party: mail.Party{Kind: mail.PartyAgent, Workspace: arg, Environment: rc.env}, relation: relationChild}, nil
-	}
-	return mailTarget{}, newError(codeNotInTree, fmt.Errorf("%s is not your parent, an ancestor or a descendant of %s; only those can be messaged", arg, m.id))
 }
 
 // readMailBody reads the text and data a verb was given. A body is required
@@ -246,6 +150,9 @@ func (a *App) readMailBody(in *mailInputOptions, needText bool) (mailBody, error
 		if len(raw) > mail.MaxDataBytes {
 			return mailBody{}, newError(codeMessageTooLarge, fmt.Errorf("the data is over %d bytes: %w", mail.MaxDataBytes, mail.ErrTooLarge))
 		}
+		if !jsontext.Value(raw).IsValid() {
+			return mailBody{}, usageErrorf("--data is not valid JSON")
+		}
 		out.data = raw
 	}
 	return out, nil
@@ -268,119 +175,6 @@ func (a *App) readLimited(source string, limit int) ([]byte, error) {
 		return nil, fmt.Errorf("reading %s: %w", source, err)
 	}
 	return raw, nil
-}
-
-// mailError gives a store error its code (design §8.1).
-func mailError(err error) error {
-	switch {
-	case errors.Is(err, mail.ErrTooLarge):
-		return newError(codeMessageTooLarge, err)
-	case errors.Is(err, mail.ErrUsage):
-		return newError(codeUsage, err)
-	case errors.Is(err, mail.ErrRateLimited):
-		ce := newError(codeRateLimited, err)
-		if rl, ok := errors.AsType[*mail.RateLimitError](err); ok {
-			ce.details = map[string]any{"retry_after_s": int(math.Ceil(rl.RetryAfter.Seconds()))}
-		}
-		return ce
-	case errors.Is(err, mail.ErrTooManyOpen):
-		return newError(codeTooManyOpen, err)
-	case errors.Is(err, mail.ErrFull):
-		return newError(codeMailboxFull, err)
-	case errors.Is(err, mail.ErrNoMessage):
-		return newError(codeNoMessage, err)
-	case errors.Is(err, mail.ErrAlreadyAnswered):
-		return newError(codeAlreadyAnswered, err)
-	}
-	return err
-}
-
-// append stores m, and prints what the store made of it. A repeated
-// idempotency key is the stored message, with duplicate true.
-func (a *App) appendMail(ctx context.Context, m *mailActor, msg *mail.Message) (stored mail.Entry, duplicate bool, err error) {
-	got, err := a.mail.Append(ctx, m.root, *msg)
-	if errors.Is(err, mail.ErrDuplicate) {
-		duplicate = true
-	} else if err != nil {
-		return mail.Entry{}, false, mailError(err)
-	}
-	entry, err := a.mailEntry(ctx, m.root, got.ID)
-	if err != nil {
-		return mail.Entry{}, false, err
-	}
-	if toOtherEnvironment(&entry) {
-		a.flushRemoteMail(ctx, m, &entry)
-		if entry, err = a.mailEntry(ctx, m.root, got.ID); err != nil {
-			return mail.Entry{}, false, err
-		}
-	} else if !duplicate && entry.To.Kind == mail.PartyAgent && a.nudgeDelivery != nil {
-		a.nudgeDelivery(ctx, entry.To.Workspace) // stored first: the daemon reads the log
-	}
-	return entry, duplicate, nil
-}
-
-// mailEntry is the message id with its state, or no_message.
-func (a *App) mailEntry(ctx context.Context, root, id string) (mail.Entry, error) {
-	entries, err := a.mail.Query(ctx, root, mail.Query{ID: id, Limit: 1})
-	if err != nil {
-		return mail.Entry{}, fmt.Errorf("reading the mailbox: %w", err)
-	}
-	if len(entries) == 0 {
-		return mail.Entry{}, newError(codeNoMessage, fmt.Errorf("no message %s: %w", id, mail.ErrNoMessage))
-	}
-	return entries[0], nil
-}
-
-// sentJSON is the output of a send, ask or reply that stored e.
-func (a *App) sentJSON(m *mailActor, e *mail.Entry, duplicate bool) mailSentJSON {
-	return mailSentJSON{
-		ID: e.ID, Seq: e.Seq, Thread: e.Thread, Kind: e.Kind, To: m.partyJSON(&e.To),
-		State: e.State, Duplicate: duplicate, Warnings: a.warnings(),
-	}
-}
-
-// itemJSON is e as an inbox item.
-func (m *mailActor) itemJSON(e *mail.Entry) mailItemJSON {
-	item := mailItemJSON{
-		ID: e.ID, Seq: e.Seq, Thread: e.Thread, Kind: e.Kind, From: m.partyJSON(&e.From), To: m.partyJSON(&e.To),
-		Subject: e.Subject, Body: e.Body, Options: e.Options, Decision: e.Decision, State: e.State,
-		CreatedAt: e.CreatedAt, ExpiresAt: e.ExpiresAt,
-	}
-	if e.ReplyTo != "" {
-		item.ReplyTo = &e.ReplyTo
-	}
-	if len(e.Data) > 0 {
-		item.Data = e.Data
-	}
-	if item.Options == nil {
-		item.Options = []string{}
-	}
-	return item
-}
-
-// markPulled writes the receipts of a pull read: delivered, and read unless
-// markRead is false, for each entry addressed to the actor. It updates the
-// entries' state to match.
-func (a *App) markPulled(ctx context.Context, m *mailActor, entries []mail.Entry, markRead bool) error {
-	for i := range entries {
-		e := &entries[i]
-		if e.To.Workspace != m.id || e.To.Kind != mail.PartyAgent || e.To.Environment != "" {
-			continue
-		}
-		if e.State == mail.StateQueued || e.State == mail.StateWritten {
-			if err := a.mail.Receipt(ctx, m.root, mail.Receipt{ID: e.ID, State: mail.StateDelivered, By: "ws machine"}); err != nil {
-				return fmt.Errorf("recording that %s was delivered: %w", e.ID, mailError(err))
-			}
-			e.State = mail.StateDelivered
-		}
-		if markRead && (e.State == mail.StateDelivered || e.State == mail.StateHeld) {
-			if err := a.mail.Receipt(ctx, m.root, mail.Receipt{ID: e.ID, State: mail.StateRead, By: "ws machine"}); err != nil {
-				return fmt.Errorf("recording that %s was read: %w", e.ID, mailError(err))
-			}
-			e.State = mail.StateRead
-		}
-	}
-	return nil
 }
 
 // ---- send ----
@@ -428,147 +222,30 @@ func mailTargetArgs(in *mailInputOptions) cobra.PositionalArgs {
 }
 
 func (a *App) runMachineSend(ctx context.Context, targetArg string, opts *mailSendOptions) error {
-	m, err := a.mailActor()
-	if err != nil {
-		return err
-	}
-	target, err := a.resolveTarget(ctx, &m, targetArg)
-	if err != nil {
-		return err
-	}
-	kind, err := sendKind(opts.kind, target.up)
-	if err != nil {
-		return err
-	}
-	if kind == mail.KindAnswer && opts.replyTo == "" {
+	if opts.kind == string(mail.KindAnswer) && opts.replyTo == "" {
 		return usageErrorf("--kind answer needs --reply-to; prefer ws machine reply")
+	}
+	caller, err := a.mailCaller()
+	if err != nil {
+		return err
 	}
 	body, err := a.readMailBody(&opts.mailInputOptions, true)
 	if err != nil {
 		return err
 	}
-	msg := mail.Message{
-		Kind: kind, From: m.party(), To: target.party, Subject: opts.subject, Body: body.text, Data: body.data,
-		IdempotencyKey: opts.idempotencyKey,
+	key, err := keyOr(opts.idempotencyKey)
+	if err != nil {
+		return newError(codeInternal, err)
 	}
-	if opts.replyTo != "" {
-		if err = a.linkReply(ctx, &m, &msg, opts.replyTo); err != nil {
-			return err
-		}
+	req := mailapi.SendRequest{
+		Caller: caller, To: targetArg, Kind: opts.kind, Subject: opts.subject, Body: body.text, Data: body.data,
+		ReplyTo: opts.replyTo, IdempotencyKey: key,
 	}
-	entry, dup, err := a.appendMail(ctx, &m, &msg)
+	sent, err := callMail(ctx, a, mailCall{key: key}, func(c mailClient) (mailapi.Sent, error) { return c.MailSend(ctx, req) })
 	if err != nil {
 		return err
 	}
-	return a.writeJSON(a.sentJSON(&m, &entry, dup))
-}
-
-// approveChild hands the parent's decision on approval request q to the child's
-// session, which answers claude with it (design §6.2, decision 3). The decision
-// is already stored; a failure here is a warning, since a request that timed
-// out was denied by the child already.
-func (a *App) approveChild(ctx context.Context, q *mail.Entry, d *mail.Decision) string {
-	var data struct {
-		RequestID string `json:"request_id"`
-	}
-	if q.From.Kind != mail.PartyAgent || q.From.Environment != "" || json.Unmarshal(q.Data, &data) != nil || data.RequestID == "" {
-		return ""
-	}
-	client, err := a.dialDaemon(ctx)
-	if err == nil {
-		err = client.ApproveRunner(ctx, q.From.Workspace, session.Decision{
-			RequestID: data.RequestID, Allow: d.Allow, Message: d.Message, By: "parent:" + q.To.Workspace,
-		})
-	}
-	if err == nil {
-		return ""
-	}
-	if remote, ok := errors.AsType[*daemon.RemoteError](err); ok && (remote.Code == "no_approval" || remote.Code == "session_not_running") {
-		return q.From.Workspace + " is no longer waiting on this request (it timed out and was denied, or the session ended); the decision is stored"
-	}
-	return fmt.Sprintf("the decision is stored but %s could not be told: %v", q.From.Workspace, err)
-}
-
-// linkReply makes msg follow message replyTo: it joins the thread, and an
-// answer must be to an open question addressed to the sender.
-func (a *App) linkReply(ctx context.Context, m *mailActor, msg *mail.Message, replyTo string) error {
-	prior, err := a.mailEntryFor(ctx, m, replyTo)
-	if err != nil {
-		return err
-	}
-	msg.ReplyTo, msg.Thread = prior.ID, prior.Thread
-	if msg.Kind != mail.KindAnswer {
-		return nil
-	}
-	if err = checkAnswerable(m, &prior, a.now()); err != nil {
-		return err
-	}
-	if prior.Kind != mail.KindQuestion {
-		return newError(codeNotAQuestion, fmt.Errorf("%s is a %s, not a question; only a question takes an answer", prior.ID, prior.Kind))
-	}
-	if msg.To != prior.From {
-		return newError(codeWrongDirection, fmt.Errorf("%s was asked by %s; an answer goes back to the asker (use reply)", prior.ID, prior.From.Workspace))
-	}
-	return nil
-}
-
-// sendKind is the kind send makes for the --kind flag and direction.
-func sendKind(flag string, up bool) (mail.Kind, error) {
-	kind := mail.Kind(flag)
-	if flag == "" {
-		kind = mail.KindInstruction
-		if up {
-			kind = mail.KindNote
-		}
-	}
-	if !slices.Contains([]mail.Kind{mail.KindInstruction, mail.KindNote, mail.KindCancel, mail.KindAnswer}, kind) {
-		return "", usageErrorf("--kind %q: send makes instruction, note, cancel or answer; use ask for a question and reply for an answer or a decision", flag)
-	}
-	if up && (kind == mail.KindInstruction || kind == mail.KindCancel) {
-		return "", newError(codeWrongDirection, fmt.Errorf("a %s goes down to a descendant, not up to an ancestor; send a note or ask a question instead", kind))
-	}
-	return kind, nil
-}
-
-// mailEntryFor is message id when the actor sent it or it was sent to the
-// actor; any other message is no_message, so ids of other mail aren't probed.
-func (a *App) mailEntryFor(ctx context.Context, m *mailActor, id string) (mail.Entry, error) {
-	e, err := a.mailEntry(ctx, m.root, id)
-	if err != nil {
-		return mail.Entry{}, err
-	}
-	if !involves(&e, m.id) {
-		return mail.Entry{}, newError(codeNoMessage, fmt.Errorf("no message %s: %w", id, mail.ErrNoMessage))
-	}
-	return e, nil
-}
-
-// involves is whether the agent id is the sender or the recipient of e.
-func involves(e *mail.Entry, id string) bool {
-	return (e.From.Kind == mail.PartyAgent && e.From.Workspace == id) || (e.To.Kind == mail.PartyAgent && e.To.Workspace == id)
-}
-
-// checkAnswerable refuses an answer to a message that isn't addressed to the
-// actor (no_message), is answered (already_answered) or is closed
-// (not_a_question).
-func checkAnswerable(m *mailActor, q *mail.Entry, now time.Time) error {
-	if q.To.Kind != mail.PartyAgent || q.To.Workspace != m.id {
-		return newError(codeNoMessage, fmt.Errorf("no message %s addressed to you: %w", q.ID, mail.ErrNoMessage))
-	}
-	if q.State == mail.StateAnswered || q.Answer != "" {
-		return newError(codeAlreadyAnswered, fmt.Errorf("%s is already answered: %w", q.ID, mail.ErrAlreadyAnswered))
-	}
-	if q.State == mail.StateExpired || q.State == mail.StateCancelled || (q.ExpiresAt != nil && !q.ExpiresAt.After(now)) {
-		return newError(codeNotAQuestion, fmt.Errorf("%s is %s: it no longer takes an answer", q.ID, closedWord(q)))
-	}
-	return nil
-}
-
-func closedWord(q *mail.Entry) string {
-	if q.State == mail.StateCancelled {
-		return "cancelled"
-	}
-	return "expired"
+	return a.writeJSON(a.sentJSON(&sent))
 }
 
 // ---- ask ----
@@ -610,11 +287,7 @@ func (a *App) runMachineAsk(ctx context.Context, targetArg string, opts *mailAsk
 	if opts.expires < 0 {
 		return usageErrorf("--expires must not be negative, got %s", opts.expires)
 	}
-	m, err := a.mailActor()
-	if err != nil {
-		return err
-	}
-	target, err := a.resolveTarget(ctx, &m, targetArg)
+	caller, err := a.mailCaller()
 	if err != nil {
 		return err
 	}
@@ -622,21 +295,24 @@ func (a *App) runMachineAsk(ctx context.Context, targetArg string, opts *mailAsk
 	if err != nil {
 		return err
 	}
-	msg := mail.Message{
-		Kind: mail.KindQuestion, From: m.party(), To: target.party, Subject: opts.subject, Body: body.text, Data: body.data,
-		Options: opts.options, IdempotencyKey: opts.idempotencyKey,
+	key, err := keyOr(opts.idempotencyKey)
+	if err != nil {
+		return newError(codeInternal, err)
+	}
+	req := mailapi.AskRequest{
+		Caller: caller, To: targetArg, Subject: opts.subject, Body: body.text, Data: body.data, Options: opts.options,
+		IdempotencyKey: key,
 	}
 	if opts.expires > 0 {
-		exp := a.now().UTC().Add(opts.expires)
-		msg.ExpiresAt = &exp
+		req.ExpiresIn = opts.expires.String()
 	}
-	entry, dup, err := a.appendMail(ctx, &m, &msg)
+	sent, err := callMail(ctx, a, mailCall{key: key}, func(c mailClient) (mailapi.Sent, error) { return c.MailAsk(ctx, req) })
 	if err != nil {
 		return err
 	}
-	out := a.sentJSON(&m, &entry, dup)
+	out := a.sentJSON(&sent)
 	if opts.wait > 0 {
-		if err = a.finishAsk(ctx, &m, &out, opts.wait); err != nil {
+		if err = a.finishAsk(ctx, caller, &out, opts.wait); err != nil {
 			return err
 		}
 	}
@@ -644,59 +320,26 @@ func (a *App) runMachineAsk(ctx context.Context, targetArg string, opts *mailAsk
 }
 
 // finishAsk waits for the answer to the question out describes, and puts it,
-// or the timeout, and the question's new state in out.
-func (a *App) finishAsk(ctx context.Context, m *mailActor, out *mailSentJSON, wait time.Duration) error {
-	answer, err := a.waitAnswer(ctx, m, out.ID, wait)
+// or the timeout, and the question's new state in out. A daemon that goes away
+// meanwhile is daemon_unavailable naming the question, which stays stored.
+func (a *App) finishAsk(ctx context.Context, caller mailapi.Caller, out *mailSentJSON, wait time.Duration) error {
+	req := mailapi.WaitRequest{Caller: caller, ID: out.ID, WaitMS: wait.Milliseconds()}
+	waited, err := callMail(ctx, a, mailCall{id: out.ID}, func(c mailClient) (mailapi.Waited, error) { return c.MailWait(ctx, req) })
 	if err != nil {
 		return err
 	}
-	if answer == nil {
+	if waited.Entry == nil {
 		out.TimedOut = true
 	} else {
-		item := m.itemJSON(answer)
+		item := itemJSON(waited.Entry)
 		out.Answer = &item
 	}
-	if cur, err := a.mailEntry(ctx, m.root, out.ID); err == nil {
-		out.State = cur.State
+	look := mailapi.InboxRequest{Caller: caller, ID: out.ID, All: true}
+	cur, err := callMail(ctx, a, mailCall{}, func(c mailClient) (mailapi.Inbox, error) { return c.MailInbox(ctx, look) })
+	if err == nil && len(cur.Messages) == 1 {
+		out.State = cur.Messages[0].State
 	}
 	return nil
-}
-
-// waitAnswer polls the mailbox every a.mailPoll until the question id has an
-// answer, which it marks delivered and read and returns, or wait passes
-// (nil). A canceled ctx is an error.
-func (a *App) waitAnswer(ctx context.Context, m *mailActor, id string, wait time.Duration) (*mail.Entry, error) {
-	waitCtx, cancel := context.WithTimeout(ctx, wait)
-	defer cancel()
-	for {
-		q, err := a.mailEntry(ctx, m.root, id)
-		if err != nil {
-			return nil, err
-		}
-		if q.Answer != "" {
-			return a.pullAnswer(ctx, m, q.Answer)
-		}
-		if err = ctx.Err(); err != nil {
-			return nil, fmt.Errorf("waiting for an answer: %w", err)
-		}
-		if waitCtx.Err() != nil {
-			return nil, nil //nolint:nilnil // nil is the timeout.
-		}
-		a.pause(waitCtx, a.mailInterval())
-	}
-}
-
-// pullAnswer reads answer id and marks it delivered and read.
-func (a *App) pullAnswer(ctx context.Context, m *mailActor, id string) (*mail.Entry, error) {
-	ans, err := a.mailEntry(ctx, m.root, id)
-	if err != nil {
-		return nil, err
-	}
-	one := []mail.Entry{ans}
-	if err = a.markPulled(ctx, m, one, true); err != nil {
-		return nil, err
-	}
-	return &one[0], nil
 }
 
 // ---- reply ----
@@ -740,89 +383,73 @@ func (a *App) runMachineReply(ctx context.Context, id string, opts *mailReplyOpt
 	if opts.allow && opts.deny {
 		return usageErrorf("--allow and --deny can't both be given")
 	}
-	m, err := a.mailActor()
+	caller, err := a.mailCaller()
 	if err != nil {
 		return err
 	}
-	if opts.idempotencyKey != "" {
-		prior, ok, perr := a.priorReply(ctx, &m, opts.idempotencyKey)
-		if perr != nil {
-			return perr
-		}
-		if ok {
-			return a.writeJSON(a.sentJSON(&m, &prior, true))
-		}
-	}
-	q, err := a.mailEntry(ctx, m.root, id)
+	decide := opts.allow || opts.deny
+	body, err := a.readMailBody(&opts.mailInputOptions, !decide)
 	if err != nil {
 		return err
 	}
-	if q.To.Kind != mail.PartyAgent || q.To.Workspace != m.id {
-		return newError(codeNoMessage, fmt.Errorf("no message %s addressed to you: %w", id, mail.ErrNoMessage))
+	key, err := keyOr(opts.idempotencyKey)
+	if err != nil {
+		return newError(codeInternal, err)
 	}
-	msg, err := a.replyMessage(&m, &q, opts)
+	req := mailapi.ReplyRequest{Caller: caller, ID: id, Body: body.text, Data: body.data, IdempotencyKey: key}
+	var asked *mailapi.Entry
+	if decide {
+		req.Allow = &opts.allow
+		asked = a.askedEntry(ctx, caller, id)
+	}
+	sent, err := callMail(ctx, a, mailCall{key: key}, func(c mailClient) (mailapi.Sent, error) { return c.MailReply(ctx, req) })
 	if err != nil {
 		return err
 	}
-	entry, dup, err := a.appendMail(ctx, &m, &msg)
-	if err != nil {
-		return err
-	}
-	out := a.sentJSON(&m, &entry, dup)
-	if msg.Kind == mail.KindDecision && !dup {
-		if warning := a.approveChild(ctx, &q, msg.Decision); warning != "" {
+	out := a.sentJSON(&sent)
+	if sent.Kind == mail.KindDecision && !sent.Duplicate && asked != nil {
+		d := session.Decision{Allow: opts.allow, Message: strings.TrimSpace(body.text)}
+		if warning := a.approveChild(ctx, asked, &d); warning != "" {
 			out.Warnings = append(out.Warnings, warning)
 		}
 	}
 	return a.writeJSON(out)
 }
 
-// replyMessage is the answer or decision to q, checked against q's state.
-func (a *App) replyMessage(m *mailActor, q *mail.Entry, opts *mailReplyOptions) (mail.Message, error) {
-	var kind mail.Kind
-	switch q.Kind {
-	case mail.KindQuestion:
-		kind = mail.KindAnswer
-	case mail.KindApprovalRequest:
-		kind = mail.KindDecision
-	default:
-		return mail.Message{}, newError(codeNotAQuestion, fmt.Errorf("%s is a %s, not a question or an approval request", q.ID, q.Kind))
+// askedEntry is message id as the caller sees it, or nil when it can't be read:
+// the reply that follows reports what is wrong with it.
+func (a *App) askedEntry(ctx context.Context, caller mailapi.Caller, id string) *mailapi.Entry {
+	req := mailapi.InboxRequest{Caller: caller, ID: id, All: true}
+	got, err := callMail(ctx, a, mailCall{}, func(c mailClient) (mailapi.Inbox, error) { return c.MailInbox(ctx, req) })
+	if err != nil || len(got.Messages) != 1 {
+		return nil
 	}
-	if kind == mail.KindAnswer && (opts.allow || opts.deny) {
-		return mail.Message{}, newError(codeNotAQuestion, fmt.Errorf("%s is a question: --allow and --deny are for an approval request; answer with text", q.ID))
-	}
-	if kind == mail.KindDecision && !opts.allow && !opts.deny {
-		return mail.Message{}, usageErrorf("%s is an approval request: give --allow or --deny", q.ID)
-	}
-	if err := checkAnswerable(m, q, a.now()); err != nil {
-		return mail.Message{}, err
-	}
-	body, err := a.readMailBody(&opts.mailInputOptions, kind == mail.KindAnswer)
-	if err != nil {
-		return mail.Message{}, err
-	}
-	msg := mail.Message{
-		Kind: kind, From: m.party(), To: q.From, ReplyTo: q.ID, Thread: q.Thread, Body: body.text, Data: body.data,
-		IdempotencyKey: opts.idempotencyKey,
-	}
-	if kind == mail.KindDecision {
-		msg.Decision = &mail.Decision{RequestID: q.ID, Allow: opts.allow, Message: strings.TrimSpace(body.text)}
-	}
-	return msg, nil
+	return &got.Messages[0]
 }
 
-// priorReply is the actor's earlier message with idempotency key, if any.
-func (a *App) priorReply(ctx context.Context, m *mailActor, key string) (mail.Entry, bool, error) {
-	entries, err := a.mail.Query(ctx, m.root, mail.Query{From: m.id, Limit: 1000})
-	if err != nil {
-		return mail.Entry{}, false, fmt.Errorf("reading the mailbox: %w", err)
+// approveChild hands the parent's decision on approval request q to the child's
+// session, which answers claude with it (design §6.2, decision 3). The decision
+// is already stored; a failure here is a warning, since a request that timed
+// out was denied by the child already.
+func (a *App) approveChild(ctx context.Context, q *mailapi.Entry, d *session.Decision) string {
+	var data struct {
+		RequestID string `json:"request_id"`
 	}
-	for i := range entries {
-		if entries[i].IdempotencyKey == key {
-			return entries[i], true, nil
-		}
+	if q.Kind != mail.KindApprovalRequest || q.From.Kind != mailapi.KindAgent || q.From.Environment != "" || json.Unmarshal(q.Data, &data) != nil || data.RequestID == "" {
+		return ""
 	}
-	return mail.Entry{}, false, nil
+	d.RequestID, d.By = data.RequestID, "parent:"+q.To.Workspace
+	client, err := a.dialDaemon(ctx)
+	if err == nil {
+		err = client.ApproveRunner(ctx, q.From.Workspace, *d)
+	}
+	if err == nil {
+		return ""
+	}
+	if remote, ok := errors.AsType[*daemon.RemoteError](err); ok && (remote.Code == "no_approval" || remote.Code == "session_not_running") {
+		return q.From.Workspace + " is no longer waiting on this request (it timed out and was denied, or the session ended); the decision is stored"
+	}
+	return fmt.Sprintf("the decision is stored but %s could not be told: %v", q.From.Workspace, err)
 }
 
 // ---- inbox ----
@@ -887,130 +514,35 @@ func (o *mailInboxOptions) check() ([]mail.Kind, error) {
 }
 
 func (a *App) runMachineInbox(ctx context.Context, opts *mailInboxOptions) error {
-	kinds, err := opts.check()
-	if err != nil {
+	if _, err := opts.check(); err != nil {
 		return err
 	}
-	m, err := a.mailActor()
+	caller, err := a.mailCaller()
 	if err != nil {
 		return err
-	}
-	subject := m.id
-	if opts.child != "" {
-		subject = opts.child
-		if !descendants(m.list, m.id)[subject] {
-			return newError(codeNotInTree, fmt.Errorf("%s is not a descendant of %s; only a descendant's mail can be read", subject, m.id))
-		}
-	}
-	waitCtx, cancel := context.WithTimeout(ctx, opts.wait)
-	defer cancel()
-	for {
-		entries, more, err := a.selectInbox(ctx, &m, subject, opts, kinds)
-		if err != nil {
-			return err
-		}
-		if len(entries) > 0 || opts.wait <= 0 || waitCtx.Err() != nil {
-			if opts.child == "" {
-				if err = a.markPulled(ctx, &m, entries, !opts.noMarkRead); err != nil {
-					return err
-				}
-			}
-			return a.writeJSON(a.inboxJSON(&m, entries, more, opts.sinceSeq))
-		}
-		if err = ctx.Err(); err != nil {
-			return fmt.Errorf("waiting for a message: %w", err)
-		}
-		a.pause(waitCtx, a.mailInterval())
-	}
-}
-
-// selectInbox is the entries opts selects for subject, oldest first, and
-// whether more were left out by --limit.
-func (a *App) selectInbox(ctx context.Context, m *mailActor, subject string, opts *mailInboxOptions, kinds []mail.Kind) (entries []mail.Entry, more bool, err error) {
-	merged, err := a.gatherInbox(ctx, m, subject, opts, kinds)
-	if err != nil {
-		return nil, false, err
-	}
-	now := a.now()
-	unreadOnly := !opts.all && opts.child == "" && !opts.open && opts.id == "" && opts.thread == ""
-	for i := range merged {
-		if inboxWants(&merged[i], opts, unreadOnly, now) {
-			entries = append(entries, merged[i])
-		}
 	}
 	limit := opts.limit
 	if limit == 0 {
-		limit = 200
+		limit = defaultInboxLimit
 	}
-	limit = min(limit, 1000)
-	if len(entries) > limit {
-		entries, more = entries[:limit], true
+	req := mailapi.InboxRequest{
+		Caller: caller, From: opts.from, Child: opts.child, Kinds: opts.kinds, Open: opts.open, All: opts.all, ID: opts.id,
+		Thread: opts.thread, SinceSeq: opts.sinceSeq, Limit: limit, MarkRead: !opts.noMarkRead, WaitMS: opts.wait.Milliseconds(),
 	}
-	return entries, more, nil
+	got, err := callMail(ctx, a, mailCall{}, func(c mailClient) (mailapi.Inbox, error) { return c.MailInbox(ctx, req) })
+	if err != nil {
+		return err
+	}
+	return a.writeJSON(a.inboxJSON(&got, opts.sinceSeq))
 }
 
-// gatherInbox is every message to subject, and with --all or --child the ones
-// it sent too, that match the flags the store can filter, oldest first.
-func (a *App) gatherInbox(ctx context.Context, m *mailActor, subject string, opts *mailInboxOptions, kinds []mail.Kind) ([]mail.Entry, error) {
-	base := mail.Query{Kinds: kinds, Thread: opts.thread, ID: opts.id, AfterSeq: opts.sinceSeq}
-	toQ, fromQ := base, base
-	toQ.To, toQ.From = subject, opts.from
-	fromQ.From = subject
-	queries := []mail.Query{toQ}
-	if (opts.all || opts.child != "") && !opts.open && (opts.from == "" || opts.from == subject) {
-		queries = append(queries, fromQ)
+// inboxJSON is the output of inbox for the daemon's answer.
+func (a *App) inboxJSON(in *mailapi.Inbox, sinceSeq int64) mailInboxJSON {
+	items := make([]mailItemJSON, 0, len(in.Messages))
+	next := max(sinceSeq, in.NextSeq)
+	for i := range in.Messages {
+		items = append(items, itemJSON(&in.Messages[i]))
+		next = max(next, in.Messages[i].Seq)
 	}
-	var merged []mail.Entry
-	for i := range queries {
-		got, err := a.queryAll(ctx, m.root, &queries[i])
-		if err != nil {
-			return nil, err
-		}
-		merged = append(merged, got...)
-	}
-	slices.SortFunc(merged, func(x, y mail.Entry) int { return cmp.Compare(x.Seq, y.Seq) })
-	return slices.CompactFunc(merged, func(x, y mail.Entry) bool { return x.ID == y.ID }), nil
-}
-
-// queryAll is every match of q: the store returns at most 1000 of the oldest,
-// so it asks again after the last one it got.
-func (a *App) queryAll(ctx context.Context, root string, query *mail.Query) ([]mail.Entry, error) {
-	const page = 1000
-	q := *query
-	q.Limit = page
-	var all []mail.Entry
-	for {
-		got, err := a.mail.Query(ctx, root, q)
-		if err != nil {
-			return nil, fmt.Errorf("reading the mailbox: %w", err)
-		}
-		all = append(all, got...)
-		if len(got) < page {
-			return all, nil
-		}
-		q.AfterSeq = got[len(got)-1].Seq
-	}
-}
-
-// inboxWants is whether e passes the open and unread filters.
-func inboxWants(e *mail.Entry, opts *mailInboxOptions, unreadOnly bool, now time.Time) bool {
-	if opts.open {
-		isAsk := e.Kind == mail.KindQuestion || e.Kind == mail.KindApprovalRequest
-		return isAsk && !isClosed(e, now)
-	}
-	if unreadOnly {
-		return e.State == mail.StateQueued || e.State == mail.StateWritten || e.State == mail.StateDelivered || e.State == mail.StateHeld
-	}
-	return true
-}
-
-// inboxJSON is the output of inbox for entries.
-func (a *App) inboxJSON(m *mailActor, entries []mail.Entry, more bool, sinceSeq int64) mailInboxJSON {
-	items := make([]mailItemJSON, 0, len(entries))
-	next := sinceSeq
-	for i := range entries {
-		items = append(items, m.itemJSON(&entries[i]))
-		next = max(next, entries[i].Seq)
-	}
-	return mailInboxJSON{Messages: items, More: more, NextSeq: next, Warnings: a.warnings()}
+	return mailInboxJSON{Messages: items, More: in.More, NextSeq: next, Warnings: a.warnings()}
 }

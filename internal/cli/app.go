@@ -58,8 +58,6 @@ type App struct {
 	loopData *loop.DataStore
 	// mail is the mailbox ws machine send, ask, reply and inbox use (design §4.4).
 	mail mailStore
-	// remotePushes counts the messages this call pushed to other environments.
-	remotePushes int
 	// swept is what the removal pass removed before the command ran.
 	swept []lifetime.Removed
 	// warned are the command's own warnings, reported after the stores'.
@@ -88,8 +86,10 @@ type App struct {
 	reviewPoll time.Duration
 	// machinePoll is how often ws machine wait reads the sessions.
 	machinePoll time.Duration
-	// mailPoll is how often ws machine ask --wait and inbox --wait read the mailbox.
-	mailPoll time.Duration
+	// dialMail is the client of the daemon's mail service: dialMailDaemon, unless
+	// a test replaces it. autostart says whether to start a daemon that is not
+	// running (the unread hint never does).
+	dialMail func(ctx context.Context, autostart bool) (mailClient, error)
 	// followPoll is how often ws machine logs --follow reads the transcript.
 	followPoll time.Duration
 	// searchBudget is how many transcript bytes one ws machine search reads.
@@ -107,11 +107,6 @@ type App struct {
 	// dialDaemon is the client to this config directory's daemon, started
 	// when none runs (ADR 0068): daemonClient, unless a test replaces it.
 	dialDaemon func(ctx context.Context) (runnerDaemon, error)
-	// nudgeDelivery asks the running daemon to deliver the mailbox to workspace
-	// id (design §6.5): nudgeRunningDaemon, unless a test replaces it. It never
-	// starts a daemon and never fails: a daemon that is down delivers at its
-	// next start.
-	nudgeDelivery func(ctx context.Context, id string)
 	// dialEnvironments is the client to the daemon's call endpoint, started
 	// when none runs (ADR 0068): the daemon's client, unless a test replaces it.
 	dialEnvironments func(ctx context.Context) (environmentCaller, error)
@@ -209,7 +204,8 @@ func New(version string, stdin io.Reader, stdout, stderr io.Writer, configs conf
 	}
 	a.headless = claudehost.ClientStarter{Client: claude.New(log, "claude", claude.BaseEnviron(environ))}
 	a.claude = claude.NewPool(claude.New(log, "claude", claude.BaseEnviron(environ)), a.claudeOverlays, func(string) []string { return a.overlayEnv() })
-	a.dialDaemon, a.nudgeDelivery = a.dialDaemonClient, a.nudgeRunningDaemon
+	a.dialDaemon = a.dialDaemonClient
+	a.dialMail = a.dialMailDaemon
 	a.dialEnvironments = a.dialEnvironmentCaller
 	a.presence = a.environmentPresence
 	a.dialTerminals = a.dialTerminalOpener
@@ -279,17 +275,13 @@ func (a *App) execute(ctx context.Context, root *cobra.Command, args []string) i
 }
 
 // beforeCommand is what every command does first: it sets the log level,
-// makes the commands for agents print JSON (ADR 0046), and has every ws
-// machine call retry the messages it left queued for another environment.
+// and makes the commands for agents print JSON (ADR 0046).
 func (a *App) beforeCommand(cmd *cobra.Command) {
 	if a.global.verbose {
 		a.level.Set(slog.LevelDebug)
 	}
 	if isAgentCommand(cmd) {
 		a.global.json = true
-	}
-	if isMachineCommand(cmd) {
-		a.retryRemoteMail(cmd.Context())
 	}
 }
 

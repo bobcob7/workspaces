@@ -15,6 +15,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/lifetime"
 	"github.com/bobcob7/workspaces/internal/machine"
 	"github.com/bobcob7/workspaces/internal/mail"
+	"github.com/bobcob7/workspaces/internal/mailapi"
 	"github.com/bobcob7/workspaces/internal/runner"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
@@ -133,7 +134,7 @@ type childState struct {
 	// asks are the open questions and approval requests to the caller from
 	// the child or its descendants, oldest first; empty when the child has a
 	// verdict, is finished, or the wait ignores questions.
-	asks []mail.Entry
+	asks []mailapi.Entry
 }
 
 func (a *App) newMachineWaitCmd() *cobra.Command {
@@ -527,7 +528,7 @@ func childFinishedError(id string, rec *machine.Record, blocked *lifetime.Blocke
 }
 
 // askBlocked is why a child with open asks can't go on: its first one.
-func askBlocked(asks []mail.Entry) *listBlockedJSON {
+func askBlocked(asks []mailapi.Entry) *listBlockedJSON {
 	reason := lifetime.BlockedInput
 	if asks[0].Kind == mail.KindApprovalRequest {
 		reason = lifetime.BlockedApproval
@@ -540,15 +541,14 @@ func askBlocked(asks []mail.Entry) *listBlockedJSON {
 // of its descendants (design §6.3). It does nothing with --ignore-questions
 // or without a mailbox; a mailbox that can't be read is one warning.
 func (a *App) attachAsks(ctx context.Context, targets []waitTarget, states []childState, list []workspace.Workspace, root string, opts *machineWaitOptions, warned map[string]bool) {
-	if opts.ignoreQuestions || a.mail == nil {
+	if opts.ignoreQuestions || a.dialMail == nil {
 		return
 	}
-	caller, err := a.caller()
+	asks, err := a.openAsks(ctx)
 	if err != nil {
-		return
-	}
-	asks, err := a.openAsks(ctx, root, caller)
-	if err != nil {
+		if isDaemonDown(err) {
+			return
+		}
 		if key := "mail " + root; !warned[key] {
 			warned[key] = true
 			a.warned = append(a.warned, fmt.Sprintf("couldn't read the mailbox for questions: %v", err))
@@ -562,7 +562,7 @@ func (a *App) attachAsks(ctx context.Context, targets []waitTarget, states []chi
 		from := descendants(list, targets[i].id)
 		from[targets[i].id] = true
 		for j := range asks {
-			if asks[j].From.Kind == mail.PartyAgent && from[asks[j].From.Workspace] {
+			if asks[j].From.Kind == mailapi.KindAgent && from[asks[j].From.Workspace] {
 				states[i].asks = append(states[i].asks, asks[j])
 			}
 		}

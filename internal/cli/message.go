@@ -11,10 +11,12 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/bobcob7/workspaces/internal/lifetime"
-	"github.com/bobcob7/workspaces/internal/machine"
 	"github.com/bobcob7/workspaces/internal/mail"
-	"github.com/bobcob7/workspaces/internal/workspace"
+	"github.com/bobcob7/workspaces/internal/mailapi"
 )
+
+// watchPage is how many messages one watch call reads for ws message list.
+const watchPage = 1000
 
 // ws message is the person's side of the mailbox (design §8.3). A person, or
 // the desktop, writes to any workspace on this machine, and answers what was
@@ -76,24 +78,30 @@ func (a *App) runMessageSend(ctx context.Context, workspaceArg string, opts *mes
 	if err != nil {
 		return err
 	}
-	target, list, err := a.personWorkspace(workspaceArg)
+	target, err := a.workspaces.Find(workspaceArg)
 	if err != nil {
-		return err
+		return domainError(err)
 	}
 	body, err := a.readMailBody(&opts.mailInputOptions, true)
 	if err != nil {
 		return err
 	}
-	msg := mail.Message{
-		Kind: kind, From: mail.Party{Kind: mail.PartyPerson},
-		To:   mail.Party{Kind: mail.PartyAgent, Workspace: target.ID},
-		Body: body.text,
+	key, err := newIdempotencyKey()
+	if err != nil {
+		return newError(codeInternal, err)
 	}
-	entry, dup, err := a.appendMail(ctx, &mailActor{root: machine.Root(list, target.ID)}, &msg)
+	var sent mailapi.Sent
+	if kind == mail.KindQuestion {
+		req := mailapi.AskRequest{Caller: personCaller(), To: target.ID, Body: body.text, IdempotencyKey: key}
+		sent, err = callMail(ctx, a, mailCall{key: key}, func(c mailClient) (mailapi.Sent, error) { return c.MailAsk(ctx, req) })
+	} else {
+		req := mailapi.SendRequest{Caller: personCaller(), To: target.ID, Kind: string(kind), Body: body.text, IdempotencyKey: key}
+		sent, err = callMail(ctx, a, mailCall{key: key}, func(c mailClient) (mailapi.Sent, error) { return c.MailSend(ctx, req) })
+	}
 	if err != nil {
 		return err
 	}
-	return a.printPersonSent(&entry, dup)
+	return a.printPersonSent(&sent)
 }
 
 // personKind is the kind a person's send makes: an instruction, unless --kind
@@ -107,20 +115,6 @@ func personKind(flag string) (mail.Kind, error) {
 		return "", usageErrorf("--kind %q: a person sends an instruction, note, cancel or question; use reply to answer or decide", flag)
 	}
 	return kind, nil
-}
-
-// personWorkspace is the workspace arg names, and the workspaces on this
-// machine, which give the tree whose mailbox holds its messages.
-func (a *App) personWorkspace(arg string) (workspace.Workspace, []workspace.Workspace, error) {
-	ws, err := a.workspaces.Find(arg)
-	if err != nil {
-		return workspace.Workspace{}, nil, domainError(err)
-	}
-	list, err := a.workspaces.List()
-	if err != nil {
-		return workspace.Workspace{}, nil, fmt.Errorf("listing workspaces: %w", err)
-	}
-	return ws, list, nil
 }
 
 // checkPerson refuses (person_only) when the caller looks like an agent: with
@@ -156,24 +150,15 @@ func (a *App) checkPerson(ctx context.Context) error {
 }
 
 // printPersonSent prints the message a person's send or reply stored.
-func (a *App) printPersonSent(e *mail.Entry, duplicate bool) error {
+func (a *App) printPersonSent(sent *mailapi.Sent) error {
 	if a.global.json {
-		return a.writeJSON(mailSentJSON{
-			ID: e.ID, Seq: e.Seq, Thread: e.Thread, Kind: e.Kind, To: plainParty(&e.To),
-			State: e.State, Duplicate: duplicate, Warnings: a.warnings(),
-		})
+		return a.writeJSON(a.sentJSON(sent))
 	}
-	if _, err := fmt.Fprintf(a.stdout, "%s %s to %s: %s\n", e.ID, e.Kind, e.To.Workspace, e.State); err != nil {
+	if _, err := fmt.Fprintf(a.stdout, "%s %s to %s: %s\n", sent.ID, sent.Kind, sent.To.Workspace, sent.State); err != nil {
 		return fmt.Errorf("writing the message: %w", err)
 	}
 	a.printWarnings()
 	return nil
-}
-
-// plainParty is p as a party in ws message's output. A person has no tree, so
-// no relation is printed.
-func plainParty(p *mail.Party) mailPartyJSON {
-	return mailPartyJSON{Kind: p.Kind, Workspace: p.Workspace, Environment: p.Environment}
 }
 
 // ---- list ----
@@ -213,15 +198,7 @@ func (a *App) runMessageList(ctx context.Context, args []string, opts *messageLi
 	if err := a.checkPerson(ctx); err != nil {
 		return err
 	}
-	list, err := a.workspaces.List()
-	if err != nil {
-		return fmt.Errorf("listing workspaces: %w", err)
-	}
-	roots, peer, err := a.personScope(list, args)
-	if err != nil {
-		return err
-	}
-	found, err := a.personMessages(ctx, roots, peer, opts.open, a.now())
+	found, err := a.personMessages(ctx, args, opts.open, a.now())
 	if err != nil {
 		return err
 	}
@@ -230,51 +207,88 @@ func (a *App) runMessageList(ctx context.Context, args []string, opts *messageLi
 	}
 	out := messageListJSON{Messages: make([]mailItemJSON, 0, len(found)), Warnings: a.warnings()}
 	for i := range found {
-		// A person has no tree, so the parties carry no relation.
-		out.Messages = append(out.Messages, (&mailActor{}).itemJSON(&found[i]))
+		out.Messages = append(out.Messages, itemJSON(&found[i]))
 	}
 	return a.writeJSON(out)
 }
 
-// personScope is the mailbox roots a list reads, and the workspace it is
-// limited to ("" for all), from the workspace argument if there is one.
-func (a *App) personScope(list []workspace.Workspace, args []string) ([]string, string, error) {
-	if len(args) == 0 {
-		return personRoots(list), "", nil
-	}
-	ws, err := a.workspaces.Find(args[0])
+// personMessages is the messages to or from the person, oldest first: those
+// of the workspace in args when there is one, else of every workspace on this
+// machine, and, when open is set, only those still awaiting the person's
+// answer. The daemon has no mailbox for a person, so it reads each workspace's
+// watch and keeps what the person sent or was sent.
+func (a *App) personMessages(ctx context.Context, args []string, open bool, now time.Time) ([]mailapi.Entry, error) {
+	scope, peer, err := a.personScope(args)
 	if err != nil {
-		return nil, "", domainError(err)
+		return nil, err
 	}
-	return []string{machine.Root(list, ws.ID)}, ws.ID, nil
-}
-
-// personMessages is the messages in roots to or from the person, oldest first:
-// those with peer on the other end when peer isn't "", and, when open is set,
-// only those still awaiting the person's answer.
-func (a *App) personMessages(ctx context.Context, roots []string, peer string, open bool, now time.Time) ([]mail.Entry, error) {
-	var found []mail.Entry
-	for _, root := range roots {
-		entries, err := a.queryAll(ctx, root, &mail.Query{Party: mail.PartyPerson})
+	seen := map[string]bool{}
+	var found []mailapi.Entry
+	for _, id := range scope {
+		entries, err := a.watchWorkspace(ctx, id)
 		if err != nil {
 			return nil, err
 		}
 		for i := range entries {
 			e := &entries[i]
+			if seen[e.ID] || (e.From.Kind != mail.PartyPerson && e.To.Kind != mail.PartyPerson) {
+				continue
+			}
+			seen[e.ID] = true
 			if (peer == "" || personPeer(e) == peer) && (!open || awaitsPerson(e, now)) {
 				found = append(found, *e)
 			}
 		}
 	}
-	slices.SortFunc(found, func(x, y mail.Entry) int {
+	slices.SortFunc(found, func(x, y mailapi.Entry) int {
 		return cmp.Or(x.CreatedAt.Compare(y.CreatedAt), strings.Compare(x.ID, y.ID))
 	})
 	return found, nil
 }
 
+// personScope is the workspaces a list reads, and the workspace it is limited
+// to ("" for all), from the workspace argument if there is one.
+func (a *App) personScope(args []string) ([]string, string, error) {
+	if len(args) > 0 {
+		ws, err := a.workspaces.Find(args[0])
+		if err != nil {
+			return nil, "", domainError(err)
+		}
+		return []string{ws.ID}, ws.ID, nil
+	}
+	list, err := a.workspaces.List()
+	if err != nil {
+		return nil, "", fmt.Errorf("listing workspaces: %w", err)
+	}
+	ids := make([]string, 0, len(list))
+	for i := range list {
+		ids = append(ids, list[i].ID)
+	}
+	return ids, "", nil
+}
+
+// watchWorkspace is every message to or from workspace id, oldest first, read
+// in pages of watchPage.
+func (a *App) watchWorkspace(ctx context.Context, id string) ([]mailapi.Entry, error) {
+	var all []mailapi.Entry
+	after := int64(0)
+	for {
+		req := mailapi.WatchRequest{Caller: personCaller(), Workspace: id, AfterSeq: after, Limit: watchPage}
+		got, err := callMail(ctx, a, mailCall{}, func(c mailClient) (mailapi.Watched, error) { return c.MailWatch(ctx, req) })
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, got.Messages...)
+		if len(got.Messages) < watchPage {
+			return all, nil
+		}
+		after = got.NextSeq
+	}
+}
+
 // printMessageLines prints one line of text per message: its id, kind, state,
 // the workspace on the other end, and the body.
-func (a *App) printMessageLines(found []mail.Entry) error {
+func (a *App) printMessageLines(found []mailapi.Entry) error {
 	for i := range found {
 		e := &found[i]
 		if _, err := fmt.Fprintf(a.stdout, "%s\t%s\t%s\t%s\t%s\n", e.ID, e.Kind, e.State, personPeer(e), oneLine(e.Body)); err != nil {
@@ -287,11 +301,11 @@ func (a *App) printMessageLines(found []mail.Entry) error {
 
 // personPeer is the workspace on the other end of a message to or from the
 // person, or "" when there is none.
-func personPeer(e *mail.Entry) string {
+func personPeer(e *mailapi.Entry) string {
 	switch {
-	case e.From.Kind == mail.PartyAgent:
+	case e.From.Kind == mailapi.KindAgent:
 		return e.From.Workspace
-	case e.To.Kind == mail.PartyAgent:
+	case e.To.Kind == mailapi.KindAgent:
 		return e.To.Workspace
 	}
 	return ""
@@ -299,31 +313,17 @@ func personPeer(e *mail.Entry) string {
 
 // awaitsPerson is whether e is a question or approval request to the person
 // that nobody has answered, and that is neither closed nor expired.
-func awaitsPerson(e *mail.Entry, now time.Time) bool {
+func awaitsPerson(e *mailapi.Entry, now time.Time) bool {
 	if e.To.Kind != mail.PartyPerson {
 		return false
 	}
 	if e.Kind != mail.KindQuestion && e.Kind != mail.KindApprovalRequest {
 		return false
 	}
-	if e.Answer != "" || e.State == mail.StateAnswered || e.State == mail.StateCancelled || e.State == mail.StateExpired {
+	if e.State == mail.StateAnswered || e.State == mail.StateCancelled || e.State == mail.StateExpired {
 		return false
 	}
 	return e.ExpiresAt == nil || e.ExpiresAt.After(now)
-}
-
-// personRoots is the mailbox root of each tree on this machine, once each.
-func personRoots(list []workspace.Workspace) []string {
-	seen := map[string]bool{}
-	var roots []string
-	for i := range list {
-		root := machine.Root(list, list[i].ID)
-		if !seen[root] {
-			seen[root] = true
-			roots = append(roots, root)
-		}
-	}
-	return roots
 }
 
 // oneLine is s with its runs of white space made single spaces.
@@ -372,95 +372,41 @@ func (a *App) runMessageReply(ctx context.Context, id string, opts *messageReply
 	if opts.allow && opts.deny {
 		return usageErrorf("--allow and --deny can't both be given")
 	}
-	list, err := a.workspaces.List()
-	if err != nil {
-		return fmt.Errorf("listing workspaces: %w", err)
-	}
-	q, root, err := a.personMessage(ctx, list, id)
+	q, err := a.personMessage(ctx, id)
 	if err != nil {
 		return err
 	}
-	msg, err := a.personReply(&q, opts)
+	decide := opts.allow || opts.deny
+	body, err := a.readMailBody(&opts.mailInputOptions, !decide && q.Kind == mail.KindQuestion)
 	if err != nil {
 		return err
 	}
-	entry, dup, err := a.appendMail(ctx, &mailActor{root: root}, &msg)
+	key, err := newIdempotencyKey()
+	if err != nil {
+		return newError(codeInternal, err)
+	}
+	req := mailapi.ReplyRequest{Caller: personCaller(), Workspace: q.From.Workspace, ID: q.ID, Body: body.text, IdempotencyKey: key}
+	if decide {
+		req.Allow = &opts.allow
+	}
+	sent, err := callMail(ctx, a, mailCall{key: key}, func(c mailClient) (mailapi.Sent, error) { return c.MailReply(ctx, req) })
 	if err != nil {
 		return err
 	}
-	return a.printPersonSent(&entry, dup)
+	return a.printPersonSent(&sent)
 }
 
-// personMessage is message id, and the root of the tree that holds it, when
-// it is addressed to the person. Any other message is no_message, so ids of
-// other mail aren't probed.
-func (a *App) personMessage(ctx context.Context, list []workspace.Workspace, id string) (mail.Entry, string, error) {
-	for _, root := range personRoots(list) {
-		entries, err := a.mail.Query(ctx, root, mail.Query{ID: id, Limit: 1})
-		if err != nil {
-			return mail.Entry{}, "", fmt.Errorf("reading the mailbox: %w", err)
-		}
-		if len(entries) == 0 {
-			continue
-		}
-		if entries[0].To.Kind != mail.PartyPerson {
-			break
-		}
-		return entries[0], root, nil
-	}
-	return mail.Entry{}, "", newError(codeNoMessage, fmt.Errorf("no message %s addressed to you: %w", id, mail.ErrNoMessage))
-}
-
-// personReply is the answer or decision to q, which is addressed to the
-// person, checked against q's state.
-func (a *App) personReply(q *mail.Entry, opts *messageReplyOptions) (mail.Message, error) {
-	kind, err := personReplyKind(q, opts)
+// personMessage is message id when it is addressed to the person. Any other
+// message is no_message, so ids of other mail aren't probed.
+func (a *App) personMessage(ctx context.Context, id string) (mailapi.Entry, error) {
+	found, err := a.personMessages(ctx, nil, false, a.now())
 	if err != nil {
-		return mail.Message{}, err
+		return mailapi.Entry{}, err
 	}
-	if err = a.checkPersonAnswerable(q); err != nil {
-		return mail.Message{}, err
-	}
-	body, err := a.readMailBody(&opts.mailInputOptions, kind == mail.KindAnswer)
-	if err != nil {
-		return mail.Message{}, err
-	}
-	msg := mail.Message{
-		Kind: kind, From: mail.Party{Kind: mail.PartyPerson}, To: q.From,
-		ReplyTo: q.ID, Thread: q.Thread, Body: body.text,
-	}
-	if kind == mail.KindDecision {
-		msg.Decision = &mail.Decision{RequestID: q.ID, Allow: opts.allow, Message: strings.TrimSpace(body.text)}
-	}
-	return msg, nil
-}
-
-// personReplyKind is the kind of the reply to q: an answer to a question, or a
-// decision on an approval request, which takes --allow or --deny.
-func personReplyKind(q *mail.Entry, opts *messageReplyOptions) (mail.Kind, error) {
-	if q.Kind == mail.KindQuestion {
-		if opts.allow || opts.deny {
-			return "", newError(codeNotAQuestion, fmt.Errorf("%s is a question: --allow and --deny are for an approval request; answer with text", q.ID))
+	for i := range found {
+		if found[i].ID == id && found[i].To.Kind == mail.PartyPerson {
+			return found[i], nil
 		}
-		return mail.KindAnswer, nil
 	}
-	if q.Kind == mail.KindApprovalRequest {
-		if !opts.allow && !opts.deny {
-			return "", usageErrorf("%s is an approval request: give --allow or --deny", q.ID)
-		}
-		return mail.KindDecision, nil
-	}
-	return "", newError(codeNotAQuestion, fmt.Errorf("%s is a %s, not a question or an approval request", q.ID, q.Kind))
-}
-
-// checkPersonAnswerable refuses a reply to q once it is answered, cancelled or
-// expired.
-func (a *App) checkPersonAnswerable(q *mail.Entry) error {
-	if q.State == mail.StateAnswered || q.Answer != "" {
-		return newError(codeAlreadyAnswered, fmt.Errorf("%s is already answered: %w", q.ID, mail.ErrAlreadyAnswered))
-	}
-	if q.State == mail.StateExpired || q.State == mail.StateCancelled || (q.ExpiresAt != nil && !q.ExpiresAt.After(a.now())) {
-		return newError(codeNotAQuestion, fmt.Errorf("%s is %s: it no longer takes an answer", q.ID, closedWord(q)))
-	}
-	return nil
+	return mailapi.Entry{}, newError(codeNoMessage, fmt.Errorf("no message %s addressed to you: %w", id, mail.ErrNoMessage))
 }

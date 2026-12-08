@@ -19,6 +19,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/agent"
 	"github.com/bobcob7/workspaces/internal/machine"
 	"github.com/bobcob7/workspaces/internal/mail"
+	"github.com/bobcob7/workspaces/internal/mailapi"
 	"github.com/bobcob7/workspaces/internal/runner"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
@@ -215,7 +216,7 @@ func (a *App) runMachineResult(verdict, file, dataSource string) error {
 	if info == nil {
 		return fmt.Errorf("reading back %s's result: none recorded", caller)
 	}
-	a.sendResultMessage(machine.Ancestors(list, caller), caller, &rec, info)
+	a.sendResultMessage(machine.Ancestors(list, caller), caller, info)
 	return a.writeJSON(machineResultJSON{ID: caller, Root: root, Role: optional(rec.Role()), Result: *info, Warnings: a.warnings()})
 }
 
@@ -528,12 +529,13 @@ type resultMessageJSON struct {
 	DataFile *string         `json:"data_file"`
 }
 
-// sendResultMessage appends a result message from caller to its parent, the
-// first of ancestors, once the result is recorded. A workspace with no parent
-// sends none. The result is already recorded, so a message that can't be
-// stored is one warning, not a failure.
-func (a *App) sendResultMessage(ancestors []string, caller string, rec *machine.Record, info *machineResultInfoJSON) {
-	if a.mail == nil || len(ancestors) == 0 {
+// sendResultMessage sends a result message from caller to its parent, the
+// first of ancestors, through the daemon's mail service once the result is
+// recorded. A workspace with no parent sends none. The result is already
+// recorded, and a daemon that is down is no reason to fail it, so a message
+// that can't be stored is one warning, not a failure; no daemon is started for it.
+func (a *App) sendResultMessage(ancestors []string, caller string, info *machineResultInfoJSON) {
+	if a.dialMail == nil || len(ancestors) == 0 {
 		return
 	}
 	data, err := json.Marshal(resultMessageJSON{Verdict: info.Verdict, Outcome: info.Outcome, Report: info.Report, Data: info.Data, DataFile: info.DataFile})
@@ -543,15 +545,17 @@ func (a *App) sendResultMessage(ancestors []string, caller string, rec *machine.
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), resultMessageTimeout)
 	defer cancel()
-	msg := mail.Message{
-		Kind:    mail.KindResult,
-		From:    mail.Party{Kind: mail.PartyAgent, Workspace: caller, Role: rec.Role()},
-		To:      mail.Party{Kind: mail.PartyAgent, Workspace: ancestors[0]},
-		Subject: fmt.Sprintf("%s recorded verdict %s", caller, info.Verdict),
-		Data:    data,
+	client, err := a.dialMail(ctx, false)
+	if err == nil {
+		_, err = client.MailSend(ctx, mailapi.SendRequest{
+			Caller:  mailapi.Caller{Kind: mailapi.KindAgent, Workspace: caller},
+			To:      relationParent,
+			Kind:    string(mail.KindResult),
+			Subject: fmt.Sprintf("%s recorded verdict %s", caller, info.Verdict),
+			Data:    data,
+		})
 	}
-	root := ancestors[len(ancestors)-1]
-	if _, err := a.mail.Append(ctx, root, msg); err != nil {
-		a.warned = append(a.warned, fmt.Sprintf("couldn't append the result message for %s: %v", ancestors[0], err))
+	if err != nil && !isDaemonDown(err) { // no daemon, no child to deliver to: the verdict is what the parent reads (design §4.11)
+		a.warned = append(a.warned, fmt.Sprintf("couldn't send the result message for %s: %v", ancestors[0], err))
 	}
 }

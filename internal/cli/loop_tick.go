@@ -83,7 +83,7 @@ func (a *App) newLoopRunCmd() *cobra.Command {
 }
 
 func (a *App) newLoopTickCmd() *cobra.Command {
-	var dryRun, watch, retryMail bool
+	var dryRun, watch bool
 	var maxStarts int
 	cmd := &cobra.Command{
 		Use:   "tick [--dry-run] [--watch] [--max-starts N]",
@@ -94,9 +94,6 @@ func (a *App) newLoopTickCmd() *cobra.Command {
 				return usageErrorf("--max-starts must be 0 (no cap) or 1 to %d", maxTickStarts)
 			}
 			if !watch {
-				if retryMail && !dryRun {
-					a.retryQueuedMail(cmd.Context())
-				}
 				return a.runLoopTick(cmd.Context(), dryRun, maxStarts)
 			}
 			if a.global.json {
@@ -107,7 +104,7 @@ func (a *App) newLoopTickCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "report what would start; start, write, and remove nothing")
 	cmd.Flags().BoolVar(&watch, "watch", false, "run a pass every minute until interrupted, printing what started or failed")
-	cmd.Flags().BoolVar(&retryMail, "retry-mail", false, "also push the messages queued for other environments (the environment agent's pass)")
+	cmd.Flags().Bool("retry-mail", false, "accepted and ignored: the daemon retries the messages queued for other environments")
 	_ = cmd.Flags().MarkHidden("retry-mail")
 	cmd.Flags().IntVar(&maxStarts, "max-starts", 0, "start at most N loops in one pass, the rest wait (0 for no cap, 1 to 100)")
 	return cmd

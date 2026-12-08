@@ -90,23 +90,6 @@ func (c daemonRunnerControl) Send(ctx context.Context, id, text string) error {
 	return nil
 }
 
-// nudgeRunningDaemon asks the daemon, when one runs, to deliver the mailbox to
-// workspace id (POST /v1/runners/{id}/deliver). It starts no daemon: the
-// message is stored, and a daemon that is down delivers at its next start. Any
-// failure (no daemon, no live session, a run that is not claude-headless) is
-// left alone for the same reason.
-func (a *App) nudgeRunningDaemon(ctx context.Context, id string) {
-	exe, err := os.Executable()
-	if err != nil {
-		return
-	}
-	client, err := daemon.Ensure(ctx, a.daemonPaths(), exe, false, a.version)
-	if err != nil {
-		return
-	}
-	_, _ = client.DeliverRunner(ctx, id)
-}
-
 // Deliver asks the daemon to write what the mailbox holds for claude-headless
 // runner id now.
 func (c daemonRunnerControl) Deliver(ctx context.Context, id string) (session.Delivery, error) {

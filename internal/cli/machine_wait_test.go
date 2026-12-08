@@ -704,11 +704,6 @@ func TestApp_runMachineWait_retainedRemote(t *testing.T) {
 	})
 }
 
-// withMailbox gives e's app a real mailbox under its state dir.
-func withMailbox(e *mockedApp) {
-	e.app.mail = mail.NewFileStore(e.app.paths.State, nil)
-}
-
 // ask seeds an open message of kind from workspace from to plan, the caller.
 func ask(t *testing.T, e *mockedApp, from string, kind mail.Kind, subject string, options ...string) mail.Message {
 	t.Helper()
@@ -729,7 +724,7 @@ func TestApp_runMachineWaitQuestions(t *testing.T) {
 	working := map[string]lifetime.State{"a": lifetime.StateWorking, "b": lifetime.StateWorking, "a1": lifetime.StateWorking}
 	t.Run("an open question from a child returns the wait as input, the others stay pending", func(t *testing.T) {
 		e := newWaitApp(t)
-		withMailbox(e)
+		withMailbox(t, e)
 		q := ask(t, e, "a", mail.KindQuestion, "Which endpoint?", "v1", "v2")
 		polls := scriptListing(e, working)
 		err := e.app.runMachineWait(t.Context(), []string{"a", "b"}, waitOptions(time.Minute))
@@ -758,7 +753,7 @@ func TestApp_runMachineWaitQuestions(t *testing.T) {
 	})
 	t.Run("a question from a descendant of a target counts for the target", func(t *testing.T) {
 		e := newWaitApp(t)
-		withMailbox(e)
+		withMailbox(t, e)
 		ask(t, e, "a1", mail.KindQuestion, "Deep?")
 		scriptListing(e, working)
 		requireCode(t, codeChildInput, e.app.runMachineWait(t.Context(), []string{"a"}, waitOptions(time.Minute)))
@@ -768,7 +763,7 @@ func TestApp_runMachineWaitQuestions(t *testing.T) {
 	})
 	t.Run("an approval request is outcome approval", func(t *testing.T) {
 		e := newWaitApp(t)
-		withMailbox(e)
+		withMailbox(t, e)
 		r := ask(t, e, "a", mail.KindApprovalRequest, "Run rm?")
 		scriptListing(e, working)
 		requireCode(t, codeChildInput, e.app.runMachineWait(t.Context(), []string{"a"}, waitOptions(time.Minute)))
@@ -778,7 +773,7 @@ func TestApp_runMachineWaitQuestions(t *testing.T) {
 	})
 	t.Run("the detail is the first 80 characters of the body when there is no subject", func(t *testing.T) {
 		e := newWaitApp(t)
-		withMailbox(e)
+		withMailbox(t, e)
 		seed(t, e, &mail.Message{Kind: mail.KindQuestion, From: agentParty("a"), To: agentParty("plan"), Body: strings.Repeat("x", 81)})
 		scriptListing(e, working)
 		requireCode(t, codeChildInput, e.app.runMachineWait(t.Context(), []string{"a"}, waitOptions(time.Minute)))
@@ -787,7 +782,7 @@ func TestApp_runMachineWaitQuestions(t *testing.T) {
 	})
 	t.Run("--ignore-questions keeps waiting as before", func(t *testing.T) {
 		e := newWaitApp(t)
-		withMailbox(e)
+		withMailbox(t, e)
 		ask(t, e, "a", mail.KindQuestion, "Which endpoint?")
 		scriptListing(e, working)
 		opts := waitOptions(20 * time.Millisecond)
@@ -799,7 +794,7 @@ func TestApp_runMachineWaitQuestions(t *testing.T) {
 	})
 	t.Run("a recorded verdict wins over an open question", func(t *testing.T) {
 		e := newWaitApp(t)
-		withMailbox(e)
+		withMailbox(t, e)
 		ask(t, e, "a", mail.KindQuestion, "Which endpoint?")
 		writePassResult(t, e, "a")
 		scriptListing(e, map[string]lifetime.State{"a": lifetime.StateIdle})
@@ -810,7 +805,7 @@ func TestApp_runMachineWaitQuestions(t *testing.T) {
 	})
 	t.Run("a recorded verdict wins even while a descendant still works", func(t *testing.T) {
 		e := newWaitApp(t)
-		withMailbox(e)
+		withMailbox(t, e)
 		ask(t, e, "a", mail.KindQuestion, "Which endpoint?")
 		writePassResult(t, e, "a")
 		scriptListing(e, map[string]lifetime.State{"a": lifetime.StateIdle, "a1": lifetime.StateWorking})
@@ -821,7 +816,7 @@ func TestApp_runMachineWaitQuestions(t *testing.T) {
 	})
 	t.Run("questions that are answered, expired, to another, or from outside the target don't count", func(t *testing.T) {
 		e := newWaitApp(t)
-		withMailbox(e)
+		withMailbox(t, e)
 		answered := ask(t, e, "a", mail.KindQuestion, "answered")
 		seed(t, e, &mail.Message{Kind: mail.KindAnswer, ReplyTo: answered.ID, From: agentParty("plan"), To: agentParty("a"), Body: "yes"})
 		past := testNow().Add(-time.Hour)

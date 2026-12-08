@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,9 +14,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bobcob7/workspaces/internal/claudehost"
 	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/daemon"
 	"github.com/bobcob7/workspaces/internal/mail"
+	"github.com/bobcob7/workspaces/internal/mailsvc"
 	"github.com/bobcob7/workspaces/internal/session"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
@@ -23,18 +26,82 @@ import (
 // mailRoot is the root of machineTree: the mailbox the tests read.
 const mailRoot = "boss"
 
-// newMailApp is a test App run inside workspace plan (parent boss, children a
-// and b, a's child a1, sibling other) with a real mailbox under a temp dir.
-func newMailApp(t *testing.T) *mockedApp {
+// newFileMailApp is a test App run inside workspace plan (parent boss, children
+// a and b, a's child a1, sibling other) with a real mailbox file under a temp
+// dir and no daemon: for the remote-environment handlers, which R9 moves to the
+// daemon.
+func newFileMailApp(t *testing.T) *mockedApp {
 	t.Helper()
 	e := newProgressApp(t)
 	store := mail.NewFileStore(e.app.paths.State, nil)
 	e.app.mail = store
-	e.app.mailPoll = 5 * time.Millisecond
 	e.app.newStores = func(config.Paths, config.Config) stores {
 		return stores{cache: e.cache, workspaces: e.store, lifetime: e.lifetime, mail: store}
 	}
 	return e
+}
+
+// newMailApp is a test App run inside workspace plan (parent boss, children a
+// and b, a's child a1, sibling other) whose mail verbs talk to a private
+// daemon over a socket in a temp dir, serving the mail service over the
+// single-writer store. e.app.mail is that store, to seed and to look at.
+func newMailApp(t *testing.T) *mockedApp {
+	t.Helper()
+	e, store := newDaemonlessMailApp(t)
+	serveMail(t, e, store)
+	return e
+}
+
+// newDaemonlessMailApp is newMailApp's app and store with no daemon serving
+// them: nothing listens on its socket.
+func newDaemonlessMailApp(t *testing.T) (*mockedApp, *mailsvc.NotifyingStore) {
+	t.Helper()
+	e := newProgressApp(t)
+	return e, prepareMail(t, e)
+}
+
+// prepareMail gives e a single-writer mailbox in its state directory, a socket
+// of its own and no daemon on it, and returns the store.
+func prepareMail(t *testing.T, e *mockedApp) *mailsvc.NotifyingStore {
+	t.Helper()
+	//nolint:usetesting // socket paths are limited to 108 bytes; t.TempDir's names are too long.
+	runtimeDir, err := os.MkdirTemp("", "wsm")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(runtimeDir) })
+	// WS_DAEMON_AUTOSTART=0: a test must never start the test binary as a daemon.
+	e.app.environ = []string{"XDG_RUNTIME_DIR=" + runtimeDir, "WS_DAEMON_AUTOSTART=0"}
+	e.app.version = "v0.31.0"
+	store := mailsvc.NewNotifyingStore(mail.NewFileStore(e.app.paths.State, nil, mail.WithSingleWriter()))
+	e.app.mail = store
+	prev := e.app.newStores
+	e.app.newStores = func(p config.Paths, c config.Config) stores {
+		st := prev(p, c)
+		st.mail = store
+		return st
+	}
+	e.app.dialDaemon = func(context.Context) (runnerDaemon, error) { return &runnerDaemonMock{}, nil }
+	return store
+}
+
+// withMailbox serves e's mail verbs from a private daemon over a single-writer
+// mailbox: e.app.mail is that store, to seed and to look at.
+func withMailbox(t *testing.T, e *mockedApp) {
+	t.Helper()
+	serveMail(t, e, prepareMail(t, e))
+}
+
+// serveMail serves e's mail service over store on e's daemon socket until the
+// test ends.
+func serveMail(t *testing.T, e *mockedApp, store *mailsvc.NotifyingStore) {
+	t.Helper()
+	log := slog.New(slog.DiscardHandler)
+	svc := e.app.mailService(store, claudehost.NewManager(nil, 0), log)
+	ctx, cancel := context.WithCancel(daemon.WithVersion(t.Context(), e.app.version))
+	t.Cleanup(cancel)
+	go func() {
+		_ = daemon.Serve(ctx, e.app.daemonPaths(), daemon.OriginManaged, daemon.NopSupervisor{}, daemon.NopEnvironments{}, log, daemon.WithMail(svc))
+	}()
+	require.Eventually(t, func() bool { _, err := daemon.Dial(e.app.daemonPaths()).Status(ctx); return err == nil }, 5*time.Second, 10*time.Millisecond)
 }
 
 // runMail runs `ws machine <args>`, returns the exit code and the JSON object
@@ -176,12 +243,19 @@ func TestMachineMail_send(t *testing.T) {
 		}
 	})
 	t.Run("a kind send cannot make is a usage error", func(t *testing.T) {
-		for _, kind := range []string{"question", "result", "decision", "approval_request", "bogus"} {
+		for _, kind := range []string{"question", "decision", "approval_request", "bogus"} {
 			e := newMailApp(t)
 			code, _ := runMail(t, e, "send", "a", "--kind", kind, "x")
 			assert.Equal(t, exitUsage, code, kind)
 			assert.Equal(t, "usage", mailErrCode(t, e), kind)
 		}
+	})
+	t.Run("a result goes up, never down", func(t *testing.T) {
+		e := newMailApp(t)
+		code, _ := runMail(t, e, "send", "a", "--kind", "result", "x")
+		assert.Equal(t, exitUsage, code)
+		assert.Equal(t, "wrong_direction", mailErrCode(t, e))
+		assert.Empty(t, storedAll(t, e))
 	})
 	t.Run("cancel goes down", func(t *testing.T) {
 		e := newMailApp(t)
@@ -325,7 +399,7 @@ func TestMachineMail_callerMismatch(t *testing.T) {
 	for _, verb := range [][]string{{"send", "a", "x"}, {"ask", "a", "x"}, {"reply", "m-1", "x"}, {"inbox"}} {
 		t.Run(verb[0]+" refuses when WS_AGENT_WORKSPACE names another workspace", func(t *testing.T) {
 			e := newMailApp(t)
-			e.app.environ = []string{"WS_AGENT_WORKSPACE=other"}
+			e.app.environ = append(e.app.environ, "WS_AGENT_WORKSPACE=other")
 			code, _ := runMail(t, e, verb...)
 			assert.Equal(t, exitRefused, code)
 			assert.Equal(t, "caller_mismatch", mailErrCode(t, e))
@@ -334,7 +408,7 @@ func TestMachineMail_callerMismatch(t *testing.T) {
 	}
 	t.Run("the variable naming the caller is fine", func(t *testing.T) {
 		e := newMailApp(t)
-		e.app.environ = []string{"WS_AGENT_WORKSPACE=plan"}
+		e.app.environ = append(e.app.environ, "WS_AGENT_WORKSPACE=plan")
 		code, _ := runMail(t, e, "send", "a", "x")
 		assert.Equal(t, exitOK, code, e.stderr.String())
 	})
@@ -355,11 +429,12 @@ func TestMachineMail_ask(t *testing.T) {
 	})
 	t.Run("--expires sets expires_at", func(t *testing.T) {
 		e := newMailApp(t)
+		before := time.Now()
 		code, _ := runMail(t, e, "ask", "a", "--expires", "2h", "x?")
 		require.Equal(t, exitOK, code, e.stderr.String())
 		exp := storedAll(t, e)[0].ExpiresAt
 		require.NotNil(t, exp)
-		assert.Equal(t, *exp, e.app.now().UTC().Add(2*time.Hour))
+		assert.WithinRange(t, *exp, before.Add(2*time.Hour), time.Now().Add(2*time.Hour), "the daemon's clock sets the expiry")
 	})
 	t.Run("a sibling is not_in_tree", func(t *testing.T) {
 		e := newMailApp(t)
@@ -822,52 +897,5 @@ func TestMachineMail_queryAll(t *testing.T) {
 		got, err := app.queryAll(t.Context(), "boss", &mail.Query{})
 		require.NoError(t, err)
 		assert.Len(t, got, 1000)
-	})
-}
-
-func TestMachineMail_nudgesDelivery(t *testing.T) {
-	record := func(e *mockedApp) *[]string {
-		var ids []string
-		e.app.nudgeDelivery = func(_ context.Context, id string) { ids = append(ids, id) }
-		return &ids
-	}
-	t.Run("send to a child asks the daemon to deliver to that workspace, after the message is stored", func(t *testing.T) {
-		e := newMailApp(t)
-		var storedAtNudge int
-		e.app.nudgeDelivery = func(ctx context.Context, id string) {
-			assert.Equal(t, "a", id)
-			got, err := e.app.mail.Query(ctx, mailRoot, mail.Query{})
-			require.NoError(t, err)
-			storedAtNudge = len(got)
-		}
-		code, _ := runMail(t, e, "send", "a", "do the thing")
-		require.Equal(t, exitOK, code, e.stderr.String())
-		assert.Equal(t, 1, storedAtNudge, "the daemon is asked once the message is on disk")
-	})
-	t.Run("ask and reply nudge the recipient too", func(t *testing.T) {
-		e := newMailApp(t)
-		ids := record(e)
-		code, _ := runMail(t, e, "ask", "a", "which one?")
-		require.Equal(t, exitOK, code, e.stderr.String())
-		q := seed(t, e, &mail.Message{Kind: mail.KindQuestion, From: agentParty("a"), To: agentParty("plan"), Body: "which?"})
-		code, _ = runMail(t, e, "reply", q.ID, "this one")
-		require.Equal(t, exitOK, code, e.stderr.String())
-		assert.Equal(t, []string{"a", "a"}, *ids)
-	})
-	t.Run("a duplicate send does not nudge again", func(t *testing.T) {
-		e := newMailApp(t)
-		ids := record(e)
-		for range 2 {
-			code, _ := runMail(t, e, "send", "a", "same", "--idempotency-key", "k1")
-			require.Equal(t, exitOK, code, e.stderr.String())
-		}
-		assert.Equal(t, []string{"a"}, *ids)
-	})
-	t.Run("a refused send stores nothing and nudges nothing", func(t *testing.T) {
-		e := newMailApp(t)
-		ids := record(e)
-		code, _ := runMail(t, e, "send", "parent", "x", "--kind", "cancel")
-		require.NotEqual(t, exitOK, code)
-		assert.Empty(t, *ids)
 	})
 }

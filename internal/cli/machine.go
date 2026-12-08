@@ -556,7 +556,7 @@ func (a *App) runMachineChildren(ctx context.Context, all bool) error {
 	// reach their parents' rollups only (ADR 0092 D2).
 	remote := slices.Concat(live, removed)
 	listed := a.listWorkspaces(entries, nil, nil)
-	asks := a.childAsks(ctx, root, caller)
+	asks := a.childAsks(ctx)
 	children := make([]machineChildJSON, 0, len(listed)+len(live))
 	for i := range listed {
 		child := a.machineChild(store, root, list, &listed[i], remote)

@@ -15,13 +15,14 @@ import (
 	"github.com/bobcob7/workspaces/internal/lockfile"
 	"github.com/bobcob7/workspaces/internal/loop"
 	"github.com/bobcob7/workspaces/internal/mail"
+	"github.com/bobcob7/workspaces/internal/mailapi"
 	"github.com/bobcob7/workspaces/internal/repo"
 	"github.com/bobcob7/workspaces/internal/session"
 	"github.com/bobcob7/workspaces/internal/shell"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
-//go:generate go tool moq -out moq_test.go . configLoader repoCache workspaceStore lifetimeManager shellRunner claudeClient ghClient runnerDaemon envBroker envClient environmentCaller scopeCaller terminalOpener remoteTerminal
+//go:generate go tool moq -out moq_test.go . configLoader repoCache workspaceStore lifetimeManager shellRunner claudeClient ghClient runnerDaemon envBroker envClient environmentCaller scopeCaller terminalOpener remoteTerminal mailClient
 
 // configLoader resolves CONFIG_DIR and reads config.toml.
 type configLoader interface {
@@ -80,7 +81,20 @@ type runnerDaemon interface {
 	ApproveRunner(ctx context.Context, id string, d session.Decision) error
 }
 
-// mailStore is the mailbox the agent verbs of design §4 use (mail.FileStore).
+// mailClient is the daemon's mail service (daemon.Client; design §4.9): the one
+// door to the mailbox for every verb, for `ws message` and for the hint.
+type mailClient interface {
+	MailSend(ctx context.Context, r mailapi.SendRequest) (mailapi.Sent, error)
+	MailAsk(ctx context.Context, r mailapi.AskRequest) (mailapi.Sent, error)
+	MailReply(ctx context.Context, r mailapi.ReplyRequest) (mailapi.Sent, error)
+	MailInbox(ctx context.Context, r mailapi.InboxRequest) (mailapi.Inbox, error)
+	MailCount(ctx context.Context, r mailapi.InboxRequest) (mailapi.Counts, error)
+	MailWait(ctx context.Context, r mailapi.WaitRequest) (mailapi.Waited, error)
+	MailWatch(ctx context.Context, r mailapi.WatchRequest) (mailapi.Watched, error)
+}
+
+// mailStore is the mailbox file of the remote-environment handlers
+// (env_agent_mail.go), which R9 moves to the daemon; no verb reads it.
 type mailStore interface {
 	Append(ctx context.Context, root string, m mail.Message) (mail.Message, error)
 	Receipt(ctx context.Context, root string, r mail.Receipt) error

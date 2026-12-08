@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/bobcob7/workspaces/internal/mail"
+	"github.com/bobcob7/workspaces/internal/mailapi"
 )
 
 // maxAskDetail is how many characters of a message's body name it in a
@@ -24,11 +25,6 @@ func isMailVerb(name string) bool {
 		return true
 	}
 	return false
-}
-
-// unreadStates are the states of a message its recipient has not read yet.
-func unreadStates() []mail.State {
-	return []mail.State{mail.StateQueued, mail.StateWritten, mail.StateDelivered, mail.StateHeld}
 }
 
 // isClosed is whether a question or approval request no longer takes an
@@ -49,92 +45,61 @@ func hintApplies(cmd *cobra.Command) bool {
 }
 
 // addMailHint appends the unread hint to the warnings when cmd is a ws
-// machine verb and the caller has unread messages. Reading the mailbox is
-// best effort: a failure adds nothing, the mail verbs report their own.
+// machine verb and the caller has unread messages. It asks the daemon with
+// count_only, without starting one and for no longer than a second: a daemon
+// that is down, slow or older adds nothing, silently (design §4.11). The mail
+// verbs report their own mail.
 func (a *App) addMailHint(ctx context.Context, cmd *cobra.Command) {
-	if a.mail == nil || !hintApplies(cmd) {
+	if a.dialMail == nil || !hintApplies(cmd) {
 		return
 	}
-	m, err := a.mailActor()
+	caller, err := a.mailCaller()
 	if err != nil {
 		return
 	}
-	entries, err := a.queryAll(ctx, m.root, &mail.Query{To: m.id, States: unreadStates()})
+	ctx, cancel := context.WithTimeout(ctx, mailHintTimeout)
+	defer cancel()
+	client, err := a.dialMail(ctx, false)
 	if err != nil {
 		return
 	}
-	now := a.now()
-	var unread []mail.Entry
-	for i := range entries {
-		e := &entries[i]
-		if e.To.Kind == mail.PartyAgent && e.To.Environment == "" && (e.ExpiresAt == nil || e.ExpiresAt.After(now)) {
-			unread = append(unread, *e)
-		}
-	}
-	if len(unread) == 0 {
+	counts, err := client.MailCount(ctx, mailapi.InboxRequest{Caller: caller})
+	if err != nil || counts.Unread == 0 {
 		return
 	}
-	a.warned = append(a.warned, unreadHint(&m, unread))
+	a.warned = append(a.warned, unreadHint(counts))
 }
 
-// unreadHint is the hint for entries: how many, grouped by kind and sender.
-func unreadHint(m *mailActor, entries []mail.Entry) string {
-	type group struct{ kind, from string }
-	var order []group
-	counts := map[group]int{}
-	for i := range entries {
-		g := group{kindWord(entries[i].Kind), senderWord(m, &entries[i].From)}
-		if counts[g] == 0 {
-			order = append(order, g)
-		}
-		counts[g]++
+// unreadHint is the hint for counts: how many messages are unread, and how
+// many of those are questions or approval requests still open.
+func unreadHint(counts mailapi.Counts) string {
+	hint := plural(counts.Unread, "unread message")
+	if counts.Questions > 0 {
+		hint += fmt.Sprintf(" (%d to answer)", counts.Questions)
 	}
-	parts := make([]string, 0, len(order))
-	for _, g := range order {
-		parts = append(parts, fmt.Sprintf("%s from %s", plural(counts[g], g.kind), g.from))
-	}
-	return fmt.Sprintf("%s (%s); run ws machine inbox", plural(len(entries), "unread message"), strings.Join(parts, ", "))
+	return hint + "; run ws machine inbox"
 }
 
-// kindWord is a kind as a person says it.
-func kindWord(k mail.Kind) string {
-	return strings.ReplaceAll(string(k), "_", " ")
-}
-
-// senderWord is who sent a message, relative to the actor.
-func senderWord(m *mailActor, p *mail.Party) string {
-	switch p.Kind {
-	case mail.PartyPerson:
-		return "a person"
-	case mail.PartyWS:
-		return "ws"
-	}
-	switch m.relationOf(p.Workspace) {
-	case relationParent:
-		return "your parent"
-	case relationAncestor:
-		return "an ancestor"
-	case relationChild:
-		return "a child"
-	}
-	return "another workspace"
-}
-
-// openAsks is the open questions and approval requests to workspace id, oldest first.
-func (a *App) openAsks(ctx context.Context, root, id string) ([]mail.Entry, error) {
-	entries, err := a.queryAll(ctx, root, &mail.Query{To: id, Kinds: []mail.Kind{mail.KindQuestion, mail.KindApprovalRequest}})
+// openAsks is the open questions and approval requests to the caller, oldest
+// first, from the daemon: without starting one.
+func (a *App) openAsks(ctx context.Context) ([]mailapi.Entry, error) {
+	caller, err := a.mailCaller()
 	if err != nil {
 		return nil, err
 	}
-	now := a.now()
-	open := entries[:0]
-	for i := range entries {
-		if e := &entries[i]; e.To.Kind == mail.PartyAgent && e.To.Environment == "" && !isClosed(e, now) {
-			open = append(open, *e)
-		}
+	client, err := a.dialMail(ctx, false)
+	if err != nil {
+		return nil, err
 	}
-	return open, nil
+	got, err := client.MailInbox(ctx, mailapi.InboxRequest{Caller: caller, Open: true, Limit: maxOpenAsks})
+	if err != nil {
+		return nil, fmt.Errorf("reading the open questions: %w", err)
+	}
+	return got.Messages, nil
 }
+
+// maxOpenAsks is how many open asks wait and children read: the most a call returns.
+const maxOpenAsks = 1000
 
 // askMessageJSON is an open question or approval request in ws machine wait
 // and children: its subject and options only, never its body (design §6.3).
@@ -149,11 +114,11 @@ type askMessageJSON struct {
 
 // asksFrom is the entries sent by a workspace in from (any when nil), as
 // message items.
-func asksFrom(entries []mail.Entry, from map[string]bool) []askMessageJSON {
+func asksFrom(entries []mailapi.Entry, from map[string]bool) []askMessageJSON {
 	var out []askMessageJSON
 	for i := range entries {
 		e := &entries[i]
-		if e.From.Kind != mail.PartyAgent || (from != nil && !from[e.From.Workspace]) {
+		if e.From.Kind != mailapi.KindAgent || (from != nil && !from[e.From.Workspace]) {
 			continue
 		}
 		out = append(out, askMessageJSON{
@@ -165,7 +130,7 @@ func asksFrom(entries []mail.Entry, from map[string]bool) []askMessageJSON {
 
 // askDetail names an ask in a blocked detail: its kind and id, then its
 // subject or the first characters of its body.
-func askDetail(e *mail.Entry) string {
+func askDetail(e *mailapi.Entry) string {
 	text := e.Subject
 	if text == "" {
 		text = strings.Join(strings.Fields(e.Body), " ")
@@ -177,15 +142,24 @@ func askDetail(e *mail.Entry) string {
 }
 
 // childAsks is the open asks to the caller for ws machine children; a
-// mailbox that can't be read is one warning, not a failure.
-func (a *App) childAsks(ctx context.Context, root, caller string) []mail.Entry {
-	if a.mail == nil {
+// mailbox that can't be read is one warning, not a failure, and a daemon that
+// isn't running has none.
+func (a *App) childAsks(ctx context.Context) []mailapi.Entry {
+	if a.dialMail == nil {
 		return nil
 	}
-	asks, err := a.openAsks(ctx, root, caller)
+	asks, err := a.openAsks(ctx)
 	if err != nil {
-		a.warned = append(a.warned, fmt.Sprintf("couldn't read the mailbox for questions: %v", err))
+		if !isDaemonDown(err) {
+			a.warned = append(a.warned, fmt.Sprintf("couldn't read the mailbox for questions: %v", err))
+		}
 		return nil
 	}
 	return asks
+}
+
+// isDaemonDown is whether err is the daemon not running, which wait and
+// children treat as no questions rather than a failure (design §4.11).
+func isDaemonDown(err error) bool {
+	return hasErrorCode(err, codeDaemonUnavailable)
 }

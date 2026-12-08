@@ -287,7 +287,7 @@ func TestApp_runMachineResultMessage(t *testing.T) {
 	}
 	t.Run("appends a result message to the parent", func(t *testing.T) {
 		e := newMachineApp(t)
-		withMailbox(e)
+		withMailbox(t, e)
 		file := writeReportFile(t, []byte("# Report\n"))
 		require.NoError(t, e.app.runMachineResult("pass", file, ""))
 		got := inbox(t, e)
@@ -307,7 +307,7 @@ func TestApp_runMachineResultMessage(t *testing.T) {
 	})
 	t.Run("carries the structured data inline, or its file when it is large", func(t *testing.T) {
 		e := newMachineApp(t)
-		withMailbox(e)
+		withMailbox(t, e)
 		data := writeReportFile(t, []byte(`{"n":1}`))
 		require.NoError(t, e.app.runMachineResult("pass", "", data))
 		var got map[string]any
@@ -315,7 +315,7 @@ func TestApp_runMachineResultMessage(t *testing.T) {
 		assert.Equal(t, map[string]any{"n": float64(1)}, got["data"])
 		assert.Nil(t, got["data_file"])
 		e = newMachineApp(t)
-		withMailbox(e)
+		withMailbox(t, e)
 		big := writeReportFile(t, []byte(`{"s":"`+strings.Repeat("x", maxInlineData)+`"}`))
 		require.NoError(t, e.app.runMachineResult("pass", "", big))
 		got = nil
@@ -325,13 +325,13 @@ func TestApp_runMachineResultMessage(t *testing.T) {
 	})
 	t.Run("a result that is refused records no message", func(t *testing.T) {
 		e := newMachineApp(t)
-		withMailbox(e)
+		withMailbox(t, e)
 		requireCode(t, codeResultInvalid, e.app.runMachineResult("not a verdict", "", ""))
 		assert.Empty(t, inbox(t, e))
 	})
 	t.Run("a workspace with no parent sends nothing", func(t *testing.T) {
 		e := newMachineApp(t)
-		withMailbox(e)
+		withMailbox(t, e)
 		e.store.ContainingFunc = func(string) (workspace.Workspace, error) { return machineTree()[0], nil }
 		require.NoError(t, e.app.runMachineResult("pass", "", ""))
 		assert.Empty(t, inbox(t, e))
@@ -339,7 +339,7 @@ func TestApp_runMachineResultMessage(t *testing.T) {
 	t.Run("a refused message is a warning, and the result is still recorded", func(t *testing.T) {
 		e := newMachineApp(t)
 		e.app.global.json = true
-		withMailbox(e)
+		withMailbox(t, e)
 		for range mail.RateLimitPerMinute {
 			seed(t, e, &mail.Message{Kind: mail.KindNote, From: agentParty("plan"), To: agentParty("boss"), Body: "n"})
 		}

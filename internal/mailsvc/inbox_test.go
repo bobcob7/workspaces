@@ -336,6 +336,17 @@ func TestServiceInbox(t *testing.T) {
 }
 
 func TestServiceCount(t *testing.T) {
+	t.Run("a message past its expiry is not unread work", func(t *testing.T) {
+		f := newFixture(t)
+		f.ask(t, "kid")
+		past := testNow.Add(-time.Second)
+		f.mem.entries[0].ExpiresAt = &past
+		f.note(t, "kid", "parent", "still unread")
+		counts, err := f.svc.Count(t.Context(), agent("boss"), mailapi.InboxRequest{CountOnly: true})
+		require.NoError(t, err)
+		assert.Equal(t, 1, counts.Unread)
+		assert.Zero(t, counts.Questions)
+	})
 	t.Run("count equals the length of the unread list and counts open questions", func(t *testing.T) {
 		f := newFixture(t)
 		f.note(t, "kid", "parent", "a")

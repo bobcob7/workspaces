@@ -1,7 +1,12 @@
 package cli
 
 import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -52,7 +57,7 @@ func newHintApp(t *testing.T) *mockedApp {
 }
 
 func TestMailHint(t *testing.T) {
-	const hint = "2 unread messages (1 question from your parent, 1 note from a child); run ws machine inbox"
+	const hint = "2 unread messages (1 to answer); run ws machine inbox"
 	unread := func(t *testing.T, e *mockedApp) {
 		t.Helper()
 		seed(t, e, &mail.Message{Kind: mail.KindQuestion, From: agentParty("boss"), To: agentParty("plan"), Body: "which?"})
@@ -112,7 +117,7 @@ func TestMailHint(t *testing.T) {
 		seed(t, e, &mail.Message{Kind: mail.KindNote, From: agentParty("plan"), To: agentParty("a"), Body: "sent by you"})
 		code, out := runMail(t, e, "children")
 		require.Equal(t, exitOK, code, e.stderr.String())
-		assert.Contains(t, hintWarnings(t, out), "1 unread message (1 note from a child); run ws machine inbox")
+		assert.Contains(t, hintWarnings(t, out), "1 unread message; run ws machine inbox")
 	})
 	t.Run("mail to a workspace of that name on another environment is not counted", func(t *testing.T) {
 		e := newHintApp(t)
@@ -130,6 +135,42 @@ func TestMailHint(t *testing.T) {
 		for _, w := range hintWarnings(t, out) {
 			assert.NotContains(t, w, "unread")
 		}
+	})
+}
+
+func TestMailHint_daemonDown(t *testing.T) {
+	t.Run("a verb prints no hint, no warning and no error, and starts no daemon", func(t *testing.T) {
+		e, _ := newDaemonlessMailApp(t)
+		withLoopData(t, e.app)
+		var autostarts []bool
+		real := e.app.dialMail
+		e.app.dialMail = func(ctx context.Context, autostart bool) (mailClient, error) {
+			autostarts = append(autostarts, autostart)
+			return real(ctx, autostart)
+		}
+		code, out := runMail(t, e, "children")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.Empty(t, hintWarnings(t, out))
+		require.NotEmpty(t, autostarts)
+		assert.NotContains(t, autostarts, true, "the hint never starts a daemon")
+		_, err := os.Stat(filepath.Join(e.app.paths.State, "mail"))
+		assert.ErrorIs(t, err, os.ErrNotExist)
+	})
+	t.Run("a daemon that does not answer within a second is skipped", func(t *testing.T) {
+		e := newHintApp(t)
+		var dials int
+		e.app.dialMail = func(ctx context.Context, _ bool) (mailClient, error) {
+			if dials++; dials > 1 { // children's own read of the open questions
+				return nil, newError(codeDaemonUnavailable, errors.New("not answering"))
+			}
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		start := time.Now()
+		code, out := runMail(t, e, "children")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.Empty(t, hintWarnings(t, out))
+		assert.Less(t, time.Since(start), 5*time.Second)
 	})
 }
 
