@@ -78,6 +78,29 @@ func TestServiceSend(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "child", down.To.Relation)
 	})
+	t.Run("a message to an ancestor above the parent goes up as a note, and an instruction there is usage", func(t *testing.T) {
+		f := newFixture(t)
+		got, err := f.svc.Send(t.Context(), agent("grand"), mailapi.SendRequest{To: "boss", Body: "fyi"})
+		require.NoError(t, err)
+		assert.Equal(t, mail.KindNote, got.Kind)
+		_, err = f.svc.Send(t.Context(), agent("grand"), mailapi.SendRequest{To: "boss", Kind: "instruction", Body: "do"})
+		assertCode(t, err, mailapi.CodeUsage)
+	})
+	t.Run("the parent of a root that a remote workspace started is that workspace", func(t *testing.T) {
+		f := newFixture(t)
+		f.tree.granters = map[string][2]string{"boss": {"ctl-ws", "laptop"}}
+		got, err := f.svc.Send(t.Context(), agent("boss"), mailapi.SendRequest{To: "parent", Body: "done"})
+		require.NoError(t, err)
+		assert.Equal(t, mail.KindNote, got.Kind)
+		assert.Equal(t, mail.Party{Kind: mail.PartyAgent, Workspace: "ctl-ws", Environment: "laptop"}, f.mem.appends[0].To)
+		assert.Equal(t, "parent", got.To.Relation)
+		assert.Empty(t, f.notify.NotifyCalls())
+		got, err = f.svc.Send(t.Context(), agent("boss"), mailapi.SendRequest{To: "ctl-ws", Body: "done"})
+		require.NoError(t, err)
+		assert.Equal(t, "ancestor", got.To.Relation)
+		_, err = f.svc.Send(t.Context(), agent("kid"), mailapi.SendRequest{To: "ctl-ws", Body: "x"})
+		assertCode(t, err, mailapi.CodeNotInTree)
+	})
 	t.Run("from is the identity, whatever the request claims", func(t *testing.T) {
 		f := newFixture(t)
 		_, err := f.svc.Send(t.Context(), agent("kid"), mailapi.SendRequest{
@@ -186,6 +209,12 @@ func TestServiceSendAnswer(t *testing.T) {
 		q := ask(f)
 		_, err := f.svc.Send(t.Context(), agent("boss"), mailapi.SendRequest{To: "grand", Kind: "answer", Body: "v2", ReplyTo: q.ID})
 		assertCode(t, err, mailapi.CodeWrongDirection)
+	})
+	t.Run("a reply_to naming a message between two other workspaces is no_message", func(t *testing.T) {
+		f := newFixture(t)
+		n := f.mem.add(mail.Message{Kind: mail.KindNote, From: mail.Party{Kind: mail.PartyAgent, Workspace: "boss"}, To: mail.Party{Kind: mail.PartyAgent, Workspace: "kid2"}, Body: "secret"}, mail.StateRead)
+		_, err := f.svc.Send(t.Context(), agent("kid"), mailapi.SendRequest{To: "parent", Body: "x", ReplyTo: n.ID})
+		assertCode(t, err, mailapi.CodeNoMessage)
 	})
 	t.Run("an unknown reply_to is no_message", func(t *testing.T) {
 		f := newFixture(t)

@@ -275,9 +275,6 @@ func EntryOf(e *mail.Entry, relation func(*mail.Party) string) Entry {
 	if len(e.Data) > 0 {
 		item.Data = e.Data
 	}
-	if item.Options == nil {
-		item.Options = []string{}
-	}
 	return item
 }
 

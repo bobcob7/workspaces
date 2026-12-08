@@ -51,6 +51,23 @@ func TestServiceCancel(t *testing.T) {
 		assert.Equal(t, mail.StateQueued, state(person.ID))
 		assert.Equal(t, mail.StateQueued, state(other.ID))
 	})
+	t.Run("drops only what the sender sent to the target even when the store returns more", func(t *testing.T) {
+		f := newFixture(t)
+		boss, kid, kid2 := mail.Party{Kind: mail.PartyAgent, Workspace: "boss"}, mail.Party{Kind: mail.PartyAgent, Workspace: "kid"}, mail.Party{Kind: mail.PartyAgent, Workspace: "kid2"}
+		mine := f.mem.add(mail.Message{Kind: mail.KindInstruction, From: boss, To: kid, Body: "a"}, mail.StateQueued)
+		theirs := f.mem.add(mail.Message{Kind: mail.KindInstruction, From: mail.Party{Kind: mail.PartyPerson}, To: kid, Body: "b"}, mail.StateQueued)
+		elsewhere := f.mem.add(mail.Message{Kind: mail.KindInstruction, From: boss, To: kid2, Body: "c"}, mail.StateQueued)
+		f.store.QueryFunc = func(context.Context, string, mail.Query) ([]mail.Entry, error) {
+			return []mail.Entry{mine, theirs, elsewhere}, nil
+		}
+		_, err := f.svc.Cancel(t.Context(), agent("boss"), mailapi.CancelRequest{To: "kid"})
+		require.NoError(t, err)
+		var dropped []string
+		for _, c := range f.store.ReceiptCalls() {
+			dropped = append(dropped, c.R.ID)
+		}
+		assert.Equal(t, []string{mine.ID}, dropped)
+	})
 	t.Run("drops messages before it interrupts and stores the cancel last", func(t *testing.T) {
 		f := newFixture(t)
 		var order []string

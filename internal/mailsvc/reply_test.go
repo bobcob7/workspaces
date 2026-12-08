@@ -69,6 +69,15 @@ func TestServiceReply(t *testing.T) {
 		_, err = f.svc.Reply(t.Context(), agent("boss"), mailapi.ReplyRequest{ID: "m-nope", Body: "v2"})
 		assertCode(t, err, mailapi.CodeNoMessage)
 	})
+	t.Run("a question addressed to a workspace of the same name on another environment is no_message", func(t *testing.T) {
+		f := newFixture(t)
+		q := f.mem.add(mail.Message{
+			Kind: mail.KindQuestion, From: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"},
+			To: mail.Party{Kind: mail.PartyAgent, Workspace: "boss", Environment: "box"}, Body: "?",
+		}, mail.StateRead)
+		_, err := f.svc.Reply(t.Context(), agent("boss"), mailapi.ReplyRequest{ID: q.ID, Body: "v2"})
+		assertCode(t, err, mailapi.CodeNoMessage)
+	})
 	t.Run("a reply to a note is not_a_question", func(t *testing.T) {
 		f := newFixture(t)
 		n := asked(f, mail.KindNote, mail.StateRead)
