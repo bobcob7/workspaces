@@ -8,6 +8,7 @@ import { actionsReducer } from "./features/reviews/actionsSlice";
 import { environmentsReducer } from "./features/environments/environmentsSlice";
 import { conversationsReducer } from "./features/conversation/conversationSlice";
 import { loopDataReducer } from "./features/loops/loopDataSlice";
+import { mailReducer } from "./features/mail/mailSlice";
 import { loopsReducer } from "./features/loops/loopsSlice";
 import { reposReducer } from "./features/repos/reposSlice";
 import { reportsReducer } from "./features/reviews/reportsSlice";
@@ -37,6 +38,7 @@ export const rootReducer = combineReducers({
   environments: environmentsReducer,
   loopData: loopDataReducer,
   loops: loopsReducer,
+  mail: mailReducer,
   repos: reposReducer,
   reports: reportsReducer,
   reviews: reviewsReducer,

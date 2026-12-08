@@ -97,6 +97,8 @@ export interface Entry {
   readonly progress: EntryProgress | null;
   /** The steps of the workspace and its descendants, null when there are none. */
   readonly rollup: EntryRollup | null;
+  /** Messages that wait for an answer to or from the person (design §7.3). */
+  readonly openMessages: number;
 }
 
 /** A workspace's step record: what it is doing and how far it has got. */
@@ -300,6 +302,42 @@ export interface Renamed {
 export interface HiddenSet {
   readonly id: string;
   readonly hidden: boolean;
+}
+
+/** One end of a mailbox message: the person, or an agent in a workspace. */
+export interface MailParty {
+  readonly kind: string;
+  readonly workspace: string;
+  readonly environment: string;
+}
+
+/** A mailbox message as `ws message list` prints it (design §8.1). */
+export interface MailMessage {
+  readonly id: string;
+  readonly seq: number;
+  readonly thread: string;
+  readonly replyTo: string | null;
+  readonly kind: string;
+  readonly from: MailParty;
+  readonly to: MailParty;
+  readonly subject: string;
+  readonly body: string;
+  readonly data: unknown;
+  readonly options: string[];
+  readonly decision: unknown;
+  readonly state: string;
+  readonly createdAt: string;
+  readonly expiresAt: string | null;
+}
+
+/** What `mail_send` and `mail_reply` answer. */
+export interface MailSent {
+  readonly id: string;
+  readonly seq: number;
+  readonly thread: string;
+  readonly kind: string;
+  readonly state: string;
+  readonly duplicate: boolean;
 }
 
 /** What resume_agent did: restored is false when the agent was already running. */
@@ -1847,6 +1885,18 @@ export const api = {
   restoreAgents: async (): Promise<readonly string[]> => call<string[]>("restore_agents"),
   resumeAgent: async (workspaceId: string, environment = "local"): Promise<Resumed> =>
     call<Resumed>("resume_agent", { workspaceId, environment }),
+  mailSend: async (
+    workspaceId: string,
+    environment: string | undefined,
+    kind: string,
+    text: string,
+    replyTo: string | null,
+  ): Promise<MailSent> =>
+    call<MailSent>("mail_send", { workspaceId, environment: environment ?? "local", kind, text, replyTo }),
+  mailList: async (workspaceId: string, environment: string | undefined, openOnly: boolean): Promise<MailMessage[]> =>
+    call<MailMessage[]>("mail_list", { workspaceId, environment: environment ?? "local", openOnly }),
+  mailReply: async (id: string, text: string, allow: boolean | undefined): Promise<MailSent> =>
+    call<MailSent>("mail_reply", { id, text, allow: allow ?? null }),
   openExternal: async (target: string): Promise<void> => {
     if (!isWeb()) {
       return call<void>("open_external", { target });
