@@ -75,6 +75,10 @@ func (r *rig) noticeLines(t *testing.T) []string {
 	return out
 }
 
+// quietFor is how long a test waits to see no notice. It runs longer than the
+// delivery tick (one second), so a notice the tick would write is seen.
+const quietFor = 2500 * time.Millisecond
+
 func TestSession_Notice(t *testing.T) {
 	t.Parallel()
 	t.Run("an idle parent gets one notice for a question, and no part of the child's subject or body", func(t *testing.T) {
@@ -102,7 +106,7 @@ func TestSession_Notice(t *testing.T) {
 		require.NoError(t, err)
 		r.awaitStatus(t, "working", func(st *runner.Status) bool { return st.State == "working" })
 		r.askParent(t, "kid-1", mail.KindQuestion)
-		assert.Never(t, func() bool { return len(r.noticeLines(t)) > 0 }, 300*time.Millisecond, 10*time.Millisecond, "no notice to a busy parent")
+		assert.Never(t, func() bool { return len(r.noticeLines(t)) > 0 }, quietFor, 10*time.Millisecond, "no notice to a busy parent")
 	})
 	t.Run("a burst is coalesced into one notice, and the next waits a minute", func(t *testing.T) {
 		t.Parallel()
@@ -117,7 +121,7 @@ func TestSession_Notice(t *testing.T) {
 			assert.Contains(t, burst, m.ID)
 		}
 		later := r.askParent(t, "kid-1", mail.KindQuestion)
-		assert.Never(t, func() bool { return len(r.noticeLines(t)) > 1 }, 300*time.Millisecond, 10*time.Millisecond, "no second notice within a minute")
+		assert.Never(t, func() bool { return len(r.noticeLines(t)) > 1 }, quietFor, 10*time.Millisecond, "no second notice within a minute")
 		clk.Advance(time.Minute)
 		require.Eventually(t, func() bool { return len(r.noticeLines(t)) == 2 }, waitFor, 10*time.Millisecond, "the next notice after a minute")
 		next := r.noticeLines(t)[1]
@@ -125,12 +129,20 @@ func TestSession_Notice(t *testing.T) {
 		assert.Contains(t, next, later.ID)
 		assert.NotContains(t, next, first[0].ID, "a notice names only the messages it is about")
 	})
+	t.Run("a question the parent has already read is not named", func(t *testing.T) {
+		t.Parallel()
+		r := deliverRig(t)
+		q := r.askParent(t, "kid-1", mail.KindQuestion)
+		require.NoError(t, r.store.Receipt(t.Context(), "ws-1", mail.Receipt{ID: q.ID, State: mail.StateRead, At: time.Now().UTC(), By: "parent-1"}))
+		r.open(t)
+		assert.Never(t, func() bool { return len(r.noticeLines(t)) > 0 }, quietFor, 10*time.Millisecond, "a read question is not news")
+	})
 	t.Run("an instruction or a note from a child does not notify the parent", func(t *testing.T) {
 		t.Parallel()
 		r := deliverRig(t)
 		r.put(t, "kid-1", mail.KindNote, "fyi")
 		r.open(t)
-		assert.Never(t, func() bool { return len(r.noticeLines(t)) > 0 }, 300*time.Millisecond, 10*time.Millisecond, "a note is not a notice")
+		assert.Never(t, func() bool { return len(r.noticeLines(t)) > 0 }, quietFor, 10*time.Millisecond, "a note is not a notice")
 	})
 	t.Run("an approval request and a result from two children are one notice", func(t *testing.T) {
 		t.Parallel()
