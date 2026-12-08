@@ -4,7 +4,7 @@ What the agent-comms design ([design.md](design.md), ADR
 [0096](../../adrs/0096-agent-comms.md)) rests on. Measured on 2026-12-07
 in the ws-online pod (Linux 6.18.63-talos, 128 GiB), **Claude Code
 2.1.339** (ADR 0093 measured 2.1.337), `ws` v0.9.2 installed, the
-repository at `origin/feat/claude-headless-2` **`bfa141ed`**. Every task
+repository at `origin/feat/claude-headless-2` **`bfa141ed`** (the base is now `a97a1e3e`, which contains it; only `session.go` shutdown handling changed in between, so the measurements stand). Every task
 in [tasks.md](tasks.md) links this page. Anything marked **UNVERIFIED**
 was not run and must not be relied on without a check.
 
@@ -238,6 +238,11 @@ turn that did not call the tool, not only the last:
 **Consequence.** `--json-schema` is fixed per process, nags every turn of
 a multi-turn child, reports a missing payload as success, and exists
 only in Claude Code. `ws` validates results itself (design §5).
+
+> **Status after the owner's answers (2026-12-08):** the hand-off these
+> measurements were taken for was dropped (design decision 4: live view
+> only). C7 and C8 now back the ADR's rejected alternative; they are kept
+> as measured. C2 and C5 drive the delivered-on-echo fix in PR-B.
 
 ### C7. Interactive `claude --resume <uuid>` of a `-p` session works in a PTY; the trust dialog appears unless the directory is trusted
 
