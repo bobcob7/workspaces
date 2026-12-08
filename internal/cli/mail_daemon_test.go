@@ -85,5 +85,14 @@ func TestApp_mailService(t *testing.T) {
 		require.Error(t, err)
 		_, statErr := os.Stat(filepath.Join(app.paths.State, "boss", "mail", "log.jsonl"))
 		require.NoError(t, statErr)
+		// The single writer takes no lock file.
+		_, lockErr := os.Stat(filepath.Join(app.paths.State, "boss", "mail", "lock"))
+		require.ErrorIs(t, lockErr, os.ErrNotExist)
+		// A cancel reaches the sessions: this child has none, so the cancel is
+		// stored with a warning that it could not be interrupted.
+		cancelled, err := c.MailCancel(ctx, mailapi.CancelRequest{Caller: mailapi.Caller{Kind: mailapi.KindAgent, Workspace: "boss"}, To: "kid"})
+		require.NoError(t, err)
+		require.Len(t, cancelled.Warnings, 1)
+		assert.Contains(t, cancelled.Warnings[0], "could not interrupt kid")
 	})
 }
