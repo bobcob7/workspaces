@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -100,7 +101,7 @@ func inboxMessages(t *testing.T, out map[string]any) []map[string]any {
 	return msgs
 }
 
-func TestApp_machineSend(t *testing.T) {
+func TestMachineMail_send(t *testing.T) {
 	t.Run("down to a child stores an instruction and prints the shape of design 8.1", func(t *testing.T) {
 		e := newMailApp(t)
 		code, out := runMail(t, e, "send", "a", "do the thing")
@@ -198,6 +199,8 @@ func TestApp_machineSend(t *testing.T) {
 		require.Equal(t, exitOK, code, e.stderr.String())
 		assert.Equal(t, "answer", out["kind"])
 		assert.Equal(t, mail.StateAnswered, stateOf(t, e, q.ID))
+		assert.Equal(t, q.Thread, out["thread"])
+		assert.Equal(t, q.ID, storedAll(t, e)[1].ReplyTo)
 	})
 	t.Run("--reply-to an unknown message is no_message", func(t *testing.T) {
 		e := newMailApp(t)
@@ -290,7 +293,7 @@ func TestApp_machineSend(t *testing.T) {
 	})
 }
 
-func TestApp_machineMailCallerMismatch(t *testing.T) {
+func TestMachineMail_callerMismatch(t *testing.T) {
 	for _, verb := range [][]string{{"send", "a", "x"}, {"ask", "a", "x"}, {"reply", "m-1", "x"}, {"inbox"}} {
 		t.Run(verb[0]+" refuses when WS_AGENT_WORKSPACE names another workspace", func(t *testing.T) {
 			e := newMailApp(t)
@@ -309,7 +312,7 @@ func TestApp_machineMailCallerMismatch(t *testing.T) {
 	})
 }
 
-func TestApp_machineAsk(t *testing.T) {
+func TestMachineMail_ask(t *testing.T) {
 	t.Run("stores a question and returns at once without --wait", func(t *testing.T) {
 		e := newMailApp(t)
 		code, out := runMail(t, e, "ask", "parent", "--subject", "Which?", "--option", "v1", "--option", "v2", "v1 or v2?")
@@ -393,7 +396,7 @@ func TestApp_machineAsk(t *testing.T) {
 	})
 }
 
-func TestApp_machineReply(t *testing.T) {
+func TestMachineMail_reply(t *testing.T) {
 	question := func(t *testing.T, e *mockedApp) mail.Message {
 		t.Helper()
 		return seed(t, e, &mail.Message{Kind: mail.KindQuestion, From: agentParty("a"), To: agentParty("plan"), Body: "which?", Subject: "S"})
@@ -429,6 +432,13 @@ func TestApp_machineReply(t *testing.T) {
 		assert.Equal(t, exitNotFound, code)
 		assert.Equal(t, "no_message", mailErrCode(t, e))
 		assert.Len(t, storedAll(t, e), 1)
+	})
+	t.Run("a note addressed to someone else is no_message, not a hint that it exists", func(t *testing.T) {
+		e := newMailApp(t)
+		n := seed(t, e, &mail.Message{Kind: mail.KindNote, From: agentParty("a"), To: agentParty("boss"), Body: "fyi"})
+		code, _ := runMail(t, e, "reply", n.ID, "x")
+		assert.Equal(t, exitNotFound, code)
+		assert.Equal(t, "no_message", mailErrCode(t, e))
 	})
 	t.Run("an unknown id is no_message", func(t *testing.T) {
 		e := newMailApp(t)
@@ -502,7 +512,7 @@ func TestApp_machineReply(t *testing.T) {
 	})
 }
 
-func TestApp_machineInbox(t *testing.T) {
+func TestMachineMail_inbox(t *testing.T) {
 	t.Run("lists unread messages to the caller, marks them read, and prints the shape", func(t *testing.T) {
 		e := newMailApp(t)
 		m := seed(t, e, &mail.Message{Kind: mail.KindQuestion, From: agentParty("a"), To: agentParty("plan"), Body: "v1 or v2?", Subject: "Which?", Options: []string{"v1", "v2"}})
@@ -620,6 +630,14 @@ func TestApp_machineInbox(t *testing.T) {
 		require.Equal(t, exitOK, code, e.stderr.String())
 		assert.Equal(t, mail.StateQueued, stateOf(t, e, m.ID))
 	})
+	t.Run("--child leaves a message the child sent to the caller unread too", func(t *testing.T) {
+		e := newMailApp(t)
+		m := seed(t, e, &mail.Message{Kind: mail.KindNote, From: agentParty("a"), To: agentParty("plan"), Body: "x"})
+		code, out := runMail(t, e, "inbox", "--child", "a")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		assert.Len(t, inboxMessages(t, out), 1)
+		assert.Equal(t, mail.StateQueued, stateOf(t, e, m.ID))
+	})
 	t.Run("a thread or id of someone else's mail is not listed", func(t *testing.T) {
 		e := newMailApp(t)
 		m := seed(t, e, &mail.Message{Kind: mail.KindNote, From: agentParty("a"), To: agentParty("a1"), Body: "private"})
@@ -673,7 +691,7 @@ func TestApp_machineInbox(t *testing.T) {
 	})
 }
 
-func TestApp_machineMailRegistered(t *testing.T) {
+func TestMachineMail_registered(t *testing.T) {
 	app, _, _ := newTestApp()
 	var names []string
 	for _, sub := range app.newMachineCmd().Commands() {
@@ -682,4 +700,37 @@ func TestApp_machineMailRegistered(t *testing.T) {
 	for _, want := range []string{"send", "ask", "reply", "inbox"} {
 		assert.Contains(t, names, want)
 	}
+}
+
+// pagedMail is a mailStore holding n messages, which answers a query like the
+// real store: the oldest 1000 after AfterSeq.
+type pagedMail struct {
+	mailStore
+	n int
+}
+
+func (p pagedMail) Query(_ context.Context, _ string, q mail.Query) ([]mail.Entry, error) { //nolint:gocritic // hugeParam: the mailStore signature.
+	var out []mail.Entry
+	for seq := q.AfterSeq + 1; seq <= int64(p.n) && len(out) < q.Limit; seq++ {
+		out = append(out, mail.Entry{Message: mail.Message{ID: fmt.Sprintf("m-%d", seq), Seq: seq}})
+	}
+	return out, nil
+}
+
+func TestMachineMail_queryAll(t *testing.T) {
+	t.Run("asks again after the last of each page of 1000", func(t *testing.T) {
+		app, _, _ := newTestApp()
+		app.mail = pagedMail{n: 2500}
+		got, err := app.queryAll(t.Context(), "boss", &mail.Query{})
+		require.NoError(t, err)
+		require.Len(t, got, 2500)
+		assert.Equal(t, int64(2500), got[2499].Seq)
+	})
+	t.Run("a page of exactly 1000 is followed by an empty one", func(t *testing.T) {
+		app, _, _ := newTestApp()
+		app.mail = pagedMail{n: 1000}
+		got, err := app.queryAll(t.Context(), "boss", &mail.Query{})
+		require.NoError(t, err)
+		assert.Len(t, got, 1000)
+	})
 }
