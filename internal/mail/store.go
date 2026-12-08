@@ -114,11 +114,24 @@ func (s *FileStore) Append(ctx context.Context, root string, m Message) (Message
 			}
 		}
 	}
-	now := s.clock().UTC()
+	if err := stamp(&m, lg, s.clock().UTC()); err != nil {
+		return Message{}, fmt.Errorf("appending a message: %w", err)
+	}
+	if err := writeLine(dir, logLine{Message: &m}); err != nil {
+		return Message{}, err
+	}
+	return m, nil
+}
+
+// stamp assigns the fields Append owns (id, seq, uuid, version, time, thread)
+// and checks the limits of design §4.7 against the folded log lg.
+func stamp(m *Message, lg *folded, now time.Time) error {
 	if m.ID == "" {
-		if m.ID, err = NewID(now, rand.Reader); err != nil {
-			return Message{}, err
+		id, err := NewID(now, rand.Reader)
+		if err != nil {
+			return err
 		}
+		m.ID = id
 	}
 	m.V = Version
 	m.Seq = lg.lastSeq + 1
@@ -127,10 +140,7 @@ func (s *FileStore) Append(ctx context.Context, root string, m Message) (Message
 	if m.Thread == "" {
 		m.Thread = m.ID
 	}
-	if err := writeLine(dir, logLine{Message: &m}); err != nil {
-		return Message{}, err
-	}
-	return m, nil
+	return check(m, lg.entries, now)
 }
 
 // Receipt implements Store.

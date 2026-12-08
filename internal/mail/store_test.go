@@ -159,6 +159,35 @@ func TestFileStoreAppend(t *testing.T) {
 		_, err = s.Append(ctx, root, m)
 		require.NoError(t, err)
 	})
+	t.Run("refuses a message over a limit and stores nothing", func(t *testing.T) {
+		s, dir := newStore(t)
+		_, err := s.Append(ctx, root, agentMsg("a", "b", KindNote, strings.Repeat("x", 32*1024+1)))
+		require.ErrorIs(t, err, ErrTooLarge)
+		_, err = os.Stat(logPath(dir))
+		assert.ErrorIs(t, err, os.ErrNotExist)
+	})
+	t.Run("refuses the 31st message of a minute from one sender with retry_after", func(t *testing.T) {
+		s, _ := newStore(t)
+		for i := range 30 {
+			_, err := s.Append(ctx, root, agentMsg("a", "b", KindNote, strconv.Itoa(i)))
+			require.NoError(t, err)
+		}
+		_, err := s.Append(ctx, root, agentMsg("a", "b", KindNote, "31"))
+		require.ErrorIs(t, err, ErrRateLimited)
+		var rl *RateLimitError
+		require.ErrorAs(t, err, &rl)
+		// newStore's clock ticks a second per append: the first leaves the minute 30 s after the 31st.
+		assert.Equal(t, 30*time.Second, rl.RetryAfter)
+	})
+	t.Run("refuses a sixth open question", func(t *testing.T) {
+		s, _ := newStore(t)
+		for range 5 {
+			_, err := s.Append(ctx, root, agentMsg("a", "b", KindQuestion, "?"))
+			require.NoError(t, err)
+		}
+		_, err := s.Append(ctx, root, agentMsg("a", "b", KindQuestion, "six"))
+		require.ErrorIs(t, err, ErrTooManyOpen)
+	})
 	t.Run("rejects an unknown kind and a bad root", func(t *testing.T) {
 		s, _ := newStore(t)
 		_, err := s.Append(ctx, root, agentMsg("a", "b", Kind("shout"), "x"))
@@ -520,7 +549,13 @@ func TestHelperAppend(t *testing.T) {
 	n, err := strconv.Atoi(os.Getenv("MAIL_HELPER_N"))
 	require.NoError(t, err)
 	who := os.Getenv("MAIL_HELPER_WHO")
-	s := NewFileStore(dir, time.Now)
+	// A sender may send 30 a minute and 300 an hour (design §4.7), so the
+	// helper spaces its messages 13 s apart: 500 of them fit the hour limit.
+	var ticks int64
+	s := NewFileStore(dir, func() time.Time {
+		ticks++
+		return t0.Add(time.Duration(ticks) * 13 * time.Second)
+	})
 	for i := range n {
 		_, err := s.Append(t.Context(), root, agentMsg(who, "x", KindNote, strconv.Itoa(i)))
 		require.NoError(t, err)
