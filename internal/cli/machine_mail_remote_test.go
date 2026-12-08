@@ -7,9 +7,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/envscope"
 	"github.com/bobcob7/workspaces/internal/mail"
+	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
 // mailChildCalls are the scope.child mail calls a host got, oldest first.
@@ -194,4 +196,84 @@ func TestApp_machineSend_remoteParent(t *testing.T) {
 		assert.Equal(t, "queued", out["state"])
 		assert.NotEmpty(t, out["warnings"])
 	})
+}
+
+func TestApp_retryQueuedMail(t *testing.T) {
+	// queue sends n messages to the remote helper while its environment is too old to take them.
+	queue := func(t *testing.T, n int) (*mockedApp, *childHost) {
+		t.Helper()
+		e, host := newRemoteMailApp(t, &envproto.ReplyError{Code: "environment_outdated", Message: "old"})
+		for range n {
+			code, _ := runMail(t, e, "send", "helper", "again")
+			require.Equal(t, exitOK, code, e.stderr.String())
+		}
+		host.answer = func(op string, raw json.RawMessage) envproto.Reply {
+			if op == "children" {
+				return scopeOK(t, envproto.ScopeChildrenResult{Children: []envproto.ScopeChild{remoteHelperChild(t)}})
+			}
+			var args envproto.ScopeChildArgs
+			require.NoError(t, json.Unmarshal(raw, &args))
+			return mailAppendAnswer(t, nil)(args.Op, args)
+		}
+		return e, host
+	}
+	written := func(t *testing.T, e *mockedApp) int {
+		t.Helper()
+		n := 0
+		for _, entry := range storedAll(t, e) {
+			if entry.State == mail.StateWritten {
+				n++
+			}
+		}
+		return n
+	}
+	t.Run("pushes a queued message without any ws machine call of its sender", func(t *testing.T) {
+		e, _ := queue(t, 1)
+		e.app.retryQueuedMail(t.Context())
+		assert.Equal(t, 1, written(t, e))
+	})
+	t.Run("pushes at most 5 per pass", func(t *testing.T) {
+		e, host := queue(t, 8)
+		before := len(mailChildCalls(t, host))
+		e.app.retryQueuedMail(t.Context())
+		assert.Equal(t, 5, len(mailChildCalls(t, host))-before)
+		assert.Equal(t, 5, written(t, e))
+	})
+	t.Run("pushes a message going up to the parent elsewhere", func(t *testing.T) {
+		e := newMailApp(t)
+		scope, err := envscope.New(localRef(), nil)
+		require.NoError(t, err)
+		require.NoError(t, envscope.Write(e.app.paths.State, mailRoot, envscope.FileFor(scope, "granted", &envscope.Parent{Environment: envscope.Local, Workspace: "ctl"}, testNow())))
+		host := &childHost{answer: func(string, json.RawMessage) envproto.Reply {
+			return envproto.Reply{Error: &envproto.ReplyError{Code: "environment_outdated", Message: "old"}}
+		}}
+		serveDaemonWith(t, e.app, host)
+		code, out := runMail(t, e, "send", "ctl", "done")
+		require.Equal(t, exitOK, code, e.stderr.String())
+		require.Equal(t, "queued", out["state"])
+		host.answer = func(string, json.RawMessage) envproto.Reply { return scopeOK(t, envproto.MailResult{ID: "m-up"}) }
+		e.app.retryQueuedMail(t.Context())
+		assert.Equal(t, 1, written(t, e))
+	})
+}
+
+func TestAgentLoops_Tick_retriesMail(t *testing.T) {
+	e := newTickEnv(t)
+	store := mail.NewFileStore(t.TempDir(), nil)
+	prev := e.app.newStores
+	e.app.newStores = func(p config.Paths, c config.Config) stores {
+		st := prev(p, c)
+		st.mail = store
+		return st
+	}
+	e.store.ListFunc = func() ([]workspace.Workspace, error) { return []workspace.Workspace{{ID: "plan"}}, nil }
+	_, err := store.Append(t.Context(), "plan", mail.Message{
+		ID: "m-up", Kind: mail.KindNote, Body: "done",
+		From: mail.Party{Kind: mail.PartyAgent, Workspace: "plan"},
+		To:   mail.Party{Kind: mail.PartyAgent, Workspace: "ctl", Environment: "linux"},
+	})
+	require.NoError(t, err)
+	_, err = agentLoops{newApp: e.writersApp, root: "/cfg"}.Tick(t.Context())
+	require.NoError(t, err)
+	assert.NotEmpty(t, e.app.warned)
 }

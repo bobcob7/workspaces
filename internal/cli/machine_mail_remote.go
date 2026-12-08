@@ -53,6 +53,40 @@ func (a *App) retryRemoteMail(ctx context.Context) {
 	a.flushRemoteMail(ctx, &m, nil)
 }
 
+// retryQueuedMail is the retry of an environment's agent tick: it pushes, up
+// to the budget of one pass, the messages any workspace of this machine left
+// queued for another environment, so a message going up doesn't wait for its
+// sender's next ws machine call. It never fails: a message that can't go stays queued.
+func (a *App) retryQueuedMail(ctx context.Context) {
+	a.remotePushes = 0
+	if a.mail == nil || ctx == nil {
+		return
+	}
+	list, err := a.workspaces.List()
+	if err != nil {
+		return
+	}
+	for i := range list {
+		if list[i].Parent != "" {
+			continue
+		}
+		queued, err := a.queryAll(ctx, list[i].ID, &mail.Query{States: []mail.State{mail.StateQueued}})
+		if err != nil {
+			continue
+		}
+		done := map[string]bool{}
+		for j := range queued {
+			sender := queued[j].From.Workspace
+			if !toOtherEnvironment(&queued[j]) || done[sender] {
+				continue
+			}
+			done[sender] = true
+			m := mailActor{id: sender, root: list[i].ID, list: list}
+			a.flushRemoteMail(ctx, &m, nil)
+		}
+	}
+}
+
 // flushRemoteMail pushes first, when it waits for another environment, and
 // then the other queued messages the actor sent there, up to the budget of the call.
 func (a *App) flushRemoteMail(ctx context.Context, m *mailActor, first *mail.Entry) {

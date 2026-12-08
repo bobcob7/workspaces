@@ -3,6 +3,7 @@ package environment
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -187,6 +188,16 @@ func TestController_scopeChildMail(t *testing.T) {
 		assertScopeError(t, reply, "not_descendant")
 		assert.Empty(t, requests.messages())
 	})
+	t.Run("refuses a message from a grandparent: only the child's own parent sends down", func(t *testing.T) {
+		ctx := guardContext(t)
+		f, a, b := setup(t)
+		requests := b.captureRequests(t)
+		args := childArgs("top", "c-1", "w", "mail")
+		args.Root, args.Message = "c-1", mailMessage("top", "c-1")
+		reply := f.c.Scope(ctx, a.id, "child", mustJSON(t, args))
+		assertScopeError(t, reply, "not_in_tree")
+		assert.Empty(t, requests.messages())
+	})
 	t.Run("refuses a message that names another sender than the caller", func(t *testing.T) {
 		ctx := guardContext(t)
 		f, a, b := setup(t)
@@ -222,8 +233,8 @@ func TestController_retryMail(t *testing.T) {
 	out := func(sender, to string) MailOut {
 		return MailOut{Root: "top", ID: "m-1", Sender: sender, To: to, Environment: "env-b", Message: mailMessage(sender, to)}
 	}
-	t.Run("pushes a queued message to a child of its sender, or of a descendant, and marks it sent", func(t *testing.T) {
-		for _, sender := range []string{"w", "top"} {
+	t.Run("pushes a queued message to a child of its sender and marks it sent", func(t *testing.T) {
+		for _, sender := range []string{"w"} {
 			f, b, mf := setup(t)
 			requests := b.captureRequests(t)
 			b.answerRequests(t, envproto.Reply{OK: true, Result: json.RawMessage(`{"id":"m-1"}`)})
@@ -234,6 +245,25 @@ func TestController_retryMail(t *testing.T) {
 			assert.Equal(t, envproto.OpMailAppend, requestOf(t, &sent[0]).Op)
 			assert.Equal(t, []string{"m-1@env-b"}, mf.sentIDs(), sender)
 		}
+	})
+	t.Run("pushes at most 5 queued messages in one sweep", func(t *testing.T) {
+		f, b, mf := setup(t)
+		b.answerRequests(t, envproto.Reply{OK: true, Result: json.RawMessage(`{"id":"m"}`)})
+		for i := range 8 {
+			m := out("w", "c-1")
+			m.ID = fmt.Sprintf("m-%d", i)
+			mf.outbox = append(mf.outbox, m)
+		}
+		f.c.retryMail(t.Context())
+		assert.Len(t, mf.sentIDs(), 5)
+	})
+	t.Run("keeps a message from a grandparent of the child queued: only its parent may send", func(t *testing.T) {
+		f, b, mf := setup(t)
+		requests := b.captureRequests(t)
+		mf.outbox = []MailOut{out("top", "c-1")}
+		f.c.retryMail(guardContext(t))
+		assert.Empty(t, requests.messages())
+		assert.Empty(t, mf.sentIDs())
 	})
 	t.Run("keeps a message to a child of someone else's workspace queued and sends nothing", func(t *testing.T) {
 		f, b, mf := setup(t)

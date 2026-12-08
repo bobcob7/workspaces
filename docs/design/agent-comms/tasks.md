@@ -812,8 +812,10 @@ include the caller; `scope.mail` appends on the controller after the same
 check in reverse (security check 1 across machines). A peer at `Protocol`
 < 6 answers `unsupported`; the message stays `queued` with a warning.
 Messages `queued` to or from another environment are retried by each
-`ws machine` call of the sender (at most 5 per call) and by the daemon's
-environment tick.
+`ws machine` call of the sender (at most 5 per call). A message going down is
+also retried by the controller's sweep (at most 5 per sweep), and one going up
+by the environment agent's loop tick (at most 5 per pass). Only a child's own
+parent may send down to it.
 
 **Acceptance:** a controller-to-agent and an agent-to-controller message
 round-trip in the in-memory pair; a message naming a workspace outside the

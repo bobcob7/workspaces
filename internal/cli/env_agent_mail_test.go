@@ -43,7 +43,7 @@ func newMailAppendOps(t *testing.T, parent *envscope.Parent) (*agentOperations, 
 	return &agentOperations{app: e.app, name: linuxRef.Name, self: linuxRef}, e
 }
 
-func TestAgentOperations_mailAppend(t *testing.T) {
+func TestAgentOperations_MailAppend(t *testing.T) {
 	granted := &envscope.Parent{Environment: envscope.Local, Workspace: "ctl"}
 	appendArgs := func(root string, msg json.RawMessage) *envproto.MailAppendArgs {
 		return &envproto.MailAppendArgs{Root: root, Message: msg}
@@ -248,7 +248,7 @@ func seedMail(t *testing.T, e *mockedApp, msg *mail.Message) mail.Message {
 	return got
 }
 
-func TestAgentOperations_mailAppend_verbRules(t *testing.T) {
+func TestAgentOperations_MailAppend_verbRules(t *testing.T) {
 	granted := &envscope.Parent{Environment: envscope.Local, Workspace: "ctl"}
 	send := func(o *agentOperations, fields map[string]any) error {
 		fields["from"], fields["to"] = remoteParty("ctl", ""), remoteParty("a1", "linux")

@@ -577,8 +577,14 @@ func (c *Controller) forwardChild(ctx context.Context, name string, a *envproto.
 	case "record":
 		return c.forward(ctx, name, envproto.OpMachineRecord, envproto.WorkspaceArgs{Workspace: a.Child}, "")
 	case "mail":
-		if _, err := mailEnds(a.Message, a.Workspace); err != nil {
+		to, err := mailEnds(a.Message, a.Workspace)
+		if err != nil {
 			return envproto.Reply{}, err
+		}
+		// The agent takes mail only from the parent that started the tree,
+		// so only the child's own parent may send down.
+		if to != a.Child || a.Root != a.Child || a.Parent != *a.Workspace {
+			return envproto.Reply{}, notInTree(to)
 		}
 		return c.forward(ctx, name, envproto.OpMailAppend, envproto.MailAppendArgs{Root: a.Root, Message: a.Message}, "")
 	}
@@ -945,8 +951,7 @@ func (c *Controller) treeParent(env, workspace string, ancestors []string) (stri
 const maxMailRetries = 5
 
 // retryMail pushes the messages queued for children on environments. Each
-// goes only if the ledger says the target is a child of its sender or of a
-// descendant of the sender: the check scope.child makes for a person's call.
+// goes only if the ledger says the target is a child of its sender.
 func (c *Controller) retryMail(ctx context.Context) {
 	if c.mail == nil || c.ledger == nil {
 		return
@@ -974,10 +979,7 @@ func (c *Controller) pushMail(ctx context.Context, m *MailOut) error {
 		return fmt.Errorf("%s isn't a child of a local workspace", m.To)
 	}
 	if entry.Parent.Workspace != m.Sender {
-		ancestors, ancErr := c.mail.Ancestors(entry.Parent.Workspace)
-		if ancErr != nil || !slices.Contains(ancestors, m.Sender) {
-			return notInTree(m.To)
-		}
+		return notInTree(m.To)
 	}
 	reply, err := c.forward(ctx, rec.Name, envproto.OpMailAppend, envproto.MailAppendArgs{Root: m.To, Message: m.Message}, "")
 	if err != nil {

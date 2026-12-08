@@ -417,7 +417,7 @@ const agentLoopStarts = 2
 func (l agentLoops) Tick(ctx context.Context) (bool, error) {
 	var stdout, stderr bytes.Buffer
 	app := l.newApp(&stdout, &stderr)
-	args := []string{"--json", "--config-dir", l.root, "loop", "tick", "--quiet", "--max-starts", strconv.Itoa(agentLoopStarts)}
+	args := []string{"--json", "--config-dir", l.root, "loop", "tick", "--quiet", "--retry-mail", "--max-starts", strconv.Itoa(agentLoopStarts)}
 	app.Run(ctx, args)
 	var out loopTickOutput
 	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
