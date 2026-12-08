@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { WsRunner } from "../../api";
 import { entry } from "../../test/fixtures";
-import { headlessLine, isDaemonRunner, isRunnerRunning, modelTooltip, runnerStopBlock, stepLabel, tokenCount, tokensLine } from "./runner";
+import { headlessLine, isDaemonRunner, isRunnerRunning, modelTooltip, runnerStopBlock, runnerStopTarget, stepLabel, tokenCount, tokensLine } from "./runner";
 
 const run: WsRunner = {
   modelAlias: "qwen9b",
@@ -138,5 +138,15 @@ describe("runnerStopBlock", () => {
     { name: "a remote runner without a workspace", e: { environment: "linux-server", workspaceId: null }, want: "no local workspace to stop it through (it runs on linux-server)" },
   ])("$name", ({ e, want }) => {
     expect(runnerStopBlock(entry({ runner: "ws", ...e }))).toBe(want);
+  });
+});
+
+describe("runnerStopTarget", () => {
+  it.each([
+    { name: "a local runner with a workspace", e: { environment: "local", workspaceId: "t1" }, want: { workspaceId: "t1" } },
+    { name: "a local runner without a workspace", e: { environment: "local", workspaceId: null }, want: { blocked: "no local workspace to stop it through" } },
+    { name: "a remote runner", e: { environment: "linux-server", workspaceId: "t1" }, want: { blocked: "no local workspace to stop it through (it runs on linux-server)" } },
+  ])("$name", ({ e, want }) => {
+    expect(runnerStopTarget(entry({ runner: "ws", ...e }))).toEqual(want);
   });
 });
