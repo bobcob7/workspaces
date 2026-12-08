@@ -678,6 +678,23 @@ func TestSession_inbox(t *testing.T) {
 		assert.Contains(t, transcript, `"truncated":true`)
 		assert.NotContains(t, transcript, strings.Repeat("x", 8193))
 	})
+	t.Run("a message to this workspace's environment-scoped party is not framed and stays queued", func(t *testing.T) {
+		t.Parallel()
+		files, workspace := newRunFixture(t, "http://gpu.example", nil)
+		store := mail.NewFileStore(stateDir(files), nil)
+		sent, err := store.Append(t.Context(), "boss-1", mail.Message{
+			Kind: mail.KindInstruction, From: mail.Party{Kind: mail.PartyPerson},
+			To:   mail.Party{Kind: mail.PartyAgent, Workspace: "ws-1", Environment: "staging"},
+			Body: "for the environment",
+		})
+		require.NoError(t, err)
+		s := inboxSession(t, files, workspace, store)
+		frames, err := s.inbox(t.Context())
+		require.NoError(t, err)
+		assert.Empty(t, frames)
+		assert.Equal(t, mail.StateQueued, entryOf(t, store, sent.ID).State)
+		assert.NotContains(t, readTranscript(t, files), `"kind":"message_in"`)
+	})
 	t.Run("a person's message is framed with the person as its sender", func(t *testing.T) {
 		t.Parallel()
 		files, workspace := newRunFixture(t, "http://gpu.example", nil)
@@ -974,5 +991,29 @@ func TestSession_loop(t *testing.T) {
 		_, err = s.mcp.manager.Call(callCtx, offered[0].Name, "{}")
 		require.Error(t, err, "the MCP session is still open")
 		assert.ErrorIs(t, s.tr.Close(), os.ErrClosed)
+	})
+}
+
+func TestMessageInPayload(t *testing.T) {
+	t.Parallel()
+	redact := func(s string) string { return strings.ReplaceAll(s, "SECRET", "[redacted]") }
+	entry := func(body string) *mail.Entry {
+		return &mail.Entry{ID: "m1", Kind: mail.KindInstruction, Subject: "s SECRET", Body: body}
+	}
+	t.Run("the body and subject are redacted", func(t *testing.T) {
+		t.Parallel()
+		p := messageInPayload(entry("the key is SECRET"), "person", redact)
+		assert.Equal(t, "the key is [redacted]", p["body"])
+		assert.Equal(t, "s [redacted]", p["subject"])
+		assert.Equal(t, false, p["truncated"])
+	})
+	t.Run("the 8 KiB cut is made after redaction", func(t *testing.T) {
+		t.Parallel()
+		body := strings.Repeat("a", messageInLimit-2) + "SECRETSECRET"
+		p := messageInPayload(entry(body), "person", redact)
+		want := redact(body)[:messageInLimit]
+		assert.Equal(t, want, p["body"])
+		assert.Equal(t, true, p["truncated"])
+		assert.NotContains(t, p["body"], "SE")
 	})
 }
