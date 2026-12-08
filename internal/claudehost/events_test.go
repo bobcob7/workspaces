@@ -379,6 +379,12 @@ func TestMapper_usage(t *testing.T) {
 		got = m.Events(parseLine(t, `{"type":"assistant","message":{"id":"msg_a","role":"assistant","content":[],"usage":{}}}`), 0, now, nil)
 		assert.Empty(t, usages(got))
 	})
+	t.Run("a non-assistant line carrying usage has no usage event", func(t *testing.T) {
+		t.Parallel()
+		var m Mapper
+		got := m.Events(parseLine(t, `{"type":"user","message":{"id":"msg_u","role":"user","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":5,"output_tokens":2}}}`), 0, now, nil)
+		assert.Empty(t, usages(got))
+	})
 	t.Run("the request id is redacted", func(t *testing.T) {
 		t.Parallel()
 		var m Mapper
