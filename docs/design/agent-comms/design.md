@@ -1,71 +1,61 @@
-# agent-comms: messages between agents, an attached view of headless children, and structured output
+# agent-comms: messages between agents, a live view of headless children, and structured output
 
 - ADR: [0096](../../adrs/0096-agent-comms.md)
 - Measurements: [constraints.md](constraints.md) (C1 to C11; every claim
   below that cites a C-number was measured there)
 - Tasks: [tasks.md](tasks.md)
-- Base: `origin/feat/claude-headless-2` at **`bfa141ed`** (PR #174, the
-  opt-in `claude-headless` runner), read on 2026-12-07 and again before
-  this file was finalised (see "Base head" at the end).
+- Base: `design/agent-comms` at **`a97a1e3e`** (the head of
+  `feat/claude-headless-2`, PR #174, merged into it; see "Base head" at
+  the end). Merge order: #171, #172, #174, #176, then PR-A, PR-B, PR-C.
 
-## DECISIONS for the owner
+## DECISIONS (answered by the owner: all five accepted, with D4 changed)
 
-Five decisions this design needs before implementation starts. Each has
-my recommendation and what the other choice costs.
+The owner answered the five decisions on 2026-12-08. Each is **accepted**
+as recommended, except decision 4, where the owner chose the smaller
+option: a live view only, no hand-off.
 
 1. **How a child's message reaches a parent that is itself a headless
-   agent.** *Recommended:* a **notice only**: `ws` writes a short
-   `ws`-authored line into the parent's stdin ("1 new question from
-   child X, id m-…; read it with `ws machine inbox`"), and the parent reads
-   the child's words through `ws machine inbox`, as tool output. *Other
-   choice:* write the child's text itself into the parent's stdin as a
-   user turn. Cost: the child's words would sit in the parent's
-   user role, the channel the person's own instructions use, so one
-   compromised child can steer its parent and through it every sibling
-   (C10 shows framing labels text but does not stop a model obeying it).
-   The recommendation costs one extra `ws machine inbox` call per question.
+   agent: ACCEPTED, notice only.** `ws` writes a short `ws`-authored line
+   into the parent's stdin ("1 new question from child X, id m-…; read it
+   with `ws machine inbox`"); the child's words are read through
+   `ws machine inbox` as tool output and are **never** placed in the
+   parent's user role. A child's text in the user role would sit in the
+   channel the person's instructions use, so one compromised child could
+   steer its parent and every sibling (C10: framing labels text, it does
+   not stop a model obeying it). Cost accepted: one extra
+   `ws machine inbox` call per question.
 
-2. **Claude Code `--bg` children: pull only.** *Recommended:* no push
-   delivery to `--bg` children. They see messages when they run any
-   `ws machine` command (a warning line names unread mail), in
-   `ws machine ask --wait`, and in `ws machine inbox`. *Other choice:*
-   reuse ADR 0047's typing into `claude attach`. Cost: it waits for the
-   `❯` glyph, has no acknowledgment, can type into a permission prompt,
-   and is unverified on Windows; a message could be lost or land as a
-   keystroke answer.
+2. **Claude Code `--bg` children: ACCEPTED, pull only.** They see messages
+   through `ws machine inbox`, `ws machine ask --wait`, and a warning line
+   on every `ws machine` call that names unread mail. No ADR 0047 PTY
+   typing for new messages (it waits for the `❯` glyph, has no
+   acknowledgment, can type into a permission prompt, and is unverified on
+   Windows).
 
-3. **May a parent agent approve its child's tool requests?** For a
-   headless child under the `ask` policy, `ws` can turn a pending tool
-   approval into an `approval_request` message to the parent, whose
-   `ws machine reply --allow` answers it. *Recommended:* only when the
-   role says `claude_approver = "parent"` (default `"person"`, today's
-   behaviour), and never for a command the deny list names. *Other
-   choice:* parents always approve. Cost: an agent, not the person,
-   widens a child's permissions at run time; with `auto` parents that is
-   a classifier approving for a classifier.
+3. **A parent as approver for a child's `ask`-policy approvals: ACCEPTED,
+   opt-in per role.** Only when the role says `claude_approver = "parent"`
+   (default `"person"`, today's behaviour), and **never over a deny
+   rule**. The `ask` timeout still denies.
 
-4. **The terminal for a headless child: the live view first, then a
-   hand-off that keeps the child's profile.** *Recommended:* (B) a live
-   view of the event stream with a message box, for every provider,
-   first; then (A) "take over in a terminal", which pauses the headless
-   process and runs `claude --resume <uuid>` interactively with the
-   child's own settings file, `--setting-sources ''` and `--tools`, in
-   `--permission-mode default` so the person answers prompts. *Other
-   choice:* hand off to the person's normal Claude profile. Cost: the
-   TUI loads the person's `CLAUDE.md`, hooks and MCP servers and starts
-   in their default mode (it came up in `auto` with the account's global
-   `CLAUDE.md`, C7.4): a different agent from the one that did the work.
+4. **The terminal for a headless child: ACCEPTED as LIVE VIEW ONLY (the
+   owner dropped the hand-off).** The desktop's live view (the event
+   stream plus a message box that sends mailbox messages) works for any
+   provider. `ws attach` on a headless child prints a clear message
+   pointing at the live view, `ws machine logs --follow` and
+   `ws machine send`, and exits non-zero. **Dropped entirely:** `ws attach
+   --takeover`, a `ws`-hosted PTY running `claude --resume`, and any
+   ConPTY work. The takeover design is moved to the ADR's rejected
+   alternatives with the owner's reason: portability, no silent
+   conversation fork, no trust-dialog edge cases (C7, C8).
 
-5. **Claude Code's own cross-session `SendMessage` for `ws` children.**
-   *Recommended:* keep it off for headless children (it already is,
-   C11), and once `ws machine send` ships, start `--bg` children with
-   `--disallowedTools SendMessage,ListAgents` unless the role opts in;
-   update the orchestration procedure, which uses `SendMessage` today to
-   wake a nested orchestrator, to use `ws machine send`. *Other choice:*
-   leave it on. Cost: any session in the shared config dir can message
-   any other, including the person's own interactive sessions, outside
-   the workspace tree and `ws`'s rate limits; a `bypass` receiver ran a
-   peer's `curl` (C11).
+5. **Claude Code's own cross-session `SendMessage`: ACCEPTED, as the LAST
+   step.** Headless children already have it off (C11). Once
+   `ws machine send` ships in this build (PR-B's last task), `--bg`
+   children start with `--disallowedTools SendMessage,ListAgents` unless
+   the role opts in, and the orchestration procedure text in the guides
+   moves from `SendMessage` to `ws machine send`. It is the last task of
+   PR-B, after the mailbox works, so no procedure is left without a
+   working way to wake a nested orchestrator.
 
 ## 1. What this adds, and how the parts fit
 
@@ -93,7 +83,7 @@ Three parts, one path:
      │
      ├── ws machine logs --format text|markdown|json --follow, ws machine search
      ├── desktop Conversation tab (live view + message box), notifications
-     └── ws attach (live view B; --takeover hand-off A, §7)
+     └── ws attach (prints where the live view is, §7)
 ```
 
 Structured results (§5) close the loop: a parent can give a child a JSON
@@ -158,7 +148,7 @@ the CLI for any runner. New in v1 in **bold**.
 | `user` | H | `text`: a turn written by `ws continue` or the legacy send route; kept for compatibility, new messages use `message_in` |
 | **`message_in`** | D | a mailbox message delivered to this agent: `id`, `msg_kind`, `from` (party), `reply_to`, `thread`, `subject`, `body` (≤ 8 KiB, redacted), `truncated` |
 | **`message_out`** | D | a message this agent sent: `id`, `msg_kind`, `to` (party), `reply_to`, `subject`, `body` (≤ 2 KiB) |
-| **`notice`** | D | a `ws`-authored line written to the agent: `about` (`mail`, `cancel`, `handoff`), `text`, `ids` |
+| **`notice`** | D | a `ws`-authored line written to the agent: `about` (`mail`, `cancel`), `text`, `ids` |
 | `request` | R | as today |
 | `response` | R H | as today: `text`, `tool_calls` (name and redacted input) |
 | `tool_result` | R H | as today |
@@ -169,7 +159,6 @@ the CLI for any runner. New in v1 in **bold**.
 | `result` | H | as today (turn totals, `cost_usd`) |
 | **`structured_result`** | D | `verdict`, `data` (≤ 16 KiB inline, else `data_file`), `schema` (sha256 of the schema) |
 | `blocked`, `interrupted`, `restart`, `exit` | H (R for `exit`) | as today |
-| **`handoff`** | D | `phase` (`start`, `end`), `by` (`person`), `when` (`idle`, `now`), `holder` (`ws attach`, `desktop`) |
 | `compaction`, `config_warning`, `endpoint_changed`, `endpoint_rejected`, `invalid_call`, `nudge`, `truncated` | R | as today |
 
 `kinds.go` in `internal/agent` holds every name as a constant; the two
@@ -187,7 +176,7 @@ writers use them, so a kind is spelled once.
 - **Size of a transcript:** at 64 MiB the writer appends one `truncated`
   event (`{"reason":"size"}`) and from then on writes only `start`,
   `usage`, `result`, `structured_result`, `blocked`, `interrupted`,
-  `restart`, `handoff`, `exit`, and `message_in`/`message_out` without
+  `restart`, `exit`, and `message_in`/`message_out` without
   `body`. No rotation: the desktop's citation scans keep byte offsets per
   transcript path (`desktop/src-tauri/src/citations.rs`).
 - **Forward compatibility:** readers ignore unknown fields and show an
@@ -258,7 +247,7 @@ hits (default 50, max 500).
 |---|---|---|
 | `ws machine logs` (`internal/cli/machine_logs.go`, `agent.Tail`) | runner `transcript.jsonl` | `--format`, `--kinds`, `--since`, `--follow` (§8.2); `Event` gains `V`, `Seq` |
 | `session.ClaudeHeadless.Events` | runner `transcript.jsonl` | decode `v` and `seq` like `time` and `step` |
-| desktop Conversation tab (`desktop/src-tauri/src/transcript.rs`, `runner_event_items`) | Claude Code's `projects/*.jsonl` for `--bg`, runner `transcript.jsonl` for R and H | map `message_in`, `message_out`, `notice`, `handoff`, `usage`, `structured_result`; unknown kinds as generic rows |
+| desktop Conversation tab (`desktop/src-tauri/src/transcript.rs`, `runner_event_items`) | Claude Code's `projects/*.jsonl` for `--bg`, runner `transcript.jsonl` for R and H | map `message_in`, `message_out`, `notice`, `usage`, `structured_result`; unknown kinds as generic rows |
 | desktop citation scans (`citations.rs`, `wiki_citations.rs`) feeding `internal/artifact/citations.go` and `internal/wiki/convo` | user messages in both formats | treat `message_in` from the **person** like a user message (citations count); from an agent, not |
 | desktop stats (`stats/ingest.rs`) | Claude Code's `projects/*.jsonl` only | also read `usage` events of runner transcripts, so headless children count in the usage view (they don't today) |
 | desktop PR links (`pr_links.rs`) | Claude Code's `projects/*.jsonl` | unchanged (no headless support; noted as a follow-up) |
@@ -335,7 +324,7 @@ Per message, folded from receipts:
 queued ──► written ──► delivered ──► read ──► answered      (question, approval_request)
    │          │                                   ▲
    │          └── (process stopped before ack) ──► queued again (C5)
-   ├──► held      (target handed off or cancelled; back to queued on release)
+   ├──► held      (a cancel is in progress; back to queued, or cancelled, when it ends)
    ├──► cancelled (a cancel dropped it before delivery)
    └──► expired
 ```
@@ -615,7 +604,7 @@ func ValidateData(s *jsonschema.Schema, data []byte) []SchemaError  // nil when 
 
 Changes in `internal/claudehost`:
 
-- The profile adds `--replay-user-messages` (C3). Task T6 checks it on the
+- The profile adds `--replay-user-messages` (C3). Task B7 checks it on the
   minimum supported version (2.1.337) and raises the minimum if needed.
 - A per-session **delivery loop** reads `mail.Store` for messages to this
   workspace in `queued` (and, after a restart, `written` without
@@ -624,19 +613,41 @@ Changes in `internal/claudehost`:
   It runs on `Open`, on the daemon's `deliver` nudge (§6.5), after each
   `result`, and on the existing tick. It writes while the session is
   `idle`, `working` (absorbed at the next tool boundary, C1, or the next
-  turn, C2) or `needs_approval`; it holds while `handed_off` (§7) or
-  `stopping`.
+  turn, C2) or `needs_approval`; it holds while a `cancel` is
+  in progress or the session is `stopping`.
 - A replay echo (`"isReplay": true`) with a known uuid writes the
   `delivered` receipt and a `message_in` event; an echo that starts a turn
   (the session was idle) writes the in-flight marker, which fixes C2's
   unmarked queued turn. The marker becomes
   `{"step": n, "since": …, "message": "m-…"}`.
+- **Acknowledged delivery (a bug fix in PR-B).** Today's send route
+  answers `{"delivered": true}` as soon as the line is written to
+  `claude`'s stdin (`handleSend` after `Supervisor.Send`; `writeUser`
+  writes the marker, the line and a `user` event, and nothing waits for
+  the model). A line the model has not yet taken is lost when `claude` is
+  stopped (SIGTERM) and `--resume` does not replay it (C5), so the route
+  reports a lost message as delivered. This is a bug in PR #174's code
+  (merged into this branch), fixed here, not a feature:
+  1. every line written carries a `uuid`, and a message counts as
+     delivered only when the echo (`isReplay` with that uuid, C3) arrives;
+     before that the route answers `{"delivered": false, "state":
+     "written"}` (the HTTP status stays 200; the JSON field changes
+     meaning, the existing `delivered` key stays);
+  2. a turn that a streamed message starts by itself (C2: the session was
+     idle, or the line arrived while the final answer streamed) gets a
+     persisted in-flight marker `{"step", "since", "message": "m-…"}`, so a
+     restart sees a turn in flight and an unechoed message;
+  3. after a restart, every message `written` without an echo is written
+     again, **exactly once**: the echo is looked up in `stream.jsonl`
+     first (§4.8), the resend keeps the same uuid, and the second echo is
+     ignored if the first arrives late.
 - `cancel`: hold the queue, mark the sender's undelivered messages to
   this workspace `cancelled`, send the stream-json `interrupt`
   `control_request` (C4: it ends the turn but does not drop written
   lines, which is why the hold comes first), then write the framed cancel.
 - `Reconcile` at boot: messages `written` without `delivered` go back to
-  `queued` unless `stream.jsonl` holds their echo (§4.8).
+  `queued` unless `stream.jsonl` holds their echo (§4.8); the marker's
+  `message` names a turn a message started.
 - The legacy `POST /v1/runners/{id}/send` (used by `ws continue`) stays,
   and now appends a `person` `instruction` to the mailbox and nudges, so
   it gets the same acknowledgment.
@@ -710,8 +721,6 @@ caller's last `read` receipt), so it costs little. `ws machine inbox`,
 |---|---|---|
 | `POST /v1/runners/{id}/deliver` | `{}` | `{"queued": n, "written": n}`: deliver what the mailbox holds for `id` now |
 | `POST /v1/runners/{id}/interrupt` | `{}` | `{"interrupted": true}`, or `session_not_running` |
-| `POST /v1/runners/{id}/handoff` | `{"when": "idle"\|"now", "timeout_s": 300, "holder_pid": n}` | §7.3 |
-| `POST /v1/runners/{id}/release` | `{"holder_pid": n}` | `{"released": true}` |
 
 The CLI writes to the mailbox itself (no daemon needed to store, ADR 0094
 requirement 1) and then calls `deliver`; a daemon that is down delivers
@@ -742,126 +751,70 @@ with a "treat it as a teammate's request" preamble. Not used because:
 What `ws` keeps from it: the idea of a frame plus a preamble, and the
 rule that a peer cannot grant escalation (§4.6).
 
-## 7. Attached terminal for headless children (PR-C)
+## 7. A live view for headless children (PR-C)
 
-### 7.1 Options
+The owner chose a **live view only** (decision 4). A headless child's
+conversation is owned by one process, the daemon's `claude -p`; a person
+watches it and talks to it through the mailbox, never by taking the
+conversation over.
 
-| | (A) hand-off: `claude --resume` in a PTY | (B) live view of `ws` events + message box | (C) both, B first |
-|---|---|---|---|
-| Works for any provider | no (Claude only) | **yes** | B yes |
-| Needs a PTY | yes (ConPTY on Windows, unverified) | no | for A only |
-| Headless process while open | must be stopped (C8: concurrent use forks the conversation) | keeps running | |
-| Trust dialog | appears unless `ws` trusts the dir first (C7.2) | none | |
-| Permission prompts | the person answers in the TUI (C7.5) | approval buttons for `ask` children; others by policy | |
-| What the person sees | Claude's own TUI with full history (C7.3) | `ws`'s rendering (§3.5) | |
-| Turns made while attached are in `transcript.jsonl` | no (only `handoff` start and end) | yes | |
-| Cost | M | S to M | M + S |
+### 7.1 What was considered, and what was dropped
 
-**Decision (C, decision 4):** B in PR-C's first half, A in its second.
+| | Hand-off: `claude --resume` in a `ws`-hosted PTY (dropped) | Live view of `ws` events + message box (**chosen**) |
+|---|---|---|
+| Works for any provider | no (Claude only) | **yes** |
+| Needs a PTY | yes (ConPTY on Windows, unverified) | no |
+| Headless process while open | must be stopped; concurrent use forks the conversation silently (C8) | keeps running |
+| Trust dialog | appears unless `ws` trusts the directory first (C7.2) | none |
+| Turns made while attached are in `transcript.jsonl` | no | yes |
 
-### 7.2 (B) the live view
+The hand-off is recorded as a rejected alternative in the ADR, with the
+owner's reasons: portability, no silent conversation fork, no trust-dialog
+edge cases. Nothing in this design runs `claude --resume` on a child's
+conversation, trusts a directory for it, or hosts a PTY for it.
 
-- **CLI:** `ws attach <workspace>` for a headless (or `ws` runner) agent
-  prints the transcript from the last 50 events with
-  `ws machine logs --format text --follow` semantics, and reads lines from
-  the terminal: a plain line is sent as a `person` `instruction`;
-  `/ask <text>` as a question; `/approve <request-id>` and
-  `/deny <request-id> [message]` answer a pending approval;
-  `/cancel [reason]`; `/takeover` starts (A); `/quit` leaves (the agent
-  keeps running). No PTY and no raw mode: line input works in any
-  terminal, including Windows consoles. For a `--bg` agent `ws attach`
-  keeps running `claude attach` as today.
+### 7.2 The live view
+
 - **Desktop:** the Conversation tab for headless and `ws` runner agents
   polls the transcript as it does now (`runner_event_items`), shows
-  `message_in`/`message_out`/`notice`/`handoff` rows, an approval card
-  with Allow and Deny for a pending approval, and a message box (the
-  existing `ReplyBox`, sending through `ws message send` instead of the
-  PTY). The Terminal tab shows "Take over in a terminal" for headless
-  agents.
+  `message_in`/`message_out`/`notice` rows, an approval card with Allow
+  and Deny for a pending approval, and a message box (the existing
+  `ReplyBox`, sending a person `instruction` through `ws message send`).
+  It works for any provider, because it reads `ws`'s event stream and
+  writes mailbox messages.
+- **CLI, `ws machine logs --follow`:** already in PR-A (§8.2); it is what an
+  agent or a person in a terminal uses to watch.
+- **CLI, `ws machine send`:** PR-B; talks to a running child.
+- **`ws attach <workspace>` for a headless or `ws` runner agent** does not
+  open anything. It prints, to stderr, and exits 2 (`usage`):
 
-### 7.3 (A) the hand-off
+  ```
+  ws attach: <id> is a headless agent (claude-headless); there is no terminal to attach to.
+    Watch it live:     the desktop's Conversation tab, or  ws machine logs <id> --follow --format text
+    Talk to it:        the desktop's message box, or  ws message send <id> "..."   (an agent uses ws machine send)
+  ```
 
-1. `ws attach --takeover <workspace>` (people only; the desktop runs it in
-   its PTY) asks the daemon: `POST /v1/runners/{id}/handoff
-   {"when":"idle","timeout_s":300,"holder_pid":<ws pid>}`. The daemon
-   holds the mailbox, waits for the current turn's `result` (or with
-   `"when":"now"` interrupts it, C4), closes stdin so `claude` exits 0,
-   writes `runner/handoff.json` (`{"holder_pid", "holder_start", "since",
-   "by"}`, 0600), sets `status.json` `handoff` to that record with
-   `state: "stopped"`, appends `handoff {"phase":"start"}`, and answers
-   with the recipe:
+  The message names `ws message send` for the person; an agent running
+  `ws attach` is outside its rules anyway. For a `--bg` agent `ws attach`
+  keeps running `claude attach` as today. Remote: `ws attach --env <name>`
+  gets the same message from the environment's answer (the existing
+  `terminal.open` refuses a headless target with the same text), so no new
+  protocol op is needed.
 
-   ```json
-   {"conversation": "8c4e…", "dir": "/…/workspaces/fix-login-d8efb24f",
-    "config_dir": "", "settings": "/…/state/fix-login-d8efb24f/runner/settings.json",
-    "tools": ["Bash","Read","Edit","Write","Glob","Grep"], "model": "haiku",
-    "token_source": "file"}
-   ```
-
-   A timeout answers `handoff_busy` and changes nothing.
-2. The CLI trusts the workspace directory (`trustKeeper.EnsureTrust`, ADR
-   0091; C7.2 shows the dialog otherwise) and builds the environment as
-   the daemon does (D5 of ADR 0093: the token file's token into
-   `CLAUDE_CODE_OAUTH_TOKEN` only in the child's env, `CLAUDE_CONFIG_DIR`
-   when set).
-3. It runs, in the same terminal (inherited TTY or console):
-   `claude --resume <uuid> --setting-sources '' --settings <file> --tools <list> --model <m> --permission-mode default`
-   (C7.5: prompts are the person's; the role's allow and deny rules still
-   apply). No `--append-system-prompt`: the first start's is kept (ADR 0093
-   facts).
-4. When `claude` exits, the CLI calls `release`. The daemon removes
-   `handoff.json`, appends `handoff {"phase":"end"}`, sets the session
-   `idle`, and delivers held messages, which resume `claude -p --resume`.
-5. If the CLI dies, the daemon's tick sees `holder_pid` gone (pid and start
-   time, as for runners) and releases. A second `--takeover` while one is
-   held is `handoff_busy`.
-6. While handed off, `ws machine wait` reports the child as `idle` with
-   `blocked: {"reason": "input", "detail": "taken over by the person"}`
-   only if the parent waits on it; messages to it are `held`.
-7. **Remote:** `ws attach --env <name> --takeover <workspace>` uses the
-   existing `terminal.open` op with a new kind `takeover`.
-8. **Windows:** the CLI runs `claude` on its own console, no ConPTY
-   needed; the desktop uses its ConPTY terminal (ADR 0086). **macOS:** as
-   Linux. Both **UNVERIFIED** (constraints, UNVERIFIED list).
-
-```go
-// internal/session/session.go
-type HandOffTicket struct {
-	Conversation string   `json:"conversation"`
-	Dir          string   `json:"dir"`
-	ConfigDir    string   `json:"config_dir"`
-	Settings     string   `json:"settings"`
-	Tools        []string `json:"tools"`
-	Model        string   `json:"model"`
-	TokenSource  string   `json:"token_source"`
-}
-type HandOffOptions struct {
-	Now       bool
-	Timeout   time.Duration // 0 = 5 min
-	HolderPID int
-}
-// HandOffer is a provider whose session a person can take over in the provider's own UI.
-type HandOffer interface {
-	HandOff(ctx context.Context, ref Ref, opts HandOffOptions) (HandOffTicket, error)
-	Release(ctx context.Context, ref Ref, holderPID int) error
-}
-var ErrHandOffBusy = errors.New("the session is busy or already taken over")
-```
-
-### 7.4 Desktop changes (Tauri and TypeScript)
+### 7.3 Desktop changes (Tauri and TypeScript)
 
 | File | Change |
 |---|---|
-| `desktop/src-tauri/src/pty.rs` | `TermSpec::Takeover { workspace_id, environment }` → `ws attach --takeover [--env=<e>] -- <id>`, cwd the workspace dir |
-| `desktop/src-tauri/src/transcript.rs` | map `message_in`, `message_out`, `notice`, `handoff`, `usage`, `structured_result` to `Item`s (new variants `Message { direction, from, kind, id, text }` and `Handoff { phase }`) |
+| `desktop/src-tauri/src/transcript.rs` | map `message_in`, `message_out`, `notice`, `usage`, `structured_result` to `Item`s (a new variant `Message { direction, from, kind, id, text }`; the others as `Notice` or skipped) |
 | `desktop/src-tauri/src/mail.rs` (new) | commands `mail_send(workspace, kind, text, reply_to)`, `mail_list(workspace, open_only)`, `mail_reply(id, text, allow)` calling `ws message … --json` |
 | `desktop/src-tauri/src/tray/attention.rs` | attention for open questions and approval requests to the person, and questions open longer than 10 minutes |
 | `desktop/src-tauri/src/stats/ingest.rs` | read `usage` events of runner transcripts |
-| `desktop/src/api.ts` | `Entry.openMessages: number`, `Entry.handoff: boolean`, type `MailMessage` |
+| `desktop/src/api.ts` | `Entry.openMessages: number`, type `MailMessage` |
 | `desktop/src/features/conversation/ConversationView.tsx`, `rows.ts` | message rows, approval card, the message box for headless and `ws` runner agents |
 | `desktop/src/features/mail/mailSlice.ts`, `MessageComposer.tsx` (new) | send, reply, list; the composer wraps `ReplyBox`'s attachment and citation handling |
-| `desktop/src/features/agents/EntryPane.tsx` | drop `headlessTerminalNote`; "Take over in a terminal" for headless agents; a badge with open messages |
-| `desktop/src/features/terminals/terminalsSlice.ts` | open a takeover terminal |
+| `desktop/src/features/agents/EntryPane.tsx` | replace `headlessTerminalNote` with a pointer to the Conversation tab's message box; a badge with open messages |
+
+`desktop/src-tauri/src/pty.rs` and `terminalsSlice.ts` do not change.
 
 ## 8. CLI reference
 
@@ -959,8 +912,7 @@ Refused (`person_only`) inside an agent's workspace or with
 ### 8.4 `ws attach`
 
 ```
-ws attach [--env NAME] <WORKSPACE>              headless or ws runner: live view (§7.2); --bg: claude attach
-ws attach [--env NAME] --takeover [--now] <WORKSPACE>   hand-off (§7.3), claude-headless only
+ws attach [--env NAME] <WORKSPACE>   --bg: claude attach (as today); headless or ws runner: prints where the live view is and exits 2 (§7.2)
 ```
 
 ### 8.5 `ws llm` guide text
@@ -996,8 +948,7 @@ New guides `ws-machine-send.md`, `ws-machine-ask.md`, `ws-machine-reply.md`,
 
 - **Scope:** tree-only targets (§4.5); the CLI and daemon routes check it;
   the daemon socket keeps its 0600 mode and peer-uid check.
-- **Files:** the mailbox log, its lock, `handoff.json` and
-  `result-schema.json`/`result.json` are 0600 in 0700 directories; the
+- **Files:** the mailbox log, its lock, `result-schema.json`/`result.json` are 0600 in 0700 directories; the
   strict policy's existing config-dir deny rules cover them.
 - **Injection:** §4.6. Up messages never enter a parent's input as text
   (decision 1). Down messages are labelled, escaped and attributed by
@@ -1032,10 +983,10 @@ tests), and `e2e/claude` with the real binary against `cmd/fake-anthropic`
 | e2e | `e2e/claude/comms_test.go` (real `claude`, fake API) | a child asks (`RESULT`-style fake rule `ASK:<text>` runs `ws machine ask parent`), the parent's `wait` returns `input`, `reply` reaches the child as `<ws-message>` and it finishes `PASS`; a mid-turn instruction (`TOOL:sleep 5` then send) is acknowledged; a daemon restart with an unacknowledged message delivers it once after resume; the C10 injection is denied under `strict` |
 | structured results | `internal/machine/schema_test.go`, `internal/cli/machine_result_test.go` | compile limits, remote `$ref` refused, `result_invalid` details, `result_mismatch`, inline vs file data |
 | rendering | `internal/agent/render_test.go` | golden text and markdown for a transcript with every kind, v0 lines, an unknown kind |
-| hand-off | `internal/claudehost/handoff_test.go`; `e2e/claude/takeover_test.go` (Linux, uses `internal/ptyproc`) | handoff waits for idle, `now` interrupts, held messages, a dead holder released; the e2e runs `ws attach --takeover` in a PTY against the fake with a pre-trusted config dir, types a message, exits, and checks the headless session resumes and gets a held message |
-| desktop | vitest for slices and views; cargo tests for `transcript.rs` mapping, `pty.rs` takeover spec, `mail.rs` argument checks | |
+| `ws attach` message | `internal/cli/attach_test.go` | a headless and a `ws` runner agent print the §7.2 text and exit 2; a `--bg` agent still runs `claude attach` |
+| desktop | vitest for slices and views; cargo tests for `transcript.rs` mapping and `mail.rs` argument checks | |
 
-The fake gains two rules for e2e (T6): `ASK:<text>` → Bash
+The fake gains two rules for e2e (B12): `ASK:<text>` → Bash
 `ws machine ask parent --wait 30s "<text>"`, and `REPLY:<id> <text>` →
 Bash `ws machine reply <id> "<text>"`.
 
@@ -1043,18 +994,38 @@ Bash `ws machine reply <id> "<text>"`.
 
 | PR | Tasks | Default | Opt-in |
 |---|---|---|---|
-| PR-A: event schema v1 + structured transcripts + structured results | T1 to T3 | on (additive: new fields, kinds, flags) | `--result-schema`, role `result_schema` |
-| PR-B: mailbox, verbs, delivery | T4 to T7 | verbs on for every runner; push delivery only to claude-headless (itself opt-in) and the `ws` runner; `--bg` pull only | role `claude_approver = "parent"`; decision 5's `--disallowedTools` for `--bg` after the owner decides |
-| PR-C: attach and desktop | T8 to T10 | live view on; `--takeover` is a person's action | |
+| PR-A: event schema v1 + structured transcripts + structured results | A1 to A8 | on (additive: new fields, kinds, flags) | `--result-schema`, role `result_schema` |
+| PR-B: mailbox, verbs, delivery | B1 to B15 | verbs on for every runner; push delivery only to claude-headless (itself opt-in) and the `ws` runner; `--bg` pull only; the delivered-on-echo fix (§6.2) | role `claude_approver = "parent"`; decision 5's `--disallowedTools` for `--bg` is the last task (B15) |
+| PR-C: live view and attach message | C1 to C4 | live view on; `ws attach` on a headless child prints the pointer | |
 
-The PRs stack: PR-A on `feat/claude-headless-2`, PR-B on PR-A, PR-C on
-PR-B. A child spawned before PR-B lacks the framing paragraph in its
+The PRs stack: PR-A (`feat/agent-comms-1`) on `design/agent-comms`, PR-B
+(`feat/agent-comms-2`) on PR-A, PR-C (`feat/agent-comms-3`) on PR-B. Merge
+order, stated at the top of every PR body: **#171, #172, #174, #176, then
+PR-A, PR-B, PR-C**. A child spawned before PR-B lacks the framing paragraph in its
 system prompt (it is fixed at the first start); such children still get
 framed messages, without the explanation.
 
 ## 12. Base head
 
-- Read at the start: `origin/feat/claude-headless-2` = `bfa141ed`
-  ("merge fix10: windows test compile").
-- Read again before finalising (2026-12-08): still `bfa141ed`; nothing
-  changed in between. `origin/main` was `66622451` both times.
+- First read: `origin/feat/claude-headless-2` = `bfa141ed` ("merge fix10:
+  windows test compile").
+- Now: `design/agent-comms` = **`a97a1e3e`** ("merge feat/claude-headless-2
+  into design/agent-comms"), which contains `feat/claude-headless-2` up to
+  `eb4db0ef` (fix12) and `8e95c1be` (fix11). Between `bfa141ed` and that
+  head only `internal/claudehost/session.go` (a cancellable `stopStale`
+  wait; the child is killed in `loop.close`), `session_test.go` and
+  `manager_test.go` changed. Re-checked against the code at that head for
+  the tasks that touch the permission policy and `status.json`:
+  - the strict deny list is `DefaultDeny` in `internal/claudehost/settings.go`
+    (not `policy.go`; `policy.go` holds the policy names, `ValidatePermissions`
+    and `RunPermissions`);
+  - `status.json` is `runner.Status` in `internal/runner/state.go`, written
+    by `(*loop).writeStatus` in `internal/claudehost/session.go` through
+    `runner.Files.WriteStatus`; this design adds **no** field to it (the
+    `handoff` field of the earlier draft is gone with the hand-off);
+  - the in-flight marker is `claudehost.InFlight{Step, Since}` in
+    `internal/claudehost/inflight.go`, written by `(*loop).writeUser`
+    before each line it writes;
+  - the send route is `handleSend` in `internal/daemon/server.go`, which
+    answers `deliverResponse{Delivered: true}` right after
+    `Supervisor.Send` returns (§6.2, "Acknowledged delivery").

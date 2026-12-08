@@ -1,12 +1,12 @@
-# 0096. A `ws`-owned mailbox between agents in one workspace tree, a live view and a hand-off for headless children, and a versioned event schema with structured results
+# 0096. A `ws`-owned mailbox between agents in one workspace tree, a live view for headless children, and a versioned event schema with structured results
 
-- Status: Proposed
-- Date: 2026-12-07
+- Status: Proposed (the owner's answers to the five design decisions, all accepted, are recorded below; the ADR stays proposed until its PRs merge)
+- Date: 2026-12-07 (owner's answers applied 2026-12-08)
 - Builds on: [0093](0093-agent-sessions.md) (the session interface, the
   `claude-headless` runner, D10's interrupted turns, D11's store seam),
   [0094](0094-embedded-state-database.md) (the mailbox is a record kind
   behind a store interface), [0091](0091-session-in-workspace-directory.md)
-  (trust of the workspace directory, now also before a hand-off),
+  (trust of the workspace directory),
   [0050](0050-machine-wait-results-and-roles.md) (`ws machine wait`, results and roles)
 - Amends: [0047](0047-ws-continue-after-usage-limit.md) (its PTY typing is
   not used for messages), [0085](0085-per-workspace-claude-config.md)
@@ -30,9 +30,9 @@ its parent anything: a child that needs a decision either guesses or
 fails. The `claude-headless` runner (ADR 0093) made both directions
 possible, since `ws` now holds the child's stdin, but there is no verb,
 no record and no rule for it. The owner's follow-up list on PR #174 asks
-for three things: parent-child messages, a terminal for headless
-children (which #174 shipped without), and structured output and
-transcripts. How should `ws` provide them, for every runner and later
+for three things: parent-child messages, a way to follow headless
+children (which #174 shipped without a terminal for), and structured
+output and transcripts. How should `ws` provide them, for every runner and later
 providers, without trusting message text more than it deserves?
 
 ### What a solution needs
@@ -49,8 +49,8 @@ providers, without trusting message text more than it deserves?
 5. **Fits `ws machine wait`:** a question wakes a waiting parent with an
    outcome it can act on (`input`, `approval`).
 6. **Bounded:** size, rate and count limits.
-7. **A terminal for headless children** that does not corrupt the
-   conversation.
+7. **A way to watch and talk to a headless child** that does not corrupt
+   its conversation and needs no PTY.
 8. **Unchanged terms posture:** the unmodified `claude` on the user's own
    login or token, no `--bare`.
 
@@ -72,17 +72,32 @@ commands and outputs in
 - `--json-schema` validates through a `StructuredOutput` tool, but applies
   to every turn of the process and reports a missing payload as success
   with `structured_output: null` (C6).
-- Interactive `claude --resume <uuid>` of a `-p` session works in a PTY
-  and shows its history; the trust dialog appears unless the directory is
-  trusted; without the child's profile flags it loads the account's
-  `CLAUDE.md` and starts in `auto` (C7). A TUI and a `-p` on the same
-  conversation fork it silently (C8).
+- Interactive `claude --resume <uuid>` of a `-p` session works in a PTY,
+  but the trust dialog appears unless the directory is trusted and,
+  without the child's profile flags, it loads the account's `CLAUDE.md`
+  and starts in `auto` (C7); a TUI and a `-p` on the same conversation
+  fork it silently (C8). These measurements are why the hand-off was
+  rejected (decision 9).
 - A forged closing tag in a framed message arrived escaped; an obeying
   model still asked for `curl`, which `dontAsk` denied (C10).
 - Claude Code's own cross-session messaging is a socket per session,
   reachable by every session in the same `CLAUDE_CONFIG_DIR`, framed as a
   teammate's request; a `bypass` receiver ran a peer's `curl` (C11).
 - The daemon-restart path of ADR 0093 D10 still passes on 2.1.339 (C9).
+
+## Owner's answers (2026-12-08)
+
+The design's five decisions are answered. All are **accepted as
+recommended**, except decision 4, where the owner chose the smaller
+option:
+
+| # | Question | Answer |
+|---|---|---|
+| 1 | A child's message to a headless parent | Accepted: a `ws`-authored notice only; the child's words are read through `ws machine inbox` as tool output and never placed in the parent's user role |
+| 2 | `--bg` children | Accepted: pull only (`inbox`, `ask --wait`, a warning line on every `ws machine` call); no ADR 0047 PTY typing for new messages |
+| 3 | A parent as approver for `ask`-policy approvals | Accepted: opt-in per role (`claude_approver = "parent"`), never over a deny rule |
+| 4 | Attach for headless children | Accepted as **live view only**: no `ws attach --takeover`, no `ws`-hosted PTY running `claude --resume`, no ConPTY work. Kept: the desktop live view (event stream plus a message box that sends mailbox messages) for any provider; `ws attach` on a headless child prints a message pointing at the live view, `ws machine logs --follow` and `ws machine send` |
+| 5 | Claude Code's own `SendMessage` | Accepted: disable it for `--bg` children (`--disallowedTools SendMessage,ListAgents`) once `ws machine send` ships in this build, and move the orchestration procedure text in the guides to `ws machine send`; headless children already have it off. This is the last step, after the mailbox works |
 
 ## Decision
 
@@ -119,12 +134,15 @@ to a parent is never written into the parent's input: a waiting parent's
 
 **D4. Delivery by runner.** `claude-headless`: the daemon writes framed
 lines with a `uuid` and `--replay-user-messages`, records `delivered` on
-the echo, resends only unechoed messages after a restart, and implements
-`cancel` as hold, interrupt, then frame. The `ws` runner appends pending
-messages before each step. Claude `--bg` children are pull-only
-(`ws machine inbox`, `ask --wait`, a warning on every `ws machine`
-command); ADR 0047's PTY typing is not used for messages. Claude Code's
-own `SendMessage` is not a building block.
+the echo (not at write time), persists an in-flight marker for a turn a
+streamed message started, resends only unechoed messages after a restart,
+exactly once, and implements `cancel` as hold, interrupt, then frame. The
+`ws` runner appends pending messages before each step. Claude `--bg`
+children are pull-only (`ws machine inbox`, `ask --wait`, a warning on
+every `ws machine` command); ADR 0047's PTY typing is not used for
+messages. Claude Code's own `SendMessage` is not a building block, and
+`--bg` children start with it disallowed once `ws machine send` ships
+(decision 5 of the design: the last step).
 
 **D5. `ws machine wait` wakes on questions.** An open `question` or
 `approval_request` to the caller from a target or its descendants
@@ -138,7 +156,7 @@ reason, and `messages[]`; item error `child_input`. A verdict still wins.
 
 **D7. Event schema v1.** Transcript lines gain `v` and `seq`; new kinds
 `message_in`, `message_out`, `notice`, `usage` (per request),
-`structured_result` and `handoff`; caps per field and per line, a 64 MiB
+`structured_result`; caps per field and per line, a 64 MiB
 size cap after which bodies are dropped, no rotation; readers ignore
 unknown fields and render unknown kinds generically.
 
@@ -149,36 +167,35 @@ child's `ws machine result <VERDICT> --file … --data …` is validated with
 `result_invalid` details until it matches; the parent reads `result.data`
 in `wait` and `children`. Claude's `--json-schema` is not used.
 
-**D9. A terminal for headless children: live view first, then a
-hand-off.** (B) `ws attach <id>` for headless and `ws` runner agents, and
-the desktop's Conversation tab, show the event stream live with a
-message box and approval buttons. (A) `ws attach --takeover <id>` asks the
-daemon to pause the session (wait for the turn's end, or interrupt with
-`--now`), hold its mailbox and record `handoff.json`, trusts the
-workspace directory, and runs `claude --resume <uuid>` in the terminal
-with the child's settings file, `--setting-sources ''`, `--tools`, model,
-and `--permission-mode default`; on exit the daemon releases the session
-and delivers held messages. Only one owner of a conversation at a time.
+**D9. A live view for headless children, no hand-off.** The desktop's
+Conversation tab shows the event stream live with a message box that
+sends mailbox messages (and approval buttons), for every provider.
+`ws attach <id>` on a headless or `ws` runner agent prints a message
+naming the live view, `ws machine logs --follow` and `ws machine send`
+and exits 2; on a `--bg` agent it keeps running `claude attach`. There is
+no `ws attach --takeover`, no `ws`-hosted PTY running `claude --resume`
+and no ConPTY work; the takeover design is a rejected alternative (below).
 
 ## Why this option
 
 1. Provider-neutral: the store, verbs, schema and results name no
-   provider; Claude appears only in the headless adapter and the hand-off.
-   Weak: the hand-off is Claude-only by nature.
+   provider; Claude appears only in the headless adapter.
 2. Tree scope is checked by `ws` on every verb. Weak: identity is the
    working directory (plus the env check for headless), not a boundary
    against the user's own processes.
 3. Durable and honest: the store is written first, and "delivered" is
-   the model's echo (C3), which also fixes today's send route reporting a
-   lost message as delivered (C5).
+   the model's echo (C3). This also fixes a bug in PR #174's send route,
+   which reports `delivered: true` at write time although a message the
+   model has not taken is lost on SIGTERM and not replayed by `--resume`
+   (C5); PR-B carries the fix, with tests that fail first.
 4. Injection: labelled and escaped down messages (C10), no child text in
    a parent's input. Weak: a model may still obey a labelled message; the
    policy is the stop.
 5. `wait` reuses `input` and `approval`, so existing parent loops need
    only `ws machine reply`.
 6. Bounded by explicit limits.
-7. The live view works for every runner without a PTY; the hand-off is
-   exclusive (C8) and keeps the child's profile (C7).
+7. The live view works for every runner without a PTY and never touches
+   the conversation's owner, so it cannot fork it (C8).
 8. Terms unchanged (Consequences).
 
 ## Alternatives
@@ -241,16 +258,31 @@ and delivers held messages. Only one owner of a conversation at a time.
 - Threads, "sent" views and the open-question check read many files; a
   tree is one person's and rate-limited, so one lock is enough.
 
-### Hand-off only (A), no live view
+### Take over a headless child in a `ws`-hosted PTY (deferred; rejected by the owner)
+
+The design's earlier decision 9 added `ws attach --takeover`: stop the
+headless process at a turn boundary, hold its mailbox, trust the
+directory and run `claude --resume <uuid>` with the child's settings in
+the person's terminal (a PTY, ConPTY on Windows), then resume the
+headless process on exit.
 
 **Pros**
 
-- Claude's full TUI.
+- Claude's full TUI with the child's history (C7).
 
-**Cons**
+**Cons, and the owner's reason**
 
-- Claude-only, needs a PTY (ConPTY on Windows unverified), stops the
-  agent, and the turns made in it are not in `ws`'s transcript.
+- **Portability:** Claude-only, needs a PTY on every platform, ConPTY on
+  Windows unverified.
+- **No silent conversation fork:** a TUI and a `-p` on one conversation
+  fork it silently (C8); the hand-off needs a lock, a dead-holder release
+  and held messages to stay safe.
+- **No trust-dialog edge cases:** the dialog appears unless `ws` trusts the
+  directory first (C7.2), and without the child's profile flags the TUI
+  loads the account's `CLAUDE.md` and starts in `auto` (C7.4); the
+  person's turns in it are not in `ws`'s transcript.
+
+It can be revisited as its own ADR; nothing in this one blocks it.
 
 ### A TUI and the headless process side by side
 
@@ -263,20 +295,24 @@ and delivers held messages. Only one owner of a conversation at a time.
 - **Easier:** asking and answering inside a running tree; cancelling a
   child's turn without removing it; machine-readable results; reading,
   exporting and searching any runner's transcript; a person can watch and
-  talk to a headless child, or take it over.
+  talk to a headless child without a terminal.
 - **Harder:** `ws` owns a message store, delivery bookkeeping per runner,
-  a schema version for transcripts, and a hand-off lock.
+  and a schema version for transcripts.
 - **Changed behaviour:** `ws machine wait` may return before any child
   finishes (`input`), opt out with `--ignore-questions`; the legacy
   `POST /v1/runners/{id}/send` now stores a person `instruction` and
-  reports delivery on the echo; transcript lines gain `v` and `seq`.
+  reports `delivered` only on the model's echo (it said `true` at write
+  time before, so a client may now see `false` with `state: "written"`
+  for a moment); `ws attach` on a headless child prints a pointer instead
+  of attaching; transcript lines gain `v` and `seq`.
 - **Migration:** none for data: v0 transcript lines stay readable; trees
   without a `mail/` directory have empty mailboxes. Children started
   before this change lack the framing paragraph in their system prompt
   (fixed at their first start) and receive framed messages without it.
   Roles gain optional `result_schema` and `claude_approver`. The
-  orchestration procedure moves from `SendMessage` to `ws machine send`
-  (decision 5 in the design).
+  orchestration procedure moves from `SendMessage` to `ws machine send`,
+  and `--bg` children start with `--disallowedTools
+  SendMessage,ListAgents` (decision 5; the last step of PR-B).
 - **Security:** design §9. Files 0600 in 0700 directories; tree scope on
   every verb; up messages never as input; parent approvals opt-in per
   role and never over a deny rule; `ws message` refused in agent
@@ -285,17 +321,15 @@ and delivers held messages. Only one owner of a conversation at a time.
 - **Terms:** unchanged from ADR 0093: the unmodified `claude` binary the
   user installed, on the user's own login or own token read into the
   child's env, for that one user; no `--bare`, no proxying, no stored
-  credentials. The hand-off runs the same binary interactively for the same
-  user; the mailbox carries no credentials.
+  credentials. The mailbox carries no credentials.
 - **Conformance:** `internal/mail` tests the store, limits and framing;
   `internal/claudehost` tests delivery against the fake `claude`;
-  `e2e/claude/comms_test.go` and `takeover_test.go` run the real binary
+  `e2e/claude/comms_test.go` runs the real binary
   against the fake API (design §10); `make lint` keeps
   `exec.Command("claude")` inside `internal/claude`.
-- **Unverified:** Windows and macOS for the hand-off (ConPTY, consoles);
-  a real login's TUI with a token in the environment; how a real model
+- **Unverified:** how a real model
   treats the `<ws-message>` frame; the minimum `claude` version for
-  `--replay-user-messages` (measured on 2.1.339; task T6 checks 2.1.337).
+  `--replay-user-messages` (measured on 2.1.339; task B7 checks 2.1.337).
 
 ## References
 
