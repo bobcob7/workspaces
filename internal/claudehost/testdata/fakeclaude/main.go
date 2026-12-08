@@ -80,6 +80,8 @@ func main() {
 			initLine(out, session)
 			assistant(out, session, "dying")
 			os.Exit(3)
+		case text == "replay":
+			replay(os.Getenv("FAKECLAUDE_REPLAY"))
 		case text == "die":
 			os.Exit(3)
 		case text == "tool":
@@ -287,4 +289,14 @@ func value(args []string, name string) string {
 func cwd() string {
 	d, _ := os.Getwd()
 	return d
+}
+
+// replay writes the lines of the stream file at path to stdout unchanged.
+func replay(path string) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "replay:", err)
+		os.Exit(4)
+	}
+	_, _ = os.Stdout.Write(data)
 }
