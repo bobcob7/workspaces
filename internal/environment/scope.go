@@ -34,6 +34,12 @@ func localRef() envscope.Ref {
 	return envscope.Ref{ID: envscope.Local, Name: envscope.Local}
 }
 
+// SetLocalMail sets the controller's own mailboxes, where messages up from
+// environments are appended. Call it before Start.
+func (c *Controller) SetLocalMail(m LocalMail) {
+	c.mail = m
+}
+
 // SetLocalScopes sets where local workspaces' scopes and the scope ledger come
 // from. Call it before Start.
 func (c *Controller) SetLocalScopes(l LocalScopes, ledger *envscope.Ledger) {
@@ -72,6 +78,8 @@ func (c *Controller) scope(ctx context.Context, caller, op string, args json.Raw
 		return c.scopeChildren(ctx, caller, a)
 	case *envproto.ScopeChildArgs:
 		return c.scopeChild(ctx, caller, a)
+	case *envproto.ScopeMailArgs:
+		return c.scopeMail(ctx, caller, a)
 	}
 	return scopeFailure(&scopeError{code: codeUsage, message: "not a scope operation"})
 }
@@ -87,6 +95,8 @@ func scopeWireOp(op string) string {
 		return envproto.OpScopeChildren
 	case "child":
 		return envproto.OpScopeChild
+	case "mail":
+		return envproto.OpScopeMail
 	}
 	return ""
 }
@@ -524,6 +534,11 @@ func snapshotWorkspace(snap *envproto.Snapshot, ws string) (json.RawMessage, boo
 // scopeChild forwards one operation to a child the caller spawned, when the
 // ledger says the caller or one of its descendants is the child's parent.
 func (c *Controller) scopeChild(ctx context.Context, caller string, a *envproto.ScopeChildArgs) envproto.Reply {
+	if a.Op == "mail" {
+		if _, err := mailEnds(a.Message, a.Workspace); err != nil {
+			return scopeFailure(err)
+		}
+	}
 	rec, err := c.store.Get(a.Environment)
 	if err != nil && !errors.Is(err, ErrUnknown) {
 		return scopeFailure(err)
@@ -566,8 +581,10 @@ func (c *Controller) forwardChild(ctx context.Context, name string, a *envproto.
 		return c.forward(ctx, name, envproto.OpWorkspaceRm, envproto.RmArgs{Workspace: a.Child, KeepChildren: a.KeepChildren}, "")
 	case "record":
 		return c.forward(ctx, name, envproto.OpMachineRecord, envproto.WorkspaceArgs{Workspace: a.Child}, "")
+	case "mail":
+		return c.forward(ctx, name, envproto.OpMailAppend, envproto.MailAppendArgs{Root: a.Root, Message: a.Message}, "")
 	}
-	return envproto.Reply{}, &scopeError{code: codeUsage, message: "op must be status, logs, rm or record"}
+	return envproto.Reply{}, &scopeError{code: codeUsage, message: "op must be status, logs, rm, record or mail"}
 }
 
 // forward sends op with args to environment name and waits for its reply,
@@ -838,4 +855,89 @@ func encodeReply(reply envproto.Reply) []byte {
 // scopeOpName is the scope operation name of an agent's scope.* request op.
 func scopeOpName(op string) string {
 	return strings.TrimPrefix(op, "scope.")
+}
+
+// mailEnds is the sender and target a message names. The sender must be an
+// agent workspace and must be caller, the workspace that made the request:
+// an environment can't send as another workspace.
+func mailEnds(raw json.RawMessage, caller *string) (to string, err error) {
+	var m struct {
+		From struct{ Kind, Workspace string }
+		To   struct{ Kind, Workspace string }
+	}
+	if err = json.Unmarshal(raw, &m); err != nil {
+		return "", &scopeError{code: codeUsage, message: "the message isn't a mail message"}
+	}
+	if caller == nil || m.From.Kind != "agent" || m.From.Workspace != *caller {
+		return "", &scopeError{code: codeUsage, message: "a message is sent by the workspace that makes the request"}
+	}
+	if m.To.Kind != "agent" || m.To.Workspace == "" {
+		return "", &scopeError{code: codeUsage, message: "a message to another environment names a workspace"}
+	}
+	return m.To.Workspace, nil
+}
+
+// notInTree is the refusal of a message to a workspace outside the sender's tree.
+func notInTree(to string) error {
+	return &scopeError{code: "not_in_tree", message: "workspace " + to + " isn't an ancestor of the sender", details: map[string]any{"workspace": to}}
+}
+
+// scopeMail appends a message up from a workspace of environment caller to one
+// of its ancestors on the controller. The ledger says who the tree's root on
+// the environment was spawned by, and the target must be that parent or an
+// ancestor of it: security check 1, across machines. The environment's own
+// claim of the sender's ancestors only picks which of its trees the sender is in.
+func (c *Controller) scopeMail(ctx context.Context, caller string, a *envproto.ScopeMailArgs) envproto.Reply {
+	if caller == envscope.Local {
+		return scopeFailure(&scopeError{code: codeUsage, message: "scope.mail is sent by an environment"})
+	}
+	if c.mail == nil {
+		return scopeFailure(errors.New("mail isn't set up"))
+	}
+	to, err := mailEnds(a.Message, a.Workspace)
+	if err != nil {
+		return scopeFailure(err)
+	}
+	rec, err := c.store.ByID(caller)
+	if err != nil {
+		return scopeFailure(workspaceNotFound(*a.Workspace))
+	}
+	parent, err := c.treeParent(caller, *a.Workspace, a.Ancestors) //nolint:contextcheck // the scope ledger reads take no context (ADR 0082)
+	if err != nil {
+		return scopeFailure(err)
+	}
+	allowed, err := c.mail.Ancestors(parent)
+	if err != nil {
+		return scopeFailure(err)
+	}
+	if to != parent && !slices.Contains(allowed, to) {
+		return scopeFailure(notInTree(to))
+	}
+	res, err := c.mail.Append(ctx, to, rec.Name, a.Message)
+	if err != nil {
+		return scopeFailure(err)
+	}
+	return okReply(res)
+}
+
+// treeParent is the controller workspace that spawned the tree workspace is
+// in on environment env: the parent of the topmost of workspace and its
+// claimed ancestors that the ledger has an entry for. A tree whose root has no
+// ledger entry, or whose entry has no parent on the controller, has none.
+func (c *Controller) treeParent(env, workspace string, ancestors []string) (string, error) {
+	chain := append([]string{workspace}, ancestors...)
+	for i := len(chain) - 1; i >= 0; i-- {
+		entry, found, err := c.ledger.Get(env, chain[i])
+		if err != nil {
+			return "", err
+		}
+		if !found {
+			continue
+		}
+		if entry.Parent == nil || entry.Parent.Environment != envscope.Local {
+			break
+		}
+		return entry.Parent.Workspace, nil
+	}
+	return "", notInTree(workspace)
 }

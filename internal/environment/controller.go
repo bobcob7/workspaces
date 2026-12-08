@@ -93,6 +93,7 @@ type Controller struct {
 	// local and ledger are the scopes of local workspaces and the scope ledger
 	// (ADR 0082), set by SetLocalScopes before Start.
 	local  LocalScopes
+	mail   LocalMail
 	ledger *envscope.Ledger
 
 	// lifecycle serializes Start, Reload and Close. mu is never held across
@@ -707,7 +708,7 @@ func (c *Controller) answer(ctx context.Context, id string, payload []byte) []by
 	switch req.Op {
 	case envproto.OpCertRenew:
 		return c.renew(ctx, id, req.Args)
-	case envproto.OpScopeEnvs, envproto.OpScopeSpawn, envproto.OpScopeChildren, envproto.OpScopeChild:
+	case envproto.OpScopeEnvs, envproto.OpScopeSpawn, envproto.OpScopeChildren, envproto.OpScopeChild, envproto.OpScopeMail:
 		return encodeReply(c.scope(ctx, id, scopeOpName(req.Op), req.Args, req.RequestID))
 	}
 	return envproto.ErrorReply("usage", req.Op+" isn't an operation an agent may send")

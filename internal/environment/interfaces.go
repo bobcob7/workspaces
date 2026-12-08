@@ -3,6 +3,7 @@ package environment
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/envscope"
@@ -17,6 +18,19 @@ type LocalScopes interface {
 	Scope(id string) (envscope.Scope, error)
 	// Exists reports whether local workspace id exists.
 	Exists(id string) (bool, error)
+}
+
+// LocalMail is the controller's own mailboxes: where a message up from an
+// environment is appended (agent-comms design §4.4).
+type LocalMail interface {
+	// Ancestors is local workspace id's ancestors, nearest first;
+	// ErrWorkspaceNotFound when the workspace doesn't exist here.
+	Ancestors(id string) ([]string, error)
+	// Append stores raw, a mail.Message from a workspace of environment
+	// from (a name), in the log of the tree of local workspace id, which it
+	// is addressed to. The id of a stored message is kept, so a repeat is a
+	// duplicate.
+	Append(ctx context.Context, id, from string, raw json.RawMessage) (envproto.MailResult, error)
 }
 
 // broker is the MQTT 5 broker the daemon embeds (ADR 0074). envtest.Broker

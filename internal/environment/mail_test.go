@@ -1,0 +1,173 @@
+package environment
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/bobcob7/workspaces/internal/envproto"
+	"github.com/bobcob7/workspaces/internal/envscope"
+)
+
+// mailFake is a LocalMail over a map of local workspaces to their ancestors.
+type mailFake struct {
+	ancestors map[string][]string
+	appended  []mailAppended
+}
+
+type mailAppended struct {
+	workspace, from string
+	message         json.RawMessage
+}
+
+func (m *mailFake) Ancestors(id string) ([]string, error) {
+	a, ok := m.ancestors[id]
+	if !ok {
+		return nil, ErrWorkspaceNotFound
+	}
+	return a, nil
+}
+
+func (m *mailFake) Append(_ context.Context, workspace, from string, raw json.RawMessage) (envproto.MailResult, error) {
+	m.appended = append(m.appended, mailAppended{workspace: workspace, from: from, message: raw})
+	return envproto.MailResult{ID: "m-1"}, nil
+}
+
+func mailMessage(from, to string) json.RawMessage {
+	return json.RawMessage(`{"id":"m-1","from":{"kind":"agent","workspace":"` + from + `"},"to":{"kind":"agent","workspace":"` + to + `"},"body":"hi"}`)
+}
+
+func scopeMailArgs(ws string, ancestors []string, msg json.RawMessage) envproto.ScopeMailArgs {
+	return envproto.ScopeMailArgs{
+		ScopeCallerArgs: envproto.ScopeCallerArgs{Workspace: &ws, Ancestors: ancestors, Scope: []string{}},
+		Message:         msg,
+	}
+}
+
+func TestController_scopeMail(t *testing.T) {
+	setup := func(t *testing.T) (scopeFixture, callFixture, *mailFake) {
+		t.Helper()
+		f := newScopeFixture(t, "env-a")
+		a := f.env("env-a")
+		mf := &mailFake{ancestors: map[string][]string{"p-1": {"gp-1"}, "gp-1": {}, "other": {}}}
+		f.c.SetLocalMail(mf)
+		require.NoError(t, f.ledger.Put(t.Context(), &envscope.Entry{
+			Environment: a.id, Workspace: "c-1", Scope: []string{a.id},
+			Parent: &envscope.Parent{Environment: envscope.Local, Workspace: "p-1"}, CreatedAt: f.c.now().UTC(),
+		}))
+		return f, a, mf
+	}
+	t.Run("appends a message from a child to its parent and to a local ancestor of it", func(t *testing.T) {
+		f, a, mf := setup(t)
+		for _, to := range []string{"p-1", "gp-1"} {
+			reply := f.c.Scope(t.Context(), a.id, "mail", mustJSON(t, scopeMailArgs("c-1", nil, mailMessage("c-1", to))))
+			require.True(t, reply.OK, "%s: %+v", to, reply.Error)
+		}
+		require.Len(t, mf.appended, 2)
+		assert.Equal(t, "p-1", mf.appended[0].workspace)
+		assert.Equal(t, "env-a", mf.appended[0].from)
+		assert.Equal(t, "gp-1", mf.appended[1].workspace)
+	})
+	t.Run("a grandchild on the environment reaches the ancestors of its tree's root", func(t *testing.T) {
+		f, a, mf := setup(t)
+		reply := f.c.Scope(t.Context(), a.id, "mail", mustJSON(t, scopeMailArgs("g-1", []string{"c-1"}, mailMessage("g-1", "p-1"))))
+		require.True(t, reply.OK, "%+v", reply.Error)
+		require.Len(t, mf.appended, 1)
+	})
+	t.Run("refuses a target outside the sender's tree with not_in_tree", func(t *testing.T) {
+		f, a, mf := setup(t)
+		reply := f.c.Scope(t.Context(), a.id, "mail", mustJSON(t, scopeMailArgs("c-1", nil, mailMessage("c-1", "other"))))
+		assertScopeError(t, reply, "not_in_tree")
+		assert.Empty(t, mf.appended)
+	})
+	t.Run("refuses a sender that has no ledger entry", func(t *testing.T) {
+		f, a, mf := setup(t)
+		reply := f.c.Scope(t.Context(), a.id, "mail", mustJSON(t, scopeMailArgs("stranger", nil, mailMessage("stranger", "p-1"))))
+		assertScopeError(t, reply, "not_in_tree")
+		assert.Empty(t, mf.appended)
+	})
+	t.Run("refuses a message whose from is not the caller", func(t *testing.T) {
+		f, a, mf := setup(t)
+		reply := f.c.Scope(t.Context(), a.id, "mail", mustJSON(t, scopeMailArgs("c-1", nil, mailMessage("someone-else", "p-1"))))
+		assertScopeError(t, reply, "usage")
+		assert.Empty(t, mf.appended)
+	})
+	t.Run("refuses a person's grant, whose entry has no parent", func(t *testing.T) {
+		f, a, mf := setup(t)
+		require.NoError(t, f.ledger.Put(t.Context(), &envscope.Entry{
+			Environment: a.id, Workspace: "c-2", Scope: []string{a.id}, CreatedAt: f.c.now().UTC(),
+		}))
+		reply := f.c.Scope(t.Context(), a.id, "mail", mustJSON(t, scopeMailArgs("c-2", nil, mailMessage("c-2", "p-1"))))
+		assertScopeError(t, reply, "not_in_tree")
+		assert.Empty(t, mf.appended)
+	})
+	t.Run("refuses a call from the controller's own socket", func(t *testing.T) {
+		f, _, mf := setup(t)
+		reply := f.c.Scope(t.Context(), envscope.Local, "mail", mustJSON(t, scopeMailArgs("c-1", nil, mailMessage("c-1", "p-1"))))
+		assertScopeError(t, reply, "usage")
+		assert.Empty(t, mf.appended)
+	})
+}
+
+func TestController_scopeChildMail(t *testing.T) {
+	setup := func(t *testing.T) (scopeFixture, callFixture, callFixture) {
+		t.Helper()
+		f := newScopeFixture(t, "env-a", "env-b")
+		a, b := f.env("env-a"), f.env("env-b")
+		require.NoError(t, f.ledger.Put(t.Context(), &envscope.Entry{
+			Environment: b.id, Workspace: "c-1", Scope: []string{b.id},
+			Parent: &envscope.Parent{Environment: a.id, Workspace: "w"}, CreatedAt: f.c.now().UTC(),
+		}))
+		return f, a, b
+	}
+	mailChild := func(msg json.RawMessage) envproto.ScopeChildArgs {
+		args := childArgs("w", "c-1", "w", "mail")
+		args.Root, args.Message = "c-1", msg
+		return args
+	}
+	t.Run("forwards a message to the child's environment as mail.append", func(t *testing.T) {
+		f, a, b := setup(t)
+		requests := b.captureRequests(t)
+		b.answerRequests(t, envproto.Reply{OK: true, Result: json.RawMessage(`{"id":"m-1","duplicate":false}`)})
+		reply := f.c.Scope(t.Context(), a.id, "child", mustJSON(t, mailChild(mailMessage("w", "c-1"))))
+		require.True(t, reply.OK, "%+v", reply.Error)
+		sent := requests.messages()
+		require.Len(t, sent, 1)
+		req := requestOf(t, &sent[0])
+		assert.Equal(t, envproto.OpMailAppend, req.Op)
+		var got envproto.MailAppendArgs
+		require.NoError(t, json.Unmarshal(req.Args, &got))
+		assert.Equal(t, "c-1", got.Root)
+		assert.JSONEq(t, string(mailMessage("w", "c-1")), string(got.Message))
+	})
+	t.Run("refuses a child that is not the caller's descendant", func(t *testing.T) {
+		ctx := guardContext(t)
+		f, a, b := setup(t)
+		requests := b.captureRequests(t)
+		args := mailChild(mailMessage("w", "c-1"))
+		args.Parent = "other"
+		reply := f.c.Scope(ctx, a.id, "child", mustJSON(t, args))
+		assertScopeError(t, reply, "not_descendant")
+		assert.Empty(t, requests.messages())
+	})
+	t.Run("refuses a message that names another sender than the caller", func(t *testing.T) {
+		ctx := guardContext(t)
+		f, a, b := setup(t)
+		requests := b.captureRequests(t)
+		reply := f.c.Scope(ctx, a.id, "child", mustJSON(t, mailChild(mailMessage("forged", "c-1"))))
+		assertScopeError(t, reply, "usage")
+		assert.Empty(t, requests.messages())
+	})
+	t.Run("a protocol 5 environment is outdated and gets nothing", func(t *testing.T) {
+		ctx := guardContext(t)
+		f, a, b := setup(t)
+		b.hear(t, envproto.StatusOnline, 5)
+		requests := b.captureRequests(t)
+		reply := f.c.Scope(ctx, a.id, "child", mustJSON(t, mailChild(mailMessage("w", "c-1"))))
+		assertScopeError(t, reply, "environment_outdated")
+		assert.Empty(t, requests.messages())
+	})
+}
