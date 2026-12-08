@@ -100,6 +100,12 @@ func Decode(data []byte, v any) error {
 	return nil
 }
 
+// The kinds of a caller.
+const (
+	KindAgent  = "agent"
+	KindPerson = "person"
+)
+
 // Caller is who the client says it is (design §4.10): a claim the daemon
 // checks against what it knows of the connection.
 type Caller struct {

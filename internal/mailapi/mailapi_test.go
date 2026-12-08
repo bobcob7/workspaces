@@ -27,26 +27,26 @@ func TestDecode(t *testing.T) {
 	t.Run("refuses a from field, whatever the request", func(t *testing.T) {
 		bodies := map[string]any{
 			`{"caller":{"kind":"agent","workspace":"w1"},"to":"parent","body":"x","from":{"kind":"person"}}`: &SendRequest{},
-			`{"caller":{"kind":"agent","workspace":"w1"},"to":"parent","body":"x","from":"w2"}`:             &AskRequest{},
-			`{"caller":{"kind":"agent","workspace":"w1"},"id":"m-1","from":"w2"}`:                          &ReplyRequest{},
-			`{"caller":{"kind":"agent","workspace":"w1"},"to":"w2","from":"w2"}`:                            &CancelRequest{},
+			`{"caller":{"kind":"agent","workspace":"w1"},"to":"parent","body":"x","from":"w2"}`:              &AskRequest{},
+			`{"caller":{"kind":"agent","workspace":"w1"},"id":"m-1","from":"w2"}`:                            &ReplyRequest{},
+			`{"caller":{"kind":"agent","workspace":"w1"},"to":"w2","from":"w2"}`:                             &CancelRequest{},
 		}
 		for body, into := range bodies {
 			err := Decode([]byte(body), into)
 			require.Error(t, err, body)
-			assertCode(t, err, CodeUsage)
+			assertUsage(t, err)
 		}
 	})
 	t.Run("refuses an unknown field nested in the caller", func(t *testing.T) {
 		var r SendRequest
 		err := Decode([]byte(`{"caller":{"kind":"agent","workspace":"w1","pid":4},"to":"parent","body":"x"}`), &r)
-		assertCode(t, err, CodeUsage)
+		assertUsage(t, err)
 	})
 	t.Run("refuses a duplicate member, trailing data and bad JSON", func(t *testing.T) {
 		var r SendRequest
-		assertCode(t, Decode([]byte(`{"to":"a","to":"b"}`), &r), CodeUsage)
-		assertCode(t, Decode([]byte(`{"to":"a"} {"to":"b"}`), &r), CodeUsage)
-		assertCode(t, Decode([]byte(`{"to":`), &r), CodeUsage)
+		assertUsage(t, Decode([]byte(`{"to":"a","to":"b"}`), &r))
+		assertUsage(t, Decode([]byte(`{"to":"a"} {"to":"b"}`), &r))
+		assertUsage(t, Decode([]byte(`{"to":`), &r))
 	})
 	t.Run("keeps allow unset when the request has no allow", func(t *testing.T) {
 		var r ReplyRequest
@@ -97,14 +97,11 @@ func TestEntryOf(t *testing.T) {
 		}
 		return ""
 	}
-	e := mail.Entry{
-		Message: mail.Message{
-			ID: "m-1", Seq: 3, Thread: "m-1", Kind: mail.KindQuestion, Subject: "s", Body: "b",
-			From: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"}, To: mail.Party{Kind: mail.PartyAgent, Workspace: "boss"},
-			CreatedAt: created,
-		},
-		State: mail.StateRead,
-	}
+	e := mail.Entry{State: mail.StateRead}
+	e.ID, e.Seq, e.Thread, e.Kind, e.Subject, e.Body = "m-1", 3, "m-1", mail.KindQuestion, "s", "b"
+	e.From = mail.Party{Kind: mail.PartyAgent, Workspace: "kid"}
+	e.To = mail.Party{Kind: mail.PartyAgent, Workspace: "boss"}
+	e.CreatedAt = created
 	t.Run("an unanswered message has a null reply_to and data and an empty options array", func(t *testing.T) {
 		raw, err := json.Marshal(EntryOf(&e, rel))
 		require.NoError(t, err)
@@ -135,9 +132,9 @@ func TestEntryOf(t *testing.T) {
 	})
 }
 
-func assertCode(t *testing.T, err error, code string) {
+func assertUsage(t *testing.T, err error) {
 	t.Helper()
 	got, ok := errors.AsType[*Error](err)
 	require.True(t, ok, "want a mailapi error, got %v", err)
-	assert.Equal(t, code, got.Code)
+	assert.Equal(t, CodeUsage, got.Code)
 }
