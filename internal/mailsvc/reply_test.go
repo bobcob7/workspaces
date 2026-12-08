@@ -84,6 +84,15 @@ func TestServiceReply(t *testing.T) {
 		_, err := f.svc.Reply(t.Context(), agent("boss"), mailapi.ReplyRequest{ID: n.ID, Body: "ok"})
 		assertCode(t, err, mailapi.CodeNotAQuestion)
 	})
+	t.Run("a reply to a note addressed to someone else is no_message, not not_a_question", func(t *testing.T) {
+		f := newFixture(t)
+		n := f.mem.add(mail.Message{
+			Kind: mail.KindNote, From: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"},
+			To: mail.Party{Kind: mail.PartyAgent, Workspace: "kid2"}, Body: "fyi",
+		}, mail.StateRead)
+		_, err := f.svc.Reply(t.Context(), agent("boss"), mailapi.ReplyRequest{ID: n.ID, Body: "ok"})
+		assertCode(t, err, mailapi.CodeNoMessage)
+	})
 	t.Run("a reply to an expired, cancelled or past-expiry question is not_a_question", func(t *testing.T) {
 		for _, state := range []mail.State{mail.StateExpired, mail.StateCancelled} {
 			f := newFixture(t)

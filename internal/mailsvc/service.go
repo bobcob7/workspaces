@@ -141,7 +141,7 @@ func (s *Service) entryByID(ctx context.Context, root, id string) (mail.Entry, e
 
 // put stores msg in root's log and wakes the recipient. A repeated message
 // (idempotency key or id) is the stored one, with duplicate true and no wake-up.
-func (s *Service) put(ctx context.Context, f *sender, root string, msg *mail.Message) (mail.Entry, bool, error) {
+func (s *Service) put(ctx context.Context, root string, msg *mail.Message) (mail.Entry, bool, error) {
 	got, err := s.store.Append(ctx, root, *msg)
 	duplicate := errors.Is(err, mail.ErrDuplicate)
 	if err != nil && !duplicate {
@@ -154,7 +154,6 @@ func (s *Service) put(ctx context.Context, f *sender, root string, msg *mail.Mes
 	if !duplicate {
 		s.wake(&got.To)
 	}
-	_ = f
 	return entry, duplicate, nil
 }
 

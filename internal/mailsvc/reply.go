@@ -37,7 +37,7 @@ func (s *Service) Reply(ctx context.Context, c Identity, r mailapi.ReplyRequest)
 	if err != nil {
 		return mailapi.Sent{}, err
 	}
-	entry, dup, err := s.put(ctx, &f, f.root, &msg)
+	entry, dup, err := s.put(ctx, f.root, &msg)
 	if err != nil {
 		return mailapi.Sent{}, err
 	}

@@ -39,7 +39,7 @@ func (s *Service) cancel(ctx context.Context, f *sender, tgt *target, body strin
 		}
 	}
 	msg := mail.Message{Kind: mail.KindCancel, From: f.party, To: tgt.party, Body: body}
-	entry, dup, err := s.put(ctx, f, tgt.root, &msg)
+	entry, dup, err := s.put(ctx, tgt.root, &msg)
 	if err != nil {
 		return mailapi.Sent{}, err
 	}

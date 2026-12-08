@@ -33,7 +33,7 @@ func (s *Service) Ask(ctx context.Context, c Identity, r mailapi.AskRequest) (ma
 		exp := s.clock().UTC().Add(d)
 		msg.ExpiresAt = &exp
 	}
-	entry, dup, err := s.put(ctx, &f, tgt.root, &msg)
+	entry, dup, err := s.put(ctx, tgt.root, &msg)
 	if err != nil {
 		return mailapi.Sent{}, err
 	}

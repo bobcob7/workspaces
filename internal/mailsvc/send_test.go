@@ -1,6 +1,7 @@
 package mailsvc
 
 import (
+	"context"
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
@@ -273,4 +274,21 @@ func TestServiceStoreErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestService_priorByKey(t *testing.T) {
+	t.Run("another sender's message with the same key is not the duplicate", func(t *testing.T) {
+		f := newFixture(t)
+		theirs := f.mem.add(mail.Message{
+			Kind: mail.KindNote, From: mail.Party{Kind: mail.PartyAgent, Workspace: "kid2"},
+			To: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"}, Body: "x", IdempotencyKey: "k1",
+		}, mail.StateQueued)
+		f.store.QueryFunc = func(context.Context, string, mail.Query) ([]mail.Entry, error) {
+			return []mail.Entry{theirs}, nil
+		}
+		s := &sender{party: mail.Party{Kind: mail.PartyAgent, Workspace: "boss"}}
+		_, ok, err := f.svc.priorByKey(t.Context(), s, "boss", "k1")
+		require.NoError(t, err)
+		assert.False(t, ok)
+	})
 }

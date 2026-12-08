@@ -50,7 +50,7 @@ func (s *Service) Send(ctx context.Context, c Identity, r mailapi.SendRequest) (
 			return mailapi.Sent{}, err
 		}
 	}
-	entry, dup, err := s.put(ctx, &f, tgt.root, &msg)
+	entry, dup, err := s.put(ctx, tgt.root, &msg)
 	if err != nil {
 		return mailapi.Sent{}, err
 	}

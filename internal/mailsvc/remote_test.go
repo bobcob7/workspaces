@@ -162,6 +162,47 @@ func TestServiceAppendRemoteDown(t *testing.T) {
 		_, err := f.svc.AppendRemote(t.Context(), remote, mailapi.RemoteRequest{Root: "boss", Message: remoteMsg(t, ans)})
 		assertCode(t, err, mailapi.CodeUsage)
 	})
+	t.Run("a decision with no decision body, or naming another request, is usage", func(t *testing.T) {
+		f := remoteFixture(t)
+		req := f.mem.add(mail.Message{
+			Kind: mail.KindApprovalRequest, From: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"},
+			To: mail.Party{Kind: mail.PartyAgent, Workspace: "ctl-ws", Environment: "laptop"}, Body: "may I?",
+		}, mail.StateRead)
+		dec := downMsg("ctl-ws", "kid", mail.KindDecision)
+		dec.ReplyTo = req.ID
+		_, err := f.svc.AppendRemote(t.Context(), remote, mailapi.RemoteRequest{Root: "boss", Message: remoteMsg(t, dec)})
+		assertCode(t, err, mailapi.CodeUsage)
+		dec.Decision = &mail.Decision{RequestID: "m-other", Allow: true}
+		_, err = f.svc.AppendRemote(t.Context(), remote, mailapi.RemoteRequest{Root: "boss", Message: remoteMsg(t, dec)})
+		assertCode(t, err, mailapi.CodeUsage)
+		assert.Len(t, f.mem.appends, 1)
+		dec.Decision = &mail.Decision{RequestID: req.ID, Allow: true}
+		_, err = f.svc.AppendRemote(t.Context(), remote, mailapi.RemoteRequest{Root: "boss", Message: remoteMsg(t, dec)})
+		require.NoError(t, err)
+	})
+	t.Run("a forged thread and seq on a message with no reply_to are dropped", func(t *testing.T) {
+		f := remoteFixture(t)
+		m := downMsg("ctl-ws", "kid", mail.KindInstruction)
+		m.Thread, m.Seq = "m-forged", 99
+		got, err := f.svc.AppendRemote(t.Context(), remote, mailapi.RemoteRequest{Root: "boss", Message: remoteMsg(t, m)})
+		require.NoError(t, err)
+		stored := f.mem.appends[0]
+		assert.Equal(t, got.ID, stored.Thread)
+		assert.NotEqual(t, "m-forged", stored.Thread)
+		assert.Equal(t, int64(1), stored.Seq)
+		assert.Empty(t, f.store.AppendCalls()[0].M.Thread)
+		assert.Zero(t, f.store.AppendCalls()[0].M.Seq)
+	})
+	t.Run("a to.environment on the message is cleared and the recipient is notified", func(t *testing.T) {
+		f := remoteFixture(t)
+		m := downMsg("ctl-ws", "kid", mail.KindInstruction)
+		m.To.Environment = "elsewhere"
+		_, err := f.svc.AppendRemote(t.Context(), remote, mailapi.RemoteRequest{Root: "boss", Message: remoteMsg(t, m)})
+		require.NoError(t, err)
+		assert.Empty(t, f.mem.appends[0].To.Environment)
+		require.Len(t, f.notify.NotifyCalls(), 1)
+		assert.Equal(t, "kid", f.notify.NotifyCalls()[0].Workspace)
+	})
 }
 
 func TestServiceAppendRemoteUp(t *testing.T) {
@@ -174,6 +215,16 @@ func TestServiceAppendRemoteUp(t *testing.T) {
 		m := f.mem.appends[0]
 		assert.Equal(t, mail.Party{Kind: mail.PartyAgent, Workspace: "far-kid", Environment: "box"}, m.From)
 		assert.Empty(t, m.To.Environment)
+		assert.Equal(t, "boss", f.notify.NotifyCalls()[0].Workspace)
+	})
+	t.Run("a to.environment on the message is cleared and the recipient is notified", func(t *testing.T) {
+		f := remoteFixture(t)
+		m := up(mail.KindNote)
+		m.To.Environment = "elsewhere"
+		_, err := f.svc.AppendRemote(t.Context(), remote, mailapi.RemoteRequest{Up: true, Environment: "box", Message: remoteMsg(t, m)})
+		require.NoError(t, err)
+		assert.Empty(t, f.mem.appends[0].To.Environment)
+		require.Len(t, f.notify.NotifyCalls(), 1)
 		assert.Equal(t, "boss", f.notify.NotifyCalls()[0].Workspace)
 	})
 	t.Run("an unknown target is workspace_not_found", func(t *testing.T) {
