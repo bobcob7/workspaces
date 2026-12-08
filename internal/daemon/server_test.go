@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -21,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/bobcob7/workspaces/internal/envproto"
+	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/session"
 )
 
@@ -589,21 +591,42 @@ func TestServer_handleCallEnvironment(t *testing.T) {
 	})
 }
 
+// sendResult posts a send to ws-1 over a raw connection, with a supervisor
+// that answers sent and sendErr, and returns the status and the body.
+func sendResult(t *testing.T, sent session.Sent, sendErr error) (int, string) {
+	t.Helper()
+	sup := deliverSupervisor(sendOK, approveOK)
+	sup.SendFunc = func(context.Context, string, string) (session.Sent, error) { return sent, sendErr }
+	p := testPaths(t)
+	startDaemon(t, p, daemonRun{origin: OriginManaged, sup: sup, opts: fastOptions()})
+	reqBody := `{"text":"hello"}`
+	resp := dialRaw(t, p.Socket).send(t, "POST /v1/runners/ws-1/send HTTP/1.1\r\nHost: ws-daemon\r\nContent-Type: application/json\r\nContent-Length: "+strconv.Itoa(len(reqBody))+"\r\n\r\n"+reqBody)
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	return resp.StatusCode, string(raw)
+}
+
 func TestServer_handleSend(t *testing.T) {
-	// sendBody posts a send to ws-1 over a raw connection and returns the status and the body.
 	sendBody := func(t *testing.T, sent session.Sent) (int, string) {
 		t.Helper()
-		sup := deliverSupervisor(sendOK, approveOK)
-		sup.SendFunc = func(context.Context, string, string) (session.Sent, error) { return sent, nil }
-		p := testPaths(t)
-		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: sup, opts: fastOptions()})
-		body := `{"text":"hello"}`
-		resp := dialRaw(t, p.Socket).send(t, "POST /v1/runners/ws-1/send HTTP/1.1\r\nHost: ws-daemon\r\nContent-Type: application/json\r\nContent-Length: "+strconv.Itoa(len(body))+"\r\n\r\n"+body)
-		defer func() { _ = resp.Body.Close() }()
-		raw, err := io.ReadAll(resp.Body)
-		require.NoError(t, err)
-		return resp.StatusCode, string(raw)
+		return sendResult(t, sent, nil)
 	}
+	t.Run("a body over the mailbox size limit answers 413 too_large, not 500", func(t *testing.T) {
+		status, raw := sendResult(t, session.Sent{}, fmt.Errorf("storing the message: %w", mail.ErrTooLarge))
+		assert.Equal(t, http.StatusRequestEntityTooLarge, status)
+		assert.Contains(t, raw, `"too_large"`)
+	})
+	t.Run("a send over the rate limit answers 429 rate_limited", func(t *testing.T) {
+		status, raw := sendResult(t, session.Sent{}, fmt.Errorf("storing the message: %w", mail.ErrRateLimited))
+		assert.Equal(t, http.StatusTooManyRequests, status)
+		assert.Contains(t, raw, `"rate_limited"`)
+	})
+	t.Run("a usage error from the store answers 400 usage", func(t *testing.T) {
+		status, raw := sendResult(t, session.Sent{}, fmt.Errorf("storing the message: %w", mail.ErrUsage))
+		assert.Equal(t, http.StatusBadRequest, status)
+		assert.Contains(t, raw, `"usage"`)
+	})
 	t.Run("a session that has not echoed answers delivered false and state written", func(t *testing.T) {
 		status, raw := sendBody(t, session.Sent{ID: "m-1", State: "written"})
 		assert.Equal(t, http.StatusOK, status)

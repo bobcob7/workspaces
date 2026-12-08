@@ -505,6 +505,19 @@ func writeFailure(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnprocessableEntity, remote.Code, remote.Message, remote.Details)
 		return
 	}
+	// The mailbox limits (B2) apply to a person's send too: a refused send is
+	// the caller's to fix, not an internal failure.
+	switch {
+	case errors.Is(err, mail.ErrTooLarge):
+		writeError(w, http.StatusRequestEntityTooLarge, "too_large", err.Error(), nil)
+		return
+	case errors.Is(err, mail.ErrRateLimited):
+		writeError(w, http.StatusTooManyRequests, "rate_limited", err.Error(), nil)
+		return
+	case errors.Is(err, mail.ErrUsage):
+		writeError(w, http.StatusBadRequest, "usage", err.Error(), nil)
+		return
+	}
 	writeError(w, http.StatusInternalServerError, "internal", err.Error(), nil)
 }
 
