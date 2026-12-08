@@ -65,8 +65,10 @@ func OpenTranscript(path string, r *tools.Redactor) (*Transcript, error) {
 }
 
 // sizeMarker is how the writer's size marker starts after the line head. A
-// quote inside a string value is escaped, so no payload text matches it.
-var sizeMarker = []byte(`"kind":"truncated","reason":"size"`)
+// quote inside a string value is escaped, so no payload text matches it. It
+// relies on the marker's payload being only reason, so its bytes stay
+// adjacent to "kind":"truncated".
+const sizeMarker = `"kind":"truncated","reason":"size"`
 
 // hasSizeMarker reports whether the file holds the size marker. The writer
 // writes it at the first write once the file is at FileCap, so it always
@@ -81,7 +83,7 @@ func hasSizeMarker(path string, size int64) (bool, error) {
 	if _, err := rf.ReadAt(tail, FileCap); err != nil && !errors.Is(err, io.EOF) {
 		return false, fmt.Errorf("reading transcript tail: %w", err)
 	}
-	return bytes.Contains(tail, sizeMarker), nil
+	return bytes.Contains(tail, []byte(sizeMarker)), nil
 }
 
 // Write appends ev, with every string field redacted and capped (design

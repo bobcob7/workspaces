@@ -212,8 +212,10 @@ func TestTranscript_Write(t *testing.T) {
 		require.NoError(t, os.WriteFile(path, []byte(full), 0o600))
 		tr, err := OpenTranscript(path, nil)
 		require.NoError(t, err)
-		kept := []string{KindStart, KindUsage, KindResult, KindStructuredResult, KindBlocked,
-			KindInterrupted, KindRestart, KindExit, KindMessageIn, KindMessageOut}
+		kept := []string{
+			KindStart, KindUsage, KindResult, KindStructuredResult, KindBlocked,
+			KindInterrupted, KindRestart, KindExit, KindMessageIn, KindMessageOut,
+		}
 		dropped := []string{KindResponse, KindToolResult, KindNotice}
 		for _, kind := range append(append([]string{}, kept...), dropped...) {
 			require.NoError(t, tr.Write(Event{Kind: kind, Payload: map[string]any{"id": kind}}))
@@ -221,7 +223,9 @@ func TestTranscript_Write(t *testing.T) {
 		require.NoError(t, tr.Close())
 		got := map[string]bool{}
 		for _, line := range readJSONLines(t, path) {
-			got[line["kind"].(string)] = true
+			kind, ok := line["kind"].(string)
+			require.True(t, ok)
+			got[kind] = true
 		}
 		for _, kind := range kept {
 			assert.True(t, got[kind], "kept kind %s is present", kind)
