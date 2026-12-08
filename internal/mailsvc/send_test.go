@@ -36,16 +36,35 @@ func TestServiceSend(t *testing.T) {
 		_, err := f.svc.Send(t.Context(), agent("boss"), mailapi.SendRequest{To: "parent", Body: "hi"})
 		assertCode(t, err, mailapi.CodeNoParent)
 	})
-	t.Run("an instruction or a cancel going up is usage", func(t *testing.T) {
+	t.Run("an instruction or a cancel going up is wrong_direction", func(t *testing.T) {
 		for _, kind := range []string{"instruction", "cancel"} {
 			f := newFixture(t)
 			_, err := f.svc.Send(t.Context(), agent("kid"), mailapi.SendRequest{To: "parent", Kind: kind, Body: "hi"})
-			assertCode(t, err, mailapi.CodeUsage)
+			assertCode(t, err, mailapi.CodeWrongDirection)
 			assert.Empty(t, f.mem.appends, kind)
 		}
 	})
+	t.Run("a result goes up to the parent with its data and needs no body", func(t *testing.T) {
+		f := newFixture(t)
+		got, err := f.svc.Send(t.Context(), agent("kid"), mailapi.SendRequest{
+			To: "parent", Kind: "result", Subject: "kid recorded verdict PASS", Data: []byte(`{"verdict":"PASS"}`),
+		})
+		require.NoError(t, err)
+		assert.Equal(t, mail.KindResult, got.Kind)
+		assert.Equal(t, "boss", got.To.Workspace)
+		require.Len(t, f.mem.appends, 1)
+		assert.JSONEq(t, `{"verdict":"PASS"}`, string(f.mem.appends[0].Data))
+	})
+	t.Run("a result going down is wrong_direction and a person cannot send one", func(t *testing.T) {
+		f := newFixture(t)
+		_, err := f.svc.Send(t.Context(), agent("boss"), mailapi.SendRequest{To: "kid", Kind: "result", Subject: "x"})
+		assertCode(t, err, mailapi.CodeWrongDirection)
+		_, err = f.svc.Send(t.Context(), Identity{Kind: mailapi.KindPerson}, mailapi.SendRequest{To: "kid", Kind: "result", Subject: "x"})
+		assertCode(t, err, mailapi.CodeWrongDirection)
+		assert.Empty(t, f.mem.appends)
+	})
 	t.Run("a kind send does not make is usage", func(t *testing.T) {
-		for _, kind := range []string{"question", "decision", "result", "approval_request", "bogus"} {
+		for _, kind := range []string{"question", "decision", "approval_request", "bogus"} {
 			f := newFixture(t)
 			_, err := f.svc.Send(t.Context(), agent("boss"), mailapi.SendRequest{To: "kid", Kind: kind, Body: "hi"})
 			assertCode(t, err, mailapi.CodeUsage)
@@ -79,13 +98,13 @@ func TestServiceSend(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "child", down.To.Relation)
 	})
-	t.Run("a message to an ancestor above the parent goes up as a note, and an instruction there is usage", func(t *testing.T) {
+	t.Run("a message to an ancestor above the parent goes up as a note, and an instruction there is wrong_direction", func(t *testing.T) {
 		f := newFixture(t)
 		got, err := f.svc.Send(t.Context(), agent("grand"), mailapi.SendRequest{To: "boss", Body: "fyi"})
 		require.NoError(t, err)
 		assert.Equal(t, mail.KindNote, got.Kind)
 		_, err = f.svc.Send(t.Context(), agent("grand"), mailapi.SendRequest{To: "boss", Kind: "instruction", Body: "do"})
-		assertCode(t, err, mailapi.CodeUsage)
+		assertCode(t, err, mailapi.CodeWrongDirection)
 	})
 	t.Run("the parent of a root that a remote workspace started is that workspace", func(t *testing.T) {
 		f := newFixture(t)

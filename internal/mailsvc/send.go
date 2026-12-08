@@ -26,8 +26,10 @@ func (s *Service) Send(ctx context.Context, c Identity, r mailapi.SendRequest) (
 	if kind == mail.KindCancel {
 		return s.cancel(ctx, &f, &tgt, r.Body)
 	}
-	if err = needText(r.Body); err != nil {
-		return mailapi.Sent{}, err
+	if kind != mail.KindResult { // a result is its subject and data
+		if err = needText(r.Body); err != nil {
+			return mailapi.Sent{}, err
+		}
 	}
 	if kind == mail.KindAnswer && r.ReplyTo == "" {
 		return mailapi.Sent{}, mailapi.Errorf(mailapi.CodeUsage, "an answer needs reply_to; prefer reply")
@@ -66,11 +68,14 @@ func sendKind(kind string, up bool) (mail.Kind, error) {
 			k = mail.KindNote
 		}
 	}
-	if !slices.Contains([]mail.Kind{mail.KindInstruction, mail.KindNote, mail.KindCancel, mail.KindAnswer}, k) {
+	if !slices.Contains([]mail.Kind{mail.KindInstruction, mail.KindNote, mail.KindCancel, mail.KindAnswer, mail.KindResult}, k) {
 		return "", mailapi.Errorf(mailapi.CodeUsage, "kind %q: send makes instruction, note, cancel or answer; use ask for a question and reply for an answer or a decision", kind)
 	}
 	if up && (k == mail.KindInstruction || k == mail.KindCancel) {
-		return "", mailapi.Errorf(mailapi.CodeUsage, "a %s goes down to a descendant, not up to an ancestor; send a note or ask a question instead", k)
+		return "", mailapi.Errorf(mailapi.CodeWrongDirection, "a %s goes down to a descendant, not up to an ancestor; send a note or ask a question instead", k)
+	}
+	if !up && k == mail.KindResult {
+		return "", mailapi.Errorf(mailapi.CodeWrongDirection, "a result goes up to an ancestor, not down")
 	}
 	return k, nil
 }

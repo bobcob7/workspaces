@@ -138,10 +138,73 @@ func TestServiceReply(t *testing.T) {
 			assert.Equal(t, q.ID, m.ReplyTo)
 		}
 	})
-	t.Run("a person cannot reply through the agent verb", func(t *testing.T) {
-		f := newFixture(t)
-		q := asked(f, mail.KindQuestion, mail.StateRead)
-		_, err := f.svc.Reply(t.Context(), Identity{Kind: mailapi.KindPerson}, mailapi.ReplyRequest{ID: q.ID, Body: "v2"})
-		assertCode(t, err, mailapi.CodeUsage)
+	t.Run("a person's reply names the workspace that holds the message", func(t *testing.T) {
+		person := Identity{Kind: mailapi.KindPerson}
+		t.Run("without it the request is usage", func(t *testing.T) {
+			f := newFixture(t)
+			q := askedPerson(f, mail.KindQuestion)
+			_, err := f.svc.Reply(t.Context(), person, mailapi.ReplyRequest{ID: q.ID, Body: "v2"})
+			assertCode(t, err, mailapi.CodeUsage)
+		})
+		t.Run("an unknown workspace is workspace_not_found", func(t *testing.T) {
+			f := newFixture(t)
+			q := askedPerson(f, mail.KindQuestion)
+			_, err := f.svc.Reply(t.Context(), person, mailapi.ReplyRequest{ID: q.ID, Body: "v2", Workspace: "nobody"})
+			assertCode(t, err, mailapi.CodeWorkspaceNotFound)
+		})
+		t.Run("answers a question to the person, from the person", func(t *testing.T) {
+			f := newFixture(t)
+			q := askedPerson(f, mail.KindQuestion)
+			got, err := f.svc.Reply(t.Context(), person, mailapi.ReplyRequest{ID: q.ID, Body: "v2", Workspace: "kid"})
+			require.NoError(t, err)
+			assert.Equal(t, mail.KindAnswer, got.Kind)
+			m := f.mem.appends[len(f.mem.appends)-1]
+			assert.Equal(t, mail.Party{Kind: mail.PartyPerson}, m.From)
+			assert.Equal(t, "kid", m.To.Workspace)
+			assert.Equal(t, q.ID, m.ReplyTo)
+			require.NotEmpty(t, f.notify.NotifyCalls())
+			assert.Equal(t, "kid", f.notify.NotifyCalls()[0].Workspace)
+		})
+		t.Run("decides an approval request", func(t *testing.T) {
+			f := newFixture(t)
+			q := askedPerson(f, mail.KindApprovalRequest)
+			got, err := f.svc.Reply(t.Context(), person, mailapi.ReplyRequest{ID: q.ID, Allow: new(true), Workspace: "kid"})
+			require.NoError(t, err)
+			assert.Equal(t, mail.KindDecision, got.Kind)
+			m := f.mem.appends[len(f.mem.appends)-1]
+			require.NotNil(t, m.Decision)
+			assert.True(t, m.Decision.Allow)
+		})
+		t.Run("a message addressed to an agent is no_message", func(t *testing.T) {
+			f := newFixture(t)
+			q := asked(f, mail.KindQuestion, mail.StateRead)
+			_, err := f.svc.Reply(t.Context(), person, mailapi.ReplyRequest{ID: q.ID, Body: "v2", Workspace: "kid"})
+			assertCode(t, err, mailapi.CodeNoMessage)
+		})
+		t.Run("a connection bound to an agent session is person_only", func(t *testing.T) {
+			f := newFixture(t)
+			q := askedPerson(f, mail.KindQuestion)
+			_, err := f.svc.Reply(t.Context(), Identity{Kind: mailapi.KindPerson, Bound: true}, mailapi.ReplyRequest{ID: q.ID, Body: "v2", Workspace: "kid"})
+			assertCode(t, err, mailapi.CodePersonOnly)
+		})
+		t.Run("the same idempotency key is the stored reply", func(t *testing.T) {
+			f := newFixture(t)
+			q := askedPerson(f, mail.KindQuestion)
+			req := mailapi.ReplyRequest{ID: q.ID, Body: "v2", Workspace: "kid", IdempotencyKey: "p1"}
+			first, err := f.svc.Reply(t.Context(), person, req)
+			require.NoError(t, err)
+			again, err := f.svc.Reply(t.Context(), person, req)
+			require.NoError(t, err)
+			assert.True(t, again.Duplicate)
+			assert.Equal(t, first.ID, again.ID)
+		})
 	})
+}
+
+// askedPerson stores a question (or kind) from kid to the person.
+func askedPerson(f *fixture, kind mail.Kind) mail.Entry {
+	return f.mem.add(mail.Message{
+		Kind: kind, From: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"},
+		To: mail.Party{Kind: mail.PartyPerson}, Body: "ok?",
+	}, mail.StateQueued)
 }

@@ -139,12 +139,15 @@ type AskRequest struct {
 
 // ReplyRequest is Mail.Reply.
 type ReplyRequest struct {
-	Caller         Caller         `json:"caller"`
-	ID             string         `json:"id"`
-	Body           string         `json:"body,omitempty"`
-	Data           jsontext.Value `json:"data,omitempty"`
-	Allow          *bool          `json:"allow,omitempty"` // only for an approval_request
-	IdempotencyKey string         `json:"idempotency_key,omitempty"`
+	Caller Caller         `json:"caller"`
+	ID     string         `json:"id"`
+	Body   string         `json:"body,omitempty"`
+	Data   jsontext.Value `json:"data,omitempty"`
+	Allow  *bool          `json:"allow,omitempty"` // only for an approval_request
+	// Workspace is, for a person's reply only, a workspace of the tree that
+	// holds the message: a person has no tree of its own to look in.
+	Workspace      string `json:"workspace,omitempty"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
 }
 
 // CancelRequest is Mail.Cancel.

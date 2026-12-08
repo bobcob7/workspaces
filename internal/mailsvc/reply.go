@@ -9,7 +9,7 @@ import (
 )
 
 // Reply stores the answer to a question, or the decision on an approval
-// request, addressed to the caller. A repeat with the same idempotency key is
+// request, addressed to the caller (an agent or the person). A repeat with the same idempotency key is
 // the stored reply; a second reply to the same message is already_answered.
 func (s *Service) Reply(ctx context.Context, c Identity, r mailapi.ReplyRequest) (mailapi.Sent, error) { //nolint:gocritic // hugeParam: the request is passed by value (design §4.9).
 	f, err := s.resolveSender(c)
@@ -17,7 +17,11 @@ func (s *Service) Reply(ctx context.Context, c Identity, r mailapi.ReplyRequest)
 		return mailapi.Sent{}, err
 	}
 	if !f.isAgent() {
-		return mailapi.Sent{}, mailapi.Errorf(mailapi.CodeUsage, "reply is for agents; a person answers with a send of kind answer")
+		root, rerr := s.personRoot(r.Workspace)
+		if rerr != nil {
+			return mailapi.Sent{}, rerr
+		}
+		f.root = root
 	}
 	prior, ok, err := s.priorByKey(ctx, &f, f.root, r.IdempotencyKey)
 	if err != nil {
@@ -30,7 +34,7 @@ func (s *Service) Reply(ctx context.Context, c Identity, r mailapi.ReplyRequest)
 	if err != nil {
 		return mailapi.Sent{}, err
 	}
-	if q.To.Kind != mail.PartyAgent || q.To.Workspace != f.party.Workspace {
+	if !partyIs(&q.To, &f.party) {
 		return mailapi.Sent{}, mailapi.Errorf(mailapi.CodeNoMessage, "no message %s addressed to you", r.ID)
 	}
 	msg, err := s.replyMessage(&f, &q, &r)
@@ -42,6 +46,19 @@ func (s *Service) Reply(ctx context.Context, c Identity, r mailapi.ReplyRequest)
 		return mailapi.Sent{}, err
 	}
 	return s.sentOf(&f, &entry, dup, ""), nil
+}
+
+// personRoot is the mailbox that holds a person's message, from a workspace of
+// its tree: a person has no tree of its own.
+func (s *Service) personRoot(workspace string) (string, error) {
+	if workspace == "" {
+		return "", mailapi.Errorf(mailapi.CodeUsage, "a person's reply names a workspace of the tree that holds the message")
+	}
+	root, ok := s.tree.Root(workspace)
+	if !ok {
+		return "", mailapi.Errorf(mailapi.CodeWorkspaceNotFound, "%s is not a workspace of this machine", workspace)
+	}
+	return root, nil
 }
 
 // replyMessage is the answer or decision to q, checked against q's state.
