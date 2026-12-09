@@ -658,11 +658,11 @@ func TestApp_runMachineLogs_followMail(t *testing.T) {
 	t.Run("a daemon that stays down warns once over many polls, and again after it came back and went away", func(t *testing.T) {
 		e := logsApp(t, followSessions(), &claudeClientMock{})
 		up := false
-		e.app.dialMail = func(context.Context, bool) (mailClient, error) {
+		e.app.dialMail = func(ctx context.Context, _ bool) (mailClient, error) {
 			if !up {
 				return nil, newError(codeDaemonUnavailable, errors.New("the ws daemon is not running"))
 			}
-			return quietMail()(t.Context(), false)
+			return quietMail()(ctx, false)
 		}
 		m := &followMail{app: e.app, child: "a", printed: map[string]bool{}}
 		warnings := func() int {
