@@ -704,9 +704,9 @@ pub async fn dispatch(
                 after_seq: i64,
                 on_batch: Value,
             });
-            let id = on_batch["__channel"]
-                .as_u64()
-                .ok_or_else(|| DispatchError::BadArgs("onBatch needs a __channel id".to_string()))?;
+            let id = on_batch["__channel"].as_u64().ok_or_else(|| {
+                DispatchError::BadArgs("onBatch needs a __channel id".to_string())
+            })?;
             let sink = sink.ok_or(DispatchError::NoConnection)?;
             let batches = Channel::new(move |payload| {
                 if sink.send(ServerMsg::Channel { id, payload }) {

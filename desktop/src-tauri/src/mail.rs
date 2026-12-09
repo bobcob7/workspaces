@@ -104,13 +104,6 @@ impl MailMessage {
     }
 }
 
-/// Every message that awaits the person's answer (`ws message list --open`).
-pub async fn list_open(runner: &Runner) -> CmdResult<Vec<MailMessage>> {
-    let args = ["message", "list", "--json", "--open"].map(str::to_string);
-    let listing: MailList = runner.ws_json_as_given(&args).await?;
-    Ok(listing.messages)
-}
-
 fn bad_args(message: impl Into<String>) -> AppError {
     AppError::new("bad_args", message)
 }
@@ -618,13 +611,6 @@ mod tests {
             .is_some());
     }
 
-    #[tokio::test]
-    async fn list_open_asks_for_every_workspace() {
-        let (dir, runner) = fake_ws(r#"echo '{"messages":[],"warnings":[]}'"#);
-        assert!(list_open(&runner).await.unwrap().is_empty());
-        assert_eq!(lines(&dir), strs(&["message", "list", "--json", "--open"]));
-    }
-
     #[test]
     fn check_text_limit() {
         assert!(check_text(&"x".repeat(MAX_TEXT_BYTES)).is_ok());
@@ -722,7 +708,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut body = String::new();
         for (i, out) in outputs.iter().enumerate() {
-            body.push_str(&format!("if [ \"$n\" = {} ]; then {out}; exit $rc; fi\n", i + 1));
+            body.push_str(&format!(
+                "if [ \"$n\" = {} ]; then {out}; exit $rc; fi\n",
+                i + 1
+            ));
         }
         let last = outputs.last().unwrap();
         let script = format!(
@@ -746,14 +735,21 @@ mod tests {
     }
 
     const MSG: &str = r#"{"id":"m-01JFA2C7XK3M9V0T8R4Q6W2B1D","seq":5,"thread":"m-01JFA2C7XK3M9V0T8R4Q6W2B1D","reply_to":null,"kind":"question","from":{"kind":"agent","workspace":"w1","environment":""},"to":{"kind":"person","workspace":"","environment":""},"subject":"","body":"v1?","data":null,"options":[],"decision":null,"state":"queued","created_at":"2026-12-08T10:01:55Z","expires_at":null}"#;
-    const DOWN: &str = r#"echo '{"error":{"code":"daemon_unavailable","message":"no daemon"}}' >&2; rc=1"#;
+    const DOWN: &str =
+        r#"echo '{"error":{"code":"daemon_unavailable","message":"no daemon"}}' >&2; rc=1"#;
 
     #[test]
     fn watch_args_pass_after_seq_wait_and_workspace() {
         assert_eq!(
             watch_args("w1", None, 7).unwrap(),
             strs(&[
-                "message", "watch", "--json", "--after-seq=7", "--wait=25s", "--", "w1"
+                "message",
+                "watch",
+                "--json",
+                "--after-seq=7",
+                "--wait=25s",
+                "--",
+                "w1"
             ])
         );
         let remote = watch_args("w1", Some("box"), 0).unwrap();
