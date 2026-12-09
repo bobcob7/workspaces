@@ -23,6 +23,7 @@ func (s *Service) Wait(ctx context.Context, c Identity, r mailapi.WaitRequest) (
 	wait := time.Duration(r.WaitMS) * time.Millisecond
 	poll := s.newPoll(c, wait)
 	defer poll.done()
+	defer s.changes.Await(f.root, r.ID)()
 	for {
 		changed := s.changes.Changed(f.root)
 		q, err := s.entryByID(ctx, f.root, r.ID)

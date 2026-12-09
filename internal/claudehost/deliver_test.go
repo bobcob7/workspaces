@@ -666,3 +666,37 @@ func TestLoop_interruptHolding(t *testing.T) {
 		require.ErrorIs(t, l.interruptHolding("ws-interrupt"), session.ErrNotRunning)
 	})
 }
+
+// awaitingMailbox is a mailbox that reports a set of questions as awaited by a
+// blocked ask --wait.
+type awaitingMailbox struct {
+	mailbox
+	awaited map[string]bool
+}
+
+func (a awaitingMailbox) Awaited(_, id string) bool { return a.awaited[id] }
+
+func TestLoop_dueEntriesLeavesAwaitedAnswers(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(1000, 0)
+	here := mail.Party{Kind: mail.PartyAgent, Workspace: "ws-1"}
+	parent := mail.Party{Kind: mail.PartyAgent, Workspace: "parent-1"}
+	entry := func(id string, kind mail.Kind, replyTo string) mail.Entry {
+		var e mail.Entry
+		e.ID, e.From, e.To, e.Kind, e.ReplyTo = id, parent, here, kind, replyTo
+		return e
+	}
+	l := &loop{s: &Session{cfg: SessionConfig{
+		Root: "ws-1", Ancestors: []string{"parent-1"}, Mail: awaitingMailbox{awaited: map[string]bool{"m-q1": true}},
+	}}}
+	entries := []mail.Entry{
+		entry("m-awaited", mail.KindAnswer, "m-q1"),
+		entry("m-unawaited", mail.KindAnswer, "m-q2"),
+		entry("m-note", mail.KindNote, ""),
+	}
+	var ids []string
+	for _, e := range l.dueEntries(entries, now) {
+		ids = append(ids, e.ID)
+	}
+	assert.Equal(t, []string{"m-unawaited", "m-note"}, ids, "the pull verb takes an awaited answer; nothing else changes")
+}

@@ -38,6 +38,19 @@ func TestServiceWait(t *testing.T) {
 		assert.Equal(t, mail.KindAnswer, r.w.Entry.Kind)
 		assert.Less(t, r.at.Sub(sent), 50*time.Millisecond)
 	})
+	t.Run("a blocked wait marks its question awaited until it returns", func(t *testing.T) {
+		f := newFixture(t)
+		q := f.ask(t, "kid")
+		root := "boss"
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_, _ = f.svc.Wait(t.Context(), agent("kid"), mailapi.WaitRequest{ID: q, WaitMS: 200})
+		}()
+		require.Eventually(t, func() bool { return f.svc.changes.Awaited(root, q) }, time.Second, 5*time.Millisecond, "the waiting ask must be visible to delivery")
+		<-done
+		assert.False(t, f.svc.changes.Awaited(root, q), "a finished wait must release the question")
+	})
 	t.Run("an answer that is already there returns at once and is marked read", func(t *testing.T) {
 		f := newFixture(t)
 		q := f.ask(t, "kid")

@@ -122,12 +122,22 @@ func (l *loop) dueEntries(entries []mail.Entry, now time.Time) []mail.Entry {
 	var due []mail.Entry
 	for i := range entries {
 		e := &entries[i]
-		if _, ok := onTheWay[e.ID]; ok || (e.ExpiresAt != nil && !e.ExpiresAt.After(now)) || !l.framedDown(e) {
+		if _, ok := onTheWay[e.ID]; ok || (e.ExpiresAt != nil && !e.ExpiresAt.After(now)) || !l.framedDown(e) || l.awaited(e) {
 			continue
 		}
 		due = append(due, *e)
 	}
 	return due
+}
+
+// awaited reports whether e answers a question that a blocked ask --wait is
+// waiting on: that pull verb prints it, so it is not framed as well.
+func (l *loop) awaited(e *mail.Entry) bool {
+	if e.ReplyTo == "" || (e.Kind != mail.KindAnswer && e.Kind != mail.KindDecision) {
+		return false
+	}
+	a, ok := l.s.cfg.Mail.(interface{ Awaited(root, id string) bool })
+	return ok && a.Awaited(l.s.cfg.Root, e.ReplyTo)
 }
 
 // framedDown reports whether e may be framed into this session's input.

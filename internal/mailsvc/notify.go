@@ -16,11 +16,13 @@ type NotifyingStore struct {
 
 	mu    sync.Mutex
 	waits map[string]chan struct{}
+	// awaiting counts the blocked ask --wait calls per root and question id.
+	awaiting map[string]int
 }
 
 // NewNotifyingStore returns s with the broadcast added.
 func NewNotifyingStore(s Store) *NotifyingStore {
-	return &NotifyingStore{Store: s, waits: map[string]chan struct{}{}}
+	return &NotifyingStore{Store: s, waits: map[string]chan struct{}{}, awaiting: map[string]int{}}
 }
 
 // Changed returns a channel that is closed at the next successful write to
@@ -63,4 +65,35 @@ func (n *NotifyingStore) Receipt(ctx context.Context, root string, r mail.Receip
 		n.broadcast(root)
 	}
 	return err //nolint:wrapcheck // the store's error is the answer, unchanged.
+}
+
+// awaitKey names a question within a root's mailbox.
+func awaitKey(root, id string) string { return root + "\x00" + id }
+
+// Await marks question id of root as awaited by a blocked ask --wait. Call the
+// returned func once the wait is over, after it has taken any answer.
+func (n *NotifyingStore) Await(root, id string) (release func()) {
+	key := awaitKey(root, id)
+	n.mu.Lock()
+	n.awaiting[key]++
+	n.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			n.mu.Lock()
+			defer n.mu.Unlock()
+			if n.awaiting[key]--; n.awaiting[key] <= 0 {
+				delete(n.awaiting, key)
+			}
+		})
+	}
+}
+
+// Awaited reports whether an ask --wait is blocked on question id of root. The
+// answer then belongs to that pull verb: delivery must not also frame it into
+// the asker's input (design §4.3: delivered once).
+func (n *NotifyingStore) Awaited(root, id string) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.awaiting[awaitKey(root, id)] > 0
 }
