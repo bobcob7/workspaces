@@ -82,7 +82,8 @@ func (n *NotifyingStore) Await(root, id string) (release func()) {
 		once.Do(func() {
 			n.mu.Lock()
 			defer n.mu.Unlock()
-			if n.awaiting[key]--; n.awaiting[key] <= 0 {
+			n.awaiting[key]--
+			if n.awaiting[key] <= 0 {
 				delete(n.awaiting, key)
 			}
 		})
