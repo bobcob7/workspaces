@@ -27,6 +27,8 @@ import (
 // adds nothing. With no daemon running the answer is daemon_unavailable; the
 // controller keeps the message queued and pushes it again.
 func (o *agentOperations) mailAppend(ctx context.Context, a *envproto.MailAppendArgs) (json.RawMessage, error) {
+	// autostart is false on purpose: no daemon means no write, and the
+	// controller retries the push, so starting one here would gain nothing.
 	client, err := o.app.dialMail(ctx, false)
 	if err != nil {
 		return nil, mailAppendError(err)

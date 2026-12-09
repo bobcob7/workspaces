@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"path/filepath"
 	"strings"
@@ -15,6 +17,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/envscope"
 	"github.com/bobcob7/workspaces/internal/mail"
+	"github.com/bobcob7/workspaces/internal/mailapi"
 	"github.com/bobcob7/workspaces/internal/mailsvc"
 )
 
@@ -305,6 +308,17 @@ func TestAgentOperations_MailAppend_daemon(t *testing.T) {
 	}
 	t.Run("with the machine's daemon down it answers daemon_unavailable and writes no mailbox file", func(t *testing.T) {
 		o, e, _ := grantedOps(t)
+		_, err := o.mailAppend(t.Context(), args())
+		assertReplyCode(t, err, "daemon_unavailable")
+		assert.NoFileExists(t, filepath.Join(e.app.paths.State, mailRoot, "mail", "log.jsonl"))
+	})
+	t.Run("a daemon that dies mid-call answers daemon_unavailable, so the controller keeps the message queued", func(t *testing.T) {
+		o, e, _ := grantedOps(t)
+		e.app.dialMail = func(context.Context, bool) (mailClient, error) {
+			return &mailClientMock{MailRemoteFunc: func(context.Context, mailapi.RemoteRequest) (mailapi.RemoteResult, error) {
+				return mailapi.RemoteResult{}, errors.New("read unix: connection reset by peer")
+			}}, nil
+		}
 		_, err := o.mailAppend(t.Context(), args())
 		assertReplyCode(t, err, "daemon_unavailable")
 		assert.NoFileExists(t, filepath.Join(e.app.paths.State, mailRoot, "mail", "log.jsonl"))
