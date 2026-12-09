@@ -46,6 +46,7 @@ func (l *loop) deliver() (session.Delivery, error) {
 	}
 	if !l.holdUntil.IsZero() && !now.Before(l.holdUntil) {
 		l.holdUntil = time.Time{}
+		l.interruptSent = false // claude ignored the interrupt; a new cancel interrupts again
 	}
 	entries, err := l.queuedDown()
 	if err != nil {

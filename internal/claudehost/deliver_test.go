@@ -620,6 +620,36 @@ func TestLoop_interruptHolding(t *testing.T) {
 		require.NoError(t, l.interruptHolding("ws-interrupt"))
 		assert.Equal(t, 2, strings.Count(wrote.String(), `"subtype":"interrupt"`))
 	})
+	t.Run("a child that exits without a result lets the next child's turn be interrupted", func(t *testing.T) {
+		t.Parallel()
+		l, _, _, wrote := holdLoop(t)
+		l.tracker.Waiting()
+		l.tracker.Wrote()
+		require.NoError(t, l.interruptHolding("ws-interrupt"))
+		l.stopping = true
+		l.childExited(&childExit{})
+		assert.False(t, l.interruptSent)
+		proc := &headlessProcessMock{StdinFunc: func() io.WriteCloser { return nopCloser{wrote} }}
+		l.child = &child{proc: proc}
+		l.stopping = false
+		l.tracker.Waiting()
+		l.tracker.Wrote()
+		require.NoError(t, l.interruptHolding("ws-cancel"))
+		assert.Equal(t, 2, strings.Count(wrote.String(), `"subtype":"interrupt"`), wrote.String())
+	})
+	t.Run("an expired hold lets a second cancel interrupt again", func(t *testing.T) {
+		t.Parallel()
+		l, _, _, wrote := holdLoop(t)
+		l.tracker.Waiting()
+		l.tracker.Wrote()
+		require.NoError(t, l.interruptHolding("ws-interrupt"))
+		l.holdUntil = time.Now().Add(-time.Second)
+		_, err := l.deliver()
+		require.NoError(t, err)
+		assert.False(t, l.interruptSent)
+		require.NoError(t, l.interruptHolding("ws-cancel"))
+		assert.Equal(t, 2, strings.Count(wrote.String(), `"subtype":"interrupt"`), wrote.String())
+	})
 	t.Run("an idle session is interrupted every time and nothing is held", func(t *testing.T) {
 		t.Parallel()
 		l, _, _, wrote := holdLoop(t)

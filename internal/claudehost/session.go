@@ -1420,6 +1420,7 @@ func (l *loop) childExited(x *childExit) bool {
 	c := l.child
 	l.child = nil
 	l.ask = nil
+	l.interruptSent = false // the result that would clear it will not come
 	l.status.ChildPID = 0
 	l.status.ChildStartedAt = time.Time{}
 	if x.err != nil {
