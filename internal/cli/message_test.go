@@ -247,6 +247,14 @@ func TestMessage_reply(t *testing.T) {
 		require.Equal(t, exitNotFound, runMessage(t, e, "--json", "reply", q.ID, "y"))
 		assert.Equal(t, "no_message", mailErrCode(t, e))
 	})
+	t.Run("a message the person sent is no_message, so it can't be answered or probed", func(t *testing.T) {
+		e := newMailApp(t)
+		e.outside()
+		q := seed(t, e, &mail.Message{Kind: mail.KindQuestion, From: personParty(), To: agentParty("a"), Body: "x"})
+		require.Equal(t, exitNotFound, runMessage(t, e, "--json", "reply", q.ID, "y"))
+		assert.Equal(t, "no_message", mailErrCode(t, e))
+		assert.Len(t, storedAll(t, e), 1)
+	})
 	t.Run("a note is not_a_question", func(t *testing.T) {
 		e := newMailApp(t)
 		e.outside()

@@ -323,3 +323,32 @@ func TestMailclient_requests(t *testing.T) {
 		assert.Equal(t, int64(2000), got.WaitMS)
 	})
 }
+
+// TestMailclient_dialAutostartGate runs the real dial with no daemon: it must
+// not start one when WS_DAEMON_AUTOSTART=0 or when the caller asks for none,
+// and it must fail with daemon_unavailable.
+func TestMailclient_dialAutostartGate(t *testing.T) {
+	for name, autostart := range map[string]bool{
+		"WS_DAEMON_AUTOSTART=0 with autostart asked for": true,
+		"autostart not asked for (the unread hint)":      false,
+	} {
+		t.Run(name+" is daemon_unavailable and spawns nothing", func(t *testing.T) {
+			e := downMailApp(t) // its environ has WS_DAEMON_AUTOSTART=0
+			if !autostart {
+				e.app.environ = e.app.environ[:1] // XDG_RUNTIME_DIR only: the argument alone gates
+			}
+			client, err := e.app.dialMailDaemon(t.Context(), autostart)
+			require.Nil(t, client)
+			ce, ok := errors.AsType[*cliError](err)
+			require.True(t, ok, "%v", err)
+			assert.Equal(t, codeDaemonUnavailable, ce.code)
+			paths := e.app.daemonPaths()
+			assert.Equal(t, paths.Socket, ce.details["socket"])
+			assert.Equal(t, paths.Log, ce.details["log"])
+			assert.Contains(t, err.Error(), "the ws daemon is not running; ask the person to start it")
+			assert.NoFileExists(t, paths.Socket)
+			assert.NoFileExists(t, paths.Log)
+			requireNoMailStore(t, e.app.paths.State)
+		})
+	}
+}
