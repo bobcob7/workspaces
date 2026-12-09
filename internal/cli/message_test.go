@@ -327,11 +327,23 @@ func TestMessage_watch(t *testing.T) {
 		e.outside()
 		require.Equal(t, exitUsage, runMessage(t, e, "--json", "watch"))
 	})
-	t.Run("a wait over 30s or a negative after-seq is a usage error", func(t *testing.T) {
+	t.Run("a wait of 30s and an after-seq of 0 are accepted", func(t *testing.T) {
 		e := newMailApp(t)
 		e.outside()
-		require.Equal(t, exitUsage, runMessage(t, e, "--json", "watch", "a", "--wait", "31s"))
-		require.Equal(t, exitUsage, runMessage(t, e, "--json", "watch", "a", "--after-seq", "-1"))
+		// A message is waiting, so an accepted --wait returns at once.
+		seed(t, e, &mail.Message{Kind: mail.KindNote, From: personParty(), To: agentParty("a"), Body: "one"})
+		require.Equal(t, exitOK, runMessage(t, e, "--json", "watch", "a", "--wait", "30s"), e.stderr.String())
+		require.Equal(t, exitOK, runMessage(t, e, "--json", "watch", "a", "--after-seq", "0"), e.stderr.String())
+	})
+	t.Run("a wait over 30s or a negative after-seq is refused by the CLI before it dials", func(t *testing.T) {
+		// No daemon: only the CLI's own check can answer usage; without it the
+		// call would reach the dial and fail daemon_unavailable.
+		for _, args := range [][]string{{"--wait", "31s"}, {"--wait", "-1s"}, {"--after-seq", "-1"}} {
+			e, _ := newDaemonlessMailApp(t)
+			e.outside()
+			require.Equal(t, exitUsage, runMessage(t, e, append([]string{"--json", "watch", "a"}, args...)...), args)
+			assert.Equal(t, "usage", mailErrCode(t, e), args)
+		}
 	})
 	t.Run("with no daemon it is daemon_unavailable", func(t *testing.T) {
 		e, _ := newDaemonlessMailApp(t)
