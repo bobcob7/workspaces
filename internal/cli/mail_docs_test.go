@@ -68,7 +68,7 @@ func TestMailGuidesDocumentDaemonUnavailable(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			text := guideFileText(t, name)
 			var row string
-			for _, line := range strings.Split(text, "\n") {
+			for line := range strings.SplitSeq(text, "\n") {
 				if strings.HasPrefix(line, "|") && strings.Contains(line, "`daemon_unavailable`") {
 					row = line
 				}
