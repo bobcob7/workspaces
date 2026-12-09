@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -79,7 +80,7 @@ func TestMailIdentityHelper(t *testing.T) {
 		_, _ = helperOut.Write(out)
 	case "detach2":
 		cmd := exec.CommandContext(context.Background(), os.Args[0], "-test.run=^TestMailIdentityHelper$")
-		cmd.Env = append(os.Environ(), helperMode+"=detached", "WS_MAIL_IDENTITY_NOGATE=1", "WS_MAIL_IDENTITY_PARENT="+fmt.Sprint(os.Getpid()))
+		cmd.Env = append(os.Environ(), helperMode+"=detached", "WS_MAIL_IDENTITY_NOGATE=1", "WS_MAIL_IDENTITY_PARENT="+strconv.Itoa(os.Getpid()))
 		cmd.ExtraFiles = []*os.File{os.NewFile(3, "answer")}
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		if err := cmd.Start(); err != nil {
