@@ -201,6 +201,23 @@ func TestMailclient_retryByKey(t *testing.T) {
 		assert.Equal(t, "not_in_tree", mailErrCode(t, e))
 		assert.Equal(t, 1, calls)
 	})
+	for name, giveUp := range map[string]error{"context.DeadlineExceeded": context.DeadlineExceeded, "context.Canceled": context.Canceled} {
+		t.Run("a caller that gave up with "+name+" is not retried and is not daemon_unavailable", func(t *testing.T) {
+			e := newMailApp(t)
+			var calls int
+			e.app.pause = func(context.Context, time.Duration) {}
+			e.app.dialMail = func(context.Context, bool) (mailClient, error) {
+				return &mailClientMock{MailSendFunc: func(context.Context, mailapi.SendRequest) (mailapi.Sent, error) {
+					calls++
+					return mailapi.Sent{}, giveUp
+				}}, nil
+			}
+			code, _ := runMail(t, e, "send", "a", "hello")
+			assert.NotEqual(t, exitOK, code)
+			assert.NotEqual(t, "daemon_unavailable", mailErrCode(t, e))
+			assert.Equal(t, 1, calls)
+		})
+	}
 	t.Run("a reply and an ask are retried by key too", func(t *testing.T) {
 		e := newMailApp(t)
 		q := seed(t, e, &mail.Message{Kind: mail.KindQuestion, From: agentParty("a"), To: agentParty("plan"), Body: "which?"})
@@ -278,6 +295,21 @@ func TestMailclient_waitLosesTheDaemon(t *testing.T) {
 		assert.Equal(t, "daemon_unavailable", mailErrCode(t, e))
 		assert.Equal(t, 1, calls)
 	})
+	for name, giveUp := range map[string]error{"context.DeadlineExceeded": context.DeadlineExceeded, "context.Canceled": context.Canceled} {
+		t.Run("inbox --wait that gives up with "+name+" is not daemon_unavailable and is not retried", func(t *testing.T) {
+			e := newMailApp(t)
+			var calls int
+			e.app.dialMail = func(context.Context, bool) (mailClient, error) {
+				return &mailClientMock{MailInboxFunc: func(context.Context, mailapi.InboxRequest) (mailapi.Inbox, error) {
+					calls++
+					return mailapi.Inbox{}, giveUp
+				}}, nil
+			}
+			runMail(t, e, "inbox", "--wait", "1m")
+			assert.NotEqual(t, "daemon_unavailable", mailErrCode(t, e))
+			assert.Equal(t, 1, calls)
+		})
+	}
 }
 
 func TestMailclient_personVerbsDaemonDown(t *testing.T) {

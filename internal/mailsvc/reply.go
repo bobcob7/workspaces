@@ -9,8 +9,9 @@ import (
 )
 
 // Reply stores the answer to a question, or the decision on an approval
-// request, addressed to the caller (an agent or the person). A repeat with the same idempotency key is
-// the stored reply; a second reply to the same message is already_answered.
+// request, addressed to the caller (an agent or the person). A repeat with
+// the same idempotency key is the stored reply; a second reply to the same
+// message is already_answered.
 func (s *Service) Reply(ctx context.Context, c Identity, r mailapi.ReplyRequest) (mailapi.Sent, error) { //nolint:gocritic // hugeParam: the request is passed by value (design §4.9).
 	f, err := s.resolveSender(c)
 	if err != nil {
