@@ -62,7 +62,8 @@ func TestMailIdentityHelper(t *testing.T) {
 	case "sendexit":
 		// Write a whole request on a raw connection and exit without reading
 		// the answer: the daemon reads it after this process is gone.
-		conn, err := net.Dial("unix", os.Getenv(helperSock))
+		var dialer net.Dialer
+		conn, err := dialer.DialContext(t.Context(), "unix", os.Getenv(helperSock))
 		if err != nil {
 			_, _ = fmt.Fprintln(helperOut, "dial error:", err)
 			return
@@ -70,7 +71,7 @@ func TestMailIdentityHelper(t *testing.T) {
 		body := os.Getenv(helperBody)
 		_, _ = fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: ws-daemon\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s",
 			os.Getenv(helperPath), len(body), body)
-		os.Exit(0)
+		os.Exit(0) //nolint:forbidigo // The helper must exit at once, without reading the answer or running cleanups.
 	case "flood":
 		client := helperClient()
 		var ok, limited, other int
@@ -458,7 +459,8 @@ func TestMailRequestBounds(t *testing.T) {
 // process is gone, so its pid can't be looked up, and that is a refusal.
 func TestMailExitedPeerIsRefused(t *testing.T) {
 	t.Parallel()
-	ln, err := net.Listen("unix", t.TempDir()+"/s.sock")
+	var lc net.ListenConfig
+	ln, err := lc.Listen(t.Context(), "unix", t.TempDir()+"/s.sock")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = ln.Close() })
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestMailIdentityHelper$")
