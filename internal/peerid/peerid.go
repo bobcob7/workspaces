@@ -2,11 +2,15 @@
 // where it sits in the process table (design §4.10 of agent-comms).
 //
 // The daemon uses it to bind a mail request to a session it started. The
-// ADR 0096 security note applies to everything here: this is a guardrail
-// against mistakes and against a child under the strict permission policy, not
-// a boundary against arbitrary code of the same user, which can leave its
-// process group and then claim any workspace that has no daemon-held session.
-// On Windows there is no peer pid, so every connection is unbound.
+// ADR 0096 security note applies to everything here, and is quoted: "a
+// guardrail against mistakes and against a child under the strict policy, not a
+// boundary against arbitrary code of the same OS user (it can connect to the
+// socket, detach from its process group and claim an unbound identity, or read
+// files the policy does not deny), nor against a child under `auto` or
+// `bypass` acting on its parent's request. Not isolated at all on Windows,
+// where the socket has no peer pid." A process that calls setsid leaves its
+// session and is unbound; on Windows every connection is unbound
+// (ErrUnsupported).
 package peerid
 
 import "errors"

@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"sync"
@@ -33,6 +34,8 @@ const (
 type peer struct {
 	pid   int
 	start int64
+	// unreadable: the peer exists but could not be read.
+	unreadable bool
 }
 
 type peerKey struct{}
@@ -47,36 +50,70 @@ func peerOf(ctx context.Context) peer {
 }
 
 // connContext is http.Server.ConnContext: it records who connected, once, when
-// the connection is accepted. A peer that can't be read (Windows, a process
-// that already exited) is recorded as pid 0, which is never bound.
+// the connection is accepted. Where the platform has no peer pid (Windows,
+// peerid.ErrUnsupported) nothing is recorded and the connection is unbound.
+// Anywhere else a peer that can't be read (it already exited, its pid is
+// gone) is recorded as unreadable and its requests are refused: a process
+// that sends and exits at once must not be taken for the unbound person.
 func connContext(ctx context.Context, conn net.Conn) context.Context {
 	pid, err := peerid.PeerPID(conn)
-	if err != nil || pid <= 0 {
+	if errors.Is(err, peerid.ErrUnsupported) {
 		return ctx
 	}
+	if err != nil || pid <= 0 {
+		return withPeer(ctx, peer{unreadable: true})
+	}
 	proc, err := peerid.Lookup(pid)
-	if err != nil {
+	if errors.Is(err, peerid.ErrUnsupported) {
 		return ctx
+	}
+	if err != nil || proc.Start == 0 {
+		return withPeer(ctx, peer{pid: pid, unreadable: true})
 	}
 	return withPeer(ctx, peer{pid: pid, start: proc.Start})
 }
 
 // identityResolver turns a request and its claim into an Identity.
+//
+// Honest limit (ADR 0096, security note): the binding is "a guardrail against
+// mistakes and against a child under the strict policy, not a boundary against
+// arbitrary code of the same OS user (it can connect to the socket, detach
+// from its process group and claim an unbound identity, or read files the
+// policy does not deny) ... Not isolated at all on Windows, where the socket
+// has no peer pid." A process that leaves its session with setsid is unbound
+// and may claim any workspace that has no daemon-held session; a descendant
+// that stays in the session's SID (a double fork, a setpgid) stays bound.
 type identityResolver struct {
 	sessions func() []Session
 	lookup   func(pid int) (peerid.Proc, error)
 }
 
+// errUnidentified is the refusal of a connection whose process can't be vouched
+// for: unlike no peer pid at all (Windows), that is not "unbound".
+var errUnidentified = mailapi.Errorf(mailapi.CodeCallerMismatch, "the process that opened this connection can't be identified (it may have exited); retry the request while it is running")
+
 // identity is the MailIdentityFunc of a daemon that binds callers: the peer
 // pid of the request's connection is looked up, checked against the pid's start
 // time (a reused pid is not the process that connected), and matched against
-// the sessions the daemon started.
+// the sessions the daemon started. A peer that was recorded but can't be
+// vouched for is refused; a connection with no record is unbound.
 func (ir *identityResolver) identity(r *http.Request, claim mailapi.Caller) (mailsvc.Identity, error) {
-	return resolve(ir.lineage(peerOf(r.Context())), ir.sessions(), claim)
+	p := peerOf(r.Context())
+	if p.unreadable {
+		return mailsvc.Identity{}, errUnidentified
+	}
+	if p.pid <= 0 {
+		return resolve(nil, ir.sessions(), claim)
+	}
+	lineage := ir.lineage(p)
+	if lineage == nil {
+		return mailsvc.Identity{}, errUnidentified
+	}
+	return resolve(lineage, ir.sessions(), claim)
 }
 
 // lineage is the process and its ancestors, nearest first, or nil when the
-// process can't be vouched for.
+// process can't be vouched for (unread, gone, or its pid reused).
 func (ir *identityResolver) lineage(p peer) []peerid.Proc {
 	if p.pid <= 0 || p.start == 0 {
 		return nil
@@ -100,7 +137,9 @@ func (ir *identityResolver) lineage(p peer) []peerid.Proc {
 // bound is the workspace of the session that lineage[0] belongs to, or "". A
 // process belongs to a session when it is the session's process or in its
 // process group, or descends from it and is still in its session (setsid
-// leaves; a process that only moved to a group of its own stays).
+// leaves; a process that only moved to a group of its own stays, and so does a
+// double-forked descendant that keeps the session id). This is not a boundary
+// against same-uid code; see identityResolver.
 func bound(lineage []peerid.Proc, sessions []Session) string {
 	if len(lineage) == 0 {
 		return ""

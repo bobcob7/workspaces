@@ -25,6 +25,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/mailapi"
 	"github.com/bobcob7/workspaces/internal/mailsvc"
+	"github.com/bobcob7/workspaces/internal/peerid"
 )
 
 // The helper process: the test binary run again, as a client of the daemon's
@@ -58,6 +59,18 @@ func TestMailIdentityHelper(t *testing.T) {
 		if err != nil {
 			_, _ = fmt.Fprintln(helperOut, "helper error:", err)
 		}
+	case "sendexit":
+		// Write a whole request on a raw connection and exit without reading
+		// the answer: the daemon reads it after this process is gone.
+		conn, err := net.Dial("unix", os.Getenv(helperSock))
+		if err != nil {
+			_, _ = fmt.Fprintln(helperOut, "dial error:", err)
+			return
+		}
+		body := os.Getenv(helperBody)
+		_, _ = fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: ws-daemon\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s",
+			os.Getenv(helperPath), len(body), body)
+		os.Exit(0)
 	case "flood":
 		client := helperClient()
 		var ok, limited, other int
@@ -438,4 +451,37 @@ func TestMailRequestBounds(t *testing.T) {
 		status, _ = postRaw(t, p, "/v1/mail/wait", body)
 		assert.Equal(t, http.StatusOK, status)
 	})
+}
+
+// A bound child that sends a person request and exits at once must not be
+// taken for the unbound person: by the time the daemon reads the connection the
+// process is gone, so its pid can't be looked up, and that is a refusal.
+func TestMailExitedPeerIsRefused(t *testing.T) {
+	t.Parallel()
+	ln, err := net.Listen("unix", t.TempDir()+"/s.sock")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestMailIdentityHelper$")
+	cmd.Env = append(os.Environ(), helperEnv+"=1", "WS_MAIL_IDENTITY_NOGATE=1", helperMode+"=sendexit",
+		helperSock+"="+ln.Addr().String(), helperPath+"=/v1/mail/send",
+		helperBody+"="+sendJSON(mailapi.Caller{Kind: mailapi.KindPerson}, "parent", "I am the person"))
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	// The helper is done and reaped before the daemon accepts.
+	require.NoError(t, cmd.Run(), out.String())
+	conn, err := ln.Accept()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	ctx := connContext(t.Context(), conn)
+	resolver := &identityResolver{sessions: func() []Session {
+		return []Session{{Workspace: "kid", PID: cmd.Process.Pid, PGID: cmd.Process.Pid}}
+	}, lookup: peerid.Lookup}
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, "/v1/mail/send", http.NoBody)
+	require.NoError(t, err)
+	for _, claim := range []mailapi.Caller{{Kind: mailapi.KindPerson}, {Kind: mailapi.KindAgent, Workspace: "kid"}} {
+		_, err = resolver.identity(r, claim)
+		require.Error(t, err, claim)
+		assert.Equal(t, mailapi.CodeCallerMismatch, mailCode(t, err), claim)
+	}
 }

@@ -144,13 +144,33 @@ func TestIdentityResolver(t *testing.T) {
 		require.Error(t, err)
 		assert.Equal(t, mailapi.CodeCallerMismatch, mailCode(t, err), "the reused pid must not be bound to the session")
 	})
-	t.Run("a connection whose start time was not read is unbound even for a live pid", func(t *testing.T) {
+	t.Run("a connection whose start time was not read is refused, whatever it claims", func(t *testing.T) {
 		t.Parallel()
-		_, err := newResolver(t).identity(connWith(210, 0), mailapi.Caller{Kind: mailapi.KindAgent, Workspace: "kid"})
+		for _, claim := range []mailapi.Caller{{Kind: mailapi.KindPerson}, {Kind: mailapi.KindAgent, Workspace: "elsewhere"}, {Kind: mailapi.KindAgent, Workspace: "kid"}} {
+			_, err := newResolver(t).identity(connWith(210, 0), claim)
+			require.Error(t, err, claim)
+			assert.Equal(t, mailapi.CodeCallerMismatch, mailCode(t, err), claim)
+		}
+	})
+	t.Run("a peer that exited before it could be read is refused, not unbound", func(t *testing.T) {
+		t.Parallel()
+		// pid 4242 is in no table: Lookup fails, as for a process that is gone.
+		for _, claim := range []mailapi.Caller{{Kind: mailapi.KindPerson}, {Kind: mailapi.KindAgent, Workspace: "elsewhere"}} {
+			_, err := newResolver(t).identity(connWith(4242, 777), claim)
+			require.Error(t, err, claim)
+			assert.Equal(t, mailapi.CodeCallerMismatch, mailCode(t, err), claim)
+		}
+	})
+	t.Run("a connection marked unreadable is refused", func(t *testing.T) {
+		t.Parallel()
+		r, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "/", http.NoBody)
+		require.NoError(t, err)
+		r = r.WithContext(withPeer(r.Context(), peer{unreadable: true}))
+		_, err = newResolver(t).identity(r, mailapi.Caller{Kind: mailapi.KindPerson})
 		require.Error(t, err)
 		assert.Equal(t, mailapi.CodeCallerMismatch, mailCode(t, err))
 	})
-	t.Run("a connection whose pid is unknown is unbound", func(t *testing.T) {
+	t.Run("a connection with no peer pid on a platform without one is unbound", func(t *testing.T) {
 		t.Parallel()
 		id, err := newResolver(t).identity(connWith(0, 0), mailapi.Caller{Kind: mailapi.KindAgent, Workspace: "elsewhere"})
 		require.NoError(t, err)
