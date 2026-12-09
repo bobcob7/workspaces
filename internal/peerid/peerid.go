@@ -8,8 +8,9 @@
 // socket, detach from its process group and claim an unbound identity, or read
 // files the policy does not deny), nor against a child under `auto` or
 // `bypass` acting on its parent's request. Not isolated at all on Windows,
-// where the socket has no peer pid." A process that calls setsid leaves its
-// session and is unbound; on Windows every connection is unbound
+// where the socket has no peer pid." A process that detaches from the
+// session's process tree (a double fork that reparents it to init) is unbound;
+// on Windows every connection is unbound
 // (ErrUnsupported).
 package peerid
 

@@ -80,9 +80,10 @@ func connContext(ctx context.Context, conn net.Conn) context.Context {
 // arbitrary code of the same OS user (it can connect to the socket, detach
 // from its process group and claim an unbound identity, or read files the
 // policy does not deny) ... Not isolated at all on Windows, where the socket
-// has no peer pid." A process that leaves its session with setsid is unbound
-// and may claim any workspace that has no daemon-held session; a descendant
-// that stays in the session's SID (a double fork, a setpgid) stays bound.
+// has no peer pid." Any process in the session's own tree, including the shell
+// of claude's Bash tool (its own session and group), acts as that session. A
+// process that detaches (a double fork that reparents it to init) is unbound
+// and may claim any workspace that has no daemon-held session.
 type identityResolver struct {
 	sessions func() []Session
 	lookup   func(pid int) (peerid.Proc, error)
@@ -112,8 +113,11 @@ func (ir *identityResolver) identity(r *http.Request, claim mailapi.Caller) (mai
 	return resolve(lineage, ir.sessions(), claim)
 }
 
-// lineage is the process and its ancestors, nearest first, or nil when the
-// process can't be vouched for (unread, gone, or its pid reused).
+// lineage is the process and its ancestors, nearest first, up to pid 1 (or the
+// first process with no parent), or nil when the process can't be vouched for:
+// unread, gone, its pid reused, an ancestor that can't be read, or a chain
+// deeper than maxLineageDepth. Every failure is a refusal, never a shorter
+// chain: a truncated lineage would turn a session's process into an unbound one.
 func (ir *identityResolver) lineage(p peer) []peerid.Proc {
 	if p.pid <= 0 || p.start == 0 {
 		return nil
@@ -123,23 +127,30 @@ func (ir *identityResolver) lineage(p peer) []peerid.Proc {
 		return nil
 	}
 	out := []peerid.Proc{proc}
-	for next := proc.PPID; next > 0 && len(out) < maxLineageDepth; {
+	for next := proc.PPID; next > 0; next = out[len(out)-1].PPID {
+		if len(out) >= maxLineageDepth {
+			return nil
+		}
 		parent, err := ir.lookup(next)
 		if err != nil {
-			break
+			return nil
 		}
 		out = append(out, parent)
-		next = parent.PPID
+		if parent.PID == 1 {
+			break
+		}
 	}
 	return out
 }
 
 // bound is the workspace of the session that lineage[0] belongs to, or "". A
-// process belongs to a session when it is the session's process or in its
-// process group, or descends from it and is still in its session (setsid
-// leaves; a process that only moved to a group of its own stays, and so does a
-// double-forked descendant that keeps the session id). This is not a boundary
-// against same-uid code; see identityResolver.
+// process belongs to a session when it is the session's process, is in its
+// process group, or descends from the session's process: claude's Bash tool
+// runs its shell in a session and group of its own (setsid), so the parent
+// chain, not the session id, is what ties it to the claude it belongs to. A
+// process that detaches (a double fork that reparents it to init) is no longer
+// a descendant and is unbound. This is not a boundary against same-uid code;
+// see identityResolver.
 func bound(lineage []peerid.Proc, sessions []Session) string {
 	if len(lineage) == 0 {
 		return ""
@@ -150,7 +161,7 @@ func bound(lineage []peerid.Proc, sessions []Session) string {
 			return s.Workspace
 		}
 		for _, a := range lineage[1:] {
-			if a.PID == s.PID && proc.SID == a.SID {
+			if a.PID == s.PID {
 				return s.Workspace
 			}
 		}

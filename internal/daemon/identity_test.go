@@ -94,12 +94,27 @@ func TestResolve(t *testing.T) {
 		assert.Equal(t, "kid", id.Workspace)
 		assert.True(t, id.Bound)
 	})
-	t.Run("a descendant that left the session is not bound", func(t *testing.T) {
+	t.Run("a descendant that called setsid (a Bash tool shell) is still bound", func(t *testing.T) {
 		t.Parallel()
 		lineage := []peerid.Proc{{PID: 300, PPID: 210, PGID: 300, SID: 300}, {PID: 210, PPID: 200, PGID: 200, SID: 7}, {PID: 200, PPID: 1, PGID: 200, SID: 7}}
+		id, err := resolve(lineage, sessions, agent(""))
+		require.NoError(t, err)
+		assert.Equal(t, "kid", id.Workspace)
+		assert.True(t, id.Bound)
+	})
+	t.Run("a descendant reparented to init is not bound", func(t *testing.T) {
+		t.Parallel()
+		lineage := []peerid.Proc{{PID: 300, PPID: 1, PGID: 300, SID: 300}, {PID: 1, PPID: 0, PGID: 1, SID: 1}}
 		_, err := resolve(lineage, sessions, agent("kid"))
 		require.Error(t, err)
 		assert.Equal(t, mailapi.CodeCallerMismatch, mailCode(t, err))
+	})
+	t.Run("an unrelated process is not bound", func(t *testing.T) {
+		t.Parallel()
+		lineage := []peerid.Proc{{PID: 900, PPID: 800, PGID: 900, SID: 800}, {PID: 800, PPID: 1, PGID: 800, SID: 800}, {PID: 1, PGID: 1, SID: 1}}
+		id, err := resolve(lineage, sessions, agent("elsewhere"))
+		require.NoError(t, err)
+		assert.False(t, id.Bound)
 	})
 }
 
@@ -160,6 +175,32 @@ func TestIdentityResolver(t *testing.T) {
 			require.Error(t, err, claim)
 			assert.Equal(t, mailapi.CodeCallerMismatch, mailCode(t, err), claim)
 		}
+	})
+	t.Run("an ancestor that can't be read refuses the request, whatever it claims", func(t *testing.T) {
+		t.Parallel()
+		r := newResolver(t)
+		inner := r.lookup
+		r.lookup = func(pid int) (peerid.Proc, error) {
+			if pid == 200 {
+				return peerid.Proc{}, errors.New("permission denied")
+			}
+			return inner(pid)
+		}
+		for _, claim := range []mailapi.Caller{{Kind: mailapi.KindPerson}, {Kind: mailapi.KindAgent, Workspace: "elsewhere"}} {
+			_, err := r.identity(connWith(210, 5000), claim)
+			require.Error(t, err, claim)
+			assert.Equal(t, mailapi.CodeCallerMismatch, mailCode(t, err), claim)
+		}
+	})
+	t.Run("an ancestry deeper than the bound is refused", func(t *testing.T) {
+		t.Parallel()
+		r := newResolver(t)
+		r.lookup = func(pid int) (peerid.Proc, error) {
+			return peerid.Proc{PID: pid, PPID: pid + 1, PGID: pid, SID: pid, Start: 9}, nil
+		}
+		_, err := r.identity(connWith(5000, 9), mailapi.Caller{Kind: mailapi.KindPerson})
+		require.Error(t, err)
+		assert.Equal(t, mailapi.CodeCallerMismatch, mailCode(t, err))
 	})
 	t.Run("a connection marked unreadable is refused", func(t *testing.T) {
 		t.Parallel()

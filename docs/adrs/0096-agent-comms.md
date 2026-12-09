@@ -146,11 +146,13 @@ message any. The daemon, not the client, decides `from`: a request has no
 `from` field and a request carrying one is refused. The daemon knows the
 caller by the kernel's peer credentials of the socket connection (uid,
 pid), maps the pid to the workspace of the daemon-started session whose
-process group or process tree contains it (a headless `claude`, a `ws`
-runner), and refuses a claimed workspace (from the working directory, as
+process group contains it or whose process it descends from by its
+parent chain (a headless `claude`, a `ws` runner; the shell of `claude`'s
+Bash tool runs in a session of its own and is bound by its parent chain), and refuses a claimed workspace (from the working directory, as
 `ws machine` does today, and `WS_AGENT_WORKSPACE`) that disagrees
 (`caller_mismatch`). A caller the daemon cannot bind to a session (a
-`--bg` child, the person's shell, a process that left its group) may
+`--bg` child, the person's shell, a process that detached from the
+session's tree, for example by a double fork that reparents it to init) may
 claim only a workspace that has no daemon-held session. Person messages
 come only from `ws message` or the desktop from an unbound process that
 claims no agent workspace. **Honest limit:** this is a guardrail against
@@ -419,9 +421,11 @@ It can be revisited as its own ADR; nothing in this one blocks it.
   opt-in per role and never over a deny rule; `ws message` refused in
   agent workspaces. **Honest limit:** a guardrail against mistakes and
   against a child under the strict policy, not a boundary against
-  arbitrary code of the same OS user (it can connect to the socket,
-  detach from its process group and claim an unbound identity, or read
-  files the policy does not deny), nor against a child under `auto` or
+  arbitrary code of the same OS user: any process in the child's own tree,
+  including its Bash tool shell, acts as that child; a process that
+  detaches (double fork, reparented to init) is unbound and can claim an
+  identity that has no daemon-held session; it can also read files the
+  policy does not deny, nor against a child under `auto` or
   `bypass` acting on its parent's request. Not isolated at all on
   Windows, where the socket has no peer pid.
 - **Rework of PR-B and PR-C:** tasks A1-A8, B1-B15 and C1-C4 are built and

@@ -37,7 +37,7 @@ const (
 	helperSock = "WS_MAIL_IDENTITY_SOCK"
 	helperPath = "WS_MAIL_IDENTITY_PATH"
 	helperBody = "WS_MAIL_IDENTITY_BODY"
-	helperMode = "WS_MAIL_IDENTITY_MODE" // post (default), setsid or flood
+	helperMode = "WS_MAIL_IDENTITY_MODE" // post (default), setsid, detach, detach2, detached or flood
 )
 
 // TestMailIdentityHelper is not a test: it is the process the tests below start.
@@ -59,6 +59,45 @@ func TestMailIdentityHelper(t *testing.T) {
 		if err != nil {
 			_, _ = fmt.Fprintln(helperOut, "helper error:", err)
 		}
+	case "detach":
+		// A double fork: an intermediate process starts a setsid'd grandchild and
+		// exits, so the grandchild is reparented away from this session's process.
+		// The grandchild answers on a pipe the session process reads.
+		r, w, err := os.Pipe()
+		if err != nil {
+			_, _ = fmt.Fprintln(helperOut, "pipe error:", err)
+			return
+		}
+		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestMailIdentityHelper$")
+		cmd.Env = append(os.Environ(), helperMode+"=detach2", "WS_MAIL_IDENTITY_NOGATE=1")
+		cmd.ExtraFiles = []*os.File{w}
+		if err := cmd.Run(); err != nil {
+			_, _ = fmt.Fprintln(helperOut, "helper error:", err)
+		}
+		_ = w.Close()
+		out, _ := io.ReadAll(r)
+		_, _ = helperOut.Write(out)
+	case "detach2":
+		cmd := exec.CommandContext(context.Background(), os.Args[0], "-test.run=^TestMailIdentityHelper$")
+		cmd.Env = append(os.Environ(), helperMode+"=detached", "WS_MAIL_IDENTITY_NOGATE=1", "WS_MAIL_IDENTITY_PARENT="+fmt.Sprint(os.Getpid()))
+		cmd.ExtraFiles = []*os.File{os.NewFile(3, "answer")}
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		if err := cmd.Start(); err != nil {
+			_, _ = fmt.Fprintln(os.NewFile(3, "answer"), "helper error:", err)
+		}
+		// Exit without waiting: the grandchild is orphaned.
+	case "detached":
+		answer := os.NewFile(3, "answer")
+		var parent int
+		_, _ = fmt.Sscanf(os.Getenv("WS_MAIL_IDENTITY_PARENT"), "%d", &parent)
+		for range 500 {
+			if os.Getppid() != parent {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		status, body := helperPost(helperClient(), os.Getenv(helperPath), os.Getenv(helperBody))
+		_, _ = fmt.Fprintf(answer, "%d %s\n", status, body)
 	case "sendexit":
 		// Write a whole request on a raw connection and exit without reading
 		// the answer: the daemon reads it after this process is gone.
@@ -265,18 +304,36 @@ func TestMailImpersonation(t *testing.T) {
 			assert.Empty(t, rec.ids, "the service must not see the request")
 		})
 	}
-	t.Run("a helper that leaves its session with setsid and claims its own held workspace is caller_mismatch", func(t *testing.T) {
+	t.Run("a setsid'd child of the session process (a Bash tool shell) is bound", func(t *testing.T) {
+		t.Parallel()
+		p, held, rec := setup(t, "kid")
+		out := runHelper(t, p, held, "kid", helperMode+"=setsid", helperPath+"=/v1/mail/send", helperBody+"="+sendJSON(kid(""), "parent", "from the shell"))
+		status, _ := helperAnswer(t, out)
+		require.Equal(t, http.StatusOK, status, out)
+		id := rec.last(t)
+		assert.Equal(t, "kid", id.Workspace)
+		assert.True(t, id.Bound)
+	})
+	t.Run("a setsid'd child of the session claiming its parent is caller_mismatch", func(t *testing.T) {
 		t.Parallel()
 		p, held, _ := setup(t, "kid")
-		out := runHelper(t, p, held, "kid", helperMode+"=setsid", helperPath+"=/v1/mail/send", helperBody+"="+sendJSON(kid("kid"), "parent", "escaped"))
+		out := runHelper(t, p, held, "kid", helperMode+"=setsid", helperPath+"=/v1/mail/send", helperBody+"="+sendJSON(kid("boss"), "parent", "I am the boss"))
 		status, code := helperAnswer(t, out)
 		assert.Equal(t, http.StatusForbidden, status, out)
 		assert.Equal(t, mailapi.CodeCallerMismatch, code)
 	})
-	t.Run("a helper that leaves with setsid and claims a workspace the daemon does not hold is accepted, unbound", func(t *testing.T) {
+	t.Run("a double-forked helper reparented away and claiming its own held workspace is caller_mismatch", func(t *testing.T) {
+		t.Parallel()
+		p, held, _ := setup(t, "kid")
+		out := runHelper(t, p, held, "kid", helperMode+"=detach", helperPath+"=/v1/mail/send", helperBody+"="+sendJSON(kid("kid"), "parent", "escaped"))
+		status, code := helperAnswer(t, out)
+		assert.Equal(t, http.StatusForbidden, status, out)
+		assert.Equal(t, mailapi.CodeCallerMismatch, code)
+	})
+	t.Run("a double-forked helper claiming a workspace the daemon does not hold is accepted, unbound", func(t *testing.T) {
 		t.Parallel()
 		p, held, rec := setup(t, "kid", "bg")
-		out := runHelper(t, p, held, "kid", helperMode+"=setsid", helperPath+"=/v1/mail/send", helperBody+"="+sendJSON(kid("bg"), "parent", "from a bg child"))
+		out := runHelper(t, p, held, "kid", helperMode+"=detach", helperPath+"=/v1/mail/send", helperBody+"="+sendJSON(kid("bg"), "parent", "from a bg child"))
 		status, _ := helperAnswer(t, out)
 		require.Equal(t, http.StatusOK, status, out)
 		id := rec.last(t)
