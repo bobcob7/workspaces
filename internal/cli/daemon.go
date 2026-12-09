@@ -84,7 +84,7 @@ func (a *App) runDaemonRun(ctx context.Context, origin string) error {
 	sessions := claudehost.NewManager(a.headlessFactory(&cfg, store, log), 0)
 	sup := daemon.NewSupervisor(cfg, proc.Reader{}, daemon.OSStarter{}, sessions, log)
 	svc := a.mailService(store, sup, sessions, log)
-	err = daemon.Serve(daemon.WithVersion(ctx, a.version), paths, origin, sup, a.daemonEnvironments(log), log, daemon.WithMail(svc))
+	err = daemon.Serve(daemon.WithVersion(ctx, a.version), paths, origin, sup, a.daemonEnvironments(log, &localMail{workspaces: a.workspaces, service: svc, store: store, now: a.now}), log, daemon.WithMail(svc))
 	// A daemon that ends by a signal or the idle limit ends its headless
 	// sessions too; a stop request has already done it, and this is then a no-op.
 	sessions.Shutdown(context.WithoutCancel(ctx))

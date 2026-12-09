@@ -793,6 +793,10 @@ func scopeReplyError(err error) *envproto.ReplyError {
 	if args, ok := errors.AsType[*envproto.ArgsError](err); ok {
 		return &envproto.ReplyError{Code: args.Code, Message: args.Message}
 	}
+	// A refusal of the local mail service carries its own code.
+	if refusal, ok := errors.AsType[*envproto.ReplyError](err); ok {
+		return refusal
+	}
 	if out, ok := errors.AsType[*envscope.OutOfScopeError](err); ok {
 		return &envproto.ReplyError{Code: "environment_out_of_scope", Message: out.Error(), Details: map[string]any{
 			"environment": out.Environment,

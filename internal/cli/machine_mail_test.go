@@ -15,7 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/bobcob7/workspaces/internal/claudehost"
-	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/daemon"
 	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/mailsvc"
@@ -26,25 +25,10 @@ import (
 // mailRoot is the root of machineTree: the mailbox the tests read.
 const mailRoot = "boss"
 
-// newFileMailApp is a test App run inside workspace plan (parent boss, children
-// a and b, a's child a1, sibling other) with a real mailbox file under a temp
-// dir and no daemon: for the remote-environment handlers, which R9 moves to the
-// daemon.
-func newFileMailApp(t *testing.T) *mockedApp {
-	t.Helper()
-	e := newProgressApp(t)
-	store := mail.NewFileStore(e.app.paths.State, nil)
-	e.app.mail = store
-	e.app.newStores = func(config.Paths, config.Config) stores {
-		return stores{cache: e.cache, workspaces: e.store, lifetime: e.lifetime, mail: store}
-	}
-	return e
-}
-
 // newMailApp is a test App run inside workspace plan (parent boss, children a
 // and b, a's child a1, sibling other) whose mail verbs talk to a private
 // daemon over a socket in a temp dir, serving the mail service over the
-// single-writer store. e.app.mail is that store, to seed and to look at.
+// single-writer store. e.mail is that store, to seed and to look at.
 func newMailApp(t *testing.T) *mockedApp {
 	t.Helper()
 	e, store := newDaemonlessMailApp(t)
@@ -72,22 +56,23 @@ func prepareMail(t *testing.T, e *mockedApp) *mailsvc.NotifyingStore {
 	e.app.environ = []string{"XDG_RUNTIME_DIR=" + runtimeDir, "WS_DAEMON_AUTOSTART=0"}
 	e.app.version = "v0.31.0"
 	store := mailsvc.NewNotifyingStore(mail.NewFileStore(e.app.paths.State, nil, mail.WithSingleWriter()))
-	e.app.mail = store
-	prev := e.app.newStores
-	e.app.newStores = func(p config.Paths, c config.Config) stores {
-		st := prev(p, c)
-		st.mail = store
-		return st
-	}
+	e.mail = store
 	e.app.dialDaemon = func(context.Context) (runnerDaemon, error) { return &runnerDaemonMock{}, nil }
 	return store
 }
 
 // withMailbox serves e's mail verbs from a private daemon over a single-writer
-// mailbox: e.app.mail is that store, to seed and to look at.
+// mailbox: e.mail is that store, to seed and to look at.
 func withMailbox(t *testing.T, e *mockedApp) {
 	t.Helper()
 	serveMail(t, e, prepareMail(t, e))
+}
+
+// testMailService is the daemon's mail service of e's app over store.
+func testMailService(e *mockedApp, store *mailsvc.NotifyingStore) *mailsvc.Service {
+	log := slog.New(slog.DiscardHandler)
+	sessions := claudehost.NewManager(nil, 0)
+	return e.app.mailService(store, daemon.NewSupervisor(e.app.supervisorConfig("ws"), proc.Reader{}, daemon.OSStarter{}, sessions, log), sessions, log)
 }
 
 // serveMail serves e's mail service over store on e's daemon socket until the
@@ -95,8 +80,7 @@ func withMailbox(t *testing.T, e *mockedApp) {
 func serveMail(t *testing.T, e *mockedApp, store *mailsvc.NotifyingStore) {
 	t.Helper()
 	log := slog.New(slog.DiscardHandler)
-	sessions := claudehost.NewManager(nil, 0)
-	svc := e.app.mailService(store, daemon.NewSupervisor(e.app.supervisorConfig("ws"), proc.Reader{}, daemon.OSStarter{}, sessions, log), sessions, log)
+	svc := testMailService(e, store)
 	ctx, cancel := context.WithCancel(daemon.WithVersion(t.Context(), e.app.version))
 	t.Cleanup(cancel)
 	go func() {
@@ -121,7 +105,7 @@ func runMail(t *testing.T, e *mockedApp, args ...string) (int, map[string]any) {
 // seed appends a message to the tree's mailbox, as another party would have.
 func seed(t *testing.T, e *mockedApp, m *mail.Message) mail.Message {
 	t.Helper()
-	out, err := e.app.mail.Append(t.Context(), mailRoot, *m)
+	out, err := e.mail.Append(t.Context(), mailRoot, *m)
 	require.NoError(t, err)
 	return out
 }
@@ -133,7 +117,7 @@ func agentParty(ws string) mail.Party {
 // storedAll is every message in the mailbox.
 func storedAll(t *testing.T, e *mockedApp) []mail.Entry {
 	t.Helper()
-	entries, err := e.app.mail.Query(t.Context(), mailRoot, mail.Query{})
+	entries, err := e.mail.Query(t.Context(), mailRoot, mail.Query{})
 	require.NoError(t, err)
 	return entries
 }
@@ -141,7 +125,7 @@ func storedAll(t *testing.T, e *mockedApp) []mail.Entry {
 // stateOf is the stored state of message id.
 func stateOf(t *testing.T, e *mockedApp, id string) mail.State {
 	t.Helper()
-	entries, err := e.app.mail.Query(t.Context(), mailRoot, mail.Query{ID: id})
+	entries, err := e.mail.Query(t.Context(), mailRoot, mail.Query{ID: id})
 	require.NoError(t, err)
 	require.Len(t, entries, 1)
 	return entries[0].State
@@ -460,9 +444,9 @@ func TestMachineMail_ask(t *testing.T) {
 		go func() {
 			defer close(done)
 			for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
-				qs, err := e.app.mail.Query(context.Background(), mailRoot, mail.Query{Kinds: []mail.Kind{mail.KindQuestion}})
+				qs, err := e.mail.Query(context.Background(), mailRoot, mail.Query{Kinds: []mail.Kind{mail.KindQuestion}})
 				if err == nil && len(qs) == 1 {
-					_, err = e.app.mail.Append(context.Background(), mailRoot, mail.Message{
+					_, err = e.mail.Append(context.Background(), mailRoot, mail.Message{
 						Kind: mail.KindAnswer, From: agentParty("boss"), To: agentParty("plan"), ReplyTo: qs[0].ID, Thread: qs[0].Thread, Body: "v2",
 					})
 					assert.NoError(t, err)
@@ -805,7 +789,7 @@ func TestMachineMail_inbox(t *testing.T) {
 		e := newMailApp(t)
 		go func() {
 			time.Sleep(60 * time.Millisecond)
-			_, err := e.app.mail.Append(context.Background(), mailRoot, mail.Message{Kind: mail.KindNote, From: agentParty("a"), To: agentParty("plan"), Body: "late"})
+			_, err := e.mail.Append(context.Background(), mailRoot, mail.Message{Kind: mail.KindNote, From: agentParty("a"), To: agentParty("plan"), Body: "late"})
 			assert.NoError(t, err)
 		}()
 		start := time.Now()
@@ -848,14 +832,14 @@ func TestMachineMail_registered(t *testing.T) {
 	}
 }
 
-// pagedMail is a mailStore holding n messages, which answers a query like the
-// real store: the oldest 1000 after AfterSeq.
+// pagedMail is a mailsvc.Store holding n messages, which answers a query like
+// the real one: the oldest Limit after AfterSeq.
 type pagedMail struct {
-	mailStore
+	mailsvc.Store
 	n int
 }
 
-func (p pagedMail) Query(_ context.Context, _ string, q mail.Query) ([]mail.Entry, error) { //nolint:gocritic // hugeParam: the mailStore signature.
+func (p pagedMail) Query(_ context.Context, _ string, q mail.Query) ([]mail.Entry, error) { //nolint:gocritic // hugeParam: the mail.Store signature.
 	var out []mail.Entry
 	for seq := q.AfterSeq + 1; seq <= int64(p.n) && len(out) < q.Limit; seq++ {
 		var e mail.Entry
@@ -865,19 +849,15 @@ func (p pagedMail) Query(_ context.Context, _ string, q mail.Query) ([]mail.Entr
 	return out, nil
 }
 
-func TestMachineMail_queryAll(t *testing.T) {
+func TestLocalMail_queued(t *testing.T) {
 	t.Run("asks again after the last of each page of 1000", func(t *testing.T) {
-		app, _, _ := newTestApp()
-		app.mail = pagedMail{n: 2500}
-		got, err := app.queryAll(t.Context(), "boss", &mail.Query{})
+		got, err := localMail{store: pagedMail{n: 2500}}.queued(t.Context(), "boss")
 		require.NoError(t, err)
 		require.Len(t, got, 2500)
 		assert.Equal(t, int64(2500), got[2499].Seq)
 	})
 	t.Run("a page of exactly 1000 is followed by an empty one", func(t *testing.T) {
-		app, _, _ := newTestApp()
-		app.mail = pagedMail{n: 1000}
-		got, err := app.queryAll(t.Context(), "boss", &mail.Query{})
+		got, err := localMail{store: pagedMail{n: 1000}}.queued(t.Context(), "boss")
 		require.NoError(t, err)
 		assert.Len(t, got, 1000)
 	})

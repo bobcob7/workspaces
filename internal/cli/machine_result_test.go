@@ -281,7 +281,7 @@ func TestResultArgs(t *testing.T) {
 func TestApp_runMachineResultMessage(t *testing.T) {
 	inbox := func(t *testing.T, e *mockedApp) []mail.Entry {
 		t.Helper()
-		got, err := e.app.mail.Query(t.Context(), "boss", mail.Query{Kinds: []mail.Kind{mail.KindResult}})
+		got, err := e.mail.Query(t.Context(), "boss", mail.Query{Kinds: []mail.Kind{mail.KindResult}})
 		require.NoError(t, err)
 		return got
 	}

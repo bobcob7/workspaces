@@ -14,7 +14,6 @@ import (
 	"github.com/bobcob7/workspaces/internal/lifetime"
 	"github.com/bobcob7/workspaces/internal/lockfile"
 	"github.com/bobcob7/workspaces/internal/loop"
-	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/mailapi"
 	"github.com/bobcob7/workspaces/internal/repo"
 	"github.com/bobcob7/workspaces/internal/session"
@@ -87,14 +86,8 @@ type mailClient interface {
 	MailCount(ctx context.Context, r mailapi.InboxRequest) (mailapi.Counts, error)
 	MailWait(ctx context.Context, r mailapi.WaitRequest) (mailapi.Waited, error)
 	MailWatch(ctx context.Context, r mailapi.WatchRequest) (mailapi.Watched, error)
-}
-
-// mailStore is the mailbox file of the remote-environment handlers
-// (env_agent_mail.go), which R9 moves to the daemon; no verb reads it.
-type mailStore interface {
-	Append(ctx context.Context, root string, m mail.Message) (mail.Message, error)
-	Receipt(ctx context.Context, root string, r mail.Receipt) error
-	Query(ctx context.Context, root string, q mail.Query) ([]mail.Entry, error)
+	// MailRemote appends a message that crossed environments (design §4.4).
+	MailRemote(ctx context.Context, r mailapi.RemoteRequest) (mailapi.RemoteResult, error)
 }
 
 // environmentCaller is the daemon's call endpoint (daemon.Client).

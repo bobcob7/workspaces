@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,6 +27,7 @@ type mailFake struct {
 	outboxErr error
 	sentErr   error
 	sent      []string
+	appendErr error
 }
 
 func (m *mailFake) sentIDs() []string {
@@ -48,6 +50,9 @@ func (m *mailFake) Ancestors(id string) ([]string, error) {
 }
 
 func (m *mailFake) Append(_ context.Context, workspace, from string, raw json.RawMessage) (envproto.MailResult, error) {
+	if m.appendErr != nil {
+		return envproto.MailResult{}, m.appendErr
+	}
 	m.appended = append(m.appended, mailAppended{workspace: workspace, from: from, message: raw})
 	return envproto.MailResult{ID: "m-1"}, nil
 }
@@ -166,6 +171,13 @@ func TestController_scopeMail(t *testing.T) {
 		assertScopeError(t, reply, "usage")
 		reply = f.c.Scope(t.Context(), a.id, "mail", mustJSON(t, scopeMailArgs("c-1", nil, mailMessage("c-1", "p-1 x"))))
 		assertScopeError(t, reply, "usage")
+		assert.Empty(t, mf.appended)
+	})
+	t.Run("a refusal of the mail service keeps its code in the reply", func(t *testing.T) {
+		f, a, mf := setup(t)
+		mf.appendErr = &envproto.ReplyError{Code: "wrong_direction", Message: "a \"instruction\" message can't go up between environments"}
+		reply := f.c.Scope(t.Context(), a.id, "mail", mustJSON(t, scopeMailArgs("c-1", nil, mailMessage("c-1", "p-1"))))
+		assertScopeError(t, reply, "wrong_direction")
 		assert.Empty(t, mf.appended)
 	})
 	t.Run("refuses a call from the controller's own socket", func(t *testing.T) {
@@ -373,6 +385,46 @@ func TestController_retryMail(t *testing.T) {
 		b.answerRequests(t, envproto.Reply{Error: &envproto.ReplyError{Code: "not_in_tree", Message: "no"}})
 		mf.outbox = []MailOut{out("w", "c-1")}
 		f.c.retryMail(t.Context())
+		assert.Empty(t, mf.sentIDs())
+	})
+}
+
+func TestController_retryMail_agentMachineDaemon(t *testing.T) {
+	setup := func(t *testing.T) (scopeFixture, callFixture, *mailFake) {
+		t.Helper()
+		f := newScopeFixture(t, "env-b")
+		b := f.env("env-b")
+		mf := &mailFake{ancestors: map[string][]string{"w": {}}}
+		f.c.SetLocalMail(mf)
+		require.NoError(t, f.ledger.Put(t.Context(), &envscope.Entry{
+			Environment: b.id, Workspace: "c-1", Scope: []string{b.id},
+			Parent: &envscope.Parent{Environment: envscope.Local, Workspace: "w"}, CreatedAt: f.c.now().UTC(),
+		}))
+		mf.outbox = []MailOut{{Root: "w", ID: "m-1", Sender: "w", To: "c-1", Environment: "env-b", Message: mailMessage("w", "c-1")}}
+		return f, b, mf
+	}
+	t.Run("keeps a message queued while the agent machine's daemon is down and delivers it on a later sweep, with no other call", func(t *testing.T) {
+		f, b, mf := setup(t)
+		var answer atomic.Pointer[envproto.Reply]
+		answer.Store(&envproto.Reply{Error: &envproto.ReplyError{Code: "daemon_unavailable", Message: "the ws daemon is not running"}})
+		require.NoError(t, b.agent.Subscribe(t.Context(), envproto.Topic(b.id, envproto.LeafReq), func(msg envproto.Message) {
+			payload, err := json.Marshal(answer.Load())
+			assert.NoError(t, err)
+			assert.NoError(t, b.agent.Publish(t.Context(), envproto.Message{Topic: msg.ResponseTopic, Payload: payload, QoS: 1, CorrelationData: msg.CorrelationData}))
+		}))
+		f.c.retryMail(t.Context())
+		f.c.retryMail(t.Context())
+		assert.Empty(t, mf.sentIDs(), "a daemon that is down leaves the message queued")
+		answer.Store(&envproto.Reply{OK: true, Result: json.RawMessage(`{"id":"m-1"}`)})
+		f.c.retryMail(t.Context())
+		assert.Equal(t, []string{"m-1@env-b"}, mf.sentIDs())
+	})
+	t.Run("a protocol 5 environment gets nothing and the message stays queued", func(t *testing.T) {
+		f, b, mf := setup(t)
+		b.hear(t, envproto.StatusOnline, 5)
+		requests := b.captureRequests(t)
+		f.c.retryMail(guardContext(t))
+		assert.Empty(t, requests.messages())
 		assert.Empty(t, mf.sentIDs())
 	})
 }

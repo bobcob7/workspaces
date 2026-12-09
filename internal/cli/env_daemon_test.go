@@ -31,7 +31,7 @@ func discardDaemonLog() *slog.Logger {
 func TestApp_daemonEnvironments(t *testing.T) {
 	t.Run("is NopEnvironments with no reason when [environments] has no public_name", func(t *testing.T) {
 		app, _, _ := newDaemonTestApp(t)
-		assert.Equal(t, daemon.NopEnvironments{}, app.daemonEnvironments(discardDaemonLog()))
+		assert.Equal(t, daemon.NopEnvironments{}, app.daemonEnvironments(discardDaemonLog(), nil))
 	})
 	t.Run("the default broker is the mochi adapter, so the host isn't NopEnvironments", func(t *testing.T) {
 		app, _, _ := newDaemonTestApp(t)
@@ -39,7 +39,7 @@ func TestApp_daemonEnvironments(t *testing.T) {
 		broker, err := app.newEnvBroker(discardDaemonLog())
 		require.NoError(t, err)
 		assert.IsType(t, &mqttbroker.Broker{}, broker)
-		assert.NotEqual(t, daemon.NopEnvironments{}, app.daemonEnvironments(discardDaemonLog()))
+		assert.NotEqual(t, daemon.NopEnvironments{}, app.daemonEnvironments(discardDaemonLog(), nil))
 	})
 	t.Run("with a broker and a CA the daemon's status shows the listeners", func(t *testing.T) {
 		app, stdout, _ := newDaemonTestApp(t)
@@ -81,7 +81,7 @@ func TestApp_daemonEnvironments_artifactAPI(t *testing.T) {
 		ctl.app.config.Environments = config.Environments{
 			Listen: "127.0.0.1:0", EnrollListen: "127.0.0.1:0", APIListen: new("127.0.0.1:0"), PublicName: "127.0.0.1",
 		}
-		host, ok := ctl.app.daemonEnvironments(discardDaemonLog()).(envHost)
+		host, ok := ctl.app.daemonEnvironments(discardDaemonLog(), nil).(envHost)
 		require.True(t, ok)
 		t.Cleanup(func() { _ = host.Close() })
 		_, _, _, err := ctl.app.envStore().Add(t.Context(), "linux-server", "127.0.0.1:1")
@@ -107,7 +107,7 @@ func TestApp_daemonEnvironments_artifactAPI(t *testing.T) {
 			app.config.Environments = config.Environments{
 				Listen: "127.0.0.1:0", EnrollListen: "127.0.0.1:0", APIListen: new(value), PublicName: "127.0.0.1",
 			}
-			host, ok := app.daemonEnvironments(discardDaemonLog()).(envHost)
+			host, ok := app.daemonEnvironments(discardDaemonLog(), nil).(envHost)
 			require.True(t, ok)
 			_, _, _, err := app.envStore().Add(t.Context(), "linux", "127.0.0.1:8884")
 			require.NoError(t, err)
@@ -124,7 +124,7 @@ func TestApp_daemonEnvironments_artifactAPI(t *testing.T) {
 // until the test ends, as ws daemon run does.
 func serveEnvDaemon(t *testing.T, app *App) {
 	t.Helper()
-	serveDaemonWith(t, app, app.daemonEnvironments(discardDaemonLog()))
+	serveDaemonWith(t, app, app.daemonEnvironments(discardDaemonLog(), nil))
 }
 
 // reloadRecorder is an environment host that counts reload requests.
@@ -234,7 +234,7 @@ func TestEnvHost_Call(t *testing.T) {
 		app.newEnvBroker = func(*slog.Logger) (envBroker, error) { return envtest.NewBroker(), nil }
 		app.config.Environments = config.Environments{PublicName: "127.0.0.1"}
 		rec := enrollTestEnvironment(t, app)
-		return app.daemonEnvironments(discardDaemonLog()), rec
+		return app.daemonEnvironments(discardDaemonLog(), nil), rec
 	}
 	t.Run("a controller that isn't listening is offline, not listening", func(t *testing.T) {
 		host, rec := newHost(t)
@@ -326,7 +326,7 @@ func TestEnvHost_OpenTerminal(t *testing.T) {
 		app.newEnvBroker = func(*slog.Logger) (envBroker, error) { return envtest.NewBroker(), nil }
 		app.config.Environments = config.Environments{PublicName: "127.0.0.1"}
 		rec := enrollTestEnvironment(t, app)
-		return app.daemonEnvironments(discardDaemonLog()), rec
+		return app.daemonEnvironments(discardDaemonLog(), nil), rec
 	}
 	t.Run("an unknown environment is a nil stream and ErrEnvironmentUnknown", func(t *testing.T) {
 		host, _ := newHost(t)

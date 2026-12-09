@@ -31,6 +31,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/lifetime"
 	"github.com/bobcob7/workspaces/internal/lockfile"
 	"github.com/bobcob7/workspaces/internal/loop"
+	"github.com/bobcob7/workspaces/internal/mailsvc"
 	"github.com/bobcob7/workspaces/internal/repo"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
@@ -144,6 +145,8 @@ type mockedApp struct {
 	cache    *repoCacheMock
 	store    *workspaceStoreMock
 	lifetime *lifetimeManagerMock
+	// mail is the mailbox of the daemon a test serves (prepareMail), to seed and to look at.
+	mail *mailsvc.NotifyingStore
 }
 
 func newMockedApp() *mockedApp {
