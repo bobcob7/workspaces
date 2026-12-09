@@ -517,12 +517,18 @@ func TestFollower_step_readFailures(t *testing.T) {
 	})
 }
 
-// quietMail is a daemon client whose Mail.Watch never has a message.
+// quietMail is a daemon client with no mail: Mail.Watch never has a message,
+// and no message is waiting for the mail hint.
 func quietMail() func(context.Context, bool) (mailClient, error) {
 	return func(context.Context, bool) (mailClient, error) {
-		return &mailClientMock{MailWatchFunc: func(context.Context, mailapi.WatchRequest) (mailapi.Watched, error) {
-			return mailapi.Watched{}, nil
-		}}, nil
+		return &mailClientMock{
+			MailWatchFunc: func(context.Context, mailapi.WatchRequest) (mailapi.Watched, error) {
+				return mailapi.Watched{}, nil
+			},
+			MailCountFunc: func(context.Context, mailapi.InboxRequest) (mailapi.Counts, error) {
+				return mailapi.Counts{}, nil
+			},
+		}, nil
 	}
 }
 
