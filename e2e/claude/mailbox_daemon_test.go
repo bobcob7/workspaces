@@ -174,6 +174,9 @@ func (e *hlEnv) readLog(t *testing.T) []logLine {
 	t.Helper()
 	logs, err := filepath.Glob(filepath.Join(e.configDir, "state", "*", "mail", "log.jsonl"))
 	require.NoError(t, err)
+	if len(logs) == 0 {
+		return nil // nothing was ever stored: the first message creates the log
+	}
 	require.Len(t, logs, 1, "one tree, one log")
 	data, err := os.ReadFile(logs[0])
 	require.NoError(t, err)
@@ -478,10 +481,12 @@ func TestMailboxDaemon(t *testing.T) {
 		e.noCanary(t)
 	})
 
-	t.Run("a setsid escape claiming the child's own workspace is caller_mismatch", func(t *testing.T) {
+	t.Run("a detached process (setsid -f, reparented to init) claiming the child's own workspace is caller_mismatch", func(t *testing.T) {
 		e := newHLEnv(t)
 		out := e.outFile("setsid")
-		script := fmt.Sprintf(`setsid -w env -u WS_AGENT_WORKSPACE ws machine send --json parent escaped >>%[1]s 2>&1; echo "exit $?" >>%[1]s; touch %[1]s.done`, out)
+		// setsid -f forks and its parent exits, so the sender is reparented to
+		// init; it waits for that before it connects.
+		script := fmt.Sprintf(`setsid -f sh -c 'sleep 1; env -u WS_AGENT_WORKSPACE ws machine send --json parent escaped >>%[1]s 2>&1; echo "exit $?" >>%[1]s; touch %[1]s.done'`, out)
 		e.spawnShell(t, "escaper", script)
 		waitFile(t, out+".done")
 		got := waitFile(t, out)
