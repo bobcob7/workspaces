@@ -13,50 +13,53 @@ import (
 	"github.com/bobcob7/workspaces/internal/mail"
 )
 
-// fakeMail is a mailStore over a fixed list of entries that filters as the
-// FileStore does: by To, States, Kinds and AfterSeq, then by Limit.
+// fakeMail is a mailClient that behaves as the daemon's Mail.Inbox does for
+// ws-1: it lists the unread down-kind messages to ws-1 above a seq, oldest
+// first, and marks each delivered as it lists it. It has no store and no state
+// directory.
 type fakeMail struct {
 	entries    []mail.Entry
-	queryErr   error
+	inboxErr   error
 	receiptErr error
-	queries    []mail.Query
-	receipts   []mail.Receipt
+	inboxCalls []int64
+	receipts   []string
 }
 
-func (f *fakeMail) Query(_ context.Context, _ string, q mail.Query) ([]mail.Entry, error) { //nolint:gocritic // hugeParam: mailStore takes Query by value.
-	f.queries = append(f.queries, q)
-	if f.queryErr != nil {
-		return nil, f.queryErr
+func (f *fakeMail) Inbox(_ context.Context, afterSeq int64) ([]mail.Entry, error) {
+	f.inboxCalls = append(f.inboxCalls, afterSeq)
+	if f.inboxErr != nil {
+		return nil, f.inboxErr
 	}
-	limit := q.Limit
-	if limit <= 0 {
-		limit = 200
-	}
-	limit = min(limit, 1000)
 	var out []mail.Entry
 	for i := range f.entries {
 		e := &f.entries[i]
-		if e.Seq <= q.AfterSeq || (q.To != "" && e.To.Workspace != q.To) ||
-			(len(q.States) > 0 && !slices.Contains(q.States, e.State)) ||
-			(len(q.Kinds) > 0 && !slices.Contains(q.Kinds, e.Kind)) {
+		if e.Seq <= afterSeq || e.To.Workspace != "ws-1" || !slices.Contains(mail.DownKinds(), e.Kind) ||
+			(e.State != mail.StateQueued && e.State != mail.StateDelivered) {
 			continue
 		}
-		if len(out) == limit {
-			break
-		}
+		e.State = mail.StateDelivered
 		out = append(out, *e)
 	}
 	return out, nil
 }
 
-func (f *fakeMail) Receipt(_ context.Context, _ string, r mail.Receipt) error { //nolint:gocritic // hugeParam: mailStore takes Receipt by value.
-	f.receipts = append(f.receipts, r)
+func (f *fakeMail) Delivered(_ context.Context, id string) error {
+	f.receipts = append(f.receipts, id)
 	return f.receiptErr
+}
+
+// add queues a message to ws-1 from from and returns it.
+func (f *fakeMail) add(from mail.Party, kind mail.Kind, body string) mail.Entry {
+	e := fakeEntry(int64(len(f.entries)+1), from, kind)
+	e.Body = body
+	f.entries = append(f.entries, e)
+	return e
 }
 
 func fakeEntry(seq int64, from mail.Party, kind mail.Kind) mail.Entry {
 	var e mail.Entry
 	e.ID = "m-" + string(rune('A'+seq%26)) + "-" + itoa(seq)
+	e.Thread = e.ID
 	e.Seq, e.Kind, e.From, e.State = seq, kind, from, mail.StateQueued
 	e.To = mail.Party{Kind: mail.PartyAgent, Workspace: "ws-1"}
 	e.Body = "body"
@@ -83,37 +86,58 @@ type erroringLineage struct {
 
 func (e erroringLineage) Lineage(string) (string, []string, error) { return "", nil, e.err }
 
-func TestSession_inboxPaging(t *testing.T) {
+func TestSession_inboxCursor(t *testing.T) {
 	t.Parallel()
 	kid := mail.Party{Kind: mail.PartyAgent, Workspace: "kid-1"}
-	t.Run("a parent's message behind more queued child messages than a page holds is still delivered", func(t *testing.T) {
+	boss := mail.Party{Kind: mail.PartyAgent, Workspace: "boss-1"}
+	t.Run("a message the daemon listed is not asked for or framed again, framed or not", func(t *testing.T) {
 		t.Parallel()
 		files, workspace := newRunFixture(t, "http://gpu.example", nil)
 		f := &fakeMail{}
-		for seq := int64(1); seq <= 2500; seq++ {
-			f.entries = append(f.entries, fakeEntry(seq, kid, mail.KindNote))
-		}
-		f.entries = append(f.entries, fakeEntry(2501, mail.Party{Kind: mail.PartyAgent, Workspace: "boss-1"}, mail.KindInstruction))
+		f.add(kid, mail.KindNote, "from a child")
+		first := f.add(boss, mail.KindInstruction, "from the parent")
 		s := inboxSession(t, files, workspace, f)
 		frames, err := s.inbox(t.Context())
 		require.NoError(t, err)
 		require.Len(t, frames, 1)
-		assert.Contains(t, frames[0], `relation="parent"`)
-		require.Len(t, f.receipts, 1)
-		assert.Equal(t, f.entries[2500].ID, f.receipts[0].ID)
-		assert.Equal(t, mail.StateDelivered, f.receipts[0].State)
+		assert.Contains(t, frames[0], first.ID)
+		frames, err = s.inbox(t.Context())
+		require.NoError(t, err)
+		assert.Empty(t, frames)
+		second := f.add(boss, mail.KindNote, "later")
+		frames, err = s.inbox(t.Context())
+		require.NoError(t, err)
+		require.Len(t, frames, 1)
+		assert.Contains(t, frames[0], second.ID)
+		assert.Equal(t, []int64{0, 2, 2}, f.inboxCalls)
+		assert.Equal(t, []string{first.ID, second.ID}, f.receipts)
 	})
 	t.Run("an up kind from an ancestor is not framed", func(t *testing.T) {
 		t.Parallel()
 		files, workspace := newRunFixture(t, "http://gpu.example", nil)
 		boss := mail.Party{Kind: mail.PartyAgent, Workspace: "boss-1"}
 		f := &fakeMail{entries: []mail.Entry{fakeEntry(1, boss, mail.KindResult), fakeEntry(2, boss, mail.KindApprovalRequest)}}
-		s := inboxSession(t, files, workspace, f)
+		// a daemon that listed them anyway must not get them framed
+		s := inboxSession(t, files, workspace, &listsAll{f})
 		frames, err := s.inbox(t.Context())
 		require.NoError(t, err)
 		assert.Empty(t, frames)
 		assert.Empty(t, f.receipts)
 	})
+}
+
+// listsAll is a fakeMail whose Inbox lists every entry after a seq, whatever
+// its kind or state: a daemon that cannot be trusted to filter.
+type listsAll struct{ *fakeMail }
+
+func (l *listsAll) Inbox(_ context.Context, afterSeq int64) ([]mail.Entry, error) {
+	var out []mail.Entry
+	for _, e := range l.entries {
+		if e.Seq > afterSeq {
+			out = append(out, e)
+		}
+	}
+	return out, nil
 }
 
 func TestSession_inboxFailures(t *testing.T) {
@@ -131,11 +155,11 @@ func TestSession_inboxFailures(t *testing.T) {
 		require.Len(t, f.receipts, 1, "the receipt was tried")
 		assert.Contains(t, readTranscript(t, files), `"kind":"message_in"`)
 	})
-	t.Run("a failing Query is returned, wrapped", func(t *testing.T) {
+	t.Run("a failing Inbox is returned, wrapped", func(t *testing.T) {
 		t.Parallel()
 		files, workspace := newRunFixture(t, "http://gpu.example", nil)
 		boom := errors.New("log unreadable")
-		s := inboxSession(t, files, workspace, &fakeMail{queryErr: boom})
+		s := inboxSession(t, files, workspace, &fakeMail{inboxErr: boom})
 		frames, err := s.inbox(t.Context())
 		require.ErrorIs(t, err, boom)
 		require.ErrorContains(t, err, "reading the queued messages of ws-1")
@@ -152,6 +176,6 @@ func TestSession_inboxFailures(t *testing.T) {
 		require.ErrorIs(t, err, boom)
 		require.ErrorContains(t, err, "finding the lineage of ws-1")
 		assert.Empty(t, frames)
-		assert.Empty(t, f.queries)
+		assert.Empty(t, f.inboxCalls)
 	})
 }
