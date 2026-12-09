@@ -187,7 +187,7 @@ func (l *loop) runCancels(due []mail.Entry) (rest []mail.Entry, written int) {
 		}
 		rest = l.dropCancelled(due, i)
 		if turnRuns {
-			if err := l.interruptTurn("ws-cancel"); err != nil {
+			if err := l.interruptHolding("ws-cancel"); err != nil {
 				l.s.log.Warn("interrupting claude for a cancel failed", "error", err.Error())
 			}
 		}
@@ -225,6 +225,26 @@ func (l *loop) turnInFlight() bool {
 	}
 	st := l.tracker.Status().State
 	return st == session.StateWorking || st == session.StateNeedsApproval
+}
+
+// interruptHolding is the interrupt of a cancel, from the mail service or the
+// cancel's own delivery: it holds the queue first (C4: an interrupt does not
+// drop lines already written), and a turn that is already interrupted is not
+// interrupted again, so one cancel is one interrupt. A session whose turn is
+// not in flight is interrupted without a hold: no result will end one.
+func (l *loop) interruptHolding(prefix string) error {
+	inFlight := l.turnInFlight()
+	if inFlight {
+		l.holdUntil = l.s.clock().Add(cancelHoldMax)
+		if l.interruptSent {
+			return nil
+		}
+	}
+	if err := l.interruptTurn(prefix); err != nil {
+		return err
+	}
+	l.interruptSent = inFlight
+	return nil
 }
 
 // interruptTurn writes the stream-json interrupt control_request. A session with

@@ -279,6 +279,24 @@ func TestSession_Cancel(t *testing.T) {
 		assert.Greater(t, cancelAt, interrupt, "the framed cancel follows the interrupt")
 		assert.Contains(t, wire, `kind="cancel" from="agent:parent-1" relation="parent"`)
 	})
+	t.Run("the service's interrupt and the cancel's own interrupt are one interrupt, with the queue held from the first", func(t *testing.T) {
+		t.Parallel()
+		r := deliverRig(t)
+		r.cfg.RunnerEnv["FAKECLAUDE_HONOR_INTERRUPT"] = "1"
+		r.cfg.RunnerEnv["FAKECLAUDE_TOOLPID"] = filepath.Join(t.TempDir(), "toolpid")
+		r.cfg.Run.Prompt = "tool"
+		s := r.open(t)
+		r.awaitStatus(t, "working", func(st *runner.Status) bool { return st.State == "working" })
+		dropped := r.put(t, "parent-1", mail.KindInstruction, "never delivered")
+		require.NoError(t, s.Interrupt(t.Context())) // what Mail.Cancel calls first
+		cancel := r.put(t, "parent-1", mail.KindCancel, "stop that")
+		s.Notify()
+		r.awaitState(t, dropped.ID, mail.StateCancelled)
+		r.awaitState(t, cancel.ID, mail.StateDelivered)
+		wire := r.wire(t)
+		assert.Equal(t, 1, strings.Count(wire, "INTERRUPT"), "one interrupt for one cancel")
+		assert.NotContains(t, wire, dropped.ID)
+	})
 	t.Run("only the sender's messages are dropped and the others wait out the hold", func(t *testing.T) {
 		t.Parallel()
 		r := deliverRig(t)
@@ -577,5 +595,44 @@ func TestLoop_deliverPages(t *testing.T) {
 			ids = append(ids, r.ID)
 		}
 		assert.Contains(t, wrote.String(), "person-msg", "the later message was framed; receipts %v", ids)
+	})
+}
+
+func TestLoop_interruptHolding(t *testing.T) {
+	t.Parallel()
+	t.Run("a turn in flight is interrupted once however many callers ask, and the queue is held", func(t *testing.T) {
+		t.Parallel()
+		l, _, _, wrote := holdLoop(t)
+		l.tracker.Waiting()
+		l.tracker.Wrote()
+		require.NoError(t, l.interruptHolding("ws-interrupt"))
+		require.NoError(t, l.interruptHolding("ws-cancel"))
+		assert.Equal(t, 1, strings.Count(wrote.String(), `"subtype":"interrupt"`), wrote.String())
+		assert.False(t, l.holdUntil.IsZero())
+	})
+	t.Run("the result of the turn lets the next turn be interrupted again", func(t *testing.T) {
+		t.Parallel()
+		l, _, _, wrote := holdLoop(t)
+		l.tracker.Waiting()
+		l.tracker.Wrote()
+		require.NoError(t, l.interruptHolding("ws-interrupt"))
+		l.interruptSent = false // what a result does
+		require.NoError(t, l.interruptHolding("ws-interrupt"))
+		assert.Equal(t, 2, strings.Count(wrote.String(), `"subtype":"interrupt"`))
+	})
+	t.Run("an idle session is interrupted every time and nothing is held", func(t *testing.T) {
+		t.Parallel()
+		l, _, _, wrote := holdLoop(t)
+		require.NoError(t, l.interruptHolding("ws-interrupt"))
+		require.NoError(t, l.interruptHolding("ws-interrupt"))
+		assert.Equal(t, 2, strings.Count(wrote.String(), `"subtype":"interrupt"`))
+		assert.True(t, l.holdUntil.IsZero())
+		assert.False(t, l.interruptSent)
+	})
+	t.Run("a session with no claude is not running", func(t *testing.T) {
+		t.Parallel()
+		l, _, _, _ := holdLoop(t)
+		l.child = nil
+		require.ErrorIs(t, l.interruptHolding("ws-interrupt"), session.ErrNotRunning)
 	})
 }

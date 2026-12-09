@@ -232,7 +232,7 @@ func (s *Session) Notify() {
 // Interrupt ends the turn in flight without ending claude. A session with no
 // claude process is session.ErrNotRunning.
 func (s *Session) Interrupt(ctx context.Context) error {
-	return s.do(ctx, func(l *loop) (bool, error) { return false, l.interruptTurn("ws-interrupt") })
+	return s.do(ctx, func(l *loop) (bool, error) { return false, l.interruptHolding("ws-interrupt") })
 }
 
 // Approve answers the pending approval request.
@@ -349,36 +349,37 @@ type loop struct {
 	prompt     string
 	scope      pathScope // where a file tool may go without a person
 
-	events      chan childEvent
-	done        chan struct{}
-	wg          sync.WaitGroup
-	gen         int
-	child       *child
-	queue       []turn              // user turns that wait for a closing claude to exit
-	pending     map[string]string   // uuid of a line written and not yet echoed -> its mailbox id ("" for a line with none)
-	echoed      map[string]struct{} // uuids already echoed, so a late second echo is ignored
-	ask         *pendingAsk
-	started     bool // the conversation exists: claude saw its first turn
-	wantPrompt  bool // the first turn's prompt has not been written
-	idleSince   time.Time
-	interrupted *session.Interrupted
-	initFails   int
-	retry       *retryStart
-	lastText    string // the turn in flight, in memory only, for a start that died before init
-	lastID      string // the mailbox id of lastText, if it came from a message
-	stopping    bool
-	stopSeq     int
-	shutdown    bool
-	waiters     []chan error
-	lastWritten runner.Status
-	lastExit    *childExit
-	policy      policyFlag
-	violation   string    // the policy claude did not apply: the run fails instead of stopping
-	holdUntil   time.Time // a cancel is in progress until its turn's result or this time; zero = none
-	lastDeliver time.Time // when the delivery loop last ran
-	interrupts  int       // interrupts written, for their request ids
-	noticedAt   time.Time // when the last notice to this parent was written; zero = none
-	noticedSeq  int64     // the seq of the newest message the last notice named
+	events        chan childEvent
+	done          chan struct{}
+	wg            sync.WaitGroup
+	gen           int
+	child         *child
+	queue         []turn              // user turns that wait for a closing claude to exit
+	pending       map[string]string   // uuid of a line written and not yet echoed -> its mailbox id ("" for a line with none)
+	echoed        map[string]struct{} // uuids already echoed, so a late second echo is ignored
+	ask           *pendingAsk
+	started       bool // the conversation exists: claude saw its first turn
+	wantPrompt    bool // the first turn's prompt has not been written
+	idleSince     time.Time
+	interrupted   *session.Interrupted
+	initFails     int
+	retry         *retryStart
+	lastText      string // the turn in flight, in memory only, for a start that died before init
+	lastID        string // the mailbox id of lastText, if it came from a message
+	stopping      bool
+	stopSeq       int
+	shutdown      bool
+	waiters       []chan error
+	lastWritten   runner.Status
+	lastExit      *childExit
+	policy        policyFlag
+	violation     string    // the policy claude did not apply: the run fails instead of stopping
+	interruptSent bool      // the turn in flight was interrupted; its result clears it
+	holdUntil     time.Time // a cancel is in progress until its turn's result or this time; zero = none
+	lastDeliver   time.Time // when the delivery loop last ran
+	interrupts    int       // interrupts written, for their request ids
+	noticedAt     time.Time // when the last notice to this parent was written; zero = none
+	noticedSeq    int64     // the seq of the newest message the last notice named
 }
 
 // turn is one user turn: its text and the mailbox message it came from, if any.
@@ -870,6 +871,7 @@ func (l *loop) onLine(line []byte) {
 			l.s.log.Warn("removing the in-flight marker failed", "error", err.Error())
 		}
 		l.holdUntil = time.Time{}
+		l.interruptSent = false
 		l.deliverQuiet()
 	}
 	if changed || ev.Init != nil || ev.Result != nil || ev.Control != nil {
