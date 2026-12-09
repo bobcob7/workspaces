@@ -123,6 +123,7 @@ Run `ws llm machine <op>` for each one's guide.
 | `spawn --runner ws`: the endpoint isn't in config.toml, or the model isn't on it | `endpoint_unknown`, `model_not_served` | 3    |
 | `spawn --runner ws`: the endpoint is unreachable, or the model has no tools | `endpoint_unreachable`, `model_without_tools` | 1    |
 | `spawn --runner ws`: no daemon answers, or the runner didn't start | `daemon_unavailable`, `runner_failed` | 1    |
+| `send`, `ask`, `reply`, `inbox`: the daemon owns the mailbox and none answers: nothing was stored (for `inbox`, nothing was read). Ask the person to start it (the desktop app does), then retry; with `details.idempotency_key` the message may have been stored: run `ws machine inbox --all` | `daemon_unavailable` | 1 |
 | `rm`, `wait`: a workspace that isn't one you started, or theirs | `not_descendant` | 4 |
 | `roles add`: the name is taken; `roles rm`: a built-in | `role_exists`, `role_builtin` | 4 |
 | `wait`: a child failed, or had no verdict       | `child_failed`        | 1    |

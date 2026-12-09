@@ -59,6 +59,13 @@ var mailGuides = []string{
 	"ws-message-send.md",
 	"ws-message-list.md",
 	"ws-message-reply.md",
+	"ws-machine.md",
+}
+
+// mailRowMarker picks the mail row out of a guide that also has other
+// daemon_unavailable rows (ws-machine.md has one for spawn --runner ws).
+var mailRowMarker = map[string]string{
+	"ws-machine.md": "`send`",
 }
 
 // TestMailGuidesDocumentDaemonUnavailable fails when a mail guide's error
@@ -69,7 +76,8 @@ func TestMailGuidesDocumentDaemonUnavailable(t *testing.T) {
 			text := guideFileText(t, name)
 			var row string
 			for line := range strings.SplitSeq(text, "\n") {
-				if strings.HasPrefix(line, "|") && strings.Contains(line, "`daemon_unavailable`") {
+				if strings.HasPrefix(line, "|") && strings.Contains(line, "`daemon_unavailable`") &&
+					strings.Contains(line, mailRowMarker[name]) {
 					row = line
 				}
 			}
@@ -80,6 +88,10 @@ func TestMailGuidesDocumentDaemonUnavailable(t *testing.T) {
 				want = "nothing was read"
 			}
 			assert.Contains(t, row, want, "%s doesn't say %q", name, want)
+			if name == "ws-machine.md" {
+				assert.Contains(t, row, "`inbox`", "%s mail row doesn't name inbox", name)
+				assert.Contains(t, row, "idempotency_key", "%s mail row lacks the idempotency_key hint", name)
+			}
 		})
 	}
 }
