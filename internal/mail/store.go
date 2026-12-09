@@ -346,7 +346,7 @@ func sameSender(a, b *Party) bool {
 
 // makeMailDir creates the mailbox directory, 0700.
 func makeMailDir(dir string) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil { //nolint:gosec // G703: dir comes from FileStore.dir, which validates the root.
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("creating the mailbox directory: %w", err)
 	}
 	if err := privfile.RestrictDir(dir); err != nil {
@@ -461,9 +461,9 @@ func (lg *folded) answer(m *Message) {
 // line (a crash) gets a newline first, so the new line stands alone.
 func writeBytes(dir string, b []byte) error {
 	path := filepath.Join(dir, logFile)
-	_, statErr := os.Stat(path) //nolint:gosec // G703: path is inside a validated mailbox directory.
+	_, statErr := os.Stat(path)
 	created := errors.Is(statErr, fs.ErrNotExist)
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o600) //nolint:gosec // G703: path is inside a validated mailbox directory.
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o600)
 	if err != nil {
 		return fmt.Errorf("opening the mailbox log: %w", err)
 	}
@@ -494,7 +494,7 @@ func writeBytes(dir string, b []byte) error {
 // syncDir makes a new file's directory entry durable; it is best effort,
 // because some systems can't fsync a directory.
 func syncDir(dir string) {
-	d, err := os.Open(dir) //nolint:gosec // G703: dir is a validated mailbox directory.
+	d, err := os.Open(dir)
 	if err != nil {
 		return
 	}

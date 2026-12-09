@@ -26,7 +26,7 @@ func TestDirectAccess(t *testing.T) {
 				return nil
 			}
 			walked++
-			raw, err := os.ReadFile(path) //nolint:gosec // G304: a source file of this repository.
+			raw, err := os.ReadFile(path)
 			if err != nil {
 				return err
 			}

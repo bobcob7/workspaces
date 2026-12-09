@@ -26,11 +26,11 @@ func TestNoLock(t *testing.T) {
 			continue
 		}
 		checked++
-		f, err := parser.ParseFile(fset, name, nil, 0)
-		require.NoError(t, err, name)
+		f, perr := parser.ParseFile(fset, name, nil, 0)
+		require.NoError(t, perr, name)
 		for _, imp := range f.Imports {
-			path, err := strconv.Unquote(imp.Path.Value)
-			require.NoError(t, err)
+			path, uerr := strconv.Unquote(imp.Path.Value)
+			require.NoError(t, uerr)
 			assert.NotContains(t, path, "lockfile", "%s imports %s", name, path)
 		}
 		ast.Inspect(f, func(n ast.Node) bool {

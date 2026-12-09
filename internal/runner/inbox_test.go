@@ -132,9 +132,9 @@ type listsAll struct{ *fakeMail }
 
 func (l *listsAll) Inbox(_ context.Context, afterSeq int64) ([]mail.Entry, error) {
 	var out []mail.Entry
-	for _, e := range l.entries {
-		if e.Seq > afterSeq {
-			out = append(out, e)
+	for i := range l.entries {
+		if l.entries[i].Seq > afterSeq {
+			out = append(out, l.entries[i])
 		}
 	}
 	return out, nil

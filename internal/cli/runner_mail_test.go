@@ -94,7 +94,7 @@ func TestRunnerMail_Delivered(t *testing.T) {
 		client := &mailClientMock{MailReceiptFunc: func(context.Context, mailapi.ReceiptRequest) (int, error) { return 0, boom }}
 		err := (&runnerMail{workspace: "ws-1", dial: dialing(client, nil)}).Delivered(t.Context(), "m-1")
 		require.ErrorIs(t, err, boom)
-		assert.ErrorContains(t, err, "m-1")
+		require.ErrorContains(t, err, "m-1")
 		require.ErrorIs(t, (&runnerMail{workspace: "ws-1", dial: dialing(nil, boom)}).Delivered(t.Context(), "m-1"), boom)
 	})
 }
