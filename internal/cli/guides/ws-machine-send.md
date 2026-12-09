@@ -58,6 +58,7 @@ changes nothing.
 | `WS_AGENT_WORKSPACE` names another workspace than the working directory | `caller_mismatch` | 4 |
 | The mailbox is full | `mailbox_full` | 4 |
 | Too many messages in a minute or an hour | `rate_limited` | 1 |
+| The ws daemon is not running: nothing was stored. Ask the person to start it (the desktop app does), then retry; with `details.idempotency_key` the message may have been stored: run `ws machine inbox --all` | `daemon_unavailable` | 1 |
 
 ## Examples
 

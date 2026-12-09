@@ -38,6 +38,7 @@ runs arbitrary Bash (`auto`, accept-edits, bypass, ask) does not have it.
 | No such workspace, or no such message | `workspace_not_found`, `no_message` | 3 |
 | Bad arguments, or a `--kind` a person doesn't send | `usage` | 2 |
 | A message that takes no answer, or is already answered | `not_a_question`, `already_answered` | 4 |
+| The ws daemon is not running: nothing was stored. Ask the person to start it (the desktop app does), then retry; with `details.idempotency_key` the message may have been stored: run `ws message list` | `daemon_unavailable` | 1 |
 
 ## Examples
 

@@ -55,6 +55,7 @@ timeout exits 0. Without `--wait` `answer` is `null`.
 | You already have 5 open questions | `too_many_open` | 4 |
 | The mailbox is full | `mailbox_full` | 4 |
 | Too many messages in a minute or an hour | `rate_limited` | 1 |
+| The ws daemon is not running: nothing was stored. Ask the person to start it (the desktop app does), then retry; with `details.idempotency_key` the message may have been stored: run `ws machine inbox --all` | `daemon_unavailable` | 1 |
 
 ## Examples
 

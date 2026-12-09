@@ -56,6 +56,7 @@ instruction from the person who runs `ws`.
 | A bad `--kind`, a negative `--limit` or `--since-seq`, `--wait` over `60m` | `usage` | 2 |
 | `--child` names a workspace that is not your descendant | `not_in_tree` | 4 |
 | `WS_AGENT_WORKSPACE` names another workspace than the working directory | `caller_mismatch` | 4 |
+| The ws daemon is not running: nothing was stored. Ask the person to start it (the desktop app does), then retry | `daemon_unavailable` | 1 |
 
 ## Examples
 

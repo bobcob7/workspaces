@@ -36,6 +36,7 @@ Inside an agent's workspace this is `person_only`.
 | Inside an agent's workspace, or `WS_AGENT_WORKSPACE` set | `person_only` | 4 |
 | No such workspace on this machine | `workspace_not_found` | 3 |
 | More than one workspace, or a bad flag | `usage` | 2 |
+| The ws daemon is not running: nothing was stored. Ask the person to start it (the desktop app does), then retry | `daemon_unavailable` | 1 |
 
 ## Examples
 

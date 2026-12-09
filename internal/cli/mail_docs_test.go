@@ -49,6 +49,71 @@ func TestToolPagesDocumentMailVerbs(t *testing.T) {
 	}
 }
 
+// mailGuides are the guides of the verbs that send, read or answer mail.
+var mailGuides = []string{
+	"ws-machine-send.md",
+	"ws-machine-ask.md",
+	"ws-machine-reply.md",
+	"ws-machine-inbox.md",
+	"ws-message.md",
+	"ws-message-send.md",
+	"ws-message-list.md",
+	"ws-message-reply.md",
+}
+
+// TestMailGuidesDocumentDaemonUnavailable fails when a mail guide's error
+// table has no daemon_unavailable row, or the row isn't exit 1 (design §4.11).
+func TestMailGuidesDocumentDaemonUnavailable(t *testing.T) {
+	for _, name := range mailGuides {
+		t.Run(name, func(t *testing.T) {
+			text := guideFileText(t, name)
+			var row string
+			for _, line := range strings.Split(text, "\n") {
+				if strings.HasPrefix(line, "|") && strings.Contains(line, "`daemon_unavailable`") {
+					row = line
+				}
+			}
+			require.NotEmpty(t, row, "%s has no daemon_unavailable row in its error table", name)
+			assert.Contains(t, row, "| 1 |", "daemon_unavailable in %s is not exit 1", name)
+			assert.Contains(t, row, "nothing was stored", "%s doesn't say nothing was stored", name)
+		})
+	}
+}
+
+// TestMailGuidesHaveNoLockOrDaemonCommand fails when a mail guide still
+// describes the flock or lock-file path, or tells an agent to run a ws daemon
+// command: the daemon owns the mailbox and agents never reach it directly.
+func TestMailGuidesHaveNoLockOrDaemonCommand(t *testing.T) {
+	// Command spans only: prose may still say "the ws daemon".
+	forbidden := []string{"flock", "lock file", "`ws daemon", "`ws llm daemon"}
+	for _, name := range mailGuides {
+		t.Run(name, func(t *testing.T) {
+			text := strings.ToLower(guideFileText(t, name))
+			for _, word := range forbidden {
+				assert.NotContains(t, text, word, "%s still mentions %q", name, word)
+			}
+		})
+	}
+}
+
+// TestOverviewSaysTheMailboxIsTheDaemons keeps design §4.10 and §4.11 in the
+// overview that ws llm prints: the mailbox lives in the daemon, identity is
+// the workspace the daemon started, and that is not a security boundary.
+func TestOverviewSaysTheMailboxIsTheDaemons(t *testing.T) {
+	text := strings.Join(strings.Fields(mustGuide(t, "")), " ")
+	assert.Contains(t, text, "The mailbox lives in the ws daemon")
+	assert.Contains(t, text, "Identity is the workspace the daemon started")
+	assert.Contains(t, text, "not a security boundary against other code of the same user")
+}
+
+// guideFileText reads one embedded guide file by its name.
+func guideFileText(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("guides", name))
+	require.NoError(t, err, name)
+	return string(data)
+}
+
 // TestGuidesSayMessagesAreNotThePerson keeps the rule of design §8.5 in the
 // overview and in the machine guide, where an agent reads what a message is.
 func TestGuidesSayMessagesAreNotThePerson(t *testing.T) {

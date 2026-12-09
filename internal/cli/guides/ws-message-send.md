@@ -36,6 +36,7 @@ is `message_too_large`. Inside an agent's workspace this is `person_only`.
 | No such workspace on this machine | `workspace_not_found` | 3 |
 | No text, or a `--kind` a person doesn't send | `usage` | 2 |
 | Text over 32 KiB | `message_too_large` | 2 |
+| The ws daemon is not running: nothing was stored. Ask the person to start it (the desktop app does), then retry; with `details.idempotency_key` the message may have been stored: run `ws message list` | `daemon_unavailable` | 1 |
 
 ## Examples
 

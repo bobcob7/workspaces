@@ -47,6 +47,7 @@ JSON; `--json` changes nothing.
 | The message is not a question or approval request, is expired, or `--allow`/`--deny` on a question | `not_a_question` | 4 |
 | The message is already answered | `already_answered` | 4 |
 | `WS_AGENT_WORKSPACE` names another workspace than the working directory | `caller_mismatch` | 4 |
+| The ws daemon is not running: nothing was stored. Ask the person to start it (the desktop app does), then retry; with `details.idempotency_key` the reply may have been stored: run `ws machine inbox --all` | `daemon_unavailable` | 1 |
 
 ## Examples
 

@@ -37,6 +37,7 @@ one of them. A message that isn't addressed to you is `no_message`.
 | No text for a question, or no `--allow`/`--deny` for an approval request | `usage` | 2 |
 | The message is not a question or approval request, is expired or cancelled, or `--allow`/`--deny` on a question | `not_a_question` | 4 |
 | The message is already answered | `already_answered` | 4 |
+| The ws daemon is not running: nothing was stored. Ask the person to start it (the desktop app does), then retry; with `details.idempotency_key` the reply may have been stored: run `ws message list` | `daemon_unavailable` | 1 |
 
 ## Examples
 
