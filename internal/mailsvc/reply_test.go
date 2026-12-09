@@ -277,6 +277,21 @@ func TestServiceReply_approves(t *testing.T) {
 		assert.True(t, again.Duplicate)
 		assert.Len(t, f.appr.ApproveCalls(), 1)
 	})
+	t.Run("a decision the store reports as already stored does not approve again", func(t *testing.T) {
+		f := newFixture(t)
+		q := approval(f, `{"request_id":"req-1"}`)
+		f.store.AppendFunc = func(ctx context.Context, root string, m mail.Message) (mail.Message, error) {
+			got, err := f.mem.append(ctx, root, m)
+			if err != nil {
+				return got, err
+			}
+			return got, mail.ErrDuplicate
+		}
+		got, err := f.svc.Reply(t.Context(), agent("boss"), mailapi.ReplyRequest{ID: q.ID, Allow: new(true)})
+		require.NoError(t, err)
+		assert.True(t, got.Duplicate)
+		assert.Empty(t, f.appr.ApproveCalls())
+	})
 	t.Run("a request without claude's request id, and an answer to a question, approve nothing", func(t *testing.T) {
 		f := newFixture(t)
 		q := approval(f, `{"tool":"Bash"}`)
