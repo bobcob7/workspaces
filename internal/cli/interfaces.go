@@ -85,6 +85,8 @@ type mailClient interface {
 	MailInbox(ctx context.Context, r mailapi.InboxRequest) (mailapi.Inbox, error)
 	MailCount(ctx context.Context, r mailapi.InboxRequest) (mailapi.Counts, error)
 	MailWait(ctx context.Context, r mailapi.WaitRequest) (mailapi.Waited, error)
+	// MailReceipt records that the caller took or read messages (the ws runner).
+	MailReceipt(ctx context.Context, r mailapi.ReceiptRequest) (int, error)
 	MailWatch(ctx context.Context, r mailapi.WatchRequest) (mailapi.Watched, error)
 	// MailRemote appends a message that crossed environments (design §4.4).
 	MailRemote(ctx context.Context, r mailapi.RemoteRequest) (mailapi.RemoteResult, error)

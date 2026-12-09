@@ -4360,6 +4360,9 @@ var _ mailClient = &mailClientMock{}
 //			MailInboxFunc: func(ctx context.Context, r mailapi.InboxRequest) (mailapi.Inbox, error) {
 //				panic("mock out the MailInbox method")
 //			},
+//			MailReceiptFunc: func(ctx context.Context, r mailapi.ReceiptRequest) (int, error) {
+//				panic("mock out the MailReceipt method")
+//			},
 //			MailRemoteFunc: func(ctx context.Context, r mailapi.RemoteRequest) (mailapi.RemoteResult, error) {
 //				panic("mock out the MailRemote method")
 //			},
@@ -4390,6 +4393,9 @@ type mailClientMock struct {
 
 	// MailInboxFunc mocks the MailInbox method.
 	MailInboxFunc func(ctx context.Context, r mailapi.InboxRequest) (mailapi.Inbox, error)
+
+	// MailReceiptFunc mocks the MailReceipt method.
+	MailReceiptFunc func(ctx context.Context, r mailapi.ReceiptRequest) (int, error)
 
 	// MailRemoteFunc mocks the MailRemote method.
 	MailRemoteFunc func(ctx context.Context, r mailapi.RemoteRequest) (mailapi.RemoteResult, error)
@@ -4429,6 +4435,13 @@ type mailClientMock struct {
 			// R is the r argument value.
 			R mailapi.InboxRequest
 		}
+		// MailReceipt holds details about calls to the MailReceipt method.
+		MailReceipt []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// R is the r argument value.
+			R mailapi.ReceiptRequest
+		}
 		// MailRemote holds details about calls to the MailRemote method.
 		MailRemote []struct {
 			// Ctx is the ctx argument value.
@@ -4465,14 +4478,15 @@ type mailClientMock struct {
 			R mailapi.WatchRequest
 		}
 	}
-	lockMailAsk    sync.RWMutex
-	lockMailCount  sync.RWMutex
-	lockMailInbox  sync.RWMutex
-	lockMailRemote sync.RWMutex
-	lockMailReply  sync.RWMutex
-	lockMailSend   sync.RWMutex
-	lockMailWait   sync.RWMutex
-	lockMailWatch  sync.RWMutex
+	lockMailAsk     sync.RWMutex
+	lockMailCount   sync.RWMutex
+	lockMailInbox   sync.RWMutex
+	lockMailReceipt sync.RWMutex
+	lockMailRemote  sync.RWMutex
+	lockMailReply   sync.RWMutex
+	lockMailSend    sync.RWMutex
+	lockMailWait    sync.RWMutex
+	lockMailWatch   sync.RWMutex
 }
 
 // MailAsk calls MailAskFunc.
@@ -4580,6 +4594,42 @@ func (mock *mailClientMock) MailInboxCalls() []struct {
 	mock.lockMailInbox.RLock()
 	calls = mock.calls.MailInbox
 	mock.lockMailInbox.RUnlock()
+	return calls
+}
+
+// MailReceipt calls MailReceiptFunc.
+func (mock *mailClientMock) MailReceipt(ctx context.Context, r mailapi.ReceiptRequest) (int, error) {
+	if mock.MailReceiptFunc == nil {
+		panic("mailClientMock.MailReceiptFunc: method is nil but mailClient.MailReceipt was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		R   mailapi.ReceiptRequest
+	}{
+		Ctx: ctx,
+		R:   r,
+	}
+	mock.lockMailReceipt.Lock()
+	mock.calls.MailReceipt = append(mock.calls.MailReceipt, callInfo)
+	mock.lockMailReceipt.Unlock()
+	return mock.MailReceiptFunc(ctx, r)
+}
+
+// MailReceiptCalls gets all the calls that were made to MailReceipt.
+// Check the length with:
+//
+//	len(mockedmailClient.MailReceiptCalls())
+func (mock *mailClientMock) MailReceiptCalls() []struct {
+	Ctx context.Context
+	R   mailapi.ReceiptRequest
+} {
+	var calls []struct {
+		Ctx context.Context
+		R   mailapi.ReceiptRequest
+	}
+	mock.lockMailReceipt.RLock()
+	calls = mock.calls.MailReceipt
+	mock.lockMailReceipt.RUnlock()
 	return calls
 }
 
