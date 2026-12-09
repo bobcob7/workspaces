@@ -311,6 +311,7 @@ For people and the desktop app, not agents:
 - `ws llm message`: the person's side of the mailbox: write to a workspace on this machine, list the messages, and answer. Agents can't use it; a person runs it outside an agent's workspace:
   - `ws llm message send`: send a message to a workspace on this machine, as the person
   - `ws llm message list`: list the messages you sent and received, or only the open questions to you
+  - `ws llm message watch`: read a workspace's messages after a seq, and optionally wait for the next one
   - `ws llm message reply`: answer a question, or decide an approval request, sent to you
 - `ws llm env`: remote environments, which run `ws env agent run` on another machine, and its subcommands:
   - `ws llm env add`: make a pending environment and print its enrollment code

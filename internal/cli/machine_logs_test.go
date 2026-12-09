@@ -15,6 +15,8 @@ import (
 	"github.com/bobcob7/workspaces/internal/agent"
 	"github.com/bobcob7/workspaces/internal/lifetime"
 	"github.com/bobcob7/workspaces/internal/machine"
+	"github.com/bobcob7/workspaces/internal/mail"
+	"github.com/bobcob7/workspaces/internal/mailapi"
 	"github.com/bobcob7/workspaces/internal/runner"
 )
 
@@ -25,6 +27,7 @@ func logsApp(t *testing.T, sessions map[string]*lifetime.Session, claude *claude
 	e := newMachineApp(t)
 	e.app.global.json = true
 	e.app.claude = claude
+	e.app.dialMail = quietMail()
 	tree := machineTree()
 	e.lifetime.ListFunc = func(context.Context) (lifetime.Listing, error) {
 		entries := make([]lifetime.Entry, 0, len(tree))
@@ -511,5 +514,139 @@ func TestFollower_step_readFailures(t *testing.T) {
 		for range maxFollowReadFailures - 1 {
 			require.NoError(t, fl.step())
 		}
+	})
+}
+
+// quietMail is a daemon client whose Mail.Watch never has a message.
+func quietMail() func(context.Context, bool) (mailClient, error) {
+	return func(context.Context, bool) (mailClient, error) {
+		return &mailClientMock{MailWatchFunc: func(context.Context, mailapi.WatchRequest) (mailapi.Watched, error) {
+			return mailapi.Watched{}, nil
+		}}, nil
+	}
+}
+
+// watchedMail is a daemon client whose every Mail.Watch lists msgs, as a
+// daemon does for a message it lists again.
+func watchedMail(t *testing.T, msgs ...mailapi.Entry) func(context.Context, bool) (mailClient, error) {
+	t.Helper()
+	return func(context.Context, bool) (mailClient, error) {
+		return &mailClientMock{MailWatchFunc: func(_ context.Context, r mailapi.WatchRequest) (mailapi.Watched, error) {
+			assert.Equal(t, "a", r.Workspace)
+			assert.Zero(t, r.WaitMS, "--follow polls; it never blocks in the daemon")
+			return mailapi.Watched{Messages: msgs, NextSeq: 1}, nil
+		}}, nil
+	}
+}
+
+// mailEntry is a message to child a from the person, in state.
+func mailEntry(id string, state mail.State) mailapi.Entry {
+	return mailapi.Entry{
+		ID: id, Seq: 1, Kind: mail.KindInstruction, State: state,
+		From: mailapi.Party{Kind: string(mail.PartyPerson)},
+		To:   mailapi.Party{Kind: string(mail.PartyAgent), Workspace: "a"},
+	}
+}
+
+// deliveredEvent is the message_in event the runner writes when it takes mail
+// message id.
+func deliveredEvent(id string) agent.Event {
+	return agent.Event{Step: 2, Kind: agent.KindMessageIn, Payload: &map[string]any{"id": id, "msg_kind": "instruction", "body": "do it"}}
+}
+
+// mailLines are the {"mail": …} lines of a follow's output.
+func mailLines(lines []map[string]any) []map[string]any {
+	var out []map[string]any
+	for _, l := range lines {
+		if _, ok := l["mail"]; ok {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func TestApp_runMachineLogs_followMail(t *testing.T) {
+	t.Run("a queued message is a mail line before its event exists, and is not printed again once the event does", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		e.app.machinePoll, e.app.followPoll = time.Millisecond, time.Millisecond
+		calls := 0
+		e.app.dialMail = func(context.Context, bool) (mailClient, error) {
+			return &mailClientMock{MailWatchFunc: func(_ context.Context, r mailapi.WatchRequest) (mailapi.Watched, error) {
+				calls++
+				switch {
+				case calls == 2:
+					appendEvents(t, e, deliveredEvent("m1"))
+				case calls >= 6:
+					recordResult(t, e)
+				}
+				assert.Equal(t, "a", r.Workspace)
+				// The daemon lists m1 again, as if its state had moved on: the follower must not print it twice.
+				return mailapi.Watched{Messages: []mailapi.Entry{mailEntry("m1", mail.StateQueued)}, NextSeq: 1}, nil
+			}}, nil
+		}
+		require.NoError(t, e.app.runMachineLogs(t.Context(), "a", &machineLogsOptions{tail: 200, follow: true, followTimeout: 10 * time.Second}))
+		lines := followLines(t, e.stdout.String())
+		require.Len(t, lines, 3, e.stdout.String())
+		mails := mailLines(lines)
+		require.Len(t, mails, 1)
+		assert.Equal(t, map[string]any{
+			"id": "m1", "kind": "instruction", "state": "queued",
+			"from": map[string]any{"kind": "person", "workspace": "", "environment": ""},
+			"to":   map[string]any{"kind": "agent", "workspace": "a", "environment": ""},
+		}, mails[0]["mail"])
+		assert.Contains(t, lines[1], "event", "the message_in event follows the mail line")
+		assert.Equal(t, map[string]any{"end": "finished"}, lines[2])
+	})
+	t.Run("a message whose message_in event is already in the transcript is not a mail row, even while the daemon still says queued", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		e.app.machinePoll, e.app.followPoll = time.Millisecond, time.Millisecond
+		appendEvents(t, e, deliveredEvent("m1"))
+		e.app.dialMail = watchedMail(t, mailEntry("m1", mail.StateQueued))
+		recordResult(t, e)
+		require.NoError(t, e.app.runMachineLogs(t.Context(), "a", &machineLogsOptions{tail: 200, follow: true, followTimeout: 10 * time.Second}))
+		lines := followLines(t, e.stdout.String())
+		assert.Empty(t, mailLines(lines))
+		assert.Len(t, lines, 2, "the message_in event, then the end")
+	})
+	t.Run("a message that is already delivered, read or answered is not a mail line", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		e.app.machinePoll, e.app.followPoll = time.Millisecond, time.Millisecond
+		e.app.dialMail = watchedMail(t, mailEntry("m1", mail.StateDelivered), mailEntry("m2", mail.StateRead))
+		recordResult(t, e)
+		require.NoError(t, e.app.runMachineLogs(t.Context(), "a", &machineLogsOptions{tail: 200, follow: true, followTimeout: 10 * time.Second}))
+		assert.Empty(t, mailLines(followLines(t, e.stdout.String())))
+	})
+	t.Run("held and cancelled messages are mail lines too", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		e.app.machinePoll, e.app.followPoll = time.Millisecond, time.Millisecond
+		e.app.dialMail = watchedMail(t, mailEntry("m1", mail.StateHeld), mailEntry("m2", mail.StateCancelled))
+		recordResult(t, e)
+		require.NoError(t, e.app.runMachineLogs(t.Context(), "a", &machineLogsOptions{tail: 200, follow: true, followTimeout: 10 * time.Second}))
+		var states []any
+		for _, l := range mailLines(followLines(t, e.stdout.String())) {
+			states = append(states, l["mail"].(map[string]any)["state"]) //nolint:errcheck // a JSON object
+		}
+		assert.Equal(t, []any{"held", "cancelled"}, states)
+	})
+	t.Run("with the daemon down it keeps following the events and adds one warning, not an error", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		e.app.machinePoll, e.app.followPoll = time.Millisecond, time.Millisecond
+		e.app.dialMail = func(context.Context, bool) (mailClient, error) {
+			return nil, newError(codeDaemonUnavailable, errors.New("the ws daemon is not running"))
+		}
+		appendEvents(t, e, mixedEvents()...)
+		recordResult(t, e)
+		require.NoError(t, e.app.runMachineLogs(t.Context(), "a", &machineLogsOptions{tail: 200, follow: true, followTimeout: 10 * time.Second}))
+		lines := followLines(t, e.stdout.String())
+		require.Len(t, lines, 6, e.stdout.String())
+		var warnings []map[string]any
+		for _, l := range lines {
+			if _, ok := l["warning"]; ok {
+				warnings = append(warnings, l)
+			}
+		}
+		require.Len(t, warnings, 1)
+		assert.NotEmpty(t, warnings[0]["warning"])
+		assert.Equal(t, map[string]any{"end": "finished"}, lines[5])
 	})
 }

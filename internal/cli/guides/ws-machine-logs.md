@@ -49,6 +49,14 @@ or `markdown`) and ends with `{"end":"finished"}` when the child has
 recorded a result or is gone, or `{"end":"timeout"}`. Resume with `--since`
 and the last `seq` you saw.
 
+It also prints `{"mail":{"id","kind","state","from","to"}}` for each message
+to or from the child that is `queued`, `held` or `cancelled` and that the
+child has not taken yet, so you see a message before its event exists. Each
+message is printed once, and not at all once its `message_in` event is there.
+`--kinds` and `--since` filter events only. If the ws daemon is not running,
+the follow goes on with its events and prints one `{"warning":"…"}` line
+instead of failing.
+
 ## JSON output
 
 ```json

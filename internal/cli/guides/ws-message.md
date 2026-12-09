@@ -3,11 +3,13 @@
 ```
 ws message send <WORKSPACE> [--kind instruction|note|cancel|question] [--file <path> | --file - | <TEXT>]
 ws message list [<WORKSPACE>] [--open]
+ws message watch <WORKSPACE> [--after-seq N] [--wait DUR]
 ws message reply <MESSAGE-ID> [--file <path> | --file - | <TEXT>] [--allow | --deny]
 ```
 
 The person's side of the mailbox: write to a workspace on this machine,
-list the messages you sent and received, and answer a question or decide
+list the messages you sent and received, watch a workspace's messages as
+they arrive (`watch`, see `ws llm message watch`), and answer a question or decide
 an approval request sent to you. A person, or the desktop app, uses it.
 Agents don't: an agent writes with `ws machine send`, `ask`, `reply` and
 `inbox`.

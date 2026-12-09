@@ -12,6 +12,8 @@ import (
 	"github.com/bobcob7/workspaces/internal/agent"
 	"github.com/bobcob7/workspaces/internal/lifetime"
 	"github.com/bobcob7/workspaces/internal/machine"
+	"github.com/bobcob7/workspaces/internal/mail"
+	"github.com/bobcob7/workspaces/internal/mailapi"
 	"github.com/bobcob7/workspaces/internal/runner"
 )
 
@@ -30,16 +32,46 @@ type followEnd struct {
 	End string `json:"end"`
 }
 
+// followMailLine is a --follow line for a message to or from the child that
+// the child has not taken yet (design §7.3).
+type followMailLine struct {
+	Mail followMessage `json:"mail"`
+}
+
+// followMessage is the message of a followMailLine.
+type followMessage struct {
+	ID    string        `json:"id"`
+	Kind  mail.Kind     `json:"kind"`
+	State mail.State    `json:"state"`
+	From  mailapi.Party `json:"from"`
+	To    mailapi.Party `json:"to"`
+}
+
+// followWarning is a --follow line for a problem that does not end the follow.
+type followWarning struct {
+	Warning string `json:"warning"`
+}
+
 // followLogs prints the events of child's transcript that pass f, then each
 // new one, one JSON object per line, until the child has finished or
 // opts.followTimeout passes (design §8.2). The last line is
 // {"end":"finished"|"timeout"}. Only ws runner and headless children have a
 // transcript to follow.
+//
+// Alongside the events it prints {"mail": {…}} for each message to or from the
+// child that is queued, held or cancelled and that its transcript does not yet
+// show as taken, from Mail.Watch. The mailbox is never opened directly. With
+// the daemon down the follow goes on with its events, and says so once.
 func (a *App) followLogs(ctx context.Context, child *logChild, root string, f *logFilter, opts *machineLogsOptions) error {
 	if child.entry != nil && child.entry.Session != nil && child.entry.Session.Runner == lifetime.RunnerClaude {
 		return usageErrorf("--follow reads a transcript, which a --bg child has none of; use ws machine logs without it")
 	}
+	caller, err := a.mailCaller()
+	if err != nil {
+		return err
+	}
 	fl := &follower{app: a, files: runner.FilesFor(a.paths.State, child.id), filter: f, tail: opts.tail}
+	mf := &followMail{app: a, caller: caller, child: child.id, printed: map[string]bool{}}
 	store := machine.NewStore(a.paths.State)
 	target := waitTarget{id: child.id, gone: child.entry == nil}
 	timer := time.NewTimer(opts.followTimeout)
@@ -64,6 +96,9 @@ func (a *App) followLogs(ctx context.Context, child *logChild, root string, f *l
 			return a.writeLine(followEnd{End: "timeout"})
 		case <-ticker.C:
 		}
+		if err := mf.poll(ctx, fl.delivered); err != nil {
+			return err
+		}
 		if time.Since(lastChecked) >= a.machinePoll {
 			lastChecked = time.Now()
 			var err error
@@ -74,11 +109,82 @@ func (a *App) followLogs(ctx context.Context, child *logChild, root string, f *l
 	}
 }
 
+// followMail is the mail side of --follow: the messages to or from the child
+// that are queued, held or cancelled, each printed once, and only while the
+// child's transcript has no message_in event for them.
+type followMail struct {
+	app    *App
+	caller mailapi.Caller
+	child  string
+	// after is the seq Mail.Watch continues from.
+	after int64
+	// printed is the ids of the messages already printed.
+	printed map[string]bool
+	// warned is whether the daemon's absence has been reported and not yet cleared.
+	warned bool
+}
+
+// poll prints the mail rows of the messages that appeared since the last poll.
+// A daemon that does not answer is one warning, not an error: the events go
+// on. delivered is the ids the transcript shows as taken.
+func (m *followMail) poll(ctx context.Context, delivered map[string]bool) error {
+	client, err := m.app.dialMail(ctx, false)
+	if err != nil {
+		return m.warn(ctx, err)
+	}
+	for {
+		got, err := client.MailWatch(ctx, mailapi.WatchRequest{Caller: m.caller, Workspace: m.child, AfterSeq: m.after})
+		if err != nil {
+			return m.warn(ctx, err)
+		}
+		m.warned = false
+		for i := range got.Messages {
+			if err := m.line(&got.Messages[i], delivered); err != nil {
+				return err
+			}
+		}
+		if len(got.Messages) == 0 || got.NextSeq <= m.after {
+			return nil
+		}
+		m.after = got.NextSeq
+	}
+}
+
+// line prints e as a mail row when it is a message the child has not taken.
+func (m *followMail) line(e *mailapi.Entry, delivered map[string]bool) error {
+	if m.printed[e.ID] || delivered[e.ID] || !pendingMailState(e.State) {
+		return nil
+	}
+	m.printed[e.ID] = true
+	return m.app.writeLine(followMailLine{Mail: followMessage{ID: e.ID, Kind: e.Kind, State: e.State, From: e.From, To: e.To}})
+}
+
+// warn reports err once for as long as the daemon stays unanswering. A cancelled
+// follow is an error, since it stops the follow.
+func (m *followMail) warn(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return fmt.Errorf("following %s: %w", m.child, ctx.Err())
+	}
+	if m.warned {
+		return nil
+	}
+	m.warned = true
+	return m.app.writeLine(followWarning{Warning: "mail rows are not followed: " + err.Error()})
+}
+
+// pendingMailState is whether a message in state is one the child has not
+// taken yet, and so is shown as a mail row.
+func pendingMailState(state mail.State) bool {
+	return state == mail.StateQueued || state == mail.StateHeld || state == mail.StateCancelled
+}
+
 // follower prints what a transcript gained since its last step.
 type follower struct {
 	app    *App
 	files  runner.Files
 	filter *logFilter
+	// delivered is the mail ids of the message_in events read so far.
+	delivered map[string]bool
 	// tail limits the first batch, 0 for no limit.
 	tail     int
 	offset   int64 // bytes of the transcript already read, filtered out or printed
@@ -103,12 +209,33 @@ func (fl *follower) step() error {
 		fl.started = true
 		return nil
 	}
+	fl.noteDelivered(events)
 	fresh := fl.filter.apply(events)
 	if !fl.started && fl.tail > 0 && len(fresh) > fl.tail {
 		fresh = fresh[len(fresh)-fl.tail:]
 	}
 	fl.started = true
 	return fl.app.writeFollow(fresh, fl.filter.format)
+}
+
+// noteDelivered records the mail ids of the message_in events in events, so
+// that their messages are not printed as mail rows as well.
+func (fl *follower) noteDelivered(events []agent.Event) {
+	for i := range events {
+		if events[i].Kind != agent.KindMessageIn {
+			continue
+		}
+		fields, ok := events[i].Payload.(*map[string]any)
+		if !ok || fields == nil {
+			continue
+		}
+		if id, ok := (*fields)["id"].(string); ok {
+			if fl.delivered == nil {
+				fl.delivered = map[string]bool{}
+			}
+			fl.delivered[id] = true
+		}
+	}
 }
 
 // childFinished is whether the child target names is done: it's gone, or
