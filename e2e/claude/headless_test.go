@@ -44,6 +44,11 @@ type hlEnv struct {
 	fake                                                              fakeServer
 	parent                                                            string
 	outputs                                                           []string
+	// extraEnv is appended to the environment of every ws and daemon the
+	// scenario starts (WS_DAEMON_AUTOSTART=0 for the daemon-down scenarios).
+	extraEnv []string
+	// daemonPID is the pid of the daemon startDaemon started last.
+	daemonPID int
 }
 
 // wsRun is the outcome of one ws invocation.
@@ -117,6 +122,9 @@ func (e *hlEnv) logRunnerFiles(t *testing.T) {
 	if !t.Failed() {
 		return
 	}
+	if data, err := os.ReadFile(filepath.Join(e.root, "daemon.log")); err == nil {
+		t.Logf("daemon.log:\n%s", data)
+	}
 	files, _ := filepath.Glob(filepath.Join(e.configDir, "state", "*", "runner", "*"))
 	for _, f := range files {
 		if base := filepath.Base(f); base == "runner.log" || base == "status.json" || base == "transcript.jsonl" {
@@ -148,7 +156,7 @@ func (e *hlEnv) environ(tokenFile, path string) []string {
 	if tokenFile != "" {
 		env = append(env, "WS_CLAUDE_TOKEN_FILE="+tokenFile)
 	}
-	return env
+	return append(env, e.extraEnv...)
 }
 
 func (e *hlEnv) path() string {
@@ -177,6 +185,7 @@ func (e *hlEnv) startDaemon(t *testing.T, tokenFile string) {
 	cmd.Stdout, cmd.Stderr = log, log
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	require.NoError(t, cmd.Start())
+	e.daemonPID = cmd.Process.Pid
 	exited := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(exited) }()
 	t.Cleanup(func() {
