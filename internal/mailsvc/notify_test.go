@@ -63,7 +63,7 @@ func TestNotifyingStore(t *testing.T) {
 		assert.False(t, closed(second))
 	})
 	t.Run("a service over a plain store wakes its own waiters through the real single-writer store", func(t *testing.T) {
-		fs := mail.NewFileStore(t.TempDir(), func() time.Time { return testNow }, mail.WithSingleWriter())
+		fs := mail.NewFileStore(t.TempDir(), func() time.Time { return testNow })
 		svc := New(fs, newTree(), &NotifierMock{NotifyFunc: func(string) {}}, func() time.Time { return testNow })
 		done := make(chan mailapi.Inbox, 1)
 		go func() {

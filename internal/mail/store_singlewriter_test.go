@@ -21,7 +21,7 @@ import (
 func newSingleStore(t *testing.T, clock func() time.Time) (*FileStore, string) {
 	t.Helper()
 	dir := t.TempDir()
-	return NewFileStore(dir, clock, WithSingleWriter()), dir
+	return NewFileStore(dir, clock), dir
 }
 
 func steppingClock() func() time.Time {
@@ -71,7 +71,7 @@ func TestSingleWriterConcurrentAppends(t *testing.T) {
 	}
 	liveAll := queryAll(t, s)
 	require.Len(t, liveAll, writers*each)
-	reloaded := NewFileStore(dir, nil, WithSingleWriter())
+	reloaded := NewFileStore(dir, nil)
 	assert.Equal(t, liveAll, queryAll(t, reloaded), "a reload gives the same folded view")
 }
 
@@ -113,7 +113,7 @@ func TestSingleWriterTornLastLine(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir, good := seed(t, tail)
-			s := NewFileStore(dir, steppingClock(), WithSingleWriter())
+			s := NewFileStore(dir, steppingClock())
 			got, err := s.Query(t.Context(), root, Query{})
 			require.NoError(t, err)
 			require.Len(t, got, 1)

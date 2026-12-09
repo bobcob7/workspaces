@@ -55,7 +55,7 @@ func prepareMail(t *testing.T, e *mockedApp) *mailsvc.NotifyingStore {
 	// WS_DAEMON_AUTOSTART=0: a test must never start the test binary as a daemon.
 	e.app.environ = []string{"XDG_RUNTIME_DIR=" + runtimeDir, "WS_DAEMON_AUTOSTART=0"}
 	e.app.version = "v0.31.0"
-	store := mailsvc.NewNotifyingStore(mail.NewFileStore(e.app.paths.State, nil, mail.WithSingleWriter()))
+	store := mailsvc.NewNotifyingStore(mail.NewFileStore(e.app.paths.State, nil))
 	e.mail = store
 	e.app.dialDaemon = func(context.Context) (runnerDaemon, error) { return &runnerDaemonMock{}, nil }
 	return store

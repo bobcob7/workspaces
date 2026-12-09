@@ -1,14 +1,12 @@
 package mail
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -17,14 +15,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bobcob7/workspaces/internal/lockfile"
 	"github.com/bobcob7/workspaces/internal/privfile"
 )
 
 const (
-	mailDir  = "mail"
-	logFile  = "log.jsonl"
-	lockFile = "lock"
+	mailDir = "mail"
+	logFile = "log.jsonl"
 
 	defaultLimit = 200
 	maxLimit     = 1000
@@ -47,15 +43,14 @@ type folded struct {
 	stale   bool // a write failed, so the view may differ from the file: reload it
 }
 
-// FileStore is the Store over CONFIG_DIR/state/<root>/mail/log.jsonl, under
-// the lock beside it (design §4.4). Several processes may use one log.
+// FileStore is the Store over CONFIG_DIR/state/<root>/mail/log.jsonl. It is
+// the only writer of its logs (design §4.4): one mutex and one folded view per
+// root, loaded from the log at first use, appends under the mutex with an
+// fsync and no lock file. A torn last line is truncated off at load. Only the
+// daemon opens one; every other process asks the daemon.
 type FileStore struct {
 	stateDir string
 	clock    func() time.Time
-
-	// single is the single-writer mode (design §4.4): one mutex and one folded
-	// view per root, no lock file. Only the daemon's store uses it.
-	single   bool
 	readFile func(string) ([]byte, error)
 
 	mu       sync.Mutex
@@ -64,36 +59,22 @@ type FileStore struct {
 	roots    map[string]*rootView
 }
 
-// rootView is the in-memory folded log of one root in single-writer mode.
+// rootView is the in-memory folded log of one root.
 type rootView struct {
 	mu     sync.Mutex
 	loaded bool
 	lg     *folded
 }
 
-// Option configures a FileStore.
-type Option func(*FileStore)
-
-// WithSingleWriter makes the store the only writer of its logs: it keeps one
-// mutex and one folded view per root, loaded from log.jsonl at first use,
-// appends under the mutex with an fsync, and takes no lock file. A torn last
-// line is truncated off at load. Without it the store locks the mailbox with
-// flock, for several processes (until the lock path is removed).
-func WithSingleWriter() Option { return func(s *FileStore) { s.single = true } }
-
 var _ Store = (*FileStore)(nil)
 
 // NewFileStore returns a FileStore over stateDir, normally config.Paths.State.
 // clock gives the time of messages and receipts; nil means time.Now.
-func NewFileStore(stateDir string, clock func() time.Time, opts ...Option) *FileStore {
+func NewFileStore(stateDir string, clock func() time.Time) *FileStore {
 	if clock == nil {
 		clock = time.Now
 	}
-	s := &FileStore{stateDir: stateDir, clock: clock, seen: map[string]bool{}, roots: map[string]*rootView{}, readFile: os.ReadFile}
-	for _, o := range opts {
-		o(s)
-	}
-	return s
+	return &FileStore{stateDir: stateDir, clock: clock, seen: map[string]bool{}, roots: map[string]*rootView{}, readFile: os.ReadFile}
 }
 
 // Warnings returns the log lines the store skipped, each with its root and
@@ -122,9 +103,8 @@ func (s *FileStore) dir(root string) (string, error) {
 	return filepath.Join(s.stateDir, root, mailDir), nil
 }
 
-// Append stores m under the mailbox's exclusive file lock, so processes sharing the log
-// see one seq order.
-func (s *FileStore) Append(ctx context.Context, root string, m Message) (Message, error) { //nolint:gocritic // hugeParam: Store takes Message by value (design §4.4).
+// Append stores m under the root's mutex, so appends see one seq order.
+func (s *FileStore) Append(_ context.Context, root string, m Message) (Message, error) { //nolint:gocritic // hugeParam: Store takes Message by value (design §4.4).
 	if !m.Kind.Valid() {
 		return Message{}, fmt.Errorf("appending a message: unknown kind %q", m.Kind)
 	}
@@ -132,23 +112,6 @@ func (s *FileStore) Append(ctx context.Context, root string, m Message) (Message
 	if err != nil {
 		return Message{}, err
 	}
-	if s.single {
-		return s.appendSingle(root, dir, m)
-	}
-	unlock, err := lockMailbox(ctx, dir)
-	if err != nil {
-		return Message{}, err
-	}
-	defer unlock()
-	lg, err := s.load(root, dir)
-	if err != nil {
-		return Message{}, err
-	}
-	return s.appendTo(lg, root, dir, m, false)
-}
-
-// appendSingle appends under the root's mutex and folds the line into its view.
-func (s *FileStore) appendSingle(root, dir string, m Message) (Message, error) { //nolint:gocritic // hugeParam: as Append.
 	if mkErr := makeMailDir(dir); mkErr != nil {
 		return Message{}, mkErr
 	}
@@ -158,11 +121,11 @@ func (s *FileStore) appendSingle(root, dir string, m Message) (Message, error) {
 	if loadErr := s.ensureLoaded(rv, root, dir); loadErr != nil {
 		return Message{}, loadErr
 	}
-	return s.appendTo(rv.lg, root, dir, m, true)
+	return s.appendTo(rv.lg, root, dir, m)
 }
 
-// appendTo checks m against lg, writes it and, when fold is set, folds it into lg.
-func (s *FileStore) appendTo(lg *folded, root, dir string, m Message, fold bool) (Message, error) { //nolint:gocritic // hugeParam: as Append.
+// appendTo checks m against lg, writes it and folds it into lg.
+func (s *FileStore) appendTo(lg *folded, root, dir string, m Message) (Message, error) { //nolint:gocritic // hugeParam: as Append.
 	if i, ok := lg.byID[m.ID]; ok && m.ID != "" {
 		return lg.entries[i].Message, fmt.Errorf("message %s: %w", m.ID, ErrDuplicate)
 	}
@@ -176,14 +139,14 @@ func (s *FileStore) appendTo(lg *folded, root, dir string, m Message, fold bool)
 	if err := stamp(root, &m, lg, s.clock().UTC()); err != nil {
 		return Message{}, fmt.Errorf("appending a message: %w", err)
 	}
-	if err := s.write(lg, root, dir, logLine{Message: &m}, fold); err != nil {
+	if err := s.write(lg, root, dir, logLine{Message: &m}); err != nil {
 		return Message{}, err
 	}
 	return m, nil
 }
 
-// write appends l to the log and, when fold is set, applies the same bytes to lg.
-func (s *FileStore) write(lg *folded, root, dir string, l logLine, fold bool) error {
+// write appends l to the log and applies the same bytes to lg.
+func (s *FileStore) write(lg *folded, root, dir string, l logLine) error {
 	b, err := json.Marshal(l)
 	if err != nil {
 		return fmt.Errorf("encoding a mailbox line: %w", err)
@@ -192,10 +155,8 @@ func (s *FileStore) write(lg *folded, root, dir string, l logLine, fold bool) er
 		lg.stale = true // the line may be in the file though not in the view
 		return err
 	}
-	if fold {
-		lg.lines++
-		s.fold(lg, root, lg.lines, b)
-	}
+	lg.lines++
+	s.fold(lg, root, lg.lines, b)
 	return nil
 }
 
@@ -216,7 +177,7 @@ func (s *FileStore) ensureLoaded(rv *rootView, root, dir string) error {
 	if rv.loaded && !rv.lg.stale {
 		return nil
 	}
-	lg, err := s.loadSingle(root, dir)
+	lg, err := s.loadView(root, dir)
 	if err != nil {
 		return err
 	}
@@ -224,8 +185,8 @@ func (s *FileStore) ensureLoaded(rv *rootView, root, dir string) error {
 	return nil
 }
 
-// loadSingle reads the log, truncating a torn last line off the file.
-func (s *FileStore) loadSingle(root, dir string) (*folded, error) {
+// loadView reads the log, truncating a torn last line off the file.
+func (s *FileStore) loadView(root, dir string) (*folded, error) {
 	path := filepath.Join(dir, logFile)
 	raw, err := s.readFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -288,8 +249,8 @@ func stamp(root string, m *Message, lg *folded, now time.Time) error {
 	return checkShare(root, m, lg.entries)
 }
 
-// Receipt appends r under the exclusive file lock; the fold applies it only if it advances the message.
-func (s *FileStore) Receipt(ctx context.Context, root string, r Receipt) error { //nolint:gocritic // hugeParam: Store takes Receipt by value (design §4.4).
+// Receipt appends r under the root's mutex; the fold applies it only if it advances the message.
+func (s *FileStore) Receipt(_ context.Context, root string, r Receipt) error { //nolint:gocritic // hugeParam: Store takes Receipt by value (design §4.4).
 	if !r.State.Valid() {
 		return fmt.Errorf("appending a receipt: unknown state %q", r.State)
 	}
@@ -297,31 +258,19 @@ func (s *FileStore) Receipt(ctx context.Context, root string, r Receipt) error {
 	if err != nil {
 		return err
 	}
-	if s.single {
-		if mkErr := makeMailDir(dir); mkErr != nil {
-			return mkErr
-		}
-		rv := s.view(root)
-		rv.mu.Lock()
-		defer rv.mu.Unlock()
-		if loadErr := s.ensureLoaded(rv, root, dir); loadErr != nil {
-			return loadErr
-		}
-		return s.receiptTo(rv.lg, root, dir, &r, true)
+	if mkErr := makeMailDir(dir); mkErr != nil {
+		return mkErr
 	}
-	unlock, err := lockMailbox(ctx, dir)
-	if err != nil {
-		return err
+	rv := s.view(root)
+	rv.mu.Lock()
+	defer rv.mu.Unlock()
+	if loadErr := s.ensureLoaded(rv, root, dir); loadErr != nil {
+		return loadErr
 	}
-	defer unlock()
-	lg, err := s.load(root, dir)
-	if err != nil {
-		return err
-	}
-	return s.receiptTo(lg, root, dir, &r, false)
+	return s.receiptTo(rv.lg, root, dir, &r)
 }
 
-func (s *FileStore) receiptTo(lg *folded, root, dir string, r *Receipt, fold bool) error {
+func (s *FileStore) receiptTo(lg *folded, root, dir string, r *Receipt) error {
 	if _, ok := lg.byID[r.ID]; !ok {
 		return fmt.Errorf("receipt for %q: %w", r.ID, ErrNoMessage)
 	}
@@ -329,35 +278,20 @@ func (s *FileStore) receiptTo(lg *folded, root, dir string, r *Receipt, fold boo
 		r.At = s.clock()
 	}
 	r.At = r.At.UTC()
-	return s.write(lg, root, dir, logLine{Receipt: r}, fold)
+	return s.write(lg, root, dir, logLine{Receipt: r})
 }
 
-// Query reads and folds the whole log under a shared file lock.
-func (s *FileStore) Query(ctx context.Context, root string, q Query) ([]Entry, error) { //nolint:gocritic // hugeParam: Store takes Query by value (design §4.4).
+// Query answers q from the root's folded view. Once the view is loaded the log file is not touched.
+func (s *FileStore) Query(_ context.Context, root string, q Query) ([]Entry, error) { //nolint:gocritic // hugeParam: Store takes Query by value (design §4.4).
 	dir, err := s.dir(root)
 	if err != nil {
 		return nil, err
 	}
-	if s.single {
-		return s.querySingle(root, dir, &q)
-	}
-	if _, statErr := os.Stat(filepath.Join(dir, logFile)); errors.Is(statErr, fs.ErrNotExist) {
-		return nil, nil
-	}
-	unlock, err := lockfile.Shared(ctx, filepath.Join(dir, lockFile))
-	if err != nil {
-		return nil, fmt.Errorf("locking the mailbox: %w", err)
-	}
-	defer unlock()
-	lg, err := s.load(root, dir)
-	if err != nil {
-		return nil, err
-	}
-	return lg.query(&q), nil
+	return s.queryView(root, dir, &q)
 }
 
-// querySingle answers q from the view. Once the view is loaded the log file is not touched.
-func (s *FileStore) querySingle(root, dir string, q *Query) ([]Entry, error) {
+// queryView answers q from the view. Once the view is loaded the log file is not touched.
+func (s *FileStore) queryView(root, dir string, q *Query) ([]Entry, error) {
 	rv := s.view(root)
 	rv.mu.Lock()
 	defer rv.mu.Unlock()
@@ -410,18 +344,6 @@ func sameSender(a, b *Party) bool {
 	return a.Kind == b.Kind && a.Workspace == b.Workspace && a.Environment == b.Environment
 }
 
-// lockMailbox creates the mailbox directory (0700) and takes its exclusive lock.
-func lockMailbox(ctx context.Context, dir string) (func(), error) {
-	if err := makeMailDir(dir); err != nil {
-		return nil, err
-	}
-	unlock, err := lockfile.Exclusive(ctx, filepath.Join(dir, lockFile))
-	if err != nil {
-		return nil, fmt.Errorf("locking the mailbox: %w", err)
-	}
-	return unlock, nil
-}
-
 // makeMailDir creates the mailbox directory, 0700.
 func makeMailDir(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil { //nolint:gosec // G703: dir comes from FileStore.dir, which validates the root.
@@ -431,33 +353,6 @@ func makeMailDir(dir string) error {
 		return fmt.Errorf("restricting the mailbox directory: %w", err)
 	}
 	return nil
-}
-
-// load reads the log of dir and folds receipts onto messages. The caller
-// holds the lock. A line that does not make sense is skipped and warned about.
-func (s *FileStore) load(root, dir string) (*folded, error) {
-	lg := &folded{byID: map[string]int{}}
-	f, err := os.Open(filepath.Join(dir, logFile)) //nolint:gosec // G703: dir comes from FileStore.dir.
-	if errors.Is(err, fs.ErrNotExist) {
-		return lg, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("opening the mailbox log: %w", err)
-	}
-	defer func() { _ = f.Close() }()
-	r := bufio.NewReader(f)
-	for n := 1; ; n++ {
-		raw, err := r.ReadBytes('\n')
-		if len(bytes.TrimSpace(raw)) > 0 {
-			s.fold(lg, root, n, raw)
-		}
-		if errors.Is(err, io.EOF) {
-			return lg, nil
-		}
-		if err != nil {
-			return nil, fmt.Errorf("reading the mailbox log: %w", err)
-		}
-	}
 }
 
 // foldAll folds the lines of raw, a log that ends in a newline or is empty.

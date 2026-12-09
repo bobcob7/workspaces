@@ -1,12 +1,9 @@
 package mail
 
 import (
-	"bufio"
-	"context"
 	"encoding/json/v2"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -17,9 +14,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/bobcob7/workspaces/internal/exectest"
-	"github.com/bobcob7/workspaces/internal/lockfile"
 )
 
 const root = "root-1"
@@ -92,7 +86,6 @@ func TestFileStoreAppend(t *testing.T) {
 		for p, want := range map[string]os.FileMode{
 			filepath.Join(dir, root, "mail"):              0o700,
 			filepath.Join(dir, root, "mail", "log.jsonl"): 0o600,
-			filepath.Join(dir, root, "mail", "lock"):      0o600,
 		} {
 			fi, err := os.Stat(p)
 			require.NoError(t, err, p)
@@ -209,16 +202,6 @@ func TestFileStoreAppend(t *testing.T) {
 		require.Len(t, entries, 1)
 		assert.Equal(t, got.ID, entries[0].ID)
 		assert.Len(t, s.Warnings(), 1)
-	})
-	t.Run("gives up when the lock is held and the context ends", func(t *testing.T) {
-		s, dir := newStore(t)
-		unlock, err := lockfile.Exclusive(ctx, filepath.Join(dir, root, "mail", "lock"))
-		require.NoError(t, err)
-		defer unlock()
-		cctx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
-		defer cancel()
-		_, err = s.Append(cctx, root, agentMsg("a", "b", KindNote, "x"))
-		require.ErrorIs(t, err, context.DeadlineExceeded)
 	})
 }
 
@@ -489,77 +472,6 @@ func TestFileStoreSeqFollowsTheHighest(t *testing.T) {
 	got, err := s.Append(t.Context(), root, agentMsg("a", "b", KindNote, "x"))
 	require.NoError(t, err)
 	assert.Equal(t, int64(6), got.Seq)
-}
-
-// TestFileStoreProcesses runs this test binary twice, as separate processes,
-// each appending 500 messages to the same log.
-func TestFileStoreProcesses(t *testing.T) {
-	dir := t.TempDir()
-	const per = 500
-	script := filepath.Join(t.TempDir(), "append.sh")
-	exectest.WriteScript(t, script, "#!/bin/sh\nexec \"$MAIL_TEST_BIN\" -test.run '^TestHelperAppend$' -test.count=1\n")
-	var cmds []*exec.Cmd
-	var outs []*strings.Builder
-	for _, who := range []string{"p1", "p2"} {
-		var out strings.Builder
-		cmd := exec.CommandContext(t.Context(), script)
-		cmd.Env = append(os.Environ(), "MAIL_TEST_BIN="+os.Args[0], "MAIL_HELPER_DIR="+dir, "MAIL_HELPER_WHO="+who, "MAIL_HELPER_N="+strconv.Itoa(per))
-		cmd.Stdout, cmd.Stderr = &out, &out
-		require.NoError(t, cmd.Start())
-		cmds = append(cmds, cmd)
-		outs = append(outs, &out)
-	}
-	for i, cmd := range cmds {
-		require.NoError(t, cmd.Wait(), outs[i].String())
-	}
-	s := NewFileStore(dir, time.Now)
-	es, err := s.Query(t.Context(), root, Query{Limit: 1000})
-	require.NoError(t, err)
-	require.Len(t, es, 2*per)
-	ids := map[string]bool{}
-	counts := map[string]int{}
-	lastSeq := map[string]int64{}
-	for i, e := range es {
-		assert.Equal(t, int64(i+1), e.Seq, "seqs are gapless")
-		ids[e.ID] = true
-		counts[e.From.Workspace]++
-		assert.Greater(t, e.Seq, lastSeq[e.From.Workspace])
-		lastSeq[e.From.Workspace] = e.Seq
-	}
-	assert.Len(t, ids, 2*per)
-	assert.Equal(t, map[string]int{"p1": per, "p2": per}, counts)
-	assert.Empty(t, s.Warnings())
-	f, err := os.Open(logPath(dir))
-	require.NoError(t, err)
-	defer func() { _ = f.Close() }()
-	lines := 0
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		lines++
-	}
-	assert.Equal(t, 2*per, lines)
-}
-
-// TestHelperAppend is the child of TestFileStoreProcesses, not a test.
-func TestHelperAppend(t *testing.T) {
-	dir := os.Getenv("MAIL_HELPER_DIR")
-	if dir == "" {
-		t.Skip("helper for TestFileStoreProcesses")
-	}
-	n, err := strconv.Atoi(os.Getenv("MAIL_HELPER_N"))
-	require.NoError(t, err)
-	who := os.Getenv("MAIL_HELPER_WHO")
-	// A sender may send 30 a minute and 300 an hour (design §4.7), so the
-	// helper spaces its messages 13 s apart: 500 of them fit the hour limit.
-	var ticks int64
-	s := NewFileStore(dir, func() time.Time {
-		ticks++
-		return t0.Add(time.Duration(ticks) * 13 * time.Second)
-	})
-	for i := range n {
-		_, err := s.Append(t.Context(), root, agentMsg(who, "x", KindNote, strconv.Itoa(i)))
-		require.NoError(t, err)
-	}
 }
 
 func TestFileStoreReceiptNeverRegresses(t *testing.T) {

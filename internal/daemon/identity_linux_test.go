@@ -164,7 +164,7 @@ func frozenMail(t *testing.T, kids ...string) (svc *mailsvc.Service, stateDir st
 	t.Helper()
 	stateDir = t.TempDir()
 	clock := func() time.Time { return time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC) }
-	store := mail.NewFileStore(stateDir, clock, mail.WithSingleWriter())
+	store := mail.NewFileStore(stateDir, clock)
 	tree := fakeTree{kids: map[string]bool{}}
 	for _, k := range kids {
 		tree.kids[k] = true

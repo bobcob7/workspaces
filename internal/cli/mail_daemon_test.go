@@ -65,7 +65,7 @@ func TestApp_mailService(t *testing.T) {
 	t.Run("the daemon serves mail between a parent and a child, and the log has one writer's lines", func(t *testing.T) {
 		app := mailTreeApp(t)
 		log := slog.New(slog.NewJSONHandler(io.Discard, nil))
-		store := mailsvc.NewNotifyingStore(mail.NewFileStore(app.paths.State, nil, mail.WithSingleWriter()))
+		store := mailsvc.NewNotifyingStore(mail.NewFileStore(app.paths.State, nil))
 		sessions := claudehost.NewManager(nil, 0)
 		svc := app.mailService(store, daemon.NewSupervisor(app.supervisorConfig("ws"), proc.Reader{}, daemon.OSStarter{}, sessions, log), sessions, log)
 		ctx, cancel := context.WithCancel(t.Context())

@@ -80,7 +80,7 @@ func (a *App) runDaemonRun(ctx context.Context, origin string) error {
 	cfg := a.supervisorConfig(exe)
 	// The daemon is the mailbox's one writer (design §4.4): this store, wrapped
 	// so that a write wakes the long-polls, serves the mail service and delivery.
-	store := mailsvc.NewNotifyingStore(mail.NewFileStore(cfg.StateDir, nil, mail.WithSingleWriter()))
+	store := mailsvc.NewNotifyingStore(mail.NewFileStore(cfg.StateDir, nil))
 	sessions := claudehost.NewManager(a.headlessFactory(&cfg, store, log), 0)
 	sup := daemon.NewSupervisor(cfg, proc.Reader{}, daemon.OSStarter{}, sessions, log)
 	svc := a.mailService(store, sup, sessions, log)

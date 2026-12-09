@@ -75,7 +75,7 @@ func TestServiceReceipt(t *testing.T) {
 		assert.Equal(t, mail.StateQueued, f.mem.entries[0].State)
 	})
 	t.Run("the real store keeps a receipt monotonic", func(t *testing.T) {
-		fs := mail.NewFileStore(t.TempDir(), func() time.Time { return testNow }, mail.WithSingleWriter())
+		fs := mail.NewFileStore(t.TempDir(), func() time.Time { return testNow })
 		svc := New(fs, newTree(), &NotifierMock{NotifyFunc: func(string) {}}, func() time.Time { return testNow })
 		sent, err := svc.Send(t.Context(), agent("kid"), mailapi.SendRequest{To: "parent", Kind: "note", Body: "x"})
 		require.NoError(t, err)

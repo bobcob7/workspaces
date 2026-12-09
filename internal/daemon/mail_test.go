@@ -408,7 +408,7 @@ func realMail(t *testing.T, kids ...string) (svc *mailsvc.Service, stateDir stri
 		// Every reading is three seconds after the last, so no sender nears a rate limit.
 		return time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC).Add(time.Duration(tick.Add(1)) * 3 * time.Second)
 	}
-	store := mail.NewFileStore(stateDir, clock, mail.WithSingleWriter())
+	store := mail.NewFileStore(stateDir, clock)
 	tree := fakeTree{kids: map[string]bool{}}
 	for _, k := range kids {
 		tree.kids[k] = true
@@ -465,7 +465,7 @@ func TestMailThroughTheSocket(t *testing.T) {
 		for _, line := range lines {
 			require.NoError(t, json.Unmarshal(line, new(map[string]any)), string(line))
 		}
-		entries, err := mail.NewFileStore(stateDir, nil, mail.WithSingleWriter()).Query(t.Context(), "boss", mail.Query{Limit: 1000})
+		entries, err := mail.NewFileStore(stateDir, nil).Query(t.Context(), "boss", mail.Query{Limit: 1000})
 		require.NoError(t, err)
 		assert.Len(t, entries, 800)
 	})
