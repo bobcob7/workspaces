@@ -601,7 +601,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_, _ = w.Write(data) //nolint:gosec // G705: the body is JSON under application/json, not HTML.
+	_, _ = w.Write(data)
 }
 
 // peerListener accepts only connections from uid; any other connection is

@@ -712,7 +712,7 @@ func runnerFailed(files runner.Files, cause error) error {
 
 // logTail is the end of the log at path, for a runner_failed answer.
 func logTail(path string) string {
-	data, err := os.ReadFile(path) //nolint:gosec // G703: path is under the state directory, and the workspace id is one path element.
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return ""
 	}
