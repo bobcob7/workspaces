@@ -155,6 +155,7 @@ pub const COMMANDS: &[&str] = &[
     "mail_send",
     "mail_list",
     "mail_reply",
+    "mail_watch",
     "roles_list",
     "roles_show",
     "roles_add",
@@ -695,6 +696,35 @@ pub async fn dispatch(
         "mail_reply" => {
             let (id, text, allow) = args!(args, { id: String, text: String, allow: Option<bool> });
             result(mail::mail_reply(State::new(&ctx.state), id, text, allow).await)
+        }
+        "mail_watch" => {
+            let (workspace_id, environment, after_seq, on_batch) = args!(args, {
+                workspace_id: String,
+                environment: Option<String>,
+                after_seq: i64,
+                on_batch: Value,
+            });
+            let id = on_batch["__channel"]
+                .as_u64()
+                .ok_or_else(|| DispatchError::BadArgs("onBatch needs a __channel id".to_string()))?;
+            let sink = sink.ok_or(DispatchError::NoConnection)?;
+            let batches = Channel::new(move |payload| {
+                if sink.send(ServerMsg::Channel { id, payload }) {
+                    Ok(())
+                } else {
+                    Err(ChannelClosed)
+                }
+            });
+            result(
+                mail::mail_watch(
+                    State::new(&ctx.state),
+                    workspace_id,
+                    environment,
+                    after_seq,
+                    batches,
+                )
+                .await,
+            )
         }
         "roles_list" => result(roles::roles_list(State::new(&ctx.state)).await),
         "roles_show" => {

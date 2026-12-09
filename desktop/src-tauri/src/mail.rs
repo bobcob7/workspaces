@@ -4,7 +4,7 @@
 
 use crate::artifacts::valid_workspace;
 use crate::commands::AppState;
-use crate::ipc::State;
+use crate::ipc::{Channel, State};
 use crate::pty::{check_env_name, remote_env};
 use crate::runner::{AppError, Runner};
 use serde::{Deserialize, Serialize};
@@ -163,6 +163,97 @@ pub async fn mail_reply(
     allow: Option<bool>,
 ) -> CmdResult<MailSent> {
     reply(&state.runner, &id, &text, allow).await
+}
+
+/// One answer of `ws message watch --json`, as the live view gets it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all(serialize = "camelCase"))]
+pub struct MailBatch {
+    /// The workspace and environment the batch is about (the `mail://<workspace>` topic).
+    #[serde(default, skip_deserializing)]
+    pub workspace: String,
+    #[serde(default, skip_deserializing)]
+    pub environment: String,
+    pub messages: Vec<MailMessage>,
+    /// Where to continue: pass it as `after_seq` on the next call.
+    #[serde(default)]
+    pub next_seq: i64,
+}
+
+/// How long one `ws message watch` call blocks (the daemon's limit is 30s).
+const WATCH_WAIT: &str = "25s";
+
+/// Watches the mailbox of a workspace: sends every non-empty batch to the
+/// live view (the `mail://<workspace>` topic) until the receiver is gone, and
+/// returns the error of `ws` when a call fails, `daemon_unavailable` when the
+/// daemon is not running ("mailbox offline").
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn mail_watch(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    environment: Option<String>,
+    after_seq: i64,
+    on_batch: Channel<MailBatch>,
+) -> CmdResult<()> {
+    watch(
+        &state.runner,
+        &workspace_id,
+        environment.as_deref(),
+        after_seq,
+        |batch| on_batch.send(batch).is_ok(),
+    )
+    .await
+}
+
+/// One `ws message watch` call: the messages after `after_seq`.
+pub async fn watch_once(
+    runner: &Runner,
+    workspace_id: &str,
+    environment: Option<&str>,
+    after_seq: i64,
+) -> CmdResult<MailBatch> {
+    let args = watch_args(workspace_id, environment, after_seq)?;
+    let mut batch: MailBatch = runner.ws_json_as_given(&args).await?;
+    batch.workspace = workspace_id.to_string();
+    batch.environment = remote_env(environment).unwrap_or_default().to_string();
+    Ok(batch)
+}
+
+/// Calls `watch_once` over and over, handing each non-empty batch to `emit`,
+/// which returns false to stop.
+pub async fn watch(
+    runner: &Runner,
+    workspace_id: &str,
+    environment: Option<&str>,
+    after_seq: i64,
+    mut emit: impl FnMut(MailBatch) -> bool,
+) -> CmdResult<()> {
+    let mut after = after_seq;
+    loop {
+        let batch = watch_once(runner, workspace_id, environment, after).await?;
+        after = after.max(batch.next_seq);
+        if !batch.messages.is_empty() && !emit(batch) {
+            return Ok(());
+        }
+    }
+}
+
+fn watch_args(
+    workspace_id: &str,
+    environment: Option<&str>,
+    after_seq: i64,
+) -> CmdResult<Vec<String>> {
+    check_workspace(workspace_id)?;
+    check_env(environment)?;
+    if after_seq < 0 {
+        return Err(bad_args("after_seq is not negative"));
+    }
+    let mut args = base_args("watch", environment);
+    args.push(format!("--after-seq={after_seq}"));
+    args.push(format!("--wait={WATCH_WAIT}"));
+    args.push("--".to_string());
+    args.push(workspace_id.to_string());
+    Ok(args)
 }
 
 async fn send(
@@ -623,5 +714,105 @@ mod tests {
             std::fs::read_to_string(dir.path().join("stdin")).unwrap(),
             "ok"
         );
+    }
+
+    /// A `ws` that answers each call from `outputs` in turn (the last one for
+    /// every call after), and logs the arguments of every call.
+    fn scripted_ws(outputs: &[&str]) -> (tempfile::TempDir, Runner) {
+        let dir = tempfile::tempdir().unwrap();
+        let mut body = String::new();
+        for (i, out) in outputs.iter().enumerate() {
+            body.push_str(&format!("if [ \"$n\" = {} ]; then {out}; exit $rc; fi\n", i + 1));
+        }
+        let last = outputs.last().unwrap();
+        let script = format!(
+            "#!/bin/sh\nif [ \"$1\" = probe ]; then exit 0; fi\nlog=\"{dir}/calls\"\nprintf '%s\\n' \"$*\" >> \"$log\"\nn=$(wc -l < \"$log\")\nrc=0\n{body}{last}; exit $rc\n",
+            dir = dir.path().display(),
+        );
+        let path = dir.path().join("ws");
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_support::wait_until_executable(&path);
+        let runner = Runner::new(format!("{}:/bin:/usr/bin", dir.path().display()));
+        (dir, runner)
+    }
+
+    fn calls(dir: &tempfile::TempDir) -> Vec<String> {
+        std::fs::read_to_string(dir.path().join("calls"))
+            .unwrap()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
+    const MSG: &str = r#"{"id":"m-01JFA2C7XK3M9V0T8R4Q6W2B1D","seq":5,"thread":"m-01JFA2C7XK3M9V0T8R4Q6W2B1D","reply_to":null,"kind":"question","from":{"kind":"agent","workspace":"w1","environment":""},"to":{"kind":"person","workspace":"","environment":""},"subject":"","body":"v1?","data":null,"options":[],"decision":null,"state":"queued","created_at":"2026-12-08T10:01:55Z","expires_at":null}"#;
+    const DOWN: &str = r#"echo '{"error":{"code":"daemon_unavailable","message":"no daemon"}}' >&2; rc=1"#;
+
+    #[test]
+    fn watch_args_pass_after_seq_wait_and_workspace() {
+        assert_eq!(
+            watch_args("w1", None, 7).unwrap(),
+            strs(&[
+                "message", "watch", "--json", "--after-seq=7", "--wait=25s", "--", "w1"
+            ])
+        );
+        let remote = watch_args("w1", Some("box"), 0).unwrap();
+        assert!(remote.contains(&"--env=box".to_string()));
+        for ws in ["", "-x", "--after-seq", "a/b"] {
+            assert_eq!(code(watch_args(ws, None, 0)), "bad_args", "{ws}");
+        }
+        assert_eq!(code(watch_args("w1", Some("-x"), 0)), "bad_args");
+        assert_eq!(code(watch_args("w1", None, -1)), "bad_args");
+    }
+
+    #[tokio::test]
+    async fn watch_emits_one_event_per_batch_and_continues_from_next_seq() {
+        let batch1 = format!(r#"echo '{{"messages":[{MSG}],"next_seq":5,"warnings":[]}}'"#);
+        let empty = r#"echo '{"messages":[],"next_seq":5,"warnings":[]}'"#;
+        let batch2 = format!(r#"echo '{{"messages":[{MSG}],"next_seq":9,"warnings":[]}}'"#);
+        let (dir, runner) = scripted_ws(&[&batch1, empty, &batch2, DOWN]);
+        let mut got = Vec::new();
+        let err = watch(&runner, "w1", None, 2, |batch| {
+            got.push(batch);
+            true
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(err.code, "daemon_unavailable");
+        assert_eq!(got.len(), 2, "the empty timeout batch emits nothing");
+        assert_eq!((got[0].next_seq, got[1].next_seq), (5, 9));
+        assert_eq!(got[0].workspace, "w1");
+        assert_eq!(got[0].messages[0].id, ID);
+        let calls = calls(&dir);
+        assert_eq!(calls.len(), 4);
+        assert!(calls[0].contains("--after-seq=2"), "{calls:?}");
+        assert!(calls[1].contains("--after-seq=5"), "{calls:?}");
+        assert!(calls[2].contains("--after-seq=5"), "{calls:?}");
+        assert!(calls[3].contains("--after-seq=9"), "{calls:?}");
+    }
+
+    #[tokio::test]
+    async fn watch_stops_when_the_receiver_is_gone() {
+        let batch = format!(r#"echo '{{"messages":[{MSG}],"next_seq":5,"warnings":[]}}'"#);
+        let (dir, runner) = scripted_ws(&[&batch]);
+        watch(&runner, "w1", None, 0, |_| false).await.unwrap();
+        assert_eq!(calls(&dir).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn watch_with_a_bad_id_never_runs_ws() {
+        let (dir, runner) = scripted_ws(&["echo '{}'"]);
+        assert_eq!(
+            code(watch(&runner, "--all", None, 0, |_| true).await),
+            "bad_args"
+        );
+        assert!(!dir.path().join("calls").exists());
+    }
+
+    #[tokio::test]
+    async fn watch_daemon_unavailable_returns_that_code() {
+        let (_dir, runner) = scripted_ws(&[DOWN]);
+        let err = watch(&runner, "w1", None, 0, |_| true).await.unwrap_err();
+        assert_eq!(err.code, "daemon_unavailable");
     }
 }

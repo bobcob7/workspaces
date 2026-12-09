@@ -181,6 +181,7 @@ pub fn run() {
             mail::mail_send,
             mail::mail_list,
             mail::mail_reply,
+            mail::mail_watch,
             roles::roles_list,
             roles::roles_show,
             roles::roles_add,
