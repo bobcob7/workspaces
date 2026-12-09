@@ -655,4 +655,36 @@ func TestApp_runMachineLogs_followMail(t *testing.T) {
 		assert.NotEmpty(t, warnings[0]["warning"])
 		assert.Equal(t, map[string]any{"end": "finished"}, lines[5])
 	})
+	t.Run("a daemon that stays down warns once over many polls, and again after it came back and went away", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		up := false
+		e.app.dialMail = func(context.Context, bool) (mailClient, error) {
+			if !up {
+				return nil, newError(codeDaemonUnavailable, errors.New("the ws daemon is not running"))
+			}
+			return quietMail()(t.Context(), false)
+		}
+		m := &followMail{app: e.app, child: "a", printed: map[string]bool{}}
+		warnings := func() int {
+			n := 0
+			for _, l := range followLines(t, e.stdout.String()) {
+				if _, ok := l["warning"]; ok {
+					n++
+				}
+			}
+			return n
+		}
+		for range 5 {
+			require.NoError(t, m.poll(t.Context(), nil))
+		}
+		assert.Equal(t, 1, warnings(), "five polls with the daemon down are one warning")
+		up = true
+		require.NoError(t, m.poll(t.Context(), nil))
+		assert.Equal(t, 1, warnings(), "a poll that works adds no warning")
+		up = false
+		for range 3 {
+			require.NoError(t, m.poll(t.Context(), nil))
+		}
+		assert.Equal(t, 2, warnings(), "a new outage after a recovery warns again, once")
+	})
 }
