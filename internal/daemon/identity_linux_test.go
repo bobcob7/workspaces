@@ -485,3 +485,12 @@ func TestMailExitedPeerIsRefused(t *testing.T) {
 		assert.Equal(t, mailapi.CodeCallerMismatch, mailCode(t, err), claim)
 	}
 }
+
+// A connection whose peer pid can't be read at all (not a unix socket) is
+// unreadable, not unbound: only peerid.ErrUnsupported means unbound.
+func TestConnContextUnreadablePeer(t *testing.T) {
+	t.Parallel()
+	a, b := net.Pipe()
+	t.Cleanup(func() { _ = a.Close(); _ = b.Close() })
+	assert.True(t, peerOf(connContext(t.Context(), a)).unreadable)
+}
