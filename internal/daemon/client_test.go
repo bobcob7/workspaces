@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -195,10 +194,8 @@ func deliverSupervisor(send func(string, string) error, approve func(string, ses
 		SendFunc: func(_ context.Context, id, text string) (session.Sent, error) {
 			return session.Sent{ID: "m-1", State: "written"}, send(id, text)
 		},
-		ApproveFunc: func(_ context.Context, id string, d session.Decision) error { return approve(id, d) },
-		DeliverFunc: func(context.Context, string) (session.Delivery, error) {
-			return session.Delivery{Written: 2, Queued: 1}, nil
-		},
+		ApproveFunc:   func(_ context.Context, id string, d session.Decision) error { return approve(id, d) },
+		NotifyFunc:    func(string) {},
 		InterruptFunc: func(context.Context, string) error { return nil },
 	}
 }
@@ -280,72 +277,18 @@ func TestClient_ApproveRunner(t *testing.T) {
 	})
 }
 
-func TestClient_DeliverRunner(t *testing.T) {
+func TestServer_removedDeliveryRoutes(t *testing.T) {
 	t.Parallel()
-	t.Run("asks for a delivery and returns the counts", func(t *testing.T) {
-		p := testPaths(t)
-		sup := deliverSupervisor(sendOK, approveOK)
-		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: sup, opts: fastOptions()})
-		got, err := Dial(p).DeliverRunner(t.Context(), "ws-1")
-		require.NoError(t, err)
-		assert.Equal(t, session.Delivery{Written: 2, Queued: 1}, got)
-		require.Len(t, sup.DeliverCalls(), 1)
-		assert.Equal(t, "ws-1", sup.DeliverCalls()[0].ID)
-	})
-	t.Run("the route answers queued and written", func(t *testing.T) {
-		p := testPaths(t)
-		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: deliverSupervisor(sendOK, approveOK), opts: fastOptions()})
-		resp := dialRaw(t, p.Socket).send(t, "POST /v1/runners/ws-1/deliver HTTP/1.1\r\nHost: ws-daemon\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}")
-		defer func() { _ = resp.Body.Close() }()
-		raw, err := io.ReadAll(resp.Body)
-		require.NoError(t, err)
-		assert.Equal(t, http.StatusOK, resp.StatusCode)
-		assert.JSONEq(t, `{"queued": 1, "written": 2}`, string(raw))
-	})
-	t.Run("session_not_running passes through", func(t *testing.T) {
-		p := testPaths(t)
-		sup := deliverSupervisor(sendOK, approveOK)
-		sup.DeliverFunc = func(context.Context, string) (session.Delivery, error) {
-			return session.Delivery{}, &RemoteError{Code: "session_not_running", Message: "no"}
-		}
-		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: sup, opts: fastOptions()})
-		_, err := Dial(p).DeliverRunner(t.Context(), "ws-1")
-		assertRemoteCode(t, err, "session_not_running")
-	})
-	t.Run("a daemon that doesn't supervise answers not_supervising", func(t *testing.T) {
-		p := testPaths(t)
-		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: NopSupervisor{}, opts: fastOptions()})
-		_, err := Dial(p).DeliverRunner(t.Context(), "ws-1")
-		assertRemoteCode(t, err, "not_supervising")
-	})
-}
-
-func TestClient_InterruptRunner(t *testing.T) {
-	t.Parallel()
-	t.Run("asks for an interrupt and the route answers interrupted true", func(t *testing.T) {
-		p := testPaths(t)
-		sup := deliverSupervisor(sendOK, approveOK)
-		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: sup, opts: fastOptions()})
-		require.NoError(t, Dial(p).InterruptRunner(t.Context(), "ws-1"))
-		require.Len(t, sup.InterruptCalls(), 1)
-		resp := dialRaw(t, p.Socket).send(t, "POST /v1/runners/ws-1/interrupt HTTP/1.1\r\nHost: ws-daemon\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}")
-		defer func() { _ = resp.Body.Close() }()
-		raw, err := io.ReadAll(resp.Body)
-		require.NoError(t, err)
-		assert.JSONEq(t, `{"interrupted": true}`, string(raw))
-	})
-	t.Run("session_not_running passes through", func(t *testing.T) {
-		p := testPaths(t)
-		sup := deliverSupervisor(sendOK, approveOK)
-		sup.InterruptFunc = func(context.Context, string) error {
-			return &RemoteError{Code: "session_not_running", Message: "no"}
-		}
-		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: sup, opts: fastOptions()})
-		assertRemoteCode(t, Dial(p).InterruptRunner(t.Context(), "ws-1"), "session_not_running")
-	})
-	t.Run("a daemon that doesn't supervise answers not_supervising", func(t *testing.T) {
-		p := testPaths(t)
-		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: NopSupervisor{}, opts: fastOptions()})
-		assertRemoteCode(t, Dial(p).InterruptRunner(t.Context(), "ws-1"), "not_supervising")
-	})
+	for _, route := range []string{"deliver", "interrupt"} {
+		t.Run("POST /v1/runners/{id}/"+route+" is 404", func(t *testing.T) {
+			p := testPaths(t)
+			sup := deliverSupervisor(sendOK, approveOK)
+			startDaemon(t, p, daemonRun{origin: OriginManaged, sup: sup, opts: fastOptions()})
+			resp := dialRaw(t, p.Socket).send(t, "POST /v1/runners/ws-1/"+route+" HTTP/1.1\r\nHost: ws-daemon\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}")
+			defer func() { _ = resp.Body.Close() }()
+			assert.Equal(t, http.StatusNotFound, resp.StatusCode)
+			assert.Empty(t, sup.InterruptCalls())
+			assert.Empty(t, sup.NotifyCalls())
+		})
+	}
 }

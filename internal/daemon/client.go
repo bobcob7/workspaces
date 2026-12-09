@@ -74,10 +74,6 @@ type deliverResponse struct {
 	ID        string `json:"id,omitempty"`
 }
 
-type interruptResponse struct {
-	Interrupted bool `json:"interrupted"`
-}
-
 type startResponse struct {
 	PID int `json:"pid"`
 }
@@ -181,21 +177,6 @@ func (c *Client) SendRunner(ctx context.Context, id, text string) (session.Sent,
 		return session.Sent{}, err
 	}
 	return session.Sent{ID: res.ID, State: res.State}, nil
-}
-
-// DeliverRunner asks the daemon to write what the mailbox holds for the
-// claude-headless runner id now (POST /v1/runners/{id}/deliver).
-func (c *Client) DeliverRunner(ctx context.Context, id string) (session.Delivery, error) {
-	var res session.Delivery
-	err := c.do(ctx, http.MethodPost, runnerPath(id, "deliver"), struct{}{}, &res)
-	return res, err
-}
-
-// InterruptRunner ends the turn in flight of the claude-headless runner id
-// (POST /v1/runners/{id}/interrupt).
-func (c *Client) InterruptRunner(ctx context.Context, id string) error {
-	var res interruptResponse
-	return c.do(ctx, http.MethodPost, runnerPath(id, "interrupt"), struct{}{}, &res)
 }
 
 // ApproveRunner answers the claude-headless runner id's pending approval (POST

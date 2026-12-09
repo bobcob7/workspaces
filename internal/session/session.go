@@ -162,18 +162,6 @@ type Provider interface {
 	Events(ctx context.Context, ref Ref, cursor int64, limit int) ([]Event, int64, error)
 }
 
-// Interrupter is a provider that can end the current turn without ending the
-// process (design §6.2).
-type Interrupter interface {
-	Interrupt(ctx context.Context, ref Ref) error
-}
-
-// Deliverer is a provider that delivers the mailbox's queued messages to the
-// session on a nudge (design §6.5).
-type Deliverer interface {
-	Deliver(ctx context.Context, ref Ref) (Delivery, error)
-}
-
 // StopOptions controls how a session's process ends.
 type StopOptions struct {
 	Grace   time.Duration // interrupt and close stdin, wait this long before SIGTERM; 0 = 5 s

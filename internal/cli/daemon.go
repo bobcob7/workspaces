@@ -83,7 +83,7 @@ func (a *App) runDaemonRun(ctx context.Context, origin string) error {
 	store := mailsvc.NewNotifyingStore(mail.NewFileStore(cfg.StateDir, nil, mail.WithSingleWriter()))
 	sessions := claudehost.NewManager(a.headlessFactory(&cfg, store, log), 0)
 	sup := daemon.NewSupervisor(cfg, proc.Reader{}, daemon.OSStarter{}, sessions, log)
-	svc := a.mailService(store, sessions, log)
+	svc := a.mailService(store, sup, sessions, log)
 	err = daemon.Serve(daemon.WithVersion(ctx, a.version), paths, origin, sup, a.daemonEnvironments(log), log, daemon.WithMail(svc))
 	// A daemon that ends by a signal or the idle limit ends its headless
 	// sessions too; a stop request has already done it, and this is then a no-op.
@@ -132,9 +132,9 @@ func (a *App) headlessFactory(cfg *daemon.SupervisorConfig, store mail.Store, lo
 }
 
 // mailService is the daemon's mail service over store: the workspace tree
-// from the records, delivery woken by Notify, and a cancel's interrupt, both
-// through the headless sessions.
-func (a *App) mailService(store *mailsvc.NotifyingStore, sessions *claudehost.Manager, log *slog.Logger) *mailsvc.Service {
+// from the records; delivery woken and a cancel's interrupt through the
+// supervisor, a parent's decision handed to the session in process.
+func (a *App) mailService(store *mailsvc.NotifyingStore, sup *daemon.Supervisor, sessions *claudehost.Manager, log *slog.Logger) *mailsvc.Service {
 	tree := mailTree{
 		workspaces: a.workspaces, state: a.paths.State, log: log,
 		self: func() envscope.Ref {
@@ -144,28 +144,8 @@ func (a *App) mailService(store *mailsvc.NotifyingStore, sessions *claudehost.Ma
 			return localRef()
 		},
 	}
-	return mailsvc.New(store, tree, sessionNotifier{sessions: sessions, log: log}, time.Now,
-		mailsvc.WithInterrupter(sessions), mailsvc.WithLogger(log))
-}
-
-// sessionNotifier wakes a claude-headless session's delivery when mail for it
-// is stored. A workspace with no live session has nothing to wake.
-type sessionNotifier struct {
-	sessions *claudehost.Manager
-	log      *slog.Logger
-}
-
-// Notify asks workspace's session to deliver what the mailbox holds for it, in
-// the background: a store never waits for a model.
-func (n sessionNotifier) Notify(workspace string) {
-	if !n.sessions.Live(workspace) {
-		return
-	}
-	go func() {
-		if _, err := n.sessions.Deliver(context.Background(), workspace); err != nil {
-			n.log.Warn("delivering stored mail", "workspace", workspace, "error", err)
-		}
-	}()
+	return mailsvc.New(store, tree, sup, time.Now,
+		mailsvc.WithInterrupter(sup), mailsvc.WithApprover(sessions), mailsvc.WithLogger(log))
 }
 
 // supervisorConfig is the daemon's supervisor settings for this config

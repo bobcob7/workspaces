@@ -284,8 +284,6 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /v1/runners/{id}/start", s.handleStart)
 	mux.HandleFunc("POST /v1/runners/{id}/stop", s.handleStop)
 	mux.HandleFunc("POST /v1/runners/{id}/send", s.handleSend)
-	mux.HandleFunc("POST /v1/runners/{id}/deliver", s.handleDeliver)
-	mux.HandleFunc("POST /v1/runners/{id}/interrupt", s.handleInterrupt)
 	mux.HandleFunc("POST /v1/runners/{id}/approve", s.handleApprove)
 	mux.HandleFunc("POST /v1/shutdown", s.handleShutdown)
 	mux.HandleFunc("POST /v1/environments/reload", s.handleReloadEnvironments)
@@ -432,34 +430,6 @@ func (s *server) handleSend(w http.ResponseWriter, r *http.Request) {
 	// The line is on claude's stdin, which is not delivery: a line the model
 	// has not taken is lost when claude stops (constraints C5).
 	writeJSON(w, http.StatusOK, deliverResponse{Delivered: sent.State == string(mail.StateDelivered), State: sent.State, ID: sent.ID})
-}
-
-// handleDeliver writes what the mailbox holds for a claude-headless run now
-// (design §6.5).
-func (s *server) handleDeliver(w http.ResponseWriter, r *http.Request) {
-	var req struct{}
-	if !readBody(w, r, &req) {
-		return
-	}
-	d, err := s.sup.Deliver(r.Context(), r.PathValue("id"))
-	if err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, d)
-}
-
-// handleInterrupt ends the turn in flight of a claude-headless run.
-func (s *server) handleInterrupt(w http.ResponseWriter, r *http.Request) {
-	var req struct{}
-	if !readBody(w, r, &req) {
-		return
-	}
-	if err := s.sup.Interrupt(r.Context(), r.PathValue("id")); err != nil {
-		writeFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, interruptResponse{Interrupted: true})
 }
 
 // handleApprove answers a claude-headless run's pending approval.

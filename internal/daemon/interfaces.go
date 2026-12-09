@@ -33,8 +33,8 @@ type headlessSessions interface {
 	Resume(ctx context.Context, id string) error
 	Send(ctx context.Context, id, text string) (session.Sent, error)
 	Approve(ctx context.Context, id string, d session.Decision) error
-	// Deliver writes the messages the mailbox holds for id's session now.
-	Deliver(ctx context.Context, id string) (session.Delivery, error)
+	// Notify wakes id's delivery loop: mail for it was stored.
+	Notify(id string)
 	// Interrupt ends the turn in flight without ending the process.
 	Interrupt(ctx context.Context, id string) error
 	Stop(ctx context.Context, id string) error
@@ -69,10 +69,11 @@ type RunnerSupervisor interface {
 	Send(ctx context.Context, id, text string) (session.Sent, error)
 	// Approve answers a claude-headless run's pending approval.
 	Approve(ctx context.Context, id string, d session.Decision) error
-	// Deliver writes the messages the mailbox holds for a claude-headless run
-	// now (design §6.5).
-	Deliver(ctx context.Context, id string) (session.Delivery, error)
-	// Interrupt ends the turn a claude-headless run has in flight.
+	// Notify wakes a claude-headless run's delivery loop: mail for it was
+	// stored (design §6.2). It is the mail service's Notifier.
+	Notify(id string)
+	// Interrupt ends the turn a claude-headless run has in flight; the mail
+	// service calls it for a cancel.
 	Interrupt(ctx context.Context, id string) error
 	Idle() bool // no live runner
 	// Warnings are the configuration problems the daemon reports in its status.
@@ -274,10 +275,8 @@ func (NopSupervisor) Approve(context.Context, string, session.Decision) error {
 	return ErrNotSupervising
 }
 
-// Deliver is ErrNotSupervising.
-func (NopSupervisor) Deliver(context.Context, string) (session.Delivery, error) {
-	return session.Delivery{}, ErrNotSupervising
-}
+// Notify does nothing: a daemon with no supervisor holds no sessions.
+func (NopSupervisor) Notify(string) {}
 
 // Interrupt is ErrNotSupervising.
 func (NopSupervisor) Interrupt(context.Context, string) error { return ErrNotSupervising }

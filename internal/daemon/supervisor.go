@@ -915,14 +915,13 @@ func (s *Supervisor) Approve(ctx context.Context, id string, d session.Decision)
 	return headlessError(id, s.headless.Approve(ctx, id, d))
 }
 
-// Deliver writes the messages the mailbox holds for workspace id's claude-headless
-// session now, with Send's errors.
-func (s *Supervisor) Deliver(ctx context.Context, id string) (session.Delivery, error) {
-	if err := s.checkHeadless(id); err != nil {
-		return session.Delivery{}, err
+// Notify wakes the delivery loop of workspace id's claude-headless session: it
+// is the mail service's Notifier, so it never blocks and a workspace with no
+// live session has nothing to wake.
+func (s *Supervisor) Notify(id string) {
+	if s.headless != nil {
+		s.headless.Notify(id)
 	}
-	d, err := s.headless.Deliver(ctx, id)
-	return d, headlessError(id, err)
 }
 
 // Interrupt ends the turn in flight of workspace id's claude-headless session,

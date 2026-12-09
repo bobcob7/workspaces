@@ -21,12 +21,6 @@ var _ runnerDaemon = &runnerDaemonMock{}
 //			ApproveRunnerFunc: func(ctx context.Context, id string, d Decision) error {
 //				panic("mock out the ApproveRunner method")
 //			},
-//			DeliverRunnerFunc: func(ctx context.Context, id string) (Delivery, error) {
-//				panic("mock out the DeliverRunner method")
-//			},
-//			InterruptRunnerFunc: func(ctx context.Context, id string) error {
-//				panic("mock out the InterruptRunner method")
-//			},
 //			SendRunnerFunc: func(ctx context.Context, id string, text string) (Sent, error) {
 //				panic("mock out the SendRunner method")
 //			},
@@ -45,12 +39,6 @@ var _ runnerDaemon = &runnerDaemonMock{}
 type runnerDaemonMock struct {
 	// ApproveRunnerFunc mocks the ApproveRunner method.
 	ApproveRunnerFunc func(ctx context.Context, id string, d Decision) error
-
-	// DeliverRunnerFunc mocks the DeliverRunner method.
-	DeliverRunnerFunc func(ctx context.Context, id string) (Delivery, error)
-
-	// InterruptRunnerFunc mocks the InterruptRunner method.
-	InterruptRunnerFunc func(ctx context.Context, id string) error
 
 	// SendRunnerFunc mocks the SendRunner method.
 	SendRunnerFunc func(ctx context.Context, id string, text string) (Sent, error)
@@ -71,20 +59,6 @@ type runnerDaemonMock struct {
 			ID string
 			// D is the d argument value.
 			D Decision
-		}
-		// DeliverRunner holds details about calls to the DeliverRunner method.
-		DeliverRunner []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// ID is the id argument value.
-			ID string
-		}
-		// InterruptRunner holds details about calls to the InterruptRunner method.
-		InterruptRunner []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// ID is the id argument value.
-			ID string
 		}
 		// SendRunner holds details about calls to the SendRunner method.
 		SendRunner []struct {
@@ -112,12 +86,10 @@ type runnerDaemonMock struct {
 			ID string
 		}
 	}
-	lockApproveRunner   sync.RWMutex
-	lockDeliverRunner   sync.RWMutex
-	lockInterruptRunner sync.RWMutex
-	lockSendRunner      sync.RWMutex
-	lockStartRunner     sync.RWMutex
-	lockStopRunner      sync.RWMutex
+	lockApproveRunner sync.RWMutex
+	lockSendRunner    sync.RWMutex
+	lockStartRunner   sync.RWMutex
+	lockStopRunner    sync.RWMutex
 }
 
 // ApproveRunner calls ApproveRunnerFunc.
@@ -157,78 +129,6 @@ func (mock *runnerDaemonMock) ApproveRunnerCalls() []struct {
 	mock.lockApproveRunner.RLock()
 	calls = mock.calls.ApproveRunner
 	mock.lockApproveRunner.RUnlock()
-	return calls
-}
-
-// DeliverRunner calls DeliverRunnerFunc.
-func (mock *runnerDaemonMock) DeliverRunner(ctx context.Context, id string) (Delivery, error) {
-	if mock.DeliverRunnerFunc == nil {
-		panic("runnerDaemonMock.DeliverRunnerFunc: method is nil but runnerDaemon.DeliverRunner was just called")
-	}
-	callInfo := struct {
-		Ctx context.Context
-		ID  string
-	}{
-		Ctx: ctx,
-		ID:  id,
-	}
-	mock.lockDeliverRunner.Lock()
-	mock.calls.DeliverRunner = append(mock.calls.DeliverRunner, callInfo)
-	mock.lockDeliverRunner.Unlock()
-	return mock.DeliverRunnerFunc(ctx, id)
-}
-
-// DeliverRunnerCalls gets all the calls that were made to DeliverRunner.
-// Check the length with:
-//
-//	len(mockedrunnerDaemon.DeliverRunnerCalls())
-func (mock *runnerDaemonMock) DeliverRunnerCalls() []struct {
-	Ctx context.Context
-	ID  string
-} {
-	var calls []struct {
-		Ctx context.Context
-		ID  string
-	}
-	mock.lockDeliverRunner.RLock()
-	calls = mock.calls.DeliverRunner
-	mock.lockDeliverRunner.RUnlock()
-	return calls
-}
-
-// InterruptRunner calls InterruptRunnerFunc.
-func (mock *runnerDaemonMock) InterruptRunner(ctx context.Context, id string) error {
-	if mock.InterruptRunnerFunc == nil {
-		panic("runnerDaemonMock.InterruptRunnerFunc: method is nil but runnerDaemon.InterruptRunner was just called")
-	}
-	callInfo := struct {
-		Ctx context.Context
-		ID  string
-	}{
-		Ctx: ctx,
-		ID:  id,
-	}
-	mock.lockInterruptRunner.Lock()
-	mock.calls.InterruptRunner = append(mock.calls.InterruptRunner, callInfo)
-	mock.lockInterruptRunner.Unlock()
-	return mock.InterruptRunnerFunc(ctx, id)
-}
-
-// InterruptRunnerCalls gets all the calls that were made to InterruptRunner.
-// Check the length with:
-//
-//	len(mockedrunnerDaemon.InterruptRunnerCalls())
-func (mock *runnerDaemonMock) InterruptRunnerCalls() []struct {
-	Ctx context.Context
-	ID  string
-} {
-	var calls []struct {
-		Ctx context.Context
-		ID  string
-	}
-	mock.lockInterruptRunner.RLock()
-	calls = mock.calls.InterruptRunner
-	mock.lockInterruptRunner.RUnlock()
 	return calls
 }
 

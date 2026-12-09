@@ -19,7 +19,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/daemon"
 	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/mailsvc"
-	"github.com/bobcob7/workspaces/internal/session"
+	"github.com/bobcob7/workspaces/internal/proc"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
@@ -95,7 +95,8 @@ func withMailbox(t *testing.T, e *mockedApp) {
 func serveMail(t *testing.T, e *mockedApp, store *mailsvc.NotifyingStore) {
 	t.Helper()
 	log := slog.New(slog.DiscardHandler)
-	svc := e.app.mailService(store, claudehost.NewManager(nil, 0), log)
+	sessions := claudehost.NewManager(nil, 0)
+	svc := e.app.mailService(store, daemon.NewSupervisor(e.app.supervisorConfig("ws"), proc.Reader{}, daemon.OSStarter{}, sessions, log), sessions, log)
 	ctx, cancel := context.WithCancel(daemon.WithVersion(t.Context(), e.app.version))
 	t.Cleanup(cancel)
 	go func() {
@@ -578,38 +579,25 @@ func TestMachineMail_reply(t *testing.T) {
 		assert.Equal(t, mail.Decision{RequestID: req.ID, Allow: false, Message: "too risky"}, *stored[1].Decision)
 		assert.Equal(t, mail.StateAnswered, stateOf(t, e, req.ID))
 	})
-	t.Run("a decision on an approval_request of a child calls Approve with the child's request id", func(t *testing.T) {
-		for _, tc := range []struct {
-			flag, text string
-			want       session.Decision
-		}{
-			{"--allow", "", session.Decision{RequestID: "req-7", Allow: true, By: "parent:plan"}},
-			{"--deny", "too risky", session.Decision{RequestID: "req-7", Allow: false, Message: "too risky", By: "parent:plan"}},
-		} {
+	t.Run("a decision on an approval_request of a child is handed over by the daemon, not by the CLI", func(t *testing.T) {
+		for _, flag := range []string{"--allow", "--deny"} {
 			e := newMailApp(t)
-			dm := &runnerDaemonMock{ApproveRunnerFunc: func(context.Context, string, session.Decision) error { return nil }}
+			// No ApproveRunnerFunc: the CLI calling the runner routes would panic the mock.
+			dm := &runnerDaemonMock{}
 			e.app.dialDaemon = func(context.Context) (runnerDaemon, error) { return dm, nil }
 			req := seed(t, e, &mail.Message{
 				Kind: mail.KindApprovalRequest, From: agentParty("a"), To: agentParty("plan"), Body: "run touch?",
 				Data: []byte(`{"tool":"Bash","input":"{}","request_id":"req-7"}`),
 			})
-			args := []string{"reply", req.ID, tc.flag}
-			if tc.text != "" {
-				args = append(args, tc.text)
-			}
-			code, out := runMail(t, e, args...)
+			code, out := runMail(t, e, "reply", req.ID, flag)
 			require.Equal(t, exitOK, code, e.stderr.String())
-			assert.Empty(t, out["warnings"], tc.flag)
-			calls := dm.ApproveRunnerCalls()
-			require.Len(t, calls, 1, tc.flag)
-			assert.Equal(t, "a", calls[0].ID)
-			assert.Equal(t, tc.want, calls[0].D)
+			assert.Equal(t, "decision", out["kind"], flag)
+			assert.Empty(t, dm.ApproveRunnerCalls(), flag)
+			assert.Len(t, storedAll(t, e), 2, flag)
 		}
 	})
-	t.Run("an approval_request addressed to someone else is refused and Approve is not called", func(t *testing.T) {
+	t.Run("an approval_request addressed to someone else is refused", func(t *testing.T) {
 		e := newMailApp(t)
-		dm := &runnerDaemonMock{ApproveRunnerFunc: func(context.Context, string, session.Decision) error { return nil }}
-		e.app.dialDaemon = func(context.Context) (runnerDaemon, error) { return dm, nil }
 		req := seed(t, e, &mail.Message{
 			Kind: mail.KindApprovalRequest, From: agentParty("a"), To: agentParty("boss"), Body: "?",
 			Data: []byte(`{"request_id":"req-7"}`),
@@ -617,15 +605,10 @@ func TestMachineMail_reply(t *testing.T) {
 		code, _ := runMail(t, e, "reply", req.ID, "--allow")
 		assert.Equal(t, exitNotFound, code)
 		assert.Equal(t, "no_message", mailErrCode(t, e))
-		assert.Empty(t, dm.ApproveRunnerCalls())
 		assert.Len(t, storedAll(t, e), 1)
 	})
-	t.Run("a request the child no longer waits on is a warning, the decision stays stored", func(t *testing.T) {
-		e := newMailApp(t)
-		dm := &runnerDaemonMock{ApproveRunnerFunc: func(context.Context, string, session.Decision) error {
-			return &daemon.RemoteError{Code: "no_approval", Message: "none pending"}
-		}}
-		e.app.dialDaemon = func(context.Context) (runnerDaemon, error) { return dm, nil }
+	t.Run("a request the child no longer waits on is the service's warning, the decision stays stored", func(t *testing.T) {
+		e := newMailApp(t) // the daemon holds no session for the child
 		req := seed(t, e, &mail.Message{
 			Kind: mail.KindApprovalRequest, From: agentParty("a"), To: agentParty("plan"), Body: "?",
 			Data: []byte(`{"request_id":"req-7"}`),

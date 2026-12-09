@@ -44,11 +44,6 @@ type ClaudeHeadless struct {
 	workspaces map[string]string
 }
 
-var (
-	_ Interrupter = (*ClaudeHeadless)(nil)
-	_ Deliverer   = (*ClaudeHeadless)(nil)
-)
-
 // NewClaudeHeadless is the provider over daemon, for the runners under
 // stateDir (CONFIG_DIR/state).
 func NewClaudeHeadless(daemon runnerDaemon, stateDir string) *ClaudeHeadless {
@@ -85,31 +80,6 @@ func (p *ClaudeHeadless) Send(ctx context.Context, ref Ref, msg Message) error {
 		return fmt.Errorf("sending to %s: %w", ref.ID, p.translate(ref, err))
 	}
 	return nil
-}
-
-// Interrupt ends the session's turn in flight, leaving claude running.
-func (p *ClaudeHeadless) Interrupt(ctx context.Context, ref Ref) error {
-	id, err := p.workspace(ref)
-	if err != nil {
-		return err
-	}
-	if err := p.daemon.InterruptRunner(ctx, id); err != nil {
-		return fmt.Errorf("interrupting %s: %w", ref.ID, p.translate(ref, err))
-	}
-	return nil
-}
-
-// Deliver asks the daemon to write what the mailbox holds for the session now.
-func (p *ClaudeHeadless) Deliver(ctx context.Context, ref Ref) (Delivery, error) {
-	id, err := p.workspace(ref)
-	if err != nil {
-		return Delivery{}, err
-	}
-	d, err := p.daemon.DeliverRunner(ctx, id)
-	if err != nil {
-		return Delivery{}, fmt.Errorf("delivering to %s: %w", ref.ID, p.translate(ref, err))
-	}
-	return d, nil
 }
 
 // Approve answers the session's pending approval. ErrNoApproval when none is

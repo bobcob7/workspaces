@@ -11,6 +11,4 @@ type runnerDaemon interface {
 	StopRunner(ctx context.Context, id string) (bool, error)
 	SendRunner(ctx context.Context, id, text string) (Sent, error)
 	ApproveRunner(ctx context.Context, id string, d Decision) error
-	DeliverRunner(ctx context.Context, id string) (Delivery, error)
-	InterruptRunner(ctx context.Context, id string) error
 }

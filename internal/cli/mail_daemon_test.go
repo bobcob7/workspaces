@@ -17,6 +17,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/mailapi"
 	"github.com/bobcob7/workspaces/internal/mailsvc"
+	"github.com/bobcob7/workspaces/internal/proc"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
@@ -65,7 +66,8 @@ func TestApp_mailService(t *testing.T) {
 		app := mailTreeApp(t)
 		log := slog.New(slog.NewJSONHandler(io.Discard, nil))
 		store := mailsvc.NewNotifyingStore(mail.NewFileStore(app.paths.State, nil, mail.WithSingleWriter()))
-		svc := app.mailService(store, claudehost.NewManager(nil, 0), log)
+		sessions := claudehost.NewManager(nil, 0)
+		svc := app.mailService(store, daemon.NewSupervisor(app.supervisorConfig("ws"), proc.Reader{}, daemon.OSStarter{}, sessions, log), sessions, log)
 		ctx, cancel := context.WithCancel(t.Context())
 		t.Cleanup(cancel)
 		go func() {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/json/jsontext"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -13,10 +12,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/bobcob7/workspaces/internal/daemon"
 	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/mailapi"
-	"github.com/bobcob7/workspaces/internal/session"
 )
 
 // agentWorkspaceEnv is the variable the daemon sets in a headless child's
@@ -397,59 +394,14 @@ func (a *App) runMachineReply(ctx context.Context, id string, opts *mailReplyOpt
 		return newError(codeInternal, err)
 	}
 	req := mailapi.ReplyRequest{Caller: caller, ID: id, Body: body.text, Data: body.data, IdempotencyKey: key}
-	var asked *mailapi.Entry
 	if decide {
 		req.Allow = &opts.allow
-		asked = a.askedEntry(ctx, caller, id)
 	}
 	sent, err := callMail(ctx, a, mailCall{key: key}, func(c mailClient) (mailapi.Sent, error) { return c.MailReply(ctx, req) })
 	if err != nil {
 		return err
 	}
-	out := a.sentJSON(&sent)
-	if sent.Kind == mail.KindDecision && !sent.Duplicate && asked != nil {
-		d := session.Decision{Allow: opts.allow, Message: strings.TrimSpace(body.text)}
-		if warning := a.approveChild(ctx, asked, &d); warning != "" {
-			out.Warnings = append(out.Warnings, warning)
-		}
-	}
-	return a.writeJSON(out)
-}
-
-// askedEntry is message id as the caller sees it, or nil when it can't be read:
-// the reply that follows reports what is wrong with it.
-func (a *App) askedEntry(ctx context.Context, caller mailapi.Caller, id string) *mailapi.Entry {
-	req := mailapi.InboxRequest{Caller: caller, ID: id, All: true}
-	got, err := callMail(ctx, a, mailCall{}, func(c mailClient) (mailapi.Inbox, error) { return c.MailInbox(ctx, req) })
-	if err != nil || len(got.Messages) != 1 {
-		return nil
-	}
-	return &got.Messages[0]
-}
-
-// approveChild hands the parent's decision on approval request q to the child's
-// session, which answers claude with it (design §6.2, decision 3). The decision
-// is already stored; a failure here is a warning, since a request that timed
-// out was denied by the child already.
-func (a *App) approveChild(ctx context.Context, q *mailapi.Entry, d *session.Decision) string {
-	var data struct {
-		RequestID string `json:"request_id"`
-	}
-	if q.Kind != mail.KindApprovalRequest || q.From.Kind != mailapi.KindAgent || q.From.Environment != "" || json.Unmarshal(q.Data, &data) != nil || data.RequestID == "" {
-		return ""
-	}
-	d.RequestID, d.By = data.RequestID, "parent:"+q.To.Workspace
-	client, err := a.dialDaemon(ctx)
-	if err == nil {
-		err = client.ApproveRunner(ctx, q.From.Workspace, *d)
-	}
-	if err == nil {
-		return ""
-	}
-	if remote, ok := errors.AsType[*daemon.RemoteError](err); ok && (remote.Code == "no_approval" || remote.Code == "session_not_running") {
-		return q.From.Workspace + " is no longer waiting on this request (it timed out and was denied, or the session ended); the decision is stored"
-	}
-	return fmt.Sprintf("the decision is stored but %s could not be told: %v", q.From.Workspace, err)
+	return a.writeJSON(a.sentJSON(&sent))
 }
 
 // ---- inbox ----
