@@ -188,6 +188,23 @@ func (r *rig) events(t *testing.T, kind string) []map[string]any {
 	return out
 }
 
+// splitStarts groups the fake's file by START line. The fake creates the file
+// before it writes, so a reader can see it empty or mid-write: blank lines and
+// lines before the first START are skipped instead of indexing a missing start.
+func splitStarts(data string) [][]string {
+	var out [][]string
+	for line := range strings.SplitSeq(data, "\n") {
+		switch {
+		case line == "START":
+			out = append(out, nil)
+		case line == "" || len(out) == 0:
+		default:
+			out[len(out)-1] = append(out[len(out)-1], line)
+		}
+	}
+	return out
+}
+
 // starts returns each claude start's argv recorded by the fake; none if the
 // fake never ran.
 func (r *rig) starts(t *testing.T) [][]string {
@@ -197,15 +214,7 @@ func (r *rig) starts(t *testing.T) [][]string {
 		return nil
 	}
 	require.NoError(t, err)
-	var out [][]string
-	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
-		if line == "START" {
-			out = append(out, nil)
-			continue
-		}
-		out[len(out)-1] = append(out[len(out)-1], line)
-	}
-	return out
+	return splitStarts(string(data))
 }
 
 // stdinLog returns what each fake process read: one slice of "LINE <marker>
@@ -217,15 +226,7 @@ func (r *rig) stdinLog(t *testing.T) [][]string {
 		return nil
 	}
 	require.NoError(t, err)
-	var out [][]string
-	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
-		if line == "START" {
-			out = append(out, nil)
-			continue
-		}
-		out[len(out)-1] = append(out[len(out)-1], line)
-	}
-	return out
+	return splitStarts(string(data))
 }
 
 func (r *rig) marker(t *testing.T) *InFlight {
@@ -911,6 +912,28 @@ func TestSession_secrets(t *testing.T) {
 		raw, err := os.ReadFile(filepath.Join(r.files.Dir, "stream.jsonl"))
 		require.NoError(t, err)
 		assert.Contains(t, string(raw), "token=[redacted]")
+	})
+}
+
+func TestRig_logReaders(t *testing.T) {
+	t.Parallel()
+	t.Run("an empty argv file is no starts, not a panic", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "auto")
+		require.NoError(t, os.WriteFile(r.argv, nil, 0o600))
+		assert.Empty(t, r.starts(t))
+	})
+	t.Run("an empty stdin log is no starts, not a panic", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "auto")
+		require.NoError(t, os.WriteFile(r.log, nil, 0o600))
+		assert.Empty(t, r.stdinLog(t))
+	})
+	t.Run("lines before the first START are ignored", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "auto")
+		require.NoError(t, os.WriteFile(r.argv, []byte("stray\nSTART\n-p\n"), 0o600))
+		assert.Equal(t, [][]string{{"-p"}}, r.starts(t))
 	})
 }
 
