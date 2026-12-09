@@ -804,6 +804,7 @@ Exit codes for `ws machine wiki` are in [Errors](#errors).
 | `spawn --runner ws`: the endpoint isn't in `config.toml` | `endpoint_unknown` | 3 |
 | `spawn --runner ws`: the endpoint is unreachable, or the model has no tools | `endpoint_unreachable`, `model_without_tools` | 1 |
 | `spawn --runner ws`: the model isn't served by the endpoint | `model_not_served` | 3 |
+| `send`, `ask`, `reply`, `inbox`: the ws daemon, which owns the mail, is not running: nothing was stored (`inbox` read nothing). Ask the person to start it, then retry; with `details.idempotency_key` the message may have been stored: run `ws machine inbox --all` | `daemon_unavailable` | 1 |
 | `spawn --runner ws`: no daemon answers, or the runner didn't write its status within 10 s | `daemon_unavailable`, `runner_failed` | 1 |
 | Workspace not found; for `wait`, also not a gone child with a result; a removed remote child whose copy lacks the caller as an ancestor (deliberately not `not_descendant`, which a live one gets, so another tree's removed child isn't confirmed) | `workspace_not_found` | 3 |
 | `rm` or `wait` of a workspace that isn't the caller's descendant | `not_descendant` | 4 |

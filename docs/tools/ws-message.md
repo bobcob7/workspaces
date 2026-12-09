@@ -64,6 +64,7 @@ reach.
 | No text, a `--kind` a person doesn't send, or a bad flag | `usage` | 2 |
 | Text over 32 KiB | `message_too_large` | 2 |
 | A message that takes no answer, or is already answered | `not_a_question`, `already_answered` | 4 |
+| The ws daemon, which owns the mail, is not running: nothing was stored (`list` read nothing). Ask the person to start it, then retry; with `details.idempotency_key` the message may have been stored: run `ws message list` | `daemon_unavailable` | 1 |
 
 ## Examples
 

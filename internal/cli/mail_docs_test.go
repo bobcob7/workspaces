@@ -75,7 +75,43 @@ func TestMailGuidesDocumentDaemonUnavailable(t *testing.T) {
 			}
 			require.NotEmpty(t, row, "%s has no daemon_unavailable row in its error table", name)
 			assert.Contains(t, row, "| 1 |", "daemon_unavailable in %s is not exit 1", name)
-			assert.Contains(t, row, "nothing was stored", "%s doesn't say nothing was stored", name)
+			want := "nothing was stored"
+			if readOnlyMailGuides[name] {
+				want = "nothing was read"
+			}
+			assert.Contains(t, row, want, "%s doesn't say %q", name, want)
+		})
+	}
+}
+
+// readOnlyMailGuides are the guides of verbs that only read the mailbox.
+var readOnlyMailGuides = map[string]bool{
+	"ws-machine-inbox.md": true,
+	"ws-message-list.md":  true,
+}
+
+// TestToolPagesDocumentDaemonUnavailable fails when a docs/tools page of the
+// mail verbs has no daemon_unavailable row that is about mail (design §4.11).
+func TestToolPagesDocumentDaemonUnavailable(t *testing.T) {
+	for page, verb := range map[string]string{
+		"ws-machine.md": "`send`",
+		"ws-message.md": "ws message",
+	} {
+		t.Run(page, func(t *testing.T) {
+			data, err := os.ReadFile(filepath.Join("..", "..", "docs", "tools", page))
+			require.NoError(t, err, page)
+			var found bool
+			for line := range strings.SplitSeq(string(data), "\n") {
+				if !strings.HasPrefix(line, "|") || !strings.Contains(line, "`daemon_unavailable`") ||
+					!strings.Contains(line, verb) || !strings.Contains(line, "mail") {
+					continue
+				}
+				found = true
+				assert.Contains(t, line, "| 1 |", "daemon_unavailable mail row in %s is not exit 1", page)
+				assert.Contains(t, line, "nothing was stored", "%s row doesn't say nothing was stored", page)
+				assert.Contains(t, line, "idempotency_key", "%s row lacks the idempotency_key hint", page)
+			}
+			assert.True(t, found, "%s has no mail daemon_unavailable row", page)
 		})
 	}
 }
