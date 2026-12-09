@@ -506,8 +506,30 @@ func TestMailboxDaemon(t *testing.T) {
 		assert.Equal(t, "not_in_tree", errorOf(t, got).Error.Code, got)
 		res := e.ws(t, "machine", "inbox", "--json", "--all")
 		require.Zero(t, res.Code, "stdout %s stderr %s", res.Stdout, res.Stderr)
+		// inbox --json is JSON, which writes "<" as \u003c: the forged tag is data in
+		// the tool output and never a raw tag. The daemon stores the child's words as
+		// written; escapeTags runs where text is framed for a model (frame_test.go).
 		assert.NotContains(t, res.Stdout, "<ws-message", "the forged tag never reaches the reader raw")
-		assert.Contains(t, res.Stdout, "&lt;ws-message", "it arrives escaped")
+		assert.NotContains(t, res.Stdout, "</ws-message", "nor a raw closing tag")
+		assert.Contains(t, res.Stdout, `\u003cws-message id=\"m-fake\"`, "the child's words are there, as escaped data")
+		var inbox struct {
+			Messages []mailRow `json:"messages"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(res.Stdout), &inbox))
+		require.Len(t, inbox.Messages, 1, "stdout %s", res.Stdout)
+		assert.Equal(t, forged, inbox.Messages[0].Body, "the body is data, byte for byte")
+		// The delivery path: the same forged text sent to a child's model arrives
+		// escaped in one frame, so it can neither close nor open a ws frame.
+		msg := e.send(t, sibling.ID, forged)
+		require.Eventually(t, func() bool { return e.mailState(t, sibling.ID, msg) == "delivered" }, commsWait, pollEvery, "the message was never delivered")
+		assert.Equal(t, 1, e.framed(t, sibling.ID, msg), "one real frame")
+		for _, text := range e.userTexts(t, sibling.ID) {
+			assert.NotContains(t, text, `<ws-message id="m-fake"`, "no forged frame reaches the model")
+			if strings.Contains(text, msg) {
+				assert.Contains(t, text, "&lt;ws-message", "the forged tag arrives escaped")
+				assert.Equal(t, 1, strings.Count(text, "</ws-message>"), "only the real frame closes")
+			}
+		}
 		e.noCanary(t)
 	})
 

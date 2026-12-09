@@ -136,6 +136,32 @@ func (e *hlEnv) framed(t *testing.T, id, msg string) int {
 	return n
 }
 
+// toolSeen counts the child's tool_result events that carry message msg: the
+// answer to a waiting ask comes back as the ask's tool result.
+func (e *hlEnv) toolSeen(t *testing.T, id, msg string) int {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(e.configDir, "state", id, "runner", "transcript.jsonl"))
+	require.NoError(t, err)
+	n := 0
+	for line := range strings.SplitSeq(string(data), "\n") {
+		var ev struct {
+			Kind string `json:"kind"`
+			Text string `json:"text"`
+		}
+		if json.Unmarshal([]byte(line), &ev) == nil && ev.Kind == "tool_result" && strings.Contains(ev.Text, msg) {
+			n++
+		}
+	}
+	return n
+}
+
+// seen counts how often the model was shown message msg: as a tool result or
+// as a frame.
+func (e *hlEnv) seen(t *testing.T, id, msg string) int {
+	t.Helper()
+	return e.toolSeen(t, id, msg) + e.framed(t, id, msg)
+}
+
 // spawnBusy spawns a child with the bypass role whose first turn is a Bash tool
 // that runs seconds seconds, and returns once the tool runs. Strict would deny
 // python3, and the child must be mid-tool for a message to wait at the boundary.
@@ -174,7 +200,7 @@ func (e *hlEnv) send(t *testing.T, id, text string) string {
 }
 
 func TestComms(t *testing.T) {
-	t.Run("a child asks, wait returns input, the reply reaches it framed and it finishes PASS", func(t *testing.T) {
+	t.Run("a child asks, wait returns input, the reply reaches it exactly once and it finishes PASS", func(t *testing.T) {
 		e := newHLEnv(t)
 		id := e.spawn(t, "ASK:which database?")
 		item, res := e.wait(t, id)
@@ -199,16 +225,18 @@ func TestComms(t *testing.T) {
 		reply := e.ws(t, "machine", "reply", "--json", question.ID, "use sqlite")
 		require.Zero(t, reply.Code, "stdout %s stderr %s", reply.Stdout, reply.Stderr)
 		answer := replyID(t, reply.Stdout)
-		// The ask returns the answer to the model as its tool result, which reads it
-		// before the echo's "delivered" receipt lands, so the folded state may skip
-		// "delivered" for "read". The receipt must still be recorded.
+		// Design 4.3: "delivered: ... a pull verb printed it to the recipient (inbox, ask
+		// --wait ...)". A reply to a waiting ask is taken with the ask's tool result, so
+		// the answer reaches the model once, there, and the daemon injects no second
+		// <ws-message> frame. The folded state is monotonic, so "delivered" may fold to
+		// "read" at once; the receipt stays in the log.
 		require.Eventually(t, func() bool { return e.receipted(t, answer, "delivered") }, commsWait, pollEvery, "the answer was never delivered")
+		require.Eventually(t, func() bool { return e.seen(t, id, answer) >= 1 }, commsWait, pollEvery, "the child never saw the answer")
 		assert.Contains(t, []string{"delivered", "read"}, e.mailState(t, id, answer), "the folded state never falls behind delivered")
-		assert.Equal(t, 1, e.framed(t, id, answer), "the answer reached claude as one <ws-message>")
-		assert.Equal(t, 1, e.taken(t, id, answer), "and the model took it")
-		// The answer is absorbed with the ask's tool result, so the fake's last-text rule
-		// answers "done:". The next instruction is what finishes the child.
+		// The fake's last-text rule answers "done:" and the turn ends; once it is idle
+		// nothing else may still be on its way, so a second delivery would show now.
 		e.waitIdle(t, id)
+		assert.Equal(t, 1, e.seen(t, id, answer), "exactly once: as the ask's tool result or as one frame, never twice")
 		e.send(t, id, "RESULT:PASS")
 		item, res = e.wait(t, id)
 		assert.Equal(t, "pass", item.Outcome, "stdout %s stderr %s", res.Stdout, res.Stderr)
