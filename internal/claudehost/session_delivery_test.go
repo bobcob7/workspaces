@@ -301,7 +301,7 @@ func TestSession_Reconcile_resendsUnechoedMessagesOnce(t *testing.T) {
 		require.Equal(t, mail.StateWritten, r.entry(t).State)
 		shutdown(t, s) // the daemon goes down with the line not taken (C5)
 		r.cfg.RunnerEnv["FAKECLAUDE_ECHO"] = "1"
-		r.open(t) // the restart reconciles
+		s = r.open(t) // the restart reconciles
 		require.Eventually(t, func() bool { return r.entry(t).State == mail.StateDelivered }, waitFor, 10*time.Millisecond)
 		time.Sleep(200 * time.Millisecond)
 		assert.Equal(t, 1, r.countInLog(t, `"state":"queued"`))
@@ -309,6 +309,11 @@ func TestSession_Reconcile_resendsUnechoedMessagesOnce(t *testing.T) {
 		assert.Len(t, r.events(t, "message_in"), 1)
 		want := mail.UUIDFor(sent.ID)
 		assert.Equal(t, []string{uuidsOf(t, uuids)[0], want, want}, uuidsOf(t, uuids), "written once before the restart and once after, one uuid")
+		shutdown(t, s)
+		r.open(t) // a second restart, after the echo
+		time.Sleep(300 * time.Millisecond)
+		assert.Equal(t, []string{uuidsOf(t, uuids)[0], want, want}, uuidsOf(t, uuids), "the second restart writes nothing")
+		assert.Equal(t, 1, r.countInLog(t, `"state":"delivered"`))
 	})
 	t.Run("an echo in stream.jsonl with no receipt makes the message delivered and it is not written again", func(t *testing.T) {
 		t.Parallel()
