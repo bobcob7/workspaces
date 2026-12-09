@@ -1,6 +1,9 @@
 package mailsvc
 
 import (
+	"context"
+	"encoding/json/jsontext"
+	"errors"
 	"testing"
 	"time"
 
@@ -9,6 +12,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/mailapi"
+	"github.com/bobcob7/workspaces/internal/session"
 )
 
 // asked stores a question (or kind) from kid to boss.
@@ -232,4 +236,94 @@ func askedPerson(f *fixture, kind mail.Kind) mail.Entry {
 		Kind: kind, From: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"},
 		To: mail.Party{Kind: mail.PartyPerson}, Body: "ok?",
 	}, mail.StateQueued)
+}
+
+// approval stores an approval request from kid to boss that carries claude's request id.
+func approval(f *fixture, data string) mail.Entry {
+	return f.mem.add(mail.Message{
+		Kind: mail.KindApprovalRequest, From: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"},
+		To: mail.Party{Kind: mail.PartyAgent, Workspace: "boss"}, Body: "approve?", Data: jsontext.Value(data),
+	}, mail.StateRead)
+}
+
+func TestServiceReply_approves(t *testing.T) {
+	t.Run("a parent's allow approves the child's session once, in process", func(t *testing.T) {
+		f := newFixture(t)
+		q := approval(f, `{"tool":"Bash","request_id":"req-1"}`)
+		got, err := f.svc.Reply(t.Context(), agent("boss"), mailapi.ReplyRequest{ID: q.ID, Body: " ok ", Allow: new(true)})
+		require.NoError(t, err)
+		assert.Empty(t, got.Warnings)
+		calls := f.appr.ApproveCalls()
+		require.Len(t, calls, 1)
+		assert.Equal(t, "kid", calls[0].Workspace)
+		assert.Equal(t, session.Decision{RequestID: "req-1", Allow: true, Message: "ok", By: "parent:boss"}, calls[0].D)
+	})
+	t.Run("a deny is handed over as a deny", func(t *testing.T) {
+		f := newFixture(t)
+		q := approval(f, `{"request_id":"req-2"}`)
+		_, err := f.svc.Reply(t.Context(), agent("boss"), mailapi.ReplyRequest{ID: q.ID, Allow: new(false)})
+		require.NoError(t, err)
+		require.Len(t, f.appr.ApproveCalls(), 1)
+		assert.False(t, f.appr.ApproveCalls()[0].D.Allow)
+	})
+	t.Run("a repeat with the same key does not approve again", func(t *testing.T) {
+		f := newFixture(t)
+		q := approval(f, `{"request_id":"req-1"}`)
+		req := mailapi.ReplyRequest{ID: q.ID, Allow: new(true), IdempotencyKey: "k1"}
+		_, err := f.svc.Reply(t.Context(), agent("boss"), req)
+		require.NoError(t, err)
+		again, err := f.svc.Reply(t.Context(), agent("boss"), req)
+		require.NoError(t, err)
+		assert.True(t, again.Duplicate)
+		assert.Len(t, f.appr.ApproveCalls(), 1)
+	})
+	t.Run("a request without claude's request id, and an answer to a question, approve nothing", func(t *testing.T) {
+		f := newFixture(t)
+		q := approval(f, `{"tool":"Bash"}`)
+		_, err := f.svc.Reply(t.Context(), agent("boss"), mailapi.ReplyRequest{ID: q.ID, Allow: new(true)})
+		require.NoError(t, err)
+		qq := asked(f, mail.KindQuestion, mail.StateRead)
+		_, err = f.svc.Reply(t.Context(), agent("boss"), mailapi.ReplyRequest{ID: qq.ID, Body: "v2"})
+		require.NoError(t, err)
+		assert.Empty(t, f.appr.ApproveCalls())
+	})
+	t.Run("a child on another environment is not approved from here", func(t *testing.T) {
+		f := newFixture(t)
+		q := f.mem.add(mail.Message{
+			Kind: mail.KindApprovalRequest, From: mail.Party{Kind: mail.PartyAgent, Workspace: "kid", Environment: "box"},
+			To: mail.Party{Kind: mail.PartyAgent, Workspace: "boss"}, Body: "approve?", Data: jsontext.Value(`{"request_id":"req-1"}`),
+		}, mail.StateRead)
+		_, err := f.svc.Reply(t.Context(), agent("boss"), mailapi.ReplyRequest{ID: q.ID, Allow: new(true)})
+		require.NoError(t, err)
+		assert.Empty(t, f.appr.ApproveCalls())
+	})
+	t.Run("a request that is no longer pending is a warning, and the decision stays stored", func(t *testing.T) {
+		for _, gone := range []error{session.ErrNoApproval, session.ErrNoSession, session.ErrNotRunning} {
+			f := newFixture(t)
+			f.appr.ApproveFunc = func(context.Context, string, session.Decision) error { return gone }
+			q := approval(f, `{"request_id":"req-1"}`)
+			got, err := f.svc.Reply(t.Context(), agent("boss"), mailapi.ReplyRequest{ID: q.ID, Allow: new(true)})
+			require.NoError(t, err)
+			require.Len(t, got.Warnings, 1)
+			assert.Contains(t, got.Warnings[0], "kid is no longer waiting on this request")
+			assert.Equal(t, mail.KindDecision, f.mem.appends[len(f.mem.appends)-1].Kind)
+		}
+	})
+	t.Run("any other failure is a warning that names it", func(t *testing.T) {
+		f := newFixture(t)
+		f.appr.ApproveFunc = func(context.Context, string, session.Decision) error { return errors.New("boom") }
+		q := approval(f, `{"request_id":"req-1"}`)
+		got, err := f.svc.Reply(t.Context(), agent("boss"), mailapi.ReplyRequest{ID: q.ID, Allow: new(true)})
+		require.NoError(t, err)
+		require.Len(t, got.Warnings, 1)
+		assert.Contains(t, got.Warnings[0], "the decision is stored but kid could not be told: boom")
+	})
+	t.Run("a service with no approver only stores the decision", func(t *testing.T) {
+		f := newFixture(t)
+		svc := New(f.store, f.tree, f.notify, func() time.Time { return testNow })
+		q := approval(f, `{"request_id":"req-1"}`)
+		got, err := svc.Reply(t.Context(), agent("boss"), mailapi.ReplyRequest{ID: q.ID, Allow: new(true)})
+		require.NoError(t, err)
+		assert.Equal(t, mail.KindDecision, got.Kind)
+	})
 }

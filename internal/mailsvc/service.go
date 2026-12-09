@@ -32,6 +32,7 @@ type Service struct {
 	notify    Notifier
 	clock     func() time.Time
 	interrupt Interrupter
+	approver  Approver
 	log       *slog.Logger
 	polls     *pollSet
 	changes   *NotifyingStore
@@ -43,6 +44,10 @@ type Option func(*Service)
 // WithInterrupter sets what Cancel calls to stop the recipient's turn. Without
 // it a cancel is stored and the recipient is notified, nothing more.
 func WithInterrupter(i Interrupter) Option { return func(s *Service) { s.interrupt = i } }
+
+// WithApprover sets what Reply calls to hand a parent's decision on an approval
+// request to the child's session. Without it a decision is only stored.
+func WithApprover(a Approver) Option { return func(s *Service) { s.approver = a } }
 
 // WithLogger sets the logger; the default discards.
 func WithLogger(l *slog.Logger) Option { return func(s *Service) { s.log = l } }

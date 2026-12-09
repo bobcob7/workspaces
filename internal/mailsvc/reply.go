@@ -2,10 +2,14 @@ package mailsvc
 
 import (
 	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/mailapi"
+	"github.com/bobcob7/workspaces/internal/session"
 )
 
 // Reply stores the answer to a question, or the decision on an approval
@@ -46,7 +50,39 @@ func (s *Service) Reply(ctx context.Context, c Identity, r mailapi.ReplyRequest)
 	if err != nil {
 		return mailapi.Sent{}, err
 	}
-	return s.sentOf(&f, &entry, dup, ""), nil
+	sent := s.sentOf(&f, &entry, dup, "")
+	if !dup && msg.Kind == mail.KindDecision {
+		if w := s.approve(ctx, &q, msg.Decision, &f.party); w != "" {
+			sent.Warnings = append(sent.Warnings, w)
+		}
+	}
+	return sent, nil
+}
+
+// approve hands the parent's decision d on approval request q to the child's
+// session, which answers claude with it (design §6.2, decision 3). The decision
+// is already stored, so a failure is a warning: a request that timed out was
+// denied by the child already. A child on another environment is answered by
+// that machine's own service.
+func (s *Service) approve(ctx context.Context, q *mail.Entry, d *mail.Decision, by *mail.Party) string {
+	var data struct {
+		RequestID string `json:"request_id"`
+	}
+	if s.approver == nil || q.From.Kind != mail.PartyAgent || q.From.Environment != "" || json.Unmarshal(q.Data, &data) != nil || data.RequestID == "" {
+		return ""
+	}
+	child := q.From.Workspace
+	err := s.approver.Approve(ctx, child, session.Decision{
+		RequestID: data.RequestID, Allow: d.Allow, Message: d.Message, By: "parent:" + by.Workspace,
+	})
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, session.ErrNoApproval), errors.Is(err, session.ErrNoSession), errors.Is(err, session.ErrNotRunning):
+		return child + " is no longer waiting on this request (it timed out and was denied, or the session ended); the decision is stored"
+	default:
+		return fmt.Sprintf("the decision is stored but %s could not be told: %v", child, err)
+	}
 }
 
 // personRoot is the mailbox that holds a person's message, from a workspace of

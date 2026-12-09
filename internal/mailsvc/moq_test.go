@@ -6,6 +6,7 @@ package mailsvc
 import (
 	"context"
 	"github.com/bobcob7/workspaces/internal/mail"
+	"github.com/bobcob7/workspaces/internal/session"
 	"sync"
 )
 
@@ -582,5 +583,83 @@ func (mock *InterrupterMock) InterruptCalls() []struct {
 	mock.lockInterrupt.RLock()
 	calls = mock.calls.Interrupt
 	mock.lockInterrupt.RUnlock()
+	return calls
+}
+
+// Ensure, that ApproverMock does implement Approver.
+// If this is not the case, regenerate this file with moq.
+var _ Approver = &ApproverMock{}
+
+// ApproverMock is a mock implementation of Approver.
+//
+//	func TestSomethingThatUsesApprover(t *testing.T) {
+//
+//		// make and configure a mocked Approver
+//		mockedApprover := &ApproverMock{
+//			ApproveFunc: func(ctx context.Context, workspace string, d session.Decision) error {
+//				panic("mock out the Approve method")
+//			},
+//		}
+//
+//		// use mockedApprover in code that requires Approver
+//		// and then make assertions.
+//
+//	}
+type ApproverMock struct {
+	// ApproveFunc mocks the Approve method.
+	ApproveFunc func(ctx context.Context, workspace string, d session.Decision) error
+
+	// calls tracks calls to the methods.
+	calls struct {
+		// Approve holds details about calls to the Approve method.
+		Approve []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Workspace is the workspace argument value.
+			Workspace string
+			// D is the d argument value.
+			D session.Decision
+		}
+	}
+	lockApprove sync.RWMutex
+}
+
+// Approve calls ApproveFunc.
+func (mock *ApproverMock) Approve(ctx context.Context, workspace string, d session.Decision) error {
+	if mock.ApproveFunc == nil {
+		panic("ApproverMock.ApproveFunc: method is nil but Approver.Approve was just called")
+	}
+	callInfo := struct {
+		Ctx       context.Context
+		Workspace string
+		D         session.Decision
+	}{
+		Ctx:       ctx,
+		Workspace: workspace,
+		D:         d,
+	}
+	mock.lockApprove.Lock()
+	mock.calls.Approve = append(mock.calls.Approve, callInfo)
+	mock.lockApprove.Unlock()
+	return mock.ApproveFunc(ctx, workspace, d)
+}
+
+// ApproveCalls gets all the calls that were made to Approve.
+// Check the length with:
+//
+//	len(mockedApprover.ApproveCalls())
+func (mock *ApproverMock) ApproveCalls() []struct {
+	Ctx       context.Context
+	Workspace string
+	D         session.Decision
+} {
+	var calls []struct {
+		Ctx       context.Context
+		Workspace string
+		D         session.Decision
+	}
+	mock.lockApprove.RLock()
+	calls = mock.calls.Approve
+	mock.lockApprove.RUnlock()
 	return calls
 }

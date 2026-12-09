@@ -4,9 +4,10 @@ import (
 	"context"
 
 	"github.com/bobcob7/workspaces/internal/mail"
+	"github.com/bobcob7/workspaces/internal/session"
 )
 
-//go:generate go tool moq -out moq_test.go . Store Tree Notifier Interrupter
+//go:generate go tool moq -out moq_test.go . Store Tree Notifier Interrupter Approver
 
 // Store is the mailbox the service writes: mail.Store, which the daemon builds
 // as the single-writer FileStore (design §4.4).
@@ -42,4 +43,12 @@ type Notifier interface{ Notify(workspace string) }
 // interrupt and the cancel frame stay in claudehost (design §6.2).
 type Interrupter interface {
 	Interrupt(ctx context.Context, workspace string) error
+}
+
+// Approver answers a pending approval request of workspace's session with a
+// parent's decision, in process (design §6.2, decision 3). The session refuses
+// a decision that is not the parent's and one for a request that is no longer
+// pending, and a request a deny rule settles was never asked.
+type Approver interface {
+	Approve(ctx context.Context, workspace string, d session.Decision) error
 }

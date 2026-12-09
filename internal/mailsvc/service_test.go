@@ -13,6 +13,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/mailapi"
+	"github.com/bobcob7/workspaces/internal/session"
 )
 
 var testNow = time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
@@ -193,6 +194,7 @@ type fixture struct {
 	store  *StoreMock
 	notify *NotifierMock
 	intr   *InterrupterMock
+	appr   *ApproverMock
 	tree   *fakeTree
 }
 
@@ -202,9 +204,10 @@ func newFixture(t *testing.T) *fixture {
 	store := &StoreMock{AppendFunc: mem.append, ReceiptFunc: mem.receipt, QueryFunc: mem.query}
 	notify := &NotifierMock{NotifyFunc: func(string) {}}
 	intr := &InterrupterMock{InterruptFunc: func(context.Context, string) error { return nil }}
+	appr := &ApproverMock{ApproveFunc: func(context.Context, string, session.Decision) error { return nil }}
 	tree := newTree()
-	svc := New(store, tree, notify, func() time.Time { return testNow }, WithInterrupter(intr))
-	return &fixture{svc: svc, mem: mem, store: store, notify: notify, intr: intr, tree: tree}
+	svc := New(store, tree, notify, func() time.Time { return testNow }, WithInterrupter(intr), WithApprover(appr))
+	return &fixture{svc: svc, mem: mem, store: store, notify: notify, intr: intr, appr: appr, tree: tree}
 }
 
 func agent(ws string) Identity { return Identity{Kind: mailapi.KindAgent, Workspace: ws} }
