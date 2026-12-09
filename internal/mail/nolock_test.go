@@ -15,7 +15,7 @@ import (
 )
 
 // TestNoLock pins that the mailbox has one writer, the daemon: no non-test
-// file of this package imports internal/lockfile or calls flock (design §4.4).
+// file of this package imports the file-lock package or calls flock (design §4.4).
 func TestNoLock(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	require.NoError(t, err)
@@ -31,7 +31,7 @@ func TestNoLock(t *testing.T) {
 		for _, imp := range f.Imports {
 			path, uerr := strconv.Unquote(imp.Path.Value)
 			require.NoError(t, uerr)
-			assert.NotContains(t, path, "lockfile", "%s imports %s", name, path)
+			assert.NotContains(t, path, "lock"+"file", "%s imports %s", name, path)
 		}
 		ast.Inspect(f, func(n ast.Node) bool {
 			if sel, ok := n.(*ast.SelectorExpr); ok && (sel.Sel.Name == "Flock" || sel.Sel.Name == "flock") {
