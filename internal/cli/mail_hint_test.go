@@ -3,8 +3,6 @@ package cli
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -153,8 +151,7 @@ func TestMailHint_daemonDown(t *testing.T) {
 		assert.Empty(t, hintWarnings(t, out))
 		require.NotEmpty(t, autostarts)
 		assert.NotContains(t, autostarts, true, "the hint never starts a daemon")
-		_, err := os.Stat(filepath.Join(e.app.paths.State, "mail"))
-		assert.ErrorIs(t, err, os.ErrNotExist)
+		requireNoMailStore(t, e.app.paths.State)
 	})
 	t.Run("a daemon that does not answer within a second is skipped", func(t *testing.T) {
 		e := newHintApp(t)

@@ -3,7 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
-	"os"
+	"io/fs"
 	"path/filepath"
 	"testing"
 	"time"
@@ -22,6 +22,26 @@ func downMailApp(t *testing.T) *mockedApp {
 	t.Helper()
 	e, _ := newDaemonlessMailApp(t)
 	return e
+}
+
+// requireNoMailStore fails when anything under root is a mail directory or a
+// mail log: the mailbox lives at <state>/<root>/mail/log.jsonl, so a plain
+// stat of <state>/mail would pass whatever the code wrote.
+func requireNoMailStore(t *testing.T, root string) {
+	t.Helper()
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if (d.IsDir() && d.Name() == "mail") || d.Name() == "log.jsonl" {
+			t.Errorf("nothing may be written when the daemon is down, found %s", path)
+		}
+		return nil
+	})
+	require.NoError(t, err)
 }
 
 // mailErrBody is the details of the JSON error on stderr.
@@ -50,8 +70,7 @@ func TestMailclient_daemonDown(t *testing.T) {
 			details := mailErrBody(t, e)["details"]
 			assert.Contains(t, jsonObject(t, details), "socket")
 			assert.Contains(t, jsonObject(t, details), "log")
-			_, err := os.Stat(filepath.Join(e.app.paths.State, "mail"))
-			assert.ErrorIs(t, err, os.ErrNotExist, "nothing may be written when the daemon is down")
+			requireNoMailStore(t, e.app.paths.State)
 		})
 	}
 }
@@ -277,8 +296,7 @@ func TestMailclient_personVerbsDaemonDown(t *testing.T) {
 			require.Equal(t, exitFailed, code, e.stderr.String())
 			assert.Equal(t, "daemon_unavailable", mailErrCode(t, e))
 			assert.Contains(t, e.stderr.String(), "nothing was stored")
-			_, err := os.Stat(filepath.Join(e.app.paths.State, "mail"))
-			assert.ErrorIs(t, err, os.ErrNotExist)
+			requireNoMailStore(t, e.app.paths.State)
 		})
 	}
 }
