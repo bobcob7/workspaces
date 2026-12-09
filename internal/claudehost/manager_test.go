@@ -308,6 +308,21 @@ func TestManager_DeliverInterrupt(t *testing.T) {
 		assert.Equal(t, 1, got.Written)
 		r.awaitState(t, msg.ID, mail.StateDelivered)
 	})
+	t.Run("notify wakes the session of that id and ignores an unknown one", func(t *testing.T) {
+		t.Parallel()
+		r := deliverRig(t)
+		r.cfg.Poll = time.Hour
+		calls := 0
+		m := NewManager(factoryFor(r, &calls), time.Second)
+		t.Cleanup(func() { m.Shutdown(context.Background()) })
+		require.NoError(t, m.Start(t.Context(), "ws-1"))
+		r.awaitStatus(t, "first result", idleWithTurns(1))
+		msg := r.put(t, "parent-1", mail.KindNote, "hello")
+		m.Notify("nope")
+		m.Notify("ws-1")
+		require.Eventually(t, func() bool { return strings.Contains(r.wire(t), `<ws-message id="`+msg.ID+`"`) }, 200*time.Millisecond, 5*time.Millisecond, "the message reached claude's stdin")
+		r.awaitState(t, msg.ID, mail.StateDelivered)
+	})
 	t.Run("interrupt reaches the session of that id", func(t *testing.T) {
 		t.Parallel()
 		r := deliverRig(t)

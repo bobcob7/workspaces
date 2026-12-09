@@ -88,6 +88,7 @@ type Session struct {
 	log     *slog.Logger
 
 	cmds chan command
+	wake chan struct{} // capacity 1: a Notify the loop has not yet taken
 	mu   sync.Mutex
 	done chan struct{} // closed when the goroutine has ended; nil before Open
 }
@@ -144,7 +145,7 @@ func NewSession(cfg SessionConfig, starter headlessStarter, files fileReader, cl
 	}
 	return &Session{
 		cfg: cfg, starter: starter, files: files, procs: proc.Reader{}, signal: procgroup.Signal,
-		clock: clock, log: log, cmds: make(chan command),
+		clock: clock, log: log, cmds: make(chan command), wake: make(chan struct{}, 1),
 	}
 }
 
@@ -215,6 +216,17 @@ func (s *Session) Deliver(ctx context.Context) (session.Delivery, error) {
 		return false, err
 	})
 	return d, err
+}
+
+// Notify wakes the delivery loop: mail for this workspace was stored or a
+// cancel is due (design §6.2). It never blocks and answers nothing; a wake
+// that is already pending covers this one, and a session that is not open
+// has no loop to wake.
+func (s *Session) Notify() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
 }
 
 // Interrupt ends the turn in flight without ending claude. A session with no
@@ -676,6 +688,11 @@ func (l *loop) run() {
 			if l.onEvent(&ev) {
 				l.release()
 				return
+			}
+		case <-l.s.wake:
+			if !l.stopping {
+				l.deliverQuiet()
+				l.notifyQuiet()
 			}
 		case <-ticker.C:
 			l.tick()

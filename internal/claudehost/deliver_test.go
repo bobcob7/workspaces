@@ -227,6 +227,22 @@ func TestSession_Deliver(t *testing.T) {
 		m := r.put(t, "parent-1", mail.KindNote, "by tick")
 		r.awaitState(t, m.ID, mail.StateDelivered)
 	})
+	t.Run("a Notify delivers within 200 ms with the safety tick set to an hour", func(t *testing.T) {
+		t.Parallel()
+		r := deliverRig(t)
+		r.cfg.Poll = time.Hour
+		s := r.open(t)
+		r.awaitStatus(t, "first result", idleWithTurns(1))
+		m := r.put(t, "parent-1", mail.KindNote, "by notify")
+		s.Notify()
+		require.Eventually(t, func() bool { return strings.Contains(r.wire(t), `<ws-message id="`+m.ID+`"`) }, 200*time.Millisecond, 5*time.Millisecond, "the message reached claude's stdin")
+		r.awaitState(t, m.ID, mail.StateDelivered)
+	})
+	t.Run("a Notify to a session that is not open does nothing", func(t *testing.T) {
+		t.Parallel()
+		r := deliverRig(t)
+		assert.NotPanics(t, r.session().Notify)
+	})
 	t.Run("a message queued before the session opens is delivered on Open", func(t *testing.T) {
 		t.Parallel()
 		r := deliverRig(t)

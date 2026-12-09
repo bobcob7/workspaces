@@ -121,6 +121,14 @@ func (m *Manager) Deliver(ctx context.Context, id string) (session.Delivery, err
 	return s.Deliver(ctx)
 }
 
+// Notify wakes the delivery loop of workspace id's session. A workspace with
+// no session has nothing to wake.
+func (m *Manager) Notify(id string) {
+	if s, err := m.get(id); err == nil {
+		s.Notify()
+	}
+}
+
 // Interrupt ends the turn in flight of workspace id's session.
 func (m *Manager) Interrupt(ctx context.Context, id string) error {
 	s, err := m.get(id)
