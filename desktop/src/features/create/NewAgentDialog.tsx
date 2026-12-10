@@ -57,7 +57,9 @@ export const NewAgentDialog = (): JSX.Element => {
   const runnerSettings = useRunnerSettings(open);
   const pick = useEnvironmentPick();
   const scope = useScopePick(open, pick.environment);
-  const promptMissing = runnerFields.runner === "ws" && prompt.trim() === "";
+  const promptRequired = runnerFields.runner !== "claude";
+  const promptMissing = promptRequired && prompt.trim() === "";
+  const promptNeeded = runnerFields.runner === "ws" ? "Required for the ws runner" : "Required for this runner";
   const dirty = name !== "" || prompt !== "" || specs.length > 0;
   usePrefilledSpecs(open, setSpecs);
   // The drawer stays mounted, so the draft survives an accidental close; only a discard (or a started agent) clears it.
@@ -150,11 +152,11 @@ export const NewAgentDialog = (): JSX.Element => {
           minRows={4}
           error={promptMissing && triedSubmit}
           placeholder={
-            runnerFields.runner === "ws"
+            promptRequired
               ? "What should the agent do?"
               : "What should the agent do? Leave empty to start it needing input."
           }
-          helperText={promptMissing && triedSubmit ? "Required for the ws runner" : undefined}
+          helperText={promptMissing && triedSubmit ? promptNeeded : undefined}
         />
         <AttachmentBar text={prompt} onTextChange={setPrompt} attachments={attachments} />
         <RunnerModelFields {...runnerFields} settings={runnerSettings} onChange={changeRunner} />

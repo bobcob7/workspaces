@@ -71,4 +71,42 @@ describe("RunnerModelFields", () => {
     await userEvent.click(within(screen.getByRole("listbox")).getByRole("option", { name: "qwen27b · qwen/qwen3.5-27b" }));
     expect(onChange).toHaveBeenCalledWith({ model: "qwen27b" });
   });
+
+  it("offers Claude Code, ws and Claude headless as runners", async () => {
+    renderFields();
+    await userEvent.click(screen.getByRole("combobox", { name: "Runner" }));
+    const options = screen.getAllByRole("option").map((option) => option.textContent);
+    expect(options).toEqual(["Claude Code", "ws runner", "Claude headless (experimental)"]);
+    await userEvent.keyboard("{Escape}");
+  });
+
+  it("shows the Claude model choices, and no permission mode and no endpoint, for Claude headless", async () => {
+    renderFields({ runner: "claude-headless" });
+    expect(screen.queryByRole("combobox", { name: "Permission mode" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Endpoint" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("combobox", { name: "Model" }));
+    const options = screen.getAllByRole("option").map((option) => option.textContent);
+    expect(options).toEqual(["Default", "opus", "sonnet", "haiku", "fable"]);
+    await userEvent.keyboard("{Escape}");
+  });
+
+  it("shows the one-line headless hint for Claude headless", () => {
+    renderFields({ runner: "claude-headless" });
+    expect(
+      screen.getByText(
+        "Opt-in. Runs claude -p under the ws daemon, strict permissions by default, no claude --bg daemon; needs a login or token.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("shows no headless hint for Claude Code", () => {
+    renderFields();
+    expect(screen.queryByText(/Opt-in\. Runs claude -p/)).not.toBeInTheDocument();
+  });
+
+  it("clears the model, endpoint and permission mode when Claude headless is chosen", async () => {
+    const { onChange } = renderFields({ model: "opus", permissionMode: "acceptEdits" });
+    await chooseOption("Runner", "Claude headless (experimental)");
+    expect(onChange).toHaveBeenCalledWith({ runner: "claude-headless", model: "", endpoint: "", permissionMode: "" });
+  });
 });

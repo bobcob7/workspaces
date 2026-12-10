@@ -31,6 +31,12 @@ const chooseWsRunner = async (): Promise<void> => {
   await userEvent.click(screen.getByRole("option", { name: "ws runner" }));
 };
 
+/** Picks a runner by its menu label. */
+const chooseRunner = async (label: string): Promise<void> => {
+  await userEvent.click(screen.getByRole("combobox", { name: "Runner" }));
+  await userEvent.click(screen.getByRole("option", { name: label }));
+};
+
 const openWithEnvironments = (items = [remoteEnvironment()], api = fakeApi(), lastChoice = "local"): ReturnType<typeof testStore> => {
   const store = testStore({
     api,
@@ -176,6 +182,35 @@ describe("NewAgentDialog", () => {
     await chooseWsRunner();
     expect(screen.queryByPlaceholderText(/Leave empty/)).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText("What should the agent do?")).toBeInTheDocument();
+  });
+
+  it("starts a Claude headless agent with runner claude-headless, and no endpoint or permission mode", async () => {
+    const api = fakeApi();
+    openDialog(api);
+    await chooseRunner("Claude headless (experimental)");
+    await userEvent.type(screen.getByLabelText("Task"), "Fix the bug");
+    await userEvent.click(screen.getByRole("button", { name: "Start agent" }));
+    expect(api.createAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ runner: "claude-headless", endpoint: "", permissionMode: "", prompt: "Fix the bug" }),
+    );
+  });
+
+  it("requires a task for Claude headless: submit focuses it, says so, and starts nothing", async () => {
+    const api = fakeApi();
+    openDialog(api);
+    await chooseRunner("Claude headless (experimental)");
+    await userEvent.click(screen.getByRole("button", { name: "Start agent" }));
+    expect(screen.getByLabelText("Task")).toHaveFocus();
+    expect(screen.getByText("Required for this runner")).toBeInTheDocument();
+    expect(api.createAgent).not.toHaveBeenCalled();
+  });
+
+  it("sends runner claude for Claude Code, the default", async () => {
+    const api = fakeApi();
+    openDialog(api);
+    await userEvent.type(screen.getByLabelText("Task"), "Fix the bug");
+    await userEvent.click(screen.getByRole("button", { name: "Start agent" }));
+    expect(api.createAgent).toHaveBeenCalledWith(expect.objectContaining({ runner: "claude" }));
   });
 
   it("closes once the agent has started", async () => {
