@@ -12,6 +12,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/lifetime"
 	"github.com/bobcob7/workspaces/internal/mail"
+	"github.com/bobcob7/workspaces/internal/mailapi"
 )
 
 // runMessage runs `ws message <args>` and returns its exit code. Errors are
@@ -327,13 +328,24 @@ func TestMessage_watch(t *testing.T) {
 		e.outside()
 		require.Equal(t, exitUsage, runMessage(t, e, "--json", "watch"))
 	})
-	t.Run("a wait of 30s and an after-seq of 0 are accepted", func(t *testing.T) {
+	t.Run("--wait and --after-seq reach Mail.Watch", func(t *testing.T) {
 		e := newMailApp(t)
 		e.outside()
-		// A message is waiting, so an accepted --wait returns at once.
-		seed(t, e, &mail.Message{Kind: mail.KindNote, From: personParty(), To: agentParty("a"), Body: "one"})
-		require.Equal(t, exitOK, runMessage(t, e, "--json", "watch", "a", "--wait", "30s"), e.stderr.String())
-		require.Equal(t, exitOK, runMessage(t, e, "--json", "watch", "a", "--after-seq", "0"), e.stderr.String())
+		var got []mailapi.WatchRequest
+		e.app.dialMail = func(context.Context, bool) (mailClient, error) {
+			return &mailClientMock{MailWatchFunc: func(_ context.Context, r mailapi.WatchRequest) (mailapi.Watched, error) {
+				got = append(got, r)
+				return mailapi.Watched{}, nil
+			}}, nil
+		}
+		require.Equal(t, exitOK, runMessage(t, e, "--json", "watch", "a", "--wait", "30s", "--after-seq", "7"), e.stderr.String())
+		require.Equal(t, exitOK, runMessage(t, e, "--json", "watch", "a"), e.stderr.String())
+		require.Len(t, got, 2)
+		assert.Equal(t, int64(30_000), got[0].WaitMS)
+		assert.Equal(t, int64(7), got[0].AfterSeq)
+		assert.Equal(t, "a", got[0].Workspace)
+		assert.Zero(t, got[1].WaitMS, "without --wait the call does not block")
+		assert.Zero(t, got[1].AfterSeq)
 	})
 	t.Run("a wait over 30s or a negative after-seq is refused by the CLI before it dials", func(t *testing.T) {
 		// No daemon: only the CLI's own check can answer usage; without it the
