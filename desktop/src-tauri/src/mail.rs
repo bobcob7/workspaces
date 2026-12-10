@@ -239,7 +239,8 @@ impl Pace {
     }
 }
 
-/// Calls `watch_once` over and over, handing each non-empty batch to `emit`,
+/// Calls `watch_once` over and over, handing each non-empty batch (and, with
+/// `emit_empty`, each empty one) to `emit`,
 /// which returns false to stop. Calls that return at once with nothing are
 /// paced by `Pace::DEFAULT`.
 pub async fn watch(
@@ -255,9 +256,43 @@ pub async fn watch(
         environment,
         after_seq,
         Pace::DEFAULT,
+        false,
         emit,
     )
     .await
+}
+
+/// Like `watch`, but also hands over the empty batch of a call that timed out
+/// with nothing new, so the caller can re-evaluate what it holds as time
+/// passes (a question that has now been open long enough).
+pub async fn watch_ticking(
+    runner: &Runner,
+    workspace_id: &str,
+    environment: Option<&str>,
+    after_seq: i64,
+    emit: impl FnMut(MailBatch) -> bool,
+) -> CmdResult<()> {
+    watch_paced(
+        runner,
+        workspace_id,
+        environment,
+        after_seq,
+        Pace::DEFAULT,
+        true,
+        emit,
+    )
+    .await
+}
+
+/// The highest seq in the workspace's mailbox, 0 when it is empty: where a
+/// watch starts to see only what arrives from now on.
+pub async fn latest_seq(
+    runner: &Runner,
+    workspace_id: &str,
+    environment: Option<&str>,
+) -> CmdResult<i64> {
+    let messages = list(runner, workspace_id, environment, false).await?;
+    Ok(messages.iter().map(|m| m.seq).max().unwrap_or(0))
 }
 
 async fn watch_paced(
@@ -266,6 +301,7 @@ async fn watch_paced(
     environment: Option<&str>,
     after_seq: i64,
     pace: Pace,
+    emit_empty: bool,
     mut emit: impl FnMut(MailBatch) -> bool,
 ) -> CmdResult<()> {
     let mut after = after_seq;
@@ -275,6 +311,9 @@ async fn watch_paced(
         let batch = watch_once(runner, workspace_id, environment, after).await?;
         after = after.max(batch.next_seq);
         if batch.messages.is_empty() {
+            if emit_empty && !emit(batch) {
+                return Ok(());
+            }
             if started.elapsed() < pace.min_call {
                 quick = quick.saturating_add(1);
                 tokio::time::sleep(pace.pause(quick)).await;
@@ -846,6 +885,35 @@ mod tests {
         assert!(calls[3].contains("--after-seq=9"), "{calls:?}");
     }
 
+    #[tokio::test]
+    async fn watch_ticking_hands_over_empty_batches_too() {
+        let empty = r#"echo '{"messages":[],"next_seq":5,"warnings":[]}'"#;
+        let (_dir, runner) = scripted_ws(&[empty, empty, DOWN]);
+        let mut got = Vec::new();
+        let err = watch_ticking(&runner, "w1", None, 0, |batch| {
+            got.push(batch.messages.len());
+            true
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(err.code, "daemon_unavailable");
+        assert_eq!(got, vec![0, 0], "every return is a tick");
+    }
+
+    #[tokio::test]
+    async fn latest_seq_is_the_highest_seq_listed() {
+        let list = format!(r#"echo '{{"messages":[{MSG}],"warnings":[]}}'"#);
+        let (dir, runner) = scripted_ws(&[&list]);
+        assert_eq!(latest_seq(&runner, "w1", None).await.unwrap(), 5);
+        assert!(
+            calls(&dir)[0].starts_with("message list"),
+            "{:?}",
+            calls(&dir)
+        );
+        let (_dir, runner) = scripted_ws(&[r#"echo '{"messages":[]}'"#]);
+        assert_eq!(latest_seq(&runner, "w1", None).await.unwrap(), 0);
+    }
+
     #[test]
     fn pace_doubles_up_to_the_cap() {
         let pace = Pace::DEFAULT;
@@ -866,7 +934,7 @@ mod tests {
             max: Duration::from_secs(1),
         };
         let started = Instant::now();
-        let err = watch_paced(&runner, "w1", None, 0, pace, |_| true)
+        let err = watch_paced(&runner, "w1", None, 0, pace, false, |_| true)
             .await
             .unwrap_err();
         assert_eq!(err.code, "daemon_unavailable");
@@ -888,7 +956,7 @@ mod tests {
             max: Duration::from_secs(30),
         };
         let started = Instant::now();
-        let err = watch_paced(&runner, "w1", None, 0, pace, |_| true)
+        let err = watch_paced(&runner, "w1", None, 0, pace, false, |_| true)
             .await
             .unwrap_err();
         assert_eq!(err.code, "daemon_unavailable");

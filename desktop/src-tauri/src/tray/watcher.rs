@@ -76,9 +76,9 @@ impl Watcher {
 
     /// The events for a batch of `ws message watch` (design §7.3): the batch
     /// updates the open mail, then every open message is stepped, so a
-    /// question to an agent raises once it has been open long enough even
-    /// when a later batch is empty. One event per message id, named from the
-    /// last listing.
+    /// question to an agent raises once it has been open long enough, also on
+    /// an empty batch (the watch hands one over each time a call times out).
+    /// One event per message id, named from the last listing.
     pub fn observe_batch(&self, batch: &MailBatch, now_ms: i64) -> Vec<Event> {
         let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         for message in &batch.messages {
@@ -200,24 +200,52 @@ fn spawn_mail_watches(app: &AppHandle, state: &AppState, entries: &[Entry]) {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             let state = app.state::<AppState>();
-            let env = (!environment.is_empty()).then_some(environment.as_str());
-            let outcome = crate::mail::watch(&state.runner, &workspace, env, 0, |batch| {
-                let events = state
-                    .watcher
-                    .observe_batch(&batch, crate::commands::now_ms());
-                super::publish_events(&app, &events);
-                true
-            })
+            run_mail_watch(
+                &state.runner,
+                &state.watcher,
+                &workspace,
+                &environment,
+                crate::commands::now_ms,
+                |events| super::publish_events(&app, events),
+                WATCH_RETRY_DELAY,
+            )
             .await;
-            if let Err(err) = outcome {
-                eprintln!("tray: watching mail failed: {}: {}", err.code, err.message);
-                // Keep the claim for a while, so a failing daemon is retried
-                // at this pace and not on every listing.
-                tokio::time::sleep(WATCH_RETRY_DELAY).await;
-            }
-            state.watcher.release_watch(&workspace, &environment);
         });
     }
+}
+
+/// Watches one claimed workspace until its watch fails, then releases the
+/// claim. The watch starts after the mailbox's latest seq, so the history that
+/// was there when the app started is not announced again as new; every return
+/// of the watch, with messages or without, steps the open mail, so a question
+/// to an agent raises once it has been open long enough even when nothing else
+/// arrives. A failure keeps the claim for `retry_delay` first, so a failing
+/// daemon is retried at that pace and not on every listing.
+#[cfg(any(feature = "desktop", test))]
+async fn run_mail_watch(
+    runner: &crate::runner::Runner,
+    watcher: &Watcher,
+    workspace: &str,
+    environment: &str,
+    now_ms: impl Fn() -> i64,
+    mut publish: impl FnMut(&[Event]),
+    retry_delay: Duration,
+) {
+    let env = (!environment.is_empty()).then_some(environment);
+    let outcome = async {
+        let after = crate::mail::latest_seq(runner, workspace, env).await?;
+        crate::mail::watch_ticking(runner, workspace, env, after, |batch| {
+            publish(&watcher.observe_batch(&batch, now_ms()));
+            true
+        })
+        .await
+    }
+    .await;
+    if let Err(err) = outcome {
+        eprintln!("tray: watching mail failed: {}: {}", err.code, err.message);
+        tokio::time::sleep(retry_delay).await;
+    }
+    watcher.release_watch(workspace, environment);
 }
 
 #[cfg(test)]
@@ -499,6 +527,64 @@ mod tests {
                 watcher.observe_batch(&batch(Vec::new()), 1_000 + attention::QUESTION_OPEN_MS);
             assert!(late.is_empty(), "a {closed} question must not raise");
         }
+    }
+
+    const DOWN: &str =
+        r#"echo '{"error":{"code":"daemon_unavailable","message":"no daemon"}}' >&2; rc=1"#;
+    const QUESTION_TO_AGENT: &str = r#"{"id":"m-01JFA2C7XK3M9V0T8R4Q6W2B1D","seq":5,"thread":"m-01JFA2C7XK3M9V0T8R4Q6W2B1D","reply_to":null,"kind":"question","from":{"kind":"person","workspace":"","environment":""},"to":{"kind":"agent","workspace":"w2","environment":""},"subject":"","body":"v1?","data":null,"options":[],"decision":null,"state":"queued","created_at":"2026-12-08T10:01:55Z","expires_at":null}"#;
+
+    #[tokio::test]
+    async fn mail_watch_starts_after_the_latest_seq_and_retries_late() {
+        let list = format!(r#"echo '{{"messages":[{QUESTION_TO_AGENT}],"warnings":[]}}'"#);
+        let (dir, runner) = crate::test_support::scripted_ws(&[&list, DOWN]);
+        let watcher = Watcher::default();
+        assert!(watcher.claim_watch("w1", ""));
+        let delay = Duration::from_millis(300);
+        let started = std::time::Instant::now();
+        run_mail_watch(&runner, &watcher, "w1", "", || 0, |_| {}, delay).await;
+        assert!(
+            started.elapsed() >= delay,
+            "a failed watch waits before it releases"
+        );
+        let calls = crate::test_support::ws_calls(&dir);
+        assert!(calls[0].starts_with("message list"), "{calls:?}");
+        assert!(
+            calls[1].contains("--after-seq=5"),
+            "history is not replayed: {calls:?}"
+        );
+        assert!(watcher.claim_watch("w1", ""), "the claim is released");
+    }
+
+    #[tokio::test]
+    async fn mail_watch_ages_a_question_to_an_agent_on_an_empty_return() {
+        let empty_list = r#"echo '{"messages":[]}'"#;
+        let first = format!(r#"echo '{{"messages":[{QUESTION_TO_AGENT}],"next_seq":5}}'"#);
+        let empty = r#"echo '{"messages":[],"next_seq":5}'"#;
+        let (_dir, runner) = crate::test_support::scripted_ws(&[empty_list, &first, empty, DOWN]);
+        let created = crate::stats::time::parse_utc_ms("2026-12-08T10:01:55Z").unwrap();
+        let times = [created + 1_000, created + attention::QUESTION_OPEN_MS];
+        let tick = std::cell::Cell::new(0);
+        let watcher = Watcher::default();
+        let mut raised = Vec::new();
+        run_mail_watch(
+            &runner,
+            &watcher,
+            "w1",
+            "",
+            || {
+                let i = tick.get();
+                tick.set(i + 1);
+                times[i.min(1)]
+            },
+            |events| raised.push(events.len()),
+            Duration::ZERO,
+        )
+        .await;
+        assert_eq!(
+            raised,
+            vec![0, 1],
+            "the empty return raises the aged question"
+        );
     }
 
     #[test]
