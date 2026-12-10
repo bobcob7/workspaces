@@ -30,6 +30,10 @@ const (
 	maxFollowTimeout     = 60 * time.Minute
 	// defaultFollowPoll is how often --follow reads the transcript.
 	defaultFollowPoll = 500 * time.Millisecond
+	// defaultMailCallTimeout bounds one Mail.Watch of --follow: the call does
+	// not wait in the daemon, so a daemon that has not answered by then is not
+	// answering.
+	defaultMailCallTimeout = 10 * time.Second
 	// maxFollowReadFailures is how many reads in a row may fail while following.
 	maxFollowReadFailures = 5
 )

@@ -71,7 +71,7 @@ func (a *App) followLogs(ctx context.Context, child *logChild, root string, f *l
 		return err
 	}
 	fl := &follower{app: a, files: runner.FilesFor(a.paths.State, child.id), filter: f, tail: opts.tail}
-	mf := &followMail{app: a, caller: caller, child: child.id, printed: map[string]bool{}}
+	mf := &followMail{app: a, caller: caller, child: child.id, printed: map[string]bool{}, deadline: time.Now().Add(opts.followTimeout)}
 	store := machine.NewStore(a.paths.State)
 	target := waitTarget{id: child.id, gone: child.entry == nil}
 	timer := time.NewTimer(opts.followTimeout)
@@ -123,6 +123,10 @@ type followMail struct {
 	// client is the daemon client, dialled on the first poll and again after a
 	// connection error.
 	client mailClient
+	// callTimeout bounds each Mail.Watch (and dial); zero means defaultMailCallTimeout.
+	callTimeout time.Duration
+	// deadline is when the follow ends at the latest; no call outlasts it. Zero for none.
+	deadline time.Time
 	// warned is whether the daemon's absence has been reported and not yet cleared.
 	warned bool
 }
@@ -134,6 +138,9 @@ type followMail struct {
 // mail rows. delivered is the ids the transcript shows as taken.
 func (m *followMail) poll(ctx context.Context, delivered map[string]bool) error {
 	for {
+		if ctx.Err() != nil {
+			return fmt.Errorf("following %s: %w", m.child, ctx.Err())
+		}
 		got, err := m.watch(ctx)
 		if err != nil {
 			return err
@@ -160,16 +167,31 @@ func (m *followMail) poll(ctx context.Context, delivered map[string]bool) error 
 // watch is one Mail.Watch from m.after, or nil when the daemon did not answer
 // (after the warning). A refusal is an error.
 func (m *followMail) watch(ctx context.Context) (*mailapi.Watched, error) {
+	timeout := m.callTimeout
+	if timeout <= 0 {
+		timeout = defaultMailCallTimeout
+	}
+	if !m.deadline.IsZero() {
+		timeout = min(timeout, max(time.Until(m.deadline), time.Millisecond))
+	}
+	callCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	if m.client == nil {
-		client, err := m.app.dialMail(ctx, false)
+		client, err := m.app.dialMail(callCtx, false)
 		if err != nil {
 			return nil, m.warn(ctx, err)
 		}
 		m.client = client
 	}
-	got, err := m.client.MailWatch(ctx, mailapi.WatchRequest{Caller: m.caller, Workspace: m.child, AfterSeq: m.after})
+	got, err := m.client.MailWatch(callCtx, mailapi.WatchRequest{Caller: m.caller, Workspace: m.child, AfterSeq: m.after})
 	if err == nil {
 		return &got, nil
+	}
+	if ctx.Err() == nil && callCtx.Err() != nil {
+		// The daemon took the call and did not answer in time: no answer, as
+		// when it is down. Dial again next time.
+		m.client = nil
+		return nil, m.warn(ctx, fmt.Errorf("the ws daemon did not answer within %s", timeout))
 	}
 	if !isConnectionError(err) {
 		return nil, remoteRunnerError(err)

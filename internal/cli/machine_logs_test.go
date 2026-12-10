@@ -695,6 +695,63 @@ func TestApp_runMachineLogs_followMail(t *testing.T) {
 	})
 }
 
+// blockingMail is a daemon client whose Mail.Watch accepts the call and never
+// answers, until its context ends.
+func blockingMail() func(context.Context, bool) (mailClient, error) {
+	return func(context.Context, bool) (mailClient, error) {
+		return &mailClientMock{MailWatchFunc: func(ctx context.Context, _ mailapi.WatchRequest) (mailapi.Watched, error) {
+			<-ctx.Done()
+			return mailapi.Watched{}, ctx.Err()
+		}}, nil
+	}
+}
+
+func TestFollowMail_poll_bounded(t *testing.T) {
+	t.Run("a watch the daemon never answers is a warning after the call timeout, not a hang", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		e.app.dialMail = blockingMail()
+		m := &followMail{app: e.app, child: "a", printed: map[string]bool{}, callTimeout: 20 * time.Millisecond}
+		done := make(chan error, 1)
+		go func() { done <- m.poll(t.Context(), nil) }()
+		select {
+		case err := <-done:
+			require.NoError(t, err)
+		case <-time.After(5 * time.Second):
+			t.Fatal("poll is blocked in Mail.Watch")
+		}
+		lines := followLines(t, e.stdout.String())
+		require.Len(t, lines, 1)
+		assert.NotEmpty(t, lines[0]["warning"])
+		assert.Nil(t, m.client, "the connection that did not answer is dialled again")
+	})
+	t.Run("--follow-timeout ends a follow whose daemon never answers", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		e.app.machinePoll, e.app.followPoll = time.Millisecond, time.Millisecond
+		e.app.dialMail = blockingMail()
+		appendEvents(t, e, mixedEvents()[:1]...)
+		done := make(chan error, 1)
+		go func() {
+			done <- e.app.runMachineLogs(t.Context(), "a", &machineLogsOptions{tail: 200, follow: true, followTimeout: 100 * time.Millisecond})
+		}()
+		select {
+		case err := <-done:
+			require.NoError(t, err)
+		case <-time.After(5 * time.Second):
+			t.Fatal("the follow hangs in Mail.Watch past --follow-timeout")
+		}
+		lines := followLines(t, e.stdout.String())
+		assert.Equal(t, map[string]any{"end": "timeout"}, lines[len(lines)-1])
+	})
+	t.Run("a cancelled follow stops polling", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		e.app.dialMail = blockingMail()
+		m := &followMail{app: e.app, child: "a", printed: map[string]bool{}}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		require.Error(t, m.poll(ctx, nil))
+	})
+}
+
 func TestFollowMail_poll(t *testing.T) {
 	t.Run("a refusal from the daemon is an error with its code, not a warning", func(t *testing.T) {
 		e := logsApp(t, followSessions(), &claudeClientMock{})
