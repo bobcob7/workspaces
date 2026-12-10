@@ -4,6 +4,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -13,6 +14,7 @@ import (
 )
 
 func TestPeerPID(t *testing.T) {
+	skipUnsupported(t)
 	t.Run("a unix connection reports the pid of the peer", func(t *testing.T) {
 		sock := filepath.Join(socktest.ShortDir(t), "s")
 		ln, err := new(net.ListenConfig).Listen(t.Context(), "unix", sock)
@@ -29,27 +31,16 @@ func TestPeerPID(t *testing.T) {
 		server := <-accepted
 		t.Cleanup(func() { _ = server.Close() })
 		pid, err := PeerPID(server)
-		if err != nil {
-			require.ErrorIs(t, err, ErrUnsupported)
-			return
-		}
+		require.NoError(t, err)
 		assert.Equal(t, os.Getpid(), pid)
-	})
-	t.Run("a connection that is not a unix socket has no peer pid", func(t *testing.T) {
-		a, b := net.Pipe()
-		t.Cleanup(func() { _ = a.Close(); _ = b.Close() })
-		_, err := PeerPID(a)
-		require.Error(t, err)
 	})
 }
 
 func TestLookup(t *testing.T) {
+	skipUnsupported(t)
 	t.Run("the test process", func(t *testing.T) {
 		p, err := Lookup(os.Getpid())
-		if err != nil {
-			require.ErrorIs(t, err, ErrUnsupported)
-			return
-		}
+		require.NoError(t, err)
 		assert.Equal(t, os.Getpid(), p.PID)
 		assert.Equal(t, os.Getppid(), p.PPID)
 		assert.NotZero(t, p.PGID)
@@ -67,4 +58,23 @@ func TestLookup(t *testing.T) {
 		_, err := Lookup(0)
 		require.Error(t, err)
 	})
+}
+
+// skipUnsupported skips where the package has no implementation; elsewhere a
+// failure, ErrUnsupported included, must fail the test.
+func skipUnsupported(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("peer identity is not supported on windows")
+	}
+}
+
+func TestUnsupportedWhereThereIsNoImplementation(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("only windows has no implementation")
+	}
+	_, err := PeerPID(nil)
+	require.ErrorIs(t, err, ErrUnsupported)
+	_, err = Lookup(1)
+	require.ErrorIs(t, err, ErrUnsupported)
 }

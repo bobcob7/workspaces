@@ -154,6 +154,7 @@ func (s *memStore) query(_ context.Context, root string, q mail.Query) ([]mail.E
 			q.To != "" && e.To.Workspace != q.To,
 			q.Party != "" && e.From.Kind != q.Party && e.To.Kind != q.Party,
 			q.Thread != "" && e.Thread != q.Thread,
+			q.IdempotencyKey != "" && e.IdempotencyKey != q.IdempotencyKey,
 			e.Seq <= q.AfterSeq,
 			len(q.Kinds) > 0 && !slices.Contains(q.Kinds, e.Kind),
 			len(q.States) > 0 && !slices.Contains(q.States, e.State):

@@ -59,6 +59,13 @@ func (s *Service) remoteRoot(msg *mail.Message, r *mailapi.RemoteRequest) (strin
 		if !mail.ValidID(r.Environment) {
 			return "", mailapi.Errorf(mailapi.CodeUsage, "the environment name is not a plain id")
 		}
+		// The sender is a workspace of another environment. A workspace id
+		// this machine knows (one a session here runs, or any other local
+		// workspace) is never one: the local send path refuses to speak as
+		// those, and a remote append must not be a way round that.
+		if _, local := s.tree.Root(msg.From.Workspace); local {
+			return "", mailapi.Errorf(mailapi.CodeCallerMismatch, "workspace %s lives on this machine: a message from another environment can't be sent as it", msg.From.Workspace)
+		}
 		msg.From.Environment = r.Environment
 		return root, nil
 	}
@@ -69,6 +76,11 @@ func (s *Service) remoteRoot(msg *mail.Message, r *mailapi.RemoteRequest) (strin
 	granter, env, ok := s.tree.Granter(root)
 	if !ok || granter != msg.From.Workspace {
 		return "", mailapi.Errorf(mailapi.CodeNotInTree, "workspace %s isn't below %s: it didn't start this tree", msg.To.Workspace, msg.From.Workspace)
+	}
+	if env == "" {
+		// An empty environment would make the sender read as local, and its
+		// message would be framed into the agent's input as a parent's.
+		return "", mailapi.Errorf(mailapi.CodeNotInTree, "workspace %s: the environment that started this tree is not recorded", msg.To.Workspace)
 	}
 	msg.From.Environment = env
 	return root, nil

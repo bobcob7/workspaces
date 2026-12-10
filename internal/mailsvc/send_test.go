@@ -310,4 +310,30 @@ func TestService_priorByKey(t *testing.T) {
 		require.NoError(t, err)
 		assert.False(t, ok)
 	})
+	t.Run("a key used before more than a page of messages ago is still found", func(t *testing.T) {
+		f := newFixture(t)
+		mine := mail.Party{Kind: mail.PartyAgent, Workspace: "boss"}
+		first := f.mem.add(mail.Message{Kind: mail.KindNote, From: mine, To: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"}, Body: "x", IdempotencyKey: "old"}, mail.StateQueued)
+		for range maxListLimit + 5 {
+			f.mem.add(mail.Message{Kind: mail.KindNote, From: mine, To: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"}, Body: "y", IdempotencyKey: "other"}, mail.StateQueued)
+		}
+		s := &sender{party: mine}
+		got, ok, err := f.svc.priorByKey(t.Context(), s, "boss", "old")
+		require.NoError(t, err)
+		require.True(t, ok)
+		assert.Equal(t, first.ID, got.ID)
+	})
+	t.Run("pages on when one key is shared by more than a page of another sender's messages", func(t *testing.T) {
+		f := newFixture(t)
+		mine := mail.Party{Kind: mail.PartyAgent, Workspace: "boss"}
+		theirs := mail.Party{Kind: mail.PartyAgent, Workspace: "boss", Environment: "far"}
+		for range maxListLimit + 2 {
+			f.mem.add(mail.Message{Kind: mail.KindNote, From: theirs, To: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"}, Body: "y", IdempotencyKey: "k"}, mail.StateQueued)
+		}
+		want := f.mem.add(mail.Message{Kind: mail.KindNote, From: mine, To: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"}, Body: "x", IdempotencyKey: "k"}, mail.StateQueued)
+		got, ok, err := f.svc.priorByKey(t.Context(), &sender{party: mine}, "boss", "k")
+		require.NoError(t, err)
+		require.True(t, ok)
+		assert.Equal(t, want.ID, got.ID)
+	})
 }

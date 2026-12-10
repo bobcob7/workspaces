@@ -330,6 +330,7 @@ func (q *Query) matches(e *Entry) bool {
 	case e.Seq <= q.AfterSeq,
 		q.ID != "" && e.ID != q.ID,
 		q.Thread != "" && e.Thread != q.Thread,
+		q.IdempotencyKey != "" && e.IdempotencyKey != q.IdempotencyKey,
 		q.To != "" && e.To.Workspace != q.To,
 		q.From != "" && e.From.Workspace != q.From,
 		q.Party != "" && e.From.Kind != q.Party && e.To.Kind != q.Party,

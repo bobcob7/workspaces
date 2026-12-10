@@ -49,6 +49,13 @@ func TestServiceAppendRemoteDown(t *testing.T) {
 		require.Len(t, f.notify.NotifyCalls(), 1)
 		assert.Equal(t, "kid", f.notify.NotifyCalls()[0].Workspace)
 	})
+	t.Run("a granter recorded with no environment is refused: it would read as local", func(t *testing.T) {
+		f := remoteFixture(t)
+		f.tree.granters["boss"] = [2]string{"ctl-ws", ""}
+		_, err := f.svc.AppendRemote(t.Context(), remote, mailapi.RemoteRequest{Root: "boss", Message: remoteMsg(t, downMsg("ctl-ws", "kid", mail.KindInstruction))})
+		assertCode(t, err, mailapi.CodeNotInTree)
+		assert.Empty(t, f.mem.appends)
+	})
 	t.Run("a sender other than the granting workspace is not in the tree", func(t *testing.T) {
 		f := remoteFixture(t)
 		_, err := f.svc.AppendRemote(t.Context(), remote, mailapi.RemoteRequest{Root: "boss", Message: remoteMsg(t, downMsg("somebody", "kid", mail.KindInstruction))})
@@ -217,6 +224,17 @@ func TestServiceAppendRemoteUp(t *testing.T) {
 		assert.Equal(t, mail.Party{Kind: mail.PartyAgent, Workspace: "far-kid", Environment: "box"}, m.From)
 		assert.Empty(t, m.To.Environment)
 		assert.Equal(t, "boss", f.notify.NotifyCalls()[0].Workspace)
+	})
+	t.Run("a sender that is a workspace of this machine is a forgery: caller_mismatch", func(t *testing.T) {
+		for _, local := range []string{"kid", "kid2", "grand", "boss", "other"} {
+			f := remoteFixture(t)
+			m := up(mail.KindNote)
+			m.From.Workspace = local
+			_, err := f.svc.AppendRemote(t.Context(), remote, mailapi.RemoteRequest{Up: true, Environment: "box", Message: remoteMsg(t, m)})
+			assertCode(t, err, mailapi.CodeCallerMismatch)
+			assert.Empty(t, f.mem.appends, local)
+			assert.Empty(t, f.notify.NotifyCalls(), local)
+		}
 	})
 	t.Run("an environment that is not a plain id is usage", func(t *testing.T) {
 		for _, env := range []string{"bad env", "a/b", "x\ny", strings.Repeat("e", 200)} {

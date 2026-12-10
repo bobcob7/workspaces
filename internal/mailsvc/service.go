@@ -162,7 +162,13 @@ func (s *Service) put(ctx context.Context, root string, msg *mail.Message) (mail
 		return mail.Entry{}, false, s.storeError(err)
 	}
 	entry := mail.Entry{Message: got, State: mail.StateQueued}
-	if stored, qerr := s.store.Query(ctx, root, mail.Query{ID: got.ID, Limit: 1}); qerr == nil && len(stored) > 0 {
+	stored, qerr := s.store.Query(ctx, root, mail.Query{ID: got.ID, Limit: 1})
+	if qerr != nil {
+		// The message is stored; only its current state could not be read.
+		// Log it rather than hide a failing store behind a made-up entry.
+		s.log.Error("mail store read failed after append", "id", got.ID, "error", qerr)
+	}
+	if len(stored) > 0 {
 		entry = stored[0]
 	}
 	if !duplicate {
@@ -193,22 +199,29 @@ func (s *Service) priorByKey(ctx context.Context, f *sender, root, key string) (
 	if key == "" {
 		return mail.Entry{}, false, nil
 	}
-	q := mail.Query{Limit: 1000}
+	q := mail.Query{IdempotencyKey: key, Limit: maxListLimit}
 	if f.isAgent() {
 		q.From = f.party.Workspace
 	} else {
 		q.Party = mail.PartyPerson
 	}
-	entries, err := s.store.Query(ctx, root, q)
-	if err != nil {
-		return mail.Entry{}, false, s.readError(err)
-	}
-	for i := range entries {
-		if entries[i].IdempotencyKey == key && entries[i].From == f.party {
-			return entries[i], true, nil
+	// The store filters by key, so a page is short unless the key is reused
+	// more than maxListLimit times; page on until one comes back short.
+	for {
+		entries, err := s.store.Query(ctx, root, q)
+		if err != nil {
+			return mail.Entry{}, false, s.readError(err)
 		}
+		for i := range entries {
+			if entries[i].From == f.party {
+				return entries[i], true, nil
+			}
+		}
+		if len(entries) < maxListLimit {
+			return mail.Entry{}, false, nil
+		}
+		q.AfterSeq = entries[len(entries)-1].Seq
 	}
-	return mail.Entry{}, false, nil
 }
 
 // needText refuses a blank body.

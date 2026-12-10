@@ -11,7 +11,8 @@ import (
 // (delivered) or read them. Only the recipient may; one id that is not the
 // caller's refuses the whole request, and nothing is written. The store
 // applies a receipt only if it moves the message forward, so a repeat or a
-// late one is harmless. It returns how many ids it recorded.
+// late one is harmless. It returns the number of ids it accepted (len of
+// r.IDs), not the number that advanced a message: the store does not say.
 func (s *Service) Receipt(ctx context.Context, c Identity, r mailapi.ReceiptRequest) (int, error) {
 	f, err := s.agentSender(c)
 	if err != nil {

@@ -26,19 +26,26 @@ func TestServiceReceipt(t *testing.T) {
 		assert.Equal(t, mail.StateDelivered, f.mem.entries[1].State)
 	})
 	t.Run("anyone but the recipient is not in the tree and nothing is written", func(t *testing.T) {
-		for _, who := range []string{"kid", "kid2", "grand", "other"} {
+		// "other" is in another tree: it does not see the message at all.
+		for who, code := range map[string]string{"kid": mailapi.CodeNotInTree, "kid2": mailapi.CodeNotInTree, "grand": mailapi.CodeNotInTree, "other": mailapi.CodeNoMessage} {
 			f := newFixture(t)
 			a := f.note(t, "kid", "parent", "a")
 			_, err := f.svc.Receipt(t.Context(), agent(who), mailapi.ReceiptRequest{IDs: []string{a}, State: "read"})
-			require.Error(t, err, who)
+			assertCode(t, err, code)
 			assert.Equal(t, mail.StateQueued, f.mem.entries[0].State, who)
 		}
+	})
+	t.Run("exactly 1000 ids are accepted, a repeated id included, and counted as given", func(t *testing.T) {
 		f := newFixture(t)
 		a := f.note(t, "kid", "parent", "a")
-		_, err := f.svc.Receipt(t.Context(), agent("kid"), mailapi.ReceiptRequest{IDs: []string{a}, State: "read"})
-		assertCode(t, err, mailapi.CodeNotInTree)
-		_, err = f.svc.Receipt(t.Context(), agent("kid2"), mailapi.ReceiptRequest{IDs: []string{a}, State: "read"})
-		assertCode(t, err, mailapi.CodeNotInTree)
+		ids := make([]string, maxListLimit)
+		for i := range ids {
+			ids[i] = a
+		}
+		n, err := f.svc.Receipt(t.Context(), agent("boss"), mailapi.ReceiptRequest{IDs: ids, State: "read"})
+		require.NoError(t, err)
+		assert.Equal(t, maxListLimit, n)
+		assert.Equal(t, mail.StateRead, f.mem.entries[0].State)
 	})
 	t.Run("one id that is not the caller's refuses the whole request", func(t *testing.T) {
 		f := newFixture(t)

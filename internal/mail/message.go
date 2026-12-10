@@ -130,8 +130,10 @@ type Query struct {
 	States   []State
 	Thread   string
 	ID       string
-	AfterSeq int64
-	Limit    int // 0 or less = 200, max 1000
+	// IdempotencyKey, when set, matches only messages sent with that key.
+	IdempotencyKey string
+	AfterSeq       int64
+	Limit          int // 0 or less = 200, max 1000
 }
 
 // Errors of the mailbox. A caller tests them with errors.Is.

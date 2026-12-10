@@ -20,7 +20,9 @@ type NotifyingStore struct {
 	awaiting map[string]int
 }
 
-// NewNotifyingStore returns s with the broadcast added.
+// NewNotifyingStore returns s wrapped so that every successful Append or
+// Receipt closes the channel Changed handed out for that root, waking the
+// long-polls blocked on it. A failed or duplicate write wakes nobody.
 func NewNotifyingStore(s Store) *NotifyingStore {
 	return &NotifyingStore{Store: s, waits: map[string]chan struct{}{}, awaiting: map[string]int{}}
 }
