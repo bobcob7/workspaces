@@ -188,6 +188,15 @@ func (r *rig) events(t *testing.T, kind string) []map[string]any {
 	return out
 }
 
+// awaitEvents waits until the transcript holds at least n events of kind, and
+// returns them. A receipt is recorded before the event that goes with it, so a
+// test that saw a state change must not read the transcript once and expect it.
+func (r *rig) awaitEvents(t *testing.T, kind string, n int) []map[string]any {
+	t.Helper()
+	require.Eventually(t, func() bool { return len(r.events(t, kind)) >= n }, waitFor, 10*time.Millisecond, "%d %s events", n, kind)
+	return r.events(t, kind)
+}
+
 // splitStarts groups the fake's file by START line. The fake creates the file
 // before it writes, so a reader can see it empty or mid-write: blank lines and
 // lines before the first START are skipped instead of indexing a missing start.

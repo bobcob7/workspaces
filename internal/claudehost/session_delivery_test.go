@@ -159,7 +159,7 @@ func TestSession_Send_queuedBehindAClosingClaude(t *testing.T) {
 	require.Eventually(t, func() bool { return r.entry(t).State == mail.StateDelivered }, waitFor, 10*time.Millisecond)
 	assert.Equal(t, 1, r.countInLog(t, `"state":"written"`))
 	assert.Equal(t, 1, r.countInLog(t, `"state":"delivered"`))
-	assert.Len(t, r.events(t, "message_in"), 1)
+	assert.Len(t, r.awaitEvents(t, "message_in", 1), 1)
 }
 
 func TestSession_Send_retryAfterDeathBeforeInitKeepsTheMessageID(t *testing.T) {
