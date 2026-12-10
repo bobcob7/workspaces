@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,6 +28,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/mailapi"
 	"github.com/bobcob7/workspaces/internal/mailsvc"
 	"github.com/bobcob7/workspaces/internal/peerid"
+	"github.com/bobcob7/workspaces/internal/socktest"
 )
 
 // The helper process: the test binary run again, as a client of the daemon's
@@ -518,7 +520,7 @@ func TestMailRequestBounds(t *testing.T) {
 func TestMailExitedPeerIsRefused(t *testing.T) {
 	t.Parallel()
 	var lc net.ListenConfig
-	ln, err := lc.Listen(t.Context(), "unix", t.TempDir()+"/s.sock")
+	ln, err := lc.Listen(t.Context(), "unix", filepath.Join(socktest.ShortDir(t), "s.sock"))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = ln.Close() })
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestMailIdentityHelper$")

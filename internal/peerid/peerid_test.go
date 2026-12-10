@@ -8,11 +8,13 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/bobcob7/workspaces/internal/socktest"
 )
 
 func TestPeerPID(t *testing.T) {
 	t.Run("a unix connection reports the pid of the peer", func(t *testing.T) {
-		sock := filepath.Join(t.TempDir(), "s")
+		sock := filepath.Join(socktest.ShortDir(t), "s")
 		ln, err := new(net.ListenConfig).Listen(t.Context(), "unix", sock)
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = ln.Close() })
