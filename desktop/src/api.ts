@@ -330,6 +330,14 @@ export interface MailMessage {
   readonly expiresAt: string | null;
 }
 
+/** One answer of `ws message watch`: the messages that changed, and where to continue. */
+export interface MailBatch {
+  readonly workspace: string;
+  readonly environment: string;
+  readonly messages: MailMessage[];
+  readonly nextSeq: number;
+}
+
 /** What `mail_send` and `mail_reply` answer. */
 export interface MailSent {
   readonly id: string;
@@ -1905,6 +1913,16 @@ export const api = {
     call<MailSent>("mail_send", { workspaceId, environment: environment ?? "local", kind, text, replyTo }),
   mailList: async (workspaceId: string, environment: string | undefined, openOnly: boolean): Promise<MailMessage[]> =>
     call<MailMessage[]>("mail_list", { workspaceId, environment: environment ?? "local", openOnly }),
+  /** Watches a workspace's mailbox: batches arrive on `onBatch`; settles when the watch ends, rejects when `ws` fails. */
+  mailWatch: async (
+    workspaceId: string,
+    environment: string | undefined,
+    afterSeq: number,
+    onBatch: (batch: MailBatch) => void,
+  ): Promise<void> => {
+    const channel = transport().channel<MailBatch>(onBatch);
+    return call<void>("mail_watch", { workspaceId, environment: environment ?? "local", afterSeq, onBatch: channel.arg });
+  },
   mailReply: async (id: string, text: string, allow: boolean | undefined): Promise<MailSent> =>
     call<MailSent>("mail_reply", { id, text, allow: allow ?? null }),
   openExternal: async (target: string): Promise<void> => {

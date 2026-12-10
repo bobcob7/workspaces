@@ -2,11 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
 
 const invoke = vi.hoisted(() => vi.fn(async () => ({})));
+const channel = vi.hoisted(() => vi.fn((_onMessage: (message: unknown) => void) => ({ arg: "chan" })));
 
-vi.mock("./transport", () => ({ transport: () => ({ invoke }) }));
+vi.mock("./transport", () => ({ transport: () => ({ invoke, channel }) }));
 
 beforeEach(() => {
   invoke.mockClear();
+  channel.mockClear();
 });
 
 describe("api environment commands", () => {
@@ -236,6 +238,20 @@ describe("api mail commands", () => {
   it("mailList defaults the environment to local", async () => {
     await api.mailList("w1", undefined, true);
     expect(invoke).toHaveBeenCalledExactlyOnceWith("mail_list", { workspaceId: "w1", environment: "local", openOnly: true });
+  });
+
+  it("mailWatch passes the workspace, environment, after_seq and a channel for the batches", async () => {
+    const onBatch = vi.fn();
+    await api.mailWatch("w1", undefined, 7, onBatch);
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("mail_watch", {
+      workspaceId: "w1",
+      environment: "local",
+      afterSeq: 7,
+      onBatch: "chan",
+    });
+    const deliver = channel.mock.calls[0]?.[0];
+    deliver?.({ workspace: "w1", environment: "", messages: [], nextSeq: 7 });
+    expect(onBatch).toHaveBeenCalledWith({ workspace: "w1", environment: "", messages: [], nextSeq: 7 });
   });
 
   it("mailReply passes the id, text and decision", async () => {

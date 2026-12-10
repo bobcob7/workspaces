@@ -7,6 +7,7 @@ import { renderWithStore } from "../../test/render";
 import { clock } from "../environments/environments";
 import { undoHandler } from "../undoHandlers";
 import { agentViewChosen } from "../ui/uiSlice";
+import { mailBatchApplied, mailKey } from "../mail/mailSlice";
 import { fetchEntries } from "./agentsSlice";
 import { EntryPane } from "./EntryPane";
 
@@ -560,6 +561,22 @@ describe("EntryPane for a claude-headless child", () => {
   it("badges the messages that wait for an answer", () => {
     renderWithStore(<EntryPane entry={{ ...headless, openMessages: 2 }} />, testStore());
     expect(screen.getByLabelText("2 open messages")).toBeInTheDocument();
+  });
+
+  it("badges from the watched mail when the slice has it, over the listing's count", () => {
+    const store = testStore();
+    store.dispatch(
+      mailBatchApplied({
+        key: mailKey(headless.workspaceId ?? ""),
+        nextSeq: 2,
+        messages: [
+          { id: "q1", seq: 1, thread: "q1", replyTo: null, kind: "question", from: { kind: "agent", workspace: "w", environment: "" }, to: { kind: "person", workspace: "", environment: "" }, subject: "", body: "?", data: null, options: [], decision: null, state: "delivered", createdAt: "2026-12-08T10:00:00Z", expiresAt: null },
+          { id: "q2", seq: 2, thread: "q2", replyTo: null, kind: "question", from: { kind: "agent", workspace: "w", environment: "" }, to: { kind: "person", workspace: "", environment: "" }, subject: "", body: "?", data: null, options: [], decision: null, state: "answered", createdAt: "2026-12-08T10:00:00Z", expiresAt: null },
+        ],
+      }),
+    );
+    renderWithStore(<EntryPane entry={{ ...headless, openMessages: 5 }} />, store);
+    expect(screen.getByLabelText("1 open message")).toBeInTheDocument();
   });
 
   it("shows no badge without open messages", () => {

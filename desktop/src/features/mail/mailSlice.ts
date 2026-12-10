@@ -1,5 +1,5 @@
-import { createSlice } from "@reduxjs/toolkit";
-import { toAppError, type MailMessage, type MailSent } from "../../api";
+import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
+import { toAppError, type MailBatch, type MailMessage, type MailSent } from "../../api";
 import { createAppThunk } from "../../thunk";
 import { noticeShown } from "../ui/uiSlice";
 
@@ -13,9 +13,16 @@ export interface WorkspaceMail {
 export interface MailState {
   /** The messages to and from the person, by `mailKey`. */
   readonly byWorkspace: Readonly<Record<string, WorkspaceMail>>;
+  /** Where each workspace's watch continues, and whether the daemon behind it is gone ("mailbox offline"). */
+  readonly watch: Readonly<Record<string, WatchState>>;
 }
 
-const initialState: MailState = { byWorkspace: {} };
+export interface WatchState {
+  readonly nextSeq: number;
+  readonly offline: boolean;
+}
+
+const initialState: MailState = { byWorkspace: {}, watch: {} };
 
 const localEnvironment = "local";
 
@@ -94,10 +101,79 @@ export const replyMail = createAppThunk<MailSent, MailReply>(
   },
 );
 
+export interface BatchApplied {
+  readonly key: string;
+  readonly messages: MailMessage[];
+  readonly nextSeq: number;
+}
+
+export interface MailWatch extends MailTarget {
+  /** How long to wait before watching again after a failure; 5 s when left out. */
+  readonly retryMs?: number;
+  /** Stop after the first failure instead of watching again. */
+  readonly once?: boolean;
+}
+
+const defaultRetryMs = 5000;
+
+/** Whether the daemon behind a workspace's mailbox is gone. */
+export const isMailboxOffline = (state: MailState, key: string): boolean => state.watch[key]?.offline === true;
+
+/**
+ * Watches a workspace's mailbox until the thunk is aborted: each batch is
+ * applied by `seq`. A failure marks the mailbox offline when the daemon is
+ * unavailable, raises no toast, and watches again after a pause.
+ */
+export const watchMail = createAppThunk<void, MailWatch>(
+  "mail/watch",
+  async ({ workspaceId, environment = localEnvironment, retryMs = defaultRetryMs, once = false }, { dispatch, extra, getState, signal }) => {
+    const key = mailKey(workspaceId, environment);
+    while (!signal.aborted) {
+      try {
+        await extra.api.mailWatch(workspaceId, environment, getState().mail.watch[key]?.nextSeq ?? 0, (batch: MailBatch) => {
+          if (!signal.aborted) {
+            dispatch(mailBatchApplied({ key, messages: batch.messages, nextSeq: batch.nextSeq }));
+          }
+        });
+        return;
+      } catch (err: unknown) {
+        if (signal.aborted) {
+          return;
+        }
+        if (toAppError(err).code === "daemon_unavailable") {
+          dispatch(mailOffline(key));
+        }
+        if (once) {
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, retryMs));
+      }
+    }
+  },
+);
+
 const mailSlice = createSlice({
   name: "mail",
   initialState,
-  reducers: {},
+  reducers: {
+    /** Merges a watch batch: a message is replaced only by a copy with a higher or equal seq. */
+    mailBatchApplied: (state, action: PayloadAction<BatchApplied>) => {
+      const { key, messages, nextSeq } = action.payload;
+      const current = state.byWorkspace[key] ?? { messages: [], loaded: false, loading: false };
+      const merged = new Map(current.messages.map((message) => [message.id, message]));
+      for (const message of messages) {
+        const known = merged.get(message.id);
+        if (known === undefined || message.seq >= known.seq) {
+          merged.set(message.id, message);
+        }
+      }
+      state.byWorkspace[key] = { ...current, messages: [...merged.values()].toSorted((a, b) => a.seq - b.seq) };
+      state.watch[key] = { nextSeq: Math.max(nextSeq, state.watch[key]?.nextSeq ?? 0), offline: false };
+    },
+    mailOffline: (state, action: PayloadAction<string>) => {
+      state.watch[action.payload] = { nextSeq: state.watch[action.payload]?.nextSeq ?? 0, offline: true };
+    },
+  },
   extraReducers: (builder) => {
     builder
       .addCase(fetchMail.pending, (state, action) => {
@@ -118,4 +194,5 @@ const mailSlice = createSlice({
   },
 });
 
+export const { mailBatchApplied, mailOffline } = mailSlice.actions;
 export const mailReducer = mailSlice.reducer;

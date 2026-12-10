@@ -700,6 +700,7 @@ export const fakeApi = (overrides: Partial<Api> = {}): Api => ({
   createAgent: vi.fn(async () => ({ id: "new", session: "abcd1234", path: "/w/new" })),
   mailSend: vi.fn(async () => ({ id: "m-1", seq: 1, thread: "m-1", kind: "instruction", state: "queued", duplicate: false })),
   mailList: vi.fn(async () => []),
+  mailWatch: vi.fn(async () => undefined),
   mailReply: vi.fn(async () => ({ id: "m-1", seq: 1, thread: "m-1", kind: "answer", state: "queued", duplicate: false })),
   removeEntry: vi.fn(async () => undefined),
   renameWorkspace: vi.fn(async (id: string, name: string) => ({ id, name })),

@@ -20,7 +20,7 @@ import { splitWikiHint } from "../wiki/wikiLinks";
 import { ConversationArtifacts } from "./ConversationArtifacts";
 import { conversationClosed, fetchConversation } from "./conversationSlice";
 import { MessageComposer } from "../mail/MessageComposer";
-import { fetchMail, mailKey, replyMail } from "../mail/mailSlice";
+import { fetchMail, isMailboxOffline, mailKey, replyMail, watchMail } from "../mail/mailSlice";
 import { pendingApprovals, toRows, type Row } from "./rows";
 import styles from "./ConversationView.module.css";
 
@@ -131,7 +131,18 @@ const toolState = (row: Extract<Row, { kind: "tool" }>): string => {
   return (row.result.isError ? styles.toolError : styles.toolDone) ?? "";
 };
 
+const rowKey = (row: Row): string => (row.kind === "tool" ? row.use.id : row.kind === "pending" ? `pending-${row.message.id}` : row.item.id);
+
 const RowView = ({ row }: { readonly row: Row }): JSX.Element | null => {
+  if (row.kind === "pending") {
+    const { message } = row;
+    return (
+      <div className={styles.messageOut} role="group" aria-label={`Pending message to ${message.to.workspace}`}>
+        <span className={styles.messageHeader}>{`To ${message.to.workspace} · ${message.kind} · ${message.state}`}</span>
+        <LinkedText text={message.subject === "" ? message.body : `${message.subject}\n\n${message.body}`} />
+      </div>
+    );
+  }
   if (row.kind === "tool") {
     return (
       <div className={`${styles.tool} ${toolState(row)}`}>
@@ -253,11 +264,12 @@ export const ConversationView = ({
   const conversation = useAppSelector((s) => s.conversations.bySession[sessionId]);
   const name = useAppSelector((s) => s.agents.entries.find((entry) => entry.sessionId === sessionId)?.name);
   const reducedMotion = useReducedMotion();
+  const offline = useAppSelector((s) => mailWorkspaceId !== null && isMailboxOffline(s.mail, mailKey(mailWorkspaceId, mailEnvironment)));
   const approvals = useAppSelector((s) =>
     mailWorkspaceId === null ? undefined : s.mail.byWorkspace[mailKey(mailWorkspaceId, mailEnvironment)]?.messages,
   );
   const pending = useMemo(() => pendingApprovals(approvals ?? []), [approvals]);
-  const rows = useMemo(() => toRows(conversation?.items ?? []), [conversation?.items]);
+  const rows = useMemo(() => toRows(conversation?.items ?? [], approvals ?? []), [conversation?.items, approvals]);
   const scroller = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const height = useRef(0);
@@ -277,6 +289,13 @@ export const ConversationView = ({
       dispatch(conversationClosed(sessionId));
     };
   }, [dispatch, sessionId, source, mailWorkspaceId, mailEnvironment]);
+  useEffect(() => {
+    if (mailWorkspaceId === null) {
+      return;
+    }
+    const watch = dispatch(watchMail({ workspaceId: mailWorkspaceId, environment: mailEnvironment }));
+    return () => watch.abort();
+  }, [dispatch, mailWorkspaceId, mailEnvironment]);
   useLayoutEffect(() => {
     const element = scroller.current;
     if (element === null) {
@@ -354,6 +373,11 @@ export const ConversationView = ({
     <div className={styles.root}>
       {linkWorkspaceId !== null && <ConversationArtifacts workspaceId={linkWorkspaceId} />}
       {linkWorkspaceId !== null && <ConversationWiki workspaceId={linkWorkspaceId} />}
+      {offline && (
+        <div className={styles.bannerRow}>
+          <Banner severity="warning">The mailbox is offline: the ws daemon is not running, so messages can't be sent or received.</Banner>
+        </div>
+      )}
       {status === "needsInput" && (
         <div className={styles.bannerRow}>
           <Banner
@@ -396,7 +420,7 @@ export const ConversationView = ({
           )}
           {empty && <EmptyState title="No messages yet" />}
           {rows.map((row) => (
-            <RowView key={row.kind === "tool" ? row.use.id : row.item.id} row={row} />
+            <RowView key={rowKey(row)} row={row} />
           ))}
           {mailWorkspaceId !== null &&
             pending.map((message) => (
@@ -416,7 +440,13 @@ export const ConversationView = ({
         </Button>
       )}
       {mailWorkspaceId !== null && (
-        <MessageComposer workspaceId={mailWorkspaceId} environment={mailEnvironment} citeWorkspaceId={linkWorkspaceId} />
+        <MessageComposer
+          workspaceId={mailWorkspaceId}
+          environment={mailEnvironment}
+          citeWorkspaceId={linkWorkspaceId}
+          disabled={offline}
+          hint={offline ? "The mailbox is offline: start the ws daemon, then send your message." : undefined}
+        />
       )}
     </div>
   );

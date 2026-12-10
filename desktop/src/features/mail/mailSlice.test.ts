@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import type { MailMessage } from "../../api";
+import type { MailBatch, MailMessage } from "../../api";
 import { fakeApi, testStore } from "../../test/fixtures";
 import { lastNotice } from "../ui/uiSlice";
-import { fetchMail, mailKey, mailReducer, replyMail, sendMail, type MailState } from "./mailSlice";
+import { fetchMail, mailBatchApplied, mailKey, mailReducer, replyMail, sendMail, watchMail, type MailState } from "./mailSlice";
 
 export const message = (overrides: Partial<MailMessage> = {}): MailMessage => ({
   id: "m-1",
@@ -150,5 +150,79 @@ describe("replyMail", () => {
     const store = testStore({ api: fakeApi({ mailReply }) });
     await store.dispatch(replyMail({ workspaceId: "w", id: "m-9", text: "ok" }));
     expect(lastNotice(store.getState())).toMatchObject({ severity: "error", message: "No such message" });
+  });
+});
+
+describe("mailBatchApplied", () => {
+  const initial = (): MailState => mailReducer(undefined, { type: "init" });
+  const batch = (messages: MailMessage[], nextSeq: number) => ({ key: "local/a", messages, nextSeq });
+
+  it("adds the batch's messages ordered by seq and keeps next_seq", () => {
+    const state = mailReducer(initial(), mailBatchApplied(batch([message({ id: "m-3", seq: 3 }), message({ id: "m-2", seq: 2 })], 3)));
+    expect(state.byWorkspace["local/a"]?.messages.map((m) => m.id)).toEqual(["m-2", "m-3"]);
+    expect(state.watch["local/a"]).toEqual({ nextSeq: 3, offline: false });
+  });
+
+  it("replaces a message the batch carries again with its new state, by id", () => {
+    let state = mailReducer(initial(), mailBatchApplied(batch([message({ id: "m-1", seq: 1, state: "queued" })], 1)));
+    state = mailReducer(state, mailBatchApplied(batch([message({ id: "m-1", seq: 4, state: "delivered" })], 4)));
+    expect(state.byWorkspace["local/a"]?.messages).toHaveLength(1);
+    expect(state.byWorkspace["local/a"]?.messages[0]?.state).toBe("delivered");
+  });
+
+  it("ignores a stale copy of a message with a lower seq", () => {
+    let state = mailReducer(initial(), mailBatchApplied(batch([message({ id: "m-1", seq: 4, state: "delivered" })], 4)));
+    state = mailReducer(state, mailBatchApplied(batch([message({ id: "m-1", seq: 1, state: "queued" })], 4)));
+    expect(state.byWorkspace["local/a"]?.messages[0]?.state).toBe("delivered");
+  });
+
+  it("never moves next_seq back, and clears offline", () => {
+    let state = mailReducer(initial(), mailBatchApplied(batch([], 9)));
+    state = mailReducer(state, mailBatchApplied(batch([], 5)));
+    expect(state.watch["local/a"]?.nextSeq).toBe(9);
+  });
+});
+
+describe("watchMail", () => {
+  it("watches from the last seq and applies each batch the channel sends", async () => {
+    const mailWatch = vi.fn(async (_w: string, _e: string | undefined, _after: number, onBatch: (b: MailBatch) => void) => {
+      onBatch({ workspace: "a", environment: "", messages: [message({ id: "m-5", seq: 5, state: "queued" })], nextSeq: 5 });
+    });
+    const store = testStore({ api: fakeApi({ mailWatch }) });
+    await store.dispatch(watchMail({ workspaceId: "a" }));
+    expect(mailWatch).toHaveBeenCalledWith("a", "local", 0, expect.any(Function));
+    expect(store.getState().mail.byWorkspace["local/a"]?.messages.map((m) => m.id)).toEqual(["m-5"]);
+    expect(store.getState().mail.watch["local/a"]?.nextSeq).toBe(5);
+  });
+
+  it("marks the mailbox offline on daemon_unavailable, without a toast, and not on other errors", async () => {
+    const mailWatch = vi.fn(async () => {
+      throw { code: "daemon_unavailable", message: "no daemon" };
+    });
+    const store = testStore({ api: fakeApi({ mailWatch }) });
+    await store.dispatch(watchMail({ workspaceId: "a", retryMs: 0, once: true }));
+    expect(store.getState().mail.watch["local/a"]?.offline).toBe(true);
+    expect(lastNotice(store.getState())).toBeNull();
+    const other = vi.fn(async () => {
+      throw { code: "ws_failed", message: "x" };
+    });
+    const store2 = testStore({ api: fakeApi({ mailWatch: other }) });
+    await store2.dispatch(watchMail({ workspaceId: "a", retryMs: 0, once: true }));
+    expect(store2.getState().mail.watch["local/a"]?.offline ?? false).toBe(false);
+  });
+
+  it("comes back online when a batch arrives after the daemon was gone", async () => {
+    let calls = 0;
+    const mailWatch = vi.fn(async (_w: string, _e: string | undefined, _a: number, onBatch: (b: MailBatch) => void) => {
+      calls += 1;
+      if (calls === 1) {
+        throw { code: "daemon_unavailable", message: "no daemon" };
+      }
+      onBatch({ workspace: "a", environment: "", messages: [], nextSeq: 2 });
+    });
+    const store = testStore({ api: fakeApi({ mailWatch }) });
+    await store.dispatch(watchMail({ workspaceId: "a", retryMs: 0 }));
+    expect(mailWatch).toHaveBeenCalledTimes(2);
+    expect(store.getState().mail.watch["local/a"]).toEqual({ nextSeq: 2, offline: false });
   });
 });

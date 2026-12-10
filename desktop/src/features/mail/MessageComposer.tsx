@@ -31,12 +31,14 @@ export interface MessageComposerProps {
   /** The workspace's environment; local when left out. */
   readonly environment?: string;
   readonly disabled?: boolean;
+  /** Shown under the box in place of the key hint, for example why it is disabled. */
+  readonly hint?: string;
   /** The local workspace a sent message's artifact references are recorded for; null records nothing (ADR 0084). */
   readonly citeWorkspaceId?: string | null;
 }
 
 /** The message box for a headless or `ws` runner agent: sends the person's message through the mailbox. */
-export const MessageComposer = ({ workspaceId, environment, disabled = false, citeWorkspaceId = null }: MessageComposerProps): JSX.Element => {
+export const MessageComposer = ({ workspaceId, environment, disabled = false, hint, citeWorkspaceId = null }: MessageComposerProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const phone = useMediaQuery(PHONE_QUERY);
   const hintId = useId();
@@ -136,7 +138,7 @@ export const MessageComposer = ({ workspaceId, environment, disabled = false, ci
         </Button>
       </form>
       <p id={hintId} className={styles.hint}>
-        {phone ? "Enter adds a line" : "Enter to send · Shift+Enter for a new line"}
+        {hint ?? (phone ? "Enter adds a line" : "Enter to send · Shift+Enter for a new line")}
       </p>
       {!disabled && <AttachmentTray text={message} onTextChange={setMessage} attachments={attachments} />}
       <ConfirmDialog

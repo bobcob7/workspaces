@@ -337,6 +337,67 @@ describe("ConversationView messages and approvals", () => {
     expect(await screen.findByRole("textbox", { name: "Message" })).toBeInTheDocument();
   });
 
+  const queued = {
+    ...approval,
+    id: "m-q",
+    seq: 3,
+    kind: "instruction",
+    from: { kind: "person", workspace: "", environment: "" },
+    to: { kind: "agent", workspace: "w1", environment: "" },
+    subject: "",
+    body: "Please rebase",
+    data: null,
+    state: "queued",
+  };
+  const arrivedItem: ConversationItem = {
+    kind: "message",
+    id: "row-q",
+    at: null,
+    direction: "in",
+    from: "person",
+    messageKind: "instruction",
+    messageId: "m-q",
+    text: "Please rebase",
+  };
+
+  it("shows a queued message as a pending row, and the transcript row replaces it once delivered", async () => {
+    const readTranscript = vi
+      .fn()
+      .mockResolvedValueOnce({ items: [], next: 1, reset: false, dropped: 0, found: true })
+      .mockResolvedValue({ items: [arrivedItem], next: 2, reset: false, dropped: 0, found: true });
+    const mailList = vi.fn().mockResolvedValueOnce([queued]).mockResolvedValue([{ ...queued, state: "delivered" }]);
+    const api = fakeApi({ readTranscript, mailList });
+    renderWithStore(
+      <ConversationView sessionId="s1" workspaceId="w1" status="idle" detail={null} onShowTerminal={vi.fn()} mailWorkspaceId="w1" />,
+      testStore({ api }),
+    );
+    const pending = await screen.findByRole("group", { name: "Pending message to w1" });
+    expect(pending).toHaveTextContent("Please rebase");
+    expect(pending).toHaveTextContent("queued");
+    expect(await screen.findByRole("group", { name: "Message from person" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Pending message to w1" })).not.toBeInTheDocument();
+  });
+
+  it("shows the offline banner and disables the message box with a hint when the watch says daemon_unavailable", async () => {
+    const mailWatch = vi.fn().mockRejectedValue({ code: "daemon_unavailable", message: "no daemon" });
+    const api = fakeApi({
+      readTranscript: vi.fn().mockResolvedValue({ items: [messageItem], next: 100, reset: false, dropped: 0, found: true }),
+      mailWatch,
+    });
+    renderWithStore(
+      <ConversationView sessionId="s1" workspaceId="w1" status="idle" detail={null} onShowTerminal={vi.fn()} mailWorkspaceId="w1" />,
+      testStore({ api }),
+    );
+    expect(await screen.findByText(/the ws daemon is not running/i)).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Message" })).toBeDisabled();
+    expect(screen.getByText("The mailbox is offline: start the ws daemon, then send your message.")).toBeInTheDocument();
+  });
+
+  it("watches the runner's mailbox from the start", async () => {
+    const api = renderRunner([messageItem]);
+    await vi.waitFor(() => expect(api.mailWatch).toHaveBeenCalledWith("w1", "local", 0, expect.any(Function)));
+  });
+
   it("shows no message box and reads no mail without a mail workspace", async () => {
     const readTranscript = vi.fn().mockResolvedValue({ items, next: 100, reset: false, dropped: 0, found: true });
     const api = fakeApi({ readTranscript });

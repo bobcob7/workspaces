@@ -38,6 +38,8 @@ import { entryActions, type ActionState } from "./remote";
 import { ProjectTag } from "../wiki/ProjectTag";
 import { RootProgress } from "./RootProgress";
 import { ScopeBadges } from "./ScopeBadges";
+import { mailKey } from "../mail/mailSlice";
+import { openForPerson } from "../conversation/rows";
 import { parentOf } from "./tree";
 import { RunCard } from "./RunCard";
 import { readDetailsExpanded, writeDetailsExpanded } from "./detailsPreference";
@@ -82,6 +84,12 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
   const reviewing = useAppSelector((s) =>
     s.reviews.view?.prs.find((pr) => pr.reviews.some((r) => r.workspaceId === entry.workspaceId)),
   );
+  // Once the watch has delivered, its mail is newer than the listing's count.
+  const watched = useAppSelector((s) => {
+    const key = mailKey(entry.workspaceId ?? "", entry.environment);
+    return entry.workspaceId !== null && s.mail.watch[key] !== undefined ? s.mail.byWorkspace[key]?.messages : undefined;
+  });
+  const openMessages = watched === undefined ? entry.openMessages : openForPerson(watched);
   const parent = useAppSelector((s) => parentOf(s.agents.entries, entry));
   const children = useAppSelector((s) => childrenOf(s.agents.entries, entry));
   const crossParent = parent !== undefined && parent.environment !== entry.environment;
@@ -304,12 +312,12 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
               {stepText !== null && <Chip size="small" variant="outlined" label={stepText} />}
               {usageText !== null && <Chip size="small" variant="outlined" label={usageText} />}
               {headlessText !== null && <Chip size="small" variant="outlined" label={headlessText} />}
-              {isRunner && entry.openMessages > 0 && (
+              {isRunner && openMessages > 0 && (
                 <Chip
                   size="small"
                   color="warning"
-                  label={`${entry.openMessages} open`}
-                  aria-label={`${entry.openMessages} open ${entry.openMessages === 1 ? "message" : "messages"}`}
+                  label={`${openMessages} open`}
+                  aria-label={`${openMessages} open ${openMessages === 1 ? "message" : "messages"}`}
                 />
               )}
               {entry.repos.map((r) => (
