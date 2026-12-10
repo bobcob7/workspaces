@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { MailBatch, MailMessage } from "../../api";
 import { fakeApi, testStore } from "../../test/fixtures";
 import { lastNotice } from "../ui/uiSlice";
-import { fetchMail, mailBatchApplied, mailKey, mailReducer, replyMail, sendMail, watchMail, type MailState } from "./mailSlice";
+import { fetchMail, mailBatchApplied, mailKey, mailOffline, mailReducer, replyMail, sendMail, watchMail, type MailState } from "./mailSlice";
 
 export const message = (overrides: Partial<MailMessage> = {}): MailMessage => ({
   id: "m-1",
@@ -249,6 +249,30 @@ describe("watchMail", () => {
     expect(mailWatch).toHaveBeenCalledTimes(2);
     run.abort();
     await run;
+  });
+
+  it("comes back online when a watch connects after the daemon was gone and then ends with no mail", async () => {
+    let calls = 0;
+    const mailWatch = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) {
+        throw { code: "daemon_unavailable", message: "no daemon" };
+      }
+    });
+    const store = testStore({ api: fakeApi({ mailWatch }) });
+    const run = store.dispatch(watchMail({ workspaceId: "a", retryMs: 1 }));
+    await vi.waitFor(() => expect(mailWatch.mock.calls.length).toBeGreaterThanOrEqual(2));
+    await vi.waitFor(() => expect(store.getState().mail.watch["local/a"]?.offline).toBe(false));
+    run.abort();
+    await run;
+  });
+
+  it("comes back online when a read succeeds while the mailbox is marked offline", async () => {
+    const store = testStore({ api: fakeApi({ mailList: vi.fn(async () => []) }) });
+    store.dispatch(mailOffline("local/a"));
+    expect(store.getState().mail.watch["local/a"]?.offline).toBe(true);
+    await store.dispatch(fetchMail({ workspaceId: "a" }));
+    expect(store.getState().mail.watch["local/a"]?.offline).toBe(false);
   });
 
   it("retries after a pause on a non-daemon error, counting the failures and not going offline", async () => {

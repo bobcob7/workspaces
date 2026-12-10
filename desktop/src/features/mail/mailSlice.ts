@@ -203,10 +203,10 @@ const mailSlice = createSlice({
     mailOffline: (state, action: PayloadAction<string>) => {
       state.watch[action.payload] = { nextSeq: state.watch[action.payload]?.nextSeq ?? 0, offline: true, failures: state.watch[action.payload]?.failures ?? 0 };
     },
-    /** A watch ended without a daemon outage: count it, so a persistent failure is visible in the state. */
+    /** A watch ended without a daemon outage: count it, so a persistent failure is visible in the state. The daemon answered, so the mailbox is no longer offline. */
     mailWatchEnded: (state, action: PayloadAction<string>) => {
       const current = state.watch[action.payload];
-      state.watch[action.payload] = { nextSeq: current?.nextSeq ?? 0, offline: current?.offline ?? false, failures: (current?.failures ?? 0) + 1 };
+      state.watch[action.payload] = { nextSeq: current?.nextSeq ?? 0, offline: false, failures: (current?.failures ?? 0) + 1 };
     },
   },
   extraReducers: (builder) => {
@@ -223,6 +223,11 @@ const mailSlice = createSlice({
           loaded: true,
           loading: false,
         };
+        // The daemon answered the read, so it is not gone.
+        const watch = state.watch[action.payload.key];
+        if (watch?.offline === true) {
+          state.watch[action.payload.key] = { ...watch, offline: false };
+        }
       })
       .addCase(fetchMail.rejected, (state, action) => {
         const key = mailKey(action.meta.arg.workspaceId, action.meta.arg.environment);
