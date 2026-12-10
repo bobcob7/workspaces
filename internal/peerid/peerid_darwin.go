@@ -53,6 +53,6 @@ func Lookup(pid int) (Proc, error) {
 		PPID:  int(ki.Eproc.Ppid),
 		PGID:  int(ki.Eproc.Pgid),
 		SID:   sid,
-		Start: int64(start.Sec)*1_000_000 + int64(start.Usec),
+		Start: start.Sec*1_000_000 + int64(start.Usec),
 	}, nil
 }

@@ -94,7 +94,7 @@ func TestSession_Deliver(t *testing.T) {
 		data, err := os.ReadFile(uuids)
 		require.NoError(t, err)
 		assert.Contains(t, string(data), mail.UUIDFor(m.ID))
-		in := r.events(t, "message_in")
+		in := r.awaitEvents(t, "message_in", 1)
 		require.Len(t, in, 1)
 		assert.Equal(t, m.ID, in[0]["id"])
 	})

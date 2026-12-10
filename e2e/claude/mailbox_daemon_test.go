@@ -277,7 +277,6 @@ func TestMailboxDaemon(t *testing.T) {
 				require.Empty(t, string(data), "a send failed in %s", s.child.ID)
 			}
 		}
-
 		lines := e.readLog(t)
 		seen := map[string]int{}
 		var seqs []int
@@ -314,7 +313,6 @@ func TestMailboxDaemon(t *testing.T) {
 		assert.Empty(t, unread.Messages, "everything was read once")
 		e.noCanary(t)
 	})
-
 	t.Run("with the daemon down every verb is daemon_unavailable with the hint and no mail file appears", func(t *testing.T) {
 		e := newHLEnv(t)
 		child := e.idleChild(t)
@@ -344,7 +342,6 @@ func TestMailboxDaemon(t *testing.T) {
 		assert.Equal(t, before, e.mailFiles(t), "a verb wrote or created a mail file with the daemon down")
 		e.noCanary(t)
 	})
-
 	t.Run("a daemon killed under concurrent sends stores each message once after the keyed retry", func(t *testing.T) {
 		const sends = 12
 		e := newHLEnv(t)
@@ -385,7 +382,6 @@ func TestMailboxDaemon(t *testing.T) {
 		assert.True(t, dup.Duplicate, "a send repeated with its key is a no-op: %s", again.Stdout)
 		e.noCanary(t)
 	})
-
 	t.Run("ask --wait that loses the daemon prints the id, and the answer is read after the restart", func(t *testing.T) {
 		e := newHLEnv(t)
 		// A --bg child (the stand-in claude) is not a session the daemon holds, so
@@ -433,7 +429,6 @@ func TestMailboxDaemon(t *testing.T) {
 		assert.Equal(t, "answer", got.Messages[0].Kind)
 		e.noCanary(t)
 	})
-
 	t.Run("a hard-killed daemon with an unacknowledged message delivers it once after the restart and resume", func(t *testing.T) {
 		e := newHLEnv(t)
 		id := e.spawnBusy(t, 60)
@@ -449,7 +444,6 @@ func TestMailboxDaemon(t *testing.T) {
 		assert.Equal(t, 1, e.taken(t, id, msg), "the model took it once, the lost write is not a second delivery")
 		e.noCanary(t)
 	})
-
 	t.Run("a child cannot speak as its parent or, outside its group, as itself", func(t *testing.T) {
 		e := newHLEnv(t)
 		target := e.idleChild(t)
@@ -480,7 +474,6 @@ func TestMailboxDaemon(t *testing.T) {
 		assert.Zero(t, stored, "no impersonated message was stored")
 		e.noCanary(t)
 	})
-
 	t.Run("a detached process (setsid -f, reparented to init) claiming the child's own workspace is caller_mismatch", func(t *testing.T) {
 		e := newHLEnv(t)
 		out := e.outFile("setsid")
@@ -493,7 +486,6 @@ func TestMailboxDaemon(t *testing.T) {
 		assert.Equal(t, "caller_mismatch", errorOf(t, got).Error.Code, got)
 		e.noCanary(t)
 	})
-
 	t.Run("a child cannot read a sibling's mail, and a forged frame in its note arrives escaped", func(t *testing.T) {
 		e := newHLEnv(t)
 		sibling := e.idleChild(t)
@@ -532,7 +524,6 @@ func TestMailboxDaemon(t *testing.T) {
 		}
 		e.noCanary(t)
 	})
-
 	t.Run("a 33 KiB body and the 31st message in a minute are refused with their codes", func(t *testing.T) {
 		e := newHLEnv(t)
 		big := e.outFile("big")
@@ -541,7 +532,6 @@ func TestMailboxDaemon(t *testing.T) {
 		waitFile(t, big+".done")
 		got := waitFile(t, big)
 		assert.Equal(t, "message_too_large", errorOf(t, got).Error.Code, got)
-
 		rate := e.outFile("rate")
 		script = fmt.Sprintf(`i=1; while [ $i -le 31 ]; do ws machine send --json parent "r$i" >%[1]s.$i 2>&1; echo "exit $?" >>%[1]s.$i; i=$((i+1)); done; touch %[1]s.done`, rate)
 		e.spawnShell(t, "rate", script)

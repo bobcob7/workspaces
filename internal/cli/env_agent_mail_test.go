@@ -362,7 +362,6 @@ func TestRemoteMail_roundTrip(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, outbox, 1)
 		assert.Equal(t, environment.MailOut{Root: mailRoot, ID: q.ID, Sender: "plan", To: "a1", Environment: linuxRef.Name, Message: outbox[0].Message}, outbox[0])
-
 		out, err := ops.mailAppend(t.Context(), &envproto.MailAppendArgs{Root: outbox[0].To, Message: outbox[0].Message})
 		require.NoError(t, err)
 		var pushed envproto.MailResult
@@ -377,7 +376,6 @@ func TestRemoteMail_roundTrip(t *testing.T) {
 		require.Len(t, got, 1)
 		assert.Equal(t, mail.Party{Kind: mail.PartyAgent, Workspace: "plan", Environment: envscope.Local}, got[0].From)
 		assert.Equal(t, "v1 or v2?", got[0].Body)
-
 		answer := rawMail(t, map[string]any{
 			"id": "m-answer", "kind": "answer", "reply_to": q.ID, "body": "v2",
 			"from": remoteParty("a1", ""), "to": remoteParty("plan", ""),
