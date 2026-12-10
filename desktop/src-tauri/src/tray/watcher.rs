@@ -474,6 +474,27 @@ mod tests {
     }
 
     #[test]
+    fn observe_batch_drops_a_question_closed_by_a_later_batch() {
+        for closed in ["answered", "cancelled", "expired"] {
+            let watcher = Watcher::default();
+            let agent_to = crate::mail::MailParty {
+                kind: "agent".to_string(),
+                workspace: "w2".to_string(),
+                environment: String::new(),
+            };
+            let mut ask = batch_message("m-1", "question", "queued");
+            ask.to = agent_to.clone();
+            assert!(watcher.observe_batch(&batch(vec![ask]), 2_000).is_empty());
+            let mut done = batch_message("m-1", "question", closed);
+            done.to = agent_to;
+            watcher.observe_batch(&batch(vec![done]), 3_000);
+            let late =
+                watcher.observe_batch(&batch(Vec::new()), 1_000 + attention::QUESTION_OPEN_MS);
+            assert!(late.is_empty(), "a {closed} question must not raise");
+        }
+    }
+
+    #[test]
     fn claim_watch_is_granted_once_per_workspace_and_environment() {
         let watcher = Watcher::default();
         assert!(watcher.claim_watch("w1", ""));

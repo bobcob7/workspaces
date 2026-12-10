@@ -162,7 +162,7 @@ pub async fn mail_reply(
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all(serialize = "camelCase"))]
 pub struct MailBatch {
-    /// The workspace and environment the batch is about (the `mail://<workspace>` topic).
+    /// The workspace and environment the batch is about (each batch names its own workspace).
     #[serde(default, skip_deserializing)]
     pub workspace: String,
     #[serde(default, skip_deserializing)]
@@ -177,7 +177,7 @@ pub struct MailBatch {
 const WATCH_WAIT: &str = "25s";
 
 /// Watches the mailbox of a workspace: sends every non-empty batch to the
-/// live view (the `mail://<workspace>` topic) until the receiver is gone, and
+/// live view over the `on_batch` channel until the receiver is gone, and
 /// returns the error of `ws` when a call fails, `daemon_unavailable` when the
 /// daemon is not running ("mailbox offline").
 #[cfg_attr(feature = "desktop", tauri::command)]
