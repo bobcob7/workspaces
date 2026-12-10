@@ -52,10 +52,20 @@ and the last `seq` you saw.
 It also prints `{"mail":{"id","kind","state","from","to"}}` for each message
 to or from the child that is `queued`, `held` or `cancelled` and that the
 child has not taken yet, so you see a message before its event exists. Each
-message is printed once, and not at all once its `message_in` event is there.
+message is printed once, and not again once a `message_in` event for it has
+been read; a message taken between two reads can still be printed once before
+its event shows.
 `--kinds` and `--since` filter events only. If the ws daemon is not running,
 the follow goes on with its events and prints one `{"warning":"…"}` line
-instead of failing.
+instead of failing. A refusal the daemon answers with (a permission or a bad
+request) is an error and ends the follow, since it would never show mail.
+
+`--follow` needs your own workspace to be known: it checks the working
+directory against `WS_AGENT_WORKSPACE` before any output, so a `--follow` run
+from another workspace's shell, or outside any workspace, fails with
+`caller_mismatch` (exit 4) or `outside_workspace` (exit 2). It also asks the daemon for mail on
+every poll. With `--format text` the output has terminal control characters
+and escape sequences removed (newline and tab stay).
 
 ## JSON output
 
@@ -106,6 +116,7 @@ lines of its log on that environment as `text`, with `"environment"` set and
 | ------------------------------------------------- | --------------------- | ---- |
 | Run outside a workspace                           | `outside_workspace`   | 2    |
 | No workspace, more than one, or `--tail`, `--since` or `--follow-timeout` bad, unknown `--format`, or `--follow` on a `--bg` child | `usage`               | 2    |
+| `--follow` with `WS_AGENT_WORKSPACE` naming another workspace than the working directory's | `caller_mismatch` | 4 |
 | Not a workspace, nor a removed child with state   | `workspace_not_found` | 3    |
 | Not one you started, or theirs                    | `not_descendant`      | 4    |
 | `claude logs` failed; `details.stderr`            | `claude_failed`       | 1    |

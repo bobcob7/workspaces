@@ -26,7 +26,10 @@ pass that `--env`. Only a Claude Code agent can be attached: a shell is
 
 A headless agent (`claude-headless`) or a `ws` runner agent has no terminal, so
 `ws attach` starts none. It prints to stderr where the live view is, and exits
-2 (`usage`), locally or with `--env`:
+2 (`usage`). Locally this always holds. With `--env` it holds only when the
+last cached snapshot of that environment lists the agent with its runner: with
+no snapshot, an unreadable one, or one that names no runner, `ws attach` can't
+tell, and opens the remote terminal as it does for any agent:
 
 ```
 ws attach: <id> is a headless agent (claude-headless); there is no terminal to attach to.
@@ -60,6 +63,7 @@ marker.
 | Situation                                     | Error code             | Exit |
 | --------------------------------------------- | ---------------------- | ---- |
 | stdin isn't a terminal; the workspace is a shell; a headless or `ws` runner agent (the live view is printed); `--json` | `usage` | 2 |
+| Locally, listing the agents to find the agent's runner failed (checked before every attach, for a Claude agent too) | the listing's own error | 1 |
 | Workspace not found                           | `workspace_not_found`  | 3    |
 | `--env` names no environment                  | `environment_unknown`  | 3    |
 | The environment is offline, or went offline   | `environment_offline`  | 1    |

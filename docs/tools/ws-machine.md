@@ -386,7 +386,11 @@ child is a `usage` error) prints the events so far and then each new one,
 one JSON object per line (`{"event":{…}}`, or `{"text":"…"}` for the other
 formats), until the child is gone or has recorded a result, or
 `--follow-timeout` (default 10m, at most 60m) passes. The last line is
-`{"end":"finished"}` or `{"end":"timeout"}`.
+`{"end":"finished"}` or `{"end":"timeout"}`. `--follow` also checks the
+working directory against `WS_AGENT_WORKSPACE` before any output
+(`caller_mismatch`, `outside_workspace`), and with `--format text|markdown`
+removes terminal control characters and escape sequences from the text. Its
+mail lines are in the `ws machine logs` guide.
 
 ## ws machine search
 

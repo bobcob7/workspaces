@@ -134,20 +134,12 @@ type followMail struct {
 // mail rows. delivered is the ids the transcript shows as taken.
 func (m *followMail) poll(ctx context.Context, delivered map[string]bool) error {
 	for {
-		if m.client == nil {
-			client, err := m.app.dialMail(ctx, false)
-			if err != nil {
-				return m.warn(ctx, err)
-			}
-			m.client = client
-		}
-		got, err := m.client.MailWatch(ctx, mailapi.WatchRequest{Caller: m.caller, Workspace: m.child, AfterSeq: m.after})
+		got, err := m.watch(ctx)
 		if err != nil {
-			if !isConnectionError(err) {
-				return remoteRunnerError(err)
-			}
-			m.client = nil
-			return m.warn(ctx, err)
+			return err
+		}
+		if got == nil {
+			return nil
 		}
 		m.warned = false
 		for i := range got.Messages {
@@ -163,6 +155,27 @@ func (m *followMail) poll(ctx context.Context, delivered map[string]bool) error 
 			return nil
 		}
 	}
+}
+
+// watch is one Mail.Watch from m.after, or nil when the daemon did not answer
+// (after the warning). A refusal is an error.
+func (m *followMail) watch(ctx context.Context) (*mailapi.Watched, error) {
+	if m.client == nil {
+		client, err := m.app.dialMail(ctx, false)
+		if err != nil {
+			return nil, m.warn(ctx, err)
+		}
+		m.client = client
+	}
+	got, err := m.client.MailWatch(ctx, mailapi.WatchRequest{Caller: m.caller, Workspace: m.child, AfterSeq: m.after})
+	if err == nil {
+		return &got, nil
+	}
+	if !isConnectionError(err) {
+		return nil, remoteRunnerError(err)
+	}
+	m.client = nil
+	return nil, m.warn(ctx, err)
 }
 
 // line prints e as a mail row when it is a message the child has not taken.
