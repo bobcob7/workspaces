@@ -1458,7 +1458,7 @@ mod tests {
     }
 
     #[test]
-    fn new_agent_args_for_headless_agent_keeps_env_name_and_offline_and_drops_endpoint_and_mode() {
+    fn headless_agent_args_omit_endpoint_and_permission_mode() {
         let req = NewAgent {
             name: Some("Fix Login".into()),
             specs: vec!["buff-bear@main".into()],
@@ -1515,9 +1515,18 @@ mod tests {
         }
     }
 
+    /// A fake `ws` that creates `ws-ran` beside itself when it runs. It uses
+    /// only shell builtins: the child's PATH is the fake directory alone.
+    fn fake_ws_that_marks_its_run() -> tempfile::TempDir {
+        fake_programs(
+            r#"[ "$1" = probe ] || : > "${0%/*}/ws-ran"; echo '{}'"#,
+            "exit 1",
+        )
+    }
+
     #[tokio::test]
     async fn start_agent_rejects_an_unknown_runner_before_running_ws() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = fake_ws_that_marks_its_run();
         let runner = Runner::new(dir.path().display().to_string());
         for bogus in ["bogus", "Claude-Headless"] {
             let req = NewAgent {
@@ -1527,6 +1536,45 @@ mod tests {
             };
             let err = start_agent(&runner, req).await.unwrap_err();
             assert_eq!(err.code, "usage", "runner {bogus:?}");
+            assert!(
+                err.message.contains(&format!("{bogus:?}")),
+                "the message should name the runner {bogus:?}, got {:?}",
+                err.message
+            );
+            assert!(
+                !dir.path().join("ws-ran").exists(),
+                "ws must not run for {bogus:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn start_agent_passes_the_blank_claude_ws_and_headless_runners_on_to_ws() {
+        for runner_name in [
+            None,
+            Some(""),
+            Some("claude"),
+            Some("ws"),
+            Some("claude-headless"),
+        ] {
+            let dir = fake_ws_that_marks_its_run();
+            let runner = Runner::new(dir.path().display().to_string());
+            let req = NewAgent {
+                prompt: Some("Fix it".into()),
+                runner: runner_name.map(str::to_string),
+                ..request()
+            };
+            if let Err(err) = start_agent(&runner, req).await {
+                assert!(
+                    !(err.code == "usage" && err.message.contains("--runner must be")),
+                    "runner {runner_name:?} must not be refused as unknown: {}",
+                    err.message
+                );
+            }
+            assert!(
+                dir.path().join("ws-ran").exists(),
+                "ws should run for {runner_name:?}"
+            );
         }
     }
 
