@@ -22,6 +22,9 @@ named by its id while its state is kept; otherwise it's
   `result.report`, whose first line names the reason.
 - Instead of `claude logs`, which doesn't know `ws` runner sessions
   (`rn-…`).
+- To see why a child is `blocked` (`blocked` in the reply). A Claude child
+  that Claude Code no longer lists gives a `session not listed by Claude Code`
+  warning instead of its log.
 - Not to watch a child while it runs: wait for it with `ws machine wait`
   as a background command.
 

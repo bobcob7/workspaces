@@ -19,6 +19,8 @@ const (
 	StateBlocked State = "blocked"
 	StateDone    State = "done"
 	StateStopped State = "stopped"
+	// StateFailed is a session Claude Code marks failed (2.1.337 docs).
+	StateFailed State = "failed"
 )
 
 // statusBusy is the status of a session that is in the middle of a turn.
@@ -56,6 +58,10 @@ type Session struct {
 	// ConfigDir is the overlay config directory the session was listed
 	// under (ADR 0085), or "" when listed by the base config.
 	ConfigDir string
+	// WaitingFor is `claude agents --json`'s waitingFor: "permission prompt",
+	// "input needed", "sandbox request", "worker request", "dialog open",
+	// or "" when absent. Any other text is kept as it is.
+	WaitingFor string
 }
 
 // HasProcess reports whether the session is running in a process.
@@ -117,6 +123,8 @@ type agentEntry struct {
 	Status    string `json:"status"`
 	PID       int    `json:"pid"`
 	StartedAt int64  `json:"startedAt"`
+	// WaitingFor is what a blocked session waits for, or "" when it isn't.
+	WaitingFor string `json:"waitingFor"`
 }
 
 // parseAgents reads `claude agents --json` output and keeps the background
@@ -142,13 +150,14 @@ func parseAgents(out []byte) ([]Session, error) {
 
 func (e *agentEntry) session() Session {
 	s := Session{
-		ID:        e.ID,
-		SessionID: e.SessionID,
-		Name:      e.Name,
-		Cwd:       e.Cwd,
-		State:     State(e.State),
-		Status:    e.Status,
-		PID:       e.PID,
+		ID:         e.ID,
+		SessionID:  e.SessionID,
+		Name:       e.Name,
+		Cwd:        e.Cwd,
+		State:      State(e.State),
+		Status:     e.Status,
+		PID:        e.PID,
+		WaitingFor: e.WaitingFor,
 	}
 	if e.StartedAt != 0 {
 		s.StartedAt = time.UnixMilli(e.StartedAt).UTC()

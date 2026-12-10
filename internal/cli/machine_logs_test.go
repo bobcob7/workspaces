@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"testing"
 
@@ -55,6 +56,8 @@ type logsOutput struct {
 	Events    []map[string]any `json:"events"`
 	Text      *string          `json:"text"`
 	Truncated bool             `json:"truncated"`
+	Blocked   *listBlockedJSON `json:"blocked"`
+	Warnings  []string         `json:"warnings"`
 }
 
 func parseLogs(t *testing.T, out string) logsOutput {
@@ -84,6 +87,48 @@ func TestApp_runMachineLogs(t *testing.T) {
 		assert.Equal(t, "repeat", got.Events[1]["reason"])
 		assert.True(t, got.Truncated)
 		assert.Nil(t, got.Text)
+	})
+	t.Run("a blocked child's log says why", func(t *testing.T) {
+		s := runnerSession()
+		s.Blocked = &lifetime.Blocked{Reason: lifetime.BlockedInput, Detail: "input needed"}
+		e := logsApp(t, map[string]*lifetime.Session{"a": s}, &claudeClientMock{})
+		require.NoError(t, e.app.runMachineLogs(t.Context(), "a", &machineLogsOptions{tail: 200}))
+		got := parseLogs(t, e.stdout.String())
+		assert.Equal(t, &listBlockedJSON{Reason: "input", Detail: "input needed"}, got.Blocked)
+	})
+	t.Run("a Claude child not listed by Claude Code warns instead of failing", func(t *testing.T) {
+		s := &lifetime.Session{Kind: lifetime.KindAgent, ID: "e8cdf5d8", State: lifetime.StateUnknown, Runner: lifetime.RunnerClaude}
+		client := &claudeClientMock{LogsFunc: func(context.Context, string) (string, error) { return "", errors.New("no such session") }}
+		e := logsApp(t, map[string]*lifetime.Session{"a": s}, client)
+		require.NoError(t, e.app.runMachineLogs(t.Context(), "a", &machineLogsOptions{tail: 200}))
+		got := parseLogs(t, e.stdout.String())
+		assert.Nil(t, got.Text)
+		assert.Equal(t, []string{"session not listed by Claude Code"}, got.Warnings)
+	})
+	t.Run("a Claude log error for a listed session is an error", func(t *testing.T) {
+		for _, state := range []lifetime.State{lifetime.StateIdle, lifetime.StateWorking, lifetime.StateStopped} {
+			s := &lifetime.Session{Kind: lifetime.KindAgent, ID: "e8cdf5d8", State: state, Runner: lifetime.RunnerClaude}
+			client := &claudeClientMock{LogsFunc: func(context.Context, string) (string, error) { return "", errors.New("no such session") }}
+			e := logsApp(t, map[string]*lifetime.Session{"a": s}, client)
+			err := e.app.runMachineLogs(t.Context(), "a", &machineLogsOptions{tail: 200})
+			require.ErrorContains(t, err, "no such session", string(state))
+			assert.Empty(t, e.stdout.String(), string(state))
+		}
+	})
+	t.Run("a context cancelled while reading a Claude log is an error, even for an unlisted session", func(t *testing.T) {
+		s := &lifetime.Session{Kind: lifetime.KindAgent, ID: "e8cdf5d8", State: lifetime.StateUnknown, Runner: lifetime.RunnerClaude}
+		client := &claudeClientMock{LogsFunc: func(context.Context, string) (string, error) { return "", context.Canceled }}
+		e := logsApp(t, map[string]*lifetime.Session{"a": s}, client)
+		err := e.app.runMachineLogs(t.Context(), "a", &machineLogsOptions{tail: 200})
+		require.ErrorIs(t, err, context.Canceled)
+	})
+	t.Run("a failed Claude log with a cancelled context is an error, even for an unlisted session", func(t *testing.T) {
+		s := &lifetime.Session{Kind: lifetime.KindAgent, ID: "e8cdf5d8", State: lifetime.StateUnknown, Runner: lifetime.RunnerClaude}
+		client := &claudeClientMock{LogsFunc: func(context.Context, string) (string, error) { return "", errors.New("no such session") }}
+		e := logsApp(t, map[string]*lifetime.Session{"a": s}, client)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		require.Error(t, e.app.runMachineLogs(ctx, "a", &machineLogsOptions{tail: 200}))
 	})
 	t.Run("a tail of 0 is every event", func(t *testing.T) {
 		e := logsApp(t, map[string]*lifetime.Session{"a": runnerSession()}, &claudeClientMock{})

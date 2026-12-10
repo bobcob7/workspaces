@@ -8,6 +8,7 @@ package lifetime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
@@ -70,6 +71,24 @@ func (m *Manager) ensureTrust(ctx context.Context, ws *workspace.Workspace, sess
 	}
 	if err := m.trust.EnsureTrust(ctx, ws); err != nil {
 		m.warn("couldn't re-trust %s for session %s: %v", ws.TrustDir(), sessionID, err)
+	}
+}
+
+// route makes session sessionID run under the config directory that ws's
+// session record names, before the session is respawned or sent to, so
+// ownership doesn't depend on listing order (ADR 0085). A workspace without
+// a recorded directory keeps the routing the listing gave.
+func (m *Manager) route(ws *workspace.Workspace, sessionID string) {
+	sess, err := m.store.Session(ws.ID)
+	if errors.Is(err, workspace.ErrNoSession) {
+		return
+	}
+	if err != nil {
+		m.warn("couldn't read the session record of %s: %v", ws.ID, err)
+		return
+	}
+	if sess.ConfigDir != "" {
+		m.claude.Route(sessionID, sess.ConfigDir)
 	}
 }
 
@@ -187,7 +206,33 @@ type Session struct {
 	Model string
 	// WSRunner is a ws runner's details; nil for a Claude agent or a shell.
 	WSRunner *RunnerInfo
+	// Blocked says why the agent can't go on by itself; nil when it can.
+	Blocked *Blocked
 }
+
+// Blocked says why an agent can't go on by itself; nil when it can.
+type Blocked struct {
+	// Reason is one of the Blocked constants.
+	Reason string
+	// Detail is the provider's own words, for people; never a secret.
+	Detail string
+}
+
+// Why an agent is blocked.
+const (
+	// BlockedApproval is a permission prompt or sandbox request.
+	BlockedApproval = "approval"
+	// BlockedInput is input needed, a dialog open, or a worker request.
+	BlockedInput = "input"
+	// BlockedSignedOut is a session that isn't logged in: its waitingFor asks
+	// for a login (signedOutWaiting).
+	BlockedSignedOut = "signed_out"
+	// BlockedLimited is a usage or rate limit. Only the headless runner
+	// produces it (ADR 0093); no --bg child does.
+	BlockedLimited = "limited"
+	// BlockedFailed is a session the provider ended as failed.
+	BlockedFailed = "failed"
+)
 
 // RunnerInfo is what ws reads of a ws runner beyond its session (ADR 0063):
 // the endpoint and model it uses now, and its progress.

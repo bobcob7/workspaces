@@ -226,6 +226,60 @@ func TestReader_describe(t *testing.T) {
 	})
 }
 
+func TestBlockedOf(t *testing.T) {
+	blocked := func(state claude.State, waitingFor string) *Blocked {
+		return blockedOf(&claude.Session{ID: "x", State: state, WaitingFor: waitingFor})
+	}
+	t.Run("login required is signed out", func(t *testing.T) {
+		assert.Equal(t, &Blocked{Reason: BlockedSignedOut, Detail: "login required"}, blocked(claude.StateBlocked, "login required"))
+	})
+	t.Run("Sign in to continue is signed out", func(t *testing.T) {
+		assert.Equal(t, &Blocked{Reason: BlockedSignedOut, Detail: "Sign in to continue"}, blocked(claude.StateBlocked, "Sign in to continue"))
+	})
+	t.Run("log in, sign-in and signed out are signed out", func(t *testing.T) {
+		for _, w := range []string{"Log in to continue", "sign-in required", "Signed out, run it again"} {
+			assert.Equal(t, &Blocked{Reason: BlockedSignedOut, Detail: w}, blocked(claude.StateBlocked, w), w)
+		}
+	})
+	t.Run("design, assignment and signal are not signed out", func(t *testing.T) {
+		for _, w := range []string{"design review", "assignment", "signal", "redesign in progress", "dialog in progress"} {
+			assert.Equal(t, &Blocked{Reason: BlockedInput, Detail: w}, blocked(claude.StateBlocked, w), w)
+		}
+	})
+	t.Run("dialog open is input, not a log in", func(t *testing.T) {
+		assert.Equal(t, &Blocked{Reason: BlockedInput, Detail: "dialog open"}, blocked(claude.StateBlocked, "dialog open"))
+	})
+	t.Run("a permission prompt is an approval", func(t *testing.T) {
+		assert.Equal(t, &Blocked{Reason: BlockedApproval, Detail: "permission prompt"}, blocked(claude.StateBlocked, "permission prompt"))
+	})
+	t.Run("a sandbox request is an approval", func(t *testing.T) {
+		assert.Equal(t, &Blocked{Reason: BlockedApproval, Detail: "sandbox request"}, blocked(claude.StateBlocked, "sandbox request"))
+	})
+	t.Run("input needed is input", func(t *testing.T) {
+		assert.Equal(t, &Blocked{Reason: BlockedInput, Detail: "input needed"}, blocked(claude.StateBlocked, "input needed"))
+	})
+	t.Run("an unknown waitingFor is input", func(t *testing.T) {
+		assert.Equal(t, &Blocked{Reason: BlockedInput, Detail: "something new"}, blocked(claude.StateBlocked, "something new"))
+	})
+	t.Run("a failed session is failed", func(t *testing.T) {
+		assert.Equal(t, &Blocked{Reason: BlockedFailed}, blocked(claude.StateFailed, ""))
+	})
+	t.Run("blocked with no waitingFor is not blocked", func(t *testing.T) {
+		assert.Nil(t, blocked(claude.StateBlocked, ""))
+	})
+	t.Run("a done session is not blocked", func(t *testing.T) {
+		assert.Nil(t, blocked(claude.StateDone, ""))
+	})
+}
+
+func TestReader_describe_blocked(t *testing.T) {
+	f := newFixture(t)
+	s := claude.Session{ID: "x", PID: 7, Status: "waiting", State: claude.StateBlocked, WaitingFor: "permission prompt"}
+	got := newReader(f.m, false).describe(t.Context(), &s)
+	assert.Equal(t, &Blocked{Reason: BlockedApproval, Detail: "permission prompt"}, got.Blocked)
+	assert.Equal(t, StateIdle, got.State)
+}
+
 func TestStateOf(t *testing.T) {
 	t.Run("working", func(t *testing.T) {
 		assert.Equal(t, StateWorking, stateOf(&claude.Session{PID: 1, Status: "busy"}, testNow()))

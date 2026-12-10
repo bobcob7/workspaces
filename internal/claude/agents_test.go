@@ -116,6 +116,18 @@ func TestParseAgents(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, sessions)
 	})
+	t.Run("reads waitingFor and a failed state", func(t *testing.T) {
+		sessions, err := parseAgents([]byte(`[{"id":"a1","kind":"background","sessionId":"u1","state":"blocked","status":"waiting","waitingFor":"permission prompt","pid":5,"startedAt":1}]`))
+		require.NoError(t, err)
+		require.Len(t, sessions, 1)
+		assert.Equal(t, State("blocked"), sessions[0].State)
+		assert.Equal(t, "permission prompt", sessions[0].WaitingFor)
+	})
+	t.Run("a failed session", func(t *testing.T) {
+		sessions, err := parseAgents([]byte(`[{"id":"a1","kind":"background","state":"failed"}]`))
+		require.NoError(t, err)
+		assert.Equal(t, StateFailed, sessions[0].State)
+	})
 	t.Run("ignores unknown fields", func(t *testing.T) {
 		sessions, err := parseAgents([]byte(`[{"id":"a1","kind":"background","color":"red"}]`))
 		require.NoError(t, err)
@@ -150,5 +162,9 @@ func TestAgentEntry_session(t *testing.T) {
 	t.Run("no start time", func(t *testing.T) {
 		e := agentEntry{ID: "a1"}
 		assert.True(t, e.session().StartedAt.IsZero())
+	})
+	t.Run("copies waitingFor", func(t *testing.T) {
+		e := agentEntry{ID: "a1", State: "blocked", WaitingFor: "permission prompt"}
+		assert.Equal(t, "permission prompt", e.session().WaitingFor)
 	})
 }

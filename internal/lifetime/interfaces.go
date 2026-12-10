@@ -31,6 +31,9 @@ type claudeClient interface {
 	Stop(ctx context.Context, id string) error
 	Remove(ctx context.Context, id string) error
 	Respawn(ctx context.Context, id string) error
+	// Route makes the next call for session id use config directory dir, ""
+	// for the base (ADR 0085).
+	Route(id, dir string)
 	JobExists(id string) (bool, error)
 	DaemonStatus(ctx context.Context) (claude.DaemonStatus, error)
 	DaemonStatusIn(ctx context.Context, configDir string) (claude.DaemonStatus, error)

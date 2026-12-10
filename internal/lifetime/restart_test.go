@@ -76,6 +76,16 @@ func TestManager_Restart(t *testing.T) {
 			"trust /cfg/workspaces/b/buff-bear", "respawn s3",
 		}, f.events)
 	})
+	t.Run("routes the recorded config directory before respawning", func(t *testing.T) {
+		f := newFixture(t)
+		f.agent("a", "s1")
+		f.records["a"] = workspace.Session{Kind: workspace.SessionClaude, ClaudeSessionID: "s1", ConfigDir: "/x"}
+		f.listed("s1", "/cfg/workspaces/a")
+		f.claude.RouteFunc = func(id, dir string) { f.events = append(f.events, "route "+id+" "+dir) }
+		_, err := f.m.Restart(t.Context(), RestartOptions{})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"trust /cfg/workspaces/a", "route s1 /x", "respawn s1"}, f.events)
+	})
 	t.Run("a session recorded for a workspace but running elsewhere gets no trust call", func(t *testing.T) {
 		f := newFixture(t)
 		f.agent("a", "s1")

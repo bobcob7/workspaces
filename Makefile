@@ -6,7 +6,7 @@ PLATFORMS := darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64 win
 # filtered from packages that also have unix-only tests.
 WINDOWS_TESTS := ./internal/lockfile ./internal/privfile ./internal/procgroup ./internal/envproto ./internal/redact ./internal/power ./internal/llm ./internal/telemetry
 
-.PHONY: build windows-exe test test-race test-windows fakes e2e-runner e2e-wiki lint fmt generate dist clean desktop desktop-dev desktop-test online online-image online-smoke
+.PHONY: build windows-exe test test-race test-windows fakes e2e-runner e2e-wiki e2e-claude lint fmt generate dist clean desktop desktop-dev desktop-test online online-image online-smoke
 
 build:
 	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o $(BIN)/ws ./cmd/ws
@@ -46,6 +46,7 @@ test-windows:
 fakes:
 	go build -o $(BIN)/fake-ollama ./cmd/fake-ollama
 	go build -o $(BIN)/fake-mcp ./cmd/fake-mcp
+	go build -o $(BIN)/fake-anthropic ./cmd/fake-anthropic
 
 # The runner's end-to-end scenarios (ADR 0067): the real ws, fake-ollama and
 # fake-mcp on loopback. No network beyond loopback.
@@ -54,6 +55,11 @@ e2e-runner: build fakes
 
 e2e-wiki: build
 	go test -tags e2e -p 1 -timeout 10m ./e2e/wiki/
+
+# The real claude binary against fake-anthropic on loopback (design section 4).
+# It skips without claude on PATH; it never reaches Anthropic.
+e2e-claude: build fakes
+	WS_E2E_CLAUDE=1 go test -tags e2e -p 1 -timeout 15m ./e2e/claude/
 
 lint:
 	go tool golangci-lint run ./...
@@ -69,7 +75,7 @@ lint:
 	@# ADR 0025: only the Claude Code client replaces ws, with claude attach.
 	@! grep -rnE '(syscall|unix)\.Exec\b' --include='*.go' . | grep -v '^\./internal/claude/'
 	@# ADR 0067: the fakes are imported only by themselves, cmd/fake-* and e2e/.
-	@! grep -rnE '"github.com/bobcob7/workspaces/internal/fake(ollama|mcp)' --include='*.go' . | grep -vE '^\./(internal/fake(ollama|mcp)|cmd/fake-[a-z]+|e2e)/' | grep -vE '^\./internal/mcp/[^:]*_test\.go:'
+	@! grep -rnE '"github.com/bobcob7/workspaces/internal/fake(ollama|mcp|anthropic)' --include='*.go' . | grep -vE '^\./(internal/fake(ollama|mcp|anthropic)|cmd/fake-[a-z]+|e2e)/' | grep -vE '^\./internal/mcp/[^:]*_test\.go:'
 	@# envtest is a test broker: imported only from _test.go files.
 	@! grep -rn '"github.com/bobcob7/workspaces/internal/environment/envtest"' --include='*.go' . | grep -v '_test\.go:'
 	@# ADR 0062: only the openai provider and the fake requests chat/completions.

@@ -60,9 +60,17 @@ Output is always JSON; `--json` changes nothing.
 One item per workspace named, in order. `status` is `working`, `idle`,
 `starting`, `stopped`, `unknown`, `running`, or `gone`. `outcome` is
 `pass` or `fail` from the child's verdict, `missing` when it finished
-without recording one, or `pending` when it hasn't finished. `role` is
-the role it was spawned with, or `null`; `result` is `null` until it
-records one.
+without recording one, or `pending` when it hasn't finished. When it
+finished blocked with no verdict, `outcome` is the block's reason:
+`approval`, `input`, `signed_out` or `failed`. `limited` is produced only
+by the headless runner, which isn't available yet, so no `--bg` child
+reports it. `role` is the role it was spawned with, or `null`; `result` is
+`null` until it records one.
+
+`blocked` is `{"reason", "detail"}` when the child can't go on by itself
+(a permission prompt, input it is waiting for, not signed in), else `null`.
+`signed_out`: the child's Claude Code isn't signed in; tell a person, don't
+respawn.
 
 `progress` is the child's own `ws machine progress` record, or `null` if it
 never reported, and `rollup` sums its steps and its descendants':
@@ -90,8 +98,8 @@ can't run it; the report says why, so tell a person), `model_no_tools`,
 it again with `--runner claude`. `usage_file` stays readable after `ws
 machine rm`.
 
-An item's `error` is `child_failed` when it finished with outcome `fail`
-or `missing`, and `wait_timeout` when it hadn't finished at the timeout
+An item's `error` is `child_failed` when it finished with outcome `fail`,
+`missing`, or a block reason, and `wait_timeout` when it hadn't finished at the timeout
 (with `--any`, only when no child finished). Exit 0 means every child
 finished and passed.
 

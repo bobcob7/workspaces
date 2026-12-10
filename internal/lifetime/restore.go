@@ -196,6 +196,7 @@ func (m *Manager) restoreOne(ctx context.Context, r *Restored, sessions []claude
 		return
 	}
 	m.ensureTrust(ctx, &r.Workspace, s.ID)
+	m.route(&r.Workspace, s.ID)
 	err := m.claude.Respawn(ctx, s.ID)
 	switch {
 	case errors.Is(err, claude.ErrNoSession):

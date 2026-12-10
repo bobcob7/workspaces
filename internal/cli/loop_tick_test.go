@@ -52,6 +52,7 @@ func newTickEnv(t *testing.T) *tickEnv {
 		return workspace.Workspace{ID: "loop-deps-1a2b3c4d", Path: "/cfg/workspaces/loop-deps-1a2b3c4d"}, lock, nil
 	}
 	e.store.RecordSessionFunc = func(string, workspace.SessionKind, string) error { return nil }
+	e.store.RecordAgentSessionFunc = func(string, workspace.AgentSession) error { return nil }
 	e.store.RemoveFunc = func(string, workspace.RemoveOptions) error { return nil }
 	e.claude = &claudeClientMock{
 		TrustFunc: func(context.Context, string, string, func(string, bool) error) error { return nil },

@@ -83,9 +83,31 @@ The session record holds these fields:
 - `runner_session_id`: a runner's `rn-` id, empty otherwise;
 - `started_at`: RFC 3339, UTC.
 
-A session record with no `version` is version 1. A shell or claude record
-is version 1; a runner record is version 2, so a `ws` from before runners
-leaves it alone. A version above 2 is refused.
+Version 3, which every agent's record is written in, adds these fields, all
+empty for a shell:
+- `provider`: `"claude"` or `"ws"`;
+- `provider_session`: the id the provider knows the session by: the
+  `--bg` short id, a headless uuid, or a runner's `rn-` id;
+- `runner`: `"claude-bg"`, `"claude-headless"` or `"ws"`;
+- `conversation`: Claude's conversation uuid, empty when unknown;
+- `config_dir`: the `CLAUDE_CONFIG_DIR` the session runs with, empty for the
+  base config.
+
+Every read and write of the record goes through the `SessionStore` interface (`internal/workspace/sessionstore.go`); the file store keeps `state/<id>/session`, and `Store` applies the version and kind checks above it.
+
+A headless record has `kind = "runner"`, `runner = "claude-headless"`, and
+a `provider_session` that is a uuid.
+
+A session record with no `version` is version 1. `claude --bg` starts and
+runner starts (`ws machine spawn`, and `ws loop` with the ws runner) now
+write version 3. Older records stay readable: a shell record is version 1,
+a background claude record written before version 3 is version 1, and a
+runner record written before version 3 is version 2. Versions 1 to 3 are
+read; a version above 3 is refused.
+
+Compatibility: a `ws` from before version 3 refuses a version 3 record with
+"written by a newer ws", so it can't read a session started by this one
+until it is upgraded.
 
 `workspace.toml` is version 1; version 2 when it has `hidden = true`,
 so a `ws` from before hidden workspaces leaves a hidden one alone

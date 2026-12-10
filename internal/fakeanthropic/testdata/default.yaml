@@ -1,0 +1,32 @@
+# The default reply rules (design section 4). The first matching rule wins.
+# The last user text is matched; after_tool rules only apply when that
+# message holds a tool_result.
+models:
+  - claude-haiku-5-5
+  - claude-sonnet-5-5
+  - claude-opus-5-5
+rules:
+  - name: tool-result
+    match: "(?s).*"
+    after_tool: true
+    text: "done: {{ .ToolResult }}"
+  - name: tool
+    match: "TOOL:(.+)"
+    tool: Bash
+    input:
+      command: "{{ index .Match 1 }}"
+  - name: write
+    match: "WRITE:(\\S+)"
+    tool: Write
+    input:
+      file_path: "{{ index .Match 1 }}"
+      content: "x\n"
+  - name: result
+    match: "RESULT:(\\S+)"
+    tool: Bash
+    input:
+      command: "printf done | ws machine result {{ index .Match 1 }} --file -"
+  - name: default
+    match: "(?s).*"
+    text: ok
+faults: []
