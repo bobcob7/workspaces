@@ -19,6 +19,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/mailapi"
 	"github.com/bobcob7/workspaces/internal/mailsvc"
+	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
 // downMessage is a message from controller workspace ctl to target, as the controller sends it.
@@ -349,6 +350,15 @@ func TestRemoteMail_roundTrip(t *testing.T) {
 	setup := func(t *testing.T) (ctl, agent *mockedApp, ops *agentOperations) {
 		t.Helper()
 		ctl, agent = newMailApp(t), newMailApp(t)
+		// On the controller, a1 is the ledger record of a workspace that lives
+		// on the agent machine: a message from it up must come from there.
+		remoteTree := machineTree()
+		for i := range remoteTree {
+			if remoteTree[i].ID == "a1" {
+				remoteTree[i].Environment = linuxRef.Name
+			}
+		}
+		ctl.store.ListFunc = func() ([]workspace.Workspace, error) { return remoteTree, nil }
 		scope, err := envscope.New(localRef(), nil)
 		require.NoError(t, err)
 		granter := &envscope.Parent{Environment: envscope.Local, Workspace: "plan"}

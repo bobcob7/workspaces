@@ -5,7 +5,10 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -310,13 +313,13 @@ func TestService_priorByKey(t *testing.T) {
 		require.NoError(t, err)
 		assert.False(t, ok)
 	})
-	t.Run("a key used before more than a page of messages ago is still found", func(t *testing.T) {
+	t.Run("a key used after more than a page of other messages is still found", func(t *testing.T) {
 		f := newFixture(t)
 		mine := mail.Party{Kind: mail.PartyAgent, Workspace: "boss"}
-		first := f.mem.add(mail.Message{Kind: mail.KindNote, From: mine, To: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"}, Body: "x", IdempotencyKey: "old"}, mail.StateQueued)
-		for range maxListLimit + 5 {
-			f.mem.add(mail.Message{Kind: mail.KindNote, From: mine, To: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"}, Body: "y", IdempotencyKey: "other"}, mail.StateQueued)
+		for i := range maxListLimit + 5 {
+			f.mem.add(mail.Message{Kind: mail.KindNote, From: mine, To: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"}, Body: "y", IdempotencyKey: fmt.Sprintf("other-%d", i)}, mail.StateQueued)
 		}
+		first := f.mem.add(mail.Message{Kind: mail.KindNote, From: mine, To: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"}, Body: "x", IdempotencyKey: "old"}, mail.StateQueued)
 		s := &sender{party: mine}
 		got, ok, err := f.svc.priorByKey(t.Context(), s, "boss", "old")
 		require.NoError(t, err)
@@ -326,8 +329,8 @@ func TestService_priorByKey(t *testing.T) {
 	t.Run("pages on when one key is shared by more than a page of another sender's messages", func(t *testing.T) {
 		f := newFixture(t)
 		mine := mail.Party{Kind: mail.PartyAgent, Workspace: "boss"}
-		theirs := mail.Party{Kind: mail.PartyAgent, Workspace: "boss", Environment: "far"}
-		for range maxListLimit + 2 {
+		for i := range maxListLimit + 2 {
+			theirs := mail.Party{Kind: mail.PartyAgent, Workspace: "boss", Environment: fmt.Sprintf("far%d", i)}
 			f.mem.add(mail.Message{Kind: mail.KindNote, From: theirs, To: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"}, Body: "y", IdempotencyKey: "k"}, mail.StateQueued)
 		}
 		want := f.mem.add(mail.Message{Kind: mail.KindNote, From: mine, To: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"}, Body: "x", IdempotencyKey: "k"}, mail.StateQueued)
@@ -336,4 +339,19 @@ func TestService_priorByKey(t *testing.T) {
 		require.True(t, ok)
 		assert.Equal(t, want.ID, got.ID)
 	})
+}
+
+func TestService_putLogsAFailedReRead(t *testing.T) {
+	f := newFixture(t)
+	var logged strings.Builder
+	svc := New(f.store, f.tree, f.notify, func() time.Time { return testNow }, WithLogger(slog.New(slog.NewTextHandler(&logged, nil))))
+	f.store.QueryFunc = func(context.Context, string, mail.Query) ([]mail.Entry, error) {
+		return nil, errors.New("disk gone")
+	}
+	msg := mail.Message{Kind: mail.KindNote, From: mail.Party{Kind: mail.PartyAgent, Workspace: "boss"}, To: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"}, Body: "x"}
+	entry, dup, err := svc.put(t.Context(), "boss", &msg)
+	require.NoError(t, err)
+	assert.False(t, dup)
+	assert.Equal(t, mail.StateQueued, entry.State)
+	assert.Contains(t, logged.String(), "disk gone")
 }

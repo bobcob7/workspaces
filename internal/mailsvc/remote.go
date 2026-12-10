@@ -59,12 +59,8 @@ func (s *Service) remoteRoot(msg *mail.Message, r *mailapi.RemoteRequest) (strin
 		if !mail.ValidID(r.Environment) {
 			return "", mailapi.Errorf(mailapi.CodeUsage, "the environment name is not a plain id")
 		}
-		// The sender is a workspace of another environment. A workspace id
-		// this machine knows (one a session here runs, or any other local
-		// workspace) is never one: the local send path refuses to speak as
-		// those, and a remote append must not be a way round that.
-		if _, local := s.tree.Root(msg.From.Workspace); local {
-			return "", mailapi.Errorf(mailapi.CodeCallerMismatch, "workspace %s lives on this machine: a message from another environment can't be sent as it", msg.From.Workspace)
+		if err := s.checkRemoteSender(msg.From.Workspace, r.Environment); err != nil {
+			return "", err
 		}
 		msg.From.Environment = r.Environment
 		return root, nil
@@ -84,6 +80,22 @@ func (s *Service) remoteRoot(msg *mail.Message, r *mailapi.RemoteRequest) (strin
 	}
 	msg.From.Environment = env
 	return root, nil
+}
+
+// checkRemoteSender refuses a message from another environment that claims to
+// be from workspace id, unless id is a workspace of that environment. A
+// workspace this machine runs (one a session here may hold) is never one: the
+// local send path refuses to speak as those, and a remote append must not be a
+// way round that. A remote workspace the ledger records must be on the
+// environment the request names.
+func (s *Service) checkRemoteSender(id, environment string) error {
+	if _, known := s.tree.Root(id); !known {
+		return nil
+	}
+	if env := s.tree.Environment(id); env == "" || env != environment {
+		return mailapi.Errorf(mailapi.CodeCallerMismatch, "workspace %s is not a workspace of environment %s: a message from another environment can't be sent as it", id, environment)
+	}
+	return nil
 }
 
 // checkRemoteEnds refuses a message that is not from one agent workspace to

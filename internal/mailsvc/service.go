@@ -166,7 +166,7 @@ func (s *Service) put(ctx context.Context, root string, msg *mail.Message) (mail
 	if qerr != nil {
 		// The message is stored; only its current state could not be read.
 		// Log it rather than hide a failing store behind a made-up entry.
-		s.log.Error("mail store read failed after append", "id", got.ID, "error", qerr)
+		s.log.ErrorContext(ctx, "mail store read failed after append", "id", got.ID, "error", qerr)
 	}
 	if len(stored) > 0 {
 		entry = stored[0]

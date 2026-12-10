@@ -22,7 +22,10 @@ const messageInLimit = 8 << 10
 // framed. A message from a child is not: it stays unread for `ws machine
 // inbox`, and an up message is never framed into a parent's input (design
 // §4.6, security check 2). A failed receipt is logged and the frame is still
-// returned, so a message can be delivered twice but is not lost.
+// returned; the daemon keeps that message queued, so a later run frames it
+// again (delivered twice, not lost). This run does not look at an entry twice:
+// mailSeq moves past every listed entry, including one whose receipt failed
+// and one that could not be framed (that one is not framed in this run).
 func (s *session) inbox(ctx context.Context) ([]string, error) {
 	if s.in.Mail == nil {
 		return nil, nil

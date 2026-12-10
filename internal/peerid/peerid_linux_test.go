@@ -18,11 +18,7 @@ func statLine(comm string) string {
 		fields = append(fields, "0")
 	}
 	fields = append(fields, "12345", "0", "0")
-	out := "42 (" + comm + ")"
-	for _, f := range fields {
-		out += " " + f
-	}
-	return out + "\n"
+	return "42 (" + comm + ") " + strings.Join(fields, " ") + "\n"
 }
 
 func TestParseStat(t *testing.T) {

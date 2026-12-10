@@ -388,7 +388,7 @@ removed child's last question (through `Mail.Inbox`).
 
 Every consumer reaches the mailbox through the daemon:
 
-| Consumer | Today (built) | After the rework |
+| Consumer | Before the rework (removed) | Now (built) |
 |---|---|---|
 | `ws machine send|ask|reply|inbox`, `ws message` | `mail.NewFileStore` in the CLI process, flock | thin client of `/v1/mail/*` |
 | `ws machine wait|children|result`, the unread hint | the CLI's store | `Mail.Inbox` (`count_only` for the hint) and `Mail.Send` (the `result` message) |

@@ -236,6 +236,16 @@ func TestServiceAppendRemoteUp(t *testing.T) {
 			assert.Empty(t, f.notify.NotifyCalls(), local)
 		}
 	})
+	t.Run("a remote workspace the ledger records is accepted only from its own environment", func(t *testing.T) {
+		f := remoteFixture(t)
+		f.tree.envs["far-kid"] = "box"
+		f.tree.parents["far-kid"] = "boss"
+		_, err := f.svc.AppendRemote(t.Context(), remote, mailapi.RemoteRequest{Up: true, Environment: "elsewhere", Message: remoteMsg(t, up(mail.KindNote))})
+		assertCode(t, err, mailapi.CodeCallerMismatch)
+		assert.Empty(t, f.mem.appends)
+		_, err = f.svc.AppendRemote(t.Context(), remote, mailapi.RemoteRequest{Up: true, Environment: "box", Message: remoteMsg(t, up(mail.KindNote))})
+		require.NoError(t, err)
+	})
 	t.Run("an environment that is not a plain id is usage", func(t *testing.T) {
 		for _, env := range []string{"bad env", "a/b", "x\ny", strings.Repeat("e", 200)} {
 			f := remoteFixture(t)
