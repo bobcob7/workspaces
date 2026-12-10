@@ -201,8 +201,30 @@ describe("NewAgentDialog", () => {
     await chooseRunner("Claude headless (experimental)");
     await userEvent.click(screen.getByRole("button", { name: "Start agent" }));
     expect(screen.getByLabelText("Task")).toHaveFocus();
-    expect(screen.getByText("Required for this runner")).toBeInTheDocument();
+    expect(screen.getByText("Required for Claude headless")).toBeInTheDocument();
     expect(api.createAgent).not.toHaveBeenCalled();
+  });
+
+  it("shows the task placeholder without the leave-empty note for Claude headless", async () => {
+    openDialog();
+    await chooseRunner("Claude headless (experimental)");
+    expect(screen.getByPlaceholderText("What should the agent do?")).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/Leave empty/)).not.toBeInTheDocument();
+  });
+
+  it("starts Claude headless without the Claude Code model or permission mode chosen before the switch", async () => {
+    const api = fakeApi();
+    openDialog(api);
+    await userEvent.click(screen.getByRole("combobox", { name: "Model" }));
+    await userEvent.click(screen.getByRole("option", { name: "opus" }));
+    await userEvent.click(screen.getByRole("combobox", { name: "Permission mode" }));
+    await userEvent.click(screen.getByRole("option", { name: "acceptEdits" }));
+    await chooseRunner("Claude headless (experimental)");
+    await userEvent.type(screen.getByLabelText("Task"), "Fix the bug");
+    await userEvent.click(screen.getByRole("button", { name: "Start agent" }));
+    expect(api.createAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ runner: "claude-headless", model: "", endpoint: "", permissionMode: "", prompt: "Fix the bug" }),
+    );
   });
 
   it("sends runner claude for Claude Code, the default", async () => {
