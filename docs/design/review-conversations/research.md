@@ -9,7 +9,7 @@ summarises how comparable systems model review threads and AI replies, and what
 [requirements.md](requirements.md). The options and the recommendation are in
 [proposals.md](proposals.md).
 
-Status: Draft for review, 2026-12-10
+Status: Draft for review, revised after critique, 2026-12-10
 
 - Repo base: `main` at `81ea4cc7` (#181).
 - Web sources were accessed on 2026-12-10. Most documentation pages carry no
@@ -97,9 +97,11 @@ process.
 | 11 | `claude --bg` accepts the session | `internal/claude/start.go:82-113` | not measured | n/a |
 | 12 | Desktop `fetchEntries`: `ws list --all` and `claude agents --json --all` | `desktop/src-tauri/src/commands.rs:54-91` | measured 0.78 s and 0.08 s | yes: use the `Created` result at once |
 
-- Measured total before the Agents view appears: about **2.6 s** (steps 3-4,
-  6-9, 12). Estimated range: 3.5-8 s on a slower link or a cold large repo,
-  plus the unmeasured step 11.
+- Measured total before the Agents view appears: about **3.6 s** (steps 3-4,
+  6-9, and 12, whose two calls run in parallel: 0.27 + 1.4 + 0.50 + 0.04 +
+  0.51 + 0.07 + 0.78). The first draft and the code report said 2.6 s; that was
+  an addition error. Estimated: up to about 8 s on a slower link or a cold
+  large repo, plus the unmeasured step 11.
 - The Ask button shows nothing useful until all of this is done.
 - `fetchEntries` has `condition: !loading` (`desktop/src/features/agents/agentsSlice.ts:87`).
   If a 4 s poll is already running, the call is dropped, and `selected(id)`
@@ -118,7 +120,7 @@ before the first assistant text.
 | d | The prompt asks for `gh pr view --comments`, `gh pr diff` and file reads as tool turns before the first text | 15-90 s on a mid-size PR | yes: inline the PR context |
 | e | The UI sees a new turn up to 1 s late (`ConversationView.tsx:43`); the list up to 4 s late (`desktop/src/App.tsx:55`) | ≤1-4 s | yes: event-driven |
 
-**Summary.** About 2.6 s (measured) to see anything, and an estimated 20-120 s
+**Summary.** About 3.6 s (measured) to see anything, and an estimated 20-120 s
 to the first answer token. Most of the second number is tool turns the app
 could have done itself, and user-level startup work (MCP, hooks, the handbook
 rule) that a read-only Ask does not need.
@@ -167,16 +169,30 @@ the code report.
   claude_policy`, `claude_allow`, `claude_deny`, `claude_tools`
   (`internal/config/runner.go:59-62`). Per-run values land in `run.toml`
   `[claude]` (`internal/runner/run.go:55-72`).
+- **A role's rules are added to the defaults, not used alone.**
+  `internal/cli/headless_start.go:261-262` builds
+  `Allow: slices.Concat(claudehost.DefaultAllow, setting.ClaudeAllow)` and the
+  same for `Deny`. `DefaultAllow` (`internal/claudehost/settings.go:45-51`)
+  holds `Bash(git push origin *)`, `Bash(git commit -m *)`,
+  `Bash(git fetch origin *)`, `Bash(ws machine *)`, `Edit` and `Write`. There
+  is no key to drop it. (Found by the critique; not in the first draft.)
+- The child's environment is the daemon's, minus the names in
+  `WS_RUNNER_SECRET_NAMES` (`internal/claudehost/env.go`, `ChildEnv`). So
+  `HOME`, `GH_TOKEN` or `GITHUB_TOKEN`, if the daemon has them, reach the child.
+- `Settings.Hooks` exists (`settings.go:18`) but `prepare()`
+  (`session.go:597`) never sets it.
 - A headless session exits after 15 idle minutes
   (`internal/cli/headless_start.go:26`, `internal/claudehost/session.go:1330-1336`)
   and can be resumed with `--resume` (`HeadlessSpec.Resume`).
 - With the `strict` policy, a strict run's mode is checked against the policy
   and the run fails if Claude Code reports a looser mode
-  (`session.go:884-890`).
+  (`session.go:884-890`). The check returns early for every other policy, so
+  an `auto` run that Claude Code starts in Manual is not caught today.
 
 So "auto mode that never stalls" is one policy name away, on the runner that
 already exists. What is missing is the Ask wiring, the `autoMode` settings
-field, read-only rules for Ask, and a dialog that shows the event stream.
+field, a way to drop the inherited allow list, an `auto` mode check, read-only
+rules for Ask, and a dialog that shows the event stream.
 
 ### 1.4 Review, finding and decision storage
 
@@ -343,25 +359,56 @@ What auto mode does, quoted:
   override it."
 - Rule gaps: `git -C <dir> push` does not match `Bash(git push *)`.
 - On entering auto mode, broad allow rules such as `Bash(*)` are dropped;
-  narrow ones stay.
-- `autoMode` (`environment`, `allow`, `soft_deny`, `hard_deny`) is read only
-  from user settings, managed settings or `--settings`. "The classifier doesn't
-  read `autoMode` from project settings", so a repo cannot widen it.
+  narrow ones stay, and "Claude Code resolves them before the classifier runs"
+  unless `autoMode.classifyAllShell` is `true` (auto-mode-config, "Suspend
+  shell allow rules").
+- Rule gaps also include `git -c <key>=<value> push` ("A push Claude writes
+  another way … doesn't match the rule").
+- Explicit user intent overrides soft blocks: "if the user's message directly
+  and specifically describes the exact action Claude is about to take, the
+  classifier allows it even when a `soft_deny` rule matches."
+- Also allowed by default: "Reading `.env` and sending credentials to their
+  matching API".
+- `autoMode` (`environment`, `allow`, `soft_deny`, `hard_deny`,
+  `classifyAllShell`) is read only from user settings, managed settings or the
+  `--settings` flag, which the docs' table lists as "Inline JSON". "The
+  classifier doesn't read `autoMode` from project settings", so a repo cannot
+  widen it. `environment` entries are "prose, not regex or tool patterns" and
+  mark what is trusted; "any destination not listed is a potential
+  exfiltration target".
 - "if the classifier blocks an action 3 times in a row or 20 times total, auto
-  mode pauses and Claude Code resumes prompting." Not configurable.
+  mode pauses and Claude Code resumes prompting." Not configurable. In a `-p`
+  run "with no permission host, Claude keeps working past a threshold. A
+  blocked action … then runs only if a PermissionRequest hook allows it. With
+  `permissions.denyInsteadOfPrompting` on, the turn ends after 20 consecutive
+  blocked or refused calls."
 - In `-p`: `--permission-prompts none` means "Anything that would prompt is
   denied unless a `PermissionRequest` hook allows it, Claude is told that
   nobody can approve the request and not to retry it, and the run continues."
   Denials appear as `permission_denied` messages and in `permission_denials`.
   `permissions.denyInsteadOfPrompting: true` does the same persistently.
 - A `-p` run with no mode set starts in Manual mode from v2.1.302 and silently
-  denies anything needing approval.
-- Model gate: auto needs Opus 4.6+, Sonnet 4.6+, Haiku 5.5 or a Fable model on
-  the Anthropic API. The classifier defaults to Sonnet 5;
+  denies anything needing approval. Manual "appears as `default` in SDK options
+  and settings".
+- Versions: built-in auto default on Linux from v2.1.228; auto as the starting
+  mode from v2.1.283. `disableAutoMode` makes a `--permission-mode auto`
+  session "start in Manual instead", and since v2.1.251 also drops a running
+  session out of auto.
+- Model gate: on the Anthropic API, Claude Platform on AWS and
+  Anthropic-managed Google Cloud, auto needs Opus 4.6+, Sonnet 4.6+, Haiku 5.5
+  or a Fable model. On Amazon Bedrock, Google Cloud's Agent Platform, Microsoft
+  Foundry and the Claude apps gateway, "only Claude Sonnet 5 or later, Opus 4.7
+  or later, Haiku 5.5, and the Fable models" (Haiku 5.5 there needs v2.1.293+).
+  The classifier defaults to Sonnet 5;
   `CLAUDE_CODE_AUTO_MODE_MODEL` overrides it. Each classified action adds a
   model round trip and tokens; no latency figure is published.
 - `--bg` sessions: permission prompts stall in "Needs input" rather than fail
   (https://code.claude.com/docs/en/agent-view).
+- Hooks (https://code.claude.com/docs/en/hooks): a command hook's `onFailure:
+  "block"` needs v2.1.295+. Without it, "a timed-out `command` … hook doesn't
+  block the tool call … don't count on a stalled hook to act as a gate", and
+  exit 1 without JSON is non-blocking; "To enforce a policy, use `exit 2`".
+  A command hook may use `args` (exec form, no shell).
 
 ### 2.4 Startup-latency levers
 
@@ -438,8 +485,15 @@ reviewers, and bulk-resolve habits spread to human comments
   time. No session was started.
 - Whether `--allowedTools` is honoured under `--bg`.
 - Whether Claude Code honours `autoMode` inside a `--settings` **file** (the
-  docs name `--settings` without saying file or inline). The headless runner
-  passes a file.
+  docs list the `--settings` flag as "Inline JSON"). The headless runner
+  passes a file. Permissions from that file do work today (the `strict` policy
+  relies on them).
+- Whether `hooks` in a `--settings` file load under `--setting-sources=`, and
+  whether `onFailure: "block"` holds under the headless flags.
+- Whether `auto` + `--permission-prompts none` keeps running (denials, no
+  stall) after 3 classifier blocks in a row.
+- Whether `ws message send` delivers live to a running headless child on an
+  installed build (the code exists in `internal/cli/message.go`; not run).
 - Auto mode with `--setting-sources=` and `--strict-mcp-config` together, as
   the headless runner would run it. Not run.
 - GitHub `resolveReviewThread` input fields; Forgejo releases after Gitea 1.26.
