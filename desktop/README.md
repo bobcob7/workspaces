@@ -23,8 +23,10 @@ A window onto your `ws` workspaces and their Claude Code agents, like
   message box below types into the same session. Detach leaves it running;
   Resume restarts a stopped one.
 - **Start work**: New agent runs `ws claude` with repo specs (suggested
-  from the cache), a task, a model, and a permission mode; its Runner menu picks Claude Code (the default), the ws runner (with an endpoint), or Claude headless (experimental: `claude -p` under the ws daemon, with no `claude --bg` daemon and strict permissions by default, which needs a task). New shell opens
-  `ws shell` in a terminal; that workspace is removed when the shell exits
+  from the cache), a task, a model, and a permission mode; its Runner menu
+  picks Claude Code (the default), the ws runner (with an endpoint), or
+  Claude headless (experimental, see ADR 0093). New shell opens `ws shell`
+  in a terminal; that workspace is removed when the shell exits
   or the app quits.
 - **Manage**: Rename (`ws rename`: changes the name shown, never the
   workspace's directory), Stop (`claude stop`), Remove (`ws rm`, after
