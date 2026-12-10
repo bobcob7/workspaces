@@ -178,6 +178,10 @@ pub async fn watch_forever(app: AppHandle) {
     }
 }
 
+/// How long a failed mail watch waits before its workspace may be watched again.
+#[cfg(feature = "desktop")]
+const WATCH_RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// Starts one `mail_watch` loop for each tracked workspace that has none, and
 /// feeds each batch to the attention step. A loop that fails (the daemon is
 /// down) is released and started again by a later listing.
@@ -207,6 +211,9 @@ fn spawn_mail_watches(app: &AppHandle, state: &AppState, entries: &[Entry]) {
             .await;
             if let Err(err) = outcome {
                 eprintln!("tray: watching mail failed: {}: {}", err.code, err.message);
+                // Keep the claim for a while, so a failing daemon is retried
+                // at this pace and not on every listing.
+                tokio::time::sleep(WATCH_RETRY_DELAY).await;
             }
             state.watcher.release_watch(&workspace, &environment);
         });

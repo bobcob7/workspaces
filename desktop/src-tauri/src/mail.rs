@@ -9,6 +9,7 @@ use crate::pty::{check_env_name, remote_env};
 use crate::runner::{AppError, Runner};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::time::{Duration, Instant};
 
 type CmdResult<T> = Result<T, AppError>;
 
@@ -212,21 +213,79 @@ pub async fn watch_once(
     Ok(batch)
 }
 
+/// How `watch` slows down when a call returns at once with nothing: a call
+/// that takes less than `min_call` and has no messages (an older daemon that
+/// ignores the wait, a fast failure that still parses) is followed by a pause
+/// of `base`, doubling for each such call in a row up to `max`.
+#[derive(Clone, Copy, Debug)]
+pub struct Pace {
+    pub min_call: Duration,
+    pub base: Duration,
+    pub max: Duration,
+}
+
+impl Pace {
+    pub const DEFAULT: Pace = Pace {
+        min_call: Duration::from_secs(1),
+        base: Duration::from_millis(500),
+        max: Duration::from_secs(30),
+    };
+
+    /// The pause after the `quick`th quick empty call in a row (1 is the first).
+    fn pause(&self, quick: u32) -> Duration {
+        self.base
+            .saturating_mul(1u32 << quick.saturating_sub(1).min(16))
+            .min(self.max)
+    }
+}
+
 /// Calls `watch_once` over and over, handing each non-empty batch to `emit`,
-/// which returns false to stop.
+/// which returns false to stop. Calls that return at once with nothing are
+/// paced by `Pace::DEFAULT`.
 pub async fn watch(
     runner: &Runner,
     workspace_id: &str,
     environment: Option<&str>,
     after_seq: i64,
+    emit: impl FnMut(MailBatch) -> bool,
+) -> CmdResult<()> {
+    watch_paced(
+        runner,
+        workspace_id,
+        environment,
+        after_seq,
+        Pace::DEFAULT,
+        emit,
+    )
+    .await
+}
+
+async fn watch_paced(
+    runner: &Runner,
+    workspace_id: &str,
+    environment: Option<&str>,
+    after_seq: i64,
+    pace: Pace,
     mut emit: impl FnMut(MailBatch) -> bool,
 ) -> CmdResult<()> {
     let mut after = after_seq;
+    let mut quick = 0u32;
     loop {
+        let started = Instant::now();
         let batch = watch_once(runner, workspace_id, environment, after).await?;
         after = after.max(batch.next_seq);
-        if !batch.messages.is_empty() && !emit(batch) {
-            return Ok(());
+        if batch.messages.is_empty() {
+            if started.elapsed() < pace.min_call {
+                quick = quick.saturating_add(1);
+                tokio::time::sleep(pace.pause(quick)).await;
+            } else {
+                quick = 0;
+            }
+        } else {
+            quick = 0;
+            if !emit(batch) {
+                return Ok(());
+            }
         }
     }
 }
@@ -785,6 +844,55 @@ mod tests {
         assert!(calls[1].contains("--after-seq=5"), "{calls:?}");
         assert!(calls[2].contains("--after-seq=5"), "{calls:?}");
         assert!(calls[3].contains("--after-seq=9"), "{calls:?}");
+    }
+
+    #[test]
+    fn pace_doubles_up_to_the_cap() {
+        let pace = Pace::DEFAULT;
+        let pauses: Vec<u64> = [1, 2, 3, 4, 7, 40]
+            .iter()
+            .map(|n| pace.pause(*n).as_millis() as u64)
+            .collect();
+        assert_eq!(pauses, [500, 1_000, 2_000, 4_000, 30_000, 30_000]);
+    }
+
+    #[tokio::test]
+    async fn watch_pauses_between_calls_that_return_at_once_with_nothing() {
+        let empty = r#"echo '{"messages":[],"next_seq":0,"warnings":[]}'"#;
+        let (dir, runner) = scripted_ws(&[empty, empty, empty, DOWN]);
+        let pace = Pace {
+            min_call: Duration::from_secs(10),
+            base: Duration::from_millis(40),
+            max: Duration::from_secs(1),
+        };
+        let started = Instant::now();
+        let err = watch_paced(&runner, "w1", None, 0, pace, |_| true)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, "daemon_unavailable");
+        assert_eq!(calls(&dir).len(), 4);
+        assert!(
+            started.elapsed() >= Duration::from_millis(40 + 80 + 160),
+            "paused only {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[tokio::test]
+    async fn watch_does_not_pause_after_a_batch_with_messages() {
+        let batch = format!(r#"echo '{{"messages":[{MSG}],"next_seq":5,"warnings":[]}}'"#);
+        let (_dir, runner) = scripted_ws(&[&batch, &batch, DOWN]);
+        let pace = Pace {
+            min_call: Duration::from_secs(10),
+            base: Duration::from_secs(30),
+            max: Duration::from_secs(30),
+        };
+        let started = Instant::now();
+        let err = watch_paced(&runner, "w1", None, 0, pace, |_| true)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, "daemon_unavailable");
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
 
     #[tokio::test]

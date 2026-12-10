@@ -475,6 +475,21 @@ mod tests {
     }
 
     #[test]
+    fn mail_step_never_raises_a_question_to_an_agent_without_a_created_time() {
+        // A timestamp the desktop could not parse leaves created_ms None; the
+        // question then stays quiet however long it has been open.
+        let open = [open_mail("m-7", "question", false, None)];
+        let (snap, events) = mail_step(
+            &MailSnapshot::default(),
+            &open,
+            &[],
+            1_000 * QUESTION_OPEN_MS,
+        );
+        assert!(events.is_empty());
+        assert!(snap.notified.is_empty());
+    }
+
+    #[test]
     fn mail_step_does_not_age_an_approval_request_to_an_agent() {
         let open = [open_mail("m-6", "approval_request", false, Some(0))];
         let (_, events) = mail_step(&MailSnapshot::default(), &open, &[], 3 * QUESTION_OPEN_MS);
