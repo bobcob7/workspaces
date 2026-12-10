@@ -121,8 +121,15 @@ func TestApp_runAttach(t *testing.T) {
 	})
 	t.Run("a local agent whose runner can't be listed is an error, and nothing is attached", func(t *testing.T) {
 		e, mock := attachApp(t)
-		e.lifetime.ListFunc = func(context.Context) (lifetime.Listing, error) {
-			return lifetime.Listing{}, errors.New("the listing is broken")
+		listing := e.lifetime.ListFunc
+		calls := 0
+		e.lifetime.ListFunc = func(ctx context.Context) (lifetime.Listing, error) {
+			// Only the runner lookup fails; a later listing would name the Claude session.
+			calls++
+			if calls == 1 {
+				return lifetime.Listing{}, errors.New("the listing is broken")
+			}
+			return listing(ctx)
 		}
 		err := e.app.runAttach(t.Context(), "", "a")
 		require.Error(t, err)
