@@ -85,6 +85,9 @@ type Controller struct {
 	callGrace time.Duration
 	// abandonedCloseWait bounds the close sent for a terminal OpenTerminal abandoned.
 	abandonedCloseWait time.Duration
+	// mailPushTimeout bounds one push of queued mail to an environment, so a
+	// hung environment can't hold up the sweep behind it.
+	mailPushTimeout time.Duration
 	// newTicker returns a channel that ticks every d and a func that stops it.
 	newTicker func(d time.Duration) (<-chan time.Time, func())
 	// newSweepTicker is newTicker for the scope ledger sweep, so that a fake
@@ -93,6 +96,7 @@ type Controller struct {
 	// local and ledger are the scopes of local workspaces and the scope ledger
 	// (ADR 0082), set by SetLocalScopes before Start.
 	local  LocalScopes
+	mail   LocalMail
 	ledger *envscope.Ledger
 
 	// lifecycle serializes Start, Reload and Close. mu is never held across
@@ -174,6 +178,7 @@ func NewController(log *slog.Logger, store *Store, b broker, settings Settings, 
 		newSweepTicker:     realTicker,
 		enrollTimeout:      enrollReadTimeout,
 		callGrace:          envproto.Grace,
+		mailPushTimeout:    defaultMailPushTimeout,
 		abandonedCloseWait: defaultAbandonedCloseWait,
 	}
 	for _, opt := range opts {
@@ -707,7 +712,7 @@ func (c *Controller) answer(ctx context.Context, id string, payload []byte) []by
 	switch req.Op {
 	case envproto.OpCertRenew:
 		return c.renew(ctx, id, req.Args)
-	case envproto.OpScopeEnvs, envproto.OpScopeSpawn, envproto.OpScopeChildren, envproto.OpScopeChild:
+	case envproto.OpScopeEnvs, envproto.OpScopeSpawn, envproto.OpScopeChildren, envproto.OpScopeChild, envproto.OpScopeMail:
 		return encodeReply(c.scope(ctx, id, scopeOpName(req.Op), req.Args, req.RequestID))
 	}
 	return envproto.ErrorReply("usage", req.Op+" isn't an operation an agent may send")

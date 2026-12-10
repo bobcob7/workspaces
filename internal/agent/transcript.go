@@ -14,6 +14,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/agent/tools"
 	"github.com/bobcob7/workspaces/internal/llm"
+	"github.com/bobcob7/workspaces/internal/mail"
 )
 
 // Transcript appends redacted events to a run's transcript.jsonl.
@@ -302,6 +303,12 @@ func ReadHistory(path string) ([]llm.Message, int, error) {
 }
 
 func replay(history []llm.Message, ev Event) []llm.Message { //nolint:gocritic // hugeParam: Event is passed by value, as design section 3.4 states.
+	if ev.Kind == KindMessageIn {
+		if m, ok := messageInMessage(ev.Payload); ok {
+			history = append(history, m)
+		}
+		return history
+	}
 	switch p := ev.Payload.(type) {
 	case *StartEvent:
 		if len(history) == 0 && len(p.Messages) > 1 {
@@ -317,6 +324,31 @@ func replay(history []llm.Message, ev Event) []llm.Message { //nolint:gocritic /
 		history = append(history, llm.Message{Role: llm.RoleUser, Content: nudgeMessage(p.Reason)})
 	}
 	return history
+}
+
+// messageInMessage is the user message a message_in event replays: the frame
+// the message was delivered in, rebuilt from the event's fields. The body is
+// the redacted one the event holds. An event that does not frame is skipped.
+func messageInMessage(payload any) (llm.Message, bool) {
+	fields, ok := payload.(*map[string]any)
+	if !ok || fields == nil {
+		return llm.Message{}, false
+	}
+	from, _ := (*fields)["from"].(map[string]any)
+	m := mail.Message{
+		ID:      str(*fields, "id"),
+		Kind:    mail.Kind(str(*fields, "msg_kind")),
+		From:    mail.Party{Kind: str(from, "kind"), Workspace: str(from, "workspace")},
+		Thread:  str(*fields, "thread"),
+		ReplyTo: str(*fields, "reply_to"),
+		Subject: str(*fields, "subject"),
+		Body:    str(*fields, "body"),
+	}
+	frame, err := mail.Frame(&m, str(from, "relation"))
+	if err != nil {
+		return llm.Message{}, false
+	}
+	return llm.Message{Role: llm.RoleUser, Content: frame}, true
 }
 
 func responseMessage(p *ResponseEvent) llm.Message {

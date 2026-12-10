@@ -67,6 +67,24 @@ type Policy struct {
 // Message is one user turn.
 type Message struct {
 	Text string `json:"text"`
+	ID   string `json:"id,omitempty"`   // the mailbox id; providers that acknowledge use it
+	UUID string `json:"uuid,omitempty"` // the provider-side line id, when it takes one
+}
+
+// Sent is what a send route knows of the turn it handed to a provider: the
+// mailbox id and how far it got. A provider that acknowledges answers
+// "written" until the model has taken the message, then "delivered".
+type Sent struct {
+	ID    string `json:"id"`
+	State string `json:"state"`
+}
+
+// Delivery is what one delivery pass over a session's mailbox did: the
+// messages written to the provider, and the ones that stay queued (held by a
+// cancel or a closing provider, or not yet due).
+type Delivery struct {
+	Written int `json:"written"`
+	Queued  int `json:"queued"`
 }
 
 // Decision answers an approval request.
@@ -74,6 +92,9 @@ type Decision struct {
 	RequestID string `json:"request_id"`
 	Allow     bool   `json:"allow"`
 	Message   string `json:"message"` // shown to the agent on deny
+	// By is who decided: "" for a person, "parent:<workspace id>" for the
+	// parent of a role whose claude_approver is "parent".
+	By string `json:"by,omitempty"`
 }
 
 // Status is a session's state now.
@@ -149,8 +170,10 @@ type StopOptions struct {
 
 // Errors callers test with errors.Is.
 var (
-	ErrNoSession   = errors.New("no such session")
-	ErrNotRunning  = errors.New("the session has no process")
-	ErrNoApproval  = errors.New("no approval is pending with that id")
+	ErrNoSession  = errors.New("no such session")
+	ErrNotRunning = errors.New("the session has no process")
+	ErrNoApproval = errors.New("no approval is pending with that id")
+	// ErrNotApprover is a decision from someone the session does not take it from.
+	ErrNotApprover = errors.New("not the approver of this session")
 	ErrUnsupported = errors.New("the provider doesn't support this")
 )

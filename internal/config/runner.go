@@ -60,6 +60,13 @@ type RunnerRole struct {
 	ClaudeAllow  []string `toml:"claude_allow" json:"claude_allow"`   // permission rules added to the default (strict) allow list
 	ClaudeDeny   []string `toml:"claude_deny" json:"claude_deny"`     // permission rules added to the default deny list
 	ClaudeTools  []string `toml:"claude_tools" json:"claude_tools"`   // built-in tools offered; empty = the default six (claude.DefaultHeadlessTools)
+	// ClaudeApprover says who settles an ask-policy request no rule settles
+	// (ADR 0096 decision 3): "person" (default) or "parent".
+	ClaudeApprover string `toml:"claude_approver" json:"claude_approver"`
+	// ClaudeSendMessage keeps Claude Code's own SendMessage and ListAgents
+	// for a --bg child of the role, which ws otherwise disallows (ADR 0096
+	// decision 5). false by default.
+	ClaudeSendMessage bool `toml:"claude_send_message" json:"claude_send_message"`
 	// ResultSchema is the result schema a child of the role must meet
 	// (ADR 0096 §5.2): a path relative to the machine roles dir, or inline
 	// JSON when it starts with "{". Empty = no schema.
@@ -95,6 +102,15 @@ func ReservedAPIs() []string { return []string{"ollama", "openai-responses", "an
 
 // ClaudePolicies are the values of a role's claude_policy besides "".
 func ClaudePolicies() []string { return []string{"strict", "auto", "accept-edits", "bypass", "ask"} }
+
+// The values of a role's claude_approver.
+const (
+	ApproverPerson = "person"
+	ApproverParent = "parent"
+)
+
+// ClaudeApprovers are the values of a role's claude_approver besides "".
+func ClaudeApprovers() []string { return []string{ApproverPerson, ApproverParent} }
 
 // ReasoningLevels are the values of a model's reasoning besides "".
 func ReasoningLevels() []string { return []string{"none", "low", "medium", "high"} }
@@ -240,6 +256,21 @@ func (c *Config) ResultSchemaFor(role string) string {
 		return ""
 	}
 	return c.Runner.Roles[role].ResultSchema
+}
+
+// ClaudeApproverFor is runner.roles.<role>.claude_approver, ApproverPerson
+// when the role sets none or there is no such role.
+func (c *Config) ClaudeApproverFor(role string) string {
+	if a := c.Runner.Roles[role].ClaudeApprover; a != "" {
+		return a
+	}
+	return ApproverPerson
+}
+
+// ClaudeSendMessageFor is runner.roles.<role>.claude_send_message, false
+// when the role sets none or there is no such role.
+func (c *Config) ClaudeSendMessageFor(role string) bool {
+	return c.Runner.Roles[role].ClaudeSendMessage
 }
 
 // RunnerFor is runner.roles.<role>.runner, or RunnerClaude. A value that
@@ -673,6 +704,9 @@ func (c *Config) checkRole(role string, r RunnerRole) error { //nolint:gocritic 
 	}
 	if r.ClaudePolicy != "" && !slices.Contains(ClaudePolicies(), r.ClaudePolicy) {
 		return fmt.Errorf("%s.claude_policy %q must be %s", key, r.ClaudePolicy, strings.Join(ClaudePolicies(), ", "))
+	}
+	if r.ClaudeApprover != "" && !slices.Contains(ClaudeApprovers(), r.ClaudeApprover) {
+		return fmt.Errorf("%s.claude_approver %q must be %s", key, r.ClaudeApprover, strings.Join(ClaudeApprovers(), ", "))
 	}
 	if r.Model != "" && !c.hasAlias(r.Model) {
 		return fmt.Errorf("%s.model %q isn't a defined model alias", key, r.Model)

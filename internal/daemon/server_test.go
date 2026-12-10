@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -21,6 +22,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/bobcob7/workspaces/internal/envproto"
+	"github.com/bobcob7/workspaces/internal/mail"
+	"github.com/bobcob7/workspaces/internal/session"
 )
 
 // testPaths returns a config directory's daemon paths, with the socket under
@@ -55,6 +58,8 @@ type daemonRun struct {
 	sup     RunnerSupervisor
 	envs    EnvironmentHost // NopEnvironments{} when nil
 	opts    options
+	mail    MailService
+	serve   []ServeOption
 }
 
 // startDaemon runs serve in the background and returns when the daemon
@@ -70,7 +75,11 @@ func startDaemon(t *testing.T, p Paths, run daemonRun) <-chan error {
 	if envs == nil {
 		envs = NopEnvironments{}
 	}
-	go func() { done <- serve(ctx, p, run.origin, run.sup, envs, discardLog(), run.opts) }()
+	extra := run.serve
+	if run.mail != nil {
+		extra = append([]ServeOption{WithMail(run.mail)}, extra...)
+	}
+	go func() { done <- serve(ctx, p, run.origin, run.sup, envs, discardLog(), run.opts, extra...) }()
 	require.Eventually(t, func() bool {
 		_, err := Dial(p).Status(ctx)
 		return err == nil
@@ -410,6 +419,17 @@ func TestServer_handleScope(t *testing.T) {
 		assert.Equal(t, "children", got.op)
 		assert.JSONEq(t, `{"workspace":"w"}`, got.args)
 	})
+	t.Run("the mail operation reaches the controller as local's", func(t *testing.T) {
+		var got string
+		p := scopeDaemon(t, func(_ context.Context, caller, op string, _ json.RawMessage) envproto.Reply {
+			got = caller + "/" + op
+			return envproto.Reply{OK: true, Result: json.RawMessage(`{}`)}
+		})
+		reply, err := Dial(p).Scope(t.Context(), "mail", map[string]any{"message": map[string]any{}})
+		require.NoError(t, err)
+		assert.True(t, reply.OK)
+		assert.Equal(t, envproto.Local+"/mail", got)
+	})
 	t.Run("a refused operation is a 200 carrying the reply", func(t *testing.T) {
 		p := scopeDaemon(t, func(context.Context, string, string, json.RawMessage) envproto.Reply {
 			return envproto.Reply{Error: &envproto.ReplyError{Code: "environment_out_of_scope", Message: "no"}}
@@ -585,6 +605,59 @@ func TestServer_handleCallEnvironment(t *testing.T) {
 			assert.Equal(t, http.StatusBadRequest, callStatus(t, p.Socket, op))
 		}
 		assert.False(t, called.Load())
+	})
+}
+
+// sendResult posts a send to ws-1 over a raw connection, with a supervisor
+// that answers sent and sendErr, and returns the status and the body.
+func sendResult(t *testing.T, sent session.Sent, sendErr error) (int, string) {
+	t.Helper()
+	sup := deliverSupervisor(sendOK, approveOK)
+	sup.SendFunc = func(context.Context, string, string) (session.Sent, error) { return sent, sendErr }
+	p := testPaths(t)
+	startDaemon(t, p, daemonRun{origin: OriginManaged, sup: sup, opts: fastOptions()})
+	reqBody := `{"text":"hello"}`
+	resp := dialRaw(t, p.Socket).send(t, "POST /v1/runners/ws-1/send HTTP/1.1\r\nHost: ws-daemon\r\nContent-Type: application/json\r\nContent-Length: "+strconv.Itoa(len(reqBody))+"\r\n\r\n"+reqBody)
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	return resp.StatusCode, string(raw)
+}
+
+func TestServer_handleSend(t *testing.T) {
+	sendBody := func(t *testing.T, sent session.Sent) (int, string) {
+		t.Helper()
+		return sendResult(t, sent, nil)
+	}
+	t.Run("a body over the mailbox size limit answers 413 too_large, not 500", func(t *testing.T) {
+		status, raw := sendResult(t, session.Sent{}, fmt.Errorf("storing the message: %w", mail.ErrTooLarge))
+		assert.Equal(t, http.StatusRequestEntityTooLarge, status)
+		assert.Contains(t, raw, `"too_large"`)
+	})
+	t.Run("a send over the rate limit answers 429 rate_limited", func(t *testing.T) {
+		status, raw := sendResult(t, session.Sent{}, fmt.Errorf("storing the message: %w", mail.ErrRateLimited))
+		assert.Equal(t, http.StatusTooManyRequests, status)
+		assert.Contains(t, raw, `"rate_limited"`)
+	})
+	t.Run("a usage error from the store answers 400 usage", func(t *testing.T) {
+		status, raw := sendResult(t, session.Sent{}, fmt.Errorf("storing the message: %w", mail.ErrUsage))
+		assert.Equal(t, http.StatusBadRequest, status)
+		assert.Contains(t, raw, `"usage"`)
+	})
+	t.Run("a session that has not echoed answers delivered false and state written", func(t *testing.T) {
+		status, raw := sendBody(t, session.Sent{ID: "m-1", State: "written"})
+		assert.Equal(t, http.StatusOK, status)
+		assert.JSONEq(t, `{"delivered": false, "state": "written", "id": "m-1"}`, raw)
+	})
+	t.Run("an echoed message answers delivered true", func(t *testing.T) {
+		status, raw := sendBody(t, session.Sent{ID: "m-1", State: "delivered"})
+		assert.Equal(t, http.StatusOK, status)
+		assert.JSONEq(t, `{"delivered": true, "state": "delivered", "id": "m-1"}`, raw)
+	})
+	t.Run("a message a closing claude holds answers queued", func(t *testing.T) {
+		status, raw := sendBody(t, session.Sent{ID: "m-1", State: "queued"})
+		assert.Equal(t, http.StatusOK, status)
+		assert.JSONEq(t, `{"delivered": false, "state": "queued", "id": "m-1"}`, raw)
 	})
 }
 

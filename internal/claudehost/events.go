@@ -7,6 +7,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/agent"
 	"github.com/bobcob7/workspaces/internal/claude"
+	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/session"
 )
 
@@ -237,6 +238,43 @@ func UserEvent(text string, step int, now time.Time, red func(string) string) ag
 	return agent.Event{Time: now, Step: step, Kind: kindUser, Payload: map[string]any{
 		"text": field(redactor(red), text),
 	}}
+}
+
+// NoticeEvent is a ws notice written to a parent: about names the subject, ids
+// the messages it names and text the notice itself. Nothing in it comes from a
+// child's message (design §3.2).
+func NoticeEvent(about string, ids []string, text string, step int, now time.Time, red func(string) string) agent.Event {
+	return agent.Event{Time: now, Step: step, Kind: agent.KindNotice, Payload: map[string]any{
+		"about": about,
+		"ids":   ids,
+		"text":  field(redactor(red), text),
+	}}
+}
+
+// MessageInEvent is a mailbox message that claude took, recorded when its
+// replay echo arrives: the body is redacted and cut at 8 KiB (design §3.2).
+func MessageInEvent(e *mail.Entry, step int, now time.Time, red func(string) string) agent.Event {
+	red = redactor(red)
+	body := red(e.Body)
+	return agent.Event{Time: now, Step: step, Kind: agent.KindMessageIn, Payload: map[string]any{
+		"id":        e.ID,
+		"msg_kind":  string(e.Kind),
+		"from":      map[string]any{"kind": e.From.Kind, "workspace": e.From.Workspace, "relation": relation(&e.From)},
+		"reply_to":  e.ReplyTo,
+		"thread":    e.Thread,
+		"subject":   clip(red(e.Subject), textLimit),
+		"body":      clip(body, contentLimit),
+		"truncated": len(body) > contentLimit,
+	}}
+}
+
+// relation is what a party is to the agent that reads its message: only a
+// person is known here.
+func relation(p *mail.Party) string {
+	if p.Kind == mail.PartyPerson {
+		return mail.PartyPerson
+	}
+	return ""
 }
 
 // ApprovalEvent is the daemon's answer to an approval request.

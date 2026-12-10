@@ -45,6 +45,11 @@ type StreamMessage struct {
 	// Model is the model that answered the request; empty when the line
 	// has none.
 	Model string
+	// UUID is the line's "uuid": for an echo, the one the caller wrote.
+	UUID string
+	// Replay is set on a user line that Claude Code echoes back under
+	// --replay-user-messages: the model took that message.
+	Replay bool
 }
 
 // StreamBlock is one content block of a message.
@@ -174,6 +179,8 @@ func parseMessage(line []byte, ev *StreamEvent) error {
 	var w struct {
 		SessionID string  `json:"session_id"`
 		Error     string  `json:"error"`
+		UUID      string  `json:"uuid"`
+		IsReplay  bool    `json:"isReplay"` //nolint:tagliatelle // Claude Code's wire name is camelCase.
 		Parent    *string `json:"parent_tool_use_id"`
 		Message   struct {
 			ID      string         `json:"id"`
@@ -191,7 +198,7 @@ func parseMessage(line []byte, ev *StreamEvent) error {
 	if err != nil {
 		return err
 	}
-	msg := &StreamMessage{Role: w.Message.Role, Error: w.Message.Error, Blocks: blocks, ID: w.Message.ID, Model: w.Message.Model, Sidechain: w.Parent != nil && *w.Parent != ""}
+	msg := &StreamMessage{Role: w.Message.Role, Error: w.Message.Error, Blocks: blocks, ID: w.Message.ID, Model: w.Message.Model, Sidechain: w.Parent != nil && *w.Parent != "", UUID: w.UUID, Replay: w.IsReplay}
 	if msg.Error == "" {
 		msg.Error = w.Error
 	}

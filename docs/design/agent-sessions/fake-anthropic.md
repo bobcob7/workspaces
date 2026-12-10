@@ -55,10 +55,12 @@ Each rule has a `match` regexp and either:
 | Last user text | Reply |
 |---|---|
 | after a tool result | text `done: <result, 200 chars>` |
-| `TOOL:<cmd>` | `tool_use` Bash `{"command": <cmd>}` |
+| `TOOL:<cmd>` | `tool_use` Bash `{"command": <cmd>}` (one line; `e2e/claude/mailbox_daemon_test.go` puts it in a role body so a real child runs `ws machine send`, `inbox` and the like, and the daemon sees a real session) |
 | `CHAIN:3` | a turn of three requests: two replies of a text block and a Bash `tool_use` in one message (`CHAIN:2`, then `CHAIN:1` as the command's output), then `done: CHAIN:1` |
 | `WRITE:<path>` | `tool_use` Write `{"file_path": <path>, "content": "x\n"}` |
 | `RESULT:<verdict>` | `tool_use` Bash `printf done \| ws machine result <verdict> --file -` |
+| `ASK:<text>` | `tool_use` Bash `ws machine ask parent --wait 30s "<text>"` |
+| `REPLY:<id> <text>` | `tool_use` Bash `ws machine reply <id> "<text>"` |
 | anything else | text `ok` |
 
 A rule may set `preface` (with `tool`): a text block sent before the

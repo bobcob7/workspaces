@@ -40,6 +40,9 @@ type Input struct {
 	ConfigDir string // CONFIG_DIR: config.toml, read for keep_git_tokens
 	Environ   []string
 	Store     resultStore
+	// Mail is the daemon's mail service, which the run reads its inbox through
+	// (ws runner children); nil reads none.
+	Mail mailClient
 	// Sleep waits between retries; nil waits on the wall clock.
 	Sleep func(ctx context.Context, d time.Duration) error
 }
@@ -73,6 +76,7 @@ func (c runClock) Sleep(ctx context.Context, d time.Duration) error {
 // session is one process run's state.
 type session struct {
 	in        Input
+	mailSeq   int64 // the highest seq of a message the daemon listed to this run
 	run       Run
 	logOut    io.Writer
 	logFile   *os.File
@@ -425,6 +429,7 @@ func (s *session) agentConfig(ctx context.Context, provider llm.Provider, toolse
 		Stop:          s.in.Files.StopRequested,
 		ResultWritten: s.resultWritten,
 		OnStatus:      s.onStatus,
+		Inbox:         s.inbox,
 		Reresolver:    s.rr,
 		OnSwitch: func(from, to agent.Target, endpoint bool, reason string, step int) {
 			s.switched(ctx, from, to, endpoint, reason, step)

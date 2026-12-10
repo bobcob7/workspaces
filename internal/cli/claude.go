@@ -53,6 +53,10 @@ type claudeOptions struct {
 	// project is --project: the project the new workspace gets, "" to clear
 	// it, or nil for none (W12).
 	project *string
+	// noPeerTools makes the session's Claude Code lack SendMessage and
+	// ListAgents (ADR 0096 decision 5). ws machine spawn sets it unless the
+	// role opts in; a person's own session keeps them.
+	noPeerTools bool
 }
 
 func (a *App) newClaudeCmd() *cobra.Command {
@@ -72,6 +76,8 @@ func (a *App) newClaudeCmd() *cobra.Command {
 	}
 	addCreateFlags(cmd, &opts.name, &opts.offline)
 	cmd.Flags().BoolVar(&opts.hidden, "hidden", false, "hide the workspace from ws list and the desktop app's default views")
+	cmd.Flags().BoolVar(&opts.noPeerTools, "no-peer-tools", false, "start the session without Claude Code's SendMessage and ListAgents")
+	_ = cmd.Flags().MarkHidden("no-peer-tools") // the environment agent's flag for a child; not for people
 	cmd.Flags().StringVar(&project, "project", "", "set the new workspace's wiki project (\"\" clears it); a name is created if new")
 	cmd.Flags().StringVar(&opts.parent, "parent", "", "the workspace this one is removed with, or none; default: the one ws runs in")
 	cmd.Flags().StringVar(&opts.env, "env", "", "run it on this environment (ws env list); default: local, or the parent's")
@@ -326,7 +332,7 @@ func (a *App) runClaude(ctx context.Context, opts *claudeOptions) error {
 		return domainError(err)
 	}
 	defer lock.Unlock()
-	started, hungUp, err := a.handOff(ctx, &ws, opts.claudeArgs, opts.claudeConfigDir)
+	started, hungUp, err := a.handOff(ctx, &ws, opts.claudeArgs, opts.claudeConfigDir, opts.noPeerTools)
 	if err != nil {
 		return err
 	}
@@ -566,6 +572,11 @@ func remoteCreateArgs(opts *claudeOptions, parent string) (*envproto.CreateArgs,
 		return nil, err
 	}
 	args.Prompt, args.Model = optional(prompt), optional(model)
+	// Absent means no peer tools on the environment, so only a start that keeps them says so.
+	if !opts.noPeerTools {
+		keep := true
+		args.PeerTools = &keep
+	}
 	return args, nil
 }
 
@@ -666,10 +677,10 @@ func (a *App) runHeadlessClaude(ctx context.Context, opts *claudeOptions) error 
 // can't kill ws between starting `claude --bg` and writing the session
 // record (ADR 0025). hungUp reports whether SIGHUP arrived meanwhile.
 // SIGQUIT isn't caught: it stays the way out of a `claude --bg` that hangs.
-func (a *App) handOff(ctx context.Context, ws *workspace.Workspace, args []string, mode string) (started claude.Started, hungUp bool, err error) {
+func (a *App) handOff(ctx context.Context, ws *workspace.Workspace, args []string, mode string, noPeerTools bool) (started claude.Started, hungUp bool, err error) {
 	hangups := make(chan os.Signal, 1)
 	a.notify(hangups, syscall.SIGHUP)
-	started, err = a.startAgent(ctx, ws, args, mode)
+	started, err = a.startAgent(ctx, ws, args, mode, noPeerTools)
 	a.stopNotify(hangups)
 	return started, len(hangups) > 0, err
 }
@@ -679,7 +690,8 @@ func (a *App) handOff(ctx context.Context, ws *workspace.Workspace, args []strin
 // session that started but couldn't be recorded, are removed. Once
 // started, `claude --bg` runs to its end whatever happens to ctx, so an
 // interruption before then removes the workspace instead of starting it.
-func (a *App) startAgent(ctx context.Context, ws *workspace.Workspace, args []string, mode string) (claude.Started, error) {
+// noPeerTools starts it without Claude Code's SendMessage and ListAgents.
+func (a *App) startAgent(ctx context.Context, ws *workspace.Workspace, args []string, mode string, noPeerTools bool) (claude.Started, error) {
 	if err := ctx.Err(); err != nil {
 		a.removeWorkspace(ws.ID)
 		return claude.Started{}, fmt.Errorf("creating workspace %s: %w", ws.ID, err)
@@ -695,7 +707,11 @@ func (a *App) startAgent(ctx context.Context, ws *workspace.Workspace, args []st
 		return claude.Started{}, err
 	}
 	dir, trustErr := a.agentDir(ctx, ws)
-	started, err := a.claude.Start(ctx, claude.StartOptions{Dir: dir, Name: ws.ID, Args: args, ConfigDir: configDir, Env: extra})
+	var disallowed []string
+	if noPeerTools {
+		disallowed = claude.PeerTools()
+	}
+	started, err := a.claude.Start(ctx, claude.StartOptions{Dir: dir, Name: ws.ID, Args: args, ConfigDir: configDir, Env: extra, DisallowedTools: disallowed})
 	if err != nil {
 		a.removeWorkspace(ws.ID)
 		return claude.Started{}, a.startError(err, dir, trustErr)

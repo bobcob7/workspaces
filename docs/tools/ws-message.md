@@ -1,0 +1,76 @@
+# ws message
+
+People and the desktop app write to agents with `ws message`. Agents
+can't run it: inside an agent's workspace every subcommand is refused.
+The agent's side is [`ws machine send`, `ask`, `reply` and `inbox`](ws-machine.md#ws-machine-send-ask-reply-and-inbox).
+The guides (`ws llm message`, `ws llm message send`, `list`, `reply`) list every flag
+and error; this page is the reference (agent-comms design §4.5, §8.3).
+
+## Synopsis
+
+```
+ws message send <WORKSPACE> [--kind instruction|note|cancel|question] [--file <PATH> | --file - | <TEXT>] [--json]
+ws message list [<WORKSPACE>] [--open] [--json]
+ws message reply <MESSAGE-ID> [--file <PATH> | --file - | <TEXT>] [--allow | --deny] [--json]
+```
+
+- `send` stores the message from `person`, so the agent reads it as the
+  person's. The default kind is `instruction`. `--kind question` asks the
+  agent something, and the agent answers with `ws machine reply`.
+- `list` shows the messages between you and one workspace on this machine, or
+  between you and every workspace when none is named. `--open` shows only the
+  questions and approval requests to you that nobody has answered, and that
+  aren't closed or expired.
+- `reply` answers a question, or decides an approval request, sent to you. The
+  reply goes back to the agent that asked and joins the question's thread. A
+  question takes text, not `--allow` or `--deny`; an approval request takes one
+  of them. A question takes one answer.
+
+## Flags
+
+| Flag | Meaning |
+| --- | --- |
+| `--kind <kind>` | `instruction`, `note`, `cancel` or `question`; a person sends no other kind. Default `instruction` |
+| `--file <PATH>` | Read the text from a file; `--file -` reads stdin. Give the text this way or as `<TEXT>`, not both |
+| `--allow`, `--deny` | Decide an approval request; the text is optional |
+| `--open` | Only the questions and approval requests to you that nobody has answered |
+| `--json` | Print the stored message (or the list) as JSON; without it, one line of text per message |
+
+The text is at most 32 KiB; longer is `message_too_large`. An agent
+receives what you send as a message from the person.
+
+## Who may use it
+
+Inside an agent's workspace, or with `WS_AGENT_WORKSPACE` set, every
+subcommand is refused with `person_only` (exit 4), so an agent can't speak as
+the person. The strict permission policy denies `ws message` as well. A
+person may write to any workspace on this machine, or to an environment it can
+reach.
+
+## JSON output
+
+```json
+{"id":"m-01JFA3C7XK3M9V0T8R4Q6W2B1D","seq":12,"thread":"m-01JFA3C7XK3M9V0T8R4Q6W2B1D","kind":"instruction",
+ "to":{"kind":"agent","workspace":"fix-login-d8efb24f","environment":""},
+ "state":"queued","duplicate":false,"answer":null,"warnings":[]}
+```
+
+## Exit codes
+
+| Situation | Error code | Exit |
+| --- | --- | --- |
+| Inside an agent's workspace, or `WS_AGENT_WORKSPACE` set | `person_only` | 4 |
+| No such workspace on this machine, or no such message | `workspace_not_found`, `no_message` | 3 |
+| No text, a `--kind` a person doesn't send, or a bad flag | `usage` | 2 |
+| Text over 32 KiB | `message_too_large` | 2 |
+| A message that takes no answer, or is already answered | `not_a_question`, `already_answered` | 4 |
+| The ws daemon, which owns the mail, is not running: nothing was stored (`list` read nothing). Ask the person to start it, then retry; with `details.idempotency_key` the message may have been stored: run `ws message list` | `daemon_unavailable` | 1 |
+
+## Examples
+
+```console
+$ ws message send fix-login-d8efb24f "Stop and summarize where you are."
+$ ws message send --kind question fix-login-d8efb24f --file question.md --json
+$ ws message list --open
+$ ws message reply m-01JFA3C7XK3M9V0T8R4Q6W2B1D --allow "Go ahead."
+```

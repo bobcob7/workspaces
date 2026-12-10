@@ -15,10 +15,12 @@ import (
 const inflightFile = "inflight.json"
 
 // InFlight is the marker of a turn that started and has no result yet
-// (design §8). It holds no message text.
+// (design §8). It holds no message text. Message is the mailbox id of the
+// message that started the turn, when a streamed message did.
 type InFlight struct {
-	Step  int       `json:"step"`
-	Since time.Time `json:"since"`
+	Step    int       `json:"step"`
+	Since   time.Time `json:"since"`
+	Message string    `json:"message,omitempty"`
 }
 
 // WriteInFlight writes the marker in dir, atomically, mode 0600.

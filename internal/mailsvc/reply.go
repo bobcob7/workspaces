@@ -1,0 +1,134 @@
+package mailsvc
+
+import (
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/bobcob7/workspaces/internal/mail"
+	"github.com/bobcob7/workspaces/internal/mailapi"
+	"github.com/bobcob7/workspaces/internal/session"
+)
+
+// Reply stores the answer to a question, or the decision on an approval
+// request, addressed to the caller (an agent or the person). A repeat with
+// the same idempotency key is the stored reply; a second reply to the same
+// message is already_answered.
+func (s *Service) Reply(ctx context.Context, c Identity, r mailapi.ReplyRequest) (mailapi.Sent, error) { //nolint:gocritic // hugeParam: the request is passed by value (design §4.9).
+	f, err := s.resolveSender(c)
+	if err != nil {
+		return mailapi.Sent{}, err
+	}
+	if !f.isAgent() {
+		root, rerr := s.personRoot(r.Workspace)
+		if rerr != nil {
+			return mailapi.Sent{}, rerr
+		}
+		f.root = root
+	}
+	prior, ok, err := s.priorByKey(ctx, &f, f.root, r.IdempotencyKey)
+	if err != nil {
+		return mailapi.Sent{}, err
+	}
+	if ok {
+		return s.sentOf(&f, &prior, true, ""), nil
+	}
+	q, err := s.entryByID(ctx, f.root, r.ID)
+	if err != nil {
+		return mailapi.Sent{}, err
+	}
+	if !partyIs(&q.To, &f.party) {
+		return mailapi.Sent{}, mailapi.Errorf(mailapi.CodeNoMessage, "no message %s addressed to you", r.ID)
+	}
+	msg, err := s.replyMessage(&f, &q, &r)
+	if err != nil {
+		return mailapi.Sent{}, err
+	}
+	entry, dup, err := s.put(ctx, f.root, &msg)
+	if err != nil {
+		return mailapi.Sent{}, err
+	}
+	sent := s.sentOf(&f, &entry, dup, "")
+	if !dup && msg.Kind == mail.KindDecision {
+		if w := s.approve(ctx, &q, msg.Decision, &f.party); w != "" {
+			sent.Warnings = append(sent.Warnings, w)
+		}
+	}
+	return sent, nil
+}
+
+// approve hands the parent's decision d on approval request q to the child's
+// session, which answers claude with it (design §6.2, decision 3). The decision
+// is already stored, so a failure is a warning: a request that timed out was
+// denied by the child already. A child on another environment is answered by
+// that machine's own service.
+func (s *Service) approve(ctx context.Context, q *mail.Entry, d *mail.Decision, by *mail.Party) string {
+	var data struct {
+		RequestID string `json:"request_id"`
+	}
+	if s.approver == nil || q.From.Kind != mail.PartyAgent || q.From.Environment != "" || json.Unmarshal(q.Data, &data) != nil || data.RequestID == "" {
+		return ""
+	}
+	child := q.From.Workspace
+	err := s.approver.Approve(ctx, child, session.Decision{
+		RequestID: data.RequestID, Allow: d.Allow, Message: d.Message, By: "parent:" + by.Workspace,
+	})
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, session.ErrNoApproval), errors.Is(err, session.ErrNoSession), errors.Is(err, session.ErrNotRunning):
+		return child + " is no longer waiting on this request (it timed out and was denied, or the session ended); the decision is stored"
+	default:
+		return fmt.Sprintf("the decision is stored but %s could not be told: %v", child, err)
+	}
+}
+
+// personRoot is the mailbox that holds a person's message, from a workspace of
+// its tree: a person has no tree of its own.
+func (s *Service) personRoot(workspace string) (string, error) {
+	if workspace == "" {
+		return "", mailapi.Errorf(mailapi.CodeUsage, "a person's reply names a workspace of the tree that holds the message")
+	}
+	root, ok := s.tree.Root(workspace)
+	if !ok {
+		return "", mailapi.Errorf(mailapi.CodeWorkspaceNotFound, "%s is not a workspace of this machine", workspace)
+	}
+	return root, nil
+}
+
+// replyMessage is the answer or decision to q, checked against q's state.
+func (s *Service) replyMessage(f *sender, q *mail.Entry, r *mailapi.ReplyRequest) (mail.Message, error) {
+	var kind mail.Kind
+	switch q.Kind {
+	case mail.KindQuestion:
+		kind = mail.KindAnswer
+	case mail.KindApprovalRequest:
+		kind = mail.KindDecision
+	default:
+		return mail.Message{}, mailapi.Errorf(mailapi.CodeNotAQuestion, "%s is a %s, not a question or an approval request", q.ID, q.Kind)
+	}
+	if kind == mail.KindAnswer && r.Allow != nil {
+		return mail.Message{}, mailapi.Errorf(mailapi.CodeNotAQuestion, "%s is a question: allow and deny are for an approval request; answer with text", q.ID)
+	}
+	if kind == mail.KindDecision && r.Allow == nil {
+		return mail.Message{}, mailapi.Errorf(mailapi.CodeUsage, "%s is an approval request: give allow or deny", q.ID)
+	}
+	if err := s.checkAnswerable(f, q); err != nil {
+		return mail.Message{}, err
+	}
+	if kind == mail.KindAnswer {
+		if err := needText(r.Body); err != nil {
+			return mail.Message{}, err
+		}
+	}
+	msg := mail.Message{
+		Kind: kind, From: f.party, To: q.From, ReplyTo: q.ID, Thread: q.Thread, Body: r.Body, Data: r.Data,
+		IdempotencyKey: r.IdempotencyKey,
+	}
+	if kind == mail.KindDecision {
+		msg.Decision = &mail.Decision{RequestID: q.ID, Allow: *r.Allow, Message: strings.TrimSpace(r.Body)}
+	}
+	return msg, nil
+}

@@ -14,12 +14,14 @@ import (
 	"github.com/bobcob7/workspaces/internal/lifetime"
 	"github.com/bobcob7/workspaces/internal/lockfile"
 	"github.com/bobcob7/workspaces/internal/loop"
+	"github.com/bobcob7/workspaces/internal/mailapi"
 	"github.com/bobcob7/workspaces/internal/repo"
+	"github.com/bobcob7/workspaces/internal/session"
 	"github.com/bobcob7/workspaces/internal/shell"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
-//go:generate go tool moq -out moq_test.go . configLoader repoCache workspaceStore lifetimeManager shellRunner claudeClient ghClient runnerDaemon envBroker envClient environmentCaller scopeCaller terminalOpener remoteTerminal
+//go:generate go tool moq -out moq_test.go . configLoader repoCache workspaceStore lifetimeManager shellRunner claudeClient ghClient runnerDaemon envBroker envClient environmentCaller scopeCaller terminalOpener remoteTerminal mailClient
 
 // configLoader resolves CONFIG_DIR and reads config.toml.
 type configLoader interface {
@@ -69,7 +71,25 @@ type runnerDaemon interface {
 	StartRunner(ctx context.Context, id string, resume bool) (int, error)
 	StopRunner(ctx context.Context, id string) (bool, error)
 	// SendRunner writes text as the next user turn of a claude-headless run.
-	SendRunner(ctx context.Context, id, text string) error
+	SendRunner(ctx context.Context, id, text string) (session.Sent, error)
+	// ApproveRunner answers the pending approval of a claude-headless run.
+	ApproveRunner(ctx context.Context, id string, d session.Decision) error
+}
+
+// mailClient is the daemon's mail service (daemon.Client; design §4.9): the one
+// door to the mailbox for every verb, for `ws message` and for the hint.
+type mailClient interface {
+	MailSend(ctx context.Context, r mailapi.SendRequest) (mailapi.Sent, error)
+	MailAsk(ctx context.Context, r mailapi.AskRequest) (mailapi.Sent, error)
+	MailReply(ctx context.Context, r mailapi.ReplyRequest) (mailapi.Sent, error)
+	MailInbox(ctx context.Context, r mailapi.InboxRequest) (mailapi.Inbox, error)
+	MailCount(ctx context.Context, r mailapi.InboxRequest) (mailapi.Counts, error)
+	MailWait(ctx context.Context, r mailapi.WaitRequest) (mailapi.Waited, error)
+	// MailReceipt records that the caller took or read messages (the ws runner).
+	MailReceipt(ctx context.Context, r mailapi.ReceiptRequest) (int, error)
+	MailWatch(ctx context.Context, r mailapi.WatchRequest) (mailapi.Watched, error)
+	// MailRemote appends a message that crossed environments (design §4.4).
+	MailRemote(ctx context.Context, r mailapi.RemoteRequest) (mailapi.RemoteResult, error)
 }
 
 // environmentCaller is the daemon's call endpoint (daemon.Client).

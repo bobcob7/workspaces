@@ -15,7 +15,7 @@ type OSStarter struct{}
 // Start runs exe with args in a session of its own, as processStarter
 // documents. The process is reaped in the background once it exits.
 func (OSStarter) Start(exe string, args []string, dir, logPath string, env []string) (int, error) {
-	log, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600) //nolint:gosec // G703: logPath is under the state directory, and the workspace id is one path element.
+	log, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return 0, fmt.Errorf("opening %s: %w", logPath, err)
 	}

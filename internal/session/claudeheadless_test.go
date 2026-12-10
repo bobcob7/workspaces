@@ -27,7 +27,7 @@ func headlessFixture(t *testing.T, status string) (*ClaudeHeadless, *runnerDaemo
 	d := &runnerDaemonMock{
 		StartRunnerFunc:   func(context.Context, string, bool) (int, error) { return 7, nil },
 		StopRunnerFunc:    func(context.Context, string) (bool, error) { return true, nil },
-		SendRunnerFunc:    func(context.Context, string, string) error { return nil },
+		SendRunnerFunc:    func(context.Context, string, string) (Sent, error) { return Sent{}, nil },
 		ApproveRunnerFunc: func(context.Context, string, Decision) error { return nil },
 	}
 	return NewClaudeHeadless(d, state), d, dir
@@ -73,7 +73,7 @@ func TestClaudeHeadless_Send(t *testing.T) {
 	t.Run("a daemon error is wrapped", func(t *testing.T) {
 		p, d, _ := headlessFixture(t, workingStatus)
 		boom := errors.New("boom")
-		d.SendRunnerFunc = func(context.Context, string, string) error { return boom }
+		d.SendRunnerFunc = func(context.Context, string, string) (Sent, error) { return Sent{}, boom }
 		assert.ErrorIs(t, p.Send(t.Context(), testRef, Message{Text: "x"}), boom)
 	})
 	t.Run("an unknown conversation is ErrNoSession", func(t *testing.T) {
@@ -307,7 +307,7 @@ func TestClaudeHeadless_daemonErrorCodes(t *testing.T) {
 		coded := &codedError{tt.code}
 		t.Run("send "+tt.code, func(t *testing.T) {
 			p, d, _ := headlessFixture(t, workingStatus)
-			d.SendRunnerFunc = func(context.Context, string, string) error { return coded }
+			d.SendRunnerFunc = func(context.Context, string, string) (Sent, error) { return Sent{}, coded }
 			err := p.Send(t.Context(), testRef, Message{Text: "x"})
 			require.ErrorIs(t, err, tt.want)
 			assert.ErrorIs(t, err, coded, "the daemon's error stays in the chain")
@@ -325,7 +325,7 @@ func TestClaudeHeadless_daemonErrorCodes(t *testing.T) {
 	}
 	t.Run("an unrelated code maps to no sentinel", func(t *testing.T) {
 		p, d, _ := headlessFixture(t, workingStatus)
-		d.SendRunnerFunc = func(context.Context, string, string) error { return &codedError{"internal"} }
+		d.SendRunnerFunc = func(context.Context, string, string) (Sent, error) { return Sent{}, &codedError{"internal"} }
 		err := p.Send(t.Context(), testRef, Message{Text: "x"})
 		require.Error(t, err)
 		require.NotErrorIs(t, err, ErrNotRunning)
@@ -352,7 +352,7 @@ func TestClaudeHeadless_workspaceCache(t *testing.T) {
 	})
 	t.Run("a workspace_not_found answer drops the entry", func(t *testing.T) {
 		p, d, _ := headlessFixture(t, workingStatus)
-		d.SendRunnerFunc = func(context.Context, string, string) error { return &codedError{"workspace_not_found"} }
+		d.SendRunnerFunc = func(context.Context, string, string) (Sent, error) { return Sent{}, &codedError{"workspace_not_found"} }
 		require.ErrorIs(t, p.Send(t.Context(), testRef, Message{Text: "x"}), ErrNoSession)
 		p.mu.Lock()
 		defer p.mu.Unlock()

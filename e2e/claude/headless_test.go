@@ -44,6 +44,11 @@ type hlEnv struct {
 	fake                                                              fakeServer
 	parent                                                            string
 	outputs                                                           []string
+	// extraEnv is appended to the environment of every ws and daemon the
+	// scenario starts (WS_DAEMON_AUTOSTART=0 for the daemon-down scenarios).
+	extraEnv []string
+	// daemonPID is the pid of the daemon startDaemon started last.
+	daemonPID int
 }
 
 // wsRun is the outcome of one ws invocation.
@@ -117,6 +122,9 @@ func (e *hlEnv) logRunnerFiles(t *testing.T) {
 	if !t.Failed() {
 		return
 	}
+	if data, err := os.ReadFile(filepath.Join(e.root, "daemon.log")); err == nil {
+		t.Logf("daemon.log:\n%s", data)
+	}
 	files, _ := filepath.Glob(filepath.Join(e.configDir, "state", "*", "runner", "*"))
 	for _, f := range files {
 		if base := filepath.Base(f); base == "runner.log" || base == "status.json" || base == "transcript.jsonl" {
@@ -148,7 +156,7 @@ func (e *hlEnv) environ(tokenFile, path string) []string {
 	if tokenFile != "" {
 		env = append(env, "WS_CLAUDE_TOKEN_FILE="+tokenFile)
 	}
-	return env
+	return append(env, e.extraEnv...)
 }
 
 func (e *hlEnv) path() string {
@@ -177,6 +185,7 @@ func (e *hlEnv) startDaemon(t *testing.T, tokenFile string) {
 	cmd.Stdout, cmd.Stderr = log, log
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	require.NoError(t, cmd.Start())
+	e.daemonPID = cmd.Process.Pid
 	exited := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(exited) }()
 	t.Cleanup(func() {
@@ -453,7 +462,8 @@ func TestHeadless(t *testing.T) {
 		assert.Zero(t, cont.Code, "stdout %s stderr %s", cont.Stdout, cont.Stderr)
 		assert.Contains(t, cont.Stdout, "continued")
 		require.Eventually(t, func() bool { return e.status(id)["interrupted"] == nil }, 30*time.Second, pollEvery, "the message didn't clear interrupted")
-		require.NoError(t, e.client().SendRunner(t.Context(), id, "RESULT:PASS"))
+		_, sendErr := e.client().SendRunner(t.Context(), id, "RESULT:PASS")
+		require.NoError(t, sendErr)
 		item, res = e.wait(t, id)
 		assert.Equal(t, "pass", item.Outcome, "stdout %s stderr %s", res.Stdout, res.Stderr)
 		e.noCanary(t)
@@ -476,7 +486,8 @@ func TestHeadless(t *testing.T) {
 		require.Equal(t, "pass", item.Outcome, "stdout %s stderr %s", res.Stdout, res.Stderr)
 		back, _ := e.status(id)["usage"].(map[string]any)
 		assert.InDelta(t, numField(firstUsage, "prompt_tokens"), numField(back, "prompt_tokens"), 0, "the restart lost the totals")
-		require.NoError(t, e.client().SendRunner(t.Context(), id, "RESULT:PASS"))
+		_, sendErr := e.client().SendRunner(t.Context(), id, "RESULT:PASS")
+		require.NoError(t, sendErr)
 		require.Eventually(t, func() bool { return numField(e.status(id), "turns") == 2 }, 30*time.Second, pollEvery, "no second turn")
 		second := e.status(id)
 		secondUsage, _ := second["usage"].(map[string]any)

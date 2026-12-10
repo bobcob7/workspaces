@@ -62,12 +62,12 @@ func TestCreateArgv(t *testing.T) {
 		{
 			name: "a claude agent with a prompt and model",
 			args: envproto.CreateArgs{Kind: envproto.KindClaude, Specs: []string{"api", "web@dev"}, Prompt: new("fix it"), Model: new("opus")},
-			want: with("claude", "--parent", "none", "api", "web@dev", "--", "fix it", "--model", "opus"),
+			want: with("claude", "--no-peer-tools", "--parent", "none", "api", "web@dev", "--", "fix it", "--model", "opus"),
 		},
 		{
 			name: "a claude agent with no prompt has no --",
 			args: envproto.CreateArgs{Kind: envproto.KindClaude, Specs: []string{"api"}},
-			want: with("claude", "--parent", "none", "api"),
+			want: with("claude", "--no-peer-tools", "--parent", "none", "api"),
 		},
 		{
 			name: "a runner with an endpoint",
@@ -77,12 +77,22 @@ func TestCreateArgv(t *testing.T) {
 		{
 			name: "a parent",
 			args: envproto.CreateArgs{Kind: envproto.KindClaude, Specs: []string{}, Parent: new("fix-login-d8efb24f"), Prompt: new("go")},
-			want: with("claude", "--parent", "fix-login-d8efb24f", "--", "go"),
+			want: with("claude", "--no-peer-tools", "--parent", "fix-login-d8efb24f", "--", "go"),
+		},
+		{
+			name: "a claude agent whose peer_tools is true keeps Claude Code's SendMessage and ListAgents",
+			args: envproto.CreateArgs{Kind: envproto.KindClaude, Specs: []string{"api"}, PeerTools: new(true)},
+			want: with("claude", "--parent", "none", "api"),
+		},
+		{
+			name: "a claude agent whose peer_tools is false has no peer tools",
+			args: envproto.CreateArgs{Kind: envproto.KindClaude, Specs: []string{"api"}, PeerTools: new(false)},
+			want: with("claude", "--no-peer-tools", "--parent", "none", "api"),
 		},
 		{
 			name: "hidden, offline and named",
 			args: envproto.CreateArgs{Kind: envproto.KindClaude, Specs: []string{"api"}, Name: new("Fix"), Hidden: true, Offline: true},
-			want: with("claude", "--name", "Fix", "--hidden", "--offline", "--parent", "none", "api"),
+			want: with("claude", "--name", "Fix", "--hidden", "--offline", "--no-peer-tools", "--parent", "none", "api"),
 		},
 	}
 	for _, tt := range tests {

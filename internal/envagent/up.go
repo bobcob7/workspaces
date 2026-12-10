@@ -18,11 +18,11 @@ import (
 // op's timeout plus the grace.
 var errNoReply = errors.New("the controller didn't answer")
 
-// SocketHandler serves the four scope routes of the agent socket (ADR 0082).
+// SocketHandler serves the five scope routes of the agent socket (ADR 0082).
 // Every other path is not found.
 func (a *Agent) SocketHandler() http.Handler {
 	mux := http.NewServeMux()
-	for _, name := range []string{"envs", "spawn", "children", "child"} {
+	for _, name := range []string{"envs", "spawn", "children", "child", "mail"} {
 		mux.HandleFunc("POST /v1/scope/"+name, a.scopeRoute("scope."+name))
 	}
 	return mux
@@ -88,6 +88,8 @@ func scopeCaller(args any) *envproto.ScopeCallerArgs {
 	case *envproto.ScopeChildrenArgs:
 		return &a.ScopeCallerArgs
 	case *envproto.ScopeChildArgs:
+		return &a.ScopeCallerArgs
+	case *envproto.ScopeMailArgs:
 		return &a.ScopeCallerArgs
 	}
 	return &envproto.ScopeCallerArgs{}

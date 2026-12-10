@@ -319,14 +319,14 @@ func TestApp_runMachineSpawn_claudeConfigDir(t *testing.T) {
 func TestApp_startAgent_claudeConfigDir(t *testing.T) {
 	t.Run("a bad mode removes the workspace and starts nothing", func(t *testing.T) {
 		e := newClaudeEnv(t)
-		_, err := e.app.startAgent(t.Context(), &e.ws, []string{"fix it"}, "bogus")
+		_, err := e.app.startAgent(t.Context(), &e.ws, []string{"fix it"}, "bogus", false)
 		requireCode(t, codeUsage, err)
 		assert.Empty(t, e.claude.StartCalls())
 		require.Len(t, e.store.RemoveCalls(), 1)
 	})
 	t.Run("the session's args reach the start unchanged under an overlay", func(t *testing.T) {
 		e, _, _ := overlayEnv(t)
-		_, err := e.app.startAgent(t.Context(), &e.ws, []string{"fix it"}, "")
+		_, err := e.app.startAgent(t.Context(), &e.ws, []string{"fix it"}, "", false)
 		require.NoError(t, err)
 		require.Len(t, e.claude.StartCalls(), 1)
 		assert.Equal(t, []string{"fix it"}, e.claude.StartCalls()[0].Opts.Args)

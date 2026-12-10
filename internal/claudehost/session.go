@@ -2,7 +2,9 @@ package claudehost
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -20,6 +22,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/agent"
 	"github.com/bobcob7/workspaces/internal/agent/tools"
 	"github.com/bobcob7/workspaces/internal/claude"
+	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/proc"
 	"github.com/bobcob7/workspaces/internal/procgroup"
 	"github.com/bobcob7/workspaces/internal/runner"
@@ -32,6 +35,7 @@ const (
 	defaultShutdownWait    = 10 * time.Second
 	defaultPoll            = 250 * time.Millisecond
 	defaultApprovalTimeout = 10 * time.Minute
+	maxEchoed              = 1024
 	maxStreamLine          = 8 << 20
 	maxStreamFile          = 32 << 20
 	stderrTailLines        = 20
@@ -67,6 +71,9 @@ type SessionConfig struct {
 	ShutdownWait   time.Duration   // shutdown: SIGTERM to SIGKILL; 10 s
 	Poll           time.Duration   // housekeeping tick; 250 ms
 	Backoff        []time.Duration // waits after a claude died before init; 5 s, 30 s, 2 min
+	Mail           mailbox         // the mailbox; nil sends without storing a message
+	Root           string          // the mailbox root: the tree's root workspace id
+	Ancestors      []string        // this workspace's ancestors, nearest (the parent) first: the senders whose mail is framed into its input
 }
 
 // Session is one headless claude session, driven by one goroutine (design
@@ -81,6 +88,7 @@ type Session struct {
 	log     *slog.Logger
 
 	cmds chan command
+	wake chan struct{} // capacity 1: a Notify the loop has not yet taken
 	mu   sync.Mutex
 	done chan struct{} // closed when the goroutine has ended; nil before Open
 }
@@ -137,7 +145,7 @@ func NewSession(cfg SessionConfig, starter headlessStarter, files fileReader, cl
 	}
 	return &Session{
 		cfg: cfg, starter: starter, files: files, procs: proc.Reader{}, signal: procgroup.Signal,
-		clock: clock, log: log, cmds: make(chan command),
+		clock: clock, log: log, cmds: make(chan command), wake: make(chan struct{}, 1),
 	}
 }
 
@@ -182,8 +190,49 @@ func (s *Session) Open(ctx context.Context) error {
 
 // Send writes text as the next user turn, starting claude with --resume first
 // when none runs.
-func (s *Session) Send(ctx context.Context, text string) error {
-	return s.do(ctx, func(l *loop) (bool, error) { return false, l.send(ctx, text) })
+//
+// The text is stored as a person's instruction first, then written with a uuid.
+// The state returned is "written" once the line is on claude's stdin and
+// "queued" when a closing claude holds it; it is "delivered" only after the
+// replay echo, which a later receipt records (design §6.2).
+func (s *Session) Send(ctx context.Context, text string) (session.Sent, error) {
+	var sent session.Sent
+	err := s.do(ctx, func(l *loop) (bool, error) {
+		var err error
+		sent, err = l.send(ctx, text)
+		return false, err
+	})
+	return sent, err
+}
+
+// Deliver writes the messages the mailbox holds for this workspace now (design
+// §6.2, §6.5): framed, in seq order, once each. It answers how many it wrote
+// and how many stay queued.
+func (s *Session) Deliver(ctx context.Context) (session.Delivery, error) {
+	var d session.Delivery
+	err := s.do(ctx, func(l *loop) (bool, error) {
+		var err error
+		d, err = l.deliver()
+		return false, err
+	})
+	return d, err
+}
+
+// Notify wakes the delivery loop: mail for this workspace was stored or a
+// cancel is due (design §6.2). It never blocks and answers nothing; a wake
+// that is already pending covers this one, and a session that is not open
+// has no loop to wake.
+func (s *Session) Notify() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Interrupt ends the turn in flight without ending claude. A session with no
+// claude process is session.ErrNotRunning.
+func (s *Session) Interrupt(ctx context.Context) error {
+	return s.do(ctx, func(l *loop) (bool, error) { return false, l.interruptHolding("ws-interrupt") })
 }
 
 // Approve answers the pending approval request.
@@ -280,6 +329,7 @@ type pendingAsk struct {
 	requestID string
 	input     jsontext.Value
 	deadline  time.Time
+	toParent  bool // an approval_request went to the parent
 }
 
 // loop is the state of the session's goroutine. Only that goroutine touches
@@ -299,34 +349,54 @@ type loop struct {
 	prompt     string
 	scope      pathScope // where a file tool may go without a person
 
-	events      chan childEvent
-	done        chan struct{}
-	wg          sync.WaitGroup
-	gen         int
-	child       *child
-	queue       []string // user turns that wait for a closing claude to exit
-	ask         *pendingAsk
-	started     bool // the conversation exists: claude saw its first turn
-	wantPrompt  bool // the first turn's prompt has not been written
-	idleSince   time.Time
-	interrupted *session.Interrupted
-	initFails   int
-	retry       *retryStart
-	lastText    string // the turn in flight, in memory only, for a start that died before init
-	stopping    bool
-	stopSeq     int
-	shutdown    bool
-	waiters     []chan error
-	lastWritten runner.Status
-	lastExit    *childExit
-	policy      policyFlag
-	violation   string // the policy claude did not apply: the run fails instead of stopping
+	events        chan childEvent
+	done          chan struct{}
+	wg            sync.WaitGroup
+	gen           int
+	child         *child
+	queue         []turn              // user turns that wait for a closing claude to exit
+	pending       map[string]string   // uuid of a line written and not yet echoed -> its mailbox id ("" for a line with none)
+	echoed        map[string]struct{} // uuids already echoed, so a late second echo is ignored
+	ask           *pendingAsk
+	started       bool // the conversation exists: claude saw its first turn
+	wantPrompt    bool // the first turn's prompt has not been written
+	idleSince     time.Time
+	interrupted   *session.Interrupted
+	initFails     int
+	retry         *retryStart
+	lastText      string // the turn in flight, in memory only, for a start that died before init
+	lastID        string // the mailbox id of lastText, if it came from a message
+	stopping      bool
+	stopSeq       int
+	shutdown      bool
+	waiters       []chan error
+	lastWritten   runner.Status
+	lastExit      *childExit
+	policy        policyFlag
+	violation     string    // the policy claude did not apply: the run fails instead of stopping
+	interruptSent bool      // the turn in flight was interrupted; its result clears it
+	holdUntil     time.Time // a cancel is in progress until its turn's result or this time; zero = none
+	lastDeliver   time.Time // when the delivery loop last ran
+	interrupts    int       // interrupts written, for their request ids
+	noticedAt     time.Time // when the last notice to this parent was written; zero = none
+	noticedSeq    int64     // the seq of the newest message the last notice named
+}
+
+// turn is one user turn: its text and the mailbox message it came from, if any.
+// A ws notice is a turn too: about names its subject and ids the messages it
+// names, and it is recorded as a notice rather than as the user's text.
+type turn struct {
+	text  string
+	id    string
+	about string
+	ids   []string
 }
 
 // retryStart is a start that waits out its backoff.
 type retryStart struct {
 	at   time.Time
 	text string
+	id   string
 }
 
 // setup is Open's work: the boot step of design §8, then the first status.
@@ -357,6 +427,7 @@ func (s *Session) setup(ctx context.Context) (*loop, error) {
 		tracker: NewTracker(s.clock), prompt: run.Prompt,
 		events: make(chan childEvent, 64), done: make(chan struct{}),
 		idleSince: s.clock(), interrupted: prev.Interrupted,
+		pending: map[string]string{}, echoed: map[string]struct{}{},
 	}
 	l.tracker.SetRedactor(red.Redact)
 	l.transcript, err = newEventWriter(s.cfg.Files.Transcript(), red.Redact)
@@ -374,11 +445,7 @@ func (s *Session) setup(ctx context.Context) (*loop, error) {
 	}
 	l.status.ConversationStarted = l.started
 	l.wantPrompt = !l.started
-	if l.started {
-		l.tracker.Resume(prev.Turns, prev.ProfileTokens, session.Usage{
-			InputTokens: prev.Usage.PromptTokens, OutputTokens: prev.Usage.CompletionTokens, CostUSD: prev.CostUSD,
-		})
-	}
+	l.resumeCounts(&prev)
 	if err = l.writeStatus(true); err != nil {
 		l.close()
 		return nil, err
@@ -389,7 +456,19 @@ func (s *Session) setup(ctx context.Context) (*loop, error) {
 			return nil, err
 		}
 	}
+	l.drain()
 	return l, nil
+}
+
+// resumeCounts restores the turn and usage totals of a started conversation,
+// then reconciles the mailbox against them.
+func (l *loop) resumeCounts(prev *runner.Status) {
+	if l.started {
+		l.tracker.Resume(prev.Turns, prev.ProfileTokens, session.Usage{
+			InputTokens: prev.Usage.PromptTokens, OutputTokens: prev.Usage.CompletionTokens, CostUSD: prev.CostUSD,
+		})
+	}
+	l.reconcile()
 }
 
 // stopStale stops a claude a dead daemon left running, by child_pid and its
@@ -596,6 +675,7 @@ func (l *loop) run() {
 	defer l.close()
 	ticker := time.NewTicker(l.s.cfg.Poll)
 	defer ticker.Stop()
+	l.deliverQuiet()
 	for {
 		select {
 		case c := <-l.s.cmds:
@@ -609,6 +689,11 @@ func (l *loop) run() {
 			if l.onEvent(&ev) {
 				l.release()
 				return
+			}
+		case <-l.s.wake:
+			if !l.stopping {
+				l.deliverQuiet()
+				l.notifyQuiet()
 			}
 		case <-ticker.C:
 			l.tick()
@@ -635,15 +720,15 @@ func (l *loop) firstTurn(ctx context.Context) error {
 	if err := l.start(ctx, false); err != nil {
 		return fmt.Errorf("starting claude: %w", err)
 	}
-	l.writeFresh(l.prompt)
+	l.writeFresh(turn{text: l.prompt})
 	return nil
 }
 
 // writeFresh writes a turn to a claude that has just started. If that fails
 // the claude is already gone; its exit is handled like any other, so the
 // error is only logged.
-func (l *loop) writeFresh(text string) {
-	if err := l.writeUser(text); err != nil {
+func (l *loop) writeFresh(t turn) {
+	if err := l.writeUser(t); err != nil {
 		l.s.log.Warn("writing to a new claude failed", "error", err.Error())
 	}
 }
@@ -768,6 +853,7 @@ func (l *loop) onLine(line []byte) {
 		}
 		l.writeEvent(out)
 	}
+	l.noteEcho(&ev)
 	if ev.Init != nil {
 		l.child.sawInit = true
 		l.initFails = 0
@@ -780,9 +866,13 @@ func (l *loop) onLine(line []byte) {
 	if ev.Result != nil {
 		l.idleSince = now
 		l.lastText = ""
+		l.lastID = ""
 		if err = ClearInFlight(l.s.cfg.Files.Dir); err != nil {
 			l.s.log.Warn("removing the in-flight marker failed", "error", err.Error())
 		}
+		l.holdUntil = time.Time{}
+		l.interruptSent = false
+		l.deliverQuiet()
 	}
 	if changed || ev.Init != nil || ev.Result != nil || ev.Control != nil {
 		l.persist(ev.Init != nil)
@@ -876,22 +966,26 @@ func (l *loop) tick() {
 	if l.retry != nil && !now.Before(l.retry.at) {
 		r := l.retry
 		l.retry = nil
-		l.restartAfterFailure(r.text)
+		l.restartAfterFailure(turn{text: r.text, id: r.id})
 	}
 	l.drain()
+	if now.Sub(l.lastDeliver) >= deliverEvery {
+		l.deliverQuiet()
+		l.notifyQuiet()
+	}
 	l.checkApprovalTimeout(now)
 	l.checkIdle(now)
 }
 
 // restartAfterFailure starts claude again after one died before system/init
 // and writes the held turn once more: no tool can have run before init.
-func (l *loop) restartAfterFailure(text string) {
+func (l *loop) restartAfterFailure(t turn) {
 	if err := l.start(l.ctx, l.started); err != nil {
 		l.s.log.Warn("restarting claude failed", "error", err.Error())
 		l.fail("starting claude: "+err.Error(), "")
 		return
 	}
-	if err := l.writeUser(text); err != nil {
+	if err := l.writeUser(t); err != nil {
 		l.s.log.Warn("writing the held turn failed", "error", err.Error())
 	}
 }
@@ -903,26 +997,43 @@ func (l *loop) drain() {
 	}
 	queue := l.queue
 	l.queue = nil
-	for _, text := range queue {
-		if err := l.send1(l.ctx, text); err != nil {
+	for _, t := range queue {
+		if err := l.send1(l.ctx, t); err != nil {
 			l.s.log.Warn("writing a queued turn failed", "error", err.Error())
 		}
 	}
 }
 
-// send handles Send: a closing claude queues the turn, else it is written.
-func (l *loop) send(ctx context.Context, text string) error {
+// send handles Send: it stores the text as a person's instruction, then a
+// closing claude queues the turn, else it is written.
+func (l *loop) send(ctx context.Context, text string) (session.Sent, error) {
 	if l.stopping {
-		return session.ErrNotRunning
+		return session.Sent{}, session.ErrNotRunning
+	}
+	t := turn{text: text}
+	if l.s.cfg.Mail != nil {
+		m, err := l.s.cfg.Mail.Append(ctx, l.s.cfg.Root, mail.Message{
+			Kind: mail.KindInstruction,
+			From: mail.Party{Kind: mail.PartyPerson},
+			To:   mail.Party{Kind: mail.PartyAgent, Workspace: l.s.cfg.Files.ID},
+			Body: text,
+		})
+		if err != nil {
+			return session.Sent{}, fmt.Errorf("storing the message: %w", err)
+		}
+		t.id = m.ID
 	}
 	if l.child != nil && l.child.stdinClosed || l.retry != nil {
-		l.queue = append(l.queue, text)
-		return nil
+		l.queue = append(l.queue, t)
+		return session.Sent{ID: t.id, State: string(mail.StateQueued)}, nil
 	}
-	return l.send1(ctx, text)
+	if err := l.send1(ctx, t); err != nil {
+		return session.Sent{}, err
+	}
+	return session.Sent{ID: t.id, State: string(mail.StateWritten)}, nil
 }
 
-func (l *loop) send1(ctx context.Context, text string) error {
+func (l *loop) send1(ctx context.Context, t turn) error {
 	if l.child == nil {
 		resume := l.started
 		if err := l.start(ctx, resume); err != nil {
@@ -930,37 +1041,199 @@ func (l *loop) send1(ctx context.Context, text string) error {
 		}
 		l.status.Restarts++
 		l.writeEvent(RestartEvent(l.status.Restarts, "message", l.tracker.Status().Turns, l.s.clock()))
-		l.writeFresh(text)
+		l.writeFresh(t)
 		return nil
 	}
-	return l.writeUser(text)
+	return l.writeUser(t)
 }
 
 // writeUser writes the in-flight marker, then one user turn to claude's stdin.
-func (l *loop) writeUser(text string) error {
+// The line carries a uuid, so claude's replay echo names the message: from the
+// mailbox id when the turn has one, else a fresh one. A mailbox message gets
+// its "written" receipt here; "delivered" waits for the echo (design §6.2).
+func (l *loop) writeUser(t turn) error {
 	if l.child == nil || l.child.stdinClosed {
 		return errors.New("claude's stdin is closed")
 	}
+	uuid := newUUID()
+	if t.id != "" {
+		uuid = mail.UUIDFor(t.id)
+	}
 	line, err := json.Marshal(map[string]any{
 		"type":    "user",
-		"message": map[string]any{"role": "user", "content": text},
+		"uuid":    uuid,
+		"message": map[string]any{"role": "user", "content": t.text},
 	})
 	if err != nil {
 		return fmt.Errorf("encoding a user turn: %w", err)
 	}
 	step := l.tracker.Status().Turns + 1
-	if err = WriteInFlight(l.s.cfg.Files.Dir, InFlight{Step: step, Since: l.s.clock().UTC()}); err != nil {
+	marker := InFlight{Step: step, Since: l.s.clock().UTC(), Message: l.markerMessage(t.id)}
+	if err = WriteInFlight(l.s.cfg.Files.Dir, marker); err != nil {
 		return err
 	}
-	l.lastText = text
+	l.lastText = t.text
+	l.lastID = t.id
 	if err = l.writeLine(line); err != nil {
 		return err
 	}
+	l.pending[uuid] = t.id
+	l.receipt(t.id, mail.StateWritten, "")
 	l.interrupted = nil
-	l.writeEvent(UserEvent(text, l.tracker.Status().Turns, l.s.clock(), l.redact))
+	if t.about != "" {
+		l.writeEvent(NoticeEvent(t.about, t.ids, t.text, l.tracker.Status().Turns, l.s.clock(), l.redact))
+	} else {
+		l.writeEvent(UserEvent(t.text, l.tracker.Status().Turns, l.s.clock(), l.redact))
+	}
 	l.tracker.Wrote()
 	l.persist(true)
 	return nil
+}
+
+// receipt records state for mailbox message id; a failure is logged, since
+// the line is already written.
+func (l *loop) receipt(id string, state mail.State, detail string) {
+	if id == "" || l.s.cfg.Mail == nil {
+		return
+	}
+	r := mail.Receipt{ID: id, State: state, At: l.s.clock().UTC(), By: "claude-headless", Detail: detail}
+	if err := l.s.cfg.Mail.Receipt(l.ctx, l.s.cfg.Root, r); err != nil {
+		l.s.log.Warn("recording a receipt failed", "message", id, "state", string(state), "error", err.Error())
+	}
+}
+
+// noteEcho passes the replay echo of a user line to onEcho; other lines are not echoes.
+func (l *loop) noteEcho(ev *claude.StreamEvent) {
+	if ev.Type == "user" && ev.Message != nil && ev.Message.Replay {
+		l.onEcho(ev.Message.UUID)
+	}
+}
+
+// onEcho handles claude's replay echo of a user line: the model took it. A
+// known uuid records "delivered" and a message_in event, once; an echo that was
+// seen before is ignored, and one with a uuid ws never wrote is ignored with a
+// warning.
+func (l *loop) onEcho(uuid string) {
+	id, ok := l.pending[uuid]
+	if !ok {
+		if _, seen := l.echoed[uuid]; !seen {
+			l.s.log.Warn("an echo with an unknown uuid was ignored", "uuid", uuid)
+		}
+		return
+	}
+	delete(l.pending, uuid)
+	if len(l.echoed) >= maxEchoed {
+		clear(l.echoed)
+	}
+	l.echoed[uuid] = struct{}{}
+	if id == "" || l.s.cfg.Mail == nil {
+		return
+	}
+	l.markTurnStart(id)
+	got, err := l.s.cfg.Mail.Query(l.ctx, l.s.cfg.Root, mail.Query{ID: id})
+	if err != nil || len(got) != 1 {
+		l.s.log.Warn("reading a delivered message failed", "message", id, "error", fmt.Sprint(err))
+		return
+	}
+	l.receipt(id, mail.StateDelivered, "")
+	l.writeEvent(MessageInEvent(&got[0], l.tracker.Status().Turns, l.s.clock(), l.redact))
+}
+
+// markerMessage is the Message of the marker a write of message id puts down:
+// the message when it starts the turn, the running turn's own message when it
+// is absorbed into one that is in flight.
+func (l *loop) markerMessage(id string) string {
+	cur, err := ReadInFlight(l.s.cfg.Files.Dir)
+	if err == nil && cur != nil {
+		return cur.Message
+	}
+	return id
+}
+
+// markTurnStart writes the marker for a turn that the echo of message id
+// started by itself (C2): the result of the answer before it cleared the
+// marker, and claude begins the next turn with no write from ws. A turn that
+// has a marker already keeps it.
+func (l *loop) markTurnStart(id string) {
+	dir := l.s.cfg.Files.Dir
+	cur, err := ReadInFlight(dir)
+	if err != nil || cur != nil {
+		return
+	}
+	m := InFlight{Step: l.tracker.Status().Turns + 1, Since: l.s.clock().UTC(), Message: id}
+	if err = WriteInFlight(dir, m); err != nil {
+		l.s.log.Warn("writing the in-flight marker failed", "error", err.Error())
+	}
+}
+
+// reconcile is the mailbox half of the boot step (design §6.2, §4.8): a message
+// written to the dead claude with no delivered receipt is delivered when the
+// raw stream holds its echo, and queued again otherwise. The queue is written
+// once the conversation is resumed, in seq order, with the message's own uuid.
+func (l *loop) reconcile() {
+	if l.s.cfg.Mail == nil {
+		return
+	}
+	got, err := l.s.cfg.Mail.Query(l.ctx, l.s.cfg.Root, mail.Query{To: l.s.cfg.Files.ID, States: []mail.State{mail.StateWritten}})
+	if err != nil {
+		l.s.log.Warn("reading the written messages failed", "error", err.Error())
+		return
+	}
+	if len(got) == 0 {
+		return
+	}
+	want := make(map[string]struct{}, len(got))
+	for i := range got {
+		want[mail.UUIDFor(got[i].ID)] = struct{}{}
+	}
+	seen := l.echoesInStream(want)
+	for i := range got {
+		e := &got[i]
+		uuid := mail.UUIDFor(e.ID)
+		if _, ok := seen[uuid]; ok {
+			l.echoed[uuid] = struct{}{}
+			l.receipt(e.ID, mail.StateDelivered, "")
+			l.writeEvent(MessageInEvent(e, l.tracker.Status().Turns, l.s.clock(), l.redact))
+			continue
+		}
+		l.receipt(e.ID, mail.StateQueued, "resent after a restart")
+		if text, ok := l.textOf(e); ok {
+			l.queue = append(l.queue, turn{text: text, id: e.ID})
+		}
+	}
+}
+
+// echoesInStream returns the uuids among want that stream.jsonl (and its
+// rotated half) holds a replay echo for.
+func (l *loop) echoesInStream(want map[string]struct{}) map[string]struct{} {
+	seen := map[string]struct{}{}
+	dir := l.s.cfg.Files.Dir
+	for _, name := range []string{streamRotated, streamFile} {
+		f, err := os.Open(filepath.Join(dir, name))
+		if err != nil {
+			continue
+		}
+		sc := bufio.NewScanner(f)
+		sc.Buffer(make([]byte, 0, 64<<10), maxStreamLine)
+		for sc.Scan() {
+			line := sc.Bytes()
+			if !bytes.Contains(line, []byte("isReplay")) {
+				continue
+			}
+			ev, perr := claude.ParseStreamEvent(line)
+			if perr != nil || ev.Message == nil || !ev.Message.Replay {
+				continue
+			}
+			if _, ok := want[ev.Message.UUID]; ok {
+				seen[ev.Message.UUID] = struct{}{}
+			}
+		}
+		if err := sc.Err(); err != nil {
+			l.s.log.Warn("scanning the stream for echoes stopped early", "file", name, "error", err.Error())
+		}
+		_ = f.Close()
+	}
+	return seen
 }
 
 func (l *loop) writeLine(line []byte) error {
@@ -988,6 +1261,13 @@ func (l *loop) onControl(c *claude.StreamControl) {
 		timeout = defaultApprovalTimeout
 	}
 	l.ask = &pendingAsk{requestID: c.RequestID, input: c.Input, deadline: l.s.clock().Add(timeout)}
+	if parent := l.parentID(); parent != "" {
+		if _, err := l.askParent(c, parent); err != nil {
+			l.s.log.Warn("asking the parent failed; the person decides", "request_id", c.RequestID, "error", err.Error())
+		} else {
+			l.ask.toParent = true
+		}
+	}
 }
 
 // approve applies a person's decision to the pending request.
@@ -995,11 +1275,18 @@ func (l *loop) approve(d *session.Decision) error {
 	if l.ask == nil || l.ask.requestID != d.RequestID {
 		return session.ErrNoApproval
 	}
+	by, err := l.decider(d)
+	if err != nil {
+		return err
+	}
 	message := d.Message
 	if !d.Allow && message == "" {
 		message = "denied by a person"
+		if by != approvedByPerson {
+			message = "denied by the parent"
+		}
 	}
-	l.respond(d.RequestID, l.ask.input, d.Allow, message, approvedByPerson)
+	l.respond(d.RequestID, l.ask.input, d.Allow, message, by)
 	return nil
 }
 
@@ -1133,6 +1420,7 @@ func (l *loop) childExited(x *childExit) bool {
 	c := l.child
 	l.child = nil
 	l.ask = nil
+	l.interruptSent = false // the result that would clear it will not come
 	l.status.ChildPID = 0
 	l.status.ChildStartedAt = time.Time{}
 	if x.err != nil {
@@ -1165,7 +1453,7 @@ func (l *loop) diedBeforeInit(x *childExit) bool {
 		return true
 	}
 	wait := l.s.cfg.Backoff[min(l.initFails-1, len(l.s.cfg.Backoff)-1)]
-	l.retry = &retryStart{at: l.s.clock().Add(wait), text: l.lastText}
+	l.retry = &retryStart{at: l.s.clock().Add(wait), text: l.lastText, id: l.lastID}
 	l.status.ExitMessage = &msg
 	l.persist(true)
 	return false
@@ -1680,3 +1968,13 @@ func (l *streamLog) rotate() error {
 }
 
 func (l *streamLog) close() error { return l.file.Close() }
+
+// newUUID returns a random version 4 uuid, for a line that has no mailbox
+// message to name it.
+func newUUID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:]) // crypto/rand's Read does not fail on supported platforms.
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}

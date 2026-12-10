@@ -9,6 +9,6 @@ import "context"
 type runnerDaemon interface {
 	StartRunner(ctx context.Context, id string, resume bool) (int, error)
 	StopRunner(ctx context.Context, id string) (bool, error)
-	SendRunner(ctx context.Context, id, text string) error
+	SendRunner(ctx context.Context, id, text string) (Sent, error)
 	ApproveRunner(ctx context.Context, id string, d Decision) error
 }

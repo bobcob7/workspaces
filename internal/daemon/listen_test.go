@@ -13,6 +13,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/bobcob7/workspaces/internal/socktest"
 )
 
 func TestListenPeer(t *testing.T) {
@@ -59,8 +61,5 @@ func TestListenPeer(t *testing.T) {
 // which t.TempDir's test-name prefix can overflow.
 func shortTempDir(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "ws") //nolint:usetesting // unix socket paths are capped at 108 bytes; t.TempDir's test-name prefix can overflow that.
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	return dir
+	return socktest.ShortDir(t)
 }

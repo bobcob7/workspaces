@@ -81,6 +81,7 @@
       "Bash(go * --trace*)",
       "Bash(go * -modfile*)",
       "Bash(go * --modfile*)",
+      "Bash(ws message *)",
       "Read(//golden/cfg/config.toml)",
       "Read(//golden/cfg/config.toml/**)",
       "Edit(//golden/cfg/config.toml)",

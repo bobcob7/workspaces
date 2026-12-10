@@ -9,10 +9,12 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/machine"
+	"github.com/bobcob7/workspaces/internal/mailapi"
+	"github.com/bobcob7/workspaces/internal/mailsvc"
 	"github.com/bobcob7/workspaces/internal/session"
 )
 
-//go:generate go tool moq -out moq_test.go . RunnerSupervisor headlessSessions processReader processStarter RunnerRecords EnvironmentHost TerminalStream
+//go:generate go tool moq -out moq_test.go . RunnerSupervisor headlessSessions processReader processStarter RunnerRecords EnvironmentHost TerminalStream MailService
 
 // Errors the daemon's callers test with errors.Is.
 var (
@@ -29,8 +31,12 @@ type headlessSessions interface {
 	Start(ctx context.Context, id string) error
 	// Resume reopens a session after a daemon boot.
 	Resume(ctx context.Context, id string) error
-	Send(ctx context.Context, id, text string) error
+	Send(ctx context.Context, id, text string) (session.Sent, error)
 	Approve(ctx context.Context, id string, d session.Decision) error
+	// Notify wakes id's delivery loop: mail for it was stored.
+	Notify(id string)
+	// Interrupt ends the turn in flight without ending the process.
+	Interrupt(ctx context.Context, id string) error
 	Stop(ctx context.Context, id string) error
 	// Shutdown ends every session for the daemon's own exit. It returns the
 	// ids of the sessions that did not end in time.
@@ -47,6 +53,10 @@ type RunnerSupervisor interface {
 	// Watch resumes or finalizes dead runners until ctx ends.
 	Watch(ctx context.Context)
 	Runners() []RunnerStatus
+	// Sessions lists the processes the daemon holds a session for: the pid and
+	// process group of each headless claude and ws runner, which bind a mail
+	// request to a workspace (design §4.10).
+	Sessions() []Session
 	Preflight(ctx context.Context, req PreflightRequest) (PreflightResponse, error)
 	Start(ctx context.Context, id string, resume bool) (int, error)
 	// Stop reports false when the runner had already exited.
@@ -54,13 +64,36 @@ type RunnerSupervisor interface {
 	// StopAll interrupts the ws runners, or with keep leaves them running. It
 	// ends every headless session whatever keep says: they live in the daemon.
 	StopAll(ctx context.Context, keep bool) (stopped, kept []string)
-	// Send writes text as the next user turn of a claude-headless run.
-	Send(ctx context.Context, id, text string) error
+	// Send writes text as the next user turn of a claude-headless run. The
+	// state it reports is "written" until the model has taken the message.
+	Send(ctx context.Context, id, text string) (session.Sent, error)
 	// Approve answers a claude-headless run's pending approval.
 	Approve(ctx context.Context, id string, d session.Decision) error
+	// Notify wakes a claude-headless run's delivery loop: mail for it was
+	// stored (design §6.2). It is the mail service's Notifier.
+	Notify(id string)
+	// Interrupt ends the turn a claude-headless run has in flight; the mail
+	// service calls it for a cancel.
+	Interrupt(ctx context.Context, id string) error
 	Idle() bool // no live runner
 	// Warnings are the configuration problems the daemon reports in its status.
 	Warnings() []string
+}
+
+// MailService is the mail logic the /v1/mail routes call: mailsvc.Service. The
+// daemon resolves the caller's Identity; the service decides (design §4.9).
+type MailService interface {
+	Send(ctx context.Context, c mailsvc.Identity, r mailapi.SendRequest) (mailapi.Sent, error)
+	Ask(ctx context.Context, c mailsvc.Identity, r mailapi.AskRequest) (mailapi.Sent, error)
+	Reply(ctx context.Context, c mailsvc.Identity, r mailapi.ReplyRequest) (mailapi.Sent, error)
+	Cancel(ctx context.Context, c mailsvc.Identity, r mailapi.CancelRequest) (mailapi.Sent, error)
+	Inbox(ctx context.Context, c mailsvc.Identity, r mailapi.InboxRequest) (mailapi.Inbox, error)
+	// Count answers an inbox request with count_only.
+	Count(ctx context.Context, c mailsvc.Identity, r mailapi.InboxRequest) (mailapi.Counts, error)
+	Wait(ctx context.Context, c mailsvc.Identity, r mailapi.WaitRequest) (mailapi.Waited, error)
+	Receipt(ctx context.Context, c mailsvc.Identity, r mailapi.ReceiptRequest) (int, error)
+	Watch(ctx context.Context, c mailsvc.Identity, r mailapi.WatchRequest) (mailapi.Watched, error)
+	AppendRemote(ctx context.Context, c mailsvc.Identity, r mailapi.RemoteRequest) (mailapi.RemoteResult, error)
 }
 
 // EnvironmentHost is what serves remote environments in the daemon (ADR
@@ -213,6 +246,9 @@ func (NopSupervisor) Watch(context.Context) {}
 // Runners returns no runners.
 func (NopSupervisor) Runners() []RunnerStatus { return []RunnerStatus{} }
 
+// Sessions returns no sessions: nothing is bound.
+func (NopSupervisor) Sessions() []Session { return nil }
+
 // Preflight is ErrNotSupervising.
 func (NopSupervisor) Preflight(context.Context, PreflightRequest) (PreflightResponse, error) {
 	return PreflightResponse{}, ErrNotSupervising
@@ -230,12 +266,20 @@ func (NopSupervisor) Stop(context.Context, string) (bool, error) { return false,
 func (NopSupervisor) StopAll(context.Context, bool) (stopped, kept []string) { return nil, nil }
 
 // Send is ErrNotSupervising.
-func (NopSupervisor) Send(context.Context, string, string) error { return ErrNotSupervising }
+func (NopSupervisor) Send(context.Context, string, string) (session.Sent, error) {
+	return session.Sent{}, ErrNotSupervising
+}
 
 // Approve is ErrNotSupervising.
 func (NopSupervisor) Approve(context.Context, string, session.Decision) error {
 	return ErrNotSupervising
 }
+
+// Notify does nothing: a daemon with no supervisor holds no sessions.
+func (NopSupervisor) Notify(string) {}
+
+// Interrupt is ErrNotSupervising.
+func (NopSupervisor) Interrupt(context.Context, string) error { return ErrNotSupervising }
 
 // Idle is always true: there is no runner.
 func (NopSupervisor) Idle() bool { return true }

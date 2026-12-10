@@ -1,0 +1,90 @@
+package daemon
+
+import (
+	"context"
+
+	"github.com/bobcob7/workspaces/internal/mailapi"
+)
+
+// receiptAnswer is the answer to Mail.Receipt.
+type receiptAnswer struct {
+	Recorded int `json:"recorded"`
+}
+
+// MailSend stores an instruction, note or answer (POST /v1/mail/send). Errors
+// the service refuses with are *RemoteError carrying the mail error code;
+// ErrNotRunning when nothing listens.
+func (c *Client) MailSend(ctx context.Context, r mailapi.SendRequest) (mailapi.Sent, error) { //nolint:gocritic // hugeParam: the request is passed by value (design §4.9).
+	var out mailapi.Sent
+	err := c.do(ctx, "POST", "/v1/mail/send", r, &out)
+	return out, err
+}
+
+// MailAsk stores a question (POST /v1/mail/ask).
+func (c *Client) MailAsk(ctx context.Context, r mailapi.AskRequest) (mailapi.Sent, error) { //nolint:gocritic // hugeParam: the request is passed by value (design §4.9).
+	var out mailapi.Sent
+	err := c.do(ctx, "POST", "/v1/mail/ask", r, &out)
+	return out, err
+}
+
+// MailReply stores the answer or decision for a message (POST /v1/mail/reply).
+func (c *Client) MailReply(ctx context.Context, r mailapi.ReplyRequest) (mailapi.Sent, error) { //nolint:gocritic // hugeParam: the request is passed by value (design §4.9).
+	var out mailapi.Sent
+	err := c.do(ctx, "POST", "/v1/mail/reply", r, &out)
+	return out, err
+}
+
+// MailCancel stores a cancel (POST /v1/mail/cancel).
+func (c *Client) MailCancel(ctx context.Context, r mailapi.CancelRequest) (mailapi.Sent, error) {
+	var out mailapi.Sent
+	err := c.do(ctx, "POST", "/v1/mail/cancel", r, &out)
+	return out, err
+}
+
+// MailInbox lists the caller's messages (POST /v1/mail/inbox); it clears
+// count_only, which has its own method.
+func (c *Client) MailInbox(ctx context.Context, r mailapi.InboxRequest) (mailapi.Inbox, error) { //nolint:gocritic // hugeParam: the request is passed by value (design §4.9).
+	r.CountOnly = false
+	var out mailapi.Inbox
+	err := c.do(ctx, "POST", "/v1/mail/inbox", r, &out)
+	return out, err
+}
+
+// MailCount is the inbox with count_only: the unread and question counts.
+func (c *Client) MailCount(ctx context.Context, r mailapi.InboxRequest) (mailapi.Counts, error) { //nolint:gocritic // hugeParam: the request is passed by value (design §4.9).
+	r.CountOnly = true
+	var out mailapi.Counts
+	err := c.do(ctx, "POST", "/v1/mail/inbox", r, &out)
+	return out, err
+}
+
+// MailWait blocks until a question has an answer or wait_ms passes
+// (POST /v1/mail/wait).
+func (c *Client) MailWait(ctx context.Context, r mailapi.WaitRequest) (mailapi.Waited, error) {
+	var out mailapi.Waited
+	err := c.do(ctx, "POST", "/v1/mail/wait", r, &out)
+	return out, err
+}
+
+// MailReceipt records that the caller took or read messages and returns how
+// many receipts it stored (POST /v1/mail/receipt).
+func (c *Client) MailReceipt(ctx context.Context, r mailapi.ReceiptRequest) (int, error) {
+	var out receiptAnswer
+	err := c.do(ctx, "POST", "/v1/mail/receipt", r, &out)
+	return out.Recorded, err
+}
+
+// MailWatch long-polls for the mail rows of a workspace after a seq
+// (POST /v1/mail/watch).
+func (c *Client) MailWatch(ctx context.Context, r mailapi.WatchRequest) (mailapi.Watched, error) {
+	var out mailapi.Watched
+	err := c.do(ctx, "POST", "/v1/mail/watch", r, &out)
+	return out, err
+}
+
+// MailRemote appends a message that crossed environments (POST /v1/mail/remote).
+func (c *Client) MailRemote(ctx context.Context, r mailapi.RemoteRequest) (mailapi.RemoteResult, error) {
+	var out mailapi.RemoteResult
+	err := c.do(ctx, "POST", "/v1/mail/remote", r, &out)
+	return out, err
+}

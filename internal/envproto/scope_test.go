@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -29,8 +30,8 @@ func scopeTestCaller() ScopeCallerArgs {
 }
 
 func TestProtocol_scopes(t *testing.T) {
-	t.Run("protocol 5 carries scopes", func(t *testing.T) {
-		assert.Equal(t, 5, Protocol)
+	t.Run("protocol 6 carries scopes", func(t *testing.T) {
+		assert.Equal(t, 6, Protocol)
 		assert.Equal(t, 4, ProtocolScopes)
 	})
 }
@@ -324,5 +325,78 @@ func TestScopeSpawnArgs_create(t *testing.T) {
 			Create:          CreateArgs{Kind: KindClaude, Specs: []string{}, Parent: &parent},
 		}
 		assertArgsError(t, Validate(args), "usage")
+	})
+}
+
+func TestProtocol_mail(t *testing.T) {
+	t.Run("the mailbox ops are protocol 6", func(t *testing.T) {
+		assert.Equal(t, 6, ProtocolMail)
+		assert.Equal(t, ProtocolMail, Protocol)
+	})
+}
+
+func TestLookupOp_mail(t *testing.T) {
+	t.Run("mail.append goes down since 6 and scope.mail goes up", func(t *testing.T) {
+		down, ok := LookupOp(OpMailAppend)
+		require.True(t, ok)
+		assert.Equal(t, OpSpec{Name: "mail.append", Caller: CallerController, Since: ProtocolMail, Timeout: 30 * time.Second}, down)
+		up, ok := LookupOp(OpScopeMail)
+		require.True(t, ok)
+		assert.Equal(t, OpSpec{Name: "scope.mail", Caller: CallerAgent, Timeout: 30 * time.Second}, up)
+	})
+}
+
+func TestValidate_mail(t *testing.T) {
+	msg := json.RawMessage(`{"id":"m-1"}`)
+	t.Run("accepts a mail.append and a scope.mail", func(t *testing.T) {
+		require.NoError(t, Validate(&MailAppendArgs{Root: "w1", Message: msg}))
+		require.NoError(t, Validate(&ScopeMailArgs{ScopeCallerArgs: scopeTestCaller(), Message: msg}))
+	})
+	t.Run("refuses a bad root, a missing message and a message that is not an object", func(t *testing.T) {
+		for _, a := range []MailAppendArgs{{Root: "", Message: msg}, {Root: "../x", Message: msg}, {Root: "w1"}, {Root: "w1", Message: json.RawMessage(`[1]`)}, {Root: "w1", Message: json.RawMessage(`{`)}} {
+			assertArgsError(t, Validate(&a), "usage")
+		}
+	})
+	t.Run("refuses a message over the limit", func(t *testing.T) {
+		big := json.RawMessage(`{"body":"` + strings.Repeat("a", 112<<10) + `"}`)
+		assertArgsError(t, Validate(&MailAppendArgs{Root: "w1", Message: big}), "usage")
+		assertArgsError(t, Validate(&ScopeMailArgs{ScopeCallerArgs: scopeTestCaller(), Message: big}), "usage")
+	})
+	t.Run("refuses an empty, null, array or scalar message on both ops", func(t *testing.T) {
+		for _, raw := range []json.RawMessage{nil, json.RawMessage(``), json.RawMessage(`null`), json.RawMessage(`[]`), json.RawMessage(`[{"id":"m-1"}]`), json.RawMessage(`"x"`), json.RawMessage(`7`)} {
+			assertArgsError(t, Validate(&MailAppendArgs{Root: "w1", Message: raw}), "usage")
+			assertArgsError(t, Validate(&ScopeMailArgs{ScopeCallerArgs: scopeTestCaller(), Message: raw}), "usage")
+		}
+	})
+	t.Run("pins the size limit exactly", func(t *testing.T) {
+		pad := func(total int) json.RawMessage {
+			const frame = `{"body":""}`
+			return json.RawMessage(`{"body":"` + strings.Repeat("a", total-len(frame)) + `"}`)
+		}
+		assert.Equal(t, 112<<10, MaxMailMessageBytes)
+		atLimit, over := pad(MaxMailMessageBytes), pad(MaxMailMessageBytes+1)
+		require.Len(t, atLimit, MaxMailMessageBytes)
+		require.NoError(t, Validate(&MailAppendArgs{Root: "w1", Message: atLimit}))
+		require.NoError(t, Validate(&ScopeMailArgs{ScopeCallerArgs: scopeTestCaller(), Message: atLimit}))
+		assertArgsError(t, Validate(&MailAppendArgs{Root: "w1", Message: over}), "usage")
+		assertArgsError(t, Validate(&ScopeMailArgs{ScopeCallerArgs: scopeTestCaller(), Message: over}), "usage")
+	})
+	t.Run("scope.child takes the mail op with a root and a message", func(t *testing.T) {
+		args := ScopeChildArgs{ScopeCallerArgs: scopeTestCaller(), Environment: "box", Child: "c1", Parent: "w1", Op: "mail", Root: "c1", Message: msg}
+		require.NoError(t, Validate(&args))
+		args.Message = nil
+		assertArgsError(t, Validate(&args), "usage")
+		args.Message, args.Root = msg, "../x"
+		assertArgsError(t, Validate(&args), "usage")
+	})
+	t.Run("decodes the two ops strictly", func(t *testing.T) {
+		got, err := DecodeArgs(OpMailAppend, json.RawMessage(`{"root":"w1","message":{"id":"m-1"}}`))
+		require.NoError(t, err)
+		assert.IsType(t, &MailAppendArgs{}, got)
+		_, err = DecodeArgs(OpMailAppend, json.RawMessage(`{"root":"w1","message":{},"bogus":1}`))
+		assertArgsError(t, err, "usage")
+		got, err = DecodeArgs(OpScopeMail, json.RawMessage(`{"workspace":"w1","ancestors":[],"scope":["local"],"message":{"id":"m-1"}}`))
+		require.NoError(t, err)
+		assert.IsType(t, &ScopeMailArgs{}, got)
 	})
 }

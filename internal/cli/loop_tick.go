@@ -104,6 +104,8 @@ func (a *App) newLoopTickCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "report what would start; start, write, and remove nothing")
 	cmd.Flags().BoolVar(&watch, "watch", false, "run a pass every minute until interrupted, printing what started or failed")
+	cmd.Flags().Bool("retry-mail", false, "accepted and ignored: the daemon retries the messages queued for other environments")
+	_ = cmd.Flags().MarkHidden("retry-mail")
 	cmd.Flags().IntVar(&maxStarts, "max-starts", 0, "start at most N loops in one pass, the rest wait (0 for no cap, 1 to 100)")
 	return cmd
 }
@@ -384,7 +386,7 @@ func (a *App) startLoopRun(ctx context.Context, l *loop.Loop, prompt string) (lo
 	}
 	defer lock.Unlock()
 	a.writeRunMark(ws.ID, l.Name)
-	started, err := a.startAgent(ctx, &ws, loopClaudeArgs(l, prompt), "")
+	started, err := a.startAgent(ctx, &ws, loopClaudeArgs(l, prompt), "", false)
 	if err != nil {
 		return failedRun(a.now(), err), ws, err
 	}

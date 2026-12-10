@@ -23,8 +23,9 @@ func (a *App) envStore() *environment.Store {
 
 // daemonEnvironments is the daemon's host: envHost around a Controller. It is
 // a NopEnvironments without a reason when [environments] has no public_name,
-// and one with newEnvBroker's error as its reason when that fails.
-func (a *App) daemonEnvironments(log *slog.Logger) daemon.EnvironmentHost {
+// and one with newEnvBroker's error as its reason when that fails. mailbox,
+// when set, is the controller's mail: the daemon's own service and store.
+func (a *App) daemonEnvironments(log *slog.Logger, mailbox *localMail) daemon.EnvironmentHost {
 	env := &a.config.Environments
 	if env.PublicName == "" {
 		return daemon.NopEnvironments{}
@@ -42,6 +43,9 @@ func (a *App) daemonEnvironments(log *slog.Logger) daemon.EnvironmentHost {
 	}
 	ctrl := environment.NewController(log, a.envStore(), broker, settings, a.now)
 	ctrl.SetLocalScopes(localScopes{workspaces: a.workspaces, state: a.paths.State}, envscope.NewLedger(a.paths.Environments))
+	if mailbox != nil {
+		ctrl.SetLocalMail(*mailbox)
+	}
 	ctrl.SetArtifactAPI(a.artifactAPI())
 	return envHost{ctrl: ctrl}
 }

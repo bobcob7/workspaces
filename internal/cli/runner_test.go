@@ -83,6 +83,9 @@ func TestApp_runRunner(t *testing.T) {
 			FindFunc: func(string) (workspace.Workspace, error) {
 				return workspace.Workspace{ID: "ws-1", Path: workspaceDir}, nil
 			},
+			ListFunc: func() ([]workspace.Workspace, error) {
+				return []workspace.Workspace{{ID: "ws-1", Path: workspaceDir}}, nil
+			},
 		}
 		writeRunnerFiles(t, state, model)
 		require.NoError(t, app.runRunner(t.Context(), "ws-1", false))
@@ -136,6 +139,7 @@ func runnerAppForRepos(t *testing.T, repos ...string) (*App, *requestLog) {
 	}
 	app.workspaces = &workspaceStoreMock{
 		FindFunc: func(string) (workspace.Workspace, error) { return ws, nil },
+		ListFunc: func() ([]workspace.Workspace, error) { return []workspace.Workspace{ws}, nil },
 	}
 	writeRunnerFiles(t, state, model)
 	return app, log

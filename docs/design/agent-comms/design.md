@@ -51,7 +51,8 @@ option: a live view only, no hand-off.
 5. **Claude Code's own cross-session `SendMessage`: ACCEPTED, as the LAST
    step.** Headless children already have it off (C11). Once
    `ws machine send` ships in this build (PR-B's last task), `--bg`
-   children start with `--disallowedTools SendMessage,ListAgents` unless
+   children that `ws machine spawn` starts, here or on an environment,
+   get `--disallowedTools SendMessage,ListAgents` unless
    the role opts in, and the orchestration procedure text in the guides
    moves from `SendMessage` to `ws machine send`. It is the last task of
    PR-B, after the mailbox works, so no procedure is left without a
@@ -387,7 +388,7 @@ removed child's last question (through `Mail.Inbox`).
 
 Every consumer reaches the mailbox through the daemon:
 
-| Consumer | Today (built) | After the rework |
+| Consumer | Before the rework (removed) | Now (built) |
 |---|---|---|
 | `ws machine send|ask|reply|inbox`, `ws message` | `mail.NewFileStore` in the CLI process, flock | thin client of `/v1/mail/*` |
 | `ws machine wait|children|result`, the unread hint | the CLI's store | `Mail.Inbox` (`count_only` for the hint) and `Mail.Send` (the `result` message) |
@@ -488,6 +489,15 @@ and pushed up with `scope.mail` (agent → controller, like
   runs that leaves its process group, is not stopped (ADR 0093 D6 "honest
   limits"). The mailbox labels senders; it is not a boundary against the
   user's own processes (§9).
+- **Person identity (the open question of the first build, answered by
+  decision 6).** The built `checkPerson` and `WS_AGENT_WORKSPACE` checks
+  read the caller's env and working directory, which an agent's shell
+  controls, so they were guidance only. With the daemon as the service the
+  person path is authenticated as far as a single-user system allows: a
+  request from a connection bound to an agent session (§4.10) cannot be
+  the person (`person_only`), whatever its env or working directory say.
+  What stays open is a process that left its group, which the daemon sees
+  as unbound; the client-side checks remain guidance for those.
 
 ### 4.6 Framing: how a message is shown to a model
 
@@ -749,16 +759,21 @@ the same uid are not isolated from each other):
 |---|---|---|
 | peer **uid** (`SO_PEERCRED`, kernel; already checked by `peerListener`) | yes, by the kernel | refuse other users, as today |
 | peer **pid** (`SO_PEERCRED` on Linux, `LOCAL_PEERPID` on macOS), read when the connection is accepted | yes for "who connected"; a pid is only as good as the process tree around it | bind the connection to a session |
-| the process's **ancestors, process group and session** (`/proc/<pid>/stat` on Linux, the process table on macOS), read at request time and checked against the pid's start time | yes while the process stays in its group; the child can leave (`setsid`, `setpgid`, double fork then re-group) | match against the groups of **sessions the daemon itself started** |
+| the process's **ancestors, process group and session** (`/proc/<pid>/stat` on Linux, the process table on macOS), read at request time and checked against the pid's start time | yes while the process stays in the session's process tree (a `setsid` or `setpgid` does not leave the tree: claude's Bash tool shell has a session and group of its own); the child can leave only by detaching, a double fork that reparents it to init | match against the groups of **sessions the daemon itself started** |
 | the **workspace id** the client sends (working directory, `WS_AGENT_WORKSPACE`) | **no**: any same-uid process can send any string | a claim, checked against the bound workspace |
 | Windows | no peer pid (`peerUID` always passes; the socket directory's DACL is the guard) | every connection is unbound |
 
 **Binding.** The supervisor knows each session it started: a headless
 `claude` runs in its own process group (`procgroup.OwnGroup`, so the group
 id is the `claude` pid) and a `ws` runner has a pid. For a request the
-daemon takes the connection's pid, walks its parents and reads its process
-group and session id, and looks for a session whose group or process tree
-contains it. A match makes the request **bound** to that session's
+daemon takes the connection's pid, walks its parents (at most 64, up to
+pid 1; a process that can't be read, or a chain that is too deep, is
+refused, never taken for unbound) and looks for a session whose process
+group contains it or whose process is one of its ancestors. Claude Code's
+Bash tool starts `bash -c` in a session and group of its own (measured:
+bash pid = pgid = sid, parent `claude`), so the group and session id do not
+tie the shell to its `claude`; the parent chain does. The session id plays
+no part in the rule. A match makes the request **bound** to that session's
 workspace (the daemon's own record, not a string from the client).
 
 | Case | Rule |
@@ -778,7 +793,9 @@ is derived from the identity, never from the request.
 **Honest limit.** This is a guardrail against mistakes and against a child
 under the strict permission policy (which has no way to open sockets
 itself, only to run allowed `ws machine` commands), not a boundary against
-arbitrary code of the same user: such code can detach from its group and
+arbitrary code of the same user: any process in the child's own tree,
+including its Bash tool shell, acts as that child, and such code can detach
+(a double fork, so that it is reparented to init) and
 then claim any workspace that has no daemon-held session (a `--bg` child,
 the person), read any file the policy does not deny, or kill the daemon.
 On Windows there is no binding at all. A `--bg` child and the person are
@@ -809,7 +826,8 @@ tasks.md):
 6. rate and count limits through the socket: 1000 sends stop at the rate
    limit, a sixth open question is `too_many_open`, 100 blocked waits are
    refused beyond 4, a full mailbox is `mailbox_full`;
-7. a process that leaves its group (`setsid`) and claims a daemon-held
+7. a process that detaches from the session's tree (a double fork,
+   reparented to init) and claims a daemon-held
    workspace: `caller_mismatch`;
 8. a connection from another uid is closed (as today); a request on a
    socket path in a directory that is not 0700 is not served.
@@ -1274,7 +1292,7 @@ ws message watch [<WORKSPACE>] [--after-seq N] [--wait DUR] [--json]     (new in
 ```
 
 Refused (`person_only`) inside an agent's workspace or with
-`WS_AGENT_WORKSPACE` set (§4.5).
+`WS_AGENT_WORKSPACE` set (§4.5); guidance, not authentication.
 
 ### 8.4 `ws attach`
 
@@ -1348,7 +1366,9 @@ otherwise.
 - **Approvals by agents:** opt-in per role (decision 3); a deny rule
   always wins; the `ask` timeout still denies.
 - **Claude's peer messaging:** off for headless children; decision 5 for
-  `--bg`.
+  `--bg` children that `ws machine spawn` starts, on this machine or on an
+  environment (`peer_tools` in the create args; absent means off). A
+  person's own session, loop ticks and reviews keep it.
 - **Redaction:** message bodies are redacted in transcripts like any text;
   the mailbox keeps the original (it is the sender's own text, readable
   only by the same user, as reports are).
@@ -1367,7 +1387,7 @@ tests), and `e2e/claude` with the real binary against `cmd/fake-anthropic`
 |---|---|---|
 | `mail` store | `internal/mail/store_test.go` | append, fold receipts, seq order under 64 concurrent goroutines (no lost, duplicate or torn line, `-race`), idempotency, every §4.7 limit, a torn last line truncated at start, the 64 MiB cap. No `lockfile` import and no two-process test |
 | mail service | `internal/mailsvc/service_test.go` | every verb with a fake `Tree` and `Identity`; scope, `from` set by the service, limits, idempotent reply, wait wake-up, cancel, `AppendRemote` checks |
-| daemon routes and identity | `internal/daemon/mail_test.go`, `internal/daemon/identity_*_test.go` | each route on a private socket; pid binding with real processes (a child in its own group, one that `setsid`s away); `caller_mismatch`, `person_only`, unknown-field refusal, body and long-poll bounds |
+| daemon routes and identity | `internal/daemon/mail_test.go`, `internal/daemon/identity_*_test.go` | each route on a private socket; pid binding with real processes (a child in its own group, a `setsid`'d child of the session process, bound; a double-forked grandchild reparented to init, unbound); `caller_mismatch`, `person_only`, unknown-field refusal, body and long-poll bounds |
 | framing | `internal/mail/frame_test.go` | escaping of `<ws-`/`</ws-` in any case, attribute validation, the C10 body produces exactly one frame |
 | ids | `internal/mail/id_test.go` | sortable, unique across 10 000, uuid stable for an id |
 | CLI verbs | `internal/cli/machine_mail_test.go` etc. | thin clients against a fake daemon client: JSON shapes of §8, `daemon_unavailable` with the hint for every verb, no file written when the daemon is down, idempotency key carried and reused on retry |

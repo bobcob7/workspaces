@@ -104,12 +104,38 @@ func (m *Manager) Start(ctx context.Context, id string) error {
 func (m *Manager) Resume(ctx context.Context, id string) error { return m.Start(ctx, id) }
 
 // Send writes text as the next user turn of workspace id's session.
-func (m *Manager) Send(ctx context.Context, id, text string) error {
+func (m *Manager) Send(ctx context.Context, id, text string) (session.Sent, error) {
+	s, err := m.get(id)
+	if err != nil {
+		return session.Sent{}, err
+	}
+	return s.Send(ctx, text)
+}
+
+// Deliver writes the messages the mailbox holds for workspace id's session now.
+func (m *Manager) Deliver(ctx context.Context, id string) (session.Delivery, error) {
+	s, err := m.get(id)
+	if err != nil {
+		return session.Delivery{}, err
+	}
+	return s.Deliver(ctx)
+}
+
+// Notify wakes the delivery loop of workspace id's session. A workspace with
+// no session has nothing to wake.
+func (m *Manager) Notify(id string) {
+	if s, err := m.get(id); err == nil {
+		s.Notify()
+	}
+}
+
+// Interrupt ends the turn in flight of workspace id's session.
+func (m *Manager) Interrupt(ctx context.Context, id string) error {
 	s, err := m.get(id)
 	if err != nil {
 		return err
 	}
-	return s.Send(ctx, text)
+	return s.Interrupt(ctx)
 }
 
 // Approve answers the pending approval of workspace id's session.

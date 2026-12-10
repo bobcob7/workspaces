@@ -3,6 +3,7 @@ package claudehost
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/runner"
 	"github.com/bobcob7/workspaces/internal/session"
 )
@@ -124,13 +126,15 @@ func TestManager_Send(t *testing.T) {
 		t.Cleanup(func() { m.Shutdown(context.Background()) })
 		require.NoError(t, m.Start(t.Context(), "ws-1"))
 		r.awaitStatus(t, "first result", idleWithTurns(1))
-		require.NoError(t, m.Send(t.Context(), "ws-1", "again"))
+		_, sendErr := m.Send(t.Context(), "ws-1", "again")
+		require.NoError(t, sendErr)
 		r.awaitStatus(t, "second result", idleWithTurns(2))
 	})
 	t.Run("an unknown id is ErrNoSession", func(t *testing.T) {
 		t.Parallel()
 		m := NewManager(nil, time.Second)
-		require.ErrorIs(t, m.Send(t.Context(), "nope", "x"), session.ErrNoSession)
+		_, sendErr := m.Send(t.Context(), "nope", "x")
+		require.ErrorIs(t, sendErr, session.ErrNoSession)
 	})
 }
 
@@ -169,7 +173,8 @@ func TestManager_Stop(t *testing.T) {
 		st := r.status(t)
 		require.NotNil(t, st.Exit)
 		assert.Equal(t, "stopped", *st.Exit)
-		require.ErrorIs(t, m.Send(t.Context(), "ws-1", "x"), session.ErrNoSession)
+		_, sendErr := m.Send(t.Context(), "ws-1", "x")
+		require.ErrorIs(t, sendErr, session.ErrNoSession)
 	})
 	t.Run("a session that fails to stop is returned and stays held", func(t *testing.T) {
 		t.Parallel()
@@ -284,5 +289,58 @@ func TestManager_Shutdown_inFlightStart(t *testing.T) {
 		<-entered
 		assert.Empty(t, m.Shutdown(context.Background()))
 		require.ErrorIs(t, <-startErr, context.Canceled)
+	})
+}
+
+func TestManager_DeliverInterrupt(t *testing.T) {
+	t.Parallel()
+	t.Run("deliver reaches the session of that id", func(t *testing.T) {
+		t.Parallel()
+		r := deliverRig(t)
+		calls := 0
+		m := NewManager(factoryFor(r, &calls), time.Second)
+		t.Cleanup(func() { m.Shutdown(context.Background()) })
+		require.NoError(t, m.Start(t.Context(), "ws-1"))
+		r.awaitStatus(t, "first result", idleWithTurns(1))
+		msg := r.put(t, "parent-1", mail.KindNote, "hello")
+		got, err := m.Deliver(t.Context(), "ws-1")
+		require.NoError(t, err)
+		assert.Equal(t, 1, got.Written)
+		r.awaitState(t, msg.ID, mail.StateDelivered)
+	})
+	t.Run("notify wakes the session of that id and ignores an unknown one", func(t *testing.T) {
+		t.Parallel()
+		r := deliverRig(t)
+		r.cfg.Poll = time.Hour
+		calls := 0
+		m := NewManager(factoryFor(r, &calls), time.Second)
+		t.Cleanup(func() { m.Shutdown(context.Background()) })
+		require.NoError(t, m.Start(t.Context(), "ws-1"))
+		r.awaitStatus(t, "first result", idleWithTurns(1))
+		msg := r.put(t, "parent-1", mail.KindNote, "hello")
+		m.Notify("nope")
+		m.Notify("ws-1")
+		require.Eventually(t, func() bool { return strings.Contains(r.wire(t), `<ws-message id="`+msg.ID+`"`) }, 200*time.Millisecond, 5*time.Millisecond, "the message reached claude's stdin")
+		r.awaitState(t, msg.ID, mail.StateDelivered)
+	})
+	t.Run("interrupt reaches the session of that id", func(t *testing.T) {
+		t.Parallel()
+		r := deliverRig(t)
+		r.cfg.RunnerEnv["FAKECLAUDE_HONOR_INTERRUPT"] = "1"
+		r.cfg.Run.Prompt = "tool"
+		calls := 0
+		m := NewManager(factoryFor(r, &calls), time.Second)
+		t.Cleanup(func() { m.Shutdown(context.Background()) })
+		require.NoError(t, m.Start(t.Context(), "ws-1"))
+		r.awaitStatus(t, "working", func(st *runner.Status) bool { return st.State == "working" })
+		require.NoError(t, m.Interrupt(t.Context(), "ws-1"))
+		require.Eventually(t, func() bool { return strings.Contains(r.wire(t), "INTERRUPT") }, waitFor, 10*time.Millisecond)
+	})
+	t.Run("an unknown id is ErrNoSession", func(t *testing.T) {
+		t.Parallel()
+		m := NewManager(nil, time.Second)
+		_, err := m.Deliver(t.Context(), "nope")
+		require.ErrorIs(t, err, session.ErrNoSession)
+		require.ErrorIs(t, m.Interrupt(t.Context(), "nope"), session.ErrNoSession)
 	})
 }

@@ -1,7 +1,10 @@
 package agent
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -208,6 +211,109 @@ func TestAgent_Run(t *testing.T) {
 		out, events := runWithTranscript(t, cfg, advancingClock(), nil)
 		assert.Equal(t, ExitDone, out.Exit)
 		assert.Empty(t, eventsOf(events, KindTruncated))
+	})
+}
+
+func TestAgent_Inbox(t *testing.T) {
+	t.Parallel()
+	const frameA = "<ws-message id=\"m-1\" kind=\"instruction\" from=\"agent:boss-1\" relation=\"parent\">\nfirst\n</ws-message>"
+	const frameB = "<ws-message id=\"m-2\" kind=\"note\" from=\"person\" relation=\"person\">\nsecond\n</ws-message>"
+	t.Run("appends each frame the inbox returns as a user message before the next request", func(t *testing.T) {
+		t.Parallel()
+		chat := scripted(t,
+			reply(call("1", "run", `{"command":"true"}`)),
+			reply(call("2", "record_result", `{"verdict":"PASS","report":"ok"}`)),
+		)
+		cfg := testConfig(chat)
+		calls := 0
+		cfg.Inbox = func(context.Context) ([]string, error) {
+			calls++
+			if calls == 2 {
+				return []string{frameA, frameB}, nil
+			}
+			return nil, nil
+		}
+		out, _ := runWithTranscript(t, cfg, advancingClock(), nil)
+		assert.Equal(t, ExitDone, out.Exit)
+		assert.Equal(t, 2, calls, "the inbox is read before each of the two requests")
+		requests := chat.ChatCalls()
+		require.Len(t, requests, 2)
+		msgs := requests[1].Req.Messages
+		require.Len(t, msgs, 5)
+		assert.Equal(t, llm.Message{Role: llm.RoleUser, Content: frameA}, msgs[3])
+		assert.Equal(t, llm.Message{Role: llm.RoleUser, Content: frameB}, msgs[4])
+	})
+	t.Run("an empty inbox changes no request", func(t *testing.T) {
+		t.Parallel()
+		chat := scripted(t,
+			reply(call("1", "run", `{"command":"true"}`)),
+			reply(call("2", "record_result", `{"verdict":"PASS","report":"ok"}`)),
+		)
+		cfg := testConfig(chat)
+		cfg.Inbox = func(context.Context) ([]string, error) { return nil, nil }
+		out, events := runWithTranscript(t, cfg, advancingClock(), nil)
+		assert.Equal(t, ExitDone, out.Exit)
+		assert.Equal(t, []string{
+			"start", "request", "response", "tool_result",
+			"request", "response", "tool_result", "exit",
+		}, kindsOf(events))
+		requests := chat.ChatCalls()
+		require.Len(t, requests, 2)
+		assert.Len(t, requests[1].Req.Messages, 3)
+	})
+	t.Run("reads the inbox once per model request, not once per retry", func(t *testing.T) {
+		t.Parallel()
+		chat := scripted(t,
+			fail(retryable()),
+			reply(call("1", "record_result", `{"verdict":"PASS","report":"ok"}`)),
+		)
+		cfg := testConfig(chat)
+		calls := 0
+		cfg.Inbox = func(context.Context) ([]string, error) {
+			calls++
+			return nil, nil
+		}
+		out, _ := runWithTranscript(t, cfg, advancingClock(), nil)
+		assert.Equal(t, ExitDone, out.Exit)
+		assert.Len(t, chat.ChatCalls(), 2, "one failed attempt and one answer")
+		assert.Equal(t, 1, calls)
+	})
+	t.Run("an inbox error leaves the request to go on without frames", func(t *testing.T) {
+		t.Parallel()
+		chat := scripted(t,
+			reply(call("1", "run", `{"command":"true"}`)),
+			reply(call("2", "record_result", `{"verdict":"PASS","report":"ok"}`)),
+		)
+		cfg := testConfig(chat)
+		cfg.Inbox = func(context.Context) ([]string, error) { return nil, errors.New("reading the mailbox") }
+		out, _ := runWithTranscript(t, cfg, advancingClock(), nil)
+		assert.Equal(t, ExitDone, out.Exit)
+		requests := chat.ChatCalls()
+		require.Len(t, requests, 2)
+		assert.Len(t, requests[1].Req.Messages, 3)
+	})
+	t.Run("resume replays a message_in event as the frame it was delivered in", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), "transcript.jsonl")
+		tr, err := OpenTranscript(path, nil)
+		require.NoError(t, err)
+		now := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+		require.NoError(t, tr.Write(Event{Time: now, Kind: KindStart, Payload: &StartEvent{Messages: []messageView{{Role: "system", Content: "s"}, {Role: "user", Content: "fix it"}}}}))
+		require.NoError(t, tr.Write(Event{Time: now, Step: 1, Kind: KindMessageIn, Payload: map[string]any{
+			"id":        "m-1",
+			"msg_kind":  "instruction",
+			"from":      map[string]any{"kind": "agent", "workspace": "boss-1", "relation": "parent"},
+			"reply_to":  "",
+			"thread":    "",
+			"subject":   "",
+			"body":      "first",
+			"truncated": false,
+		}}))
+		require.NoError(t, tr.Close())
+		history, _, err := ReadHistory(path)
+		require.NoError(t, err)
+		require.Len(t, history, 2)
+		assert.Equal(t, llm.Message{Role: llm.RoleUser, Content: frameA}, history[1])
 	})
 }
 

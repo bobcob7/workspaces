@@ -191,6 +191,7 @@ func (a *App) runRunner(ctx context.Context, id string, resume bool) error {
 		ConfigDir: a.paths.Root,
 		Environ:   a.environ,
 		Store:     runnerRecords{Store: machine.NewStore(a.paths.State), workspaces: a.workspaces},
+		Mail:      a.newRunnerMail(ws.ID),
 	}
 	if err := runner.Execute(ctx, &in); err != nil {
 		return newError(codeInternal, err)

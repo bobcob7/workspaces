@@ -22,7 +22,7 @@ var guideFiles embed.FS
 // --all prints them; "" is the overview. The coverage test keeps this list,
 // the guide files, and the command tree in step.
 func guideTopics() []string {
-	return slices.Concat(guideTopicsBeforeReview(), guideTopicsFromReview())
+	return slices.Concat(guideTopicsBeforeReview(), messageGuideTopics(), guideTopicsFromReview())
 }
 
 // guideTopicsBeforeReview are the first guides in ws llm --all's order.
@@ -87,6 +87,12 @@ func guideTopicsBeforeReview() []string {
 	}
 }
 
+// messageGuideTopics are the guides of ws message, which follow the env ones
+// and come before the review ones.
+func messageGuideTopics() []string {
+	return []string{"message", "message send", "message list", "message reply"}
+}
+
 // guideTopicsFromReview are the review, machine, and llm guides, in ws llm
 // --all's order.
 func guideTopicsFromReview() []string {
@@ -125,6 +131,10 @@ func guideTopicsFromReview() []string {
 		"machine memory get",
 		"machine memory set",
 		"machine memory rm",
+		"machine send",
+		"machine ask",
+		"machine reply",
+		"machine inbox",
 		"machine progress",
 		"machine progress set",
 		"machine progress step",

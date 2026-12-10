@@ -8,7 +8,7 @@ children are started from.
 
 ```
 ws machine spawn [OPTIONS] [--env <name>] [--env-scope <name>]... [--runner claude|ws|claude-headless] [--endpoint <name>] [--role <name> [--var KEY=VALUE]...] [--result-schema PATH|-] [<spec>...] -- "<prompt>" [<claude args>... | --model <m>]
-ws machine wait [--any] [--timeout <duration>] <WORKSPACE>...
+ws machine wait [--any] [--ignore-questions] [--timeout <duration>] <WORKSPACE>...
 ws machine result <VERDICT> [--file <path> | --file -] [--data <path> | --data -]
 ws machine result --schema
 ws machine children [--all]
@@ -25,6 +25,10 @@ ws machine memory list
 ws machine memory get <KEY>
 ws machine memory set [--expect-rev <N>] [--file <PATH> | --file -] <KEY> [<VALUE>]
 ws machine memory rm [--expect-rev <N>] <KEY>
+ws machine send <parent|WORKSPACE> [--kind instruction|note|cancel|answer] [--subject <S>] [--file <PATH> | --file - | <TEXT>] [--data <PATH>|-] [--reply-to <ID>] [--idempotency-key <K>]
+ws machine ask <parent|WORKSPACE> [--subject <S>] [--option <O>]... [--expires <DUR>] [--wait <DUR>] [--file <PATH> | --file - | <TEXT>] [--data <PATH>|-]
+ws machine reply <MESSAGE-ID> [--file <PATH> | --file - | <TEXT>] [--data <PATH>|-] [--allow | --deny] [--idempotency-key <K>]
+ws machine inbox [--from <WS>] [--child <WS>] [--kind <K>]... [--open] [--all] [--id <ID>] [--thread <ID>] [--since-seq <N>] [--limit <N>] [--wait <DUR>] [--no-mark-read]
 ws machine progress set [--name <name>] [--total <n>] [--done <n>] [--note <text>]
 ws machine progress step [--by <n>] [--note <text>]
 ws machine progress show
@@ -222,6 +226,7 @@ Waits for children to finish, then prints each one's status and result.
 | Option                 | Description                                                  |
 | ---------------------- | ------------------------------------------------------------ |
 | `--any`                | Return when any one child has finished, not all of them      |
+| `--ignore-questions`   | Keep waiting although a child asked you a question or for an approval; by default the wait returns at once with `child_input` (agent-comms design §6.3) |
 | `--timeout <duration>` | Give up after this long, such as `90m`; default `60m`; must be positive |
 
 Each `WORKSPACE` is an id, path, or agent session id, and must be one of
@@ -275,12 +280,19 @@ its output when it exits.
 | `blocked`  | `{"reason", "detail"}` when the child can't go on by itself, else `null`. `signed_out`: the child's Claude Code isn't signed in; tell a person, don't respawn |
 | `result`   | The result object, or `null`                                      |
 | `environment` | The environment it runs on: its name, or `local`; for a remote child that was removed, its environment id |
+| `messages` | Present (not `null`) only while the child or a descendant has an open question or approval request to you: a list of `{"id", "kind", "from", "subject", "options", "created_at"}`, subject and options only. Text of a child's message is never printed here; read it with `ws machine inbox` |
 | `error`    | `null`, or `{"code", "message"}`                                  |
 
 Items are in the order the children were named. Each item's `error`:
 
 - `child_failed` when it finished and its outcome is `fail`, `missing`, or a
   block reason (its message names the block);
+- `child_input` when a child, or one of its descendants, has an open question
+  or approval request to you and `--ignore-questions` isn't given. The
+  wait returns at once, the other items are reported as they are (`pending`
+  with no error), and the item's `messages` name the question. Answer it with
+  `ws machine reply`, then wait again. A recorded verdict wins over an open
+  question;
 - `wait_timeout` when the timeout passed and it hadn't finished. With
   `--any`, unfinished children get no error unless none finished.
 
@@ -580,6 +592,25 @@ $ ws machine memory get seen
 $ ws machine memory set --expect-rev 3 seen "#412 #415 #418"
 ```
 
+## ws machine send, ask, reply and inbox
+
+Messages between your workspace and its parent, ancestors and descendants (agent-comms design §4, §8.1; the guides `ws llm machine send`, `ask`, `reply` and `inbox` have every flag and error). The mailbox is one log per tree; `ws` writes `from` itself, and a sibling, a cousin or another tree is `not_in_tree`.
+
+- `send <parent|WORKSPACE> TEXT`: an `instruction` down, a `note` up (`--kind` also `cancel` and `answer`). Returns the stored message with `state: "queued"`.
+- `ask <parent|WORKSPACE> TEXT`: a `question`; `--wait DUR` (at most `9m30s`) blocks for the answer, and prints `answer: null, timed_out: true` when it does not come. At most 5 questions may be open.
+- `reply <ID> TEXT`: answers a question sent to you, once (`already_answered`); `--allow`/`--deny` decide an `approval_request`.
+- `inbox`: your unread messages, marked read; `--open`, `--all`, `--child <descendant>`, `--since-seq`, `--wait DUR` (at most `60m`).
+
+Limits: a body of 32 KiB, `data` of 64 KiB, 30 messages a minute and 300 an hour.
+
+Claude Code's own `SendMessage` and `ListAgents` are disallowed for a `--bg` child started by `spawn` on `claude`, here or on an environment (agent-comms design decision 5; a person's own session, loop ticks and reviews keep them), so `send` is the way to reach a nested orchestrator. A role keeps them with `claude_send_message = true`.
+
+```console
+$ ws machine ask parent --option v1 --option v2 --wait 5m "Which endpoint?"
+$ ws machine inbox --open
+$ ws machine reply m-01JFA3C7XK3M9V0T8R4Q6W2B1D "Use v2."
+```
+
 ## ws machine progress
 
 Reports how far the caller's task has got, so a person can watch a long or
@@ -773,6 +804,7 @@ Exit codes for `ws machine wiki` are in [Errors](#errors).
 | `spawn --runner ws`: the endpoint isn't in `config.toml` | `endpoint_unknown` | 3 |
 | `spawn --runner ws`: the endpoint is unreachable, or the model has no tools | `endpoint_unreachable`, `model_without_tools` | 1 |
 | `spawn --runner ws`: the model isn't served by the endpoint | `model_not_served` | 3 |
+| `send`, `ask`, `reply`, `inbox`: the ws daemon, which owns the mail, is not running: nothing was stored (`inbox` read nothing). Ask the person to start it, then retry; with `details.idempotency_key` the message may have been stored: run `ws machine inbox --all` | `daemon_unavailable` | 1 |
 | `spawn --runner ws`: no daemon answers, or the runner didn't write its status within 10 s | `daemon_unavailable`, `runner_failed` | 1 |
 | Workspace not found; for `wait`, also not a gone child with a result; a removed remote child whose copy lacks the caller as an ancestor (deliberately not `not_descendant`, which a live one gets, so another tree's removed child isn't confirmed) | `workspace_not_found` | 3 |
 | `rm` or `wait` of a workspace that isn't the caller's descendant | `not_descendant` | 4 |

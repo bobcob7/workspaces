@@ -23,6 +23,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/agent"
 	"github.com/bobcob7/workspaces/internal/claude"
+	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/proc"
 	"github.com/bobcob7/workspaces/internal/procgroup"
 	"github.com/bobcob7/workspaces/internal/runner"
@@ -59,6 +60,26 @@ type rig struct {
 	cfg   SessionConfig
 	argv  string
 	log   string
+	store *mail.FileStore
+	logs  *lockedBuffer
+}
+
+// lockedBuffer is a log sink that the session's goroutine and the test share.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 // newRig makes a rig for policy; the daemon env carries a fake API key.
@@ -72,7 +93,9 @@ func newRig(t *testing.T, policy string) *rig {
 		Session: "rn-1", Kind: runner.KindClaudeHeadless, Prompt: "hi",
 		Claude: &runner.ClaudeRun{Conversation: testConversation, Model: "haiku", Policy: policy},
 	}
-	return &rig{files: files, argv: argv, log: fakeLog, cfg: SessionConfig{
+	store := mail.NewFileStore(state, nil)
+	return &rig{files: files, argv: argv, log: fakeLog, store: store, logs: &lockedBuffer{}, cfg: SessionConfig{
+		Mail: store, Root: "ws-1",
 		Files: files, Run: run, Dir: t.TempDir(), ConfigDir: t.TempDir(),
 		RunnerEnv: map[string]string{
 			"PATH": os.Getenv("PATH"), "ANTHROPIC_API_KEY": testAPIKey, "FAKECLAUDE_ARGV": argv,
@@ -86,7 +109,7 @@ func newRig(t *testing.T, policy string) *rig {
 
 // session builds a Session over the rig's config without opening it.
 func (r *rig) session() *Session {
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	log := slog.New(slog.NewTextHandler(r.logs, nil))
 	return NewSession(r.cfg, ClientStarter{Client: claude.New(log, fakeClaudePath, nil)}, nil, nil, log)
 }
 
@@ -163,6 +186,15 @@ func (r *rig) events(t *testing.T, kind string) []map[string]any {
 		}
 	}
 	return out
+}
+
+// awaitEvents waits until the transcript holds at least n events of kind, and
+// returns them. A receipt is recorded before the event that goes with it, so a
+// test that saw a state change must not read the transcript once and expect it.
+func (r *rig) awaitEvents(t *testing.T, kind string, n int) []map[string]any {
+	t.Helper()
+	require.Eventually(t, func() bool { return len(r.events(t, kind)) >= n }, waitFor, 10*time.Millisecond, "%d %s events", n, kind)
+	return r.events(t, kind)
 }
 
 // splitStarts groups the fake's file by START line. The fake creates the file
@@ -531,7 +563,8 @@ func TestSession_Shutdown(t *testing.T) {
 		events := r.events(t, "interrupted")
 		require.Len(t, events, 1)
 		assert.Equal(t, "daemon_restart", events[0]["reason"])
-		require.NoError(t, second.Send(t.Context(), "go on"))
+		_, sendErr := second.Send(t.Context(), "go on")
+		require.NoError(t, sendErr)
 		r.awaitStatus(t, "idle after go on", func(st *runner.Status) bool {
 			return st.State == "idle" && st.Turns == 1 && st.Interrupted == nil && st.ChildPID != 0
 		})
@@ -559,7 +592,8 @@ func TestSession_usageSurvivesRestart(t *testing.T) {
 	assert.Equal(t, "0.0.0-fake", st.ClaudeVersion, "the version is kept until the next init")
 	assert.Equal(t, agent.Usage{Requests: 1, PromptTokens: 10, CompletionTokens: 5}, st.Usage, "a new host keeps the totals")
 	assert.InDelta(t, 0.001, st.CostUSD, 1e-9)
-	require.NoError(t, second.Send(t.Context(), "again"))
+	_, sendErr := second.Send(t.Context(), "again")
+	require.NoError(t, sendErr)
 	st = r.awaitStatus(t, "second result", idleWithTurns(2))
 	assert.Equal(t, agent.Usage{Requests: 2, PromptTokens: 20, CompletionTokens: 10}, st.Usage, "totals keep growing after the resume")
 	assert.InDelta(t, 0.002, st.CostUSD, 1e-9)
@@ -572,7 +606,8 @@ func TestSession_Send(t *testing.T) {
 		r := newRig(t, "auto")
 		s := r.open(t)
 		r.awaitStatus(t, "first result", idleWithTurns(1))
-		require.NoError(t, s.Send(t.Context(), "again"))
+		_, err := s.Send(t.Context(), "again")
+		require.NoError(t, err)
 		r.awaitStatus(t, "second result", idleWithTurns(2))
 		users := r.events(t, "user")
 		require.Len(t, users, 2)
@@ -591,7 +626,8 @@ func TestSession_Send(t *testing.T) {
 		st := r.awaitStatus(t, "no child", func(st *runner.Status) bool { return st.ChildPID == 0 })
 		assert.Nil(t, st.Exit)
 		assert.Equal(t, "idle", st.State)
-		require.NoError(t, s.Send(t.Context(), "wake"))
+		_, err := s.Send(t.Context(), "wake")
+		require.NoError(t, err)
 		r.awaitStatus(t, "second result", idleWithTurns(2))
 		starts := r.starts(t)
 		require.Len(t, starts, 2)
@@ -603,12 +639,14 @@ func TestSession_Send(t *testing.T) {
 		s := r.open(t)
 		r.awaitStatus(t, "first result", idleWithTurns(1))
 		require.NoError(t, s.Stop(t.Context()))
-		require.ErrorIs(t, s.Send(t.Context(), "late"), session.ErrNotRunning)
+		_, err := s.Send(t.Context(), "late")
+		require.ErrorIs(t, err, session.ErrNotRunning)
 	})
 	t.Run("a session that was never opened refuses a message", func(t *testing.T) {
 		t.Parallel()
 		r := newRig(t, "auto")
-		require.ErrorIs(t, r.session().Send(t.Context(), "x"), session.ErrNotRunning)
+		_, err := r.session().Send(t.Context(), "x")
+		require.ErrorIs(t, err, session.ErrNotRunning)
 	})
 }
 
@@ -639,7 +677,8 @@ func TestSession_Approve(t *testing.T) {
 		r.cfg.Run.Claude.Deny = []string{"Bash(rm *)"}
 		s := r.open(t)
 		r.awaitStatus(t, "first turn", idleWithTurns(1))
-		require.NoError(t, s.Send(t.Context(), "ask rm -rf x"))
+		_, sendErr := s.Send(t.Context(), "ask rm -rf x")
+		require.NoError(t, sendErr)
 		r.awaitStatus(t, "second turn", idleWithTurns(2))
 		approvals := r.events(t, "approval")
 		require.Len(t, approvals, 2)
@@ -837,7 +876,8 @@ func TestSession_claudeDies(t *testing.T) {
 		r.cfg.Run.Claude.ConfigDir = "/cfg/x"
 		require.NoError(t, r.files.WriteStatus(&runner.Status{Session: "rn-1", ConversationStarted: true}))
 		s := r.open(t)
-		require.NoError(t, s.Send(t.Context(), "x"))
+		_, sendErr := s.Send(t.Context(), "x")
+		require.NoError(t, sendErr)
 		st := r.awaitStatus(t, "failed", func(st *runner.Status) bool { return st.Exit != nil })
 		assert.Equal(t, "failed", *st.Exit)
 		assert.Equal(t, "conversation missing in /cfg/x", st.Detail)

@@ -95,6 +95,19 @@ func TestApp_newClaudeCmd(t *testing.T) {
 	})
 }
 
+func TestApp_claudeNoPeerToolsFlag(t *testing.T) {
+	e := newClaudeEnv(t)
+	e.app.newStores = func(config.Paths, config.Config) stores {
+		return stores{cache: stubCache(), workspaces: e.store, lifetime: stubLifetime()}
+	}
+	cmd := e.app.newClaudeCmd()
+	cmd.SetContext(t.Context())
+	require.NoError(t, cmd.ParseFlags([]string{"--no-peer-tools", "buff-bear", "--", "fix it"}))
+	require.NoError(t, cmd.RunE(cmd, cmd.Flags().Args()))
+	require.Len(t, e.claude.StartCalls(), 1)
+	assert.Equal(t, claude.PeerTools(), e.claude.StartCalls()[0].Opts.DisallowedTools)
+}
+
 func TestApp_artifactHints(t *testing.T) {
 	t.Run("a reference to an artifact gets the hint line after the prompt", func(t *testing.T) {
 		e, id := hintEnv(t)
@@ -537,7 +550,7 @@ func TestApp_handOff(t *testing.T) {
 			assert.NotNil(t, watching, "while the session is recorded")
 			return nil
 		}
-		_, hungUp, err := e.app.handOff(t.Context(), &e.ws, nil, "")
+		_, hungUp, err := e.app.handOff(t.Context(), &e.ws, nil, "", false)
 		require.NoError(t, err)
 		assert.False(t, hungUp)
 		assert.Equal(t, []os.Signal{syscall.SIGHUP}, caught)
@@ -551,7 +564,7 @@ func TestApp_handOff(t *testing.T) {
 		e.claude.StartFunc = func(context.Context, claude.StartOptions) (claude.Started, error) {
 			return claude.Started{}, claude.ErrUntrusted
 		}
-		_, _, err := e.app.handOff(t.Context(), &e.ws, nil, "")
+		_, _, err := e.app.handOff(t.Context(), &e.ws, nil, "", false)
 		requireCode(t, codeClaudeUntrusted, err)
 		assert.True(t, stopped)
 	})
@@ -562,7 +575,7 @@ func TestApp_handOff(t *testing.T) {
 			hangup()
 			return claude.Started{ID: "e8cdf5d8"}, nil
 		}
-		started, hungUp, err := e.app.handOff(t.Context(), &e.ws, nil, "")
+		started, hungUp, err := e.app.handOff(t.Context(), &e.ws, nil, "", false)
 		require.NoError(t, err)
 		assert.True(t, hungUp)
 		assert.Equal(t, "e8cdf5d8", started.ID)
@@ -585,7 +598,7 @@ func TestApp_handOff(t *testing.T) {
 func TestApp_startAgent(t *testing.T) {
 	t.Run("trusts the workspace directory for one repo", func(t *testing.T) {
 		e := newClaudeEnv(t)
-		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "")
+		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "", false)
 		require.NoError(t, err)
 		require.Len(t, e.claude.TrustCalls(), 1)
 		assert.Equal(t, "/cfg/workspaces/x", e.claude.TrustCalls()[0].Dir)
@@ -594,7 +607,7 @@ func TestApp_startAgent(t *testing.T) {
 	t.Run("trusts the workspace directory with no repos", func(t *testing.T) {
 		e := newClaudeEnv(t)
 		e.ws.Repos = nil
-		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "")
+		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "", false)
 		require.NoError(t, err)
 		require.Len(t, e.claude.TrustCalls(), 1)
 		assert.Equal(t, "/cfg/workspaces/x", e.claude.TrustCalls()[0].Dir)
@@ -602,7 +615,7 @@ func TestApp_startAgent(t *testing.T) {
 	t.Run("trusts the workspace directory with two repos", func(t *testing.T) {
 		e := newClaudeEnv(t)
 		e.ws.Repos = append(e.ws.Repos, workspace.Repo{ID: "github.com/bobcob7/api", Path: "api"})
-		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "")
+		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "", false)
 		require.NoError(t, err)
 		require.Len(t, e.claude.TrustCalls(), 1)
 		assert.Equal(t, "/cfg/workspaces/x", e.claude.TrustCalls()[0].Dir)
@@ -612,7 +625,7 @@ func TestApp_startAgent(t *testing.T) {
 		e.claude.TrustFunc = func(context.Context, string, string, func(string, bool) error) error {
 			return claude.ErrParentUntrusted
 		}
-		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "")
+		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "", false)
 		require.NoError(t, err)
 		require.Len(t, e.claude.StartCalls(), 1)
 		assert.Equal(t, "/cfg/workspaces/x", e.claude.StartCalls()[0].Opts.Dir)
@@ -621,7 +634,7 @@ func TestApp_startAgent(t *testing.T) {
 	t.Run("starts in the workspace, with a warning, when trusting fails", func(t *testing.T) {
 		e := newClaudeEnv(t)
 		e.claude.TrustFunc = func(context.Context, string, string, func(string, bool) error) error { return errTest }
-		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "")
+		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "", false)
 		require.NoError(t, err)
 		require.Len(t, e.claude.StartCalls(), 1)
 		assert.Equal(t, "/cfg/workspaces/x", e.claude.StartCalls()[0].Opts.Dir)
@@ -631,11 +644,22 @@ func TestApp_startAgent(t *testing.T) {
 	t.Run("starts the session in the workspace directory under the workspace's id", func(t *testing.T) {
 		e := newClaudeEnv(t)
 		e.ws.Name = "Fix Login"
-		started, err := e.app.startAgent(t.Context(), &e.ws, []string{"fix it"}, "")
+		started, err := e.app.startAgent(t.Context(), &e.ws, []string{"fix it"}, "", false)
 		require.NoError(t, err)
 		assert.Equal(t, "e8cdf5d8", started.ID)
 		require.Len(t, e.claude.StartCalls(), 1)
 		assert.Equal(t, claude.StartOptions{Dir: "/cfg/workspaces/x", Name: "x", Args: []string{"fix it"}, Env: []string{"WS_CONFIG_DIR=/cfg"}}, e.claude.StartCalls()[0].Opts)
+	})
+	t.Run("disallows SendMessage and ListAgents only when told to keep the child from them", func(t *testing.T) {
+		e := newClaudeEnv(t)
+		_, err := e.app.startAgent(t.Context(), &e.ws, []string{"fix it"}, "", true)
+		require.NoError(t, err)
+		require.Len(t, e.claude.StartCalls(), 1)
+		assert.Equal(t, claude.PeerTools(), e.claude.StartCalls()[0].Opts.DisallowedTools)
+		_, err = e.app.startAgent(t.Context(), &e.ws, []string{"fix it"}, "", false)
+		require.NoError(t, err)
+		require.Len(t, e.claude.StartCalls(), 2)
+		assert.Empty(t, e.claude.StartCalls()[1].Opts.DisallowedTools)
 	})
 	t.Run("an untrusted start after a trust failure names the workspace directory", func(t *testing.T) {
 		e := newClaudeEnv(t)
@@ -643,14 +667,14 @@ func TestApp_startAgent(t *testing.T) {
 		e.claude.StartFunc = func(context.Context, claude.StartOptions) (claude.Started, error) {
 			return claude.Started{}, &claude.CommandError{Err: claude.ErrUntrusted}
 		}
-		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "")
+		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "", false)
 		requireCode(t, codeClaudeUntrusted, err)
 		assert.Equal(t, "/cfg/workspaces/x", asCLIError(err).details["directory"])
 	})
 	t.Run("starts the session in the workspace with several repos", func(t *testing.T) {
 		e := newClaudeEnv(t)
 		e.ws.Repos = append(e.ws.Repos, workspace.Repo{ID: "github.com/bobcob7/api", Path: "api"})
-		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "")
+		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "", false)
 		require.NoError(t, err)
 		require.Len(t, e.claude.StartCalls(), 1)
 		assert.Equal(t, "/cfg/workspaces/x", e.claude.StartCalls()[0].Opts.Dir)
@@ -658,7 +682,7 @@ func TestApp_startAgent(t *testing.T) {
 	t.Run("starts the session in an empty workspace", func(t *testing.T) {
 		e := newClaudeEnv(t)
 		e.ws.Repos = nil
-		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "")
+		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "", false)
 		require.NoError(t, err)
 		require.Len(t, e.claude.StartCalls(), 1)
 		assert.Equal(t, "/cfg/workspaces/x", e.claude.StartCalls()[0].Opts.Dir)
@@ -668,7 +692,7 @@ func TestApp_startAgent(t *testing.T) {
 		e.claude.StartFunc = func(context.Context, claude.StartOptions) (claude.Started, error) {
 			return claude.Started{}, claude.ErrUnexpectedOutput
 		}
-		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "")
+		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "", false)
 		requireCode(t, codeClaudeFailed, err)
 		assert.Len(t, e.store.RemoveCalls(), 1)
 		assert.Empty(t, e.store.RecordAgentSessionCalls())
@@ -678,7 +702,7 @@ func TestApp_startAgent(t *testing.T) {
 		e := newClaudeEnv(t)
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		_, err := e.app.startAgent(ctx, &e.ws, []string{"fix it"}, "")
+		_, err := e.app.startAgent(ctx, &e.ws, []string{"fix it"}, "", false)
 		require.ErrorIs(t, err, context.Canceled)
 		assert.Empty(t, e.claude.StartCalls())
 		assert.Len(t, e.store.RemoveCalls(), 1)
@@ -691,7 +715,7 @@ func TestApp_startAgent(t *testing.T) {
 			cancel()
 			return claude.Started{ID: "e8cdf5d8"}, nil
 		}
-		_, err := e.app.startAgent(ctx, &e.ws, []string{"fix it"}, "")
+		_, err := e.app.startAgent(ctx, &e.ws, []string{"fix it"}, "", false)
 		require.NoError(t, err)
 		require.Len(t, e.store.RecordAgentSessionCalls(), 1)
 		assert.Empty(t, e.store.RemoveCalls())
@@ -1157,7 +1181,7 @@ func TestApp_runClaude_environment(t *testing.T) {
 		assert.Equal(t, envproto.OpWorkspaceCreate, call.Req.Op)
 		assert.True(t, envproto.ValidRequestID(call.Req.RequestID))
 		assert.Equal(t, testNow().Add(10*time.Minute), call.Req.Deadline)
-		assert.JSONEq(t, `{"kind":"claude","specs":["buff-bear"],"name":"fix","parent":null,"hidden":true,"offline":false,"prompt":"fix it","model":"opus","endpoint":null}`, string(call.Req.Args))
+		assert.JSONEq(t, `{"kind":"claude","specs":["buff-bear"],"name":"fix","parent":null,"hidden":true,"offline":false,"prompt":"fix it","model":"opus","endpoint":null,"peer_tools":true}`, string(call.Req.Args))
 		assert.Empty(t, e.store.CreateCalls())
 		assert.Empty(t, e.claude.StartCalls())
 	})

@@ -124,7 +124,7 @@ says which it checked in its report:
    daemon-held workspace; no request carries a `root`. Try the attacks of
    design §4.10 (impersonate the parent, read another tree, forged
    `ws-message` frames, oversized bodies, rate and open-question limits,
-   `setsid` escape) and say which you ran.
+   double-fork escape) and say which you ran.
 9. **Daemon down (rework).** Every verb fails with `daemon_unavailable`
    and the hint; nothing is written to a file instead; a restart mid-send
    stores the message once.
@@ -842,8 +842,10 @@ include the caller; `scope.mail` appends on the controller after the same
 check in reverse (security check 1 across machines). A peer at `Protocol`
 < 6 answers `unsupported`; the message stays `queued` with a warning.
 Messages `queued` to or from another environment are retried by each
-`ws machine` call of the sender (at most 5 per call) and by the daemon's
-environment tick.
+`ws machine` call of the sender (at most 5 per call). A message going down is
+also retried by the controller's sweep (at most 5 per sweep), and one going up
+by the environment agent's loop tick (at most 5 per pass). Only a child's own
+parent may send down to it.
 
 **Acceptance:** a controller-to-agent and an agent-to-controller message
 round-trip in the in-memory pair; a message naming a workspace outside the
@@ -1103,7 +1105,7 @@ PR-C:  R4, R6 → R12 → R13 → R14
 | concurrent writers through the daemon, no lost, duplicate or torn line (64 goroutines in R1; 8 `ws machine send` processes in R10) | R1, R4, R10 |
 | daemon-down errors: every verb `daemon_unavailable` with the hint and no file written | R6, R10 |
 | scope enforcement: sibling, cousin, other tree, `child` and `from` outside the tree | R2, R5, R10 |
-| impersonation attempt denied (claim of the parent, `WS_AGENT_WORKSPACE`, `cd`, `setsid` escape, person from a bound child) | R5, R10 |
+| impersonation attempt denied (claim of the parent, `WS_AGENT_WORKSPACE`, `cd`, double-fork escape, person from a bound child) | R5, R10 |
 | restart: unacknowledged messages resent exactly once | R7, R10 |
 | daemon restart mid-send: the message is stored once (retry by idempotency key) | R6, R10 |
 | forged `ws-message` frame arrives escaped; oversized body and data refused; rate and open-question limits through the socket | R2, R5, R10 |
@@ -1331,9 +1333,14 @@ group of each daemon-held headless `claude` and `ws` runner),
   private socket): a child in a session's own process group sends as itself
   (bound); the same helper claims the **parent's** workspace, sets
   `WS_AGENT_WORKSPACE` to it or `cd`s into it: `caller_mismatch` each time;
-  a helper that `setsid`s away and claims its own held workspace:
-  `caller_mismatch`; claims a non-held workspace: accepted and marked
-  unbound; a helper in the group asks for `child`/`from` naming a sibling's
+  a `setsid`'d child of the session process (claude's Bash tool shell) is
+  bound by its parent chain and claiming its parent is `caller_mismatch`; a
+  double-forked grandchild reparented to init claiming its own held
+  workspace: `caller_mismatch`; claiming a non-held workspace: accepted and
+  marked unbound; an unreadable ancestor or a chain deeper than 64 is
+  refused (the rule is ancestry: a pid whose parent chain reaches the
+  session's pid, or in its group; honest limit: any process in the child's
+  tree acts as that child); a helper in the group asks for `child`/`from` naming a sibling's
   tree: `not_in_tree`;
 - a pid reused by an unrelated process (start time differs) is unbound;
 - 17 simultaneous requests from one pid: the 17th is `rate_limited`;
@@ -1554,8 +1561,8 @@ daemon in a temp config dir, no credential):**
    against the new path).
 6. **Impersonation denied:** from the child's own workspace and process
    group a `ws machine send` claiming the parent (via
-   `WS_AGENT_WORKSPACE`, via `cd`) is `caller_mismatch`; a `setsid`
-   escape claiming the child's own workspace is `caller_mismatch`; the
+   `WS_AGENT_WORKSPACE`, via `cd`) is `caller_mismatch`; a double-fork
+   escape (reparented to init) claiming the child's own workspace is `caller_mismatch`; the
    C10 injection stays denied under `strict`.
 7. **Cross-tree read:** a child asks `inbox --child <sibling>` and gets
    `not_in_tree`; a forged `<ws-message>` body arrives escaped.

@@ -1,9 +1,11 @@
 package runner
 
 import (
+	"context"
 	"time"
 
 	"github.com/bobcob7/workspaces/internal/machine"
+	"github.com/bobcob7/workspaces/internal/mail"
 )
 
 //go:generate go tool moq -out moq_test.go . processReader resultStore
@@ -12,6 +14,19 @@ import (
 // reused pid.
 type processReader interface {
 	StartTime(pid int) (time.Time, error)
+}
+
+// mailClient is the daemon's mail service as a run uses it: the run asks the
+// daemon for its mail and never opens the mailbox itself (design §4.4). The
+// daemon identifies the run by its pid. The ws CLI's adapter over the daemon
+// client is the implementation.
+type mailClient interface {
+	// Inbox returns the messages to this run's workspace with a seq above
+	// afterSeq that may be framed into its input (the down kinds), oldest
+	// first, every page of them. The daemon marks what it lists delivered.
+	Inbox(ctx context.Context, afterSeq int64) ([]mail.Entry, error)
+	// Delivered records that message id was appended to the model's input.
+	Delivered(ctx context.Context, id string) error
 }
 
 // resultStore is the part of machine.Store a runner records through, plus

@@ -11,6 +11,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/envscope"
+	"github.com/bobcob7/workspaces/internal/mail"
 )
 
 // ErrWorkspaceNotFound is returned by LocalScopes for a workspace that doesn't exist here.
@@ -32,6 +33,12 @@ const (
 // localRef is the controller's own environment in a scope.
 func localRef() envscope.Ref {
 	return envscope.Ref{ID: envscope.Local, Name: envscope.Local}
+}
+
+// SetLocalMail sets the controller's own mailboxes, where messages up from
+// environments are appended. Call it before Start.
+func (c *Controller) SetLocalMail(m LocalMail) {
+	c.mail = m
 }
 
 // SetLocalScopes sets where local workspaces' scopes and the scope ledger come
@@ -72,6 +79,8 @@ func (c *Controller) scope(ctx context.Context, caller, op string, args json.Raw
 		return c.scopeChildren(ctx, caller, a)
 	case *envproto.ScopeChildArgs:
 		return c.scopeChild(ctx, caller, a)
+	case *envproto.ScopeMailArgs:
+		return c.scopeMail(ctx, caller, a)
 	}
 	return scopeFailure(&scopeError{code: codeUsage, message: "not a scope operation"})
 }
@@ -87,6 +96,8 @@ func scopeWireOp(op string) string {
 		return envproto.OpScopeChildren
 	case "child":
 		return envproto.OpScopeChild
+	case "mail":
+		return envproto.OpScopeMail
 	}
 	return ""
 }
@@ -566,8 +577,19 @@ func (c *Controller) forwardChild(ctx context.Context, name string, a *envproto.
 		return c.forward(ctx, name, envproto.OpWorkspaceRm, envproto.RmArgs{Workspace: a.Child, KeepChildren: a.KeepChildren}, "")
 	case "record":
 		return c.forward(ctx, name, envproto.OpMachineRecord, envproto.WorkspaceArgs{Workspace: a.Child}, "")
+	case "mail":
+		to, err := mailEnds(a.Message, a.Workspace)
+		if err != nil {
+			return envproto.Reply{}, err
+		}
+		// The agent takes mail only from the parent that started the tree,
+		// so only the child's own parent may send down.
+		if to != a.Child || a.Root != a.Child || a.Parent != *a.Workspace {
+			return envproto.Reply{}, notInTree(to)
+		}
+		return c.forward(ctx, name, envproto.OpMailAppend, envproto.MailAppendArgs{Root: a.Root, Message: a.Message}, "")
 	}
-	return envproto.Reply{}, &scopeError{code: codeUsage, message: "op must be status, logs, rm or record"}
+	return envproto.Reply{}, &scopeError{code: codeUsage, message: "op must be status, logs, rm, record or mail"}
 }
 
 // forward sends op with args to environment name and waits for its reply,
@@ -740,6 +762,7 @@ func (c *Controller) sweepEvery(ctx context.Context, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-ticks:
+			c.retryMail(ctx)
 			c.sweepLedger(ctx)
 		}
 	}
@@ -769,6 +792,10 @@ func scopeReplyError(err error) *envproto.ReplyError {
 	}
 	if args, ok := errors.AsType[*envproto.ArgsError](err); ok {
 		return &envproto.ReplyError{Code: args.Code, Message: args.Message}
+	}
+	// A refusal of the local mail service carries its own code.
+	if refusal, ok := errors.AsType[*envproto.ReplyError](err); ok {
+		return refusal
 	}
 	if out, ok := errors.AsType[*envscope.OutOfScopeError](err); ok {
 		return &envproto.ReplyError{Code: "environment_out_of_scope", Message: out.Error(), Details: map[string]any{
@@ -838,4 +865,148 @@ func encodeReply(reply envproto.Reply) []byte {
 // scopeOpName is the scope operation name of an agent's scope.* request op.
 func scopeOpName(op string) string {
 	return strings.TrimPrefix(op, "scope.")
+}
+
+// mailEnds is the sender and target a message names. The sender must be an
+// agent workspace and must be caller, the workspace that made the request:
+// an environment can't send as another workspace.
+func mailEnds(raw json.RawMessage, caller *string) (to string, err error) {
+	var m struct {
+		From struct{ Kind, Workspace string }
+		To   struct{ Kind, Workspace string }
+	}
+	if err = json.Unmarshal(raw, &m); err != nil {
+		return "", &scopeError{code: codeUsage, message: "the message isn't a mail message"}
+	}
+	if caller == nil || m.From.Kind != "agent" || m.From.Workspace != *caller {
+		return "", &scopeError{code: codeUsage, message: "a message is sent by the workspace that makes the request"}
+	}
+	if m.To.Kind != "agent" || m.To.Workspace == "" {
+		return "", &scopeError{code: codeUsage, message: "a message to another environment names a workspace"}
+	}
+	if !mail.ValidID(m.From.Workspace) || !mail.ValidID(m.To.Workspace) {
+		return "", &scopeError{code: codeUsage, message: "a workspace id in a message must be 1 to 80 letters, digits, or . _ : -"}
+	}
+	return m.To.Workspace, nil
+}
+
+// notInTree is the refusal of a message to a workspace outside the sender's tree.
+func notInTree(to string) error {
+	return &scopeError{code: "not_in_tree", message: "workspace " + to + " isn't an ancestor of the sender", details: map[string]any{"workspace": to}}
+}
+
+// scopeMail appends a message up from a workspace of environment caller to one
+// of its ancestors on the controller. The ledger says who the tree's root on
+// the environment was spawned by, and the target must be that parent or an
+// ancestor of it: security check 1, across machines. The environment's own
+// claim of the sender's ancestors only picks which of its trees the sender is in.
+func (c *Controller) scopeMail(ctx context.Context, caller string, a *envproto.ScopeMailArgs) envproto.Reply {
+	if caller == envscope.Local {
+		return scopeFailure(&scopeError{code: codeUsage, message: "scope.mail is sent by an environment"})
+	}
+	if c.mail == nil {
+		return scopeFailure(errors.New("mail isn't set up"))
+	}
+	to, err := mailEnds(a.Message, a.Workspace)
+	if err != nil {
+		return scopeFailure(err)
+	}
+	rec, err := c.store.ByID(caller)
+	if err != nil {
+		return scopeFailure(workspaceNotFound(*a.Workspace))
+	}
+	parent, err := c.treeParent(caller, *a.Workspace, a.Ancestors) //nolint:contextcheck // the scope ledger reads take no context (ADR 0082)
+	if err != nil {
+		return scopeFailure(err)
+	}
+	allowed, err := c.mail.Ancestors(parent)
+	if err != nil {
+		return scopeFailure(err)
+	}
+	if to != parent && !slices.Contains(allowed, to) {
+		return scopeFailure(notInTree(to))
+	}
+	res, err := c.mail.Append(ctx, to, rec.Name, a.Message)
+	if err != nil {
+		return scopeFailure(err)
+	}
+	return okReply(res)
+}
+
+// treeParent is the controller workspace that spawned the tree workspace is
+// in on environment env: the parent of the topmost of workspace and its
+// claimed ancestors that the ledger has an entry for. A tree whose root has no
+// ledger entry, or whose entry has no parent on the controller, has none.
+func (c *Controller) treeParent(env, workspace string, ancestors []string) (string, error) {
+	chain := append([]string{workspace}, ancestors...)
+	for _, id := range slices.Backward(chain) {
+		entry, found, err := c.ledger.Get(env, id)
+		if err != nil {
+			return "", err
+		}
+		if !found {
+			continue
+		}
+		if entry.Parent == nil || entry.Parent.Environment != envscope.Local {
+			break
+		}
+		return entry.Parent.Workspace, nil
+	}
+	return "", notInTree(workspace)
+}
+
+// maxMailRetries is how many queued messages one sweep pushes to environments.
+const maxMailRetries = 5
+
+// defaultMailPushTimeout is how long one queued message waits for its
+// environment's reply before the sweep moves on; it stays queued.
+const defaultMailPushTimeout = 5 * time.Second
+
+// retryMail pushes the messages queued for children on environments. Each
+// goes only if the ledger says the target is a child of its sender.
+func (c *Controller) retryMail(ctx context.Context) {
+	if c.mail == nil || c.ledger == nil {
+		return
+	}
+	out, err := c.mail.Outbox(ctx, maxMailRetries)
+	if err != nil {
+		c.log.WarnContext(ctx, "queued mail not read", "error", err)
+		return
+	}
+	for i := range out {
+		if ctx.Err() != nil {
+			return
+		}
+		if err := c.pushMail(ctx, &out[i]); err != nil {
+			c.log.DebugContext(ctx, "queued mail stays queued", "id", out[i].ID, "environment", out[i].Environment, "error", err)
+		}
+	}
+}
+
+// pushMail appends m on its environment and marks it sent, waiting at most
+// mailPushTimeout for the reply. If marking it sent fails, the next sweep
+// pushes it again: the environment's mail.append keeps the message's id and
+// answers a repeat as a duplicate, so the push is idempotent.
+func (c *Controller) pushMail(ctx context.Context, m *MailOut) error {
+	rec, err := c.store.Get(m.Environment)
+	if err != nil || rec.State != StateEnrolled {
+		return fmt.Errorf("no environment %s", m.Environment)
+	}
+	entry, found, err := c.ledger.Get(rec.ID, m.To) //nolint:contextcheck // the scope ledger reads take no context (ADR 0082)
+	if err != nil || !found || entry.Parent == nil || entry.Parent.Environment != envscope.Local {
+		return fmt.Errorf("%s isn't a child of a local workspace", m.To)
+	}
+	if entry.Parent.Workspace != m.Sender {
+		return notInTree(m.To)
+	}
+	pushCtx, cancel := context.WithTimeout(ctx, c.mailPushTimeout)
+	defer cancel()
+	reply, err := c.forward(pushCtx, rec.Name, envproto.OpMailAppend, envproto.MailAppendArgs{Root: m.To, Message: m.Message}, "")
+	if err != nil {
+		return err
+	}
+	if !reply.OK {
+		return fmt.Errorf("%s answered %s", rec.Name, errorCode(reply))
+	}
+	return c.mail.Sent(ctx, m.Root, m.ID, rec.Name)
 }

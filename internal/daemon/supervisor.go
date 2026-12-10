@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/bobcob7/workspaces/internal/config"
+	"github.com/bobcob7/workspaces/internal/peerid"
 	"github.com/bobcob7/workspaces/internal/runner"
 	"github.com/bobcob7/workspaces/internal/session"
 )
@@ -712,7 +713,7 @@ func runnerFailed(files runner.Files, cause error) error {
 
 // logTail is the end of the log at path, for a runner_failed answer.
 func logTail(path string) string {
-	data, err := os.ReadFile(path) //nolint:gosec // G703: path is under the state directory, and the workspace id is one path element.
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return ""
 	}
@@ -897,11 +898,12 @@ func (s *Supervisor) StopAll(ctx context.Context, keep bool) (stopped, kept []st
 // Send writes text as the next user turn of workspace id's claude-headless
 // session. A workspace with no run, or whose run isn't claude-headless, is
 // workspace_not_found; one with no live session is session_not_running.
-func (s *Supervisor) Send(ctx context.Context, id, text string) error {
+func (s *Supervisor) Send(ctx context.Context, id, text string) (session.Sent, error) {
 	if err := s.checkHeadless(id); err != nil {
-		return err
+		return session.Sent{}, err
 	}
-	return headlessError(id, s.headless.Send(ctx, id, text))
+	sent, err := s.headless.Send(ctx, id, text)
+	return sent, headlessError(id, err)
 }
 
 // Approve answers the pending approval of workspace id's claude-headless
@@ -911,6 +913,24 @@ func (s *Supervisor) Approve(ctx context.Context, id string, d session.Decision)
 		return err
 	}
 	return headlessError(id, s.headless.Approve(ctx, id, d))
+}
+
+// Notify wakes the delivery loop of workspace id's claude-headless session: it
+// is the mail service's Notifier, so it never blocks and a workspace with no
+// live session has nothing to wake.
+func (s *Supervisor) Notify(id string) {
+	if s.headless != nil {
+		s.headless.Notify(id)
+	}
+}
+
+// Interrupt ends the turn in flight of workspace id's claude-headless session,
+// with Send's errors.
+func (s *Supervisor) Interrupt(ctx context.Context, id string) error {
+	if err := s.checkHeadless(id); err != nil {
+		return err
+	}
+	return headlessError(id, s.headless.Interrupt(ctx, id))
 }
 
 // checkHeadless is nil when workspace id is a claude-headless run with a live
@@ -972,6 +992,39 @@ func (s *Supervisor) Runners() []RunnerStatus {
 			Restarts:  w.restarts,
 			Adopted:   w.adopted,
 		})
+	}
+	return out
+}
+
+// Sessions lists the processes of the runners the supervisor holds, for mail
+// identity (design §4.10): a headless run's claude (its own process group) and
+// a ws runner's process. A runner with no live process is left out.
+func (s *Supervisor) Sessions() []Session {
+	s.mu.Lock()
+	watched := make([]watchedRunner, 0, len(s.runners))
+	for _, id := range slices.Sorted(maps.Keys(s.runners)) {
+		watched = append(watched, *s.runners[id])
+	}
+	s.mu.Unlock()
+	out := make([]Session, 0, len(watched))
+	for i := range watched {
+		w := &watched[i]
+		pid := w.pid
+		if w.run.Kind == runner.KindClaudeHeadless {
+			st, err := s.files(w.workspace).ReadStatus()
+			if err != nil {
+				continue
+			}
+			pid = st.ChildPID
+		}
+		if pid <= 0 {
+			continue
+		}
+		pgid := pid
+		if p, err := peerid.Lookup(pid); err == nil {
+			pgid = p.PGID
+		}
+		out = append(out, Session{Workspace: w.workspace, PID: pid, PGID: pgid})
 	}
 	return out
 }

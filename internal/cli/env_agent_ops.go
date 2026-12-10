@@ -77,6 +77,9 @@ func (o *agentOperations) Run(ctx context.Context, op string, args any) (json.Ra
 	if err := checkKind(args); err != nil {
 		return nil, err
 	}
+	if op == envproto.OpMailAppend {
+		return o.runAgent(ctx, op, args)
+	}
 	if strings.HasPrefix(op, "agent.") {
 		return o.runAgent(ctx, op, args)
 	}
@@ -102,6 +105,8 @@ func (o *agentOperations) dispatchAgent(ctx context.Context, op string, args any
 		return o.agentLogs(ctx, a)
 	case *envproto.SendArgs:
 		return o.agentSend(ctx, a)
+	case *envproto.MailAppendArgs:
+		return o.mailAppend(ctx, a)
 	case *envproto.WorkspaceArgs:
 		switch op {
 		case envproto.OpAgentStatus:
@@ -419,7 +424,8 @@ func cliPrefix(configDir string) []string {
 }
 
 // createArgv is the ws claude command line for workspace.create. A null
-// parent is --parent none, so the agent's own directory never picks one.
+// parent is --parent none, so the agent's own directory never picks one. A
+// claude agent gets --no-peer-tools unless peer_tools is true.
 func createArgv(configDir string, args *envproto.CreateArgs) []string {
 	argv := append(cliPrefix(configDir), "claude")
 	if args.Kind == envproto.KindRunner {
@@ -436,6 +442,9 @@ func createArgv(configDir string, args *envproto.CreateArgs) []string {
 	}
 	if args.Offline {
 		argv = append(argv, "--offline")
+	}
+	if args.Kind == envproto.KindClaude && (args.PeerTools == nil || !*args.PeerTools) {
+		argv = append(argv, "--no-peer-tools")
 	}
 	parent := requesterNone
 	if args.Parent != nil {

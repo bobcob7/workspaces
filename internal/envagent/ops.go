@@ -154,6 +154,8 @@ func workspaceRefs(args any) []string {
 		if a.Workspace != nil {
 			return []string{*a.Workspace}
 		}
+	case *envproto.MailAppendArgs:
+		return []string{a.Root}
 	}
 	return nil
 }

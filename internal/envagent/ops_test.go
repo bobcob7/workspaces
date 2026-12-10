@@ -526,6 +526,7 @@ func TestWorkspaceRefs(t *testing.T) {
 		{name: "hide", args: &envproto.HideArgs{Workspace: bad}, want: []string{bad}},
 		{name: "logs", args: &envproto.LogsArgs{Workspace: bad}, want: []string{bad}},
 		{name: "send", args: &envproto.SendArgs{Workspace: bad}, want: []string{bad}},
+		{name: "mail.append names its root", args: &envproto.MailAppendArgs{Root: bad}, want: []string{bad}},
 		{name: "list", args: &envproto.ListArgs{}, want: nil},
 	}
 	for _, tt := range tests {
@@ -799,7 +800,7 @@ func TestAgent_operationGoroutines(t *testing.T) {
 func TestAgent_admitRefusesScopeOpsFromController(t *testing.T) {
 	agent, _, _ := newUpAgent(t, testOptions())
 	deadline := time.Now().Add(time.Minute)
-	for _, op := range []string{envproto.OpScopeEnvs, envproto.OpScopeSpawn, envproto.OpScopeChildren, envproto.OpScopeChild} {
+	for _, op := range []string{envproto.OpScopeEnvs, envproto.OpScopeSpawn, envproto.OpScopeChildren, envproto.OpScopeChild, envproto.OpScopeMail} {
 		t.Run(op, func(t *testing.T) {
 			_, _, err := agent.admit(&envproto.Request{Op: op, Args: json.RawMessage(`{}`), RequestID: "00", Deadline: &deadline})
 			re, ok := errors.AsType[*envproto.ReplyError](err)

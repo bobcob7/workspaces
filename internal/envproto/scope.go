@@ -18,6 +18,7 @@ const (
 	OpScopeSpawn    = "scope.spawn"    // up, 10 min
 	OpScopeChildren = "scope.children" // up, 30 s
 	OpScopeChild    = "scope.child"    // up, 2 min
+	OpScopeMail     = "scope.mail"     // up, 30 s
 )
 
 // Size limits of scope arguments (ADR 0082).
@@ -109,9 +110,19 @@ type ScopeChildArgs struct {
 	Environment  string `json:"environment"` // the child's, a name
 	Child        string `json:"child"`
 	Parent       string `json:"parent"` // the child's ledger parent (caller or a descendant)
-	Op           string `json:"op"`     // "status" | "logs" | "rm" | "record"
+	Op           string `json:"op"`     // "status" | "logs" | "rm" | "record" | "mail"
 	Tail         int    `json:"tail"`
 	KeepChildren bool   `json:"keep_children"`
+	// Root and Message are the mail op's: the root of the child's tree and the message to append there.
+	Root    string          `json:"root,omitempty"`
+	Message json.RawMessage `json:"message,omitempty"`
+}
+
+// ScopeMailArgs are the arguments of scope.mail: a message up from a
+// workspace on the calling environment to one of its ancestors on the controller.
+type ScopeMailArgs struct {
+	ScopeCallerArgs
+	Message json.RawMessage `json:"message"` // a mail.Message; the controller decodes it
 }
 
 // ScopeEnvsResult is the result of scope.envs.
@@ -169,7 +180,7 @@ func scopeOpSpec(name string) (OpSpec, bool) {
 	switch name {
 	case OpMachineRecord:
 		return OpSpec{Name: name, Caller: CallerController, Since: ProtocolScopes, Timeout: 30 * time.Second}, true
-	case OpScopeEnvs, OpScopeChildren:
+	case OpScopeEnvs, OpScopeChildren, OpScopeMail:
 		return OpSpec{Name: name, Caller: CallerAgent, Timeout: 30 * time.Second}, true
 	case OpScopeChild:
 		return OpSpec{Name: name, Caller: CallerAgent, Timeout: 2 * time.Minute}, true
@@ -192,6 +203,8 @@ func newScopeArgs(op string) (any, bool) {
 		return &ScopeChildrenArgs{}, true
 	case OpScopeChild:
 		return &ScopeChildArgs{}, true
+	case OpScopeMail:
+		return &ScopeMailArgs{}, true
 	}
 	return nil, false
 }
@@ -207,6 +220,11 @@ func validateScopeArgs(args any) error {
 		return validateScopeChildren(a)
 	case *ScopeChildArgs:
 		return validateScopeChild(a)
+	case *ScopeMailArgs:
+		if err := validateScopeCaller(&a.ScopeCallerArgs); err != nil {
+			return err
+		}
+		return validateMailMessage(a.Message)
 	}
 	return usageError("not a scope operation")
 }
@@ -272,8 +290,15 @@ func validateScopeChild(a *ScopeChildArgs) error {
 	}
 	switch a.Op {
 	case "status", "logs", "rm", "record":
+	case "mail":
+		if err := validatePathElement(a.Root); err != nil {
+			return err
+		}
+		if err := validateMailMessage(a.Message); err != nil {
+			return err
+		}
 	default:
-		return usageError("op must be status, logs, rm or record")
+		return usageError("op must be status, logs, rm, record or mail")
 	}
 	if a.Tail < 0 || a.Tail > MaxTail {
 		return usageError(fmt.Sprintf("tail must be 0 to %d", MaxTail))

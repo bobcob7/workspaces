@@ -65,6 +65,7 @@ type ClaudeRun struct {
 	Policy          string        `toml:"policy"` // strict (default) | auto | accept-edits | bypass | ask
 	Allow           []string      `toml:"allow"`
 	Deny            []string      `toml:"deny"`
+	Approver        string        `toml:"approver"` // person (default) | parent: who settles an ask request no rule settles
 	ApprovalTimeout time.Duration `toml:"approval_timeout"`
 	IdleExit        time.Duration `toml:"idle_exit"`
 	Instructions    string        `toml:"instructions"`

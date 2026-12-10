@@ -18,7 +18,10 @@ import (
 	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/daemon"
 	"github.com/bobcob7/workspaces/internal/envproto"
+	"github.com/bobcob7/workspaces/internal/envscope"
 	"github.com/bobcob7/workspaces/internal/machine"
+	"github.com/bobcob7/workspaces/internal/mail"
+	"github.com/bobcob7/workspaces/internal/mailsvc"
 	"github.com/bobcob7/workspaces/internal/proc"
 	"github.com/bobcob7/workspaces/internal/runner"
 )
@@ -75,9 +78,13 @@ func (a *App) runDaemonRun(ctx context.Context, origin string) error {
 		return newError(codeInternal, err)
 	}
 	cfg := a.supervisorConfig(exe)
-	sessions := claudehost.NewManager(a.headlessFactory(&cfg, log), 0)
+	// The daemon is the mailbox's one writer (design §4.4): this store, wrapped
+	// so that a write wakes the long-polls, serves the mail service and delivery.
+	store := mailsvc.NewNotifyingStore(mail.NewFileStore(cfg.StateDir, nil))
+	sessions := claudehost.NewManager(a.headlessFactory(&cfg, store, log), 0)
 	sup := daemon.NewSupervisor(cfg, proc.Reader{}, daemon.OSStarter{}, sessions, log)
-	err = daemon.Serve(daemon.WithVersion(ctx, a.version), paths, origin, sup, a.daemonEnvironments(log), log)
+	svc := a.mailService(store, sup, sessions, log)
+	err = daemon.Serve(daemon.WithVersion(ctx, a.version), paths, origin, sup, a.daemonEnvironments(log, &localMail{workspaces: a.workspaces, service: svc, store: store, now: a.now}), log, daemon.WithMail(svc))
 	// A daemon that ends by a signal or the idle limit ends its headless
 	// sessions too; a stop request has already done it, and this is then a no-op.
 	sessions.Shutdown(context.WithoutCancel(ctx))
@@ -87,7 +94,7 @@ func (a *App) runDaemonRun(ctx context.Context, origin string) error {
 // headlessFactory builds the session of a claude-headless workspace for the
 // daemon: its files, its run, and an environment from the daemon's own, the
 // config's [runner.env] and secrets.env. The daemon is the session's owner.
-func (a *App) headlessFactory(cfg *daemon.SupervisorConfig, log *slog.Logger) claudehost.SessionFactory {
+func (a *App) headlessFactory(cfg *daemon.SupervisorConfig, store mail.Store, log *slog.Logger) claudehost.SessionFactory {
 	pid := os.Getpid()
 	startedAt, err := proc.Reader{}.StartTime(pid)
 	if err != nil {
@@ -111,12 +118,34 @@ func (a *App) headlessFactory(cfg *daemon.SupervisorConfig, log *slog.Logger) cl
 		if err != nil {
 			return nil, err
 		}
+		list, err := a.workspaces.List()
+		if err != nil {
+			return nil, fmt.Errorf("listing workspaces for the mailbox root of %s: %w", id, err)
+		}
 		sc := claudehost.SessionConfig{
+			Mail: store, Root: machine.Root(list, ws.ID), Ancestors: machine.Ancestors(list, ws.ID),
 			Files: files, Run: run, Dir: ws.Path, RunnerEnv: env, ConfigDir: a.paths.Root,
 			OwnerPID: pid, OwnerStartedAt: startedAt,
 		}
 		return claudehost.NewSession(sc, a.headless, nil, nil, log), nil
 	}
+}
+
+// mailService is the daemon's mail service over store: the workspace tree
+// from the records; delivery woken and a cancel's interrupt through the
+// supervisor, a parent's decision handed to the session in process.
+func (a *App) mailService(store *mailsvc.NotifyingStore, sup *daemon.Supervisor, sessions *claudehost.Manager, log *slog.Logger) *mailsvc.Service {
+	tree := mailTree{
+		workspaces: a.workspaces, state: a.paths.State, log: log,
+		self: func() envscope.Ref {
+			if ref, err := a.selfRef(); err == nil {
+				return ref
+			}
+			return localRef()
+		},
+	}
+	return mailsvc.New(store, tree, sup, time.Now,
+		mailsvc.WithInterrupter(sup), mailsvc.WithApprover(sessions), mailsvc.WithLogger(log))
 }
 
 // supervisorConfig is the daemon's supervisor settings for this config

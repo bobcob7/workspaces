@@ -23,6 +23,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/machine"
 	"github.com/bobcob7/workspaces/internal/proc"
 	"github.com/bobcob7/workspaces/internal/runner"
+	"github.com/bobcob7/workspaces/internal/session"
 )
 
 func TestDaemonRunnerControl_Stop(t *testing.T) {
@@ -235,6 +236,11 @@ func (d supervisorDaemon) StopRunner(ctx context.Context, id string) (bool, erro
 }
 
 // SendRunner sends text to runner id through the supervisor.
-func (d supervisorDaemon) SendRunner(ctx context.Context, id, text string) error {
+func (d supervisorDaemon) SendRunner(ctx context.Context, id, text string) (session.Sent, error) {
 	return d.sup.Send(ctx, id, text)
+}
+
+// ApproveRunner answers runner id's approval through the supervisor.
+func (d supervisorDaemon) ApproveRunner(ctx context.Context, id string, dec session.Decision) error {
+	return d.sup.Approve(ctx, id, dec)
 }

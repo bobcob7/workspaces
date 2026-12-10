@@ -65,8 +65,13 @@ type sendRequest struct {
 	Text string `json:"text"`
 }
 
+// deliverResponse answers a send or an approval. For a send, Delivered is true
+// only once the model has taken the message (State "delivered"); before that
+// the state is "written" (on claude's stdin) or "queued".
 type deliverResponse struct {
-	Delivered bool `json:"delivered"`
+	Delivered bool   `json:"delivered"`
+	State     string `json:"state,omitempty"`
+	ID        string `json:"id,omitempty"`
 }
 
 type startResponse struct {
@@ -166,9 +171,12 @@ func (c *Client) StopRunner(ctx context.Context, id string) (bool, error) {
 
 // SendRunner queues a user turn for the claude-headless runner id (POST
 // /v1/runners/{id}/send).
-func (c *Client) SendRunner(ctx context.Context, id, text string) error {
+func (c *Client) SendRunner(ctx context.Context, id, text string) (session.Sent, error) {
 	var res deliverResponse
-	return c.do(ctx, http.MethodPost, runnerPath(id, "send"), sendRequest{Text: text}, &res)
+	if err := c.do(ctx, http.MethodPost, runnerPath(id, "send"), sendRequest{Text: text}, &res); err != nil {
+		return session.Sent{}, err
+	}
+	return session.Sent{ID: res.ID, State: res.State}, nil
 }
 
 // ApproveRunner answers the claude-headless runner id's pending approval (POST

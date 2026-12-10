@@ -14,6 +14,8 @@ import (
 	"github.com/bobcob7/workspaces/internal/agent"
 	"github.com/bobcob7/workspaces/internal/lifetime"
 	"github.com/bobcob7/workspaces/internal/machine"
+	"github.com/bobcob7/workspaces/internal/mail"
+	"github.com/bobcob7/workspaces/internal/mailapi"
 	"github.com/bobcob7/workspaces/internal/runner"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
@@ -34,6 +36,9 @@ const printRefreshTimeout = 5 * time.Second
 type machineWaitOptions struct {
 	any     bool
 	timeout time.Duration
+	// ignoreQuestions keeps waiting although a child has an open question or
+	// approval request to the caller.
+	ignoreQuestions bool
 }
 
 // waitTarget is a child ws machine wait waits on.
@@ -75,6 +80,9 @@ type machineWaitItemJSON struct {
 	// ClaudeHeadless is a claude-headless child's details; absent otherwise.
 	ClaudeHeadless *claudeHeadlessJSON `json:"claude_headless,omitzero"`
 	Blocked        *listBlockedJSON    `json:"blocked"`
+	// Messages are the open questions and approval requests that blocked the
+	// wait: subject and options only.
+	Messages []askMessageJSON `json:"messages,omitzero"`
 	// PermissionPolicy is a claude-headless child's policy; absent for the others.
 	PermissionPolicy string `json:"permission_policy,omitempty"`
 }
@@ -123,6 +131,10 @@ type childState struct {
 	// progress and rollup are a remote child's, as its environment reported them.
 	progress *progressJSON
 	rollup   *rollupJSON
+	// asks are the open questions and approval requests to the caller from
+	// the child or its descendants, oldest first; empty when the child has a
+	// verdict, is finished, or the wait ignores questions.
+	asks []mailapi.Entry
 }
 
 func (a *App) newMachineWaitCmd() *cobra.Command {
@@ -141,6 +153,7 @@ func (a *App) newMachineWaitCmd() *cobra.Command {
 		})),
 	}
 	cmd.Flags().BoolVar(&opts.any, "any", false, "return when any one child has finished, not all of them")
+	cmd.Flags().BoolVar(&opts.ignoreQuestions, "ignore-questions", false, "keep waiting although a child has asked you a question or for an approval")
 	cmd.Flags().DurationVar(&opts.timeout, "timeout", defaultMachineWaitTimeout, "give up after this long, such as 90m")
 	return cmd
 }
@@ -228,6 +241,7 @@ func (a *App) waitForChildren(ctx context.Context, targets []waitTarget, root st
 			return err
 		}
 		states := a.pollChildren(ctx, targets, listing.Workspaces, root, store, warnedRead)
+		a.attachAsks(ctx, targets, states, entryWorkspaces(listing.Workspaces), root, opts, warnedRead)
 		for i := range targets {
 			if targets[i].refused != nil {
 				return targets[i].refused
@@ -386,9 +400,12 @@ func busyDescendant(entries []lifetime.Entry, id string) bool {
 	return false
 }
 
-// waitDone is whether the wait can return: every child is finished, or with
-// --any one is.
+// waitDone is whether the wait can return: a child has asked the caller
+// something, or every child is finished, or with --any one is.
 func waitDone(states []childState, opts *machineWaitOptions) bool {
+	if slices.ContainsFunc(states, func(s childState) bool { return len(s.asks) > 0 }) {
+		return true
+	}
 	if opts.any {
 		return slices.ContainsFunc(states, func(s childState) bool { return s.finished })
 	}
@@ -399,6 +416,7 @@ func waitDone(states []childState, opts *machineWaitOptions) bool {
 // at the timeout is wait_timeout, except with --any when another finished.
 func (a *App) printWait(targets []waitTarget, states []childState, opts *machineWaitOptions, src progressSource) error {
 	anyFinished := slices.ContainsFunc(states, func(s childState) bool { return s.finished })
+	returned := anyFinished && opts.any || slices.ContainsFunc(states, func(s childState) bool { return len(s.asks) > 0 })
 	var items itemResults
 	results := make([]machineWaitItemJSON, 0, len(targets))
 	for i := range targets {
@@ -420,12 +438,15 @@ func (a *App) printWait(targets []waitTarget, states []childState, opts *machine
 			Blocked:          listBlocked(s.blocked),
 			PermissionPolicy: s.permissionPolicy,
 		}
+		if len(s.asks) > 0 {
+			item.Blocked, item.Messages = askBlocked(s.asks), asksFrom(s.asks, nil)
+		}
 		if targets[i].remote != nil {
 			item.Progress, item.Rollup = s.progress, s.rollup
 		} else {
 			item.Progress, item.Rollup = a.childProgress(src.store, src.root, src.list, id, src.remote)
 		}
-		item.Error = items.add(id, waitItemError(id, s, opts, anyFinished))
+		item.Error = items.add(id, waitItemError(id, s, opts, returned))
 		results = append(results, item)
 	}
 	return a.finishItems("children", results, &items)
@@ -456,10 +477,13 @@ func (a *App) printSource(ctx context.Context, src progressSource, first []remot
 	return src
 }
 
-// waitOutcome is pending until a child finishes; then its result's outcome,
-// else the reason it is blocked, else missing.
+// waitOutcome is input or approval while a child has asked the caller
+// something; else pending until it finishes; then its result's outcome, else
+// the reason it is blocked, else missing.
 func waitOutcome(s *childState) string {
 	switch {
+	case len(s.asks) > 0:
+		return askBlocked(s.asks).Reason
 	case !s.finished:
 		return "pending"
 	case s.record.Result == nil && s.blocked != nil:
@@ -472,11 +496,16 @@ func waitOutcome(s *childState) string {
 }
 
 // waitItemError is the error of one child in ws machine wait, or nil.
-func waitItemError(id string, s *childState, opts *machineWaitOptions, anyFinished bool) error {
+// returned is whether the wait returned early, for a finished child with
+// --any or a child's question: the others are reported as they are.
+func waitItemError(id string, s *childState, opts *machineWaitOptions, returned bool) error {
+	if len(s.asks) > 0 {
+		return newError(codeChildInput, fmt.Errorf("%s asked you: %s; answer it with ws machine reply, then run ws machine wait again", id, askDetail(&s.asks[0])))
+	}
 	if s.finished {
 		return childFinishedError(id, &s.record, s.blocked)
 	}
-	if opts.any && anyFinished {
+	if returned {
 		return nil
 	}
 	return newError(codeWaitTimeout, fmt.Errorf("%s is still %s after %s; run ws machine wait again to keep waiting", id, s.status, opts.timeout))
@@ -496,4 +525,46 @@ func childFinishedError(id string, rec *machine.Record, blocked *lifetime.Blocke
 		return newError(codeChildFailed, fmt.Errorf("%s finished with verdict %s", id, rec.Result.Verdict))
 	}
 	return nil
+}
+
+// askBlocked is why a child with open asks can't go on: its first one.
+func askBlocked(asks []mailapi.Entry) *listBlockedJSON {
+	reason := lifetime.BlockedInput
+	if asks[0].Kind == mail.KindApprovalRequest {
+		reason = lifetime.BlockedApproval
+	}
+	return &listBlockedJSON{Reason: reason, Detail: askDetail(&asks[0])}
+}
+
+// attachAsks gives each target that has no verdict and isn't finished its
+// open questions and approval requests to the caller, from the target or any
+// of its descendants (design §6.3). It does nothing with --ignore-questions
+// or without a mailbox; a mailbox that can't be read is one warning.
+func (a *App) attachAsks(ctx context.Context, targets []waitTarget, states []childState, list []workspace.Workspace, root string, opts *machineWaitOptions, warned map[string]bool) {
+	if opts.ignoreQuestions || a.dialMail == nil {
+		return
+	}
+	asks, err := a.openAsks(ctx)
+	if err != nil {
+		if isDaemonDown(err) {
+			return
+		}
+		if key := "mail " + root; !warned[key] {
+			warned[key] = true
+			a.warned = append(a.warned, fmt.Sprintf("couldn't read the mailbox for questions: %v", err))
+		}
+		return
+	}
+	for i := range targets {
+		if states[i].finished || states[i].record.Result != nil {
+			continue
+		}
+		from := descendants(list, targets[i].id)
+		from[targets[i].id] = true
+		for j := range asks {
+			if asks[j].From.Kind == mailapi.KindAgent && from[asks[j].From.Workspace] {
+				states[i].asks = append(states[i].asks, asks[j])
+			}
+		}
+	}
 }

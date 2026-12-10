@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
@@ -24,6 +25,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/agent/tools"
 	"github.com/bobcob7/workspaces/internal/llm"
 	"github.com/bobcob7/workspaces/internal/machine"
+	"github.com/bobcob7/workspaces/internal/mail"
 )
 
 const testToken = "sekrit-token-123"
@@ -604,6 +606,174 @@ func TestSession_agentConfig(t *testing.T) {
 	})
 }
 
+func TestSession_inbox(t *testing.T) {
+	t.Parallel()
+	boss := mail.Party{Kind: mail.PartyAgent, Workspace: "boss-1"}
+	t.Run("frames a queued message from the parent, records it delivered and writes message_in", func(t *testing.T) {
+		t.Parallel()
+		files, workspace := newRunFixture(t, "http://gpu.example", nil)
+		f := &fakeMail{}
+		sent := f.add(boss, mail.KindInstruction, "Use the v2 endpoint.")
+		s := inboxSession(t, files, workspace, f)
+		frames, err := s.inbox(t.Context())
+		require.NoError(t, err)
+		require.Len(t, frames, 1)
+		assert.Equal(t, "<ws-message id=\""+sent.ID+"\" kind=\"instruction\" from=\"agent:boss-1\" relation=\"parent\" thread=\""+sent.ID+"\">\nUse the v2 endpoint.\n</ws-message>", frames[0])
+		assert.Equal(t, []string{sent.ID}, f.receipts)
+		assert.Contains(t, readTranscript(t, files), `"kind":"message_in"`)
+	})
+	t.Run("works when the runner process has no mail directory at all", func(t *testing.T) {
+		t.Parallel()
+		files, workspace := newRunFixture(t, "http://gpu.example", nil)
+		f := &fakeMail{}
+		f.add(boss, mail.KindInstruction, "hello")
+		s := inboxSession(t, files, workspace, f)
+		_, err := os.Stat(filepath.Join(stateDir(files), "boss-1", "mail"))
+		require.ErrorIs(t, err, os.ErrNotExist)
+		frames, err := s.inbox(t.Context())
+		require.NoError(t, err)
+		require.Len(t, frames, 1)
+		_, err = os.Stat(filepath.Join(stateDir(files), "boss-1", "mail"))
+		assert.ErrorIs(t, err, os.ErrNotExist, "the run created no mailbox")
+	})
+	t.Run("an empty inbox returns no frames and writes no event", func(t *testing.T) {
+		t.Parallel()
+		files, workspace := newRunFixture(t, "http://gpu.example", nil)
+		s := inboxSession(t, files, workspace, &fakeMail{})
+		frames, err := s.inbox(t.Context())
+		require.NoError(t, err)
+		assert.Empty(t, frames)
+		assert.NotContains(t, readTranscript(t, files), `"kind":"message_in"`)
+	})
+	t.Run("a message from a child is not framed into the parent's input", func(t *testing.T) {
+		t.Parallel()
+		files, workspace := newRunFixture(t, "http://gpu.example", nil)
+		f := &fakeMail{}
+		f.add(mail.Party{Kind: mail.PartyAgent, Workspace: "kid-1"}, mail.KindNote, "a question")
+		s := inboxSession(t, files, workspace, f)
+		frames, err := s.inbox(t.Context())
+		require.NoError(t, err)
+		assert.Empty(t, frames)
+		assert.Empty(t, f.receipts)
+		assert.NotContains(t, readTranscript(t, files), `"kind":"message_in"`)
+	})
+	t.Run("a secret in a message body is redacted in the transcript's message_in", func(t *testing.T) {
+		t.Parallel()
+		files, workspace := newRunFixture(t, "http://gpu.example", nil)
+		f := &fakeMail{}
+		f.add(mail.Party{Kind: mail.PartyPerson}, mail.KindInstruction, "the database password is hunter2hunter2")
+		s := inboxSession(t, files, workspace, f)
+		_, err := s.inbox(t.Context())
+		require.NoError(t, err)
+		transcript := readTranscript(t, files)
+		assert.Contains(t, transcript, `"kind":"message_in"`)
+		assert.NotContains(t, transcript, "hunter2hunter2")
+	})
+	t.Run("a body over 8 KiB is cut in message_in and marked truncated", func(t *testing.T) {
+		t.Parallel()
+		files, workspace := newRunFixture(t, "http://gpu.example", nil)
+		f := &fakeMail{}
+		f.add(mail.Party{Kind: mail.PartyPerson}, mail.KindInstruction, strings.Repeat("x", 9000))
+		s := inboxSession(t, files, workspace, f)
+		frames, err := s.inbox(t.Context())
+		require.NoError(t, err)
+		require.Len(t, frames, 1)
+		assert.Contains(t, frames[0], strings.Repeat("x", 9000), "the model is given the whole body")
+		transcript := readTranscript(t, files)
+		assert.Contains(t, transcript, `"truncated":true`)
+		assert.NotContains(t, transcript, strings.Repeat("x", 8193))
+	})
+	t.Run("a message to this workspace's environment-scoped party is not framed", func(t *testing.T) {
+		t.Parallel()
+		files, workspace := newRunFixture(t, "http://gpu.example", nil)
+		f := &fakeMail{}
+		e := f.add(mail.Party{Kind: mail.PartyPerson}, mail.KindInstruction, "for the environment")
+		f.entries[0].To.Environment = "staging"
+		_ = e
+		s := inboxSession(t, files, workspace, f)
+		frames, err := s.inbox(t.Context())
+		require.NoError(t, err)
+		assert.Empty(t, frames)
+		assert.NotContains(t, readTranscript(t, files), `"kind":"message_in"`)
+	})
+	t.Run("a grandparent is framed as an ancestor, the parent as parent, and an unrelated agent is not framed", func(t *testing.T) {
+		t.Parallel()
+		files, workspace := newRunFixture(t, "http://gpu.example", nil)
+		f := &fakeMail{}
+		f.add(mail.Party{Kind: mail.PartyAgent, Workspace: "grand-1"}, mail.KindInstruction, "from the grandparent")
+		f.add(mail.Party{Kind: mail.PartyAgent, Workspace: "parent-1"}, mail.KindInstruction, "from the parent")
+		f.add(mail.Party{Kind: mail.PartyAgent, Workspace: "stranger-1"}, mail.KindInstruction, "from nobody known")
+		s := inboxSessionIn(t, files, workspace, f, []string{"parent-1", "grand-1"})
+		frames, err := s.inbox(t.Context())
+		require.NoError(t, err)
+		require.Len(t, frames, 2)
+		assert.Contains(t, frames[0], `from="agent:grand-1" relation="ancestor"`)
+		assert.Contains(t, frames[1], `from="agent:parent-1" relation="parent"`)
+		assert.Len(t, f.receipts, 2)
+		transcript := readTranscript(t, files)
+		assert.Contains(t, transcript, `"relation":"ancestor"`)
+		assert.Contains(t, transcript, `"relation":"parent"`)
+		assert.NotContains(t, transcript, "stranger-1")
+	})
+	t.Run("a person's message is framed with the person as its sender", func(t *testing.T) {
+		t.Parallel()
+		files, workspace := newRunFixture(t, "http://gpu.example", nil)
+		f := &fakeMail{}
+		sent := f.add(mail.Party{Kind: mail.PartyPerson}, mail.KindInstruction, "stop after this step")
+		s := inboxSession(t, files, workspace, f)
+		frames, err := s.inbox(t.Context())
+		require.NoError(t, err)
+		require.Len(t, frames, 1)
+		assert.Equal(t, "<ws-message id=\""+sent.ID+"\" kind=\"instruction\" from=\"person\" relation=\"person\" thread=\""+sent.ID+"\">\nstop after this step\n</ws-message>", frames[0])
+	})
+	t.Run("a message queued between steps is in the next model request, and its transcript shows message_in", func(t *testing.T) {
+		t.Parallel()
+		f := &fakeMail{}
+		model := newModelServer(t, func(n int, w http.ResponseWriter) {
+			if n == 1 {
+				f.add(boss, mail.KindInstruction, "Check the v2 endpoint too.")
+				_, _ = io.WriteString(w, toolSSE("c1", "read_file", `{"path":"hello.txt"}`))
+				return
+			}
+			_, _ = io.WriteString(w, recordPass)
+		})
+		files, workspace := newRunFixture(t, model.URL, nil)
+		in := testInput(t, files, workspace, false)
+		in.Store = childOfBoss(stateDir(files))
+		in.Mail = f
+		require.NoError(t, Execute(t.Context(), in))
+		require.Equal(t, 2, model.requests())
+		assert.Contains(t, model.lastBody(), "Check the v2 endpoint too.")
+		require.Len(t, f.receipts, 1)
+		assert.Contains(t, model.lastBody(), f.receipts[0])
+		assert.Contains(t, readTranscript(t, files), `"kind":"message_in"`)
+	})
+}
+
+// inboxSession is a session for workspace ws-1, a child of boss-1, whose mail
+// is client and whose transcript is open.
+func inboxSession(t *testing.T, files Files, workspace string, client mailClient) *session {
+	t.Helper()
+	return inboxSessionIn(t, files, workspace, client, []string{"boss-1"})
+}
+
+// inboxSessionIn is inboxSession for a workspace whose ancestors are given,
+// its parent first.
+func inboxSessionIn(t *testing.T, files Files, workspace string, client mailClient, ancestors []string) *session {
+	t.Helper()
+	run, err := files.ReadRun()
+	require.NoError(t, err)
+	in := testInput(t, files, workspace, false)
+	in.Store = fixedLineage{Store: machine.NewStore(stateDir(files)), root: "boss-1", ancestors: ancestors}
+	in.Mail = client
+	s, err := openSession(in, &run)
+	require.NoError(t, err)
+	t.Cleanup(s.close)
+	s.tr, err = agent.OpenTranscript(files.Transcript(), s.redactor)
+	require.NoError(t, err)
+	return s
+}
+
 func TestDropUnanswered(t *testing.T) {
 	t.Parallel()
 	call := llm.ToolCall{ID: "c1", Name: "read_file"}
@@ -826,4 +996,68 @@ func TestSession_loop(t *testing.T) {
 		require.Error(t, err, "the MCP session is still open")
 		assert.ErrorIs(t, s.tr.Close(), os.ErrClosed)
 	})
+}
+
+func TestMessageInPayload(t *testing.T) {
+	t.Parallel()
+	redact := func(s string) string { return strings.ReplaceAll(s, "SECRET", "[redacted]") }
+	entry := func(body string) *mail.Entry {
+		return &mail.Entry{ID: "m1", Kind: mail.KindInstruction, Subject: "s SECRET", Body: body}
+	}
+	t.Run("the body and subject are redacted", func(t *testing.T) {
+		t.Parallel()
+		p := messageInPayload(entry("the key is SECRET"), "person", redact)
+		assert.Equal(t, "the key is [redacted]", p["body"])
+		assert.Equal(t, "s [redacted]", p["subject"])
+		assert.Equal(t, false, p["truncated"])
+	})
+	t.Run("the 8 KiB cut is made after redaction", func(t *testing.T) {
+		t.Parallel()
+		body := strings.Repeat("a", messageInLimit-2) + "SECRETSECRET"
+		p := messageInPayload(entry(body), "person", redact)
+		want := redact(body)[:messageInLimit]
+		assert.Equal(t, want, p["body"])
+		assert.Equal(t, true, p["truncated"])
+	})
+	t.Run("a secret straddling the cut is redacted whole, never left half", func(t *testing.T) {
+		t.Parallel()
+		body := strings.Repeat("a", messageInLimit-3) + "SECRET"
+		p := messageInPayload(entry(body), "person", redact)
+		assert.Equal(t, strings.Repeat("a", messageInLimit-3)+"[re", p["body"])
+		assert.NotContains(t, p["body"], "SEC")
+	})
+	t.Run("a character straddling the limit is dropped whole", func(t *testing.T) {
+		t.Parallel()
+		body := strings.Repeat("a", messageInLimit-1) + "é"
+		p := messageInPayload(entry(body), "person", redact)
+		got, ok := p["body"].(string)
+		require.True(t, ok)
+		assert.True(t, utf8.ValidString(got), "the kept body is valid UTF-8")
+		assert.Less(t, len(got), messageInLimit)
+		assert.Equal(t, strings.Repeat("a", messageInLimit-1), got)
+		assert.Equal(t, true, p["truncated"])
+	})
+}
+
+func TestCutPoint(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		s     string
+		limit int
+		want  int
+	}{
+		{"limit at the length", "héllo", 6, 6},
+		{"limit past the length", "héllo", 99, 6},
+		{"limit on a character start", "héllo", 3, 3},
+		{"limit inside a character", "héllo", 2, 1},
+		{"limit inside a 4-byte character", "a😀", 3, 1},
+		{"limit zero", "héllo", 0, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, cutPoint(tt.s, tt.limit))
+		})
+	}
 }

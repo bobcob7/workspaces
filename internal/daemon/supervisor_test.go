@@ -1240,13 +1240,15 @@ func (f *sessionFixture) makeHeadless() {
 // headlessMock is a headlessSessions that answers every call as live says.
 func headlessMock(live bool) *headlessSessionsMock {
 	return &headlessSessionsMock{
-		StartFunc:    func(context.Context, string) error { return nil },
-		ResumeFunc:   func(context.Context, string) error { return nil },
-		SendFunc:     func(context.Context, string, string) error { return nil },
-		ApproveFunc:  func(context.Context, string, session.Decision) error { return nil },
-		StopFunc:     func(context.Context, string) error { return nil },
-		ShutdownFunc: func(context.Context) []string { return nil },
-		LiveFunc:     func(string) bool { return live },
+		StartFunc:     func(context.Context, string) error { return nil },
+		ResumeFunc:    func(context.Context, string) error { return nil },
+		SendFunc:      func(context.Context, string, string) (session.Sent, error) { return session.Sent{}, nil },
+		ApproveFunc:   func(context.Context, string, session.Decision) error { return nil },
+		NotifyFunc:    func(string) {},
+		InterruptFunc: func(context.Context, string) error { return nil },
+		StopFunc:      func(context.Context, string) error { return nil },
+		ShutdownFunc:  func(context.Context) []string { return nil },
+		LiveFunc:      func(string) bool { return live },
 	}
 }
 
@@ -1508,7 +1510,8 @@ func TestSupervisor_SendApprove(t *testing.T) {
 		f.makeHeadless()
 		hs := headlessMock(true)
 		sup := f.supervisorWith(f.starter(), hs, nil)
-		require.NoError(t, sup.Send(t.Context(), "ws-1", "hello"))
+		_, err := sup.Send(t.Context(), "ws-1", "hello")
+		require.NoError(t, err)
 		require.Len(t, hs.SendCalls(), 1)
 		assert.Equal(t, "hello", hs.SendCalls()[0].Text)
 	})
@@ -1527,7 +1530,7 @@ func TestSupervisor_SendApprove(t *testing.T) {
 		f.makeHeadless()
 		hs := headlessMock(false)
 		sup := f.supervisorWith(f.starter(), hs, nil)
-		assertRemoteCode(t, sup.Send(t.Context(), "ws-1", "hi"), "session_not_running")
+		assertRemoteCode(t, sendErr(sup.Send(t.Context(), "ws-1", "hi")), "session_not_running")
 		assert.Empty(t, hs.SendCalls())
 	})
 	t.Run("an approval that is not pending is no_approval", func(t *testing.T) {
@@ -1546,18 +1549,102 @@ func TestSupervisor_SendApprove(t *testing.T) {
 		f := newSessionFixture(t)
 		f.makeHeadless()
 		hs := headlessMock(true)
-		hs.SendFunc = func(context.Context, string, string) error { return session.ErrNotRunning }
+		hs.SendFunc = func(context.Context, string, string) (session.Sent, error) {
+			return session.Sent{}, session.ErrNotRunning
+		}
 		sup := f.supervisorWith(f.starter(), hs, nil)
-		assertRemoteCode(t, sup.Send(t.Context(), "ws-1", "hi"), "session_not_running")
+		assertRemoteCode(t, sendErr(sup.Send(t.Context(), "ws-1", "hi")), "session_not_running")
 	})
 	t.Run("a ws run is workspace_not_found", func(t *testing.T) {
 		f := newSessionFixture(t)
 		sup := f.supervisorWith(f.starter(), headlessMock(true), nil)
-		assertRemoteCode(t, sup.Send(t.Context(), "ws-1", "hi"), "workspace_not_found")
+		assertRemoteCode(t, sendErr(sup.Send(t.Context(), "ws-1", "hi")), "workspace_not_found")
 	})
 	t.Run("a missing run is workspace_not_found", func(t *testing.T) {
 		f := newSessionFixture(t)
 		sup := f.supervisorWith(f.starter(), headlessMock(true), nil)
-		assertRemoteCode(t, sup.Send(t.Context(), "ws-nope", "hi"), "workspace_not_found")
+		assertRemoteCode(t, sendErr(sup.Send(t.Context(), "ws-nope", "hi")), "workspace_not_found")
+	})
+}
+
+func TestSupervisor_DeliverInterrupt(t *testing.T) {
+	t.Parallel()
+	t.Run("notify wakes the session of that workspace", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		hs := headlessMock(true)
+		sup := f.supervisorWith(f.starter(), hs, nil)
+		sup.Notify("ws-1")
+		require.Len(t, hs.NotifyCalls(), 1)
+		assert.Equal(t, "ws-1", hs.NotifyCalls()[0].ID)
+	})
+	t.Run("a supervisor with no headless sessions notifies nothing", func(t *testing.T) {
+		f := newSessionFixture(t)
+		assert.NotPanics(t, func() { f.supervisorWith(f.starter(), nil, nil).Notify("ws-1") })
+	})
+	t.Run("interrupt reaches the manager", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		hs := headlessMock(true)
+		sup := f.supervisorWith(f.starter(), hs, nil)
+		require.NoError(t, sup.Interrupt(t.Context(), "ws-1"))
+		require.Len(t, hs.InterruptCalls(), 1)
+	})
+	t.Run("a session that isn't live is session_not_running", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		hs := headlessMock(false)
+		sup := f.supervisorWith(f.starter(), hs, nil)
+		assertRemoteCode(t, sup.Interrupt(t.Context(), "ws-1"), "session_not_running")
+		assert.Empty(t, hs.InterruptCalls())
+	})
+	t.Run("a session that ends on the way is session_not_running", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		hs := headlessMock(true)
+		hs.InterruptFunc = func(context.Context, string) error { return session.ErrNotRunning }
+		sup := f.supervisorWith(f.starter(), hs, nil)
+		assertRemoteCode(t, sup.Interrupt(t.Context(), "ws-1"), "session_not_running")
+	})
+	t.Run("a ws run is workspace_not_found", func(t *testing.T) {
+		f := newSessionFixture(t)
+		sup := f.supervisorWith(f.starter(), headlessMock(true), nil)
+		assertRemoteCode(t, sup.Interrupt(t.Context(), "ws-1"), "workspace_not_found")
+	})
+}
+
+func TestSupervisor_Sessions(t *testing.T) {
+	t.Parallel()
+	t.Run("a headless session is its claude's pid and group, not the daemon's", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		sup := f.supervisorWith(f.starter(), headlessMock(false), nil)
+		_, err := sup.Start(t.Context(), "ws-1", false)
+		require.NoError(t, err)
+		f.writeStatus(os.Getpid(), func(st *runner.Status) { st.ChildPID = os.Getpid() })
+		got := sup.Sessions()
+		require.Len(t, got, 1)
+		assert.Equal(t, "ws-1", got[0].Workspace)
+		assert.Equal(t, os.Getpid(), got[0].PID)
+		assert.Positive(t, got[0].PGID)
+	})
+	t.Run("a headless session whose claude has not started is left out", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		sup := f.supervisorWith(f.starter(), headlessMock(false), nil)
+		_, err := sup.Start(t.Context(), "ws-1", false)
+		require.NoError(t, err)
+		f.writeStatus(os.Getpid(), func(st *runner.Status) { st.ChildPID = 0 })
+		assert.Empty(t, sup.Sessions(), "the daemon's own pid must never bind a caller")
+	})
+	t.Run("a ws runner is its process", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.writeStatus(7, func(st *runner.Status) { st.State = string(session.StateIdle) })
+		f.procs.alive[7] = true
+		sup := f.supervisor(&processStarterMock{}, nil)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		got := sup.Sessions()
+		require.Len(t, got, 1)
+		assert.Equal(t, 7, got[0].PID)
 	})
 }

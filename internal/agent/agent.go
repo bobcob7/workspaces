@@ -76,6 +76,10 @@ type Config struct {
 	Stop          func() bool // true once `stop` exists
 	ResultWritten func() bool // true once result.toml exists (ws machine result via run)
 	OnStatus      func(Status)
+	// Inbox returns the frames of the mailbox messages delivered before the
+	// next model request; each becomes a user message. nil reads no mail. An
+	// error is logged and the request goes on without frames.
+	Inbox func(ctx context.Context) ([]string, error)
 }
 
 // Status is the run's state, for status.json. State is working,
@@ -221,12 +225,30 @@ func (r *run) loop(ctx context.Context) Outcome {
 		if ex := r.checkBudget(); ex != nil {
 			return r.finish(*ex)
 		}
+		r.readInbox(ctx)
 		if ex := r.fitHistory(); ex != nil {
 			return r.finish(*ex)
 		}
 		if ex := r.turn(ctx); ex != nil {
 			return r.finish(*ex)
 		}
+	}
+}
+
+// readInbox appends the frames of the messages delivered since the last
+// request, as user messages. A failed read is logged; the messages stay queued
+// for the next request.
+func (r *run) readInbox(ctx context.Context) {
+	if r.agent.cfg.Inbox == nil {
+		return
+	}
+	frames, err := r.agent.cfg.Inbox(ctx)
+	if err != nil {
+		r.agent.log.WarnContext(ctx, "reading the inbox", "error", err.Error())
+		return
+	}
+	for _, f := range frames {
+		r.history = append(r.history, llm.Message{Role: llm.RoleUser, Content: f})
 	}
 }
 

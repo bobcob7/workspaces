@@ -301,6 +301,8 @@ func TestScenarios(t *testing.T) {
 		{"daemon-crash-limit", testDaemonCrashLimit},
 		{"daemon-restart", testDaemonRestart},
 		{"daemon-start-resumes", testDaemonStartResumes},
+		{"ws-inbox", testWSInbox},
+		{"ws-inbox-empty", testWSInboxEmpty},
 		{"runner-stop", testRunnerStop},
 		{"loop-runner", testLoopRunner},
 		{"claude-default-runner", testClaudeDefaultRunner},

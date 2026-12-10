@@ -107,12 +107,12 @@ func TestApp_newMachineCmd(t *testing.T) {
 	t.Run("is in the group for agents", func(t *testing.T) {
 		assert.Equal(t, agentsGroup, cmd.GroupID)
 	})
-	t.Run("has spawn, result, wait, children, envs, logs, search, rm, roles, memory, progress, artifact, and wiki", func(t *testing.T) {
+	t.Run("has spawn, result, wait, children, envs, logs, search, rm, roles, memory, progress, artifact, wiki, send, ask, reply, and inbox", func(t *testing.T) {
 		var names []string
 		for _, sub := range cmd.Commands() {
 			names = append(names, sub.Name())
 		}
-		assert.ElementsMatch(t, []string{"spawn", "result", "wait", "children", "envs", "logs", "search", "rm", "roles", "memory", "progress", "artifact", "wiki"}, names)
+		assert.ElementsMatch(t, []string{"spawn", "result", "wait", "children", "envs", "logs", "search", "rm", "roles", "memory", "progress", "artifact", "wiki", "send", "ask", "reply", "inbox"}, names)
 	})
 	t.Run("refuses an unknown operation", func(t *testing.T) {
 		requireUsageError(t, cmd.Args(cmd, []string{"nope"}))
@@ -620,6 +620,66 @@ func roleSpawnEnv(t *testing.T) *claudeEnv {
 		return workspace.Workspace{ID: "plan"}, nil
 	}
 	return e
+}
+
+func TestApp_runMachineSpawn_peerTools(t *testing.T) {
+	t.Run("a child with no role has no SendMessage or ListAgents", func(t *testing.T) {
+		e := roleSpawnEnv(t)
+		require.NoError(t, e.app.runMachineSpawn(t.Context(), spawnOptions("fix it")))
+		require.Len(t, e.claude.StartCalls(), 1)
+		assert.Equal(t, claude.PeerTools(), e.claude.StartCalls()[0].Opts.DisallowedTools)
+	})
+	t.Run("a role's child has no SendMessage or ListAgents unless the role sets claude_send_message", func(t *testing.T) {
+		e := roleSpawnEnv(t)
+		require.NoError(t, e.app.runMachineSpawn(t.Context(), roleSpawnOptions()))
+		require.Len(t, e.claude.StartCalls(), 1)
+		assert.Equal(t, claude.PeerTools(), e.claude.StartCalls()[0].Opts.DisallowedTools)
+	})
+	t.Run("a role that sets claude_send_message keeps SendMessage and ListAgents", func(t *testing.T) {
+		e := roleSpawnEnv(t)
+		cfg := testConfig()
+		cfg.Runner.Roles = map[string]config.RunnerRole{"implementer": {ClaudeSendMessage: true}}
+		e.app.config = cfg
+		require.NoError(t, e.app.runMachineSpawn(t.Context(), roleSpawnOptions()))
+		require.Len(t, e.claude.StartCalls(), 1)
+		assert.Empty(t, e.claude.StartCalls()[0].Opts.DisallowedTools)
+	})
+}
+
+func TestApp_runMachineSpawn_remotePeerTools(t *testing.T) {
+	spawnRemote := func(t *testing.T, e *claudeEnv, opts *machineSpawnOptions) envproto.CreateArgs {
+		t.Helper()
+		e.app.global.json = true
+		writeCallerScope(t, e.app.paths.State, linuxRef)
+		host := serveScopeHost(t, e.app, scopeOK(t, map[string]any{
+			"id": "x", "session": "e8cdf5d8", "path": "/cfg/workspaces/x", "parent": nil, "repos": []any{},
+			"warnings": []string{}, "runner": "claude", "model": nil, "ws_runner": nil, "scope": []string{"local", "linux"},
+		}))
+		opts.target = linuxRef.Name
+		require.NoError(t, e.app.runMachineSpawn(t.Context(), opts))
+		calls := host.Calls()
+		require.Len(t, calls, 1)
+		var args envproto.ScopeSpawnArgs
+		require.NoError(t, json.Unmarshal(calls[0].args, &args))
+		return args.Create
+	}
+	t.Run("a remote child with no role leaves peer_tools absent, so the environment disallows them", func(t *testing.T) {
+		create := spawnRemote(t, roleSpawnEnv(t), spawnOptions("fix it"))
+		assert.Nil(t, create.PeerTools)
+	})
+	t.Run("a remote role's child leaves peer_tools absent unless the role sets claude_send_message", func(t *testing.T) {
+		create := spawnRemote(t, roleSpawnEnv(t), roleSpawnOptions())
+		assert.Nil(t, create.PeerTools)
+	})
+	t.Run("a remote child of a role that sets claude_send_message carries peer_tools true", func(t *testing.T) {
+		e := roleSpawnEnv(t)
+		cfg := testConfig()
+		cfg.Runner.Roles = map[string]config.RunnerRole{"implementer": {ClaudeSendMessage: true}}
+		e.app.config = cfg
+		create := spawnRemote(t, e, roleSpawnOptions())
+		require.NotNil(t, create.PeerTools)
+		assert.True(t, *create.PeerTools)
+	})
 }
 
 func TestClaudeModel(t *testing.T) {

@@ -83,6 +83,10 @@ type App struct {
 	reviewPoll time.Duration
 	// machinePoll is how often ws machine wait reads the sessions.
 	machinePoll time.Duration
+	// dialMail is the client of the daemon's mail service: dialMailDaemon, unless
+	// a test replaces it. autostart says whether to start a daemon that is not
+	// running (the unread hint never does).
+	dialMail func(ctx context.Context, autostart bool) (mailClient, error)
 	// followPoll is how often ws machine logs --follow reads the transcript.
 	followPoll time.Duration
 	// searchBudget is how many transcript bytes one ws machine search reads.
@@ -197,7 +201,7 @@ func New(version string, stdin io.Reader, stdout, stderr io.Writer, configs conf
 	}
 	a.headless = claudehost.ClientStarter{Client: claude.New(log, "claude", claude.BaseEnviron(environ))}
 	a.claude = claude.NewPool(claude.New(log, "claude", claude.BaseEnviron(environ)), a.claudeOverlays, func(string) []string { return a.overlayEnv() })
-	a.dialDaemon = a.dialDaemonClient
+	a.dialDaemon, a.dialMail = a.dialDaemonClient, a.dialMailDaemon
 	a.dialEnvironments = a.dialEnvironmentCaller
 	a.presence = a.environmentPresence
 	a.dialTerminals = a.dialTerminalOpener
@@ -265,6 +269,17 @@ func (a *App) execute(ctx context.Context, root *cobra.Command, args []string) i
 	return ce.exitCode()
 }
 
+// beforeCommand is what every command does first: it sets the log level,
+// and makes the commands for agents print JSON (ADR 0046).
+func (a *App) beforeCommand(cmd *cobra.Command) {
+	if a.global.verbose {
+		a.level.Set(slog.LevelDebug)
+	}
+	if isAgentCommand(cmd) {
+		a.global.json = true
+	}
+}
+
 func (a *App) newRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "ws",
@@ -273,18 +288,10 @@ func (a *App) newRootCmd() *cobra.Command {
 			"Agents: read `ws llm` first, then use only the ws machine commands, " +
 			"and ws review to get your work reviewed. The commands for people " +
 			"and the desktop app aren't yours to run.",
-		Version:       a.version,
-		SilenceUsage:  true,
-		SilenceErrors: true,
-		PersistentPreRun: func(cmd *cobra.Command, _ []string) {
-			if a.global.verbose {
-				a.level.Set(slog.LevelDebug)
-			}
-			// Commands for agents always print JSON (ADR 0046).
-			if isAgentCommand(cmd) {
-				a.global.json = true
-			}
-		},
+		Version:          a.version,
+		SilenceUsage:     true,
+		SilenceErrors:    true,
+		PersistentPreRun: func(cmd *cobra.Command, _ []string) { a.beforeCommand(cmd) },
 	}
 	root.SetOut(a.stdout)
 	root.SetErr(a.stderr)
@@ -320,6 +327,7 @@ func (a *App) newRootCmd() *cobra.Command {
 		a.newEnvCmd(),
 		a.newArtifactCmd(),
 		a.newWikiCmd(),
+		a.newMessageCmd(),
 	} {
 		cmd.GroupID = peopleGroup
 		root.AddCommand(cmd)
@@ -369,6 +377,7 @@ func (a *App) configured(sweep bool, fn func(cmd *cobra.Command, args []string) 
 		if sweep {
 			a.swept = a.lifetime.Sweep(cmd.Context())
 		}
+		a.addMailHint(cmd.Context(), cmd)
 		return fn(cmd, args)
 	}
 }

@@ -77,6 +77,14 @@ func TestDisabledBuiltinPlugins(t *testing.T) {
 	})
 }
 
+// TestDefaultDeny_person pins the rule that keeps a headless child from
+// speaking as the person: ws message refuses inside an agent's workspace, and
+// the strict policy denies it too (design §4.5).
+func TestDefaultDeny_person(t *testing.T) {
+	t.Parallel()
+	assert.Contains(t, DefaultDeny, "Bash(ws message *)")
+}
+
 func TestDefaultDeny_spawnAndPush(t *testing.T) {
 	t.Parallel()
 	for _, rule := range []string{

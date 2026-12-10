@@ -27,6 +27,7 @@ const (
 	OpAgentStop       = "agent.stop"
 	OpTerminalOpen    = "terminal.open"
 	OpTerminalClose   = "terminal.close"
+	OpMailAppend      = "mail.append" // controller → agent, Since 6, 30 s
 )
 
 // Workspace kinds an operation can create.
@@ -53,6 +54,8 @@ const (
 	DefaultTail     = 200
 	// MaxSnapshotAgents caps the Claude Code sessions in a snapshot, newest first.
 	MaxSnapshotAgents = 200
+	// MaxMailMessageBytes caps one mailbox message on the wire: the 32 KiB body and 64 KiB data of design §4.7 plus their frame.
+	MaxMailMessageBytes = 112 << 10
 )
 
 // Caller is who may send an operation.
@@ -105,6 +108,8 @@ func LookupOp(name string) (OpSpec, bool) {
 		return OpSpec{Name: name, Caller: CallerTerminal, Since: 2, Timeout: 30 * time.Second, Changes: true}, true
 	case OpTerminalClose:
 		return OpSpec{Name: name, Caller: CallerTerminal, Since: 2, Timeout: 30 * time.Second}, true
+	case OpMailAppend:
+		return OpSpec{Name: name, Caller: CallerController, Since: ProtocolMail, Timeout: 30 * time.Second}, true
 	}
 	if spec, ok := internalOpSpec(name); ok {
 		return spec, true
@@ -143,6 +148,10 @@ type CreateArgs struct {
 	// Scope and Spawn are omitted when nil, so an agent without scopes sees today's bytes (ADR 0082).
 	Scope *ScopeGrant `json:"scope,omitempty"`
 	Spawn *SpawnInfo  `json:"spawn,omitempty"`
+	// PeerTools true keeps Claude Code's own SendMessage and ListAgents for a
+	// KindClaude agent. Absent or false, the environment starts it without
+	// them (ADR 0096 decision 5). Optional, so an older sender is safe by default.
+	PeerTools *bool `json:"peer_tools,omitempty"`
 }
 
 // ListArgs are the arguments of workspace.list.
@@ -288,6 +297,9 @@ func newArgs(op string) (any, bool) {
 	case OpTerminalClose:
 		return &TerminalCloseArgs{}, true
 	}
+	if op == OpMailAppend {
+		return &MailAppendArgs{}, true
+	}
 	if target, ok := newScopeArgs(op); ok {
 		return target, true
 	}
@@ -350,7 +362,9 @@ func Validate(args any) error {
 		return validateTerminalOpen(a)
 	case *TerminalCloseArgs:
 		return validateTerminalClose(a)
-	case *ScopeEnvsArgs, *ScopeSpawnArgs, *ScopeChildrenArgs, *ScopeChildArgs:
+	case *MailAppendArgs:
+		return validateMailAppend(a)
+	case *ScopeEnvsArgs, *ScopeSpawnArgs, *ScopeChildrenArgs, *ScopeChildArgs, *ScopeMailArgs:
 		return validateScopeArgs(args)
 	}
 	return validateReviewArgs(args)
@@ -500,4 +514,39 @@ func validateName(name string) error {
 
 func usageError(message string) error {
 	return &ArgsError{Code: "usage", Message: message}
+}
+
+// MailAppendArgs are the arguments of mail.append: the message to append to
+// the log of the tree whose root is Root on the agent's machine.
+type MailAppendArgs struct {
+	Root    string          `json:"root"`
+	Message json.RawMessage `json:"message"` // a mail.Message; the agent decodes it
+}
+
+// MailResult is the result of mail.append and scope.mail: the stored message.
+type MailResult struct {
+	ID        string `json:"id"`
+	Duplicate bool   `json:"duplicate"` // the id was stored before, so nothing was added
+}
+
+func validateMailAppend(a *MailAppendArgs) error {
+	if err := validatePathElement(a.Root); err != nil {
+		return err
+	}
+	return validateMailMessage(a.Message)
+}
+
+// validateMailMessage checks that raw is one JSON object within the wire limit.
+func validateMailMessage(raw json.RawMessage) error {
+	if len(raw) == 0 {
+		return usageError("a mail operation needs a message")
+	}
+	if len(raw) > MaxMailMessageBytes {
+		return usageError(fmt.Sprintf("the message is over %d bytes", MaxMailMessageBytes))
+	}
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &object); err != nil || object == nil {
+		return usageError("the message must be a JSON object")
+	}
+	return nil
 }

@@ -15,9 +15,20 @@
 // 143. Once the SIGTERM handler is installed it creates $FAKECLAUDE_READY, if
 // set, so a test can wait for it before signalling. Every start appends
 // "START" and its argv to $FAKECLAUDE_ARGV.
+// A user line with a "uuid" is echoed back with "isReplay": true $FAKECLAUDE_ECHO
+// times (none when unset), before the turn's answer.
 // Every user line it reads is appended to $FAKECLAUDE_LOG as "LINE <yes|no>
 // <text>", where yes says $FAKECLAUDE_INFLIGHT existed at that moment, so a
 // test can check what was sent and that the marker came first.
+// "late" answers like "hi" and then echoes the line, which starts a turn by
+// itself, and holds.
+// "gate" holds its turn open: it echoes the next user line while the turn runs,
+// waits for the file $FAKECLAUDE_GATE to exist, then answers both lines.
+// "dieonce" exits 3 before init the first time, when $FAKECLAUDE_DIE_ONCE names
+// a file it can create, and answers like "hi" after that.
+// Every uuid it reads is appended to $FAKECLAUDE_UUIDS, one per line, so a test
+// can check the uuid on the wire. After EOF it waits $FAKECLAUDE_LINGER_MS before
+// it exits, a claude that is slow to close.
 package main
 
 import (
@@ -61,6 +72,7 @@ func main() {
 	for sc.Scan() {
 		var line struct {
 			Type    string `json:"type"`
+			UUID    string `json:"uuid"`
 			Message struct {
 				Content string `json:"content"`
 			} `json:"message"`
@@ -71,11 +83,29 @@ func main() {
 		turns++
 		text := line.Message.Content
 		logLine(text)
+		text = unframe(text)
+		if line.UUID != "" {
+			logUUID(line.UUID)
+		}
+		if text == "dieonce" && dieOnce() {
+			os.Exit(3)
+		}
+		if text == "late" {
+			// the line arrives while the final answer streams: the answer's result
+			// comes first, then the echo starts the next turn by itself.
+			answer(out, session, turns, "hello late")
+			echo(out, line.UUID, text)
+			assistant(out, session, "holding")
+			select {}
+		}
+		echo(out, line.UUID, text)
 		switch {
 		case text == "hold":
 			initLine(out, session)
 			assistant(out, session, "holding")
 			select {}
+		case text == "gate":
+			gate(out, sc, session, &turns)
 		case text == "diemid":
 			initLine(out, session)
 			assistant(out, session, "dying")
@@ -85,8 +115,9 @@ func main() {
 		case text == "die":
 			os.Exit(3)
 		case text == "tool":
-			runTool(out, sc, session)
-			return
+			if runTool(out, sc, session) {
+				return
+			}
 		case text == "hang":
 			select {}
 		case text == "ask" || strings.HasPrefix(text, "ask "):
@@ -101,11 +132,46 @@ func main() {
 			answer(out, session, turns, "hello "+text)
 		}
 	}
+	if ms, _ := strconv.Atoi(os.Getenv("FAKECLAUDE_LINGER_MS")); ms > 0 {
+		time.Sleep(time.Duration(ms) * time.Millisecond)
+	}
+}
+
+// dieOnce says whether this is the first "dieonce" turn seen: it creates the
+// marker file $FAKECLAUDE_DIE_ONCE the first time and reports true, so the
+// first start dies before init and the retry answers.
+func dieOnce() bool {
+	path := os.Getenv("FAKECLAUDE_DIE_ONCE")
+	if path == "" {
+		return false
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return false
+	}
+	_ = f.Close()
+	return true
+}
+
+// echo writes the replay echo of a user line that has a uuid, as many times as
+// $FAKECLAUDE_ECHO says; unset, claude echoes nothing (a line it has not taken).
+func echo(out *json.Encoder, uuid, text string) {
+	n, _ := strconv.Atoi(os.Getenv("FAKECLAUDE_ECHO"))
+	if uuid == "" {
+		return
+	}
+	for range n {
+		_ = out.Encode(map[string]any{
+			"type": "user", "uuid": uuid, "isReplay": true,
+			"message": map[string]any{"role": "user", "content": text},
+		})
+	}
 }
 
 // runTool is the "tool" turn: a tool process in claude's group, and either an
-// honoured interrupt or a claude that ignores stdin.
-func runTool(out *json.Encoder, sc *bufio.Scanner, session string) {
+// honoured interrupt or a claude that ignores stdin. It reports false after an
+// honoured interrupt, when the turn is over and later lines are still read.
+func runTool(out *json.Encoder, sc *bufio.Scanner, session string) (ended bool) {
 	tool := exec.Command("sh", "-c", "exec sleep 300", "fakeclaude-tool-marker")
 	if err := tool.Start(); err != nil {
 		fmt.Fprintln(os.Stderr, "starting the tool:", err)
@@ -137,7 +203,23 @@ func runTool(out *json.Encoder, sc *bufio.Scanner, session string) {
 			"usage":          map[string]any{"input_tokens": 1, "output_tokens": 1},
 			"total_cost_usd": 0, "permission_denials": []any{},
 		})
+		return false
 	}
+	return true
+}
+
+// logUUID appends a user line's uuid to $FAKECLAUDE_UUIDS.
+func logUUID(uuid string) {
+	path := os.Getenv("FAKECLAUDE_UUIDS")
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintln(f, uuid)
 }
 
 // logRaw appends one line to $FAKECLAUDE_LOG.
@@ -182,8 +264,22 @@ func assistant(out *json.Encoder, session, text string) {
 	})
 }
 
-// logLine records a user line in $FAKECLAUDE_LOG.
+// unframe is the body of a <ws-message> frame, so a delivered message drives
+// the fake like a plain line does; any other text is returned as it is.
+func unframe(text string) string {
+	if !strings.HasPrefix(text, "<ws-message") {
+		return text
+	}
+	_, body, ok := strings.Cut(text, ">\n")
+	if !ok {
+		return text
+	}
+	return strings.TrimSuffix(body, "\n</ws-message>")
+}
+
+// logLine records a user line in $FAKECLAUDE_LOG, a line break as a literal \n.
 func logLine(text string) {
+	text = strings.ReplaceAll(text, "\n", `\n`)
 	path := os.Getenv("FAKECLAUDE_LOG")
 	if path == "" {
 		return
@@ -299,4 +395,33 @@ func replay(path string) {
 		os.Exit(4)
 	}
 	_, _ = os.Stdout.Write(data)
+}
+
+// gate is the "gate" turn: the turn stays open while a second user line is read
+// and echoed, and it ends when $FAKECLAUDE_GATE exists.
+func gate(out *json.Encoder, sc *bufio.Scanner, session string, turns *int) {
+	initLine(out, session)
+	assistant(out, session, "gated")
+	var second struct {
+		UUID    string `json:"uuid"`
+		Message struct {
+			Content string `json:"content"`
+		} `json:"message"`
+	}
+	for sc.Scan() {
+		if json.Unmarshal(sc.Bytes(), &second) == nil {
+			break
+		}
+	}
+	logLine(second.Message.Content)
+	echo(out, second.UUID, second.Message.Content)
+	for {
+		if _, err := os.Stat(os.Getenv("FAKECLAUDE_GATE")); err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	answer(out, session, *turns, "hello gate")
+	*turns++
+	answer(out, session, *turns, "hello "+second.Message.Content)
 }

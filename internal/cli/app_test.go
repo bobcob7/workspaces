@@ -31,6 +31,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/lifetime"
 	"github.com/bobcob7/workspaces/internal/lockfile"
 	"github.com/bobcob7/workspaces/internal/loop"
+	"github.com/bobcob7/workspaces/internal/mailsvc"
 	"github.com/bobcob7/workspaces/internal/repo"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
@@ -144,6 +145,8 @@ type mockedApp struct {
 	cache    *repoCacheMock
 	store    *workspaceStoreMock
 	lifetime *lifetimeManagerMock
+	// mail is the mailbox of the daemon a test serves (prepareMail), to seed and to look at.
+	mail *mailsvc.NotifyingStore
 }
 
 func newMockedApp() *mockedApp {
@@ -345,7 +348,7 @@ func TestApp_newRootCmd(t *testing.T) {
 		for _, cmd := range root.Commands() {
 			names = append(names, cmd.Name())
 		}
-		assert.ElementsMatch(t, []string{"claude", "shell", "attach", "restore", "restart", "continue", "loop", "list", "rm", "stop", "rename", "hide", "unhide", "cache", "config", "daemon", "env", "artifact", "wiki", "review", "llm", "machine", "progress", "runner"}, names)
+		assert.ElementsMatch(t, []string{"claude", "shell", "attach", "restore", "restart", "continue", "loop", "list", "rm", "stop", "rename", "hide", "unhide", "cache", "config", "daemon", "env", "artifact", "wiki", "message", "review", "llm", "machine", "progress", "runner"}, names)
 	})
 	t.Run("keeps artifact hidden from help", func(t *testing.T) {
 		cmd, _, err := root.Find([]string{"artifact"})
