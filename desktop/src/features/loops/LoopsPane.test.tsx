@@ -220,6 +220,13 @@ describe("LoopsPane", () => {
     expect(agent.queryByText("Permission mode")).not.toBeInTheDocument();
   });
 
+  it("shows Claude headless as the runner of a headless loop", () => {
+    renderWithStore(<LoopsPane />, storeWithLoop(fakeApi(), { runner: "claude-headless", endpoint: null }));
+    const agent = within(screen.getByRole("region", { name: "Agent" }));
+    expect(agent.getByText("Claude headless")).toBeInTheDocument();
+    expect(agent.queryByText("Claude Code")).not.toBeInTheDocument();
+  });
+
   it("shows Claude Code as the runner of a loop without one", () => {
     renderWithStore(<LoopsPane />, storeWithLoop(fakeApi(), { runner: "claude", endpoint: null }));
     const agent = within(screen.getByRole("region", { name: "Agent" }));
