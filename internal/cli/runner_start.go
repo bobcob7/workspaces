@@ -32,6 +32,7 @@ type runnerStart struct {
 	Hidden, Offline    bool
 	Vars               map[string]string // role vars; "BRANCH" feeds the push guard
 	Prompt             string            // the prompt after --, appended to the role's
+	Schema             []byte            // the result schema, nil for none (machine_result_schema.go)
 }
 
 // runnerStarted is a ws runner agent that started.
@@ -85,9 +86,9 @@ func (a *App) startRunnerAgent(ctx context.Context, rs runnerStart) (runnerStart
 		return runnerStarted{}, err
 	}
 	warnings := slices.Concat(resolved.Warnings, check.Warnings)
-	if ro != nil {
-		if err := a.writeSpawn(ro, rs.Vars, ws.ID); err != nil {
-			warnings = append(warnings, fmt.Sprintf("couldn't record role %s for %s: %v", ro.Name, ws.ID, err))
+	if ro != nil || rs.Schema != nil {
+		if err := a.writeSpawn(ro, rs.Vars, ws.ID, rs.Schema); err != nil {
+			warnings = append(warnings, recordWarning(ro, ws.ID, err))
 		}
 	}
 	a.warned = append(a.warned, warnings...)

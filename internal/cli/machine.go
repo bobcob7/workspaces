@@ -46,6 +46,7 @@ func (a *App) newMachineCmd() *cobra.Command {
 		a.newMachineChildrenCmd(),
 		a.newMachineEnvsCmd(),
 		a.newMachineLogsCmd(),
+		a.newMachineSearchCmd(),
 		a.newMachineRmCmd(),
 		a.newMachineRolesCmd(),
 		a.newMachineMemoryCmd(),
@@ -64,6 +65,11 @@ type machineSpawnOptions struct {
 	vars   []string
 	target string
 	narrow []string
+	// resultSchema is --result-schema: a path, - for stdin, or inline JSON.
+	resultSchema string
+	// schema is the result schema the child must meet, read and compiled
+	// before anything starts; nil for none (machine_result_schema.go).
+	schema []byte
 }
 
 // machineSpawnJSON is ws claude --json's object plus the role, the runner
@@ -140,6 +146,7 @@ func (a *App) newMachineSpawnCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.role, "role", "", "start the child from this role (ws machine roles)")
 	cmd.Flags().StringArrayVar(&opts.vars, "var", nil, "KEY=VALUE for the role's prompt; repeatable, with --role")
 	cmd.Flags().StringVar(&opts.runner, "runner", "", "claude, ws or claude-headless: which agent runs the child (default: the role's runner, else claude)")
+	cmd.Flags().StringVar(&opts.resultSchema, "result-schema", "", "a JSON Schema (2020-12) file, - for stdin, or inline JSON: the child's ws machine result --data must match it")
 	cmd.Flags().StringVar(&opts.endpoint, "endpoint", "", "the endpoint from config.toml instead of the model's; only with --runner ws")
 	cmd.Flags().StringVar(&opts.target, "env", "", "start the child on this environment (ws machine envs lists yours); default: this machine")
 	cmd.Flags().StringSliceVar(&opts.narrow, "env-scope", nil, "narrow the child's scope to these environments (ws machine envs lists yours); repeatable")
@@ -273,6 +280,9 @@ func (a *App) runMachineSpawn(ctx context.Context, opts *machineSpawnOptions) er
 	if err = checkSpawnFlags(opts.claudeConfigDir, remote, which); err != nil {
 		return err
 	}
+	if err = a.prepareResultSchema(opts, remote); err != nil {
+		return err
+	}
 	if remote {
 		return a.runRemoteSpawn(ctx, opts, caller, self)
 	}
@@ -288,12 +298,8 @@ func (a *App) runMachineSpawn(ctx context.Context, opts *machineSpawnOptions) er
 	opts.result = func(r claudeResult) any {
 		return machineSpawnJSON{claudeResult: r, Role: optional(opts.role), Runner: lifetime.RunnerClaude, Model: optional(claudeModel(opts.claudeArgs))}
 	}
-	if opts.role != "" {
-		ro, vars, err := a.spawnRole(opts)
-		if err != nil {
-			return err
-		}
-		opts.started = a.recordRole(&ro, vars)
+	if err = a.prepareClaudeStart(opts); err != nil {
+		return err
 	}
 	opts.started = chainStarted(opts.started, a.inheritedProjectHook(caller))
 	return a.runClaude(ctx, &opts.claudeOptions)
@@ -378,6 +384,7 @@ func (a *App) runMachineSpawnRunner(ctx context.Context, opts *machineSpawnOptio
 	started, err := a.startRunnerAgent(ctx, runnerStart{
 		Name: opts.name, Role: opts.role, Parent: caller, Endpoint: opts.endpoint, Model: model,
 		Specs: opts.specs, Hidden: opts.hidden, Offline: opts.offline, Vars: vars, Prompt: prompt,
+		Schema: opts.schema,
 	})
 	if err != nil {
 		return err
@@ -452,33 +459,73 @@ func (a *App) spawnRole(opts *machineSpawnOptions) (role.Role, map[string]string
 	return ro, vars, nil
 }
 
+// prepareClaudeStart renders the role's prompt, when there is a role, and
+// sets the started hook that records the child's role and result schema.
+// A child with neither has no hook.
+func (a *App) prepareClaudeStart(opts *machineSpawnOptions) error {
+	if opts.role == "" {
+		if opts.schema != nil {
+			opts.started = a.recordRole(nil, nil, opts.schema)
+		}
+		return nil
+	}
+	ro, vars, err := a.spawnRole(opts)
+	if err != nil {
+		return err
+	}
+	opts.started = a.recordRole(&ro, vars, opts.schema)
+	return nil
+}
+
 // recordRole is the started hook that writes the child's spawn.toml, so
 // ws machine wait and children can judge its result by the role's verdicts
-// (ADR 0050). A failure is a warning: the child is already running.
-func (a *App) recordRole(ro *role.Role, vars map[string]string) func(*workspace.Workspace, string) {
+// (ADR 0050), and its result schema when it has one. ro is nil for a child
+// with no role. A failure is a warning: the child is already running.
+func (a *App) recordRole(ro *role.Role, vars map[string]string, schema []byte) func(*workspace.Workspace, string) {
 	return func(ws *workspace.Workspace, _ string) {
-		if err := a.writeSpawn(ro, vars, ws.ID); err != nil {
-			a.warned = append(a.warned, fmt.Sprintf("couldn't record role %s for %s: %v", ro.Name, ws.ID, err))
+		if err := a.writeSpawn(ro, vars, ws.ID, schema); err != nil {
+			a.warned = append(a.warned, recordWarning(ro, ws.ID, err))
 		}
 	}
 }
 
+// recordWarning is the warning for a spawn.toml that couldn't be written.
+func recordWarning(ro *role.Role, child string, err error) string {
+	if ro == nil {
+		return fmt.Sprintf("couldn't record the spawn of %s: %v", child, err)
+	}
+	return fmt.Sprintf("couldn't record role %s for %s: %v", ro.Name, child, err)
+}
+
 // writeSpawn writes child's spawn.toml under the root of its workspace tree.
-func (a *App) writeSpawn(ro *role.Role, vars map[string]string, child string) error {
+// ro is nil for a child with no role: it is judged by the default verdicts
+// (machine.DefaultPass, DefaultFail). A schema is stored beside it as
+// result-schema.json, and its hash goes in spawn.toml.
+func (a *App) writeSpawn(ro *role.Role, vars map[string]string, child string, schema []byte) error {
 	list, err := a.workspaces.List()
 	if err != nil {
 		return fmt.Errorf("listing workspaces: %w", err)
 	}
 	spawn := &machine.Spawn{
-		Role:      ro.Name,
-		Model:     ro.Model,
-		Pass:      ro.Pass,
-		Fail:      ro.Fail,
+		Pass:      machine.DefaultPass,
+		Fail:      machine.DefaultFail,
 		Vars:      vars,
 		Ancestors: machine.Ancestors(list, child),
 		SpawnedAt: a.now().UTC().Truncate(time.Second),
 	}
-	return machine.NewStore(a.paths.State).WriteSpawn(machine.Root(list, child), child, spawn)
+	if ro != nil {
+		spawn.Role, spawn.Model, spawn.Pass, spawn.Fail = ro.Name, ro.Model, ro.Pass, ro.Fail
+	}
+	root := machine.Root(list, child)
+	store := machine.NewStore(a.paths.State)
+	if schema != nil {
+		sha, err := store.WriteSchema(root, child, schema)
+		if err != nil {
+			return fmt.Errorf("writing the result schema: %w", err)
+		}
+		spawn.ResultSchema = sha
+	}
+	return store.WriteSpawn(root, child, spawn)
 }
 
 // runMachineChildren prints ws list --json -a's object for the caller's

@@ -152,6 +152,24 @@ func TestClaudeHeadless_Status(t *testing.T) {
 	})
 }
 
+func TestDecodeNeutral(t *testing.T) {
+	t.Run("v and seq are read like time and step and leave the payload", func(t *testing.T) {
+		ev, err := decodeNeutral([]byte(`{"v":1,"seq":41,"time":"2026-12-06T10:00:02Z","step":3,"kind":"usage","input_tokens":7}`))
+		require.NoError(t, err)
+		assert.Equal(t, 1, ev.V)
+		assert.EqualValues(t, 41, ev.Seq)
+		assert.Equal(t, 3, ev.Step)
+		assert.Equal(t, "usage", ev.Kind)
+		assert.Equal(t, map[string]any{"input_tokens": float64(7)}, ev.Payload)
+	})
+	t.Run("a v0 line has v and seq zero", func(t *testing.T) {
+		ev, err := decodeNeutral([]byte(`{"time":"2026-12-06T10:00:02Z","step":3,"kind":"exit"}`))
+		require.NoError(t, err)
+		assert.Zero(t, ev.V)
+		assert.Zero(t, ev.Seq)
+	})
+}
+
 func TestClaudeHeadless_Events(t *testing.T) {
 	lines := `{"time":"2026-12-06T10:00:00Z","step":0,"kind":"start","provider":"claude"}` + "\n" +
 		`{"time":"2026-12-06T10:00:01Z","step":1,"kind":"response","content":"hi"}` + "\n" +

@@ -196,7 +196,7 @@ messages aren't.
 | ---- | ----------------------------- | ----------- |
 | 0    | Success                       |             |
 | 1    | Failed                        | `fetch_failed`, `clone_failed`, `git_failed`, `claude_missing`, `claude_untrusted`, `claude_signed_out`, `claude_failed`, `claude_too_old`, `config_invalid`, `config_uneditable`, `internal`, `review_invalid`, `review_unverifiable`, `review_timeout`, `gh_missing`, `gh_auth`, `loop_script_failed`, `child_failed`, `wait_timeout`, `daemon_unavailable`, `endpoint_unreachable`, `model_without_tools`, `runner_failed`, `runner_starting`, `runner_state_unknown`, `enrollment_failed`, `environment_offline`, `environment_outdated`, `operation_limited`, `artifact_unreachable`, `platform_unsupported`, `wiki_unreachable` |
-| 2    | Usage error                   | `usage`, `spec_invalid`, `name_invalid`, `profile_unknown`, `profile_invalid`, `outside_workspace`, `loop_invalid`, `result_invalid`, `role_invalid`, `config_key_unknown`, `config_value_invalid`, `memory_invalid`, `progress_invalid`, `artifact_invalid`, `wiki_invalid` |
+| 2    | Usage error                   | `usage`, `spec_invalid`, `name_invalid`, `profile_unknown`, `profile_invalid`, `outside_workspace`, `loop_invalid`, `result_invalid`, `result_mismatch`, `message_too_large`, `role_invalid`, `config_key_unknown`, `config_value_invalid`, `memory_invalid`, `progress_invalid`, `artifact_invalid`, `wiki_invalid` |
 | 3    | Not found or ambiguous        | `repo_not_found`, `repo_ambiguous`, `ref_not_found`, `workspace_not_found`, `review_not_found`, `pr_not_found`, `finding_not_found`, `loop_not_found`, `role_unknown`, `memory_not_found`, `endpoint_unknown`, `model_not_served`, `environment_unknown`, `artifact_unknown`, `anchor_not_found`, `wiki_unknown` |
 | 4    | Refused, to protect something | `workspace_exists`, `shell_running`, `workspace_busy`, `session_mismatch`, `profile_exists`, `profile_builtin`, `child_kept`, `not_descendant`, `loop_exists`, `loop_skipped`, `role_exists`, `role_builtin`, `memory_conflict`, `memory_full`, `not_loop_run`, `daemon_running`, `environment_exists`, `enrollment_used`, `ca_in_use`, `environment_mismatch`, `terminal_limit`, `artifact_conflict`, `artifact_full`, `artifact_forbidden`, `environment_out_of_scope`, `wiki_forbidden`, `wiki_exists`, `wiki_conflict`, `wiki_full` |
 
@@ -217,6 +217,7 @@ For agents:
   - `ws llm machine children`: list the workspaces yours started
   - `ws llm machine envs`: list the environments your children may start on
   - `ws llm machine logs`: print a child's log: a `ws` child's transcript, or a Claude child's `claude logs`
+  - `ws llm machine search`: search the transcripts of your workspace and its descendants
   - `ws llm machine rm`: remove workspaces yours started, and theirs
   - `ws llm machine roles`: the roles children can be started as
   - `ws llm machine roles show`: one role, with its prompt template

@@ -165,6 +165,23 @@ func (r *rig) events(t *testing.T, kind string) []map[string]any {
 	return out
 }
 
+// splitStarts groups the fake's file by START line. The fake creates the file
+// before it writes, so a reader can see it empty or mid-write: blank lines and
+// lines before the first START are skipped instead of indexing a missing start.
+func splitStarts(data string) [][]string {
+	var out [][]string
+	for line := range strings.SplitSeq(data, "\n") {
+		switch {
+		case line == "START":
+			out = append(out, nil)
+		case line == "" || len(out) == 0:
+		default:
+			out[len(out)-1] = append(out[len(out)-1], line)
+		}
+	}
+	return out
+}
+
 // starts returns each claude start's argv recorded by the fake; none if the
 // fake never ran.
 func (r *rig) starts(t *testing.T) [][]string {
@@ -174,15 +191,7 @@ func (r *rig) starts(t *testing.T) [][]string {
 		return nil
 	}
 	require.NoError(t, err)
-	var out [][]string
-	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
-		if line == "START" {
-			out = append(out, nil)
-			continue
-		}
-		out[len(out)-1] = append(out[len(out)-1], line)
-	}
-	return out
+	return splitStarts(string(data))
 }
 
 // stdinLog returns what each fake process read: one slice of "LINE <marker>
@@ -194,15 +203,7 @@ func (r *rig) stdinLog(t *testing.T) [][]string {
 		return nil
 	}
 	require.NoError(t, err)
-	var out [][]string
-	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
-		if line == "START" {
-			out = append(out, nil)
-			continue
-		}
-		out[len(out)-1] = append(out[len(out)-1], line)
-	}
-	return out
+	return splitStarts(string(data))
 }
 
 func (r *rig) marker(t *testing.T) *InFlight {
@@ -349,9 +350,11 @@ func TestSession_Open(t *testing.T) {
 			ChildPID: cmd.Process.Pid, ChildStartedAt: start.Truncate(time.Second),
 		}))
 		r.open(t)
+		// Open returns as soon as the stale claude is gone or has been sent SIGKILL;
+		// cmd.Wait reaps it a moment later, which a slow runner (macOS) can stretch.
 		select {
 		case <-exited:
-		default:
+		case <-time.After(waitFor):
 			require.FailNow(t, "the stale claude was still running after Open")
 		}
 		assert.Equal(t, 143, cmd.ProcessState.ExitCode(), "SIGTERM first, so the fake's own exit 143, not a kill")
@@ -383,9 +386,11 @@ func TestSession_Open(t *testing.T) {
 			ChildPID: cmd.Process.Pid, ChildStartedAt: start.Truncate(time.Second),
 		}))
 		r.open(t)
+		// Open returns as soon as the stale claude is gone or has been sent SIGKILL;
+		// cmd.Wait reaps it a moment later, which a slow runner (macOS) can stretch.
 		select {
 		case <-exited:
-		default:
+		case <-time.After(waitFor):
 			require.FailNow(t, "the stale claude was still running after Open")
 		}
 		assert.Equal(t, -1, cmd.ProcessState.ExitCode(), "killed by a signal, not its own exit")
@@ -879,6 +884,28 @@ func TestSession_secrets(t *testing.T) {
 	})
 }
 
+func TestRig_logReaders(t *testing.T) {
+	t.Parallel()
+	t.Run("an empty argv file is no starts, not a panic", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "auto")
+		require.NoError(t, os.WriteFile(r.argv, nil, 0o600))
+		assert.Empty(t, r.starts(t))
+	})
+	t.Run("an empty stdin log is no starts, not a panic", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "auto")
+		require.NoError(t, os.WriteFile(r.log, nil, 0o600))
+		assert.Empty(t, r.stdinLog(t))
+	})
+	t.Run("lines before the first START are ignored", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "auto")
+		require.NoError(t, os.WriteFile(r.argv, []byte("stray\nSTART\n-p\n"), 0o600))
+		assert.Equal(t, [][]string{{"-p"}}, r.starts(t))
+	})
+}
+
 func TestSession_argv(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -1222,4 +1249,56 @@ func TestSession_Open_startFailsAfterSpawnClosesStdin(t *testing.T) {
 		t.Fatal("claude's stdin was never closed")
 	}
 	require.Eventually(t, func() bool { return !processAlive(pid) }, waitFor, 10*time.Millisecond, "the claude is gone")
+}
+
+// TestSession_transcriptEvents runs recorded turns through the whole Session
+// loop and checks the transcript file the loop wrote: v, seq, and one usage
+// event per request, even when Claude repeats a request's id across lines.
+func TestSession_transcriptEvents(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		fixture  string
+		sums     []int
+		requests []string
+	}{
+		{"four requests", "multi_request_turn", []int{7590, 7719, 8374, 8626}, nil},
+		{"repeated request ids", "real_chain_turn", nil, []string{"msg_fake_1", "msg_fake_2", "msg_fake_3"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			r := newRig(t, "auto")
+			fixturePath, err := filepath.Abs(filepath.Join("testdata", "stream", tt.fixture+".jsonl"))
+			require.NoError(t, err)
+			r.cfg.RunnerEnv["FAKECLAUDE_REPLAY"] = fixturePath
+			r.cfg.Run.Prompt = "replay"
+			r.open(t)
+			r.awaitStatus(t, "replayed turn", idleWithTurns(1))
+			events := r.transcript(t)
+			require.NotEmpty(t, events)
+			for i, ev := range events {
+				assert.InDelta(t, 1, ev["v"], 0, "event %d has v:1", i)
+				assert.InDelta(t, i+1, ev["seq"], 0, "seq is 1..n without gaps at event %d", i)
+			}
+			var sums []int
+			var requests []string
+			for _, ev := range r.events(t, string(agent.KindUsage)) {
+				sum := 0
+				for _, k := range []string{"input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"} {
+					n, _ := ev[k].(float64)
+					sum += int(n)
+				}
+				sums = append(sums, sum)
+				id, _ := ev["request"].(string)
+				requests = append(requests, id)
+			}
+			if tt.sums != nil {
+				assert.Equal(t, tt.sums, sums)
+			}
+			if tt.requests != nil {
+				assert.Equal(t, tt.requests, requests)
+			}
+		})
+	}
 }

@@ -105,6 +105,17 @@ func TestApp_runMachineWait(t *testing.T) {
 		assert.Equal(t, "PASS", item.Result.Verdict)
 		assert.Nil(t, item.Error)
 	})
+	t.Run("a child's result data is shown inline", func(t *testing.T) {
+		e := newWaitApp(t)
+		require.NoError(t, machine.NewStore(e.app.paths.State).WriteResultData("boss", "a",
+			&machine.Result{Verdict: "PASS", RecordedAt: testNow()}, nil, []byte(`{"verdict":"PASS"}`)))
+		scriptListing(e, map[string]lifetime.State{"a": lifetime.StateIdle})
+		require.NoError(t, e.app.runMachineWait(t.Context(), []string{"a"}, waitOptions(time.Minute)))
+		item := parseWait(t, e.stdout.String()).Children[0]
+		require.NotNil(t, item.Result)
+		assert.JSONEq(t, `{"verdict":"PASS"}`, string(item.Result.Data))
+		assert.Nil(t, item.Result.DataFile)
+	})
 	t.Run("an idle child with no result finishes on the second poll as missing", func(t *testing.T) {
 		e := newWaitApp(t)
 		polls := scriptListing(e, map[string]lifetime.State{"a": lifetime.StateIdle})

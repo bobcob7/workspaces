@@ -191,7 +191,7 @@ func eventsOf(events []Event, kind string) []Event {
 }
 
 // payloadOf returns ev's payload as T, which must be the kind's pointer type.
-func payloadOf[T any](t *testing.T, ev Event) T {
+func payloadOf[T any](t *testing.T, ev Event) T { //nolint:gocritic // hugeParam: Event is passed by value, as design section 3.4 states.
 	t.Helper()
 	payload, ok := ev.Payload.(T)
 	require.True(t, ok, "payload of %s event has type %T", ev.Kind, ev.Payload)

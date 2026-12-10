@@ -1,0 +1,30 @@
+{"v":1,"seq":1,"time":"2026-12-08T10:00:00Z","step":0,"kind":"start","model":"haiku","runner":"ws","resumed":false}
+{"v":1,"seq":2,"time":"2026-12-08T10:00:01Z","step":0,"kind":"user","text":"Review the plan."}
+{"v":1,"seq":3,"time":"2026-12-08T10:00:02Z","step":0,"kind":"message_in","id":"m-01JFA2C7XK3M9V0T8R4Q6W2B1D","msg_kind":"answer","from":{"kind":"agent","workspace":"plan-auth-1a2b3c4d","relation":"parent"},"reply_to":"m-01JFA2B0","thread":"","subject":"","body":"Use the v2 endpoint.","truncated":false}
+{"v":1,"seq":4,"time":"2026-12-08T10:00:03Z","step":1,"kind":"message_out","id":"m-01JFA2D0Q3W4E5R6T7Y8U9I0O1","msg_kind":"question","to":{"kind":"agent","workspace":"plan-auth-1a2b3c4d","relation":"parent"},"reply_to":"","subject":"API shape","body":"Which endpoint?"}
+{"v":1,"seq":5,"time":"2026-12-08T10:00:04Z","step":1,"kind":"request","messages":3,"tools":9,"estimated_tokens":1200}
+{"v":1,"seq":6,"time":"2026-12-08T10:00:05Z","step":1,"kind":"response","content":"Checking the docs.","reasoning":"","tool_calls":[{"id":"t1","name":"Bash","arguments":"{\"command\":\"ls docs\"}"}],"stop_reason":"tool_use"}
+{"v":1,"seq":7,"time":"2026-12-08T10:00:06Z","step":1,"kind":"tool_result","id":"t1","name":"Bash","ok":true,"bytes":12,"truncated":false,"text":"a.md\nb.md"}
+{"v":1,"seq":8,"time":"2026-12-08T10:00:07Z","step":1,"kind":"usage","input_tokens":1200,"output_tokens":80,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"model":"haiku","request":"msg_01"}
+{"v":1,"seq":9,"time":"2026-12-08T10:00:08Z","step":1,"kind":"notice","about":"mail","text":"1 new message","ids":["m-01JFA2C7XK3M9V0T8R4Q6W2B1D"]}
+{"v":1,"seq":10,"time":"2026-12-08T10:00:09Z","step":1,"kind":"permission_denied","tool":"Bash","input":"rm -rf /"}
+{"v":1,"seq":11,"time":"2026-12-08T10:00:10Z","step":1,"kind":"approval_request","id":"a1","tool":"Bash","reason":"needs approval"}
+{"v":1,"seq":12,"time":"2026-12-08T10:00:11Z","step":1,"kind":"approval","id":"a1","decision":"allow","by":"parent:plan-auth-1a2b3c4d"}
+{"v":1,"seq":13,"time":"2026-12-08T10:00:12Z","step":2,"kind":"retry","attempt":1,"error":"overloaded","wait_ms":500,"endpoint":"api"}
+{"v":1,"seq":14,"time":"2026-12-08T10:00:13Z","step":2,"kind":"response","content":"The endpoint is v2.","reasoning":"","tool_calls":[],"stop_reason":"end_turn"}
+{"v":1,"seq":15,"time":"2026-12-08T10:00:14Z","step":2,"kind":"structured_result","verdict":"PASS","data":{"summary":"all good"},"schema":"sha256:ab12"}
+{"v":1,"seq":16,"time":"2026-12-08T10:00:15Z","step":2,"kind":"result","stop_reason":"end_turn","num_turns":2,"cost_usd":0.0123}
+{"v":1,"seq":17,"time":"2026-12-08T10:00:16Z","step":2,"kind":"usage","input_tokens":900,"output_tokens":40,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"model":"haiku","request":"msg_02"}
+{"v":1,"seq":18,"time":"2026-12-08T10:00:17Z","step":3,"kind":"blocked","reason":"budget exhausted"}
+{"v":1,"seq":19,"time":"2026-12-08T10:00:18Z","step":3,"kind":"interrupted","reason":"daemon restart"}
+{"v":1,"seq":20,"time":"2026-12-08T10:00:19Z","step":3,"kind":"restart","reason":"resumed"}
+{"v":1,"seq":21,"time":"2026-12-08T10:00:20Z","step":3,"kind":"exit","reason":"done"}
+{"v":1,"seq":22,"time":"2026-12-08T10:00:21Z","step":3,"kind":"compaction","reason":"context"}
+{"v":1,"seq":23,"time":"2026-12-08T10:00:22Z","step":3,"kind":"config_warning","reason":"unknown key","message":"ignored"}
+{"v":1,"seq":24,"time":"2026-12-08T10:00:23Z","step":3,"kind":"endpoint_changed","reason":"failover","from_endpoint":"a","to_endpoint":"b"}
+{"v":1,"seq":25,"time":"2026-12-08T10:00:24Z","step":3,"kind":"endpoint_rejected","code":"401","message":"bad key","kept_endpoint":"a"}
+{"v":1,"seq":26,"time":"2026-12-08T10:00:25Z","step":3,"kind":"invalid_call","id":"t2","name":"Foo","error":"unknown tool"}
+{"v":1,"seq":27,"time":"2026-12-08T10:00:26Z","step":3,"kind":"nudge","reason":"no_result"}
+{"v":1,"seq":28,"time":"2026-12-08T10:00:27Z","step":3,"kind":"truncated","reason":"size"}
+{"time":"2026-12-08T10:00:28Z","step":3,"kind":"response","content":"Legacy reply.","reasoning":"","tool_calls":[],"stop_reason":"end_turn"}
+{"v":1,"seq":30,"time":"2026-12-08T10:00:29Z","step":3,"kind":"future_kind","alpha":1,"note":"first string","zeta":"second"}

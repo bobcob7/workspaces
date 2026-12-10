@@ -89,6 +89,8 @@ type Spawn struct {
 	Vars      map[string]string `toml:"vars,omitempty"`
 	Ancestors []string          `toml:"ancestors"`
 	SpawnedAt time.Time         `toml:"spawned_at"`
+	// ResultSchema is the SHA-256 of result-schema.json, "" for none.
+	ResultSchema string `toml:"result_schema,omitempty"`
 }
 
 // Allows reports whether verdict is one of the spawn's pass or fail verdicts.
@@ -104,6 +106,10 @@ type Result struct {
 	RecordedAt time.Time `toml:"recorded_at"`
 	// Report is set when report.md was kept with the result.
 	Report bool `toml:"report"`
+	// Data is set when result.json was kept with the result.
+	Data bool `toml:"data,omitempty"`
+	// SchemaSHA256 is the hash of the schema the data was validated against.
+	SchemaSHA256 string `toml:"schema_sha256,omitempty"`
 }
 
 // OutcomeOf is blocked when verdict is VerdictBlocked and spawn is nil (a
@@ -132,6 +138,9 @@ type Record struct {
 	// ReportPath is report.md's absolute path, or "" when Result is nil or
 	// has no report.
 	ReportPath string
+	// DataPath is result.json's absolute path, or "" when Result is nil or
+	// has no data.
+	DataPath string
 }
 
 // Found reports whether either file exists.

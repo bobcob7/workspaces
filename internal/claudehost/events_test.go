@@ -28,7 +28,7 @@ func asString(t *testing.T, v any) string {
 }
 
 // payloadMap returns ev's payload as a map.
-func payloadMap(t *testing.T, ev agent.Event) map[string]any {
+func payloadMap(t *testing.T, ev agent.Event) map[string]any { //nolint:gocritic // hugeParam: Event is passed by value, as design section 3.4 states.
 	t.Helper()
 	p, ok := ev.Payload.(map[string]any)
 	require.True(t, ok, "payload of %s is %T", ev.Kind, ev.Payload)
@@ -315,4 +315,96 @@ func TestInterruptedEvent(t *testing.T) {
 		assert.True(t, ev.Time.Equal(now))
 		assert.Equal(t, map[string]any{"since": "2026-12-06T11:00:00Z", "reason": "daemon_restart"}, payloadMap(t, ev))
 	})
+}
+
+func TestMapper_usage(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+	usages := func(events []agent.Event) []map[string]any {
+		var out []map[string]any
+		for _, e := range events {
+			if e.Kind == agent.KindUsage {
+				out = append(out, payloadMap(t, e))
+			}
+		}
+		return out
+	}
+	t.Run("a four-request turn yields exactly four usage events", func(t *testing.T) {
+		t.Parallel()
+		var m Mapper
+		var got []agent.Event
+		for _, ev := range fixture(t, "multi_request_turn") {
+			got = append(got, m.Events(ev, 0, now, nil)...)
+		}
+		u := usages(got)
+		require.Len(t, u, 4)
+		var sums []int
+		for _, p := range u {
+			sums = append(sums, tokens(t, p, "input_tokens")+tokens(t, p, "cache_creation_input_tokens")+tokens(t, p, "cache_read_input_tokens"))
+			assert.Equal(t, "claude-haiku-5-5", p["model"])
+		}
+		assert.Equal(t, []int{7590, 7719, 8374, 8626}, sums)
+	})
+	t.Run("lines that repeat a message id do not repeat the usage", func(t *testing.T) {
+		t.Parallel()
+		var m Mapper
+		var got []agent.Event
+		for _, ev := range fixture(t, "real_chain_turn") {
+			got = append(got, m.Events(ev, 0, now, nil)...)
+		}
+		u := usages(got)
+		require.Len(t, u, 3)
+		assert.Equal(t, "msg_fake_1", u[0]["request"])
+		assert.Equal(t, "msg_fake_2", u[1]["request"])
+		assert.Equal(t, "msg_fake_3", u[2]["request"])
+		assert.Equal(t, 13198, u[0]["cache_creation_input_tokens"])
+		assert.Equal(t, 13201, u[1]["cache_read_input_tokens"])
+	})
+	t.Run("the same id after a result is a new request", func(t *testing.T) {
+		t.Parallel()
+		var m Mapper
+		line := `{"type":"assistant","message":{"id":"msg_a","role":"assistant","model":"m","content":[],"usage":{"input_tokens":3,"output_tokens":1}}}`
+		res := `{"type":"result","subtype":"success","is_error":false,"result":"ok","usage":{}}`
+		var got []agent.Event
+		for _, l := range []string{line, line, res, line} {
+			got = append(got, m.Events(parseLine(t, l), 0, now, nil)...)
+		}
+		assert.Len(t, usages(got), 2)
+	})
+	t.Run("a line with no tokens has no usage event", func(t *testing.T) {
+		t.Parallel()
+		var m Mapper
+		got := m.Events(parseLine(t, `{"type":"assistant","message":{"id":"msg_a","role":"assistant","content":[{"type":"text","text":"x"}]}}`), 0, now, nil)
+		assert.Empty(t, usages(got))
+		got = m.Events(parseLine(t, `{"type":"assistant","message":{"id":"msg_a","role":"assistant","content":[],"usage":{}}}`), 0, now, nil)
+		assert.Empty(t, usages(got))
+	})
+	t.Run("a non-assistant line carrying usage has no usage event", func(t *testing.T) {
+		t.Parallel()
+		var m Mapper
+		got := m.Events(parseLine(t, `{"type":"user","message":{"id":"msg_u","role":"user","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":5,"output_tokens":2}}}`), 0, now, nil)
+		assert.Empty(t, usages(got))
+	})
+	t.Run("the request id is redacted", func(t *testing.T) {
+		t.Parallel()
+		var m Mapper
+		got := m.Events(parseLine(t, `{"type":"assistant","message":{"id":"CANARY-id","role":"assistant","model":"CANARY","content":[],"usage":{"input_tokens":3}}}`), 0, now, canaryRedact)
+		u := usages(got)
+		require.Len(t, u, 1)
+		assert.Equal(t, "[redacted]-id", u[0]["request"])
+		assert.Equal(t, "[redacted]", u[0]["model"])
+	})
+	t.Run("the package function maps one line on its own", func(t *testing.T) {
+		t.Parallel()
+		got := Events(parseLine(t, `{"type":"assistant","message":{"id":"msg_a","role":"assistant","content":[],"usage":{"input_tokens":3}}}`), 0, now, nil)
+		assert.Len(t, usages(got), 1)
+	})
+}
+
+// tokens returns p[key] as an int, failing the test when it is not one.
+func tokens(t *testing.T, p map[string]any, key string) int {
+	t.Helper()
+	n, ok := p[key].(int)
+	require.True(t, ok, "%s is %T, not an int", key, p[key])
+	return n
 }

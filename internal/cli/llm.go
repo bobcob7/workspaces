@@ -113,6 +113,7 @@ func guideTopicsFromReview() []string {
 		"machine children",
 		"machine envs",
 		"machine logs",
+		"machine search",
 		"machine rm",
 		"machine roles",
 		"machine roles show",

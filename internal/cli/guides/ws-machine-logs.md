@@ -1,7 +1,8 @@
 # ws machine logs
 
 ```
-ws machine logs [--tail <n>] <workspace>
+ws machine logs [--tail <n>] [--format json|text|markdown] [--kinds <k,k>]
+                [--since <seq>] [--follow [--follow-timeout <duration>]] <workspace>
 ```
 
 Prints the log of a child you started, as JSON. For a child on `ws`'s
@@ -25,16 +26,28 @@ named by its id while its state is kept; otherwise it's
 - To see why a child is `blocked` (`blocked` in the reply). A Claude child
   that Claude Code no longer lists gives a `session not listed by Claude Code`
   warning instead of its log.
-- Not to watch a child while it runs: wait for it with `ws machine wait`
-  as a background command.
+- To watch a child while it runs: `--follow`, as a background command. To
+  wait for it to finish, use `ws machine wait`.
 
 ## Flags
 
 | Flag         | Meaning                                       |
 | ------------ | --------------------------------------------- |
-| `--tail <n>` | The last n events; `0` for all; default `200` |
+| `--tail <n>` | The last n events; `0` for all; default `200`; applied after `--kinds` and `--since` |
+| `--format <f>` | `json` (default), `text` or `markdown`: the last two put the rendering in `text` and `format`, and leave `events` empty |
+| `--kinds a,b` | Only these event kinds |
+| `--since <seq>` | Only events whose `seq` is greater (each event has `v` and `seq`) |
+| `--follow` | Print events as they are written, one JSON object per line, until the child finishes; only for `ws` and headless children, a `--bg` child is `usage` |
+| `--follow-timeout <d>` | How long `--follow` runs at most; default `10m`, max `60m` |
 
 Output is always JSON; `--json` changes nothing.
+
+## Following
+
+`--follow` prints `{"event":{…}}` per event (`{"text":"…"}` with `--format text`
+or `markdown`) and ends with `{"end":"finished"}` when the child has
+recorded a result or is gone, or `{"end":"timeout"}`. Resume with `--since`
+and the last `seq` you saw.
 
 ## JSON output
 
@@ -84,7 +97,7 @@ lines of its log on that environment as `text`, with `"environment"` set and
 | Situation                                         | Error code            | Exit |
 | ------------------------------------------------- | --------------------- | ---- |
 | Run outside a workspace                           | `outside_workspace`   | 2    |
-| No workspace, more than one, or `--tail` negative | `usage`               | 2    |
+| No workspace, more than one, or `--tail`, `--since` or `--follow-timeout` bad, unknown `--format`, or `--follow` on a `--bg` child | `usage`               | 2    |
 | Not a workspace, nor a removed child with state   | `workspace_not_found` | 3    |
 | Not one you started, or theirs                    | `not_descendant`      | 4    |
 | `claude logs` failed; `details.stderr`            | `claude_failed`       | 1    |
@@ -95,4 +108,6 @@ lines of its log on that environment as `text`, with `"environment"` set and
 $ ws machine logs t1-impl-d8efb24f
 $ ws machine logs --tail 20 rn-3f2a9c1e
 $ ws machine logs --tail 0 t1-impl-d8efb24f
+$ ws machine logs --format text --kinds response,tool_result t1-impl-d8efb24f
+$ ws machine logs --follow --since 41 t1-impl-d8efb24f
 ```

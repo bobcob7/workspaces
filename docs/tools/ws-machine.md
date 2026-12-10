@@ -7,11 +7,13 @@ children are started from.
 ## Synopsis
 
 ```
-ws machine spawn [OPTIONS] [--env <name>] [--env-scope <name>]... [--runner claude|ws|claude-headless] [--endpoint <name>] [--role <name> [--var KEY=VALUE]...] [<spec>...] -- "<prompt>" [<claude args>... | --model <m>]
+ws machine spawn [OPTIONS] [--env <name>] [--env-scope <name>]... [--runner claude|ws|claude-headless] [--endpoint <name>] [--role <name> [--var KEY=VALUE]...] [--result-schema PATH|-] [<spec>...] -- "<prompt>" [<claude args>... | --model <m>]
 ws machine wait [--any] [--timeout <duration>] <WORKSPACE>...
-ws machine result <VERDICT> [--file <path> | --file -]
+ws machine result <VERDICT> [--file <path> | --file -] [--data <path> | --data -]
+ws machine result --schema
 ws machine children [--all]
-ws machine logs [--tail <n>] <WORKSPACE>
+ws machine logs [--tail <n>] [--format json|text|markdown] [--kinds <k,k>] [--since <seq>] [--follow [--follow-timeout <duration>]] <WORKSPACE>
+ws machine search [--child <WORKSPACE>]... [--kinds <k,k>] [--limit <n>] <REGEXP>
 ws machine rm [--dry-run] [--keep-children] (<WORKSPACE>... | --all)
 ws machine envs
 ws machine roles
@@ -91,11 +93,15 @@ The **result object**, used by `wait`, `children`, and `result`:
 ```json
 {"verdict": "PASS", "outcome": "pass",
  "report": "/…/state/orch-1a2b3c4d/machine/t1-impl-d8efb24f/report.md",
- "recorded_at": "2026-11-06T18:04:05Z"}
+ "recorded_at": "2026-11-06T18:04:05Z",
+ "data": null, "data_file": null}
 ```
 
 `report` is the stored copy's absolute path, or `null` when no report was
-given. Read it with your file tools.
+given. Read it with your file tools. `data` is the child's structured
+result data (`ws machine result --data`): inline when it is at most 16 KiB,
+else `null` with `data_file` the path of the stored copy; both are `null`
+when the child recorded no data.
 
 ## ws machine spawn
 
@@ -112,6 +118,7 @@ instead, as described under [Runners](#runners).
 | `--hidden`          | Hide the workspace from `ws list` and the desktop app's default views. Off by default: children show in the workspace tree |
 | `--role <name>`     | Start the child from this role: its prompt template, model, `claude` arguments, and verdicts |
 | `--var KEY=VALUE`   | A value for the role's prompt; repeatable; only with `--role` |
+| `--result-schema PATH\|-` | A JSON Schema (2020-12) the child's result data must match: a file, `-` for stdin, or inline JSON. Default: the role's `result_schema` in `[runner.roles.<role>]`, else none. See below |
 | `--env <name>`      | Start the child on this environment, one `ws machine envs` lists; default: this machine |
 | `--env-scope <name>` | Narrow the child's scope to these environments, a subset of yours; repeatable |
 | `--runner claude\|ws\|claude-headless` | Which agent runs the child. Default: the role's `runner` in `[runner.roles]`, else `claude` |
@@ -140,6 +147,18 @@ Without `--role`, the prompt after `--` is required (`usage`).
    verdicts.
 
 Every check in steps 1 and 2 happens before anything is created.
+
+**With `--result-schema`** (or a role's `result_schema`, a path relative to
+the machine roles directory or inline JSON): `spawn` reads and compiles the
+schema before anything is created, so a schema that is not valid 2020-12,
+is over 64 KiB, or has a `$ref` that isn't local (`#…`) is `usage` and
+creates nothing. It also refuses the schema with `--env` to another
+environment. Once the child has started, `spawn` stores the schema as the
+child's `result-schema.json` and its hash in `spawn.toml`, and appends to
+the child's prompt: the child records its verdict with
+`ws machine result <VERDICT> --file <report> --data <json-file>`, and the
+data must match the schema printed by `ws machine result --schema`.
+Works for `--runner claude`, `ws` and `claude-headless` children.
 
 Prints `ws claude --json`'s object plus `role`, `runner` and `model`:
 `{"id", "session", "path", "parent", "repos", "warnings", "role", "runner", "model", "ws_runner"}`.
@@ -234,7 +253,8 @@ its output when it exits.
      "status": "idle", "finished": true, "outcome": "pass",
      "result": {"verdict": "PASS", "outcome": "pass",
                 "report": "/…/state/orch-1a2b3c4d/machine/t1-impl-d8efb24f/report.md",
-                "recorded_at": "2026-11-06T18:04:05Z"},
+                "recorded_at": "2026-11-06T18:04:05Z",
+                "data": null, "data_file": null},
      "environment": "local", "error": null},
     {"id": "t2-impl-3be0a9c1", "session": "a71c09f2", "role": "implementer",
      "status": "working", "finished": false, "outcome": "pending", "result": null,
@@ -276,6 +296,9 @@ waits on it. Run it as your last step.
 | --------------- | --------------------------------------------------------------- |
 | `--file <path>` | Copy this file as the report; 1 byte to 1 MiB                   |
 | `--file -`      | Read the report from stdin                                      |
+| `--data <path>` | Structured result data, JSON, up to 256 KiB; with a result schema it must match it |
+| `--data -`      | Read the data from stdin                                        |
+| `--schema`      | Print the schema the caller was spawned with, `{"schema": …}` or `null`, and record nothing |
 
 `VERDICT` is 1-32 characters of letters, digits, and `_`, starting with a
 letter, and is stored in upper case (`pass` becomes `PASS`). If the
@@ -289,11 +312,24 @@ the question. Its outcome is `blocked`. Only a later `ws machine result`
 clears it. Anywhere else `BLOCKED` is `result_invalid`
 ([0057](../adrs/0057-loop-visibility-and-blocked-runs.md)).
 
+**Structured data.** With a result schema (`spawn --result-schema`, or a
+role's `result_schema`) the caller must give `--data`; `ws` validates it
+and on failure exits 2 with `result_invalid` and `details.errors`, at most
+20 `{"path": "/findings/0/line", "message": "…"}`, and records nothing, so
+the caller can fix the data and retry. If the schema's top-level
+`properties.verdict` exists, the data's `verdict` must equal the verdict
+argument (`result_mismatch`). Data over 256 KiB is `message_too_large`.
+Without a schema `--data` is accepted when it is valid JSON. The data is
+stored as `result.json` (0600) beside the report, `result.toml` gains
+`data = true` and `schema_sha256`, and when the caller has a transcript a
+`structured_result` event is appended to it.
+
 ```json
 {"id": "t1-impl-d8efb24f", "root": "orch-1a2b3c4d", "role": "implementer",
  "result": {"verdict": "PASS", "outcome": "pass",
             "report": "/…/state/orch-1a2b3c4d/machine/t1-impl-d8efb24f/report.md",
-            "recorded_at": "2026-11-06T18:04:05Z"},
+            "recorded_at": "2026-11-06T18:04:05Z",
+            "data": null, "data_file": null},
  "warnings": []}
 ```
 
@@ -329,6 +365,40 @@ doesn't know runner sessions (`rn-…`). A remote child's reply has
 tail or to fit the reply. `blocked` is the session's block, or `null`. A
 Claude child that Claude Code doesn't list gets the warning `session not
 listed by Claude Code` instead of its text.
+
+`--format text|markdown` puts a rendering of the events in `text` (and
+`format`) and leaves `events` empty. `--kinds a,b` keeps those kinds and
+`--since SEQ` the events whose `seq` is greater; `--tail` applies after
+both. `--follow` (only for `ws` runner and headless children; a `--bg`
+child is a `usage` error) prints the events so far and then each new one,
+one JSON object per line (`{"event":{…}}`, or `{"text":"…"}` for the other
+formats), until the child is gone or has recorded a result, or
+`--follow-timeout` (default 10m, at most 60m) passes. The last line is
+`{"end":"finished"}` or `{"end":"timeout"}`.
+
+## ws machine search
+
+Searches the transcripts of your workspace and its descendants, removed ones
+included, for events whose payload text matches `REGEXP` (a Go regular
+expression). Each hit is one event: its workspace `id`, its `seq`, `time`,
+`kind`, and a `snippet` of up to 160 characters around the first match.
+`--child` narrows the search to named descendants; `--kinds` keeps only some
+event kinds; `--limit` caps the hits (default 50, at most 500). The envelope
+fields `v`, `seq`, `time`, `step` and `kind` are never matched.
+
+A search reads at most 256 MiB of transcripts per call. When it stops there,
+or when hits were left past `--limit`, `more` is `true`. A transcript line
+over 64 KiB, or one that isn't JSON, is skipped with a warning.
+
+| Option | Description |
+| --- | --- |
+| `--child <WORKSPACE>` | Search only this descendant; repeatable. Named as `ws machine logs` names one; not one of yours is `not_descendant` |
+| `--kinds a,b` | Only these event kinds |
+| `--limit <n>` | At most `n` hits, from 1 to 500; default `50` |
+
+Output is always JSON: `{"hits": [{"id", "seq", "time", "kind", "snippet"}], "more", "warnings"}`.
+A bad regular expression, a `--limit` outside 1 to 500, or an empty kind in
+`--kinds` is a `usage` error.
 
 ## ws machine rm
 
@@ -688,8 +758,11 @@ Exit codes for `ws machine wiki` are in [Errors](#errors).
 | Situation                                       | Error code          | Exit |
 | ----------------------------------------------- | ------------------- | ---- |
 | Run outside a workspace (every command but `roles`) | `outside_workspace` | 2 |
+| `spawn --result-schema` (or a role's `result_schema`): a schema that is unreadable, over 64 KiB, not valid 2020-12 or has a non-local `$ref`, or a schema with `--env` to another environment | `usage` | 2 |
 | `spawn` without a prompt and without `--role`; `--var` without `--role`, a `--var` not in the role's `vars`, a bad or duplicate `--var`, or a role prompt that doesn't render; `rm` with neither workspaces nor `--all`, or both; `wait` with no workspace or a `--timeout` that isn't positive; `roles add` without `--description` or a prompt; `roles edit` with nothing to change; `--prompt-file` and `-` together; `--vars` with `--no-vars`, `--claude-arg` with `--no-claude-args` | `usage` | 2 |
-| `result`: a malformed verdict, a verdict not in the role's lists, or a report that is empty, over 1 MiB, or unreadable | `result_invalid` | 2 |
+| `result`: a malformed verdict, a verdict not in the role's lists, a report that is empty, over 1 MiB, or unreadable, or `--data` that is missing (with a schema), not JSON, or doesn't match the schema | `result_invalid` | 2 |
+| `result --data`: its `verdict` differs from the verdict argument | `result_mismatch` | 2 |
+| `result --data`: over 256 KiB | `message_too_large` | 2 |
 | `result BLOCKED`: from anything but a loop run's own workspace, or without `--file` | `result_invalid` | 2 |
 | `roles add` and `edit`: an invalid name, description, verdict, var name, or `claude_args`, the same verdict in `pass` and `fail`, an empty `pass` or `fail`, or a prompt that is blank, doesn't parse, or doesn't render with its `vars` | `role_invalid` | 2 |
 | `spawn --role`, `roles show`, `edit`, `rm`: no role has the name | `role_unknown` | 3 |
