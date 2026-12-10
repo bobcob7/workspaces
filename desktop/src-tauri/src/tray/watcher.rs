@@ -1,12 +1,16 @@
 //! Feeds each listing to the attention step, and lists by itself when the
 //! frontend hasn't for a while, as when the window is closed (ADR 0050).
 
-use super::attention::{self, Attention, Candidate, Event, LoopSnapshot, Snapshot};
+use super::attention::{
+    self, Attention, Candidate, Event, LoopSnapshot, MailSnapshot, OpenMail, Snapshot,
+};
 use super::view::TrayView;
 #[cfg(feature = "desktop")]
 use crate::commands::AppState;
+use crate::mail::MailBatch;
 use crate::model::Entry;
 use crate::reviews::store::NotificationSettings;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 #[cfg(feature = "desktop")]
@@ -37,6 +41,14 @@ pub struct Watcher {
 struct Inner {
     snapshot: Snapshot,
     loop_snapshot: LoopSnapshot,
+    mail_snapshot: MailSnapshot,
+    /// The open mail seen in watch batches, by id; one that gets answered,
+    /// cancelled or expires leaves it.
+    open_mail: BTreeMap<String, OpenMail>,
+    /// The (workspace, environment) pairs a watch task runs for.
+    watching: BTreeSet<(String, String)>,
+    /// The last listing's entries, to name the workspace a message is about.
+    last_entries: Vec<Entry>,
     last_observed_ms: Option<i64>,
     last_view: Option<TrayView>,
 }
@@ -57,8 +69,45 @@ impl Watcher {
         inner.snapshot = snapshot;
         inner.loop_snapshot = loop_snapshot;
         inner.last_observed_ms = Some(now_ms);
+        inner.last_entries = entries.to_vec();
         events.extend(loop_events);
         Observed { candidates, events }
+    }
+
+    /// The events for a batch of `ws message watch` (design §7.3): the batch
+    /// updates the open mail, then every open message is stepped, so a
+    /// question to an agent raises once it has been open long enough, also on
+    /// an empty batch (the watch hands one over each time a call times out).
+    /// One event per message id, named from the last listing.
+    pub fn observe_batch(&self, batch: &MailBatch, now_ms: i64) -> Vec<Event> {
+        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        for message in &batch.messages {
+            match message.open_mail() {
+                Some(open) => inner.open_mail.insert(message.id.clone(), open),
+                None => inner.open_mail.remove(&message.id),
+            };
+        }
+        let open: Vec<OpenMail> = inner.open_mail.values().cloned().collect();
+        let (snapshot, events) =
+            attention::mail_step(&inner.mail_snapshot, &open, &inner.last_entries, now_ms);
+        inner.mail_snapshot = snapshot;
+        events
+    }
+
+    /// True when no watch task runs for the workspace yet; the caller then
+    /// owns it until `release_watch`.
+    pub fn claim_watch(&self, workspace: &str, environment: &str) -> bool {
+        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        inner
+            .watching
+            .insert((workspace.to_string(), environment.to_string()))
+    }
+
+    pub fn release_watch(&self, workspace: &str, environment: &str) {
+        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        inner
+            .watching
+            .remove(&(workspace.to_string(), environment.to_string()));
     }
 
     /// True, and remembers `view`, when it differs from the last one.
@@ -113,6 +162,7 @@ pub async fn watch_forever(app: AppHandle) {
         if !state.watcher.is_stale(crate::commands::now_ms()) {
             continue;
         }
+        let mut listing_entries = Vec::new();
         match crate::commands::list(&state.runner, state.jobs_dir.as_deref(), &state.pr_links).await
         {
             Ok(listing) => {
@@ -120,10 +170,82 @@ pub async fn watch_forever(app: AppHandle) {
                     .watcher
                     .observe(&listing.entries, crate::commands::now_ms());
                 super::publish(&app, &observed);
+                listing_entries = listing.entries;
             }
             Err(err) => eprintln!("tray: listing failed: {}: {}", err.code, err.message),
         }
+        spawn_mail_watches(&app, &state, &listing_entries);
     }
+}
+
+/// How long a failed mail watch waits before its workspace may be watched again.
+#[cfg(feature = "desktop")]
+const WATCH_RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Starts one `mail_watch` loop for each tracked workspace that has none, and
+/// feeds each batch to the attention step. A loop that fails (the daemon is
+/// down) is released and started again by a later listing.
+#[cfg(feature = "desktop")]
+fn spawn_mail_watches(app: &AppHandle, state: &AppState, entries: &[Entry]) {
+    for entry in entries {
+        let Some(workspace) = entry.workspace_id.clone() else {
+            continue;
+        };
+        let environment = crate::pty::remote_env(Some(entry.environment.as_str()))
+            .unwrap_or_default()
+            .to_string();
+        if !state.watcher.claim_watch(&workspace, &environment) {
+            continue;
+        }
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let state = app.state::<AppState>();
+            run_mail_watch(
+                &state.runner,
+                &state.watcher,
+                &workspace,
+                &environment,
+                crate::commands::now_ms,
+                |events| super::publish_events(&app, events),
+                WATCH_RETRY_DELAY,
+            )
+            .await;
+        });
+    }
+}
+
+/// Watches one claimed workspace until its watch fails, then releases the
+/// claim. The watch starts after the mailbox's latest seq, so the history that
+/// was there when the app started is not announced again as new; every return
+/// of the watch, with messages or without, steps the open mail, so a question
+/// to an agent raises once it has been open long enough even when nothing else
+/// arrives. A failure keeps the claim for `retry_delay` first, so a failing
+/// daemon is retried at that pace and not on every listing.
+#[cfg(any(feature = "desktop", test))]
+async fn run_mail_watch(
+    runner: &crate::runner::Runner,
+    watcher: &Watcher,
+    workspace: &str,
+    environment: &str,
+    now_ms: impl Fn() -> i64,
+    mut publish: impl FnMut(&[Event]),
+    retry_delay: Duration,
+) {
+    let env = (!environment.is_empty()).then_some(environment);
+    let outcome = async {
+        let after = crate::mail::latest_seq(runner, workspace, env).await?;
+        crate::mail::watch_ticking(runner, workspace, env, after, |batch| {
+            publish(&watcher.observe_batch(&batch, now_ms()));
+            true
+        })
+        .await
+    }
+    .await;
+    if let Err(err) = outcome {
+        eprintln!("tray: watching mail failed: {}: {}", err.code, err.message);
+        tokio::time::sleep(retry_delay).await;
+    }
+    watcher.release_watch(workspace, environment);
 }
 
 #[cfg(test)]
@@ -279,6 +401,200 @@ mod tests {
         assert!(watcher.observe(&back, 8_000).events.is_empty());
         let third = watcher.observe(&back, 12_000);
         assert_eq!(third.events, vec![event(key, Attention::NeedsInput)]);
+    }
+
+    #[test]
+    fn observe_batch_names_the_entry_of_the_last_listing() {
+        let watcher = Watcher::default();
+        let mut listed = entry("w1", Status::Working);
+        listed.name = "Fix login".to_string();
+        watcher.observe(&[listed], 0);
+        let events = watcher.observe_batch(
+            &batch(vec![batch_message("m-1", "question", "queued")]),
+            5_000,
+        );
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].name, "Fix login");
+    }
+
+    fn batch_message(id: &str, kind: &str, state: &str) -> crate::mail::MailMessage {
+        let party = |kind: &str, workspace: &str| crate::mail::MailParty {
+            kind: kind.to_string(),
+            workspace: workspace.to_string(),
+            environment: String::new(),
+        };
+        crate::mail::MailMessage {
+            id: id.to_string(),
+            seq: 1,
+            thread: id.to_string(),
+            reply_to: None,
+            kind: kind.to_string(),
+            from: party("agent", "w1"),
+            to: party("person", ""),
+            subject: String::new(),
+            body: "v1 or v2?".to_string(),
+            data: None,
+            options: Vec::new(),
+            decision: None,
+            state: state.to_string(),
+            created_at: "1970-01-01T00:00:01Z".to_string(),
+            expires_at: None,
+        }
+    }
+
+    fn batch(messages: Vec<crate::mail::MailMessage>) -> crate::mail::MailBatch {
+        crate::mail::MailBatch {
+            workspace: "w1".to_string(),
+            environment: String::new(),
+            messages,
+            next_seq: 1,
+        }
+    }
+
+    #[test]
+    fn observe_batch_raises_an_open_question_once_per_id() {
+        let watcher = Watcher::default();
+        let first = watcher.observe_batch(
+            &batch(vec![batch_message("m-1", "question", "queued")]),
+            5_000,
+        );
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].attention, Attention::NeedsInput);
+        let again = watcher.observe_batch(
+            &batch(vec![batch_message("m-1", "question", "queued")]),
+            6_000,
+        );
+        assert!(again.is_empty());
+        let other = watcher.observe_batch(
+            &batch(vec![batch_message("m-2", "question", "queued")]),
+            7_000,
+        );
+        assert_eq!(other.len(), 1);
+    }
+
+    #[test]
+    fn observe_batch_ignores_notes_and_answered_questions() {
+        let watcher = Watcher::default();
+        let events = watcher.observe_batch(
+            &batch(vec![
+                batch_message("m-1", "note", "queued"),
+                batch_message("m-2", "question", "answered"),
+            ]),
+            5_000,
+        );
+        assert!(events.is_empty());
+    }
+
+    #[test]
+    fn observe_batch_keeps_a_question_to_an_agent_until_it_ages() {
+        let watcher = Watcher::default();
+        let mut ask = batch_message("m-1", "question", "queued");
+        ask.to = crate::mail::MailParty {
+            kind: "agent".to_string(),
+            workspace: "w2".to_string(),
+            environment: String::new(),
+        };
+        ask.from = crate::mail::MailParty {
+            kind: "person".to_string(),
+            workspace: String::new(),
+            environment: String::new(),
+        };
+        assert!(watcher.observe_batch(&batch(vec![ask]), 2_000).is_empty());
+        let late = watcher.observe_batch(&batch(Vec::new()), 1_000 + attention::QUESTION_OPEN_MS);
+        assert_eq!(
+            late.len(),
+            1,
+            "an earlier batch's open question still ages in"
+        );
+    }
+
+    #[test]
+    fn observe_batch_drops_a_question_closed_by_a_later_batch() {
+        for closed in ["answered", "cancelled", "expired"] {
+            let watcher = Watcher::default();
+            let agent_to = crate::mail::MailParty {
+                kind: "agent".to_string(),
+                workspace: "w2".to_string(),
+                environment: String::new(),
+            };
+            let mut ask = batch_message("m-1", "question", "queued");
+            ask.to = agent_to.clone();
+            assert!(watcher.observe_batch(&batch(vec![ask]), 2_000).is_empty());
+            let mut done = batch_message("m-1", "question", closed);
+            done.to = agent_to;
+            watcher.observe_batch(&batch(vec![done]), 3_000);
+            let late =
+                watcher.observe_batch(&batch(Vec::new()), 1_000 + attention::QUESTION_OPEN_MS);
+            assert!(late.is_empty(), "a {closed} question must not raise");
+        }
+    }
+
+    const DOWN: &str =
+        r#"echo '{"error":{"code":"daemon_unavailable","message":"no daemon"}}' >&2; rc=1"#;
+    const QUESTION_TO_AGENT: &str = r#"{"id":"m-01JFA2C7XK3M9V0T8R4Q6W2B1D","seq":5,"thread":"m-01JFA2C7XK3M9V0T8R4Q6W2B1D","reply_to":null,"kind":"question","from":{"kind":"person","workspace":"","environment":""},"to":{"kind":"agent","workspace":"w2","environment":""},"subject":"","body":"v1?","data":null,"options":[],"decision":null,"state":"queued","created_at":"2026-12-08T10:01:55Z","expires_at":null}"#;
+
+    #[tokio::test]
+    async fn mail_watch_starts_after_the_latest_seq_and_retries_late() {
+        let list = format!(r#"echo '{{"messages":[{QUESTION_TO_AGENT}],"warnings":[]}}'"#);
+        let (dir, runner) = crate::test_support::scripted_ws(&[&list, DOWN]);
+        let watcher = Watcher::default();
+        assert!(watcher.claim_watch("w1", ""));
+        let delay = Duration::from_millis(300);
+        let started = std::time::Instant::now();
+        run_mail_watch(&runner, &watcher, "w1", "", || 0, |_| {}, delay).await;
+        assert!(
+            started.elapsed() >= delay,
+            "a failed watch waits before it releases"
+        );
+        let calls = crate::test_support::ws_calls(&dir);
+        assert!(calls[0].starts_with("message list"), "{calls:?}");
+        assert!(
+            calls[1].contains("--after-seq=5"),
+            "history is not replayed: {calls:?}"
+        );
+        assert!(watcher.claim_watch("w1", ""), "the claim is released");
+    }
+
+    #[tokio::test]
+    async fn mail_watch_ages_a_question_to_an_agent_on_an_empty_return() {
+        let empty_list = r#"echo '{"messages":[]}'"#;
+        let first = format!(r#"echo '{{"messages":[{QUESTION_TO_AGENT}],"next_seq":5}}'"#);
+        let empty = r#"echo '{"messages":[],"next_seq":5}'"#;
+        let (_dir, runner) = crate::test_support::scripted_ws(&[empty_list, &first, empty, DOWN]);
+        let created = crate::stats::time::parse_utc_ms("2026-12-08T10:01:55Z").unwrap();
+        let times = [created + 1_000, created + attention::QUESTION_OPEN_MS];
+        let tick = std::cell::Cell::new(0);
+        let watcher = Watcher::default();
+        let mut raised = Vec::new();
+        run_mail_watch(
+            &runner,
+            &watcher,
+            "w1",
+            "",
+            || {
+                let i = tick.get();
+                tick.set(i + 1);
+                times[i.min(1)]
+            },
+            |events| raised.push(events.len()),
+            Duration::ZERO,
+        )
+        .await;
+        assert_eq!(
+            raised,
+            vec![0, 1],
+            "the empty return raises the aged question"
+        );
+    }
+
+    #[test]
+    fn claim_watch_is_granted_once_per_workspace_and_environment() {
+        let watcher = Watcher::default();
+        assert!(watcher.claim_watch("w1", ""));
+        assert!(!watcher.claim_watch("w1", ""));
+        assert!(watcher.claim_watch("w1", "box"));
+        watcher.release_watch("w1", "");
+        assert!(watcher.claim_watch("w1", ""));
     }
 
     #[test]

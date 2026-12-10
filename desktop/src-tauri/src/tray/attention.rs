@@ -267,6 +267,91 @@ pub fn loop_step(
     (next, events)
 }
 
+/// How long a question may stay open before it raises attention.
+pub const QUESTION_OPEN_MS: i64 = 10 * 60 * 1_000;
+
+/// A message that waits for an answer, as the mail attention sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenMail {
+    pub id: String,
+    /// `question` or `approval_request`; others never raise attention.
+    pub kind: String,
+    /// The workspace on the other end, and its environment ("" is local).
+    pub workspace: String,
+    pub environment: String,
+    pub body: String,
+    /// The addressee is the person (not another agent).
+    pub to_person: bool,
+    /// When it was sent (ms since the epoch); None when unparseable.
+    pub created_ms: Option<i64>,
+}
+
+/// The message ids already announced; never pruned within a run.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MailSnapshot {
+    pub notified: BTreeSet<String>,
+}
+
+/// Attention for open mail (design §7.3): a `question` or `approval_request`
+/// to the person raises it at once; a question to an agent that nobody has
+/// answered for QUESTION_OPEN_MS does too. One event per message id.
+pub fn mail_step(
+    prev: &MailSnapshot,
+    open: &[OpenMail],
+    entries: &[Entry],
+    now_ms: i64,
+) -> (MailSnapshot, Vec<Event>) {
+    let mut next = prev.clone();
+    let mut events = Vec::new();
+    for mail in open {
+        if next.notified.contains(&mail.id) || !raises(mail, now_ms) {
+            continue;
+        }
+        let entry = entries.iter().find(|entry| {
+            entry.workspace_id.as_deref() == Some(mail.workspace.as_str())
+                && environment_of(entry) == environment_name(&mail.environment)
+        });
+        if entry.is_some_and(is_unreliable) {
+            continue;
+        }
+        next.notified.insert(mail.id.clone());
+        events.push(Event {
+            key: entry.map_or_else(|| mail.workspace.clone(), |entry| entry.key.clone()),
+            name: entry.map_or_else(|| mail.workspace.clone(), |entry| entry.name.clone()),
+            snippet: first_line(&mail.body)
+                .map(|line| truncate(line, SNIPPET_MAX))
+                .unwrap_or_default(),
+            attention: Attention::NeedsInput,
+        });
+    }
+    (next, events)
+}
+
+/// Whether open mail raises attention now: a question or approval request to
+/// the person, or a question to an agent open for QUESTION_OPEN_MS.
+fn raises(mail: &OpenMail, now_ms: i64) -> bool {
+    match (mail.kind.as_str(), mail.to_person) {
+        ("question" | "approval_request", true) => true,
+        ("question", false) => mail
+            .created_ms
+            .is_some_and(|created| now_ms - created >= QUESTION_OPEN_MS),
+        _ => false,
+    }
+}
+
+fn environment_of(entry: &Entry) -> &str {
+    environment_name(&entry.environment)
+}
+
+/// "" and "local" both name this machine.
+fn environment_name(environment: &str) -> &str {
+    if environment.is_empty() {
+        "local"
+    } else {
+        environment
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod testing {
     use crate::model::{Entry, Kind, Status};
@@ -323,6 +408,119 @@ mod tests {
             active_at: String::new(),
             loop_raised: false,
         }
+    }
+
+    fn open_mail(id: &str, kind: &str, to_person: bool, created_ms: Option<i64>) -> OpenMail {
+        OpenMail {
+            id: id.to_string(),
+            kind: kind.to_string(),
+            workspace: "w1".to_string(),
+            environment: String::new(),
+            body: "v1 or v2?\nmore".to_string(),
+            to_person,
+            created_ms,
+        }
+    }
+
+    #[test]
+    fn mail_step_raises_a_question_to_the_person_once() {
+        let entries = [entry("w1", Status::Working)];
+        let open = [open_mail("m-1", "question", true, Some(0))];
+        let (snap, events) = mail_step(&MailSnapshot::default(), &open, &entries, 1_000);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].key, "w1");
+        assert_eq!(events[0].name, "w1");
+        assert_eq!(events[0].snippet, "v1 or v2?");
+        assert_eq!(events[0].attention, Attention::NeedsInput);
+        let (_, again) = mail_step(&snap, &open, &entries, 2_000);
+        assert!(again.is_empty());
+    }
+
+    #[test]
+    fn mail_step_raises_an_approval_request_to_the_person() {
+        let open = [open_mail("m-2", "approval_request", true, None)];
+        let (_, events) = mail_step(&MailSnapshot::default(), &open, &[], 0);
+        assert_eq!(events.len(), 1);
+        // No entry for the workspace: the workspace id names it.
+        assert_eq!(events[0].key, "w1");
+        assert_eq!(events[0].name, "w1");
+    }
+
+    #[test]
+    fn mail_step_ignores_other_kinds_for_the_person() {
+        let open = [
+            open_mail("m-3", "note", true, Some(0)),
+            open_mail("m-4", "instruction", true, Some(0)),
+        ];
+        let (snap, events) = mail_step(&MailSnapshot::default(), &open, &[], 0);
+        assert!(events.is_empty());
+        assert!(snap.notified.is_empty());
+    }
+
+    #[test]
+    fn mail_step_raises_a_question_to_an_agent_only_after_ten_minutes() {
+        let open = [open_mail("m-5", "question", false, Some(1_000))];
+        let (snap, early) = mail_step(
+            &MailSnapshot::default(),
+            &open,
+            &[],
+            1_000 + QUESTION_OPEN_MS - 1,
+        );
+        assert!(early.is_empty());
+        assert!(snap.notified.is_empty());
+        let (snap, late) = mail_step(&snap, &open, &[], 1_000 + QUESTION_OPEN_MS);
+        assert_eq!(late.len(), 1);
+        let (_, never_again) = mail_step(&snap, &open, &[], 1_000 + 2 * QUESTION_OPEN_MS);
+        assert!(never_again.is_empty());
+    }
+
+    #[test]
+    fn mail_step_never_raises_a_question_to_an_agent_without_a_created_time() {
+        // A timestamp the desktop could not parse leaves created_ms None; the
+        // question then stays quiet however long it has been open.
+        let open = [open_mail("m-7", "question", false, None)];
+        let (snap, events) = mail_step(
+            &MailSnapshot::default(),
+            &open,
+            &[],
+            1_000 * QUESTION_OPEN_MS,
+        );
+        assert!(events.is_empty());
+        assert!(snap.notified.is_empty());
+    }
+
+    #[test]
+    fn mail_step_does_not_age_an_approval_request_to_an_agent() {
+        let open = [open_mail("m-6", "approval_request", false, Some(0))];
+        let (_, events) = mail_step(&MailSnapshot::default(), &open, &[], 3 * QUESTION_OPEN_MS);
+        assert!(events.is_empty());
+    }
+
+    #[test]
+    fn mail_step_names_the_entry_of_the_same_environment() {
+        let local = entry("w1", Status::Working);
+        let mut remote = entry("box/w1", Status::Working);
+        remote.workspace_id = Some("w1".to_string());
+        remote.environment = "box".to_string();
+        remote.name = "remote one".to_string();
+        let mut mail = open_mail("m-7", "question", true, Some(0));
+        mail.environment = "box".to_string();
+        let (_, events) = mail_step(&MailSnapshot::default(), &[mail], &[local, remote], 0);
+        assert_eq!(events[0].key, "box/w1");
+        assert_eq!(events[0].name, "remote one");
+    }
+
+    #[test]
+    fn mail_step_skips_an_unreliable_remote_entry() {
+        let mut remote = entry("box/w1", Status::Working);
+        remote.workspace_id = Some("w1".to_string());
+        remote.environment = "box".to_string();
+        remote.environment_online = false;
+        let mut mail = open_mail("m-8", "question", true, Some(0));
+        mail.environment = "box".to_string();
+        let (snap, events) = mail_step(&MailSnapshot::default(), &[mail], &[remote], 0);
+        assert!(events.is_empty());
+        assert!(snap.notified.is_empty());
     }
 
     fn loop_entry(key: &str, attention: Option<&str>) -> Entry {

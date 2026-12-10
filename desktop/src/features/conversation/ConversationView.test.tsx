@@ -236,3 +236,176 @@ describe("ConversationView stays on the latest message", () => {
     expect(screen.queryByRole("button", { name: "Jump to latest" })).not.toBeInTheDocument();
   });
 });
+
+describe("ConversationView messages and approvals", () => {
+  const messageItem: ConversationItem = {
+    kind: "message",
+    id: "mi",
+    at: null,
+    direction: "in",
+    from: "parent plan-1",
+    messageKind: "instruction",
+    messageId: "m-1",
+    text: "Use the cache",
+  };
+  const outItem: ConversationItem = { ...messageItem, id: "mo", direction: "out", from: "person", messageKind: "answer", text: "Done it" };
+  const approval = {
+    id: "m-9",
+    seq: 9,
+    thread: "m-9",
+    replyTo: null,
+    kind: "approval_request",
+    from: { kind: "agent", workspace: "w1", environment: "" },
+    to: { kind: "person", workspace: "", environment: "" },
+    subject: "Edit a.go",
+    body: "",
+    data: { tool: "Edit", input: "{\"file\":\"a.go\"}", request_id: "r1" },
+    options: [],
+    decision: null,
+    state: "delivered",
+    createdAt: "2026-12-08T10:00:00Z",
+    expiresAt: null,
+  };
+  const renderRunner = (list: readonly ConversationItem[], mail: readonly (typeof approval)[] = []) => {
+    const api = fakeApi({
+      readTranscript: vi.fn().mockResolvedValue({ items: list, next: 100, reset: false, dropped: 0, found: true }),
+      mailList: vi.fn().mockResolvedValue(mail),
+    });
+    renderWithStore(
+      <ConversationView sessionId="s1" workspaceId="w1" status="idle" detail={null} onShowTerminal={vi.fn()} mailWorkspaceId="w1" />,
+      testStore({ api }),
+    );
+    return api;
+  };
+
+  it("labels a message row with its direction, sender and kind", async () => {
+    renderRunner([messageItem, outItem]);
+    const incoming = await screen.findByRole("group", { name: "Message from parent plan-1" });
+    expect(incoming).toHaveTextContent("instruction");
+    expect(incoming).toHaveTextContent("Use the cache");
+    const outgoing = screen.getByRole("group", { name: "Message to person" });
+    expect(outgoing).toHaveTextContent("Done it");
+  });
+
+  it("heads a message row with its direction, sender and kind", async () => {
+    renderRunner([messageItem, outItem]);
+    const incoming = await screen.findByRole("group", { name: "Message from parent plan-1" });
+    expect(incoming).toHaveTextContent("From parent plan-1 · instruction");
+    expect(screen.getByRole("group", { name: "Message to person" })).toHaveTextContent("To person · answer");
+  });
+
+  it("disables both buttons while a decision is being sent, and sends it once", async () => {
+    const api = renderRunner([], [approval]);
+    vi.mocked(api.mailReply).mockImplementation(() => new Promise(() => undefined));
+    const allow = await screen.findByRole("button", { name: "Allow" });
+    await userEvent.click(allow);
+    expect(allow).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Deny" })).toBeDisabled();
+    await userEvent.setup({ pointerEventsCheck: 0 }).click(allow);
+    expect(api.mailReply).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows an approval card and allows it", async () => {
+    const api = renderRunner([], [approval]);
+    const card = await screen.findByRole("group", { name: "Approval requested" });
+    expect(card).toHaveTextContent("Edit");
+    expect(card).toHaveTextContent("a.go");
+    await userEvent.click(screen.getByRole("button", { name: "Allow" }));
+    expect(api.mailReply).toHaveBeenCalledWith("m-9", "", true);
+  });
+
+  it("denies an approval", async () => {
+    const api = renderRunner([], [approval]);
+    await userEvent.click(await screen.findByRole("button", { name: "Deny" }));
+    expect(api.mailReply).toHaveBeenCalledWith("m-9", "", false);
+  });
+
+  it("shows no card for an answered approval", async () => {
+    renderRunner([messageItem], [{ ...approval, state: "answered" }]);
+    await screen.findByText("Use the cache");
+    expect(screen.queryByRole("group", { name: "Approval requested" })).not.toBeInTheDocument();
+  });
+
+  it("reads only the open mail of the runner's workspace", async () => {
+    const api = renderRunner([messageItem]);
+    await vi.waitFor(() => expect(api.mailList).toHaveBeenCalled());
+    expect(api.mailList).toHaveBeenCalledWith("w1", "local", true);
+  });
+
+  it("shows the message box for a runner", async () => {
+    renderRunner([messageItem]);
+    expect(await screen.findByRole("textbox", { name: "Message" })).toBeInTheDocument();
+  });
+
+  const queued = {
+    ...approval,
+    id: "m-q",
+    seq: 3,
+    kind: "instruction",
+    from: { kind: "person", workspace: "", environment: "" },
+    to: { kind: "agent", workspace: "w1", environment: "" },
+    subject: "",
+    body: "Please rebase",
+    data: null,
+    state: "queued",
+  };
+  const arrivedItem: ConversationItem = {
+    kind: "message",
+    id: "row-q",
+    at: null,
+    direction: "in",
+    from: "person",
+    messageKind: "instruction",
+    messageId: "m-q",
+    text: "Please rebase",
+  };
+
+  it("shows a queued message as a pending row, and the transcript row replaces it once delivered", async () => {
+    const readTranscript = vi
+      .fn()
+      .mockResolvedValueOnce({ items: [], next: 1, reset: false, dropped: 0, found: true })
+      .mockResolvedValue({ items: [arrivedItem], next: 2, reset: false, dropped: 0, found: true });
+    const mailList = vi.fn().mockResolvedValueOnce([queued]).mockResolvedValue([{ ...queued, state: "delivered" }]);
+    const api = fakeApi({ readTranscript, mailList });
+    renderWithStore(
+      <ConversationView sessionId="s1" workspaceId="w1" status="idle" detail={null} onShowTerminal={vi.fn()} mailWorkspaceId="w1" />,
+      testStore({ api }),
+    );
+    const pending = await screen.findByRole("group", { name: "Pending message to w1" });
+    expect(pending).toHaveTextContent("Please rebase");
+    expect(pending).toHaveTextContent("queued");
+    expect(await screen.findByRole("group", { name: "Message from person" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Pending message to w1" })).not.toBeInTheDocument();
+  });
+
+  it("shows the offline banner and disables the message box with a hint when the watch says daemon_unavailable", async () => {
+    const mailWatch = vi.fn().mockRejectedValue({ code: "daemon_unavailable", message: "no daemon" });
+    const api = fakeApi({
+      readTranscript: vi.fn().mockResolvedValue({ items: [messageItem], next: 100, reset: false, dropped: 0, found: true }),
+      mailWatch,
+      // `ws message list` reads through the daemon too, so it fails while the daemon is down.
+      mailList: vi.fn().mockRejectedValue({ code: "daemon_unavailable", message: "no daemon" }),
+    });
+    renderWithStore(
+      <ConversationView sessionId="s1" workspaceId="w1" status="idle" detail={null} onShowTerminal={vi.fn()} mailWorkspaceId="w1" />,
+      testStore({ api }),
+    );
+    expect(await screen.findByText(/the ws daemon is not running/i)).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Message" })).toBeDisabled();
+    expect(screen.getByText("The mailbox is offline: start the ws daemon, then send your message.")).toBeInTheDocument();
+  });
+
+  it("watches the runner's mailbox from the start", async () => {
+    const api = renderRunner([messageItem]);
+    await vi.waitFor(() => expect(api.mailWatch).toHaveBeenCalledWith("w1", "local", 0, expect.any(Function)));
+  });
+
+  it("shows no message box and reads no mail without a mail workspace", async () => {
+    const readTranscript = vi.fn().mockResolvedValue({ items, next: 100, reset: false, dropped: 0, found: true });
+    const api = fakeApi({ readTranscript });
+    renderWithStore(<ConversationView sessionId="s1" workspaceId={null} status="idle" detail={null} onShowTerminal={vi.fn()} />, testStore({ api }));
+    await screen.findByText("Fix the login");
+    expect(screen.queryByRole("textbox", { name: "Message" })).not.toBeInTheDocument();
+    expect(api.mailList).not.toHaveBeenCalled();
+  });
+});

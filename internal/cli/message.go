@@ -34,7 +34,7 @@ func (a *App) newMessageCmd() *cobra.Command {
 			"and answer a question or decide an approval request sent to you.\n\n" +
 			"Agents can't use this: inside an agent's workspace every subcommand is refused with person_only.",
 	}
-	cmd.AddCommand(a.newMessageSendCmd(), a.newMessageListCmd(), a.newMessageReplyCmd())
+	cmd.AddCommand(a.newMessageSendCmd(), a.newMessageListCmd(), a.newMessageReplyCmd(), a.newMessageWatchCmd())
 	return cmd
 }
 
@@ -329,6 +329,77 @@ func awaitsPerson(e *mailapi.Entry, now time.Time) bool {
 // oneLine is s with its runs of white space made single spaces.
 func oneLine(s string) string {
 	return strings.Join(strings.Fields(s), " ")
+}
+
+// ---- watch ----
+
+// maxMessageWait is the longest ws message watch --wait may block (design §4.9).
+const maxMessageWait = 30 * time.Second
+
+type messageWatchOptions struct {
+	afterSeq int64
+	wait     time.Duration
+}
+
+// messageWatchJSON is the output of ws message watch --json: the messages
+// after the seq, and the seq to continue from.
+type messageWatchJSON struct {
+	Messages []mailItemJSON `json:"messages"`
+	NextSeq  int64          `json:"next_seq"`
+	Warnings []string       `json:"warnings"`
+}
+
+func (a *App) newMessageWatchCmd() *cobra.Command {
+	var opts messageWatchOptions
+	cmd := &cobra.Command{
+		Use:   "watch <WORKSPACE> [--after-seq N] [--wait DUR]",
+		Short: "Read the messages to or from a workspace after a seq, optionally waiting for one",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) != 1 {
+				return usageErrorf("%s takes one workspace, got %d arguments", commandName(cmd), len(args))
+			}
+			return nil
+		},
+		RunE: runE(a.withConfig(func(cmd *cobra.Command, args []string) error {
+			return a.runMessageWatch(cmd.Context(), args[0], &opts)
+		})),
+	}
+	f := cmd.Flags()
+	f.Int64Var(&opts.afterSeq, "after-seq", 0, "only the messages whose seq is greater than this")
+	f.DurationVar(&opts.wait, "wait", 0, "block up to this long for a message to arrive, at most 30s")
+	return cmd
+}
+
+// runMessageWatch is one Mail.Watch call for WORKSPACE: the daemon answers at
+// once, or after --wait when nothing has arrived. The next seq is what to pass
+// as --after-seq next time.
+func (a *App) runMessageWatch(ctx context.Context, arg string, opts *messageWatchOptions) error {
+	if err := a.checkPerson(ctx); err != nil {
+		return err
+	}
+	if opts.afterSeq < 0 {
+		return usageErrorf("--after-seq must not be negative, got %d", opts.afterSeq)
+	}
+	if opts.wait < 0 || opts.wait > maxMessageWait {
+		return usageErrorf("--wait must be from 0 to %s, got %s", maxMessageWait, opts.wait)
+	}
+	target, err := a.workspaces.Find(arg)
+	if err != nil {
+		return domainError(err)
+	}
+	req := mailapi.WatchRequest{Caller: personCaller(), Workspace: target.ID, AfterSeq: opts.afterSeq, WaitMS: opts.wait.Milliseconds()}
+	got, err := callMail(ctx, a, mailCall{}, func(c mailClient) (mailapi.Watched, error) { return c.MailWatch(ctx, req) })
+	if err != nil {
+		return err
+	}
+	if !a.global.json {
+		return a.printMessageLines(got.Messages)
+	}
+	out := messageWatchJSON{Messages: make([]mailItemJSON, 0, len(got.Messages)), NextSeq: got.NextSeq, Warnings: a.warnings()}
+	for i := range got.Messages {
+		out.Messages = append(out.Messages, itemJSON(&got.Messages[i]))
+	}
+	return a.writeJSON(out)
 }
 
 // ---- reply ----

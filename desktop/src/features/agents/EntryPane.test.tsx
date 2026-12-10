@@ -7,6 +7,7 @@ import { renderWithStore } from "../../test/render";
 import { clock } from "../environments/environments";
 import { undoHandler } from "../undoHandlers";
 import { agentViewChosen } from "../ui/uiSlice";
+import { mailBatchApplied, mailKey } from "../mail/mailSlice";
 import { fetchEntries } from "./agentsSlice";
 import { EntryPane } from "./EntryPane";
 
@@ -553,9 +554,63 @@ describe("EntryPane for a claude-headless child", () => {
     expect(screen.queryByRole("button", { name: "Attach" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
     expect(screen.queryByRole("tablist", { name: "View" })).not.toBeInTheDocument();
-    expect(
-      screen.getByText("A terminal view of a headless Claude child isn't available yet, and it can't be resumed here"),
-    ).toBeInTheDocument();
+    expect(screen.queryByText(/terminal view of a headless/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Talk to it in the Conversation tab's message box; there is no terminal for it.")).toBeInTheDocument();
+  });
+
+  it("badges the messages that wait for an answer", () => {
+    renderWithStore(<EntryPane entry={{ ...headless, openMessages: 2 }} />, testStore());
+    expect(screen.getByLabelText("2 open messages")).toBeInTheDocument();
+  });
+
+  it("badges from the watched mail when the slice has it, over the listing's count", () => {
+    const store = testStore();
+    store.dispatch(
+      mailBatchApplied({
+        key: mailKey(headless.workspaceId ?? ""),
+        nextSeq: 2,
+        messages: [
+          { id: "q1", seq: 1, thread: "q1", replyTo: null, kind: "question", from: { kind: "agent", workspace: "w", environment: "" }, to: { kind: "person", workspace: "", environment: "" }, subject: "", body: "?", data: null, options: [], decision: null, state: "delivered", createdAt: "2026-12-08T10:00:00Z", expiresAt: null },
+          { id: "q2", seq: 2, thread: "q2", replyTo: null, kind: "question", from: { kind: "agent", workspace: "w", environment: "" }, to: { kind: "person", workspace: "", environment: "" }, subject: "", body: "?", data: null, options: [], decision: null, state: "answered", createdAt: "2026-12-08T10:00:00Z", expiresAt: null },
+        ],
+      }),
+    );
+    renderWithStore(<EntryPane entry={{ ...headless, openMessages: 5 }} />, store);
+    expect(screen.getByLabelText("1 open message")).toBeInTheDocument();
+  });
+
+  it("shows no badge without open messages", () => {
+    renderWithStore(<EntryPane entry={headless} />, testStore());
+    expect(screen.queryByLabelText(/open message/)).not.toBeInTheDocument();
+  });
+
+  it("shows no open-messages badge for a --bg agent", () => {
+    renderWithStore(<EntryPane entry={{ ...headless, runner: "claude", openMessages: 3 }} />, testStore());
+    expect(screen.queryByText("3 open")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/open message/)).not.toBeInTheDocument();
+  });
+
+  it("shows no conversation, message box or mail read for a remote runner", async () => {
+    const api = fakeApi();
+    const remoteRunner = { ...headless, key: "env:linux-server:h1", environment: "linux-server", environmentOnline: true };
+    const store = testStore({
+      api,
+      state: {
+        environments: { items: [remoteEnvironment()], loadedAt: Date.now(), error: null, latestRequestId: null, warnings: [], lastChoice: "local" },
+      },
+    });
+    renderWithStore(<EntryPane entry={remoteRunner} />, store);
+    await screen.findByText(remoteRunner.name);
+    expect(screen.queryByRole("log", { name: "Conversation" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Message" })).not.toBeInTheDocument();
+    expect(api.mailList).not.toHaveBeenCalled();
+    expect(api.readTranscript).not.toHaveBeenCalled();
+  });
+
+  it("has a message box in the conversation and no terminal", async () => {
+    renderWithStore(<EntryPane entry={headless} />, testStore());
+    expect(await screen.findByRole("textbox", { name: "Message" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^attach$|terminal|hand.?off/i })).not.toBeInTheDocument();
   });
 
   it("stops through the daemon runner stop, once, and leaves Claude's stop alone", async () => {

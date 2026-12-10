@@ -17,6 +17,8 @@ pub const MAX_PENDING_EDITS: usize = 1_000;
 const SYNTHETIC_MODEL: &str = "<synthetic>";
 const ASSISTANT_MARKER: &[u8] = b"\"type\":\"assistant\"";
 const USER_MARKER: &[u8] = b"\"type\":\"user\"";
+/// A `ws` runner transcript's `usage` event (design §3.2).
+const RUNNER_USAGE_MARKER: &[u8] = b"\"kind\":\"usage\"";
 
 /// Lines of one language changed by edits.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -64,6 +66,10 @@ impl Parser {
     /// Feeds one line (without its newline). Lines that don't contain
     /// `"type":"assistant"` or `"type":"user"`, or don't parse, are ignored.
     pub fn feed_line(&mut self, line: &[u8]) {
+        if contains(line, RUNNER_USAGE_MARKER) {
+            self.feed_runner_usage(line);
+            return;
+        }
         if !(contains(line, ASSISTANT_MARKER) || contains(line, USER_MARKER)) {
             return;
         }
@@ -80,6 +86,44 @@ impl Parser {
             _ => return,
         }
         self.track_active_time(ts);
+    }
+
+    /// One request of a runner transcript: a `usage` event with the tokens
+    /// and the model of one distinct request. Anything else is ignored.
+    fn feed_runner_usage(&mut self, line: &[u8]) {
+        let Ok(event) = serde_json::from_slice::<Value>(line) else {
+            return;
+        };
+        if text_at(&event, "kind") != "usage" {
+            return;
+        }
+        let model = text_at(&event, "model");
+        let Some(ts) = event
+            .get("time")
+            .and_then(Value::as_str)
+            .and_then(parse_utc_ms)
+        else {
+            return;
+        };
+        if model.is_empty() || model == SYNTHETIC_MODEL {
+            return;
+        }
+        let key = (text_at(&event, "request").to_string(), String::new());
+        if !key.0.is_empty() {
+            if self.recent_keys.contains(&key) {
+                return;
+            }
+            if self.recent_keys.len() >= MAX_RECENT_KEYS {
+                self.recent_keys.pop_front();
+            }
+            self.recent_keys.push_back(key);
+        }
+        let tokens = request_tokens(&event);
+        let cost = request_cost(model, &tokens);
+        let bucket = self.bucket_mut(ts, model);
+        bucket.requests = bucket.requests.saturating_add(1);
+        add_tokens(&mut bucket.tokens, &tokens);
+        bucket.cost_usd += cost;
     }
 
     fn feed_assistant(&mut self, entry: &Value, ts: Option<i64>) {
@@ -463,6 +507,95 @@ mod tests {
 
     fn haiku_usage(input: u64, output: u64) -> Value {
         json!({"input_tokens": input, "output_tokens": output})
+    }
+
+    fn runner_usage(time: &str, model: &str, request: &str, input: u64, output: u64) -> Value {
+        json!({
+            "v": 1, "seq": 3, "time": time, "step": 1, "kind": "usage",
+            "input_tokens": input, "output_tokens": output,
+            "cache_creation_input_tokens": 30, "cache_read_input_tokens": 200,
+            "model": model, "request": request
+        })
+    }
+
+    #[test]
+    fn runner_usage_events_count_per_model_and_hour() {
+        let mut parser = Parser::default();
+        feed(
+            &mut parser,
+            runner_usage(&second(0), MODEL, "msg_1", 100, 50),
+        );
+        feed(&mut parser, runner_usage(&second(5), MODEL, "msg_2", 10, 5));
+        feed(
+            &mut parser,
+            runner_usage(&second(6), OTHER_MODEL, "msg_3", 7, 3),
+        );
+        let haiku = bucket(&parser, &second(0), MODEL);
+        assert_eq!(haiku.requests, 2);
+        assert_eq!(
+            haiku.tokens,
+            RequestTokens {
+                input: 110,
+                output: 55,
+                thinking: 0,
+                cache_write_5m: 60,
+                cache_write_1h: 0,
+                cache_read: 400,
+            }
+        );
+        assert!(haiku.cost_usd > 0.0);
+        let other = bucket(&parser, &second(0), OTHER_MODEL);
+        assert_eq!((other.requests, other.tokens.input), (1, 7));
+    }
+
+    #[test]
+    fn a_repeated_runner_request_is_counted_once() {
+        let mut parser = Parser::default();
+        feed(
+            &mut parser,
+            runner_usage(&second(0), MODEL, "msg_1", 100, 50),
+        );
+        feed(
+            &mut parser,
+            runner_usage(&second(1), MODEL, "msg_1", 100, 50),
+        );
+        assert_eq!(bucket(&parser, &second(0), MODEL).requests, 1);
+    }
+
+    #[test]
+    fn runner_usage_without_a_model_or_time_is_skipped() {
+        let mut parser = Parser::default();
+        feed(&mut parser, runner_usage(&second(0), "", "msg_1", 1, 1));
+        feed(
+            &mut parser,
+            runner_usage("not a time", MODEL, "msg_2", 1, 1),
+        );
+        feed(
+            &mut parser,
+            json!({"kind": "usage", "time": second(0), "input_tokens": 1}),
+        );
+        assert!(parser.buckets.is_empty());
+    }
+
+    #[test]
+    fn an_event_that_only_mentions_the_usage_marker_is_not_a_request() {
+        let mut parser = Parser::default();
+        feed(
+            &mut parser,
+            json!({"kind": "response", "time": second(0), "model": MODEL, "input_tokens": 5,
+                   "reasoning": {"kind": "usage"}}),
+        );
+        assert!(parser.buckets.is_empty());
+    }
+
+    #[test]
+    fn other_runner_events_are_not_requests() {
+        let mut parser = Parser::default();
+        feed(
+            &mut parser,
+            json!({"kind": "response", "time": second(0), "model": MODEL, "usage": {"input_tokens": 5}}),
+        );
+        assert!(parser.buckets.is_empty());
     }
 
     #[test]

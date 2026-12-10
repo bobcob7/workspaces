@@ -11,6 +11,7 @@ and error; this page is the reference (agent-comms design §4.5, §8.3).
 ```
 ws message send <WORKSPACE> [--kind instruction|note|cancel|question] [--file <PATH> | --file - | <TEXT>] [--json]
 ws message list [<WORKSPACE>] [--open] [--json]
+ws message watch <WORKSPACE> [--after-seq N] [--wait DUR] [--json]
 ws message reply <MESSAGE-ID> [--file <PATH> | --file - | <TEXT>] [--allow | --deny] [--json]
 ```
 
@@ -21,6 +22,10 @@ ws message reply <MESSAGE-ID> [--file <PATH> | --file - | <TEXT>] [--allow | --d
   between you and every workspace when none is named. `--open` shows only the
   questions and approval requests to you that nobody has answered, and that
   aren't closed or expired.
+- `watch` reads one workspace's messages after a seq, in one call to the
+  daemon (`Mail.Watch`). With `--wait` it blocks up to 30s for the next one.
+  Its `next_seq` is the seq to pass on the next call; the desktop app's live
+  view is built on it. It marks nothing as read.
 - `reply` answers a question, or decides an approval request, sent to you. The
   reply goes back to the agent that asked and joins the question's thread. A
   question takes text, not `--allow` or `--deny`; an approval request takes one
@@ -34,6 +39,8 @@ ws message reply <MESSAGE-ID> [--file <PATH> | --file - | <TEXT>] [--allow | --d
 | `--file <PATH>` | Read the text from a file; `--file -` reads stdin. Give the text this way or as `<TEXT>`, not both |
 | `--allow`, `--deny` | Decide an approval request; the text is optional |
 | `--open` | Only the questions and approval requests to you that nobody has answered |
+| `--after-seq <N>` | `watch`: only the messages whose seq is greater than this; default `0` |
+| `--wait <DUR>` | `watch`: block up to this long for a message, at most `30s`; default `0` |
 | `--json` | Print the stored message (or the list) as JSON; without it, one line of text per message |
 
 The text is at most 32 KiB; longer is `message_too_large`. An agent
@@ -61,7 +68,7 @@ reach.
 | --- | --- | --- |
 | Inside an agent's workspace, or `WS_AGENT_WORKSPACE` set | `person_only` | 4 |
 | No such workspace on this machine, or no such message | `workspace_not_found`, `no_message` | 3 |
-| No text, a `--kind` a person doesn't send, or a bad flag | `usage` | 2 |
+| No text, a `--kind` a person doesn't send, or a bad flag; `watch` with no workspace, a negative `--after-seq`, or `--wait` over 30s | `usage` | 2 |
 | Text over 32 KiB | `message_too_large` | 2 |
 | A message that takes no answer, or is already answered | `not_a_question`, `already_answered` | 4 |
 | The ws daemon, which owns the mail, is not running: nothing was stored (`list` read nothing). Ask the person to start it, then retry; with `details.idempotency_key` the message may have been stored: run `ws message list` | `daemon_unavailable` | 1 |

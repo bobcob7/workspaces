@@ -38,6 +38,8 @@ import { entryActions, type ActionState } from "./remote";
 import { ProjectTag } from "../wiki/ProjectTag";
 import { RootProgress } from "./RootProgress";
 import { ScopeBadges } from "./ScopeBadges";
+import { mailKey } from "../mail/mailSlice";
+import { openForPerson } from "../conversation/rows";
 import { parentOf } from "./tree";
 import { RunCard } from "./RunCard";
 import { readDetailsExpanded, writeDetailsExpanded } from "./detailsPreference";
@@ -62,7 +64,7 @@ const terminalFor = (items: readonly TerminalInfo[], entry: Entry): TerminalInfo
   return undefined;
 };
 
-const headlessTerminalNote = "A terminal view of a headless Claude child isn't available yet, and it can't be resumed here";
+const headlessMessageNote = "Talk to it in the Conversation tab's message box; there is no terminal for it.";
 
 const attentionLabel = (attention: LoopAttention): string => (attention === "blocked" ? "Blocked" : "Needs attention");
 
@@ -82,6 +84,12 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
   const reviewing = useAppSelector((s) =>
     s.reviews.view?.prs.find((pr) => pr.reviews.some((r) => r.workspaceId === entry.workspaceId)),
   );
+  // Once the watch has delivered, its mail is newer than the listing's count.
+  const watched = useAppSelector((s) => {
+    const key = mailKey(entry.workspaceId ?? "", entry.environment);
+    return entry.workspaceId !== null && s.mail.watch[key] !== undefined ? s.mail.byWorkspace[key]?.messages : undefined;
+  });
+  const openMessages = watched === undefined ? entry.openMessages : openForPerson(watched);
   const parent = useAppSelector((s) => parentOf(s.agents.entries, entry));
   const children = useAppSelector((s) => childrenOf(s.agents.entries, entry));
   const crossParent = parent !== undefined && parent.environment !== entry.environment;
@@ -304,6 +312,14 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
               {stepText !== null && <Chip size="small" variant="outlined" label={stepText} />}
               {usageText !== null && <Chip size="small" variant="outlined" label={usageText} />}
               {headlessText !== null && <Chip size="small" variant="outlined" label={headlessText} />}
+              {isRunner && openMessages > 0 && (
+                <Chip
+                  size="small"
+                  color="warning"
+                  label={`${openMessages} open`}
+                  aria-label={`${openMessages} open ${openMessages === 1 ? "message" : "messages"}`}
+                />
+              )}
               {entry.repos.map((r) => (
                 <Tooltip key={`${r.id}@${r.ref}`} title={r.id}>
                   <Chip size="small" label={repoLabel(r.id, r.ref)} />
@@ -409,6 +425,8 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
               detail={entry.detail}
               onShowTerminal={() => dispatch(agentViewChosen("terminal"))}
               linkWorkspaceId={remote ? null : entry.workspaceId}
+              mailWorkspaceId={isRunner ? entry.workspaceId : null}
+              mailEnvironment={remote ? entry.environment : undefined}
             />
             {terminal !== undefined && termKey !== null && (
               <ReplyBox terminalKey={termKey} disabled={!attached || terminal.state === "opening"} citeWorkspaceId={remote ? null : entry.workspaceId} />
@@ -525,7 +543,7 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
         <p className={styles.note}>{`${entry.environment} hasn't reported lately; the status may be old`}</p>
       )}
       {remote && isAgent && !isRunner && offline && <DisabledReason id={`offline-${entry.key}`}>{actions.attach.reason}</DisabledReason>}
-      {isHeadless && isAgent && <p className={styles.note}>{headlessTerminalNote}</p>}
+      {isHeadless && isAgent && <p className={styles.note}>{headlessMessageNote}</p>}
       {isAgent && !isRunner && (
         <Tabs aria-label="View" value={shownView} onChange={(_e, value: AgentView) => dispatch(agentViewChosen(value))}>
           <Tab value="conversation" label="Conversation" disabled={!actions.conversation.enabled} />

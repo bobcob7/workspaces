@@ -10,7 +10,8 @@ use crate::pty::TermSpec;
 use crate::reviews;
 use crate::runner::AppError;
 use crate::{
-    artifacts, cache, environments, loops, roles, runner_service, secrets, stats, wiki, ws_config,
+    artifacts, cache, environments, loops, mail, roles, runner_service, secrets, stats, wiki,
+    ws_config,
 };
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -151,6 +152,10 @@ pub const COMMANDS: &[&str] = &[
     "endpoint_token_set",
     "cache_search",
     "settings_environment",
+    "mail_send",
+    "mail_list",
+    "mail_reply",
+    "mail_watch",
     "roles_list",
     "roles_show",
     "roles_add",
@@ -661,6 +666,66 @@ pub async fn dispatch(
             result(cache::cache_search(State::new(&ctx.state), query, refs, limit).await)
         }
         "settings_environment" => json(about::environment(&ctx.state, ctx.online.clone())),
+        "mail_send" => {
+            let (workspace_id, environment, kind, text, reply_to) = args!(args, {
+                workspace_id: String,
+                environment: Option<String>,
+                kind: String,
+                text: String,
+                reply_to: Option<String>
+            });
+            result(
+                mail::mail_send(
+                    State::new(&ctx.state),
+                    workspace_id,
+                    environment,
+                    kind,
+                    text,
+                    reply_to,
+                )
+                .await,
+            )
+        }
+        "mail_list" => {
+            let (workspace_id, environment, open_only) =
+                args!(args, { workspace_id: String, environment: Option<String>, open_only: bool });
+            result(
+                mail::mail_list(State::new(&ctx.state), workspace_id, environment, open_only).await,
+            )
+        }
+        "mail_reply" => {
+            let (id, text, allow) = args!(args, { id: String, text: String, allow: Option<bool> });
+            result(mail::mail_reply(State::new(&ctx.state), id, text, allow).await)
+        }
+        "mail_watch" => {
+            let (workspace_id, environment, after_seq, on_batch) = args!(args, {
+                workspace_id: String,
+                environment: Option<String>,
+                after_seq: i64,
+                on_batch: Value,
+            });
+            let id = on_batch["__channel"].as_u64().ok_or_else(|| {
+                DispatchError::BadArgs("onBatch needs a __channel id".to_string())
+            })?;
+            let sink = sink.ok_or(DispatchError::NoConnection)?;
+            let batches = Channel::new(move |payload| {
+                if sink.send(ServerMsg::Channel { id, payload }) {
+                    Ok(())
+                } else {
+                    Err(ChannelClosed)
+                }
+            });
+            result(
+                mail::mail_watch(
+                    State::new(&ctx.state),
+                    workspace_id,
+                    environment,
+                    after_seq,
+                    batches,
+                )
+                .await,
+            )
+        }
         "roles_list" => result(roles::roles_list(State::new(&ctx.state)).await),
         "roles_show" => {
             let name = args!(args, { name: String });

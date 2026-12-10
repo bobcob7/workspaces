@@ -18,6 +18,7 @@ mod host;
 mod ipc;
 mod jobs;
 mod loops;
+mod mail;
 mod model;
 #[cfg(feature = "online")]
 pub mod online;
@@ -177,6 +178,10 @@ pub fn run() {
             secrets::endpoint_token_set,
             cache::cache_search,
             about::settings_environment,
+            mail::mail_send,
+            mail::mail_list,
+            mail::mail_reply,
+            mail::mail_watch,
             roles::roles_list,
             roles::roles_show,
             roles::roles_add,

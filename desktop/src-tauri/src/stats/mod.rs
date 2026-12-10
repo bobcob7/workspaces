@@ -44,6 +44,12 @@ struct Inner {
 }
 
 impl Cache {
+    /// Also reads the runner transcripts under state_dir.
+    pub fn set_runner_state(&self, state_dir: Option<std::path::PathBuf>) {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        guard.transcripts.set_runner_state(state_dir);
+    }
+
     /// Refreshes the transcripts under config_dir (none when None, with a
     /// warning "no Claude Code config directory"), samples the host, and
     /// aggregates the window starting at since_ms.
@@ -97,7 +103,9 @@ pub async fn stats_get(
         .as_deref()
         .and_then(Path::parent)
         .map(Path::to_path_buf);
+    let runner_state = commands::ws_state_dir(|name| std::env::var(name).ok());
     tokio::task::spawn_blocking(move || {
+        cache.set_runner_state(runner_state);
         cache.stats(
             config_dir.as_deref(),
             host::disk_path().as_deref(),

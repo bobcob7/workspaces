@@ -47,11 +47,18 @@ pub struct FileState {
 pub struct TranscriptCache {
     files: BTreeMap<PathBuf, FileState>,
     last_refresh_ms: Option<i64>,
+    runner_state: Option<PathBuf>,
 }
 
 impl TranscriptCache {
     /// Brings every transcript under config_dir/projects up to date, unless
     /// the last refresh was under MIN_REFRESH_MS before now_ms.
+    /// Also reads the `usage` events of the runner transcripts under
+    /// state_dir (`<id>/runner/transcript.jsonl`), so headless children count.
+    pub fn set_runner_state(&mut self, state_dir: Option<PathBuf>) {
+        self.runner_state = state_dir;
+    }
+
     pub fn refresh(&mut self, config_dir: &Path, now_ms: i64) -> ScanInfo {
         let started = Instant::now();
         if self.is_fresh(now_ms) {
@@ -63,7 +70,11 @@ impl TranscriptCache {
             };
         }
         self.last_refresh_ms = Some(now_ms);
-        let paths = transcript_files(config_dir);
+        let mut paths = transcript_files(config_dir);
+        if let Some(state_dir) = &self.runner_state {
+            paths.extend(runner_transcript_files(state_dir));
+            paths.sort();
+        }
         self.files
             .retain(|path, _| paths.binary_search(path).is_ok());
         let mut info = ScanInfo {
@@ -134,6 +145,15 @@ pub fn transcript_files(config_dir: &Path) -> Vec<PathBuf> {
     }
     files.sort();
     files
+}
+
+/// state_dir/*/runner/transcript.jsonl, for the workspaces that have one.
+pub fn runner_transcript_files(state_dir: &Path) -> Vec<PathBuf> {
+    child_dirs(state_dir)
+        .into_iter()
+        .map(|workspace| workspace.join("runner").join("transcript.jsonl"))
+        .filter(|path| path.is_file())
+        .collect()
 }
 
 fn child_dirs(dir: &Path) -> Vec<PathBuf> {
@@ -251,6 +271,31 @@ mod tests {
         write_transcript(&dir.path().join("projects/p1/s1/other.jsonl"), &[]);
         write_transcript(&dir.path().join("projects/p1/notes.txt"), &[]);
         assert!(transcript_files(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn runner_transcripts_are_read_from_the_state_dir() {
+        let config = tempfile::tempdir().expect("tempdir");
+        let state = tempfile::tempdir().expect("tempdir");
+        let line = r#"{"time":"2026-11-12T20:00:00.000Z","kind":"usage","input_tokens":5,"output_tokens":1,"model":"claude-haiku-5-5","request":"msg_r"}"#;
+        write_transcript(
+            &state.path().join("w1/runner/transcript.jsonl"),
+            &[line.to_string()],
+        );
+        // A sibling file is not the runner's transcript and must not be read.
+        write_transcript(&state.path().join("w1/runner/other.jsonl"), &[]);
+        write_transcript(
+            &state.path().join("w2/transcript.jsonl"),
+            &[line.to_string()],
+        );
+        let mut cache = TranscriptCache::default();
+        cache.set_runner_state(Some(state.path().to_path_buf()));
+        let info = cache.refresh(config.path(), 0);
+        assert_eq!(info.files, 1);
+        assert_eq!(requests(&cache), 1);
+        let mut without = TranscriptCache::default();
+        without.refresh(config.path(), 0);
+        assert_eq!(requests(&without), 0);
     }
 
     #[test]

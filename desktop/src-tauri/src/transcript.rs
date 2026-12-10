@@ -58,6 +58,21 @@ pub enum Item {
         at: Option<String>,
         text: String,
     },
+    /// A mailbox message (design §3.2): `direction` is `in` or `out`, `from`
+    /// is who is on the other end (a relation or party kind), `kind` is the
+    /// message kind and `message_id` its id.
+    #[serde(rename_all = "camelCase")]
+    Message {
+        id: String,
+        at: Option<String>,
+        direction: String,
+        from: String,
+        /// The message kind; `kind` is the row's own tag.
+        #[serde(rename = "messageKind")]
+        kind: String,
+        message_id: String,
+        text: String,
+    },
     /// A runner's exit for any reason but `done`, in the warning colour.
     #[serde(rename_all = "camelCase")]
     Warning {
@@ -487,6 +502,7 @@ fn set_id(item: &mut Item, new_id: String) {
         | Item::ToolUse { id, .. }
         | Item::ToolResult { id, .. }
         | Item::Notice { id, .. }
+        | Item::Message { id, .. }
         | Item::Warning { id, .. } => *id = new_id,
     }
 }
@@ -597,8 +613,64 @@ pub(crate) fn runner_event_items(event: &Value) -> Vec<Item> {
             ),
         )],
         "exit" => vec![exit_item(event, &at)],
-        _ => Vec::new(),
+        "message_in" => vec![message_item(event, &at, "in", "from")],
+        "message_out" => vec![message_item(event, &at, "out", "to")],
+        "notice" => vec![notice(&at, value_text(event, "text"))],
+        "structured_result" => vec![notice(
+            &at,
+            format!("Result: {}", value_text(event, "verdict")),
+        )],
+        // Not rows: `request` is the model call, `usage` is for the stats.
+        "request" | "usage" => Vec::new(),
+        other => vec![notice(&at, format!("{other}: {}", first_text(event)))],
     }
+}
+
+/// A `message_in` or `message_out` row. `party` names the payload's party,
+/// `from` or `to`; its relation (`parent`, `child`, `person`) labels the row,
+/// else its kind and workspace.
+fn message_item(event: &Value, at: &Option<String>, direction: &str, party: &str) -> Item {
+    let who = event.get(party).unwrap_or(&Value::Null);
+    let label = ["relation", "kind"]
+        .iter()
+        .map(|key| value_text(who, key))
+        .find(|text| !text.is_empty())
+        .unwrap_or_default();
+    let workspace = value_text(who, "workspace");
+    let from = if label == "person" || workspace.is_empty() {
+        label
+    } else {
+        format!("{label} {workspace}")
+    };
+    let subject = value_text(event, "subject");
+    let body = value_text(event, "body");
+    let text = if subject.is_empty() {
+        body
+    } else {
+        format!("{subject}\n\n{body}")
+    };
+    Item::Message {
+        id: String::new(),
+        at: at.clone(),
+        direction: direction.to_string(),
+        from,
+        kind: value_text(event, "msg_kind"),
+        message_id: value_text(event, "id"),
+        text,
+    }
+}
+
+/// The first string field of an event but its time and kind, for the row of
+/// a kind this app doesn't know.
+fn first_text(event: &Value) -> String {
+    event
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(key, _)| !matches!(key.as_str(), "time" | "kind" | "step" | "v" | "seq"))
+        .find_map(|(_, v)| v.as_str().filter(|s| !s.is_empty()))
+        .unwrap_or_default()
+        .to_string()
 }
 
 fn notice(at: &Option<String>, text: String) -> Item {
@@ -850,6 +922,14 @@ mod tests {
                 Item::ToolResult { text, is_error, .. } => format!("result({is_error}): {text}"),
                 Item::Notice { text, .. } => format!("notice: {text}"),
                 Item::Warning { text, .. } => format!("warning: {text}"),
+                Item::Message {
+                    direction,
+                    from,
+                    kind,
+                    message_id,
+                    text,
+                    ..
+                } => format!("message {direction} {from} {kind} {message_id}: {text}"),
             })
             .collect()
     }
@@ -1057,6 +1137,52 @@ mod tests {
     }
 
     #[test]
+    fn runner_transcript_maps_the_mail_event_kinds() {
+        let (_dir, state) = runner_file(
+            r#"{"time":"2026-12-08T10:00:00Z","step":1,"kind":"message_in","id":"m-1","msg_kind":"question","from":{"kind":"agent","workspace":"fix-1","relation":"child"},"reply_to":null,"thread":"m-1","subject":"Which?","body":"v1 or v2?","truncated":false}
+{"time":"2026-12-08T10:00:01Z","step":1,"kind":"message_in","id":"m-2","msg_kind":"instruction","from":{"kind":"person","workspace":"","relation":"person"},"subject":"","body":"go on"}
+{"time":"2026-12-08T10:00:02Z","step":1,"kind":"message_out","id":"m-3","msg_kind":"answer","to":{"kind":"agent","workspace":"plan-1","relation":"parent"},"body":"use v2"}
+{"time":"2026-12-08T10:00:03Z","step":1,"kind":"notice","about":"children","ids":[],"text":"A child asked."}
+{"time":"2026-12-08T10:00:04Z","step":1,"kind":"structured_result","verdict":"PASS","data":{"n":1}}
+{"time":"2026-12-08T10:00:05Z","step":1,"kind":"usage","model":"m","input_tokens":3}
+{"time":"2026-12-08T10:00:06Z","step":1,"kind":"future_kind","what":"something new"}
+"#,
+        );
+        let chunk = runner_transcript(&state, "t1", 0).unwrap();
+        assert_eq!(
+            texts(&chunk.items),
+            vec![
+                "message in child fix-1 question m-1: Which?\n\nv1 or v2?",
+                "message in person instruction m-2: go on",
+                "message out parent plan-1 answer m-3: use v2",
+                "notice: A child asked.",
+                "notice: Result: PASS",
+                "notice: future_kind: something new",
+            ]
+        );
+        let ids: Vec<_> = chunk
+            .items
+            .iter()
+            .map(|i| {
+                serde_json::to_value(i).unwrap()["id"]
+                    .as_str()
+                    .unwrap()
+                    .to_string()
+            })
+            .collect();
+        // A row's id is its line's offset, then its index in the line.
+        assert_eq!(ids[0], "0.0");
+        assert!(ids.iter().all(|id| id.ends_with(".0")));
+        let unique: std::collections::HashSet<_> = ids.iter().collect();
+        assert_eq!(unique.len(), ids.len());
+        let json = serde_json::to_value(&chunk.items[0]).unwrap();
+        assert_eq!(json["kind"], "message");
+        assert_eq!(json["messageKind"], "question");
+        assert_eq!(json["messageId"], "m-1");
+        assert_eq!(json["direction"], "in");
+    }
+
+    #[test]
     fn runner_transcript_maps_every_event_kind() {
         let (_dir, state) = runner_file(RUNNER_LINES);
         let chunk = runner_transcript(&state, "t1", 0).unwrap();
@@ -1195,6 +1321,7 @@ mod tests {
                 | Item::ToolUse { id, .. }
                 | Item::ToolResult { id, .. }
                 | Item::Notice { id, .. }
+                | Item::Message { id, .. }
                 | Item::Warning { id, .. } => id.as_str(),
             })
             .collect();

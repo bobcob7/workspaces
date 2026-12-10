@@ -1,4 +1,4 @@
-import type { ConversationItem } from "../../api";
+import type { ConversationItem, MailMessage } from "../../api";
 
 type Of<K extends ConversationItem["kind"]> = Extract<ConversationItem, { kind: K }>;
 
@@ -6,14 +6,21 @@ export type ToolResult = Of<"toolResult">;
 
 /** What the conversation shows: messages, and each tool call with its result. */
 export type Row =
-  | { readonly kind: "message"; readonly item: Of<"user" | "assistant" | "thinking" | "notice" | "warning"> }
-  | { readonly kind: "tool"; readonly use: Of<"toolUse">; readonly result: ToolResult | null };
+  | { readonly kind: "message"; readonly item: Of<"user" | "assistant" | "thinking" | "notice" | "warning" | "message"> }
+  | { readonly kind: "tool"; readonly use: Of<"toolUse">; readonly result: ToolResult | null }
+  /** A message from the person the agent has not taken yet: queued, held or cancelled. */
+  | { readonly kind: "pending"; readonly message: MailMessage };
+
+/** The states of a message that is not an event yet, so the transcript has no row for it. */
+const notYetEvent = new Set(["queued", "held", "cancelled"]);
 
 /**
  * Pairs each tool call with its result, which the transcript records later.
- * A result whose call was dropped is left out.
+ * A result whose call was dropped is left out. A message from the person
+ * that is still queued, held or cancelled follows as a pending row, until
+ * the transcript has the row of its own (matched by message id).
  */
-export const toRows = (items: readonly ConversationItem[]): readonly Row[] => {
+export const toRows = (items: readonly ConversationItem[], mail: readonly MailMessage[] = []): readonly Row[] => {
   const results = new Map<string, ToolResult>();
   for (const item of items) {
     if (item.kind === "toolResult") {
@@ -31,5 +38,30 @@ export const toRows = (items: readonly ConversationItem[]): readonly Row[] => {
     }
     rows.push({ kind: "message", item });
   }
+  const seen = new Set<string>();
+  for (const item of items) {
+    if (item.kind === "message") {
+      seen.add(item.messageId);
+    }
+  }
+  const pending = mail
+    .filter((message) => message.from.kind === "person" && notYetEvent.has(message.state) && !seen.has(message.id))
+    .toSorted((a, b) => a.seq - b.seq);
+  for (const message of pending) {
+    rows.push({ kind: "pending", message });
+  }
   return rows;
 };
+
+/** The states of an approval request that no longer waits for the person. */
+const settled = new Set(["answered", "expired", "cancelled"]);
+
+/** The approval requests that still wait for a decision. */
+export const pendingApprovals = (messages: readonly MailMessage[]): readonly MailMessage[] =>
+  messages.filter((message) => message.kind === "approval_request" && !settled.has(message.state));
+
+/** The questions and approval requests to the person that still wait for an answer. */
+export const openForPerson = (messages: readonly MailMessage[]): number =>
+  messages.filter(
+    (message) => message.to.kind === "person" && (message.kind === "question" || message.kind === "approval_request") && !settled.has(message.state),
+  ).length;

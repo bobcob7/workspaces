@@ -2,11 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
 
 const invoke = vi.hoisted(() => vi.fn(async () => ({})));
+const channel = vi.hoisted(() => vi.fn((_onMessage: (message: unknown) => void) => ({ arg: "chan" })));
 
-vi.mock("./transport", () => ({ transport: () => ({ invoke }) }));
+vi.mock("./transport", () => ({ transport: () => ({ invoke, channel }) }));
 
 beforeEach(() => {
   invoke.mockClear();
+  channel.mockClear();
 });
 
 describe("api environment commands", () => {
@@ -197,5 +199,68 @@ describe("api wiki commands", () => {
       sort: "title",
       workspace: null,
     });
+  });
+});
+
+describe("api mail commands", () => {
+  it("mailSend passes the workspace, environment, kind, text and reply target", async () => {
+    await api.mailSend("w1", "win-rig", "instruction", "go on", null);
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("mail_send", {
+      workspaceId: "w1",
+      environment: "win-rig",
+      kind: "instruction",
+      text: "go on",
+      replyTo: null,
+    });
+  });
+
+  it("mailSend defaults the environment to local", async () => {
+    await api.mailSend("w1", undefined, "note", "fyi", "m-1");
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("mail_send", {
+      workspaceId: "w1",
+      environment: "local",
+      kind: "note",
+      text: "fyi",
+      replyTo: "m-1",
+    });
+  });
+
+  it("mailList passes the workspace, environment and openOnly", async () => {
+    await api.mailList("w1", "local", true);
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("mail_list", { workspaceId: "w1", environment: "local", openOnly: true });
+  });
+
+  it("mailList passes a non-local environment through", async () => {
+    await api.mailList("w1", "edge", false);
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("mail_list", { workspaceId: "w1", environment: "edge", openOnly: false });
+  });
+
+  it("mailList defaults the environment to local", async () => {
+    await api.mailList("w1", undefined, true);
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("mail_list", { workspaceId: "w1", environment: "local", openOnly: true });
+  });
+
+  it("mailWatch passes the workspace, environment, after_seq and a channel for the batches", async () => {
+    const onBatch = vi.fn();
+    await api.mailWatch("w1", undefined, 7, onBatch);
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("mail_watch", {
+      workspaceId: "w1",
+      environment: "local",
+      afterSeq: 7,
+      onBatch: "chan",
+    });
+    const deliver = channel.mock.calls[0]?.[0];
+    deliver?.({ workspace: "w1", environment: "", messages: [], nextSeq: 7 });
+    expect(onBatch).toHaveBeenCalledWith({ workspace: "w1", environment: "", messages: [], nextSeq: 7 });
+  });
+
+  it("mailReply passes the id, text and decision", async () => {
+    await api.mailReply("m-1", "yes", true);
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("mail_reply", { id: "m-1", text: "yes", allow: true });
+  });
+
+  it("mailReply sends a null decision for a plain answer", async () => {
+    await api.mailReply("m-1", "because", undefined);
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("mail_reply", { id: "m-1", text: "because", allow: null });
   });
 });

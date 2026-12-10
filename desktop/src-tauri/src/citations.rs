@@ -242,6 +242,14 @@ pub fn citations_of(format: Format, line_at: u64, entry: &Value) -> Option<Citat
         let (text, when) = match item {
             Item::User { text, at, .. } if !text.contains(HINT_MARKER) => (text, at),
             Item::Assistant { text, at, .. } => (text, at),
+            // Only the person's own messages count as a user's (design §3.6).
+            Item::Message {
+                direction,
+                from,
+                text,
+                at,
+                ..
+            } if direction == "in" && from == "person" && !text.contains(HINT_MARKER) => (text, at),
             _ => continue,
         };
         for r in refs_in(text) {
@@ -774,6 +782,34 @@ mod tests {
         assert_eq!(c.key, "r9120");
         assert_eq!(c.refs, [format!("@artifact:{ID}")]);
         assert_eq!(c.at.as_deref(), Some("2026-11-26T18:00:00Z"));
+    }
+
+    fn message_in(from: serde_json::Value, body: &str) -> serde_json::Value {
+        serde_json::json!({"kind": "message_in", "time": "2026-12-08T10:00:00Z", "id": "m-1", "msg_kind": "instruction", "from": from, "body": body})
+    }
+
+    #[test]
+    fn a_message_from_the_person_counts_as_a_user_message() {
+        let from = serde_json::json!({"kind": "person", "workspace": "", "relation": "person"});
+        let event = message_in(from, &format!("read @artifact:{ID}"));
+        let c = citations_of(Format::Runner, 40, &event).unwrap();
+        assert_eq!(c.key, "r40");
+        assert_eq!(c.refs, [format!("@artifact:{ID}")]);
+        assert_eq!(c.at.as_deref(), Some("2026-12-08T10:00:00Z"));
+    }
+
+    #[test]
+    fn a_message_from_an_agent_is_not_a_citation() {
+        let from = serde_json::json!({"kind": "agent", "workspace": "w1", "relation": "child"});
+        let event = message_in(from, &format!("read @artifact:{ID}"));
+        assert!(citations_of(Format::Runner, 40, &event).is_none());
+    }
+
+    #[test]
+    fn a_person_message_with_the_hint_marker_is_not_a_citation() {
+        let from = serde_json::json!({"kind": "person", "workspace": "", "relation": "person"});
+        let event = message_in(from, &format!("{HINT_MARKER} @artifact:{ID}"));
+        assert!(citations_of(Format::Runner, 40, &event).is_none());
     }
 
     #[test]

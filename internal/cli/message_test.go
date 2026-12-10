@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/lifetime"
 	"github.com/bobcob7/workspaces/internal/mail"
+	"github.com/bobcob7/workspaces/internal/mailapi"
 )
 
 // runMessage runs `ws message <args>` and returns its exit code. Errors are
@@ -277,5 +279,100 @@ func TestMessage_guides(t *testing.T) {
 	t.Run("the guide names the refusal and the exit code", func(t *testing.T) {
 		text := mustGuide(t, "message")
 		assert.Contains(t, text, "`person_only` (exit 4)")
+	})
+}
+
+func TestMessage_watch(t *testing.T) {
+	t.Run("one call prints the messages to or from the workspace after the seq, and the next seq", func(t *testing.T) {
+		e := newMailApp(t)
+		e.outside()
+		seed(t, e, &mail.Message{Kind: mail.KindNote, From: personParty(), To: agentParty("a"), Body: "one"})
+		two := seed(t, e, &mail.Message{Kind: mail.KindNote, From: agentParty("a"), To: personParty(), Body: "two"})
+		seed(t, e, &mail.Message{Kind: mail.KindNote, From: personParty(), To: agentParty("b"), Body: "elsewhere"})
+		require.Equal(t, exitOK, runMessage(t, e, "--json", "watch", "a", "--after-seq", "0"), e.stderr.String())
+		out := jsonObjectOf(t, e.stdout.String())
+		msgs, ok := out["messages"].([]any)
+		require.True(t, ok, e.stdout.String())
+		require.Len(t, msgs, 2)
+		assert.InDelta(t, two.Seq, out["next_seq"], 0)
+	})
+	t.Run("--after-seq skips the messages already seen", func(t *testing.T) {
+		e := newMailApp(t)
+		e.outside()
+		first := seed(t, e, &mail.Message{Kind: mail.KindNote, From: personParty(), To: agentParty("a"), Body: "one"})
+		seed(t, e, &mail.Message{Kind: mail.KindNote, From: personParty(), To: agentParty("a"), Body: "two"})
+		require.Equal(t, exitOK, runMessage(t, e, "--json", "watch", "a", "--after-seq", strconv.FormatInt(first.Seq, 10)), e.stderr.String())
+		msgs, ok := jsonObjectOf(t, e.stdout.String())["messages"].([]any)
+		require.True(t, ok)
+		require.Len(t, msgs, 1)
+		assert.Equal(t, "two", jsonObject(t, msgs[0])["body"])
+	})
+	t.Run("--wait with nothing new returns after the wait with the same seq", func(t *testing.T) {
+		e := newMailApp(t)
+		e.outside()
+		seed(t, e, &mail.Message{Kind: mail.KindNote, From: personParty(), To: agentParty("a"), Body: "one"})
+		require.Equal(t, exitOK, runMessage(t, e, "--json", "watch", "a", "--after-seq", "1", "--wait", "50ms"), e.stderr.String())
+		out := jsonObjectOf(t, e.stdout.String())
+		assert.Empty(t, out["messages"])
+		assert.InDelta(t, 1, out["next_seq"], 0)
+	})
+	t.Run("the default output is one line per message", func(t *testing.T) {
+		e := newMailApp(t)
+		e.outside()
+		m := seed(t, e, &mail.Message{Kind: mail.KindNote, From: personParty(), To: agentParty("a"), Body: "hello there"})
+		require.Equal(t, exitOK, runMessage(t, e, "watch", "a"), e.stderr.String())
+		assert.Equal(t, m.ID+"\tnote\tqueued\ta\thello there\n", e.stdout.String())
+	})
+	t.Run("a workspace is required", func(t *testing.T) {
+		e := newMailApp(t)
+		e.outside()
+		require.Equal(t, exitUsage, runMessage(t, e, "--json", "watch"))
+	})
+	t.Run("--wait and --after-seq reach Mail.Watch", func(t *testing.T) {
+		e := newMailApp(t)
+		e.outside()
+		var got []mailapi.WatchRequest
+		e.app.dialMail = func(context.Context, bool) (mailClient, error) {
+			return &mailClientMock{MailWatchFunc: func(_ context.Context, r mailapi.WatchRequest) (mailapi.Watched, error) {
+				got = append(got, r)
+				return mailapi.Watched{}, nil
+			}}, nil
+		}
+		require.Equal(t, exitOK, runMessage(t, e, "--json", "watch", "a", "--wait", "30s", "--after-seq", "7"), e.stderr.String())
+		require.Equal(t, exitOK, runMessage(t, e, "--json", "watch", "a"), e.stderr.String())
+		require.Len(t, got, 2)
+		assert.Equal(t, int64(30_000), got[0].WaitMS)
+		assert.Equal(t, int64(7), got[0].AfterSeq)
+		assert.Equal(t, "a", got[0].Workspace)
+		assert.Zero(t, got[1].WaitMS, "without --wait the call does not block")
+		assert.Zero(t, got[1].AfterSeq)
+	})
+	t.Run("a wait over 30s or a negative after-seq is refused by the CLI before it dials", func(t *testing.T) {
+		// No daemon: only the CLI's own check can answer usage; without it the
+		// call would reach the dial and fail daemon_unavailable.
+		for _, args := range [][]string{{"--wait", "31s"}, {"--wait", "-1s"}, {"--after-seq", "-1"}} {
+			e, _ := newDaemonlessMailApp(t)
+			e.outside()
+			require.Equal(t, exitUsage, runMessage(t, e, append([]string{"--json", "watch", "a"}, args...)...), args)
+			assert.Equal(t, "usage", mailErrCode(t, e), args)
+		}
+	})
+	t.Run("with no daemon it is daemon_unavailable", func(t *testing.T) {
+		e, _ := newDaemonlessMailApp(t)
+		e.outside()
+		require.Equal(t, exitFailed, runMessage(t, e, "--json", "watch", "a"))
+		assert.Equal(t, "daemon_unavailable", mailErrCode(t, e))
+	})
+	t.Run("with WS_AGENT_WORKSPACE set it is person_only", func(t *testing.T) {
+		e := newMailApp(t)
+		e.outside()
+		e.app.environ = []string{"WS_AGENT_WORKSPACE=plan"}
+		require.Equal(t, exitRefused, runMessage(t, e, "--json", "watch", "a"))
+		assert.Equal(t, "person_only", mailErrCode(t, e))
+	})
+	t.Run("the guide names the watch and its exit codes", func(t *testing.T) {
+		text := mustGuide(t, "message-watch")
+		assert.Contains(t, text, "`daemon_unavailable`")
+		assert.Contains(t, text, "--after-seq")
 	})
 }

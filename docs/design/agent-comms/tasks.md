@@ -1633,9 +1633,9 @@ make lint
 **Design:** §7.3 (Tauri side). **Depends on:** R12. **Files:**
 `desktop/src-tauri/src/mail.rs` (add `mail_watch(workspace_id,
 environment, after_seq)` running `ws message watch --json --after-seq N
---wait 25s`, emits the Tauri event `mail://<workspace>` per batch; argument
+--wait 25s`, sends each batch over a per-call Tauri `Channel<MailBatch>` (not a `mail://` event); argument
 checks as the other commands), `desktop/src-tauri/src/lib.rs` (register,
-both cfgs), `desktop/src-tauri/src/tray/attention.rs` (feed `mail_step`
+both cfgs), `desktop/src-tauri/src/tray/watcher.rs` (feeds the unchanged `attention::mail_step`
 from watch batches instead of polling `list_open`), tests in
 `desktop/src-tauri/tests/no_mailbox_file.rs` (new).
 
