@@ -25,6 +25,8 @@ export interface RunnerModelFieldsProps extends RunnerModelValues {
   readonly settings: RunnerSettings | null;
   /** A runner this form can't edit, kept as it is: shown read-only, and no other runner field is offered. */
   readonly fixedRunner?: string;
+  /** Offers Claude headless in the Runner menu. Only the New agent dialog sets it; loops keep their two runners. */
+  readonly allowHeadless?: boolean;
   /** Receives only the fields that changed. Switching the runner clears the model, endpoint and permission mode. */
   readonly onChange: (change: Partial<RunnerModelValues>) => void;
 }
@@ -35,8 +37,8 @@ const modelEndpoint = "The model's endpoint";
 
 const runnerOf = (value: string): Runner => (value === "ws" || value === "claude-headless" ? value : "claude");
 
-const headlessHint =
-  "Opt-in. Runs claude -p under the ws daemon, strict permissions by default, no claude --bg daemon; needs a login or token.";
+/** The Runner helper text for Claude headless. Exported so the tests reuse it. */
+export const headlessHint = "Runs claude -p under the ws daemon, strict permissions by default; needs a login or token.";
 
 /** The Runner field's helper text: the headless hint, or the note that ws needs a model. */
 const runnerHelper = (runner: Runner, addModelToEnableWs: boolean): string | undefined => {
@@ -52,7 +54,7 @@ const choicesWith = (choices: readonly string[], current: string): readonly stri
 
 /** The Runner, Model, Endpoint and Permission mode fields for an agent (ADR 0070). */
 export const RunnerModelFields = (props: RunnerModelFieldsProps): JSX.Element => {
-  const { runner, model, endpoint, permissionMode, settings, fixedRunner, onChange } = props;
+  const { runner, model, endpoint, permissionMode, settings, fixedRunner, allowHeadless = false, onChange } = props;
   const aliases = settings?.models ?? [];
   const endpoints = settings?.endpoints ?? [];
   const wsAvailable = aliases.length > 0;
@@ -87,7 +89,7 @@ export const RunnerModelFields = (props: RunnerModelFieldsProps): JSX.Element =>
         <MenuItem value="ws" disabled={!wsAvailable}>
           ws runner
         </MenuItem>
-        <MenuItem value="claude-headless">Claude headless (experimental)</MenuItem>
+        {allowHeadless && <MenuItem value="claude-headless">Claude headless (experimental)</MenuItem>}
       </TextField>
       {runner !== "ws" ? (
         <>
