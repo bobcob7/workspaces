@@ -120,21 +120,33 @@ type followMail struct {
 	after int64
 	// printed is the ids of the messages already printed.
 	printed map[string]bool
+	// client is the daemon client, dialled on the first poll and again after a
+	// connection error.
+	client mailClient
 	// warned is whether the daemon's absence has been reported and not yet cleared.
 	warned bool
 }
 
 // poll prints the mail rows of the messages that appeared since the last poll.
 // A daemon that does not answer is one warning, not an error: the events go
-// on. delivered is the ids the transcript shows as taken.
+// on, and the next poll dials again. An answer that refuses the call (a
+// permission or a bad request) is an error, since the follow would never show
+// mail rows. delivered is the ids the transcript shows as taken.
 func (m *followMail) poll(ctx context.Context, delivered map[string]bool) error {
-	client, err := m.app.dialMail(ctx, false)
-	if err != nil {
-		return m.warn(ctx, err)
-	}
 	for {
-		got, err := client.MailWatch(ctx, mailapi.WatchRequest{Caller: m.caller, Workspace: m.child, AfterSeq: m.after})
+		if m.client == nil {
+			client, err := m.app.dialMail(ctx, false)
+			if err != nil {
+				return m.warn(ctx, err)
+			}
+			m.client = client
+		}
+		got, err := m.client.MailWatch(ctx, mailapi.WatchRequest{Caller: m.caller, Workspace: m.child, AfterSeq: m.after})
 		if err != nil {
+			if !isConnectionError(err) {
+				return remoteRunnerError(err)
+			}
+			m.client = nil
 			return m.warn(ctx, err)
 		}
 		m.warned = false
@@ -143,10 +155,13 @@ func (m *followMail) poll(ctx context.Context, delivered map[string]bool) error 
 				return err
 			}
 		}
-		if len(got.Messages) == 0 || got.NextSeq <= m.after {
+		advanced := got.NextSeq > m.after
+		if advanced {
+			m.after = got.NextSeq
+		}
+		if len(got.Messages) == 0 || !advanced {
 			return nil
 		}
-		m.after = got.NextSeq
 	}
 }
 
@@ -273,7 +288,57 @@ func (a *App) writeFollow(events []agent.Event, format agent.Format) error {
 	if err := agent.Render(&b, events, format); err != nil {
 		return fmt.Errorf("rendering events: %w", err)
 	}
-	return a.writeLine(followText{Text: b.String()})
+	return a.writeLine(followText{Text: stripTerminalControls(b.String())})
+}
+
+// stripTerminalControls removes what could drive a terminal from s: escape
+// sequences (CSI, OSC, and a lone ESC with the byte after it), and C0, DEL
+// and C1 control characters, but not newline or tab. Transcripts carry text
+// that other agents and remote senders wrote.
+func stripTerminalControls(s string) string {
+	var b strings.Builder
+	rs := []rune(s)
+	for i := 0; i < len(rs); i++ {
+		r := rs[i]
+		switch {
+		case r == 0x1b:
+			i = skipEscape(rs, i)
+		case r == '\n' || r == '\t':
+			b.WriteRune(r)
+		case r < 0x20 || (r >= 0x7f && r <= 0x9f):
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// skipEscape is the index of the last rune of the escape sequence that starts
+// with the ESC at rs[i]; a sequence cut off by the end of rs ends there.
+func skipEscape(rs []rune, i int) int {
+	if i+1 >= len(rs) {
+		return i
+	}
+	switch rs[i+1] {
+	case '[': // CSI: parameters, then a final byte 0x40-0x7e
+		for j := i + 2; j < len(rs); j++ {
+			if rs[j] >= 0x40 && rs[j] <= 0x7e {
+				return j
+			}
+		}
+		return len(rs) - 1
+	case ']': // OSC: up to BEL or ST (ESC \)
+		for j := i + 2; j < len(rs); j++ {
+			if rs[j] == 0x07 {
+				return j
+			}
+			if rs[j] == 0x1b && j+1 < len(rs) && rs[j+1] == '\\' {
+				return j + 1
+			}
+		}
+		return len(rs) - 1
+	}
+	return i + 1
 }
 
 // writeLine prints v as one compact JSON line, whatever the terminal.

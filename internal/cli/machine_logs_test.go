@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/bobcob7/workspaces/internal/agent"
+	"github.com/bobcob7/workspaces/internal/daemon"
 	"github.com/bobcob7/workspaces/internal/lifetime"
 	"github.com/bobcob7/workspaces/internal/machine"
 	"github.com/bobcob7/workspaces/internal/mail"
@@ -662,7 +663,12 @@ func TestApp_runMachineLogs_followMail(t *testing.T) {
 			if !up {
 				return nil, newError(codeDaemonUnavailable, errors.New("the ws daemon is not running"))
 			}
-			return quietMail()(ctx, false)
+			return &mailClientMock{MailWatchFunc: func(context.Context, mailapi.WatchRequest) (mailapi.Watched, error) {
+				if !up {
+					return mailapi.Watched{}, errors.New("connection reset")
+				}
+				return mailapi.Watched{}, nil
+			}}, nil
 		}
 		m := &followMail{app: e.app, child: "a", printed: map[string]bool{}}
 		warnings := func() int {
@@ -687,4 +693,113 @@ func TestApp_runMachineLogs_followMail(t *testing.T) {
 		}
 		assert.Equal(t, 2, warnings(), "a new outage after a recovery warns again, once")
 	})
+}
+
+func TestFollowMail_poll(t *testing.T) {
+	t.Run("a refusal from the daemon is an error with its code, not a warning", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		e.app.dialMail = func(context.Context, bool) (mailClient, error) {
+			return &mailClientMock{MailWatchFunc: func(context.Context, mailapi.WatchRequest) (mailapi.Watched, error) {
+				return mailapi.Watched{}, &daemon.RemoteError{Code: "permission_denied", Message: "not yours"}
+			}}, nil
+		}
+		m := &followMail{app: e.app, child: "a", printed: map[string]bool{}}
+		err := m.poll(t.Context(), nil)
+		require.Error(t, err)
+		var ce *cliError
+		require.ErrorAs(t, err, &ce)
+		assert.Equal(t, errorCode("permission_denied"), ce.code)
+		assert.NotContains(t, e.stdout.String(), "warning")
+	})
+	t.Run("a dropped connection is a warning, and the client is dialled again", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		dials := 0
+		e.app.dialMail = func(context.Context, bool) (mailClient, error) {
+			dials++
+			return &mailClientMock{MailWatchFunc: func(context.Context, mailapi.WatchRequest) (mailapi.Watched, error) {
+				return mailapi.Watched{}, errors.New("connection reset")
+			}}, nil
+		}
+		m := &followMail{app: e.app, child: "a", printed: map[string]bool{}}
+		require.NoError(t, m.poll(t.Context(), nil))
+		require.NoError(t, m.poll(t.Context(), nil))
+		assert.Equal(t, 2, dials)
+		assert.Contains(t, e.stdout.String(), "warning")
+	})
+	t.Run("the client is dialled once over many polls", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		dials := 0
+		quiet := quietMail()
+		e.app.dialMail = func(ctx context.Context, b bool) (mailClient, error) {
+			dials++
+			return quiet(ctx, b)
+		}
+		m := &followMail{app: e.app, child: "a", printed: map[string]bool{}}
+		for range 4 {
+			require.NoError(t, m.poll(t.Context(), nil))
+		}
+		assert.Equal(t, 1, dials)
+	})
+	t.Run("it reads page after page, each from the previous page's next_seq", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		var afters []int64
+		e.app.dialMail = func(context.Context, bool) (mailClient, error) {
+			return &mailClientMock{MailWatchFunc: func(_ context.Context, r mailapi.WatchRequest) (mailapi.Watched, error) {
+				afters = append(afters, r.AfterSeq)
+				switch r.AfterSeq {
+				case 0:
+					return mailapi.Watched{Messages: []mailapi.Entry{mailEntry("m1", mail.StateQueued)}, NextSeq: 3}, nil
+				case 3:
+					return mailapi.Watched{Messages: []mailapi.Entry{mailEntry("m2", mail.StateHeld)}, NextSeq: 7}, nil
+				default:
+					return mailapi.Watched{NextSeq: 7}, nil
+				}
+			}}, nil
+		}
+		m := &followMail{app: e.app, child: "a", printed: map[string]bool{}}
+		require.NoError(t, m.poll(t.Context(), nil))
+		assert.Equal(t, []int64{0, 3, 7}, afters)
+		assert.Len(t, mailLines(followLines(t, e.stdout.String())), 2)
+		require.NoError(t, m.poll(t.Context(), nil))
+		assert.Equal(t, int64(7), afters[len(afters)-1], "the next poll continues from 7, not 0")
+	})
+	t.Run("a next_seq that advanced with no messages is remembered", func(t *testing.T) {
+		e := logsApp(t, followSessions(), &claudeClientMock{})
+		e.app.dialMail = func(context.Context, bool) (mailClient, error) {
+			return &mailClientMock{MailWatchFunc: func(context.Context, mailapi.WatchRequest) (mailapi.Watched, error) {
+				return mailapi.Watched{NextSeq: 5}, nil
+			}}, nil
+		}
+		m := &followMail{app: e.app, child: "a", printed: map[string]bool{}}
+		require.NoError(t, m.poll(t.Context(), nil))
+		assert.Equal(t, int64(5), m.after)
+	})
+}
+
+func TestStripTerminalControls(t *testing.T) {
+	tests := []struct{ name, in, want string }{
+		{"plain text, newline and tab stay", "a\tb\nc", "a\tb\nc"},
+		{"a colour sequence goes", "\x1b[31mred\x1b[0m", "red"},
+		{"a title sequence ended by BEL goes", "x\x1b]0;owned\ay", "xy"},
+		{"a clipboard sequence ended by ST goes", "x\x1b]52;c;ZXZpbA==\x1b\\y", "xy"},
+		{"a lone escape and its next byte go", "a\x1bMb", "ab"},
+		{"other C0 characters and DEL go", "a\x00\x07\x08\r\x7fb", "ab"},
+		{"C1 characters go", "a\u009b31mb\u009d", "a31mb"},
+		{"non-ASCII text stays", "héllo ✓", "héllo ✓"},
+		{"an unterminated sequence at the end goes", "a\x1b[31", "a"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, stripTerminalControls(tt.in))
+		})
+	}
+}
+
+func TestApp_writeFollow_textStripsControls(t *testing.T) {
+	e := logsApp(t, followSessions(), &claudeClientMock{})
+	events := []agent.Event{{Step: 1, Kind: agent.KindMessageIn, Payload: &map[string]any{"id": "m", "msg_kind": "note", "body": "hi\x1b]0;pwned\a there\x1b[2J"}}}
+	require.NoError(t, e.app.writeFollow(events, agent.FormatText))
+	assert.NotContains(t, e.stdout.String(), `\u001b`)
+	assert.NotContains(t, e.stdout.String(), "pwned")
+	assert.Contains(t, e.stdout.String(), "hi there")
 }
