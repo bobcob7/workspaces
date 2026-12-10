@@ -140,7 +140,7 @@ pub struct NewAgent {
     pub permission_mode: Option<String>,
     #[serde(default)]
     pub offline: bool,
-    /// `claude` or `ws`; blank or None is `claude` (ADR 0070).
+    /// `claude`, `ws` or `claude-headless`; blank or None is `claude` (ADR 0070, ADR 0093).
     #[serde(default)]
     pub runner: Option<String>,
     #[serde(default)]
@@ -166,9 +166,14 @@ fn non_empty(value: Option<&String>) -> Option<&str> {
 
 /// The arguments for `ws claude`, without `--json`, which the runner adds.
 /// A `ws` runner agent gets `--runner=ws` and `--endpoint=<e>` before the
-/// specs, and after `--` only the prompt and `--model <m>` (ADR 0070).
+/// specs, and after `--` only the prompt and `--model <m>` (ADR 0070). A
+/// `claude-headless` agent gets `--runner=claude-headless` and the same
+/// after-`--` shape, with no endpoint and no permission mode (ADR 0093).
+/// The runner must already be checked by `start_agent`.
 pub fn new_agent_args(req: &NewAgent) -> Vec<String> {
-    let ws = non_empty(req.runner.as_ref()) == Some("ws");
+    let runner = non_empty(req.runner.as_ref());
+    let ws = runner == Some("ws");
+    let headless = runner == Some("claude-headless");
     let mut args = vec!["claude".to_string()];
     if let Some(env) = remote_env(req.environment.as_deref()) {
         args.push(format!("--env={env}"));
@@ -188,6 +193,9 @@ pub fn new_agent_args(req: &NewAgent) -> Vec<String> {
             args.push(format!("--endpoint={endpoint}"));
         }
     }
+    if headless {
+        args.push("--runner=claude-headless".to_string());
+    }
     args.extend(
         req.specs
             .iter()
@@ -202,7 +210,7 @@ pub fn new_agent_args(req: &NewAgent) -> Vec<String> {
         .map(str::to_string)
         .into_iter()
         .collect();
-    let claude_args = if ws {
+    let claude_args = if ws || headless {
         [prompt_args, model_args].concat()
     } else {
         let mode_args: Vec<String> = non_empty(req.permission_mode.as_ref())
@@ -265,8 +273,16 @@ pub async fn create_agent(state: State<'_, AppState>, request: NewAgent) -> CmdR
     start_agent(&state.runner, request).await
 }
 
-/// Checks the request's environment scope, then runs `ws claude` for it.
+/// Checks the request's runner and environment scope, then runs `ws claude` for it.
 async fn start_agent(runner: &Runner, request: NewAgent) -> CmdResult<Created> {
+    if let Some(name) = non_empty(request.runner.as_ref()) {
+        if !matches!(name, "claude" | "ws" | "claude-headless") {
+            return Err(AppError::new(
+                "usage",
+                format!("--runner must be claude, ws or claude-headless, not {name:?}"),
+            ));
+        }
+    }
     if let Some(names) = &request.env_scope {
         validate_env_scope(names)?;
     }
@@ -1439,6 +1455,79 @@ mod tests {
             new_agent_args(&req),
             ["claude", "--runner=ws", "--", "Fix it"]
         );
+    }
+
+    #[test]
+    fn new_agent_args_for_headless_agent_keeps_env_name_and_offline_and_drops_endpoint_and_mode() {
+        let req = NewAgent {
+            name: Some("Fix Login".into()),
+            specs: vec!["buff-bear@main".into()],
+            prompt: Some("Fix it".into()),
+            model: Some("opus".into()),
+            permission_mode: Some("acceptEdits".into()),
+            offline: true,
+            runner: Some("claude-headless".into()),
+            endpoint: Some("gpu".into()),
+            environment: Some("linux-server".into()),
+            env_scope: Some(vec!["linux-server".into()]),
+        };
+        assert_eq!(
+            new_agent_args(&req),
+            [
+                "claude",
+                "--env=linux-server",
+                "--env-scope=linux-server",
+                "--name",
+                "Fix Login",
+                "--offline",
+                "--runner=claude-headless",
+                "buff-bear@main",
+                "--",
+                "Fix it",
+                "--model",
+                "opus",
+            ]
+        );
+    }
+
+    #[test]
+    fn new_agent_args_for_headless_agent_without_model_sends_only_the_runner_and_prompt() {
+        let req = NewAgent {
+            prompt: Some("Fix it".into()),
+            permission_mode: Some("plan".into()),
+            runner: Some("claude-headless".into()),
+            ..request()
+        };
+        assert_eq!(
+            new_agent_args(&req),
+            ["claude", "--runner=claude-headless", "--", "Fix it"]
+        );
+    }
+
+    #[test]
+    fn new_agent_args_for_blank_or_claude_runner_adds_no_runner_flag() {
+        for runner in [None, Some(""), Some("claude")] {
+            let req = NewAgent {
+                runner: runner.map(str::to_string),
+                ..request()
+            };
+            assert_eq!(new_agent_args(&req), ["claude"]);
+        }
+    }
+
+    #[tokio::test]
+    async fn start_agent_rejects_an_unknown_runner_before_running_ws() {
+        let dir = tempfile::tempdir().unwrap();
+        let runner = Runner::new(dir.path().display().to_string());
+        for bogus in ["bogus", "Claude-Headless"] {
+            let req = NewAgent {
+                prompt: Some("Fix it".into()),
+                runner: Some(bogus.into()),
+                ..request()
+            };
+            let err = start_agent(&runner, req).await.unwrap_err();
+            assert_eq!(err.code, "usage", "runner {bogus:?}");
+        }
     }
 
     #[test]
