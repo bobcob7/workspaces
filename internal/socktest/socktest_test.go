@@ -26,7 +26,6 @@ func TestShortDir(t *testing.T) {
 		require.NoError(t, os.MkdirAll(root, 0o700))
 		t.Setenv("TMPDIR", root)
 		t.Run(longName, func(t *testing.T) {
-			//nolint:usetesting // this documents the failure the helper avoids.
 			assert.GreaterOrEqual(t, len(filepath.Join(t.TempDir(), "s")), maxSocketPath)
 		})
 	})
