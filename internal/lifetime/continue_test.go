@@ -11,6 +11,8 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/claude"
 	"github.com/bobcob7/workspaces/internal/lockfile"
+	"github.com/bobcob7/workspaces/internal/runner"
+	"github.com/bobcob7/workspaces/internal/session"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
@@ -310,5 +312,67 @@ func TestDue(t *testing.T) {
 		reset := now.Add(-time.Hour)
 		assert.False(t, due(&claude.Limit{ResetsAt: reset, Tries: 1, LastTry: now.Add(-299 * time.Second)}, now))
 		assert.True(t, due(&claude.Limit{ResetsAt: reset, Tries: 1, LastTry: now.Add(-5 * time.Minute)}, now))
+	})
+}
+
+func TestManager_continueHeadless(t *testing.T) {
+	interrupted := &runner.Status{State: "idle", Interrupted: &session.Interrupted{Step: 2, Reason: session.InterruptedDaemonRestart}}
+	setup := func(t *testing.T, st *runner.Status) (*fixture, workspace.Workspace, *runnerControlMock) {
+		t.Helper()
+		f := newFixture(t)
+		f.records["h"] = workspace.Session{Kind: workspace.SessionRunner, RunnerSessionID: "rn-1", Runner: workspace.RunnerClaudeHeadless, StartedAt: testNow().Add(-time.Hour)}
+		ws := f.add("h")
+		f.m.UseRunners(&runnerReaderMock{StateFunc: func(string, time.Time) (string, int, *runner.Status, *runner.Run) {
+			return "working", 1, st, nil
+		}})
+		control := &runnerControlMock{SendFunc: func(context.Context, string, string) error { return nil }}
+		f.m.UseRunnerControl(control)
+		return f, ws, control
+	}
+	t.Run("a named interrupted run is sent the continue message", func(t *testing.T) {
+		t.Parallel()
+		f, ws, control := setup(t, interrupted)
+		got, err := f.m.Continue(t.Context(), ContinueOptions{Workspaces: []workspace.Workspace{ws}})
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Equal(t, ActionContinued, got[0].Action)
+		require.NoError(t, got[0].Err)
+		require.Len(t, control.SendCalls(), 1)
+		assert.Equal(t, "h", control.SendCalls()[0].ID)
+		assert.Equal(t, ContinueMessage, control.SendCalls()[0].Text)
+	})
+	t.Run("the automatic pass never sends", func(t *testing.T) {
+		t.Parallel()
+		f, _, control := setup(t, interrupted)
+		got, err := f.m.Continue(t.Context(), ContinueOptions{All: true})
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Empty(t, got[0].Action)
+		assert.Empty(t, control.SendCalls())
+	})
+	t.Run("a dry run sends nothing", func(t *testing.T) {
+		t.Parallel()
+		f, ws, control := setup(t, interrupted)
+		got, err := f.m.Continue(t.Context(), ContinueOptions{Workspaces: []workspace.Workspace{ws}, DryRun: true})
+		require.NoError(t, err)
+		assert.Equal(t, ActionWouldContinue, got[0].Action)
+		assert.Empty(t, control.SendCalls())
+	})
+	t.Run("a run that wasn't interrupted is left alone", func(t *testing.T) {
+		t.Parallel()
+		f, ws, control := setup(t, &runner.Status{State: "idle"})
+		got, err := f.m.Continue(t.Context(), ContinueOptions{Workspaces: []workspace.Workspace{ws}})
+		require.NoError(t, err)
+		assert.Empty(t, got[0].Action)
+		assert.Empty(t, control.SendCalls())
+	})
+	t.Run("a failed send is the workspace's error", func(t *testing.T) {
+		t.Parallel()
+		f, ws, control := setup(t, interrupted)
+		control.SendFunc = func(context.Context, string, string) error { return errTest }
+		got, err := f.m.Continue(t.Context(), ContinueOptions{Workspaces: []workspace.Workspace{ws}})
+		require.NoError(t, err)
+		require.ErrorIs(t, got[0].Err, errTest)
+		assert.Empty(t, got[0].Action)
 	})
 }

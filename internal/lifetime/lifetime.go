@@ -18,6 +18,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/agent"
 	"github.com/bobcob7/workspaces/internal/mcp"
+	"github.com/bobcob7/workspaces/internal/runner"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
@@ -185,6 +186,9 @@ const (
 	RunnerClaude = "claude"
 	// RunnerWS is ws's own runner.
 	RunnerWS = "ws"
+	// RunnerClaudeHeadless is a Claude Code driven over stream-json by the
+	// ws runner (ADR 0093).
+	RunnerClaudeHeadless = "claude-headless"
 )
 
 // Session is a workspace's session as ws reads it.
@@ -204,8 +208,14 @@ type Session struct {
 	// Model is the model that answered the agent most recently; "" until
 	// it has answered, and for a shell.
 	Model string
-	// WSRunner is a ws runner's details; nil for a Claude agent or a shell.
+	// WSRunner is a ws runner's details; nil for a Claude agent, a
+	// claude-headless agent or a shell.
 	WSRunner *RunnerInfo
+	// PermissionPolicy is a claude-headless child's policy (strict, auto,
+	// accept-edits, bypass or ask); "" for any other agent.
+	PermissionPolicy string
+	// Headless is a claude-headless agent's details; nil for any other.
+	Headless *HeadlessInfo
 	// Blocked says why the agent can't go on by itself; nil when it can.
 	Blocked *Blocked
 }
@@ -232,6 +242,9 @@ const (
 	BlockedLimited = "limited"
 	// BlockedFailed is a session the provider ended as failed.
 	BlockedFailed = "failed"
+	// BlockedInterrupted is a headless turn cut off by a daemon restart or a
+	// dead claude; its message was not resent.
+	BlockedInterrupted = "interrupted"
 )
 
 // RunnerInfo is what ws reads of a ws runner beyond its session (ADR 0063):
@@ -249,6 +262,37 @@ type RunnerInfo struct {
 	Exit            *string
 	EndpointChanges int
 }
+
+// HeadlessInfo is what ws reads of a claude-headless agent beyond its session
+// (ADR 0093): only what status.json and run.toml know to be true.
+type HeadlessInfo struct {
+	// ClaudeVersion is the claude release that ran the last turn; "" until
+	// it has started.
+	ClaudeVersion string
+	// Model is the model the agent was asked for ("" for claude's default).
+	Model string
+	// ConfigDir is the CLAUDE_CONFIG_DIR the run set; "" for the daemon's own.
+	ConfigDir string
+	// ConfigDirMode is ConfigDirShared or ConfigDirWorkspace; "" when the
+	// run isn't readable, so it isn't guessed.
+	ConfigDirMode string
+	// Conversation is Claude's conversation uuid, from run.toml; "" when
+	// the run isn't readable. Not the session id, which ws owns.
+	Conversation string
+	Turns        int
+	// ProfileTokens is the first request of the session: the fixed cost of
+	// its prompt and tools; 0 until known.
+	ProfileTokens int
+	// Usage is the totals over every turn, across restarts.
+	Usage   agent.Usage
+	CostUSD float64
+}
+
+// HeadlessInfo.ConfigDirMode values.
+const (
+	ConfigDirShared    = runner.ConfigDirShared
+	ConfigDirWorkspace = runner.ConfigDirWorkspace
+)
 
 // Entry is a workspace and its session. Session is nil while the session
 // is still being recorded.

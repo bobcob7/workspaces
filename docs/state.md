@@ -15,7 +15,7 @@ Under `CONFIG_DIR` ([config](config.md)):
 | `workspaces/CLAUDE.md` | tells agents to run `ws llm` ([0014](adrs/0014-command-set.md)) | when `workspaces/` is first created, if missing, through a temp file linked into place; never overwritten |
 | `state/<id>/workspace.toml` | the workspace record ([0012](adrs/0012-workspace-layout.md)) | by creation; its `name` rewritten by `ws rename` ([0036](adrs/0036-workspace-id-suffix-and-rename.md)), its `hidden` by `ws hide` and `ws unhide` ([0043](adrs/0043-hidden-workspaces.md)); its `parent` cleared by `ws rm --keep-children` on its parent ([0044](adrs/0044-workspace-trees.md)) |
 | `state/<id>/session` | the session record ([0023](adrs/0023-shell-session-keeps-creation-lock.md)) | once, when the session is known |
-| `state/<id>/runner/` | a runner session's files: `run.toml`, `status.json`, `transcript.jsonl`, `runner.log`, `stop`, and for a run without a parent `report.md` and `usage.json` ([0063](adrs/0063-runner-children-are-supervised-sessions.md), [0065](adrs/0065-runner-agent-loop-tools-and-budgets.md)) | `run.toml` by the spawn; `status.json` and `transcript.jsonl` by `ws runner run`; `run.toml`'s endpoint history appended by the runner only; `stop` when a run is asked to stop; `report.md` and `usage.json` at a run's end; kept until `ws rm` |
+| `state/<id>/runner/` | a runner session's files: `run.toml`, `status.json`, `transcript.jsonl`, `runner.log`, `stop`, for a `claude-headless` child also its `settings.json` (0600: the permission rules passed to `claude --settings`, written by the daemon just before `claude` starts and read back; never a credential; its `status.json` has `permission_policy`), and for a run without a parent `report.md` and `usage.json` ([0063](adrs/0063-runner-children-are-supervised-sessions.md), [0065](adrs/0065-runner-agent-loop-tools-and-budgets.md)) | `claude agents` and `claude attach` don't list a `claude-headless` child. `run.toml` by the spawn; `status.json` and `transcript.jsonl` by `ws runner run` (for a `claude-headless` child by the daemon: `status.json`'s `pid` is the daemon's and `child_pid` is `claude`'s, and `inflight.json` holds the step of a turn in flight and no message text, written before each message and removed when its result arrives; there is no `inbox/`); `run.toml`'s endpoint history appended by the runner only; `stop` when a run is asked to stop; `report.md` and `usage.json` at a run's end; kept until `ws rm` |
 | `state/<id>/citations.json` | the desktop's transcript scan of the workspace: its cursor (transcript path, offset) and the newest 4096 (message, artifact) pairs already recorded ([0084](adrs/0084-bidirectional-artifact-links.md)); absent until the first scan | by `ws artifact scan record`, under `state/<id>/citations.lock`, only while `workspace.toml` exists; deleted with `state/<id>/` |
 | `state/<id>/lock` | the workspace lock | by creation |
 | `daemon/` under `CONFIG_DIR`: `lock`, `daemon.json` and `daemon.log`, the [ws daemon](tools/ws-daemon.md)'s files ([0068](adrs/0068-ws-daemon.md)) | `lock` while a daemon runs; `daemon.json` rewritten at its start; `daemon.log` by the daemon, and by an auto-started daemon's stderr; kept |
@@ -80,7 +80,9 @@ record or none of it.
 The session record holds these fields:
 - `kind`: `"shell"`, `"claude"` or `"runner"`;
 - `claude_session_id`: empty for a shell and a runner;
-- `runner_session_id`: a runner's `rn-` id, empty otherwise;
+- `runner_session_id`: a runner's `rn-` id, empty otherwise. For a
+  `claude-headless` child it is the id `ws machine spawn`, `children`, `wait`
+  and `ws list` show, and it never changes;
 - `started_at`: RFC 3339, UTC.
 
 Version 3, which every agent's record is written in, adds these fields, all
@@ -91,7 +93,8 @@ empty for a shell:
 - `runner`: `"claude-bg"`, `"claude-headless"` or `"ws"`;
 - `conversation`: Claude's conversation uuid, empty when unknown;
 - `config_dir`: the `CLAUDE_CONFIG_DIR` the session runs with, empty for the
-  base config.
+  base (shared) config. A `claude-headless` run's `run.toml` writes the same
+  key under `[claude]`.
 
 Every read and write of the record goes through the `SessionStore` interface (`internal/workspace/sessionstore.go`); the file store keeps `state/<id>/session`, and `Store` applies the version and kind checks above it.
 

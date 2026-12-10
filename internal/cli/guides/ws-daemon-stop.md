@@ -7,7 +7,10 @@ ws daemon stop [--keep-runners] [--json]
 Stops the `ws` daemon. Without `--keep-runners`, it first interrupts every
 runner it watches: their workspaces stay, they read `stopped`, and the
 next daemon resumes them where they were. With `--keep-runners`, they keep
-running, and the next daemon adopts them.
+running, and the next daemon adopts them. A `claude-headless` child lives in
+the daemon, so stopping the daemon ends its turn whatever `--keep-runners` says:
+the next daemon reopens it idle with the turn marked `interrupted`, and does not
+resend its message.
 
 The next command that needs a daemon (`ws machine spawn --runner ws`,
 `ws restore`) starts a new one from its own shell, so stopping with

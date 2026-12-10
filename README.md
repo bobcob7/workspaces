@@ -303,6 +303,7 @@ its page in [`docs/tools`](docs/tools/README.md), with unit tests.
   ([design](docs/design/env-windows/tasks.md)). Cross-built, vetted and linted for
   amd64 and arm64; an allow-list of packages tested on windows-latest; not yet
   run on a Windows machine with Claude Code
+- [x] **claude-headless runner** ([0093](docs/adrs/0093-agent-sessions.md), [design](docs/design/agent-sessions/design.md)): `ws machine spawn --runner claude-headless` runs Claude Code as `claude -p` in the `ws` daemon (the daemon holds claude's pipes; no `ws` host process per session, though `claude -p` is still one process per session) (opt-in; needs Claude Code 2.1.337 or newer; `make e2e-claude`)
 
 Longer term, `ws` aims to depend on no particular model, provider or
 agent harness, with Claude Code staying the default until measured runs

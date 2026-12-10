@@ -6,7 +6,7 @@ PLATFORMS := darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64 win
 # filtered from packages that also have unix-only tests.
 WINDOWS_TESTS := ./internal/lockfile ./internal/privfile ./internal/procgroup ./internal/envproto ./internal/redact ./internal/power ./internal/llm ./internal/telemetry
 
-.PHONY: build windows-exe test test-race test-windows fakes e2e-runner e2e-wiki e2e-claude lint fmt generate dist clean desktop desktop-dev desktop-test online online-image online-smoke
+.PHONY: build windows-exe test test-race test-windows fakes e2e-runner e2e-wiki e2e-claude measure-profile check-scripts lint fmt generate dist clean desktop desktop-dev desktop-test online online-image online-smoke
 
 build:
 	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o $(BIN)/ws ./cmd/ws
@@ -61,7 +61,19 @@ e2e-wiki: build
 e2e-claude: build fakes
 	WS_E2E_CLAUDE=1 go test -tags e2e -p 1 -timeout 15m ./e2e/claude/
 
-lint:
+# The headless claude profile's cost (design section 6.3). REAL=1 uses the
+# user's own login and spends real tokens.
+measure-profile: fakes
+	REAL=$(REAL) BIN=$(BIN) bash scripts/measure-profile.sh
+
+# The scripts run on macOS, whose bash is 3.2 and whose tools are BSD: this
+# greps for what breaks there (scripts/check-portable.sh), and runs shellcheck
+# when it is installed. Part of lint.
+check-scripts:
+	bash scripts/check-portable.sh
+	@if command -v shellcheck >/dev/null 2>&1; then shellcheck scripts/*.sh; else echo "shellcheck not installed: skipped"; fi
+
+lint: check-scripts
 	go tool golangci-lint run ./...
 	go tool golangci-lint run --build-tags e2e ./e2e/...
 	@# ADR 0003: git runs only through internal/git.
@@ -85,7 +97,7 @@ lint:
 	@# ADR 0065: the OpenTelemetry SDK is imported by internal/telemetry only.
 	@! grep -rn '"go.opentelemetry.io/' --include='*.go' . | grep -vE '^\./internal/telemetry/'
 	@# The daemon supervises runners: ws runner run is started only from internal/daemon.
-	@! grep -rn '"runner", "run"' --include='*.go' . | grep -vE '^\./internal/(daemon|cli)/' | grep -v '_test\.go:'
+	@! grep -rnE '"runner", "run"' --include='*.go' . | grep -vE '^\./internal/(daemon|cli)/' | grep -v '_test\.go:'
 	@# The owner's rule: no blank lines inside function bodies (internal/blanklines).
 	go test -count=1 -run '^TestRepository$$' ./internal/blanklines/
 

@@ -1402,6 +1402,9 @@ var _ runnerControl = &runnerControlMock{}
 //			ResumeFunc: func(ctx context.Context, id string) error {
 //				panic("mock out the Resume method")
 //			},
+//			SendFunc: func(ctx context.Context, id string, text string) error {
+//				panic("mock out the Send method")
+//			},
 //			StopFunc: func(ctx context.Context, id string) error {
 //				panic("mock out the Stop method")
 //			},
@@ -1415,6 +1418,9 @@ type runnerControlMock struct {
 	// ResumeFunc mocks the Resume method.
 	ResumeFunc func(ctx context.Context, id string) error
 
+	// SendFunc mocks the Send method.
+	SendFunc func(ctx context.Context, id string, text string) error
+
 	// StopFunc mocks the Stop method.
 	StopFunc func(ctx context.Context, id string) error
 
@@ -1427,6 +1433,15 @@ type runnerControlMock struct {
 			// ID is the id argument value.
 			ID string
 		}
+		// Send holds details about calls to the Send method.
+		Send []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID string
+			// Text is the text argument value.
+			Text string
+		}
 		// Stop holds details about calls to the Stop method.
 		Stop []struct {
 			// Ctx is the ctx argument value.
@@ -1436,6 +1451,7 @@ type runnerControlMock struct {
 		}
 	}
 	lockResume sync.RWMutex
+	lockSend   sync.RWMutex
 	lockStop   sync.RWMutex
 }
 
@@ -1472,6 +1488,46 @@ func (mock *runnerControlMock) ResumeCalls() []struct {
 	mock.lockResume.RLock()
 	calls = mock.calls.Resume
 	mock.lockResume.RUnlock()
+	return calls
+}
+
+// Send calls SendFunc.
+func (mock *runnerControlMock) Send(ctx context.Context, id string, text string) error {
+	if mock.SendFunc == nil {
+		panic("runnerControlMock.SendFunc: method is nil but runnerControl.Send was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		ID   string
+		Text string
+	}{
+		Ctx:  ctx,
+		ID:   id,
+		Text: text,
+	}
+	mock.lockSend.Lock()
+	mock.calls.Send = append(mock.calls.Send, callInfo)
+	mock.lockSend.Unlock()
+	return mock.SendFunc(ctx, id, text)
+}
+
+// SendCalls gets all the calls that were made to Send.
+// Check the length with:
+//
+//	len(mockedrunnerControl.SendCalls())
+func (mock *runnerControlMock) SendCalls() []struct {
+	Ctx  context.Context
+	ID   string
+	Text string
+} {
+	var calls []struct {
+		Ctx  context.Context
+		ID   string
+		Text string
+	}
+	mock.lockSend.RLock()
+	calls = mock.calls.Send
+	mock.lockSend.RUnlock()
 	return calls
 }
 

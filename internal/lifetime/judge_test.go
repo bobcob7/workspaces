@@ -11,6 +11,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/agent"
 	"github.com/bobcob7/workspaces/internal/claude"
 	"github.com/bobcob7/workspaces/internal/runner"
+	"github.com/bobcob7/workspaces/internal/session"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
@@ -519,4 +520,221 @@ func TestReader_agents(t *testing.T) {
 		require.ErrorIs(t, err, errTest)
 		assert.Equal(t, []string{"couldn't list Claude Code sessions, so no agent or abandoned workspace was removed: boom"}, f.m.Warnings())
 	})
+}
+
+func TestReader_runner_claudeHeadless(t *testing.T) {
+	recordedAt := testNow()
+	rec := &record{sess: workspace.Session{Kind: workspace.SessionRunner, RunnerSessionID: "rn-3f2a9c1e", Runner: workspace.RunnerClaudeHeadless, StartedAt: recordedAt}}
+	judgedRun := func(t *testing.T, st *runner.Status, run *runner.Run, state string) *Session {
+		t.Helper()
+		f := newFixture(t)
+		f.m.UseRunners(&runnerReaderMock{
+			ExistsFunc: func(string) bool { return true },
+			StateFunc:  func(string, time.Time) (string, int, *runner.Status, *runner.Run) { return state, 42, st, run },
+		})
+		sess, v := newReader(f.m, false).judge(t.Context(), "x", rec)
+		require.Equal(t, keep, v)
+		return sess
+	}
+	judged := func(t *testing.T, st *runner.Status, state string) *Session {
+		t.Helper()
+		return judgedRun(t, st, nil, state)
+	}
+	t.Run("a record without a runner reader is unknown, as claude-headless", func(t *testing.T) {
+		f := newFixture(t)
+		sess, v := newReader(f.m, false).judge(t.Context(), "x", rec)
+		assert.Equal(t, keep, v)
+		assert.Equal(t, &Session{Kind: KindAgent, ID: "rn-3f2a9c1e", State: StateUnknown, Runner: RunnerClaudeHeadless}, sess)
+	})
+	cases := []struct {
+		state  string
+		reason string
+		want   State
+	}{
+		{"needs_approval", BlockedApproval, StateIdle},
+		{"signed_out", BlockedSignedOut, StateIdle},
+		{"limited", BlockedLimited, StateIdle},
+		{"failed", BlockedFailed, StateStopped},
+	}
+	for _, tc := range cases {
+		t.Run(tc.state+" is blocked "+tc.reason, func(t *testing.T) {
+			sess := judged(t, &runner.Status{State: tc.state, Detail: "why " + tc.state}, "working")
+			assert.Equal(t, RunnerClaudeHeadless, sess.Runner)
+			assert.Equal(t, tc.want, sess.State)
+			assert.Equal(t, 42, sess.PID)
+			assert.Equal(t, &Blocked{Reason: tc.reason, Detail: "why " + tc.state}, sess.Blocked)
+		})
+	}
+	t.Run("it has its own details and no ws runner", func(t *testing.T) {
+		st := &runner.Status{
+			State: "idle", Turns: 3, ClaudeVersion: "2.1.337", CostUSD: 0.5, ProfileTokens: 6100,
+			Usage: agent.Usage{Requests: 3, PromptTokens: 90, CompletionTokens: 12},
+		}
+		sess := judged(t, st, "working")
+		assert.Nil(t, sess.WSRunner, "a headless child has no ws_runner")
+		assert.Equal(t, &HeadlessInfo{
+			ClaudeVersion: "2.1.337", Turns: 3, CostUSD: 0.5, ProfileTokens: 6100,
+			Usage: agent.Usage{Requests: 3, PromptTokens: 90, CompletionTokens: 12},
+		}, sess.Headless)
+	})
+	t.Run("the run's model and config dir win over the status model", func(t *testing.T) {
+		run := &runner.Run{Claude: &runner.ClaudeRun{Model: "haiku", ConfigDir: "/cfg/shared"}}
+		sess := judgedRun(t, &runner.Status{State: "idle", Model: "sonnet"}, run, "working")
+		require.NotNil(t, sess.Headless)
+		assert.Equal(t, "haiku", sess.Headless.Model)
+		assert.Equal(t, "/cfg/shared", sess.Headless.ConfigDir)
+	})
+	t.Run("the config dir comes from the run alone, without a status", func(t *testing.T) {
+		run := &runner.Run{Claude: &runner.ClaudeRun{Model: "haiku", ConfigDir: "/cfg/shared"}}
+		sess := judgedRun(t, nil, run, "working")
+		require.NotNil(t, sess.Headless)
+		assert.Equal(t, &HeadlessInfo{Model: "haiku", ConfigDir: "/cfg/shared", ConfigDirMode: ConfigDirWorkspace}, sess.Headless)
+	})
+	t.Run("an empty run config dir is the shared dir, and the conversation is the run's", func(t *testing.T) {
+		run := &runner.Run{Session: "rn-3f2a9c1e", Claude: &runner.ClaudeRun{Model: "haiku", Conversation: "0b6c5e8a-1c0f-4d57-9a6e-6b0e4d2f7a11"}}
+		sess := judgedRun(t, &runner.Status{State: "idle"}, run, "working")
+		require.NotNil(t, sess.Headless)
+		assert.Equal(t, "rn-3f2a9c1e", sess.ID, "the id is the ws-owned one")
+		assert.Equal(t, ConfigDirShared, sess.Headless.ConfigDirMode)
+		assert.Empty(t, sess.Headless.ConfigDir)
+		assert.Equal(t, "0b6c5e8a-1c0f-4d57-9a6e-6b0e4d2f7a11", sess.Headless.Conversation)
+	})
+	t.Run("without a run the config dir mode is unknown, not guessed", func(t *testing.T) {
+		sess := judged(t, &runner.Status{State: "idle"}, "working")
+		require.NotNil(t, sess.Headless)
+		assert.Empty(t, sess.Headless.ConfigDirMode)
+	})
+	t.Run("the status model is the fallback without a run model", func(t *testing.T) {
+		sess := judgedRun(t, &runner.Status{State: "idle", Model: "sonnet"}, &runner.Run{Claude: &runner.ClaudeRun{ConfigDir: "/cfg/shared"}}, "working")
+		require.NotNil(t, sess.Headless)
+		assert.Equal(t, "sonnet", sess.Headless.Model)
+		assert.Equal(t, "/cfg/shared", sess.Headless.ConfigDir)
+	})
+	for _, state := range []string{"working", "idle", "starting", ""} {
+		t.Run(state+" is not blocked", func(t *testing.T) {
+			sess := judged(t, &runner.Status{State: state}, "working")
+			assert.Nil(t, sess.Blocked)
+		})
+	}
+	t.Run("the permission policy is status.json's, else run.toml's with strict for an empty one", func(t *testing.T) {
+		assert.Equal(t, "auto", judged(t, &runner.Status{State: "idle", PermissionPolicy: "auto"}, "working").PermissionPolicy)
+		f := newFixture(t)
+		f.m.UseRunners(&runnerReaderMock{
+			ExistsFunc: func(string) bool { return true },
+			StateFunc: func(string, time.Time) (string, int, *runner.Status, *runner.Run) {
+				return "working", 42, nil, &runner.Run{Claude: &runner.ClaudeRun{Policy: "bypass"}}
+			},
+		})
+		sess, _ := newReader(f.m, false).judge(t.Context(), "x", rec)
+		assert.Equal(t, "bypass", sess.PermissionPolicy, "no status yet: the run's own policy")
+		f.m.UseRunners(&runnerReaderMock{
+			ExistsFunc: func(string) bool { return true },
+			StateFunc: func(string, time.Time) (string, int, *runner.Status, *runner.Run) {
+				return "working", 42, nil, &runner.Run{Claude: &runner.ClaudeRun{}}
+			},
+		})
+		sess, _ = newReader(f.m, false).judge(t.Context(), "x", rec)
+		assert.Equal(t, "strict", sess.PermissionPolicy, "an empty policy is the default")
+	})
+	t.Run("a ws runner child has no permission policy", func(t *testing.T) {
+		f := newFixture(t)
+		wsRec := &record{sess: workspace.Session{Kind: workspace.SessionRunner, RunnerSessionID: "rn-1", Runner: workspace.RunnerWS, StartedAt: recordedAt}}
+		f.m.UseRunners(&runnerReaderMock{
+			ExistsFunc: func(string) bool { return true },
+			StateFunc: func(string, time.Time) (string, int, *runner.Status, *runner.Run) {
+				return "working", 42, &runner.Status{}, &runner.Run{}
+			},
+		})
+		sess, _ := newReader(f.m, false).judge(t.Context(), "x", wsRec)
+		assert.Empty(t, sess.PermissionPolicy)
+	})
+	t.Run("an interrupted turn is blocked interrupted, with what cut it off", func(t *testing.T) {
+		for reason, detail := range map[string]string{
+			session.InterruptedDaemonRestart: "the ws daemon restarted during turn 3; the message was not resent",
+			session.InterruptedClaudeExited:  "claude exited during turn 3; the message was not resent",
+		} {
+			st := &runner.Status{State: "idle", Interrupted: &session.Interrupted{Step: 3, Reason: reason}}
+			sess := judged(t, st, "working")
+			assert.Equal(t, StateIdle, sess.State)
+			assert.Equal(t, &Blocked{Reason: BlockedInterrupted, Detail: detail}, sess.Blocked)
+		}
+	})
+	t.Run("a ws runner with interrupted set is never blocked", func(t *testing.T) {
+		f := newFixture(t)
+		f.m.UseRunners(&runnerReaderMock{
+			ExistsFunc: func(string) bool { return true },
+			StateFunc: func(string, time.Time) (string, int, *runner.Status, *runner.Run) {
+				return "working", 1, &runner.Status{State: "idle", Interrupted: &session.Interrupted{Step: 1}}, nil
+			},
+		})
+		wsRec := &record{sess: workspace.Session{Kind: workspace.SessionRunner, RunnerSessionID: "rn-3f2a9c1e", Runner: workspace.RunnerWS, StartedAt: recordedAt}}
+		sess, _ := newReader(f.m, false).judge(t.Context(), "x", wsRec)
+		assert.Nil(t, sess.Blocked)
+	})
+	t.Run("a live host's state comes from status.json", func(t *testing.T) {
+		for hostState, want := range map[string]State{"starting": StateStarting, "working": StateWorking, "idle": StateIdle, "stopped": StateStopped, "": StateWorking} {
+			assert.Equal(t, want, judged(t, &runner.Status{State: hostState}, "working").State, hostState)
+		}
+	})
+	t.Run("a host that exited reads stopped, not idle", func(t *testing.T) {
+		assert.Equal(t, StateStopped, judged(t, &runner.Status{State: "failed"}, "idle").State)
+		assert.Equal(t, StateStopped, judged(t, &runner.Status{State: "stopped"}, "idle").State)
+	})
+	t.Run("a dead or unknown host keeps the reader's state", func(t *testing.T) {
+		assert.Equal(t, StateStopped, judged(t, &runner.Status{State: "idle"}, "stopped").State)
+		assert.Equal(t, StateUnknown, judged(t, &runner.Status{State: "idle"}, "unknown").State)
+	})
+	t.Run("a ws runner's state is the reader's", func(t *testing.T) {
+		f := newFixture(t)
+		f.m.UseRunners(&runnerReaderMock{
+			ExistsFunc: func(string) bool { return true },
+			StateFunc: func(string, time.Time) (string, int, *runner.Status, *runner.Run) {
+				return "working", 1, &runner.Status{State: "idle"}, nil
+			},
+		})
+		wsRec := &record{sess: workspace.Session{Kind: workspace.SessionRunner, RunnerSessionID: "rn-3f2a9c1e", Runner: workspace.RunnerWS, StartedAt: recordedAt}}
+		sess, _ := newReader(f.m, false).judge(t.Context(), "x", wsRec)
+		assert.Equal(t, StateWorking, sess.State)
+	})
+	t.Run("no status is not blocked", func(t *testing.T) {
+		assert.Nil(t, judged(t, nil, "unknown").Blocked)
+	})
+	t.Run("a ws runner with a failed state is never blocked", func(t *testing.T) {
+		f := newFixture(t)
+		f.m.UseRunners(&runnerReaderMock{
+			ExistsFunc: func(string) bool { return true },
+			StateFunc: func(string, time.Time) (string, int, *runner.Status, *runner.Run) {
+				return "working", 1, &runner.Status{State: "failed"}, nil
+			},
+		})
+		wsRec := &record{sess: workspace.Session{Kind: workspace.SessionRunner, RunnerSessionID: "rn-3f2a9c1e", Runner: workspace.RunnerWS, StartedAt: recordedAt}}
+		sess, _ := newReader(f.m, false).judge(t.Context(), "x", wsRec)
+		assert.Nil(t, sess.Blocked)
+		assert.Equal(t, RunnerWS, sess.Runner)
+	})
+}
+
+// Every session state maps through the one table: a Blocked state is a
+// Blocked child, whatever else is not, and the neutral state stays idle.
+func TestHeadlessStatesFollowSessionStates(t *testing.T) {
+	t.Parallel()
+	states := []session.State{
+		session.StateStarting, session.StateWorking, session.StateIdle, session.StateNeedsApproval,
+		session.StateSignedOut, session.StateLimited, session.StateStopped, session.StateFailed,
+	}
+	for _, s := range states {
+		t.Run(string(s), func(t *testing.T) {
+			t.Parallel()
+			st := &runner.Status{State: string(s), Detail: "d"}
+			blocked := headlessBlocked(RunnerClaudeHeadless, st)
+			assert.Equal(t, s.Blocked(), blocked != nil)
+			if blocked != nil {
+				assert.NotEmpty(t, blocked.Reason)
+				assert.Equal(t, "d", blocked.Detail)
+			}
+			if s.Blocked() && s != session.StateFailed {
+				assert.Equal(t, string(StateIdle), headlessState(RunnerClaudeHeadless, string(StateWorking), st))
+			}
+		})
+	}
 }

@@ -367,12 +367,16 @@ decide; `--claude-config-dir` can't be combined with `--env`.
 
 | Key | Type | Default | Used for |
 | --- | ---- | ------- | -------- |
-| `runner` | string | `"claude"` | `claude` or `ws`, for `spawn --role <role>` without `--runner` |
+| `runner` | string | `"claude"` | `claude`, `ws` or `claude-headless`, for `spawn --role <role>` without `--runner` |
 | `model` | string | `runner.model` | A model alias |
 | `max_steps` | int | per role (implementer 80, reviewer 40, verifier 40, other 60) | Requests per run |
 | `timeout` | duration | `"60m"` (reviewer `"30m"`) | Wall-clock limit per run |
 | `max_tokens` | int | 4 000 000 (reviewer and verifier 2 000 000) | Prompt plus completion tokens per run |
 | `mcp_servers` | strings | `[]` | MCP servers to start |
+| `claude_policy` | string | `"strict"` | With `runner = "claude-headless"`: how the child's permission requests are answered. `strict` (the default) denies everything the allow list does not name, and the whole ws config dir. It is a guard against accidents, not a boundary against a hostile model: the child can write a `_test.go` file or a `Makefile` and run it with the allowed `go test` or `make test`; `auto`, `accept-edits` and `bypass` do not enforce the allow list (`auto` lets Claude's classifier approve commands and reads files anywhere) and print a warning when a child starts; `ask` sends each unsettled request to `ws` or a person |
+| `claude_allow` | strings | `[]` | With `claude-headless`: permission rules added to the built-in strict allow list, such as `Bash(ls *)`; a rule that runs or reads anything (`git *`, `env`, `curl`, `python3`, `go *`, `make *`) is warned about when a child starts |
+| `claude_deny` | strings | `[]` | With `claude-headless`: permission rules added to the built-in deny list; deny rules match command text, so they are best-effort, not a sandbox |
+| `claude_tools` | strings | the built-in six (`Bash`, `Read`, `Edit`, `Write`, `Glob`, `Grep`) | With `claude-headless`: the tools the child has |
 | `mcp_tools` | strings | `["*"]` | Allowed tools: full `mcp__<server>__<tool>` names or globs |
 | `mcp_deny` | strings | `[]` | Globs removed from the allowed tools |
 | `mcp_upfront` | int | `8` | MCP tool definitions sent up front; more are reached with `tool_search` |

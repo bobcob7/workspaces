@@ -62,8 +62,8 @@ func checkClaudeConfigDirFlag(flag string, remote bool, runner string) error {
 		return nil
 	case remote:
 		return usageErrorf("--claude-config-dir can't be used with --env; the environment's own setting applies")
-	case runner == config.RunnerWS:
-		return usageErrorf("--claude-config-dir can't be used with --runner ws")
+	case runner == config.RunnerWS || runner == config.RunnerClaudeHeadless:
+		return usageErrorf("--claude-config-dir can't be used with --runner %s", runner)
 	}
 	return nil
 }
@@ -71,7 +71,7 @@ func checkClaudeConfigDirFlag(flag string, remote bool, runner string) error {
 // checkClaudeConfigFlag is checkClaudeConfigDirFlag, and the flag or
 // variable's mode must be valid, before anything is created.
 func (a *App) checkClaudeConfigFlag(flag string, remote bool, runner string) error {
-	if err := checkClaudeConfigDirFlag(flag, remote, runner); err != nil {
+	if err := checkSpawnFlags(flag, remote, runner); err != nil {
 		return err
 	}
 	_, err := a.claudeConfigMode(flag)

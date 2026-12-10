@@ -12,6 +12,8 @@
   holds `claude`'s pipes itself instead of a host process per session
   (D2, D10), and state stays in files behind a store interface (D11,
   [0094](0094-embedded-state-database.md))
+- Revised: 2026-12-07, after the owner's run on macOS: the default policy
+  is `strict`, not `auto` (D6, and its deviation note)
 - Followed by: [0094](0094-embedded-state-database.md) (embedded state
   database, proposed) and 0095 (workspace environment variables, the
   number the env-vars study's ADR takes, formerly earmarked 0093)
@@ -124,7 +126,8 @@ status vocabulary (`starting`, `working`, `idle`, `needs_approval`,
 `signed_out`, `limited`, `stopped`, `failed`). `claude-headless` is its
 first provider; the `ws` runner and the `--bg` path keep their code and
 are wrapped later. Signatures are in the
-[design](../design/agent-sessions/design.md).
+[design](../design/agent-sessions/design.md). What only the owner can verify, with the exact commands, is the
+[owner checklist](../design/agent-sessions/owner-checklist.md).
 
 **D2. The `ws` daemon holds `claude`'s pipes.** There is no host
 process. For a `claude-headless` run the daemon's supervisor starts
@@ -135,8 +138,10 @@ process group. One goroutine per session in the daemon writes user turns
 to `claude`'s stdin (the send and approve routes call it directly, with
 no spool), reads its events, writes `status.json`, the neutral
 `transcript.jsonl` that `ws machine logs` already reads, and a raw
-`stream.jsonl` tee, answers approvals by policy, and stops it by closing
-stdin, then SIGTERM to the group, then SIGKILL to the group.
+`stream.jsonl` tee, answers approvals by policy, and stops it (a person's
+stop) by sending the stream-json `interrupt` control_request and closing
+stdin, then SIGTERM to the group after 5 s, then SIGKILL to the group 5 s
+later (10 s in all).
 `status.json`'s `pid` is the daemon's (the session's owner, so the
 existing pid and start-time liveness check keeps working) and
 `child_pid` is `claude`'s, 0 while no `claude` runs. A `ws` daemon
@@ -147,7 +152,10 @@ D10 says how `ws` resumes.
 becomes version 3 and records `provider`, `provider_session` (the id the
 provider uses), `conversation` (Claude's uuid), `config_dir` and
 `runner` (`claude-bg`, `claude-headless` or `ws`) for every agent,
-`--bg` ones included. `ws` dispatches every command by this record, never
+`--bg` ones included. A headless child's id is its `rn-` runner session
+id, made at spawn and stable across daemon restarts; Claude's uuid is the
+separate `conversation`. An empty `config_dir` means the base (shared) dir.
+`ws` dispatches every command by this record, never
 by which listing a session appears in.
 
 **D4. The minimal profile.** The daemon always passes
@@ -159,8 +167,8 @@ permission flags of D6. The settings file (0600) holds
 hooks, and is where #169's resolved env will go. The user's hooks,
 `CLAUDE.md`, MCP servers and skills don't load in this profile; that is
 accepted. `--bare` and `--system-prompt` are never used. The profile is
-recorded per session and its size measured from the first `result`'s
-usage.
+recorded per session and its size measured from the first request's
+usage (the first assistant message's).
 
 **D5. Token source.** The daemon builds each `claude`'s environment
 itself. If `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` is in the
@@ -173,13 +181,144 @@ records only where it came from (`env`, `file`, `cli-login`). The token
 never appears in argv, logs, state, events, the UI or `ws llm` text.
 
 **D6. Unattended approvals by policy.** Each role names a permission
-policy. The default for unattended children is `--permission-mode auto`
-with `--permission-prompts none` plus the role's allow and deny rules in
-the settings file: nothing can block on a prompt; a denial is an event
-the agent and `ws` both see. The policy `ask` passes
-`--permission-prompt-tool stdio` and parks the session in
-`needs_approval` until `Approve` answers or `approval_timeout` (default
-10 min) denies.
+policy. The default is `strict`: `--permission-mode dontAsk
+--permission-prompts none` with a short allow list and a deny list in
+the settings file. `dontAsk` is deny by default: anything the allow list
+does not name is denied at once, never asked, never run, and a denial is
+an event the agent and `ws` both see. The other policies are opt-in, by
+`claude_policy` in the role, and each prints a warning when it starts:
+
+| `claude_policy` | `--permission-mode` | What it is |
+|---|---|---|
+| `strict` (default) | `dontAsk`, prompts none | the allow list is enforced |
+| `auto` | `auto`, prompts none | Claude Code's classifier decides; **not an enforcement boundary** |
+| `accept-edits` | `acceptEdits`, prompts none | edits and file-system commands in the workspace run without the allow list |
+| `bypass` | `bypassPermissions` | everything runs; only the deny rules hold |
+| `ask` | `manual` with `--permission-prompt-tool stdio` | `ws` answers each request that no rule settles, or a person does |
+
+An unknown policy name is not a looser mode: the run fails with
+`policy_invalid` and nothing starts. `ws` checks the rules it is about to
+write (balanced `Tool(spec)`, no `Bash(*)`, file allows in the `//<abs>`
+form inside the workspace, file denies in the `//<abs>` form, at least one
+`Read` deny for the config dir), writes the file, reads it back and
+compares it, because Claude Code silently drops a settings file or a
+rule it cannot validate, and a dropped deny list under `auto` or `bypass`
+would open everything. A strict child whose first `system/init` reports a
+mode other than `dontAsk` is stopped and the run fails.
+
+*Allow list.* Bash is allowed only as exact forms: `git status`, `diff`,
+`log`, `add`, `commit -m`, `commit --allow-empty -m`, `commit -am`,
+`switch`, `checkout`, `fetch origin`, `push origin`, `ws machine`, `go
+test`, `go vet`, `go build`, `make test`, `make lint`. File tools are
+scoped to the workspace: `Read(//<workspace>/**)` and the same for
+`Edit`, `Write`, `Glob` and `Grep`, never a bare tool name, never
+`additionalDirectories`. Chained or nested commands (`;`, `&&`, `||`,
+`|`, `&`, a newline, `$()`, backticks, `<()`, a redirect outside the
+workspace) are allowed only when every part is allowed, which `dontAsk`
+enforces (measured, `e2e/claude/strict_test.go`). Claude Code's own
+read-only commands (`ls`, `cat`, `head`, `git status`, `git worktree
+list`, `go env` ...) also pass inside the workspace.
+
+*Removed or constrained* (permissions-research.md section 2.5): `git *`
+(its `-c core.fsmonitor`, `-c alias.x=!cmd`, `-C`), `go *` (`go run`,
+`go generate`, `go test -exec`), `make *` (`-f`, any target), `gh *` (`gh
+api`), `jq *` (reads any file), and `env`, `xargs`, `find`, `sed`, `awk`,
+`tar`, `timeout`, `curl`, `wget`, `sh`, `bash`, `python*`, which run
+anything. Git is limited to named subcommands, `commit` to the `-m`
+forms, `fetch` and `push` to `origin`; the deny list adds `--output`
+(writes outside the workspace), `--upload-pack`, `--receive-pack` and
+`--exec` (run a program), `commit -F/--file/--template/-t` (read a file
+outside into a commit message), a push that forces, deletes or mirrors
+(`--force`, `-f` and any clustered `-vf`, a `+ref` or `:ref` refspec,
+`--delete`, `-d`, `--mirror`, `--prune`), `go -exec`, `-toolexec`,
+`-overlay`, `-vettool` and `-o` in the single and double dash forms and
+with `=`, `ws machine spawn` with a flag that widens permissions
+(`--permission-mode`, `--dangerously*`, `--allow-dangerously*`,
+`--permission-prompt-tool`, `--add-dir`), `pkill`, `ws restart`, `claude
+daemon`. A
+role's `claude_allow` is not refused when it names such a command; `ws
+machine spawn` warns, naming the entries.
+
+*The config dir.* The whole `ws` config dir (`config.toml`, `secrets.env`,
+the token file, the state of every workspace, the cache, every other
+workspace) is denied for `Read`, `Edit`, `Write`, `Glob` and `Grep` in
+the `//<abs>/**` form (the only form Claude Code applies, measured), as
+given and with symlinks resolved. The config dir is the daemon's own
+resolution (`~/Library/Application Support/workspaces` on macOS; `WS_CONFIG_DIR` may be unset, so no
+document or guide spells a fixed path). `ws` keeps workspaces inside it, and a deny
+wins over an allow, so the dir cannot be one rule: its entries are
+listed when the child starts and denied one by one, except the one on the
+way to the child's workspace. `config.toml`, `secrets.env` and the token
+file are denied by name even if absent. A file created later in a dir
+that holds the workspace (the config dir itself, the `workspaces/` dir, a
+workspace created after the child started) has no rule, since a wildcard
+there would deny the workspace; `strict` denies it anyway (outside the
+workspace), `bypass` does not.
+
+*`ws machine spawn` from a strict child.* `Bash(ws machine *)` is allowed,
+so a child could ask `spawn` for a looser one. `ws machine spawn` therefore
+refuses `--permission-mode`, `--dangerously*`, `--allow-dangerously*`,
+`--permission-prompt-tool`, `--add-dir`, `--settings`, `--setting-sources`,
+`--allowedTools`, `--allowed-tools`, `--mcp-config`, `--plugin-dir` and `--agents` (usage error) when
+its caller is a claude-headless child under `strict`, or one whose run has
+no claude block (treated as strict); the deny rules above
+are the second layer. Not closed: `spawn --role <name>` starts a child with
+that role's own `claude_args` (the stored roles carry `--permission-mode
+auto`) and `--runner claude-headless --role` with a role's `claude_policy`,
+because a role is configuration a person wrote, not input from the child.
+
+*Flags the deny rules also name.* `git push` with `--repo` (it swaps the
+remote, so "push to origin only" would no longer hold), and for `go`: `-C`
+(runs in another directory), `-modfile` and the output flags `-coverprofile`,
+`-cpuprofile`, `-memprofile`, `-blockprofile`, `-mutexprofile` and `-trace`
+(write outside the workspace), in `-x` and `--x` forms. What stays open: the
+rules match command text, so a form they do not spell (a flag `go` adds later, or a
+`GOFLAGS` set in a file the child writes) is not caught. `spawn --role implementer` still
+gets `--permission-mode auto`.
+
+*Honest limits.* **`strict` is a guard against accidents and against
+commands a classifier would approve, not against a hostile model.** The
+`Write` and `Edit` tools may create a `*_test.go` file or a `Makefile` in
+the workspace, and the allowed `go test` and `make test` then run it as the
+OS user: it can read `/etc/hosts` or any file the user can, call `curl`,
+and reach the network. Writing then running is a full escape and is not
+blocked on purpose (`e2e/claude/strict_test.go`, the "limit:" rows, assert
+that the writes are allowed). No allow list is a sandbox. A Bash command can do what the
+allowed commands can: `git commit` runs the hooks of the repo, `go test`
+and `make test` run code from the workspace, and a test can read anything
+the OS user can. A deny rule on Bash is text matching. `auto` is not an
+enforcement boundary: it ignores the allow list for the file tools (it
+read `/etc/hosts` and every file outside the workspace in the probe),
+and what its classifier approves (the owner's `curl`) cannot be
+measured without a real login. The sandbox (`settings.sandbox`, bubblewrap
+or Seatbelt) is the boundary that would stop a process once it runs; it
+could not be measured in the ws-online pod (no user namespaces, no
+`socat`) and is unverified on macOS. The state and the credentials of
+other ws agents are protected from the file tools, not from a process the
+child starts.
+
+**Deviation from the owner's decision (2026-12-07).** The design chose
+`auto` as the default and made a real-login check the condition for
+keeping it ("if it fails there, the default becomes `accept-edits` plus
+the allow list"). The owner's run on macOS failed that check: with `auto`
+a child ran `git status; curl -s https://example.com` and `cat
+/etc/hosts | head -1`, and read `/etc/hosts` and `config.toml` with the
+file tools; only `Glob` of `state/` was denied. The measured fallback is
+not `accept-edits` (it also approves `touch`, `rm`, `mv`, `cp`, `sed` and
+redirects in the workspace on its own, so it never honours an allow
+list) but `dontAsk`, which is why the default is `strict`. The
+measurements are in
+[permissions-research.md](../design/agent-sessions/permissions-research.md)
+(1 036 rows, Claude Code 2.1.337 against the fake) and the regression
+rows in `e2e/claude/strict_test.go`.
+
+*Not changed: the `--bg` runner stays `auto`.* The built-in roles
+(`implementer`, `reviewer`, `verifier`) carry `claude_args = ["--permission-mode",
+"auto"]` and their guides show it. That is the `--bg` (`--runner claude`)
+runner, which this decision does not touch; only `--runner claude-headless`
+defaults to `strict`. *Follow-up:* a role's `claude_allow` that names a
+dangerous command only warns; refusing it unless the role is trusted is not
+implemented.
 
 **D7. Opt-in, then measured.** `--runner claude-headless` (flag, role
 config or `[runner.roles.<role>] runner`) selects it; nothing else
@@ -194,7 +333,10 @@ removed on the Claude daemon as today; no `--bg` conversation is moved to
 **D9. Status that names the cause, on both paths.** `ws machine wait`,
 `children` and `logs` report `blocked` with a reason (`approval`,
 `input`, `signed_out`, `limited`, `failed`, and for headless children
-`interrupted`, D10) instead of `missing`: from the session's
+`interrupted`, D10) instead of `missing`, only while the child has recorded
+no verdict (a verdict always wins, so an interrupted child that was resumed
+and finished reports the verdict its resumed run recorded, and one stopped
+on purpose with no verdict is `missing`): from the session's
 `status.json` for headless children, and from `claude agents --json`'s
 `state` and `waitingFor` for `--bg` children.
 

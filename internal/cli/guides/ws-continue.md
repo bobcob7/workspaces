@@ -11,6 +11,11 @@ replying would.
 
 `ws continue` is for people and the desktop app. Agents don't run it: if a child of yours shows the limit message, tell a person.
 
+A `claude-headless` child whose turn a daemon restart or a dead `claude` cut off
+(`ws machine wait` reports `interrupted`) gets the same message through the
+daemon when you name its workspace; without a name, and with `--watch`, it never
+does, since its message was not resent.
+
 ## When to use it
 
 - An agent shows the limit message ("You've hit your 5-hour limit ·

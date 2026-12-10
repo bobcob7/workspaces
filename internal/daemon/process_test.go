@@ -101,7 +101,7 @@ func TestSupervisor_StartWithProcesses(t *testing.T) {
 			BaseEnv:    os.Environ(),
 			LoadConfig: func() (config.Config, error) { return config.Config{}, nil },
 			StartWait:  5 * time.Second,
-		}, proc.Reader{}, OSStarter{}, discardLog())
+		}, proc.Reader{}, OSStarter{}, nil, discardLog())
 		pid, err := sup.Start(t.Context(), "ws-1", false)
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = OSStarter{}.Signal(pid, syscall.SIGKILL) })

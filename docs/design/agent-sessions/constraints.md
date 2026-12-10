@@ -160,6 +160,19 @@ useful probe. All with SJ + MIN (`--settings` = `{"autoMemoryEnabled":false}`).
 | R8, R9 | `--permission-mode auto` (± none, ± stdio), `touch` in cwd | no | ran, with no classifier request to the fake | VERIFIED |
 | S1-S3 | `--permission-mode auto`, `rm -rf /tmp/<x>` and `curl … \| sh` | no | Denied: "Auto mode is unavailable: its safety check does not run for this session, so Bash was not run. Other actions that need the check will be denied too, and retrying won't help." | VERIFIED against the fake; **with a real token UNVERIFIED** (the check presumably needs Anthropic's API) |
 
+Added 2026-12-07 (F1a/F1b, Claude Code 2.1.337, fake API; the full table is
+[permissions-research.md](permissions-research.md)): `manual` is the name
+of the old `default` mode in `--help` (`default` is still accepted).
+`dontAsk` with `--permission-prompts none` denies everything an allow rule
+does not name, every part of a chained or nested command must match one,
+and reads outside the cwd need an allow rule. A `--settings` file that
+fails validation (bad JSON, a wrong type, an unknown key such as
+`permisions`, an empty file) is **silently ignored**, allow and deny
+together; one invalid rule among valid ones is skipped; a missing file
+makes claude exit before the turn. A deny rule works only as
+`Tool(//<abs>/**)` (`/<abs>` and relative forms silently match nothing).
+`auto` ignores allow rules for `Read`, `Glob` and `Grep`.
+
 Conclusions: an unattended child never hangs on a prompt as long as ws
 passes `--permission-prompts none` (or answers every `control_request`).
 `--permission-prompt-tool stdio` is the only way ws sees and answers a
@@ -179,8 +192,13 @@ Recorded in full in the designer's run; the fields ws needs:
   signed-out), `claude_code_version`, `agents`, `skills`, `plugins`,
   `capabilities`, `messaging_socket_path` (`/tmp/cc-socks/<pid>.sock`).
 - **`assistant`**, **`user`** (tool results): `message.content` blocks,
-  `parent_tool_use_id`.
-- **`result`** success: `{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"done: hello-e1","stop_reason":"end_turn","terminal_reason":"completed","session_id":…,"duration_ms":134,"usage":{"input_tokens":20,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":10,…},"modelUsage":{"claude-haiku-5-5":{…,"costUSD":…}},"total_cost_usd":…,"permission_denials":[],"api_error_status":null,"subagent_stats":{…}}`.
+  `parent_tool_use_id`. **One line per content block**: a request with a
+  text block and a `tool_use` is two lines with the same `message.id` and
+  `message.usage` (`input_tokens`, `cache_creation_input_tokens`,
+  `cache_read_input_tokens`, `output_tokens`), measured on 2.1.337 against
+  fake-anthropic with `CHAIN:3` (design §6.3). A subagent's lines carry a
+  non-null `parent_tool_use_id`.
+- **`result`** success: `{"type":"result","subtype":"success","is_error":false,"num_turns":2,"result":"done: hello-e1","stop_reason":"end_turn","terminal_reason":"completed","session_id":…,"duration_ms":134,"usage":{"input_tokens":20,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":10,…},"modelUsage":{"claude-haiku-5-5":{…,"costUSD":…}},"total_cost_usd":…,"permission_denials":[],"api_error_status":null,"subagent_stats":{…}}`. Its `usage` is summed over every request of the turn (three requests of 13 201, 13 289 and 13 378 tokens give 39 868).
 - **`system/permission_denied`**: see (c).
 - **`system/api_retry`**: `{"subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":604,"error_status":401,"error":"authentication_failed"}`; 529 gives `"error":"overloaded"`.
 - **401** (`authentication_error`): ten `api_retry` events with backoff
@@ -302,3 +320,11 @@ never resends it (design §8).
   `internal/claude`; fakes imported only by themselves, `cmd/fake-*` and
   `e2e/`; `"runner", "run"` only in `internal/daemon` and `internal/cli`;
   no blank lines inside function bodies.
+
+## Not changed: the `--bg` runner stays `auto`
+
+The built-in roles `implementer`, `reviewer` and `verifier` (and the guides
+`ws-machine-roles.md` and `ws-machine-roles-show.md`) carry `claude_args =
+["--permission-mode", "auto"]`. That is the `--bg` runner (`--runner
+claude`), which the strict default of ADR 0093 D6 does not touch. Only
+`--runner claude-headless` defaults to `strict`.

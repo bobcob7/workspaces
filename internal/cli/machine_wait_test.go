@@ -296,8 +296,30 @@ func TestWaitOutcome(t *testing.T) {
 	t.Run("finished with no result and blocked is the blocked reason", func(t *testing.T) {
 		assert.Equal(t, "signed_out", waitOutcome(&childState{finished: true, blocked: blocked}))
 	})
+	t.Run("finished with no result and interrupted is interrupted", func(t *testing.T) {
+		interrupted := &lifetime.Blocked{Reason: lifetime.BlockedInterrupted, Detail: "the ws daemon restarted during turn 1; the message was not resent"}
+		s := childState{finished: true, blocked: interrupted}
+		assert.Equal(t, "interrupted", waitOutcome(&s))
+		err := childFinishedError("a", &machine.Record{}, interrupted)
+		require.ErrorContains(t, err, "interrupted: the ws daemon restarted during turn 1")
+	})
 	t.Run("finished with no result and not blocked is missing", func(t *testing.T) {
 		assert.Equal(t, "missing", waitOutcome(&childState{finished: true}))
+	})
+	t.Run("a resumed interrupted child reports the verdict its resumed run recorded", func(t *testing.T) {
+		interrupted := &lifetime.Blocked{Reason: lifetime.BlockedInterrupted, Detail: "the ws daemon restarted during turn 1; the message was not resent"}
+		for verdict, want := range map[string]string{"PASS": "pass", "FAIL": "fail"} {
+			rec := machine.Record{Result: &machine.Result{Verdict: verdict}}
+			assert.Equal(t, want, waitOutcome(&childState{finished: true, record: rec, blocked: interrupted}), verdict)
+		}
+		rec := machine.Record{Result: &machine.Result{Verdict: "PASS"}}
+		require.NoError(t, childFinishedError("a", &rec, nil))
+		require.NoError(t, childFinishedError("a", &rec, interrupted))
+	})
+	t.Run("an explicitly stopped child with no verdict is missing, not interrupted", func(t *testing.T) {
+		s := childState{finished: true, status: string(lifetime.StateStopped)}
+		assert.Equal(t, "missing", waitOutcome(&s))
+		requireCode(t, codeChildFailed, childFinishedError("a", &machine.Record{}, nil))
 	})
 }
 
@@ -327,6 +349,18 @@ func TestPollChild(t *testing.T) {
 		got := pollChild(&target, entries, passed)
 		assert.Equal(t, lifetime.RunnerClaude, got.runner)
 		assert.Equal(t, "claude-sonnet-5-5", got.model)
+	})
+	t.Run("a claude-headless child's permission policy comes from its session", func(t *testing.T) {
+		target := waitTarget{id: "a"}
+		entries := []lifetime.Entry{{Workspace: ws[2], Session: &lifetime.Session{Kind: lifetime.KindAgent, ID: "rn-1", State: lifetime.StateIdle, Runner: lifetime.RunnerClaudeHeadless, PermissionPolicy: "strict"}}}
+		got := pollChild(&target, entries, passed)
+		assert.Equal(t, "strict", got.permissionPolicy)
+		raw, err := json.Marshal(machineWaitItemJSON{PermissionPolicy: got.permissionPolicy})
+		require.NoError(t, err)
+		assert.Contains(t, string(raw), `"permission_policy":"strict"`)
+		raw, err = json.Marshal(machineWaitItemJSON{})
+		require.NoError(t, err)
+		assert.NotContains(t, string(raw), "permission_policy", "other children's JSON is unchanged")
 	})
 	t.Run("a child with no session is starting", func(t *testing.T) {
 		target := waitTarget{id: "a"}
@@ -381,6 +415,30 @@ func TestPollChild(t *testing.T) {
 		assert.Equal(t, "gone", got.status)
 		assert.True(t, got.finished)
 	})
+}
+
+func TestApp_runMachineWait_claudeHeadless(t *testing.T) {
+	e := newWaitApp(t)
+	writePassResult(t, e, "a")
+	entry := []lifetime.Entry{{Workspace: machineTree()[2], Session: &lifetime.Session{
+		Kind: lifetime.KindAgent, ID: "rn-3f2a9c1e", State: lifetime.StateIdle, Runner: lifetime.RunnerClaudeHeadless, Model: "haiku",
+		Headless: &lifetime.HeadlessInfo{
+			ClaudeVersion: "2.1.337", Model: "haiku", ConfigDir: "/cfg/shared", Turns: 2, CostUSD: 0.5,
+			Usage: agent.Usage{Requests: 2, PromptTokens: 40, CompletionTokens: 8},
+		},
+	}}}
+	e.lifetime.ListFunc = func(context.Context) (lifetime.Listing, error) { return lifetime.Listing{Workspaces: entry}, nil }
+	require.NoError(t, e.app.runMachineWait(t.Context(), []string{"a"}, waitOptions(time.Minute)))
+	item := parseWait(t, e.stdout.String()).Children[0]
+	assert.Equal(t, "claude-headless", *item.Runner)
+	assert.Nil(t, item.WSRunner)
+	require.NotNil(t, item.ClaudeHeadless)
+	assert.Equal(t, "2.1.337", *item.ClaudeHeadless.ClaudeVersion)
+	require.NotNil(t, item.ClaudeHeadless.ConfigDir)
+	assert.Equal(t, "/cfg/shared", *item.ClaudeHeadless.ConfigDir)
+	assert.Equal(t, 2, item.ClaudeHeadless.Turns)
+	assert.Equal(t, agent.Usage{Requests: 2, PromptTokens: 40, CompletionTokens: 8}, item.ClaudeHeadless.Usage)
+	assert.InDelta(t, 0.5, item.ClaudeHeadless.CostUSD, 1e-9)
 }
 
 func TestApp_runMachineWait_wsRunner(t *testing.T) {

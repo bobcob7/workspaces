@@ -68,6 +68,8 @@ type runnerDaemon interface {
 	Preflight(ctx context.Context, req daemon.PreflightRequest) (daemon.PreflightResponse, error)
 	StartRunner(ctx context.Context, id string, resume bool) (int, error)
 	StopRunner(ctx context.Context, id string) (bool, error)
+	// SendRunner writes text as the next user turn of a claude-headless run.
+	SendRunner(ctx context.Context, id, text string) error
 }
 
 // environmentCaller is the daemon's call endpoint (daemon.Client).
@@ -139,6 +141,8 @@ type shellRunner interface {
 // background service they run under (ADRs 0015, 0018, 0024).
 type claudeClient interface {
 	Check(ctx context.Context) error
+	// Version is claude's release number, such as "2.1.337".
+	Version(ctx context.Context) (string, error)
 	Start(ctx context.Context, opts claude.StartOptions) (claude.Started, error)
 	// SignedIn reports whether claude is signed in with dir and extra (ADR 0085).
 	SignedIn(ctx context.Context, dir string, extra []string) (bool, string, error)

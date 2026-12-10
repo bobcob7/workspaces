@@ -13,6 +13,25 @@ func minVersion() version {
 	return version{major: 2, minor: 1, patch: 302}
 }
 
+// MinHeadlessVersion is the oldest Claude Code the claude-headless runner
+// was measured on (design constraints.md). Lower it only with a measurement
+// on the older version.
+const MinHeadlessVersion = "2.1.337"
+
+// HeadlessSupported reports whether release, as Version returns it, is the
+// same as or newer than MinHeadlessVersion.
+func HeadlessSupported(release string) (bool, error) {
+	v, err := parseVersion(release)
+	if err != nil {
+		return false, err
+	}
+	minimum, err := parseVersion(MinHeadlessVersion)
+	if err != nil {
+		return false, err
+	}
+	return v.atLeast(minimum), nil
+}
+
 // version is a Claude Code release number.
 type version struct {
 	major, minor, patch int

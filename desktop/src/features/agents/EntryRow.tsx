@@ -11,7 +11,7 @@ import { Tag } from "../../ui/Tag";
 import type { BulkItemStatus } from "./bulkSlice";
 import type { BulkAction } from "./selection";
 import { isFailed } from "./progress";
-import { stepLabel } from "./runner";
+import { isDaemonRunner, stepLabel } from "./runner";
 import { dotStatusOf, statusLabels } from "./status";
 import styles from "./EntryRow.module.css";
 
@@ -34,7 +34,7 @@ const plainSummary = (entry: Entry): string => {
 };
 
 const agentSummary = (entry: Entry): string =>
-  (entry.runner === "ws" ? stepLabel(entry.wsRunner) : null) ?? plainSummary(entry);
+  (isDaemonRunner(entry) ? stepLabel(entry.wsRunner) : null) ?? plainSummary(entry);
 
 const summary = (entry: Entry): string => {
   const attention = entry.loopRun?.attention;

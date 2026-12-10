@@ -14,11 +14,13 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/bobcob7/workspaces/internal/claudehost"
 	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/daemon"
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/machine"
 	"github.com/bobcob7/workspaces/internal/proc"
+	"github.com/bobcob7/workspaces/internal/runner"
 )
 
 // daemonStopWait is how long ws daemon stop waits for the daemon to exit
@@ -72,9 +74,49 @@ func (a *App) runDaemonRun(ctx context.Context, origin string) error {
 	if err != nil {
 		return newError(codeInternal, err)
 	}
-	sup := daemon.NewSupervisor(a.supervisorConfig(exe), proc.Reader{}, daemon.OSStarter{}, log)
+	cfg := a.supervisorConfig(exe)
+	sessions := claudehost.NewManager(a.headlessFactory(&cfg, log), 0)
+	sup := daemon.NewSupervisor(cfg, proc.Reader{}, daemon.OSStarter{}, sessions, log)
 	err = daemon.Serve(daemon.WithVersion(ctx, a.version), paths, origin, sup, a.daemonEnvironments(log), log)
+	// A daemon that ends by a signal or the idle limit ends its headless
+	// sessions too; a stop request has already done it, and this is then a no-op.
+	sessions.Shutdown(context.WithoutCancel(ctx))
 	return daemonRunError(err)
+}
+
+// headlessFactory builds the session of a claude-headless workspace for the
+// daemon: its files, its run, and an environment from the daemon's own, the
+// config's [runner.env] and secrets.env. The daemon is the session's owner.
+func (a *App) headlessFactory(cfg *daemon.SupervisorConfig, log *slog.Logger) claudehost.SessionFactory {
+	pid := os.Getpid()
+	startedAt, err := proc.Reader{}.StartTime(pid)
+	if err != nil {
+		log.Warn("reading the daemon's start time", "error", err)
+		startedAt = time.Now()
+	}
+	return func(_ context.Context, id string) (*claudehost.Session, error) {
+		ws, err := a.workspaces.Find(id)
+		if err != nil {
+			return nil, fmt.Errorf("finding workspace %s: %w", id, err)
+		}
+		files := runner.FilesFor(cfg.StateDir, ws.ID)
+		run, err := files.ReadRun()
+		if err != nil {
+			return nil, fmt.Errorf("reading the run of %s: %w", id, err)
+		}
+		if run.Kind != runner.KindClaudeHeadless {
+			return nil, fmt.Errorf("workspace %s's run is not a claude-headless run", id)
+		}
+		env, err := daemon.RunnerEnvMap(cfg, id)
+		if err != nil {
+			return nil, err
+		}
+		sc := claudehost.SessionConfig{
+			Files: files, Run: run, Dir: ws.Path, RunnerEnv: env, ConfigDir: a.paths.Root,
+			OwnerPID: pid, OwnerStartedAt: startedAt,
+		}
+		return claudehost.NewSession(sc, a.headless, nil, nil, log), nil
+	}
 }
 
 // supervisorConfig is the daemon's supervisor settings for this config

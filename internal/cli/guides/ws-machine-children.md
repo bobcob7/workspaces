@@ -56,9 +56,17 @@ Output is always JSON; `--json` changes nothing.
 role the workspace was spawned with, or `null`. `result` is its verdict
 from `ws machine result`, or `null` until it records one: `outcome` is
 `pass` or `fail`, and `report` the kept report's path, or `null`.
+A `claude-headless` child's `session.id` is its own `rn-…` id: the `session`
+spawn printed, the same in `wait` and after a daemon restart. Its
+`session.claude_headless` has `conversation_id` (Claude's uuid) and
+`config_dir_mode` (`shared`, or `workspace` with `config_dir` set); see
+`ws llm list`.
 `session.blocked` (not a top-level field) is `{"reason", "detail"}` when the
 child can't go on by itself (a permission prompt, input it waits for, not
-signed in), else `null`.
+signed in, or a headless turn a daemon restart cut off: `interrupted`), else
+`null`. `reason` is `approval`, `input`, `signed_out`, `limited`, `failed` or
+`interrupted`; `wait` turns it into the item's `outcome` only while the child
+has recorded no verdict (see `ws llm machine wait`).
 
 `progress` is the child's own `ws machine progress` record, or `null` if it
 never reported, and `rollup` sums its steps and its descendants':

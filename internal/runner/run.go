@@ -46,6 +46,47 @@ type Run struct {
 	EndpointAlias    string          `toml:"endpoint_alias"`
 	EndpointFlag     string          `toml:"endpoint_flag"`
 	EndpointHistory  []EndpointEntry `toml:"endpoint_history"`
+	// Kind is "" for the ws runner, or KindClaudeHeadless.
+	Kind   string     `toml:"kind,omitempty"`
+	Claude *ClaudeRun `toml:"claude,omitempty"`
+}
+
+// KindClaudeHeadless is Run.Kind of a run hosted by a headless claude.
+const KindClaudeHeadless = "claude-headless"
+
+// ClaudeRun is run.toml's [claude] table (design 5.3).
+type ClaudeRun struct {
+	Conversation string `toml:"conversation"`
+	// ConfigDir is the CLAUDE_CONFIG_DIR of the run; "" means the base
+	// (shared) dir, the daemon's own. The key is always written.
+	ConfigDir       string        `toml:"config_dir"`
+	Model           string        `toml:"model"`
+	Tools           []string      `toml:"tools"`
+	Policy          string        `toml:"policy"` // strict (default) | auto | accept-edits | bypass | ask
+	Allow           []string      `toml:"allow"`
+	Deny            []string      `toml:"deny"`
+	ApprovalTimeout time.Duration `toml:"approval_timeout"`
+	IdleExit        time.Duration `toml:"idle_exit"`
+	Instructions    string        `toml:"instructions"`
+}
+
+// How a claude-headless run's CLAUDE_CONFIG_DIR is chosen (ClaudeRun.ConfigDirMode).
+const (
+	// ConfigDirShared is an empty config_dir: the daemon's own (base) Claude
+	// Code config, which every shared run uses.
+	ConfigDirShared = "shared"
+	// ConfigDirWorkspace is a config_dir the run set: a directory of its own.
+	ConfigDirWorkspace = "workspace"
+)
+
+// ConfigDirMode is ConfigDirShared when the run names no config dir (the
+// record carries config_dir = "", which means the base/shared dir), else
+// ConfigDirWorkspace.
+func (c *ClaudeRun) ConfigDirMode() string {
+	if c.ConfigDir == "" {
+		return ConfigDirShared
+	}
+	return ConfigDirWorkspace
 }
 
 // EndpointEntry is one [[endpoint_history]] entry.

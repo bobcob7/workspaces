@@ -30,6 +30,12 @@ It sends it by running `claude attach <id>` in a pseudo-terminal, typing
 the message, pressing Enter, and detaching once the transcript records it.
 The agent then carries on as if someone had replied.
 
+A `claude-headless` child whose turn a daemon restart or a dead `claude` cut off
+reads `interrupted` in `ws machine wait`. `ws continue <workspace>` sends it the
+same message through the daemon; `ws continue` with no workspace named (also with
+`--watch`)
+never does, since its message was not resent and a person should look first.
+
 **Dark wakes.** A Mac with Power Nap wakes for about 45 s at a time while
 it sleeps, without the display. A turn started then stops when the Mac
 goes back to sleep. On macOS, `ws continue` sends nothing unless the Mac

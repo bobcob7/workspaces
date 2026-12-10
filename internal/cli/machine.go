@@ -74,6 +74,11 @@ type machineSpawnJSON struct {
 	Runner   string             `json:"runner"`
 	Model    *string            `json:"model"`
 	WSRunner *spawnWSRunnerJSON `json:"ws_runner"`
+	// ConversationID is a claude-headless child's Claude conversation uuid;
+	// absent for any other runner, so their JSON is unchanged.
+	ConversationID *string `json:"conversation_id,omitempty"`
+	// PermissionPolicy is a claude-headless child's policy; absent for the others.
+	PermissionPolicy string `json:"permission_policy,omitempty"`
 }
 
 // spawnWSRunnerJSON is a ws runner child's details; null for a Claude child
@@ -134,7 +139,7 @@ func (a *App) newMachineSpawnCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.claudeConfigDir, "claude-config-dir", "", "auto, workspace or shared: the Claude Code config the session runs under (ADR 0085); default: WS_CLAUDE_CONFIG_DIR, then [claude] config_dir, then auto")
 	cmd.Flags().StringVar(&opts.role, "role", "", "start the child from this role (ws machine roles)")
 	cmd.Flags().StringArrayVar(&opts.vars, "var", nil, "KEY=VALUE for the role's prompt; repeatable, with --role")
-	cmd.Flags().StringVar(&opts.runner, "runner", "", "claude or ws: which agent runs the child (default: the role's runner, else claude)")
+	cmd.Flags().StringVar(&opts.runner, "runner", "", "claude, ws or claude-headless: which agent runs the child (default: the role's runner, else claude)")
 	cmd.Flags().StringVar(&opts.endpoint, "endpoint", "", "the endpoint from config.toml instead of the model's; only with --runner ws")
 	cmd.Flags().StringVar(&opts.target, "env", "", "start the child on this environment (ws machine envs lists yours); default: this machine")
 	cmd.Flags().StringSliceVar(&opts.narrow, "env-scope", nil, "narrow the child's scope to these environments (ws machine envs lists yours); repeatable")
@@ -248,6 +253,9 @@ func (a *App) runMachineSpawn(ctx context.Context, opts *machineSpawnOptions) er
 	if opts.role == "" && len(opts.vars) > 0 {
 		return usageErrorf("--var needs --role")
 	}
+	if err = a.checkStrictSpawn(caller, opts.claudeArgs); err != nil {
+		return err
+	}
 	which, err := a.spawnRunner(opts)
 	if err != nil {
 		return err
@@ -262,7 +270,7 @@ func (a *App) runMachineSpawn(ctx context.Context, opts *machineSpawnOptions) er
 		return err
 	}
 	// Only the flag is checked here; its mode value is validated later, in startAgent.
-	if err = checkClaudeConfigDirFlag(opts.claudeConfigDir, remote, which); err != nil {
+	if err = checkSpawnFlags(opts.claudeConfigDir, remote, which); err != nil {
 		return err
 	}
 	if remote {
@@ -273,8 +281,8 @@ func (a *App) runMachineSpawn(ctx context.Context, opts *machineSpawnOptions) er
 		return err
 	}
 	opts.scope = &scope
-	if which == config.RunnerWS {
-		return a.runMachineSpawnRunner(ctx, opts, caller)
+	if start := a.ownRunnerSpawn(which); start != nil {
+		return start(ctx, opts, caller)
 	}
 	opts.parent = caller
 	opts.result = func(r claudeResult) any {
@@ -289,6 +297,27 @@ func (a *App) runMachineSpawn(ctx context.Context, opts *machineSpawnOptions) er
 	}
 	opts.started = chainStarted(opts.started, a.inheritedProjectHook(caller))
 	return a.runClaude(ctx, &opts.claudeOptions)
+}
+
+// ownRunnerSpawn is the start of a child that ws itself hosts, for the ws
+// and claude-headless runners; nil for claude.
+func (a *App) ownRunnerSpawn(which string) func(context.Context, *machineSpawnOptions, string) error {
+	switch which {
+	case config.RunnerWS:
+		return a.runMachineSpawnRunner
+	case config.RunnerClaudeHeadless:
+		return a.runMachineSpawnHeadless
+	}
+	return nil
+}
+
+// checkSpawnFlags is checkClaudeConfigDirFlag, and refuses a claude-headless
+// child on another environment, which isn't supported yet.
+func checkSpawnFlags(flag string, remote bool, runner string) error {
+	if remote && runner == config.RunnerClaudeHeadless {
+		return usageErrorf("--runner claude-headless can't start a child on another environment yet")
+	}
+	return checkClaudeConfigDirFlag(flag, remote, runner)
 }
 
 // spawnsRemotely reports whether --env target starts the child on another
@@ -312,9 +341,9 @@ func (a *App) spawnRunner(opts *machineSpawnOptions) (string, error) {
 		which = a.config.RunnerFor(opts.role)
 	}
 	switch {
-	case which != config.RunnerClaude && which != config.RunnerWS:
-		return "", usageErrorf("--runner must be claude or ws, not %q", which)
-	case which == config.RunnerClaude && opts.endpoint != "":
+	case which != config.RunnerClaude && which != config.RunnerWS && which != config.RunnerClaudeHeadless:
+		return "", usageErrorf("--runner must be claude, ws or claude-headless, not %q", which)
+	case which != config.RunnerWS && opts.endpoint != "":
 		return "", usageErrorf("--endpoint needs --runner ws")
 	}
 	return which, nil

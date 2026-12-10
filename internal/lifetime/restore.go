@@ -44,6 +44,8 @@ type Restored struct {
 	// recorded is when the session was recorded, which a runner's state
 	// reads (ADR 0063).
 	recorded time.Time
+	// headless is a claude-headless run, which ws continue may message.
+	headless bool
 	// State is the session as ws read it before restoring (ADR 0024):
 	// StateStopped for one that was respawned, or would be with a dry
 	// run; StateUnknown for one Claude Code doesn't list. Empty when the
@@ -135,6 +137,7 @@ func (m *Manager) restoreTarget(ws *workspace.Workspace) Restored {
 		r.Err = fmt.Errorf("%w: %s is a shell workspace; only agent workspaces are restored", ErrNotAgent, ws.ID)
 	case sess.Kind == workspace.SessionRunner:
 		r.SessionID, r.Runner, r.recorded = sess.RunnerSessionID, RunnerWS, sess.StartedAt
+		r.headless = sess.Runner == workspace.RunnerClaudeHeadless
 	default:
 		r.SessionID, r.Runner = sess.ClaudeSessionID, RunnerClaude
 	}

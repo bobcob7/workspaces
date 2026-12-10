@@ -23,7 +23,8 @@ workspace.
 - `--prompt <TEXT>`: required. The prompt each run starts with.
 - `--keep <N>`: how many runs' workspaces to keep, 1 to 50. Default 5.
 - `--runner claude|ws`: what runs each run: Claude Code (the default) or
-  `ws`'s own runner. With `ws`, `--model` is a model alias or id from
+  `ws`'s own runner. A loop can't run `claude-headless` (`loop_invalid`;
+  that runner is for `ws machine spawn` and `ws claude`). With `ws`, `--model` is a model alias or id from
   config.toml, and `--permission-mode` isn't allowed.
 - `--endpoint <name>`: with `--runner ws`, another endpoint from config.toml.
 - `--model <M>`: passed to `claude --model`, or for `--runner ws` the model

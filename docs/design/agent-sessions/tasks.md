@@ -468,8 +468,10 @@ go generate ./internal/claudehost && go build ./... && go test -p 2 ./internal/c
    `signed_out`/`limited`; `needs_approval` only via
    `Observe(control_request)` when the caller doesn't answer at once (the
    host calls `Answered` right after a policy answer). `ProfileTokens` is
-   set from the **first** result's usage (input + cache creation + cache
-   read) and never changed after.
+   set from the first main-thread API request's usage (input + cache
+   creation + cache read), found by `message.id` and read from that id's last
+   line, as design §6.3 defines; never changed after. The first result's
+   usage is the fallback only when no assistant line had tokens.
 2. `events.go`:
    ```go
    // Events maps one stream event to transcript events (design §5.4);
@@ -488,7 +490,7 @@ go generate ./internal/claudehost && go build ./... && go test -p 2 ./internal/c
 **Acceptance:** table tests over T4's fixtures: the state after each
 fixture sequence (success turn → idle; 401 retry → signed_out; 429 →
 limited, then a success → idle; control_request → needs_approval, then
-`Answered` → working); `ProfileTokens` from the first result only; each
+`Answered` → working); `ProfileTokens` from the first request only (a multi-request fixture); each
 fixture's events have the §5.4 kinds and fields; a canary string passed
 through `red` never appears unredacted.
 
@@ -561,8 +563,8 @@ their tests, `internal/claudehost/host.go`, `host_test.go`,
    	HostEnv   map[string]string
    	ConfigDir string            // ws CONFIG_DIR, for the default token file
    	Resume    bool
-   	Grace     time.Duration     // 30 s
-   	KillWait  time.Duration     // 10 s
+   	Grace     time.Duration     // 5 s (was 30 s; stop interrupts the turn)
+   	KillWait  time.Duration     // 5 s
    	Poll      time.Duration     // 250 ms
    }
    func New(cfg Config, starter headlessStarter, files fileReader, clock func() time.Time, log *slog.Logger) *Host
@@ -774,7 +776,7 @@ substance: `token.go`, `env.go`, `settings.go`, `state.go` (`Tracker`),
    	ConfigDir string            // ws CONFIG_DIR, for the default token file
    	OwnerPID  int               // the daemon's pid, written as status.json pid
    	OwnerStartedAt time.Time
-   	Grace, KillWait, ShutdownWait time.Duration // 30 s, 10 s, 10 s
+   	Grace, KillWait, ShutdownWait time.Duration // 5 s, 5 s, 10 s
    }
    func NewSession(cfg SessionConfig, starter headlessStarter, files fileReader, clock func() time.Time, log *slog.Logger) *Session
    // Open recovers the session at daemon boot or after Start (design §8
@@ -783,7 +785,8 @@ substance: `token.go`, `env.go`, `settings.go`, `state.go` (`Tracker`),
    func (s *Session) Open(ctx context.Context) error
    func (s *Session) Send(ctx context.Context, text string) error
    func (s *Session) Approve(ctx context.Context, d session.Decision) error
-   // Stop is the person's stop: close stdin, Grace, SIGTERM group, KillWait, SIGKILL group; exit = "stopped".
+   // Stop is the person's stop: interrupt control_request, close stdin, Grace,
+   // SIGTERM group, KillWait, SIGKILL group; exit = "stopped".
    func (s *Session) Stop(ctx context.Context) error
    // Shutdown is the daemon's: SIGTERM group now, ShutdownWait, SIGKILL; exit stays unset, the marker stays.
    func (s *Session) Shutdown(ctx context.Context) error
@@ -826,8 +829,8 @@ with `--resume`, clears `interrupted` and reaches `idle` after the
 result; `Open` with no marker → idle, no event; `Open` with a live stale
 fakeclaude (pid + start time) stops it first; fakeclaude `die` mid-turn
 → `interrupted` with `reason: claude_exited`; three deaths before init →
-`exit = "failed"`; `Stop` → stdin closed, `exit = "stopped"`, marker
-removed; the T7 acceptance items that still apply (policy `ask`,
+`exit = "failed"`; `Stop` → interrupt control_request, stdin closed,
+`exit = "stopped"`, marker removed; the T7 acceptance items that still apply (policy `ask`,
 approval timeout, stop escalation, canary token in no file) are ported
 from `host_test.go` to `session_test.go`.
 

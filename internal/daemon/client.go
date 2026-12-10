@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bobcob7/workspaces/internal/envproto"
+	"github.com/bobcob7/workspaces/internal/session"
 )
 
 // Status is GET /v1/status: the daemon, and each runner it watches. The
@@ -48,12 +49,24 @@ type RemoteError struct {
 
 func (e *RemoteError) Error() string { return e.Message }
 
+// ErrorCode is the error's code; callers that cannot import this package
+// (internal/session) read it through that method.
+func (e *RemoteError) ErrorCode() string { return e.Code }
+
 type errorEnvelope struct {
 	Error RemoteError `json:"error"`
 }
 
 type startRequest struct {
 	Resume bool `json:"resume"`
+}
+
+type sendRequest struct {
+	Text string `json:"text"`
+}
+
+type deliverResponse struct {
+	Delivered bool `json:"delivered"`
 }
 
 type startResponse struct {
@@ -149,6 +162,20 @@ func (c *Client) StopRunner(ctx context.Context, id string) (bool, error) {
 	var res stopResponse
 	err := c.do(ctx, http.MethodPost, runnerPath(id, "stop"), nil, &res)
 	return res.Stopped, err
+}
+
+// SendRunner queues a user turn for the claude-headless runner id (POST
+// /v1/runners/{id}/send).
+func (c *Client) SendRunner(ctx context.Context, id, text string) error {
+	var res deliverResponse
+	return c.do(ctx, http.MethodPost, runnerPath(id, "send"), sendRequest{Text: text}, &res)
+}
+
+// ApproveRunner answers the claude-headless runner id's pending approval (POST
+// /v1/runners/{id}/approve).
+func (c *Client) ApproveRunner(ctx context.Context, id string, d session.Decision) error {
+	var res deliverResponse
+	return c.do(ctx, http.MethodPost, runnerPath(id, "approve"), d, &res)
 }
 
 // Shutdown asks the daemon to exit, interrupting its runners unless

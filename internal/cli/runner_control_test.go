@@ -210,7 +210,7 @@ func newTestSupervisor(e *runnerEnv, procs *fakeRunnerProcesses) *daemon.Supervi
 		StopWait:   time.Second,
 		Store:      runnerRecords{Store: machine.NewStore(e.app.paths.State), workspaces: e.store},
 	}
-	return daemon.NewSupervisor(cfg, procs, procs, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	return daemon.NewSupervisor(cfg, procs, procs, nil, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 }
 
 // supervisorDaemon answers the runner requests as the daemon does, with its
@@ -232,4 +232,9 @@ func (d supervisorDaemon) StartRunner(ctx context.Context, id string, resume boo
 // StopRunner stops runner id through the supervisor.
 func (d supervisorDaemon) StopRunner(ctx context.Context, id string) (bool, error) {
 	return d.sup.Stop(ctx, id)
+}
+
+// SendRunner sends text to runner id through the supervisor.
+func (d supervisorDaemon) SendRunner(ctx context.Context, id, text string) error {
+	return d.sup.Send(ctx, id, text)
 }

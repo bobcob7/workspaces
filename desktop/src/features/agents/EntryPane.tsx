@@ -41,7 +41,7 @@ import { ScopeBadges } from "./ScopeBadges";
 import { parentOf } from "./tree";
 import { RunCard } from "./RunCard";
 import { readDetailsExpanded, writeDetailsExpanded } from "./detailsPreference";
-import { isRunnerRunning, modelTooltip, stepLabel, tokensLine } from "./runner";
+import { headlessLine, isDaemonRunner, isRunnerRunning, modelTooltip, runnerStopBlock, stepLabel, tokensLine } from "./runner";
 import styles from "./EntryPane.module.css";
 
 const PHONE_QUERY = "(max-width:720px)";
@@ -62,14 +62,18 @@ const terminalFor = (items: readonly TerminalInfo[], entry: Entry): TerminalInfo
   return undefined;
 };
 
+const headlessTerminalNote = "A terminal view of a headless Claude child isn't available yet, and it can't be resumed here";
+
 const attentionLabel = (attention: LoopAttention): string => (attention === "blocked" ? "Blocked" : "Needs attention");
 
 export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
   const dispatch = useAppDispatch();
-  const isRunner = entry.runner === "ws";
+  const isRunner = isDaemonRunner(entry);
+  const isHeadless = entry.runner === "claude-headless";
   const run = entry.wsRunner;
   const stepText = stepLabel(run);
   const usageText = run?.usage ? tokensLine(run.usage) : null;
+  const headlessText = headlessLine(entry.claudeHeadless);
   const terminal = useAppSelector((s) => terminalFor(s.terminals.items, entry));
   const termKey = terminal?.key ?? (entry.kind === "agent" && entry.sessionId !== null ? attachKey(entry.sessionId) : null);
   const busy = useAppSelector((s) => s.agents.busy.includes(entry.key));
@@ -151,6 +155,7 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
   const hideable = renamable && !loopRun?.attention;
   const canStopAgent = !isRunner && isAgent && isLive(entry.status);
   const canStopRunner = isRunnerRunning(entry);
+  const stopBlock = canStopRunner ? runnerStopBlock(entry) : undefined;
   const canDetach = isAgent && attached && termKey !== null;
   const reasonOf = (state: ActionState): string | undefined => (state.enabled ? undefined : state.reason || "Not available right now");
   const openDisabled = (state: ActionState): string | undefined => {
@@ -247,7 +252,7 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
         ]
       : []),
     ...(canStopRunner
-      ? [{ label: "Stop runner", disabledReason: busy ? "Working…" : reasonOf(actions.stopRunner), onSelect: () => void stop() }]
+      ? [{ label: "Stop runner", disabledReason: busy ? "Working…" : reasonOf(actions.stopRunner) ?? (stopBlock === undefined ? undefined : `There is ${stopBlock}`), onSelect: () => void stop() }]
       : []),
     ...(removable
       ? [
@@ -298,6 +303,7 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
               {run?.endpoint && <span className={styles.mono}>endpoint {run.endpoint}</span>}
               {stepText !== null && <Chip size="small" variant="outlined" label={stepText} />}
               {usageText !== null && <Chip size="small" variant="outlined" label={usageText} />}
+              {headlessText !== null && <Chip size="small" variant="outlined" label={headlessText} />}
               {entry.repos.map((r) => (
                 <Tooltip key={`${r.id}@${r.ref}`} title={r.id}>
                   <Chip size="small" label={repoLabel(r.id, r.ref)} />
@@ -519,6 +525,7 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
         <p className={styles.note}>{`${entry.environment} hasn't reported lately; the status may be old`}</p>
       )}
       {remote && isAgent && !isRunner && offline && <DisabledReason id={`offline-${entry.key}`}>{actions.attach.reason}</DisabledReason>}
+      {isHeadless && isAgent && <p className={styles.note}>{headlessTerminalNote}</p>}
       {isAgent && !isRunner && (
         <Tabs aria-label="View" value={shownView} onChange={(_e, value: AgentView) => dispatch(agentViewChosen(value))}>
           <Tab value="conversation" label="Conversation" disabled={!actions.conversation.enabled} />

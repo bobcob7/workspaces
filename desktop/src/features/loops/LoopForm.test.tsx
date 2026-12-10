@@ -26,6 +26,15 @@ afterEach(() => {
 });
 
 describe("LoopForm", () => {
+  it("keeps a runner it does not know, shows it read-only, and saves it unchanged", async () => {
+    const { onSubmit } = renderForm({ loop: loop({ runner: "claude-headless" }) });
+    const runner = screen.getByRole("combobox", { name: "Runner" });
+    expect(runner).toHaveAttribute("aria-disabled", "true");
+    expect(runner).toHaveTextContent("claude-headless");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ runner: "claude-headless" }));
+  });
+
   it("adds a loop with a period in minutes, repos, and the default keep", async () => {
     const { onSubmit } = renderForm();
     await typeRequiredFields();

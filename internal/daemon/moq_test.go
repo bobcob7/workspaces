@@ -8,6 +8,7 @@ import (
 	stdjson "encoding/json"
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/machine"
+	"github.com/bobcob7/workspaces/internal/session"
 	"sync"
 	"syscall"
 	"time"
@@ -23,6 +24,9 @@ var _ RunnerSupervisor = &RunnerSupervisorMock{}
 //
 //		// make and configure a mocked RunnerSupervisor
 //		mockedRunnerSupervisor := &RunnerSupervisorMock{
+//			ApproveFunc: func(ctx context.Context, id string, d session.Decision) error {
+//				panic("mock out the Approve method")
+//			},
 //			IdleFunc: func() bool {
 //				panic("mock out the Idle method")
 //			},
@@ -34,6 +38,9 @@ var _ RunnerSupervisor = &RunnerSupervisorMock{}
 //			},
 //			RunnersFunc: func() []RunnerStatus {
 //				panic("mock out the Runners method")
+//			},
+//			SendFunc: func(ctx context.Context, id string, text string) error {
+//				panic("mock out the Send method")
 //			},
 //			StartFunc: func(ctx context.Context, id string, resume bool) (int, error) {
 //				panic("mock out the Start method")
@@ -57,6 +64,9 @@ var _ RunnerSupervisor = &RunnerSupervisorMock{}
 //
 //	}
 type RunnerSupervisorMock struct {
+	// ApproveFunc mocks the Approve method.
+	ApproveFunc func(ctx context.Context, id string, d session.Decision) error
+
 	// IdleFunc mocks the Idle method.
 	IdleFunc func() bool
 
@@ -68,6 +78,9 @@ type RunnerSupervisorMock struct {
 
 	// RunnersFunc mocks the Runners method.
 	RunnersFunc func() []RunnerStatus
+
+	// SendFunc mocks the Send method.
+	SendFunc func(ctx context.Context, id string, text string) error
 
 	// StartFunc mocks the Start method.
 	StartFunc func(ctx context.Context, id string, resume bool) (int, error)
@@ -86,6 +99,15 @@ type RunnerSupervisorMock struct {
 
 	// calls tracks calls to the methods.
 	calls struct {
+		// Approve holds details about calls to the Approve method.
+		Approve []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID string
+			// D is the d argument value.
+			D session.Decision
+		}
 		// Idle holds details about calls to the Idle method.
 		Idle []struct {
 		}
@@ -103,6 +125,15 @@ type RunnerSupervisorMock struct {
 		}
 		// Runners holds details about calls to the Runners method.
 		Runners []struct {
+		}
+		// Send holds details about calls to the Send method.
+		Send []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID string
+			// Text is the text argument value.
+			Text string
 		}
 		// Start holds details about calls to the Start method.
 		Start []struct {
@@ -136,15 +167,57 @@ type RunnerSupervisorMock struct {
 			Ctx context.Context
 		}
 	}
+	lockApprove   sync.RWMutex
 	lockIdle      sync.RWMutex
 	lockPreflight sync.RWMutex
 	lockReconcile sync.RWMutex
 	lockRunners   sync.RWMutex
+	lockSend      sync.RWMutex
 	lockStart     sync.RWMutex
 	lockStop      sync.RWMutex
 	lockStopAll   sync.RWMutex
 	lockWarnings  sync.RWMutex
 	lockWatch     sync.RWMutex
+}
+
+// Approve calls ApproveFunc.
+func (mock *RunnerSupervisorMock) Approve(ctx context.Context, id string, d session.Decision) error {
+	if mock.ApproveFunc == nil {
+		panic("RunnerSupervisorMock.ApproveFunc: method is nil but RunnerSupervisor.Approve was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		ID  string
+		D   session.Decision
+	}{
+		Ctx: ctx,
+		ID:  id,
+		D:   d,
+	}
+	mock.lockApprove.Lock()
+	mock.calls.Approve = append(mock.calls.Approve, callInfo)
+	mock.lockApprove.Unlock()
+	return mock.ApproveFunc(ctx, id, d)
+}
+
+// ApproveCalls gets all the calls that were made to Approve.
+// Check the length with:
+//
+//	len(mockedRunnerSupervisor.ApproveCalls())
+func (mock *RunnerSupervisorMock) ApproveCalls() []struct {
+	Ctx context.Context
+	ID  string
+	D   session.Decision
+} {
+	var calls []struct {
+		Ctx context.Context
+		ID  string
+		D   session.Decision
+	}
+	mock.lockApprove.RLock()
+	calls = mock.calls.Approve
+	mock.lockApprove.RUnlock()
+	return calls
 }
 
 // Idle calls IdleFunc.
@@ -266,6 +339,46 @@ func (mock *RunnerSupervisorMock) RunnersCalls() []struct {
 	mock.lockRunners.RLock()
 	calls = mock.calls.Runners
 	mock.lockRunners.RUnlock()
+	return calls
+}
+
+// Send calls SendFunc.
+func (mock *RunnerSupervisorMock) Send(ctx context.Context, id string, text string) error {
+	if mock.SendFunc == nil {
+		panic("RunnerSupervisorMock.SendFunc: method is nil but RunnerSupervisor.Send was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		ID   string
+		Text string
+	}{
+		Ctx:  ctx,
+		ID:   id,
+		Text: text,
+	}
+	mock.lockSend.Lock()
+	mock.calls.Send = append(mock.calls.Send, callInfo)
+	mock.lockSend.Unlock()
+	return mock.SendFunc(ctx, id, text)
+}
+
+// SendCalls gets all the calls that were made to Send.
+// Check the length with:
+//
+//	len(mockedRunnerSupervisor.SendCalls())
+func (mock *RunnerSupervisorMock) SendCalls() []struct {
+	Ctx  context.Context
+	ID   string
+	Text string
+} {
+	var calls []struct {
+		Ctx  context.Context
+		ID   string
+		Text string
+	}
+	mock.lockSend.RLock()
+	calls = mock.calls.Send
+	mock.lockSend.RUnlock()
 	return calls
 }
 
@@ -437,6 +550,378 @@ func (mock *RunnerSupervisorMock) WatchCalls() []struct {
 	mock.lockWatch.RLock()
 	calls = mock.calls.Watch
 	mock.lockWatch.RUnlock()
+	return calls
+}
+
+// Ensure, that headlessSessionsMock does implement headlessSessions.
+// If this is not the case, regenerate this file with moq.
+var _ headlessSessions = &headlessSessionsMock{}
+
+// headlessSessionsMock is a mock implementation of headlessSessions.
+//
+//	func TestSomethingThatUsesheadlessSessions(t *testing.T) {
+//
+//		// make and configure a mocked headlessSessions
+//		mockedheadlessSessions := &headlessSessionsMock{
+//			ApproveFunc: func(ctx context.Context, id string, d session.Decision) error {
+//				panic("mock out the Approve method")
+//			},
+//			LiveFunc: func(id string) bool {
+//				panic("mock out the Live method")
+//			},
+//			ResumeFunc: func(ctx context.Context, id string) error {
+//				panic("mock out the Resume method")
+//			},
+//			SendFunc: func(ctx context.Context, id string, text string) error {
+//				panic("mock out the Send method")
+//			},
+//			ShutdownFunc: func(ctx context.Context) []string {
+//				panic("mock out the Shutdown method")
+//			},
+//			StartFunc: func(ctx context.Context, id string) error {
+//				panic("mock out the Start method")
+//			},
+//			StopFunc: func(ctx context.Context, id string) error {
+//				panic("mock out the Stop method")
+//			},
+//		}
+//
+//		// use mockedheadlessSessions in code that requires headlessSessions
+//		// and then make assertions.
+//
+//	}
+type headlessSessionsMock struct {
+	// ApproveFunc mocks the Approve method.
+	ApproveFunc func(ctx context.Context, id string, d session.Decision) error
+
+	// LiveFunc mocks the Live method.
+	LiveFunc func(id string) bool
+
+	// ResumeFunc mocks the Resume method.
+	ResumeFunc func(ctx context.Context, id string) error
+
+	// SendFunc mocks the Send method.
+	SendFunc func(ctx context.Context, id string, text string) error
+
+	// ShutdownFunc mocks the Shutdown method.
+	ShutdownFunc func(ctx context.Context) []string
+
+	// StartFunc mocks the Start method.
+	StartFunc func(ctx context.Context, id string) error
+
+	// StopFunc mocks the Stop method.
+	StopFunc func(ctx context.Context, id string) error
+
+	// calls tracks calls to the methods.
+	calls struct {
+		// Approve holds details about calls to the Approve method.
+		Approve []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID string
+			// D is the d argument value.
+			D session.Decision
+		}
+		// Live holds details about calls to the Live method.
+		Live []struct {
+			// ID is the id argument value.
+			ID string
+		}
+		// Resume holds details about calls to the Resume method.
+		Resume []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID string
+		}
+		// Send holds details about calls to the Send method.
+		Send []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID string
+			// Text is the text argument value.
+			Text string
+		}
+		// Shutdown holds details about calls to the Shutdown method.
+		Shutdown []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+		}
+		// Start holds details about calls to the Start method.
+		Start []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID string
+		}
+		// Stop holds details about calls to the Stop method.
+		Stop []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID string
+		}
+	}
+	lockApprove  sync.RWMutex
+	lockLive     sync.RWMutex
+	lockResume   sync.RWMutex
+	lockSend     sync.RWMutex
+	lockShutdown sync.RWMutex
+	lockStart    sync.RWMutex
+	lockStop     sync.RWMutex
+}
+
+// Approve calls ApproveFunc.
+func (mock *headlessSessionsMock) Approve(ctx context.Context, id string, d session.Decision) error {
+	if mock.ApproveFunc == nil {
+		panic("headlessSessionsMock.ApproveFunc: method is nil but headlessSessions.Approve was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		ID  string
+		D   session.Decision
+	}{
+		Ctx: ctx,
+		ID:  id,
+		D:   d,
+	}
+	mock.lockApprove.Lock()
+	mock.calls.Approve = append(mock.calls.Approve, callInfo)
+	mock.lockApprove.Unlock()
+	return mock.ApproveFunc(ctx, id, d)
+}
+
+// ApproveCalls gets all the calls that were made to Approve.
+// Check the length with:
+//
+//	len(mockedheadlessSessions.ApproveCalls())
+func (mock *headlessSessionsMock) ApproveCalls() []struct {
+	Ctx context.Context
+	ID  string
+	D   session.Decision
+} {
+	var calls []struct {
+		Ctx context.Context
+		ID  string
+		D   session.Decision
+	}
+	mock.lockApprove.RLock()
+	calls = mock.calls.Approve
+	mock.lockApprove.RUnlock()
+	return calls
+}
+
+// Live calls LiveFunc.
+func (mock *headlessSessionsMock) Live(id string) bool {
+	if mock.LiveFunc == nil {
+		panic("headlessSessionsMock.LiveFunc: method is nil but headlessSessions.Live was just called")
+	}
+	callInfo := struct {
+		ID string
+	}{
+		ID: id,
+	}
+	mock.lockLive.Lock()
+	mock.calls.Live = append(mock.calls.Live, callInfo)
+	mock.lockLive.Unlock()
+	return mock.LiveFunc(id)
+}
+
+// LiveCalls gets all the calls that were made to Live.
+// Check the length with:
+//
+//	len(mockedheadlessSessions.LiveCalls())
+func (mock *headlessSessionsMock) LiveCalls() []struct {
+	ID string
+} {
+	var calls []struct {
+		ID string
+	}
+	mock.lockLive.RLock()
+	calls = mock.calls.Live
+	mock.lockLive.RUnlock()
+	return calls
+}
+
+// Resume calls ResumeFunc.
+func (mock *headlessSessionsMock) Resume(ctx context.Context, id string) error {
+	if mock.ResumeFunc == nil {
+		panic("headlessSessionsMock.ResumeFunc: method is nil but headlessSessions.Resume was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		ID  string
+	}{
+		Ctx: ctx,
+		ID:  id,
+	}
+	mock.lockResume.Lock()
+	mock.calls.Resume = append(mock.calls.Resume, callInfo)
+	mock.lockResume.Unlock()
+	return mock.ResumeFunc(ctx, id)
+}
+
+// ResumeCalls gets all the calls that were made to Resume.
+// Check the length with:
+//
+//	len(mockedheadlessSessions.ResumeCalls())
+func (mock *headlessSessionsMock) ResumeCalls() []struct {
+	Ctx context.Context
+	ID  string
+} {
+	var calls []struct {
+		Ctx context.Context
+		ID  string
+	}
+	mock.lockResume.RLock()
+	calls = mock.calls.Resume
+	mock.lockResume.RUnlock()
+	return calls
+}
+
+// Send calls SendFunc.
+func (mock *headlessSessionsMock) Send(ctx context.Context, id string, text string) error {
+	if mock.SendFunc == nil {
+		panic("headlessSessionsMock.SendFunc: method is nil but headlessSessions.Send was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		ID   string
+		Text string
+	}{
+		Ctx:  ctx,
+		ID:   id,
+		Text: text,
+	}
+	mock.lockSend.Lock()
+	mock.calls.Send = append(mock.calls.Send, callInfo)
+	mock.lockSend.Unlock()
+	return mock.SendFunc(ctx, id, text)
+}
+
+// SendCalls gets all the calls that were made to Send.
+// Check the length with:
+//
+//	len(mockedheadlessSessions.SendCalls())
+func (mock *headlessSessionsMock) SendCalls() []struct {
+	Ctx  context.Context
+	ID   string
+	Text string
+} {
+	var calls []struct {
+		Ctx  context.Context
+		ID   string
+		Text string
+	}
+	mock.lockSend.RLock()
+	calls = mock.calls.Send
+	mock.lockSend.RUnlock()
+	return calls
+}
+
+// Shutdown calls ShutdownFunc.
+func (mock *headlessSessionsMock) Shutdown(ctx context.Context) []string {
+	if mock.ShutdownFunc == nil {
+		panic("headlessSessionsMock.ShutdownFunc: method is nil but headlessSessions.Shutdown was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+	}{
+		Ctx: ctx,
+	}
+	mock.lockShutdown.Lock()
+	mock.calls.Shutdown = append(mock.calls.Shutdown, callInfo)
+	mock.lockShutdown.Unlock()
+	return mock.ShutdownFunc(ctx)
+}
+
+// ShutdownCalls gets all the calls that were made to Shutdown.
+// Check the length with:
+//
+//	len(mockedheadlessSessions.ShutdownCalls())
+func (mock *headlessSessionsMock) ShutdownCalls() []struct {
+	Ctx context.Context
+} {
+	var calls []struct {
+		Ctx context.Context
+	}
+	mock.lockShutdown.RLock()
+	calls = mock.calls.Shutdown
+	mock.lockShutdown.RUnlock()
+	return calls
+}
+
+// Start calls StartFunc.
+func (mock *headlessSessionsMock) Start(ctx context.Context, id string) error {
+	if mock.StartFunc == nil {
+		panic("headlessSessionsMock.StartFunc: method is nil but headlessSessions.Start was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		ID  string
+	}{
+		Ctx: ctx,
+		ID:  id,
+	}
+	mock.lockStart.Lock()
+	mock.calls.Start = append(mock.calls.Start, callInfo)
+	mock.lockStart.Unlock()
+	return mock.StartFunc(ctx, id)
+}
+
+// StartCalls gets all the calls that were made to Start.
+// Check the length with:
+//
+//	len(mockedheadlessSessions.StartCalls())
+func (mock *headlessSessionsMock) StartCalls() []struct {
+	Ctx context.Context
+	ID  string
+} {
+	var calls []struct {
+		Ctx context.Context
+		ID  string
+	}
+	mock.lockStart.RLock()
+	calls = mock.calls.Start
+	mock.lockStart.RUnlock()
+	return calls
+}
+
+// Stop calls StopFunc.
+func (mock *headlessSessionsMock) Stop(ctx context.Context, id string) error {
+	if mock.StopFunc == nil {
+		panic("headlessSessionsMock.StopFunc: method is nil but headlessSessions.Stop was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		ID  string
+	}{
+		Ctx: ctx,
+		ID:  id,
+	}
+	mock.lockStop.Lock()
+	mock.calls.Stop = append(mock.calls.Stop, callInfo)
+	mock.lockStop.Unlock()
+	return mock.StopFunc(ctx, id)
+}
+
+// StopCalls gets all the calls that were made to Stop.
+// Check the length with:
+//
+//	len(mockedheadlessSessions.StopCalls())
+func (mock *headlessSessionsMock) StopCalls() []struct {
+	Ctx context.Context
+	ID  string
+} {
+	var calls []struct {
+		Ctx context.Context
+		ID  string
+	}
+	mock.lockStop.RLock()
+	calls = mock.calls.Stop
+	mock.lockStop.RUnlock()
 	return calls
 }
 

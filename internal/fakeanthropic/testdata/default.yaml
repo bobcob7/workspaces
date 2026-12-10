@@ -6,6 +6,21 @@ models:
   - claude-sonnet-5-5
   - claude-opus-5-5
 rules:
+  # CHAIN:3 is a turn of three requests: each of the first two replies is a
+  # text block and a Bash tool_use in one message (two content blocks, one
+  # message id), the last is the text of the tool-result rule.
+  - name: chain-3
+    match: "CHAIN:3"
+    preface: "Step one."
+    tool: Bash
+    input:
+      command: "echo CHAIN:2"
+  - name: chain-2
+    match: "CHAIN:2"
+    preface: "Step two."
+    tool: Bash
+    input:
+      command: "echo CHAIN:1"
   - name: tool-result
     match: "(?s).*"
     after_tool: true

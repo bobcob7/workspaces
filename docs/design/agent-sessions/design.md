@@ -136,7 +136,13 @@ func waitOutcome(s *childState) string
 
 So `outcome` gains the values `approval`, `input`, `signed_out`,
 `limited` and `failed` (and `interrupted` for headless children, §8) (documented in `docs/design/machine-orch` reference
-and `ws llm machine wait`). Exit code and error code are unchanged:
+and `ws llm machine wait`). The complete set is `pass`, `fail`, `missing`,
+`pending`, `approval`, `input`, `signed_out`, `limited`, `failed` and
+`interrupted`. A recorded verdict wins over a block (an interrupted child that
+was resumed and finished reports the verdict its resumed run recorded: the
+host clears `Interrupted` when the next message is written), and an explicit
+stop with no verdict is `missing` (the host clears it on stop). Pinned by
+`TestWaitOutcome`, and for the host clearing `Interrupted` on send and stop, `TestSession_Shutdown` ("idle after go on"). Exit code and error code are unchanged:
 `child_failed`, with the message `<id> is blocked (<reason>: <detail>)
 and recorded no verdict`. `ws machine logs` adds the same `blocked` field
 and, for a `--bg` child Claude Code no longer lists, says `session not
@@ -160,13 +166,35 @@ provider = "claude"                   # "claude" | "ws"; "" for a shell
 provider_session = "fe9beab7"         # the id Ref.ID holds: --bg short id, headless uuid, rn- id
 runner = "claude-bg"                  # "claude-bg" | "claude-headless" | "ws"
 conversation = "fe9beab7-022a-4e0f-875a-b183ded4c257"  # Claude's uuid ("" when unknown)
-config_dir = ""                       # CLAUDE_CONFIG_DIR the session runs with; "" = the base
+config_dir = ""                       # CLAUDE_CONFIG_DIR the session runs with; "" = the base (shared) dir
 ```
 
 A headless session has `kind = "runner"` (it is supervised like one, ADR
 0063), `runner_session_id = "rn-…"`, `provider = "claude"`,
 `runner = "claude-headless"`, and `provider_session = conversation =` the
 uuid ws chose.
+
+**Decision (F5): one stable ws-owned session id.** The id a person or agent
+sees for a headless child is `runner_session_id` (`rn-…`), made once at
+spawn and written to `run.toml` (`session`) and to this record. It is the
+`session` of `ws machine spawn`, `children`, `wait`, `logs` and `ws list`
+(`session.id`), and of `status.json`; a daemon restart or takeover reads it
+and never makes a new one. Claude's conversation uuid is a separate field:
+`conversation` here, `[claude] conversation` in `run.toml`, `conversation_id`
+in spawn's JSON and in `claude_headless`. Runners `claude` (`--bg`, id from
+`claude agents`/`claude logs`) and `ws` (`rn-`) keep their ids as before.
+
+**Decision (F5): empty `config_dir` is the base (shared) dir.** The record
+and `run.toml` carry `config_dir` always; `""` means the daemon's own
+(base) Claude config. Today every headless child runs on that shared dir:
+`checkClaudeConfigDirFlag` rejects `--claude-config-dir` with `--runner
+claude-headless`, and `startHeadlessAgent` always writes `config_dir = ""`, so
+`[claude] config_dir` in `config.toml` and `WS_CLAUDE_CONFIG_DIR` do not apply
+to it. A non-empty value (mode `workspace`, a dir of the run's own) is
+reserved: no code path produces it yet. Nothing
+hardcodes a path: the base comes from the daemon's `CLAUDE_CONFIG_DIR` or
+`HOME`, and `ws`'s own config dir from `WS_CONFIG_DIR` or the platform
+default (on macOS the desktop uses `~/Library/Application Support/workspaces`).
 
 `internal/workspace/session.go`:
 
@@ -370,7 +398,7 @@ type Spec struct {
 
 // Policy is a permission policy for unattended sessions.
 type Policy struct {
-	Mode    string   // "auto" (default), "accept-edits", "bypass", "ask"
+	Mode    string   // "strict" (default), "auto", "accept-edits", "bypass", "ask"
 	Allow   []string // permission rules, e.g. "Bash(go test *)"
 	Deny    []string
 	Timeout time.Duration // for "ask": deny after this long unanswered; 0 = 10 min
@@ -399,7 +427,7 @@ type Status struct {
 	Turns        int        `json:"turns"`         // results seen
 	Pending      *Approval  `json:"pending"`       // the approval being waited on, if any
 	Usage        Usage      `json:"usage"`
-	ProfileTokens int       `json:"profile_tokens"` // first request's input+cache tokens; 0 until known
+	ProfileTokens int       `json:"profile_tokens"` // first request's input+cache tokens (§6.3); 0 until known
 	TokenSource  string     `json:"token_source"`   // "env", "file", "cli-login"
 	ResetsAt     *time.Time `json:"resets_at"`      // for limited, when known
 	UpdatedAt    time.Time  `json:"updated_at"`
@@ -442,7 +470,7 @@ type Provider interface {
 }
 
 type StopOptions struct {
-	Grace   time.Duration // close stdin, wait this long before SIGTERM; 0 = 30 s
+	Grace   time.Duration // interrupt and close stdin, wait this long before SIGTERM; 0 = 5 s
 	Discard bool
 }
 
@@ -504,11 +532,29 @@ Life of one session:
      start it first with `--resume`;
    - `Approve(d)` from the approve route, and a `control_request`
      `can_use_tool`: apply the policy (§5.5).
-6. Stop (`Supervisor.Stop`, `ws stop`, `ws machine rm`): close stdin
-   (the current turn finishes, C§f F1); after the grace (30 s) SIGTERM
-   the group; after 10 s SIGKILL the group (never SIGKILL `claude`
-   alone: it orphans tool processes, C§f F5). Record
-   `exit = "stopped"`.
+6. Stop (`Supervisor.Stop`, `ws stop`, `ws machine rm`): a person's stop
+   must not wait for the turn (closing stdin alone is a graceful drain,
+   C§f F1, and a busy child took 183 s to remove). So: deny a pending
+   approval; write the `interrupt` control_request
+   (`{"type":"control_request","request_id":"ws-stop-<n>","request":{"subtype":"interrupt"}}`);
+   close stdin. Measured with `claude` 2.1.337 and fake-anthropic: a
+   running Bash tool (`python3 -c 'import time;time.sleep(300)'`) dies at
+   once, `claude` answers `control_response` success, ends the turn with
+   a `result` (`subtype: error_during_execution`, `is_error: true`,
+   `terminal_reason: aborted_tools`) and exits 1 on the closed stdin
+   also when stdin is closed right after the request. After
+   the grace (**5 s**, `SessionConfig.Grace`) SIGTERM the group; **5 s**
+   later (`KillWait`, 10 s after the stop began) SIGKILL the group (never
+   SIGKILL `claude` alone: it orphans tool processes, C§f F5). `claude`
+   starts in its own process group (`Setpgid`), so the group holds `claude`
+   and its tools. What can survive a SIGKILL of the group: a process that
+   left it with `setsid`/`setpgid` (a daemonized background job, a tool
+   that starts its own session); `ws` does not chase those. Record
+   `exit = "stopped"`: the `error_during_execution` result of the
+   interrupt is an ended turn (state `idle`, never `failed`, no
+   `interrupted` block), the stop then sets `state = "stopped"`, and
+   `ws machine wait` reports outcome `missing` (a stopped child with no
+   verdict, as in the table of §7), not `interrupted`.
 7. Daemon shutdown (restart, upgrade, `ws daemon stop`): SIGTERM every
    session's group at once (C§f F2, F6: exit 143, no orphans, the user
    turn is kept), wait up to 10 s, SIGKILL what is left. `exit` stays
@@ -575,25 +621,58 @@ Unknown stream-json types are kept in `stream.jsonl` only.
 
 ### 5.5 Approvals by policy
 
+**Deviation (2026-12-07).** This section chose `auto` as the default and
+made a real-login check the condition. The check failed on the owner's
+Mac (a child ran `git status; curl ...` and `cat /etc/hosts | head -1`
+and read `/etc/hosts` and `config.toml`). The default is now `strict`,
+built on `dontAsk`; see ADR 0093 D6 and
+[permissions-research.md](permissions-research.md).
+
 | Policy (`[claude] policy`) | Flags | On a request |
 |---|---|---|
-| `auto` (default for unattended roles) | `--permission-mode auto --permission-prompts none` | none arrives; risky actions are denied by Claude Code (`permission_denied` event) |
-| `accept-edits` | `--permission-mode acceptEdits --permission-prompts none` | edits in the workspace run; other approvals denied |
-| `bypass` | `--permission-mode bypassPermissions` | everything runs (only for roles the owner marks; refused for roles that push) |
-| `ask` | `--permission-mode default --permission-prompt-tool stdio` | the daemon answers `allow` if the tool+input matches an `allow` rule, `deny` if it matches `deny`, else parks the session `needs_approval` until `Approve` or `approval_timeout` (then deny, `by: timeout`) |
+| `strict` (default) | `--permission-mode dontAsk --permission-prompts none` | anything the allow list does not name is denied (`permission_denied` event); nothing is asked or run |
+| `auto` (opt-in) | `--permission-mode auto --permission-prompts none` | Claude Code's classifier decides; it does not enforce the allow list for the file tools; `ws machine spawn` warns |
+| `accept-edits` (opt-in) | `--permission-mode acceptEdits --permission-prompts none` | edits and file-system commands in the workspace run; other approvals denied; warns |
+| `bypass` (opt-in) | `--permission-mode bypassPermissions` | everything runs, only the deny rules hold (only for roles the owner marks; refused for roles that push); warns |
+| `ask` | `--permission-mode manual --permission-prompt-tool stdio` | the daemon answers `allow` if the tool+input matches an `allow` rule, `deny` if it matches `deny`, else parks the session `needs_approval` until `Approve` or `approval_timeout` (then deny, `by: timeout`) |
+
+The policy name is in `status.json` as `permission_policy`, in `ws machine
+spawn` output, and in `ws machine children` and `wait` for a headless
+child (additive keys; absent for other agents). An unknown name fails the
+run with `policy_invalid` (nothing starts); a name is never trimmed or
+case-folded into a looser one. `manual` is Claude Code's name for the old
+`default` mode.
 
 `allow`/`deny` rules are always also written to `settings.json`
-`permissions`, which Claude Code applies itself under every policy (C§a).
-Default allow list for unattended roles (owner to confirm):
-`Bash(git *)`, `Bash(go *)`, `Bash(make *)`, `Bash(ws machine *)`,
-`Bash(gh *)`, `Bash(jq *)`, `Read`, `Edit`, `Write`, `Glob`, `Grep`;
-default deny: `Bash(ws restart*)`, `Bash(claude daemon*)`,
-`Bash(pkill -f*)`, `Bash(git push --force*)`.
+`permissions`, which Claude Code applies itself under every policy
+(C§a); with `--setting-sources=` it is the only source. They are
+validated before writing, and the file is read back and compared
+(`claudehost.RunPermissions`, `ValidatePermissions`, `VerifySettings`).
+A strict child whose `system/init` reports another `permissionMode` than
+`dontAsk` is stopped and the run fails.
 
-Auto mode with a real login is unverified (C§c S1-S3: against the fake
-its safety check reports itself unavailable and denies risky commands).
-The first measured runs (§11) check it; if it fails there, the default
-becomes `accept-edits` plus the allow list.
+Default allow list (`claudehost.DefaultAllow`): `Bash(git status *)`,
+`diff`, `log`, `add`, `commit -m`, `commit --allow-empty -m`, `commit
+-am`, `switch`, `checkout`, `fetch origin`, `push origin`, `Bash(ws
+machine *)`, `go test`, `go vet`, `go build`, `make test`, `make lint`,
+and `Read`, `Edit`, `Write`, `Glob`, `Grep`, which `ws` rewrites to
+`Tool(//<workspace>/**)`. No `git *`, `go *`, `make *`, `gh *`, `jq *`,
+`env`, `xargs`, `find`, `sed`, `awk`, `tar`, `timeout`, `curl`, shells or
+interpreters. Default deny (`claudehost.DefaultDeny`): `ws restart`,
+`claude daemon`, `pkill`, `git push --force/-f`, `git ... --output`,
+`--upload-pack`, `--receive-pack`, `--exec`, `git commit -F/--file/
+--template/-t`, `go ... -exec/-toolexec/-overlay/-o`, plus
+`Read|Edit|Write|Glob|Grep` on every `ws` file: the config dir
+(`config.toml`, `secrets.env`, the token file, every workspace's state,
+the cache, other workspaces) in the `//<abs>/**` form, as given and
+symlink-resolved, under every policy, `bypass` included. The deny list is
+text matching and no allow list is a sandbox: see ADR 0093 D6 for the
+honest limits.
+
+An allow-listed command is not a boundary for what it can run: `git
+commit` runs the repo's hooks and `go test` runs the workspace's code.
+Only an OS boundary (the sandbox, unverified here) stops a process that
+runs.
 
 ### 5.6 Spawn and the daemon
 
@@ -623,7 +702,7 @@ becomes `accept-edits` plus the allow list.
   `Blocked` (§7). `Session.Runner = "claude-headless"`.
 - `ws machine logs` for such a child prints `transcript.jsonl` events
   (unchanged code path) and `runner: "claude-headless"`.
-- `ws continue` (usage limits): for a `claude-headless` child in
+- `ws continue` (a person's command, not an agent's; usage limits): for a `claude-headless` child in
   `limited`, it sends `ContinueMessage` through `SendRunner` once
   `resets_at` has passed, instead of typing into a PTY. For an
   `interrupted` child, `ws continue <id>` run by a person sends
@@ -708,7 +787,7 @@ type HeadlessSpec struct {
 	Tools        []string // --tools=<a,b,…>; nil = DefaultHeadlessTools
 	SettingsFile string
 	Instructions string // --append-system-prompt; "" = none
-	PermissionMode string // "auto", "acceptEdits", "bypassPermissions", "default"
+	PermissionMode string // "dontAsk" (strict), "auto", "acceptEdits", "bypassPermissions", "manual"
 	PromptsNone  bool     // --permission-prompts none
 	PromptTool   bool     // --permission-prompt-tool stdio
 	Env          []string
@@ -760,7 +839,7 @@ with commas.
 ```json
 {
   "autoMemoryEnabled": false,
-  "permissions": {"allow": ["Bash(git *)", "…"], "deny": ["Bash(ws restart*)", "…"]},
+  "permissions": {"allow": ["Bash(git status *)", "Read(//<workspace>/**)", "…"], "deny": ["Bash(ws restart*)", "Read(//<config dir>/…)", "…"]},
   "hooks": {},
   "env": {}
 }
@@ -774,12 +853,53 @@ three lines: you are unattended; nothing can answer a permission prompt;
 finish with `ws machine result`. The task prompt itself is the first user
 turn, as today.
 
+### 6.2a Bundled plugins
+
+`--setting-sources=` does not remove Claude Code's bundled `cc-plugin-*`
+plugins. The settings file ws writes sets `enabledPlugins` to `false` for
+each of them but the two security ones. Measurements, the limits and the
+Mac check: [plugins-research.md](plugins-research.md).
+
 ### 6.3 Measuring the profile
 
-- Every session records `profile_tokens` in `status.json` from its first
-  `result`'s `usage` (`input_tokens + cache_creation_input_tokens +
-  cache_read_input_tokens`) and the `start` event's tool and MCP names.
-  `ws machine wait` shows it under `claude_headless.profile_tokens`.
+- **Definition.** `profile_tokens` is `input_tokens +
+  cache_creation_input_tokens + cache_read_input_tokens` of the **first API
+  request of the session**, the one that carries the system prompt, the tool
+  schemas and the first user turn. It is written to `status.json` once and
+  never moves (a resumed session keeps it).
+- **Which request.** Claude Code writes one `assistant` line per content
+  block (thinking, text, `tool_use`), so a request with a text block and a
+  tool call is two lines with the same `message.id` and the same
+  `message.usage`. Requests are told apart by `message.id`, never by line:
+  the daemon takes the first main-thread id whose usage has tokens, reads its
+  usage from the **last** line of that id (equal on every line in claude
+  2.1.337 against the fake; the rule covers usage that grows within an id),
+  and the first line of another id, a `user` line (a tool result) or the
+  `result` closes it. A naive sum over lines double-counts a two-block
+  request; a naive "first line" can be a line with no tokens. Lines with a
+  `parent_tool_use_id` (a subagent's) and lines with no tokens are not the
+  session's request. A `result`'s `usage` is summed over every request of
+  the turn, so it would over-report whenever a turn uses a tool (32 309 for a
+  7 590 profile); the first `result` is used only when no assistant line
+  carried tokens.
+- **What is and is not reproduced.** The `real_chain_turn` fixture
+  (recorded against fake-anthropic) is a regression guard: there the first
+  line of an id carries the same usage as its last, so even a naive
+  first-line tracker gives 13 201. The owner's "profile == prompt_tokens"
+  is **not** reproduced here. The tests that discriminate from the naive
+  tracker use a first line with partial usage followed by a fuller line of
+  the same id (what a streamed `message_start` would give), a subagent
+  line, and a no-token line. Whether real Anthropic streams grow usage
+  within an id is unverified without an owner token.
+- `ws machine wait` shows it under `claude_headless.profile_tokens`.
+  `usage.prompt_tokens` is something else: the sum of the `result` usages,
+  so one turn of N requests is about N times the profile plus what the
+  turn added (`internal/claudehost/state.go`).
+- **Owner check.** To compare with a real run, paste the output of this
+  against `runner/stream.jsonl` (numbers only, no text):
+  `jq -c 'select(.type=="assistant" or .type=="result") | {type, id:(.message.id // null), usage:(.message.usage // .usage | {input_tokens,cache_creation_input_tokens,cache_read_input_tokens,output_tokens})}' runner/stream.jsonl`.
+  The first distinct `id` is the profile request; its three input numbers
+  must add up to `profile_tokens`.
 - `make measure-profile` runs `scripts/measure-profile.sh`: against
   `fake-anthropic` by default (characters of the first request body, per
   flag set, like C§b's table); with `REAL=1` against the user's own login
@@ -837,8 +957,26 @@ never finished".
 | Reboot | as a daemon restart: autostart (ADR 0068), `Reconcile`, `interrupted` where a marker was left |
 | The next message (provider `Send`, the send route, `ws continue <id>` by a person) | clears `interrupted`, writes a new marker, starts `claude --resume <uuid>` (C§e R2: the conversation and a new env are picked up), then writes the message |
 | A first turn whose conversation is not on disk | the only resend: `claude` never recorded the turn (no `<config dir>/projects/*/<uuid>.jsonl`), so no tool ran; the next start uses `--session-id` and the prompt from `run.toml` |
-| Person stops it (`ws stop`, `ws machine rm`) | `Supervisor.Stop` calls the session's stop: stdin close, 30 s, SIGTERM, 10 s, SIGKILL group; `exit = "stopped"`, marker removed |
+| Person stops it (`ws stop`, `ws machine rm`) | `Supervisor.Stop` calls the session's stop: interrupt request and stdin close, 5 s, SIGTERM to the group, 5 s, SIGKILL to the group (a busy child ends in about 1 s, at most 10 s); `exit = "stopped"`, marker removed |
 | Config dir moved or wiped | `No conversation found` → `failed`, not retried |
+
+**Usage across restarts.** `status.json` keeps `usage` (requests,
+prompt and completion tokens) and `cost_usd` as session totals. A new host
+(daemon restart or takeover, or a resume after `idle_exit`) reads them back
+from the previous `status.json` and adds each `result` to them, so they only
+grow. The prompt side comes back as one number (`prompt_tokens`; the
+input/cache split is not kept). `profile_tokens` is read back too and not
+re-measured. `claude_version` is recorded at each `system/init` and kept.
+
+**Headless status object.** `ws list` and `ws machine wait` give a
+`claude-headless` child `"ws_runner": null` and a `claude_headless` object
+(`claude_version`, `model`, `conversation_id`, `config_dir`,
+`config_dir_mode`, `turns`, `profile_tokens`, `usage`, `cost_usd`;
+`config_dir_mode` is `shared` when `config_dir` is `null`, else `workspace`
+(reserved: a headless child always runs on the shared dir for now),
+and `null` when `run.toml` can't be read), built by `lifetime` from `status.json` and `run.toml`; the key is
+left out for other runners, so their JSON is unchanged. The permission
+policy is not in it (F1b).
 
 **What the parent sees.** `lifetime` maps `status.json`'s
 `interrupted` to `Blocked{Reason: "interrupted", Detail: "the ws daemon
@@ -899,8 +1037,11 @@ skips with a message.
 3. **Owner checks** (each a short note in the PR):
    a real `setup-token` token in `WS_CLAUDE_TOKEN_FILE` runs one child;
    the CLI login (no token) runs one child; `make measure-profile REAL=1`;
-   `--permission-mode auto` with the real login denies a `curl | sh` and
-   allows `go test` (else switch the default policy, §5.5).
+   the default `strict` policy with the real login runs `go test` and
+   `git status`, and denies `curl` and a read of `config.toml` (done on
+   the fake in `e2e/claude/strict_test.go`; the real login is the owner's).
+   The earlier check of `auto` failed on 2026-12-07, which is why
+   `strict` is the default (§5.5, ADR 0093 D6).
 4. **Measured runs** (ADR 0071 rule 4): the same orchestrated build
    (one design, about 6 implementer and reviewer tasks) twice, once with
    every child on `--bg`, once on `claude-headless`, same models. Record
@@ -932,3 +1073,26 @@ skips with a message.
   interface (ADR 0093, alternatives).
 - A daemon bug or panic now takes the sessions' current turns with it;
   the boot step recovers the conversations.
+
+## 13. Follow-ups
+
+Not defects of this change; known gaps to schedule.
+
+- `ws machine` has no verb to send a message to a running headless child
+  (the provider has `Send`, and the daemon's `POST /v1/runners/{id}/send`
+  exists). A parent can only start a new child, and a person's `ws continue`
+  sends the continue message to an interrupted or limited one.
+- Every `ws machine children` call prints the pre-existing `air`
+  environment warning. It is not caused by the runner and predates
+  this work.
+- A default (non-headless, `--bg`) child shares `~/.claude` with its parent
+  and every other child, and the spawn warns about it. A `claude-headless`
+  child always runs on the shared config dir too (the workspace-own dir is
+  reserved); only `--runner claude` without `--claude-config-dir shared`
+  can get a dir of its own.
+- `CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR` (§6.1) is undocumented and unused.
+
+## 14. Owner checks
+
+What only the owner can verify is in [owner-checklist.md](owner-checklist.md),
+with the exact commands and the expected output.

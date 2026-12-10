@@ -25,6 +25,7 @@ Giving no option and no spec is a usage error.
   scripts existed becomes version 2 when this is given; see Old records below.
 - `--keep <N>`: how many runs' workspaces to keep, 1 to 50.
 - `--runner claude|ws`: what runs each run: Claude Code or `ws`'s own runner.
+  `claude-headless` is not accepted for a loop (`loop_invalid`).
   `--runner claude` clears the endpoint. With `ws`, `--model` is a model alias
   or id from config.toml, and `--permission-mode` isn't allowed.
 - `--endpoint <name>`: with `--runner ws`, another endpoint from config.toml.

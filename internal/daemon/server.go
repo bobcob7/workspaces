@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/bobcob7/workspaces/internal/envproto"
+	"github.com/bobcob7/workspaces/internal/session"
 )
 
 // Origins say what started a daemon, as daemon.json's origin.
@@ -265,6 +266,8 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /v1/preflight", s.handlePreflight)
 	mux.HandleFunc("POST /v1/runners/{id}/start", s.handleStart)
 	mux.HandleFunc("POST /v1/runners/{id}/stop", s.handleStop)
+	mux.HandleFunc("POST /v1/runners/{id}/send", s.handleSend)
+	mux.HandleFunc("POST /v1/runners/{id}/approve", s.handleApprove)
 	mux.HandleFunc("POST /v1/shutdown", s.handleShutdown)
 	mux.HandleFunc("POST /v1/environments/reload", s.handleReloadEnvironments)
 	mux.HandleFunc("POST /v1/environments/{name}/call", s.handleCallEnvironment)
@@ -389,6 +392,40 @@ func (s *server) handleStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, stopResponse{Stopped: stopped})
+}
+
+// handleSend writes a user turn to a claude-headless run's session.
+func (s *server) handleSend(w http.ResponseWriter, r *http.Request) {
+	var req sendRequest
+	if !readBodyUpTo(w, r, &req, maxBodyBytes) {
+		return
+	}
+	if req.Text == "" {
+		writeError(w, http.StatusBadRequest, "usage", "the text is empty", nil)
+		return
+	}
+	if err := s.sup.Send(r.Context(), r.PathValue("id"), req.Text); err != nil {
+		writeFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, deliverResponse{Delivered: true})
+}
+
+// handleApprove answers a claude-headless run's pending approval.
+func (s *server) handleApprove(w http.ResponseWriter, r *http.Request) {
+	var req session.Decision
+	if !readBodyUpTo(w, r, &req, maxBodyBytes) {
+		return
+	}
+	if req.RequestID == "" {
+		writeError(w, http.StatusBadRequest, "usage", "the request id is empty", nil)
+		return
+	}
+	if err := s.sup.Approve(r.Context(), r.PathValue("id"), req); err != nil {
+		writeFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, deliverResponse{Delivered: true})
 }
 
 func (s *server) handleShutdown(w http.ResponseWriter, r *http.Request) {

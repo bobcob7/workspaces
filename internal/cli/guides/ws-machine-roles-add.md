@@ -39,7 +39,7 @@ Output is always JSON; `--json` changes nothing.
  "pass": ["PASS"], "fail": ["FAIL"], "vars": ["TASK", "TASKS"],
  "claude_args": ["--permission-mode", "auto"], "source": "user",
  "prompt": "Write the docs for {{.Vars.TASK}} in {{.Vars.TASKS}}. …",
- "path": "/home/me/.config/ws/machine/roles/docs-writer.md", "warnings": []}
+ "path": "<config dir>/machine/roles/docs-writer.md", "warnings": []}
 ```
 
 The role, as `ws machine roles show` prints it.

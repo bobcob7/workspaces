@@ -23,6 +23,8 @@ export interface RunnerModelValues {
 export interface RunnerModelFieldsProps extends RunnerModelValues {
   /** The runner's keys, for ws's models and endpoints; null until they load. */
   readonly settings: RunnerSettings | null;
+  /** A runner this form can't edit, kept as it is: shown read-only, and no other runner field is offered. */
+  readonly fixedRunner?: string;
   /** Receives only the fields that changed. Switching the runner clears the model, endpoint and permission mode. */
   readonly onChange: (change: Partial<RunnerModelValues>) => void;
 }
@@ -39,7 +41,7 @@ const choicesWith = (choices: readonly string[], current: string): readonly stri
 
 /** The Runner, Model, Endpoint and Permission mode fields for an agent (ADR 0070). */
 export const RunnerModelFields = (props: RunnerModelFieldsProps): JSX.Element => {
-  const { runner, model, endpoint, permissionMode, settings, onChange } = props;
+  const { runner, model, endpoint, permissionMode, settings, fixedRunner, onChange } = props;
   const aliases = settings?.models ?? [];
   const endpoints = settings?.endpoints ?? [];
   const wsAvailable = aliases.length > 0;
@@ -50,6 +52,15 @@ export const RunnerModelFields = (props: RunnerModelFieldsProps): JSX.Element =>
       onChange({ runner: next, model: "", endpoint: "", permissionMode: "" });
     }
   };
+  if (fixedRunner !== undefined && fixedRunner !== "") {
+    return (
+      <div className={styles.fields}>
+        <TextField select label="Runner" value={fixedRunner} disabled helperText="This runner can't be changed here" size="small" fullWidth>
+          <MenuItem value={fixedRunner}>{fixedRunner}</MenuItem>
+        </TextField>
+      </div>
+    );
+  }
   return (
     <div className={styles.fields}>
       <TextField

@@ -17,6 +17,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/runner"
+	"github.com/bobcob7/workspaces/internal/session"
 )
 
 var (
@@ -108,6 +109,10 @@ func (f *sessionFixture) starter() *processStarterMock {
 }
 
 func (f *sessionFixture) supervisor(starter processStarter, opts func(*SupervisorConfig)) *Supervisor {
+	return f.supervisorWith(starter, nil, opts)
+}
+
+func (f *sessionFixture) supervisorWith(starter processStarter, headless headlessSessions, opts func(*SupervisorConfig)) *Supervisor {
 	cfg := SupervisorConfig{
 		StateDir:      f.stateDir(),
 		ConfigDir:     f.t.TempDir(),
@@ -125,7 +130,7 @@ func (f *sessionFixture) supervisor(starter processStarter, opts func(*Superviso
 	if opts != nil {
 		opts(&cfg)
 	}
-	return NewSupervisor(cfg, f.procs.reader(), starter, discardLog())
+	return NewSupervisor(cfg, f.procs.reader(), starter, headless, discardLog())
 }
 
 func (f *sessionFixture) readStatus() runner.Status {
@@ -212,7 +217,7 @@ func TestSupervisor_Reconcile(t *testing.T) {
 		assert.True(t, sup.Idle())
 	})
 	t.Run("a state directory that doesn't exist is fine", func(t *testing.T) {
-		sup := NewSupervisor(SupervisorConfig{StateDir: filepath.Join(t.TempDir(), "missing")}, &processReaderMock{}, &processStarterMock{}, discardLog())
+		sup := NewSupervisor(SupervisorConfig{StateDir: filepath.Join(t.TempDir(), "missing")}, &processReaderMock{}, &processStarterMock{}, nil, discardLog())
 		require.NoError(t, sup.Reconcile(t.Context()))
 		assert.True(t, sup.Idle())
 	})
@@ -1056,7 +1061,7 @@ func TestSupervisor_Watch(t *testing.T) {
 		assert.Equal(t, "unknown", sup.Runners()[0].State)
 	})
 	t.Run("returns when its context ends", func(t *testing.T) {
-		sup := NewSupervisor(SupervisorConfig{Poll: time.Millisecond}, &processReaderMock{}, &processStarterMock{}, discardLog())
+		sup := NewSupervisor(SupervisorConfig{Poll: time.Millisecond}, &processReaderMock{}, &processStarterMock{}, nil, discardLog())
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
 		go func() {
@@ -1196,7 +1201,7 @@ func TestSupervisor_diedWithoutExit(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			procs := &processReaderMock{StartTimeFunc: func(int) (time.Time, error) { return testStartedAt, tc.err }}
-			sup := NewSupervisor(SupervisorConfig{}, procs, &processStarterMock{}, discardLog())
+			sup := NewSupervisor(SupervisorConfig{}, procs, &processStarterMock{}, nil, discardLog())
 			assert.Equal(t, tc.want, sup.diedWithoutExit(t.Context(), tc.st))
 		})
 	}
@@ -1221,5 +1226,338 @@ func TestLogTail(t *testing.T) {
 	})
 	t.Run("a missing log is empty", func(t *testing.T) {
 		assert.Empty(t, logTail(filepath.Join(t.TempDir(), "missing")))
+	})
+}
+
+func (f *sessionFixture) makeHeadless() {
+	f.t.Helper()
+	run, err := f.files.ReadRun()
+	require.NoError(f.t, err)
+	run.Kind = runner.KindClaudeHeadless
+	require.NoError(f.t, f.files.WriteRun(&run))
+}
+
+// headlessMock is a headlessSessions that answers every call as live says.
+func headlessMock(live bool) *headlessSessionsMock {
+	return &headlessSessionsMock{
+		StartFunc:    func(context.Context, string) error { return nil },
+		ResumeFunc:   func(context.Context, string) error { return nil },
+		SendFunc:     func(context.Context, string, string) error { return nil },
+		ApproveFunc:  func(context.Context, string, session.Decision) error { return nil },
+		StopFunc:     func(context.Context, string) error { return nil },
+		ShutdownFunc: func(context.Context) []string { return nil },
+		LiveFunc:     func(string) bool { return live },
+	}
+}
+
+func TestSupervisor_Runners_headless(t *testing.T) {
+	t.Parallel()
+	start := func(t *testing.T, state session.State) RunnerStatus {
+		t.Helper()
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		sup := f.supervisorWith(f.starter(), headlessMock(false), nil)
+		_, err := sup.Start(t.Context(), "ws-1", false)
+		require.NoError(t, err)
+		f.writeStatus(os.Getpid(), func(st *runner.Status) { st.State = string(state) })
+		require.Len(t, sup.Runners(), 1)
+		return sup.Runners()[0]
+	}
+	t.Run("a session waiting for a message is idle, not working", func(t *testing.T) {
+		assert.Equal(t, "idle", start(t, session.StateIdle).State)
+	})
+	t.Run("a session waiting on a person or the network is idle", func(t *testing.T) {
+		for _, s := range []session.State{session.StateNeedsApproval, session.StateSignedOut, session.StateLimited} {
+			assert.Equal(t, "idle", start(t, s).State, s)
+		}
+	})
+	t.Run("a session in a turn is working", func(t *testing.T) {
+		assert.Equal(t, "working", start(t, session.StateWorking).State)
+	})
+	t.Run("a session still starting is starting", func(t *testing.T) {
+		assert.Equal(t, "starting", start(t, session.StateStarting).State)
+	})
+	t.Run("a session with no status.json yet stays working", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		sup := f.supervisorWith(f.starter(), headlessMock(false), nil)
+		_, err := sup.Start(t.Context(), "ws-1", false)
+		require.NoError(t, err)
+		_, err = f.files.ReadStatus()
+		require.ErrorIs(t, err, fs.ErrNotExist)
+		assert.Equal(t, "working", sup.Runners()[0].State)
+	})
+	t.Run("a ws runner's status.json state does not change its process state", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.writeStatus(7, func(st *runner.Status) { st.State = string(session.StateIdle) })
+		f.procs.alive[7] = true
+		sup := f.supervisor(&processStarterMock{}, nil)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		assert.Equal(t, "working", sup.Runners()[0].State)
+	})
+}
+
+func TestSupervisor_StartHeadless(t *testing.T) {
+	t.Parallel()
+	t.Run("starts the session in the manager and no process", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		starter := f.starter()
+		hs := headlessMock(false)
+		sup := f.supervisorWith(starter, hs, nil)
+		pid, err := sup.Start(t.Context(), "ws-1", false)
+		require.NoError(t, err)
+		assert.Equal(t, os.Getpid(), pid)
+		require.Len(t, hs.StartCalls(), 1)
+		assert.Equal(t, "ws-1", hs.StartCalls()[0].ID)
+		assert.Empty(t, hs.ResumeCalls())
+		assert.Empty(t, starter.StartCalls())
+	})
+	t.Run("a start the manager refuses is runner_failed", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		hs := headlessMock(false)
+		hs.StartFunc = func(context.Context, string) error { return errors.New("no token") }
+		sup := f.supervisorWith(f.starter(), hs, nil)
+		_, err := sup.Start(t.Context(), "ws-1", false)
+		assertRemoteCode(t, err, "runner_failed")
+	})
+	t.Run("a daemon with no manager refuses a headless run", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		sup := f.supervisor(f.starter(), nil)
+		_, err := sup.Start(t.Context(), "ws-1", false)
+		assertRemoteCode(t, err, "runner_failed")
+	})
+}
+
+func TestSupervisor_ReconcileHeadless(t *testing.T) {
+	t.Parallel()
+	t.Run("resumes an unfinished run and starts no process", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		f.writeStatus(7, nil)
+		starter := f.starter()
+		hs := headlessMock(true)
+		sup := f.supervisorWith(starter, hs, nil)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		require.Len(t, hs.ResumeCalls(), 1)
+		assert.Equal(t, "ws-1", hs.ResumeCalls()[0].ID)
+		assert.Empty(t, starter.StartCalls())
+		assert.Equal(t, 0, f.readStatus().Restarts)
+	})
+	t.Run("leaves a finished run alone", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		f.writeStatus(7, func(st *runner.Status) { exit := "done"; st.Exit = &exit })
+		hs := headlessMock(true)
+		sup := f.supervisorWith(f.starter(), hs, nil)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		assert.Empty(t, hs.ResumeCalls())
+	})
+	t.Run("resumes nothing when the config says not to", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		f.writeStatus(7, nil)
+		hs := headlessMock(true)
+		sup := f.supervisorWith(f.starter(), hs, func(c *SupervisorConfig) { c.ResumeOnStart = false })
+		require.NoError(t, sup.Reconcile(t.Context()))
+		assert.Empty(t, hs.ResumeCalls())
+	})
+	t.Run("a watch pass doesn't resume a headless run, and forgets it once the session ends", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		f.writeStatus(7, nil)
+		starter := f.starter()
+		hs := headlessMock(true)
+		sup := f.supervisorWith(starter, hs, nil)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		f.clock.now = f.clock.now.Add(time.Hour)
+		sup.poll(t.Context())
+		assert.Len(t, hs.ResumeCalls(), 1)
+		assert.Empty(t, starter.StartCalls())
+		assert.False(t, sup.Idle())
+		hs.LiveFunc = func(string) bool { return false }
+		sup.poll(t.Context())
+		assert.True(t, sup.Idle())
+	})
+}
+
+func TestSupervisor_StopHeadless(t *testing.T) {
+	t.Parallel()
+	t.Run("stops the live session through the manager", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		starter := f.starter()
+		hs := headlessMock(false)
+		sup := f.supervisorWith(starter, hs, nil)
+		_, err := sup.Start(t.Context(), "ws-1", false)
+		require.NoError(t, err)
+		f.writeStatus(os.Getpid(), nil)
+		f.procs.alive[os.Getpid()] = true
+		hs.LiveFunc = func(string) bool { return true }
+		stopped, err := sup.Stop(t.Context(), "ws-1")
+		require.NoError(t, err)
+		assert.True(t, stopped)
+		require.Len(t, hs.StopCalls(), 1)
+		assert.Empty(t, starter.SignalCalls())
+	})
+	t.Run("a finished run reports false and is left alone", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		f.writeStatus(7, func(st *runner.Status) { exit := "done"; st.Exit = &exit })
+		hs := headlessMock(true)
+		sup := f.supervisorWith(f.starter(), hs, nil)
+		stopped, err := sup.Stop(t.Context(), "ws-1")
+		require.NoError(t, err)
+		assert.False(t, stopped)
+		assert.Empty(t, hs.StopCalls())
+		st := f.readStatus()
+		require.NotNil(t, st.Exit)
+		assert.Equal(t, "done", *st.Exit)
+	})
+	t.Run("a manager that fails to stop the session is an error and not stopped", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		f.writeStatus(7, nil)
+		f.procs.alive[7] = true
+		hs := headlessMock(true)
+		hs.StopFunc = func(context.Context, string) error { return errors.New("stuck") }
+		sup := f.supervisorWith(f.starter(), hs, nil)
+		stopped, err := sup.Stop(t.Context(), "ws-1")
+		require.ErrorContains(t, err, "stuck")
+		assert.False(t, stopped)
+	})
+	t.Run("a run with no session is finalized as stopped", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		f.writeStatus(7, nil)
+		hs := headlessMock(false)
+		store := &RunnerRecordsMock{}
+		sup := f.supervisorWith(f.starter(), hs, func(c *SupervisorConfig) { c.Store = store })
+		stopped, err := sup.Stop(t.Context(), "ws-1")
+		require.NoError(t, err)
+		assert.True(t, stopped)
+		assert.Empty(t, hs.StopCalls())
+		st := f.readStatus()
+		require.NotNil(t, st.Exit)
+		assert.Equal(t, exitStopped, *st.Exit)
+	})
+}
+
+func TestSupervisor_StopAllHeadless(t *testing.T) {
+	t.Parallel()
+	track := func(t *testing.T, hs *headlessSessionsMock) (*Supervisor, *processStarterMock) {
+		t.Helper()
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		f.writeStatus(7, nil)
+		f.procs.alive[7] = true
+		starter := f.starter()
+		sup := f.supervisorWith(starter, hs, nil)
+		require.NoError(t, sup.Reconcile(t.Context()))
+		require.False(t, sup.Idle(), "the headless run is tracked")
+		return sup, starter
+	}
+	for _, keep := range []bool{false, true} {
+		t.Run(fmt.Sprintf("keep=%t stops the session and forgets the run", keep), func(t *testing.T) {
+			hs := headlessMock(true)
+			sup, starter := track(t, hs)
+			stopped, kept := sup.StopAll(t.Context(), keep)
+			assert.Equal(t, []string{"rn-1"}, stopped)
+			assert.Empty(t, kept)
+			assert.Len(t, hs.ShutdownCalls(), 1)
+			assert.Empty(t, starter.SignalCalls(), "no process to signal")
+			assert.True(t, sup.Idle(), "the runner is forgotten")
+		})
+		t.Run(fmt.Sprintf("keep=%t keeps a session that did not end", keep), func(t *testing.T) {
+			hs := headlessMock(true)
+			hs.ShutdownFunc = func(context.Context) []string { return []string{"ws-1"} }
+			sup, _ := track(t, hs)
+			stopped, kept := sup.StopAll(t.Context(), keep)
+			assert.Empty(t, stopped)
+			assert.Equal(t, []string{"rn-1"}, kept)
+			assert.False(t, sup.Idle(), "the runner stays tracked")
+		})
+	}
+	t.Run("does not hold the lock while the sessions shut down", func(t *testing.T) {
+		hs := headlessMock(true)
+		var sup *Supervisor
+		reached := make(chan bool, 1)
+		hs.ShutdownFunc = func(context.Context) []string {
+			done := make(chan struct{})
+			go func() { sup.Idle(); close(done) }()
+			select {
+			case <-done:
+				reached <- true
+			case <-time.After(2 * time.Second):
+				reached <- false
+			}
+			return nil
+		}
+		sup, _ = track(t, hs)
+		sup.StopAll(t.Context(), false)
+		assert.True(t, <-reached, "Idle took the supervisor's lock during Shutdown")
+	})
+}
+
+func TestSupervisor_SendApprove(t *testing.T) {
+	t.Parallel()
+	t.Run("send reaches the manager with the text", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		hs := headlessMock(true)
+		sup := f.supervisorWith(f.starter(), hs, nil)
+		require.NoError(t, sup.Send(t.Context(), "ws-1", "hello"))
+		require.Len(t, hs.SendCalls(), 1)
+		assert.Equal(t, "hello", hs.SendCalls()[0].Text)
+	})
+	t.Run("approve reaches the manager", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		hs := headlessMock(true)
+		sup := f.supervisorWith(f.starter(), hs, nil)
+		d := session.Decision{RequestID: "r1", Allow: true}
+		require.NoError(t, sup.Approve(t.Context(), "ws-1", d))
+		require.Len(t, hs.ApproveCalls(), 1)
+		assert.Equal(t, d, hs.ApproveCalls()[0].D)
+	})
+	t.Run("a session that isn't live is session_not_running", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		hs := headlessMock(false)
+		sup := f.supervisorWith(f.starter(), hs, nil)
+		assertRemoteCode(t, sup.Send(t.Context(), "ws-1", "hi"), "session_not_running")
+		assert.Empty(t, hs.SendCalls())
+	})
+	t.Run("an approval that is not pending is no_approval", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		hs := headlessMock(true)
+		hs.ApproveFunc = func(context.Context, string, session.Decision) error { return session.ErrNoApproval }
+		sup := f.supervisorWith(f.starter(), hs, nil)
+		assertRemoteCode(t, sup.Approve(t.Context(), "ws-1", session.Decision{RequestID: "r"}), "no_approval")
+	})
+	t.Run("a remote error exposes its code to the session package", func(t *testing.T) {
+		var coded interface{ ErrorCode() string } = &RemoteError{Code: "x"}
+		assert.Equal(t, "x", coded.ErrorCode())
+	})
+	t.Run("a session that ends on the way is session_not_running", func(t *testing.T) {
+		f := newSessionFixture(t)
+		f.makeHeadless()
+		hs := headlessMock(true)
+		hs.SendFunc = func(context.Context, string, string) error { return session.ErrNotRunning }
+		sup := f.supervisorWith(f.starter(), hs, nil)
+		assertRemoteCode(t, sup.Send(t.Context(), "ws-1", "hi"), "session_not_running")
+	})
+	t.Run("a ws run is workspace_not_found", func(t *testing.T) {
+		f := newSessionFixture(t)
+		sup := f.supervisorWith(f.starter(), headlessMock(true), nil)
+		assertRemoteCode(t, sup.Send(t.Context(), "ws-1", "hi"), "workspace_not_found")
+	})
+	t.Run("a missing run is workspace_not_found", func(t *testing.T) {
+		f := newSessionFixture(t)
+		sup := f.supervisorWith(f.starter(), headlessMock(true), nil)
+		assertRemoteCode(t, sup.Send(t.Context(), "ws-nope", "hi"), "workspace_not_found")
 	})
 }

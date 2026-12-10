@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	sessionapi "github.com/bobcob7/workspaces/internal/session"
 )
 
 func TestFiles_State(t *testing.T) {
@@ -106,4 +109,29 @@ func writeStatusFile(t *testing.T, st *Status) Files {
 	files := FilesFor(t.TempDir(), "ws-1")
 	require.NoError(t, files.WriteStatus(st))
 	return files
+}
+
+func TestStatus_JSON(t *testing.T) {
+	t.Parallel()
+	t.Run("a ws runner's status has none of the headless keys", func(t *testing.T) {
+		t.Parallel()
+		data, err := json.Marshal(Status{})
+		require.NoError(t, err)
+		for _, key := range []string{"child_pid", "child_started_at", "interrupted"} {
+			assert.NotContains(t, string(data), key)
+		}
+	})
+	t.Run("a headless status round-trips child and interrupted", func(t *testing.T) {
+		t.Parallel()
+		since := time.Date(2026, 12, 6, 1, 2, 3, 0, time.UTC)
+		in := Status{ChildPID: 42, ChildStartedAt: since, Interrupted: &sessionapi.Interrupted{Step: 1, Since: since, Reason: "daemon_restart"}}
+		data, err := json.Marshal(in)
+		require.NoError(t, err)
+		assert.Contains(t, string(data), `"child_pid":42`)
+		var out Status
+		require.NoError(t, json.Unmarshal(data, &out))
+		assert.Equal(t, 42, out.ChildPID)
+		assert.True(t, since.Equal(out.ChildStartedAt))
+		assert.Equal(t, in.Interrupted, out.Interrupted)
+	})
 }

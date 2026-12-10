@@ -68,6 +68,11 @@ func TestValidate_loop(t *testing.T) {
 	t.Run("refuses a runner other than claude or ws with usage", func(t *testing.T) {
 		assertArgsError(t, Validate(&LoopSpec{Name: "a", Runner: new("shell")}), "usage")
 	})
+	t.Run("a loop can't run claude-headless, and the usage error says which runners it can", func(t *testing.T) {
+		err := Validate(&LoopSpec{Name: "a", Runner: new("claude-headless")})
+		assertArgsError(t, err, "usage")
+		assert.EqualError(t, err, `runner must be claude or ws, not "claude-headless"`)
+	})
 	t.Run("refuses a permission mode that is not one of PermissionModes with usage", func(t *testing.T) {
 		assertArgsError(t, Validate(&LoopSpec{Name: "a", PermissionMode: new("root")}), "usage")
 	})

@@ -28,6 +28,7 @@ type Request struct {
 	SystemLength  int      `json:"system_length"`
 	APIKey        bool     `json:"x_api_key"`
 	Authorization bool     `json:"authorization"`
+	BodyBytes     int      `json:"body_bytes"`
 }
 
 // Server is a fake Anthropic Messages API.
@@ -39,6 +40,9 @@ type Server struct {
 	faults   []Fault
 	requests []Request
 	ids      int
+	// prompts is the prompt size of the last request of each model, for the
+	// cache usage of the next.
+	prompts map[string]int
 }
 
 // messagesRequest is the body of POST /v1/messages and count_tokens.
@@ -85,7 +89,9 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req, parseErr := parseMessages(body)
-	s.record(requestOf(r, req))
+	call := requestOf(r, req)
+	call.BodyBytes = len(body)
+	s.record(call)
 	fault, done := s.inject(r.Context(), w, target{model: req.Model, stream: req.Stream})
 	if done {
 		return
@@ -105,12 +111,25 @@ func (s *Server) handleMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	msgID := s.nextID("msg")
-	inputTokens := len(body) / 4
+	u := s.bill(req.Model, len(body)/4)
 	if req.Stream {
-		writeStream(w, streamEvents(msgID, req.Model, rep, inputTokens), dropAfter(fault))
+		writeStream(w, streamEvents(msgID, req.Model, rep, u), dropAfter(fault))
 		return
 	}
-	writeJSON(w, http.StatusOK, messageJSON(msgID, req.Model, rep, inputTokens))
+	writeJSON(w, http.StatusOK, messageJSON(msgID, req.Model, rep, u))
+}
+
+// bill returns the usage of a request of total prompt tokens, and keeps the
+// size for the next request of the model.
+func (s *Server) bill(model string, total int) usage {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.prompts == nil {
+		s.prompts = map[string]int{}
+	}
+	u := usageFor(total, s.prompts[model])
+	s.prompts[model] = total
+	return u
 }
 
 // dropAfter is how many events a stream sends before its connection is
@@ -129,7 +148,9 @@ func (s *Server) handleCountTokens(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req, parseErr := parseMessages(body)
-	s.record(requestOf(r, req))
+	call := requestOf(r, req)
+	call.BodyBytes = len(body)
+	s.record(call)
 	if _, done := s.inject(r.Context(), w, target{model: req.Model}); done {
 		return
 	}

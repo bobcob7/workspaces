@@ -103,6 +103,7 @@ pub fn entry_in(
         runner: String::new(),
         model: None,
         ws_runner: None,
+        claude_headless: None,
         progress: None,
         rollup: None,
         environment: environment.to_string(),

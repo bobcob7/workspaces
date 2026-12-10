@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bobcob7/workspaces/internal/envproto"
+	"github.com/bobcob7/workspaces/internal/session"
 )
 
 func TestClient_Status(t *testing.T) {
@@ -181,5 +183,80 @@ func TestClient_CallEnvironment(t *testing.T) {
 		remote, ok := errors.AsType[*RemoteError](err)
 		require.True(t, ok)
 		assert.Equal(t, "timeout", remote.Details["reason"])
+	})
+}
+
+func deliverSupervisor(send func(string, string) error, approve func(string, session.Decision) error) *RunnerSupervisorMock {
+	return &RunnerSupervisorMock{
+		ReconcileFunc: noopReconcile, WatchFunc: noopWatch, WarningsFunc: noWarnings,
+		IdleFunc:    func() bool { return true },
+		RunnersFunc: func() []RunnerStatus { return nil },
+		SendFunc:    func(_ context.Context, id, text string) error { return send(id, text) },
+		ApproveFunc: func(_ context.Context, id string, d session.Decision) error { return approve(id, d) },
+	}
+}
+
+func sendOK(string, string) error              { return nil }
+func approveOK(string, session.Decision) error { return nil }
+
+func TestClient_SendRunner(t *testing.T) {
+	t.Parallel()
+	t.Run("delivers the text", func(t *testing.T) {
+		p := testPaths(t)
+		sup := deliverSupervisor(sendOK, approveOK)
+		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: sup, opts: fastOptions()})
+		require.NoError(t, Dial(p).SendRunner(t.Context(), "ws-1", "hello"))
+		calls := sup.SendCalls()
+		require.Len(t, calls, 1)
+		assert.Equal(t, "ws-1", calls[0].ID)
+		assert.Equal(t, "hello", calls[0].Text)
+	})
+	t.Run("empty text is usage and delivers nothing", func(t *testing.T) {
+		p := testPaths(t)
+		sup := deliverSupervisor(sendOK, approveOK)
+		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: sup, opts: fastOptions()})
+		assertRemoteCode(t, Dial(p).SendRunner(t.Context(), "ws-1", ""), "usage")
+		assert.Empty(t, sup.SendCalls())
+	})
+	t.Run("a body over 64 KiB is usage", func(t *testing.T) {
+		p := testPaths(t)
+		sup := deliverSupervisor(sendOK, approveOK)
+		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: sup, opts: fastOptions()})
+		assertRemoteCode(t, Dial(p).SendRunner(t.Context(), "ws-1", strings.Repeat("a", 65<<10)), "usage")
+		assert.Empty(t, sup.SendCalls())
+	})
+	t.Run("session_not_running passes through", func(t *testing.T) {
+		p := testPaths(t)
+		sup := deliverSupervisor(func(string, string) error {
+			return &RemoteError{Code: "session_not_running", Message: "no"}
+		}, approveOK)
+		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: sup, opts: fastOptions()})
+		assertRemoteCode(t, Dial(p).SendRunner(t.Context(), "ws-1", "hi"), "session_not_running")
+	})
+	t.Run("a daemon that doesn't supervise answers not_supervising", func(t *testing.T) {
+		p := testPaths(t)
+		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: NopSupervisor{}, opts: fastOptions()})
+		assertRemoteCode(t, Dial(p).SendRunner(t.Context(), "ws-1", "hi"), "not_supervising")
+	})
+}
+
+func TestClient_ApproveRunner(t *testing.T) {
+	t.Parallel()
+	t.Run("delivers the decision", func(t *testing.T) {
+		p := testPaths(t)
+		sup := deliverSupervisor(sendOK, approveOK)
+		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: sup, opts: fastOptions()})
+		require.NoError(t, Dial(p).ApproveRunner(t.Context(), "ws-1", session.Decision{RequestID: "r1", Allow: true, Message: "ok"}))
+		calls := sup.ApproveCalls()
+		require.Len(t, calls, 1)
+		assert.Equal(t, "ws-1", calls[0].ID)
+		assert.Equal(t, session.Decision{RequestID: "r1", Allow: true, Message: "ok"}, calls[0].D)
+	})
+	t.Run("an empty request id is usage", func(t *testing.T) {
+		p := testPaths(t)
+		sup := deliverSupervisor(sendOK, approveOK)
+		startDaemon(t, p, daemonRun{origin: OriginManaged, sup: sup, opts: fastOptions()})
+		assertRemoteCode(t, Dial(p).ApproveRunner(t.Context(), "ws-1", session.Decision{Allow: true}), "usage")
+		assert.Empty(t, sup.ApproveCalls())
 	})
 }

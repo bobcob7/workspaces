@@ -1,0 +1,290 @@
+// Command fakeclaude is a stand-in for claude -p in stream-json mode. The
+// claudehost tests build it and run the daemon against it.
+//
+// It reads user turns on stdin: "hi" answers with init, assistant and result;
+// "ask" or "ask <command>" writes a can_use_tool control_request and waits for
+// the control_response; "leak" answers with the OAuth token it was given; "hang" never answers and ignores EOF;
+// "die" exits 3 before init; "diemid" writes init and an assistant line, then
+// exits 3; "hold" writes init and an assistant line and then waits until it is
+// signalled. "tool" starts a long-running tool process in claude's process
+// group (its pid goes to $FAKECLAUDE_TOOLPID), writes init and an assistant
+// line, and then either honours an interrupt control_request (when
+// $FAKECLAUDE_HONOR_INTERRUPT is 1: it kills the tool, writes an
+// error_during_execution result, and exits 0 on EOF) or ignores stdin, EOF
+// included. Every interrupt it reads is logged as "INTERRUPT". EOF exits 0. SIGTERM waits $FAKECLAUDE_TERM_MS, then exits
+// 143. Once the SIGTERM handler is installed it creates $FAKECLAUDE_READY, if
+// set, so a test can wait for it before signalling. Every start appends
+// "START" and its argv to $FAKECLAUDE_ARGV.
+// Every user line it reads is appended to $FAKECLAUDE_LOG as "LINE <yes|no>
+// <text>", where yes says $FAKECLAUDE_INFLIGHT existed at that moment, so a
+// test can check what was sent and that the marker came first.
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/signal"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+const maxLine = 1 << 20
+
+// reportedMode is the permissionMode of system/init: the --permission-mode asked for.
+var reportedMode = "default"
+
+func main() {
+	args := os.Args[1:]
+	record(args)
+	if os.Getenv("FAKECLAUDE_MISSING") == "1" && has(args, "--resume") {
+		fmt.Fprintln(os.Stderr, "No conversation found with session ID: "+value(args, "--resume"))
+		os.Exit(1)
+	}
+	handleTerm()
+	reportedMode = value(args, "--permission-mode")
+	if lie := os.Getenv("FAKECLAUDE_MODE"); lie != "" {
+		reportedMode = lie // a claude that dropped the mode it was asked for
+	}
+	session := value(args, "--session-id")
+	if session == "" {
+		session = value(args, "--resume")
+	}
+	sc := bufio.NewScanner(os.Stdin)
+	sc.Buffer(make([]byte, 0, 64<<10), maxLine)
+	out := json.NewEncoder(os.Stdout)
+	turns := 0
+	for sc.Scan() {
+		var line struct {
+			Type    string `json:"type"`
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		}
+		if json.Unmarshal(sc.Bytes(), &line) != nil || line.Type != "user" {
+			continue
+		}
+		turns++
+		text := line.Message.Content
+		logLine(text)
+		switch {
+		case text == "hold":
+			initLine(out, session)
+			assistant(out, session, "holding")
+			select {}
+		case text == "diemid":
+			initLine(out, session)
+			assistant(out, session, "dying")
+			os.Exit(3)
+		case text == "die":
+			os.Exit(3)
+		case text == "tool":
+			runTool(out, sc, session)
+			return
+		case text == "hang":
+			select {}
+		case text == "ask" || strings.HasPrefix(text, "ask "):
+			reply := ask(out, sc, session, strings.TrimSpace(strings.TrimPrefix(text, "ask")))
+			if reply == "" {
+				return
+			}
+			answer(out, session, turns, reply)
+		case text == "leak":
+			answer(out, session, turns, "token="+os.Getenv("CLAUDE_CODE_OAUTH_TOKEN"))
+		default:
+			answer(out, session, turns, "hello "+text)
+		}
+	}
+}
+
+// runTool is the "tool" turn: a tool process in claude's group, and either an
+// honoured interrupt or a claude that ignores stdin.
+func runTool(out *json.Encoder, sc *bufio.Scanner, session string) {
+	tool := exec.Command("sh", "-c", "exec sleep 300", "fakeclaude-tool-marker")
+	if err := tool.Start(); err != nil {
+		fmt.Fprintln(os.Stderr, "starting the tool:", err)
+		os.Exit(4)
+	}
+	if path := os.Getenv("FAKECLAUDE_TOOLPID"); path != "" {
+		_ = os.WriteFile(path, []byte(strconv.Itoa(tool.Process.Pid)), 0o600)
+	}
+	initLine(out, session)
+	assistant(out, session, "running a tool")
+	if os.Getenv("FAKECLAUDE_HONOR_INTERRUPT") != "1" {
+		select {}
+	}
+	for sc.Scan() {
+		var line struct {
+			Type    string `json:"type"`
+			Request struct {
+				Subtype string `json:"subtype"`
+			} `json:"request"`
+		}
+		if json.Unmarshal(sc.Bytes(), &line) != nil || line.Type != "control_request" || line.Request.Subtype != "interrupt" {
+			continue
+		}
+		logRaw("INTERRUPT")
+		_ = tool.Process.Kill()
+		_ = out.Encode(map[string]any{
+			"type": "result", "subtype": "error_during_execution", "is_error": true, "num_turns": 1,
+			"stop_reason": "tool_use", "terminal_reason": "aborted_tools", "session_id": session,
+			"usage":          map[string]any{"input_tokens": 1, "output_tokens": 1},
+			"total_cost_usd": 0, "permission_denials": []any{},
+		})
+	}
+}
+
+// logRaw appends one line to $FAKECLAUDE_LOG.
+func logRaw(text string) {
+	path := os.Getenv("FAKECLAUDE_LOG")
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintln(f, text)
+}
+
+// answer writes one turn: init, an assistant message, and the result.
+func answer(out *json.Encoder, session string, turns int, text string) {
+	initLine(out, session)
+	assistant(out, session, text)
+	_ = out.Encode(map[string]any{
+		"type": "result", "subtype": "success", "is_error": false, "num_turns": turns,
+		"result": text, "stop_reason": "end_turn", "terminal_reason": "completed", "session_id": session,
+		"usage":              map[string]any{"input_tokens": 10, "output_tokens": 5, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0},
+		"total_cost_usd":     0.001,
+		"permission_denials": []any{},
+	})
+}
+
+func initLine(out *json.Encoder, session string) {
+	_ = out.Encode(map[string]any{
+		"type": "system", "subtype": "init", "session_id": session, "cwd": cwd(),
+		"model": "fake", "permissionMode": reportedMode, "claude_code_version": "0.0.0-fake",
+		"tools": []string{"Bash"}, "mcp_servers": []string{},
+	})
+}
+
+func assistant(out *json.Encoder, session, text string) {
+	_ = out.Encode(map[string]any{
+		"type": "assistant", "session_id": session,
+		"message": map[string]any{"role": "assistant", "content": []map[string]any{{"type": "text", "text": text}}},
+	})
+}
+
+// logLine records a user line in $FAKECLAUDE_LOG.
+func logLine(text string) {
+	path := os.Getenv("FAKECLAUDE_LOG")
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	marker := "no"
+	if _, err = os.Stat(os.Getenv("FAKECLAUDE_INFLIGHT")); err == nil {
+		marker = "yes"
+	}
+	fmt.Fprintf(f, "LINE %s %s\n", marker, text)
+}
+
+// ask writes a control_request and waits for its response. It returns the
+// text to answer with, or "" when stdin ended first.
+func ask(out *json.Encoder, sc *bufio.Scanner, session, command string) string {
+	if command == "" {
+		command = "touch asked.txt"
+	}
+	input := map[string]any{"command": command}
+	_ = out.Encode(map[string]any{
+		"type": "control_request", "request_id": "req-1",
+		"request": map[string]any{
+			"subtype": "can_use_tool", "tool_name": "Bash", "input": input,
+			"tool_use_id": "toolu_1", "session_id": session,
+		},
+	})
+	for sc.Scan() {
+		var resp struct {
+			Type     string `json:"type"`
+			Response struct {
+				RequestID string `json:"request_id"`
+				Response  struct {
+					Behavior string `json:"behavior"`
+					Message  string `json:"message"`
+				} `json:"response"`
+			} `json:"response"`
+		}
+		if json.Unmarshal(sc.Bytes(), &resp) != nil || resp.Type != "control_response" {
+			continue
+		}
+		if resp.Response.Response.Behavior == "allow" {
+			return "allowed " + command
+		}
+		return "denied: " + resp.Response.Response.Message
+	}
+	return ""
+}
+
+// handleTerm makes SIGTERM wait $FAKECLAUDE_TERM_MS before the exit.
+func handleTerm() {
+	ch := make(chan os.Signal, 1)
+	signal.Notify(ch, syscall.SIGTERM)
+	if path := os.Getenv("FAKECLAUDE_READY"); path != "" {
+		if f, err := os.Create(path); err == nil {
+			f.Close()
+		}
+	}
+	go func() {
+		<-ch
+		ms, _ := strconv.Atoi(os.Getenv("FAKECLAUDE_TERM_MS"))
+		time.Sleep(time.Duration(ms) * time.Millisecond)
+		os.Exit(143)
+	}()
+}
+
+func record(args []string) {
+	if path := os.Getenv("FAKECLAUDE_LOG"); path != "" {
+		if f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
+			fmt.Fprintln(f, "START")
+			f.Close()
+		}
+	}
+	path := os.Getenv("FAKECLAUDE_ARGV")
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintln(f, "START")
+	for _, a := range args {
+		fmt.Fprintln(f, a)
+	}
+}
+
+func has(args []string, name string) bool { return value(args, name) != "" }
+
+func value(args []string, name string) string {
+	for i, a := range args {
+		if a == name && i+1 < len(args) {
+			return args[i+1]
+		}
+	}
+	return ""
+}
+
+func cwd() string {
+	d, _ := os.Getwd()
+	return d
+}

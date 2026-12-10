@@ -228,6 +228,7 @@ func TestRequestRecording(t *testing.T) {
 			SystemLength:  4,
 			APIKey:        true,
 			Authorization: true,
+			BodyBytes:     len(body),
 		}, reqs[0])
 	})
 	t.Run("records requests that have no headers as sending neither", func(t *testing.T) {
@@ -240,4 +241,12 @@ func TestRequestRecording(t *testing.T) {
 		assert.False(t, reqs[0].APIKey)
 		assert.False(t, reqs[0].Authorization)
 	})
+}
+
+func TestServerBill(t *testing.T) {
+	s, err := New(Config{Models: []string{"m", "n"}}, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	assert.Equal(t, usage{input: 3, cacheCreation: 997}, s.bill("m", 1000))
+	assert.Equal(t, usage{input: 3, cacheCreation: 97, cacheRead: 1000}, s.bill("m", 1100), "the next request reads the last one's prompt")
+	assert.Equal(t, usage{input: 3, cacheCreation: 497}, s.bill("n", 500), "each model has its own cache")
 }

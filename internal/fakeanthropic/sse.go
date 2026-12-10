@@ -17,7 +17,12 @@ type event struct {
 // streamEvents returns the events of a streamed reply, in the order Anthropic
 // sends them: a text reply has one text delta, a tool reply one JSON delta.
 // The tool_use id is the message id with the "toolu_" prefix.
-func streamEvents(msgID, model string, rep reply, inputTokens int) []event {
+//
+// u is the request's token usage. message_start carries it with no output
+// yet and message_delta repeats it with the output, as the API does, so a
+// client may read either. A reply with a preface sends the preface as a
+// text block first and the tool_use as a second block of the same message.
+func streamEvents(msgID, model string, rep reply, u usage) []event {
 	block, delta := contentOf(msgID, rep)
 	start := map[string]any{
 		"id":            msgID,
@@ -27,20 +32,63 @@ func streamEvents(msgID, model string, rep reply, inputTokens int) []event {
 		"content":       []any{},
 		"stop_reason":   nil,
 		"stop_sequence": nil,
-		"usage":         map[string]any{"input_tokens": inputTokens, "output_tokens": 0},
+		"usage":         u.wire(1),
 	}
-	return []event{
-		{"message_start", map[string]any{"type": "message_start", "message": start}},
-		{"content_block_start", map[string]any{"type": "content_block_start", "index": 0, "content_block": block}},
-		{"content_block_delta", map[string]any{"type": "content_block_delta", "index": 0, "delta": delta}},
-		{"content_block_stop", map[string]any{"type": "content_block_stop", "index": 0}},
-		{"message_delta", map[string]any{
+	events := []event{{"message_start", map[string]any{"type": "message_start", "message": start}}}
+	index := 0
+	if rep.preface != "" && rep.tool != "" {
+		events = append(events, blockEvents(index, map[string]any{"type": "text", "text": ""}, map[string]any{"type": "text_delta", "text": rep.preface})...)
+		index++
+	}
+	events = append(events, blockEvents(index, block, delta)...)
+	return append(events,
+		event{"message_delta", map[string]any{
 			"type":  "message_delta",
 			"delta": map[string]any{"stop_reason": stopReason(rep), "stop_sequence": nil},
-			"usage": map[string]any{"output_tokens": outputTokens(rep)},
+			"usage": u.wire(outputTokens(rep)),
 		}},
-		{"message_stop", map[string]any{"type": "message_stop"}},
+		event{"message_stop", map[string]any{"type": "message_stop"}},
+	)
+}
+
+// blockEvents is the start, delta and stop of one content block.
+func blockEvents(index int, block, delta map[string]any) []event {
+	return []event{
+		{"content_block_start", map[string]any{"type": "content_block_start", "index": index, "content_block": block}},
+		{"content_block_delta", map[string]any{"type": "content_block_delta", "index": index, "delta": delta}},
+		{"content_block_stop", map[string]any{"type": "content_block_stop", "index": index}},
 	}
+}
+
+// usage is the input side of one request's tokens. The fake bills a request
+// as the real API bills a cached one: a few uncached input tokens, the part
+// of the prompt an earlier request already wrote as cache reads, the rest as
+// cache creation.
+type usage struct {
+	input, cacheCreation, cacheRead int
+}
+
+// wire is the usage object of a message with output output tokens.
+func (u usage) wire(output int) map[string]any {
+	return map[string]any{
+		"input_tokens":                u.input,
+		"cache_creation_input_tokens": u.cacheCreation,
+		"cache_read_input_tokens":     u.cacheRead,
+		"output_tokens":               output,
+	}
+}
+
+// uncachedInput is how many input tokens of a request are never cached: the
+// newest user message and the cache marker.
+const uncachedInput = 3
+
+// usageFor bills a request of total prompt tokens when the previous request
+// of the model had previous: what it had is read from the cache, the rest is
+// created.
+func usageFor(total, previous int) usage {
+	body := max(total-uncachedInput, 0)
+	read := min(previous, body)
+	return usage{input: min(total, uncachedInput), cacheCreation: body - read, cacheRead: read}
 }
 
 // contentOf is the content block a streamed reply starts with, and the delta
@@ -56,7 +104,7 @@ func contentOf(msgID string, rep reply) (block, delta map[string]any) {
 }
 
 // messageJSON is the body of a non-streamed reply.
-func messageJSON(msgID, model string, rep reply, inputTokens int) map[string]any {
+func messageJSON(msgID, model string, rep reply, u usage) map[string]any {
 	content := map[string]any{"type": "text", "text": rep.text}
 	if rep.tool != "" {
 		content = map[string]any{"type": "tool_use", "id": toolUseID(msgID), "name": rep.tool, "input": rep.input}
@@ -69,7 +117,7 @@ func messageJSON(msgID, model string, rep reply, inputTokens int) map[string]any
 		"content":       []any{content},
 		"stop_reason":   stopReason(rep),
 		"stop_sequence": nil,
-		"usage":         map[string]any{"input_tokens": inputTokens, "output_tokens": outputTokens(rep)},
+		"usage":         u.wire(outputTokens(rep)),
 	}
 }
 

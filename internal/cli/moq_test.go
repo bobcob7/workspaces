@@ -2003,6 +2003,9 @@ var _ claudeClient = &claudeClientMock{}
 //			UsageLimitFunc: func(s *claude.Session, message string) (*claude.Limit, error) {
 //				panic("mock out the UsageLimit method")
 //			},
+//			VersionFunc: func(ctx context.Context) (string, error) {
+//				panic("mock out the Version method")
+//			},
 //		}
 //
 //		// use mockedclaudeClient in code that requires claudeClient
@@ -2069,6 +2072,9 @@ type claudeClientMock struct {
 
 	// UsageLimitFunc mocks the UsageLimit method.
 	UsageLimitFunc func(s *claude.Session, message string) (*claude.Limit, error)
+
+	// VersionFunc mocks the Version method.
+	VersionFunc func(ctx context.Context) (string, error)
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -2208,6 +2214,11 @@ type claudeClientMock struct {
 			// Message is the message argument value.
 			Message string
 		}
+		// Version holds details about calls to the Version method.
+		Version []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+		}
 	}
 	lockAgents         sync.RWMutex
 	lockAttach         sync.RWMutex
@@ -2229,6 +2240,7 @@ type claudeClientMock struct {
 	lockTrust          sync.RWMutex
 	lockUntrust        sync.RWMutex
 	lockUsageLimit     sync.RWMutex
+	lockVersion        sync.RWMutex
 }
 
 // Agents calls AgentsFunc.
@@ -2943,6 +2955,38 @@ func (mock *claudeClientMock) UsageLimitCalls() []struct {
 	return calls
 }
 
+// Version calls VersionFunc.
+func (mock *claudeClientMock) Version(ctx context.Context) (string, error) {
+	if mock.VersionFunc == nil {
+		panic("claudeClientMock.VersionFunc: method is nil but claudeClient.Version was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+	}{
+		Ctx: ctx,
+	}
+	mock.lockVersion.Lock()
+	mock.calls.Version = append(mock.calls.Version, callInfo)
+	mock.lockVersion.Unlock()
+	return mock.VersionFunc(ctx)
+}
+
+// VersionCalls gets all the calls that were made to Version.
+// Check the length with:
+//
+//	len(mockedclaudeClient.VersionCalls())
+func (mock *claudeClientMock) VersionCalls() []struct {
+	Ctx context.Context
+} {
+	var calls []struct {
+		Ctx context.Context
+	}
+	mock.lockVersion.RLock()
+	calls = mock.calls.Version
+	mock.lockVersion.RUnlock()
+	return calls
+}
+
 // Ensure, that ghClientMock does implement ghClient.
 // If this is not the case, regenerate this file with moq.
 var _ ghClient = &ghClientMock{}
@@ -3034,6 +3078,9 @@ var _ runnerDaemon = &runnerDaemonMock{}
 //			PreflightFunc: func(ctx context.Context, req daemon.PreflightRequest) (daemon.PreflightResponse, error) {
 //				panic("mock out the Preflight method")
 //			},
+//			SendRunnerFunc: func(ctx context.Context, id string, text string) error {
+//				panic("mock out the SendRunner method")
+//			},
 //			StartRunnerFunc: func(ctx context.Context, id string, resume bool) (int, error) {
 //				panic("mock out the StartRunner method")
 //			},
@@ -3050,6 +3097,9 @@ type runnerDaemonMock struct {
 	// PreflightFunc mocks the Preflight method.
 	PreflightFunc func(ctx context.Context, req daemon.PreflightRequest) (daemon.PreflightResponse, error)
 
+	// SendRunnerFunc mocks the SendRunner method.
+	SendRunnerFunc func(ctx context.Context, id string, text string) error
+
 	// StartRunnerFunc mocks the StartRunner method.
 	StartRunnerFunc func(ctx context.Context, id string, resume bool) (int, error)
 
@@ -3064,6 +3114,15 @@ type runnerDaemonMock struct {
 			Ctx context.Context
 			// Req is the req argument value.
 			Req daemon.PreflightRequest
+		}
+		// SendRunner holds details about calls to the SendRunner method.
+		SendRunner []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID string
+			// Text is the text argument value.
+			Text string
 		}
 		// StartRunner holds details about calls to the StartRunner method.
 		StartRunner []struct {
@@ -3083,6 +3142,7 @@ type runnerDaemonMock struct {
 		}
 	}
 	lockPreflight   sync.RWMutex
+	lockSendRunner  sync.RWMutex
 	lockStartRunner sync.RWMutex
 	lockStopRunner  sync.RWMutex
 }
@@ -3120,6 +3180,46 @@ func (mock *runnerDaemonMock) PreflightCalls() []struct {
 	mock.lockPreflight.RLock()
 	calls = mock.calls.Preflight
 	mock.lockPreflight.RUnlock()
+	return calls
+}
+
+// SendRunner calls SendRunnerFunc.
+func (mock *runnerDaemonMock) SendRunner(ctx context.Context, id string, text string) error {
+	if mock.SendRunnerFunc == nil {
+		panic("runnerDaemonMock.SendRunnerFunc: method is nil but runnerDaemon.SendRunner was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		ID   string
+		Text string
+	}{
+		Ctx:  ctx,
+		ID:   id,
+		Text: text,
+	}
+	mock.lockSendRunner.Lock()
+	mock.calls.SendRunner = append(mock.calls.SendRunner, callInfo)
+	mock.lockSendRunner.Unlock()
+	return mock.SendRunnerFunc(ctx, id, text)
+}
+
+// SendRunnerCalls gets all the calls that were made to SendRunner.
+// Check the length with:
+//
+//	len(mockedrunnerDaemon.SendRunnerCalls())
+func (mock *runnerDaemonMock) SendRunnerCalls() []struct {
+	Ctx  context.Context
+	ID   string
+	Text string
+} {
+	var calls []struct {
+		Ctx  context.Context
+		ID   string
+		Text string
+	}
+	mock.lockSendRunner.RLock()
+	calls = mock.calls.SendRunner
+	mock.lockSendRunner.RUnlock()
 	return calls
 }
 

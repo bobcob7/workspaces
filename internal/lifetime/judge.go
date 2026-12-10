@@ -11,6 +11,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/claude"
 	"github.com/bobcob7/workspaces/internal/runner"
+	"github.com/bobcob7/workspaces/internal/session"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
@@ -53,15 +54,19 @@ func (r *reader) judge(ctx context.Context, id string, rec *record) (*Session, v
 	case rec.sess.Kind == workspace.SessionShell:
 		return r.shell(id)
 	case rec.sess.Kind == workspace.SessionRunner:
-		return r.runner(id, rec.sess.RunnerSessionID, rec.sess.StartedAt)
+		return r.runner(id, rec.sess.RunnerSessionID, rec.sess.StartedAt, rec.sess.Runner)
 	}
 	return r.agent(ctx, rec.sess.ClaudeSessionID)
 }
 
 // runner judges a ws runner session (ADR 0063): gone only when its runner
 // directory doesn't exist, and kept, unknown, without a runner reader.
-func (r *reader) runner(id, runnerID string, recordedAt time.Time) (*Session, verdict) {
-	unknown := &Session{Kind: KindAgent, ID: runnerID, State: StateUnknown, Runner: RunnerWS}
+func (r *reader) runner(id, runnerID string, recordedAt time.Time, kind string) (*Session, verdict) {
+	which := RunnerWS
+	if kind == workspace.RunnerClaudeHeadless {
+		which = RunnerClaudeHeadless
+	}
+	unknown := &Session{Kind: KindAgent, ID: runnerID, State: StateUnknown, Runner: which}
 	runners := r.m.runners
 	if runners == nil {
 		return unknown, keep
@@ -71,15 +76,99 @@ func (r *reader) runner(id, runnerID string, recordedAt time.Time) (*Session, ve
 	}
 	state, pid, st, run := runners.State(id, recordedAt)
 	model, endpoint := currentRunner(st, run)
-	return &Session{
-		Kind:     KindAgent,
-		ID:       runnerID,
-		State:    State(state),
-		PID:      pid,
-		Runner:   RunnerWS,
-		Model:    model,
-		WSRunner: runnerInfo(st, run, endpoint),
-	}, keep
+	sess := &Session{
+		Kind:             KindAgent,
+		ID:               runnerID,
+		State:            State(headlessState(which, state, st)),
+		PID:              pid,
+		Runner:           which,
+		Model:            model,
+		Blocked:          headlessBlocked(which, st),
+		PermissionPolicy: headlessPolicy(which, st, run),
+	}
+	if which == RunnerClaudeHeadless {
+		sess.Headless = headlessInfo(st, run)
+	} else {
+		sess.WSRunner = runnerInfo(st, run, endpoint)
+	}
+	return sess, keep
+}
+
+// headlessPolicy is a claude-headless child's permission policy: the one its
+// daemon wrote to status.json, else the run's own, where "" is the default,
+// strict. A ws runner has none.
+func headlessPolicy(which string, st *runner.Status, run *runner.Run) string {
+	switch {
+	case which != RunnerClaudeHeadless:
+		return ""
+	case st != nil && st.PermissionPolicy != "":
+		return st.PermissionPolicy
+	case run != nil && run.Claude != nil:
+		return cmp.Or(run.Claude.Policy, "strict")
+	}
+	return ""
+}
+
+// headlessState is the state of a claude-headless child, from the state the
+// daemon wrote to status.json (design 7). The runner reader calls a live process
+// working, but a session waiting for its next message, an approval, a sign-in or
+// a limit is idle, and one that gave up or was stopped is stopped. A ws runner
+// and a state the reader judged otherwise (dead, unknown) are as they are.
+func headlessState(which, state string, st *runner.Status) string {
+	if which != RunnerClaudeHeadless || st == nil || (state != string(StateWorking) && state != string(StateIdle)) {
+		return state
+	}
+	switch session.State(st.State) {
+	case session.StateStarting:
+		return string(StateStarting)
+	case session.StateIdle, session.StateNeedsApproval, session.StateSignedOut, session.StateLimited:
+		return string(StateIdle)
+	case session.StateFailed, session.StateStopped:
+		return string(StateStopped)
+	case session.StateWorking:
+		return state
+	}
+	return state
+}
+
+// headlessBlocked maps the extended state the daemon writes to status.json
+// for a claude-headless child to why it can't go on by itself (ADR 0093, design 7).
+// A ws runner, and any other state, is not blocked.
+func headlessBlocked(which string, st *runner.Status) *Blocked {
+	if which != RunnerClaudeHeadless || st == nil {
+		return nil
+	}
+	if st.Interrupted != nil {
+		return &Blocked{Reason: BlockedInterrupted, Detail: interruptedDetail(st.Interrupted)}
+	}
+	if s := session.State(st.State); s.Blocked() {
+		return &Blocked{Reason: blockedReason(s), Detail: st.Detail}
+	}
+	return nil
+}
+
+// blockedReason is the Blocked reason of a session state that is Blocked.
+func blockedReason(s session.State) string {
+	switch s {
+	case session.StateNeedsApproval:
+		return BlockedApproval
+	case session.StateSignedOut:
+		return BlockedSignedOut
+	case session.StateLimited:
+		return BlockedLimited
+	default: // session.StateFailed
+		return BlockedFailed
+	}
+}
+
+// interruptedDetail says what cut off the turn and that its message was not
+// resent.
+func interruptedDetail(in *session.Interrupted) string {
+	what := "the ws daemon restarted"
+	if in.Reason == session.InterruptedClaudeExited {
+		what = "claude exited"
+	}
+	return fmt.Sprintf("%s during turn %d; the message was not resent", what, in.Step)
 }
 
 // currentRunner is the model and endpoint a run uses now: status.json's when
@@ -109,6 +198,26 @@ func runnerInfo(st *runner.Status, run *runner.Run, endpoint string) *RunnerInfo
 		info.Step, info.MaxSteps, info.Restarts = st.Step, st.MaxSteps, st.Restarts
 		info.Usage, info.MCP, info.Exit = st.Usage, st.MCP, st.Exit
 		info.EndpointChanges = st.EndpointChanges
+	}
+	return info
+}
+
+// headlessInfo is a claude-headless child's details from its status and run,
+// nil without either. The ws runner's endpoint and alias are not part of it:
+// claude has neither.
+func headlessInfo(st *runner.Status, run *runner.Run) *HeadlessInfo {
+	if st == nil && run == nil {
+		return nil
+	}
+	info := &HeadlessInfo{}
+	if run != nil && run.Claude != nil {
+		info.Model, info.ConfigDir = run.Claude.Model, run.Claude.ConfigDir
+		info.ConfigDirMode, info.Conversation = run.Claude.ConfigDirMode(), run.Claude.Conversation
+	}
+	if st != nil {
+		info.ClaudeVersion, info.Turns, info.ProfileTokens = st.ClaudeVersion, st.Turns, st.ProfileTokens
+		info.Usage, info.CostUSD = st.Usage, st.CostUSD
+		info.Model = cmp.Or(info.Model, st.Model)
 	}
 	return info
 }

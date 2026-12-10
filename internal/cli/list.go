@@ -114,6 +114,11 @@ type listSessionJSON struct {
 	// Model is the agent's model, or null until it has answered.
 	Model    *string           `json:"model"`
 	WSRunner *listWSRunnerJSON `json:"ws_runner"`
+	// PermissionPolicy is a claude-headless child's policy; absent for the others.
+	PermissionPolicy string `json:"permission_policy,omitempty"`
+	// ClaudeHeadless is a claude-headless child's details; absent for any
+	// other session, so the other runners' JSON is unchanged (ADR 0093).
+	ClaudeHeadless *claudeHeadlessJSON `json:"claude_headless,omitzero"`
 	// Blocked is why the agent can't go on by itself, or null when it can.
 	Blocked *listBlockedJSON `json:"blocked"`
 }
@@ -131,6 +136,51 @@ func listBlocked(b *lifetime.Blocked) *listBlockedJSON {
 		return nil
 	}
 	return &listBlockedJSON{Reason: b.Reason, Detail: b.Detail}
+}
+
+// claudeHeadlessJSON is a claude-headless child's details in ws list and
+// ws machine wait: the runner kind is the session's runner field.
+type claudeHeadlessJSON struct {
+	// ClaudeVersion is the claude release that ran the last turn, null until
+	// it has started.
+	ClaudeVersion *string `json:"claude_version"`
+	// Model is the model the agent was asked for, null for claude's default.
+	Model *string `json:"model"`
+	// ConversationID is Claude's conversation uuid, null while unreadable.
+	// The session id is the ws one (session.id), never this.
+	ConversationID *string `json:"conversation_id"`
+	// ConfigDir is the CLAUDE_CONFIG_DIR the run set, null for the daemon's own.
+	ConfigDir *string `json:"config_dir"`
+	// ConfigDirMode is "shared" (config_dir null: the daemon's own dir) or
+	// "workspace" (config_dir is the run's own dir), null while unreadable.
+	ConfigDirMode *string `json:"config_dir_mode"`
+	// Turns is the turns answered so far, across restarts.
+	Turns int `json:"turns"`
+	// ProfileTokens is the size of the session's first request, 0 until known.
+	ProfileTokens int `json:"profile_tokens"`
+	// Usage is the totals over every turn, across restarts; prompt_tokens
+	// counts input, cache creation and cache read tokens.
+	Usage   agent.Usage `json:"usage"`
+	CostUSD float64     `json:"cost_usd"`
+}
+
+// listClaudeHeadless is a claude-headless child's details as ws shows them,
+// nil for any other session.
+func listClaudeHeadless(info *lifetime.HeadlessInfo) *claudeHeadlessJSON {
+	if info == nil {
+		return nil
+	}
+	return &claudeHeadlessJSON{
+		ClaudeVersion:  optional(info.ClaudeVersion),
+		Model:          optional(info.Model),
+		ConversationID: optional(info.Conversation),
+		ConfigDir:      optional(info.ConfigDir),
+		ConfigDirMode:  optional(info.ConfigDirMode),
+		Turns:          info.Turns,
+		ProfileTokens:  info.ProfileTokens,
+		Usage:          info.Usage,
+		CostUSD:        info.CostUSD,
+	}
 }
 
 // listWSRunnerJSON is a ws runner child's details, null for any other
@@ -600,7 +650,7 @@ func listSession(s *lifetime.Session) *listSessionJSON {
 	if s == nil {
 		return nil
 	}
-	out := &listSessionJSON{Kind: s.Kind, ID: optional(s.ID), State: s.State, Stale: s.Stale, Runner: optional(s.Runner), Model: optional(s.Model), WSRunner: listWSRunner(s.WSRunner), Blocked: listBlocked(s.Blocked)}
+	out := &listSessionJSON{Kind: s.Kind, ID: optional(s.ID), State: s.State, Stale: s.Stale, Runner: optional(s.Runner), Model: optional(s.Model), WSRunner: listWSRunner(s.WSRunner), ClaudeHeadless: listClaudeHeadless(s.Headless), Blocked: listBlocked(s.Blocked), PermissionPolicy: s.PermissionPolicy}
 	if s.PID != 0 {
 		out.PID = &s.PID
 	}

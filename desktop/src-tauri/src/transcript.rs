@@ -500,13 +500,41 @@ pub(crate) fn runner_event_items(event: &Value) -> Vec<Item> {
         .map(str::to_string);
     let kind = value_text(event, "kind");
     match kind.as_str() {
-        "start" => vec![notice(
+        "start" => vec![notice(&at, start_text(event))],
+        "user" => vec![Item::User {
+            id: String::new(),
+            at: at.clone(),
+            text: value_text(event, "text"),
+        }],
+        "result" => vec![result_item(event, &at)],
+        "permission_denied" => vec![notice(
             &at,
             format!(
-                "Started on {} at {}",
-                value_text(event, "model"),
-                value_text(event, "endpoint")
+                "Denied {}: {}",
+                value_text(event, "tool"),
+                value_text(event, "message")
             ),
+        )],
+        "approval_request" => vec![notice(
+            &at,
+            format!(
+                "Approval asked for {}: {}",
+                value_text(event, "tool"),
+                cut(&value_text(event, "input"), MAX_ARGUMENT_CHARS)
+            ),
+        )],
+        "approval" => vec![notice(&at, approval_text(event))],
+        "blocked" => vec![warning(
+            &at,
+            format!(
+                "Blocked ({}): {}",
+                value_text(event, "state"),
+                value_text(event, "detail")
+            ),
+        )],
+        "interrupted" => vec![warning(
+            &at,
+            format!("Turn interrupted ({})", value_text(event, "reason")),
         )],
         "response" => response_items(event, &at),
         "tool_result" => vec![tool_result_item(event, &at)],
@@ -581,6 +609,56 @@ fn notice(at: &Option<String>, text: String) -> Item {
     }
 }
 
+fn warning(at: &Option<String>, text: String) -> Item {
+    Item::Warning {
+        id: String::new(),
+        at: at.clone(),
+        text,
+    }
+}
+
+/// The start row: a `ws` runner names its endpoint, a `claude-headless`
+/// child has none.
+fn start_text(event: &Value) -> String {
+    let model = value_text(event, "model");
+    let endpoint = value_text(event, "endpoint");
+    if endpoint.is_empty() {
+        return format!("Started on {model}");
+    }
+    format!("Started on {model} at {endpoint}")
+}
+
+fn approval_text(event: &Value) -> String {
+    let verdict = if event.get("allow").and_then(Value::as_bool) == Some(true) {
+        "allowed"
+    } else {
+        "denied"
+    };
+    format!("Approval {verdict} by {}", value_text(event, "by"))
+}
+
+/// A headless turn's `result`: a plain notice when it succeeded, a warning
+/// with Claude's text when it did not.
+fn result_item(event: &Value, at: &Option<String>) -> Item {
+    let cost = event.get("cost_usd").and_then(Value::as_f64).unwrap_or(0.0);
+    let stats = format!(
+        "{} turns, ${cost:.2}, {} denials",
+        value_text(event, "num_turns"),
+        value_text(event, "denials")
+    );
+    if event.get("is_error").and_then(Value::as_bool) == Some(true) {
+        let text = value_text(event, "text");
+        let subtype = value_text(event, "subtype");
+        let detail = if text.is_empty() {
+            stats
+        } else {
+            format!("{text}. {stats}")
+        };
+        return warning(at, format!("Turn failed ({subtype}): {detail}"));
+    }
+    notice(at, format!("Turn finished: {stats}"))
+}
+
 fn response_items(event: &Value, at: &Option<String>) -> Vec<Item> {
     let mut items = Vec::new();
     let reasoning = value_text(event, "reasoning");
@@ -649,6 +727,16 @@ fn compaction_text(event: &Value) -> String {
 }
 
 fn retry_text(event: &Value) -> String {
+    if value_text(event, "endpoint").is_empty() {
+        return format!(
+            "Attempt {} of {} failed ({}): {}. Retrying in {} ms",
+            value_text(event, "attempt"),
+            value_text(event, "max"),
+            value_text(event, "status"),
+            value_text(event, "error"),
+            value_text(event, "wait_ms")
+        );
+    }
     format!(
         "Attempt {} to {} failed: {}. Retrying in {} ms",
         value_text(event, "attempt"),
@@ -701,6 +789,9 @@ fn exit_item(event: &Value, at: &Option<String>) -> Item {
     let message = value_text(event, "message");
     if reason == "done" {
         return notice(at, "Done".to_string());
+    }
+    if reason == "idle_exit" {
+        return notice(at, "Exited after idling".to_string());
     }
     let text = if message.is_empty() {
         format!("Stopped: {reason}")
@@ -993,6 +1084,62 @@ mod tests {
                 "warning: Stopped: looping. same call four times",
             ]
         );
+    }
+
+    /// What a claude-headless child writes (design §5.4); no endpoint, a `user`
+    /// turn, `result` lines and the daemon's own records.
+    const HEADLESS_LINES: &str = r#"{"time":"2026-12-07T10:00:00Z","step":0,"kind":"start","provider":"claude","model":"claude-sonnet-5-5","conversation":"c1","resume":false,"tools":["Bash"],"mcp_servers":[],"permission_mode":"auto","claude_version":"2.1.337"}
+{"time":"2026-12-07T10:00:01Z","step":0,"kind":"user","text":"fix the bug"}
+{"time":"2026-12-07T10:00:02Z","step":0,"kind":"response","content":"On it.","tool_calls":[{"id":"t1","name":"Bash","arguments":"{\"command\":\"ls\"}"}]}
+{"time":"2026-12-07T10:00:03Z","step":0,"kind":"tool_result","id":"t1","ok":true,"bytes":3,"text":"a\nb"}
+{"time":"2026-12-07T10:00:04Z","step":0,"kind":"permission_denied","tool":"Bash","id":"t2","message":"not allowed"}
+{"time":"2026-12-07T10:00:05Z","step":0,"kind":"approval_request","request_id":"r1","tool":"Edit","input":"{\"file\":\"a\"}","blocked_path":""}
+{"time":"2026-12-07T10:00:06Z","step":0,"kind":"approval","request_id":"r1","allow":true,"by":"policy"}
+{"time":"2026-12-07T10:00:07Z","step":0,"kind":"retry","attempt":1,"max":5,"status":529,"error":"overloaded","wait_ms":2000}
+{"time":"2026-12-07T10:00:08Z","step":1,"kind":"result","subtype":"success","is_error":false,"num_turns":4,"stop_reason":"end_turn","terminal_reason":"","api_error_status":0,"api_error_type":"","usage":{"input_tokens":10},"cost_usd":0.0412,"denials":0,"text":"Done: fixed."}
+{"time":"2026-12-07T10:00:09Z","step":2,"kind":"result","subtype":"error_max_turns","is_error":true,"num_turns":9,"stop_reason":"","terminal_reason":"max_turns","api_error_status":0,"api_error_type":"","usage":{},"cost_usd":1.5,"denials":2,"text":"ran out"}
+{"time":"2026-12-07T10:00:10Z","step":2,"kind":"blocked","state":"needs_approval","detail":"Edit a.go"}
+{"time":"2026-12-07T10:00:11Z","step":2,"kind":"interrupted","step":2,"since":"2026-12-07T10:00:00Z","reason":"daemon_restart"}
+{"time":"2026-12-07T10:00:12Z","step":2,"kind":"restart","restarts":1,"reason":"boot"}
+{"time":"2026-12-07T10:00:13Z","step":2,"kind":"exit","reason":"idle_exit","code":0,"message":""}
+{"time":"2026-12-07T10:00:14Z","step":2,"kind":"exit","reason":"failed","code":1,"message":"claude crashed"}
+"#;
+
+    #[test]
+    fn runner_transcript_maps_the_claude_headless_event_kinds() {
+        let (_dir, state) = runner_file(HEADLESS_LINES);
+        let chunk = runner_transcript(&state, "t1", 0).unwrap();
+        assert_eq!(
+            texts(&chunk.items),
+            vec![
+                "notice: Started on claude-sonnet-5-5",
+                "user: fix the bug",
+                "assistant: On it.",
+                "tool: Bash {\"command\":\"ls\"}",
+                "result(false): 3 bytes\na\nb",
+                "notice: Denied Bash: not allowed",
+                "notice: Approval asked for Edit: {\"file\":\"a\"}",
+                "notice: Approval allowed by policy",
+                "notice: Attempt 1 of 5 failed (529): overloaded. Retrying in 2000 ms",
+                "notice: Turn finished: 4 turns, $0.04, 0 denials",
+                "warning: Turn failed (error_max_turns): ran out. 9 turns, $1.50, 2 denials",
+                "warning: Blocked (needs_approval): Edit a.go",
+                "warning: Turn interrupted (daemon_restart)",
+                "notice: Restarted (1): boot",
+                "notice: Exited after idling",
+                "warning: Stopped: failed. claude crashed",
+            ]
+        );
+    }
+
+    #[test]
+    fn runner_transcript_keeps_the_ws_start_and_retry_text_when_there_is_an_endpoint() {
+        let (_dir, state) = runner_file(RUNNER_LINES);
+        let chunk = runner_transcript(&state, "t1", 0).unwrap();
+        let text = texts(&chunk.items);
+        assert_eq!(text[0], "notice: Started on qwen/qwen3.5-9b at gpu");
+        assert!(text
+            .contains(&"notice: Attempt 1 to gpu failed: timeout. Retrying in 500 ms".to_string()));
     }
 
     #[test]

@@ -14,8 +14,11 @@ export type Status =
 
 export type EntryKind = "agent" | "shell" | "pending" | "unknown";
 
-/** What runs an agent: `claude`, `ws`, or "" for a shell or a workspace with no agent (ADR 0063). */
-export type EntryRunner = "claude" | "ws" | "";
+/**
+ * What runs an agent: `claude`, `ws`, `claude-headless` (a `claude -p` the ws
+ * daemon holds), or "" for a shell or a workspace with no agent (ADR 0063).
+ */
+export type EntryRunner = "claude" | "ws" | "claude-headless" | "";
 
 export interface Repo {
   readonly id: string;
@@ -88,6 +91,8 @@ export interface Entry {
   readonly scope: readonly ScopeEnvironment[] | null;
   /** A `ws` runner's progress and endpoint; null for anything else. */
   readonly wsRunner: WsRunner | null;
+  /** A headless Claude child's own details (ADR 0093); null for anything else. */
+  readonly claudeHeadless: ClaudeHeadless | null;
   /** The workspace's own step record, null without one (ADR 0077). */
   readonly progress: EntryProgress | null;
   /** The steps of the workspace and its descendants, null when there are none. */
@@ -133,6 +138,20 @@ export interface WsRunner {
   /** The exit reason once the runner has finished, else null. */
   readonly exit: string | null;
   readonly endpointChanges: number | null;
+}
+
+/** A headless Claude child's details, from ws list's claude_headless. */
+export interface ClaudeHeadless {
+  /** The claude release that ran the last turn, null until it has started. */
+  readonly claudeVersion: string | null;
+  readonly model: string | null;
+  readonly configDir: string | null;
+  readonly turns: number | null;
+  /** The session's first request, in tokens; 0 until known. */
+  readonly profileTokens: number | null;
+  /** Totals over every turn, across daemon restarts. */
+  readonly usage: WsRunnerUsage | null;
+  readonly costUsd: number | null;
 }
 
 export interface WsRunnerUsage {
@@ -184,7 +203,7 @@ export interface NewAgent {
   readonly model: string;
   readonly permissionMode: string;
   readonly offline: boolean;
-  /** "claude" or "ws" (ADR 0070); left out for claude. */
+  /** "claude", "ws" or "claude-headless" (ADR 0070); left out for claude. */
   readonly runner?: string;
   readonly endpoint?: string;
   /** The environment to create the agent in; left out for this machine. */
@@ -1473,7 +1492,7 @@ export interface Loop {
   readonly lastGate: LoopGate | null;
   /** Whether runs start hidden (ADR 0057). */
   readonly hidden: boolean;
-  /** What runs each run: "claude" or "ws" (ADR 0070). */
+  /** What runs each run: "claude", "ws" or "claude-headless" (ADR 0070). */
   readonly runner: string | null;
   /** The endpoint a ws loop's runs use instead of the model's. */
   readonly endpoint: string | null;
@@ -1521,7 +1540,7 @@ export interface NewLoop {
   readonly vars?: readonly LoopVar[];
   /** Left out to keep ws's default or the loop's setting (ADR 0057). */
   readonly hidden?: boolean;
-  /** "claude" or "ws"; the form sends it on every edit (ADR 0070). */
+  /** "claude", "ws" or "claude-headless"; the form sends it on every edit (ADR 0070). */
   readonly runner?: string;
   readonly endpoint?: string;
   /** The environment the loop lives on; left out for this machine. */

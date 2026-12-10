@@ -62,10 +62,26 @@ One item per workspace named, in order. `status` is `working`, `idle`,
 `pass` or `fail` from the child's verdict, `missing` when it finished
 without recording one, or `pending` when it hasn't finished. When it
 finished blocked with no verdict, `outcome` is the block's reason:
-`approval`, `input`, `signed_out` or `failed`. `limited` is produced only
-by the headless runner, which isn't available yet, so no `--bg` child
-reports it. `role` is the role it was spawned with, or `null`; `result` is
+`approval`, `input`, `signed_out`, `limited`, `failed` or `interrupted`. `limited` (a usage
+or rate limit) is produced only by a `claude-headless` child; a `--bg` child
+never reports it. A `claude-headless` child that needs approval for a tool use
+(`approval`) or isn't signed in (`signed_out`) ends the wait the same way, with
+`child_failed`. A `claude-headless` child whose turn the `ws` daemon's restart
+or a dead `claude` cut off is `interrupted`: its message was not resent, and
+its `blocked.detail` says which turn. A person's `ws continue <id>` sends it
+a continue message; send your own with the daemon only if a person asks. `role` is the role it was spawned with, or `null`; `result` is
 `null` until it records one.
+
+The full list of `outcome` values is `pass`, `fail`, `missing`, `pending`,
+`approval`, `input`, `signed_out`, `limited`, `failed` and `interrupted`. A
+recorded verdict always wins: a child that was blocked or `interrupted` and
+was then resumed (a person's `ws continue <id>`, or a message) and recorded a
+verdict reports `pass` or `fail` from the verdict its resumed run recorded,
+and the interruption is no longer shown. With no verdict, the block's reason
+is the outcome, and a child with no verdict and no block is `missing`: so a
+headless child stopped on purpose (`ws stop`, or `ws machine rm`) is
+`missing`, not `interrupted`. `interrupted` is only for a turn a daemon
+restart or a dead `claude` cut off.
 
 `blocked` is `{"reason", "detail"}` when the child can't go on by itself
 (a permission prompt, input it is waiting for, not signed in), else `null`.
@@ -78,7 +94,11 @@ never reported, and `rollup` sums its steps and its descendants':
 step, done if it passed. `rollup` is `null` until a step is planned. See
 `ws llm machine progress`.
 
-`runner` is `claude` or `ws`, and `model` the model the child runs (for
+`permission_policy` (`strict`, `auto`, `accept-edits`, `bypass` or `ask`) is
+present for a `claude-headless` child and absent for the others; `strict` is
+the default and the only one that enforces an allow list.
+
+`runner` is `claude`, `ws` or `claude-headless`, and `model` the model the child runs (for
 a Claude child, the one its last answer came from), or `null` when not
 known. For a `ws` child, `ws_runner` is `{"model_alias", "endpoint",
 "exit", "steps", "restarts", "usage": {"requests", "prompt_tokens",
@@ -87,6 +107,19 @@ otherwise `null`. `endpoint` and `model` are the ones the child used last:
 when an endpoint fails mid-run, a `ws` child moves to the endpoint its
 model names in `config.toml` at that moment, and `endpoint_changes`
 counts those moves.
+A `claude-headless` child has `"ws_runner": null` and its own
+`claude_headless` object instead (the key is left out for other children):
+`{"claude_version", "model", "conversation_id", "config_dir",
+"config_dir_mode", "turns", "profile_tokens",
+"usage": {"requests", "prompt_tokens", "completion_tokens"}, "cost_usd"}`.
+The child's `session` is its own `rn-…` id: the one spawn printed, the same
+in `children` and after a daemon restart. `conversation_id` is Claude's
+conversation uuid. `claude_version` and `model` are `null` until known;
+`config_dir` is `null` for the daemon's own (shared) Claude config, which
+`config_dir_mode` says as `shared`, and `workspace` when the run has a dir
+of its own. `usage` and `cost_usd` are totals over every
+turn and keep growing across `ws` daemon restarts and resumes;
+`profile_tokens` is the first request of the session and never resets.
 `exit` is `null` while it runs, `done` when the model recorded its
 verdict, or why the runner stopped and recorded a fail verdict itself:
 `max_steps`, `timeout`, `max_tokens`, `endpoint_down`,
