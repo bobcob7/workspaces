@@ -20,6 +20,8 @@ export interface MailState {
 export interface WatchState {
   readonly nextSeq: number;
   readonly offline: boolean;
+  /** Watches in a row that failed for a reason other than the daemon being gone, or ended cleanly; a batch resets it. */
+  readonly failures: number;
 }
 
 const initialState: MailState = { byWorkspace: {}, watch: {} };
@@ -101,6 +103,34 @@ export const replyMail = createAppThunk<MailSent, MailReply>(
   },
 );
 
+/** Merges messages into a list by id: a message is replaced only by a copy with a higher or equal seq; ordered by seq. */
+const mergeMessages = (known: readonly MailMessage[], incoming: readonly MailMessage[]): MailMessage[] => {
+  const merged = new Map(known.map((message) => [message.id, message]));
+  for (const message of incoming) {
+    const have = merged.get(message.id);
+    if (have === undefined || message.seq >= have.seq) {
+      merged.set(message.id, message);
+    }
+  }
+  return [...merged.values()].toSorted((a, b) => a.seq - b.seq);
+};
+
+/** Waits `ms`, or until the signal aborts. */
+const pause = (ms: number, signal: AbortSignal): Promise<void> =>
+  new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const done = (): void => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done);
+  });
+
 export interface BatchApplied {
   readonly key: string;
   readonly messages: MailMessage[];
@@ -110,7 +140,7 @@ export interface BatchApplied {
 export interface MailWatch extends MailTarget {
   /** How long to wait before watching again after a failure; 5 s when left out. */
   readonly retryMs?: number;
-  /** Stop after the first failure instead of watching again. */
+  /** Stop after the first failure or clean end instead of watching again. */
   readonly once?: boolean;
 }
 
@@ -122,7 +152,9 @@ export const isMailboxOffline = (state: MailState, key: string): boolean => stat
 /**
  * Watches a workspace's mailbox until the thunk is aborted: each batch is
  * applied by `seq`. A failure marks the mailbox offline when the daemon is
- * unavailable, raises no toast, and watches again after a pause.
+ * unavailable, raises no toast, and watches again after a pause; so does a
+ * watch that ends cleanly (the daemon restarted, the stream ended). The pause
+ * ends when the thunk is aborted.
  */
 export const watchMail = createAppThunk<void, MailWatch>(
   "mail/watch",
@@ -135,19 +167,24 @@ export const watchMail = createAppThunk<void, MailWatch>(
             dispatch(mailBatchApplied({ key, messages: batch.messages, nextSeq: batch.nextSeq }));
           }
         });
-        return;
+        if (once) {
+          return;
+        }
+        dispatch(mailWatchEnded(key));
       } catch (err: unknown) {
         if (signal.aborted) {
           return;
         }
         if (toAppError(err).code === "daemon_unavailable") {
           dispatch(mailOffline(key));
+        } else {
+          dispatch(mailWatchEnded(key));
         }
         if (once) {
           return;
         }
-        await new Promise((resolve) => setTimeout(resolve, retryMs));
       }
+      await pause(retryMs, signal);
     }
   },
 );
@@ -160,18 +197,16 @@ const mailSlice = createSlice({
     mailBatchApplied: (state, action: PayloadAction<BatchApplied>) => {
       const { key, messages, nextSeq } = action.payload;
       const current = state.byWorkspace[key] ?? { messages: [], loaded: false, loading: false };
-      const merged = new Map(current.messages.map((message) => [message.id, message]));
-      for (const message of messages) {
-        const known = merged.get(message.id);
-        if (known === undefined || message.seq >= known.seq) {
-          merged.set(message.id, message);
-        }
-      }
-      state.byWorkspace[key] = { ...current, messages: [...merged.values()].toSorted((a, b) => a.seq - b.seq) };
-      state.watch[key] = { nextSeq: Math.max(nextSeq, state.watch[key]?.nextSeq ?? 0), offline: false };
+      state.byWorkspace[key] = { ...current, messages: mergeMessages(current.messages, messages) };
+      state.watch[key] = { nextSeq: Math.max(nextSeq, state.watch[key]?.nextSeq ?? 0), offline: false, failures: 0 };
     },
     mailOffline: (state, action: PayloadAction<string>) => {
-      state.watch[action.payload] = { nextSeq: state.watch[action.payload]?.nextSeq ?? 0, offline: true };
+      state.watch[action.payload] = { nextSeq: state.watch[action.payload]?.nextSeq ?? 0, offline: true, failures: state.watch[action.payload]?.failures ?? 0 };
+    },
+    /** A watch ended without a daemon outage: count it, so a persistent failure is visible in the state. */
+    mailWatchEnded: (state, action: PayloadAction<string>) => {
+      const current = state.watch[action.payload];
+      state.watch[action.payload] = { nextSeq: current?.nextSeq ?? 0, offline: current?.offline ?? false, failures: (current?.failures ?? 0) + 1 };
     },
   },
   extraReducers: (builder) => {
@@ -182,7 +217,12 @@ const mailSlice = createSlice({
         state.byWorkspace[key] = { messages: current?.messages ?? [], loaded: current?.loaded ?? false, loading: true };
       })
       .addCase(fetchMail.fulfilled, (state, action) => {
-        state.byWorkspace[action.payload.key] = { messages: action.payload.messages, loaded: true, loading: false };
+        const current = state.byWorkspace[action.payload.key];
+        state.byWorkspace[action.payload.key] = {
+          messages: mergeMessages(current?.messages ?? [], action.payload.messages),
+          loaded: true,
+          loading: false,
+        };
       })
       .addCase(fetchMail.rejected, (state, action) => {
         const key = mailKey(action.meta.arg.workspaceId, action.meta.arg.environment);
@@ -194,5 +234,5 @@ const mailSlice = createSlice({
   },
 });
 
-export const { mailBatchApplied, mailOffline } = mailSlice.actions;
+export const { mailBatchApplied, mailOffline, mailWatchEnded } = mailSlice.actions;
 export const mailReducer = mailSlice.reducer;
