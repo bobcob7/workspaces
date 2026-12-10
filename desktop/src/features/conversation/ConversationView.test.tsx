@@ -383,6 +383,8 @@ describe("ConversationView messages and approvals", () => {
     const api = fakeApi({
       readTranscript: vi.fn().mockResolvedValue({ items: [messageItem], next: 100, reset: false, dropped: 0, found: true }),
       mailWatch,
+      // `ws message list` reads through the daemon too, so it fails while the daemon is down.
+      mailList: vi.fn().mockRejectedValue({ code: "daemon_unavailable", message: "no daemon" }),
     });
     renderWithStore(
       <ConversationView sessionId="s1" workspaceId="w1" status="idle" detail={null} onShowTerminal={vi.fn()} mailWorkspaceId="w1" />,
