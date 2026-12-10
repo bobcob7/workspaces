@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"testing"
 
@@ -90,6 +91,44 @@ func TestApp_runAttach(t *testing.T) {
 					e.stderr.String())
 			})
 		}
+	})
+	t.Run("--env with an unreadable snapshot fails open: the environment is asked, and it refuses a headless target itself", func(t *testing.T) {
+		e, _, rec := newEnvOpApp(t, `{}`)
+		te := newTermEnv(t)
+		te.app.paths = e.app.paths
+		te.app.configs = e.app.configs
+		te.app.environ = e.app.environ
+		te.app.stdinTerminal = func() bool { return true }
+		// A snapshot whose workspaces are not a list: remoteEntries fails on it.
+		writeRemoteSnapshot(t, te.app, rec, testNow(), `{"not":"a list"}`)
+		_, err := te.app.remoteEntries(rec.Name, nil)
+		require.Error(t, err, "the snapshot is unreadable")
+		te.frames <- termFrame{exit: &envproto.TerminalExit{Reason: "closed"}}
+		require.NoError(t, te.app.runAttach(t.Context(), "linux-server", "api-bump"))
+		require.Len(t, te.opened, 1, "the guard does not refuse on what it can't read")
+	})
+	t.Run("--env to a Claude agent in the snapshot opens the terminal", func(t *testing.T) {
+		e, _, rec := newEnvOpApp(t, `{}`)
+		te := newTermEnv(t)
+		te.app.paths = e.app.paths
+		te.app.configs = e.app.configs
+		te.app.environ = e.app.environ
+		te.app.stdinTerminal = func() bool { return true }
+		writeRemoteSnapshot(t, te.app, rec, testNow(), remoteWorkspaces(remoteAgentWorkspace("api-bump", "claude")))
+		te.frames <- termFrame{exit: &envproto.TerminalExit{Reason: "closed"}}
+		require.NoError(t, te.app.runAttach(t.Context(), "linux-server", "api-bump"))
+		require.Len(t, te.opened, 1)
+	})
+	t.Run("a local agent whose runner can't be listed is an error, and nothing is attached", func(t *testing.T) {
+		e, mock := attachApp(t)
+		e.lifetime.ListFunc = func(context.Context) (lifetime.Listing, error) {
+			return lifetime.Listing{}, errors.New("the listing is broken")
+		}
+		err := e.app.runAttach(t.Context(), "", "a")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "the listing is broken")
+		assert.Empty(t, mock.AttachCalls(), "a failed listing is not read as 'no headless agent'")
+		assert.Empty(t, e.stderr.String())
 	})
 	t.Run("stdin that isn't a terminal is refused", func(t *testing.T) {
 		e, mock := attachApp(t)
