@@ -119,7 +119,7 @@ const AgentCard = ({ loop }: { readonly loop: Loop }): JSX.Element => {
     <Card title="Agent">
       <dl className={styles.rows}>
         <dt>Runner</dt>
-        <dd>{ws ? "ws runner" : "Claude Code"}</dd>
+        <dd>{ws ? "ws runner" : loop.runner === "claude-headless" ? "Claude headless" : "Claude Code"}</dd>
         <dt>Model</dt>
         <dd>{loop.model ?? "Default"}</dd>
         {endpoint !== "" && (

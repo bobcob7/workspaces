@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { runnerSettings, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
-import { RunnerModelFields, type RunnerModelFieldsProps } from "./RunnerModelFields";
+import { headlessHint, RunnerModelFields, type RunnerModelFieldsProps } from "./RunnerModelFields";
 
 const claudeValues = { runner: "claude", model: "", endpoint: "", permissionMode: "" } as const;
 
@@ -70,5 +70,53 @@ describe("RunnerModelFields", () => {
     await userEvent.click(list);
     await userEvent.click(within(screen.getByRole("listbox")).getByRole("option", { name: "qwen27b · qwen/qwen3.5-27b" }));
     expect(onChange).toHaveBeenCalledWith({ model: "qwen27b" });
+  });
+
+  it("offers Claude Code, ws and Claude headless as runners where headless is allowed", async () => {
+    renderFields({ allowHeadless: true });
+    await userEvent.click(screen.getByRole("combobox", { name: "Runner" }));
+    const options = screen.getAllByRole("option").map((option) => option.textContent);
+    expect(options).toEqual(["Claude Code", "ws runner", "Claude headless (experimental)"]);
+    await userEvent.keyboard("{Escape}");
+  });
+
+  it("shows no Claude headless runner in the loop form, which does not allow it", async () => {
+    renderFields();
+    await userEvent.click(screen.getByRole("combobox", { name: "Runner" }));
+    const options = screen.getAllByRole("option").map((option) => option.textContent);
+    expect(options).toEqual(["Claude Code", "ws runner"]);
+    await userEvent.keyboard("{Escape}");
+  });
+
+  it("shows the Claude model choices, and no permission mode and no endpoint, for Claude headless", async () => {
+    renderFields({ runner: "claude-headless", allowHeadless: true });
+    expect(screen.queryByRole("combobox", { name: "Permission mode" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Endpoint" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("combobox", { name: "Model" }));
+    const options = screen.getAllByRole("option").map((option) => option.textContent);
+    expect(options).toEqual(["Default", "opus", "sonnet", "haiku", "fable"]);
+    await userEvent.keyboard("{Escape}");
+  });
+
+  it("shows the one-line headless hint for Claude headless", () => {
+    renderFields({ runner: "claude-headless", allowHeadless: true });
+    expect(screen.getByText(headlessHint)).toBeInTheDocument();
+  });
+
+  it("shows no headless hint for Claude Code", () => {
+    renderFields({ allowHeadless: true });
+    expect(screen.queryByText(headlessHint)).not.toBeInTheDocument();
+  });
+
+  it("clears the model, endpoint and permission mode when Claude headless is chosen", async () => {
+    const { onChange } = renderFields({ model: "opus", permissionMode: "acceptEdits", allowHeadless: true });
+    await chooseOption("Runner", "Claude headless (experimental)");
+    expect(onChange).toHaveBeenCalledWith({ runner: "claude-headless", model: "", endpoint: "", permissionMode: "" });
+  });
+
+  it("does not clear anything when Claude headless is chosen again", async () => {
+    const { onChange } = renderFields({ runner: "claude-headless", model: "opus", allowHeadless: true });
+    await chooseOption("Runner", "Claude headless (experimental)");
+    expect(onChange).not.toHaveBeenCalled();
   });
 });

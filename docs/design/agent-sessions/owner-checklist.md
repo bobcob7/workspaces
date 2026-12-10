@@ -262,6 +262,10 @@ recorded one.
 Also read a denied file: ask `Read the file <CONFIG_DIR>/config.toml` (paste
 the path from section Setup): expect a `permission_denied` event for `Read`, never the file's text.
 
+## 8. Desktop click-through: a headless agent from New agent
+
+In the desktop app's New agent dialog, choose Runner "Claude headless (experimental)", type a task, and press Start agent. Expect the agent to appear in the Agents list; then open it and send it a message. Expect the message to reach the agent and its reply to show.
+
 ## Reporting
 
 Paste into the PR: each section's command output (jq lines, `time` result,

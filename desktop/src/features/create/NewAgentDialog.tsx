@@ -11,7 +11,7 @@ import { dialogClosed } from "../ui/uiSlice";
 import { DraftCancel } from "./DraftCancel";
 import { EnvironmentField, useEnvironmentPick } from "./EnvironmentField";
 import { RepoSpecsField } from "./RepoSpecsField";
-import { RunnerModelFields, type RunnerModelValues } from "./RunnerModelFields";
+import { RunnerModelFields, type Runner, type RunnerModelValues } from "./RunnerModelFields";
 import { ScopeField, useScopePick } from "./ScopeField";
 import { useRunnerSettings } from "./useRunnerSettings";
 import { usePrefilledSpecs } from "./usePrefilledSpecs";
@@ -20,6 +20,13 @@ import styles from "./NewDialog.module.css";
 export { models, permissionModes } from "./RunnerModelFields";
 
 const emptyRunner: RunnerModelValues = { runner: "claude", model: "", endpoint: "", permissionMode: "" };
+
+/** The runner's name in "Required for …", shown when a runner that needs a task has none. */
+const runnerLabel: Record<Runner, string> = {
+  claude: "Claude Code",
+  ws: "the ws runner",
+  "claude-headless": "Claude headless",
+};
 
 const errorHint = (error: AppError): string | null => {
   if (error.code === "environment_unknown") {
@@ -57,7 +64,9 @@ export const NewAgentDialog = (): JSX.Element => {
   const runnerSettings = useRunnerSettings(open);
   const pick = useEnvironmentPick();
   const scope = useScopePick(open, pick.environment);
-  const promptMissing = runnerFields.runner === "ws" && prompt.trim() === "";
+  const promptRequired = runnerFields.runner === "ws" || runnerFields.runner === "claude-headless";
+  const promptMissing = promptRequired && prompt.trim() === "";
+  const promptNeeded = `Required for ${runnerLabel[runnerFields.runner]}`;
   const dirty = name !== "" || prompt !== "" || specs.length > 0;
   usePrefilledSpecs(open, setSpecs);
   // The drawer stays mounted, so the draft survives an accidental close; only a discard (or a started agent) clears it.
@@ -150,14 +159,14 @@ export const NewAgentDialog = (): JSX.Element => {
           minRows={4}
           error={promptMissing && triedSubmit}
           placeholder={
-            runnerFields.runner === "ws"
+            promptRequired
               ? "What should the agent do?"
               : "What should the agent do? Leave empty to start it needing input."
           }
-          helperText={promptMissing && triedSubmit ? "Required for the ws runner" : undefined}
+          helperText={promptMissing && triedSubmit ? promptNeeded : undefined}
         />
         <AttachmentBar text={prompt} onTextChange={setPrompt} attachments={attachments} />
-        <RunnerModelFields {...runnerFields} settings={runnerSettings} onChange={changeRunner} />
+        <RunnerModelFields {...runnerFields} settings={runnerSettings} allowHeadless onChange={changeRunner} />
         <FormControlLabel
           control={<Checkbox checked={offline} onChange={(e) => setOffline(e.target.checked)} />}
           label="Offline: use the cache as it is, without fetching"
