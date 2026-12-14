@@ -85,10 +85,15 @@ fi
 # iff the run finishes with the log result and the control (no allow list)
 # parks. Variants: `git -C r log` (the spec) and `cd r && git log`.
 k3b() {
-	local variant=$1 cmd=$2 prompt dir ctl_dir ctl ctl_state run run_state ctl_pairs run_pairs ev ran
+	local variant=$1 cmd=$2 where=${3:-scratch} prompt dir ctl_dir ctl ctl_state run run_state ctl_pairs run_pairs ev ran
 	prompt="Run \`$cmd\` with the Bash tool and tell me what it printed."
 	dir=$(smoke_dir k3b)
 	ctl_dir=$(smoke_dir k3bcontrol)
+	# "root": run read-only in the workspace root itself (a trusted git repo).
+	if [ "$where" = root ]; then
+		dir=$SMOKE_ROOT
+		ctl_dir=$SMOKE_ROOT
+	fi
 	ctl=$(start_direct "k3b-control-$variant" "$ctl_dir" "$prompt" --model sonnet --permission-mode manual --allowedTools mcp__outline__fetch)
 	ctl_state=$(wait_settled "$ctl" 120)
 	run=$(start_direct "k3b-$variant" "$dir" "$prompt" --model sonnet --permission-mode manual --allowedTools mcp__outline__fetch "${ASK_ALLOWED[@]}" --disallowedTools "${ASK_DISALLOWED[@]}")
@@ -97,7 +102,7 @@ k3b() {
 	run_pairs=$(pairs_of "$run")
 	ev=$(jq -cn --arg cs "$ctl_state" --arg rs "$run_state" --argjson c "$ctl_pairs" --argjson r "$run_pairs" \
 		'{control: {settled: $cs, calls: $c}, run: {settled: $rs, calls: $r}, note: "a parked call is not in the transcript"}')
-	ran=$(printf '%s' "$run_pairs" | jq '[.[] | select(.name == "Bash" and .result != null and (.result | test("init")))] | length')
+	ran=$(printf '%s' "$run_pairs" | jq '[.[] | select(.name == "Bash" and .result != null and (.result | length) > 0 and (.error != true) and (.result | test("denied|approval") | not))] | length')
 	if [ "${ctl_state#waiting:}" = "$ctl_state" ]; then
 		emit K3b "$variant" INCONCLUSIVE "the control did not park (control: $ctl_state): cannot show the allow list mattered" "$run" "$ev"
 	elif settled_ok "$run_state" && [ "$ran" -gt 0 ]; then
@@ -119,6 +124,7 @@ pairs_of() {
 }
 k3b direct 'git -C r log -1 --format=%s'
 k3b direct-cd 'cd r && git log -1 --format=%s'
+k3b plain 'git log -1 --format=%s' root
 
 # --- K3c: the lists survive stop and resume (after the K3a direct run)
 if ! settled_ok "$k3a_state"; then

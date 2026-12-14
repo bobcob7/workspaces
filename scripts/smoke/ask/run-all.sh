@@ -12,11 +12,12 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 out=${ASK_SMOKE_OUT:-${CLAUDE_JOB_DIR:-/tmp}/tmp/ask-smoke}
 export ASK_SMOKE_OUT=$out
 mkdir -p "$out"
-: >"$out/results.jsonl"
 only=""
 if [ "${1:-}" = "--only" ]; then
 	only=${2:?--only needs a list such as K3a,K4}
 fi
+# A full run starts a fresh results.jsonl; --only appends to it.
+[ -n "$only" ] || : >"$out/results.jsonl"
 
 wanted() {
 	local t
