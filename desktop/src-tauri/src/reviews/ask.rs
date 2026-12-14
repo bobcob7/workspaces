@@ -104,6 +104,10 @@ pub fn ask_args(about: &About<'_>, model: &str) -> Vec<String> {
         args.push("--model".to_string());
         args.push(model.to_string());
     }
+    // Held back by the Phase 0 stop rule: K3 and K4 failed, so the permission
+    // change (P) does not ship; see docs/design/ask-phase0/smoke-results.md.
+    args.push("--permission-mode".to_string());
+    args.push("default".to_string());
     args.push("--allowedTools".to_string());
     args.extend(ALLOWED_TOOLS.iter().map(|tool| tool.to_string()));
     args.push("--disallowedTools".to_string());
@@ -297,6 +301,8 @@ mod tests {
             format!("{REPO}@{HEAD}"),
             "--".to_string(),
             prompt(&about),
+            "--permission-mode".to_string(),
+            "default".to_string(),
             "--allowedTools".to_string(),
         ];
         expected.extend(ALLOWED_TOOLS.iter().map(|t| t.to_string()));
@@ -313,20 +319,24 @@ mod tests {
         let args = ask_args(&about, "opus");
         assert_eq!(args[6], "--model");
         assert_eq!(args[7], "opus");
-        assert_eq!(args[8], "--allowedTools");
+        assert_eq!(args[8], "--permission-mode");
+        assert_eq!(args[9], "default");
         assert!(!ask_args(&about, "  ").contains(&"--model".to_string()));
     }
 
     #[test]
-    fn ask_args_pass_no_permission_mode() {
+    fn ask_args_pass_permission_mode_default() {
         let about = about(REPO, HEAD);
         for model in ["", "opus"] {
             let args = ask_args(&about, model);
-            assert!(
-                !args
-                    .iter()
-                    .any(|arg| arg == "--permission-mode" || arg.starts_with("--permission-mode")),
-                "--permission-mode with model {model:?}: {args:?}"
+            let position = args
+                .iter()
+                .position(|arg| arg == "--permission-mode")
+                .unwrap_or_else(|| panic!("no --permission-mode with model {model:?}: {args:?}"));
+            assert_eq!(
+                args[position + 1],
+                "default",
+                "with model {model:?}: {args:?}"
             );
         }
     }
