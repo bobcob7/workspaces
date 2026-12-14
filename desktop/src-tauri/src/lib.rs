@@ -154,6 +154,7 @@ pub fn run() {
             reviews::reviews_profile_remove,
             reviews::reviews_start,
             reviews::reviews_ask,
+            reviews::ask_timings_record,
             reviews::review_report,
             reviews::review_decide,
             reviews::review_open_report,

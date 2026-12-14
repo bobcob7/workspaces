@@ -128,6 +128,7 @@ pub const COMMANDS: &[&str] = &[
     "reviews_profile_remove",
     "reviews_start",
     "reviews_ask",
+    "ask_timings_record",
     "review_report",
     "review_decide",
     "review_open_report",
@@ -430,6 +431,13 @@ pub async fn dispatch(
         "reviews_ask" => {
             let (repo, number) = args!(args, { repo: String, number: u64 });
             result(reviews::reviews_ask(State::new(&ctx.state), repo, number).await)
+        }
+        "ask_timings_record" => {
+            let (workspace_id, marks) = args!(args, {
+                workspace_id: String,
+                marks: std::collections::BTreeMap<String, u64>,
+            });
+            result(reviews::ask_timings_record(workspace_id, marks).await)
         }
         "reviews_profiles" => {
             let environment = args!(args, { environment: Option<String> });
