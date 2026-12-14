@@ -60,6 +60,17 @@ describe("AskDialog", () => {
     await waitFor(() => expect(host.send).toHaveBeenCalledWith(attachKey("5f6e7d8c"), "what changed?"), { timeout: 5000 });
   });
 
+  it("sends a question with Cmd+Enter once Claude is ready", async () => {
+    const host = fakeHost();
+    const store = testStore({ terminals: host });
+    openDialog(store, 1000);
+    store.dispatch(askStartSucceeded({ started, at: 1040 }));
+    renderWithStore(<AskDialog />, store);
+    await userEvent.type(screen.getByLabelText("Your question"), "what changed?");
+    await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
+    await waitFor(() => expect(host.send).toHaveBeenCalledWith(attachKey("5f6e7d8c"), "what changed?"), { timeout: 5000 });
+  });
+
   it("holds a question sent with Ctrl+Enter while Claude starts", async () => {
     const { api, resolve } = deferredStart();
     const host = fakeHost();
@@ -156,6 +167,24 @@ describe("AskDialog", () => {
     expect(within(screen.getByText("t0").closest("li") as HTMLElement).getByText("+0 ms")).toBeInTheDocument();
     expect(within(screen.getByText("dialog_painted").closest("li") as HTMLElement).getByText("+5 ms")).toBeInTheDocument();
     expect(within(screen.getByText("ipc_returned").closest("li") as HTMLElement).getByText("+40 ms")).toBeInTheDocument();
+  });
+
+  it("lists the ws timing marks in the Timings pane", () => {
+    const store = testStore();
+    openDialog(store, 1000);
+    store.dispatch(askStartSucceeded({ started, at: 1040 }));
+    store.dispatch(
+      askTimingsLoaded({
+        v: 1,
+        workspace: started.id,
+        ws: { ws_started: 1010, workspace_ready: 1250, session_started: 1300 },
+        desktop: {},
+      }),
+    );
+    renderWithStore(<AskDialog />, store);
+    expect(within(screen.getByText("ws_started").closest("li") as HTMLElement).getByText("+10 ms")).toBeInTheDocument();
+    expect(within(screen.getByText("workspace_ready").closest("li") as HTMLElement).getByText("+250 ms")).toBeInTheDocument();
+    expect(within(screen.getByText("session_started").closest("li") as HTMLElement).getByText("+300 ms")).toBeInTheDocument();
   });
 
   it("marks dialog_painted once the dialog has been drawn", async () => {
