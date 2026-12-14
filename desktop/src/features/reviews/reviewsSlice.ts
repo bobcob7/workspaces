@@ -257,9 +257,10 @@ export const askAboutPr = createAppThunk<AskStarted, PullRequest>(
   "reviews/ask",
   async (pr, { extra, dispatch, getState, rejectWithValue }) => {
     const about = `${ownerRepo(pr.repo)}#${pr.number}`;
-    dispatch(askDialogOpened({ prKey: pr.key, about, t0: Date.now() }));
-    // The dialog may have closed, or moved to another pull request, while the start was in flight.
-    const showing = (): boolean => getState().ask.dialog?.prKey === pr.key;
+    const t0 = Date.now();
+    dispatch(askDialogOpened({ prKey: pr.key, about, t0 }));
+    // The dialog may have closed, or been replaced by a newer Ask (even for this pull request), while the start was in flight.
+    const showing = (): boolean => getState().ask.dialog?.marks.t0 === t0;
     const dialogVisible = (): boolean => showing() && getState().ask.dialog?.hidden === false;
     try {
       const started = await extra.api.reviewsAsk(pr.repo, pr.number);

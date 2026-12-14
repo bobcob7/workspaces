@@ -49,6 +49,22 @@ describe("AskDialog", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  it("disables Send while a question is being typed, so Ctrl+Enter cannot send it twice", async () => {
+    const host = fakeHost();
+    let release: () => void = () => undefined;
+    vi.mocked(host.open).mockImplementation(() => new Promise<void>((resolve) => (release = resolve)));
+    const store = testStore({ terminals: host });
+    openDialog(store, 1000);
+    store.dispatch(askStartSucceeded({ started, at: 1040 }));
+    renderWithStore(<AskDialog />, store);
+    await userEvent.type(screen.getByLabelText("Your question"), "what changed?");
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeDisabled());
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    expect(host.open).toHaveBeenCalledTimes(1);
+    release();
+  });
+
   it("sends a question with Ctrl+Enter once Claude is ready", async () => {
     const host = fakeHost();
     const store = testStore({ terminals: host });

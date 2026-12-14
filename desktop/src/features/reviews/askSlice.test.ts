@@ -7,7 +7,10 @@ import { sectionChosen, selected } from "../ui/uiSlice";
 import {
   askDialogClosed,
   askDialogOpened,
+  askDraftChanged,
   askStartSucceeded,
+  firstTokenPoll,
+  firstTokenWindow,
   recordAskTimings,
   sendAskQuestion,
   watchFirstToken,
@@ -195,7 +198,29 @@ describe("watchFirstToken", () => {
     expect(store.getState().ask.dialog?.marks.first_token).toBe(Date.parse(newer));
   });
 
-  it("stops polling when the dialog closes", async () => {
+  it("keeps polling after the dialog closes and records first_token", async () => {
+    vi.useFakeTimers();
+    const assistantAt = "2026-12-14T16:30:05.250Z";
+    const api = fakeApi({
+      readTranscript: vi
+        .fn()
+        .mockResolvedValueOnce(transcript([]))
+        .mockResolvedValueOnce(transcript([{ kind: "assistant", id: "a1", at: assistantAt, text: "a" }])),
+    });
+    const store = testStore({ api });
+    open(store);
+    store.dispatch(askStartSucceeded({ started, at: 2000 }));
+    const watch = store.dispatch(watchFirstToken());
+    await vi.advanceTimersByTimeAsync(10);
+    store.dispatch(askDialogClosed());
+    expect(store.getState().ask.dialog).toBeNull();
+    await vi.advanceTimersByTimeAsync(firstTokenPoll);
+    await watch;
+    expect(store.getState().ask.closed?.marks.first_token).toBe(Date.parse(assistantAt));
+    expect(api.askTimingsRecord).toHaveBeenCalledWith(started.id, expect.objectContaining({ first_token: Date.parse(assistantAt) }));
+  });
+
+  it("stops polling when another ask opens", async () => {
     vi.useFakeTimers();
     const api = fakeApi();
     const store = testStore({ api });
@@ -204,10 +229,105 @@ describe("watchFirstToken", () => {
     const watch = store.dispatch(watchFirstToken());
     await vi.advanceTimersByTimeAsync(1000);
     store.dispatch(askDialogClosed());
+    store.dispatch(askDialogOpened({ prKey: "other#1", about: "o/r#1", t0: 5 }));
     const calls = vi.mocked(api.readTranscript).mock.calls.length;
     await vi.advanceTimersByTimeAsync(5000);
     await watch;
     expect(api.readTranscript).toHaveBeenCalledTimes(calls);
+  });
+
+  it("retries after a transcript read fails", async () => {
+    vi.useFakeTimers();
+    const assistantAt = "2026-12-14T16:30:05.250Z";
+    const api = fakeApi({
+      readTranscript: vi
+        .fn()
+        .mockRejectedValueOnce({ code: "internal", message: "not yet" })
+        .mockResolvedValueOnce(transcript([{ kind: "assistant", id: "a1", at: assistantAt, text: "a" }])),
+    });
+    const store = testStore({ api });
+    open(store);
+    store.dispatch(askStartSucceeded({ started, at: 2000 }));
+    const watch = store.dispatch(watchFirstToken());
+    await vi.advanceTimersByTimeAsync(firstTokenPoll);
+    await watch;
+    expect(api.readTranscript).toHaveBeenCalledTimes(2);
+    expect(store.getState().ask.dialog?.marks.first_token).toBe(Date.parse(assistantAt));
+  });
+
+  it("stops polling once the window has passed", async () => {
+    vi.useFakeTimers();
+    const api = fakeApi({ readTranscript: vi.fn().mockResolvedValue(transcript([])) });
+    const store = testStore({ api });
+    open(store);
+    store.dispatch(askStartSucceeded({ started, at: 2000 }));
+    const watch = store.dispatch(watchFirstToken());
+    await vi.advanceTimersByTimeAsync(firstTokenWindow + 5 * firstTokenPoll);
+    await watch;
+    const calls = vi.mocked(api.readTranscript).mock.calls.length;
+    expect(calls).toBeLessThanOrEqual(firstTokenWindow / firstTokenPoll + 1);
+    await vi.advanceTimersByTimeAsync(10 * firstTokenPoll);
+    expect(api.readTranscript).toHaveBeenCalledTimes(calls);
+    expect(store.getState().ask.dialog?.marks.first_token).toBeUndefined();
+  });
+
+  it("accepts an assistant item stamped exactly at t0", async () => {
+    vi.useFakeTimers();
+    const at = "2026-12-14T16:30:00.000Z";
+    const api = fakeApi({ readTranscript: vi.fn().mockResolvedValue(transcript([{ kind: "assistant", id: "a1", at, text: "a" }])) });
+    const store = testStore({ api });
+    open(store, Date.parse(at));
+    store.dispatch(askStartSucceeded({ started, at: Date.parse(at) + 1 }));
+    await store.dispatch(watchFirstToken());
+    expect(store.getState().ask.dialog?.marks.first_token).toBe(Date.parse(at));
+  });
+});
+
+describe("sendAskQuestion failures and repeats", () => {
+  it("shows a failed held send again when the dialog was closed meanwhile, keeping the question", async () => {
+    let resolveStart: (value: AskStarted) => void = () => undefined;
+    const api = fakeApi({ reviewsAsk: vi.fn(() => new Promise<AskStarted>((resolve) => (resolveStart = resolve))) });
+    const host = fakeHost();
+    vi.mocked(host.open).mockRejectedValue(new Error("no pty"));
+    const store = testStore({ api, terminals: host });
+    const pending = store.dispatch(askAboutPr(pullRequest()));
+    store.dispatch(askDraftChanged("what changed?"));
+    await store.dispatch(sendAskQuestion("what changed?"));
+    store.dispatch(askDialogClosed());
+    expect(store.getState().ask.dialog?.hidden).toBe(true);
+    resolveStart(started);
+    await pending;
+    await flush();
+    const dialog = store.getState().ask.dialog;
+    expect(dialog?.hidden).toBe(false);
+    expect(dialog?.error?.code).toBe("attach_failed");
+    expect(dialog?.draft).toBe("what changed?");
+  });
+
+  it("types a question once when Send is pressed twice while attaching", async () => {
+    vi.useFakeTimers();
+    const host = fakeHost();
+    const store = testStore({ terminals: host });
+    open(store);
+    store.dispatch(askStartSucceeded({ started, at: 2000 }));
+    const first = store.dispatch(sendAskQuestion("hi"));
+    expect(store.getState().ask.dialog?.sending).toBe(true);
+    const second = store.dispatch(sendAskQuestion("hi"));
+    await vi.advanceTimersByTimeAsync(attachSettle + submitDelay + 100);
+    await Promise.all([first, second]);
+    expect(vi.mocked(host.send).mock.calls.filter((c) => c[1] === "hi")).toHaveLength(1);
+  });
+
+  it("allows another send after a failed one", async () => {
+    const host = fakeHost();
+    vi.mocked(host.open).mockRejectedValueOnce(new Error("no pty"));
+    const store = testStore({ terminals: host });
+    open(store);
+    store.dispatch(askStartSucceeded({ started, at: 2000 }));
+    await store.dispatch(sendAskQuestion("hi"));
+    expect(store.getState().ask.dialog?.sending).toBe(false);
+    await store.dispatch(sendAskQuestion("hi"));
+    expect(host.open).toHaveBeenCalledTimes(2);
   });
 });
 

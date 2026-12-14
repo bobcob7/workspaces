@@ -49,7 +49,7 @@ const AskBody = ({ dialog, elapsed }: { readonly dialog: AskDialogState; readonl
   const ws = dialog.timings?.ws ?? null;
   const firstToken = dialog.marks.first_token ?? dialog.timings?.desktop.first_token;
   const ipc = dialog.marks.ipc_returned;
-  const canSend = !failed && dialog.draft.trim() !== "";
+  const canSend = !failed && !dialog.sending && dialog.draft.trim() !== "";
   const send = (): void => {
     if (!canSend) return;
     void dispatch(sendAskQuestion(dialog.draft));

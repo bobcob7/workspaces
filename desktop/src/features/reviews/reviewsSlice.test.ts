@@ -160,6 +160,26 @@ describe("askAboutPr", () => {
     expect(store.getState().ask.dialog?.draft).toBe("what changed?");
   });
 
+  it("ignores a stale start that resolves after Ask A, Ask B, Ask A", async () => {
+    vi.useFakeTimers();
+    const resolvers: ((value: AskStarted) => void)[] = [];
+    const api = fakeApi({ reviewsAsk: vi.fn(() => new Promise<AskStarted>((resolve) => resolvers.push(resolve))) });
+    const store = testStore({ api });
+    const first = store.dispatch(askAboutPr(pullRequest()));
+    await vi.advanceTimersByTimeAsync(5);
+    store.dispatch(askDialogOpened({ prKey: "other#1", about: "o/r#1", t0: Date.now() }));
+    await vi.advanceTimersByTimeAsync(5);
+    const second = store.dispatch(askAboutPr(pullRequest()));
+    expect(api.reviewsAsk).toHaveBeenCalledTimes(2);
+    resolvers[0]?.({ id: "stale", session: null, path: "/w/a", already: false });
+    await first;
+    expect(store.getState().ask.dialog?.phase).toBe("starting");
+    expect(store.getState().ask.dialog?.started).toBeNull();
+    resolvers[1]?.({ id: "fresh", session: null, path: "/w/b", already: false });
+    await second;
+    expect(store.getState().ask.dialog?.started?.id).toBe("fresh");
+  });
+
   it("does not start a second Ask while the first is starting", async () => {
     const api = fakeApi({ reviewsAsk: vi.fn(() => new Promise<AskStarted>(() => undefined)) });
     const store = testStore({ api });

@@ -28,30 +28,45 @@ export interface AskDialogState {
    * show it again without starting a second agent. Shown again on failure.
    */
   readonly hidden: boolean;
+  /** A question is being typed into the terminal: Send is off until it settles. */
+  readonly sending: boolean;
+}
+
+/** What survives the dialog closing: the first-token watch keeps marking against it. */
+export interface AskClosed {
+  readonly started: AskStarted;
+  readonly marks: Readonly<Partial<Record<AskMark, number>>>;
 }
 
 export interface AskState {
   readonly dialog: AskDialogState | null;
+  readonly closed: AskClosed | null;
 }
 
 export const firstTokenWindow = 180_000;
 export const firstTokenPoll = 1000;
 
-const initialState: AskState = { dialog: null };
+const initialState: AskState = { dialog: null, closed: null };
+
+/** The agent the first-token watch follows: the open dialog's, else the one it left behind. */
+const tracked = (state: AskState): AskClosed | null => {
+  if (state.dialog !== null) return state.dialog.started === null ? null : { started: state.dialog.started, marks: state.dialog.marks };
+  return state.closed;
+};
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Records the dialog's marks; a failure is ignored (timings are diagnostics). */
 export const recordAskTimings = createAppThunk<void, void>("ask/recordTimings", async (_arg, { extra, getState, dispatch }) => {
-  const dialog = getState().ask.dialog;
-  if (!dialog?.started) return;
+  const track = tracked(getState().ask);
+  if (track === null) return;
   const marks: Partial<Record<AskMark, number>> = {};
-  for (const mark of Object.keys(dialog.marks) as AskMark[]) {
-    const at = dialog.marks[mark];
+  for (const mark of Object.keys(track.marks) as AskMark[]) {
+    const at = track.marks[mark];
     if (at !== undefined) marks[mark] = at;
   }
   try {
-    const timings = await extra.api.askTimingsRecord(dialog.started.id, marks);
+    const timings = await extra.api.askTimingsRecord(track.started.id, marks);
     dispatch(askTimingsLoaded(timings));
   } catch {
     // Timings are diagnostics: a failed record changes nothing.
@@ -61,16 +76,18 @@ export const recordAskTimings = createAppThunk<void, void>("ask/recordTimings", 
 /**
  * Polls the agent's transcript every second, for at most firstTokenWindow,
  * and marks first_token from the first assistant item. Stops when the
- * dialog closes or shows another agent.
+ * another agent's ask opens. Closing the dialog does not stop it: the mark
+ * is kept against the agent, not the dialog.
  */
 export const watchFirstToken = createAppThunk<void, void>("ask/watchFirstToken", async (_arg, { extra, getState, dispatch }) => {
-  const started = getState().ask.dialog?.started;
-  if (!started || started.session === null) return;
-  const session = started.session;
-  const t0 = getState().ask.dialog?.marks.t0 ?? 0;
+  const track = tracked(getState().ask);
+  if (track === null || track.started.session === null) return;
+  const started = track.started;
+  const session = track.started.session;
+  const t0 = track.marks.t0 ?? 0;
   const deadline = Date.now() + firstTokenWindow;
   let offset = 0;
-  const current = (): boolean => getState().ask.dialog?.started?.id === started.id;
+  const current = (): boolean => tracked(getState().ask)?.started.id === started.id;
   while (current() && Date.now() < deadline) {
     try {
       const chunk = await extra.api.readTranscript(session, offset, started.id);
@@ -133,6 +150,10 @@ export const sendAskQuestion = createAppThunk<boolean, string>(
       return rejectWithValue(toAppError(err));
     }
   },
+  {
+    // A second send while one is typing would put the question into the terminal twice.
+    condition: (_text, { getState }) => getState().ask.dialog?.sending !== true,
+  },
 );
 
 const askSlice = createSlice({
@@ -154,13 +175,16 @@ const askSlice = createSlice({
         marks: { t0: action.payload.t0 },
         timings: null,
         hidden: false,
+        sending: false,
       };
+      state.closed = null;
     },
     askDialogClosed: (state) => {
       if (state.dialog?.phase === "starting") {
         state.dialog.hidden = true;
         return;
       }
+      if (state.dialog?.started) state.closed = { started: state.dialog.started, marks: state.dialog.marks };
       state.dialog = null;
     },
     askDialogShown: (state) => {
@@ -168,7 +192,10 @@ const askSlice = createSlice({
       state.dialog.hidden = false;
     },
     askMarked: (state, action: PayloadAction<{ mark: AskMark; at: number }>) => {
-      if (state.dialog === null) return;
+      if (state.dialog === null) {
+        if (state.closed !== null) state.closed.marks = { ...state.closed.marks, [action.payload.mark]: action.payload.at };
+        return;
+      }
       state.dialog.marks = { ...state.dialog.marks, [action.payload.mark]: action.payload.at };
     },
     askStartSucceeded: (state, action: PayloadAction<{ started: AskStarted; at: number }>) => {
@@ -210,10 +237,18 @@ const askSlice = createSlice({
       .addCase(sendAskQuestion.pending, (state) => {
         if (state.dialog === null || state.dialog.phase !== "ready") return;
         state.dialog.error = null;
+        state.dialog.sending = true;
+      })
+      .addCase(sendAskQuestion.fulfilled, (state) => {
+        if (state.dialog !== null) state.dialog.sending = false;
       })
       .addCase(sendAskQuestion.rejected, (state, action) => {
         if (state.dialog === null || state.dialog.phase !== "ready") return;
+        state.dialog.sending = false;
         state.dialog.error = action.payload ?? toAppError(action.error);
+        // The dialog may have been closed while the question was held: show the failure, and keep the question.
+        state.dialog.hidden = false;
+        if (state.dialog.draft.trim() === "") state.dialog.draft = action.meta.arg;
       });
   },
 });
