@@ -239,8 +239,19 @@ pub async fn ask_timings_record(
     workspace_id: String,
     marks: BTreeMap<String, u64>,
 ) -> CmdResult<timings::Timings> {
-    let state_dir = crate::commands::ws_state_dir(|name| std::env::var(name).ok())
-        .ok_or_else(|| AppError::new("workspace_not_found", "no ws config directory"))?;
+    let state_dir = crate::commands::ws_state_dir(|name| std::env::var(name).ok());
+    ask_timings_record_in(state_dir, workspace_id, marks).await
+}
+
+/// `ask_timings_record` with the state directory given (None: the ws
+/// config directory couldn't be found).
+pub async fn ask_timings_record_in(
+    state_dir: Option<std::path::PathBuf>,
+    workspace_id: String,
+    marks: BTreeMap<String, u64>,
+) -> CmdResult<timings::Timings> {
+    let state_dir =
+        state_dir.ok_or_else(|| AppError::new("workspace_not_found", "no ws config directory"))?;
     tokio::task::spawn_blocking(move || timings::record(&state_dir, &workspace_id, &marks))
         .await
         .map_err(|err| AppError::new("internal", err.to_string()))?

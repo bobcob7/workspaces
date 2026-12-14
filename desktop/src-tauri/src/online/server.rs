@@ -344,6 +344,7 @@ pub fn build(config: Config) -> Result<Arc<Online>, String> {
         reports_dir: data_dir.join("reports"),
         on_listing: Box::new(move |entries: &[Entry]| listing_notifier.observe(entries)),
         online: Some(config.summary()),
+        state_dir: crate::commands::ws_state_dir(|name| std::env::var(name).ok()),
     };
     Ok(Arc::new(Online {
         config,

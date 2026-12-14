@@ -5,7 +5,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::process::Stdio;
 use std::time::Duration;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
 
 /// An error the frontend can show: a `ws` error code where `ws` gave one
@@ -72,25 +72,65 @@ impl Runner {
         envs: &[(&str, &str)],
         input: Option<&[u8]>,
     ) -> Result<Outcome, AppError> {
+        self.run_limited(program, args, envs, input, None).await
+    }
+
+    /// Runs a program like `run_with_input`. With a `limit`, a program that
+    /// is still running when `limit.after` passes is stopped (see
+    /// `stop_child`) and the result is an `{program}_timeout` error.
+    async fn run_limited(
+        &self,
+        program: &str,
+        args: &[String],
+        envs: &[(&str, &str)],
+        input: Option<&[u8]>,
+        limit: Option<Limit>,
+    ) -> Result<Outcome, AppError> {
         let stdin = if input.is_some() {
             Stdio::piped()
         } else {
             Stdio::null()
         };
-        let mut child = self.spawn(program, args, envs, stdin, false)?;
-        if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
-            // A program that exits without reading all of stdin isn't an
-            // error here; its status says how it went.
-            let _ = stdin.write_all(input).await;
-        }
-        let output = child
-            .wait_with_output()
-            .await
-            .map_err(|err| self.spawn_error(program, err))?;
+        // Off Unix, dropping the child is the only way to stop it.
+        let kill_on_drop = limit.is_some() && !cfg!(unix);
+        let mut child = self.spawn(program, args, envs, stdin, kill_on_drop)?;
+        let mut stdout = child.stdout.take();
+        let mut stderr = child.stderr.take();
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let finished = async {
+            if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+                // A program that exits without reading all of stdin isn't an
+                // error here; its status says how it went.
+                let _ = stdin.write_all(input).await;
+            }
+            let (status, _, _) = tokio::join!(
+                child.wait(),
+                read_all(&mut stdout, &mut out),
+                read_all(&mut stderr, &mut err)
+            );
+            status
+        };
+        let status = match limit {
+            None => Some(finished.await),
+            Some(limit) => tokio::time::timeout(limit.after, finished).await.ok(),
+        };
+        let Some(status) = status else {
+            stop_child(child, limit.map_or(KILL_GRACE, |limit| limit.grace));
+            let command = args.first().map(String::as_str).unwrap_or("");
+            let after = limit.map_or(0, |limit| limit.after.as_secs());
+            return Err(AppError::new(
+                &format!("{program}_timeout"),
+                format!(
+                    "{program} {command} didn't finish in {after} s and was stopped; check the network and try again"
+                ),
+            ));
+        };
+        let status = status.map_err(|err| self.spawn_error(program, err))?;
         Ok(Outcome {
-            stdout: output.stdout,
-            stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
-            success: output.status.success(),
+            stdout: out,
+            stderr: String::from_utf8_lossy(&err).trim().to_string(),
+            success: status.success(),
         })
     }
 
@@ -135,39 +175,34 @@ impl Runner {
 
     /// Runs `ws <args> --json` like `ws_json`, but gives up after `limit`:
     /// the child gets SIGTERM (so `ws` can remove a half-made workspace; it
-    /// cancels on SIGTERM, cmd/ws/main.go:24), then SIGKILL 5 s later if it
-    /// is still alive, from a spawned task so the caller doesn't wait.
-    /// Times out with AppError code "ws_timeout".
+    /// cancels on SIGTERM, cmd/ws/main.go:24), then SIGKILL `KILL_GRACE`
+    /// later if it is still alive, from a spawned task so the caller doesn't
+    /// wait. Times out with AppError code "ws_timeout".
     pub async fn ws_json_within<T: DeserializeOwned>(
         &self,
         args: &[String],
         limit: Duration,
     ) -> Result<T, AppError> {
+        self.ws_json_within_grace(args, limit, KILL_GRACE).await
+    }
+
+    /// `ws_json_within` with the SIGTERM-to-SIGKILL grace period given.
+    async fn ws_json_within_grace<T: DeserializeOwned>(
+        &self,
+        args: &[String],
+        limit: Duration,
+        grace: Duration,
+    ) -> Result<T, AppError> {
         let mut args = args.to_vec();
         args.insert(1.min(args.len()), "--json".to_string());
-        // Unix stops the child by pid (below). Elsewhere, dropping the child
-        // is the only way to stop it.
-        let child = self.spawn("ws", &args, &[], Stdio::null(), !cfg!(unix))?;
-        let pid = child.id();
-        let output = match tokio::time::timeout(limit, child.wait_with_output()).await {
-            Ok(output) => output.map_err(|err| self.spawn_error("ws", err))?,
-            Err(_) => {
-                stop_child(pid);
-                let command = args.first().map(String::as_str).unwrap_or("");
-                return Err(AppError::new(
-                    "ws_timeout",
-                    format!(
-                        "ws {command} didn't finish in {} s and was stopped; check the network and try again",
-                        limit.as_secs()
-                    ),
-                ));
-            }
+        let limit = Limit {
+            after: limit,
+            grace,
         };
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            return Err(ws_error(&stderr));
-        }
-        parse_json(&output.stdout, "ws")
+        let outcome = self
+            .run_limited("ws", &args, &[], None, Some(limit))
+            .await?;
+        ws_json_result(outcome)
     }
 
     /// Runs `ws <args>`, which place `--json` themselves, and parses its
@@ -187,10 +222,7 @@ impl Runner {
         input: Option<&[u8]>,
     ) -> Result<T, AppError> {
         let outcome = self.run_with_input("ws", args, &[], input).await?;
-        if !outcome.success {
-            return Err(ws_error(&outcome.stderr));
-        }
-        parse_json(&outcome.stdout, "ws")
+        ws_json_result(outcome)
     }
 
     /// Runs `claude <args>` and returns its stdout.
@@ -208,29 +240,55 @@ impl Runner {
     }
 }
 
-/// Sends SIGTERM to a child we gave up on, and SIGKILL 5 s later if it is
-/// still there (signal 0 only checks that the pid exists).
+/// How long a program may run, and how long it gets to exit on SIGTERM.
+#[derive(Debug, Clone, Copy)]
+struct Limit {
+    after: Duration,
+    grace: Duration,
+}
+
+/// How long `ws` gets to exit after SIGTERM before it is killed.
+const KILL_GRACE: Duration = Duration::from_secs(5);
+
+async fn read_all<R: AsyncRead + Unpin>(source: &mut Option<R>, into: &mut Vec<u8>) {
+    if let Some(source) = source {
+        // A read error ends the output; the exit status says how it went.
+        let _ = source.read_to_end(into).await;
+    }
+}
+
+/// What a finished `ws --json` command printed: its result, or its error.
+fn ws_json_result<T: DeserializeOwned>(outcome: Outcome) -> Result<T, AppError> {
+    if !outcome.success {
+        return Err(ws_error(&outcome.stderr));
+    }
+    parse_json(&outcome.stdout, "ws")
+}
+
+/// Sends SIGTERM to a child we gave up on, and kills it if it is still
+/// running `grace` later. The task owns the `Child`, which stays unreaped
+/// until it is waited on, so its pid can't be reused and the kill goes to
+/// the handle, never to a bare pid.
 #[cfg(unix)]
-fn stop_child(pid: Option<u32>) {
-    let Some(pid) = pid.and_then(|pid| libc::pid_t::try_from(pid).ok()) else {
-        return;
-    };
-    // SAFETY: kill sends a signal to a pid of a child this process started;
-    // it reads and writes no memory.
-    unsafe { libc::kill(pid, libc::SIGTERM) };
+fn stop_child(mut child: Child, grace: Duration) {
+    if let Some(pid) = child.id().and_then(|pid| libc::pid_t::try_from(pid).ok()) {
+        // SAFETY: kill sends a signal to a child this process started and
+        // has not reaped; it reads and writes no memory.
+        unsafe { libc::kill(pid, libc::SIGTERM) };
+    }
     tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(5)).await;
-        // SAFETY: as above.
-        if unsafe { libc::kill(pid, 0) } == 0 {
-            // SAFETY: as above.
-            unsafe { libc::kill(pid, libc::SIGKILL) };
+        if tokio::time::timeout(grace, child.wait()).await.is_err() {
+            let _ = child.start_kill();
+            let _ = child.wait().await;
         }
     });
 }
 
-/// Elsewhere the child is stopped by dropping it (see `ws_json_within`).
+/// Elsewhere the child was spawned with `kill_on_drop`; dropping stops it.
 #[cfg(not(unix))]
-fn stop_child(_pid: Option<u32>) {}
+fn stop_child(child: Child, _grace: Duration) {
+    drop(child);
+}
 
 pub fn parse_json<T: DeserializeOwned>(bytes: &[u8], program: &str) -> Result<T, AppError> {
     serde_json::from_slice(bytes).map_err(|err| {
@@ -304,5 +362,73 @@ mod tests {
         let runner = Runner::new("/nonexistent".to_string());
         let err = runner.run("ws", &[]).await.unwrap_err();
         assert_eq!(err.code, "ws_missing");
+    }
+
+    /// True while `pid` is a live process (signal 0 only checks existence).
+    fn alive(pid: i32) -> bool {
+        // SAFETY: signal 0 sends nothing; it reads and writes no memory.
+        unsafe { libc::kill(pid, 0) == 0 }
+    }
+
+    async fn wait_for_file(path: &std::path::Path) -> String {
+        for _ in 0..100 {
+            if let Ok(text) = std::fs::read_to_string(path) {
+                if text.ends_with('\n') {
+                    return text.trim().to_string();
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("{} was not written within 5 s", path.display());
+    }
+
+    /// A `ws` that ignores SIGTERM must be killed once the grace is over,
+    /// and not before.
+    #[tokio::test]
+    async fn ws_json_within_kills_a_ws_that_ignores_sigterm() {
+        let dir = tempfile::tempdir().unwrap();
+        let pidfile = dir.path().join("pid");
+        let script = format!(
+            "trap '' TERM; echo $$ > {}; while :; do /bin/sleep 0.1; done",
+            pidfile.display()
+        );
+        let bin = dir.path().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        let ws = bin.join("ws");
+        std::fs::write(&ws, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&ws, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let runner = Runner::new(format!("{}:/bin:/usr/bin", bin.display()));
+        let grace = Duration::from_millis(600);
+        let err = runner
+            .ws_json_within_grace::<Value>(&["claude".to_string()], Duration::from_secs(2), grace)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, "ws_timeout");
+        let pid: i32 = wait_for_file(&pidfile).await.parse().unwrap();
+        assert!(alive(pid), "ws exited on SIGTERM, so SIGKILL wasn't tested");
+        let mut gone = false;
+        for _ in 0..100 {
+            if !alive(pid) {
+                gone = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(gone, "ws still running long after the grace period");
+    }
+
+    #[tokio::test]
+    async fn ws_json_within_returns_the_ws_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path().join("ws");
+        let body = r#"echo '{"error":{"code":"claude_untrusted","message":"no"}}' >&2; exit 1"#;
+        std::fs::write(&ws, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&ws, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let runner = Runner::new(format!("{}:/bin:/usr/bin", dir.path().display()));
+        let err = runner
+            .ws_json_within::<Value>(&["claude".to_string()], Duration::from_secs(5))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, "claude_untrusted");
     }
 }

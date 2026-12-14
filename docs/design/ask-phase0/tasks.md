@@ -135,7 +135,7 @@ Mutation check before PASS: comment out the `writeTimings` call; tests 1 and 4 m
 
 ### P: permission mode
 
-> **Held back by T7** (Phase 0 stop rule: K3 and K4 failed). `--permission-mode default` is restored in its own commit; the text below describes the T2 change that T7 reverts.
+> **Held back by T7** (Phase 0 stop rule: K3 failed, K4 inconclusive with sessions parking after 2 blocks). `--permission-mode default` is restored in its own commit; the text below describes the T2 change that T7 reverts.
 
 In `ask_args` delete the two pushes of `"--permission-mode"` and `"default"`. Nothing replaces them. `ALLOWED_TOOLS` and `DISALLOWED_TOOLS` are unchanged (11 and 13 entries). Update the tests:
 

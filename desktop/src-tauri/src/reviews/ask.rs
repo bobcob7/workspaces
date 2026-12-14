@@ -104,8 +104,9 @@ pub fn ask_args(about: &About<'_>, model: &str) -> Vec<String> {
         args.push("--model".to_string());
         args.push(model.to_string());
     }
-    // Held back by the Phase 0 stop rule: K3 and K4 failed, so the permission
-    // change (P) does not ship; see docs/design/ask-phase0/smoke-results.md.
+    // Held back by the Phase 0 stop rule: K3 failed and K4 was inconclusive
+    // (sessions parked after 2 blocks), so the permission change (P) does not
+    // ship; see docs/design/ask-phase0/smoke-results.md.
     args.push("--permission-mode".to_string());
     args.push("default".to_string());
     args.push("--allowedTools".to_string());
@@ -430,12 +431,16 @@ mod tests {
     async fn start_within_stops_a_ws_that_runs_too_long() {
         let dir = tempfile::tempdir().unwrap();
         let marker = dir.path().join("got-term");
+        let ready = dir.path().join("ready");
         // The child's PATH is the fake's own directory (Runner), so use the
-        // builtin printf and an absolute sleep. `wait` returns when the trap
-        // runs; a foreground sleep would delay it.
+        // builtin printf and absolute sleep/kill paths. `wait` returns when
+        // the trap runs; a foreground sleep would delay it. The ready file
+        // says the trap is installed, and the trap kills the background
+        // sleep so nothing outlives the test.
         let script = format!(
-            "trap 'printf x > {}; exit 143' TERM\n/bin/sleep 10 &\nwait",
-            marker.display()
+            "/bin/sleep 10 &\nbg=$!\ntrap 'printf x > {}; kill $bg; exit 143' TERM\nprintf x > {}\nwait",
+            marker.display(),
+            ready.display()
         );
         let (_dir, runner) = fake_ws_in(dir, &script);
         let started_at = std::time::Instant::now();
@@ -444,21 +449,55 @@ mod tests {
             &about(REPO, HEAD),
             "",
             &[],
-            Duration::from_millis(200),
+            Duration::from_millis(1500),
         )
         .await
         .unwrap_err();
         assert_eq!(err.code, "ws_timeout");
-        assert!(started_at.elapsed() < Duration::from_secs(2));
+        assert!(
+            ready.exists(),
+            "the limit ran out before the script installed its trap"
+        );
+        assert!(started_at.elapsed() < Duration::from_secs(8));
         let mut seen = false;
-        for _ in 0..40 {
+        for _ in 0..100 {
             if marker.exists() {
                 seen = true;
                 break;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        assert!(seen, "ws didn't get SIGTERM within 2 s");
+        assert!(seen, "ws didn't get SIGTERM within 5 s");
+    }
+
+    #[tokio::test]
+    async fn start_within_returns_the_ws_error() {
+        let script =
+            r#"echo '{"error":{"code":"claude_untrusted","message":"not trusted"}}' >&2; exit 1"#;
+        let (_dir, runner) = fake_ws(script);
+        let err = start_within(&runner, &about(REPO, HEAD), "", &[], Duration::from_secs(5))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, "claude_untrusted");
+        assert_eq!(err.message, "not trusted");
+    }
+
+    #[tokio::test]
+    async fn start_within_refuses_output_that_is_not_json() {
+        let (_dir, runner) = fake_ws("echo not json");
+        let err = start_within(&runner, &about(REPO, HEAD), "", &[], Duration::from_secs(5))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, "unexpected_output");
+    }
+
+    #[tokio::test]
+    async fn start_within_reports_ws_missing() {
+        let runner = Runner::new("/nonexistent".to_string());
+        let err = start_within(&runner, &about(REPO, HEAD), "", &[], Duration::from_secs(5))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, "ws_missing");
     }
 
     #[tokio::test]
