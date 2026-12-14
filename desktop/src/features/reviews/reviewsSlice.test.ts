@@ -1,6 +1,6 @@
-import { lastNotice } from "../ui/uiSlice";
+import { lastNotice, sectionChosen } from "../ui/uiSlice";
 import { describe, expect, it, vi } from "vitest";
-import { fakeApi, head, pullRequest, reviewPlan, reviewsView, testStore } from "../../test/fixtures";
+import { fakeApi, fakeHost, head, pullRequest, reviewPlan, reviewsView, testStore } from "../../test/fixtures";
 import {
   askAboutPr,
   authorFiltered,
@@ -136,6 +136,23 @@ describe("askAboutPr", () => {
     expect(store.getState().ask.dialog?.phase).toBe("starting");
     expect(store.getState().ask.dialog?.draft).toBe("half a question");
     expect(store.getState().ask.dialog?.held).toBe("held text");
+  });
+
+  it("skips a held question when the agent has no session", async () => {
+    let resolveStart: (value: AskStarted) => void = () => undefined;
+    const api = fakeApi({ reviewsAsk: vi.fn(() => new Promise<AskStarted>((resolve) => (resolveStart = resolve))) });
+    const host = fakeHost();
+    const store = testStore({ api, terminals: host });
+    store.dispatch(sectionChosen("reviews"));
+    const pending = store.dispatch(askAboutPr(pullRequest()));
+    store.dispatch(askQuestionHeld("held text"));
+    resolveStart({ id: "ask-buff-bear-42-3f2a9c1-0a1b2c3d", session: null, path: "/w/a", already: true });
+    await pending;
+    expect(store.getState().ask.dialog?.phase).toBe("ready");
+    expect(store.getState().ask.dialog?.error).toBeNull();
+    expect(host.open).not.toHaveBeenCalled();
+    expect(host.send).not.toHaveBeenCalled();
+    expect(store.getState().ui.section).toBe("reviews");
   });
 
   it("holds the pull request while it starts", () => {

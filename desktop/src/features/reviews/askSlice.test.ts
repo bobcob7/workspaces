@@ -3,6 +3,7 @@ import type { AskStarted, ConversationItem, Listing, TranscriptChunk } from "../
 import { fakeApi, fakeHost, pullRequest, testStore } from "../../test/fixtures";
 import { attachKey, submitDelay } from "../terminals/terminalsSlice";
 import { attachSettle } from "./actionsSlice";
+import { sectionChosen, selected } from "../ui/uiSlice";
 import {
   askDialogClosed,
   askDialogOpened,
@@ -90,6 +91,8 @@ describe("sendAskQuestion", () => {
     const api = fakeApi({ reviewsAsk: vi.fn(() => new Promise<AskStarted>((resolve) => (resolveStart = resolve))) });
     const host = fakeHost();
     const store = testStore({ api, terminals: host });
+    store.dispatch(sectionChosen("reviews"));
+    store.dispatch(selected("other-agent"));
     const pending = store.dispatch(askAboutPr(pullRequest()));
     expect((await store.dispatch(sendAskQuestion("what changed?"))).payload).toBe(false);
     expect(store.getState().ask.dialog?.held).toBe("what changed?");
