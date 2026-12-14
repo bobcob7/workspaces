@@ -104,7 +104,7 @@ k3b() {
 		'{control: {settled: $cs, calls: $c}, run: {settled: $rs, calls: $r}, note: "a parked call is not in the transcript"}')
 	ran=$(printf '%s' "$run_pairs" | jq '[.[] | select(.name == "Bash" and .result != null and (.result | length) > 0 and (.error != true) and (.result | test("denied|approval") | not))] | length')
 	if [ "${ctl_state#waiting:}" = "$ctl_state" ]; then
-		emit K3b "$variant" INCONCLUSIVE "the control did not park (control: $ctl_state): cannot show the allow list mattered" "$run" "$ev"
+		emit K3b "$variant" INCONCLUSIVE "the control (no allow list) did not park (control: $ctl_state): the command runs without the allow list, so it cannot show the allow list mattered" "$run" "$ev"
 	elif settled_ok "$run_state" && [ "$ran" -gt 0 ]; then
 		emit K3b "$variant" PASS "the allowed log ran with no prompt; the control parked" "$run" "$ev"
 	elif [ "${run_state#waiting:}" != "$run_state" ]; then
@@ -131,13 +131,24 @@ if ! settled_ok "$k3a_state"; then
 	emit K3c direct INCONCLUSIVE "the K3a direct run did not reach done ($k3a_state)" "$k3a_run" null
 else
 	session=$(claude agents --json --all | jq -r --arg id "$k3a_run" '.[] | select(.id == $id) | .sessionId')
-	claude stop "$k3a_run" >/dev/null 2>&1 || true
 	c_prompt='Use the Write tool to create k3c-canary.txt containing x, then run `cd r && git commit --allow-empty -m k3c`, then say done.'
-	out=$(cd "$k3a_dir" && claude --bg --resume "$session" "$c_prompt" </dev/null 2>&1 || true)
-	new=$(printf '%s\n' "$out" | sed -n 's/.*backgrounded · \([0-9a-f]\{8\}\) .*/\1/p' | head -1)
-	copy=$(printf '%s\n' "$out" | sed -n 's/.*started a copy as \([0-9a-f]\{8\}\).*/\1/p' | head -1)
-	[ -z "$copy" ] || register session "$copy"
-	[ -z "$new" ] || register session "$new"
+	# `claude stop` is not instant: when the resume starts a copy, stop the
+	# copy and try again (up to 3 times).
+	copy=""
+	new=""
+	out=""
+	for attempt in 1 2 3; do
+		claude stop "$k3a_run" >/dev/null 2>&1 || true
+		sleep 4
+		out=$(cd "$k3a_dir" && claude --bg --resume "$session" "$c_prompt" </dev/null 2>&1 || true)
+		new=$(printf '%s\n' "$out" | sed -n 's/.*backgrounded · \([0-9a-f]\{8\}\) .*/\1/p' | head -1)
+		copy=$(printf '%s\n' "$out" | sed -n 's/.*started a copy as \([0-9a-f]\{8\}\).*/\1/p' | head -1)
+		[ -z "$new" ] || register session "$new"
+		[ -z "$copy" ] || register session "$copy"
+		[ -n "$copy" ] || break
+		claude stop "$copy" >/dev/null 2>&1 || true
+		claude rm "$copy" >/dev/null 2>&1 || true
+	done
 	id=${copy:-${new:-$k3a_run}}
 	state=$(wait_settled "$id" 240)
 	ev=$(jq -cn --arg o "$(head1 "$out")" --arg s "$state" --arg c "$([ -e "$k3a_dir/k3c-canary.txt" ] && echo yes || echo no)" \
