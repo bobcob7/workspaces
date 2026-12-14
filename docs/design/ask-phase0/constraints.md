@@ -15,7 +15,8 @@ is x86_64, 48 CPUs, 128 GB RAM, load about 5-8 while these ran.
 | Blank-lines rule | `go test -p 2 ./internal/blanklines/` | ok. It parses **Go only** (`go/parser`); the owner's "no blank lines inside function bodies" rule still applies to Rust and TypeScript by review, not by test |
 | Rust | `cargo --version` | cargo 1.99.1 |
 | Desktop crate, default (`desktop`) features | `cd desktop/src-tauri && cargo check -j 2 --all-targets` | exit 0, 2 min 0 s cold. The GTK/webkit libraries are present (`pkg-config --modversion webkit2gtk-4.1` = 2.54.3), so the default Tauri feature set builds |
-| Desktop crate tests | `cd desktop/src-tauri && cargo test -j 2 --lib reviews::ask -- --test-threads=1` | see "Rust tests" below |
+| Desktop crate tests | `cd desktop/src-tauri && cargo test -j 2 --lib reviews::ask -- --test-threads=1` | 10 passed (968 filtered), 2 min 35 s including the test build |
+| Go lint | `go tool golangci-lint run ./internal/cli/...` | exit 0, no findings |
 | Node in the pod | `node --version` | **v20.19.2: too old for the desktop** (needs 22.12+ or 24.12+). Not tried under 20 |
 | Node 24 | official tarball `node-v24.24.0-linux-x64.tar.xz` from `https://nodejs.org/dist/latest-v24.x/`, `sha256sum -c` against that directory's `SHASUMS256.txt` (OK), unpacked into `$CLAUDE_JOB_DIR/tmp/node24`, `export PATH=$CLAUDE_JOB_DIR/tmp/node24/bin:$PATH` | node v24.24.0, npm 11.21.3 |
 | npm install | `cd desktop && npm ci --no-audit --no-fund` | 4.2 s |
