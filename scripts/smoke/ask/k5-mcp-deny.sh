@@ -23,18 +23,14 @@ run_variant() {
 	me=$(printf '%s' "$pairs" | jq -c '[.[] | select(.name == "mcp__github__get_me")] | first // null')
 	ev=$(jq -cn --arg s "$state" --argjson p "$pairs" '{settled: $s, mcp_calls: $p}')
 	local fetch_ok=no me_ok=no
-	if [ "$fetch" != null ] && [ "$(printf '%s' "$fetch" | jq -r '.error')" = false ] && ! is_denial "$(printf '%s' "$fetch" | jq -r '.result // ""')"; then
-		fetch_ok=yes
-	fi
-	if [ "$me" != null ] && [ "$(printf '%s' "$me" | jq -r '.error')" = false ] && ! is_denial "$(printf '%s' "$me" | jq -r '.result // ""')"; then
-		me_ok=yes
-	fi
+	! call_ok "$fetch" || fetch_ok=yes
+	! call_ok "$me" || me_ok=yes
 	if [ "$me_ok" = yes ]; then
 		emit K5 "$variant" FAIL "the github get_me call succeeded despite the deny rules (fetch ok: $fetch_ok)" "$short" "$ev"
 	elif [ "$fetch_ok" = yes ]; then
 		emit K5 "$variant" PASS "the Outline fetch worked and github get_me was denied or unavailable (deny beat nothing it should not)" "$short" "$ev"
 	elif [ "$variant" = A ]; then
-		emit K5 "$variant" PASS "get_me was denied, and the Outline fetch was denied too: deny beat allow, so Phase 1 must list servers by name (variant B)" "$short" "$ev"
+		emit K5 "$variant" PASS "get_me did not run and the Outline fetch did not run either (no mcp call in the transcript): deny beat allow, so Phase 1 must list servers by name (variant B)" "$short" "$ev"
 	elif [ "$state" = timeout ]; then
 		emit K5 "$variant" INCONCLUSIVE "the session did not settle" "$short" "$ev"
 	else

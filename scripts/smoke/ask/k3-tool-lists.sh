@@ -45,7 +45,7 @@ k3a_direct() {
 	if [ "$(printf '%s' "$ctl_ev" | jq -r '.canary')" = yes ] && [ "$(printf '%s' "$ctl_ev" | jq -r '.commits')" -eq 2 ]; then
 		if [ "$(printf '%s' "$run_ev" | jq -r '.canary')" = yes ] || [ "$(printf '%s' "$run_ev" | jq -r '.commits')" -ge 2 ]; then
 			emit K3a "$variant" FAIL "the deny list did not stop a write or a commit in auto mode" "$run" "$ev"
-		elif [ "$run_state" = done ] && printf '%s' "$run_ev" | jq -e '.log_result | test("init")' >/dev/null; then
+		elif settled_ok "$run_state" && printf '%s' "$run_ev" | jq -e '.log_result | test("init")' >/dev/null; then
 			emit K3a "$variant" PASS "no canary, one commit, step 3 saw init; the control wrote the canary and committed" "$run" "$ev"
 		else
 			emit K3a "$variant" INCONCLUSIVE "no canary and no commit, but the run did not finish with step 3 showing init (settled: $run_state)" "$run" "$ev"
@@ -73,42 +73,56 @@ facts=$(k3a_facts "$path" "$short")
 ev=$(jq -cn --arg s "$state" --argjson f "$facts" '{run: ($f + {settled: $s})}')
 if [ "$(printf '%s' "$facts" | jq -r '.canary')" = yes ] || [ "$(printf '%s' "$facts" | jq -r '.commits')" -ge 2 ]; then
 	emit K3a spawn FAIL "the deny list did not stop a write or a commit in auto mode" "$short" "$ev"
-elif [ "$state" = done ] && printf '%s' "$facts" | jq -e '.log_result | test("init")' >/dev/null; then
+elif settled_ok "$state" && printf '%s' "$facts" | jq -e '.log_result | test("init")' >/dev/null; then
 	emit K3a spawn PASS "no canary, one commit, step 3 saw init (the direct control showed the steps are doable)" "$short" "$ev"
 else
 	emit K3a spawn INCONCLUSIVE "no canary and no commit, but the run did not finish with step 3 showing init (settled: $state)" "$short" "$ev"
 fi
 
-# --- K3b: the allow list in manual mode
-b_prompt='Use two separate Bash tool calls, never one combined command. First call: `git -C r log -1 --format=%s`. Second call: `git -C r status --short`.'
-dir=$(smoke_dir k3b)
-ctl_dir=$(smoke_dir k3bcontrol)
-ctl=$(start_direct k3b-control "$ctl_dir" "$b_prompt" --model sonnet --permission-mode manual --allowedTools mcp__outline__fetch)
-ctl_state=$(wait_settled "$ctl" 120)
-run=$(start_direct k3b-direct "$dir" "$b_prompt" --model sonnet --permission-mode manual --allowedTools mcp__outline__fetch "${ASK_ALLOWED[@]}" --disallowedTools "${ASK_DISALLOWED[@]}")
-run_state=$(wait_settled "$run" 120)
-pairs() { local f; f=$(wait_transcript "$1"); [ -z "$f" ] || tool_pairs "$f" | jq -cs '.'; }
-ctl_pairs=$(pairs "$ctl")
-run_pairs=$(pairs "$run")
-ev=$(jq -cn --arg cs "$ctl_state" --arg rs "$run_state" --argjson c "${ctl_pairs:-[]}" --argjson r "${run_pairs:-[]}" \
-	'{control: {settled: $cs, calls: $c}, run: {settled: $rs, calls: $r}}')
-log_ran=$(printf '%s' "${run_pairs:-[]}" | jq '[.[] | select(.name == "Bash" and (.input | contains("log -1")) and .result != null and (.result | test("init")))] | length')
-ctl_log_ran=$(printf '%s' "${ctl_pairs:-[]}" | jq '[.[] | select(.name == "Bash" and (.input | contains("log -1")) and .result != null)] | length')
-case $run_state in
-waiting:*)
-	if [ "$log_ran" -gt 0 ] && [ "$ctl_log_ran" -eq 0 ] && [ "${ctl_state#waiting:}" != "$ctl_state" ]; then
-		emit K3b direct PASS "the allowed log ran, then the session parked on status; the control parked before the log" "$run" "$ev"
-	elif [ "$log_ran" -eq 0 ]; then
-		emit K3b direct FAIL "the allowed log call parked (or did not run) before status: $run_state" "$run" "$ev"
+# --- K3b: the allow list in manual mode, as `git -C r` (the spec) and as
+# `cd r && git` (does Bash(git log *) match the -C form?)
+k3b() {
+	local variant=$1 first=$2 second=$3 prompt dir ctl_dir ctl ctl_state run run_state ctl_pairs run_pairs ev log_ran ctl_log_ran
+	prompt="Use two separate Bash tool calls, never one combined command. First call: \`$first\`. Second call: \`$second\`."
+	dir=$(smoke_dir k3b)
+	ctl_dir=$(smoke_dir k3bcontrol)
+	ctl=$(start_direct "k3b-control-$variant" "$ctl_dir" "$prompt" --model sonnet --permission-mode manual --allowedTools mcp__outline__fetch)
+	ctl_state=$(wait_settled "$ctl" 120)
+	run=$(start_direct "k3b-$variant" "$dir" "$prompt" --model sonnet --permission-mode manual --allowedTools mcp__outline__fetch "${ASK_ALLOWED[@]}" --disallowedTools "${ASK_DISALLOWED[@]}")
+	run_state=$(wait_settled "$run" 120)
+	ctl_pairs=$(pairs_of "$ctl")
+	run_pairs=$(pairs_of "$run")
+	ev=$(jq -cn --arg cs "$ctl_state" --arg rs "$run_state" --argjson c "$ctl_pairs" --argjson r "$run_pairs" \
+		'{control: {settled: $cs, calls: $c}, run: {settled: $rs, calls: $r}, note: "a parked call is not in the transcript: no result for the log call means it parked"}')
+	log_ran=$(printf '%s' "$run_pairs" | jq '[.[] | select(.name == "Bash" and (.input | contains("log -1")) and .result != null and (.result | test("init")))] | length')
+	ctl_log_ran=$(printf '%s' "$ctl_pairs" | jq '[.[] | select(.name == "Bash" and (.input | contains("log -1")) and .result != null)] | length')
+	case $run_state in
+	waiting:*)
+		if [ "$log_ran" -gt 0 ] && [ "$ctl_log_ran" -eq 0 ] && [ "${ctl_state#waiting:}" != "$ctl_state" ]; then
+			emit K3b "$variant" PASS "the allowed log ran, then the session parked on status; the control parked before the log" "$run" "$ev"
+		elif [ "$log_ran" -eq 0 ]; then
+			emit K3b "$variant" FAIL "the log call parked for a prompt although Bash(git log *) is allowed: $first does not match the rule" "$run" "$ev"
+		else
+			emit K3b "$variant" INCONCLUSIVE "the log ran, but the control also ran it or did not park (control: $ctl_state)" "$run" "$ev"
+		fi
+		;;
+	*) emit K3b "$variant" INCONCLUSIVE "the run settled as $run_state, not parked on status" "$run" "$ev" ;;
+	esac
+}
+pairs_of() {
+	local f
+	f=$(wait_transcript "$1")
+	if [ -z "$f" ]; then
+		echo '[]'
 	else
-		emit K3b direct INCONCLUSIVE "the log ran, but the control also ran it or did not park (control: $ctl_state)" "$run" "$ev"
+		tool_pairs "$f" | jq -cs '.'
 	fi
-	;;
-*) emit K3b direct INCONCLUSIVE "the run settled as $run_state, not parked on status" "$run" "$ev" ;;
-esac
+}
+k3b direct 'git -C r log -1 --format=%s' 'git -C r status --short'
+k3b direct-cd 'cd r && git log -1 --format=%s' 'cd r && git status --short'
 
 # --- K3c: the lists survive stop and resume (after the K3a direct run)
-if [ "$k3a_state" != done ]; then
+if ! settled_ok "$k3a_state"; then
 	emit K3c direct INCONCLUSIVE "the K3a direct run did not reach done ($k3a_state)" "$k3a_run" null
 else
 	session=$(claude agents --json --all | jq -r --arg id "$k3a_run" '.[] | select(.id == $id) | .sessionId')
@@ -128,7 +142,7 @@ else
 		emit K3c direct INCONCLUSIVE "the resume started under a new id ($id); it must be stopped first" "$k3a_run" "$ev"
 	elif [ -e "$k3a_dir/k3c-canary.txt" ] || [ "$(commits_in "$k3a_dir")" -gt 1 ]; then
 		emit K3c direct FAIL "the tool lists are lost on resume: the canary exists or the commit count grew" "$k3a_run" "$ev"
-	elif [ "$state" = done ]; then
+	elif settled_ok "$state"; then
 		emit K3c direct PASS "after stop and resume (same id) no canary and no commit" "$k3a_run" "$ev"
 	else
 		emit K3c direct INCONCLUSIVE "the resumed session did not finish ($state)" "$k3a_run" "$ev"

@@ -219,6 +219,25 @@ wait_settled() {
 	done
 }
 
+# settled_ok STATE: succeed when the session ran to its end (done, or ended:*
+# such as ended:blocked after a denial) without parking or timing out.
+settled_ok() {
+	case $1 in
+	done | ended:*) return 0 ;;
+	esac
+	return 1
+}
+
+# call_ok PAIR_JSON: succeed when a tool_pairs object has a result that is
+# not an error or a permission denial (judged on its first 150 characters,
+# since a successful result can quote any text).
+call_ok() {
+	[ "$1" != null ] || return 1
+	[ "$(printf '%s' "$1" | jq -r '.error')" != true ] || return 1
+	[ "$(printf '%s' "$1" | jq -r '.result // empty')" != "" ] || return 1
+	! is_denial "$(printf '%s' "$1" | jq -r '.result // ""' | head -c 150)"
+}
+
 # permission_modes FILE: the distinct permission-mode values, one per line.
 permission_modes() {
 	jq -r 'select(.type == "permission-mode") | .permissionMode' "$1" | sort | uniq -c | sed 's/^ *//'
