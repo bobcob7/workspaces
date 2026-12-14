@@ -19,6 +19,8 @@ import {
   type ReviewsState,
 } from "./reviewsSlice";
 import { noFilters } from "./groups";
+import { askDraftChanged, askQuestionHeld } from "./askSlice";
+import type { AskStarted } from "../../api";
 
 const initial = (): ReviewsState => reviewsReducer(undefined, { type: "init" });
 
@@ -121,6 +123,19 @@ describe("askAboutPr", () => {
     await store.dispatch(askAboutPr(pullRequest()));
     expect(lastNotice(store.getState())).toEqual({ severity: "error", message: "gone" });
     expect(store.getState().reviews.asking).toEqual([]);
+  });
+
+  it("does not start a second Ask while the first is starting", async () => {
+    const api = fakeApi({ reviewsAsk: vi.fn(() => new Promise<AskStarted>(() => undefined)) });
+    const store = testStore({ api });
+    void store.dispatch(askAboutPr(pullRequest()));
+    store.dispatch(askDraftChanged("half a question"));
+    store.dispatch(askQuestionHeld("held text"));
+    await store.dispatch(askAboutPr(pullRequest()));
+    expect(api.reviewsAsk).toHaveBeenCalledTimes(1);
+    expect(store.getState().ask.dialog?.phase).toBe("starting");
+    expect(store.getState().ask.dialog?.draft).toBe("half a question");
+    expect(store.getState().ask.dialog?.held).toBe("held text");
   });
 
   it("holds the pull request while it starts", () => {

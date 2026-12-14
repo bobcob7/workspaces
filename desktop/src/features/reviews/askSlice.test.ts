@@ -106,6 +106,21 @@ describe("sendAskQuestion", () => {
     expect(store.getState().ask.dialog).toBeNull();
   });
 
+  it("keeps the dialog open with the error when the terminal cannot attach", async () => {
+    const host = fakeHost();
+    vi.mocked(host.open).mockRejectedValueOnce(new Error("no pty"));
+    const store = testStore({ terminals: host });
+    open(store);
+    store.dispatch(askStartSucceeded({ started, at: 2000 }));
+    const result = await store.dispatch(sendAskQuestion("hi"));
+    const failure = { code: "attach_failed", message: "Couldn't attach to ask-buff-bear-42-3f2a9c1-0a1b2c3d." };
+    expect(result.type).toBe(sendAskQuestion.rejected.type);
+    expect(result.payload).toEqual(failure);
+    expect(store.getState().ask.dialog).not.toBeNull();
+    expect(store.getState().ask.dialog?.error).toEqual(failure);
+    expect(host.send).not.toHaveBeenCalled();
+  });
+
   it("rejects with usage when the agent has no session to type into", async () => {
     const store = testStore();
     open(store);
@@ -172,6 +187,34 @@ describe("watchFirstToken", () => {
     await vi.advanceTimersByTimeAsync(5000);
     await watch;
     expect(api.readTranscript).toHaveBeenCalledTimes(calls);
+  });
+});
+
+describe("askAboutPr first-token watch", () => {
+  it("starts reading the transcript once the agent is ready", async () => {
+    vi.useFakeTimers();
+    const assistantAt = "2026-12-14T16:30:05.250Z";
+    const api = fakeApi({
+      readTranscript: vi.fn().mockResolvedValue(transcript([{ kind: "assistant", id: "a1", at: assistantAt, text: "a" }])),
+    });
+    const store = testStore({ api });
+    const pending = store.dispatch(askAboutPr(pullRequest()));
+    await vi.advanceTimersByTimeAsync(1000);
+    await pending;
+    expect(api.readTranscript).toHaveBeenCalledWith(started.session, 0, started.id);
+    expect(store.getState().ask.dialog?.marks.first_token).toBe(Date.parse(assistantAt));
+  });
+
+  it("does not read a transcript when the agent has no session", async () => {
+    vi.useFakeTimers();
+    const api = fakeApi({
+      reviewsAsk: vi.fn(async () => ({ ...started, session: null })),
+      readTranscript: vi.fn().mockResolvedValue(transcript([])),
+    });
+    const store = testStore({ api });
+    await store.dispatch(askAboutPr(pullRequest()));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(api.readTranscript).not.toHaveBeenCalled();
   });
 });
 

@@ -245,11 +245,12 @@ export const startReview = createAppThunk<Started, StartRequest>(
   },
 );
 
-/** Starts a read-only agent that answers questions about the pull request, and shows it in Agents. */
 /**
  * Opens the Ask dialog at once and starts the pull request's Q&A agent. The
  * user stays where they are: the dialog holds their question until the agent
- * is ready, then types it (or they open the agent from the dialog).
+ * is ready, then types it (or they open the agent from the dialog). A second
+ * Ask for the same pull request while the first is starting does not start
+ * another agent.
  */
 export const askAboutPr = createAppThunk<AskStarted, PullRequest>(
   "reviews/ask",
@@ -278,6 +279,12 @@ export const askAboutPr = createAppThunk<AskStarted, PullRequest>(
       if (showing()) dispatch(askStartFailed(error));
       return rejectWithValue(error);
     }
+  },
+  {
+    condition: (pr, { getState }) => {
+      const dialog = getState().ask.dialog;
+      return !(dialog?.prKey === pr.key && dialog.phase === "starting");
+    },
   },
 );
 
