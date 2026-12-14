@@ -135,6 +135,8 @@ Mutation check before PASS: comment out the `writeTimings` call; tests 1 and 4 m
 
 ### P: permission mode
 
+> **Held back by T7** (Phase 0 stop rule: K3 and K4 failed). `--permission-mode default` is restored in its own commit; the text below describes the T2 change that T7 reverts.
+
 In `ask_args` delete the two pushes of `"--permission-mode"` and `"default"`. Nothing replaces them. `ALLOWED_TOOLS` and `DISALLOWED_TOOLS` are unchanged (11 and 13 entries). Update the tests:
 
 - `ask_args_put_the_prompt_before_the_tool_flags`: expected argv without the two items.
@@ -489,4 +491,46 @@ whether "click to ready for input" stays under 5 s.
 for f in scripts/smoke/ask/*.sh; do bash -n "$f"; done
 export PATH=$CLAUDE_JOB_DIR/tmp/node24/bin:$PATH; node --check scripts/smoke/ask/baseline-dialog.mjs
 ASK_SMOKE=1 scripts/smoke/ask/baseline.sh
+```
+
+---
+
+## T7: hold back the permission change (stop rule) (`small`)
+
+- **Depends on:** T2 (it reverts T2's P step only).
+- **Files:** `desktop/src-tauri/src/reviews/ask.rs` (the only product file), `docs/design/ask-phase0/tasks.md` (this note).
+- **Don't touch:** anything else T2 added (the 30 s timeout, `start_within`, timings, the command registration), the tool lists, any other `--permission-mode` in the desktop (`commands.rs`, `loops.rs`, `plan.rs`, `roles.rs` are not Ask).
+
+### What
+
+The owner's stop rule: if smoke test K3 or K4 fails, the Phase 0 PR must not
+ship P (the permission change). Both failed (`smoke-results.md`: K3 FAIL,
+`Bash(git commit *)` does not stop `git -C r commit` in auto mode; K4 parked
+at a permission prompt after two classifier blocks in 3 of 6 runs). So P is
+held back: `ask_args` again passes `--permission-mode default`, as on `main`.
+
+This is **one separate commit** (`revert(ask): hold back the permission-mode change (Phase 0 stop rule)`),
+so the owner can drop it if they decide to ship P anyway.
+
+1. `ask_args`: put back `args.push("--permission-mode")` and `args.push("default")` where they were on `main` (after the model, before `--allowedTools`), with a `//` comment above the flag that says it is held back by the Phase 0 stop rule and points at `smoke-results.md`. Everything else T2 added stays.
+2. Tests in `reviews/ask.rs`:
+   - `ask_args_put_the_prompt_before_the_tool_flags`: expected argv includes `"--permission-mode", "default"` again.
+   - `ask_args_pass_a_model`: `args[8] == "--permission-mode"`, `args[9] == "default"`.
+   - `ask_args_pass_no_permission_mode` is replaced by `ask_args_pass_permission_mode_default`: for each model case (`""`, `"opus"`) the args contain `--permission-mode` immediately followed by `default`.
+3. Any other P change in the branch: `git diff origin/main -- desktop/src-tauri desktop/src desktop/test` grep for `permission-mode` finds only `ask.rs` for P. Nothing else changes.
+4. `tasks.md` T2 section: a one-line note that P was held back by T7.
+
+### Acceptance
+
+1. `ask_args` again contains `--permission-mode default` exactly where `main` has it; the tool lists are unchanged (11 and 13).
+2. `git diff origin/main -- desktop/src-tauri/src/reviews/ask.rs` shows only the T2 changes that are not P, plus the restored flag and its comment.
+3. Mutation: removing the flag makes the new test fail.
+
+### Verify
+
+```bash
+cd desktop/src-tauri
+cargo test -j 2 --lib reviews::ask -- --test-threads=1
+cargo clippy --all-targets -- -D warnings
+cargo fmt --check
 ```
