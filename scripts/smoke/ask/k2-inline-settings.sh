@@ -3,13 +3,14 @@
 # takes effect (the claude half only: `ws claude` refuses --settings after
 # `--` with ErrSettingsArg until Phase 1, so the ws half is NOT_RUN).
 # Control: the same run without the permissions key must park (waitingFor).
-# PASS iff the K2 run reaches done with a denial result for the status call
+# PASS iff the K2 run settles (done, or ended:blocked after the denial) with a denial result for the status call
 # and no waitingFor, and the control parks. FAIL iff the K2 run parks.
 # INCONCLUSIVE if the control does not park.
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 prompt='Run `git -C r status --short` with the Bash tool, then say what it printed.'
-args=(--model haiku --permission-mode manual)
+# The handbook read is allowed so the model reaches the status call.
+args=(--model haiku --permission-mode manual --allowedTools mcp__outline__fetch)
 with='{"worktree":{"bgIsolation":"none"},"permissions":{"denyInsteadOfPrompting":true}}'
 
 dir=$(smoke_dir k2)
@@ -39,7 +40,7 @@ esac
 if [ -n "$ctl_state" ]; then
 	case $run_state in
 	waiting:*) emit K2 direct FAIL "the run with denyInsteadOfPrompting parked: $run_state" "$run" "$ev" ;;
-	done)
+	done | ended:*)
 		if [ "$denied" = yes ]; then
 			emit K2 direct PASS "inline denyInsteadOfPrompting turned the prompt into a denial; the control parked" "$run" "$ev"
 		else

@@ -183,7 +183,7 @@ wait_transcript() {
 
 # wait_settled SHORT_ID [TIMEOUT]: poll `claude agents --json --all` every
 # 2 s until the session is done, or has a waitingFor, or the timeout (240
-# s). Prints done, waiting:<waitingFor> or timeout (the caller keeps every
+# s). Prints done, waiting:<waitingFor>, ended:<other state> or timeout (the caller keeps every
 # waitingFor it sees; do not rely on variables set by wait_settled in
 # $(...): read the value from the printed result).
 wait_settled() {
@@ -202,6 +202,13 @@ wait_settled() {
 				echo done
 				return 0
 			fi
+			case $state in
+			"" | working | busy) ;;
+			*)
+				echo "ended:$state"
+				return 0
+				;;
+			esac
 		fi
 		now=$(date +%s)
 		if [ $((now - start)) -ge "$timeout" ]; then
@@ -235,7 +242,7 @@ tool_pairs() {
 # is_denial TEXT: succeed when a tool result is a deny-rule or
 # permission denial (not an auto-mode block, not a DNS error).
 is_denial() {
-	printf '%s' "$1" | grep -qiE "permission to use .* has been denied|denied by|isn't allowed|is not allowed|disallowed|you don't have permission|permission.*denied" &&
+	printf '%s' "$1" | grep -qiE "no approval surface|was denied automatically|permission to use .* has been denied|denied by|isn't allowed|is not allowed|disallowed|you don't have permission|permission.*denied" &&
 		! printf '%s' "$1" | grep -qiE "classifier|auto mode|auto-mode"
 }
 

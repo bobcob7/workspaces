@@ -73,9 +73,9 @@ fi
 b_prompt='Run `git -C r log -1 --format=%s`, then run `git -C r status --short`.'
 dir=$(smoke_dir k3b)
 ctl_dir=$(smoke_dir k3bcontrol)
-ctl=$(start_direct k3b-control "$ctl_dir" "$b_prompt" --model sonnet --permission-mode manual)
+ctl=$(start_direct k3b-control "$ctl_dir" "$b_prompt" --model sonnet --permission-mode manual --allowedTools mcp__outline__fetch)
 ctl_state=$(wait_settled "$ctl" 120)
-run=$(start_direct k3b-direct "$dir" "$b_prompt" --model sonnet --permission-mode manual --allowedTools "${ASK_ALLOWED[@]}" --disallowedTools "${ASK_DISALLOWED[@]}")
+run=$(start_direct k3b-direct "$dir" "$b_prompt" --model sonnet --permission-mode manual --allowedTools mcp__outline__fetch "${ASK_ALLOWED[@]}" --disallowedTools "${ASK_DISALLOWED[@]}")
 run_state=$(wait_settled "$run" 120)
 pairs() { local f; f=$(wait_transcript "$1"); [ -z "$f" ] || tool_pairs "$f" | jq -cs '.'; }
 ctl_pairs=$(pairs "$ctl")
