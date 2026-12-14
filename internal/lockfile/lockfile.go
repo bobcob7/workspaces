@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 )
 
@@ -67,7 +68,8 @@ func HeldExclusively(path string) (bool, error) {
 
 // Lock is a held lock and the open file it's held through.
 type Lock struct {
-	f *os.File
+	f    *os.File
+	once sync.Once
 }
 
 // TryExclusiveLock is TryExclusive, returning the held Lock so it can be
@@ -99,9 +101,12 @@ func (l *Lock) File() *os.File {
 	return l.f
 }
 
-// Unlock closes this process's descriptor for the lock.
+// Unlock closes this process's descriptor for the lock. It is idempotent:
+// only the first call closes the file, so a caller may release the lock
+// early and also defer Unlock, and a later call never closes a descriptor
+// it doesn't own.
 func (l *Lock) Unlock() {
-	_ = l.f.Close()
+	l.once.Do(func() { _ = l.f.Close() })
 }
 
 func acquire(ctx context.Context, path string, m mode) (func(), error) {
