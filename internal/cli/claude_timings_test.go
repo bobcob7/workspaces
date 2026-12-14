@@ -28,19 +28,63 @@ func stepClock() func() time.Time {
 	}
 }
 
-// createTakesOneStep is a workspace store whose Create advances the fake
-// clock once after the real Create returns, so Create takes a step of the
-// clock. That makes the position of workspace_ready's read observable: a
-// read taken before Create gets an earlier value than one taken after it.
-type createTakesOneStep struct {
+// clockStepStore is a workspace store whose Create and RecordAgentSession
+// each advance the fake clock once after the real call returns, so each is
+// a step of the clock. That makes the position of a mark read around them
+// observable: a read taken before the call gets an earlier value than one
+// taken after it.
+type clockStepStore struct {
 	workspaceStore
 	step func() time.Time
 }
 
-func (s createTakesOneStep) Create(ctx context.Context, opts workspace.CreateOptions) (workspace.Workspace, *lockfile.Lock, error) { //nolint:gocritic // hugeParam: workspaceStore.Create takes CreateOptions by value.
+func (s clockStepStore) Create(ctx context.Context, opts workspace.CreateOptions) (workspace.Workspace, *lockfile.Lock, error) { //nolint:gocritic // hugeParam: workspaceStore.Create takes CreateOptions by value.
 	ws, lock, err := s.workspaceStore.Create(ctx, opts)
 	s.step()
 	return ws, lock, err
+}
+
+func (s clockStepStore) RecordAgentSession(id string, a workspace.AgentSession) error { //nolint:gocritic // hugeParam: workspaceStore.RecordAgentSession takes AgentSession by value.
+	err := s.workspaceStore.RecordAgentSession(id, a)
+	s.step()
+	return err
+}
+
+// checkTakesOneStep is a claude client whose Check advances the fake clock
+// once after the real Check returns, so a mark read before Check gets an
+// earlier value than one read after it.
+type checkTakesOneStep struct {
+	claudeClient
+	step func() time.Time
+}
+
+func (s checkTakesOneStep) Check(ctx context.Context) error {
+	err := s.claudeClient.Check(ctx)
+	s.step()
+	return err
+}
+
+// attachStub is a claude client whose Attach calls attach instead of the
+// real Attach, which replaces the test process.
+type attachStub struct {
+	claudeClient
+	attach func(ctx context.Context, id string) error
+}
+
+func (s attachStub) Attach(ctx context.Context, id string) error { return s.attach(ctx, id) }
+
+// useStepClock runs e's app on a stepClock whose steps are the Check, the
+// Create and the RecordAgentSession of a started session.
+func useStepClock(e *claudeE2E) {
+	clock := stepClock()
+	e.app.now = clock
+	e.app.claude = checkTakesOneStep{claudeClient: e.app.claude, step: clock}
+	newStores := e.app.newStores
+	e.app.newStores = func(paths config.Paths, cfg config.Config) stores {
+		st := newStores(paths, cfg)
+		st.workspaces = clockStepStore{workspaceStore: st.workspaces, step: clock}
+		return st
+	}
 }
 
 func TestApp_claudeTimings(t *testing.T) {
@@ -48,14 +92,7 @@ func TestApp_claudeTimings(t *testing.T) {
 	t.Run("ws claude records the ws marks of a started session", func(t *testing.T) {
 		t.Parallel()
 		e := newClaudeE2E(t, `printf 'backgrounded · e8cdf5d8 · notes\n'`)
-		clock := stepClock()
-		e.app.now = clock
-		newStores := e.app.newStores
-		e.app.newStores = func(paths config.Paths, cfg config.Config) stores {
-			st := newStores(paths, cfg)
-			st.workspaces = createTakesOneStep{workspaceStore: st.workspaces, step: clock}
-			return st
-		}
+		useStepClock(e)
 		code := e.app.Run(t.Context(), []string{"claude", "--name", "notes", "--", "draft notes"})
 		require.Equal(t, 0, code, "stderr: %s", e.stderr.String())
 		id := workspaceID(t, e.paths.State, "notes")
@@ -68,17 +105,46 @@ func TestApp_claudeTimings(t *testing.T) {
 		assert.Equal(t, `"`+id+`"`, string(doc["workspace"]))
 		var marks claudeTimings
 		require.NoError(t, json.Unmarshal(doc["ws"], &marks))
-		// The clock reads, in order: ws_started (runClaude's first line,
-		// +1s); then the step inside createTakesOneStep.Create (+2s); then
-		// workspace_ready (+3s, right after Create); then session_started
-		// (+4s, after handOff, which reads no clock of its own). If another
-		// a.now call is added on this path, these offsets must move with it.
+		// The clock reads, in order, one step for each call of stepClock:
+		// ws_started (runClaude's first line, +1s); the step inside
+		// checkTakesOneStep.Check (+2s); the step inside clockStepStore.Create
+		// (+3s); workspace_ready (+4s, right after Create); the step inside
+		// clockStepStore.RecordAgentSession (+5s); session_started (+6s, after
+		// handOff, which reads no clock of its own and includes
+		// RecordAgentSession). If another a.now call or step is added on this
+		// path, these offsets must move with it.
 		assert.Equal(t, testNow().Add(1*time.Second).UnixMilli(), marks.WSStarted)
-		assert.Equal(t, testNow().Add(3*time.Second).UnixMilli(), marks.WorkspaceReady)
-		assert.Equal(t, testNow().Add(4*time.Second).UnixMilli(), marks.SessionStarted)
+		assert.Equal(t, testNow().Add(4*time.Second).UnixMilli(), marks.WorkspaceReady)
+		assert.Equal(t, testNow().Add(6*time.Second).UnixMilli(), marks.SessionStarted)
 		info, err := os.Stat(filepath.Join(e.paths.State, id, timingsFileName))
 		require.NoError(t, err)
 		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), "timings.json mode")
+	})
+	t.Run("an attached session on a terminal records the ws marks before attaching", func(t *testing.T) {
+		t.Parallel()
+		// No prompt, so the session is idle: ws attaches to it on a terminal.
+		// The fake claude names it after its workspace, as ws passes the name.
+		e := newClaudeE2E(t, `printf "backgrounded · e8cdf5d8 · %s (idle)\\n" "$(basename "$(pwd -P)")"`)
+		useStepClock(e)
+		e.app.interactive = true
+		attached := false
+		e.app.claude = attachStub{claudeClient: e.app.claude, attach: func(context.Context, string) error {
+			attached = true
+			return nil
+		}}
+		code := e.app.Run(t.Context(), []string{"claude", "--name", "notes"})
+		require.Equal(t, 0, code, "stderr: %s", e.stderr.String())
+		require.True(t, attached, "ws attaches to the idle session")
+		id := workspaceID(t, e.paths.State, "notes")
+		data, err := os.ReadFile(filepath.Join(e.paths.State, id, timingsFileName))
+		require.NoError(t, err, "timings.json must exist before ws attaches")
+		var doc timingsDoc
+		require.NoError(t, json.Unmarshal(data, &doc))
+		assert.Equal(t, 1, doc.V)
+		assert.Equal(t, id, doc.Workspace)
+		assert.Equal(t, testNow().Add(1*time.Second).UnixMilli(), doc.WS.WSStarted)
+		assert.Equal(t, testNow().Add(4*time.Second).UnixMilli(), doc.WS.WorkspaceReady)
+		assert.Equal(t, testNow().Add(6*time.Second).UnixMilli(), doc.WS.SessionStarted)
 	})
 	t.Run("a timings write failure is a warning and ws claude still succeeds", func(t *testing.T) {
 		t.Parallel()
