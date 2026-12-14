@@ -88,14 +88,15 @@ describe("thunks", () => {
 });
 
 describe("askAboutPr", () => {
-  it("selects the new agent in Agents", async () => {
+  it("starts the agent without moving to Agents", async () => {
     const api = fakeApi();
     const store = testStore({ api });
+    const before = store.getState().ui;
     await store.dispatch(askAboutPr(pullRequest()));
     expect(api.reviewsAsk).toHaveBeenCalledWith("github.com/bobcob7/buff-bear", 42);
     expect(api.listEntries).toHaveBeenCalled();
-    expect(store.getState().ui.section).toBe("agents");
-    expect(store.getState().ui.selectedKey).toBe("ask-buff-bear-42-3f2a9c1-0a1b2c3d");
+    expect(store.getState().ui.section).toBe(before.section);
+    expect(store.getState().ui.selectedKey).toBe(before.selectedKey);
     expect(lastNotice(store.getState())).toEqual({
       severity: "success",
       message: "Started ask-buff-bear-42-3f2a9c1-0a1b2c3d to answer questions about bobcob7/buff-bear#42",

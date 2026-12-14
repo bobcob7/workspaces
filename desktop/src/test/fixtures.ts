@@ -1,6 +1,7 @@
 import { vi } from "vitest";
 import type {
   Api,
+  AskMark,
   CachedRepo,
   CommentPlan,
   ConfigChange,
@@ -800,6 +801,12 @@ export const fakeApi = (overrides: Partial<Api> = {}): Api => ({
   openDefaults: vi.fn(async () => ({ fileManager: "open", editor: "code" })),
   settingsSetOpen: vi.fn(async (open: OpenSettings) => ({ reviews: reviewSettings(), notifications: notificationSettings(), open })),
   reviewsAsk: vi.fn(async () => ({ id: "ask-buff-bear-42-3f2a9c1-0a1b2c3d", session: "5f6e7d8c", path: "/w/ask-buff-bear-42-3f2a9c1-0a1b2c3d", already: false })),
+  askTimingsRecord: vi.fn(async (workspaceId: string, marks: Readonly<Partial<Record<AskMark, number>>>) => ({
+    v: 1 as const,
+    workspace: workspaceId,
+    ws: null,
+    desktop: marks,
+  })),
   onTraySelect: vi.fn(async () => () => undefined),
   loopsList: vi.fn(async (_environment?: string) => ({ loops: [], warnings: [], environmentStatus: null, loopsUnknown: false })),
   loopsAdd: vi.fn(async (request: NewLoop) =>

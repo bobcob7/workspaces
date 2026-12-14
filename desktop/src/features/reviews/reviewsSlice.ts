@@ -14,7 +14,15 @@ import {
 import type { RootState } from "../../store";
 import { createAppThunk } from "../../thunk";
 import { fetchEntries } from "../agents/agentsSlice";
-import { noticeShown, sectionChosen, selected } from "../ui/uiSlice";
+import { noticeShown } from "../ui/uiSlice";
+import {
+  askDialogOpened,
+  askStartFailed,
+  askStartSucceeded,
+  recordAskTimings,
+  sendAskQuestion,
+  watchFirstToken,
+} from "./askSlice";
 import { noFilters, ownerRepo, type Involves, type PrFilters } from "./groups";
 
 /** The reviewer profiles of one environment, as the Start dialog last read them. */
@@ -238,15 +246,27 @@ export const startReview = createAppThunk<Started, StartRequest>(
 );
 
 /** Starts a read-only agent that answers questions about the pull request, and shows it in Agents. */
+/**
+ * Opens the Ask dialog at once and starts the pull request's Q&A agent. The
+ * user stays where they are: the dialog holds their question until the agent
+ * is ready, then types it (or they open the agent from the dialog).
+ */
 export const askAboutPr = createAppThunk<AskStarted, PullRequest>(
   "reviews/ask",
-  async (pr, { extra, dispatch, rejectWithValue }) => {
+  async (pr, { extra, dispatch, getState, rejectWithValue }) => {
+    const about = `${ownerRepo(pr.repo)}#${pr.number}`;
+    dispatch(askDialogOpened({ prKey: pr.key, about, t0: Date.now() }));
+    // The dialog may have closed, or moved to another pull request, while the start was in flight.
+    const showing = (): boolean => getState().ask.dialog?.prKey === pr.key;
     try {
       const started = await extra.api.reviewsAsk(pr.repo, pr.number);
-      await dispatch(fetchEntries());
-      dispatch(sectionChosen("agents"));
-      dispatch(selected(started.id));
-      const about = `${ownerRepo(pr.repo)}#${pr.number}`;
+      if (showing()) dispatch(askStartSucceeded({ started, at: Date.now() }));
+      // Not awaited: the agent list refresh does not hold up the Ask.
+      void dispatch(fetchEntries());
+      const held = showing() ? (getState().ask.dialog?.held ?? null) : null;
+      if (held !== null && started.session !== null) void dispatch(sendAskQuestion(held));
+      void dispatch(recordAskTimings());
+      if (started.session !== null) void dispatch(watchFirstToken());
       dispatch(
         started.already
           ? noticeShown({ severity: "info", message: `${started.id} already answers questions about ${about}` })
@@ -254,7 +274,9 @@ export const askAboutPr = createAppThunk<AskStarted, PullRequest>(
       );
       return started;
     } catch (err: unknown) {
-      return rejectWithValue(failed(err, dispatch));
+      const error = failed(err, dispatch);
+      if (showing()) dispatch(askStartFailed(error));
+      return rejectWithValue(error);
     }
   },
 );
