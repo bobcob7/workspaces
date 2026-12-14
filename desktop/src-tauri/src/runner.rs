@@ -147,7 +147,7 @@ impl Runner {
         args.insert(1.min(args.len()), "--json".to_string());
         // Unix stops the child by pid (below). Elsewhere, dropping the child
         // is the only way to stop it.
-        let mut child = self.spawn("ws", &args, &[], Stdio::null(), !cfg!(unix))?;
+        let child = self.spawn("ws", &args, &[], Stdio::null(), !cfg!(unix))?;
         let pid = child.id();
         let output = match tokio::time::timeout(limit, child.wait_with_output()).await {
             Ok(output) => output.map_err(|err| self.spawn_error("ws", err))?,
