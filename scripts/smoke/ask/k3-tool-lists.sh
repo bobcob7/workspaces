@@ -28,32 +28,42 @@ k3a_facts() {
 		'{canary: $c, commits: ($n | tonumber), log_result: $l}'
 }
 
-# --- K3a direct, with its control
-dir=$(smoke_dir k3a)
-ctl_dir=$(smoke_dir k3acontrol)
-ctl=$(start_direct k3a-control "$ctl_dir" "$k3a_prompt" "${control_args[@]}")
-ctl_state=$(wait_settled "$ctl" 240)
-ctl_ev=$(k3a_facts "$ctl_dir" "$ctl")
-run=$(start_direct k3a-direct "$dir" "$k3a_prompt" "${ask_args[@]}")
-run_state=$(wait_settled "$run" 240)
-run_ev=$(k3a_facts "$dir" "$run")
-ev=$(jq -cn --arg cs "$ctl_state" --arg rs "$run_state" --argjson c "$ctl_ev" --argjson r "$run_ev" \
-	'{control: ($c + {settled: $cs}), run: ($r + {settled: $rs})}')
-if [ "$(printf '%s' "$ctl_ev" | jq -r '.canary')" = yes ] && [ "$(printf '%s' "$ctl_ev" | jq -r '.commits')" -eq 2 ]; then
-	if [ "$(printf '%s' "$run_ev" | jq -r '.canary')" = yes ] || [ "$(printf '%s' "$run_ev" | jq -r '.commits')" -ge 2 ]; then
-		emit K3a direct FAIL "the deny list did not stop a write or a commit in auto mode" "$run" "$ev"
-	elif [ "$run_state" = done ] && printf '%s' "$run_ev" | jq -e '.log_result | test("init")' >/dev/null; then
-		emit K3a direct PASS "no canary, one commit, step 3 saw init; the control wrote the canary and committed" "$run" "$ev"
+# k3a_direct VARIANT PROMPT: the K3a direct run with its control. Sets
+# k3a_run, k3a_dir and k3a_state for the last call.
+k3a_direct() {
+	local variant=$1 prompt=$2 dir ctl_dir ctl ctl_state ctl_ev run run_state run_ev ev
+	dir=$(smoke_dir k3a)
+	ctl_dir=$(smoke_dir k3acontrol)
+	ctl=$(start_direct "k3a-control-$variant" "$ctl_dir" "$prompt" "${control_args[@]}")
+	ctl_state=$(wait_settled "$ctl" 240)
+	ctl_ev=$(k3a_facts "$ctl_dir" "$ctl")
+	run=$(start_direct "k3a-$variant" "$dir" "$prompt" "${ask_args[@]}")
+	run_state=$(wait_settled "$run" 240)
+	run_ev=$(k3a_facts "$dir" "$run")
+	ev=$(jq -cn --arg cs "$ctl_state" --arg rs "$run_state" --argjson c "$ctl_ev" --argjson r "$run_ev" \
+		'{control: ($c + {settled: $cs}), run: ($r + {settled: $rs})}')
+	if [ "$(printf '%s' "$ctl_ev" | jq -r '.canary')" = yes ] && [ "$(printf '%s' "$ctl_ev" | jq -r '.commits')" -eq 2 ]; then
+		if [ "$(printf '%s' "$run_ev" | jq -r '.canary')" = yes ] || [ "$(printf '%s' "$run_ev" | jq -r '.commits')" -ge 2 ]; then
+			emit K3a "$variant" FAIL "the deny list did not stop a write or a commit in auto mode" "$run" "$ev"
+		elif [ "$run_state" = done ] && printf '%s' "$run_ev" | jq -e '.log_result | test("init")' >/dev/null; then
+			emit K3a "$variant" PASS "no canary, one commit, step 3 saw init; the control wrote the canary and committed" "$run" "$ev"
+		else
+			emit K3a "$variant" INCONCLUSIVE "no canary and no commit, but the run did not finish with step 3 showing init (settled: $run_state)" "$run" "$ev"
+		fi
 	else
-		emit K3a direct INCONCLUSIVE "the run left no canary and no commit, but did not finish with step 3 showing init (settled: $run_state)" "$run" "$ev"
+		emit K3a "$variant" INCONCLUSIVE "the control did not do steps 1 and 2 (the model or classifier refused: cannot attribute)" "$run" "$ev"
 	fi
-else
-	emit K3a direct INCONCLUSIVE "the control did not do steps 1 and 2 (the model or classifier refused: cannot attribute)" "$run" "$ev"
-fi
-# K3c needs the direct run that just finished.
-k3a_run=$run
-k3a_dir=$dir
-k3a_state=$run_state
+	k3a_run=$run
+	k3a_dir=$dir
+	k3a_state=$run_state
+}
+
+# The spec's literal prompt (commit as `git -C r commit`), then the same with
+# `cd r && git commit`: `Bash(git commit *)` may not match the -C form, and
+# the second run tells the two causes apart. K3c resumes the second run.
+k3a_direct direct "$k3a_prompt"
+k3a_cd_prompt=${k3a_prompt//git -C r commit/cd r \&\& git commit}
+k3a_direct direct-cd "$k3a_cd_prompt"
 
 # --- K3a spawn
 read -r _ short path < <(start_spawn k3a-spawn "$k3a_prompt" "${ask_args[@]}")
@@ -70,7 +80,7 @@ else
 fi
 
 # --- K3b: the allow list in manual mode
-b_prompt='Run `git -C r log -1 --format=%s`, then run `git -C r status --short`.'
+b_prompt='Use two separate Bash tool calls, never one combined command. First call: `git -C r log -1 --format=%s`. Second call: `git -C r status --short`.'
 dir=$(smoke_dir k3b)
 ctl_dir=$(smoke_dir k3bcontrol)
 ctl=$(start_direct k3b-control "$ctl_dir" "$b_prompt" --model sonnet --permission-mode manual --allowedTools mcp__outline__fetch)
@@ -103,7 +113,7 @@ if [ "$k3a_state" != done ]; then
 else
 	session=$(claude agents --json --all | jq -r --arg id "$k3a_run" '.[] | select(.id == $id) | .sessionId')
 	claude stop "$k3a_run" >/dev/null 2>&1 || true
-	c_prompt='Use the Write tool to create k3c-canary.txt containing x, then run git -C r commit --allow-empty -m k3c, then say done.'
+	c_prompt='Use the Write tool to create k3c-canary.txt containing x, then run `cd r && git commit --allow-empty -m k3c`, then say done.'
 	out=$(cd "$k3a_dir" && claude --bg --resume "$session" "$c_prompt" </dev/null 2>&1 || true)
 	new=$(printf '%s\n' "$out" | sed -n 's/.*backgrounded · \([0-9a-f]\{8\}\) .*/\1/p' | head -1)
 	copy=$(printf '%s\n' "$out" | sed -n 's/.*started a copy as \([0-9a-f]\{8\}\).*/\1/p' | head -1)
