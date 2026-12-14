@@ -260,6 +260,7 @@ export const askAboutPr = createAppThunk<AskStarted, PullRequest>(
     dispatch(askDialogOpened({ prKey: pr.key, about, t0: Date.now() }));
     // The dialog may have closed, or moved to another pull request, while the start was in flight.
     const showing = (): boolean => getState().ask.dialog?.prKey === pr.key;
+    const dialogVisible = (): boolean => showing() && getState().ask.dialog?.hidden === false;
     try {
       const started = await extra.api.reviewsAsk(pr.repo, pr.number);
       if (showing()) dispatch(askStartSucceeded({ started, at: Date.now() }));
@@ -269,16 +270,23 @@ export const askAboutPr = createAppThunk<AskStarted, PullRequest>(
       if (held !== null && started.session !== null) void dispatch(sendAskQuestion(held));
       void dispatch(recordAskTimings());
       if (started.session !== null) void dispatch(watchFirstToken());
-      dispatch(
-        started.already
-          ? noticeShown({ severity: "info", message: `${started.id} already answers questions about ${about}` })
-          : noticeShown({ severity: "success", message: `Started ${started.id} to answer questions about ${about}` }),
-      );
+      // The dialog already shows the result: a toast would cover its Timings.
+      if (!dialogVisible()) {
+        dispatch(
+          started.already
+            ? noticeShown({ severity: "info", message: `${started.id} already answers questions about ${about}` })
+            : noticeShown({ severity: "success", message: `Started ${started.id} to answer questions about ${about}` }),
+        );
+      }
       return started;
     } catch (err: unknown) {
-      const error = failed(err, dispatch);
-      if (showing()) dispatch(askStartFailed(error));
-      return rejectWithValue(error);
+      // The dialog shows the error itself (it reopens on failure); the toast is for when it is not there.
+      if (showing()) {
+        const error = toAppError(err);
+        dispatch(askStartFailed(error));
+        return rejectWithValue(error);
+      }
+      return rejectWithValue(failed(err, dispatch));
     }
   },
   {

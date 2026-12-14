@@ -53,8 +53,8 @@
   padding-top: var(--space-2);
 }
 
-/* Every button and the Timings summary is at least the large control height: 40px on desktop, 48px on phones. */
-.tap {
+/* Every button and the Timings summary is at least the large control height: 40px on desktop. `.form` outranks MUI's own min-height. */
+.form .tap {
   min-height: var(--control-height-lg);
 }
 

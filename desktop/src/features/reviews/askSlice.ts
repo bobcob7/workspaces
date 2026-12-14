@@ -67,6 +67,7 @@ export const watchFirstToken = createAppThunk<void, void>("ask/watchFirstToken",
   const started = getState().ask.dialog?.started;
   if (!started || started.session === null) return;
   const session = started.session;
+  const t0 = getState().ask.dialog?.marks.t0 ?? 0;
   const deadline = Date.now() + firstTokenWindow;
   let offset = 0;
   const current = (): boolean => getState().ask.dialog?.started?.id === started.id;
@@ -75,7 +76,8 @@ export const watchFirstToken = createAppThunk<void, void>("ask/watchFirstToken",
       const chunk = await extra.api.readTranscript(session, offset, started.id);
       offset = chunk.next;
       if (!current()) return;
-      const first = chunk.items.find((item) => item.kind === "assistant" && item.at !== null);
+      // An older transcript (a reused session) must not give a first token before this ask started.
+      const first = chunk.items.find((item) => item.kind === "assistant" && item.at !== null && Date.parse(item.at) >= t0);
       if (first?.at) {
         dispatch(askMarked({ mark: "first_token", at: Date.parse(first.at) }));
         void dispatch(recordAskTimings());
@@ -138,13 +140,15 @@ const askSlice = createSlice({
   initialState,
   reducers: {
     askDialogOpened: (state, action: PayloadAction<{ prKey: string; about: string; t0: number }>) => {
+      // Try again after a failure keeps the question that was typed.
+      const draft = state.dialog?.prKey === action.payload.prKey ? state.dialog.draft : "";
       state.dialog = {
         prKey: action.payload.prKey,
         about: action.payload.about,
         phase: "starting",
         started: null,
         error: null,
-        draft: "",
+        draft,
         held: null,
         sent: false,
         marks: { t0: action.payload.t0 },

@@ -19,7 +19,7 @@ import {
   type ReviewsState,
 } from "./reviewsSlice";
 import { noFilters } from "./groups";
-import { askDraftChanged, askQuestionHeld } from "./askSlice";
+import { askDialogClosed, askDialogOpened, askDraftChanged, askQuestionHeld } from "./askSlice";
 import type { AskStarted } from "../../api";
 
 const initial = (): ReviewsState => reviewsReducer(undefined, { type: "init" });
@@ -94,7 +94,9 @@ describe("askAboutPr", () => {
     const api = fakeApi();
     const store = testStore({ api });
     const before = store.getState().ui;
-    await store.dispatch(askAboutPr(pullRequest()));
+    const pending = store.dispatch(askAboutPr(pullRequest()));
+    store.dispatch(askDialogClosed());
+    await pending;
     expect(api.reviewsAsk).toHaveBeenCalledWith("github.com/bobcob7/buff-bear", 42);
     expect(api.listEntries).toHaveBeenCalled();
     expect(store.getState().ui.section).toBe(before.section);
@@ -110,7 +112,9 @@ describe("askAboutPr", () => {
       reviewsAsk: vi.fn(async () => ({ id: "ask-buff-bear-42-3f2a9c1-0a1b2c3d", session: null, path: "/w/a", already: true })),
     });
     const store = testStore({ api });
-    await store.dispatch(askAboutPr(pullRequest()));
+    const pending = store.dispatch(askAboutPr(pullRequest()));
+    store.dispatch(askDialogClosed());
+    await pending;
     expect(lastNotice(store.getState())).toEqual({
       severity: "info",
       message: "ask-buff-bear-42-3f2a9c1-0a1b2c3d already answers questions about bobcob7/buff-bear#42",
@@ -120,9 +124,40 @@ describe("askAboutPr", () => {
   it("shows a failure and stops holding the pull request", async () => {
     const api = fakeApi({ reviewsAsk: vi.fn(async () => Promise.reject({ code: "pr_not_found", message: "gone" })) });
     const store = testStore({ api });
-    await store.dispatch(askAboutPr(pullRequest()));
+    const pending = store.dispatch(askAboutPr(pullRequest()));
+    store.dispatch(askDialogOpened({ prKey: "other#1", about: "o/r#1", t0: 1 }));
+    await pending;
     expect(lastNotice(store.getState())).toEqual({ severity: "error", message: "gone" });
     expect(store.getState().reviews.asking).toEqual([]);
+  });
+
+  it("shows no toast while the Ask dialog shows the result", async () => {
+    const store = testStore({ api: fakeApi() });
+    await store.dispatch(askAboutPr(pullRequest()));
+    expect(lastNotice(store.getState())).toBeNull();
+    expect(store.getState().ask.dialog?.phase).toBe("ready");
+  });
+
+  it("shows the failure only in the dialog while it is open", async () => {
+    const api = fakeApi({ reviewsAsk: vi.fn(async () => Promise.reject({ code: "ws_timeout", message: "slow" })) });
+    const store = testStore({ api });
+    await store.dispatch(askAboutPr(pullRequest()));
+    expect(lastNotice(store.getState())).toBeNull();
+    expect(store.getState().ask.dialog?.error?.message).toBe("slow");
+  });
+
+  it("keeps the typed question when Try again starts the same pull request", async () => {
+    const api = fakeApi({
+      reviewsAsk: vi.fn().mockRejectedValueOnce({ code: "ws_timeout", message: "slow" }).mockImplementationOnce(() => new Promise<AskStarted>(() => undefined)),
+    });
+    const store = testStore({ api });
+    const pending = store.dispatch(askAboutPr(pullRequest()));
+    store.dispatch(askDraftChanged("what changed?"));
+    await pending;
+    expect(store.getState().ask.dialog?.phase).toBe("failed");
+    void store.dispatch(askAboutPr(pullRequest()));
+    expect(store.getState().ask.dialog?.phase).toBe("starting");
+    expect(store.getState().ask.dialog?.draft).toBe("what changed?");
   });
 
   it("does not start a second Ask while the first is starting", async () => {

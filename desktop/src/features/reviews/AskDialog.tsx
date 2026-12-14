@@ -11,7 +11,7 @@ import styles from "./AskDialog.module.css";
 
 type Marks = Readonly<Partial<Record<AskMark, number>>>;
 
-const sinceStart = (at: number, t0: number): string => `+${Math.round(at - t0)} ms`;
+const sinceStart = (at: number, t0: number): string => `+${Math.max(0, Math.round(at - t0))} ms`;
 
 /** Timing rows for the debug pane: every known mark, workspace marks included, sorted by time. */
 const timingRows = (dialog: AskDialogState): readonly (readonly [string, number])[] => {
@@ -76,13 +76,13 @@ const AskBody = ({ dialog, elapsed }: { readonly dialog: AskDialogState; readonl
           <Phase
             done={ready}
             label="Creating the workspace and starting Claude"
-            detail={ready && ipc !== undefined ? `${Math.round(ipc - t0)} ms` : `${elapsed} s`}
+            detail={ready && ipc !== undefined ? `${Math.max(0, Math.round(ipc - t0))} ms` : `${elapsed} s`}
           />
         ) : null}
         {ready && ws !== null ? (
           <>
-            <Phase done label="Workspace ready" detail={`${Math.round(ws.workspace_ready - ws.ws_started)} ms`} />
-            <Phase done label="Claude accepted the session" detail={`${Math.round(ws.session_started - ws.workspace_ready)} ms`} />
+            <Phase done label="Workspace ready" detail={`${Math.max(0, Math.round(ws.workspace_ready - ws.ws_started))} ms`} />
+            <Phase done label="Claude accepted the session" detail={`${Math.max(0, Math.round(ws.session_started - ws.workspace_ready))} ms`} />
           </>
         ) : null}
         {ready ? <Phase done label="Ready for your question" detail="" /> : null}

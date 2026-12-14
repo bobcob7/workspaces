@@ -107,6 +107,16 @@ describe("AskDialog", () => {
     expect(screen.queryByText("waiting for Claude")).not.toBeInTheDocument();
   });
 
+  it("never shows a negative duration", () => {
+    const store = testStore();
+    openDialog(store, 1000);
+    store.dispatch(askStartSucceeded({ started, at: 1040 }));
+    store.dispatch(askMarked({ mark: "first_token", at: 400 }));
+    renderWithStore(<AskDialog />, store);
+    const row = screen.getByText("First answer token").closest("li") as HTMLElement;
+    expect(within(row).getByText("+0 ms")).toBeInTheDocument();
+  });
+
   it("waits for Claude's first answer token before marking it done", () => {
     const store = testStore();
     openDialog(store, 1000);

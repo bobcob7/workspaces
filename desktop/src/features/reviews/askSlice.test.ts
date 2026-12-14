@@ -177,6 +177,24 @@ describe("watchFirstToken", () => {
     expect(store.getState().ask.dialog?.marks.first_token).toBe(Date.parse(assistantAt));
   });
 
+  it("ignores assistant entries older than t0, as in a reused session", async () => {
+    vi.useFakeTimers();
+    const newer = "2026-12-14T16:30:09.000Z";
+    const api = fakeApi({
+      readTranscript: vi
+        .fn()
+        .mockResolvedValueOnce(transcript([{ kind: "assistant", id: "a0", at: "2026-12-14T16:00:00.000Z", text: "old" }]))
+        .mockResolvedValueOnce(transcript([{ kind: "assistant", id: "a1", at: newer, text: "new" }])),
+    });
+    const store = testStore({ api });
+    open(store, Date.parse("2026-12-14T16:30:00.000Z"));
+    store.dispatch(askStartSucceeded({ started, at: Date.parse("2026-12-14T16:30:01.000Z") }));
+    const watch = store.dispatch(watchFirstToken());
+    await vi.advanceTimersByTimeAsync(1000);
+    await watch;
+    expect(store.getState().ask.dialog?.marks.first_token).toBe(Date.parse(newer));
+  });
+
   it("stops polling when the dialog closes", async () => {
     vi.useFakeTimers();
     const api = fakeApi();
@@ -196,7 +214,7 @@ describe("watchFirstToken", () => {
 describe("askAboutPr first-token watch", () => {
   it("starts reading the transcript once the agent is ready", async () => {
     vi.useFakeTimers();
-    const assistantAt = "2026-12-14T16:30:05.250Z";
+    const assistantAt = new Date(Date.now() + 250).toISOString();
     const api = fakeApi({
       readTranscript: vi.fn().mockResolvedValue(transcript([{ kind: "assistant", id: "a1", at: assistantAt, text: "a" }])),
     });
