@@ -9,8 +9,9 @@ import (
 	"github.com/bobcob7/workspaces/internal/atomicfile"
 )
 
-// claudeTimings are the marks ws claude records for a started session
-// (Ask Phase 0, S6), in Unix milliseconds.
+// claudeTimings are the ws marks of a started session, in Unix
+// milliseconds. The latency baseline (docs/design/ask-phase0/baseline.md)
+// reads them from timings.json.
 type claudeTimings struct {
 	WSStarted      int64 `json:"ws_started"`
 	WorkspaceReady int64 `json:"workspace_ready"`
@@ -26,19 +27,26 @@ type timingsDoc struct {
 
 const timingsFileName = "timings.json"
 
-// writeTimings writes state/<id>/timings.json through atomicfile.Write
-// (mode 0o600, creating state/<id> with 0o700 if needed). A failure is a
-// warning (a.warnOnce), never an error: the session has already started.
+// writeTimings records t. A failure is a warning, not an error: the session
+// has already started.
 func (a *App) writeTimings(id string, t claudeTimings) {
-	dir := filepath.Join(a.paths.State, id)
-	data, err := json.Marshal(timingsDoc{V: 1, Workspace: id, WS: t})
-	if err == nil {
-		err = os.MkdirAll(dir, 0o700)
-	}
-	if err == nil {
-		err = atomicfile.Write(filepath.Join(dir, timingsFileName), data, 0o600)
-	}
-	if err != nil {
+	if err := a.saveTimings(id, t); err != nil {
 		a.warnOnce(fmt.Sprintf("recording timings: %v", err))
 	}
+}
+
+// saveTimings writes state/<id>/timings.json, naming the step that failed.
+func (a *App) saveTimings(id string, t claudeTimings) error {
+	dir := filepath.Join(a.paths.State, id)
+	data, err := json.Marshal(timingsDoc{V: 1, Workspace: id, WS: t})
+	if err != nil {
+		return fmt.Errorf("encoding timings: %w", err)
+	}
+	if err = os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("creating state dir: %w", err)
+	}
+	if err = atomicfile.Write(filepath.Join(dir, timingsFileName), data, 0o600); err != nil {
+		return fmt.Errorf("writing timings.json: %w", err)
+	}
+	return nil
 }

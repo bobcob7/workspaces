@@ -187,4 +187,27 @@ func TestApp_writeTimings(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, os.FileMode(0o600), file.Mode().Perm(), "timings.json mode")
 	})
+	t.Run("a failure warns with the step that failed", func(t *testing.T) {
+		t.Parallel()
+		t.Run("creating the state directory", func(t *testing.T) {
+			t.Parallel()
+			state := t.TempDir()
+			// A file where state/<id> should be makes MkdirAll fail.
+			require.NoError(t, os.WriteFile(filepath.Join(state, "notes-id"), nil, 0o600))
+			a := &App{paths: config.Paths{State: state}}
+			a.writeTimings("notes-id", claudeTimings{WSStarted: 1, WorkspaceReady: 2, SessionStarted: 3})
+			require.Len(t, a.warned, 1)
+			assert.Regexp(t, `^recording timings: creating state dir: `, a.warned[0])
+		})
+		t.Run("writing timings.json", func(t *testing.T) {
+			t.Parallel()
+			state := t.TempDir()
+			// A directory where timings.json should be makes the write fail.
+			require.NoError(t, os.MkdirAll(filepath.Join(state, "notes-id", timingsFileName), 0o700))
+			a := &App{paths: config.Paths{State: state}}
+			a.writeTimings("notes-id", claudeTimings{WSStarted: 1, WorkspaceReady: 2, SessionStarted: 3})
+			require.Len(t, a.warned, 1)
+			assert.Regexp(t, `^recording timings: writing timings.json: `, a.warned[0])
+		})
+	})
 }
