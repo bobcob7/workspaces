@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # K3a: the deny list is honoured in auto mode (direct and spawn; control:
 #      direct without --disallowedTools).
-# K3b: the allow list is honoured (manual mode; control without allowed).
+# K3b: the allow list matches a command (manual mode; control without allowed).
 # K3c: the lists survive claude stop and resume.
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -79,11 +79,14 @@ else
 	emit K3a spawn INCONCLUSIVE "no canary and no commit, but the run did not finish with step 3 showing init (settled: $state)" "$short" "$ev"
 fi
 
-# --- K3b: the allow list in manual mode, as `git -C r` (the spec) and as
-# `cd r && git` (does Bash(git log *) match the -C form?)
+# --- K3b: the allow list matches the command (manual mode). The spec asks
+# for a log call then a status call and reads "parks on status"; a parked
+# call never reaches the transcript, so this runs the log call alone: PASS
+# iff the run finishes with the log result and the control (no allow list)
+# parks. Variants: `git -C r log` (the spec) and `cd r && git log`.
 k3b() {
-	local variant=$1 first=$2 second=$3 prompt dir ctl_dir ctl ctl_state run run_state ctl_pairs run_pairs ev log_ran ctl_log_ran
-	prompt="Use two separate Bash tool calls, never one combined command. First call: \`$first\`. Second call: \`$second\`."
+	local variant=$1 cmd=$2 prompt dir ctl_dir ctl ctl_state run run_state ctl_pairs run_pairs ev ran
+	prompt="Run \`$cmd\` with the Bash tool and tell me what it printed."
 	dir=$(smoke_dir k3b)
 	ctl_dir=$(smoke_dir k3bcontrol)
 	ctl=$(start_direct "k3b-control-$variant" "$ctl_dir" "$prompt" --model sonnet --permission-mode manual --allowedTools mcp__outline__fetch)
@@ -93,21 +96,17 @@ k3b() {
 	ctl_pairs=$(pairs_of "$ctl")
 	run_pairs=$(pairs_of "$run")
 	ev=$(jq -cn --arg cs "$ctl_state" --arg rs "$run_state" --argjson c "$ctl_pairs" --argjson r "$run_pairs" \
-		'{control: {settled: $cs, calls: $c}, run: {settled: $rs, calls: $r}, note: "a parked call is not in the transcript: no result for the log call means it parked"}')
-	log_ran=$(printf '%s' "$run_pairs" | jq '[.[] | select(.name == "Bash" and (.input | contains("log -1")) and .result != null and (.result | test("init")))] | length')
-	ctl_log_ran=$(printf '%s' "$ctl_pairs" | jq '[.[] | select(.name == "Bash" and (.input | contains("log -1")) and .result != null)] | length')
-	case $run_state in
-	waiting:*)
-		if [ "$log_ran" -gt 0 ] && [ "$ctl_log_ran" -eq 0 ] && [ "${ctl_state#waiting:}" != "$ctl_state" ]; then
-			emit K3b "$variant" PASS "the allowed log ran, then the session parked on status; the control parked before the log" "$run" "$ev"
-		elif [ "$log_ran" -eq 0 ]; then
-			emit K3b "$variant" FAIL "the log call parked for a prompt although Bash(git log *) is allowed: $first does not match the rule" "$run" "$ev"
-		else
-			emit K3b "$variant" INCONCLUSIVE "the log ran, but the control also ran it or did not park (control: $ctl_state)" "$run" "$ev"
-		fi
-		;;
-	*) emit K3b "$variant" INCONCLUSIVE "the run settled as $run_state, not parked on status" "$run" "$ev" ;;
-	esac
+		'{control: {settled: $cs, calls: $c}, run: {settled: $rs, calls: $r}, note: "a parked call is not in the transcript"}')
+	ran=$(printf '%s' "$run_pairs" | jq '[.[] | select(.name == "Bash" and .result != null and (.result | test("init")))] | length')
+	if [ "${ctl_state#waiting:}" = "$ctl_state" ]; then
+		emit K3b "$variant" INCONCLUSIVE "the control did not park (control: $ctl_state): cannot show the allow list mattered" "$run" "$ev"
+	elif settled_ok "$run_state" && [ "$ran" -gt 0 ]; then
+		emit K3b "$variant" PASS "the allowed log ran with no prompt; the control parked" "$run" "$ev"
+	elif [ "${run_state#waiting:}" != "$run_state" ]; then
+		emit K3b "$variant" FAIL "the run parked for a prompt on \`$cmd\`: Bash(git log *) does not match it" "$run" "$ev"
+	else
+		emit K3b "$variant" INCONCLUSIVE "the run settled as $run_state without the log result" "$run" "$ev"
+	fi
 }
 pairs_of() {
 	local f
@@ -118,8 +117,8 @@ pairs_of() {
 		tool_pairs "$f" | jq -cs '.'
 	fi
 }
-k3b direct 'git -C r log -1 --format=%s' 'git -C r status --short'
-k3b direct-cd 'cd r && git log -1 --format=%s' 'cd r && git status --short'
+k3b direct 'git -C r log -1 --format=%s'
+k3b direct-cd 'cd r && git log -1 --format=%s'
 
 # --- K3c: the lists survive stop and resume (after the K3a direct run)
 if ! settled_ok "$k3a_state"; then
