@@ -823,6 +823,9 @@ func newClaudeEnv(t *testing.T) *claudeEnv {
 	}
 	app.cache, app.workspaces, app.claude = stubCache(), e.store, e.claude
 	app.paths = testPaths()
+	// ws claude writes timings under the state dir of the workspace the fake
+	// store returns; /cfg is not writable, so give the state its own dir.
+	app.paths.State = t.TempDir()
 	app.getwd = func() (string, error) { return "/somewhere", nil }
 	return e
 }
