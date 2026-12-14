@@ -168,6 +168,27 @@ describe("ReviewsPane", () => {
     expect(screen.getByRole("button", { name: "Ask Claude", hidden: true })).toBeEnabled();
   });
 
+  it("shows the starting Ask again instead of starting a second one", async () => {
+    const view = reviewsView({ prs: [pullRequest()] });
+    const api = fakeApi({ reviewsAsk: vi.fn(() => new Promise<never>(() => undefined)) });
+    const store = testStore({ api });
+    store.dispatch(fetchReviews.fulfilled(view, "req"));
+    store.dispatch(reviewSelected(view.prs[0]?.key ?? null));
+    renderWithStore(
+      <>
+        <ReviewsPane />
+        <AskDialog />
+      </>,
+      store,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Ask Claude" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole("button", { name: "Ask Claude" }));
+    expect(api.reviewsAsk).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
   it("offers Ask Claude on a dismissed pull request too", () => {
     renderPane(reviewsView({ prs: [pullRequest({ group: "dismissed" })] }));
     expect(screen.getByRole("button", { name: "Ask Claude" })).toBeInTheDocument();

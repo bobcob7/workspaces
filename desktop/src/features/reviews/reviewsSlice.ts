@@ -17,6 +17,7 @@ import { fetchEntries } from "../agents/agentsSlice";
 import { noticeShown } from "../ui/uiSlice";
 import {
   askDialogOpened,
+  askDialogShown,
   askStartFailed,
   askStartSucceeded,
   recordAskTimings,
@@ -287,6 +288,16 @@ export const askAboutPr = createAppThunk<AskStarted, PullRequest>(
     },
   },
 );
+
+/** The Ask Claude button: shows the dialog again while this pull request's Ask is starting, else starts one. */
+export const askClicked = createAppThunk<void, PullRequest>("reviews/askClicked", (pr, { dispatch, getState }) => {
+  const dialog = getState().ask.dialog;
+  if (dialog?.prKey === pr.key && dialog.phase === "starting") {
+    dispatch(askDialogShown());
+    return;
+  }
+  void dispatch(askAboutPr(pr));
+});
 
 const reviewsSlice = createSlice({
   name: "reviews",

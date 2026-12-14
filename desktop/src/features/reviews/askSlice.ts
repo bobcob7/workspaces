@@ -23,6 +23,11 @@ export interface AskDialogState {
   readonly marks: Readonly<Partial<Record<AskMark, number>>>;
   /** The merged timings.json, after the first record; null before. */
   readonly timings: AskTimings | null;
+  /**
+   * Closed while starting: the dialog is kept, hidden, so the Ask button can
+   * show it again without starting a second agent. Shown again on failure.
+   */
+  readonly hidden: boolean;
 }
 
 export interface AskState {
@@ -144,10 +149,19 @@ const askSlice = createSlice({
         sent: false,
         marks: { t0: action.payload.t0 },
         timings: null,
+        hidden: false,
       };
     },
     askDialogClosed: (state) => {
+      if (state.dialog?.phase === "starting") {
+        state.dialog.hidden = true;
+        return;
+      }
       state.dialog = null;
+    },
+    askDialogShown: (state) => {
+      if (state.dialog === null) return;
+      state.dialog.hidden = false;
     },
     askMarked: (state, action: PayloadAction<{ mark: AskMark; at: number }>) => {
       if (state.dialog === null) return;
@@ -168,6 +182,7 @@ const askSlice = createSlice({
       state.dialog.phase = "failed";
       state.dialog.error = action.payload;
       state.dialog.held = null;
+      state.dialog.hidden = false;
     },
     askDraftChanged: (state, action: PayloadAction<string>) => {
       if (state.dialog === null) return;
@@ -202,6 +217,7 @@ const askSlice = createSlice({
 export const {
   askDialogOpened,
   askDialogClosed,
+  askDialogShown,
   askMarked,
   askStartSucceeded,
   askStartFailed,

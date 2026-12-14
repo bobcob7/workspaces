@@ -20,7 +20,7 @@ import { ReportView } from "./ReportView";
 import { defaultTriage, fetchReport, reportKey, reviewViewed, tabChosen, type DetailTab } from "./reportsSlice";
 import { useEnvironmentBlock } from "./remote";
 import { ReviewCard } from "./ReviewCard";
-import { askAboutPr, dismissPr, fetchPlan, openStartDialog, restorePr, startReview, watchedOpened } from "./reviewsSlice";
+import { askClicked, dismissPr, fetchPlan, openStartDialog, restorePr, startReview, watchedOpened } from "./reviewsSlice";
 import styles from "./ReviewsPane.module.css";
 
 const commands = /(brew install gh|gh auth login)/;
@@ -136,7 +136,7 @@ const PrHeader = ({ pr, review }: PrHeaderProps): JSX.Element => {
       label: "Ask Claude",
       icon: <ChatIcon />,
       busy: false,
-      onSelect: () => void dispatch(askAboutPr(pr)),
+      onSelect: () => void dispatch(askClicked(pr)),
     },
     { id: "open", label: openOnForge(pr.forge), onSelect: () => void api.openExternal(pr.url) },
   ];

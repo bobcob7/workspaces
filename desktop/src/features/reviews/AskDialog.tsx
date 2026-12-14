@@ -179,7 +179,7 @@ export const AskDialog = (): JSX.Element => {
   const elapsed = t0 === undefined ? 0 : Math.max(0, Math.floor((now - t0) / 1000));
   const title = dialog === null ? "Ask Claude" : `Ask Claude about ${dialog.about}`;
   return (
-    <Drawer open={dialog !== null} title={title} onClose={() => dispatch(askDialogClosed())}>
+    <Drawer open={dialog !== null && !dialog.hidden} title={title} onClose={() => dispatch(askDialogClosed())}>
       {dialog !== null ? <AskBody dialog={dialog} elapsed={elapsed} /> : null}
     </Drawer>
   );

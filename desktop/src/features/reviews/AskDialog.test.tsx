@@ -7,7 +7,7 @@ import { renderWithStore } from "../../test/render";
 import { attachKey } from "../terminals/terminalsSlice";
 import { AskDialog } from "./AskDialog";
 import { sectionChosen } from "../ui/uiSlice";
-import { askDialogOpened, askMarked, askStartSucceeded } from "./askSlice";
+import { askDialogOpened, askMarked, askStartSucceeded, askTimingsLoaded } from "./askSlice";
 import { askAboutPr, fetchReviews } from "./reviewsSlice";
 
 const started: AskStarted = { id: "ask-buff-bear-42-3f2a9c1-0a1b2c3d", session: "5f6e7d8c", path: "/w/a", already: false };
@@ -47,6 +47,74 @@ describe("AskDialog", () => {
     await waitFor(() => expect(host.send).toHaveBeenCalledWith(attachKey("5f6e7d8c"), "what changed?"), { timeout: 5000 });
     expect(store.getState().ui.section).toBe("agents");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("sends a question with Ctrl+Enter once Claude is ready", async () => {
+    const host = fakeHost();
+    const store = testStore({ terminals: host });
+    openDialog(store, 1000);
+    store.dispatch(askStartSucceeded({ started, at: 1040 }));
+    renderWithStore(<AskDialog />, store);
+    await userEvent.type(screen.getByLabelText("Your question"), "what changed?");
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await waitFor(() => expect(host.send).toHaveBeenCalledWith(attachKey("5f6e7d8c"), "what changed?"), { timeout: 5000 });
+  });
+
+  it("holds a question sent with Ctrl+Enter while Claude starts", async () => {
+    const { api, resolve } = deferredStart();
+    const host = fakeHost();
+    const store = testStore({ api, terminals: host });
+    renderWithStore(<AskDialog />, store);
+    act(() => {
+      void store.dispatch(askAboutPr(pullRequest()));
+    });
+    await userEvent.type(screen.getByLabelText("Your question"), "what changed?");
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    expect(store.getState().ask.dialog?.held).toBe("what changed?");
+    expect(host.send).not.toHaveBeenCalled();
+    resolve(started);
+    await waitFor(() => expect(host.send).toHaveBeenCalledWith(attachKey("5f6e7d8c"), "what changed?"), { timeout: 5000 });
+  });
+
+  it("lists the workspace and session steps when the timings have them", () => {
+    const store = testStore();
+    openDialog(store, 1000);
+    store.dispatch(askStartSucceeded({ started, at: 1040 }));
+    store.dispatch(
+      askTimingsLoaded({
+        v: 1,
+        workspace: started.id,
+        ws: { ws_started: 1000, workspace_ready: 1250, session_started: 1300 },
+        desktop: {},
+      }),
+    );
+    renderWithStore(<AskDialog />, store);
+    expect(within(screen.getByText("Workspace ready").closest("li") as HTMLElement).getByText("250 ms")).toBeInTheDocument();
+    expect(
+      within(screen.getByText("Claude accepted the session").closest("li") as HTMLElement).getByText("50 ms"),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the first answer token with its time once Claude has answered", () => {
+    const store = testStore();
+    openDialog(store, 1000);
+    store.dispatch(askStartSucceeded({ started, at: 1040 }));
+    store.dispatch(askMarked({ mark: "first_token", at: 2500 }));
+    renderWithStore(<AskDialog />, store);
+    const row = screen.getByText("First answer token").closest("li") as HTMLElement;
+    expect(within(row).getByText("+1500 ms")).toBeInTheDocument();
+    expect(within(row).queryByRole("progressbar", { hidden: true })).not.toBeInTheDocument();
+    expect(screen.queryByText("waiting for Claude")).not.toBeInTheDocument();
+  });
+
+  it("waits for Claude's first answer token before marking it done", () => {
+    const store = testStore();
+    openDialog(store, 1000);
+    store.dispatch(askStartSucceeded({ started, at: 1040 }));
+    renderWithStore(<AskDialog />, store);
+    const row = screen.getByText("First answer token").closest("li") as HTMLElement;
+    expect(within(row).getByText("waiting for Claude")).toBeInTheDocument();
+    expect(within(row).getByRole("progressbar", { hidden: true })).toBeInTheDocument();
   });
 
   it("shows the start failure with a working Try again", async () => {
