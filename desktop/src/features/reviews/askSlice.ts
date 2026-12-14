@@ -177,14 +177,13 @@ const askSlice = createSlice({
         hidden: false,
         sending: false,
       };
-      state.closed = null;
     },
     askDialogClosed: (state) => {
       if (state.dialog?.phase === "starting") {
         state.dialog.hidden = true;
         return;
       }
-      if (state.dialog?.started) state.closed = { started: state.dialog.started, marks: state.dialog.marks };
+      state.closed = state.dialog?.started ? { started: state.dialog.started, marks: state.dialog.marks } : null;
       state.dialog = null;
     },
     askDialogShown: (state) => {
@@ -246,9 +245,8 @@ const askSlice = createSlice({
         if (state.dialog === null || state.dialog.phase !== "ready") return;
         state.dialog.sending = false;
         state.dialog.error = action.payload ?? toAppError(action.error);
-        // The dialog may have been closed while the question was held: show the failure, and keep the question.
+        // The dialog may have been closed while the question was held: show the failure again (the draft still holds the question).
         state.dialog.hidden = false;
-        if (state.dialog.draft.trim() === "") state.dialog.draft = action.meta.arg;
       });
   },
 });

@@ -8,6 +8,7 @@ import {
   askDialogClosed,
   askDialogOpened,
   askDraftChanged,
+  askStartFailed,
   askStartSucceeded,
   firstTokenPoll,
   firstTokenWindow,
@@ -230,6 +231,25 @@ describe("watchFirstToken", () => {
     await vi.advanceTimersByTimeAsync(1000);
     store.dispatch(askDialogClosed());
     store.dispatch(askDialogOpened({ prKey: "other#1", about: "o/r#1", t0: 5 }));
+    const calls = vi.mocked(api.readTranscript).mock.calls.length;
+    await vi.advanceTimersByTimeAsync(5000);
+    await watch;
+    expect(api.readTranscript).toHaveBeenCalledTimes(calls);
+  });
+
+  it("stops polling an earlier agent once a later ask closes without one", async () => {
+    vi.useFakeTimers();
+    const api = fakeApi();
+    const store = testStore({ api });
+    open(store);
+    store.dispatch(askStartSucceeded({ started, at: 2000 }));
+    const watch = store.dispatch(watchFirstToken());
+    await vi.advanceTimersByTimeAsync(10);
+    store.dispatch(askDialogClosed());
+    store.dispatch(askDialogOpened({ prKey: "other#1", about: "o/r#1", t0: 5 }));
+    store.dispatch(askStartFailed({ code: "ws_timeout", message: "slow" }));
+    store.dispatch(askDialogClosed());
+    expect(store.getState().ask.dialog).toBeNull();
     const calls = vi.mocked(api.readTranscript).mock.calls.length;
     await vi.advanceTimersByTimeAsync(5000);
     await watch;
