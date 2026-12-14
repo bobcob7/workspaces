@@ -89,6 +89,7 @@ session_marks() {
 		   first_answer: (($texts | last.ts) | if . == null then null else . - $p end),
 		   parked_at: (if $open == null then null else $open.name end),
 		   parked_after: (if $open == null then null else $open.ts - $p end),
+		   last_event: (($ev | last.ts) - $p),
 		   tools: ($uses | map(.name) | length)}' "$1"
 }
 
@@ -106,7 +107,10 @@ run_ask() {
 	if [ -z "$file" ]; then
 		emit_row "$row" "$variant" "$i" "$short" "$settled" null null
 	else
-		marks=$(session_marks "$file")
+		# A parked session has not answered: first_answer is its first text. The
+		# call it parked on is not in the transcript until it is approved.
+		marks=$(session_marks "$file" | jq -c --arg s "$settled" 'if ($s | startswith("waiting")) then
+			.first_answer = null | .parked_at = (.parked_at // "next call (not in transcript)") | .parked_after = (.parked_after // .last_event) else . end')
 		modes=$(permission_modes "$file" | tr '\n' ',' | sed 's/,$//')
 		emit_row "$row" "$variant" "$i" "$short" "$settled" "$marks" "\"$modes\""
 	fi
@@ -143,12 +147,11 @@ m1() {
 		file=$STATE_DIR/$id/timings.json
 		local session
 		session=$(printf '%s' "$out" | jq -r '.session // empty')
-		[ -z "$session" ] || register session "${session:0:8}"
 		local marks=null
 		[ -f "$file" ] && marks=$(jq -c '{ws_started: .ws.ws_started, workspace_ready: .ws.workspace_ready, session_started: .ws.session_started,
 			workspace_phase: (.ws.workspace_ready - .ws.ws_started), session_phase: (.ws.session_started - .ws.workspace_ready)}' "$file")
 		emit_row m1 spawn "$i" "${session:0:8}" "wall_ms=$wall" "$(jq -cn --argjson m "$marks" --argjson w "$wall" '{spawn_wall: $w, timings: $m}')" null
-		[ -z "$session" ] || { claude stop "${session:0:8}" >/dev/null 2>&1 || true; claude rm "${session:0:8}" >/dev/null 2>&1 || true; }
+		# ws machine rm stops the session itself; stopping it first makes rm fail.
 		"$WS_BIN" machine rm "$id" >/dev/null 2>&1 || true
 	done
 }
@@ -222,10 +225,10 @@ report() {
 		    ($r[] | "| \(.i) | \(.marks.dialog_painted_minus_t0_ms) | \(.marks.click_to_dialog_ms) |"),
 		    "| median | \([$r[].marks.dialog_painted_minus_t0_ms] | med) | \([$r[].marks.click_to_dialog_ms] | med) |",
 		    "| max | \([$r[].marks.dialog_painted_minus_t0_ms] | max) | \([$r[].marks.click_to_dialog_ms] | max) |" ),
-		( [.[] | select(.row == "m2" and .marks.handbook_done != null and .marks.first_answer != null)] as $r | select($r | length > 0)
-		  | "\n### 3a derived: first_answer - handbook turn (m2 rows that did not park)\n", "| i | first_answer | handbook turn | derived |", "|---|---|---|---|",
-		    ($r[] | "| \(.i) | \(.marks.first_answer) | \(.marks.handbook_done) | \(.marks.first_answer - .marks.handbook_done) |"),
-		    "| median handbook turn | \([$r[].marks.handbook_done] | med) | | |" )
+		( [.[] | select((.row == "m2" or .row == "m2auto") and .marks.handbook_done != null and .marks.first_answer != null)] as $r | select($r | length > 0)
+		  | "\n### 3a derived: first_answer - handbook turn (rows that did not park)\n", "| row | i | first_answer | handbook turn | derived |", "|---|---|---|---|---|",
+		    ($r[] | "| \(.row) | \(.i) | \(.marks.first_answer) | \(.marks.handbook_done) | \(.marks.first_answer - .marks.handbook_done) |"),
+		    "| median | | \([$r[].marks.first_answer] | med) | \([$r[].marks.handbook_done] | med) | \([$r[] | .marks.first_answer - .marks.handbook_done] | med) |" )
 	' "$f"
 }
 
