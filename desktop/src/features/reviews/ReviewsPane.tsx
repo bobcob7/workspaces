@@ -103,7 +103,6 @@ const PrHeader = ({ pr, review }: PrHeaderProps): JSX.Element => {
       : review.requester ?? s.reports.byKey[reportKey(pr.repo, review.sha, review.environment)]?.report?.review?.requester ?? null,
   );
   const busy = useAppSelector((s) => s.reviews.busy.includes(pr.key));
-  const asking = useAppSelector((s) => s.reviews.asking.includes(pr.key));
   const reviewing = pr.group === "reviewing";
   const reviewedAtHead = pr.group === "reviewed" && !pr.outOfDate;
   const updatedLater = age(pr.updatedAt) !== age(pr.createdAt);
@@ -134,9 +133,9 @@ const PrHeader = ({ pr, review }: PrHeaderProps): JSX.Element => {
     ...(primary === null ? [] : [primary]),
     {
       id: "ask",
-      label: asking ? "Starting…" : "Ask Claude",
+      label: "Ask Claude",
       icon: <ChatIcon />,
-      busy: asking,
+      busy: false,
       onSelect: () => void dispatch(askAboutPr(pr)),
     },
     { id: "open", label: openOnForge(pr.forge), onSelect: () => void api.openExternal(pr.url) },

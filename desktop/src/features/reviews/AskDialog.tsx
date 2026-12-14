@@ -1,0 +1,186 @@
+import { Alert, Button, CircularProgress, TextField } from "@mui/material";
+import { useEffect, useState, type JSX, type KeyboardEvent } from "react";
+import type { AskMark } from "../../api";
+import { useAppDispatch, useAppSelector } from "../../store";
+import { Drawer } from "../../ui/Drawer";
+import { CheckIcon } from "../../ui/icons";
+import { sectionChosen, selected } from "../ui/uiSlice";
+import { askDialogClosed, askDraftChanged, askMarked, sendAskQuestion, type AskDialogState } from "./askSlice";
+import { askAboutPr } from "./reviewsSlice";
+import styles from "./AskDialog.module.css";
+
+type Marks = Readonly<Partial<Record<AskMark, number>>>;
+
+const sinceStart = (at: number, t0: number): string => `+${Math.round(at - t0)} ms`;
+
+/** Timing rows for the debug pane: every known mark, workspace marks included, sorted by time. */
+const timingRows = (dialog: AskDialogState): readonly (readonly [string, number])[] => {
+  const desktop: Marks = { ...dialog.timings?.desktop, ...dialog.marks };
+  const rows: [string, number][] = [];
+  for (const [name, at] of Object.entries(desktop)) {
+    if (at !== undefined) rows.push([name, at]);
+  }
+  const ws = dialog.timings?.ws;
+  if (ws) {
+    rows.push(["ws_started", ws.ws_started], ["workspace_ready", ws.workspace_ready], ["session_started", ws.session_started]);
+  }
+  return rows.sort((a, b) => a[1] - b[1]);
+};
+
+const Phase = ({ done, label, detail }: { readonly done: boolean; readonly label: string; readonly detail: JSX.Element | string }): JSX.Element => (
+  <li className={styles.phase}>
+    <span className={styles.phaseIcon} aria-hidden="true">
+      {done ? <CheckIcon /> : <CircularProgress size={16} />}
+    </span>
+    <span className={styles.phaseText}>
+      <span>{label}</span>
+      <span className={styles.muted}>{detail}</span>
+    </span>
+  </li>
+);
+
+const AskBody = ({ dialog, elapsed }: { readonly dialog: AskDialogState; readonly elapsed: number }): JSX.Element => {
+  const dispatch = useAppDispatch();
+  const pr = useAppSelector((s) => s.reviews.view?.prs.find((p) => p.key === dialog.prKey));
+  const t0 = dialog.marks.t0 ?? 0;
+  const ready = dialog.phase === "ready";
+  const failed = dialog.phase === "failed";
+  const starting = dialog.phase === "starting";
+  const ws = dialog.timings?.ws ?? null;
+  const firstToken = dialog.marks.first_token ?? dialog.timings?.desktop.first_token;
+  const ipc = dialog.marks.ipc_returned;
+  const canSend = !failed && dialog.draft.trim() !== "";
+  const send = (): void => {
+    if (!canSend) return;
+    void dispatch(sendAskQuestion(dialog.draft));
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      send();
+    }
+  };
+  const openConversation = (): void => {
+    if (dialog.started === null) return;
+    dispatch(sectionChosen("agents"));
+    dispatch(selected(dialog.started.id));
+    dispatch(askDialogClosed());
+  };
+  const copyTimings = (): void => {
+    void navigator.clipboard.writeText(JSON.stringify(dialog.timings ?? dialog.marks, null, 2)).catch(() => undefined);
+  };
+  return (
+    <div className={styles.form}>
+      <ol className={styles.phases}>
+        {starting || ready ? (
+          <Phase
+            done={ready}
+            label="Creating the workspace and starting Claude"
+            detail={ready && ipc !== undefined ? `${Math.round(ipc - t0)} ms` : `${elapsed} s`}
+          />
+        ) : null}
+        {ready && ws !== null ? (
+          <>
+            <Phase done label="Workspace ready" detail={`${Math.round(ws.workspace_ready - ws.ws_started)} ms`} />
+            <Phase done label="Claude accepted the session" detail={`${Math.round(ws.session_started - ws.workspace_ready)} ms`} />
+          </>
+        ) : null}
+        {ready ? <Phase done label="Ready for your question" detail="" /> : null}
+        {ready ? (
+          <Phase
+            done={firstToken !== undefined}
+            label="First answer token"
+            detail={firstToken !== undefined ? sinceStart(firstToken, t0) : "waiting for Claude"}
+          />
+        ) : null}
+      </ol>
+      {dialog.error !== null ? <Alert severity="error">{dialog.error.message}</Alert> : null}
+      <TextField
+        label="Your question"
+        multiline
+        minRows={3}
+        maxRows={8}
+        fullWidth
+        value={dialog.draft}
+        disabled={failed}
+        onChange={(e) => dispatch(askDraftChanged(e.target.value))}
+        onKeyDown={onKeyDown}
+        slotProps={{ inputLabel: { shrink: true } }}
+      />
+      {starting ? (
+        <span className={styles.muted}>Claude is starting; your question is sent as soon as it's ready.</span>
+      ) : null}
+      <div className={styles.actions}>
+        {failed ? (
+          <>
+            <Button className={styles.tap} onClick={() => dispatch(askDialogClosed())}>
+              Close
+            </Button>
+            <Button
+              className={styles.tap}
+              variant="contained"
+              disabled={pr === undefined}
+              onClick={() => {
+                if (pr !== undefined) void dispatch(askAboutPr(pr));
+              }}
+            >
+              Try again
+            </Button>
+          </>
+        ) : (
+          <>
+            {ready ? (
+              <Button className={styles.tap} onClick={openConversation}>
+                Open conversation
+              </Button>
+            ) : null}
+            <Button className={styles.tap} variant="contained" disabled={!canSend} onClick={send}>
+              {starting ? "Send when ready" : "Send"}
+            </Button>
+          </>
+        )}
+      </div>
+      <details className={styles.timings}>
+        <summary className={styles.tap}>Timings</summary>
+        <ul className={styles.timingList}>
+          {timingRows(dialog).map(([name, at]) => (
+            <li key={name} className={styles.timingRow}>
+              <code>{name}</code>
+              <span>{sinceStart(at, t0)}</span>
+            </li>
+          ))}
+        </ul>
+        <Button className={styles.tap} onClick={copyTimings}>
+          Copy JSON
+        </Button>
+      </details>
+    </div>
+  );
+};
+
+/** Ask Claude about a pull request: the workspace and session start here, and the question is typed once Claude is ready. */
+export const AskDialog = (): JSX.Element => {
+  const dispatch = useAppDispatch();
+  const dialog = useAppSelector((s) => s.ask.dialog);
+  const t0 = dialog?.marks.t0;
+  const starting = dialog?.phase === "starting";
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!starting) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [starting]);
+  useEffect(() => {
+    if (t0 === undefined) return;
+    const frame = requestAnimationFrame(() => dispatch(askMarked({ mark: "dialog_painted", at: Date.now() })));
+    return () => cancelAnimationFrame(frame);
+  }, [dispatch, t0]);
+  const elapsed = t0 === undefined ? 0 : Math.max(0, Math.floor((now - t0) / 1000));
+  const title = dialog === null ? "Ask Claude" : `Ask Claude about ${dialog.about}`;
+  return (
+    <Drawer open={dialog !== null} title={title} onClose={() => dispatch(askDialogClosed())}>
+      {dialog !== null ? <AskBody dialog={dialog} elapsed={elapsed} /> : null}
+    </Drawer>
+  );
+};

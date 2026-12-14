@@ -6,6 +6,7 @@ import { entry, fakeApi, pullRequest, reviewRun, reviewsView, testStore } from "
 import { renderWithStore } from "../../test/render";
 import { ToastHostContainer } from "../ui/ToastHostContainer";
 import { fetchEntries } from "../agents/agentsSlice";
+import { AskDialog } from "./AskDialog";
 import { StartReviewDialog } from "./StartReviewDialog";
 import { fetchReviews, reviewSelected } from "./reviewsSlice";
 import { ReviewsPane } from "./ReviewsPane";
@@ -147,6 +148,24 @@ describe("ReviewsPane", () => {
     renderPane(reviewsView(), api);
     await userEvent.click(screen.getByRole("button", { name: "Ask Claude" }));
     expect(api.reviewsAsk).toHaveBeenCalledWith("github.com/bobcob7/buff-bear", 42);
+  });
+
+  it("opens the Ask dialog at once and leaves the Ask Claude button enabled", async () => {
+    const view = reviewsView({ prs: [pullRequest()] });
+    const api = fakeApi({ reviewsAsk: vi.fn(() => new Promise<never>(() => undefined)) });
+    const store = testStore({ api });
+    store.dispatch(fetchReviews.fulfilled(view, "req"));
+    store.dispatch(reviewSelected(view.prs[0]?.key ?? null));
+    renderWithStore(
+      <>
+        <ReviewsPane />
+        <AskDialog />
+      </>,
+      store,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Ask Claude" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ask Claude", hidden: true })).toBeEnabled();
   });
 
   it("offers Ask Claude on a dismissed pull request too", () => {
