@@ -65,14 +65,34 @@ func TestApp_newClaudeCmd(t *testing.T) {
 		assert.NoError(t, cmd.Args(cmd, args))
 	})
 	t.Run("refuses --settings without a spec", func(t *testing.T) {
-		cmd, args := newCmd(t, "--", "--settings", "{}")
+		cmd, args := newCmd(t, "--", "--settings", "s.json")
 		requireUsageError(t, cmd.Args(cmd, args))
 	})
 	t.Run("refuses --settings after --", func(t *testing.T) {
-		cmd, args := newCmd(t, "buff-bear", "--", "--settings", "{}", "a prompt")
+		cmd, args := newCmd(t, "buff-bear", "--", "--settings", "s.json", "a prompt")
 		err := cmd.Args(cmd, args)
 		requireUsageError(t, err)
 		assert.ErrorIs(t, err, claude.ErrSettingsArg)
+	})
+	t.Run("accepts inline --settings JSON", func(t *testing.T) {
+		cmd, args := newCmd(t, "buff-bear", "--", "--settings", "{}", "a prompt")
+		assert.NoError(t, cmd.Args(cmd, args))
+	})
+	t.Run("refuses --settings for the claude-headless runner", func(t *testing.T) {
+		cmd, args := newCmd(t, "--runner", "claude-headless", "--", "--settings", "{}", "x")
+		requireUsageError(t, cmd.Args(cmd, args))
+	})
+	t.Run("refuses --settings for the ws runner", func(t *testing.T) {
+		cmd, args := newCmd(t, "--runner", "ws", "--", "--settings", "{}", "x")
+		requireUsageError(t, cmd.Args(cmd, args))
+	})
+	t.Run("refuses --settings on a remote env", func(t *testing.T) {
+		cmd, args := newCmd(t, "--env", "box", "--", "--settings", "{}", "x")
+		requireUsageError(t, cmd.Args(cmd, args))
+	})
+	t.Run("accepts --settings on the local env", func(t *testing.T) {
+		cmd, args := newCmd(t, "--env", "local", "--", "--settings", "{}", "x")
+		assert.NoError(t, cmd.Args(cmd, args))
 	})
 	t.Run("runs", func(t *testing.T) {
 		e := newClaudeEnv(t)

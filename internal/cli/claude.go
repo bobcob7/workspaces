@@ -120,8 +120,24 @@ func claudeAgentResult(claudeArgs []string) func(claudeResult) any {
 func claudeRunnerArgs(opts *claudeOptions) cobra.PositionalArgs {
 	return func(cmd *cobra.Command, args []string) error {
 		_, after := splitAtDash(cmd, args)
+		if err := checkClaudeSettings(opts.runner, opts.env, after); err != nil {
+			return err
+		}
 		return checkClaudeRunner(opts.runner, opts.endpoint, after)
 	}
+}
+
+// checkClaudeSettings is usage when after carries a --settings but the agent
+// isn't a local claude --bg session, which is the only one that passes it on.
+func checkClaudeSettings(runner, env string, after []string) error {
+	caller, _, err := claude.SplitSettings(after)
+	if err != nil || caller == nil {
+		return nil
+	}
+	if (runner != "" && runner != config.RunnerClaude) || (env != "" && env != localEnvironment) {
+		return usageErrorf("--settings is only passed to a local claude --bg session")
+	}
+	return nil
 }
 
 // checkClaudeRunner is usage unless the runner's arguments fit it: a ws agent

@@ -75,6 +75,16 @@ func TestClient_Start(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotContains(t, args(), "--disallowedTools")
 	})
+	t.Run("merges the caller's inline --settings", func(t *testing.T) {
+		t.Parallel()
+		environ, args := argsFile(t)
+		c := New(discardLogger(), fakeClaude(t, recordArgs+"; printf '%s' '"+backgroundedOutput+"'"), environ)
+		_, err := c.Start(t.Context(), StartOptions{Dir: t.TempDir(), Name: "x", Args: []string{"--model", "opus", "--settings", `{"a":1}`, "fix it"}})
+		require.NoError(t, err)
+		assert.Equal(t, []string{
+			"--bg", "-n", "x", "--settings", `{"a":1,"worktree":{"bgIsolation":"none"}}`, "--model", "opus", "fix it",
+		}, args())
+	})
 	t.Run("no name", func(t *testing.T) {
 		t.Parallel()
 		environ, args := argsFile(t)
@@ -147,7 +157,7 @@ func TestClient_Start(t *testing.T) {
 		t.Parallel()
 		environ, count := countCalls(t)
 		c := New(discardLogger(), fakeClaude(t, "echo ran"), environ)
-		_, err := c.Start(t.Context(), StartOptions{Dir: t.TempDir(), Args: []string{"--settings", "{}", "fix it"}})
+		_, err := c.Start(t.Context(), StartOptions{Dir: t.TempDir(), Args: []string{"--settings", "s.json", "fix it"}})
 		require.ErrorIs(t, err, ErrSettingsArg)
 		assert.Zero(t, count(), "claude didn't run")
 	})
@@ -202,27 +212,6 @@ func TestClient_Start(t *testing.T) {
 
 func TestPeerTools(t *testing.T) {
 	assert.Equal(t, []string{"SendMessage", "ListAgents"}, PeerTools())
-}
-
-func TestHasSettingsArg(t *testing.T) {
-	t.Run("separate value", func(t *testing.T) {
-		assert.True(t, hasSettingsArg([]string{"--model", "opus", "--settings", "s.json"}))
-	})
-	t.Run("joined value", func(t *testing.T) {
-		assert.True(t, hasSettingsArg([]string{`--settings={"a":1}`}))
-	})
-	t.Run("none", func(t *testing.T) {
-		assert.False(t, hasSettingsArg([]string{"--model", "opus", "fix it"}))
-	})
-	t.Run("a similar option", func(t *testing.T) {
-		assert.False(t, hasSettingsArg([]string{"--settings-file", "x", "--setting-sources", "user"}))
-	})
-	t.Run("after --", func(t *testing.T) {
-		assert.False(t, hasSettingsArg([]string{"--", "--settings"}))
-	})
-	t.Run("empty", func(t *testing.T) {
-		assert.False(t, hasSettingsArg(nil))
-	})
 }
 
 func TestParseBackgrounded(t *testing.T) {
@@ -309,8 +298,9 @@ func TestIdleAfter(t *testing.T) {
 }
 
 func TestCheckArgs(t *testing.T) {
-	t.Run("refuses --settings", func(t *testing.T) {
-		assert.ErrorIs(t, CheckArgs([]string{"--settings", "{}"}), ErrSettingsArg)
+	t.Run("refuses a settings file", func(t *testing.T) {
+		assert.ErrorIs(t, CheckArgs([]string{"--settings", "s.json"}), ErrSettingsArg)
+		assert.NoError(t, CheckArgs([]string{"--settings", "{}"}))
 	})
 	t.Run("accepts other arguments", func(t *testing.T) {
 		assert.NoError(t, CheckArgs([]string{"--model", "opus", "fix it"}))
