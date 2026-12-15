@@ -128,7 +128,7 @@
 }
 
 .denied {
-  color: var(--color-warning, var(--color-text-muted));
+  color: var(--color-warning);
 }
 
 /* Once ready, the finished phases fold into one line so the message box stays on screen. */
@@ -151,7 +151,7 @@
 .compose {
   position: sticky;
   bottom: 0;
-  z-index: 1;
+  z-index: var(--z-raised);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
