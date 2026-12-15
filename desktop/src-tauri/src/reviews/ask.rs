@@ -632,6 +632,8 @@ mod tests {
             "git -C r -c core.fsmonitor=sh status",
             "git log -c core.pager=sh",
             "git --config-env=core.pager=X log",
+            "git log --config-env=core.pager=X",
+            "git show -Osh HEAD",
             "git --exec-path=/tmp log",
             "git log --exec-path=/tmp",
             "GIT_EXTERNAL_DIFF=sh git diff",
