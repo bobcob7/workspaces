@@ -38,11 +38,13 @@ type Limit struct {
 //
 //nolint:tagliatelle // Claude Code's field names, not ws output (ADR 0016).
 type transcriptEntry struct {
-	Type          string    `json:"type"`
-	IsSidechain   bool      `json:"isSidechain"`
-	IsMeta        bool      `json:"isMeta"`
-	Timestamp     time.Time `json:"timestamp"`
-	APIError      string    `json:"apiError"`
+	Type          string          `json:"type"`
+	IsSidechain   bool            `json:"isSidechain"`
+	IsMeta        bool            `json:"isMeta"`
+	Timestamp     time.Time       `json:"timestamp"`
+	APIError      string          `json:"apiError"`
+	Operation     string          `json:"operation"`
+	Content       json.RawMessage `json:"content"`
 	APIErrorParam struct {
 		RateLimitInfo struct {
 			ResetsAt      int64  `json:"resetsAt"`
@@ -124,7 +126,9 @@ func lastModel(entries []transcriptEntry) string {
 }
 
 // Recorded reports whether s's transcript has a user message that is
-// exactly message, written at or after since.
+// message, or a queue-operation enqueue of it (a message typed while a turn
+// ran), written at or after since. Both sides are compared with their white
+// space collapsed.
 func (c *Client) Recorded(s *Session, message string, since time.Time) (bool, error) {
 	path, err := c.transcriptPath(s)
 	if err != nil || path == "" {
@@ -134,13 +138,34 @@ func (c *Client) Recorded(s *Session, message string, since time.Time) (bool, er
 	if err != nil {
 		return false, fmt.Errorf("reading the transcript of Claude Code session %s: %w", s.ID, err)
 	}
+	want := collapse(message)
 	for i := len(entries) - 1; i >= 0; i-- {
 		e := &entries[i]
-		if e.conversational() && e.Type == "user" && e.text() == message && !e.Timestamp.Before(since) {
+		if !e.Timestamp.Before(since) && (e.userText() == want || e.enqueued() == want) {
 			return true, nil
 		}
 	}
 	return false, nil
+}
+
+// collapse is s with each run of white space as one space, trimmed.
+func collapse(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// userText is the collapsed text of a conversational user entry, else "".
+func (e *transcriptEntry) userText() string {
+	if !e.conversational() || e.Type != "user" {
+		return ""
+	}
+	return collapse(e.text())
+}
+
+// enqueued is the collapsed content of a queue-operation enqueue entry, else "".
+func (e *transcriptEntry) enqueued() string {
+	var s string
+	if e.Type != "queue-operation" || e.Operation != "enqueue" || json.Unmarshal(e.Content, &s) != nil {
+		return ""
+	}
+	return collapse(s)
 }
 
 // conversational reports whether e is a message of the session's own

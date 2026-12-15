@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"time"
 )
 
@@ -95,7 +96,7 @@ func (c *Client) typeMessage(ctx context.Context, s *Session, control io.ReadWri
 		return ctx.Err()
 	}
 	since := time.Now().Truncate(time.Second).Add(-time.Second)
-	for _, step := range []string{message, "\r"} {
+	for _, step := range []string{pasted(message), "\r"} {
 		if err := pause(ctx, t.settle); err != nil {
 			return err
 		}
@@ -119,6 +120,16 @@ func (c *Client) typeMessage(ctx context.Context, s *Session, control io.ReadWri
 			return err
 		}
 	}
+}
+
+// pasted is message as it is typed: a message with a line break goes in as
+// one bracketed paste, so its newlines aren't taken as Enter. CRLF is
+// normalised to LF first.
+func pasted(message string) string {
+	if !strings.Contains(message, "\n") {
+		return message
+	}
+	return "\x1b[200~" + strings.ReplaceAll(message, "\r\n", "\n") + "\x1b[201~"
 }
 
 // watchPrompt reads everything claude attach draws on control, and closes

@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -232,6 +233,12 @@ func modelLine(model string) string {
 	return `{"type":"assistant","timestamp":"2026-10-28T23:32:00Z","message":{"model":"` + model + `","content":[{"type":"text","text":"done"}]}}`
 }
 
+// enqueueLine is a queue-operation entry.
+func enqueueLine(op, ts, content string) string {
+	b, _ := json.Marshal(content)
+	return `{"type":"queue-operation","operation":"` + op + `","timestamp":"` + ts + `","content":` + string(b) + `}`
+}
+
 func TestClient_Recorded(t *testing.T) {
 	t.Parallel()
 	since := time.Date(2026, 10, 28, 23, 31, 0, 0, time.UTC)
@@ -250,6 +257,33 @@ func TestClient_Recorded(t *testing.T) {
 		ok, err := c.Recorded(s, testMessage, since)
 		require.NoError(t, err)
 		assert.False(t, ok)
+	})
+	t.Run("a queue-operation enqueue of the message", func(t *testing.T) {
+		t.Parallel()
+		c, s, path := transcriptClient(t)
+		writeTranscript(t, path, enqueueLine("enqueue", "2026-10-28T23:31:05Z", "fix\nthe  login"))
+		ok, err := c.Recorded(s, "fix the login", since)
+		require.NoError(t, err)
+		assert.True(t, ok)
+	})
+	t.Run("not a remove, an older enqueue or another message", func(t *testing.T) {
+		t.Parallel()
+		c, s, path := transcriptClient(t)
+		writeTranscript(t, path,
+			enqueueLine("remove", "2026-10-28T23:31:05Z", testMessage),
+			enqueueLine("enqueue", "2026-10-28T23:30:59Z", testMessage),
+			enqueueLine("enqueue", "2026-10-28T23:31:05Z", "other"))
+		ok, err := c.Recorded(s, testMessage, since)
+		require.NoError(t, err)
+		assert.False(t, ok)
+	})
+	t.Run("white space differences in a user entry don't matter", func(t *testing.T) {
+		t.Parallel()
+		c, s, path := transcriptClient(t)
+		writeTranscript(t, path, userLine("2026-10-28T23:31:00Z", "a\\nb"))
+		ok, err := c.Recorded(s, "a b", since)
+		require.NoError(t, err)
+		assert.True(t, ok)
 	})
 	t.Run("not without a transcript", func(t *testing.T) {
 		t.Parallel()
