@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -13,6 +14,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/claude"
 	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/lifetime"
+	"github.com/bobcob7/workspaces/internal/lockfile"
 )
 
 func runSendCmd(t *testing.T, e *mockedApp, args ...string) int {
@@ -89,6 +91,66 @@ func TestSend(t *testing.T) {
 		require.Equal(t, exitUsage, runSendCmd(t, e, "--json", "a", strings.Repeat("x", maxSendBytes+1)))
 		assert.Empty(t, *sent)
 	})
+	t.Run("text exactly 64 KiB is sent", func(t *testing.T) {
+		e, sent := sendApp(t)
+		text := strings.Repeat("x", maxSendBytes)
+		require.Equal(t, exitOK, runSendCmd(t, e, "--json", "a", text), e.stderr.String())
+		assert.Equal(t, []string{text}, *sent)
+	})
+	t.Run("TEXT together with --file is a usage error", func(t *testing.T) {
+		e, sent := sendApp(t)
+		path := filepath.Join(t.TempDir(), "m.txt")
+		require.NoError(t, os.WriteFile(path, []byte("from a file"), 0o600))
+		require.Equal(t, exitUsage, runSendCmd(t, e, "--json", "a", "text", "--file", path))
+		assert.Contains(t, e.stderr.String(), "not both")
+		assert.Empty(t, *sent)
+	})
+	t.Run("a --file over 64 KiB is a usage error", func(t *testing.T) {
+		e, sent := sendApp(t)
+		path := filepath.Join(t.TempDir(), "big.txt")
+		require.NoError(t, os.WriteFile(path, []byte(strings.Repeat("x", maxSendBytes+1)), 0o600))
+		require.Equal(t, exitUsage, runSendCmd(t, e, "--json", "a", "--file", path))
+		assert.Contains(t, e.stderr.String(), "over")
+		assert.Empty(t, *sent)
+	})
+	t.Run("a --file of exactly 64 KiB is sent", func(t *testing.T) {
+		e, sent := sendApp(t)
+		text := strings.Repeat("x", maxSendBytes)
+		path := filepath.Join(t.TempDir(), "max.txt")
+		require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
+		require.Equal(t, exitOK, runSendCmd(t, e, "--json", "a", "--file", path), e.stderr.String())
+		assert.Equal(t, []string{text}, *sent)
+	})
+	t.Run("a missing --file is a usage error", func(t *testing.T) {
+		e, sent := sendApp(t)
+		require.Equal(t, exitUsage, runSendCmd(t, e, "--json", "a", "--file", filepath.Join(t.TempDir(), "nope")))
+		assert.Empty(t, *sent)
+	})
+	for name, sess := range map[string]*lifetime.Session{
+		"a ws-runner agent session": {Kind: lifetime.KindAgent, Runner: lifetime.RunnerWS, ID: "s1"},
+		"a non-agent session":       {Kind: lifetime.KindShell, ID: "s1"},
+		"an empty session id":       {Kind: lifetime.KindAgent, Runner: lifetime.RunnerClaude, ID: ""},
+	} {
+		t.Run(name+" is a usage error with nothing sent", func(t *testing.T) {
+			e, sent := sendApp(t)
+			e.lifetime.ListFunc = func(context.Context) (lifetime.Listing, error) {
+				tree := machineTree()
+				entries := make([]lifetime.Entry, 0, len(tree))
+				for i := range tree {
+					entry := lifetime.Entry{Workspace: tree[i]}
+					if tree[i].ID == "a" {
+						cp := *sess
+						entry.Session = &cp
+					}
+					entries = append(entries, entry)
+				}
+				return lifetime.Listing{Workspaces: entries}, nil
+			}
+			require.Equal(t, exitUsage, runSendCmd(t, e, "--json", "a", "hi"))
+			assert.Contains(t, e.stderr.String(), "a has no Claude Code session to send to")
+			assert.Empty(t, *sent)
+		})
+	}
 	t.Run("a workspace without a session is a usage error", func(t *testing.T) {
 		e, sent := sendApp(t)
 		require.Equal(t, exitUsage, runSendCmd(t, e, "--json", "b", "hi"))
@@ -120,5 +182,38 @@ func TestSend(t *testing.T) {
 	t.Run("an unknown workspace is not found", func(t *testing.T) {
 		e, _ := sendApp(t)
 		require.Equal(t, exitNotFound, runSendCmd(t, e, "--json", "nowhere", "hi"))
+	})
+}
+
+func TestSend_lock(t *testing.T) {
+	lockPath := func(e *mockedApp) string { return filepath.Join(e.app.paths.State, "a", "send.lock") }
+	t.Run("a send waits while send.lock is held, then proceeds", func(t *testing.T) {
+		e, sent := sendApp(t)
+		held, err := lockfile.Exclusive(t.Context(), lockPath(e))
+		require.NoError(t, err)
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		defer cancel()
+		code := e.app.execute(ctx, e.app.newRootCmd(), []string{"send", "--json", "a", "hi"})
+		assert.NotEqual(t, exitOK, code)
+		assert.Empty(t, *sent, "Send ran while the lock was held")
+		held()
+		require.Equal(t, exitOK, runSendCmd(t, e, "--json", "a", "hi"), e.stderr.String())
+		assert.Equal(t, []string{"hi"}, *sent)
+	})
+	t.Run("the lock is released after a send, delivered or not", func(t *testing.T) {
+		e, _ := sendApp(t)
+		require.Equal(t, exitOK, runSendCmd(t, e, "--json", "a", "hi"), e.stderr.String())
+		unlock, ok, err := lockfile.TryExclusive(lockPath(e))
+		require.NoError(t, err)
+		require.True(t, ok, "send.lock still held after a send")
+		unlock()
+		cl, isMock := e.app.claude.(*claudeClientMock)
+		require.True(t, isMock)
+		cl.SendFunc = func(context.Context, *claude.Session, string) error { return claude.ErrNotDelivered }
+		runSendCmd(t, e, "--json", "a", "hi")
+		unlock, ok, err = lockfile.TryExclusive(lockPath(e))
+		require.NoError(t, err)
+		require.True(t, ok, "send.lock still held after a failed send")
+		unlock()
 	})
 }
