@@ -151,12 +151,12 @@ export const sendAskQuestion = createAppThunk<boolean, string>(
  */
 export const streamAsk = createAppThunk<void, void>("ask/stream", async (_arg, { getState, dispatch }) => {
   const first = getState().ask.dialog;
-  if (first?.phase !== "ready" || first.started === null || first.started.session === null) return;
+  if (first?.phase !== "ready" || first.hidden || first.started === null || first.started.session === null) return;
   const id = first.started.id;
   const sessionId = first.started.session;
   const current = (): boolean => {
     const dialog = getState().ask.dialog;
-    return dialog?.phase === "ready" && dialog.started?.id === id;
+    return dialog?.phase === "ready" && !dialog.hidden && dialog.started?.id === id;
   };
   while (current()) {
     const result = await dispatch(fetchConversation({ sessionId, workspaceId: null }));

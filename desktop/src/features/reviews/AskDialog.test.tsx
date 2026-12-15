@@ -99,6 +99,23 @@ describe("AskDialog", () => {
     expect(screen.getByLabelText("Your question")).toHaveValue("what changed?");
   });
 
+  it("cuts a long denial at 120 characters", async () => {
+    const text = `Permission to use Bash has been denied. ${"x".repeat(300)}`;
+    const items: readonly ConversationItem[] = [
+      { id: "tu1", at: null, kind: "toolUse", toolUseId: "x1", name: "Bash", summary: "gh", input: "{}" },
+      { id: "tr1", at: null, kind: "toolResult", toolUseId: "x1", text, isError: true },
+    ];
+    const api = fakeApi({ readTranscript: vi.fn(async () => ({ items, next: items.length, reset: false, dropped: 0, found: true, permissionMode: "auto" })) });
+    const store = testStore({ api });
+    openDialog(store, 1000);
+    store.dispatch(askStartSucceeded({ started, at: 1040 }));
+    renderWithStore(<AskDialog />, store);
+    void store.dispatch(streamAsk());
+    const row = await screen.findByText(/^Denied: gh — /);
+    expect(row.textContent).toBe(`Denied: gh — ${text.slice(0, 120)}`);
+    store.dispatch(askDialogClosed());
+  });
+
   it("shows the answer, one tool line and a one-line denial, and hides results and thinking", async () => {
     const items: readonly ConversationItem[] = [
       { id: "u1", at: null, kind: "user", text: "You are answering questions about a pull request. Long preamble." },

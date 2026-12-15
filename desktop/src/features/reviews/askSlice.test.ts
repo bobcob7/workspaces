@@ -400,6 +400,35 @@ describe("streamAsk", () => {
     store.dispatch(askDialogClosed());
   });
 
+  it("does not poll for a dialog that was hidden while starting", async () => {
+    vi.useFakeTimers();
+    const readTranscript = vi.fn(async () => transcript([]));
+    const store = testStore({ api: fakeApi({ readTranscript }) });
+    open(store);
+    store.dispatch(askDialogClosed());
+    expect(store.getState().ask.dialog?.hidden).toBe(true);
+    store.dispatch(askStartSucceeded({ started, at: 2000 }));
+    void store.dispatch(streamAsk());
+    await vi.advanceTimersByTimeAsync(askStreamPoll * 4);
+    expect(readTranscript).not.toHaveBeenCalled();
+  });
+
+  it("stops when the dialog shows another agent", async () => {
+    vi.useFakeTimers();
+    const readTranscript = vi.fn(async () => transcript([]));
+    const store = testStore({ api: fakeApi({ readTranscript }) });
+    open(store);
+    store.dispatch(askStartSucceeded({ started, at: 2000 }));
+    void store.dispatch(streamAsk());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(readTranscript).toHaveBeenCalledTimes(1);
+    open(store, 3000);
+    store.dispatch(askStartSucceeded({ started: { ...started, id: "ask-other", session: "other" }, at: 3500 }));
+    await vi.advanceTimersByTimeAsync(askStreamPoll * 4);
+    expect(readTranscript).toHaveBeenCalledTimes(1);
+    store.dispatch(askDialogClosed());
+  });
+
   it("starts when the agent is ready", async () => {
     vi.useFakeTimers();
     const readTranscript = vi.fn(async () => transcript([]));
