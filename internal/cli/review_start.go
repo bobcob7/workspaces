@@ -42,7 +42,7 @@ func (a *App) newReviewStartCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "start [OPTIONS] <SPEC> [-- <CLAUDE ARGS>... [<FOCUS>]]",
 		Short: "Start a review of a pull request or commit",
-		Args:  allArgs(oneSpecBeforeDash, claudeArgsAfterDash),
+		Args:  allArgs(oneSpecBeforeDash, noSettingsAfterDash),
 		RunE: runE(a.withConfig(func(cmd *cobra.Command, args []string) error {
 			specs, after := splitAtDash(cmd, args)
 			opts.spec = specs[0]

@@ -8,6 +8,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// sameText fails unless got is exactly want: key order and number text matter.
+func sameText(t *testing.T, want, got string) {
+	t.Helper()
+	require.Equal(t, want, got)
+}
+
 func TestMergeSettings(t *testing.T) {
 	merge := func(t *testing.T, in string) string {
 		t.Helper()
@@ -20,23 +26,23 @@ func TestMergeSettings(t *testing.T) {
 	t.Run("nil caller", func(t *testing.T) {
 		got, err := MergeSettings(nil)
 		require.NoError(t, err)
-		assert.Equal(t, `{"worktree":{"bgIsolation":"none"}}`, got)
+		sameText(t, `{"worktree":{"bgIsolation":"none"}}`, got)
 	})
 	t.Run("adds a sibling key sorted", func(t *testing.T) {
-		assert.Equal(t, `{"permissions":{"denyInsteadOfPrompting":true},"worktree":{"bgIsolation":"none"}}`,
+		sameText(t, `{"permissions":{"denyInsteadOfPrompting":true},"worktree":{"bgIsolation":"none"}}`,
 			merge(t, `{"permissions":{"denyInsteadOfPrompting":true}}`))
 	})
 	t.Run("ws wins and a sibling stays", func(t *testing.T) {
-		assert.Equal(t, `{"worktree":{"bgIsolation":"none","x":1}}`, merge(t, `{"worktree":{"bgIsolation":"worktree","x":1}}`))
+		assert.JSONEq(t, `{"worktree":{"bgIsolation":"none","x":1}}`, merge(t, `{"worktree":{"bgIsolation":"worktree","x":1}}`))
 	})
 	t.Run("a non-object worktree is replaced", func(t *testing.T) {
-		assert.Equal(t, `{"worktree":{"bgIsolation":"none"}}`, merge(t, `{"worktree":"oops"}`))
+		assert.JSONEq(t, `{"worktree":{"bgIsolation":"none"}}`, merge(t, `{"worktree":"oops"}`))
 	})
 	t.Run("numbers keep their text", func(t *testing.T) {
-		assert.Equal(t, `{"n":1.50,"worktree":{"bgIsolation":"none"}}`, merge(t, `{"n":1.50}`))
+		sameText(t, `{"n":1.50,"worktree":{"bgIsolation":"none"}}`, merge(t, `{"n":1.50}`))
 	})
 	t.Run("does not escape HTML", func(t *testing.T) {
-		assert.Equal(t, `{"a":"<&>","worktree":{"bgIsolation":"none"}}`, merge(t, `{"a":"<&>"}`))
+		sameText(t, `{"a":"<&>","worktree":{"bgIsolation":"none"}}`, merge(t, `{"a":"<&>"}`))
 	})
 }
 

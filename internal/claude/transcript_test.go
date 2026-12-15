@@ -235,7 +235,10 @@ func modelLine(model string) string {
 
 // enqueueLine is a queue-operation entry.
 func enqueueLine(op, ts, content string) string {
-	b, _ := json.Marshal(content)
+	b, err := json.Marshal(content)
+	if err != nil {
+		panic(err)
+	}
 	return `{"type":"queue-operation","operation":"` + op + `","timestamp":"` + ts + `","content":` + string(b) + `}`
 }
 

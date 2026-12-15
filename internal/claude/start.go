@@ -84,7 +84,7 @@ func (c *Client) Start(ctx context.Context, opts StartOptions) (Started, error) 
 		return Started{}, err
 	}
 	ctx = context.WithoutCancel(ctx)
-	if err := c.ensureVersion(ctx); err != nil {
+	if err = c.ensureVersion(ctx); err != nil {
 		return Started{}, err
 	}
 	args := []string{"--bg"}

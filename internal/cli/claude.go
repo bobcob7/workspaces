@@ -131,7 +131,10 @@ func claudeRunnerArgs(opts *claudeOptions) cobra.PositionalArgs {
 // isn't a local claude --bg session, which is the only one that passes it on.
 func checkClaudeSettings(runner, env string, after []string) error {
 	caller, _, err := claude.SplitSettings(after)
-	if err != nil || caller == nil {
+	if err != nil {
+		return newError(codeUsage, err)
+	}
+	if caller == nil {
 		return nil
 	}
 	if (runner != "" && runner != config.RunnerClaude) || (env != "" && env != localEnvironment) {
@@ -871,6 +874,20 @@ func claudeArgsAfterDash(cmd *cobra.Command, args []string) error {
 	_, after := splitAtDash(cmd, args)
 	if err := claude.CheckArgs(after); err != nil {
 		return newError(codeUsage, err)
+	}
+	return nil
+}
+
+// noSettingsAfterDash refuses any --settings among the arguments for claude:
+// an agent's child, or a review, doesn't take the caller's settings.
+func noSettingsAfterDash(cmd *cobra.Command, args []string) error {
+	_, after := splitAtDash(cmd, args)
+	caller, _, err := claude.SplitSettings(after)
+	if err != nil {
+		return newError(codeUsage, err)
+	}
+	if caller != nil {
+		return newError(codeUsage, claude.ErrSettingsArg)
 	}
 	return nil
 }

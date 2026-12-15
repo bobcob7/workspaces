@@ -313,6 +313,7 @@ For people and the desktop app, not agents:
   - `ws llm message list`: list the messages you sent and received, or only the open questions to you
   - `ws llm message watch`: read a workspace's messages after a seq, and optionally wait for the next one
   - `ws llm message reply`: answer a question, or decide an approval request, sent to you
+- `ws llm send`: type a message into a workspace's Claude Code session, as a person replying would
 - `ws llm env`: remote environments, which run `ws env agent run` on another machine, and its subcommands:
   - `ws llm env add`: make a pending environment and print its enrollment code
   - `ws llm env list`: list the environments, and whether each is online

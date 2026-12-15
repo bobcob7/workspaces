@@ -18,8 +18,6 @@ import (
 const maxSendBytes = 64 * 1024
 
 // sendResult is ws send's JSON.
-//
-//nolint:tagliatelle // ws's own JSON output.
 type sendResult struct {
 	Workspace string `json:"workspace"`
 	Session   string `json:"session"`

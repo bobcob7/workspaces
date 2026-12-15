@@ -915,7 +915,7 @@ func TestClaudeArgsAfterDash(t *testing.T) {
 		assert.NoError(t, claudeArgsAfterDash(cmd, args))
 	})
 	t.Run("refuses --settings", func(t *testing.T) {
-		cmd, args := parse(t, "buff-bear", "--", "--settings={}")
+		cmd, args := parse(t, "buff-bear", "--", "--settings=s.json")
 		requireUsageError(t, claudeArgsAfterDash(cmd, args))
 	})
 	t.Run("nothing after --", func(t *testing.T) {

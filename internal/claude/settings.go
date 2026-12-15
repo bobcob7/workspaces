@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"strings"
 )
 
@@ -20,22 +21,19 @@ var ErrSettingsArg = errors.New("--settings through ws takes one inline JSON obj
 // and the rest of args in order.
 func SplitSettings(args []string) (map[string]any, []string, error) {
 	var caller map[string]any
-	found := false
+	found, wantValue := false, false
 	rest := make([]string, 0, len(args))
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		if arg == "--" {
-			rest = append(rest, args[i:]...)
-			break
-		}
+	for i, arg := range args {
 		var value string
 		switch {
+		case wantValue:
+			wantValue, value = false, arg
+		case arg == "--":
+			rest = append(rest, args[i:]...)
+			return caller, rest, nil
 		case arg == "--settings":
-			if i+1 >= len(args) {
-				return nil, nil, ErrSettingsArg
-			}
-			i++
-			value = args[i]
+			wantValue = true
+			continue
 		case strings.HasPrefix(arg, "--settings="):
 			value = strings.TrimPrefix(arg, "--settings=")
 		default:
@@ -50,6 +48,9 @@ func SplitSettings(args []string) (map[string]any, []string, error) {
 			return nil, nil, err
 		}
 		caller, found = obj, true
+	}
+	if wantValue {
+		return nil, nil, ErrSettingsArg
 	}
 	return caller, rest, nil
 }
@@ -97,9 +98,7 @@ func MergeSettings(caller map[string]any) (string, error) {
 // value in over wins.
 func mergeMaps(base, over map[string]any) map[string]any {
 	out := make(map[string]any, len(base)+len(over))
-	for k, v := range base {
-		out[k] = v
-	}
+	maps.Copy(out, base)
 	for k, v := range over {
 		bm, bok := out[k].(map[string]any)
 		om, ook := v.(map[string]any)

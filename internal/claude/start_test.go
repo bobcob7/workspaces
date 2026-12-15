@@ -299,7 +299,7 @@ func TestIdleAfter(t *testing.T) {
 
 func TestCheckArgs(t *testing.T) {
 	t.Run("refuses a settings file", func(t *testing.T) {
-		assert.ErrorIs(t, CheckArgs([]string{"--settings", "s.json"}), ErrSettingsArg)
+		require.ErrorIs(t, CheckArgs([]string{"--settings", "s.json"}), ErrSettingsArg)
 		assert.NoError(t, CheckArgs([]string{"--settings", "{}"}))
 	})
 	t.Run("accepts other arguments", func(t *testing.T) {
