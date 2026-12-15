@@ -41,6 +41,8 @@ pub struct ReviewSettings {
     /// The review agent's model and permission mode.
     pub model: String,
     pub permission_mode: String,
+    /// The Ask Claude agent's model; "" leaves it to Claude Code.
+    pub ask_model: String,
     /// The Reviewer profiles rows changed from `ws`'s, by profile name.
     /// Empty leaves the choice to `ws`.
     pub profiles: BTreeMap<String, ProfileSetting>,
@@ -56,6 +58,7 @@ impl Default for ReviewSettings {
             max_auto_reviews: 2,
             model: String::new(),
             permission_mode: String::new(),
+            ask_model: "sonnet".to_string(),
             profiles: BTreeMap::new(),
         }
     }
@@ -80,6 +83,12 @@ impl ReviewSettings {
             return Err(AppError::new(
                 "setting_invalid",
                 "a model is an alias or a model id, without spaces",
+            ));
+        }
+        if has_space(&self.ask_model) {
+            return Err(AppError::new(
+                "setting_invalid",
+                "the Ask model is an alias or a model id, without spaces",
             ));
         }
         for (name, setting) in &self.profiles {
@@ -611,6 +620,22 @@ mod tests {
             },
         );
         assert!(settings.validate().is_ok());
+    }
+
+    #[test]
+    fn settings_without_ask_model_default_to_sonnet() {
+        let settings: ReviewSettings = serde_json::from_str(r#"{"skipDrafts":false}"#).unwrap();
+        assert_eq!(settings.ask_model, "sonnet");
+        assert!(!settings.skip_drafts);
+    }
+
+    #[test]
+    fn validate_rejects_an_ask_model_with_a_space() {
+        let settings = ReviewSettings {
+            ask_model: "claude opus".to_string(),
+            ..ReviewSettings::default()
+        };
+        assert_eq!(settings.validate().unwrap_err().code, "setting_invalid");
     }
 
     #[test]

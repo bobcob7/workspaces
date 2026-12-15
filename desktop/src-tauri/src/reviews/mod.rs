@@ -228,7 +228,7 @@ pub async fn reviews_ask(
         head_branch: &pr.head_ref_name,
         base_branch: &pr.base_ref_name,
     };
-    let model = state.store.get().settings.reviews.model;
+    let model = state.store.get().settings.reviews.ask_model;
     ask::start(&state.runner, &about, &model, &state.reviews.entries()).await
 }
 
