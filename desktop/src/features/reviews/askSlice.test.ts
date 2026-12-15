@@ -465,6 +465,25 @@ describe("streamAsk", () => {
     store.dispatch(askDialogClosed());
   });
 
+  it("does not mark a replacing dialog as answered by a fetch still in flight for the old one", async () => {
+    vi.useFakeTimers();
+    let resolveOld: (chunk: TranscriptChunk) => void = () => undefined;
+    const readTranscript = vi.fn(() => new Promise<TranscriptChunk>((resolve) => (resolveOld = resolve)));
+    const store = testStore({ api: fakeApi({ readTranscript }) });
+    open(store);
+    store.dispatch(askStartSucceeded({ started, at: 2000 }));
+    void store.dispatch(streamAsk());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(readTranscript).toHaveBeenCalledTimes(1);
+    open(store, 3000);
+    store.dispatch(askStartSucceeded({ started: { ...started, already: true }, at: 3500 }));
+    resolveOld({ ...transcript([{ kind: "assistant", id: "a1", at: null, text: "old" }]), permissionMode: "default" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.getState().ask.dialog?.sawAssistant).toBe(false);
+    expect(store.getState().ask.dialog?.mode).toBeNull();
+    store.dispatch(askDialogClosed());
+  });
+
   it("starts when the agent is ready", async () => {
     vi.useFakeTimers();
     const readTranscript = vi.fn(async () => transcript([]));
@@ -514,6 +533,7 @@ describe("isDenial", () => {
     "Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Undermining Oversight].",
     "Permission for this tool use was denied. It requires approval, and this session has no approval surface ... so it was denied automatically.",
     "Permission to use Bash with command bash <<'EOF'\ngit push\nEOF has been denied.",
+    "\nPermission to use Bash has been denied.",
   ])("recognises %s", (text) => {
     expect(isDenial(result(text))).toBe(true);
   });
@@ -521,12 +541,18 @@ describe("isDenial", () => {
   it("ignores a denial phrase in a successful result, and other errors", () => {
     expect(isDenial(result("has been denied", false))).toBe(false);
     expect(isDenial(result("file not found"))).toBe(false);
+    expect(isDenial(result("Permission to use Bash with command ls has been denied", false))).toBe(false);
   });
 
   it("ignores other errors that merely contain the words", () => {
     expect(isDenial(result("git push: update to refs/heads/x was denied by the remote"))).toBe(false);
     expect(isDenial(result("Access to /etc/shadow has been denied"))).toBe(false);
     expect(isDenial(result("open f: the request was denied"))).toBe(false);
+  });
+
+  it("ignores denial texts that appear mid-text (the patterns are anchored, including the classifier one)", () => {
+    expect(isDenial(result("cat: f: Permission to use Bash has been denied", true))).toBe(false);
+    expect(isDenial(result("Error: Permission for this action was denied by the Claude Code auto mode classifier.", true))).toBe(false);
   });
 });
 
