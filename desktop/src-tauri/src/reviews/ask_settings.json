@@ -185,7 +185,7 @@
       "Bash(git * --out*)",
       "Bash(git * --ext*)",
       "Bash(git * --text*)",
-      "Bash(git * --open*)",
+      "Bash(git * --op*)",
       "Bash(git --config*)",
       "Bash(git * --config*)",
       "Bash(git --exec-path*)",
