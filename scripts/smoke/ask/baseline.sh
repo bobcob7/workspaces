@@ -64,35 +64,6 @@ ask_prompt() {
 	printf '%s' "$t"
 }
 
-# session_marks FILE: ms offsets from the first prompt, as JSON. first_work is
-# the first tool call after handbook_done that is not ToolSearch or an
-# mcp__outline__ call; handbook_done is the result of the first
-# mcp__outline__fetch call (null when there is none). parked_at is the last tool call with no result.
-session_marks() {
-	jq -cs '
-		def ms: capture("^(?<d>[^.]+)(\\.(?<f>[0-9]+))?Z$") as $c | (($c.d + "Z" | fromdateiso8601) * 1000) + ((($c.f // "0") + "00") | .[0:3] | tonumber);
-		[ .[] | select(.type == "user" or .type == "assistant") | . as $e
-		  | ($e.message.content | if type == "string" then [{type: "text", text: .}] else (. // []) end)[]
-		  | {ts: ($e.timestamp | ms), role: $e.type, t: .type, name: (.name // null), id: (.id // null),
-		     use: (.tool_use_id // null), text: (.text // "")} ] as $ev
-		| ($ev | map(select(.role == "user" and .t == "text")) | first.ts) as $p
-		| ($ev | map(select(.role == "assistant" and .t == "text" and (.text | length) > 0))) as $texts
-		| ($ev | map(select(.t == "tool_use"))) as $uses
-		| ($uses | map(select(.name == "mcp__outline__fetch")) | first) as $hb
-		| (if $hb == null then null else ($ev | map(select(.t == "tool_result" and .use == $hb.id)) | first.ts) end) as $hbdone
-		| ($uses | map(select(.name != "ToolSearch" and (.name | startswith("mcp__outline__") | not) and (($hbdone == null) or .ts >= $hbdone))) | first) as $work
-		| ($uses | map(select(. as $u | ($ev | map(select(.t == "tool_result" and .use == $u.id)) | length) == 0)) | last) as $open
-		| {prompt_at_ms: $p,
-		   first_token: (($texts | first.ts) | if . == null then null else . - $p end),
-		   handbook_done: (if $hbdone == null then null else $hbdone - $p end),
-		   first_work: (if $work == null then null else $work.ts - $p end),
-		   first_answer: (($texts | last.ts) | if . == null then null else . - $p end),
-		   parked_at: (if $open == null then null else $open.name end),
-		   parked_after: (if $open == null then null else $open.ts - $p end),
-		   last_event: (($ev | last.ts) - $p),
-		   tools: ($uses | map(.name) | length)}' "$1"
-}
-
 # run_ask ROW VARIANT I ARGS...: one Ask-like session (sonnet) in a scratch
 # directory holding the PR head's files. Emits a row.
 run_ask() {
