@@ -343,3 +343,12 @@ func TestNewNonce(t *testing.T) {
 func itoa(n int) string {
 	return strconv.Itoa(n)
 }
+
+func TestValidBranch(t *testing.T) {
+	for _, ok := range []string{"main", "feat/ask-phase1", "release_1.2", strings.Repeat("a", 200)} {
+		assert.True(t, ValidBranch(ok), ok)
+	}
+	for _, bad := range []string{"", "a b", "a+b", "a@b", "a\nb", "-x\n", strings.Repeat("a", 201)} {
+		assert.False(t, ValidBranch(bad), bad)
+	}
+}

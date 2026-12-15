@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -42,15 +43,17 @@ func escapedRune(r rune) bool {
 	return r < 0x20 || (r >= 0x7f && r <= 0x9f) || isFormatRune(r)
 }
 
-// isFormatRune reports whether r is a bidi control, an invisible character or
-// a tag character: the characters that can hide or reorder text.
+// isFormatRune reports whether r is a format character (Unicode category Cf:
+// bidi controls, zero-width characters, tag characters), a line or paragraph
+// separator, a variation selector, or one of the blank fillers that are not
+// in Cf: the characters that can hide or reorder text.
 func isFormatRune(r rune) bool {
 	switch {
-	case r == 0x061c || r == 0x00ad || r == 0x180e || r == 0xfeff:
+	case unicode.Is(unicode.Cf, r), unicode.Is(unicode.Zl, r), unicode.Is(unicode.Zp, r):
 		return true
-	case r >= 0x200b && r <= 0x200f, r >= 0x202a && r <= 0x202e, r >= 0x2060 && r <= 0x2064, r >= 0x2066 && r <= 0x2069:
+	case r == 0x034f, r == 0x115f, r == 0x1160, r == 0x180e, r == 0x3164, r == 0xffa0:
 		return true
-	case r >= 0xe0000 && r <= 0xe007f:
+	case r >= 0xfe00 && r <= 0xfe0f, r >= 0xe0100 && r <= 0xe01ef:
 		return true
 	}
 	return false

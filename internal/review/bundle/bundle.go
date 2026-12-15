@@ -233,10 +233,16 @@ func (r *renderer) trustedHead(in Input) string {
 	return b.String()
 }
 
+// ValidBranch reports whether name is a plain branch name: the one rule for
+// what may reach a git argument and what is shown in code in trusted.md.
+func ValidBranch(name string) bool {
+	return branchName.MatchString(name)
+}
+
 // branchText shows a branch name in code when it is a plain name, and
 // otherwise points the reader at untrusted.md.
 func branchText(name string) string {
-	if !branchName.MatchString(name) {
+	if !ValidBranch(name) {
 		return "(see untrusted.md)"
 	}
 	return "`" + name + "`"

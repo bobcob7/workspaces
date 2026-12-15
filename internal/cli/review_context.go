@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -40,8 +39,6 @@ const (
 	forgeUnavailable = "unavailable"
 	forgeUnsupported = "unsupported"
 )
-
-var baseBranchPattern = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,200}$`)
 
 type reviewContextOptions struct {
 	repo, out, head, forgeJSON string
@@ -389,7 +386,7 @@ func forgeItem(kind string, n *forgeNode, at, label string) bundle.Item {
 // contextDiff is git's diff of base...head in the repo's cache, or a note
 // saying why there is none. base and head are checked before they reach git.
 func (a *App) contextDiff(ctx context.Context, id repo.ID, base, head string) (diff, note string) {
-	if base == "" || !baseBranchPattern.MatchString(base) || strings.Contains(base, "..") || !fullCommitPattern.MatchString(head) {
+	if base == "" || !bundle.ValidBranch(base) || strings.Contains(base, "..") || !fullCommitPattern.MatchString(head) {
 		return "", "diff unavailable: base branch unknown"
 	}
 	sp, err := repo.ParseSpec(id.String())
