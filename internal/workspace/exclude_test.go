@@ -76,6 +76,6 @@ func TestWriteExclude(t *testing.T) {
 		head := excludeComment + "\n" + WSExcludes[0] + "\n" + WSExcludes[2] + "\n"
 		writeFile(t, filepath.Join(dir, ".git", "info", "exclude"), head)
 		require.NoError(t, writeExclude(dir))
-		assert.Equal(t, head+WSExcludes[1]+"\n", read(t, dir))
+		assert.Equal(t, head+WSExcludes[1]+"\n"+WSExcludes[3]+"\n", read(t, dir))
 	})
 }
