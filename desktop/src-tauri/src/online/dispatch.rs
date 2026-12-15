@@ -449,7 +449,7 @@ pub async fn dispatch(
             result(reviews::ask_send(State::new(&ctx.state), workspace_id, text).await)
         }
         "ask_preflight" => {
-            args!(args, {});
+            let _ = args;
             result(reviews::ask_preflight(State::new(&ctx.state)).await)
         }
         "reviews_profiles" => {
@@ -1295,8 +1295,12 @@ mod tests {
 
     #[tokio::test]
     async fn ask_send_takes_camel_case_args_and_sends_the_text_on_stdin() {
-        let ws = r#"echo "$@" > "$(dirname "$0")/argv"; cat > "$(dirname "$0")/stdin"; echo '{"workspace":"ask-1-aaaa","session":"s1","sent":true}'"#;
-        let (dir, ctx) = ctx_with(ws, "exit 1", Box::new(|_| {}));
+        let dir = tempfile::tempdir().unwrap();
+        let at = dir.path().display();
+        let ws = format!(
+            r#"echo "$@" > {at}/argv; /bin/cat > {at}/stdin; echo '{{"workspace":"ask-1-aaaa","session":"s1","sent":true}}'"#
+        );
+        let (_programs, ctx) = ctx_with(&ws, "exit 1", Box::new(|_| {}));
         let args = serde_json::json!({"workspaceId": "ask-1-aaaa", "text": "and the tests?"});
         let value = dispatch(&ctx, "ask_send", args, None).await.unwrap();
         assert_eq!(
