@@ -191,8 +191,9 @@ export const askModeWarning = (dialog: AskDialogState): string | null => {
  * not shown as a refusal.
  */
 const denialPatterns: readonly RegExp[] = [
-  /^Permission to use \S.* has been denied/,
+  /^Permission to use \S[\s\S]* has been denied/,
   /^The tool call was denied\b/,
+  /^Permission for this action was denied by the Claude Code auto mode classifier/,
   /^Action denied by the Claude Code auto mode classifier/,
   /\bno approval surface\b/,
 ];

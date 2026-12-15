@@ -510,6 +510,10 @@ describe("isDenial", () => {
     "The tool call was denied.",
     "Action denied by the Claude Code auto mode classifier: nope",
     "There is no approval surface here",
+    "Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Destructive or Unwanted Actions].",
+    "Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Undermining Oversight].",
+    "Permission for this tool use was denied. It requires approval, and this session has no approval surface ... so it was denied automatically.",
+    "Permission to use Bash with command bash <<'EOF'\ngit push\nEOF has been denied.",
   ])("recognises %s", (text) => {
     expect(isDenial(result(text))).toBe(true);
   });
