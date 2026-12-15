@@ -195,6 +195,7 @@ func TestSend_lock(t *testing.T) {
 		defer cancel()
 		code := e.app.execute(ctx, e.app.newRootCmd(), []string{"send", "--json", "a", "hi"})
 		assert.NotEqual(t, exitOK, code)
+		assert.Contains(t, e.stderr.String(), "waiting for lock", "send did not wait on send.lock")
 		assert.Empty(t, *sent, "Send ran while the lock was held")
 		held()
 		require.Equal(t, exitOK, runSendCmd(t, e, "--json", "a", "hi"), e.stderr.String())

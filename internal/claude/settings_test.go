@@ -94,7 +94,7 @@ func TestSplitSettings(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []string{"--", "x"}, rest)
 		_, _, err = SplitSettings([]string{"--settings", "--", "x"})
-		assert.ErrorIs(t, err, ErrSettingsArg)
+		require.ErrorIs(t, err, ErrSettingsArg)
 		caller, rest, err := SplitSettings([]string{"--settings", "{}", "--model", "opus"})
 		require.NoError(t, err)
 		assert.NotNil(t, caller)
