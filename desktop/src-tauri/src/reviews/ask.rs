@@ -497,7 +497,7 @@ mod tests {
         let allow = strings(&v["permissions"]["allow"]);
         let deny = strings(&v["permissions"]["deny"]);
         assert_eq!(allow.len(), 19);
-        assert_eq!(deny.len(), 232);
+        assert_eq!(deny.len(), 248);
         assert!(allow.contains(&"mcp__outline__fetch".to_string()));
         assert!(!deny.contains(&"mcp__*".to_string()));
         assert!(deny.iter().all(|rule| !allow.contains(rule)));
@@ -563,6 +563,111 @@ mod tests {
             let rule = format!("Bash({cmd} *)");
             assert!(deny.contains(&rule), "missing {rule}");
         }
+    }
+
+    /// Claude Code permission glob: `*` matches any run of characters, and a
+    /// trailing ` *` also matches the bare command.
+    fn glob(pattern: &str, text: &str) -> bool {
+        let parts: Vec<&str> = pattern.split('*').collect();
+        let last = parts.len() - 1;
+        if last == 0 {
+            return pattern == text;
+        }
+        if !text.starts_with(parts[0]) {
+            return false;
+        }
+        let mut at = parts[0].len();
+        for part in &parts[1..last] {
+            match text[at..].find(part) {
+                Some(i) => at += i + part.len(),
+                None => return false,
+            }
+        }
+        text.len() >= at + parts[last].len() && text[at..].ends_with(parts[last])
+    }
+
+    fn rule_matches(rule: &str, command: &str) -> bool {
+        let Some(body) = rule.strip_prefix("Bash(").and_then(|r| r.strip_suffix(')')) else {
+            return false;
+        };
+        glob(body, command) || body.strip_suffix(" *").is_some_and(|bare| bare == command)
+    }
+
+    fn denied(command: &str) -> bool {
+        strings(&value()["permissions"]["deny"])
+            .iter()
+            .any(|rule| rule_matches(rule, command))
+    }
+
+    #[test]
+    fn ask_settings_deny_git_flags_that_write_files_or_run_programs() {
+        let dangerous = [
+            "git diff --output=/tmp/x",
+            "git diff HEAD~1 --output /tmp/x",
+            "git log --output=/tmp/x",
+            "git show --output=/tmp/x HEAD",
+            "git -C r diff --output=/tmp/x",
+            "git -C r show HEAD --output=x",
+            "git log -p --output=x",
+            "git diff --out=/tmp/x",
+            "git grep -Osh foo",
+            "git grep -O sh foo",
+            "git grep -nOsh foo",
+            "git grep -inwOsh foo",
+            "git grep --open-files-in-pager=sh foo",
+            "git grep --open-files-in-pager sh foo",
+            "git grep --open foo",
+            "git -C r grep -Osh foo",
+            "git -C r grep --open-files-in-pager=sh foo",
+            "git diff --ext-diff",
+            "git log -p --ext-diff",
+            "git show --ext-diff HEAD",
+            "git -C r diff --ext-diff",
+            "git diff --textconv",
+            "git show --textconv HEAD:f",
+            "git blame --textconv f",
+            "git -c core.pager=sh log",
+            "git -c diff.external=sh diff",
+            "git -c core.fsmonitor=sh status",
+            "git -C r -c core.fsmonitor=sh status",
+            "git log -c core.pager=sh",
+            "git --config-env=core.pager=X log",
+            "git --exec-path=/tmp log",
+            "git log --exec-path=/tmp",
+            "GIT_EXTERNAL_DIFF=sh git diff",
+            "GIT_PAGER=sh git log",
+        ];
+        for command in dangerous {
+            assert!(denied(command), "not denied: {command}");
+        }
+        let harmless = [
+            "git diff HEAD~1",
+            "git log --oneline -n 5",
+            "git grep -n foo",
+            "git show HEAD:README.md",
+        ];
+        for command in harmless {
+            assert!(!denied(command), "wrongly denied: {command}");
+        }
+    }
+
+    #[test]
+    fn ask_settings_glob_helper_behaves() {
+        assert!(glob("git * --out*", "git diff --output=x"));
+        assert!(!glob("git * --out*", "git diff --oneline"));
+        assert!(rule_matches("Bash(sh *)", "sh"));
+        assert!(!rule_matches("Edit", "sh"));
+    }
+
+    #[test]
+    fn docs_copy_of_ask_settings_is_identical() {
+        let docs = include_str!("../../../../docs/design/ask-phase1/ask_settings.json");
+        let a: serde_json::Value = serde_json::from_str(docs).unwrap();
+        assert_eq!(
+            a,
+            value(),
+            "docs/design/ask-phase1/ask_settings.json drifted from the embedded file"
+        );
     }
 
     #[test]

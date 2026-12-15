@@ -59,14 +59,19 @@ One PR, six tasks plus a held-back flip ([tasks.md](tasks.md)):
 
 `ask_settings.json` is the **verbatim** object that the desktop passes as
 `--settings` (compact). T4 copies it to `desktop/src-tauri/src/reviews/ask_settings.json`
-and embeds it with `include_str!`. Its shape:
+and embeds it with `include_str!`. **The desktop crate's copy is the source
+of truth.** The docs copy is only a reading aid; the Rust test
+`docs_copy_of_ask_settings_is_identical` fails when the two differ.
+**Any other Ask client** (the online/dispatch path, a script calling
+`ws claude`) **must pass this file as `--settings`**: the read-only guarantee
+lives in it, and the Go side only merges whatever it is given. Its shape:
 
 ```json
 {
   "permissions": {
     "denyInsteadOfPrompting": true,
     "allow": ["Read", "Grep", "Glob", "mcp__outline__fetch", "Bash(git log *)", "…19 rules"],
-    "deny": ["Edit", "Write", "…232 rules"]
+    "deny": ["Edit", "Write", "…248 rules"]
   },
   "autoMode": {
     "environment": ["$defaults", "**Trusted repository**: …", "**Trusted destinations for sending data**: none. …", "**Task**: …"],
@@ -85,6 +90,7 @@ shell parts and compares them, so the file and the lists cannot drift):
 | Git prefixes (5) × git write subcommands (27) = 135 | prefixes `git`, `git -C *`, `git -c *`, `git --git-dir*`, `git --work-tree*`. Subcommands `commit push pull fetch merge rebase reset revert cherry-pick am apply checkout switch restore clean stash tag branch remote config worktree update-ref submodule gc filter-branch notes replace` | `Bash(<prefix> <sub> *)` |
 | gh write and secret commands (33) | `auth api` and `pr {comment,review,merge,close,reopen,edit,ready,create,checkout,lock,unlock,update-branch}`, plus `issue repo release gist secret variable workflow run label ssh-key gpg-key extension alias config codespace cache project ruleset attestation` | `Bash(gh <cmd> *)` |
 | Interpreters, network, file writers, builds (40) | `sh bash zsh dash fish python python3 node deno bun perl ruby php lua eval exec xargs source curl wget nc ncat socat ssh scp sftp rsync ws claude rm mv cp tee dd chmod make go cargo npm npx` | `Bash(<cmd> *)` (a trailing ` *` also matches the bare command: `… \| sh` was denied as `sh`) |
+| Dangerous flags on allowed git verbs (16) | `--out*` (`--output`), `--ext*` (`--ext-diff`), `--text*` (`--textconv`), `--open*` (`--open-files-in-pager`), `-O*`, `git grep` with a `-…O…` cluster (4 forms), `--config*` (`--config-env`), `-c` (`git -c *`, `git * -c *`), `--exec-path*`, and `GIT_* *` env prefixes | `Bash(git * --out*)` etc. `git diff/log/show --output=<file>` writes any path; `git grep -O<cmd>` runs a command through the shell; `-c`, `--config-env`, `GIT_*` set `core.pager`, `diff.external` or `core.fsmonitor`. Rules use only `*`, so the `git grep` cluster rules also deny a grep with an uppercase letter after a flag (the Grep tool covers that). A Rust test checks that each listed spelling is denied. Aliases from a repo's git config are **not** covered |
 | Allowed (19) | `Read Grep Glob mcp__outline__fetch`. `Bash(git <r> *)` and `Bash(git -C * <r> *)` for `r` in `log show diff blame grep status`. `Bash(gh pr view *)`, `Bash(gh pr diff *)`, `Bash(gh pr checks *)` | |
 
 Why these rules (constraints.md, "Permission rules"):
