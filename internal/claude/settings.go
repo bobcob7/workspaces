@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"strings"
@@ -15,6 +16,11 @@ const maxSettingsBytes = 65536
 // ErrSettingsArg means the caller's --settings isn't one inline JSON object
 // (ADR 0024).
 var ErrSettingsArg = errors.New("--settings through ws takes one inline JSON object; a settings file isn't accepted: put it in .claude/settings.json instead")
+
+// settingsErr is ErrSettingsArg with the reason, so errors.Is still matches.
+func settingsErr(format string, args ...any) error {
+	return fmt.Errorf("%w: %s", ErrSettingsArg, fmt.Sprintf(format, args...))
+}
 
 // SplitSettings removes the one --settings (as "--settings v" or "--settings=v")
 // before any "--" from args, and returns its decoded object (nil when absent)
@@ -41,7 +47,7 @@ func SplitSettings(args []string) (map[string]any, []string, error) {
 			continue
 		}
 		if found {
-			return nil, nil, ErrSettingsArg
+			return nil, nil, settingsErr("given more than once")
 		}
 		obj, err := decodeSettings(value)
 		if err != nil {
@@ -50,7 +56,7 @@ func SplitSettings(args []string) (map[string]any, []string, error) {
 		caller, found = obj, true
 	}
 	if wantValue {
-		return nil, nil, ErrSettingsArg
+		return nil, nil, settingsErr("no value after --settings")
 	}
 	return caller, rest, nil
 }
@@ -58,17 +64,23 @@ func SplitSettings(args []string) (map[string]any, []string, error) {
 // decodeSettings decodes one inline JSON object value.
 func decodeSettings(value string) (map[string]any, error) {
 	value = strings.TrimSpace(value)
-	if !strings.HasPrefix(value, "{") || len(value) > maxSettingsBytes {
-		return nil, ErrSettingsArg
+	if len(value) > maxSettingsBytes {
+		return nil, settingsErr("over %d bytes", maxSettingsBytes)
+	}
+	if !strings.HasPrefix(value, "{") {
+		return nil, settingsErr("not a JSON object")
 	}
 	dec := json.NewDecoder(strings.NewReader(value))
 	dec.UseNumber()
 	var obj map[string]any
-	if err := dec.Decode(&obj); err != nil || obj == nil {
-		return nil, ErrSettingsArg
+	if err := dec.Decode(&obj); err != nil {
+		return nil, settingsErr("%v", err)
+	}
+	if obj == nil {
+		return nil, settingsErr("not a JSON object")
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, ErrSettingsArg
+		return nil, settingsErr("text after the JSON object")
 	}
 	return obj, nil
 }

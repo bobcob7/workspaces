@@ -184,3 +184,33 @@ func TestRecorded_blank(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, ok)
 }
+
+func TestSanitize(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ in, want string }{
+		"0x1f dropped":                   {"a\x1fb", "ab"},
+		"0x20 kept":                      {"a b", "a b"},
+		"tab kept":                       {"a\tb", "a\tb"},
+		"LF kept":                        {"a\nb", "a\nb"},
+		"NUL dropped":                    {"a\x00b", "ab"},
+		"BEL, BS and VT dropped":         {"a\x07\x08\x0bb", "ab"},
+		"ESC dropped":                    {"a\x1b[31mb", "a[31mb"},
+		"ESC outside a fence, multiline": {"x\x1b\ny\x1b[201~z", "x\ny[201~z"},
+		"DEL dropped":                    {"a\x7fb", "ab"},
+		"0x7e kept":                      {"a~b", "a~b"},
+		"U+0080 dropped":                 {"a\u0080b", "ab"},
+		"U+0085 dropped":                 {"a\u0085b", "ab"},
+		"U+009F dropped":                 {"a\u009fb", "ab"},
+		"U+00A0 kept":                    {"a b", "a b"},
+		"U+00FF kept":                    {"aÿb", "aÿb"},
+		"wide text kept":                 {"é日本🙂", "é日本🙂"},
+		"lone CR becomes LF":             {"a\rb", "a\nb"},
+		"CRLF becomes one LF":            {"a\r\nb", "a\nb"},
+		"CR CR LF becomes two LFs":       {"a\r\r\nb", "a\n\nb"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, sanitize(tc.in))
+		})
+	}
+}

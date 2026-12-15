@@ -76,6 +76,60 @@ func TestSplitSettings(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []string{"--settings-file", "x"}, rest)
 	})
+	t.Run("a value exactly 64 KiB is accepted", func(t *testing.T) {
+		value := `{"a":"` + strings.Repeat("x", maxSettingsBytes-len(`{"a":""}`)) + `"}`
+		require.Len(t, value, maxSettingsBytes)
+		caller, _, err := SplitSettings([]string{"--settings", value})
+		require.NoError(t, err)
+		assert.Contains(t, caller, "a")
+	})
+	t.Run("a value one byte over 64 KiB is refused", func(t *testing.T) {
+		value := `{"a":"` + strings.Repeat("x", maxSettingsBytes-len(`{"a":""}`)+1) + `"}`
+		require.Len(t, value, maxSettingsBytes+1)
+		_, _, err := SplitSettings([]string{"--settings", value})
+		assert.ErrorIs(t, err, ErrSettingsArg)
+	})
+	t.Run("the next argument is the value, whatever it is", func(t *testing.T) {
+		_, rest, err := SplitSettings([]string{"--settings", "{}", "--", "x"})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"--", "x"}, rest)
+		_, _, err = SplitSettings([]string{"--settings", "--", "x"})
+		assert.ErrorIs(t, err, ErrSettingsArg)
+		caller, rest, err := SplitSettings([]string{"--settings", "{}", "--model", "opus"})
+		require.NoError(t, err)
+		assert.NotNil(t, caller)
+		assert.Equal(t, []string{"--model", "opus"}, rest)
+		_, _, err = SplitSettings([]string{"--settings", "--model", "{}"})
+		assert.ErrorIs(t, err, ErrSettingsArg)
+	})
+	t.Run("a prefix match is exact", func(t *testing.T) {
+		for _, arg := range []string{"--settingsx", "--settings-x={}", "--setting", "-settings"} {
+			caller, rest, err := SplitSettings([]string{arg, "{}"})
+			require.NoError(t, err, arg)
+			assert.Nil(t, caller, arg)
+			assert.Equal(t, []string{arg, "{}"}, rest, arg)
+		}
+	})
+	t.Run("the refusal names the cause", func(t *testing.T) {
+		_, _, err := SplitSettings([]string{"--settings", `{"a":`})
+		require.ErrorIs(t, err, ErrSettingsArg)
+		assert.Contains(t, err.Error(), "unexpected EOF")
+		_, _, err = SplitSettings([]string{"--settings", `{} x`})
+		require.ErrorIs(t, err, ErrSettingsArg)
+		assert.Contains(t, err.Error(), "after the JSON object")
+		_, _, err = SplitSettings([]string{"--settings", "s.json"})
+		require.ErrorIs(t, err, ErrSettingsArg)
+		assert.Contains(t, err.Error(), "not a JSON object")
+		_, _, err = SplitSettings([]string{"--settings", `{"a":"` + strings.Repeat("x", maxSettingsBytes) + `"}`})
+		require.ErrorIs(t, err, ErrSettingsArg)
+		assert.Contains(t, err.Error(), "over 65536 bytes")
+		_, _, err = SplitSettings([]string{"--settings", "{}", "--settings", "{}"})
+		require.ErrorIs(t, err, ErrSettingsArg)
+		assert.Contains(t, err.Error(), "more than once")
+		_, _, err = SplitSettings([]string{"--settings"})
+		require.ErrorIs(t, err, ErrSettingsArg)
+		assert.Contains(t, err.Error(), "no value")
+	})
 	for name, args := range map[string][]string{
 		"a path":          {"--settings", "s.json"},
 		"an array":        {"--settings", "[1]"},
@@ -85,7 +139,6 @@ func TestSplitSettings(t *testing.T) {
 		"no value":        {"--settings"},
 		"trailing text":   {"--settings", `{} x`},
 		"null":            {"--settings", "null"},
-		"over 64 KiB":     {"--settings", `{"a":"` + strings.Repeat("x", 65536) + `"}`},
 		"two mixed forms": {"--settings={}", "--settings", "{}"},
 	} {
 		t.Run("refuses "+name, func(t *testing.T) {
