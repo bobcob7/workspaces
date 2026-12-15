@@ -2,6 +2,7 @@ package bundle
 
 import (
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -209,6 +210,89 @@ func TestBuild(t *testing.T) {
 		assert.Contains(t, out.Untrusted, "diff --git a/f299 b/f299\n")
 		assert.NotContains(t, out.Untrusted, "diff --git a/f300 b/f300\n@@")
 		assert.Contains(t, out.LeftOut, "5 diff files listed by name only (limit 300)")
+	})
+	t.Run("a hostile file name past file 300 is sanitised, redacted and capped", func(t *testing.T) {
+		in := fixture()
+		token := "ghp_" + strings.Repeat("a", 36)
+		var b strings.Builder
+		for i := range 302 {
+			b.WriteString("diff --git a/f" + itoa(i) + " b/f" + itoa(i) + "\n@@ -1 +1 @@\n+x\n")
+		}
+		b.WriteString("diff --git a/evil\u202e\x1b[31m" + token + " b/evil\n@@ -1 +1 @@\n+x\n")
+		b.WriteString("diff --git a/" + strings.Repeat("n", 5<<10) + " b/long\n@@ -1 +1 @@\n+x\n")
+		in.Diff = b.String()
+		out, err := Build(in)
+		require.NoError(t, err)
+		assert.NotContains(t, out.Untrusted, "\u202e")
+		assert.NotContains(t, out.Untrusted, "\x1b")
+		assert.NotContains(t, out.Untrusted, token)
+		assert.Contains(t, out.Untrusted, `evil\u{202E}\u{001B}[31m[redacted:github-token]`)
+		assert.Equal(t, 2, out.Redactions, "the fixture's own token is gone with the diff; this one and the commit header remain")
+		assert.NotContains(t, out.Untrusted, strings.Repeat("n", 2<<10), "a name line is capped")
+	})
+	t.Run("a finding with more than 5 anchors shows 5 and counts the rest", func(t *testing.T) {
+		in := fixture()
+		in.Findings[0].Anchors = nil
+		for i := range 7 {
+			in.Findings[0].Anchors = append(in.Findings[0].Anchors, Anchor{File: "a" + itoa(i) + ".go", Line: i + 1})
+		}
+		out, err := Build(in)
+		require.NoError(t, err)
+		assert.Contains(t, out.Trusted, "`a4.go:5` (2 more not shown)")
+		assert.NotContains(t, out.Trusted, "a5.go")
+	})
+	t.Run("an anchor without a line is a bare file name", func(t *testing.T) {
+		in := fixture()
+		in.Findings[0].Anchors = []Anchor{{File: "internal/y.go"}}
+		out, err := Build(in)
+		require.NoError(t, err)
+		assert.Contains(t, out.Trusted, "- At: `internal/y.go`\n")
+	})
+	t.Run("more than 50 findings show 50 and name the rest", func(t *testing.T) {
+		in := fixture()
+		in.Focus = nil
+		in.Findings = nil
+		for i := range 60 {
+			in.Findings = append(in.Findings, Finding{ID: fmt.Sprintf("f:%02d", i), Priority: 2, Body: "b"})
+		}
+		out, err := Build(in)
+		require.NoError(t, err)
+		assert.Contains(t, out.Trusted, "### f:49 ")
+		assert.NotContains(t, out.Trusted, "### f:50 ")
+		assert.Contains(t, out.LeftOut, "10 findings not shown (limit 50)")
+	})
+	t.Run("backticks in a category, done text or anchor file cannot break the code span or heading", func(t *testing.T) {
+		in := fixture()
+		in.Findings[0].Category = "cat`egory"
+		in.Findings[0].Done = "done`x"
+		in.Findings[0].Anchors = []Anchor{{File: "a`b.go", Line: 1}}
+		out, err := Build(in)
+		require.NoError(t, err)
+		assert.Contains(t, out.Trusted, "cat'egory")
+		assert.Contains(t, out.Trusted, "done'x")
+		assert.Contains(t, out.Trusted, "- At: `a'b.go:1`\n")
+		assert.NotContains(t, out.Trusted, "cat`egory")
+		assert.NotContains(t, out.Trusted, "done`x")
+		assert.NotContains(t, out.Trusted, "a`b.go")
+	})
+	t.Run("untrusted.md stays within 512 KiB with its Left out notes at every fill level", func(t *testing.T) {
+		for pad := 0; pad < 60; pad += 3 {
+			in := fixture()
+			in.Forge.Reviews = nil
+			in.Forge.Commits = nil
+			in.Forge.Threads = nil
+			in.Forge.Comments = nil
+			in.Diff = ""
+			in.DiffNote = "no diff"
+			for i := range 700 {
+				in.Forge.Comments = append(in.Forge.Comments, Item{Author: "octo", ID: "IC_" + itoa(i), Body: strings.Repeat("c", 1000+pad)})
+			}
+			in.Forge.CommentsTotal = 900
+			out, err := Build(in)
+			require.NoError(t, err)
+			assert.Contains(t, out.Untrusted, "not fetched")
+			assert.LessOrEqual(t, len(out.Untrusted), 512<<10, "pad %d", pad)
+		}
 	})
 	t.Run("the trusted file keeps every finding within 64 KiB", func(t *testing.T) {
 		in := fixture()

@@ -16,6 +16,8 @@ func TestRedact(t *testing.T) {
 		{"github token gho_", "gho_" + strings.Repeat("b1", 18), "[redacted:github-token]", 1},
 		{"fine-grained github_pat_", "github_pat_" + strings.Repeat("c", 22), "[redacted:github-pat]", 1},
 		{"aws access key", "AKIAABCDEFGHIJKLMNOP", "[redacted:aws-key]", 1},
+		{"aws temporary key ASIA", "ASIAABCDEFGHIJKLMNOP", "[redacted:aws-key]", 1},
+		{"aws A3T key", "A3TABCDEFGHIJKLMNOPQ", "[redacted:aws-key]", 1},
 		{"private key with END", "-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----\nafter", "[redacted:private-key]\nafter", 1},
 		{"private key without END runs to the end", "-----BEGIN PRIVATE KEY-----\nabc\ndef", "[redacted:private-key]", 1},
 		{"authorization header", "Authorization: Bearer x", "Authorization: [redacted]", 1},

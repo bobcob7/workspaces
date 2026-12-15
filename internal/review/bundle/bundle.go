@@ -32,6 +32,7 @@ const (
 	maxAnchors     = 5
 	maxFindingBody = 4 << 10
 	maxInline      = 256
+	maxNameLine    = 1 << 10
 	// notesReserve keeps room for the Left out notes that are added after
 	// the drops, so the finished untrusted.md still fits maxUntrusted.
 	notesReserve = 1 << 10
@@ -513,7 +514,7 @@ func (r *renderer) prepareDiff(raw string) (string, []string) {
 	names := 0
 	for i, file := range files {
 		if i >= maxDiffFiles {
-			out.WriteString(firstLine(file))
+			out.WriteString(r.nameLine(file))
 			names++
 			continue
 		}
@@ -551,10 +552,15 @@ func splitFiles(raw string) []string {
 	return files
 }
 
-// firstLine returns the first line of s with its newline.
-func firstLine(s string) string {
-	line, _, _ := strings.Cut(s, "\n")
-	return line + "\n"
+// nameLine writes the first line of a file's diff for a file listed by name
+// only. File names are attacker-controlled, so the line is sanitised,
+// redacted and capped like any other third-party text, and kept on one line.
+func (r *renderer) nameLine(file string) string {
+	line, _, _ := strings.Cut(file, "\n")
+	clean, n := Redact(Sanitize(line))
+	r.redactions += n
+	clean = strings.NewReplacer("\n", " ").Replace(Cap(clean, maxNameLine))
+	return clean + "\n"
 }
 
 // diffFile cleans one file's diff. A file over maxDiffFile keeps only its
@@ -610,15 +616,9 @@ func (p *untrustedFile) renderDiff() string {
 	return p.diffLead + itemText(p.nonce, Item{Kind: "diff", ID: p.diffID}, p.diffBody) + "\n\n"
 }
 
-// size is the length of the file as it stands.
+// size is the length of the file as it stands, before the Left out section.
 func (p *untrustedFile) size() int {
-	n := len(p.head) + len(p.title) + len(p.description) + len(p.diffView)
-	for _, items := range [][]string{p.conv, p.threads, p.reviews, p.commits} {
-		for _, it := range items {
-			n += len(it)
-		}
-	}
-	return n
+	return len(p.body())
 }
 
 // fit drops items until the file, with room for its notes, is within maxUntrusted.
@@ -681,6 +681,11 @@ func cutTail(s string, n int) string {
 
 // render joins the parts into untrusted.md.
 func (p *untrustedFile) render() string {
+	return p.body() + "## Left out\n\n" + bullets(p.leftOut())
+}
+
+// body is everything in untrusted.md except the Left out section.
+func (p *untrustedFile) body() string {
 	var b strings.Builder
 	b.WriteString(p.head)
 	if p.forge {
@@ -692,7 +697,6 @@ func (p *untrustedFile) render() string {
 		b.WriteString("## Commits\n\n" + listOrNone(p.commits))
 	}
 	b.WriteString(p.diffView)
-	b.WriteString("## Left out\n\n" + bullets(p.leftOut()))
 	return b.String()
 }
 
