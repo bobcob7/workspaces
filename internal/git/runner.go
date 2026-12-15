@@ -98,9 +98,9 @@ func (r *Runner) execLimit(ctx context.Context, dir string, args []string, limit
 	if dir != "" {
 		full = append([]string{"-C", dir}, full...)
 	}
-	//nolint:gosec // G204: running git with arguments is this package's purpose.
 	cmdCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	//nolint:gosec // G204: running git with arguments is this package's purpose.
 	cmd := exec.CommandContext(cmdCtx, r.gitPath, full...)
 	cmd.Env = append(slices.Clone(r.environ), "GIT_TERMINAL_PROMPT=0")
 	cmd.WaitDelay = waitDelay

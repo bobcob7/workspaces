@@ -151,9 +151,9 @@ func (c *Client) run(ctx context.Context, args ...string) ([]byte, error) {
 // runLimited is run with stdout capped at limit bytes, if limit > 0; gh is
 // killed once the cap is passed and the call fails with ErrTooLarge.
 func (c *Client) runLimited(ctx context.Context, limit int, args ...string) ([]byte, error) {
-	//nolint:gosec // G204: running gh with arguments is this package's purpose.
 	cmdCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	//nolint:gosec // G204: running gh with arguments is this package's purpose.
 	cmd := exec.CommandContext(cmdCtx, c.path, args...)
 	cmd.Env = append(slices.Clone(c.environ), "GH_PROMPT_DISABLED=1", "NO_COLOR=1")
 	cmd.WaitDelay = waitDelay

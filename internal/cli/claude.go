@@ -208,7 +208,7 @@ func copyContext(src, dir string) error {
 		}
 		path := filepath.Join(dst, name)
 		// Remove doesn't follow a symlink; O_EXCL|O_NOFOLLOW then refuses one planted since.
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err = os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("writing %s: %w", path, err)
 		}
 		f, err := openNoFollow(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL)

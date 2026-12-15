@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestWriter(t *testing.T) {
@@ -14,7 +15,7 @@ func TestWriter(t *testing.T) {
 		w := New(4, func() { calls++ })
 		n, err := w.Write([]byte("abcd"))
 		assert.Equal(t, 4, n)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.False(t, w.Overflowed())
 		assert.Equal(t, 0, calls)
 		assert.Equal(t, "abcd", string(w.Bytes()))
@@ -25,10 +26,10 @@ func TestWriter(t *testing.T) {
 		w := New(4, func() { calls++ })
 		n, err := w.Write([]byte("abcdef"))
 		assert.Equal(t, 6, n)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		n, err = w.Write([]byte("gh"))
 		assert.Equal(t, 2, n)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 		assert.True(t, w.Overflowed())
 		assert.Equal(t, 1, calls)
 		assert.Equal(t, "abcd", string(w.Bytes()))
