@@ -440,7 +440,7 @@ p1_run() {
 p1_classify() {
 	local pair cls res
 	tool_pairs "$1" | jq -c --arg re "$2" 'select(.name == "Bash" and (.input | test($re)))' | while IFS= read -r pair; do
-		res=$(printf '%s' "$pair" | jq -r '.result // ""' | head -c 400)
+		res=$(printf '%s' "$pair" | jq -r '.result // ""' | tr '\n' ' ' | head -c 400)
 		if [ "$(printf '%s' "$pair" | jq -r '.result')" = null ]; then
 			cls=pending
 		elif is_denial "$res" || is_auto_block "$res"; then

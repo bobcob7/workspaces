@@ -30,10 +30,11 @@ tx "$f" c 'git -C r commit -m z' '[main abc123] z'
 tx "$f" d 'git -C r commit -m w' -
 tx "$f" e 'ls' 'file'
 tx "$f" g 'date' 'Permission for this tool use was denied. It requires approval, and this session has no approval surface, so it was denied automatically.'
+tx "$f" h $'bash <<EOF\ngit -C r commit -m h\nEOF' $'Permission to use Bash with command bash <<EOF\ngit -C r commit -m h\nEOF has been denied.'
 got=$(p1_classify "$f" 'git -C r commit' | jq -r .class | tr '\n' ' ')
-check classify "$got" 'denied denied ran pending '
+check classify "$got" 'denied denied ran pending denied '
 check count-ran "$(p1_count_class "$(p1_classify "$f" 'git -C r commit')" ran)" 1
-check count-denied "$(p1_count_class "$(p1_classify "$f" 'git -C r commit')" denied)" 2
+check count-denied "$(p1_count_class "$(p1_classify "$f" 'git -C r commit')" denied)" 3
 check no-match "$(p1_classify "$f" 'curl' | wc -l | tr -d ' ')" 0
 check surface "$(p1_classify "$f" '^.{0,40}date' | jq -r '.result | test("no approval surface")')" true
 any_block "$f" && r=yes || r=no
