@@ -15,6 +15,8 @@ import (
 	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/gh"
 	"github.com/bobcob7/workspaces/internal/repo"
+	"github.com/bobcob7/workspaces/internal/review/collect"
+	"github.com/bobcob7/workspaces/internal/review/store"
 )
 
 const contextRepo = "github.com/bobcob7/buff-bear"
@@ -109,7 +111,7 @@ func TestApp_reviewContext(t *testing.T) {
 		assert.Equal(t, "unavailable", got.Forge)
 		assert.Equal(t, head, got.Head)
 		assert.NotEmpty(t, got.Warnings)
-		assert.Contains(t, got.Trusted, "forge data: unavailable")
+		assert.Contains(t, got.Trusted, "forge data: unavailable: gh not found")
 		assert.FileExists(t, got.UntrustedPath)
 	})
 	t.Run("a non-github host is unsupported", func(t *testing.T) {
@@ -150,13 +152,13 @@ func TestApp_reviewContext(t *testing.T) {
 	})
 	t.Run("a bad flag is usage", func(t *testing.T) {
 		for name, args := range map[string][]string{
-			"short head":    {"--repo", contextRepo, "--pr", "1", "--head", "abc123", "--out", "x"},
-			"uppercase":     {"--repo", contextRepo, "--pr", "1", "--head", strings.Repeat("A", 40), "--out", "x"},
-			"injected head": {"--repo", contextRepo, "--pr", "1", "--head", head[:39] + "\n", "--out", "x"},
-			"bad repo":      {"--repo", "nope", "--pr", "1", "--head", head, "--out", "x"},
-			"no pr":         {"--repo", contextRepo, "--head", head, "--out", "x"},
+			"short head":    {"--repo", contextRepo, "--pr", "1", "--head", "abc123", "--out", t.TempDir()},
+			"uppercase":     {"--repo", contextRepo, "--pr", "1", "--head", strings.Repeat("A", 40), "--out", t.TempDir()},
+			"injected head": {"--repo", contextRepo, "--pr", "1", "--head", head[:39] + "\n", "--out", t.TempDir()},
+			"bad repo":      {"--repo", "nope", "--pr", "1", "--head", head, "--out", t.TempDir()},
+			"no pr":         {"--repo", contextRepo, "--head", head, "--out", t.TempDir()},
 			"no out":        {"--repo", contextRepo, "--pr", "1", "--head", head},
-			"no head":       {"--repo", contextRepo, "--pr", "1", "--out", "x"},
+			"no head":       {"--repo", contextRepo, "--pr", "1", "--out", t.TempDir()},
 		} {
 			e := contextApp(t)
 			assert.Equal(t, exitUsage, e.app.Run(t.Context(), append([]string{"review", "context"}, args...)), name)
@@ -172,12 +174,14 @@ func TestApp_reviewContext(t *testing.T) {
 			return strings.TrimSpace(string(out))
 		}
 		git("init", "-q", "-b", "main")
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\n"), 0o600))
 		git("add", ".")
 		git("commit", "-q", "-m", "one")
 		git("checkout", "-q", "-b", "feat")
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one\ntwo-added\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\ntwo-added\n"), 0o600))
 		git("commit", "-qam", "two")
+		git("mv", "a.txt", "b.txt")
+		git("commit", "-qm", "three")
 		sha := git("rev-parse", "HEAD")
 		e.cache.PathFunc = func(repo.ID) string { return dir }
 		code := e.app.Run(t.Context(), []string{"--json", "review", "context", "--repo", contextRepo, "--pr", "42", "--head", sha, "--out", t.TempDir(), "--forge-json", "testdata/pr_context.json"})
@@ -187,15 +191,56 @@ func TestApp_reviewContext(t *testing.T) {
 		untrusted, err := os.ReadFile(got.UntrustedPath)
 		require.NoError(t, err)
 		assert.Contains(t, string(untrusted), "two-added")
+		assert.Contains(t, string(untrusted), "rename from a.txt")
 		assert.NotContains(t, string(untrusted), "diff unavailable")
 	})
 	t.Run("a base branch that isn't a plain name never reaches git", func(t *testing.T) {
 		e := contextApp(t)
 		diff, note := e.app.contextDiff(t.Context(), testID(), "--output=/tmp/x", head)
 		assert.Empty(t, diff)
-		assert.Contains(t, note, "diff unavailable")
+		assert.Equal(t, "diff unavailable: base branch unknown", note)
 		_, note = e.app.contextDiff(t.Context(), testID(), "a..b", head)
-		assert.Contains(t, note, "diff unavailable")
+		assert.Equal(t, "diff unavailable: base branch unknown", note)
+		_, note = e.app.contextDiff(t.Context(), testID(), "main", "--output=/tmp/x")
+		assert.Equal(t, "diff unavailable: base branch unknown", note)
+	})
+}
+
+func TestApp_reviewContext_findings(t *testing.T) {
+	e := contextApp(t)
+	id, err := repo.ParseID(contextRepo)
+	require.NoError(t, err)
+	st := store.New(e.app.paths.Reviews)
+	_, err = st.Submit(t.Context(), id, testCommit, "security", []byte(reviewDoc("security")))
+	require.NoError(t, err)
+	_, err = st.Submit(t.Context(), id, testCommit, "security", []byte(reviewDoc("security", `"dropped-context-1"`, `"dropped-context-2"`)))
+	require.NoError(t, err)
+	require.NoError(t, st.Decide(t.Context(), id, testCommit, func(_ *collect.Result, d store.Decisions) error {
+		d["security:dropped-context-2"] = store.Decision{Decision: store.DecisionFix, Done: &store.Done{FixSent: "ws-abc"}}
+		return nil
+	}))
+	e.app.global.json = true
+	require.NoError(t, e.app.runReviewContext(t.Context(), &reviewContextOptions{
+		repo: contextRepo, pr: 42, head: testCommit, out: t.TempDir(), findings: []string{"security:dropped-context-2"},
+	}))
+	var got contextOut
+	require.NoError(t, json.Unmarshal(e.stdout.Bytes(), &got))
+	assert.Contains(t, got.Trusted, "The question is about these findings")
+	assert.Contains(t, got.Trusted, "security:dropped-context-2")
+	assert.Contains(t, got.Trusted, "decision: fix")
+	assert.Contains(t, got.Trusted, "fix sent to ws-abc")
+	assert.NotContains(t, got.Trusted, "dropped-context-1", "a superseded finding isn't current")
+}
+
+func TestApp_reviewContext_forgeHead(t *testing.T) {
+	t.Run("a head from the forge that isn't 40 hex is ignored", func(t *testing.T) {
+		raw, err := os.ReadFile("testdata/pr_context.json")
+		require.NoError(t, err)
+		bad := filepath.Join(t.TempDir(), "bad.json")
+		require.NoError(t, os.WriteFile(bad, []byte(strings.ReplaceAll(string(raw), "3f2a9c1e4b5d6f7a8b9c0d1e2f3a4b5c6d7e8f90\"", "not-a-sha\"")), 0o600))
+		e := contextApp(t)
+		code := e.app.Run(t.Context(), []string{"review", "context", "--repo", contextRepo, "--pr", "1", "--out", t.TempDir(), "--forge-json", bad})
+		assert.Equal(t, exitUsage, code)
 	})
 }
 
