@@ -139,6 +139,9 @@ func (c *Client) Recorded(s *Session, message string, since time.Time) (bool, er
 		return false, fmt.Errorf("reading the transcript of Claude Code session %s: %w", s.ID, err)
 	}
 	want := collapse(message)
+	if want == "" {
+		return false, nil
+	}
 	for i := len(entries) - 1; i >= 0; i-- {
 		e := &entries[i]
 		if !e.Timestamp.Before(since) && (e.userText() == want || e.enqueued() == want) {

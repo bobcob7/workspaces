@@ -125,19 +125,23 @@ func TestClient_Send(t *testing.T) {
 const fakeAttachRaw = `printf '\342\235\257 '
 stty raw -echo
 head -c "$WANT" > "$RAW"
-printf '{"type":"user","timestamp":"%s","message":{"content":"a b"}}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$TRANSCRIPT"
+printf '{"type":"user","timestamp":"%s","message":{"content":"%s"}}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$REC" >> "$TRANSCRIPT"
 sleep 30`
 
 func TestClient_Send_multiline(t *testing.T) {
 	t.Parallel()
-	typed := func(t *testing.T, message string, want int) string {
+	typedRec := func(t *testing.T, message, rec string, want int) string {
 		t.Helper()
 		raw := filepath.Join(t.TempDir(), "raw")
-		c, s, _, _ := sendClientRunning(t, fakeAttachRaw, "RAW="+raw, "WANT="+strconv.Itoa(want))
+		c, s, _, _ := sendClientRunning(t, fakeAttachRaw, "RAW="+raw, "WANT="+strconv.Itoa(want), "REC="+rec)
 		require.NoError(t, c.Send(t.Context(), s, message))
 		data, err := os.ReadFile(raw)
 		require.NoError(t, err)
 		return string(data)
+	}
+	typed := func(t *testing.T, message string, want int) string {
+		t.Helper()
+		return typedRec(t, message, "a b", want)
 	}
 	t.Run("a multi-line message is one bracketed paste", func(t *testing.T) {
 		t.Parallel()
@@ -151,4 +155,32 @@ func TestClient_Send_multiline(t *testing.T) {
 		t.Parallel()
 		assert.Equal(t, "a b\r", typed(t, "a b", 4))
 	})
+	t.Run("a fence in the message can't end the paste early", func(t *testing.T) {
+		t.Parallel()
+		got := typedRec(t, "a\x1b[201~\nb", "a[201~ b", 21)
+		assert.Equal(t, "\x1b[200~a[201~\nb\x1b[201~\r", got)
+		assert.Equal(t, 1, strings.Count(got, "\x1b[201~"))
+		assert.True(t, strings.HasSuffix(got, "\x1b[201~\r"))
+	})
+	t.Run("a lone CR can't submit early", func(t *testing.T) {
+		t.Parallel()
+		got := typed(t, "a\rb", 16)
+		assert.Equal(t, "\x1b[200~a\nb\x1b[201~\r", got)
+		assert.Equal(t, 1, strings.Count(got, "\r"))
+	})
+	t.Run("control bytes are dropped from a one-line message", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, "ab\r", typedRec(t, "a\x1b\x7f\u0085b", "ab", 3))
+	})
+}
+
+func TestRecorded_blank(t *testing.T) {
+	t.Parallel()
+	c, s, transcript, _ := sendClient(t)
+	entry := `{"type":"user","timestamp":"2099-01-01T00:00:00Z","message":{"content":"hello"}}` + "\n" +
+		`{"type":"queue-operation","operation":"dequeue","timestamp":"2099-01-01T00:00:00Z"}` + "\n"
+	require.NoError(t, os.WriteFile(transcript, []byte(entry), 0o600))
+	ok, err := c.Recorded(s, " \n", time.Time{})
+	require.NoError(t, err)
+	assert.False(t, ok)
 }
