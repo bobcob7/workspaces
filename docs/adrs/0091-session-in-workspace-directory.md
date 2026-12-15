@@ -75,11 +75,13 @@ workspace with every repo you need`). `ws list`'s REPOS column shows such a
 repo by its name, not `.`.
 
 **D3. Files ws writes in a workspace.** `ws` writes only `.ws-artifacts/`,
-`.ws-wiki/` and, new, `.ws-out/` (where guides tell agents to write reports,
-replacing `../report.md`, which would now land in the shared root). For a
-root repo, creation appends `/.ws-artifacts/`, `/.ws-wiki/` and `/.ws-out/`
-to `<ws>/.git/info/exclude`, so they never show as untracked or get
-committed. Nothing is written to tracked files.
+`.ws-wiki/`, `.ws-out/` (where guides tell agents to write reports,
+replacing `../report.md`, which would now land in the shared root) and, added
+by Ask phase 1, `.ws-context/` (the files `ws claude --context` copies in,
+0700 directory, 0600 files). For a
+root repo, creation appends `/.ws-artifacts/`, `/.ws-wiki/`, `/.ws-out/` and
+`/.ws-context/` to `<ws>/.git/info/exclude`, so they never show as
+untracked or get committed. Nothing is written to tracked files.
 
 **D4. Trust at creation.** Before `claude --bg`, `ws` trusts `ws.Path`
 (symlinks resolved) for **every** Claude workspace, whatever its repo count,

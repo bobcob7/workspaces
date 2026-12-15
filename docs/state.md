@@ -11,7 +11,7 @@ Under `CONFIG_DIR` ([config](config.md)):
 
 | Path | What it is | Written |
 | --- | --- | --- |
-| `workspaces/<id>/` | the workspace: the user's repos and files, plus `.ws-artifacts/`, `.ws-wiki/` and `.ws-out/` (git-excluded in a one-repo workspace) | moved into place by creation |
+| `workspaces/<id>/` | the workspace: the user's repos and files, plus `.ws-artifacts/`, `.ws-wiki/`, `.ws-out/` and `.ws-context/` (git-excluded in a one-repo workspace) | moved into place by creation |
 | `workspaces/CLAUDE.md` | tells agents to run `ws llm` ([0014](adrs/0014-command-set.md)) | when `workspaces/` is first created, if missing, through a temp file linked into place; never overwritten |
 | `state/<id>/workspace.toml` | the workspace record ([0012](adrs/0012-workspace-layout.md)) | by creation; its `name` rewritten by `ws rename` ([0036](adrs/0036-workspace-id-suffix-and-rename.md)), its `hidden` by `ws hide` and `ws unhide` ([0043](adrs/0043-hidden-workspaces.md)); its `parent` cleared by `ws rm --keep-children` on its parent ([0044](adrs/0044-workspace-trees.md)) |
 | `state/<id>/session` | the session record ([0023](adrs/0023-shell-session-keeps-creation-lock.md)) | once, when the session is known |
@@ -50,6 +50,7 @@ Under `CONFIG_DIR` ([config](config.md)):
 | `artifacts/<id>/links.json` | reads (`ws machine artifact get`) and citations (`ws claude`, `ws machine spawn`, `ws artifact cite`, `ws artifact scan record`) of the artifact, one entry per workspace, action and revision, at most 500 ([0084](adrs/0084-bidirectional-artifact-links.md)); absent until the first | by those commands under `<id>/.lock`, waiting at most 2 s; deleted with `<id>/` |
 | `artifacts/<id>/.lock` | exclusive for every write to the artifact; readers take none | by the writers |
 | `artifacts/.tmp/` | temporary files; a write deletes leftovers older than 1 h; `rm` renames `<id>/` here before deleting it | by the writers |
+| `<workspace>/.ws-context/{trusted,untrusted}.md` | the review context files `ws claude --context DIR` copied in for the agent | by `ws claude --context`, which creates the directory 0700 and the files 0600; git-excluded in a one-repo workspace; removed with the workspace |
 | `<workspace>/.ws-artifacts/<id>/r<n>` | a revision an agent asked for with `ws machine artifact get`, copied out of the store | by `ws machine artifact get`, which creates the directory 0700 and the file 0600; with `--out`, the file goes to that directory instead |
 | `wiki/local/pages/<path>.md` | local pages | by `ws wiki` and `ws machine wiki` writes, under `wiki/local/.lock` |
 | `wiki/local/index.gob`, `.trash/` | derived index; deleted pages for 30 days | by any wiki command that finds it stale; by `rm` |
@@ -65,8 +66,8 @@ Under `CONFIG_DIR` ([config](config.md)):
 - **Workspace contents.** Nothing `ws` writes goes inside
   `workspaces/<id>/`, except `.ws-artifacts/` and `.ws-wiki/`, which `ws
   machine artifact get` and `ws machine wiki get` write when an agent asks,
-  and the `--out` directory an agent names
-  with it.
+  the `--out` directory an agent names with it, and `.ws-context/`, which
+  `ws claude --context` writes at creation.
 - **Hidden names.** A name in `state/` that starts with `.` is never a
   workspace.
 - **Unrecorded directories.** A directory under `workspaces/` without a
