@@ -11,6 +11,7 @@ import {
   type AskDialogState,
   askDialogClosed,
   askDialogOpened,
+  askDialogShown,
   askDraftChanged,
   askStartFailed,
   askStartSucceeded,
@@ -429,6 +430,41 @@ describe("streamAsk", () => {
     store.dispatch(askDialogClosed());
   });
 
+  it("starts polling when a dialog hidden during the start is shown again", async () => {
+    vi.useFakeTimers();
+    const readTranscript = vi.fn(async () => transcript([]));
+    const store = testStore({ api: fakeApi({ readTranscript }) });
+    open(store);
+    store.dispatch(askDialogClosed());
+    store.dispatch(askStartSucceeded({ started, at: 2000 }));
+    void store.dispatch(streamAsk());
+    await vi.advanceTimersByTimeAsync(askStreamPoll * 2);
+    expect(readTranscript).not.toHaveBeenCalled();
+    store.dispatch(askDialogShown());
+    await vi.advanceTimersByTimeAsync(askStreamPoll);
+    expect(readTranscript).toHaveBeenCalled();
+    store.dispatch(askDialogClosed());
+  });
+
+  it("stops the old loop when a newer Ask for the same agent replaces the dialog", async () => {
+    vi.useFakeTimers();
+    const readTranscript = vi.fn(async () => transcript([]));
+    const store = testStore({ api: fakeApi({ readTranscript }) });
+    open(store);
+    store.dispatch(askStartSucceeded({ started, at: 2000 }));
+    void store.dispatch(streamAsk());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(readTranscript).toHaveBeenCalledTimes(1);
+    open(store, 3000);
+    store.dispatch(askStartSucceeded({ started: { ...started, already: true }, at: 3500 }));
+    void store.dispatch(streamAsk());
+    await vi.advanceTimersByTimeAsync(0);
+    readTranscript.mockClear();
+    await vi.advanceTimersByTimeAsync(askStreamPoll * 4);
+    expect(readTranscript).toHaveBeenCalledTimes(4);
+    store.dispatch(askDialogClosed());
+  });
+
   it("starts when the agent is ready", async () => {
     vi.useFakeTimers();
     const readTranscript = vi.fn(async () => transcript([]));
@@ -481,6 +517,12 @@ describe("isDenial", () => {
   it("ignores a denial phrase in a successful result, and other errors", () => {
     expect(isDenial(result("has been denied", false))).toBe(false);
     expect(isDenial(result("file not found"))).toBe(false);
+  });
+
+  it("ignores other errors that merely contain the words", () => {
+    expect(isDenial(result("git push: update to refs/heads/x was denied by the remote"))).toBe(false);
+    expect(isDenial(result("Access to /etc/shadow has been denied"))).toBe(false);
+    expect(isDenial(result("open f: the request was denied"))).toBe(false);
   });
 });
 

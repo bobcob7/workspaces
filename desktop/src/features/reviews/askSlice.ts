@@ -145,26 +145,33 @@ export const sendAskQuestion = createAppThunk<boolean, string>(
 
 /**
  * Reads the Ask agent's transcript every askStreamPoll ms while its dialog is
- * open, ready and has a session, so the answer streams into the dialog. It
- * notes the permission mode and the first assistant item as they come, and
- * stops when the dialog closes or shows another agent.
+ * is shown, ready and has a session, so the answer streams into the dialog.
+ * It notes the permission mode and the first assistant item as they come. A
+ * hidden dialog pauses it; it stops when the dialog closes or is replaced by
+ * another Ask (even for the same agent).
  */
 export const streamAsk = createAppThunk<void, void>("ask/stream", async (_arg, { getState, dispatch }) => {
   const first = getState().ask.dialog;
-  if (first?.phase !== "ready" || first.hidden || first.started === null || first.started.session === null) return;
+  if (first?.phase !== "ready" || first.started === null || first.started.session === null) return;
   const id = first.started.id;
   const sessionId = first.started.session;
-  const current = (): boolean => {
+  // The dialog's t0 is this loop's ownership token: a newer Ask for the same agent replaces the dialog, so the old loop ends.
+  const t0 = first.marks.t0;
+  const owned = (): boolean => {
     const dialog = getState().ask.dialog;
-    return dialog?.phase === "ready" && !dialog.hidden && dialog.started?.id === id;
+    return dialog?.phase === "ready" && dialog.started?.id === id && dialog.marks.t0 === t0;
   };
-  while (current()) {
-    const result = await dispatch(fetchConversation({ sessionId, workspaceId: null }));
-    if (!current()) return;
-    if (fetchConversation.fulfilled.match(result)) {
-      const chunk = result.payload.chunk;
-      if (chunk.permissionMode !== null) dispatch(askModeSeen(chunk.permissionMode));
-      if (chunk.items.some((item) => item.kind === "assistant")) dispatch(askAssistantSeen());
+  // A hidden dialog keeps its loop idle, so showing it again resumes the stream.
+  const visible = (): boolean => getState().ask.dialog?.hidden === false;
+  while (owned()) {
+    if (visible()) {
+      const result = await dispatch(fetchConversation({ sessionId, workspaceId: null }));
+      if (!owned()) return;
+      if (fetchConversation.fulfilled.match(result)) {
+        const chunk = result.payload.chunk;
+        if (chunk.permissionMode !== null) dispatch(askModeSeen(chunk.permissionMode));
+        if (chunk.items.some((item) => item.kind === "assistant")) dispatch(askAssistantSeen());
+      }
     }
     await delay(askStreamPoll);
   }
@@ -178,9 +185,20 @@ export const askModeWarning = (dialog: AskDialogState): string | null => {
   return null;
 };
 
+/**
+ * The refusal texts Claude Code writes (pinned in askSlice.test.ts), each
+ * anchored so an ordinary file or git error that merely contains "denied" is
+ * not shown as a refusal.
+ */
+const denialPatterns: readonly RegExp[] = [
+  /^Permission to use \S.* has been denied/,
+  /^The tool call was denied\b/,
+  /^Action denied by the Claude Code auto mode classifier/,
+  /\bno approval surface\b/,
+];
+
 /** A tool result that a permission rule or the auto mode classifier refused. */
-export const isDenial = (row: ToolResult): boolean =>
-  row.isError && /has been denied|was denied|denied by the Claude Code auto mode classifier|no approval surface/.test(row.text);
+export const isDenial = (row: ToolResult): boolean => row.isError && denialPatterns.some((pattern) => pattern.test(row.text.trimStart()));
 
 const askSlice = createSlice({
   name: "ask",

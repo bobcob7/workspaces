@@ -58,6 +58,19 @@ describe("SettingsPane", () => {
     expect(api.settingsSetReviews).toHaveBeenCalledWith(reviewSettings({ askModel: "opus" }));
   });
 
+  it("lists Default once and keeps a stored Ask model this build doesn't know", async () => {
+    const settingsGet = vi.fn(async () => ({
+      reviews: reviewSettings({ askModel: "future-model" }),
+      notifications: notificationSettings(),
+      open: openSettings(),
+    }));
+    renderWithStore(<SettingsPane />, testStore({ api: fakeApi({ settingsGet }) }));
+    await userEvent.click(await screen.findByLabelText("Ask Claude"));
+    const names = screen.getAllByRole("option").map((o) => o.textContent);
+    expect(names).toContain("Future-model");
+    expect(names.filter((n) => n === "Default").length).toBe(1);
+  });
+
   it("shows a failed save under its control and keeps the old value", async () => {
     const api = fakeApi({
       settingsSetReviews: vi.fn(async () => Promise.reject({ code: "setting_invalid", message: "at most 1 to 20" })),
