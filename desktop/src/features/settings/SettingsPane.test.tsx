@@ -54,7 +54,7 @@ describe("SettingsPane", () => {
     const api = fakeApi();
     renderWithStore(<SettingsPane />, testStore({ api }));
     await userEvent.click(await screen.findByLabelText("Ask Claude"));
-    await userEvent.click(screen.getByRole("option", { name: "opus" }));
+    await userEvent.click(screen.getByRole("option", { name: "Opus" }));
     expect(api.settingsSetReviews).toHaveBeenCalledWith(reviewSettings({ askModel: "opus" }));
   });
 

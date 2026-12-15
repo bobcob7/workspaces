@@ -143,6 +143,33 @@ const AskBody = ({ dialog, elapsed }: { readonly dialog: AskDialogState; readonl
   return (
     <div className={styles.form}>
       {modeWarning !== null ? <Alert severity="warning">{modeWarning}</Alert> : null}
+      {ready ? (
+        <details className={styles.phaseDetails}>
+          <summary className={styles.phaseSummary}>Ready for your question</summary>
+        <ol className={styles.phases}>
+          {starting || ready ? (
+            <Phase
+              done={ready}
+              label="Creating the workspace and starting Claude"
+              detail={ready && ipc !== undefined ? `${Math.max(0, Math.round(ipc - t0))} ms` : `${elapsed} s`}
+            />
+          ) : null}
+          {ready && ws !== null ? (
+            <>
+              <Phase done label="Workspace ready" detail={`${Math.max(0, Math.round(ws.workspace_ready - ws.ws_started))} ms`} />
+              <Phase done label="Claude accepted the session" detail={`${Math.max(0, Math.round(ws.session_started - ws.workspace_ready))} ms`} />
+            </>
+          ) : null}
+          {ready ? (
+            <Phase
+              done={firstToken !== undefined}
+              label="First answer token"
+              detail={firstToken !== undefined ? sinceStart(firstToken, t0) : "waiting for Claude"}
+            />
+          ) : null}
+        </ol>
+        </details>
+      ) : (
       <ol className={styles.phases}>
         {starting || ready ? (
           <Phase
@@ -157,7 +184,6 @@ const AskBody = ({ dialog, elapsed }: { readonly dialog: AskDialogState; readonl
             <Phase done label="Claude accepted the session" detail={`${Math.max(0, Math.round(ws.session_started - ws.workspace_ready))} ms`} />
           </>
         ) : null}
-        {ready ? <Phase done label="Ready for your question" detail="" /> : null}
         {ready ? (
           <Phase
             done={firstToken !== undefined}
@@ -166,9 +192,11 @@ const AskBody = ({ dialog, elapsed }: { readonly dialog: AskDialogState; readonl
           />
         ) : null}
       </ol>
+      )}
       {ready ? <AskConversation dialog={dialog} /> : null}
       {dialog.error !== null ? <Alert severity="error">{dialog.error.message}</Alert> : null}
       {dialog.followError !== null ? <Alert severity="error">{dialog.followError.message}</Alert> : null}
+      <div className={styles.compose}>
       <TextField
         label="Your question"
         multiline
@@ -213,6 +241,7 @@ const AskBody = ({ dialog, elapsed }: { readonly dialog: AskDialogState; readonl
             </Button>
           </>
         )}
+      </div>
       </div>
       <details className={styles.timings}>
         <summary className={styles.tap}>Timings</summary>

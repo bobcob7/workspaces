@@ -114,11 +114,6 @@ for (const name of Object.keys(sizes)) {
   await p.waitForTimeout(500);
   await p.screenshot({ path: `${OUT}/ask-dialog-streaming-${name}.png` });
   r.streaming = await measure(p);
-  // probe (not product code): what the log looks like if its rows cannot shrink
-  await p.addStyleTag({ content: "[role=log] > * { flex: none !important; }" });
-  await p.waitForTimeout(300);
-  await p.screenshot({ path: `${OUT}/probe-flex-none-${name}.png` });
-  r.streamingWithFlexNone = await measure(p);
   await p.reload();
   await p.close();
   p = await open(name, { mode: "auto" });
@@ -147,6 +142,11 @@ for (const name of Object.keys(sizes)) {
   await p.waitForTimeout(500);
   await p.screenshot({ path: `${OUT}/ask-dialog-mode-warning-${name}.png` });
   r.modeWarning = await measure(p);
+  if (name === "phone") {
+    await p.setViewportSize({ width: 390, height: 500 });
+    await p.waitForTimeout(500);
+    r.modeWarningKeyboard = await measure(p);
+  }
   await p.close();
   // 4 disabled
   p = await open(name, { mode: "auto", preflight: { claudeVersion: "2.1.290", supported: false, reason: "Ask Claude needs Claude Code 2.1.302 or newer; found 2.1.290." } });

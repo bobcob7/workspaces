@@ -82,6 +82,9 @@ const LegacyProfileOverrides = ({ count }: { readonly count: number }): JSX.Elem
   );
 };
 
+/** The Ask model's menu text: the model name capitalised, and "(default)" on the backend default. */
+const modelLabel = (m: string): string => `${m.charAt(0).toUpperCase()}${m.slice(1)}${m === "sonnet" ? " (default)" : ""}`;
+
 const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.Element => {
   const dispatch = useAppDispatch();
   const errors = useAppSelector((s) => s.settings.fieldErrors);
@@ -310,6 +313,7 @@ const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.
       >
         <TextField
           id="ask-model"
+          className={styles.narrow}
           select
           size="small"
           value={settings.askModel}
@@ -318,7 +322,7 @@ const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.
         >
           {askModels.map((m) => (
             <MenuItem key={m} value={m}>
-              {m === "" ? "Default" : m}
+              {m === "" ? "Default" : modelLabel(m)}
             </MenuItem>
           ))}
         </TextField>

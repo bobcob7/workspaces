@@ -162,3 +162,9 @@
     width: 100%;
   }
 }
+
+/* A lone select in a row stays as wide as the Review agent's model select on a phone. */
+.control .narrow:global(.MuiTextField-root) {
+  width: 11.5rem;
+  max-width: 100%;
+}

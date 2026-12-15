@@ -158,6 +158,18 @@ describe("AskDialog", () => {
     store.dispatch(askDialogClosed());
   });
 
+  it("folds the finished phases into one closed line once Claude is ready, and keeps the message box in the sticky area", () => {
+    const store = testStore();
+    openDialog(store, 1000);
+    store.dispatch(askStartSucceeded({ started, at: 1040 }));
+    renderWithStore(<AskDialog />, store);
+    const summary = screen.getByText("Ready for your question");
+    const details = summary.closest("details") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(within(details).getByText("First answer token")).toBeInTheDocument();
+    expect((screen.getByLabelText("Your question").closest("[class*=compose]") as HTMLElement).contains(screen.getByRole("button", { name: "Send" }))).toBe(true);
+  });
+
   it("lists the workspace and session steps when the timings have them", () => {
     const store = testStore();
     openDialog(store, 1000);
