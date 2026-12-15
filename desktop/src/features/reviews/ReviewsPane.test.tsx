@@ -194,6 +194,24 @@ describe("ReviewsPane", () => {
     expect(screen.getByRole("button", { name: "Ask Claude" })).toBeInTheDocument();
   });
 
+  it("disables Ask Claude with the reason as its tooltip when the preflight says unsupported", async () => {
+    const api = fakeApi({ askPreflight: vi.fn(async () => ({ claudeVersion: "2.0.1", supported: false, reason: "Claude Code 2.0.1 is too old for Ask" })) });
+    renderPane(reviewsView({ prs: [pullRequest()] }), api);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Ask Claude" })).toHaveAttribute("aria-disabled", "true"));
+    await userEvent.click(screen.getByRole("button", { name: "Ask Claude" }));
+    expect(api.reviewsAsk).not.toHaveBeenCalled();
+    await userEvent.hover(screen.getByRole("button", { name: "Ask Claude" }));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Claude Code 2.0.1 is too old for Ask");
+  });
+
+  it("keeps Ask Claude enabled while the preflight is unknown", async () => {
+    const api = fakeApi({ askPreflight: vi.fn(() => Promise.reject({ code: "x", message: "no" })) });
+    const store = renderPane(reviewsView({ prs: [pullRequest()] }), api);
+    await waitFor(() => expect(api.askPreflight).toHaveBeenCalledTimes(1));
+    expect(store.getState().reviews.preflight).toBeNull();
+    expect(screen.getByRole("button", { name: "Ask Claude" })).not.toHaveAttribute("aria-disabled");
+  });
+
   it("keeps one contained button in the header and moves the rest to the More actions menu", async () => {
     renderPane(reviewsView({ prs: [pullRequest({ group: "reviewing", reviews: [reviewRun({ status: "working" })] })] }));
     const header = screen.getByRole("heading", { level: 1 }).closest("header") as HTMLElement;
