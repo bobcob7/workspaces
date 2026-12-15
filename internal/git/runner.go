@@ -86,6 +86,12 @@ func (r *Runner) checkVersion(ctx context.Context) error {
 // exec runs git with args, prefixed by -C dir when dir isn't empty, and
 // logs the command and its duration at debug level.
 func (r *Runner) exec(ctx context.Context, dir string, args []string) ([]byte, error) {
+	return r.execLimit(ctx, dir, args, 0)
+}
+
+// execLimit is exec keeping only the first limit bytes of stdout when limit
+// is above zero.
+func (r *Runner) execLimit(ctx context.Context, dir string, args []string, limit int) ([]byte, error) {
 	full := append(platformArgs(), args...)
 	if dir != "" {
 		full = append([]string{"-C", dir}, full...)
@@ -95,7 +101,12 @@ func (r *Runner) exec(ctx context.Context, dir string, args []string) ([]byte, e
 	cmd.Env = append(slices.Clone(r.environ), "GIT_TERMINAL_PROMPT=0")
 	cmd.WaitDelay = waitDelay
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	cmd.Stderr = &stderr
+	if limit > 0 {
+		cmd.Stdout = &headWriter{buf: &stdout, limit: limit}
+	} else {
+		cmd.Stdout = &stdout
+	}
 	start := time.Now()
 	err := cmd.Run()
 	r.log.DebugContext(ctx, "git",

@@ -3,8 +3,8 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,6 +14,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/gh"
+	"github.com/bobcob7/workspaces/internal/git"
 	"github.com/bobcob7/workspaces/internal/repo"
 	"github.com/bobcob7/workspaces/internal/review/collect"
 	"github.com/bobcob7/workspaces/internal/review/store"
@@ -167,22 +168,22 @@ func TestApp_reviewContext(t *testing.T) {
 	t.Run("the diff comes from the cache", func(t *testing.T) {
 		e := contextApp(t)
 		dir := t.TempDir()
-		git := func(args ...string) string {
-			cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
-			out, err := cmd.CombinedOutput()
-			require.NoError(t, err, string(out))
+		runner := git.NewRunner(slog.New(slog.DiscardHandler), "git", os.Environ())
+		gitRun := func(args ...string) string {
+			out, err := runner.Run(t.Context(), dir, append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+			require.NoError(t, err)
 			return strings.TrimSpace(string(out))
 		}
-		git("init", "-q", "-b", "main")
+		gitRun("init", "-q", "-b", "main")
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\n"), 0o600))
-		git("add", ".")
-		git("commit", "-q", "-m", "one")
-		git("checkout", "-q", "-b", "feat")
+		gitRun("add", ".")
+		gitRun("commit", "-q", "-m", "one")
+		gitRun("checkout", "-q", "-b", "feat")
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "a.txt"), []byte("l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\ntwo-added\n"), 0o600))
-		git("commit", "-qam", "two")
-		git("mv", "a.txt", "b.txt")
-		git("commit", "-qm", "three")
-		sha := git("rev-parse", "HEAD")
+		gitRun("commit", "-qam", "two")
+		gitRun("mv", "a.txt", "b.txt")
+		gitRun("commit", "-qm", "three")
+		sha := gitRun("rev-parse", "HEAD")
 		e.cache.PathFunc = func(repo.ID) string { return dir }
 		code := e.app.Run(t.Context(), []string{"--json", "review", "context", "--repo", contextRepo, "--pr", "42", "--head", sha, "--out", t.TempDir(), "--forge-json", "testdata/pr_context.json"})
 		require.Equal(t, exitOK, code, e.stderr.String())

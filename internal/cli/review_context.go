@@ -1,23 +1,21 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/bobcob7/workspaces/internal/gh"
+	"github.com/bobcob7/workspaces/internal/git"
 	"github.com/bobcob7/workspaces/internal/repo"
 	"github.com/bobcob7/workspaces/internal/review/bundle"
 	"github.com/bobcob7/workspaces/internal/review/collect"
@@ -388,19 +386,6 @@ func forgeItem(kind string, n *forgeNode, at, label string) bundle.Item {
 	return bundle.Item{Kind: kind, Author: loginOf(n.Author), ID: n.ID, At: t, Label: label, Body: n.Body}
 }
 
-// limitedWriter keeps the first limit bytes written and drops the rest.
-type limitedWriter struct {
-	buf   bytes.Buffer
-	limit int
-}
-
-func (w *limitedWriter) Write(p []byte) (int, error) {
-	if room := w.limit - w.buf.Len(); room > 0 {
-		w.buf.Write(p[:min(len(p), room)])
-	}
-	return len(p), nil
-}
-
 // contextDiff is git's diff of base...head in the repo's cache, or a note
 // saying why there is none. base and head are checked before they reach git.
 func (a *App) contextDiff(ctx context.Context, id repo.ID, base, head string) (diff, note string) {
@@ -417,20 +402,18 @@ func (a *App) contextDiff(ctx context.Context, id repo.ID, base, head string) (d
 	}
 	diffCtx, cancel := context.WithTimeout(ctx, contextDiffTimeout)
 	defer cancel()
-	//nolint:gosec // G204: running git with checked arguments is this command's purpose.
-	cmd := exec.CommandContext(diffCtx, "git", "-C", a.cache.Path(id), "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "refs/heads/"+base+"..."+head, "--")
-	cmd.Env = append(slices.Clone(a.environ), "GIT_TERMINAL_PROMPT=0")
-	cmd.WaitDelay = 5 * time.Second
-	stdout, stderr := &limitedWriter{limit: maxDiffBytes}, &limitedWriter{limit: 4 << 10}
-	cmd.Stdout, cmd.Stderr = stdout, stderr
-	if err := cmd.Run(); err != nil {
-		reason := briefLine(stderr.buf.String())
+	out, err := git.NewRunner(a.log, "git", a.environ).Diff(diffCtx, a.cache.Path(id), "refs/heads/"+base, head, maxDiffBytes)
+	if err != nil {
+		reason := ""
+		if ce := (*git.CommandError)(nil); errors.As(err, &ce) {
+			reason = briefLine(ce.Stderr)
+		}
 		if reason == "" {
 			reason = briefLine(err.Error())
 		}
 		return "", "diff unavailable: " + reason
 	}
-	return stdout.buf.String(), ""
+	return out, ""
 }
 
 // contextFindings are the current findings the review store holds for id at
