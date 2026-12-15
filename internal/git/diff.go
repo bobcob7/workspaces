@@ -1,23 +1,6 @@
 package git
 
-import (
-	"bytes"
-	"context"
-)
-
-// headWriter keeps the first limit bytes written to buf and drops the rest,
-// reporting every write as complete so git isn't cut off by a full pipe.
-type headWriter struct {
-	buf   *bytes.Buffer
-	limit int
-}
-
-func (w *headWriter) Write(p []byte) (int, error) {
-	if room := w.limit - w.buf.Len(); room > 0 {
-		w.buf.Write(p[:min(len(p), room)])
-	}
-	return len(p), nil
-}
+import "context"
 
 // Diff runs git's diff of the merge-base of base and head against head in
 // dir (`base...head`), with rename detection and without colour, external

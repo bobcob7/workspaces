@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -61,6 +62,15 @@ func TestDiff(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, out, 40)
 		assert.True(t, strings.HasPrefix(full, out))
+	})
+	t.Run("stops git once maxBytes is reached", func(t *testing.T) {
+		t.Parallel()
+		path := fakeGit(t, versionPassthrough+`{ head -c 100000 /dev/zero | tr '\0' 'a'; sleep 30; }`)
+		start := time.Now()
+		out, err := NewRunner(discardLogger(), path, os.Environ()).Diff(t.Context(), t.TempDir(), "a", "b", 1000)
+		require.NoError(t, err)
+		assert.Len(t, out, 1000)
+		assert.Less(t, time.Since(start), 15*time.Second)
 	})
 	t.Run("a bad ref is a command error", func(t *testing.T) {
 		t.Parallel()

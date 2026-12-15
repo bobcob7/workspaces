@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -130,6 +131,14 @@ func TestClient_PRContext(t *testing.T) {
 		path, _ := fakeGh(t, `head -c 8500000 /dev/zero | tr '\0' 'a'`)
 		_, err := newTestClient(path).PRContext(t.Context(), "github.com/o/n", 1)
 		require.ErrorIs(t, err, ErrTooLarge)
+	})
+	t.Run("oversized output stops gh instead of draining it", func(t *testing.T) {
+		t.Parallel()
+		path, _ := fakeGh(t, `head -c 8500000 /dev/zero | tr '\0' 'a'; sleep 30`)
+		start := time.Now()
+		_, err := newTestClient(path).PRContext(t.Context(), "github.com/o/n", 1)
+		require.ErrorIs(t, err, ErrTooLarge)
+		assert.Less(t, time.Since(start), 15*time.Second)
 	})
 	t.Run("a bad repo id is refused", func(t *testing.T) {
 		t.Parallel()

@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/bobcob7/workspaces/internal/capwriter"
 )
 
 // waitDelay bounds the wait for gh's output once ctx has killed it, as
@@ -146,32 +148,17 @@ func (c *Client) run(ctx context.Context, args ...string) ([]byte, error) {
 	return c.runLimited(ctx, 0, args...)
 }
 
-// limitedBuffer collects up to limit bytes, then notes the overflow and
-// drops the rest, so gh is never blocked on a full pipe.
-type limitedBuffer struct {
-	buf      bytes.Buffer
-	limit    int
-	overflow bool
-}
-
-func (l *limitedBuffer) Write(p []byte) (int, error) {
-	n := len(p)
-	if room := l.limit - l.buf.Len(); n > room {
-		l.overflow = true
-		p = p[:max(room, 0)]
-	}
-	l.buf.Write(p)
-	return n, nil
-}
-
-// runLimited is run with stdout capped at limit bytes, if limit > 0.
+// runLimited is run with stdout capped at limit bytes, if limit > 0; gh is
+// killed once the cap is passed and the call fails with ErrTooLarge.
 func (c *Client) runLimited(ctx context.Context, limit int, args ...string) ([]byte, error) {
 	//nolint:gosec // G204: running gh with arguments is this package's purpose.
-	cmd := exec.CommandContext(ctx, c.path, args...)
+	cmdCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := exec.CommandContext(cmdCtx, c.path, args...)
 	cmd.Env = append(slices.Clone(c.environ), "GH_PROMPT_DISABLED=1", "NO_COLOR=1")
 	cmd.WaitDelay = waitDelay
 	var stdout, stderr bytes.Buffer
-	capped := &limitedBuffer{limit: limit}
+	capped := capwriter.New(limit, cancel)
 	var out io.Writer = &stdout
 	if limit > 0 {
 		out = capped
@@ -184,11 +171,11 @@ func (c *Client) runLimited(ctx context.Context, limit int, args ...string) ([]b
 		slog.Duration("took", time.Since(start)),
 		slog.Int("exit", cmd.ProcessState.ExitCode()),
 	)
-	if limit > 0 && capped.overflow {
+	if limit > 0 && capped.Overflowed() {
 		return nil, fmt.Errorf("%w: more than %d bytes", ErrTooLarge, limit)
 	}
 	if err == nil && limit > 0 {
-		return capped.buf.Bytes(), nil
+		return capped.Bytes(), nil
 	}
 	if err == nil {
 		return stdout.Bytes(), nil
