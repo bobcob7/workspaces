@@ -38,7 +38,9 @@ func TestDiff(t *testing.T) {
 	dir, head := diffRepo(t, r)
 	t.Run("detects renames", func(t *testing.T) {
 		t.Parallel()
-		out, err := r.Diff(t.Context(), dir, "refs/heads/main", head, 4<<20)
+		// diff.renames=false makes -M the only thing asking for renames.
+		environ := append(os.Environ(), "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=diff.renames", "GIT_CONFIG_VALUE_0=false")
+		out, err := NewRunner(discardLogger(), "git", environ).Diff(t.Context(), dir, "refs/heads/main", head, 4<<20)
 		require.NoError(t, err)
 		assert.Contains(t, out, "two-added")
 		assert.Contains(t, out, "rename from a.txt")
