@@ -211,7 +211,7 @@ func readRegular(path string, limit int64) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("reading %s: not a regular file", path)
 	}
-	f, err := os.Open(path) //nolint:gosec // G304: the caller's own path, checked above.
+	f, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}

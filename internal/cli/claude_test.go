@@ -1714,10 +1714,10 @@ func TestApp_claudeContext(t *testing.T) {
 	t.Run("a symlinked file is refused before anything is created", func(t *testing.T) {
 		e := newClaudeEnv(t)
 		src := writeCtx(t)
-		real := filepath.Join(t.TempDir(), "real.md")
-		require.NoError(t, os.WriteFile(real, []byte("x"), 0o600))
+		target := filepath.Join(t.TempDir(), "real.md")
+		require.NoError(t, os.WriteFile(target, []byte("x"), 0o600))
 		require.NoError(t, os.Remove(filepath.Join(src, "trusted.md")))
-		require.NoError(t, os.Symlink(real, filepath.Join(src, "trusted.md")))
+		require.NoError(t, os.Symlink(target, filepath.Join(src, "trusted.md")))
 		requireUsageError(t, e.app.runClaude(t.Context(), &claudeOptions{specs: []string{"buff-bear"}, claudeArgs: []string{"fix it"}, contextDir: src}))
 		assert.Empty(t, e.store.CreateCalls())
 	})

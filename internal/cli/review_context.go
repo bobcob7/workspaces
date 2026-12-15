@@ -207,7 +207,7 @@ func (a *App) contextForge(ctx context.Context, opts *reviewContextOptions, id r
 	}
 	unavailable := func(err error) (*bundle.Forge, string, string) {
 		a.warned = append(a.warned, fmt.Sprintf("forge data unavailable: %v", err))
-		return nil, forgeUnavailable, "unavailable: " + briefLine(err.Error(), forgeNoteMax)
+		return nil, forgeUnavailable, "unavailable: " + briefLine(err.Error())
 	}
 	var raw []byte
 	var err error
@@ -229,7 +229,7 @@ func (a *App) contextForge(ctx context.Context, opts *reviewContextOptions, id r
 }
 
 func readForgeFile(path string) ([]byte, error) {
-	f, err := os.Open(path) //nolint:gosec // G304: the caller's own file, for tests.
+	f, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("reading --forge-json: %w", err)
 	}
@@ -245,7 +245,8 @@ func readForgeFile(path string) ([]byte, error) {
 }
 
 // briefLine is the first line of s, cut to limit bytes.
-func briefLine(s string, limit int) string {
+func briefLine(s string) string {
+	const limit = forgeNoteMax
 	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
 	if len(line) > limit {
 		line = strings.ToValidUTF8(line[:limit], "") + "..."
@@ -258,6 +259,7 @@ type forgeLogin struct {
 	Login string `json:"login"`
 }
 
+//nolint:tagliatelle // GitHub's GraphQL field names.
 type forgeNode struct {
 	ID          string      `json:"id"`
 	Author      *forgeLogin `json:"author"`
@@ -267,11 +269,13 @@ type forgeNode struct {
 	State       string      `json:"state"`
 }
 
+//nolint:tagliatelle // GitHub's GraphQL field names.
 type forgeNodes struct {
 	TotalCount int         `json:"totalCount"`
 	Nodes      []forgeNode `json:"nodes"`
 }
 
+//nolint:tagliatelle // GitHub's GraphQL field names.
 type forgeThread struct {
 	ID         string     `json:"id"`
 	Path       string     `json:"path"`
@@ -280,6 +284,7 @@ type forgeThread struct {
 	Comments   forgeNodes `json:"comments"`
 }
 
+//nolint:tagliatelle // GitHub's GraphQL field names.
 type forgeCommit struct {
 	Commit struct {
 		Oid             string `json:"oid"`
@@ -292,6 +297,8 @@ type forgeCommit struct {
 }
 
 // forgePR mirrors the fields of the query in internal/gh.
+//
+//nolint:tagliatelle // GitHub's GraphQL field names.
 type forgePR struct {
 	ID            string      `json:"id"`
 	Title         string      `json:"title"`
@@ -312,6 +319,7 @@ type forgePR struct {
 	} `json:"commits"`
 }
 
+//nolint:tagliatelle // GitHub's GraphQL field names.
 type forgeAnswer struct {
 	Data struct {
 		Repository *struct {
@@ -401,7 +409,7 @@ func (a *App) contextDiff(ctx context.Context, id repo.ID, base, head string) (d
 	}
 	sp, err := repo.ParseSpec(id.String())
 	if err != nil {
-		return "", "diff unavailable: " + briefLine(err.Error(), forgeNoteMax)
+		return "", "diff unavailable: " + briefLine(err.Error())
 	}
 	res, err := a.cachedRepo(ctx, &sp, true)
 	if err != nil || !res.Cached {
@@ -416,9 +424,9 @@ func (a *App) contextDiff(ctx context.Context, id repo.ID, base, head string) (d
 	stdout, stderr := &limitedWriter{limit: maxDiffBytes}, &limitedWriter{limit: 4 << 10}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	if err := cmd.Run(); err != nil {
-		reason := briefLine(stderr.buf.String(), forgeNoteMax)
+		reason := briefLine(stderr.buf.String())
 		if reason == "" {
-			reason = briefLine(err.Error(), forgeNoteMax)
+			reason = briefLine(err.Error())
 		}
 		return "", "diff unavailable: " + reason
 	}

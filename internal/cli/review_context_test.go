@@ -21,18 +21,26 @@ const contextRepo = "github.com/bobcob7/buff-bear"
 
 // contextApp is a mocked App for ws review context, with an empty review
 // store and gh missing.
-func contextApp(t *testing.T) *mockedApp {
+func contextApp(t *testing.T) *contextEnv {
 	t.Helper()
-	e := newMockedApp()
+	e := &contextEnv{mockedApp: newMockedApp()}
 	e.app.paths = config.NewPaths(t.TempDir())
 	e.app.environ = os.Environ()
-	e.app.gh = &ghClientMock{
+	e.ghMock = &ghClientMock{
 		PRViewFunc: func(context.Context, string, int) (gh.PR, error) { return gh.PR{}, gh.ErrNotInstalled },
 		PRContextFunc: func(context.Context, string, int) ([]byte, error) {
 			return nil, gh.ErrNotInstalled
 		},
 	}
+	e.app.gh = e.ghMock
 	return e
+}
+
+// contextEnv is a mockedApp with its gh mock at hand.
+type contextEnv struct {
+	*mockedApp
+
+	ghMock *ghClientMock
 }
 
 type contextOut struct {
@@ -83,8 +91,8 @@ func TestApp_reviewContext(t *testing.T) {
 		assert.Contains(t, text, "Add thing")
 		assert.Contains(t, text, "diff unavailable")
 		for _, p := range []string{got.TrustedPath, got.UntrustedPath} {
-			info, err := os.Stat(p)
-			require.NoError(t, err)
+			info, statErr := os.Stat(p)
+			require.NoError(t, statErr)
 			assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 		}
 		info, err := os.Stat(out)
@@ -111,16 +119,16 @@ func TestApp_reviewContext(t *testing.T) {
 		var got contextOut
 		require.NoError(t, json.Unmarshal(e.stdout.Bytes(), &got))
 		assert.Equal(t, "unsupported", got.Forge)
-		assert.Empty(t, e.app.gh.(*ghClientMock).PRContextCalls())
+		assert.Empty(t, e.ghMock.PRContextCalls())
 	})
 	t.Run("a gh answer is read through gh", func(t *testing.T) {
 		e := contextApp(t)
-		raw, err := os.ReadFile("testdata/pr_context.json")
-		require.NoError(t, err)
-		e.app.gh.(*ghClientMock).PRContextFunc = func(context.Context, string, int) ([]byte, error) { return raw, nil }
+		raw, readErr := os.ReadFile("testdata/pr_context.json")
+		require.NoError(t, readErr)
+		e.ghMock.PRContextFunc = func(context.Context, string, int) ([]byte, error) { return raw, nil }
 		code := e.app.Run(t.Context(), []string{"--json", "review", "context", "--repo", contextRepo, "--pr", "42", "--out", t.TempDir()})
 		require.Equal(t, exitOK, code, e.stderr.String())
-		calls := e.app.gh.(*ghClientMock).PRContextCalls()
+		calls := e.ghMock.PRContextCalls()
 		require.Len(t, calls, 1)
 		assert.Equal(t, contextRepo, calls[0].RepoMoqParam)
 		assert.Equal(t, 42, calls[0].Number)
@@ -128,7 +136,7 @@ func TestApp_reviewContext(t *testing.T) {
 	})
 	t.Run("a too-large answer is unavailable, not fatal", func(t *testing.T) {
 		e := contextApp(t)
-		e.app.gh.(*ghClientMock).PRContextFunc = func(context.Context, string, int) ([]byte, error) { return nil, gh.ErrTooLarge }
+		e.ghMock.PRContextFunc = func(context.Context, string, int) ([]byte, error) { return nil, gh.ErrTooLarge }
 		code := e.app.Run(t.Context(), []string{"--json", "review", "context", "--repo", contextRepo, "--pr", "42", "--head", head, "--out", t.TempDir()})
 		require.Equal(t, exitOK, code, e.stderr.String())
 		assert.Contains(t, e.stdout.String(), `"forge":"unavailable"`)
@@ -158,7 +166,7 @@ func TestApp_reviewContext(t *testing.T) {
 		e := contextApp(t)
 		dir := t.TempDir()
 		git := func(args ...string) string {
-			cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+			cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
 			out, err := cmd.CombinedOutput()
 			require.NoError(t, err, string(out))
 			return strings.TrimSpace(string(out))
