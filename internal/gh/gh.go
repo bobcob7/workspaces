@@ -155,12 +155,13 @@ type limitedBuffer struct {
 }
 
 func (l *limitedBuffer) Write(p []byte) (int, error) {
-	if room := l.limit - l.buf.Len(); len(p) > room {
+	n := len(p)
+	if room := l.limit - l.buf.Len(); n > room {
 		l.overflow = true
 		p = p[:max(room, 0)]
 	}
 	l.buf.Write(p)
-	return len(p), nil
+	return n, nil
 }
 
 // runLimited is run with stdout capped at limit bytes, if limit > 0.

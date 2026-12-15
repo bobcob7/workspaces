@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -58,6 +60,9 @@ type claudeOptions struct {
 	// ListAgents (ADR 0096 decision 5). ws machine spawn sets it unless the
 	// role opts in; a person's own session keeps them.
 	noPeerTools bool
+	// contextDir is --context: a directory whose trusted.md and untrusted.md
+	// are copied into the new workspace's .ws-context/ before Claude starts.
+	contextDir string
 }
 
 func (a *App) newClaudeCmd() *cobra.Command {
@@ -80,6 +85,7 @@ func (a *App) newClaudeCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&opts.noPeerTools, "no-peer-tools", false, "start the session without Claude Code's SendMessage and ListAgents")
 	_ = cmd.Flags().MarkHidden("no-peer-tools") // the environment agent's flag for a child; not for people
 	cmd.Flags().StringVar(&project, "project", "", "set the new workspace's wiki project (\"\" clears it); a name is created if new")
+	cmd.Flags().StringVar(&opts.contextDir, "context", "", "copy DIR/trusted.md and DIR/untrusted.md into the new workspace's .ws-context/ before Claude starts")
 	cmd.Flags().StringVar(&opts.parent, "parent", "", "the workspace this one is removed with, or none; default: the one ws runs in")
 	cmd.Flags().StringVar(&opts.env, "env", "", "run it on this environment (ws env list); default: local, or the parent's")
 	cmd.Flags().StringVar(&opts.runner, "runner", config.RunnerClaude, "claude, ws or claude-headless: which agent runs it; the latter two need a prompt and can't be attached")
@@ -120,6 +126,9 @@ func claudeAgentResult(claudeArgs []string) func(claudeResult) any {
 func claudeRunnerArgs(opts *claudeOptions) cobra.PositionalArgs {
 	return func(cmd *cobra.Command, args []string) error {
 		_, after := splitAtDash(cmd, args)
+		if err := checkClaudeContext(opts.contextDir, opts.runner, opts.env); err != nil {
+			return err
+		}
 		if err := checkClaudeSettings(opts.runner, opts.env, after); err != nil {
 			return err
 		}
@@ -141,6 +150,80 @@ func checkClaudeSettings(runner, env string, after []string) error {
 		return usageErrorf("--settings is only passed to a local claude --bg session")
 	}
 	return nil
+}
+
+// checkClaudeContext is usage unless --context (dir, "" for none) names a
+// directory with regular trusted.md and untrusted.md files, and the agent is a
+// local claude --bg session, which is the only one that copies them in.
+func checkClaudeContext(dir, runner, env string) error {
+	if dir == "" {
+		return nil
+	}
+	if (runner != "" && runner != config.RunnerClaude) || (env != "" && env != localEnvironment) {
+		return usageErrorf("--context is only copied into a local claude --bg session")
+	}
+	for _, name := range contextFiles {
+		path := filepath.Join(dir, name)
+		info, err := os.Lstat(path)
+		if err != nil {
+			return usageErrorf("--context: %s: %v", path, err)
+		}
+		if !info.Mode().IsRegular() {
+			return usageErrorf("--context: %s isn't a regular file", path)
+		}
+		if info.Size() > maxContextFile {
+			return usageErrorf("--context: %s is %d bytes; the limit is %d", path, info.Size(), maxContextFile)
+		}
+	}
+	return nil
+}
+
+// contextFiles are the two files --context copies, and maxContextFile each one's size limit.
+var contextFiles = []string{"trusted.md", "untrusted.md"} //nolint:gochecknoglobals // a read-only list.
+
+const maxContextFile = 1 << 20
+
+// copyContext copies src's two context files into dir/.ws-context, 0700, as 0600 files.
+func copyContext(src, dir string) error {
+	dst := filepath.Join(dir, ".ws-context")
+	if err := os.MkdirAll(dst, 0o700); err != nil {
+		return fmt.Errorf("creating %s: %w", dst, err)
+	}
+	for _, name := range contextFiles {
+		data, err := readRegular(filepath.Join(src, name), maxContextFile)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(dst, name), data, 0o600); err != nil {
+			return fmt.Errorf("writing %s: %w", filepath.Join(dst, name), err)
+		}
+	}
+	return nil
+}
+
+// readRegular reads path, refusing a symlink or other non-regular file and
+// anything over limit bytes.
+func readRegular(path string, limit int64) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("reading %s: not a regular file", path)
+	}
+	f, err := os.Open(path) //nolint:gosec // G304: the caller's own path, checked above.
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", path, err)
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", path, err)
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("reading %s: over %d bytes", path, limit)
+	}
+	return data, nil
 }
 
 // checkClaudeRunner is usage unless the runner's arguments fit it: a ws agent
@@ -317,6 +400,9 @@ func promptCitations(args []string) []artifact.Ref {
 // With --runner ws it starts a runner agent instead (runWSClaude).
 func (a *App) runClaude(ctx context.Context, opts *claudeOptions) error {
 	wsStarted := a.now()
+	if err := checkClaudeContext(opts.contextDir, opts.runner, opts.env); err != nil {
+		return err
+	}
 	if err := a.refuseScopeFlagsInWorkspace("ws claude", opts.env, opts.envScope); err != nil {
 		return err
 	}
@@ -363,6 +449,12 @@ func (a *App) runClaude(ctx context.Context, opts *claudeOptions) error {
 // once the session is recorded; runClaude's deferred Unlock may release it
 // again, which is safe (Lock.Unlock is idempotent).
 func (a *App) startedClaude(ctx context.Context, opts *claudeOptions, ws *workspace.Workspace, lock *lockfile.Lock, scope childScope, marks claudeTimings) error {
+	if opts.contextDir != "" {
+		if err := copyContext(opts.contextDir, ws.Path); err != nil {
+			a.removeWorkspace(ws.ID)
+			return err
+		}
+	}
 	started, hungUp, err := a.handOff(ctx, ws, opts.claudeArgs, opts.claudeConfigDir, opts.noPeerTools)
 	if err != nil {
 		return err
