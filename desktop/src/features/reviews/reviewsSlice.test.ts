@@ -60,7 +60,7 @@ describe("thunks", () => {
   });
 
   it("treats an existing review as already started, not an error", async () => {
-    const api = fakeApi({ reviewsStart: vi.fn(async () => ({ id: "review-buff-bear-42-3f2a9c1", already: true })) });
+    const api = fakeApi({ reviewsStart: vi.fn(async () => ({ id: "review-buff-bear-42-3f2a9c1", already: true, context: true })) });
     const store = testStore({ api });
     await store.dispatch(startReview({ pr: pullRequest() }));
     expect(lastNotice(store.getState())).toEqual({ severity: "info", message: "review-buff-bear-42-3f2a9c1 is already reviewing it" });
@@ -109,7 +109,7 @@ describe("askAboutPr", () => {
 
   it("says when the agent already exists", async () => {
     const api = fakeApi({
-      reviewsAsk: vi.fn(async () => ({ id: "ask-buff-bear-42-3f2a9c1-0a1b2c3d", session: null, path: "/w/a", already: true })),
+      reviewsAsk: vi.fn(async () => ({ id: "ask-buff-bear-42-3f2a9c1-0a1b2c3d", session: null, path: "/w/a", already: true, context: true })),
     });
     const store = testStore({ api });
     const pending = store.dispatch(askAboutPr(pullRequest()));
@@ -171,11 +171,11 @@ describe("askAboutPr", () => {
     await vi.advanceTimersByTimeAsync(5);
     const second = store.dispatch(askAboutPr(pullRequest()));
     expect(api.reviewsAsk).toHaveBeenCalledTimes(2);
-    resolvers[0]?.({ id: "stale", session: null, path: "/w/a", already: false });
+    resolvers[0]?.({ id: "stale", session: null, path: "/w/a", already: false, context: true });
     await first;
     expect(store.getState().ask.dialog?.phase).toBe("starting");
     expect(store.getState().ask.dialog?.started).toBeNull();
-    resolvers[1]?.({ id: "fresh", session: null, path: "/w/b", already: false });
+    resolvers[1]?.({ id: "fresh", session: null, path: "/w/b", already: false, context: true });
     await second;
     expect(store.getState().ask.dialog?.started?.id).toBe("fresh");
   });
@@ -201,7 +201,7 @@ describe("askAboutPr", () => {
     store.dispatch(sectionChosen("reviews"));
     const pending = store.dispatch(askAboutPr(pullRequest()));
     store.dispatch(askQuestionHeld("held text"));
-    resolveStart({ id: "ask-buff-bear-42-3f2a9c1-0a1b2c3d", session: null, path: "/w/a", already: true });
+    resolveStart({ id: "ask-buff-bear-42-3f2a9c1-0a1b2c3d", session: null, path: "/w/a", already: true, context: true });
     await pending;
     expect(store.getState().ask.dialog?.phase).toBe("ready");
     expect(store.getState().ask.dialog?.error).toBeNull();

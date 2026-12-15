@@ -10,7 +10,7 @@ import { sectionChosen } from "../ui/uiSlice";
 import { askDialogOpened, askMarked, askStartSucceeded, askTimingsLoaded } from "./askSlice";
 import { askAboutPr, fetchReviews } from "./reviewsSlice";
 
-const started: AskStarted = { id: "ask-buff-bear-42-3f2a9c1-0a1b2c3d", session: "5f6e7d8c", path: "/w/a", already: false };
+const started: AskStarted = { id: "ask-buff-bear-42-3f2a9c1-0a1b2c3d", session: "5f6e7d8c", path: "/w/a", already: false, context: true };
 const about = "bobcob7/buff-bear#42";
 
 type Store = ReturnType<typeof testStore>;

@@ -11,6 +11,7 @@ const chunk = (overrides: Partial<TranscriptChunk> = {}): TranscriptChunk => ({
   reset: false,
   dropped: 0,
   found: true,
+  permissionMode: null,
   ...overrides,
 });
 

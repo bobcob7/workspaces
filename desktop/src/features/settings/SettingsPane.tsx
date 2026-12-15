@@ -115,6 +115,7 @@ const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.
     void saves.run(key, () => dispatch(unsetConfig(configKey)).then(unwrapSave));
   };
   const error = (key: ReviewSettingKey): string | undefined => errors[key];
+  const askModels = models.includes(settings.askModel) ? models : [...models, settings.askModel];
   const intervals = checkIntervals.includes(settings.checkIntervalMinutes)
     ? checkIntervals
     : [...checkIntervals, settings.checkIntervalMinutes].toSorted((a, b) => a - b);
@@ -298,6 +299,29 @@ const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.
             ))}
           </TextField>
         </div>
+      </Row>
+      <Row
+        label="Ask Claude"
+        help="Model of the agent that answers questions about a pull request. Sonnet by default."
+        errors={[error("askModel")]}
+        controlId="ask-model"
+        combobox
+        status={saves.status("askModel")}
+      >
+        <TextField
+          id="ask-model"
+          select
+          size="small"
+          value={settings.askModel}
+          onChange={(e) => save("askModel", { askModel: e.target.value })}
+          slotProps={{ select: { displayEmpty: true, labelId: "ask-model-label" } }}
+        >
+          {askModels.map((m) => (
+            <MenuItem key={m} value={m}>
+              {m === "" ? "Default" : m}
+            </MenuItem>
+          ))}
+        </TextField>
       </Row>
       <Row
         label="Auto-review only"

@@ -19,7 +19,7 @@ import {
 import { askAboutPr } from "./reviewsSlice";
 import { fetchEntries } from "../agents/agentsSlice";
 
-const started: AskStarted = { id: "ask-buff-bear-42-3f2a9c1-0a1b2c3d", session: "5f6e7d8c", path: "/w/a", already: false };
+const started: AskStarted = { id: "ask-buff-bear-42-3f2a9c1-0a1b2c3d", session: "5f6e7d8c", path: "/w/a", already: false, context: true };
 const about = "bobcob7/buff-bear#42";
 const prKey = "github.com/bobcob7/buff-bear#42";
 
@@ -37,6 +37,7 @@ const transcript = (items: readonly ConversationItem[]): TranscriptChunk => ({
   reset: false,
   dropped: 0,
   found: true,
+  permissionMode: null,
 });
 
 afterEach(() => {

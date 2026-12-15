@@ -1,9 +1,8 @@
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { toAppError, type AppError, type AskMark, type AskStarted, type AskTimings } from "../../api";
 import { createAppThunk } from "../../thunk";
-import { attachKey, messageKeys, openTerminal, typeMessage } from "../terminals/terminalsSlice";
-import { sectionChosen, selected } from "../ui/uiSlice";
-import { attachSettle } from "./actionsSlice";
+import { fetchConversation } from "../conversation/conversationSlice";
+import type { ToolResult } from "../conversation/rows";
 
 export type AskPhase = "starting" | "ready" | "failed";
 
@@ -18,7 +17,7 @@ export interface AskDialogState {
   readonly draft: string;
   /** A question submitted before the agent was ready, sent when it is. */
   readonly held: string | null;
-  /** The question was typed into the agent's terminal. */
+  /** The question was sent to the agent. */
   readonly sent: boolean;
   readonly marks: Readonly<Partial<Record<AskMark, number>>>;
   /** The merged timings.json, after the first record; null before. */
@@ -30,6 +29,12 @@ export interface AskDialogState {
   readonly hidden: boolean;
   /** A question is being typed into the terminal: Send is off until it settles. */
   readonly sending: boolean;
+  /** The latest permission mode the transcript recorded; null until one shows. */
+  readonly mode: string | null;
+  /** The agent has answered, so a missing mode is worth a warning. */
+  readonly sawAssistant: boolean;
+  /** The last follow-up that couldn't be sent. */
+  readonly followError: AppError | null;
 }
 
 /** What survives the dialog closing: the first-token watch keeps marking against it. */
@@ -45,6 +50,8 @@ export interface AskState {
 
 export const firstTokenWindow = 180_000;
 export const firstTokenPoll = 1000;
+/** How often the open dialog reads the Ask agent's transcript. */
+export const askStreamPoll = 500;
 
 const initialState: AskState = { dialog: null, closed: null };
 
@@ -108,9 +115,10 @@ export const watchFirstToken = createAppThunk<void, void>("ask/watchFirstToken",
 });
 
 /**
- * Types a question into the Ask agent's terminal. Before the agent is ready
- * the question is held instead and false is returned; the dialog sends it
- * once the start succeeds.
+ * Sends a question to the Ask agent, which takes it as a follow-up in the
+ * same session. Before the agent is ready the question is held instead and
+ * false is returned; the dialog sends it once the start succeeds. The dialog
+ * stays open: the answer streams into it.
  */
 export const sendAskQuestion = createAppThunk<boolean, string>(
   "ask/sendQuestion",
@@ -120,41 +128,59 @@ export const sendAskQuestion = createAppThunk<boolean, string>(
       dispatch(askQuestionHeld(text));
       return false;
     }
-    const started = dialog.started;
     try {
-      if (started.session === null) {
-        return rejectWithValue({ code: "usage", message: "This agent has no session to type into; open it in Agents." });
-      }
-      dispatch(sectionChosen("agents"));
-      dispatch(selected(started.id));
-      const key = attachKey(started.session);
-      const open = (): boolean => getState().terminals.items.some((t) => t.key === key && t.state === "open");
-      if (!open()) {
-        await dispatch(
-          openTerminal({
-            key,
-            title: started.id,
-            spec: { kind: "attach", sessionId: started.session, cwd: started.path },
-          }),
-        );
-        if (!open()) {
-          return rejectWithValue({ code: "attach_failed", message: `Couldn't attach to ${started.id}.` });
-        }
-        await delay(attachSettle);
-      }
-      await typeMessage(extra.terminals, key, messageKeys(text));
+      await extra.api.askSend(dialog.started.id, text);
       dispatch(askSent());
-      dispatch(askDialogClosed());
+      dispatch(askDraftChanged(""));
       return true;
     } catch (err: unknown) {
       return rejectWithValue(toAppError(err));
     }
   },
   {
-    // A second send while one is typing would put the question into the terminal twice.
+    // A second send while one is on its way would ask the question twice.
     condition: (_text, { getState }) => getState().ask.dialog?.sending !== true,
   },
 );
+
+/**
+ * Reads the Ask agent's transcript every askStreamPoll ms while its dialog is
+ * open, ready and has a session, so the answer streams into the dialog. It
+ * notes the permission mode and the first assistant item as they come, and
+ * stops when the dialog closes or shows another agent.
+ */
+export const streamAsk = createAppThunk<void, void>("ask/stream", async (_arg, { getState, dispatch }) => {
+  const first = getState().ask.dialog;
+  if (first?.phase !== "ready" || first.started === null || first.started.session === null) return;
+  const id = first.started.id;
+  const sessionId = first.started.session;
+  const current = (): boolean => {
+    const dialog = getState().ask.dialog;
+    return dialog?.phase === "ready" && dialog.started?.id === id;
+  };
+  while (current()) {
+    const result = await dispatch(fetchConversation({ sessionId, workspaceId: null }));
+    if (!current()) return;
+    if (fetchConversation.fulfilled.match(result)) {
+      const chunk = result.payload.chunk;
+      if (chunk.permissionMode !== null) dispatch(askModeSeen(chunk.permissionMode));
+      if (chunk.items.some((item) => item.kind === "assistant")) dispatch(askAssistantSeen());
+    }
+    await delay(askStreamPoll);
+  }
+});
+
+/** Why the Ask agent may wait for a permission, or null when it is in auto mode (or nothing is known yet). */
+export const askModeWarning = (dialog: AskDialogState): string | null => {
+  if (dialog.mode === "auto") return null;
+  if (dialog.mode !== null) return `Not in auto mode (${dialog.mode}), may wait for permission`;
+  if (dialog.sawAssistant) return "Couldn't confirm auto mode, may wait for permission";
+  return null;
+};
+
+/** A tool result that a permission rule or the auto mode classifier refused. */
+export const isDenial = (row: ToolResult): boolean =>
+  row.isError && /has been denied|was denied|denied by the Claude Code auto mode classifier|no approval surface/.test(row.text);
 
 const askSlice = createSlice({
   name: "ask",
@@ -176,6 +202,9 @@ const askSlice = createSlice({
         timings: null,
         hidden: false,
         sending: false,
+        mode: null,
+        sawAssistant: false,
+        followError: null,
       };
     },
     askDialogClosed: (state) => {
@@ -226,6 +255,14 @@ const askSlice = createSlice({
       if (state.dialog === null) return;
       state.dialog.sent = true;
     },
+    askModeSeen: (state, action: PayloadAction<string>) => {
+      if (state.dialog === null) return;
+      state.dialog.mode = action.payload;
+    },
+    askAssistantSeen: (state) => {
+      if (state.dialog === null) return;
+      state.dialog.sawAssistant = true;
+    },
     askTimingsLoaded: (state, action: PayloadAction<AskTimings>) => {
       if (state.dialog === null) return;
       state.dialog.timings = action.payload;
@@ -235,7 +272,7 @@ const askSlice = createSlice({
     builder
       .addCase(sendAskQuestion.pending, (state) => {
         if (state.dialog === null || state.dialog.phase !== "ready") return;
-        state.dialog.error = null;
+        state.dialog.followError = null;
         state.dialog.sending = true;
       })
       .addCase(sendAskQuestion.fulfilled, (state) => {
@@ -244,7 +281,7 @@ const askSlice = createSlice({
       .addCase(sendAskQuestion.rejected, (state, action) => {
         if (state.dialog === null || state.dialog.phase !== "ready") return;
         state.dialog.sending = false;
-        state.dialog.error = action.payload ?? toAppError(action.error);
+        state.dialog.followError = action.payload ?? toAppError(action.error);
         // The dialog may have been closed while the question was held: show the failure again (the draft still holds the question).
         state.dialog.hidden = false;
       });
@@ -261,6 +298,8 @@ export const {
   askDraftChanged,
   askQuestionHeld,
   askSent,
+  askModeSeen,
+  askAssistantSeen,
   askTimingsLoaded,
 } = askSlice.actions;
 export const askReducer = askSlice.reducer;
