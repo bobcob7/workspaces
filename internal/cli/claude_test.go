@@ -1747,6 +1747,45 @@ func TestApp_claudeContext(t *testing.T) {
 		assert.Empty(t, e.claude.StartCalls())
 		assert.Len(t, e.store.RemoveCalls(), 1)
 	})
+	t.Run("a planted .ws-context symlink is not written through", func(t *testing.T) {
+		e := newClaudeEnv(t)
+		e.ws.Path = t.TempDir()
+		victim := t.TempDir()
+		require.NoError(t, os.Symlink(victim, filepath.Join(e.ws.Path, ".ws-context")))
+		err := e.app.runClaude(t.Context(), &claudeOptions{specs: []string{"buff-bear"}, claudeArgs: []string{"fix it"}, contextDir: writeCtx(t)})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), ".ws-context")
+		assert.NoFileExists(t, filepath.Join(victim, "trusted.md"))
+		assert.Empty(t, e.claude.StartCalls())
+	})
+	t.Run("a planted trusted.md symlink is replaced, not written through", func(t *testing.T) {
+		e := newClaudeEnv(t)
+		e.ws.Path = t.TempDir()
+		dst := filepath.Join(e.ws.Path, ".ws-context")
+		require.NoError(t, os.Mkdir(dst, 0o700))
+		victim := filepath.Join(t.TempDir(), "victim")
+		require.NoError(t, os.WriteFile(victim, []byte("keep"), 0o600))
+		require.NoError(t, os.Symlink(victim, filepath.Join(dst, "trusted.md")))
+		e.claude.StartFunc = func(context.Context, claude.StartOptions) (claude.Started, error) {
+			return claude.Started{ID: "e8cdf5d8"}, nil
+		}
+		require.NoError(t, e.app.runClaude(t.Context(), &claudeOptions{specs: []string{"buff-bear"}, claudeArgs: []string{"fix it"}, contextDir: writeCtx(t)}))
+		got, err := os.ReadFile(victim)
+		require.NoError(t, err)
+		assert.Equal(t, "keep", string(got))
+		info, err := os.Lstat(filepath.Join(dst, "trusted.md"))
+		require.NoError(t, err)
+		assert.True(t, info.Mode().IsRegular())
+	})
+	t.Run("a failed copy and a failed removal are both returned", func(t *testing.T) {
+		e := newClaudeEnv(t)
+		e.ws.Path = filepath.Join(t.TempDir(), "gone")
+		require.NoError(t, os.WriteFile(e.ws.Path, nil, 0o600))
+		e.store.RemoveFunc = func(string, workspace.RemoveOptions) error { return workspace.ErrUnsafe }
+		err := e.app.runClaude(t.Context(), &claudeOptions{specs: []string{"buff-bear"}, claudeArgs: []string{"fix it"}, contextDir: writeCtx(t)})
+		require.ErrorIs(t, err, workspace.ErrUnsafe)
+		assert.Contains(t, err.Error(), "creating")
+	})
 	t.Run("the flag is on ws claude", func(t *testing.T) {
 		app, _, _ := newTestApp()
 		cmd := app.newClaudeCmd()

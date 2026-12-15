@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -183,19 +184,39 @@ var contextFiles = []string{"trusted.md", "untrusted.md"} //nolint:gochecknoglob
 
 const maxContextFile = 1 << 20
 
-// copyContext copies src's two context files into dir/.ws-context, 0700, as 0600 files.
+// copyContext copies src's two context files into dir/.ws-context, 0700, as
+// 0600 files. dir is a checkout of the pull request, so its author controls
+// what is already at .ws-context: a symlink there, or a symlink in place of a
+// file, is refused or replaced and never written through.
 func copyContext(src, dir string) error {
 	dst := filepath.Join(dir, ".ws-context")
-	if err := os.MkdirAll(dst, 0o700); err != nil {
+	info, err := os.Lstat(dst)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		if err = os.Mkdir(dst, 0o700); err != nil {
+			return fmt.Errorf("creating %s: %w", dst, err)
+		}
+	case err != nil:
 		return fmt.Errorf("creating %s: %w", dst, err)
+	case !info.IsDir():
+		return fmt.Errorf("creating %s: it exists and isn't a directory (a symlink or file the repository tracks); remove it from the repository to use --context", dst)
 	}
 	for _, name := range contextFiles {
 		data, err := readRegular(filepath.Join(src, name), maxContextFile)
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(filepath.Join(dst, name), data, 0o600); err != nil {
-			return fmt.Errorf("writing %s: %w", filepath.Join(dst, name), err)
+		path := filepath.Join(dst, name)
+		// Remove doesn't follow a symlink; O_EXCL|O_NOFOLLOW then refuses one planted since.
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("writing %s: %w", path, err)
+		}
+		f, err := openNoFollow(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
+		if err == nil {
+			err = writeAndClose(f, string(data))
+		}
+		if err != nil {
+			return fmt.Errorf("writing %s: %w", path, err)
 		}
 	}
 	return nil
@@ -451,8 +472,8 @@ func (a *App) runClaude(ctx context.Context, opts *claudeOptions) error {
 func (a *App) startedClaude(ctx context.Context, opts *claudeOptions, ws *workspace.Workspace, lock *lockfile.Lock, scope childScope, marks claudeTimings) error {
 	if opts.contextDir != "" {
 		if err := copyContext(opts.contextDir, ws.Path); err != nil {
-			a.removeWorkspace(ws.ID)
-			return err
+			// removeWorkspace only prints a failure; the caller needs it in the error.
+			return errors.Join(err, a.workspaces.Remove(ws.ID, workspace.RemoveOptions{}))
 		}
 	}
 	started, hungUp, err := a.handOff(ctx, ws, opts.claudeArgs, opts.claudeConfigDir, opts.noPeerTools)
@@ -960,8 +981,10 @@ func specsBeforeDash(cmd *cobra.Command, args []string) error {
 	return validSpecs(cmd, specs)
 }
 
-// claudeArgsAfterDash refuses --settings among the arguments for claude,
-// before anything is created (ADR 0024).
+// claudeArgsAfterDash refuses a --settings among the arguments for claude that
+// isn't one inline JSON object, or a second one, before anything is created
+// (ADR 0024). One inline object passes, for the caller's own settings;
+// noSettingsAfterDash, below, refuses every --settings.
 func claudeArgsAfterDash(cmd *cobra.Command, args []string) error {
 	_, after := splitAtDash(cmd, args)
 	if err := claude.CheckArgs(after); err != nil {

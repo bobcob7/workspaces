@@ -171,8 +171,8 @@ func writeContextFiles(dir string, out *bundle.Output) (trustedPath, untrustedPa
 		return "", "", fmt.Errorf("creating %s: %w", dir, err)
 	}
 	trustedPath, untrustedPath = filepath.Join(dir, "trusted.md"), filepath.Join(dir, "untrusted.md")
-	for path, text := range map[string]string{trustedPath: out.Trusted, untrustedPath: out.Untrusted} {
-		if err = writeContextFile(path, text); err != nil {
+	for _, f := range []struct{ path, text string }{{trustedPath, out.Trusted}, {untrustedPath, out.Untrusted}} {
+		if err = writeContextFile(f.path, f.text); err != nil {
 			return "", "", err
 		}
 	}
@@ -180,16 +180,46 @@ func writeContextFiles(dir string, out *bundle.Output) (trustedPath, untrustedPa
 }
 
 func writeContextFile(path, text string) error {
-	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
-		return fmt.Errorf("writing %s: not a regular file", path)
-	}
-	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+	f, err := openNoFollow(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
+	if err != nil {
 		return fmt.Errorf("writing %s: %w", path, err)
 	}
-	if err := os.Chmod(path, 0o600); err != nil {
+	if err := writeAndClose(f, text); err != nil {
 		return fmt.Errorf("writing %s: %w", path, err)
 	}
 	return nil
+}
+
+// openNoFollow opens path with flag, 0600 if it creates it, and refuses a
+// symlink as the last element, or any other file that isn't a regular file.
+// The refusal is made by the open itself (O_NOFOLLOW), so a link swapped in
+// after a check can't be followed.
+func openNoFollow(path string, flag int) (*os.File, error) {
+	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
+		// Also keeps a FIFO from blocking the open, and is the guard on Windows.
+		return nil, errors.New("not a regular file")
+	}
+	f, err := os.OpenFile(path, flag|noFollow, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, errors.New("not a regular file")
+	}
+	return f, nil
+}
+
+// writeAndClose writes text to f, sets it 0600 and closes it.
+func writeAndClose(f *os.File, text string) error {
+	_, err := f.WriteString(text)
+	if err == nil {
+		err = f.Chmod(0o600)
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 // contextForge reads the pull request from the forge: --forge-json's file, or

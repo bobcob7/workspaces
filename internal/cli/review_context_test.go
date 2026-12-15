@@ -16,6 +16,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/gh"
 	"github.com/bobcob7/workspaces/internal/git"
 	"github.com/bobcob7/workspaces/internal/repo"
+	"github.com/bobcob7/workspaces/internal/review/bundle"
 	"github.com/bobcob7/workspaces/internal/review/collect"
 	"github.com/bobcob7/workspaces/internal/review/store"
 )
@@ -276,4 +277,33 @@ func TestDecodeForge(t *testing.T) {
 		assert.Equal(t, "Add thing\n\nBody text", f.Commits[0].Body)
 		assert.Equal(t, 2, f.CommentsTotal)
 	})
+}
+
+func TestWriteContextFiles_order(t *testing.T) {
+	// trusted.md is written first, so when it fails untrusted.md never exists.
+	for range 30 {
+		dir := t.TempDir()
+		require.NoError(t, os.Mkdir(filepath.Join(dir, "trusted.md"), 0o700))
+		_, _, err := writeContextFiles(dir, &bundle.Output{Trusted: "t", Untrusted: "u"})
+		require.Error(t, err)
+		assert.NoFileExists(t, filepath.Join(dir, "untrusted.md"))
+	}
+}
+
+func TestOpenNoFollow(t *testing.T) {
+	dir := t.TempDir()
+	victim := filepath.Join(dir, "victim")
+	require.NoError(t, os.WriteFile(victim, []byte("keep"), 0o600))
+	link := filepath.Join(dir, "link")
+	require.NoError(t, os.Symlink(victim, link))
+	_, err := openNoFollow(link, os.O_WRONLY|os.O_TRUNC)
+	require.Error(t, err)
+	got, err := os.ReadFile(victim)
+	require.NoError(t, err)
+	assert.Equal(t, "keep", string(got))
+	dangling := filepath.Join(dir, "dangling")
+	require.NoError(t, os.Symlink(filepath.Join(dir, "created-through-link"), dangling))
+	_, err = openNoFollow(dangling, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
+	require.Error(t, err)
+	assert.NoFileExists(t, filepath.Join(dir, "created-through-link"))
 }
