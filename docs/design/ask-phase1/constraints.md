@@ -15,7 +15,7 @@ from there that still hold are not repeated, so read both. Pod: x86_64,
 | Go build | `go build ./...` | exit 0, 2.7 s (warm) |
 | Go tests the Go tasks touch | `go test -p 2 ./internal/claude/ ./internal/cli/ ./internal/review/... ./internal/blanklines/` | all ok, 1 min 11 s |
 | Rust | `cd desktop/src-tauri && cargo check -j 2 --all-targets` | exit 0, 2 min 0 s |
-| Rust tests the Rust task touches | `cd desktop/src-tauri && cargo test -j 2 --lib -- reviews::ask transcript reviews::store online::dispatch --test-threads=1` | see "Rust test run" below |
+| Rust tests the Rust task touches | `cd desktop/src-tauri && cargo test -j 2 --lib -- reviews::ask transcript reviews::store online::dispatch --test-threads=1` | 82 passed, 2 min 32 s (see below) |
 | Node in the pod | `node --version` | v20 (too old). Install Node 24 as below |
 | Node 24 | Phase 0's tarball steps (copied below) | `node-v24.24.0-linux-x64.tar.xz: OK`, node v24.24.0, npm 11.21.3 |
 | npm install | `cd desktop && npm ci --no-audit --no-fund` | exit 0, 4.9 s user |
@@ -39,7 +39,7 @@ export PATH=$T/node24/bin:$PATH
 
 ### Rust test run
 
-(running when this file was first committed; result added in a later commit)
+`cargo test -j 2 --lib -- reviews::ask transcript reviews::store online::dispatch --test-threads=1`: **82 passed**, 0 failed (914 filtered), 2 min 32 s including the test build; no "Text file busy".
 
 ## Where a probe session may run
 
