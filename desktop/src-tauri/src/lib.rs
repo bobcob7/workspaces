@@ -155,6 +155,8 @@ pub fn run() {
             reviews::reviews_start,
             reviews::reviews_ask,
             reviews::ask_timings_record,
+            reviews::ask_send,
+            reviews::ask_preflight,
             reviews::review_report,
             reviews::review_decide,
             reviews::review_open_report,

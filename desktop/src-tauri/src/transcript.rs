@@ -94,6 +94,8 @@ pub struct Chunk {
     /// How many items before `items` were left out.
     pub dropped: usize,
     pub found: bool,
+    /// The `permissionMode` of the last `permission-mode` line read.
+    pub permission_mode: Option<String>,
 }
 
 /// The transcript of a background session: the path its job state records,
@@ -144,6 +146,7 @@ fn read_lines(
                 reset: offset > 0,
                 dropped: 0,
                 found: false,
+                permission_mode: None,
             })
         }
         Err(e) => return Err(e),
@@ -156,9 +159,15 @@ fn read_lines(
     file.read_to_end(&mut bytes)?;
     let complete = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
     let mut items: Vec<Item> = Vec::new();
+    let mut permission_mode = None;
     let mut line_at = start;
     for line in bytes[..complete].split_inclusive(|&b| b == b'\n') {
         if let Ok(entry) = serde_json::from_slice::<Value>(line) {
+            if entry.get("type").and_then(Value::as_str) == Some("permission-mode") {
+                if let Some(mode) = entry.get("permissionMode").and_then(Value::as_str) {
+                    permission_mode = Some(mode.to_string());
+                }
+            }
             items.extend(map(line_at, &entry));
         }
         line_at += line.len() as u64;
@@ -171,6 +180,7 @@ fn read_lines(
         reset,
         dropped,
         found: true,
+        permission_mode,
     })
 }
 
@@ -200,8 +210,29 @@ pub(crate) fn items_of(entry: &Value) -> Vec<Item> {
         Some("user") => user_items(uuid, at, content),
         Some("assistant") => assistant_items(uuid, at, content),
         Some("system") => system_item(uuid, at, entry).into_iter().collect(),
+        Some("attachment") => queued_command_item(uuid, at, entry).into_iter().collect(),
         _ => Vec::new(),
     }
+}
+
+/// A message typed while the agent was busy: Claude Code records it as a
+/// `queued_command` attachment, not a `user` entry.
+fn queued_command_item(uuid: &str, at: Option<String>, entry: &Value) -> Option<Item> {
+    let attachment = entry.get("attachment")?;
+    if attachment.get("type").and_then(Value::as_str) != Some("queued_command") {
+        return None;
+    }
+    let text = attachment.get("prompt").and_then(Value::as_str)?;
+    let at = attachment
+        .get("timestamp")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .or(at);
+    Some(Item::User {
+        id: uuid.to_string(),
+        at,
+        text: text.to_string(),
+    })
 }
 
 fn user_items(uuid: &str, at: Option<String>, content: Option<&Value>) -> Vec<Item> {
@@ -1342,6 +1373,47 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let chunk = runner_transcript(dir.path(), "t9", 0).unwrap();
         assert!(!chunk.found);
+    }
+
+    fn read_text(text: &str) -> Chunk {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.jsonl");
+        std::fs::write(&path, text).unwrap();
+        read_from(&path, 0).unwrap()
+    }
+
+    #[test]
+    fn a_chunk_reports_the_last_permission_mode_line() {
+        let chunk = read_text(
+            "{\"type\":\"permission-mode\",\"permissionMode\":\"default\"}\n{\"type\":\"permission-mode\",\"permissionMode\":\"auto\"}\n",
+        );
+        assert_eq!(chunk.permission_mode.as_deref(), Some("auto"));
+        assert!(chunk.items.is_empty());
+    }
+
+    #[test]
+    fn a_queued_command_attachment_is_a_user_item() {
+        let chunk = read_text(
+            "{\"type\":\"attachment\",\"uuid\":\"u1\",\"timestamp\":\"2026-12-15T06:00:00Z\",\"attachment\":{\"type\":\"queued_command\",\"prompt\":\"and the tests?\",\"timestamp\":\"2026-12-15T06:00:01Z\"}}\n",
+        );
+        assert_eq!(
+            chunk.items,
+            vec![Item::User {
+                id: "u1".to_string(),
+                at: Some("2026-12-15T06:00:01Z".to_string()),
+                text: "and the tests?".to_string(),
+            }]
+        );
+        assert_eq!(chunk.permission_mode, None);
+    }
+
+    #[test]
+    fn other_lines_change_nothing() {
+        let chunk = read_text(
+            "{\"type\":\"attachment\",\"uuid\":\"u2\",\"attachment\":{\"type\":\"hook_success\",\"prompt\":\"x\"}}\n{\"type\":\"queue-operation\",\"operation\":\"enqueue\",\"content\":\"x\"}\n",
+        );
+        assert!(chunk.items.is_empty());
+        assert_eq!(chunk.permission_mode, None);
     }
 
     #[test]
