@@ -32,6 +32,14 @@ func diffRepo(t *testing.T, r *Runner) (dir, head string) {
 	return dir, run("rev-parse", "HEAD")
 }
 
+// gitIn runs git in dir with a test identity and returns its trimmed stdout.
+func gitIn(t *testing.T, r *Runner, dir string, args ...string) string {
+	t.Helper()
+	out, err := r.Run(t.Context(), dir, append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+	require.NoError(t, err)
+	return strings.TrimSpace(string(out))
+}
+
 func TestDiff(t *testing.T) {
 	t.Parallel()
 	r := NewRunner(discardLogger(), "git", os.Environ())
@@ -65,5 +73,45 @@ func TestDiff(t *testing.T) {
 		t.Parallel()
 		_, err := r.Diff(t.Context(), "", "main", head, 10)
 		require.ErrorIs(t, err, errNoDir)
+	})
+	t.Run("diffs from the merge-base, not the tip of base", func(t *testing.T) {
+		t.Parallel()
+		repo, tip := diffRepo(t, r)
+		// main moves on after feat branched, touching a file feat does not have.
+		gitIn(t, r, repo, "checkout", "-q", "main")
+		require.NoError(t, os.WriteFile(filepath.Join(repo, "c.txt"), []byte("main-only\n"), 0o600))
+		gitIn(t, r, repo, "add", ".")
+		gitIn(t, r, repo, "commit", "-qm", "main moves on")
+		out, err := r.Diff(t.Context(), repo, "refs/heads/main", tip, 4<<20)
+		require.NoError(t, err)
+		assert.Contains(t, out, "two-added")
+		assert.NotContains(t, out, "main-only")
+		assert.NotContains(t, out, "c.txt")
+	})
+	t.Run("ignores external diff drivers and textconv filters", func(t *testing.T) {
+		t.Parallel()
+		repo, _ := diffRepo(t, r)
+		// A .gitattributes diff driver whose textconv prints a marker; it is committed so it applies to both sides.
+		require.NoError(t, os.WriteFile(filepath.Join(repo, ".gitattributes"), []byte("*.txt diff=marker\n"), 0o600))
+		gitIn(t, r, repo, "add", ".gitattributes")
+		gitIn(t, r, repo, "commit", "-qm", "attributes")
+		tip := gitIn(t, r, repo, "rev-parse", "HEAD")
+		external := NewRunner(discardLogger(), "git", append(os.Environ(), "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=diff.external", "GIT_CONFIG_VALUE_0=echo EXT-MARKER"))
+		out, err := external.Diff(t.Context(), repo, "refs/heads/main", tip, 4<<20)
+		require.NoError(t, err)
+		assert.NotContains(t, out, "EXT-MARKER")
+		textconv := NewRunner(discardLogger(), "git", append(os.Environ(), "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=diff.marker.textconv", "GIT_CONFIG_VALUE_0=echo TEXTCONV-MARKER"))
+		out, err = textconv.Diff(t.Context(), repo, "refs/heads/main", tip, 4<<20)
+		require.NoError(t, err)
+		assert.NotContains(t, out, "TEXTCONV-MARKER")
+		assert.Contains(t, out, "two-added")
+	})
+	t.Run("prints no colour even when color.diff is always", func(t *testing.T) {
+		t.Parallel()
+		environ := append(os.Environ(), "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=color.diff", "GIT_CONFIG_VALUE_0=always")
+		out, err := NewRunner(discardLogger(), "git", environ).Diff(t.Context(), dir, "refs/heads/main", head, 4<<20)
+		require.NoError(t, err)
+		assert.Contains(t, out, "two-added")
+		assert.NotContains(t, out, "\x1b[")
 	})
 }
