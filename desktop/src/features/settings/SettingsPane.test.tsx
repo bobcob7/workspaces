@@ -50,6 +50,14 @@ describe("SettingsPane", () => {
     expect(api.settingsSetReviews).toHaveBeenCalledWith(reviewSettings({ model: "opus" }));
   });
 
+  it("saves the Ask Claude model", async () => {
+    const api = fakeApi();
+    renderWithStore(<SettingsPane />, testStore({ api }));
+    await userEvent.click(await screen.findByLabelText("Ask Claude"));
+    await userEvent.click(screen.getByRole("option", { name: "opus" }));
+    expect(api.settingsSetReviews).toHaveBeenCalledWith(reviewSettings({ askModel: "opus" }));
+  });
+
   it("shows a failed save under its control and keeps the old value", async () => {
     const api = fakeApi({
       settingsSetReviews: vi.fn(async () => Promise.reject({ code: "setting_invalid", message: "at most 1 to 20" })),

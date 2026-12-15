@@ -115,7 +115,7 @@ const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.
     void saves.run(key, () => dispatch(unsetConfig(configKey)).then(unwrapSave));
   };
   const error = (key: ReviewSettingKey): string | undefined => errors[key];
-  const askModels = models.includes(settings.askModel) ? models : [...models, settings.askModel];
+  const askModels: readonly string[] = (models as readonly string[]).includes(settings.askModel) ? models : [...models, settings.askModel];
   const intervals = checkIntervals.includes(settings.checkIntervalMinutes)
     ? checkIntervals
     : [...checkIntervals, settings.checkIntervalMinutes].toSorted((a, b) => a - b);

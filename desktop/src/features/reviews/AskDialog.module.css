@@ -90,3 +90,41 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+.conversation {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.row {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.userRow {
+  padding-left: var(--space-2);
+  border-left: 2px solid var(--color-border);
+}
+
+/* A tool use or a denial is one line. */
+.tool,
+.denied {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toolName {
+  font-family: var(--font-mono);
+}
+
+.denied {
+  color: var(--color-warning, var(--color-text-muted));
+}

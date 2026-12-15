@@ -1,6 +1,6 @@
 import { lastNotice, sectionChosen } from "../ui/uiSlice";
 import { describe, expect, it, vi } from "vitest";
-import { fakeApi, fakeHost, head, pullRequest, reviewPlan, reviewsView, testStore } from "../../test/fixtures";
+import { fakeApi, head, pullRequest, reviewPlan, reviewsView, testStore } from "../../test/fixtures";
 import {
   askAboutPr,
   authorFiltered,
@@ -17,6 +17,7 @@ import {
   setWatch,
   startReview,
   type ReviewsState,
+  fetchAskPreflight,
 } from "./reviewsSlice";
 import { noFilters } from "./groups";
 import { askDialogClosed, askDialogOpened, askDraftChanged, askQuestionHeld } from "./askSlice";
@@ -196,8 +197,7 @@ describe("askAboutPr", () => {
   it("skips a held question when the agent has no session", async () => {
     let resolveStart: (value: AskStarted) => void = () => undefined;
     const api = fakeApi({ reviewsAsk: vi.fn(() => new Promise<AskStarted>((resolve) => (resolveStart = resolve))) });
-    const host = fakeHost();
-    const store = testStore({ api, terminals: host });
+    const store = testStore({ api });
     store.dispatch(sectionChosen("reviews"));
     const pending = store.dispatch(askAboutPr(pullRequest()));
     store.dispatch(askQuestionHeld("held text"));
@@ -205,9 +205,19 @@ describe("askAboutPr", () => {
     await pending;
     expect(store.getState().ask.dialog?.phase).toBe("ready");
     expect(store.getState().ask.dialog?.error).toBeNull();
-    expect(host.open).not.toHaveBeenCalled();
-    expect(host.send).not.toHaveBeenCalled();
+    expect(api.askSend).not.toHaveBeenCalled();
     expect(store.getState().ui.section).toBe("reviews");
+  });
+
+  it("keeps the Ask preflight, and leaves it unknown when the check fails", async () => {
+    const store = testStore({
+      api: fakeApi({ askPreflight: vi.fn(async () => ({ claudeVersion: "2.0.1", supported: false, reason: "Claude Code is too old" })) }),
+    });
+    await store.dispatch(fetchAskPreflight());
+    expect(store.getState().reviews.preflight).toEqual({ claudeVersion: "2.0.1", supported: false, reason: "Claude Code is too old" });
+    const unknown = testStore({ api: fakeApi({ askPreflight: vi.fn(() => Promise.reject({ code: "x", message: "no" })) }) });
+    await unknown.dispatch(fetchAskPreflight());
+    expect(unknown.getState().reviews.preflight).toBeNull();
   });
 
   it("holds the pull request while it starts", () => {
