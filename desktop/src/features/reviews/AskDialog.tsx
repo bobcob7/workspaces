@@ -7,7 +7,7 @@ import { CheckIcon } from "../../ui/icons";
 import { MarkdownText } from "../conversation/ConversationView";
 import { toRows, type Row } from "../conversation/rows";
 import { sectionChosen, selected } from "../ui/uiSlice";
-import { askDialogClosed, askDraftChanged, askMarked, askModeWarning, isDenial, sendAskQuestion, type AskDialogState } from "./askSlice";
+import { askDialogClosed, askDraftChanged, askMarked, askModeWarning, isDenial, isReadyReply, sendAskQuestion, type AskDialogState } from "./askSlice";
 import { askAboutPr } from "./reviewsSlice";
 import styles from "./AskDialog.module.css";
 
@@ -78,6 +78,8 @@ const ConversationRow = ({ row, about, first }: { readonly row: Row; readonly ab
   return null;
 };
 
+const isReadyRow = (row: Row | undefined): boolean => row?.kind === "message" && row.item.kind === "assistant" && isReadyReply(row.item.text);
+
 /** The conversation so far, scrolled to the bottom while the reader is there. */
 const AskConversation = ({ dialog }: { readonly dialog: AskDialogState }): JSX.Element | null => {
   const session = dialog.started?.session ?? null;
@@ -91,6 +93,10 @@ const AskConversation = ({ dialog }: { readonly dialog: AskDialogState }): JSX.E
   if (items === undefined || items.length === 0) return null;
   const rows = toRows(items);
   const firstUser = rows.findIndex((row) => row.kind === "message" && row.item.kind === "user");
+  // The startup "ready" reply is the session's first text, before any question: it is the phase's news, not an answer.
+  const secondUser = rows.findIndex((row, i) => i > firstUser && row.kind === "message" && row.item.kind === "user");
+  const firstText = rows.findIndex((row) => row.kind === "message" && row.item.kind === "assistant");
+  const readyReply = firstText !== -1 && (secondUser === -1 || firstText < secondUser) && isReadyRow(rows[firstText]) ? firstText : -1;
   return (
     <div
       ref={list}
@@ -102,9 +108,11 @@ const AskConversation = ({ dialog }: { readonly dialog: AskDialogState }): JSX.E
         atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
       }}
     >
-      {rows.map((row, i) => (
-        <ConversationRow key={row.kind === "tool" ? row.use.id : row.kind === "message" ? row.item.id : i} row={row} about={dialog.about} first={i === firstUser} />
-      ))}
+      {rows.map((row, i) =>
+        i === readyReply ? null : (
+          <ConversationRow key={row.kind === "tool" ? row.use.id : row.kind === "message" ? row.item.id : i} row={row} about={dialog.about} first={i === firstUser} />
+        ),
+      )}
     </div>
   );
 };
@@ -117,7 +125,10 @@ const AskBody = ({ dialog, elapsed }: { readonly dialog: AskDialogState; readonl
   const failed = dialog.phase === "failed";
   const starting = dialog.phase === "starting";
   const ws = dialog.timings?.ws ?? null;
-  const firstToken = dialog.marks.first_token ?? dialog.timings?.desktop.first_token;
+  const firstAnswer = dialog.marks.first_answer ?? dialog.timings?.desktop.first_answer;
+  const idleAt = dialog.marks.ready_for_input ?? dialog.timings?.desktop.ready_for_input;
+  const idle = idleAt !== undefined;
+  const asked = dialog.sent || dialog.held !== null;
   const ipc = dialog.marks.ipc_returned;
   const modeWarning = askModeWarning(dialog);
   const canSend = !failed && !dialog.sending && dialog.draft.trim() !== "";
@@ -140,58 +151,47 @@ const AskBody = ({ dialog, elapsed }: { readonly dialog: AskDialogState; readonl
   const copyTimings = (): void => {
     void navigator.clipboard.writeText(JSON.stringify(dialog.timings ?? dialog.marks, null, 2)).catch(() => undefined);
   };
+  const phases = (
+    <>
+      {starting || ready ? (
+        <Phase
+          done={ready}
+          label="Creating the workspace and starting Claude"
+          detail={ready && ipc !== undefined ? `${Math.max(0, Math.round(ipc - t0))} ms` : `${elapsed} s`}
+        />
+      ) : null}
+      {ready && ws !== null ? (
+        <>
+          <Phase done label="Workspace ready" detail={`${Math.max(0, Math.round(ws.workspace_ready - ws.ws_started))} ms`} />
+          <Phase done label="Claude accepted the session" detail={`${Math.max(0, Math.round(ws.session_started - ws.workspace_ready))} ms`} />
+        </>
+      ) : null}
+      {ready ? (
+        <Phase
+          done={idle}
+          label="Ready for a question (session idle)"
+          detail={idleAt !== undefined ? sinceStart(idleAt, t0) : "waiting for Claude"}
+        />
+      ) : null}
+      {ready ? (
+        <Phase
+          done={firstAnswer !== undefined}
+          label="First answer to your question"
+          detail={firstAnswer !== undefined ? sinceStart(firstAnswer, t0) : asked ? "waiting for Claude" : "waiting for your question"}
+        />
+      ) : null}
+    </>
+  );
   return (
     <div className={styles.form}>
       {modeWarning !== null ? <Alert severity="warning">{modeWarning}</Alert> : null}
       {ready ? (
         <details className={styles.phaseDetails}>
           <summary className={styles.phaseSummary}>Ready for your question</summary>
-        <ol className={styles.phases}>
-          {starting || ready ? (
-            <Phase
-              done={ready}
-              label="Creating the workspace and starting Claude"
-              detail={ready && ipc !== undefined ? `${Math.max(0, Math.round(ipc - t0))} ms` : `${elapsed} s`}
-            />
-          ) : null}
-          {ready && ws !== null ? (
-            <>
-              <Phase done label="Workspace ready" detail={`${Math.max(0, Math.round(ws.workspace_ready - ws.ws_started))} ms`} />
-              <Phase done label="Claude accepted the session" detail={`${Math.max(0, Math.round(ws.session_started - ws.workspace_ready))} ms`} />
-            </>
-          ) : null}
-          {ready ? (
-            <Phase
-              done={firstToken !== undefined}
-              label="First answer token"
-              detail={firstToken !== undefined ? sinceStart(firstToken, t0) : "waiting for Claude"}
-            />
-          ) : null}
-        </ol>
+          <ol className={styles.phases}>{phases}</ol>
         </details>
       ) : (
-      <ol className={styles.phases}>
-        {starting || ready ? (
-          <Phase
-            done={ready}
-            label="Creating the workspace and starting Claude"
-            detail={ready && ipc !== undefined ? `${Math.max(0, Math.round(ipc - t0))} ms` : `${elapsed} s`}
-          />
-        ) : null}
-        {ready && ws !== null ? (
-          <>
-            <Phase done label="Workspace ready" detail={`${Math.max(0, Math.round(ws.workspace_ready - ws.ws_started))} ms`} />
-            <Phase done label="Claude accepted the session" detail={`${Math.max(0, Math.round(ws.session_started - ws.workspace_ready))} ms`} />
-          </>
-        ) : null}
-        {ready ? (
-          <Phase
-            done={firstToken !== undefined}
-            label="First answer token"
-            detail={firstToken !== undefined ? sinceStart(firstToken, t0) : "waiting for Claude"}
-          />
-        ) : null}
-      </ol>
+        <ol className={styles.phases}>{phases}</ol>
       )}
       {ready ? <AskConversation dialog={dialog} /> : null}
       {dialog.error !== null ? <Alert severity="error">{dialog.error.message}</Alert> : null}

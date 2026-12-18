@@ -118,6 +118,7 @@ export const watchFirstToken = createAppThunk<void, void>("ask/watchFirstToken",
   let startupSeen = started.already;
   let idleSeen = started.already || track.marks.ready_for_input !== undefined;
   let questionAt: number | null = null;
+  let answered = false;
   const current = (): boolean => tracked(getState().ask)?.started.id === started.id;
   while (current() && Date.now() < deadline) {
     try {
@@ -136,13 +137,15 @@ export const watchFirstToken = createAppThunk<void, void>("ask/watchFirstToken",
           idleSeen = true;
           dispatch(askMarked({ mark: "ready_for_input", at }));
           marked = true;
-        } else if (item.kind === "assistant" && questionAt !== null && at >= questionAt) {
+        } else if (item.kind === "assistant" && questionAt !== null && at >= questionAt && !answered) {
+          answered = true;
           dispatch(askMarked({ mark: "first_answer", at }));
-          void dispatch(recordAskTimings());
-          return;
+          marked = true;
         }
       }
       if (marked) void dispatch(recordAskTimings());
+      // A question merged into the startup turn is answered before the turn ends: wait for the idle mark too.
+      if (answered && idleSeen) return;
     } catch {
       // A transcript that can't be read yet is retried until the window ends.
     }
