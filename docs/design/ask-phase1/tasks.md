@@ -4,6 +4,11 @@ Design: [design.md](design.md). Environment, probes and pinned values:
 **read [constraints.md](constraints.md) first**. Every task depends on it.
 The verbatim Ask settings are in [ask_settings.json](ask_settings.json).
 
+> **Update 2026-12-18:** T7 shipped in the Ask follow-up. Ask starts in auto
+> mode and its startup prompt only replies "ready". The T4 prompt and argv
+> quoted below are the stopgap's. See
+> [docs/design/ask-followup/README.md](../ask-followup/README.md).
+
 ## Top rules (every task)
 
 - **No `Co-Authored-By` trailer** or any AI attribution in commits (repo rule;
@@ -702,6 +707,13 @@ ws machine children
 ---
 
 ## T7: hold-back flip to auto (`small`): run **only** after T6 says "Flip gate: PASS"
+
+> **Update 2026-12-18:** the flip shipped in the Ask follow-up
+> ([docs/design/ask-followup/README.md](../ask-followup/README.md)). The
+> gate was not met as written: T6's first verdict was "Flip gate: FAIL". The
+> auto-mode run ([smoke-results-auto.md](smoke-results-auto.md)) then recorded
+> PASS, with K3' and K4' run in a different form. The text below is the plan
+> as first written.
 
 - **Depends on:** T6, and its `smoke-results.md` starting with "Flip gate: PASS".
   If it says FAIL, **do not run this task**: the stopgap is the shipped

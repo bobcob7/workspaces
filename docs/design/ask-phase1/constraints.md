@@ -105,6 +105,8 @@ the Ask deny list denies interpreters and network tools outright.
   allow rule is suspended while auto mode is active so all shell commands
   are routed through the classifier". So in auto mode the Bash allow rules
   do nothing; they matter only in the non-auto stopgap.
+  **Update 2026-12-18:** Ask is in auto mode since the follow-up, so the
+  allow rules no longer apply to Ask's shell calls. The deny rules still do.
 - `permissions.denyInsteadOfPrompting` exists. A related binary message:
   "Auto mode fell back to billed classifier requests, which need a person's
   acknowledgement. Calls that need the classifier are denied until
@@ -137,7 +139,7 @@ the Ask deny list denies interpreters and network tools outright.
 | End-to-end argv `--bg -n <id> --settings {"worktree":{"bgIsolation":"none"}} --model opus …` | `internal/cli/claude_test.go:470` | nobody: with no caller settings the argv must stay byte-identical |
 | `WSExcludes` indexes (`[0]`, `[2]`, then `[1]` appended) | `internal/workspace/exclude_test.go:76-79`, `create_test.go:92` | T3 (adds `/.ws-context/` as a 4th entry) |
 | `ask_args` exact argv, `ALLOWED_TOOLS.len() == 11`, `DISALLOWED_TOOLS.len() == 13`, `args[6..9]` in `ask_args_pass_a_model` | `desktop/src-tauri/src/reviews/ask.rs` tests | T4 |
-| `ask_args_pass_permission_mode_default` | same | stays until T7, which inverts it |
+| `ask_args_pass_permission_mode_default` | same | **Update 2026-12-18:** T7 inverted it in the Ask follow-up. The test is now `ask_args_leave_the_permission_mode_to_claude_code` |
 | `COMMANDS` equals the `generate_handler![…]` list **in the same order**; every name has a `dispatch` arm | `desktop/src-tauri/src/online/dispatch.rs`, `desktop/src-tauri/src/lib.rs` | T4 (adds `ask_send`, `ask_preflight` right after `ask_timings_record`) |
 | `ReviewSettings { … }` literal | `desktop/src-tauri/src/reviews/store.rs:618` (test) | T4 (new field `ask_model`) |
 | `reviewSettings()` fixture | `desktop/src/test/fixtures.ts:287` | T5 (add `askModel: "sonnet"`) |
