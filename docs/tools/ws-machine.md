@@ -25,6 +25,7 @@ ws machine memory list
 ws machine memory get <KEY>
 ws machine memory set [--expect-rev <N>] [--file <PATH> | --file -] <KEY> [<VALUE>]
 ws machine memory rm [--expect-rev <N>] <KEY>
+ws machine publish [--repo <REPO>] [--force] <NAME>
 ws machine send <parent|WORKSPACE> [--kind instruction|note|cancel|answer] [--subject <S>] [--file <PATH> | --file - | <TEXT>] [--data <PATH>|-] [--reply-to <ID>] [--idempotency-key <K>]
 ws machine ask <parent|WORKSPACE> [--subject <S>] [--option <O>]... [--expires <DUR>] [--wait <DUR>] [--file <PATH> | --file - | <TEXT>] [--data <PATH>|-]
 ws machine reply <MESSAGE-ID> [--file <PATH> | --file - | <TEXT>] [--data <PATH>|-] [--allow | --deny] [--idempotency-key <K>]
@@ -787,6 +788,30 @@ A write without `--base-etag` goes ahead with a warning. `rm` returns
 `{"removed":{summary},"trash":"…"|null,"warnings":[]}`.
 
 Exit codes for `ws machine wiki` are in [Errors](#errors).
+
+## ws machine publish
+
+Publishes HEAD of your checkout of a repo to the cache as the branch
+`refs/ws/branches/<NAME>`, for other workspaces to start from with the spec
+`<repo>@cache:<NAME>` ([0097](../adrs/0097-cache-published-branches.md)). The
+branch is owned by your workspace, and nothing is pushed to `origin`.
+
+The publish must fast-forward the branch; otherwise it fails with `git_failed`
+unless `--force` is given. The repo is `--repo` (its id, its path in the
+workspace, or `owner/name`), else the workspace's only repo, else the repo
+whose directory contains your working directory. Output is always JSON.
+
+| Option | Description |
+| --- | --- |
+| `--repo <REPO>` | The repo to publish |
+| `--force` | Publish even if the branch wouldn't fast-forward |
+
+```console
+$ ws machine publish feat/x
+{"repo":"github.com/bobcob7/api","name":"feat/x","commit":"3f2a9c1e4b…","owner":"buff-7c1d2e3f","created":true,"spec":"github.com/bobcob7/api@cache:feat/x","warnings":[]}
+```
+
+Exit codes are in [Errors](#errors).
 
 ## Errors
 

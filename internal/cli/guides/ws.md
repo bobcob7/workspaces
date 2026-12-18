@@ -157,6 +157,10 @@ created, and lives exactly as long as it:
 - `@ref` is a branch, then a tag, then a commit. Without one, the default
   branch is checked out. A branch is checked out tracking `origin/<branch>`;
   a tag or commit as a detached HEAD.
+- `buff-bear@cache:feat/x`: a branch an agent published to the cache with
+  `ws machine publish`. Only the `cache:` spelling reads it, so `@feat/x`
+  still means the upstream branch. It checks out a local `feat/x` tracking
+  the published copy; `git pull` there follows later publishes.
 - Local paths and `file://` URLs aren't specs, and URLs with a password are
   rejected.
 
@@ -274,6 +278,7 @@ For agents:
   - `ws llm machine wiki graph`: show the pages and the links between them
   - `ws llm machine wiki check`: report broken and unresolved links, orphans and provisional ids
   - `ws llm machine wiki import-outline`: import an Outline Markdown export (a `.zip` or a directory) as pages
+- `ws llm machine publish`: publish HEAD of your checkout to the cache as a branch, for other workspaces to start from
 - `ws llm review`: structured reviews: getting your work reviewed, and the reviewer's commands:
   - `ws llm review start`: start a review of a pull request or commit
   - `ws llm review wait`: wait for a review, then print its report
