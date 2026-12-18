@@ -1374,6 +1374,17 @@ export interface AskStarted {
   readonly already: boolean;
 }
 
+/** A timing mark the desktop records for an Ask (S6), Unix milliseconds. */
+export type AskMark = "t0" | "dialog_painted" | "ipc_returned" | "ready_for_input" | "first_token";
+
+/** $STATE/<id>/timings.json, schema v1 (docs/design/ask-phase0/tasks.md T1). Keys are snake_case on purpose. */
+export interface AskTimings {
+  readonly v: 1;
+  readonly workspace: string;
+  readonly ws: { readonly ws_started: number; readonly workspace_ready: number; readonly session_started: number } | null;
+  readonly desktop: Readonly<Partial<Record<AskMark, number>>>;
+}
+
 export interface Settings {
   readonly reviews: ReviewSettings;
   readonly notifications: NotificationSettings;
@@ -2076,6 +2087,8 @@ export const api = {
   openDefaults: async (): Promise<OpenSettings> => call<OpenSettings>("open_defaults"),
   settingsSetOpen: async (open: OpenSettings): Promise<Settings> => call<Settings>("settings_set_open", { open }),
   reviewsAsk: async (repo: string, number: number): Promise<AskStarted> => call<AskStarted>("reviews_ask", { repo, number }),
+  askTimingsRecord: async (workspaceId: string, marks: Readonly<Partial<Record<AskMark, number>>>): Promise<AskTimings> =>
+    call<AskTimings>("ask_timings_record", { workspaceId, marks }),
   /** Calls handler with the agent's key each time the tray menu selects one; resolves to an unsubscribe. */
   onTraySelect: async (handler: (key: string) => void): Promise<() => void> => {
     if (isWeb()) {

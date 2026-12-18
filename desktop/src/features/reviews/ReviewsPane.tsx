@@ -20,7 +20,7 @@ import { ReportView } from "./ReportView";
 import { defaultTriage, fetchReport, reportKey, reviewViewed, tabChosen, type DetailTab } from "./reportsSlice";
 import { useEnvironmentBlock } from "./remote";
 import { ReviewCard } from "./ReviewCard";
-import { askAboutPr, dismissPr, fetchPlan, openStartDialog, restorePr, startReview, watchedOpened } from "./reviewsSlice";
+import { askClicked, dismissPr, fetchPlan, openStartDialog, restorePr, startReview, watchedOpened } from "./reviewsSlice";
 import styles from "./ReviewsPane.module.css";
 
 const commands = /(brew install gh|gh auth login)/;
@@ -103,7 +103,6 @@ const PrHeader = ({ pr, review }: PrHeaderProps): JSX.Element => {
       : review.requester ?? s.reports.byKey[reportKey(pr.repo, review.sha, review.environment)]?.report?.review?.requester ?? null,
   );
   const busy = useAppSelector((s) => s.reviews.busy.includes(pr.key));
-  const asking = useAppSelector((s) => s.reviews.asking.includes(pr.key));
   const reviewing = pr.group === "reviewing";
   const reviewedAtHead = pr.group === "reviewed" && !pr.outOfDate;
   const updatedLater = age(pr.updatedAt) !== age(pr.createdAt);
@@ -134,10 +133,10 @@ const PrHeader = ({ pr, review }: PrHeaderProps): JSX.Element => {
     ...(primary === null ? [] : [primary]),
     {
       id: "ask",
-      label: asking ? "Starting…" : "Ask Claude",
+      label: "Ask Claude",
       icon: <ChatIcon />,
-      busy: asking,
-      onSelect: () => void dispatch(askAboutPr(pr)),
+      busy: false,
+      onSelect: () => void dispatch(askClicked(pr)),
     },
     { id: "open", label: openOnForge(pr.forge), onSelect: () => void api.openExternal(pr.url) },
   ];

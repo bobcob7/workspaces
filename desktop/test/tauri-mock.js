@@ -1104,6 +1104,8 @@
     tags,
   });
 
+  // The desktop's marks per workspace, as ask_timings_record keeps them.
+  const askTimings = {};
   const askStarted = () => ({
     id: "ask-buff-bear-42-3f2a9c1-0a1b2c3d",
     session: "5f6e7d8c",
@@ -2147,6 +2149,10 @@
       return { dir, command: [...program.split(/\s+/), dir] };
     },
     reviews_ask: () => askStarted(),
+    ask_timings_record: ({ workspaceId, marks }) => {
+      askTimings[workspaceId] = { ...(askTimings[workspaceId] || {}), ...marks };
+      return { v: 1, workspace: workspaceId, ws: { ws_started: 1, workspace_ready: 2, session_started: 3 }, desktop: askTimings[workspaceId] };
+    },
     "plugin:event|listen": () => nextId++,
     "plugin:event|unlisten": () => null,
   });

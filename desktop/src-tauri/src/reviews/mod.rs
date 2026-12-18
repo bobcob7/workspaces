@@ -18,6 +18,7 @@ pub mod profiles;
 pub mod report;
 pub mod runs;
 pub mod store;
+pub mod timings;
 pub mod tokens;
 pub mod view;
 
@@ -34,7 +35,7 @@ use profiles::{ListedProfile, ProfileDetail, ProfileDraft};
 use report::{DecideRequest, Origin};
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use store::{NotificationSettings, PrHead, RepoWatch, ReviewSettings, Settings};
 #[cfg(feature = "desktop")]
 use tauri::Manager;
@@ -229,6 +230,31 @@ pub async fn reviews_ask(
     };
     let model = state.store.get().settings.reviews.model;
     ask::start(&state.runner, &about, &model, &state.reviews.entries()).await
+}
+
+/// Records the desktop's marks for starting an Ask agent (S6) in the
+/// workspace's timings file, keeping the marks `ws` wrote.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn ask_timings_record(
+    workspace_id: String,
+    marks: BTreeMap<String, u64>,
+) -> CmdResult<timings::Timings> {
+    let state_dir = crate::commands::ws_state_dir(|name| std::env::var(name).ok());
+    ask_timings_record_in(state_dir, workspace_id, marks).await
+}
+
+/// `ask_timings_record` with the state directory given (None: the ws
+/// config directory couldn't be found).
+pub async fn ask_timings_record_in(
+    state_dir: Option<std::path::PathBuf>,
+    workspace_id: String,
+    marks: BTreeMap<String, u64>,
+) -> CmdResult<timings::Timings> {
+    let state_dir =
+        state_dir.ok_or_else(|| AppError::new("workspace_not_found", "no ws config directory"))?;
+    tokio::task::spawn_blocking(move || timings::record(&state_dir, &workspace_id, &marks))
+        .await
+        .map_err(|err| AppError::new("internal", err.to_string()))?
 }
 
 /// Every reviewer profile `ws review profiles` lists, for Settings.

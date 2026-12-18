@@ -19,6 +19,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/daemon"
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/lifetime"
+	"github.com/bobcob7/workspaces/internal/lockfile"
 	"github.com/bobcob7/workspaces/internal/wiki/convo"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
@@ -296,6 +297,7 @@ func promptCitations(args []string) []artifact.Ref {
 // interrupted or hung up on; otherwise ws prints the result and exits.
 // With --runner ws it starts a runner agent instead (runWSClaude).
 func (a *App) runClaude(ctx context.Context, opts *claudeOptions) error {
+	wsStarted := a.now()
 	if err := a.refuseScopeFlagsInWorkspace("ws claude", opts.env, opts.envScope); err != nil {
 		return err
 	}
@@ -331,23 +333,36 @@ func (a *App) runClaude(ctx context.Context, opts *claudeOptions) error {
 		a.printWarnings()
 		return domainError(err)
 	}
+	marks := claudeTimings{WSStarted: wsStarted.UnixMilli(), WorkspaceReady: a.now().UnixMilli()}
 	defer lock.Unlock()
-	started, hungUp, err := a.handOff(ctx, &ws, opts.claudeArgs, opts.claudeConfigDir, opts.noPeerTools)
+	return a.startedClaude(ctx, opts, &ws, lock, scope, marks)
+}
+
+// startedClaude hands ws off to claude --bg and records the start: the
+// session's timings (marks carries the ws ones), the scope, the project and
+// the citations. Then it attaches, or prints the result. lock is released
+// once the session is recorded; runClaude's deferred Unlock may release it
+// again, which is safe (Lock.Unlock is idempotent).
+func (a *App) startedClaude(ctx context.Context, opts *claudeOptions, ws *workspace.Workspace, lock *lockfile.Lock, scope childScope, marks claudeTimings) error {
+	started, hungUp, err := a.handOff(ctx, ws, opts.claudeArgs, opts.claudeConfigDir, opts.noPeerTools)
 	if err != nil {
 		return err
 	}
+	// The session mark includes RecordAgentSession, a few ms inside handOff.
+	marks.SessionStarted = a.now().UnixMilli()
+	a.writeTimings(ws.ID, marks)
 	lock.Unlock()
 	a.writeChildScope(ws.ID, scope)
 	a.writeProjectFlag(ws.ID, opts.project)
-	a.recordStartCited(ctx, &ws, opts.cited)
-	a.recordWikiCited(ctx, &ws, opts.wikiPages)
+	a.recordStartCited(ctx, ws, opts.cited)
+	a.recordWikiCited(ctx, ws, opts.wikiPages)
 	if opts.started != nil {
-		opts.started(&ws, started.ID)
+		opts.started(ws, started.ID)
 	}
-	if a.shouldAttach(ctx, started, hungUp) && a.attach(ctx, &ws, started.ID) {
+	if a.shouldAttach(ctx, started, hungUp) && a.attach(ctx, ws, started.ID) {
 		return nil
 	}
-	return a.printClaudeResult(&ws, started.ID, opts.result)
+	return a.printClaudeResult(ws, started.ID, opts.result)
 }
 
 // prepareClaude fills in the prompt's artifact hints and citations, and

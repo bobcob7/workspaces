@@ -1,6 +1,6 @@
-import { lastNotice } from "../ui/uiSlice";
+import { lastNotice, sectionChosen } from "../ui/uiSlice";
 import { describe, expect, it, vi } from "vitest";
-import { fakeApi, head, pullRequest, reviewPlan, reviewsView, testStore } from "../../test/fixtures";
+import { fakeApi, fakeHost, head, pullRequest, reviewPlan, reviewsView, testStore } from "../../test/fixtures";
 import {
   askAboutPr,
   authorFiltered,
@@ -19,6 +19,8 @@ import {
   type ReviewsState,
 } from "./reviewsSlice";
 import { noFilters } from "./groups";
+import { askDialogClosed, askDialogOpened, askDraftChanged, askQuestionHeld } from "./askSlice";
+import type { AskStarted } from "../../api";
 
 const initial = (): ReviewsState => reviewsReducer(undefined, { type: "init" });
 
@@ -88,14 +90,17 @@ describe("thunks", () => {
 });
 
 describe("askAboutPr", () => {
-  it("selects the new agent in Agents", async () => {
+  it("starts the agent without moving to Agents", async () => {
     const api = fakeApi();
     const store = testStore({ api });
-    await store.dispatch(askAboutPr(pullRequest()));
+    const before = store.getState().ui;
+    const pending = store.dispatch(askAboutPr(pullRequest()));
+    store.dispatch(askDialogClosed());
+    await pending;
     expect(api.reviewsAsk).toHaveBeenCalledWith("github.com/bobcob7/buff-bear", 42);
     expect(api.listEntries).toHaveBeenCalled();
-    expect(store.getState().ui.section).toBe("agents");
-    expect(store.getState().ui.selectedKey).toBe("ask-buff-bear-42-3f2a9c1-0a1b2c3d");
+    expect(store.getState().ui.section).toBe(before.section);
+    expect(store.getState().ui.selectedKey).toBe(before.selectedKey);
     expect(lastNotice(store.getState())).toEqual({
       severity: "success",
       message: "Started ask-buff-bear-42-3f2a9c1-0a1b2c3d to answer questions about bobcob7/buff-bear#42",
@@ -107,7 +112,9 @@ describe("askAboutPr", () => {
       reviewsAsk: vi.fn(async () => ({ id: "ask-buff-bear-42-3f2a9c1-0a1b2c3d", session: null, path: "/w/a", already: true })),
     });
     const store = testStore({ api });
-    await store.dispatch(askAboutPr(pullRequest()));
+    const pending = store.dispatch(askAboutPr(pullRequest()));
+    store.dispatch(askDialogClosed());
+    await pending;
     expect(lastNotice(store.getState())).toEqual({
       severity: "info",
       message: "ask-buff-bear-42-3f2a9c1-0a1b2c3d already answers questions about bobcob7/buff-bear#42",
@@ -117,9 +124,90 @@ describe("askAboutPr", () => {
   it("shows a failure and stops holding the pull request", async () => {
     const api = fakeApi({ reviewsAsk: vi.fn(async () => Promise.reject({ code: "pr_not_found", message: "gone" })) });
     const store = testStore({ api });
-    await store.dispatch(askAboutPr(pullRequest()));
+    const pending = store.dispatch(askAboutPr(pullRequest()));
+    store.dispatch(askDialogOpened({ prKey: "other#1", about: "o/r#1", t0: 1 }));
+    await pending;
     expect(lastNotice(store.getState())).toEqual({ severity: "error", message: "gone" });
     expect(store.getState().reviews.asking).toEqual([]);
+  });
+
+  it("shows no toast while the Ask dialog shows the result", async () => {
+    const store = testStore({ api: fakeApi() });
+    await store.dispatch(askAboutPr(pullRequest()));
+    expect(lastNotice(store.getState())).toBeNull();
+    expect(store.getState().ask.dialog?.phase).toBe("ready");
+  });
+
+  it("shows the failure only in the dialog while it is open", async () => {
+    const api = fakeApi({ reviewsAsk: vi.fn(async () => Promise.reject({ code: "ws_timeout", message: "slow" })) });
+    const store = testStore({ api });
+    await store.dispatch(askAboutPr(pullRequest()));
+    expect(lastNotice(store.getState())).toBeNull();
+    expect(store.getState().ask.dialog?.error?.message).toBe("slow");
+  });
+
+  it("keeps the typed question when Try again starts the same pull request", async () => {
+    const api = fakeApi({
+      reviewsAsk: vi.fn().mockRejectedValueOnce({ code: "ws_timeout", message: "slow" }).mockImplementationOnce(() => new Promise<AskStarted>(() => undefined)),
+    });
+    const store = testStore({ api });
+    const pending = store.dispatch(askAboutPr(pullRequest()));
+    store.dispatch(askDraftChanged("what changed?"));
+    await pending;
+    expect(store.getState().ask.dialog?.phase).toBe("failed");
+    void store.dispatch(askAboutPr(pullRequest()));
+    expect(store.getState().ask.dialog?.phase).toBe("starting");
+    expect(store.getState().ask.dialog?.draft).toBe("what changed?");
+  });
+
+  it("ignores a stale start that resolves after Ask A, Ask B, Ask A", async () => {
+    vi.useFakeTimers();
+    const resolvers: ((value: AskStarted) => void)[] = [];
+    const api = fakeApi({ reviewsAsk: vi.fn(() => new Promise<AskStarted>((resolve) => resolvers.push(resolve))) });
+    const store = testStore({ api });
+    const first = store.dispatch(askAboutPr(pullRequest()));
+    await vi.advanceTimersByTimeAsync(5);
+    store.dispatch(askDialogOpened({ prKey: "other#1", about: "o/r#1", t0: Date.now() }));
+    await vi.advanceTimersByTimeAsync(5);
+    const second = store.dispatch(askAboutPr(pullRequest()));
+    expect(api.reviewsAsk).toHaveBeenCalledTimes(2);
+    resolvers[0]?.({ id: "stale", session: null, path: "/w/a", already: false });
+    await first;
+    expect(store.getState().ask.dialog?.phase).toBe("starting");
+    expect(store.getState().ask.dialog?.started).toBeNull();
+    resolvers[1]?.({ id: "fresh", session: null, path: "/w/b", already: false });
+    await second;
+    expect(store.getState().ask.dialog?.started?.id).toBe("fresh");
+  });
+
+  it("does not start a second Ask while the first is starting", async () => {
+    const api = fakeApi({ reviewsAsk: vi.fn(() => new Promise<AskStarted>(() => undefined)) });
+    const store = testStore({ api });
+    void store.dispatch(askAboutPr(pullRequest()));
+    store.dispatch(askDraftChanged("half a question"));
+    store.dispatch(askQuestionHeld("held text"));
+    await store.dispatch(askAboutPr(pullRequest()));
+    expect(api.reviewsAsk).toHaveBeenCalledTimes(1);
+    expect(store.getState().ask.dialog?.phase).toBe("starting");
+    expect(store.getState().ask.dialog?.draft).toBe("half a question");
+    expect(store.getState().ask.dialog?.held).toBe("held text");
+  });
+
+  it("skips a held question when the agent has no session", async () => {
+    let resolveStart: (value: AskStarted) => void = () => undefined;
+    const api = fakeApi({ reviewsAsk: vi.fn(() => new Promise<AskStarted>((resolve) => (resolveStart = resolve))) });
+    const host = fakeHost();
+    const store = testStore({ api, terminals: host });
+    store.dispatch(sectionChosen("reviews"));
+    const pending = store.dispatch(askAboutPr(pullRequest()));
+    store.dispatch(askQuestionHeld("held text"));
+    resolveStart({ id: "ask-buff-bear-42-3f2a9c1-0a1b2c3d", session: null, path: "/w/a", already: true });
+    await pending;
+    expect(store.getState().ask.dialog?.phase).toBe("ready");
+    expect(store.getState().ask.dialog?.error).toBeNull();
+    expect(host.open).not.toHaveBeenCalled();
+    expect(host.send).not.toHaveBeenCalled();
+    expect(store.getState().ui.section).toBe("reviews");
   });
 
   it("holds the pull request while it starts", () => {

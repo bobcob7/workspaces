@@ -50,6 +50,9 @@ pub struct Ctx {
     pub on_listing: OnListing,
     /// Workspace Online's settings for Settings › About.
     pub online: Option<about::OnlineSettings>,
+    /// ws's state directory, where `ask_timings_record` writes; None when
+    /// the config directory can't be found.
+    pub state_dir: Option<PathBuf>,
 }
 
 /// Why a command didn't run, or how it failed.
@@ -128,6 +131,7 @@ pub const COMMANDS: &[&str] = &[
     "reviews_profile_remove",
     "reviews_start",
     "reviews_ask",
+    "ask_timings_record",
     "review_report",
     "review_decide",
     "review_open_report",
@@ -430,6 +434,13 @@ pub async fn dispatch(
         "reviews_ask" => {
             let (repo, number) = args!(args, { repo: String, number: u64 });
             result(reviews::reviews_ask(State::new(&ctx.state), repo, number).await)
+        }
+        "ask_timings_record" => {
+            let (workspace_id, marks) = args!(args, {
+                workspace_id: String,
+                marks: std::collections::BTreeMap<String, u64>,
+            });
+            result(reviews::ask_timings_record_in(ctx.state_dir.clone(), workspace_id, marks).await)
         }
         "reviews_profiles" => {
             let environment = args!(args, { environment: Option<String> });
@@ -1148,6 +1159,7 @@ mod tests {
             reports_dir: reports.path().to_path_buf(),
             on_listing,
             online: None,
+            state_dir: None,
         };
         (programs, ctx)
     }
@@ -1218,6 +1230,57 @@ mod tests {
             value,
             serde_json::json!({"id": "x-d8efb24f", "name": "draft"})
         );
+    }
+
+    #[tokio::test]
+    async fn ask_timings_record_takes_camel_case_args_and_writes_the_marks() {
+        let (_dir, mut ctx) = ctx_with("exit 1", "exit 1", Box::new(|_| {}));
+        let state = tempfile::tempdir().unwrap();
+        std::fs::create_dir(state.path().join("ask-1-aaaa")).unwrap();
+        ctx.state_dir = Some(state.path().to_path_buf());
+        let args = serde_json::json!({
+            "workspaceId": "ask-1-aaaa",
+            "marks": {"t0": 1_700_000_000_000u64, "dialog_painted": 1_700_000_000_050u64},
+        });
+        let value = dispatch(&ctx, "ask_timings_record", args, None)
+            .await
+            .unwrap();
+        assert_eq!(value["workspace"], "ask-1-aaaa");
+        assert_eq!(value["desktop"]["t0"], 1_700_000_000_000u64);
+        assert_eq!(value["desktop"]["dialog_painted"], 1_700_000_000_050u64);
+        let file = std::fs::read_to_string(state.path().join("ask-1-aaaa/timings.json")).unwrap();
+        assert!(file.contains("dialog_painted"), "{file}");
+    }
+
+    #[tokio::test]
+    async fn ask_timings_record_refuses_snake_case_and_missing_args() {
+        let (_dir, mut ctx) = ctx_with("exit 1", "exit 1", Box::new(|_| {}));
+        let state = tempfile::tempdir().unwrap();
+        std::fs::create_dir(state.path().join("ask-1-aaaa")).unwrap();
+        ctx.state_dir = Some(state.path().to_path_buf());
+        for args in [
+            serde_json::json!({"workspace_id": "ask-1-aaaa", "marks": {"t0": 1}}),
+            serde_json::json!({"workspaceId": "ask-1-aaaa"}),
+            serde_json::json!({"workspaceId": "ask-1-aaaa", "marks": {"t0": "soon"}}),
+        ] {
+            let outcome = dispatch(&ctx, "ask_timings_record", args, None).await;
+            assert!(
+                matches!(outcome, Err(DispatchError::BadArgs(_))),
+                "{outcome:?}"
+            );
+        }
+        assert!(!state.path().join("ask-1-aaaa/timings.json").exists());
+    }
+
+    #[tokio::test]
+    async fn ask_timings_record_without_a_state_dir_is_workspace_not_found() {
+        let (_dir, ctx) = ctx_with("exit 1", "exit 1", Box::new(|_| {}));
+        let args = serde_json::json!({"workspaceId": "ask-1-aaaa", "marks": {"t0": 1}});
+        let err = dispatch(&ctx, "ask_timings_record", args, None).await;
+        let Err(DispatchError::App(err)) = err else {
+            panic!("expected an app error, got {err:?}");
+        };
+        assert_eq!(err.code, "workspace_not_found");
     }
 
     #[tokio::test]

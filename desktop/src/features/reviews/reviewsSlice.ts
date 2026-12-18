@@ -14,7 +14,16 @@ import {
 import type { RootState } from "../../store";
 import { createAppThunk } from "../../thunk";
 import { fetchEntries } from "../agents/agentsSlice";
-import { noticeShown, sectionChosen, selected } from "../ui/uiSlice";
+import { noticeShown } from "../ui/uiSlice";
+import {
+  askDialogOpened,
+  askDialogShown,
+  askStartFailed,
+  askStartSucceeded,
+  recordAskTimings,
+  sendAskQuestion,
+  watchFirstToken,
+} from "./askSlice";
 import { noFilters, ownerRepo, type Involves, type PrFilters } from "./groups";
 
 /** The reviewer profiles of one environment, as the Start dialog last read them. */
@@ -237,27 +246,67 @@ export const startReview = createAppThunk<Started, StartRequest>(
   },
 );
 
-/** Starts a read-only agent that answers questions about the pull request, and shows it in Agents. */
+/**
+ * Opens the Ask dialog at once and starts the pull request's Q&A agent. The
+ * user stays where they are: the dialog holds their question until the agent
+ * is ready, then types it (or they open the agent from the dialog). A second
+ * Ask for the same pull request while the first is starting does not start
+ * another agent.
+ */
 export const askAboutPr = createAppThunk<AskStarted, PullRequest>(
   "reviews/ask",
-  async (pr, { extra, dispatch, rejectWithValue }) => {
+  async (pr, { extra, dispatch, getState, rejectWithValue }) => {
+    const about = `${ownerRepo(pr.repo)}#${pr.number}`;
+    const t0 = Date.now();
+    dispatch(askDialogOpened({ prKey: pr.key, about, t0 }));
+    // The dialog may have closed, or been replaced by a newer Ask (even for this pull request), while the start was in flight.
+    const showing = (): boolean => getState().ask.dialog?.marks.t0 === t0;
+    const dialogVisible = (): boolean => showing() && getState().ask.dialog?.hidden === false;
     try {
       const started = await extra.api.reviewsAsk(pr.repo, pr.number);
-      await dispatch(fetchEntries());
-      dispatch(sectionChosen("agents"));
-      dispatch(selected(started.id));
-      const about = `${ownerRepo(pr.repo)}#${pr.number}`;
-      dispatch(
-        started.already
-          ? noticeShown({ severity: "info", message: `${started.id} already answers questions about ${about}` })
-          : noticeShown({ severity: "success", message: `Started ${started.id} to answer questions about ${about}` }),
-      );
+      if (showing()) dispatch(askStartSucceeded({ started, at: Date.now() }));
+      // Not awaited: the agent list refresh does not hold up the Ask.
+      void dispatch(fetchEntries());
+      const held = showing() ? (getState().ask.dialog?.held ?? null) : null;
+      if (held !== null && started.session !== null) void dispatch(sendAskQuestion(held));
+      void dispatch(recordAskTimings());
+      if (started.session !== null) void dispatch(watchFirstToken());
+      // The dialog already shows the result: a toast would cover its Timings.
+      if (!dialogVisible()) {
+        dispatch(
+          started.already
+            ? noticeShown({ severity: "info", message: `${started.id} already answers questions about ${about}` })
+            : noticeShown({ severity: "success", message: `Started ${started.id} to answer questions about ${about}` }),
+        );
+      }
       return started;
     } catch (err: unknown) {
+      // The dialog shows the error itself (it reopens on failure); the toast is for when it is not there.
+      if (showing()) {
+        const error = toAppError(err);
+        dispatch(askStartFailed(error));
+        return rejectWithValue(error);
+      }
       return rejectWithValue(failed(err, dispatch));
     }
   },
+  {
+    condition: (pr, { getState }) => {
+      const dialog = getState().ask.dialog;
+      return !(dialog?.prKey === pr.key && dialog.phase === "starting");
+    },
+  },
 );
+
+/** The Ask Claude button: shows the dialog again while this pull request's Ask is starting, else starts one. */
+export const askClicked = createAppThunk<void, PullRequest>("reviews/askClicked", (pr, { dispatch, getState }) => {
+  const dialog = getState().ask.dialog;
+  if (dialog?.prKey === pr.key && dialog.phase === "starting") {
+    dispatch(askDialogShown());
+    return;
+  }
+  void dispatch(askAboutPr(pr));
+});
 
 const reviewsSlice = createSlice({
   name: "reviews",

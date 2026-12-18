@@ -8,6 +8,7 @@ use crate::commands::Created;
 use crate::model::Entry;
 use crate::runner::{AppError, Runner};
 use serde::Serialize;
+use std::time::Duration;
 
 /// Pre-approved, so reading the PR never waits for permission.
 pub const ALLOWED_TOOLS: &[&str] = &[
@@ -103,6 +104,9 @@ pub fn ask_args(about: &About<'_>, model: &str) -> Vec<String> {
         args.push("--model".to_string());
         args.push(model.to_string());
     }
+    // Held back by the Phase 0 stop rule: K3 failed and K4 was inconclusive
+    // (sessions parked after 2 blocks), so the permission change (P) does not
+    // ship; see docs/design/ask-phase0/smoke-results.md.
     args.push("--permission-mode".to_string());
     args.push("default".to_string());
     args.push("--allowedTools".to_string());
@@ -143,12 +147,26 @@ pub struct AskStarted {
     pub already: bool,
 }
 
+/// The longest `ws claude` may take to start an Ask agent (S5).
+pub const ASK_WS_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// Returns the existing agent, or runs `ws claude` and returns the new one.
 pub async fn start(
     runner: &Runner,
     about: &About<'_>,
     model: &str,
     entries: &[Entry],
+) -> Result<AskStarted, AppError> {
+    start_within(runner, about, model, entries, ASK_WS_TIMEOUT).await
+}
+
+/// `start`, with `ws claude` allowed `limit` to start the agent.
+pub async fn start_within(
+    runner: &Runner,
+    about: &About<'_>,
+    model: &str,
+    entries: &[Entry],
+    limit: Duration,
 ) -> Result<AskStarted, AppError> {
     if let Some(entry) = existing(entries, about.repo, about.number, about.head) {
         return Ok(AskStarted {
@@ -158,7 +176,9 @@ pub async fn start(
             already: true,
         });
     }
-    let created: Created = runner.ws_json(&ask_args(about, model)).await?;
+    let created: Created = runner
+        .ws_json_within(&ask_args(about, model), limit)
+        .await?;
     Ok(AskStarted {
         id: created.id,
         session: Some(created.session),
@@ -224,7 +244,10 @@ mod tests {
     }
 
     fn fake_ws(script: &str) -> (tempfile::TempDir, Runner) {
-        let dir = tempfile::tempdir().unwrap();
+        fake_ws_in(tempfile::tempdir().unwrap(), script)
+    }
+
+    fn fake_ws_in(dir: tempfile::TempDir, script: &str) -> (tempfile::TempDir, Runner) {
         let log = dir.path().join("ws.log");
         let body = format!(
             "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\n{script}\n",
@@ -298,7 +321,25 @@ mod tests {
         assert_eq!(args[6], "--model");
         assert_eq!(args[7], "opus");
         assert_eq!(args[8], "--permission-mode");
+        assert_eq!(args[9], "default");
         assert!(!ask_args(&about, "  ").contains(&"--model".to_string()));
+    }
+
+    #[test]
+    fn ask_args_pass_permission_mode_default() {
+        let about = about(REPO, HEAD);
+        for model in ["", "opus"] {
+            let args = ask_args(&about, model);
+            let position = args
+                .iter()
+                .position(|arg| arg == "--permission-mode")
+                .unwrap_or_else(|| panic!("no --permission-mode with model {model:?}: {args:?}"));
+            assert_eq!(
+                args[position + 1],
+                "default",
+                "with model {model:?}: {args:?}"
+            );
+        }
     }
 
     #[test]
@@ -368,6 +409,95 @@ mod tests {
         assert!(log[0].starts_with(&format!(
             "claude --json --name ask-buff-bear-42-3f2a9c1 {REPO}@{HEAD} -- You answer questions about pull request"
         )));
+    }
+
+    #[tokio::test]
+    async fn start_within_answers_a_ws_that_finishes_in_time() {
+        let script = r#"echo '{"id":"ask-buff-bear-42-3f2a9c1-0a1b2c3d","session":"5f6e7d8c","path":"/w/a"}'"#;
+        let (_dir, runner) = fake_ws(script);
+        let started = start_within(
+            &runner,
+            &about(REPO, HEAD),
+            "",
+            &[],
+            Duration::from_millis(200),
+        )
+        .await
+        .unwrap();
+        assert_eq!(started.id, "ask-buff-bear-42-3f2a9c1-0a1b2c3d");
+    }
+
+    #[tokio::test]
+    async fn start_within_stops_a_ws_that_runs_too_long() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("got-term");
+        let ready = dir.path().join("ready");
+        // The child's PATH is the fake's own directory (Runner), so use the
+        // builtin printf and absolute sleep/kill paths. `wait` returns when
+        // the trap runs; a foreground sleep would delay it. The ready file
+        // says the trap is installed, and the trap kills the background
+        // sleep so nothing outlives the test.
+        let script = format!(
+            "/bin/sleep 10 &\nbg=$!\ntrap 'printf x > {}; kill $bg; exit 143' TERM\nprintf x > {}\nwait",
+            marker.display(),
+            ready.display()
+        );
+        let (_dir, runner) = fake_ws_in(dir, &script);
+        let started_at = std::time::Instant::now();
+        let err = start_within(
+            &runner,
+            &about(REPO, HEAD),
+            "",
+            &[],
+            Duration::from_millis(1500),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.code, "ws_timeout");
+        assert!(
+            ready.exists(),
+            "the limit ran out before the script installed its trap"
+        );
+        assert!(started_at.elapsed() < Duration::from_secs(8));
+        let mut seen = false;
+        for _ in 0..100 {
+            if marker.exists() {
+                seen = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(seen, "ws didn't get SIGTERM within 5 s");
+    }
+
+    #[tokio::test]
+    async fn start_within_returns_the_ws_error() {
+        let script =
+            r#"echo '{"error":{"code":"claude_untrusted","message":"not trusted"}}' >&2; exit 1"#;
+        let (_dir, runner) = fake_ws(script);
+        let err = start_within(&runner, &about(REPO, HEAD), "", &[], Duration::from_secs(5))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, "claude_untrusted");
+        assert_eq!(err.message, "not trusted");
+    }
+
+    #[tokio::test]
+    async fn start_within_refuses_output_that_is_not_json() {
+        let (_dir, runner) = fake_ws("echo not json");
+        let err = start_within(&runner, &about(REPO, HEAD), "", &[], Duration::from_secs(5))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, "unexpected_output");
+    }
+
+    #[tokio::test]
+    async fn start_within_reports_ws_missing() {
+        let runner = Runner::new("/nonexistent".to_string());
+        let err = start_within(&runner, &about(REPO, HEAD), "", &[], Duration::from_secs(5))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, "ws_missing");
     }
 
     #[tokio::test]

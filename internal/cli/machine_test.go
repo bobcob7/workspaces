@@ -1363,6 +1363,9 @@ func TestApp_runMachineSpawn_project(t *testing.T) {
 		e.store.ContainingFunc = func(string) (workspace.Workspace, error) { return caller, nil }
 		require.NoError(t, os.MkdirAll(filepath.Join(e.app.paths.State, caller.ID), 0o700))
 		require.NoError(t, e.app.setProjectTag(caller.ID, "infra"))
+		// The child's state dir exists (ws claude writes its timings there), so
+		// block its project tag file with a directory to make the write fail.
+		require.NoError(t, os.MkdirAll(filepath.Join(e.app.paths.State, "x", "project.toml"), 0o700))
 		require.NoError(t, e.app.runMachineSpawn(t.Context(), spawnOptions("fix it")))
 		require.Len(t, e.app.warned, 1)
 		assert.Contains(t, e.app.warned[0], "couldn't inherit the project for x")
