@@ -102,4 +102,4 @@ Sample detail (idle, reply, first text, end, turn 2 tools) is in `results-auto.j
 
 ## Cleanup
 
-Every workspace was created by `./bin/ws claude` and removed by `./bin/ws rm` right after its sample (`p1_release`/trap). `p1-rm.log` is absent (no failed removal). `./bin/ws list --json` shows no workspaces left; `ws machine children` is empty. Head sha at start: 23d75dd6 (scripts at e59ec3ea).
+Every workspace was created by `./bin/ws claude` and removed by `./bin/ws rm` right after its sample (`p1_release`/trap). `p1-rm.log` is absent (no failed removal). `./bin/ws list --json` shows no workspaces left; `ws machine children` is empty. Base head sha: 23d75dd6.
