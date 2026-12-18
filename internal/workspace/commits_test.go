@@ -119,6 +119,14 @@ func TestStore_UsesBranch(t *testing.T) {
 		require.NoError(t, err)
 		assert.False(t, used)
 	})
+	t.Run("a workspace created from the same branch name of another repo doesn't", func(t *testing.T) {
+		t.Parallel()
+		s := newTestStore(t, nil, nil)
+		createdFrom(t, s, "b", Repo{ID: "example.test/o/other", Ref: "feat/x", RefKind: string(cache.RefCacheBranch), Commit: "abc"})
+		used, err := s.UsesBranch("example.test/o/n", "feat/x", "gone")
+		require.NoError(t, err)
+		assert.False(t, used)
+	})
 	t.Run("an upstream branch of the same name doesn't", func(t *testing.T) {
 		t.Parallel()
 		s := newTestStore(t, nil, nil)
