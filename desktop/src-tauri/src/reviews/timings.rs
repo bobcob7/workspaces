@@ -16,6 +16,8 @@ pub const DESKTOP_MARKS: &[&str] = &[
     "dialog_painted",
     "ipc_returned",
     "ready_for_input",
+    "first_answer",
+    // The name before first_answer: still accepted so an old client or file keeps working.
     "first_token",
 ];
 
@@ -199,12 +201,19 @@ mod tests {
     fn record_merges_marks_and_a_later_value_replaces_an_earlier_one() {
         let dir = state_for(Some(WS_FILE));
         record(dir.path(), ID, &marks(&[("t0", 7), ("dialog_painted", 9)])).unwrap();
-        let timings = record(dir.path(), ID, &marks(&[("t0", 8), ("first_token", 30)])).unwrap();
+        let timings = record(dir.path(), ID, &marks(&[("t0", 8), ("first_answer", 30)])).unwrap();
         assert_eq!(
             timings.desktop,
-            marks(&[("t0", 8), ("dialog_painted", 9), ("first_token", 30)])
+            marks(&[("t0", 8), ("dialog_painted", 9), ("first_answer", 30)])
         );
         assert_eq!(timings.ws, Some(ws_marks()));
+    }
+
+    #[test]
+    fn record_still_accepts_the_old_first_token_mark() {
+        let dir = state_for(None);
+        let timings = record(dir.path(), ID, &marks(&[("first_token", 30)])).unwrap();
+        assert_eq!(timings.desktop, marks(&[("first_token", 30)]));
     }
 
     #[test]

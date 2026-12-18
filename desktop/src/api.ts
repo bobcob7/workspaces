@@ -415,7 +415,9 @@ export type ConversationItem =
       readonly summary: string;
       readonly input: string;
     })
-  | (ItemBase & { readonly kind: "toolResult"; readonly toolUseId: string; readonly text: string; readonly isError: boolean });
+  | (ItemBase & { readonly kind: "toolResult"; readonly toolUseId: string; readonly text: string; readonly isError: boolean })
+  /** A turn ended and the session is idle; the conversation shows no row for it. */
+  | (ItemBase & { readonly kind: "turnEnd" });
 
 /** What `ws runner stop` printed for a runner (reference.md). */
 export interface RunnerStopped {
@@ -1394,8 +1396,13 @@ export interface AskSent {
   readonly sent: boolean;
 }
 
-/** A timing mark the desktop records for an Ask (S6), Unix milliseconds. */
-export type AskMark = "t0" | "dialog_painted" | "ipc_returned" | "ready_for_input" | "first_token";
+/**
+ * A timing mark the desktop records for an Ask (S6), Unix milliseconds.
+ * ipc_returned: `ws claude` returned. ready_for_input: the session is idle
+ * (its first turn ended). first_answer: the first answer text after the
+ * person's first question. (Old files may hold first_token, which is not read.)
+ */
+export type AskMark = "t0" | "dialog_painted" | "ipc_returned" | "ready_for_input" | "first_answer";
 
 /** $STATE/<id>/timings.json, schema v1 (docs/design/ask-phase0/tasks.md T1). Keys are snake_case on purpose. */
 export interface AskTimings {

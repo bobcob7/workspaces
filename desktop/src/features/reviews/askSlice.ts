@@ -48,8 +48,14 @@ export interface AskState {
   readonly closed: AskClosed | null;
 }
 
-export const firstTokenWindow = 180_000;
-export const firstTokenPoll = 1000;
+/**
+ * How long the watch for the session's idle and first answer lasts. The idle
+ * mark comes about 12-17 s in (diagnosis art-18f6343e), but the first answer
+ * waits for the person to type a question, so the window outlives the
+ * startup turn: 15 minutes, after which the marks are not worth more polling.
+ */
+export const firstAnswerWindow = 900_000;
+export const firstAnswerPoll = 1000;
 /** How often the open dialog reads the Ask agent's transcript. */
 export const askStreamPoll = 500;
 
@@ -80,11 +86,25 @@ export const recordAskTimings = createAppThunk<void, void>("ask/recordTimings", 
   }
 });
 
+/** The startup reply the dialog keeps out of the answer area: just the word "ready". */
+export const isReadyReply = (text: string): boolean => /^ready\.?$/i.test(text.trim());
+
 /**
- * Polls the agent's transcript every second, for at most firstTokenWindow,
- * and marks first_token from the first assistant item. Stops when the
- * another agent's ask opens. Closing the dialog does not stop it: the mark
- * is kept against the agent, not the dialog.
+ * Polls the agent's transcript, for at most firstAnswerWindow, and marks:
+ * - ready_for_input at the first turn end (`turnEnd` item) after t0: the
+ *   startup turn is over and the session is idle. A reused agent (`already`)
+ *   has no startup turn, so askStartSucceeded marks it at once and no turn end
+ *   is waited for.
+ * - first_answer at the first assistant text after the person's first
+ *   question. The question is the first user item after the startup prompt
+ *   (a reused agent has no startup prompt, so its first user item at or after
+ *   t0). A question held and sent mid-turn is recorded as a queued command, a
+ *   user item too, so the first text after it is its answer. The transcript's
+ *   own order and clock are used rather than the moment the dialog sent the
+ *   question: ws send can take a second to deliver, and the held case is only
+ *   known to the transcript.
+ * Stops when another agent's ask opens. Closing the dialog does not stop it:
+ * the marks are kept against the agent, not the dialog.
  */
 export const watchFirstToken = createAppThunk<void, void>("ask/watchFirstToken", async (_arg, { extra, getState, dispatch }) => {
   const track = tracked(getState().ask);
@@ -92,25 +112,41 @@ export const watchFirstToken = createAppThunk<void, void>("ask/watchFirstToken",
   const started = track.started;
   const session = track.started.session;
   const t0 = track.marks.t0 ?? 0;
-  const deadline = Date.now() + firstTokenWindow;
+  const deadline = Date.now() + firstAnswerWindow;
   let offset = 0;
+  // A reused agent has no startup prompt to skip and is idle already.
+  let startupSeen = started.already;
+  let idleSeen = started.already || track.marks.ready_for_input !== undefined;
+  let questionAt: number | null = null;
   const current = (): boolean => tracked(getState().ask)?.started.id === started.id;
   while (current() && Date.now() < deadline) {
     try {
       const chunk = await extra.api.readTranscript(session, offset, started.id);
       offset = chunk.next;
       if (!current()) return;
-      // An older transcript (a reused session) must not give a first token before this ask started.
-      const first = chunk.items.find((item) => item.kind === "assistant" && item.at !== null && Date.parse(item.at) >= t0);
-      if (first?.at) {
-        dispatch(askMarked({ mark: "first_token", at: Date.parse(first.at) }));
-        void dispatch(recordAskTimings());
-        return;
+      let marked = false;
+      for (const item of chunk.items) {
+        // An older transcript (a reused session) must not give a mark from before this ask started.
+        const at = item.at === null ? Number.NaN : Date.parse(item.at);
+        if (Number.isNaN(at) || at < t0) continue;
+        if (item.kind === "user") {
+          if (!startupSeen) startupSeen = true;
+          else questionAt ??= at;
+        } else if (item.kind === "turnEnd" && !idleSeen) {
+          idleSeen = true;
+          dispatch(askMarked({ mark: "ready_for_input", at }));
+          marked = true;
+        } else if (item.kind === "assistant" && questionAt !== null && at >= questionAt) {
+          dispatch(askMarked({ mark: "first_answer", at }));
+          void dispatch(recordAskTimings());
+          return;
+        }
       }
+      if (marked) void dispatch(recordAskTimings());
     } catch {
       // A transcript that can't be read yet is retried until the window ends.
     }
-    await delay(firstTokenPoll);
+    await delay(firstAnswerPoll);
   }
 });
 
@@ -252,7 +288,8 @@ const askSlice = createSlice({
       state.dialog.marks = {
         ...state.dialog.marks,
         ipc_returned: action.payload.at,
-        ready_for_input: action.payload.at,
+        // A reused agent has no startup turn: it can take a question now. A new one is idle when its first turn ends.
+        ...(action.payload.started.already ? { ready_for_input: action.payload.at } : {}),
       };
     },
     askStartFailed: (state, action: PayloadAction<AppError>) => {

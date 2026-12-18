@@ -29,7 +29,7 @@ export const toRows = (items: readonly ConversationItem[], mail: readonly MailMe
   }
   const rows: Row[] = [];
   for (const item of items) {
-    if (item.kind === "toolResult") {
+    if (item.kind === "toolResult" || item.kind === "turnEnd") {
       continue;
     }
     if (item.kind === "toolUse") {
