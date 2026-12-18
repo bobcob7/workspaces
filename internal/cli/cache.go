@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -559,21 +560,12 @@ func (a *App) cachePrune(ctx context.Context, dryRun bool) error {
 	}
 	branches, branchesErr := a.cache.PruneBranches(ctx, keepBranch, dryRun)
 	if branchesErr != nil {
-		// What was deleted before the failure is already gone: say so.
-		if err = a.printPruned(pruned, branches, nil, dryRun); err != nil {
-			return errors.Join(domainError(branchesErr), err)
-		}
-		return domainError(branchesErr)
+		return withPruned(domainError(branchesErr), branches, dryRun)
 	}
 	reviews, err := a.pruneReviews(dryRun)
 	if err != nil {
 		return err
 	}
-	return a.printPruned(pruned, branches, reviews, dryRun)
-}
-
-// printPruned prints what ws cache prune removed, or would remove.
-func (a *App) printPruned(pruned []cache.PrunedRef, branches []cache.PrunedBranch, reviews []cachePruneReviewJSON, dryRun bool) error {
 	if a.global.json {
 		refs := make([]cachePruneJSON, 0, len(pruned))
 		for _, p := range pruned {
@@ -582,9 +574,6 @@ func (a *App) printPruned(pruned []cache.PrunedRef, branches []cache.PrunedBranc
 		published := make([]cachePruneBranchJSON, 0, len(branches))
 		for _, b := range branches {
 			published = append(published, cachePruneBranchJSON{ID: b.ID.String(), Name: b.Name, Commit: b.Commit})
-		}
-		if reviews == nil {
-			reviews = []cachePruneReviewJSON{}
 		}
 		return a.writeJSON(map[string]any{"refs": refs, "branches": published, "reviews": reviews, "warnings": a.warnings()})
 	}
@@ -603,6 +592,33 @@ func (a *App) printPruned(pruned []cache.PrunedRef, branches []cache.PrunedBranc
 	}
 	a.printWarnings()
 	return nil
+}
+
+// withPruned names the branches ws cache prune had deleted, or would have,
+// before it failed with err, in the error's message and its "pruned" detail.
+// Stdout stays empty on failure, so this is the only place they are reported.
+// The error keeps its code and its chain.
+func withPruned(err error, branches []cache.PrunedBranch, dryRun bool) error {
+	if len(branches) == 0 {
+		return err
+	}
+	ce := asCLIError(err)
+	list := make([]string, 0, len(branches))
+	details := make([]cachePruneBranchJSON, 0, len(branches))
+	for _, b := range branches {
+		list = append(list, fmt.Sprintf("%s cache:%s %s", b.ID, b.Name, b.Commit))
+		details = append(details, cachePruneBranchJSON{ID: b.ID.String(), Name: b.Name, Commit: b.Commit})
+	}
+	verb := "pruned"
+	if dryRun {
+		verb = "would have pruned"
+	}
+	ce.err = fmt.Errorf("%s %d branches before failing: %s: %w", verb, len(branches), strings.Join(list, ", "), ce.err)
+	if ce.details == nil {
+		ce.details = map[string]any{}
+	}
+	ce.details["pruned"] = details
+	return ce
 }
 
 // pruneReviews removes the reviews of every repo that isn't cached.

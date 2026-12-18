@@ -2,6 +2,7 @@ package cache
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -150,6 +151,93 @@ func TestCache_Publish(t *testing.T) {
 		require.Len(t, branches, 1)
 		assert.Equal(t, "ws-1", branches[0].Owner)
 		assert.NotEqual(t, headOf(t, up, ws), branches[0].Commit)
+	})
+	t.Run("a leftover owner record on a missing branch doesn't block another owner", func(t *testing.T) {
+		t.Parallel()
+		c, up := newGitCache(t)
+		id := addRepo(t, c, up)
+		ws := workspaceClone(t, c, up, id)
+		_, err := c.git.Run(t.Context(), c.Path(id), "config", "ws-branch.feat/x-t1.owner", "ws-1")
+		require.NoError(t, err)
+		got, err := c.Publish(t.Context(), id, "feat/x-t1", ws, "ws-2", false)
+		require.NoError(t, err)
+		assert.Equal(t, "ws-2", got.Branch.Owner)
+	})
+	t.Run("a push rejected as a non-fast-forward or fetch-first is ErrNotFastForward", func(t *testing.T) {
+		t.Parallel()
+		for _, reason := range []string{"(non-fast-forward)", "(fetch first)"} {
+			pushErr := &git.CommandError{Args: []string{"push"}, ExitCode: 1, Stderr: " ! [rejected]  HEAD -> refs/ws/branches/feat " + reason, Err: errTest}
+			c := newTestCache(t, publishMock(pushErr, nil))
+			fakeEntry(t, c, testID(t, "o", "n"))
+			_, err := c.Publish(t.Context(), testID(t, "o", "n"), "feat", t.TempDir(), "ws-1", false)
+			assert.ErrorIs(t, err, ErrNotFastForward, reason)
+		}
+	})
+	t.Run("another rejection isn't ErrNotFastForward", func(t *testing.T) {
+		t.Parallel()
+		pushErr := &git.CommandError{Args: []string{"push"}, ExitCode: 1, Stderr: " ! [rejected]  HEAD -> refs/ws/branches/feat (needs force)", Err: errTest}
+		c := newTestCache(t, publishMock(pushErr, nil))
+		fakeEntry(t, c, testID(t, "o", "n"))
+		_, err := c.Publish(t.Context(), testID(t, "o", "n"), "feat", t.TempDir(), "ws-1", false)
+		require.Error(t, err)
+		assert.NotErrorIs(t, err, ErrNotFastForward)
+	})
+	t.Run("a context cancelled during the push still restores the owner", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var restored, restoreCtxErr bool
+		g := &gitRunnerMock{RunFunc: func(callCtx context.Context, _ string, args ...string) ([]byte, error) {
+			switch args[0] {
+			case "rev-parse":
+				return nil, &git.CommandError{ExitCode: 1}
+			case "push":
+				cancel()
+				return nil, callCtx.Err()
+			case "config":
+				if args[1] == "--get" {
+					return nil, &git.CommandError{ExitCode: 1}
+				}
+				if args[1] == "--remove-section" {
+					restored = true
+					restoreCtxErr = callCtx.Err() != nil
+				}
+			}
+			return nil, nil
+		}}
+		c := newTestCache(t, g)
+		fakeEntry(t, c, testID(t, "o", "n"))
+		_, err := c.Publish(ctx, testID(t, "o", "n"), "feat", t.TempDir(), "ws-1", false)
+		require.ErrorIs(t, err, context.Canceled)
+		assert.True(t, restored, "the owner record is removed")
+		assert.False(t, restoreCtxErr, "the restore ran on a live context")
+	})
+	t.Run("a failed restore reports both errors", func(t *testing.T) {
+		t.Parallel()
+		errPush, errRestore := errors.New("push failed"), errors.New("restore failed")
+		configs := 0
+		g := &gitRunnerMock{RunFunc: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+			switch args[0] {
+			case "rev-parse":
+				return nil, &git.CommandError{ExitCode: 1}
+			case "push":
+				return nil, errPush
+			case "config":
+				if args[1] == "--get" {
+					return nil, &git.CommandError{ExitCode: 1}
+				}
+				configs++
+				if configs > 1 {
+					return nil, errRestore
+				}
+			}
+			return nil, nil
+		}}
+		c := newTestCache(t, g)
+		fakeEntry(t, c, testID(t, "o", "n"))
+		_, err := c.Publish(t.Context(), testID(t, "o", "n"), "feat", t.TempDir(), "ws-1", false)
+		require.ErrorIs(t, err, errPush)
+		assert.ErrorIs(t, err, errRestore)
 	})
 	t.Run("force transfers another owner's branch", func(t *testing.T) {
 		t.Parallel()

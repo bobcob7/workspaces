@@ -429,34 +429,50 @@ func TestApp_cachePruneBranches(t *testing.T) {
 		require.NoError(t, app.cachePrune(t.Context(), false))
 		assert.JSONEq(t, `{"refs":[],"branches":[{"id":"github.com/bobcob7/buff-bear","name":"feat/x","commit":"abc"}],"reviews":[],"warnings":[]}`, stdout.String())
 	})
-	t.Run("a failure partway still reports what was pruned", func(t *testing.T) {
+	partial := func() *repoCacheMock {
 		m := stubCache()
 		m.PruneBranchesFunc = func(context.Context, func(cache.Branch) (bool, error), bool) ([]cache.PrunedBranch, error) {
 			return []cache.PrunedBranch{{ID: testID(), Name: "feat/x", Commit: "abc"}}, &git.CommandError{Args: []string{"update-ref"}, Err: errTest}
 		}
-		app, stdout, _ := newCacheApp(m)
-		requireCode(t, codeGitFailed, app.cachePrune(t.Context(), false))
-		assert.Equal(t, "pruned branch  github.com/bobcob7/buff-bear  cache:feat/x  abc\n", stdout.String())
+		return m
+	}
+	t.Run("a failure partway names what was pruned and prints nothing", func(t *testing.T) {
+		app, stdout, _ := newCacheApp(partial())
+		err := app.cachePrune(t.Context(), false)
+		requireCode(t, codeGitFailed, err)
+		require.ErrorIs(t, err, errTest)
+		ce, _ := errors.AsType[*cliError](err)
+		assert.Empty(t, stdout.String())
+		assert.Contains(t, err.Error(), "pruned 1 branches before failing: github.com/bobcob7/buff-bear cache:feat/x abc")
+		assert.Equal(t, []cachePruneBranchJSON{{ID: "github.com/bobcob7/buff-bear", Name: "feat/x", Commit: "abc"}}, ce.details["pruned"])
 	})
-	t.Run("a failure partway still reports what was pruned as JSON", func(t *testing.T) {
-		m := stubCache()
-		m.PruneBranchesFunc = func(context.Context, func(cache.Branch) (bool, error), bool) ([]cache.PrunedBranch, error) {
-			return []cache.PrunedBranch{{ID: testID(), Name: "feat/x", Commit: "abc"}}, errTest
-		}
-		app, stdout, _ := newCacheApp(m)
+	t.Run("a failure partway prints nothing as JSON", func(t *testing.T) {
+		app, stdout, _ := newCacheApp(partial())
 		app.global.json = true
-		require.ErrorIs(t, app.cachePrune(t.Context(), false), errTest)
-		assert.JSONEq(t, `{"refs":[],"branches":[{"id":"github.com/bobcob7/buff-bear","name":"feat/x","commit":"abc"}],"reviews":[],"warnings":[]}`, stdout.String())
+		err := app.cachePrune(t.Context(), false)
+		requireCode(t, codeGitFailed, err)
+		require.ErrorIs(t, err, errTest)
+		assert.Empty(t, stdout.String())
+		assert.Contains(t, err.Error(), "feat/x")
 	})
-	t.Run("a failure partway keeps both errors when the report can't be written", func(t *testing.T) {
+	t.Run("a dry run says what would have been pruned", func(t *testing.T) {
+		app, stdout, _ := newCacheApp(partial())
+		err := app.cachePrune(t.Context(), true)
+		requireCode(t, codeGitFailed, err)
+		assert.Empty(t, stdout.String())
+		assert.Contains(t, err.Error(), "would have pruned 1 branches before failing")
+	})
+	t.Run("a failure with nothing pruned adds no pruned detail", func(t *testing.T) {
 		m := stubCache()
 		m.PruneBranchesFunc = func(context.Context, func(cache.Branch) (bool, error), bool) ([]cache.PrunedBranch, error) {
-			return []cache.PrunedBranch{{ID: testID(), Name: "feat/x", Commit: "abc"}}, &git.CommandError{Args: []string{"update-ref"}, Err: errTest}
+			return nil, &git.CommandError{Args: []string{"update-ref"}, Err: errTest}
 		}
 		app, _, _ := newCacheApp(m)
-		app.global.json = true
-		app.stdout = failingWriter{}
-		requireCode(t, codeGitFailed, app.cachePrune(t.Context(), false))
+		err := app.cachePrune(t.Context(), false)
+		requireCode(t, codeGitFailed, err)
+		ce, _ := errors.AsType[*cliError](err)
+		assert.NotContains(t, ce.details, "pruned")
+		assert.NotContains(t, err.Error(), "before failing")
 	})
 	t.Run("prune failure gets a code", func(t *testing.T) {
 		m := stubCache()

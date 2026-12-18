@@ -68,7 +68,7 @@ func (c *Cache) Publish(ctx context.Context, id repo.ID, name, srcDir, owner str
 	if err != nil {
 		return PublishedBranch{}, err
 	}
-	if previous != "" && previous != owner && !force {
+	if existed && previous != "" && previous != owner && !force {
 		return PublishedBranch{}, fmt.Errorf("%w: %s on %s belongs to %s; publish with --force to take it over", ErrNotOwner, name, id, previous)
 	}
 	// The owner goes down before the push, so a published branch never
@@ -118,7 +118,7 @@ func (c *Cache) pushBranch(ctx context.Context, id repo.ID, srcDir, name string,
 	if err == nil {
 		return nil
 	}
-	if cmdErr, ok := errors.AsType[*git.CommandError](err); ok && strings.Contains(cmdErr.Stderr, "[rejected]") {
+	if cmdErr, ok := errors.AsType[*git.CommandError](err); ok && (strings.Contains(cmdErr.Stderr, "(non-fast-forward)") || strings.Contains(cmdErr.Stderr, "(fetch first)")) {
 		return fmt.Errorf("%w: %s on %s has commits this branch lacks; pull them first, or publish with --force", ErrNotFastForward, name, id)
 	}
 	return fmt.Errorf("publishing %s to %s: %w", name, id, err)
