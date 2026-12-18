@@ -11,6 +11,13 @@ import (
 	"github.com/bobcob7/workspaces/internal/repo"
 )
 
+// cacheRemote is the name of the remote a workspace's repo has for the cache.
+const cacheRemote = "cache"
+
+// publishedRemotePrefix is where a workspace's repo keeps the copies of
+// branches published to the cache (ADR 0097).
+const publishedRemotePrefix = "refs/remotes/cache-published/"
+
 // cloneRepo sets up one workspace repo at dir from the cache (ADR 0009):
 // a hard-linked clone with the cache as remote "cache", upstream as
 // "origin" and the push default, origin/* filled from the cache without
@@ -40,10 +47,10 @@ func (s *Store) cloneRepo(ctx context.Context, dir string, id repo.ID, r *Repo) 
 // where a cached branch named as a prefix of name (feat, for feat/x) would
 // collide with it.
 func (s *Store) trackPublished(ctx context.Context, dir, name string) error {
-	if _, err := s.git.Run(ctx, dir, "switch", "-q", "-C", name, "--no-track", "refs/remotes/cache-published/"+name); err != nil {
+	if _, err := s.git.Run(ctx, dir, "switch", "-q", "-C", name, "--no-track", publishedRemotePrefix+name); err != nil {
 		return err
 	}
-	if _, err := s.git.Run(ctx, dir, "config", "branch."+name+".remote", "cache"); err != nil {
+	if _, err := s.git.Run(ctx, dir, "config", "branch."+name+".remote", cacheRemote); err != nil {
 		return err
 	}
 	_, err := s.git.Run(ctx, dir, "config", "branch."+name+".merge", cache.BranchRefPrefix+name)
@@ -79,11 +86,11 @@ func (s *Store) copyFromCache(ctx context.Context, dir string, id repo.ID, r *Re
 // fetchPublished brings in a branch published to the cache, and adds its
 // refspec to the cache remote so that later fetches and pulls follow it.
 func (s *Store) fetchPublished(ctx context.Context, dir, name string) error {
-	spec := "+" + cache.BranchRefPrefix + name + ":refs/remotes/cache-published/" + name
-	if _, err := s.git.Run(ctx, dir, "config", "--add", "remote.cache.fetch", spec); err != nil {
+	spec := "+" + cache.BranchRefPrefix + name + ":" + publishedRemotePrefix + name
+	if _, err := s.git.Run(ctx, dir, "config", "--add", "remote."+cacheRemote+".fetch", spec); err != nil {
 		return err
 	}
-	_, err := s.git.Run(ctx, dir, "fetch", "-q", "--no-tags", "cache", spec)
+	_, err := s.git.Run(ctx, dir, "fetch", "-q", "--no-tags", cacheRemote, spec)
 	return err
 }
 

@@ -155,6 +155,32 @@ func TestStore_cloneRepo(t *testing.T) {
 	})
 }
 
+func TestStore_trackPublished(t *testing.T) {
+	failOn := func(first, key string) *gitRunnerMock {
+		return &gitRunnerMock{RunFunc: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+			if args[0] == first && (key == "" || args[1] == key) {
+				return nil, errTest
+			}
+			return nil, nil
+		}}
+	}
+	t.Run("a failed switch", func(t *testing.T) {
+		g := failOn("switch", "")
+		require.ErrorIs(t, newTestStore(t, g, fakeCache()).trackPublished(t.Context(), "/w/n", "feat/x"), errTest)
+		assert.Len(t, g.RunCalls(), 1)
+	})
+	t.Run("a failed remote setting", func(t *testing.T) {
+		g := failOn("config", "branch.feat/x.remote")
+		require.ErrorIs(t, newTestStore(t, g, fakeCache()).trackPublished(t.Context(), "/w/n", "feat/x"), errTest)
+		assert.Len(t, g.RunCalls(), 2)
+	})
+	t.Run("a failed merge setting", func(t *testing.T) {
+		g := failOn("config", "branch.feat/x.merge")
+		require.ErrorIs(t, newTestStore(t, g, fakeCache()).trackPublished(t.Context(), "/w/n", "feat/x"), errTest)
+		assert.Len(t, g.RunCalls(), 3)
+	})
+}
+
 func TestStore_copyFromCache(t *testing.T) {
 	id := repo.ID{Host: "h.com", Owner: "o", Name: "n"}
 	failOn := func(sub string) *gitRunnerMock {
