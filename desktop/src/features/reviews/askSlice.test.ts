@@ -13,6 +13,7 @@ import {
   askDialogOpened,
   askDialogShown,
   askDraftChanged,
+  askQuestionHeld,
   askSent,
   askStartFailed,
   askStartSucceeded,
@@ -228,6 +229,16 @@ describe("watchFirstToken", () => {
     expect(store.getState().ask.dialog?.marks.ready_for_input).toBe(Date.parse(T(14)));
   });
 
+  it("does not take the startup turn's own non-ready text for the answer", async () => {
+    const { store, watch } = watching([
+      [user("u1", 0.5, "prompt"), assistant("a0", 3, "Looking at the PR..."), turnEnd("t1", 14), user("u2", 20, "what changed?"), assistant("a1", 23, "Two files.")],
+    ]);
+    await vi.advanceTimersByTimeAsync(10);
+    await watch;
+    expect(store.getState().ask.dialog?.marks.first_answer).toBe(Date.parse(T(23)));
+    expect(store.getState().ask.dialog?.marks.ready_for_input).toBe(Date.parse(T(14)));
+  });
+
   it("counts a question merged into the startup turn: the first text after it is the answer", async () => {
     const { store, watch } = watching([
       [user("u1", 0.5, "prompt"), { kind: "toolUse", id: "k1", at: T(2), toolUseId: "x", name: "Read", summary: "f", input: "" }, user("u2", 1.4, "what changed?"), assistant("a1", 8, "Two files."), turnEnd("t1", 10)],
@@ -298,6 +309,30 @@ describe("watchFirstToken", () => {
     await watch;
     expect(store.getState().ask.closed?.marks.first_answer).toBe(Date.parse(T(15)));
     expect(api.askTimingsRecord).toHaveBeenCalledWith(started.id, expect.objectContaining({ first_answer: Date.parse(T(15)), ready_for_input: Date.parse(T(12)) }));
+  });
+
+  it("keeps polling past the idle mark after the dialog closes with a held question", async () => {
+    vi.useFakeTimers();
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(transcript([user("u1", 0.5, "prompt")]))
+      .mockResolvedValueOnce(transcript([]))
+      .mockResolvedValueOnce(transcript([turnEnd("t1", 12)]))
+      .mockResolvedValueOnce(transcript([user("u2", 13), assistant("a1", 15)]))
+      .mockResolvedValue(transcript([]));
+    const api = fakeApi({ readTranscript: read });
+    const store = testStore({ api });
+    open(store, t0);
+    store.dispatch(askQuestionHeld("what changed?"));
+    store.dispatch(askStartSucceeded({ started, at: t0 + 1000 }));
+    const watch = store.dispatch(watchFirstToken());
+    await vi.advanceTimersByTimeAsync(firstAnswerPoll);
+    store.dispatch(askDialogClosed());
+    expect(store.getState().ask.closed?.asked).toBe(true);
+    await vi.advanceTimersByTimeAsync(firstAnswerPoll * 4);
+    await watch;
+    expect(store.getState().ask.closed?.marks.ready_for_input).toBe(Date.parse(T(12)));
+    expect(store.getState().ask.closed?.marks.first_answer).toBe(Date.parse(T(15)));
   });
 
   it("stops polling when another ask opens", async () => {
