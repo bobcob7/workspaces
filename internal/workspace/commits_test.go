@@ -143,6 +143,14 @@ func TestStore_UsesBranch(t *testing.T) {
 		require.NoError(t, err)
 		assert.False(t, used)
 	})
+	t.Run("an empty owner keeps nothing, whatever workspaces exist", func(t *testing.T) {
+		t.Parallel()
+		s := newTestStore(t, nil, nil)
+		putWorkspace(t, s, "a", testNow())
+		used, err := s.UsesBranch("example.test/o/n", "feat/x", "")
+		require.NoError(t, err)
+		assert.False(t, used)
+	})
 	t.Run("a young creation in progress counts as using it", func(t *testing.T) {
 		t.Parallel()
 		s := newTestStore(t, nil, nil)
