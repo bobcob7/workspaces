@@ -61,10 +61,7 @@ pub enum Item {
     /// A turn ended (`system`/`turn_duration`): the session is idle. Shows
     /// nothing; the Ask dialog reads it to know when to take a question.
     #[serde(rename_all = "camelCase")]
-    TurnEnd {
-        id: String,
-        at: Option<String>,
-    },
+    TurnEnd { id: String, at: Option<String> },
     /// A mailbox message (design §3.2): `direction` is `in` or `out`, `from`
     /// is who is on the other end (a relation or party kind), `kind` is the
     /// message kind and `message_id` its id.
