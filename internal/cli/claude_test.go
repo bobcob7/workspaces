@@ -65,14 +65,34 @@ func TestApp_newClaudeCmd(t *testing.T) {
 		assert.NoError(t, cmd.Args(cmd, args))
 	})
 	t.Run("refuses --settings without a spec", func(t *testing.T) {
-		cmd, args := newCmd(t, "--", "--settings", "{}")
+		cmd, args := newCmd(t, "--", "--settings", "s.json")
 		requireUsageError(t, cmd.Args(cmd, args))
 	})
 	t.Run("refuses --settings after --", func(t *testing.T) {
-		cmd, args := newCmd(t, "buff-bear", "--", "--settings", "{}", "a prompt")
+		cmd, args := newCmd(t, "buff-bear", "--", "--settings", "s.json", "a prompt")
 		err := cmd.Args(cmd, args)
 		requireUsageError(t, err)
 		assert.ErrorIs(t, err, claude.ErrSettingsArg)
+	})
+	t.Run("accepts inline --settings JSON", func(t *testing.T) {
+		cmd, args := newCmd(t, "buff-bear", "--", "--settings", "{}", "a prompt")
+		assert.NoError(t, cmd.Args(cmd, args))
+	})
+	t.Run("refuses --settings for the claude-headless runner", func(t *testing.T) {
+		cmd, args := newCmd(t, "--runner", "claude-headless", "--", "--settings", "{}", "x")
+		requireUsageError(t, cmd.Args(cmd, args))
+	})
+	t.Run("refuses --settings for the ws runner", func(t *testing.T) {
+		cmd, args := newCmd(t, "--runner", "ws", "--", "--settings", "{}", "x")
+		requireUsageError(t, cmd.Args(cmd, args))
+	})
+	t.Run("refuses --settings on a remote env", func(t *testing.T) {
+		cmd, args := newCmd(t, "--env", "box", "--", "--settings", "{}", "x")
+		requireUsageError(t, cmd.Args(cmd, args))
+	})
+	t.Run("accepts --settings on the local env", func(t *testing.T) {
+		cmd, args := newCmd(t, "--env", "local", "--", "--settings", "{}", "x")
+		assert.NoError(t, cmd.Args(cmd, args))
 	})
 	t.Run("runs", func(t *testing.T) {
 		e := newClaudeEnv(t)
@@ -895,7 +915,7 @@ func TestClaudeArgsAfterDash(t *testing.T) {
 		assert.NoError(t, claudeArgsAfterDash(cmd, args))
 	})
 	t.Run("refuses --settings", func(t *testing.T) {
-		cmd, args := parse(t, "buff-bear", "--", "--settings={}")
+		cmd, args := parse(t, "buff-bear", "--", "--settings=s.json")
 		requireUsageError(t, claudeArgsAfterDash(cmd, args))
 	})
 	t.Run("nothing after --", func(t *testing.T) {
@@ -1658,5 +1678,117 @@ func TestChainStarted(t *testing.T) {
 		chainStarted(first, second)(&workspace.Workspace{ID: "x"}, "s")
 		assert.Equal(t, []string{"first", "second"}, calls)
 		assert.Equal(t, []string{"x", "s", "x", "s"}, seen)
+	})
+}
+
+func TestApp_claudeContext(t *testing.T) {
+	writeCtx := func(t *testing.T) string {
+		t.Helper()
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "trusted.md"), []byte("trusted text"), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "untrusted.md"), []byte("untrusted text"), 0o644))
+		return dir
+	}
+	t.Run("copies both files into .ws-context before claude starts", func(t *testing.T) {
+		e := newClaudeEnv(t)
+		e.ws.Path = t.TempDir()
+		src := writeCtx(t)
+		e.claude.StartFunc = func(context.Context, claude.StartOptions) (claude.Started, error) {
+			assert.FileExists(t, filepath.Join(e.ws.Path, ".ws-context", "trusted.md"), "before claude --bg runs")
+			return claude.Started{ID: "e8cdf5d8"}, nil
+		}
+		require.NoError(t, e.app.runClaude(t.Context(), &claudeOptions{specs: []string{"buff-bear"}, claudeArgs: []string{"fix it"}, contextDir: src}))
+		dst := filepath.Join(e.ws.Path, ".ws-context")
+		dirInfo, err := os.Stat(dst)
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o700), dirInfo.Mode().Perm())
+		for name, want := range map[string]string{"trusted.md": "trusted text", "untrusted.md": "untrusted text"} {
+			got, err := os.ReadFile(filepath.Join(dst, name))
+			require.NoError(t, err)
+			assert.Equal(t, want, string(got))
+			info, err := os.Stat(filepath.Join(dst, name))
+			require.NoError(t, err)
+			assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+		}
+	})
+	t.Run("a symlinked file is refused before anything is created", func(t *testing.T) {
+		e := newClaudeEnv(t)
+		src := writeCtx(t)
+		target := filepath.Join(t.TempDir(), "real.md")
+		require.NoError(t, os.WriteFile(target, []byte("x"), 0o600))
+		require.NoError(t, os.Remove(filepath.Join(src, "trusted.md")))
+		require.NoError(t, os.Symlink(target, filepath.Join(src, "trusted.md")))
+		requireUsageError(t, e.app.runClaude(t.Context(), &claudeOptions{specs: []string{"buff-bear"}, claudeArgs: []string{"fix it"}, contextDir: src}))
+		assert.Empty(t, e.store.CreateCalls())
+	})
+	t.Run("a missing or oversized file is usage", func(t *testing.T) {
+		e := newClaudeEnv(t)
+		src := writeCtx(t)
+		require.NoError(t, os.Truncate(filepath.Join(src, "untrusted.md"), maxContextFile+1))
+		requireUsageError(t, e.app.runClaude(t.Context(), &claudeOptions{specs: []string{"buff-bear"}, claudeArgs: []string{"fix it"}, contextDir: src}))
+		requireUsageError(t, e.app.runClaude(t.Context(), &claudeOptions{specs: []string{"buff-bear"}, claudeArgs: []string{"fix it"}, contextDir: t.TempDir()}))
+		assert.Empty(t, e.store.CreateCalls())
+	})
+	t.Run("--runner other than claude and --env are usage", func(t *testing.T) {
+		src := writeCtx(t)
+		requireUsageError(t, checkClaudeContext(src, config.RunnerWS, ""))
+		requireUsageError(t, checkClaudeContext(src, "", "linux-server"))
+		require.NoError(t, checkClaudeContext(src, "", ""))
+		require.NoError(t, checkClaudeContext("", config.RunnerWS, "linux-server"))
+	})
+	t.Run("a failed copy removes the workspace and doesn't start claude", func(t *testing.T) {
+		e := newClaudeEnv(t)
+		e.ws.Path = filepath.Join(t.TempDir(), "gone", "deeper")
+		require.NoError(t, os.MkdirAll(filepath.Dir(e.ws.Path), 0o700))
+		require.NoError(t, os.WriteFile(e.ws.Path, nil, 0o600))
+		src := writeCtx(t)
+		err := e.app.runClaude(t.Context(), &claudeOptions{specs: []string{"buff-bear"}, claudeArgs: []string{"fix it"}, contextDir: src})
+		require.Error(t, err)
+		assert.Empty(t, e.claude.StartCalls())
+		assert.Len(t, e.store.RemoveCalls(), 1)
+	})
+	t.Run("a planted .ws-context symlink is not written through", func(t *testing.T) {
+		e := newClaudeEnv(t)
+		e.ws.Path = t.TempDir()
+		victim := t.TempDir()
+		require.NoError(t, os.Symlink(victim, filepath.Join(e.ws.Path, ".ws-context")))
+		err := e.app.runClaude(t.Context(), &claudeOptions{specs: []string{"buff-bear"}, claudeArgs: []string{"fix it"}, contextDir: writeCtx(t)})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), ".ws-context")
+		assert.NoFileExists(t, filepath.Join(victim, "trusted.md"))
+		assert.Empty(t, e.claude.StartCalls())
+	})
+	t.Run("a planted trusted.md symlink is replaced, not written through", func(t *testing.T) {
+		e := newClaudeEnv(t)
+		e.ws.Path = t.TempDir()
+		dst := filepath.Join(e.ws.Path, ".ws-context")
+		require.NoError(t, os.Mkdir(dst, 0o700))
+		victim := filepath.Join(t.TempDir(), "victim")
+		require.NoError(t, os.WriteFile(victim, []byte("keep"), 0o600))
+		require.NoError(t, os.Symlink(victim, filepath.Join(dst, "trusted.md")))
+		e.claude.StartFunc = func(context.Context, claude.StartOptions) (claude.Started, error) {
+			return claude.Started{ID: "e8cdf5d8"}, nil
+		}
+		require.NoError(t, e.app.runClaude(t.Context(), &claudeOptions{specs: []string{"buff-bear"}, claudeArgs: []string{"fix it"}, contextDir: writeCtx(t)}))
+		got, err := os.ReadFile(victim)
+		require.NoError(t, err)
+		assert.Equal(t, "keep", string(got))
+		info, err := os.Lstat(filepath.Join(dst, "trusted.md"))
+		require.NoError(t, err)
+		assert.True(t, info.Mode().IsRegular())
+	})
+	t.Run("a failed copy and a failed removal are both returned", func(t *testing.T) {
+		e := newClaudeEnv(t)
+		e.ws.Path = filepath.Join(t.TempDir(), "gone")
+		require.NoError(t, os.WriteFile(e.ws.Path, nil, 0o600))
+		e.store.RemoveFunc = func(string, workspace.RemoveOptions) error { return workspace.ErrUnsafe }
+		err := e.app.runClaude(t.Context(), &claudeOptions{specs: []string{"buff-bear"}, claudeArgs: []string{"fix it"}, contextDir: writeCtx(t)})
+		require.ErrorIs(t, err, workspace.ErrUnsafe)
+		assert.Contains(t, err.Error(), "creating")
+	})
+	t.Run("the flag is on ws claude", func(t *testing.T) {
+		app, _, _ := newTestApp()
+		cmd := app.newClaudeCmd()
+		assert.NotNil(t, cmd.Flags().Lookup("context"))
 	})
 }

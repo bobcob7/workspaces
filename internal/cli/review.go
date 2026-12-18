@@ -42,6 +42,7 @@ func (a *App) newReviewCmd() *cobra.Command {
 		a.newReviewStartCmd(),
 		a.newReviewWaitCmd(),
 		a.newReviewReportCmd(),
+		a.newReviewContextCmd(),
 		a.newReviewListCmd(),
 		a.newReviewDecideCmd(),
 		a.newReviewActedCmd(),

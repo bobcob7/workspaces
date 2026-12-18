@@ -292,6 +292,7 @@ export const reviewSettings = (overrides: Partial<ReviewSettings> = {}): ReviewS
   maxAutoReviews: 2,
   model: "",
   permissionMode: "",
+  askModel: "sonnet",
   profiles: {},
   ...overrides,
 });
@@ -712,7 +713,7 @@ export const fakeApi = (overrides: Partial<Api> = {}): Api => ({
   restoreAgents: vi.fn(async () => []),
   resumeAgent: vi.fn(async (workspaceId: string) => ({ id: workspaceId, restored: true, state: "stopped" })),
   openExternal: vi.fn(async () => undefined),
-  readTranscript: vi.fn(async () => ({ items: [], next: 0, reset: false, dropped: 0, found: true })),
+  readTranscript: vi.fn(async () => ({ items: [], next: 0, reset: false, dropped: 0, found: true, permissionMode: null })),
   terminalOpen: vi.fn(async () => 1),
   terminalWrite: vi.fn(async () => undefined),
   terminalResize: vi.fn(async () => undefined),
@@ -780,7 +781,7 @@ export const fakeApi = (overrides: Partial<Api> = {}): Api => ({
   artifactCommentResolve: vi.fn(async () => {
     throw { code: "ws_failed", message: "artifact_comment_resolve isn't stubbed" };
   }),
-  reviewsStart: vi.fn(async () => ({ id: "review-buff-bear-42-3f2a9c1", already: false })),
+  reviewsStart: vi.fn(async () => ({ id: "review-buff-bear-42-3f2a9c1", already: false, context: true })),
   reviewReport: vi.fn(async () => reviewReport()),
   reviewDecide: vi.fn(async () => reviewReport()),
   reviewOpenReport: vi.fn(async () => "/cache/reviews/review-buff-bear-3f2a9c1.html"),
@@ -800,7 +801,9 @@ export const fakeApi = (overrides: Partial<Api> = {}): Api => ({
   workspaceOpen: vi.fn(async (_with: OpenWith, path: string) => ({ dir: path, command: ["code", path] })),
   openDefaults: vi.fn(async () => ({ fileManager: "open", editor: "code" })),
   settingsSetOpen: vi.fn(async (open: OpenSettings) => ({ reviews: reviewSettings(), notifications: notificationSettings(), open })),
-  reviewsAsk: vi.fn(async () => ({ id: "ask-buff-bear-42-3f2a9c1-0a1b2c3d", session: "5f6e7d8c", path: "/w/ask-buff-bear-42-3f2a9c1-0a1b2c3d", already: false })),
+  reviewsAsk: vi.fn(async () => ({ id: "ask-buff-bear-42-3f2a9c1-0a1b2c3d", session: "5f6e7d8c", path: "/w/ask-buff-bear-42-3f2a9c1-0a1b2c3d", already: false, context: true })),
+  askPreflight: vi.fn(async () => ({ claudeVersion: "2.1.347", supported: true, reason: null })),
+  askSend: vi.fn(async (workspaceId: string) => ({ workspace: workspaceId, session: "5f6e7d8c", sent: true })),
   askTimingsRecord: vi.fn(async (workspaceId: string, marks: Readonly<Partial<Record<AskMark, number>>>) => ({
     v: 1 as const,
     workspace: workspaceId,

@@ -14,7 +14,7 @@ import (
 // (ADR 0091).
 //
 //nolint:gochecknoglobals // a read-only list shared with tests and docs (ADR 0091).
-var WSExcludes = []string{"/.ws-artifacts/", "/.ws-wiki/", "/.ws-out/"}
+var WSExcludes = []string{"/.ws-artifacts/", "/.ws-wiki/", "/.ws-out/", "/.ws-context/"}
 
 const excludeComment = "# ws: files ws and its agents write in the workspace (ADR 0091)"
 

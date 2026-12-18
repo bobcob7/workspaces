@@ -132,6 +132,8 @@ pub const COMMANDS: &[&str] = &[
     "reviews_start",
     "reviews_ask",
     "ask_timings_record",
+    "ask_send",
+    "ask_preflight",
     "review_report",
     "review_decide",
     "review_open_report",
@@ -441,6 +443,14 @@ pub async fn dispatch(
                 marks: std::collections::BTreeMap<String, u64>,
             });
             result(reviews::ask_timings_record_in(ctx.state_dir.clone(), workspace_id, marks).await)
+        }
+        "ask_send" => {
+            let (workspace_id, text) = args!(args, { workspace_id: String, text: String });
+            result(reviews::ask_send(State::new(&ctx.state), workspace_id, text).await)
+        }
+        "ask_preflight" => {
+            let _ = args;
+            result(reviews::ask_preflight(State::new(&ctx.state)).await)
         }
         "reviews_profiles" => {
             let environment = args!(args, { environment: Option<String> });
@@ -1281,6 +1291,53 @@ mod tests {
             panic!("expected an app error, got {err:?}");
         };
         assert_eq!(err.code, "workspace_not_found");
+    }
+
+    #[tokio::test]
+    async fn ask_send_takes_camel_case_args_and_sends_the_text_on_stdin() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = dir.path().display();
+        let ws = format!(
+            r#"echo "$@" > {at}/argv; /bin/cat > {at}/stdin; echo '{{"workspace":"ask-1-aaaa","session":"s1","sent":true}}'"#
+        );
+        let (_programs, ctx) = ctx_with(&ws, "exit 1", Box::new(|_| {}));
+        let args = serde_json::json!({"workspaceId": "ask-1-aaaa", "text": "and the tests?"});
+        let value = dispatch(&ctx, "ask_send", args, None).await.unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({"workspace": "ask-1-aaaa", "session": "s1", "sent": true})
+        );
+        let argv = std::fs::read_to_string(dir.path().join("argv")).unwrap();
+        assert_eq!(argv.trim(), "send --json --file - ask-1-aaaa");
+        let stdin = std::fs::read_to_string(dir.path().join("stdin")).unwrap();
+        assert_eq!(stdin, "and the tests?");
+        for bad in [
+            serde_json::json!({"workspace_id": "a", "text": "x"}),
+            serde_json::json!({"workspaceId": "a"}),
+        ] {
+            let outcome = dispatch(&ctx, "ask_send", bad, None).await;
+            assert!(
+                matches!(outcome, Err(DispatchError::BadArgs(_))),
+                "{outcome:?}"
+            );
+        }
+        let blank = serde_json::json!({"workspaceId": "a", "text": "  \n"});
+        let Err(DispatchError::App(err)) = dispatch(&ctx, "ask_send", blank, None).await else {
+            panic!("expected an app error");
+        };
+        assert_eq!(err.code, "usage");
+    }
+
+    #[tokio::test]
+    async fn ask_preflight_takes_no_args_and_reports_the_claude_version() {
+        let (_dir, ctx) = ctx_with("exit 1", "echo '2.1.347 (Claude Code)'", Box::new(|_| {}));
+        let value = dispatch(&ctx, "ask_preflight", serde_json::json!({}), None)
+            .await
+            .unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({"claudeVersion": "2.1.347", "supported": true, "reason": null})
+        );
     }
 
     #[tokio::test]

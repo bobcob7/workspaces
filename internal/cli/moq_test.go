@@ -2999,6 +2999,9 @@ var _ ghClient = &ghClientMock{}
 //
 //		// make and configure a mocked ghClient
 //		mockedghClient := &ghClientMock{
+//			PRContextFunc: func(ctx context.Context, repoMoqParam string, number int) ([]byte, error) {
+//				panic("mock out the PRContext method")
+//			},
 //			PRViewFunc: func(ctx context.Context, repoMoqParam string, number int) (gh.PR, error) {
 //				panic("mock out the PRView method")
 //			},
@@ -3009,11 +3012,23 @@ var _ ghClient = &ghClientMock{}
 //
 //	}
 type ghClientMock struct {
+	// PRContextFunc mocks the PRContext method.
+	PRContextFunc func(ctx context.Context, repoMoqParam string, number int) ([]byte, error)
+
 	// PRViewFunc mocks the PRView method.
 	PRViewFunc func(ctx context.Context, repoMoqParam string, number int) (gh.PR, error)
 
 	// calls tracks calls to the methods.
 	calls struct {
+		// PRContext holds details about calls to the PRContext method.
+		PRContext []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// RepoMoqParam is the repoMoqParam argument value.
+			RepoMoqParam string
+			// Number is the number argument value.
+			Number int
+		}
 		// PRView holds details about calls to the PRView method.
 		PRView []struct {
 			// Ctx is the ctx argument value.
@@ -3024,7 +3039,48 @@ type ghClientMock struct {
 			Number int
 		}
 	}
-	lockPRView sync.RWMutex
+	lockPRContext sync.RWMutex
+	lockPRView    sync.RWMutex
+}
+
+// PRContext calls PRContextFunc.
+func (mock *ghClientMock) PRContext(ctx context.Context, repoMoqParam string, number int) ([]byte, error) {
+	if mock.PRContextFunc == nil {
+		panic("ghClientMock.PRContextFunc: method is nil but ghClient.PRContext was just called")
+	}
+	callInfo := struct {
+		Ctx          context.Context
+		RepoMoqParam string
+		Number       int
+	}{
+		Ctx:          ctx,
+		RepoMoqParam: repoMoqParam,
+		Number:       number,
+	}
+	mock.lockPRContext.Lock()
+	mock.calls.PRContext = append(mock.calls.PRContext, callInfo)
+	mock.lockPRContext.Unlock()
+	return mock.PRContextFunc(ctx, repoMoqParam, number)
+}
+
+// PRContextCalls gets all the calls that were made to PRContext.
+// Check the length with:
+//
+//	len(mockedghClient.PRContextCalls())
+func (mock *ghClientMock) PRContextCalls() []struct {
+	Ctx          context.Context
+	RepoMoqParam string
+	Number       int
+} {
+	var calls []struct {
+		Ctx          context.Context
+		RepoMoqParam string
+		Number       int
+	}
+	mock.lockPRContext.RLock()
+	calls = mock.calls.PRContext
+	mock.lockPRContext.RUnlock()
+	return calls
 }
 
 // PRView calls PRViewFunc.

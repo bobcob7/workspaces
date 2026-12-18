@@ -433,6 +433,8 @@ export interface TranscriptChunk {
   readonly reset: boolean;
   readonly dropped: number;
   readonly found: boolean;
+  /** The latest permission mode the transcript recorded, if any. */
+  readonly permissionMode: string | null;
 }
 
 /** A cached repo, from ws cache list. */
@@ -1148,6 +1150,8 @@ export interface ReviewSettings {
   /** The review agent's model and permission mode. */
   readonly model: string;
   readonly permissionMode: string;
+  /** The Ask Claude agent's model; "" leaves it to Claude Code. */
+  readonly askModel: string;
   /** Changed Reviewer profiles rows, by profile name; empty for ws's defaults. */
   readonly profiles: Readonly<Record<string, ProfileSetting>>;
 }
@@ -1372,6 +1376,22 @@ export interface AskStarted {
   readonly session: string | null;
   readonly path: string;
   readonly already: boolean;
+  /** The agent got a context bundle (`ws review context`). */
+  readonly context: boolean;
+}
+
+/** Whether the installed Claude Code can run Ask. */
+export interface AskPreflight {
+  readonly claudeVersion: string | null;
+  readonly supported: boolean;
+  readonly reason: string | null;
+}
+
+/** What `ask_send` did with a follow-up question. */
+export interface AskSent {
+  readonly workspace: string;
+  readonly session: string;
+  readonly sent: boolean;
 }
 
 /** A timing mark the desktop records for an Ask (S6), Unix milliseconds. */
@@ -2087,6 +2107,8 @@ export const api = {
   openDefaults: async (): Promise<OpenSettings> => call<OpenSettings>("open_defaults"),
   settingsSetOpen: async (open: OpenSettings): Promise<Settings> => call<Settings>("settings_set_open", { open }),
   reviewsAsk: async (repo: string, number: number): Promise<AskStarted> => call<AskStarted>("reviews_ask", { repo, number }),
+  askPreflight: async (): Promise<AskPreflight> => call<AskPreflight>("ask_preflight"),
+  askSend: async (workspaceId: string, text: string): Promise<AskSent> => call<AskSent>("ask_send", { workspaceId, text }),
   askTimingsRecord: async (workspaceId: string, marks: Readonly<Partial<Record<AskMark, number>>>): Promise<AskTimings> =>
     call<AskTimings>("ask_timings_record", { workspaceId, marks }),
   /** Calls handler with the agent's key each time the tray menu selects one; resolves to an unsubscribe. */

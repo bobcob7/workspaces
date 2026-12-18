@@ -157,14 +157,14 @@ func (a *App) newMachineSpawnCmd() *cobra.Command {
 	return cmd
 }
 
-// machineSpawnArgs is specsBeforeDash and claudeArgsAfterDash, and
+// machineSpawnArgs is specsBeforeDash and noSettingsAfterDash, and
 // promptAfterDash only when --role isn't given.
 func machineSpawnArgs(roleName *string) cobra.PositionalArgs {
 	return func(cmd *cobra.Command, args []string) error {
 		if *roleName != "" {
-			return allArgs(specsBeforeDash, claudeArgsAfterDash)(cmd, args)
+			return allArgs(specsBeforeDash, noSettingsAfterDash)(cmd, args)
 		}
-		return allArgs(specsBeforeDash, claudeArgsAfterDash, promptAfterDash)(cmd, args)
+		return allArgs(specsBeforeDash, noSettingsAfterDash, promptAfterDash)(cmd, args)
 	}
 }
 

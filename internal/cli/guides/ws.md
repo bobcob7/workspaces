@@ -139,7 +139,7 @@ created, and lives exactly as long as it:
   (upstream, for fetch and push) and `cache` (the local cache). Push to
   `origin`.
 - `ws` keeps its records in `$CONFIG_DIR/state/<id>/`. Inside a workspace it
-  writes only `.ws-artifacts/`, `.ws-wiki/` and the `.ws-out/` you write
+  writes only `.ws-artifacts/`, `.ws-wiki/`, `.ws-context/` and the `.ws-out/` you write
   reports to; a one-repo workspace's `.git/info/exclude` lists them.
 
 ## Repo specs
@@ -278,6 +278,7 @@ For agents:
   - `ws llm review start`: start a review of a pull request or commit
   - `ws llm review wait`: wait for a review, then print its report
   - `ws llm review report`: a review's combined report
+  - `ws llm review context`: write a pull request's context bundle: what ws knows, and what others wrote, fenced
   - `ws llm review list`: reviews, including finished ones whose agent was removed
   - `ws llm review decide`: decide to comment on, fix, or skip findings
   - `ws llm review acted`: record that decided findings were commented on or sent to fix
@@ -313,6 +314,7 @@ For people and the desktop app, not agents:
   - `ws llm message list`: list the messages you sent and received, or only the open questions to you
   - `ws llm message watch`: read a workspace's messages after a seq, and optionally wait for the next one
   - `ws llm message reply`: answer a question, or decide an approval request, sent to you
+- `ws llm send`: type a message into a workspace's Claude Code session, as a person replying would
 - `ws llm env`: remote environments, which run `ws env agent run` on another machine, and its subcommands:
   - `ws llm env add`: make a pending environment and print its enrollment code
   - `ws llm env list`: list the environments, and whether each is online

@@ -100,7 +100,7 @@ pub async fn versions(runner: &Runner, app: AppVersion) -> Versions {
     Versions { app, ws, claude }
 }
 
-async fn tool(runner: &Runner, program: &str) -> ToolVersion {
+pub(crate) async fn tool(runner: &Runner, program: &str) -> ToolVersion {
     let path = which(runner.path(), program).map(|p| p.display().to_string());
     match runner.run(program, &["--version".to_string()]).await {
         Ok(out) if out.success => ToolVersion {

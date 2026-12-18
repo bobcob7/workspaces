@@ -1,12 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AskStarted, ConversationItem, Listing, TranscriptChunk } from "../../api";
+import type { AskSent, AskStarted, ConversationItem, Listing, TranscriptChunk } from "../../api";
+import type { ToolResult } from "../conversation/rows";
 import { fakeApi, fakeHost, pullRequest, testStore } from "../../test/fixtures";
-import { attachKey, submitDelay } from "../terminals/terminalsSlice";
-import { attachSettle } from "./actionsSlice";
-import { sectionChosen, selected } from "../ui/uiSlice";
+import { sectionChosen } from "../ui/uiSlice";
 import {
+  askModeWarning,
+  askStreamPoll,
+  isDenial,
+  streamAsk,
+  type AskDialogState,
   askDialogClosed,
   askDialogOpened,
+  askDialogShown,
   askDraftChanged,
   askStartFailed,
   askStartSucceeded,
@@ -19,7 +24,7 @@ import {
 import { askAboutPr } from "./reviewsSlice";
 import { fetchEntries } from "../agents/agentsSlice";
 
-const started: AskStarted = { id: "ask-buff-bear-42-3f2a9c1-0a1b2c3d", session: "5f6e7d8c", path: "/w/a", already: false };
+const started: AskStarted = { id: "ask-buff-bear-42-3f2a9c1-0a1b2c3d", session: "5f6e7d8c", path: "/w/a", already: false, context: true };
 const about = "bobcob7/buff-bear#42";
 const prKey = "github.com/bobcob7/buff-bear#42";
 
@@ -37,6 +42,7 @@ const transcript = (items: readonly ConversationItem[]): TranscriptChunk => ({
   reset: false,
   dropped: 0,
   found: true,
+  permissionMode: null,
 });
 
 afterEach(() => {
@@ -89,55 +95,57 @@ describe("askAboutPr dialog", () => {
 });
 
 describe("sendAskQuestion", () => {
-  it("holds a question during starting, then types it once the agent is ready", async () => {
-    vi.useFakeTimers();
+  it("holds a question during starting, then sends it with askSend once the agent is ready", async () => {
     let resolveStart: (value: AskStarted) => void = () => undefined;
     const api = fakeApi({ reviewsAsk: vi.fn(() => new Promise<AskStarted>((resolve) => (resolveStart = resolve))) });
     const host = fakeHost();
     const store = testStore({ api, terminals: host });
     store.dispatch(sectionChosen("reviews"));
-    store.dispatch(selected("other-agent"));
     const pending = store.dispatch(askAboutPr(pullRequest()));
     expect((await store.dispatch(sendAskQuestion("what changed?"))).payload).toBe(false);
     expect(store.getState().ask.dialog?.held).toBe("what changed?");
-    expect(host.send).not.toHaveBeenCalled();
+    expect(api.askSend).not.toHaveBeenCalled();
     resolveStart(started);
-    await vi.advanceTimersByTimeAsync(attachSettle + submitDelay + 100);
     await pending;
-    const key = attachKey("5f6e7d8c");
-    expect(host.open).toHaveBeenCalledWith(key, { kind: "attach", sessionId: "5f6e7d8c", cwd: "/w/a" }, expect.any(Function));
-    expect(host.send).toHaveBeenNthCalledWith(1, key, "what changed?");
-    expect(host.send).toHaveBeenNthCalledWith(2, key, "\r");
-    expect(store.getState().ui.section).toBe("agents");
-    expect(store.getState().ui.selectedKey).toBe(started.id);
-    expect(store.getState().ask.dialog).toBeNull();
+    await flush();
+    expect(api.askSend).toHaveBeenCalledWith(started.id, "what changed?");
+    expect(host.open).not.toHaveBeenCalled();
+    expect(host.send).not.toHaveBeenCalled();
+    expect(store.getState().ui.section).toBe("reviews");
   });
 
-  it("keeps the dialog open with the error when the terminal cannot attach", async () => {
+  it("sends with askSend, clears the draft, keeps the dialog and touches no terminal", async () => {
+    const api = fakeApi();
     const host = fakeHost();
-    vi.mocked(host.open).mockRejectedValueOnce(new Error("no pty"));
-    const store = testStore({ terminals: host });
+    const store = testStore({ api, terminals: host });
+    store.dispatch(sectionChosen("reviews"));
     open(store);
     store.dispatch(askStartSucceeded({ started, at: 2000 }));
-    const result = await store.dispatch(sendAskQuestion("hi"));
-    const failure = { code: "attach_failed", message: "Couldn't attach to ask-buff-bear-42-3f2a9c1-0a1b2c3d." };
-    expect(result.type).toBe(sendAskQuestion.rejected.type);
-    expect(result.payload).toEqual(failure);
-    expect(store.getState().ask.dialog).not.toBeNull();
-    expect(store.getState().ask.dialog?.error).toEqual(failure);
+    store.dispatch(askDraftChanged("what changed?"));
+    const result = await store.dispatch(sendAskQuestion("what changed?"));
+    expect(result.payload).toBe(true);
+    expect(api.askSend).toHaveBeenCalledWith(started.id, "what changed?");
+    const dialog = store.getState().ask.dialog;
+    expect(dialog?.draft).toBe("");
+    expect(dialog?.sending).toBe(false);
+    expect(host.open).not.toHaveBeenCalled();
     expect(host.send).not.toHaveBeenCalled();
+    expect(store.getState().ui.section).toBe("reviews");
   });
 
-  it("rejects with usage when the agent has no session to type into", async () => {
-    const store = testStore();
+  it("keeps the dialog, the draft and the error when askSend rejects", async () => {
+    const failure = { code: "send_failed", message: "Couldn't send" };
+    const api = fakeApi({ askSend: vi.fn(() => Promise.reject(failure)) });
+    const store = testStore({ api });
     open(store);
-    store.dispatch(askStartSucceeded({ started: { ...started, session: null }, at: 2000 }));
-    expect((await store.dispatch(sendAskQuestion("hi"))).type).toBe(sendAskQuestion.rejected.type);
-    expect(store.getState().ask.dialog?.error).toEqual({
-      code: "usage",
-      message: "This agent has no session to type into; open it in Agents.",
-    });
-    expect(store.getState().ask.dialog?.phase).toBe("ready");
+    store.dispatch(askStartSucceeded({ started, at: 2000 }));
+    store.dispatch(askDraftChanged("what changed?"));
+    const result = await store.dispatch(sendAskQuestion("what changed?"));
+    expect(result.type).toBe(sendAskQuestion.rejected.type);
+    const dialog = store.getState().ask.dialog;
+    expect(dialog?.followError).toEqual(failure);
+    expect(dialog?.draft).toBe("what changed?");
+    expect(dialog?.sending).toBe(false);
   });
 });
 
@@ -306,10 +314,11 @@ describe("watchFirstToken", () => {
 describe("sendAskQuestion failures and repeats", () => {
   it("shows a failed held send again when the dialog was closed meanwhile, keeping the question", async () => {
     let resolveStart: (value: AskStarted) => void = () => undefined;
-    const api = fakeApi({ reviewsAsk: vi.fn(() => new Promise<AskStarted>((resolve) => (resolveStart = resolve))) });
-    const host = fakeHost();
-    vi.mocked(host.open).mockRejectedValue(new Error("no pty"));
-    const store = testStore({ api, terminals: host });
+    const api = fakeApi({
+      reviewsAsk: vi.fn(() => new Promise<AskStarted>((resolve) => (resolveStart = resolve))),
+      askSend: vi.fn(() => Promise.reject({ code: "send_failed", message: "Couldn't send" })),
+    });
+    const store = testStore({ api });
     const pending = store.dispatch(askAboutPr(pullRequest()));
     store.dispatch(askDraftChanged("what changed?"));
     await store.dispatch(sendAskQuestion("what changed?"));
@@ -320,34 +329,230 @@ describe("sendAskQuestion failures and repeats", () => {
     await flush();
     const dialog = store.getState().ask.dialog;
     expect(dialog?.hidden).toBe(false);
-    expect(dialog?.error?.code).toBe("attach_failed");
+    expect(dialog?.followError?.code).toBe("send_failed");
     expect(dialog?.draft).toBe("what changed?");
   });
 
-  it("types a question once when Send is pressed twice while attaching", async () => {
-    vi.useFakeTimers();
-    const host = fakeHost();
-    const store = testStore({ terminals: host });
+  it("sends a question once when Send is pressed twice while it is on its way", async () => {
+    let release: () => void = () => undefined;
+    const api = fakeApi({
+      askSend: vi.fn(() => new Promise<AskSent>((resolve) => (release = () => resolve({ workspace: started.id, session: "5f6e7d8c", sent: true })))),
+    });
+    const store = testStore({ api });
     open(store);
     store.dispatch(askStartSucceeded({ started, at: 2000 }));
     const first = store.dispatch(sendAskQuestion("hi"));
     expect(store.getState().ask.dialog?.sending).toBe(true);
     const second = store.dispatch(sendAskQuestion("hi"));
-    await vi.advanceTimersByTimeAsync(attachSettle + submitDelay + 100);
+    release();
     await Promise.all([first, second]);
-    expect(vi.mocked(host.send).mock.calls.filter((c) => c[1] === "hi")).toHaveLength(1);
+    expect(api.askSend).toHaveBeenCalledTimes(1);
   });
 
   it("allows another send after a failed one", async () => {
-    const host = fakeHost();
-    vi.mocked(host.open).mockRejectedValueOnce(new Error("no pty"));
-    const store = testStore({ terminals: host });
+    const api = fakeApi({ askSend: vi.fn().mockRejectedValueOnce({ code: "send_failed", message: "no" }) });
+    const store = testStore({ api });
     open(store);
     store.dispatch(askStartSucceeded({ started, at: 2000 }));
     await store.dispatch(sendAskQuestion("hi"));
     expect(store.getState().ask.dialog?.sending).toBe(false);
     await store.dispatch(sendAskQuestion("hi"));
-    expect(host.open).toHaveBeenCalledTimes(2);
+    expect(api.askSend).toHaveBeenCalledTimes(2);
+    expect(store.getState().ask.dialog?.followError).toBeNull();
+  });
+});
+
+describe("streamAsk", () => {
+  it("polls every askStreamPoll ms, records the mode and the first answer, and stops when the dialog closes", async () => {
+    vi.useFakeTimers();
+    const readTranscript = vi.fn(async () => ({
+      ...transcript([{ kind: "assistant", id: "a1", at: null, text: "hi" }]),
+      permissionMode: "auto",
+    }));
+    const store = testStore({ api: fakeApi({ readTranscript }) });
+    open(store);
+    store.dispatch(askStartSucceeded({ started, at: 2000 }));
+    void store.dispatch(streamAsk());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(readTranscript).toHaveBeenCalledTimes(1);
+    expect(store.getState().ask.dialog?.mode).toBe("auto");
+    expect(store.getState().ask.dialog?.sawAssistant).toBe(true);
+    await vi.advanceTimersByTimeAsync(askStreamPoll - 1);
+    expect(readTranscript).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(readTranscript).toHaveBeenCalledTimes(2);
+    store.dispatch(askDialogClosed());
+    await vi.advanceTimersByTimeAsync(askStreamPoll * 4);
+    expect(readTranscript).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the last mode when a chunk has none, and notes no assistant before one answers", async () => {
+    vi.useFakeTimers();
+    const chunks = [{ ...transcript([]), permissionMode: "default" }, transcript([])];
+    const readTranscript = vi.fn(async () => chunks.shift() ?? transcript([]));
+    const store = testStore({ api: fakeApi({ readTranscript }) });
+    open(store);
+    store.dispatch(askStartSucceeded({ started, at: 2000 }));
+    void store.dispatch(streamAsk());
+    await vi.advanceTimersByTimeAsync(askStreamPoll);
+    expect(readTranscript).toHaveBeenCalledTimes(2);
+    expect(store.getState().ask.dialog?.mode).toBe("default");
+    expect(store.getState().ask.dialog?.sawAssistant).toBe(false);
+    store.dispatch(askDialogClosed());
+  });
+
+  it("does not poll for a dialog that was hidden while starting", async () => {
+    vi.useFakeTimers();
+    const readTranscript = vi.fn(async () => transcript([]));
+    const store = testStore({ api: fakeApi({ readTranscript }) });
+    open(store);
+    store.dispatch(askDialogClosed());
+    expect(store.getState().ask.dialog?.hidden).toBe(true);
+    store.dispatch(askStartSucceeded({ started, at: 2000 }));
+    void store.dispatch(streamAsk());
+    await vi.advanceTimersByTimeAsync(askStreamPoll * 4);
+    expect(readTranscript).not.toHaveBeenCalled();
+  });
+
+  it("stops when the dialog shows another agent", async () => {
+    vi.useFakeTimers();
+    const readTranscript = vi.fn(async () => transcript([]));
+    const store = testStore({ api: fakeApi({ readTranscript }) });
+    open(store);
+    store.dispatch(askStartSucceeded({ started, at: 2000 }));
+    void store.dispatch(streamAsk());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(readTranscript).toHaveBeenCalledTimes(1);
+    open(store, 3000);
+    store.dispatch(askStartSucceeded({ started: { ...started, id: "ask-other", session: "other" }, at: 3500 }));
+    await vi.advanceTimersByTimeAsync(askStreamPoll * 4);
+    expect(readTranscript).toHaveBeenCalledTimes(1);
+    store.dispatch(askDialogClosed());
+  });
+
+  it("starts polling when a dialog hidden during the start is shown again", async () => {
+    vi.useFakeTimers();
+    const readTranscript = vi.fn(async () => transcript([]));
+    const store = testStore({ api: fakeApi({ readTranscript }) });
+    open(store);
+    store.dispatch(askDialogClosed());
+    store.dispatch(askStartSucceeded({ started, at: 2000 }));
+    void store.dispatch(streamAsk());
+    await vi.advanceTimersByTimeAsync(askStreamPoll * 2);
+    expect(readTranscript).not.toHaveBeenCalled();
+    store.dispatch(askDialogShown());
+    await vi.advanceTimersByTimeAsync(askStreamPoll);
+    expect(readTranscript).toHaveBeenCalled();
+    store.dispatch(askDialogClosed());
+  });
+
+  it("stops the old loop when a newer Ask for the same agent replaces the dialog", async () => {
+    vi.useFakeTimers();
+    const readTranscript = vi.fn(async () => transcript([]));
+    const store = testStore({ api: fakeApi({ readTranscript }) });
+    open(store);
+    store.dispatch(askStartSucceeded({ started, at: 2000 }));
+    void store.dispatch(streamAsk());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(readTranscript).toHaveBeenCalledTimes(1);
+    open(store, 3000);
+    store.dispatch(askStartSucceeded({ started: { ...started, already: true }, at: 3500 }));
+    void store.dispatch(streamAsk());
+    await vi.advanceTimersByTimeAsync(0);
+    readTranscript.mockClear();
+    await vi.advanceTimersByTimeAsync(askStreamPoll * 4);
+    expect(readTranscript).toHaveBeenCalledTimes(4);
+    store.dispatch(askDialogClosed());
+  });
+
+  it("does not mark a replacing dialog as answered by a fetch still in flight for the old one", async () => {
+    vi.useFakeTimers();
+    let resolveOld: (chunk: TranscriptChunk) => void = () => undefined;
+    const readTranscript = vi.fn(() => new Promise<TranscriptChunk>((resolve) => (resolveOld = resolve)));
+    const store = testStore({ api: fakeApi({ readTranscript }) });
+    open(store);
+    store.dispatch(askStartSucceeded({ started, at: 2000 }));
+    void store.dispatch(streamAsk());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(readTranscript).toHaveBeenCalledTimes(1);
+    open(store, 3000);
+    store.dispatch(askStartSucceeded({ started: { ...started, already: true }, at: 3500 }));
+    resolveOld({ ...transcript([{ kind: "assistant", id: "a1", at: null, text: "old" }]), permissionMode: "default" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.getState().ask.dialog?.sawAssistant).toBe(false);
+    expect(store.getState().ask.dialog?.mode).toBeNull();
+    store.dispatch(askDialogClosed());
+  });
+
+  it("starts when the agent is ready", async () => {
+    vi.useFakeTimers();
+    const readTranscript = vi.fn(async () => transcript([]));
+    const store = testStore({ api: fakeApi({ readTranscript }) });
+    await store.dispatch(askAboutPr(pullRequest()));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(readTranscript).toHaveBeenCalledWith("5f6e7d8c", 0, null);
+    store.dispatch(askDialogClosed());
+  });
+});
+
+describe("askModeWarning", () => {
+  const dialogWith = (mode: string | null, sawAssistant: boolean): AskDialogState => {
+    const store = testStore();
+    open(store);
+    store.dispatch(askStartSucceeded({ started, at: 2000 }));
+    const dialog = store.getState().ask.dialog as AskDialogState;
+    return { ...dialog, mode, sawAssistant };
+  };
+
+  it("is silent in auto mode", () => {
+    expect(askModeWarning(dialogWith("auto", true))).toBeNull();
+  });
+
+  it("names another mode", () => {
+    expect(askModeWarning(dialogWith("default", false))).toBe("Not in auto mode (default), may wait for permission");
+  });
+
+  it("says the mode is unconfirmed once the agent has answered without one", () => {
+    expect(askModeWarning(dialogWith(null, true))).toBe("Couldn't confirm auto mode, may wait for permission");
+  });
+
+  it("is silent while nothing is known", () => {
+    expect(askModeWarning(dialogWith(null, false))).toBeNull();
+  });
+});
+
+describe("isDenial", () => {
+  const result = (text: string, isError = true): ToolResult => ({ id: "r", at: null, kind: "toolResult", toolUseId: "t", text, isError });
+
+  it.each([
+    "Permission to use Bash with command x has been denied.",
+    "The tool call was denied.",
+    "Action denied by the Claude Code auto mode classifier: nope",
+    "There is no approval surface here",
+    "Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Destructive or Unwanted Actions].",
+    "Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Undermining Oversight].",
+    "Permission for this tool use was denied. It requires approval, and this session has no approval surface ... so it was denied automatically.",
+    "Permission to use Bash with command bash <<'EOF'\ngit push\nEOF has been denied.",
+    "\nPermission to use Bash has been denied.",
+  ])("recognises %s", (text) => {
+    expect(isDenial(result(text))).toBe(true);
+  });
+
+  it("ignores a denial phrase in a successful result, and other errors", () => {
+    expect(isDenial(result("has been denied", false))).toBe(false);
+    expect(isDenial(result("file not found"))).toBe(false);
+    expect(isDenial(result("Permission to use Bash with command ls has been denied", false))).toBe(false);
+  });
+
+  it("ignores other errors that merely contain the words", () => {
+    expect(isDenial(result("git push: update to refs/heads/x was denied by the remote"))).toBe(false);
+    expect(isDenial(result("Access to /etc/shadow has been denied"))).toBe(false);
+    expect(isDenial(result("open f: the request was denied"))).toBe(false);
+  });
+
+  it("ignores denial texts that appear mid-text (the patterns are anchored, including the classifier one)", () => {
+    expect(isDenial(result("cat: f: Permission to use Bash has been denied", true))).toBe(false);
+    expect(isDenial(result("Error: Permission for this action was denied by the Claude Code auto mode classifier.", true))).toBe(false);
   });
 });
 

@@ -1,11 +1,13 @@
 import { Alert, Button, CircularProgress, TextField } from "@mui/material";
-import { useEffect, useState, type JSX, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
 import type { AskMark } from "../../api";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { Drawer } from "../../ui/Drawer";
 import { CheckIcon } from "../../ui/icons";
+import { MarkdownText } from "../conversation/ConversationView";
+import { toRows, type Row } from "../conversation/rows";
 import { sectionChosen, selected } from "../ui/uiSlice";
-import { askDialogClosed, askDraftChanged, askMarked, sendAskQuestion, type AskDialogState } from "./askSlice";
+import { askDialogClosed, askDraftChanged, askMarked, askModeWarning, isDenial, sendAskQuestion, type AskDialogState } from "./askSlice";
 import { askAboutPr } from "./reviewsSlice";
 import styles from "./AskDialog.module.css";
 
@@ -39,6 +41,74 @@ const Phase = ({ done, label, detail }: { readonly done: boolean; readonly label
   </li>
 );
 
+/** How much of a denial's message the one-line row shows. */
+const denialChars = 120;
+
+/** What the dialog shows of the conversation: the answer, the tools used, and the refusals. Thinking and tool results are left out. */
+const ConversationRow = ({ row, about, first }: { readonly row: Row; readonly about: string; readonly first: boolean }): JSX.Element | null => {
+  if (row.kind === "tool") {
+    if (row.result !== null && isDenial(row.result)) {
+      return (
+        <div className={`${styles.row} ${styles.denied}`}>{`Denied: ${row.use.summary} — ${row.result.text.slice(0, denialChars).replaceAll("\n", " ")}`}</div>
+      );
+    }
+    return (
+      <div className={`${styles.row} ${styles.tool}`}>
+        <span className={styles.toolName}>{row.use.name}</span> {row.use.summary}
+      </div>
+    );
+  }
+  if (row.kind !== "message") return null;
+  if (row.item.kind === "user") {
+    return first ? (
+      <div className={`${styles.row} ${styles.muted}`}>{`Asked Claude about ${about}`}</div>
+    ) : (
+      <div className={`${styles.row} ${styles.userRow}`}>
+        <MarkdownText text={row.item.text} />
+      </div>
+    );
+  }
+  if (row.item.kind === "assistant") {
+    return (
+      <div className={styles.row}>
+        <MarkdownText text={row.item.text} />
+      </div>
+    );
+  }
+  return null;
+};
+
+/** The conversation so far, scrolled to the bottom while the reader is there. */
+const AskConversation = ({ dialog }: { readonly dialog: AskDialogState }): JSX.Element | null => {
+  const session = dialog.started?.session ?? null;
+  const items = useAppSelector((s) => (session === null ? undefined : s.conversations.bySession[session]?.items));
+  const list = useRef<HTMLDivElement>(null);
+  const atBottom = useRef(true);
+  useEffect(() => {
+    const el = list.current;
+    if (el !== null && atBottom.current) el.scrollTop = el.scrollHeight;
+  }, [items]);
+  if (items === undefined || items.length === 0) return null;
+  const rows = toRows(items);
+  const firstUser = rows.findIndex((row) => row.kind === "message" && row.item.kind === "user");
+  return (
+    <div
+      ref={list}
+      className={styles.conversation}
+      role="log"
+      aria-label="Conversation"
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+      }}
+    >
+      {rows.map((row, i) => (
+        <ConversationRow key={row.kind === "tool" ? row.use.id : row.kind === "message" ? row.item.id : i} row={row} about={dialog.about} first={i === firstUser} />
+      ))}
+    </div>
+  );
+};
+
 const AskBody = ({ dialog, elapsed }: { readonly dialog: AskDialogState; readonly elapsed: number }): JSX.Element => {
   const dispatch = useAppDispatch();
   const pr = useAppSelector((s) => s.reviews.view?.prs.find((p) => p.key === dialog.prKey));
@@ -49,6 +119,7 @@ const AskBody = ({ dialog, elapsed }: { readonly dialog: AskDialogState; readonl
   const ws = dialog.timings?.ws ?? null;
   const firstToken = dialog.marks.first_token ?? dialog.timings?.desktop.first_token;
   const ipc = dialog.marks.ipc_returned;
+  const modeWarning = askModeWarning(dialog);
   const canSend = !failed && !dialog.sending && dialog.draft.trim() !== "";
   const send = (): void => {
     if (!canSend) return;
@@ -71,6 +142,34 @@ const AskBody = ({ dialog, elapsed }: { readonly dialog: AskDialogState; readonl
   };
   return (
     <div className={styles.form}>
+      {modeWarning !== null ? <Alert severity="warning">{modeWarning}</Alert> : null}
+      {ready ? (
+        <details className={styles.phaseDetails}>
+          <summary className={styles.phaseSummary}>Ready for your question</summary>
+        <ol className={styles.phases}>
+          {starting || ready ? (
+            <Phase
+              done={ready}
+              label="Creating the workspace and starting Claude"
+              detail={ready && ipc !== undefined ? `${Math.max(0, Math.round(ipc - t0))} ms` : `${elapsed} s`}
+            />
+          ) : null}
+          {ready && ws !== null ? (
+            <>
+              <Phase done label="Workspace ready" detail={`${Math.max(0, Math.round(ws.workspace_ready - ws.ws_started))} ms`} />
+              <Phase done label="Claude accepted the session" detail={`${Math.max(0, Math.round(ws.session_started - ws.workspace_ready))} ms`} />
+            </>
+          ) : null}
+          {ready ? (
+            <Phase
+              done={firstToken !== undefined}
+              label="First answer token"
+              detail={firstToken !== undefined ? sinceStart(firstToken, t0) : "waiting for Claude"}
+            />
+          ) : null}
+        </ol>
+        </details>
+      ) : (
       <ol className={styles.phases}>
         {starting || ready ? (
           <Phase
@@ -85,7 +184,6 @@ const AskBody = ({ dialog, elapsed }: { readonly dialog: AskDialogState; readonl
             <Phase done label="Claude accepted the session" detail={`${Math.max(0, Math.round(ws.session_started - ws.workspace_ready))} ms`} />
           </>
         ) : null}
-        {ready ? <Phase done label="Ready for your question" detail="" /> : null}
         {ready ? (
           <Phase
             done={firstToken !== undefined}
@@ -94,7 +192,11 @@ const AskBody = ({ dialog, elapsed }: { readonly dialog: AskDialogState; readonl
           />
         ) : null}
       </ol>
+      )}
+      {ready ? <AskConversation dialog={dialog} /> : null}
       {dialog.error !== null ? <Alert severity="error">{dialog.error.message}</Alert> : null}
+      {dialog.followError !== null ? <Alert severity="error">{dialog.followError.message}</Alert> : null}
+      <div className={styles.compose}>
       <TextField
         label="Your question"
         multiline
@@ -139,6 +241,7 @@ const AskBody = ({ dialog, elapsed }: { readonly dialog: AskDialogState; readonl
             </Button>
           </>
         )}
+      </div>
       </div>
       <details className={styles.timings}>
         <summary className={styles.tap}>Timings</summary>

@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -58,6 +61,9 @@ type claudeOptions struct {
 	// ListAgents (ADR 0096 decision 5). ws machine spawn sets it unless the
 	// role opts in; a person's own session keeps them.
 	noPeerTools bool
+	// contextDir is --context: a directory whose trusted.md and untrusted.md
+	// are copied into the new workspace's .ws-context/ before Claude starts.
+	contextDir string
 }
 
 func (a *App) newClaudeCmd() *cobra.Command {
@@ -80,6 +86,7 @@ func (a *App) newClaudeCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&opts.noPeerTools, "no-peer-tools", false, "start the session without Claude Code's SendMessage and ListAgents")
 	_ = cmd.Flags().MarkHidden("no-peer-tools") // the environment agent's flag for a child; not for people
 	cmd.Flags().StringVar(&project, "project", "", "set the new workspace's wiki project (\"\" clears it); a name is created if new")
+	cmd.Flags().StringVar(&opts.contextDir, "context", "", "copy DIR/trusted.md and DIR/untrusted.md into the new workspace's .ws-context/ before Claude starts")
 	cmd.Flags().StringVar(&opts.parent, "parent", "", "the workspace this one is removed with, or none; default: the one ws runs in")
 	cmd.Flags().StringVar(&opts.env, "env", "", "run it on this environment (ws env list); default: local, or the parent's")
 	cmd.Flags().StringVar(&opts.runner, "runner", config.RunnerClaude, "claude, ws or claude-headless: which agent runs it; the latter two need a prompt and can't be attached")
@@ -120,8 +127,124 @@ func claudeAgentResult(claudeArgs []string) func(claudeResult) any {
 func claudeRunnerArgs(opts *claudeOptions) cobra.PositionalArgs {
 	return func(cmd *cobra.Command, args []string) error {
 		_, after := splitAtDash(cmd, args)
+		if err := checkClaudeContext(opts.contextDir, opts.runner, opts.env); err != nil {
+			return err
+		}
+		if err := checkClaudeSettings(opts.runner, opts.env, after); err != nil {
+			return err
+		}
 		return checkClaudeRunner(opts.runner, opts.endpoint, after)
 	}
+}
+
+// checkClaudeSettings is usage when after carries a --settings but the agent
+// isn't a local claude --bg session, which is the only one that passes it on.
+func checkClaudeSettings(runner, env string, after []string) error {
+	caller, _, err := claude.SplitSettings(after)
+	if err != nil {
+		return newError(codeUsage, err)
+	}
+	if caller == nil {
+		return nil
+	}
+	if (runner != "" && runner != config.RunnerClaude) || (env != "" && env != localEnvironment) {
+		return usageErrorf("--settings is only passed to a local claude --bg session")
+	}
+	return nil
+}
+
+// checkClaudeContext is usage unless --context (dir, "" for none) names a
+// directory with regular trusted.md and untrusted.md files, and the agent is a
+// local claude --bg session, which is the only one that copies them in.
+func checkClaudeContext(dir, runner, env string) error {
+	if dir == "" {
+		return nil
+	}
+	if (runner != "" && runner != config.RunnerClaude) || (env != "" && env != localEnvironment) {
+		return usageErrorf("--context is only copied into a local claude --bg session")
+	}
+	for _, name := range contextFiles {
+		path := filepath.Join(dir, name)
+		info, err := os.Lstat(path)
+		if err != nil {
+			return usageErrorf("--context: %s: %v", path, err)
+		}
+		if !info.Mode().IsRegular() {
+			return usageErrorf("--context: %s isn't a regular file", path)
+		}
+		if info.Size() > maxContextFile {
+			return usageErrorf("--context: %s is %d bytes; the limit is %d", path, info.Size(), maxContextFile)
+		}
+	}
+	return nil
+}
+
+// contextFiles are the two files --context copies, and maxContextFile each one's size limit.
+var contextFiles = []string{"trusted.md", "untrusted.md"} //nolint:gochecknoglobals // a read-only list.
+
+const maxContextFile = 1 << 20
+
+// copyContext copies src's two context files into dir/.ws-context, 0700, as
+// 0600 files. dir is a checkout of the pull request, so its author controls
+// what is already at .ws-context: a symlink there, or a symlink in place of a
+// file, is refused or replaced and never written through.
+func copyContext(src, dir string) error {
+	dst := filepath.Join(dir, ".ws-context")
+	info, err := os.Lstat(dst)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		if err = os.Mkdir(dst, 0o700); err != nil {
+			return fmt.Errorf("creating %s: %w", dst, err)
+		}
+	case err != nil:
+		return fmt.Errorf("creating %s: %w", dst, err)
+	case !info.IsDir():
+		return fmt.Errorf("creating %s: it exists and isn't a directory (a symlink or file the repository tracks); remove it from the repository to use --context", dst)
+	}
+	for _, name := range contextFiles {
+		data, err := readRegular(filepath.Join(src, name), maxContextFile)
+		if err != nil {
+			return err
+		}
+		path := filepath.Join(dst, name)
+		// Remove doesn't follow a symlink; O_EXCL|O_NOFOLLOW then refuses one planted since.
+		if err = os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("writing %s: %w", path, err)
+		}
+		f, err := openNoFollow(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
+		if err == nil {
+			err = writeAndClose(f, string(data))
+		}
+		if err != nil {
+			return fmt.Errorf("writing %s: %w", path, err)
+		}
+	}
+	return nil
+}
+
+// readRegular reads path, refusing a symlink or other non-regular file and
+// anything over limit bytes.
+func readRegular(path string, limit int64) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("reading %s: not a regular file", path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", path, err)
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", path, err)
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("reading %s: over %d bytes", path, limit)
+	}
+	return data, nil
 }
 
 // checkClaudeRunner is usage unless the runner's arguments fit it: a ws agent
@@ -298,6 +421,9 @@ func promptCitations(args []string) []artifact.Ref {
 // With --runner ws it starts a runner agent instead (runWSClaude).
 func (a *App) runClaude(ctx context.Context, opts *claudeOptions) error {
 	wsStarted := a.now()
+	if err := checkClaudeContext(opts.contextDir, opts.runner, opts.env); err != nil {
+		return err
+	}
 	if err := a.refuseScopeFlagsInWorkspace("ws claude", opts.env, opts.envScope); err != nil {
 		return err
 	}
@@ -344,6 +470,12 @@ func (a *App) runClaude(ctx context.Context, opts *claudeOptions) error {
 // once the session is recorded; runClaude's deferred Unlock may release it
 // again, which is safe (Lock.Unlock is idempotent).
 func (a *App) startedClaude(ctx context.Context, opts *claudeOptions, ws *workspace.Workspace, lock *lockfile.Lock, scope childScope, marks claudeTimings) error {
+	if opts.contextDir != "" {
+		if err := copyContext(opts.contextDir, ws.Path); err != nil {
+			// removeWorkspace only prints a failure; the caller needs it in the error.
+			return errors.Join(err, a.workspaces.Remove(ws.ID, workspace.RemoveOptions{}))
+		}
+	}
 	started, hungUp, err := a.handOff(ctx, ws, opts.claudeArgs, opts.claudeConfigDir, opts.noPeerTools)
 	if err != nil {
 		return err
@@ -849,12 +981,28 @@ func specsBeforeDash(cmd *cobra.Command, args []string) error {
 	return validSpecs(cmd, specs)
 }
 
-// claudeArgsAfterDash refuses --settings among the arguments for claude,
-// before anything is created (ADR 0024).
+// claudeArgsAfterDash refuses a --settings among the arguments for claude that
+// isn't one inline JSON object, or a second one, before anything is created
+// (ADR 0024). One inline object passes, for the caller's own settings;
+// noSettingsAfterDash, below, refuses every --settings.
 func claudeArgsAfterDash(cmd *cobra.Command, args []string) error {
 	_, after := splitAtDash(cmd, args)
 	if err := claude.CheckArgs(after); err != nil {
 		return newError(codeUsage, err)
+	}
+	return nil
+}
+
+// noSettingsAfterDash refuses any --settings among the arguments for claude:
+// an agent's child, or a review, doesn't take the caller's settings.
+func noSettingsAfterDash(cmd *cobra.Command, args []string) error {
+	_, after := splitAtDash(cmd, args)
+	caller, _, err := claude.SplitSettings(after)
+	if err != nil {
+		return newError(codeUsage, err)
+	}
+	if caller != nil {
+		return newError(codeUsage, claude.ErrSettingsArg)
 	}
 	return nil
 }

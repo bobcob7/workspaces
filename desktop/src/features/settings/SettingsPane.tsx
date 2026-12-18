@@ -82,6 +82,12 @@ const LegacyProfileOverrides = ({ count }: { readonly count: number }): JSX.Elem
   );
 };
 
+/** The model the Ask agent uses when the setting is left at its default (store.rs ask_model). */
+const askDefaultModel = "sonnet";
+
+/** The Ask model's menu text: the model name capitalised, and "(default)" on the backend default. */
+const modelLabel = (m: string): string => `${m.charAt(0).toUpperCase()}${m.slice(1)}${m === askDefaultModel ? " (default)" : ""}`;
+
 const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.Element => {
   const dispatch = useAppDispatch();
   const errors = useAppSelector((s) => s.settings.fieldErrors);
@@ -115,6 +121,9 @@ const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.
     void saves.run(key, () => dispatch(unsetConfig(configKey)).then(unwrapSave));
   };
   const error = (key: ReviewSettingKey): string | undefined => errors[key];
+  // "" (the backend default) is always listed, and a stored model this build doesn't know stays selectable.
+  const knownModels: readonly string[] = ["", ...models.filter((m) => m !== "")];
+  const askModels = knownModels.includes(settings.askModel) ? knownModels : [...knownModels, settings.askModel];
   const intervals = checkIntervals.includes(settings.checkIntervalMinutes)
     ? checkIntervals
     : [...checkIntervals, settings.checkIntervalMinutes].toSorted((a, b) => a - b);
@@ -298,6 +307,30 @@ const ReviewsGroup = ({ settings }: { readonly settings: ReviewSettings }): JSX.
             ))}
           </TextField>
         </div>
+      </Row>
+      <Row
+        label="Ask Claude"
+        help="Model of the agent that answers questions about a pull request. Sonnet by default."
+        errors={[error("askModel")]}
+        controlId="ask-model"
+        combobox
+        status={saves.status("askModel")}
+      >
+        <TextField
+          id="ask-model"
+          className={styles.narrow}
+          select
+          size="small"
+          value={settings.askModel}
+          onChange={(e) => save("askModel", { askModel: e.target.value })}
+          slotProps={{ select: { displayEmpty: true, labelId: "ask-model-label" } }}
+        >
+          {askModels.map((m) => (
+            <MenuItem key={m} value={m}>
+              {m === "" ? "Default" : modelLabel(m)}
+            </MenuItem>
+          ))}
+        </TextField>
       </Row>
       <Row
         label="Auto-review only"

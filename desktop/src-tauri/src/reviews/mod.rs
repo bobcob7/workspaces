@@ -33,7 +33,7 @@ use forge::ForgeKind;
 use plan::ReviewPlan;
 use profiles::{ListedProfile, ProfileDetail, ProfileDraft};
 use report::{DecideRequest, Origin};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use store::{NotificationSettings, PrHead, RepoWatch, ReviewSettings, Settings};
@@ -228,7 +228,7 @@ pub async fn reviews_ask(
         head_branch: &pr.head_ref_name,
         base_branch: &pr.base_ref_name,
     };
-    let model = state.store.get().settings.reviews.model;
+    let model = state.store.get().settings.reviews.ask_model;
     ask::start(&state.runner, &about, &model, &state.reviews.entries()).await
 }
 
@@ -255,6 +255,111 @@ pub async fn ask_timings_record_in(
     tokio::task::spawn_blocking(move || timings::record(&state_dir, &workspace_id, &marks))
         .await
         .map_err(|err| AppError::new("internal", err.to_string()))?
+}
+
+/// Whether this machine's Claude Code can run Ask.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AskPreflight {
+    pub claude_version: Option<String>,
+    pub supported: bool,
+    pub reason: Option<String>,
+}
+
+/// The oldest Claude Code Ask works with (inline `--settings`, queued prompts).
+pub const ASK_MIN_CLAUDE: (u64, u64, u64) = (2, 1, 302);
+
+/// The first `major.minor.patch` in `text`.
+fn first_semver(text: &str) -> Option<(u64, u64, u64)> {
+    let bytes = text.as_bytes();
+    (0..bytes.len()).find_map(|start| {
+        if start > 0 && (bytes[start - 1].is_ascii_digit() || bytes[start - 1] == b'.') {
+            return None;
+        }
+        let mut parts = [0u64; 3];
+        let mut at = start;
+        for (n, part) in parts.iter_mut().enumerate() {
+            let digits = text[at..].bytes().take_while(u8::is_ascii_digit).count();
+            if digits == 0 {
+                return None;
+            }
+            *part = text[at..at + digits].parse().ok()?;
+            at += digits;
+            if n < 2 {
+                if bytes.get(at) != Some(&b'.') {
+                    return None;
+                }
+                at += 1;
+            }
+        }
+        Some((parts[0], parts[1], parts[2]))
+    })
+}
+
+/// Judges a Claude Code version against `ASK_MIN_CLAUDE`.
+pub fn preflight_of(tool: &crate::about::ToolVersion) -> AskPreflight {
+    let Some(version) = tool.version.clone() else {
+        let why = tool
+            .error
+            .clone()
+            .unwrap_or_else(|| "no version".to_string());
+        return AskPreflight {
+            claude_version: None,
+            supported: false,
+            reason: Some(format!("Claude Code wasn't found: {why}")),
+        };
+    };
+    let (supported, reason) = match first_semver(&version) {
+        Some(found) if found < ASK_MIN_CLAUDE => (
+            false,
+            Some(format!(
+                "Claude Code {version} is older than {}.{}.{}; update it to use Ask",
+                ASK_MIN_CLAUDE.0, ASK_MIN_CLAUDE.1, ASK_MIN_CLAUDE.2
+            )),
+        ),
+        _ => (true, None),
+    };
+    AskPreflight {
+        claude_version: Some(version),
+        supported,
+        reason,
+    }
+}
+
+/// Reads Claude Code's version and says whether Ask can run on it.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn ask_preflight(state: State<'_, AppState>) -> CmdResult<AskPreflight> {
+    Ok(preflight_of(
+        &crate::about::tool(&state.runner, "claude").await,
+    ))
+}
+
+/// What `ws send` answers.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AskSent {
+    pub workspace: String,
+    pub session: String,
+    pub sent: bool,
+}
+
+/// Types a follow-up into the Ask agent's session (`ws send`).
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn ask_send(
+    state: State<'_, AppState>,
+    workspace_id: String,
+    text: String,
+) -> CmdResult<AskSent> {
+    if text.trim().is_empty() {
+        return Err(AppError::new("usage", "a message can't be empty"));
+    }
+    let args: Vec<String> = ["send", "--json", "--file", "-", &workspace_id]
+        .map(str::to_string)
+        .to_vec();
+    state
+        .runner
+        .ws_json_with_input(&args, Some(text.as_bytes()))
+        .await
 }
 
 /// Every reviewer profile `ws review profiles` lists, for Settings.
@@ -586,4 +691,64 @@ pub fn settings_set_notifications(
         d.settings.notifications = notifications;
         d.settings.clone()
     })
+}
+
+#[cfg(test)]
+mod preflight_tests {
+    use super::*;
+    use crate::about::ToolVersion;
+
+    fn tool(version: Option<&str>, error: Option<&str>) -> ToolVersion {
+        ToolVersion {
+            version: version.map(str::to_string),
+            path: None,
+            error: error.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn a_version_at_or_above_the_minimum_is_supported() {
+        for v in ["2.1.302", "2.1.347", "2.2.0", "3.0.0", "10.0.0"] {
+            let got = preflight_of(&tool(Some(v), None));
+            assert!(got.supported, "{v}");
+            assert_eq!(got.reason, None);
+            assert_eq!(got.claude_version.as_deref(), Some(v));
+        }
+    }
+
+    #[test]
+    fn an_older_version_is_refused_with_the_update_message() {
+        for v in ["2.1.301", "2.0.999", "1.9.9"] {
+            let got = preflight_of(&tool(Some(v), None));
+            assert!(!got.supported, "{v}");
+            assert_eq!(
+                got.reason.as_deref(),
+                Some(
+                    format!("Claude Code {v} is older than 2.1.302; update it to use Ask").as_str()
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn the_first_version_in_the_text_counts() {
+        assert!(!preflight_of(&tool(Some("v2.1.100 (build 9.9.9)"), None)).supported);
+        assert!(preflight_of(&tool(Some("Claude Code 2.1.302"), None)).supported);
+    }
+
+    #[test]
+    fn no_version_says_claude_wasnt_found() {
+        let got = preflight_of(&tool(None, Some("spawn failed")));
+        assert!(!got.supported);
+        assert_eq!(got.claude_version, None);
+        assert_eq!(
+            got.reason.as_deref(),
+            Some("Claude Code wasn't found: spawn failed")
+        );
+        let got = preflight_of(&tool(None, None));
+        assert_eq!(
+            got.reason.as_deref(),
+            Some("Claude Code wasn't found: no version")
+        );
+    }
 }

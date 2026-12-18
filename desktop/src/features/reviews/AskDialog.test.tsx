@@ -1,16 +1,15 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Api, AskStarted } from "../../api";
-import { fakeApi, fakeHost, pullRequest, reviewsView, testStore } from "../../test/fixtures";
+import type { Api, AskSent, AskStarted, ConversationItem } from "../../api";
+import { fakeApi, pullRequest, reviewsView, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
-import { attachKey } from "../terminals/terminalsSlice";
 import { AskDialog } from "./AskDialog";
 import { sectionChosen } from "../ui/uiSlice";
-import { askDialogOpened, askMarked, askStartSucceeded, askTimingsLoaded } from "./askSlice";
+import { askDialogClosed, askDialogOpened, askMarked, askStartSucceeded, askTimingsLoaded, streamAsk } from "./askSlice";
 import { askAboutPr, fetchReviews } from "./reviewsSlice";
 
-const started: AskStarted = { id: "ask-buff-bear-42-3f2a9c1-0a1b2c3d", session: "5f6e7d8c", path: "/w/a", already: false };
+const started: AskStarted = { id: "ask-buff-bear-42-3f2a9c1-0a1b2c3d", session: "5f6e7d8c", path: "/w/a", already: false, context: true };
 const about = "bobcob7/buff-bear#42";
 
 type Store = ReturnType<typeof testStore>;
@@ -30,10 +29,9 @@ afterEach(() => {
 });
 
 describe("AskDialog", () => {
-  it("holds a question while starting and types it once Claude is ready", async () => {
+  it("holds a question while starting and sends it once Claude is ready", async () => {
     const { api, resolve } = deferredStart();
-    const host = fakeHost();
-    const store = testStore({ api, terminals: host });
+    const store = testStore({ api });
     renderWithStore(<AskDialog />, store);
     act(() => {
       void store.dispatch(askAboutPr(pullRequest()));
@@ -42,18 +40,18 @@ describe("AskDialog", () => {
     await userEvent.type(screen.getByLabelText("Your question"), "what changed?");
     await userEvent.click(screen.getByRole("button", { name: "Send when ready" }));
     expect(screen.getByText("Claude is starting; your question is sent as soon as it's ready.")).toBeInTheDocument();
-    expect(host.send).not.toHaveBeenCalled();
+    expect(api.askSend).not.toHaveBeenCalled();
     resolve(started);
-    await waitFor(() => expect(host.send).toHaveBeenCalledWith(attachKey("5f6e7d8c"), "what changed?"), { timeout: 5000 });
-    expect(store.getState().ui.section).toBe("agents");
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(api.askSend).toHaveBeenCalledWith(started.id, "what changed?"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
-  it("disables Send while a question is being typed, so Ctrl+Enter cannot send it twice", async () => {
-    const host = fakeHost();
+  it("disables Send while a question is on its way, so Ctrl+Enter cannot send it twice", async () => {
     let release: () => void = () => undefined;
-    vi.mocked(host.open).mockImplementation(() => new Promise<void>((resolve) => (release = resolve)));
-    const store = testStore({ terminals: host });
+    const api = fakeApi({
+      askSend: vi.fn(() => new Promise<AskSent>((resolve) => (release = () => resolve({ workspace: started.id, session: "5f6e7d8c", sent: true })))),
+    });
+    const store = testStore({ api });
     openDialog(store, 1000);
     store.dispatch(askStartSucceeded({ started, at: 1040 }));
     renderWithStore(<AskDialog />, store);
@@ -61,46 +59,115 @@ describe("AskDialog", () => {
     await userEvent.keyboard("{Control>}{Enter}{/Control}");
     await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeDisabled());
     await userEvent.keyboard("{Control>}{Enter}{/Control}");
-    expect(host.open).toHaveBeenCalledTimes(1);
+    expect(api.askSend).toHaveBeenCalledTimes(1);
     release();
   });
 
-  it("sends a question with Ctrl+Enter once Claude is ready", async () => {
-    const host = fakeHost();
-    const store = testStore({ terminals: host });
+  it("sends a question with Ctrl+Enter once Claude is ready, and stays open with an empty box", async () => {
+    const api = fakeApi();
+    const store = testStore({ api });
     openDialog(store, 1000);
     store.dispatch(askStartSucceeded({ started, at: 1040 }));
     renderWithStore(<AskDialog />, store);
     await userEvent.type(screen.getByLabelText("Your question"), "what changed?");
     await userEvent.keyboard("{Control>}{Enter}{/Control}");
-    await waitFor(() => expect(host.send).toHaveBeenCalledWith(attachKey("5f6e7d8c"), "what changed?"), { timeout: 5000 });
+    await waitFor(() => expect(api.askSend).toHaveBeenCalledWith(started.id, "what changed?"));
+    await waitFor(() => expect(screen.getByLabelText("Your question")).toHaveValue(""));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
   it("sends a question with Cmd+Enter once Claude is ready", async () => {
-    const host = fakeHost();
-    const store = testStore({ terminals: host });
+    const api = fakeApi();
+    const store = testStore({ api });
     openDialog(store, 1000);
     store.dispatch(askStartSucceeded({ started, at: 1040 }));
     renderWithStore(<AskDialog />, store);
     await userEvent.type(screen.getByLabelText("Your question"), "what changed?");
     await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
-    await waitFor(() => expect(host.send).toHaveBeenCalledWith(attachKey("5f6e7d8c"), "what changed?"), { timeout: 5000 });
+    await waitFor(() => expect(api.askSend).toHaveBeenCalledWith(started.id, "what changed?"));
   });
 
-  it("holds a question sent with Ctrl+Enter while Claude starts", async () => {
-    const { api, resolve } = deferredStart();
-    const host = fakeHost();
-    const store = testStore({ api, terminals: host });
+  it("shows a failed follow-up inline and keeps the question", async () => {
+    const api = fakeApi({ askSend: vi.fn(() => Promise.reject({ code: "send_failed", message: "Couldn't send the follow-up" })) });
+    const store = testStore({ api });
+    openDialog(store, 1000);
+    store.dispatch(askStartSucceeded({ started, at: 1040 }));
     renderWithStore(<AskDialog />, store);
-    act(() => {
-      void store.dispatch(askAboutPr(pullRequest()));
-    });
     await userEvent.type(screen.getByLabelText("Your question"), "what changed?");
-    await userEvent.keyboard("{Control>}{Enter}{/Control}");
-    expect(store.getState().ask.dialog?.held).toBe("what changed?");
-    expect(host.send).not.toHaveBeenCalled();
-    resolve(started);
-    await waitFor(() => expect(host.send).toHaveBeenCalledWith(attachKey("5f6e7d8c"), "what changed?"), { timeout: 5000 });
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByText("Couldn't send the follow-up")).toBeInTheDocument();
+    expect(screen.getByLabelText("Your question")).toHaveValue("what changed?");
+  });
+
+  it("cuts a long denial at 120 characters", async () => {
+    const text = `Permission to use Bash has been denied. ${"x".repeat(300)}`;
+    const items: readonly ConversationItem[] = [
+      { id: "tu1", at: null, kind: "toolUse", toolUseId: "x1", name: "Bash", summary: "gh", input: "{}" },
+      { id: "tr1", at: null, kind: "toolResult", toolUseId: "x1", text, isError: true },
+    ];
+    const api = fakeApi({ readTranscript: vi.fn(async () => ({ items, next: items.length, reset: false, dropped: 0, found: true, permissionMode: "auto" })) });
+    const store = testStore({ api });
+    openDialog(store, 1000);
+    store.dispatch(askStartSucceeded({ started, at: 1040 }));
+    renderWithStore(<AskDialog />, store);
+    void store.dispatch(streamAsk());
+    const row = await screen.findByText(/^Denied: gh — /);
+    expect(row.textContent).toBe(`Denied: gh — ${text.slice(0, 120)}`);
+    store.dispatch(askDialogClosed());
+  });
+
+  it("shows the answer, one tool line and a one-line denial, and hides results and thinking", async () => {
+    const items: readonly ConversationItem[] = [
+      { id: "u1", at: null, kind: "user", text: "You are answering questions about a pull request. Long preamble." },
+      { id: "t0", at: null, kind: "thinking", text: "secret thoughts" },
+      { id: "a1", at: null, kind: "assistant", text: "The PR renames the **parser**." },
+      { id: "tu1", at: null, kind: "toolUse", toolUseId: "x1", name: "Bash", summary: "gh pr view 42", input: "{}" },
+      { id: "tr1", at: null, kind: "toolResult", toolUseId: "x1", text: "Permission to use Bash with command gh pr view 42 has been denied.", isError: true },
+      { id: "tu2", at: null, kind: "toolUse", toolUseId: "x2", name: "Read", summary: "src/parser.rs", input: "{}" },
+      { id: "tr2", at: null, kind: "toolResult", toolUseId: "x2", text: "file contents that stay hidden", isError: false },
+    ];
+    const api = fakeApi({ readTranscript: vi.fn(async () => ({ items, next: items.length, reset: false, dropped: 0, found: true, permissionMode: "auto" })) });
+    const store = testStore({ api });
+    openDialog(store, 1000);
+    store.dispatch(askStartSucceeded({ started, at: 1040 }));
+    renderWithStore(<AskDialog />, store);
+    void store.dispatch(streamAsk());
+    const log = await screen.findByRole("log", { name: "Conversation" });
+    expect(within(log).getByText(`Asked Claude about ${about}`)).toBeInTheDocument();
+    expect(within(log).getByText("parser").tagName).toBe("STRONG");
+    expect(within(log).getByText(/^Denied: gh pr view 42 — Permission to use Bash/)).toBeInTheDocument();
+    expect(within(log).getByText("Read")).toBeInTheDocument();
+    expect(within(log).queryByText(/file contents that stay hidden/)).not.toBeInTheDocument();
+    expect(within(log).queryByText(/secret thoughts/)).not.toBeInTheDocument();
+    expect(within(log).queryByText(/Long preamble/)).not.toBeInTheDocument();
+    expect(log.children).toHaveLength(4);
+    expect(screen.queryByText(/Not in auto mode/)).not.toBeInTheDocument();
+    store.dispatch(askDialogClosed());
+  });
+
+  it("warns when the agent is not in auto mode", async () => {
+    const store = testStore({
+      api: fakeApi({ readTranscript: vi.fn(async () => ({ items: [], next: 0, reset: false, dropped: 0, found: true, permissionMode: "default" })) }),
+    });
+    openDialog(store, 1000);
+    store.dispatch(askStartSucceeded({ started, at: 1040 }));
+    renderWithStore(<AskDialog />, store);
+    expect(screen.queryByText(/Not in auto mode/)).not.toBeInTheDocument();
+    void store.dispatch(streamAsk());
+    expect(await screen.findByText("Not in auto mode (default), may wait for permission")).toBeInTheDocument();
+    store.dispatch(askDialogClosed());
+  });
+
+  it("folds the finished phases into one closed line once Claude is ready, and keeps the message box in the sticky area", () => {
+    const store = testStore();
+    openDialog(store, 1000);
+    store.dispatch(askStartSucceeded({ started, at: 1040 }));
+    renderWithStore(<AskDialog />, store);
+    const summary = screen.getByText("Ready for your question");
+    const details = summary.closest("details") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(within(details).getByText("First answer token")).toBeInTheDocument();
+    expect((screen.getByLabelText("Your question").closest("[class*=compose]") as HTMLElement).contains(screen.getByRole("button", { name: "Send" }))).toBe(true);
   });
 
   it("lists the workspace and session steps when the timings have them", () => {

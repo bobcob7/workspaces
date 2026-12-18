@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -37,13 +38,19 @@ var fastTimings = sendTimings{
 // directory, the session it sends to, and that session's transcript.
 func sendClient(t *testing.T, extra ...string) (c *Client, s *Session, transcript string, args func() []string) {
 	t.Helper()
+	return sendClientRunning(t, fakeAttach, extra...)
+}
+
+// sendClientRunning is sendClient with body as the fake claude.
+func sendClientRunning(t *testing.T, body string, extra ...string) (c *Client, s *Session, transcript string, args func() []string) {
+	t.Helper()
 	cfg := t.TempDir()
 	s = &Session{ID: "d12c2de1", SessionID: "d12c2de1-edad-4531-93c1-885ee54e3448", Cwd: "/w/x"}
 	transcript = filepath.Join(cfg, "projects", "-w-x", s.SessionID+".jsonl")
 	require.NoError(t, os.MkdirAll(filepath.Dir(transcript), 0o700))
 	argsEnv, args := argsFile(t)
 	env := slices.Concat(argsEnv, []string{"CLAUDE_CONFIG_DIR=" + cfg, "TRANSCRIPT=" + transcript, "TTY=" + filepath.Join(t.TempDir(), "tty")})
-	c = New(discardLogger(), fakeClaude(t, fakeAttach), append(env, extra...))
+	c = New(discardLogger(), fakeClaude(t, body), append(env, extra...))
 	c.sendTimings = fastTimings
 	return c, s, transcript, args
 }
@@ -110,4 +117,100 @@ func TestClient_Send(t *testing.T) {
 		err := c.Send(t.Context(), &Session{ID: "d12c2de1"}, testMessage)
 		require.ErrorIs(t, err, ErrNotInstalled)
 	})
+}
+
+// fakeAttachRaw is a fakeClaude body that puts its terminal in raw mode,
+// stores the first $WANT bytes typed into $RAW, then records a user entry
+// of "ok" so Send returns.
+const fakeAttachRaw = `printf '\342\235\257 '
+stty raw -echo
+head -c "$WANT" > "$RAW"
+printf '{"type":"user","timestamp":"%s","message":{"content":"%s"}}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$REC" >> "$TRANSCRIPT"
+sleep 30`
+
+func TestClient_Send_multiline(t *testing.T) {
+	t.Parallel()
+	typedRec := func(t *testing.T, message, rec string, want int) string {
+		t.Helper()
+		raw := filepath.Join(t.TempDir(), "raw")
+		c, s, _, _ := sendClientRunning(t, fakeAttachRaw, "RAW="+raw, "WANT="+strconv.Itoa(want), "REC="+rec)
+		require.NoError(t, c.Send(t.Context(), s, message))
+		data, err := os.ReadFile(raw)
+		require.NoError(t, err)
+		return string(data)
+	}
+	typed := func(t *testing.T, message string, want int) string {
+		t.Helper()
+		return typedRec(t, message, "a b", want)
+	}
+	t.Run("a multi-line message is one bracketed paste", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, "\x1b[200~a\nb\x1b[201~\r", typed(t, "a\nb", 16))
+	})
+	t.Run("CRLF becomes LF inside the paste", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, "\x1b[200~a\nb\x1b[201~\r", typed(t, "a\r\nb", 16))
+	})
+	t.Run("a one-line message is typed as is", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, "a b\r", typed(t, "a b", 4))
+	})
+	t.Run("a fence in the message can't end the paste early", func(t *testing.T) {
+		t.Parallel()
+		got := typedRec(t, "a\x1b[201~\nb", "a[201~ b", 21)
+		assert.Equal(t, "\x1b[200~a[201~\nb\x1b[201~\r", got)
+		assert.Equal(t, 1, strings.Count(got, "\x1b[201~"))
+		assert.True(t, strings.HasSuffix(got, "\x1b[201~\r"))
+	})
+	t.Run("a lone CR can't submit early", func(t *testing.T) {
+		t.Parallel()
+		got := typed(t, "a\rb", 16)
+		assert.Equal(t, "\x1b[200~a\nb\x1b[201~\r", got)
+		assert.Equal(t, 1, strings.Count(got, "\r"))
+	})
+	t.Run("control bytes are dropped from a one-line message", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, "ab\r", typedRec(t, "a\x1b\x7f\u0085b", "ab", 3))
+	})
+}
+
+func TestRecorded_blank(t *testing.T) {
+	t.Parallel()
+	c, s, transcript, _ := sendClient(t)
+	entry := `{"type":"user","timestamp":"2099-01-01T00:00:00Z","message":{"content":"hello"}}` + "\n" +
+		`{"type":"queue-operation","operation":"dequeue","timestamp":"2099-01-01T00:00:00Z"}` + "\n"
+	require.NoError(t, os.WriteFile(transcript, []byte(entry), 0o600))
+	ok, err := c.Recorded(s, " \n", time.Time{})
+	require.NoError(t, err)
+	assert.False(t, ok)
+}
+
+func TestSanitize(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ in, want string }{
+		"0x1f dropped":                   {"a\x1fb", "ab"},
+		"0x20 kept":                      {"a b", "a b"},
+		"tab kept":                       {"a\tb", "a\tb"},
+		"LF kept":                        {"a\nb", "a\nb"},
+		"NUL dropped":                    {"a\x00b", "ab"},
+		"BEL, BS and VT dropped":         {"a\x07\x08\x0bb", "ab"},
+		"ESC dropped":                    {"a\x1b[31mb", "a[31mb"},
+		"ESC outside a fence, multiline": {"x\x1b\ny\x1b[201~z", "x\ny[201~z"},
+		"DEL dropped":                    {"a\x7fb", "ab"},
+		"0x7e kept":                      {"a~b", "a~b"},
+		"U+0080 dropped":                 {"a\u0080b", "ab"},
+		"U+0085 dropped":                 {"a\u0085b", "ab"},
+		"U+009F dropped":                 {"a\u009fb", "ab"},
+		"U+00A0 kept":                    {"a b", "a b"},
+		"U+00FF kept":                    {"aÿb", "aÿb"},
+		"wide text kept":                 {"é日本🙂", "é日本🙂"},
+		"lone CR becomes LF":             {"a\rb", "a\nb"},
+		"CRLF becomes one LF":            {"a\r\nb", "a\nb"},
+		"CR CR LF becomes two LFs":       {"a\r\r\nb", "a\n\nb"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, sanitize(tc.in))
+		})
+	}
 }

@@ -1,7 +1,7 @@
 # ws claude
 
 ```
-ws claude [--runner claude|ws|claude-headless] [--endpoint <name>] [--claude-config-dir auto|workspace|shared] [--name <name>] [--offline] [--hidden] [--parent <id>|none] [--project <name>] [--env <name>] [--env-scope <name>[,<name>...]] [--json] [<spec>...] [-- <claude args>...]
+ws claude [--runner claude|ws|claude-headless] [--endpoint <name>] [--claude-config-dir auto|workspace|shared] [--name <name>] [--offline] [--hidden] [--parent <id>|none] [--project <name>] [--env <name>] [--env-scope <name>[,<name>...]] [--context <dir>] [--json] [<spec>...] [-- <claude args>...]
 ```
 
 Creates a workspace from the repo specs, or an empty one with none, then
@@ -58,8 +58,11 @@ environment with `ws machine spawn --env`, and never grants a scope.
 
 Everything before `--` is a repo spec, so the prompt must come after `--`.
 Everything after `--` goes to `claude` unchanged: the prompt, and options
-such as `--model opus` or `--permission-mode`. `--settings` is refused
-there (`usage`), since `ws` passes its own. The session is named after the
+such as `--model opus` or `--permission-mode`. `ws` passes its own
+`--settings` (`{"worktree":{"bgIsolation":"none"}}`), so you may give one inline
+JSON object, merged with it (objects merge, `ws`'s value wins on a clash). A
+second `--settings`, a value that isn't one JSON object, a settings file path,
+or a value over 64 KiB is refused (`usage`). The session is named after the
 workspace id, and its working directory is the workspace directory (with
 exactly one repo, that is the repo; its `path` is `"."`). `ws` marks the
 workspace directory trusted in Claude Code's config, if the workspace root is
@@ -90,6 +93,7 @@ Its workspace stays, even after it finishes, until the session is deleted
 | `--runner claude\|ws\|claude-headless` | Which agent runs it: Claude Code (the default), `ws`'s own runner, or headless Claude Code under the daemon (see `ws llm machine spawn`). A `ws` or `claude-headless` agent needs a prompt and can't be attached; after the prompt only `--model <alias or id>` is accepted |
 | `--endpoint <name>` | With `--runner ws`, another endpoint from config.toml   |
 | `--claude-config-dir <mode>` | The Claude Code config directory the session runs under: `auto` (own directory when signed in there, else shared with a warning), `workspace` (own directory, else `claude_signed_out`) or `shared` (yours). Default: `WS_CLAUDE_CONFIG_DIR`, then `[claude] config_dir`, then `auto`. Linked entries (hooks, skills, agents, commands, plugins, credentials) are shared read-write with your config |
+| `--context <dir>` | Copy `<dir>/trusted.md` and `<dir>/untrusted.md` (regular files, at most 1 MiB each; see `ws review context`) into the new workspace's `.ws-context/` (mode 0700, files 0600) before Claude starts. Local `--runner claude` only |
 | `--json`        | Print the result as JSON                                    |
 
 ## JSON output
@@ -126,8 +130,9 @@ added for an environment.
 | Situation                                              | Error code         | Exit |
 | ------------------------------------------------------ | ------------------ | ---- |
 | An unparsable spec, the same repo twice, or two repos with the same name | `usage`, `spec_invalid` | 2 |
-| `--settings` after `--`                                | `usage`            | 2    |
+| `--settings` after `--` given twice, not one inline JSON object, a file path, or over 64 KiB | `usage` | 2 |
 | `--runner` other than claude, ws or claude-headless; `--runner ws` or `claude-headless` with no prompt after `--`, or other arguments after it; `--endpoint` without `--runner ws` | `usage` | 2 |
+| `--context` with a missing, symlinked, non-regular or oversized file, or with `--env` or a `--runner` other than claude | `usage` | 2 |
 | `--claude-config-dir` with `--env` or `--runner ws`, or a value other than `auto`, `workspace` or `shared` | `usage` | 2 |
 | `--endpoint` not in config.toml                        | `endpoint_unknown` | 3    |
 | `--model` not served by the endpoint                   | `model_not_served` | 3    |

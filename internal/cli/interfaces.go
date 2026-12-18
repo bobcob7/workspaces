@@ -190,6 +190,7 @@ type claudeClient interface {
 // ghClient runs the GitHub CLI; nothing else in ws does (ADR 0039).
 type ghClient interface {
 	PRView(ctx context.Context, repo string, number int) (gh.PR, error)
+	PRContext(ctx context.Context, repo string, number int) ([]byte, error)
 }
 
 // awakeReader reports whether the Mac is fully awake (ADR 0047).

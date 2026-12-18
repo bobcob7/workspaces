@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/bobcob7/workspaces/internal/capwriter"
 )
 
 var errNoDir = errors.New("git command without a directory")
@@ -86,16 +88,31 @@ func (r *Runner) checkVersion(ctx context.Context) error {
 // exec runs git with args, prefixed by -C dir when dir isn't empty, and
 // logs the command and its duration at debug level.
 func (r *Runner) exec(ctx context.Context, dir string, args []string) ([]byte, error) {
+	return r.execLimit(ctx, dir, args, 0)
+}
+
+// execLimit is exec keeping only the first limit bytes of stdout when limit
+// is above zero; git is killed once the cap is passed.
+func (r *Runner) execLimit(ctx context.Context, dir string, args []string, limit int) ([]byte, error) {
 	full := append(platformArgs(), args...)
 	if dir != "" {
 		full = append([]string{"-C", dir}, full...)
 	}
+	cmdCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	//nolint:gosec // G204: running git with arguments is this package's purpose.
-	cmd := exec.CommandContext(ctx, r.gitPath, full...)
+	cmd := exec.CommandContext(cmdCtx, r.gitPath, full...)
 	cmd.Env = append(slices.Clone(r.environ), "GIT_TERMINAL_PROMPT=0")
 	cmd.WaitDelay = waitDelay
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	cmd.Stderr = &stderr
+	var head *capwriter.Writer
+	if limit > 0 {
+		head = capwriter.New(limit, cancel)
+		cmd.Stdout = head
+	} else {
+		cmd.Stdout = &stdout
+	}
 	start := time.Now()
 	err := cmd.Run()
 	r.log.DebugContext(ctx, "git",
@@ -104,7 +121,14 @@ func (r *Runner) exec(ctx context.Context, dir string, args []string) ([]byte, e
 		slog.Duration("took", time.Since(start)),
 		slog.Int("exit", cmd.ProcessState.ExitCode()),
 	)
+	if head != nil && head.Overflowed() {
+		// The head is what the caller asked for; the kill that stopped git is not an error.
+		return head.Bytes(), nil
+	}
 	if err == nil {
+		if head != nil {
+			return head.Bytes(), nil
+		}
 		return stdout.Bytes(), nil
 	}
 	if cmd.ProcessState == nil && (errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist)) {

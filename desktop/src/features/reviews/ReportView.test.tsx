@@ -244,6 +244,7 @@ describe("ReportView", () => {
         reset: false,
         dropped: 0,
         found: true,
+        permissionMode: null,
       })),
     });
     renderReport(report, reviewed(), api);

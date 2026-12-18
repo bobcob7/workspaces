@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"os/exec"
@@ -15,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/bobcob7/workspaces/internal/capwriter"
 )
 
 // waitDelay bounds the wait for gh's output once ctx has killed it, as
@@ -33,7 +36,21 @@ var (
 	// ErrPRNotFound means the repo has no such pull request, or GitHub
 	// doesn't know the repo.
 	ErrPRNotFound = errors.New("no such pull request")
+	// ErrTooLarge means gh printed more than the caller allows.
+	ErrTooLarge = errors.New("gh output too large")
 )
+
+// maxContextBytes caps PRContext's output.
+const maxContextBytes = 8 << 20
+
+// prContextQuery is the GraphQL query PRContext runs (design.md section 4).
+const prContextQuery = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){` +
+	`id title body url headRefOid headRefName baseRefName author{login} ` +
+	`comments(last:100){totalCount nodes{id author{login} body createdAt}} ` +
+	`reviews(last:50){totalCount nodes{id author{login} body state submittedAt}} ` +
+	`reviewThreads(last:100){totalCount nodes{id path line isResolved comments(first:20){totalCount nodes{id author{login} body createdAt}}}} ` +
+	`commits(last:100){totalCount nodes{commit{oid messageHeadline messageBody author{name}}}}` +
+	`}}}`
 
 // authMarkers and notFoundMarkers are stderr fragments that identify a
 // failure. gh has no error codes of its own: it exits 1 for both, so its
@@ -112,15 +129,41 @@ func (c *Client) PRView(ctx context.Context, repo string, number int) (PR, error
 	return pr, nil
 }
 
+// PRContext runs the context query for pull request number of repo, a
+// host/owner/name id, and returns gh's raw JSON, at most 8 MiB (else
+// ErrTooLarge).
+func (c *Client) PRContext(ctx context.Context, repo string, number int) ([]byte, error) {
+	host, rest, ok := strings.Cut(repo, "/")
+	owner, name, ok2 := strings.Cut(rest, "/")
+	if !ok || !ok2 || host == "" || owner == "" || name == "" || strings.Contains(name, "/") {
+		return nil, fmt.Errorf("repo %q isn't host/owner/name", repo)
+	}
+	return c.runLimited(ctx, maxContextBytes, "api", "graphql", "--hostname", host,
+		"-F", "owner="+owner, "-F", "name="+name, "-F", "number="+strconv.Itoa(number), "-f", "query="+prContextQuery)
+}
+
 // run runs gh with args and returns its stdout, logging the command and
 // its duration at debug level.
 func (c *Client) run(ctx context.Context, args ...string) ([]byte, error) {
+	return c.runLimited(ctx, 0, args...)
+}
+
+// runLimited is run with stdout capped at limit bytes, if limit > 0; gh is
+// killed once the cap is passed and the call fails with ErrTooLarge.
+func (c *Client) runLimited(ctx context.Context, limit int, args ...string) ([]byte, error) {
+	cmdCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	//nolint:gosec // G204: running gh with arguments is this package's purpose.
-	cmd := exec.CommandContext(ctx, c.path, args...)
+	cmd := exec.CommandContext(cmdCtx, c.path, args...)
 	cmd.Env = append(slices.Clone(c.environ), "GH_PROMPT_DISABLED=1", "NO_COLOR=1")
 	cmd.WaitDelay = waitDelay
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	capped := capwriter.New(limit, cancel)
+	var out io.Writer = &stdout
+	if limit > 0 {
+		out = capped
+	}
+	cmd.Stdout, cmd.Stderr = out, &stderr
 	start := time.Now()
 	err := cmd.Run()
 	c.log.DebugContext(ctx, "gh",
@@ -128,6 +171,12 @@ func (c *Client) run(ctx context.Context, args ...string) ([]byte, error) {
 		slog.Duration("took", time.Since(start)),
 		slog.Int("exit", cmd.ProcessState.ExitCode()),
 	)
+	if limit > 0 && capped.Overflowed() {
+		return nil, fmt.Errorf("%w: more than %d bytes", ErrTooLarge, limit)
+	}
+	if err == nil && limit > 0 {
+		return capped.Bytes(), nil
+	}
 	if err == nil {
 		return stdout.Bytes(), nil
 	}

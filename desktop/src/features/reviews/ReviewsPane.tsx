@@ -20,7 +20,7 @@ import { ReportView } from "./ReportView";
 import { defaultTriage, fetchReport, reportKey, reviewViewed, tabChosen, type DetailTab } from "./reportsSlice";
 import { useEnvironmentBlock } from "./remote";
 import { ReviewCard } from "./ReviewCard";
-import { askClicked, dismissPr, fetchPlan, openStartDialog, restorePr, startReview, watchedOpened } from "./reviewsSlice";
+import { askClicked, dismissPr, fetchAskPreflight, fetchPlan, openStartDialog, restorePr, startReview, watchedOpened } from "./reviewsSlice";
 import styles from "./ReviewsPane.module.css";
 
 const commands = /(brew install gh|gh auth login)/;
@@ -96,6 +96,7 @@ interface PrHeaderProps {
 
 const PrHeader = ({ pr, review }: PrHeaderProps): JSX.Element => {
   const dispatch = useAppDispatch();
+  const preflight = useAppSelector((s) => s.reviews.preflight);
   const reasonId = useId();
   const requester = useAppSelector((s) =>
     review === undefined || !review.recorded
@@ -136,6 +137,8 @@ const PrHeader = ({ pr, review }: PrHeaderProps): JSX.Element => {
       label: "Ask Claude",
       icon: <ChatIcon />,
       busy: false,
+      // Unknown (null) leaves it enabled; the reason is the tooltip.
+      disabledReason: preflight?.supported === false ? (preflight.reason ?? "Ask Claude isn't available with this Claude Code.") : undefined,
       onSelect: () => void dispatch(askClicked(pr)),
     },
     { id: "open", label: openOnForge(pr.forge), onSelect: () => void api.openExternal(pr.url) },
@@ -400,6 +403,10 @@ const EmptyWatch = ({ error }: { readonly error: AppError | null }): JSX.Element
 
 /** The selected pull request, or what Reviews is for when there's none. */
 export const ReviewsPane = (): JSX.Element => {
+  const dispatch = useAppDispatch();
+  useEffect(() => {
+    void dispatch(fetchAskPreflight());
+  }, [dispatch]);
   const view = useAppSelector((s) => s.reviews.view);
   const selectedKey = useAppSelector((s) => s.reviews.selectedKey);
   const fetchError = useAppSelector((s) => s.reviews.error);

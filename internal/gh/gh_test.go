@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -110,5 +111,50 @@ func TestCommandError_Error(t *testing.T) {
 	t.Run("without stderr", func(t *testing.T) {
 		e := &CommandError{Args: []string{"pr"}, Err: errors.New("exit status 1")}
 		assert.Equal(t, "gh pr: exit status 1", e.Error())
+	})
+}
+
+func TestClient_PRContext(t *testing.T) {
+	t.Parallel()
+	t.Run("runs the graphql query and returns the raw json", func(t *testing.T) {
+		t.Parallel()
+		path, dir := fakeGh(t, `echo '{"data":{}}'`)
+		out, err := newTestClient(path).PRContext(t.Context(), "github.example.com/o/n", 7)
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"data":{}}`, string(out))
+		args, err := os.ReadFile(filepath.Join(dir, "args"))
+		require.NoError(t, err)
+		assert.Equal(t, "api graphql --hostname github.example.com -F owner=o -F name=n -F number=7 -f query="+prContextQuery+"\n", string(args))
+	})
+	t.Run("output over 8 MiB is ErrTooLarge", func(t *testing.T) {
+		t.Parallel()
+		path, _ := fakeGh(t, `head -c 8500000 /dev/zero | tr '\0' 'a'`)
+		_, err := newTestClient(path).PRContext(t.Context(), "github.com/o/n", 1)
+		require.ErrorIs(t, err, ErrTooLarge)
+	})
+	t.Run("oversized output stops gh instead of draining it", func(t *testing.T) {
+		t.Parallel()
+		path, _ := fakeGh(t, `head -c 8500000 /dev/zero | tr '\0' 'a'; sleep 30`)
+		start := time.Now()
+		_, err := newTestClient(path).PRContext(t.Context(), "github.com/o/n", 1)
+		require.ErrorIs(t, err, ErrTooLarge)
+		assert.Less(t, time.Since(start), 15*time.Second)
+	})
+	t.Run("a bad repo id is refused", func(t *testing.T) {
+		t.Parallel()
+		path, _ := fakeGh(t, `echo '{}'`)
+		_, err := newTestClient(path).PRContext(t.Context(), "o/n", 1)
+		require.Error(t, err)
+	})
+	t.Run("gh failures are classified", func(t *testing.T) {
+		t.Parallel()
+		path, _ := fakeGh(t, `echo 'To get started with GitHub CLI, please run:  gh auth login' >&2; exit 4`)
+		_, err := newTestClient(path).PRContext(t.Context(), "github.com/o/n", 1)
+		require.ErrorIs(t, err, ErrAuth)
+		path, _ = fakeGh(t, `echo 'GraphQL: Could not resolve to a PullRequest' >&2; exit 1`)
+		_, err = newTestClient(path).PRContext(t.Context(), "github.com/o/n", 1)
+		require.ErrorIs(t, err, ErrPRNotFound)
+		_, err = newTestClient(filepath.Join(t.TempDir(), "nogh")).PRContext(t.Context(), "github.com/o/n", 1)
+		require.ErrorIs(t, err, ErrNotInstalled)
 	})
 }

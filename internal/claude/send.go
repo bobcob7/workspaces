@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"time"
 )
 
@@ -80,7 +81,22 @@ func (c *Client) Send(ctx context.Context, s *Session, message string) error {
 	}
 	c.log.DebugContext(ctx, "claude", slog.Any("args", []string{"attach", s.ID}), slog.String("via", "pty"))
 	defer term.hangUp(ctx, c.log, c.sendTimings.hangUp)
-	return c.typeMessage(ctx, s, term, message)
+	return c.typeMessage(ctx, s, term, sanitize(message))
+}
+
+// sanitize is message with line breaks as LF and every control character
+// removed except LF and tab: ESC, a stray CR, DEL and the C1 range would
+// otherwise be typed as keystrokes, and ESC[201~ would end the bracketed
+// paste early.
+func sanitize(message string) string {
+	message = strings.ReplaceAll(message, "\r\n", "\n")
+	message = strings.ReplaceAll(message, "\r", "\n")
+	return strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' || (r >= 0x20 && r != 0x7f && (r < 0x80 || r > 0x9f)) {
+			return r
+		}
+		return -1
+	}, message)
 }
 
 // typeMessage waits for the prompt on control, types message and Enter,
@@ -95,7 +111,7 @@ func (c *Client) typeMessage(ctx context.Context, s *Session, control io.ReadWri
 		return ctx.Err()
 	}
 	since := time.Now().Truncate(time.Second).Add(-time.Second)
-	for _, step := range []string{message, "\r"} {
+	for _, step := range []string{pasted(message), "\r"} {
 		if err := pause(ctx, t.settle); err != nil {
 			return err
 		}
@@ -119,6 +135,16 @@ func (c *Client) typeMessage(ctx context.Context, s *Session, control io.ReadWri
 			return err
 		}
 	}
+}
+
+// pasted is message as it is typed: a message with a line break goes in as
+// one bracketed paste, so its newlines aren't taken as Enter. message has
+// been through sanitize.
+func pasted(message string) string {
+	if !strings.Contains(message, "\n") {
+		return message
+	}
+	return "\x1b[200~" + message + "\x1b[201~"
 }
 
 // watchPrompt reads everything claude attach draws on control, and closes

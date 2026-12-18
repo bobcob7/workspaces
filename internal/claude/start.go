@@ -3,7 +3,6 @@ package claude
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
@@ -23,11 +22,6 @@ const backgroundedPrefix = "backgrounded · "
 // idleMarker follows the name on the backgrounded line of a session started
 // without a prompt: "(idle — send a prompt to start)" (ADR 0025).
 const idleMarker = "(idle"
-
-// ErrSettingsArg means the caller's arguments include --settings, which
-// would replace the settings Start passes instead of adding to them
-// (ADR 0024).
-var ErrSettingsArg = errors.New("--settings can't be passed to claude through ws; put the settings in a settings file such as .claude/settings.json instead")
 
 // StartOptions is a background session to start.
 type StartOptions struct {
@@ -71,8 +65,9 @@ type Started struct {
 // Start runs `claude --bg -n <name> --settings <no worktree> <args>...` in
 // opts.Dir and returns the new session. It returns once Claude Code has
 // accepted the session. A directory Claude Code doesn't trust fails with
-// ErrUntrusted, and --settings in opts.Args fails with ErrSettingsArg
-// without running claude.
+// ErrUntrusted, and a --settings in opts.Args that isn't one inline JSON
+// object fails with ErrSettingsArg without running claude; a valid one is
+// merged with ws's own.
 //
 // claude runs in a process group of its own and isn't stopped when ctx
 // ends: interrupting `claude --bg` can leave a session behind that its
@@ -80,18 +75,23 @@ type Started struct {
 //
 //nolint:gocritic // hugeParam: StartOptions is passed by value throughout (ADR 0024).
 func (c *Client) Start(ctx context.Context, opts StartOptions) (Started, error) {
-	if err := CheckArgs(opts.Args); err != nil {
+	caller, rest, err := SplitSettings(opts.Args)
+	if err != nil {
+		return Started{}, err
+	}
+	settings, err := MergeSettings(caller)
+	if err != nil {
 		return Started{}, err
 	}
 	ctx = context.WithoutCancel(ctx)
-	if err := c.ensureVersion(ctx); err != nil {
+	if err = c.ensureVersion(ctx); err != nil {
 		return Started{}, err
 	}
 	args := []string{"--bg"}
 	if opts.Name != "" {
 		args = append(args, "-n", opts.Name)
 	}
-	args = append(args, "--settings", noWorktreeSettings)
+	args = append(args, "--settings", settings)
 	if len(opts.DisallowedTools) > 0 {
 		// One token: --disallowedTools is variadic in claude, so a separate
 		// value would also swallow the prompt that follows.
@@ -101,7 +101,7 @@ func (c *Client) Start(ctx context.Context, opts StartOptions) (Started, error) 
 	if opts.ConfigDir != "" {
 		runner, extra = c.WithConfigDir(opts.ConfigDir, opts.Env), nil
 	}
-	out, err := runner.execWith(ctx, opts.Dir, append(args, opts.Args...), procgroup.OwnGroup(), extra...)
+	out, err := runner.execWith(ctx, opts.Dir, append(args, rest...), procgroup.OwnGroup(), extra...)
 	if err != nil {
 		return Started{}, err
 	}
@@ -113,26 +113,11 @@ func (c *Client) Start(ctx context.Context, opts StartOptions) (Started, error) 
 }
 
 // CheckArgs fails with ErrSettingsArg when args, the options passed on to
-// `claude --bg`, include --settings (ADR 0024).
+// `claude --bg`, include a --settings that isn't one inline JSON object
+// (ADR 0024).
 func CheckArgs(args []string) error {
-	if hasSettingsArg(args) {
-		return ErrSettingsArg
-	}
-	return nil
-}
-
-// hasSettingsArg reports whether args pass --settings, as `--settings x`
-// or `--settings=x`, before any `--` that ends claude's options.
-func hasSettingsArg(args []string) bool {
-	for _, arg := range args {
-		if arg == "--" {
-			return false
-		}
-		if arg == "--settings" || strings.HasPrefix(arg, "--settings=") {
-			return true
-		}
-	}
-	return false
+	_, _, err := SplitSettings(args)
+	return err
 }
 
 // parseBackgrounded reads the "backgrounded · <id> · <name>" line of

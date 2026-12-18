@@ -1104,6 +1104,8 @@
     tags,
   });
 
+  // The user items ask_send appended, by session id.
+  const askSentItems = {};
   // The desktop's marks per workspace, as ask_timings_record keeps them.
   const askTimings = {};
   const askStarted = () => ({
@@ -2123,6 +2125,7 @@
       reset: false,
       dropped: 0,
       found: true,
+      permissionMode: "default",
     }),
     terminal_open: () => 1,
     terminal_write: () => null,
@@ -2149,6 +2152,13 @@
       return { dir, command: [...program.split(/\s+/), dir] };
     },
     reviews_ask: () => askStarted(),
+    ask_preflight: () => ({ claudeVersion: "2.1.347", supported: true, reason: null }),
+    ask_send: ({ workspaceId, text }) => {
+      const session = data.entries.find((entry) => entry.workspaceId === workspaceId)?.sessionId ?? workspaceId;
+      const sent = (askSentItems[session] = askSentItems[session] || []);
+      sent.push({ id: `sent-${sent.length + 1}`, at: "2026-12-15T06:00:00Z", kind: "user", text });
+      return { workspace: workspaceId, session, sent: true };
+    },
     ask_timings_record: ({ workspaceId, marks }) => {
       askTimings[workspaceId] = { ...(askTimings[workspaceId] || {}), ...marks };
       return { v: 1, workspace: workspaceId, ws: { ws_started: 1, workspace_ready: 2, session_started: 3 }, desktop: askTimings[workspaceId] };
@@ -2156,6 +2166,17 @@
     "plugin:event|listen": () => nextId++,
     "plugin:event|unlisten": () => null,
   });
+
+  // The user items ask_send appended, per session; read_transcript lays them after the canned ones.
+  const baseTranscript = mock.handlers.read_transcript;
+  mock.handlers.read_transcript = (args) => {
+    const chunk = baseTranscript(args);
+    const sent = askSentItems[args.sessionId] ?? [];
+    if (sent.length === 0) return chunk;
+    const base = chunk.next;
+    const from = args.offset > 0 ? Math.max(0, args.offset - base) : 0;
+    return { ...chunk, items: [...chunk.items, ...sent.slice(from)], next: base + sent.length };
+  };
 
   // Deciding on findings (the Post and Fix drawers need decided findings) and fetching repos.
   // Decisions are kept per finding id and laid over the report the handler above returns.

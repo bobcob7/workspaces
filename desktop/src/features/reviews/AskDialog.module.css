@@ -90,3 +90,71 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+.conversation {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  max-height: min(50vh, calc(100vh - 24rem));
+  min-height: 4rem;
+  overflow-y: auto;
+}
+
+.row {
+  flex: none;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.userRow {
+  padding-left: var(--space-2);
+  border-left: 2px solid var(--color-border);
+}
+
+/* A tool use or a denial is one line. */
+.tool,
+.denied {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toolName {
+  font-family: var(--font-mono);
+}
+
+.denied {
+  color: var(--color-warning);
+}
+
+/* Once ready, the finished phases fold into one line so the message box stays on screen. */
+.phaseDetails {
+  min-width: 0;
+}
+
+.phaseSummary {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-height-lg);
+  cursor: pointer;
+}
+
+.phaseDetails .phases {
+  padding-bottom: var(--space-2);
+}
+
+/* The message box and Send stay at the bottom of the drawer's scrolling body. */
+.compose {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--z-raised);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  background: var(--color-surface);
+}

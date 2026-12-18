@@ -2,6 +2,7 @@ import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import {
   toAppError,
   type AppError,
+  type AskPreflight,
   type AskStarted,
   type ConfiguredHost,
   type ListedProfile,
@@ -22,6 +23,7 @@ import {
   askStartSucceeded,
   recordAskTimings,
   sendAskQuestion,
+  streamAsk,
   watchFirstToken,
 } from "./askSlice";
 import { noFilters, ownerRepo, type Involves, type PrFilters } from "./groups";
@@ -57,6 +59,8 @@ export interface ReviewsState {
   readonly busy: readonly string[];
   /** Keys of pull requests whose Ask Claude agent is starting. */
   readonly asking: readonly string[];
+  /** Whether the installed Claude Code can run Ask; null while unknown (the button stays enabled). */
+  readonly preflight: AskPreflight | null;
 }
 
 const initialState: ReviewsState = {
@@ -71,6 +75,7 @@ const initialState: ReviewsState = {
   plans: {},
   busy: [],
   asking: [],
+  preflight: null,
 };
 
 const failed = (err: unknown, dispatch: (action: ReturnType<typeof noticeShown>) => unknown): AppError => {
@@ -78,6 +83,15 @@ const failed = (err: unknown, dispatch: (action: ReturnType<typeof noticeShown>)
   dispatch(noticeShown({ severity: "error", message: error.message }));
   return error;
 };
+
+/** Asks whether Ask can run here. A failure leaves it unknown. */
+export const fetchAskPreflight = createAppThunk<AskPreflight, void>("reviews/askPreflight", async (_arg, { extra, rejectWithValue }) => {
+  try {
+    return await extra.api.askPreflight();
+  } catch (err: unknown) {
+    return rejectWithValue(toAppError(err));
+  }
+});
 
 /** Reads the last check, joined with the latest agent listing. */
 export const fetchReviews = createAppThunk<ReviewsView, void>(
@@ -271,6 +285,7 @@ export const askAboutPr = createAppThunk<AskStarted, PullRequest>(
       if (held !== null && started.session !== null) void dispatch(sendAskQuestion(held));
       void dispatch(recordAskTimings());
       if (started.session !== null) void dispatch(watchFirstToken());
+      if (showing() && started.session !== null) void dispatch(streamAsk());
       // The dialog already shows the result: a toast would cover its Timings.
       if (!dialogVisible()) {
         dispatch(
@@ -426,6 +441,9 @@ const reviewsSlice = createSlice({
             error: action.payload ?? { code: "internal", message: action.error.message ?? "failed" },
           };
         }
+      })
+      .addCase(fetchAskPreflight.fulfilled, (state, action) => {
+        state.preflight = action.payload;
       })
       .addCase(askAboutPr.pending, (state, action) => {
         state.asking = [...state.asking, action.meta.arg.key];

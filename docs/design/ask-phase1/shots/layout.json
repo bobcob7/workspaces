@@ -1,0 +1,1559 @@
+{
+ "desktop": {
+  "streaming": {
+   "vp": [
+    1280,
+    800
+   ],
+   "docScroll": [
+    1280,
+    1280
+   ],
+   "dialogScroll": [
+    479,
+    479
+   ],
+   "paper": {
+    "x": 800,
+    "y": 0,
+    "w": 480,
+    "h": 800,
+    "b": 800,
+    "r": 1280
+   },
+   "logScroll": [
+    431,
+    431
+   ],
+   "logScrollTop": [
+    56,
+    456,
+    400
+   ],
+   "rows": 8,
+   "rowHeights": [
+    16,
+    17,
+    45,
+    16,
+    17,
+    45,
+    178,
+    67
+   ],
+   "denial": {
+    "text": "Denied: gh pr view 42 — Permission to us",
+    "h": 16,
+    "lh": 16,
+    "fs": "12px",
+    "sw": 792,
+    "cw": 431,
+    "color": "rgb(154, 103, 0)"
+   },
+   "warn": null,
+   "input": {
+    "x": 825,
+    "y": 557,
+    "w": 431,
+    "h": 96,
+    "b": 653,
+    "r": 1256
+   },
+   "textarea": {
+    "x": 839,
+    "y": 574,
+    "w": 403,
+    "h": 63,
+    "b": 637,
+    "r": 1242
+   },
+   "taClipped": false,
+   "buttons": [
+    {
+     "text": "Close",
+     "x": 1236,
+     "y": 12,
+     "w": 28,
+     "h": 28,
+     "b": 40,
+     "r": 1264
+    },
+    {
+     "text": "Open conversation",
+     "x": 1050,
+     "y": 669,
+     "w": 134,
+     "h": 40,
+     "b": 709,
+     "r": 1184
+    },
+    {
+     "text": "Send",
+     "x": 1192,
+     "y": 669,
+     "w": 64,
+     "h": 40,
+     "b": 709,
+     "r": 1256
+    },
+    {
+     "text": "Copy JSON",
+     "x": 825,
+     "y": 940,
+     "w": 88,
+     "h": 40,
+     "b": 980,
+     "r": 913
+    }
+   ],
+   "regions": {
+    "log": {
+     "x": 825,
+     "y": 133,
+     "w": 431,
+     "h": 400,
+     "b": 533,
+     "r": 1256
+    },
+    "input": {
+     "x": 825,
+     "y": 557,
+     "w": 431,
+     "h": 96,
+     "b": 653,
+     "r": 1256
+    },
+    "actions": {
+     "x": 825,
+     "y": 661,
+     "w": 431,
+     "h": 48,
+     "b": 709,
+     "r": 1256
+    }
+   },
+   "overlaps": {
+    "logInput": false,
+    "logActions": false,
+    "inputActions": false
+   },
+   "overflowing": [
+    "DIV:_row_1h66j_104 _denied_1h66j_117:792>431"
+   ],
+   "inView": {
+    "input": true,
+    "send": [
+     true
+    ]
+   }
+  },
+  "followupDialogOpen": true,
+  "followupDraftCleared": true,
+  "followup": {
+   "vp": [
+    1280,
+    800
+   ],
+   "docScroll": [
+    1280,
+    1280
+   ],
+   "dialogScroll": [
+    479,
+    479
+   ],
+   "paper": {
+    "x": 800,
+    "y": 0,
+    "w": 480,
+    "h": 800,
+    "b": 800,
+    "r": 1280
+   },
+   "logScroll": [
+    431,
+    431
+   ],
+   "logScrollTop": [
+    139,
+    539,
+    400
+   ],
+   "rows": 10,
+   "rowHeights": [
+    16,
+    17,
+    45,
+    16,
+    17,
+    45,
+    178,
+    67,
+    22,
+    45
+   ],
+   "denial": {
+    "text": "Denied: gh pr view 42 — Permission to us",
+    "h": 16,
+    "lh": 16,
+    "fs": "12px",
+    "sw": 792,
+    "cw": 431,
+    "color": "rgb(154, 103, 0)"
+   },
+   "warn": null,
+   "input": {
+    "x": 825,
+    "y": 557,
+    "w": 431,
+    "h": 96,
+    "b": 653,
+    "r": 1256
+   },
+   "textarea": {
+    "x": 839,
+    "y": 574,
+    "w": 403,
+    "h": 63,
+    "b": 637,
+    "r": 1242
+   },
+   "taClipped": false,
+   "buttons": [
+    {
+     "text": "Close",
+     "x": 1236,
+     "y": 12,
+     "w": 28,
+     "h": 28,
+     "b": 40,
+     "r": 1264
+    },
+    {
+     "text": "Open conversation",
+     "x": 1050,
+     "y": 669,
+     "w": 134,
+     "h": 40,
+     "b": 709,
+     "r": 1184
+    },
+    {
+     "text": "Send",
+     "x": 1192,
+     "y": 669,
+     "w": 64,
+     "h": 40,
+     "b": 709,
+     "r": 1256
+    },
+    {
+     "text": "Copy JSON",
+     "x": 825,
+     "y": 940,
+     "w": 88,
+     "h": 40,
+     "b": 980,
+     "r": 913
+    }
+   ],
+   "regions": {
+    "log": {
+     "x": 825,
+     "y": 133,
+     "w": 431,
+     "h": 400,
+     "b": 533,
+     "r": 1256
+    },
+    "input": {
+     "x": 825,
+     "y": 557,
+     "w": 431,
+     "h": 96,
+     "b": 653,
+     "r": 1256
+    },
+    "actions": {
+     "x": 825,
+     "y": 661,
+     "w": 431,
+     "h": 48,
+     "b": 709,
+     "r": 1256
+    }
+   },
+   "overlaps": {
+    "logInput": false,
+    "logActions": false,
+    "inputActions": false
+   },
+   "overflowing": [
+    "DIV:_row_1h66j_104 _denied_1h66j_117:792>431"
+   ],
+   "inView": {
+    "input": true,
+    "send": [
+     true
+    ]
+   }
+  },
+  "modeWarning": {
+   "vp": [
+    1280,
+    800
+   ],
+   "docScroll": [
+    1280,
+    1280
+   ],
+   "dialogScroll": [
+    479,
+    479
+   ],
+   "paper": {
+    "x": 800,
+    "y": 0,
+    "w": 480,
+    "h": 800,
+    "b": 800,
+    "r": 1280
+   },
+   "logScroll": [
+    431,
+    431
+   ],
+   "logScrollTop": [
+    56,
+    456,
+    400
+   ],
+   "rows": 8,
+   "rowHeights": [
+    16,
+    17,
+    45,
+    16,
+    17,
+    45,
+    178,
+    67
+   ],
+   "denial": {
+    "text": "Denied: gh pr view 42 — Permission to us",
+    "h": 16,
+    "lh": 16,
+    "fs": "12px",
+    "sw": 792,
+    "cw": 431,
+    "color": "rgb(154, 103, 0)"
+   },
+   "warn": {
+    "x": 825,
+    "y": 77,
+    "w": 431,
+    "h": 48,
+    "b": 125,
+    "r": 1256,
+    "text": "Not in auto mode (default), may wait for permission"
+   },
+   "input": {
+    "x": 825,
+    "y": 621,
+    "w": 431,
+    "h": 96,
+    "b": 717,
+    "r": 1256
+   },
+   "textarea": {
+    "x": 839,
+    "y": 638,
+    "w": 403,
+    "h": 63,
+    "b": 701,
+    "r": 1242
+   },
+   "taClipped": false,
+   "buttons": [
+    {
+     "text": "Close",
+     "x": 1236,
+     "y": 12,
+     "w": 28,
+     "h": 28,
+     "b": 40,
+     "r": 1264
+    },
+    {
+     "text": "Open conversation",
+     "x": 1050,
+     "y": 733,
+     "w": 134,
+     "h": 40,
+     "b": 773,
+     "r": 1184
+    },
+    {
+     "text": "Send",
+     "x": 1192,
+     "y": 733,
+     "w": 64,
+     "h": 40,
+     "b": 773,
+     "r": 1256
+    },
+    {
+     "text": "Copy JSON",
+     "x": 825,
+     "y": 1004,
+     "w": 88,
+     "h": 40,
+     "b": 1044,
+     "r": 913
+    }
+   ],
+   "regions": {
+    "log": {
+     "x": 825,
+     "y": 197,
+     "w": 431,
+     "h": 400,
+     "b": 597,
+     "r": 1256
+    },
+    "input": {
+     "x": 825,
+     "y": 621,
+     "w": 431,
+     "h": 96,
+     "b": 717,
+     "r": 1256
+    },
+    "actions": {
+     "x": 825,
+     "y": 725,
+     "w": 431,
+     "h": 48,
+     "b": 773,
+     "r": 1256
+    }
+   },
+   "overlaps": {
+    "logInput": false,
+    "logActions": false,
+    "inputActions": false
+   },
+   "overflowing": [
+    "DIV:_row_1h66j_104 _denied_1h66j_117:792>431"
+   ],
+   "inView": {
+    "input": true,
+    "send": [
+     true
+    ]
+   }
+  },
+  "disabled": {
+   "ariaDisabled": "true",
+   "opacity": "1",
+   "color": "rgb(140, 149, 159)",
+   "rect": {
+    "w": 122.8125,
+    "h": 34.75
+   },
+   "tooltip": "Ask Claude needs Claude Code 2.1.302 or newer; found 2.1.290.",
+   "tipRect": {
+    "x": 790,
+    "r": 1094,
+    "w": 1280
+   },
+   "docScroll": [
+    1280,
+    1280
+   ]
+  },
+  "settings": {
+   "askSelect": {
+    "x": 692,
+    "y": 461,
+    "w": 184,
+    "h": 36,
+    "r": 876,
+    "b": 496
+   },
+   "selects": [
+    {
+     "id": "check-interval",
+     "text": "Every 5 minutes",
+     "x": 692,
+     "y": -283,
+     "w": 139,
+     "h": 36,
+     "r": 831,
+     "b": -247
+    },
+    {
+     "id": "review-timeout",
+     "text": "1 hour",
+     "x": 692,
+     "y": -214,
+     "w": 83,
+     "h": 36,
+     "r": 775,
+     "b": -179
+    },
+    {
+     "id": "_r_2g_",
+     "text": "Always",
+     "x": 670,
+     "y": 121,
+     "w": 87,
+     "h": 36,
+     "r": 757,
+     "b": 157
+    },
+    {
+     "id": "_r_2j_",
+     "text": "Default",
+     "x": 832,
+     "y": 121,
+     "w": 87,
+     "h": 36,
+     "r": 919,
+     "b": 157
+    },
+    {
+     "id": "_r_2n_",
+     "text": "When files match",
+     "x": 670,
+     "y": 174,
+     "w": 146,
+     "h": 36,
+     "r": 816,
+     "b": 210
+    },
+    {
+     "id": "_r_2q_",
+     "text": "Default",
+     "x": 832,
+     "y": 174,
+     "w": 87,
+     "h": 36,
+     "r": 919,
+     "b": 210
+    },
+    {
+     "id": "_r_2u_",
+     "text": "Always",
+     "x": 670,
+     "y": 227,
+     "w": 87,
+     "h": 36,
+     "r": 757,
+     "b": 263
+    },
+    {
+     "id": "_r_31_",
+     "text": "Default",
+     "x": 832,
+     "y": 227,
+     "w": 87,
+     "h": 36,
+     "r": 919,
+     "b": 263
+    },
+    {
+     "id": "review-agent-model",
+     "text": "Default",
+     "x": 692,
+     "y": 338,
+     "w": 87,
+     "h": 36,
+     "r": 779,
+     "b": 374
+    },
+    {
+     "id": "_r_26_",
+     "text": "default",
+     "x": 789,
+     "y": 338,
+     "w": 85,
+     "h": 36,
+     "r": 874,
+     "b": 374
+    },
+    {
+     "id": "ask-model",
+     "text": "Sonnet (default)",
+     "x": 692,
+     "y": 461,
+     "w": 184,
+     "h": 36,
+     "r": 876,
+     "b": 496
+    }
+   ],
+   "labels": [
+    {
+     "t": "Review agent",
+     "x": 408,
+     "y": 338,
+     "w": 260,
+     "h": 20,
+     "r": 668,
+     "b": 358
+    },
+    {
+     "t": "Ask Claude",
+     "x": 408,
+     "y": 461,
+     "w": 260,
+     "h": 20,
+     "r": 668,
+     "b": 480
+    }
+   ],
+   "askText": "Sonnet (default)",
+   "docScroll": [
+    1280,
+    1280
+   ],
+   "rowRect": {
+    "x": 692,
+    "y": 461,
+    "w": 184,
+    "h": 36,
+    "r": 876,
+    "b": 496
+   }
+  }
+ },
+ "phone": {
+  "streaming": {
+   "vp": [
+    390,
+    844
+   ],
+   "docScroll": [
+    390,
+    390
+   ],
+   "dialogScroll": [
+    390,
+    390
+   ],
+   "paper": {
+    "x": 0,
+    "y": 0,
+    "w": 390,
+    "h": 844,
+    "b": 844,
+    "r": 390
+   },
+   "logScroll": [
+    366,
+    366
+   ],
+   "logScrollTop": [
+    57,
+    479,
+    422
+   ],
+   "rows": 8,
+   "rowHeights": [
+    16,
+    17,
+    67,
+    16,
+    17,
+    45,
+    178,
+    67
+   ],
+   "denial": {
+    "text": "Denied: gh pr view 42 — Permission to us",
+    "h": 16,
+    "lh": 16,
+    "fs": "12px",
+    "sw": 792,
+    "cw": 366,
+    "color": "rgb(154, 103, 0)"
+   },
+   "warn": null,
+   "input": {
+    "x": 12,
+    "y": 583,
+    "w": 366,
+    "h": 96,
+    "b": 679,
+    "r": 378
+   },
+   "textarea": {
+    "x": 26,
+    "y": 600,
+    "w": 338,
+    "h": 63,
+    "b": 663,
+    "r": 364
+   },
+   "taClipped": false,
+   "buttons": [
+    {
+     "text": "Close",
+     "x": 338,
+     "y": 4,
+     "w": 44,
+     "h": 44,
+     "b": 48,
+     "r": 382
+    },
+    {
+     "text": "Open conversation",
+     "x": 172,
+     "y": 695,
+     "w": 134,
+     "h": 48,
+     "b": 743,
+     "r": 306
+    },
+    {
+     "text": "Send",
+     "x": 314,
+     "y": 695,
+     "w": 64,
+     "h": 48,
+     "b": 743,
+     "r": 378
+    },
+    {
+     "text": "Copy JSON",
+     "x": 12,
+     "y": 982,
+     "w": 88,
+     "h": 48,
+     "b": 1030,
+     "r": 100
+    }
+   ],
+   "regions": {
+    "log": {
+     "x": 12,
+     "y": 137,
+     "w": 366,
+     "h": 422,
+     "b": 559,
+     "r": 378
+    },
+    "input": {
+     "x": 12,
+     "y": 583,
+     "w": 366,
+     "h": 96,
+     "b": 679,
+     "r": 378
+    },
+    "actions": {
+     "x": 12,
+     "y": 687,
+     "w": 366,
+     "h": 56,
+     "b": 743,
+     "r": 378
+    }
+   },
+   "overlaps": {
+    "logInput": false,
+    "logActions": false,
+    "inputActions": false
+   },
+   "overflowing": [
+    "DIV:_row_1h66j_104 _denied_1h66j_117:792>366"
+   ],
+   "inView": {
+    "input": true,
+    "send": [
+     true
+    ]
+   }
+  },
+  "followupDialogOpen": true,
+  "followupDraftCleared": true,
+  "followup": {
+   "vp": [
+    390,
+    844
+   ],
+   "docScroll": [
+    390,
+    390
+   ],
+   "dialogScroll": [
+    390,
+    390
+   ],
+   "paper": {
+    "x": 0,
+    "y": 0,
+    "w": 390,
+    "h": 844,
+    "b": 844,
+    "r": 390
+   },
+   "logScroll": [
+    366,
+    366
+   ],
+   "logScrollTop": [
+    139,
+    561,
+    422
+   ],
+   "rows": 10,
+   "rowHeights": [
+    16,
+    17,
+    67,
+    16,
+    17,
+    45,
+    178,
+    67,
+    22,
+    45
+   ],
+   "denial": {
+    "text": "Denied: gh pr view 42 — Permission to us",
+    "h": 16,
+    "lh": 16,
+    "fs": "12px",
+    "sw": 792,
+    "cw": 366,
+    "color": "rgb(154, 103, 0)"
+   },
+   "warn": null,
+   "input": {
+    "x": 12,
+    "y": 583,
+    "w": 366,
+    "h": 96,
+    "b": 679,
+    "r": 378
+   },
+   "textarea": {
+    "x": 26,
+    "y": 600,
+    "w": 338,
+    "h": 63,
+    "b": 663,
+    "r": 364
+   },
+   "taClipped": false,
+   "buttons": [
+    {
+     "text": "Close",
+     "x": 338,
+     "y": 4,
+     "w": 44,
+     "h": 44,
+     "b": 48,
+     "r": 382
+    },
+    {
+     "text": "Open conversation",
+     "x": 172,
+     "y": 695,
+     "w": 134,
+     "h": 48,
+     "b": 743,
+     "r": 306
+    },
+    {
+     "text": "Send",
+     "x": 314,
+     "y": 695,
+     "w": 64,
+     "h": 48,
+     "b": 743,
+     "r": 378
+    },
+    {
+     "text": "Copy JSON",
+     "x": 12,
+     "y": 982,
+     "w": 88,
+     "h": 48,
+     "b": 1030,
+     "r": 100
+    }
+   ],
+   "regions": {
+    "log": {
+     "x": 12,
+     "y": 137,
+     "w": 366,
+     "h": 422,
+     "b": 559,
+     "r": 378
+    },
+    "input": {
+     "x": 12,
+     "y": 583,
+     "w": 366,
+     "h": 96,
+     "b": 679,
+     "r": 378
+    },
+    "actions": {
+     "x": 12,
+     "y": 687,
+     "w": 366,
+     "h": 56,
+     "b": 743,
+     "r": 378
+    }
+   },
+   "overlaps": {
+    "logInput": false,
+    "logActions": false,
+    "inputActions": false
+   },
+   "overflowing": [
+    "DIV:_row_1h66j_104 _denied_1h66j_117:792>366"
+   ],
+   "inView": {
+    "input": true,
+    "send": [
+     true
+    ]
+   }
+  },
+  "keyboard": {
+   "vp": [
+    390,
+    500
+   ],
+   "docScroll": [
+    390,
+    390
+   ],
+   "dialogScroll": [
+    390,
+    390
+   ],
+   "paper": {
+    "x": 0,
+    "y": 0,
+    "w": 390,
+    "h": 500,
+    "b": 500,
+    "r": 390
+   },
+   "logScroll": [
+    366,
+    366
+   ],
+   "logScrollTop": [
+    445,
+    561,
+    116
+   ],
+   "rows": 10,
+   "rowHeights": [
+    16,
+    17,
+    67,
+    16,
+    17,
+    45,
+    178,
+    67,
+    22,
+    45
+   ],
+   "denial": {
+    "text": "Denied: gh pr view 42 — Permission to us",
+    "h": 16,
+    "lh": 16,
+    "fs": "12px",
+    "sw": 792,
+    "cw": 366,
+    "color": "rgb(154, 103, 0)"
+   },
+   "warn": null,
+   "input": {
+    "x": 12,
+    "y": 277,
+    "w": 366,
+    "h": 96,
+    "b": 373,
+    "r": 378
+   },
+   "textarea": {
+    "x": 26,
+    "y": 294,
+    "w": 338,
+    "h": 63,
+    "b": 357,
+    "r": 364
+   },
+   "taClipped": false,
+   "buttons": [
+    {
+     "text": "Close",
+     "x": 338,
+     "y": 4,
+     "w": 44,
+     "h": 44,
+     "b": 48,
+     "r": 382
+    },
+    {
+     "text": "Open conversation",
+     "x": 172,
+     "y": 389,
+     "w": 134,
+     "h": 48,
+     "b": 437,
+     "r": 306
+    },
+    {
+     "text": "Send",
+     "x": 314,
+     "y": 389,
+     "w": 64,
+     "h": 48,
+     "b": 437,
+     "r": 378
+    },
+    {
+     "text": "Copy JSON",
+     "x": 12,
+     "y": 676,
+     "w": 88,
+     "h": 48,
+     "b": 724,
+     "r": 100
+    }
+   ],
+   "regions": {
+    "log": {
+     "x": 12,
+     "y": 137,
+     "w": 366,
+     "h": 116,
+     "b": 253,
+     "r": 378
+    },
+    "input": {
+     "x": 12,
+     "y": 277,
+     "w": 366,
+     "h": 96,
+     "b": 373,
+     "r": 378
+    },
+    "actions": {
+     "x": 12,
+     "y": 381,
+     "w": 366,
+     "h": 56,
+     "b": 437,
+     "r": 378
+    }
+   },
+   "overlaps": {
+    "logInput": false,
+    "logActions": false,
+    "inputActions": false
+   },
+   "overflowing": [
+    "DIV:_row_1h66j_104 _denied_1h66j_117:792>366"
+   ],
+   "inView": {
+    "input": true,
+    "send": [
+     true
+    ]
+   }
+  },
+  "modeWarning": {
+   "vp": [
+    390,
+    844
+   ],
+   "docScroll": [
+    390,
+    390
+   ],
+   "dialogScroll": [
+    390,
+    390
+   ],
+   "paper": {
+    "x": 0,
+    "y": 0,
+    "w": 390,
+    "h": 844,
+    "b": 844,
+    "r": 390
+   },
+   "logScroll": [
+    366,
+    366
+   ],
+   "logScrollTop": [
+    57,
+    479,
+    422
+   ],
+   "rows": 8,
+   "rowHeights": [
+    16,
+    17,
+    67,
+    16,
+    17,
+    45,
+    178,
+    67
+   ],
+   "denial": {
+    "text": "Denied: gh pr view 42 — Permission to us",
+    "h": 16,
+    "lh": 16,
+    "fs": "12px",
+    "sw": 792,
+    "cw": 366,
+    "color": "rgb(154, 103, 0)"
+   },
+   "warn": {
+    "x": 12,
+    "y": 73,
+    "w": 366,
+    "h": 48,
+    "b": 121,
+    "r": 378,
+    "text": "Not in auto mode (default), may wait for permission"
+   },
+   "input": {
+    "x": 12,
+    "y": 647,
+    "w": 366,
+    "h": 96,
+    "b": 743,
+    "r": 378
+   },
+   "textarea": {
+    "x": 26,
+    "y": 664,
+    "w": 338,
+    "h": 63,
+    "b": 727,
+    "r": 364
+   },
+   "taClipped": false,
+   "buttons": [
+    {
+     "text": "Close",
+     "x": 338,
+     "y": 4,
+     "w": 44,
+     "h": 44,
+     "b": 48,
+     "r": 382
+    },
+    {
+     "text": "Open conversation",
+     "x": 172,
+     "y": 759,
+     "w": 134,
+     "h": 48,
+     "b": 807,
+     "r": 306
+    },
+    {
+     "text": "Send",
+     "x": 314,
+     "y": 759,
+     "w": 64,
+     "h": 48,
+     "b": 807,
+     "r": 378
+    },
+    {
+     "text": "Copy JSON",
+     "x": 12,
+     "y": 1046,
+     "w": 88,
+     "h": 48,
+     "b": 1094,
+     "r": 100
+    }
+   ],
+   "regions": {
+    "log": {
+     "x": 12,
+     "y": 201,
+     "w": 366,
+     "h": 422,
+     "b": 623,
+     "r": 378
+    },
+    "input": {
+     "x": 12,
+     "y": 647,
+     "w": 366,
+     "h": 96,
+     "b": 743,
+     "r": 378
+    },
+    "actions": {
+     "x": 12,
+     "y": 751,
+     "w": 366,
+     "h": 56,
+     "b": 807,
+     "r": 378
+    }
+   },
+   "overlaps": {
+    "logInput": false,
+    "logActions": false,
+    "inputActions": false
+   },
+   "overflowing": [
+    "DIV:_row_1h66j_104 _denied_1h66j_117:792>366"
+   ],
+   "inView": {
+    "input": true,
+    "send": [
+     true
+    ]
+   }
+  },
+  "modeWarningKeyboard": {
+   "vp": [
+    390,
+    500
+   ],
+   "docScroll": [
+    390,
+    390
+   ],
+   "dialogScroll": [
+    390,
+    390
+   ],
+   "paper": {
+    "x": 0,
+    "y": 0,
+    "w": 390,
+    "h": 500,
+    "b": 500,
+    "r": 390
+   },
+   "logScroll": [
+    366,
+    366
+   ],
+   "logScrollTop": [
+    363,
+    479,
+    116
+   ],
+   "rows": 8,
+   "rowHeights": [
+    16,
+    17,
+    67,
+    16,
+    17,
+    45,
+    178,
+    67
+   ],
+   "denial": {
+    "text": "Denied: gh pr view 42 — Permission to us",
+    "h": 16,
+    "lh": 16,
+    "fs": "12px",
+    "sw": 792,
+    "cw": 366,
+    "color": "rgb(154, 103, 0)"
+   },
+   "warn": {
+    "x": 12,
+    "y": 73,
+    "w": 366,
+    "h": 48,
+    "b": 121,
+    "r": 378,
+    "text": "Not in auto mode (default), may wait for permission"
+   },
+   "input": {
+    "x": 12,
+    "y": 328,
+    "w": 366,
+    "h": 96,
+    "b": 424,
+    "r": 378
+   },
+   "textarea": {
+    "x": 26,
+    "y": 345,
+    "w": 338,
+    "h": 63,
+    "b": 408,
+    "r": 364
+   },
+   "taClipped": false,
+   "buttons": [
+    {
+     "text": "Close",
+     "x": 338,
+     "y": 4,
+     "w": 44,
+     "h": 44,
+     "b": 48,
+     "r": 382
+    },
+    {
+     "text": "Open conversation",
+     "x": 172,
+     "y": 440,
+     "w": 134,
+     "h": 48,
+     "b": 488,
+     "r": 306
+    },
+    {
+     "text": "Send",
+     "x": 314,
+     "y": 440,
+     "w": 64,
+     "h": 48,
+     "b": 488,
+     "r": 378
+    },
+    {
+     "text": "Copy JSON",
+     "x": 12,
+     "y": 740,
+     "w": 88,
+     "h": 48,
+     "b": 788,
+     "r": 100
+    }
+   ],
+   "regions": {
+    "log": {
+     "x": 12,
+     "y": 201,
+     "w": 366,
+     "h": 116,
+     "b": 317,
+     "r": 378
+    },
+    "input": {
+     "x": 12,
+     "y": 328,
+     "w": 366,
+     "h": 96,
+     "b": 424,
+     "r": 378
+    },
+    "actions": {
+     "x": 12,
+     "y": 432,
+     "w": 366,
+     "h": 56,
+     "b": 488,
+     "r": 378
+    }
+   },
+   "overlaps": {
+    "logInput": false,
+    "logActions": false,
+    "inputActions": false
+   },
+   "overflowing": [
+    "DIV:_row_1h66j_104 _denied_1h66j_117:792>366"
+   ],
+   "inView": {
+    "input": true,
+    "send": [
+     true
+    ]
+   }
+  },
+  "disabledInMenu": true,
+  "disabled": {
+   "ariaDisabled": "true",
+   "opacity": "0.38",
+   "color": "rgb(140, 149, 159)",
+   "rect": {
+    "w": 356,
+    "h": 66.28125
+   },
+   "docScroll": [
+    390,
+    390
+   ]
+  },
+  "settings": {
+   "askSelect": {
+    "x": 14,
+    "y": 376,
+    "w": 184,
+    "h": 36,
+    "r": 198,
+    "b": 412
+   },
+   "selects": [
+    {
+     "id": "check-interval",
+     "text": "Every 5 minutes",
+     "x": 14,
+     "y": -1318,
+     "w": 362,
+     "h": 36,
+     "r": 376,
+     "b": -1283
+    },
+    {
+     "id": "review-timeout",
+     "text": "1 hour",
+     "x": 14,
+     "y": -1158,
+     "w": 83,
+     "h": 36,
+     "r": 97,
+     "b": -1122
+    },
+    {
+     "id": "_r_2h_",
+     "text": "Always",
+     "x": 22,
+     "y": -760,
+     "w": 259,
+     "h": 36,
+     "r": 281,
+     "b": -724
+    },
+    {
+     "id": "_r_2k_",
+     "text": "Default",
+     "x": 22,
+     "y": -696,
+     "w": 259,
+     "h": 36,
+     "r": 281,
+     "b": -660
+    },
+    {
+     "id": "_r_2o_",
+     "text": "When files match",
+     "x": 22,
+     "y": -479,
+     "w": 259,
+     "h": 36,
+     "r": 281,
+     "b": -443
+    },
+    {
+     "id": "_r_2r_",
+     "text": "Default",
+     "x": 22,
+     "y": -415,
+     "w": 259,
+     "h": 36,
+     "r": 281,
+     "b": -379
+    },
+    {
+     "id": "_r_2v_",
+     "text": "Always",
+     "x": 22,
+     "y": -178,
+     "w": 259,
+     "h": 36,
+     "r": 281,
+     "b": -142
+    },
+    {
+     "id": "_r_32_",
+     "text": "Default",
+     "x": 22,
+     "y": -114,
+     "w": 259,
+     "h": 36,
+     "r": 281,
+     "b": -78
+    },
+    {
+     "id": "review-agent-model",
+     "text": "Default",
+     "x": 14,
+     "y": 182,
+     "w": 182,
+     "h": 36,
+     "r": 196,
+     "b": 217
+    },
+    {
+     "id": "_r_27_",
+     "text": "default",
+     "x": 14,
+     "y": 236,
+     "w": 182,
+     "h": 36,
+     "r": 196,
+     "b": 271
+    },
+    {
+     "id": "ask-model",
+     "text": "Sonnet (default)",
+     "x": 14,
+     "y": 376,
+     "w": 184,
+     "h": 36,
+     "r": 198,
+     "b": 412
+    }
+   ],
+   "labels": [
+    {
+     "t": "Review agent",
+     "x": 14,
+     "y": 92,
+     "w": 362,
+     "h": 20,
+     "r": 376,
+     "b": 112
+    },
+    {
+     "t": "Ask Claude",
+     "x": 14,
+     "y": 305,
+     "w": 362,
+     "h": 20,
+     "r": 376,
+     "b": 324
+    }
+   ],
+   "askText": "Sonnet (default)",
+   "docScroll": [
+    390,
+    390
+   ],
+   "rowRect": {
+    "x": 14,
+    "y": 372,
+    "w": 184,
+    "h": 44,
+    "r": 198,
+    "b": 416
+   }
+  }
+ }
+}
