@@ -126,9 +126,10 @@ A window onto your `ws` workspaces and their Claude Code agents, like
   ![Confirming a script on a remote](docs/loop-confirm-script.png)
 - **Ask about a pull request**: Ask Claude, on any pull request in
   Reviews, starts an agent in a new workspace at the PR's head commit
-  (`ask-<repo>-<n>-<sha7>`). It reads the PR's description, discussion
-  and diff with `gh`, and the code around the changes. Then it replies
-  with a summary and waits for your questions. It can't edit files,
+  (`ask-<repo>-<n>-<sha7>`). The app first saves the PR's description,
+  discussion and diff to a file in the workspace. The agent reads that
+  file, replies "ready", and waits for your questions. It reads the code
+  around the changes when a question needs it. It can't edit files,
   commit, push, or post to GitHub. Asking again about the same commit
   opens the same agent
   ([ADR 0051](../docs/adrs/0051-desktop-open-workspace-and-ask-about-pr.md)).

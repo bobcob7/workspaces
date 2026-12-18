@@ -209,6 +209,24 @@ ws claude --json --name ask-<repo>-<n>-<sha7> <repo>@<head sha> -- \
   `claude --bg` session, and launching with `explorer` and `xdg-open`.
   These are manual test-plan items.
 
+## Amendments (2026-12-18)
+
+Ask no longer passes `--permission-mode default`. It starts in the mode that
+other agents use, which is auto on current Claude Code. The inline settings
+(deny and allow lists, `denyInsteadOfPrompting`, `autoMode`) are unchanged and
+now hold Ask's rules alone: the `--allowedTools` and `--disallowedTools` flags
+in the command above are gone. The smoke results are in
+[smoke-results-auto.md](../design/ask-phase1/smoke-results-auto.md), and the
+follow-up is in [ask-followup](../design/ask-followup/README.md).
+
+The startup prompt no longer asks for a summary or for the changed files. The
+app gathers the pull request's text into a context directory before the
+session starts (`ws review context`). The agent reads
+`.ws-context/untrusted.md`, replies with only "ready", and then waits. So the
+prompt text and the "gh pr view" and "short summary" description above no
+longer apply. The decision itself stands: Ask is read-only and answers
+questions.
+
 ## References
 
 [^env]: `desktop/src-tauri/src/env.rs`, `resolve_path`: "Returns the user's login-shell PATH, followed by this process's PATH and the usual install locations of `ws` and `claude`". Read 2026-11-06 at commit 599c8ba.
