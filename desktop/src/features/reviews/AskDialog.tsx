@@ -78,7 +78,7 @@ const ConversationRow = ({ row, about, first }: { readonly row: Row; readonly ab
   return null;
 };
 
-const isReadyRow = (row: Row | undefined): boolean => row?.kind === "message" && row.item.kind === "assistant" && isReadyReply(row.item.text);
+const isReadyRow = (row: Row): boolean => row?.kind === "message" && row.item.kind === "assistant" && isReadyReply(row.item.text);
 
 /** The conversation so far, scrolled to the bottom while the reader is there. */
 const AskConversation = ({ dialog }: { readonly dialog: AskDialogState }): JSX.Element | null => {
@@ -93,10 +93,10 @@ const AskConversation = ({ dialog }: { readonly dialog: AskDialogState }): JSX.E
   if (items === undefined || items.length === 0) return null;
   const rows = toRows(items);
   const firstUser = rows.findIndex((row) => row.kind === "message" && row.item.kind === "user");
-  // The startup "ready" reply is the session's first text, before any question: it is the phase's news, not an answer.
-  const secondUser = rows.findIndex((row, i) => i > firstUser && row.kind === "message" && row.item.kind === "user");
-  const firstText = rows.findIndex((row) => row.kind === "message" && row.item.kind === "assistant");
-  const readyReply = firstText !== -1 && (secondUser === -1 || firstText < secondUser) && isReadyRow(rows[firstText]) ? firstText : -1;
+  // The startup "ready" reply is the phase's news, not an answer. A question queued during the startup turn is stamped
+  // before that reply, so every "ready" row before the first other assistant text is hidden.
+  const firstOther = rows.findIndex((row) => row.kind === "message" && row.item.kind === "assistant" && !isReadyReply(row.item.text));
+  const hidden = (row: Row, i: number): boolean => isReadyRow(row) && (firstOther === -1 || i < firstOther);
   return (
     <div
       ref={list}
@@ -109,7 +109,7 @@ const AskConversation = ({ dialog }: { readonly dialog: AskDialogState }): JSX.E
       }}
     >
       {rows.map((row, i) =>
-        i === readyReply ? null : (
+        hidden(row, i) ? null : (
           <ConversationRow key={row.kind === "tool" ? row.use.id : row.kind === "message" ? row.item.id : i} row={row} about={dialog.about} first={i === firstUser} />
         ),
       )}

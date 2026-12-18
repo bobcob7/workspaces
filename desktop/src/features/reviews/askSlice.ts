@@ -41,6 +41,8 @@ export interface AskDialogState {
 export interface AskClosed {
   readonly started: AskStarted;
   readonly marks: Readonly<Partial<Record<AskMark, number>>>;
+  /** A question was sent or held when the dialog closed: its answer is still worth watching for. */
+  readonly asked: boolean;
 }
 
 export interface AskState {
@@ -63,7 +65,11 @@ const initialState: AskState = { dialog: null, closed: null };
 
 /** The agent the first-token watch follows: the open dialog's, else the one it left behind. */
 const tracked = (state: AskState): AskClosed | null => {
-  if (state.dialog !== null) return state.dialog.started === null ? null : { started: state.dialog.started, marks: state.dialog.marks };
+  if (state.dialog !== null) {
+    return state.dialog.started === null
+      ? null
+      : { started: state.dialog.started, marks: state.dialog.marks, asked: state.dialog.sent || state.dialog.held !== null };
+  }
   return state.closed;
 };
 
@@ -103,8 +109,9 @@ export const isReadyReply = (text: string): boolean => /^ready\.?$/i.test(text.t
  *   own order and clock are used rather than the moment the dialog sent the
  *   question: ws send can take a second to deliver, and the held case is only
  *   known to the transcript.
- * Stops when another agent's ask opens. Closing the dialog does not stop it:
- * the marks are kept against the agent, not the dialog.
+ * Stops when another agent's ask opens. Closing the dialog does not stop it
+ * while a question was sent or held (the marks are kept against the agent), but
+ * a dialog closed with no question stops it once the idle mark is in.
  */
 export const watchFirstToken = createAppThunk<void, void>("ask/watchFirstToken", async (_arg, { extra, getState, dispatch }) => {
   const track = tracked(getState().ask);
@@ -137,7 +144,8 @@ export const watchFirstToken = createAppThunk<void, void>("ask/watchFirstToken",
           idleSeen = true;
           dispatch(askMarked({ mark: "ready_for_input", at }));
           marked = true;
-        } else if (item.kind === "assistant" && questionAt !== null && at >= questionAt && !answered) {
+        } else if (item.kind === "assistant" && questionAt !== null && at >= questionAt && !answered && !isReadyReply(item.text)) {
+          // A question queued during the startup turn is stamped before the turn's own "ready" reply: that reply is not its answer.
           answered = true;
           dispatch(askMarked({ mark: "first_answer", at }));
           marked = true;
@@ -146,6 +154,9 @@ export const watchFirstToken = createAppThunk<void, void>("ask/watchFirstToken",
       if (marked) void dispatch(recordAskTimings());
       // A question merged into the startup turn is answered before the turn ends: wait for the idle mark too.
       if (answered && idleSeen) return;
+      // Closed without a question, and idle seen: nothing more to wait for.
+      const now = getState().ask;
+      if (idleSeen && now.dialog === null && now.closed?.asked === false) return;
     } catch {
       // A transcript that can't be read yet is retried until the window ends.
     }
@@ -270,7 +281,9 @@ const askSlice = createSlice({
         state.dialog.hidden = true;
         return;
       }
-      state.closed = state.dialog?.started ? { started: state.dialog.started, marks: state.dialog.marks } : null;
+      state.closed = state.dialog?.started
+        ? { started: state.dialog.started, marks: state.dialog.marks, asked: state.dialog.sent || state.dialog.held !== null }
+        : null;
       state.dialog = null;
     },
     askDialogShown: (state) => {

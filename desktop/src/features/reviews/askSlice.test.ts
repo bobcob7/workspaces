@@ -13,6 +13,7 @@ import {
   askDialogOpened,
   askDialogShown,
   askDraftChanged,
+  askQuestionHeld,
   askStartFailed,
   askStartSucceeded,
   firstAnswerPoll,
@@ -266,12 +267,34 @@ describe("watchFirstToken", () => {
     void watch;
   });
 
-  it("keeps polling after the dialog closes and records both marks", async () => {
-    const { api, store, watch } = watching([[], [user("u1", 0.5), turnEnd("t1", 12), user("u2", 13), assistant("a1", 15)]]);
+  it("marks first_answer from the real answer when the queued question is followed by the startup 'ready'", async () => {
+    const { store, watch } = watching([[user("u1", 0.5, "prompt"), user("u2", 1.4, "what changed?"), assistant("a1", 13, "ready"), turnEnd("t1", 14), assistant("a2", 20, "Two files.")]]);
+    await vi.advanceTimersByTimeAsync(10);
+    await watch;
+    expect(store.getState().ask.dialog?.marks.first_answer).toBe(Date.parse(T(20)));
+    expect(store.getState().ask.dialog?.marks.ready_for_input).toBe(Date.parse(T(14)));
+  });
+
+  it("stops polling once closed with no question sent or held, after the idle mark", async () => {
+    const { api, store, watch } = watching([[user("u1", 0.5)], [], [turnEnd("t1", 12)]]);
     await vi.advanceTimersByTimeAsync(10);
     store.dispatch(askDialogClosed());
+    await vi.advanceTimersByTimeAsync(firstAnswerPoll * 2);
+    await watch;
+    expect(store.getState().ask.closed?.marks.ready_for_input).toBe(Date.parse(T(12)));
+    const calls = vi.mocked(api.readTranscript).mock.calls.length;
+    await vi.advanceTimersByTimeAsync(10 * firstAnswerPoll);
+    expect(api.readTranscript).toHaveBeenCalledTimes(calls);
+    expect(calls).toBe(3);
+  });
+
+  it("keeps polling after the dialog closes with a held question and records both marks", async () => {
+    const { api, store, watch } = watching([[], [user("u1", 0.5), turnEnd("t1", 12)], [user("u2", 13), assistant("a1", 15)]]);
+    await vi.advanceTimersByTimeAsync(10);
+    store.dispatch(askQuestionHeld("q"));
+    store.dispatch(askDialogClosed());
     expect(store.getState().ask.dialog).toBeNull();
-    await vi.advanceTimersByTimeAsync(firstAnswerPoll);
+    await vi.advanceTimersByTimeAsync(firstAnswerPoll * 2);
     await watch;
     expect(store.getState().ask.closed?.marks.first_answer).toBe(Date.parse(T(15)));
     expect(api.askTimingsRecord).toHaveBeenCalledWith(started.id, expect.objectContaining({ first_answer: Date.parse(T(15)), ready_for_input: Date.parse(T(12)) }));
