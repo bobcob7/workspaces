@@ -47,12 +47,23 @@ repo, and name it only with the spec `<repo>@cache:<name>`.
    published branch. `repo@name` never looks in `refs/ws/branches/`, so an
    upstream branch is never shadowed. The part after `cache:` follows the
    ordinary ref rules: non-empty, no leading `-`, no `@{`, and no further `:`.
+   The name is also checked with `git check-ref-format` when it is resolved,
+   so a name such as `x~3`, `x^` or `x..y` is rejected and never evaluated
+   as a revision.
 2. **Publish.** `ws machine publish [--repo <REPO>] [--force] <NAME>` pushes
    HEAD of the caller's checkout to `refs/ws/branches/<NAME>`. The publish
    is fast-forward only unless `--force` is given. It runs under the repo's
-   exclusive cache lock.
+   exclusive cache lock. A push git rejects, whether as a non-fast-forward
+   or because the cache holds commits the checkout lacks ("fetch first"),
+   fails the publish.
 3. **Owner.** The publishing workspace's id is stored in the cached repo's
-   git config as `ws-branch.<name>.owner`.
+   git config as `ws-branch.<name>.owner`. The owner is written before the
+   push, and a failed push restores the previous owner (or removes the
+   record if there was none), so a failed publish leaves nothing behind and
+   a published branch never lacks an owner. A branch that has a different
+   owner can't be published to without `--force`, which transfers ownership
+   to the publisher; a branch with no recorded owner, or the same owner,
+   publishes as usual.
 4. **Tracking.** A workspace started from `cache:<name>` checks out a local
    branch `<name>`, fetched from the cache's copy into
    `refs/remotes/cache-published/<name>`, not `refs/remotes/cache/<name>`
@@ -131,10 +142,9 @@ What it is: publish with `git push origin`.
   spelling reads a published branch.
 - `ws cache prune` now also deletes published branches. Its output and JSON
   gain a `branches` list.
-- A publish that succeeds in pushing but then fails to record the owner
-  returns an error, and the branch is published without an owner. Such a
-  branch is kept by no workspace, so prune may delete it. Republishing the
-  same name repairs it, because the owner is written again.
+- A publish by a workspace that doesn't own the branch fails with
+  `git_failed` unless `--force` is given, which takes the branch over. An
+  invalid branch name is a usage error.
 - Remote environments are not covered. Publishing from one environment to
   another is tracked in #185.
 - The code follows this decision in `internal/cache/branches.go`,
@@ -144,6 +154,5 @@ What it is: publish with `git push origin`.
 
 ## References
 
-Design and task breakdown: `docs/design/cache-branches/tasks.md`, issue
-bobcob7/workspaces#184. Related: [0007](0007-repo-spec-syntax-and-resolution.md),
+Issue bobcob7/workspaces#184. Related: [0007](0007-repo-spec-syntax-and-resolution.md),
 [0008](0008-repository-cache.md) (writes to the cached repo take its exclusive lock).

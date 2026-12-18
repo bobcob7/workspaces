@@ -354,7 +354,7 @@ For people and the desktop app, not agents:
   - `ws llm cache resolve`: resolve specs to canonical repo ids
   - `ws llm cache path`: a cached repo's directory
   - `ws llm cache remove`: delete cached repos
-  - `ws llm cache prune`: delete commit refs no workspace uses
+  - `ws llm cache prune`: delete commit refs and published branches no workspace uses
 - `ws llm config`: config.toml's settings, and its subcommands:
   - `ws llm config list`: every setting, with its value and default
   - `ws llm config get`: one setting
