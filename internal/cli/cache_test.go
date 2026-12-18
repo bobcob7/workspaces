@@ -311,13 +311,13 @@ func TestApp_cachePrune(t *testing.T) {
 		app, stdout, _ := newCacheApp(pruning())
 		app.global.json = true
 		require.NoError(t, app.cachePrune(t.Context(), false))
-		assert.JSONEq(t, `{"refs":[{"id":"github.com/bobcob7/buff-bear","commit":"abc"}],"reviews":[],"warnings":[]}`, stdout.String())
+		assert.JSONEq(t, `{"refs":[{"id":"github.com/bobcob7/buff-bear","commit":"abc"}],"branches":[],"reviews":[],"warnings":[]}`, stdout.String())
 	})
 	t.Run("nothing to prune is an empty list", func(t *testing.T) {
 		app, stdout, _ := newCacheApp(stubCache())
 		app.global.json = true
 		require.NoError(t, app.cachePrune(t.Context(), false))
-		assert.JSONEq(t, `{"refs":[],"reviews":[],"warnings":[]}`, stdout.String())
+		assert.JSONEq(t, `{"refs":[],"branches":[],"reviews":[],"warnings":[]}`, stdout.String())
 	})
 	t.Run("a workspace check failure stops it", func(t *testing.T) {
 		m := pruning()
@@ -353,7 +353,7 @@ func TestApp_cachePrune(t *testing.T) {
 		kept, gone := reviewsOf(t, app)
 		app.global.json = true
 		require.NoError(t, app.cachePrune(t.Context(), false))
-		assert.JSONEq(t, `{"refs":[],"reviews":[{"id":"github.com/bobcob7/gone","path":`+strconv.Quote(gone)+`}],"warnings":[]}`, stdout.String())
+		assert.JSONEq(t, `{"refs":[],"branches":[],"reviews":[{"id":"github.com/bobcob7/gone","path":`+strconv.Quote(gone)+`}],"warnings":[]}`, stdout.String())
 		assert.NoDirExists(t, gone)
 		assert.DirExists(t, kept)
 	})
@@ -371,6 +371,71 @@ func TestApp_cachePrune(t *testing.T) {
 		_, gone := reviewsOf(t, app)
 		require.ErrorIs(t, app.cachePrune(t.Context(), false), errTest)
 		assert.DirExists(t, gone)
+	})
+}
+
+// branchPruning is a repo cache whose prune finds one published branch,
+// feat/x, and no commit refs.
+func branchPruning() *repoCacheMock {
+	m := stubCache()
+	m.PruneBranchesFunc = func(context.Context, func(cache.Branch) (bool, error), bool) ([]cache.PrunedBranch, error) {
+		return []cache.PrunedBranch{{ID: testID(), Name: "feat/x", Commit: "abc"}}, nil
+	}
+	return m
+}
+
+func TestApp_cachePruneBranches(t *testing.T) {
+	t.Run("asks the workspaces whether a branch is used", func(t *testing.T) {
+		m := branchPruning()
+		app, _, _ := newCacheApp(m)
+		workspacesOf(t, app).UsesBranchFunc = func(id, name, owner string) (bool, error) {
+			return id == testID().String() && name == "feat/x" && owner == "buff", nil
+		}
+		require.NoError(t, app.cachePrune(t.Context(), false))
+		require.Len(t, m.PruneBranchesCalls(), 1)
+		keep := m.PruneBranchesCalls()[0].Keep
+		used, err := keep(cache.Branch{ID: testID(), Name: "feat/x", Owner: "buff"})
+		require.NoError(t, err)
+		assert.True(t, used)
+		used, err = keep(cache.Branch{ID: testID(), Name: "feat/y", Owner: "buff"})
+		require.NoError(t, err)
+		assert.False(t, used)
+	})
+	t.Run("a workspace check failure stops it", func(t *testing.T) {
+		m := branchPruning()
+		app, _, _ := newCacheApp(m)
+		workspacesOf(t, app).UsesBranchFunc = func(string, string, string) (bool, error) { return false, errTest }
+		require.NoError(t, app.cachePrune(t.Context(), false))
+		_, err := m.PruneBranchesCalls()[0].Keep(cache.Branch{ID: testID(), Name: "feat/x"})
+		require.ErrorIs(t, err, errTest)
+		assert.ErrorContains(t, err, "not pruning")
+	})
+	t.Run("text names the cache spec", func(t *testing.T) {
+		app, stdout, _ := newCacheApp(branchPruning())
+		require.NoError(t, app.cachePrune(t.Context(), false))
+		assert.Equal(t, "pruned branch  github.com/bobcob7/buff-bear  cache:feat/x  abc\n", stdout.String())
+	})
+	t.Run("text for a dry run", func(t *testing.T) {
+		m := branchPruning()
+		app, stdout, _ := newCacheApp(m)
+		require.NoError(t, app.cachePrune(t.Context(), true))
+		require.Len(t, m.PruneBranchesCalls(), 1)
+		assert.True(t, m.PruneBranchesCalls()[0].DryRun)
+		assert.Equal(t, "would prune branch  github.com/bobcob7/buff-bear  cache:feat/x  abc\n", stdout.String())
+	})
+	t.Run("JSON lists the branches", func(t *testing.T) {
+		app, stdout, _ := newCacheApp(branchPruning())
+		app.global.json = true
+		require.NoError(t, app.cachePrune(t.Context(), false))
+		assert.JSONEq(t, `{"refs":[],"branches":[{"id":"github.com/bobcob7/buff-bear","name":"feat/x","commit":"abc"}],"reviews":[],"warnings":[]}`, stdout.String())
+	})
+	t.Run("prune failure gets a code", func(t *testing.T) {
+		m := stubCache()
+		m.PruneBranchesFunc = func(context.Context, func(cache.Branch) (bool, error), bool) ([]cache.PrunedBranch, error) {
+			return nil, &git.CommandError{Args: []string{"update-ref"}, Err: errTest}
+		}
+		app, _, _ := newCacheApp(m)
+		requireCode(t, codeGitFailed, app.cachePrune(t.Context(), false))
 	})
 }
 

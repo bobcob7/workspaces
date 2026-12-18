@@ -209,6 +209,13 @@ every ref is kept while a workspace is being created, since it may be about
 to check one out. If a workspace record can't be read, nothing is pruned,
 since that workspace might use one of the refs.
 
+Then delete the branches published with
+[`ws machine publish`](ws-machine.md#ws-machine-publish) (`refs/ws/branches/*`)
+that no workspace uses. A branch is kept while the workspace that published
+it exists, while a workspace was started from it, and while a workspace is
+being created. Like commit refs, nothing is pruned if a workspace record
+can't be read.
+
 Then delete the stored reviews of every repo that is no longer cached:
 `reviews/<host>/<owner>/<name>/`, with every commit's submissions
 ([0039](../adrs/0039-ws-review-command.md), [state](../state.md#reviews)).
@@ -220,11 +227,13 @@ pruned reviews  github.com/bobcob7/old-repo  /Users/me/Library/Application Suppo
 
 $ ws cache prune --json -n
 { "refs": [ { "id": "github.com/bobcob7/buff-bear", "commit": "9b1d22a0c7…" } ],
+  "branches": [ { "id": "github.com/bobcob7/buff-bear", "name": "feat/x", "commit": "3f2a9c1e4b…" } ],
   "reviews": [ { "id": "github.com/bobcob7/old-repo", "path": "/…/reviews/github.com/bobcob7/old-repo" } ],
   "warnings": [] }
 ```
 
-With `-n`, text output says `would prune` instead.
+With `-n`, text output says `would prune` instead. A pruned branch is
+printed as `pruned branch  <id>  cache:<name>  <commit>`.
 
 | Option            | Description                                  |
 | ----------------- | -------------------------------------------- |
