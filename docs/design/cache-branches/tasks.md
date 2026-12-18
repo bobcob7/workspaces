@@ -168,3 +168,80 @@ Depends on: T1, T2. Files: `internal/cli/machine_publish.go` (new), `machine_pub
 
 Verify: `go build ./... && go test -p 2 ./internal/cli ./internal/cache ./internal/workspace ./internal/repo`,
 `go tool golangci-lint run ./internal/...` on the changed packages.
+
+---
+
+## T4: fixes from the whole-branch `ws review` of PR #186
+
+Depends on: T1-T3 (merged). Base and branch as given. Make these changes, tests first,
+one commit per group, all on your task branch. Group order is the commit order.
+
+### A. `internal/cache/branches.go` and `ref.go` (+ tests)
+
+1. **"fetch first" rejection.** `Publish` maps only a stderr containing `non-fast-forward` to
+   `ErrNotFastForward`. When the cache has commits the pushing checkout lacks, git says
+   `[rejected] ... (fetch first)`. Treat any `[rejected]` push as `ErrNotFastForward`
+   (match `[rejected]` in `CommandError.Stderr`). Test both rejections for real: one amend
+   (non-fast-forward), one where a second clone published first and this one never fetched
+   (fetch first).
+2. **Owner before push.** Write `ws-branch.<name>.owner` BEFORE the push. If the push fails,
+   restore the previous owner (or remove the section if there was none), so a failed publish
+   leaves nothing behind. A failure after a successful push can then no longer leave an
+   ownerless published branch. Test: push failure leaves no owner and no ref; owner write
+   failure (mock git) never pushes.
+3. **No silent takeover.** If the branch already has an owner different from `owner`, `Publish`
+   fails with a new exported `ErrNotOwner` unless `force`, which transfers ownership.
+   Message names the current owner. Same owner or no recorded owner: proceed as now. Test all
+   four cases.
+4. **Validate on resolve.** `resolvePublished` must reject a name that fails
+   `git check-ref-format refs/ws/branches/<name>` (so `x~3`, `x^`, `x..y` are never evaluated
+   as revisions), returning an error wrapping the new exported `ErrInvalidBranchName`.
+   `checkBranchName` (used by `Publish`) also wraps `ErrInvalidBranchName`; keep the message
+   text `invalid cache branch name`. Test `ResolveRef(..., "cache:x~3")` against a cache that
+   has `x` published.
+5. **Don't swallow the owner-record delete error.** In the prune delete, `git config
+   --remove-section` exits with status 128 and a `no such section` message when the section is
+   absent; ignore only that case and return every other error. Test the absent-section case
+   (ignored) and another failure (mock git returning an error is returned).
+6. **Lock tests.** Hold `c.lock(ctx, id)` from the test, then call `Publish` and
+   `PruneBranches` with a context that times out after ~200 ms: each must return the context
+   error without having pushed or deleted anything. This pins that both take the exclusive
+   lock. For `PruneBranches`, also assert `keep` is never called while the lock is held by
+   someone else.
+
+### B. `internal/cli` (+ tests)
+
+7. `machinePublish`: `errors.Is(err, cache.ErrInvalidBranchName)` -> `newError(codeUsage, err)`;
+   `ErrNotOwner` -> `newError(codeGitFailed, err)` like `ErrNotFastForward`. No new error codes.
+   Make `ws-machine-publish.md`'s exit-code table and `docs/tools/ws-machine.md` match exactly
+   (usage for an invalid name; `git_failed` for not-fast-forward and not-owner, with `--force`
+   as the remedy; `repo_not_found`, `repo_ambiguous` for `--repo`, `outside_workspace`).
+8. `cachePrune`: `PruneBranches` returns the branches deleted before a failure. When
+   `PruneBranches` errors, still return/print what was pruned (JSON and text) before
+   returning the error, the same way `Prune`'s partial results are handled. Test the partial
+   case. (Check what `Prune` does with partial results first and mirror it.)
+
+### C. `internal/workspace` (+ tests)
+
+9. Name the string `"refs/remotes/cache-published/"` as a constant used by both the fetch refspec
+   and the switch, and the remote name `"cache"` where it is repeated in `trackPublished` /
+   `fetchPublished`. Add tests that fail each of the three error returns in `trackPublished`
+   (the switch, `branch.<n>.remote`, `branch.<n>.merge`) using the mock git the existing
+   `copyFromCache` tests use.
+
+### D. Docs
+
+10. `internal/cli/guides/ws.md`: the `ws llm cache prune` index line must read "delete commit refs
+    and published branches no workspace uses".
+11. `docs/tools/ws-machine.md`: the section says "Exit codes are in Errors" but the Errors table has
+    no publish rows. Add the rows (as in item 7).
+12. `docs/adrs/0097-cache-published-branches.md`: record the ownership rule (a different owner needs
+    `--force`, which transfers it), that the owner is written before the push and restored on
+    failure, and that the name is validated on resolve. Replace the earlier "owner write fails
+    after push" note, which no longer applies.
+13. **Delete `docs/design/cache-branches/` in the last commit** (it is a prompt for coding agents,
+    not design documentation, and the ADR holds the design). `git rm -r` it.
+
+Verify: `go build ./... && go test -p 2 ./internal/cli ./internal/cache ./internal/workspace ./internal/repo`,
+then `go tool golangci-lint run ./internal/...`, and `make build fakes` followed by
+`go test -tags e2e -p 2 ./e2e/...` once at the end.
