@@ -13,7 +13,7 @@ import {
   askDialogOpened,
   askDialogShown,
   askDraftChanged,
-  askQuestionHeld,
+  askSent,
   askStartFailed,
   askStartSucceeded,
   firstAnswerPoll,
@@ -288,10 +288,10 @@ describe("watchFirstToken", () => {
     expect(calls).toBe(3);
   });
 
-  it("keeps polling after the dialog closes with a held question and records both marks", async () => {
+  it("keeps polling after the dialog closes with a question sent and records both marks", async () => {
     const { api, store, watch } = watching([[], [user("u1", 0.5), turnEnd("t1", 12)], [user("u2", 13), assistant("a1", 15)]]);
     await vi.advanceTimersByTimeAsync(10);
-    store.dispatch(askQuestionHeld("q"));
+    store.dispatch(askSent());
     store.dispatch(askDialogClosed());
     expect(store.getState().ask.dialog).toBeNull();
     await vi.advanceTimersByTimeAsync(firstAnswerPoll * 2);
