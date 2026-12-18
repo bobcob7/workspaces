@@ -537,8 +537,10 @@ type cachePruneReviewJSON struct {
 // created from (ADR 0097), then the reviews of repos no longer cached (ADR
 // 0039). The workspaces are checked while each repo is locked, so a
 // workspace being created meanwhile keeps its commit or branch. If a
-// workspace record can't be read, pruning stops, since that workspace might
-// use one.
+// workspace record can't be read, pruning of a commit ref stops, since that
+// workspace might use one. For a branch it stops too, unless the branch's
+// owner workspace still exists: UsesBranch finds the owner before it reads
+// later records, and keeps the branch.
 func (a *App) cachePrune(ctx context.Context, dryRun bool) error {
 	keep := func(id repo.ID, commit string) (bool, error) {
 		used, err := a.workspaces.UsesCommit(id.String(), commit)

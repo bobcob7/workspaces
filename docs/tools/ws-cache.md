@@ -213,8 +213,9 @@ Then delete the branches published with
 [`ws machine publish`](ws-machine.md#ws-machine-publish) (`refs/ws/branches/*`)
 that no workspace uses. A branch is kept while the workspace that published
 it exists, while a workspace was started from it, and while a workspace is
-being created. Like commit refs, nothing is pruned if a workspace record
-can't be read.
+being created. A workspace record that can't be read stops pruning of a
+branch, unless the branch's owner workspace still exists: that is found
+before later records are read, and it keeps the branch.
 
 Then delete the stored reviews of every repo that is no longer cached:
 `reviews/<host>/<owner>/<name>/`, with every commit's submissions

@@ -13,8 +13,10 @@ a workspace record can't be read, nothing is pruned.
 Then it deletes `refs/ws/branches/*` branches published with `ws machine
 publish` that no workspace uses. A branch is kept while the workspace that
 published it exists, while any workspace was started from it (`cache:<name>`
-in its record), and while a workspace is being created. As with commit refs,
-nothing is pruned if a workspace record can't be read.
+in its record), and while a workspace is being created. A workspace record
+that can't be read stops pruning of a branch, unless the branch's owner
+workspace still exists: that is found before later records are read, and it
+keeps the branch.
 
 Then it deletes the stored reviews (`$CONFIG_DIR/reviews/`) of every repo
 that is no longer cached.
