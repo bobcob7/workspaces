@@ -157,12 +157,30 @@ func scpColon(s string) (int, bool) {
 	return colon, true
 }
 
-// validateRef applies the rules ADR 0007 relies on: git forbids the bare
+// CacheRefPrefix marks a ref that names a branch published to the cache, as
+// in repo@cache:<name>. Only this spelling reaches published branches, so a
+// bare repo@name never shadows an upstream branch.
+const CacheRefPrefix = "cache:"
+
+// validateRef applies validateRefName to a ref. A published branch's name is
+// the part after CacheRefPrefix, which must not be empty.
+func validateRef(ref string) error {
+	name, published := strings.CutPrefix(ref, CacheRefPrefix)
+	if !published {
+		return validateRefName(ref)
+	}
+	if name == "" {
+		return fmt.Errorf("empty name after %q", CacheRefPrefix)
+	}
+	return validateRefName(name)
+}
+
+// validateRefName applies the rules ADR 0007 relies on: git forbids the bare
 // ref "@", the sequence "@{", and ":". It also rejects a leading "-", which
 // git refuses in branch names and which would read as an option when the
 // ref is passed to git. Everything else is left to git when the ref is
 // resolved.
-func validateRef(ref string) error {
+func validateRefName(ref string) error {
 	switch {
 	case ref == "":
 		return errors.New("empty ref after @")
