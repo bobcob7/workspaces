@@ -9,10 +9,14 @@ Ask now starts in auto mode, and its startup prompt only loads the context and r
 - **Auto mode (T1).** Ask no longer passes `--permission-mode default`. It starts in the same mode as other agents: auto on current Claude Code. The inline `--settings` is unchanged: the deny list, `denyInsteadOfPrompting`, `autoMode` and the handbook fetch allow.
 - **Ready startup (T1).** The startup prompt reads `.ws-context/untrusted.md` and replies with only the word "ready", then waits. It no longer asks for a pull request summary or for the changed files up front. Questions come after that. Context directories get a per-process counter in their name, so two starts in the same millisecond no longer collide.
 - **Dialog marks (T2).** `ready_for_input` now means the session is idle: the first turn has ended. It is separate from `ipc_returned`. `first_answer` is the first answer after the person's first question. The startup "ready" reply is hidden from the answer area. The idle step is labelled "Ready for a question (session idle)".
+- **Transcript item.** The transcript parser now emits a `turnEnd` item for every `system/turn_duration` line, in every conversation view, not only Ask. It carries an id and the line's timestamp (`at` is null when the line has none). `rows.ts` skips it, so no view shows a row for it. Anything else that reads `ConversationItem` sees a new kind. Before, those lines produced nothing.
+- **Watch window.** The timing watch (`watchAskMarks`, formerly `watchFirstToken`) now lasts 15 minutes, not 180 s, because `first_answer` waits for the person to type. It stops early when the dialog closes with no question sent or held and the idle mark is in.
+- **Mark rename.** `first_token` is now `first_answer` in the desktop and in the UI. The Rust side still accepts `first_token` on record, so an old client or file keeps working; the UI does not display it.
+- **The "ready" reply.** Only a "ready" reply before the first turn end is the startup reply, hidden from the dialog and skipped for `first_answer`. A later answer that is exactly "Ready" is a real answer. The startup prompt is the first user item of a new agent's transcript, whatever its timestamp.
 
 ## Why
 
-The summary prompt made the startup turn long. The diagnosis (artifact `art-18f6343e`) measured 17.2 s from start to an idle session. About 12 s of that was the summary the model wrote before it waited. Ask design and diagnosis are also in artifact `art-cdec97c2`.
+The summary prompt made the startup turn long. The diagnosis (artifact `art-18f6343e`) measured 17.2 s from start to an idle session. The diagnosis estimated that most of that was the summary the model wrote before it waited. The measured saving is smaller: idle after startup went from 17.2 s to 11.2 s, about 6 s (see Results). Ask design and diagnosis are also in artifact `art-cdec97c2`.
 
 The stopgap parked on permission prompts in default mode, so it could not answer questions unattended. Auto mode with the deny lists is what the phase 1 design planned for the flip.
 

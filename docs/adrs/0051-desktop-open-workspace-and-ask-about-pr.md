@@ -219,12 +219,15 @@ in the command above are gone. The smoke results are in
 [smoke-results-auto.md](../design/ask-phase1/smoke-results-auto.md), and the
 follow-up is in [ask-followup](../design/ask-followup/README.md).
 
-The startup prompt no longer asks for a summary or for the changed files. The
-app gathers the pull request's text into a context directory before the
-session starts (`ws review context`). The agent reads
-`.ws-context/untrusted.md`, replies with only "ready", and then waits. So the
-prompt text and the "gh pr view" and "short summary" description above no
-longer apply. The decision itself stands: Ask is read-only and answers
+The startup prompt no longer asks for a summary or for the changed files. With
+a `ws` that has `review context`, the app gathers the pull request's text into
+a context directory before the session starts. The agent reads
+`.ws-context/untrusted.md`, replies with only "ready", and then waits. So on
+that route the prompt text and the "gh pr view" and "short summary" description
+above no longer apply. On an older `ws` (`review context` fails with `usage`)
+Ask falls back to the plain prompt, which still has the agent read the pull
+request with `gh pr view` and `gh pr diff`; it also ends with "ready" and asks
+for no summary. The decision itself stands: Ask is read-only and answers
 questions.
 
 ## References

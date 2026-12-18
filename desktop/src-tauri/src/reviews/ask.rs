@@ -376,7 +376,6 @@ mod tests {
         ]
         .join("\n");
         assert_eq!(prompt(&about(REPO, HEAD)), expected);
-        assert!(!expected.contains("summary"));
     }
 
     #[test]
@@ -487,12 +486,19 @@ mod tests {
             "When you've done that, reply with only the word \"ready\" and nothing else. Then wait for my questions. Read the changed files and the code around them only when a question needs them, and answer with file and line references.",
         ]
         .join("\n");
-        let text = prompt_with_context(&about(REPO, HEAD), "T");
-        assert_eq!(text, expected);
-        assert!(
-            !text.contains("summary"),
-            "the prompt asks for a summary: {text}"
-        );
+        assert_eq!(prompt_with_context(&about(REPO, HEAD), "T"), expected);
+    }
+
+    #[test]
+    fn neither_prompt_asks_for_a_summary() {
+        let plain = prompt(&about(REPO, HEAD));
+        let with_context = prompt_with_context(&about(REPO, HEAD), "T");
+        for text in [plain, with_context] {
+            assert!(
+                !text.to_lowercase().contains("summary"),
+                "the prompt asks for a summary: {text}"
+            );
+        }
     }
 
     #[test]
