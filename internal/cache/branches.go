@@ -1,0 +1,238 @@
+package cache
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/bobcob7/workspaces/internal/git"
+	"github.com/bobcob7/workspaces/internal/repo"
+)
+
+// BranchRefPrefix holds branches that workspaces publish to the cache
+// (ADR 0097). Fetch leaves them alone: its refspecs cover only heads and
+// tags.
+const BranchRefPrefix = "refs/ws/branches/"
+
+// ErrNotFastForward means a publish would rewrite a published branch's
+// history. Publishing with force replaces it.
+var ErrNotFastForward = errors.New("not a fast-forward")
+
+// Branch is a branch published to a cached repo.
+type Branch struct {
+	ID     repo.ID
+	Name   string
+	Commit string
+	// Owner is the id of the workspace that published the branch, or empty
+	// for a branch pushed without ws.
+	Owner string
+}
+
+// PublishedBranch is the result of Publish.
+type PublishedBranch struct {
+	Branch Branch
+	// Created is false when the publish moved an existing branch.
+	Created bool
+}
+
+// Publish pushes HEAD of srcDir, a workspace's checkout, to the cache as the
+// published branch name and records owner as its owner. Unless force is set,
+// the publish must fast-forward the branch. It holds the repo's exclusive
+// lock, as writes to the cached repo must (ADR 0008).
+func (c *Cache) Publish(ctx context.Context, id repo.ID, name, srcDir, owner string, force bool) (PublishedBranch, error) {
+	c.startOp()
+	if !c.exists(id) {
+		return PublishedBranch{}, fmt.Errorf("%w: %s isn't cached", ErrRepoNotFound, id)
+	}
+	if err := c.checkBranchName(ctx, id, name); err != nil {
+		return PublishedBranch{}, err
+	}
+	unlock, err := c.lock(ctx, id)
+	if err != nil {
+		return PublishedBranch{}, err
+	}
+	defer unlock()
+	_, existed, err := c.revParse(ctx, id, BranchRefPrefix+name)
+	if err != nil {
+		return PublishedBranch{}, err
+	}
+	if err = c.pushBranch(ctx, id, srcDir, name, force); err != nil {
+		return PublishedBranch{}, err
+	}
+	if _, err = c.git.Run(ctx, c.Path(id), "config", "ws-branch."+name+".owner", owner); err != nil {
+		return PublishedBranch{}, fmt.Errorf("recording the owner of %s on %s: %w", name, id, err)
+	}
+	commit, ok, err := c.revParse(ctx, id, BranchRefPrefix+name)
+	if err != nil {
+		return PublishedBranch{}, err
+	}
+	if !ok {
+		return PublishedBranch{}, fmt.Errorf("%w: %s: branch %s wasn't published", ErrRefNotFound, id, name)
+	}
+	return PublishedBranch{Branch: Branch{ID: id, Name: name, Commit: commit, Owner: owner}, Created: !existed}, nil
+}
+
+// checkBranchName rejects a name git refuses in a ref, and one that starts
+// with "-", which would read as an option when it's passed to git.
+func (c *Cache) checkBranchName(ctx context.Context, id repo.ID, name string) error {
+	if name == "" || strings.HasPrefix(name, "-") {
+		return fmt.Errorf("invalid cache branch name %q", name)
+	}
+	_, err := c.git.Run(ctx, c.Path(id), "check-ref-format", BranchRefPrefix+name)
+	if err == nil {
+		return nil
+	}
+	if cmdErr, ok := errors.AsType[*git.CommandError](err); ok && cmdErr.ExitCode == 1 {
+		return fmt.Errorf("invalid cache branch name %q", name)
+	}
+	return fmt.Errorf("checking cache branch name %q: %w", name, err)
+}
+
+// pushBranch pushes srcDir's HEAD to the cache's published branch name. A
+// push git rejects as a non-fast-forward wraps ErrNotFastForward.
+func (c *Cache) pushBranch(ctx context.Context, id repo.ID, srcDir, name string, force bool) error {
+	args := []string{"push", "-q"}
+	if force {
+		args = append(args, "--force")
+	}
+	args = append(args, "cache", "HEAD:"+BranchRefPrefix+name)
+	_, err := c.git.Run(ctx, srcDir, args...)
+	if err == nil {
+		return nil
+	}
+	if cmdErr, ok := errors.AsType[*git.CommandError](err); ok && strings.Contains(cmdErr.Stderr, "non-fast-forward") {
+		return fmt.Errorf("%w: %s on %s has commits this branch lacks; pull them first, or publish with --force", ErrNotFastForward, name, id)
+	}
+	return fmt.Errorf("publishing %s to %s: %w", name, id, err)
+}
+
+// resolvePublished resolves a published branch. It is the only way to reach
+// refs/ws/branches, so a bare name never resolves to one (ADR 0097).
+func (c *Cache) resolvePublished(ctx context.Context, id repo.ID, name string) (Ref, error) {
+	commit, ok, err := c.revParse(ctx, id, BranchRefPrefix+name)
+	if err != nil {
+		return Ref{}, err
+	}
+	if !ok {
+		return Ref{}, fmt.Errorf("%w: %s has no published branch %q", ErrRefNotFound, id, name)
+	}
+	return Ref{Name: name, Kind: RefCacheBranch, Commit: commit}, nil
+}
+
+// Branches lists a cached repo's published branches with their owners. It
+// reads the cache as it is, without taking the repo's lock.
+func (c *Cache) Branches(ctx context.Context, id repo.ID) ([]Branch, error) {
+	c.startOp()
+	if !c.exists(id) {
+		return nil, fmt.Errorf("%w: %s isn't cached", ErrRepoNotFound, id)
+	}
+	return c.listBranches(ctx, id)
+}
+
+// listBranches lists a cached repo's published branches with their owners.
+func (c *Cache) listBranches(ctx context.Context, id repo.ID) ([]Branch, error) {
+	out, err := c.git.Run(ctx, c.Path(id), "for-each-ref", "--format=%(refname)%00%(objectname)", BranchRefPrefix)
+	if err != nil {
+		return nil, fmt.Errorf("listing %s's published branches: %w", id, err)
+	}
+	var branches []Branch
+	for line := range strings.Lines(string(out)) {
+		refname, commit, ok := strings.Cut(strings.TrimSuffix(line, "\n"), "\x00")
+		name, isBranch := strings.CutPrefix(refname, BranchRefPrefix)
+		if !ok || !isBranch {
+			continue
+		}
+		owner, ownerErr := c.branchOwner(ctx, id, name)
+		if ownerErr != nil {
+			return nil, ownerErr
+		}
+		branches = append(branches, Branch{ID: id, Name: name, Commit: commit, Owner: owner})
+	}
+	return branches, nil
+}
+
+// branchOwner reads the owner recorded for a published branch. A branch
+// pushed without ws has none, which is not an error.
+func (c *Cache) branchOwner(ctx context.Context, id repo.ID, name string) (string, error) {
+	out, err := c.git.Run(ctx, c.Path(id), "config", "--get", "ws-branch."+name+".owner")
+	if err == nil {
+		return strings.TrimSpace(string(out)), nil
+	}
+	if cmdErr, ok := errors.AsType[*git.CommandError](err); ok && cmdErr.ExitCode == 1 {
+		return "", nil
+	}
+	return "", fmt.Errorf("reading the owner of %s on %s: %w", name, id, err)
+}
+
+// PrunedBranch is a published branch that PruneBranches deleted, or would
+// delete.
+type PrunedBranch struct {
+	ID     repo.ID
+	Name   string
+	Commit string
+}
+
+// PruneBranches deletes published branches in every cached repo unless keep
+// reports that a workspace still needs one. keep runs while the repo's
+// exclusive lock is held, as Prune's does, so no workspace can start from a
+// branch between keep's answer and its deletion. An error from keep stops
+// pruning. With dryRun, PruneBranches only reports what it would delete.
+func (c *Cache) PruneBranches(ctx context.Context, keep func(Branch) (bool, error), dryRun bool) ([]PrunedBranch, error) {
+	c.startOp()
+	ids, err := c.IDs()
+	if err != nil {
+		return nil, err
+	}
+	var pruned []PrunedBranch
+	for _, id := range ids {
+		branches, err := c.pruneBranchesRepo(ctx, id, keep, dryRun)
+		if err != nil {
+			return pruned, err
+		}
+		pruned = append(pruned, branches...)
+	}
+	return pruned, nil
+}
+
+// pruneBranchesRepo prunes one cached repo's published branches under its
+// exclusive lock.
+func (c *Cache) pruneBranchesRepo(ctx context.Context, id repo.ID, keep func(Branch) (bool, error), dryRun bool) ([]PrunedBranch, error) {
+	unlock, err := c.lock(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	branches, err := c.listBranches(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	var pruned []PrunedBranch
+	for _, b := range branches {
+		kept, err := keep(b)
+		if err != nil {
+			return pruned, err
+		}
+		if kept {
+			continue
+		}
+		if !dryRun {
+			if err := c.deleteBranch(ctx, id, b.Name); err != nil {
+				return pruned, err
+			}
+		}
+		pruned = append(pruned, PrunedBranch{ID: id, Name: b.Name, Commit: b.Commit})
+	}
+	return pruned, nil
+}
+
+// deleteBranch removes a published branch and its owner record.
+func (c *Cache) deleteBranch(ctx context.Context, id repo.ID, name string) error {
+	if _, err := c.git.Run(ctx, c.Path(id), "update-ref", "-d", BranchRefPrefix+name); err != nil {
+		return fmt.Errorf("pruning %s branch %s: %w", id, name, err)
+	}
+	// A branch pushed without ws has no owner section, so this may fail
+	// harmlessly.
+	_, _ = c.git.Run(ctx, c.Path(id), "config", "--remove-section", "ws-branch."+name)
+	return nil
+}
