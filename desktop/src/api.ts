@@ -1400,7 +1400,7 @@ export interface AskSent {
  * A timing mark the desktop records for an Ask (S6), Unix milliseconds.
  * ipc_returned: `ws claude` returned. ready_for_input: the session is idle
  * (its first turn ended). first_answer: the first answer text after the
- * person's first question. (Old files may hold first_token, which is not read.)
+ * person's first question. (first_token is the name before first_answer: the server still accepts it on record for old clients; the UI does not show it.)
  */
 export type AskMark = "t0" | "dialog_painted" | "ipc_returned" | "ready_for_input" | "first_answer";
 

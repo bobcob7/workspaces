@@ -22,7 +22,7 @@ import {
   isReadyReply,
   recordAskTimings,
   sendAskQuestion,
-  watchFirstToken,
+  watchAskMarks,
 } from "./askSlice";
 import { askAboutPr } from "./reviewsSlice";
 import { fetchEntries } from "../agents/agentsSlice";
@@ -189,7 +189,7 @@ const watching = (chunks: readonly (readonly ConversationItem[])[], agent: AskSt
   const store = testStore({ api });
   open(store, t0);
   store.dispatch(askStartSucceeded({ started: agent, at: t0 + 1000 }));
-  return { api, store, watch: store.dispatch(watchFirstToken()) };
+  return { api, store, watch: store.dispatch(watchAskMarks()) };
 };
 
 describe("askStartSucceeded marks", () => {
@@ -208,7 +208,7 @@ describe("askStartSucceeded marks", () => {
   });
 });
 
-describe("watchFirstToken", () => {
+describe("watchAskMarks", () => {
   it("marks ready_for_input at the first turn end, not at the start return, and not first_answer from the startup text", async () => {
     const { store, watch } = watching([[user("u1", 0.5, "prompt"), assistant("a1", 13, "ready"), turnEnd("t1", 14)]]);
     await vi.advanceTimersByTimeAsync(1000);
@@ -286,6 +286,38 @@ describe("watchFirstToken", () => {
     expect(store.getState().ask.dialog?.marks.ready_for_input).toBe(Date.parse(T(14)));
   });
 
+  it("marks first_answer when the startup user item has no timestamp", async () => {
+    const { store, watch } = watching([
+      [{ kind: "user", id: "u1", at: null, text: "prompt" }, assistant("a1", 13, "ready"), turnEnd("t1", 14), user("u2", 20, "what changed?"), assistant("a2", 23, "Two files.")],
+    ]);
+    await vi.advanceTimersByTimeAsync(10);
+    await watch;
+    expect(store.getState().ask.dialog?.marks.first_answer).toBe(Date.parse(T(23)));
+    expect(store.getState().ask.dialog?.marks.ready_for_input).toBe(Date.parse(T(14)));
+  });
+
+  it("marks first_answer when the startup user item is stamped before t0", async () => {
+    const { store, watch } = watching([[user("u1", -2, "prompt"), assistant("a1", 13, "ready"), turnEnd("t1", 14), user("u2", 20, "what changed?"), assistant("a2", 23, "Two files.")]]);
+    await vi.advanceTimersByTimeAsync(10);
+    await watch;
+    expect(store.getState().ask.dialog?.marks.first_answer).toBe(Date.parse(T(23)));
+    expect(store.getState().ask.dialog?.marks.ready_for_input).toBe(Date.parse(T(14)));
+  });
+
+  it("marks a later answer that is exactly 'Ready' as the first answer", async () => {
+    const { store, watch } = watching([[user("u1", 0.5, "prompt"), assistant("a1", 13, "ready"), turnEnd("t1", 14), user("u2", 20, "are you set?"), assistant("a2", 23, "Ready")]]);
+    await vi.advanceTimersByTimeAsync(10);
+    await watch;
+    expect(store.getState().ask.dialog?.marks.first_answer).toBe(Date.parse(T(23)));
+  });
+
+  it("does not skip a 'ready' answer from a reused agent, which has no startup turn", async () => {
+    const { store, watch } = watching([[user("u1", 5, "set?"), assistant("a1", 7, "Ready")]], { ...started, already: true });
+    await vi.advanceTimersByTimeAsync(10);
+    await watch;
+    expect(store.getState().ask.dialog?.marks.first_answer).toBe(Date.parse(T(7)));
+  });
+
   it("stops polling once closed with no question sent or held, after the idle mark", async () => {
     const { api, store, watch } = watching([[user("u1", 0.5)], [], [turnEnd("t1", 12)]]);
     await vi.advanceTimersByTimeAsync(10);
@@ -325,7 +357,7 @@ describe("watchFirstToken", () => {
     open(store, t0);
     store.dispatch(askQuestionHeld("what changed?"));
     store.dispatch(askStartSucceeded({ started, at: t0 + 1000 }));
-    const watch = store.dispatch(watchFirstToken());
+    const watch = store.dispatch(watchAskMarks());
     await vi.advanceTimersByTimeAsync(firstAnswerPoll);
     store.dispatch(askDialogClosed());
     expect(store.getState().ask.closed?.asked).toBe(true);
@@ -371,7 +403,7 @@ describe("watchFirstToken", () => {
     const store = testStore({ api });
     open(store, t0);
     store.dispatch(askStartSucceeded({ started, at: t0 + 1000 }));
-    const watch = store.dispatch(watchFirstToken());
+    const watch = store.dispatch(watchAskMarks());
     await vi.advanceTimersByTimeAsync(firstAnswerPoll);
     expect(api.readTranscript).toHaveBeenCalledTimes(2);
     expect(store.getState().ask.dialog?.marks.ready_for_input).toBe(Date.parse(T(12)));

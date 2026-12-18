@@ -175,11 +175,24 @@ describe("AskDialog", () => {
     const log = await streamed([
       { id: "u1", at: null, kind: "user", text: "prompt" },
       { id: "a1", at: null, kind: "assistant", text: "Ready to help with the parser change." },
+      { id: "t1", at: null, kind: "turnEnd" },
       { id: "u2", at: null, kind: "user", text: "q" },
       { id: "a2", at: null, kind: "assistant", text: "ready" },
     ]);
     expect(within(log).getByText("Ready to help with the parser change.")).toBeInTheDocument();
     expect(within(log).getByText("ready")).toBeInTheDocument();
+  });
+
+  it("shows a later answer that is exactly 'Ready', after the startup turn ended", async () => {
+    const log = await streamed([
+      { id: "u1", at: null, kind: "user", text: "prompt" },
+      { id: "a1", at: null, kind: "assistant", text: "ready" },
+      { id: "t1", at: null, kind: "turnEnd" },
+      { id: "u2", at: null, kind: "user", text: "are you set?" },
+      { id: "a2", at: null, kind: "assistant", text: "Ready" },
+    ]);
+    expect(within(log).queryByText("ready")).not.toBeInTheDocument();
+    expect(within(log).getByText("Ready")).toBeInTheDocument();
   });
 
   it("hides a 'ready' reply that follows a question queued in the startup turn, and shows the answer", async () => {

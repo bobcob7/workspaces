@@ -17,7 +17,7 @@ pub const DESKTOP_MARKS: &[&str] = &[
     "ipc_returned",
     "ready_for_input",
     "first_answer",
-    // The name before first_answer: still accepted so an old client or file keeps working.
+    // The name before first_answer: still accepted on record so an old client keeps working. The UI does not display it.
     "first_token",
 ];
 

@@ -7,7 +7,7 @@ import { CheckIcon } from "../../ui/icons";
 import { MarkdownText } from "../conversation/ConversationView";
 import { toRows, type Row } from "../conversation/rows";
 import { sectionChosen, selected } from "../ui/uiSlice";
-import { askDialogClosed, askDraftChanged, askMarked, askModeWarning, isDenial, isReadyReply, sendAskQuestion, type AskDialogState } from "./askSlice";
+import { askDialogClosed, askDraftChanged, askMarked, askModeWarning, isDenial, sendAskQuestion, startupReadyIds, type AskDialogState } from "./askSlice";
 import { askAboutPr } from "./reviewsSlice";
 import styles from "./AskDialog.module.css";
 
@@ -78,8 +78,6 @@ const ConversationRow = ({ row, about, first }: { readonly row: Row; readonly ab
   return null;
 };
 
-const isReadyRow = (row: Row): boolean => row?.kind === "message" && row.item.kind === "assistant" && isReadyReply(row.item.text);
-
 /** The conversation so far, scrolled to the bottom while the reader is there. */
 const AskConversation = ({ dialog }: { readonly dialog: AskDialogState }): JSX.Element | null => {
   const session = dialog.started?.session ?? null;
@@ -93,10 +91,9 @@ const AskConversation = ({ dialog }: { readonly dialog: AskDialogState }): JSX.E
   if (items === undefined || items.length === 0) return null;
   const rows = toRows(items);
   const firstUser = rows.findIndex((row) => row.kind === "message" && row.item.kind === "user");
-  // The startup "ready" reply is the phase's news, not an answer. A question queued during the startup turn is stamped
-  // before that reply, so every "ready" row before the first other assistant text is hidden.
-  const firstOther = rows.findIndex((row) => row.kind === "message" && row.item.kind === "assistant" && !isReadyReply(row.item.text));
-  const hidden = (row: Row, i: number): boolean => isReadyRow(row) && (firstOther === -1 || i < firstOther);
+  // The startup "ready" reply is the phase's news, not an answer: only a "ready" before the first turn end is hidden.
+  const readyIds = startupReadyIds(items, dialog.started?.already ?? false);
+  const hidden = (row: Row): boolean => row?.kind === "message" && readyIds.has(row.item.id);
   return (
     <div
       ref={list}
@@ -109,7 +106,7 @@ const AskConversation = ({ dialog }: { readonly dialog: AskDialogState }): JSX.E
       }}
     >
       {rows.map((row, i) =>
-        hidden(row, i) ? null : (
+        hidden(row) ? null : (
           <ConversationRow key={row.kind === "tool" ? row.use.id : row.kind === "message" ? row.item.id : i} row={row} about={dialog.about} first={i === firstUser} />
         ),
       )}

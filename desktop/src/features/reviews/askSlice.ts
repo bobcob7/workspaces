@@ -1,5 +1,5 @@
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
-import { toAppError, type AppError, type AskMark, type AskStarted, type AskTimings } from "../../api";
+import { toAppError, type AppError, type AskMark, type ConversationItem, type AskStarted, type AskTimings } from "../../api";
 import { createAppThunk } from "../../thunk";
 import { fetchConversation } from "../conversation/conversationSlice";
 import type { ToolResult } from "../conversation/rows";
@@ -37,7 +37,7 @@ export interface AskDialogState {
   readonly followError: AppError | null;
 }
 
-/** What survives the dialog closing: the first-token watch keeps marking against it. */
+/** What survives the dialog closing: the marks watch keeps marking against it. */
 export interface AskClosed {
   readonly started: AskStarted;
   readonly marks: Readonly<Partial<Record<AskMark, number>>>;
@@ -63,7 +63,7 @@ export const askStreamPoll = 500;
 
 const initialState: AskState = { dialog: null, closed: null };
 
-/** The agent the first-token watch follows: the open dialog's, else the one it left behind. */
+/** The agent the marks watch follows: the open dialog's, else the one it left behind. */
 const tracked = (state: AskState): AskClosed | null => {
   if (state.dialog !== null) {
     return state.dialog.started === null
@@ -96,6 +96,21 @@ export const recordAskTimings = createAppThunk<void, void>("ask/recordTimings", 
 export const isReadyReply = (text: string): boolean => /^ready\.?$/i.test(text.trim());
 
 /**
+ * The ids of the startup "ready" replies: assistant texts of just "ready"
+ * before the first turn end, in a new agent. A reused agent has no startup
+ * turn, and after the first turn end a "ready" is a real answer.
+ */
+export const startupReadyIds = (items: readonly ConversationItem[], already: boolean): ReadonlySet<string> => {
+  const ids = new Set<string>();
+  if (already) return ids;
+  for (const item of items) {
+    if (item.kind === "turnEnd") break;
+    if (item.kind === "assistant" && isReadyReply(item.text)) ids.add(item.id);
+  }
+  return ids;
+};
+
+/**
  * Polls the agent's transcript, for at most firstAnswerWindow, and marks:
  * - ready_for_input at the first turn end (`turnEnd` item) after t0: the
  *   startup turn is over and the session is idle. A reused agent (`already`)
@@ -113,7 +128,7 @@ export const isReadyReply = (text: string): boolean => /^ready\.?$/i.test(text.t
  * while a question was sent or held (the marks are kept against the agent), but
  * a dialog closed with no question stops it once the idle mark is in.
  */
-export const watchFirstToken = createAppThunk<void, void>("ask/watchFirstToken", async (_arg, { extra, getState, dispatch }) => {
+export const watchAskMarks = createAppThunk<void, void>("ask/watchAskMarks", async (_arg, { extra, getState, dispatch }) => {
   const track = tracked(getState().ask);
   if (track === null || track.started.session === null) return;
   const started = track.started;
@@ -123,6 +138,8 @@ export const watchFirstToken = createAppThunk<void, void>("ask/watchFirstToken",
   let offset = 0;
   // A reused agent has no startup prompt to skip and is idle already.
   let startupSeen = started.already;
+  // The startup turn is over at the first turn end; a reused agent never had one.
+  let startupTurnOver = started.already;
   let idleSeen = started.already || track.marks.ready_for_input !== undefined;
   let questionAt: number | null = null;
   let answered = false;
@@ -134,18 +151,25 @@ export const watchFirstToken = createAppThunk<void, void>("ask/watchFirstToken",
       if (!current()) return;
       let marked = false;
       for (const item of chunk.items) {
-        // An older transcript (a reused session) must not give a mark from before this ask started.
         const at = item.at === null ? Number.NaN : Date.parse(item.at);
+        // A new agent's transcript is this ask's own, so its first user item is the startup prompt whatever its
+        // stamp (the transcript's clock is not the desktop's, and the item may carry none).
+        if (item.kind === "user" && !startupSeen) {
+          startupSeen = true;
+          continue;
+        }
+        if (item.kind === "turnEnd") startupTurnOver = true;
+        // An older transcript (a reused session) must not give a mark from before this ask started.
         if (Number.isNaN(at) || at < t0) continue;
         if (item.kind === "user") {
-          if (!startupSeen) startupSeen = true;
-          else questionAt ??= at;
+          questionAt ??= at;
         } else if (item.kind === "turnEnd" && !idleSeen) {
           idleSeen = true;
           dispatch(askMarked({ mark: "ready_for_input", at }));
           marked = true;
-        } else if (item.kind === "assistant" && questionAt !== null && at >= questionAt && !answered && !isReadyReply(item.text)) {
+        } else if (item.kind === "assistant" && questionAt !== null && at >= questionAt && !answered && (startupTurnOver || !isReadyReply(item.text))) {
           // A question queued during the startup turn is stamped before the turn's own "ready" reply: that reply is not its answer.
+          // After the turn ends, a "ready" is a real answer.
           answered = true;
           dispatch(askMarked({ mark: "first_answer", at }));
           marked = true;
