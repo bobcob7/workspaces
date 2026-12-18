@@ -42,6 +42,14 @@ func TestParseSpec(t *testing.T) {
 		_, err := ParseSpec("buff-bear@cache:")
 		require.ErrorIs(t, err, ErrInvalidSpec)
 	})
+	t.Run("rejects a leading dash after cache:", func(t *testing.T) {
+		_, err := ParseSpec("buff-bear@cache:-x")
+		require.ErrorIs(t, err, ErrInvalidSpec)
+	})
+	t.Run("rejects a further colon after cache:", func(t *testing.T) {
+		_, err := ParseSpec("buff-bear@cache:a:b")
+		require.ErrorIs(t, err, ErrInvalidSpec)
+	})
 	t.Run("never repeats a password", func(t *testing.T) {
 		_, err := ParseSpec("https://me:secret@h.com/o/n")
 		require.ErrorIs(t, err, ErrInvalidSpec)
