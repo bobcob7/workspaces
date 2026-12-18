@@ -619,7 +619,8 @@ func TestCache_PruneBranches(t *testing.T) {
 			return nil, nil
 		}}
 		c := newTestCache(t, g)
-		assert.NoError(t, c.deleteBranch(t.Context(), testID(t, "o", "n"), "x"))
+		_, err := c.deleteBranch(t.Context(), testID(t, "o", "n"), "x")
+		assert.NoError(t, err)
 	})
 	t.Run("reports another owner record failure", func(t *testing.T) {
 		t.Parallel()
@@ -635,8 +636,30 @@ func TestCache_PruneBranches(t *testing.T) {
 				return nil, nil
 			}}
 			c := newTestCache(t, g)
-			assert.ErrorIs(t, c.deleteBranch(t.Context(), testID(t, "o", "n"), "x"), cmdErr)
+			_, err := c.deleteBranch(t.Context(), testID(t, "o", "n"), "x")
+			assert.ErrorIs(t, err, cmdErr)
 		}
+	})
+	t.Run("lists a branch as pruned when only its owner record removal fails", func(t *testing.T) {
+		t.Parallel()
+		errRemove := &git.CommandError{ExitCode: 128, Stderr: "fatal: unable to write config"}
+		g := &gitRunnerMock{RunFunc: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+			switch args[0] {
+			case "for-each-ref":
+				return []byte("refs/ws/branches/x\x00abc\n"), nil
+			case "config":
+				if args[1] == "--remove-section" {
+					return nil, errRemove
+				}
+				return nil, &git.CommandError{ExitCode: 1}
+			}
+			return nil, nil
+		}}
+		c := newTestCache(t, g)
+		id := testID(t, "o", "n")
+		pruned, err := c.pruneBranchesRepo(t.Context(), id, keepNoBranch, false)
+		require.ErrorIs(t, err, errRemove)
+		assert.Equal(t, []PrunedBranch{{ID: id, Name: "x", Commit: "abc"}}, pruned)
 	})
 	t.Run("reports a failed delete", func(t *testing.T) {
 		t.Parallel()

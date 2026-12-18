@@ -236,22 +236,28 @@ func (c *Cache) pruneBranchesRepo(ctx context.Context, id repo.ID, keep func(Bra
 		if kept {
 			continue
 		}
-		if !dryRun {
-			if err := c.deleteBranch(ctx, id, b.Name); err != nil {
-				return pruned, err
-			}
+		if dryRun {
+			pruned = append(pruned, PrunedBranch{ID: id, Name: b.Name, Commit: b.Commit})
+			continue
 		}
-		pruned = append(pruned, PrunedBranch{ID: id, Name: b.Name, Commit: b.Commit})
+		deleted, err := c.deleteBranch(ctx, id, b.Name)
+		if deleted {
+			pruned = append(pruned, PrunedBranch{ID: id, Name: b.Name, Commit: b.Commit})
+		}
+		if err != nil {
+			return pruned, err
+		}
 	}
 	return pruned, nil
 }
 
-// deleteBranch removes a published branch and its owner record.
-func (c *Cache) deleteBranch(ctx context.Context, id repo.ID, name string) error {
+// deleteBranch removes a published branch and its owner record. It reports
+// whether the ref is gone, even when removing the owner record then failed.
+func (c *Cache) deleteBranch(ctx context.Context, id repo.ID, name string) (bool, error) {
 	if _, err := c.git.Run(ctx, c.Path(id), "update-ref", "-d", BranchRefPrefix+name); err != nil {
-		return fmt.Errorf("pruning %s branch %s: %w", id, name, err)
+		return false, fmt.Errorf("pruning %s branch %s: %w", id, name, err)
 	}
-	return c.removeOwner(ctx, id, name)
+	return true, c.removeOwner(ctx, id, name)
 }
 
 // removeOwner deletes a published branch's owner record. A branch pushed
