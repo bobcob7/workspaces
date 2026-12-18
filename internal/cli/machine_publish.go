@@ -51,7 +51,8 @@ func (a *App) newMachinePublishCmd() *cobra.Command {
 
 // machinePublish publishes the checkout of the repo publishRepo picks, for
 // the workspace containing the working directory. A publish that isn't a
-// fast-forward fails with git_failed unless --force.
+// fast-forward, or that would take another workspace's branch, fails with
+// git_failed unless --force; an invalid name is a usage error.
 func (a *App) machinePublish(ctx context.Context, opts *machinePublishOptions, name string) error {
 	dir, err := a.getwd()
 	if err != nil {
@@ -73,7 +74,10 @@ func (a *App) machinePublish(ctx context.Context, opts *machinePublishOptions, n
 		return fmt.Errorf("reading repo %s of workspace %s: %w", r.ID, ws.ID, err)
 	}
 	pub, err := a.cache.Publish(ctx, id, name, filepath.Join(ws.Path, r.Path), ws.ID, opts.force)
-	if errors.Is(err, cache.ErrNotFastForward) {
+	if errors.Is(err, cache.ErrInvalidBranchName) {
+		return newError(codeUsage, err)
+	}
+	if errors.Is(err, cache.ErrNotFastForward) || errors.Is(err, cache.ErrNotOwner) {
 		return newError(codeGitFailed, err)
 	}
 	if err != nil {

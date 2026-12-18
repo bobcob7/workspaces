@@ -557,14 +557,23 @@ func (a *App) cachePrune(ctx context.Context, dryRun bool) error {
 		}
 		return used, nil
 	}
-	branches, err := a.cache.PruneBranches(ctx, keepBranch, dryRun)
-	if err != nil {
-		return domainError(err)
+	branches, branchesErr := a.cache.PruneBranches(ctx, keepBranch, dryRun)
+	if branchesErr != nil {
+		// What was deleted before the failure is already gone: say so.
+		if err = a.printPruned(pruned, branches, nil, dryRun); err != nil {
+			return errors.Join(domainError(branchesErr), err)
+		}
+		return domainError(branchesErr)
 	}
 	reviews, err := a.pruneReviews(dryRun)
 	if err != nil {
 		return err
 	}
+	return a.printPruned(pruned, branches, reviews, dryRun)
+}
+
+// printPruned prints what ws cache prune removed, or would remove.
+func (a *App) printPruned(pruned []cache.PrunedRef, branches []cache.PrunedBranch, reviews []cachePruneReviewJSON, dryRun bool) error {
 	if a.global.json {
 		refs := make([]cachePruneJSON, 0, len(pruned))
 		for _, p := range pruned {
@@ -573,6 +582,9 @@ func (a *App) cachePrune(ctx context.Context, dryRun bool) error {
 		published := make([]cachePruneBranchJSON, 0, len(branches))
 		for _, b := range branches {
 			published = append(published, cachePruneBranchJSON{ID: b.ID.String(), Name: b.Name, Commit: b.Commit})
+		}
+		if reviews == nil {
+			reviews = []cachePruneReviewJSON{}
 		}
 		return a.writeJSON(map[string]any{"refs": refs, "branches": published, "reviews": reviews, "warnings": a.warnings()})
 	}

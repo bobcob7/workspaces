@@ -172,6 +172,20 @@ func TestApp_machinePublish(t *testing.T) {
 		}
 		requireCode(t, codeGitFailed, e.app.machinePublish(t.Context(), &machinePublishOptions{}, "feat/x"))
 	})
+	t.Run("another owner's branch is git_failed", func(t *testing.T) {
+		e := newPublishApp(t, "/cfg/workspaces/buff/api")
+		e.cache.PublishFunc = func(context.Context, repo.ID, string, string, string, bool) (cache.PublishedBranch, error) {
+			return cache.PublishedBranch{}, fmt.Errorf("publishing: %w", cache.ErrNotOwner)
+		}
+		requireCode(t, codeGitFailed, e.app.machinePublish(t.Context(), &machinePublishOptions{}, "feat/x"))
+	})
+	t.Run("an invalid branch name is a usage error", func(t *testing.T) {
+		e := newPublishApp(t, "/cfg/workspaces/buff/api")
+		e.cache.PublishFunc = func(context.Context, repo.ID, string, string, string, bool) (cache.PublishedBranch, error) {
+			return cache.PublishedBranch{}, fmt.Errorf("publishing: %w", cache.ErrInvalidBranchName)
+		}
+		requireCode(t, codeUsage, e.app.machinePublish(t.Context(), &machinePublishOptions{}, "x~3"))
+	})
 	t.Run("a repo id in the record that doesn't parse is an error", func(t *testing.T) {
 		e := newPublishApp(t, "/cfg/workspaces/buff/api")
 		e.store.ContainingFunc = func(string) (workspace.Workspace, error) {

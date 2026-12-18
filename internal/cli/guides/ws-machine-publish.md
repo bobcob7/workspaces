@@ -12,7 +12,9 @@ upstream repo is not touched: nothing is pushed to `origin`.
 
 The publish must fast-forward the branch. If it would rewrite it, the
 command fails with `git_failed`; pull the branch into your checkout, or
-publish again with `--force`. The branch's owner is your workspace. A
+publish again with `--force`. The branch's owner is your workspace. If
+another workspace owns the branch, the command also fails with `git_failed`;
+`--force` takes the branch over, and its owner becomes your workspace. A
 published branch is kept by `ws cache prune` while your workspace exists,
 or while a workspace started from it exists.
 
@@ -26,7 +28,7 @@ working directory.
 | Option            | Description |
 | ----------------- | ----------- |
 | `--repo <REPO>`   | the repo: its id (`github.com/owner/name`), its path in the workspace, or `owner/name` |
-| `--force`         | publish even if the branch wouldn't fast-forward (rewrites the published branch) |
+| `--force`         | publish even if the branch wouldn't fast-forward, or another workspace owns it (rewrites the published branch, and takes it over) |
 
 ## JSON output
 
@@ -46,11 +48,11 @@ present:
 | ------------------------------------------------------------ | ------------------- | ---- |
 | Run outside a workspace                                      | `outside_workspace` | 2    |
 | No `--repo`, no single repo, and the directory is in none    | `usage`             | 2    |
-| A branch name git refuses, or a missing argument             | `usage`             | 2    |
+| An invalid branch name, or a missing argument                | `usage`             | 2    |
 | `--repo` names no repo of the workspace                      | `repo_not_found`    | 3    |
-| `--repo` names more than one repo                            | `repo_ambiguous`    | 3    |
 | The repo isn't in the cache                                  | `repo_not_found`    | 3    |
-| Not a fast-forward, or git fails                             | `git_failed`        | 1    |
+| `--repo` names more than one repo                            | `repo_ambiguous`    | 3    |
+| Not a fast-forward, or another workspace owns the branch (publish with `--force`) | `git_failed` | 1 |
 
 See `ws llm machine` for the rules every `ws machine` command follows.
 

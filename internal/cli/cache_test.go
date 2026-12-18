@@ -429,6 +429,35 @@ func TestApp_cachePruneBranches(t *testing.T) {
 		require.NoError(t, app.cachePrune(t.Context(), false))
 		assert.JSONEq(t, `{"refs":[],"branches":[{"id":"github.com/bobcob7/buff-bear","name":"feat/x","commit":"abc"}],"reviews":[],"warnings":[]}`, stdout.String())
 	})
+	t.Run("a failure partway still reports what was pruned", func(t *testing.T) {
+		m := stubCache()
+		m.PruneBranchesFunc = func(context.Context, func(cache.Branch) (bool, error), bool) ([]cache.PrunedBranch, error) {
+			return []cache.PrunedBranch{{ID: testID(), Name: "feat/x", Commit: "abc"}}, &git.CommandError{Args: []string{"update-ref"}, Err: errTest}
+		}
+		app, stdout, _ := newCacheApp(m)
+		requireCode(t, codeGitFailed, app.cachePrune(t.Context(), false))
+		assert.Equal(t, "pruned branch  github.com/bobcob7/buff-bear  cache:feat/x  abc\n", stdout.String())
+	})
+	t.Run("a failure partway still reports what was pruned as JSON", func(t *testing.T) {
+		m := stubCache()
+		m.PruneBranchesFunc = func(context.Context, func(cache.Branch) (bool, error), bool) ([]cache.PrunedBranch, error) {
+			return []cache.PrunedBranch{{ID: testID(), Name: "feat/x", Commit: "abc"}}, errTest
+		}
+		app, stdout, _ := newCacheApp(m)
+		app.global.json = true
+		require.ErrorIs(t, app.cachePrune(t.Context(), false), errTest)
+		assert.JSONEq(t, `{"refs":[],"branches":[{"id":"github.com/bobcob7/buff-bear","name":"feat/x","commit":"abc"}],"reviews":[],"warnings":[]}`, stdout.String())
+	})
+	t.Run("a failure partway keeps both errors when the report can't be written", func(t *testing.T) {
+		m := stubCache()
+		m.PruneBranchesFunc = func(context.Context, func(cache.Branch) (bool, error), bool) ([]cache.PrunedBranch, error) {
+			return []cache.PrunedBranch{{ID: testID(), Name: "feat/x", Commit: "abc"}}, &git.CommandError{Args: []string{"update-ref"}, Err: errTest}
+		}
+		app, _, _ := newCacheApp(m)
+		app.global.json = true
+		app.stdout = failingWriter{}
+		requireCode(t, codeGitFailed, app.cachePrune(t.Context(), false))
+	})
 	t.Run("prune failure gets a code", func(t *testing.T) {
 		m := stubCache()
 		m.PruneBranchesFunc = func(context.Context, func(cache.Branch) (bool, error), bool) ([]cache.PrunedBranch, error) {

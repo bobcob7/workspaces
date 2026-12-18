@@ -796,15 +796,16 @@ Publishes HEAD of your checkout of a repo to the cache as the branch
 `<repo>@cache:<NAME>` ([0097](../adrs/0097-cache-published-branches.md)). The
 branch is owned by your workspace, and nothing is pushed to `origin`.
 
-The publish must fast-forward the branch; otherwise it fails with `git_failed`
-unless `--force` is given. The repo is `--repo` (its id, its path in the
+The publish must fast-forward the branch, and the branch must be unowned or
+owned by your workspace; otherwise it fails with `git_failed` unless `--force`
+is given, which also transfers the branch to your workspace. The repo is `--repo` (its id, its path in the
 workspace, or `owner/name`), else the workspace's only repo, else the repo
 whose directory contains your working directory. Output is always JSON.
 
 | Option | Description |
 | --- | --- |
 | `--repo <REPO>` | The repo to publish |
-| `--force` | Publish even if the branch wouldn't fast-forward |
+| `--force` | Publish even if the branch wouldn't fast-forward, or another workspace owns it |
 
 ```console
 $ ws machine publish feat/x
@@ -827,6 +828,10 @@ Exit codes are in [Errors](#errors).
 | `roles add` and `edit`: an invalid name, description, verdict, var name, or `claude_args`, the same verdict in `pass` and `fail`, an empty `pass` or `fail`, or a prompt that is blank, doesn't parse, or doesn't render with its `vars` | `role_invalid` | 2 |
 | `spawn --role`, `roles show`, `edit`, `rm`: no role has the name | `role_unknown` | 3 |
 | `spawn`: `--runner` isn't `claude`, `ws` or `claude-headless`; `--endpoint` with `claude` or `claude-headless`; after a `ws` or `claude-headless` child's prompt, anything but `--model <m>` | `usage` | 2 |
+| `publish`: no `--repo`, no single repo, and the directory is in none; an invalid branch name | `usage` | 2 |
+| `publish --repo`: no repo of the workspace matches, or the repo isn't in the cache | `repo_not_found` | 3 |
+| `publish --repo`: more than one repo matches | `repo_ambiguous` | 3 |
+| `publish`: not a fast-forward, or another workspace owns the branch (publish with `--force`) | `git_failed` | 1 |
 | `spawn --runner claude-headless`: `claude` is older than 2.1.337 | `claude_too_old` | 1 |
 | `spawn`: `--claude-config-dir` with `--env` or `--runner ws` | `usage` | 2 |
 | `spawn --runner ws`: no model is configured, or a `[runner]` table is broken | `config_invalid` | 1 |
