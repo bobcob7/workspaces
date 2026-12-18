@@ -237,6 +237,15 @@ describe("watchFirstToken", () => {
     expect(store.getState().ask.dialog?.marks.ready_for_input).toBe(Date.parse(T(10)));
   });
 
+  it("keeps watching for the idle mark when the answer came first, and then stops", async () => {
+    const { api, store, watch } = watching([[user("u1", 0.5), user("u2", 1.4), assistant("a1", 8)], [turnEnd("t1", 10)]]);
+    await vi.advanceTimersByTimeAsync(firstAnswerPoll);
+    await watch;
+    expect(store.getState().ask.dialog?.marks.first_answer).toBe(Date.parse(T(8)));
+    expect(store.getState().ask.dialog?.marks.ready_for_input).toBe(Date.parse(T(10)));
+    expect(api.readTranscript).toHaveBeenCalledTimes(2);
+  });
+
   it("takes the first question of a reused agent from its first user item after t0", async () => {
     const { store, watch } = watching(
       [[user("u0", -100, "old"), assistant("a0", -99, "old answer"), turnEnd("t0", -98), user("u1", 5, "again?"), assistant("a1", 7)]],

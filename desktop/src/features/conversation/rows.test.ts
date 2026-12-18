@@ -23,6 +23,10 @@ const result = (toolUseId: string): ConversationItem => ({
 });
 
 describe("toRows", () => {
+  it("makes no row for a turn end", () => {
+    expect(toRows([{ kind: "turnEnd", id: "t1", at: null }])).toEqual([]);
+  });
+
   it("pairs a tool call with its later result", () => {
     const rows = toRows([use("t1"), { kind: "assistant", id: "a", at: null, text: "hi" }, result("t1")]);
     expect(rows.map((r) => (r.kind === "tool" ? `tool:${r.result?.text ?? "none"}` : r.kind === "pending" ? "pending" : r.item.kind))).toEqual([
