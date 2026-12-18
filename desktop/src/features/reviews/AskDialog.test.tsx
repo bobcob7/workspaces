@@ -145,11 +145,11 @@ describe("AskDialog", () => {
     store.dispatch(askDialogClosed());
   });
 
-  const streamed = async (items: readonly ConversationItem[]): Promise<HTMLElement> => {
+  const streamed = async (items: readonly ConversationItem[], agent: AskStarted = started): Promise<HTMLElement> => {
     const api = fakeApi({ readTranscript: vi.fn(async () => ({ items, next: items.length, reset: false, dropped: 0, found: true, permissionMode: "auto" })) });
     const store = testStore({ api });
     openDialog(store, 1000);
-    store.dispatch(askStartSucceeded({ started, at: 1040 }));
+    store.dispatch(askStartSucceeded({ started: agent, at: 1040 }));
     renderWithStore(<AskDialog />, store);
     void store.dispatch(streamAsk());
     const log = await screen.findByRole("log", { name: "Conversation" });
@@ -192,6 +192,17 @@ describe("AskDialog", () => {
       { id: "a2", at: null, kind: "assistant", text: "Ready" },
     ]);
     expect(within(log).queryByText("ready")).not.toBeInTheDocument();
+    expect(within(log).getByText("Ready")).toBeInTheDocument();
+  });
+
+  it("shows a 'ready' answer from a reused agent, which has no startup turn", async () => {
+    const log = await streamed(
+      [
+        { id: "u1", at: null, kind: "user", text: "set?" },
+        { id: "a1", at: null, kind: "assistant", text: "Ready" },
+      ],
+      { ...started, already: true },
+    );
     expect(within(log).getByText("Ready")).toBeInTheDocument();
   });
 
