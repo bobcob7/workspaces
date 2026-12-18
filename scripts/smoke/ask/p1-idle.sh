@@ -25,7 +25,8 @@ marks() {
 		   | ($e.message.content // [] | if type == "array" then .[] else empty end | select(.type == "text" and (.text | length) > 0))
 		   | {ts: ($e.timestamp | ms), text: .text}] as $texts
 		| [$all[] | select(.type == "user") | select((.message.content | tostring) | contains($q[0:40])) | (.timestamp | ms)] as $qts
-		| [$all[] | select(.type == "assistant") | .message.content[]? | select(.type == "tool_use") | .name] as $tools
+		| [$all[] | select(.type == "assistant") | . as $e | $e.message.content[]? | select(.type == "tool_use") | {ts: ($e.timestamp | ms), n: (.name + (if .name == "Bash" then ":" + (.input.command | .[0:60]) elif .name == "Read" then ":" + (.input.file_path | split("/") | last) else "" end))}] as $tu
+		| [$tu[] | .n] as $tools
 		| ($ends[0] // null) as $e1
 		| ($ends[1] // null) as $e2
 		| ([$texts[] | select($e1 != null and .ts <= $e1)] | last) as $r
@@ -39,7 +40,9 @@ marks() {
 		   q_first_ms: (if $a then $a.ts - $ts else null end),
 		   q_end_ms: (if $e2 then $e2 - $ts else null end),
 		   q_answer_chars: (if $a then ($a.text | length) else null end),
-		   tools_total: ($tools | length)}' "$1"
+		   tools_total: ($tools | length),
+		   tools_turn1: [$tu[] | select($e1 != null and .ts <= $e1) | .n],
+		   tools_turn2: [$tu[] | select($e1 != null and .ts > $e1) | .n]}' "$1"
 }
 
 # wait_second_turn FILE [TIMEOUT]: wait for the second turn_duration entry.
