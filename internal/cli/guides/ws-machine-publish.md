@@ -39,8 +39,6 @@ present:
 ```
 
 `created` is false when the publish moved a branch that already existed.
-Without `--json`, the text is `published  <spec>  <commit>`, or `updated`
-in place of `published`.
 
 ## Exit codes
 

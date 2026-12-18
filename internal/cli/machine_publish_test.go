@@ -88,6 +88,12 @@ func TestPublishRepo(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "github.com/bobcob7/api", r.ID)
 	})
+	t.Run("--repo must match whole segments of the id's end", func(t *testing.T) {
+		_, err := publishRepo(&ws, "/cfg/workspaces/buff", "ob7/api")
+		requireCode(t, codeRepoNotFound, err)
+		_, err = publishRepo(&ws, "/cfg/workspaces/buff", "pi")
+		requireCode(t, codeRepoNotFound, err)
+	})
 	t.Run("an unknown --repo is repo_not_found", func(t *testing.T) {
 		_, err := publishRepo(&ws, "/cfg/workspaces/buff/api", "nope")
 		requireCode(t, codeRepoNotFound, err)
