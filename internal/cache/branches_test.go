@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -77,6 +78,131 @@ func TestCache_Publish(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, headOf(t, up, ws), got.Branch.Commit)
 	})
+	t.Run("refuses a push the cache has moved past", func(t *testing.T) {
+		t.Parallel()
+		c, up := newGitCache(t)
+		id := addRepo(t, c, up)
+		first := workspaceClone(t, c, up, id)
+		parent := t.TempDir()
+		second := filepath.Join(parent, "ws")
+		up.Git(t, parent, "clone", "-q", "-o", "cache", c.Path(id), second)
+		up.Git(t, second, "commit", "-q", "--allow-empty", "-m", "other work, never fetched from first")
+		_, err := c.Publish(t.Context(), id, "feat/x-t1", first, "ws-1", false)
+		require.NoError(t, err)
+		_, err = c.Publish(t.Context(), id, "feat/x-t1", second, "ws-1", false)
+		require.ErrorIs(t, err, ErrNotFastForward)
+		assert.ErrorContains(t, err, "pull")
+	})
+	t.Run("a failed push leaves no owner and no branch", func(t *testing.T) {
+		t.Parallel()
+		c, up := newGitCache(t)
+		id := addRepo(t, c, up)
+		ws := workspaceClone(t, c, up, id)
+		up.Git(t, ws, "remote", "remove", "cache")
+		_, err := c.Publish(t.Context(), id, "feat/x-t1", ws, "ws-1", false)
+		require.Error(t, err)
+		require.NotErrorIs(t, err, ErrNotFastForward)
+		branches, err := c.Branches(t.Context(), id)
+		require.NoError(t, err)
+		assert.Empty(t, branches)
+		_, err = c.git.Run(t.Context(), c.Path(id), "config", "--get-regexp", `^ws-branch\.`)
+		assert.Error(t, err, "no owner record is left")
+	})
+	t.Run("a failed forced takeover restores the previous owner", func(t *testing.T) {
+		t.Parallel()
+		c, up := newGitCache(t)
+		id := addRepo(t, c, up)
+		ws := workspaceClone(t, c, up, id)
+		_, err := c.Publish(t.Context(), id, "feat/x-t1", ws, "ws-1", false)
+		require.NoError(t, err)
+		up.Git(t, ws, "remote", "remove", "cache")
+		_, err = c.Publish(t.Context(), id, "feat/x-t1", ws, "ws-2", true)
+		require.Error(t, err)
+		branches, err := c.Branches(t.Context(), id)
+		require.NoError(t, err)
+		require.Len(t, branches, 1)
+		assert.Equal(t, "ws-1", branches[0].Owner)
+	})
+	t.Run("a failed owner record never pushes", func(t *testing.T) {
+		t.Parallel()
+		g := publishMock(nil, errTest)
+		c := newTestCache(t, g)
+		fakeEntry(t, c, testID(t, "o", "n"))
+		_, err := c.Publish(t.Context(), testID(t, "o", "n"), "feat", t.TempDir(), "ws-1", false)
+		require.ErrorIs(t, err, errTest)
+		for _, call := range g.RunCalls() {
+			assert.NotEqual(t, "push", call.Args[0])
+		}
+	})
+	t.Run("refuses another owner's branch without force", func(t *testing.T) {
+		t.Parallel()
+		c, up := newGitCache(t)
+		id := addRepo(t, c, up)
+		ws := workspaceClone(t, c, up, id)
+		_, err := c.Publish(t.Context(), id, "feat/x-t1", ws, "ws-1", false)
+		require.NoError(t, err)
+		up.Git(t, ws, "commit", "-q", "--allow-empty", "-m", "more")
+		_, err = c.Publish(t.Context(), id, "feat/x-t1", ws, "ws-2", false)
+		require.ErrorIs(t, err, ErrNotOwner)
+		require.ErrorContains(t, err, "ws-1")
+		branches, err := c.Branches(t.Context(), id)
+		require.NoError(t, err)
+		require.Len(t, branches, 1)
+		assert.Equal(t, "ws-1", branches[0].Owner)
+		assert.NotEqual(t, headOf(t, up, ws), branches[0].Commit)
+	})
+	t.Run("force transfers another owner's branch", func(t *testing.T) {
+		t.Parallel()
+		c, up := newGitCache(t)
+		id := addRepo(t, c, up)
+		ws := workspaceClone(t, c, up, id)
+		_, err := c.Publish(t.Context(), id, "feat/x-t1", ws, "ws-1", false)
+		require.NoError(t, err)
+		got, err := c.Publish(t.Context(), id, "feat/x-t1", ws, "ws-2", true)
+		require.NoError(t, err)
+		assert.Equal(t, "ws-2", got.Branch.Owner)
+		branches, err := c.Branches(t.Context(), id)
+		require.NoError(t, err)
+		require.Len(t, branches, 1)
+		assert.Equal(t, "ws-2", branches[0].Owner)
+	})
+	t.Run("the same owner publishes again without force", func(t *testing.T) {
+		t.Parallel()
+		c, up := newGitCache(t)
+		id := addRepo(t, c, up)
+		ws := workspaceClone(t, c, up, id)
+		_, err := c.Publish(t.Context(), id, "feat/x-t1", ws, "ws-1", false)
+		require.NoError(t, err)
+		up.Git(t, ws, "commit", "-q", "--allow-empty", "-m", "more")
+		_, err = c.Publish(t.Context(), id, "feat/x-t1", ws, "ws-1", false)
+		assert.NoError(t, err)
+	})
+	t.Run("claims a branch pushed without an owner", func(t *testing.T) {
+		t.Parallel()
+		c, up := newGitCache(t)
+		id := addRepo(t, c, up)
+		ws := workspaceClone(t, c, up, id)
+		up.Git(t, ws, "push", "-q", "cache", "HEAD:refs/ws/branches/raw")
+		got, err := c.Publish(t.Context(), id, "raw", ws, "ws-1", false)
+		require.NoError(t, err)
+		assert.Equal(t, "ws-1", got.Branch.Owner)
+	})
+	t.Run("waits on the repo's lock", func(t *testing.T) {
+		t.Parallel()
+		c, up := newGitCache(t)
+		id := addRepo(t, c, up)
+		ws := workspaceClone(t, c, up, id)
+		unlock, err := c.lock(t.Context(), id)
+		require.NoError(t, err)
+		defer unlock()
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		defer cancel()
+		_, err = c.Publish(ctx, id, "feat/x-t1", ws, "ws-1", false)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		branches, err := c.Branches(t.Context(), id)
+		require.NoError(t, err)
+		assert.Empty(t, branches)
+	})
 	t.Run("rejects an invalid name", func(t *testing.T) {
 		t.Parallel()
 		c, up := newGitCache(t)
@@ -84,7 +210,8 @@ func TestCache_Publish(t *testing.T) {
 		ws := workspaceClone(t, c, up, id)
 		for _, name := range []string{"", "-x", "a..b", "a b", "x.lock"} {
 			_, err := c.Publish(t.Context(), id, name, ws, "ws-1", false)
-			assert.ErrorContains(t, err, "invalid cache branch name", name)
+			require.ErrorContains(t, err, "invalid cache branch name", name)
+			assert.ErrorIs(t, err, ErrInvalidBranchName, name)
 		}
 	})
 	t.Run("refuses a repo that isn't cached", func(t *testing.T) {
@@ -120,8 +247,8 @@ func TestCache_Publish(t *testing.T) {
 }
 
 // publishMock is a git runner for Publish. The name check passes, the branch
-// doesn't exist yet, and the push fails with pushErr; the owner record fails
-// with cfgErr.
+// doesn't exist yet and has no owner, the owner record is written with cfgErr
+// (nil: it works), and the push fails with pushErr.
 func publishMock(pushErr, cfgErr error) *gitRunnerMock {
 	return &gitRunnerMock{RunFunc: func(_ context.Context, _ string, args ...string) ([]byte, error) {
 		switch args[0] {
@@ -131,8 +258,15 @@ func publishMock(pushErr, cfgErr error) *gitRunnerMock {
 			return nil, &git.CommandError{ExitCode: 1}
 		case "push":
 			return nil, pushErr
+		case "config":
+			if args[1] == "--get" {
+				return nil, &git.CommandError{ExitCode: 1}
+			}
+			if pushErr == nil {
+				return nil, cfgErr
+			}
 		}
-		return nil, cfgErr
+		return nil, nil
 	}}
 }
 
@@ -247,6 +381,18 @@ func TestCache_resolvePublished(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, headOf(t, up, ws), ref.Commit)
 	})
+	t.Run("rejects a name that reads as a revision", func(t *testing.T) {
+		t.Parallel()
+		c, up := newGitCache(t)
+		id := addRepo(t, c, up)
+		ws := workspaceClone(t, c, up, id)
+		_, err := c.Publish(t.Context(), id, "x", ws, "ws-1", false)
+		require.NoError(t, err)
+		for _, name := range []string{"x~3", "x^", "x..y", "x@{0}"} {
+			_, err = c.ResolveRef(t.Context(), id, "cache:"+name)
+			assert.ErrorIs(t, err, ErrInvalidBranchName, name)
+		}
+	})
 	t.Run("reports a missing published branch", func(t *testing.T) {
 		t.Parallel()
 		c, up := newGitCache(t)
@@ -351,6 +497,58 @@ func TestCache_PruneBranches(t *testing.T) {
 		fakeEntry(t, c, testID(t, "o", "n"))
 		_, err := c.PruneBranches(t.Context(), keepNoBranch, false)
 		assert.ErrorIs(t, err, errTest)
+	})
+	t.Run("waits on the repo's lock and never asks keep", func(t *testing.T) {
+		t.Parallel()
+		c, up := newGitCache(t)
+		id := addRepo(t, c, up)
+		ws := workspaceClone(t, c, up, id)
+		_, err := c.Publish(t.Context(), id, "feat/x-t1", ws, "ws-1", false)
+		require.NoError(t, err)
+		unlock, err := c.lock(t.Context(), id)
+		require.NoError(t, err)
+		defer unlock()
+		asked := false
+		keep := func(Branch) (bool, error) {
+			asked = true
+			return false, nil
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		defer cancel()
+		_, err = c.PruneBranches(ctx, keep, false)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		assert.False(t, asked)
+		branches, err := c.Branches(t.Context(), id)
+		require.NoError(t, err)
+		assert.Len(t, branches, 1)
+	})
+	t.Run("ignores an absent owner record", func(t *testing.T) {
+		t.Parallel()
+		g := &gitRunnerMock{RunFunc: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+			if args[0] == "config" {
+				return nil, &git.CommandError{ExitCode: 128, Stderr: "fatal: no such section: ws-branch.x"}
+			}
+			return nil, nil
+		}}
+		c := newTestCache(t, g)
+		assert.NoError(t, c.deleteBranch(t.Context(), testID(t, "o", "n"), "x"))
+	})
+	t.Run("reports another owner record failure", func(t *testing.T) {
+		t.Parallel()
+		for _, cmdErr := range []error{
+			&git.CommandError{ExitCode: 128, Stderr: "fatal: unable to write config"},
+			&git.CommandError{ExitCode: 1, Stderr: "no such section"},
+			errTest,
+		} {
+			g := &gitRunnerMock{RunFunc: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+				if args[0] == "config" {
+					return nil, cmdErr
+				}
+				return nil, nil
+			}}
+			c := newTestCache(t, g)
+			assert.ErrorIs(t, c.deleteBranch(t.Context(), testID(t, "o", "n"), "x"), cmdErr)
+		}
 	})
 	t.Run("reports a failed delete", func(t *testing.T) {
 		t.Parallel()
