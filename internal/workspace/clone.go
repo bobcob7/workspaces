@@ -23,11 +23,30 @@ func (s *Store) cloneRepo(ctx context.Context, dir string, id repo.ID, r *Repo) 
 	if _, err := s.git.Run(ctx, dir, "config", "remote.pushDefault", "origin"); err != nil {
 		return err
 	}
-	if r.RefKind == string(cache.RefBranch) {
+	switch r.RefKind {
+	case string(cache.RefBranch):
 		_, err := s.git.Run(ctx, dir, "switch", "-q", "-C", r.Ref, "--track", "origin/"+r.Ref)
 		return err
+	case string(cache.RefCacheBranch):
+		return s.trackPublished(ctx, dir, r.Ref)
 	}
 	_, err := s.git.Run(ctx, dir, "switch", "-q", "--detach", r.Commit)
+	return err
+}
+
+// trackPublished checks out a branch published to the cache, tracking the
+// cache's copy, so a later git pull follows further publishes (ADR 0097).
+// The copy lives under refs/remotes/cache-published/, not refs/remotes/cache/,
+// where a cached branch named as a prefix of name (feat, for feat/x) would
+// collide with it.
+func (s *Store) trackPublished(ctx context.Context, dir, name string) error {
+	if _, err := s.git.Run(ctx, dir, "switch", "-q", "-C", name, "--no-track", "refs/remotes/cache-published/"+name); err != nil {
+		return err
+	}
+	if _, err := s.git.Run(ctx, dir, "config", "branch."+name+".remote", "cache"); err != nil {
+		return err
+	}
+	_, err := s.git.Run(ctx, dir, "config", "branch."+name+".merge", cache.BranchRefPrefix+name)
 	return err
 }
 
@@ -48,10 +67,24 @@ func (s *Store) copyFromCache(ctx context.Context, dir string, id repo.ID, r *Re
 	if _, err := s.git.Run(ctx, dir, "fetch", "-q", "--no-tags", "cache", "+refs/heads/*:refs/remotes/origin/*", "+refs/tags/*:refs/tags/*"); err != nil {
 		return err
 	}
-	if r.RefKind != string(cache.RefCommit) {
-		return nil
+	switch r.RefKind {
+	case string(cache.RefCommit):
+		return s.fetchCommit(ctx, dir, r.Commit)
+	case string(cache.RefCacheBranch):
+		return s.fetchPublished(ctx, dir, r.Ref)
 	}
-	return s.fetchCommit(ctx, dir, r.Commit)
+	return nil
+}
+
+// fetchPublished brings in a branch published to the cache, and adds its
+// refspec to the cache remote so that later fetches and pulls follow it.
+func (s *Store) fetchPublished(ctx context.Context, dir, name string) error {
+	spec := "+" + cache.BranchRefPrefix + name + ":refs/remotes/cache-published/" + name
+	if _, err := s.git.Run(ctx, dir, "config", "--add", "remote.cache.fetch", spec); err != nil {
+		return err
+	}
+	_, err := s.git.Run(ctx, dir, "fetch", "-q", "--no-tags", "cache", spec)
+	return err
 }
 
 // fetchCommit brings in a commit that only the cache's

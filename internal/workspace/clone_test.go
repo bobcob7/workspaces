@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -29,6 +30,27 @@ func cloneFromEnv(t *testing.T, e *gitEnv, ref string) (string, Repo) {
 	dir := filepath.Join(t.TempDir(), "n")
 	require.NoError(t, e.store.cloneRepo(t.Context(), dir, id, &r))
 	return dir, r
+}
+
+// publishWork caches o/n, clones the cache the way a workspace does, makes a
+// commit there, and publishes it as the cache branch name, returning the
+// published commit. A non-empty base is checked out first, so a second
+// publish fast-forwards the first.
+func publishWork(t *testing.T, e *gitEnv, name, owner, base string) string {
+	t.Helper()
+	id, err := repo.NewID(gittest.Host, "o", "n")
+	require.NoError(t, err)
+	_, err = e.cache.Add(t.Context(), id, gittest.URL("o", "n"))
+	require.NoError(t, err)
+	dir := filepath.Join(t.TempDir(), "ws")
+	e.up.Git(t, filepath.Dir(dir), "clone", "-q", "-o", "cache", e.cache.Path(id), dir)
+	if base != "" {
+		e.up.Git(t, dir, "switch", "-q", "--detach", base)
+	}
+	e.up.Git(t, dir, "commit", "-q", "--allow-empty", "-m", "work")
+	published, err := e.cache.Publish(t.Context(), id, name, dir, owner, false)
+	require.NoError(t, err)
+	return published.Branch.Commit
 }
 
 func TestStore_cloneRepo(t *testing.T) {
@@ -94,6 +116,21 @@ func TestStore_cloneRepo(t *testing.T) {
 		e.gitOut(t, e.cache.Path(id), "gc", "-q", "--prune=now")
 		e.gitOut(t, dir, "fsck", "--full")
 	})
+	t.Run("published branch tracks the cache's copy", func(t *testing.T) {
+		t.Parallel()
+		e := newGitEnv(t)
+		first := publishWork(t, e, "feat/x-t1", "ws-1", "")
+		dir, r := cloneFromEnv(t, e, "cache:feat/x-t1")
+		assert.Equal(t, "feat/x-t1", r.Ref)
+		assert.Equal(t, string(cache.RefCacheBranch), r.RefKind)
+		assert.Equal(t, "feat/x-t1", e.gitOut(t, dir, "branch", "--show-current"))
+		assert.Equal(t, "cache-published/feat/x-t1", e.gitOut(t, dir, "rev-parse", "--abbrev-ref", "@{upstream}"))
+		assert.Equal(t, first, e.gitOut(t, dir, "rev-parse", "HEAD"))
+		assert.Equal(t, "origin", e.gitOut(t, dir, "config", "remote.pushDefault"))
+		second := publishWork(t, e, "feat/x-t1", "ws-1", first)
+		e.gitOut(t, dir, "pull", "-q", "--ff-only")
+		assert.Equal(t, second, e.gitOut(t, dir, "rev-parse", "HEAD"))
+	})
 	t.Run("config failure", func(t *testing.T) {
 		g := &gitRunnerMock{RunFunc: func(_ context.Context, _ string, args ...string) ([]byte, error) {
 			if args[0] == "config" {
@@ -104,6 +141,17 @@ func TestStore_cloneRepo(t *testing.T) {
 		s := newTestStore(t, g, fakeCache())
 		err := s.cloneRepo(t.Context(), "/w/n", repo.ID{Host: "h.com", Owner: "o", Name: "n"}, &Repo{RefKind: "branch", Ref: "main"})
 		assert.ErrorIs(t, err, errTest)
+	})
+	t.Run("published branch is switched to and configured to track the cache", func(t *testing.T) {
+		t.Parallel()
+		g := okGit()
+		id := repo.ID{Host: "h.com", Owner: "o", Name: "n"}
+		require.NoError(t, newTestStore(t, g, fakeCache()).cloneRepo(t.Context(), "/w/n", id, &Repo{RefKind: string(cache.RefCacheBranch), Ref: "feat/x", Commit: "abc"}))
+		calls := g.RunCalls()
+		require.Len(t, calls, 9)
+		assert.Equal(t, []string{"switch", "-q", "-C", "feat/x", "--no-track", "refs/remotes/cache-published/feat/x"}, calls[6].Args)
+		assert.Equal(t, []string{"config", "branch.feat/x.remote", "cache"}, calls[7].Args)
+		assert.Equal(t, []string{"config", "branch.feat/x.merge", "refs/ws/branches/feat/x"}, calls[8].Args)
 	})
 }
 
@@ -160,6 +208,26 @@ func TestStore_copyFromCache(t *testing.T) {
 		require.NoError(t, newTestStore(t, g, fakeCache()).copyFromCache(t.Context(), "/w/n", id, &Repo{RefKind: string(cache.RefCommit), Commit: "abc"}))
 		last := g.RunCalls()[len(g.RunCalls())-1]
 		assert.Equal(t, []string{"fetch", "-q", "--no-tags", "cache", "refs/ws/commits/abc"}, last.Args)
+	})
+	t.Run("a published branch's refspec is added to the cache remote and fetched", func(t *testing.T) {
+		g := okGit()
+		require.NoError(t, newTestStore(t, g, fakeCache()).copyFromCache(t.Context(), "/w/n", id, &Repo{RefKind: string(cache.RefCacheBranch), Ref: "feat/x"}))
+		calls := g.RunCalls()
+		require.Len(t, calls, 5)
+		assert.Equal(t, []string{"config", "--add", "remote.cache.fetch", "+refs/ws/branches/feat/x:refs/remotes/cache-published/feat/x"}, calls[3].Args)
+		assert.Equal(t, []string{"fetch", "-q", "--no-tags", "cache", "+refs/ws/branches/feat/x:refs/remotes/cache-published/feat/x"}, calls[4].Args)
+	})
+	t.Run("a failed config of the published refspec", func(t *testing.T) {
+		assert.ErrorIs(t, newTestStore(t, failOn("config"), fakeCache()).copyFromCache(t.Context(), "/w/n", id, &Repo{RefKind: string(cache.RefCacheBranch), Ref: "feat/x"}), errTest)
+	})
+	t.Run("a failed fetch of the published branch", func(t *testing.T) {
+		g := &gitRunnerMock{RunFunc: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+			if args[0] == "fetch" && slices.Contains(args, "+refs/ws/branches/feat/x:refs/remotes/cache-published/feat/x") {
+				return nil, errTest
+			}
+			return nil, nil
+		}}
+		assert.ErrorIs(t, newTestStore(t, g, fakeCache()).copyFromCache(t.Context(), "/w/n", id, &Repo{RefKind: string(cache.RefCacheBranch), Ref: "feat/x"}), errTest)
 	})
 }
 
