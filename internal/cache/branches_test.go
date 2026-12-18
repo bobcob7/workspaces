@@ -316,6 +316,24 @@ func TestCache_Publish(t *testing.T) {
 		_, err := c.Publish(t.Context(), testID(t, "o", "n"), "feat", t.TempDir(), "ws-1", false)
 		assert.ErrorIs(t, err, errTest)
 	})
+	t.Run("a push that leaves no ref is ErrRefNotFound", func(t *testing.T) {
+		t.Parallel()
+		g := &gitRunnerMock{RunFunc: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+			switch args[0] {
+			case "rev-parse":
+				return nil, &git.CommandError{ExitCode: 1}
+			case "config":
+				if args[1] == "--get" {
+					return nil, &git.CommandError{ExitCode: 1}
+				}
+			}
+			return nil, nil
+		}}
+		c := newTestCache(t, g)
+		fakeEntry(t, c, testID(t, "o", "n"))
+		_, err := c.Publish(t.Context(), testID(t, "o", "n"), "feat", t.TempDir(), "ws-1", false)
+		require.ErrorIs(t, err, ErrRefNotFound)
+	})
 	t.Run("reports a failed push", func(t *testing.T) {
 		t.Parallel()
 		g := publishMock(errTest, nil)
