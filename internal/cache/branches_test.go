@@ -146,7 +146,7 @@ func TestCache_Publish(t *testing.T) {
 		_, err = c.Publish(t.Context(), id, "feat/x-t1", ws, "ws-2", false)
 		require.ErrorIs(t, err, ErrNotOwner)
 		require.ErrorContains(t, err, "ws-1")
-		assert.ErrorContains(t, err, "--force overwrites the published branch, discarding commits that aren't ancestors of yours, and takes ownership of it")
+		require.ErrorContains(t, err, "--force overwrites the published branch, discarding commits that aren't ancestors of yours, and takes ownership of it")
 		branches, err := c.Branches(t.Context(), id)
 		require.NoError(t, err)
 		require.Len(t, branches, 1)
@@ -184,8 +184,8 @@ func TestCache_Publish(t *testing.T) {
 			c := newTestCache(t, publishMock(pushErr, nil))
 			fakeEntry(t, c, testID(t, "o", "n"))
 			_, err := c.Publish(t.Context(), testID(t, "o", "n"), "feat", t.TempDir(), "ws-1", false)
-			assert.ErrorIs(t, err, ErrNotFastForward, reason)
-			assert.ErrorContains(t, err, "git fetch cache refs/ws/branches/feat", reason)
+			require.ErrorIs(t, err, ErrNotFastForward, reason)
+			require.ErrorContains(t, err, "git fetch cache refs/ws/branches/feat", reason)
 			assert.ErrorContains(t, err, "then rebase or merge, or publish with --force", reason)
 		}
 	})
@@ -315,7 +315,7 @@ func TestCache_Publish(t *testing.T) {
 		for _, name := range []string{"", "-x", "a..b", "a b", "x.lock", "HEAD", "@", "refs/ws/branches/feat-x", "refs/heads/x", "a@{b", "a:b", "a/", "/a"} {
 			_, err := c.Publish(t.Context(), id, name, ws, "ws-1", false)
 			require.ErrorContains(t, err, "invalid cache branch name", name)
-			assert.ErrorIs(t, err, ErrInvalidBranchName, name)
+			require.ErrorIs(t, err, ErrInvalidBranchName, name)
 		}
 		branches, err := c.Branches(t.Context(), id)
 		require.NoError(t, err)
@@ -349,7 +349,7 @@ func TestCache_Publish(t *testing.T) {
 	})
 	t.Run("a check-ref-format failure that isn't a verdict is not an invalid name", func(t *testing.T) {
 		t.Parallel()
-		g := &gitRunnerMock{RunFunc: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		g := &gitRunnerMock{RunFunc: func(context.Context, string, ...string) ([]byte, error) {
 			return nil, errTest
 		}}
 		c := newTestCache(t, g)

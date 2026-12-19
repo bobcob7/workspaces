@@ -134,7 +134,7 @@ func TestStore_cloneRepo(t *testing.T) {
 	t.Run("published branch under the default branch's name as a directory", func(t *testing.T) {
 		t.Parallel()
 		e := newGitEnv(t)
-		first := publishWork(t, e, "main/sub", "ws-1", "")
+		first := publishWork(t, e, "main/sub", "ws-2", "")
 		dir, _ := cloneFromEnv(t, e, "cache:main/sub")
 		assert.Equal(t, "main/sub", e.gitOut(t, dir, "branch", "--show-current"))
 		assert.Equal(t, first, e.gitOut(t, dir, "rev-parse", "HEAD"))

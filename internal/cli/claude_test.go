@@ -540,7 +540,7 @@ func TestApp_runClaude(t *testing.T) {
 		t.Parallel()
 		for _, name := range []string{"x~3", "feat-x^", "feat-x~1", "../branches/feat-x", "a..b"} {
 			e := newClaudeE2E(t, "exit 0")
-			code := e.app.Run(t.Context(), []string{"--json", "claude", "--name", "t", "n@cache:" + name, "--", "fix it"})
+			code := e.app.Run(t.Context(), []string{"--json", "claude", "--name", "u", "n@cache:" + name, "--", "fix it"})
 			assert.Equal(t, exitUsage, code, name)
 			var body struct {
 				Error struct {
@@ -549,15 +549,15 @@ func TestApp_runClaude(t *testing.T) {
 			}
 			require.NoError(t, json.Unmarshal(e.stderr.Bytes(), &body), "%s: stderr: %s", name, e.stderr.String())
 			assert.Equal(t, "spec_invalid", body.Error.Code, name)
-			assertNoWorkspace(t, &e.paths, "t")
+			assertNoWorkspace(t, &e.paths, "u")
 		}
 	})
 	t.Run("end to end: a cache: spec with no published branch is ref_not_found", func(t *testing.T) {
 		t.Parallel()
 		e := newClaudeE2E(t, "exit 0")
-		code := e.app.Run(t.Context(), []string{"claude", "--name", "t", "n@cache:feat-x", "--", "fix it"})
+		code := e.app.Run(t.Context(), []string{"claude", "--name", "u", "n@cache:feat-x", "--", "fix it"})
 		assert.Equal(t, exitNotFound, code, "stderr: %s", e.stderr.String())
-		assertNoWorkspace(t, &e.paths, "t")
+		assertNoWorkspace(t, &e.paths, "u")
 	})
 	t.Run("end to end: an untrusted workspace leaves nothing", func(t *testing.T) {
 		t.Parallel()

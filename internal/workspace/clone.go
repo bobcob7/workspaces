@@ -71,7 +71,7 @@ func (s *Store) trackPublished(ctx context.Context, dir, name string) error {
 // deleteConflictingBranches deletes the local branches that can't exist
 // beside name, those whose name is a path prefix of name or has name as one.
 // In a fresh clone that is the default branch, which nothing uses yet. A
-// branch called name itself stays: switch -C resets it.
+// branch called name itself stays, as no path prefix of it: switch -C resets it.
 func (s *Store) deleteConflictingBranches(ctx context.Context, dir, name string) error {
 	out, err := s.git.Run(ctx, dir, "for-each-ref", "--format=%(refname:short)", "refs/heads/")
 	if err != nil {
@@ -79,7 +79,7 @@ func (s *Store) deleteConflictingBranches(ctx context.Context, dir, name string)
 	}
 	for branch := range strings.Lines(string(out)) {
 		branch = strings.TrimSuffix(branch, "\n")
-		if branch == name || !(strings.HasPrefix(name, branch+"/") || strings.HasPrefix(branch, name+"/")) {
+		if !strings.HasPrefix(name, branch+"/") && !strings.HasPrefix(branch, name+"/") {
 			continue
 		}
 		if _, err := s.git.Run(ctx, dir, "branch", "-q", "-D", branch); err != nil {
