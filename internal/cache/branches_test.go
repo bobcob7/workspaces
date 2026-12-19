@@ -92,7 +92,7 @@ func TestCache_Publish(t *testing.T) {
 		require.NoError(t, err)
 		_, err = c.Publish(t.Context(), id, "feat/x-t1", second, "ws-1", false)
 		require.ErrorIs(t, err, ErrNotFastForward)
-		assert.ErrorContains(t, err, "pull")
+		assert.ErrorContains(t, err, "git fetch cache refs/ws/branches/feat/x-t1")
 	})
 	t.Run("a failed push leaves no owner and no branch", func(t *testing.T) {
 		t.Parallel()
@@ -146,11 +146,25 @@ func TestCache_Publish(t *testing.T) {
 		_, err = c.Publish(t.Context(), id, "feat/x-t1", ws, "ws-2", false)
 		require.ErrorIs(t, err, ErrNotOwner)
 		require.ErrorContains(t, err, "ws-1")
+		assert.ErrorContains(t, err, "--force overwrites the published branch, discarding commits that aren't ancestors of yours, and takes ownership of it")
 		branches, err := c.Branches(t.Context(), id)
 		require.NoError(t, err)
 		require.Len(t, branches, 1)
 		assert.Equal(t, "ws-1", branches[0].Owner)
 		assert.NotEqual(t, headOf(t, up, ws), branches[0].Commit)
+	})
+	t.Run("another owner's diverged branch reports the owner, not the fast-forward", func(t *testing.T) {
+		t.Parallel()
+		c, up := newGitCache(t)
+		id := addRepo(t, c, up)
+		ws := workspaceClone(t, c, up, id)
+		_, err := c.Publish(t.Context(), id, "feat/x-t1", ws, "ws-1", false)
+		require.NoError(t, err)
+		other := workspaceClone(t, c, up, id)
+		up.Git(t, other, "commit", "-q", "--allow-empty", "-m", "diverged")
+		_, err = c.Publish(t.Context(), id, "feat/x-t1", other, "ws-2", false)
+		require.ErrorIs(t, err, ErrNotOwner)
+		assert.NotErrorIs(t, err, ErrNotFastForward)
 	})
 	t.Run("a leftover owner record on a missing branch doesn't block another owner", func(t *testing.T) {
 		t.Parallel()
@@ -171,6 +185,8 @@ func TestCache_Publish(t *testing.T) {
 			fakeEntry(t, c, testID(t, "o", "n"))
 			_, err := c.Publish(t.Context(), testID(t, "o", "n"), "feat", t.TempDir(), "ws-1", false)
 			assert.ErrorIs(t, err, ErrNotFastForward, reason)
+			assert.ErrorContains(t, err, "git fetch cache refs/ws/branches/feat", reason)
+			assert.ErrorContains(t, err, "then rebase or merge, or publish with --force", reason)
 		}
 	})
 	t.Run("another rejection isn't ErrNotFastForward", func(t *testing.T) {

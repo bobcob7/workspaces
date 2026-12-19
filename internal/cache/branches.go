@@ -20,7 +20,7 @@ const BranchRefPrefix = "refs/ws/branches/"
 var ErrNotFastForward = errors.New("not a fast-forward")
 
 // ErrNotOwner means a published branch belongs to another workspace.
-// Publishing with force takes it over.
+// Publishing with force overwrites the branch and takes it over.
 var ErrNotOwner = errors.New("not the branch's owner")
 
 // ErrNameConflict means a published branch exists whose name differs from
@@ -74,7 +74,7 @@ func (c *Cache) Publish(ctx context.Context, id repo.ID, name, srcDir, owner str
 		return PublishedBranch{}, err
 	}
 	if existed && previous != "" && previous != owner && !force {
-		return PublishedBranch{}, fmt.Errorf("%w: %s on %s belongs to %s; publish with --force to take it over", ErrNotOwner, name, id, previous)
+		return PublishedBranch{}, fmt.Errorf("%w: %s on %s belongs to %s; --force overwrites the published branch, discarding commits that aren't ancestors of yours, and takes ownership of it", ErrNotOwner, name, id, previous)
 	}
 	// The owner goes down before the push, so a published branch never
 	// lacks one; a failed push puts the old record back.
@@ -124,7 +124,7 @@ func (c *Cache) pushBranch(ctx context.Context, id repo.ID, srcDir, name string,
 		return nil
 	}
 	if cmdErr, ok := errors.AsType[*git.CommandError](err); ok && (strings.Contains(cmdErr.Stderr, "(non-fast-forward)") || strings.Contains(cmdErr.Stderr, "(fetch first)")) {
-		return fmt.Errorf("%w: %s on %s has commits this branch lacks; pull them first, or publish with --force", ErrNotFastForward, name, id)
+		return fmt.Errorf("%w: %s on %s has commits this branch lacks; run `git fetch cache %s%s` in your checkout, then rebase or merge, or publish with --force", ErrNotFastForward, name, id, BranchRefPrefix, name)
 	}
 	return fmt.Errorf("publishing %s to %s: %w", name, id, err)
 }
