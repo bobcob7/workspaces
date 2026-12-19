@@ -23,9 +23,11 @@ var ErrNotFastForward = errors.New("not a fast-forward")
 // Publishing with force overwrites the branch and takes it over.
 var ErrNotOwner = errors.New("not the branch's owner")
 
-// ErrNameConflict means a published branch exists whose name differs from
-// the requested one only in case, which a case-insensitive filesystem can't
-// tell apart. Publish and resolve never treat it as the same branch.
+// ErrNameConflict means a published branch exists that git or the
+// filesystem can't hold next to the requested name: one that differs only in
+// case, in a directory or in the whole name, or one that is a path prefix of
+// the requested name or has it as a prefix. Publish checks this on every
+// platform, so a cache stays portable.
 var ErrNameConflict = errors.New("a branch with a differently cased name exists")
 
 // ErrInvalidBranchName means a name can't be a published branch's.
@@ -65,7 +67,7 @@ func (c *Cache) Publish(ctx context.Context, id repo.ID, name, srcDir, owner str
 		return PublishedBranch{}, err
 	}
 	defer unlock()
-	_, existed, err := c.publishedCommit(ctx, id, name)
+	existed, err := c.checkNameConflict(ctx, id, name)
 	if err != nil {
 		return PublishedBranch{}, err
 	}
@@ -84,7 +86,10 @@ func (c *Cache) Publish(ctx context.Context, id repo.ID, name, srcDir, owner str
 	if err = c.pushBranch(ctx, id, srcDir, name, force); err != nil {
 		return PublishedBranch{}, errors.Join(err, c.restoreOwner(context.WithoutCancel(ctx), id, name, previous))
 	}
-	commit, ok, err := c.publishedCommit(ctx, id, name)
+	commit, ok, err := c.exactPublishedCommit(ctx, id, name)
+	if errors.Is(err, errCaseMismatch) {
+		return PublishedBranch{}, c.undoMisnamedPublish(context.WithoutCancel(ctx), id, name, previous, existed)
+	}
 	if err != nil {
 		return PublishedBranch{}, err
 	}
@@ -105,7 +110,8 @@ func (c *Cache) checkBranchName(ctx context.Context, id repo.ID, name string) er
 		return nil
 	}
 	if cmdErr, ok := errors.AsType[*git.CommandError](err); ok && cmdErr.ExitCode == 128 && strings.Contains(cmdErr.Stderr, "not a valid branch name") {
-		return fmt.Errorf("%w %q", ErrInvalidBranchName, name)
+		// git doesn't say why, so the reason comes from the rules it applies.
+		return fmt.Errorf("%w %q: %s", ErrInvalidBranchName, name, refNameFault(name))
 	}
 	return fmt.Errorf("checking cache branch name %q: %w", name, err)
 }
@@ -143,17 +149,6 @@ func (c *Cache) resolvePublished(ctx context.Context, id repo.ID, name string) (
 		return Ref{}, fmt.Errorf("%w: %s has no published branch %q", ErrRefNotFound, id, name)
 	}
 	return Ref{Name: name, Kind: RefCacheBranch, Commit: commit}, nil
-}
-
-// publishedCommit is the commit of the published branch name. A branch whose
-// name differs only in case, which a case-insensitive filesystem resolves as
-// name, is ErrNameConflict, not the branch.
-func (c *Cache) publishedCommit(ctx context.Context, id repo.ID, name string) (string, bool, error) {
-	commit, ok, err := c.exactPublishedCommit(ctx, id, name)
-	if errors.Is(err, errCaseMismatch) {
-		return "", false, fmt.Errorf("%w: %s on %s; publish under another name, or remove it", ErrNameConflict, name, id)
-	}
-	return commit, ok, err
 }
 
 // resolvedCommit is publishedCommit for resolving: a differently cased name
@@ -333,4 +328,115 @@ func (c *Cache) restoreOwner(ctx context.Context, id repo.ID, name, previous str
 		return fmt.Errorf("restoring the owner of %s on %s: %w", name, id, err)
 	}
 	return nil
+}
+
+// refNameFault says briefly why git refuses name in a branch name, when it
+// breaks one of the rules of git check-ref-format.
+func refNameFault(name string) string {
+	for _, bad := range []string{" ", "~", "^", ":", "?", "*", "[", "\\", "..", "@{", "//"} {
+		if strings.Contains(name, bad) {
+			return fmt.Sprintf("contains %q", bad)
+		}
+	}
+	switch {
+	case strings.ContainsFunc(name, func(r rune) bool { return r < ' ' || r == 0x7f }):
+		return "contains a control character"
+	case strings.HasSuffix(name, "/"):
+		return `ends with "/"`
+	case strings.HasSuffix(name, "."):
+		return `ends with "."`
+	}
+	for part := range strings.SplitSeq(name, "/") {
+		switch {
+		case strings.HasPrefix(part, "."):
+			return `has a path component starting with "."`
+		case strings.HasSuffix(part, ".lock"):
+			return `has a path component ending in ".lock"`
+		}
+	}
+	return "git rejects it as a branch name"
+}
+
+// branchNames lists the names of the cache's published branches.
+func (c *Cache) branchNames(ctx context.Context, id repo.ID) ([]string, error) {
+	out, err := c.git.Run(ctx, c.Path(id), "for-each-ref", "--format=%(refname)", BranchRefPrefix)
+	if err != nil {
+		return nil, fmt.Errorf("listing %s's published branches: %w", id, err)
+	}
+	var names []string
+	for line := range strings.Lines(string(out)) {
+		if name, ok := strings.CutPrefix(strings.TrimSuffix(line, "\n"), BranchRefPrefix); ok {
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
+
+// checkNameConflict refuses, before anything is written, a name that git or
+// a case-insensitive filesystem can't hold next to a published branch (see
+// ErrNameConflict). It reports whether name itself is already published.
+func (c *Cache) checkNameConflict(ctx context.Context, id repo.ID, name string) (bool, error) {
+	existing, err := c.branchNames(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	var exists bool
+	for _, other := range existing {
+		if other == name {
+			exists = true
+			continue
+		}
+		if why := nameConflict(name, other); why != "" {
+			return false, fmt.Errorf("%w: branch %s on %s %s %s; publish under another name", ErrNameConflict, other, id, why, name)
+		}
+	}
+	return exists, nil
+}
+
+// nameConflict says how the existing published name other conflicts with
+// name, as a phrase with other as its subject, or "" when they don't.
+func nameConflict(name, other string) string {
+	if strings.EqualFold(name, other) {
+		return "differs only in case from"
+	}
+	want, have := strings.Split(name, "/"), strings.Split(other, "/")
+	for i := range min(len(want), len(have)) {
+		switch {
+		case want[i] == have[i]:
+		case strings.EqualFold(want[i], have[i]):
+			return "has a directory that differs only in case from"
+		default:
+			return ""
+		}
+	}
+	switch {
+	case len(have) < len(want):
+		return "is a prefix of"
+	case len(have) > len(want):
+		return "is under"
+	}
+	return ""
+}
+
+// undoMisnamedPublish handles a push that left a ref other than
+// refs/ws/branches/<name>, as on a case-insensitive filesystem that reused a
+// directory of another case. It deletes the ref this publish created, puts
+// the owner back, and reports ErrNameConflict.
+func (c *Cache) undoMisnamedPublish(ctx context.Context, id repo.ID, name, previous string, existed bool) error {
+	names, err := c.branchNames(ctx, id)
+	if err != nil {
+		return err
+	}
+	for _, actual := range names {
+		if actual == name || !strings.EqualFold(actual, name) {
+			continue
+		}
+		if !existed {
+			if _, err := c.git.Run(ctx, c.Path(id), "update-ref", "-d", BranchRefPrefix+actual); err != nil {
+				return fmt.Errorf("%w: branch %s on %s was created in place of %s: %w", ErrNameConflict, actual, id, name, err)
+			}
+		}
+		return errors.Join(fmt.Errorf("%w: branch %s on %s differs only in case from %s; publish under another name", ErrNameConflict, actual, id, name), c.restoreOwner(ctx, id, name, previous))
+	}
+	return errors.Join(fmt.Errorf("%w: %s on %s", ErrNameConflict, name, id), c.restoreOwner(ctx, id, name, previous))
 }

@@ -844,3 +844,109 @@ func TestCache_resolvePublished_exactName(t *testing.T) {
 		assert.Equal(t, "abc123", ref.Commit)
 	})
 }
+
+func TestCache_Publish_nameConflicts(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		existing  string
+		requested string
+		why       string
+	}{
+		{"differs only in case", "feat-x", "Feat-X", "differs only in case"},
+		{"directory differs only in case", "FEAT/y", "feat/z", "differs only in case"},
+		{"requested is a prefix of an existing name", "main/sub", "main", "is under"},
+		{"an existing name is a prefix of the requested", "main", "main/sub", "is a prefix of"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			c, up := newGitCache(t)
+			id := addRepo(t, c, up)
+			ws := workspaceClone(t, c, up, id)
+			_, err := c.Publish(t.Context(), id, tt.existing, ws, "ws-1", false)
+			require.NoError(t, err)
+			refsBefore := up.Git(t, c.Path(id), "for-each-ref", "refs/ws/branches/")
+			configBefore := up.Git(t, c.Path(id), "config", "--list")
+			up.Git(t, ws, "commit", "-q", "--allow-empty", "-m", "more")
+			_, err = c.Publish(t.Context(), id, tt.requested, ws, "ws-2", true)
+			require.ErrorIs(t, err, ErrNameConflict)
+			assert.Contains(t, err.Error(), tt.existing, "names the existing branch")
+			assert.Contains(t, err.Error(), tt.why)
+			assert.Contains(t, err.Error(), "publish under another name")
+			assert.NotContains(t, err.Error(), "remove")
+			assert.Equal(t, refsBefore, up.Git(t, c.Path(id), "for-each-ref", "refs/ws/branches/"), "no new ref")
+			assert.Equal(t, configBefore, up.Git(t, c.Path(id), "config", "--list"), "no new owner record")
+		})
+	}
+	t.Run("an exact re-publish is no conflict", func(t *testing.T) {
+		t.Parallel()
+		c, up := newGitCache(t)
+		id := addRepo(t, c, up)
+		ws := workspaceClone(t, c, up, id)
+		_, err := c.Publish(t.Context(), id, "feat/x", ws, "ws-1", false)
+		require.NoError(t, err)
+		up.Git(t, ws, "commit", "-q", "--allow-empty", "-m", "more")
+		got, err := c.Publish(t.Context(), id, "feat/x", ws, "ws-1", false)
+		require.NoError(t, err)
+		assert.False(t, got.Created)
+	})
+	t.Run("a sibling with a different name is no conflict", func(t *testing.T) {
+		t.Parallel()
+		c, up := newGitCache(t)
+		id := addRepo(t, c, up)
+		ws := workspaceClone(t, c, up, id)
+		_, err := c.Publish(t.Context(), id, "feat/x", ws, "ws-1", false)
+		require.NoError(t, err)
+		_, err = c.Publish(t.Context(), id, "feat/y", ws, "ws-1", false)
+		require.NoError(t, err)
+		_, err = c.Publish(t.Context(), id, "feature", ws, "ws-1", false)
+		require.NoError(t, err)
+	})
+	t.Run("a failed ref listing", func(t *testing.T) {
+		t.Parallel()
+		g := &gitRunnerMock{RunFunc: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+			if args[0] == "for-each-ref" {
+				return nil, errTest
+			}
+			return nil, nil
+		}}
+		c := newTestCache(t, g)
+		fakeEntry(t, c, testID(t, "o", "n"))
+		_, err := c.Publish(t.Context(), testID(t, "o", "n"), "x", t.TempDir(), "ws-1", false)
+		assert.ErrorIs(t, err, errTest)
+	})
+}
+
+func TestCache_Publish_postPushSafety(t *testing.T) {
+	t.Parallel()
+	// The listing before the push finds nothing, as when the filesystem hid
+	// the conflict; after it, the push has created FEAT/z, not feat/z.
+	var lists int
+	var calls [][]string
+	g := &gitRunnerMock{RunFunc: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		calls = append(calls, args)
+		switch args[0] {
+		case "for-each-ref":
+			lists++
+			if lists > 1 {
+				return []byte("refs/ws/branches/FEAT/z\n"), nil
+			}
+			return nil, nil
+		case "rev-parse":
+			return []byte("abc123\n"), nil
+		case "config":
+			if args[1] == "--get" {
+				return nil, &git.CommandError{ExitCode: 1}
+			}
+		}
+		return nil, nil
+	}}
+	c := newTestCache(t, g)
+	fakeEntry(t, c, testID(t, "o", "n"))
+	_, err := c.Publish(t.Context(), testID(t, "o", "n"), "feat/z", t.TempDir(), "ws-1", false)
+	require.ErrorIs(t, err, ErrNameConflict)
+	assert.Contains(t, err.Error(), "FEAT/z")
+	assert.Contains(t, calls, []string{"update-ref", "-d", "refs/ws/branches/FEAT/z"})
+	assert.Contains(t, calls, []string{"config", "--remove-section", "ws-branch.feat/z"})
+}
