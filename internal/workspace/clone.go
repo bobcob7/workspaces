@@ -73,7 +73,7 @@ func (s *Store) trackPublished(ctx context.Context, dir, name string) error {
 // In a fresh clone that is the default branch, which nothing uses yet. A
 // branch called name itself stays, as no path prefix of it: switch -C resets it.
 func (s *Store) deleteConflictingBranches(ctx context.Context, dir, name string) error {
-	out, err := s.git.Run(ctx, dir, "for-each-ref", "--format=%(refname:short)", "refs/heads/")
+	out, err := s.git.Run(ctx, dir, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads/")
 	if err != nil {
 		return err
 	}

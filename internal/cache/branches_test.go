@@ -336,7 +336,7 @@ func TestCache_Publish(t *testing.T) {
 		t.Parallel()
 		g := &gitRunnerMock{RunFunc: func(_ context.Context, _ string, args ...string) ([]byte, error) {
 			if args[0] == "check-ref-format" {
-				return nil, &git.CommandError{ExitCode: 128}
+				return nil, &git.CommandError{ExitCode: 128, Stderr: "fatal: 'feat' is not a valid branch name"}
 			}
 			return nil, nil
 		}}
@@ -356,6 +356,17 @@ func TestCache_Publish(t *testing.T) {
 		fakeEntry(t, c, testID(t, "o", "n"))
 		_, err := c.Publish(t.Context(), testID(t, "o", "n"), "feat", t.TempDir(), "ws-1", false)
 		require.ErrorIs(t, err, errTest)
+		assert.NotErrorIs(t, err, ErrInvalidBranchName)
+	})
+	t.Run("exit 128 that isn't about the name is not an invalid name", func(t *testing.T) {
+		t.Parallel()
+		g := &gitRunnerMock{RunFunc: func(context.Context, string, ...string) ([]byte, error) {
+			return nil, &git.CommandError{ExitCode: 128, Stderr: "fatal: not a git repository: '/cache/o/n.git'"}
+		}}
+		c := newTestCache(t, g)
+		fakeEntry(t, c, testID(t, "o", "n"))
+		_, err := c.Publish(t.Context(), testID(t, "o", "n"), "feat", t.TempDir(), "ws-1", false)
+		require.Error(t, err)
 		assert.NotErrorIs(t, err, ErrInvalidBranchName)
 	})
 	t.Run("refuses a repo that isn't cached", func(t *testing.T) {

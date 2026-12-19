@@ -104,7 +104,7 @@ func (c *Cache) checkBranchName(ctx context.Context, id repo.ID, name string) er
 	if err == nil {
 		return nil
 	}
-	if cmdErr, ok := errors.AsType[*git.CommandError](err); ok && cmdErr.ExitCode == 128 {
+	if cmdErr, ok := errors.AsType[*git.CommandError](err); ok && cmdErr.ExitCode == 128 && strings.Contains(cmdErr.Stderr, "not a valid branch name") {
 		return fmt.Errorf("%w %q", ErrInvalidBranchName, name)
 	}
 	return fmt.Errorf("checking cache branch name %q: %w", name, err)
