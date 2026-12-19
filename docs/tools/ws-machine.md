@@ -25,6 +25,7 @@ ws machine memory list
 ws machine memory get <KEY>
 ws machine memory set [--expect-rev <N>] [--file <PATH> | --file -] <KEY> [<VALUE>]
 ws machine memory rm [--expect-rev <N>] <KEY>
+ws machine publish [--repo <REPO>] [--force] <NAME>
 ws machine send <parent|WORKSPACE> [--kind instruction|note|cancel|answer] [--subject <S>] [--file <PATH> | --file - | <TEXT>] [--data <PATH>|-] [--reply-to <ID>] [--idempotency-key <K>]
 ws machine ask <parent|WORKSPACE> [--subject <S>] [--option <O>]... [--expires <DUR>] [--wait <DUR>] [--file <PATH> | --file - | <TEXT>] [--data <PATH>|-]
 ws machine reply <MESSAGE-ID> [--file <PATH> | --file - | <TEXT>] [--data <PATH>|-] [--allow | --deny] [--idempotency-key <K>]
@@ -788,6 +789,42 @@ A write without `--base-etag` goes ahead with a warning. `rm` returns
 
 Exit codes for `ws machine wiki` are in [Errors](#errors).
 
+## ws machine publish
+
+Publishes HEAD of your checkout of a repo to the cache as the branch
+`refs/ws/branches/<NAME>`, for other workspaces to start from with the spec
+`<repo>@cache:<NAME>` ([0097](../adrs/0097-cache-published-branches.md)). The
+branch is owned by your workspace, and nothing is pushed to `origin`.
+
+`<NAME>` must be a valid git branch name that the spec can carry. These are
+rejected as an invalid name (`usage`): `HEAD`, `@`, any name starting with
+`refs/`, a name containing `@{` or `:`, and any name `git check-ref-format
+--branch` refuses. A name starting with `-` must be given after `--`, and is
+then rejected as a name too. Names match exactly, including case.
+
+The publish must fast-forward the branch, and the branch must be unowned or
+owned by your workspace; otherwise it fails with `git_failed` unless `--force`
+is given. When another workspace owns the branch, the error says that `--force`
+overwrites the published branch, discarding commits that aren't ancestors of
+yours, and takes ownership of it; the owner check comes before the
+fast-forward check. When the publish isn't a fast-forward, the error names
+`git fetch cache refs/ws/branches/<NAME>`, then rebase or merge, or `--force`.
+The repo is `--repo` (its id, its path in the
+workspace, or `owner/name`), else the workspace's only repo, else the repo
+whose directory contains your working directory. Output is always JSON.
+
+| Option | Description |
+| --- | --- |
+| `--repo <REPO>` | The repo to publish |
+| `--force` | Publish even if the branch wouldn't fast-forward, or another workspace owns it (overwrites the branch and takes ownership) |
+
+```console
+$ ws machine publish feat/x
+{"repo":"github.com/bobcob7/api","name":"feat/x","commit":"3f2a9c1e4b…","owner":"buff-7c1d2e3f","created":true,"spec":"github.com/bobcob7/api@cache:feat/x","warnings":[]}
+```
+
+Exit codes are in [Errors](#errors).
+
 ## Errors
 
 | Situation                                       | Error code          | Exit |
@@ -802,6 +839,10 @@ Exit codes for `ws machine wiki` are in [Errors](#errors).
 | `roles add` and `edit`: an invalid name, description, verdict, var name, or `claude_args`, the same verdict in `pass` and `fail`, an empty `pass` or `fail`, or a prompt that is blank, doesn't parse, or doesn't render with its `vars` | `role_invalid` | 2 |
 | `spawn --role`, `roles show`, `edit`, `rm`: no role has the name | `role_unknown` | 3 |
 | `spawn`: `--runner` isn't `claude`, `ws` or `claude-headless`; `--endpoint` with `claude` or `claude-headless`; after a `ws` or `claude-headless` child's prompt, anything but `--model <m>` | `usage` | 2 |
+| `publish`: no `--repo`, no single repo, and the directory is in none; an invalid branch name | `usage` | 2 |
+| `publish --repo`: no repo of the workspace matches, or the repo isn't in the cache | `repo_not_found` | 3 |
+| `publish --repo`: more than one repo matches | `repo_ambiguous` | 3 |
+| `publish`: not a fast-forward, or another workspace owns the branch (publish with `--force`) | `git_failed` | 1 |
 | `spawn --runner claude-headless`: `claude` is older than 2.1.337 | `claude_too_old` | 1 |
 | `spawn`: `--claude-config-dir` with `--env` or `--runner ws` | `usage` | 2 |
 | `spawn --runner ws`: no model is configured, or a `[runner]` table is broken | `config_invalid` | 1 |

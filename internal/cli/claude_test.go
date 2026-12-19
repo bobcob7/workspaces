@@ -536,6 +536,29 @@ func TestApp_runClaude(t *testing.T) {
 		assertNoWorkspace(t, &e.paths, "t")
 		assert.Equal(t, []string{e.paths.Workspaces}, e.trustedDirs(t))
 	})
+	t.Run("end to end: a cache: spec git can't use as a branch name is spec_invalid", func(t *testing.T) {
+		t.Parallel()
+		for _, name := range []string{"x~3", "feat-x^", "feat-x~1", "../branches/feat-x", "a..b"} {
+			e := newClaudeE2E(t, "exit 0")
+			code := e.app.Run(t.Context(), []string{"--json", "claude", "--name", "u", "n@cache:" + name, "--", "fix it"})
+			assert.Equal(t, exitUsage, code, name)
+			var body struct {
+				Error struct {
+					Code string `json:"code"`
+				} `json:"error"`
+			}
+			require.NoError(t, json.Unmarshal(e.stderr.Bytes(), &body), "%s: stderr: %s", name, e.stderr.String())
+			assert.Equal(t, "spec_invalid", body.Error.Code, name)
+			assertNoWorkspace(t, &e.paths, "u")
+		}
+	})
+	t.Run("end to end: a cache: spec with no published branch is ref_not_found", func(t *testing.T) {
+		t.Parallel()
+		e := newClaudeE2E(t, "exit 0")
+		code := e.app.Run(t.Context(), []string{"claude", "--name", "u", "n@cache:feat-x", "--", "fix it"})
+		assert.Equal(t, exitNotFound, code, "stderr: %s", e.stderr.String())
+		assertNoWorkspace(t, &e.paths, "u")
+	})
 	t.Run("end to end: an untrusted workspace leaves nothing", func(t *testing.T) {
 		t.Parallel()
 		e := newClaudeE2E(t, "echo 'Workspace not trusted. Run `claude` in /w once and accept the trust prompt, then retry.' >&2; exit 1")

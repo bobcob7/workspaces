@@ -43,6 +43,8 @@ type repoCache interface {
 	Refs(ctx context.Context, id repo.ID) (cache.RefListing, error)
 	Remove(ctx context.Context, id repo.ID) error
 	Prune(ctx context.Context, keep func(id repo.ID, commit string) (bool, error), dryRun bool) ([]cache.PrunedRef, error)
+	Publish(ctx context.Context, id repo.ID, name, srcDir, owner string, force bool) (cache.PublishedBranch, error)
+	PruneBranches(ctx context.Context, keep func(b cache.Branch) (bool, error), dryRun bool) ([]cache.PrunedBranch, error)
 	Path(id repo.ID) string
 	Warnings() []string
 }
@@ -50,6 +52,7 @@ type repoCache interface {
 // workspaceStore is the set of workspaces.
 type workspaceStore interface {
 	UsesCommit(id, commit string) (bool, error)
+	UsesBranch(id, name, owner string) (bool, error)
 	Create(ctx context.Context, opts workspace.CreateOptions) (workspace.Workspace, *lockfile.Lock, error)
 	List() ([]workspace.Workspace, error)
 	Find(arg string) (workspace.Workspace, error)

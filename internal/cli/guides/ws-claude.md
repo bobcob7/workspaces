@@ -115,8 +115,9 @@ Its workspace stays, even after it finishes, until the session is deleted
 - `id`: the workspace id. `session`: the Claude Code session id, for
   `claude logs`, `claude attach`, `claude stop`, and `claude rm`.
 - `path`: the workspace; each repo is in `path/<repo path>`.
-- `ref_kind`: `branch`, `tag`, or `commit`. `ref` is the default branch's
-  name when the spec gave none.
+- `ref_kind`: `branch`, `tag`, `commit`, or `cache-branch` (a branch
+  published to the cache, from the spec `<repo>@cache:<name>`). `ref` is the
+  default branch's name when the spec gave none.
 
 - `environment`: only with `--env` (or a parent on an environment): the
   environment's name. The other fields are the remote's, so `path` is a

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -155,7 +156,7 @@ func (a *App) newCachePruneCmd() *cobra.Command {
 	var dryRun bool
 	cmd := &cobra.Command{
 		Use:   "prune",
-		Short: "Delete commit refs no workspace uses",
+		Short: "Delete commit refs and published branches no workspace uses",
 		Args:  noArgs,
 		RunE: runE(a.withConfig(func(cmd *cobra.Command, _ []string) error {
 			return a.cachePrune(cmd.Context(), dryRun)
@@ -518,6 +519,13 @@ type cachePruneJSON struct {
 	Commit string `json:"commit"`
 }
 
+// cachePruneBranchJSON is a published branch ws cache prune removed.
+type cachePruneBranchJSON struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Commit string `json:"commit"`
+}
+
 // cachePruneReviewJSON is a repo whose reviews ws cache prune removed.
 type cachePruneReviewJSON struct {
 	ID   string `json:"id"`
@@ -525,10 +533,14 @@ type cachePruneReviewJSON struct {
 }
 
 // cachePrune deletes refs/ws/commits refs that no workspace's recorded
-// commit uses, then the reviews of repos no longer cached (ADR 0039). The
-// workspaces are checked while each repo is locked, so a workspace being
-// created meanwhile keeps its commit. If a workspace record can't be read,
-// pruning stops, since that workspace might use one.
+// commit uses, then refs/ws/branches branches that no workspace owns or was
+// created from (ADR 0097), then the reviews of repos no longer cached (ADR
+// 0039). The workspaces are checked while each repo is locked, so a
+// workspace being created meanwhile keeps its commit or branch. If a
+// workspace record can't be read, pruning of a commit ref stops, since that
+// workspace might use one. For a branch it stops too, unless the branch's
+// owner workspace still exists: UsesBranch finds the owner before it reads
+// later records, and keeps the branch.
 func (a *App) cachePrune(ctx context.Context, dryRun bool) error {
 	keep := func(id repo.ID, commit string) (bool, error) {
 		used, err := a.workspaces.UsesCommit(id.String(), commit)
@@ -541,6 +553,17 @@ func (a *App) cachePrune(ctx context.Context, dryRun bool) error {
 	if err != nil {
 		return domainError(err)
 	}
+	keepBranch := func(b cache.Branch) (bool, error) {
+		used, usesErr := a.workspaces.UsesBranch(b.ID.String(), b.Name, b.Owner)
+		if usesErr != nil {
+			return false, fmt.Errorf("not pruning: %w", usesErr)
+		}
+		return used, nil
+	}
+	branches, branchesErr := a.cache.PruneBranches(ctx, keepBranch, dryRun)
+	if branchesErr != nil {
+		return withPruned(domainError(branchesErr), branches, dryRun)
+	}
 	reviews, err := a.pruneReviews(dryRun)
 	if err != nil {
 		return err
@@ -550,7 +573,11 @@ func (a *App) cachePrune(ctx context.Context, dryRun bool) error {
 		for _, p := range pruned {
 			refs = append(refs, cachePruneJSON{ID: p.ID.String(), Commit: p.Commit})
 		}
-		return a.writeJSON(map[string]any{"refs": refs, "reviews": reviews, "warnings": a.warnings()})
+		published := make([]cachePruneBranchJSON, 0, len(branches))
+		for _, b := range branches {
+			published = append(published, cachePruneBranchJSON{ID: b.ID.String(), Name: b.Name, Commit: b.Commit})
+		}
+		return a.writeJSON(map[string]any{"refs": refs, "branches": published, "reviews": reviews, "warnings": a.warnings()})
 	}
 	verb := "pruned"
 	if dryRun {
@@ -559,11 +586,41 @@ func (a *App) cachePrune(ctx context.Context, dryRun bool) error {
 	for _, p := range pruned {
 		fmt.Fprintf(a.stdout, "%s  %s  %s\n", verb, p.ID, p.Commit)
 	}
+	for _, b := range branches {
+		fmt.Fprintf(a.stdout, "%s branch  %s  cache:%s  %s\n", verb, b.ID, b.Name, b.Commit)
+	}
 	for _, r := range reviews {
 		fmt.Fprintf(a.stdout, "%s reviews  %s  %s\n", verb, r.ID, r.Path)
 	}
 	a.printWarnings()
 	return nil
+}
+
+// withPruned names the branches ws cache prune had deleted, or would have,
+// before it failed with err, in the error's message and its "pruned" detail.
+// Stdout stays empty on failure, so this is the only place they are reported.
+// The error keeps its code and its chain.
+func withPruned(err error, branches []cache.PrunedBranch, dryRun bool) error {
+	if len(branches) == 0 {
+		return err
+	}
+	ce := asCLIError(err)
+	list := make([]string, 0, len(branches))
+	details := make([]cachePruneBranchJSON, 0, len(branches))
+	for _, b := range branches {
+		list = append(list, fmt.Sprintf("%s cache:%s %s", b.ID, b.Name, b.Commit))
+		details = append(details, cachePruneBranchJSON{ID: b.ID.String(), Name: b.Name, Commit: b.Commit})
+	}
+	verb := "pruned"
+	if dryRun {
+		verb = "would have pruned"
+	}
+	ce.err = fmt.Errorf("%s %d branches before failing: %s: %w", verb, len(branches), strings.Join(list, ", "), ce.err)
+	if ce.details == nil {
+		ce.details = map[string]any{}
+	}
+	ce.details["pruned"] = details
+	return ce
 }
 
 // pruneReviews removes the reviews of every repo that isn't cached.
@@ -626,6 +683,10 @@ func domainErrorCodes() []struct {
 		{repo.ErrInvalidSpec, codeSpecInvalid},
 		{cache.ErrRepoNotFound, codeRepoNotFound},
 		{cache.ErrRefNotFound, codeRefNotFound},
+		{cache.ErrInvalidBranchName, codeSpecInvalid},
+		{cache.ErrNotFastForward, codeGitFailed},
+		{cache.ErrNotOwner, codeGitFailed},
+		{cache.ErrNameConflict, codeGitFailed},
 		{cache.ErrCloneFailed, codeCloneFailed},
 		{cache.ErrFetchFailed, codeFetchFailed},
 		{workspace.ErrNameInvalid, codeNameInvalid},
