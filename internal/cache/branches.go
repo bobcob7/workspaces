@@ -414,9 +414,9 @@ func nameConflict(name, other string) string {
 	}
 	switch {
 	case len(have) < len(want):
-		return "is a prefix of"
+		return "is a path prefix of"
 	case len(have) > len(want):
-		return "is under"
+		return "has as a path prefix"
 	}
 	return ""
 }

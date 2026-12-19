@@ -855,8 +855,8 @@ func TestCache_Publish_nameConflicts(t *testing.T) {
 	}{
 		{"differs only in case", "feat-x", "Feat-X", "differs only in case from Feat-X"},
 		{"directory differs only in case", "FEAT/y", "feat/z", "has a directory that differs only in case"},
-		{"requested is a prefix of an existing name", "main/sub", "main", "is under"},
-		{"an existing name is a prefix of the requested", "main", "main/sub", "is a prefix of"},
+		{"requested is a path prefix of an existing name", "main/sub", "main", "has as a path prefix"},
+		{"an existing name is a path prefix of the requested", "main", "main/sub", "is a path prefix of"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -73,8 +73,9 @@ repo, and name it only with the spec `<repo>@cache:<name>`.
    (`feat/z` and `FEAT/y`), or (c) is a path prefix of an existing name or
    has one as a prefix (`main` and `main/sub`, both ways), which git can't
    hold as refs. The same name again is a normal re-publish. The error names
-   the existing branch and says why, and tells the agent to publish under
-   another name, since no command removes a published branch.
+   the existing branch, says why, and tells the agent to publish under
+   another name. The docs say that no command removes a published branch,
+   and that `ws cache prune` deletes one once nothing needs it.
    After a successful push, a ref that isn't exactly
    `refs/ws/branches/<name>` (a filesystem that reused a directory of
    another case) is deleted, the owner is restored, and the publish fails
