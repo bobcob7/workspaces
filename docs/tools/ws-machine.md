@@ -796,16 +796,27 @@ Publishes HEAD of your checkout of a repo to the cache as the branch
 `<repo>@cache:<NAME>` ([0097](../adrs/0097-cache-published-branches.md)). The
 branch is owned by your workspace, and nothing is pushed to `origin`.
 
+`<NAME>` must be a valid git branch name that the spec can carry. These are
+rejected as an invalid name (`usage`): `HEAD`, `@`, any name starting with
+`refs/`, a name containing `@{` or `:`, and any name `git check-ref-format
+--branch` refuses. A name starting with `-` must be given after `--`, and is
+then rejected as a name too. Names match exactly, including case.
+
 The publish must fast-forward the branch, and the branch must be unowned or
 owned by your workspace; otherwise it fails with `git_failed` unless `--force`
-is given, which also transfers the branch to your workspace. The repo is `--repo` (its id, its path in the
+is given. When another workspace owns the branch, the error says that `--force`
+overwrites the published branch, discarding commits that aren't ancestors of
+yours, and takes ownership of it; the owner check comes before the
+fast-forward check. When the publish isn't a fast-forward, the error names
+`git fetch cache refs/ws/branches/<NAME>`, then rebase or merge, or `--force`.
+The repo is `--repo` (its id, its path in the
 workspace, or `owner/name`), else the workspace's only repo, else the repo
 whose directory contains your working directory. Output is always JSON.
 
 | Option | Description |
 | --- | --- |
 | `--repo <REPO>` | The repo to publish |
-| `--force` | Publish even if the branch wouldn't fast-forward, or another workspace owns it |
+| `--force` | Publish even if the branch wouldn't fast-forward, or another workspace owns it (overwrites the branch and takes ownership) |
 
 ```console
 $ ws machine publish feat/x

@@ -10,11 +10,23 @@ Publishes HEAD of your checkout of a repo to the cache as the branch
 the published copy, so `git pull` there follows later publishes. Your
 upstream repo is not touched: nothing is pushed to `origin`.
 
+`<NAME>` must be a valid git branch name that the spec can carry. These are
+rejected as an invalid name (`usage`, exit 2): `HEAD`, `@`, any name starting
+with `refs/`, a name containing `@{` or `:`, and any name that
+`git check-ref-format --branch` refuses (such as `a..b` or `x.lock`). A name
+starting with `-` must be given after `--`, as in
+`ws machine publish -- -x`, and is then rejected as a name too, because a
+leading `-` can't be used in a spec. Names match exactly, including case:
+`@cache:Feat-X` doesn't find `feat-x`, and publishing `Feat-X` while `feat-x`
+exists fails with `git_failed`.
+
 The publish must fast-forward the branch. If it would rewrite it, the
-command fails with `git_failed`; pull the branch into your checkout, or
-publish again with `--force`. The branch's owner is your workspace. If
-another workspace owns the branch, the command also fails with `git_failed`;
-`--force` takes the branch over, and its owner becomes your workspace. A
+command fails with `git_failed`; run `git fetch cache refs/ws/branches/<NAME>`
+in your checkout, then rebase or merge, or publish again with `--force`. The
+branch's owner is your workspace. If another workspace owns the branch, the
+command also fails with `git_failed`, saying that `--force` overwrites the
+published branch, discarding commits that aren't ancestors of yours, and takes
+ownership of it; the owner check comes before the fast-forward check. A
 published branch is kept by `ws cache prune` while your workspace exists,
 or while a workspace started from it exists.
 
@@ -28,7 +40,7 @@ working directory.
 | Option            | Description |
 | ----------------- | ----------- |
 | `--repo <REPO>`   | the repo: its id (`github.com/owner/name`), its path in the workspace, or `owner/name` |
-| `--force`         | publish even if the branch wouldn't fast-forward, or another workspace owns it (rewrites the published branch, and takes it over) |
+| `--force`         | publish even if the branch wouldn't fast-forward, or another workspace owns it (overwrites the published branch, discarding commits that aren't ancestors of yours, and takes ownership) |
 
 ## JSON output
 
@@ -48,7 +60,7 @@ present:
 | ------------------------------------------------------------ | ------------------- | ---- |
 | Run outside a workspace                                      | `outside_workspace` | 2    |
 | No `--repo`, no single repo, and the directory is in none    | `usage`             | 2    |
-| An invalid branch name, or a missing argument                | `usage`             | 2    |
+| An invalid branch name (see above), or a missing argument    | `usage`             | 2    |
 | `--repo` names no repo of the workspace                      | `repo_not_found`    | 3    |
 | The repo isn't in the cache                                  | `repo_not_found`    | 3    |
 | `--repo` names more than one repo                            | `repo_ambiguous`    | 3    |

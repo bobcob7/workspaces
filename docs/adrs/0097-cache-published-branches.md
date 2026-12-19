@@ -50,6 +50,18 @@ repo, and name it only with the spec `<repo>@cache:<name>`.
    The name is also checked with `git check-ref-format` when it is resolved,
    so a name such as `x~3`, `x^` or `x..y` is rejected and never evaluated
    as a revision.
+
+   Names that could never make a usable spec are rejected when publishing,
+   with the same rules the spec parser applies (one helper,
+   `repo.ValidateCacheBranchName`, serves both): `HEAD`, `@`, any name
+   starting with `refs/`, and names the parser refuses (empty, leading `-`,
+   `@{`, `:`). `git check-ref-format --branch <name>` must also pass. So
+   `ws machine publish` never prints a spec that can't be used. A name is
+   matched exactly: after `rev-parse`, `git for-each-ref` must list
+   `refs/ws/branches/<name>` itself, because loose refs are
+   case-insensitive on macOS. `cache:Feat-X` is then "no such branch" when
+   only `feat-x` exists, and publishing `Feat-X` over it is a conflict, never
+   an overwrite.
 2. **Publish.** `ws machine publish [--repo <REPO>] [--force] <NAME>` pushes
    HEAD of the caller's checkout to `refs/ws/branches/<NAME>`. The publish
    is fast-forward only unless `--force` is given. It runs under the repo's
@@ -152,8 +164,9 @@ What it is: publish with `git push origin`.
 - `ws cache prune` now also deletes published branches. Its output and JSON
   gain a `branches` list.
 - A publish by a workspace that doesn't own the branch fails with
-  `git_failed` unless `--force` is given, which takes the branch over. An
-  invalid branch name is a usage error.
+  `git_failed` unless `--force` is given, which overwrites the branch and
+  takes it over. An invalid branch name is a usage error when publishing and
+  `spec_invalid` when a workspace starts from `cache:<name>`.
 - Remote environments are not covered. Publishing from one environment to
   another is tracked in #185.
 - The code follows this decision in `internal/cache/branches.go`,

@@ -99,7 +99,8 @@ Settled by the Repos PR:
    [0014](../../adrs/0014-command-set.md)'s command set.
 2. **Which workspaces use a branch**: the app joins `ws list --json`'s
    repos with the refs, matching the repo `id`, `ref` (the name), and
-   `ref_kind` (`branch` or `tag`). `ws` records the ref a workspace was
+   `ref_kind` (`branch` or `tag`; the other kinds, `commit` and
+   `cache-branch`, match no cached ref). `ws` records the ref a workspace was
    created on, so a workspace that switched branches since still shows
    under the one it started on. Sessions outside a workspace are left out.
 3. **When to read the cache**: `ws cache list` when the Repos section is
