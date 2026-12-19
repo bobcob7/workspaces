@@ -62,6 +62,23 @@ repo, and name it only with the spec `<repo>@cache:<name>`.
    case-insensitive on macOS. `cache:Feat-X` is then "no such branch" when
    only `feat-x` exists, and publishing `Feat-X` over it is a conflict, never
    an overwrite.
+
+   Publishing also refuses, with `ErrNameConflict`, any name that conflicts
+   with a branch already published to the repo. The check lists every ref
+   under `refs/ws/branches/` before anything is written, so it needs no
+   case-insensitive filesystem to fail, and it runs on all platforms so a
+   cache stays portable. A name conflicts when it (a) equals an existing
+   name ignoring case but not exactly (`Feat-X` and `feat-x`), (b) shares a
+   leading directory with an existing name that differs only in case
+   (`feat/z` and `FEAT/y`), or (c) is a path prefix of an existing name or
+   has one as a prefix (`main` and `main/sub`, both ways), which git can't
+   hold as refs. The same name again is a normal re-publish. The error names
+   the existing branch and says why, and tells the agent to publish under
+   another name, since no command removes a published branch.
+   After a successful push, a ref that isn't exactly
+   `refs/ws/branches/<name>` (a filesystem that reused a directory of
+   another case) is deleted, the owner is restored, and the publish fails
+   with the same error.
 2. **Publish.** `ws machine publish [--repo <REPO>] [--force] <NAME>` pushes
    HEAD of the caller's checkout to `refs/ws/branches/<NAME>`. The publish
    is fast-forward only unless `--force` is given. It runs under the repo's
@@ -71,11 +88,19 @@ repo, and name it only with the spec `<repo>@cache:<name>`.
 3. **Owner.** The publishing workspace's id is stored in the cached repo's
    git config as `ws-branch.<name>.owner`. The owner is written before the
    push, and a failed push restores the previous owner (or removes the
-   record if there was none), so a failed publish leaves nothing behind and
-   a published branch never lacks an owner. A branch that has a different
+   record if there was none). A failed publish leaves nothing behind
+   because every refusal that can be foreseen (the name checks above, the
+   owner check, and the fast-forward check) happens before the owner is
+   written, and a push that fails after that is rolled back: the owner is
+   restored, and a ref the push created under a misnamed spelling is
+   deleted. So a published branch never lacks an owner. A branch that has a different
    owner can't be published to without `--force`, which transfers ownership
    to the publisher; a branch with no recorded owner, or the same owner,
-   publishes as usual.
+   publishes as usual. Ownership is checked only when the ref exists: an
+   owner record with no ref never blocks a publish. So a branch whose owner
+   workspace has gone can be taken over only while its ref still exists, and
+   then only with `--force`; once `ws cache prune` has deleted the ref, any
+   workspace can publish the name.
 4. **Tracking.** A workspace started from `cache:<name>` checks out a local
    branch `<name>`, fetched from the cache's copy into
    `refs/remotes/cache-published/<name>`, not `refs/remotes/cache/<name>`
@@ -93,6 +118,10 @@ repo, and name it only with the spec `<repo>@cache:<name>`.
    prefix of `<name>` or has `<name>` as one (in a fresh clone only the
    default branch, which nothing uses), and then runs `git switch -C <name>`.
    A published branch with the default branch's own name resets that branch.
+   Otherwise the default branch stays as a local branch next to the published
+   one, unless the names conflict as above. That is harmless, and the same as
+   for a workspace started from an ordinary branch (checked 2026-12-19 with
+   a fresh `--no-checkout` clone: `main` and `feat/x` both listed).
 5. **Lifetime.** `ws cache prune` deletes a published branch unless (a) its
    owner workspace still exists, (b) a workspace record was created from it
    (`RefKind == cache-branch`, same repo and ref), or (c) a workspace creation

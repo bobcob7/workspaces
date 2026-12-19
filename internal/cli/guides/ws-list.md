@@ -81,6 +81,8 @@ sent, so they can be out of date; see `stale` below.
   or `removed`) and `current`. `null` otherwise.
 - `name`: the display name, from `--name` or `ws rename`; `null` for a
   workspace created without one.
+- `repos[].ref_kind`: `branch`, `tag`, `commit` or `cache-branch` (a branch
+  published to the cache, from the spec `<repo>@cache:<name>`).
 - `session.kind`: `agent` or `shell`. `session.id`: the Claude Code session
   id, `null` for a shell.
 - `session.state` for an agent: `working` (in the middle of a turn),

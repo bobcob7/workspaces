@@ -16,9 +16,18 @@ with `refs/`, a name containing `@{` or `:`, and any name that
 `git check-ref-format --branch` refuses (such as `a..b` or `x.lock`). A name
 starting with `-` must be given after `--`, as in
 `ws machine publish -- -x`, and is then rejected as a name too, because a
-leading `-` can't be used in a spec. Names match exactly, including case:
-`@cache:Feat-X` doesn't find `feat-x`, and publishing `Feat-X` while `feat-x`
-exists fails with `git_failed`.
+leading `-` can't be used in a spec. The error says why a name is invalid,
+as in `contains "~"`.
+
+Names match exactly, including case: `@cache:Feat-X` doesn't find `feat-x`.
+A publish is refused with `git_failed`, before anything is written, when the
+name conflicts with a branch already published to that repo, on every
+platform: a name that differs only in case (`Feat-X` and `feat-x`, or `feat/z`
+and `FEAT/y`), or one that is a path prefix of another, as `main` and
+`main/sub`, which git can't hold together (so `x` and `x/y` can't both be
+published). The error names the existing branch. Publish under another name:
+no command removes a published branch; `ws cache prune` deletes it once
+nothing needs it. Publishing the same name again is no conflict.
 
 The publish must fast-forward the branch. If it would rewrite it, the
 command fails with `git_failed`; run `git fetch cache refs/ws/branches/<NAME>`

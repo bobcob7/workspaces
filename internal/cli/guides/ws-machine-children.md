@@ -52,7 +52,8 @@ Output is always JSON; `--json` changes nothing.
 ```
 
 `ws list --json -a`'s object, with only your descendants; see
-`ws llm list` for each field. `hidden_count` is always 0. `role` is the
+`ws llm list` for each field (`repos[].ref_kind` is `branch`, `tag`,
+`commit` or `cache-branch`). `hidden_count` is always 0. `role` is the
 role the workspace was spawned with, or `null`. `result` is its verdict
 from `ws machine result`, or `null` until it records one: `outcome` is
 `pass` or `fail`, and `report` the kept report's path, or `null`.

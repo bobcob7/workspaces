@@ -800,7 +800,17 @@ branch is owned by your workspace, and nothing is pushed to `origin`.
 rejected as an invalid name (`usage`): `HEAD`, `@`, any name starting with
 `refs/`, a name containing `@{` or `:`, and any name `git check-ref-format
 --branch` refuses. A name starting with `-` must be given after `--`, and is
-then rejected as a name too. Names match exactly, including case.
+then rejected as a name too. The error says why, as in `contains "~"`.
+Names match exactly, including case.
+
+A name that conflicts with a branch already published to the repo is refused
+with `git_failed`, before anything is written, on every platform: one that
+differs only in case from it (`Feat-X` and `feat-x`, or `feat/z` and
+`FEAT/y`), or that is a path prefix of it or has it as one (`x` and `x/y`
+can't both be published, as git can't hold both refs). The error names the
+existing branch. Publish under another name: no command removes a published
+branch, and `ws cache prune` deletes one only when nothing needs it.
+Publishing the same name again is no conflict.
 
 The publish must fast-forward the branch, and the branch must be unowned or
 owned by your workspace; otherwise it fails with `git_failed` unless `--force`
@@ -842,7 +852,7 @@ Exit codes are in [Errors](#errors).
 | `publish`: no `--repo`, no single repo, and the directory is in none; an invalid branch name | `usage` | 2 |
 | `publish --repo`: no repo of the workspace matches, or the repo isn't in the cache | `repo_not_found` | 3 |
 | `publish --repo`: more than one repo matches | `repo_ambiguous` | 3 |
-| `publish`: not a fast-forward, or another workspace owns the branch (publish with `--force`) | `git_failed` | 1 |
+| `publish`: not a fast-forward, another workspace owns the branch (publish with `--force`), or the name conflicts with a published branch | `git_failed` | 1 |
 | `spawn --runner claude-headless`: `claude` is older than 2.1.337 | `claude_too_old` | 1 |
 | `spawn`: `--claude-config-dir` with `--env` or `--runner ws` | `usage` | 2 |
 | `spawn --runner ws`: no model is configured, or a `[runner]` table is broken | `config_invalid` | 1 |
