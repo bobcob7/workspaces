@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/bobcob7/workspaces/internal/cache"
 	"github.com/bobcob7/workspaces/internal/git"
@@ -47,7 +48,17 @@ func (s *Store) cloneRepo(ctx context.Context, dir string, id repo.ID, r *Repo) 
 // where a cached branch named as a prefix of name (feat, for feat/x) would
 // collide with it.
 func (s *Store) trackPublished(ctx context.Context, dir, name string) error {
-	if _, err := s.git.Run(ctx, dir, "switch", "-q", "-C", name, "--no-track", publishedRemotePrefix+name); err != nil {
+	published := publishedRemotePrefix + name
+	// A fresh clone still has a local branch for the cache's default branch,
+	// and git can't hold main and main/sub as local branches at once. HEAD
+	// leaves that branch first, so it can be deleted.
+	if _, err := s.git.Run(ctx, dir, "switch", "-q", "--detach", published); err != nil {
+		return err
+	}
+	if err := s.deleteConflictingBranches(ctx, dir, name); err != nil {
+		return err
+	}
+	if _, err := s.git.Run(ctx, dir, "switch", "-q", "-C", name, "--no-track", published); err != nil {
 		return err
 	}
 	if _, err := s.git.Run(ctx, dir, "config", "branch."+name+".remote", cacheRemote); err != nil {
@@ -55,6 +66,27 @@ func (s *Store) trackPublished(ctx context.Context, dir, name string) error {
 	}
 	_, err := s.git.Run(ctx, dir, "config", "branch."+name+".merge", cache.BranchRefPrefix+name)
 	return err
+}
+
+// deleteConflictingBranches deletes the local branches that can't exist
+// beside name, those whose name is a path prefix of name or has name as one.
+// In a fresh clone that is the default branch, which nothing uses yet. A
+// branch called name itself stays: switch -C resets it.
+func (s *Store) deleteConflictingBranches(ctx context.Context, dir, name string) error {
+	out, err := s.git.Run(ctx, dir, "for-each-ref", "--format=%(refname:short)", "refs/heads/")
+	if err != nil {
+		return err
+	}
+	for branch := range strings.Lines(string(out)) {
+		branch = strings.TrimSuffix(branch, "\n")
+		if branch == name || !(strings.HasPrefix(name, branch+"/") || strings.HasPrefix(branch, name+"/")) {
+			continue
+		}
+		if _, err := s.git.Run(ctx, dir, "branch", "-q", "-D", branch); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // copyFromCache does the steps that read the cached repo, under its shared

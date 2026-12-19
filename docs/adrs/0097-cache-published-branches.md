@@ -72,6 +72,15 @@ repo, and name it only with the spec `<repo>@cache:<name>`.
    `+refs/ws/branches/<name>:refs/remotes/cache-published/<name>` to
    `remote.cache.fetch`, so `git pull` follows later publishes.
    `remote.pushDefault` stays `origin`.
+
+   The namespace only solves the collision between remote-tracking refs. The
+   local branch has the same limit: git can't hold `main` and `main/sub` as
+   local branches, and a fresh `--no-checkout` clone still has a local branch
+   for the cache's default branch. So the workspace first detaches HEAD at
+   the published commit, deletes any local branch whose name is a path
+   prefix of `<name>` or has `<name>` as one (in a fresh clone only the
+   default branch, which nothing uses), and then runs `git switch -C <name>`.
+   A published branch with the default branch's own name resets that branch.
 5. **Lifetime.** `ws cache prune` deletes a published branch unless (a) its
    owner workspace still exists, (b) a workspace record was created from it
    (`RefKind == cache-branch`, same repo and ref), or (c) a workspace creation
