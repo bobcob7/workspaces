@@ -950,3 +950,36 @@ func TestCache_Publish_postPushSafety(t *testing.T) {
 	assert.Contains(t, calls, []string{"update-ref", "-d", "refs/ws/branches/FEAT/z"})
 	assert.Contains(t, calls, []string{"config", "--remove-section", "ws-branch.feat/z"})
 }
+
+func TestCache_invalidBranchNameReasons(t *testing.T) {
+	t.Parallel()
+	tests := []struct{ name, reason string }{
+		{"x~3", `contains "~"`},
+		{"x^", `contains "^"`},
+		{"a..b", `contains ".."`},
+		{"a b", `contains " "`},
+		{"a?", `contains "?"`},
+		{"a/", `ends with "/"`},
+		{"a.lock", `".lock"`},
+		{"a/.b", `starting with "."`},
+		{"a\x01b", "control character"},
+		{"-x", `can't start with "-"`},
+	}
+	c, up := newGitCache(t)
+	id := addRepo(t, c, up)
+	ws := workspaceClone(t, c, up, id)
+	for _, tt := range tests {
+		t.Run("resolve "+tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := c.ResolveRef(t.Context(), id, "cache:"+tt.name)
+			require.ErrorIs(t, err, ErrInvalidBranchName)
+			assert.Contains(t, err.Error(), tt.reason)
+		})
+		t.Run("publish "+tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := c.Publish(t.Context(), id, tt.name, ws, "ws-1", false)
+			require.ErrorIs(t, err, ErrInvalidBranchName)
+			assert.Contains(t, err.Error(), tt.reason)
+		})
+	}
+}
