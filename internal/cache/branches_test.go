@@ -735,3 +735,85 @@ func TestCache_PruneBranches(t *testing.T) {
 		assert.ErrorIs(t, err, errTest)
 	})
 }
+
+// caseMock is a git runner for a cache whose filesystem is case-insensitive:
+// rev-parse finds any casing of refs/ws/branches/feat-x, while for-each-ref
+// lists only the ref's real name. It records the arguments of every call.
+func caseMock() *gitRunnerMock {
+	return &gitRunnerMock{RunFunc: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		switch args[0] {
+		case "rev-parse":
+			return []byte("abc123\n"), nil
+		case "for-each-ref":
+			return []byte("refs/ws/branches/feat-x\n"), nil
+		case "config":
+			if args[1] == "--get" {
+				return nil, &git.CommandError{ExitCode: 1}
+			}
+		}
+		return nil, nil
+	}}
+}
+
+func TestCache_Publish_exactName(t *testing.T) {
+	t.Parallel()
+	t.Run("a differently cased name is a conflict, not an overwrite", func(t *testing.T) {
+		t.Parallel()
+		g := caseMock()
+		c := newTestCache(t, g)
+		fakeEntry(t, c, testID(t, "o", "n"))
+		_, err := c.Publish(t.Context(), testID(t, "o", "n"), "Feat-X", t.TempDir(), "ws-1", true)
+		require.ErrorIs(t, err, ErrNameConflict)
+		for _, call := range g.RunCalls() {
+			assert.NotContains(t, []string{"push", "config"}, call.Args[0], "nothing is written")
+		}
+	})
+	t.Run("the exact name publishes as an existing branch", func(t *testing.T) {
+		t.Parallel()
+		g := caseMock()
+		c := newTestCache(t, g)
+		fakeEntry(t, c, testID(t, "o", "n"))
+		pub, err := c.Publish(t.Context(), testID(t, "o", "n"), "feat-x", t.TempDir(), "ws-1", false)
+		require.NoError(t, err)
+		assert.False(t, pub.Created)
+	})
+	t.Run("a failed ref listing", func(t *testing.T) {
+		t.Parallel()
+		g := &gitRunnerMock{RunFunc: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+			if args[0] == "for-each-ref" {
+				return nil, errTest
+			}
+			return []byte("abc123\n"), nil
+		}}
+		c := newTestCache(t, g)
+		fakeEntry(t, c, testID(t, "o", "n"))
+		_, err := c.Publish(t.Context(), testID(t, "o", "n"), "feat-x", t.TempDir(), "ws-1", false)
+		assert.ErrorIs(t, err, errTest)
+	})
+	t.Run("with real git, a ref that only shares a directory with the name is no match", func(t *testing.T) {
+		t.Parallel()
+		c, up := newGitCache(t)
+		id := addRepo(t, c, up)
+		ws := workspaceClone(t, c, up, id)
+		_, err := c.Publish(t.Context(), id, "feat/x", ws, "ws-1", false)
+		require.NoError(t, err)
+		_, ok, err := c.exactPublishedCommit(t.Context(), id, "feat")
+		require.NoError(t, err)
+		assert.False(t, ok)
+	})
+}
+
+func TestCache_resolvePublished_exactName(t *testing.T) {
+	t.Parallel()
+	c := newTestCache(t, caseMock())
+	fakeEntry(t, c, testID(t, "o", "n"))
+	t.Run("a differently cased name is ErrRefNotFound", func(t *testing.T) {
+		_, err := c.ResolveRef(t.Context(), testID(t, "o", "n"), "cache:Feat-X")
+		assert.ErrorIs(t, err, ErrRefNotFound)
+	})
+	t.Run("the exact name resolves", func(t *testing.T) {
+		ref, err := c.ResolveRef(t.Context(), testID(t, "o", "n"), "cache:feat-x")
+		require.NoError(t, err)
+		assert.Equal(t, "abc123", ref.Commit)
+	})
+}

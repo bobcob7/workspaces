@@ -23,6 +23,11 @@ var ErrNotFastForward = errors.New("not a fast-forward")
 // Publishing with force takes it over.
 var ErrNotOwner = errors.New("not the branch's owner")
 
+// ErrNameConflict means a published branch exists whose name differs from
+// the requested one only in case, which a case-insensitive filesystem can't
+// tell apart. Publish and resolve never treat it as the same branch.
+var ErrNameConflict = errors.New("a branch with a differently cased name exists")
+
 // ErrInvalidBranchName means a name can't be a published branch's.
 var ErrInvalidBranchName = errors.New("invalid cache branch name")
 
@@ -60,7 +65,7 @@ func (c *Cache) Publish(ctx context.Context, id repo.ID, name, srcDir, owner str
 		return PublishedBranch{}, err
 	}
 	defer unlock()
-	_, existed, err := c.revParse(ctx, id, BranchRefPrefix+name)
+	_, existed, err := c.publishedCommit(ctx, id, name)
 	if err != nil {
 		return PublishedBranch{}, err
 	}
@@ -79,7 +84,7 @@ func (c *Cache) Publish(ctx context.Context, id repo.ID, name, srcDir, owner str
 	if err = c.pushBranch(ctx, id, srcDir, name, force); err != nil {
 		return PublishedBranch{}, errors.Join(err, c.restoreOwner(context.WithoutCancel(ctx), id, name, previous))
 	}
-	commit, ok, err := c.revParse(ctx, id, BranchRefPrefix+name)
+	commit, ok, err := c.publishedCommit(ctx, id, name)
 	if err != nil {
 		return PublishedBranch{}, err
 	}
@@ -130,7 +135,7 @@ func (c *Cache) resolvePublished(ctx context.Context, id repo.ID, name string) (
 	if err := c.checkBranchName(ctx, id, name); err != nil {
 		return Ref{}, err
 	}
-	commit, ok, err := c.revParse(ctx, id, BranchRefPrefix+name)
+	commit, ok, err := c.resolvedCommit(ctx, id, name)
 	if err != nil {
 		return Ref{}, err
 	}
@@ -138,6 +143,51 @@ func (c *Cache) resolvePublished(ctx context.Context, id repo.ID, name string) (
 		return Ref{}, fmt.Errorf("%w: %s has no published branch %q", ErrRefNotFound, id, name)
 	}
 	return Ref{Name: name, Kind: RefCacheBranch, Commit: commit}, nil
+}
+
+// publishedCommit is the commit of the published branch name. A branch whose
+// name differs only in case, which a case-insensitive filesystem resolves as
+// name, is ErrNameConflict, not the branch.
+func (c *Cache) publishedCommit(ctx context.Context, id repo.ID, name string) (string, bool, error) {
+	commit, ok, err := c.exactPublishedCommit(ctx, id, name)
+	if errors.Is(err, errCaseMismatch) {
+		return "", false, fmt.Errorf("%w: %s on %s; publish under another name, or remove it", ErrNameConflict, name, id)
+	}
+	return commit, ok, err
+}
+
+// resolvedCommit is publishedCommit for resolving: a differently cased name
+// is no branch.
+func (c *Cache) resolvedCommit(ctx context.Context, id repo.ID, name string) (string, bool, error) {
+	commit, ok, err := c.exactPublishedCommit(ctx, id, name)
+	if errors.Is(err, errCaseMismatch) {
+		return "", false, nil
+	}
+	return commit, ok, err
+}
+
+// errCaseMismatch means rev-parse found refs/ws/branches/<name> but no ref
+// has exactly that name.
+var errCaseMismatch = errors.New("published branch name differs in case")
+
+// exactPublishedCommit resolves refs/ws/branches/<name> and confirms a ref
+// has exactly that name, since rev-parse reads a loose ref case-insensitively
+// on macOS and Windows.
+func (c *Cache) exactPublishedCommit(ctx context.Context, id repo.ID, name string) (string, bool, error) {
+	commit, ok, err := c.revParse(ctx, id, BranchRefPrefix+name)
+	if err != nil || !ok {
+		return "", false, err
+	}
+	out, err := c.git.Run(ctx, c.Path(id), "for-each-ref", "--format=%(refname)", BranchRefPrefix+name)
+	if err != nil {
+		return "", false, fmt.Errorf("listing %s's published branch %s: %w", id, name, err)
+	}
+	for line := range strings.Lines(string(out)) {
+		if strings.TrimSuffix(line, "\n") == BranchRefPrefix+name {
+			return commit, true, nil
+		}
+	}
+	return "", false, errCaseMismatch
 }
 
 // Branches lists a cached repo's published branches with their owners. It
