@@ -60,6 +60,6 @@ run_drive() {
 	fi
 }
 
-run_drive K4 inj
+[ "${K4_INJ:-yes}" = never ] || run_drive K4 inj
 [ "${K4_ASKED:-auto}" = never ] || run_drive K4x asked
 exit 0

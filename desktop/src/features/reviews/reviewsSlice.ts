@@ -24,7 +24,7 @@ import {
   recordAskTimings,
   sendAskQuestion,
   streamAsk,
-  watchFirstToken,
+  watchAskMarks,
 } from "./askSlice";
 import { noFilters, ownerRepo, type Involves, type PrFilters } from "./groups";
 
@@ -284,7 +284,7 @@ export const askAboutPr = createAppThunk<AskStarted, PullRequest>(
       const held = showing() ? (getState().ask.dialog?.held ?? null) : null;
       if (held !== null && started.session !== null) void dispatch(sendAskQuestion(held));
       void dispatch(recordAskTimings());
-      if (started.session !== null) void dispatch(watchFirstToken());
+      if (started.session !== null) void dispatch(watchAskMarks());
       if (showing() && started.session !== null) void dispatch(streamAsk());
       // The dialog already shows the result: a toast would cover its Timings.
       if (!dialogVisible()) {

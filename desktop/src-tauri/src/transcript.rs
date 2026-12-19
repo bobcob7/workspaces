@@ -58,6 +58,10 @@ pub enum Item {
         at: Option<String>,
         text: String,
     },
+    /// A turn ended (`system`/`turn_duration`): the session is idle. Shows
+    /// nothing; the Ask dialog reads it to know when to take a question.
+    #[serde(rename_all = "camelCase")]
+    TurnEnd { id: String, at: Option<String> },
     /// A mailbox message (design §3.2): `direction` is `in` or `out`, `from`
     /// is who is on the other end (a relation or party kind), `kind` is the
     /// message kind and `message_id` its id.
@@ -367,6 +371,12 @@ fn assistant_items(uuid: &str, at: Option<String>, content: Option<&Value>) -> V
 }
 
 fn system_item(uuid: &str, at: Option<String>, entry: &Value) -> Option<Item> {
+    if entry.get("subtype").and_then(Value::as_str) == Some("turn_duration") {
+        return Some(Item::TurnEnd {
+            id: uuid.to_string(),
+            at,
+        });
+    }
     let content = entry
         .get("content")
         .and_then(Value::as_str)
@@ -533,6 +543,7 @@ fn set_id(item: &mut Item, new_id: String) {
         | Item::ToolUse { id, .. }
         | Item::ToolResult { id, .. }
         | Item::Notice { id, .. }
+        | Item::TurnEnd { id, .. }
         | Item::Message { id, .. }
         | Item::Warning { id, .. } => *id = new_id,
     }
@@ -952,6 +963,7 @@ mod tests {
                 Item::ToolUse { name, summary, .. } => format!("tool: {name} {summary}"),
                 Item::ToolResult { text, is_error, .. } => format!("result({is_error}): {text}"),
                 Item::Notice { text, .. } => format!("notice: {text}"),
+                Item::TurnEnd { .. } => "turn end".to_string(),
                 Item::Warning { text, .. } => format!("warning: {text}"),
                 Item::Message {
                     direction,
@@ -1058,8 +1070,23 @@ mod tests {
 
     #[test]
     fn bookkeeping_lines_show_nothing() {
-        assert!(items(r#"{"type":"system","subtype":"turn_duration","durationMs":5}"#).is_empty());
         assert!(items(r#"{"type":"file-history-snapshot","snapshot":{}}"#).is_empty());
+    }
+
+    #[test]
+    fn turn_duration_gives_a_turn_end_item_with_its_time() {
+        let got = items(
+            r#"{"type":"system","subtype":"turn_duration","durationMs":5,"uuid":"u9","timestamp":"2026-12-18T10:00:05Z"}"#,
+        );
+        assert_eq!(
+            got,
+            vec![Item::TurnEnd {
+                id: "u9".to_string(),
+                at: Some("2026-12-18T10:00:05Z".to_string())
+            }]
+        );
+        let json = serde_json::to_value(&got[0]).unwrap();
+        assert_eq!(json["kind"], "turnEnd");
     }
 
     #[test]
@@ -1352,6 +1379,7 @@ mod tests {
                 | Item::ToolUse { id, .. }
                 | Item::ToolResult { id, .. }
                 | Item::Notice { id, .. }
+                | Item::TurnEnd { id, .. }
                 | Item::Message { id, .. }
                 | Item::Warning { id, .. } => id.as_str(),
             })

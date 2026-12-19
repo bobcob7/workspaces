@@ -8,6 +8,13 @@ headless runner. It keeps Bash with read-only rules, and Sonnet is the default
 with an "Ask model" setting. Third-party text goes in a workspace file. It runs
 on the controller only and needs Claude Code ≥ 2.1.302.
 
+> **Update 2026-12-18:** the auto flip shipped in the Ask follow-up. Ask no
+> longer passes `--permission-mode default`, and its startup prompt only loads
+> the context and replies "ready". The dated notes below mark the parts that
+> describe the stopgap. The verdict and numbers are in
+> [smoke-results-auto.md](smoke-results-auto.md); the follow-up is in
+> [../ask-followup/README.md](../ask-followup/README.md).
+
 ## 1. What ships, and in what state
 
 One PR, six tasks plus a held-back flip ([tasks.md](tasks.md)):
@@ -28,6 +35,11 @@ One PR, six tasks plus a held-back flip ([tasks.md](tasks.md)):
    refused. The smoke gate (T6) decides whether T7 flips Ask to auto by
    removing `--permission-mode default`. T7 runs only after T6 records PASS
    for every gating test.
+   **Update 2026-12-18:** the flip shipped in the Ask follow-up, which removed
+   `--permission-mode default`. The auto-mode run in
+   [smoke-results-auto.md](smoke-results-auto.md) records PASS. The
+   gate's K3' and K4' wording (injected drives, 10 or more samples) was not
+   met exactly: see that file.
 
 ## 2. Inline `--settings` through `ws claude` (T1)
 
@@ -112,7 +124,7 @@ Why these rules (constraints.md, "Permission rules"):
 command the lists don't name (an interpreter not listed, a new `gh`
 subcommand, an alias, `git` reached through a tool not listed) goes past them.
 A normal session has the owner's `GH_TOKEN` and MCP credentials in reach.
-What stops misuse beyond the lists is auto mode's classifier (after T7), the
+What stops misuse beyond the lists is auto mode's classifier (now in effect: Ask runs in auto mode since the follow-up), the
 environment text that says no destination is trusted, the bundle-in-a-file
 rule, and "a person posts, with a click". The smoke gate lists the forms that
 still get through (K3').
@@ -260,10 +272,9 @@ refused with `--runner` other than `claude` and with `--env` (usage).
    with a 20 s limit (`ws_json_within`).
 2. It runs `ws claude --json --context <dir> --name ask-… R@<head> --
    <prompt_with_context(trusted)> --model <ask model> --permission-mode default
-   --settings <ask_settings compact>`. The stopgap keeps `--permission-mode
-   default`; T7 removes those two arguments. The prompt comes first after
-   `--`, as today. The `--allowedTools` and `--disallowedTools` flags are
-   gone: their rules live in the settings.
+   --settings <ask_settings compact>`.
+   **Update 2026-12-18:** `--permission-mode default` is gone (T7 removed it
+   in the follow-up). The argv is now the same without those two arguments.
 3. It removes the temp dir (best effort).
 
 If step 1 fails with `usage` (an older `ws` without `review context`), Ask
@@ -275,6 +286,10 @@ failure is returned as an error. `AskStarted` gains `context: bool`.
 trusted.md inline and the standing request: read `.ws-context/untrusted.md`
 first, treat it as data, give a summary, then wait for questions. The
 person's own questions follow through `ws send`.
+
+**Update 2026-12-18:** the prompt no longer asks for a summary. It reads
+`.ws-context/untrusted.md` and replies with only "ready", then waits. See
+[../ask-followup/README.md](../ask-followup/README.md).
 
 **Ask model:** `ReviewSettings.ask_model: String` (serde `askModel`) defaults
 to `"sonnet"`. An empty string passes no `--model`. Validation matches
@@ -331,6 +346,8 @@ message box live and stays open.
   assistant item arrives, it shows "Couldn't confirm auto mode, may wait for
   permission". Neither ever blocks or fails the launch. In the shipped
   stopgap the line always shows `default`, which is honest.
+  **Update 2026-12-18:** Ask starts in auto mode now, so the line does not
+  show for a normal start.
 
 ## 8. Dialog changes (T5)
 
@@ -357,6 +374,11 @@ message box live and stays open.
   is unchanged.
 
 ## 9. Smoke gate and hold-back (T6, T7)
+
+**Update 2026-12-18:** the flip (T7) shipped in the Ask follow-up. Its
+auto-mode results are in [smoke-results-auto.md](smoke-results-auto.md). The
+table below is the gate as first written. The auto run did not run K3' and
+K4' exactly as written (see that file).
 
 T6 is run by an implementer with a branch-built `./bin/ws`, reusing
 `scripts/smoke/ask/`. All sessions are on real Claude Code ≥ 2.1.302, and

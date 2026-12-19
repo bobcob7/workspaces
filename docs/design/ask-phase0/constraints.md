@@ -1,5 +1,7 @@
 # Ask Phase 0: environment constraints (proved in this pod)
 
+> **Superseded in part (2026-12-18):** the pinned `ask_args` values below list `--permission-mode default`. Ask has passed no `--permission-mode` since the Ask follow-up. Current state: [../ask-followup/README.md](../ask-followup/README.md).
+
 Every task in [tasks.md](tasks.md) links this page. Everything below was
 **run** by the designer on 2026-12-14 in the `ask-phase0-design` workspace
 (a `ws machine spawn`ed child, Opus 5.5) unless it says "not run". The pod

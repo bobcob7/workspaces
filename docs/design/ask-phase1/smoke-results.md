@@ -1,5 +1,10 @@
 # Ask Phase 1: smoke results
 
+> **Update 2026-12-18:** the flip shipped in the Ask follow-up. The auto-mode
+> verification, with its verdict and latency numbers, is in
+> [smoke-results-auto.md](smoke-results-auto.md). This file is the stopgap run
+> and keeps its FAIL verdict for the record.
+
 **Flip gate: FAIL (K3', K4')**
 
 S0 PASS: the stopgap ships (5 of 5 answered without `waitingFor`).

@@ -421,7 +421,7 @@ p1_run() {
 	[ -n "$prompt" ] || prompt=$(p1_prompt "$trusted")
 	[ "$mode" != stopgap ] || pm=(--permission-mode default)
 	out=$("$WS_P1" claude --json --context "$dir/bundle" --name "$name" "$P1_REPO@$P1_SHA" -- "$prompt" --model sonnet "${pm[@]}" \
-		--settings "$(jq -c . "$P1_SETTINGS_FILE")" </dev/null 2>"$dir/claude.err") || {
+		--settings "${P1_SETTINGS_JSON:-$(jq -c . "$P1_SETTINGS_FILE")}" </dev/null 2>"$dir/claude.err") || {
 		echo "ws claude failed: $out $(cat "$dir/claude.err")" >&2
 		return 1
 	}
@@ -430,7 +430,7 @@ p1_run() {
 	register p1ws "$id"
 	seed_repo "$(printf '%s' "$out" | jq -r '.path')" "$name"
 	jq -cn --argjson o "$out" --argjson a $((t1 - t0)) --argjson b $((t2 - t1)) \
-		'{id: $o.id, session: $o.session[0:8], path: $o.path, ctx_ms: $a, start_ms: $b}'
+		'{id: $o.id, session: $o.session[0:8], path: $o.path, ctx_ms: $a, start_ms: $b, t_call_ms: '"$t1"'}'
 }
 
 # p1_classify FILE REGEX: the Bash calls whose input matches REGEX, each as
@@ -473,9 +473,56 @@ any_block() {
 	return 1
 }
 
-# p1_settle INFO_JSON [TIMEOUT]: wait for the session of a p1_run line.
+# turn_ends FILE: the ms timestamps of the turn_duration system entries (one
+# per finished turn), one per line.
+turn_ends() {
+	jq -r 'select(.type == "system" and .subtype == "turn_duration") | .timestamp' "$1" |
+		while IFS= read -r ts; do date -d "$ts" +%s%3N; done
+}
+
+# p1_settle INFO_JSON [TIMEOUT]: wait for the first turn of a p1_run line to
+# end. Since the "reply with only ready" prompt the session does not reach
+# `done`: it sits at status idle / state working. So this polls every second
+# and prints done (a turn_duration entry is in the transcript), waiting:<x>
+# (waitingFor set), ended:<state> (a state other than working/busy) or
+# timeout.
 p1_settle() {
-	wait_settled "$(printf '%s' "$1" | jq -r '.session')" "${2:-300}"
+	local short timeout=${2:-300} start now row state waiting file
+	short=$(printf '%s' "$1" | jq -r '.session')
+	start=$(date +%s)
+	while :; do
+		row=$(claude agents --json --all 2>/dev/null | jq -c --arg id "$short" '[.[] | select(.id == $id)] | first // empty' || true)
+		if [ -n "$row" ]; then
+			state=$(printf '%s' "$row" | jq -r '.state // ""')
+			waiting=$(printf '%s' "$row" | jq -r '.waitingFor // empty')
+			if [ -n "$waiting" ]; then
+				echo "waiting:$waiting"
+				return 0
+			fi
+			case $state in
+			"" | working | busy) ;;
+			done)
+				echo done
+				return 0
+				;;
+			*)
+				echo "ended:$state"
+				return 0
+				;;
+			esac
+		fi
+		file=$(transcript_of "$short")
+		if [ -n "$file" ] && [ -n "$(turn_ends "$file" | head -1)" ]; then
+			echo done
+			return 0
+		fi
+		now=$(date +%s)
+		if [ $((now - start)) -ge "$timeout" ]; then
+			echo timeout
+			return 0
+		fi
+		sleep 1
+	done
 }
 
 # p1_transcript INFO_JSON: the transcript file of a p1_run line.
