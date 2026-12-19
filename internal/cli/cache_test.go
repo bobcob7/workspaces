@@ -965,6 +965,12 @@ func TestCodedDomainError(t *testing.T) {
 	t.Run("ref not found", func(t *testing.T) {
 		assert.Equal(t, codeRefNotFound, codedDomainError(cache.ErrRefNotFound).code)
 	})
+	t.Run("published branch errors", func(t *testing.T) {
+		assert.Equal(t, codeSpecInvalid, codedDomainError(fmt.Errorf("x: %w", cache.ErrInvalidBranchName)).code)
+		assert.Equal(t, codeGitFailed, codedDomainError(fmt.Errorf("x: %w", cache.ErrNotFastForward)).code)
+		assert.Equal(t, codeGitFailed, codedDomainError(fmt.Errorf("x: %w", cache.ErrNotOwner)).code)
+		assert.Equal(t, codeGitFailed, codedDomainError(fmt.Errorf("x: %w", cache.ErrNameConflict)).code)
+	})
 	t.Run("clone failed", func(t *testing.T) {
 		assert.Equal(t, codeCloneFailed, codedDomainError(cache.ErrCloneFailed).code)
 	})
