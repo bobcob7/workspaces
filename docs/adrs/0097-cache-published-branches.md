@@ -89,11 +89,10 @@ repo, and name it only with the spec `<repo>@cache:<name>`.
    git config as `ws-branch.<name>.owner`. The owner is written before the
    push, and a failed push restores the previous owner (or removes the
    record if there was none). A failed publish leaves nothing behind
-   because every refusal that can be foreseen (the name checks above, the
-   owner check, and the fast-forward check) happens before the owner is
-   written, and a push that fails after that is rolled back: the owner is
-   restored, and a ref the push created under a misnamed spelling is
-   deleted. So a published branch never lacks an owner. A branch that has a different
+   because the name checks and the owner check come before the owner is
+   written, and a push that fails after that, including a non-fast-forward
+   that git rejects, is rolled back: the owner is restored, and a ref the
+   push created under a misnamed spelling is deleted. So a published branch never lacks an owner. A branch that has a different
    owner can't be published to without `--force`, which transfers ownership
    to the publisher; a branch with no recorded owner, or the same owner,
    publishes as usual. Ownership is checked only when the ref exists: an

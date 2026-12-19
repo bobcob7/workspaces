@@ -28,7 +28,7 @@ var ErrNotOwner = errors.New("not the branch's owner")
 // case, in a directory or in the whole name, or one that is a path prefix of
 // the requested name or has it as a prefix. Publish checks this on every
 // platform, so a cache stays portable.
-var ErrNameConflict = errors.New("a branch with a differently cased name exists")
+var ErrNameConflict = errors.New("a published branch name conflicts")
 
 // ErrInvalidBranchName means a name can't be a published branch's.
 var ErrInvalidBranchName = errors.New("invalid cache branch name")
@@ -396,6 +396,9 @@ func (c *Cache) checkNameConflict(ctx context.Context, id repo.ID, name string) 
 // nameConflict says how the existing published name other conflicts with
 // name, as a phrase with other as its subject, or "" when they don't.
 func nameConflict(name, other string) string {
+	if name == other {
+		return ""
+	}
 	if strings.EqualFold(name, other) {
 		return "differs only in case from"
 	}
@@ -433,7 +436,7 @@ func (c *Cache) undoMisnamedPublish(ctx context.Context, id repo.ID, name, previ
 		}
 		if !existed {
 			if _, err := c.git.Run(ctx, c.Path(id), "update-ref", "-d", BranchRefPrefix+actual); err != nil {
-				return fmt.Errorf("%w: branch %s on %s was created in place of %s: %w", ErrNameConflict, actual, id, name, err)
+				return errors.Join(fmt.Errorf("%w: branch %s on %s was created in place of %s: %w", ErrNameConflict, actual, id, name, err), c.restoreOwner(ctx, id, name, previous))
 			}
 		}
 		return errors.Join(fmt.Errorf("%w: branch %s on %s differs only in case from %s; publish under another name", ErrNameConflict, actual, id, name), c.restoreOwner(ctx, id, name, previous))

@@ -963,6 +963,7 @@ func TestCache_invalidBranchNameReasons(t *testing.T) {
 		{"a b", `contains " "`},
 		{"a?", `contains "?"`},
 		{"a/", `ends with "/"`},
+		{"a.", `ends with "."`},
 		{"a.lock", `".lock"`},
 		{"a/.b", `starting with "."`},
 		{"a\x01b", "control character"},
@@ -985,4 +986,72 @@ func TestCache_invalidBranchNameReasons(t *testing.T) {
 			assert.Contains(t, err.Error(), tt.reason)
 		})
 	}
+}
+
+// misnamedMock is a git runner for Publish whose successive branch listings
+// are lists (the last repeats): the name check, the check after the push, and
+// the undo. update-ref fails with deleteErr.
+func misnamedMock(lists []string, deleteErr error, calls *[][]string) *gitRunnerMock {
+	var n int
+	return &gitRunnerMock{RunFunc: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		*calls = append(*calls, args)
+		switch args[0] {
+		case "for-each-ref":
+			out := lists[min(n, len(lists)-1)]
+			n++
+			return []byte(out), nil
+		case "rev-parse":
+			return []byte("abc123\n"), nil
+		case "update-ref":
+			return nil, deleteErr
+		case "config":
+			if args[1] == "--get" {
+				return nil, &git.CommandError{ExitCode: 1}
+			}
+		}
+		return nil, nil
+	}}
+}
+
+func TestCache_undoMisnamedPublish(t *testing.T) {
+	t.Parallel()
+	id := testID(t, "o", "n")
+	publish := func(t *testing.T, g *gitRunnerMock) error {
+		t.Helper()
+		c := newTestCache(t, g)
+		fakeEntry(t, c, id)
+		_, err := c.Publish(t.Context(), id, "feat/z", t.TempDir(), "ws-1", false)
+		return err
+	}
+	deleted := func(calls [][]string) []string {
+		var refs []string
+		for _, call := range calls {
+			if call[0] == "update-ref" {
+				refs = append(refs, call[len(call)-1])
+			}
+		}
+		return refs
+	}
+	t.Run("a name that already existed keeps its ref", func(t *testing.T) {
+		t.Parallel()
+		var calls [][]string
+		err := publish(t, misnamedMock([]string{"refs/ws/branches/feat/z\n", "refs/ws/branches/FEAT/z\n", "refs/ws/branches/feat/z\nrefs/ws/branches/FEAT/z\n"}, nil, &calls))
+		require.ErrorIs(t, err, ErrNameConflict)
+		assert.Empty(t, deleted(calls))
+	})
+	t.Run("only a ref differing in case is deleted", func(t *testing.T) {
+		t.Parallel()
+		var calls [][]string
+		err := publish(t, misnamedMock([]string{"", "refs/ws/branches/FEAT/z\n", "refs/ws/branches/other\nrefs/ws/branches/FEAT/z\n"}, nil, &calls))
+		require.ErrorIs(t, err, ErrNameConflict)
+		assert.Equal(t, []string{"refs/ws/branches/FEAT/z"}, deleted(calls))
+	})
+	t.Run("a failed delete still restores the owner", func(t *testing.T) {
+		t.Parallel()
+		var calls [][]string
+		err := publish(t, misnamedMock([]string{"", "refs/ws/branches/FEAT/z\n"}, errTest, &calls))
+		require.ErrorIs(t, err, ErrNameConflict)
+		require.ErrorIs(t, err, errTest)
+		assert.Contains(t, calls, []string{"config", "--remove-section", "ws-branch.feat/z"})
+	})
 }
