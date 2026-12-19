@@ -296,11 +296,51 @@ func TestCache_Publish(t *testing.T) {
 		c, up := newGitCache(t)
 		id := addRepo(t, c, up)
 		ws := workspaceClone(t, c, up, id)
-		for _, name := range []string{"", "-x", "a..b", "a b", "x.lock"} {
+		for _, name := range []string{"", "-x", "a..b", "a b", "x.lock", "HEAD", "@", "refs/ws/branches/feat-x", "refs/heads/x", "a@{b", "a:b", "a/", "/a"} {
 			_, err := c.Publish(t.Context(), id, name, ws, "ws-1", false)
 			require.ErrorContains(t, err, "invalid cache branch name", name)
 			assert.ErrorIs(t, err, ErrInvalidBranchName, name)
 		}
+		branches, err := c.Branches(t.Context(), id)
+		require.NoError(t, err)
+		assert.Empty(t, branches)
+	})
+	t.Run("accepts valid names", func(t *testing.T) {
+		t.Parallel()
+		c, up := newGitCache(t)
+		id := addRepo(t, c, up)
+		ws := workspaceClone(t, c, up, id)
+		for _, name := range []string{"feat-x", "feat/x-t1", "a.b"} {
+			pub, err := c.Publish(t.Context(), id, name, ws, "ws-1", false)
+			require.NoError(t, err, name)
+			assert.Equal(t, name, pub.Branch.Name)
+		}
+	})
+	t.Run("checks the name with check-ref-format --branch", func(t *testing.T) {
+		t.Parallel()
+		g := &gitRunnerMock{RunFunc: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+			if args[0] == "check-ref-format" {
+				return nil, &git.CommandError{ExitCode: 128}
+			}
+			return nil, nil
+		}}
+		c := newTestCache(t, g)
+		fakeEntry(t, c, testID(t, "o", "n"))
+		_, err := c.Publish(t.Context(), testID(t, "o", "n"), "feat", t.TempDir(), "ws-1", false)
+		require.ErrorIs(t, err, ErrInvalidBranchName)
+		require.Len(t, g.RunCalls(), 1)
+		assert.Equal(t, []string{"check-ref-format", "--branch", "feat"}, g.RunCalls()[0].Args)
+	})
+	t.Run("a check-ref-format failure that isn't a verdict is not an invalid name", func(t *testing.T) {
+		t.Parallel()
+		g := &gitRunnerMock{RunFunc: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+			return nil, errTest
+		}}
+		c := newTestCache(t, g)
+		fakeEntry(t, c, testID(t, "o", "n"))
+		_, err := c.Publish(t.Context(), testID(t, "o", "n"), "feat", t.TempDir(), "ws-1", false)
+		require.ErrorIs(t, err, errTest)
+		assert.NotErrorIs(t, err, ErrInvalidBranchName)
 	})
 	t.Run("refuses a repo that isn't cached", func(t *testing.T) {
 		t.Parallel()

@@ -89,17 +89,17 @@ func (c *Cache) Publish(ctx context.Context, id repo.ID, name, srcDir, owner str
 	return PublishedBranch{Branch: Branch{ID: id, Name: name, Commit: commit, Owner: owner}, Created: !existed}, nil
 }
 
-// checkBranchName rejects a name git refuses in a ref, and one that starts
-// with "-", which would read as an option when it's passed to git.
+// checkBranchName rejects a name that would make an unusable spec
+// (repo.ValidateCacheBranchName), and one git refuses in a branch name.
 func (c *Cache) checkBranchName(ctx context.Context, id repo.ID, name string) error {
-	if name == "" || strings.HasPrefix(name, "-") {
-		return fmt.Errorf("%w %q", ErrInvalidBranchName, name)
+	if err := repo.ValidateCacheBranchName(name); err != nil {
+		return fmt.Errorf("%w %q: %w", ErrInvalidBranchName, name, err)
 	}
-	_, err := c.git.Run(ctx, c.Path(id), "check-ref-format", BranchRefPrefix+name)
+	_, err := c.git.Run(ctx, c.Path(id), "check-ref-format", "--branch", name)
 	if err == nil {
 		return nil
 	}
-	if cmdErr, ok := errors.AsType[*git.CommandError](err); ok && cmdErr.ExitCode == 1 {
+	if cmdErr, ok := errors.AsType[*git.CommandError](err); ok && cmdErr.ExitCode == 128 {
 		return fmt.Errorf("%w %q", ErrInvalidBranchName, name)
 	}
 	return fmt.Errorf("checking cache branch name %q: %w", name, err)

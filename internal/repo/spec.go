@@ -163,7 +163,7 @@ func scpColon(s string) (int, bool) {
 const CacheRefPrefix = "cache:"
 
 // validateRef applies validateRefName to a ref. A published branch's name is
-// the part after CacheRefPrefix, which must not be empty.
+// the part after CacheRefPrefix, which ValidateCacheBranchName checks.
 func validateRef(ref string) error {
 	name, published := strings.CutPrefix(ref, CacheRefPrefix)
 	if !published {
@@ -172,7 +172,25 @@ func validateRef(ref string) error {
 	if name == "" {
 		return fmt.Errorf("empty name after %q", CacheRefPrefix)
 	}
-	return validateRefName(name)
+	return ValidateCacheBranchName(name)
+}
+
+// ValidateCacheBranchName reports why name can't be a published branch's, so
+// that the spec <repo>@cache:<name> parses. It applies validateRefName, and
+// rejects "HEAD", which can't be a branch name, and any name starting with
+// "refs/", which would nest under refs/ws/branches/. Git's own rules for a
+// branch name are checked where the name is used, with git check-ref-format.
+func ValidateCacheBranchName(name string) error {
+	if err := validateRefName(name); err != nil {
+		return err
+	}
+	switch {
+	case name == "HEAD":
+		return errors.New(`name can't be "HEAD"`)
+	case strings.HasPrefix(name, "refs/"):
+		return fmt.Errorf(`name %q can't start with "refs/"`, name)
+	}
+	return nil
 }
 
 // validateRefName applies the rules ADR 0007 relies on: git forbids the bare

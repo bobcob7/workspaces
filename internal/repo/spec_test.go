@@ -341,6 +341,28 @@ func TestValidateRef(t *testing.T) {
 	t.Run("accepts a dash inside", func(t *testing.T) {
 		assert.NoError(t, validateRef("feat-x"))
 	})
+	t.Run("rejects the names a published branch can't have", func(t *testing.T) {
+		for _, name := range []string{"HEAD", "@", "refs/ws/branches/feat-x", "refs/heads/x"} {
+			assert.Error(t, validateRef("cache:"+name), name)
+		}
+	})
+	t.Run("leaves HEAD and refs/ alone outside cache:", func(t *testing.T) {
+		assert.NoError(t, validateRef("HEAD"))
+		assert.NoError(t, validateRef("refs/heads/x"))
+	})
+}
+
+func TestValidateCacheBranchName(t *testing.T) {
+	t.Run("accepts", func(t *testing.T) {
+		for _, name := range []string{"feat-x", "feat/x-t1", "a.b", "main/sub", "HEAD2", "refsx/y", "head"} {
+			assert.NoError(t, ValidateCacheBranchName(name), name)
+		}
+	})
+	t.Run("rejects", func(t *testing.T) {
+		for _, name := range []string{"", "HEAD", "@", "-x", "a@{b", "a:b", "refs/", "refs/ws/branches/feat-x", "refs/heads/x"} {
+			assert.Error(t, ValidateCacheBranchName(name), name)
+		}
+	})
 }
 
 func TestParseRepo(t *testing.T) {
