@@ -91,7 +91,7 @@ func (a *App) claudeStart(ctx context.Context, ws *workspace.Workspace, mode str
 		return "", shared, nil
 	}
 	dir := filepath.Join(a.paths.State, ws.ID, "claude")
-	extra, err = a.overlayStart(ctx, dir)
+	extra, err = a.overlayStart(ctx, dir, a.trustedDirs(ws))
 	if err == nil {
 		return dir, extra, nil
 	}
@@ -108,11 +108,23 @@ func (a *App) claudeStart(ctx context.Context, ws *workspace.Workspace, mode str
 	return "", shared, nil
 }
 
+// trustedDirs are the directories below the workspaces root whose trust the
+// overlay of ws keeps when it is seeded: the workspace directory, its legacy
+// session directory and the
+// directory its state/<id>/trust record names (issue 166).
+func (a *App) trustedDirs(ws *workspace.Workspace) []string {
+	dirs := []string{ws.Path, ws.TrustDir()}
+	if t, err := a.workspaces.Trust(ws.ID); err == nil {
+		dirs = append(dirs, t.Dir)
+	}
+	return dirs
+}
+
 // overlayStart seeds dir as an overlay of the base and returns the start
 // environment, or the reason Claude Code isn't signed in there.
-func (a *App) overlayStart(ctx context.Context, dir string) ([]string, error) {
+func (a *App) overlayStart(ctx context.Context, dir string, keep []string) ([]string, error) {
 	globalConfig := claude.GlobalConfigFile(claude.BaseEnviron(a.environ))
-	if err := claude.SeedOverlay(dir, claude.BaseConfigDir(a.environ), claude.BaseImplicit(a.environ), globalConfig, a.paths.Workspaces); err != nil {
+	if err := claude.SeedOverlay(dir, claude.BaseConfigDir(a.environ), claude.BaseImplicit(a.environ), globalConfig, a.paths.Workspaces, keep...); err != nil {
 		return nil, err
 	}
 	extra := a.overlayEnv()

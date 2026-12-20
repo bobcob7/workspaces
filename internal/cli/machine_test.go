@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -1161,6 +1162,7 @@ func TestMachine_endToEnd(t *testing.T) {
 		}
 		e.store.RecordSessionFunc = func(string, workspace.SessionKind, string) error { return nil }
 		e.store.RecordAgentSessionFunc = func(string, workspace.AgentSession) error { return nil }
+		e.store.TrustFunc = func(string) (workspace.Trust, error) { return workspace.Trust{}, fs.ErrNotExist }
 		e.app.interactive = true
 		require.Equal(t, exitOK, runMachine(t, e, "machine", "spawn", "--", "fix it"), e.stderr.String())
 		assert.Contains(t, e.stdout.String(), `"parent":"plan"`)

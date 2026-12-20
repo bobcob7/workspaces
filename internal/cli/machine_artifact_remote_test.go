@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -63,6 +64,7 @@ func wireSpawn(t *testing.T, e *mockedApp) *claudeClientMock {
 	}
 	e.store.RecordSessionFunc = func(string, workspace.SessionKind, string) error { return nil }
 	e.store.RecordAgentSessionFunc = func(string, workspace.AgentSession) error { return nil }
+	e.store.TrustFunc = func(string) (workspace.Trust, error) { return workspace.Trust{}, fs.ErrNotExist }
 	e.store.RemoveFunc = func(string, workspace.RemoveOptions) error { return nil }
 	e.store.FindFunc = func(arg string) (workspace.Workspace, error) {
 		list, _ := e.store.ListFunc()

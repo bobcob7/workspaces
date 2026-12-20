@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -62,6 +63,7 @@ func newRunnerEnv(t *testing.T, toml string) *runnerEnv {
 		return workspace.Workspace{ID: "fix-login-d8efb24f", Path: "/cfg/workspaces/fix-login-d8efb24f", Parent: opts.Parent}, lock, nil
 	}
 	e.store.RecordAgentSessionFunc = func(string, workspace.AgentSession) error { return nil }
+	e.store.TrustFunc = func(string) (workspace.Trust, error) { return workspace.Trust{}, fs.ErrNotExist }
 	e.store.RemoveFunc = func(string, workspace.RemoveOptions) error { return nil }
 	e.store.ContainingFunc = func(string) (workspace.Workspace, error) { return workspace.Workspace{ID: "plan"}, nil }
 	state := e.app.paths.State

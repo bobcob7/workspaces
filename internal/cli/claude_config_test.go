@@ -359,7 +359,7 @@ func TestApp_overlayStart(t *testing.T) {
 		require.NoError(t, os.MkdirAll(filepath.Join(home, ".claude"), 0o700))
 		e.app.environ = []string{"HOME=" + home}
 		dir := filepath.Join(root, "state", "x", "claude")
-		_, err := e.app.overlayStart(t.Context(), dir)
+		_, err := e.app.overlayStart(t.Context(), dir, nil)
 		require.NoError(t, err)
 		data, err := os.ReadFile(filepath.Join(dir, claude.OverlayMarker))
 		require.NoError(t, err)
@@ -368,7 +368,7 @@ func TestApp_overlayStart(t *testing.T) {
 	t.Run("an explicit CLAUDE_CONFIG_DIR is not marked implicit", func(t *testing.T) {
 		e, root, base := overlayEnv(t)
 		dir := filepath.Join(root, "state", "x", "claude")
-		_, err := e.app.overlayStart(t.Context(), dir)
+		_, err := e.app.overlayStart(t.Context(), dir, nil)
 		require.NoError(t, err)
 		data, err := os.ReadFile(filepath.Join(dir, claude.OverlayMarker))
 		require.NoError(t, err)
@@ -397,4 +397,41 @@ func TestNew_poolEnvironment(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(data), overlay+" ws="+root+" token=tok\n")
 	assert.Contains(t, string(data), base+" ws= token=\n")
+}
+
+func TestApp_trustedDirs(t *testing.T) {
+	t.Run("is the workspace and session directories without a trust record", func(t *testing.T) {
+		e := newClaudeEnv(t)
+		assert.Equal(t, []string{"/cfg/workspaces/x", "/cfg/workspaces/x/buff-bear"}, e.app.trustedDirs(&e.ws))
+	})
+	t.Run("adds the directory the trust record names", func(t *testing.T) {
+		e := newClaudeEnv(t)
+		e.store.TrustFunc = func(id string) (workspace.Trust, error) {
+			assert.Equal(t, "x", id)
+			return workspace.Trust{Dir: "/cfg/workspaces/x/old"}, nil
+		}
+		assert.Equal(t, []string{"/cfg/workspaces/x", "/cfg/workspaces/x/buff-bear", "/cfg/workspaces/x/old"}, e.app.trustedDirs(&e.ws))
+	})
+}
+
+func TestApp_claudeStart_keepsTheWorkspacesTrust(t *testing.T) {
+	t.Run("an overlay seeded for a workspace keeps its own trusted entry", func(t *testing.T) {
+		e, root, base := overlayEnv(t)
+		wsDir := filepath.Join(root, "workspaces", "x")
+		other := filepath.Join(root, "workspaces", "y")
+		global := `{"projects":{` +
+			`"` + filepath.Join(root, "workspaces") + `":{"hasTrustDialogAccepted":true},` +
+			`"` + wsDir + `":{"hasTrustDialogAccepted":true},` +
+			`"` + other + `":{"hasTrustDialogAccepted":true}}}`
+		require.NoError(t, os.WriteFile(filepath.Join(base, ".claude.json"), []byte(global), 0o600))
+		e.app.paths = config.NewPaths(root)
+		e.app.paths.Workspaces = filepath.Join(root, "workspaces")
+		e.ws.ID, e.ws.Path = "x", wsDir
+		dir, _, err := e.app.claudeStart(t.Context(), &e.ws, config.ClaudeConfigWorkspace)
+		require.NoError(t, err)
+		data, err := os.ReadFile(filepath.Join(dir, ".claude.json"))
+		require.NoError(t, err)
+		assert.Contains(t, string(data), wsDir)
+		assert.NotContains(t, string(data), other)
+	})
 }
