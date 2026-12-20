@@ -101,6 +101,9 @@ var _ repoCache = &repoCacheMock{}
 //			AddFunc: func(ctx context.Context, id repo.ID, upstream string) (bool, error) {
 //				panic("mock out the Add method")
 //			},
+//			BranchesFunc: func(ctx context.Context, id repo.ID) ([]cache.Branch, error) {
+//				panic("mock out the Branches method")
+//			},
 //			ChangedFilesFunc: func(ctx context.Context, id repo.ID, base string, head string) ([]string, error) {
 //				panic("mock out the ChangedFiles method")
 //			},
@@ -158,6 +161,9 @@ var _ repoCache = &repoCacheMock{}
 type repoCacheMock struct {
 	// AddFunc mocks the Add method.
 	AddFunc func(ctx context.Context, id repo.ID, upstream string) (bool, error)
+
+	// BranchesFunc mocks the Branches method.
+	BranchesFunc func(ctx context.Context, id repo.ID) ([]cache.Branch, error)
 
 	// ChangedFilesFunc mocks the ChangedFiles method.
 	ChangedFilesFunc func(ctx context.Context, id repo.ID, base string, head string) ([]string, error)
@@ -217,6 +223,13 @@ type repoCacheMock struct {
 			ID repo.ID
 			// Upstream is the upstream argument value.
 			Upstream string
+		}
+		// Branches holds details about calls to the Branches method.
+		Branches []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID repo.ID
 		}
 		// ChangedFiles holds details about calls to the ChangedFiles method.
 		ChangedFiles []struct {
@@ -342,6 +355,7 @@ type repoCacheMock struct {
 		}
 	}
 	lockAdd           sync.RWMutex
+	lockBranches      sync.RWMutex
 	lockChangedFiles  sync.RWMutex
 	lockFetch         sync.RWMutex
 	lockFetchEach     sync.RWMutex
@@ -397,6 +411,42 @@ func (mock *repoCacheMock) AddCalls() []struct {
 	mock.lockAdd.RLock()
 	calls = mock.calls.Add
 	mock.lockAdd.RUnlock()
+	return calls
+}
+
+// Branches calls BranchesFunc.
+func (mock *repoCacheMock) Branches(ctx context.Context, id repo.ID) ([]cache.Branch, error) {
+	if mock.BranchesFunc == nil {
+		panic("repoCacheMock.BranchesFunc: method is nil but repoCache.Branches was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		ID  repo.ID
+	}{
+		Ctx: ctx,
+		ID:  id,
+	}
+	mock.lockBranches.Lock()
+	mock.calls.Branches = append(mock.calls.Branches, callInfo)
+	mock.lockBranches.Unlock()
+	return mock.BranchesFunc(ctx, id)
+}
+
+// BranchesCalls gets all the calls that were made to Branches.
+// Check the length with:
+//
+//	len(mockedrepoCache.BranchesCalls())
+func (mock *repoCacheMock) BranchesCalls() []struct {
+	Ctx context.Context
+	ID  repo.ID
+} {
+	var calls []struct {
+		Ctx context.Context
+		ID  repo.ID
+	}
+	mock.lockBranches.RLock()
+	calls = mock.calls.Branches
+	mock.lockBranches.RUnlock()
 	return calls
 }
 

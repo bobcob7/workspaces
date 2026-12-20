@@ -112,7 +112,7 @@ func TestApp_newMachineCmd(t *testing.T) {
 		for _, sub := range cmd.Commands() {
 			names = append(names, sub.Name())
 		}
-		assert.ElementsMatch(t, []string{"spawn", "result", "wait", "children", "envs", "logs", "search", "rm", "roles", "memory", "progress", "artifact", "wiki", "publish", "send", "ask", "reply", "inbox"}, names)
+		assert.ElementsMatch(t, []string{"spawn", "result", "wait", "children", "envs", "logs", "search", "rm", "roles", "memory", "progress", "artifact", "wiki", "publish", "published", "send", "ask", "reply", "inbox"}, names)
 	})
 	t.Run("refuses an unknown operation", func(t *testing.T) {
 		requireUsageError(t, cmd.Args(cmd, []string{"nope"}))
