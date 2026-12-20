@@ -20,6 +20,10 @@ const (
 	RefCommit RefKind = "commit"
 )
 
+// RefCacheBranch is a branch published to the cache, named repo@cache:<name>.
+// ResolveRef never tries it for a bare name.
+const RefCacheBranch RefKind = "cache-branch"
+
 // Ref is a ref resolved in a cached repo.
 type Ref struct {
 	// Name is the ref as given, or the default branch for an empty ref.
@@ -35,6 +39,9 @@ type Ref struct {
 func (c *Cache) ResolveRef(ctx context.Context, id repo.ID, ref string) (Ref, error) {
 	if !c.exists(id) {
 		return Ref{}, fmt.Errorf("%w: %s isn't cached", ErrRepoNotFound, id)
+	}
+	if name, ok := strings.CutPrefix(ref, repo.CacheRefPrefix); ok {
+		return c.resolvePublished(ctx, id, name)
 	}
 	if ref == "" {
 		branch, err := c.defaultBranch(ctx, id)

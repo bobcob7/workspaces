@@ -156,6 +156,8 @@ $ ws list --json
 or `null` (`-` in the table) for a workspace created without one
 ([0036](../adrs/0036-workspace-id-suffix-and-rename.md)).
 
+Each repo's `ref_kind` is `branch`, `tag`, `commit` or `cache-branch` (a branch published to the cache, from the spec `<repo>@cache:<name>`).
+
 `parent` is the workspace this one was started from and is removed with,
 or `null` ([0044](../adrs/0044-workspace-trees.md)). The table lists each
 workspace right after its parent, its id indented with `└ `, one level

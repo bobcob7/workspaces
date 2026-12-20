@@ -33,6 +33,23 @@ func TestKind_String(t *testing.T) {
 }
 
 func TestParseSpec(t *testing.T) {
+	t.Run("keeps the cache: prefix on a published branch's ref", func(t *testing.T) {
+		sp := mustParseSpec(t, "buff-bear@cache:feat/x-t1")
+		assert.Equal(t, "buff-bear", sp.Name)
+		assert.Equal(t, "cache:feat/x-t1", sp.Ref)
+	})
+	t.Run("rejects a cache: prefix with no name", func(t *testing.T) {
+		_, err := ParseSpec("buff-bear@cache:")
+		require.ErrorIs(t, err, ErrInvalidSpec)
+	})
+	t.Run("rejects a leading dash after cache:", func(t *testing.T) {
+		_, err := ParseSpec("buff-bear@cache:-x")
+		require.ErrorIs(t, err, ErrInvalidSpec)
+	})
+	t.Run("rejects a further colon after cache:", func(t *testing.T) {
+		_, err := ParseSpec("buff-bear@cache:a:b")
+		require.ErrorIs(t, err, ErrInvalidSpec)
+	})
 	t.Run("never repeats a password", func(t *testing.T) {
 		_, err := ParseSpec("https://me:secret@h.com/o/n")
 		require.ErrorIs(t, err, ErrInvalidSpec)
@@ -285,6 +302,21 @@ func TestScpColon(t *testing.T) {
 }
 
 func TestValidateRef(t *testing.T) {
+	t.Run("accepts a published branch name after cache:", func(t *testing.T) {
+		assert.NoError(t, validateRef("cache:feat/x-t1"))
+	})
+	t.Run("rejects an empty name after cache:", func(t *testing.T) {
+		assert.ErrorContains(t, validateRef("cache:"), `empty name after "cache:"`)
+	})
+	t.Run("rejects a leading dash after cache:", func(t *testing.T) {
+		assert.Error(t, validateRef("cache:-x"))
+	})
+	t.Run("rejects a further colon after cache:", func(t *testing.T) {
+		assert.Error(t, validateRef("cache:a:b"))
+	})
+	t.Run("rejects a colon that isn't the cache: prefix", func(t *testing.T) {
+		assert.Error(t, validateRef("cache2:x"))
+	})
 	t.Run("accepts a branch", func(t *testing.T) {
 		assert.NoError(t, validateRef("feat/x.y"))
 	})
@@ -308,6 +340,28 @@ func TestValidateRef(t *testing.T) {
 	})
 	t.Run("accepts a dash inside", func(t *testing.T) {
 		assert.NoError(t, validateRef("feat-x"))
+	})
+	t.Run("rejects the names a published branch can't have", func(t *testing.T) {
+		for _, name := range []string{"HEAD", "@", "refs/ws/branches/feat-x", "refs/heads/x"} {
+			assert.Error(t, validateRef("cache:"+name), name)
+		}
+	})
+	t.Run("leaves HEAD and refs/ alone outside cache:", func(t *testing.T) {
+		assert.NoError(t, validateRef("HEAD"))
+		assert.NoError(t, validateRef("refs/heads/x"))
+	})
+}
+
+func TestValidateCacheBranchName(t *testing.T) {
+	t.Run("accepts", func(t *testing.T) {
+		for _, name := range []string{"feat-x", "feat/x-t1", "a.b", "main/sub", "HEAD2", "refsx/y", "head"} {
+			assert.NoError(t, ValidateCacheBranchName(name), name)
+		}
+	})
+	t.Run("rejects", func(t *testing.T) {
+		for _, name := range []string{"", "HEAD", "@", "-x", "a@{b", "a:b", "refs/", "refs/ws/branches/feat-x", "refs/heads/x"} {
+			assert.Error(t, ValidateCacheBranchName(name), name)
+		}
 	})
 }
 

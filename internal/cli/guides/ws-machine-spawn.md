@@ -160,6 +160,9 @@ Output is always JSON; `--json` changes nothing.
 }
 ```
 
+`repos[].ref_kind` is `branch`, `tag`, `commit` or `cache-branch` (a branch
+published to the cache, from the spec `<repo>@cache:<name>`).
+
 For a `claude-headless` child, `session` is its own `rn-…` id, kept by
 `children`, `wait` and `ws list` and across daemon restarts, and
 `conversation_id` is Claude's conversation uuid (the key is left out for

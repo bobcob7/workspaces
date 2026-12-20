@@ -193,6 +193,9 @@ $ ws claude --json buff-bear@feat/new-thing bobcob7/api@v2.1.0 -- --model opus "
   "warnings": []
 }
 
+# ref_kind is branch, tag, commit or cache-branch (a branch published to the
+# cache, from the spec <repo>@cache:<name>)
+
 # One repo: the agent starts in .../fix-login-d8efb24f, the repo's root
 $ ws claude --name fix-login buff-bear -- "Fix the login bug"
 fix-login-d8efb24f  e8cdf5d8  /Users/me/Library/Application Support/workspaces/workspaces/fix-login-d8efb24f

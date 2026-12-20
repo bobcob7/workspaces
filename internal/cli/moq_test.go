@@ -125,6 +125,12 @@ var _ repoCache = &repoCacheMock{}
 //			PruneFunc: func(ctx context.Context, keep func(id repo.ID, commit string) (bool, error), dryRun bool) ([]cache.PrunedRef, error) {
 //				panic("mock out the Prune method")
 //			},
+//			PruneBranchesFunc: func(ctx context.Context, keep func(b cache.Branch) (bool, error), dryRun bool) ([]cache.PrunedBranch, error) {
+//				panic("mock out the PruneBranches method")
+//			},
+//			PublishFunc: func(ctx context.Context, id repo.ID, name string, srcDir string, owner string, force bool) (cache.PublishedBranch, error) {
+//				panic("mock out the Publish method")
+//			},
 //			RefsFunc: func(ctx context.Context, id repo.ID) (cache.RefListing, error) {
 //				panic("mock out the Refs method")
 //			},
@@ -176,6 +182,12 @@ type repoCacheMock struct {
 
 	// PruneFunc mocks the Prune method.
 	PruneFunc func(ctx context.Context, keep func(id repo.ID, commit string) (bool, error), dryRun bool) ([]cache.PrunedRef, error)
+
+	// PruneBranchesFunc mocks the PruneBranches method.
+	PruneBranchesFunc func(ctx context.Context, keep func(b cache.Branch) (bool, error), dryRun bool) ([]cache.PrunedBranch, error)
+
+	// PublishFunc mocks the Publish method.
+	PublishFunc func(ctx context.Context, id repo.ID, name string, srcDir string, owner string, force bool) (cache.PublishedBranch, error)
 
 	// RefsFunc mocks the Refs method.
 	RefsFunc func(ctx context.Context, id repo.ID) (cache.RefListing, error)
@@ -260,6 +272,30 @@ type repoCacheMock struct {
 			// DryRun is the dryRun argument value.
 			DryRun bool
 		}
+		// PruneBranches holds details about calls to the PruneBranches method.
+		PruneBranches []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Keep is the keep argument value.
+			Keep func(b cache.Branch) (bool, error)
+			// DryRun is the dryRun argument value.
+			DryRun bool
+		}
+		// Publish holds details about calls to the Publish method.
+		Publish []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID repo.ID
+			// Name is the name argument value.
+			Name string
+			// SrcDir is the srcDir argument value.
+			SrcDir string
+			// Owner is the owner argument value.
+			Owner string
+			// Force is the force argument value.
+			Force bool
+		}
 		// Refs holds details about calls to the Refs method.
 		Refs []struct {
 			// Ctx is the ctx argument value.
@@ -305,21 +341,23 @@ type repoCacheMock struct {
 		Warnings []struct {
 		}
 	}
-	lockAdd          sync.RWMutex
-	lockChangedFiles sync.RWMutex
-	lockFetch        sync.RWMutex
-	lockFetchEach    sync.RWMutex
-	lockIDs          sync.RWMutex
-	lockList         sync.RWMutex
-	lockLookup       sync.RWMutex
-	lockPath         sync.RWMutex
-	lockPrune        sync.RWMutex
-	lockRefs         sync.RWMutex
-	lockRemove       sync.RWMutex
-	lockResolve      sync.RWMutex
-	lockResolveRef   sync.RWMutex
-	lockSearch       sync.RWMutex
-	lockWarnings     sync.RWMutex
+	lockAdd           sync.RWMutex
+	lockChangedFiles  sync.RWMutex
+	lockFetch         sync.RWMutex
+	lockFetchEach     sync.RWMutex
+	lockIDs           sync.RWMutex
+	lockList          sync.RWMutex
+	lockLookup        sync.RWMutex
+	lockPath          sync.RWMutex
+	lockPrune         sync.RWMutex
+	lockPruneBranches sync.RWMutex
+	lockPublish       sync.RWMutex
+	lockRefs          sync.RWMutex
+	lockRemove        sync.RWMutex
+	lockResolve       sync.RWMutex
+	lockResolveRef    sync.RWMutex
+	lockSearch        sync.RWMutex
+	lockWarnings      sync.RWMutex
 }
 
 // Add calls AddFunc.
@@ -645,6 +683,98 @@ func (mock *repoCacheMock) PruneCalls() []struct {
 	return calls
 }
 
+// PruneBranches calls PruneBranchesFunc.
+func (mock *repoCacheMock) PruneBranches(ctx context.Context, keep func(b cache.Branch) (bool, error), dryRun bool) ([]cache.PrunedBranch, error) {
+	if mock.PruneBranchesFunc == nil {
+		panic("repoCacheMock.PruneBranchesFunc: method is nil but repoCache.PruneBranches was just called")
+	}
+	callInfo := struct {
+		Ctx    context.Context
+		Keep   func(b cache.Branch) (bool, error)
+		DryRun bool
+	}{
+		Ctx:    ctx,
+		Keep:   keep,
+		DryRun: dryRun,
+	}
+	mock.lockPruneBranches.Lock()
+	mock.calls.PruneBranches = append(mock.calls.PruneBranches, callInfo)
+	mock.lockPruneBranches.Unlock()
+	return mock.PruneBranchesFunc(ctx, keep, dryRun)
+}
+
+// PruneBranchesCalls gets all the calls that were made to PruneBranches.
+// Check the length with:
+//
+//	len(mockedrepoCache.PruneBranchesCalls())
+func (mock *repoCacheMock) PruneBranchesCalls() []struct {
+	Ctx    context.Context
+	Keep   func(b cache.Branch) (bool, error)
+	DryRun bool
+} {
+	var calls []struct {
+		Ctx    context.Context
+		Keep   func(b cache.Branch) (bool, error)
+		DryRun bool
+	}
+	mock.lockPruneBranches.RLock()
+	calls = mock.calls.PruneBranches
+	mock.lockPruneBranches.RUnlock()
+	return calls
+}
+
+// Publish calls PublishFunc.
+func (mock *repoCacheMock) Publish(ctx context.Context, id repo.ID, name string, srcDir string, owner string, force bool) (cache.PublishedBranch, error) {
+	if mock.PublishFunc == nil {
+		panic("repoCacheMock.PublishFunc: method is nil but repoCache.Publish was just called")
+	}
+	callInfo := struct {
+		Ctx    context.Context
+		ID     repo.ID
+		Name   string
+		SrcDir string
+		Owner  string
+		Force  bool
+	}{
+		Ctx:    ctx,
+		ID:     id,
+		Name:   name,
+		SrcDir: srcDir,
+		Owner:  owner,
+		Force:  force,
+	}
+	mock.lockPublish.Lock()
+	mock.calls.Publish = append(mock.calls.Publish, callInfo)
+	mock.lockPublish.Unlock()
+	return mock.PublishFunc(ctx, id, name, srcDir, owner, force)
+}
+
+// PublishCalls gets all the calls that were made to Publish.
+// Check the length with:
+//
+//	len(mockedrepoCache.PublishCalls())
+func (mock *repoCacheMock) PublishCalls() []struct {
+	Ctx    context.Context
+	ID     repo.ID
+	Name   string
+	SrcDir string
+	Owner  string
+	Force  bool
+} {
+	var calls []struct {
+		Ctx    context.Context
+		ID     repo.ID
+		Name   string
+		SrcDir string
+		Owner  string
+		Force  bool
+	}
+	mock.lockPublish.RLock()
+	calls = mock.calls.Publish
+	mock.lockPublish.RUnlock()
+	return calls
+}
+
 // Refs calls RefsFunc.
 func (mock *repoCacheMock) Refs(ctx context.Context, id repo.ID) (cache.RefListing, error) {
 	if mock.RefsFunc == nil {
@@ -907,6 +1037,9 @@ var _ workspaceStore = &workspaceStoreMock{}
 //			SetHiddenFunc: func(id string, hidden bool) (workspace.Workspace, error) {
 //				panic("mock out the SetHidden method")
 //			},
+//			UsesBranchFunc: func(id string, name string, owner string) (bool, error) {
+//				panic("mock out the UsesBranch method")
+//			},
 //			UsesCommitFunc: func(id string, commit string) (bool, error) {
 //				panic("mock out the UsesCommit method")
 //			},
@@ -952,6 +1085,9 @@ type workspaceStoreMock struct {
 
 	// SetHiddenFunc mocks the SetHidden method.
 	SetHiddenFunc func(id string, hidden bool) (workspace.Workspace, error)
+
+	// UsesBranchFunc mocks the UsesBranch method.
+	UsesBranchFunc func(id string, name string, owner string) (bool, error)
 
 	// UsesCommitFunc mocks the UsesCommit method.
 	UsesCommitFunc func(id string, commit string) (bool, error)
@@ -1034,6 +1170,15 @@ type workspaceStoreMock struct {
 			// Hidden is the hidden argument value.
 			Hidden bool
 		}
+		// UsesBranch holds details about calls to the UsesBranch method.
+		UsesBranch []struct {
+			// ID is the id argument value.
+			ID string
+			// Name is the name argument value.
+			Name string
+			// Owner is the owner argument value.
+			Owner string
+		}
 		// UsesCommit holds details about calls to the UsesCommit method.
 		UsesCommit []struct {
 			// ID is the id argument value.
@@ -1056,6 +1201,7 @@ type workspaceStoreMock struct {
 	lockRemove              sync.RWMutex
 	lockRename              sync.RWMutex
 	lockSetHidden           sync.RWMutex
+	lockUsesBranch          sync.RWMutex
 	lockUsesCommit          sync.RWMutex
 	lockWarnings            sync.RWMutex
 }
@@ -1444,6 +1590,46 @@ func (mock *workspaceStoreMock) SetHiddenCalls() []struct {
 	mock.lockSetHidden.RLock()
 	calls = mock.calls.SetHidden
 	mock.lockSetHidden.RUnlock()
+	return calls
+}
+
+// UsesBranch calls UsesBranchFunc.
+func (mock *workspaceStoreMock) UsesBranch(id string, name string, owner string) (bool, error) {
+	if mock.UsesBranchFunc == nil {
+		panic("workspaceStoreMock.UsesBranchFunc: method is nil but workspaceStore.UsesBranch was just called")
+	}
+	callInfo := struct {
+		ID    string
+		Name  string
+		Owner string
+	}{
+		ID:    id,
+		Name:  name,
+		Owner: owner,
+	}
+	mock.lockUsesBranch.Lock()
+	mock.calls.UsesBranch = append(mock.calls.UsesBranch, callInfo)
+	mock.lockUsesBranch.Unlock()
+	return mock.UsesBranchFunc(id, name, owner)
+}
+
+// UsesBranchCalls gets all the calls that were made to UsesBranch.
+// Check the length with:
+//
+//	len(mockedworkspaceStore.UsesBranchCalls())
+func (mock *workspaceStoreMock) UsesBranchCalls() []struct {
+	ID    string
+	Name  string
+	Owner string
+} {
+	var calls []struct {
+		ID    string
+		Name  string
+		Owner string
+	}
+	mock.lockUsesBranch.RLock()
+	calls = mock.calls.UsesBranch
+	mock.lockUsesBranch.RUnlock()
 	return calls
 }
 

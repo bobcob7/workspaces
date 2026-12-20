@@ -196,6 +196,9 @@ func stubCache() *repoCacheMock {
 		PruneFunc: func(context.Context, func(repo.ID, string) (bool, error), bool) ([]cache.PrunedRef, error) {
 			return nil, nil
 		},
+		PruneBranchesFunc: func(context.Context, func(cache.Branch) (bool, error), bool) ([]cache.PrunedBranch, error) {
+			return nil, nil
+		},
 		PathFunc:     func(id repo.ID) string { return "/cfg/cache/repos/" + id.String() + ".git" },
 		WarningsFunc: func() []string { return nil },
 	}
