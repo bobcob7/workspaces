@@ -172,6 +172,11 @@ func TestIsolatePR(t *testing.T) {
 		require.NoError(t, isolatePR(&pr))
 		assert.Equal(t, "feat/a_b-c", pr.HeadRefName)
 	})
+	t.Run("renames a head with shell characters", func(t *testing.T) {
+		pr := gh.PR{Number: 9, BaseRefName: "main", HeadRefName: "x$(id)"}
+		require.NoError(t, isolatePR(&pr))
+		assert.Equal(t, "pull/9/head", pr.HeadRefName)
+	})
 	t.Run("refuses a base with shell characters", func(t *testing.T) {
 		for _, base := range []string{"", "a b", "$(id)", "a`id`", "a;b", "a'b", "main\nrm", strings.Repeat("a", 256)} {
 			requireUsageError(t, isolatePR(&gh.PR{BaseRefName: base, HeadRefName: "x"}))
