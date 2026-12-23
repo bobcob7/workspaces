@@ -72,7 +72,8 @@ func TestDisabledBuiltinPlugins(t *testing.T) {
 	})
 	t.Run("returns a copy the caller may change", func(t *testing.T) {
 		t.Parallel()
-		got["cc-plugin-tips@builtin"] = true
+		mine := DisabledBuiltinPlugins() // got is shared with the parallel subtests
+		mine["cc-plugin-tips@builtin"] = true
 		assert.False(t, DisabledBuiltinPlugins()["cc-plugin-tips@builtin"])
 	})
 }

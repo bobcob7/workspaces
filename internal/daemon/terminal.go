@@ -72,9 +72,10 @@ func (s *server) handleTerminal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.terminals.Add(1)
+	// Touch first: an idle check that sees no terminal must also see the fresh time.
 	defer func() {
-		s.terminals.Add(-1)
 		s.touch()
+		s.terminals.Add(-1)
 	}()
 	s.serveTerminal(r.Context(), conn, rw.Reader, term, result)
 }

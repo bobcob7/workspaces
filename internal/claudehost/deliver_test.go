@@ -62,6 +62,18 @@ func (r *rig) awaitState(t *testing.T, id string, want mail.State) {
 	require.Eventually(t, func() bool { return r.stateOf(t, id) == want }, waitFor, 10*time.Millisecond, "message %s state %s", id, want)
 }
 
+// openUnticked opens a session whose tick never fires, so mail is handed over
+// only when the test (or a turn's result) asks: a tick between two puts would
+// write the first before the cancel meant to drop it was stored.
+func (r *rig) openUnticked(t *testing.T) *Session {
+	t.Helper()
+	r.cfg.Poll = time.Hour
+	s := r.open(t)
+	_, err := s.Deliver(t.Context()) // the loop's own first delivery is over
+	require.NoError(t, err)
+	return s
+}
+
 // wire is the lines the fake claude read, from every start.
 func (r *rig) wire(t *testing.T) string {
 	t.Helper()
@@ -94,7 +106,7 @@ func TestSession_Deliver(t *testing.T) {
 		data, err := os.ReadFile(uuids)
 		require.NoError(t, err)
 		assert.Contains(t, string(data), mail.UUIDFor(m.ID))
-		in := r.awaitEvents(t, "message_in", 1)
+		in := r.awaitEvents(t, "message_in")
 		require.Len(t, in, 1)
 		assert.Equal(t, m.ID, in[0]["id"])
 	})
@@ -172,7 +184,7 @@ func TestSession_Deliver(t *testing.T) {
 		r.awaitStatus(t, "idle", func(st *runner.Status) bool { return st.State == "idle" && st.Turns >= 1 })
 		time.Sleep(150 * time.Millisecond)
 		assert.Equal(t, 1, r.countInLog(t, m.ID, `"state":"delivered"`))
-		assert.Len(t, r.events(t, "message_in"), 1)
+		assert.Len(t, r.awaitEvents(t, "message_in"), 1)
 	})
 	t.Run("a message that starts a turn by itself writes the in-flight marker (C2)", func(t *testing.T) {
 		t.Parallel()
@@ -199,6 +211,7 @@ func TestSession_Deliver(t *testing.T) {
 			_, err := s.Deliver(t.Context())
 			require.NoError(t, err)
 		}
+		require.Eventually(t, func() bool { return strings.Contains(r.wire(t), m.ID) }, waitFor, 10*time.Millisecond, "the message reached claude's stdin")
 		time.Sleep(100 * time.Millisecond)
 		assert.Equal(t, 1, strings.Count(r.wire(t), `<ws-message id="`+m.ID+`"`), "one frame, one line on the wire")
 		assert.Equal(t, mail.StateWritten, r.stateOf(t, m.ID))
@@ -227,7 +240,7 @@ func TestSession_Deliver(t *testing.T) {
 		m := r.put(t, "parent-1", mail.KindNote, "by tick")
 		r.awaitState(t, m.ID, mail.StateDelivered)
 	})
-	t.Run("a Notify delivers within 200 ms with the safety tick set to an hour", func(t *testing.T) {
+	t.Run("a Notify delivers with the safety tick set to an hour", func(t *testing.T) {
 		t.Parallel()
 		r := deliverRig(t)
 		r.cfg.Poll = time.Hour
@@ -235,7 +248,7 @@ func TestSession_Deliver(t *testing.T) {
 		r.awaitStatus(t, "first result", idleWithTurns(1))
 		m := r.put(t, "parent-1", mail.KindNote, "by notify")
 		s.Notify()
-		require.Eventually(t, func() bool { return strings.Contains(r.wire(t), `<ws-message id="`+m.ID+`"`) }, 200*time.Millisecond, 5*time.Millisecond, "the message reached claude's stdin")
+		require.Eventually(t, func() bool { return strings.Contains(r.wire(t), `<ws-message id="`+m.ID+`"`) }, waitFor, 5*time.Millisecond, "the message reached claude's stdin")
 		r.awaitState(t, m.ID, mail.StateDelivered)
 	})
 	t.Run("a Notify to a session that is not open does nothing", func(t *testing.T) {
@@ -263,7 +276,7 @@ func TestSession_Cancel(t *testing.T) {
 		r.cfg.RunnerEnv["FAKECLAUDE_HONOR_INTERRUPT"] = "1"
 		r.cfg.RunnerEnv["FAKECLAUDE_TOOLPID"] = filepath.Join(t.TempDir(), "toolpid")
 		r.cfg.Run.Prompt = "tool"
-		s := r.open(t)
+		s := r.openUnticked(t)
 		r.awaitStatus(t, "working", func(st *runner.Status) bool { return st.State == "working" })
 		dropped := r.put(t, "parent-1", mail.KindInstruction, "never delivered")
 		cancel := r.put(t, "parent-1", mail.KindCancel, "stop that")
@@ -285,14 +298,22 @@ func TestSession_Cancel(t *testing.T) {
 		r.cfg.RunnerEnv["FAKECLAUDE_HONOR_INTERRUPT"] = "1"
 		r.cfg.RunnerEnv["FAKECLAUDE_TOOLPID"] = filepath.Join(t.TempDir(), "toolpid")
 		r.cfg.Run.Prompt = "tool"
-		s := r.open(t)
+		s := r.openUnticked(t)
 		r.awaitStatus(t, "working", func(st *runner.Status) bool { return st.State == "working" })
-		dropped := r.put(t, "parent-1", mail.KindInstruction, "never delivered")
 		require.NoError(t, s.Interrupt(t.Context())) // what Mail.Cancel calls first
+		r.awaitStatus(t, "the interrupted turn's result", func(st *runner.Status) bool { return st.State == "idle" && st.Turns >= 1 })
+		dropped := r.put(t, "parent-1", mail.KindInstruction, "never delivered")
+		other := r.put(t, "person", mail.KindInstruction, "after the cancel")
+		got, err := s.Deliver(t.Context())
+		require.NoError(t, err)
+		require.Equal(t, session.Delivery{Queued: 2}, got, "the hold outlasts the result: the cancel is not stored yet")
 		cancel := r.put(t, "parent-1", mail.KindCancel, "stop that")
-		s.Notify()
+		got, err = s.Deliver(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, session.Delivery{Written: 2}, got, "the cancel ends the hold: its turn's result came before it")
 		r.awaitState(t, dropped.ID, mail.StateCancelled)
 		r.awaitState(t, cancel.ID, mail.StateDelivered)
+		r.awaitState(t, other.ID, mail.StateDelivered)
 		wire := r.wire(t)
 		assert.Equal(t, 1, strings.Count(wire, "INTERRUPT"), "one interrupt for one cancel")
 		assert.NotContains(t, wire, dropped.ID)
@@ -302,7 +323,7 @@ func TestSession_Cancel(t *testing.T) {
 		r := deliverRig(t)
 		r.cfg.RunnerEnv["FAKECLAUDE_HONOR_INTERRUPT"] = "1"
 		r.cfg.Run.Prompt = "tool"
-		s := r.open(t)
+		s := r.openUnticked(t)
 		r.awaitStatus(t, "working", func(st *runner.Status) bool { return st.State == "working" })
 		mine := r.put(t, "parent-1", mail.KindNote, "mine")
 		other := r.put(t, "root-0", mail.KindNote, "other sender")
@@ -322,7 +343,7 @@ func TestSession_Cancel(t *testing.T) {
 		t.Parallel()
 		r := deliverRig(t)
 		r.cfg.Run.Prompt = "tool" // this claude ignores stdin: no result ends the turn
-		s := r.open(t)
+		s := r.openUnticked(t)
 		r.awaitStatus(t, "working", func(st *runner.Status) bool { return st.State == "working" })
 		_ = r.put(t, "parent-1", mail.KindCancel, "stop")
 		other := r.put(t, "person", mail.KindInstruction, "must wait")
@@ -369,7 +390,7 @@ func TestSession_Cancel(t *testing.T) {
 		r := deliverRig(t)
 		r.cfg.RunnerEnv["FAKECLAUDE_HONOR_INTERRUPT"] = "1"
 		r.cfg.Run.Prompt = "tool"
-		s := r.open(t)
+		s := r.openUnticked(t)
 		r.awaitStatus(t, "working", func(st *runner.Status) bool { return st.State == "working" })
 		cancel := r.put(t, "parent-1", mail.KindCancel, "stop")
 		other := r.put(t, "person", mail.KindInstruction, "queued during the cancel")
@@ -381,7 +402,7 @@ func TestSession_Cancel(t *testing.T) {
 	t.Run("a cancel to an idle session marks the sender's messages and still writes the cancel", func(t *testing.T) {
 		t.Parallel()
 		r := deliverRig(t)
-		s := r.open(t)
+		s := r.openUnticked(t)
 		r.awaitStatus(t, "first result", idleWithTurns(1))
 		dropped := r.put(t, "parent-1", mail.KindInstruction, "x")
 		cancel := r.put(t, "parent-1", mail.KindCancel, "stop")

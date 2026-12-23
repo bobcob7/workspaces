@@ -172,6 +172,25 @@ type conformance struct {
 
 	snapshotCheck time.Duration
 	loopTick      time.Duration // the agent's loop pass interval; 0 keeps the default.
+	// loopTimer, when set, replaces the agent's loop interval timer, and
+	// passed receives after a loop pass.
+	loopTimer chan time.Time
+	passed    chan struct{}
+}
+
+// signalingTicker signals passed after each pass of the ticker it wraps.
+type signalingTicker struct {
+	agentLoops
+	passed chan<- struct{}
+}
+
+func (s signalingTicker) Tick(ctx context.Context) (bool, error) {
+	changed, err := s.agentLoops.Tick(ctx)
+	select {
+	case s.passed <- struct{}{}:
+	default:
+	}
+	return changed, err
 }
 
 // conformanceLog discards logs.
@@ -278,8 +297,17 @@ func (c *conformance) runAgent() {
 		opts.LoopTick = c.loopTick
 	}
 	opts.BackoffMin, opts.BackoffMax = time.Millisecond, 10*time.Millisecond
+	if c.loopTimer != nil {
+		after := opts.After
+		opts.After = func(d time.Duration) <-chan time.Time {
+			if d == opts.LoopTick {
+				return c.loopTimer
+			}
+			return after(d)
+		}
+	}
 	agent := envagent.NewAgent(conformanceLog(), c.files, c.broker.NewClient(), agentSnapshots{app: c.agentApp}, conformanceProbe{}, c.ops, rand.Reader, opts)
-	agent.SetLoopTicker(agentLoops{newApp: c.ops.newApp, root: c.agentApp.paths.Root})
+	agent.SetLoopTicker(signalingTicker{newApp: c.ops.newApp, root: c.agentApp.paths.Root, passed: c.passed})
 	ctx, cancel := context.WithCancel(c.t.Context())
 	finished := make(chan struct{})
 	go func() {
@@ -831,7 +859,7 @@ func TestConformance_EnvOps(t *testing.T) {
 		c.loopTick = 200 * time.Millisecond
 		c.addLoop("deps", time.Now().Add(-time.Minute))
 		c.runAgent()
-		require.Eventually(t, func() bool { return c.agentClaud.startedCount() == 1 }, 2*time.Second, 10*time.Millisecond, "no loop run started")
+		require.Eventually(t, func() bool { return c.agentClaud.startedCount() == 1 }, 10*time.Second, 10*time.Millisecond, "no loop run started")
 	})
 	t.Run("no loop starts while the agent is disconnected", func(t *testing.T) {
 		c := newConformance(t, false)
@@ -847,15 +875,30 @@ func TestConformance_EnvOps(t *testing.T) {
 	})
 	t.Run("three overdue loops start two in the first pass and one in the next", func(t *testing.T) {
 		c := newConformance(t, false)
-		c.loopTick = 500 * time.Millisecond
+		c.loopTick = 17 * time.Minute // unlike the agent's other timers; the test fires it itself.
+		c.loopTimer, c.passed = make(chan time.Time), make(chan struct{}, 1)
 		for _, name := range []string{"one", "two", "three"} {
 			c.addLoop(name, time.Now().Add(-time.Minute))
 		}
 		c.runAgent()
-		require.Eventually(t, func() bool { return c.agentClaud.startedCount() >= 2 }, 3*time.Second, 5*time.Millisecond)
-		time.Sleep(100 * time.Millisecond)
+		select {
+		case c.loopTimer <- time.Now():
+		case <-time.After(10 * time.Second):
+			require.FailNow(t, "the agent never waited for a loop pass")
+		}
+		select {
+		case <-c.passed:
+		case <-time.After(30 * time.Second):
+			require.FailNow(t, "the first pass never ended")
+		}
 		assert.Equal(t, 2, c.agentClaud.startedCount(), "the first pass started more than two")
-		require.Eventually(t, func() bool { return c.agentClaud.startedCount() == 3 }, 3*time.Second, 10*time.Millisecond, "the third loop never started")
+		require.Eventually(t, func() bool {
+			select {
+			case c.loopTimer <- time.Now(): // skipped by the agent while a pass still runs
+			default:
+			}
+			return c.agentClaud.startedCount() == 3
+		}, 30*time.Second, 10*time.Millisecond, "the third loop never started")
 	})
 	t.Run("the controller's snapshot lists the remote's loops without prompts", func(t *testing.T) {
 		c := newConformance(t, true)

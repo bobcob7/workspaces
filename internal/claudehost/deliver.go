@@ -46,6 +46,7 @@ func (l *loop) deliver() (session.Delivery, error) {
 	}
 	if !l.holdUntil.IsZero() && !now.Before(l.holdUntil) {
 		l.holdUntil = time.Time{}
+		l.cancelDue = false
 		l.interruptSent = false // claude ignored the interrupt; a new cancel interrupts again
 	}
 	entries, err := l.queuedDown()
@@ -193,8 +194,11 @@ func (l *loop) runCancels(due []mail.Entry) (rest []mail.Entry, written int) {
 		}
 		c := due[i]
 		turnRuns := l.turnInFlight()
+		l.cancelDue = false
 		if turnRuns {
-			l.holdUntil = l.s.clock().Add(cancelHoldMax) // the turn's result ends it; with none in flight no result will
+			l.holdUntil = l.s.clock().Add(cancelHoldMax) // the turn's result ends it
+		} else {
+			l.holdUntil = time.Time{} // no turn in flight: no result will end a hold
 		}
 		rest = l.dropCancelled(due, i)
 		if turnRuns {
@@ -236,6 +240,17 @@ func (l *loop) turnInFlight() bool {
 	}
 	st := l.tracker.Status().State
 	return st == session.StateWorking || st == session.StateNeedsApproval
+}
+
+// interruptForCancel is the mail service's interrupt, sent before it stores the
+// cancel. The interrupted turn's result can arrive first, so the hold outlasts
+// it until the cancel is delivered or cancelHoldMax passes.
+func (l *loop) interruptForCancel() error {
+	if err := l.interruptHolding("ws-interrupt"); err != nil {
+		return err
+	}
+	l.cancelDue = !l.holdUntil.IsZero()
+	return nil
 }
 
 // interruptHolding is the interrupt of a cancel, from the mail service or the

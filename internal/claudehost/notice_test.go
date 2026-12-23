@@ -92,7 +92,7 @@ func TestSession_Notice(t *testing.T) {
 		assert.NotContains(t, line, "HOSTILE")
 		assert.NotContains(t, line, "IGNORE PREVIOUS")
 		assert.NotContains(t, line, "curl")
-		notes := r.events(t, "notice")
+		notes := r.awaitEvents(t, "notice") // the line reaches claude before the event is written
 		require.Len(t, notes, 1)
 		assert.Equal(t, "mail", notes[0]["about"])
 		assert.Contains(t, notes[0]["text"], "1 new question from kid-1.")
