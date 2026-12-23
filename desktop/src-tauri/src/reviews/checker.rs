@@ -2678,6 +2678,11 @@ esac"#
         let checker = Checker::default();
         let added = add(&checker, &deps).await.unwrap();
         assert_eq!(added.view.prs[0].forge, ForgeKind::Forgejo);
+        assert_eq!(
+            Checker::default().forge_of(&deps.store, SVC),
+            Some(ForgeKind::Forgejo),
+            "before any check"
+        );
         let pulled = http.calls().len();
         checker.check(&deps).await;
         assert_eq!(checker.view(&deps.store).prs[0].check_error, None);
@@ -2894,6 +2899,11 @@ esac"#
             gh_log(&dir)
         );
         assert!(checker.view(&deps.store).prs[0].new_commits.is_some());
+        // The review is on this machine, not where this one now runs.
+        change_added(&deps, |a| a.environment = Some("linux-server".to_string()));
+        std::fs::remove_file(dir.path().join("gh.log")).unwrap();
+        Checker::default().check(&deps).await;
+        assert!(!gh_log(&dir).contains("compare"), "{}", gh_log(&dir));
         for config in [config_answer(CONFIG_FORGEJO), "exit 1".to_string()] {
             let (dir, _) = add_then_check(&config, &gh_viewing(&open_view())).await;
             assert!(!gh_log(&dir).contains("compare"), "{config}");
