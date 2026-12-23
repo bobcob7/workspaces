@@ -2545,6 +2545,25 @@ esac"#
     }
 
     #[tokio::test]
+    async fn add_url_stores_the_remote_environment_it_was_given() {
+        let dir = added_programs(&open_view(), &config_answer(CONFIG_DEFAULT));
+        let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
+        let checker = Checker::default();
+        checker
+            .add_url(
+                &deps.runner,
+                &deps.store,
+                deps.http.clone(),
+                "pasted",
+                Some("linux-server"),
+            )
+            .await
+            .unwrap();
+        let entry = &deps.store.get().reviews.added[0];
+        assert_eq!(entry.environment.as_deref(), Some("linux-server"));
+    }
+
+    #[tokio::test]
     async fn add_url_of_a_merged_pull_request_has_no_merge_status() {
         let view = format!("echo '{}'", viewed("MERGED", "Old"));
         let dir = added_programs(&view, &config_answer(CONFIG_DEFAULT));
