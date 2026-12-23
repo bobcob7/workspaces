@@ -1,11 +1,13 @@
 package envproto
 
 import (
+	"encoding/json"
 	"math"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestValidReviewID(t *testing.T) {
@@ -34,6 +36,26 @@ func TestValidFindingID(t *testing.T) {
 	t.Run("refuses upper case profiles and an empty finding", func(t *testing.T) {
 		assert.False(t, ValidFindingID("Correct:F3"))
 		assert.False(t, ValidFindingID("correct:"))
+	})
+}
+
+func TestReviewStartArgs_isolated(t *testing.T) {
+	t.Run("old JSON without isolated is accepted as not isolated", func(t *testing.T) {
+		req, err := DecodeArgs(OpReviewStart, []byte(`{"repo":"github.com/o/r","pr":1,"head":null,"name":null,"profiles":[],"auto":[],"model":null,"permission_mode":null,"focus":null}`))
+		require.NoError(t, err)
+		args, ok := req.(*ReviewStartArgs)
+		require.True(t, ok)
+		assert.False(t, args.Isolated)
+	})
+	t.Run("isolated is read, and sent only when true", func(t *testing.T) {
+		req, err := DecodeArgs(OpReviewStart, []byte(`{"repo":"github.com/o/r","pr":1,"isolated":true}`))
+		require.NoError(t, err)
+		args, ok := req.(*ReviewStartArgs)
+		require.True(t, ok)
+		assert.True(t, args.Isolated)
+		out, err := json.Marshal(&ReviewStartArgs{Repo: "github.com/o/r"})
+		require.NoError(t, err)
+		assert.NotContains(t, string(out), "isolated")
 	})
 }
 
