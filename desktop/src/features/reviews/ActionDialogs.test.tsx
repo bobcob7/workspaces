@@ -1,5 +1,5 @@
 import { lastNotice } from "../ui/uiSlice";
-import { screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { invoke } from "@tauri-apps/api/core";
 import { describe, expect, it, vi } from "vitest";
@@ -184,6 +184,36 @@ describe("CommentDialog", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Post review" }));
     expect(await within(dialog).findByText("gh: Unprocessable Entity (HTTP 422) Nothing was posted.")).toBeInTheDocument();
     expect(within(dialog).getByLabelText("Review summary")).toHaveValue("Keep this summary.");
+  });
+});
+
+describe("FixDialog for a repo that isn't watched", () => {
+  const refusal = /Fix agents aren't started for a repo you don't watch/;
+  const unwatch = (store: ReturnType<typeof testStore>): void => {
+    const view = reviewsView({ repos: [], prs: store.getState().reviews.view?.prs ?? [] });
+    act(() => {
+      store.dispatch(fetchReviews.fulfilled(view, "req"));
+    });
+  };
+
+  it("still sends to a live requester and disables only the new agent", async () => {
+    const { store, dialog } = await openFix();
+    unwatch(store);
+    expect(within(dialog).getByRole("radio", { name: "Start a fix agent" })).toBeDisabled();
+    expect(within(dialog).getByRole("radio", { name: "Send to fix-login-rate" })).toBeChecked();
+    expect(within(dialog).getByText(refusal)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Send to fix-login-rate" })).toBeEnabled();
+  });
+
+  it("preselects nothing when the new agent was the only choice", async () => {
+    const plan = fixPlan({ target: "agent", requester: null });
+    const { api, store, dialog } = await openFix({ reviewFixPlan: vi.fn(async () => plan) });
+    unwatch(store);
+    const radio = within(dialog).getByRole("radio", { name: "Start a fix agent" });
+    expect(radio).toBeDisabled();
+    expect(radio).not.toBeChecked();
+    expect(within(dialog).getByRole("button", { name: "Start fix agent" })).toBeDisabled();
+    expect(api.reviewFixStart).not.toHaveBeenCalled();
   });
 });
 
