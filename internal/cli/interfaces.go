@@ -44,6 +44,7 @@ type repoCache interface {
 	Remove(ctx context.Context, id repo.ID) error
 	Prune(ctx context.Context, keep func(id repo.ID, commit string) (bool, error), dryRun bool) ([]cache.PrunedRef, error)
 	Publish(ctx context.Context, id repo.ID, name, srcDir, owner string, force bool) (cache.PublishedBranch, error)
+	Branches(ctx context.Context, id repo.ID) ([]cache.Branch, error)
 	PruneBranches(ctx context.Context, keep func(b cache.Branch) (bool, error), dryRun bool) ([]cache.PrunedBranch, error)
 	Path(id repo.ID) string
 	Warnings() []string

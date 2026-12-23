@@ -109,14 +109,21 @@ func (a *App) newCacheSearchCmd() *cobra.Command {
 }
 
 func (a *App) newCacheRefsCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "refs <SPEC>",
-		Short: "List a cached repo's branches and tags",
+	var published bool
+	cmd := &cobra.Command{
+		Use:   "refs [--published] <SPEC>",
+		Short: "List a cached repo's branches and tags, or its published branches",
 		Args:  oneSpec,
 		RunE: runE(a.withConfig(func(cmd *cobra.Command, args []string) error {
-			return a.cacheRefs(cmd.Context(), &parseSpecs(args)[0])
+			sp := &parseSpecs(args)[0]
+			if published {
+				return a.cachePublished(cmd.Context(), sp)
+			}
+			return a.cacheRefs(cmd.Context(), sp)
 		})),
 	}
+	cmd.Flags().BoolVar(&published, "published", false, "list the branches published with ws machine publish, with their owners, instead")
+	return cmd
 }
 
 func (a *App) newCacheResolveCmd() *cobra.Command {
