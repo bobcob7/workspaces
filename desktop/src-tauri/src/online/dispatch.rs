@@ -1640,6 +1640,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn starting_on_an_environment_is_isolated_too() {
+        let (_dir, ctx, log) = added_ctx(Some("linux-server"));
+        let mut plan = added_plan(&ctx).await;
+        plan["isolated"] = false.into();
+        let args = serde_json::json!({"plan": plan});
+        dispatch(&ctx, "reviews_start", args, None).await.unwrap();
+        let ran = std::fs::read_to_string(log).unwrap();
+        assert!(
+            ran.contains("--env=linux-server --json --isolated --name "),
+            "{ran}"
+        );
+        assert!(ran.contains(&format!(" {ADDED_REPO}@")), "{ran}");
+    }
+
+    #[tokio::test]
     async fn a_fix_agent_is_refused_for_an_unwatched_repo() {
         let (_dir, ctx, log) = added_ctx(None);
         let request = serde_json::json!({
@@ -1664,6 +1679,15 @@ mod tests {
         let args = serde_json::json!({"url": "https://nope.example.com/o/r/pull/1"});
         let err = app_error(&ctx, "reviews_add_url", args).await;
         assert_eq!(err.code, "host_not_configured");
+    }
+
+    #[tokio::test]
+    async fn adding_a_url_checks_its_environment_before_ws_runs() {
+        let (_dir, ctx, log) = logging_ctx();
+        let args = serde_json::json!({"url": ADDED_URL, "environment": "-x"});
+        let err = app_error(&ctx, "reviews_add_url", args).await;
+        assert_eq!(err.code, "bad_args");
+        assert!(!log.exists(), "ws ran for a refused environment");
     }
 
     #[tokio::test]
