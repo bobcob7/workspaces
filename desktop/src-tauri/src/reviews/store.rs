@@ -1,9 +1,10 @@
 //! `desktop.json`: watched repos, dismissals, auto-review records, and
 //! settings (ADR 0034). The backend is its only writer.
 
-use super::forge::ForgeChoice;
+use super::forge::{ForgeChoice, ForgeKind};
+use super::github::{PrState, PullRequest};
 use crate::runner::AppError;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -201,12 +202,53 @@ pub struct AutoStarted {
     pub workspace: String,
 }
 
+/// A pull request added by its URL (ADR 0098).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AddedPr {
+    pub repo: String,
+    pub number: u64,
+    pub forge: ForgeKind,
+    /// The canonical URL `ws` printed.
+    pub url: String,
+    /// None is this machine. A watched repo's own environment wins.
+    pub environment: Option<String>,
+    pub added_at_ms: i64,
+    pub state: PrState,
+    /// As last read, with an empty body.
+    #[serde(deserialize_with = "pull_or_default")]
+    pub pr: PullRequest,
+}
+
+/// The most pull requests kept in `ReviewsState::added`.
+pub const MAX_ADDED: usize = 50;
+
+fn pull_or_default<'de, D: Deserializer<'de>>(source: D) -> Result<PullRequest, D::Error> {
+    let value = serde_json::Value::deserialize(source)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
+/// Skips an entry that doesn't parse, so it can't reset the whole file.
+fn readable_added<'de, D: Deserializer<'de>>(source: D) -> Result<Vec<AddedPr>, D::Error> {
+    let value = serde_json::Value::deserialize(source)?;
+    let entries = value.as_array().map(Vec::as_slice).unwrap_or_default();
+    Ok(entries
+        .iter()
+        .filter_map(|entry| AddedPr::deserialize(entry).ok())
+        .collect())
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ReviewsState {
     pub repos: BTreeMap<String, RepoWatch>,
     pub dismissed: Vec<PrHead>,
     pub auto_started: Vec<AutoStarted>,
+    #[serde(
+        deserialize_with = "readable_added",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub added: Vec<AddedPr>,
 }
 
 impl ReviewsState {
@@ -253,13 +295,63 @@ impl ReviewsState {
         self.auto_started.iter().any(|a| a.workspace == workspace)
     }
 
+    pub fn added(&self, repo: &str, number: u64) -> Option<&AddedPr> {
+        self.added
+            .iter()
+            .find(|a| a.repo == repo && a.number == number)
+    }
+
+    /// Inserts or replaces. When full, drops the oldest dismissed, else the
+    /// oldest merged or closed (with its dismissal), else `too_many_added`.
+    pub fn put_added(&mut self, pr: AddedPr) -> Result<(), AppError> {
+        let same = |a: &AddedPr| a.repo == pr.repo && a.number == pr.number;
+        if let Some(found) = self.added.iter_mut().find(|a| same(a)) {
+            *found = pr;
+            return Ok(());
+        }
+        if self.added.len() >= MAX_ADDED {
+            let at = self.replaceable().ok_or_else(|| {
+                AppError::new(
+                    "too_many_added",
+                    format!(
+                        "at most {MAX_ADDED} added pull requests are kept; dismiss one, then add this one again"
+                    ),
+                )
+            })?;
+            let dropped = self.added.remove(at);
+            self.restore(&dropped.repo, dropped.number);
+        }
+        self.added.push(pr);
+        Ok(())
+    }
+
+    /// The added pull request a new one may take the place of.
+    fn replaceable(&self) -> Option<usize> {
+        let oldest = |wanted: &dyn Fn(&AddedPr) -> bool| {
+            self.added
+                .iter()
+                .enumerate()
+                .filter(|(_, a)| wanted(a))
+                .min_by_key(|(_, a)| a.added_at_ms)
+                .map(|(at, _)| at)
+        };
+        oldest(&|a| self.is_dismissed(&a.repo, a.number, &a.pr.head_ref_oid))
+            .or_else(|| oldest(&|a| a.state != PrState::Open))
+    }
+
     /// Drops dismissals and auto-review records for `repo` whose pull
     /// request is no longer open at that head. `open` is every open pull
     /// request's number and head, from a successful check.
     pub fn prune(&mut self, repo: &str, open: &[(u64, &str)]) {
         let is_open = |number: u64, head: &str| open.iter().any(|&(n, h)| n == number && h == head);
+        let added: Vec<u64> = self
+            .added
+            .iter()
+            .filter(|a| a.repo == repo)
+            .map(|a| a.number)
+            .collect();
         self.dismissed
-            .retain(|d| d.repo != repo || is_open(d.number, &d.head));
+            .retain(|d| d.repo != repo || added.contains(&d.number) || is_open(d.number, &d.head));
         self.auto_started
             .retain(|a| a.repo != repo || is_open(a.number, &a.head));
     }
@@ -365,7 +457,14 @@ fn load(path: &Path) -> Option<Loaded> {
         .pointer("/settings/reviews")
         .and_then(serde_json::Value::as_object)
         .is_some_and(|r| DROPPED_REVIEW_SETTINGS.iter().any(|k| r.contains_key(*k)));
-    let data = serde_json::from_value(value).ok()?;
+    let mut data: StateFile = serde_json::from_value(value).ok()?;
+    let added = &mut data.reviews.added;
+    added.retain(|a| !a.repo.is_empty() && !a.url.is_empty());
+    for a in added {
+        // A `pr` that didn't parse still has to name its pull request.
+        a.pr.number = a.number;
+        a.pr.url.clone_from(&a.url);
+    }
     Some(Loaded { data, stale })
 }
 
@@ -786,5 +885,131 @@ mod tests {
             serde_json::to_value(&forges).unwrap(),
             serde_json::json!({"hosts": {"git.example.com": {"kind": "forgejo"}}})
         );
+    }
+
+    fn added_pr(number: u64, added_at_ms: i64, state: PrState) -> AddedPr {
+        AddedPr {
+            repo: REPO.to_string(),
+            number,
+            url: format!("https://github.com/bobcob7/buff-bear/pull/{number}"),
+            added_at_ms,
+            state,
+            pr: PullRequest {
+                number,
+                url: format!("https://github.com/bobcob7/buff-bear/pull/{number}"),
+                head_ref_oid: "abc".to_string(),
+                ..PullRequest::default()
+            },
+            ..AddedPr::default()
+        }
+    }
+
+    /// 50 open pull requests, numbered 1 to 50, added in that order.
+    fn full() -> ReviewsState {
+        let mut state = ReviewsState::default();
+        for n in 1..=50 {
+            state
+                .put_added(added_pr(n, i64::try_from(n).unwrap(), PrState::Open))
+                .unwrap();
+        }
+        state
+    }
+
+    fn dismiss(state: &mut ReviewsState, number: u64) {
+        state.dismiss(pr(number, "abc"));
+    }
+
+    #[test]
+    fn a_full_list_drops_the_oldest_dismissed_before_a_merged_one() {
+        let mut state = full();
+        state.added[1].state = PrState::Merged;
+        dismiss(&mut state, 30);
+        dismiss(&mut state, 20);
+        state.put_added(added_pr(51, 51, PrState::Open)).unwrap();
+        assert_eq!(state.added.len(), MAX_ADDED);
+        assert!(state.added(REPO, 20).is_none());
+        assert!(state.added(REPO, 2).is_some() && state.added(REPO, 30).is_some());
+        assert_eq!(state.dismissed, [pr(30, "abc")]);
+    }
+
+    #[test]
+    fn a_full_list_drops_the_oldest_merged_or_closed_and_its_dismissal() {
+        let mut state = full();
+        state.added[9].state = PrState::Merged;
+        state.added[4].state = PrState::Closed;
+        state.dismiss(pr(5, "an earlier head"));
+        state.put_added(added_pr(51, 51, PrState::Open)).unwrap();
+        assert!(state.added(REPO, 5).is_none());
+        assert!(state.added(REPO, 10).is_some() && state.added(REPO, 51).is_some());
+        assert!(state.dismissed.is_empty());
+    }
+
+    #[test]
+    fn a_full_list_of_open_ones_refuses_another_but_replaces_one() {
+        let mut state = full();
+        let before = state.clone();
+        let err = state
+            .put_added(added_pr(51, 51, PrState::Open))
+            .unwrap_err();
+        assert_eq!(err.code, "too_many_added");
+        assert_eq!(state, before);
+        state.put_added(added_pr(7, 99, PrState::Merged)).unwrap();
+        assert_eq!(state.added.len(), MAX_ADDED);
+        assert_eq!(state.added(REPO, 7).unwrap().state, PrState::Merged);
+    }
+
+    #[test]
+    fn prune_keeps_the_dismissal_of_an_added_pull_request() {
+        let mut state = ReviewsState::default();
+        state.put_added(added_pr(1, 1, PrState::Open)).unwrap();
+        dismiss(&mut state, 1);
+        dismiss(&mut state, 2);
+        state.prune(REPO, &[]);
+        assert_eq!(state.dismissed, [pr(1, "abc")]);
+    }
+
+    #[test]
+    fn an_added_pull_request_survives_a_restart() {
+        let (dir, store) = temp_store();
+        let entry = added_pr(1, 1, PrState::Closed);
+        store
+            .update(|d| d.reviews.put_added(entry.clone()).unwrap())
+            .unwrap();
+        let reopened = Store::open(Some(dir.path().join("app").join(FILE_NAME)));
+        assert_eq!(reopened.get().reviews.added, [entry]);
+    }
+
+    fn opened(json: &str) -> StateFile {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        std::fs::write(&path, json).unwrap();
+        Store::open(Some(path)).get()
+    }
+
+    #[test]
+    fn a_broken_added_entry_doesnt_reset_the_file() {
+        let state = opened(
+            r#"{"version":1,"reviews":{"repos":{"github.com/o/r":{"watch":true}},"added":[
+                {"repo":"github.com/o/r","number":"one","url":"https://github.com/o/r/pull/1"},
+                {"repo":"github.com/o/r","number":2,"url":"https://github.com/o/r/pull/2","forge":"gitlab"},
+                7,
+                {"repo":"","number":3,"url":"https://github.com/o/r/pull/3"},
+                {"repo":"github.com/o/r","number":4,"url":""},
+                {"repo":"github.com/o/r","number":5,"url":"https://github.com/o/r/pull/5","pr":{"number":"x"}}
+            ]}}"#,
+        );
+        assert!(state.reviews.watch("github.com/o/r").watch);
+        assert_eq!(state.reviews.added.len(), 1);
+        let kept = &state.reviews.added[0];
+        assert_eq!(kept.number, 5);
+        assert_eq!(kept.pr.number, 5);
+        assert_eq!(kept.pr.url, "https://github.com/o/r/pull/5");
+    }
+
+    #[test]
+    fn an_added_list_that_isnt_a_list_is_empty() {
+        let state = opened(r#"{"version":1,"reviews":{"dismissed":[],"added":{"a":1}}}"#);
+        assert!(state.reviews.added.is_empty());
+        assert_eq!(state.version, 1);
     }
 }

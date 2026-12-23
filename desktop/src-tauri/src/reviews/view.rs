@@ -2,10 +2,10 @@
 //! joined with their review workspaces into groups (ADRs 0032, 0039).
 
 use super::forge::{self, ForgeChoice, ForgeKind};
-use super::github::{self, NewCommits, PullRequest};
+use super::github::{self, NewCommits, PrState, PullRequest};
 use super::hosts::{self, ConfiguredHost};
 use super::names;
-use super::store::StateFile;
+use super::store::{AddedPr, StateFile};
 use super::tokens::{TokenSource, TokenStore};
 use crate::model::{Entry, Kind, Link, Status};
 use crate::pty::remote_env;
@@ -35,6 +35,14 @@ pub struct HostState {
     pub error: Option<AppError>,
 }
 
+/// What the last read of an added pull request found, apart from what
+/// `desktop.json` keeps.
+#[derive(Debug, Clone, Default)]
+pub struct AddedCheck {
+    pub body: String,
+    pub error: Option<String>,
+}
+
 #[derive(Debug, Default)]
 pub struct CheckState {
     pub checking: bool,
@@ -51,6 +59,8 @@ pub struct CheckState {
     /// config.toml's effective hosts, in order, as the last check read them.
     pub configured: Vec<ConfiguredHost>,
     pub repos: BTreeMap<String, RepoCheck>,
+    /// By `PrView::key`, for the pull requests added by URL.
+    pub added: BTreeMap<String, AddedCheck>,
     pub compares: HashMap<CompareKey, NewCommits>,
     pub warnings: Vec<String>,
     /// How many checks in a row hit a rate limit.
@@ -107,6 +117,13 @@ pub struct PrView {
     /// Newest first.
     pub reviews: Vec<ReviewView>,
     pub new_commits: Option<NewCommits>,
+    /// Added by URL, and not listed by a watched repo (ADR 0098).
+    pub added: bool,
+    pub state: PrState,
+    /// "local", or the environment its reviews are on.
+    pub environment: String,
+    /// Why an added pull request couldn't be read at the last check.
+    pub check_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -194,16 +211,34 @@ pub fn repo_environment(state: &StateFile, repo: &str) -> String {
         .to_string()
 }
 
-/// The remote environments the watched repos name.
+/// The environment a pull request's reviews run on: the watch's for a
+/// watched repo, else the added one's, else "local".
+pub fn pr_environment(state: &StateFile, repo: &str, number: u64) -> String {
+    if state.reviews.watch(repo).watch {
+        return repo_environment(state, repo);
+    }
+    let added = state.reviews.added(repo, number);
+    remote_env(added.and_then(|a| a.environment.as_deref()))
+        .unwrap_or("local")
+        .to_string()
+}
+
+/// The remote environments the watched repos and added pull requests name.
 pub fn watched_environments(state: &StateFile) -> BTreeSet<String> {
-    state
+    let watched = state
         .reviews
         .repos
         .values()
         .filter(|w| w.watch)
         .filter_map(|w| remote_env(w.environment.as_deref()))
-        .map(str::to_string)
-        .collect()
+        .map(str::to_string);
+    let added = state
+        .reviews
+        .added
+        .iter()
+        .map(|a| pr_environment(state, &a.repo, a.number))
+        .filter(|env| remote_env(Some(env)).is_some());
+    watched.chain(added).collect()
 }
 
 /// The review workspaces of a pull request on the repo's environment,
@@ -282,7 +317,7 @@ fn pr_view(
 ) -> PrView {
     let host = github::split_repo(repo).map_or("", |(h, _, _)| h);
     let login = check.hosts.get(host).map(String::as_str);
-    let environment = repo_environment(state, repo);
+    let environment = pr_environment(state, repo, pr.number);
     let found = reviews_of(entries, repo, pr.number, &environment);
     let dismissed = state
         .reviews
@@ -330,7 +365,23 @@ fn pr_view(
             })
             .collect(),
         new_commits,
+        added: false,
+        state: PrState::Open,
+        environment,
+        check_error: None,
     }
+}
+
+/// An added pull request's row, with the body and error of its last read.
+fn added_view(added: &AddedPr, check: &CheckState, entries: &[Entry], state: &StateFile) -> PrView {
+    let mut view = pr_view(&added.repo, &added.pr, check, entries, state);
+    let read = check.added.get(&view.key);
+    view.pr.body = read.map(|r| r.body.clone()).unwrap_or_default();
+    view.check_error = read.and_then(|r| r.error.clone());
+    view.forge = added.forge;
+    view.added = true;
+    view.state = added.state;
+    view
 }
 
 /// The forge a repo's host runs, as the last check found it.
@@ -409,7 +460,7 @@ pub fn build(check: &CheckState, entries: &[Entry], state: &StateFile) -> Review
             }
         })
         .collect();
-    let prs = watched
+    let mut prs: Vec<PrView> = watched
         .iter()
         .flat_map(|repo| {
             check
@@ -421,6 +472,15 @@ pub fn build(check: &CheckState, entries: &[Entry], state: &StateFile) -> Review
         })
         .map(|(repo, pr)| pr_view(repo, pr, check, entries, state))
         .collect();
+    let listed: BTreeSet<String> = prs.iter().map(|p| p.key.clone()).collect();
+    prs.extend(
+        state
+            .reviews
+            .added
+            .iter()
+            .filter(|a| !listed.contains(&format!("{}#{}", a.repo, a.number)))
+            .map(|a| added_view(a, check, entries, state)),
+    );
     ReviewsView {
         checking: check.checking,
         checked_at_ms: check.checked_at_ms,

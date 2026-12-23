@@ -1,6 +1,7 @@
 //! The Reviews section: open pull requests in watched repos, and review
 //! agents for them (ADRs 0032, 0034, 0035, 0038, 0039).
 
+pub mod added;
 pub mod ask;
 pub mod auto;
 pub mod checker;
@@ -192,16 +193,28 @@ pub async fn reviews_plan(
     if let Some(name) = remote_env(environment.as_deref()) {
         crate::pty::check_env_name(name)?;
     }
-    let pr = state.reviews.pull_request(&repo, number).ok_or_else(|| {
-        AppError::new(
-            "pr_not_found",
-            format!("{repo}#{number} isn't among the open pull requests"),
-        )
-    })?;
+    let pr = state
+        .reviews
+        .pull_request(&state.store, &repo, number)
+        .ok_or_else(|| {
+            AppError::new(
+                "pr_not_found",
+                format!("{repo}#{number} isn't among the open pull requests"),
+            )
+        })?;
     let settings = state.store.get().settings.reviews;
     let mut plan =
         plan::build(&state.runner, &repo, &pr, &settings, environment.as_deref()).await?;
-    plan.forge = state.reviews.forge_of(&repo).unwrap_or_default();
+    plan.forge = state
+        .reviews
+        .forge_of(&state.store, &repo)
+        .unwrap_or_default();
+    let saved = state.store.get().reviews;
+    if let Some(added) = saved.added(&repo, number) {
+        if !saved.watch(&repo).watch {
+            plan.isolate(&added.pr.base_ref_name, &added.url);
+        }
+    }
     Ok(plan)
 }
 
@@ -213,12 +226,15 @@ pub async fn reviews_ask(
     repo: String,
     number: u64,
 ) -> CmdResult<ask::AskStarted> {
-    let pr = state.reviews.pull_request(&repo, number).ok_or_else(|| {
-        AppError::new(
-            "pr_not_found",
-            format!("{repo}#{number} isn't among the open pull requests"),
-        )
-    })?;
+    let pr = state
+        .reviews
+        .pull_request(&state.store, &repo, number)
+        .ok_or_else(|| {
+            AppError::new(
+                "pr_not_found",
+                format!("{repo}#{number} isn't among the open pull requests"),
+            )
+        })?;
     let about = ask::About {
         repo: &repo,
         number,
@@ -525,13 +541,13 @@ pub async fn review_comment_plan(
     review_id: Option<String>,
 ) -> CmdResult<CommentPlan> {
     let origin = Origin::new(environment.as_deref(), review_id.as_deref())?;
-    if state.reviews.forge_of(&repo) != Some(ForgeKind::Github) {
+    if state.reviews.forge_of(&state.store, &repo) != Some(ForgeKind::Github) {
         return Err(AppError::new(
             "forge_unsupported",
             "Posting findings is GitHub-only for now.",
         ));
     }
-    let pr = state.reviews.pull_request(&repo, number);
+    let pr = state.reviews.pull_request(&state.store, &repo, number);
     let host = github::split_repo(&repo).map_or("", |(h, _, _)| h);
     let url = pr.as_ref().map_or_else(
         || format!("https://{repo}/pull/{number}"),
