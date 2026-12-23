@@ -299,31 +299,31 @@ describe("review environments", () => {
 
   it("plans a review on the environment its repo is watched on", async () => {
     const api = fakeApi();
-    await remoteStore(api).dispatch(fetchPlan(pullRequest()));
+    await remoteStore(api).dispatch(fetchPlan(pullRequest({ environment: "linux-server" })));
     expect(api.reviewsPlan).toHaveBeenCalledWith(repoId, 42, "linux-server");
   });
 
   it("opens the start dialog with a plan from the repo's environment", async () => {
     const api = fakeApi();
-    await remoteStore(api).dispatch(openStartDialog(pullRequest()));
+    await remoteStore(api).dispatch(openStartDialog(pullRequest({ environment: "linux-server" })));
     expect(api.reviewsPlan).toHaveBeenCalledWith(repoId, 42, "linux-server");
   });
 
   it("starts a remote review from a plan made on its environment", async () => {
     const api = fakeApi();
-    await remoteStore(api).dispatch(startReview({ pr: pullRequest() }));
+    await remoteStore(api).dispatch(startReview({ pr: pullRequest({ environment: "linux-server" }) }));
     expect(api.reviewsPlan).toHaveBeenCalledWith(repoId, 42, "linux-server");
   });
 
   it("quick-starts a remote review without bypassPermissions", async () => {
     const api = fakeApi({ reviewsPlan: vi.fn(async () => reviewPlan({ permissionMode: "bypassPermissions", environment: "linux-server" })) });
-    await remoteStore(api).dispatch(startReview({ pr: pullRequest() }));
+    await remoteStore(api).dispatch(startReview({ pr: pullRequest({ environment: "linux-server" }) }));
     expect(api.reviewsStart).toHaveBeenCalledWith(reviewPlan({ permissionMode: "", environment: "linux-server" }));
   });
 
   it("keeps the planned permission mode of a remote quick start", async () => {
     const api = fakeApi({ reviewsPlan: vi.fn(async () => reviewPlan({ permissionMode: "plan", environment: "linux-server" })) });
-    await remoteStore(api).dispatch(startReview({ pr: pullRequest() }));
+    await remoteStore(api).dispatch(startReview({ pr: pullRequest({ environment: "linux-server" }) }));
     expect(api.reviewsStart).toHaveBeenCalledWith(reviewPlan({ permissionMode: "plan", environment: "linux-server" }));
   });
 
@@ -331,5 +331,13 @@ describe("review environments", () => {
     const api = fakeApi({ reviewsPlan: vi.fn(async () => reviewPlan({ permissionMode: "bypassPermissions" })) });
     await testStore({ api, state: { reviews: { ...initial(), view: reviewsView() } } }).dispatch(startReview({ pr: pullRequest() }));
     expect(api.reviewsStart).toHaveBeenCalledWith(reviewPlan({ permissionMode: "bypassPermissions" }));
+  });
+});
+
+describe("startReview for an isolated plan", () => {
+  it("drops bypassPermissions from a quick start", async () => {
+    const api = fakeApi({ reviewsPlan: vi.fn(async () => reviewPlan({ isolated: true, permissionMode: "bypassPermissions" })) });
+    await testStore({ api }).dispatch(startReview({ pr: pullRequest() }));
+    expect(api.reviewsStart).toHaveBeenCalledWith(reviewPlan({ isolated: true, permissionMode: "" }));
   });
 });
