@@ -1,11 +1,11 @@
 //! Reading pull requests from a Forgejo host's REST API (ADR 0060).
 
-use super::github::{self, Author, PullRequest, ReviewRequest};
+use super::github::{self, Author, PrState, PullRequest, ReviewRequest};
 use super::http::Http;
-use super::merge::{merge_info, Checks, MergeSignals, ReviewState};
+use super::merge::{Checks, MergeSignals, ReviewState, merge_info};
 use crate::runner::AppError;
-use serde::de::DeserializeOwned;
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -51,6 +51,10 @@ pub struct FjPull {
     requested_reviewers: Option<Vec<FjUser>>,
     created_at: String,
     updated_at: String,
+    #[serde(default)]
+    state: Option<String>,
+    #[serde(default)]
+    merged: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -194,6 +198,91 @@ pub async fn list_prs(
             pull_request(pull, &signals)
         })
         .collect())
+}
+
+/// Reads pull request `number` of `repo_id` (`host/owner/name`) from the
+/// host's API, with the merge status and state that `list_prs` gives.
+pub async fn view_pr(
+    http: Arc<dyn Http>,
+    repo_id: &str,
+    number: u64,
+    token: Option<&str>,
+) -> Result<(PullRequest, PrState), AppError> {
+    let Some((host, owner, name)) = github::split_repo(repo_id) else {
+        return Err(AppError::new(
+            "usage",
+            format!("{repo_id} isn't host/owner/name"),
+        ));
+    };
+    let repo_url = format!("{}/repos/{owner}/{name}", base_url(host));
+    let pull = fetch_pull(http.as_ref(), host, &repo_url, number, token).await?;
+    let protections = fetch_protections(http.as_ref(), host, &repo_url, token).await;
+    let (status, reviews) =
+        fetch_details(&http, host, std::slice::from_ref(&pull), &repo_url, token)
+            .await
+            .into_iter()
+            .next()
+            .unwrap_or_default();
+    let rules = protections.as_deref().map_err(|_| ());
+    let signals = forgejo_signals(&pull, status.as_ref(), &reviews, rules);
+    Ok((pull_request(&pull, &signals), pull_state(&pull)))
+}
+
+/// Pull request `number`, refused unless the answer is that pull request and
+/// its head is a commit. A 404 is `pr_not_found`; a private repo also answers
+/// 404 without a token, so the message says so.
+async fn fetch_pull(
+    http: &dyn Http,
+    host: &str,
+    repo_url: &str,
+    number: u64,
+    token: Option<&str>,
+) -> Result<FjPull, AppError> {
+    let response = http
+        .get(&format!("{repo_url}/pulls/{number}"), token)
+        .await?;
+    if response.status == 404 {
+        return Err(AppError::new(
+            "pr_not_found",
+            format!(
+                "{host}: no pull request #{number}. A private repo also answers 404 without a token; set one in Settings › Forges"
+            ),
+        ));
+    }
+    if !(200..300).contains(&response.status) {
+        return Err(http_error(
+            host,
+            response.status,
+            &response.body,
+            token.is_some(),
+        ));
+    }
+    let pull: FjPull = serde_json::from_slice(&response.body)
+        .map_err(|_| AppError::new("forge_failed", format!("{host}: unexpected response")))?;
+    if pull.number != number {
+        return Err(AppError::new(
+            "forge_failed",
+            format!("{host}: the answer isn't pull request #{number}"),
+        ));
+    }
+    if !github::is_commit_sha(&pull.head.sha) {
+        return Err(AppError::new(
+            "forge_failed",
+            format!("{host}: the head of pull request #{number} isn't a commit"),
+        ));
+    }
+    Ok(pull)
+}
+
+/// Merged wins over the state; `closed` is closed, anything else is open.
+fn pull_state(pull: &FjPull) -> PrState {
+    if pull.merged {
+        PrState::Merged
+    } else if pull.state.as_deref() == Some("closed") {
+        PrState::Closed
+    } else {
+        PrState::Open
+    }
 }
 
 async fn fetch_pulls(
@@ -638,9 +727,11 @@ mod tests {
         list_prs(fake.clone(), REPO, Some(TOKEN)).await.unwrap();
         let calls = fake.calls();
         assert_eq!(calls.len(), 4);
-        assert!(calls
-            .iter()
-            .all(|(_, token)| token.as_deref() == Some(TOKEN)));
+        assert!(
+            calls
+                .iter()
+                .all(|(_, token)| token.as_deref() == Some(TOKEN))
+        );
     }
 
     #[tokio::test]
@@ -794,5 +885,83 @@ mod tests {
             forgejo_signals(&pull, None, &[], Ok(&[])).conflicting,
             Some(true)
         );
+    }
+
+    const PULL_URL: &str = "https://git.example.com/api/v1/repos/team/svc/pulls/15262";
+
+    /// The forge answers for pull request 15262 with `pull`, and with the same
+    /// protections, status and reviews as `fixture_forge`.
+    fn view_forge(pull: &str) -> FakeHttp {
+        FakeHttp::new()
+            .route(PULL_URL, 200, pull)
+            .route(PROTECTIONS_URL, 200, PROTECTIONS)
+            .route(STATUS_URL, 200, STATUS)
+            .route(REVIEWS_URL, 200, REVIEWS)
+    }
+
+    #[tokio::test]
+    async fn view_pr_maps_open_closed_and_merged() {
+        let cases = [
+            (PULL.to_string(), PrState::Open),
+            (
+                PULL.replace(r#""state":"open""#, r#""state":"closed""#),
+                PrState::Closed,
+            ),
+            (
+                PULL.replace(r#""state":"open""#, r#""state":"closed","merged":true"#),
+                PrState::Merged,
+            ),
+        ];
+        for (body, expected) in cases {
+            let fake = Arc::new(view_forge(&body));
+            let (pr, state) = view_pr(fake, REPO, 15262, Some(TOKEN)).await.unwrap();
+            assert_eq!(state, expected);
+            assert_eq!(pr.number, 15262);
+            assert_eq!(pr.head_ref_oid, SHA);
+        }
+    }
+
+    #[tokio::test]
+    async fn view_pr_refuses_an_answer_for_another_number() {
+        let body = PULL.replace(r#""number":15262"#, r#""number":99"#);
+        let fake = Arc::new(view_forge(&body));
+        let error = view_pr(fake, REPO, 15262, None).await.unwrap_err();
+        assert_eq!(error.code, "forge_failed");
+        assert!(!error.message.contains(TOKEN));
+    }
+
+    #[tokio::test]
+    async fn view_pr_refuses_a_head_that_is_not_a_commit() {
+        for head in ["8DB6637666E157DDD3AF5D5033AC7EDC347F2C10", "8db66376"] {
+            let fake = Arc::new(view_forge(&PULL.replace(SHA, head)));
+            let error = view_pr(fake, REPO, 15262, None).await.unwrap_err();
+            assert_eq!(error.code, "forge_failed", "head {head}");
+        }
+    }
+
+    #[tokio::test]
+    async fn view_pr_404_is_pr_not_found_with_private_repo_hint() {
+        let fake = Arc::new(FakeHttp::new().route(PULL_URL, 404, "{}"));
+        let error = view_pr(fake, REPO, 15262, None).await.unwrap_err();
+        assert_eq!(error.code, "pr_not_found");
+        assert!(
+            error.message.contains("without a token"),
+            "{}",
+            error.message
+        );
+    }
+
+    #[tokio::test]
+    async fn view_pr_sends_the_token_only_to_the_host_api() {
+        let fake = Arc::new(view_forge(PULL));
+        view_pr(fake.clone(), REPO, 15262, Some(TOKEN))
+            .await
+            .unwrap();
+        let calls = fake.calls();
+        assert_eq!(calls.len(), 4);
+        for (url, token) in calls {
+            assert!(url.starts_with("https://git.example.com/api/v1/"), "{url}");
+            assert_eq!(token.as_deref(), Some(TOKEN), "{url}");
+        }
     }
 }
