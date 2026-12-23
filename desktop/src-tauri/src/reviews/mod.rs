@@ -1,6 +1,7 @@
 //! The Reviews section: open pull requests in watched repos, and review
 //! agents for them (ADRs 0032, 0034, 0035, 0038, 0039).
 
+pub mod added;
 pub mod ask;
 pub mod auto;
 pub mod checker;
