@@ -286,6 +286,7 @@ For agents:
   - `ws llm machine wiki check`: report broken and unresolved links, orphans and provisional ids
   - `ws llm machine wiki import-outline`: import an Outline Markdown export (a `.zip` or a directory) as pages
 - `ws llm machine publish`: publish HEAD of your checkout to the cache as a branch, for other workspaces to start from
+- `ws llm machine published`: list the branches published to the cache for a repo, with their owners
 - `ws llm review`: structured reviews: getting your work reviewed, and the reviewer's commands:
   - `ws llm review start`: start a review of a pull request or commit
   - `ws llm review resolve`: read a pull request URL: its repo, number, and forge

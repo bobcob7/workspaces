@@ -62,6 +62,15 @@ type daemonRun struct {
 	serve   []ServeOption
 }
 
+// dialIdleOptions is fastOptions for a test that must reach a transient daemon
+// after it started: 100 ms can pass between two steps of a test on a loaded
+// runner, and the daemon would have exited.
+func dialIdleOptions() options {
+	opts := fastOptions()
+	opts.idle = time.Second
+	return opts
+}
+
 // startDaemon runs serve in the background and returns when the daemon
 // answers. Its context is cancelled at cleanup.
 //

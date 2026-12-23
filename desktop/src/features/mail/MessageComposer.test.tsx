@@ -140,7 +140,7 @@ describe("MessageComposer", () => {
 
   it("sends nothing while an attachment upload is running", async () => {
     let finish: (value: Artifact) => void = () => undefined;
-    vi.spyOn(api, "artifactAdd").mockImplementation(() => new Promise<Artifact>((resolve) => (finish = resolve)));
+    const add = vi.spyOn(api, "artifactAdd").mockImplementation(() => new Promise<Artifact>((resolve) => (finish = resolve)));
     const { mailSend, box } = setup();
     await userEvent.type(box, "look");
     const picker = document.querySelector<HTMLInputElement>('input[type="file"]') as HTMLInputElement;
@@ -149,6 +149,7 @@ describe("MessageComposer", () => {
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
     await userEvent.type(box, "{Enter}");
     expect(mailSend).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(add).toHaveBeenCalled());
     finish({ id: "art-00000009", reference: "@artifact:art-00000009", name: "shot.png" } as Artifact);
     await vi.waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeEnabled());
   });

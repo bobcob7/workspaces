@@ -322,17 +322,17 @@ func TestMailLongPoll(t *testing.T) {
 			return mailapi.Waited{TimedOut: true}, nil
 		}}
 		p := testPaths(t)
-		done := startDaemon(t, p, daemonRun{origin: OriginTransient, sup: NopSupervisor{}, opts: fastOptions(), mail: svc})
+		done := startDaemon(t, p, daemonRun{origin: OriginTransient, sup: NopSupervisor{}, opts: dialIdleOptions(), mail: svc})
 		result := make(chan error, 1)
 		go func() {
-			_, err := Dial(p).MailWait(t.Context(), mailapi.WaitRequest{Caller: kidCaller, ID: "m-1", WaitMS: 1000})
+			_, err := Dial(p).MailWait(t.Context(), mailapi.WaitRequest{Caller: kidCaller, ID: "m-1", WaitMS: 5000})
 			result <- err
 		}()
 		awaitSignal(t, started)
 		select {
 		case err := <-done:
 			t.Fatalf("the daemon exited under a blocked request: %v", err)
-		case <-time.After(600 * time.Millisecond): // six times the idle limit
+		case <-time.After(dialIdleOptions().idle * 3 / 2): // past the idle limit
 		}
 		close(release)
 		require.NoError(t, <-result)

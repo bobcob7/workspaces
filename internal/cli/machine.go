@@ -55,6 +55,7 @@ func (a *App) newMachineCmd() *cobra.Command {
 		a.newMachineArtifactCmd(),
 		a.newMachineWikiCmd(),
 		a.newMachinePublishCmd(),
+		a.newMachinePublishedCmd(),
 		a.newMachineSendCmd(),
 		a.newMachineAskCmd(),
 		a.newMachineReplyCmd(),

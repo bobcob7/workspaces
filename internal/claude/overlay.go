@@ -95,8 +95,10 @@ func GlobalConfigFile(environ []string) string {
 // globalConfig (the base's .claude.json). implicit records that the base is
 // Claude Code's default, not set by the user (see BaseImplicit). It never writes under base,
 // except to create empty projects/ and jobs/. An existing dir is removed
-// and made again.
-func SeedOverlay(dir, base string, implicit bool, globalConfig, workspacesRoot string) error {
+// and made again. keep are directories below workspacesRoot, such as the
+// workspace's own recorded trust directory, whose trusted project entries
+// the overlay keeps too (issue 166).
+func SeedOverlay(dir, base string, implicit bool, globalConfig, workspacesRoot string, keep ...string) error {
 	if err := os.RemoveAll(dir); err != nil {
 		return fmt.Errorf("clearing %s: %w", dir, err)
 	}
@@ -116,7 +118,7 @@ func SeedOverlay(dir, base string, implicit bool, globalConfig, workspacesRoot s
 	if err := linkBaseEntries(dir, base); err != nil {
 		return err
 	}
-	return seedGlobalConfig(dir, globalConfig, workspacesRoot)
+	return seedGlobalConfig(dir, globalConfig, workspacesRoot, keep)
 }
 
 // overlayBase is the base directory that dir's marker names, whether the
@@ -191,8 +193,8 @@ func linkIfPresent(dir, base, name string) error {
 }
 
 // seedGlobalConfig writes dir/.claude.json: overlayConfig of globalConfig.
-func seedGlobalConfig(dir, globalConfig, workspacesRoot string) error {
-	out, err := overlayConfig(globalConfig, workspacesRoot)
+func seedGlobalConfig(dir, globalConfig, workspacesRoot string, keep []string) error {
+	out, err := overlayConfig(globalConfig, workspacesRoot, keep)
 	if err != nil {
 		return err
 	}
@@ -207,9 +209,10 @@ func seedGlobalConfig(dir, globalConfig, workspacesRoot string) error {
 }
 
 // overlayConfig is the global config an overlay keeps: overlayKeys, and the
-// projects of workspacesRoot and its parents that have accepted the trust
-// dialog. A missing globalConfig gives an empty object.
-func overlayConfig(globalConfig, workspacesRoot string) (map[string]any, error) {
+// projects of workspacesRoot and its parents, and of the keep directories,
+// that have accepted the trust dialog. A missing globalConfig gives an empty
+// object.
+func overlayConfig(globalConfig, workspacesRoot string, keep []string) (map[string]any, error) {
 	out := map[string]any{}
 	data, err := os.ReadFile(globalConfig)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -227,27 +230,34 @@ func overlayConfig(globalConfig, workspacesRoot string) (map[string]any, error) 
 			out[key] = value
 		}
 	}
-	if projects := keptProjects(top["projects"], workspacesRoot); projects != nil {
+	if projects := keptProjects(top["projects"], workspacesRoot, keep); projects != nil {
 		out["projects"] = projects
 	}
 	return out, nil
 }
 
-// keptProjects is the projects entries of root and its parents that are
-// trusted, or nil when there are none or raw isn't an object.
-func keptProjects(raw json.RawMessage, root string) map[string]map[string]json.RawMessage {
+// keptProjects is the projects entries of root and its parents, and of the
+// keep directories, that are trusted, or nil when there are none or raw
+// isn't an object.
+func keptProjects(raw json.RawMessage, root string, keep []string) map[string]map[string]json.RawMessage {
 	var projects map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &projects); err != nil {
 		return nil
 	}
 	root = resolved(root)
+	extra := make(map[string]bool, len(keep))
+	for _, dir := range keep {
+		if dir != "" {
+			extra[resolved(dir)] = true
+		}
+	}
 	kept := map[string]map[string]json.RawMessage{}
 	for key, value := range projects {
 		var project map[string]json.RawMessage
 		if err := json.Unmarshal(value, &project); err != nil || !trusted(project) {
 			continue
 		}
-		if within(root, resolved(key)) {
+		if within(root, resolved(key)) || extra[resolved(key)] {
 			kept[key] = project
 		}
 	}

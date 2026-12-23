@@ -101,6 +101,9 @@ var _ repoCache = &repoCacheMock{}
 //			AddFunc: func(ctx context.Context, id repo.ID, upstream string) (bool, error) {
 //				panic("mock out the Add method")
 //			},
+//			BranchesFunc: func(ctx context.Context, id repo.ID) ([]cache.Branch, error) {
+//				panic("mock out the Branches method")
+//			},
 //			ChangedFilesFunc: func(ctx context.Context, id repo.ID, base string, head string) ([]string, error) {
 //				panic("mock out the ChangedFiles method")
 //			},
@@ -161,6 +164,9 @@ var _ repoCache = &repoCacheMock{}
 type repoCacheMock struct {
 	// AddFunc mocks the Add method.
 	AddFunc func(ctx context.Context, id repo.ID, upstream string) (bool, error)
+
+	// BranchesFunc mocks the Branches method.
+	BranchesFunc func(ctx context.Context, id repo.ID) ([]cache.Branch, error)
 
 	// ChangedFilesFunc mocks the ChangedFiles method.
 	ChangedFilesFunc func(ctx context.Context, id repo.ID, base string, head string) ([]string, error)
@@ -223,6 +229,13 @@ type repoCacheMock struct {
 			ID repo.ID
 			// Upstream is the upstream argument value.
 			Upstream string
+		}
+		// Branches holds details about calls to the Branches method.
+		Branches []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// ID is the id argument value.
+			ID repo.ID
 		}
 		// ChangedFiles holds details about calls to the ChangedFiles method.
 		ChangedFiles []struct {
@@ -357,6 +370,7 @@ type repoCacheMock struct {
 		}
 	}
 	lockAdd           sync.RWMutex
+	lockBranches      sync.RWMutex
 	lockChangedFiles  sync.RWMutex
 	lockFetch         sync.RWMutex
 	lockFetchEach     sync.RWMutex
@@ -413,6 +427,42 @@ func (mock *repoCacheMock) AddCalls() []struct {
 	mock.lockAdd.RLock()
 	calls = mock.calls.Add
 	mock.lockAdd.RUnlock()
+	return calls
+}
+
+// Branches calls BranchesFunc.
+func (mock *repoCacheMock) Branches(ctx context.Context, id repo.ID) ([]cache.Branch, error) {
+	if mock.BranchesFunc == nil {
+		panic("repoCacheMock.BranchesFunc: method is nil but repoCache.Branches was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		ID  repo.ID
+	}{
+		Ctx: ctx,
+		ID:  id,
+	}
+	mock.lockBranches.Lock()
+	mock.calls.Branches = append(mock.calls.Branches, callInfo)
+	mock.lockBranches.Unlock()
+	return mock.BranchesFunc(ctx, id)
+}
+
+// BranchesCalls gets all the calls that were made to Branches.
+// Check the length with:
+//
+//	len(mockedrepoCache.BranchesCalls())
+func (mock *repoCacheMock) BranchesCalls() []struct {
+	Ctx context.Context
+	ID  repo.ID
+} {
+	var calls []struct {
+		Ctx context.Context
+		ID  repo.ID
+	}
+	mock.lockBranches.RLock()
+	calls = mock.calls.Branches
+	mock.lockBranches.RUnlock()
 	return calls
 }
 
@@ -1093,6 +1143,9 @@ var _ workspaceStore = &workspaceStoreMock{}
 //			SetHiddenFunc: func(id string, hidden bool) (workspace.Workspace, error) {
 //				panic("mock out the SetHidden method")
 //			},
+//			TrustFunc: func(id string) (workspace.Trust, error) {
+//				panic("mock out the Trust method")
+//			},
 //			UsesBranchFunc: func(id string, name string, owner string) (bool, error) {
 //				panic("mock out the UsesBranch method")
 //			},
@@ -1141,6 +1194,9 @@ type workspaceStoreMock struct {
 
 	// SetHiddenFunc mocks the SetHidden method.
 	SetHiddenFunc func(id string, hidden bool) (workspace.Workspace, error)
+
+	// TrustFunc mocks the Trust method.
+	TrustFunc func(id string) (workspace.Trust, error)
 
 	// UsesBranchFunc mocks the UsesBranch method.
 	UsesBranchFunc func(id string, name string, owner string) (bool, error)
@@ -1226,6 +1282,11 @@ type workspaceStoreMock struct {
 			// Hidden is the hidden argument value.
 			Hidden bool
 		}
+		// Trust holds details about calls to the Trust method.
+		Trust []struct {
+			// ID is the id argument value.
+			ID string
+		}
 		// UsesBranch holds details about calls to the UsesBranch method.
 		UsesBranch []struct {
 			// ID is the id argument value.
@@ -1257,6 +1318,7 @@ type workspaceStoreMock struct {
 	lockRemove              sync.RWMutex
 	lockRename              sync.RWMutex
 	lockSetHidden           sync.RWMutex
+	lockTrust               sync.RWMutex
 	lockUsesBranch          sync.RWMutex
 	lockUsesCommit          sync.RWMutex
 	lockWarnings            sync.RWMutex
@@ -1646,6 +1708,38 @@ func (mock *workspaceStoreMock) SetHiddenCalls() []struct {
 	mock.lockSetHidden.RLock()
 	calls = mock.calls.SetHidden
 	mock.lockSetHidden.RUnlock()
+	return calls
+}
+
+// Trust calls TrustFunc.
+func (mock *workspaceStoreMock) Trust(id string) (workspace.Trust, error) {
+	if mock.TrustFunc == nil {
+		panic("workspaceStoreMock.TrustFunc: method is nil but workspaceStore.Trust was just called")
+	}
+	callInfo := struct {
+		ID string
+	}{
+		ID: id,
+	}
+	mock.lockTrust.Lock()
+	mock.calls.Trust = append(mock.calls.Trust, callInfo)
+	mock.lockTrust.Unlock()
+	return mock.TrustFunc(id)
+}
+
+// TrustCalls gets all the calls that were made to Trust.
+// Check the length with:
+//
+//	len(mockedworkspaceStore.TrustCalls())
+func (mock *workspaceStoreMock) TrustCalls() []struct {
+	ID string
+} {
+	var calls []struct {
+		ID string
+	}
+	mock.lockTrust.RLock()
+	calls = mock.calls.Trust
+	mock.lockTrust.RUnlock()
 	return calls
 }
 

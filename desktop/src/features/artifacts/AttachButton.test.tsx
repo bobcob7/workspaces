@@ -87,7 +87,7 @@ describe("AttachmentBar", () => {
 
   it("shows that an upload is running", async () => {
     let finish: (value: Artifact) => void = () => undefined;
-    vi.spyOn(api, "artifactAdd").mockImplementation(
+    const add = vi.spyOn(api, "artifactAdd").mockImplementation(
       () => new Promise<Artifact>((resolve) => (finish = resolve)),
     );
     renderPrompt(testStore({ api: fakeApi() }));
@@ -96,6 +96,7 @@ describe("AttachmentBar", () => {
     await userEvent.upload(picker, pngFile("shot.png"));
 
     expect(screen.getByRole("status")).toHaveTextContent("Uploading…");
+    await waitFor(() => expect(add).toHaveBeenCalled());
     finish(stored("art-00000009", "shot.png"));
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
   });

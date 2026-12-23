@@ -157,7 +157,7 @@ func terminalHost(rec *openRecord, term TerminalStream, err error) *EnvironmentH
 func terminalDaemon(t *testing.T, host EnvironmentHost, origin string) (Paths, <-chan error) {
 	t.Helper()
 	p := testPaths(t)
-	done := startDaemon(t, p, daemonRun{origin: origin, sup: NopSupervisor{}, envs: host, opts: fastOptions()})
+	done := startDaemon(t, p, daemonRun{origin: origin, sup: NopSupervisor{}, envs: host, opts: dialIdleOptions()})
 	return p, done
 }
 
@@ -422,12 +422,12 @@ func TestServer_handleTerminal(t *testing.T) {
 		term := newFakeTerminal()
 		p, done := terminalDaemon(t, terminalHost(&openRecord{}, term, nil), OriginTransient)
 		c := openTerminalRaw(t, p.Socket)
-		time.Sleep(300 * time.Millisecond)
+		time.Sleep(dialIdleOptions().idle * 3 / 2)
 		c.writeFrame(t, 'c', nil)
 		term.assertClosed(t)
 		ended := time.Now()
 		require.NoError(t, awaitExit(t, done))
-		assert.GreaterOrEqual(t, time.Since(ended), fastOptions().idle-20*time.Millisecond)
+		assert.GreaterOrEqual(t, time.Since(ended), dialIdleOptions().idle-20*time.Millisecond)
 	})
 	t.Run("closing the socket closes the terminal", func(t *testing.T) {
 		term := newFakeTerminal()
@@ -575,7 +575,7 @@ func TestServer_handleTerminal(t *testing.T) {
 		select {
 		case err := <-done:
 			t.Fatalf("exited with a terminal open: %v", err)
-		case <-time.After(500 * time.Millisecond):
+		case <-time.After(dialIdleOptions().idle * 3 / 2):
 		}
 		c.writeFrame(t, 'c', nil)
 		term.assertClosed(t)

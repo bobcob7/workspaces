@@ -474,6 +474,9 @@ func TestBroker_Subscribe_queue(t *testing.T) {
 		for i := 1; i < 10; i++ {
 			publish(i)
 		}
+		// Publish returns on the PUBACK, which mochi sends before it delivers:
+		// wait until all nine are queued (m01 to m05 dropped) before draining.
+		require.Eventually(t, func() bool { return f.broker.Dropped() == 5 }, 5*time.Second, 5*time.Millisecond)
 		open()
 		require.Eventually(t, func() bool {
 			mu.Lock()

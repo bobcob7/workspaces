@@ -9,7 +9,7 @@ ws cache add <SPEC>...
 ws cache update [<SPEC>... | --all]
 ws cache list
 ws cache search <QUERY>
-ws cache refs <SPEC>
+ws cache refs [--published] <SPEC>
 ws cache resolve <SPEC>...
 ws cache path <SPEC>
 ws cache remove <SPEC>...
@@ -135,6 +135,21 @@ $ ws cache refs --json buff-bear
 `kind` is `branch` or `tag`. For an annotated tag, `commit`, `subject`,
 `author`, and `date` are those of the commit it tags. `date` is `null` if
 git gives none, such as for a tag of a tag.
+
+With `--published`, list instead the branches published with
+[`ws machine publish`](ws-machine.md#ws-machine-publish)
+([0097](../adrs/0097-cache-published-branches.md)), by name. Each has its
+`name`, the `spec` that starts a workspace from it, its `commit`, the `owner`
+workspace id (empty for a branch pushed without ws), `owner_exists`,
+`started_from` (the workspaces created from it) and `kept`, whether
+`ws cache prune` would keep it: the owner exists or a workspace was started
+from it. Without `--json`, one line per branch.
+
+```console
+$ ws cache refs --published buff-bear
+3f2a9c1  feat/x  owner buff-7c1d2e3f  started from by api-1a2b3c4d
+9d0e1f2  old  owner gone-5e6f7a8b (gone)  unused
+```
 
 ### `resolve`
 

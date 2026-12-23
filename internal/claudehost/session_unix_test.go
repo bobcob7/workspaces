@@ -3,6 +3,7 @@
 package claudehost
 
 import (
+	"errors"
 	"path/filepath"
 	"syscall"
 	"testing"
@@ -32,9 +33,10 @@ func TestSession_StopKillsGroup(t *testing.T) {
 		group := r.status(t).ChildPID
 		begin := time.Now()
 		require.NoError(t, s.Stop(t.Context()))
-		assert.Less(t, time.Since(begin), 3*time.Second)
-		assert.False(t, processAlive(tool), "the tool was killed with claude")
-		require.ErrorIs(t, syscall.Kill(-group, 0), syscall.ESRCH, "no process is left in claude's group")
+		assert.Less(t, time.Since(begin), waitFor, "SIGKILL ended it before the 60 s SIGTERM wait")
+		// the tool is init's to reap once claude is gone, which can come after Stop returns.
+		require.Eventually(t, func() bool { return !processAlive(tool) }, waitFor, 10*time.Millisecond, "the tool was killed with claude")
+		require.Eventually(t, func() bool { return errors.Is(syscall.Kill(-group, 0), syscall.ESRCH) }, waitFor, 10*time.Millisecond, "no process is left in claude's group")
 		st := r.status(t)
 		require.NotNil(t, st.Exit)
 		assert.Equal(t, "stopped", *st.Exit)

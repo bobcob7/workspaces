@@ -881,12 +881,15 @@ func (a *App) startAgent(ctx context.Context, ws *workspace.Workspace, args []st
 // Code first, since a git root there is a trust boundary the workspaces
 // root doesn't cover. A trust ws adds is recorded first, so removing the
 // workspace, on any path, takes it back. The returned error is why
-// trusting failed, for startError; ErrParentUntrusted is quiet here (the
-// start then fails and names the root), any other error is also a warning.
+// trusting failed, for startError. Any failure is also a warning, so a caller
+// that reads only warnings sees an untrusted workspace (issue 166).
 func (a *App) agentDir(ctx context.Context, ws *workspace.Workspace) (string, error) {
 	record := func(dir string, created bool) error { return a.workspaces.RecordTrust(ws.ID, dir, created) }
 	err := a.claude.Trust(ctx, ws.Path, a.paths.Workspaces, record)
-	if err != nil && !errors.Is(err, claude.ErrParentUntrusted) {
+	switch {
+	case errors.Is(err, claude.ErrParentUntrusted):
+		a.warned = append(a.warned, fmt.Sprintf("the workspace directory %s isn't trusted in Claude Code, and ws can't trust it because the workspaces root %s isn't trusted either; the session may refuse to start. Run `claude` in %s once and accept the trust prompt", ws.Path, a.paths.Workspaces, a.paths.Workspaces))
+	case err != nil:
 		a.warned = append(a.warned, fmt.Sprintf("couldn't trust the workspace directory %s in Claude Code: %v", ws.Path, err))
 	}
 	return ws.Path, err

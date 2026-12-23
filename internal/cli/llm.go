@@ -183,6 +183,7 @@ func wikiGuideTopics() []string {
 		"machine wiki check",
 		"machine wiki import-outline",
 		"machine publish",
+		"machine published",
 	}
 }
 

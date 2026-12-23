@@ -105,6 +105,16 @@ func (b *Broker) SetQueueSize(n int) {
 	b.queueSize = n
 }
 
+// Dropped is how many messages the queues of the live subscriptions dropped.
+func (b *Broker) Dropped() (n uint64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for sub := range b.subs {
+		n += sub.dropped.Load()
+	}
+	return n
+}
+
 // Workers is how many subscription goroutines are running.
 func (b *Broker) Workers() int { return int(b.workers.Load()) }
 

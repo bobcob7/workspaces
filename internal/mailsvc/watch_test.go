@@ -115,7 +115,7 @@ func TestServiceWatch(t *testing.T) {
 		assert.Len(t, got.Messages, 2)
 		assert.Equal(t, int64(2), got.NextSeq)
 	})
-	t.Run("wait_ms returns within 50 ms of a message to or from the workspace", func(t *testing.T) {
+	t.Run("wait_ms returns as soon as a message to or from the workspace arrives", func(t *testing.T) {
 		f := newFixture(t)
 		type res struct {
 			w  mailapi.Watched
@@ -141,7 +141,7 @@ func TestServiceWatch(t *testing.T) {
 		f.note(t, "kid", "parent", "for kid")
 		r := <-done
 		assert.Len(t, r.w.Messages, 1)
-		assert.Less(t, r.at.Sub(sent), 50*time.Millisecond)
+		assert.Less(t, r.at.Sub(sent), wakeLimit)
 	})
 	t.Run("without news the long-poll times out empty and keeps after_seq", func(t *testing.T) {
 		f := newFixture(t)

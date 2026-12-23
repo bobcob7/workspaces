@@ -27,8 +27,8 @@
 // "dieonce" exits 3 before init the first time, when $FAKECLAUDE_DIE_ONCE names
 // a file it can create, and answers like "hi" after that.
 // Every uuid it reads is appended to $FAKECLAUDE_UUIDS, one per line, so a test
-// can check the uuid on the wire. After EOF it waits $FAKECLAUDE_LINGER_MS before
-// it exits, a claude that is slow to close.
+// can check the uuid on the wire. After EOF it creates $FAKECLAUDE_EOF, if set,
+// and waits $FAKECLAUDE_LINGER_MS before it exits, a claude that is slow to close.
 package main
 
 import (
@@ -131,6 +131,9 @@ func main() {
 		default:
 			answer(out, session, turns, "hello "+text)
 		}
+	}
+	if path := os.Getenv("FAKECLAUDE_EOF"); path != "" {
+		_ = os.WriteFile(path, nil, 0o600)
 	}
 	if ms, _ := strconv.Atoi(os.Getenv("FAKECLAUDE_LINGER_MS")); ms > 0 {
 		time.Sleep(time.Duration(ms) * time.Millisecond)

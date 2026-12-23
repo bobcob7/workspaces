@@ -634,7 +634,8 @@ func TestApp_handOff(t *testing.T) {
 		require.NoError(t, err)
 		assert.Contains(t, string(out), "pwd="+filepath.Join(e.paths.Workspaces, workspaceID(t, e.paths.State, "try-it"))+"\n")
 		assert.Empty(t, e.trustedDirs(t))
-		assert.Empty(t, e.stderr.String())
+		assert.Contains(t, e.stderr.String(), "isn't trusted in Claude Code")
+		assert.Contains(t, e.stderr.String(), "workspaces root")
 	})
 }
 
@@ -663,7 +664,7 @@ func TestApp_startAgent(t *testing.T) {
 		require.Len(t, e.claude.TrustCalls(), 1)
 		assert.Equal(t, "/cfg/workspaces/x", e.claude.TrustCalls()[0].Dir)
 	})
-	t.Run("starts in the workspace, quietly, when the root isn't trusted", func(t *testing.T) {
+	t.Run("starts in the workspace, with a warning, when the root isn't trusted", func(t *testing.T) {
 		e := newClaudeEnv(t)
 		e.claude.TrustFunc = func(context.Context, string, string, func(string, bool) error) error {
 			return claude.ErrParentUntrusted
@@ -672,7 +673,9 @@ func TestApp_startAgent(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, e.claude.StartCalls(), 1)
 		assert.Equal(t, "/cfg/workspaces/x", e.claude.StartCalls()[0].Opts.Dir)
-		assert.Empty(t, e.app.warnings())
+		require.Len(t, e.app.warnings(), 1)
+		assert.Contains(t, e.app.warnings()[0], "/cfg/workspaces/x isn't trusted in Claude Code")
+		assert.Contains(t, e.app.warnings()[0], "workspaces root /cfg/workspaces isn't trusted")
 	})
 	t.Run("starts in the workspace, with a warning, when trusting fails", func(t *testing.T) {
 		e := newClaudeEnv(t)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -112,7 +113,7 @@ func TestApp_newMachineCmd(t *testing.T) {
 		for _, sub := range cmd.Commands() {
 			names = append(names, sub.Name())
 		}
-		assert.ElementsMatch(t, []string{"spawn", "result", "wait", "children", "envs", "logs", "search", "rm", "roles", "memory", "review", "progress", "artifact", "wiki", "publish", "send", "ask", "reply", "inbox"}, names)
+		assert.ElementsMatch(t, []string{"spawn", "result", "wait", "children", "envs", "logs", "search", "rm", "roles", "memory", "review", "progress", "artifact", "wiki", "publish", "published", "send", "ask", "reply", "inbox"}, names)
 	})
 	t.Run("refuses an unknown operation", func(t *testing.T) {
 		requireUsageError(t, cmd.Args(cmd, []string{"nope"}))
@@ -1161,6 +1162,7 @@ func TestMachine_endToEnd(t *testing.T) {
 		}
 		e.store.RecordSessionFunc = func(string, workspace.SessionKind, string) error { return nil }
 		e.store.RecordAgentSessionFunc = func(string, workspace.AgentSession) error { return nil }
+		e.store.TrustFunc = func(string) (workspace.Trust, error) { return workspace.Trust{}, fs.ErrNotExist }
 		e.app.interactive = true
 		require.Equal(t, exitOK, runMachine(t, e, "machine", "spawn", "--", "fix it"), e.stderr.String())
 		assert.Contains(t, e.stdout.String(), `"parent":"plan"`)

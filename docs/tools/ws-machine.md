@@ -837,6 +837,25 @@ $ ws machine publish feat/x
 
 Exit codes are in [Errors](#errors).
 
+## ws machine published
+
+Lists the branches published to the cache for a repo
+([0097](../adrs/0097-cache-published-branches.md)), by name, so you can see
+what exists, who owns it, and what another workspace could start from. It is
+`ws cache refs --published` for the repo of your workspace: `--repo` (its id,
+its path in the workspace, or `owner/name`), else the workspace's only repo,
+else the repo whose directory contains your working directory. Output is
+always JSON.
+
+```console
+$ ws machine published
+{"id":"github.com/bobcob7/api","branches":[{"name":"feat/x","spec":"github.com/bobcob7/api@cache:feat/x","commit":"3f2a9c1e4b…","owner":"buff-7c1d2e3f","owner_exists":true,"started_from":[],"kept":true}],"warnings":[]}
+```
+
+`kept` is whether `ws cache prune` would keep the branch: its owner workspace
+exists or a workspace was started from it. Errors are as for `publish`
+without the publish-specific ones.
+
 ## Errors
 
 | Situation                                       | Error code          | Exit |
