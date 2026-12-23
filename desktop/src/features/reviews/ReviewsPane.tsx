@@ -10,17 +10,18 @@ import { Disclosure } from "../../ui/Disclosure";
 import { DisabledReason } from "../../ui/DisabledReason";
 import { MenuButton, type MenuItemSpec } from "../../ui/OverflowMenu";
 import { PaneHeader, type PaneAction } from "../../ui/PaneHeader";
+import { Tag } from "../../ui/Tag";
 import { MarkdownText } from "../conversation/ConversationView";
 import { noticeShown, sectionChosen, selected } from "../ui/uiSlice";
 import { openOnForge } from "./actionsSlice";
-import { commandPreview, isReviewing, ownerRepo, shortSha, watchedCount } from "./groups";
+import { commandPreview, isReviewing, ownerRepo, shortSha, stateLabels, watchedCount } from "./groups";
 import { MergeBadge } from "./MergeBadge";
 import { PrDot } from "./PrDot";
 import { ReportView } from "./ReportView";
 import { defaultTriage, fetchReport, reportKey, reviewViewed, tabChosen, type DetailTab } from "./reportsSlice";
 import { useEnvironmentBlock } from "./remote";
 import { ReviewCard } from "./ReviewCard";
-import { askClicked, dismissPr, fetchAskPreflight, fetchPlan, openStartDialog, restorePr, startReview, watchedOpened } from "./reviewsSlice";
+import { addDialogOpened, askClicked, dismissPr, fetchAskPreflight, fetchPlan, openStartDialog, restorePr, startReview, watchedOpened } from "./reviewsSlice";
 import styles from "./ReviewsPane.module.css";
 
 const commands = /(brew install gh|gh auth login)/;
@@ -180,6 +181,8 @@ const PrHeader = ({ pr, review }: PrHeaderProps): JSX.Element => {
           {plural(pr.changedFiles, "file")}
         </span>
         <MergeBadge merge={pr.merge} />
+        {pr.added && <Tag tone="info">Added by URL</Tag>}
+        {pr.state === "open" ? null : <Tag tone="neutral">{stateLabels[pr.state]}</Tag>}
         {pr.isDraft && <span className={styles.chip}>Draft</span>}
         {pr.requested && <span className={styles.warnChip}>Review requested from you</span>}
         {pr.outOfDate && pr.group === "reviewed" && (
@@ -198,6 +201,7 @@ const PrHeader = ({ pr, review }: PrHeaderProps): JSX.Element => {
           />
         )}
       </div>
+      {pr.added && <p className={styles.caption}>From a repo you don't watch: its Claude settings and hooks aren't loaded.</p>}
       {reviewing && <DisabledReason id={reasonId}>{reviewingReason}</DisabledReason>}
       <p className={styles.caption}>
         Ask Claude starts a read-only agent at this pull request's head to answer questions. It can't change code or post
@@ -370,6 +374,11 @@ const PrDetail = ({ pr }: { readonly pr: PullRequest }): JSX.Element => {
   return (
     <section className={styles.root} aria-label={`${ownerRepo(pr.repo)}#${pr.number}`}>
       <PrHeader pr={pr} review={review} />
+      {pr.checkError !== null && (
+        <div className={styles.strip}>
+          <Banner severity="warning">{`Couldn't refresh this pull request: ${pr.checkError}`}</Banner>
+        </div>
+      )}
       {review === undefined ? (
         <div className={styles.body}>
           <Description pr={pr} />
@@ -395,6 +404,7 @@ const EmptyWatch = ({ error }: { readonly error: AppError | null }): JSX.Element
         <Button variant="contained" onClick={() => dispatch(watchedOpened())}>
           Choose repos to watch
         </Button>
+        <Button onClick={() => dispatch(addDialogOpened())}>Review a pull request…</Button>
         {error !== null && <GhAlert error={error} />}
       </div>
     </div>
@@ -419,9 +429,6 @@ export const ReviewsPane = (): JSX.Element => {
     );
   }
   const watched = watchedCount(view);
-  if (watched === 0) {
-    return <EmptyWatch error={view.error} />;
-  }
   if (pr !== undefined) {
     return (
       <>
@@ -429,6 +436,9 @@ export const ReviewsPane = (): JSX.Element => {
         <PrDetail key={pr.key} pr={pr} />
       </>
     );
+  }
+  if (watched === 0 && view.prs.length === 0) {
+    return <EmptyWatch error={view.error} />;
   }
   const checked = view.checkedAtMs === null ? "" : ` Checked ${age(new Date(view.checkedAtMs).toISOString())}.`;
   return (
