@@ -950,6 +950,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn view_pr_gives_the_merge_status_list_prs_gives() {
+        let fake = Arc::new(view_forge(PULL));
+        let (pr, _) = view_pr(fake, REPO, 15262, None).await.unwrap();
+        assert_eq!(pr.merge.status, MergeStatus::Failing);
+        assert_eq!(
+            pr.merge.reasons,
+            [MergeStatus::Failing, MergeStatus::AwaitingApproval]
+        );
+    }
+
+    #[tokio::test]
+    async fn view_pr_maps_other_http_failures() {
+        let cases = [
+            (401, "forge_auth"),
+            (429, "forge_rate_limited"),
+            (500, "forge_failed"),
+        ];
+        for (status, code) in cases {
+            let fake = Arc::new(FakeHttp::new().route(PULL_URL, status, "{}"));
+            let error = view_pr(fake.clone(), REPO, 15262, Some(TOKEN))
+                .await
+                .unwrap_err();
+            assert_eq!(error.code, code, "HTTP {status}");
+            assert!(!error.message.contains(TOKEN), "{}", error.message);
+            assert_eq!(fake.calls()[0].1.as_deref(), Some(TOKEN));
+        }
+    }
+
+    #[tokio::test]
     async fn view_pr_sends_the_token_only_to_the_host_api() {
         let fake = Arc::new(view_forge(PULL));
         view_pr(fake.clone(), REPO, 15262, Some(TOKEN))

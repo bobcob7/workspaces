@@ -683,6 +683,37 @@ mod tests {
     }
 
     #[test]
+    fn parse_pr_view_fills_merge_status() {
+        let (pull, _) = parse_pr_view(view_json(42, "OPEN", HEAD).as_bytes(), 42).unwrap();
+        assert_eq!(pull.merge.status, MergeStatus::Ready);
+    }
+
+    /// A `gh` that prints `stderr` and exits 1, so `view_pr` takes its failure path.
+    #[cfg(unix)]
+    fn fake_gh(stderr: &str) -> (tempfile::TempDir, Runner) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gh");
+        let body = format!(
+            "#!/bin/sh\nif [ \"$1\" = probe ]; then exit 0; fi\nprintf '%s\\n' '{stderr}' >&2\nexit 1\n"
+        );
+        std::fs::write(&path, body).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_support::wait_until_executable(&path);
+        let runner = Runner::new(format!("{}:/bin:/usr/bin", dir.path().display()));
+        (dir, runner)
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn view_pr_maps_a_failed_gh_run_to_pr_not_found() {
+        let (_dir, runner) =
+            fake_gh("GraphQL: Could not resolve to a PullRequest with the number of 9.");
+        let error = view_pr(&runner, "github.com/o/r", 9).await.unwrap_err();
+        assert_eq!(error.code, "pr_not_found");
+    }
+
+    #[test]
     fn view_error_maps_missing_pull_request_to_pr_not_found() {
         for stderr in [
             "GraphQL: Could not resolve to a PullRequest with the number of 9. (repository.pullRequest)",
