@@ -103,6 +103,13 @@ describe("api review commands with an environment", () => {
     expect(invoke).toHaveBeenLastCalledWith("reviews_plan", { repo: "r", number: 4, environment: "linux-server" });
   });
 
+  it("reviewsAddUrl sends the URL and environment, local by default", async () => {
+    await api.reviewsAddUrl("https://github.com/o/r/pull/7");
+    expect(invoke).toHaveBeenLastCalledWith("reviews_add_url", { url: "https://github.com/o/r/pull/7", environment: "local" });
+    await api.reviewsAddUrl("https://github.com/o/r/pull/7", "linux-server");
+    expect(invoke).toHaveBeenLastCalledWith("reviews_add_url", { url: "https://github.com/o/r/pull/7", environment: "linux-server" });
+  });
+
   it("reviewsProfiles sends the environment, local by default", async () => {
     await api.reviewsProfiles();
     expect(invoke).toHaveBeenLastCalledWith("reviews_profiles", { environment: "local" });

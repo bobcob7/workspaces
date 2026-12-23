@@ -1,5 +1,6 @@
 import { vi } from "vitest";
 import type {
+  AddedUrl,
   Api,
   AskMark,
   CachedRepo,
@@ -157,6 +158,10 @@ export const pullRequest = (overrides: Partial<PullRequest> = {}): PullRequest =
   reviews: [],
   newCommits: null,
   merge: { status: "ready", reasons: [], checks: { total: 2, passed: 2, failed: 0, pending: 0 } },
+  added: false,
+  state: "open",
+  environment: "local",
+  checkError: null,
   ...overrides,
 });
 
@@ -726,6 +731,7 @@ export const fakeApi = (overrides: Partial<Api> = {}): Api => ({
   reviewsSetToken: vi.fn(async () => reviewsView()),
   reviewsDismiss: vi.fn(async () => reviewsView()),
   reviewsRestore: vi.fn(async () => reviewsView()),
+  reviewsAddUrl: vi.fn(async (): Promise<AddedUrl> => ({ key: "github.com/bobcob7/buff-bear#42", state: "open", view: reviewsView() })),
   reviewsPlan: vi.fn(async () => reviewPlan()),
   reviewsProfiles: vi.fn(async () => listedProfiles()),
   reviewsProfileShow: vi.fn(async (name: string) => profileDetail({ name })),
