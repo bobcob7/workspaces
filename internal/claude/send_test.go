@@ -121,9 +121,10 @@ func TestClient_Send(t *testing.T) {
 
 // fakeAttachRaw is a fakeClaude body that puts its terminal in raw mode,
 // stores the first $WANT bytes typed into $RAW, then records a user entry
-// of "ok" so Send returns.
-const fakeAttachRaw = `printf '\342\235\257 '
-stty raw -echo
+// of "ok" so Send returns. It draws the prompt only once the terminal is raw:
+// what is typed before that has its CR turned into LF.
+const fakeAttachRaw = `stty raw -echo
+printf '\342\235\257 '
 head -c "$WANT" > "$RAW"
 printf '{"type":"user","timestamp":"%s","message":{"content":"%s"}}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$REC" >> "$TRANSCRIPT"
 sleep 30`
@@ -134,6 +135,8 @@ func TestClient_Send_multiline(t *testing.T) {
 		t.Helper()
 		raw := filepath.Join(t.TempDir(), "raw")
 		c, s, _, _ := sendClientRunning(t, fakeAttachRaw, "RAW="+raw, "WANT="+strconv.Itoa(want), "REC="+rec)
+		// Failure deadlines only: typing before the prompt is raw is what the fake can't take.
+		c.sendTimings.prompt, c.sendTimings.record = time.Minute, time.Minute
 		require.NoError(t, c.Send(t.Context(), s, message))
 		data, err := os.ReadFile(raw)
 		require.NoError(t, err)

@@ -331,15 +331,16 @@ describe("NewAgentDialog", () => {
 
   it("holds Start agent while a file uploads", async () => {
     let finish: (value: Artifact) => void = () => undefined;
-    vi.spyOn(api, "artifactAdd").mockImplementation(() => new Promise<Artifact>((resolve) => (finish = resolve)));
+    const add = vi.spyOn(api, "artifactAdd").mockImplementation(() => new Promise<Artifact>((resolve) => (finish = resolve)));
     openDialog();
 
     await userEvent.upload(pickerInput(), new File(["png"], "shot.png", { type: "image/png" }));
 
     expect(screen.getByRole("button", { name: "Start agent" })).toBeDisabled();
+    // The file is read before the API call, and `finish` does nothing until that call is made.
+    await waitFor(() => expect(add).toHaveBeenCalled());
     finish(storedArtifact("art-00000009", "shot.png"));
-    // The shared pod runs many suites at once; the default 1s wait is too short for the upload to settle.
-    await waitFor(() => expect(screen.getByRole("button", { name: "Start agent" })).toBeEnabled(), { timeout: 10000 });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Start agent" })).toBeEnabled());
   });
 });
 

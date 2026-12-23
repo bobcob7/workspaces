@@ -188,12 +188,13 @@ func (r *rig) events(t *testing.T, kind string) []map[string]any {
 	return out
 }
 
-// awaitEvents waits until the transcript holds at least n events of kind, and
-// returns them. A receipt is recorded before the event that goes with it, so a
-// test that saw a state change must not read the transcript once and expect it.
-func (r *rig) awaitEvents(t *testing.T, kind string, n int) []map[string]any {
+// awaitEvents waits until the transcript holds an event of kind, and returns
+// those of that kind. A receipt is recorded before the event that goes with it,
+// so a test that saw a state change must not read the transcript once and
+// expect it.
+func (r *rig) awaitEvents(t *testing.T, kind string) []map[string]any {
 	t.Helper()
-	require.Eventually(t, func() bool { return len(r.events(t, kind)) >= n }, waitFor, 10*time.Millisecond, "%d %s events", n, kind)
+	require.Eventually(t, func() bool { return len(r.events(t, kind)) > 0 }, waitFor, 10*time.Millisecond, "a %s event", kind)
 	return r.events(t, kind)
 }
 
@@ -770,7 +771,7 @@ func TestSession_Stop(t *testing.T) {
 	t.Run("a claude that ignores SIGTERM is killed after the kill wait", func(t *testing.T) {
 		t.Parallel()
 		r := newRig(t, "auto")
-		r.cfg.RunnerEnv["FAKECLAUDE_TERM_MS"] = "2000"
+		r.cfg.RunnerEnv["FAKECLAUDE_TERM_MS"] = "60000"
 		r.cfg.Grace = 100 * time.Millisecond
 		r.cfg.KillWait = 200 * time.Millisecond
 		r.cfg.Run.Prompt = "hang"
@@ -778,7 +779,7 @@ func TestSession_Stop(t *testing.T) {
 		require.Eventually(t, func() bool { return len(r.starts(t)) == 1 && r.status(t).ChildPID != 0 }, waitFor, 10*time.Millisecond)
 		begin := time.Now()
 		require.NoError(t, s.Stop(t.Context()))
-		assert.Less(t, time.Since(begin), 1500*time.Millisecond, "SIGKILL ended it before the 2 s SIGTERM wait")
+		assert.Less(t, time.Since(begin), waitFor, "SIGKILL ended it before the 60 s SIGTERM wait")
 		st := r.status(t)
 		require.NotNil(t, st.Exit)
 		assert.Equal(t, "stopped", *st.Exit)
@@ -790,14 +791,15 @@ func TestSession_Stop(t *testing.T) {
 		toolPID := filepath.Join(t.TempDir(), "toolpid")
 		r.cfg.RunnerEnv["FAKECLAUDE_TOOLPID"] = toolPID
 		r.cfg.Run.Prompt = "tool"
+		r.cfg.Grace = time.Minute
 		s := r.open(t)
 		r.awaitStatus(t, "working with a child", func(st *runner.Status) bool { return st.State == "working" && st.ChildPID != 0 })
 		pid := awaitPID(t, toolPID)
 		begin := time.Now()
 		require.NoError(t, s.Stop(t.Context()))
-		assert.Less(t, time.Since(begin), 3*time.Second, "the interrupt, not the grace, ended the turn")
+		assert.Less(t, time.Since(begin), waitFor, "the interrupt, not the grace, ended the turn")
 		assert.Contains(t, flatten(r.stdinLog(t)), "INTERRUPT", "claude was sent the interrupt control_request")
-		assert.False(t, processAlive(pid), "the tool process is gone")
+		require.Eventually(t, func() bool { return !processAlive(pid) }, waitFor, 10*time.Millisecond, "the tool process is gone")
 		st := r.status(t)
 		require.NotNil(t, st.Exit)
 		assert.Equal(t, "stopped", *st.Exit, "the outcome is stopped, not a failure")

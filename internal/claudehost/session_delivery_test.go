@@ -82,7 +82,7 @@ func TestSession_Send_acknowledgedDelivery(t *testing.T) {
 		require.Eventually(t, func() bool { return r.entry(t).State == mail.StateDelivered }, waitFor, 10*time.Millisecond)
 		time.Sleep(200 * time.Millisecond)
 		assert.Equal(t, 1, r.countInLog(t, `"state":"delivered"`))
-		in := r.events(t, "message_in")
+		in := r.awaitEvents(t, "message_in")
 		require.Len(t, in, 1)
 		assert.Equal(t, sent.ID, in[0]["id"])
 		assert.Equal(t, "again", in[0]["body"])
@@ -145,12 +145,14 @@ func TestSession_Send_queuedBehindAClosingClaude(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, "auto")
 	r.cfg.Run.Claude.IdleExit = 100 * time.Millisecond
-	r.cfg.RunnerEnv["FAKECLAUDE_LINGER_MS"] = "1500" // claude is slow to exit after its stdin closes
+	r.cfg.RunnerEnv["FAKECLAUDE_LINGER_MS"] = "3000" // claude is slow to exit after its stdin closes
+	eof := filepath.Join(t.TempDir(), "eof")
+	r.cfg.RunnerEnv["FAKECLAUDE_EOF"] = eof
 	r.cfg.RunnerEnv["FAKECLAUDE_ECHO"] = "1"
 	s := r.open(t)
 	r.awaitStatus(t, "first result", idleWithTurns(1))
 	// idle_exit closes stdin 100 ms after the turn; the fake then lingers.
-	time.Sleep(500 * time.Millisecond)
+	require.Eventually(t, func() bool { _, statErr := os.Stat(eof); return statErr == nil }, waitFor, 5*time.Millisecond, "claude's stdin was never closed")
 	sent, err := s.Send(t.Context(), "wait for me")
 	require.NoError(t, err)
 	assert.Equal(t, "queued", sent.State)
@@ -159,7 +161,7 @@ func TestSession_Send_queuedBehindAClosingClaude(t *testing.T) {
 	require.Eventually(t, func() bool { return r.entry(t).State == mail.StateDelivered }, waitFor, 10*time.Millisecond)
 	assert.Equal(t, 1, r.countInLog(t, `"state":"written"`))
 	assert.Equal(t, 1, r.countInLog(t, `"state":"delivered"`))
-	assert.Len(t, r.awaitEvents(t, "message_in", 1), 1)
+	assert.Len(t, r.awaitEvents(t, "message_in"), 1)
 }
 
 func TestSession_Send_retryAfterDeathBeforeInitKeepsTheMessageID(t *testing.T) {
@@ -173,11 +175,12 @@ func TestSession_Send_retryAfterDeathBeforeInitKeepsTheMessageID(t *testing.T) {
 	s := r.open(t)
 	r.awaitStatus(t, "first result", idleWithTurns(1))
 	// idle_exit closes stdin and claude exits, so the send starts a new claude.
-	time.Sleep(500 * time.Millisecond)
+	r.awaitEvents(t, "exit")
 	sent, err := s.Send(t.Context(), "dieonce")
 	require.NoError(t, err)
 	require.NotEmpty(t, sent.ID)
 	require.Eventually(t, func() bool { return r.entry(t).State == mail.StateDelivered }, waitFor, 10*time.Millisecond)
+	r.awaitEvents(t, "message_in")
 	time.Sleep(200 * time.Millisecond)
 	assert.Equal(t, sent.ID, r.entry(t).ID)
 	assert.Equal(t, 1, r.countInLog(t, `"state":"delivered"`))
@@ -299,10 +302,12 @@ func TestSession_Reconcile_resendsUnechoedMessagesOnce(t *testing.T) {
 		sent, err := s.Send(t.Context(), "lost")
 		require.NoError(t, err)
 		require.Equal(t, mail.StateWritten, r.entry(t).State)
+		require.Eventually(t, func() bool { return len(uuidsOf(t, uuids)) == 2 }, waitFor, 10*time.Millisecond, "claude read the line before the shutdown")
 		shutdown(t, s) // the daemon goes down with the line not taken (C5)
 		r.cfg.RunnerEnv["FAKECLAUDE_ECHO"] = "1"
 		s = r.open(t) // the restart reconciles
 		require.Eventually(t, func() bool { return r.entry(t).State == mail.StateDelivered }, waitFor, 10*time.Millisecond)
+		r.awaitEvents(t, "message_in")
 		time.Sleep(200 * time.Millisecond)
 		assert.Equal(t, 1, r.countInLog(t, `"state":"queued"`))
 		assert.Equal(t, 1, r.countInLog(t, `"state":"delivered"`))
@@ -345,6 +350,7 @@ func TestSession_Reconcile_resendsUnechoedMessagesOnce(t *testing.T) {
 		_, err = s.Send(t.Context(), "replay")
 		require.NoError(t, err)
 		require.Eventually(t, func() bool { return len(uuidsOf(t, uuids)) == 3 }, waitFor, 10*time.Millisecond)
+		r.awaitEvents(t, "message_in")
 		time.Sleep(300 * time.Millisecond)
 		assert.Equal(t, 1, r.countInLog(t, sent.ID, `"state":"delivered"`), "the late echo adds no receipt")
 		assert.Len(t, r.events(t, "message_in"), 1, "and no second message_in")
@@ -383,10 +389,12 @@ func TestSession_Reconcile_resendsUnechoedMessagesOnce(t *testing.T) {
 		require.NoError(t, err)
 		two, err := s.Send(t.Context(), "two")
 		require.NoError(t, err)
+		require.Eventually(t, func() bool { return len(uuidsOf(t, uuids)) == 3 }, waitFor, 10*time.Millisecond, "claude read both lines before the shutdown")
 		shutdown(t, s)
 		r.cfg.RunnerEnv["FAKECLAUDE_ECHO"] = "1"
 		r.open(t)
 		require.Eventually(t, func() bool { return len(uuidsOf(t, uuids)) >= 5 }, waitFor, 10*time.Millisecond)
+		require.Eventually(t, func() bool { return r.countInLog(t, `"state":"delivered"`) == 2 }, waitFor, 10*time.Millisecond)
 		time.Sleep(200 * time.Millisecond)
 		got := uuidsOf(t, uuids)
 		require.Len(t, got, 5)
