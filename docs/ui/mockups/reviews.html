@@ -576,6 +576,67 @@
     </div>
   </section>
 
+  <!-- ============================================================ add by URL drawer -->
+  <section class="screen" id="reviews-add-url">
+    <header class="screen__head">
+      <h2>Reviews: review a pull request by URL</h2>
+      <p class="screen__audit">ADR 0098: a review starts from a pull request URL.</p>
+      <ul class="screen__notes">
+        <li>Opened by <code>Review a pull request…</code> in the top bar and in both empty states. The URL field has focus, and Enter submits <code>Review</code>.</li>
+        <li>A failure stays in the drawer with the text kept. An unconfigured host adds a link to Settings › Forges.</li>
+        <li>The Environment field shows only when environments are enrolled. An offline one, or one without Claude, blocks both review actions with the reason.</li>
+      </ul>
+    </header>
+    <div class="frame">
+      <div class="app" data-pane="list">
+        <nav class="rail" data-kit="rail" data-current="reviews"></nav>
+        <header class="topbar">
+          <span class="topbar__brand">Reviews</span>
+          <span class="topbar__spacer"></span>
+          <span class="topbar__status">2 repos watched · checked 2 min ago</span>
+          <button type="button" class="btn btn--neutral">Check now</button>
+        </header>
+        <aside class="list" aria-label="Pull requests">
+          <div class="list__body">
+            <div class="list__group"><h2 class="group-label">To review</h2><span class="count count--attention">2</span></div>
+            <div class="row" aria-selected="true">
+              <span class="dot" data-status="needs-input" role="img" aria-label="To review"></span>
+              <span class="row__main"><span class="row__title">#42 Add retry to sync</span><span class="row__meta">To review · bobcob7/buff-bear#42 · mira</span></span>
+            </div>
+          </div>
+        </aside>
+        <main class="main"><div class="empty"><p>Select a pull request.</p></div></main>
+        <div class="scrim scrim--light"></div>
+        <aside class="drawer" role="dialog" aria-label="Review a pull request">
+          <header class="drawer__header">
+            <button type="button" class="icon-btn drawer__close" aria-label="Cancel"><span class="icon" data-icon="close"></span></button>
+            <h2>Review a pull request</h2>
+            <button type="button" class="btn btn--primary drawer__primary">Review</button>
+          </header>
+          <div class="drawer__body stack">
+            <div class="field">
+              <label class="field__label" for="ra-url">Pull request URL</label>
+              <input id="ra-url" class="input mono" placeholder="https://github.com/owner/repo/pull/123" value="https://git.example.com/team/svc/pulls/12">
+              <span class="field__help">From GitHub or Forgejo. The host must be listed in Settings › Forges.</span>
+            </div>
+            <div class="field">
+              <label class="field__label" for="ra-env">Environment</label>
+              <select id="ra-env" class="select"><option>This machine</option></select>
+            </div>
+            <div class="alert alert--error"><span class="icon" data-icon="error"></span>The host isn’t configured. <button type="button" class="btn">Open Settings › Forges</button></div>
+          </div>
+          <footer class="drawer__footer">
+            <button type="button" class="btn">Cancel</button>
+            <button type="button" class="btn">Review with options…</button>
+            <button type="button" class="btn btn--primary">Review</button>
+          </footer>
+        </aside>
+        <footer class="statusbar" data-kit="statusbar"></footer>
+        <nav class="bottom-nav" data-kit="bottom-nav" data-current="reviews"></nav>
+      </div>
+    </div>
+  </section>
+
   <!-- ============================================================ watched drawer -->
   <section class="screen" id="reviews-watched">
     <header class="screen__head">
