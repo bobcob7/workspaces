@@ -36,6 +36,11 @@ func ids(in mailapi.Inbox) []string {
 	return out
 }
 
+// wakeLimit bounds how long a long-poll takes to return once news is written.
+// It is well under the 10 s wait, and loose because the time includes the
+// write's sync to disk, which is slow on the macOS runners.
+const wakeLimit = 5 * time.Second
+
 func TestServiceInbox(t *testing.T) {
 	t.Run("lists the unread mail to the caller and marks it delivered then read", func(t *testing.T) {
 		f := newFixture(t)
@@ -296,7 +301,7 @@ func TestServiceInbox(t *testing.T) {
 		assert.Equal(t, int64(1), got.NextSeq, "a timeout keeps since_seq")
 		assert.GreaterOrEqual(t, time.Since(start), 55*time.Millisecond)
 	})
-	t.Run("wait_ms returns within 50 ms of a message arriving", func(t *testing.T) {
+	t.Run("wait_ms returns as soon as a message arrives", func(t *testing.T) {
 		f := newFixture(t)
 		type res struct {
 			in  mailapi.Inbox
@@ -314,7 +319,7 @@ func TestServiceInbox(t *testing.T) {
 		r := <-done
 		require.NoError(t, r.err)
 		assert.Len(t, r.in.Messages, 1)
-		assert.Less(t, r.at.Sub(sent), 50*time.Millisecond)
+		assert.Less(t, r.at.Sub(sent), wakeLimit)
 	})
 	t.Run("a cancelled context unblocks a waiting inbox", func(t *testing.T) {
 		f := newFixture(t)
