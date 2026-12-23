@@ -42,10 +42,7 @@ pub async fn resolve(runner: &Runner, url: &str) -> Result<Resolved, AppError> {
         ));
     }
     let args = ["review", "resolve", "--", url].map(str::to_string);
-    let resolved: Resolved = runner.ws_json(&args).await.map_err(|mut err| {
-        err.message = err.message.replace(url, "<url>");
-        err
-    })?;
+    let resolved: Resolved = runner.ws_json(&args).await.map_err(own_error)?;
     // The host chooses the token, so the repo must be on it.
     if github::split_repo(&resolved.repo).is_none_or(|(host, _, _)| host != resolved.host) {
         return Err(AppError::new(
@@ -53,7 +50,28 @@ pub async fn resolve(runner: &Runner, url: &str) -> Result<Resolved, AppError> {
             "ws review resolve named a repo that isn't on its host",
         ));
     }
+    // The review opens this URL and the number names the pull request, so
+    // an answer without either is refused.
+    if resolved.number == 0 || !resolved.url.starts_with("https://") {
+        return Err(AppError::new(
+            "unexpected_output",
+            "ws review resolve printed a pull request that can't be read",
+        ));
+    }
     Ok(resolved)
+}
+
+/// The message `ws` gave, kept only for the codes that never hold the pasted
+/// input. Any other code may echo the URL, so it gets a fixed message, and
+/// no details are kept in any case.
+fn own_error(err: AppError) -> AppError {
+    const KEPT: [&str; 2] = ["pr_url_invalid", "host_not_configured"];
+    let message = if KEPT.contains(&err.code.as_str()) {
+        err.message
+    } else {
+        "ws review resolve failed".to_string()
+    };
+    AppError::new(&err.code, message)
 }
 
 /// Title 512 chars, branches 255, body 64 KiB, 100 review requests, cut at
@@ -188,7 +206,41 @@ mod tests {
         let err = resolve(&runner, "https://u:hunter2@h/o/r/pull/1")
             .await
             .unwrap_err();
-        assert_eq!(err.message, "bad <url>");
+        assert_eq!(err.message, "ws review resolve failed");
+    }
+
+    #[tokio::test]
+    async fn resolve_errors_drop_the_echo_of_a_padded_url_and_its_details() {
+        let padded = format!("  {URL}  ");
+        let body = format!(
+            r#"echo '{{"error":{{"code":"forge_failed","message":"no such pull request: {padded}","details":{{"url":"{padded}"}}}}}}' >&2; exit 1"#
+        );
+        let (_dir, runner) = fake_ws(&body);
+        let err = resolve(&runner, &padded).await.unwrap_err();
+        assert_eq!(err.code, "forge_failed");
+        assert_eq!(err.message, "ws review resolve failed");
+        assert_eq!(err.details, None);
+    }
+
+    #[tokio::test]
+    async fn resolve_keeps_the_message_of_a_code_that_never_holds_the_url() {
+        let body = r#"echo '{"error":{"code":"pr_url_invalid","message":"URL needs https:// and a number"}}' >&2; exit 1"#;
+        let (_dir, runner) = fake_ws(body);
+        let err = resolve(&runner, "URL").await.unwrap_err();
+        assert_eq!(err.code, "pr_url_invalid");
+        assert_eq!(err.message, "URL needs https:// and a number");
+    }
+
+    #[tokio::test]
+    async fn resolve_refuses_an_answer_with_number_zero_or_a_url_that_isnt_https() {
+        let zero = answer("github.com", "github.com/o/r").replace("\"number\":5", "\"number\":0");
+        let plain =
+            answer("github.com", "github.com/o/r").replace(URL, "http://github.com/o/r/pull/5");
+        for script in [zero, plain] {
+            let (_dir, runner) = fake_ws(&script);
+            let err = resolve(&runner, URL).await.unwrap_err();
+            assert_eq!(err.code, "unexpected_output");
+        }
     }
 
     #[tokio::test]
