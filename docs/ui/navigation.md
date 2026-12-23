@@ -66,7 +66,7 @@ on wide screens until the limit; the rest are in `⋯`.
 | Artifact | `Comment on the whole artifact` | `Copy reference` | divider, `Delete…` |
 | Wiki page | `Edit` | `Graph` | `Move…`, divider, `Delete…` |
 | Wiki (top bar) | `New page` | `Search`, `Sync` (global scope only) | `Graph`, `Check` |
-| Reviews (top bar) | — | `Check now` | `Watched repos…` |
+| Reviews (top bar) | — | `Check now`, `Review a pull request…` | `Watched repos…` |
 
 The view switch of an agent (Conversation, Terminal, Shell) is not an
 action: it is a `Tabs` control under the pane header ([components](components.md#tabs-and-segmentedcontrol)).
