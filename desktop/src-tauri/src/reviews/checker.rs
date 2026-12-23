@@ -2887,6 +2887,39 @@ esac"#
     }
 
     #[tokio::test]
+    async fn an_added_pull_request_is_compared_with_reviews_on_its_environment() {
+        let dir = added_programs(&open_view(), &config_answer(CONFIG_DEFAULT));
+        let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
+        let checker = Checker::default();
+        add(&checker, &deps).await.unwrap();
+        checker.set_configured(vec![ConfiguredHost {
+            name: "github.com".to_string(),
+            kind: forge::ForgeChoice::Auto,
+        }]);
+        let review = crate::reviews::view::tests::recorded(
+            38,
+            crate::reviews::view::tests::OLD,
+            crate::model::Status::Done,
+            "2026-10-24T10:00:00Z",
+        );
+        change_added(&deps, |a| a.environment = Some("linux-server".to_string()));
+        let entries = [review];
+        checker
+            .compare_out_of_date(&deps.runner, &entries, &deps.store.get(), true)
+            .await;
+        assert!(!gh_log(&dir).contains("compare"), "{}", gh_log(&dir));
+        change_added(&deps, |a| a.environment = None);
+        checker
+            .compare_out_of_date(&deps.runner, &entries, &deps.store.get(), true)
+            .await;
+        assert!(
+            gh_log(&dir).contains("compare/a41c9f2d"),
+            "{}",
+            gh_log(&dir)
+        );
+    }
+
+    #[tokio::test]
     async fn an_added_github_pull_request_is_compared_on_a_configured_host_only() {
         let dir = added_programs(&open_view(), &config_answer(CONFIG_DEFAULT));
         let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
@@ -2899,11 +2932,6 @@ esac"#
             gh_log(&dir)
         );
         assert!(checker.view(&deps.store).prs[0].new_commits.is_some());
-        // The review is on this machine, not where this one now runs.
-        change_added(&deps, |a| a.environment = Some("linux-server".to_string()));
-        std::fs::remove_file(dir.path().join("gh.log")).unwrap();
-        Checker::default().check(&deps).await;
-        assert!(!gh_log(&dir).contains("compare"), "{}", gh_log(&dir));
         for config in [config_answer(CONFIG_FORGEJO), "exit 1".to_string()] {
             let (dir, _) = add_then_check(&config, &gh_viewing(&open_view())).await;
             assert!(!gh_log(&dir).contains("compare"), "{config}");
