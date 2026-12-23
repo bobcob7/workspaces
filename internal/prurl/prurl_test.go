@@ -46,6 +46,7 @@ func TestParse(t *testing.T) {
 			{"PULL is any case", "https://github.com/o/r/PULL/5", "https://github.com/o/r/pull/5", GitHub},
 			{"largest number", "https://github.com/o/r/pull/2147483647", "https://github.com/o/r/pull/2147483647", GitHub},
 			{"exactly 2048 bytes", longQuery(maxLength), "https://github.com/o/r/pull/5", GitHub},
+			{"eight path segments", "https://github.com/o/r/pull/1/a/b/c/d", "https://github.com/o/r/pull/1", GitHub},
 		}
 		for _, tc := range tests {
 			t.Run(tc.name, func(t *testing.T) {
@@ -82,6 +83,11 @@ func TestParse(t *testing.T) {
 			{"negative number", "https://github.com/o/r/pull/-1", ErrInvalid},
 			{"number past int32", "https://github.com/o/r/pull/2147483648", ErrInvalid},
 			{"number with a suffix", "https://github.com/o/r/pull/1.diff", ErrInvalid},
+			{"pulls on github.com in upper case", "https://GitHub.COM/o/r/pulls/1", ErrInvalid},
+			{"pulls on a GitHub host with a port", "https://ghe.example.com:3000/o/r/pulls/1", ErrInvalid},
+			{"repo name ends in .GIT", "https://github.com/o/r.GIT/pull/1", ErrInvalid},
+			{"semicolon in a tail segment", "https://github.com/o/r/pull/1/a;b", ErrInvalid},
+			{"dot segment in the tail", "https://github.com/o/r/pull/1/./x", ErrInvalid},
 			{"pulls on GitHub", "https://github.com/o/r/pulls/1", ErrInvalid},
 			{"pull on a Forgejo host", "https://git.example.org/o/r/pull/1", ErrInvalid},
 			{"issue URL", "https://github.com/o/r/issues/1", ErrInvalid},
@@ -131,6 +137,7 @@ func TestParse(t *testing.T) {
 			{"https://github.com/o/r/pull/2147483648", "1 to 2147483647"},
 			{"https://github.com/o/r/pull/1.diff", "1 to 2147483647"},
 			{"https://github.com/o/r.git/pull/1", ".git"},
+			{"https://a.b:443:443/o/r/pull/1", "more than one port"},
 			{"https://github.com/o/r/pulls/1", "this host uses"},
 			{"https://github.com/o/r/pull/1/a/b/c/d/e", "path of a pull request"},
 			{"https://github.com/o/r/pull", "path of a pull request"},
@@ -155,6 +162,18 @@ func TestParse(t *testing.T) {
 		_, err := Parse("https://ghe.example.com:3001/o/r/issues/1", testHosts())
 		require.ErrorIs(t, err, ErrHostNotConfigured)
 	})
+	t.Run("a configured host matches in any case", func(t *testing.T) {
+		hosts := []config.Host{{Name: "Git.Example.ORG", Kind: config.KindForgejo}}
+		ref, err := Parse("https://git.example.org/o/r/pulls/5", hosts)
+		require.NoError(t, err)
+		assert.Equal(t, "https://git.example.org/o/r/pulls/5", ref.URL())
+		assert.Equal(t, Forgejo, ref.Forge)
+	})
+	t.Run("a second port is refused even on a configured host", func(t *testing.T) {
+		hosts := []config.Host{{Name: "a.b:443", Kind: config.KindAuto}}
+		_, err := Parse("https://a.b:443:443/o/r/pull/1", hosts)
+		require.ErrorIs(t, err, ErrInvalid)
+	})
 }
 
 func TestIs(t *testing.T) {
@@ -172,6 +191,8 @@ func TestIs(t *testing.T) {
 		{"clone URL", "https://github.com/o/r.git", false},
 		{"short name", "buff-bear", false},
 		{"owner/name with a ref", "o/r@pull/5", false},
+		{"clone URL with a ref", "https://github.com/o/r.git@refs/pull/5/head", false},
+		{"repo name with a ref", "https://github.com/o/r@fix/pull/2-crash", false},
 		{"fourth segment not a number", "https://github.com/o/r/pull/x", false},
 		{"issue URL", "https://github.com/o/r/issues/1", false},
 		{"empty", "", false},
@@ -203,8 +224,23 @@ func TestRef_Spec(t *testing.T) {
 		ref := Ref{ID: mustID(t, "ghe.example.com:3000", "o", "r"), Number: 1, Forge: GitHub}
 		assert.Equal(t, "https://ghe.example.com:3000/o/r.git", ref.Spec())
 	})
+	t.Run("a host with no dot is a clone URL", func(t *testing.T) {
+		for host, want := range map[string]string{
+			"forge":     "https://forge/o/r.git",
+			"localhost": "https://localhost/o/r.git",
+		} {
+			ref := Ref{ID: mustID(t, host, "o", "r"), Number: 1, Forge: GitHub}
+			assert.Equal(t, want, ref.Spec())
+		}
+	})
 	t.Run("repo.ParseSpec reads it back to the same id", func(t *testing.T) {
-		for _, id := range []repo.ID{mustID(t, "github.com", "o", "r"), mustID(t, "ghe.example.com:3000", "o", "r")} {
+		ids := []repo.ID{
+			mustID(t, "github.com", "o", "r"),
+			mustID(t, "ghe.example.com:3000", "o", "r"),
+			mustID(t, "forge", "o", "r"),
+			mustID(t, "localhost", "o", "r"),
+		}
+		for _, id := range ids {
 			ref := Ref{ID: id, Number: 1, Forge: GitHub}
 			sp, err := repo.ParseSpec(ref.Spec())
 			require.NoError(t, err)
