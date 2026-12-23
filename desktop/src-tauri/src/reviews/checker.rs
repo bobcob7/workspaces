@@ -485,7 +485,7 @@ impl Checker {
             .read_remote_runs(deps, &listing.entries, &mut warnings)
             .await;
         let entries = self.review_entries();
-        self.compare_out_of_date(&deps.runner, &entries, &state, hosts_read)
+        self.compare_out_of_date(&deps.runner, &entries, &state)
             .await;
         warnings.extend(self.auto_review(deps, &entries, &skipped).await);
         self.with_state(|s| s.warnings = warnings);
@@ -695,13 +695,7 @@ impl Checker {
 
     /// Counts the commits pushed since each out-of-date review, once per
     /// pair of commits.
-    async fn compare_out_of_date(
-        &self,
-        runner: &Runner,
-        entries: &[Entry],
-        state: &StateFile,
-        hosts_read: bool,
-    ) {
+    async fn compare_out_of_date(&self, runner: &Runner, entries: &[Entry], state: &StateFile) {
         let wanted: BTreeSet<CompareKey> = self
             .with_state(|s| {
                 let listed = s
@@ -715,7 +709,7 @@ impl Checker {
                     .reviews
                     .added
                     .iter()
-                    .filter(|a| hosts_read && a.forge == ForgeKind::Github)
+                    .filter(|a| a.forge == ForgeKind::Github)
                     .filter(|a| host_problem(s, &a.repo).is_ok())
                     .map(|a| (&a.repo, &a.pr));
                 listed
@@ -2628,6 +2622,47 @@ esac"#
     }
 
     #[tokio::test]
+    async fn a_check_leaves_what_a_watched_repo_lists_to_the_listing() {
+        let dir = added_programs(&open_view(), &config_answer(CONFIG_DEFAULT));
+        let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
+        add(&Checker::default(), &deps).await.unwrap();
+        let listed = PRS.replace("\"number\":42", "\"number\":38");
+        std::fs::write(
+            dir.path().join("gh"),
+            format!(
+                "#!/bin/sh\n{}\n",
+                gh_viewing(&open_view()).replace("echo '[]'", &format!("echo '{listed}'"))
+            ),
+        )
+        .unwrap();
+        deps.store
+            .update(|d| {
+                d.reviews.set_watch(
+                    ADDED_REPO,
+                    RepoWatch {
+                        watch: true,
+                        ..RepoWatch::default()
+                    },
+                )
+            })
+            .unwrap();
+        std::fs::write(
+            dir.path().join("ws"),
+            std::fs::read_to_string(dir.path().join("ws"))
+                .unwrap()
+                .replace(r#"{"repos":[]}"#, WATCHED_CACHE),
+        )
+        .unwrap();
+        std::fs::remove_file(dir.path().join("gh.log")).unwrap();
+        let checker = Checker::default();
+        checker.check(&deps).await;
+        assert_eq!(views(&dir), 0, "{}", gh_log(&dir));
+        let view = checker.view(&deps.store);
+        assert_eq!(view.prs.len(), 1);
+        assert!(!view.prs[0].added);
+    }
+
+    #[tokio::test]
     async fn add_url_passes_on_a_full_list_and_restores_nothing() {
         let dir = added_programs(&open_view(), &config_answer(CONFIG_DEFAULT));
         let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
@@ -2905,12 +2940,12 @@ esac"#
         change_added(&deps, |a| a.environment = Some("linux-server".to_string()));
         let entries = [review];
         checker
-            .compare_out_of_date(&deps.runner, &entries, &deps.store.get(), true)
+            .compare_out_of_date(&deps.runner, &entries, &deps.store.get())
             .await;
         assert!(!gh_log(&dir).contains("compare"), "{}", gh_log(&dir));
         change_added(&deps, |a| a.environment = None);
         checker
-            .compare_out_of_date(&deps.runner, &entries, &deps.store.get(), true)
+            .compare_out_of_date(&deps.runner, &entries, &deps.store.get())
             .await;
         assert!(
             gh_log(&dir).contains("compare/a41c9f2d"),
