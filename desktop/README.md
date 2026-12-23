@@ -124,6 +124,15 @@ A window onto your `ws` workspaces and their Claude Code agents, like
   ![Loops grouped by environment](docs/loops-environments.png)
   ![New loop with an Environment field](docs/loop-new-environment.png)
   ![Confirming a script on a remote](docs/loop-confirm-script.png)
+- **Review a pull request by URL**: `Review a pull request…` in Reviews takes
+  a GitHub or Forgejo pull request URL, on a host listed in Settings ›
+  Forges, whatever repos are watched
+  ([ADR 0098](../docs/adrs/0098-review-by-pull-request-url.md)). `Review`
+  adds the pull request and starts a review unless one covers its head or it
+  is merged or closed; `Review with options…` continues in the Start review
+  drawer. It's listed as `Added by URL`. From a repo you don't watch, its
+  Claude settings and hooks aren't loaded, `bypassPermissions` isn't offered,
+  and no fix agent is started.
 - **Ask about a pull request**: Ask Claude, on any pull request in
   Reviews, starts an agent in a new workspace at the PR's head commit
   (`ask-<repo>-<n>-<sha7>`). With a `ws` that has `review context`,
