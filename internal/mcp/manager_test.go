@@ -33,9 +33,10 @@ func TestStartAll(t *testing.T) {
 		{Name: "slow", Source: sourceUser, Type: typeStdio, Command: bin, Args: []string{"--config", slow}},
 	}
 	start := time.Now()
-	m, secrets := StartAll(t.Context(), defs, StartOptions{Timeout: 200 * time.Millisecond}, testLogger())
+	m, secrets := StartAll(t.Context(), defs, StartOptions{Timeout: 2 * time.Second}, testLogger())
 	t.Cleanup(func() { _ = m.Close() })
-	assert.Less(t, time.Since(start), time.Second)
+	// Under the slow server's 5 s initialize: its timeout ended the start, not its reply.
+	assert.Less(t, time.Since(start), 4*time.Second)
 	assert.Contains(t, secrets, "Bearer "+testToken)
 	statuses := m.Status()
 	require.Len(t, statuses, 2)

@@ -40,8 +40,10 @@ type termFixture struct {
 	afterOpen func()
 	// silentClose makes the agent record terminal.close but never answer it.
 	silentClose atomic.Bool
-	other       *envtest.Client
-	otherID     string
+	// closesAnswered counts the terminal.close requests the agent has finished answering.
+	closesAnswered atomic.Int64
+	other          *envtest.Client
+	otherID        string
 }
 
 func newTermFixture(t *testing.T) *termFixture {
@@ -108,6 +110,9 @@ func (f *termFixture) answer(t *testing.T) func(envproto.Message) {
 			QoS:             1,
 			CorrelationData: msg.CorrelationData,
 		}))
+		if req.Op == envproto.OpTerminalClose {
+			f.closesAnswered.Add(1)
+		}
 		if req.Op == envproto.OpTerminalOpen && f.afterOpen != nil {
 			f.afterOpen()
 		}
