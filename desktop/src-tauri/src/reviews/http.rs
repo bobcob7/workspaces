@@ -9,6 +9,8 @@ use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_REDIRECTS: usize = 3;
+/// The largest answer read from a forge: 16 MiB.
+const MAX_BODY: usize = 16 * 1024 * 1024;
 
 /// A boxed future that borrows from `'a`, as a trait method can return.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -33,8 +35,8 @@ pub trait Http: Send + Sync {
 }
 
 /// The production client: reqwest with rustls, a 20 s timeout per request,
-/// and redirects followed only up to three times and only to the first
-/// request's host.
+/// redirects followed only up to three times and only to the first
+/// request's host, and answers larger than 16 MiB refused.
 pub struct ReqwestHttp {
     client: reqwest::Client,
 }
@@ -79,16 +81,18 @@ impl Http for ReqwestHttp {
             if let Some(token) = token {
                 request = request.header(reqwest::header::AUTHORIZATION, format!("token {token}"));
             }
-            let response = request.send().await.map_err(|e| transport_error(url, e))?;
+            let mut response = request.send().await.map_err(|e| transport_error(url, e))?;
             let status = response.status().as_u16();
-            let body = response
-                .bytes()
+            let host = host_and_port(url);
+            let mut body = Vec::new();
+            while let Some(chunk) = response
+                .chunk()
                 .await
-                .map_err(|e| transport_error(url, e))?;
-            Ok(HttpResponse {
-                status,
-                body: body.to_vec(),
-            })
+                .map_err(|e| transport_error(url, e))?
+            {
+                push_chunk(&host, &mut body, &chunk)?;
+            }
+            Ok(HttpResponse { status, body })
         })
     }
 }
@@ -100,6 +104,20 @@ fn transport_error(url: &str, error: reqwest::Error) -> AppError {
         "forge_failed",
         format!("{}: {}", host_and_port(url), error.without_url()),
     )
+}
+
+/// Appends `chunk` to `body`, or fails with `forge_failed` once the answer
+/// would pass `MAX_BODY`. Reading stops there, so a huge answer never fills
+/// memory.
+fn push_chunk(host: &str, body: &mut Vec<u8>, chunk: &[u8]) -> Result<(), AppError> {
+    if body.len().saturating_add(chunk.len()) > MAX_BODY {
+        return Err(AppError::new(
+            "forge_failed",
+            format!("{host}: the answer is too large"),
+        ));
+    }
+    body.extend_from_slice(chunk);
+    Ok(())
 }
 
 /// The URL's host, with its port when it has one.
@@ -185,5 +203,34 @@ impl Http for FakeHttp {
             )),
         };
         Box::pin(std::future::ready(answer))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn push_chunk_appends_within_the_limit() {
+        let mut body = Vec::new();
+        push_chunk("git.example.com", &mut body, b"abc").unwrap();
+        push_chunk("git.example.com", &mut body, b"def").unwrap();
+        assert_eq!(body, b"abcdef");
+    }
+
+    #[test]
+    fn push_chunk_accepts_an_answer_of_exactly_max_body() {
+        let mut body = vec![0u8; MAX_BODY - 1];
+        push_chunk("git.example.com", &mut body, b"x").unwrap();
+        assert_eq!(body.len(), MAX_BODY);
+    }
+
+    #[test]
+    fn push_chunk_refuses_an_answer_over_max_body() {
+        let mut body = vec![0u8; MAX_BODY];
+        let error = push_chunk("git.example.com", &mut body, b"x").unwrap_err();
+        assert_eq!(error.code, "forge_failed");
+        assert_eq!(error.message, "git.example.com: the answer is too large");
+        assert_eq!(body.len(), MAX_BODY);
     }
 }
