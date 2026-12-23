@@ -201,7 +201,7 @@ describe("StartReviewDialog", () => {
       const [first, ...rest] = view.repos;
       store.dispatch(fetchReviews.fulfilled({ ...view, repos: [{ ...first!, environment: repoEnvironment ?? undefined }, ...rest] }, "req"));
       renderWithStore(<StartReviewDialog />, store);
-      await store.dispatch(openStartDialog(pullRequest()));
+      await store.dispatch(openStartDialog(pullRequest({ environment: repoEnvironment ?? "local" })));
     };
     const remoteApi = (overrides: Partial<Api> = {}): Api =>
       fakeApi({ reviewsPlan: vi.fn(async () => reviewPlan({ environment: "linux-server" })), ...overrides });
@@ -311,5 +311,18 @@ describe("StartReviewDialog", () => {
       await userEvent.click(await screen.findByLabelText("Permission mode"));
       expect(screen.getByRole("option", { name: "bypassPermissions" })).toBeInTheDocument();
     });
+  });
+});
+
+describe("StartReviewDialog for an isolated review", () => {
+  it("doesn't offer bypassPermissions", async () => {
+    const plan = reviewPlan({ isolated: true, permissionMode: "bypassPermissions" });
+    const store = testStore({ api: fakeApi({ reviewsPlan: vi.fn(async () => plan) }) });
+    store.dispatch(fetchReviews.fulfilled(reviewsView(), "req"));
+    await store.dispatch(openStartDialog(pullRequest()));
+    renderWithStore(<StartReviewDialog />, store);
+    await userEvent.click(screen.getByRole("combobox", { name: /Permission mode/ }));
+    expect(screen.queryByRole("option", { name: "bypassPermissions" })).not.toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "default" })).toHaveAttribute("aria-selected", "true");
   });
 });
