@@ -55,9 +55,11 @@ func (r Ref) URL() string {
 }
 
 // Spec is a repo spec for ID that repo.ParseSpec reads back to the same ID:
-// ID.String(), or ID.UpstreamURL() when the host has a port.
+// ID.String() for a host with a dot and no port, or ID.UpstreamURL() when the
+// host has a port or no dot (forge, localhost), which a host/owner/name spec
+// can't name.
 func (r Ref) Spec() string {
-	if strings.Contains(r.ID.Host, ":") {
+	if strings.Contains(r.ID.Host, ":") || !strings.Contains(r.ID.Host, ".") {
 		return r.ID.UpstreamURL()
 	}
 	return r.ID.String()
@@ -73,14 +75,16 @@ func (r Ref) form() string {
 
 // Is reports whether s should be parsed as a pull request URL, not a repo
 // spec: http(s)://, the third path segment "pull" or "pulls" in any case, and
-// the fourth starting with a digit. It doesn't validate.
+// the fourth starting with a digit. Neither of the first two segments may
+// hold an "@", which marks a clone URL with a ref. It doesn't validate.
 func Is(s string) bool {
 	scheme, rest, ok := cutScheme(strings.Trim(s, asciiSpace))
 	if !ok || (scheme != "https" && scheme != "http") {
 		return false
 	}
 	segs := strings.Split(pathOf(rest), "/")
-	return len(segs) >= minSegments && isPullSegment(segs[2]) && startsWithDigit(segs[3])
+	return len(segs) >= minSegments && isPullSegment(segs[2]) && startsWithDigit(segs[3]) &&
+		!strings.Contains(segs[0], "@") && !strings.Contains(segs[1], "@")
 }
 
 // Parse reads raw as a pull request URL on one of hosts (ADR 0098). It checks
@@ -194,6 +198,9 @@ func parseHost(authority string, hosts []config.Host) (config.Host, error) {
 	}
 	if strings.ContainsAny(authority, "[]") {
 		return config.Host{}, invalid("it has an IPv6 address")
+	}
+	if strings.Count(authority, ":") > 1 {
+		return config.Host{}, invalid("it has more than one port")
 	}
 	name := strings.ToLower(strings.TrimSuffix(authority, ":443"))
 	if strings.HasSuffix(name, ".") {
