@@ -2,6 +2,7 @@
 
 ```
 ws review start [--pr <n>] [--profile <p>[:<model>]]... [--auto <p>[:<model>]]... [--requester <id>|none] [--name <name>] [--offline] [--json] <spec> [-- <claude args>... [<focus>]]
+ws review resolve [--json] <pr-url>
 ws review wait [--timeout <duration>] [--json] <id>
 ws review report [--format json|markdown|html] [--decided comment|fix|skip] [--json] (<id> | --repo <repo> --ref <sha>)
 ws review context --repo <repo> --pr <n> --out <dir> [--head <sha>] [--finding <id>]... [--json]

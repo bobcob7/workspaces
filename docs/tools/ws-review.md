@@ -9,6 +9,7 @@ check, store, and explain review documents.
 ```
 # requesters
 ws review start [OPTIONS] <SPEC> [-- <CLAUDE ARGS>... [<FOCUS>]]
+ws review resolve [--json] <PR-URL>
 ws review wait [--timeout <DURATION>] <ID>
 ws review report [--format json|markdown|html] [--decided comment|fix|skip] (<ID> | --repo <REPO> --ref <SHA>)
 ws review list [--repo <REPO>] [--pr <N>]
@@ -46,6 +47,14 @@ requester's: an agent that wants its pull request reviewed, or the
 desktop app. `prime`,
 `describe`, and `submit` are the reviewer's, and run inside a review
 workspace; outside one they fail with `review_not_found`.
+
+### `ws review resolve`
+
+Reads a pull request URL with no request, so it works offline, and prints
+its canonical form. With `--json` it prints the host, forge, repo id and
+number. The host must be one of the configured hosts; any other is refused,
+so no token is sent to it. The desktop app reads a pasted link this way.
+See `ws llm review resolve`.
 
 ### `ws review start`
 

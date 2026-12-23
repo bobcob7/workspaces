@@ -99,6 +99,7 @@ func guideTopicsFromReview() []string {
 	topics := []string{
 		"review",
 		"review start",
+		"review resolve",
 		"review wait",
 		"review report",
 		"review context",
