@@ -273,6 +273,37 @@ func TestSeedOverlay(t *testing.T) {
 		require.True(t, ok)
 		assert.Equal(t, []string{f.root}, mapKeys(projects))
 	})
+	t.Run("keeps a trusted keep directory below the root, and only that one", func(t *testing.T) {
+		t.Parallel()
+		f := newOverlayFixture(t)
+		mine, other := filepath.Join(f.root, "mine"), filepath.Join(f.root, "other")
+		f.writeGlobal(t, map[string]any{
+			"projects": map[string]any{
+				f.root: map[string]any{"hasTrustDialogAccepted": true},
+				mine:   map[string]any{"hasTrustDialogAccepted": true, "allowedTools": []string{}},
+				other:  map[string]any{"hasTrustDialogAccepted": true},
+			},
+		})
+		require.NoError(t, SeedOverlay(f.overlay, f.base, false, f.globalConfig, f.root, mine, ""))
+		projects, ok := f.readOverlayConfig(t)["projects"].(map[string]any)
+		require.True(t, ok)
+		assert.ElementsMatch(t, []string{f.root, mine}, mapKeys(projects))
+	})
+	t.Run("drops a keep directory that isn't trusted", func(t *testing.T) {
+		t.Parallel()
+		f := newOverlayFixture(t)
+		mine := filepath.Join(f.root, "mine")
+		f.writeGlobal(t, map[string]any{
+			"projects": map[string]any{
+				f.root: map[string]any{"hasTrustDialogAccepted": true},
+				mine:   map[string]any{"hasTrustDialogAccepted": false},
+			},
+		})
+		require.NoError(t, SeedOverlay(f.overlay, f.base, false, f.globalConfig, f.root, mine))
+		projects, ok := f.readOverlayConfig(t)["projects"].(map[string]any)
+		require.True(t, ok)
+		assert.Equal(t, []string{f.root}, mapKeys(projects))
+	})
 	t.Run("writes {} without a global config", func(t *testing.T) {
 		t.Parallel()
 		f := newOverlayFixture(t)

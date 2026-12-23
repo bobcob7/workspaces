@@ -62,6 +62,7 @@ type workspaceStore interface {
 	RecordRunnerSession(id, runnerSessionID string) error
 	RecordAgentSession(id string, a workspace.AgentSession) error
 	RecordTrust(id, dir string, createdEntry bool) error
+	Trust(id string) (workspace.Trust, error)
 	Remove(id string, opts workspace.RemoveOptions) error
 	Rename(id, name string) (workspace.Workspace, error)
 	SetHidden(id string, hidden bool) (workspace.Workspace, error)

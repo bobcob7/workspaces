@@ -1087,6 +1087,9 @@ var _ workspaceStore = &workspaceStoreMock{}
 //			SetHiddenFunc: func(id string, hidden bool) (workspace.Workspace, error) {
 //				panic("mock out the SetHidden method")
 //			},
+//			TrustFunc: func(id string) (workspace.Trust, error) {
+//				panic("mock out the Trust method")
+//			},
 //			UsesBranchFunc: func(id string, name string, owner string) (bool, error) {
 //				panic("mock out the UsesBranch method")
 //			},
@@ -1135,6 +1138,9 @@ type workspaceStoreMock struct {
 
 	// SetHiddenFunc mocks the SetHidden method.
 	SetHiddenFunc func(id string, hidden bool) (workspace.Workspace, error)
+
+	// TrustFunc mocks the Trust method.
+	TrustFunc func(id string) (workspace.Trust, error)
 
 	// UsesBranchFunc mocks the UsesBranch method.
 	UsesBranchFunc func(id string, name string, owner string) (bool, error)
@@ -1220,6 +1226,11 @@ type workspaceStoreMock struct {
 			// Hidden is the hidden argument value.
 			Hidden bool
 		}
+		// Trust holds details about calls to the Trust method.
+		Trust []struct {
+			// ID is the id argument value.
+			ID string
+		}
 		// UsesBranch holds details about calls to the UsesBranch method.
 		UsesBranch []struct {
 			// ID is the id argument value.
@@ -1251,6 +1262,7 @@ type workspaceStoreMock struct {
 	lockRemove              sync.RWMutex
 	lockRename              sync.RWMutex
 	lockSetHidden           sync.RWMutex
+	lockTrust               sync.RWMutex
 	lockUsesBranch          sync.RWMutex
 	lockUsesCommit          sync.RWMutex
 	lockWarnings            sync.RWMutex
@@ -1640,6 +1652,38 @@ func (mock *workspaceStoreMock) SetHiddenCalls() []struct {
 	mock.lockSetHidden.RLock()
 	calls = mock.calls.SetHidden
 	mock.lockSetHidden.RUnlock()
+	return calls
+}
+
+// Trust calls TrustFunc.
+func (mock *workspaceStoreMock) Trust(id string) (workspace.Trust, error) {
+	if mock.TrustFunc == nil {
+		panic("workspaceStoreMock.TrustFunc: method is nil but workspaceStore.Trust was just called")
+	}
+	callInfo := struct {
+		ID string
+	}{
+		ID: id,
+	}
+	mock.lockTrust.Lock()
+	mock.calls.Trust = append(mock.calls.Trust, callInfo)
+	mock.lockTrust.Unlock()
+	return mock.TrustFunc(id)
+}
+
+// TrustCalls gets all the calls that were made to Trust.
+// Check the length with:
+//
+//	len(mockedworkspaceStore.TrustCalls())
+func (mock *workspaceStoreMock) TrustCalls() []struct {
+	ID string
+} {
+	var calls []struct {
+		ID string
+	}
+	mock.lockTrust.RLock()
+	calls = mock.calls.Trust
+	mock.lockTrust.RUnlock()
 	return calls
 }
 

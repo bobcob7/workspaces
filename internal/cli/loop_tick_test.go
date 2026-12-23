@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"path/filepath"
 	"testing"
 	"time"
@@ -53,6 +54,7 @@ func newTickEnv(t *testing.T) *tickEnv {
 	}
 	e.store.RecordSessionFunc = func(string, workspace.SessionKind, string) error { return nil }
 	e.store.RecordAgentSessionFunc = func(string, workspace.AgentSession) error { return nil }
+	e.store.TrustFunc = func(string) (workspace.Trust, error) { return workspace.Trust{}, fs.ErrNotExist }
 	e.store.RemoveFunc = func(string, workspace.RemoveOptions) error { return nil }
 	e.claude = &claudeClientMock{
 		TrustFunc: func(context.Context, string, string, func(string, bool) error) error { return nil },

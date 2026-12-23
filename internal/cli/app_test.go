@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -803,6 +804,7 @@ func newClaudeEnv(t *testing.T) *claudeEnv {
 			return e.ws, lock, nil
 		},
 		RecordAgentSessionFunc: func(string, workspace.AgentSession) error { return nil },
+		TrustFunc:              func(string) (workspace.Trust, error) { return workspace.Trust{}, fs.ErrNotExist },
 		RemoveFunc:             func(string, workspace.RemoveOptions) error { return nil },
 		WarningsFunc:           func() []string { return nil },
 		ContainingFunc: func(string) (workspace.Workspace, error) {

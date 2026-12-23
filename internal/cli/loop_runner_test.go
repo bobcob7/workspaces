@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"io/fs"
 	"strings"
 	"testing"
 	"time"
@@ -212,6 +213,7 @@ func newRunnerTickEnv(t *testing.T) (*tickEnv, *runnerEnv) {
 	e.data = withLoopData(t, e.app)
 	e.store.RecordSessionFunc = func(string, workspace.SessionKind, string) error { return nil }
 	e.store.RecordAgentSessionFunc = func(string, workspace.AgentSession) error { return nil }
+	e.store.TrustFunc = func(string) (workspace.Trust, error) { return workspace.Trust{}, fs.ErrNotExist }
 	e.claude = &claudeClientMock{
 		TrustFunc: func(context.Context, string, string, func(string, bool) error) error { return nil },
 		CheckFunc: func(context.Context) error { return nil },

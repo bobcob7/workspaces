@@ -76,3 +76,12 @@ func (s *Store) readTrust(id string) (Trust, error) {
 func (s *Store) trustPath(id string) string {
 	return filepath.Join(s.stateOf(id), "trust")
 }
+
+// Trust is workspace id's trust record, or an error wrapping fs.ErrNotExist
+// when ws added no trust for it.
+func (s *Store) Trust(id string) (Trust, error) {
+	if !validID(id) {
+		return Trust{}, fmt.Errorf("%w: %q", ErrNotFound, id)
+	}
+	return s.readTrust(id)
+}
