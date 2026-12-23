@@ -191,7 +191,7 @@ func TestTerminal_Hardening(t *testing.T) {
 	})
 	t.Run("a terminal abandoned after the agent replied ok is closed on the agent", func(t *testing.T) {
 		f := newTermFixture(t)
-		closes := 0
+		var closes int64
 		abandoned := false
 		for range 100 {
 			ctx, cancel := context.WithCancel(t.Context())
@@ -206,15 +206,9 @@ func TestTerminal_Hardening(t *testing.T) {
 			break
 		}
 		require.True(t, abandoned, "the open call never ended with the reply registered")
-		require.Eventually(t, func() bool {
-			n := 0
-			for _, op := range f.sentOps() {
-				if op == envproto.OpTerminalClose {
-					n++
-				}
-			}
-			return n > closes
-		}, termWait, time.Millisecond)
+		// Wait for the reply, not just the request: the close is asynchronous, and the
+		// agent's handler fails the test if it is still publishing after cleanup.
+		require.Eventually(t, func() bool { return f.closesAnswered.Load() > closes }, termWait, time.Millisecond)
 		assert.Zero(t, f.c.terminalCount())
 	})
 	t.Run("gaps inside the window arm one trailing redraw, and it opens a new window", func(t *testing.T) {
