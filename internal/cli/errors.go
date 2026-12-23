@@ -50,6 +50,10 @@ const (
 	codeGhMissing          errorCode = "gh_missing"
 	codeGhAuth             errorCode = "gh_auth"
 	codePRNotFound         errorCode = "pr_not_found"
+	// From ADR 0098: a pull request URL that doesn't parse, and a host that
+	// isn't in the configured hosts.
+	codePRURLInvalid      errorCode = "pr_url_invalid"
+	codeHostNotConfigured errorCode = "host_not_configured"
 	// From ADR 0040.
 	codeFindingNotFound errorCode = "finding_not_found"
 	// From ADR 0042.
@@ -201,12 +205,12 @@ func (c errorCode) exitCode() int {
 		return exitFailed
 	case codeUsage, codeSpecInvalid, codeNameInvalid, codeProfileUnknown, codeProfileInvalid, codeOutsideWorkspace,
 		codeLoopInvalid, codeResultInvalid, codeResultMismatch, codeMessageTooLarge, codeRoleInvalid, codeConfigKeyUnknown, codeConfigValueInvalid,
-		codeMemoryInvalid, codeProgressInvalid, codeArtifactInvalid, codeWikiInvalid, codeWrongDirection:
+		codeMemoryInvalid, codeProgressInvalid, codeArtifactInvalid, codeWikiInvalid, codeWrongDirection, codePRURLInvalid:
 		return exitUsage
 	case codeRepoNotFound, codeRepoAmbiguous, codeRefNotFound, codeWorkspaceNotFound,
 		codeReviewNotFound, codePRNotFound, codeFindingNotFound, codeLoopNotFound, codeRoleUnknown,
 		codeMemoryNotFound, codeEndpointUnknown, codeModelNotServed, codeEnvironmentUnknown, codeArtifactUnknown,
-		codeAnchorNotFound, codeWikiUnknown, codeNoMessage:
+		codeAnchorNotFound, codeWikiUnknown, codeNoMessage, codeHostNotConfigured:
 		return exitNotFound
 	case codeWorkspaceExists, codeShellRunning, codeWorkspaceBusy, codeSessionMismatch,
 		codeProfileExists, codeProfileBuiltin, codeChildKept, codeNotDescendant, codeLoopExists,
@@ -243,7 +247,7 @@ func (c errorCode) known() bool {
 		codeArtifactUnreachable, codeAnchorNotFound, codePlatformUnsupported, codeEnvironmentOutOfScope,
 		codeWikiInvalid, codeWikiUnknown, codeWikiForbidden, codeWikiUnreachable,
 		codeWikiExists, codeWikiConflict, codeWikiFull, codeNotInTree, codeNoParent, codeCallerMismatch, codeRateLimited,
-		codeTooManyOpen, codeMailboxFull, codeNoMessage, codeAlreadyAnswered, codeNotAQuestion, codeWrongDirection, codePersonOnly:
+		codeTooManyOpen, codeMailboxFull, codeNoMessage, codeAlreadyAnswered, codeNotAQuestion, codeWrongDirection, codePersonOnly, codePRURLInvalid, codeHostNotConfigured:
 		return true
 	}
 	return false
