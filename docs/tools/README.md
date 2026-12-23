@@ -53,6 +53,10 @@ $ ws shell buff-bear@main
 $ ws review start --pr 42 buff-bear
 $ ws review wait review-buff-bear-42-3f2a9c1-d8efb24f
 
+# An agent gets a pull request URL reviewed, then waits for the report
+$ ws machine review start https://github.com/bobcob7/buff-bear/pull/42
+$ ws machine review wait review-buff-bear-42-3f2a9c1-d8efb24f
+
 # After a reboot
 $ ws restore
 

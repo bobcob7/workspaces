@@ -16,7 +16,10 @@ sessions, so Claude Code's own commands work on them: `claude agents`,
   run them, even when one seems to do what you need.
 - The one exception is `ws review`: to get a pull request reviewed, run
   `ws review start --json --pr <n> <repo>` and run its `wait_command` as a
-  background command; see `ws llm review`. A reviewer agent also runs the
+  background command; see `ws llm review`. To get a pull request URL
+  reviewed, run `ws machine review start <PR-URL>` and run its
+  `wait_command` as a background command; see `ws llm machine review`.
+  A reviewer agent also runs the
   `ws review` commands its prompt names. A review removes its own agent
   and workspace once every reviewer has reported; its report stays
   readable.
@@ -244,6 +247,9 @@ For agents:
   - `ws llm machine memory get`: print one memory value of your loop
   - `ws llm machine memory set`: set one memory value of your loop
   - `ws llm machine memory rm`: remove one memory value of your loop
+  - `ws llm machine review`: start and wait for reviews of pull request URLs, for your own work
+  - `ws llm machine review start`: start an isolated review of a pull request URL, owned by your workspace
+  - `ws llm machine review wait`: wait for a review you asked for, then print its report
   - `ws llm machine send`: send a message to your parent or a descendant
   - `ws llm machine ask`: ask your parent or a descendant a question
   - `ws llm machine reply`: answer a question, or decide an approval request, sent to you

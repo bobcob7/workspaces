@@ -40,6 +40,9 @@ type reviewStartOptions struct {
 	ref      *prurl.Ref
 	isolated bool
 	base     string
+	// reuse, when set, finds a review already started for the target, which
+	// beginReview returns instead of starting another (ws machine review).
+	reuse func(*reviewTarget) (string, *record.Record, error)
 }
 
 func (a *App) newReviewStartCmd() *cobra.Command {
@@ -116,6 +119,8 @@ type startedReview struct {
 	ws      workspace.Workspace
 	session string
 	rec     record.Record
+	// already is set when the review was found by opts.reuse, not started.
+	already bool
 }
 
 // runReviewStart starts a review and prints it.
@@ -152,6 +157,9 @@ func (a *App) beginReview(ctx context.Context, opts *reviewStartOptions) (starte
 	if err != nil {
 		return startedReview{}, err
 	}
+	if found, ok, reuseErr := reuseStarted(opts, &target); ok || reuseErr != nil {
+		return found, reuseErr
+	}
 	rec, err := a.chooseProfiles(ctx, &target, explicit, auto)
 	if err != nil {
 		return startedReview{}, err
@@ -162,6 +170,19 @@ func (a *App) beginReview(ctx context.Context, opts *reviewStartOptions) (starte
 		return startedReview{}, err
 	}
 	return a.startReview(ctx, &rec, &target, opts, args)
+}
+
+// reuseStarted is the review opts.reuse finds for target, if there is one:
+// it starts nothing, and reports ok. Without a reuse hook, nothing is found.
+func reuseStarted(opts *reviewStartOptions, target *reviewTarget) (startedReview, bool, error) {
+	if opts.reuse == nil {
+		return startedReview{}, false, nil
+	}
+	id, rec, err := opts.reuse(target)
+	if err != nil || id == "" {
+		return startedReview{}, false, err
+	}
+	return startedReview{ws: workspace.Workspace{ID: id}, rec: *rec, already: true}, true, nil
 }
 
 // parseChoices reads --profile's and --auto's values.
