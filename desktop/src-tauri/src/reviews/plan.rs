@@ -96,8 +96,8 @@ fn non_empty(value: &str) -> Option<&str> {
 /// number; Forgejo's is started at its head commit, under the name. An
 /// isolated Forgejo review on this machine gives `ws` the URL and base
 /// instead, so the whole pull request is reviewed.
-fn target_args(plan: &ReviewPlan, name: &str) -> Vec<String> {
-    match plan.forge {
+fn target_args(plan: &ReviewPlan, name: &str) -> Result<Vec<String>, AppError> {
+    Ok(match plan.forge {
         ForgeKind::Github => {
             let mut args = vec!["--pr".to_string(), plan.number.to_string()];
             if name != names::review_name(&plan.repo, plan.number, &plan.head) {
@@ -108,10 +108,15 @@ fn target_args(plan: &ReviewPlan, name: &str) -> Vec<String> {
         }
         ForgeKind::Forgejo => {
             let mut args = vec!["--name".to_string(), name.to_string()];
-            let by_url = plan.isolated
-                && remote_env(plan.environment.as_deref()).is_none()
-                && plan.url.starts_with("https://");
-            if by_url {
+            // An isolated review on this machine must name its pull request by
+            // URL. Falling back to the head would review only the last commit.
+            if plan.isolated && remote_env(plan.environment.as_deref()).is_none() {
+                if !plan.url.starts_with("https://") {
+                    return Err(AppError::new(
+                        "usage",
+                        "an isolated review needs its pull request's https URL",
+                    ));
+                }
                 if !plan.base.is_empty() {
                     args.push(format!("--base={}", plan.base));
                 }
@@ -121,7 +126,7 @@ fn target_args(plan: &ReviewPlan, name: &str) -> Vec<String> {
             }
             args
         }
-    }
+    })
 }
 
 /// The permission modes a remote review accepts, as `envproto.ReviewPermissionModes`
@@ -169,7 +174,7 @@ pub fn start_args(plan: &ReviewPlan) -> Result<Vec<String>, AppError> {
     if plan.isolated {
         args.push("--isolated".to_string());
     }
-    args.extend(target_args(plan, name));
+    args.extend(target_args(plan, name)?);
     args.extend(plan.profiles.iter().flat_map(ProfileChoice::args));
     let mut after = Vec::new();
     if let Some(model) = non_empty(&plan.model) {
@@ -398,6 +403,20 @@ mod tests {
             after_json(&plan),
             ["--isolated", "--name", plan.name.as_str(), target.as_str()]
         );
+    }
+
+    #[test]
+    fn isolated_forgejo_review_on_this_machine_without_an_https_url_is_refused() {
+        for url in [
+            String::new(),
+            "http://git.example.com/o/r/pulls/42".to_string(),
+        ] {
+            let plan = ReviewPlan {
+                url,
+                ..isolated(forgejo_plan())
+            };
+            assert_eq!(start_args(&plan).unwrap_err().code, "usage");
+        }
     }
 
     #[test]
