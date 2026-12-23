@@ -123,6 +123,7 @@ pub const COMMANDS: &[&str] = &[
     "reviews_set_token",
     "reviews_dismiss",
     "reviews_restore",
+    "reviews_add_url",
     "reviews_plan",
     "reviews_profiles",
     "reviews_profile_show",
@@ -427,6 +428,13 @@ pub async fn dispatch(
                 repo,
                 number,
             ))
+        }
+        "reviews_add_url" => {
+            let (url, environment) = args!(args, {
+                url: String,
+                environment: Option<String>,
+            });
+            result(reviews::reviews_add_url(State::new(&ctx.state), url, environment).await)
         }
         "reviews_plan" => {
             let (repo, number, environment) =
@@ -1133,7 +1141,10 @@ mod tests {
     use super::*;
     use crate::pty::Terminals;
     use crate::reviews::checker::Checker;
+    use crate::reviews::forge::ForgeKind;
+    use crate::reviews::github::PrState;
     use crate::reviews::report;
+    use crate::reviews::store::AddedPr;
     use crate::reviews::store::Store;
     use crate::tray::watcher::Watcher;
     use std::os::unix::fs::PermissionsExt;
@@ -1539,6 +1550,120 @@ mod tests {
         let named = serde_json::json!({"repo": repo, "number": 42, "environment": "local"});
         let plan = dispatch(&ctx, "reviews_plan", named, None).await.unwrap();
         assert!(plan["environment"].is_null());
+    }
+
+    const ADDED_REPO: &str = "git.example.com/team/svc";
+    const ADDED_URL: &str = "https://git.example.com/team/svc/pulls/7";
+
+    /// A context holding one Forgejo pull request added by URL, whose repo
+    /// isn't watched, and a `ws` that logs its arguments.
+    fn added_ctx(environment: Option<&str>) -> (tempfile::TempDir, Ctx, PathBuf) {
+        let log = tempfile::NamedTempFile::new().unwrap().into_temp_path();
+        let log_path = log.to_path_buf();
+        let ws = format!(
+            "printf '%s\\n' \"$*\" >> '{}'\necho '{{\"id\":\"review-1\"}}'",
+            log_path.display()
+        );
+        let (dir, ctx) = ctx_with(&ws, "exit 1", Box::new(|_| {}));
+        let mut pr = crate::reviews::view::tests::pr(7);
+        pr.base_ref_name = "release/1".to_string();
+        ctx.state
+            .store
+            .update(|d| {
+                d.reviews.put_added(AddedPr {
+                    repo: ADDED_REPO.to_string(),
+                    number: 7,
+                    forge: ForgeKind::Forgejo,
+                    url: ADDED_URL.to_string(),
+                    environment: environment.map(str::to_string),
+                    added_at_ms: 1,
+                    state: PrState::Open,
+                    pr,
+                })
+            })
+            .unwrap()
+            .unwrap();
+        (dir, ctx, log_path)
+    }
+
+    async fn added_plan(ctx: &Ctx) -> Value {
+        let args = serde_json::json!({"repo": ADDED_REPO, "number": 7});
+        dispatch(ctx, "reviews_plan", args, None).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_plan_of_an_added_pull_request_is_isolated_on_its_environment() {
+        let (_dir, ctx, _log) = added_ctx(Some("linux-server"));
+        let plan = added_plan(&ctx).await;
+        assert_eq!(plan["isolated"], true);
+        assert_eq!(plan["base"], "release/1");
+        assert_eq!(plan["url"], ADDED_URL);
+        assert_eq!(plan["environment"], "linux-server");
+    }
+
+    #[tokio::test]
+    async fn the_plan_of_a_watched_added_pull_request_is_not_isolated() {
+        let (_dir, ctx, _log) = added_ctx(None);
+        let watch = serde_json::json!({"repo": ADDED_REPO, "watch": true, "autoReview": false});
+        dispatch(&ctx, "reviews_set_watch", watch, None)
+            .await
+            .unwrap();
+        let plan = added_plan(&ctx).await;
+        assert_eq!(plan["isolated"], false);
+        assert_eq!(plan["url"], "");
+    }
+
+    #[tokio::test]
+    async fn starting_an_added_pull_request_stays_isolated_whatever_the_client_sends() {
+        let (_dir, ctx, log) = added_ctx(None);
+        let mut plan = added_plan(&ctx).await;
+        plan["isolated"] = false.into();
+        plan["base"] = "forged".into();
+        plan["url"] = "https://evil.example.com/o/r/pulls/1".into();
+        let args = serde_json::json!({"plan": plan});
+        dispatch(&ctx, "reviews_start", args, None).await.unwrap();
+        let ran = std::fs::read_to_string(log).unwrap();
+        assert!(ran.contains("--isolated"), "{ran}");
+        assert!(ran.contains("--base=release/1"), "{ran}");
+        assert!(ran.contains(ADDED_URL), "{ran}");
+        assert!(!ran.contains("evil"), "{ran}");
+    }
+
+    #[tokio::test]
+    async fn starting_a_review_of_any_unwatched_repo_is_isolated() {
+        let (_dir, ctx, log) = added_ctx(None);
+        let plan = serde_json::json!({"name": "n", "repo": "github.com/o/r", "number": 3, "head": "h", "profiles": [], "model": "", "permissionMode": ""});
+        let args = serde_json::json!({"plan": plan});
+        dispatch(&ctx, "reviews_start", args, None).await.unwrap();
+        let ran = std::fs::read_to_string(log).unwrap();
+        assert!(ran.contains("--isolated --pr 3"), "{ran}");
+    }
+
+    #[tokio::test]
+    async fn a_fix_agent_is_refused_for_an_unwatched_repo() {
+        let (_dir, ctx, log) = added_ctx(None);
+        let request = serde_json::json!({
+            "findings": ["a"],
+            "message": "Fix it",
+            "agent": {"name": "fix-svc-7", "spec": format!("{ADDED_REPO}@main"), "branch": null, "command": ""},
+        });
+        let args = serde_json::json!({"repo": ADDED_REPO, "gitRef": "h", "request": request});
+        let err = app_error(&ctx, "review_fix_start", args).await;
+        assert_eq!(err.code, "usage");
+        assert!(err.message.contains("don't watch"), "{}", err.message);
+        assert!(!log.exists() || std::fs::read_to_string(log).unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn adding_a_url_on_an_unconfigured_host_returns_the_code_ws_gave() {
+        let (_dir, ctx) = ctx_with(
+            r#"echo '{"error":{"code":"host_not_configured","message":"not configured"}}' >&2; exit 3"#,
+            "exit 1",
+            Box::new(|_| {}),
+        );
+        let args = serde_json::json!({"url": "https://nope.example.com/o/r/pull/1"});
+        let err = app_error(&ctx, "reviews_add_url", args).await;
+        assert_eq!(err.code, "host_not_configured");
     }
 
     #[tokio::test]
