@@ -1,6 +1,6 @@
 //! Running `gh` for pull requests (ADR 0035).
 
-use super::merge::{Checks, MergeInfo, MergeSignals, ReviewState, merge_info};
+use super::merge::{merge_info, Checks, MergeInfo, MergeSignals, ReviewState};
 use crate::runner::{self, AppError, Runner};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

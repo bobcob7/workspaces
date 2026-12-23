@@ -2,10 +2,10 @@
 
 use super::github::{self, Author, PrState, PullRequest, ReviewRequest};
 use super::http::Http;
-use super::merge::{Checks, MergeSignals, ReviewState, merge_info};
+use super::merge::{merge_info, Checks, MergeSignals, ReviewState};
 use crate::runner::AppError;
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -727,11 +727,9 @@ mod tests {
         list_prs(fake.clone(), REPO, Some(TOKEN)).await.unwrap();
         let calls = fake.calls();
         assert_eq!(calls.len(), 4);
-        assert!(
-            calls
-                .iter()
-                .all(|(_, token)| token.as_deref() == Some(TOKEN))
-        );
+        assert!(calls
+            .iter()
+            .all(|(_, token)| token.as_deref() == Some(TOKEN)));
     }
 
     #[tokio::test]
