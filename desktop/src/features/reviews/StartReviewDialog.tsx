@@ -27,8 +27,10 @@ const PlanForm = ({ plan, prKey }: { readonly plan: ReviewPlan; readonly prKey: 
   const claudeMissing = useClaudeMissing(environment);
   const profiles = useAppSelector((s) => s.reviews.startDialog?.profiles);
   const remote = environment !== "local";
-  const modes = reviewPermissionModes(permissionModes, environment);
-  const shownMode = remote && permissionMode === "bypassPermissions" ? "" : permissionMode;
+  const isolated = plan.isolated === true;
+  const offered = reviewPermissionModes(permissionModes, environment);
+  const modes = isolated ? offered.filter((m) => m !== "bypassPermissions") : offered;
+  const shownMode = (remote || isolated) && permissionMode === "bypassPermissions" ? "" : permissionMode;
   const pick: EnvironmentPick = { ...base, environment, note: null, claudeMissing, choose: setEnvironment };
   useEffect(() => {
     if (base.visible) {
