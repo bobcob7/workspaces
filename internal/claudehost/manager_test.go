@@ -320,7 +320,7 @@ func TestManager_DeliverInterrupt(t *testing.T) {
 		msg := r.put(t, "parent-1", mail.KindNote, "hello")
 		m.Notify("nope")
 		m.Notify("ws-1")
-		require.Eventually(t, func() bool { return strings.Contains(r.wire(t), `<ws-message id="`+msg.ID+`"`) }, 200*time.Millisecond, 5*time.Millisecond, "the message reached claude's stdin")
+		require.Eventually(t, func() bool { return strings.Contains(r.wire(t), `<ws-message id="`+msg.ID+`"`) }, waitFor, 5*time.Millisecond, "the message reached claude's stdin")
 		r.awaitState(t, msg.ID, mail.StateDelivered)
 	})
 	t.Run("interrupt reaches the session of that id", func(t *testing.T) {

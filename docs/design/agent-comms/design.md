@@ -1000,6 +1000,9 @@ Changes in `internal/claudehost`:
   this workspace `cancelled`, send the stream-json `interrupt`
   `control_request` (C4: it ends the turn but does not drop written
   lines, which is why the hold comes first), then write the framed cancel.
+  `Mail.Cancel` interrupts before it stores the cancel, so a hold taken by
+  that interrupt outlasts the turn's result until the cancel is delivered
+  (or the hold times out).
 - `Reconcile` at boot: messages `written` without `delivered` go back to
   `queued` unless `stream.jsonl` holds their echo (§4.8); the marker's
   `message` names a turn a message started.

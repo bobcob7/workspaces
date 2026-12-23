@@ -230,9 +230,11 @@ func (s *Session) Notify() {
 }
 
 // Interrupt ends the turn in flight without ending claude. A session with no
-// claude process is session.ErrNotRunning.
+// claude process is session.ErrNotRunning. The mail service calls it before it
+// stores a cancel, so the queue stays held until the cancel arrives or the hold
+// times out.
 func (s *Session) Interrupt(ctx context.Context) error {
-	return s.do(ctx, func(l *loop) (bool, error) { return false, l.interruptHolding("ws-interrupt") })
+	return s.do(ctx, func(l *loop) (bool, error) { return false, l.interruptForCancel() })
 }
 
 // Approve answers the pending approval request.
@@ -376,6 +378,7 @@ type loop struct {
 	violation     string    // the policy claude did not apply: the run fails instead of stopping
 	interruptSent bool      // the turn in flight was interrupted; its result clears it
 	holdUntil     time.Time // a cancel is in progress until its turn's result or this time; zero = none
+	cancelDue     bool      // the service interrupted and has not stored its cancel: a result keeps the hold
 	lastDeliver   time.Time // when the delivery loop last ran
 	interrupts    int       // interrupts written, for their request ids
 	noticedAt     time.Time // when the last notice to this parent was written; zero = none
@@ -870,7 +873,9 @@ func (l *loop) onLine(line []byte) {
 		if err = ClearInFlight(l.s.cfg.Files.Dir); err != nil {
 			l.s.log.Warn("removing the in-flight marker failed", "error", err.Error())
 		}
-		l.holdUntil = time.Time{}
+		if !l.cancelDue {
+			l.holdUntil = time.Time{}
+		}
 		l.interruptSent = false
 		l.deliverQuiet()
 	}
