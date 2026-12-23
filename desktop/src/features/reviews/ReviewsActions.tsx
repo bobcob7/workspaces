@@ -3,7 +3,7 @@ import type { JSX } from "react";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { OverflowMenu } from "../../ui/OverflowMenu";
 import { watchedCount } from "./groups";
-import { checkNow, watchedOpened } from "./reviewsSlice";
+import { addDialogOpened, checkNow, watchedOpened } from "./reviewsSlice";
 import styles from "./ReviewsActions.module.css";
 
 /** How long ago the last check ran, in whole minutes; "just now" under a minute. */
@@ -37,6 +37,9 @@ export const ReviewsActions = (): JSX.Element => {
           Check now
         </Button>
       )}
+      <Button size="small" onClick={() => dispatch(addDialogOpened())}>
+        Review a pull request…
+      </Button>
       <OverflowMenu items={[{ label: "Watched repos…", onSelect: () => dispatch(watchedOpened()) }]} />
     </>
   );
