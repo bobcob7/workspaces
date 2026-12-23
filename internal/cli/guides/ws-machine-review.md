@@ -12,6 +12,9 @@ must be a pull request on a host in the config, and the review is always
 isolated, so the pull request's own settings, hooks and permission rules
 aren't loaded.
 
+Use `ws machine review start` for a pull request URL. `ws review start` is
+for work in your own repo.
+
 The review is yours: it's removed with your workspace, `ws machine children`
 lists it, and only you, or a workspace you started, can wait for it. A
 reviewer agent can't start a review. Use `wait` with `wait_command`, which

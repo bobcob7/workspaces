@@ -165,8 +165,25 @@ func checkMachineReviewFlags(opts *machineReviewOptions) error {
 	if opts.model != "" && !machineModelPattern.MatchString(opts.model) {
 		return usageErrorf("--model takes a model name of letters, digits, and ._:/[]- up to 128 bytes")
 	}
+	if err := checkProfileModels("--profile", opts.profiles); err != nil {
+		return err
+	}
+	if err := checkProfileModels("--auto", opts.auto); err != nil {
+		return err
+	}
 	if opts.focus != "" && (len(opts.focus) > envproto.MaxFocusBytes || strings.HasPrefix(opts.focus, "-")) {
 		return usageErrorf("--focus must be 1 to %d bytes and not start with -", envproto.MaxFocusBytes)
+	}
+	return nil
+}
+
+// checkProfileModels refuses a NAME:MODEL value of flag whose model --model
+// wouldn't take.
+func checkProfileModels(flag string, values []string) error {
+	for _, v := range values {
+		if _, model, ok := strings.Cut(v, ":"); ok && !machineModelPattern.MatchString(model) {
+			return usageErrorf("%s's model takes letters, digits, and ._:/[]- up to 128 bytes", flag)
+		}
 	}
 	return nil
 }

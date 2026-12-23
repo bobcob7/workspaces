@@ -4,8 +4,8 @@
 ws machine review start [--profile <P>]... [--auto <P>]... [--model <M>] [--focus <TEXT>] [--base <B>] [--again] <PR-URL>
 ```
 
-Starts an isolated review of a pull request URL, as `ws review start <PR-URL>`
-does, for your own work. The review is owned by your workspace: it's removed
+Starts an isolated review of a pull request URL. Use this command for a pull
+request URL; `ws review start` is for work in your own repo. The review is owned by your workspace: it's removed
 with yours, and `ws machine children` lists it.
 
 The URL is `https://HOST/OWNER/REPO/pull/N` for GitHub, or
@@ -23,7 +23,8 @@ report. The review's name, workspace and profiles are in the output.
 
 `--model` sets the model of the review's claude. `--focus` tells the reviewers
 what to look at most. `--profile` and `--auto` choose review profiles, as
-`ws review start` does.
+`ws review start` does. A `NAME:MODEL` model has the same limits as
+`--model`.
 
 Output is always JSON; `--json` changes nothing.
 

@@ -14,12 +14,13 @@ sessions, so Claude Code's own commands work on them: `claude agents`,
   commands (`ws claude`, `ws list`, `ws rm`, `ws continue`, `ws restore`,
   `ws restart`, `ws cache`, …) are for people and the desktop app: don't
   run them, even when one seems to do what you need.
-- The one exception is `ws review`: to get a pull request reviewed, run
+- To get a pull request URL reviewed, run `ws machine review start <PR-URL>`
+  and run its `wait_command` as a background command; see
+  `ws llm machine review`.
+- The one exception is `ws review`, for work in your own repo: to get its
+  pull request reviewed, run
   `ws review start --json --pr <n> <repo>` and run its `wait_command` as a
-  background command; see `ws llm review`. To get a pull request URL
-  reviewed, run `ws machine review start <PR-URL>` and run its
-  `wait_command` as a background command; see `ws llm machine review`.
-  A reviewer agent also runs the
+  background command; see `ws llm review`. A reviewer agent also runs the
   `ws review` commands its prompt names. A review removes its own agent
   and workspace once every reviewer has reported; its report stays
   readable.
