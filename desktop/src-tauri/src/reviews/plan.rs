@@ -33,6 +33,16 @@ pub struct ReviewPlan {
     /// The environment the review runs on; `None` is this machine.
     #[serde(default)]
     pub environment: Option<String>,
+    /// The review agent must not trust the repo: it was added by URL and
+    /// isn't watched (ADR 0098).
+    #[serde(default)]
+    pub isolated: bool,
+    /// The pull request's base branch, for an isolated Forgejo review.
+    #[serde(default)]
+    pub base: String,
+    /// The pull request's URL, for an isolated Forgejo review.
+    #[serde(default)]
+    pub url: String,
 }
 
 pub fn plan(
@@ -52,6 +62,9 @@ pub fn plan(
         focus: String::new(),
         forge: ForgeKind::Github,
         environment: None,
+        isolated: false,
+        base: String::new(),
+        url: String::new(),
     }
 }
 
@@ -80,7 +93,9 @@ fn non_empty(value: &str) -> Option<&str> {
 }
 
 /// The arguments that name the pull request. GitHub's `ws` reads it by
-/// number; Forgejo's is started at its head commit, under the name.
+/// number; Forgejo's is started at its head commit, under the name. An
+/// isolated Forgejo review on this machine gives `ws` the URL and base
+/// instead, so the whole pull request is reviewed.
 fn target_args(plan: &ReviewPlan, name: &str) -> Vec<String> {
     match plan.forge {
         ForgeKind::Github => {
@@ -91,11 +106,21 @@ fn target_args(plan: &ReviewPlan, name: &str) -> Vec<String> {
             args.push(plan.repo.clone());
             args
         }
-        ForgeKind::Forgejo => vec![
-            "--name".to_string(),
-            name.to_string(),
-            format!("{}@{}", plan.repo, plan.head),
-        ],
+        ForgeKind::Forgejo => {
+            let mut args = vec!["--name".to_string(), name.to_string()];
+            let by_url = plan.isolated
+                && remote_env(plan.environment.as_deref()).is_none()
+                && plan.url.starts_with("https://");
+            if by_url {
+                if !plan.base.is_empty() {
+                    args.push(format!("--base={}", plan.base));
+                }
+                args.push(plan.url.clone());
+            } else {
+                args.push(format!("{}@{}", plan.repo, plan.head));
+            }
+            args
+        }
     }
 }
 
@@ -127,11 +152,12 @@ pub fn permission_mode_for<'a>(
     }
 }
 
-/// `ws review start [--env=E] --json --pr <n> [--name N] <repo> [--profile …]…
+/// `ws review start [--env=E] --json [--isolated] --pr <n> [--name N] <repo> [--profile …]…
 /// [--auto …]… -- [--model=M] [--permission-mode=P] [focus]`. Options
 /// after `--` carry their value with `=`, since `ws` takes the last
 /// argument there for the focus unless it starts with `-`. A Forgejo
-/// review is `--name N <repo>@<head>` in place of the `--pr` part.
+/// review is `--name N <repo>@<head>` in place of the `--pr` part, or
+/// `--name N --base=B <url>` when isolated and on this machine.
 pub fn start_args(plan: &ReviewPlan) -> Result<Vec<String>, AppError> {
     let name = plan.name.trim();
     if name.is_empty() {
@@ -140,6 +166,9 @@ pub fn start_args(plan: &ReviewPlan) -> Result<Vec<String>, AppError> {
     let mut args: Vec<String> = ["review", "start"].map(str::to_string).to_vec();
     args.extend(crate::commands::env_args(plan.environment.as_deref()));
     args.push("--json".to_string());
+    if plan.isolated {
+        args.push("--isolated".to_string());
+    }
     args.extend(target_args(plan, name));
     args.extend(plan.profiles.iter().flat_map(ProfileChoice::args));
     let mut after = Vec::new();
@@ -147,6 +176,12 @@ pub fn start_args(plan: &ReviewPlan) -> Result<Vec<String>, AppError> {
         after.push(format!("--model={model}"));
     }
     if let Some(mode) = non_empty(&plan.permission_mode) {
+        if plan.isolated && mode == "bypassPermissions" {
+            return Err(AppError::new(
+                "usage",
+                "a review of a repo you don't watch can't run with bypassPermissions: it reads untrusted pull request content",
+            ));
+        }
         let mode = permission_mode_for(plan.environment.as_deref(), mode)?;
         after.push(format!("--permission-mode={mode}"));
     }
@@ -275,6 +310,125 @@ mod tests {
             environment: Some("linux-server".to_string()),
             ..default_plan()
         }
+    }
+
+    fn forgejo_plan() -> ReviewPlan {
+        ReviewPlan {
+            forge: ForgeKind::Forgejo,
+            base: "dev".to_string(),
+            url: "https://git.example.com/o/r/pulls/42".to_string(),
+            ..default_plan()
+        }
+    }
+
+    fn isolated(plan: ReviewPlan) -> ReviewPlan {
+        ReviewPlan {
+            isolated: true,
+            ..plan
+        }
+    }
+
+    fn remote(plan: ReviewPlan) -> ReviewPlan {
+        ReviewPlan {
+            environment: Some("linux-server".to_string()),
+            ..plan
+        }
+    }
+
+    fn after_json(plan: &ReviewPlan) -> Vec<String> {
+        let args = start_args(plan).unwrap();
+        let json = args.iter().position(|a| a == "--json").unwrap();
+        args[json + 1..].to_vec()
+    }
+
+    #[test]
+    fn isolated_github_review_keeps_the_pr_number() {
+        assert_eq!(
+            start_args(&isolated(default_plan())).unwrap(),
+            [
+                "review",
+                "start",
+                "--json",
+                "--isolated",
+                "--pr",
+                "42",
+                REPO
+            ]
+        );
+        assert_eq!(
+            after_json(&remote(isolated(default_plan()))),
+            ["--isolated", "--pr", "42", REPO]
+        );
+    }
+
+    #[test]
+    fn isolated_forgejo_review_on_this_machine_gives_the_url_and_base() {
+        let plan = isolated(forgejo_plan());
+        let name = plan.name.as_str();
+        assert_eq!(
+            after_json(&plan),
+            [
+                "--isolated",
+                "--name",
+                name,
+                "--base=dev",
+                "https://git.example.com/o/r/pulls/42"
+            ]
+        );
+        let no_base = ReviewPlan {
+            base: String::new(),
+            ..plan.clone()
+        };
+        assert_eq!(
+            after_json(&no_base),
+            [
+                "--isolated",
+                "--name",
+                name,
+                "https://git.example.com/o/r/pulls/42"
+            ]
+        );
+    }
+
+    #[test]
+    fn isolated_forgejo_review_on_an_environment_gives_the_head() {
+        let plan = remote(isolated(forgejo_plan()));
+        let target = format!("{REPO}@{HEAD}");
+        assert_eq!(
+            after_json(&plan),
+            ["--isolated", "--name", plan.name.as_str(), target.as_str()]
+        );
+    }
+
+    #[test]
+    fn forgejo_review_that_is_not_isolated_gives_the_head() {
+        let plan = forgejo_plan();
+        let target = format!("{REPO}@{HEAD}");
+        assert_eq!(
+            after_json(&plan),
+            ["--name", plan.name.as_str(), target.as_str()]
+        );
+    }
+
+    #[test]
+    fn only_an_isolated_local_review_refuses_bypass_permissions() {
+        let bypass = ReviewPlan {
+            permission_mode: "bypassPermissions".to_string(),
+            ..default_plan()
+        };
+        assert!(start_args(&bypass).is_ok());
+        assert_eq!(start_args(&isolated(bypass)).unwrap_err().code, "usage");
+    }
+
+    #[test]
+    fn a_plan_from_before_isolation_is_not_isolated() {
+        let mut json = serde_json::to_value(default_plan()).unwrap();
+        let fields = json.as_object_mut().unwrap();
+        for field in ["isolated", "base", "url"] {
+            fields.remove(field);
+        }
+        let plan: ReviewPlan = serde_json::from_value(json).unwrap();
+        assert_eq!(plan, default_plan());
     }
 
     #[test]
