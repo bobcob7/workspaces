@@ -98,20 +98,64 @@ PermissionDenied input is documented with `tool_name`, `tool_input`,
 `tool_use_id` and `reason`
 ([hooks](https://code.claude.com/docs/en/hooks)).
 
-**Open.** T1 answers these and writes the results here:
+### Checked by T1
 
-| # | Question | Who needs it |
-|---|---|---|
-| a | Is the workspace's own trust entry enough while the folder above is untrusted? | T4 |
-| b | Does attaching from the config folder avoid the trust dialog? | T2 |
-| c | Do `--add-dir=` and `--append-system-prompt=` work with `--bg`, and survive a respawn? | T6, T29 |
-| d | What does `--add-dir <repo>` load? The [docs](https://code.claude.com/docs/en/permissions) list skills, commands and subagents, and two settings keys | T6, T8 |
-| e | Is a one-line bracketed paste recorded word for word? | T2 |
-| f | What does a paste without Enter do to a permission prompt? | T2 |
-| g | What do the real screens look like? | T2 |
+2.1.358, Linux pod, 2026-12-24, `cmd/fake-anthropic` for every model turn,
+scratch `CLAUDE_CONFIG_DIR` and `HOME`, permission mode `default`. **Probe**
+marks a result taken from the tester's report (workspace
+`notify-probe-trust-054adde6`) and not repeated; it imitated `ws`'s trust write
+and typing rather than running `ws`. `<bg>` is
+`claude --bg --settings '{"worktree":{"bgIsolation":"none"}}' --model claude-sonnet-5-6 --permission-mode default`.
+"Trust X" is `projects[X].hasTrustDialogAccepted: true` in `.claude.json`.
 
-Two other agents were testing a, d, dialog detection, long waits and the
-permission check while this was written. Their results had not arrived.
+| # | Question and command | Result | Runs |
+|---|---|---|---|
+| a | Trust only the session's folder, nothing above; `<bg> -- <prompt>` in it | **Yes.** Starts for a plain folder and for a git root; with no entry both are refused. `respawn` and attach also work (3/3 each). Probe | plain 11/11, git root 11/11, no entry 4/4 and 4/4 |
+| b | `claude stop`, remove the folder's entry, then `claude attach <id>` with the config folder as working directory | **No dialog.** Exit 1, `Couldn't wake <id> — Workspace not trusted`; the session stays `stopped`; no entry is written | 3/3 |
+| b | The same with the entry kept (control) | Wakes and draws the input box; `idle` | 3/3 |
+| c | `<bg> --add-dir=<dir> --append-system-prompt=<two lines> -- <two-line prompt>`, and without `--`; then `stop`, `respawn <id>` and another turn | **Yes.** Prompt whole, both system lines in the request, a skill in `<dir>` listed; both options are in `respawnFlags` as one token each and in force after `respawn` | 3/3 with `--`, 3/3 without |
+| d | `<bg> --add-dir=<ws>/repo` in `<ws>` | See below. Probe | 3 per case |
+| e | Idle: bracketed paste, check the box, Enter | **Word for word** for the one-line notice, a 374-char line, a 3-line message and `1`. 2499 chars shows as `[Pasted text #1]` and is recorded wrapped in `<pasted_content>`; the limit is between. Probe | 3/3 each |
+| e | Busy (reply delayed 25 s): paste, 1.5 s, Enter | **Word for word**: the transcript has a `queue-operation` `enqueue` and then a `user` entry equal to the message, for the notice, `1` and a 320-char line | 3/3 each |
+| f | Bracketed paste, no Enter, into a permission prompt; the notice and `1` | Nothing answered; the pasted text shows in the box and the prompt stays. Also held for plan approval, `AskUserQuestion`, MCP elicitation, trust, MCP server approval and `/model` (42/42 in all). Probe | 3 each |
+| f | The same with `y`, on a Bash prompt | Nothing run, still `waiting` / `permission prompt` | 3/3 |
+| g | What do the screens look like? | [testdata/screens](../../../internal/claude/testdata/screens/README.md) | 1 each |
+
+**(d) What `--add-dir <repo>` loads** (probe). The added repo needs its own
+trust entry, or `--bg` refuses with `Added folder not trusted`; a plain folder
+under a trusted one doesn't.
+
+| From `<repo>` | Loaded |
+|---|---|
+| skills, slash commands, agents | at start |
+| `CLAUDE.md` and its imports, `.claude/CLAUDE.md`, rules, `CLAUDE.local.md` | when a file in the repo is read or written; at start with `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` |
+| path-scoped rules, nested `CLAUDE.md` | on a matching file |
+| settings allow and **deny** rules, `env`, hooks, `.mcp.json` | **never**, with or without `--add-dir` |
+
+Plugins were not tried. The options survive `respawn`.
+
+**What T2 must know** (probe unless it is about a recorded screen):
+
+- A lone `1` typed raw approves a permission prompt or a plan, and answers
+  `AskUserQuestion`, before Enter. Text and Enter at `AskUserQuestion` submits
+  the text as the answer, pasted or not.
+- At `/model` and `/theme` Enter saves a choice; with a person's draft the text
+  is appended to it; in `!` mode it runs as a shell command.
+- `agents` says `idle` for a draft and for `!` mode, so the screen must be
+  checked too. After a wake it can say `idle` while the screen still shows
+  "Session is starting".
+- A dialog that opened after the text was in the box was not answered by Enter
+  (12/12; undocumented).
+- With the gateway only in the shell's environment, `respawn` then attach, or
+  attach from another folder, can stop the session with `No LLM gateway`. With
+  it in settings `env` it woke 6 of 6.
+- The recorded screens disagree with design section 5 in three places: the rule
+  above the box carries the session's title, dialog hints are lower case, and a
+  signed-out session shows an empty box. No `idle-placeholder` screen could be
+  made.
+
+Not run: real models and Anthropic's API, `auto` mode, macOS, Windows, remote
+machines, other Claude Code versions, plugins.
 
 ## 4. Traps in this repo
 
