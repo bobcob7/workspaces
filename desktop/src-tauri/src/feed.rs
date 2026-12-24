@@ -209,12 +209,20 @@ const TIMING: Timing = Timing {
     pace: Pace::DEFAULT,
 };
 
+/// What one call of the watcher gave.
+pub enum Answer<'a> {
+    /// The feed, and the events of its new items.
+    Feed(&'a Feed, &'a [Event]),
+    /// The call failed; the watcher waits before the next one.
+    Offline,
+}
+
 /// Runs until `publish` returns false, or `ws` turns out to have no feed.
-/// `publish` gets every answer, with the events of its new items.
+/// `publish` gets every answer, and every failure.
 pub async fn watch_forever(
     runner: Runner,
     seen_file: Option<PathBuf>,
-    publish: impl FnMut(&Feed, &[Event]) -> bool,
+    publish: impl FnMut(Answer) -> bool,
 ) {
     watch(runner, seen_file, TIMING, publish).await
 }
@@ -223,7 +231,7 @@ async fn watch(
     runner: Runner,
     seen_file: Option<PathBuf>,
     timing: Timing,
-    mut publish: impl FnMut(&Feed, &[Event]) -> bool,
+    mut publish: impl FnMut(Answer) -> bool,
 ) {
     let mut seen = seen_file.as_deref().and_then(Seen::load);
     let mut version = String::new();
@@ -241,6 +249,12 @@ async fn watch(
             }
             Err(err) => {
                 eprintln!("feed: watching failed: {}: {}", err.code, err.message);
+                if !publish(Answer::Offline) {
+                    return;
+                }
+                // Without a version the next call returns at once, so the
+                // recovery shows without waiting out a long-poll.
+                version.clear();
                 tokio::time::sleep(timing.retry).await;
                 continue;
             }
@@ -250,7 +264,7 @@ async fn watch(
             Some(seen) => step(seen, &feed, &[]),
             None => (Seen::all(&feed), Vec::new()),
         };
-        if !publish(&feed, &events) {
+        if !publish(Answer::Feed(&feed, &events)) {
             return;
         }
         if seen.as_ref() != Some(&next) {
@@ -352,14 +366,15 @@ const ANSWER_MAX: usize = 32 * 1024;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FeedState {
-    /// "loading" until the first answer, then "ready".
+    /// "loading" until the first answer, then "ready"; "offline" while the
+    /// watcher waits after a failure.
     pub status: &'static str,
     pub items: Vec<FeedItem>,
 }
 
 /// The state a snapshot shows.
-pub fn state_of(snapshot: Option<Feed>) -> FeedState {
-    match snapshot {
+pub fn state_of(snapshot: Option<Feed>, offline: bool) -> FeedState {
+    let state = match snapshot {
         Some(feed) => FeedState {
             status: "ready",
             items: feed.items,
@@ -368,7 +383,14 @@ pub fn state_of(snapshot: Option<Feed>) -> FeedState {
             status: "loading",
             items: Vec::new(),
         },
+    };
+    if offline {
+        return FeedState {
+            status: "offline",
+            ..state
+        };
     }
+    state
 }
 
 /// True for an id `ws` makes: `m-` and 26 characters of `0-9A-Z`
@@ -452,7 +474,10 @@ async fn refresh(runner: &Runner, watcher: &Watcher) {
 /// The watcher's last snapshot.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn feed_get(state: State<'_, AppState>) -> Result<FeedState, AppError> {
-    Ok(state_of(state.watcher.feed_snapshot()))
+    Ok(state_of(
+        state.watcher.feed_snapshot(),
+        state.watcher.feed_offline(),
+    ))
 }
 
 /// One feed item, with its whole body (`ws message item`).
@@ -650,8 +675,10 @@ mod tests {
     /// The ids of each answer's events, until `answers` have been published.
     async fn run(runner: Runner, file: &Path, answers: usize) -> Vec<Vec<String>> {
         let mut got = Vec::new();
-        let publish = |_: &Feed, events: &[Event]| {
-            got.push(ids(events).into_iter().map(str::to_string).collect());
+        let publish = |answer: Answer| {
+            if let Answer::Feed(_, events) = answer {
+                got.push(ids(events).into_iter().map(str::to_string).collect());
+            }
             got.len() < answers
         };
         watch(runner, Some(file.to_path_buf()), QUICK, publish).await;
@@ -702,6 +729,40 @@ mod tests {
         let (dir, runner) = scripted_ws(&[down, &answer("a", &[])]);
         run(runner, &data.path().join(FILE_NAME), 1).await;
         assert_eq!(ws_calls(&dir).len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_failure_shows_offline_until_the_next_answer() {
+        let data = tempfile::tempdir().unwrap();
+        let down =
+            r#"echo '{"error":{"code":"daemon_unavailable","message":"no daemon"}}' >&2; rc=1"#;
+        let same = answer("a", &["m-1"]);
+        let (dir, runner) = scripted_ws(&[&same, down, &same]);
+        let watcher = Watcher::default();
+        let mut got = Vec::new();
+        let publish = |answer: Answer| {
+            let changed = match answer {
+                Answer::Feed(feed, events) => watcher.observe_feed(feed, events).0,
+                Answer::Offline => watcher.observe_offline(),
+            };
+            let state = state_of(watcher.feed_snapshot(), watcher.feed_offline());
+            got.push((changed, state.status, state.items.len()));
+            got.len() < 3
+        };
+        watch(runner, Some(data.path().join(FILE_NAME)), QUICK, publish).await;
+        assert_eq!(
+            got,
+            [(true, "ready", 1), (true, "offline", 1), (true, "ready", 1),]
+        );
+        assert_eq!(ws_calls(&dir)[2], "message feed --json --wait=25s");
+    }
+
+    #[test]
+    fn offline_is_announced_once() {
+        let watcher = Watcher::default();
+        assert!(watcher.observe_offline());
+        assert!(!watcher.observe_offline());
+        assert_eq!(state_of(None, watcher.feed_offline()).status, "offline");
     }
 
     #[tokio::test]
@@ -781,7 +842,7 @@ mod tests {
         let calls = ws_calls(&dir);
         assert_eq!(calls[0], format!("message --json reply {ID} --file -"));
         assert_eq!(calls[1], "message feed --json --wait=25s");
-        let state = state_of(watcher.feed_snapshot());
+        let state = state_of(watcher.feed_snapshot(), false);
         assert_eq!(state.status, "ready");
         assert_eq!(state.items[0].id, ID);
     }
@@ -812,8 +873,8 @@ mod tests {
 
     #[test]
     fn the_state_is_loading_until_the_first_answer() {
-        assert_eq!(state_of(None).status, "loading");
-        let ready = state_of(Some(feed(vec![item("m-1", "question")])));
+        assert_eq!(state_of(None, false).status, "loading");
+        let ready = state_of(Some(feed(vec![item("m-1", "question")])), false);
         assert_eq!(ready.status, "ready");
         assert_eq!(ready.items.len(), 1);
     }

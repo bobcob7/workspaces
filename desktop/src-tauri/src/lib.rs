@@ -107,8 +107,13 @@ pub fn run() {
             tauri::async_runtime::spawn(feed::watch_forever(
                 app.state::<AppState>().runner.clone(),
                 seen.map(|dir| dir.join(feed::FILE_NAME)),
-                move |feed, events| {
-                    tray::publish_feed(&handle, feed, events);
+                move |answer| {
+                    match answer {
+                        feed::Answer::Feed(feed, events) => {
+                            tray::publish_feed(&handle, feed, events)
+                        }
+                        feed::Answer::Offline => tray::publish_feed_offline(&handle),
+                    }
                     true
                 },
             ));

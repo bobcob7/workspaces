@@ -35,11 +35,24 @@ pub fn publish(app: &AppHandle, observed: &Observed) {
 pub fn publish_feed(app: &AppHandle, feed: &crate::feed::Feed, events: &[Event]) {
     let (changed, events) = app.state::<AppState>().watcher.observe_feed(feed, events);
     if changed {
-        if let Err(err) = app.emit("feed", ()) {
-            eprintln!("tray: emitting the feed failed: {err}");
-        }
+        emit_feed(app);
     }
     publish_events(app, &events);
+}
+
+/// Tells the window that the feed's watcher failed, once per outage.
+#[cfg(feature = "desktop")]
+pub fn publish_feed_offline(app: &AppHandle) {
+    if app.state::<AppState>().watcher.observe_offline() {
+        emit_feed(app);
+    }
+}
+
+#[cfg(feature = "desktop")]
+fn emit_feed(app: &AppHandle) {
+    if let Err(err) = app.emit("feed", ()) {
+        eprintln!("tray: emitting the feed failed: {err}");
+    }
 }
 
 /// Sends the notifications the settings allow for `events`.

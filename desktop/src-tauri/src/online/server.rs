@@ -242,9 +242,15 @@ impl Notifier {
 
     /// Watches the feed and sends its new items.
     async fn watch_feed(self: Arc<Self>, seen_file: PathBuf) {
-        feed::watch_forever(self.runner.clone(), Some(seen_file), |feed, events| {
-            let (changed, events) = self.watcher.observe_feed(feed, events);
-            self.notify(&events);
+        feed::watch_forever(self.runner.clone(), Some(seen_file), |answer| {
+            let changed = match answer {
+                feed::Answer::Feed(feed, events) => {
+                    let (changed, events) = self.watcher.observe_feed(feed, events);
+                    self.notify(&events);
+                    changed
+                }
+                feed::Answer::Offline => self.watcher.observe_offline(),
+            };
             if changed {
                 self.hub.broadcast(&ServerMsg::Event {
                     event: "feed".into(),

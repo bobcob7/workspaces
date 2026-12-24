@@ -59,6 +59,8 @@ struct Inner {
     /// The feed the last `feed` event announced, so the next one is sent only
     /// when the feed has changed since.
     announced: Option<Feed>,
+    /// The watcher's last call failed.
+    offline: bool,
 }
 
 /// Keeps `feed` as the last snapshot, and the workspaces it asks about.
@@ -98,7 +100,8 @@ impl Watcher {
     /// from the last listing.
     pub fn observe_feed(&self, feed: &Feed, events: &[Event]) -> (bool, Vec<Event>) {
         let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        let changed = inner.announced.as_ref() != Some(feed);
+        let recovered = std::mem::take(&mut inner.offline);
+        let changed = recovered || inner.announced.as_ref() != Some(feed);
         if changed {
             inner.announced = Some(feed.clone());
         }
@@ -106,6 +109,19 @@ impl Watcher {
         let mut events = events.to_vec();
         feed::locate(&mut events, &inner.last_entries);
         (changed, events)
+    }
+
+    /// Records that the watcher's call failed, and returns whether the apps
+    /// haven't been told yet.
+    pub fn observe_offline(&self) -> bool {
+        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        !std::mem::replace(&mut inner.offline, true)
+    }
+
+    /// True while the watcher waits after a failure.
+    pub fn feed_offline(&self) -> bool {
+        let inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        inner.offline
     }
 
     /// Keeps a feed the app asked for (a fresh read after an answer) without
