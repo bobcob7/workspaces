@@ -7,7 +7,7 @@ import { models, permissionModes } from "../create/NewAgentDialog";
 import { EnvironmentField, useEnvironmentPick, type EnvironmentPick } from "../create/EnvironmentField";
 import { ownerRepo, shortSha } from "./groups";
 import { reviewPermissionModes, useClaudeMissing, useEnvironmentBlock } from "./remote";
-import { fetchStartProfiles, selectReviewEnvironment, startDialogClosed, startReview } from "./reviewsSlice";
+import { fetchStartProfiles, startDialogClosed, startReview } from "./reviewsSlice";
 import styles from "./StartReviewDialog.module.css";
 
 const PlanForm = ({ plan, prKey }: { readonly plan: ReviewPlan; readonly prKey: string }): JSX.Element => {
@@ -20,8 +20,7 @@ const PlanForm = ({ plan, prKey }: { readonly plan: ReviewPlan; readonly prKey: 
   const [model, setModel] = useState(plan.model);
   const [permissionMode, setPermissionMode] = useState(plan.permissionMode);
   const planned = plan.environment ?? "local";
-  const repoEnvironment = useAppSelector((s) => selectReviewEnvironment(s, plan.repo));
-  const [environment, setEnvironment] = useState(plan.environment ?? repoEnvironment);
+  const [environment, setEnvironment] = useState(planned);
   const base = useEnvironmentPick();
   const block = useEnvironmentBlock(environment);
   const claudeMissing = useClaudeMissing(environment);

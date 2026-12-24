@@ -150,6 +150,31 @@ describe("AddPullRequestDialog", () => {
     expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
   });
 
+  it("adds the pull request on the chosen environment", async () => {
+    const api = apiFor(added({ environment: "linux-server" }));
+    open(api, [remoteEnvironment()], "linux-server");
+    await submit();
+    await waitFor(() => expect(api.reviewsAddUrl).toHaveBeenCalledWith(url, "linux-server"));
+  });
+
+  it("never sends an offline environment, and says it isn't using it", async () => {
+    const api = apiFor(added());
+    open(api, [remoteEnvironment({ status: "offline" })], "linux-server");
+    expect(screen.getByText("linux-server is offline; using local")).toBeInTheDocument();
+    await submit();
+    await waitFor(() => expect(api.reviewsAddUrl).toHaveBeenCalledWith(url, "local"));
+  });
+
+  it("starts a review of a watched repo's pull request that has none", async () => {
+    const pr = added({ added: false });
+    const api = fakeApi({
+      reviewsAddUrl: vi.fn(async () => ({ key: pr.key, state: pr.state, view: reviewsView({ prs: [pr] }) })),
+    });
+    open(api);
+    await submit();
+    await waitFor(() => expect(api.reviewsStart).toHaveBeenCalled());
+  });
+
   it("blocks an environment without claude, with the reason", () => {
     const hello = { wsVersion: "0.9.0", os: "linux", arch: "amd64", claude: "missing" as const, claudeVersion: null, certNotAfter: "" };
     open(fakeApi(), [remoteEnvironment({ hello })], "linux-server");
@@ -211,6 +236,40 @@ describe("added pull requests", () => {
       store,
     );
     expect(screen.getAllByRole("button", { name: "Review a pull request…" })).toHaveLength(2);
+  });
+
+  const note = "From a repo you don't watch: its Claude settings and hooks aren't loaded.";
+
+  it.each([
+    ["a merged one added from a watched repo", true, added({ state: "merged", repo: "github.com/bobcob7/buff-bear" })],
+    ["one listed by a watched repo", true, added({ added: false, repo: "github.com/bobcob7/buff-bear" })],
+    ["one that wasn't added", false, added({ added: false })],
+  ])("doesn't claim isolation for %s", (_, watch, pr) => {
+    const store = testStore();
+    const view = reviewsView();
+    const repos = view.repos.map((r) => ({ ...r, watch }));
+    store.dispatch(fetchReviews.fulfilled({ ...view, repos, prs: [pr] }, "req"));
+    store.dispatch(reviewSelected(pr.key));
+    renderWithStore(<ReviewsPane />, store);
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+  });
+
+  it("claims isolation for an added one whose repo is listed but not watched", () => {
+    const pr = added({ repo: "github.com/bobcob7/buff-bear" });
+    const store = testStore();
+    const view = reviewsView();
+    store.dispatch(fetchReviews.fulfilled({ ...view, repos: view.repos.map((r) => ({ ...r, watch: false })), prs: [pr] }, "req"));
+    store.dispatch(reviewSelected(pr.key));
+    renderWithStore(<ReviewsPane />, store);
+    expect(screen.getByText(note)).toBeInTheDocument();
+  });
+
+  it("opens the drawer from the empty list of watched repos", async () => {
+    const store = testStore();
+    store.dispatch(fetchReviews.fulfilled(reviewsView({ prs: [] }), "req"));
+    renderWithStore(<ReviewsList />, store);
+    await press("Review a pull request…");
+    expect(store.getState().reviews.addDialog).not.toBeNull();
   });
 
   it("undoes a dismissal", async () => {

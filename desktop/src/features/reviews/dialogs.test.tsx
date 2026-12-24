@@ -213,6 +213,19 @@ describe("StartReviewDialog", () => {
       expect(api.reviewsPlan).toHaveBeenCalledWith("github.com/bobcob7/buff-bear", 42, "linux-server");
     });
 
+    it("keeps a plan for this machine there when an unwatched repo still names an environment", async () => {
+      const api = fakeApi();
+      const store = withEnvironments([remoteEnvironment()], api);
+      const view = reviewsView();
+      store.dispatch(fetchReviews.fulfilled({ ...view, repos: view.repos.map((r) => ({ ...r, watch: false, environment: "linux-server" })) }, "req"));
+      renderWithStore(<StartReviewDialog />, store);
+      await store.dispatch(openStartDialog(pullRequest({ added: true, environment: "local" })));
+      expect(await screen.findByRole("combobox", { name: "Environment" })).toHaveTextContent("local");
+      await userEvent.click(screen.getByRole("button", { name: "Start review" }));
+      expect(store.getState().reviews.startDialog).toBeNull();
+      expect(vi.mocked(api.reviewsStart).mock.calls[0]?.[0]).toEqual(reviewPlan());
+    });
+
     it("reloads the profiles when the environment changes", async () => {
       const api = remoteApi();
       await openRemote([remoteEnvironment(), second()], api);

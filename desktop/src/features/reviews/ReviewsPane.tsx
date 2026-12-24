@@ -105,6 +105,8 @@ const PrHeader = ({ pr, review }: PrHeaderProps): JSX.Element => {
       : review.requester ?? s.reports.byKey[reportKey(pr.repo, review.sha, review.environment)]?.report?.review?.requester ?? null,
   );
   const busy = useAppSelector((s) => s.reviews.busy.includes(pr.key));
+  // Added doesn't mean unwatched: a merged or closed pull request of a watched repo is added too, and isn't isolated.
+  const watched = useAppSelector((s) => s.reviews.view?.repos.some((r) => r.id === pr.repo && r.watch) === true);
   const reviewing = pr.group === "reviewing";
   const reviewedAtHead = pr.group === "reviewed" && !pr.outOfDate;
   const updatedLater = age(pr.updatedAt) !== age(pr.createdAt);
@@ -201,7 +203,7 @@ const PrHeader = ({ pr, review }: PrHeaderProps): JSX.Element => {
           />
         )}
       </div>
-      {pr.added && <p className={styles.caption}>From a repo you don't watch: its Claude settings and hooks aren't loaded.</p>}
+      {pr.added && !watched && <p className={styles.caption}>From a repo you don't watch: its Claude settings and hooks aren't loaded.</p>}
       {reviewing && <DisabledReason id={reasonId}>{reviewingReason}</DisabledReason>}
       <p className={styles.caption}>
         Ask Claude starts a read-only agent at this pull request's head to answer questions. It can't change code or post

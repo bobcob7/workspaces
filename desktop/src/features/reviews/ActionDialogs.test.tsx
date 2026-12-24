@@ -205,6 +205,33 @@ describe("FixDialog for a repo that isn't watched", () => {
     expect(within(dialog).getByRole("button", { name: "Send to fix-login-rate" })).toBeEnabled();
   });
 
+  it("preselects nothing and can't send when the requester isn't available", async () => {
+    const base = fixPlan();
+    const plan = fixPlan({ requester: base.requester === null ? null : { ...base.requester, available: false } });
+    const { api, store, dialog } = await openFix({ reviewFixPlan: vi.fn(async () => plan) });
+    unwatch(store);
+    for (const radio of within(dialog).getAllByRole("radio")) {
+      expect(radio).toBeDisabled();
+      expect(radio).not.toBeChecked();
+    }
+    expect(within(dialog).getByRole("button", { name: "Start fix agent" })).toBeDisabled();
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    expect(api.reviewFixStart).not.toHaveBeenCalled();
+    expect(api.reviewFixSent).not.toHaveBeenCalled();
+  });
+
+  it("treats a repo that is listed but not watched as unwatched", async () => {
+    const { store, dialog } = await openFix();
+    const view = reviewsView();
+    act(() => {
+      store.dispatch(
+        fetchReviews.fulfilled({ ...view, repos: view.repos.map((r) => ({ ...r, watch: false })), prs: store.getState().reviews.view?.prs ?? [] }, "req"),
+      );
+    });
+    expect(within(dialog).getByRole("radio", { name: "Start a fix agent" })).toBeDisabled();
+    expect(within(dialog).getByText(refusal)).toBeInTheDocument();
+  });
+
   it("preselects nothing when the new agent was the only choice", async () => {
     const plan = fixPlan({ target: "agent", requester: null });
     const { api, store, dialog } = await openFix({ reviewFixPlan: vi.fn(async () => plan) });
