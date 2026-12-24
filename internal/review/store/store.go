@@ -74,9 +74,11 @@ type Submission struct {
 
 // Submit stores sub as its profile's current submission for id at commit,
 // superseding the one already there. The profile's decisions are archived
-// under the superseded submission's ordinal, and the submission is recorded
-// in submissions.meta.json. All of that happens before the new document is
-// written, so a failure never leaves a new review with the old decisions.
+// under the ordinal the superseded submission gets, before it is renamed, and
+// the submission is recorded in submissions.meta.json. All of that happens
+// before the new document is written, so a failure never leaves a new review
+// with the old decisions. If the decisions or the metadata don't parse,
+// nothing is moved.
 func (s *Store) Submit(ctx context.Context, id repo.ID, commit string, sub *Submission) (Submitted, error) {
 	if err := checkKey(commit, sub.Profile); err != nil {
 		return Submitted{}, err
@@ -90,29 +92,22 @@ func (s *Store) Submit(ctx context.Context, id repo.ID, commit string, sub *Subm
 		return Submitted{}, fmt.Errorf("locking %s: %w", dir, err)
 	}
 	defer unlock()
-	// Read the records first: if they don't parse, nothing is moved.
+	// Read the metadata first: if it doesn't parse, nothing is moved.
 	meta, err := readMeta(dir)
 	if err != nil {
 		return Submitted{}, err
 	}
 	current := filepath.Join(dir, sub.Profile+".json")
-	superseded, ordinal, err := supersede(dir, sub.Profile, current)
+	superseded, err := supersede(dir, sub.Profile, current)
 	if err != nil {
 		return Submitted{}, err
-	}
-	if superseded != "" {
-		if err = archiveDecisions(dir, sub.Profile, ordinal); err != nil {
-			return Submitted{}, err
-		}
 	}
 	files, err := list(dir)
 	if err != nil {
 		return Submitted{}, err
 	}
-	meta.Submissions = append(meta.Submissions, SubmissionMeta{
-		Profile: sub.Profile, N: nextOrdinal(files, sub.Profile), Run: sub.Run, At: sub.At,
-	})
-	if err := writeMeta(dir, meta); err != nil {
+	entry := SubmissionMeta{Profile: sub.Profile, N: nextOrdinal(files, sub.Profile), Run: sub.Run, At: sub.At}
+	if err := writeMeta(dir, meta, entry); err != nil {
 		return Submitted{}, err
 	}
 	if err := writeFile(current, sub.Doc); err != nil {
@@ -121,24 +116,28 @@ func (s *Store) Submit(ctx context.Context, id repo.ID, commit string, sub *Subm
 	return Submitted{Path: current, Superseded: superseded}, nil
 }
 
-// supersede renames current, if it exists, to the profile's next ordinal,
-// and returns that ordinal with the new name.
-func supersede(dir, profile, current string) (string, int, error) {
+// supersede renames current, if it exists, to the profile's next ordinal, and
+// returns the new name. It archives the profile's decisions under that
+// ordinal first, so a failure to archive them leaves current in place.
+func supersede(dir, profile, current string) (string, error) {
 	if _, err := os.Lstat(current); errors.Is(err, fs.ErrNotExist) {
-		return "", 0, nil
+		return "", nil
 	} else if err != nil {
-		return "", 0, fmt.Errorf("checking %s: %w", current, err)
+		return "", fmt.Errorf("checking %s: %w", current, err)
 	}
 	files, err := list(dir)
 	if err != nil {
-		return "", 0, err
+		return "", err
 	}
 	next := nextOrdinal(files, profile)
 	target := filepath.Join(dir, profile+"."+strconv.Itoa(next)+".json")
-	if err := os.Rename(current, target); err != nil {
-		return "", 0, fmt.Errorf("superseding %s: %w", current, err)
+	if err := archiveDecisions(dir, profile, next); err != nil {
+		return "", err
 	}
-	return target, next, nil
+	if err := os.Rename(current, target); err != nil {
+		return "", fmt.Errorf("superseding %s: %w", current, err)
+	}
+	return target, nil
 }
 
 // nextOrdinal is the ordinal after profile's highest one among files, 1 when

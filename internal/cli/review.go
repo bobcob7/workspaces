@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -293,7 +292,7 @@ func (a *App) runReviewSubmit(cmd *cobra.Command, path string) error {
 		return a.reviewRejected(out.Status, &report)
 	}
 	stored, err := store.New(a.paths.Reviews).Submit(cmd.Context(), id, rw.record.Ref, &store.Submission{
-		Profile: out.Profile, Doc: out.Document, Run: rw.ws.ID, At: time.Now(),
+		Profile: out.Profile, Doc: out.Document, Run: rw.ws.ID, At: a.now().UTC(),
 	})
 	if err != nil {
 		return err

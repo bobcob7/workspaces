@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -57,9 +58,15 @@ func readMeta(dir string) (submissionsMeta, error) {
 	return meta, nil
 }
 
-// writeMeta stores meta as dir's submissions.meta.json. The caller holds
-// dir's exclusive lock.
-func writeMeta(dir string, meta submissionsMeta) error {
+// writeMeta adds entry to meta and stores it as dir's submissions.meta.json.
+// An entry with the same profile and ordinal, left by a submission whose
+// document was never written, is replaced. The caller holds dir's exclusive
+// lock.
+func writeMeta(dir string, meta submissionsMeta, entry SubmissionMeta) error {
+	meta.Submissions = slices.DeleteFunc(meta.Submissions, func(m SubmissionMeta) bool {
+		return m.Profile == entry.Profile && m.N == entry.N
+	})
+	meta.Submissions = append(meta.Submissions, entry)
 	path := filepath.Join(dir, metaName)
 	data, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {

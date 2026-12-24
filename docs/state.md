@@ -324,8 +324,8 @@ decisions on the findings of earlier submissions, by `<profile>.<n>:<id>`:
   anything.
 
 - **Writing.** `ws review submit` takes the directory's lock exclusively,
-  renames the profile's current file to the next free `<n>`, moves the
-  profile's decisions to `superseded` under that `<n>`, records the
+  moves the profile's decisions to `superseded` under the next free `<n>`,
+  renames the profile's current file to that `<n>`, records the
   submission, and writes the new one through a temporary file renamed into
   place. A resubmission keeps its decisions, but they no longer apply to
   the new findings, whose ids may name other findings. `ws review decide`

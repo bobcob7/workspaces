@@ -239,3 +239,27 @@ func TestArchiveDecisions(t *testing.T) {
 		assert.Error(t, archiveDecisions(dir, "go", 1))
 	})
 }
+
+func TestStore_SubmitArchivesBeforeRenaming(t *testing.T) {
+	t.Parallel()
+	s := New(t.TempDir())
+	submitReview(t, s, "go", "ctx-1")
+	require.NoError(t, s.Decide(t.Context(), id(t), commit, set("go:ctx-1", skipped)))
+	dir := s.Dir(id(t), commit)
+	path := filepath.Join(dir, decisionsName)
+	good, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, []byte(`{`), 0o600))
+	_, err = s.Submit(t.Context(), id(t), commit, &Submission{Profile: "go", Doc: []byte(`{}`)})
+	require.Error(t, err)
+	assert.FileExists(t, filepath.Join(dir, "go.json"))
+	assert.NoFileExists(t, filepath.Join(dir, "go.1.json"))
+	require.NoError(t, os.WriteFile(path, good, 0o600))
+	submitReview(t, s, "go", "ctx-1")
+	_, decisions, err := s.Report(t.Context(), id(t), commit)
+	require.NoError(t, err)
+	assert.Empty(t, decisions)
+	file, err := readDecisions(dir)
+	require.NoError(t, err)
+	assert.Equal(t, Decisions{"go.1:ctx-1": skipped}, file.Superseded)
+}
