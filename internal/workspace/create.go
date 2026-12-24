@@ -114,8 +114,12 @@ func (s *Store) resolveAll(ctx context.Context, specs []repo.Spec, offline bool)
 }
 
 // isWSFolder reports whether name is one of the folders ws writes in a
-// workspace, in any case, as some filesystems ignore it.
+// workspace, or .claude, which Claude Code reads as project settings, in any
+// case, as some filesystems ignore it.
 func isWSFolder(name string) bool {
+	if strings.EqualFold(name, ".claude") {
+		return true
+	}
 	return slices.ContainsFunc(WSExcludes, func(e string) bool { return strings.EqualFold(name, strings.Trim(e, "/")) })
 }
 

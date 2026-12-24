@@ -332,7 +332,7 @@ func okGit() *gitRunnerMock {
 
 func TestStore_resolveAll(t *testing.T) {
 	t.Run("a repo named like one of ws's folders", func(t *testing.T) {
-		for _, name := range []string{".ws-artifacts", ".ws-wiki", ".ws-out", ".ws-context", ".WS-Out"} {
+		for _, name := range []string{".ws-artifacts", ".ws-wiki", ".ws-out", ".ws-context", ".WS-Out", ".claude", ".CLAUDE"} {
 			s := newTestStore(t, nil, fakeCache())
 			_, err := s.resolveAll(t.Context(), mustSpecs(t, name), false)
 			assert.ErrorIs(t, err, ErrSpecConflict, name)
