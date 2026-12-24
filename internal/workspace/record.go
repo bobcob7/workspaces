@@ -63,7 +63,7 @@ type Workspace struct {
 	// SessionDir is "." for a one-repo workspace whose repo is in a subfolder and
 	// whose session runs in the workspace directory (ADR 0100). Empty otherwise.
 	SessionDir string `toml:"session_dir,omitempty"`
-	Repos      []Repo `toml:"repos"`
+	Repos       []Repo `toml:"repos"`
 }
 
 // Repo is one repo checked out in a workspace.
