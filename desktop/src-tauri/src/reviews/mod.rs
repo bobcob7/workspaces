@@ -21,6 +21,7 @@ pub mod runs;
 pub mod store;
 pub mod timings;
 pub mod tokens;
+pub mod trust;
 pub mod view;
 
 use crate::commands::AppState;
@@ -39,7 +40,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use store::{NotificationSettings, PrHead, RepoWatch, ReviewSettings, ReviewsState, Settings};
+use store::{NotificationSettings, PrHead, RepoWatch, ReviewSettings, Settings};
 #[cfg(feature = "desktop")]
 use tauri::Manager;
 #[cfg(feature = "desktop")]
@@ -200,19 +201,6 @@ pub async fn reviews_add_url(
         .await
 }
 
-/// A repo that isn't watched isn't trusted (ADR 0098): its review is
-/// isolated, with the base branch and URL of the pull request added by URL.
-/// Whatever the client sent for these is replaced.
-fn isolate_unwatched(saved: &ReviewsState, plan: &mut ReviewPlan) {
-    if saved.watch(&plan.repo).watch {
-        return;
-    }
-    let added = saved.added(&plan.repo, plan.number);
-    plan.isolated = true;
-    plan.base = added.map_or_else(String::new, |a| a.pr.base_ref_name.clone());
-    plan.url = added.map_or_else(String::new, |a| a.url.clone());
-}
-
 /// What reviewing the pull request would run, with the Settings defaults.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn reviews_plan(
@@ -243,7 +231,7 @@ pub async fn reviews_plan(
         .reviews
         .forge_of(&state.store, &repo)
         .unwrap_or_default();
-    isolate_unwatched(&state.store.get().reviews, &mut plan);
+    trust::isolate(&state.store.get().reviews, &mut plan);
     Ok(plan)
 }
 
@@ -272,6 +260,7 @@ pub async fn reviews_ask(
         head: &pr.head_ref_oid,
         head_branch: &pr.head_ref_name,
         base_branch: &pr.base_ref_name,
+        trust: trust::Trust::of(&state.store.get().reviews, &repo),
     };
     let model = state.store.get().settings.reviews.ask_model;
     ask::start(&state.runner, &about, &model, &state.reviews.entries()).await
@@ -481,12 +470,15 @@ pub async fn reviews_profile_remove(
 /// Starts a review by hand (`ws review start`). Starting one that already
 /// exists isn't an error.
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub async fn reviews_start(state: State<'_, AppState>, mut plan: ReviewPlan) -> CmdResult<Started> {
+pub async fn reviews_start(state: State<'_, AppState>, plan: ReviewPlan) -> CmdResult<Started> {
     if let Some(name) = remote_env(plan.environment.as_deref()) {
         crate::pty::check_env_name(name)?;
     }
-    isolate_unwatched(&state.store.get().reviews, &mut plan);
-    state.reviews.start_review(&state.runner, &plan).await
+    let saved = state.store.get().reviews;
+    state
+        .reviews
+        .start_review(&state.runner, &saved, &plan)
+        .await
 }
 
 /// A review's report (`ws review report --json`), from the session's cache

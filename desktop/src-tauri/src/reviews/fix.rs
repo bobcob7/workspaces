@@ -6,6 +6,7 @@ use super::github::split_repo;
 use super::names;
 use super::report::{self, Acted, Cache, Origin};
 use super::store::ReviewsState;
+use super::trust::Trust;
 use crate::commands::{new_agent_args, Created, NewAgent};
 use crate::model::{Entry, Status};
 use crate::runner::{AppError, Runner};
@@ -216,7 +217,7 @@ fn new_agent(agent: &AgentPlan, message: Option<&str>, settings: &AgentSettings<
 /// settings, so it needs a watched repo (ADR 0098). The spec comes from the
 /// client, so it must be of that repo too.
 pub fn check_trusted(saved: &ReviewsState, repo: &str, agent: &AgentPlan) -> Result<(), AppError> {
-    if !saved.watch(repo).watch {
+    if Trust::of(saved, repo) == Trust::Untrusted {
         return Err(AppError::new(
             "usage",
             "Fix agents aren't started for a repo you don't watch: its Claude settings and hooks would be loaded. Watch the repo to start one.",

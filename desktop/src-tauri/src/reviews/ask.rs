@@ -4,6 +4,7 @@
 
 use super::github::split_repo;
 use super::names::{ask_name, short_sha};
+use super::trust::Trust;
 use crate::commands::Created;
 use crate::model::Entry;
 use crate::runner::{AppError, Runner};
@@ -37,6 +38,8 @@ pub struct About<'a> {
     pub head_branch: &'a str,
     /// The base branch's name.
     pub base_branch: &'a str,
+    /// Whether the agent may load the repo's settings and hooks.
+    pub trust: Trust,
 }
 
 fn pr_name(about: &About<'_>) -> String {
@@ -117,6 +120,9 @@ pub fn ask_args(
     }
     args.push("--settings".to_string());
     args.push(ask_settings());
+    if about.trust == Trust::Untrusted {
+        args.push("--setting-sources=user".to_string());
+    }
     args
 }
 
@@ -276,6 +282,7 @@ mod tests {
             head,
             head_branch: "feat/rate-limit",
             base_branch: "main",
+            trust: Trust::Trusted,
         }
     }
 
@@ -429,6 +436,22 @@ mod tests {
         assert_eq!(args[6], "--");
         assert_eq!(args[7], prompt_with_context(&about, "TRUSTED"));
         assert!(args[7].contains("\n\nTRUSTED\n\n"));
+    }
+
+    #[test]
+    fn ask_args_for_an_untrusted_repo_skip_its_settings_with_either_prompt() {
+        let about = About {
+            trust: Trust::Untrusted,
+            ..about(REPO, HEAD)
+        };
+        for (context, trusted) in [(None, None), (Some("/tmp/ctx"), Some("TRUSTED"))] {
+            let args = ask_args(&about, "opus", context, trusted);
+            let after_prompt = args.iter().position(|a| a == "--").unwrap() + 2;
+            assert!(
+                args[after_prompt..].contains(&"--setting-sources=user".to_string()),
+                "{args:?}"
+            );
+        }
     }
 
     #[test]

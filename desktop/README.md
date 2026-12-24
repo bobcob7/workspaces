@@ -131,8 +131,9 @@ A window onto your `ws` workspaces and their Claude Code agents, like
   adds the pull request and starts a review unless one covers its head or it
   is merged or closed; `Review with options…` continues in the Start review
   drawer. It's listed as `Added by URL`. From a repo you don't watch, its
-  Claude settings and hooks aren't loaded, `bypassPermissions` isn't offered,
-  and no fix agent is started.
+  Claude settings and hooks aren't loaded, by a review or by Ask Claude,
+  `bypassPermissions` isn't offered for a review, and no fix agent is
+  started.
 - **Ask about a pull request**: Ask Claude, on any pull request in
   Reviews, starts an agent in a new workspace at the PR's head commit
   (`ask-<repo>-<n>-<sha7>`). With a `ws` that has `review context`,

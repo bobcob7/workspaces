@@ -1586,6 +1586,46 @@ mod tests {
         (dir, ctx, log_path)
     }
 
+    /// Runs `reviews_ask` on the added pull request and returns what `ws`
+    /// was given. `watched` watches its repo first.
+    async fn asked(watched: bool, context: &str) -> String {
+        let (_dir, ctx, log) = added_ctx(None);
+        let ws = format!(
+            "printf '%s\\n' \"$*\" >> '{}'\nif [ \"$1\" = review ]; then\n{context}\nexit $?\nfi\necho '{{\"id\":\"ask-1\",\"session\":\"s\",\"path\":\"/w\"}}'",
+            log.display()
+        );
+        std::fs::write(_dir.path().join("ws"), format!("#!/bin/sh\n{ws}\n")).unwrap();
+        if watched {
+            let watch = serde_json::json!({"repo": ADDED_REPO, "watch": true, "autoReview": false});
+            dispatch(&ctx, "reviews_set_watch", watch, None)
+                .await
+                .unwrap();
+        }
+        let args = serde_json::json!({"repo": ADDED_REPO, "number": 7});
+        dispatch(&ctx, "reviews_ask", args, None).await.unwrap();
+        std::fs::read_to_string(log).unwrap()
+    }
+
+    const WITH_CONTEXT: &str = r#"echo '{"trusted":"T"}'"#;
+    const WITHOUT_CONTEXT: &str =
+        r#"echo '{"error":{"code":"usage","message":"no context"}}' >&2; exit 2"#;
+
+    #[tokio::test]
+    async fn asking_about_an_unwatched_repo_does_not_load_its_settings() {
+        for context in [WITH_CONTEXT, WITHOUT_CONTEXT] {
+            let ran = asked(false, context).await;
+            assert!(ran.contains("claude --json"), "{ran}");
+            assert!(ran.contains("--setting-sources=user"), "{ran}");
+        }
+    }
+
+    #[tokio::test]
+    async fn asking_about_a_watched_repo_loads_its_settings() {
+        let ran = asked(true, WITH_CONTEXT).await;
+        assert!(ran.contains("claude --json"), "{ran}");
+        assert!(!ran.contains("--setting-sources"), "{ran}");
+    }
+
     async fn added_plan(ctx: &Ctx) -> Value {
         let args = serde_json::json!({"repo": ADDED_REPO, "number": 7});
         dispatch(ctx, "reviews_plan", args, None).await.unwrap()

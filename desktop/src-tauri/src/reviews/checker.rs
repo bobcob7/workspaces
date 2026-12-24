@@ -10,8 +10,9 @@ use super::http::Http;
 use super::plan::{self, ReviewPlan};
 use super::profiles;
 use super::runs;
-use super::store::{AddedPr, AutoStarted, StateFile, Store};
+use super::store::{AddedPr, AutoStarted, ReviewsState, StateFile, Store};
 use super::tokens::{TokenSource, TokenStore};
+use super::trust;
 use super::view::{self, AddedCheck, CheckState, CompareKey, HostState, RepoCheck, ReviewsView};
 use crate::commands;
 use crate::environments::{env_list_args, EnvironmentListing};
@@ -184,11 +185,16 @@ impl Checker {
     /// Starts a review with `ws review start`, unless the latest listing
     /// has a workspace made from its name or recorded as reviewing its pull
     /// request at its head, or one is being started.
+    /// An untrusted repo's review is isolated whatever `plan` says.
     pub async fn start_review(
         &self,
         runner: &Runner,
+        saved: &ReviewsState,
         plan: &ReviewPlan,
     ) -> Result<Started, AppError> {
+        let mut plan = plan.clone();
+        trust::isolate(saved, &mut plan);
+        let plan = &plan;
         let args = plan::start_args(plan)?;
         if let Some(id) = self.existing(plan) {
             return Ok(Started { id, already: true });
@@ -868,7 +874,8 @@ impl Checker {
             let mut plan = plan::plan(repo, pr, settings, chosen);
             plan.environment = remote_env(Some(&environment)).map(str::to_string);
             plan.forge = self.forge_of(&deps.store, repo).unwrap_or_default();
-            match self.start_review(&deps.runner, &plan).await {
+            let saved = deps.store.get().reviews;
+            match self.start_review(&deps.runner, &saved, &plan).await {
                 Ok(started) if started.already => {}
                 Ok(started) => {
                     let record = AutoStarted {
@@ -1473,6 +1480,37 @@ esac"#
         )
     }
 
+    /// The repo of `review_plan`, watched.
+    fn watching() -> ReviewsState {
+        let mut saved = ReviewsState::default();
+        saved.set_watch(
+            "github.com/bobcob7/buff-bear",
+            RepoWatch {
+                watch: true,
+                ..Default::default()
+            },
+        );
+        saved
+    }
+
+    #[tokio::test]
+    async fn start_review_isolates_a_repo_that_is_not_watched() {
+        for (saved, isolated) in [(ReviewsState::default(), true), (watching(), false)] {
+            let dir = fake_programs("exit 1", r#"echo '{"id":"review-1"}'"#);
+            let runner = Runner::new(dir.path().display().to_string());
+            Checker::default()
+                .start_review(&runner, &saved, &review_plan())
+                .await
+                .unwrap();
+            assert_eq!(
+                ws_log(&dir).contains("--isolated"),
+                isolated,
+                "{}",
+                ws_log(&dir)
+            );
+        }
+    }
+
     #[tokio::test]
     async fn start_review_finds_review_recorded_at_head() {
         let dir = fake_programs("exit 1", "exit 1");
@@ -1484,7 +1522,10 @@ esac"#
             crate::model::Status::Working,
             "2026-10-24T10:00:00Z",
         )]);
-        let started = checker.start_review(&runner, &review_plan()).await.unwrap();
+        let started = checker
+            .start_review(&runner, &watching(), &review_plan())
+            .await
+            .unwrap();
         assert_eq!(started.id, "careful-look-d8efb24f");
         assert!(started.already);
         assert!(!ws_log(&dir).contains("review start"));
@@ -1505,7 +1546,10 @@ esac"#
             workspace_id: Some("review-buff-bear-42-3f2a9c1-d8efb24f".to_string()),
             ..listed
         }]);
-        let started = checker.start_review(&runner, &review_plan()).await.unwrap();
+        let started = checker
+            .start_review(&runner, &watching(), &review_plan())
+            .await
+            .unwrap();
         assert_eq!(
             started,
             Started {
@@ -1525,9 +1569,10 @@ esac"#
         let runner = Runner::new(dir.path().display().to_string());
         let checker = Checker::default();
         let plan = review_plan();
+        let saved = watching();
         let (a, b) = tokio::join!(
-            checker.start_review(&runner, &plan),
-            checker.start_review(&runner, &plan)
+            checker.start_review(&runner, &saved, &plan),
+            checker.start_review(&runner, &saved, &plan)
         );
         let mut already = [a.unwrap().already, b.unwrap().already];
         already.sort_unstable();
@@ -1540,8 +1585,14 @@ esac"#
         let dir = fake_programs("exit 1", "echo boom >&2; exit 1");
         let runner = Runner::new(dir.path().display().to_string());
         let checker = Checker::default();
-        assert!(checker.start_review(&runner, &review_plan()).await.is_err());
-        assert!(checker.start_review(&runner, &review_plan()).await.is_err());
+        assert!(checker
+            .start_review(&runner, &watching(), &review_plan())
+            .await
+            .is_err());
+        assert!(checker
+            .start_review(&runner, &watching(), &review_plan())
+            .await
+            .is_err());
         assert_eq!(ws_log(&dir).matches("review start").count(), 2);
     }
 
@@ -2374,9 +2425,10 @@ esac"#,
             ..local.clone()
         };
         let checker = Checker::default();
+        let saved = watching();
         let (a, b) = tokio::join!(
-            checker.start_review(&runner, &local),
-            checker.start_review(&runner, &remote)
+            checker.start_review(&runner, &saved, &local),
+            checker.start_review(&runner, &saved, &remote)
         );
         let (a, b) = (a.unwrap(), b.unwrap());
         assert!(!a.already && !b.already, "{}", ws_log(&dir));
@@ -2402,7 +2454,10 @@ esac"#,
             Status::Working,
             "2026-10-24T10:00:00Z",
         )]);
-        let started = checker.start_review(&runner, &plan).await.unwrap();
+        let started = checker
+            .start_review(&runner, &watching(), &plan)
+            .await
+            .unwrap();
         assert!(!started.already);
         assert_eq!(started.id, "review-buff-bear-42-3f2a9c1-bb");
     }
