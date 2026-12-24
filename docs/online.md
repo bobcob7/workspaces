@@ -93,6 +93,13 @@ The container exits at start, with a message naming the variable, when a
 required one is missing, both password variables are set, or a value is
 invalid.
 
+The server removes `WS_ONLINE_PASSWORD` and `WS_ONLINE_PASSWORD_HASH` from its
+own environment before it starts any thread or process, so agents and the
+commands they run don't inherit them. The variables stay readable in
+`/proc/1/environ` of the container for the same user. A Claude background
+service that was already running keeps its old environment until you run
+`ws restart` once after an update.
+
 ## Volumes
 
 | Mount | Suggested volume | What persists |

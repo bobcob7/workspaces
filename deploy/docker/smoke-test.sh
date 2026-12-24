@@ -87,6 +87,17 @@ docker exec "$name" jq -e '.hasCompletedOnboarding == true' /home/ws/.claude.jso
 docker exec "$name" test -x /home/ws/.local/bin/claude || fail "claude is not installed in the home volume"
 [[ "$(docker exec "$name" id -u)" == "1000" ]] || fail "container does not run as uid 1000"
 
+# The server must not pass the login secret to the processes it starts. Scan
+# the children of ws-online (PID 1) and print the names of any login variables
+# they hold, never their values.
+leaked="$(docker exec "$name" sh -c '
+  for d in /proc/[0-9]*; do
+    grep -qx "PPid:[[:space:]]*1" "$d/status" 2>/dev/null || continue
+    tr "\000" "\n" < "$d/environ" 2>/dev/null | cut -d= -f1
+  done
+' | grep -xE 'WS_ONLINE_PASSWORD|WS_ONLINE_PASSWORD_HASH' || true)"
+[[ -z "$leaked" ]] || fail "a process started by the server has login variables: $(tr '\n' ' ' <<<"$leaked")"
+
 # Recreate: remove the container and start a new one on the same volumes.
 docker exec "$name" sh -c 'mkdir -p /home/ws/.claude && echo "{\"smoke\":true}" > /home/ws/.claude/settings.json && echo marker > /home/ws/.local/bin/marker' \
   || fail "could not write settings.json and marker"
