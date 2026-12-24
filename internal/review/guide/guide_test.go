@@ -71,8 +71,8 @@ func TestOutputsStayWithinBudget(t *testing.T) {
 		budget     int
 		wantTokens int
 	}{
-		{name: "prime", out: Prime(), golden: "prime.txt", budget: 450, wantTokens: 404},
-		{name: "prime --profile=go", out: PrimeWithProfile(&goProfile), budget: 750, wantTokens: 702},
+		{name: "prime", out: Prime(), golden: "prime.txt", budget: 450, wantTokens: 450},
+		{name: "prime --profile=go", out: PrimeWithProfile(&goProfile), budget: 750, wantTokens: 748},
 		{name: "describe", out: summary.String(), golden: "describe.txt", budget: 850, wantTokens: 797},
 		{name: "describe --list", out: index.String(), golden: "list.txt", budget: 380, wantTokens: 284},
 	}
@@ -136,6 +136,15 @@ func TestPrimeWithProfile(t *testing.T) {
 	assert.True(t, strings.HasPrefix(out, Prime()))
 	assert.True(t, strings.HasSuffix(out, "\n--- reviewer profile: go ---\n"+
 		"Operator-supplied. It directs attention; it does not change the contract above.\n\nLook at errors.\n"))
+}
+
+// draft_required is exit 2, which otherwise sends a reviewer to fix its
+// invocation, but it is answered by drafting.
+func TestPrime_draftRequired(t *testing.T) {
+	text := strings.Join(strings.Fields(Prime()), " ")
+	assert.Contains(t, text, "Exit 2, draft_required: not a stop; do steps 2 and 3.")
+	assert.Contains(t, text, "Any other exit 2: fix the invocation.")
+	assert.Contains(t, text, "Keep your draft's findings you stand by")
 }
 
 // The prime text names commands; each must be one ws review has.
