@@ -24,7 +24,7 @@ ws review profiles rm <NAME>
 # reviewers, inside a review workspace
 ws review prime [--profile <NAME>]
 ws review describe [--lens <NAME>,... | --list]
-ws review submit [OPTIONS] [<PATH> | -]
+ws review submit [--draft] [OPTIONS] [<PATH> | -]
 ```
 
 ## Description
@@ -167,7 +167,8 @@ Combines the submissions stored for the review's repo and commit
 which also works after the workspace is removed, or by
 `--repo host/owner/name` and `--ref <full SHA>`. `--format markdown` (the default without `--json`)
 and `html` use the forked renderers; Markdown ends with the profiles that
-haven't submitted. `--decided comment|fix|skip` lists only the findings
+haven't submitted. A missing profile carries `draft`, the newest draft the
+asked-about run kept for it, else the newest of any run (`{"run", "path", "n", "at"}`), else null. `--decided comment|fix|skip` lists only the findings
 decided that way: a fixer reads `--decided fix --json`.
 
 ### `ws review list`
@@ -337,7 +338,8 @@ result, so `--json` is refused, as for `ws review prime` and `ws llm`.
 
 ### `ws review submit`
 
-Checks a review from `PATH`, or stdin for `-` or no path, and stores it:
+Checks a review from `PATH`, or stdin for `-` or no path, and stores it. A
+document over 2 MiB is refused, since a later review couldn't read it back.
 
 1. `ref` may be left out and is filled in from the record; if given, it
    must be the record's commit (`review-ref`).
@@ -351,6 +353,26 @@ Checks a review from `PATH`, or stdin for `-` or no path, and stores it:
    `CONFIG_DIR/reviews/<host>/<owner>/<name>/<sha>/<profile>.json`
    ([state](../state.md#reviews)). The profile's previous submission, if
    any, is superseded: renamed `<profile>.<n>.json`.
+
+A review of a pull request whose history has something for the profile (its
+own earlier findings, or another profile's skips) is submitted twice
+([0099](../adrs/0099-review-history-after-the-draft.md)):
+
+| Command | With that history | Without it, or without a pull request |
+| --- | --- | --- |
+| `submit --draft` | check, keep a draft, print the history | check, store as final, and say so |
+| `submit` | needs a draft from this run, else `draft_required` | check and store |
+
+A draft passes the same checks, and is kept in
+`<sha>/drafts/<run>/<profile>.<n>.json`. `submit <that path>` submits it
+unchanged. The history is at most 24 KiB, less when the rest of the output is
+large, so that the whole output fits one tool result, and never under 8 KiB.
+With very large diagnostics the output can therefore exceed one tool result.
+A draft count that can't be read means `ws` warns and stores, with or without
+`--draft`. A draft that can be counted but can't be saved means a plain `submit`
+still answers `draft_required`, and the `submit --draft` it asks for warns and
+stores. Stored reviews of earlier rounds that can't
+be read are named, with the cause, in a warning.
 
 The store is outside the review workspace on purpose: the workspace, its
 agent, and its record are removed when the review agent is, but its
@@ -526,6 +548,9 @@ with its decision, or null once cleared:
   "profile": "security",
   "path": "/…/reviews/github.com/bobcob7/buff-bear/3f2a9c1…/security.json",
   "superseded": null,
+  "stored": true,
+  "draft": null,
+  "history": null,
   "valid": true,
   "verification": {"source": "repo", "reason": null, "anchors": 3, "verified": 3},
   "counts": {"comments": 2, "errors": 0, "advisories": 1, "skipped": 0},
@@ -535,6 +560,10 @@ with its decision, or null once cleared:
   "warnings": []
 }
 ```
+
+With `"stored": false`, only a draft was kept: `path` is the draft, `draft`
+is `{"run", "path", "n", "at"}`, `history` is the text for the reviewer, and
+`superseded` is null.
 
 ## Errors
 
@@ -565,6 +594,8 @@ with its decision, or null once cleared:
 | `profiles add`, `edit`, `rm`: an invalid or reserved name; `add`, `edit`: an empty guide, or a profile that wouldn't parse back | `profile_invalid` | 2 |
 | `profiles add`: a profile already has the name | `profile_exists` | 4 |
 | `profiles rm`: a built-in with no override | `profile_builtin` | 4 |
+| `submit`: the document is over 2 MiB | `usage` | 2 |
+| `submit`: the pull request has earlier findings, and this run has no draft | `draft_required` | 2 |
 | The review has errors: revise and resubmit | `review_invalid` | 1 |
 | The anchors can't be checked: the checkout diverged from the commit, or doesn't have it | `review_unverifiable` | 1 |
 | Not inside a review workspace | `review_not_found` | 3 |

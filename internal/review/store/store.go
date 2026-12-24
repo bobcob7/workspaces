@@ -39,6 +39,10 @@ var (
 	filePattern = regexp.MustCompile(`^([a-z0-9-]+?)(?:\.([1-9]\d*))?\.json$`)
 )
 
+// MaxReviewSize is the largest review document that is taken at submit, and
+// the largest stored one that a later review's history reads back.
+const MaxReviewSize = 2 << 20
+
 // Store is the reviews directory.
 type Store struct {
 	root string
@@ -70,6 +74,7 @@ type Submission struct {
 	Doc     []byte
 	Run     string    // the review workspace's id
 	At      time.Time // when it was submitted
+	Drafts  int       // how many drafts the run had for the profile
 }
 
 // Submit stores sub as its profile's current submission for id at commit,
@@ -103,7 +108,7 @@ func (s *Store) Submit(ctx context.Context, id repo.ID, commit string, sub *Subm
 	if err != nil {
 		return Submitted{}, err
 	}
-	entry := SubmissionMeta{Profile: sub.Profile, N: nextOrdinal(files, sub.Profile), Run: sub.Run, At: sub.At}
+	entry := SubmissionMeta{Profile: sub.Profile, N: nextOrdinal(files, sub.Profile), Run: sub.Run, At: sub.At, Drafts: sub.Drafts}
 	if err := writeMeta(dir, meta, entry); err != nil {
 		return Submitted{}, err
 	}

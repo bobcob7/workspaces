@@ -34,8 +34,8 @@ submission's are `#<n>:<id>`, under `superseded`.
   "agent": {"workspace": "review-buff-bear-42-3f2a9c1-d8efb24f", "status": "idle"},
   "profiles": [
     {"name": "security", "model": "opus", "verdict": "request_changes",
-     "severity": {"max": 9, "must_fix": 1, "should_fix": 0, "worth_fixing": 2, "optional": 0}, "missing": false},
-    {"name": "go", "model": "", "verdict": null, "severity": null, "missing": true}
+     "severity": {"max": 9, "must_fix": 1, "should_fix": 0, "worth_fixing": 2, "optional": 0}, "missing": false, "draft": null},
+    {"name": "go", "model": "", "verdict": null, "severity": null, "missing": true, "draft": null}
   ],
   "comments": [
     {"id": "security:dropped-context-1", "profile": "security", "priority": 9, "category": "correctness",
@@ -53,7 +53,9 @@ submission's are `#<n>:<id>`, under `superseded`.
   `stopped`, `unknown`), or null once it's removed.
 - `profiles`: the record's, in order, then any other that submitted.
   `missing` means no submission yet; a finished review with missing
-  profiles isn't an error.
+  profiles isn't an error. A missing profile's `draft` is the newest draft
+  any run kept for it, `{"run", "path", "n", "at"}`, or null; it is always
+  null for a profile that submitted.
 - `priority` runs from 1 to 10: 9–10 must fix, 7–8 should fix, 4–6 worth
   fixing, 1–3 optional.
 - `decision`: what `ws review decide` chose for the finding, or

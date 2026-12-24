@@ -121,6 +121,9 @@ func reviewSubjectArgs(subject *reviewSubjectOptions) cobra.PositionalArgs {
 type reviewSubject struct {
 	id  repo.ID
 	ref string
+	// run is the review run asked about, whose draft the report prefers;
+	// empty when none is known.
+	run string
 	// record and agent are nil when no workspace holds the review.
 	record *record.Record
 	agent  *reviewAgentJSON
@@ -168,7 +171,7 @@ func subjectOf(id string, rec *record.Record, listing *lifetime.Listing) (review
 	if err != nil {
 		return reviewSubject{}, fmt.Errorf("reading the review record: %w", err)
 	}
-	return reviewSubject{id: repoID, ref: rec.Ref, record: rec, agent: agentOf(id, listing)}, nil
+	return reviewSubject{id: repoID, ref: rec.Ref, run: id, record: rec, agent: agentOf(id, listing)}, nil
 }
 
 // agentOf is the state of workspace id's agent in listing, or nil when
@@ -208,8 +211,12 @@ func (a *App) findReviewByCommit(subject *reviewSubjectOptions, listing *lifetim
 			continue
 		}
 		if rec.Repo == id.String() && rec.Ref == subject.ref {
-			found.record, found.agent = &rec, agentOf(ws.ID, listing)
+			found.run, found.record, found.agent = ws.ID, &rec, agentOf(ws.ID, listing)
 		}
+	}
+	// The review agent asks by repo and commit from its own workspace.
+	if rw, err := a.findReviewWorkspace(); err == nil && rw.record.Repo == id.String() && rw.record.Ref == subject.ref {
+		found.run = rw.ws.ID
 	}
 	return found, nil
 }
@@ -337,6 +344,8 @@ type reviewProfileJSON struct {
 	Severity *severityJSON `json:"severity"`
 	// Missing means the profile has no current submission.
 	Missing bool `json:"missing"`
+	// Draft is the newest draft of a missing profile, or null.
+	Draft *reviewDraftJSON `json:"draft"`
 }
 
 type severityJSON struct {
@@ -394,6 +403,7 @@ func (a *App) printReport(ctx context.Context, subject *reviewSubject, format, d
 		})
 	}
 	report := buildReport(subject, result, decisions)
+	a.addDrafts(ctx, subject, report.Profiles)
 	report.Warnings = a.warnings()
 	if format == formatJSON {
 		return a.writeJSON(report)
@@ -412,6 +422,25 @@ func (a *App) printReport(ctx context.Context, subject *reviewSubject, format, d
 	}
 	a.printWarnings()
 	return nil
+}
+
+// addDrafts gives each missing profile the newest draft the subject's run kept
+// for it, else the newest of any run.
+// Drafts that can't be listed are a warning: the report is of the reviews.
+func (a *App) addDrafts(ctx context.Context, subject *reviewSubject, profiles []reviewProfileJSON) {
+	drafts, err := store.New(a.paths.Reviews).Drafts(ctx, subject.id, subject.ref, "")
+	if err != nil {
+		a.warned = append(a.warned, fmt.Sprintf("couldn't list the drafts: %v", err))
+		return
+	}
+	for i := range profiles {
+		p := &profiles[i]
+		for _, d := range drafts {
+			if p.Missing && d.Profile == p.Name && (d.Run == subject.run || p.Draft == nil || p.Draft.Run != subject.run) {
+				p.Draft = draftJSON(&d) // oldest first, so the last one stays.
+			}
+		}
+	}
 }
 
 // writeMarkdownReport writes the forked Markdown report, then the

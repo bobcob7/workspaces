@@ -88,8 +88,9 @@ func (a *App) newReviewDescribeCmd() *cobra.Command {
 }
 
 func (a *App) newReviewSubmitCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "submit [<PATH> | -]",
+	var draft bool
+	cmd := &cobra.Command{
+		Use:   "submit [--draft] [<PATH> | -]",
 		Short: "Check a review and store it",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 1 {
@@ -102,9 +103,11 @@ func (a *App) newReviewSubmitCmd() *cobra.Command {
 			if len(args) == 1 {
 				path = args[0]
 			}
-			return a.runReviewSubmit(cmd, path)
+			return a.runReviewSubmit(cmd, path, draft)
 		})),
 	}
+	cmd.Flags().BoolVar(&draft, "draft", false, "keep a draft and print the pull request's history, before the final review")
+	return cmd
 }
 
 // reviewWorkspace is the review workspace a reviewer's command runs in.
@@ -257,17 +260,23 @@ type submitJSON struct {
 	Repo      string `json:"repo"`
 	Ref       string `json:"ref"`
 	Profile   string `json:"profile"`
-	// Path is the stored submission; Superseded is where the profile's
+	// Path is the stored submission, or the kept draft; Superseded is where the profile's
 	// previous one went, or null.
 	Path       string  `json:"path"`
 	Superseded *string `json:"superseded"`
+	// Stored is false when only a draft was kept: Path is then the draft,
+	// and Draft and History are set.
+	Stored  bool             `json:"stored"`
+	Draft   *reviewDraftJSON `json:"draft"`
+	History *string          `json:"history"`
 	submit.Report
 	Warnings []string `json:"warnings"`
 }
 
 // runReviewSubmit checks the review at path, or on stdin, against the
-// review workspace's record and repo, and stores it (ADRs 0037 and 0039).
-func (a *App) runReviewSubmit(cmd *cobra.Command, path string) error {
+// review workspace's record and repo, and stores it, or with draft keeps it
+// while the reviewer reads the history (ADRs 0037, 0039 and 0099).
+func (a *App) runReviewSubmit(cmd *cobra.Command, path string, draft bool) error {
 	rw, err := a.findReviewWorkspace()
 	if err != nil {
 		return err
@@ -292,25 +301,11 @@ func (a *App) runReviewSubmit(cmd *cobra.Command, path string) error {
 	if out.Status != submit.StatusValid {
 		return a.reviewRejected(out.Status, &report)
 	}
-	stored, err := store.New(a.paths.Reviews).Submit(cmd.Context(), id, rw.record.Ref, &store.Submission{
-		Profile: out.Profile, Doc: out.Document, Run: rw.ws.ID, At: a.now().UTC(),
-	})
-	if err != nil {
-		return err
+	// Filling in ref can push a review just under the limit over it.
+	if len(out.Document) > store.MaxReviewSize {
+		return newError(codeUsage, errReviewTooLarge)
 	}
-	if a.global.json {
-		return a.writeJSON(submitJSON{
-			Workspace: rw.ws.ID, Repo: rw.record.Repo, Ref: rw.record.Ref, Profile: out.Profile,
-			Path: stored.Path, Superseded: optional(stored.Superseded), Report: report, Warnings: a.warnings(),
-		})
-	}
-	fmt.Fprintf(a.stdout, "stored the %s review of %s at %s: %s\n", out.Profile, rw.record.Repo, shortCommit(rw.record.Ref), stored.Path)
-	if stored.Superseded != "" {
-		fmt.Fprintf(a.stdout, "superseded your earlier review, now %s\n", stored.Superseded)
-	}
-	printDiagnostics(a.stdout, &report)
-	a.printWarnings()
-	return nil
+	return a.deliverReview(cmd.Context(), &checkedReview{rw: rw, id: id, out: out, report: report}, draft)
 }
 
 // newReviewChecker wires the forked checks; anchor verification runs git
@@ -329,18 +324,26 @@ func (a *App) newReviewChecker() (*submit.Checker, error) {
 	)), nil
 }
 
-// readReview reads the document at path, or stdin for "" and "-".
+var errReviewTooLarge = fmt.Errorf("the review is over %d bytes", store.MaxReviewSize)
+
+// readReview reads the document at path, or stdin for "" and "-", refusing
+// one over store.MaxReviewSize.
 func (a *App) readReview(path string) ([]byte, error) {
-	if path == "" || path == "-" {
-		source, err := io.ReadAll(a.stdin)
+	from, in := "the review from stdin", a.stdin
+	if path != "" && path != "-" {
+		f, err := os.Open(path)
 		if err != nil {
-			return nil, fmt.Errorf("reading the review from stdin: %w", err)
+			return nil, fmt.Errorf("reading the review: %w", err)
 		}
-		return source, nil
+		defer func() { _ = f.Close() }()
+		from, in = "the review", f
 	}
-	source, err := os.ReadFile(path)
+	source, err := io.ReadAll(io.LimitReader(in, store.MaxReviewSize+1))
 	if err != nil {
-		return nil, fmt.Errorf("reading the review: %w", err)
+		return nil, fmt.Errorf("reading %s: %w", from, err)
+	}
+	if len(source) > store.MaxReviewSize {
+		return nil, errReviewTooLarge
 	}
 	return source, nil
 }

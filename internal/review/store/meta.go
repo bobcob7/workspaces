@@ -26,6 +26,9 @@ type SubmissionMeta struct {
 	N       int       `json:"n"`
 	Run     string    `json:"run"`
 	At      time.Time `json:"at"`
+	// Drafts is how many drafts this run had for the profile when it
+	// submitted.
+	Drafts int `json:"drafts"`
 	// unknown is the entry's other fields, written back as they were: a
 	// newer ws adds fields without changing the version.
 	unknown map[string]json.RawMessage
@@ -42,7 +45,7 @@ func (m *SubmissionMeta) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
 	}
-	for _, name := range []string{"profile", "n", "run", "at"} {
+	for _, name := range []string{"profile", "n", "run", "at", "drafts"} {
 		delete(fields, name)
 	}
 	if len(fields) > 0 {

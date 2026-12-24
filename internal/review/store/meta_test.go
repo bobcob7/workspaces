@@ -37,6 +37,15 @@ func TestStore_SubmissionMeta(t *testing.T) {
 			{Profile: "go", N: 2, Run: "run-3", At: at.Add(2 * time.Minute)},
 		}, meta.Submissions)
 	})
+	t.Run("records how many drafts the run had", func(t *testing.T) {
+		t.Parallel()
+		s := New(t.TempDir())
+		_, err := s.Submit(t.Context(), id(t), commit, &Submission{Profile: "go", Doc: []byte(`{}`), Run: "run-1", At: at, Drafts: 3})
+		require.NoError(t, err)
+		meta, err := readMeta(s.Dir(id(t), commit))
+		require.NoError(t, err)
+		assert.Equal(t, []SubmissionMeta{{Profile: "go", N: 1, Run: "run-1", At: at, Drafts: 3}}, meta.Submissions)
+	})
 	t.Run("replaces the entry left by a submission that was never written", func(t *testing.T) {
 		t.Parallel()
 		s := New(t.TempDir())
@@ -55,7 +64,7 @@ func TestStore_SubmissionMeta(t *testing.T) {
 		data, err := os.ReadFile(filepath.Join(s.Dir(id(t), commit), metaName))
 		require.NoError(t, err)
 		assert.JSONEq(t, `{"version": 1, "submissions": [
-			{"profile": "go", "n": 1, "run": "run-1", "at": "2026-12-24T10:00:00Z"}]}`, string(data))
+			{"profile": "go", "n": 1, "run": "run-1", "at": "2026-12-24T10:00:00Z", "drafts": 0}]}`, string(data))
 	})
 	t.Run("Files and Report ignore the metadata", func(t *testing.T) {
 		t.Parallel()
@@ -120,7 +129,7 @@ func TestStore_SubmissionMetaUnknownFields(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"version": 1, "submissions": [
 		{"profile": "go", "n": 1, "run": "run-1", "at": "2026-12-24T10:00:00Z", "drafts": 2, "priors": [{"finding": "a"}]},
-		{"profile": "security", "n": 1, "run": "run-2", "at": "2026-12-24T10:01:00Z"}]}`, string(data))
+		{"profile": "security", "n": 1, "run": "run-2", "at": "2026-12-24T10:01:00Z", "drafts": 0}]}`, string(data))
 }
 
 func TestStore_SubmissionMetaConcurrent(t *testing.T) {

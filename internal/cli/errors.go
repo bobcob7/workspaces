@@ -156,6 +156,8 @@ const (
 	codeNotAQuestion    errorCode = "not_a_question"   // exit 4
 	codeWrongDirection  errorCode = "wrong_direction"  // exit 2
 	codePersonOnly      errorCode = "person_only"      // exit 4
+	// ADR 0099: a final review before its draft.
+	codeDraftRequired errorCode = "draft_required" // exit 2
 )
 
 // shellExitError is ws shell's result once its shell has exited with a non-zero
@@ -205,7 +207,7 @@ func (c errorCode) exitCode() int {
 		return exitFailed
 	case codeUsage, codeSpecInvalid, codeNameInvalid, codeProfileUnknown, codeProfileInvalid, codeOutsideWorkspace,
 		codeLoopInvalid, codeResultInvalid, codeResultMismatch, codeMessageTooLarge, codeRoleInvalid, codeConfigKeyUnknown, codeConfigValueInvalid,
-		codeMemoryInvalid, codeProgressInvalid, codeArtifactInvalid, codeWikiInvalid, codeWrongDirection, codePRURLInvalid:
+		codeMemoryInvalid, codeProgressInvalid, codeArtifactInvalid, codeWikiInvalid, codeWrongDirection, codeDraftRequired, codePRURLInvalid:
 		return exitUsage
 	case codeRepoNotFound, codeRepoAmbiguous, codeRefNotFound, codeWorkspaceNotFound,
 		codeReviewNotFound, codePRNotFound, codeFindingNotFound, codeLoopNotFound, codeRoleUnknown,
@@ -247,7 +249,7 @@ func (c errorCode) known() bool {
 		codeArtifactUnreachable, codeAnchorNotFound, codePlatformUnsupported, codeEnvironmentOutOfScope,
 		codeWikiInvalid, codeWikiUnknown, codeWikiForbidden, codeWikiUnreachable,
 		codeWikiExists, codeWikiConflict, codeWikiFull, codeNotInTree, codeNoParent, codeCallerMismatch, codeRateLimited,
-		codeTooManyOpen, codeMailboxFull, codeNoMessage, codeAlreadyAnswered, codeNotAQuestion, codeWrongDirection, codePersonOnly, codePRURLInvalid, codeHostNotConfigured:
+		codeTooManyOpen, codeMailboxFull, codeNoMessage, codeAlreadyAnswered, codeNotAQuestion, codeWrongDirection, codePersonOnly, codeDraftRequired, codePRURLInvalid, codeHostNotConfigured:
 		return true
 	}
 	return false

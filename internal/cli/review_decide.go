@@ -272,8 +272,9 @@ func (a *App) refuseAgentEnv() error {
 }
 
 // checkPersonDecisions refuses (person_only) an agent that names a finding a
-// person decided, or one decided with no authority recorded, which may be a
-// person's. It lists every such finding in details, in the order named.
+// person decided, or one whose authority is unknown: none recorded, or a value
+// this ws doesn't know, which may be a person's. It lists every such finding
+// in details, in the order named.
 func checkPersonDecisions(caller reviewCaller, findings []string, decisions store.Decisions) error {
 	if !caller.agent {
 		return nil
@@ -288,8 +289,10 @@ func checkPersonDecisions(caller reviewCaller, findings []string, decisions stor
 			unknown = append(unknown, f)
 		case *d.Authority == store.AuthorityPerson:
 			person = append(person, f)
-		default:
+		case *d.Authority == store.AuthorityAgent:
 			continue
+		default:
+			unknown = append(unknown, f)
 		}
 		refused = append(refused, f)
 	}

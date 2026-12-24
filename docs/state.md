@@ -292,9 +292,17 @@ reviews/<host>/<owner>/<name>/<sha>/
   <profile>.json      the profile's current submission
   <profile>.<n>.json  its earlier submissions, n from 1, oldest first
   decisions.json      the decisions on the current findings, and the superseded ones
-  submissions.meta.json  each submission in the order made: profile, n, run, at
+  submissions.meta.json  each submission in the order made: profile, n, run, at, drafts
   runs/<id>.toml      the record of each review run of the commit, by workspace id
+  drafts/<run>/<profile>.<n>.json  the drafts a run kept before it submitted, n from 1;
+                      at most 20 per profile and run, then the newest is overwritten
 ```
+
+`drafts/` is a directory, so the reader of submissions never takes a draft for a
+review. The drafts are written under the directory's lock, and a draft's `<run>`
+is a directory name: letters, digits, `.`, `_` and `-`, starting with a letter or
+digit. `submissions.meta.json`'s `drafts` is how many drafts that run had for the
+profile when it submitted; a file without it reads as 0.
 
 `decisions.json`, version 1
 ([0040](adrs/0040-review-decisions-kept-with-findings.md)), maps a

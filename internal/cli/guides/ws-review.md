@@ -16,7 +16,7 @@ ws review profiles edit [--json] <name> [--description <d>] [--when <w>] [--matc
 ws review profiles rm [--json] <name>
 ws review prime [--profile <name>]
 ws review describe [--lens <name>,... | --list]
-ws review submit [--json] [<path> | -]
+ws review submit [--draft] [--json] [<path> | -]
 ```
 
 Structured reviews: a review is a JSON document with addressable,
@@ -83,7 +83,9 @@ fail with `review_not_found`:
 - `ws review describe` for the document's shape, and `--lens` for any
   field, check, or topic it names. A lens is a page of the format's
   manual; a profile is what you look for. They're unrelated.
-- `ws review submit --json -` to check your review and store it.
+- `ws review submit --draft --json -` to check your review. If the pull
+  request has earlier findings, it keeps a draft and prints them; then
+  submit the final review. Otherwise it stores the review.
 
 **To manage profiles**, `ws review profiles add`, `edit`, and `rm` write
 the files in `$CONFIG_DIR/review/profiles/`. Editing a built-in makes an
@@ -102,6 +104,7 @@ Run `ws llm review <op>` for each one's guide.
 | `decide`, `acted`: a finding not in the current report | `finding_not_found` | 3  |
 | `decide`: an agent's `--skip` without `--note`, an agent using `--env`, or inside a review workspace | `usage` | 2 |
 | `decide`: an agent changing a person's or unknown decision | `person_only`         | 4    |
+| `submit`: earlier findings, and no draft from this run | `draft_required` | 2 |
 | `profiles`: an invalid profile, a taken name, or removing a built-in | `profile_invalid`, `profile_exists`, `profile_builtin` | 2, 4, 4 |
 
 ## Examples
