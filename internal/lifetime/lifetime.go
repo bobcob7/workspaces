@@ -299,6 +299,9 @@ const (
 type Entry struct {
 	Workspace workspace.Workspace
 	Session   *Session
+	// RecordUnreadable is true when the workspace's session record can't
+	// be read, so Session is nil although it may have one.
+	RecordUnreadable bool
 }
 
 // Listing is every workspace, and the directories under workspaces/ that

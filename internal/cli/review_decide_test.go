@@ -354,9 +354,10 @@ func TestApp_runReviewDecide_authority(t *testing.T) {
 		e := newDecideApp(t)
 		require.NoError(t, e.decide(t, decideOptions{skip: true}, security, golang))
 		e.asAgent()
-		err := e.decide(t, decideOptions{clear: true}, golang, security)
+		err := e.decide(t, decideOptions{clear: true}, security, golang)
 		requireCode(t, codePersonOnly, err)
-		assert.Equal(t, map[string]any{"findings": []string{golang, security}}, asCLIError(err).details)
+		require.EqualError(t, err, "a person decided "+security+", "+golang+"; ask them to change it (this call counts as an agent's: CLAUDECODE is set)")
+		assert.Equal(t, map[string]any{"findings": []string{security, golang}}, asCLIError(err).details)
 	})
 	t.Run("an agent can replace and clear an agent's decision", func(t *testing.T) {
 		e := newDecideApp(t)
@@ -411,7 +412,7 @@ func TestApp_runReviewDecide_authority(t *testing.T) {
 	})
 }
 
-func TestApp_decideCaller(t *testing.T) {
+func TestDecideCaller(t *testing.T) {
 	const refusal = "decide doesn't run in a review workspace: a reviewer reports findings, and the requester decides on them"
 	inReview := func(t *testing.T) *reportApp {
 		t.Helper()
@@ -448,6 +449,13 @@ func TestApp_refuseAgentEnv(t *testing.T) {
 	const message = "an agent can't decide with --env; run ws review decide without it (this call counts as an agent's: CLAUDECODE is set)"
 	t.Run("lets a person through", func(t *testing.T) {
 		require.NoError(t, newMockedApp().app.refuseAgentEnv(t.Context()))
+	})
+	t.Run("returns an error from finding the caller", func(t *testing.T) {
+		e := newMockedApp()
+		insideWorkspace(e)
+		boom := errors.New("sessions are down")
+		e.lifetime.ListFunc = func(context.Context) (lifetime.Listing, error) { return lifetime.Listing{}, boom }
+		require.ErrorIs(t, e.app.refuseAgentEnv(t.Context()), boom)
 	})
 	t.Run("refuses an agent in a workspace before reviewEnv does", func(t *testing.T) {
 		e := newMockedApp()

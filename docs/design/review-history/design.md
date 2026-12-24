@@ -55,7 +55,7 @@ A decision gains three fields:
 |---|---|
 | `authority` | `"person"`, `"agent"`, or `null` for a decision made before this change, shown as "unknown" |
 | `by` | the agent's workspace id, or `null` for a person, for an old decision, and for an agent outside any workspace |
-| `authority_reason` | why the call counted as an agent's: `"WS_AGENT_WORKSPACE is set"`, `"CLAUDECODE is set"` or `"the working directory is in an agent's workspace"`; `null` for a person and for an old decision |
+| `authority_reason` | why the call counted as an agent's: `"WS_AGENT_WORKSPACE is set"`, `"CLAUDECODE is set"`, `"the working directory is in an agent's workspace"` or `"the workspace's session record can't be read"`; `null` for a person and for an old decision |
 
 Every refusal of an agent ends with the same reason, so that a person who is
 counted as an agent can see why.
@@ -66,8 +66,8 @@ counted as an agent can see why.
    (`App.environment` is set): `person`.
 2. `WS_AGENT_WORKSPACE` is set: `agent`, by that workspace.
 3. `CLAUDECODE` is set: `agent`, by the enclosing workspace if there is one.
-4. The working directory is in a workspace with an agent session: `agent`,
-   by that workspace.
+4. The working directory is in a workspace with an agent session, or with a
+   session record that can't be read: `agent`, by that workspace.
 5. Otherwise: `person`.
 
 What this gives in practice:
@@ -81,13 +81,14 @@ What this gives in practice:
 | Claude Code agent, any directory | agent | yes |
 | Headless agent started by `ws` | agent | yes |
 | `ws` runner agent, in its workspace | agent | yes |
+| Anyone without a marker, in a workspace whose session record can't be read | agent | fails safe: it may be an agent's |
 | `ws` runner agent that changes to a directory outside it | person | **no**: the runner sets no marker |
 | Agent that unsets the variables and leaves its workspace | person | **no** |
 | Person typing `! ws review decide` inside Claude Code | agent | **no**: nothing tells the two apart |
 | Person in an IDE terminal where the Claude Code extension sets `CLAUDECODE` | agent | **no** |
 | Desktop app launched from a Claude Code session | agent | **no**: it inherits the variable |
 
-The last three fail safe: the person has to add a note to a skip, and has to
+The last three, and an unreadable session record, fail safe: the person has to add a note to a skip, and has to
 use a plain terminal or the desktop app to change another person's decision.
 The rule guards against mistakes. It doesn't stop a hostile local process.
 

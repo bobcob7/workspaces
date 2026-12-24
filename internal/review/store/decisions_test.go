@@ -216,6 +216,21 @@ func TestArchiveDecisions(t *testing.T) {
 		assert.Equal(t, Decisions{"go.1:ctx-1": skipped, "go.2:ctx-1": fixed}, file.Superseded)
 		assert.Empty(t, file.Decisions)
 	})
+	t.Run("an archived decision keeps who decided and why", func(t *testing.T) {
+		t.Parallel()
+		s := New(t.TempDir())
+		submitReview(t, s, "go", "ctx-1")
+		d := Decision{Decision: DecisionFix, At: skipped.At, Authority: new(AuthorityAgent), By: new("fix-1"), AuthorityReason: new("CLAUDECODE is set")}
+		require.NoError(t, s.Decide(t.Context(), id(t), commit, set("go:ctx-1", d)))
+		submitReview(t, s, "go", "ctx-1")
+		file, err := readDecisions(s.Dir(id(t), commit))
+		require.NoError(t, err)
+		require.Contains(t, file.Superseded, "go.1:ctx-1")
+		got := file.Superseded["go.1:ctx-1"]
+		assert.Equal(t, new(AuthorityAgent), got.Authority)
+		assert.Equal(t, new("fix-1"), got.By)
+		assert.Equal(t, new("CLAUDECODE is set"), got.AuthorityReason)
+	})
 	t.Run("Decide after a resubmission keeps the superseded decisions", func(t *testing.T) {
 		t.Parallel()
 		s := New(t.TempDir())

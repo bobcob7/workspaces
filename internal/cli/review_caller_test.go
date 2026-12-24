@@ -29,7 +29,9 @@ func TestReviewCaller(t *testing.T) {
 		enclosing bool
 		// session is the kind of session callerWorkspace has, or "" for none.
 		session lifetime.Kind
-		want    reviewCaller
+		// unreadable is whether callerWorkspace's session record can't be read.
+		unreadable bool
+		want       reviewCaller
 		// lists is how many times findReviewCaller asks lifetime for sessions.
 		lists int
 	}{
@@ -44,6 +46,7 @@ func TestReviewCaller(t *testing.T) {
 		{name: "an enclosing workspace with an agent session is an agent", enclosing: true, session: lifetime.KindAgent, want: reviewCaller{agent: true, workspace: callerWorkspace, reason: "the working directory is in an agent's workspace"}, lists: 1},
 		{name: "an enclosing workspace with a shell session is a person", enclosing: true, session: lifetime.KindShell, lists: 1},
 		{name: "an enclosing workspace with no session is a person", enclosing: true, lists: 1},
+		{name: "an enclosing workspace with an unreadable session record is an agent", enclosing: true, unreadable: true, want: reviewCaller{agent: true, workspace: callerWorkspace, reason: "the workspace's session record can't be read"}, lists: 1},
 		{name: "a marker settles it, so sessions are not listed", environ: []string{"WS_AGENT_WORKSPACE=agent-ws"}, enclosing: true, session: lifetime.KindAgent, want: reviewCaller{agent: true, workspace: "agent-ws", reason: "WS_AGENT_WORKSPACE is set"}},
 		{name: "an environment name is a person even with CLAUDECODE", environment: "vega", environ: []string{"CLAUDECODE=1"}, want: reviewCaller{}},
 		{name: "an environment name is a person even with WS_AGENT_WORKSPACE", environment: "vega", environ: []string{"WS_AGENT_WORKSPACE=agent-ws"}, want: reviewCaller{}},
@@ -61,7 +64,7 @@ func TestReviewCaller(t *testing.T) {
 				return workspace.Workspace{ID: callerWorkspace}, nil
 			}
 			e.lifetime.ListFunc = func(context.Context) (lifetime.Listing, error) {
-				entry := lifetime.Entry{Workspace: workspace.Workspace{ID: callerWorkspace}}
+				entry := lifetime.Entry{Workspace: workspace.Workspace{ID: callerWorkspace}, RecordUnreadable: tc.unreadable}
 				if tc.session != "" {
 					entry.Session = &lifetime.Session{Kind: tc.session}
 				}

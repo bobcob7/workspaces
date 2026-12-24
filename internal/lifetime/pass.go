@@ -98,7 +98,8 @@ func (m *Manager) pass(ctx context.Context, r *reader) ([]Entry, []Removed, erro
 			removed = append(removed, Removed{Workspace: list[i], SessionID: sessionID(sessions[i])})
 			continue
 		}
-		entries = append(entries, Entry{Workspace: list[i], Session: sessions[i]})
+		unreadable := records[i].err != nil && !errors.Is(records[i].err, workspace.ErrNoSession)
+		entries = append(entries, Entry{Workspace: list[i], Session: sessions[i], RecordUnreadable: unreadable})
 	}
 	return entries, removed, nil
 }

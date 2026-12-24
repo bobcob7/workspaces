@@ -18,6 +18,7 @@ const (
 	reasonAgentWorkspaceEnv = agentWorkspaceEnv + " is set"
 	reasonClaudeCodeEnv     = claudeCodeEnv + " is set"
 	reasonAgentDirectory    = "the working directory is in an agent's workspace"
+	reasonUnreadableSession = "the workspace's session record can't be read"
 )
 
 // reviewCaller is who runs a ws review command (ADR 0099).
@@ -67,7 +68,14 @@ func (a *App) findReviewCaller(ctx context.Context) (reviewCaller, error) {
 	}
 	for i := range listing.Workspaces {
 		e := &listing.Workspaces[i]
-		if e.Workspace.ID == enclosing && e.Session != nil && e.Session.Kind == lifetime.KindAgent {
+		if e.Workspace.ID != enclosing {
+			continue
+		}
+		// It may be an agent's, so it never counts as a person's.
+		if e.RecordUnreadable {
+			return reviewCaller{agent: true, workspace: enclosing, reason: reasonUnreadableSession}, nil
+		}
+		if e.Session != nil && e.Session.Kind == lifetime.KindAgent {
 			return reviewCaller{agent: true, workspace: enclosing, reason: reasonAgentDirectory}, nil
 		}
 	}
