@@ -155,9 +155,20 @@ any earlier one, `done` included.
 Decisions are kept in the review's store directory, in `decisions.json`
 ([state](../state.md#reviews)), so they outlive the review workspace and
 every reader of the report sees them. They belong to one commit: a review
-of a new commit starts undecided. A profile's resubmission drops the
-decisions on its findings, since the same id can then name a different
-finding.
+of a new commit starts undecided. When a profile resubmits on the same
+commit, its new findings start undecided, since the same id can then name
+a different finding, and the earlier decisions are kept as superseded
+([0099](../adrs/0099-review-history-after-the-draft.md)).
+
+Each decision records `authority`, `person` or `agent`; `by`, the agent's
+workspace id or null; and `authority_reason`, why the call counted as an
+agent's or null. A call is an agent's when `WS_AGENT_WORKSPACE` or
+`CLAUDECODE` is set, or the working directory is in a workspace with an
+agent session. An environment records what its controller sends as a
+person's. An agent must give `--note` with a `--skip`, can't replace or
+clear a person's decision, and can't use `--env`. Nobody can decide inside
+a review workspace. A refusal of an agent says why it counts as one. This
+guards against mistakes; it isn't a security boundary.
 
 ### `ws review acted`
 
@@ -378,7 +389,7 @@ the record and the command that waits for the report:
     {"id": "security:dropped-context-1", "profile": "security", "priority": 9, "category": "correctness",
      "body": "…", "code": null, "anchors": [{"file": "client.go", "line": 3, "end_line": 5}],
      "suggestions": [{"summary": "…", "effort": "trivial", "scope": "line", "pros": ["…"], "cons": ["…"], "code": null}],
-     "decision": {"decision": "fix", "suggestion": 0, "note": "", "at": "2026-10-26T18:30:00Z", "done": null}}
+     "decision": {"decision": "fix", "suggestion": 0, "note": "", "at": "2026-10-26T18:30:00Z", "done": null, "authority": "person", "by": null, "authority_reason": null}}
   ],
   "superseded": [],
   "warnings": []
@@ -397,6 +408,9 @@ the record and the command that waits for the report:
   always for a superseded finding. `suggestion` is an index into
   `suggestions`, or null. `done` is null until `ws review acted`:
   `{"commented": "<url>", "at": …}` or `{"fix_sent": "<agent>", "at": …}`.
+  `authority`, `by`, and `authority_reason` say who made it (see
+  [`ws review decide`](#ws-review-decide)); all are null on a decision made
+  before they were recorded.
 - With `--decided`, `comments` holds only the findings decided that way
   and `superseded` is empty.
 
@@ -409,7 +423,8 @@ with its decision, or null once cleared:
   "ref": "3f2a9c1e…",
   "decisions": {
     "security:dropped-context-1": {"decision": "fix", "suggestion": 0, "note": "",
-      "at": "2026-10-26T18:30:00Z", "done": {"fix_sent": "fix-buff-bear-42-3f2a9c1-0c4e1a2b", "at": "2026-10-26T18:31:00Z"}},
+      "at": "2026-10-26T18:30:00Z", "done": {"fix_sent": "fix-buff-bear-42-3f2a9c1-0c4e1a2b", "at": "2026-10-26T18:31:00Z"},
+      "authority": "person", "by": null, "authority_reason": null},
     "go:naked-return-2": null
   },
   "warnings": []
@@ -472,6 +487,8 @@ with its decision, or null once cleared:
 | `wait`: still running after `--timeout` | `review_timeout` | 1 |
 | `wait`, `report`, `decide`, `acted`: no such workspace, or it has no review record | `review_not_found` | 3 |
 | `decide`: not exactly one of `--comment`, `--fix`, `--skip`, `--clear`; `--suggestion` without `--fix` or past the finding's suggestions; `--note` with `--clear` | `usage` | 2 |
+| `decide`: an agent's `--skip` without a `--note` that isn't blank; an agent using `--env`; inside a review workspace | `usage` | 2 |
+| `decide`: an agent replacing or clearing a person's decision; `details.findings` lists them | `person_only` | 4 |
 | `acted`: not exactly one of `--commented` and `--fix-sent`, or a finding not decided `comment` or `fix` to match | `usage` | 2 |
 | `decide`, `acted`: a finding isn't in the current report, or is superseded; `details.findings` lists them | `finding_not_found` | 3 |
 | A profile file can't be read or parsed | `config_invalid` | 1 |

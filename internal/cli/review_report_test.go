@@ -209,7 +209,7 @@ func TestApp_runReviewReport(t *testing.T) {
 		assert.Nil(t, comments[0].Decision)
 		assert.Equal(t, &store.Decision{
 			Decision: store.DecisionFix, Suggestion: new(0), Note: "n", At: testNow().UTC(),
-			Done: &store.Done{FixSent: "fix-1", At: testNow().UTC()},
+			Done: &store.Done{FixSent: "fix-1", At: testNow().UTC()}, Authority: new("person"),
 		}, comments[1].Decision)
 	})
 	t.Run("a resubmission drops its profile's decisions", func(t *testing.T) {

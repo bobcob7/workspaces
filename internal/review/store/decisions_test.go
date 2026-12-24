@@ -93,7 +93,7 @@ func TestStore_Decide(t *testing.T) {
 		require.NoError(t, err)
 		assert.JSONEq(t, `{"version": 1, "decisions": {
 			"security:dropped-context-1": {"decision": "fix", "suggestion": 0, "note": "",
-				"at": "2026-10-26T18:30:00Z", "done": null, "authority": null, "by": null}}}`, string(data))
+				"at": "2026-10-26T18:30:00Z", "done": null, "authority": null, "by": null, "authority_reason": null}}}`, string(data))
 		d.Done = &Done{FixSent: "fix-1", At: d.At}
 		require.NoError(t, s.Decide(t.Context(), id(t), commit, set("security:dropped-context-1", d)))
 		_, got, err := s.Report(t.Context(), id(t), commit)
@@ -103,6 +103,20 @@ func TestStore_Decide(t *testing.T) {
 		require.NoError(t, err)
 		assert.Contains(t, string(data), `"done": {
         "fix_sent": "fix-1",`)
+	})
+	t.Run("keeps who decided and why they count as an agent", func(t *testing.T) {
+		t.Parallel()
+		s := New(t.TempDir())
+		submitReview(t, s, "go", "ctx-1")
+		d := Decision{Decision: DecisionFix, Authority: new(AuthorityAgent), By: new("fix-1"), AuthorityReason: new("CLAUDECODE is set")}
+		require.NoError(t, s.Decide(t.Context(), id(t), commit, set("go:ctx-1", d)))
+		data, err := os.ReadFile(filepath.Join(s.Dir(id(t), commit), decisionsName))
+		require.NoError(t, err)
+		assert.Contains(t, string(data), `"authority": "agent"`)
+		assert.Contains(t, string(data), `"authority_reason": "CLAUDECODE is set"`)
+		_, got, err := s.Report(t.Context(), id(t), commit)
+		require.NoError(t, err)
+		assert.Equal(t, Decisions{"go:ctx-1": d}, got)
 	})
 	t.Run("change sees the current report", func(t *testing.T) {
 		t.Parallel()
@@ -225,6 +239,7 @@ func TestArchiveDecisions(t *testing.T) {
 		require.Contains(t, got, "go:ctx-1")
 		assert.Nil(t, got["go:ctx-1"].Authority)
 		assert.Nil(t, got["go:ctx-1"].By)
+		assert.Nil(t, got["go:ctx-1"].AuthorityReason)
 	})
 	t.Run("leaves the file alone with nothing to archive", func(t *testing.T) {
 		t.Parallel()

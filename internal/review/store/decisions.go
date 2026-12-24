@@ -52,6 +52,9 @@ type Decision struct {
 	Authority *string `json:"authority"`
 	// By is the agent's workspace id, or nil.
 	By *string `json:"by"`
+	// AuthorityReason is why the call counted as an agent's, or nil for a
+	// person and for a decision made before it was recorded.
+	AuthorityReason *string `json:"authority_reason"`
 }
 
 // Done is how a decision was acted on (ADR 0041): one of Commented and

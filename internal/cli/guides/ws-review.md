@@ -39,6 +39,8 @@ request:
 3. When Claude Code tells you the command exited, read its output: the
    report, with each profile's verdict and every finding. Act on it: fix
    what's worth fixing, push, and say what you skipped and why.
+   Before you ask for the next round, record it on each finding:
+   `ws review decide <review> <finding> --fix`, or `--skip --note <why>`.
 4. Exit 1 with `review_timeout` means the review is still running: run
    `wait_command` again, in the background.
 
@@ -56,7 +58,10 @@ report <id>`, and `ws review list` still find it by its id. Never post review fi
 **To triage** a finished review, record a decision per finding with
 `ws review decide <review> <finding>... --comment|--fix|--skip`; findings
 are the report's `<profile>:<id>` ids. A person usually does this in the
-desktop app. Each finding's `decision` shows in the report.
+desktop app. Each finding's `decision` shows in the report, with its
+`authority` (`person` or `agent`), `by`, and `authority_reason`. An agent
+must explain a `--skip` with `--note`, and can't change a person's
+decision.
 
 **To fix** a review's findings (a fixer, such as an agent the desktop app
 sent findings to), read `ws review report --json --decided fix` with the
@@ -90,6 +95,8 @@ Run `ws llm review <op>` for each one's guide.
 | The review is still running when `wait` gives up | `review_timeout`      | 1    |
 | Not a review workspace                           | `review_not_found`    | 3    |
 | `decide`, `acted`: a finding not in the current report | `finding_not_found` | 3  |
+| `decide`: an agent's `--skip` without `--note`, an agent using `--env`, or inside a review workspace | `usage` | 2 |
+| `decide`: an agent changing a person's decision    | `person_only`         | 4    |
 | `profiles`: an invalid profile, a taken name, or removing a built-in | `profile_invalid`, `profile_exists`, `profile_builtin` | 2, 4, 4 |
 
 ## Examples

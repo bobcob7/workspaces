@@ -461,6 +461,9 @@ func reviewAndFindings(subject *reviewSubjectOptions, args []string) (string, []
 
 // runRemoteReviewDecide sends review.decide.
 func (a *App) runRemoteReviewDecide(ctx context.Context, env string, args []string, subject *reviewSubjectOptions, opts *decideOptions) error {
+	if err := a.refuseAgentEnv(ctx); err != nil {
+		return err
+	}
 	id, findings, err := reviewAndFindings(subject, args)
 	if err != nil {
 		return err

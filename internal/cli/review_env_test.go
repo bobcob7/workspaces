@@ -443,6 +443,14 @@ func TestApp_runRemoteReviewDecide(t *testing.T) {
 		assert.JSONEq(t, `{"review":"review-r-42","findings":["go:a"],"decision":"clear","suggestion":null,"note":null}`, string(caller.CallEnvironmentCalls()[0].Req.Args))
 		assert.Equal(t, "go:a: undecided\n", e.stdout.String())
 	})
+	t.Run("an agent is usage, before any call", func(t *testing.T) {
+		e, caller, _ := newEnvOpApp(t, okReply(decided))
+		e.app.environ = []string{"CLAUDECODE=1"}
+		err := e.app.runRemoteReviewDecide(t.Context(), "linux-server", []string{"review-r-42", "go:a"}, &reviewSubjectOptions{}, &decideOptions{skip: true, note: "n", hasNote: true})
+		requireCode(t, codeUsage, err)
+		assert.Contains(t, err.Error(), "CLAUDECODE is set")
+		assert.Empty(t, caller.CallEnvironmentCalls())
+	})
 	t.Run("--repo and --ref are usage", func(t *testing.T) {
 		e, caller, _ := newEnvOpApp(t, okReply(decided))
 		err := e.app.runRemoteReviewDecide(t.Context(), "linux-server", []string{"go:a"}, &reviewSubjectOptions{repo: "github.com/o/r", ref: remoteCommit}, &decideOptions{skip: true})

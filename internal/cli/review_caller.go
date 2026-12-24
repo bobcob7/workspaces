@@ -13,11 +13,29 @@ import (
 // claudeCodeEnv is the variable Claude Code sets in each shell it starts.
 const claudeCodeEnv = "CLAUDECODE"
 
+// Why a call counts as an agent's.
+const (
+	reasonAgentWorkspaceEnv = agentWorkspaceEnv + " is set"
+	reasonClaudeCodeEnv     = claudeCodeEnv + " is set"
+	reasonAgentDirectory    = "the working directory is in an agent's workspace"
+)
+
 // reviewCaller is who runs a ws review command (ADR 0099).
 type reviewCaller struct {
 	agent bool
 	// workspace is the agent's workspace id, or empty when it has none.
 	workspace string
+	// reason is why the call counts as an agent's, or empty for a person.
+	reason string
+}
+
+// because ends a refusal of an agent with why it counts as one. It is empty
+// for a person.
+func (c reviewCaller) because() string {
+	if !c.agent {
+		return ""
+	}
+	return " (this call counts as an agent's: " + c.reason + ")"
 }
 
 // findReviewCaller says whether a person or an agent runs this command. It
@@ -27,14 +45,14 @@ func (a *App) findReviewCaller(ctx context.Context) (reviewCaller, error) {
 		return reviewCaller{}, nil
 	}
 	if id := envValue(a.environ, agentWorkspaceEnv); id != "" {
-		return reviewCaller{agent: true, workspace: id}, nil
+		return reviewCaller{agent: true, workspace: id, reason: reasonAgentWorkspaceEnv}, nil
 	}
 	if envValue(a.environ, claudeCodeEnv) != "" {
 		enclosing, err := a.enclosingOr("")
 		if err != nil {
 			return reviewCaller{}, err
 		}
-		return reviewCaller{agent: true, workspace: enclosing}, nil
+		return reviewCaller{agent: true, workspace: enclosing, reason: reasonClaudeCodeEnv}, nil
 	}
 	enclosing, err := a.enclosingOr("")
 	if err != nil {
@@ -50,7 +68,7 @@ func (a *App) findReviewCaller(ctx context.Context) (reviewCaller, error) {
 	for i := range listing.Workspaces {
 		e := &listing.Workspaces[i]
 		if e.Workspace.ID == enclosing && e.Session != nil && e.Session.Kind == lifetime.KindAgent {
-			return reviewCaller{agent: true, workspace: enclosing}, nil
+			return reviewCaller{agent: true, workspace: enclosing, reason: reasonAgentDirectory}, nil
 		}
 	}
 	return reviewCaller{}, nil

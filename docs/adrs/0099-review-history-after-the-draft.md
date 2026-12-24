@@ -54,7 +54,8 @@ draft.
    24 KiB, and less when the rest of the output needs the room. The text says
    what was left out.
 3. **Authority on decisions.** A decision records `authority`, `person` or
-   `agent`, and the agent's workspace. An agent must give a reason to skip. It
+   `agent`, the agent's workspace, and `authority_reason`, why the call
+   counted as an agent's. A refusal of an agent says the same. An agent must give a reason to skip. It
    can't replace a person's decision. Nobody can decide from inside a review
    workspace.
 4. **`prior` on a finding.** A finding can name an earlier one, how it relates
@@ -68,6 +69,19 @@ draft.
 
 Text from the pull request itself, its body and comments, is never part of the
 history.
+
+### Departures from the spec
+
+The parent agent that ran the build confirmed both rules on 2026-12-24. The
+person who owns the spec has not.
+
+- **Who is a person.** The spec says "desktop, or CLI outside a workspace".
+  Instead, a call is an agent's when `WS_AGENT_WORKSPACE` or `CLAUDECODE` is
+  set, or the working directory is in a workspace with an agent session.
+  Everyone else is a person. The spec's rule would record an agent that ran
+  `cd /` as a person, and a person in `ws shell` as an agent.
+- **When a draft is needed.** The spec says "the final submit requires a
+  draft". Instead, it does only when there is history to show.
 
 ### Why this option
 

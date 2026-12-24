@@ -34,17 +34,17 @@ func TestReviewCaller(t *testing.T) {
 		lists int
 	}{
 		{name: "no marker and no workspace is a person", want: reviewCaller{}},
-		{name: "a marker and no workspace is an agent with no workspace", environ: []string{"CLAUDECODE=1"}, want: reviewCaller{agent: true}},
-		{name: "WS_AGENT_WORKSPACE alone is an agent in that workspace", environ: []string{"WS_AGENT_WORKSPACE=agent-ws"}, want: reviewCaller{agent: true, workspace: "agent-ws"}},
-		{name: "both variables use WS_AGENT_WORKSPACE", environ: []string{"CLAUDECODE=1", "WS_AGENT_WORKSPACE=agent-ws"}, want: reviewCaller{agent: true, workspace: "agent-ws"}},
+		{name: "a marker and no workspace is an agent with no workspace", environ: []string{"CLAUDECODE=1"}, want: reviewCaller{agent: true, reason: "CLAUDECODE is set"}},
+		{name: "WS_AGENT_WORKSPACE alone is an agent in that workspace", environ: []string{"WS_AGENT_WORKSPACE=agent-ws"}, want: reviewCaller{agent: true, workspace: "agent-ws", reason: "WS_AGENT_WORKSPACE is set"}},
+		{name: "both variables use WS_AGENT_WORKSPACE", environ: []string{"CLAUDECODE=1", "WS_AGENT_WORKSPACE=agent-ws"}, want: reviewCaller{agent: true, workspace: "agent-ws", reason: "WS_AGENT_WORKSPACE is set"}},
 		{name: "an empty WS_AGENT_WORKSPACE counts as not set", environ: []string{"WS_AGENT_WORKSPACE="}, want: reviewCaller{}},
 		{name: "an empty CLAUDECODE counts as not set", environ: []string{"CLAUDECODE="}, want: reviewCaller{}},
-		{name: "CLAUDECODE with an enclosing workspace is an agent in it", environ: []string{"CLAUDECODE=1"}, enclosing: true, want: reviewCaller{agent: true, workspace: callerWorkspace}},
-		{name: "CLAUDECODE with an enclosing workspace and a shell is still an agent", environ: []string{"CLAUDECODE=1"}, enclosing: true, session: lifetime.KindShell, want: reviewCaller{agent: true, workspace: callerWorkspace}},
-		{name: "an enclosing workspace with an agent session is an agent", enclosing: true, session: lifetime.KindAgent, want: reviewCaller{agent: true, workspace: callerWorkspace}, lists: 1},
+		{name: "CLAUDECODE with an enclosing workspace is an agent in it", environ: []string{"CLAUDECODE=1"}, enclosing: true, want: reviewCaller{agent: true, workspace: callerWorkspace, reason: "CLAUDECODE is set"}},
+		{name: "CLAUDECODE with an enclosing workspace and a shell is still an agent", environ: []string{"CLAUDECODE=1"}, enclosing: true, session: lifetime.KindShell, want: reviewCaller{agent: true, workspace: callerWorkspace, reason: "CLAUDECODE is set"}},
+		{name: "an enclosing workspace with an agent session is an agent", enclosing: true, session: lifetime.KindAgent, want: reviewCaller{agent: true, workspace: callerWorkspace, reason: "the working directory is in an agent's workspace"}, lists: 1},
 		{name: "an enclosing workspace with a shell session is a person", enclosing: true, session: lifetime.KindShell, lists: 1},
 		{name: "an enclosing workspace with no session is a person", enclosing: true, lists: 1},
-		{name: "a marker settles it, so sessions are not listed", environ: []string{"WS_AGENT_WORKSPACE=agent-ws"}, enclosing: true, session: lifetime.KindAgent, want: reviewCaller{agent: true, workspace: "agent-ws"}},
+		{name: "a marker settles it, so sessions are not listed", environ: []string{"WS_AGENT_WORKSPACE=agent-ws"}, enclosing: true, session: lifetime.KindAgent, want: reviewCaller{agent: true, workspace: "agent-ws", reason: "WS_AGENT_WORKSPACE is set"}},
 		{name: "an environment name is a person even with CLAUDECODE", environment: "vega", environ: []string{"CLAUDECODE=1"}, want: reviewCaller{}},
 		{name: "an environment name is a person even with WS_AGENT_WORKSPACE", environment: "vega", environ: []string{"WS_AGENT_WORKSPACE=agent-ws"}, want: reviewCaller{}},
 	}
@@ -73,6 +73,16 @@ func TestReviewCaller(t *testing.T) {
 			assert.Len(t, e.lifetime.ListCalls(), tc.lists)
 		})
 	}
+}
+
+func TestReviewCallerListError(t *testing.T) {
+	e := newMockedApp()
+	insideWorkspace(e)
+	boom := errors.New("sessions are down")
+	e.lifetime.ListFunc = func(context.Context) (lifetime.Listing, error) { return lifetime.Listing{}, boom }
+	got, err := e.app.findReviewCaller(t.Context())
+	require.ErrorIs(t, err, boom)
+	assert.Equal(t, reviewCaller{}, got)
 }
 
 func TestReviewCallerInReviewWorkspace(t *testing.T) {

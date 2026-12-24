@@ -1,15 +1,19 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bobcob7/workspaces/internal/lifetime"
 	"github.com/bobcob7/workspaces/internal/repo"
 	"github.com/bobcob7/workspaces/internal/review/collect"
 	"github.com/bobcob7/workspaces/internal/review/store"
+	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
 // decisions decodes ws review decide's or acted's JSON on stdout, then
@@ -135,7 +139,7 @@ func TestApp_runReviewDecide(t *testing.T) {
 		assert.Equal(t, reviewedRepo, out.Repo)
 		assert.Equal(t, testCommit, out.Ref)
 		assert.Equal(t, []string{}, out.Warnings)
-		want := store.Decision{Decision: store.DecisionFix, Suggestion: new(0), Note: "the cheap one", At: testNow().UTC()}
+		want := store.Decision{Decision: store.DecisionFix, Suggestion: new(0), Note: "the cheap one", At: testNow().UTC(), Authority: new("person")}
 		assert.Equal(t, map[string]*store.Decision{"security:dropped-context-1": &want, "go:dropped-context-1": &want}, out.Decisions)
 		assert.Equal(t, store.Decisions{"security:dropped-context-1": want, "go:dropped-context-1": want}, e.stored(t))
 	})
@@ -210,7 +214,7 @@ func TestApp_runReviewDecide(t *testing.T) {
 		e.app.global.json = false
 		require.NoError(t, e.decide(t, decideOptions{fix: true, hasSuggestion: true}, "security:dropped-context-1"))
 		require.NoError(t, e.decide(t, decideOptions{clear: true}, "go:dropped-context-1"))
-		assert.Equal(t, "security:dropped-context-1: fix with suggestion 0\ngo:dropped-context-1: undecided\n", e.stdout.String())
+		assert.Equal(t, "security:dropped-context-1: fix with suggestion 0, by a person\ngo:dropped-context-1: undecided\n", e.stdout.String())
 	})
 }
 
@@ -252,7 +256,7 @@ func TestApp_runReviewActed(t *testing.T) {
 		require.NoError(t, e.decide(t, decideOptions{fix: true}, "go:dropped-context-1"))
 		e.stdout.Reset()
 		require.NoError(t, e.acted(t, actedOptions{fixSent: "fix-1"}, "go:dropped-context-1"))
-		assert.Equal(t, "go:dropped-context-1: fix, sent to fix-1\n", e.stdout.String())
+		assert.Equal(t, "go:dropped-context-1: fix, sent to fix-1, by a person\n", e.stdout.String())
 	})
 }
 
@@ -275,7 +279,188 @@ func TestCurrentFindings(t *testing.T) {
 func TestDescribeDecision(t *testing.T) {
 	assert.Equal(t, "undecided", describeDecision(nil))
 	assert.Equal(t, "skip", describeDecision(&store.Decision{Decision: store.DecisionSkip}))
+	assert.Equal(t, "skip, by a person", describeDecision(&store.Decision{Decision: store.DecisionSkip, Authority: new("person")}))
+	assert.Equal(t, "skip, by agent a-1", describeDecision(&store.Decision{Decision: store.DecisionSkip, Authority: new("agent"), By: new("a-1")}))
+	assert.Equal(t, "skip, by an agent", describeDecision(&store.Decision{Decision: store.DecisionSkip, Authority: new("agent")}))
+	assert.Equal(t, "skip", describeDecision(&store.Decision{Decision: store.DecisionSkip, Authority: new("robot")}))
 	assert.Equal(t, "comment, commented at https://x", describeDecision(&store.Decision{Decision: store.DecisionComment, Done: &store.Done{Commented: "https://x"}}))
+}
+
+// asAgent makes e's App a Claude Code agent outside any workspace.
+func (e *reportApp) asAgent() {
+	e.app.environ = []string{"CLAUDECODE=1"}
+}
+
+func TestApp_runReviewDecide_authority(t *testing.T) {
+	const security, golang = "security:dropped-context-1", "go:dropped-context-1"
+	skipWithNote := decideOptions{skip: true, note: "by design", hasNote: true}
+	t.Run("a person can skip without a note, and is recorded", func(t *testing.T) {
+		e := newDecideApp(t)
+		require.NoError(t, e.decide(t, decideOptions{skip: true}, security))
+		assert.Contains(t, e.stdout.String(), `"authority":"person","by":null,"authority_reason":null`)
+		got := e.stored(t)[security]
+		assert.Equal(t, new("person"), got.Authority)
+		assert.Nil(t, got.By)
+		assert.Nil(t, got.AuthorityReason)
+	})
+	t.Run("an agent's skip needs a note that isn't blank", func(t *testing.T) {
+		e := newDecideApp(t)
+		e.asAgent()
+		for _, opts := range []decideOptions{{skip: true}, {skip: true, note: " \n\t", hasNote: true}} {
+			err := e.decide(t, opts, security)
+			requireUsageError(t, err)
+			require.EqualError(t, err, "an agent's --skip needs --note with the reason (this call counts as an agent's: CLAUDECODE is set)")
+		}
+		assert.Empty(t, e.stored(t))
+		require.NoError(t, e.decide(t, skipWithNote, security))
+	})
+	t.Run("an agent with no workspace is recorded with its reason", func(t *testing.T) {
+		e := newDecideApp(t)
+		e.asAgent()
+		require.NoError(t, e.decide(t, decideOptions{fix: true}, security))
+		got := e.stored(t)[security]
+		assert.Equal(t, new("agent"), got.Authority)
+		assert.Nil(t, got.By)
+		assert.Equal(t, new("CLAUDECODE is set"), got.AuthorityReason)
+	})
+	t.Run("an agent in a workspace is recorded by it", func(t *testing.T) {
+		e := newDecideApp(t)
+		e.app.environ = []string{"WS_AGENT_WORKSPACE=fix-login-d8efb24f"}
+		e.app.global.json = false
+		require.NoError(t, e.decide(t, decideOptions{comment: true}, security))
+		got := e.stored(t)[security]
+		assert.Equal(t, new("agent"), got.Authority)
+		assert.Equal(t, new("fix-login-d8efb24f"), got.By)
+		assert.Equal(t, new("WS_AGENT_WORKSPACE is set"), got.AuthorityReason)
+		assert.Equal(t, security+": comment, by agent fix-login-d8efb24f\n", e.stdout.String())
+	})
+	t.Run("an agent can't replace or clear a person's decision, and nothing changes", func(t *testing.T) {
+		for _, opts := range []decideOptions{{fix: true}, {comment: true}, skipWithNote, {clear: true}} {
+			e := newDecideApp(t)
+			require.NoError(t, e.decide(t, decideOptions{skip: true}, security))
+			before := e.stored(t)
+			e.stdout.Reset()
+			e.asAgent()
+			err := e.decide(t, opts, golang, security)
+			requireCode(t, codePersonOnly, err)
+			require.EqualError(t, err, "a person decided "+security+"; ask them to change it (this call counts as an agent's: CLAUDECODE is set)")
+			assert.Equal(t, map[string]any{"findings": []string{security}}, asCLIError(err).details)
+			assert.Equal(t, exitRefused, asCLIError(err).exitCode())
+			assert.Equal(t, before, e.stored(t))
+			assert.Empty(t, e.stdout.String())
+		}
+	})
+	t.Run("lists a person's findings in the order named", func(t *testing.T) {
+		e := newDecideApp(t)
+		require.NoError(t, e.decide(t, decideOptions{skip: true}, security, golang))
+		e.asAgent()
+		err := e.decide(t, decideOptions{clear: true}, golang, security)
+		requireCode(t, codePersonOnly, err)
+		assert.Equal(t, map[string]any{"findings": []string{golang, security}}, asCLIError(err).details)
+	})
+	t.Run("an agent can replace and clear an agent's decision", func(t *testing.T) {
+		e := newDecideApp(t)
+		e.asAgent()
+		require.NoError(t, e.decide(t, decideOptions{fix: true}, security))
+		require.NoError(t, e.decide(t, skipWithNote, security))
+		assert.Equal(t, store.DecisionSkip, e.stored(t)[security].Decision)
+		require.NoError(t, e.decide(t, decideOptions{clear: true}, security))
+		assert.Empty(t, e.stored(t))
+	})
+	t.Run("an agent can replace a decision of unknown authority", func(t *testing.T) {
+		e := newDecideApp(t)
+		id, err := repo.ParseID(reviewedRepo)
+		require.NoError(t, err)
+		require.NoError(t, store.New(e.app.paths.Reviews).Decide(t.Context(), id, testCommit, func(_ *collect.Result, decisions store.Decisions) error {
+			decisions[security] = store.Decision{Decision: store.DecisionSkip}
+			return nil
+		}))
+		e.asAgent()
+		require.NoError(t, e.decide(t, decideOptions{fix: true}, security))
+		assert.Equal(t, new("agent"), e.stored(t)[security].Authority)
+	})
+	t.Run("a person replaces an agent's decision", func(t *testing.T) {
+		e := newDecideApp(t)
+		e.asAgent()
+		require.NoError(t, e.decide(t, skipWithNote, security))
+		e.app.environ = nil
+		require.NoError(t, e.decide(t, decideOptions{fix: true}, security))
+		got := e.stored(t)[security]
+		assert.Equal(t, new("person"), got.Authority)
+		assert.Nil(t, got.AuthorityReason)
+	})
+	t.Run("acted keeps who decided", func(t *testing.T) {
+		e := newDecideApp(t)
+		e.app.environ = []string{"WS_AGENT_WORKSPACE=fix-login-d8efb24f"}
+		require.NoError(t, e.decide(t, decideOptions{fix: true}, security))
+		e.app.environ = nil
+		require.NoError(t, e.acted(t, actedOptions{fixSent: "fix-1"}, security))
+		got := e.stored(t)[security]
+		assert.NotNil(t, got.Done)
+		assert.Equal(t, new("agent"), got.Authority)
+		assert.Equal(t, new("fix-login-d8efb24f"), got.By)
+		assert.Equal(t, new("WS_AGENT_WORKSPACE is set"), got.AuthorityReason)
+	})
+	t.Run("a sessions error is returned, and nothing is decided", func(t *testing.T) {
+		e := newDecideApp(t)
+		insideWorkspace(e.mockedApp)
+		boom := errors.New("sessions are down")
+		e.lifetime.ListFunc = func(context.Context) (lifetime.Listing, error) { return lifetime.Listing{}, boom }
+		require.ErrorIs(t, e.decide(t, decideOptions{fix: true}, security), boom)
+		assert.Empty(t, e.stored(t))
+	})
+}
+
+func TestApp_decideCaller(t *testing.T) {
+	const refusal = "decide doesn't run in a review workspace: a reviewer reports findings, and the requester decides on them"
+	inReview := func(t *testing.T) *reportApp {
+		t.Helper()
+		e := newDecideApp(t)
+		e.app.getwd = func() (string, error) { return "/cfg/workspaces/" + reportWorkspace, nil }
+		e.store.ContainingFunc = func(string) (workspace.Workspace, error) { return workspace.Workspace{ID: reportWorkspace}, nil }
+		return e
+	}
+	t.Run("refuses an agent in a review workspace, --clear included, saying why", func(t *testing.T) {
+		e := inReview(t)
+		for _, opts := range []decideOptions{{fix: true}, {clear: true}, {skip: true}} {
+			err := e.decide(t, opts, "go:dropped-context-1")
+			requireUsageError(t, err)
+			require.EqualError(t, err, refusal+" (this call counts as an agent's: the working directory is in an agent's workspace)")
+		}
+		assert.Empty(t, e.stored(t))
+	})
+	t.Run("refuses a person in a review workspace", func(t *testing.T) {
+		e := inReview(t)
+		e.lifetime.ListFunc = func(context.Context) (lifetime.Listing, error) { return lifetime.Listing{}, nil }
+		assert.EqualError(t, e.decide(t, decideOptions{fix: true}, "go:dropped-context-1"), refusal)
+	})
+	t.Run("an environment's operation is a person wherever it runs", func(t *testing.T) {
+		e := inReview(t)
+		e.app.environment = "linux-server"
+		e.asAgent()
+		got, err := e.app.decideCaller(t.Context(), &decideOptions{skip: true})
+		require.NoError(t, err)
+		assert.Equal(t, reviewCaller{}, got)
+	})
+}
+
+func TestApp_refuseAgentEnv(t *testing.T) {
+	const message = "an agent can't decide with --env; run ws review decide without it (this call counts as an agent's: CLAUDECODE is set)"
+	t.Run("lets a person through", func(t *testing.T) {
+		require.NoError(t, newMockedApp().app.refuseAgentEnv(t.Context()))
+	})
+	t.Run("refuses an agent in a workspace before reviewEnv does", func(t *testing.T) {
+		e := newMockedApp()
+		insideWorkspace(e)
+		e.app.environ = []string{"CLAUDECODE=1"}
+		cmd := e.app.newReviewDecideCmd()
+		cmd.SetContext(t.Context())
+		require.NoError(t, cmd.Flags().Set("env", "linux-server"))
+		require.NoError(t, cmd.Flags().Set("fix", "true"))
+		err := cmd.RunE(cmd, []string{"review-r-42", "go:a"})
+		requireUsageError(t, err)
+		assert.EqualError(t, err, message)
+	})
 }
 
 func keys(d store.Decisions) []string {

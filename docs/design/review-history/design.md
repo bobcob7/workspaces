@@ -17,11 +17,13 @@ Related files: [tasks.md](tasks.md), [constraints.md](constraints.md),
 
 ## Open items
 
-Both follow a proposed rule for now, and the person who owns the spec has
-been asked to confirm. Each is isolated in one function, so a different
-answer is a small edit.
+None. Both were answered on 2026-12-24: the parent agent that ran the build
+confirmed the proposed rules. **The person who owns the spec has not confirmed
+them.** Both are therefore departures from the spec (see
+[Checks and departures](#checks-and-departures)). Each is isolated in one
+function, so a different answer is a small edit.
 
-| # | Question | Rule in this design | If the answer is no |
+| # | Question | Confirmed rule | To change it |
 |---|---|---|---|
 | O1 | Who counts as a `person`? The spec says "desktop, or CLI outside a workspace". | An agent is anyone in a shell that Claude Code or `ws` marks as an agent's, or in a workspace with an agent session. Everyone else is a person ([Authority](#authority)). | Change `reviewCaller` (T2) to test only for an enclosing workspace. |
 | O2 | Is a draft needed when there is no history to show? The spec says "the final submit requires a draft". | No. `--draft` with no history stores the review as final at once ([Submitting](#submitting)). | Remove one condition in `runReviewSubmit` (T8), and change the text in T9. |
@@ -47,12 +49,16 @@ Each phase works without the next one.
 
 ### Authority
 
-A decision gains two fields:
+A decision gains three fields:
 
 | Field | Values |
 |---|---|
 | `authority` | `"person"`, `"agent"`, or `null` for a decision made before this change, shown as "unknown" |
 | `by` | the agent's workspace id, or `null` for a person, for an old decision, and for an agent outside any workspace |
+| `authority_reason` | why the call counted as an agent's: `"WS_AGENT_WORKSPACE is set"`, `"CLAUDECODE is set"` or `"the working directory is in an agent's workspace"`; `null` for a person and for an old decision |
+
+Every refusal of an agent ends with the same reason, so that a person who is
+counted as an agent can see why.
 
 `reviewCaller` decides, taking the first line that matches:
 
@@ -95,7 +101,7 @@ The rule guards against mistakes. It doesn't stop a hostile local process.
 | An agent can't use `--env`, wherever it runs | `usage`, exit 2 |
 
 A person's skip needs no note. An agent may replace another agent's decision,
-or one of unknown authority. `acted` keeps `authority` and `by` as they were:
+or one of unknown authority. `acted` keeps `authority`, `by` and `authority_reason` as they were:
 it records what was done, not who decided.
 
 ### Decisions survive a resubmission
@@ -347,7 +353,7 @@ through `ws shell`:
 - Files under `drafts/`, and a `go.draft.json` beside the submissions, are
   ignored by today's report.
 
-**Departure (O2):** a draft is needed only when there is history to show.
+**Departure (O2), confirmed by the parent agent, not the person:** a draft is needed only when there is history to show.
 Without this, every first round would submit its whole document twice.
 
 **Not checked:** a real reviewer model following the new prompt. The check
@@ -387,7 +393,7 @@ agent's remote decision reads as a person's.
 `decide` run from `/`, or inside the review workspace itself, succeeds and
 records nobody.
 
-**Departure (O1):** the spec's rule would record an agent that ran `cd /` as a
+**Departure (O1), confirmed by the parent agent, not the person:** the spec's rule would record an agent that ran `cd /` as a
 person, and a person in `ws shell` as an agent.
 [Authority](#authority) lists what can't be told apart.
 

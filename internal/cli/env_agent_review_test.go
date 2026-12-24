@@ -256,6 +256,17 @@ func TestAgentOperations_review(t *testing.T) {
 		require.NoError(t, err)
 		assert.Contains(t, keys(e.stored(t)), "security:dropped-context-1")
 	})
+	t.Run("decide records a person, even with CLAUDECODE in the app's environment", func(t *testing.T) {
+		e := newDecideApp(t)
+		e.app.environment = "linux-server"
+		e.app.environ = []string{"CLAUDECODE=1"}
+		_, err := callReview(t, reviewOps(e.app), envproto.OpReviewDecide, `{"review":"`+reportWorkspace+`","findings":["security:dropped-context-1"],"decision":"skip"}`)
+		require.NoError(t, err)
+		got := e.stored(t)["security:dropped-context-1"]
+		assert.Equal(t, new("person"), got.Authority)
+		assert.Nil(t, got.By)
+		assert.Nil(t, got.AuthorityReason)
+	})
 	t.Run("acted needs exactly one of commented and fix_sent", func(t *testing.T) {
 		_, err := envproto.DecodeArgs(envproto.OpReviewActed, json.RawMessage(`{"review":"r","findings":["a:b"]}`))
 		require.Error(t, err)
