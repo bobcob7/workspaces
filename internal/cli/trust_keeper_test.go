@@ -63,6 +63,29 @@ func TestTrustKeeper_EnsureTrust(t *testing.T) {
 		assert.Contains(t, string(data), `dir = "/cfg/workspaces/x"`)
 		assert.Contains(t, string(data), "created_entry = true")
 	})
+	t.Run("keeps created_entry when the old record names the same directory", func(t *testing.T) {
+		cases := map[string]struct {
+			old  string
+			want string
+		}{
+			"same directory":  {old: "/cfg/workspaces/x", want: "created_entry = true"},
+			"other directory": {old: "/cfg/workspaces/x/buff-bear", want: "created_entry = false"},
+		}
+		for name, tc := range cases {
+			t.Run(name, func(t *testing.T) {
+				k, cl, state := newKeeper(t)
+				require.NoError(t, os.MkdirAll(filepath.Join(state, "x"), 0o700))
+				require.NoError(t, k.app.workspaces.RecordTrust("x", tc.old, true))
+				cl.TrustFunc = func(_ context.Context, dir, _ string, record func(string, bool) error) error {
+					return record(dir, false)
+				}
+				require.NoError(t, k.EnsureTrust(t.Context(), &workspace.Workspace{ID: "x", Path: "/cfg/workspaces/x"}))
+				data, err := os.ReadFile(filepath.Join(state, "x", "trust"))
+				require.NoError(t, err)
+				assert.Contains(t, string(data), tc.want)
+			})
+		}
+	})
 	t.Run("returns a refused directory as is", func(t *testing.T) {
 		k, cl, _ := newKeeper(t)
 		cl.TrustFunc = func(context.Context, string, string, func(string, bool) error) error {
