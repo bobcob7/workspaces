@@ -5,12 +5,14 @@ import "github.com/bobcob7/workspaces/internal/review"
 // Check names ws adds to the forked registry: what a review workspace's
 // record makes checkable (ADR 0037).
 const (
-	checkRef     = "review-ref"
-	checkProfile = "review-profile"
+	checkRef         = "review-ref"
+	checkProfile     = "review-profile"
+	checkPriorRef    = "prior-ref"
+	checkPriorWhyNow = "prior-why-now"
 )
 
-// Checks returns the checks submit runs against the review workspace's
-// record, for the describe registry.
+// Checks returns, for the describe registry, the checks submit runs against
+// the review workspace's record and the pull request's history.
 func Checks() []review.Check {
 	return []review.Check{
 		{
@@ -25,7 +27,7 @@ the workspace's record, so ref may be left out: it is filled in.
 A ref that differs means the review describes some other commit, and its
 anchors would be checked against the wrong tree. Leave ref out, or copy it
 from git rev-parse HEAD in the review workspace.`,
-			Related: []string{"ref", "ref-unknown"},
+			Related: []string{"field:ref", "ref-unknown"},
 		},
 		{
 			Name:    checkProfile,
@@ -41,6 +43,30 @@ Set profile to the name you were primed with: ws review prime
 --profile=NAME. Resubmitting under the same profile replaces your earlier
 submission.`,
 			Related: []string{"profile", "store"},
+		},
+		{
+			Name:    checkPriorRef,
+			Tier:    review.TierVerification,
+			Summary: "prior.ref names no earlier finding of the pull request",
+			Title:   "Unknown earlier finding",
+			Body: `Fires when a comment's prior.ref names no finding in the history of this
+pull request, or the review has no pull request and so no history.
+
+Copy a ref from the history ws review submit --draft prints, such as
+9219c68/go:dropped-context-1, or omit prior when unsure. A finding left out
+of the printed history to fit still resolves.`,
+			Related: []string{"prior", "comments.prior.ref"},
+		},
+		{
+			Name:    checkPriorWhyNow,
+			Tier:    review.TierAdvisory,
+			Summary: "a finding reopens an earlier one without saying why",
+			Title:   "Reopened without a reason",
+			Body: `Fires when why_now is blank on a reverses, or on a repeats or unfixed of a
+skipped finding. The review is stored, and the report flags the finding.
+
+Say what changed since the earlier decision, or what it missed.`,
+			Related: []string{"why_now", "relation"},
 		},
 	}
 }

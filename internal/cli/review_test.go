@@ -330,7 +330,7 @@ func TestApp_runReviewSubmit(t *testing.T) {
 		data, err := os.ReadFile(filepath.Join(e.paths.Reviews, "github.com", "bobcob7", "buff-bear", e.commit, "submissions.meta.json"))
 		require.NoError(t, err)
 		assert.JSONEq(t, `{"version": 1, "submissions": [
-			{"profile": "go", "n": 1, "run": "`+e.ws.ID+`", "at": "2026-10-19T12:00:00Z", "drafts": 0}]}`, string(data))
+			{"profile": "go", "n": 1, "run": "`+e.ws.ID+`", "at": "2026-10-19T12:00:00Z", "drafts": 0, "priors": []}]}`, string(data))
 	})
 	t.Run("a resubmission supersedes the earlier one", func(t *testing.T) {
 		e := newReviewApp(t)
@@ -492,9 +492,10 @@ func (e *reviewApp) goProfile(t *testing.T) reviewProfileJSON {
 	require.Equal(t, exitOK, e.run(t, "", "--json", "review", "report", e.ws.ID), e.stderr.String())
 	var out reviewReportJSON
 	require.NoError(t, json.Unmarshal(e.stdout.Bytes(), &out))
-	for _, p := range out.Profiles {
-		if p.Name == "go" {
-			return p
+	profiles := out.Profiles
+	for i := range profiles {
+		if profiles[i].Name == "go" {
+			return profiles[i]
 		}
 	}
 	t.Fatal("the report has no go profile")
@@ -782,11 +783,17 @@ func TestApp_needsDraft_otherProfiles(t *testing.T) {
 
 func (e *reviewApp) decideEarlier(t *testing.T, key, decision string) {
 	t.Helper()
+	authority := store.AuthorityPerson
+	e.decideEarlierAs(t, key, &store.Decision{Decision: decision, Authority: &authority})
+}
+
+// decideEarlierAs stores decision for the finding key of the earlier round.
+func (e *reviewApp) decideEarlierAs(t *testing.T, key string, decision *store.Decision) {
+	t.Helper()
 	id, err := repo.ParseID(reviewedRepo)
 	require.NoError(t, err)
-	authority := store.AuthorityPerson
 	require.NoError(t, store.New(e.paths.Reviews).Decide(t.Context(), id, earlierCommit, func(_ *collect.Result, d store.Decisions) error {
-		d[key] = store.Decision{Decision: decision, Authority: &authority}
+		d[key] = *decision
 		return nil
 	}))
 }
@@ -880,4 +887,128 @@ func TestApp_readReview(t *testing.T) {
 
 func e2eLogger() *slog.Logger {
 	return slog.New(slog.NewJSONHandler(io.Discard, nil))
+}
+
+// priorDoc is a go review whose finding names the earlier one ref.
+func priorDoc(ref, relation string) string {
+	return reviewDoc("go", `"id":"dropped-context-1"`, `"id":"dropped-context-1","prior":{"ref":"`+ref+`","relation":"`+relation+`"}`)
+}
+
+func TestApp_runReviewSubmit_prior(t *testing.T) {
+	const ref = "1111111/go:dropped-context-1"
+	// final submits a draft and then the final review of doc.
+	final := func(t *testing.T, e *reviewApp, doc string) submitJSON {
+		t.Helper()
+		draft := e.submitted(t, doc, "--draft")
+		require.False(t, draft.Stored)
+		return e.submitted(t, doc)
+	}
+	t.Run("an unknown ref is review_invalid, and nothing is stored", func(t *testing.T) {
+		for _, onPR := range []bool{true, false} {
+			e := newReviewApp(t)
+			if onPR {
+				e.onPR(t)
+				e.earlier(t, reviewDoc("go"))
+			}
+			assert.Equal(t, exitFailed, e.run(t, priorDoc("2222222/go:dropped-context-1", "repeats"), "--json", "review", "submit", "--draft"))
+			assert.Contains(t, e.stderr.String(), `"code":"review_invalid"`)
+			assert.Contains(t, e.stderr.String(), "prior-ref")
+			assert.NoDirExists(t, e.commitDir())
+		}
+	})
+	t.Run("a reversal without a reason is stored with the advisory", func(t *testing.T) {
+		e := newReviewApp(t)
+		e.onPR(t)
+		e.earlier(t, reviewDoc("go"))
+		draft := e.submitted(t, priorDoc(ref, "reverses"), "--draft")
+		assert.Equal(t, 0, draft.Counts.Errors)
+		require.Len(t, draft.Diagnostics, 1)
+		assert.Equal(t, "prior-why-now", draft.Diagnostics[0].Name)
+		out := e.submitted(t, priorDoc(ref, "reverses"))
+		assert.True(t, out.Stored)
+		require.Len(t, out.Diagnostics, 1)
+		assert.Contains(t, e.meta(t), `"ref": "`+ref+`"`)
+		assert.Contains(t, e.meta(t), `"sha": "`+earlierCommit+`"`)
+	})
+	t.Run("follows without a reason has no advisory", func(t *testing.T) {
+		e := newReviewApp(t)
+		e.onPR(t)
+		e.earlier(t, reviewDoc("go"))
+		assert.Empty(t, final(t, e, priorDoc(ref, "follows")).Diagnostics)
+	})
+	t.Run("the stored decision doesn't follow a later change", func(t *testing.T) {
+		e := newReviewApp(t)
+		e.onPR(t)
+		e.earlier(t, reviewDoc("go"))
+		authority, by := store.AuthorityAgent, "ws-agent-1"
+		e.decideEarlierAs(t, "go:dropped-context-1", &store.Decision{Decision: store.DecisionSkip, Authority: &authority, By: &by, Note: "handled by the caller"})
+		assert.Len(t, final(t, e, priorDoc(ref, "repeats")).Diagnostics, 1)
+		e.decideEarlier(t, "go:dropped-context-1", store.DecisionFix)
+		var meta struct {
+			Submissions []store.SubmissionMeta `json:"submissions"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(e.meta(t)), &meta))
+		require.Len(t, meta.Submissions, 1)
+		require.Len(t, meta.Submissions[0].Priors, 1)
+		prior := meta.Submissions[0].Priors[0]
+		require.NotNil(t, prior.Decision)
+		assert.Equal(t, store.PriorMeta{
+			Finding: "dropped-context-1", Ref: ref, Commit: earlierCommit, Profile: "go", N: 1,
+			ID: "dropped-context-1", Relation: "repeats",
+			Decision: &store.Decision{Decision: store.DecisionSkip, Authority: &authority, By: &by, Note: "handled by the caller", At: prior.Decision.At},
+		}, prior)
+	})
+	t.Run("a repeat of a repeat of a skip needs a reason", func(t *testing.T) {
+		e := newReviewApp(t)
+		e.onPR(t)
+		e.earlier(t, reviewDoc("go"))
+		e.decideEarlier(t, "go:dropped-context-1", store.DecisionSkip)
+		id, err := repo.ParseID(reviewedRepo)
+		require.NoError(t, err)
+		middle := strings.Repeat("2", 40)
+		require.NoError(t, store.New(e.paths.Reviews).SaveRun("middle", &record.Record{
+			Repo: reviewedRepo, Ref: middle, StartedAt: testNow().Add(-time.Minute), PR: &record.PR{Number: 42},
+			Profiles: []record.Profile{{Name: "go"}},
+		}))
+		_, err = store.New(e.paths.Reviews).Submit(t.Context(), id, middle, &store.Submission{
+			Profile: "go", Doc: []byte(reviewDoc("go")), Run: "middle", Priors: []store.PriorMeta{{
+				Finding: "dropped-context-1", Ref: ref, Commit: earlierCommit, Profile: "go", N: 1, ID: "dropped-context-1",
+				Relation: "repeats", Decision: &store.Decision{Decision: store.DecisionSkip},
+			}},
+		})
+		require.NoError(t, err)
+		for relation, advised := range map[string]int{"repeats": 1, "follows": 0} {
+			out := e.submitted(t, priorDoc("2222222/go:dropped-context-1", relation), "--draft")
+			assert.Len(t, out.Diagnostics, advised, relation)
+		}
+		out := e.submitted(t, priorDoc("2222222/go:dropped-context-1", "repeats"))
+		require.Len(t, out.Diagnostics, 1)
+		assert.Equal(t, "prior-why-now", out.Diagnostics[0].Name)
+		assert.Contains(t, e.meta(t), `"inherited_from": "`+ref+`"`)
+		assert.Contains(t, e.meta(t), `"decision": "skip"`)
+	})
+	t.Run("a ref left out of the printed history resolves", func(t *testing.T) {
+		e := newReviewApp(t)
+		e.onPR(t)
+		var many []string
+		for i := range 40 {
+			many = append(many, `{"id":"old-`+strconv.Itoa(i)+`","priority":`+strconv.Itoa(1+i/4)+`,"body":"`+strings.Repeat("x", 2000)+`","anchors":[]}`)
+		}
+		e.earlier(t, `{"comments":[`+strings.Join(many, ",")+`]}`)
+		draft := e.submitted(t, priorDoc("1111111/go:old-0", "follows"), "--draft")
+		require.NotNil(t, draft.History)
+		assert.NotContains(t, *draft.History, "go:old-0 ")
+		assert.True(t, e.submitted(t, priorDoc("1111111/go:old-0", "follows")).Stored)
+	})
+	t.Run("a history that can't be read records no priors", func(t *testing.T) {
+		e := newReviewApp(t)
+		e.onPR(t)
+		e.earlier(t, reviewDoc("go"))
+		lock := filepath.Join(e.paths.Reviews, "github.com", "bobcob7", "buff-bear", earlierCommit, ".lock")
+		require.NoError(t, os.Remove(lock))
+		require.NoError(t, os.Mkdir(lock, 0o750))
+		out := e.submitted(t, priorDoc("2222222/go:gone-1", "repeats"))
+		assert.True(t, out.Stored)
+		assert.Contains(t, e.meta(t), `"priors": null`)
+	})
 }

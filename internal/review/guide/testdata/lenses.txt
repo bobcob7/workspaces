@@ -43,7 +43,7 @@
       "related": [
         "file",
         "line",
-        "ref",
+        "field:ref",
         "scope"
       ],
       "provider": "schema"
@@ -78,7 +78,7 @@
       "example": "\"internal/fetch/client.go\"",
       "related": [
         "line",
-        "ref",
+        "field:ref",
         "anchor-path-safe"
       ],
       "provider": "schema"
@@ -97,7 +97,7 @@
       "related": [
         "end_line",
         "file",
-        "ref"
+        "field:ref"
       ],
       "provider": "schema"
     }
@@ -167,6 +167,72 @@
       "related": [
         "id-unique",
         "id-grouping"
+      ],
+      "provider": "schema"
+    }
+  ]
+}
+
+{
+  "entries": [
+    {
+      "name": "comments.prior",
+      "namespace": "field",
+      "title": "Earlier finding",
+      "body": "Optional: the one earlier finding of this pull request, of any profile, that this comment relates to. Omit it when there is none, or when unsure. Two findings are the same concern when they point at the same place (a function, type, setting or section; line numbers don't matter), the same thing goes wrong for the same reason, and one change would settle both. Ids, priorities, profiles and wording don't decide it.",
+      "related": [
+        "comments.prior.ref",
+        "relation",
+        "why_now"
+      ],
+      "provider": "schema"
+    }
+  ]
+}
+
+{
+  "entries": [
+    {
+      "name": "comments.prior.ref",
+      "namespace": "field",
+      "title": "Earlier finding's name",
+      "body": "The earlier finding, as <commit>/<profile>:<id> with a 7 to 40 character commit, e.g. 9219c68/go:dropped-context-1. A profile may carry a .N suffix. Of the earlier findings that fit, name the most recent.",
+      "example": "\"9219c68/go:dropped-context-1\"",
+      "related": [
+        "relation"
+      ],
+      "provider": "schema"
+    }
+  ]
+}
+
+{
+  "entries": [
+    {
+      "name": "comments.prior.relation",
+      "namespace": "field",
+      "title": "Relation",
+      "body": "Take the first that fits. reverses: same place, and doing what this comment asks would undo what the earlier one asked for; disagreeing with a skip isn't a reversal. unfixed: same concern, the earlier one was decided fix, and the problem is still there. repeats: same concern in any other case: skipped, undecided, or decided comment. follows: another concern, in code added or changed because of the earlier finding; it needs a commit between the two reviews that shows that.",
+      "example": "\"repeats\"",
+      "related": [
+        "comments.prior.ref",
+        "why_now"
+      ],
+      "provider": "schema"
+    }
+  ]
+}
+
+{
+  "entries": [
+    {
+      "name": "comments.prior.why_now",
+      "namespace": "field",
+      "title": "Why raise it now",
+      "body": "Why the finding is worth raising again, at most 1000 characters: what changed, or what the earlier decision missed. Give it on a reverses, and on a repeats or unfixed of a skipped finding.",
+      "example": "\"The caller gained a context in 41ab0de\"",
+      "related": [
+        "relation"
       ],
       "provider": "schema"
     }
@@ -488,7 +554,7 @@
       "title": "Malformed ref",
       "body": "Fires when the document ref is not 40 lowercase hex characters. There is one\nref, at the root, and every anchor is read at it. Branches and tags are rejected because they name a moving\ntarget: an anchor recorded against \"main\" means whatever main points at when\nsomeone looks, which is not what was reviewed, and nothing in the document\nrecords the difference. Abbreviations are rejected because they are unambiguous\nonly until the repository grows.\n\nThis is checkable without a repository, so it fires even when verification is\nskipped. git rev-parse HEAD produces the correct value, and a reviewing agent is\nholding a checkout already.\n\n  before: \"main\", \"4f2c1a9\"\n  after:  \"4f2c1a9e8b3d7c5a1f0e2d4b6a8c9e1f3a5b7c9d\"",
       "related": [
-        "ref",
+        "field:ref",
         "ref-unknown"
       ],
       "provider": "checks"
@@ -537,7 +603,7 @@
       "title": "Unresolvable ref",
       "body": "Fires when the document ref names no commit in the repository the tool was run\nin. Every anchor is read at that ref, so the whole review becomes a set of claims\nnobody can check — which is why it is reported once for the document rather than\nonce per anchor.\n\nThere are two ordinary causes. Either you are in the wrong repository, in which\ncase the SHA in the diagnostic will look foreign and the fix is to cd; or the\ncommit is genuinely absent — a shallow clone that never fetched it, or a branch\ndeleted and garbage collected since the review was written. That second case\nhas no flag to work around anymore: the fix is a deeper fetch, git fetch\n--deepen, or an unshallow clone, before resubmitting.\n\nIf the ref is wrong rather than absent, take it from the checkout the review was\nperformed against: git rev-parse HEAD. Fetching the commit is the other fix;\nws never touches the network to verify.",
       "related": [
-        "ref",
+        "field:ref",
         "ref-format",
         "anchor-file-missing"
       ],
@@ -605,7 +671,7 @@
       "title": "Ref differs from the review's commit",
       "body": "Fires when the document sets ref to anything but the commit the review\nworkspace was started for. ws review submit already knows that commit from\nthe workspace's record, so ref may be left out: it is filled in.\n\nA ref that differs means the review describes some other commit, and its\nanchors would be checked against the wrong tree. Leave ref out, or copy it\nfrom git rev-parse HEAD in the review workspace.",
       "related": [
-        "ref",
+        "field:ref",
         "ref-unknown"
       ],
       "provider": "checks"
@@ -623,6 +689,38 @@
       "related": [
         "profile",
         "store"
+      ],
+      "provider": "checks"
+    }
+  ]
+}
+
+{
+  "entries": [
+    {
+      "name": "prior-ref",
+      "namespace": "check",
+      "title": "Unknown earlier finding",
+      "body": "Fires when a comment's prior.ref names no finding in the history of this\npull request, or the review has no pull request and so no history.\n\nCopy a ref from the history ws review submit --draft prints, such as\n9219c68/go:dropped-context-1, or omit prior when unsure. A finding left out\nof the printed history to fit still resolves.",
+      "related": [
+        "prior",
+        "comments.prior.ref"
+      ],
+      "provider": "checks"
+    }
+  ]
+}
+
+{
+  "entries": [
+    {
+      "name": "prior-why-now",
+      "namespace": "check",
+      "title": "Reopened without a reason",
+      "body": "Fires when why_now is blank on a reverses, or on a repeats or unfixed of a\nskipped finding. The review is stored, and the report flags the finding.\n\nSay what changed since the earlier decision, or what it missed.",
+      "related": [
+        "why_now",
+        "relation"
       ],
       "provider": "checks"
     }
@@ -989,7 +1087,7 @@
         "anchors",
         "file",
         "line",
-        "ref",
+        "field:ref",
         "anchor-file-missing"
       ],
       "aliases": [

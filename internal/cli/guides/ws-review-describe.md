@@ -21,6 +21,8 @@ It prints one JSON object, but as a guide rather than a result, so
 | Not inside a review workspace                   | `review_not_found` | 3    |
 
 An ambiguous lens's `details.candidates` lists the names to choose from.
+`ref` is one, since a comment's `prior` has a `ref` too: ask for `field:ref`
+or `comments.prior.ref`.
 
 ## Examples
 

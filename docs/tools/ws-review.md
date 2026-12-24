@@ -171,6 +171,13 @@ haven't submitted. A missing profile carries `draft`, the newest draft the
 asked-about run kept for it, else the newest of any run (`{"run", "path", "n", "at"}`), else null. `--decided comment|fix|skip` lists only the findings
 decided that way: a fixer reads `--decided fix --json`.
 
+The report also says how findings relate to earlier ones of the pull request
+([0099](../adrs/0099-review-history-after-the-draft.md)). A current finding's `prior` comes from its
+submission's record, and each profile's `withdrawn` and `lowered` compare the
+first draft of the submitting run with the submission, by id. Markdown adds an
+`Earlier findings` section when there is something to say; HTML doesn't change.
+A record or draft that can't be read is a warning.
+
 ### `ws review list`
 
 Lists every review the store has a run for, and any review workspace
@@ -330,7 +337,9 @@ Look hardest at …
 ### `ws review describe`
 
 Explains the document a piece at a time. With no flag: its shape and the
-index of every name it explains. `--lens` opens entries in full, comma
+index of every name it explains. `--lens=ref` is ambiguous between the
+document's `ref` and a prior's: ask for `field:ref` or `comments.prior.ref`.
+`--lens` opens entries in full, comma
 separated: a field (`priority`), a check a diagnostic named
 (`anchor-line-out-of-range`), or a topic (`tiers`). `--list` prints the
 index alone. The output is one JSON object, but a guide rather than a
@@ -373,6 +382,24 @@ A draft count that can't be read means `ws` warns and stores, with or without
 still answers `draft_required`, and the `submit --draft` it asks for warns and
 stores. Stored reviews of earlier rounds that can't
 be read are named, with the cause, in a warning.
+
+A comment's `prior` names an earlier finding of the pull request. It is
+checked against the whole history, including what was left out of the printed
+one to fit, for drafts and final reviews alike:
+
+| Case | Result |
+| --- | --- |
+| `ref` isn't in the history, or the review has no pull request | error `prior-ref`, `review_invalid` |
+| `why_now` is blank on a `reverses`, or on a `repeats` or `unfixed` of a skipped finding | advisory `prior-why-now`, stored |
+| The history couldn't be read | `prior-ref` is skipped and `priors` is recorded as `null` |
+
+Each prior is recorded in `submissions.meta.json` with the decision as it was
+at the final submit ([state](../state.md#reviews)); `priors` is `[]` when the
+links were checked and there are none. A `repeats` or `unfixed` of an
+undecided finding that itself repeated a skipped one records that skip, with
+`inherited_from`, the skipped finding's ref. A `<sha>/<profile>:<id>` ref
+whose finding a resubmission has since moved or dropped still resolves, to the
+latest submission that had it.
 
 The store is outside the review workspace on purpose: the workspace, its
 agent, and its record are removed when the review agent is, but its
@@ -468,14 +495,20 @@ An isolated review's `review` also has `"isolated": true`, and
   "agent": {"workspace": "review-buff-bear-42-3f2a9c1-d8efb24f", "status": "idle"},
   "profiles": [
     {"name": "security", "model": "opus", "verdict": "request_changes",
-     "severity": {"max": 9, "must_fix": 1, "should_fix": 0, "worth_fixing": 0, "optional": 0}, "missing": false},
-    {"name": "go", "model": "", "verdict": null, "severity": null, "missing": true}
+     "severity": {"max": 9, "must_fix": 1, "should_fix": 0, "worth_fixing": 0, "optional": 0}, "missing": false, "draft": null,
+     "withdrawn": [{"id": "lost-ctx-1", "priority": 6, "title": "The context is dropped."}],
+     "lowered": [{"id": "slow-loop-1", "from": 7, "to": 3}], "withdrawn_omitted": 0, "lowered_omitted": 0},
+    {"name": "go", "model": "", "verdict": null, "severity": null, "missing": true, "draft": null, "withdrawn": [], "lowered": [], "withdrawn_omitted": 0, "lowered_omitted": 0}
   ],
   "comments": [
     {"id": "security:dropped-context-1", "profile": "security", "priority": 9, "category": "correctness",
      "body": "…", "code": null, "anchors": [{"file": "client.go", "line": 3, "end_line": 5}],
      "suggestions": [{"summary": "…", "effort": "trivial", "scope": "line", "pros": ["…"], "cons": ["…"], "code": null}],
-     "decision": {"decision": "fix", "suggestion": 0, "note": "", "at": "2026-10-26T18:30:00Z", "done": null, "authority": "person", "by": null, "authority_reason": null}}
+     "decision": {"decision": "fix", "suggestion": 0, "note": "", "at": "2026-10-26T18:30:00Z", "done": null, "authority": "person", "by": null, "authority_reason": null},
+     "prior": {"ref": "9219c68/security:dropped-context-1", "relation": "repeats", "why_now": "",
+       "label": "reopens a skip from 9219c68", "unjustified": true,
+       "decision": {"decision": "skip", "suggestion": null, "note": "by design", "at": "2026-10-25T10:00:00Z", "done": null,
+         "authority": "agent", "by": "fix-login-3f2a9c1", "authority_reason": "CLAUDECODE is set"}}}
   ],
   "superseded": [],
   "warnings": []
@@ -497,6 +530,20 @@ An isolated review's `review` also has `"isolated": true`, and
   `authority`, `by`, and `authority_reason` say who made it (see
   [`ws review decide`](#ws-review-decide)); all are null on a decision made
   before they were recorded.
+- `prior` is null unless the finding named an earlier one; superseded
+  findings have none. `label` is `reopens a skip from <sha7>` for a
+  `repeats` or `unfixed` of a skipped finding, else `repeats <sha7>`,
+  `still unfixed since <sha7>`, `reverses <sha7>`, or `follows <sha7>`.
+  `unjustified` is true when `why_now` is blank on a `reverses`, or on a
+  reopened skip. `decision` is as it was at the final submit. An inherited
+  skip's label names the commit of the skipped finding.
+- `withdrawn` (`id`, `priority`, and `title`, the body's first line, at most
+  200 bytes) and `lowered` (`id`, `from`, `to`) are `[]` without a draft. A
+  draft finding is matched to a final one with the same body and anchors, else
+  to one with the same id and an anchor in the same file; an unmatched one is
+  withdrawn. `lowered` names the final review's id. Each list has at most 50
+  entries; `withdrawn_omitted` and `lowered_omitted` count the rest. A report
+  from an environment with an older `ws` has them empty, and `prior` null.
 - With `--decided`, `comments` holds only the findings decided that way
   and `superseded` is empty.
 

@@ -34,14 +34,20 @@ submission's are `#<n>:<id>`, under `superseded`.
   "agent": {"workspace": "review-buff-bear-42-3f2a9c1-d8efb24f", "status": "idle"},
   "profiles": [
     {"name": "security", "model": "opus", "verdict": "request_changes",
-     "severity": {"max": 9, "must_fix": 1, "should_fix": 0, "worth_fixing": 2, "optional": 0}, "missing": false, "draft": null},
-    {"name": "go", "model": "", "verdict": null, "severity": null, "missing": true, "draft": null}
+     "severity": {"max": 9, "must_fix": 1, "should_fix": 0, "worth_fixing": 2, "optional": 0}, "missing": false, "draft": null,
+     "withdrawn": [{"id": "lost-ctx-1", "priority": 6, "title": "The context is dropped."}],
+     "lowered": [{"id": "slow-loop-1", "from": 7, "to": 3}], "withdrawn_omitted": 0, "lowered_omitted": 0},
+    {"name": "go", "model": "", "verdict": null, "severity": null, "missing": true, "draft": null, "withdrawn": [], "lowered": [], "withdrawn_omitted": 0, "lowered_omitted": 0}
   ],
   "comments": [
     {"id": "security:dropped-context-1", "profile": "security", "priority": 9, "category": "correctness",
      "body": "…", "code": null, "anchors": [{"file": "client.go", "line": 3, "end_line": 5}],
      "suggestions": [{"summary": "…", "effort": "trivial", "scope": "line", "pros": [], "cons": [], "code": null}],
-     "decision": {"decision": "fix", "suggestion": 0, "note": "", "at": "2026-10-26T18:30:00Z", "done": null}}
+     "decision": {"decision": "fix", "suggestion": 0, "note": "", "at": "2026-10-26T18:30:00Z", "done": null},
+     "prior": {"ref": "9219c68/security:dropped-context-1", "relation": "repeats", "why_now": "",
+       "label": "reopens a skip from 9219c68", "unjustified": true,
+       "decision": {"decision": "skip", "suggestion": null, "note": "by design", "at": "2026-10-25T10:00:00Z", "done": null,
+         "authority": "agent", "by": "fix-login-3f2a9c1", "authority_reason": "CLAUDECODE is set"}}}
   ],
   "superseded": [],
   "warnings": []
@@ -63,6 +69,22 @@ submission's are `#<n>:<id>`, under `superseded`.
   or null. `done` is null until `ws review acted` records the action:
   `{"commented": "<url>", "at": …}` or `{"fix_sent": "<agent>", "at": …}`.
   Superseded findings have no decision.
+- `prior`: the earlier finding of the pull request this one relates to,
+  as recorded at the final submit, or null. `relation` is `repeats`, `unfixed`,
+  `reverses`, or `follows`; `decision` is the earlier finding's decision
+  as it was then. `label` says it in a few words, and `unjustified` is
+  true when it reverses, or reopens a skip, without a `why_now`.
+  Superseded findings have none.
+- `withdrawn` and `lowered`: findings of the run's first draft that the
+  final review dropped, or gave a lower priority. A draft finding is matched
+  to a final one with the same body and anchors, else to one with the same id
+  and an anchor in the same file; an unmatched one is withdrawn. `lowered`
+  names the final review's id. Both are empty without a draft, and hold at
+  most 50 entries each; `withdrawn_omitted` and `lowered_omitted` count the
+  rest.
+- Markdown ends with an `Earlier findings` section when there is something
+  to say: each labelled finding, with `no reason given` when unjustified,
+  and each withdrawn or lowered one. HTML has no such section.
 - With `--decided`, `comments` lists only the findings decided that way,
   and `superseded` is empty; `profiles` is unchanged. **To fix a review's
   findings**, read `--decided fix --json`: each finding, its chosen

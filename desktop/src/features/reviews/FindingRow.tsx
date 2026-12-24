@@ -1,6 +1,6 @@
 import { Button, TextField } from "@mui/material";
 import { useState, type JSX, type MouseEvent } from "react";
-import { api, type DecisionKind, type ReportComment } from "../../api";
+import { api, type DecisionKind, type FindingDecision, type FindingPrior, type ReportComment } from "../../api";
 import { age } from "../../format";
 import { Disclosure } from "../../ui/Disclosure";
 import { Kbd } from "../../ui/Kbd";
@@ -188,6 +188,35 @@ const Suggestions = ({ comment, busy, onChoose }: SuggestionsProps): JSX.Element
   );
 };
 
+const decidedBy = (decision: FindingDecision): string => {
+  if (decision.authority === "person") {
+    return "a person";
+  }
+  return (decision.authority === "agent" && decision.by) || "unknown";
+};
+
+/** The earlier finding's decision beside the reviewer's reason. Both texts are untrusted, so neither is Markdown. */
+const History = ({ prior }: { readonly prior: FindingPrior }): JSX.Element => {
+  const decision = prior.decision ?? null;
+  return (
+    <dl className={styles.history}>
+      <dt>Earlier decision</dt>
+      <dd>
+        {decision === null ? (
+          "None recorded"
+        ) : (
+          <>
+            {decisions.find((d) => d.value === decision.decision)?.label ?? decision.decision} by {decidedBy(decision)}
+            {decision.note && <p className={styles.plainText}>{decision.note}</p>}
+          </>
+        )}
+      </dd>
+      <dt>Why now</dt>
+      <dd className={styles.plainText}>{prior.why_now?.trim() || "No reason given"}</dd>
+    </dl>
+  );
+};
+
 interface NoteProps {
   readonly comment: ReportComment;
   readonly draft: string | undefined;
@@ -276,11 +305,13 @@ export const FindingRow = ({
     void api.openExternal(url);
   };
   const done = comment.decision?.done != null;
+  const prior = comment.prior ?? null;
   return (
     <div
       id={`finding-${comment.id}`}
       className={styles.finding}
       data-read-only={readOnly || undefined}
+      data-labelled={prior !== null || undefined}
       data-selected={selected || undefined}
       data-focused={focused || undefined}
       onFocus={onFocus}
@@ -328,6 +359,7 @@ export const FindingRow = ({
                 </ul>
               )}
               <CodeExcerpt comment={comment} />
+              {prior !== null && <History prior={prior} />}
               {!readOnly && <Suggestions comment={comment} busy={busy || done} onChoose={(i) => onDecide("fix", i)} />}
               {!readOnly && !done && <Note comment={comment} draft={draft} onSave={onNote} />}
             </div>
@@ -340,6 +372,14 @@ export const FindingRow = ({
             {anchorLabel(first)}
             {more.length > 0 && <span className={styles.more}> +{more.length}</span>}
           </a>
+        )}
+        {prior !== null && (
+          <span className={styles.priorLabel}>
+            <Tag tone={prior.unjustified ? "warning" : "neutral"}>
+              {prior.label}
+              {prior.unjustified && " · no reason given"}
+            </Tag>
+          </span>
         )}
         {decidedAt !== undefined && <span className={styles.muted}>decided at {decidedAt}</span>}
         {readOnly ? (

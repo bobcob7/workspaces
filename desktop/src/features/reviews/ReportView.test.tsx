@@ -2,9 +2,9 @@ import { act, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { invoke } from "@tauri-apps/api/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Api, FindingDecision, PullRequest, ReviewReport } from "../../api";
+import type { Api, FindingDecision, PullRequest, ReportComment, ReviewReport } from "../../api";
 import { fakeApi, head, pullRequest, remoteEnvironment, reviewRun, reviewsView, testStore } from "../../test/fixtures";
-import { realReport, reportComment, reviewReport } from "../../test/reportFixture";
+import { findingPrior, realReport, reportComment, reviewReport } from "../../test/reportFixture";
 import { renderWithStore } from "../../test/render";
 import { clock } from "../environments/environments";
 import { ReportView } from "./ReportView";
@@ -611,5 +611,150 @@ describe("ReportView on an environment", () => {
     expect(toggle).not.toBeNull();
     await userEvent.click(toggle as HTMLElement);
     expect(screen.getByText("This finding was cut to fit; open the full report on linux-server")).toBeInTheDocument();
+  });
+});
+
+describe("ReportView history", () => {
+  const finding = reportComment();
+  const labelled = (prior: ReportComment["prior"]): ReviewReport => reviewReport({ comments: [{ ...finding, prior }] });
+  const openFinding = async (): Promise<HTMLElement> => {
+    await userEvent.click(await screen.findByRole("button", { name: /^5 Something is off/ }));
+    return row(finding.id).closest("section") as HTMLElement;
+  };
+  const skipped = findingPrior().decision as FindingDecision;
+
+  it("marks an unjustified label in words", async () => {
+    renderReport(labelled(findingPrior()));
+    expect(await screen.findByText("reopens a skip from 9219c68 · no reason given")).toBeInTheDocument();
+    const band = await openFinding();
+    expect(band).toHaveTextContent("Earlier decisionSkip by fix-login-3f2a9c1by design");
+    expect(band).toHaveTextContent("Why nowNo reason given");
+  });
+
+  it("shows a justified label with the person's decision and the reviewer's reason", async () => {
+    const prior = findingPrior({
+      unjustified: false,
+      why_now: "the caller gained a context",
+      decision: { ...skipped, authority: "person", by: null },
+    });
+    renderReport(labelled(prior));
+    expect(await screen.findByText("reopens a skip from 9219c68")).toBeInTheDocument();
+    expect(screen.queryByText(/no reason given/i)).not.toBeInTheDocument();
+    const band = await openFinding();
+    expect(band).toHaveTextContent("Skip by a person");
+    expect(band).toHaveTextContent("Why nowthe caller gained a context");
+  });
+
+  it.each([
+    ["absent", { authority: undefined, by: undefined }],
+    ["null", { authority: null, by: null }],
+  ])("shows an unknown decider when authority is %s", async (_, fields) => {
+    renderReport(labelled(findingPrior({ decision: { ...skipped, ...fields } })));
+    expect(await openFinding()).toHaveTextContent("Skip by unknown");
+  });
+
+  it("says when the earlier finding has no decision", async () => {
+    renderReport(labelled(findingPrior({ decision: null })));
+    expect(await openFinding()).toHaveTextContent("Earlier decisionNone recorded");
+  });
+
+  it("shows Markdown in a note, a reason and a label as typed", async () => {
+    const text = "**bold** [link](https://example.com) <b>x</b>";
+    renderReport(labelled(findingPrior({ label: "*label*", why_now: `why ${text}`, decision: { ...skipped, note: text } })));
+    expect(await screen.findByText("*label* · no reason given")).toBeInTheDocument();
+    await openFinding();
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.getByText(`why ${text}`)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "link" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [true, "warning", "reopens a skip from 9219c68 · no reason given"],
+    [false, "neutral", "reopens a skip from 9219c68"],
+  ])("tones a label with unjustified %s as %s", async (unjustified, tone, text) => {
+    renderReport(labelled(findingPrior({ unjustified })));
+    expect(await screen.findByText(text)).toHaveClass(tone);
+  });
+
+  it("puts the history above the suggestions", async () => {
+    const suggestions = realReport.comments.find((c) => c.suggestions.length > 0)?.suggestions ?? [];
+    renderReport(reviewReport({ comments: [{ ...finding, prior: findingPrior(), suggestions }] }));
+    const band = await openFinding();
+    const history = within(band).getByText("Earlier decision");
+    const group = within(band).getByRole("radiogroup", { name: "Suggestions" });
+    expect(history.compareDocumentPosition(group)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("reads an absent decision as none recorded", async () => {
+    const { decision: _, ...prior } = findingPrior();
+    renderReport(labelled(prior as ReportComment["prior"]));
+    expect(await openFinding()).toHaveTextContent("Earlier decisionNone recorded");
+  });
+
+  it.each([
+    ["blank", " \n\t "],
+    ["absent", undefined],
+  ])("says no reason was given when why_now is %s", async (_, why_now) => {
+    renderReport(labelled(findingPrior({ why_now })));
+    expect(await openFinding()).toHaveTextContent("Why nowNo reason given");
+  });
+
+  it("does not name an id whose authority is null", async () => {
+    renderReport(labelled(findingPrior({ decision: { ...skipped, authority: null, by: "fix-login-3f2a9c1" } })));
+    const band = await openFinding();
+    expect(band).toHaveTextContent("Skip by unknown");
+    expect(band).not.toHaveTextContent("fix-login-3f2a9c1");
+  });
+
+  it.each([
+    ["absent", {}],
+    ["null", { prior: null }],
+  ])("adds nothing when the new fields are %s", async (_, comment) => {
+    const lists = "prior" in comment ? { withdrawn: null, lowered: null } : {};
+    renderReport(
+      reviewReport({ comments: [{ ...finding, ...comment }], profiles: realReport.profiles.map((p) => ({ ...p, ...lists })) }),
+    );
+    await openFinding();
+    expect(screen.queryByText("Earlier decision")).not.toBeInTheDocument();
+    expect(screen.queryByText("Changed after reading the history")).not.toBeInTheDocument();
+  });
+
+  it("lists withdrawn and lowered findings in a closed section", async () => {
+    const [first, ...rest] = realReport.profiles;
+    const changed = {
+      ...(first as ReviewReport["profiles"][number]),
+      withdrawn: [{ id: "lost-ctx-1", priority: 6, title: "The context is dropped." }],
+      lowered: [{ id: "slow-loop-1", from: 7, to: 3 }],
+    };
+    renderReport(reviewReport({ profiles: [changed, ...rest] }));
+    const header = await screen.findByRole("button", { name: /Changed after reading the history/ });
+    expect(header).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(header);
+    expect(screen.getByText("security withdrew lost-ctx-1 (priority 6): The context is dropped.")).toBeInTheDocument();
+    expect(screen.getByText("security lowered slow-loop-1 from priority 7 to 3")).toBeInTheDocument();
+  });
+
+  it("says how many withdrawn and lowered findings the report left out", async () => {
+    const [first, ...rest] = realReport.profiles;
+    const cut = { ...(first as ReviewReport["profiles"][number]), withdrawn_omitted: 7, lowered_omitted: 2 };
+    renderReport(reviewReport({ profiles: [cut, ...rest] }));
+    const header = await screen.findByRole("button", { name: /Changed after reading the history/ });
+    expect(header).toHaveAccessibleName("Changed after reading the history9");
+    await userEvent.click(header);
+    expect(screen.getByText("security: 7 more withdrawn findings left out")).toBeInTheDocument();
+    expect(screen.getByText("security: 2 more lowered findings left out")).toBeInTheDocument();
+  });
+
+  it("decides on a labelled finding as before", async () => {
+    const { api } = renderReport(labelled(findingPrior()));
+    const control = await screen.findByRole("group", { name: `Decision for ${finding.id}` });
+    await userEvent.click(within(control).getByRole("button", { name: "Fix" }));
+    expect(api.reviewDecide).toHaveBeenCalledWith(
+      ws.repo,
+      ws.ref,
+      { findings: [finding.id], decision: "fix", suggestion: null, note: "" },
+      "local",
+      undefined,
+    );
   });
 });

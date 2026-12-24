@@ -73,8 +73,8 @@ func TestOutputsStayWithinBudget(t *testing.T) {
 	}{
 		{name: "prime", out: Prime(), golden: "prime.txt", budget: 450, wantTokens: 450},
 		{name: "prime --profile=go", out: PrimeWithProfile(&goProfile), budget: 750, wantTokens: 748},
-		{name: "describe", out: summary.String(), golden: "describe.txt", budget: 850, wantTokens: 797},
-		{name: "describe --list", out: index.String(), golden: "list.txt", budget: 380, wantTokens: 284},
+		{name: "describe", out: summary.String(), golden: "describe.txt", budget: 850, wantTokens: 838},
+		{name: "describe --list", out: index.String(), golden: "list.txt", budget: 380, wantTokens: 306},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -145,6 +145,18 @@ func TestPrime_draftRequired(t *testing.T) {
 	assert.Contains(t, text, "Exit 2, draft_required: not a stop; do steps 2 and 3.")
 	assert.Contains(t, text, "Any other exit 2: fix the invocation.")
 	assert.Contains(t, text, "Keep your draft's findings you stand by")
+}
+
+// prime sends a reviewer to the prior lens, so the name must open.
+func TestPrime_prior(t *testing.T) {
+	text := strings.Join(strings.Fields(Prime()), " ")
+	assert.Contains(t, text, "On findings about history, set prior (ref as printed, relation)")
+	assert.Contains(t, text, "say in why_now what changed or why the reason was wrong.")
+	assert.Contains(t, text, "Skips are contestable.")
+	assert.Contains(t, text, "ws review describe --lens=prior.")
+	assert.Contains(t, text, "No other exit 1 retries.")
+	_, err := registry(t).Resolve("prior")
+	require.NoError(t, err)
 }
 
 // The prime text names commands; each must be one ws review has.

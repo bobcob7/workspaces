@@ -73,6 +73,7 @@ type Comment struct {
 	AnchorsArray     bool
 	Suggestions      []Suggestion
 	SuggestionsArray bool
+	Prior            Prior
 }
 
 // DiagnosticID names c the way a diagnostic identifies the comment it is
@@ -96,6 +97,16 @@ type Anchor struct {
 	File    Field[string]
 	Line    Field[int]
 	EndLine Field[int]
+}
+
+// Prior names the earlier finding a comment relates to.
+type Prior struct {
+	Path     string
+	Present  bool
+	Object   bool
+	Ref      Field[string]
+	Relation Field[string]
+	WhyNow   Field[string]
 }
 
 // Suggestion is one proposed fix.
@@ -190,6 +201,7 @@ func parseComment(i int, raw any) Comment {
 	for j, item := range suggestionItems {
 		c.Suggestions = append(c.Suggestions, parseSuggestion(c.Path, j, item))
 	}
+	c.Prior = parsePrior(c.Path, obj)
 	return c
 }
 
@@ -220,6 +232,23 @@ func parseSuggestion(parent string, i int, raw any) Suggestion {
 	s.Cons = stringsField(obj, "cons")
 	s.Code = stringField(obj, "code")
 	return s
+}
+
+func parsePrior(parent string, comment map[string]any) Prior {
+	raw, present := comment["prior"]
+	if !present {
+		return Prior{}
+	}
+	p := Prior{Path: parent + "/prior", Present: true}
+	obj, ok := raw.(map[string]any)
+	if !ok {
+		return p
+	}
+	p.Object = true
+	p.Ref = stringField(obj, "ref")
+	p.Relation = stringField(obj, "relation")
+	p.WhyNow = stringField(obj, "why_now")
+	return p
 }
 
 func stringField(obj map[string]any, key string) Field[string] {

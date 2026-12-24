@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -64,7 +65,7 @@ func TestStore_SubmissionMeta(t *testing.T) {
 		data, err := os.ReadFile(filepath.Join(s.Dir(id(t), commit), metaName))
 		require.NoError(t, err)
 		assert.JSONEq(t, `{"version": 1, "submissions": [
-			{"profile": "go", "n": 1, "run": "run-1", "at": "2026-12-24T10:00:00Z", "drafts": 0}]}`, string(data))
+			{"profile": "go", "n": 1, "run": "run-1", "at": "2026-12-24T10:00:00Z", "drafts": 0, "priors": null}]}`, string(data))
 	})
 	t.Run("Files and Report ignore the metadata", func(t *testing.T) {
 		t.Parallel()
@@ -123,13 +124,13 @@ func TestStore_SubmissionMetaUnknownFields(t *testing.T) {
 	submitAt(t, s, "go", "run-1", at)
 	path := filepath.Join(s.Dir(id(t), commit), metaName)
 	require.NoError(t, os.WriteFile(path, []byte(`{"version": 1, "submissions": [
-		{"profile": "go", "n": 1, "run": "run-1", "at": "2026-12-24T10:00:00Z", "drafts": 2, "priors": [{"finding": "a"}]}]}`), 0o600))
+		{"profile": "go", "n": 1, "run": "run-1", "at": "2026-12-24T10:00:00Z", "drafts": 2, "later": [{"finding": "a"}]}]}`), 0o600))
 	submitAt(t, s, "security", "run-2", at.Add(time.Minute))
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"version": 1, "submissions": [
-		{"profile": "go", "n": 1, "run": "run-1", "at": "2026-12-24T10:00:00Z", "drafts": 2, "priors": [{"finding": "a"}]},
-		{"profile": "security", "n": 1, "run": "run-2", "at": "2026-12-24T10:01:00Z", "drafts": 0}]}`, string(data))
+		{"profile": "go", "n": 1, "run": "run-1", "at": "2026-12-24T10:00:00Z", "drafts": 2, "later": [{"finding": "a"}], "priors": null},
+		{"profile": "security", "n": 1, "run": "run-2", "at": "2026-12-24T10:01:00Z", "drafts": 0, "priors": null}]}`, string(data))
 }
 
 func TestStore_SubmissionMetaConcurrent(t *testing.T) {
@@ -161,4 +162,105 @@ func TestStore_SubmissionMetaConcurrent(t *testing.T) {
 		recorded = append(recorded, m.Profile)
 	}
 	assert.ElementsMatch(t, profiles, recorded)
+}
+
+func TestStore_SubmissionMeta_priors(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	t.Run("keeps the priors of a submission", func(t *testing.T) {
+		t.Parallel()
+		s := New(t.TempDir())
+		priors := []PriorMeta{{
+			Finding: "a-1", Ref: "1111111/go:b-1", Commit: commit, Profile: "go", N: 1, ID: "b-1", Relation: "repeats",
+			Decision: &Decision{Decision: DecisionSkip, Note: "by design"},
+		}}
+		_, err := s.Submit(t.Context(), id(t), commit, &Submission{Profile: "go", Doc: []byte(`{}`), Run: "run-1", At: at, Priors: priors})
+		require.NoError(t, err)
+		meta, err := readMeta(s.Dir(id(t), commit))
+		require.NoError(t, err)
+		require.Len(t, meta.Submissions, 1)
+		assert.Equal(t, priors, meta.Submissions[0].Priors)
+	})
+	t.Run("tells no links from links that weren't checked", func(t *testing.T) {
+		t.Parallel()
+		s := New(t.TempDir())
+		_, err := s.Submit(t.Context(), id(t), commit, &Submission{Profile: "go", Doc: []byte(`{}`), Run: "run-1", At: at, Priors: []PriorMeta{}})
+		require.NoError(t, err)
+		_, err = s.Submit(t.Context(), id(t), commit, &Submission{Profile: "tests", Doc: []byte(`{}`), Run: "run-1", At: at})
+		require.NoError(t, err)
+		data, err := os.ReadFile(filepath.Join(s.Dir(id(t), commit), metaName))
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"version": 1, "submissions": [
+			{"profile": "go", "n": 1, "run": "run-1", "at": "2026-12-24T10:00:00Z", "drafts": 0, "priors": []},
+			{"profile": "tests", "n": 1, "run": "run-1", "at": "2026-12-24T10:00:00Z", "drafts": 0, "priors": null}]}`, string(data))
+	})
+	t.Run("keeps a prior's fields it doesn't know", func(t *testing.T) {
+		t.Parallel()
+		s := New(t.TempDir())
+		dir := s.Dir(id(t), commit)
+		submitAt(t, s, "go", "run-1", at)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, metaName), []byte(`{"version": 1, "submissions": [
+			{"profile": "go", "n": 1, "run": "run-1", "at": "2026-12-24T10:00:00Z", "priors": [{"finding": "a-1", "later": {"x": 1}}]}]}`), 0o600))
+		submitAt(t, s, "security", "run-2", at)
+		data, err := os.ReadFile(filepath.Join(dir, metaName))
+		require.NoError(t, err)
+		var got struct {
+			Submissions []struct {
+				Priors []map[string]any `json:"priors"`
+			} `json:"submissions"`
+		}
+		require.NoError(t, json.Unmarshal(data, &got))
+		require.Len(t, got.Submissions, 2)
+		require.Len(t, got.Submissions[0].Priors, 1)
+		assert.Equal(t, map[string]any{"x": 1.0}, got.Submissions[0].Priors[0]["later"])
+	})
+	t.Run("reads an entry written without priors", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		old := `{"version": 1, "submissions": [{"profile": "go", "n": 1, "run": "run-1", "at": "2026-12-24T10:00:00Z", "drafts": 1}]}`
+		require.NoError(t, os.WriteFile(filepath.Join(dir, metaName), []byte(old), 0o600))
+		meta, err := readMeta(dir)
+		require.NoError(t, err)
+		require.Len(t, meta.Submissions, 1)
+		assert.Empty(t, meta.Submissions[0].Priors)
+		data, err := json.Marshal(meta.Submissions[0])
+		require.NoError(t, err)
+		assert.Contains(t, string(data), `"priors":null`)
+	})
+}
+
+func TestPriorMeta_Unjustified(t *testing.T) {
+	skip, fix := &Decision{Decision: DecisionSkip}, &Decision{Decision: DecisionFix}
+	tests := []struct {
+		relation, why string
+		decision      *Decision
+		want          bool
+	}{
+		{relation: "reverses", want: true},
+		{relation: "reverses", why: " \n", decision: fix, want: true},
+		{relation: "reverses", why: "the caller changed"},
+		{relation: "repeats", decision: skip, want: true},
+		{relation: "repeats", decision: fix},
+		{relation: "repeats"},
+		{relation: "unfixed", decision: skip, want: true},
+		{relation: "unfixed", decision: fix},
+		{relation: "unfixed", why: "still there", decision: skip},
+		{relation: "follows", decision: skip},
+	}
+	for _, test := range tests {
+		p := PriorMeta{Relation: test.relation, WhyNow: test.why, Decision: test.decision}
+		assert.Equal(t, test.want, p.Unjustified(), "%+v", test)
+	}
+}
+
+func TestPriorMeta_ReopensSkip(t *testing.T) {
+	skip := &Decision{Decision: DecisionSkip}
+	for relation, want := range map[string]bool{RelationRepeats: true, RelationUnfixed: true, RelationReverses: false, "follows": false} {
+		p := PriorMeta{Relation: relation, Decision: skip}
+		assert.Equal(t, want, p.ReopensSkip(), relation)
+		p.Decision = &Decision{Decision: DecisionFix}
+		assert.False(t, p.ReopensSkip(), relation)
+		p.Decision = nil
+		assert.False(t, p.ReopensSkip(), relation)
+	}
 }

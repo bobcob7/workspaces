@@ -124,7 +124,7 @@
         "anchors": {
           "title": "Where the finding applies",
           "description": "Zero or more locations the finding applies to, each a repository-relative path with an optional line or line span, read at the document ref. A list, because one finding can occur at four call sites — that is one comment with four anchors, not four comments. Architectural findings with no single location may carry none, but the array is required and empty is the way to say so. Anchors describe where the problem is; where a fix lands and how far it reaches is the suggestion's scope, and the two are frequently different. Anchors are checked against the repository: a path or line that does not exist at the document ref is an error, not an advisory.",
-          "$comment": "related: file, line, ref, scope",
+          "$comment": "related: file, line, field:ref, scope",
           "type": "array",
           "items": { "$ref": "#/$defs/anchor" }
         },
@@ -134,6 +134,42 @@
           "$comment": "related: effort, scope, pros, cons",
           "type": "array",
           "items": { "$ref": "#/$defs/suggestion" }
+        },
+        "prior": {
+          "title": "Earlier finding",
+          "description": "Optional: the one earlier finding of this pull request, of any profile, that this comment relates to. Omit it when there is none, or when unsure. Two findings are the same concern when they point at the same place (a function, type, setting or section; line numbers don't matter), the same thing goes wrong for the same reason, and one change would settle both. Ids, priorities, profiles and wording don't decide it.",
+          "$comment": "related: comments.prior.ref, relation, why_now",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ref", "relation"],
+          "properties": {
+            "ref": {
+              "title": "Earlier finding's name",
+              "description": "The earlier finding, as <commit>/<profile>:<id> with a 7 to 40 character commit, e.g. 9219c68/go:dropped-context-1. A profile may carry a .N suffix. Of the earlier findings that fit, name the most recent.",
+              "$comment": "related: relation",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[0-9a-f]{7,40}/[a-z0-9-]+(\\.[1-9][0-9]*)?:.+$",
+              "examples": ["9219c68/go:dropped-context-1"]
+            },
+            "relation": {
+              "title": "Relation",
+              "description": "Take the first that fits. reverses: same place, and doing what this comment asks would undo what the earlier one asked for; disagreeing with a skip isn't a reversal. unfixed: same concern, the earlier one was decided fix, and the problem is still there. repeats: same concern in any other case: skipped, undecided, or decided comment. follows: another concern, in code added or changed because of the earlier finding; it needs a commit between the two reviews that shows that.",
+              "$comment": "related: comments.prior.ref, why_now",
+              "type": "string",
+              "enum": ["repeats", "unfixed", "reverses", "follows"],
+              "examples": ["repeats"]
+            },
+            "why_now": {
+              "title": "Why raise it now",
+              "description": "Why the finding is worth raising again, at most 1000 characters: what changed, or what the earlier decision missed. Give it on a reverses, and on a repeats or unfixed of a skipped finding.",
+              "$comment": "related: relation",
+              "type": "string",
+              "maxLength": 1000,
+              "examples": ["The caller gained a context in 41ab0de"]
+            }
+          }
         }
       }
     },
@@ -147,7 +183,7 @@
         "file": {
           "title": "File path",
           "description": "A repository-relative POSIX path: no leading slash, no .. segment, no backslashes. internal/fetch/client.go, never /home/me/repo/internal/fetch/client.go and never ../other/client.go. The path is checked against the repository at the document ref, so a file that does not exist there is an error naming the ref it was looked up in.",
-          "$comment": "related: line, ref, anchor-path-safe",
+          "$comment": "related: line, field:ref, anchor-path-safe",
           "type": "string",
           "minLength": 1,
           "pattern": "^[^/\\\\\\n\\r][^\\\\\\n\\r]*$",
@@ -156,7 +192,7 @@
         "line": {
           "title": "Line number",
           "description": "1-indexed line the comment applies to. Omit for a file-level comment — an anchor with only a file is valid and is the right shape for \"this file needs a test\". The number is verified against the file at the document ref, so it must be a line that exists there; a plausible-looking line number is exactly the error this format exists to catch.",
-          "$comment": "related: end_line, file, ref",
+          "$comment": "related: end_line, file, field:ref",
           "type": "integer",
           "minimum": 1,
           "examples": [88]

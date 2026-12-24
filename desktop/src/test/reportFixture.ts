@@ -1,4 +1,4 @@
-import type { ReportComment, ReviewReport } from "../api";
+import type { FindingPrior, ReportComment, ReviewReport } from "../api";
 
 /**
  * `ws review report --json --repo github.com/bobcob7/buff-bear --ref 3f2a9c1…`
@@ -162,5 +162,23 @@ export const reportComment = (overrides: Partial<ReportComment> = {}): ReportCom
   anchors: [{ file: "a.go", line: 3, end_line: null }],
   suggestions: [],
   decision: null,
+  ...overrides,
+});
+
+export const findingPrior = (overrides: Partial<FindingPrior> = {}): FindingPrior => ({
+  ref: "9219c68/go:dropped-context-1",
+  relation: "repeats",
+  why_now: "",
+  label: "reopens a skip from 9219c68",
+  unjustified: true,
+  decision: {
+    decision: "skip",
+    suggestion: null,
+    note: "by design",
+    at: "2026-12-24T10:00:00Z",
+    done: null,
+    authority: "agent",
+    by: "fix-login-3f2a9c1",
+  },
   ...overrides,
 });

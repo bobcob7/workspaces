@@ -55,6 +55,9 @@ type Entry struct {
 	Body       string
 	Anchors    []collect.Anchor
 	Decision   *store.Decision
+	// Link is what the submission recorded about the earlier finding this one
+	// relates to, or nil.
+	Link *store.PriorMeta
 }
 
 // History is what earlier reviews of a pull request found.
@@ -68,7 +71,10 @@ type History struct {
 	Skipped int // stored reviews that couldn't be read
 	// Causes say why, with the path, each made safe to print on one line.
 	Causes []string
-	short  map[string]string
+	// replaced are the findings left out of Entries, kept so that a ref to one
+	// still resolves.
+	replaced []Entry
+	short    map[string]string
 }
 
 // round is a commit while it is loaded. others is set when a run other than
@@ -179,6 +185,9 @@ type submission struct {
 	n         int
 	decisions store.Decisions
 	prefix    string // what comes before a finding's id in decisions
+	links     []store.PriorMeta
+	// replaced is set for an undecided submission that the same run replaced.
+	replaced bool
 }
 
 // decided reports whether any finding of s has a decision.
@@ -195,7 +204,9 @@ func (h *History) addSnapshot(q *Query, r round, snap *store.Snapshot) {
 	for _, s := range choose(q, snap) {
 		doc, err := readListed(s.file, s.n)
 		if err != nil {
-			h.skip(1, err)
+			if !s.replaced {
+				h.skip(1, err)
+			}
 			continue
 		}
 		h.addDocument(r, &s, doc)
@@ -216,14 +227,16 @@ type submissionKey struct {
 	n       int
 }
 
-// choose picks the submissions of a commit to read: for each run and profile
-// the one with the highest number, and any other that has a decision. The
-// asking run's own are left out. A superseded submission without metadata is
-// picked only when it has a decision.
+// choose picks the submissions of a commit to read. Those to show are, for each
+// run and profile, the one with the highest number, and any other that has a
+// decision; the rest are marked replaced, as is a superseded submission without
+// metadata or a decision. The asking run's own are left out.
 func choose(q *Query, snap *store.Snapshot) []submission {
 	runs := map[submissionKey]string{}
+	links := map[submissionKey][]store.PriorMeta{}
 	for _, m := range snap.Meta {
 		runs[submissionKey{m.Profile, m.N}] = m.Run
+		links[submissionKey{m.Profile, m.N}] = m.Priors
 	}
 	next := map[string]int{}
 	for _, f := range snap.Files {
@@ -236,6 +249,7 @@ func choose(q *Query, snap *store.Snapshot) []submission {
 		if f.Current() {
 			s.n, s.decisions, s.prefix = next[f.Profile], snap.Decisions, f.Profile+":"
 		}
+		s.links = links[submissionKey{f.Profile, s.n}]
 		run, known := runs[submissionKey{f.Profile, s.n}]
 		if known && q.Run != "" && run == q.Run {
 			continue
@@ -246,11 +260,13 @@ func choose(q *Query, snap *store.Snapshot) []submission {
 		}
 		all = append(all, s)
 	}
-	return slices.DeleteFunc(all, func(s submission) bool {
+	for i := range all {
+		s := &all[i]
 		run, known := runs[submissionKey{s.file.Profile, s.n}]
 		latest := s.file.Current() || (known && highest[[2]string{run, s.file.Profile}] == s.n)
-		return !latest && !s.decided()
-	})
+		s.replaced = !latest && !s.decided()
+	}
+	return all
 }
 
 // readListed reads f, number n of its profile, as a snapshot listed it. The
@@ -258,7 +274,7 @@ func choose(q *Query, snap *store.Snapshot) []submission {
 // to its number, and may not have written the next one yet, so it is read
 // where it went.
 func readListed(f store.File, n int) (*review.Document, error) {
-	doc, err := read(f.Path)
+	doc, err := ReadReview(f.Path)
 	if !f.Current() {
 		return doc, err
 	}
@@ -267,12 +283,12 @@ func readListed(f store.File, n int) (*review.Document, error) {
 	if _, statErr := os.Lstat(moved); statErr != nil {
 		return doc, err
 	}
-	return read(moved)
+	return ReadReview(moved)
 }
 
-// read parses the stored review at path, refusing one over store.MaxReviewSize before
-// reading it.
-func read(path string) (*review.Document, error) {
+// ReadReview parses the stored review or draft at path, refusing what isn't a
+// regular file of at most store.MaxReviewSize before reading it.
+func ReadReview(path string) (*review.Document, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
@@ -320,6 +336,13 @@ func (h *History) addDocument(r round, s *submission, doc *review.Document) {
 		if d, ok := s.decisions[s.prefix+c.ID.Value]; ok {
 			e.Decision = &d
 		}
+		if i := slices.IndexFunc(s.links, func(l store.PriorMeta) bool { return l.Finding == c.ID.Value }); i >= 0 {
+			e.Link = &s.links[i]
+		}
+		if s.replaced {
+			h.replaced = append(h.replaced, e)
+			continue
+		}
 		h.Entries = append(h.Entries, e)
 	}
 }
@@ -341,18 +364,69 @@ func (h *History) Relevant(profile string) bool {
 	return slices.ContainsFunc(h.Entries, func(e Entry) bool { return e.shownTo(profile) })
 }
 
-// Resolve finds the entry ref names. A longer commit prefix works, too.
+// Resolve finds the entry ref names. A longer commit prefix works, too. A ref
+// without a submission number that no current finding has, names the finding of
+// that id in the profile's latest submission of the commit to have it: a
+// resubmission since the ref was printed has moved it there.
 func (h *History) Resolve(ref string) (*Entry, bool) {
 	sha, rest, ok := strings.Cut(ref, "/")
 	if !ok {
 		return nil, false
 	}
-	for i := range h.Entries {
-		e := &h.Entries[i]
-		short, name, _ := strings.Cut(e.Ref, "/")
-		if name == rest && len(sha) >= len(short) && strings.HasPrefix(e.Commit, sha) {
-			return e, true
+	var latest *Entry
+	for _, entries := range [][]Entry{h.Entries, h.replaced} {
+		for i := range entries {
+			e := &entries[i]
+			short, name, _ := strings.Cut(e.Ref, "/")
+			if len(sha) < len(short) || !strings.HasPrefix(e.Commit, sha) {
+				continue
+			}
+			if name == rest {
+				return e, true
+			}
+			if e.Profile+":"+e.ID == rest && (latest == nil || e.N > latest.N) {
+				latest = e
+			}
 		}
 	}
-	return nil, false
+	return latest, latest != nil
+}
+
+// maxChain is how many links InheritedSkip follows.
+const maxChain = maxRounds
+
+// InheritedSkip is the skip that the undecided e carries from a finding it
+// repeated, directly or through other repeats, and the ref of that finding.
+func (h *History) InheritedSkip(e *Entry) (skip *store.Decision, from string, ok bool) {
+	seen := map[*Entry]bool{}
+	for e.Decision == nil && e.Link != nil && e.Link.Reopens() && !seen[e] && len(seen) < maxChain {
+		seen[e] = true
+		link := e.Link
+		if link.ReopensSkip() {
+			return link.Decision, cmp.Or(link.InheritedFrom, link.Ref), true
+		}
+		next := h.linked(link)
+		if link.Decision != nil || next == nil {
+			break
+		}
+		if next.skipped() {
+			return next.Decision, next.Ref, true
+		}
+		e = next
+	}
+	return nil, "", false
+}
+
+// linked is the entry that link was resolved to, or nil when it isn't in the
+// history.
+func (h *History) linked(link *store.PriorMeta) *Entry {
+	for _, entries := range [][]Entry{h.Entries, h.replaced} {
+		for i := range entries {
+			e := &entries[i]
+			if e.Commit == link.Commit && e.Profile == link.Profile && e.N == link.N && e.ID == link.ID {
+				return e
+			}
+		}
+	}
+	return nil
 }

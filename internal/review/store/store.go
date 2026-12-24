@@ -75,6 +75,7 @@ type Submission struct {
 	Run     string    // the review workspace's id
 	At      time.Time // when it was submitted
 	Drafts  int       // how many drafts the run had for the profile
+	Priors  []PriorMeta
 }
 
 // Submit stores sub as its profile's current submission for id at commit,
@@ -108,7 +109,7 @@ func (s *Store) Submit(ctx context.Context, id repo.ID, commit string, sub *Subm
 	if err != nil {
 		return Submitted{}, err
 	}
-	entry := SubmissionMeta{Profile: sub.Profile, N: nextOrdinal(files, sub.Profile), Run: sub.Run, At: sub.At, Drafts: sub.Drafts}
+	entry := SubmissionMeta{Profile: sub.Profile, N: nextOrdinal(files, sub.Profile), Run: sub.Run, At: sub.At, Drafts: sub.Drafts, Priors: sub.Priors}
 	if err := writeMeta(dir, meta, entry); err != nil {
 		return Submitted{}, err
 	}

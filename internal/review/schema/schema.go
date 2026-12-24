@@ -367,11 +367,11 @@ func uniqueSegments(document map[string]any) map[string]bool {
 			if !ok {
 				continue
 			}
-			items, ok := object["items"].(map[string]any)
-			if !ok {
+			if items, ok := object["items"].(map[string]any); ok {
+				walk(resolve(document, items))
 				continue
 			}
-			walk(resolve(document, items))
+			walk(object)
 		}
 	}
 	walk(document)

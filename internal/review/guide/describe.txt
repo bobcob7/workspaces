@@ -19,6 +19,7 @@ comment
   code         optional excerpt of the problem; soft
   anchors      array of { file, line?, end_line? }; may be empty
   suggestions  array; may be empty
+  prior        optional { ref, relation, why_now? }: an earlier finding
 
 suggestion
   summary  what to do, one sentence, 10-500 chars

@@ -129,10 +129,10 @@ func TestApp_runReviewReport(t *testing.T) {
 		assert.Equal(t, "fix-login-d8efb24f", e.typedReport(t).Review.Requester)
 		assert.Equal(t, []any{
 			map[string]any{
-				"name": "security", "model": "opus", "verdict": "request_changes", "missing": false, "draft": nil,
+				"name": "security", "model": "opus", "verdict": "request_changes", "missing": false, "draft": nil, "withdrawn": []any{}, "lowered": []any{}, "withdrawn_omitted": 0.0, "lowered_omitted": 0.0,
 				"severity": map[string]any{"max": 8.0, "must_fix": 0.0, "should_fix": 1.0, "worth_fixing": 0.0, "optional": 0.0},
 			},
-			map[string]any{"name": "go", "model": "", "verdict": nil, "severity": nil, "missing": true, "draft": nil},
+			map[string]any{"name": "go", "model": "", "verdict": nil, "severity": nil, "missing": true, "draft": nil, "withdrawn": []any{}, "lowered": []any{}, "withdrawn_omitted": 0.0, "lowered_omitted": 0.0},
 		}, out["profiles"])
 		assert.Contains(t, e.stdout.String(), `"decision":null`)
 		comments := e.typedReport(t).Comments
@@ -171,7 +171,7 @@ func TestApp_runReviewReport(t *testing.T) {
 		assert.Nil(t, out["review"])
 		assert.Nil(t, out["agent"])
 		assert.Equal(t, []any{map[string]any{
-			"name": "go", "model": "", "verdict": "request_changes", "missing": false, "draft": nil,
+			"name": "go", "model": "", "verdict": "request_changes", "missing": false, "draft": nil, "withdrawn": []any{}, "lowered": []any{}, "withdrawn_omitted": 0.0, "lowered_omitted": 0.0,
 			"severity": map[string]any{"max": 8.0, "must_fix": 0.0, "should_fix": 1.0, "worth_fixing": 0.0, "optional": 0.0},
 		}}, out["profiles"])
 	})
