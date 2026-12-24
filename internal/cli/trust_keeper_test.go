@@ -46,7 +46,7 @@ func TestTrustKeeper_EnsureTrust(t *testing.T) {
 	t.Run("a new one-repo workspace is trusted at the workspace directory", func(t *testing.T) {
 		k, cl, _ := newKeeper(t)
 		cl.TrustFunc = func(context.Context, string, string, func(string, bool) error) error { return nil }
-		ws := &workspace.Workspace{ID: "x", Path: "/cfg/workspaces/x", SessionDir: ".", Repos: []workspace.Repo{{Path: "buff-bear"}}}
+		ws := &workspace.Workspace{ID: "x", Path: "/cfg/workspaces/x", Repos: []workspace.Repo{{Path: workspace.RootRepoPath}}}
 		require.NoError(t, k.EnsureTrust(t.Context(), ws))
 		assert.Equal(t, "/cfg/workspaces/x", cl.TrustCalls()[0].Dir)
 	})
