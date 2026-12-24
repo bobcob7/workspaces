@@ -112,6 +112,13 @@ func (g *gateway) saw(text string) bool {
 	return false
 }
 
+// forget drops the requests seen so far.
+func (g *gateway) forget() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.requests = nil
+}
+
 // writeQuestion streams a reply that calls AskUserQuestion.
 func writeQuestion(w http.ResponseWriter) {
 	input, _ := json.Marshal(map[string]any{"questions": []any{map[string]any{
