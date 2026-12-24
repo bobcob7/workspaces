@@ -979,6 +979,6 @@ func TestApp_runReviewSubmit_prior(t *testing.T) {
 		require.NoError(t, os.Mkdir(lock, 0o750))
 		out := e.submitted(t, priorDoc("2222222/go:gone-1", "repeats"))
 		assert.True(t, out.Stored)
-		assert.Contains(t, e.meta(t), `"priors": []`)
+		assert.Contains(t, e.meta(t), `"priors": null`)
 	})
 }

@@ -49,10 +49,10 @@ type loweredFindingJSON struct {
 	To   int    `json:"to"`
 }
 
-// addPriors gives each current finding its prior, from the current
-// submission's record, and each profile the findings its first draft had that
-// the submission dropped or lowered. A record or draft that can't be read is a
-// warning: the report is of the reviews.
+// addPriors fills in report's history. Each current finding gets its prior, from
+// its submission's record. Each profile gets what its first draft had that the
+// submission dropped or lowered. A record or draft that can't be read is only a
+// warning, so that the reviews are still reported.
 func (a *App) addPriors(ctx context.Context, subject *reviewSubject, result *collect.Result, report *reviewReportJSON) {
 	st := store.New(a.paths.Reviews)
 	snap, err := st.Snapshot(ctx, subject.id, subject.ref)
@@ -114,11 +114,10 @@ func priorOf(priors []store.PriorMeta, finding string) *reviewPriorJSON {
 // priorLabel says in a few words how a finding relates to the earlier one.
 func priorLabel(p *store.PriorMeta) string {
 	sha := shortCommit(p.Commit)
-	skipped := p.Decision != nil && p.Decision.Decision == store.DecisionSkip
 	switch {
-	case skipped && (p.Relation == "repeats" || p.Relation == "unfixed"):
+	case p.ReopensSkip():
 		return "reopens a skip from " + sha
-	case p.Relation == "unfixed":
+	case p.Relation == store.RelationUnfixed:
 		return "still unfixed since " + sha
 	}
 	return p.Relation + " " + sha

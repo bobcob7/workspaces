@@ -17,10 +17,14 @@ type Resolver func(ref string) (store.PriorMeta, bool)
 
 // CheckPriors resolves each prior in doc. An unknown ref is an error, and a
 // missing reason an advisory. A nil resolve means the history couldn't be
-// loaded: no ref is checked and no prior is returned, so only what needs no
+// loaded: no ref is checked and the priors are nil, so only what needs no
 // history, a reversal without a reason, is advised.
 func CheckPriors(doc *review.Document, resolve Resolver) ([]store.PriorMeta, []review.Diagnostic) {
-	priors, diagnostics := []store.PriorMeta{}, []review.Diagnostic{}
+	var priors []store.PriorMeta
+	if resolve != nil {
+		priors = []store.PriorMeta{}
+	}
+	diagnostics := []review.Diagnostic{}
 	for _, c := range doc.Comments {
 		p := c.Prior
 		if !p.Ref.OK {
@@ -53,7 +57,7 @@ func unknownRef(c review.Comment, p review.Prior) review.Diagnostic {
 		Name:     checkPriorRef,
 		Comment:  c.DiagnosticID(),
 		Path:     p.Path + "/ref",
-		Message:  fmt.Sprintf("prior.ref %q names no earlier finding of this pull request; copy one from the history, or omit prior", shown(p.Ref.Value)),
+		Message:  fmt.Sprintf("prior.ref %q names no earlier finding of this pull request; copy one from the history, or omit prior", printableRef(p.Ref.Value)),
 	}
 }
 
@@ -67,8 +71,8 @@ func noReason(c review.Comment, p review.Prior) review.Diagnostic {
 	}
 }
 
-// shown is ref made safe to print, and cut to maxRefShown characters.
-func shown(ref string) string {
+// printableRef is ref made safe to print, and cut to maxRefShown characters.
+func printableRef(ref string) string {
 	s, _ := bundle.Redact(bundle.Sanitize(ref))
 	if utf8.RuneCountInString(s) <= maxRefShown {
 		return s

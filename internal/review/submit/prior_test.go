@@ -63,6 +63,7 @@ func TestCheckPriors(t *testing.T) {
 		ref := "2222222/go:" + strings.Repeat("é", 300)
 		priors, diagnostics := CheckPriors(withPrior(t, ref, "reverses", ""), skippedEarlier)
 		assert.Empty(t, priors)
+		assert.NotNil(t, priors, "checked, and there are none")
 		require.Len(t, diagnostics, 1)
 		assert.Equal(t, "prior-ref", diagnostics[0].Name)
 		assert.Equal(t, review.SeverityError, diagnostics[0].Severity)
@@ -83,7 +84,7 @@ func TestCheckPriors(t *testing.T) {
 	})
 	t.Run("without a loaded history, no ref is checked or recorded", func(t *testing.T) {
 		priors, diagnostics := CheckPriors(withPrior(t, "2222222/go:a-1", "repeats", ""), nil)
-		assert.Empty(t, priors)
+		assert.Nil(t, priors)
 		assert.Empty(t, diagnostics)
 		priors, diagnostics = CheckPriors(withPrior(t, "2222222/go:a-1", "reverses", ""), nil)
 		assert.Empty(t, priors)

@@ -11,9 +11,8 @@ const (
 	checkPriorWhyNow = "prior-why-now"
 )
 
-// Checks returns the checks submit runs against the review workspace's
-// record and the pull request's history, for the
-// describe registry.
+// Checks returns, for the describe registry, the checks submit runs against
+// the review workspace's record and the pull request's history.
 func Checks() []review.Check {
 	return []review.Check{
 		{

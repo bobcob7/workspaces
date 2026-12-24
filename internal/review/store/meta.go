@@ -21,12 +21,12 @@ const metaName = "submissions.meta.json"
 // metaVersion is submissions.meta.json's version.
 const metaVersion = 1
 
-// What a finding says about the earlier one it names, for those that can
-// reopen it.
+// The relations by which a finding can reopen the earlier one it names. The
+// other one, "follows", raises a new concern.
 const (
-	relationRepeats  = "repeats"
-	relationUnfixed  = "unfixed"
-	relationReverses = "reverses"
+	RelationRepeats  = "repeats"
+	RelationUnfixed  = "unfixed"
+	RelationReverses = "reverses"
 )
 
 // PriorMeta is what is recorded about one finding's link to an earlier one.
@@ -39,21 +39,43 @@ type PriorMeta struct {
 	ID       string    `json:"id"`
 	Relation string    `json:"relation"`
 	WhyNow   string    `json:"why_now"`
-	Decision *Decision `json:"decision"` // as it was at submission
+	Decision *Decision `json:"decision"` // as it was at the final submit
+	// unknown is the prior's other fields, written back as they were.
+	unknown map[string]json.RawMessage
+}
+
+// Reopens reports whether p raises the earlier finding's concern again.
+func (p *PriorMeta) Reopens() bool {
+	return p.Relation == RelationRepeats || p.Relation == RelationUnfixed
+}
+
+// ReopensSkip reports whether p raises a skipped concern again.
+func (p *PriorMeta) ReopensSkip() bool {
+	return p.Reopens() && p.Decision != nil && p.Decision.Decision == DecisionSkip
 }
 
 // Unjustified reports whether p reopens something without saying why.
 func (p *PriorMeta) Unjustified() bool {
-	if strings.TrimSpace(p.WhyNow) != "" {
-		return false
+	return strings.TrimSpace(p.WhyNow) == "" && (p.Relation == RelationReverses || p.ReopensSkip())
+}
+
+// UnmarshalJSON reads a prior, keeping the fields it doesn't know.
+func (p *PriorMeta) UnmarshalJSON(data []byte) error {
+	type known PriorMeta
+	var k known
+	unknown, err := unmarshalKeeping(data, &k, "finding", "ref", "sha", "profile", "n", "id", "relation", "why_now", "decision")
+	if err != nil {
+		return err
 	}
-	switch p.Relation {
-	case relationReverses:
-		return true
-	case relationRepeats, relationUnfixed:
-		return p.Decision != nil && p.Decision.Decision == DecisionSkip
-	}
-	return false
+	k.unknown = unknown
+	*p = PriorMeta(k)
+	return nil
+}
+
+// MarshalJSON writes a prior with the fields it doesn't know.
+func (p PriorMeta) MarshalJSON() ([]byte, error) {
+	type known PriorMeta
+	return marshalKeeping(known(p), p.unknown)
 }
 
 // SubmissionMeta is what is recorded about one submission.
@@ -65,7 +87,8 @@ type SubmissionMeta struct {
 	// Drafts is how many drafts this run had for the profile when it
 	// submitted.
 	Drafts int `json:"drafts"`
-	// Priors are the findings' links to earlier ones.
+	// Priors are the findings' links to earlier ones: nil when they weren't
+	// checked, empty when they were and there are none.
 	Priors []PriorMeta `json:"priors"`
 	// unknown is the entry's other fields, written back as they were: a
 	// newer ws adds fields without changing the version.
@@ -76,19 +99,11 @@ type SubmissionMeta struct {
 func (m *SubmissionMeta) UnmarshalJSON(data []byte) error {
 	type known SubmissionMeta
 	var k known
-	if err := json.Unmarshal(data, &k); err != nil {
+	unknown, err := unmarshalKeeping(data, &k, "profile", "n", "run", "at", "drafts", "priors")
+	if err != nil {
 		return err
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
-		return err
-	}
-	for _, name := range []string{"profile", "n", "run", "at", "drafts", "priors"} {
-		delete(fields, name)
-	}
-	if len(fields) > 0 {
-		k.unknown = fields
-	}
+	k.unknown = unknown
 	*m = SubmissionMeta(k)
 	return nil
 }
@@ -96,18 +111,39 @@ func (m *SubmissionMeta) UnmarshalJSON(data []byte) error {
 // MarshalJSON writes an entry with the fields it doesn't know.
 func (m SubmissionMeta) MarshalJSON() ([]byte, error) {
 	type known SubmissionMeta
-	if m.Priors == nil {
-		m.Priors = []PriorMeta{}
+	return marshalKeeping(known(m), m.unknown)
+}
+
+// unmarshalKeeping reads the object data into known, and returns its fields
+// other than names, or nil when there are none.
+func unmarshalKeeping(data []byte, known any, names ...string) (map[string]json.RawMessage, error) {
+	if err := json.Unmarshal(data, known); err != nil {
+		return nil, err
 	}
-	data, err := json.Marshal(known(m))
-	if err != nil || len(m.unknown) == 0 {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return nil, err
+	}
+	for _, name := range names {
+		delete(fields, name)
+	}
+	if len(fields) == 0 {
+		return nil, nil
+	}
+	return fields, nil
+}
+
+// marshalKeeping writes known with the fields of unknown added.
+func marshalKeeping(known any, unknown map[string]json.RawMessage) ([]byte, error) {
+	data, err := json.Marshal(known)
+	if err != nil || len(unknown) == 0 {
 		return data, err
 	}
 	fields := map[string]json.RawMessage{}
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return nil, err
 	}
-	maps.Copy(fields, m.unknown)
+	maps.Copy(fields, unknown)
 	return json.Marshal(fields)
 }
 

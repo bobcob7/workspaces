@@ -29,7 +29,7 @@ func TestStore_Snapshot(t *testing.T) {
 		require.Len(t, snap.Files, 1)
 		assert.Equal(t, Decisions{"go:ctx-1": skipped}, snap.Decisions)
 		assert.Equal(t, Decisions{}, snap.Superseded)
-		assert.Equal(t, []SubmissionMeta{{Profile: "go", N: 1, Run: "run-1", At: at, Priors: []PriorMeta{}}}, snap.Meta)
+		assert.Equal(t, []SubmissionMeta{{Profile: "go", N: 1, Run: "run-1", At: at}}, snap.Meta)
 	})
 	t.Run("a resubmission moves the decisions to superseded", func(t *testing.T) {
 		t.Parallel()

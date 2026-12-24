@@ -49,7 +49,7 @@ type Outcome struct {
 	// Document is what to store: the source as given, or with ref filled
 	// in when it was left out.
 	Document []byte
-	// Priors are the document's links to earlier findings, none when the
+	// Priors are the document's links to earlier findings, nil when the
 	// history couldn't be loaded.
 	Priors []store.PriorMeta
 }
@@ -92,7 +92,7 @@ func (c *Checker) Check(ctx context.Context, rec *record.Record, repoDir string,
 	}
 	priors, linked := CheckPriors(doc, resolve)
 	if !result.Precondition {
-		add(result, own, linked)
+		addDiagnostics(result, own, linked)
 		if resolve == nil {
 			result.Skipped = append(result.Skipped, review.Skipped{Name: checkPriorRef, Reason: "the pull request's history couldn't be loaded"})
 		}
@@ -104,9 +104,9 @@ func (c *Checker) Check(ctx context.Context, rec *record.Record, repoDir string,
 	return Outcome{Status: status(result, len(own) > 0), Result: result, Profile: profile, Document: source, Priors: priors}, nil
 }
 
-// add puts the record's and the priors' diagnostics in result. Only an error
-// makes it invalid.
-func add(result *review.Result, own, linked []review.Diagnostic) {
+// addDiagnostics puts the record's and the priors' diagnostics in result. Only
+// an error makes it invalid.
+func addDiagnostics(result *review.Result, own, linked []review.Diagnostic) {
 	all := slices.Concat(own, linked)
 	if len(all) == 0 {
 		return
