@@ -94,10 +94,9 @@ at all[^probe].
 
 - `claude_untrusted` becomes rare: it means the write failed, or Claude Code no
   longer accepts it.
-- `--add-dir <workspace>/<repo>` is refused unless the repo folder has its own
-  entry[^probe]. This decision covers the session folder only. Whether `ws`
-  writes a second entry is open: task T6 of the
-  [task list](../design/notifications/tasks.md) is on hold.
+- Only the session folder gets an entry. A one-repo workspace's repo needs none,
+  since `ws` passes no `--add-dir`
+  ([0100](0100-single-repo-in-a-subfolder.md)).
 
 ## References
 
