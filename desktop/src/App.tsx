@@ -18,6 +18,8 @@ import { FixDialog } from "./features/reviews/FixDialog";
 import { ArtifactsActions } from "./features/artifacts/ArtifactsActions";
 import { ArtifactsList } from "./features/artifacts/ArtifactsList";
 import { ArtifactsPane } from "./features/artifacts/ArtifactsPane";
+import { InboxList } from "./features/inbox/InboxList";
+import { InboxPane } from "./features/inbox/InboxPane";
 import { LoopsActions } from "./features/loops/LoopsActions";
 import { LoopsList } from "./features/loops/LoopsList";
 import { LoopsPane } from "./features/loops/LoopsPane";
@@ -66,6 +68,7 @@ interface SectionView {
 const agentsView: SectionView = { actions: AgentsActions, list: Sidebar, pane: AgentsMain };
 
 const sectionViews: Readonly<Partial<Record<Section, SectionView>>> = {
+  inbox: { actions: () => null, list: InboxList, pane: InboxPane },
   agents: agentsView,
   repos: { actions: ReposActions, list: ReposList, pane: ReposPane },
   reviews: { actions: ReviewsActions, list: ReviewsList, pane: ReviewsPane },

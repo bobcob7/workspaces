@@ -37,13 +37,13 @@ describe("BottomNav", () => {
     expect(screen.queryByRole("navigation", { name: "Sections" })).not.toBeInTheDocument();
   });
 
-  it("has five slots: Agents, Reviews, Loops, Wiki and More", () => {
+  it("has five slots: Inbox, Agents, Reviews, Loops and More", () => {
     renderWithStore(<BottomNav />, testStore());
     const bar = screen.getByRole("navigation", { name: "Sections" });
     const labels = within(bar)
       .getAllByRole("button")
       .map((b) => b.textContent);
-    expect(labels).toEqual(["Agents", "Reviews", "Loops", "Wiki", "More"]);
+    expect(labels).toEqual(["Inbox", "Agents", "Reviews", "Loops", "More"]);
   });
 
   it("marks the current section", () => {
@@ -65,13 +65,13 @@ describe("BottomNav", () => {
     expect(document.documentElement).toHaveAttribute("data-has-bottom-nav");
   });
 
-  it("opens the More sheet with the status values and the four other sections", async () => {
+  it("opens the More sheet with the status values and the five other sections", async () => {
     const user = userEvent.setup();
     renderWithStore(<BottomNav />, testStore());
     await user.click(screen.getByRole("button", { name: "More" }));
     const sheet = screen.getByRole("dialog", { name: "More" });
     expect(within(sheet).getByRole("list", { name: "Status" })).toHaveTextContent("agents");
-    for (const label of ["Repos", "Artifacts", "Stats", "Settings"]) {
+    for (const label of ["Repos", "Artifacts", "Wiki", "Stats", "Settings"]) {
       expect(within(sheet).getByRole("button", { name: label })).toBeInTheDocument();
     }
   });
