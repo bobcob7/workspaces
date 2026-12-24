@@ -739,7 +739,7 @@ describe("ReportView history", () => {
     const cut = { ...(first as ReviewReport["profiles"][number]), withdrawn_omitted: 7, lowered_omitted: 2 };
     renderReport(reviewReport({ profiles: [cut, ...rest] }));
     const header = await screen.findByRole("button", { name: /Changed after reading the history/ });
-    expect(header).toHaveAccessibleName(/\b9\b/);
+    expect(header).toHaveAccessibleName("Changed after reading the history9");
     await userEvent.click(header);
     expect(screen.getByText("security: 7 more withdrawn findings left out")).toBeInTheDocument();
     expect(screen.getByText("security: 2 more lowered findings left out")).toBeInTheDocument();
