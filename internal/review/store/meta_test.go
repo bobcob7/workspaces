@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/bobcob7/workspaces/internal/lockfile"
 )
 
 // submitAt stores a review by profile, from the review workspace run, at at.
@@ -103,4 +105,50 @@ func TestStore_SubmissionMeta(t *testing.T) {
 		assert.FileExists(t, filepath.Join(dir, "go.json"))
 		assert.NoFileExists(t, filepath.Join(dir, "go.1.json"))
 	})
+}
+
+func TestStore_SubmissionMetaUnknownFields(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	s := New(t.TempDir())
+	submitAt(t, s, "go", "run-1", at)
+	path := filepath.Join(s.Dir(id(t), commit), metaName)
+	require.NoError(t, os.WriteFile(path, []byte(`{"version": 1, "submissions": [
+		{"profile": "go", "n": 1, "run": "run-1", "at": "2026-12-24T10:00:00Z", "drafts": 2, "priors": [{"finding": "a"}]}]}`), 0o600))
+	submitAt(t, s, "security", "run-2", at.Add(time.Minute))
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"version": 1, "submissions": [
+		{"profile": "go", "n": 1, "run": "run-1", "at": "2026-12-24T10:00:00Z", "drafts": 2, "priors": [{"finding": "a"}]},
+		{"profile": "security", "n": 1, "run": "run-2", "at": "2026-12-24T10:01:00Z"}]}`, string(data))
+}
+
+func TestStore_SubmissionMetaConcurrent(t *testing.T) {
+	t.Parallel()
+	s := New(t.TempDir())
+	dir := s.Dir(id(t), commit)
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	// Held while the submissions start, so that all of them are waiting at once.
+	unlock, err := lockfile.Exclusive(t.Context(), filepath.Join(dir, lockName))
+	require.NoError(t, err)
+	profiles := []string{"docs", "go", "rust", "security", "tests"}
+	errs := make(chan error, len(profiles))
+	for _, profile := range profiles {
+		go func() {
+			_, submitErr := s.Submit(t.Context(), id(t), commit, &Submission{Profile: profile, Doc: []byte(`{}`)})
+			errs <- submitErr
+		}()
+	}
+	time.Sleep(200 * time.Millisecond)
+	unlock()
+	for range profiles {
+		require.NoError(t, <-errs)
+	}
+	meta, err := readMeta(dir)
+	require.NoError(t, err)
+	recorded := make([]string, 0, len(meta.Submissions))
+	for _, m := range meta.Submissions {
+		recorded = append(recorded, m.Profile)
+	}
+	assert.ElementsMatch(t, profiles, recorded)
 }

@@ -407,11 +407,12 @@ func describeDecision(d *store.Decision) string {
 	return s + describeAuthority(d)
 }
 
-// describeAuthority says who made d, or nothing when that isn't known.
+// describeAuthority says who made d: unknown for a decision made before
+// that was recorded, and nothing for an authority this ws doesn't know.
 func describeAuthority(d *store.Decision) string {
 	switch {
 	case d.Authority == nil:
-		return ""
+		return ", by unknown"
 	case *d.Authority == store.AuthorityPerson:
 		return ", by a person"
 	case *d.Authority != store.AuthorityAgent:

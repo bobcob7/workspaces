@@ -277,12 +277,12 @@ func TestCurrentFindings(t *testing.T) {
 
 func TestDescribeDecision(t *testing.T) {
 	assert.Equal(t, "undecided", describeDecision(nil))
-	assert.Equal(t, "skip", describeDecision(&store.Decision{Decision: store.DecisionSkip}))
+	assert.Equal(t, "skip, by unknown", describeDecision(&store.Decision{Decision: store.DecisionSkip}))
 	assert.Equal(t, "skip, by a person", describeDecision(&store.Decision{Decision: store.DecisionSkip, Authority: new("person")}))
 	assert.Equal(t, "skip, by agent a-1", describeDecision(&store.Decision{Decision: store.DecisionSkip, Authority: new("agent"), By: new("a-1")}))
 	assert.Equal(t, "skip, by an agent", describeDecision(&store.Decision{Decision: store.DecisionSkip, Authority: new("agent")}))
 	assert.Equal(t, "skip", describeDecision(&store.Decision{Decision: store.DecisionSkip, Authority: new("robot")}))
-	assert.Equal(t, "comment, commented at https://x", describeDecision(&store.Decision{Decision: store.DecisionComment, Done: &store.Done{Commented: "https://x"}}))
+	assert.Equal(t, "comment, commented at https://x, by unknown", describeDecision(&store.Decision{Decision: store.DecisionComment, Done: &store.Done{Commented: "https://x"}}))
 }
 
 // asAgent makes e's App a Claude Code agent outside any workspace.

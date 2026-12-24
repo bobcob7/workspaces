@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,6 +26,45 @@ type SubmissionMeta struct {
 	N       int       `json:"n"`
 	Run     string    `json:"run"`
 	At      time.Time `json:"at"`
+	// unknown is the entry's other fields, written back as they were: a
+	// newer ws adds fields without changing the version.
+	unknown map[string]json.RawMessage
+}
+
+// UnmarshalJSON reads an entry, keeping the fields it doesn't know.
+func (m *SubmissionMeta) UnmarshalJSON(data []byte) error {
+	type known SubmissionMeta
+	var k known
+	if err := json.Unmarshal(data, &k); err != nil {
+		return err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	for _, name := range []string{"profile", "n", "run", "at"} {
+		delete(fields, name)
+	}
+	if len(fields) > 0 {
+		k.unknown = fields
+	}
+	*m = SubmissionMeta(k)
+	return nil
+}
+
+// MarshalJSON writes an entry with the fields it doesn't know.
+func (m SubmissionMeta) MarshalJSON() ([]byte, error) {
+	type known SubmissionMeta
+	data, err := json.Marshal(known(m))
+	if err != nil || len(m.unknown) == 0 {
+		return data, err
+	}
+	fields := map[string]json.RawMessage{}
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return nil, err
+	}
+	maps.Copy(fields, m.unknown)
+	return json.Marshal(fields)
 }
 
 // submissionsMeta is submissions.meta.json.

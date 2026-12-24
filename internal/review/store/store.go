@@ -73,12 +73,9 @@ type Submission struct {
 }
 
 // Submit stores sub as its profile's current submission for id at commit,
-// superseding the one already there. The profile's decisions are archived
-// under the ordinal the superseded submission gets, before it is renamed, and
-// the submission is recorded in submissions.meta.json. All of that happens
-// before the new document is written, so a failure never leaves a new review
-// with the old decisions. If the decisions or the metadata don't parse,
-// nothing is moved.
+// superseding the one already there, and records it in submissions.meta.json.
+// The new document is written last. If the decisions or the metadata don't
+// parse, nothing is moved.
 func (s *Store) Submit(ctx context.Context, id repo.ID, commit string, sub *Submission) (Submitted, error) {
 	if err := checkKey(commit, sub.Profile); err != nil {
 		return Submitted{}, err
@@ -118,7 +115,8 @@ func (s *Store) Submit(ctx context.Context, id repo.ID, commit string, sub *Subm
 
 // supersede renames current, if it exists, to the profile's next ordinal, and
 // returns the new name. It archives the profile's decisions under that
-// ordinal first, so a failure to archive them leaves current in place.
+// ordinal first: a failure to archive them leaves current in place, and a
+// new review never gets the old decisions.
 func supersede(dir, profile, current string) (string, error) {
 	if _, err := os.Lstat(current); errors.Is(err, fs.ErrNotExist) {
 		return "", nil
