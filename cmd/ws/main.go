@@ -16,7 +16,20 @@ import (
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
+// secretVars names the variables that hold the web password. No child process may inherit them.
+func secretVars() []string {
+	return []string{"WS_ONLINE_PASSWORD", "WS_ONLINE_PASSWORD_HASH"}
+}
+
+// dropSecrets removes the web password variables from this process.
+func dropSecrets(unset func(string) error) {
+	for _, name := range secretVars() {
+		_ = unset(name)
+	}
+}
+
 func main() {
+	dropSecrets(os.Unsetenv)
 	os.Exit(run(context.Background(), os.Args[1:], os.Stdout, os.Stderr))
 }
 

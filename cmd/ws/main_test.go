@@ -1,11 +1,49 @@
 package main
 
 import (
+	"os"
+	"os/exec"
+	"runtime"
 	"runtime/debug"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+func TestDropSecretsKeepsThemFromChildren(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs the env command")
+	}
+	const role = "WS_TEST_SECRET_CHILD"
+	if os.Getenv(role) != "" {
+		for _, name := range secretVars() {
+			t.Setenv(name, "not-a-real-secret")
+		}
+		dropSecrets(os.Unsetenv)
+		out, err := exec.CommandContext(t.Context(), "env").Output()
+		require.NoError(t, err)
+		for _, name := range secretVars() {
+			assert.False(t, hasVar(string(out), name), "%s reached a grandchild process", name)
+		}
+		return
+	}
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestDropSecretsKeepsThemFromChildren$")
+	cmd.Env = append(os.Environ(), role+"=1")
+	out, err := cmd.CombinedOutput()
+	assert.NoError(t, err, "child test failed: %s", out)
+}
+
+// hasVar reports whether an environment listing, one NAME=value per line, sets name.
+func hasVar(listing, name string) bool {
+	for line := range strings.SplitSeq(listing, "\n") {
+		if strings.HasPrefix(line, name+"=") {
+			return true
+		}
+	}
+	return false
+}
 
 func TestBuildVersion(t *testing.T) {
 	t.Parallel()
