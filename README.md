@@ -341,8 +341,15 @@ GitHub release with the binaries and checksums
   raises the major version. Only `bump=major` makes 1.0.0.
 - For a prerelease, push a tag with a `-`, such as `v0.2.0-rc.1`. Pushing any
   `v*` tag releases it.
-- If a run fails, re-run its failed jobs. To repair a tag's release, run the
-  workflow with that tag as the ref: `gh workflow run release.yml --ref v0.12.0`.
+- If a run fails, use **Re-run failed jobs**, not **Re-run all jobs**, which
+  works out the version again and, after the tag was made, finds nothing new.
+- One exception: if the tag push is refused for lack of `workflows` permission,
+  start a new run. Others report this when `main`'s workflows change during a
+  run (not confirmed here). No tag was made, so it releases `main`'s new head.
+- To finish or repair a tag's release, run the workflow with that tag as the
+  ref: `gh workflow run release.yml --ref v0.12.0`. This only works for tags
+  that contain this workflow, so not for v0.11.0 or earlier.
+- A release of a tag below the newest doesn't become "latest".
 - Woodpecker builds the Workspace Online image from the tag. Check that
   `ci/woodpecker/tag/manifest` passed on the released commit.
 

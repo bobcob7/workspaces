@@ -44,6 +44,12 @@ jobs:
           MAIN: refs/heads/${{ github.event.repository.default_branch }}
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            # make and the shell expand the name, in make dist VERSION=.
+            tag_re='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+            [[ "$GITHUB_REF_NAME" =~ $tag_re ]] || {
+              echo "::error::Not a release tag: use vMAJOR.MINOR.PATCH, or add a suffix such as -rc.1."
+              exit 1
+            }
             echo "next=$GITHUB_REF_NAME" >plan
             echo "Releasing the tag $GITHUB_REF_NAME." >notes
           elif [[ "$GITHUB_REF" == "$MAIN" || "$DRY_RUN" == true ]]; then

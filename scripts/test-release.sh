@@ -56,6 +56,8 @@ bumps v0.11.0 v0.11.1 'fix: a'
 bumps v0.11.0 v0.11.1 'docs: a'
 bumps v0.11.0 v0.12.0 'feat: a'
 bumps v0.11.0 v0.12.0 'feat(cache): a' 'fix: b'
+bumps v0.11.0 v0.12.0 'fix: a' 'feat: b'
+bumps v0.11.0 v0.12.0 'feat: a' 'fix: b'
 bumps v0.11.0 v0.11.1 'feature: not feat'
 bumps v0.11.0 v0.12.0 'fix!: a'
 bumps v0.11.0 v0.12.0 'refactor(api)!: a'
@@ -73,6 +75,7 @@ bumps v0.9.9 v0.9.10 'fix: a'
 repo v0.11.0
 equal 'nothing new' 'last=v0.11.0 next= bump=none ' "$(next)"
 contains 'nothing new is explained' 'Nothing to release: no commits since v0.11.0.' "$tmp/notes"
+contains 'and how to finish a failed release' 'gh workflow run release.yml --ref v0.11.0' "$tmp/notes"
 equal 'nothing new, forced' 'last=v0.11.0 next= bump=none ' "$(next --bump minor)"
 commit 'fix: a'
 equal 'forced patch' 'last=v0.11.0 next=v0.11.1 bump=patch ' "$(next --bump patch)"
@@ -82,6 +85,27 @@ commit 'ADR 0092 and design: b'
 next >/dev/null
 contains 'unconventional commits are listed' 'ADR 0092 and design: b' "$tmp/notes"
 contains 'and explained' 'Not conventional commits' "$tmp/notes"
+
+repo v0.11.0
+for m in 'docs: d' 'feat: c' 'fix!: b' 'Phase 1'; do commit "$m"; done
+next >/dev/null
+equal 'notes are grouped' '**v0.12.0** (minor, asked for: auto), after v0.11.0.
+
+**Breaking**
+
+- fix!: b
+
+**Features**
+
+- feat: c
+
+**Other changes**
+
+- docs: d
+
+**Not conventional commits, counted as patch (is one a feature? run again with bump: minor)**
+
+- Phase 1' "$(sed -E 's/^- [0-9a-f]{8} /- /' "$tmp/notes")"
 
 repo v0.9.0
 commit 'fix: a'
@@ -176,7 +200,7 @@ GH_RELEASE=published publish v0.11.1 "$head"
 contains 'a release made by hand gets the files' 'release upload v0.11.1 dist/SHA256SUMS dist/ws-a --clobber' "$GH_LOG"
 equal 'and is not edited' 0 "$(grep -c 'release edit' "$GH_LOG" || true)"
 GH_RELEASE=draft publish v0.11.1 "$head"
-contains 'a draft is published' 'release edit v0.11.1 --draft=false' "$GH_LOG"
+equal 'a draft is published' 'release edit v0.11.1 --draft=false' "$(grep 'release edit' "$GH_LOG")"
 
 origin
 git tag -a -m rc v0.12.0-rc.1
@@ -184,6 +208,70 @@ git push -q origin v0.12.0-rc.1
 publish v0.12.0-rc.1 "$head"
 equal 'annotated prerelease tag: exit' 0 "$rc"
 contains 'a tag with - is a prerelease' '--verify-tag --generate-notes --prerelease' "$GH_LOG"
+
+origin
+git -C "$tmp/origin$n.git" tag v0.12.0-rc.1 main
+publish v0.11.1 "$head"
+equal 'a higher prerelease: exit' 0 "$rc"
+equal 'a higher prerelease: gh' "$view"$'\n'"$create" "$(cat "$GH_LOG")"
+
+origin
+commit 'fix: not tested'
+publish v0.11.1 "$head"
+equal 'not HEAD: exit' 0 "$rc"
+equal 'not HEAD: the commit is tagged' "$head" "$(tagged v0.11.1)"
+
+origin
+git -C "$tmp/origin$n.git" tag v0.11.1 main
+git -C "$tmp/origin$n.git" tag v0.12.0 main
+publish v0.11.1 "$head"
+equal 'tagged, below the newest: exit' 0 "$rc"
+equal 'tagged, below the newest: not latest' "$view"$'\n'"$create --latest=false" "$(cat "$GH_LOG")"
+: >"$GH_LOG"
+GH_RELEASE=draft publish v0.11.1 "$head"
+equal 'a draft below the newest is not latest' 'release edit v0.11.1 --draft=false --latest=false' "$(grep 'release edit' "$GH_LOG")"
+
+origin
+git -C "$tmp/origin$n.git" tag v0.12.0-rc.1 main
+GH_RELEASE=draft publish v0.12.0-rc.1 "$head"
+equal 'a draft prerelease stays one' 'release edit v0.12.0-rc.1 --draft=false --prerelease' "$(grep 'release edit' "$GH_LOG")"
+
+# A git whose tag listing fails, and that is otherwise git.
+mkdir "$tmp/nolist"
+cat >"$tmp/nolist/git" <<GIT
+#!/usr/bin/env bash
+[[ "\$*" == 'ls-remote --refs'* ]] && exit 128
+exec "$(command -v git)" "\$@"
+GIT
+chmod +x "$tmp/nolist/git"
+for have in missing there; do
+	origin
+	want=
+	if [[ $have == there ]]; then
+		git -C "$tmp/origin$n.git" tag v0.11.1 main
+		want=$head
+	fi
+	PATH="$tmp/nolist:$PATH" publish v0.11.1 "$head"
+	equal "no tag list, tag $have: exit" 1 "$rc"
+	equal "no tag list, tag $have: tag" "$want" "$(tagged v0.11.1)"
+	equal "no tag list, tag $have: gh is not called" '' "$(cat "$GH_LOG")"
+done
+
+# Only the lookup of the tag itself fails: nothing is made.
+mkdir "$tmp/nolookup"
+sed "s/'ls-remote --refs'\*/'ls-remote origin'*/" "$tmp/nolist/git" >"$tmp/nolookup/git"
+chmod +x "$tmp/nolookup/git"
+origin
+PATH="$tmp/nolookup:$PATH" publish v0.11.1 "$head"
+equal 'no tag lookup: exit' 1 "$rc"
+equal 'no tag lookup: no tag' '' "$(tagged v0.11.1)"
+equal 'no tag lookup: gh is not called' '' "$(cat "$GH_LOG")"
+
+origin
+git remote set-url origin "$tmp/gone.git"
+publish v0.11.1 "$head"
+equal 'no origin: exit' 1 "$rc"
+equal 'no origin: gh is not called' '' "$(cat "$GH_LOG")"
 
 origin
 git -C "$tmp/origin$n.git" tag v0.12.0 main
@@ -205,6 +293,8 @@ chmod +x "$tmp/origin$n.git/hooks/pre-receive"
 publish v0.11.1 "$head"
 equal 'push refused: exit' 1 "$rc"
 contains 'push refused: message' "couldn't push v0.11.1" "$tmp/out"
+contains 'push refused: the ruleset' 'then re-run the failed job' "$tmp/out"
+contains 'push refused: changed workflows' 'Start a new run, not a re-run' "$tmp/out"
 equal 'push refused: gh is not called' '' "$(cat "$GH_LOG")"
 
 origin

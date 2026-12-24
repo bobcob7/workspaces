@@ -2,8 +2,8 @@
 
 A person presses **Run workflow** on the Release workflow. The next version is
 worked out from the commits, CI runs on that commit, and then the commit is
-tagged and released with the same files a tag release has. Tasks:
-[tasks.md](tasks.md). Facts were checked on 2026-12-24.
+tagged and released with the same files a tag release has. Facts were checked
+on 2026-12-24.
 
 ## Do these first
 
@@ -141,12 +141,20 @@ person's to change.
 
 ### D6. The tag is pushed with git, not made by the releases API
 
-`gh release create --target <sha>` could make the tag and the release at once,
-but [the API refuses][rel] when the commit's workflow files differ from the
-default branch's, and says that `GITHUB_TOKEN` "cannot be authorized for this". CI takes
-about 20 minutes, so a workflow change merged in that time would fail the
-release. `scripts/publish-release.sh` pushes the tag first, then runs `gh release create --verify-tag`, as
-the tag path does today. [Another repo hit the 403 and made the same fix][oapp].
+`scripts/publish-release.sh` pushes the tag first, then runs
+`gh release create --verify-tag`. That release step is then the same as for a
+pushed tag, and a run that failed after the tag finds it and carries on.
+
+It does not protect against a workflow change on `main` during the roughly
+20 minutes of CI. `gh release create --target <sha>` is ruled out because
+[the API refuses][rel] when the commit's workflow files differ from the default
+branch's. Others report that a `GITHUB_TOKEN` `git push` of a tag can be refused
+for the same reason ("refusing to allow a GitHub App to create or update
+workflow ... without `workflows` permission", run 47331900713 in
+`owpac/actions-sandbox`). That is not in GitHub's docs and was not reproduced
+here. If it happens, no tag is made, and a **new** run releases `main`'s new
+head; a re-run would push the same commit. Preventing it would need a
+long-lived token with `workflows` permission, which was rejected.
 
 ### D7. Images
 
@@ -173,21 +181,26 @@ release can.** If no image pipeline starts:
 | Case | What happens |
 |---|---|
 | Button pressed twice | The second run waits for the first, then finds nothing new and ends green. With three, GitHub [cancels the middle one][conc]; nothing is lost |
-| Nothing new since the last release | Ends green. The summary says so, and `ci` and `release` are skipped. A forced `bump` doesn't change this |
+| Nothing new since the last release | Ends green. The summary says so, and how to finish the last release if its run failed; `ci` and `release` are skipped. A forced `bump` doesn't change this |
 | Run from another branch | Fails at once, unless it is a dry run |
 | CI or the build fails | No tag. Fix it and press the button again, or re-run a flaky job |
-| The tag was pushed, but the release failed | **Re-run failed jobs** (up to [30 days][rerun]) finds the tag on the same commit and carries on. Or run the workflow with that tag chosen as the ref |
-| An old run is re-run after a newer release | Refused: it won't publish a version below the newest |
+| The tag was pushed, but the release failed | **Re-run failed jobs** (up to [30 days][rerun]) finds the tag on the same commit and carries on. Not **Re-run all jobs**, which finds nothing new. Or run the workflow with that tag chosen as the ref |
+| An old run is re-run after a newer release, with no tag yet | Refused: it won't make a tag below the newest |
+| A tag below the newest is released or repaired | Published, but never as "latest" |
+| A draft of a prerelease tag | Published as a prerelease |
+| The tags on `origin` can't be listed | Stops before making or publishing anything |
+| A tag that isn't `vX.Y.Z` or `vX.Y.Z-suffix` | The `plan` job fails |
 | The tag exists on another commit | Refused; the tag isn't moved |
 | Someone pushes a tag during a run | Refused if it is the same version on another commit, or a higher one |
 | The release was already made by hand | The files are added to it, and its text is kept. If [immutable releases][immut] are ever turned on, this stops working for releases made in the UI |
 | The ruleset still restricts creation | Fails at the push, after about 20 minutes, with no tag. Change the ruleset, then re-run the failed job |
+| `main`'s workflows changed during the run | Reported by others, not confirmed here: the push is refused, with no tag. Start a new run, not a re-run ([D6](#d6-the-tag-is-pushed-with-git-not-made-by-the-releases-api)) |
 
 **Pushing a tag by hand** works as before, with the same CI, build, notes and
 prerelease rule. It adds a short `plan` job, and now copes with an existing release.
 
-Releases before this change can't use the workflow for repair, because the
-workflow file comes from the tag. To add v0.11.0's missing files by hand, or
+Tags from before this change (v0.11.0 and earlier) can't use the workflow for
+repair, because the workflow file comes from the tag. To add v0.11.0's missing files by hand, or
 skip this and let the next release fix the install command:
 
 ```console
@@ -231,7 +244,6 @@ Do a dry run first: it checks the button and the version, but none of these thre
 [tmhs]: https://github.com/TMHSDigital/Developer-Tools-Directory/issues/281
 [vultron]: https://github.com/CERTCC/Vultron/issues/5545
 [rel]: https://docs.github.com/en/rest/releases/releases#create-a-release
-[oapp]: https://github.com/MikeDoesDev/OAPP/pull/36
 [hook]: https://docs.github.com/en/webhooks/webhook-events-and-payloads#push
 [wp]: https://github.com/woodpecker-ci/woodpecker/blob/v3.21.0/server/forge/github/parse.go
 [conc]: https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency

@@ -52,9 +52,8 @@ run in order: `plan` works out the version with `scripts/next-version.sh`;
 - **D5, the ruleset.** A person unticks **Restrict creations** on the "Version"
   ruleset. Updates, deletions and force pushes stay restricted. Only the
   `release` job has `contents: write`.
-- **D6, the tag is pushed with git.** The releases API refuses a tag whose
-  commit's workflow files differ from the default branch's, so the script
-  pushes the tag, then runs `gh release create --verify-tag`.
+- **D6, the tag is pushed with git**, as a person's would be. This doesn't
+  avoid the `workflows` permission: see Consequences.
 - **D7, images.** Whether Woodpecker gets a webhook for a tag that
   `GITHUB_TOKEN` pushed is not confirmed. See Consequences.
 
@@ -79,14 +78,16 @@ point is that commit titles now decide versions.
   owned by a user.
 - **Deploy key or personal access token:** works with the ruleset as it is, but
   is a long-lived secret with wider access.
-- **`gh release create --target`:** the API refuses when the commit's workflow
-  files differ from the default branch's, and a workflow change merged during
-  the roughly 20-minute CI run would fail the release.
+- **`gh release create --target`:** refused if the workflow files differ from `main`'s.
+- **A long-lived token with `workflows` permission:** would prevent the refused
+  push below, but is the kind of secret requirement 3 rules out.
 
 ## Consequences
 
 - **Easier:** one button; the version follows from the commits; a failed run is
   finished by re-running its failed jobs; a dry run checks the version first.
+- **Refused push (others report it; not confirmed here):** if `main`'s workflows
+  change during a run, GitHub may refuse the tag push. Start a new run.
 - **Harder:** a person must change the ruleset first. A wrong commit prefix gives
   a wrong version, which the run's summary shows. Any job with `contents: write`
   may now create a `v*` tag, so that permission stays on `release`.
@@ -94,7 +95,6 @@ point is that commit titles now decide versions.
   whether a tag pushed by `GITHUB_TOKEN` sends a `push` webhook. If the first
   release starts no image pipeline, publish the image by hand from the tag,
   then use the deploy key from D5.
-- **Releases made by hand** still take the files, unless immutable releases are turned on.
-- **Unverified:** that the ruleset change lets `GITHUB_TOKEN` push the tag, that
-  the webhook arrives, and that the release gets its seven files. Only a real run
-  can show these.
+- **Releases made by hand** still take the files, unless immutable releases are on.
+- **Unverified until a real run:** the tag push after the ruleset change, the
+  webhook, and the release's seven files.

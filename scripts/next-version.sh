@@ -78,6 +78,8 @@ done < <(git rev-list --no-merges "$range")
 if ((rank == 0)); then
 	printf 'last=%s\nnext=\nbump=none\n' "$last"
 	echo "Nothing to release: no commits since ${last:-the start}." >&2
+	[[ -z $last ]] || printf '\nIf the run that released %s failed, run the workflow on that tag: %s\n' \
+		"$last" "\`gh workflow run release.yml --ref $last\`" >&2
 	exit 0
 fi
 
