@@ -284,7 +284,7 @@ func headlessInstructions(roleName string) string {
 // withLayout is instructions followed by ws's layout sentence for the
 // workspace, when it has one.
 func withLayout(instructions string, ws *workspace.Workspace) string {
-	if layout := sessionInstructions(ws); layout != "" {
+	if layout := sessionInstructions(ws, false); layout != "" {
 		return instructions + "\n\n" + layout
 	}
 	return instructions

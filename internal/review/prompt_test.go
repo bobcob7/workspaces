@@ -12,6 +12,7 @@ func testPrompt() *Prompt {
 	return &Prompt{
 		Repo:      "github.com/bobcob7/buff-bear",
 		Ref:       "3f2a9c1e4b5d6f7a8b9c0d1e2f3a4b5c6d7e8f90",
+		Dir:       "./buff-bear",
 		PR:        &PromptPR{Number: 42, Title: "Fix login", URL: "https://github.com/bobcob7/buff-bear/pull/42", Base: "main", HeadBranch: "feat/login"},
 		Subagents: []string{"review-security", "review-go"},
 	}
@@ -87,7 +88,7 @@ func TestSubagentTask(t *testing.T) {
 	t.Run("says which folder the repo is in", func(t *testing.T) {
 		text, err := SubagentTask(testPrompt(), "go")
 		require.NoError(t, err)
-		assert.Contains(t, text, "checked out in `./buff-bear`; run every command there, as the go profile.")
+		assert.Contains(t, text, "as the go profile. The commit is checked out in `./buff-bear`; run every command there.")
 		assert.NotContains(t, text, "your working directory")
 	})
 	t.Run("a pull request's diff is against its base", func(t *testing.T) {

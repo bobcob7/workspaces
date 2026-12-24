@@ -44,7 +44,12 @@ type StartOptions struct {
 	// Instructions, if set, is text appended to Claude Code's system prompt,
 	// before the text of any --append-system-prompt or
 	// --append-system-prompt-file in Args (a relative file is read from Dir).
+	// Without it, those options reach claude as Args has them.
 	Instructions string
+	// InstructionsFile is where Start writes Instructions and the caller's
+	// own appended text, when Args have any, for claude to read. It must be
+	// absolute and last as long as the session, which respawns with it.
+	InstructionsFile string
 }
 
 // PeerTools are Claude Code's own cross-session tools (ADR 0096 decision 5).
@@ -71,8 +76,9 @@ type Started struct {
 // accepted the session. A directory Claude Code doesn't trust fails with
 // ErrUntrusted, and a --settings in opts.Args that isn't one inline JSON
 // object fails with ErrSettingsArg without running claude; a valid one is
-// merged with ws's own. An appended system prompt in opts.Args is joined to
-// opts.Instructions; one that can't be read fails with ErrInstructionsArg.
+// merged with ws's own. With opts.Instructions set, an appended system prompt
+// in opts.Args is joined to it (see appendInstructions); one that can't be
+// read fails with ErrInstructionsArg.
 //
 // claude runs in a process group of its own and isn't stopped when ctx
 // ends: interrupting `claude --bg` can leave a session behind that its
@@ -88,7 +94,7 @@ func (c *Client) Start(ctx context.Context, opts StartOptions) (Started, error) 
 	if err != nil {
 		return Started{}, err
 	}
-	appended, rest, err := SplitInstructions(rest, instructionsReader(opts.Dir))
+	instructions, rest, err := appendInstructions(&opts, rest)
 	if err != nil {
 		return Started{}, err
 	}
@@ -106,9 +112,9 @@ func (c *Client) Start(ctx context.Context, opts StartOptions) (Started, error) 
 		// value would also swallow the prompt that follows.
 		args = append(args, "--disallowedTools="+strings.Join(opts.DisallowedTools, ","))
 	}
-	if text := joinInstructions(opts.Instructions, appended); text != "" {
+	if instructions != "" {
 		// One token, like --disallowedTools.
-		args = append(args, "--append-system-prompt="+text)
+		args = append(args, instructions)
 	}
 	runner, extra := c, opts.Env
 	if opts.ConfigDir != "" {
@@ -134,7 +140,7 @@ func CheckArgs(args []string) error {
 	if err != nil {
 		return err
 	}
-	_, _, err = SplitInstructions(rest, func(string) ([]byte, error) { return nil, nil })
+	_, _, err = splitInstructions(rest, func(string) ([]byte, error) { return nil, nil })
 	return err
 }
 

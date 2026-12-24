@@ -699,7 +699,7 @@ func TestApp_startAgent(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "e8cdf5d8", started.ID)
 		require.Len(t, e.claude.StartCalls(), 1)
-		assert.Equal(t, claude.StartOptions{Dir: "/cfg/workspaces/x", Name: "x", Args: []string{"fix it"}, Env: []string{"WS_CONFIG_DIR=/cfg"}, Instructions: sessionInstructions(&e.ws)}, e.claude.StartCalls()[0].Opts)
+		assert.Equal(t, claude.StartOptions{Dir: "/cfg/workspaces/x", Name: "x", Args: []string{"fix it"}, Env: []string{"WS_CONFIG_DIR=/cfg"}, Instructions: sessionInstructions(&e.ws, false), InstructionsFile: filepath.Join(e.app.paths.State, e.ws.ID, "system-prompt.md")}, e.claude.StartCalls()[0].Opts)
 		assert.NotEmpty(t, e.claude.StartCalls()[0].Opts.Instructions)
 	})
 	t.Run("disallows SendMessage and ListAgents only when told to keep the child from them", func(t *testing.T) {
@@ -783,9 +783,9 @@ func TestApp_startAgent_instructions(t *testing.T) {
 	}{
 		{"one repo", func(ws *workspace.Workspace) { ws.SessionDir = "." }, true},
 		{"two repos", func(ws *workspace.Workspace) {
-			ws.Repos = append(ws.Repos, workspace.Repo{ID: "github.com/bobcob7/api", Path: "api"})
+			ws.SessionDir, ws.Repos = ".", append(ws.Repos, workspace.Repo{ID: "github.com/bobcob7/api", Path: "api"})
 		}, false},
-		{"no repo", func(ws *workspace.Workspace) { ws.Repos = nil }, false},
+		{"no repo", func(ws *workspace.Workspace) { ws.SessionDir, ws.Repos = ".", nil }, false},
 		{"an old layout", func(*workspace.Workspace) {}, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -796,8 +796,19 @@ func TestApp_startAgent_instructions(t *testing.T) {
 			got := e.claude.StartCalls()[0].Opts
 			assert.Equal(t, tt.want, got.Instructions != "")
 			assert.Equal(t, []string{"fix it"}, got.Args)
+			assert.Equal(t, filepath.Join(e.app.paths.State, e.ws.ID, "system-prompt.md"), got.InstructionsFile)
 		})
 	}
+	t.Run("an isolated session isn't sent to the repo's instructions", func(t *testing.T) {
+		e := newClaudeEnv(t)
+		e.ws.SessionDir = "."
+		_, err := e.app.startAgent(t.Context(), &e.ws, []string{isolationFlag, "review it"}, "", false)
+		require.NoError(t, err)
+		got := e.claude.StartCalls()[0].Opts.Instructions
+		assert.Contains(t, got, "Your repo is in ./")
+		assert.NotContains(t, got, "CLAUDE.md")
+		assert.NotContains(t, got, "build")
+	})
 	t.Run("a refused instructions file is a usage error", func(t *testing.T) {
 		e := newClaudeEnv(t)
 		e.claude.StartFunc = func(context.Context, claude.StartOptions) (claude.Started, error) {
