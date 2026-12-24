@@ -249,8 +249,12 @@ func (h *History) leftOut(profile string, dropped []*Entry) string {
 			top = max(top, e.Priority)
 			commits[e.Commit] = true
 		}
+		below := ""
+		if top < maxPriority {
+			below = " below priority " + strconv.Itoa(top+1)
+		}
 		out.WriteString("Left out to fit: " + plural(len(group), kinds[i][0]) + kinds[i][1] +
-			" below priority " + strconv.Itoa(top+1) + " from " + h.from(commits) + ".\n")
+			below + " from " + h.from(commits) + ".\n")
 	}
 	if out.Len() == 0 {
 		return ""

@@ -203,3 +203,18 @@ func BenchmarkHistory_Render(b *testing.B) {
 		h.Render(&RenderOptions{Profile: "go", PR: 1, Limit: 24 << 10, Size: jsonLen})
 	}
 }
+
+func TestHistory_leftOut(t *testing.T) {
+	t.Parallel()
+	h := only(Entry{Profile: "go"})
+	for name, tc := range map[string]struct {
+		priority int
+		want     string
+	}{
+		"names the priority above the highest left out": {9, "Left out to fit: 1 undecided finding below priority 10 from aaaaaaa.\n"},
+		"names none above the highest there is":         {10, "Left out to fit: 1 undecided finding from aaaaaaa.\n"},
+	} {
+		got := h.leftOut("go", []*Entry{{Profile: "go", Commit: shaA, Priority: tc.priority}})
+		assert.Equal(t, "\n"+tc.want, got, name)
+	}
+}

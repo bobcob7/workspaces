@@ -186,7 +186,7 @@ func (s *submission) decided() bool {
 
 func (h *History) addSnapshot(q *Query, r round, snap *store.Snapshot) {
 	for _, s := range choose(q, snap) {
-		doc, err := read(s.file.Path)
+		doc, err := readListed(s.file, s.n)
 		if err != nil {
 			h.Skipped++
 			continue
@@ -235,6 +235,23 @@ func choose(q *Query, snap *store.Snapshot) []submission {
 		latest := s.file.Current() || (known && highest[[2]string{run, s.file.Profile}] == s.n)
 		return !latest && !s.decided()
 	})
+}
+
+// readListed reads f, number n of its profile, as a snapshot listed it. The
+// snapshot's lock is gone by now: a resubmission since has moved a current file
+// to its number, and may not have written the next one yet, so it is read
+// where it went.
+func readListed(f store.File, n int) (*review.Document, error) {
+	doc, err := read(f.Path)
+	if !f.Current() {
+		return doc, err
+	}
+	// Looked for after the read: while it's absent, what was read is f.
+	moved := filepath.Join(filepath.Dir(f.Path), f.Profile+"."+strconv.Itoa(n)+".json")
+	if _, statErr := os.Lstat(moved); statErr != nil {
+		return doc, err
+	}
+	return read(moved)
 }
 
 // read parses the stored review at path, refusing one over maxFile before

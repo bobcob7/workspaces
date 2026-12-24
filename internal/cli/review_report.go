@@ -331,6 +331,8 @@ type reviewProfileJSON struct {
 	Severity *severityJSON `json:"severity"`
 	// Missing means the profile has no current submission.
 	Missing bool `json:"missing"`
+	// Draft is the newest draft of a missing profile, or null.
+	Draft *reviewDraftJSON `json:"draft"`
 }
 
 type severityJSON struct {
@@ -388,6 +390,7 @@ func (a *App) printReport(ctx context.Context, subject *reviewSubject, format, d
 		})
 	}
 	report := buildReport(subject, result, decisions)
+	a.addDrafts(ctx, subject, report.Profiles)
 	report.Warnings = a.warnings()
 	if format == formatJSON {
 		return a.writeJSON(report)
@@ -406,6 +409,24 @@ func (a *App) printReport(ctx context.Context, subject *reviewSubject, format, d
 	}
 	a.printWarnings()
 	return nil
+}
+
+// addDrafts gives each missing profile the newest draft any run kept for it.
+// Drafts that can't be listed are a warning: the report is of the reviews.
+func (a *App) addDrafts(ctx context.Context, subject *reviewSubject, profiles []reviewProfileJSON) {
+	drafts, err := store.New(a.paths.Reviews).Drafts(ctx, subject.id, subject.ref, "")
+	if err != nil {
+		a.warned = append(a.warned, fmt.Sprintf("couldn't list the drafts: %v", err))
+		return
+	}
+	for i := range profiles {
+		p := &profiles[i]
+		for _, d := range drafts {
+			if p.Missing && d.Profile == p.Name {
+				p.Draft = draftJSON(&d) // oldest first, so the last one stays.
+			}
+		}
+	}
 }
 
 // writeMarkdownReport writes the forked Markdown report, then the

@@ -189,6 +189,11 @@ starts the subagents and reads the report.
   `review_invalid`, and is not kept.
 - `draft_required` is a new error code, exit 2. Its message says what to run.
   A reviewer whose prompt predates the upgrade recovers from that message.
+- A history that can't be loaded at all never fails a submit: `ws` warns,
+  asks for no draft, and stores the review, with or without `--draft`. The
+  same warning without a failure is given when stored reviews couldn't be
+  read and nothing readable is left to show. Chosen in T8: a review is paid
+  for, and the history only improves it.
 - The draft's path is printed. `ws review submit --json <path>` submits it
   unchanged, so an unaffected review isn't written twice.
 

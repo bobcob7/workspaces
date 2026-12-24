@@ -244,3 +244,39 @@ func TestHistory_Resolve(t *testing.T) {
 		assert.False(t, ok, ref)
 	}
 }
+
+func TestLoad_currentDecision(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.run("r1", shaA, 1, 1)
+	f.submit("r1", shaA, "tests", one("slow-1"))
+	f.decide(shaA, "tests:slow-1", store.DecisionSkip, "covered by the e2e suite")
+	h := f.load("now")
+	require.Len(t, h.Entries, 1)
+	assert.False(t, h.Entries[0].Superseded)
+	require.NotNil(t, h.Entries[0].Decision)
+	assert.True(t, h.Relevant("go"))
+	assert.Contains(t, h.Render(opts(24<<10)), `- aaaaaaa/tests:slow-1 P5 skip by person: "covered by the e2e suite"`)
+}
+
+func TestHistory_addSnapshot(t *testing.T) {
+	t.Parallel()
+	for name, halfway := range map[string]bool{"after the next one is written": false, "before the next one is written": true} {
+		t.Run("reads a review resubmitted since it was listed, "+name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.run("r1", shaA, 1, 1)
+			f.submit("r1", shaA, "go", one("first-1"))
+			snap, err := f.st.Snapshot(t.Context(), f.repo, shaA)
+			require.NoError(t, err)
+			f.submit("r1", shaA, "go", one("second-1"))
+			if halfway {
+				require.NoError(t, os.Remove(filepath.Join(f.st.Dir(f.repo, shaA), "go.json")))
+			}
+			h := &History{}
+			h.addSnapshot(&Query{Run: "now"}, round{Commit: shaA, short: "aaaaaaa"}, snap)
+			assert.Zero(t, h.Skipped)
+			assert.Equal(t, []string{"aaaaaaa/go:first-1"}, refs(h))
+		})
+	}
+}
