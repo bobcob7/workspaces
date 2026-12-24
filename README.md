@@ -148,7 +148,7 @@ stderr, and take `--json` for machine-readable output
 | `CONFIG_DIR`   | `--config-dir`, else `$WS_CONFIG_DIR`, else `os.UserConfigDir()/workspaces` (`~/.config/workspaces` on Linux, `~/Library/Application Support/workspaces` on macOS) |
 | Config file    | `$CONFIG_DIR/config.toml`, generated with comments on first run; [schema](docs/config.md#schema) |
 | Repo cache     | `$CONFIG_DIR/cache/`                                      |
-| Workspaces     | `$CONFIG_DIR/workspaces/`; each removed when its session is gone ([0015](docs/adrs/0015-workspace-lifetime-follows-session.md)). Trust it once in Claude Code |
+| Workspaces     | `$CONFIG_DIR/workspaces/`; each removed when its session is gone ([0015](docs/adrs/0015-workspace-lifetime-follows-session.md)) |
 | Workspace state | `$CONFIG_DIR/state/<id>/`: metadata and the session record |
 | Agent pointer  | `$CONFIG_DIR/workspaces/CLAUDE.md`: tells agents to run `ws llm` |
 
