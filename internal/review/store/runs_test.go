@@ -116,7 +116,7 @@ func TestStore_Complete(t *testing.T) {
 		t.Parallel()
 		s := New(t.TempDir())
 		for _, p := range []string{"go", "security"} {
-			_, err := s.Submit(t.Context(), id(t), commit, p, []byte(`{}`))
+			_, err := s.Submit(t.Context(), id(t), commit, &Submission{Profile: p, Doc: []byte(`{}`)})
 			require.NoError(t, err)
 		}
 		ok, err := s.Complete(t.Context(), id(t), commit, []string{"go", "security"})
@@ -126,7 +126,7 @@ func TestStore_Complete(t *testing.T) {
 	t.Run("a profile is missing", func(t *testing.T) {
 		t.Parallel()
 		s := New(t.TempDir())
-		_, err := s.Submit(t.Context(), id(t), commit, "go", []byte(`{}`))
+		_, err := s.Submit(t.Context(), id(t), commit, &Submission{Profile: "go", Doc: []byte(`{}`)})
 		require.NoError(t, err)
 		ok, err := s.Complete(t.Context(), id(t), commit, []string{"go", "security"})
 		require.NoError(t, err)

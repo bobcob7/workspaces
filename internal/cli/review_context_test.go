@@ -213,9 +213,9 @@ func TestApp_reviewContext_findings(t *testing.T) {
 	id, err := repo.ParseID(contextRepo)
 	require.NoError(t, err)
 	st := store.New(e.app.paths.Reviews)
-	_, err = st.Submit(t.Context(), id, testCommit, "security", []byte(reviewDoc("security")))
+	_, err = st.Submit(t.Context(), id, testCommit, &store.Submission{Profile: "security", Doc: []byte(reviewDoc("security"))})
 	require.NoError(t, err)
-	_, err = st.Submit(t.Context(), id, testCommit, "security", []byte(reviewDoc("security", `"dropped-context-1"`, `"dropped-context-2"`)))
+	_, err = st.Submit(t.Context(), id, testCommit, &store.Submission{Profile: "security", Doc: []byte(reviewDoc("security", `"dropped-context-1"`, `"dropped-context-2"`))})
 	require.NoError(t, err)
 	require.NoError(t, st.Decide(t.Context(), id, testCommit, func(_ *collect.Result, d store.Decisions) error {
 		d["security:dropped-context-2"] = store.Decision{Decision: store.DecisionFix, Done: &store.Done{FixSent: "ws-abc"}}

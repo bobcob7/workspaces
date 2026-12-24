@@ -343,7 +343,7 @@ func TestApp_cachePrune(t *testing.T) {
 		require.NoError(t, err)
 		reviews := store.New(app.paths.Reviews)
 		for _, id := range []repo.ID{testID(), other} {
-			_, err := reviews.Submit(t.Context(), id, testCommit, "go", []byte(`{}`))
+			_, err := reviews.Submit(t.Context(), id, testCommit, &store.Submission{Profile: "go", Doc: []byte(`{}`)})
 			require.NoError(t, err)
 		}
 		return reviews.Dir(testID(), testCommit), filepath.Join(app.paths.Reviews, "github.com", "bobcob7", "gone")

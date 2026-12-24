@@ -734,7 +734,7 @@ func seedReview(t *testing.T, a *cliAgent, id string, comments []string) {
 	repoID, err := repo.ParseID(rec.Repo)
 	require.NoError(t, err)
 	doc := `{"version":"1","verdict":"comment","profile":"security","summary":"s","comments":[` + strings.Join(comments, ",") + `]}`
-	_, err = reviews.Submit(t.Context(), repoID, reviewCommit, "security", []byte(doc))
+	_, err = reviews.Submit(t.Context(), repoID, reviewCommit, &reviewstore.Submission{Profile: "security", Doc: []byte(doc)})
 	require.NoError(t, err)
 }
 

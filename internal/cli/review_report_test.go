@@ -65,7 +65,7 @@ func (e *reportApp) submit(t *testing.T, profile, doc string) {
 	t.Helper()
 	id, err := repo.ParseID(reviewedRepo)
 	require.NoError(t, err)
-	_, err = store.New(e.app.paths.Reviews).Submit(t.Context(), id, testCommit, profile, []byte(doc))
+	_, err = store.New(e.app.paths.Reviews).Submit(t.Context(), id, testCommit, &store.Submission{Profile: profile, Doc: []byte(doc)})
 	require.NoError(t, err)
 }
 
