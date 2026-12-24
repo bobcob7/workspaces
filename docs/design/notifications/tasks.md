@@ -35,7 +35,7 @@ your task, the sections of [design.md](design.md) it names, and
 ## Order
 
 T1 to T4 and T9 are in PR 1. T5 to T8, the repo in a subfolder, are PR 1b,
-stacked on it. T5 is done. Decision 13 is settled: a plain subfolder, with no
+stacked on it. T5 to T8 are done. Decision 13 is settled: a plain subfolder, with no
 `--add-dir` and no symlinks (design.md, section 6).
 
 Each PR is green on its own (`V-all-go`, `V-all-ui`, `V-all-rust` for what it
@@ -44,7 +44,7 @@ touches) and merges in this order.
 | PR and branch | Wave 1 | Wave 2 | Wave 3 | Wave 4 |
 |---|---|---|---|---|
 | 1. `feat/notify` | T1 ∥ T9 | T2 ∥ T4 | T3 | |
-| 1b. `feat/notify-layout` | T5 (done) | T6 | T7 ∥ T8 | |
+| 1b. `feat/notify-layout` | T5 (done) | T6 (done) | T7 ∥ T8 (done) | |
 | 2. `feat/notify-mailbox` | T10 | T11 | T12 | T13 ∥ T14 ∥ T15 ∥ T16, then T17 |
 | 3. `feat/notify-inbox` | T18 ∥ T19 | T20 | T21 ∥ T22 | T23 |
 | 4. `feat/notify-questions` | T24 | T25 ∥ T27 | T26 | T28, then T29 |
@@ -56,9 +56,9 @@ touches) and merges in this order.
 | [T3](#t3-say-that-a-dialog-is-open) Dialog errors | Haiku | T2 | T6 |
 | [T4](#t4-trust-every-workspace) Trust | **Sonnet** | T1, T5 | T2 |
 | [T5](#t5-record-the-session-directory) Record (done) | **Sonnet** | none | T1, T9 |
-| [T6](#t6-start-claude-above-the-repo) Start options | **Sonnet** | T1, T4, T5 | T3 |
-| [T7](#t7-the-ws-runner-reads-the-repos-instructions) Runner | Haiku | T5, T6 | T8 |
-| [T8](#t8-prompts-and-guides-for-the-new-layout) Prompts, guides | Haiku | T3, T6 | T7 |
+| [T6](#t6-start-claude-above-the-repo) Start options (done) | **Sonnet** | T1, T4, T5 | T3 |
+| [T7](#t7-the-ws-runner-reads-the-repos-instructions) Runner (done) | Haiku | T5, T6 | T8 |
+| [T8](#t8-prompts-and-guides-for-the-new-layout) Prompts, guides (done) | Haiku | T3, T6 | T7 |
 | [T9](#t9-keep-the-web-password-from-agents) Password | Haiku | none | T1, T5 |
 | [T10](#t10-mail-service-the-person-withdraw-read-and-limits) Service | **Sonnet** | PR 1 | none |
 | [T11](#t11-the-feed-and-the-10-minute-rule) Feed | **Sonnet** | T10 | none |
@@ -394,6 +394,8 @@ func (ws *Workspace) OneRepoDir() string
 
 ## T6. Start Claude above the repo
 
+**Done**, on `feat/notify-layout`.
+
 **Sonnet.** Depends on: T1 (row c), T4, T5.
 
 Read: design.md, section 6; ADR 0100, "Accepted shortcoming".
@@ -455,6 +457,8 @@ and ask it which folder its repo is in.
 
 ## T7. The `ws` runner reads the repo's instructions
 
+**Done**, on `feat/notify-layout`.
+
 **Haiku.** Depends on: T5, T6.
 
 Read: design.md, section 3, the last table.
@@ -483,6 +487,8 @@ Read: design.md, section 3, the last table.
 V-cli, V-lint.
 
 ## T8. Prompts and guides for the new layout
+
+**Done**, on `feat/notify-layout`.
 
 **Haiku.** Depends on: T3, T6.
 
@@ -1335,8 +1341,14 @@ func QuestionTools() []string { return []string{"AskUserQuestion"} }
   isn't headless, for top-level agents, children, reviews and loop runs.
 - A caller's own `--disallowedTools` still works: check how two of them combine,
   and join them into one if the last one wins.
-- `sessionInstructions(ws, isChild, isLoopRun)` gains the four PR 4 rows of the
-  table in section 6.
+- `sessionInstructions` gains `isChild` and `isLoopRun` beside `isolated`, and
+  the four PR 4 rows of the table in section 6.
+- Those rows are for Claude Code sessions only. `runner.go` (the `ws` runner,
+  through `Input.SessionInstructions`) and `headless_start.go` (`withLayout`)
+  call the same function today and must keep getting the layout sentence alone:
+  split it, or their agents are told about tools and denials they don't have,
+  and headless ones that somebody is watching. Those two files and their tests
+  are then this task's too, each with an assertion that no PR 4 row reaches it.
 
 **Accept when**
 

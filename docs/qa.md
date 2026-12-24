@@ -48,9 +48,12 @@ Claude Code otherwise holds back[^cc-trust-allow]. `ws` trusts only the
 directory the session starts in, not the workspaces root. A parent's trust
 doesn't cover a git repository nested inside it for these
 rules[^cc-trust-keys], so in a workspace with several repos, `claude` started
-interactively inside one of them asks you separately. In a one-repo agent
-workspace the session directory is the repo, so that repo's allow rules apply
-to its agent: start agents only on repos you trust.
+interactively inside one of them asks you separately. A new one-repo workspace
+is the same: the session starts in the folder above the repo, so the repo's
+settings, allow and deny rules included, never load
+([0100](adrs/0100-single-repo-in-a-subfolder.md)). An older one-repo workspace,
+whose session runs in the repo, still loads them. Either way the agent follows
+the repo's `CLAUDE.md` and runs its code: start agents only on repos you trust.
 
 If you set `CLAUDE_CONFIG_DIR`, Claude Code keeps its state elsewhere, and
 `ws` must run with the same value to see your agents.
