@@ -28,11 +28,11 @@ const decided = (): ReviewReport =>
 
 const repo = "github.com/bobcob7/buff-bear";
 
-const renderPane = (overrides: Partial<Api> = {}, host: FakeHost = fakeHost()) => {
+const renderPane = (overrides: Partial<Api> = {}, host: FakeHost = fakeHost(), watched = true) => {
   const api = fakeApi({ reviewReport: vi.fn(async () => decided()), ...overrides });
   const store = testStore({ api, terminals: host });
   const pr = pullRequest({ group: "reviewed", reviews: [reviewRun({ requester: "fix-login-rate" })] });
-  store.dispatch(fetchReviews.fulfilled(reviewsView({ prs: [pr] }), "req"));
+  store.dispatch(fetchReviews.fulfilled(reviewsView({ prs: [pr], ...(watched ? {} : { repos: [] }) }), "req"));
   store.dispatch(reviewSelected(pr.key));
   renderWithStore(
     <>
@@ -51,8 +51,8 @@ const openComment = async (overrides: Partial<Api> = {}) => {
   return { ...rendered, dialog: await screen.findByRole("dialog", { name: "Post a review on bobcob7/buff-bear#42" }) };
 };
 
-const openFix = async (overrides: Partial<Api> = {}, host?: FakeHost) => {
-  const rendered = renderPane(overrides, host);
+const openFix = async (overrides: Partial<Api> = {}, host?: FakeHost, watched = true) => {
+  const rendered = renderPane(overrides, host, watched);
   await userEvent.click(await screen.findByRole("button", { name: "Fix 1…" }));
   return { ...rendered, dialog: await screen.findByRole("dialog", { name: "Fix 1 finding" }) };
 };
@@ -218,6 +218,14 @@ describe("FixDialog for a repo that isn't watched", () => {
     await userEvent.keyboard("{Control>}{Enter}{/Control}");
     expect(api.reviewFixStart).not.toHaveBeenCalled();
     expect(api.reviewFixSent).not.toHaveBeenCalled();
+  });
+
+  it("preselects the requester, with its message, over a planned new agent", async () => {
+    const plan = fixPlan({ target: "agent" });
+    const { dialog } = await openFix({ reviewFixPlan: vi.fn(async () => plan) }, undefined, false);
+    expect(within(dialog).getByRole("radio", { name: "Send to fix-login-rate" })).toBeChecked();
+    expect(within(dialog).getByLabelText("Message")).toHaveValue(plan.requesterMessage);
+    expect(within(dialog).getByRole("button", { name: "Send to fix-login-rate" })).toBeEnabled();
   });
 
   it("treats a repo that is listed but not watched as unwatched", async () => {

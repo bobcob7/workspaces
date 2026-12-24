@@ -139,10 +139,6 @@ export interface WatchChange {
   readonly environment?: string;
 }
 
-/** The environment a repo's reviews run on: "local" unless it is watched on a remote. */
-export const selectReviewEnvironment = (state: RootState, repo: string): string =>
-  state.reviews.view?.repos.find((r) => r.id === repo)?.environment ?? "local";
-
 // A failed save is shown inline by the row that made it (SaveStatus), so this does not also raise a notice.
 export const setWatch = createAppThunk<ReviewsView, WatchChange>(
   "reviews/setWatch",

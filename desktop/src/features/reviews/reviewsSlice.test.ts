@@ -12,7 +12,6 @@ import {
   openStartDialog,
   reviewsReducer,
   fetchPlan,
-  selectReviewEnvironment,
   setHosts,
   setWatch,
   startReview,
@@ -21,7 +20,7 @@ import {
 } from "./reviewsSlice";
 import { noFilters } from "./groups";
 import { askDialogClosed, askDialogOpened, askDraftChanged, askQuestionHeld } from "./askSlice";
-import type { AskStarted } from "../../api";
+import type { AskStarted, PullRequest } from "../../api";
 
 const initial = (): ReviewsState => reviewsReducer(undefined, { type: "init" });
 
@@ -270,21 +269,6 @@ describe("review environments", () => {
   const remoteStore = (api = fakeApi()): ReturnType<typeof testStore> =>
     testStore({ api, state: { reviews: { ...initial(), view: remoteView } } });
 
-  it("selectReviewEnvironment names the environment a repo is watched on", () => {
-    const store = remoteStore();
-    expect(selectReviewEnvironment(store.getState(), repoId)).toBe("linux-server");
-  });
-
-  it("selectReviewEnvironment is local for a repo with no environment", () => {
-    const store = testStore({ state: { reviews: { ...initial(), view: reviewsView() } } });
-    expect(selectReviewEnvironment(store.getState(), repoId)).toBe("local");
-  });
-
-  it("selectReviewEnvironment is local for an unknown repo and before the view loads", () => {
-    expect(selectReviewEnvironment(testStore().getState(), repoId)).toBe("local");
-    expect(selectReviewEnvironment(remoteStore().getState(), "other/repo")).toBe("local");
-  });
-
   it("sets a watch on an environment", async () => {
     const api = fakeApi();
     await testStore({ api }).dispatch(setWatch({ repo: repoId, watch: true, autoReview: false, environment: "linux-server" }));
@@ -312,6 +296,17 @@ describe("review environments", () => {
   it("starts a remote review from a plan made on its environment", async () => {
     const api = fakeApi();
     await remoteStore(api).dispatch(startReview({ pr: pullRequest({ environment: "linux-server" }) }));
+    expect(api.reviewsPlan).toHaveBeenCalledWith(repoId, 42, "linux-server");
+  });
+
+  it.each([
+    ["fetchPlan", fetchPlan],
+    ["openStartDialog", openStartDialog],
+    ["startReview", (pr: PullRequest) => startReview({ pr })],
+  ] as const)("%s uses the pull request's environment when no repo is watched", async (_, thunk) => {
+    const api = fakeApi();
+    const store = testStore({ api, state: { reviews: { ...initial(), view: reviewsView({ repos: [] }) } } });
+    await store.dispatch(thunk(pullRequest({ added: true, environment: "linux-server" })));
     expect(api.reviewsPlan).toHaveBeenCalledWith(repoId, 42, "linux-server");
   });
 
