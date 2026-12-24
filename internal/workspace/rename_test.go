@@ -211,30 +211,3 @@ func TestStore_SetParent(t *testing.T) {
 		assert.ErrorIs(t, err, ErrNotFound)
 	})
 }
-
-func TestStore_rewritesKeepSessionDir(t *testing.T) {
-	t.Parallel()
-	s := newTestStore(t, nil, nil)
-	ws := sampleRecord(s.root, "one-d8efb24f")
-	ws.SessionDir = "."
-	require.NoError(t, os.MkdirAll(ws.Path, 0o750))
-	require.NoError(t, os.MkdirAll(s.stateOf(ws.ID), 0o750))
-	require.NoError(t, writeRecord(s.recordPath(ws.ID), &ws))
-	kept := func(step string, err error) {
-		require.NoError(t, err, step)
-		got, err := readRecord(s.recordPath(ws.ID))
-		require.NoError(t, err, step)
-		assert.Equal(t, ".", got.SessionDir, step)
-		assert.Equal(t, layoutVersion, got.Version, step)
-	}
-	_, err := s.SetHidden(ws.ID, true)
-	kept("hide", err)
-	_, err = s.SetHidden(ws.ID, false)
-	kept("unhide", err)
-	_, err = s.Rename(ws.ID, "Fix login")
-	kept("rename", err)
-	_, err = s.SetParent(ws.ID, "parent-1f0c33d8")
-	kept("set parent", err)
-	_, err = s.SetParent(ws.ID, "")
-	kept("clear parent", err)
-}

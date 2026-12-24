@@ -45,7 +45,7 @@ func TestStore_CleanLeftovers(t *testing.T) {
 		require.NoError(t, err)
 		building := filepath.Join(e.store.stateOf(id), "building")
 		require.NoError(t, os.Mkdir(building, 0o750))
-		_, err = e.store.addRepo(t.Context(), building, &targets[0], false)
+		_, err = e.store.addRepo(t.Context(), building, &targets[0], false, false)
 		require.NoError(t, err)
 		lock.Unlock()
 		age(t, e.store, id, time.Hour)
@@ -67,7 +67,7 @@ func TestStore_CleanLeftovers(t *testing.T) {
 		require.NoError(t, err)
 		building := filepath.Join(e.store.stateOf(id), "building")
 		require.NoError(t, os.Mkdir(building, 0o750))
-		r, err := e.store.addRepo(t.Context(), building, &targets[0], false)
+		r, err := e.store.addRepo(t.Context(), building, &targets[0], false, false)
 		require.NoError(t, err)
 		ws := Workspace{Version: formatVersion, ID: id, Path: e.store.dir(id), CreatedAt: testNow(), Repos: []Repo{r}}
 		require.NoError(t, writeRecord(e.store.recordPath(id), &ws))

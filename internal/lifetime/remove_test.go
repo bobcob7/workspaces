@@ -257,17 +257,6 @@ func TestManager_checkSessionDir(t *testing.T) {
 			assert.NoError(t, f.m.checkSessionDir(t.Context(), &ws, "e8cdf5d8"), cwd)
 		}
 	})
-	t.Run("a one-repo workspace with session_dir expects the session in its directory, not the repo's", func(t *testing.T) {
-		f := newFixture(t)
-		ws := f.agent("x", "e8cdf5d8")
-		ws.SessionDir, ws.Repos = ".", []workspace.Repo{{ID: "example.test/o/buff-bear", Path: "buff-bear"}}
-		f.listed("e8cdf5d8", "/cfg/workspaces/x")
-		require.NoError(t, f.m.checkSessionDir(t.Context(), &ws, "e8cdf5d8"))
-		f = newFixture(t)
-		f.agent("x", "e8cdf5d8")
-		f.listed("e8cdf5d8", "/cfg/workspaces/x/buff-bear")
-		assert.ErrorIs(t, f.m.checkSessionDir(t.Context(), &ws, "e8cdf5d8"), ErrSessionElsewhere)
-	})
 	t.Run("a session listed in another directory is refused", func(t *testing.T) {
 		f := newFixture(t)
 		ws := f.agent("x", "e8cdf5d8")

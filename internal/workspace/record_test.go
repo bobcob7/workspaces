@@ -82,12 +82,12 @@ func TestReadRecord(t *testing.T) {
 	})
 	t.Run("a newer version", func(t *testing.T) {
 		t.Parallel()
-		_, err := readRecord(recordIn(t, "version = 6\nid = \"fix-login\"\npath = \"/w/fix-login\"\n"))
-		assert.ErrorContains(t, err, "written by a newer ws (version 6; this ws reads up to 5); upgrade ws")
+		_, err := readRecord(recordIn(t, "version = 5\nid = \"fix-login\"\npath = \"/w/fix-login\"\n"))
+		assert.ErrorContains(t, err, "written by a newer ws (version 5; this ws reads up to 4); upgrade ws")
 	})
 	t.Run("a newer version with keys this ws doesn't know", func(t *testing.T) {
 		t.Parallel()
-		_, err := readRecord(recordIn(t, "version = 6\nid = \"fix-login\"\npath = \"/w/fix-login\"\nextra = 1\n"))
+		_, err := readRecord(recordIn(t, "version = 5\nid = \"fix-login\"\npath = \"/w/fix-login\"\nextra = 1\n"))
 		assert.ErrorContains(t, err, "newer ws")
 	})
 	t.Run("version 4 reads back its environment", func(t *testing.T) {
@@ -105,26 +105,6 @@ func TestReadRecord(t *testing.T) {
 		t.Parallel()
 		_, err := readRecord(recordIn(t, "version = 1\nid = \"other\"\npath = \"/w/other\"\n"))
 		assert.ErrorContains(t, err, "doesn't match")
-	})
-	t.Run("a session_dir other than the workspace directory", func(t *testing.T) {
-		t.Parallel()
-		for _, dir := range []string{"buff-bear", "./", "..", "/w/fix-login"} {
-			_, err := readRecord(recordIn(t, "version = 5\nid = \"fix-login\"\npath = \"/w/fix-login\"\nsession_dir = \""+dir+"\"\n[[repos]]\npath = \"buff-bear\"\n"))
-			assert.ErrorContains(t, err, "session_dir", dir)
-		}
-	})
-	t.Run("a session_dir without exactly one repo in a subfolder", func(t *testing.T) {
-		t.Parallel()
-		for name, repos := range map[string]string{
-			"no repos":         "",
-			"a repo at root":   "[[repos]]\npath = \".\"\n",
-			"a repo outside":   "[[repos]]\npath = \"../x\"\n",
-			"an absolute repo": "[[repos]]\npath = \"/etc\"\n",
-			"two repos":        "[[repos]]\npath = \"api\"\n[[repos]]\npath = \"web\"\n",
-		} {
-			_, err := readRecord(recordIn(t, "version = 5\nid = \"fix-login\"\npath = \"/w/fix-login\"\nsession_dir = \".\"\n"+repos))
-			assert.ErrorContains(t, err, "session_dir", name)
-		}
 	})
 	t.Run("relative path", func(t *testing.T) {
 		t.Parallel()
@@ -339,89 +319,6 @@ func TestWorkspace_TrustDir(t *testing.T) {
 			t.Parallel()
 			ws := Workspace{Path: "/cfg/workspaces/x", Repos: tt.repos}
 			assert.Equal(t, tt.want, ws.TrustDir())
-		})
-	}
-}
-
-func TestSessionDirectoryLayouts(t *testing.T) {
-	t.Parallel()
-	const dir = "/cfg/workspaces/x"
-	tests := []struct {
-		name       string
-		sessionDir string
-		repos      []Repo
-		version    int
-		trust      string
-		legacy     string
-		oneRepo    string
-	}{
-		{name: "one repo at the root", repos: []Repo{repoAt(".")}, version: visibleVersion, trust: dir},
-		{name: "one repo in a subfolder without session_dir", repos: []Repo{repoAt("x")}, version: visibleVersion, trust: dir + "/x", legacy: "x"},
-		{name: "one repo in a subfolder with session_dir", sessionDir: ".", repos: []Repo{repoAt("x")}, version: layoutVersion, trust: dir, oneRepo: dir + "/x"},
-		{name: "no repo", version: visibleVersion, trust: dir},
-		{name: "several repos", repos: []Repo{repoAt("api"), repoAt("web")}, version: visibleVersion, trust: dir},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			ws := sampleRecord("/cfg/workspaces", "x")
-			ws.SessionDir, ws.Repos = tt.sessionDir, tt.repos
-			path := filepath.Join(t.TempDir(), "x", "workspace.toml")
-			require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
-			require.NoError(t, writeRecord(path, &ws))
-			got, err := readRecord(path)
-			require.NoError(t, err)
-			assert.Equal(t, ws, got)
-			assert.Equal(t, tt.version, got.Version)
-			assert.Equal(t, tt.trust, got.TrustDir())
-			assert.Equal(t, tt.legacy, got.LegacySubdir())
-			assert.Equal(t, tt.oneRepo, got.OneRepoDir())
-		})
-	}
-}
-
-func TestWriteRecord_sessionDirOutranksOtherVersions(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "x", "workspace.toml")
-	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
-	ws := sampleRecord("/w", "x")
-	ws.SessionDir, ws.Environment, ws.Parent, ws.Hidden = ".", "linux-server", "fix-login-d8efb24f", true
-	require.NoError(t, writeRecord(path, &ws))
-	data, err := os.ReadFile(path)
-	require.NoError(t, err)
-	assert.Contains(t, string(data), "version = 5\n")
-	assert.Contains(t, string(data), "session_dir = \".\"\n")
-	got, err := readRecord(path)
-	require.NoError(t, err)
-	assert.Equal(t, ws, got)
-}
-
-// Records as ws wrote them before session_dir existed.
-func TestRecord_oldVersionsAreUnchanged(t *testing.T) {
-	t.Parallel()
-	const head = "id = \"x\"\nname = \"Fix Login\"\npath = \"/w/x\"\ncreated_at = 2026-10-18T08:12:00Z\n"
-	repoIn := func(path string) string {
-		return "\n[[repos]]\n  id = \"example.test/o/n\"\n  spec = \"n\"\n  path = \"" + path + "\"\n  upstream = \"https://example.test/o/n.git\"\n  ref = \"main\"\n  ref_kind = \"branch\"\n  commit = \"3f2a9c1e4b\"\n"
-	}
-	for name, fixture := range map[string]string{
-		"version 1":      "version = 1\n" + head + repoIn("."),
-		"version 2":      "version = 2\n" + head + "hidden = true\n" + repoIn("."),
-		"version 3":      "version = 3\n" + head + "parent = \"p-1f0c33d8\"\n" + repoIn("n"),
-		"version 4":      "version = 4\n" + head + "environment = \"linux-server\"\n" + repoIn("n"),
-		"0028 version 1": "version = 1\n" + head + repoIn("n"),
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			path := filepath.Join(t.TempDir(), "x", "workspace.toml")
-			writeFile(t, path, fixture)
-			ws, err := readRecord(path)
-			require.NoError(t, err)
-			assert.Empty(t, ws.SessionDir)
-			assert.Empty(t, ws.OneRepoDir())
-			require.NoError(t, writeRecord(path, &ws))
-			data, err := os.ReadFile(path)
-			require.NoError(t, err)
-			assert.Equal(t, fixture, string(data))
 		})
 	}
 }

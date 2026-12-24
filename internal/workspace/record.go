@@ -31,15 +31,12 @@ const (
 	// environmentVersion is the version of a workspace.toml with an
 	// environment, so an older ws leaves a remote's workspace alone (ADR 0072).
 	environmentVersion = 4
-	// layoutVersion is the version of a workspace.toml with session_dir (ADR 0100).
-	layoutVersion = 5
 )
 
 // Workspace is a workspace's state/<id>/workspace.toml (ADR 0012).
 //
-// Every repo of a new workspace is in a subfolder (ADR 0100). A one-repo
-// workspace made under ADR 0091 holds its repo at its root instead, so no
-// repo can be added to it: a future add must fail with "workspace <id>
+// A one-repo workspace holds its repo at its root (ADR 0091), so no repo
+// can be added to it later: a future add must fail with "workspace <id>
 // holds its one repo at its root; start a new workspace with every repo you
 // need" when RootRepo reports true.
 type Workspace struct {
@@ -60,9 +57,6 @@ type Workspace struct {
 	// only by an environment agent and inherited by children (ADR 0072, D2).
 	// Empty for a workspace a person made on this machine.
 	Environment string `toml:"environment,omitempty"`
-	// SessionDir is "." for a one-repo workspace whose repo is in a subfolder and
-	// whose session runs in the workspace directory (ADR 0100). Empty otherwise.
-	SessionDir string `toml:"session_dir,omitempty"`
 	Repos       []Repo `toml:"repos"`
 }
 
@@ -92,28 +86,9 @@ func (ws *Workspace) RootRepo() bool {
 }
 
 // LegacySubdir is, for a workspace made under ADR 0028 (exactly one repo,
-// whose path is local and isn't ".", and no session_dir), that repo's path:
-// the directory its session runs in. Empty for every other workspace.
+// whose path is local and isn't "."), that repo's path: the directory its
+// session runs in. Empty for every other workspace.
 func (ws *Workspace) LegacySubdir() string {
-	if ws.SessionDir != "" {
-		return ""
-	}
-	return ws.oneRepoSubdir()
-}
-
-// OneRepoDir is the absolute path of the only repo when it is in a subfolder
-// of a workspace whose session runs above it (ADR 0100), else "".
-func (ws *Workspace) OneRepoDir() string {
-	sub := ws.oneRepoSubdir()
-	if ws.SessionDir == "" || sub == "" {
-		return ""
-	}
-	return filepath.Join(ws.Path, sub)
-}
-
-// oneRepoSubdir is the path of the only repo when it is in a local subfolder,
-// else "".
-func (ws *Workspace) oneRepoSubdir() string {
 	if len(ws.Repos) != 1 || !filepath.IsLocal(ws.Repos[0].Path) {
 		return ""
 	}
@@ -155,7 +130,7 @@ func readRecord(path string) (Workspace, error) {
 	if err != nil {
 		return Workspace{}, fmt.Errorf("parsing %s: %w", path, err)
 	}
-	if err := checkVersion(ws.Version, layoutVersion); err != nil {
+	if err := checkVersion(ws.Version, environmentVersion); err != nil {
 		return Workspace{}, fmt.Errorf("parsing %s: %w", path, err)
 	}
 	if undecoded := meta.Undecoded(); len(undecoded) > 0 {
@@ -166,12 +141,6 @@ func readRecord(path string) (Workspace, error) {
 	}
 	if ws.Path == "" || !filepath.IsAbs(ws.Path) {
 		return Workspace{}, fmt.Errorf("parsing %s: path %q isn't absolute", path, ws.Path)
-	}
-	if ws.SessionDir != "" && ws.SessionDir != RootRepoPath {
-		return Workspace{}, fmt.Errorf("parsing %s: session_dir %q isn't %q", path, ws.SessionDir, RootRepoPath)
-	}
-	if ws.SessionDir != "" && ws.oneRepoSubdir() == "" {
-		return Workspace{}, fmt.Errorf("parsing %s: session_dir needs exactly one repo, in a subfolder", path)
 	}
 	return ws, nil
 }
@@ -191,11 +160,9 @@ func checkVersion(version, newest int) error {
 
 // writeRecord writes a workspace.toml through a temp file and a rename, so
 // a reader never sees part of one. Its version is the oldest that holds
-// its fields (ADRs 0043, 0044, 0100).
+// its fields (ADRs 0043, 0044).
 func writeRecord(path string, ws *Workspace) error {
 	switch {
-	case ws.SessionDir != "":
-		ws.Version = layoutVersion
 	case ws.Environment != "":
 		ws.Version = environmentVersion
 	case ws.Parent != "":
