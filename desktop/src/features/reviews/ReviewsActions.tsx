@@ -1,7 +1,10 @@
-import { Button } from "@mui/material";
+import { Button, useMediaQuery } from "@mui/material";
 import type { JSX } from "react";
 import { useAppDispatch, useAppSelector } from "../../store";
-import { OverflowMenu } from "../../ui/OverflowMenu";
+import { PHONE_QUERY } from "../../styles/breakpoints";
+import { IconButton } from "../../ui/IconButton";
+import { PlusIcon } from "../../ui/icons";
+import { OverflowMenu, type MenuItemSpec } from "../../ui/OverflowMenu";
 import { watchedCount } from "./groups";
 import { addDialogOpened, checkNow, watchedOpened } from "./reviewsSlice";
 import styles from "./ReviewsActions.module.css";
@@ -23,24 +26,37 @@ const statusText = (watched: number, checking: boolean, checkedAtMs: number | nu
   return checkedAtMs === null ? `${repos} · Not checked yet` : `${repos} · Checked ${checkedAgo(checkedAtMs)}`;
 };
 
-/** The Reviews section's top-bar actions: status, Check now, and the ⋯ menu with Watched repos. */
+/**
+ * The Reviews section's top-bar actions: status, Check now, Review a pull request…, and the ⋯ menu with Watched repos.
+ * A phone's header is one row at 390px, so there the status is only read aloud, Check now moves into ⋯ and the
+ * Review button is an icon (navigation.md).
+ */
 export const ReviewsActions = (): JSX.Element => {
   const dispatch = useAppDispatch();
+  const phone = useMediaQuery(PHONE_QUERY);
   const view = useAppSelector((s) => s.reviews.view);
   const watched = watchedCount(view);
   const checking = view?.checking === true;
+  const check = (): void => void dispatch(checkNow());
+  const review = (): void => void dispatch(addDialogOpened());
+  const watchedRepos: MenuItemSpec = { label: "Watched repos…", onSelect: () => dispatch(watchedOpened()) };
+  const checkItem: MenuItemSpec = { label: "Check now", onSelect: check, disabledReason: checking ? "Checking…" : undefined };
   return (
     <>
-      <span className={styles.status}>{statusText(watched, checking, view?.checkedAtMs ?? null)}</span>
-      {watched > 0 && (
-        <Button size="small" loading={checking} onClick={() => void dispatch(checkNow())}>
+      <span className={phone ? styles.srOnly : styles.status}>{statusText(watched, checking, view?.checkedAtMs ?? null)}</span>
+      {!phone && watched > 0 && (
+        <Button size="small" loading={checking} onClick={check}>
           Check now
         </Button>
       )}
-      <Button size="small" onClick={() => dispatch(addDialogOpened())}>
-        Review a pull request…
-      </Button>
-      <OverflowMenu items={[{ label: "Watched repos…", onSelect: () => dispatch(watchedOpened()) }]} />
+      {phone ? (
+        <IconButton label="Review a pull request…" icon={<PlusIcon size={20} />} onClick={review} />
+      ) : (
+        <Button size="small" onClick={review}>
+          Review a pull request…
+        </Button>
+      )}
+      <OverflowMenu items={phone && watched > 0 ? [checkItem, watchedRepos] : [watchedRepos]} />
     </>
   );
 };

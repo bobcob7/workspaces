@@ -1,7 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AddedUrl, Api, PullRequest, RemoteEnvironment } from "../../api";
+import { PHONE_QUERY } from "../../styles/breakpoints";
 import { fakeApi, pullRequest, remoteEnvironment, reviewRun, reviewsView, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
 import { lastNotice } from "../ui/uiSlice";
@@ -284,5 +285,37 @@ describe("added pull requests", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: "Dismiss" }));
     await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
     expect(api.reviewsRestore).toHaveBeenCalledWith("github.com/octo/widgets", 7);
+  });
+});
+
+describe("an added pull request on a phone", () => {
+  const original = window.matchMedia;
+  const onPhone = (): void => {
+    window.matchMedia = ((query: string) => ({
+      matches: query === PHONE_QUERY,
+      media: query,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+  };
+  afterEach(() => {
+    window.matchMedia = original;
+  });
+
+  it("still shows the tags and the isolation note, which the phone header hides", () => {
+    onPhone();
+    const pr = added({ state: "merged" });
+    const store = testStore();
+    store.dispatch(fetchReviews.fulfilled(reviewsView({ repos: [], prs: [pr] }), "req"));
+    store.dispatch(reviewSelected(pr.key));
+    renderWithStore(<ReviewsPane />, store);
+    const header = screen.getByRole("banner");
+    for (const text of ["Added by URL", "Merged", /its Claude settings and hooks aren't loaded/]) {
+      expect(header).not.toContainElement(screen.getByText(text));
+    }
   });
 });

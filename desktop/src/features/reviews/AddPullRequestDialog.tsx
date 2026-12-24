@@ -60,18 +60,16 @@ const AddForm = ({ dialog }: { readonly dialog: AddDialog }): JSX.Element => {
       <EnvironmentField pick={pick} />
       {reason !== "" && <Alert severity="warning">{reason}</Alert>}
       {error !== null && (
-        <Alert
-          severity="error"
-          id={errorId}
-          action={
-            error.code === "host_not_configured" ? (
-              <Button size="small" color="inherit" onClick={openForges}>
+        <Alert severity="error" id={errorId}>
+          {error.message}
+          {/* Under the message, not as the Alert's action: beside it both are squeezed. */}
+          {error.code === "host_not_configured" && (
+            <div>
+              <Button size="small" color="inherit" variant="outlined" className={styles.forges} onClick={openForges}>
                 Open Settings › Forges
               </Button>
-            ) : undefined
-          }
-        >
-          {error.message}
+            </div>
+          )}
         </Alert>
       )}
       <div className={styles.actions}>

@@ -1,6 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { PHONE_QUERY } from "../../styles/breakpoints";
 import { fakeApi, reviewsView, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
 import { fetchReviews } from "./reviewsSlice";
@@ -56,5 +57,39 @@ describe("ReviewsActions", () => {
     expect(store.getState().reviews.watchedOpen).toBe(true);
     expect(screen.getByRole("dialog", { name: "Watched repos" })).toBeInTheDocument();
     expect(api.reviewsLoadRepos).toHaveBeenCalled();
+  });
+
+  describe("on a phone", () => {
+    const original = window.matchMedia;
+    const onPhone = (): void => {
+      window.matchMedia = ((query: string) => ({
+        matches: query === PHONE_QUERY,
+        media: query,
+        onchange: null,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        addListener: () => undefined,
+        removeListener: () => undefined,
+        dispatchEvent: () => false,
+      })) as typeof window.matchMedia;
+    };
+    afterEach(() => {
+      window.matchMedia = original;
+    });
+
+    it("keeps Review a pull request… and ⋯ in the header and moves Check now into ⋯", async () => {
+      onPhone();
+      const api = fakeApi();
+      const store = renderActions(reviewsView(), api);
+      expect(screen.queryByRole("button", { name: "Check now" })).not.toBeInTheDocument();
+      const review = screen.getByRole("button", { name: "Review a pull request…" });
+      expect(review).toHaveTextContent("");
+      await userEvent.click(review);
+      expect(store.getState().reviews.addDialog).not.toBeNull();
+      await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+      expect(screen.getByRole("menuitem", { name: "Watched repos…" })).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("menuitem", { name: "Check now" }));
+      expect(api.reviewsCheckNow).toHaveBeenCalled();
+    });
   });
 });

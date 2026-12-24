@@ -1,8 +1,9 @@
-import { Alert, Button, Chip, CircularProgress, Tab, Tabs } from "@mui/material";
+import { Alert, Button, Chip, CircularProgress, Tab, Tabs, useMediaQuery } from "@mui/material";
 import { useEffect, useId, type JSX } from "react";
 import { api, type AppError, type PullRequest, type ReviewRun } from "../../api";
 import { age } from "../../format";
 import { useAppDispatch, useAppSelector } from "../../store";
+import { PHONE_QUERY } from "../../styles/breakpoints";
 import { Banner } from "../../ui/Banner";
 import { Card } from "../../ui/Card";
 import { ChatIcon } from "../../ui/icons";
@@ -99,6 +100,7 @@ const PrHeader = ({ pr, review }: PrHeaderProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const preflight = useAppSelector((s) => s.reviews.preflight);
   const reasonId = useId();
+  const phone = useMediaQuery(PHONE_QUERY);
   const requester = useAppSelector((s) =>
     review === undefined || !review.recorded
       ? null
@@ -156,6 +158,15 @@ const PrHeader = ({ pr, review }: PrHeaderProps): JSX.Element => {
       : []),
   ];
 
+  // What marks an added pull request. A phone's PaneHeader hides its tags, so there they go under it.
+  const marks = (
+    <>
+      {pr.added && <Tag tone="info">Added by URL</Tag>}
+      {pr.state === "open" ? null : <Tag tone="neutral">{stateLabels[pr.state]}</Tag>}
+    </>
+  );
+  const isolation = pr.added && !watched ? <p className={styles.caption}>From a repo you don't watch: its Claude settings and hooks aren't loaded.</p> : null;
+
   const tags = (
     <>
       <div className={styles.meta}>
@@ -183,8 +194,7 @@ const PrHeader = ({ pr, review }: PrHeaderProps): JSX.Element => {
           {plural(pr.changedFiles, "file")}
         </span>
         <MergeBadge merge={pr.merge} />
-        {pr.added && <Tag tone="info">Added by URL</Tag>}
-        {pr.state === "open" ? null : <Tag tone="neutral">{stateLabels[pr.state]}</Tag>}
+        {!phone && marks}
         {pr.isDraft && <span className={styles.chip}>Draft</span>}
         {pr.requested && <span className={styles.warnChip}>Review requested from you</span>}
         {pr.outOfDate && pr.group === "reviewed" && (
@@ -203,7 +213,7 @@ const PrHeader = ({ pr, review }: PrHeaderProps): JSX.Element => {
           />
         )}
       </div>
-      {pr.added && !watched && <p className={styles.caption}>From a repo you don't watch: its Claude settings and hooks aren't loaded.</p>}
+      {!phone && isolation}
       {reviewing && <DisabledReason id={reasonId}>{reviewingReason}</DisabledReason>}
       <p className={styles.caption}>
         Ask Claude starts a read-only agent at this pull request's head to answer questions. It can't change code or post
@@ -213,14 +223,26 @@ const PrHeader = ({ pr, review }: PrHeaderProps): JSX.Element => {
   );
 
   return (
-    <PaneHeader
-      title={pr.title}
-      status={<PrDot pr={pr} withLabel />}
-      tags={tags}
-      actions={actions}
-      primary={primary !== null}
-      overflow={overflow}
-    />
+    <>
+      <PaneHeader
+        // On a phone the title takes two lines, and the status moves below to give it the room.
+        title={phone ? <span className={styles.phoneTitle}>{pr.title}</span> : pr.title}
+        status={phone ? undefined : <PrDot pr={pr} withLabel />}
+        tags={tags}
+        actions={actions}
+        primary={primary !== null}
+        overflow={overflow}
+      />
+      {phone && (
+        <div className={styles.phoneMarks}>
+          <div className={styles.meta}>
+            <PrDot pr={pr} withLabel />
+            {marks}
+          </div>
+          {isolation}
+        </div>
+      )}
+    </>
   );
 };
 

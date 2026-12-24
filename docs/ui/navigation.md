@@ -68,6 +68,12 @@ on wide screens until the limit; the rest are in `⋯`.
 | Wiki (top bar) | `New page` | `Search`, `Sync` (global scope only) | `Graph`, `Check` |
 | Reviews (top bar) | — | `Check now`, `Review a pull request…` | `Watched repos…` |
 
+On a phone the Reviews top bar is one row: `Review a pull request…` is an icon
+button with that name, `Check now` moves into `⋯`, and the watched-repos status
+is read aloud but not shown. The pull request pane takes two lines for its
+title, and shows the status, `Added by URL`, `Merged` or `Closed`, and the
+isolation note under the header, which hides its tags there.
+
 The view switch of an agent (Conversation, Terminal, Shell) is not an
 action: it is a `Tabs` control under the pane header ([components](components.md#tabs-and-segmentedcontrol)).
 
