@@ -1,6 +1,6 @@
 # 0081. `ws env agent run` builds and runs natively on Windows: per-OS files for processes, locks, key ACLs and the daemon socket; terminals and `agent.send` refuse with `platform_unsupported` until ConPTY
 
-- Status: Proposed; D5 superseded by [0086](0086-windows-conpty-terminals.md)
+- Status: Proposed; D5 superseded by [0086](0086-windows-conpty-terminals.md); D9's full-suite step amended 2026-12-24 (see Amendments)
 - Date: 2026-11-24
 
 ## Context
@@ -156,8 +156,9 @@ agent unchanged.
 **D9. CI and release.** A `windows-cross` job on ubuntu cross-builds,
 vets, lints and compiles every test binary for `windows/amd64` and
 `windows/arm64`; a `windows` job on `windows-latest` runs `go build ./...`,
-`go vet ./...`, and `go test` for an **explicit allow-list** of packages,
-then the whole suite as an informational step (`continue-on-error`) whose
+`go vet ./...`, and `go test` for an **explicit allow-list** of packages.
+The whole suite is informational (`continue-on-error`) and runs only when
+someone starts the `windows-full.yml` workflow (`workflow_dispatch`); its
 failures decide what joins the list. `make dist` adds
 `windows/amd64` and `windows/arm64` as `ws-windows-<arch>.zip` holding
 `ws.exe`.
@@ -237,7 +238,19 @@ don't give, and assignment races the child's own children (D1).
   controller on Windows (`ws attach` there needs a raw console and resize
   events in place of `SIGWINCH`).
 
+## Amendments (2026-12-24)
+
+- **The full suite no longer runs on every pull request (D9).** It was a step
+  of the `windows` job; it is now the manual `windows-full.yml` workflow. On
+  `main` at `e90fa37` the step took 13m23s of the job's 15m27s, logged 688
+  `--- FAIL` lines and hit the 10-minute test timeout in two packages[^winrun].
+  The cost: a new Windows failure outside the allow-list shows only when
+  someone runs the workflow.
+
 ## References
+
+[^winrun]: GitHub Actions run 51636060289 of `bobcob7/workspaces`, job
+    `windows`, step times and log read 2026-12-24.
 
 [^build]: Measured 2026-11-24 in the `env-windows-design` workspace (linux/amd64, Go 1.27.3) at `8b6cce7`: `GOOS=windows GOARCH=amd64 go build -gcflags=-e ./...`, then the same after stubbing each failing package in a scratch copy, until green; then `GOOS=windows go vet ./...` (amd64 and arm64) and `GOOS=windows go test -c -o /dev/null -gcflags=-e` for every package.
 [^grep]: `grep -rn unsupported internal/cli` at `8b6cce7` finds no check in `runEnvAgentRun` (`internal/cli/env_agent.go:136`).

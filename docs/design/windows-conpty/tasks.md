@@ -1428,7 +1428,7 @@ windows-exe:
 ```
 
 and in the `windows` job, after `make test-windows`, nothing else changes
-(the informational full suite stays). `release.yml`: unchanged (it calls
+(the informational full suite stays; it moved to the manual `windows-full.yml` on 2026-12-24, ADR 0081 D9). `release.yml`: unchanged (it calls
 `ci.yml`, so a tag run also uploads the artifacts; the release itself still
 ships `dist/*` from `make dist`): add nothing.
 
