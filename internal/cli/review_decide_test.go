@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -9,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/bobcob7/workspaces/internal/lifetime"
+	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/repo"
 	"github.com/bobcob7/workspaces/internal/review/collect"
 	"github.com/bobcob7/workspaces/internal/review/store"
@@ -402,11 +401,10 @@ func TestApp_runReviewDecide_authority(t *testing.T) {
 		assert.Equal(t, new("fix-login-d8efb24f"), got.By)
 		assert.Equal(t, new("WS_AGENT_WORKSPACE is set"), got.AuthorityReason)
 	})
-	t.Run("a sessions error is returned, and nothing is decided", func(t *testing.T) {
+	t.Run("a workspace store error is returned, and nothing is decided", func(t *testing.T) {
 		e := newDecideApp(t)
-		insideWorkspace(e.mockedApp)
-		boom := errors.New("sessions are down")
-		e.lifetime.ListFunc = func(context.Context) (lifetime.Listing, error) { return lifetime.Listing{}, boom }
+		boom := errors.New("store is down")
+		e.store.ContainingFunc = func(string) (workspace.Workspace, error) { return workspace.Workspace{}, boom }
 		require.ErrorIs(t, e.decide(t, decideOptions{fix: true}, security), boom)
 		assert.Empty(t, e.stored(t))
 	})
@@ -419,6 +417,7 @@ func TestDecideCaller(t *testing.T) {
 		e := newDecideApp(t)
 		e.app.getwd = func() (string, error) { return "/cfg/workspaces/" + reportWorkspace, nil }
 		e.store.ContainingFunc = func(string) (workspace.Workspace, error) { return workspace.Workspace{ID: reportWorkspace}, nil }
+		e.store.SessionFunc = func(string) (workspace.Session, error) { return workspace.Session{Kind: workspace.SessionClaude}, nil }
 		return e
 	}
 	t.Run("refuses an agent in a review workspace, --clear included, saying why", func(t *testing.T) {
@@ -432,30 +431,42 @@ func TestDecideCaller(t *testing.T) {
 	})
 	t.Run("refuses a person in a review workspace", func(t *testing.T) {
 		e := inReview(t)
-		e.lifetime.ListFunc = func(context.Context) (lifetime.Listing, error) { return lifetime.Listing{}, nil }
+		e.store.SessionFunc = func(string) (workspace.Session, error) { return workspace.Session{}, workspace.ErrNoSession }
 		assert.EqualError(t, e.decide(t, decideOptions{fix: true}, "go:dropped-context-1"), refusal)
 	})
 	t.Run("an environment's operation is a person wherever it runs", func(t *testing.T) {
 		e := inReview(t)
 		e.app.environment = "linux-server"
 		e.asAgent()
-		got, err := e.app.decideCaller(t.Context(), &decideOptions{skip: true})
+		got, err := e.app.decideCaller(&decideOptions{skip: true})
 		require.NoError(t, err)
 		assert.Equal(t, reviewCaller{}, got)
 	})
 }
 
+func TestApp_newReviewDecideCmd_runsForAnAgentWithoutEnv(t *testing.T) {
+	e := newDecideApp(t)
+	paths := e.app.paths
+	e.app.configs = &configLoaderMock{LoadFunc: func(string) (config.Paths, config.Config, error) { return paths, testConfig(), nil }}
+	e.app.environ = []string{"CLAUDECODE=1"}
+	cmd := e.app.newReviewDecideCmd()
+	cmd.SetContext(t.Context())
+	require.NoError(t, cmd.Flags().Set("fix", "true"))
+	require.NoError(t, cmd.RunE(cmd, []string{reportWorkspace, "security:dropped-context-1"}))
+	require.Contains(t, e.stored(t), "security:dropped-context-1")
+	assert.Equal(t, store.AuthorityAgent, *e.stored(t)["security:dropped-context-1"].Authority)
+}
+
 func TestApp_refuseAgentEnv(t *testing.T) {
 	const message = "an agent can't decide with --env; run ws review decide without it (this call counts as an agent's: CLAUDECODE is set)"
 	t.Run("lets a person through", func(t *testing.T) {
-		require.NoError(t, newMockedApp().app.refuseAgentEnv(t.Context()))
+		require.NoError(t, newMockedApp().app.refuseAgentEnv())
 	})
 	t.Run("returns an error from finding the caller", func(t *testing.T) {
 		e := newMockedApp()
-		insideWorkspace(e)
-		boom := errors.New("sessions are down")
-		e.lifetime.ListFunc = func(context.Context) (lifetime.Listing, error) { return lifetime.Listing{}, boom }
-		require.ErrorIs(t, e.app.refuseAgentEnv(t.Context()), boom)
+		boom := errors.New("store is down")
+		e.store.ContainingFunc = func(string) (workspace.Workspace, error) { return workspace.Workspace{}, boom }
+		require.ErrorIs(t, e.app.refuseAgentEnv(), boom)
 	})
 	t.Run("refuses an agent in a workspace before reviewEnv does", func(t *testing.T) {
 		e := newMockedApp()

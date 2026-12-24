@@ -45,7 +45,7 @@ func (a *App) newReviewDecideCmd() *cobra.Command {
 			}
 			// Before reviewEnv, whose own refusal doesn't say why.
 			if env != "" {
-				if err := a.refuseAgentEnv(cmd.Context()); err != nil {
+				if err := a.refuseAgentEnv(); err != nil {
 					return err
 				}
 			}
@@ -190,7 +190,7 @@ func (a *App) findingSubject(args []string, opts *reviewSubjectOptions) (repo.ID
 // Setting one replaces any earlier decision, done included. An agent must
 // say why it skips, and can't replace a person's decision (ADR 0099).
 func (a *App) runReviewDecide(ctx context.Context, args []string, subject *reviewSubjectOptions, opts *decideOptions) error {
-	caller, err := a.decideCaller(ctx, opts)
+	caller, err := a.decideCaller(opts)
 	if err != nil {
 		return err
 	}
@@ -235,7 +235,7 @@ func (a *App) runReviewDecide(ctx context.Context, args []string, subject *revie
 // decideCaller says who decides, and refuses what that caller can't do
 // whatever the findings: anyone inside a review workspace, and an agent's
 // skip without a reason.
-func (a *App) decideCaller(ctx context.Context, opts *decideOptions) (reviewCaller, error) {
+func (a *App) decideCaller(opts *decideOptions) (reviewCaller, error) {
 	var review string
 	if a.environment == "" {
 		id, err := a.inReviewWorkspace()
@@ -244,7 +244,7 @@ func (a *App) decideCaller(ctx context.Context, opts *decideOptions) (reviewCall
 		}
 		review = id
 	}
-	caller, err := a.findReviewCaller(ctx)
+	caller, err := a.findReviewCaller()
 	if err != nil {
 		return reviewCaller{}, err
 	}
@@ -259,8 +259,8 @@ func (a *App) decideCaller(ctx context.Context, opts *decideOptions) (reviewCall
 
 // refuseAgentEnv refuses an agent that names an environment: a decision sent
 // there is recorded as a person's.
-func (a *App) refuseAgentEnv(ctx context.Context) error {
-	caller, err := a.findReviewCaller(ctx)
+func (a *App) refuseAgentEnv() error {
+	caller, err := a.findReviewCaller()
 	if err != nil {
 		return err
 	}

@@ -120,6 +120,7 @@ func stubWorkspaces() *workspaceStoreMock {
 		WarningsFunc:   func() []string { return nil },
 		ContainingFunc: func(string) (workspace.Workspace, error) { return workspace.Workspace{}, workspace.ErrNotFound },
 		ListFunc:       func() ([]workspace.Workspace, error) { return nil, nil },
+		SessionFunc:    func(string) (workspace.Session, error) { return workspace.Session{}, workspace.ErrNoSession },
 	}
 }
 

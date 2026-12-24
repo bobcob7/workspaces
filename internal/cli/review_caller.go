@@ -1,11 +1,9 @@
 package cli
 
 import (
-	"context"
 	"errors"
 	"fmt"
 
-	"github.com/bobcob7/workspaces/internal/lifetime"
 	"github.com/bobcob7/workspaces/internal/review/record"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
@@ -41,7 +39,7 @@ func (c reviewCaller) because() string {
 
 // findReviewCaller says whether a person or an agent runs this command. It
 // guards against mistakes: a process can hide what it is.
-func (a *App) findReviewCaller(ctx context.Context) (reviewCaller, error) {
+func (a *App) findReviewCaller() (reviewCaller, error) {
 	if a.environment != "" {
 		return reviewCaller{}, nil
 	}
@@ -62,24 +60,19 @@ func (a *App) findReviewCaller(ctx context.Context) (reviewCaller, error) {
 	if enclosing == "" {
 		return reviewCaller{}, nil
 	}
-	listing, err := a.lifetime.List(ctx)
-	if err != nil {
-		return reviewCaller{}, fmt.Errorf("listing sessions: %w", err)
-	}
-	for i := range listing.Workspaces {
-		e := &listing.Workspaces[i]
-		if e.Workspace.ID != enclosing {
-			continue
-		}
+	// Only the record is read: listing the sessions would run the removal
+	// pass, which can remove the caller's own workspace.
+	sess, err := a.workspaces.Session(enclosing)
+	switch {
+	case errors.Is(err, workspace.ErrNoSession):
+		return reviewCaller{}, nil
+	case err != nil:
 		// It may be an agent's, so it never counts as a person's.
-		if e.RecordUnreadable {
-			return reviewCaller{agent: true, workspace: enclosing, reason: reasonUnreadableSession}, nil
-		}
-		if e.Session != nil && e.Session.Kind == lifetime.KindAgent {
-			return reviewCaller{agent: true, workspace: enclosing, reason: reasonAgentDirectory}, nil
-		}
+		return reviewCaller{agent: true, workspace: enclosing, reason: reasonUnreadableSession}, nil
+	case sess.Kind == workspace.SessionShell:
+		return reviewCaller{}, nil
 	}
-	return reviewCaller{}, nil
+	return reviewCaller{agent: true, workspace: enclosing, reason: reasonAgentDirectory}, nil
 }
 
 // inReviewWorkspace is the id of the review workspace that holds the working

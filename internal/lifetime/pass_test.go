@@ -78,20 +78,6 @@ func TestManager_List(t *testing.T) {
 		assert.Len(t, f.store.CleanLeftoversCalls(), 1)
 		assert.True(t, testNow().Equal(stampTime(t, f)))
 	})
-	t.Run("marks only a session record that can't be read", func(t *testing.T) {
-		t.Parallel()
-		f := newFixture(t)
-		broken, unrecorded := f.add("broken"), f.add("unrecorded")
-		f.store.SessionFunc = func(id string) (workspace.Session, error) {
-			if id == "broken" {
-				return workspace.Session{}, errTest
-			}
-			return workspace.Session{}, workspace.ErrNoSession
-		}
-		got, err := f.m.List(t.Context())
-		require.NoError(t, err)
-		assert.Equal(t, []Entry{{Workspace: broken, RecordUnreadable: true}, {Workspace: unrecorded}}, got.Workspaces)
-	})
 	t.Run("reads the background service for stale agents", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)

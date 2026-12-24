@@ -1084,6 +1084,9 @@ var _ workspaceStore = &workspaceStoreMock{}
 //			RenameFunc: func(id string, name string) (workspace.Workspace, error) {
 //				panic("mock out the Rename method")
 //			},
+//			SessionFunc: func(id string) (workspace.Session, error) {
+//				panic("mock out the Session method")
+//			},
 //			SetHiddenFunc: func(id string, hidden bool) (workspace.Workspace, error) {
 //				panic("mock out the SetHidden method")
 //			},
@@ -1135,6 +1138,9 @@ type workspaceStoreMock struct {
 
 	// RenameFunc mocks the Rename method.
 	RenameFunc func(id string, name string) (workspace.Workspace, error)
+
+	// SessionFunc mocks the Session method.
+	SessionFunc func(id string) (workspace.Session, error)
 
 	// SetHiddenFunc mocks the SetHidden method.
 	SetHiddenFunc func(id string, hidden bool) (workspace.Workspace, error)
@@ -1219,6 +1225,11 @@ type workspaceStoreMock struct {
 			// Name is the name argument value.
 			Name string
 		}
+		// Session holds details about calls to the Session method.
+		Session []struct {
+			// ID is the id argument value.
+			ID string
+		}
 		// SetHidden holds details about calls to the SetHidden method.
 		SetHidden []struct {
 			// ID is the id argument value.
@@ -1261,6 +1272,7 @@ type workspaceStoreMock struct {
 	lockRecordTrust         sync.RWMutex
 	lockRemove              sync.RWMutex
 	lockRename              sync.RWMutex
+	lockSession             sync.RWMutex
 	lockSetHidden           sync.RWMutex
 	lockTrust               sync.RWMutex
 	lockUsesBranch          sync.RWMutex
@@ -1616,6 +1628,38 @@ func (mock *workspaceStoreMock) RenameCalls() []struct {
 	mock.lockRename.RLock()
 	calls = mock.calls.Rename
 	mock.lockRename.RUnlock()
+	return calls
+}
+
+// Session calls SessionFunc.
+func (mock *workspaceStoreMock) Session(id string) (workspace.Session, error) {
+	if mock.SessionFunc == nil {
+		panic("workspaceStoreMock.SessionFunc: method is nil but workspaceStore.Session was just called")
+	}
+	callInfo := struct {
+		ID string
+	}{
+		ID: id,
+	}
+	mock.lockSession.Lock()
+	mock.calls.Session = append(mock.calls.Session, callInfo)
+	mock.lockSession.Unlock()
+	return mock.SessionFunc(id)
+}
+
+// SessionCalls gets all the calls that were made to Session.
+// Check the length with:
+//
+//	len(mockedworkspaceStore.SessionCalls())
+func (mock *workspaceStoreMock) SessionCalls() []struct {
+	ID string
+} {
+	var calls []struct {
+		ID string
+	}
+	mock.lockSession.RLock()
+	calls = mock.calls.Session
+	mock.lockSession.RUnlock()
 	return calls
 }
 

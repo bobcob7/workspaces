@@ -1,8 +1,8 @@
 package cli
 
 import (
-	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/bobcob7/workspaces/internal/config"
-	"github.com/bobcob7/workspaces/internal/lifetime"
 	"github.com/bobcob7/workspaces/internal/review/record"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
@@ -27,15 +26,13 @@ func TestReviewCaller(t *testing.T) {
 		environ     []string
 		// enclosing is whether the working directory is in callerWorkspace.
 		enclosing bool
-		// session is the kind of session callerWorkspace has, or "" for none.
-		session lifetime.Kind
+		// session is the kind of session callerWorkspace records, or "" for none.
+		session workspace.SessionKind
 		// unreadable is whether callerWorkspace's session record can't be read.
 		unreadable bool
-		// unrelated is whether another workspace, not the enclosing one, has a session record that can't be read.
-		unrelated bool
 		want      reviewCaller
-		// lists is how many times findReviewCaller asks lifetime for sessions.
-		lists int
+		// lists is how many times findReviewCaller reads a session record.
+		reads int
 	}{
 		{name: "no marker and no workspace is a person", want: reviewCaller{}},
 		{name: "a marker and no workspace is an agent with no workspace", environ: []string{"CLAUDECODE=1"}, want: reviewCaller{agent: true, reason: "CLAUDECODE is set"}},
@@ -44,13 +41,13 @@ func TestReviewCaller(t *testing.T) {
 		{name: "an empty WS_AGENT_WORKSPACE counts as not set", environ: []string{"WS_AGENT_WORKSPACE="}, want: reviewCaller{}},
 		{name: "an empty CLAUDECODE counts as not set", environ: []string{"CLAUDECODE="}, want: reviewCaller{}},
 		{name: "CLAUDECODE with an enclosing workspace is an agent in it", environ: []string{"CLAUDECODE=1"}, enclosing: true, want: reviewCaller{agent: true, workspace: callerWorkspace, reason: "CLAUDECODE is set"}},
-		{name: "CLAUDECODE with an enclosing workspace and a shell is still an agent", environ: []string{"CLAUDECODE=1"}, enclosing: true, session: lifetime.KindShell, want: reviewCaller{agent: true, workspace: callerWorkspace, reason: "CLAUDECODE is set"}},
-		{name: "an enclosing workspace with an agent session is an agent", enclosing: true, session: lifetime.KindAgent, want: reviewCaller{agent: true, workspace: callerWorkspace, reason: "the working directory is in an agent's workspace"}, lists: 1},
-		{name: "an enclosing workspace with a shell session is a person", enclosing: true, session: lifetime.KindShell, lists: 1},
-		{name: "an enclosing workspace with no session is a person", enclosing: true, lists: 1},
-		{name: "an enclosing workspace with an unreadable session record is an agent", enclosing: true, unreadable: true, want: reviewCaller{agent: true, workspace: callerWorkspace, reason: "the workspace's session record can't be read"}, lists: 1},
-		{name: "an unrelated workspace with an unreadable session record leaves a shell workspace's caller a person", enclosing: true, session: lifetime.KindShell, unrelated: true, lists: 1},
-		{name: "a marker settles it, so sessions are not listed", environ: []string{"WS_AGENT_WORKSPACE=agent-ws"}, enclosing: true, session: lifetime.KindAgent, want: reviewCaller{agent: true, workspace: "agent-ws", reason: "WS_AGENT_WORKSPACE is set"}},
+		{name: "CLAUDECODE with an enclosing workspace and a shell is still an agent", environ: []string{"CLAUDECODE=1"}, enclosing: true, session: workspace.SessionShell, want: reviewCaller{agent: true, workspace: callerWorkspace, reason: "CLAUDECODE is set"}},
+		{name: "an enclosing workspace with an agent session is an agent", enclosing: true, session: workspace.SessionClaude, want: reviewCaller{agent: true, workspace: callerWorkspace, reason: "the working directory is in an agent's workspace"}, reads: 1},
+		{name: "an enclosing workspace with a shell session is a person", enclosing: true, session: workspace.SessionShell, reads: 1},
+		{name: "an enclosing workspace with no session is a person", enclosing: true, reads: 1},
+		{name: "an enclosing workspace with an unreadable session record is an agent", enclosing: true, unreadable: true, want: reviewCaller{agent: true, workspace: callerWorkspace, reason: "the workspace's session record can't be read"}, reads: 1},
+		{name: "an enclosing workspace with a runner session is an agent", enclosing: true, session: workspace.SessionRunner, want: reviewCaller{agent: true, workspace: callerWorkspace, reason: "the working directory is in an agent's workspace"}, reads: 1},
+		{name: "a marker settles it, so no record is read", environ: []string{"WS_AGENT_WORKSPACE=agent-ws"}, enclosing: true, session: workspace.SessionClaude, want: reviewCaller{agent: true, workspace: "agent-ws", reason: "WS_AGENT_WORKSPACE is set"}},
 		{name: "an environment name is a person even with CLAUDECODE", environment: "vega", environ: []string{"CLAUDECODE=1"}, want: reviewCaller{}},
 		{name: "an environment name is a person even with WS_AGENT_WORKSPACE", environment: "vega", environ: []string{"WS_AGENT_WORKSPACE=agent-ws"}, want: reviewCaller{}},
 	}
@@ -66,33 +63,30 @@ func TestReviewCaller(t *testing.T) {
 				}
 				return workspace.Workspace{ID: callerWorkspace}, nil
 			}
-			e.lifetime.ListFunc = func(context.Context) (lifetime.Listing, error) {
-				entry := lifetime.Entry{Workspace: workspace.Workspace{ID: callerWorkspace}, RecordUnreadable: tc.unreadable}
-				if tc.session != "" {
-					entry.Session = &lifetime.Session{Kind: tc.session}
+			e.store.SessionFunc = func(id string) (workspace.Session, error) {
+				assert.Equal(t, callerWorkspace, id)
+				switch {
+				case tc.unreadable:
+					return workspace.Session{}, errors.New("unknown session record version")
+				case tc.session == "":
+					return workspace.Session{}, workspace.ErrNoSession
 				}
-				entries := []lifetime.Entry{entry}
-				if tc.unrelated {
-					// Listed first, so a filter that drops the enclosing check is caught before the caller's entry.
-					other := lifetime.Entry{Workspace: workspace.Workspace{ID: "other-ws-0b7e91c3"}, RecordUnreadable: true}
-					entries = append([]lifetime.Entry{other}, entries...)
-				}
-				return lifetime.Listing{Workspaces: entries}, nil
+				return workspace.Session{Kind: tc.session}, nil
 			}
-			got, err := e.app.findReviewCaller(t.Context())
+			got, err := e.app.findReviewCaller()
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, got)
-			assert.Len(t, e.lifetime.ListCalls(), tc.lists)
+			assert.Len(t, e.store.SessionCalls(), tc.reads)
+			assert.Empty(t, e.lifetime.ListCalls())
 		})
 	}
 }
 
-func TestReviewCallerListError(t *testing.T) {
+func TestReviewCallerStoreError(t *testing.T) {
 	e := newMockedApp()
-	insideWorkspace(e)
-	boom := errors.New("sessions are down")
-	e.lifetime.ListFunc = func(context.Context) (lifetime.Listing, error) { return lifetime.Listing{}, boom }
-	got, err := e.app.findReviewCaller(t.Context())
+	boom := errors.New("store is down")
+	e.store.ContainingFunc = func(string) (workspace.Workspace, error) { return workspace.Workspace{}, boom }
+	got, err := e.app.findReviewCaller()
 	require.ErrorIs(t, err, boom)
 	assert.Equal(t, reviewCaller{}, got)
 }
@@ -140,4 +134,20 @@ func TestReviewCallerInReviewWorkspace(t *testing.T) {
 		_, err := e.app.inReviewWorkspace()
 		require.ErrorIs(t, err, boom)
 	})
+}
+
+func TestReviewCallerRemovesNothing(t *testing.T) {
+	app := New("test", nil, io.Discard, io.Discard, &configLoaderMock{}, nil)
+	stores := app.newStores(config.NewPaths(t.TempDir()), testConfig())
+	app.workspaces, app.lifetime = stores.workspaces, stores.lifetime
+	ws, lock, err := stores.workspaces.Create(t.Context(), workspace.CreateOptions{Offline: true})
+	require.NoError(t, err)
+	require.NoError(t, stores.workspaces.RecordSession(ws.ID, workspace.SessionShell, ""))
+	// The shell is gone, so a removal pass would remove its workspace.
+	lock.Unlock()
+	app.getwd = func() (string, error) { return ws.Path, nil }
+	got, err := app.findReviewCaller()
+	require.NoError(t, err)
+	assert.Equal(t, reviewCaller{}, got)
+	assert.DirExists(t, ws.Path)
 }
