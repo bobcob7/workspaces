@@ -274,7 +274,7 @@ Read: design.md, section 5, the last table.
   constants, in `exitCode` with `exitFailed`, and in `known`.
 - Table row `{claude.ErrDialogOpen, codeSessionDialogOpen}`.
 - `runSend` and `agentSend` return it with the message
-  `Claude isn't at an empty prompt (<waiting>); nothing was typed. Open the session, or try again`.
+  `Claude isn't at an empty prompt (<waiting>); nothing was sent. Open the session, or try again`.
   `<waiting>` may be `busy`: a working session is refused too.
 - Claude Code queues a message whose Enter meets a new dialog. That is
   undocumented; T2's end-to-end tests cover it. Nothing here may count on it.
@@ -806,7 +806,7 @@ type Typer interface {
 	Type(ctx context.Context, workspace, text string) error
 }
 
-// NotTyped is a Typer's refusal: nothing was typed.
+// NotTyped is a Typer's refusal: nothing was sent.
 type NotTyped interface {
 	error
 	Reason() string // one line for a person
@@ -1168,7 +1168,7 @@ the hook of T25 stays quiet).
 
 **Accept when**
 
-- Every refusal has a test that also proves nothing was typed.
+- Every refusal has a test that also proves nothing was sent.
 - Tapping twice types once. A restart between the tap and the typing types
   nothing.
 - A newer blocked action in the workspace makes the older button refuse.

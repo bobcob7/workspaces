@@ -289,7 +289,7 @@ func TestAgentOperations_agentSend(t *testing.T) {
 		re, ok := errors.AsType[*envproto.ReplyError](err)
 		require.True(t, ok)
 		assert.Equal(t, "session_dialog_open", re.Code)
-		assert.Equal(t, "Claude isn't at an empty prompt (permission prompt); nothing was typed. Open the session, or try again", re.Message)
+		assert.Equal(t, "Claude isn't at an empty prompt (permission prompt); nothing was sent. Open the session, or try again", re.Message)
 	})
 	t.Run("a workspace with no Claude Code agent is never sent to", func(t *testing.T) {
 		for _, c := range notAgentCases() {

@@ -100,7 +100,7 @@ func (a *App) runSend(ctx context.Context, workspaceArg string, opts *sendOption
 
 // dialogMessage is what ws says of a session it didn't see at its input box.
 func dialogMessage(e *claude.DialogError) string {
-	return fmt.Sprintf("Claude isn't at an empty prompt (%s); nothing was typed. Open the session, or try again", e.Waiting)
+	return fmt.Sprintf("Claude isn't at an empty prompt (%s); nothing was sent. Open the session, or try again", e.Waiting)
 }
 
 // sendText is the message to type: the TEXT or --file contents, not blank

@@ -270,7 +270,7 @@ So:
 
 | Caller | Does |
 |---|---|
-| `ws send`, `agent.send` on an environment | Error `session_dialog_open`, exit 1: "Claude isn't at an empty prompt (permission prompt); nothing was typed. Open the session, or try again" |
+| `ws send`, `agent.send` on an environment | Error `session_dialog_open`, exit 1: "Claude isn't at an empty prompt (permission prompt); nothing was sent. Open the session, or try again" |
 | `ws continue` | A warning. It isn't counted as a try, and the next run tries again |
 | The daemon's answer notice and approval | Held and retried ([section 9](#9-getting-the-answer-to-the-agent)) |
 

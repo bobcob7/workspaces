@@ -181,7 +181,7 @@ func TestSend(t *testing.T) {
 		}
 		require.Equal(t, exitFailed, runSendCmd(t, e, "--json", "a", "hi"))
 		assert.Equal(t, "session_dialog_open", mailErrCode(t, e))
-		assert.Contains(t, e.stderr.String(), "Claude isn't at an empty prompt (permission prompt); nothing was typed. Open the session, or try again")
+		assert.Contains(t, e.stderr.String(), "Claude isn't at an empty prompt (permission prompt); nothing was sent. Open the session, or try again")
 		assert.Empty(t, e.stdout.String())
 	})
 	t.Run("an agent's shell is refused", func(t *testing.T) {
