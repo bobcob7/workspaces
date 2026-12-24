@@ -68,6 +68,8 @@ func TestCheckPriors(t *testing.T) {
 		assert.Equal(t, review.SeverityError, diagnostics[0].Severity)
 		assert.Contains(t, diagnostics[0].Message, "copy one from the history")
 		assert.Contains(t, diagnostics[0].Message, strings.Repeat("é", maxRefShown-len("2222222/go:"))+`"`)
+		assert.NotContains(t, diagnostics[0].Message, strings.Repeat("é", maxRefShown-len("2222222/go:")+1))
+		assert.Contains(t, diagnostics[0].Message, "or omit prior")
 		assert.NotContains(t, diagnostics[0].Message, "1111111")
 	})
 	t.Run("a hostile ref is made safe to print", func(t *testing.T) {

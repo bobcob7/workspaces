@@ -782,11 +782,17 @@ func TestApp_needsDraft_otherProfiles(t *testing.T) {
 
 func (e *reviewApp) decideEarlier(t *testing.T, key, decision string) {
 	t.Helper()
+	authority := store.AuthorityPerson
+	e.decideEarlierAs(t, key, store.Decision{Decision: decision, Authority: &authority})
+}
+
+// decideEarlierAs stores decision for the finding key of the earlier round.
+func (e *reviewApp) decideEarlierAs(t *testing.T, key string, decision store.Decision) {
+	t.Helper()
 	id, err := repo.ParseID(reviewedRepo)
 	require.NoError(t, err)
-	authority := store.AuthorityPerson
 	require.NoError(t, store.New(e.paths.Reviews).Decide(t.Context(), id, earlierCommit, func(_ *collect.Result, d store.Decisions) error {
-		d[key] = store.Decision{Decision: decision, Authority: &authority}
+		d[key] = decision
 		return nil
 	}))
 }
@@ -933,11 +939,23 @@ func TestApp_runReviewSubmit_prior(t *testing.T) {
 		e := newReviewApp(t)
 		e.onPR(t)
 		e.earlier(t, reviewDoc("go"))
-		e.decideEarlier(t, "go:dropped-context-1", store.DecisionSkip)
+		authority, by := store.AuthorityAgent, "ws-agent-1"
+		e.decideEarlierAs(t, "go:dropped-context-1", store.Decision{Decision: store.DecisionSkip, Authority: &authority, By: &by, Note: "handled by the caller"})
 		assert.Len(t, final(t, e, priorDoc(ref, "repeats")).Diagnostics, 1)
 		e.decideEarlier(t, "go:dropped-context-1", store.DecisionFix)
-		assert.Contains(t, e.meta(t), `"decision": "skip"`)
-		assert.NotContains(t, e.meta(t), `"decision": "fix"`)
+		var meta struct {
+			Submissions []store.SubmissionMeta `json:"submissions"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(e.meta(t)), &meta))
+		require.Len(t, meta.Submissions, 1)
+		require.Len(t, meta.Submissions[0].Priors, 1)
+		prior := meta.Submissions[0].Priors[0]
+		require.NotNil(t, prior.Decision)
+		assert.Equal(t, store.PriorMeta{
+			Finding: "dropped-context-1", Ref: ref, Commit: earlierCommit, Profile: "go", N: 1,
+			ID: "dropped-context-1", Relation: "repeats",
+			Decision: &store.Decision{Decision: store.DecisionSkip, Authority: &authority, By: &by, Note: "handled by the caller", At: prior.Decision.At},
+		}, prior)
 	})
 	t.Run("a ref left out of the printed history resolves", func(t *testing.T) {
 		e := newReviewApp(t)

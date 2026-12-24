@@ -53,7 +53,7 @@ func unknownRef(c review.Comment, p review.Prior) review.Diagnostic {
 		Name:     checkPriorRef,
 		Comment:  c.DiagnosticID(),
 		Path:     p.Path + "/ref",
-		Message:  fmt.Sprintf("prior.ref %q names no earlier finding of this pull request; copy one from the history", shown(p.Ref.Value)),
+		Message:  fmt.Sprintf("prior.ref %q names no earlier finding of this pull request; copy one from the history, or omit prior", shown(p.Ref.Value)),
 	}
 }
 
