@@ -34,7 +34,7 @@ workspaces without that first consent?
   workspaces folder trusted, a session inside a repo was refused, 8 of
   8[^probe].
 - The session folder's own entry is enough while the folder above is untrusted,
-  in both layouts[^probe].
+  whether that folder is a git repository or a plain one[^probe].
 - The user decided it: "Yes, make sure that all workspaces are trusted
   automatically."[^user]
 
@@ -63,8 +63,7 @@ on that trust.
 
 Weak: where the session runs inside the repo, its hooks and settings run without
 the user having seen Claude Code's dialog for it. That was already so for every
-such workspace with a trust entry. In a new one-repo workspace they don't load
-at all[^probe].
+such workspace with a trust entry.
 
 ## Alternatives
 
@@ -77,8 +76,8 @@ at all[^probe].
 **Cons**
 
 - It also trusts anything else put in that folder, and nothing takes it back.
-- It doesn't cover one-repo workspaces made before
-  [0100](0100-single-repo-in-a-subfolder.md).
+- It doesn't cover one-repo workspaces, whose folder is a git repository
+  ([0091](0091-session-in-workspace-directory.md)).
 
 ### Keep asking the user once
 
@@ -94,10 +93,9 @@ at all[^probe].
 
 - `claude_untrusted` becomes rare: it means the write failed, or Claude Code no
   longer accepts it.
-- `--add-dir <workspace>/<repo>` is refused unless the repo folder has its own
-  entry[^probe]. This decision covers the session folder only. Whether `ws`
-  writes a second entry is open: task T6 of the
-  [task list](../design/notifications/tasks.md) is on hold.
+- This decision covers the session folder only. The layout that would need a
+  second entry, for a repo given with `--add-dir`, is deferred
+  ([0100](0100-single-repo-in-a-subfolder.md)).
 
 ## References
 

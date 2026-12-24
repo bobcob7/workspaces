@@ -13,8 +13,18 @@ makes those checks first.
 
 Trust and typing were since tested on Claude Code 2.1.358 (Linux, a fake model
 server, `default` and `plan` mode, `ws`'s own code imitated). Sections 4 and 5
-hold the results. **T6, T7 and T8 are on hold** until the user answers a
-question about decision 13 ([section 6](#6-starting-claude)).
+hold the results.
+
+**Decision 13 (a single repo in a subfolder) is deferred**, and T5 to T8 are not
+in the first pull request. Tests showed:
+
+- With the session above the repo, the repo's `.claude/settings.json` (deny
+  rules included), `env`, hooks and `.mcp.json` never load.
+- `--add-dir` restores none of them, and it needs its own trust entry for the
+  repo.
+- In the current layout, trusting only the workspace directory is enough.
+
+The user has not yet chosen what to do.
 
 ## Contents
 
@@ -40,7 +50,8 @@ workspace, whose session runs inside the repo, by its data: one repo whose path
 isn't `"."`. A new workspace with its repo in a subfolder has the same data, so
 `ws` would look for its session in the wrong folder and trust the wrong folder.
 The record gets a new key to tell them apart ([section 3](#3-workspace-layout)).
-The decision itself stands.
+This matters only if decision 13 is taken up: it is deferred (see the top of
+this page).
 
 Where the spec left room, this design chose:
 
@@ -66,7 +77,7 @@ with `git rebase --onto origin/main <old tip of the base>`.
 
 | PR | Branch | After it merges |
 |---|---|---|
-| 1. Safe start and typing | `feat/notify` | `ws` never types into a dialog, trusts every workspace, puts a single repo in a subfolder, and no longer hands agents the web password. Nothing new to see in the apps. Includes these documents |
+| 1. Safe start and typing | `feat/notify` | `ws` never types into a dialog, trusts every workspace, and no longer hands agents the web password. Nothing new to see in the apps. Includes these documents |
 | 2. The person's mailbox | `feat/notify-mailbox` | The whole back end: the feed, `withdraw`, the 10-minute rule, late answers. The web app alerts on mailbox messages as the desktop app does, and the four-workspace limit is gone. `person` as a target is still refused, with `person_unavailable` |
 | 3. Inbox | `feat/notify-inbox` | Inbox, question card, banner; a tap opens the exact question. The last commit lets agents name `person` |
 | 4. Claude's own questions | `feat/notify-questions` | Blocked actions and untrusted folders are items; last commit: AskUserQuestion is removed |
@@ -80,6 +91,10 @@ it. `withdraw` and `--wait` without a duration work from PR 2, for questions to 
 parent. No agent is *told* to use `ask person` before PR 4.
 
 ## 3. Workspace layout
+
+**Deferred (decision 13): not built.** The text below is the design as it was.
+Today a new one-repo workspace holds its repo at the workspace directory
+(ADR 0091), and its record has no `session_dir`.
 
 New one-repo workspace `fix-login-d8efb24f` of `github.com/bobcob7/buff-bear`:
 
@@ -145,12 +160,13 @@ itself has the entry. A trusted folder above it doesn't count.
 written by the `Trust` call that follows.
 
 **Tested.** The entry on the session's folder is enough while the folder above
-is untrusted, in the new layout and in the old one (the folder is the repo). An
+is untrusted, whether the folder is the repo (the current layout) or a plain
+folder above it. An
 entry written while Claude's background service runs takes effect at once.
 
 **`ws` must not rely on the workspaces folder's trust.** With only that entry,
-a new-layout session started (7 of 7), but an old-layout one, inside a git repo,
-was refused (8 of 8). `ws` writes the session folder's own entry every time.
+a session in a plain folder above the repo started (7 of 7), but one in the
+repo, as in the current layout, was refused (8 of 8). `ws` writes the session folder's own entry every time.
 
 Removing the entry doesn't stop a running session, and Claude Code doesn't
 restore it: after a stop, `respawn` exits 1. Writing before every restart covers
@@ -276,8 +292,10 @@ So:
 
 ## 6. Starting Claude
 
-**On hold (with T6, T7 and T8)** until the user answers a question about
-decision 13. The text below is the design as it was; it is not redesigned here.
+**Deferred (with T5 to T8):** decision 13 is not in the first pull request, and
+the user has not yet chosen. The text below is the design as it was; it is not
+redesigned here. PR 4 also builds on `StartOptions` (`Instructions`, `Hooks`)
+and `instructions.go` from this section, which therefore don't exist yet.
 What testing found, with the session in `<workspace>` and the repo in
 `<workspace>/<repo>`:
 
@@ -313,7 +331,7 @@ Instructions, built by `internal/cli/instructions.go`:
 
 | When | Text |
 |---|---|
-| New one-repo layout (PR 1) | `Your repo is in ./<name>, not in the working directory. Read ./<name>/CLAUDE.md if it exists, and run git and build commands there.` |
+| New one-repo layout (deferred) | `Your repo is in ./<name>, not in the working directory. Read ./<name>/CLAUDE.md if it exists, and run git and build commands there.` |
 | Top-level, on this machine (PR 4) | `To ask the user something, run in the background: ws machine ask person "<question>" --option <answer> --wait, then end your turn; the command prints the answer. One question at a time. Use ws machine send person "<text>" to tell them something without waiting.` |
 | Child (PR 4) | The same with `ask parent`, and no `send person` |
 | Loop run (PR 4) | `Nobody answers during a scheduled run. If you need an answer, end with ws machine result BLOCKED --file <your question>.` |
