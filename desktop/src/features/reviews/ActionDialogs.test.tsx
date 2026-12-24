@@ -1,5 +1,5 @@
 import { lastNotice } from "../ui/uiSlice";
-import { screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { invoke } from "@tauri-apps/api/core";
 import { describe, expect, it, vi } from "vitest";
@@ -28,11 +28,11 @@ const decided = (): ReviewReport =>
 
 const repo = "github.com/bobcob7/buff-bear";
 
-const renderPane = (overrides: Partial<Api> = {}, host: FakeHost = fakeHost()) => {
+const renderPane = (overrides: Partial<Api> = {}, host: FakeHost = fakeHost(), watched = true) => {
   const api = fakeApi({ reviewReport: vi.fn(async () => decided()), ...overrides });
   const store = testStore({ api, terminals: host });
   const pr = pullRequest({ group: "reviewed", reviews: [reviewRun({ requester: "fix-login-rate" })] });
-  store.dispatch(fetchReviews.fulfilled(reviewsView({ prs: [pr] }), "req"));
+  store.dispatch(fetchReviews.fulfilled(reviewsView({ prs: [pr], ...(watched ? {} : { repos: [] }) }), "req"));
   store.dispatch(reviewSelected(pr.key));
   renderWithStore(
     <>
@@ -51,8 +51,8 @@ const openComment = async (overrides: Partial<Api> = {}) => {
   return { ...rendered, dialog: await screen.findByRole("dialog", { name: "Post a review on bobcob7/buff-bear#42" }) };
 };
 
-const openFix = async (overrides: Partial<Api> = {}, host?: FakeHost) => {
-  const rendered = renderPane(overrides, host);
+const openFix = async (overrides: Partial<Api> = {}, host?: FakeHost, watched = true) => {
+  const rendered = renderPane(overrides, host, watched);
   await userEvent.click(await screen.findByRole("button", { name: "Fix 1…" }));
   return { ...rendered, dialog: await screen.findByRole("dialog", { name: "Fix 1 finding" }) };
 };
@@ -184,6 +184,71 @@ describe("CommentDialog", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Post review" }));
     expect(await within(dialog).findByText("gh: Unprocessable Entity (HTTP 422) Nothing was posted.")).toBeInTheDocument();
     expect(within(dialog).getByLabelText("Review summary")).toHaveValue("Keep this summary.");
+  });
+});
+
+describe("FixDialog for a repo that isn't watched", () => {
+  const refusal = /Fix agents aren't started for a repo you don't watch/;
+  const unwatch = (store: ReturnType<typeof testStore>): void => {
+    const view = reviewsView({ repos: [], prs: store.getState().reviews.view?.prs ?? [] });
+    act(() => {
+      store.dispatch(fetchReviews.fulfilled(view, "req"));
+    });
+  };
+
+  it("still sends to a live requester and disables only the new agent", async () => {
+    const { store, dialog } = await openFix();
+    unwatch(store);
+    expect(within(dialog).getByRole("radio", { name: "Start a fix agent" })).toBeDisabled();
+    expect(within(dialog).getByRole("radio", { name: "Send to fix-login-rate" })).toBeChecked();
+    expect(within(dialog).getByText(refusal)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Send to fix-login-rate" })).toBeEnabled();
+  });
+
+  it("preselects nothing and can't send when the requester isn't available", async () => {
+    const base = fixPlan();
+    const plan = fixPlan({ requester: base.requester === null ? null : { ...base.requester, available: false } });
+    const { api, store, dialog } = await openFix({ reviewFixPlan: vi.fn(async () => plan) });
+    unwatch(store);
+    for (const radio of within(dialog).getAllByRole("radio")) {
+      expect(radio).toBeDisabled();
+      expect(radio).not.toBeChecked();
+    }
+    expect(within(dialog).getByRole("button", { name: "Start fix agent" })).toBeDisabled();
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    expect(api.reviewFixStart).not.toHaveBeenCalled();
+    expect(api.reviewFixSent).not.toHaveBeenCalled();
+  });
+
+  it("preselects the requester, with its message, over a planned new agent", async () => {
+    const plan = fixPlan({ target: "agent" });
+    const { dialog } = await openFix({ reviewFixPlan: vi.fn(async () => plan) }, undefined, false);
+    expect(within(dialog).getByRole("radio", { name: "Send to fix-login-rate" })).toBeChecked();
+    expect(within(dialog).getByLabelText("Message")).toHaveValue(plan.requesterMessage);
+    expect(within(dialog).getByRole("button", { name: "Send to fix-login-rate" })).toBeEnabled();
+  });
+
+  it("treats a repo that is listed but not watched as unwatched", async () => {
+    const { store, dialog } = await openFix();
+    const view = reviewsView();
+    act(() => {
+      store.dispatch(
+        fetchReviews.fulfilled({ ...view, repos: view.repos.map((r) => ({ ...r, watch: false })), prs: store.getState().reviews.view?.prs ?? [] }, "req"),
+      );
+    });
+    expect(within(dialog).getByRole("radio", { name: "Start a fix agent" })).toBeDisabled();
+    expect(within(dialog).getByText(refusal)).toBeInTheDocument();
+  });
+
+  it("preselects nothing when the new agent was the only choice", async () => {
+    const plan = fixPlan({ target: "agent", requester: null });
+    const { api, store, dialog } = await openFix({ reviewFixPlan: vi.fn(async () => plan) });
+    unwatch(store);
+    const radio = within(dialog).getByRole("radio", { name: "Start a fix agent" });
+    expect(radio).toBeDisabled();
+    expect(radio).not.toBeChecked();
+    expect(within(dialog).getByRole("button", { name: "Start fix agent" })).toBeDisabled();
+    expect(api.reviewFixStart).not.toHaveBeenCalled();
   });
 });
 

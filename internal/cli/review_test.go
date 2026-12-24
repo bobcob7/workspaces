@@ -121,7 +121,7 @@ func TestApp_newReviewCmd(t *testing.T) {
 		for _, c := range cmd.Commands() {
 			names = append(names, c.Name())
 		}
-		assert.ElementsMatch(t, []string{"start", "wait", "report", "list", "decide", "acted", "profiles", "prime", "describe", "submit", "context"}, names)
+		assert.ElementsMatch(t, []string{"start", "resolve", "wait", "report", "list", "decide", "acted", "profiles", "prime", "describe", "submit", "context"}, names)
 	})
 	t.Run("refuses an unknown operation", func(t *testing.T) {
 		requireUsageError(t, cmd.Args(cmd, []string{"nope"}))

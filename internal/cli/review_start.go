@@ -11,6 +11,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/cache"
 	"github.com/bobcob7/workspaces/internal/gh"
+	"github.com/bobcob7/workspaces/internal/prurl"
 	"github.com/bobcob7/workspaces/internal/repo"
 	"github.com/bobcob7/workspaces/internal/review"
 	"github.com/bobcob7/workspaces/internal/review/guide"
@@ -35,18 +36,28 @@ type reviewStartOptions struct {
 	claudeArgs []string
 	focus      string
 	env        string
+	// ref is the pull request URL spec held, set by applyPRURL.
+	ref      *prurl.Ref
+	isolated bool
+	base     string
+	// reuse, when set, finds a review already started for the target, which
+	// beginReview returns instead of starting another (ws machine review).
+	reuse func(*reviewTarget) (string, *record.Record, error)
 }
 
 func (a *App) newReviewStartCmd() *cobra.Command {
 	var opts reviewStartOptions
 	cmd := &cobra.Command{
-		Use:   "start [OPTIONS] <SPEC> [-- <CLAUDE ARGS>... [<FOCUS>]]",
+		Use:   "start [OPTIONS] <SPEC|PR-URL> [-- <CLAUDE ARGS>... [<FOCUS>]]",
 		Short: "Start a review of a pull request or commit",
 		Args:  allArgs(oneSpecBeforeDash, noSettingsAfterDash),
 		RunE: runE(a.withConfig(func(cmd *cobra.Command, args []string) error {
 			specs, after := splitAtDash(cmd, args)
 			opts.spec = specs[0]
 			opts.claudeArgs, opts.focus = splitFocus(after)
+			if err := a.applyPRURL(&opts); err != nil {
+				return err
+			}
 			env, err := a.reviewEnv(opts.env, opts.requester)
 			if err != nil {
 				return err
@@ -62,6 +73,8 @@ func (a *App) newReviewStartCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&opts.profiles, "profile", nil, "review with this profile, NAME or NAME:MODEL; repeatable")
 	cmd.Flags().StringArrayVar(&opts.auto, "auto", nil, "review with this profile if the changed files match it, NAME or NAME:MODEL; repeatable")
 	cmd.Flags().StringVar(&opts.requester, "requester", "", "the workspace asking for the review, or none; default: the one ws runs in")
+	cmd.Flags().BoolVar(&opts.isolated, "isolated", false, "keep the repo's settings and hooks out of the reviewers' claude; always set for a pull request URL")
+	cmd.Flags().StringVar(&opts.base, "base", "", "the base branch of a Forgejo pull request URL; default: the default branch")
 	cmd.Flags().StringVar(&opts.env, "env", "", "start the review on this environment (ws env list); for people and the desktop app; default: local")
 	return cmd
 }
@@ -88,6 +101,7 @@ type reviewStartJSON struct {
 
 	Review      record.Record `json:"review"`
 	WaitCommand string        `json:"wait_command"`
+	Isolated    bool          `json:"isolated"`
 }
 
 // reviewTarget is what a review covers, resolved before anything is
@@ -100,35 +114,75 @@ type reviewTarget struct {
 	pr   *gh.PR
 }
 
-// runReviewStart resolves what to review, chooses its profiles, and
-// starts its agent in a new workspace whose review record is written
-// before the workspace is moved into place (ADRs 0022, 0038, 0039).
+// startedReview is a review whose agent has started.
+type startedReview struct {
+	ws      workspace.Workspace
+	session string
+	rec     record.Record
+	// already is set when the review was found by opts.reuse, not started.
+	already bool
+}
+
+// runReviewStart starts a review and prints it.
 func (a *App) runReviewStart(ctx context.Context, opts *reviewStartOptions) error {
-	explicit, auto, err := parseChoices(opts.profiles, opts.auto)
+	started, err := a.beginReview(ctx, opts)
 	if err != nil {
 		return err
 	}
+	return a.printReviewStart(&started, opts.isolated)
+}
+
+// beginReview resolves what to review, chooses its profiles, and starts its
+// agent in a new workspace whose review record is written before the
+// workspace is moved into place (ADRs 0022, 0038, 0039). A pull request URL
+// must have been through applyPRURL.
+func (a *App) beginReview(ctx context.Context, opts *reviewStartOptions) (startedReview, error) {
+	explicit, auto, err := parseChoices(opts.profiles, opts.auto)
+	if err != nil {
+		return startedReview{}, err
+	}
+	if opts.isolated {
+		if err = checkIsolatedArgs(append(slices.Clone(opts.claudeArgs), opts.focus)); err != nil {
+			return startedReview{}, err
+		}
+	}
 	if err = a.claude.Check(ctx); err != nil {
-		return domainError(err)
+		return startedReview{}, domainError(err)
 	}
 	requester, err := a.reviewRequester(opts.requester)
 	if err != nil {
-		return err
+		return startedReview{}, err
 	}
 	target, err := a.reviewTarget(ctx, opts)
 	if err != nil {
-		return err
+		return startedReview{}, err
+	}
+	if found, ok, reuseErr := reuseStarted(opts, &target); ok || reuseErr != nil {
+		return found, reuseErr
 	}
 	rec, err := a.chooseProfiles(ctx, &target, explicit, auto)
 	if err != nil {
-		return err
+		return startedReview{}, err
 	}
-	rec.Requester, rec.StartedAt = requester, a.now()
+	rec.Requester, rec.StartedAt, rec.Isolated = requester, a.now(), opts.isolated
 	args, err := a.reviewAgentArgs(&rec, &target, opts)
 	if err != nil {
-		return err
+		return startedReview{}, err
 	}
 	return a.startReview(ctx, &rec, &target, opts, args)
+}
+
+// reuseStarted is the review opts.reuse finds for target, if there is one:
+// it starts nothing, and reports ok. Without a reuse hook, nothing is found.
+func reuseStarted(opts *reviewStartOptions, target *reviewTarget) (startedReview, bool, error) {
+	if opts.reuse == nil {
+		return startedReview{}, false, nil
+	}
+	id, rec, err := opts.reuse(target)
+	if err != nil || id == "" {
+		return startedReview{}, false, err
+	}
+	return startedReview{ws: workspace.Workspace{ID: id}, rec: *rec, already: true}, true, nil
 }
 
 // parseChoices reads --profile's and --auto's values.
@@ -189,8 +243,8 @@ func (a *App) enclosingOr(flag string) (string, error) {
 }
 
 // reviewTarget resolves the repo, brings its cache up to date unless
-// --offline, and resolves the commit: the pull request's head with --pr,
-// else the spec's ref.
+// --offline, and resolves the commit: the pull request's head with --pr or a
+// pull request URL, else the spec's ref.
 func (a *App) reviewTarget(ctx context.Context, opts *reviewStartOptions) (reviewTarget, error) {
 	sp, err := repo.ParseSpec(opts.spec)
 	if err != nil {
@@ -208,12 +262,11 @@ func (a *App) reviewTarget(ctx context.Context, opts *reviewStartOptions) (revie
 	}
 	target := reviewTarget{id: res.ID}
 	ref := sp.Ref
-	if opts.pr != 0 {
-		pr, viewErr := a.gh.PRView(ctx, res.ID.String(), opts.pr)
-		if viewErr != nil {
-			return reviewTarget{}, domainError(viewErr)
-		}
-		target.pr, target.base, ref = &pr, pr.BaseRefName, pr.HeadRefOid
+	if target.pr, err = a.reviewPR(ctx, res.ID, opts); err != nil {
+		return reviewTarget{}, err
+	}
+	if pr := target.pr; pr != nil {
+		target.base, ref = pr.BaseRefName, pr.HeadRefOid
 	}
 	resolved, err := a.cache.ResolveRef(ctx, res.ID, ref)
 	if err != nil {
@@ -257,6 +310,9 @@ func (a *App) chooseProfiles(ctx context.Context, target *reviewTarget, explicit
 	if err != nil {
 		return record.Record{}, domainError(err)
 	}
+	if pr := target.pr; pr != nil && len(files) == 0 {
+		a.warned = append(a.warned, fmt.Sprintf("pull request #%d has no changes against %s; it may be merged already", pr.Number, target.base))
+	}
 	profiles, err := a.reviewProfiles()
 	if err != nil {
 		return record.Record{}, err
@@ -295,7 +351,7 @@ func (a *App) reviewAgentArgs(rec *record.Record, target *reviewTarget, opts *re
 	if slices.ContainsFunc(opts.claudeArgs, func(arg string) bool { return arg == "--agents" || strings.HasPrefix(arg, "--agents=") }) {
 		return nil, usageErrorf("--agents can't be passed to claude through ws review start; ws defines the review's subagents")
 	}
-	prompt := &review.Prompt{Repo: rec.Repo, Ref: rec.Ref, Focus: opts.focus}
+	prompt := &review.Prompt{Repo: rec.Repo, Ref: rec.Ref, Focus: opts.focus, Isolated: opts.isolated}
 	if pr := target.pr; pr != nil {
 		prompt.PR = &review.PromptPR{Number: pr.Number, Title: pr.Title, URL: pr.URL, Base: pr.BaseRefName, HeadBranch: pr.HeadRefName}
 	}
@@ -325,7 +381,8 @@ func (a *App) reviewAgentArgs(rec *record.Record, target *reviewTarget, opts *re
 	if err != nil {
 		return nil, err
 	}
-	return slices.Concat([]string{"--agents", agents}, opts.claudeArgs, []string{agentPrompt}), nil
+	claudeArgs := isolatedClaudeArgs(opts.isolated, opts.claudeArgs)
+	return slices.Concat([]string{"--agents", agents}, claudeArgs, []string{agentPrompt}), nil
 }
 
 // loadReviewProfile reads the profile named name, the user's or the
@@ -355,7 +412,7 @@ func subagentPrompt(prompt *review.Prompt, p *profile.Profile) (string, error) {
 // before the workspace is moved into place, and hands it to the review
 // agent as ws claude does. The cache is already up to date, so creating
 // doesn't fetch again.
-func (a *App) startReview(ctx context.Context, rec *record.Record, target *reviewTarget, opts *reviewStartOptions, args []string) error {
+func (a *App) startReview(ctx context.Context, rec *record.Record, target *reviewTarget, opts *reviewStartOptions, args []string) (startedReview, error) {
 	name := opts.name
 	if name == "" {
 		number := 0
@@ -364,9 +421,11 @@ func (a *App) startReview(ctx context.Context, rec *record.Record, target *revie
 		}
 		name = start.Name(target.id.Name, number, target.commit)
 	}
-	sp, err := repo.ParseSpec(target.id.String() + "@" + target.commit)
+	// Spec is the URL form for a host with a port, which host/owner/name
+	// would read as an scp-style URL.
+	sp, err := repo.ParseSpec(prurl.Ref{ID: target.id}.Spec() + "@" + target.commit)
 	if err != nil {
-		return err
+		return startedReview{}, err
 	}
 	runs := store.New(a.paths.Reviews)
 	var saved string
@@ -381,13 +440,13 @@ func (a *App) startReview(ctx context.Context, rec *record.Record, target *revie
 	if err != nil {
 		a.dropRun(runs, saved, rec)
 		a.printWarnings()
-		return domainError(err)
+		return startedReview{}, domainError(err)
 	}
 	defer lock.Unlock()
 	started, _, err := a.handOff(ctx, &ws, args, "", false)
 	if err != nil {
 		a.dropRun(runs, ws.ID, rec)
-		return err
+		return startedReview{}, err
 	}
 	lock.Unlock()
 	if written, err := record.Read(record.Path(a.paths.State, ws.ID)); err == nil {
@@ -395,23 +454,25 @@ func (a *App) startReview(ctx context.Context, rec *record.Record, target *revie
 	} else {
 		a.warned = append(a.warned, fmt.Sprintf("couldn't read the review record back: %v", err))
 	}
-	return a.printReviewStart(&ws, started.ID, rec)
+	return startedReview{ws: ws, session: started.ID, rec: *rec}, nil
 }
 
 // printReviewStart prints ws claude's line and the wait command, or with
 // --json the result object.
-func (a *App) printReviewStart(ws *workspace.Workspace, session string, rec *record.Record) error {
+func (a *App) printReviewStart(started *startedReview, isolated bool) error {
+	ws := &started.ws
 	if !a.global.json {
-		if err := a.printClaudeResult(ws, session, nil); err != nil {
+		if err := a.printClaudeResult(ws, started.session, nil); err != nil {
 			return err
 		}
 		fmt.Fprintf(a.stdout, "wait for the report: ws review wait %s\n", ws.ID)
 		return nil
 	}
 	return a.writeJSON(reviewStartJSON{
-		claudeResult: a.claudeResultOf(ws, session),
-		Review:       *rec,
+		claudeResult: a.claudeResultOf(ws, started.session),
+		Review:       started.rec,
 		WaitCommand:  "ws review wait --json " + ws.ID,
+		Isolated:     isolated,
 	})
 }
 

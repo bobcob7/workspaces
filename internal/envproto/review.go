@@ -59,6 +59,9 @@ type ReviewStartArgs struct {
 	Model          *string  `json:"model"`           // modelPattern
 	PermissionMode *string  `json:"permission_mode"` // one of ReviewPermissionModes
 	Focus          *string  `json:"focus"`           // 1..MaxFocusBytes, not starting with "-"
+	// Isolated asks for an isolated review (ADR 0098). It is sent only when
+	// true, so an older agent refuses it instead of starting it unisolated.
+	Isolated bool `json:"isolated,omitempty"`
 }
 
 // ReviewRef is the argument of review.status: one review by id.

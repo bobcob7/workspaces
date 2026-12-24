@@ -1,8 +1,9 @@
-import { Alert, Button, Chip, CircularProgress, Tab, Tabs } from "@mui/material";
+import { Alert, Button, Chip, CircularProgress, Tab, Tabs, useMediaQuery } from "@mui/material";
 import { useEffect, useId, type JSX } from "react";
 import { api, type AppError, type PullRequest, type ReviewRun } from "../../api";
 import { age } from "../../format";
 import { useAppDispatch, useAppSelector } from "../../store";
+import { PHONE_QUERY } from "../../styles/breakpoints";
 import { Banner } from "../../ui/Banner";
 import { Card } from "../../ui/Card";
 import { ChatIcon } from "../../ui/icons";
@@ -10,17 +11,18 @@ import { Disclosure } from "../../ui/Disclosure";
 import { DisabledReason } from "../../ui/DisabledReason";
 import { MenuButton, type MenuItemSpec } from "../../ui/OverflowMenu";
 import { PaneHeader, type PaneAction } from "../../ui/PaneHeader";
+import { Tag } from "../../ui/Tag";
 import { MarkdownText } from "../conversation/ConversationView";
 import { noticeShown, sectionChosen, selected } from "../ui/uiSlice";
 import { openOnForge } from "./actionsSlice";
-import { commandPreview, isReviewing, ownerRepo, shortSha, watchedCount } from "./groups";
+import { commandPreview, isReviewing, ownerRepo, shortSha, stateLabels, watchedCount } from "./groups";
 import { MergeBadge } from "./MergeBadge";
 import { PrDot } from "./PrDot";
 import { ReportView } from "./ReportView";
 import { defaultTriage, fetchReport, reportKey, reviewViewed, tabChosen, type DetailTab } from "./reportsSlice";
 import { useEnvironmentBlock } from "./remote";
 import { ReviewCard } from "./ReviewCard";
-import { askClicked, dismissPr, fetchAskPreflight, fetchPlan, openStartDialog, restorePr, startReview, watchedOpened } from "./reviewsSlice";
+import { addDialogOpened, askClicked, dismissPr, fetchAskPreflight, fetchPlan, openStartDialog, restorePr, startReview, watchedOpened } from "./reviewsSlice";
 import styles from "./ReviewsPane.module.css";
 
 const commands = /(brew install gh|gh auth login)/;
@@ -61,7 +63,7 @@ const ReviewWillRun = ({ pr }: { readonly pr: PullRequest }): JSX.Element => {
   const plan = useAppSelector((s) => s.reviews.plans[pr.key]);
   useEffect(() => {
     void dispatch(fetchPlan(pr));
-  }, [pr.key, pr.headRefOid]);
+  }, [pr.key, pr.headRefOid, pr.environment]);
   return (
     <Card
       title="Review will run"
@@ -98,12 +100,15 @@ const PrHeader = ({ pr, review }: PrHeaderProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const preflight = useAppSelector((s) => s.reviews.preflight);
   const reasonId = useId();
+  const phone = useMediaQuery(PHONE_QUERY);
   const requester = useAppSelector((s) =>
     review === undefined || !review.recorded
       ? null
       : review.requester ?? s.reports.byKey[reportKey(pr.repo, review.sha, review.environment)]?.report?.review?.requester ?? null,
   );
   const busy = useAppSelector((s) => s.reviews.busy.includes(pr.key));
+  // Added doesn't mean unwatched: a merged or closed pull request of a watched repo is added too, and isn't isolated.
+  const watched = useAppSelector((s) => s.reviews.view?.repos.some((r) => r.id === pr.repo && r.watch) === true);
   const reviewing = pr.group === "reviewing";
   const reviewedAtHead = pr.group === "reviewed" && !pr.outOfDate;
   const updatedLater = age(pr.updatedAt) !== age(pr.createdAt);
@@ -153,6 +158,15 @@ const PrHeader = ({ pr, review }: PrHeaderProps): JSX.Element => {
       : []),
   ];
 
+  // What marks an added pull request. A phone's PaneHeader hides its tags, so there they go under it.
+  const marks = (
+    <>
+      {pr.added && <Tag tone="info">Added by URL</Tag>}
+      {pr.state === "open" ? null : <Tag tone="neutral">{stateLabels[pr.state]}</Tag>}
+    </>
+  );
+  const isolation = pr.added && !watched ? <p className={styles.caption}>From a repo you don't watch: its Claude settings and hooks aren't loaded.</p> : null;
+
   const tags = (
     <>
       <div className={styles.meta}>
@@ -180,6 +194,7 @@ const PrHeader = ({ pr, review }: PrHeaderProps): JSX.Element => {
           {plural(pr.changedFiles, "file")}
         </span>
         <MergeBadge merge={pr.merge} />
+        {!phone && marks}
         {pr.isDraft && <span className={styles.chip}>Draft</span>}
         {pr.requested && <span className={styles.warnChip}>Review requested from you</span>}
         {pr.outOfDate && pr.group === "reviewed" && (
@@ -198,6 +213,7 @@ const PrHeader = ({ pr, review }: PrHeaderProps): JSX.Element => {
           />
         )}
       </div>
+      {!phone && isolation}
       {reviewing && <DisabledReason id={reasonId}>{reviewingReason}</DisabledReason>}
       <p className={styles.caption}>
         Ask Claude starts a read-only agent at this pull request's head to answer questions. It can't change code or post
@@ -207,14 +223,26 @@ const PrHeader = ({ pr, review }: PrHeaderProps): JSX.Element => {
   );
 
   return (
-    <PaneHeader
-      title={pr.title}
-      status={<PrDot pr={pr} withLabel />}
-      tags={tags}
-      actions={actions}
-      primary={primary !== null}
-      overflow={overflow}
-    />
+    <>
+      <PaneHeader
+        // On a phone the title takes two lines, and the status moves below to give it the room.
+        title={phone ? <span className={styles.phoneTitle}>{pr.title}</span> : pr.title}
+        status={phone ? undefined : <PrDot pr={pr} withLabel />}
+        tags={tags}
+        actions={actions}
+        primary={primary !== null}
+        overflow={overflow}
+      />
+      {phone && (
+        <div className={styles.phoneMarks}>
+          <div className={styles.meta}>
+            <PrDot pr={pr} withLabel />
+            {marks}
+          </div>
+          {isolation}
+        </div>
+      )}
+    </>
   );
 };
 
@@ -370,6 +398,11 @@ const PrDetail = ({ pr }: { readonly pr: PullRequest }): JSX.Element => {
   return (
     <section className={styles.root} aria-label={`${ownerRepo(pr.repo)}#${pr.number}`}>
       <PrHeader pr={pr} review={review} />
+      {pr.checkError !== null && (
+        <div className={styles.strip}>
+          <Banner severity="warning">{`Couldn't refresh this pull request: ${pr.checkError}`}</Banner>
+        </div>
+      )}
       {review === undefined ? (
         <div className={styles.body}>
           <Description pr={pr} />
@@ -395,6 +428,7 @@ const EmptyWatch = ({ error }: { readonly error: AppError | null }): JSX.Element
         <Button variant="contained" onClick={() => dispatch(watchedOpened())}>
           Choose repos to watch
         </Button>
+        <Button onClick={() => dispatch(addDialogOpened())}>Review a pull request…</Button>
         {error !== null && <GhAlert error={error} />}
       </div>
     </div>
@@ -419,9 +453,6 @@ export const ReviewsPane = (): JSX.Element => {
     );
   }
   const watched = watchedCount(view);
-  if (watched === 0) {
-    return <EmptyWatch error={view.error} />;
-  }
   if (pr !== undefined) {
     return (
       <>
@@ -429,6 +460,9 @@ export const ReviewsPane = (): JSX.Element => {
         <PrDetail key={pr.key} pr={pr} />
       </>
     );
+  }
+  if (watched === 0 && view.prs.length === 0) {
+    return <EmptyWatch error={view.error} />;
   }
   const checked = view.checkedAtMs === null ? "" : ` Checked ${age(new Date(view.checkedAtMs).toISOString())}.`;
   return (

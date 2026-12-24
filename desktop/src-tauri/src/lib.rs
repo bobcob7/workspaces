@@ -146,6 +146,7 @@ pub fn run() {
             reviews::reviews_set_token,
             reviews::reviews_dismiss,
             reviews::reviews_restore,
+            reviews::reviews_add_url,
             reviews::reviews_plan,
             reviews::reviews_profiles,
             reviews::reviews_profile_show,

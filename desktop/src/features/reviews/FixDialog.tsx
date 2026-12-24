@@ -45,20 +45,26 @@ interface FormProps {
 const Form = ({ plan, title }: FormProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const dialog = useAppSelector((s) => s.actions.fix);
-  const [target, setTarget] = useState<FixTarget>(plan.target);
-  const [message, setMessage] = useState(messageFor(plan, plan.target));
-  const sending = dialog?.sending ?? false;
+  const repo = dialog?.repo;
+  // A new fix agent loads the repo's own Claude settings and hooks, so only a watched repo gets one.
+  const watched = useAppSelector((s) => s.reviews.view?.repos.some((r) => r.id === repo && r.watch) === true);
   const requester = plan.requester;
-  const canSend = !sending && message.trim() !== "" && !(target === "requester" && requester?.available !== true);
+  const initial: FixTarget = !watched && requester !== null ? "requester" : plan.target;
+  const [picked, setTarget] = useState<FixTarget>(initial);
+  const [message, setMessage] = useState(messageFor(plan, initial));
+  // Nothing is selected rather than a choice that is disabled.
+  const target = !watched && (picked === "agent" || requester?.available !== true) ? null : picked;
+  const sending = dialog?.sending ?? false;
+  const canSend = !sending && target !== null && message.trim() !== "" && !(target === "requester" && requester?.available !== true);
   const choose = (next: FixTarget): void => {
     // An edited message stays; an untouched one follows the target.
-    if (message === messageFor(plan, target)) {
+    if (message === messageFor(plan, picked)) {
       setMessage(messageFor(plan, next));
     }
     setTarget(next);
   };
   const send = (): void => {
-    if (dialog !== null) {
+    if (dialog !== null && target !== null) {
       void dispatch(sendFix({ prKey: dialog.prKey, repo: dialog.repo, ref: dialog.ref, plan, target, message }));
     }
   };
@@ -112,7 +118,7 @@ const Form = ({ plan, title }: FormProps): JSX.Element => {
             </span>
           </TargetOption>
         )}
-        <TargetOption value="agent" chosen={target === "agent"} disabled={false} label="Start a fix agent" onChoose={choose}>
+        <TargetOption value="agent" chosen={target === "agent"} disabled={!watched} label="Start a fix agent" onChoose={choose}>
           <span className={styles.targetName}>Start a fix agent</span>
           <span className={styles.command}>{plan.agent.command}</span>
           {plan.agent.branch !== null && (
@@ -122,6 +128,12 @@ const Form = ({ plan, title }: FormProps): JSX.Element => {
             </span>
           )}
         </TargetOption>
+        {!watched && (
+          <Alert severity="info">
+            Fix agents aren't started for a repo you don't watch: its Claude settings and hooks would be loaded. Watch the repo to
+            start one.
+          </Alert>
+        )}
         {dialog?.environment !== undefined && dialog.environment !== "local" && (
           <span className={styles.muted}>The fix agent runs on this machine</span>
         )}

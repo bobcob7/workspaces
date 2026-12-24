@@ -586,7 +586,10 @@ export interface ConfiguredHost {
   readonly kind: ForgeChoice;
 }
 
-/** An open pull request in a watched repo, with its reviews. */
+/** Where a pull request stands on its forge. */
+export type PrState = "open" | "merged" | "closed";
+
+/** A pull request in a watched repo, or added by URL, with its reviews. */
 export interface PullRequest {
   readonly key: string;
   readonly repo: string;
@@ -613,6 +616,13 @@ export interface PullRequest {
   readonly reviews: readonly ReviewRun[];
   readonly newCommits: NewCommits | null;
   readonly merge: MergeInfo;
+  /** Listed because it was added by URL, not because its repo is watched. */
+  readonly added: boolean;
+  readonly state: PrState;
+  /** "local", or the environment its reviews run on. */
+  readonly environment: string;
+  /** Why the last check couldn't read an added pull request again. */
+  readonly checkError: string | null;
 }
 
 /** A cached repo, and whether its pull requests are watched. */
@@ -663,6 +673,18 @@ export interface ReviewPlan {
   readonly focus: string;
   /** The environment the review starts on; absent is "local". */
   readonly environment?: string;
+  /** Don't load the repo's own Claude settings and hooks; the app decides this. */
+  readonly isolated?: boolean;
+  /** The base branch and URL of an isolated Forgejo review. */
+  readonly base?: string;
+  readonly url?: string;
+}
+
+/** What adding a pull request by URL did, and the view with it. */
+export interface AddedUrl {
+  readonly key: string;
+  readonly state: PrState;
+  readonly view: ReviewsView;
 }
 
 /** When a reviewer profile joins a review: ws's `when`. */
@@ -1998,6 +2020,7 @@ export const api = {
     call<ReviewsView>("reviews_dismiss", { repo, number, head }),
   reviewsRestore: async (repo: string, number: number): Promise<ReviewsView> =>
     call<ReviewsView>("reviews_restore", { repo, number }),
+  reviewsAddUrl: async (url: string, environment = "local"): Promise<AddedUrl> => call<AddedUrl>("reviews_add_url", { url, environment }),
   reviewsPlan: async (repo: string, number: number, environment?: string): Promise<ReviewPlan> =>
     call<ReviewPlan>("reviews_plan", { repo, number, environment }),
   reviewsProfiles: async (environment = "local"): Promise<readonly ListedProfile[]> =>
