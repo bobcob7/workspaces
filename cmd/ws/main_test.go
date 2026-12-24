@@ -17,22 +17,26 @@ func TestDropSecretsKeepsThemFromChildren(t *testing.T) {
 		t.Skip("needs the env command")
 	}
 	const role = "WS_TEST_SECRET_CHILD"
+	// Written out, so that a name lost from secretVars fails the test.
+	names := []string{"WS_ONLINE_PASSWORD", "WS_ONLINE_PASSWORD_HASH"}
 	if os.Getenv(role) != "" {
-		for _, name := range secretVars() {
+		for _, name := range names {
 			t.Setenv(name, "not-a-real-secret")
 		}
 		dropSecrets(os.Unsetenv)
 		out, err := exec.CommandContext(t.Context(), "env").Output()
 		require.NoError(t, err)
-		for _, name := range secretVars() {
+		for _, name := range names {
 			assert.False(t, hasVar(string(out), name), "%s reached a grandchild process", name)
 		}
 		return
 	}
-	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestDropSecretsKeepsThemFromChildren$")
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestDropSecretsKeepsThemFromChildren$", "-test.v")
 	cmd.Env = append(os.Environ(), role+"=1")
 	out, err := cmd.CombinedOutput()
-	assert.NoError(t, err, "child test failed: %s", out)
+	require.NoError(t, err, "child test failed: %s", out)
+	// A stale -test.run pattern runs no test and still exits 0.
+	assert.Contains(t, string(out), "--- PASS: TestDropSecretsKeepsThemFromChildren", "child test did not run")
 }
 
 // hasVar reports whether an environment listing, one NAME=value per line, sets name.
