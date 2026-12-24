@@ -11,7 +11,7 @@ import (
 // Wait blocks until the question r.ID, which the caller asked, has an answer
 // (it is returned, marked delivered and read) or wait_ms passes: no entry and
 // timed_out. A question that can no longer be answered (cancelled or expired)
-// times out at once.
+// times out at once, with closed saying which.
 func (s *Service) Wait(ctx context.Context, c Identity, r mailapi.WaitRequest) (mailapi.Waited, error) {
 	f, err := s.agentSender(c)
 	if err != nil {
@@ -21,7 +21,7 @@ func (s *Service) Wait(ctx context.Context, c Identity, r mailapi.WaitRequest) (
 		return mailapi.Waited{}, mailapi.Errorf(mailapi.CodeUsage, "wait_ms must be from 0 to %d, got %d", mail.MaxAskWait.Milliseconds(), r.WaitMS)
 	}
 	wait := time.Duration(r.WaitMS) * time.Millisecond
-	poll := s.newPoll(c, wait)
+	poll := s.newAskPoll(c, wait)
 	defer poll.done()
 	defer s.changes.Await(f.root, r.ID)()
 	for {
@@ -40,16 +40,29 @@ func (s *Service) Wait(ctx context.Context, c Identity, r mailapi.WaitRequest) (
 			return s.pullAnswer(ctx, &f, q.Answer)
 		}
 		if isClosed(&q, s.clock()) || wait <= 0 {
-			return mailapi.Waited{TimedOut: true}, nil
+			return s.unanswered(&q), nil
 		}
 		timedOut, err := poll.block(ctx, changed)
 		if err != nil {
 			return mailapi.Waited{}, err
 		}
 		if timedOut {
-			return mailapi.Waited{TimedOut: true}, nil
+			return s.unanswered(&q), nil
 		}
 	}
+}
+
+// unanswered is the answer to a wait that got none, saying whether one can
+// still come.
+func (s *Service) unanswered(q *mail.Entry) mailapi.Waited {
+	out := mailapi.Waited{TimedOut: true}
+	switch {
+	case q.State == mail.StateCancelled:
+		out.Closed = "withdrawn"
+	case isClosed(q, s.clock()):
+		out.Closed = "expired"
+	}
+	return out
 }
 
 // pullAnswer reads answer id and marks it delivered and read.

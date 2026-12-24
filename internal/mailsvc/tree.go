@@ -32,6 +32,9 @@ func (s *Service) resolve(_ context.Context, f *sender, arg string) (target, err
 	if !f.isAgent() {
 		return s.resolveForPerson(arg)
 	}
+	if arg == mailapi.TargetPerson {
+		return s.resolvePerson(f, false)
+	}
 	id := f.party.Workspace
 	granter, genv, granted := s.tree.Granter(f.root)
 	ancestors := s.tree.Ancestors(id)
@@ -56,6 +59,34 @@ func (s *Service) resolve(_ context.Context, f *sender, arg string) (target, err
 		return remoteTarget(granter, genv, relationAncestor, f.root), nil
 	}
 	return target{}, mailapi.Errorf(mailapi.CodeNotInTree, "%s is not your parent, an ancestor or a descendant of %s; only those can be messaged", arg, id)
+}
+
+// resolveAsk is resolve for a question, which a loop run may not ask the
+// person.
+func (s *Service) resolveAsk(ctx context.Context, f *sender, arg string) (target, error) {
+	if f.isAgent() && arg == mailapi.TargetPerson {
+		return s.resolvePerson(f, true)
+	}
+	return s.resolve(ctx, f, arg)
+}
+
+// resolvePerson is the person as an agent's target. The order of the checks
+// matters: a child is told to use its parent whether or not the person is
+// switched on. The relation is up, so only what goes up reaches them.
+func (s *Service) resolvePerson(f *sender, ask bool) (target, error) {
+	id := f.party.Workspace
+	_, _, granted := s.tree.Granter(f.root)
+	switch {
+	case s.tree.Environment(id) != "" || granted:
+		return target{}, mailapi.Errorf(mailapi.CodePersonUnavailable, "%s belongs to a tree made for another machine; the person can't be messaged from it", id)
+	case len(s.tree.Ancestors(id)) > 0:
+		return target{}, mailapi.Errorf(mailapi.CodeUseParent, "%s was started by another workspace: message parent instead of the person", id)
+	case ask && s.tree.LoopRun(id):
+		return target{}, mailapi.Errorf(mailapi.CodeLoopRun, "a scheduled loop run can't ask the person: finish as blocked and put the question in your report")
+	case !s.person:
+		return target{}, mailapi.Errorf(mailapi.CodePersonUnavailable, "the person can't be messaged yet")
+	}
+	return target{party: mail.Party{Kind: mail.PartyPerson}, up: true, root: f.root}, nil
 }
 
 func (s *Service) resolveForPerson(arg string) (target, error) {

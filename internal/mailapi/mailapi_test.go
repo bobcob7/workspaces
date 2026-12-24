@@ -82,6 +82,7 @@ func TestStatus(t *testing.T) {
 		CodeAlreadyAnswered: http.StatusConflict, CodeNotAQuestion: http.StatusConflict, CodeWrongDirection: http.StatusConflict,
 		CodeMessageTooLarge: http.StatusRequestEntityTooLarge, CodeRateLimited: http.StatusTooManyRequests,
 		CodeTooManyOpen: http.StatusTooManyRequests, CodeMailboxFull: http.StatusInsufficientStorage,
+		CodeUseParent: http.StatusForbidden, CodeLoopRun: http.StatusConflict, CodePersonUnavailable: http.StatusConflict,
 		CodeInternal: http.StatusInternalServerError, "something_else": http.StatusInternalServerError,
 	}
 	for code, status := range want {
@@ -137,4 +138,15 @@ func assertUsage(t *testing.T, err error) {
 	got, ok := errors.AsType[*Error](err)
 	require.True(t, ok, "want a mailapi error, got %v", err)
 	assert.Equal(t, CodeUsage, got.Code)
+}
+
+func TestDecode_wsParty(t *testing.T) {
+	t.Run("a request cannot name a ws party as its sender", func(t *testing.T) {
+		var send SendRequest
+		assertUsage(t, Decode([]byte(`{"caller":{"kind":"agent"},"to":"person","body":"x","from":{"kind":"ws"}}`), &send))
+		var w WithdrawRequest
+		assertUsage(t, Decode([]byte(`{"caller":{"kind":"agent"},"id":"m-1","from":{"kind":"ws"}}`), &w))
+		require.NoError(t, Decode([]byte(`{"caller":{"kind":"agent"},"id":"m-1"}`), &w))
+		assert.Equal(t, "m-1", w.ID)
+	})
 }

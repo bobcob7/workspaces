@@ -213,17 +213,26 @@ var _ Tree = &TreeMock{}
 //			AncestorsFunc: func(id string) []string {
 //				panic("mock out the Ancestors method")
 //			},
+//			DescribeFunc: func(id string) (WorkspaceInfo, bool) {
+//				panic("mock out the Describe method")
+//			},
 //			EnvironmentFunc: func(id string) string {
 //				panic("mock out the Environment method")
 //			},
 //			GranterFunc: func(root string) (string, string, bool) {
 //				panic("mock out the Granter method")
 //			},
+//			LoopRunFunc: func(id string) bool {
+//				panic("mock out the LoopRun method")
+//			},
 //			RelationFunc: func(from string, to string) (string, bool) {
 //				panic("mock out the Relation method")
 //			},
 //			RootFunc: func(id string) (string, bool) {
 //				panic("mock out the Root method")
+//			},
+//			RootsFunc: func() []string {
+//				panic("mock out the Roots method")
 //			},
 //		}
 //
@@ -235,11 +244,17 @@ type TreeMock struct {
 	// AncestorsFunc mocks the Ancestors method.
 	AncestorsFunc func(id string) []string
 
+	// DescribeFunc mocks the Describe method.
+	DescribeFunc func(id string) (WorkspaceInfo, bool)
+
 	// EnvironmentFunc mocks the Environment method.
 	EnvironmentFunc func(id string) string
 
 	// GranterFunc mocks the Granter method.
 	GranterFunc func(root string) (string, string, bool)
+
+	// LoopRunFunc mocks the LoopRun method.
+	LoopRunFunc func(id string) bool
 
 	// RelationFunc mocks the Relation method.
 	RelationFunc func(from string, to string) (string, bool)
@@ -247,10 +262,18 @@ type TreeMock struct {
 	// RootFunc mocks the Root method.
 	RootFunc func(id string) (string, bool)
 
+	// RootsFunc mocks the Roots method.
+	RootsFunc func() []string
+
 	// calls tracks calls to the methods.
 	calls struct {
 		// Ancestors holds details about calls to the Ancestors method.
 		Ancestors []struct {
+			// ID is the id argument value.
+			ID string
+		}
+		// Describe holds details about calls to the Describe method.
+		Describe []struct {
 			// ID is the id argument value.
 			ID string
 		}
@@ -264,6 +287,11 @@ type TreeMock struct {
 			// Root is the root argument value.
 			Root string
 		}
+		// LoopRun holds details about calls to the LoopRun method.
+		LoopRun []struct {
+			// ID is the id argument value.
+			ID string
+		}
 		// Relation holds details about calls to the Relation method.
 		Relation []struct {
 			// From is the from argument value.
@@ -276,12 +304,18 @@ type TreeMock struct {
 			// ID is the id argument value.
 			ID string
 		}
+		// Roots holds details about calls to the Roots method.
+		Roots []struct {
+		}
 	}
 	lockAncestors   sync.RWMutex
+	lockDescribe    sync.RWMutex
 	lockEnvironment sync.RWMutex
 	lockGranter     sync.RWMutex
+	lockLoopRun     sync.RWMutex
 	lockRelation    sync.RWMutex
 	lockRoot        sync.RWMutex
+	lockRoots       sync.RWMutex
 }
 
 // Ancestors calls AncestorsFunc.
@@ -313,6 +347,38 @@ func (mock *TreeMock) AncestorsCalls() []struct {
 	mock.lockAncestors.RLock()
 	calls = mock.calls.Ancestors
 	mock.lockAncestors.RUnlock()
+	return calls
+}
+
+// Describe calls DescribeFunc.
+func (mock *TreeMock) Describe(id string) (WorkspaceInfo, bool) {
+	if mock.DescribeFunc == nil {
+		panic("TreeMock.DescribeFunc: method is nil but Tree.Describe was just called")
+	}
+	callInfo := struct {
+		ID string
+	}{
+		ID: id,
+	}
+	mock.lockDescribe.Lock()
+	mock.calls.Describe = append(mock.calls.Describe, callInfo)
+	mock.lockDescribe.Unlock()
+	return mock.DescribeFunc(id)
+}
+
+// DescribeCalls gets all the calls that were made to Describe.
+// Check the length with:
+//
+//	len(mockedTree.DescribeCalls())
+func (mock *TreeMock) DescribeCalls() []struct {
+	ID string
+} {
+	var calls []struct {
+		ID string
+	}
+	mock.lockDescribe.RLock()
+	calls = mock.calls.Describe
+	mock.lockDescribe.RUnlock()
 	return calls
 }
 
@@ -377,6 +443,38 @@ func (mock *TreeMock) GranterCalls() []struct {
 	mock.lockGranter.RLock()
 	calls = mock.calls.Granter
 	mock.lockGranter.RUnlock()
+	return calls
+}
+
+// LoopRun calls LoopRunFunc.
+func (mock *TreeMock) LoopRun(id string) bool {
+	if mock.LoopRunFunc == nil {
+		panic("TreeMock.LoopRunFunc: method is nil but Tree.LoopRun was just called")
+	}
+	callInfo := struct {
+		ID string
+	}{
+		ID: id,
+	}
+	mock.lockLoopRun.Lock()
+	mock.calls.LoopRun = append(mock.calls.LoopRun, callInfo)
+	mock.lockLoopRun.Unlock()
+	return mock.LoopRunFunc(id)
+}
+
+// LoopRunCalls gets all the calls that were made to LoopRun.
+// Check the length with:
+//
+//	len(mockedTree.LoopRunCalls())
+func (mock *TreeMock) LoopRunCalls() []struct {
+	ID string
+} {
+	var calls []struct {
+		ID string
+	}
+	mock.lockLoopRun.RLock()
+	calls = mock.calls.LoopRun
+	mock.lockLoopRun.RUnlock()
 	return calls
 }
 
@@ -445,6 +543,33 @@ func (mock *TreeMock) RootCalls() []struct {
 	mock.lockRoot.RLock()
 	calls = mock.calls.Root
 	mock.lockRoot.RUnlock()
+	return calls
+}
+
+// Roots calls RootsFunc.
+func (mock *TreeMock) Roots() []string {
+	if mock.RootsFunc == nil {
+		panic("TreeMock.RootsFunc: method is nil but Tree.Roots was just called")
+	}
+	callInfo := struct {
+	}{}
+	mock.lockRoots.Lock()
+	mock.calls.Roots = append(mock.calls.Roots, callInfo)
+	mock.lockRoots.Unlock()
+	return mock.RootsFunc()
+}
+
+// RootsCalls gets all the calls that were made to Roots.
+// Check the length with:
+//
+//	len(mockedTree.RootsCalls())
+func (mock *TreeMock) RootsCalls() []struct {
+} {
+	var calls []struct {
+	}
+	mock.lockRoots.RLock()
+	calls = mock.calls.Roots
+	mock.lockRoots.RUnlock()
 	return calls
 }
 

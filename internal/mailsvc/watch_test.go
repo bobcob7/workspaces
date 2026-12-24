@@ -155,18 +155,18 @@ func TestServiceWatch(t *testing.T) {
 	t.Run("a cancelled context unblocks a long-poll, and long-polls are capped per identity", func(t *testing.T) {
 		f := newFixture(t)
 		ctx, cancel := context.WithCancel(t.Context())
-		errs := make(chan error, 4)
-		for range 4 {
+		errs := make(chan error, 64)
+		for range 64 {
 			go func() {
 				_, err := f.svc.Watch(ctx, person, mailapi.WatchRequest{Workspace: "kid", WaitMS: 30000})
 				errs <- err
 			}()
 		}
-		require.Eventually(t, func() bool { return f.svc.polls.active("person") == 4 }, 2*time.Second, 5*time.Millisecond)
+		require.Eventually(t, func() bool { return f.svc.polls.active("person") == 64 }, 2*time.Second, 5*time.Millisecond)
 		_, err := f.svc.Watch(ctx, person, mailapi.WatchRequest{Workspace: "kid", WaitMS: 30000})
 		assertCode(t, err, mailapi.CodeRateLimited)
 		cancel()
-		for range 4 {
+		for range 64 {
 			select {
 			case err := <-errs:
 				require.ErrorIs(t, err, context.Canceled)

@@ -143,23 +143,23 @@ func TestServiceReply(t *testing.T) {
 		}
 	})
 	t.Run("a person's reply names the workspace that holds the message", func(t *testing.T) {
-		person := Identity{Kind: mailapi.KindPerson}
+		me := Identity{Kind: mailapi.KindPerson}
 		t.Run("without it the request is usage", func(t *testing.T) {
 			f := newFixture(t)
 			q := askedPerson(f, mail.KindQuestion)
-			_, err := f.svc.Reply(t.Context(), person, mailapi.ReplyRequest{ID: q.ID, Body: "v2"})
+			_, err := f.svc.Reply(t.Context(), me, mailapi.ReplyRequest{ID: q.ID, Body: "v2"})
 			assertCode(t, err, mailapi.CodeUsage)
 		})
 		t.Run("an unknown workspace is workspace_not_found", func(t *testing.T) {
 			f := newFixture(t)
 			q := askedPerson(f, mail.KindQuestion)
-			_, err := f.svc.Reply(t.Context(), person, mailapi.ReplyRequest{ID: q.ID, Body: "v2", Workspace: "nobody"})
+			_, err := f.svc.Reply(t.Context(), me, mailapi.ReplyRequest{ID: q.ID, Body: "v2", Workspace: "nobody"})
 			assertCode(t, err, mailapi.CodeWorkspaceNotFound)
 		})
 		t.Run("answers a question to the person, from the person", func(t *testing.T) {
 			f := newFixture(t)
 			q := askedPerson(f, mail.KindQuestion)
-			got, err := f.svc.Reply(t.Context(), person, mailapi.ReplyRequest{ID: q.ID, Body: "v2", Workspace: "kid"})
+			got, err := f.svc.Reply(t.Context(), me, mailapi.ReplyRequest{ID: q.ID, Body: "v2", Workspace: "kid"})
 			require.NoError(t, err)
 			assert.Equal(t, mail.KindAnswer, got.Kind)
 			m := f.mem.appends[len(f.mem.appends)-1]
@@ -176,7 +176,7 @@ func TestServiceReply(t *testing.T) {
 			require.True(t, ok)
 			require.Equal(t, "boss", root)
 			f.mem.appendRoots, f.mem.queryRoots = nil, nil
-			_, err := f.svc.Reply(t.Context(), person, mailapi.ReplyRequest{ID: q.ID, Body: "v2", Workspace: "kid"})
+			_, err := f.svc.Reply(t.Context(), me, mailapi.ReplyRequest{ID: q.ID, Body: "v2", Workspace: "kid"})
 			require.NoError(t, err)
 			require.NotEmpty(t, f.mem.queryRoots)
 			for _, r := range f.mem.queryRoots {
@@ -189,14 +189,14 @@ func TestServiceReply(t *testing.T) {
 			f := newFixture(t)
 			q := askedPerson(f, mail.KindQuestion)
 			n := len(f.mem.appends)
-			_, err := f.svc.Reply(t.Context(), person, mailapi.ReplyRequest{ID: q.ID, Body: "v2", Workspace: "other"})
+			_, err := f.svc.Reply(t.Context(), me, mailapi.ReplyRequest{ID: q.ID, Body: "v2", Workspace: "other"})
 			assertCode(t, err, mailapi.CodeNoMessage)
 			assert.Len(t, f.mem.appends, n)
 		})
 		t.Run("decides an approval request", func(t *testing.T) {
 			f := newFixture(t)
 			q := askedPerson(f, mail.KindApprovalRequest)
-			got, err := f.svc.Reply(t.Context(), person, mailapi.ReplyRequest{ID: q.ID, Allow: new(true), Workspace: "kid"})
+			got, err := f.svc.Reply(t.Context(), me, mailapi.ReplyRequest{ID: q.ID, Allow: new(true), Workspace: "kid"})
 			require.NoError(t, err)
 			assert.Equal(t, mail.KindDecision, got.Kind)
 			m := f.mem.appends[len(f.mem.appends)-1]
@@ -206,7 +206,7 @@ func TestServiceReply(t *testing.T) {
 		t.Run("a message addressed to an agent is no_message", func(t *testing.T) {
 			f := newFixture(t)
 			q := asked(f, mail.KindQuestion, mail.StateRead)
-			_, err := f.svc.Reply(t.Context(), person, mailapi.ReplyRequest{ID: q.ID, Body: "v2", Workspace: "kid"})
+			_, err := f.svc.Reply(t.Context(), me, mailapi.ReplyRequest{ID: q.ID, Body: "v2", Workspace: "kid"})
 			assertCode(t, err, mailapi.CodeNoMessage)
 		})
 		t.Run("a connection bound to an agent session is person_only", func(t *testing.T) {
@@ -219,9 +219,9 @@ func TestServiceReply(t *testing.T) {
 			f := newFixture(t)
 			q := askedPerson(f, mail.KindQuestion)
 			req := mailapi.ReplyRequest{ID: q.ID, Body: "v2", Workspace: "kid", IdempotencyKey: "p1"}
-			first, err := f.svc.Reply(t.Context(), person, req)
+			first, err := f.svc.Reply(t.Context(), me, req)
 			require.NoError(t, err)
-			again, err := f.svc.Reply(t.Context(), person, req)
+			again, err := f.svc.Reply(t.Context(), me, req)
 			require.NoError(t, err)
 			assert.True(t, again.Duplicate)
 			assert.Equal(t, first.ID, again.ID)

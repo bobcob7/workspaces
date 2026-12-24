@@ -19,7 +19,7 @@ func (s *Service) Send(ctx context.Context, c Identity, r mailapi.SendRequest) (
 	if err != nil {
 		return mailapi.Sent{}, err
 	}
-	kind, err := sendKind(r.Kind, tgt.up)
+	kind, err := sendKindTo(&tgt, r.Kind)
 	if err != nil {
 		return mailapi.Sent{}, err
 	}
@@ -57,6 +57,14 @@ func (s *Service) Send(ctx context.Context, c Identity, r mailapi.SendRequest) (
 		return mailapi.Sent{}, err
 	}
 	return s.sentOf(&f, &entry, dup, tgt.relation), nil
+}
+
+// sendKindTo is sendKind for target t; the person takes only a note.
+func sendKindTo(t *target, kind string) (mail.Kind, error) {
+	if t.party.Kind == mail.PartyPerson && kind != "" && kind != string(mail.KindNote) {
+		return "", mailapi.Errorf(mailapi.CodeUsage, "only a note can be sent to the person, not %q; use ask for a question", kind)
+	}
+	return sendKind(kind, t.up)
 }
 
 // sendKind is the kind send makes for the kind in the request and the direction.

@@ -96,3 +96,35 @@ func TestServiceReceipt(t *testing.T) {
 		assert.Equal(t, mail.StateRead, got[0].State)
 	})
 }
+
+func TestService_Receipt_person(t *testing.T) {
+	read := func(ids ...string) mailapi.ReceiptRequest {
+		return mailapi.ReceiptRequest{IDs: ids, State: "read", Workspace: "kid"}
+	}
+	t.Run("the person marks a message to them read, in the tree the workspace names", func(t *testing.T) {
+		f := newPersonFixture(t)
+		sent, err := toPerson(t, f, "boss", false)
+		require.NoError(t, err)
+		n, err := f.svc.Receipt(t.Context(), person, read(sent.ID))
+		require.NoError(t, err)
+		assert.Equal(t, 1, n)
+		require.Len(t, f.store.ReceiptCalls(), 1)
+		assert.Equal(t, "boss", f.store.ReceiptCalls()[0].Root)
+		assert.Equal(t, mail.StateRead, f.store.ReceiptCalls()[0].R.State)
+	})
+	t.Run("a message between two agents, delivered, and a bound connection are refused", func(t *testing.T) {
+		f := newPersonFixture(t)
+		between := f.note(t, "kid", "parent", "a")
+		_, err := f.svc.Receipt(t.Context(), person, read(between))
+		assertCode(t, err, mailapi.CodeNotInTree)
+		sent, err := toPerson(t, f, "boss", false)
+		require.NoError(t, err)
+		req := read(sent.ID)
+		req.State = "delivered"
+		_, err = f.svc.Receipt(t.Context(), person, req)
+		assertCode(t, err, mailapi.CodeUsage)
+		_, err = f.svc.Receipt(t.Context(), Identity{Kind: mailapi.KindPerson, Bound: true}, read(sent.ID))
+		assertCode(t, err, mailapi.CodePersonOnly)
+		assert.Empty(t, f.store.ReceiptCalls())
+	})
+}
