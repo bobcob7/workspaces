@@ -46,7 +46,7 @@ const Form = ({ plan, title }: FormProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const dialog = useAppSelector((s) => s.actions.fix);
   const repo = dialog?.repo;
-  // A new fix agent loads the repo's own Claude settings and hooks, so only a watched repo gets one.
+  // A new fix agent follows the repo's CLAUDE.md and runs its code, so only a watched repo gets one.
   const watched = useAppSelector((s) => s.reviews.view?.repos.some((r) => r.id === repo && r.watch) === true);
   const requester = plan.requester;
   const initial: FixTarget = !watched && requester !== null ? "requester" : plan.target;
@@ -130,7 +130,7 @@ const Form = ({ plan, title }: FormProps): JSX.Element => {
         </TargetOption>
         {!watched && (
           <Alert severity="info">
-            Fix agents aren't started for a repo you don't watch: its Claude settings and hooks would be loaded. Watch the repo to
+            Fix agents aren't started for a repo you don't watch: the agent would follow its CLAUDE.md and run its code. Watch the repo to
             start one.
           </Alert>
         )}

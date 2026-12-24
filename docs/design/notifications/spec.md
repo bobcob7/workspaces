@@ -1,5 +1,4 @@
-<!-- Approved spec: artifact art-13fba756, revision 5, approved by the user on 2026-12-24. Copied verbatim; do not edit. Changed since only for decision 13. -->
-<!-- This copy differs from artifact revision 5 by the user's later choice on decision 13: the Folder trust section and decision 13 (2026-12-24). -->
+<!-- Approved spec: artifact art-13fba756, revision 5, approved by the user on 2026-12-24. Do not edit. This copy differs from revision 5 only by the user's later choice on decision 13 (2026-12-24), in the Folder trust section and decision 13. -->
 # Notifications for ws workspaces
 
 Agents can tell you something or ask you a question. Both become items in an inbox in the web and desktop apps. Claude's own question dialog, AskUserQuestion, is switched off in new ws sessions, so its questions come through the inbox instead.

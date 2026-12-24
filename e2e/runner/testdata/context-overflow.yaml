@@ -10,10 +10,10 @@ models:
 rules:
   - turn: 0
     tool: read_file
-    arguments: '{"path":"big.txt","offset":1,"limit":10}'
+    arguments: '{"path":"n/big.txt","offset":1,"limit":10}'
   - turn: 1
     tool: read_file
-    arguments: '{"path":"big.txt","offset":11,"limit":10}'
+    arguments: '{"path":"n/big.txt","offset":11,"limit":10}'
   - turn: 2
     tool: record_result
     arguments: '{"verdict":"PASS","report":"Read big.txt."}'

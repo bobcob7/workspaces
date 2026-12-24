@@ -248,10 +248,34 @@ func bigText(size int) string {
 	return strings.Repeat("line of big.txt padding for the context check\n", size/46+1)[:size]
 }
 
-// repoOf is the child's clone of o/n: its workspace directory, which holds
-// the one repo (ADR 0091).
+// repoOf is the child's clone of o/n: the folder named after it in its
+// workspace directory (ADR 0100).
 func repoOf(c child) string {
-	return c.Path
+	return repoIn(c.Path)
+}
+
+// repoIn is the clone of o/n in the workspace directory path.
+func repoIn(path string) string {
+	return filepath.Join(path, "n")
+}
+
+// assertToolsSucceeded checks that the transcript has tool results and that
+// every read and command among them worked, so a scenario can't pass with its
+// tools pointed at files that aren't there.
+func assertToolsSucceeded(t *testing.T, transcript string) {
+	t.Helper()
+	seen := 0
+	for _, ev := range events(transcript) {
+		if ev["kind"] != "tool_result" || ev["name"] == "record_result" {
+			continue
+		}
+		seen++
+		assert.Equal(t, true, ev["ok"], "%v", ev["text"])
+		if ev["name"] == "run" {
+			assert.Contains(t, ev["text"], "exit 0", "the command failed")
+		}
+	}
+	assert.Positive(t, seen, "no tool ran")
 }
 
 // gitOut runs git in dir and returns its trimmed output.
@@ -348,6 +372,7 @@ func testReviewVerdict(t *testing.T) {
 	report, err := os.ReadFile(w.Result.Report)
 	require.NoError(t, err)
 	assert.Contains(t, string(report), "README.md:1")
+	assertToolsSucceeded(t, env.transcriptOf(c.ID))
 }
 
 func testEndpointDown(t *testing.T) {
@@ -519,6 +544,7 @@ func testContextOverflow(t *testing.T) {
 
 	assert.Equal(t, "context_overflow", w.WSRunner.Exit)
 	assert.NotNil(t, findEvent(env.transcriptOf(c.ID), "compaction"))
+	assertToolsSucceeded(t, env.transcriptOf(c.ID))
 }
 
 func testNoToolsModel(t *testing.T) {

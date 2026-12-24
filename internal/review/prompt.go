@@ -3,7 +3,6 @@ package review
 import (
 	_ "embed"
 	"fmt"
-	"path"
 	"strings"
 	"text/template"
 )
@@ -37,6 +36,8 @@ type PromptPR struct {
 type Prompt struct {
 	Repo string
 	Ref  string
+	// Dir is the repo's folder, from the review's working directory.
+	Dir string
 	// PR is nil for a review of a commit.
 	PR *PromptPR
 	// Subagents are the review-<profile> subagents' names.
@@ -49,13 +50,6 @@ type Prompt struct {
 	// Isolated marks a repo and pull request from someone the user doesn't
 	// know (ADR 0098).
 	Isolated bool
-}
-
-// Dir is the repo's folder, from the review's working directory. A review's
-// workspace is always new and holds one repo, so the repo is in a subfolder
-// named after it (ADR 0100).
-func (p *Prompt) Dir() string {
-	return "./" + path.Base(p.Repo)
 }
 
 // PromptProfile is one of a review's profiles, as another reviewer sees it.

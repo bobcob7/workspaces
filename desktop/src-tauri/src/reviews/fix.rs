@@ -225,7 +225,7 @@ pub fn check_trusted(saved: &ReviewsState, repo: &str, agent: &AgentPlan) -> Res
     if Trust::of(saved, repo) == Trust::Untrusted {
         return Err(AppError::new(
             "usage",
-            "Fix agents aren't started for a repo you don't watch: its Claude settings and hooks would be loaded. Watch the repo to start one.",
+            "Fix agents aren't started for a repo you don't watch: the agent would follow its CLAUDE.md and run its code. Watch the repo to start one.",
         ));
     }
     let of_repo = agent

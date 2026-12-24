@@ -189,7 +189,7 @@ func (a *App) runRunner(ctx context.Context, id string, resume bool) error {
 		Workspace:           ws.Path,
 		Dir:                 ws.Path,
 		ProjectDir:          ws.OneRepoDir(),
-		SessionInstructions: sessionInstructions(&ws),
+		SessionInstructions: sessionInstructions(&ws, false),
 		ConfigDir:           a.paths.Root,
 		Environ:             a.environ,
 		Store:               runnerRecords{Store: machine.NewStore(a.paths.State), workspaces: a.workspaces},

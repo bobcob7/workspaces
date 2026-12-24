@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestSplitInstructions(t *testing.T) {
+func Test_splitInstructions(t *testing.T) {
 	t.Parallel()
 	files := map[string]string{"a.md": "from a", "empty.md": ""}
 	read := func(name string) ([]byte, error) {
@@ -20,7 +20,7 @@ func TestSplitInstructions(t *testing.T) {
 	}
 	t.Run("takes both options in both spellings and joins their texts in order", func(t *testing.T) {
 		t.Parallel()
-		text, rest, err := SplitInstructions([]string{
+		text, rest, err := splitInstructions([]string{
 			"--model", "opus", "--append-system-prompt", "one", "--append-system-prompt=two\nlines",
 			"--append-system-prompt-file", "a.md", "--append-system-prompt-file=a.md", "fix it",
 		}, read)
@@ -31,14 +31,14 @@ func TestSplitInstructions(t *testing.T) {
 	t.Run("leaves everything after -- alone", func(t *testing.T) {
 		t.Parallel()
 		args := []string{"--", "--append-system-prompt", "x"}
-		text, rest, err := SplitInstructions(args, read)
+		text, rest, err := splitInstructions(args, read)
 		require.NoError(t, err)
 		assert.Empty(t, text)
 		assert.Equal(t, args, rest)
 	})
 	t.Run("skips empty texts", func(t *testing.T) {
 		t.Parallel()
-		text, rest, err := SplitInstructions([]string{"--append-system-prompt=", "--append-system-prompt-file=empty.md"}, read)
+		text, rest, err := splitInstructions([]string{"--append-system-prompt=", "--append-system-prompt-file=empty.md"}, read)
 		require.NoError(t, err)
 		assert.Empty(t, text)
 		assert.Empty(t, rest)
@@ -50,7 +50,7 @@ func TestSplitInstructions(t *testing.T) {
 	} {
 		t.Run("refuses "+name, func(t *testing.T) {
 			t.Parallel()
-			_, _, err := SplitInstructions(args, read)
+			_, _, err := splitInstructions(args, read)
 			require.ErrorIs(t, err, ErrInstructionsArg)
 		})
 	}

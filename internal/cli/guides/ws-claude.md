@@ -57,15 +57,24 @@ environment with `ws machine spawn --env`, and never grants a scope.
 `default_scope`.
 
 Everything before `--` is a repo spec, so the prompt must come after `--`.
-Everything after `--` goes to `claude` unchanged: the prompt, and options
-such as `--model opus` or `--permission-mode`. `ws` passes its own
+Everything after `--` goes to `claude`: the prompt, and options such as
+`--model opus` or `--permission-mode`, unchanged but for two. `ws` passes its own
 `--settings` (`{"worktree":{"bgIsolation":"none"}}`), so you may give one inline
 JSON object, merged with it (objects merge, `ws`'s value wins on a clash). A
 second `--settings`, a value that isn't one JSON object, a settings file path,
-or a value over 64 KiB is refused (`usage`). The session is named after the
+or a value over 64 KiB is refused (`usage`). With exactly one repo, `ws` also
+appends a sentence to the system prompt saying where the repo is, so it takes
+your `--append-system-prompt` and `--append-system-prompt-file` and passes
+their texts, after its sentence, in a private file kept in the workspace's
+state. There each file must be a regular file of at most 64 KiB (so not
+`/dev/stdin`), a relative one read from the workspace directory, or it is
+`usage`. With several repos or none, both options reach `claude` as you wrote
+them. The session is named after the
 workspace id, and its working directory is the workspace directory. With
 exactly one repo, the repo is in a subdirectory named after it, which is its
-`path`; workspaces made before this version keep their layout. `ws` marks the
+`path`. An older one-repo workspace keeps the layout it was made with: the
+repo is the workspace directory itself, or the session runs inside the repo's
+subdirectory. `ws` marks the
 workspace directory trusted in Claude Code's config, whether or not the
 workspaces root is trusted, when it starts the agent and before every
 restore, restart, continue and typed message, so no person has to accept a
@@ -134,8 +143,9 @@ added for an environment.
 
 | Situation                                              | Error code         | Exit |
 | ------------------------------------------------------ | ------------------ | ---- |
-| An unparsable spec, the same repo twice, or two repos with the same name | `usage`, `spec_invalid` | 2 |
+| An unparsable spec, the same repo twice, two repos with the same name, or a repo named `.claude`, `.ws-out`, `.ws-wiki`, `.ws-context` or `.ws-artifacts` (any case) | `usage`, `spec_invalid` | 2 |
 | `--settings` after `--` given twice, not one inline JSON object, a file path, or over 64 KiB | `usage` | 2 |
+| `--append-system-prompt` or `-file` after `--` with no value, or, with one repo, a file that can't be read, isn't a regular file or is over 64 KiB | `usage` | 2 |
 | `--runner` other than claude, ws or claude-headless; `--runner ws` or `claude-headless` with no prompt after `--`, or other arguments after it; `--endpoint` without `--runner ws` | `usage` | 2 |
 | `--context` with a missing, symlinked, non-regular or oversized file, or with `--env` or a `--runner` other than claude | `usage` | 2 |
 | `--claude-config-dir` with `--env` or `--runner ws`, or a value other than `auto`, `workspace` or `shared` | `usage` | 2 |
