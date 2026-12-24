@@ -10,7 +10,7 @@ use crate::pty::TermSpec;
 use crate::reviews;
 use crate::runner::AppError;
 use crate::{
-    artifacts, cache, environments, loops, mail, roles, runner_service, secrets, stats, wiki,
+    artifacts, cache, environments, feed, loops, mail, roles, runner_service, secrets, stats, wiki,
     ws_config,
 };
 use serde::Serialize;
@@ -212,6 +212,10 @@ pub const COMMANDS: &[&str] = &[
     "wiki_conversations",
     "wiki_cite",
     "wiki_sync",
+    "feed_get",
+    "feed_item",
+    "feed_answer",
+    "feed_read",
 ];
 
 /// Runs `command` with Tauri-style camelCase `args` (`Value::Null` = `{}`).
@@ -1052,6 +1056,19 @@ pub async fn dispatch(
             result(wiki::wiki_cite(State::new(&ctx.state), workspace, refs).await)
         }
         "wiki_sync" => result(wiki::wiki_sync(State::new(&ctx.state)).await),
+        "feed_get" => result(feed::feed_get(State::new(&ctx.state)).await),
+        "feed_item" => {
+            let id = args!(args, { id: String });
+            result(feed::feed_item(State::new(&ctx.state), id).await)
+        }
+        "feed_answer" => {
+            let (id, text) = args!(args, { id: String, text: String });
+            result(feed::feed_answer(State::new(&ctx.state), id, text).await)
+        }
+        "feed_read" => {
+            let ids = args!(args, { ids: Vec<String> });
+            result(feed::feed_read(State::new(&ctx.state), ids).await)
+        }
         _ => Err(DispatchError::UnknownCommand(command.to_string())),
     }
 }

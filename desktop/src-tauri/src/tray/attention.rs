@@ -378,6 +378,7 @@ pub(crate) mod testing {
     /// A tracked agent `key` with `status`; tests change fields as needed.
     pub fn entry(key: &str, status: Status) -> Entry {
         Entry {
+            dialog: None,
             key: key.to_string(),
             kind: Kind::Agent,
             name: key.to_string(),
@@ -616,6 +617,7 @@ mod tests {
 
     fn remote(key: &str, status: Status, online: bool, stale: bool) -> Entry {
         Entry {
+            dialog: None,
             environment: "linux-server".to_string(),
             environment_online: online,
             snapshot_stale: stale,

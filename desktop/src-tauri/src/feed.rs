@@ -1,10 +1,13 @@
 //! The person's feed (ADR 0102): one `ws message feed` long-poll for every
 //! workspace on this machine, and which of its items are new enough to alert.
 
+use crate::commands::AppState;
+use crate::ipc::State;
 use crate::mail::Pace;
 use crate::model::Entry;
 use crate::runner::{parse_json, ws_error, AppError, Runner};
 use crate::tray::attention::{truncate, Attention, Event};
+use crate::tray::watcher::Watcher;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeSet, VecDeque};
@@ -342,6 +345,138 @@ async fn read_capped(source: Option<impl AsyncRead + Unpin>) -> Result<Vec<u8>, 
     Ok(out)
 }
 
+/// The longest answer `ws message reply` takes, in bytes.
+const ANSWER_MAX: usize = 32 * 1024;
+
+/// The feed as the apps show it: the watcher's last snapshot.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeedState {
+    /// "loading" until the first answer, then "ready".
+    pub status: &'static str,
+    pub items: Vec<FeedItem>,
+}
+
+/// The state a snapshot shows.
+pub fn state_of(snapshot: Option<Feed>) -> FeedState {
+    match snapshot {
+        Some(feed) => FeedState {
+            status: "ready",
+            items: feed.items,
+        },
+        None => FeedState {
+            status: "loading",
+            items: Vec::new(),
+        },
+    }
+}
+
+/// True for an id `ws` makes: `m-` and 26 characters of `0-9A-Z`
+/// (internal/mail/id.go). Anything else never reaches `ws`.
+pub fn valid_id(id: &str) -> bool {
+    id.len() == 28
+        && id.starts_with("m-")
+        && id[2..]
+            .bytes()
+            .all(|b| b.is_ascii_digit() || b.is_ascii_uppercase())
+}
+
+fn bad_id() -> AppError {
+    AppError::new("bad_args", "not a feed item id")
+}
+
+fn args(parts: &[&str]) -> Vec<String> {
+    parts.iter().map(|part| part.to_string()).collect()
+}
+
+/// One item (`ws message item`).
+pub async fn fetch_item(runner: &Runner, id: &str) -> Result<FeedItem, AppError> {
+    if !valid_id(id) {
+        return Err(bad_id());
+    }
+    runner
+        .ws_json_as_given(&args(&["message", "--json", "item", id]))
+        .await
+}
+
+/// Types `text` as the answer to a question (`ws message reply`, the text on
+/// stdin), then takes the feed at once.
+pub async fn send_answer(
+    runner: &Runner,
+    watcher: &Watcher,
+    id: &str,
+    text: &str,
+) -> Result<Value, AppError> {
+    if !valid_id(id) {
+        return Err(bad_id());
+    }
+    if text.trim().is_empty() || text.len() > ANSWER_MAX {
+        return Err(AppError::new(
+            "bad_args",
+            "an answer is 1 to 32 KiB of text",
+        ));
+    }
+    let argv = args(&["message", "--json", "reply", id, "--file", "-"]);
+    let reply = runner
+        .ws_json_with_input(&argv, Some(text.as_bytes()))
+        .await?;
+    refresh(runner, watcher).await;
+    Ok(reply)
+}
+
+/// Marks items read (`ws message read`), then takes the feed at once.
+pub async fn mark_read(
+    runner: &Runner,
+    watcher: &Watcher,
+    ids: &[String],
+) -> Result<Value, AppError> {
+    if ids.is_empty() || ids.iter().any(|id| !valid_id(id)) {
+        return Err(bad_id());
+    }
+    let mut argv = args(&["message", "--json", "read"]);
+    argv.extend(ids.iter().cloned());
+    let outcome = runner.ws_json_as_given(&argv).await?;
+    refresh(runner, watcher).await;
+    Ok(outcome)
+}
+
+/// Takes the feed now, so the snapshot shows the change without waiting for
+/// the long-poll. A failure is only logged: the long-poll brings it anyway.
+async fn refresh(runner: &Runner, watcher: &Watcher) {
+    match fetch(runner, "", TIMING.call).await {
+        Ok(feed) => watcher.store_feed(&feed),
+        Err(err) => eprintln!("feed: refreshing failed: {}: {}", err.code, err.message),
+    }
+}
+
+/// The watcher's last snapshot.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn feed_get(state: State<'_, AppState>) -> Result<FeedState, AppError> {
+    Ok(state_of(state.watcher.feed_snapshot()))
+}
+
+/// One feed item, with its whole body (`ws message item`).
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn feed_item(state: State<'_, AppState>, id: String) -> Result<FeedItem, AppError> {
+    fetch_item(&state.runner, &id).await
+}
+
+/// Answers a question with `text` (`ws message reply`).
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn feed_answer(
+    state: State<'_, AppState>,
+    id: String,
+    text: String,
+) -> Result<Value, AppError> {
+    send_answer(&state.runner, &state.watcher, &id, &text).await
+}
+
+/// Marks feed items read (`ws message read`).
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn feed_read(state: State<'_, AppState>, ids: Vec<String>) -> Result<Value, AppError> {
+    mark_read(&state.runner, &state.watcher, &ids).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -588,6 +723,111 @@ mod tests {
         let err = fetch(&runner, "", QUICK.call).await.unwrap_err();
         assert_eq!(err.code, "unexpected_output");
         assert!(err.message.contains("more than"), "{}", err.message);
+    }
+
+    const ID: &str = "m-01ARZ3NDEKTSV4RRFFQ69G5FAV";
+
+    #[test]
+    fn an_id_is_checked_as_ws_makes_it() {
+        assert!(valid_id(ID));
+        for bad in [
+            "--file",
+            "../x",
+            "",
+            "m-01arz3ndektsv4rrffq69g5fav",
+            "m-01ARZ3NDEKTSV4RRFFQ69G5FA",
+            "m-01ARZ3NDEKTSV4RRFFQ69G5FAVX",
+            "m-01ARZ3NDEKTSV4RRFFQ69G5FÄ",
+        ] {
+            assert!(!valid_id(bad), "{bad:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_hostile_id_or_text_never_reaches_ws() {
+        let watcher = Watcher::default();
+        let (dir, runner) = scripted_ws(&["echo '{}'"]);
+        for result in [
+            send_answer(&runner, &watcher, "--file", "yes").await,
+            send_answer(&runner, &watcher, "../x", "yes").await,
+            send_answer(&runner, &watcher, ID, "  ").await,
+            send_answer(&runner, &watcher, ID, &"x".repeat(ANSWER_MAX + 1)).await,
+        ] {
+            assert_eq!(result.unwrap_err().code, "bad_args");
+        }
+        let flag = ["--file".to_string()];
+        assert_eq!(
+            mark_read(&runner, &watcher, &flag).await.unwrap_err().code,
+            "bad_args"
+        );
+        assert_eq!(
+            mark_read(&runner, &watcher, &[]).await.unwrap_err().code,
+            "bad_args"
+        );
+        assert_eq!(
+            fetch_item(&runner, "../x").await.unwrap_err().code,
+            "bad_args"
+        );
+        assert!(ws_calls(&dir).is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_answer_goes_on_stdin_and_then_the_feed_is_taken() {
+        let watcher = Watcher::default();
+        let reply = format!(r#"echo '{{"id":"{ID}","closed":"answered"}}'"#);
+        let (dir, runner) = scripted_ws(&[reply.as_str(), &answer("v9", &[ID])]);
+        let got = send_answer(&runner, &watcher, ID, "main").await.unwrap();
+        assert_eq!(got["closed"], "answered");
+        let calls = ws_calls(&dir);
+        assert_eq!(calls[0], format!("message --json reply {ID} --file -"));
+        assert_eq!(calls[1], "message feed --json --wait=25s");
+        let state = state_of(watcher.feed_snapshot());
+        assert_eq!(state.status, "ready");
+        assert_eq!(state.items[0].id, ID);
+    }
+
+    #[tokio::test]
+    async fn a_read_takes_the_feed_at_once() {
+        let watcher = Watcher::default();
+        let (dir, runner) = scripted_ws(&["echo '{\"read\":[1]}'", &answer("v9", &[])]);
+        mark_read(&runner, &watcher, &[ID.to_string()])
+            .await
+            .unwrap();
+        let calls = ws_calls(&dir);
+        assert_eq!(calls[0], format!("message --json read {ID}"));
+        assert_eq!(calls[1], "message feed --json --wait=25s");
+        assert!(watcher.feed_snapshot().is_some());
+    }
+
+    #[tokio::test]
+    async fn one_item_is_read_with_its_body() {
+        let body = format!(
+            r#"echo '{{"id":"{ID}","workspace":"w1","type":"question","body":"Which branch?","open":true}}'"#
+        );
+        let (dir, runner) = scripted_ws(&[body.as_str()]);
+        let got = fetch_item(&runner, ID).await.unwrap();
+        assert_eq!(got.body, "Which branch?");
+        assert_eq!(ws_calls(&dir)[0], format!("message --json item {ID}"));
+    }
+
+    #[test]
+    fn the_state_is_loading_until_the_first_answer() {
+        assert_eq!(state_of(None).status, "loading");
+        let ready = state_of(Some(feed(vec![item("m-1", "question")])));
+        assert_eq!(ready.status, "ready");
+        assert_eq!(ready.items.len(), 1);
+    }
+
+    #[test]
+    fn a_feed_is_announced_once_and_a_fresh_read_does_not_hide_a_change() {
+        let watcher = Watcher::default();
+        let first = feed(vec![item("m-1", "question")]);
+        assert!(watcher.observe_feed(&first, &[]).0);
+        assert!(!watcher.observe_feed(&first, &[]).0);
+        let second = feed(vec![item("m-1", "question"), item("m-2", "message")]);
+        watcher.store_feed(&second);
+        assert!(watcher.observe_feed(&second, &[]).0);
+        assert!(!watcher.observe_feed(&second, &[]).0);
     }
 
     #[test]

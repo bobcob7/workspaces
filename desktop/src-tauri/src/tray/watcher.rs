@@ -54,6 +54,17 @@ struct Inner {
     last_view: Option<TrayView>,
     /// The workspaces with an open question in the last feed.
     asking: BTreeSet<String>,
+    /// The last feed the watcher took in, for the apps to show.
+    feed: Option<Feed>,
+    /// The feed the last `feed` event announced, so the next one is sent only
+    /// when the feed has changed since.
+    announced: Option<Feed>,
+}
+
+/// Keeps `feed` as the last snapshot, and the workspaces it asks about.
+fn store(inner: &mut Inner, feed: &Feed) {
+    inner.feed = Some(feed.clone());
+    inner.asking = feed::asking(feed);
 }
 
 impl Watcher {
@@ -82,14 +93,32 @@ impl Watcher {
         Observed { candidates, events }
     }
 
-    /// Takes an answer of the feed: remembers who is asking, and returns its
-    /// events with the names of the last listing.
-    pub fn observe_feed(&self, feed: &Feed, events: &[Event]) -> Vec<Event> {
+    /// Takes an answer of the feed: keeps it for the apps, remembers who is
+    /// asking, and returns whether the feed changed, with its events named
+    /// from the last listing.
+    pub fn observe_feed(&self, feed: &Feed, events: &[Event]) -> (bool, Vec<Event>) {
         let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        inner.asking = feed::asking(feed);
+        let changed = inner.announced.as_ref() != Some(feed);
+        if changed {
+            inner.announced = Some(feed.clone());
+        }
+        store(&mut inner, feed);
         let mut events = events.to_vec();
         feed::locate(&mut events, &inner.last_entries);
-        events
+        (changed, events)
+    }
+
+    /// Keeps a feed the app asked for (a fresh read after an answer) without
+    /// announcing it: the next answer of the long-poll still announces the change.
+    pub fn store_feed(&self, feed: &Feed) {
+        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        store(&mut inner, feed);
+    }
+
+    /// The last feed taken in, or None before the first answer.
+    pub fn feed_snapshot(&self) -> Option<Feed> {
+        let inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        inner.feed.clone()
     }
 
     /// The events for a batch of `ws message watch` (design §7.3): the batch
@@ -357,6 +386,7 @@ mod tests {
 
     fn remote(status: Status, online: bool, stale: bool) -> Entry {
         Entry {
+            dialog: None,
             environment: "linux-server".to_string(),
             environment_online: online,
             snapshot_stale: stale,
@@ -736,6 +766,7 @@ mod tests {
 
     fn remote_loop_run(attention: Option<&str>, online: bool) -> Entry {
         Entry {
+            dialog: None,
             loop_run: Some(WsLoopRun {
                 loop_name: "deps-bump".to_string(),
                 attention: attention.map(str::to_string),
@@ -795,6 +826,7 @@ mod tests {
             pr: None,
         };
         let review = |status| Entry {
+            dialog: None,
             review: Some(record.clone()),
             ..remote(status, true, false)
         };

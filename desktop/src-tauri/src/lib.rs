@@ -246,6 +246,10 @@ pub fn run() {
             wiki::wiki_conversations,
             wiki::wiki_cite,
             wiki::wiki_sync,
+            feed::feed_get,
+            feed::feed_item,
+            feed::feed_answer,
+            feed::feed_read,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the app")
