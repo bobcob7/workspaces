@@ -5,7 +5,7 @@
 > [command reference](tools/README.md) have the details.
 
 - [Setup](#setup)
-  - [How do I set up Claude Code's folder trust for `ws`?](#how-do-i-set-up-claude-codes-folder-trust-for-ws)
+  - [Do I need to set up Claude Code's folder trust for `ws`?](#do-i-need-to-set-up-claude-codes-folder-trust-for-ws)
   - [Why does `ws claude` fail with "Workspace not trusted"?](#why-does-ws-claude-fail-with-workspace-not-trusted)
   - [Where does `ws` keep its files?](#where-does-ws-keep-its-files)
 - [Workspaces](#workspaces)
@@ -27,87 +27,45 @@
 
 ## Setup
 
-### How do I set up Claude Code's folder trust for `ws`?
+### Do I need to set up Claude Code's folder trust for `ws`?
 
-Trust the workspace root, `$CONFIG_DIR/workspaces`, once. That covers every
-workspace `ws` creates in it.
+No. Claude Code won't start a background session in a folder you haven't
+trusted[^cc-bg-trust], and every workspace is a new folder, so `ws` trusts
+each one itself. It writes `hasTrustDialogAccepted: true` for the
+workspace's session directory in `~/.claude.json`, or
+`$CLAUDE_CONFIG_DIR/.claude.json`, when it starts the agent and before every
+restore, restart, continue and typed message. It does this whether or not
+the workspaces root, `$CONFIG_DIR/workspaces`, is trusted, and removes what
+it added along with the workspace
+([0101](adrs/0101-trust-every-workspace.md)).
 
-Claude Code asks you to trust a folder the first time you start it there,
-and won't start a background session in a folder you haven't
-trusted[^cc-bg-trust]. Every workspace is a new folder, so without this step
-every `ws claude` would fail. Outside a git repository, trust "covers any
-subdirectory of that directory apart from a git repository nested inside
-it"[^cc-trust-keys]. The workspace root isn't a git repository, and `ws`
-starts an agent at the top of its workspace, so trusting the root once is
-enough[^bench-trust]. A workspace with exactly one repo is that repo, a git
-root the root's trust doesn't cover, so `ws` marks the workspace directory
-trusted in `~/.claude.json` first, but only while the root is trusted
-there, removes that trust again with the workspace, and re-asserts it before
-every restore, restart and continue
-([0091](adrs/0091-session-in-workspace-directory.md)).
+`ws` trusts only a plain directory below the workspaces root. It writes
+nothing for one reached through a symlink below the root.
 
-**Interactively** (recommended):
+**What trusting it means.** A trusted folder's `.claude/settings.json` can
+grant permissions (`permissions.allow`, `additionalDirectories`), which
+Claude Code otherwise holds back[^cc-trust-allow]. `ws` trusts only the
+directory the session starts in, not the workspaces root. A parent's trust
+doesn't cover a git repository nested inside it for these
+rules[^cc-trust-keys], so in a workspace with several repos, `claude` started
+interactively inside one of them asks you separately. In a one-repo agent
+workspace the session directory is the repo, so that repo's allow rules apply
+to its agent: start agents only on repos you trust.
 
-```console
-# macOS default; on Linux, ~/.config/workspaces/workspaces
-$ cd "$HOME/Library/Application Support/workspaces/workspaces"
-$ claude
-# accept the trust prompt, then /exit
-```
-
-If `workspaces/` doesn't exist yet, create it first with `mkdir -p`.
-
-**Non-interactively**, for example in a setup script: Claude Code's docs
-describe setting the trust flag by hand in `~/.claude.json`[^cc-trust-manual]:
-
-```console
-$ ROOT="$HOME/Library/Application Support/workspaces/workspaces"
-$ jq --arg p "$ROOT" '.projects[$p].hasTrustDialogAccepted = true' ~/.claude.json > /tmp/claude.json \
-    && mv /tmp/claude.json ~/.claude.json
-```
-
-Do this while no Claude Code session is running, since Claude Code also
-writes this file.
-
-**To check** whether it's trusted:
-
-```console
-$ jq --arg p "$ROOT" '.projects[$p].hasTrustDialogAccepted' ~/.claude.json
-true
-```
-
-**To revoke** it, set the flag to `false` or remove the entry. `ws claude`
-then fails until you trust the root again; existing agents are unaffected
-until they're restarted, since Claude Code checks trust "before it starts or
-restarts a background session"[^cc-bg-trust].
-
-**What trusting it means.** Accepting the dialog lets a folder's
-`.claude/settings.json` grant permissions (`permissions.allow`,
-`additionalDirectories`), which Claude Code otherwise holds
-back[^cc-trust-allow]. `ws` writes no `.claude/` settings into the
-workspace root, so trusting it grants nothing by itself. The repos inside a
-workspace are nested git repositories, which a parent's trust doesn't cover
-for these rules[^cc-trust-keys]: if you start `claude` interactively inside
-one of them, it asks you separately. The exception is the repo of a
-one-repo agent workspace, which `ws` trusts for you, so that repo's
-`.claude/settings.json` allow rules apply to its agent. Revoking the root's
-trust stops `ws` from trusting new repos.
-
-Notes:
-
-- Don't make your home directory the workspace root. Trust accepted there
-  "is held for the current session only and is not written to
-  disk"[^cc-home].
-- If you set `CLAUDE_CONFIG_DIR`, Claude Code keeps its state elsewhere, and
-  `ws` must run with the same value to see your agents.
+If you set `CLAUDE_CONFIG_DIR`, Claude Code keeps its state elsewhere, and
+`ws` must run with the same value to see your agents.
 
 ### Why does `ws claude` fail with "Workspace not trusted"?
 
-Claude Code refused to start a background session because the workspace
-root isn't trusted[^cc-bg-trust]. `ws` removes the half-made workspace and
-prints the directory to trust. Follow the [setup
-above](#how-do-i-set-up-claude-codes-folder-trust-for-ws), then run the
-command again.
+Claude Code refused to start the background session[^cc-bg-trust], and `ws`
+removed the half-made workspace. The error, `claude_untrusted`, says which
+of two things happened:
+
+- **`ws` couldn't trust the directory**, and why: for example, Claude Code's
+  config file can't be read or parsed, or the directory is reached through a
+  symlink. Fix that, then run the command again.
+- **Claude Code refused a folder `ws` had trusted.** Report it as a bug, with
+  the output of `claude --version`.
 
 ### Where does `ws` keep its files?
 
@@ -270,9 +228,6 @@ sessions for listing, restoring, and knowing when a session is gone
 
 [^cc-bg-trust]: Claude Code docs, "Configure permissions," section "Project allow rules and workspace trust." <https://code.claude.com/docs/en/permissions> (accessed 2026-10-18). "Before it starts or restarts a background session, Claude Code also checks workspace trust for the directory the session runs in. If you run `claude --bg` from a terminal in a directory you haven't trusted, the trust dialog appears first and the session starts once you accept it. Where no dialog can appear, such as in a script, the command exits with a `Workspace not trusted` error instead."
 [^cc-trust-keys]: Same section. "Outside a repository, Claude Code keys the trust on the directory you started it from, and the trust covers any subdirectory of that directory apart from a git repository nested inside it, such as a clone."
-[^cc-trust-manual]: Same page, section "What runs before you trust a folder." "trust it by hand: set `projects["<path>"].hasTrustDialogAccepted` to `true` in `~/.claude.json`, where `<path>` is the repository root, or the folder itself outside a repository."
 [^cc-trust-allow]: Same page, section "Project allow rules and workspace trust." "`permissions.allow` rules and `permissions.additionalDirectories` entries in a project's `.claude/settings.json` grant capability, so Claude Code applies them only after you accept the workspace trust dialog for that folder."
-[^cc-home]: Claude Code docs, "Security," section "Additional safeguards." <https://code.claude.com/docs/en/security> (accessed 2026-10-18). "When you start Claude Code directly in your home directory, trust acceptance is held for the current session only and is not written to disk".
 [^cc-reboot]: Claude Code docs, "Agent view." <https://code.claude.com/docs/en/agent-view> (accessed 2026-10-18). "Shutting down or restarting your machine stops running background sessions."
-[^bench-trust]: Measured 2026-10-18 on an Apple M4, macOS 26.6.2, Claude Code 2.1.302. From a non-interactive shell, `claude --bg` in a new, untrusted directory exited 1 with "Workspace not trusted". In a new subdirectory of a trusted directory, and in one holding a nested git repo, it started, and the agent edited a file in the nested repo.
 [^bench-env]: Measured 2026-10-18, same setup. `WS_TEST=xyz123 claude --bg '<prompt>'`, asked to run `printenv WS_TEST`, got nothing; `pwd` printed the starting directory. The session's process was a child of `claude daemon run`, not of the shell that started it.
