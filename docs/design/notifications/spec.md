@@ -1,4 +1,5 @@
-<!-- Approved spec: artifact art-13fba756, revision 5, approved by the user on 2026-12-24. Copied verbatim; do not edit. -->
+<!-- Approved spec: artifact art-13fba756, revision 5, approved by the user on 2026-12-24. Copied verbatim; do not edit. Changed since only for decision 13. -->
+<!-- This copy differs from artifact revision 5 by the user's later choice on decision 13: the Folder trust section and decision 13 (2026-12-24). -->
 # Notifications for ws workspaces
 
 Agents can tell you something or ask you a question. Both become items in an inbox in the web and desktop apps. Claude's own question dialog, AskUserQuestion, is switched off in new ws sessions, so its questions come through the inbox instead.
@@ -77,7 +78,7 @@ ws never retries by itself or loosens permissions.
 
 Claude Code asks "Trust this folder?" before running in a new one. **ws will trust every workspace automatically** (decision 12): at creation and before every restart, on every machine, whether or not you trusted the workspaces folder. Today it does so only if you did. It also restores trust you removed from a workspace.
 
-**A single repo moves into a subfolder** (decision 13). Today it sits at the top of the workspace, and Claude does not pass the parent's trust down to a git checkout. New workspaces will hold the repo in `<workspace>/<repo>` and start the session above it, so trusting your workspaces folder covers them. This partly reverses ADR 0091. The cost: the repo's `.claude/` settings and hooks no longer load at start, and its `CLAUDE.md` may load only once the agent works in the repo. Phase 1 tests whether Claude's `--add-dir` option restores some of this. Existing workspaces stay as they are.
+**A single repo moves into a subfolder** (decision 13). Today it sits at the top of the workspace, and Claude does not pass the parent's trust down to a git checkout. New workspaces will hold the repo in `<workspace>/<repo>` and start the session above it, so trusting your workspaces folder covers them. This partly reverses ADR 0091. The repo is a plain subfolder: ws passes no `--add-dir` and makes no symlink. The cost, accepted as a shortcoming ([issue 203](https://github.com/bobcob7/workspaces/issues/203)): the repo's settings (deny rules included), `env`, hooks, `.mcp.json`, slash commands and agents never load. Its `CLAUDE.md`, rules and `CLAUDE.local.md` load once the agent reads or writes a file in the repo, and its skills only after it reads or writes one with the Read or Write tool. Phase 1 shows no notice of what didn't load. Existing workspaces stay as they are.
 
 If ws cannot write the trust setting, a **"Folder not trusted"** item with a push says why. Its **Open terminal** button shows Claude's own dialog where there is one.
 
@@ -97,7 +98,7 @@ If ws cannot write the trust setting, a **"Folder not trusted"** item with a pus
 10. **One question per item.**
 11. **"Allow this action" types your approval.**
 12. **All workspaces are trusted automatically.**
-13. **A single repo goes in a subfolder,** so the workspaces folder's trust covers it.
+13. **A single repo goes in a plain subfolder,** with the session above it, so the workspaces folder's trust covers it. No `--add-dir` and no symlinks; what then doesn't load is a shortcoming ([issue 203](https://github.com/bobcob7/workspaces/issues/203)).
 
 ## Unverified
 
