@@ -705,3 +705,32 @@ func TestReadBodyUpTo(t *testing.T) {
 		assert.Equal(t, "b", v["a"])
 	})
 }
+
+func TestServe_pendingAndBackground(t *testing.T) {
+	t.Parallel()
+	var pending atomic.Bool
+	pending.Store(true)
+	started, ended := make(chan struct{}), make(chan struct{})
+	background := func(ctx context.Context) {
+		close(started)
+		<-ctx.Done()
+		close(ended)
+	}
+	done := startDaemon(t, testPaths(t), daemonRun{
+		origin: OriginTransient, sup: NopSupervisor{}, opts: dialIdleOptions(),
+		serve: []ServeOption{WithPending(pending.Load), WithBackground(background)},
+	})
+	awaitSignal(t, started)
+	select {
+	case err := <-done:
+		t.Fatalf("the daemon exited with work pending: %v", err)
+	case <-time.After(dialIdleOptions().idle * 3 / 2): // past the idle limit
+	}
+	pending.Store(false)
+	require.NoError(t, awaitExit(t, done))
+	select {
+	case <-ended:
+	default:
+		t.Fatal("Serve returned before the background work did")
+	}
+}
