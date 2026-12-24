@@ -63,7 +63,7 @@ const ReviewWillRun = ({ pr }: { readonly pr: PullRequest }): JSX.Element => {
   const plan = useAppSelector((s) => s.reviews.plans[pr.key]);
   useEffect(() => {
     void dispatch(fetchPlan(pr));
-  }, [pr.key, pr.headRefOid]);
+  }, [pr.key, pr.headRefOid, pr.environment]);
   return (
     <Card
       title="Review will run"
