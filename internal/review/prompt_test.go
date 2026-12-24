@@ -27,6 +27,11 @@ func TestAgentPrompt(t *testing.T) {
 		assert.Contains(t, text, "Don't pass a `model` parameter")
 		assert.NotContains(t, text, "From the requester")
 	})
+	t.Run("resubmits a draft from the repo's folder", func(t *testing.T) {
+		text, err := AgentPrompt(testPrompt())
+		require.NoError(t, err)
+		assert.Contains(t, text, "run `ws review submit --json <draft.path>` for it instead, from `./buff-bear`.")
+	})
 	t.Run("adds the focus under From the requester", func(t *testing.T) {
 		p := testPrompt()
 		p.Focus = "Look hard at the retry loop."
@@ -79,6 +84,12 @@ func TestPrompt_isolated(t *testing.T) {
 }
 
 func TestSubagentTask(t *testing.T) {
+	t.Run("says which folder the repo is in", func(t *testing.T) {
+		text, err := SubagentTask(testPrompt(), "go")
+		require.NoError(t, err)
+		assert.Contains(t, text, "checked out in `./buff-bear`; run every command there, as the go profile.")
+		assert.NotContains(t, text, "your working directory")
+	})
 	t.Run("a pull request's diff is against its base", func(t *testing.T) {
 		text, err := SubagentTask(testPrompt(), "go")
 		require.NoError(t, err)

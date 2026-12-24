@@ -136,15 +136,16 @@ created, and lives exactly as long as it:
   back with their conversations.
 - An agent that hits a 5-hour or weekly usage limit waits; a person runs
   `ws continue` to tell it to carry on once the limit resets.
-- A session always starts in the workspace directory. With exactly one repo,
-  that directory is the repo; with several, each repo is in a subdirectory
-  named after it.
+- A session always starts in the workspace directory, and each repo is in a
+  subdirectory named after it, even when there is only one. Workspaces made
+  before this version keep their layout.
 - Each repo in a workspace is a full clone with two remotes: `origin`
   (upstream, for fetch and push) and `cache` (the local cache). Push to
   `origin`.
 - `ws` keeps its records in `$CONFIG_DIR/state/<id>/`. Inside a workspace it
   writes only `.ws-artifacts/`, `.ws-wiki/`, `.ws-context/` and the `.ws-out/` you write
-  reports to; a one-repo workspace's `.git/info/exclude` lists them.
+  reports to; in a one-repo workspace, the repo's `.git/info/exclude` lists
+  them.
 
 ## Repo specs
 
