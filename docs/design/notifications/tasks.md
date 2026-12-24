@@ -34,16 +34,17 @@ your task, the sections of [design.md](design.md) it names, and
 
 ## Order
 
-**T6, T7 and T8 are ON HOLD** until the user answers a question about decision
-13 (design.md, section 6). Don't start them, and don't redesign them. PR 1 isn't
-complete without an answer.
+T1 to T4 and T9 are in PR 1. T5 to T8, the repo in a subfolder, are PR 1b,
+stacked on it. T5 is done. Decision 13 is settled: a plain subfolder, with no
+`--add-dir` and no symlinks (design.md, section 6).
 
 Each PR is green on its own (`V-all-go`, `V-all-ui`, `V-all-rust` for what it
 touches) and merges in this order.
 
 | PR and branch | Wave 1 | Wave 2 | Wave 3 | Wave 4 |
 |---|---|---|---|---|
-| 1. `feat/notify` | T1 ∥ T5 ∥ T9 | T2 ∥ T4 | T3 ∥ T6 (on hold) | T7 ∥ T8 (on hold) |
+| 1. `feat/notify` | T1 ∥ T9 | T2 ∥ T4 | T3 | |
+| 1b. `feat/notify-layout` | T5 (done) | T6 | T7 ∥ T8 | |
 | 2. `feat/notify-mailbox` | T10 | T11 | T12 | T13 ∥ T14 ∥ T15 ∥ T16, then T17 |
 | 3. `feat/notify-inbox` | T18 ∥ T19 | T20 | T21 ∥ T22 | T23 |
 | 4. `feat/notify-questions` | T24 | T25 ∥ T27 | T26 | T28, then T29 |
@@ -54,10 +55,10 @@ touches) and merges in this order.
 | [T2](#t2-type-only-at-the-input-box) Safe typing | **Sonnet** | T1 | T4 |
 | [T3](#t3-say-that-a-dialog-is-open) Dialog errors | Haiku | T2 | T6 |
 | [T4](#t4-trust-every-workspace) Trust | **Sonnet** | T1, T5 | T2 |
-| [T5](#t5-record-the-session-directory) Record | **Sonnet** | none | T1, T9 |
-| [T6](#t6-start-claude-above-the-repo) Start options, **ON HOLD** | **Sonnet** | T1, T4, T5 | T3 |
-| [T7](#t7-the-ws-runner-reads-the-repos-instructions) Runner, **ON HOLD** | Haiku | T5, T6 | T8 |
-| [T8](#t8-prompts-and-guides-for-the-new-layout) Prompts, guides, **ON HOLD** | Haiku | T3, T6 | T7 |
+| [T5](#t5-record-the-session-directory) Record (done) | **Sonnet** | none | T1, T9 |
+| [T6](#t6-start-claude-above-the-repo) Start options | **Sonnet** | T1, T4, T5 | T3 |
+| [T7](#t7-the-ws-runner-reads-the-repos-instructions) Runner | Haiku | T5, T6 | T8 |
+| [T8](#t8-prompts-and-guides-for-the-new-layout) Prompts, guides | Haiku | T3, T6 | T7 |
 | [T9](#t9-keep-the-web-password-from-agents) Password | Haiku | none | T1, T5 |
 | [T10](#t10-mail-service-the-person-withdraw-read-and-limits) Service | **Sonnet** | PR 1 | none |
 | [T11](#t11-the-feed-and-the-10-minute-rule) Feed | **Sonnet** | T10 | none |
@@ -90,11 +91,11 @@ owners, they work in the order given.
 | `internal/claude/testdata/screens/*`, `constraints.md` | T1 | | | T28 |
 | `internal/claude/send.go`, `screen.go` (new), `transcript.go`, `pty_*.go`, `go.mod`, `go.sum`, `e2e/claude/typing_test.go` (new) | T2 | | | |
 | `internal/claude/trust.go`, `pool.go` | T4 | | | |
-| `internal/claude/start.go`, `settings.go` | T6 | | | T25, then T29 |
+| `internal/claude/start.go`, `settings.go`, `e2e/claude/layout_test.go` (new) | T6 | | | T25, then T29 |
 | `internal/workspace/*` | T5 | | | |
 | `internal/cli/claude.go` | T4, then T6 | | | T25, then T26, then T29 |
 | `internal/cli/trust_keeper.go`, `claude_config.go` | T4 | | | T26 |
-| `internal/cli/instructions.go` (new) | T6 | | | T29 |
+| `internal/cli/instructions.go` (new), `headless_start.go` | T6 | | | T29 |
 | `internal/cli/send.go`, `env_agent_sessions.go`, `internal/lifetime/continue.go` | T3 | | | |
 | `internal/cli/cache.go` (error table), `errors.go` | T4 (one row), then T3 | T13 | | |
 | `internal/runner/*`, `internal/cli/runner.go` | T7 | | | |
@@ -342,6 +343,8 @@ change.
 
 ## T5. Record the session directory
 
+**Done**, on `feat/notify-layout`.
+
 **Sonnet.** Depends on: none.
 
 Read: design.md, section 3; ADR 0100.
@@ -391,28 +394,25 @@ func (ws *Workspace) OneRepoDir() string
 
 ## T6. Start Claude above the repo
 
-**ON HOLD** until the user answers a question about decision 13. Don't start it.
-Found in testing, for whoever picks it up (design.md, section 6):
-
-- `--add-dir <repo>` needs a trust entry for the repo folder itself, which `ws`
-  would have to write and remove. Otherwise `claude --bg` is refused.
-- The repo's `.claude/settings.json` (deny rules included), `env`, hooks and
-  `.mcp.json` do not load.
-
 **Sonnet.** Depends on: T1 (row c), T4, T5.
 
-Read: design.md, section 6.
+Read: design.md, section 6; ADR 0100, "Accepted shortcoming".
+
+The session already starts in the workspace directory, with the repo in
+`<workspace>/<name>` (T5). This task tells the agent where the repo is. **No
+`--add-dir`, no symlink, no trust entry for the repo, and no "not loaded"
+notice** ([issue 203](https://github.com/bobcob7/workspaces/issues/203)).
 
 **Files:** `internal/claude/start.go`, `settings.go` and tests;
 `internal/cli/instructions.go`, `instructions_test.go` (new);
 `internal/cli/claude.go` (the `StartOptions` literal in `startAgent`),
-`claude_test.go`; `internal/claude/headless.go` only if it must pass `--add-dir`.
+`claude_test.go`; `internal/cli/headless_start.go` and its test;
+`e2e/claude/layout_test.go` (new).
 
 **Code**
 
 ```go
 // start.go, StartOptions
-AddDirs      []string
 Instructions string
 
 // settings.go
@@ -424,11 +424,13 @@ func SplitInstructions(args []string, readFile func(string) ([]byte, error)) (te
 func sessionInstructions(ws *workspace.Workspace) string
 ```
 
-- One token per option: `"--add-dir="+dir`, `"--append-system-prompt="+text`.
+- `sessionInstructions` returns the layout sentence of section 6 when
+  `ws.OneRepoDir()` isn't empty, else `""`. PR 4 adds its rows to it.
+- One token: `"--append-system-prompt="+text`.
 - `ws`'s text first, a blank line, then the caller's.
-- An empty text passes no option. A multi-repo or empty workspace gets none.
-- `claude-headless` workspaces already pass instructions through `HeadlessSpec`;
-  add the same layout text and directory there.
+- An empty text passes no option.
+- A `claude-headless` agent gets the same sentence, added to
+  `headlessInstructions`.
 
 **Hostile input:** `--append-system-prompt-file` must be a regular file of at most
 64 KiB, or it is a `usage` error; a FIFO or a directory must not block. A prompt
@@ -437,16 +439,21 @@ that contains `--append-system-prompt` after `--` stays a prompt.
 **Accept when**
 
 - The exact argument list is asserted for: one repo, two repos, no repo, and one
-  repo with the caller's own instruction and `--settings`.
+  repo with the caller's own instruction and `--settings`. None has `--add-dir`.
 - The prompt stays the last argument in each.
-- An 0091 workspace that is restored gets no new options.
+- An 0091 workspace and an 0028 one get no layout sentence.
+- With the real `claude` and `bin/fake-anthropic` behind a gateway that keeps the
+  requests (`typing_test.go` has one): a `--bg` session in a trusted plain folder,
+  with a git repo below it whose `CLAUDE.md` holds a marker. No request holds the
+  marker before the agent reads another file in the repo (`cat` in Bash); a later
+  request does. Only the folder has a trust entry. This is what notices if a
+  Claude Code update stops loading it.
 
-**Verify:** V-claude, V-cli, V-lint, then live: start one agent on a one-repo
-workspace with a scratch `WS_CONFIG_DIR` and ask it which folder its repo is in.
+**Verify:** V-claude, V-cli, V-lint, `make e2e-claude` (a skip is not a pass),
+then live: start one agent on a one-repo workspace with a scratch `WS_CONFIG_DIR`
+and ask it which folder its repo is in.
 
 ## T7. The `ws` runner reads the repo's instructions
-
-**ON HOLD** with T6. Don't start it.
 
 **Haiku.** Depends on: T5, T6.
 
@@ -477,15 +484,16 @@ V-cli, V-lint.
 
 ## T8. Prompts and guides for the new layout
 
-**ON HOLD** with T6. Don't start it.
-
 **Haiku.** Depends on: T3, T6.
 
 **Files:** `internal/review/task.md`, `prompt.md`, `prompt.go` and tests;
 `internal/machine/role/roles/implementer.md`;
-`internal/cli/guides/ws.md`, `ws-claude.md`, `ws-machine-spawn.md`,
-`ws-continue.md`, `ws-send.md`; `docs/tools/README.md`,
-`ws-claude.md`, `ws-continue.md`; `docs/adrs/README.md` isn't yours.
+`internal/cli/guides/ws.md`, `ws-claude.md`;
+`docs/tools/README.md`, `ws-claude.md`, `ws-shell.md`;
+`docs/adrs/README.md` isn't yours.
+
+**Already done by T3 and T4; leave them:** the `session_dialog_open` rows, and the
+`claude_untrusted` rows and paragraphs.
 
 **Change**
 
@@ -496,18 +504,19 @@ V-cli, V-lint.
 - `prompt.md`: read it for the same assumption and change only that.
 - `implementer.md`: "in this repo" gains "Your repo may be in a folder below your
   working directory; `cd` into it first."
-- `ws.md` (lines 139 to 141) and `ws-claude.md` (lines 65 to 72): with one repo it
-  is in a subfolder named after it; workspaces made before this version keep the
-  repo at their root. `ws` trusts every workspace it makes.
-- The rows and paragraphs on `claude_untrusted` in the three guides and
-  `docs/tools/ws-claude.md`: it means that `ws` couldn't write the trust, and the
-  message says why. Remove "run `claude` once in the workspace root".
-- `session_dialog_open` in the tables of errors of `ws.md`, `docs/tools/README.md`
-  and the send and continue pages.
+- `ws.md` ("A session always starts in the workspace directory"), `ws-claude.md`
+  ("with exactly one repo, that is the repo"), `ws-shell.md`, and the clone step
+  of `docs/tools/README.md`: with one repo it is in a subfolder named after it;
+  workspaces made before this version keep their layout.
+- `docs/tools/ws-claude.md`, "The agent always starts in the workspace
+  directory": the same, and replace "so Claude Code loads the repo's own
+  `CLAUDE.md` and `.claude/` settings as a project" with what section 6 says
+  loads and what never does, deny rules included, with a link to
+  [issue 203](https://github.com/bobcob7/workspaces/issues/203).
 
 **Accept when**
 
-- `grep -rn "that directory is the repo\|Trust the workspace root" internal docs/tools`
+- `grep -rn "that directory is the repo\|that is the repo\|at the workspace root" internal/cli/guides docs/tools`
   finds nothing.
 - The golden files of `internal/review/guide` change only in these sentences.
 
