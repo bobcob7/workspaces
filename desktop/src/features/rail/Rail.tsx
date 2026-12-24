@@ -1,5 +1,6 @@
 import { useEffect, type JSX } from "react";
 import { Tooltip } from "@mui/material";
+import { count } from "../../format";
 import { useAppDispatch, useAppSelector } from "../../store";
 import { needsAttention } from "../agents/status";
 import { badgeCount } from "../reviews/groups";
@@ -9,6 +10,7 @@ import { Kbd } from "../../ui/Kbd";
 import {
   AgentsIcon,
   ArtifactsIcon,
+  InboxIcon,
   LoopsIcon,
   ReposIcon,
   ReviewsIcon,
@@ -21,8 +23,7 @@ import { matchesMod } from "../../ui/shortcuts";
 import styles from "./Rail.module.css";
 
 export const sectionIcons: Readonly<Record<Section, (props: IconProps) => JSX.Element>> = {
-  // Stands in until the Inbox has its pane and icon; no rail or phone bar shows it yet.
-  inbox: AgentsIcon,
+  inbox: InboxIcon,
   agents: AgentsIcon,
   repos: ReposIcon,
   reviews: ReviewsIcon,
@@ -45,33 +46,50 @@ export const sectionLabels: Readonly<Record<Section, string>> = {
   settings: "Settings",
 };
 
-/** Every section in rail order; Mod+1–8 choose them by this position. */
-export const railOrder: readonly Section[] = ["agents", "repos", "reviews", "loops", "artifacts", "wiki", "stats", "settings"];
+/** Every section in rail order. */
+export const railOrder: readonly Section[] = ["inbox", "agents", "repos", "reviews", "loops", "artifacts", "wiki", "stats", "settings"];
 
 /** The sections built so far. A section joins the rail when its PR lands. */
-export const shownSections: readonly Section[] = ["agents", "repos", "reviews", "loops", "artifacts", "wiki", "stats", "settings"];
+export const shownSections: readonly Section[] = railOrder;
+
+/** The key each section has with Mod. Not the rail position: Inbox came first but took the next free key. */
+export const sectionShortcuts: Readonly<Record<Section, number>> = {
+  agents: 1,
+  repos: 2,
+  reviews: 3,
+  loops: 4,
+  artifacts: 5,
+  wiki: 6,
+  stats: 7,
+  settings: 8,
+  inbox: 9,
+};
 
 /** Settings sits apart, at the bottom of the rail. */
 const bottomSections: ReadonlySet<Section> = new Set(["settings"]);
 
-/** The section Mod+<key> chooses, if that key is 1–8 and its section is shown. */
+/** The section Mod+<key> chooses, if that key is 1–9 and its section is shown. */
 export const shortcutSection = (event: Pick<KeyboardEvent, "key" | "metaKey" | "altKey" | "shiftKey" | "ctrlKey">): Section | null => {
   if (!matchesMod(event)) {
     return null;
   }
-  const section = railOrder[Number(event.key) - 1];
-  return section !== undefined && shownSections.includes(section) ? section : null;
+  return shownSections.find((section) => String(sectionShortcuts[section]) === event.key) ?? null;
 };
 
-/** The accessible count for a badge: "2 need input" for Agents, "3 to review" for Reviews. */
-export const badgeLabel = (section: Section, count: number): string =>
-  section === "reviews" ? `${count} to review` : `${count} need input`;
+/** The accessible count for a badge: "2 need input" for Agents, "3 to review" for Reviews, "1 open item" for Inbox. */
+export const badgeLabel = (section: Section, value: number): string => {
+  if (section === "inbox") {
+    return count(value, "open item");
+  }
+  return section === "reviews" ? `${value} to review` : `${value} need input`;
+};
 
-/** Agents counts entries that need input; Reviews counts pull requests to review. Shared by the rail and the bottom navigation. */
+/** Inbox counts open items that aren't quiet; Agents counts entries that need input; Reviews counts pull requests to review. Shared by the rail and the bottom navigation. */
 export const useSectionBadges = (): Readonly<Partial<Record<Section, number>>> => {
   const attention = useAppSelector((s) => s.agents.entries.filter(needsAttention).length);
   const toReview = useAppSelector((s) => badgeCount(s.reviews.view));
-  return { agents: attention, reviews: toReview };
+  const waiting = useAppSelector((s) => s.inbox.items.filter((item) => item.open && !item.quiet).length);
+  return { inbox: waiting, agents: attention, reviews: toReview };
 };
 
 export const Rail = (): JSX.Element => {
@@ -93,7 +111,7 @@ export const Rail = (): JSX.Element => {
     const Icon = sectionIcons[section];
     const label = sectionLabels[section];
     const badge = badges[section] ?? 0;
-    const shortcut = `Mod+${railOrder.indexOf(section) + 1}`;
+    const shortcut = `Mod+${sectionShortcuts[section]}`;
     return (
       <Tooltip
         key={section}

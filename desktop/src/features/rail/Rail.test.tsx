@@ -1,9 +1,10 @@
 import { fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { entry, testStore } from "../../test/fixtures";
+import { entry, feedItem, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
 import { fetchEntries } from "../agents/agentsSlice";
+import { fetchFeed } from "../inbox/inboxSlice";
 import { fetchReviews } from "../reviews/reviewsSlice";
 import { pullRequest, reviewsView } from "../../test/fixtures";
 import { Rail, shortcutSection } from "./Rail";
@@ -33,7 +34,7 @@ describe("Rail", () => {
   it("shows every section, Stats before Settings", () => {
     renderWithStore(<Rail />, testStore());
     const labels = screen.getAllByRole("button").map((b) => b.textContent);
-    expect(labels).toEqual(["Agents", "Repos", "Reviews", "Loops", "Artifacts", "Wiki", "Stats", "Settings"]);
+    expect(labels).toEqual(["Inbox", "Agents", "Repos", "Reviews", "Loops", "Artifacts", "Wiki", "Stats", "Settings"]);
   });
 
   it("marks the current section", () => {
@@ -55,6 +56,14 @@ describe("Rail", () => {
     renderWithStore(<Rail />, store);
     expect(screen.getByRole("button", { name: "Agents, 1 need input" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "1 need input" })).toBeInTheDocument();
+  });
+
+  it("badges Inbox with the open items that aren't quiet", () => {
+    const store = testStore();
+    const items = [feedItem({ id: "a" }), feedItem({ id: "b", quiet: true }), feedItem({ id: "c", open: false })];
+    store.dispatch(fetchFeed.fulfilled({ status: "ready", items }, "req"));
+    renderWithStore(<Rail />, store);
+    expect(screen.getByRole("button", { name: "Inbox, 1 open item" })).toBeInTheDocument();
   });
 
   it("badges Reviews with the pull requests to review", () => {
@@ -127,8 +136,12 @@ describe("shortcutSection", () => {
     expect(shortcutSection(key("3", { metaKey: true }))).toBe("reviews");
   });
 
-  it("ignores digits past the last section", () => {
-    expect(shortcutSection(key("9", { ctrlKey: true }))).toBeNull();
+  it("maps Ctrl+9 to Inbox, first in the rail", () => {
+    expect(shortcutSection(key("9", { ctrlKey: true }))).toBe("inbox");
+  });
+
+  it("ignores 0", () => {
+    expect(shortcutSection(key("0", { ctrlKey: true }))).toBeNull();
   });
 
   it("ignores the digit without the Mod key", () => {

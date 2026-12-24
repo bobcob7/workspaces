@@ -11,8 +11,8 @@ import { badgeLabel, sectionIcons, sectionLabels, useSectionBadges } from "./Rai
 import styles from "./BottomNav.module.css";
 
 /** The bottom bar's own slots; the other sections live in the More sheet. */
-const slots: readonly Section[] = ["agents", "reviews", "loops", "wiki"];
-const moreSections: readonly Section[] = ["repos", "artifacts", "stats", "settings"];
+const slots: readonly Section[] = ["inbox", "agents", "reviews", "loops"];
+const moreSections: readonly Section[] = ["repos", "artifacts", "wiki", "stats", "settings"];
 
 const tone = (section: Section): "attention" | "accent" => (section === "agents" ? "attention" : "accent");
 
