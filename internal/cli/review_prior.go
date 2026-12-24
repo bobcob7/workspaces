@@ -114,6 +114,9 @@ func priorOf(priors []store.PriorMeta, finding string) *reviewPriorJSON {
 // priorLabel says in a few words how a finding relates to the earlier one.
 func priorLabel(p *store.PriorMeta) string {
 	sha := shortCommit(p.Commit)
+	if from, _, ok := strings.Cut(p.InheritedFrom, "/"); ok {
+		sha = shortCommit(from)
+	}
 	switch {
 	case p.ReopensSkip():
 		return "reopens a skip from " + sha

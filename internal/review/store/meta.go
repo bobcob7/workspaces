@@ -40,6 +40,9 @@ type PriorMeta struct {
 	Relation string    `json:"relation"`
 	WhyNow   string    `json:"why_now"`
 	Decision *Decision `json:"decision"` // as it was at the final submit
+	// InheritedFrom is set when the earlier finding was undecided and Decision
+	// is the skip it had repeated: the ref of the finding that was skipped.
+	InheritedFrom string `json:"inherited_from,omitempty"`
 	// unknown is the prior's other fields, written back as they were.
 	unknown map[string]json.RawMessage
 }
@@ -63,7 +66,7 @@ func (p *PriorMeta) Unjustified() bool {
 func (p *PriorMeta) UnmarshalJSON(data []byte) error {
 	type known PriorMeta
 	var k known
-	unknown, err := unmarshalKeeping(data, &k, "finding", "ref", "sha", "profile", "n", "id", "relation", "why_now", "decision")
+	unknown, err := unmarshalKeeping(data, &k, "finding", "ref", "sha", "profile", "n", "id", "relation", "why_now", "decision", "inherited_from")
 	if err != nil {
 		return err
 	}

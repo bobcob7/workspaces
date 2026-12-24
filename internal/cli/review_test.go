@@ -957,6 +957,35 @@ func TestApp_runReviewSubmit_prior(t *testing.T) {
 			Decision: &store.Decision{Decision: store.DecisionSkip, Authority: &authority, By: &by, Note: "handled by the caller", At: prior.Decision.At},
 		}, prior)
 	})
+	t.Run("a repeat of a repeat of a skip needs a reason", func(t *testing.T) {
+		e := newReviewApp(t)
+		e.onPR(t)
+		e.earlier(t, reviewDoc("go"))
+		e.decideEarlier(t, "go:dropped-context-1", store.DecisionSkip)
+		id, err := repo.ParseID(reviewedRepo)
+		require.NoError(t, err)
+		middle := strings.Repeat("2", 40)
+		require.NoError(t, store.New(e.paths.Reviews).SaveRun("middle", &record.Record{
+			Repo: reviewedRepo, Ref: middle, StartedAt: testNow().Add(-time.Minute), PR: &record.PR{Number: 42},
+			Profiles: []record.Profile{{Name: "go"}},
+		}))
+		_, err = store.New(e.paths.Reviews).Submit(t.Context(), id, middle, &store.Submission{
+			Profile: "go", Doc: []byte(reviewDoc("go")), Run: "middle", Priors: []store.PriorMeta{{
+				Finding: "dropped-context-1", Ref: ref, Commit: earlierCommit, Profile: "go", N: 1, ID: "dropped-context-1",
+				Relation: "repeats", Decision: &store.Decision{Decision: store.DecisionSkip},
+			}},
+		})
+		require.NoError(t, err)
+		for relation, advised := range map[string]int{"repeats": 1, "follows": 0} {
+			out := e.submitted(t, priorDoc("2222222/go:dropped-context-1", relation), "--draft")
+			assert.Len(t, out.Diagnostics, advised, relation)
+		}
+		out := e.submitted(t, priorDoc("2222222/go:dropped-context-1", "repeats"))
+		require.Len(t, out.Diagnostics, 1)
+		assert.Equal(t, "prior-why-now", out.Diagnostics[0].Name)
+		assert.Contains(t, e.meta(t), `"inherited_from": "`+ref+`"`)
+		assert.Contains(t, e.meta(t), `"decision": "skip"`)
+	})
 	t.Run("a ref left out of the printed history resolves", func(t *testing.T) {
 		e := newReviewApp(t)
 		e.onPR(t)

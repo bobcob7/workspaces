@@ -41,6 +41,10 @@ func CheckPriors(doc *review.Document, resolve Resolver) ([]store.PriorMeta, []r
 		}
 		meta.Finding, meta.Ref = c.DiagnosticID(), p.Ref.Value
 		meta.Relation, meta.WhyNow = p.Relation.Value, p.WhyNow.Value
+		// An inherited skip counts only for a finding that raises it again.
+		if meta.InheritedFrom != "" && !meta.Reopens() {
+			meta.Decision, meta.InheritedFrom = nil, ""
+		}
 		if meta.Unjustified() {
 			diagnostics = append(diagnostics, noReason(c, p))
 		}

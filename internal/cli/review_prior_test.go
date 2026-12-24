@@ -91,6 +91,11 @@ func TestPriorLabel(t *testing.T) {
 		p := priorMeta("a", tc.relation, "", tc.decision)
 		assert.Equal(t, tc.want, priorLabel(&p), "%s %s", tc.relation, tc.decision)
 	}
+	t.Run("an inherited skip is named by where it was made", func(t *testing.T) {
+		p := priorMeta("a", "repeats", "", "skip")
+		p.InheritedFrom = "1234567/go:a-1"
+		assert.Equal(t, "reopens a skip from 1234567", priorLabel(&p))
+	})
 }
 
 func TestApp_addPriors(t *testing.T) {

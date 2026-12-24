@@ -355,3 +355,101 @@ func TestLoad_failures(t *testing.T) {
 		})
 	}
 }
+
+func TestHistory_Resolve_afterResubmission(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.run("theirs", shaA, 1, 1)
+	f.submit("theirs", shaA, "go", one("dropped-1"), one("twice-1"))
+	f.submit("theirs", shaA, "go", one("twice-1"))
+	f.submit("theirs", shaA, "go", one("other-1"))
+	h := f.load("now")
+	assert.Equal(t, []string{"aaaaaaa/go:other-1"}, refs(h), "replaced findings aren't listed")
+	for ref, want := range map[string]int{
+		"aaaaaaa/go:dropped-1": 1, "aaaaaaa/go:twice-1": 2, "aaaaaaa/go.1:twice-1": 1, "aaaaaaa/go:other-1": 3,
+	} {
+		e, ok := h.Resolve(ref)
+		require.True(t, ok, ref)
+		assert.Equal(t, want, e.N, ref)
+	}
+	for _, ref := range []string{"aaaaaaa/go.2:dropped-1", "aaaaaaa/go:gone-1", "aaaaaaa/tests:dropped-1", "bbbbbbb/go:dropped-1"} {
+		_, ok := h.Resolve(ref)
+		assert.False(t, ok, ref)
+	}
+}
+
+// link is a record of a finding's link to the go finding id at sha.
+func link(finding, sha, relation, id, decision string) store.PriorMeta {
+	p := store.PriorMeta{Finding: finding, Ref: sha[:7] + "/go:" + id, Commit: sha, Profile: "go", N: 1, ID: id, Relation: relation}
+	if decision != "" {
+		p.Decision = &store.Decision{Decision: decision}
+	}
+	return p
+}
+
+func TestHistory_InheritedSkip(t *testing.T) {
+	t.Parallel()
+	// linked stores one finding per round, each with the link given for it.
+	linked := func(t *testing.T, links ...store.PriorMeta) *fixture {
+		t.Helper()
+		f := newFixture(t)
+		for i, l := range links {
+			run, sha := "r"+strconv.Itoa(i), []string{shaB, shaC}[i]
+			f.run(run, sha, i+2, 1)
+			doc, err := json.Marshal(map[string]any{"comments": []finding{one(l.Finding)}})
+			require.NoError(t, err)
+			_, err = f.st.Submit(t.Context(), f.repo, sha, &store.Submission{Profile: "go", Doc: doc, Run: run, At: day, Priors: []store.PriorMeta{l}})
+			require.NoError(t, err)
+		}
+		f.run("first", shaA, 1, 1)
+		f.submit("first", shaA, "go", one("a-1"))
+		return f
+	}
+	inherited := func(t *testing.T, f *fixture, ref string) (string, bool) {
+		t.Helper()
+		h := f.load("now")
+		e, ok := h.Resolve(ref)
+		require.True(t, ok, ref)
+		d, from, ok := h.InheritedSkip(e)
+		if ok {
+			assert.Equal(t, store.DecisionSkip, d.Decision)
+		}
+		return from, ok
+	}
+	for _, relation := range []string{store.RelationRepeats, store.RelationUnfixed} {
+		t.Run("takes the skip a "+relation+" carried", func(t *testing.T) {
+			t.Parallel()
+			f := linked(t, link("b-1", shaA, relation, "a-1", store.DecisionSkip))
+			from, ok := inherited(t, f, "bbbbbbb/go:b-1")
+			assert.True(t, ok)
+			assert.Equal(t, "aaaaaaa/go:a-1", from)
+		})
+	}
+	t.Run("follows the chain to a skip decided later", func(t *testing.T) {
+		t.Parallel()
+		f := linked(t, link("b-1", shaA, "repeats", "a-1", ""), link("c-1", shaB, "repeats", "b-1", ""))
+		f.decide(shaA, "go:a-1", store.DecisionSkip, "by design")
+		from, ok := inherited(t, f, "ccccccc/go:c-1")
+		assert.True(t, ok)
+		assert.Equal(t, "aaaaaaa/go:a-1", from)
+	})
+	t.Run("takes nothing through another relation", func(t *testing.T) {
+		t.Parallel()
+		f := linked(t, link("b-1", shaA, store.RelationReverses, "a-1", store.DecisionSkip))
+		_, ok := inherited(t, f, "bbbbbbb/go:b-1")
+		assert.False(t, ok)
+	})
+	t.Run("a decided finding keeps its own decision", func(t *testing.T) {
+		t.Parallel()
+		f := linked(t, link("b-1", shaA, "repeats", "a-1", store.DecisionSkip))
+		f.decide(shaB, "go:b-1", store.DecisionFix, "")
+		_, ok := inherited(t, f, "bbbbbbb/go:b-1")
+		assert.False(t, ok)
+	})
+	t.Run("stops at a loop", func(t *testing.T) {
+		t.Parallel()
+		f := linked(t, link("b-1", shaB, "repeats", "b-1", ""))
+		_, ok := inherited(t, f, "bbbbbbb/go:b-1")
+		assert.False(t, ok)
+	})
+}

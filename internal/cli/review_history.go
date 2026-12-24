@@ -104,7 +104,11 @@ func priorResolver(h *history.History, loaded bool) submit.Resolver {
 		if !ok {
 			return store.PriorMeta{}, false
 		}
-		return store.PriorMeta{Commit: e.Commit, Profile: e.Profile, N: e.N, ID: e.ID, Decision: e.Decision}, true
+		meta := store.PriorMeta{Commit: e.Commit, Profile: e.Profile, N: e.N, ID: e.ID, Decision: e.Decision}
+		if d, from, ok := h.InheritedSkip(e); ok {
+			meta.Decision, meta.InheritedFrom = d, from
+		}
+		return meta, true
 	}
 }
 
