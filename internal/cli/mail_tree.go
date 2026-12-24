@@ -95,7 +95,8 @@ func (t mailTree) Roots() []string {
 	return roots
 }
 
-// LoopRun is whether id is a root with a loop's run mark.
+// LoopRun is whether id is a root with a loop's run mark. A mark that can't be
+// read counts: a loop run must not be taken for one that may ask the person.
 func (t mailTree) LoopRun(id string) bool {
 	list, ok := t.list(id)
 	if !ok || machine.Root(list, id) != id {
@@ -104,7 +105,7 @@ func (t mailTree) LoopRun(id string) bool {
 	_, found, err := loop.NewDataStore(t.state).ReadRunMark(id)
 	if err != nil {
 		t.log.Error("reading the run mark for the mail tree", "workspace", id, "error", err)
-		return false
+		return true
 	}
 	return found
 }

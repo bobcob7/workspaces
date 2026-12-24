@@ -2,6 +2,8 @@ package cli
 
 import (
 	"log/slog"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -22,20 +24,26 @@ func TestMailTree_person(t *testing.T) {
 				{ID: "kid", Parent: "boss"},
 				{ID: "far", Environment: "box"},
 				{ID: "run"},
+				{ID: "bad"},
 			}, nil
 		},
 	}}
 	data := loop.NewDataStore(state)
 	require.NoError(t, data.WriteRunMark("run", loop.RunMark{Loop: "deps"}))
 	require.NoError(t, data.WriteRunMark("kid", loop.RunMark{Loop: "deps"}))
+	require.NoError(t, os.MkdirAll(filepath.Join(state, "bad"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(state, "bad", "loop.toml"), []byte("version = 99\n"), 0o600))
 	t.Run("Roots are the roots on this machine", func(t *testing.T) {
-		assert.Equal(t, []string{"boss", "run"}, tree.Roots())
+		assert.Equal(t, []string{"boss", "run", "bad"}, tree.Roots())
 	})
 	t.Run("LoopRun is a root with a run mark", func(t *testing.T) {
 		assert.True(t, tree.LoopRun("run"))
 		assert.False(t, tree.LoopRun("boss"), "no mark")
 		assert.False(t, tree.LoopRun("kid"), "not a root")
 		assert.False(t, tree.LoopRun("nobody"))
+	})
+	t.Run("LoopRun takes a root with an unreadable mark for a loop run", func(t *testing.T) {
+		assert.True(t, tree.LoopRun("bad"))
 	})
 	t.Run("Describe reads the record", func(t *testing.T) {
 		got, ok := tree.Describe("boss")

@@ -35,6 +35,7 @@ func (s *Service) Send(ctx context.Context, c Identity, r mailapi.SendRequest) (
 		return mailapi.Sent{}, mailapi.Errorf(mailapi.CodeUsage, "an answer needs reply_to; prefer reply")
 	}
 	if kind == mail.KindAnswer {
+		defer s.lockRoot(tgt.root)() // a second way to reply: see storeReply
 		prior, ok, perr := s.priorByKey(ctx, &f, tgt.root, r.IdempotencyKey)
 		if perr != nil {
 			return mailapi.Sent{}, perr

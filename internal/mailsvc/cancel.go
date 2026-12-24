@@ -51,6 +51,7 @@ func (s *Service) cancel(ctx context.Context, f *sender, tgt *target, body strin
 // dropUndelivered cancels the queued and held messages from the sender to the
 // target: a cancel that arrives must not be followed by what it replaced.
 func (s *Service) dropUndelivered(ctx context.Context, f *sender, tgt *target) error {
+	defer s.lockRoot(tgt.root)() // or a reply to a message it drops could slip between the read and the receipt
 	q := mail.Query{To: tgt.party.Workspace, States: []mail.State{mail.StateQueued, mail.StateHeld}, Limit: 1000}
 	if f.isAgent() {
 		q.From = f.party.Workspace
