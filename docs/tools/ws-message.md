@@ -3,8 +3,8 @@
 People and the desktop app write to agents with `ws message`. Agents
 can't run it: inside an agent's workspace every subcommand is refused.
 The agent's side is [`ws machine send`, `ask`, `reply` and `inbox`](ws-machine.md#ws-machine-send-ask-reply-and-inbox).
-The guides (`ws llm message`, `ws llm message send`, `list`, `reply`) list every flag
-and error; this page is the reference (agent-comms design §4.5, §8.3).
+The guides (`ws llm message`, `ws llm message send`, `list`, `reply`, `feed`, `item`, `read`) list every flag
+and error; this page is the reference (agent-comms design §4.5, §8.3, §8).
 
 ## Synopsis
 
@@ -13,7 +13,22 @@ ws message send <WORKSPACE> [--kind instruction|note|cancel|question] [--file <P
 ws message list [<WORKSPACE>] [--open] [--json]
 ws message watch <WORKSPACE> [--after-seq N] [--wait DUR] [--json]
 ws message reply <MESSAGE-ID> [--file <PATH> | --file - | <TEXT>] [--allow | --deny] [--json]
+ws message feed [--wait DUR] [--version V] [--json]
+ws message item <MESSAGE-ID> [--json]
+ws message read <MESSAGE-ID>... [--json]
 ```
+
+- `feed` lists what the person is told or asked: open questions and approval
+  requests, messages from agents, blocked loop runs, blocked actions and
+  untrusted folders. It is the desktop app's feed (`Mail.Feed`). With `--wait`
+  it blocks up to 30s until the feed is no longer the `--version` you pass; its
+  `version` is what to pass next time. A child's question nobody answered for
+  10 minutes is listed with `via` `child`.
+- `item` shows one item of the feed with its whole body; the feed cuts a body
+  at 4 KiB. An item that left the feed is `no_message`.
+- `read` marks feed items as read (`Mail.Receipt`), so they leave the open
+  feed. It closes a `message`, `loop_blocked`, `untrusted` or `blocked_action`
+  item. Up to 100 ids; if one id is unknown, nothing is marked.
 
 - `send` stores the message from `person`, so the agent reads it as the
   person's. The default kind is `instruction`. `--kind question` asks the
@@ -40,7 +55,8 @@ ws message reply <MESSAGE-ID> [--file <PATH> | --file - | <TEXT>] [--allow | --d
 | `--allow`, `--deny` | Decide an approval request; the text is optional |
 | `--open` | Only the questions and approval requests to you that nobody has answered |
 | `--after-seq <N>` | `watch`: only the messages whose seq is greater than this; default `0` |
-| `--wait <DUR>` | `watch`: block up to this long for a message, at most `30s`; default `0` |
+| `--wait <DUR>` | `watch` or `feed`: block up to this long for a message or a change to the feed, at most `30s`; default `0` |
+| `--version <V>` | `feed`: the `version` of the feed you already have; with `--wait` the answer waits while it is unchanged |
 | `--json` | Print the stored message (or the list) as JSON; without it, one line of text per message |
 
 The text is at most 32 KiB; longer is `message_too_large`. An agent
@@ -67,8 +83,8 @@ reach.
 | Situation | Error code | Exit |
 | --- | --- | --- |
 | Inside an agent's workspace, or `WS_AGENT_WORKSPACE` set | `person_only` | 4 |
-| No such workspace on this machine, or no such message | `workspace_not_found`, `no_message` | 3 |
-| No text, a `--kind` a person doesn't send, or a bad flag; `watch` with no workspace, a negative `--after-seq`, or `--wait` over 30s | `usage` | 2 |
+| No such workspace on this machine, or no such message; `item` or `read` with an id that is not in the feed | `workspace_not_found`, `no_message` | 3 |
+| No text, a `--kind` a person doesn't send, or a bad flag; `watch` with no workspace, a negative `--after-seq`, or `--wait` over 30s; `feed` with `--wait` over 30s; `read` with more than 100 ids | `usage` | 2 |
 | Text over 32 KiB | `message_too_large` | 2 |
 | A message that takes no answer, or is already answered | `not_a_question`, `already_answered` | 4 |
 | The ws daemon, which owns the mail, is not running: nothing was stored (`list` read nothing). Ask the person to start it, then retry; with `details.idempotency_key` the message may have been stored: run `ws message list` | `daemon_unavailable` | 1 |
@@ -80,4 +96,8 @@ $ ws message send fix-login-d8efb24f "Stop and summarize where you are."
 $ ws message send --kind question fix-login-d8efb24f --file question.md --json
 $ ws message list --open
 $ ws message reply m-01JFA3C7XK3M9V0T8R4Q6W2B1D --allow "Go ahead."
+$ ws message feed --json
+$ ws message feed --version 5f2c… --wait 25s --json
+$ ws message item m-01JFA3C7XK3M9V0T8R4Q6W2B1D --json
+$ ws message read m-01JFA3C7XK3M9V0T8R4Q6W2B1D
 ```

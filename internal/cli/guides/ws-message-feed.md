@@ -1,0 +1,56 @@
+# ws message feed
+
+```
+ws message feed [--wait DUR] [--version V] [--json]
+```
+
+Lists what the person is told or asked: open questions and approval
+requests, messages from agents, loop runs that are blocked, blocked
+actions, and folders that could not be trusted. The desktop app reads this
+same feed. With `--wait` it blocks until the feed changes, so a live view
+can follow it without polling. It marks nothing as read; `ws message read`
+does that.
+
+## Flags
+
+| Flag | Meaning |
+| --- | --- |
+| `--wait DUR` | Block up to `DUR` for the feed to change; at most `30s`; default `0` |
+| `--version V` | The `version` of the feed you already have. With `--wait`, the answer waits while the feed is still that version |
+| `--json` | Print `{"version", "items", "warnings"}`; without it, one line of text per item |
+
+## JSON output
+
+```json
+{"version":"5f2c…","items":[{"id":"m-01JFA3C7XK3M9V0T8R4Q6W2B1D","workspace":"fix-login-d8efb24f",
+  "workspace_name":"Fix login","type":"question","via":"person","title":"Merge now?","body":"Merge now?",
+  "truncated":false,"options":["Yes","Wait"],"quiet":false,"open":true,"closed":null,
+  "created_at":"2026-12-08T10:05:00Z","closed_at":null,"answer":null,"blocked":null,"untrusted":null}],
+ "warnings":[]}
+```
+
+`type` is `question`, `approval`, `message`, `loop_blocked`, `blocked_action`
+or `untrusted`. `via` is `person`, or `child` for a child's question that
+nobody answered for 10 minutes. `version` is the feed's version: pass it as
+`--version` to wait for the next change. The body is cut at 4 KiB, with
+`truncated` set; `ws message item <ID>` returns the whole body.
+
+Text output is one line per item, tab-separated: the id, the type, `open` or
+how it closed, the workspace, and the title. Escape sequences and control
+characters are not printed.
+
+## Exit codes
+
+| Situation | Error code | Exit |
+| --- | --- | --- |
+| Inside an agent's workspace, or `WS_AGENT_WORKSPACE` set | `person_only` | 4 |
+| `--wait` over `30s` | `usage` | 2 |
+| The ws daemon is not running: nothing was read. Ask the person to start it (the desktop app does), then retry | `daemon_unavailable` | 1 |
+
+## Examples
+
+```console
+$ ws message feed
+$ ws message feed --json
+$ ws message feed --version 5f2c… --wait 25s --json
+```
