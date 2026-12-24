@@ -1,0 +1,81 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/bobcob7/workspaces/internal/lifetime"
+	"github.com/bobcob7/workspaces/internal/review/record"
+	"github.com/bobcob7/workspaces/internal/workspace"
+)
+
+// claudeCodeEnv is the variable Claude Code sets in each shell it starts.
+const claudeCodeEnv = "CLAUDECODE"
+
+// reviewCaller is who runs a ws review command (ADR 0099).
+type reviewCaller struct {
+	agent bool
+	// workspace is the agent's workspace id, or empty when it has none.
+	workspace string
+}
+
+// findReviewCaller says whether a person or an agent runs this command. It
+// guards against mistakes: a process can hide what it is.
+func (a *App) findReviewCaller(ctx context.Context) (reviewCaller, error) {
+	if a.environment != "" {
+		return reviewCaller{}, nil
+	}
+	if id := envValue(a.environ, agentWorkspaceEnv); id != "" {
+		return reviewCaller{agent: true, workspace: id}, nil
+	}
+	if envValue(a.environ, claudeCodeEnv) != "" {
+		enclosing, err := a.enclosingOr("")
+		if err != nil {
+			return reviewCaller{}, err
+		}
+		return reviewCaller{agent: true, workspace: enclosing}, nil
+	}
+	enclosing, err := a.enclosingOr("")
+	if err != nil {
+		return reviewCaller{}, err
+	}
+	if enclosing == "" {
+		return reviewCaller{}, nil
+	}
+	listing, err := a.lifetime.List(ctx)
+	if err != nil {
+		return reviewCaller{}, fmt.Errorf("listing sessions: %w", err)
+	}
+	for i := range listing.Workspaces {
+		e := &listing.Workspaces[i]
+		if e.Workspace.ID == enclosing && e.Session != nil && e.Session.Kind == lifetime.KindAgent {
+			return reviewCaller{agent: true, workspace: enclosing}, nil
+		}
+	}
+	return reviewCaller{}, nil
+}
+
+// inReviewWorkspace is the id of the review workspace that holds the working
+// directory, or empty.
+func (a *App) inReviewWorkspace() (string, error) {
+	dir, err := a.getwd()
+	if err != nil {
+		return "", fmt.Errorf("finding the working directory: %w", err)
+	}
+	ws, err := a.workspaces.Containing(dir)
+	if errors.Is(err, workspace.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	_, err = record.Read(record.Path(a.paths.State, ws.ID))
+	if errors.Is(err, record.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("reading the review record: %w", err)
+	}
+	return ws.ID, nil
+}
