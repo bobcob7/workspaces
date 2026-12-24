@@ -131,7 +131,7 @@ func TestApp_addPriors(t *testing.T) {
 		e.draft(t, "other-run", findingsDoc(t, "other", 9, "x"))
 		e.draft(t, run, findingsDoc(t, "kept", 8, "x", "dropped", 6, "  Lost.\nMore.", "renamed-1", 4, "r", "raised", 2, "x"))
 		e.draft(t, run, findingsDoc(t, "second", 6, "x"))
-		e.submitAs(t, &store.Submission{Profile: "go", Doc: findingsDoc(t, "kept", 3, "x", "renamed-2", 4, "r", "raised", 5, "x"), Run: run, Drafts: 2})
+		e.submitAs(t, &store.Submission{Profile: "go", Doc: findingsDoc(t, "kept", 3, "x", "renamed-2", 4, "reworded", "raised", 5, "x"), Run: run, Drafts: 2})
 		e.printIn(t, "")
 		p := e.goProfile(t)
 		assert.Equal(t, []withdrawnFindingJSON{{ID: "dropped", Priority: 6, Title: "Lost."}, {ID: "renamed-1", Priority: 4, Title: "r"}}, p.Withdrawn)
@@ -248,5 +248,42 @@ func TestCompareDraft(t *testing.T) {
 		withdrawn, lowered := compareDraft(doc(t, "a", 5, "x"), doc(t, "a", 5, "x"))
 		assert.Equal(t, []withdrawnFindingJSON{}, withdrawn)
 		assert.Equal(t, []loweredFindingJSON{}, lowered)
+	})
+	// at is a draft or final review of findings that each have one anchor:
+	// an id, a priority, a body and a file.
+	at := func(t *testing.T, findings ...any) *review.Document {
+		t.Helper()
+		comments := []any{}
+		for i := 0; i < len(findings); i += 4 {
+			comments = append(comments, map[string]any{
+				"id": findings[i], "priority": findings[i+1], "body": findings[i+2], "category": "correctness",
+				"anchors": []any{map[string]any{"file": findings[i+3], "line": 3}},
+			})
+		}
+		data, err := json.Marshal(map[string]any{"version": "1", "comments": comments})
+		require.NoError(t, err)
+		d, err := review.Parse(data)
+		require.NoError(t, err)
+		return d
+	}
+	t.Run("a renumbered finding is still the same one", func(t *testing.T) {
+		withdrawn, lowered := compareDraft(at(t, "a-1", 8, "first", "a.go", "a-2", 3, "second", "a.go"), at(t, "a-1", 3, "second", "a.go"))
+		assert.Equal(t, []withdrawnFindingJSON{{ID: "a-1", Priority: 8, Title: "first"}}, withdrawn)
+		assert.Empty(t, lowered)
+	})
+	t.Run("an id reused for an unrelated finding withdraws the old one", func(t *testing.T) {
+		withdrawn, lowered := compareDraft(at(t, "a-1", 5, "leaks", "a.go"), at(t, "a-1", 5, "typo", "b.go"))
+		assert.Equal(t, []withdrawnFindingJSON{{ID: "a-1", Priority: 5, Title: "leaks"}}, withdrawn)
+		assert.Empty(t, lowered)
+	})
+	t.Run("a reworded finding is matched by its id and file", func(t *testing.T) {
+		withdrawn, lowered := compareDraft(at(t, "a-1", 8, "leaks", "a.go"), at(t, "a-1", 3, "may leak", "a.go"))
+		assert.Empty(t, withdrawn)
+		assert.Equal(t, []loweredFindingJSON{{ID: "a-1", From: 8, To: 3}}, lowered)
+	})
+	t.Run("identical content lowered under a new id is listed under the new one", func(t *testing.T) {
+		withdrawn, lowered := compareDraft(at(t, "a-2", 8, "leaks", "a.go"), at(t, "a-1", 3, "leaks", "a.go"))
+		assert.Empty(t, withdrawn)
+		assert.Equal(t, []loweredFindingJSON{{ID: "a-1", From: 8, To: 3}}, lowered)
 	})
 }

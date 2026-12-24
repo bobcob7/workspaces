@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -175,27 +176,65 @@ func readDraft(path string) (*review.Document, error) {
 }
 
 // compareDraft lists the findings of draft that final dropped, and those it
-// gave a lower priority. They are matched by id.
+// gave a lower priority. A lowered finding is named by its id in final.
 func compareDraft(draft, final *review.Document) ([]withdrawnFindingJSON, []loweredFindingJSON) {
-	kept := map[string]review.Field[int]{}
-	for i := range final.Comments {
-		kept[final.Comments[i].ID.Value] = final.Comments[i].Priority
-	}
+	matched := matchFindings(draft.Comments, final.Comments)
 	withdrawn, lowered := []withdrawnFindingJSON{}, []loweredFindingJSON{}
 	for i := range draft.Comments {
 		c := &draft.Comments[i]
 		if !c.ID.OK || c.ID.Value == "" {
 			continue
 		}
-		now, ok := kept[c.ID.Value]
-		switch {
-		case !ok:
+		j, ok := matched[i]
+		if !ok {
 			withdrawn = append(withdrawn, withdrawnFindingJSON{ID: c.ID.Value, Priority: c.Priority.Value, Title: findingTitle(c.Body.Value)})
-		case now.OK && c.Priority.OK && now.Value < c.Priority.Value:
-			lowered = append(lowered, loweredFindingJSON{ID: c.ID.Value, From: c.Priority.Value, To: now.Value})
+			continue
+		}
+		if now := &final.Comments[j]; now.Priority.OK && c.Priority.OK && now.Priority.Value < c.Priority.Value {
+			lowered = append(lowered, loweredFindingJSON{ID: now.ID.Value, From: c.Priority.Value, To: now.Priority.Value})
 		}
 	}
 	return withdrawn, lowered
+}
+
+// matchFindings maps the index of a draft finding to the final one that is the
+// same finding. Ids alone aren't trusted, since reviewers renumber and reuse
+// them: identical content matches first, under the same id if it can, and then
+// the same id where the two are anchored in a common file.
+func matchFindings(draft, final []review.Comment) map[int]int {
+	matched, used := map[int]int{}, make([]bool, len(final))
+	pair := func(same func(a, b *review.Comment) bool) {
+		for i := range draft {
+			if _, ok := matched[i]; ok {
+				continue
+			}
+			for j := range final {
+				if !used[j] && same(&draft[i], &final[j]) {
+					matched[i], used[j] = j, true
+					break
+				}
+			}
+		}
+	}
+	sameID := func(a, b *review.Comment) bool { return a.ID.Value == b.ID.Value }
+	pair(func(a, b *review.Comment) bool { return sameID(a, b) && sameContent(a, b) })
+	pair(sameContent)
+	pair(func(a, b *review.Comment) bool { return sameID(a, b) && shareFile(a, b) })
+	return matched
+}
+
+// sameContent reports whether a and b have the same body and anchors.
+func sameContent(a, b *review.Comment) bool {
+	return a.Body.Value == b.Body.Value && slices.EqualFunc(a.Anchors, b.Anchors, func(x, y review.Anchor) bool {
+		return x.File.Value == y.File.Value && x.Line.Value == y.Line.Value && x.EndLine.Value == y.EndLine.Value
+	})
+}
+
+// shareFile reports whether a and b have an anchor in the same file.
+func shareFile(a, b *review.Comment) bool {
+	return slices.ContainsFunc(a.Anchors, func(x review.Anchor) bool {
+		return slices.ContainsFunc(b.Anchors, func(y review.Anchor) bool { return x.File.Value == y.File.Value })
+	})
 }
 
 // findingTitle is body's first line, made safe to show: sanitised, redacted,

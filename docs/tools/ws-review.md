@@ -531,8 +531,10 @@ An isolated review's `review` also has `"isolated": true`, and
   reopened skip. `decision` is as it was at submission.
 - `withdrawn` (`id`, `priority`, and `title`, the body's first line, at most
   200 bytes) and `lowered` (`id`, `from`, `to`) are `[]` without a draft. A
-  finding renamed between draft and final shows as withdrawn. A report from
-  an environment with an older `ws` has them empty, and `prior` null.
+  draft finding is matched to a final one with the same body and anchors, else
+  to one with the same id and an anchor in the same file; an unmatched one is
+  withdrawn. `lowered` names the final review's id. A report from an
+  environment with an older `ws` has them empty, and `prior` null.
 - With `--decided`, `comments` holds only the findings decided that way
   and `superseded` is empty.
 

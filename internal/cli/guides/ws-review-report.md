@@ -76,9 +76,10 @@ submission's are `#<n>:<id>`, under `superseded`.
   true when it reverses, or reopens a skip, without a `why_now`.
   Superseded findings have none.
 - `withdrawn` and `lowered`: findings of the run's first draft that the
-  final review dropped, or gave a lower priority. They are matched by id,
-  so a finding renamed between draft and final shows as withdrawn. Both
-  are empty without a draft.
+  final review dropped, or gave a lower priority. A draft finding is matched
+  to a final one with the same body and anchors, else to one with the same id
+  and an anchor in the same file; an unmatched one is withdrawn. `lowered`
+  names the final review's id. Both are empty without a draft.
 - Markdown ends with an `Earlier findings` section when there is something
   to say: each labelled finding, with `no reason given` when unjustified,
   and each withdrawn or lowered one. HTML has no such section.

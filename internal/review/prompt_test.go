@@ -133,6 +133,7 @@ func TestSubagentTask(t *testing.T) {
 		text, err := SubagentTask(testPrompt(), "go")
 		require.NoError(t, err)
 		assert.Contains(t, text, "Your findings are the ones in your draft: keep each you still stand by.")
+		assert.Contains(t, text, "keep your draft's ids in the final review, gaps included")
 		assert.Contains(t, text, "You may add an earlier finding from the history that is still true of this code.")
 		assert.Contains(t, text, "If a skip's reason holds, you may drop your matching finding; if it is wrong, keep yours and say why in its body.")
 		assert.Contains(t, text, "Otherwise drop or change a finding only if the history shows that it is wrong.")

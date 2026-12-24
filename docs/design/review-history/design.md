@@ -355,7 +355,12 @@ read other commits, and a remote report needs nothing new.
 
 Each profile in the report also gains `withdrawn` and `lowered`: findings in
 the run's **first** draft that the final review dropped, or gave a lower
-priority. They are matched by id, so a renamed finding reads as withdrawn.
+priority. Ids are renumbered and reused, so a draft finding is matched first to
+a final one with the same body and anchors, and then to one with the same id
+and an anchor in the same file. An unmatched draft finding is withdrawn, so a
+finding that was both renumbered and reworded reads as withdrawn, as does one
+without anchors that was reworded. A lowered finding is named by its id in the
+final review. Reviewers are told to keep their draft's ids, gaps included.
 
 ### Desktop
 
