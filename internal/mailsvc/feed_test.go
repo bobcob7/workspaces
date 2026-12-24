@@ -308,7 +308,10 @@ func TestServiceFeed(t *testing.T) {
 		f.tells(mail.Message{ID: "tie-b", Body: "x"})
 		f.tells(mail.Message{ID: "tie-a", Body: "x"})
 		f.now = testNow.Add(2 * time.Minute)
-		f.tells(mail.Message{ID: "new", Body: "x"})
+		f.mem.addIn("other", mail.Message{
+			ID: "new", Kind: mail.KindNote, From: mail.Party{Kind: mail.PartyAgent, Workspace: "other"},
+			To: mail.Party{Kind: mail.PartyPerson}, Body: "x",
+		}, mail.StateQueued)
 		assert.Equal(t, []string{"new", "tie-a", "tie-b", "old"}, itemIDs(f.feed(t)))
 	})
 	t.Run("says why an action can't be allowed", func(t *testing.T) {

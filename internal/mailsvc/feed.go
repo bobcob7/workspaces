@@ -143,9 +143,9 @@ type snapshot struct {
 // failed listing of the workspaces is an error: an empty feed would say that
 // every item is gone.
 func (s *Service) snapshot(ctx context.Context) (*snapshot, error) {
-	tree, err := s.tree.Snapshot()
+	tree, err := s.view()
 	if err != nil {
-		s.log.Error("listing workspaces for the feed failed", "error", err)
+		s.log.ErrorContext(ctx, "listing workspaces for the feed failed", "error", err)
 		return nil, &mailapi.Error{Code: mailapi.CodeInternal, Message: "the workspaces could not be listed", Err: err}
 	}
 	snap := &snapshot{tree: tree, now: s.clock().UTC(), warnings: []string{}}
@@ -166,6 +166,14 @@ func (s *Service) snapshot(ctx context.Context) (*snapshot, error) {
 	return snap, nil
 }
 
+// view is the tree as it is now, listed once.
+func (s *Service) view() (TreeView, error) {
+	if t, ok := s.tree.(Snapshotter); ok {
+		return t.Snapshot() //nolint:wrapcheck // the caller logs and wraps it.
+	}
+	return s.tree, nil
+}
+
 // collect adds root's items to snap.
 func (s *Service) collect(ctx context.Context, root string, snap *snapshot) error {
 	mine, err := s.queryAll(ctx, root, &mail.Query{Party: mail.PartyPerson})
@@ -184,20 +192,20 @@ func (s *Service) collect(ctx context.Context, root string, snap *snapshot) erro
 	}
 	for i := range mine {
 		if e := &mine[i]; e.To.Kind == mail.PartyPerson && (isAsk(e) || e.Kind == mail.KindNote) {
-			s.add(snap, e, byID, mailapi.ViaPerson)
+			snap.add(e, byID, mailapi.ViaPerson)
 		}
 	}
 	for i := range asks {
 		if e := &asks[i]; e.To.Kind == mail.PartyAgent && e.Kind == mail.KindQuestion {
-			s.add(snap, e, byID, mailapi.ViaChild)
+			snap.add(e, byID, mailapi.ViaChild)
 		}
 	}
 	return nil
 }
 
-// add adds e to snap, unless it is closed too long, its workspace is gone, or
+// add adds e, unless it is closed too long, its workspace is gone, or
 // it is a child's question that is not the person's to answer.
-func (s *Service) add(snap *snapshot, e *mail.Entry, byID map[string]*mail.Entry, via string) {
+func (snap *snapshot) add(e *mail.Entry, byID map[string]*mail.Entry, via string) {
 	f := found{entry: e, via: via, answer: byID[e.Answer]}
 	f.closed, f.closedAt = closing(e, f.answer, snap.now)
 	f.open = f.closed == ""
