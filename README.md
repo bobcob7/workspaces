@@ -339,8 +339,9 @@ GitHub release with the binaries and checksums
 - A `feat:` or a breaking change (`!` or `BREAKING CHANGE:`) raises the minor
   version, and anything else the patch version. From 1.0, a breaking change
   raises the major version. Only `bump=major` makes 1.0.0.
-- For a prerelease, push a tag with a `-`, such as `v0.2.0-rc.1`. Pushing any
-  `v*` tag releases it.
+- For a prerelease, push a tag with a `-`, such as `v0.2.0-rc.1`. Only tags
+  shaped `vX.Y.Z` or `vX.Y.Z-suffix` are released; any other `v*` tag fails the
+  run.
 - If a run fails, use **Re-run failed jobs**, not **Re-run all jobs**, which
   works out the version again and, after the tag was made, finds nothing new.
 - One exception: if the tag push is refused for lack of `workflows` permission,

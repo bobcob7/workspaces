@@ -3,6 +3,7 @@ name: Release
 # ADR 0104. "Run workflow" on main works out the next version, tests the
 # commit, tags it, and publishes the release. A pushed v* tag is released as
 # it is. "Run workflow" on a v* tag finishes or repairs that tag's release.
+# Only vX.Y.Z or vX.Y.Z-suffix tags are released; any other v* tag fails the run.
 on:
   push:
     tags: ["v*"]
@@ -21,8 +22,9 @@ on:
 permissions:
   contents: read
 
-# One release from a ref at a time. A second one waits, and then finds
-# nothing new. A dry run doesn't wait for a release.
+# One release from a ref at a time. A second run waits for the first. It finds
+# nothing new only if it was started on the same commit and the first one
+# released it; otherwise it releases. A dry run doesn't wait for a release.
 concurrency:
   group: release-${{ github.ref }}${{ inputs.dry_run && '-dry-run' || '' }}
   cancel-in-progress: false
@@ -53,7 +55,7 @@ jobs:
             echo "next=$GITHUB_REF_NAME" >plan
             echo "Releasing the tag $GITHUB_REF_NAME." >notes
           elif [[ "$GITHUB_REF" == "$MAIN" || "$DRY_RUN" == true ]]; then
-            scripts/next-version.sh --bump "$BUMP" "$GITHUB_SHA" >plan 2>notes || { cat notes; exit 1; }
+            scripts/next-version.sh --bump "$BUMP" "$GITHUB_SHA" >plan 2>notes || { sed 's/##\[/## [/g' notes; exit 1; }
           else
             echo "::error::Release from main or from a v* tag, not $GITHUB_REF_NAME. Other branches can only do a dry run."
             exit 1
@@ -66,7 +68,8 @@ jobs:
             release=false
           fi
           echo "release=$release" >>plan
-          cat plan notes
+          cat plan
+          sed 's/##\[/## [/g' notes
           cat plan >>"$GITHUB_OUTPUT"
           cat notes >>"$GITHUB_STEP_SUMMARY"
 

@@ -59,9 +59,9 @@ run in order: `plan` works out the version with `scripts/next-version.sh`;
 
 ### Why this option
 
-It is the smallest thing that gets the version right on this history (13 of
-14 bumps agree with the prototype, and the design lists the miss). Its weak
-point is that commit titles now decide versions.
+It is the smallest thing that gets the version right on this history.
+`scripts/next-version.sh --bump auto`, replayed at each past release tag, agrees with 13 of 14 bumps
+(the design lists the miss). Its weak point is that commit titles now decide versions.
 
 ## Alternatives
 

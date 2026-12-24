@@ -2,6 +2,7 @@
 # test-release.sh tests next-version.sh and publish-release.sh in scratch git
 # repositories, with a stand-in gh. No network. Part of make check-scripts.
 set -euo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 tmp=$(mktemp -d)
@@ -159,6 +160,7 @@ if [[ $2 == view ]]; then
 	esac
 fi
 if [[ $2 == create && ${GH_FAIL:-} == 1 ]]; then exit 1; fi
+if [[ $2 == upload && ${GH_UPLOAD_FAIL:-} == 1 ]]; then exit 1; fi
 GH
 chmod +x "$tmp/bin/gh"
 export PATH="$tmp/bin:$PATH" GH_LOG="$tmp/gh.log" GH_RELEASE=none
@@ -201,6 +203,11 @@ contains 'a release made by hand gets the files' 'release upload v0.11.1 dist/SH
 equal 'and is not edited' 0 "$(grep -c 'release edit' "$GH_LOG" || true)"
 GH_RELEASE=draft publish v0.11.1 "$head"
 equal 'a draft is published' 'release edit v0.11.1 --draft=false' "$(grep 'release edit' "$GH_LOG")"
+
+origin
+GH_UPLOAD_FAIL=1 GH_RELEASE=draft publish v0.11.1 "$head"
+equal 'upload fails on a draft: exit' 1 "$rc"
+equal 'upload fails on a draft: not edited' 0 "$(grep -c 'release edit' "$GH_LOG" || true)"
 
 origin
 git tag -a -m rc v0.12.0-rc.1
@@ -303,6 +310,27 @@ mkdir dist
 publish v0.11.1 "$head"
 equal 'no files: exit' 1 "$rc"
 equal 'no files: no tag' '' "$(tagged v0.11.1)"
+
+origin
+publish 0.11.1 "$head"
+equal 'no v: exit' 1 "$rc"
+contains 'no v: message' "doesn't start with v" "$tmp/out"
+equal 'no v: no tag' '' "$(tagged 0.11.1)"
+equal 'no v: gh is not called' '' "$(cat "$GH_LOG")"
+
+origin
+rc=0
+bash "$here/publish-release.sh" v0.11.1 "$head" >"$tmp/out" 2>&1 || rc=$?
+equal 'missing argument: exit' 2 "$rc"
+equal 'missing argument: no tag' '' "$(tagged v0.11.1)"
+equal 'missing argument: gh is not called' '' "$(cat "$GH_LOG")"
+
+origin
+publish v0.11.1 nope
+equal 'unknown commit: exit' 1 "$rc"
+contains 'unknown commit: message' 'no such commit: nope' "$tmp/out"
+equal 'unknown commit: no tag' '' "$(tagged v0.11.1)"
+equal 'unknown commit: gh is not called' '' "$(cat "$GH_LOG")"
 
 echo "test-release: $count checks"
 exit "$failed"

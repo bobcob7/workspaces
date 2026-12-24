@@ -53,7 +53,8 @@ Subjects on the first-parent line, by release (`git log --first-parent`):
 | v0.10.0 | 13 | 8 | 5 | minor | minor |
 | v0.11.0 | 8 | 5 | 0 | minor | minor |
 
-- The prototype script, replayed over every release, agrees with 13 of the 14
+- `scripts/next-version.sh --bump auto`, run at each past release tag in a
+  scratch clone (only the tag before it kept), agrees with 13 of the 14
   bumps after the first. The exception, v0.9.2, was one `feat:` commit released as a patch.
 - There is no `!` and no `BREAKING CHANGE` anywhere. All 8 unconventional
   subjects in the whole history are listed by `git log --format=%s | grep -vE '^[a-z]+(\([^)]*\))?!?: '`;
@@ -67,7 +68,7 @@ Subjects on the first-parent line, by release (`git log --first-parent`):
 
 | Tool | Fits | Doesn't |
 |---|---|---|
-| [GitVersion][gv] 7.0.2 | The one that was named | Bumps on `+semver:` messages by default; conventional commits need three custom regexes. It computes a version only, and brings .NET and a branch model that this repo doesn't use |
+| [GitVersion][gv] 7.0.2 |  | Bumps on `+semver:` messages by default; conventional commits need three custom regexes. It computes a version only, and brings .NET and a branch model that this repo doesn't use |
 | [svu][svu] 3.4.4 | Closest: Go, one job, [`--always` and `--v0`][svu-flags] give nearly these rules | It only prints the version. The run summary, the list of unconventional commits and all the recovery would still be a script |
 | [git-cliff][cliff] 2.14.2 | [0.x options][cliff], prints a version | A changelog tool with its own config; GitHub's generated notes are already used |
 | [semantic-release][sr] 26 | Full release flow | Node 26.13+ and 13 direct dependencies in a job with write access. ["You deliberately cannot trigger a specific version release"][sr-faq], and it doesn't support 0.x starts |
@@ -136,8 +137,7 @@ what we want: the same run publishes the release, and nothing runs twice.
 
 **What it costs:** a workflow job with `contents: write` could create a `v*`
 tag. Only the `release` job has that permission, and `bobcob7` is the only
-collaborator. The implementing agents must not change this setting; it is the
-person's to change.
+collaborator. It is the owner's to change.
 
 ### D6. The tag is pushed with git, not made by the releases API
 
@@ -180,7 +180,7 @@ release can.** If no image pipeline starts:
 
 | Case | What happens |
 |---|---|
-| Button pressed twice | The second run waits for the first, then finds nothing new and ends green. With three, GitHub [cancels the middle one][conc]; nothing is lost |
+| Button pressed twice | The second run waits for the first. If it was started on the same commit and the first released it, it finds nothing new and ends green; otherwise it releases. With three, GitHub [cancels the middle one][conc]; nothing is lost |
 | Nothing new since the last release | Ends green. The summary says so, and how to finish the last release if its run failed; `ci` and `release` are skipped. A forced `bump` doesn't change this |
 | Run from another branch | Fails at once, unless it is a dry run |
 | CI or the build fails | No tag. Fix it and press the button again, or re-run a flaky job |
