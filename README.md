@@ -248,8 +248,8 @@ its page in [`docs/tools`](docs/tools/README.md), with unit tests.
 - [x] **Desktop app** ([0029](docs/adrs/0029-desktop-app.md), proposed):
   agents grouped by status, attach and reply, new agents and shells
 - [x] **Release**: `make dist` binaries for darwin and linux, amd64 and
-  arm64, with `SHA256SUMS`; CI, and a GitHub release for each `v*` tag
-  ([0002](docs/adrs/0002-implementation-language.md))
+  arm64, with `SHA256SUMS`; CI, and a GitHub release from **Run workflow** or a `v*` tag
+  ([0002](docs/adrs/0002-implementation-language.md), [0104](docs/adrs/0104-release-versions-from-commits.md))
 - [x] **Structured reviews**, forked from loam-refinery ([design](docs/design/loam-refinery-reviews/README.md),
   [0037](docs/adrs/0037-review-engine-forked-from-loam-refinery.md)–[0042](docs/adrs/0042-review-profile-management.md),
   [0045](docs/adrs/0045-finished-reviews-are-removed.md), accepted): `ws review
@@ -322,11 +322,33 @@ $ make desktop    # desktop app bundle; `make desktop-dev`, `make desktop-test`
 
 CI lints, tests, and builds every pull request on Linux and macOS
 (Linux on Woodpecker, see [`.woodpecker/ci.yaml`](.woodpecker/ci.yaml); macOS and the
-Workspace Online image on GitHub Actions). To
-release, push a tag such as `v0.1.0`. The
-[release workflow](.github/workflows/release.yml) runs CI, then `make dist`,
-and attaches the binaries and checksums to a GitHub release for the tag. A
-tag with a `-`, such as `v0.2.0-rc.1`, is a prerelease.
+Workspace Online image on GitHub Actions).
+
+### Releasing
+
+In GitHub, open **Actions**, **Release**, **Run workflow**, on `main`. The
+[release workflow](.github/workflows/release.yml) works out the version from
+the commits since the last release, runs CI, tags the commit, and publishes a
+GitHub release with the binaries and checksums
+([0104](docs/adrs/0104-release-versions-from-commits.md)). Or:
+
+    gh workflow run release.yml -f dry_run=true   # only show the version
+    gh workflow run release.yml
+    gh workflow run release.yml -f bump=minor     # or patch, or major
+
+- A `feat:` or a breaking change (`!` or `BREAKING CHANGE:`) raises the minor
+  version, and anything else the patch version. From 1.0, a breaking change
+  raises the major version. Only `bump=major` makes 1.0.0.
+- For a prerelease, push a tag with a `-`, such as `v0.2.0-rc.1`. Pushing any
+  `v*` tag releases it.
+- If a run fails, re-run its failed jobs. To repair a tag's release, run the
+  workflow with that tag as the ref: `gh workflow run release.yml --ref v0.12.0`.
+- Woodpecker builds the Workspace Online image from the tag. Check that
+  `ci/woodpecker/tag/manifest` passed on the released commit.
+
+The workflow must be allowed to create tags: the "Version" tag ruleset must not
+have **Restrict creations** on. It should keep restricting updates, deletions
+and force pushes.
 
 ```
 cmd/ws/                       # main: streams, signals, exit code
