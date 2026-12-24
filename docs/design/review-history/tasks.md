@@ -83,6 +83,8 @@ two open items in design.md are answered. No task edits design.md.
 
 ## T1. Store: authority, archived decisions and submission records
 
+Phase 1. Rules and limits: [constraints.md](constraints.md).
+
 Read: design.md, [Capture](design.md#capture). Depends on: nothing.
 
 **Files**
@@ -176,6 +178,8 @@ type SubmissionMeta struct {
 
 ## T2. Tell a person from an agent
 
+Phase 1. Rules and limits: [constraints.md](constraints.md).
+
 *Small.* Read: design.md, [Authority](design.md#authority). Depends on: nothing.
 
 **Files:** `internal/cli/review_caller.go` (new), `review_caller_test.go` (new).
@@ -220,6 +224,8 @@ shell session, and no session; an environment name set together with
 `env -u CLAUDECODE`; V-lint.
 
 ## T3. Rules for `ws review decide`
+
+Phase 1. Rules and limits: [constraints.md](constraints.md).
 
 Read: design.md, [Rules for `decide`](design.md#rules-for-decide). Depends on:
 T1, T2.
@@ -274,6 +280,8 @@ Messages:
 
 ## T4. Ask for decisions in the Fix message
 
+Phase 1. Rules and limits: [constraints.md](constraints.md).
+
 *Small.* Depends on: nothing. The text is correct before T3, too.
 
 **File:** `desktop/src-tauri/src/reviews/fix.rs`, `message` and its tests.
@@ -294,6 +302,8 @@ tests check that ending.
 **Verify:** V-rust, and `cargo fmt --check` in `desktop/src-tauri`.
 
 ## T5. Baseline by hand
+
+Phase 1. Rules and limits: [constraints.md](constraints.md).
 
 **Sonnet**: matching findings needs judgment. Read: [matching.md](matching.md).
 Depends on: nothing. Don't use a script to match.
@@ -332,6 +342,8 @@ Phase 2 is one PR on top of phase 1. T9's instructions and T8's flag must ship
 together.
 
 ## T6. Store drafts, and read one commit whole
+
+Phase 2. Rules and limits: [constraints.md](constraints.md).
 
 Read: design.md, [Submitting](design.md#submitting). Depends on: T1.
 
@@ -397,6 +409,8 @@ func (s *Store) Snapshot(ctx context.Context, id repo.ID, commit string) (*Snaps
 **Verify:** V-store, V-cli, V-lint.
 
 ## T7. Build and print the history
+
+Phase 2. Rules and limits: [constraints.md](constraints.md).
 
 **Sonnet**: it combines ordering rules, a size limit and hostile input. Read:
 design.md, [What history contains](design.md#what-history-contains) to
@@ -511,6 +525,8 @@ func (h *History) Render(o *RenderOptions) string
 
 ## T8. `ws review submit --draft`
 
+Phase 2. Rules and limits: [constraints.md](constraints.md).
+
 Read: design.md, [Delivery](design.md#delivery). Depends on: T6, T7.
 
 **Files**
@@ -587,6 +603,8 @@ type reviewDraftJSON struct {
 
 ## T9. Reviewer instructions for drafts
 
+Phase 2. Rules and limits: [constraints.md](constraints.md).
+
 Read: design.md, [Submitting](design.md#submitting). Depends on: T3. It needs
 only the interface of T8, so it can run beside it.
 
@@ -635,6 +653,8 @@ This costs one reviewer run. If it can't run here, list it under "Not run here".
 # Phase 3: prior and labels
 
 ## T10. The `prior` field
+
+Phase 3. Rules and limits: [constraints.md](constraints.md).
 
 Read: design.md, [The field](design.md#the-field). Depends on: T9.
 
@@ -709,6 +729,8 @@ stay within the limits.
 
 ## T11. Check and record `prior`
 
+Phase 3. Rules and limits: [constraints.md](constraints.md).
+
 Read: design.md, [Checks](design.md#checks). Depends on: T7, T8, T10.
 
 **Files**
@@ -779,6 +801,8 @@ func CheckPriors(doc *review.Document, resolve Resolver) ([]store.PriorMeta, []r
 
 ## T12. Labels and withdrawn findings in the report
 
+Phase 3. Rules and limits: [constraints.md](constraints.md).
+
 Read: design.md, [Labels](design.md#labels). Depends on: T11.
 
 **Files**
@@ -839,6 +863,8 @@ type loweredFindingJSON struct {
 
 ## T13. Labels in the desktop app
 
+Phase 3. Rules and limits: [constraints.md](constraints.md).
+
 UI task. Read: design.md, [Labels](design.md#labels) and
 [Desktop](design.md#desktop). Depends on: T10. The JSON it reads is in T12, so
 both can run at once.
@@ -896,6 +922,8 @@ readonly lowered?: readonly LoweredFinding[] | null;
 **Verify:** V-types, V-ui; screenshots in light and dark for the PR.
 
 ## T14. Reviewer instructions for `prior`
+
+Phase 3. Rules and limits: [constraints.md](constraints.md).
 
 *Small.* Depends on: T11.
 
