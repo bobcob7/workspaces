@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"runtime"
@@ -23,7 +24,8 @@ func TestDropSecretsKeepsThemFromChildren(t *testing.T) {
 		for _, name := range names {
 			t.Setenv(name, "not-a-real-secret")
 		}
-		dropSecrets(os.Unsetenv)
+		// Through main's own path, so that ws must still drop them.
+		require.Zero(t, start(t.Context(), []string{"--version"}, io.Discard, io.Discard))
 		out, err := exec.CommandContext(t.Context(), "env").Output()
 		require.NoError(t, err)
 		for _, name := range names {

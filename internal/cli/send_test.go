@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/lifetime"
 	"github.com/bobcob7/workspaces/internal/lockfile"
+	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
 func runSendCmd(t *testing.T, e *mockedApp, args ...string) int {
@@ -51,6 +53,8 @@ func sendApp(t *testing.T) (e *mockedApp, sent *[]string) {
 			*sent = append(*sent, m)
 			return nil
 		},
+		TrustFunc: func(context.Context, string, string, func(string, bool) error) error { return nil },
+		RouteFunc: func(string, string) {},
 	}
 	return e, sent
 }
@@ -184,6 +188,85 @@ func TestSend(t *testing.T) {
 		assert.Contains(t, e.stderr.String(), "Claude isn't at an empty prompt (permission prompt); nothing was sent. Open the session, or try again")
 		assert.Empty(t, e.stdout.String())
 	})
+	t.Run("writes the session's trust and routes it before typing", func(t *testing.T) {
+		e, _ := sendApp(t)
+		cl, ok := e.app.claude.(*claudeClientMock)
+		require.True(t, ok)
+		e.store.SessionFunc = func(string) (workspace.Session, error) { return workspace.Session{ConfigDir: "/overlay"}, nil }
+		var calls []string
+		cl.TrustFunc = func(_ context.Context, dir, _ string, _ func(string, bool) error) error {
+			calls = append(calls, "trust "+dir)
+			return nil
+		}
+		cl.RouteFunc = func(id, dir string) { calls = append(calls, "route "+id+" "+dir) }
+		cl.SendFunc = func(context.Context, *claude.Session, string) error {
+			calls = append(calls, "send")
+			return nil
+		}
+		require.Equal(t, exitOK, runSendCmd(t, e, "a", "hi"), e.stderr.String())
+		ws, err := e.store.Find("a")
+		require.NoError(t, err)
+		assert.Equal(t, []string{"trust " + ws.TrustDir(), "route s1 /overlay", "send"}, calls)
+	})
+	t.Run("a folder Claude Code doesn't trust is claude_untrusted", func(t *testing.T) {
+		e, _ := sendApp(t)
+		cl, ok := e.app.claude.(*claudeClientMock)
+		require.True(t, ok)
+		cl.SendFunc = func(context.Context, *claude.Session, string) error {
+			return fmt.Errorf("%w: /ws/a", claude.ErrUntrusted)
+		}
+		require.Equal(t, exitFailed, runSendCmd(t, e, "--json", "a", "hi"))
+		assert.Equal(t, "claude_untrusted", mailErrCode(t, e))
+		assert.Contains(t, e.stderr.String(), "/ws/a")
+	})
+	t.Run("a trust that can't be written is a warning, and the message is still sent", func(t *testing.T) {
+		e, sent := sendApp(t)
+		cl, ok := e.app.claude.(*claudeClientMock)
+		require.True(t, ok)
+		cl.TrustFunc = func(context.Context, string, string, func(string, bool) error) error { return errTest }
+		require.Equal(t, exitOK, runSendCmd(t, e, "a", "hi"), e.stderr.String())
+		assert.Equal(t, []string{"hi"}, *sent)
+		assert.Contains(t, e.stderr.String(), "ws: warning: couldn't re-trust")
+	})
+	t.Run("an untrusted folder says why ws couldn't trust it", func(t *testing.T) {
+		e, _ := sendApp(t)
+		cl, ok := e.app.claude.(*claudeClientMock)
+		require.True(t, ok)
+		cl.TrustFunc = func(context.Context, string, string, func(string, bool) error) error { return errTest }
+		cl.SendFunc = func(context.Context, *claude.Session, string) error { return claude.ErrUntrusted }
+		require.Equal(t, exitFailed, runSendCmd(t, e, "--json", "a", "hi"))
+		assert.Equal(t, "claude_untrusted", mailErrCode(t, e))
+		assert.Contains(t, e.stderr.String(), errTest.Error())
+	})
+	t.Run("a dialog after the paste says the text may be left in the box", func(t *testing.T) {
+		e, _ := sendApp(t)
+		cl, ok := e.app.claude.(*claudeClientMock)
+		require.True(t, ok)
+		cl.SendFunc = func(context.Context, *claude.Session, string) error {
+			return &claude.DialogError{Waiting: "permission prompt", Pasted: true}
+		}
+		require.Equal(t, exitFailed, runSendCmd(t, e, "--json", "a", "hi"))
+		assert.Equal(t, "session_dialog_open", mailErrCode(t, e))
+		assert.Contains(t, e.stderr.String(), "Claude isn't at an empty prompt (permission prompt); the message wasn't sent, but the text may be left in the input box. Open the session and send or clear it")
+		assert.NotContains(t, e.stderr.String(), "try again")
+	})
+	for name, tc := range map[string]struct {
+		err  error
+		code string
+		exit int
+	}{
+		"a claude attach that exits is claude_failed":     {claude.ErrAttachExited, "claude_failed", exitFailed},
+		"a message with nothing to type is a usage error": {claude.ErrBlankMessage, "usage", exitUsage},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, _ := sendApp(t)
+			cl, ok := e.app.claude.(*claudeClientMock)
+			require.True(t, ok)
+			cl.SendFunc = func(context.Context, *claude.Session, string) error { return tc.err }
+			require.Equal(t, tc.exit, runSendCmd(t, e, "--json", "a", "hi"))
+			assert.Equal(t, tc.code, mailErrCode(t, e))
+		})
+	}
 	t.Run("an agent's shell is refused", func(t *testing.T) {
 		e, sent := sendApp(t)
 		e.app.environ = []string{"WS_AGENT_WORKSPACE=plan"}

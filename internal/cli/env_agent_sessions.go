@@ -222,7 +222,8 @@ func encodedLen(result envproto.AgentLogsResult) int {
 
 // agentSend types the message into the workspace's Claude Code session.
 // A session Claude Code doesn't list, or a message it doesn't record, is claude_failed;
-// one not seen at its input box is session_dialog_open.
+// one not seen at its input box is session_dialog_open; a folder Claude Code
+// doesn't trust is claude_untrusted.
 func (o *agentOperations) agentSend(ctx context.Context, args *envproto.SendArgs) (json.RawMessage, error) {
 	ws, s, err := o.claudeAgentSession(ctx, args.Workspace)
 	if err != nil {
@@ -238,8 +239,14 @@ func (o *agentOperations) agentSend(ctx context.Context, args *envproto.SendArgs
 	if found == nil {
 		return nil, &envproto.ReplyError{Code: string(codeClaudeFailed), Message: "Claude Code doesn't list session " + s.ID}
 	}
-	err = o.app.claude.Send(ctx, found, args.Message)
-	if errors.Is(err, claude.ErrNotDelivered) {
+	err = o.app.typeInto(ctx, &ws, found, args.Message)
+	if errors.Is(err, claude.ErrUntrusted) {
+		return nil, &envproto.ReplyError{Code: string(codeClaudeUntrusted), Message: err.Error()}
+	}
+	if errors.Is(err, claude.ErrBlankMessage) {
+		return nil, &envproto.ReplyError{Code: string(codeUsage), Message: err.Error()}
+	}
+	if errors.Is(err, claude.ErrNotDelivered) || errors.Is(err, claude.ErrAttachExited) {
 		return nil, &envproto.ReplyError{Code: string(codeClaudeFailed), Message: err.Error()}
 	}
 	if de, ok := errors.AsType[*claude.DialogError](err); ok {

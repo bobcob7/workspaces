@@ -183,6 +183,15 @@ input box. Anything missing or unknown fails, and the message is held.
 9. wait up to 15 s for the transcript to record it          -> ErrNotDelivered
 ```
 
+A message with nothing left to type once cleaned is `ErrBlankMessage`, before
+step 1. If `claude attach` exits during steps 4 to 7, `Send` stops at once with
+`ErrAttachExited`: it isn't a dialog. A failure after step 5 and before step 8
+says the text may be left in the input box.
+
+`Send` only reads the trust. Its callers write it first: `ws send`,
+`agent.send` and (later) the `Typer` through one helper in `cli`, `typeInto`,
+and `ws continue` through `lifetime`.
+
 On any error the terminal is hung up. No key is sent to "clean up", not Esc and
 not Ctrl-U: it would go to whatever is on the screen.
 
@@ -192,7 +201,10 @@ the attach, so only step 4 can require a status of it.
 
 ```go
 // DialogError is ErrDialogOpen with what was seen.
-type DialogError struct{ Waiting string } // waitingFor, or what else was wrong
+type DialogError struct {
+	Waiting string // waitingFor, or what else was wrong
+	Pasted  bool   // the text was pasted, and may be left in the box
+}
 
 func (e *DialogError) Is(target error) bool { return target == ErrDialogOpen }
 ```
@@ -236,6 +248,15 @@ cursor's row, and returns
 Dialog hints are lower case (`esc to cancel`). A signed-out session shows an
 empty box with a dim placeholder, so it reads as ready.
 
+**Windows.** Claude Code hides the terminal's cursor and then puts it in the
+box. ConPTY doesn't pass on where a hidden cursor was put: it is left where the
+last draw ended, on the footer (seen with 2.1.358 on `windows-latest`). So on
+Windows "the block that holds the cursor" is the block that holds the cursor
+Claude Code draws, a cell in reverse video, and the terminal's is ignored; a box
+with no such cell is `screenOther`. The bracketed paste itself reaches
+`claude.exe` whole, because it reads its console as VT input. A program that
+leaves the console in its default mode gets the paste without its markers.
+
 The rule was tried with a prototype in another emulator. **[T1]** records real
 screens into `internal/claude/testdata/screens/<name>.raw`, and the test runs
 `classify` on each. If a recorded screen disagrees with the rule, stop and say
@@ -276,8 +297,8 @@ So:
 
 | Caller | Does |
 |---|---|
-| `ws send`, `agent.send` on an environment | Error `session_dialog_open`, exit 1: "Claude isn't at an empty prompt (permission prompt); nothing was sent. Open the session, or try again" |
-| `ws continue` | A warning. It isn't counted as a try, and the next run tries again |
+| `ws send`, `agent.send` on an environment | Error `session_dialog_open`, exit 1: "Claude isn't at an empty prompt (permission prompt); nothing was sent. Open the session, or try again". After the paste: "…; the message wasn't sent, but the text may be left in the input box. Open the session and send or clear it" |
+| `ws continue` | The item fails with `session_dialog_open`, and the command exits 1. It isn't counted as a try, and the next run tries again |
 | The daemon's answer notice and approval | Held and retried ([section 9](#9-getting-the-answer-to-the-agent)) |
 
 ## 6. Starting Claude
@@ -526,8 +547,8 @@ type Typer interface {
 }
 ```
 
-`cli` implements `Typer` with the lock, `ensureTrust`, the pool's routing and
-`claude.Send`. `mailsvc` doesn't import `claude`; the reasons cross as an
+`cli` implements `Typer` with the lock and `typeInto`, which writes the trust,
+routes the session and calls `claude.Send`. `mailsvc` doesn't import `claude`; the reasons cross as an
 interface error with `Reason() string`.
 
 ## 10. Blocked actions

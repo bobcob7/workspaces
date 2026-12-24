@@ -16,6 +16,9 @@ import (
 // attach to exit may take before Send stops waiting for it.
 const hangUpMargin = 5 * time.Second
 
+// drawnCursor: ConPTY loses the hidden cursor's place (screen.drawnCursor).
+const drawnCursor = true
+
 // windowsAttach is claude attach on a pseudoconsole.
 type windowsAttach struct {
 	*ptyproc.Proc

@@ -77,9 +77,12 @@ func agentTestOpsList(list func(context.Context) (lifetime.Listing, error), clie
 
 // listingAgents is a claude mock whose agents list is sessions.
 func listingAgents(sessions ...claude.Session) *claudeClientMock {
-	return &claudeClientMock{AgentsFunc: func(context.Context, claude.ListOptions) ([]claude.Session, error) {
-		return sessions, nil
-	}}
+	return &claudeClientMock{
+		AgentsFunc: func(context.Context, claude.ListOptions) ([]claude.Session, error) {
+			return sessions, nil
+		},
+		TrustFunc: func(context.Context, string, string, func(string, bool) error) error { return nil },
+	}
 }
 
 func TestAgentOperations_agentStatus(t *testing.T) {
@@ -353,6 +356,47 @@ func TestAgentOperations_agentSend(t *testing.T) {
 		_, err := agentTestOps(agentEntries(claudeSession()), client).Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "hi"})
 		assertReplyCode(t, err, "claude_failed")
 	})
+	t.Run("writes the session's trust before typing", func(t *testing.T) {
+		var calls []string
+		client := listingAgents(claudeAgent())
+		client.TrustFunc = func(_ context.Context, dir, _ string, _ func(string, bool) error) error {
+			calls = append(calls, "trust "+dir)
+			return nil
+		}
+		client.SendFunc = func(context.Context, *claude.Session, string) error {
+			calls = append(calls, "send")
+			return nil
+		}
+		_, err := agentTestOps(agentEntries(claudeSession()), client).Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "hi"})
+		require.NoError(t, err)
+		ws := listedWorkspace(agentWS)
+		assert.Equal(t, []string{"trust " + ws.TrustDir(), "send"}, calls)
+	})
+	t.Run("a folder Claude Code doesn't trust is claude_untrusted", func(t *testing.T) {
+		client := listingAgents(claudeAgent())
+		client.SendFunc = func(context.Context, *claude.Session, string) error {
+			return fmt.Errorf("%w: /ws/a", claude.ErrUntrusted)
+		}
+		_, err := agentTestOps(agentEntries(claudeSession()), client).Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "hi"})
+		re, ok := errors.AsType[*envproto.ReplyError](err)
+		require.True(t, ok, "got %v", err)
+		assert.Equal(t, "claude_untrusted", re.Code)
+		assert.Contains(t, re.Message, "/ws/a")
+	})
+	for name, tc := range map[string]struct {
+		err  error
+		code string
+	}{
+		"a claude attach that exits is claude_failed": {claude.ErrAttachExited, "claude_failed"},
+		"a message with nothing to type is usage":     {claude.ErrBlankMessage, "usage"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := listingAgents(claudeAgent())
+			client.SendFunc = func(context.Context, *claude.Session, string) error { return tc.err }
+			_, err := agentTestOps(agentEntries(claudeSession()), client).Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "hi"})
+			assertReplyCode(t, err, tc.code)
+		})
+	}
 	t.Run("a platform without pseudo-terminals is platform_unsupported", func(t *testing.T) {
 		client := listingAgents(claudeAgent())
 		client.SendFunc = func(context.Context, *claude.Session, string) error {
