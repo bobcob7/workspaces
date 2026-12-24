@@ -1,6 +1,8 @@
 package claude
 
 import (
+	"cmp"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -49,7 +51,7 @@ func TestScreen_Write(t *testing.T) {
 			data, err := os.ReadFile(recording(t, name))
 			require.NoError(t, err)
 			for _, size := range []int{len(data), 1, 7} {
-				s := newScreen(ptyCols, ptyRows)
+				s := newScreen()
 				for chunk := range slices.Chunk(data, size) {
 					_, err := s.Write(chunk)
 					require.NoError(t, err)
@@ -61,7 +63,7 @@ func TestScreen_Write(t *testing.T) {
 	}
 	t.Run("a query doesn't block the writer", func(t *testing.T) {
 		t.Parallel()
-		s := newScreen(ptyCols, ptyRows)
+		s := newScreen()
 		defer func() { _ = s.close() }()
 		done := make(chan struct{})
 		go func() {
@@ -82,7 +84,7 @@ func TestScreen_box(t *testing.T) {
 		"typed-short":     "\u00a0Your question was answered; run `ws machine inbox`",
 		"typed-multiline": "\u00a0first line\n  second line\n  third line",
 	} {
-		s := newScreen(ptyCols, ptyRows)
+		s := newScreen()
 		data, err := os.ReadFile(recording(t, name))
 		require.NoError(t, err)
 		_, err = s.Write(data)
@@ -130,7 +132,7 @@ func TestScreen_Write_sequences(t *testing.T) {
 	box := "\x1b[1;1H" + rule + "\x1b[2;1H❯\u00a0\x1b[3;1H" + rule + "\x1b[2;3H"
 	feed := func(t *testing.T, output string, size int) *screen {
 		t.Helper()
-		s := newScreen(ptyCols, ptyRows)
+		s := newScreen()
 		t.Cleanup(func() { _ = s.close() })
 		for chunk := range slices.Chunk([]byte(output), size) {
 			n, err := s.Write(chunk)
@@ -171,7 +173,7 @@ func TestScreen_ready(t *testing.T) {
 	t.Parallel()
 	t.Run("counts from when the box last became empty", func(t *testing.T) {
 		t.Parallel()
-		s := newScreen(ptyCols, ptyRows)
+		s := newScreen()
 		defer func() { _ = s.close() }()
 		const settle = 500 * time.Millisecond
 		for _, output := range []string{drawn(""), drawn("text"), drawn("")} {
@@ -189,16 +191,19 @@ func TestScreen_overPlaceholder(t *testing.T) {
 	for name, tc := range map[string]struct {
 		text, box string
 		want      screenState
+		// cursor is the cursor's column, when not 3, the box's first cell.
+		cursor int
 	}{
-		"a cursor over dim text":                  {"\x1b[7mT\x1b[27m\x1b[2mry this\x1b[22m", "\u00a0", screenReady},
-		"a reverse cell with nothing after it":    {"\x1b[7mx\x1b[27m", "\u00a0x", screenTyped},
-		"a reverse cell followed by normal text":  {"\x1b[7ma\x1b[27mbc", "\u00a0abc", screenTyped},
-		"a reverse cell, dim text and more input": {"\x1b[7ma\x1b[27m\x1b[2mb\x1b[22mc", "\u00a0a c", screenTyped},
-		"a plain cell followed by dim text":       {"a\x1b[2mry this\x1b[22m", "\u00a0a", screenTyped},
+		"a cursor over dim text":                  {"\x1b[7mT\x1b[27m\x1b[2mry this\x1b[22m", "\u00a0", screenReady, 0},
+		"a reverse cell with nothing after it":    {"\x1b[7mx\x1b[27m", "\u00a0x", screenTyped, 0},
+		"a reverse cell followed by normal text":  {"\x1b[7ma\x1b[27mbc", "\u00a0abc", screenTyped, 0},
+		"a reverse cell, dim text and more input": {"\x1b[7ma\x1b[27m\x1b[2mb\x1b[22mc", "\u00a0a c", screenTyped, 0},
+		"a plain cell followed by dim text":       {"a\x1b[2mry this\x1b[22m", "\u00a0a", screenTyped, 0},
+		"a reverse cell away from the cursor":     {"\x1b[7ma\x1b[27m\x1b[2mry this\x1b[22m", "\u00a0a", screenTyped, 20},
 	} {
-		s := newScreen(ptyCols, ptyRows)
-		// The cursor goes back to the box's first cell.
-		_, err := s.Write([]byte(drawn("") + tc.text + "\x1b[11;3H"))
+		s := newScreen()
+		// The cursor goes back to the box.
+		_, err := s.Write([]byte(drawn("") + tc.text + fmt.Sprintf("\x1b[11;%dH", cmp.Or(tc.cursor, 3))))
 		require.NoError(t, err)
 		assert.Equal(t, tc.want, s.state(), name)
 		box, _ := s.box()
@@ -229,7 +234,7 @@ func TestScreen_linesLocked(t *testing.T) {
 		"a dialog under a box of no cursor":   {box("") + "\x1b[6;1H❯ \x1b[7m1. Yes\x1b[27m", screenOther},
 		"a highlight below the box is passed": {box("hi"+drawnAt) + "\x1b[6;1H\x1b[7mnote\x1b[27m", screenTyped},
 	} {
-		s := newScreen(ptyCols, ptyRows)
+		s := newScreen()
 		s.drawnCursor = true
 		_, err := s.Write([]byte(tc.output))
 		require.NoError(t, err)
@@ -241,7 +246,7 @@ func TestScreen_linesLocked(t *testing.T) {
 		for name, want := range recordings {
 			data, err := os.ReadFile(recording(t, name))
 			require.NoError(t, err)
-			s := newScreen(ptyCols, ptyRows)
+			s := newScreen()
 			s.drawnCursor = true
 			_, err = s.Write(data)
 			require.NoError(t, err)

@@ -148,7 +148,7 @@ func (c *Client) Recorded(s *Session, message string, since time.Time) (bool, er
 		e := &entries[i]
 		// Claude Code escapes its own tag where a paste holds it.
 		escaped := strings.ReplaceAll(want, "<pasted_content", `<\pasted_content`)
-		if !e.Timestamp.Before(since) && (is(e.userText(), want, escaped) || is(e.enqueued(), want, escaped)) {
+		if !e.Timestamp.Before(since) && (recordsMessage(e.userText(), want, escaped) || recordsMessage(e.enqueued(), want, escaped)) {
 			return true, nil
 		}
 	}
@@ -158,9 +158,9 @@ func (c *Client) Recorded(s *Session, message string, since time.Time) (bool, er
 // pasteWrapper is how Claude Code records a long paste (2.1.358).
 var pasteWrapper = regexp.MustCompile(`(?s)^<pasted_content id="([0-9a-f]+)">\n(.*)\n</pasted_content id="([0-9a-f]+)">$`)
 
-// is reports whether the recorded text is want, or is nothing but a paste
+// recordsMessage reports whether the recorded text is want, or is nothing but a paste
 // wrapper around want or around escaped, want as a wrapper holds it.
-func is(recorded, want, escaped string) bool {
+func recordsMessage(recorded, want, escaped string) bool {
 	if collapse(recorded) == want {
 		return true
 	}

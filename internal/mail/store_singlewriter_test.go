@@ -24,14 +24,18 @@ func newSingleStore(t *testing.T, clock func() time.Time) (*FileStore, string) {
 	return NewFileStore(dir, clock), dir
 }
 
-func steppingClock() func() time.Time {
+func steppingClock() func() time.Time { return steppingClockBy(time.Second) }
+
+func steppingClockBy(step time.Duration) func() time.Time {
 	var n atomic.Int64
-	return func() time.Time { return t0.Add(time.Duration(n.Add(1)) * time.Second) }
+	return func() time.Time { return t0.Add(time.Duration(n.Add(1)) * step) }
 }
 
 func TestSingleWriterConcurrentAppends(t *testing.T) {
 	const writers, each = 64, 50
-	s, dir := newSingleStore(t, steppingClock())
+	// A minute a tick keeps every sender under the rate limit however the
+	// writers interleave, even one that runs alone.
+	s, dir := newSingleStore(t, steppingClockBy(time.Minute))
 	ctx := t.Context()
 	var wg sync.WaitGroup
 	errs := make(chan error, writers*each)

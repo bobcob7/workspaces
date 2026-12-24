@@ -23,7 +23,8 @@ import (
 // then on if set, and draws $SCREEN. With $PASTE it then takes that many
 // bytes, lists $THEN_AGENTS if set, draws $THEN and, 0.3 s on, $LATER,
 // takes one more byte and adds $ENTRY to $TRANSCRIPT. Everything typed goes to $RAW.
-// With $ON_AGENTS, agents draws it on attach's terminal once attach runs.
+// With $EXIT it exits once it has drawn $SCREEN, and with $EXIT_PASTED once it
+// has read the paste. With $ON_AGENTS, agents draws it on attach's terminal once attach runs.
 const fakeAttach = `if [ "$1" = agents ]; then
   [ -z "$ON_AGENTS" ] || [ ! -s "$TTY" ] || { cat "$ON_AGENTS" > "$(cat "$TTY")"; sleep 0.3; }
   exec cat "$AGENTS"
@@ -34,8 +35,10 @@ pwd > "$DIR"
 stty raw -echo
 [ -z "$ON_ATTACH" ] || cp "$ON_ATTACH" "$AGENTS"
 cat "$SCREEN"
+[ -z "$EXIT" ] || exit 1
 if [ -n "$PASTE" ]; then
   head -c "$PASTE" >> "$RAW"
+  [ -z "$EXIT_PASTED" ] || exit 1
   [ -z "$THEN_AGENTS" ] || cp "$THEN_AGENTS" "$AGENTS"
   [ -z "$THEN" ] || cat "$THEN"
   [ -z "$LATER" ] || { sleep 0.3; cat "$LATER"; }
@@ -377,6 +380,101 @@ func TestClient_Send(t *testing.T) {
 		writeTranscript(t, f.transcript, userLine("2026-10-28T23:31:00Z", testMessage))
 		require.ErrorIs(t, f.send(t, testMessage), ErrNotDelivered)
 	})
+	t.Run("a claude attach that exits is reported at once", func(t *testing.T) {
+		t.Parallel()
+		f := newSendFixture(t)
+		f.c.sendTimings.prompt = time.Minute
+		f.c.environ = append(f.c.environ, "EXIT=1")
+		f.set(t, "SCREEN", "Couldn't wake it\r\n")
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+		err := f.c.Send(ctx, f.s, testMessage)
+		require.ErrorIs(t, err, ErrAttachExited)
+		require.NotErrorIs(t, err, ErrDialogOpen)
+		assert.NotContains(t, err.Error(), textLeft, "nothing was pasted")
+		assert.Empty(t, f.typed(t))
+	})
+	t.Run("a claude attach that exits after the paste is reported at once", func(t *testing.T) {
+		t.Parallel()
+		f := newSendFixture(t)
+		f.c.sendTimings.paste = time.Minute
+		f.pastes(t, testMessage, drawn(testMessage), testMessage)
+		f.c.environ = append(f.c.environ, "EXIT_PASTED=1")
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+		err := f.c.Send(ctx, f.s, testMessage)
+		require.ErrorIs(t, err, ErrAttachExited)
+		require.NotErrorIs(t, err, ErrDialogOpen)
+		require.ErrorContains(t, err, textLeft)
+		assert.Equal(t, paste(testMessage), f.typed(t))
+	})
+	t.Run("a failure after the paste says the text may be left in the box", func(t *testing.T) {
+		t.Parallel()
+		f := newSendFixture(t)
+		f.pastes(t, testMessage, drawn(testMessage), testMessage)
+		f.set(t, "THEN_AGENTS", listed(f.cwd, statusIdle, "permission prompt"))
+		err := f.send(t, testMessage)
+		requireDialog(t, err, "permission prompt")
+		require.ErrorContains(t, err, textLeft)
+	})
+	t.Run("ctx ending after the paste says the text may be left in the box", func(t *testing.T) {
+		t.Parallel()
+		f := newSendFixture(t)
+		// Long enough for ctx to end between the box and Enter.
+		f.c.sendTimings.settle = 2 * time.Second
+		f.pastes(t, testMessage, drawn(testMessage), testMessage)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go func() {
+			for ctx.Err() == nil {
+				if data, err := os.ReadFile(f.raw); err == nil && string(data) == paste(testMessage) {
+					cancel()
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		}()
+		err := f.c.Send(ctx, f.s, testMessage)
+		require.ErrorIs(t, err, context.Canceled)
+		require.ErrorContains(t, err, textLeft)
+		assert.Equal(t, paste(testMessage), f.typed(t))
+	})
+	t.Run("a failure before the paste doesn't say text is left", func(t *testing.T) {
+		t.Parallel()
+		f := newSendFixture(t)
+		f.c.sendTimings.prompt = 600 * time.Millisecond
+		f.set(t, "ON_ATTACH", listed(f.cwd, statusIdle, "permission prompt"))
+		err := f.send(t, testMessage)
+		requireDialog(t, err, "permission prompt")
+		assert.NotContains(t, err.Error(), textLeft)
+	})
+	t.Run("names what claude waits for over an unrecognised screen", func(t *testing.T) {
+		t.Parallel()
+		f := newSendFixture(t)
+		f.c.sendTimings.prompt = 600 * time.Millisecond
+		f.c.environ = append(f.c.environ, "SCREEN="+recording(t, "permission-bash"))
+		f.set(t, "ON_ATTACH", listed(f.cwd, statusIdle, "permission prompt"))
+		requireDialog(t, f.send(t, testMessage), "permission prompt")
+		assert.Empty(t, f.typed(t))
+	})
+	t.Run("a box holding emoji, wide and combined text gets Enter", func(t *testing.T) {
+		t.Parallel()
+		// A ZWJ emoji, a flag of two regional indicators, a tag flag, wide
+		// CJK text and a combining mark that doesn't compose, over two lines.
+		const first, second = "\U0001f469\u200d\U0001f4bb \U0001f1eb\U0001f1f7 \U0001f3f4\U000e0067\U000e0062\U000e007f", "日本語 q\u0303 \u26a0\ufe0f"
+		const message = first + "\n" + second
+		f := newSendFixture(t)
+		f.pastes(t, message, drawn(first, "  "+second), message)
+		require.NoError(t, f.send(t, message))
+		assert.Equal(t, paste(message)+enter, f.typed(t))
+	})
+	t.Run("a message of only removed characters isn't attached", func(t *testing.T) {
+		t.Parallel()
+		f := newSendFixture(t)
+		for _, message := range []string{"\u200b", " \x1b\n"} {
+			require.ErrorIs(t, f.send(t, message), ErrBlankMessage, "%q", message)
+		}
+		assert.NoFileExists(t, lookup(f.c.environ, "ARGS"))
+	})
 	t.Run("stops when ctx ends", func(t *testing.T) {
 		t.Parallel()
 		f := newSendFixture(t)
@@ -457,6 +555,8 @@ func TestSanitize(t *testing.T) {
 		"composed past a dropped mark":   {"e\u034f\u0301", "é"},
 		"non-joiner between Latin":       {"non\u200cjoiner", "nonjoiner"},
 		"joiner between Latin":           {"ex\u200dit", "exit"},
+		"leading joiner kept":            {"\u200dab", "\u200dab"},
+		"leading non-joiners kept":       {"\u200c\u200cab", "\u200c\u200cab"},
 		"joiners between Latin":          {"a\u200c\u200db", "ab"},
 		"joiner after a composed letter": {"e\u0301\u200cx", "éx"},
 		"Persian non-joiner kept":        {"می\u200cخواهم", "می\u200cخواهم"},

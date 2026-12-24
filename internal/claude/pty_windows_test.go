@@ -49,7 +49,11 @@ func fakeClaudeMain(stdin io.Reader, stdout io.Writer, args []string) int {
 	if err := os.WriteFile(os.Getenv("ARGS"), []byte(strings.Join(args, "\n")+"\n"), 0o600); err != nil {
 		return 2
 	}
-	if err := rawConsole(stdin, stdout); err != nil {
+	dir, err := os.Getwd()
+	if err != nil || os.WriteFile(os.Getenv("ARGS")+".dir", []byte(dir), 0o600) != nil {
+		return 2
+	}
+	if err = rawConsole(stdin, stdout); err != nil {
 		return 6
 	}
 	raw, err := os.OpenFile(os.Getenv("RAW"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
@@ -174,6 +178,20 @@ func TestClient_Send_windows(t *testing.T) {
 		assert.Equal(t, pasteStart+message+pasteEnd+"\r", typed())
 		assert.Equal(t, []string{"attach", "d12c2de1"}, args())
 		assert.Less(t, time.Since(started), 25*time.Second, "hang-up didn't end the fake's 30 s sleep")
+	})
+	t.Run("attaches from the config folder, never the session's", func(t *testing.T) {
+		c, s, _, _ := windowsSendClient(t)
+		c.sendTimings.prompt = time.Minute
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		defer cancel()
+		require.NoError(t, c.Send(ctx, s, testMessage))
+		dir, err := os.ReadFile(lookup(c.environ, "ARGS") + ".dir")
+		require.NoError(t, err)
+		ran, err := os.Stat(string(dir))
+		require.NoError(t, err)
+		want, err := os.Stat(filepath.Dir(c.configFile))
+		require.NoError(t, err)
+		assert.True(t, os.SameFile(want, ran), "attached from %s", dir)
 	})
 	t.Run("a message that isn't recorded is ErrNotDelivered", func(t *testing.T) {
 		c, s, _, _ := windowsSendClient(t, "TRANSCRIPT="+filepath.Join(t.TempDir(), "elsewhere.jsonl"))

@@ -36,7 +36,7 @@ const errorHint = (error: AppError): string | null => {
     return "ws refuses a scope from inside a workspace; start the desktop app outside one.";
   }
   if (error.code === "claude_untrusted") {
-    return "ws trusts each workspace itself, so there is nothing to trust by hand. If ws couldn't trust it, fix the cause above and try again. If ws had trusted it, report this as a bug, with the output of claude --version.";
+    return "A current ws trusts each workspace itself. If the message above asks you to trust a folder by hand, that ws is older: update it, or do as the message says.";
   }
   return null;
 };

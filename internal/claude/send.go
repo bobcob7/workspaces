@@ -22,13 +22,32 @@ var ErrNotDelivered = errors.New("Claude Code didn't record the message") //noli
 // session wasn't seen at its input box (ADR 0103).
 var ErrDialogOpen = errors.New("Claude Code isn't at its prompt") //nolint:staticcheck // ST1005: "Claude Code" is a name.
 
+// ErrAttachExited means claude attach exited before Send pressed Enter.
+var ErrAttachExited = errors.New("claude attach exited before the message was sent; run it in a terminal to see why")
+
+// ErrBlankMessage means a message holds nothing but white space and the
+// characters Send removes.
+var ErrBlankMessage = errors.New("the message has no text to type")
+
+// textLeft is what a failure after the paste and before Enter adds: the
+// message may still be in the input box, where it counts as unsent text.
+const textLeft = "the text may be left in the input box"
+
 // DialogError is ErrDialogOpen with what was seen.
 type DialogError struct {
 	// Waiting is the session's waitingFor, or what else was wrong.
 	Waiting string
+	// Pasted means the message was pasted, and may be left in the box.
+	Pasted bool
 }
 
-func (e *DialogError) Error() string { return ErrDialogOpen.Error() + ": " + e.Waiting }
+func (e *DialogError) Error() string {
+	msg := ErrDialogOpen.Error() + ": " + e.Waiting
+	if e.Pasted {
+		msg += "; " + textLeft
+	}
+	return msg
+}
 
 // Is makes a DialogError match ErrDialogOpen.
 func (*DialogError) Is(target error) bool { return target == ErrDialogOpen }
@@ -100,19 +119,26 @@ func defaultSendTimings() sendTimings {
 
 // Send types message into s at its prompt, as a person replying would: it
 // runs `claude attach <id>` in a pseudo-terminal and, once the session is
-// idle or busy, waits for nothing and shows an empty input box, pastes
-// message there, checks both again and presses Enter. The message is always
+// idle or busy, has no waitingFor and shows an empty input box, pastes
+// message there, checks all of that again and presses Enter. The message is always
 // a prompt: one that Claude Code would take for a command is pasted as a
 // quotation (plainText). Then it waits until
 // the transcript records message, and closes the terminal, which detaches
 // and leaves the session running (ADRs 0047, 0103). A session not seen at
 // its prompt is a DialogError, and no further key is sent; a folder Claude
-// Code doesn't trust is ErrUntrusted; a message that isn't recorded in time
-// is ErrNotDelivered.
+// Code doesn't trust is ErrUntrusted; an attach that exits before Enter is
+// ErrAttachExited; a message with nothing to type is ErrBlankMessage; a
+// message that isn't recorded in time is ErrNotDelivered. A failure after the
+// paste and before Enter says the text may be left in the input box.
 func (c *Client) Send(ctx context.Context, s *Session, message string) error {
 	if !validID(s.ID) {
 		return fmt.Errorf("%w: %q", errBadID, s.ID)
 	}
+	message = sanitize(message)
+	if strings.TrimSpace(message) == "" {
+		return ErrBlankMessage
+	}
+	message = plainText(message)
 	if err := c.ensureVersion(ctx); err != nil {
 		return err
 	}
@@ -135,13 +161,29 @@ func (c *Client) Send(ctx context.Context, s *Session, message string) error {
 		return err
 	}
 	c.log.DebugContext(ctx, "claude", slog.Any("args", []string{"attach", s.ID}), slog.String("via", "pty"))
-	scr := newScreen(ptyCols, ptyRows)
+	scr := newScreen()
 	scr.drawnCursor = drawnCursor
 	defer func() { _ = scr.close() }()
 	defer term.hangUp(ctx, c.log, c.sendTimings.hangUp)
-	// It reads until the terminal is closed, so the terminal never fills.
-	go func() { _, _ = io.Copy(scr, term) }()
-	return c.typeMessage(ctx, now, term, scr, plainText(sanitize(message)))
+	gone := make(chan struct{})
+	// It reads until the terminal ends, so the terminal never fills. That is
+	// when claude attach exits, or hangUp closes it. The error is how this
+	// system says so (EIO on Linux), and tells no more.
+	go func() {
+		defer close(gone)
+		_, _ = io.Copy(scr, term)
+	}()
+	return c.typeMessage(ctx, now, term, scr, gone, message)
+}
+
+// exited reports whether gone, closed when claude attach's terminal ends, is.
+func exited(gone <-chan struct{}) bool {
+	select {
+	case <-gone:
+		return true
+	default:
+		return false
+	}
 }
 
 // current is the session id as claude lists it now, or ErrNoSession.
@@ -278,32 +320,18 @@ func isUnseen(r rune) bool {
 
 // typeMessage waits for s's prompt on scr, pastes message into term, presses
 // Enter once both still agree, and waits for s's transcript to record it.
-func (c *Client) typeMessage(ctx context.Context, s *Session, term io.Writer, scr *screen, message string) error {
+// gone is closed when claude attach's terminal ends.
+func (c *Client) typeMessage(ctx context.Context, s *Session, term io.Writer, scr *screen, gone <-chan struct{}, message string) error {
 	t := c.sendTimings
-	if err := c.awaitPrompt(ctx, s.ID, scr); err != nil {
+	if err := c.awaitPrompt(ctx, s.ID, scr, gone); err != nil {
 		return err
 	}
 	since := time.Now().Truncate(time.Second).Add(-time.Second)
 	if _, err := io.WriteString(term, pasteStart+message+pasteEnd); err != nil {
-		return fmt.Errorf("typing into claude attach %s: %w", s.ID, err)
+		return leftInBox(fmt.Errorf("typing into claude attach %s: %w", s.ID, err))
 	}
-	held := func() bool { return holds(scr, message) }
-	if ok, err := c.await(ctx, t.paste, func() (bool, error) { return held(), nil }); err != nil {
-		return err
-	} else if !ok {
-		return &DialogError{Waiting: waitingScreen}
-	}
-	if err := pause(ctx, t.settle); err != nil {
-		return err
-	}
-	if err := c.atPrompt(ctx, s.ID); err != nil {
-		return err
-	}
-	if !held() {
-		return &DialogError{Waiting: waitingScreen}
-	}
-	if _, err := io.WriteString(term, "\r"); err != nil {
-		return fmt.Errorf("typing into claude attach %s: %w", s.ID, err)
+	if err := c.pressEnter(ctx, s.ID, term, scr, gone, message); err != nil {
+		return leftInBox(err)
 	}
 	ok, err := c.await(ctx, t.record, func() (bool, error) { return c.Recorded(s, message, since) })
 	if err == nil && !ok {
@@ -312,12 +340,58 @@ func (c *Client) typeMessage(ctx context.Context, s *Session, term io.Writer, sc
 	return err
 }
 
+// pressEnter presses Enter on the pasted message, once scr shows it in the
+// box and session id still takes it.
+func (c *Client) pressEnter(ctx context.Context, id string, term io.Writer, scr *screen, gone <-chan struct{}, message string) error {
+	t := c.sendTimings
+	held := func() bool { return holds(scr, message) }
+	ok, err := c.await(ctx, t.paste, func() (bool, error) {
+		if exited(gone) {
+			return false, ErrAttachExited
+		}
+		return held(), nil
+	})
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return &DialogError{Waiting: waitingScreen}
+	}
+	if err := pause(ctx, t.settle); err != nil {
+		return err
+	}
+	if err := c.atPrompt(ctx, id); err != nil {
+		return err
+	}
+	if exited(gone) {
+		return ErrAttachExited
+	}
+	if !held() {
+		return &DialogError{Waiting: waitingScreen}
+	}
+	if _, err := io.WriteString(term, "\r"); err != nil {
+		return fmt.Errorf("typing into claude attach %s: %w", id, err)
+	}
+	return nil
+}
+
+// leftInBox is err, saying that the pasted text may be left in the input box.
+func leftInBox(err error) error {
+	if dialog, ok := errors.AsType[*DialogError](err); ok {
+		return &DialogError{Waiting: dialog.Waiting, Pasted: true}
+	}
+	return fmt.Errorf("%w; %s", err, textLeft)
+}
+
 // awaitPrompt waits until session id takes typed text and scr has shown an
 // empty input box for the settle time.
-func (c *Client) awaitPrompt(ctx context.Context, id string, scr *screen) error {
+func (c *Client) awaitPrompt(ctx context.Context, id string, scr *screen, gone <-chan struct{}) error {
 	t := c.sendTimings
 	var refused error
 	ok, err := c.await(ctx, t.prompt, func() (bool, error) {
+		if exited(gone) {
+			return false, ErrAttachExited
+		}
 		if !scr.ready(t.settle) {
 			return false, nil
 		}

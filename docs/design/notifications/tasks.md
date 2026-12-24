@@ -547,7 +547,7 @@ pub fn drop_secrets()
 
 ```go
 // cmd/ws/main.go, first line of main
-dropSecrets(os.Unsetenv)
+dropSecrets()
 ```
 
 - `hash-password` must still work and needs no runtime.
@@ -832,7 +832,7 @@ const answerNotice = "Your question was answered; run `ws machine inbox`"
 
 - One goroutine; workspaces one after another; each attempt limited to 60 s.
 - The `Typer` in `cli` takes `state/<id>/send.lock` as `runSend` does, finds the
-  session, calls `EnsureTrust`, routes, and sends.
+  session, and calls `typeInto`, which writes the trust, routes and sends.
 - A stopped session isn't started: check `HasProcess()`.
 - `daemon.WithPending(func() bool)` feeds `idleExit`.
 

@@ -259,16 +259,20 @@ describe("NewAgentDialog", () => {
     expect(screen.queryByRole("button", { name: "Remove api" })).not.toBeInTheDocument();
   });
 
-  it("says there is nothing to trust by hand when Claude Code refuses the workspace", async () => {
+  it("keeps the untrusted hint true beside an older ws's message asking for trust by hand", async () => {
+    const older = "Trust the workspace root once: run `claude` in /w, accept the trust prompt, then retry";
     const api = fakeApi({
       createAgent: vi.fn(async () =>
-        Promise.reject({ code: "claude_untrusted", message: "not trusted", details: { directory: "/w" } }),
+        Promise.reject({ code: "claude_untrusted", message: older, details: { directory: "/w" } }),
       ),
     });
     openDialog(api);
     await userEvent.click(screen.getByRole("button", { name: "Start agent" }));
-    expect(await screen.findByText(/nothing to trust by hand/)).toHaveTextContent("claude --version");
-    expect(screen.queryByText(/cd "\/w"/)).not.toBeInTheDocument();
+    expect(await screen.findByText(/A current ws trusts each workspace itself/)).toHaveTextContent(
+      "A current ws trusts each workspace itself. If the message above asks you to trust a folder by hand, that ws is older: update it, or do as the message says.",
+    );
+    expect(screen.queryByText(/nothing to trust by hand/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/claude --version/)).not.toBeInTheDocument();
   });
 
   it("puts a reference to an attached file in the task", async () => {
