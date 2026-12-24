@@ -98,6 +98,8 @@ type mailClient interface {
 	MailFeed(ctx context.Context, r mailapi.FeedRequest) (mailapi.Feed, error)
 	MailItem(ctx context.Context, r mailapi.ItemRequest) (mailapi.FeedItem, error)
 	MailWithdraw(ctx context.Context, r mailapi.WithdrawRequest) (mailapi.Sent, error)
+	// MailReport records what ws found out about the caller for the person.
+	MailReport(ctx context.Context, r mailapi.ReportRequest) (mailapi.Sent, error)
 	// MailRemote appends a message that crossed environments (design §4.4).
 	MailRemote(ctx context.Context, r mailapi.RemoteRequest) (mailapi.RemoteResult, error)
 }

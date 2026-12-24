@@ -4811,6 +4811,9 @@ var _ mailClient = &mailClientMock{}
 //			MailReplyFunc: func(ctx context.Context, r mailapi.ReplyRequest) (mailapi.Sent, error) {
 //				panic("mock out the MailReply method")
 //			},
+//			MailReportFunc: func(ctx context.Context, r mailapi.ReportRequest) (mailapi.Sent, error) {
+//				panic("mock out the MailReport method")
+//			},
 //			MailSendFunc: func(ctx context.Context, r mailapi.SendRequest) (mailapi.Sent, error) {
 //				panic("mock out the MailSend method")
 //			},
@@ -4853,6 +4856,9 @@ type mailClientMock struct {
 
 	// MailReplyFunc mocks the MailReply method.
 	MailReplyFunc func(ctx context.Context, r mailapi.ReplyRequest) (mailapi.Sent, error)
+
+	// MailReportFunc mocks the MailReport method.
+	MailReportFunc func(ctx context.Context, r mailapi.ReportRequest) (mailapi.Sent, error)
 
 	// MailSendFunc mocks the MailSend method.
 	MailSendFunc func(ctx context.Context, r mailapi.SendRequest) (mailapi.Sent, error)
@@ -4924,6 +4930,13 @@ type mailClientMock struct {
 			// R is the r argument value.
 			R mailapi.ReplyRequest
 		}
+		// MailReport holds details about calls to the MailReport method.
+		MailReport []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// R is the r argument value.
+			R mailapi.ReportRequest
+		}
 		// MailSend holds details about calls to the MailSend method.
 		MailSend []struct {
 			// Ctx is the ctx argument value.
@@ -4961,6 +4974,7 @@ type mailClientMock struct {
 	lockMailReceipt  sync.RWMutex
 	lockMailRemote   sync.RWMutex
 	lockMailReply    sync.RWMutex
+	lockMailReport   sync.RWMutex
 	lockMailSend     sync.RWMutex
 	lockMailWait     sync.RWMutex
 	lockMailWatch    sync.RWMutex
@@ -5252,6 +5266,42 @@ func (mock *mailClientMock) MailReplyCalls() []struct {
 	mock.lockMailReply.RLock()
 	calls = mock.calls.MailReply
 	mock.lockMailReply.RUnlock()
+	return calls
+}
+
+// MailReport calls MailReportFunc.
+func (mock *mailClientMock) MailReport(ctx context.Context, r mailapi.ReportRequest) (mailapi.Sent, error) {
+	if mock.MailReportFunc == nil {
+		panic("mailClientMock.MailReportFunc: method is nil but mailClient.MailReport was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		R   mailapi.ReportRequest
+	}{
+		Ctx: ctx,
+		R:   r,
+	}
+	mock.lockMailReport.Lock()
+	mock.calls.MailReport = append(mock.calls.MailReport, callInfo)
+	mock.lockMailReport.Unlock()
+	return mock.MailReportFunc(ctx, r)
+}
+
+// MailReportCalls gets all the calls that were made to MailReport.
+// Check the length with:
+//
+//	len(mockedmailClient.MailReportCalls())
+func (mock *mailClientMock) MailReportCalls() []struct {
+	Ctx context.Context
+	R   mailapi.ReportRequest
+} {
+	var calls []struct {
+		Ctx context.Context
+		R   mailapi.ReportRequest
+	}
+	mock.lockMailReport.RLock()
+	calls = mock.calls.MailReport
+	mock.lockMailReport.RUnlock()
 	return calls
 }
 

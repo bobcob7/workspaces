@@ -1,12 +1,15 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -350,5 +353,63 @@ func TestApp_runMachineResultMessage(t *testing.T) {
 		rec, err := machine.NewStore(e.app.paths.State).Read("boss", "plan")
 		require.NoError(t, err)
 		require.NotNil(t, rec.Result)
+	})
+}
+
+func TestApp_runMachineResultLoopReport(t *testing.T) {
+	reports := func(t *testing.T, e *mockedApp) []mail.Entry {
+		t.Helper()
+		got, err := e.mail.Query(t.Context(), "boss", mail.Query{Party: mail.PartyWS})
+		require.NoError(t, err)
+		return got
+	}
+	// loopMailbox serves the mailbox with boss's run mark where the daemon's
+	// mail tree reads it: the state directory, not the loop data of newRunRootApp.
+	loopMailbox := func(t *testing.T, e *mockedApp) {
+		t.Helper()
+		withMailbox(t, e)
+		require.NoError(t, loop.NewDataStore(e.app.paths.State).WriteRunMark("boss", loop.RunMark{Loop: "deps-bump", StartedAt: testNow()}))
+	}
+	t.Run("a loop run's BLOCKED tells the person its question", func(t *testing.T) {
+		e := newRunRootApp(t, true)
+		loopMailbox(t, e)
+		require.NoError(t, e.app.runMachineResult("blocked", writeReportFile(t, []byte("Which version?")), ""))
+		got := reports(t, e)
+		require.Len(t, got, 1)
+		m := got[0]
+		assert.Equal(t, mail.KindNote, m.Kind)
+		assert.Equal(t, mail.Party{Kind: mail.PartyWS, Workspace: "boss"}, m.From)
+		assert.Equal(t, mail.Party{Kind: mail.PartyPerson}, m.To)
+		assert.Equal(t, "Loop deps-bump is blocked", m.Subject)
+		assert.Equal(t, "Which version?", m.Body)
+		assert.JSONEq(t, `{"type":"loop_blocked","loop":"deps-bump"}`, string(m.Data))
+	})
+	t.Run("PASS and FAIL report nothing", func(t *testing.T) {
+		for _, v := range []string{"pass", "fail"} {
+			e := newRunRootApp(t, true)
+			withMailbox(t, e)
+			require.NoError(t, e.app.runMachineResult(v, "", ""))
+			assert.Empty(t, reports(t, e), v)
+		}
+	})
+	t.Run("the question is cut to the body limit, on a character boundary", func(t *testing.T) {
+		e := newRunRootApp(t, true)
+		loopMailbox(t, e)
+		question := strings.Repeat("é", mail.MaxBodyBytes) // two bytes each: the cut falls inside one
+		require.NoError(t, e.app.runMachineResult("blocked", writeReportFile(t, []byte(question)), ""))
+		got := reports(t, e)
+		require.Len(t, got, 1)
+		assert.Len(t, got[0].Body, mail.MaxBodyBytes)
+		assert.True(t, utf8.ValidString(got[0].Body))
+	})
+	t.Run("a daemon that can't be reached is a warning, and the result stands", func(t *testing.T) {
+		e := newRunRootApp(t, true)
+		e.app.global.json = true
+		e.app.dialMail = func(context.Context, bool) (mailClient, error) { return nil, errors.New("no daemon") }
+		require.NoError(t, e.app.runMachineResult("blocked", writeReportFile(t, []byte("Which?")), ""))
+		var got machineResultJSON
+		require.NoError(t, json.Unmarshal(e.stdout.Bytes(), &got))
+		assert.Equal(t, "BLOCKED", got.Result.Verdict)
+		assert.Contains(t, strings.Join(got.Warnings, "\n"), "loop deps-bump is blocked")
 	})
 }

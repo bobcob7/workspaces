@@ -123,3 +123,11 @@ func (c *Client) MailWithdraw(ctx context.Context, r mailapi.WithdrawRequest) (m
 	err := c.do(ctx, "POST", "/v1/mail/withdraw", r, &out)
 	return out, err
 }
+
+// MailReport records what ws found out about the caller for the person, such
+// as a loop run's block (POST /v1/mail/report).
+func (c *Client) MailReport(ctx context.Context, r mailapi.ReportRequest) (mailapi.Sent, error) { //nolint:gocritic // hugeParam: the request is passed by value (design §4.9).
+	var out mailapi.Sent
+	err := c.do(ctx, "POST", "/v1/mail/report", r, &out)
+	return out, err
+}
