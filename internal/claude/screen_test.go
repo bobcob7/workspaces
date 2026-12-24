@@ -123,3 +123,46 @@ func TestClassifyScreen(t *testing.T) {
 		assert.Equal(t, tc.want, classifyScreen(tc.lines, tc.row), name)
 	}
 }
+
+func TestScreen_Write_sequences(t *testing.T) {
+	t.Parallel()
+	rule := strings.Repeat("─", ptyCols)
+	box := "\x1b[1;1H" + rule + "\x1b[2;1H❯\u00a0\x1b[3;1H" + rule + "\x1b[2;3H"
+	feed := func(t *testing.T, output string, size int) *screen {
+		t.Helper()
+		s := newScreen(ptyCols, ptyRows)
+		t.Cleanup(func() { _ = s.close() })
+		for chunk := range slices.Chunk([]byte(output), size) {
+			n, err := s.Write(chunk)
+			require.NoError(t, err)
+			require.Equal(t, len(chunk), n)
+		}
+		return s
+	}
+	// "✳" holds the byte 0x9C, which the emulator takes for the end of the title.
+	for name, title := range map[string]string{
+		"a title ending in BEL": "\x1b]0;✳ ok\x07",
+		"a title ending in ST":  "\x1b]0;✳ ok\x1b\\",
+		"an abandoned title":    "\x1b]0;✳ ok\x18",
+		"a title cut by CSI":    "\x1b]0;✳ ok\x1b[2;3H",
+	} {
+		t.Run(name+" doesn't reach the box", func(t *testing.T) {
+			t.Parallel()
+			for _, size := range []int{1, 7, 4096} {
+				s := feed(t, box+title, size)
+				assert.Equal(t, screenReady, s.state(), "chunks of %d", size)
+			}
+		})
+	}
+	t.Run("text after a title is drawn", func(t *testing.T) {
+		t.Parallel()
+		s := feed(t, box+"\x1b]0;✳ ok\x07hi", 1)
+		assert.Equal(t, screenTyped, s.state())
+	})
+	t.Run("the dim box of a starting session isn't ready", func(t *testing.T) {
+		t.Parallel()
+		// As 2.1.358 drew it while waking a stopped session.
+		s := feed(t, "\x1b[2m"+rule+"\x1b[0m\r\r\n\x1b[2m❯\x1b[0m\r\r\n\x1b[2m"+rule+"\x1b[0m\r\r\n\x1b[2m  Session is starting\x1b[0m\x1b[2;3H", 4096)
+		assert.Equal(t, screenOther, s.state())
+	})
+}

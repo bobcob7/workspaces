@@ -75,6 +75,8 @@ func isBottomRule(line string) bool {
 type screen struct {
 	mu   sync.Mutex
 	term *vt.Emulator
+	// titles drops what the emulator mustn't see.
+	titles oscFilter
 	// last is the state after the latest write, and since when it began.
 	last  screenState
 	since time.Time
@@ -91,11 +93,13 @@ func newScreen(cols, rows int) *screen { //nolint:unparam // the terminal's size
 func (s *screen) Write(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	n, err := s.term.Write(p)
+	if _, err := s.term.Write(s.titles.strip(p)); err != nil {
+		return 0, err
+	}
 	if now := classifyScreen(s.linesLocked()); now != s.last {
 		s.last, s.since = now, time.Now()
 	}
-	return n, err
+	return len(p), nil
 }
 
 func (s *screen) state() screenState {
@@ -162,4 +166,51 @@ func (s *screen) overPlaceholder(cell *uv.Cell, x, y int) bool {
 		dim = true
 	}
 	return dim
+}
+
+// oscFilter drops operating system commands, such as the window title, from
+// a terminal's output: they draw nothing, and the emulator ends one at the
+// byte 0x9C inside a character such as "✳", then draws the rest of the title
+// where the cursor is, in the input box.
+type oscFilter struct {
+	// escape is an ESC seen but not passed on, and inside is being within a
+	// command; both carry over to the next write.
+	escape, inside bool
+}
+
+const (
+	esc = 0x1b
+	bel = 0x07
+	can = 0x18
+	sub = 0x1a
+)
+
+// strip is p without the commands, or parts of them, it holds.
+func (f *oscFilter) strip(p []byte) []byte {
+	out := make([]byte, 0, len(p)+1)
+	for _, b := range p {
+		switch {
+		case f.escape:
+			f.escape = false
+			switch {
+			case b == ']':
+				f.inside = true
+			case f.inside && b == '\\':
+				f.inside = false
+			case b == esc:
+				f.inside, f.escape = false, true
+				out = append(out, esc)
+			default:
+				f.inside = false
+				out = append(out, esc, b)
+			}
+		case b == esc:
+			f.escape = true
+		case !f.inside:
+			out = append(out, b)
+		case b == bel || b == can || b == sub:
+			f.inside = false
+		}
+	}
+	return out
 }
