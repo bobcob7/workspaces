@@ -345,3 +345,22 @@ func TestClient_Recorded_pasted(t *testing.T) {
 		}
 	}
 }
+
+func TestClient_Recorded_pastedPlain(t *testing.T) {
+	t.Parallel()
+	const message = "fix the login"
+	for name, tc := range map[string]struct {
+		body string
+		want bool
+	}{
+		"the message":       {message, true},
+		"extra text after":  {message + " and more", false},
+		"extra text before": {"please " + message, false},
+	} {
+		c, s, path := transcriptClient(t)
+		writeTranscript(t, path, enqueueLine("enqueue", "2026-10-28T23:31:00Z", wrapped(tc.body)))
+		got, err := c.Recorded(s, message, time.Time{})
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, got, name)
+	}
+}

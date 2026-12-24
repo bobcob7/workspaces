@@ -333,6 +333,31 @@ func TestTyping(t *testing.T) {
 		e.gateway.release()
 		require.Eventually(t, func() bool { return e.gateway.saw("queued while you work") }, typingWait, 100*time.Millisecond)
 	})
+	t.Run("a message that reads as a command arrives as plain text", func(t *testing.T) {
+		e := newTypingEnv(t)
+		s := e.start(t, "hello")
+		e.waitFor(t, "idle", "")
+		// Typed as they are, these run a shell command, open a panel or end
+		// the session.
+		for _, message := range []string{
+			"!touch armed-by-ws",
+			"\u200b!touch armed-by-ws",
+			"/help",
+			"\n  /clear",
+			"exit",
+			" :wq!",
+			"!touch armed-by-ws " + long,
+			"a zero\u200bwidth space",
+		} {
+			require.NoError(t, e.client.Send(t.Context(), s, message), "%.40q", message)
+			e.waitFor(t, "idle", "")
+		}
+		assert.NoFileExists(t, filepath.Join(e.work, "armed-by-ws"))
+		for _, entry := range e.userEntries(t, s) {
+			assert.NotContains(t, entry, "<bash-input>")
+			assert.NotContains(t, entry, "<command-name>")
+		}
+	})
 	t.Run("text a person left in the box is left alone", func(t *testing.T) {
 		e := newTypingEnv(t)
 		s := e.start(t, "hello")

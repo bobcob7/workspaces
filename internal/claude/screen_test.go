@@ -166,3 +166,43 @@ func TestScreen_Write_sequences(t *testing.T) {
 		assert.Equal(t, screenOther, s.state())
 	})
 }
+
+func TestScreen_ready(t *testing.T) {
+	t.Parallel()
+	t.Run("counts from when the box last became empty", func(t *testing.T) {
+		t.Parallel()
+		s := newScreen(ptyCols, ptyRows)
+		defer func() { _ = s.close() }()
+		const settle = 500 * time.Millisecond
+		for _, output := range []string{drawn(""), drawn("text"), drawn("")} {
+			time.Sleep(settle)
+			_, err := s.Write([]byte(output))
+			require.NoError(t, err)
+		}
+		assert.False(t, s.ready(settle))
+		assert.Eventually(t, func() bool { return s.ready(settle) }, 20*time.Second, 10*time.Millisecond)
+	})
+}
+
+func TestScreen_overPlaceholder(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		text, box string
+		want      screenState
+	}{
+		"a cursor over dim text":                  {"\x1b[7mT\x1b[27m\x1b[2mry this\x1b[22m", "\u00a0", screenReady},
+		"a reverse cell with nothing after it":    {"\x1b[7mx\x1b[27m", "\u00a0x", screenTyped},
+		"a reverse cell followed by normal text":  {"\x1b[7ma\x1b[27mbc", "\u00a0abc", screenTyped},
+		"a reverse cell, dim text and more input": {"\x1b[7ma\x1b[27m\x1b[2mb\x1b[22mc", "\u00a0a c", screenTyped},
+		"a plain cell followed by dim text":       {"a\x1b[2mry this\x1b[22m", "\u00a0a", screenTyped},
+	} {
+		s := newScreen(ptyCols, ptyRows)
+		// The cursor goes back to the box's first cell.
+		_, err := s.Write([]byte(drawn("") + tc.text + "\x1b[11;3H"))
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, s.state(), name)
+		box, _ := s.box()
+		assert.Equal(t, tc.box, box, name)
+		require.NoError(t, s.close())
+	}
+}

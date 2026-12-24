@@ -23,7 +23,11 @@ import (
 // then on if set, and draws $SCREEN. With $PASTE it then takes that many
 // bytes, lists $THEN_AGENTS if set, draws $THEN and, 0.3 s on, $LATER,
 // takes one more byte and adds $ENTRY to $TRANSCRIPT. Everything typed goes to $RAW.
-const fakeAttach = `if [ "$1" = agents ]; then exec cat "$AGENTS"; fi
+// With $ON_AGENTS, agents draws it on attach's terminal once attach runs.
+const fakeAttach = `if [ "$1" = agents ]; then
+  [ -z "$ON_AGENTS" ] || [ ! -s "$TTY" ] || { cat "$ON_AGENTS" > "$(cat "$TTY")"; sleep 0.3; }
+  exec cat "$AGENTS"
+fi
 printf '%s\n' "$@" > "$ARGS"
 tty > "$TTY"
 pwd > "$DIR"
@@ -209,6 +213,22 @@ func TestClient_Send(t *testing.T) {
 		assert.Equal(t, paste(clean)+enter, got)
 		assert.Equal(t, 1, strings.Count(got, pasteEnd))
 		assert.Equal(t, 1, strings.Count(got, enter))
+	})
+	t.Run("a message that would switch the box's mode is pasted as plain text", func(t *testing.T) {
+		t.Parallel()
+		f := newSendFixture(t)
+		const plain = "> !touch x"
+		f.pastes(t, plain, drawn(plain), plain)
+		require.NoError(t, f.send(t, "\u200b!touch x"))
+		assert.Equal(t, paste(plain)+enter, f.typed(t))
+	})
+	t.Run("a dialog drawn while claude lists the sessions gets no paste", func(t *testing.T) {
+		t.Parallel()
+		f := newSendFixture(t)
+		f.c.sendTimings.prompt = 600 * time.Millisecond
+		f.c.environ = append(f.c.environ, "ON_AGENTS="+recording(t, "permission-bash"))
+		require.ErrorIs(t, f.send(t, testMessage), ErrDialogOpen)
+		assert.Empty(t, f.typed(t))
 	})
 	t.Run("a long paste shown as a placeholder gets Enter", func(t *testing.T) {
 		t.Parallel()
@@ -414,10 +434,45 @@ func TestSanitize(t *testing.T) {
 		"lone CR becomes LF":             {"a\rb", "a\nb"},
 		"CRLF becomes one LF":            {"a\r\nb", "a\nb"},
 		"CR CR LF becomes two LFs":       {"a\r\r\nb", "a\n\nb"},
+		"zero width space dropped":       {"a\u200bb", "ab"},
+		"byte order mark dropped":        {"\ufeffab", "ab"},
+		"soft hyphen dropped":            {"a\u00adb", "ab"},
+		"bidi override dropped":          {"a\u202eb", "ab"},
+		"line separator becomes LF":      {"a\u2028b\u2029c", "a\nb\nc"},
+		"emoji joiner kept":              {"👩\u200d💻", "👩\u200d💻"},
+		"non-joiner kept":                {"a\u200cb", "a\u200cb"},
+		"flag tags kept":                 {"🏴\U000e0067\U000e007f", "🏴\U000e0067\U000e007f"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			assert.Equal(t, tc.want, sanitize(tc.in))
 		})
+	}
+}
+
+func TestPlainText(t *testing.T) {
+	t.Parallel()
+	for name, in := range map[string]string{
+		"shell mode":                 "!touch x",
+		"a slash command":            "/help",
+		"a command after a space":    "  /help",
+		"a command after a line":     "\n/help",
+		"a command after a tab":      "\t!ls",
+		"an ideographic space":       "\u3000/help",
+		"an invisible filler":        "\u3164!ls",
+		"a joiner":                   "\u200d/clear",
+		"a blank braille cell":       "\u2800/clear",
+		"exit":                       "exit",
+		"quit with space around":     " quit\n",
+		"vi's quit":                  ":q",
+		"vi's forced quit":           ":q!",
+		"vi's write and quit":        ":wq",
+		"vi's forced write and quit": ":wq!",
+		"exit split by a filler":     "ex\u3164it",
+	} {
+		assert.Equal(t, "> "+in, plainText(in), name)
+	}
+	for _, in := range []string{"", "hello", "exit now", "do not quit", "Exit the loop", "a /help", "stop!", "#1", "&co", "?", "> /help", "！x"} {
+		assert.Equal(t, in, plainText(in))
 	}
 }

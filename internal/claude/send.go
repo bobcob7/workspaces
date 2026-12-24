@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"log/slog"
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // ErrNotDelivered means a message typed into a session wasn't recorded in
@@ -99,7 +99,9 @@ func defaultSendTimings() sendTimings {
 // Send types message into s at its prompt, as a person replying would: it
 // runs `claude attach <id>` in a pseudo-terminal and, once the session is
 // idle or busy, waits for nothing and shows an empty input box, pastes
-// message there, checks both again and presses Enter. Then it waits until
+// message there, checks both again and presses Enter. The message is always
+// a prompt: one that Claude Code would take for a command is pasted as a
+// quotation (plainText). Then it waits until
 // the transcript records message, and closes the terminal, which detaches
 // and leaves the session running (ADRs 0047, 0103). A session not seen at
 // its prompt is a DialogError, and no further key is sent; a folder Claude
@@ -119,7 +121,7 @@ func (c *Client) Send(ctx context.Context, s *Session, message string) error {
 	if now.WaitingFor != "" {
 		return &DialogError{Waiting: now.WaitingFor}
 	}
-	trusted, err := c.folderTrusted(now.Cwd)
+	trusted, err := c.Trusted(now.Cwd)
 	if err != nil {
 		return err
 	}
@@ -136,7 +138,7 @@ func (c *Client) Send(ctx context.Context, s *Session, message string) error {
 	defer term.hangUp(ctx, c.log, c.sendTimings.hangUp)
 	// It reads until the terminal is closed, so the terminal never fills.
 	go func() { _, _ = io.Copy(scr, term) }()
-	return c.typeMessage(ctx, now, term, scr, sanitize(message))
+	return c.typeMessage(ctx, now, term, scr, plainText(sanitize(message)))
 }
 
 // current is the session id as claude lists it now, or ErrNoSession.
@@ -168,35 +170,75 @@ func (c *Client) atPrompt(ctx context.Context, id string) error {
 	return nil
 }
 
-// folderTrusted reports whether dir itself is trusted in Claude Code's
-// global config.
-func (c *Client) folderTrusted(dir string) (bool, error) {
-	if c.configFile == "" {
-		return false, errors.New("reading a directory's trust: neither CLAUDE_CONFIG_DIR nor HOME is set")
-	}
-	cfg, err := readConfig(c.configFile)
-	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("reading the trust of %s: %w", dir, err)
-	}
-	return trusted(cfg.projects[resolved(dir)]), nil
+// sanitize is message with line breaks as LF, every control character
+// removed except LF and tab, and every format character removed except those
+// emoji and words need. ESC, a stray CR, DEL and the C1 range would otherwise
+// be typed as keystrokes, and ESC[201~ would end the bracketed paste early.
+// Claude Code drops the format characters itself, so the box and the
+// transcript wouldn't hold the message as typed.
+func sanitize(message string) string {
+	message = lineBreaks.Replace(message)
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\t' || isJoiner(r):
+			return r
+		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r):
+			return -1
+		}
+		return r
+	}, message)
 }
 
-// sanitize is message with line breaks as LF and every control character
-// removed except LF and tab: ESC, a stray CR, DEL and the C1 range would
-// otherwise be typed as keystrokes, and ESC[201~ would end the bracketed
-// paste early.
-func sanitize(message string) string {
-	message = strings.ReplaceAll(message, "\r\n", "\n")
-	message = strings.ReplaceAll(message, "\r", "\n")
-	return strings.Map(func(r rune) rune {
-		if r == '\n' || r == '\t' || (r >= 0x20 && r != 0x7f && (r < 0x80 || r > 0x9f)) {
-			return r
+// lineBreaks spells every line break as LF.
+var lineBreaks = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u2028", "\n", "\u2029", "\n")
+
+// isJoiner reports whether r is a format character that changes how its
+// neighbours are drawn: the joiners, and the tags that spell a flag.
+func isJoiner(r rune) bool {
+	return r == '\u200c' || r == '\u200d' || (r >= 0xe0020 && r <= 0xe007f)
+}
+
+// quotePrefix makes a message that would be a command a prompt: a space
+// does for "!" alone, since Claude Code trims one before a slash command or
+// an exit word (2.1.358).
+const quotePrefix = "> "
+
+// isExitWord reports whether Claude Code ends the session when the box holds
+// only word (2.1.358).
+func isExitWord(word string) bool {
+	switch word {
+	case "exit", "quit", ":q", ":q!", ":wq", ":wq!":
+		return true
+	}
+	return false
+}
+
+// plainText is message as Claude Code takes it for a prompt. One that starts
+// with "!" turns the box into a shell, one that starts with "/" runs a
+// command, and an exit word ends the session, so those get quotePrefix. They
+// are looked for with every unseen character left out, as Claude Code drops
+// many of them.
+func plainText(message string) string {
+	seen := strings.TrimSpace(strings.Map(func(r rune) rune {
+		if isUnseen(r) {
+			return -1
 		}
-		return -1
-	}, message)
+		return r
+	}, message))
+	if strings.HasPrefix(seen, "!") || strings.HasPrefix(seen, "/") || isExitWord(seen) {
+		return quotePrefix + message
+	}
+	return message
+}
+
+// isUnseen reports whether r draws nothing and isn't white space: format,
+// private and unassigned characters, fillers, variation selectors and the
+// blank braille cell.
+func isUnseen(r rune) bool {
+	if unicode.IsSpace(r) {
+		return false
+	}
+	return !unicode.IsGraphic(r) || r == '\u2800' || unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
 }
 
 // typeMessage waits for s's prompt on scr, pastes message into term, presses
