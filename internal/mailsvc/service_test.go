@@ -25,6 +25,17 @@ type fakeTree struct {
 	granters map[string][2]string // root -> {workspace, environment}
 	loops    map[string]bool
 	hidden   map[string]bool
+	// snapshots counts Snapshot calls; snapshotErr, when set, fails them.
+	snapshots   int
+	snapshotErr error
+}
+
+func (f *fakeTree) Snapshot() (TreeView, error) {
+	f.snapshots++
+	if f.snapshotErr != nil {
+		return nil, f.snapshotErr
+	}
+	return f, nil
 }
 
 // newTree: boss > kid > grand; boss > kid2 > cousin; other (another tree).

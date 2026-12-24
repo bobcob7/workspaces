@@ -26,4 +26,17 @@ func TestFeedItem(t *testing.T) {
 		require.NoError(t, err)
 		assert.JSONEq(t, `{"id":"m-1","workspace":"","workspace_name":"","type":"question","via":"person","title":"","body":"","truncated":false,"options":[],"quiet":false,"open":true,"closed":null,"created_at":"0001-01-01T00:00:00Z","closed_at":null,"answer":null,"blocked":null,"untrusted":null}`, string(b))
 	})
+	t.Run("the members of an answer, a blocked action and an untrusted folder", func(t *testing.T) {
+		b, err := json.Marshal(FeedItem{
+			Answer:    &FeedAnswer{Text: "t", By: "person", Delivery: DeliveryHeld, HeldReason: "h"},
+			Blocked:   &FeedBlocked{Tool: "Bash", Command: "c", Reason: "r", Allow: true, AllowRefused: "n", Delivery: "d", HeldReason: "h", Question: "q", Answer: "a"},
+			Untrusted: &FeedUntrusted{Directory: "/d", Reason: "r"},
+		})
+		require.NoError(t, err)
+		var got map[string]any
+		require.NoError(t, json.Unmarshal(b, &got))
+		assert.Equal(t, map[string]any{"text": "t", "at": "0001-01-01T00:00:00Z", "by": "person", "delivery": "held", "held_reason": "h"}, got["answer"])
+		assert.Equal(t, map[string]any{"tool": "Bash", "command": "c", "reason": "r", "allow": true, "allow_refused": "n", "delivery": "d", "held_reason": "h", "question": "q", "answer": "a"}, got["blocked"])
+		assert.Equal(t, map[string]any{"directory": "/d", "reason": "r"}, got["untrusted"])
+	})
 }

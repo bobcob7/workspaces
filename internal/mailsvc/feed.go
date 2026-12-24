@@ -44,7 +44,10 @@ func (s *Service) Feed(ctx context.Context, c Identity, r mailapi.FeedRequest) (
 	defer poll.done()
 	for {
 		changed := s.changes.ChangedAny()
-		snap := s.snapshot(ctx)
+		snap, err := s.snapshot(ctx)
+		if err != nil {
+			return mailapi.Feed{}, err
+		}
 		out, err := snap.feed()
 		if err != nil {
 			return mailapi.Feed{}, s.readError(err)
@@ -70,7 +73,10 @@ func (s *Service) Item(ctx context.Context, c Identity, r mailapi.ItemRequest) (
 	if err := s.personOnly(c); err != nil {
 		return mailapi.FeedItem{}, err
 	}
-	snap := s.snapshot(ctx)
+	snap, err := s.snapshot(ctx)
+	if err != nil {
+		return mailapi.FeedItem{}, err
+	}
 	for i := range snap.found {
 		if f := &snap.found[i]; f.entry.ID == r.ID {
 			return f.item(), nil
@@ -125,18 +131,25 @@ type found struct {
 
 // snapshot is the feed as it is at one time.
 type snapshot struct {
+	tree     TreeView
 	now      time.Time
 	found    []found
 	warnings []string
 	// next is when the next child's question turns personAfter old; zero if none.
-	next  time.Time
-	infos map[string]*WorkspaceInfo // by workspace; nil for a removed one
+	next time.Time
 }
 
-// snapshot reads every tree. One that can't be read is a warning.
-func (s *Service) snapshot(ctx context.Context) *snapshot {
-	snap := &snapshot{now: s.clock().UTC(), warnings: []string{}, infos: map[string]*WorkspaceInfo{}}
-	for _, root := range s.tree.Roots() {
+// snapshot reads every tree. One whose mail can't be read is a warning. A
+// failed listing of the workspaces is an error: an empty feed would say that
+// every item is gone.
+func (s *Service) snapshot(ctx context.Context) (*snapshot, error) {
+	tree, err := s.tree.Snapshot()
+	if err != nil {
+		s.log.Error("listing workspaces for the feed failed", "error", err)
+		return nil, &mailapi.Error{Code: mailapi.CodeInternal, Message: "the workspaces could not be listed", Err: err}
+	}
+	snap := &snapshot{tree: tree, now: s.clock().UTC(), warnings: []string{}}
+	for _, root := range tree.Roots() {
 		if err := s.collect(ctx, root, snap); err != nil {
 			snap.warnings = append(snap.warnings, "the mail of "+root+" could not be read")
 		}
@@ -150,7 +163,7 @@ func (s *Service) snapshot(ctx context.Context) *snapshot {
 		}
 		return cmp.Or(y.entry.CreatedAt.Compare(x.entry.CreatedAt), strings.Compare(x.entry.ID, y.entry.ID))
 	})
-	return snap
+	return snap, nil
 }
 
 // collect adds root's items to snap.
@@ -193,12 +206,12 @@ func (s *Service) add(snap *snapshot, e *mail.Entry, byID map[string]*mail.Entry
 		if !f.open && f.closedAt.Before(due) {
 			return // closed before the person could see it
 		}
-		if !s.askedAncestor(e) {
+		if !askedAncestor(snap.tree, e) {
 			return
 		}
 	}
-	info := s.info(snap, e.From.Workspace)
-	if info == nil {
+	info, ok := snap.tree.Describe(e.From.Workspace)
+	if !ok {
 		return
 	}
 	if via == mailapi.ViaChild && f.open && snap.now.Before(due) {
@@ -207,20 +220,8 @@ func (s *Service) add(snap *snapshot, e *mail.Entry, byID map[string]*mail.Entry
 		}
 		return
 	}
-	f.info = *info
+	f.info = info
 	snap.found = append(snap.found, f)
-}
-
-// info describes workspace ws once per snapshot; nil for a removed one.
-func (s *Service) info(snap *snapshot, ws string) *WorkspaceInfo {
-	got, ok := snap.infos[ws]
-	if !ok {
-		if d, exists := s.tree.Describe(ws); exists {
-			got = &d
-		}
-		snap.infos[ws] = got
-	}
-	return got
 }
 
 // closing says why and when e stopped being open; "" while it is. A question

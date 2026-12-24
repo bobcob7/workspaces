@@ -33,10 +33,20 @@ type Tree interface {
 	// Granter is the workspace elsewhere that started the tree rooted at root
 	// (the controller's side of a remote tree); ok is false when nothing did.
 	Granter(root string) (workspace, environment string, ok bool)
-	// Roots are the workspaces of this machine that nothing on it started.
-	Roots() []string
 	// LoopRun is whether id is the root workspace of a scheduled loop run.
 	LoopRun(id string) bool
+	// Snapshot is the tree as one listing of the workspaces has it, for a
+	// caller that asks about many of them.
+	Snapshot() (TreeView, error)
+}
+
+// TreeView is a Tree at one moment: every answer comes from the same listing,
+// so asking costs no further reads. It is for one goroutine.
+type TreeView interface {
+	// Roots are the workspaces of this machine that nothing on it started.
+	Roots() []string
+	// Relation is Tree.Relation.
+	Relation(from, to string) (relation string, ok bool)
 	// Describe is what is shown of workspace id; ok is false for an unknown one.
 	Describe(id string) (WorkspaceInfo, bool)
 }

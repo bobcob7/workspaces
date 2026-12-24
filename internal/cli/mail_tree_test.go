@@ -1,15 +1,21 @@
 package cli
 
 import (
+	"encoding/json/v2"
+	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bobcob7/workspaces/internal/loop"
+	"github.com/bobcob7/workspaces/internal/mail"
+	"github.com/bobcob7/workspaces/internal/mailapi"
 	"github.com/bobcob7/workspaces/internal/mailsvc"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
@@ -33,8 +39,18 @@ func TestMailTree_person(t *testing.T) {
 	require.NoError(t, data.WriteRunMark("kid", loop.RunMark{Loop: "deps"}))
 	require.NoError(t, os.MkdirAll(filepath.Join(state, "bad"), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(state, "bad", "loop.toml"), []byte("version = 99\n"), 0o600))
+	view, err := tree.Snapshot()
+	require.NoError(t, err)
 	t.Run("Roots are the roots on this machine", func(t *testing.T) {
-		assert.Equal(t, []string{"boss", "run", "bad"}, tree.Roots())
+		assert.Equal(t, []string{"boss", "run", "bad"}, view.Roots())
+	})
+	t.Run("Relation is the tree's", func(t *testing.T) {
+		for _, c := range [][2]string{{"kid", "boss"}, {"boss", "kid"}, {"kid", "run"}, {"nobody", "boss"}} {
+			want, wantOK := tree.Relation(c[0], c[1])
+			got, ok := view.Relation(c[0], c[1])
+			assert.Equal(t, want, got, c)
+			assert.Equal(t, wantOK, ok, c)
+		}
 	})
 	t.Run("LoopRun is a root with a run mark", func(t *testing.T) {
 		assert.True(t, tree.LoopRun("run"))
@@ -46,13 +62,104 @@ func TestMailTree_person(t *testing.T) {
 		assert.True(t, tree.LoopRun("bad"))
 	})
 	t.Run("Describe reads the record", func(t *testing.T) {
-		got, ok := tree.Describe("boss")
+		got, ok := view.Describe("boss")
 		assert.True(t, ok)
 		assert.Equal(t, mailsvc.WorkspaceInfo{Name: "Fix login", Hidden: true}, got)
-		got, ok = tree.Describe("kid")
+		got, ok = view.Describe("kid")
 		assert.True(t, ok)
 		assert.Equal(t, mailsvc.WorkspaceInfo{Parent: "boss"}, got)
-		_, ok = tree.Describe("nobody")
+		_, ok = view.Describe("nobody")
 		assert.False(t, ok)
 	})
+}
+
+// recordedTree is a mailTree over a real workspace store with n workspaces in
+// threes, a root and two children. Each root has notes to the person and each
+// child asks its parent asks times.
+func recordedTree(tb testing.TB, n, notes, asks int) (mailTree, *mailsvc.Service) {
+	tb.Helper()
+	dir := tb.TempDir()
+	root, state := filepath.Join(dir, "workspaces"), filepath.Join(dir, "state")
+	log := slog.New(slog.DiscardHandler)
+	for i := range n {
+		id, parent := fmt.Sprintf("ws-%04d", i), ""
+		if i%3 != 0 {
+			parent = fmt.Sprintf("parent = %q\n", fmt.Sprintf("ws-%04d", i-i%3))
+		}
+		path := filepath.Join(root, id)
+		require.NoError(tb, os.MkdirAll(path, 0o700))
+		require.NoError(tb, os.MkdirAll(filepath.Join(state, id), 0o700))
+		record := fmt.Sprintf("version = 3\nid = %q\npath = %q\ncreated_at = 2026-12-01T00:00:00Z\n%s", id, path, parent)
+		require.NoError(tb, os.WriteFile(filepath.Join(state, id, "workspace.toml"), []byte(record), 0o600))
+	}
+	asked := time.Now().Add(-time.Hour)
+	for i := 0; i < n; i += 3 {
+		boss := fmt.Sprintf("ws-%04d", i)
+		var lines []byte
+		seq := 0
+		add := func(kind mail.Kind, from string, to mail.Party) {
+			seq++
+			line, err := json.Marshal(map[string]any{"message": mail.Message{
+				V: mail.Version, ID: fmt.Sprintf("m-%s-%d", boss, seq), Seq: int64(seq), Kind: kind,
+				From: mail.Party{Kind: mail.PartyAgent, Workspace: from}, To: to, Body: "some text", CreatedAt: asked,
+			}})
+			require.NoError(tb, err)
+			lines = append(append(lines, line...), '\n')
+		}
+		for range notes {
+			add(mail.KindNote, boss, mail.Party{Kind: mail.PartyPerson})
+		}
+		for kid := i + 1; kid < min(i+3, n); kid++ {
+			for range asks {
+				add(mail.KindQuestion, fmt.Sprintf("ws-%04d", kid), mail.Party{Kind: mail.PartyAgent, Workspace: boss})
+			}
+		}
+		require.NoError(tb, os.MkdirAll(filepath.Join(state, boss, "mail"), 0o700))
+		require.NoError(tb, os.WriteFile(filepath.Join(state, boss, "mail", "log.jsonl"), lines, 0o600))
+	}
+	tree := mailTree{workspaces: workspace.New(log, nil, nil, nil, root, state), state: state, log: log, self: localRef}
+	svc := mailsvc.New(mail.NewFileStore(state, nil), tree, &mailNotifier{}, time.Now, mailsvc.WithPerson())
+	return tree, svc
+}
+
+type mailNotifier struct{}
+
+func (*mailNotifier) Notify(string) {}
+
+func TestMailTree_feed(t *testing.T) {
+	t.Parallel()
+	person := mailsvc.Identity{Kind: mailapi.KindPerson}
+	t.Run("a feed lists the workspaces once, child questions and all", func(t *testing.T) {
+		tree, _ := recordedTree(t, 9, 2, 3)
+		list, err := tree.workspaces.List()
+		require.NoError(t, err)
+		store := &workspaceStoreMock{ListFunc: func() ([]workspace.Workspace, error) { return list, nil }}
+		tree.workspaces = store
+		svc := mailsvc.New(mail.NewFileStore(tree.state, nil), tree, &mailNotifier{}, time.Now, mailsvc.WithPerson())
+		got, err := svc.Feed(t.Context(), person, mailapi.FeedRequest{})
+		require.NoError(t, err)
+		assert.Len(t, got.Items, 3*(2+2*3))
+		assert.Len(t, store.ListCalls(), 1)
+	})
+	t.Run("a failed listing fails the feed", func(t *testing.T) {
+		tree, _ := recordedTree(t, 3, 1, 0)
+		tree.workspaces = &workspaceStoreMock{ListFunc: func() ([]workspace.Workspace, error) { return nil, errors.New("disk") }}
+		svc := mailsvc.New(mail.NewFileStore(tree.state, nil), tree, &mailNotifier{}, time.Now, mailsvc.WithPerson())
+		_, err := svc.Feed(t.Context(), person, mailapi.FeedRequest{})
+		require.Error(t, err)
+	})
+}
+
+// BenchmarkMailFeed reads real records and logs: 200 roots, each with two
+// children and 50 notes to the person, and each child with 3 questions.
+func BenchmarkMailFeed(b *testing.B) {
+	_, svc := recordedTree(b, 600, 50, 3)
+	person := mailsvc.Identity{Kind: mailapi.KindPerson}
+	got, err := svc.Feed(b.Context(), person, mailapi.FeedRequest{})
+	require.NoError(b, err)
+	require.Len(b, got.Items, 200*(50+2*3))
+	for b.Loop() {
+		_, err = svc.Feed(b.Context(), person, mailapi.FeedRequest{})
+		require.NoError(b, err)
+	}
 }

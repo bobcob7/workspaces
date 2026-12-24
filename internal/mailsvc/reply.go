@@ -87,16 +87,21 @@ const personAfter = 10 * time.Minute
 // an answer is checkAnswerable's to say, so that the second of two answers is
 // already_answered.
 func (s *Service) lateForPerson(q *mail.Entry, now time.Time) bool {
-	return !now.Before(q.CreatedAt.Add(personAfter)) && s.askedAncestor(q)
+	return !now.Before(q.CreatedAt.Add(personAfter)) && askedAncestor(s.tree, q)
+}
+
+// relations is what askedAncestor needs: a Tree or a TreeView.
+type relations interface {
+	Relation(from, to string) (relation string, ok bool)
 }
 
 // askedAncestor is whether q is a question between agents of this machine that
 // went up the tree.
-func (s *Service) askedAncestor(q *mail.Entry) bool {
+func askedAncestor(tree relations, q *mail.Entry) bool {
 	if q.Kind != mail.KindQuestion || q.From.Kind != mail.PartyAgent || q.To.Kind != mail.PartyAgent || q.From.Environment != "" || q.To.Environment != "" {
 		return false
 	}
-	rel, ok := s.tree.Relation(q.From.Workspace, q.To.Workspace)
+	rel, ok := tree.Relation(q.From.Workspace, q.To.Workspace)
 	return ok && (rel == relationParent || rel == relationAncestor)
 }
 
