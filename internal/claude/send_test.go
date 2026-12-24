@@ -21,8 +21,8 @@ import (
 // agents prints the file $AGENTS. attach records its arguments in $ARGS, its
 // terminal's name in $TTY and its directory in $DIR, lists $ON_ATTACH from
 // then on if set, and draws $SCREEN. With $PASTE it then takes that many
-// bytes, lists $THEN_AGENTS if set, draws $THEN, takes one more byte and
-// adds $ENTRY to $TRANSCRIPT. Everything typed goes to $RAW.
+// bytes, lists $THEN_AGENTS if set, draws $THEN and, 0.3 s on, $LATER,
+// takes one more byte and adds $ENTRY to $TRANSCRIPT. Everything typed goes to $RAW.
 const fakeAttach = `if [ "$1" = agents ]; then exec cat "$AGENTS"; fi
 printf '%s\n' "$@" > "$ARGS"
 tty > "$TTY"
@@ -34,6 +34,7 @@ if [ -n "$PASTE" ]; then
   head -c "$PASTE" >> "$RAW"
   [ -z "$THEN_AGENTS" ] || cp "$THEN_AGENTS" "$AGENTS"
   [ -z "$THEN" ] || cat "$THEN"
+  [ -z "$LATER" ] || { sleep 0.3; cat "$LATER"; }
   head -c 1 >> "$RAW"
   [ -z "$ENTRY" ] || cat "$ENTRY" >> "$TRANSCRIPT"
 fi
@@ -255,6 +256,16 @@ func TestClient_Send(t *testing.T) {
 			assert.Equal(t, paste(testMessage), f.typed(t))
 		})
 	}
+	t.Run("a dialog drawn after the box showed the message gets no Enter", func(t *testing.T) {
+		t.Parallel()
+		f := newSendFixture(t)
+		// Long enough for the dialog to be drawn between the box and Enter.
+		f.c.sendTimings.settle = 2 * time.Second
+		f.pastes(t, testMessage, drawn(testMessage), testMessage)
+		f.c.environ = append(f.c.environ, "LATER="+recording(t, "permission-bash"))
+		requireDialog(t, f.send(t, testMessage), waitingScreen)
+		assert.Equal(t, paste(testMessage), f.typed(t))
+	})
 	t.Run("types nothing over a starting session's screen", func(t *testing.T) {
 		t.Parallel()
 		f := newSendFixture(t)
