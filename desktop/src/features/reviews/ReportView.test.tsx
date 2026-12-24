@@ -734,6 +734,17 @@ describe("ReportView history", () => {
     expect(screen.getByText("security lowered slow-loop-1 from priority 7 to 3")).toBeInTheDocument();
   });
 
+  it("says how many withdrawn and lowered findings the report left out", async () => {
+    const [first, ...rest] = realReport.profiles;
+    const cut = { ...(first as ReviewReport["profiles"][number]), withdrawn_omitted: 7, lowered_omitted: 2 };
+    renderReport(reviewReport({ profiles: [cut, ...rest] }));
+    const header = await screen.findByRole("button", { name: /Changed after reading the history/ });
+    expect(header).toHaveAccessibleName(/\b9\b/);
+    await userEvent.click(header);
+    expect(screen.getByText("security: 7 more withdrawn findings left out")).toBeInTheDocument();
+    expect(screen.getByText("security: 2 more lowered findings left out")).toBeInTheDocument();
+  });
+
   it("decides on a labelled finding as before", async () => {
     const { api } = renderReport(labelled(findingPrior()));
     const control = await screen.findByRole("group", { name: `Decision for ${finding.id}` });

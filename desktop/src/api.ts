@@ -1284,6 +1284,9 @@ export interface ReportProfile {
   /** Both absent from an older `ws`. */
   readonly withdrawn?: readonly WithdrawnFinding[] | null;
   readonly lowered?: readonly LoweredFinding[] | null;
+  /** How many more those lists left out. */
+  readonly withdrawn_omitted?: number;
+  readonly lowered_omitted?: number;
 }
 
 /** `ws review report --json`, as ws prints it (ADR 0039). */
