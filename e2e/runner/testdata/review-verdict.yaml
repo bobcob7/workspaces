@@ -7,10 +7,10 @@ timing: {first_token: 10ms, chunk_interval: 1ms, words_per_chunk: 4}
 rules:
   - turn: 0
     tool: read_file
-    arguments: '{"path":"README.md"}'
+    arguments: '{"path":"n/README.md"}'
   - turn: 1
     tool: run
-    arguments: '{"command":"git diff --stat HEAD~1...HEAD"}'
+    arguments: '{"command":"cd n && git diff --stat HEAD~1...HEAD"}'
   - turn: 2
     tool: record_result
     arguments: '{"verdict":"CHANGES_REQUESTED","report":"1. README.md:1: the title is missing a verb."}'
