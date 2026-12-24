@@ -547,7 +547,7 @@ pub fn drop_secrets()
 
 ```go
 // cmd/ws/main.go, first line of main
-dropSecrets(os.Unsetenv)
+dropSecrets()
 ```
 
 - `hash-password` must still work and needs no runtime.
