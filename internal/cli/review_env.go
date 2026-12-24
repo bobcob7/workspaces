@@ -346,7 +346,8 @@ func (a *App) printRemoteReport(report *remoteReportJSON, env, format, decided s
 // report carries no summaries, so they are empty.
 func collectResultOf(report *reviewReportJSON) *collect.Result {
 	result := &collect.Result{}
-	for _, p := range report.Profiles {
+	for i := range report.Profiles {
+		p := &report.Profiles[i]
 		if p.Missing {
 			continue
 		}

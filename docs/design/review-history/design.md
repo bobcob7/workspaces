@@ -158,8 +158,14 @@ the pattern for a submission.
 - `drafts` is added in phase 2 and `priors` in phase 3.
 - Whether a reopen was justified isn't stored. It follows from `relation`,
   `why_now` and `decision`.
-- `priors[].decision` is a copy from the time of submission. A decision can
-  change afterwards, and a metric needs the one the reviewer saw.
+- `priors[].decision` is a copy as of the **final** submit, not the draft. A
+  decision can change afterwards, and a metric needs the one that applied
+  when the review was stored.
+- `priors` is `null` when the history couldn't be read, so links weren't
+  checked, and `[]` when they were and there are none. Fields of a prior that
+  this `ws` doesn't know survive a rewrite.
+- `priors[].inherited_from` is set when the earlier finding was undecided and
+  `decision` is the skip it had repeated. It holds the skipped finding's ref.
 
 | Later metric (per PR and round) | Computed from |
 |---|---|
@@ -331,6 +337,15 @@ An optional object on a comment:
 
 A review without a PR has no history, so any `prior` in it is an error.
 `ref` is resolved against the whole history, including entries left out to fit.
+A `<sha>/<profile>:<id>` ref with no current finding of that id names the one in
+the profile's highest-numbered submission of that commit that has it, so a
+resubmission after the ref was printed doesn't break it. For that, the
+undecided submissions that history doesn't print are read too.
+
+A `repeats` or `unfixed` of an undecided finding whose own record is a
+`repeats` or `unfixed` of a skip reopens that skip, however long the chain (50
+links at most, no loops). It takes the skip as its decision, so it needs
+`why_now`, and its label names the skipped finding's commit.
 
 ### Labels
 
@@ -347,10 +362,10 @@ The report adds, on each finding, `prior` or `null`:
 ```json
 "prior": { "ref": "9219c68/go:dropped-context-1", "relation": "repeats", "why_now": "",
            "label": "reopens a skip from 9219c68", "unjustified": true,
-           "decision": { "decision": "skip", "note": "by design", "authority": "agent", "by": "fix-login-3f2a9c1", "…": "…" } }
+           "decision": { "decision": "skip", "note": "by design", "authority": "agent", "by": "fix-login-3f2a9c1", "authority_reason": "CLAUDECODE is set", "…": "…" } }
 ```
 
-The label comes from the copy in `submissions.meta.json`, so the report doesn't
+The stored decision is as of the final submit. The label comes from the copy in `submissions.meta.json`, so the report doesn't
 read other commits, and a remote report needs nothing new.
 
 Each profile in the report also gains `withdrawn` and `lowered`: findings in
@@ -359,7 +374,9 @@ priority. Ids are renumbered and reused, so a draft finding is matched first to
 a final one with the same body and anchors, and then to one with the same id
 and an anchor in the same file. An unmatched draft finding is withdrawn, so a
 finding that was both renumbered and reworded reads as withdrawn, as does one
-without anchors that was reworded. A lowered finding is named by its id in the
+without anchors that was reworded. Each list holds at most 50 entries, so that
+they can't crowd the findings out of a remote report page;
+`withdrawn_omitted` and `lowered_omitted` count the rest. A lowered finding is named by its id in the
 final review. Reviewers are told to keep their draft's ids, gaps included.
 
 ### Desktop

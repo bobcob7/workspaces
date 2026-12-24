@@ -131,7 +131,7 @@ func unmarshalKeeping(data []byte, known any, names ...string) (map[string]json.
 		delete(fields, name)
 	}
 	if len(fields) == 0 {
-		return nil, nil
+		return nil, nil //nolint:nilnil // no unknown fields is a nil map, not an error.
 	}
 	return fields, nil
 }

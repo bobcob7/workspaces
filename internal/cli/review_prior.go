@@ -273,7 +273,8 @@ func historySection(report *reviewReportJSON) string {
 		}
 		b.WriteString("\n")
 	}
-	for _, p := range report.Profiles {
+	for i := range report.Profiles {
+		p := &report.Profiles[i]
 		name := printedText(p.Name) + ":"
 		for _, w := range p.Withdrawn {
 			b.WriteString("- " + name + printedText(w.ID) + " withdrawn (priority " + strconv.Itoa(w.Priority) + "): `" + printedText(w.Title) + "`\n")

@@ -461,7 +461,8 @@ func (a *App) writeMarkdownReport(envelope *render.CollectReviewsEnvelope, repor
 		return err
 	}
 	var missing []string
-	for _, p := range report.Profiles {
+	for i := range report.Profiles {
+		p := &report.Profiles[i]
 		if p.Missing {
 			missing = append(missing, p.Name)
 		}

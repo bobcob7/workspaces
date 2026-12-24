@@ -492,9 +492,10 @@ func (e *reviewApp) goProfile(t *testing.T) reviewProfileJSON {
 	require.Equal(t, exitOK, e.run(t, "", "--json", "review", "report", e.ws.ID), e.stderr.String())
 	var out reviewReportJSON
 	require.NoError(t, json.Unmarshal(e.stdout.Bytes(), &out))
-	for _, p := range out.Profiles {
-		if p.Name == "go" {
-			return p
+	profiles := out.Profiles
+	for i := range profiles {
+		if profiles[i].Name == "go" {
+			return profiles[i]
 		}
 	}
 	t.Fatal("the report has no go profile")

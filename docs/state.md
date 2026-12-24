@@ -304,8 +304,10 @@ is a directory name: letters, digits, `.`, `_` and `-`, starting with a letter o
 digit. `submissions.meta.json`'s `drafts` is how many drafts that run had for the
 profile when it submitted; a file without it reads as 0.
 
-Its `priors` lists the submission's links to earlier findings, `[]` when there
-are none or the history couldn't be read, and a file without it reads as none:
+Its `priors` lists the submission's links to earlier findings: `[]` when they
+were checked and there are none, `null` when the history couldn't be read, so
+they weren't checked. A file without it reads as `null`. Fields of an entry or a
+prior that `ws` doesn't know are kept on rewrite.
 
 ```json
 { "finding": "lost-ctx", "ref": "9219c68/go:dropped-context-1", "sha": "<40 hex>",
@@ -314,8 +316,11 @@ are none or the history couldn't be read, and a file without it reads as none:
 ```
 
 `finding` is the new finding's id and `ref` is as the reviewer wrote it; `sha`,
-`profile`, `n`, and `id` name the earlier one. `decision` is a copy from the
-time of submission, or null, and a later change doesn't alter it.
+`profile`, `n`, and `id` name the earlier one. `decision` is a copy as of the
+final submit, or null, and a later change doesn't alter it. When the earlier
+finding was undecided and had itself repeated a skipped one, `decision` is that
+skip and `inherited_from` is the skipped finding's ref; otherwise
+`inherited_from` is absent.
 
 `decisions.json`, version 1
 ([0040](adrs/0040-review-decisions-kept-with-findings.md)), maps a

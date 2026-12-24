@@ -120,19 +120,25 @@ that a comment relates to. A comment with no such finding leaves it out.
 Two findings are the same concern when they are at the same place, the same
 thing goes wrong for the same reason, and one change would settle both.
 
+A `repeats` or `unfixed` of an undecided finding that was itself a `repeats`
+or `unfixed` of a skipped one counts as reopening that skip.
+
 ## Checks
 
 Each check has a name, which a diagnostic reports and `ws review describe
---lens=<name>` explains.
+--lens=<name>` explains. `ref` alone is ambiguous, since a `prior` has one
+too: ask for `field:ref` or `comments.prior.ref`.
 
 - **Structural** checks ask whether this is a document: the schema, unique
   and well-formed ids, safe paths. They always run and always fail the
   submission.
 - **Verification** checks ask whether it's about anything real: the
   anchors at the commit, and, in `ws`, `review-ref` and `review-profile`
-  against the review workspace's record. A failure is `review_invalid`;
+  against the review workspace's record and `prior-ref` against the pull
+  request's history. A failure is `review_invalid`;
   anchors that can't be checked at all (a changed checkout, a missing
   commit) are `review_unverifiable`.
 - **Advisory** checks ask whether it's a good review: a thin body, a
-  suggestion with no stated cost, every comment at priority 9. They're
-  reported and never fail the submission.
+  suggestion with no stated cost, every comment at priority 9, and, in `ws`,
+  `prior-why-now`: a finding that reopens an earlier one without saying why.
+  They're reported and never fail the submission.

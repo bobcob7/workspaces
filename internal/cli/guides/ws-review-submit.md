@@ -37,7 +37,9 @@ history, or any ref without a pull request, is the error `prior-ref`. A
 `reverses` without `why_now`, or a `repeats` or `unfixed` of a skipped finding
 without it, is the advisory `prior-why-now`: the review is stored. Drafts are
 checked the same way. When the history can't be read, refs aren't checked or
-recorded.
+recorded. Repeating a finding that itself repeated a skipped one reopens that
+skip. The decision recorded is the one at the final submit. Keep your draft's
+ids in the final review, gaps included.
 
 A stored review is `$CONFIG_DIR/reviews/<host>/<owner>/<name>/<sha>/<profile>.json`.
 Submitting again under the same profile supersedes the earlier one, which

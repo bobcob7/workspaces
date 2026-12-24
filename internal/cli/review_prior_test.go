@@ -62,9 +62,10 @@ func (e *reportApp) printIn(t *testing.T, format string) {
 // goProfile is the go profile of the JSON report on stdout.
 func (e *reportApp) goProfile(t *testing.T) reviewProfileJSON {
 	t.Helper()
-	for _, p := range e.typedReport(t).Profiles {
-		if p.Name == "go" {
-			return p
+	profiles := e.typedReport(t).Profiles
+	for i := range profiles {
+		if profiles[i].Name == "go" {
+			return profiles[i]
 		}
 	}
 	t.Fatal("no go profile")
