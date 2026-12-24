@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { PHONE_QUERY } from "../../styles/breakpoints";
-import { fakeApi, reviewsView, testStore } from "../../test/fixtures";
+import { fakeApi, pullRequest, reviewsView, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
 import { fetchReviews } from "./reviewsSlice";
 import { ReviewsActions } from "./ReviewsActions";
@@ -31,6 +31,17 @@ describe("ReviewsActions", () => {
     renderActions(reviewsView({ repos: reviewsView().repos.map((r) => ({ ...r, watch: false })) }));
     expect(screen.getByText("No repos watched")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Check now" })).not.toBeInTheDocument();
+  });
+
+  const onlyAdded = (): ReturnType<typeof reviewsView> =>
+    reviewsView({ repos: [], prs: [pullRequest({ added: true })], checkedAtMs: Date.now() - 2 * 60_000 });
+
+  it("offers Check now for an added pull request with no repo watched", async () => {
+    const api = fakeApi();
+    renderActions(onlyAdded(), api);
+    expect(screen.getByText("No repos watched · Checked 2 min ago")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Check now" }));
+    expect(api.reviewsCheckNow).toHaveBeenCalled();
   });
 
   it("shows Check now as busy while a check runs", () => {
@@ -75,6 +86,15 @@ describe("ReviewsActions", () => {
     };
     afterEach(() => {
       window.matchMedia = original;
+    });
+
+    it("offers Check now in ⋯ for an added pull request with no repo watched", async () => {
+      onPhone();
+      const api = fakeApi();
+      renderActions(onlyAdded(), api);
+      await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+      await userEvent.click(screen.getByRole("menuitem", { name: "Check now" }));
+      expect(api.reviewsCheckNow).toHaveBeenCalled();
     });
 
     it("keeps Review a pull request… and ⋯ in the header and moves Check now into ⋯", async () => {

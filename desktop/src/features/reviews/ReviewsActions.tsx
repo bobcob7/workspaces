@@ -15,11 +15,11 @@ const checkedAgo = (ms: number): string => {
   return minutes < 1 ? "just now" : `${minutes} min ago`;
 };
 
-const statusText = (watched: number, checking: boolean, checkedAtMs: number | null): string => {
-  if (watched === 0) {
+const statusText = (watched: number, checkable: boolean, checking: boolean, checkedAtMs: number | null): string => {
+  if (!checkable) {
     return "No repos watched";
   }
-  const repos = `${watched} ${watched === 1 ? "repo" : "repos"} watched`;
+  const repos = watched === 0 ? "No repos watched" : `${watched} ${watched === 1 ? "repo" : "repos"} watched`;
   if (checking) {
     return `${repos} · Checking…`;
   }
@@ -36,6 +36,8 @@ export const ReviewsActions = (): JSX.Element => {
   const phone = useMediaQuery(PHONE_QUERY);
   const view = useAppSelector((s) => s.reviews.view);
   const watched = watchedCount(view);
+  // A check also reads the pull requests added by URL again.
+  const checkable = watched > 0 || view?.prs.some((p) => p.added) === true;
   const checking = view?.checking === true;
   const check = (): void => void dispatch(checkNow());
   const review = (): void => void dispatch(addDialogOpened());
@@ -43,8 +45,8 @@ export const ReviewsActions = (): JSX.Element => {
   const checkItem: MenuItemSpec = { label: "Check now", onSelect: check, disabledReason: checking ? "Checking…" : undefined };
   return (
     <>
-      <span className={phone ? styles.srOnly : styles.status}>{statusText(watched, checking, view?.checkedAtMs ?? null)}</span>
-      {!phone && watched > 0 && (
+      <span className={phone ? styles.srOnly : styles.status}>{statusText(watched, checkable, checking, view?.checkedAtMs ?? null)}</span>
+      {!phone && checkable && (
         <Button size="small" loading={checking} onClick={check}>
           Check now
         </Button>
@@ -56,7 +58,7 @@ export const ReviewsActions = (): JSX.Element => {
           Review a pull request…
         </Button>
       )}
-      <OverflowMenu items={phone && watched > 0 ? [checkItem, watchedRepos] : [watchedRepos]} />
+      <OverflowMenu items={phone && checkable ? [checkItem, watchedRepos] : [watchedRepos]} />
     </>
   );
 };
