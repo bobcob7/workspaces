@@ -7,6 +7,8 @@ export interface PushPayload {
   readonly tag: string;
   readonly key: string | null;
   readonly url: string;
+  /** The feed item the notification is about, when it is about one. */
+  readonly item?: string;
 }
 
 export interface TestResult {
@@ -158,7 +160,7 @@ export const showInPage = async (payload: PushPayload): Promise<void> => {
   await registration.showNotification(payload.title, {
     body: payload.body,
     tag: payload.tag,
-    data: { url: payload.url, key: payload.key },
+    data: { url: payload.url, key: payload.key, item: payload.item },
     icon: ICON,
     badge: ICON,
   });

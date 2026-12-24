@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
 
 const invoke = vi.hoisted(() => vi.fn(async () => ({})));
@@ -269,5 +269,55 @@ describe("api mail commands", () => {
   it("mailReply sends a null decision for a plain answer", async () => {
     await api.mailReply("m-1", "because", undefined);
     expect(invoke).toHaveBeenCalledExactlyOnceWith("mail_reply", { id: "m-1", text: "because", allow: null });
+  });
+});
+
+describe("api links in the web app", () => {
+  // The test setup makes the app look like the Tauri shell; these run as a browser.
+  const internals: unknown = Reflect.get(window, "__TAURI_INTERNALS__");
+  beforeEach(() => void Reflect.deleteProperty(window, "__TAURI_INTERNALS__"));
+  afterEach(() => void Reflect.set(window, "__TAURI_INTERNALS__", internals));
+
+  const ID = "m-01ARZ3NDEKTSV4RRFFQ69G5FAV";
+
+  const follow = async (path: string) => {
+    history.replaceState(null, "", path);
+    const onKey = vi.fn();
+    const onItem = vi.fn();
+    const stop = await api.onTraySelect(onKey, onItem);
+    return { onKey, onItem, stop };
+  };
+
+  it("reads ?item= once and removes it from the address", async () => {
+    const first = await follow(`/?item=${ID}&x=1`);
+    expect(first.onItem).toHaveBeenCalledExactlyOnceWith(ID);
+    expect(location.search).toBe("?x=1");
+    const onItem = vi.fn();
+    await api.onTraySelect(vi.fn(), onItem);
+    expect(onItem).not.toHaveBeenCalled();
+  });
+
+  it("ignores an ?item= that is not an id", async () => {
+    for (const bad of ["--file", "../x", "", ID.toLowerCase(), `${ID}X`]) {
+      const { onItem } = await follow(`/?item=${encodeURIComponent(bad)}`);
+      expect(onItem).not.toHaveBeenCalled();
+      expect(location.search).toBe("");
+    }
+  });
+
+  it("opens the item of a service worker's message, or the agent of one without", async () => {
+    const worker = new EventTarget();
+    Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: worker });
+    const { onKey, onItem, stop } = await follow("/");
+    const say = (data: unknown) => worker.dispatchEvent(new MessageEvent("message", { data }));
+    say({ type: "select", item: ID });
+    say({ type: "select", item: "../x" });
+    say({ type: "select", key: "fix-login" });
+    expect(onItem).toHaveBeenCalledExactlyOnceWith(ID);
+    expect(onKey).toHaveBeenCalledExactlyOnceWith("fix-login");
+    stop();
+    say({ type: "select", key: "later" });
+    expect(onKey).toHaveBeenCalledTimes(1);
+    Reflect.deleteProperty(navigator, "serviceWorker");
   });
 });

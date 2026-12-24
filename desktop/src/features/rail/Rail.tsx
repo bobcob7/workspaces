@@ -21,6 +21,8 @@ import { matchesMod } from "../../ui/shortcuts";
 import styles from "./Rail.module.css";
 
 export const sectionIcons: Readonly<Record<Section, (props: IconProps) => JSX.Element>> = {
+  // Stands in until the Inbox has its pane and icon; no rail or phone bar shows it yet.
+  inbox: AgentsIcon,
   agents: AgentsIcon,
   repos: ReposIcon,
   reviews: ReviewsIcon,
@@ -32,6 +34,7 @@ export const sectionIcons: Readonly<Record<Section, (props: IconProps) => JSX.El
 };
 
 export const sectionLabels: Readonly<Record<Section, string>> = {
+  inbox: "Inbox",
   agents: "Agents",
   repos: "Repos",
   reviews: "Reviews",

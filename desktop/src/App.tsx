@@ -94,6 +94,7 @@ const Warnings = ({ section }: { readonly section: Section }): JSX.Element | nul
         return s.wiki.warnings;
       case "stats":
         return s.stats.results[s.stats.window].data?.warnings ?? noWarnings;
+      case "inbox":
       case "reviews":
       case "settings":
         return noWarnings;

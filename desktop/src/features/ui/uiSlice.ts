@@ -23,7 +23,7 @@ const wikiDetailTypes: readonly string[] = ["wiki/wikiModeChosen", "wiki/wikiPag
 export type Dialog = "agent" | "shell";
 
 /** The app's sections, in rail order (ADR 0031). */
-export type Section = "agents" | "repos" | "reviews" | "loops" | "artifacts" | "wiki" | "stats" | "settings";
+export type Section = "inbox" | "agents" | "repos" | "reviews" | "loops" | "artifacts" | "wiki" | "stats" | "settings";
 
 /** How an agent is shown: its conversation, or the claude attach terminal. */
 export type AgentView = "conversation" | "terminal" | "shell";
@@ -160,6 +160,13 @@ const uiSlice = createSlice({
         (state, action: PayloadAction<string | null | { readonly name: string | null }>) => {
           const picked = typeof action.payload === "object" && action.payload !== null ? action.payload.name : action.payload;
           state.narrowPane = paneFor(picked);
+        },
+      )
+      .addMatcher(
+        (action) => action.type === "inbox/itemOpened",
+        (state) => {
+          state.section = "inbox";
+          state.narrowPane = "detail";
         },
       )
       .addMatcher(
