@@ -161,9 +161,11 @@ func commitRuns(dir string) ([]Run, error) {
 }
 
 // isRecord reports whether path, a file in a runs directory, is a review
-// run's record, <sha>/runs/<id>.toml. A file under drafts has the same shape,
-// so it is not one: a draft run's directory is drafts/<run>, and its
-// runs/ directory sits under a commit's drafts/.
+// run's record, <sha>/runs/<id>.toml. Drafts can put a runs directory
+// elsewhere, under a run's name: the first check rejects
+// <sha>/drafts/runs/<file>, a run named "runs", as drafts is no commit; the
+// second rejects <sha>/drafts/<run>/runs/<file> where <run> looks like a
+// commit. A repo or owner named drafts is still read.
 func isRecord(path string) bool {
 	commitDir := filepath.Dir(filepath.Dir(path))
 	if !commitPattern.MatchString(filepath.Base(commitDir)) {

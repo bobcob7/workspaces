@@ -39,6 +39,10 @@ var (
 	filePattern = regexp.MustCompile(`^([a-z0-9-]+?)(?:\.([1-9]\d*))?\.json$`)
 )
 
+// MaxReviewSize is the largest review document that is taken at submit, and
+// the largest stored one that a later review's history reads back.
+const MaxReviewSize = 2 << 20
+
 // Store is the reviews directory.
 type Store struct {
 	root string

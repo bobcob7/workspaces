@@ -73,7 +73,7 @@ func (f *fixture) decide(sha, key, decision, note string) {
 
 func (f *fixture) load(run string) *History {
 	f.t.Helper()
-	h, err := Load(f.t.Context(), f.st, &Query{Repo: f.repo, PR: 1, Run: run, Profile: "go"})
+	h, err := Load(f.t.Context(), f.st, &Query{Repo: f.repo, PR: 1, Run: run})
 	require.NoError(f.t, err)
 	return h
 }
@@ -184,7 +184,7 @@ func TestLoad(t *testing.T) {
 		f.run("r1", shaA, 1, 1)
 		f.submit("r1", shaA, "go", one("kept-1"))
 		dir := f.st.Dir(f.repo, shaA)
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "big.json"), []byte(`{"a":"`+strings.Repeat("x", maxFile)+`"}`), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "big.json"), []byte(`{"a":"`+strings.Repeat("x", store.MaxReviewSize)+`"}`), 0o600))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "bad.json"), []byte(`not json`), 0o600))
 		h := f.load("now")
 		assert.Equal(t, 2, h.Skipped)
@@ -233,7 +233,7 @@ func TestLoad(t *testing.T) {
 		f := newFixture(t)
 		f.run("r1", shaA, 1, 1)
 		f.submit("r1", shaA, "go", one("x-1"))
-		h, err := Load(t.Context(), f.st, &Query{Repo: f.repo, PR: 1, Run: "../r1", Profile: "../go"})
+		h, err := Load(t.Context(), f.st, &Query{Repo: f.repo, PR: 1, Run: "../r1"})
 		require.NoError(t, err)
 		assert.Len(t, h.Entries, 1)
 		assert.False(t, h.Relevant("../go"))

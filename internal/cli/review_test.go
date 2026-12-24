@@ -801,16 +801,16 @@ func TestApp_runReviewSubmit_filledSize(t *testing.T) {
 	probe := newReviewApp(t)
 	info, err := os.Stat(probe.submitted(t, padded(1)).Path)
 	require.NoError(t, err)
-	fit := maxReviewSize - int(info.Size()) + 1
+	fit := store.MaxReviewSize - int(info.Size()) + 1
 	t.Run("takes a review of exactly the limit once ref is in", func(t *testing.T) {
 		e := newReviewApp(t)
 		info, err := os.Stat(e.submitted(t, padded(fit)).Path)
 		require.NoError(t, err)
-		assert.EqualValues(t, maxReviewSize, info.Size())
+		assert.EqualValues(t, store.MaxReviewSize, info.Size())
 	})
 	t.Run("refuses one byte more, though what was read is under it", func(t *testing.T) {
 		e := newReviewApp(t)
-		require.Less(t, len(padded(fit+1)), maxReviewSize)
+		require.Less(t, len(padded(fit+1)), store.MaxReviewSize)
 		assert.Equal(t, exitUsage, e.run(t, padded(fit+1), "--json", "review", "submit"))
 		assert.Contains(t, e.stderr.String(), "the review is over 2097152 bytes")
 		assert.NoDirExists(t, e.commitDir())
@@ -866,7 +866,7 @@ func TestHistoryBudget(t *testing.T) {
 }
 
 func TestApp_readReview(t *testing.T) {
-	big := strings.Repeat(" ", maxReviewSize+1)
+	big := strings.Repeat(" ", store.MaxReviewSize+1)
 	path := filepath.Join(t.TempDir(), "big.json")
 	require.NoError(t, os.WriteFile(path, []byte(big), 0o600))
 	for name, arg := range map[string]string{"stdin": "-", "a file": path} {

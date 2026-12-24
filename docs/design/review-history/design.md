@@ -1,7 +1,7 @@
 # Design: giving reviewers the history of a PR
 
-Date: 2026-12-24. Status: phase 1 (capture) is built; phases 2
-and 3 are not.
+Date: 2026-12-24. Status: phases 1 (capture) and 2 (delivery)
+are built; phase 3 is not.
 
 Source: the approved spec (artifact `art-fc5d0d17`, revision 3). Its four
 decisions are binding here:
@@ -27,7 +27,7 @@ function, so a different answer is a small edit.
 | # | Question | Confirmed rule | To change it |
 |---|---|---|---|
 | O1 | Who counts as a `person`? The spec says "desktop, or CLI outside a workspace". | An agent is anyone in a shell that Claude Code or `ws` marks as an agent's, or in a workspace with an agent session. Everyone else is a person ([Authority](#authority)). | Change `reviewCaller` (T2) to test only for an enclosing workspace. |
-| O2 | Is a draft needed when there is no history to show? The spec says "the final submit requires a draft". | No. `--draft` with no history stores the review as final at once ([Submitting](#submitting)). | Remove one condition in `runReviewSubmit` (T8), and change the text in T9. |
+| O2 | Is a draft needed when there is no history to show? The spec says "the final submit requires a draft". | No. `--draft` with no history stores the review as final at once ([Submitting](#submitting)). | Stop asking `h.Relevant` in `needsDraft`, and change the text in T9. |
 
 ## How it works
 
@@ -223,7 +223,10 @@ its path. A profile with neither is started once more, as today.
 
 - **Rounds.** Each distinct commit among the PR's run records, by first start
   time. A PR is matched by repo and number. The current run's own submissions
-  are left out. Other runs on the same head count as history.
+  are left out. Other runs on the same head count as history. Of what one run
+  submitted for a profile on a commit, only the last is read, and any with a
+  decision: undecided findings that a resubmission by the same run dropped are
+  left out.
 - **Own findings**, in full: every finding of this profile from every round.
 - **Others' skips**, one line each: findings of other profiles that were
   skipped, with authority and reason. Undecided and fixed ones stay out.

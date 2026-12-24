@@ -21,8 +21,6 @@ import (
 )
 
 const (
-	// maxFile is the largest stored review that is read.
-	maxFile = 2 << 20
 	// maxRounds is how many commits are read, the newest first.
 	maxRounds = 50
 	// shortSHA is how many characters of a commit a ref starts with.
@@ -33,10 +31,9 @@ const (
 
 // Query names the review that asks.
 type Query struct {
-	Repo    repo.ID
-	PR      int
-	Run     string // left out of the history
-	Profile string
+	Repo repo.ID
+	PR   int
+	Run  string // left out of the history
 }
 
 // Round is one commit of the pull request that was reviewed.
@@ -62,9 +59,13 @@ type Entry struct {
 
 // History is what earlier reviews of a pull request found.
 type History struct {
-	Rounds  []Round // oldest first
-	Entries []Entry // every finding of every profile, so any ref resolves
-	Skipped int     // stored reviews that couldn't be read
+	Rounds []Round // oldest first
+	// Entries are the findings of every profile's submissions that were read,
+	// so any of their refs resolves. A submission that the same run replaced
+	// is read only when it has a decision, so the undecided findings that a
+	// resubmission dropped are left out.
+	Entries []Entry
+	Skipped int // stored reviews that couldn't be read
 	// Causes say why, with the path, each made safe to print on one line.
 	Causes []string
 	short  map[string]string
@@ -269,27 +270,27 @@ func readListed(f store.File, n int) (*review.Document, error) {
 	return read(moved)
 }
 
-// read parses the stored review at path, refusing one over maxFile before
+// read parses the stored review at path, refusing one over store.MaxReviewSize before
 // reading it.
 func read(path string) (*review.Document, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() || info.Size() > maxFile {
-		return nil, fmt.Errorf("%s isn't a file of at most %d bytes", path, maxFile)
+	if !info.Mode().IsRegular() || info.Size() > store.MaxReviewSize {
+		return nil, fmt.Errorf("%s isn't a file of at most %d bytes", path, store.MaxReviewSize)
 	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	data, err := io.ReadAll(io.LimitReader(f, maxFile+1))
+	data, err := io.ReadAll(io.LimitReader(f, store.MaxReviewSize+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > maxFile {
-		return nil, fmt.Errorf("%s grew past %d bytes", path, maxFile)
+	if len(data) > store.MaxReviewSize {
+		return nil, fmt.Errorf("%s grew past %d bytes", path, store.MaxReviewSize)
 	}
 	doc, err := review.Parse(data)
 	if err != nil {
@@ -298,7 +299,8 @@ func read(path string) (*review.Document, error) {
 	return doc, nil
 }
 
-// addDocument adds the findings of doc that have an id.
+// addDocument adds the findings of doc, the submission s of round r, each with
+// the decision on it. A finding without an id is left out: no ref can name it.
 func (h *History) addDocument(r round, s *submission, doc *review.Document) {
 	name := s.file.Profile
 	if !s.file.Current() {
@@ -313,26 +315,13 @@ func (h *History) addDocument(r round, s *submission, doc *review.Document) {
 		e := Entry{
 			Ref: r.short + "/" + name + ":" + id, Commit: r.Commit, Profile: s.file.Profile, N: s.n, ID: id,
 			Superseded: !s.file.Current(), Priority: min(max(c.Priority.Value, 0), maxPriority),
-			Category: c.Category.Value, Body: c.Body.Value, Anchors: anchors(c.Anchors),
+			Category: c.Category.Value, Body: c.Body.Value, Anchors: collect.ConvertAnchors(c.Anchors),
 		}
 		if d, ok := s.decisions[s.prefix+c.ID.Value]; ok {
 			e.Decision = &d
 		}
 		h.Entries = append(h.Entries, e)
 	}
-}
-
-func anchors(in []review.Anchor) []collect.Anchor {
-	out := make([]collect.Anchor, 0, len(in))
-	for _, a := range in {
-		c := collect.Anchor{File: a.File.Value, Line: a.Line.Value}
-		if a.EndLine.OK {
-			end := a.EndLine.Value
-			c.EndLine = &end
-		}
-		out = append(out, c)
-	}
-	return out
 }
 
 // skipped reports whether e was decided "skip".

@@ -20,12 +20,9 @@ import (
 // Bash result longer than 30,000 characters to a preview, so the history gets
 // what the rest of the output leaves of outputBudget, within its own bounds.
 const (
-	// maxReviewSize is the largest review that is taken: the history of a
-	// later review reads no larger one back.
-	maxReviewSize = 2 << 20
-	outputBudget  = 29000
-	maxHistory    = 24 << 10
-	minHistory    = 8 << 10
+	outputBudget = 29000
+	maxHistory   = 24 << 10
+	minHistory   = 8 << 10
 )
 
 // reviewDraftJSON is a kept draft.
@@ -86,8 +83,7 @@ func (a *App) deliverReview(ctx context.Context, c *checkedReview, draft bool) e
 }
 
 // needsDraft reports whether profile has earlier findings to read before its
-// final review. Asking for two submits of every review means only not asking
-// h.Relevant here.
+// final review.
 func needsDraft(h *history.History, profile string) bool {
 	return h != nil && h.Relevant(profile)
 }
@@ -101,7 +97,7 @@ const maxCauses = 3
 func (a *App) loadHistory(ctx context.Context, st *store.Store, c *checkedReview) (h *history.History, loaded bool, err error) {
 	pr := c.rw.record.PR
 	if pr != nil {
-		h, err = history.Load(ctx, st, &history.Query{Repo: c.id, PR: pr.Number, Run: c.rw.ws.ID, Profile: c.out.Profile})
+		h, err = history.Load(ctx, st, &history.Query{Repo: c.id, PR: pr.Number, Run: c.rw.ws.ID})
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return nil, false, fmt.Errorf("reading the history: %w", ctxErr)

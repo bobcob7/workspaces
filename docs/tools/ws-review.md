@@ -317,6 +317,7 @@ A draft passes the same checks, and is kept in
 `<sha>/drafts/<run>/<profile>.<n>.json`. `submit <that path>` submits it
 unchanged. The history is at most 24 KiB, less when the rest of the output is
 large, so that the whole output fits one tool result, and never under 8 KiB.
+With very large diagnostics the output can therefore exceed one tool result.
 A history that can't be read, or a draft that can't be counted or saved, is a
 warning, and the review is stored. Stored reviews of earlier rounds that can't
 be read are named, with the cause, in a warning.

@@ -384,7 +384,7 @@ func buildComments(submissions []Submission) []Comment {
 				Category:    c.Category.Value,
 				Body:        c.Body.Value,
 				Code:        c.Code.Value,
-				Anchors:     convertAnchors(c.Anchors),
+				Anchors:     ConvertAnchors(c.Anchors),
 				Suggestions: convertSuggestions(c.Suggestions),
 			})
 		}
@@ -410,11 +410,11 @@ func qualifierFor(sub *Submission) string {
 	return "#" + strconv.Itoa(sub.Ordinal) + ":"
 }
 
-// convertAnchors carries a comment's anchors through unchanged, dropping
+// ConvertAnchors carries a comment's anchors through unchanged, dropping
 // only the validation scaffolding (Field presence/OK) that a stored
 // review has already passed by the time collect-reviews reads it
 // (docs/cli.md §2.3.1: nothing enters the store unverified).
-func convertAnchors(anchors []review.Anchor) []Anchor {
+func ConvertAnchors(anchors []review.Anchor) []Anchor {
 	out := make([]Anchor, 0, len(anchors))
 	for _, a := range anchors {
 		converted := Anchor{File: a.File.Value, Line: a.Line.Value}
@@ -428,7 +428,7 @@ func convertAnchors(anchors []review.Anchor) []Anchor {
 }
 
 // convertSuggestions carries a comment's suggestions through unchanged,
-// for the same reason convertAnchors does.
+// for the same reason ConvertAnchors does.
 func convertSuggestions(suggestions []review.Suggestion) []Suggestion {
 	out := make([]Suggestion, 0, len(suggestions))
 	for _, s := range suggestions {

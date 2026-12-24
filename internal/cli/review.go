@@ -19,6 +19,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/review/record"
 	"github.com/bobcob7/workspaces/internal/review/render"
 	"github.com/bobcob7/workspaces/internal/review/schema"
+	"github.com/bobcob7/workspaces/internal/review/store"
 	"github.com/bobcob7/workspaces/internal/review/structural"
 	"github.com/bobcob7/workspaces/internal/review/submit"
 	"github.com/bobcob7/workspaces/internal/review/validate"
@@ -300,7 +301,7 @@ func (a *App) runReviewSubmit(cmd *cobra.Command, path string, draft bool) error
 		return a.reviewRejected(out.Status, &report)
 	}
 	// Filling in ref can push a review just under the limit over it.
-	if len(out.Document) > maxReviewSize {
+	if len(out.Document) > store.MaxReviewSize {
 		return newError(codeUsage, errReviewTooLarge)
 	}
 	return a.deliverReview(cmd.Context(), &checkedReview{rw: rw, id: id, out: out, report: report}, draft)
@@ -322,10 +323,10 @@ func (a *App) newReviewChecker() (*submit.Checker, error) {
 	)), nil
 }
 
-var errReviewTooLarge = fmt.Errorf("the review is over %d bytes", maxReviewSize)
+var errReviewTooLarge = fmt.Errorf("the review is over %d bytes", store.MaxReviewSize)
 
 // readReview reads the document at path, or stdin for "" and "-", refusing
-// one over maxReviewSize.
+// one over store.MaxReviewSize.
 func (a *App) readReview(path string) ([]byte, error) {
 	from, in := "the review from stdin", a.stdin
 	if path != "" && path != "-" {
@@ -336,11 +337,11 @@ func (a *App) readReview(path string) ([]byte, error) {
 		defer func() { _ = f.Close() }()
 		from, in = "the review", f
 	}
-	source, err := io.ReadAll(io.LimitReader(in, maxReviewSize+1))
+	source, err := io.ReadAll(io.LimitReader(in, store.MaxReviewSize+1))
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w", from, err)
 	}
-	if len(source) > maxReviewSize {
+	if len(source) > store.MaxReviewSize {
 		return nil, errReviewTooLarge
 	}
 	return source, nil
