@@ -26,7 +26,8 @@ Each decision records `authority`, `person` or `agent`. A call is an
 agent's when `WS_AGENT_WORKSPACE` or `CLAUDECODE` is set, or the working
 directory is in a workspace with an agent session or whose session record
 can't be read. A decision sent by
-`--env` or the desktop app is a person's.
+`--env` or the desktop app is a person's. A desktop app launched from a
+Claude Code session, or with `CLAUDECODE` set, is recorded as `agent`.
 
 - `by` is the agent's workspace id, or null.
 - `authority_reason` says why the call counted as an agent's, or is null.
@@ -37,6 +38,13 @@ An agent:
 - must give `--note` with the reason for a `--skip`;
 - can't replace or clear a person's decision (`person_only`): ask them;
 - can't use `--env`.
+
+"An agent can't replace a person's decision" covers only decisions
+recorded as `person` from now on. Older ones have unknown authority, and an
+agent may replace or clear them.
+
+An older `ws` that rewrites `decisions.json` drops `authority`, with `by`
+and `authority_reason`, and the whole `superseded` map.
 
 Nobody can `decide` inside a review workspace. A refusal of an agent says
 why it counts as one.

@@ -170,6 +170,13 @@ clear a person's decision, and can't use `--env`. Nobody can decide inside
 a review workspace. A refusal of an agent says why it counts as one. This
 guards against mistakes; it isn't a security boundary.
 
+"An agent can't replace a person's decision" covers only decisions
+recorded as `person` from now on. Older ones have unknown authority, and an
+agent may replace or clear them. An older `ws` that rewrites
+`decisions.json` drops `authority`, with `by` and `authority_reason`, and
+the whole `superseded` map. A desktop app launched from a Claude Code
+session, or with `CLAUDECODE` set, is recorded as `agent`.
+
 ### `ws review acted`
 
 Records that decided findings were acted on

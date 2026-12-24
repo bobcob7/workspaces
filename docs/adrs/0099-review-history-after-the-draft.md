@@ -57,7 +57,9 @@ draft.
    `agent`, the agent's workspace, and `authority_reason`, why the call
    counted as an agent's. A refusal of an agent says the same. An agent must give a reason to skip. It
    can't replace a person's decision. Nobody can decide from inside a review
-   workspace.
+   workspace. The rule about a person's decision covers only decisions
+   recorded as `person` from now on: older ones have unknown authority, and
+   an agent may replace or clear them.
 4. **`prior` on a finding.** A finding can name an earlier one, how it relates
    to it, and why it is raised now. The report labels it. Reopening a skip
    without a reason is flagged, never rejected.
@@ -97,7 +99,8 @@ person who owns the spec has not.
    remove it.
 5. **Compatibility:** the stored files only gain fields, and older versions
    ignore the new files. An older `ws` that rewrites `decisions.json` drops
-   the new fields.
+   `authority`, with `by` and `authority_reason`, and the whole `superseded`
+   map.
 
 The authority rule guards against mistakes. It isn't a security boundary: a
 local process can unset the variables it reads.
@@ -121,6 +124,8 @@ local process can unset the variables it reads.
 - History is per machine ([0080](0080-reviews-and-loops-on-environments.md)), and needs
   a review started with a pull request number.
 - A person who types a decision inside Claude Code is recorded as an agent.
+  So is a desktop app launched from a Claude Code session, or with
+  `CLAUDECODE` set.
 - The store keeps enough to count repeats, reversals and contested skips later.
   Nothing counts them yet.
 

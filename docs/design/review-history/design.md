@@ -1,6 +1,7 @@
 # Design: giving reviewers the history of a PR
 
-Date: 2026-12-24. Status: design only, not built.
+Date: 2026-12-24. Status: phase 1 (capture) is built; phases 2
+and 3 are not.
 
 Source: the approved spec (artifact `art-fc5d0d17`, revision 3). Its four
 decisions are binding here:
@@ -86,7 +87,7 @@ What this gives in practice:
 | Agent that unsets the variables and leaves its workspace | person | **no** |
 | Person typing `! ws review decide` inside Claude Code | agent | **no**: nothing tells the two apart |
 | Person in an IDE terminal where the Claude Code extension sets `CLAUDECODE` | agent | **no** |
-| Desktop app launched from a Claude Code session | agent | **no**: it inherits the variable |
+| Desktop app launched from a Claude Code session, or with `CLAUDECODE` set | agent | **no**: it inherits the variable |
 
 The last three, and an unreadable session record, fail safe: the person has to add a note to a skip, and has to
 use a plain terminal or the desktop app to change another person's decision.
@@ -102,13 +103,15 @@ The rule guards against mistakes. It doesn't stop a hostile local process.
 | An agent can't use `--env`, wherever it runs | `usage`, exit 2 |
 
 A person's skip needs no note. An agent may replace another agent's decision,
-or one of unknown authority. `acted` keeps `authority`, `by` and `authority_reason` as they were:
+or one of unknown authority. So "an agent can't replace a person's decision"
+covers only decisions recorded as `person` from now on: older ones have
+unknown authority, and an agent may replace or clear them. `acted` keeps `authority`, `by` and `authority_reason` as they were:
 it records what was done, not who decided.
 
 ### Decisions survive a resubmission
 
-Today, resubmitting a profile on the same head deletes its decisions. Same-head
-runs do happen (#178 twice, #194 three times), so history would lose them.
+Before phase 1, resubmitting a profile on the same head deleted its decisions.
+Same-head runs do happen (#178 twice, #194 three times), so history would lose them.
 
 The decisions move instead to a `superseded` map in `decisions.json`, keyed by
 the superseded file's own number:
@@ -124,8 +127,9 @@ The current report doesn't change: the new submission's finding is undecided,
 because the same id may now name a different finding.
 
 The version stays 1. The change only adds fields, and today's `ws` refuses any
-other version. The cost: an older `ws` that rewrites the file drops the new
-fields. Those decisions then read "unknown".
+other version. The cost: an older `ws` that rewrites the file drops
+`authority`, with `by` and `authority_reason`, and the whole `superseded` map.
+The current decisions then read "unknown", and the archived ones are gone.
 
 ### Submission records
 
@@ -354,7 +358,7 @@ through `ws shell`:
 - Files under `drafts/`, and a `go.draft.json` beside the submissions, are
   ignored by today's report.
 
-**Departure (O2), confirmed by the parent agent, not the person:** a draft is needed only when there is history to show.
+**Departure (O2):** a draft is needed only when there is history to show.
 Without this, every first round would submit its whole document twice.
 
 **Not checked:** a real reviewer model following the new prompt. The check
@@ -394,7 +398,7 @@ agent's remote decision reads as a person's.
 `decide` run from `/`, or inside the review workspace itself, succeeds and
 records nobody.
 
-**Departure (O1), confirmed by the parent agent, not the person:** the spec's rule would record an agent that ran `cd /` as a
+**Departure (O1):** the spec's rule would record an agent that ran `cd /` as a
 person, and a person in `ws shell` as an agent.
 [Authority](#authority) lists what can't be told apart.
 
