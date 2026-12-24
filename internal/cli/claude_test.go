@@ -494,7 +494,7 @@ func TestApp_runClaude(t *testing.T) {
 		require.NoError(t, err)
 		assert.Contains(t, string(session), `kind = "claude"`)
 		assert.Contains(t, string(session), `claude_session_id = "e8cdf5d8"`)
-		assert.DirExists(t, filepath.Join(wsPath, ".git"))
+		assert.DirExists(t, filepath.Join(wsPath, "n", ".git"))
 		takeLock(t, filepath.Join(e.paths.State, id, "lock")).Unlock()
 	})
 	t.Run("end to end: no specs starts the session in an empty workspace", func(t *testing.T) {
@@ -645,7 +645,7 @@ func TestApp_handOff(t *testing.T) {
 func TestApp_startAgent(t *testing.T) {
 	t.Run("trusts the workspace directory for one repo", func(t *testing.T) {
 		e := newClaudeEnv(t)
-		e.ws.Repos[0].Path = workspace.RootRepoPath
+		e.ws.SessionDir = "."
 		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "", false)
 		require.NoError(t, err)
 		require.Len(t, e.claude.TrustCalls(), 1)
@@ -671,6 +671,7 @@ func TestApp_startAgent(t *testing.T) {
 	t.Run("trusts and starts in the repo of an old workspace whose session runs there", func(t *testing.T) {
 		e := newClaudeEnv(t)
 		e.ws.Repos = []workspace.Repo{{ID: "github.com/bobcob7/buff-bear", Path: "buff-bear"}}
+		e.ws.SessionDir = ""
 		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "", false)
 		require.NoError(t, err)
 		require.Len(t, e.claude.TrustCalls(), 1)
@@ -679,7 +680,7 @@ func TestApp_startAgent(t *testing.T) {
 	})
 	t.Run("starts in the workspace, with a warning, when trusting fails", func(t *testing.T) {
 		e := newClaudeEnv(t)
-		e.ws.Repos[0].Path = workspace.RootRepoPath
+		e.ws.SessionDir = "."
 		e.claude.TrustFunc = func(context.Context, string, string, func(string, bool) error) error { return errTest }
 		_, err := e.app.startAgent(t.Context(), &e.ws, nil, "", false)
 		require.NoError(t, err)
@@ -690,7 +691,7 @@ func TestApp_startAgent(t *testing.T) {
 	})
 	t.Run("starts the session in the workspace directory under the workspace's id", func(t *testing.T) {
 		e := newClaudeEnv(t)
-		e.ws.Repos[0].Path = workspace.RootRepoPath
+		e.ws.SessionDir = "."
 		e.ws.Name = "Fix Login"
 		started, err := e.app.startAgent(t.Context(), &e.ws, []string{"fix it"}, "", false)
 		require.NoError(t, err)
@@ -711,7 +712,7 @@ func TestApp_startAgent(t *testing.T) {
 	})
 	t.Run("an untrusted start after a trust failure names the workspace directory", func(t *testing.T) {
 		e := newClaudeEnv(t)
-		e.ws.Repos[0].Path = workspace.RootRepoPath
+		e.ws.SessionDir = "."
 		e.claude.TrustFunc = func(context.Context, string, string, func(string, bool) error) error { return errTest }
 		e.claude.StartFunc = func(context.Context, claude.StartOptions) (claude.Started, error) {
 			return claude.Started{}, &claude.CommandError{Err: claude.ErrUntrusted}
