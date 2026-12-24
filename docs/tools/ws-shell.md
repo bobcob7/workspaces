@@ -17,8 +17,9 @@ none, then runs `$SHELL -i` (or
 exactly one repo, it is in a subdirectory named after it; the shell always
 starts in the workspace directory
 ([0091](../adrs/0091-session-in-workspace-directory.md),
-[0100](../adrs/0100-single-repo-in-a-subfolder.md)). Workspaces made before
-this version keep their layout.
+[0100](../adrs/0100-single-repo-in-a-subfolder.md)). An older one-repo
+workspace keeps the layout it was made with, where the repo is the workspace
+directory or a session runs inside it.
 
 **When the shell exits, the workspace is removed**, whatever the exit code
 and whatever state its repos are in. Push, or copy out, anything worth
