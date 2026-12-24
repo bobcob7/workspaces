@@ -113,6 +113,12 @@ func WithPending(pending func() bool) ServeOption {
 	return func(s *server) { s.pending = pending }
 }
 
+// WithIdleLimit replaces the 15 minutes a transient daemon waits idle, for a
+// test of what keeps it from exiting.
+func WithIdleLimit(limit time.Duration) ServeOption {
+	return func(s *server) { s.opts.idle = limit }
+}
+
 // WithBackground runs run once this daemon holds the lock and listens. Its
 // context ends when serving does, and Serve waits for it to return.
 func WithBackground(run func(context.Context)) ServeOption {

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -393,6 +394,7 @@ func (f fakeTree) Ancestors(id string) []string {
 	}
 	return nil
 }
+func (f fakeTree) Snapshot() (mailsvc.TreeView, error)         { return f, nil }
 func (fakeTree) Roots() []string                               { return nil }
 func (fakeTree) LoopRun(string) bool                           { return false }
 func (fakeTree) Describe(string) (mailsvc.WorkspaceInfo, bool) { return mailsvc.WorkspaceInfo{}, false }
@@ -654,10 +656,48 @@ func TestMailFeedRoutes(t *testing.T) {
 			t.Fatal("the blocked feed outlived the shutdown")
 		}
 	})
-	t.Run("a feed call gives up mailFeedCallSlack after its wait, longer than the wait itself", func(t *testing.T) {
+}
+
+func TestClient_MailFeed_unresponsive(t *testing.T) {
+	// hung is a client of a daemon that takes a call and never answers it.
+	hung := func(t *testing.T) *Client {
+		t.Helper()
+		//nolint:usetesting // socket paths are limited to 108 bytes; t.TempDir's names are too long.
+		dir, err := os.MkdirTemp("", "wsh")
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = os.RemoveAll(dir) })
+		l, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", filepath.Join(dir, "s"))
+		require.NoError(t, err)
+		release := make(chan struct{})
+		srv := &http.Server{ReadHeaderTimeout: time.Second, Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release })}
+		go func() { _ = srv.Serve(l) }()
+		t.Cleanup(func() {
+			close(release)
+			_ = srv.Close()
+		})
+		c := Dial(Paths{Socket: filepath.Join(dir, "s")})
+		assert.Equal(t, mailFeedCallSlack, c.feedSlack)
+		c.feedSlack = 50 * time.Millisecond
+		return c
+	}
+	t.Run("a feed call gives up after its wait and the slack", func(t *testing.T) {
 		t.Parallel()
-		assert.Equal(t, 25*time.Second+mailFeedCallSlack, mailFeedTimeout(25000))
-		assert.Greater(t, mailFeedTimeout(30000), 30*time.Second)
-		assert.Greater(t, mailFeedTimeout(0), time.Duration(0))
+		c := hung(t)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		start := time.Now()
+		_, err := c.MailFeed(ctx, mailapi.FeedRequest{WaitMS: 100})
+		require.ErrorIs(t, err, ErrUnresponsive)
+		require.NotErrorIs(t, err, context.DeadlineExceeded)
+		assert.GreaterOrEqual(t, time.Since(start), 150*time.Millisecond)
+		assert.NoError(t, ctx.Err())
+	})
+	t.Run("the caller giving up is not an unresponsive daemon", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+		defer cancel()
+		_, err := hung(t).MailFeed(ctx, mailapi.FeedRequest{WaitMS: 30000})
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.NotErrorIs(t, err, ErrUnresponsive)
 	})
 }

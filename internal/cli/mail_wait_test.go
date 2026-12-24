@@ -127,6 +127,25 @@ func TestMailWait_forever(t *testing.T) {
 		assert.Equal(t, "v2", jsonObject(t, out["answer"])["body"])
 		assert.Equal(t, 30*time.Second, f.elapsed)
 	})
+	t.Run("the 10 minutes are for each outage, not the whole wait", func(t *testing.T) {
+		var f *fakeWait
+		calls := 0
+		f = newFakeWait(t, func(context.Context, mailapi.WaitRequest) (mailapi.Waited, error) {
+			calls++
+			switch calls {
+			case 1, 3:
+				f.downUntil = f.elapsed + 6*time.Minute
+				return mailapi.Waited{}, errors.New("connection reset")
+			case 2:
+				return mailapi.Waited{TimedOut: true}, nil
+			}
+			return answered, nil
+		})
+		code, out := runMail(t, f.mockedApp, "ask", "parent", "--wait", "x?")
+		require.Equal(t, exitOK, code, f.stderr.String())
+		assert.Equal(t, "v2", jsonObject(t, out["answer"])["body"])
+		assert.Equal(t, 12*time.Minute, f.elapsed)
+	})
 	t.Run("a daemon gone for 10 minutes is daemon_unavailable", func(t *testing.T) {
 		var f *fakeWait
 		f = newFakeWait(t, func(context.Context, mailapi.WaitRequest) (mailapi.Waited, error) {

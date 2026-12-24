@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/v2"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -15,7 +16,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/mailapi"
 )
 
-// The limits of the feed (design §8).
+// The limits of the feed (notifications design §8).
 const (
 	maxFeedWait      = 30 * time.Second
 	maxVersionChars  = 64
@@ -24,6 +25,11 @@ const (
 	maxFeedBodyBytes = 4 << 10
 	maxClosedItems   = 200
 	closedKept       = 7 * 24 * time.Hour
+	// The sizes of the encoded items. Past maxFeedBytes a closed item is left
+	// out and an open one is cut to its title; past hardFeedBytes nothing more
+	// is listed. The apps refuse more than 16 MiB of output.
+	maxFeedBytes  = 8 << 20
+	hardFeedBytes = 12 << 20
 )
 
 // Feed lists what the person is told and asked, over every tree: each open
@@ -68,7 +74,8 @@ func (s *Service) Feed(ctx context.Context, c Identity, r mailapi.FeedRequest) (
 }
 
 // Item is one item of the feed with its whole body, however long it has been
-// closed.
+// closed. When it isn't found and a tree couldn't be read, the error says that
+// rather than that there is no such item.
 func (s *Service) Item(ctx context.Context, c Identity, r mailapi.ItemRequest) (mailapi.FeedItem, error) {
 	if err := s.personOnly(c); err != nil {
 		return mailapi.FeedItem{}, err
@@ -81,6 +88,9 @@ func (s *Service) Item(ctx context.Context, c Identity, r mailapi.ItemRequest) (
 		if f := &snap.found[i]; f.entry.ID == r.ID {
 			return f.item(), nil
 		}
+	}
+	if len(snap.warnings) > 0 {
+		return mailapi.FeedItem{}, mailapi.Errorf(mailapi.CodeInternal, "item %s wasn't found, but %s", r.ID, strings.Join(snap.warnings, "; "))
 	}
 	return mailapi.FeedItem{}, mailapi.Errorf(mailapi.CodeNoMessage, "no item %s", r.ID)
 }
@@ -123,6 +133,7 @@ type found struct {
 	entry    *mail.Entry
 	answer   *mail.Entry
 	info     WorkspaceInfo
+	parent   string // the name of info's parent, for via child
 	via      string
 	open     bool
 	closed   string
@@ -143,7 +154,7 @@ type snapshot struct {
 // failed listing of the workspaces is an error: an empty feed would say that
 // every item is gone.
 func (s *Service) snapshot(ctx context.Context) (*snapshot, error) {
-	tree, err := s.view()
+	tree, err := s.tree.Snapshot()
 	if err != nil {
 		s.log.ErrorContext(ctx, "listing workspaces for the feed failed", "error", err)
 		return nil, &mailapi.Error{Code: mailapi.CodeInternal, Message: "the workspaces could not be listed", Err: err}
@@ -164,14 +175,6 @@ func (s *Service) snapshot(ctx context.Context) (*snapshot, error) {
 		return cmp.Or(y.entry.CreatedAt.Compare(x.entry.CreatedAt), strings.Compare(x.entry.ID, y.entry.ID))
 	})
 	return snap, nil
-}
-
-// view is the tree as it is now, listed once.
-func (s *Service) view() (TreeView, error) {
-	if t, ok := s.tree.(Snapshotter); ok {
-		return t.Snapshot() //nolint:wrapcheck // the caller logs and wraps it.
-	}
-	return s.tree, nil
 }
 
 // collect adds root's items to snap.
@@ -203,8 +206,9 @@ func (s *Service) collect(ctx context.Context, root string, snap *snapshot) erro
 	return nil
 }
 
-// add adds e, unless it is closed too long, its workspace is gone, or
-// it is a child's question that is not the person's to answer.
+// add adds e, unless its workspace is gone, or it is a child's question that
+// is not the person's to answer. How long it has been closed is feed's to
+// judge.
 func (snap *snapshot) add(e *mail.Entry, byID map[string]*mail.Entry, via string) {
 	f := found{entry: e, via: via, answer: byID[e.Answer]}
 	f.closed, f.closedAt = closing(e, f.answer, snap.now)
@@ -229,6 +233,10 @@ func (snap *snapshot) add(e *mail.Entry, byID map[string]*mail.Entry, via string
 		return
 	}
 	f.info = info
+	if via == mailapi.ViaChild {
+		parent, _ := snap.tree.Describe(info.Parent)
+		f.parent = parent.Name
+	}
 	snap.found = append(snap.found, f)
 }
 
@@ -256,32 +264,72 @@ func closing(e, answer *mail.Entry, now time.Time) (why string, at time.Time) {
 // feed renders the open items and the newest closed ones, with their version.
 func (snap *snapshot) feed() (mailapi.Feed, error) {
 	items := []mailapi.FeedItem{}
-	closed := 0
+	closed, size, unlisted := 0, 0, 0
 	for i := range snap.found {
 		f := &snap.found[i]
-		if !f.open {
-			if closed == maxClosedItems || snap.now.Sub(f.closedAt) > closedKept {
-				continue
-			}
-			closed++
+		if !f.open && (closed == maxClosedItems || snap.now.Sub(f.closedAt) > closedKept) {
+			continue
 		}
 		item := f.item()
-		item.Body, item.Truncated = cutBytes(item.Body, maxFeedBodyBytes)
+		cutItem(&item)
+		n, err := encodedLen(&item)
+		if err != nil {
+			return mailapi.Feed{}, err
+		}
+		if size+n > maxFeedBytes {
+			if !f.open {
+				continue
+			}
+			item.Body, item.Truncated, item.Options, item.Blocked, item.Untrusted = "", true, nil, nil, nil
+			if n, err = encodedLen(&item); err != nil {
+				return mailapi.Feed{}, err
+			}
+			if size+n > hardFeedBytes {
+				unlisted++
+				continue
+			}
+		}
+		if !f.open {
+			closed++
+		}
+		size += n
 		items = append(items, item)
 	}
 	b, err := json.Marshal(items, json.Deterministic(true))
 	if err != nil {
 		return mailapi.Feed{}, err //nolint:wrapcheck // the caller logs it.
 	}
+	warnings := snap.warnings
+	if unlisted > 0 {
+		warnings = append(warnings, fmt.Sprintf("%d open items don't fit in the feed and aren't listed", unlisted))
+	}
 	sum := sha256.Sum256(b)
-	return mailapi.Feed{Version: hex.EncodeToString(sum[:])[:versionChars], Items: items, Warnings: snap.warnings}, nil
+	return mailapi.Feed{Version: hex.EncodeToString(sum[:])[:versionChars], Items: items, Warnings: warnings}, nil
+}
+
+// cutItem cuts the body and the answer's text of an item of the feed.
+func cutItem(item *mailapi.FeedItem) {
+	item.Body, item.Truncated = cutBytes(item.Body, maxFeedBodyBytes)
+	if item.Answer != nil {
+		text, cut := cutBytes(item.Answer.Text, maxFeedBodyBytes)
+		item.Answer.Text, item.Truncated = text, item.Truncated || cut
+	}
+}
+
+// encodedLen is the size of item as JSON.
+func encodedLen(item *mailapi.FeedItem) (int, error) {
+	b, err := json.Marshal(item)
+	if err != nil {
+		return 0, err //nolint:wrapcheck // the caller logs it.
+	}
+	return len(b) + 1, nil // and its comma
 }
 
 // item is f as the feed shows it, with its whole body.
 func (f *found) item() mailapi.FeedItem {
 	e := f.entry
 	out := mailapi.FeedItem{
-		ID: e.ID, Workspace: e.From.Workspace, WorkspaceName: f.info.Name, Type: mailapi.ItemMessage, Via: f.via,
+		ID: e.ID, Workspace: e.From.Workspace, WorkspaceName: f.info.Name, ParentName: f.parent, Type: mailapi.ItemMessage, Via: f.via,
 		Title: titleOf(e), Body: e.Body, Options: e.Options, Quiet: f.info.Hidden, Open: f.open, CreatedAt: e.CreatedAt.UTC(),
 	}
 	switch e.Kind {
@@ -307,20 +355,13 @@ func (f *found) item() mailapi.FeedItem {
 // readData gives out the type and details of a message ws wrote. The data of
 // anyone else is theirs, and says nothing about the item.
 func readData(e *mail.Entry, out *mailapi.FeedItem) {
-	var d struct {
-		Type         string `json:"type"`
-		Tool         string `json:"tool"`
-		Command      string `json:"command"`
-		Reason       string `json:"reason"`
-		Allow        bool   `json:"allow"`
-		AllowRefused string `json:"allow_refused"`
-		Directory    string `json:"directory"`
-	}
+	var d mailapi.WSData
 	if json.Unmarshal(e.Data, &d) != nil {
 		return
 	}
 	switch d.Type {
 	case mailapi.ItemLoopBlocked:
+		out.Loop = d.Loop
 	case mailapi.ItemBlockedAction:
 		out.Blocked = &mailapi.FeedBlocked{Tool: d.Tool, Command: d.Command, Reason: d.Reason, Allow: d.Allow, AllowRefused: d.AllowRefused}
 	case mailapi.ItemUntrusted:
@@ -339,7 +380,7 @@ func answerOf(a *mail.Entry) *mailapi.FeedAnswer {
 	}
 	switch a.State {
 	case mail.StateHeld:
-		out.Delivery = mailapi.DeliveryHeld
+		out.Delivery, out.HeldReason = mailapi.DeliveryHeld, a.Detail
 	case mail.StateDelivered:
 		out.Delivery = mailapi.DeliveryNotified
 	case mail.StateRead:

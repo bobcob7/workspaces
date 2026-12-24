@@ -406,7 +406,10 @@ func (s *FileStore) fold(lg *folded, root string, n int, raw []byte) {
 		case !r.State.Valid():
 			skip(fmt.Sprintf("receipt with unknown state %q", r.State))
 		case advances(lg.entries[i].State, r.State):
-			lg.entries[i].State, lg.entries[i].StateAt = r.State, r.At
+			lg.entries[i].State, lg.entries[i].StateAt, lg.entries[i].Detail = r.State, r.At, ""
+			if r.State == StateHeld {
+				lg.entries[i].Detail = r.Detail
+			}
 		}
 	default:
 		skip("neither a message nor a receipt")
@@ -455,7 +458,7 @@ func (lg *folded) answer(m *Message) {
 		return
 	}
 	e := &lg.entries[i]
-	e.State, e.StateAt, e.Answer = StateAnswered, m.CreatedAt, m.ID
+	e.State, e.StateAt, e.Answer, e.Detail = StateAnswered, m.CreatedAt, m.ID, ""
 }
 
 // writeBytes appends the encoded line b to the log and fsyncs it. A log that ends in a partial

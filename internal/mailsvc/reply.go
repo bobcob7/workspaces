@@ -14,7 +14,8 @@ import (
 )
 
 // Reply stores the answer to a question, or the decision on an approval
-// request, addressed to the caller (an agent or the person). A repeat with
+// request, addressed to the caller (an agent or the person). The person may
+// also answer a child's question that is lateForPerson. A repeat with
 // the same idempotency key is the stored reply; a second reply to the same
 // message is already_answered.
 func (s *Service) Reply(ctx context.Context, c Identity, r mailapi.ReplyRequest) (mailapi.Sent, error) { //nolint:gocritic // hugeParam: the request is passed by value (design §4.9).
@@ -88,11 +89,6 @@ const personAfter = 10 * time.Minute
 // already_answered.
 func (s *Service) lateForPerson(q *mail.Entry, now time.Time) bool {
 	return !now.Before(q.CreatedAt.Add(personAfter)) && askedAncestor(s.tree, q)
-}
-
-// relations is what askedAncestor needs: a Tree or a TreeView.
-type relations interface {
-	Relation(from, to string) (relation string, ok bool)
 }
 
 // askedAncestor is whether q is a question between agents of this machine that

@@ -168,7 +168,7 @@ func (s *memStore) receipt(_ context.Context, _ string, r mail.Receipt) error { 
 	defer s.mu.Unlock()
 	for i := range s.entries {
 		if s.entries[i].ID == r.ID {
-			s.entries[i].State, s.entries[i].StateAt = r.State, r.At
+			s.entries[i].State, s.entries[i].StateAt, s.entries[i].Detail = r.State, r.At, r.Detail
 			return nil
 		}
 	}

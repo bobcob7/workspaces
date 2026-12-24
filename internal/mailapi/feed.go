@@ -59,6 +59,8 @@ type FeedItem struct {
 	ID            string         `json:"id"`
 	Workspace     string         `json:"workspace"`
 	WorkspaceName string         `json:"workspace_name"`
+	ParentName    string         `json:"parent_name"` // of the workspace's parent, for via child
+	Loop          string         `json:"loop"`        // the loop's name, for loop_blocked
 	Type          string         `json:"type"`
 	Via           string         `json:"via"`
 	Title         string         `json:"title"`
@@ -84,7 +86,9 @@ type FeedAnswer struct {
 	HeldReason string    `json:"held_reason"`
 }
 
-// FeedBlocked is an action Claude Code blocked.
+// FeedBlocked is an action Claude Code blocked. Nothing in ws makes such an
+// item yet. Delivery, HeldReason, Question and Answer are reserved for the
+// change that does, and are empty until then.
 type FeedBlocked struct {
 	Tool         string `json:"tool"`
 	Command      string `json:"command"`
