@@ -43,6 +43,10 @@ type checkedReview struct {
 	id     repo.ID
 	out    submit.Outcome
 	report submit.Report
+	// history is the pull request's, nil without one. loaded is false when
+	// it couldn't be read.
+	history *history.History
+	loaded  bool
 }
 
 // submitResult is the result of submitting c, at path.
@@ -58,10 +62,7 @@ func (a *App) submitResult(c *checkedReview, path string) submitJSON {
 // that can't be counted or kept is a warning, and the review is stored.
 func (a *App) deliverReview(ctx context.Context, c *checkedReview, draft bool) error {
 	st := store.New(a.paths.Reviews)
-	h, loaded, err := a.loadHistory(ctx, st, c)
-	if err != nil {
-		return err
-	}
+	h, loaded := c.history, c.loaded
 	drafts, draftsErr := countDrafts(ctx, st, c)
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("submitting the review: %w", err)
@@ -86,6 +87,25 @@ func (a *App) deliverReview(ctx context.Context, c *checkedReview, draft bool) e
 // final review.
 func needsDraft(h *history.History, profile string) bool {
 	return h != nil && h.Relevant(profile)
+}
+
+// priorResolver finds refs in h, the whole history, including what didn't fit
+// in print. It finds nothing without a pull request, and is nil when the
+// history couldn't be loaded.
+func priorResolver(h *history.History, loaded bool) submit.Resolver {
+	if !loaded {
+		return nil
+	}
+	return func(ref string) (store.PriorMeta, bool) {
+		if h == nil {
+			return store.PriorMeta{}, false
+		}
+		e, ok := h.Resolve(ref)
+		if !ok {
+			return store.PriorMeta{}, false
+		}
+		return store.PriorMeta{Commit: e.Commit, Profile: e.Profile, N: e.N, ID: e.ID, Decision: e.Decision}, true
+	}
 }
 
 // maxCauses is how many reasons for unread stored reviews a warning gives.
@@ -138,7 +158,7 @@ func countDrafts(ctx context.Context, st *store.Store, c *checkedReview) (int, e
 // text, that a submit --draft was final.
 func (a *App) storeReview(ctx context.Context, st *store.Store, c *checkedReview, drafts int, nothingToCompare bool) error {
 	stored, err := st.Submit(ctx, c.id, c.rw.record.Ref, &store.Submission{
-		Profile: c.out.Profile, Doc: c.out.Document, Run: c.rw.ws.ID, At: a.now().UTC(), Drafts: drafts,
+		Profile: c.out.Profile, Doc: c.out.Document, Run: c.rw.ws.ID, At: a.now().UTC(), Drafts: drafts, Priors: c.out.Priors,
 	})
 	if err != nil {
 		return err

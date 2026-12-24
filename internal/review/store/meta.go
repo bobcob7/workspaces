@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -20,6 +21,41 @@ const metaName = "submissions.meta.json"
 // metaVersion is submissions.meta.json's version.
 const metaVersion = 1
 
+// What a finding says about the earlier one it names, for those that can
+// reopen it.
+const (
+	relationRepeats  = "repeats"
+	relationUnfixed  = "unfixed"
+	relationReverses = "reverses"
+)
+
+// PriorMeta is what is recorded about one finding's link to an earlier one.
+type PriorMeta struct {
+	Finding  string    `json:"finding"` // the new finding's id
+	Ref      string    `json:"ref"`     // as the reviewer wrote it
+	Commit   string    `json:"sha"`
+	Profile  string    `json:"profile"`
+	N        int       `json:"n"`
+	ID       string    `json:"id"`
+	Relation string    `json:"relation"`
+	WhyNow   string    `json:"why_now"`
+	Decision *Decision `json:"decision"` // as it was at submission
+}
+
+// Unjustified reports whether p reopens something without saying why.
+func (p *PriorMeta) Unjustified() bool {
+	if strings.TrimSpace(p.WhyNow) != "" {
+		return false
+	}
+	switch p.Relation {
+	case relationReverses:
+		return true
+	case relationRepeats, relationUnfixed:
+		return p.Decision != nil && p.Decision.Decision == DecisionSkip
+	}
+	return false
+}
+
 // SubmissionMeta is what is recorded about one submission.
 type SubmissionMeta struct {
 	Profile string    `json:"profile"`
@@ -29,6 +65,8 @@ type SubmissionMeta struct {
 	// Drafts is how many drafts this run had for the profile when it
 	// submitted.
 	Drafts int `json:"drafts"`
+	// Priors are the findings' links to earlier ones.
+	Priors []PriorMeta `json:"priors"`
 	// unknown is the entry's other fields, written back as they were: a
 	// newer ws adds fields without changing the version.
 	unknown map[string]json.RawMessage
@@ -45,7 +83,7 @@ func (m *SubmissionMeta) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
 	}
-	for _, name := range []string{"profile", "n", "run", "at", "drafts"} {
+	for _, name := range []string{"profile", "n", "run", "at", "drafts", "priors"} {
 		delete(fields, name)
 	}
 	if len(fields) > 0 {
@@ -58,6 +96,9 @@ func (m *SubmissionMeta) UnmarshalJSON(data []byte) error {
 // MarshalJSON writes an entry with the fields it doesn't know.
 func (m SubmissionMeta) MarshalJSON() ([]byte, error) {
 	type known SubmissionMeta
+	if m.Priors == nil {
+		m.Priors = []PriorMeta{}
+	}
 	data, err := json.Marshal(known(m))
 	if err != nil || len(m.unknown) == 0 {
 		return data, err

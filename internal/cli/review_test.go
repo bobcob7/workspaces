@@ -330,7 +330,7 @@ func TestApp_runReviewSubmit(t *testing.T) {
 		data, err := os.ReadFile(filepath.Join(e.paths.Reviews, "github.com", "bobcob7", "buff-bear", e.commit, "submissions.meta.json"))
 		require.NoError(t, err)
 		assert.JSONEq(t, `{"version": 1, "submissions": [
-			{"profile": "go", "n": 1, "run": "`+e.ws.ID+`", "at": "2026-10-19T12:00:00Z", "drafts": 0}]}`, string(data))
+			{"profile": "go", "n": 1, "run": "`+e.ws.ID+`", "at": "2026-10-19T12:00:00Z", "drafts": 0, "priors": []}]}`, string(data))
 	})
 	t.Run("a resubmission supersedes the earlier one", func(t *testing.T) {
 		e := newReviewApp(t)
@@ -880,4 +880,87 @@ func TestApp_readReview(t *testing.T) {
 
 func e2eLogger() *slog.Logger {
 	return slog.New(slog.NewJSONHandler(io.Discard, nil))
+}
+
+// priorDoc is a go review whose finding names the earlier one ref.
+func priorDoc(ref, relation string) string {
+	return reviewDoc("go", `"id":"dropped-context-1"`, `"id":"dropped-context-1","prior":{"ref":"`+ref+`","relation":"`+relation+`"}`)
+}
+
+func TestApp_runReviewSubmit_prior(t *testing.T) {
+	const ref = "1111111/go:dropped-context-1"
+	// final submits a draft and then the final review of doc.
+	final := func(t *testing.T, e *reviewApp, doc string) submitJSON {
+		t.Helper()
+		draft := e.submitted(t, doc, "--draft")
+		require.False(t, draft.Stored)
+		return e.submitted(t, doc)
+	}
+	t.Run("an unknown ref is review_invalid, and nothing is stored", func(t *testing.T) {
+		for _, onPR := range []bool{true, false} {
+			e := newReviewApp(t)
+			if onPR {
+				e.onPR(t)
+				e.earlier(t, reviewDoc("go"))
+			}
+			assert.Equal(t, exitFailed, e.run(t, priorDoc("2222222/go:dropped-context-1", "repeats"), "--json", "review", "submit", "--draft"))
+			assert.Contains(t, e.stderr.String(), `"code":"review_invalid"`)
+			assert.Contains(t, e.stderr.String(), "prior-ref")
+			assert.NoDirExists(t, e.commitDir())
+		}
+	})
+	t.Run("a reversal without a reason is stored with the advisory", func(t *testing.T) {
+		e := newReviewApp(t)
+		e.onPR(t)
+		e.earlier(t, reviewDoc("go"))
+		draft := e.submitted(t, priorDoc(ref, "reverses"), "--draft")
+		assert.Equal(t, 0, draft.Counts.Errors)
+		require.Len(t, draft.Diagnostics, 1)
+		assert.Equal(t, "prior-why-now", draft.Diagnostics[0].Name)
+		out := e.submitted(t, priorDoc(ref, "reverses"))
+		assert.True(t, out.Stored)
+		require.Len(t, out.Diagnostics, 1)
+		assert.Contains(t, e.meta(t), `"ref": "`+ref+`"`)
+		assert.Contains(t, e.meta(t), `"sha": "`+earlierCommit+`"`)
+	})
+	t.Run("follows without a reason has no advisory", func(t *testing.T) {
+		e := newReviewApp(t)
+		e.onPR(t)
+		e.earlier(t, reviewDoc("go"))
+		assert.Empty(t, final(t, e, priorDoc(ref, "follows")).Diagnostics)
+	})
+	t.Run("the stored decision doesn't follow a later change", func(t *testing.T) {
+		e := newReviewApp(t)
+		e.onPR(t)
+		e.earlier(t, reviewDoc("go"))
+		e.decideEarlier(t, "go:dropped-context-1", store.DecisionSkip)
+		assert.Len(t, final(t, e, priorDoc(ref, "repeats")).Diagnostics, 1)
+		e.decideEarlier(t, "go:dropped-context-1", store.DecisionFix)
+		assert.Contains(t, e.meta(t), `"decision": "skip"`)
+		assert.NotContains(t, e.meta(t), `"decision": "fix"`)
+	})
+	t.Run("a ref left out of the printed history resolves", func(t *testing.T) {
+		e := newReviewApp(t)
+		e.onPR(t)
+		var many []string
+		for i := range 40 {
+			many = append(many, `{"id":"old-`+strconv.Itoa(i)+`","priority":`+strconv.Itoa(1+i/4)+`,"body":"`+strings.Repeat("x", 2000)+`","anchors":[]}`)
+		}
+		e.earlier(t, `{"comments":[`+strings.Join(many, ",")+`]}`)
+		draft := e.submitted(t, priorDoc("1111111/go:old-0", "follows"), "--draft")
+		require.NotNil(t, draft.History)
+		assert.NotContains(t, *draft.History, "go:old-0 ")
+		assert.True(t, e.submitted(t, priorDoc("1111111/go:old-0", "follows")).Stored)
+	})
+	t.Run("a history that can't be read records no priors", func(t *testing.T) {
+		e := newReviewApp(t)
+		e.onPR(t)
+		e.earlier(t, reviewDoc("go"))
+		lock := filepath.Join(e.paths.Reviews, "github.com", "bobcob7", "buff-bear", earlierCommit, ".lock")
+		require.NoError(t, os.Remove(lock))
+		require.NoError(t, os.Mkdir(lock, 0o750))
+		out := e.submitted(t, priorDoc("2222222/go:gone-1", "repeats"))
+		assert.True(t, out.Stored)
+		assert.Contains(t, e.meta(t), `"priors": []`)
+	})
 }

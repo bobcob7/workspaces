@@ -110,7 +110,7 @@ func TestChecker_Check(t *testing.T) {
 	c := newChecker(t)
 	t.Run("fills in a missing ref from the record", func(t *testing.T) {
 		t.Parallel()
-		out, err := c.Check(t.Context(), rec(commit), dir, doc(t, map[string]any{"ref": nil}))
+		out, err := c.Check(t.Context(), rec(commit), dir, doc(t, map[string]any{"ref": nil}), noHistory)
 		require.NoError(t, err)
 		assert.Equal(t, StatusValid, out.Status, names(out.Result))
 		assert.Equal(t, "security", out.Profile)
@@ -122,14 +122,14 @@ func TestChecker_Check(t *testing.T) {
 	t.Run("keeps a matching ref's source as given", func(t *testing.T) {
 		t.Parallel()
 		source := doc(t, map[string]any{"ref": commit})
-		out, err := c.Check(t.Context(), rec(commit), dir, source)
+		out, err := c.Check(t.Context(), rec(commit), dir, source, noHistory)
 		require.NoError(t, err)
 		assert.Equal(t, StatusValid, out.Status, names(out.Result))
 		assert.Equal(t, source, out.Document)
 	})
 	t.Run("a different ref is invalid", func(t *testing.T) {
 		t.Parallel()
-		out, err := c.Check(t.Context(), rec(commit), dir, doc(t, map[string]any{"ref": absentCommit}))
+		out, err := c.Check(t.Context(), rec(commit), dir, doc(t, map[string]any{"ref": absentCommit}), noHistory)
 		require.NoError(t, err)
 		assert.Equal(t, StatusInvalid, out.Status)
 		assert.Contains(t, names(out.Result), "review-ref")
@@ -137,7 +137,7 @@ func TestChecker_Check(t *testing.T) {
 	})
 	t.Run("a missing profile is invalid", func(t *testing.T) {
 		t.Parallel()
-		out, err := c.Check(t.Context(), rec(commit), dir, doc(t, map[string]any{"profile": nil}))
+		out, err := c.Check(t.Context(), rec(commit), dir, doc(t, map[string]any{"profile": nil}), noHistory)
 		require.NoError(t, err)
 		assert.Equal(t, StatusInvalid, out.Status)
 		assert.Equal(t, []string{"review-profile"}, names(out.Result))
@@ -145,7 +145,7 @@ func TestChecker_Check(t *testing.T) {
 	})
 	t.Run("a profile not in the record is invalid", func(t *testing.T) {
 		t.Parallel()
-		out, err := c.Check(t.Context(), rec(commit), dir, doc(t, map[string]any{"profile": "tests"}))
+		out, err := c.Check(t.Context(), rec(commit), dir, doc(t, map[string]any{"profile": "tests"}), noHistory)
 		require.NoError(t, err)
 		assert.Equal(t, StatusInvalid, out.Status)
 		assert.Equal(t, []string{"review-profile"}, names(out.Result))
@@ -153,7 +153,7 @@ func TestChecker_Check(t *testing.T) {
 	})
 	t.Run("a structural error is invalid", func(t *testing.T) {
 		t.Parallel()
-		out, err := c.Check(t.Context(), rec(commit), dir, doc(t, map[string]any{"summary": "short"}))
+		out, err := c.Check(t.Context(), rec(commit), dir, doc(t, map[string]any{"summary": "short"}), noHistory)
 		require.NoError(t, err)
 		assert.Equal(t, StatusInvalid, out.Status)
 		assert.False(t, out.Result.Valid)
@@ -162,14 +162,14 @@ func TestChecker_Check(t *testing.T) {
 		t.Parallel()
 		d := doc(t, nil)
 		d = []byte(strings.Replace(string(d), `"line":3`, `"line":30`, 1))
-		out, err := c.Check(t.Context(), rec(commit), dir, d)
+		out, err := c.Check(t.Context(), rec(commit), dir, d, noHistory)
 		require.NoError(t, err)
 		assert.Equal(t, StatusInvalid, out.Status)
 		assert.Contains(t, names(out.Result), "anchor-line-out-of-range")
 	})
 	t.Run("input that isn't a JSON object is invalid, and every check is skipped", func(t *testing.T) {
 		t.Parallel()
-		out, err := c.Check(t.Context(), rec(commit), dir, []byte("here is my review: {"))
+		out, err := c.Check(t.Context(), rec(commit), dir, []byte("here is my review: {"), noHistory)
 		require.NoError(t, err)
 		assert.Equal(t, StatusInvalid, out.Status)
 		assert.Equal(t, []string{"document-unparseable"}, names(out.Result))
@@ -183,7 +183,7 @@ func TestChecker_Check(t *testing.T) {
 	})
 	t.Run("a commit the repository doesn't have is unverifiable", func(t *testing.T) {
 		t.Parallel()
-		out, err := c.Check(t.Context(), rec(absentCommit), dir, doc(t, map[string]any{"ref": nil}))
+		out, err := c.Check(t.Context(), rec(absentCommit), dir, doc(t, map[string]any{"ref": nil}), noHistory)
 		require.NoError(t, err)
 		assert.Equal(t, StatusUnverifiable, out.Status)
 		assert.Contains(t, names(out.Result), "ref-unknown")
@@ -194,7 +194,7 @@ func TestChecker_Check_DivergedWorkingTree(t *testing.T) {
 	t.Parallel()
 	dir, commit := repo(t)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "client.go"), []byte("edited\n"), 0o600))
-	out, err := newChecker(t).Check(t.Context(), rec(commit), dir, doc(t, map[string]any{"profile": "tests"}))
+	out, err := newChecker(t).Check(t.Context(), rec(commit), dir, doc(t, map[string]any{"profile": "tests"}), noHistory)
 	require.NoError(t, err)
 	assert.Equal(t, StatusUnverifiable, out.Status)
 	assert.Equal(t, []string{"anchor-worktree-diverged"}, names(out.Result), "the precondition reports only itself")
@@ -221,5 +221,40 @@ func TestStatus(t *testing.T) {
 	})
 	t.Run("a wrong record outranks an unverifiable ref", func(t *testing.T) {
 		assert.Equal(t, StatusInvalid, status(&review.Result{Diagnostics: []review.Diagnostic{{Name: "ref-unknown"}}}, true))
+	})
+}
+
+func TestChecker_Check_priors(t *testing.T) {
+	t.Parallel()
+	dir, commit := repo(t)
+	c := newChecker(t)
+	linked := func(ref string) []byte {
+		return []byte(strings.Replace(string(doc(t, nil)), `"id":"dropped-context-1"`,
+			`"id":"dropped-context-1","prior":{"ref":"`+ref+`","relation":"reverses"}`, 1))
+	}
+	t.Run("an advisory leaves the review valid", func(t *testing.T) {
+		t.Parallel()
+		out, err := c.Check(t.Context(), rec(commit), dir, linked("1111111/go:a-1"), skippedEarlier)
+		require.NoError(t, err)
+		assert.Equal(t, StatusValid, out.Status, names(out.Result))
+		assert.True(t, out.Result.Valid)
+		assert.Len(t, out.Priors, 1)
+		assert.Contains(t, out.Result.Lenses(), "prior-why-now")
+	})
+	t.Run("an unknown ref is invalid", func(t *testing.T) {
+		t.Parallel()
+		out, err := c.Check(t.Context(), rec(commit), dir, linked("2222222/go:a-1"), skippedEarlier)
+		require.NoError(t, err)
+		assert.Equal(t, StatusInvalid, out.Status)
+		assert.False(t, out.Result.Valid)
+		assert.Equal(t, []string{"prior-ref"}, names(out.Result))
+	})
+	t.Run("without a loaded history prior-ref is skipped", func(t *testing.T) {
+		t.Parallel()
+		out, err := c.Check(t.Context(), rec(commit), dir, linked("2222222/go:a-1"), nil)
+		require.NoError(t, err)
+		assert.Equal(t, StatusValid, out.Status, names(out.Result))
+		assert.Empty(t, out.Priors)
+		assert.Contains(t, out.Result.Skipped, review.Skipped{Name: "prior-ref", Reason: "the pull request's history couldn't be loaded"})
 	})
 }

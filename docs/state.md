@@ -288,7 +288,7 @@ reviews/<host>/<owner>/<name>/<sha>/
   <profile>.json      the profile's current submission
   <profile>.<n>.json  its earlier submissions, n from 1, oldest first
   decisions.json      the decisions on the current findings, and the superseded ones
-  submissions.meta.json  each submission in the order made: profile, n, run, at, drafts
+  submissions.meta.json  each submission in the order made: profile, n, run, at, drafts, priors
   runs/<id>.toml      the record of each review run of the commit, by workspace id
   drafts/<run>/<profile>.<n>.json  the drafts a run kept before it submitted, n from 1;
                       at most 20 per profile and run, then the newest is overwritten
@@ -299,6 +299,19 @@ review. The drafts are written under the directory's lock, and a draft's `<run>`
 is a directory name: letters, digits, `.`, `_` and `-`, starting with a letter or
 digit. `submissions.meta.json`'s `drafts` is how many drafts that run had for the
 profile when it submitted; a file without it reads as 0.
+
+Its `priors` lists the submission's links to earlier findings, `[]` when there
+are none or the history couldn't be read, and a file without it reads as none:
+
+```json
+{ "finding": "lost-ctx", "ref": "9219c68/go:dropped-context-1", "sha": "<40 hex>",
+  "profile": "go", "n": 1, "id": "dropped-context-1", "relation": "repeats",
+  "why_now": "", "decision": { "decision": "skip", "…": "…" } }
+```
+
+`finding` is the new finding's id and `ref` is as the reviewer wrote it; `sha`,
+`profile`, `n`, and `id` name the earlier one. `decision` is a copy from the
+time of submission, or null, and a later change doesn't alter it.
 
 `decisions.json`, version 1
 ([0040](adrs/0040-review-decisions-kept-with-findings.md)), maps a
@@ -338,7 +351,8 @@ decisions on the findings of earlier submissions, by `<profile>.<n>:<id>`:
   report`, `decide`, and `acted` fail.
 - `submissions.meta.json`, version 1, lists each submission in the order it
   was made: `profile`, `n` (the ordinal the file gets when it is superseded),
-  `run` (the review workspace's id), and `at`. A file that doesn't parse, or
+  `run` (the review workspace's id), `at`,
+  `drafts`, and `priors`. A file that doesn't parse, or
   has another version, makes `ws review submit` fail before it moves
   anything.
 

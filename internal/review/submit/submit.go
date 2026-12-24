@@ -9,12 +9,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/bobcob7/workspaces/internal/review"
 	"github.com/bobcob7/workspaces/internal/review/advisory"
 	"github.com/bobcob7/workspaces/internal/review/record"
+	"github.com/bobcob7/workspaces/internal/review/store"
 	"github.com/bobcob7/workspaces/internal/review/structural"
 	"github.com/bobcob7/workspaces/internal/review/validate"
 	"github.com/bobcob7/workspaces/internal/review/verify"
@@ -47,6 +49,9 @@ type Outcome struct {
 	// Document is what to store: the source as given, or with ref filled
 	// in when it was left out.
 	Document []byte
+	// Priors are the document's links to earlier findings, none when the
+	// history couldn't be loaded.
+	Priors []store.PriorMeta
 }
 
 // validator runs the forked check tiers.
@@ -65,8 +70,9 @@ func New(v validator) *Checker {
 }
 
 // Check checks source, submitted for rec's review, verifying its anchors
-// against the repository in repoDir.
-func (c *Checker) Check(ctx context.Context, rec *record.Record, repoDir string, source []byte) (Outcome, error) {
+// against the repository in repoDir, and its priors with resolve, nil when
+// the history couldn't be loaded.
+func (c *Checker) Check(ctx context.Context, rec *record.Record, repoDir string, source []byte, resolve Resolver) (Outcome, error) {
 	doc, err := review.Parse(source)
 	if err != nil {
 		if !review.IsDocumentError(err) {
@@ -84,16 +90,32 @@ func (c *Checker) Check(ctx context.Context, rec *record.Record, repoDir string,
 	if err != nil {
 		return Outcome{}, fmt.Errorf("checking the review: %w", err)
 	}
-	if !result.Precondition && len(own) > 0 {
-		result.Diagnostics = append(result.Diagnostics, own...)
-		review.SortDiagnostics(result.Diagnostics)
-		result.Valid = false
+	priors, linked := CheckPriors(doc, resolve)
+	if !result.Precondition {
+		add(result, own, linked)
+		if resolve == nil {
+			result.Skipped = append(result.Skipped, review.Skipped{Name: checkPriorRef, Reason: "the pull request's history couldn't be loaded"})
+		}
 	}
 	profile := ""
 	if doc.Profile.OK {
 		profile = doc.Profile.Value
 	}
-	return Outcome{Status: status(result, len(own) > 0), Result: result, Profile: profile, Document: source}, nil
+	return Outcome{Status: status(result, len(own) > 0), Result: result, Profile: profile, Document: source, Priors: priors}, nil
+}
+
+// add puts the record's and the priors' diagnostics in result. Only an error
+// makes it invalid.
+func add(result *review.Result, own, linked []review.Diagnostic) {
+	all := slices.Concat(own, linked)
+	if len(all) == 0 {
+		return
+	}
+	result.Diagnostics = append(result.Diagnostics, all...)
+	review.SortDiagnostics(result.Diagnostics)
+	if slices.ContainsFunc(all, func(d review.Diagnostic) bool { return d.Severity == review.SeverityError }) {
+		result.Valid = false
+	}
 }
 
 // recordDiagnostics are the checks only the record makes possible.

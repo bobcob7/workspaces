@@ -73,8 +73,8 @@ func TestOutputsStayWithinBudget(t *testing.T) {
 	}{
 		{name: "prime", out: Prime(), golden: "prime.txt", budget: 450, wantTokens: 450},
 		{name: "prime --profile=go", out: PrimeWithProfile(&goProfile), budget: 750, wantTokens: 748},
-		{name: "describe", out: summary.String(), golden: "describe.txt", budget: 850, wantTokens: 830},
-		{name: "describe --list", out: index.String(), golden: "list.txt", budget: 380, wantTokens: 299},
+		{name: "describe", out: summary.String(), golden: "describe.txt", budget: 850, wantTokens: 838},
+		{name: "describe --list", out: index.String(), golden: "list.txt", budget: 380, wantTokens: 306},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

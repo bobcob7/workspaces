@@ -698,6 +698,38 @@
 {
   "entries": [
     {
+      "name": "prior-ref",
+      "namespace": "check",
+      "title": "Unknown earlier finding",
+      "body": "Fires when a comment's prior.ref names no finding in the history of this\npull request, or the review has no pull request and so no history.\n\nCopy a ref from the history ws review submit --draft prints, such as\n9219c68/go:dropped-context-1, or omit prior when unsure. A finding left out\nof the printed history to fit still resolves.",
+      "related": [
+        "prior",
+        "comments.prior.ref"
+      ],
+      "provider": "checks"
+    }
+  ]
+}
+
+{
+  "entries": [
+    {
+      "name": "prior-why-now",
+      "namespace": "check",
+      "title": "Reopened without a reason",
+      "body": "Fires when why_now is blank on a reverses, or on a repeats or unfixed of a\nskipped finding. The review is stored, and the report flags the finding.\n\nSay what changed since the earlier decision, or what it missed.",
+      "related": [
+        "why_now",
+        "relation"
+      ],
+      "provider": "checks"
+    }
+  ]
+}
+
+{
+  "entries": [
+    {
       "name": "id-grouping",
       "namespace": "check",
       "title": "Non-contiguous id suffixes",

@@ -324,6 +324,19 @@ still answers `draft_required`, and the `submit --draft` it asks for warns and
 stores. Stored reviews of earlier rounds that can't
 be read are named, with the cause, in a warning.
 
+A comment's `prior` names an earlier finding of the pull request. It is
+checked against the whole history, including what was left out of the printed
+one to fit, for drafts and final reviews alike:
+
+| Case | Result |
+| --- | --- |
+| `ref` isn't in the history, or the review has no pull request | error `prior-ref`, `review_invalid` |
+| `why_now` is blank on a `reverses`, or on a `repeats` or `unfixed` of a skipped finding | advisory `prior-why-now`, stored |
+| The history couldn't be read | `prior-ref` is skipped and no prior is recorded |
+
+Each prior is recorded in `submissions.meta.json` with the decision as it was
+at submission ([state](../state.md#reviews)).
+
 The store is outside the review workspace on purpose: the workspace, its
 agent, and its record are removed when the review agent is, but its
 findings, and the decisions made on them later, are still needed while

@@ -292,19 +292,24 @@ func (a *App) runReviewSubmit(cmd *cobra.Command, path string, draft bool) error
 	if err != nil {
 		return err
 	}
-	out, err := checker.Check(cmd.Context(), &rw.record, dir, source)
+	// The history is loaded once, for the checks and for what follows them.
+	c := &checkedReview{rw: rw, id: id}
+	if c.history, c.loaded, err = a.loadHistory(cmd.Context(), store.New(a.paths.Reviews), c); err != nil {
+		return err
+	}
+	c.out, err = checker.Check(cmd.Context(), &rw.record, dir, source, priorResolver(c.history, c.loaded))
 	if err != nil {
 		return err
 	}
-	report := submit.NewReport(out.Result)
-	if out.Status != submit.StatusValid {
-		return a.reviewRejected(out.Status, &report)
+	c.report = submit.NewReport(c.out.Result)
+	if c.out.Status != submit.StatusValid {
+		return a.reviewRejected(c.out.Status, &c.report)
 	}
 	// Filling in ref can push a review just under the limit over it.
-	if len(out.Document) > store.MaxReviewSize {
+	if len(c.out.Document) > store.MaxReviewSize {
 		return newError(codeUsage, errReviewTooLarge)
 	}
-	return a.deliverReview(cmd.Context(), &checkedReview{rw: rw, id: id, out: out, report: report}, draft)
+	return a.deliverReview(cmd.Context(), c, draft)
 }
 
 // newReviewChecker wires the forked checks; anchor verification runs git
