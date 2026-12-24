@@ -30,6 +30,7 @@ func TestService_Withdraw(t *testing.T) {
 			assert.Equal(t, mail.StateCancelled, got.State)
 			require.Len(t, f.store.ReceiptCalls(), 1)
 			assert.Equal(t, mail.StateCancelled, f.store.ReceiptCalls()[0].R.State)
+			assert.Equal(t, "withdrawn", f.store.ReceiptCalls()[0].R.Detail)
 		}
 	})
 	t.Run("cancels a question to the person", func(t *testing.T) {
@@ -91,7 +92,18 @@ func TestService_Withdraw_races(t *testing.T) {
 		_, err := f.svc.Withdraw(ctx, agent("kid"), mailapi.WithdrawRequest{ID: id})
 		return err
 	}
-	for name, other := range map[string]func(context.Context, *fixture, string) error{"reply against reply": reply, "reply against withdraw": take} {
+	send := func(ctx context.Context, f *fixture, id string) error {
+		_, err := f.svc.Send(ctx, agent("boss"), mailapi.SendRequest{To: "kid", Kind: string(mail.KindAnswer), ReplyTo: id, Body: "v3"})
+		return err
+	}
+	type closer = func(context.Context, *fixture, string) error
+	for name, pair := range map[string][2]closer{
+		"reply against reply":    {reply, reply},
+		"reply against withdraw": {reply, take},
+		"send against withdraw":  {send, take},
+		"send against reply":     {send, reply},
+		"send against send":      {send, send},
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			for range 200 {
@@ -106,7 +118,7 @@ func TestService_Withdraw_races(t *testing.T) {
 				}
 				var wg sync.WaitGroup
 				errs := make([]error, 2)
-				for i, fn := range []func(context.Context, *fixture, string) error{reply, other} {
+				for i, fn := range pair {
 					wg.Go(func() { errs[i] = fn(t.Context(), f, q.ID) })
 				}
 				wg.Wait()

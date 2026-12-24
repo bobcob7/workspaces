@@ -111,6 +111,7 @@ func TestService_Receipt_person(t *testing.T) {
 		require.Len(t, f.store.ReceiptCalls(), 1)
 		assert.Equal(t, "boss", f.store.ReceiptCalls()[0].Root)
 		assert.Equal(t, mail.StateRead, f.store.ReceiptCalls()[0].R.State)
+		assert.Equal(t, mail.PartyPerson, f.store.ReceiptCalls()[0].R.By)
 	})
 	t.Run("a message between two agents, delivered, and a bound connection are refused", func(t *testing.T) {
 		f := newPersonFixture(t)
