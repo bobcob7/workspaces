@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Entry } from "../../api";
-import { entry, fakeApi, fakeHost, remoteEnvironment, testStore } from "../../test/fixtures";
+import { entry, feedItem, fakeApi, fakeHost, remoteEnvironment, testStore } from "../../test/fixtures";
 import { renderWithStore } from "../../test/render";
 import { clock } from "../environments/environments";
 import { undoHandler } from "../undoHandlers";
@@ -1070,5 +1070,50 @@ describe("EntryPane's terminal tab when the agent isn't attached", () => {
     expect(within(empty).getByText("Resume attaches to it and restarts it.")).toBeInTheDocument();
     expect(within(empty).getByRole("button", { name: "Resume" })).toBeEnabled();
     expect(host.open).not.toHaveBeenCalled();
+  });
+});
+
+describe("EntryPane's waiting banner and dialog", () => {
+  const local = entry({
+    key: "fix-login",
+    kind: "agent",
+    name: "fix-login",
+    workspaceId: "fix-login",
+    sessionId: "s1",
+    path: "/w/fix-login",
+    status: "working",
+  });
+  const inbox = {
+    items: [feedItem({ id: "m-01ARZ3NDEKTSV4RRFFQ69G5FA1", workspace: "fix-login", title: "Merge now?" })],
+    status: "ready" as const,
+    selected: null,
+    drafts: {},
+    loaded: true,
+    loading: false,
+    refreshQueued: false,
+  };
+
+  it("shows the waiting banner above a local agent's open question", async () => {
+    renderWithStore(<EntryPane entry={local} />, testStore({ state: { inbox } }));
+    expect(await screen.findByText("Waiting for answer")).toBeInTheDocument();
+  });
+
+  it("shows no waiting banner for a remote agent", async () => {
+    const remote = { ...local, key: "env:linux-server:fix-login", environment: "linux-server" };
+    const store = testStore({
+      state: {
+        inbox,
+        environments: { items: [remoteEnvironment()], loadedAt: Date.now(), error: null, latestRequestId: null, warnings: [], lastChoice: "local" },
+      },
+    });
+    renderWithStore(<EntryPane entry={remote} />, store);
+    await screen.findByText(remote.name);
+    expect(screen.queryByText("Waiting for answer")).not.toBeInTheDocument();
+  });
+
+  it("disables the reply box and says why while Claude shows a dialog", async () => {
+    renderWithStore(<EntryPane entry={{ ...local, dialog: "Allow write to a file?" }} />, testStore({ state: { inbox } }));
+    expect(await screen.findByText("Claude is showing a dialog. Answer it in the terminal.")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Message" })).toBeDisabled();
   });
 });

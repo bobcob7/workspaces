@@ -30,6 +30,7 @@ import { agentViewChosen, noticeShown, sectionChosen, selected, type AgentView }
 import { openWorkspace, renameEntry, setEntryHidden, stopAgent } from "./agentsSlice";
 import { attachAction } from "./undo";
 import { ChildrenCard } from "./ChildrenCard";
+import { WaitingBanner } from "./WaitingBanner";
 import { EnvBadge } from "./EnvBadge";
 import { StatusDot } from "../../ui/StatusDot";
 import { childrenOf, dotStatusOf, isLive, statusLabels } from "./status";
@@ -95,6 +96,8 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
   const crossParent = parent !== undefined && parent.environment !== entry.environment;
   const environment = useAppSelector((s) => s.environments.items.find((env) => env.name === entry.environment));
   const remote = entry.environment !== "local";
+  // Claude's own dialog owns the terminal, so the reply box must not type into it (design.md, rule 11).
+  const blockedReason = entry.dialog !== null ? "Claude is showing a dialog. Answer it in the terminal." : undefined;
   const actions = entryActions(entry, environment, Date.now());
   const phone = useMediaQuery(PHONE_QUERY);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -413,6 +416,7 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
   ) : null;
   const lower = (
     <div className={styles.rest}>
+        {!remote && entry.workspaceId !== null && <WaitingBanner workspaceId={entry.workspaceId} />}
         {remote && isAgent && !isRunner && <p className={styles.note}>{actions.conversation.reason}</p>}
         {shellShown && dirTerminal !== undefined ? (
           <TerminalView terminalKey={dirTerminal.key} generation={dirTerminal.generation} />
@@ -429,14 +433,14 @@ export const EntryPane = ({ entry }: EntryPaneProps): JSX.Element => {
               mailEnvironment={remote ? entry.environment : undefined}
             />
             {terminal !== undefined && termKey !== null && (
-              <ReplyBox terminalKey={termKey} disabled={!attached || terminal.state === "opening"} citeWorkspaceId={remote ? null : entry.workspaceId} />
+              <ReplyBox terminalKey={termKey} disabled={!attached || terminal.state === "opening"} blockedReason={blockedReason} citeWorkspaceId={remote ? null : entry.workspaceId} />
             )}
           </>
         ) : terminal !== undefined && termKey !== null ? (
           <>
             <TerminalView terminalKey={termKey} generation={terminal.generation} />
             {isAgent && (
-              <ReplyBox terminalKey={termKey} disabled={!attached || terminal.state === "opening"} citeWorkspaceId={remote ? null : entry.workspaceId} />
+              <ReplyBox terminalKey={termKey} disabled={!attached || terminal.state === "opening"} blockedReason={blockedReason} citeWorkspaceId={remote ? null : entry.workspaceId} />
             )}
           </>
         ) : isAgent && !isRunner && entry.status !== "starting" ? (
