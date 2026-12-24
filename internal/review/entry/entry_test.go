@@ -1,6 +1,7 @@
 package entry
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -159,9 +160,34 @@ func TestSchemaProviderReadsTheAnnotatedSchema(t *testing.T) {
 		t.Parallel()
 		_, err := registry.Resolve("comments.anchors.ref")
 		require.Error(t, err)
-		resolved, err := registry.Resolve("ref")
+		resolved, err := registry.Resolve("field:ref")
 		require.NoError(t, err)
 		assert.Equal(t, "ref", resolved.Name)
+	})
+	t.Run("a bare ref is ambiguous", func(t *testing.T) {
+		t.Parallel()
+		_, err := registry.Resolve("ref")
+		var ambiguous *AmbiguousLensError
+		require.ErrorAs(t, err, &ambiguous)
+		assert.Equal(t, []string{"comments.prior.ref", "field:ref"}, ambiguous.Candidates)
+	})
+	t.Run("a schema fault in either ref prints a lens that opens", func(t *testing.T) {
+		t.Parallel()
+		validator, err := schema.NewValidator()
+		require.NoError(t, err)
+		var document any
+		require.NoError(t, json.Unmarshal([]byte(`{"ref":"main","comments":[{"prior":{"ref":"main"}}]}`), &document))
+		lenses := []string{}
+		for _, failure := range validator.Validate(document) {
+			if failure.Field == "" {
+				continue
+			}
+			lenses = append(lenses, failure.Field)
+			_, err := registry.Resolve(failure.Field)
+			require.NoError(t, err, failure.Field)
+		}
+		assert.Contains(t, lenses, "field:ref")
+		assert.Contains(t, lenses, "comments.prior.ref")
 	})
 }
 

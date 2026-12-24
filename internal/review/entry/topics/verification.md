@@ -1,6 +1,6 @@
 title: Anchors as checkable claims
 aliases: anchor-claims, checking
-related: anchors, file, line, ref, anchor-file-missing
+related: anchors, file, line, field:ref, anchor-file-missing
 ---
 An anchor says: this path, at this commit, has this line. That is a factual
 claim, and the one an agent gets wrong most confidently: a hallucinated line

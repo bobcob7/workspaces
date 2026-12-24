@@ -51,7 +51,7 @@ has no flag to work around anymore: the fix is a deeper fetch, git fetch
 If the ref is wrong rather than absent, take it from the checkout the review was
 performed against: git rev-parse HEAD. Fetching the commit is the other fix;
 ws never touches the network to verify.`,
-			Related: []string{"ref", "ref-format", "anchor-file-missing"},
+			Related: []string{"field:ref", "ref-format", "anchor-file-missing"},
 		},
 		{
 			Name:    "anchor-file-missing",

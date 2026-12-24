@@ -51,7 +51,7 @@ func TestEveryObjectRejectsUnknownFields(t *testing.T) {
 		}
 	}
 	walk(document)
-	assert.Equal(t, 4, objects, "root, comment, anchor and suggestion")
+	assert.Equal(t, 5, objects, "root, comment, anchor, suggestion and prior")
 }
 
 func TestVersionIsTheFormatVersion(t *testing.T) {
@@ -114,6 +114,49 @@ func TestValidateReportsEveryLeafFailure(t *testing.T) {
 	}
 }
 
+func TestValidateReportsOneFailurePerPriorFault(t *testing.T) {
+	t.Parallel()
+	validator, err := NewValidator()
+	require.NoError(t, err)
+	const ref = `"ref":"9219c68/go:dropped-context-1"`
+	tests := []struct {
+		name  string
+		prior string
+		path  string
+		field string
+	}{
+		{name: "a bad relation", prior: `{` + ref + `,"relation":"again"}`, path: "/comments/0/prior/relation", field: "relation"},
+		{name: "an unknown key", prior: `{` + ref + `,"relation":"repeats","note":"x"}`, path: "/comments/0/prior", field: ""},
+		{name: "a missing ref", prior: `{"relation":"repeats"}`, path: "/comments/0/prior", field: "comments.prior.ref"},
+		{name: "a malformed ref", prior: `{"ref":"main","relation":"repeats"}`, path: "/comments/0/prior/ref", field: "comments.prior.ref"},
+		{name: "not an object", prior: `"9219c68"`, path: "/comments/0/prior", field: "prior"},
+		{name: "a long why_now", prior: `{` + ref + `,"relation":"repeats","why_now":"` + strings.Repeat("w", 1001) + `"}`, path: "/comments/0/prior/why_now", field: "why_now"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			failures := validator.Validate(withPrior(t, test.prior))
+			require.Len(t, failures, 1)
+			assert.Equal(t, test.path, failures[0].Path)
+			if test.field != "" {
+				assert.Equal(t, test.field, failures[0].Field)
+			}
+		})
+	}
+}
+
+func TestValidateAcceptsAPrior(t *testing.T) {
+	t.Parallel()
+	validator, err := NewValidator()
+	require.NoError(t, err)
+	for _, prior := range []string{
+		`{"ref":"9219c68/go:dropped-context-1","relation":"repeats"}`,
+		`{"ref":"4f2c1a9e8b3d7c5a1f0e2d4b6a8c9e1f3a5b7c9d/go.2:a-1","relation":"follows","why_now":""}`,
+	} {
+		assert.Empty(t, validator.Validate(withPrior(t, prior)), prior)
+	}
+}
+
 func TestValidateAcceptsTheExampleDocument(t *testing.T) {
 	t.Parallel()
 	validator, err := NewValidator()
@@ -151,6 +194,14 @@ func document(t *testing.T, fragment, path string) any {
 		comments[0] = value
 	}
 	return root
+}
+
+// withPrior is the valid document with prior set on its comment.
+func withPrior(t *testing.T, prior string) any {
+	t.Helper()
+	source := strings.Replace(valid, `"id":`, `"prior": `+prior+`, "id":`, 1)
+	require.NotEqual(t, valid, source)
+	return decode(t, source)
 }
 
 func decode(t *testing.T, source string) any {

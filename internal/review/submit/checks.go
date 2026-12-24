@@ -25,7 +25,7 @@ the workspace's record, so ref may be left out: it is filled in.
 A ref that differs means the review describes some other commit, and its
 anchors would be checked against the wrong tree. Leave ref out, or copy it
 from git rev-parse HEAD in the review workspace.`,
-			Related: []string{"ref", "ref-unknown"},
+			Related: []string{"field:ref", "ref-unknown"},
 		},
 		{
 			Name:    checkProfile,

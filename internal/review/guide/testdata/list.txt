@@ -2,7 +2,7 @@
   "index": [
     {
       "namespace": "field",
-      "names": ["anchors", "assessment", "body", "category", "comments", "comments.code", "comments.suggestions.code", "comments.suggestions.summary", "cons", "effort", "end_line", "field:summary", "file", "id", "line", "priority", "profile", "pros", "ref", "scope", "suggestions", "verdict", "version"]
+      "names": ["anchors", "assessment", "body", "category", "comments", "comments.code", "comments.prior.ref", "comments.suggestions.code", "comments.suggestions.summary", "cons", "effort", "end_line", "field:ref", "field:summary", "file", "id", "line", "prior", "priority", "profile", "pros", "relation", "scope", "suggestions", "verdict", "version", "why_now"]
     },
     {
       "namespace": "check",

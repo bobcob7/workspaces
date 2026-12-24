@@ -154,3 +154,26 @@ func TestParseAcceptsEveryIntegralSpellingOfANumber(t *testing.T) {
 		})
 	}
 }
+
+func TestParseReadsPrior(t *testing.T) {
+	t.Parallel()
+	source := `{"comments":[
+		{"prior":{"ref":"9219c68/go:a-1","relation":"repeats","why_now":1}},
+		{"prior":"9219c68"},
+		{}
+	]}`
+	doc, err := Parse([]byte(source))
+	require.NoError(t, err)
+	require.Len(t, doc.Comments, 3)
+	prior := doc.Comments[0].Prior
+	assert.Equal(t, "/comments/0/prior", prior.Path)
+	assert.True(t, prior.Present)
+	assert.True(t, prior.Object)
+	assert.Equal(t, Field[string]{Value: "9219c68/go:a-1", Present: true, OK: true}, prior.Ref)
+	assert.Equal(t, "repeats", prior.Relation.Value)
+	assert.True(t, prior.WhyNow.Present)
+	assert.False(t, prior.WhyNow.OK, "a numeric why_now is unusable")
+	assert.True(t, doc.Comments[1].Prior.Present)
+	assert.False(t, doc.Comments[1].Prior.Object)
+	assert.Equal(t, Prior{}, doc.Comments[2].Prior)
+}

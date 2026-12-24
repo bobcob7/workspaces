@@ -56,7 +56,7 @@ func (p *SchemaProvider) Entries() ([]Entry, error) {
 			if node.prefix != "" {
 				path = node.prefix + "." + name
 			}
-			if child, ok := p.arrayItems(property); ok {
+			if child, ok := p.nested(property); ok {
 				queue = append(queue, objectNode{prefix: path, schema: child})
 			}
 			entries = append(entries, Entry{
@@ -73,13 +73,14 @@ func (p *SchemaProvider) Entries() ([]Entry, error) {
 	return entries, nil
 }
 
-// arrayItems returns the object schema an array property holds, resolving a $ref.
-func (p *SchemaProvider) arrayItems(property map[string]any) (map[string]any, bool) {
-	items, ok := property["items"].(map[string]any)
-	if !ok {
-		return nil, false
+// nested returns the object schema a property holds: its array items, resolving
+// a $ref, or the property itself when it is an object with properties.
+func (p *SchemaProvider) nested(property map[string]any) (map[string]any, bool) {
+	if items, ok := property["items"].(map[string]any); ok {
+		return p.resolve(items), true
 	}
-	return p.resolve(items), true
+	_, ok := property["properties"].(map[string]any)
+	return property, ok
 }
 
 func (p *SchemaProvider) resolve(node map[string]any) map[string]any {
