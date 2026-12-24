@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -55,7 +56,8 @@ type unixAttach struct {
 	cmd *exec.Cmd
 }
 
-// startAttach runs claude attach id on a new pty.
+// startAttach runs claude attach id on a new pty, from the config folder,
+// never the session's.
 func (c *Client) startAttach(ctx context.Context, id string) (attachTerm, error) {
 	control, tty, err := openPTY()
 	if err != nil {
@@ -64,6 +66,7 @@ func (c *Client) startAttach(ctx context.Context, id string) (attachTerm, error)
 	//nolint:gosec // G204: running claude with arguments is this package's purpose.
 	cmd := exec.CommandContext(ctx, c.path, "attach", id)
 	cmd.Env = append(append([]string{}, c.environ...), "TERM=xterm-256color")
+	cmd.Dir = filepath.Dir(c.configFile)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
 	cmd.SysProcAttr = attachProcAttr()
 	err = cmd.Start()
