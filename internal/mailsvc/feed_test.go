@@ -1,0 +1,354 @@
+package mailsvc
+
+import (
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+	"unicode/utf8"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/bobcob7/workspaces/internal/mail"
+	"github.com/bobcob7/workspaces/internal/mailapi"
+)
+
+var thePerson = Identity{Kind: mailapi.KindPerson}
+
+// feedFixture is a person fixture whose clock the test moves.
+type feedFixture struct {
+	*fixture
+	now time.Time
+}
+
+func newFeedFixture(t *testing.T) *feedFixture {
+	t.Helper()
+	f := &feedFixture{fixture: newPersonFixture(t), now: testNow}
+	f.svc.clock = func() time.Time { return f.now }
+	return f
+}
+
+func (f *feedFixture) feed(t *testing.T) mailapi.Feed {
+	t.Helper()
+	got, err := f.svc.Feed(t.Context(), thePerson, mailapi.FeedRequest{})
+	require.NoError(t, err)
+	return got
+}
+
+// childAsks stores a question from kid to boss in boss's tree, at testNow.
+func (f *feedFixture) childAsks() mail.Entry {
+	return f.mem.addIn("boss", mail.Message{
+		Kind: mail.KindQuestion, From: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"},
+		To: mail.Party{Kind: mail.PartyAgent, Workspace: "boss"}, Body: "v1 or v2?",
+	}, mail.StateQueued)
+}
+
+// tells stores a message to the person in boss's tree.
+func (f *feedFixture) tells(m mail.Message) mail.Entry { //nolint:gocritic // hugeParam: a test helper.
+	if m.From.Kind == "" {
+		m.From = mail.Party{Kind: mail.PartyAgent, Workspace: "boss"}
+	}
+	if m.Kind == "" {
+		m.Kind = mail.KindNote
+	}
+	m.To = mail.Party{Kind: mail.PartyPerson}
+	return f.mem.addIn("boss", m, mail.StateQueued)
+}
+
+func itemIDs(f mailapi.Feed) []string {
+	out := []string{}
+	for i := range f.Items {
+		out = append(out, f.Items[i].ID)
+	}
+	return out
+}
+
+func TestServiceFeed(t *testing.T) {
+	t.Run("only the person may call it", func(t *testing.T) {
+		f := newFeedFixture(t)
+		_, err := f.svc.Feed(t.Context(), agent("boss"), mailapi.FeedRequest{})
+		assertCode(t, err, mailapi.CodePersonOnly)
+		_, err = f.svc.Feed(t.Context(), Identity{Kind: mailapi.KindPerson, Bound: true}, mailapi.FeedRequest{})
+		assertCode(t, err, mailapi.CodePersonOnly)
+		_, err = f.svc.Item(t.Context(), agent("boss"), mailapi.ItemRequest{ID: "m-1"})
+		assertCode(t, err, mailapi.CodePersonOnly)
+	})
+	t.Run("refuses a long version and a wait out of range", func(t *testing.T) {
+		f := newFeedFixture(t)
+		for _, r := range []mailapi.FeedRequest{{Version: strings.Repeat("a", 65)}, {WaitMS: -1}, {WaitMS: 30001}} {
+			_, err := f.svc.Feed(t.Context(), thePerson, r)
+			assertCode(t, err, mailapi.CodeUsage)
+		}
+	})
+	t.Run("lists a question to the person with its workspace", func(t *testing.T) {
+		f := newFeedFixture(t)
+		f.tree.hidden = map[string]bool{"boss": true}
+		q := f.tells(mail.Message{Kind: mail.KindQuestion, Body: "\n  Merge now?\nmore", Options: []string{"Yes", "Wait"}})
+		got := f.feed(t)
+		require.Len(t, got.Items, 1)
+		assert.Equal(t, mailapi.FeedItem{
+			ID: q.ID, Workspace: "boss", WorkspaceName: "boss", Type: mailapi.ItemQuestion, Via: mailapi.ViaPerson,
+			Title: "Merge now?", Body: "\n  Merge now?\nmore", Options: []string{"Yes", "Wait"}, Quiet: true, Open: true, CreatedAt: testNow,
+		}, got.Items[0])
+		assert.Len(t, got.Version, 32)
+		assert.Empty(t, got.Warnings)
+	})
+	t.Run("an approval request is an approval", func(t *testing.T) {
+		f := newFeedFixture(t)
+		f.tells(mail.Message{Kind: mail.KindApprovalRequest, Subject: "Run it?"})
+		got := f.feed(t).Items[0]
+		assert.Equal(t, mailapi.ItemApproval, got.Type)
+		assert.Equal(t, "Run it?", got.Title)
+	})
+	t.Run("data counts only from ws", func(t *testing.T) {
+		f := newFeedFixture(t)
+		data := jsontext.Value(`{"type":"blocked_action","allow":true,"command":"rm"}`)
+		mine := f.tells(mail.Message{Body: "x", Data: data})
+		theirs := f.tells(mail.Message{From: mail.Party{Kind: mail.PartyWS, Workspace: "boss"}, Body: "x", Data: data})
+		loop := f.tells(mail.Message{From: mail.Party{Kind: mail.PartyWS, Workspace: "boss"}, Body: "x", Data: jsontext.Value(`{"type":"loop_blocked","loop":"deps"}`)})
+		dir := f.tells(mail.Message{From: mail.Party{Kind: mail.PartyWS, Workspace: "boss"}, Body: "x", Data: jsontext.Value(`{"type":"untrusted","directory":"/d","reason":"no"}`)})
+		by := map[string]mailapi.FeedItem{}
+		for _, it := range f.feed(t).Items {
+			by[it.ID] = it
+		}
+		assert.Equal(t, mailapi.ItemMessage, by[mine.ID].Type)
+		assert.Nil(t, by[mine.ID].Blocked)
+		assert.Equal(t, mailapi.ItemBlockedAction, by[theirs.ID].Type)
+		assert.Equal(t, &mailapi.FeedBlocked{Command: "rm", Allow: true}, by[theirs.ID].Blocked)
+		assert.Equal(t, mailapi.ItemLoopBlocked, by[loop.ID].Type)
+		assert.Equal(t, &mailapi.FeedUntrusted{Directory: "/d", Reason: "no"}, by[dir.ID].Untrusted)
+	})
+	t.Run("cuts a long body and title on a character boundary", func(t *testing.T) {
+		f := newFeedFixture(t)
+		body := "a" + strings.Repeat("é", 3000)
+		m := f.tells(mail.Message{Body: body})
+		got := f.feed(t).Items[0]
+		assert.True(t, got.Truncated)
+		assert.True(t, utf8.ValidString(got.Body))
+		assert.Len(t, got.Body, 4095)
+		assert.True(t, utf8.ValidString(got.Title))
+		assert.Equal(t, 120, utf8.RuneCountInString(got.Title))
+		whole, err := f.svc.Item(t.Context(), thePerson, mailapi.ItemRequest{ID: m.ID})
+		require.NoError(t, err)
+		assert.Equal(t, body, whole.Body)
+		assert.False(t, whole.Truncated)
+	})
+	t.Run("an item that does not exist is no_message", func(t *testing.T) {
+		f := newFeedFixture(t)
+		_, err := f.svc.Item(t.Context(), thePerson, mailapi.ItemRequest{ID: "m-9"})
+		assertCode(t, err, mailapi.CodeNoMessage)
+	})
+	t.Run("a child's question appears at 10 minutes and the person can answer from then", func(t *testing.T) {
+		f := newFeedFixture(t)
+		q := f.childAsks()
+		reply := mailapi.ReplyRequest{ID: q.ID, Body: "v2", Workspace: "kid"}
+		f.now = testNow.Add(10*time.Minute - time.Second)
+		assert.Empty(t, f.feed(t).Items)
+		_, err := f.svc.Item(t.Context(), thePerson, mailapi.ItemRequest{ID: q.ID})
+		assertCode(t, err, mailapi.CodeNoMessage)
+		_, err = f.svc.Reply(t.Context(), thePerson, reply)
+		assertCode(t, err, mailapi.CodeNoMessage)
+		f.now = testNow.Add(10 * time.Minute)
+		f.mem.now = f.svc.clock
+		got := f.feed(t).Items
+		require.Len(t, got, 1)
+		assert.Equal(t, mailapi.ViaChild, got[0].Via)
+		assert.Equal(t, "kid", got[0].Workspace)
+		_, err = f.svc.Reply(t.Context(), thePerson, reply)
+		require.NoError(t, err)
+		got = f.feed(t).Items
+		require.Len(t, got, 1)
+		assert.False(t, got[0].Open)
+		assert.Equal(t, mailapi.ClosedAnswered, *got[0].Closed)
+		assert.Equal(t, &mailapi.FeedAnswer{Text: "v2", At: f.now, By: "person", Delivery: mailapi.DeliveryWaiting}, got[0].Answer)
+		_, err = f.svc.Reply(t.Context(), thePerson, reply)
+		assertCode(t, err, mailapi.CodeAlreadyAnswered)
+	})
+	t.Run("a child's question answered within 10 minutes is never listed", func(t *testing.T) {
+		f := newFeedFixture(t)
+		q := f.childAsks()
+		_, err := f.svc.Reply(t.Context(), agent("boss"), mailapi.ReplyRequest{ID: q.ID, Body: "v2"})
+		require.NoError(t, err)
+		f.now = testNow.Add(time.Hour)
+		assert.Empty(t, f.feed(t).Items)
+	})
+	t.Run("delivery follows the answer's state", func(t *testing.T) {
+		f := newFeedFixture(t)
+		q := f.tells(mail.Message{Kind: mail.KindQuestion, Body: "?"})
+		sent, err := f.svc.Reply(t.Context(), thePerson, mailapi.ReplyRequest{ID: q.ID, Body: "ok", Workspace: "boss"})
+		require.NoError(t, err)
+		for state, want := range map[mail.State]string{
+			mail.StateHeld: mailapi.DeliveryHeld, mail.StateDelivered: mailapi.DeliveryNotified, mail.StateRead: mailapi.DeliveryRead,
+		} {
+			require.NoError(t, f.mem.receipt(t.Context(), "boss", mail.Receipt{ID: sent.ID, State: state}))
+			assert.Equal(t, want, f.feed(t).Items[0].Answer.Delivery)
+		}
+	})
+	t.Run("open items come first, then newest, and old closed items drop off", func(t *testing.T) {
+		f := newFeedFixture(t)
+		read := f.tells(mail.Message{Body: "read"})
+		a := f.tells(mail.Message{Body: "a"})
+		b := f.tells(mail.Message{Body: "b"})
+		require.NoError(t, f.mem.receipt(t.Context(), "boss", mail.Receipt{ID: read.ID, State: mail.StateRead, At: testNow}))
+		got := f.feed(t)
+		assert.Equal(t, []string{a.ID, b.ID, read.ID}, itemIDs(got))
+		assert.Equal(t, mailapi.ClosedRead, *got.Items[2].Closed)
+		assert.Equal(t, testNow, *got.Items[2].ClosedAt)
+		f.now = testNow.Add(7*24*time.Hour + time.Second)
+		assert.Equal(t, []string{a.ID, b.ID}, itemIDs(f.feed(t)))
+	})
+	t.Run("keeps 200 closed items and every open one", func(t *testing.T) {
+		f := newFeedFixture(t)
+		for range 1100 {
+			m := f.tells(mail.Message{Body: "x"})
+			require.NoError(t, f.mem.receipt(t.Context(), "boss", mail.Receipt{ID: m.ID, State: mail.StateRead, At: testNow}))
+		}
+		f.tells(mail.Message{Body: "open"})
+		assert.Len(t, f.feed(t).Items, 201)
+	})
+	t.Run("a removed workspace's items are gone", func(t *testing.T) {
+		f := newFeedFixture(t)
+		f.tells(mail.Message{From: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"}, Body: "x"})
+		require.Len(t, f.feed(t).Items, 1)
+		delete(f.tree.parents, "kid")
+		assert.Empty(t, f.feed(t).Items)
+	})
+	t.Run("an unreadable tree is a warning, not a failure", func(t *testing.T) {
+		f := newFeedFixture(t)
+		f.tells(mail.Message{Body: "x"})
+		f.store.QueryFunc = func(ctx context.Context, root string, q mail.Query) ([]mail.Entry, error) { //nolint:gocritic // hugeParam: the signature of mail.Store.
+			if root == "other" {
+				return nil, errors.New("damaged")
+			}
+			return f.mem.query(ctx, root, q)
+		}
+		got := f.feed(t)
+		assert.Len(t, got.Items, 1)
+		require.Len(t, got.Warnings, 1)
+		assert.Contains(t, got.Warnings[0], "other")
+	})
+}
+
+// blocked starts a feed that waits for something other than have.
+func blocked(t *testing.T, svc *Service, have string) <-chan mailapi.Feed {
+	t.Helper()
+	out := make(chan mailapi.Feed, 1)
+	go func() {
+		got, err := svc.Feed(t.Context(), thePerson, mailapi.FeedRequest{Version: have, WaitMS: 30000})
+		assert.NoError(t, err)
+		out <- got
+	}()
+	synctest.Wait()
+	return out
+}
+
+func ended(ch <-chan mailapi.Feed) bool {
+	synctest.Wait()
+	return len(ch) > 0
+}
+
+func TestServiceFeed_wait(t *testing.T) {
+	// bubble gives a fixture whose clock is the bubble's, starting at testNow.
+	bubble := func(t *testing.T) *feedFixture {
+		f := newFeedFixture(t)
+		start := time.Now()
+		f.svc.clock = func() time.Time { return testNow.Add(time.Since(start)) }
+		return f
+	}
+	t.Run("a child's question wakes a blocked feed at 10 minutes", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := bubble(t)
+			f.childAsks()
+			time.Sleep(10*time.Minute - 10*time.Second)
+			have := f.feed(t).Version
+			out := blocked(t, f.svc, have)
+			time.Sleep(10*time.Second - time.Millisecond)
+			assert.False(t, ended(out))
+			time.Sleep(time.Millisecond)
+			require.True(t, ended(out))
+			assert.Len(t, (<-out).Items, 1)
+		})
+	})
+	t.Run("a receipt alone wakes the feed", func(t *testing.T) {
+		for _, state := range []mail.State{mail.StateRead, mail.StateCancelled, mail.StateHeld} {
+			synctest.Test(t, func(t *testing.T) {
+				f := bubble(t)
+				q := f.tells(mail.Message{Kind: mail.KindQuestion, Body: "?"})
+				sent, err := f.svc.Reply(t.Context(), thePerson, mailapi.ReplyRequest{ID: q.ID, Body: "ok", Workspace: "boss"})
+				require.NoError(t, err)
+				n := f.tells(mail.Message{Body: "n"})
+				id := n.ID
+				if state == mail.StateHeld {
+					id = sent.ID
+				}
+				out := blocked(t, f.svc, f.feed(t).Version)
+				require.NoError(t, f.svc.changes.Receipt(t.Context(), "boss", mail.Receipt{ID: id, State: state, At: testNow}))
+				assert.True(t, ended(out), state)
+			})
+		}
+	})
+	t.Run("a write that changes nothing in the feed keeps waiting until the end", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := bubble(t)
+			have := f.feed(t).Version
+			out := blocked(t, f.svc, have)
+			_, err := f.svc.Send(t.Context(), agent("boss"), mailapi.SendRequest{To: "kid", Body: "go"})
+			require.NoError(t, err)
+			assert.False(t, ended(out))
+			time.Sleep(30 * time.Second)
+			require.True(t, ended(out))
+			assert.Equal(t, have, (<-out).Version)
+			assert.Zero(t, f.svc.polls.active(mailapi.KindPerson))
+		})
+	})
+	t.Run("another version returns at once", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f := bubble(t)
+			assert.True(t, ended(blocked(t, f.svc, "old")))
+		})
+	})
+}
+
+// benchService has 200 roots with 50 messages each in real logs.
+func benchService(b *testing.B) *Service {
+	b.Helper()
+	dir := b.TempDir()
+	tree := &fakeTree{parents: map[string]string{}, envs: map[string]string{}}
+	for w := range 200 {
+		root := fmt.Sprintf("ws-%03d", w)
+		tree.parents[root] = ""
+		var log []byte
+		for i := range 50 {
+			m := mail.Message{
+				V: mail.Version, ID: fmt.Sprintf("m-%03d-%02d", w, i), Seq: int64(i + 1), Kind: mail.KindNote,
+				From: mail.Party{Kind: mail.PartyAgent, Workspace: root}, To: mail.Party{Kind: mail.PartyPerson},
+				Body: strings.Repeat("some text ", 50), CreatedAt: testNow,
+			}
+			line, err := json.Marshal(map[string]any{"message": m})
+			require.NoError(b, err)
+			log = append(append(log, line...), '\n')
+		}
+		require.NoError(b, os.MkdirAll(filepath.Join(dir, root, "mail"), 0o700))
+		require.NoError(b, os.WriteFile(filepath.Join(dir, root, "mail", "log.jsonl"), log, 0o600))
+	}
+	return New(mail.NewFileStore(dir, nil), tree, &NotifierMock{}, func() time.Time { return testNow })
+}
+
+func BenchmarkServiceFeed(b *testing.B) {
+	svc := benchService(b)
+	got, err := svc.Feed(b.Context(), thePerson, mailapi.FeedRequest{})
+	require.NoError(b, err)
+	require.Len(b, got.Items, 10000)
+	for b.Loop() {
+		_, err = svc.Feed(b.Context(), thePerson, mailapi.FeedRequest{})
+		require.NoError(b, err)
+	}
+}

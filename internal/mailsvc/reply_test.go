@@ -342,3 +342,20 @@ func TestServiceReply_approves(t *testing.T) {
 		assert.Equal(t, mail.KindDecision, got.Kind)
 	})
 }
+
+func TestService_lateForPerson(t *testing.T) {
+	f := newFixture(t)
+	party := func(ws string) mail.Party { return mail.Party{Kind: mail.PartyAgent, Workspace: ws} }
+	q := func(from, to string, kind mail.Kind) *mail.Entry {
+		return &mail.Entry{Message: mail.Message{Kind: kind, From: party(from), To: party(to), CreatedAt: testNow}}
+	}
+	late := testNow.Add(personAfter)
+	assert.True(t, f.svc.lateForPerson(q("kid", "boss", mail.KindQuestion), late))
+	assert.True(t, f.svc.lateForPerson(q("grand", "boss", mail.KindQuestion), late))
+	assert.False(t, f.svc.lateForPerson(q("kid", "boss", mail.KindQuestion), late.Add(-time.Nanosecond)))
+	assert.False(t, f.svc.lateForPerson(q("boss", "kid", mail.KindQuestion), late), "a question down the tree")
+	assert.False(t, f.svc.lateForPerson(q("kid", "boss", mail.KindApprovalRequest), late))
+	remote := q("kid", "boss", mail.KindQuestion)
+	remote.To.Environment = "box"
+	assert.False(t, f.svc.lateForPerson(remote, late))
+}
