@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -189,11 +188,20 @@ func TestHistory_keepOrder(t *testing.T) {
 	assert.Equal(t, []string{"other-skip", "low-decided", "high-undecided", "new-undecided", "old-undecided"}, got)
 }
 
-func TestHistory_Render_speed(t *testing.T) {
+// Each entry is measured once, and the whole text only at the end: measuring
+// what has been built for every entry would be quadratic.
+func TestHistory_Render_measures(t *testing.T) {
 	h := large(50, 25, 4000)
-	start := time.Now()
-	got := h.Render(&RenderOptions{Profile: "go", PR: 1, Limit: 24 << 10, Size: jsonLen})
-	assert.Less(t, time.Since(start), time.Second)
+	calls, long := 0, 0
+	got := h.Render(&RenderOptions{Profile: "go", PR: 1, Limit: 24 << 10, Size: func(s string) int {
+		calls++
+		if len(s) > 2*maxBody {
+			long++
+		}
+		return jsonLen(s)
+	}})
+	assert.LessOrEqual(t, calls, len(h.Entries)+2)
+	assert.Equal(t, 1, long)
 	assert.LessOrEqual(t, jsonLen(got), 24<<10)
 }
 
@@ -260,4 +268,51 @@ func TestHistory_Render_outsideFences(t *testing.T) {
 			assert.Contains(t, got, "  P0  "+want+"\n")
 		})
 	}
+}
+
+func TestHistory_Render_caps(t *testing.T) {
+	long := func(c string) string { return strings.Repeat(c, 9000) }
+	t.Run("another profile's note", func(t *testing.T) {
+		got := only(Entry{Profile: "tests", Decision: decision("skip", long("Z"), "", "")}).Render(opts(24 << 10))
+		assert.Equal(t, maxOtherNote, strings.Count(got, "Z"))
+	})
+	t.Run("a path", func(t *testing.T) {
+		got := only(Entry{Profile: "go", Anchors: []collect.Anchor{{File: long("Z"), Line: 1}}}).Render(opts(24 << 10))
+		assert.Equal(t, maxPaths, strings.Count(got, "Z"))
+	})
+	t.Run("many paths", func(t *testing.T) {
+		anchors := make([]collect.Anchor, 100)
+		for i := range anchors {
+			anchors[i] = collect.Anchor{File: "dir/file-" + strconv.Itoa(i) + ".go"}
+		}
+		got := paths(anchors)
+		assert.LessOrEqual(t, len(got), maxPaths+len(", …"))
+		assert.True(t, strings.HasSuffix(got, ", …"), got)
+	})
+	t.Run("an agent's id", func(t *testing.T) {
+		got := only(Entry{Profile: "go", Decision: decision("skip", "", store.AuthorityAgent, long("Q"))}).Render(opts(24 << 10))
+		assert.Equal(t, maxName, strings.Count(got, "Q"))
+	})
+	t.Run("an agent without an id", func(t *testing.T) {
+		got := only(Entry{Profile: "go", Decision: decision("skip", "", store.AuthorityAgent, "")}).Render(opts(9000))
+		assert.Contains(t, got, "Decided: skip, by an agent\n")
+	})
+	for name, tc := range map[string]struct {
+		end  int
+		want string
+	}{"a range": {5, "a.go:3-5\n"}, "no range for the same line": {3, "a.go:3\n"}, "no range backwards": {2, "a.go:3\n"}} {
+		t.Run("end_line: "+name, func(t *testing.T) {
+			got := only(Entry{Profile: "go", Anchors: []collect.Anchor{{File: "a.go", Line: 3, EndLine: &tc.end}}}).Render(opts(9000))
+			assert.Contains(t, got, "  "+tc.want)
+		})
+	}
+	t.Run("counts many rounds rather than naming them", func(t *testing.T) {
+		h := large(maxListed+1, 1, 10)
+		dropped := make([]*Entry, len(h.Entries))
+		for i := range h.Entries {
+			dropped[i] = &h.Entries[i]
+		}
+		assert.Contains(t, h.leftOut("go", dropped), " from 5 rounds.\n")
+		assert.Contains(t, h.leftOut("go", dropped[:maxListed]), " from "+h.short[h.Rounds[0].Commit]+", ")
+	})
 }

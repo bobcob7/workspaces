@@ -21,6 +21,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/git"
 	"github.com/bobcob7/workspaces/internal/lifetime"
 	"github.com/bobcob7/workspaces/internal/repo"
+	"github.com/bobcob7/workspaces/internal/review/collect"
 	"github.com/bobcob7/workspaces/internal/review/guide"
 	"github.com/bobcob7/workspaces/internal/review/record"
 	"github.com/bobcob7/workspaces/internal/review/store"
@@ -455,6 +456,12 @@ func (e *reviewApp) onPR(t *testing.T) {
 // earlier stores doc as an earlier round's go review of the pull request.
 func (e *reviewApp) earlier(t *testing.T, doc string) {
 	t.Helper()
+	e.earlierBy(t, "go", doc)
+}
+
+// earlierBy is earlier for the review of profile.
+func (e *reviewApp) earlierBy(t *testing.T, profile, doc string) {
+	t.Helper()
 	id, err := repo.ParseID(reviewedRepo)
 	require.NoError(t, err)
 	st := store.New(e.paths.Reviews)
@@ -462,7 +469,7 @@ func (e *reviewApp) earlier(t *testing.T, doc string) {
 		Repo: reviewedRepo, Ref: earlierCommit, StartedAt: testNow().Add(-time.Hour), PR: &record.PR{Number: 42},
 		Profiles: []record.Profile{{Name: "go"}},
 	}))
-	_, err = st.Submit(t.Context(), id, earlierCommit, &store.Submission{Profile: "go", Doc: []byte(doc), Run: "earlier-run", At: testNow()})
+	_, err = st.Submit(t.Context(), id, earlierCommit, &store.Submission{Profile: profile, Doc: []byte(doc), Run: "earlier-run", At: testNow()})
 	require.NoError(t, err)
 }
 
@@ -746,6 +753,67 @@ func TestApp_deliverReview_drafts(t *testing.T) {
 		e.stdout.Reset()
 		require.Equal(t, exitOK, e.run(t, "", "--json", "review", "report", "--repo", reviewedRepo, "--ref", e.commit), e.stderr.String())
 		assert.Contains(t, e.stdout.String(), mine.Path)
+	})
+}
+
+// Which earlier findings of another profile make a go review draft first.
+func TestApp_needsDraft_otherProfiles(t *testing.T) {
+	for decision, want := range map[string]bool{"": false, store.DecisionFix: false, store.DecisionSkip: true} {
+		t.Run("another profile's finding decided "+strconv.Quote(decision), func(t *testing.T) {
+			e := newReviewApp(t)
+			e.onPR(t)
+			e.earlierBy(t, "security", reviewDoc("security"))
+			if decision != "" {
+				e.decideEarlier(t, "security:dropped-context-1", decision)
+			}
+			if !want {
+				assert.True(t, e.submitted(t, reviewDoc("go")).Stored)
+				return
+			}
+			require.Equal(t, exitUsage, e.run(t, reviewDoc("go"), "--json", "review", "submit"))
+			assert.Contains(t, e.stderr.String(), `"code":"draft_required"`)
+			out := e.submitted(t, reviewDoc("go"), "--draft")
+			assert.False(t, out.Stored)
+			require.NotNil(t, out.History)
+			assert.Contains(t, *out.History, "- 1111111/security:dropped-context-1 P8 skip by person")
+		})
+	}
+}
+
+func (e *reviewApp) decideEarlier(t *testing.T, key, decision string) {
+	t.Helper()
+	id, err := repo.ParseID(reviewedRepo)
+	require.NoError(t, err)
+	authority := store.AuthorityPerson
+	require.NoError(t, store.New(e.paths.Reviews).Decide(t.Context(), id, earlierCommit, func(_ *collect.Result, d store.Decisions) error {
+		d[key] = store.Decision{Decision: decision, Authority: &authority}
+		return nil
+	}))
+}
+
+// The size is checked again after ws fills in ref, which makes the review
+// longer than what was read.
+func TestApp_runReviewSubmit_filledSize(t *testing.T) {
+	padded := func(n int) string {
+		return reviewDoc("go", `"Callers see a change"`, `"`+strings.Repeat("x", n)+`"`)
+	}
+	// The stored size of a review padded by one byte.
+	probe := newReviewApp(t)
+	info, err := os.Stat(probe.submitted(t, padded(1)).Path)
+	require.NoError(t, err)
+	fit := maxReviewSize - int(info.Size()) + 1
+	t.Run("takes a review of exactly the limit once ref is in", func(t *testing.T) {
+		e := newReviewApp(t)
+		info, err := os.Stat(e.submitted(t, padded(fit)).Path)
+		require.NoError(t, err)
+		assert.EqualValues(t, maxReviewSize, info.Size())
+	})
+	t.Run("refuses one byte more, though what was read is under it", func(t *testing.T) {
+		e := newReviewApp(t)
+		require.Less(t, len(padded(fit+1)), maxReviewSize)
+		assert.Equal(t, exitUsage, e.run(t, padded(fit+1), "--json", "review", "submit"))
+		assert.Contains(t, e.stderr.String(), "the review is over 2097152 bytes")
+		assert.NoDirExists(t, e.commitDir())
 	})
 }
 
