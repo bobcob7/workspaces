@@ -30,6 +30,11 @@ workspaces without that first consent?
   times[^evidence].
 - `ws` already records each trust it adds in `state/<id>/trust` and takes it
   back on removal (0028, 0091).
+- Claude Code doesn't pass a parent's trust into a git checkout: with only the
+  workspaces folder trusted, a session inside a repo was refused, 8 of
+  8[^probe].
+- The session folder's own entry is enough while the folder above is untrusted,
+  in both layouts[^probe].
 - The user decided it: "Yes, make sure that all workspaces are trusted
   automatically."[^user]
 
@@ -37,7 +42,8 @@ workspaces without that first consent?
 
 **We will write `hasTrustDialogAccepted: true` for a workspace's session
 directory at creation, and before every restore, restart, continue and typed
-message, without looking at the workspaces folder's trust.**
+message, without looking at the workspaces folder's trust.** `ws` must not rely
+on that trust.
 
 - The directory must be the recorded directory of a workspace `ws` made. Its
   resolved path must be below the resolved workspaces folder; otherwise nothing
@@ -55,9 +61,10 @@ message, without looking at the workspaces folder's trust.**
 2. The check is on the workspace's own path, so no other folder can be passed.
 3. The record and the removal don't change.
 
-Weak: a repo's own hooks and settings run without the user having seen Claude
-Code's dialog for it. That was already so for every workspace below a trusted
-folder.
+Weak: where the session runs inside the repo, its hooks and settings run without
+the user having seen Claude Code's dialog for it. That was already so for every
+such workspace with a trust entry. In a new one-repo workspace they don't load
+at all[^probe].
 
 ## Alternatives
 
@@ -87,12 +94,13 @@ folder.
 
 - `claude_untrusted` becomes rare: it means the write failed, or Claude Code no
   longer accepts it.
-- **Unverified:** that the workspace's own entry is enough while the folder
-  above it is untrusted. This is the first thing task T1 of the
-  [task list](../design/notifications/tasks.md) checks. If it is not enough,
-  T4 stops and this ADR changes before anything merges.
+- `--add-dir <workspace>/<repo>` is refused unless the repo folder has its own
+  entry[^probe]. This decision covers the session folder only. Whether `ws`
+  writes a second entry is open: task T6 of the
+  [task list](../design/notifications/tasks.md) is on hold.
 
 ## References
 
 [^evidence]: Measured 2026-12-23/24, Linux pod, Claude Code 2.1.358, scratch `CLAUDE_CONFIG_DIR`.
+[^probe]: Measured 2026-12-24, Linux pod, Claude Code 2.1.358, scratch config folders, a fake model server; `ws`'s trust write was imitated.
 [^user]: The user's comment on the approved design, artifact `art-13fba756`.

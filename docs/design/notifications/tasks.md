@@ -34,12 +34,16 @@ your task, the sections of [design.md](design.md) it names, and
 
 ## Order
 
+**T6, T7 and T8 are ON HOLD** until the user answers a question about decision
+13 (design.md, section 6). Don't start them, and don't redesign them. PR 1 isn't
+complete without an answer.
+
 Each PR is green on its own (`V-all-go`, `V-all-ui`, `V-all-rust` for what it
 touches) and merges in this order.
 
 | PR and branch | Wave 1 | Wave 2 | Wave 3 | Wave 4 |
 |---|---|---|---|---|
-| 1. `feat/notify` | T1 ∥ T5 ∥ T9 | T2 ∥ T4 | T3 ∥ T6 | T7 ∥ T8 |
+| 1. `feat/notify` | T1 ∥ T5 ∥ T9 | T2 ∥ T4 | T3 ∥ T6 (on hold) | T7 ∥ T8 (on hold) |
 | 2. `feat/notify-mailbox` | T10 | T11 | T12 | T13 ∥ T14 ∥ T15 ∥ T16, then T17 |
 | 3. `feat/notify-inbox` | T18 ∥ T19 | T20 | T21 ∥ T22 | T23 |
 | 4. `feat/notify-questions` | T24 | T25 ∥ T27 | T26 | T28, then T29 |
@@ -51,9 +55,9 @@ touches) and merges in this order.
 | [T3](#t3-say-that-a-dialog-is-open) Dialog errors | Haiku | T2 | T6 |
 | [T4](#t4-trust-every-workspace) Trust | **Sonnet** | T1, T5 | T2 |
 | [T5](#t5-record-the-session-directory) Record | **Sonnet** | none | T1, T9 |
-| [T6](#t6-start-claude-above-the-repo) Start options | **Sonnet** | T1, T4, T5 | T3 |
-| [T7](#t7-the-ws-runner-reads-the-repos-instructions) Runner | Haiku | T5, T6 | T8 |
-| [T8](#t8-prompts-and-guides-for-the-new-layout) Prompts, guides | Haiku | T3, T6 | T7 |
+| [T6](#t6-start-claude-above-the-repo) Start options, **ON HOLD** | **Sonnet** | T1, T4, T5 | T3 |
+| [T7](#t7-the-ws-runner-reads-the-repos-instructions) Runner, **ON HOLD** | Haiku | T5, T6 | T8 |
+| [T8](#t8-prompts-and-guides-for-the-new-layout) Prompts, guides, **ON HOLD** | Haiku | T3, T6 | T7 |
 | [T9](#t9-keep-the-web-password-from-agents) Password | Haiku | none | T1, T5 |
 | [T10](#t10-mail-service-the-person-withdraw-read-and-limits) Service | **Sonnet** | PR 1 | none |
 | [T11](#t11-the-feed-and-the-10-minute-rule) Feed | **Sonnet** | T10 | none |
@@ -84,7 +88,7 @@ owners, they work in the order given.
 | File | PR 1 | PR 2 | PR 3 | PR 4 |
 |---|---|---|---|---|
 | `internal/claude/testdata/screens/*`, `constraints.md` | T1 | | | T28 |
-| `internal/claude/send.go`, `screen.go` (new), `pty_*.go`, `go.mod`, `go.sum` | T2 | | | |
+| `internal/claude/send.go`, `screen.go` (new), `transcript.go`, `pty_*.go`, `go.mod`, `go.sum`, `e2e/claude/typing_test.go` (new) | T2 | | | |
 | `internal/claude/trust.go`, `pool.go` | T4 | | | |
 | `internal/claude/start.go`, `settings.go` | T6 | | | T25, then T29 |
 | `internal/workspace/*` | T5 | | | |
@@ -144,7 +148,7 @@ shared config. Delete the sessions you start.
 | b | Does `claude attach` from the config folder show no trust dialog for a stopped, untrusted session? | T2 relies on its step 2 alone; say so |
 | c | Do `--add-dir=<dir>` and `--append-system-prompt=<text>` work with `--bg` as one token each, and does the prompt after them arrive whole? Are both in `respawnFlags`, and in force after `claude respawn`? | T6 passes the instruction as the first lines of the prompt, and says so |
 | d | With `--add-dir <repo>`, which of the repo's `CLAUDE.md`, skills, commands, settings, hooks and `.mcp.json` load? | Record it; the spec accepts the loss |
-| e | Is a one-line message sent as a bracketed paste recorded in the transcript word for word? At an idle prompt, and in a busy session? | T2 pastes only text with a line break, as today |
+| e | Is a one-line message sent as a bracketed paste recorded in the transcript word for word? At an idle prompt, and in a busy session? | T2 still pastes; `Recorded` gets a case for what is recorded |
 | f | Does pasting text without Enter into a permission prompt change it? With text `1`, `y`, and a sentence | Record it in constraints; T2 doesn't change |
 
 **Record** the raw bytes `claude attach` writes on a 40 × 120 terminal, one file
@@ -172,7 +176,8 @@ neutral folder rather than editing the bytes.
 Read: design.md, section 5; ADR 0103, "Typing".
 
 **Files:** `internal/claude/screen.go`, `screen_test.go` (new);
-`internal/claude/send.go`, `send_test.go`; `pty_unix.go` and `pty_windows.go`
+`internal/claude/send.go`, `send_test.go`, `transcript.go`;
+`e2e/claude/typing_test.go` (new); `pty_unix.go` and `pty_windows.go`
 (whatever defines `startAttach`); `go.mod`, `go.sum`.
 
 **Code**
@@ -187,7 +192,7 @@ const (
 	screenTyped                    // the input box, with text
 )
 
-func classify(lines []string) screenState
+func classify(lines []string, cursorRow int) screenState
 
 // screen renders what claude attach draws. Safe for concurrent use.
 type screen struct{ /* vt.Emulator, mutex */ }
@@ -210,11 +215,17 @@ func (e *DialogError) Is(target error) bool
   check the `go.mod` diff.
 - Start a goroutine that reads and drops the emulator's replies. Without it, a
   cursor-position query blocks the writer for ever.
-- `Send` follows the eight steps of section 5. Step 1 calls `c.Agents` again; don't
-  trust the `Session` the caller passed. A session that is gone is `ErrNoSession`.
+- `Send` follows the nine steps of section 5. Steps 1, 4 and 7 call `c.Agents`
+  again; don't trust the `Session` the caller passed. A session that is gone is
+  `ErrNoSession`. A missing or unknown status is not `idle`.
+- Always paste. Never send Esc or Ctrl-U.
+- A long paste shows as `[Pasted text #1]` and is recorded inside
+  `<pasted_content>`: step 6 and `Recorded` each need the case (section 5). Take
+  both forms from a real run.
 - `startAttach` gets the working directory: `filepath.Dir(c.configFile)`.
 - "Ready" must hold for `settle` (500 ms) without a change, since Claude redraws.
-- Remove `watchPrompt`, `promptGlyph` and the "typing anyway" branch.
+- Remove `watchPrompt`, `promptGlyph` and the "typing anyway" branch (the 10 s
+  fallback).
 
 **Hostile input:** a message with ESC, `ESC[201~`, CR, DEL and C1 characters
 still goes through `sanitize`. A test proves `ESC[201~` in a message can't end the
@@ -226,13 +237,24 @@ paste. The screen's content is never logged: it holds the conversation.
   chunks of 1 and 7 bytes.
 - With a fake terminal that shows each dialog, `Send` writes **zero bytes**, and
   returns `ErrDialogOpen` after the prompt wait.
-- A dialog that appears between the paste and Enter: no Enter is written.
+- A dialog that appears between the paste and Enter, on the screen or only in
+  `agents`: no Enter, Esc or Ctrl-U is written.
+- `busy`, an empty status and a `waitingFor`, each with a ready screen: zero
+  bytes. So is `idle` with a "Session is starting" screen.
+- A paste shown as `[Pasted text #1]` gets Enter, and its wrapped record counts
+  as delivered. A wrapper around other or extra text doesn't.
+- With the real `claude` and `bin/fake-anthropic` (the fake holds back its reply
+  so the dialog opens after the paste): Enter doesn't answer a Bash permission
+  prompt or an AskUserQuestion dialog, and after the person's answer the message
+  reaches the model. Claude Code doesn't document this queueing, so these tests
+  are what notices a change.
 - An untrusted session folder: `ErrUntrusted`, and `claude attach` isn't run.
 - Text the user left in the box: nothing is typed.
 - The happy path writes one paste and one `\r`, and waits for the record.
 
 **Verify:** V-claude, `go test -race -count=3 ./internal/claude/`, V-lint,
-`GOOS=windows go vet ./internal/claude/`.
+`GOOS=windows go vet ./internal/claude/`, `make e2e-claude` (it skips without
+`claude` on `PATH`; a skip is not a pass).
 
 ## T3. Say that a dialog is open
 
@@ -250,7 +272,10 @@ Read: design.md, section 5, the last table.
   constants, in `exitCode` with `exitFailed`, and in `known`.
 - Table row `{claude.ErrDialogOpen, codeSessionDialogOpen}`.
 - `runSend` and `agentSend` return it with the message
-  `Claude is showing a dialog (<waiting>); nothing was typed. Open the session to answer it`.
+  `Claude isn't at an empty prompt (<waiting>); nothing was typed. Open the session, or try again`.
+  `<waiting>` may be `busy`: a working session is refused too.
+- Claude Code queues a message whose Enter meets a new dialog. That is
+  undocumented; T2's end-to-end tests cover it. Nothing here may count on it.
 - `Manager.send` in `continue.go` calls `ensureTrust` before `Send` already; keep
   that. With `ErrDialogOpen`, `c.Err` is set and `c.Action` stays empty, so it
   isn't a try.
@@ -275,6 +300,10 @@ Read: design.md, section 4; ADR 0101.
 row if `ErrNotWorkspace` needs one.
 
 **Code**
+
+Tested: the session folder's entry is enough in both layouts. `ws` must not
+rely on the workspaces folder's trust: with only that entry, a session inside a
+git repo is refused. So `Trusted` is true only for `dir`'s own entry.
 
 ```go
 var ErrNotWorkspace = errors.New("not a workspace directory")
@@ -360,6 +389,14 @@ func (ws *Workspace) OneRepoDir() string
 
 ## T6. Start Claude above the repo
 
+**ON HOLD** until the user answers a question about decision 13. Don't start it.
+Found in testing, for whoever picks it up (design.md, section 6):
+
+- `--add-dir <repo>` needs a trust entry for the repo folder itself, which `ws`
+  would have to write and remove. Otherwise `claude --bg` is refused.
+- The repo's `.claude/settings.json` (deny rules included), `env`, hooks and
+  `.mcp.json` do not load.
+
 **Sonnet.** Depends on: T1 (row c), T4, T5.
 
 Read: design.md, section 6.
@@ -407,6 +444,8 @@ workspace with a scratch `WS_CONFIG_DIR` and ask it which folder its repo is in.
 
 ## T7. The `ws` runner reads the repo's instructions
 
+**ON HOLD** with T6. Don't start it.
+
 **Haiku.** Depends on: T5, T6.
 
 Read: design.md, section 3, the last table.
@@ -435,6 +474,8 @@ Read: design.md, section 3, the last table.
 V-cli, V-lint.
 
 ## T8. Prompts and guides for the new layout
+
+**ON HOLD** with T6. Don't start it.
 
 **Haiku.** Depends on: T3, T6.
 
@@ -1250,6 +1291,7 @@ With a scratch `WS_CONFIG_DIR` and `CLAUDE_CONFIG_DIR`, a daemon you started, an
 4. A child's question past 10 minutes, answered by the person.
 5. A question open for at least 60 minutes, then answered.
 6. A blocked action, allowed from the app. If one can't be provoked, say so.
+   Include a command long enough to show as `[Pasted text #1]`.
 7. Restart the daemon and `ws-online` during a question.
 8. An 0091 workspace made by the released `ws`, restored with this build.
 

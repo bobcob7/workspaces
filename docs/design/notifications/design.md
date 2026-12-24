@@ -11,6 +11,11 @@ How the approved [spec](spec.md) is built. The decisions are in ADRs
 **[T1]** marks a point that depends on a live check of Claude Code. Task T1
 makes those checks first.
 
+Trust and typing were since tested on Claude Code 2.1.358 (Linux, a fake model
+server, `default` and `plan` mode, `ws`'s own code imitated). Sections 4 and 5
+hold the results. **T6, T7 and T8 are on hold** until the user answers a
+question about decision 13 ([section 6](#6-starting-claude)).
+
 ## Contents
 
 1. [What contradicts or bends the spec](#1-what-contradicts-or-bends-the-spec)
@@ -133,73 +138,138 @@ meaning: it is the folder `dir` must be inside, not one whose trust is checked.
 4. Call `record`, then write through a temp file and a rename, as today. A new
    file has mode 0600.
 
-`Client.Trusted(dir) (bool, error)` reads without the lock: true when `dir`, or
-for a folder that isn't in a git repo any folder above it, has the entry.
+`Client.Trusted(dir) (bool, error)` reads without the lock: true only when `dir`
+itself has the entry. A trusted folder above it doesn't count.
 
 `SeedOverlay` keeps only the entries it keeps today. The overlay's own config is
 written by the `Trust` call that follows.
 
-**[T1]** That the entry is enough while the folder above is untrusted.
+**Tested.** The entry on the session's folder is enough while the folder above
+is untrusted, in the new layout and in the old one (the folder is the repo). An
+entry written while Claude's background service runs takes effect at once.
+
+**`ws` must not rely on the workspaces folder's trust.** With only that entry,
+a new-layout session started (7 of 7), but an old-layout one, inside a git repo,
+was refused (8 of 8). `ws` writes the session folder's own entry every time.
+
+Removing the entry doesn't stop a running session, and Claude Code doesn't
+restore it: after a stop, `respawn` exits 1. Writing before every restart covers
+this.
 
 ## 5. Safe typing
 
-`Client.Send` keeps its signature. Its steps:
+`Client.Send` keeps its signature. It types only when Claude Code says the
+session is idle **and** the screen shows an empty input box. Anything missing or
+unknown fails, and the message is held.
 
 ```
-1. list sessions again          waitingFor not empty        -> ErrDialogOpen
+1. list sessions again          gone -> ErrNoSession; waitingFor set -> ErrDialogOpen
 2. Trusted(session folder)      false                       -> ErrUntrusted
 3. attach from the config folder, never the session's folder
-4. wait up to 10 s for a ready screen                       -> ErrDialogOpen
+4. wait up to 10 s for both     time is up                  -> ErrDialogOpen
+     status "idle" and no waitingFor (claude agents --json)
+     a ready screen
 5. paste the message (always as a bracketed paste, no Enter)
 6. wait up to 2 s for the box to hold the message           -> ErrDialogOpen
-7. Enter
-8. wait up to 15 s for the transcript to record it          -> ErrNotDelivered
+7. list sessions again          not idle, or waitingFor set -> ErrDialogOpen
+8. Enter
+9. wait up to 15 s for the transcript to record it          -> ErrNotDelivered
 ```
 
-On any error the terminal is hung up. No key is sent to "clean up": it would go
-to whatever is on the screen.
+On any error the terminal is hung up. No key is sent to "clean up", not Esc and
+not Ctrl-U: it would go to whatever is on the screen.
+
+Today `Send` types after 10 s whatever is on the screen. **That fallback is
+removed**: when the time is up, nothing is typed. A stopped session is woken by
+the attach, so only step 4 can require `idle` of it.
 
 ```go
 // DialogError is ErrDialogOpen with what was seen.
-type DialogError struct{ Waiting string } // waitingFor, or "unrecognised screen"
+type DialogError struct{ Waiting string } // waitingFor, "busy", or "unrecognised screen"
 
 func (e *DialogError) Is(target error) bool { return target == ErrDialogOpen }
 ```
+
+A busy session is refused too, although Claude Code would queue the message.
+
+**Why both checks.** The status alone says `idle` for a person's half-typed
+draft, for `!` shell mode (where typed text runs as a command), and often while
+the screen still shows "Session is starting". The screen alone can't be trusted:
+every dialog captured draws a `❯`. At a permission or plan prompt the box even
+shows pasted text, which is why step 7 asks again.
 
 **The screen.** What `claude attach` draws goes through
 `vt.NewEmulator(ptyCols, ptyRows)`. The emulator answers terminal queries, such
 as the cursor position, through its own `Read`; those answers must be drained,
 and they are not sent to Claude, as today. A test proves a query doesn't block.
 
-`classify(lines []string) screenState` returns `screenReady`, `screenTyped` or
-`screenOther`:
+`classify` takes the screen's lines and the cursor's row, and returns
+`screenReady`, `screenTyped` or `screenOther`:
 
-- Take the **last** line that starts with `❯` after trimming spaces. It must
-  have a line made only of `─` (at least 20) directly above it, and another one
-  below the box.
-- `screenOther` if a line in the box, or below it, looks like a choice:
-  `❯ 1.`, `❯ No`, `❯ Yes`, or text such as "Enter to confirm", "Esc to cancel".
-- `screenReady` if the box has only the glyph, or only dim placeholder text.
+- The block that holds the cursor starts with `❯` and lies between two
+  full-width rules of `─`.
+- `screenReady` if that box has only the glyph, or only dim placeholder text.
 - `screenTyped` if the box isn't empty.
 - Everything else, including an empty screen, is `screenOther`.
 
-These rules come from what is known now. **[T1]** records real screens into
-`internal/claude/testdata/screens/<name>.raw`, and the test runs `classify` on
-each. If a recorded screen disagrees with a rule, the recording wins.
+The rule was tried with a prototype in another emulator. **[T1]** records real
+screens into `internal/claude/testdata/screens/<name>.raw`, and the test runs
+`classify` on each. If a recorded screen disagrees with the rule, stop and say
+so: don't loosen it.
 
 If the box already holds text the user left there, `ws` doesn't type
 (`DialogError{Waiting: "unsent text in the box"}`). Today it would append to it
 and send both.
 
+**Long pastes.** A 374-character line and a 3-line message showed in the box as
+typed. A 2499-character one showed as `[Pasted text #1]` and was recorded in the
+transcript inside `<pasted_content>`; where the limit lies between is unknown.
+So:
+
+- Step 6 accepts the box holding the message (white space ignored), or nothing
+  but one paste placeholder. The box was empty before the paste.
+- `Recorded` also accepts an entry that is exactly the message inside the
+  `<pasted_content>` wrapper. The wrapper's exact form is taken from a real
+  transcript, not guessed. Without this a delivered message is reported as
+  `ErrNotDelivered` and typed again.
+
+**The race that remains.** Nothing makes step 7 and Enter one action.
+
+- A dialog the agent raises between them was not answered by the Enter (Bash,
+  Write, AskUserQuestion and elicitation, 12 of 12). When the Bash or question
+  dialog was then answered, the message had been queued and reached the model
+  (6 of 6). **This is undocumented**, so `ws` has tests for it that run the real
+  `claude`.
+- A second attached client that opens a panel or `!` mode, or types, in that
+  window is not covered. This interleaving was not tested.
+- A dialog that opens between step 4 and the paste gets the paste. No dialog
+  acted on a paste alone (42 of 42), but `ws`'s text may stay in the box. Later
+  sends then see unsent text and hold until the person sends or clears it.
+
 **What callers do with `ErrDialogOpen`:**
 
 | Caller | Does |
 |---|---|
-| `ws send`, `agent.send` on an environment | Error `session_dialog_open`, exit 1: "Claude is showing a dialog (permission prompt); nothing was typed. Open the session to answer it" |
+| `ws send`, `agent.send` on an environment | Error `session_dialog_open`, exit 1: "Claude isn't at an empty prompt (permission prompt); nothing was typed. Open the session, or try again" |
 | `ws continue` | A warning. It isn't counted as a try, and the next run tries again |
 | The daemon's answer notice and approval | Held and retried ([section 9](#9-getting-the-answer-to-the-agent)) |
 
 ## 6. Starting Claude
+
+**On hold (with T6, T7 and T8)** until the user answers a question about
+decision 13. The text below is the design as it was; it is not redesigned here.
+What testing found, with the session in `<workspace>` and the repo in
+`<workspace>/<repo>`:
+
+- `--add-dir <repo>` is refused (`Added folder not trusted`) unless the repo
+  folder has its own trust entry. Neither the workspace's entry nor the
+  workspaces folder's covers it. `ws` would have to write that entry, and remove
+  it with the workspace.
+- The repo's `.claude/settings.json` (deny and allow rules, `env`, hooks) and
+  its `.mcp.json` do not load, with or without `--add-dir`. A file that a repo
+  deny rule protects was read.
+- With `--add-dir`, skills, commands and agents load at start. `CLAUDE.md` and
+  rules load once the agent reads or writes a file in the repo.
 
 `claude.StartOptions` gains three fields:
 
@@ -406,7 +476,7 @@ Your question was answered; run `ws machine inbox`
 | Result | Receipt on the answer | Next |
 |---|---|---|
 | Typed and recorded | `delivered` | Never typed again |
-| `ErrDialogOpen`, `ErrUntrusted` | `held`, with the reason in `detail` | Again after 30 s |
+| `ErrDialogOpen` (also a busy session), `ErrUntrusted` | `held`, with the reason in `detail` | Again after 30 s |
 | `ErrNotDelivered` | `held`, "Claude didn't record it" | Again after 5 min, 3 times at most |
 | No session, or it is stopped | `held`, "the agent is stopped" | Again when it runs; `ws` doesn't start it |
 
@@ -477,6 +547,10 @@ stored one. Then it types:
 I approve the action that was just blocked. Run it once:
 <command>
 ```
+
+**Not tested:** a long command makes a paste that is recorded as
+`<pasted_content>`. The reviewer may not count that as the person's words, and
+then the block isn't cleared. T28 checks it.
 
 Typed: receipt `read` with detail `allowed`, and the item closes as `allowed`.
 A dialog: receipt `held`, retried every 30 s for 10 minutes, then the item offers
@@ -611,4 +685,6 @@ container for the same user; decision 3 accepts that.
 | Two apps are open | Both alert. Answering in one closes the item in the other at the next feed |
 | An older `ws` with a newer app | `feed` is an unknown command: Inbox says to update `ws`, and the watcher stops until restart |
 | Claude Code redraws its input box | Typing stops with `ErrDialogOpen`; items show "not delivered yet" |
+| `ws`'s text is left in the input box | Nothing more is typed until the person sends or clears it; items show "not delivered yet" |
+| The model gateway is set only in the shell's environment | Attaching from another folder can stop the session with "No LLM gateway" (6 of 6). `Send` attaches from the config folder, so it can hit this; with the gateway in settings `env` the session woke |
 | Push subscription expired | As today |

@@ -29,6 +29,8 @@ answered by accident?
   `❯` too[^send].
 - `claude agents --json` gives a `waitingFor` for a permission prompt, but not
   for the trust dialog, where the session reads as stopped[^evidence].
+- `agents` says `idle` with no `waitingFor` while a person's draft or `!` shell
+  mode is in the input box, so it isn't enough alone[^probe].
 - `claude attach` from a folder other than the session's shows no trust dialog;
   it exits 1[^evidence].
 - `--settings`, `--disallowedTools` and the other start options are kept in the
@@ -41,15 +43,16 @@ answered by accident?
 ## Decision
 
 **We will start Claude without AskUserQuestion, with a PermissionDenied hook
-and a short instruction, and type only when the rendered screen shows Claude's
-input box.**
+and a short instruction, and type only when the session is idle and the rendered
+screen shows Claude's empty input box.**
 
-1. **Typing.** Before typing, `ws` checks the session's `waitingFor` and its
-   trust, attaches from a folder that isn't the session's, and renders the
-   screen with `github.com/charmbracelet/x/vt`. It types only if it recognises
-   the empty input box, and presses Enter only if its own text is then in the
-   box. Anything else is `ErrDialogOpen`, and nothing is typed. The old "type
-   anyway after 10 seconds" is removed.
+1. **Typing.** `ws` types only if `claude agents --json` says `idle` with no
+   `waitingFor`, the folder is trusted, and the screen, rendered with
+   `github.com/charmbracelet/x/vt` from a folder that isn't the session's, shows
+   an empty input box. It pastes the text (bracketed paste) and presses Enter
+   only if the box then holds it and the session still reads idle. Otherwise it
+   sends no key, not Esc or Ctrl-U either, and returns `ErrDialogOpen`. The old
+   "type anyway after 10 seconds" is removed.
 2. **Questions.** `--disallowedTools` gains `AskUserQuestion` for workspaces on
    this machine. Workspaces made for another machine keep it.
 3. **Blocked actions.** The hook runs `ws machine hook permission-denied`, which
@@ -59,7 +62,7 @@ input box.**
 
 ### Why this option
 
-Recognising the input box fails safe: a dialog that Claude Code adds or redraws
+Requiring both fails safe: a dialog that Claude Code adds or redraws
 isn't recognised, so `ws` holds the message. Weak: a redesign of the input box
 stops all typing until `ws` is updated. The message is then shown as not
 delivered, and nothing is lost.
@@ -90,6 +93,13 @@ delivered, and nothing is lost.
 ## Consequences
 
 - One new dependency, used only by the typing code.
+- A busy session isn't typed into; the message waits.
+- A race remains between the last check and Enter. A dialog the agent raised
+  there was not answered, and the message was queued[^probe]. That is
+  undocumented, so tests with the real `claude` cover it. Another attached
+  client acting in that window is not covered.
+- A long paste is recorded inside `<pasted_content>`, which the delivery check
+  must accept[^probe].
 - Sessions already running keep the dialog and have no hook.
 - `ws` depends on more of Claude Code's behaviour. The recorded screens in
   `internal/claude/testdata/screens/` are re-recorded when it changes.
@@ -98,4 +108,5 @@ delivered, and nothing is lost.
 
 [^send]: This repo at e90fa37b: `internal/claude/send.go` (`watchPrompt`, `typeMessage`).
 [^evidence]: Measured 2026-12-23/24, Linux pod, Claude Code 2.1.358; few trials, one model.
+[^probe]: Measured 2026-12-24, Linux pod, Claude Code 2.1.358, a fake model server; `ws`'s typing and screen rule were imitated.
 [^flags]: Read 2026-12-24 from the `state.json` of a session `ws` started on Claude Code 2.1.358: `respawnFlags` holds `--settings` and `--disallowedTools=SendMessage,ListAgents`.
