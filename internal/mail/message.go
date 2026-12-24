@@ -118,6 +118,8 @@ type Entry struct {
 	State   State     `json:"state"`
 	StateAt time.Time `json:"state_at"`
 	Answer  string    `json:"answer_id,omitempty"` // the answering message, if any
+	// Detail is why the message is held: that receipt's detail. Empty in any other state.
+	Detail string `json:"detail,omitempty"`
 
 	size int // encoded size of Message, set when the store folds it; 0 means not known
 }

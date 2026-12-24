@@ -24,7 +24,7 @@ func TestFeedItem(t *testing.T) {
 	t.Run("an open item writes every member, with null for what it lacks", func(t *testing.T) {
 		b, err := json.Marshal(FeedItem{ID: "m-1", Type: ItemQuestion, Via: ViaPerson, Open: true})
 		require.NoError(t, err)
-		assert.JSONEq(t, `{"id":"m-1","workspace":"","workspace_name":"","type":"question","via":"person","title":"","body":"","truncated":false,"options":[],"quiet":false,"open":true,"closed":null,"created_at":"0001-01-01T00:00:00Z","closed_at":null,"answer":null,"blocked":null,"untrusted":null}`, string(b))
+		assert.JSONEq(t, `{"id":"m-1","workspace":"","workspace_name":"","parent_name":"","loop":"","type":"question","via":"person","title":"","body":"","truncated":false,"options":[],"quiet":false,"open":true,"closed":null,"created_at":"0001-01-01T00:00:00Z","closed_at":null,"answer":null,"blocked":null,"untrusted":null}`, string(b))
 	})
 	t.Run("the members of an answer, a blocked action and an untrusted folder", func(t *testing.T) {
 		b, err := json.Marshal(FeedItem{

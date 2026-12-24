@@ -87,6 +87,8 @@ type App struct {
 	// a test replaces it. autostart says whether to start a daemon that is not
 	// running (the unread hint never does).
 	dialMail func(ctx context.Context, autostart bool) (mailClient, error)
+	// daemonIdle replaces the daemon's idle limit in a test; 0 keeps it.
+	daemonIdle time.Duration
 	// followPoll is how often ws machine logs --follow reads the transcript.
 	followPoll time.Duration
 	// searchBudget is how many transcript bytes one ws machine search reads.

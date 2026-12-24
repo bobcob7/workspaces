@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 
 	"github.com/bobcob7/workspaces/internal/claude"
-	"github.com/bobcob7/workspaces/internal/lockfile"
 	"github.com/bobcob7/workspaces/internal/mailsvc"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
@@ -58,53 +56,51 @@ func (t sessionTyper) Type(ctx context.Context, id, text string) error {
 	if err != nil {
 		return fmt.Errorf("finding workspace %s: %w", id, err)
 	}
-	unlock, err := lockfile.Exclusive(ctx, filepath.Join(a.paths.State, ws.ID, "send.lock"))
-	if err != nil {
-		return fmt.Errorf("locking the session of %s: %w", ws.ID, err)
-	}
-	defer unlock()
-	found, configDir, err := t.session(ctx, ws.ID)
+	unlock, err := a.lockSend(ctx, ws.ID)
 	if err != nil {
 		return err
 	}
-	if err := (trustKeeper{app: a}).EnsureTrust(ctx, &ws); err != nil {
-		// As before a respawn: Send decides for itself.
-		a.log.WarnContext(ctx, "couldn't re-trust the workspace before typing", "workspace", ws.ID, "error", err)
+	defer unlock()
+	found, err := t.session(ctx, ws.ID)
+	if err != nil {
+		return err
 	}
-	if configDir != "" {
-		a.claude.Route(found.ID, configDir)
+	// The daemon has no command to print warnings for: they are logged.
+	warn := func(msgs ...string) {
+		for _, msg := range msgs {
+			a.log.WarnContext(ctx, msg, "workspace", ws.ID)
+		}
 	}
-	return typingError(a.claude.Send(ctx, found, text))
+	return typingError(a.typeWith(ctx, &ws, found, text, warn))
 }
 
-// session is the running, idle background session of workspace id, and the
-// config directory its record names (ADR 0085). It reads the record rather
-// than listing with lifetime, which also removes workspaces.
-func (t sessionTyper) session(ctx context.Context, id string) (*claude.Session, string, error) {
+// session is the running, idle background session of workspace id. It reads the
+// record rather than listing with lifetime, which also removes workspaces.
+func (t sessionTyper) session(ctx context.Context, id string) (*claude.Session, error) {
 	stopped := &notTypedError{reason: reasonStopped, retry: true}
 	record, err := t.app.workspaces.Session(id)
 	switch {
 	case errors.Is(err, workspace.ErrNoSession):
-		return nil, "", stopped
+		return nil, stopped
 	case err != nil:
-		return nil, "", fmt.Errorf("reading the session record of %s: %w", id, err)
+		return nil, fmt.Errorf("reading the session record of %s: %w", id, err)
 	case record.Kind == workspace.SessionRunner:
-		return nil, "", mailsvc.ErrNoTyping
+		return nil, mailsvc.ErrNoTyping
 	case record.Kind != workspace.SessionClaude:
-		return nil, "", stopped
+		return nil, stopped
 	}
 	sessions, err := t.app.claude.Agents(ctx, claude.ListOptions{All: true})
 	if err != nil {
-		return nil, "", fmt.Errorf("listing Claude Code sessions: %w", err)
+		return nil, fmt.Errorf("listing Claude Code sessions: %w", err)
 	}
 	found := findAgent(sessions, record.ClaudeSessionID)
 	switch {
 	case found == nil || !found.HasProcess():
-		return nil, "", stopped
+		return nil, stopped
 	case found.Working():
-		return nil, "", &notTypedError{reason: reasonBusy, retry: true}
+		return nil, &notTypedError{reason: reasonBusy, retry: true}
 	}
-	return found, record.ConfigDir, nil
+	return found, nil
 }
 
 // typingError gives an error of Send its reason.
