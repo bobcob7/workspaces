@@ -128,8 +128,8 @@ A window onto your `ws` workspaces and their Claude Code agents, like
   a GitHub or Forgejo pull request URL, on a host listed in Settings ›
   Forges, whatever repos are watched
   ([ADR 0098](../docs/adrs/0098-review-by-pull-request-url.md)). `Review`
-  adds the pull request and starts a review unless one covers its head or it
-  is merged or closed; `Review with options…` continues in the Start review
+  adds the pull request and starts a review unless one covers its head, a
+  review of it (of any commit) is still running, or it is merged or closed; `Review with options…` continues in the Start review
   drawer. It's listed as `Added by URL`. From a repo you don't watch, its
   Claude settings and hooks aren't loaded, by a review or by Ask Claude,
   `bypassPermissions` isn't offered for a review, and no fix agent is
