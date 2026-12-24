@@ -14,8 +14,11 @@ Creates a workspace from the repo specs ([Creating a
 workspace](README.md#creating-a-workspace)), or an empty one when there are
 none, then runs `$SHELL -i` (or
 `/bin/sh -i` if `SHELL` is unset or empty) in it, in the foreground. With
-exactly one repo, that directory is the repo; the shell always starts in the
-workspace directory ([0091](../adrs/0091-session-in-workspace-directory.md)).
+exactly one repo, it is in a subdirectory named after it; the shell always
+starts in the workspace directory
+([0091](../adrs/0091-session-in-workspace-directory.md),
+[0100](../adrs/0100-single-repo-in-a-subfolder.md)). Workspaces made before
+this version keep their layout.
 
 **When the shell exits, the workspace is removed**, whatever the exit code
 and whatever state its repos are in. Push, or copy out, anything worth

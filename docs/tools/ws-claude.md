@@ -19,9 +19,23 @@ claude --bg -n <workspace id> --settings '{"worktree":{"bgIsolation":"none"}}' <
 ```
 
 The agent always starts in the workspace directory. With exactly one repo,
-that directory is the repo (cloned at its root, `"path": "."`), so Claude
-Code loads the repo's own `CLAUDE.md` and `.claude/` settings as a project.
-`ws` marks that directory trusted in Claude Code's global config
+the repo is in a subdirectory named after it, such as `buff-bear`
+(`"path": "buff-bear"`), and `ws` tells the agent so in an appended system
+prompt. Workspaces made before this version keep their layout
+([0100](../adrs/0100-single-repo-in-a-subfolder.md)).
+
+Because the repo is below the working directory, Claude Code loads only part
+of its configuration:
+
+- `CLAUDE.md` and its imports, `.claude/CLAUDE.md`, rules and
+  `CLAUDE.local.md` load once the agent reads or writes a file in the repo.
+- Its skills load only after the `Read` or `Write` tool has used a file
+  there.
+- Its settings (deny rules included), `env`, hooks, `.mcp.json`, slash
+  commands and agents never load
+  ([issue 203](https://github.com/bobcob7/workspaces/issues/203)).
+
+`ws` marks the workspace directory trusted in Claude Code's global config
 (`~/.claude.json`, or `$CLAUDE_CONFIG_DIR/.claude.json`) when it starts the
 agent, so no one has to accept a trust prompt. See [Trust](#trust).
 

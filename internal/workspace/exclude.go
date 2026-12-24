@@ -9,9 +9,10 @@ import (
 	"path/filepath"
 )
 
-// WSExcludes are the paths ws and its agents write in a workspace whose
-// repo is at its root; they're kept out of git through .git/info/exclude
-// (ADR 0091).
+// WSExcludes are the paths ws and its agents write in a workspace directory.
+// A one-repo workspace lists them in its repo's .git/info/exclude (ADR 0091).
+// Since ADR 0100 that repo is in a subfolder, so ws's folders are outside it,
+// and the lines cover only ones written inside the repo.
 //
 //nolint:gochecknoglobals // a read-only list shared with tests and docs (ADR 0091).
 var WSExcludes = []string{"/.ws-artifacts/", "/.ws-wiki/", "/.ws-out/", "/.ws-context/"}
