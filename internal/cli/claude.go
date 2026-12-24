@@ -876,44 +876,38 @@ func (a *App) startAgent(ctx context.Context, ws *workspace.Workspace, args []st
 	return started, nil
 }
 
-// agentDir is the directory the session starts in (ADR 0091): always the
-// workspace directory, whatever its repo count. ws trusts it in Claude
-// Code first, since a git root there is a trust boundary the workspaces
-// root doesn't cover. A trust ws adds is recorded first, so removing the
-// workspace, on any path, takes it back. The returned error is why
-// trusting failed, for startError. Any failure is also a warning, so a caller
-// that reads only warnings sees an untrusted workspace (issue 166).
+// agentDir is the directory the session starts in: the workspace's session
+// directory (Workspace.TrustDir), which is the workspace directory except for
+// an old one-repo workspace whose session runs in its repo (ADR 0091). ws
+// trusts it in Claude Code first (ADR 0101). A trust ws adds is recorded
+// first, so removing the workspace, on any path, takes it back. The returned
+// error is why trusting failed, for startError. Any failure is also a
+// warning, so a caller that reads only warnings sees an untrusted workspace
+// (issue 166).
 func (a *App) agentDir(ctx context.Context, ws *workspace.Workspace) (string, error) {
+	dir := ws.TrustDir()
 	record := func(dir string, created bool) error { return a.workspaces.RecordTrust(ws.ID, dir, created) }
-	err := a.claude.Trust(ctx, ws.Path, a.paths.Workspaces, record)
-	switch {
-	case errors.Is(err, claude.ErrParentUntrusted):
-		a.warned = append(a.warned, fmt.Sprintf("the workspace directory %s isn't trusted in Claude Code, and ws can't trust it because the workspaces root %s isn't trusted either; the session may refuse to start. Run `claude` in %s once and accept the trust prompt", ws.Path, a.paths.Workspaces, a.paths.Workspaces))
-	case err != nil:
-		a.warned = append(a.warned, fmt.Sprintf("couldn't trust the workspace directory %s in Claude Code: %v", ws.Path, err))
+	err := a.claude.Trust(ctx, dir, a.paths.Workspaces, record)
+	if err != nil {
+		a.warned = append(a.warned, fmt.Sprintf("couldn't trust the workspace directory %s in Claude Code: %v", dir, err))
 	}
-	return ws.Path, err
+	return dir, err
 }
 
 // startError is the error for a failed `claude --bg` in dir. An untrusted
-// workspace says which directory to trust: the workspace root, which
-// covers every workspace (ADR 0015), unless ws itself failed to trust dir
-// (trustErr, not ErrParentUntrusted), when the message names dir and why.
-func (a *App) startError(err error, dir string, trustErr error) error {
+// workspace names dir, with why ws couldn't trust it (trustErr), or, when ws
+// had trusted it, asks for a bug report (ADR 0101).
+func (*App) startError(err error, dir string, trustErr error) error {
 	if !errors.Is(err, claude.ErrUntrusted) {
 		return domainError(err)
 	}
-	if trustErr != nil && !errors.Is(trustErr, claude.ErrParentUntrusted) {
-		ce := newError(codeClaudeUntrusted, fmt.Errorf(
-			"the workspace was removed: Claude Code doesn't trust %s, and ws couldn't trust it: %w", dir, trustErr))
-		ce.details = map[string]any{"directory": dir, "stderr": commandStderr(err)}
-		return ce
+	cause := fmt.Errorf("the workspace was removed: Claude Code refused %s, a folder ws had trusted\n"+
+		"Please report this as a bug, with the output of `claude --version`", dir)
+	if trustErr != nil {
+		cause = fmt.Errorf("the workspace was removed: Claude Code doesn't trust %s, and ws couldn't trust it: %w", dir, trustErr)
 	}
-	root := a.paths.Workspaces
-	ce := newError(codeClaudeUntrusted, fmt.Errorf(
-		"the workspace was removed: Claude Code doesn't trust it\n"+
-			"Trust the workspace root once: run `claude` in %q, accept the trust prompt, then retry", root))
-	ce.details = map[string]any{"directory": root, "stderr": commandStderr(err)}
+	ce := newError(codeClaudeUntrusted, cause)
+	ce.details = map[string]any{"directory": dir, "stderr": commandStderr(err)}
 	return ce
 }
 

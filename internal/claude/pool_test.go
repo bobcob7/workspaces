@@ -20,6 +20,7 @@ type poolClient interface {
 	Check(ctx context.Context) error
 	Start(ctx context.Context, opts StartOptions) (Started, error)
 	Trust(ctx context.Context, dir, parent string, record func(dir string, created bool) error) error
+	Trusted(dir string) (bool, error)
 	Untrust(dir string, created bool) error
 	Attach(ctx context.Context, id string) error
 	Agents(ctx context.Context, opts ListOptions) ([]Session, error)
@@ -467,7 +468,10 @@ func TestPool_Trust(t *testing.T) {
 		require.NoError(t, err)
 		assert.Contains(t, string(data), resolved(workspace))
 		_, err = os.Stat(filepath.Join(f.base, ".claude.json"))
-		assert.ErrorIs(t, err, os.ErrNotExist)
+		require.ErrorIs(t, err, os.ErrNotExist)
+		trusted, err := f.pool.Trusted(workspace)
+		require.NoError(t, err)
+		assert.True(t, trusted, "read from the overlay's config")
 	})
 	t.Run("other directories write the base's config", func(t *testing.T) {
 		elsewhere := filepath.Join(t.TempDir(), "elsewhere")

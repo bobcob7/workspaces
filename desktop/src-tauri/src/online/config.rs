@@ -290,6 +290,16 @@ fn create_private_dir(path: &Path) -> std::io::Result<()> {
         .create(path)
 }
 
+/// The variables that hold the login secret. No child process may inherit them.
+pub const SECRET_VARS: [&str; 2] = ["WS_ONLINE_PASSWORD", "WS_ONLINE_PASSWORD_HASH"];
+
+/// Removes them from this process. Call before any thread or child starts.
+pub fn drop_secrets() {
+    for var in SECRET_VARS {
+        std::env::remove_var(var);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -596,5 +606,43 @@ mod tests {
         let err = config.prepare().unwrap_err();
         assert_eq!(err.var, "WS_ONLINE_WEB_DIR");
         assert!(!dir.path().join("data").exists());
+    }
+
+    #[test]
+    fn drop_secrets_keeps_them_out_of_a_grandchild() {
+        // The parent runs this test again in a child process. The child sets
+        // the secrets, drops them, and starts `env` as a grandchild.
+        const ROLE: &str = "WS_ONLINE_TEST_SECRET_CHILD";
+        const NAME: &str = "online::config::tests::drop_secrets_keeps_them_out_of_a_grandchild";
+        const VARS: [&str; 2] = ["WS_ONLINE_PASSWORD", "WS_ONLINE_PASSWORD_HASH"];
+        if std::env::var_os(ROLE).is_some() {
+            // Written out, so that a name lost from SECRET_VARS fails the test.
+            for var in VARS {
+                std::env::set_var(var, "not-a-real-secret");
+            }
+            drop_secrets();
+            let out = std::process::Command::new("env").output().unwrap();
+            let listing = String::from_utf8_lossy(&out.stdout);
+            for var in VARS {
+                let prefix = format!("{var}=");
+                assert!(
+                    !listing.lines().any(|line| line.starts_with(&prefix)),
+                    "{var} reached a grandchild process"
+                );
+            }
+            return;
+        }
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAME])
+            .env(ROLE, "1")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "child test failed: {stdout}");
+        // A stale NAME runs no test and still exits 0.
+        assert!(
+            stdout.contains("1 passed"),
+            "child test did not run: {stdout}"
+        );
     }
 }
