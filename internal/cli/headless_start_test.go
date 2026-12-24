@@ -17,6 +17,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/claude"
 	"github.com/bobcob7/workspaces/internal/claudehost"
 	"github.com/bobcob7/workspaces/internal/config"
+	"github.com/bobcob7/workspaces/internal/lockfile"
 	"github.com/bobcob7/workspaces/internal/runner"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
@@ -90,6 +91,21 @@ func TestHeadlessInstructions(t *testing.T) {
 }
 
 func TestApp_startHeadlessAgent(t *testing.T) {
+	t.Run("adds the layout sentence of a one-repo workspace to the instructions", func(t *testing.T) {
+		e := newRunnerEnv(t, headlessToml)
+		create := e.store.CreateFunc
+		var ws workspace.Workspace
+		e.store.CreateFunc = func(ctx context.Context, opts workspace.CreateOptions) (workspace.Workspace, *lockfile.Lock, error) {
+			made, lock, err := create(ctx, opts)
+			made.SessionDir, made.Repos = ".", []workspace.Repo{{ID: "github.com/bobcob7/buff-bear", Path: "buff-bear"}}
+			ws = made
+			return made, lock, err
+		}
+		_, err := e.app.startHeadlessAgent(t.Context(), runnerStart{Name: "Fix Login", Parent: "plan", Prompt: "fix it"})
+		require.NoError(t, err)
+		require.NotEmpty(t, sessionInstructions(&ws))
+		assert.Equal(t, headlessInstructions("")+"\n\n"+sessionInstructions(&ws), readRun(t, e, "fix-login-d8efb24f").Claude.Instructions)
+	})
 	t.Run("writes run.toml, settings.json and a v3 record, and starts the daemon", func(t *testing.T) {
 		e := newRunnerEnv(t, headlessToml)
 		got, err := e.app.startHeadlessAgent(t.Context(), runnerStart{Name: "Fix Login", Parent: "plan", Prompt: "fix it", Model: "haiku"})
