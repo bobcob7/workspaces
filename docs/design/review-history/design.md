@@ -131,12 +131,14 @@ the pattern for a submission.
   { "profile": "go", "n": 2, "run": "review-buff-bear-42-3f2a9c1-d8efb24f", "at": "2026-12-24T10:00:00Z",
     "drafts": 1,
     "priors": [ { "finding": "lost-ctx", "ref": "9219c68/go:dropped-context-1", "sha": "<40 hex>", "profile": "go", "n": 1,
-                  "id": "dropped-context-1", "relation": "repeats", "justified": false, "decision": { "decision": "skip", "…": "…" } } ] } ] }
+                  "id": "dropped-context-1", "relation": "repeats", "why_now": "", "decision": { "decision": "skip", "…": "…" } } ] } ] }
 ```
 
 - `n` counts a profile's submissions on this commit from 1. It is the number
   the file gets when it is superseded, so it never changes.
 - `drafts` is added in phase 2 and `priors` in phase 3.
+- Whether a reopen was justified isn't stored. It follows from `relation`,
+  `why_now` and `decision`.
 - `priors[].decision` is a copy from the time of submission. A decision can
   change afterwards, and a metric needs the one the reviewer saw.
 
@@ -348,8 +350,8 @@ through `ws shell`:
 **Departure (O2):** a draft is needed only when there is history to show.
 Without this, every first round would submit its whole document twice.
 
-**Not checked:** a real reviewer model following the new prompt. T9 includes a
-run for that.
+**Not checked:** a real reviewer model following the new prompt. The check
+at the end of phase 2 in [tasks.md](tasks.md) does that.
 
 ### b. 24 KiB in one tool result
 
