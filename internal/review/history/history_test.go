@@ -435,7 +435,8 @@ func TestHistory_InheritedSkip(t *testing.T) {
 	})
 	t.Run("takes nothing through another relation", func(t *testing.T) {
 		t.Parallel()
-		f := linked(t, link("b-1", shaA, store.RelationReverses, "a-1", store.DecisionSkip))
+		f := linked(t, link("b-1", shaA, store.RelationReverses, "a-1", ""))
+		f.decide(shaA, "go:a-1", store.DecisionSkip, "by design")
 		_, ok := inherited(t, f, "bbbbbbb/go:b-1")
 		assert.False(t, ok)
 	})

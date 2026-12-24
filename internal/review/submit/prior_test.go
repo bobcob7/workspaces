@@ -35,6 +35,19 @@ func withPrior(t *testing.T, ref, relation, why string) *review.Document {
 }
 
 func TestCheckPriors(t *testing.T) {
+	t.Run("only a finding that reopens keeps an inherited skip", func(t *testing.T) {
+		inherited := func(ref string) (store.PriorMeta, bool) {
+			meta, ok := skippedEarlier(ref)
+			meta.InheritedFrom = "0000000/go:z-1"
+			return meta, ok
+		}
+		for relation, kept := range map[string]bool{"repeats": true, "unfixed": true, "follows": false, "reverses": false} {
+			priors, _ := CheckPriors(withPrior(t, "1111111/go:a-1", relation, "x"), inherited)
+			require.Len(t, priors, 1)
+			assert.Equal(t, kept, priors[0].Decision != nil, relation)
+			assert.Equal(t, kept, priors[0].InheritedFrom != "", relation)
+		}
+	})
 	t.Run("records a resolved prior", func(t *testing.T) {
 		priors, diagnostics := CheckPriors(withPrior(t, "1111111/go:a-1", "repeats", "the caller changed"), skippedEarlier)
 		assert.Empty(t, diagnostics)
