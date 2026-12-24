@@ -322,7 +322,7 @@ func TestApp_runReviewSubmit(t *testing.T) {
 		data, err := os.ReadFile(filepath.Join(e.paths.Reviews, "github.com", "bobcob7", "buff-bear", e.commit, "submissions.meta.json"))
 		require.NoError(t, err)
 		assert.JSONEq(t, `{"version": 1, "submissions": [
-			{"profile": "go", "n": 1, "run": "`+e.ws.ID+`", "at": "2026-10-19T12:00:00Z"}]}`, string(data))
+			{"profile": "go", "n": 1, "run": "`+e.ws.ID+`", "at": "2026-10-19T12:00:00Z", "drafts": 0}]}`, string(data))
 	})
 	t.Run("a resubmission supersedes the earlier one", func(t *testing.T) {
 		e := newReviewApp(t)

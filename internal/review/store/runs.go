@@ -89,7 +89,7 @@ func (s *Store) Runs(keep func(path string) bool) ([]Run, error) {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() || filepath.Base(filepath.Dir(path)) != runsDir || !strings.HasSuffix(path, ".toml") {
+		if d.IsDir() || filepath.Base(filepath.Dir(path)) != runsDir || !strings.HasSuffix(path, ".toml") || !isRecord(path) {
 			return nil
 		}
 		if keep != nil && !keep(path) {
@@ -107,6 +107,19 @@ func (s *Store) Runs(keep func(path string) bool) ([]Run, error) {
 	}
 	slices.SortStableFunc(runs, func(a, b Run) int { return b.Record.StartedAt.Compare(a.Record.StartedAt) })
 	return runs, nil
+}
+
+// isRecord reports whether path, a file in a runs directory, is a review
+// run's record, <sha>/runs/<id>.toml. A file under drafts has the same shape,
+// so it is not one: a draft run's directory is drafts/<run>, and its
+// runs/ directory sits under a commit's drafts/.
+func isRecord(path string) bool {
+	commitDir := filepath.Dir(filepath.Dir(path))
+	if !commitPattern.MatchString(filepath.Base(commitDir)) {
+		return false
+	}
+	parent := filepath.Dir(commitDir)
+	return filepath.Base(parent) != draftsDir || !commitPattern.MatchString(filepath.Base(filepath.Dir(parent)))
 }
 
 // Complete reports whether every profile has a current submission for id

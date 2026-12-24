@@ -55,7 +55,7 @@ func TestStore_SubmissionMeta(t *testing.T) {
 		data, err := os.ReadFile(filepath.Join(s.Dir(id(t), commit), metaName))
 		require.NoError(t, err)
 		assert.JSONEq(t, `{"version": 1, "submissions": [
-			{"profile": "go", "n": 1, "run": "run-1", "at": "2026-12-24T10:00:00Z"}]}`, string(data))
+			{"profile": "go", "n": 1, "run": "run-1", "at": "2026-12-24T10:00:00Z", "drafts": 0}]}`, string(data))
 	})
 	t.Run("Files and Report ignore the metadata", func(t *testing.T) {
 		t.Parallel()
@@ -120,7 +120,7 @@ func TestStore_SubmissionMetaUnknownFields(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"version": 1, "submissions": [
 		{"profile": "go", "n": 1, "run": "run-1", "at": "2026-12-24T10:00:00Z", "drafts": 2, "priors": [{"finding": "a"}]},
-		{"profile": "security", "n": 1, "run": "run-2", "at": "2026-12-24T10:01:00Z"}]}`, string(data))
+		{"profile": "security", "n": 1, "run": "run-2", "at": "2026-12-24T10:01:00Z", "drafts": 0}]}`, string(data))
 }
 
 func TestStore_SubmissionMetaConcurrent(t *testing.T) {
