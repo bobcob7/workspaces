@@ -143,23 +143,10 @@ func (s *screen) linesLocked() ([]string, int) {
 	lines := make([]string, s.term.Height())
 	var reversed []int
 	for y := range lines {
-		var b strings.Builder
-		for x := range s.term.Width() {
-			cell := s.term.CellAt(x, y)
-			if cell == nil {
-				continue
-			}
-			if cell.Style.Attrs&uv.AttrReverse != 0 {
-				reversed = append(reversed, y)
-			}
-			atCursor := s.drawnCursor || (x == cursor.X && y == cursor.Y)
-			if cell.Style.Attrs&uv.AttrFaint != 0 || (atCursor && s.overPlaceholder(cell, x, y)) {
-				b.WriteString(strings.Repeat(" ", cell.Width))
-			} else {
-				b.WriteString(cell.Content)
-			}
+		var inReverse bool
+		if lines[y], inReverse = s.rowLocked(y, cursor); inReverse {
+			reversed = append(reversed, y)
 		}
-		lines[y] = strings.TrimRight(b.String(), " ")
 	}
 	if !s.drawnCursor {
 		return lines, cursor.Y
@@ -170,6 +157,27 @@ func (s *screen) linesLocked() ([]string, int) {
 		}
 	}
 	return lines, -1
+}
+
+// rowLocked is row y, blanked as linesLocked says, and whether a cell of it
+// is in reverse video.
+func (s *screen) rowLocked(y int, cursor uv.Position) (string, bool) {
+	var b strings.Builder
+	var inReverse bool
+	for x := range s.term.Width() {
+		cell := s.term.CellAt(x, y)
+		if cell == nil {
+			continue
+		}
+		inReverse = inReverse || cell.Style.Attrs&uv.AttrReverse != 0
+		atCursor := s.drawnCursor || (x == cursor.X && y == cursor.Y)
+		if cell.Style.Attrs&uv.AttrFaint != 0 || (atCursor && s.overPlaceholder(cell, x, y)) {
+			b.WriteString(strings.Repeat(" ", cell.Width))
+		} else {
+			b.WriteString(cell.Content)
+		}
+	}
+	return strings.TrimRight(b.String(), " "), inReverse
 }
 
 // overPlaceholder reports whether cell, at x and y, is in reverse video and

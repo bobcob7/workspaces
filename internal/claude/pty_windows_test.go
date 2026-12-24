@@ -49,7 +49,7 @@ func fakeClaudeMain(stdin io.Reader, stdout io.Writer, args []string) int {
 	if err := os.WriteFile(os.Getenv("ARGS"), []byte(strings.Join(args, "\n")+"\n"), 0o600); err != nil {
 		return 2
 	}
-	if err := rawConsole(); err != nil {
+	if err := rawConsole(stdin, stdout); err != nil {
 		return 6
 	}
 	raw, err := os.OpenFile(os.Getenv("RAW"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
@@ -73,7 +73,7 @@ func fakeClaudeMain(stdin io.Reader, stdout io.Writer, args []string) int {
 	}
 	_, line, _ := strings.Cut(strings.TrimSuffix(typed, pasteEnd), pasteStart)
 	_, _ = fmt.Fprint(stdout, drawnWindows(line, drawnAt))
-	if _, err := in.ReadString('\r'); err != nil {
+	if _, err = in.ReadString('\r'); err != nil {
 		return 3
 	}
 	entry, err := json.Marshal(map[string]any{"type": "user", "timestamp": time.Now().UTC().Format(time.RFC3339), "message": map[string]string{"content": line}})
@@ -91,8 +91,13 @@ func fakeClaudeMain(stdin io.Reader, stdout io.Writer, args []string) int {
 }
 
 // rawConsole puts the console in the mode claude reads it in.
-func rawConsole() error {
-	in, out := windows.Handle(os.Stdin.Fd()), windows.Handle(os.Stdout.Fd())
+func rawConsole(stdin io.Reader, stdout io.Writer) error {
+	inFile, isIn := stdin.(*os.File)
+	outFile, isOut := stdout.(*os.File)
+	if !isIn || !isOut {
+		return errors.New("not a console")
+	}
+	in, out := windows.Handle(inFile.Fd()), windows.Handle(outFile.Fd())
 	var inMode, outMode uint32
 	if err := errors.Join(windows.GetConsoleMode(in, &inMode), windows.GetConsoleMode(out, &outMode)); err != nil {
 		return err
@@ -147,8 +152,7 @@ func windowsSendClient(t *testing.T, extra ...string) (c *Client, s *Session, ar
 	argsEnv, args := argsFile(t)
 	raw := filepath.Join(t.TempDir(), "raw")
 	env := append(os.Environ(), argsEnv...)
-	env = append(env, "RAW="+raw)
-	env = append(env, fakeClaudeEnv+"=1", "CLAUDE_CONFIG_DIR="+cfg, "TRANSCRIPT="+transcript, "AGENTS="+listed(cwd, statusIdle, ""))
+	env = append(env, "RAW="+raw, fakeClaudeEnv+"=1", "CLAUDE_CONFIG_DIR="+cfg, "TRANSCRIPT="+transcript, "AGENTS="+listed(cwd, statusIdle, ""))
 	c = New(discardLogger(), exe, append(env, extra...))
 	c.sendTimings = fastTimings
 	return c, s, args, func() string {
