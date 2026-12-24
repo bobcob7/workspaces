@@ -100,6 +100,7 @@ func TestProbeRealClaude(t *testing.T) {
 			text := raw.String()
 			t.Logf("%s: state=%d cursorRow=%d bytes=%d ?2004h=%t SGR2=%t\n%s", when, scr.state(), row, len(text),
 				strings.Contains(text, "\x1b[?2004h"), strings.Contains(text, "\x1b[2m"), strings.Join(lines, "\n"))
+			probeTail(t, text)
 			i := strings.LastIndex(text, "❯")
 			if i >= 0 {
 				t.Logf("%s: after the glyph: %s", when, strconv.Quote(text[i:min(i+400, len(text))]))
@@ -163,4 +164,11 @@ func logFiles(t *testing.T, cfg string) {
 			}
 		}
 	}
+}
+
+// TEMPORARY: where the cursor is left, and whether it is shown, with and
+// without CLAUDE_CODE_ACCESSIBILITY.
+func probeTail(t *testing.T, text string) {
+	t.Logf("tail: %s", strconv.Quote(text[max(0, len(text)-700):]))
+	t.Logf("last ?25h=%d last ?25l=%d len=%d", strings.LastIndex(text, "\x1b[?25h"), strings.LastIndex(text, "\x1b[?25l"), len(text))
 }
