@@ -392,8 +392,11 @@ func (f fakeTree) Ancestors(id string) []string {
 	}
 	return nil
 }
-func (fakeTree) Environment(string) string             { return "" }
-func (fakeTree) Granter(string) (string, string, bool) { return "", "", false }
+func (fakeTree) Roots() []string                               { return nil }
+func (fakeTree) LoopRun(string) bool                           { return false }
+func (fakeTree) Describe(string) (mailsvc.WorkspaceInfo, bool) { return mailsvc.WorkspaceInfo{}, false }
+func (fakeTree) Environment(string) string                     { return "" }
+func (fakeTree) Granter(string) (string, string, bool)         { return "", "", false }
 
 type nopNotifier struct{}
 

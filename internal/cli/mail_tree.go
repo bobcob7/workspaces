@@ -5,7 +5,9 @@ import (
 	"slices"
 
 	"github.com/bobcob7/workspaces/internal/envscope"
+	"github.com/bobcob7/workspaces/internal/loop"
 	"github.com/bobcob7/workspaces/internal/machine"
+	"github.com/bobcob7/workspaces/internal/mailsvc"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
@@ -75,6 +77,46 @@ func (t mailTree) Granter(root string) (granter, environment string, ok bool) {
 		return "", "", false
 	}
 	return file.Parent.Workspace, file.Parent.Environment, true
+}
+
+// Roots are the workspaces of this machine that nothing on it started.
+func (t mailTree) Roots() []string {
+	list, err := t.workspaces.List()
+	if err != nil {
+		t.log.Error("listing workspaces for the mail tree", "error", err)
+		return nil
+	}
+	var roots []string
+	for i := range list {
+		if list[i].Environment == "" && machine.Root(list, list[i].ID) == list[i].ID {
+			roots = append(roots, list[i].ID)
+		}
+	}
+	return roots
+}
+
+// LoopRun is whether id is a root with a loop's run mark.
+func (t mailTree) LoopRun(id string) bool {
+	list, ok := t.list(id)
+	if !ok || machine.Root(list, id) != id {
+		return false
+	}
+	_, found, err := loop.NewDataStore(t.state).ReadRunMark(id)
+	if err != nil {
+		t.log.Error("reading the run mark for the mail tree", "workspace", id, "error", err)
+		return false
+	}
+	return found
+}
+
+// Describe is id's record, as far as it is shown.
+func (t mailTree) Describe(id string) (mailsvc.WorkspaceInfo, bool) {
+	list, ok := t.list(id)
+	if !ok {
+		return mailsvc.WorkspaceInfo{}, false
+	}
+	i := slices.IndexFunc(list, func(w workspace.Workspace) bool { return w.ID == id })
+	return mailsvc.WorkspaceInfo{Name: list[i].Name, Parent: list[i].Parent, Hidden: list[i].Hidden}, true
 }
 
 // list is the workspace records, and whether id is one of them.

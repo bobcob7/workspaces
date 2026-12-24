@@ -68,7 +68,7 @@ func (c *Client) MailWait(ctx context.Context, r mailapi.WaitRequest) (mailapi.W
 
 // MailReceipt records that the caller took or read messages and returns how
 // many receipts it stored (POST /v1/mail/receipt).
-func (c *Client) MailReceipt(ctx context.Context, r mailapi.ReceiptRequest) (int, error) {
+func (c *Client) MailReceipt(ctx context.Context, r mailapi.ReceiptRequest) (int, error) { //nolint:gocritic // hugeParam: the request is passed by value (design §4.9).
 	var out receiptAnswer
 	err := c.do(ctx, "POST", "/v1/mail/receipt", r, &out)
 	return out.Recorded, err

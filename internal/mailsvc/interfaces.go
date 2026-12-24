@@ -33,6 +33,18 @@ type Tree interface {
 	// Granter is the workspace elsewhere that started the tree rooted at root
 	// (the controller's side of a remote tree); ok is false when nothing did.
 	Granter(root string) (workspace, environment string, ok bool)
+	// Roots are the workspaces of this machine that nothing on it started.
+	Roots() []string
+	// LoopRun is whether id is the root workspace of a scheduled loop run.
+	LoopRun(id string) bool
+	// Describe is what is shown of workspace id; ok is false for an unknown one.
+	Describe(id string) (WorkspaceInfo, bool)
+}
+
+// WorkspaceInfo is what a Tree knows of a workspace for showing it.
+type WorkspaceInfo struct {
+	Name, Parent string
+	Hidden       bool
 }
 
 // Notifier tells the delivery side that mail for workspace was stored or a

@@ -129,3 +129,47 @@ func TestServiceWait(t *testing.T) {
 		require.NoError(t, err, "the cap is inclusive")
 	})
 }
+
+func TestService_Wait_closed(t *testing.T) {
+	past := testNow.Add(-time.Minute)
+	cases := []struct {
+		name   string
+		state  mail.State
+		expiry *time.Time
+		closed string
+	}{
+		{name: "open", state: mail.StateRead},
+		{name: "withdrawn", state: mail.StateCancelled, closed: "withdrawn"},
+		{name: "expired", state: mail.StateExpired, closed: "expired"},
+		{name: "past its expiry", state: mail.StateRead, expiry: &past, closed: "expired"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			q := f.mem.add(mail.Message{
+				Kind: mail.KindQuestion, From: mail.Party{Kind: mail.PartyAgent, Workspace: "kid"},
+				To: mail.Party{Kind: mail.PartyAgent, Workspace: "boss"}, Body: "?", ExpiresAt: c.expiry,
+			}, c.state)
+			got, err := f.svc.Wait(t.Context(), agent("kid"), mailapi.WaitRequest{ID: q.ID})
+			require.NoError(t, err)
+			assert.True(t, got.TimedOut)
+			assert.Equal(t, c.closed, got.Closed)
+		})
+	}
+	t.Run("a blocked wait ends when the question is withdrawn", func(t *testing.T) {
+		f := newFixture(t)
+		q := f.ask(t, "kid")
+		done := make(chan mailapi.Waited, 1)
+		go func() {
+			w, err := f.svc.Wait(t.Context(), agent("kid"), mailapi.WaitRequest{ID: q, WaitMS: 10000})
+			assert.NoError(t, err)
+			done <- w
+		}()
+		require.Eventually(t, func() bool { return f.svc.changes.Awaited("boss", q) }, 5*time.Second, time.Millisecond)
+		_, err := f.svc.Withdraw(t.Context(), agent("kid"), mailapi.WithdrawRequest{ID: q})
+		require.NoError(t, err)
+		got := <-done
+		assert.True(t, got.TimedOut)
+		assert.Equal(t, "withdrawn", got.Closed)
+	})
+}

@@ -36,7 +36,13 @@ const (
 	CodeTooManyOpen       = "too_many_open"
 	CodeMailboxFull       = "mailbox_full"
 	CodeInternal          = "internal"
+	CodeUseParent         = "use_parent"         // 403
+	CodeLoopRun           = "loop_run"           // 409
+	CodePersonUnavailable = "person_unavailable" // 409
 )
+
+// TargetPerson is the `to` that names the person.
+const TargetPerson = "person"
 
 // Status is the HTTP status of an error code (design §4.9). An unknown code
 // is a 500.
@@ -44,11 +50,11 @@ func Status(code string) int {
 	switch code {
 	case CodeUsage:
 		return http.StatusBadRequest
-	case CodeNotInTree, CodeCallerMismatch, CodePersonOnly, CodeOutsideWorkspace:
+	case CodeNotInTree, CodeCallerMismatch, CodePersonOnly, CodeOutsideWorkspace, CodeUseParent:
 		return http.StatusForbidden
 	case CodeNoMessage, CodeNoParent, CodeWorkspaceNotFound:
 		return http.StatusNotFound
-	case CodeAlreadyAnswered, CodeNotAQuestion, CodeWrongDirection:
+	case CodeAlreadyAnswered, CodeNotAQuestion, CodeWrongDirection, CodeLoopRun, CodePersonUnavailable:
 		return http.StatusConflict
 	case CodeMessageTooLarge:
 		return http.StatusRequestEntityTooLarge
@@ -181,11 +187,20 @@ type WaitRequest struct {
 	WaitMS int64  `json:"wait_ms"` // at most 570000
 }
 
+// WithdrawRequest is Mail.Withdraw.
+type WithdrawRequest struct {
+	Caller Caller `json:"caller"`
+	ID     string `json:"id"`
+}
+
 // ReceiptRequest is Mail.Receipt.
 type ReceiptRequest struct {
 	Caller Caller   `json:"caller"`
 	IDs    []string `json:"ids"`
 	State  string   `json:"state"` // "delivered" or "read"
+	// Workspace is, for a person's receipt only, a workspace of the tree that
+	// holds the messages.
+	Workspace string `json:"workspace,omitempty"`
 }
 
 // WatchRequest is Mail.Watch.
@@ -298,6 +313,9 @@ type Counts struct {
 type Waited struct {
 	Entry    *Entry `json:"entry"`
 	TimedOut bool   `json:"timed_out"`
+	// Closed is "withdrawn" or "expired" for a question that takes no answer;
+	// TimedOut is set too, for a client that doesn't know it.
+	Closed string `json:"closed,omitempty"`
 }
 
 // Watched is the answer to Mail.Watch.

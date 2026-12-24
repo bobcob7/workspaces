@@ -23,6 +23,8 @@ type fakeTree struct {
 	parents  map[string]string // child -> parent; roots are absent values ""
 	envs     map[string]string
 	granters map[string][2]string // root -> {workspace, environment}
+	loops    map[string]bool
+	hidden   map[string]bool
 }
 
 // newTree: boss > kid > grand; boss > kid2 > cousin; other (another tree).
@@ -61,6 +63,24 @@ func (f *fakeTree) Relation(from, to string) (string, bool) {
 		return "child", true
 	}
 	return "", false
+}
+
+func (f *fakeTree) Roots() []string {
+	var out []string
+	for id, parent := range f.parents {
+		if parent == "" && f.envs[id] == "" {
+			out = append(out, id)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func (f *fakeTree) LoopRun(id string) bool { return f.loops[id] }
+
+func (f *fakeTree) Describe(id string) (WorkspaceInfo, bool) {
+	parent, ok := f.parents[id]
+	return WorkspaceInfo{Name: id, Parent: parent, Hidden: f.hidden[id]}, ok
 }
 
 func (f *fakeTree) Environment(id string) string { return f.envs[id] }
