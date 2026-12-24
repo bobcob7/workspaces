@@ -136,7 +136,7 @@ created, and lives exactly as long as it:
   back with their conversations.
 - An agent that hits a 5-hour or weekly usage limit waits; a person runs
   `ws continue` to tell it to carry on once the limit resets.
-- A session always starts in the workspace directory, and each repo is in a
+- A session always starts in the workspace directory. Each repo is in a
   subdirectory named after it, even when there is only one. Workspaces made
   before this version keep their layout.
 - Each repo in a workspace is a full clone with two remotes: `origin`
