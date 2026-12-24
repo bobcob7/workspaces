@@ -72,12 +72,15 @@ impl Runner {
         envs: &[(&str, &str)],
         input: Option<&[u8]>,
     ) -> Result<Outcome, AppError> {
-        self.run_limited(program, args, envs, input, None).await
+        self.run_limited(program, args, envs, input, None, usize::MAX)
+            .await
     }
 
     /// Runs a program like `run_with_input`. With a `limit`, a program that
     /// is still running when `limit.after` passes is stopped (see
-    /// `stop_child`) and the result is an `{program}_timeout` error.
+    /// `stop_child`) and the result is an `{program}_timeout` error. One
+    /// that prints more than `max_output` bytes to stdout or stderr gives an
+    /// `unexpected_output` error; no more than that is kept.
     async fn run_limited(
         &self,
         program: &str,
@@ -85,6 +88,7 @@ impl Runner {
         envs: &[(&str, &str)],
         input: Option<&[u8]>,
         limit: Option<Limit>,
+        max_output: usize,
     ) -> Result<Outcome, AppError> {
         let stdin = if input.is_some() {
             Stdio::piped()
@@ -106,8 +110,8 @@ impl Runner {
             }
             let (status, _, _) = tokio::join!(
                 child.wait(),
-                read_all(&mut stdout, &mut out),
-                read_all(&mut stderr, &mut err)
+                read_all(&mut stdout, &mut out, max_output),
+                read_all(&mut stderr, &mut err, max_output)
             );
             status
         };
@@ -127,6 +131,12 @@ impl Runner {
             ));
         };
         let status = status.map_err(|err| self.spawn_error(program, err))?;
+        if out.len() > max_output || err.len() > max_output {
+            return Err(AppError::new(
+                "unexpected_output",
+                format!("{program} printed more than {max_output} bytes"),
+            ));
+        }
         Ok(Outcome {
             stdout: out,
             stderr: String::from_utf8_lossy(&err).trim().to_string(),
@@ -200,7 +210,25 @@ impl Runner {
             grace,
         };
         let outcome = self
-            .run_limited("ws", &args, &[], None, Some(limit))
+            .run_limited("ws", &args, &[], None, Some(limit), usize::MAX)
+            .await?;
+        ws_json_result(outcome)
+    }
+
+    /// Runs `ws <args>`, which place `--json` themselves, like
+    /// `ws_json_within`, and refuses more than `max_output` bytes of output.
+    pub async fn ws_json_capped<T: DeserializeOwned>(
+        &self,
+        args: &[String],
+        limit: Duration,
+        max_output: usize,
+    ) -> Result<T, AppError> {
+        let limit = Limit {
+            after: limit,
+            grace: KILL_GRACE,
+        };
+        let outcome = self
+            .run_limited("ws", args, &[], None, Some(limit), max_output)
             .await?;
         ws_json_result(outcome)
     }
@@ -250,10 +278,16 @@ struct Limit {
 /// How long `ws` gets to exit after SIGTERM before it is killed.
 const KILL_GRACE: Duration = Duration::from_secs(5);
 
-async fn read_all<R: AsyncRead + Unpin>(source: &mut Option<R>, into: &mut Vec<u8>) {
+/// Keeps one byte more than `max`, to show the limit was passed, and
+/// discards the rest so the program can still exit.
+async fn read_all<R: AsyncRead + Unpin>(source: &mut Option<R>, into: &mut Vec<u8>, max: usize) {
     if let Some(source) = source {
         // A read error ends the output; the exit status says how it went.
-        let _ = source.read_to_end(into).await;
+        let _ = (&mut *source)
+            .take((max as u64).saturating_add(1))
+            .read_to_end(into)
+            .await;
+        let _ = tokio::io::copy(source, &mut tokio::io::sink()).await;
     }
 }
 

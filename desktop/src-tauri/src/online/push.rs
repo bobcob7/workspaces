@@ -264,8 +264,12 @@ fn event_payload(event: &Event, notice: Notice) -> PushPayload {
         title: notice.title,
         body: notice.body,
         tag,
-        key: Some(event.key.clone()),
-        url: format!("/?agent={}", percent_encode(&event.key)),
+        key: Some(event.key.clone()).filter(|key| !key.is_empty()),
+        url: if event.key.is_empty() {
+            "/".to_string()
+        } else {
+            format!("/?agent={}", percent_encode(&event.key))
+        },
     }
 }
 

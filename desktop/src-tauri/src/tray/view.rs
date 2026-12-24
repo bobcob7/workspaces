@@ -153,6 +153,10 @@ fn notice(event: &Event) -> Notice {
             title: format!("{}: folder not trusted", event.name),
             body: "Open the app to see why.".to_string(),
         },
+        Attention::FeedUnreadable => Notice {
+            title: "Inbox alerts are off".to_string(),
+            body: "The app can't read the feed from ws. Update ws or the app.".to_string(),
+        },
         Attention::NeedsInput | Attention::Busy => Notice {
             title: format!("{} needs input", event.name),
             body: or_default(&event.snippet, "Waiting for your answer"),
@@ -219,6 +223,7 @@ mod tests {
             pair("Fix login's child asks", "secret")
         );
         assert_eq!(text(Attention::Told), pair("Fix login", "secret"));
+        assert_eq!(text(Attention::FeedUnreadable).0, "Inbox alerts are off");
         assert_eq!(
             text(Attention::LoopItem),
             pair("Loop Fix login is blocked", "secret")

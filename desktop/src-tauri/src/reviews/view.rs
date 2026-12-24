@@ -594,6 +594,7 @@ pub mod tests {
             snapshot_stale: false,
             scope_parent: None,
             scope: None,
+            prompting: false,
         }
     }
 
