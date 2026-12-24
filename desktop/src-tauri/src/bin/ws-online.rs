@@ -1,11 +1,14 @@
 use std::io::{self, BufRead};
-use ws_desktop_lib::online::{auth, config::Config, server};
+use ws_desktop_lib::online::{
+    auth,
+    config::{self, Config},
+    server,
+};
 
 const USAGE: &str = "usage: ws-online [serve]        serve until stopped (the default)
        ws-online hash-password  read a password from stdin, print its argon2 hash";
 
-#[tokio::main]
-async fn main() {
+fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let code = match args
         .iter()
@@ -13,7 +16,7 @@ async fn main() {
         .collect::<Vec<_>>()
         .as_slice()
     {
-        [] | ["serve"] => serve().await,
+        [] | ["serve"] => serve(),
         ["hash-password"] => hash_password(),
         _ => {
             eprintln!("{USAGE}");
@@ -23,7 +26,9 @@ async fn main() {
     std::process::exit(code);
 }
 
-async fn serve() -> i32 {
+/// Runs the server. The password leaves the environment before the runtime
+/// starts its threads, so no child process inherits it.
+fn serve() -> i32 {
     let config = match Config::from_env().and_then(|config| config.prepare().map(|()| config)) {
         Ok(config) => config,
         Err(e) => {
@@ -31,7 +36,18 @@ async fn serve() -> i32 {
             return 1;
         }
     };
-    match server::run(config).await {
+    config::drop_secrets();
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            eprintln!("ws-online: {e}");
+            return 1;
+        }
+    };
+    match runtime.block_on(server::run(config)) {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("ws-online: {e}");
