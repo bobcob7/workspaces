@@ -14,15 +14,16 @@ import (
 // mailToolPages maps each verb that sends, reads or waits on mail to the
 // docs/tools page that documents it.
 var mailToolPages = map[string]string{
-	"machine send":  "ws-machine.md",
-	"machine ask":   "ws-machine.md",
-	"machine reply": "ws-machine.md",
-	"machine inbox": "ws-machine.md",
-	"machine wait":  "ws-machine.md",
-	"message":       "ws-message.md",
-	"message send":  "ws-message.md",
-	"message list":  "ws-message.md",
-	"message reply": "ws-message.md",
+	"machine send":     "ws-machine.md",
+	"machine ask":      "ws-machine.md",
+	"machine reply":    "ws-machine.md",
+	"machine inbox":    "ws-machine.md",
+	"machine wait":     "ws-machine.md",
+	"machine withdraw": "ws-machine.md",
+	"message":          "ws-message.md",
+	"message send":     "ws-message.md",
+	"message list":     "ws-message.md",
+	"message reply":    "ws-message.md",
 }
 
 // TestToolPagesDocumentMailVerbs fails when a mail verb's tool page doesn't
@@ -55,6 +56,7 @@ var mailGuides = []string{
 	"ws-machine-ask.md",
 	"ws-machine-reply.md",
 	"ws-machine-inbox.md",
+	"ws-machine-withdraw.md",
 	"ws-message.md",
 	"ws-message-send.md",
 	"ws-message-list.md",

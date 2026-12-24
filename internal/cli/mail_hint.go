@@ -21,7 +21,7 @@ const maxAskDetail = 80
 // mailbox itself, and so doesn't add the unread hint (design §6.4).
 func isMailVerb(name string) bool {
 	switch name {
-	case "send", "ask", "reply", "inbox":
+	case "send", "ask", "reply", "inbox", "withdraw":
 		return true
 	}
 	return false
