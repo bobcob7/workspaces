@@ -2,9 +2,20 @@ package daemon
 
 import (
 	"context"
+	"time"
 
 	"github.com/bobcob7/workspaces/internal/mailapi"
 )
+
+// mailFeedCallSlack is how much longer than its wait a feed call may take
+// before the client gives up. The daemon answers within the wait, so only a
+// daemon that has stopped answering runs past it.
+const mailFeedCallSlack = 10 * time.Second
+
+// mailFeedTimeout bounds a feed call that waits waitMS milliseconds.
+func mailFeedTimeout(waitMS int64) time.Duration {
+	return time.Duration(waitMS)*time.Millisecond + mailFeedCallSlack
+}
 
 // receiptAnswer is the answer to Mail.Receipt.
 type receiptAnswer struct {
@@ -86,5 +97,29 @@ func (c *Client) MailWatch(ctx context.Context, r mailapi.WatchRequest) (mailapi
 func (c *Client) MailRemote(ctx context.Context, r mailapi.RemoteRequest) (mailapi.RemoteResult, error) {
 	var out mailapi.RemoteResult
 	err := c.do(ctx, "POST", "/v1/mail/remote", r, &out)
+	return out, err
+}
+
+// MailFeed lists the person's feed, and with wait_ms blocks until it changes
+// (POST /v1/mail/feed). The call gives up mailFeedCallSlack after its wait.
+func (c *Client) MailFeed(ctx context.Context, r mailapi.FeedRequest) (mailapi.Feed, error) {
+	ctx, cancel := context.WithTimeout(ctx, mailFeedTimeout(r.WaitMS))
+	defer cancel()
+	var out mailapi.Feed
+	err := c.do(ctx, "POST", "/v1/mail/feed", r, &out)
+	return out, err
+}
+
+// MailItem is one feed item with its whole body (POST /v1/mail/item).
+func (c *Client) MailItem(ctx context.Context, r mailapi.ItemRequest) (mailapi.FeedItem, error) {
+	var out mailapi.FeedItem
+	err := c.do(ctx, "POST", "/v1/mail/item", r, &out)
+	return out, err
+}
+
+// MailWithdraw cancels an open question the caller asked (POST /v1/mail/withdraw).
+func (c *Client) MailWithdraw(ctx context.Context, r mailapi.WithdrawRequest) (mailapi.Sent, error) {
+	var out mailapi.Sent
+	err := c.do(ctx, "POST", "/v1/mail/withdraw", r, &out)
 	return out, err
 }

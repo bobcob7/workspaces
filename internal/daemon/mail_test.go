@@ -24,6 +24,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/mail"
 	"github.com/bobcob7/workspaces/internal/mailapi"
 	"github.com/bobcob7/workspaces/internal/mailsvc"
+	"github.com/bobcob7/workspaces/internal/peerid"
 )
 
 // startMailDaemon starts a daemon serving svc on a private socket.
@@ -524,5 +525,139 @@ func TestMailThroughTheSocket(t *testing.T) {
 		remote, ok := errors.AsType[*RemoteError](err)
 		require.True(t, ok)
 		assert.True(t, slices.Contains([]string{"not_in_tree", "workspace_not_found"}, remote.Code), remote.Code)
+	})
+}
+
+func TestMailFeedRoutes(t *testing.T) {
+	t.Parallel()
+	person := mailapi.Caller{Kind: mailapi.KindPerson}
+	t.Run("feed, item and withdraw round-trip the request and the answer", func(t *testing.T) {
+		t.Parallel()
+		feed := mailapi.Feed{Version: "5f2c", Items: []mailapi.FeedItem{{ID: "m-1", Type: mailapi.ItemQuestion, Open: true, Options: []string{"Yes", "Wait"}}}, Warnings: []string{}}
+		item := mailapi.FeedItem{ID: "m-1", Body: "the whole body", Options: []string{}}
+		svc := &MailServiceMock{
+			FeedFunc: func(_ context.Context, id mailsvc.Identity, r mailapi.FeedRequest) (mailapi.Feed, error) {
+				assert.Equal(t, mailsvc.Identity{Kind: "person"}, id)
+				assert.Equal(t, "old", r.Version)
+				assert.Equal(t, int64(25000), r.WaitMS)
+				return feed, nil
+			},
+			ItemFunc: func(_ context.Context, id mailsvc.Identity, r mailapi.ItemRequest) (mailapi.FeedItem, error) {
+				assert.Equal(t, mailsvc.Identity{Kind: "person"}, id)
+				assert.Equal(t, "m-1", r.ID)
+				return item, nil
+			},
+			WithdrawFunc: func(_ context.Context, id mailsvc.Identity, r mailapi.WithdrawRequest) (mailapi.Sent, error) {
+				assert.Equal(t, mailsvc.Identity{Kind: "agent", Workspace: "kid"}, id)
+				assert.Equal(t, "m-2", r.ID)
+				return mailapi.Sent{ID: "m-3", Kind: mail.KindCancel}, nil
+			},
+		}
+		c := Dial(startMailDaemon(t, svc))
+		got, err := c.MailFeed(t.Context(), mailapi.FeedRequest{Caller: person, Version: "old", WaitMS: 25000})
+		require.NoError(t, err)
+		assert.Equal(t, feed, got)
+		gotItem, err := c.MailItem(t.Context(), mailapi.ItemRequest{Caller: person, ID: "m-1"})
+		require.NoError(t, err)
+		assert.Equal(t, item, gotItem)
+		withdrawn, err := c.MailWithdraw(t.Context(), mailapi.WithdrawRequest{Caller: kidCaller, ID: "m-2"})
+		require.NoError(t, err)
+		assert.Equal(t, mailapi.Sent{ID: "m-3", Kind: mail.KindCancel}, withdrawn)
+	})
+	t.Run("an unknown member is 400 usage and the service is not called", func(t *testing.T) {
+		t.Parallel()
+		svc := &MailServiceMock{}
+		p := startMailDaemon(t, svc)
+		for _, path := range []string{"feed", "item", "withdraw"} {
+			status, out := postRaw(t, p, "/v1/mail/"+path, []byte(`{"caller":{"kind":"person"},"id":"m-1","from":"boss"}`))
+			assert.Equal(t, http.StatusBadRequest, status, path)
+			assert.Equal(t, "usage", mailErrorCode(t, out), path)
+		}
+		assert.Empty(t, svc.FeedCalls())
+		assert.Empty(t, svc.ItemCalls())
+		assert.Empty(t, svc.WithdrawCalls())
+	})
+	t.Run("a body over 16 KiB is 413 message_too_large", func(t *testing.T) {
+		t.Parallel()
+		p := startMailDaemon(t, &MailServiceMock{})
+		for _, path := range []string{"feed", "item", "withdraw"} {
+			status, out := postRaw(t, p, "/v1/mail/"+path, []byte(`{"caller":{"kind":"person"},"id":"`+strings.Repeat("x", 17<<10)+`"}`))
+			assert.Equal(t, http.StatusRequestEntityTooLarge, status, path)
+			assert.Equal(t, "message_too_large", mailErrorCode(t, out), path)
+		}
+	})
+	t.Run("an agent may withdraw its own question; the feed and an item are person_only for it", func(t *testing.T) {
+		t.Parallel()
+		refused := func(context.Context, mailsvc.Identity, mailapi.FeedRequest) (mailapi.Feed, error) {
+			return mailapi.Feed{}, mailapi.Errorf(mailapi.CodePersonOnly, "only a person may read the feed")
+		}
+		svc := &MailServiceMock{
+			FeedFunc: refused,
+			ItemFunc: func(context.Context, mailsvc.Identity, mailapi.ItemRequest) (mailapi.FeedItem, error) {
+				return mailapi.FeedItem{}, mailapi.Errorf(mailapi.CodePersonOnly, "only a person may read the feed")
+			},
+			WithdrawFunc: func(_ context.Context, _ mailsvc.Identity, r mailapi.WithdrawRequest) (mailapi.Sent, error) {
+				return mailapi.Sent{ID: r.ID}, nil
+			},
+		}
+		p := startMailDaemon(t, svc)
+		status, out := postRaw(t, p, "/v1/mail/feed", []byte(`{"caller":{"kind":"agent","workspace":"kid"}}`))
+		assert.Equal(t, mailapi.Status(mailapi.CodePersonOnly), status)
+		assert.Equal(t, mailapi.CodePersonOnly, mailErrorCode(t, out))
+		status, out = postRaw(t, p, "/v1/mail/item", []byte(`{"caller":{"kind":"agent","workspace":"kid"},"id":"m-1"}`))
+		assert.Equal(t, mailapi.Status(mailapi.CodePersonOnly), status)
+		assert.Equal(t, mailapi.CodePersonOnly, mailErrorCode(t, out))
+		require.Len(t, svc.FeedCalls(), 1)
+		assert.Equal(t, mailsvc.Identity{Kind: "agent", Workspace: "kid"}, svc.FeedCalls()[0].C)
+		withdrawn, err := Dial(p).MailWithdraw(t.Context(), mailapi.WithdrawRequest{Caller: kidCaller, ID: "m-9"})
+		require.NoError(t, err)
+		assert.Equal(t, mailapi.Sent{ID: "m-9"}, withdrawn)
+		require.Len(t, svc.WithdrawCalls(), 1)
+		assert.Equal(t, mailsvc.Identity{Kind: "agent", Workspace: "kid"}, svc.WithdrawCalls()[0].C)
+	})
+	t.Run("a feed from a connection bound to a session is person_only, and the service is not called", func(t *testing.T) {
+		t.Parallel()
+		sessions := []Session{{Workspace: "kid", PID: 200, PGID: 200}}
+		lineage := []peerid.Proc{{PID: 210, PPID: 200, PGID: 200, SID: 7}}
+		bound := func(_ *http.Request, claim mailapi.Caller) (mailsvc.Identity, error) {
+			return resolve(lineage, sessions, claim)
+		}
+		svc := &MailServiceMock{}
+		c := Dial(startMailDaemon(t, svc, WithMailIdentity(bound)))
+		_, err := c.MailFeed(t.Context(), mailapi.FeedRequest{Caller: person})
+		remote, ok := errors.AsType[*RemoteError](err)
+		require.True(t, ok, "%v", err)
+		assert.Equal(t, mailapi.CodePersonOnly, remote.Code)
+		assert.Empty(t, svc.FeedCalls())
+	})
+	t.Run("a shutdown ends a blocked feed", func(t *testing.T) {
+		t.Parallel()
+		started := make(chan struct{})
+		svc := &MailServiceMock{FeedFunc: func(ctx context.Context, _ mailsvc.Identity, _ mailapi.FeedRequest) (mailapi.Feed, error) {
+			close(started)
+			<-ctx.Done()
+			return mailapi.Feed{}, fmt.Errorf("waiting: %w", ctx.Err())
+		}}
+		c := Dial(startMailDaemon(t, svc))
+		result := make(chan error, 1)
+		go func() {
+			_, err := c.MailFeed(t.Context(), mailapi.FeedRequest{Caller: person, WaitMS: 25000})
+			result <- err
+		}()
+		awaitSignal(t, started)
+		_, err := c.Shutdown(t.Context(), false)
+		require.NoError(t, err)
+		select {
+		case err := <-result:
+			require.Error(t, err)
+		case <-time.After(3 * time.Second):
+			t.Fatal("the blocked feed outlived the shutdown")
+		}
+	})
+	t.Run("a feed call gives up mailFeedCallSlack after its wait, longer than the wait itself", func(t *testing.T) {
+		t.Parallel()
+		assert.Equal(t, 25*time.Second+mailFeedCallSlack, mailFeedTimeout(25000))
+		assert.Greater(t, mailFeedTimeout(30000), 30*time.Second)
+		assert.Greater(t, mailFeedTimeout(0), time.Duration(0))
 	})
 }
