@@ -12,7 +12,7 @@ export interface ShortcutRow {
 /** Every row of navigation.md › Keyboard shortcuts, in the same order and words. */
 export const shortcutTable: readonly ShortcutRow[] = [
   { keys: "Mod+1…8", action: "Go to Agents … Settings, in rail order after Inbox", where: "Anywhere", group: "Navigation" },
-  { keys: "Mod+9", action: "Go to Inbox", where: "Anywhere", group: "Navigation" },
+  { keys: "Mod+9", action: "Go to Inbox (first in the rail; Mod+1 … Mod+8 keep their sections)", where: "Anywhere", group: "Navigation" },
   { keys: "Mod+B", action: "Show or hide the list column", where: "Wide and compact; not in inputs or the terminal", group: "Navigation" },
   { keys: "↑ / ↓", action: "Previous / next item; selection follows", where: "Any list or tree with focus", group: "Lists" },
   { keys: "Home / End", action: "First / last item", where: "Lists and trees", group: "Lists" },

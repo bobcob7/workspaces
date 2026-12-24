@@ -62,6 +62,10 @@
   overflow-wrap: anywhere;
 }
 
+.text a {
+  color: var(--color-accent);
+}
+
 .muted {
   color: var(--color-text-muted);
   overflow-wrap: anywhere;
