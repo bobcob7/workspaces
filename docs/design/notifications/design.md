@@ -457,6 +457,8 @@ const personAfter = 10 * time.Minute
   "version": "5f2c…",              // sha256 of items, first 32 hex characters
   "items": [{
     "id": "m-01J…", "workspace": "fix-login-d8efb24f", "workspace_name": "Fix login",
+    "parent_name": "",             // the workspace's parent's name, for via child
+    "loop": "",                    // the loop's name, for loop_blocked
     "type": "question",            // question | approval | message | loop_blocked | blocked_action | untrusted
     "via": "person",               // or "child": a child's question past 10 minutes
     "title": "Merge now?", "body": "…", "truncated": false,
@@ -484,8 +486,11 @@ const personAfter = 10 * time.Minute
 - **Order:** open first, then newest first; ties by id.
 - **Title:** the subject, else the first non-empty line of the body, cut at 120
   characters.
-- **Body** is cut at 4 KiB on a character boundary, with `truncated: true`.
-  `ws message item <ID> --json` returns one item with the whole body.
+- **Body** and `answer.text` are cut at 4 KiB on a character boundary, with
+  `truncated: true`. `ws message item <ID> --json` returns one item whole.
+- **Size:** past 8 MiB of encoded items, closed ones are left out and open ones
+  are cut to their titles; past 12 MiB no more are listed, and a warning says
+  how many. The apps refuse more than 16 MiB of output.
 - **Workspaces:** an item whose workspace no longer exists is left out. That is
   how removal closes a question.
 - **Blocking:** `NotifyingStore` gains `ChangedAny()`, a channel closed at the
@@ -547,7 +552,7 @@ type Typer interface {
 }
 ```
 
-`cli` implements `Typer` with the lock and `typeInto`, which writes the trust,
+`cli` implements `Typer` with the lock and `typeWith` (which `typeInto` calls), which writes the trust,
 routes the session and calls `claude.Send`. `mailsvc` doesn't import `claude`; the reasons cross as an
 interface error with `Reason() string`.
 

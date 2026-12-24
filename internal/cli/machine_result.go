@@ -444,7 +444,7 @@ func (a *App) checkBlocked(caller, root, file string) error {
 }
 
 // announceResult sends the result message to the parent, and a BLOCKED result
-// also tells the person its question (design §7).
+// also tells the person its question (notifications design §7).
 func (a *App) announceResult(ancestors []string, caller string, info *machineResultInfoJSON, verdict string, question []byte) {
 	a.sendResultMessage(ancestors, caller, info)
 	if verdict == machine.VerdictBlocked {
@@ -453,7 +453,7 @@ func (a *App) announceResult(ancestors []string, caller string, info *machineRes
 }
 
 // reportBlockedLoop tells the person that loop run caller ended BLOCKED, with
-// its question as the body (design §7). The result is recorded already, so a
+// its question as the body (notifications design §7). The result is recorded already, so a
 // daemon that can't be reached is one warning, and the exit status doesn't change.
 func (a *App) reportBlockedLoop(caller string, question []byte) {
 	if a.dialMail == nil {

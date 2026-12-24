@@ -76,9 +76,9 @@ func (a *App) runSend(ctx context.Context, workspaceArg string, opts *sendOption
 	if found == nil {
 		return newError(codeClaudeFailed, fmt.Errorf("Claude Code doesn't list session %s", session)) //nolint:staticcheck // ST1005: "Claude Code" is a name.
 	}
-	unlock, err := lockfile.Exclusive(ctx, filepath.Join(a.paths.State, ws.ID, "send.lock"))
+	unlock, err := a.lockSend(ctx, ws.ID)
 	if err != nil {
-		return fmt.Errorf("locking the session of %s: %w", ws.ID, err)
+		return err
 	}
 	defer unlock()
 	err = a.typeInto(ctx, &ws, found, text)
@@ -110,21 +110,35 @@ func sendError(err error) error {
 	return err
 }
 
-// typeInto types message into s, the Claude Code session of ws: it writes the
+// lockSend takes workspace id's send lock: one typist at a time per session.
+func (a *App) lockSend(ctx context.Context, id string) (unlock func(), err error) {
+	unlock, err = lockfile.Exclusive(ctx, filepath.Join(a.paths.State, id, "send.lock"))
+	if err != nil {
+		return nil, fmt.Errorf("locking the session of %s: %w", id, err)
+	}
+	return unlock, nil
+}
+
+// typeInto is typeWith for a command, whose warnings the App keeps.
+func (a *App) typeInto(ctx context.Context, ws *workspace.Workspace, s *claude.Session, message string) error {
+	return a.typeWith(ctx, ws, s, message, a.warnConcurrently)
+}
+
+// typeWith types message into s, the Claude Code session of ws: it writes the
 // trust the session needs (ADR 0101), routes the session to its config
 // directory (ADR 0085), and sends. Everything that types into a session goes
 // through here; the caller holds the session's send lock. A trust that can't
 // be written is a warning, as the folder may be trusted already.
-func (a *App) typeInto(ctx context.Context, ws *workspace.Workspace, s *claude.Session, message string) error {
+func (a *App) typeWith(ctx context.Context, ws *workspace.Workspace, s *claude.Session, message string, warn func(...string)) error {
 	trustErr := trustKeeper{app: a}.EnsureTrust(ctx, ws)
 	if trustErr != nil {
-		a.warnConcurrently(fmt.Sprintf("couldn't re-trust %s for session %s: %v", ws.TrustDir(), s.ID, trustErr))
+		warn(fmt.Sprintf("couldn't re-trust %s for session %s: %v", ws.TrustDir(), s.ID, trustErr))
 	}
 	record, err := a.workspaces.Session(ws.ID)
 	switch {
 	case errors.Is(err, workspace.ErrNoSession):
 	case err != nil:
-		a.warnConcurrently(fmt.Sprintf("couldn't read the session record of %s: %v", ws.ID, err))
+		warn(fmt.Sprintf("couldn't read the session record of %s: %v", ws.ID, err))
 	case record.ConfigDir != "":
 		a.claude.Route(s.ID, record.ConfigDir)
 	}

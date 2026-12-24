@@ -4,7 +4,8 @@ People and the desktop app write to agents with `ws message`. Agents
 can't run it: inside an agent's workspace every subcommand is refused.
 The agent's side is [`ws machine send`, `ask`, `reply` and `inbox`](ws-machine.md#ws-machine-send-ask-reply-and-inbox).
 The guides (`ws llm message`, `ws llm message send`, `list`, `reply`, `feed`, `item`, `read`) list every flag
-and error; this page is the reference (agent-comms design §4.5, §8.3, §8).
+and error; this page is the reference (agent-comms design §4.5,
+§8.3; notifications design §8, The feed).
 
 ## Synopsis
 
@@ -19,16 +20,20 @@ ws message read <MESSAGE-ID>... [--json]
 ```
 
 - `feed` lists what the person is told or asked: open questions and approval
-  requests, messages from agents, blocked loop runs, blocked actions and
-  untrusted folders. It is the desktop app's feed (`Mail.Feed`). With `--wait`
-  it blocks up to 30s until the feed is no longer the `--version` you pass; its
-  `version` is what to pass next time. A child's question nobody answered for
-  10 minutes is listed with `via` `child`.
-- `item` shows one item of the feed with its whole body; the feed cuts a body
-  at 4 KiB. An item that left the feed is `no_message`.
+  requests, messages from agents and blocked loop runs. The types
+  `blocked_action` and `untrusted` are reserved: nothing makes such an item
+  yet. It is the desktop app's feed (`Mail.Feed`). With `--wait` it blocks up
+  to 30s until the feed is no longer the `--version` you pass; its `version`
+  is what to pass next time. A child's question nobody answered for 10 minutes
+  is listed with `via` `child` and its parent's name in `parent_name`; a
+  blocked loop's name is in `loop`. A body and an answer's text are cut at
+  4 KiB, and a very large feed is cut further (`ws llm message feed`).
+- `item` shows one item with its whole body, even a closed one that the feed
+  no longer lists. An id that never was an item, or whose workspace was
+  removed, is `no_message`.
 - `read` marks feed items as read (`Mail.Receipt`), so they leave the open
-  feed. It closes a `message`, `loop_blocked`, `untrusted` or `blocked_action`
-  item. Up to 100 ids; if one id is unknown, nothing is marked.
+  feed. It closes a `message` or `loop_blocked` item. Up to 100 ids; an
+  unknown id, or a child's question (`not_in_tree`), marks nothing.
 
 - `send` stores the message from `person`, so the agent reads it as the
   person's. The default kind is `instruction`. `--kind question` asks the
@@ -41,7 +46,8 @@ ws message read <MESSAGE-ID>... [--json]
   daemon (`Mail.Watch`). With `--wait` it blocks up to 30s for the next one.
   Its `next_seq` is the seq to pass on the next call; the desktop app's live
   view is built on it. It marks nothing as read.
-- `reply` answers a question, or decides an approval request, sent to you. The
+- `reply` answers a question, or decides an approval request, sent to you, or
+  a child's question to its parent that has waited 10 minutes. The
   reply goes back to the agent that asked and joins the question's thread. A
   question takes text, not `--allow` or `--deny`; an approval request takes one
   of them. A question takes one answer.
@@ -83,9 +89,10 @@ reach.
 | Situation | Error code | Exit |
 | --- | --- | --- |
 | Inside an agent's workspace, or `WS_AGENT_WORKSPACE` set | `person_only` | 4 |
-| No such workspace on this machine, or no such message; `item` or `read` with an id that is not in the feed | `workspace_not_found`, `no_message` | 3 |
+| No such workspace on this machine, or no such message; `item` or `read` with an id that is no item | `workspace_not_found`, `no_message` | 3 |
 | No text, a `--kind` a person doesn't send, or a bad flag; `watch` with no workspace, a negative `--after-seq`, or `--wait` over 30s; `feed` with `--wait` over 30s; `read` with more than 100 ids | `usage` | 2 |
 | Text over 32 KiB | `message_too_large` | 2 |
+| `read` with a child's question | `not_in_tree` | 4 |
 | A message that takes no answer, or is already answered | `not_a_question`, `already_answered` | 4 |
 | The ws daemon, which owns the mail, is not running: nothing was stored (`list` read nothing). Ask the person to start it, then retry; with `details.idempotency_key` the message may have been stored: run `ws message list` | `daemon_unavailable` | 1 |
 

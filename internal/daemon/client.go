@@ -90,6 +90,8 @@ type shutdownRequest struct {
 type Client struct {
 	http   *http.Client
 	socket string
+	// feedSlack is mailFeedCallSlack, but for a test.
+	feedSlack time.Duration
 }
 
 // Dial returns a client for the daemon at p's socket. Nothing is dialed
@@ -98,7 +100,7 @@ type Client struct {
 //nolint:gocritic // hugeParam: the contract takes Paths by value.
 func Dial(p Paths) *Client {
 	transport := &http.Transport{DialContext: dialSocket(p.Socket)}
-	return &Client{http: &http.Client{Transport: transport}, socket: p.Socket}
+	return &Client{http: &http.Client{Transport: transport}, socket: p.Socket, feedSlack: mailFeedCallSlack}
 }
 
 // dialSocket connects to the socket at path. A socket nothing listens on

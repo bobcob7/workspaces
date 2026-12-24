@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -12,12 +13,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/bobcob7/workspaces/internal/mail"
+	"github.com/bobcob7/workspaces/internal/mailapi"
 	"github.com/bobcob7/workspaces/internal/mailsvc"
 )
 
-// feedItemKeys are the keys of one item in ws message feed --json (design §8).
+// feedItemKeys are the keys of one item in ws message feed --json (notifications design §8).
 var feedItemKeys = []string{
-	"id", "workspace", "workspace_name", "type", "via", "title", "body", "truncated", "options",
+	"id", "workspace", "workspace_name", "parent_name", "loop", "type", "via", "title", "body", "truncated", "options",
 	"quiet", "open", "closed", "created_at", "closed_at", "answer", "blocked", "untrusted",
 }
 
@@ -39,7 +41,7 @@ func jsonItemsOf(t *testing.T, out map[string]any) []any {
 }
 
 func TestMessage_feed(t *testing.T) {
-	t.Run("--json prints the version, the items and the warnings, with the keys of design section 8", func(t *testing.T) {
+	t.Run("--json prints the version, the items and the warnings, with the keys of notifications design §8", func(t *testing.T) {
 		e := newMailApp(t)
 		e.outside()
 		q := seed(t, e, &mail.Message{Kind: mail.KindQuestion, From: agentParty("a"), To: personParty(), Body: "Merge now?", Options: []string{"Yes", "Wait"}})
@@ -203,5 +205,57 @@ func TestMessage_replyToChildQuestion(t *testing.T) {
 		q := seed(t, e, &mail.Message{Kind: mail.KindQuestion, From: agentParty("a1"), To: agentParty("a"), Body: "which branch?"})
 		require.Equal(t, exitNotFound, runMessage(t, e, "--json", "reply", q.ID, "main"))
 		assert.Equal(t, "no_message", mailErrCode(t, e))
+	})
+}
+
+func TestMessage_textOutput(t *testing.T) {
+	t.Run("item and read don't let a message's escape sequences reach the terminal", func(t *testing.T) {
+		e := newMailApp(t)
+		e.outside()
+		note := seed(t, e, &mail.Message{Kind: mail.KindNote, From: agentParty("a"), To: personParty(), Subject: "\x1b[2Jsubject", Body: "one\x1b[2J\x1b[H\rtwo\nthree\x07"})
+		require.Equal(t, exitOK, runMessage(t, e, "item", note.ID), e.stderr.String())
+		assert.Equal(t, note.ID+"\tmessage\topen\ta\tsubject\none two\nthree\n", e.stdout.String())
+		e.stdout.Reset()
+		require.Equal(t, exitOK, runMessage(t, e, "read", note.ID), e.stderr.String())
+		assert.Equal(t, "marked 1 as read\n", e.stdout.String())
+		assert.Equal(t, mail.StateRead, stateOf(t, e, note.ID))
+	})
+}
+
+func TestMessage_readTrees(t *testing.T) {
+	t.Run("each tree's ids get their own receipt", func(t *testing.T) {
+		e, _ := newDaemonlessMailApp(t)
+		e.outside()
+		items := map[string]string{"m-1": "a", "m-2": "other", "m-3": "a"}
+		client := &mailClientMock{
+			MailItemFunc: func(_ context.Context, r mailapi.ItemRequest) (mailapi.FeedItem, error) {
+				return mailapi.FeedItem{ID: r.ID, Workspace: items[r.ID], Via: mailapi.ViaPerson}, nil
+			},
+			MailReceiptFunc: func(_ context.Context, r mailapi.ReceiptRequest) (int, error) { return len(r.IDs), nil },
+		}
+		e.app.dialMail = func(context.Context, bool) (mailClient, error) { return client, nil }
+		require.Equal(t, exitOK, runMessage(t, e, "read", "m-1", "m-2", "m-3"), e.stderr.String())
+		calls := client.MailReceiptCalls()
+		require.Len(t, calls, 2)
+		assert.Equal(t, "a", calls[0].R.Workspace)
+		assert.Equal(t, []string{"m-1", "m-3"}, calls[0].R.IDs)
+		assert.Equal(t, "other", calls[1].R.Workspace)
+		assert.Equal(t, []string{"m-2"}, calls[1].R.IDs)
+		assert.Equal(t, "marked 3 as read\n", e.stdout.String())
+	})
+	t.Run("a child's question marks nothing", func(t *testing.T) {
+		e, _ := newDaemonlessMailApp(t)
+		e.outside()
+		client := &mailClientMock{MailItemFunc: func(_ context.Context, r mailapi.ItemRequest) (mailapi.FeedItem, error) {
+			via := mailapi.ViaPerson
+			if r.ID == "m-child" {
+				via = mailapi.ViaChild
+			}
+			return mailapi.FeedItem{ID: r.ID, Workspace: "a", Via: via}, nil
+		}}
+		e.app.dialMail = func(context.Context, bool) (mailClient, error) { return client, nil }
+		require.Equal(t, exitRefused, runMessage(t, e, "--json", "read", "m-note", "m-child"))
+		assert.Equal(t, "not_in_tree", mailErrCode(t, e))
+		assert.Empty(t, client.MailReceiptCalls())
 	})
 }

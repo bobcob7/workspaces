@@ -1,7 +1,7 @@
 package mailapi
 
 // ReportRequest is Mail.Report: a note ws writes for the person about a
-// workspace (design §7). Type is what happened; ItemLoopBlocked is the only one
+// workspace (notifications design §7). Type is what happened; ItemLoopBlocked is the only one
 // so far. A report is the caller's: the service writes its From and To.
 type ReportRequest struct {
 	Caller Caller `json:"caller"`
