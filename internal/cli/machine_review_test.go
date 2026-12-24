@@ -31,6 +31,7 @@ func callerRecord() record.Record {
 		Requester: "fix-login-d8efb24f",
 		Profiles:  []record.Profile{{Name: "security"}},
 		PR:        &record.PR{Number: 42, URL: githubPR, Base: "main"},
+		Isolated:  true,
 	}
 }
 
@@ -96,12 +97,31 @@ func TestApp_runMachineReviewStart(t *testing.T) {
 		assert.True(t, out.Already)
 		assert.Equal(t, first.ID, out.ID)
 	})
+	t.Run("a review ws review start --isolated started is reused", func(t *testing.T) {
+		e := newURLStartEnv(t)
+		require.NoError(t, e.start(t, &reviewStartOptions{pr: 42, isolated: true}))
+		e.stdout.Reset()
+		require.NoError(t, e.app.runMachineReviewStart(t.Context(), &machineReviewOptions{url: githubPR}))
+		assert.True(t, machineReviewOut(t, e).Already)
+		assert.Len(t, e.claude.StartCalls(), 1)
+	})
+	t.Run("a review started without isolation isn't reused", func(t *testing.T) {
+		e := newURLStartEnv(t)
+		require.NoError(t, e.start(t, &reviewStartOptions{pr: 42}))
+		assert.NotContains(t, e.claudeArgs(t), "--setting-sources=user")
+		e.stdout.Reset()
+		require.NoError(t, e.app.runMachineReviewStart(t.Context(), &machineReviewOptions{url: githubPR}))
+		assert.False(t, machineReviewOut(t, e).Already)
+		require.Len(t, e.claude.StartCalls(), 2)
+		assert.Contains(t, e.claude.StartCalls()[1].Opts.Args, "--setting-sources=user")
+	})
 	stored := []struct {
 		name    string
 		change  func(*record.Record)
 		already bool
 	}{
 		{"the same review is reused", func(*record.Record) {}, true},
+		{"a review that doesn't say it was isolated isn't reused", func(r *record.Record) { r.Isolated = false }, false},
 		{"a review of a different requester isn't reused", func(r *record.Record) { r.Requester = "other-d8efb24f" }, false},
 		{"a review of a different repo isn't reused", func(r *record.Record) { r.Repo = "github.com/bobcob7/other" }, false},
 		{"a review of a different pull request isn't reused", func(r *record.Record) { r.PR.Number = 43 }, false},

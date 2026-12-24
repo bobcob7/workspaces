@@ -25,9 +25,10 @@ on stderr.
 
 ## Subcommands
 
-- `start`: starts the review, or returns the review already started for the
-  same pull request head. A second call starts nothing and returns
-  `"already": true`; `--again` starts another.
+- `start`: starts the review, or returns the isolated review you already
+  started for the same pull request head. A second call starts nothing and
+  returns `"already": true`; `--again` starts another. A review that isn't
+  isolated, such as one from `ws review start --pr`, is never returned.
 - `wait`: waits for a review you asked for, or one started by a workspace
   you started, then prints its report. `--timeout` defaults to 60m.
 

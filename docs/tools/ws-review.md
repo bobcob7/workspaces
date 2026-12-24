@@ -123,7 +123,9 @@ A pull request with no changes against its base starts, with a warning.
 
 A review started from a URL is isolated; `--isolated` asks for it with any
 spec, and `--env` carries it to the environment. An older agent refuses the
-field, so an isolated review never runs unisolated.
+field, so an isolated review never runs unisolated. The review record says
+`"isolated": true`, and is then version 2; `ws machine review` reuses only
+such a review.
 
 - `claude` starts with `--setting-sources=user`, so the repo's settings,
   hooks, permission rules and MCP servers aren't loaded. Claude Code keeps
@@ -408,6 +410,9 @@ the record, the command that waits for the report, and `isolated`:
   "wait_command": "ws review wait --json review-buff-bear-42-3f2a9c1-d8efb24f"
 }
 ```
+
+An isolated review's `review` also has `"isolated": true`, and
+`"version": 2`.
 
 `ws review report --json`, and `wait --json`, print:
 

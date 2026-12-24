@@ -164,7 +164,7 @@ func (a *App) beginReview(ctx context.Context, opts *reviewStartOptions) (starte
 	if err != nil {
 		return startedReview{}, err
 	}
-	rec.Requester, rec.StartedAt = requester, a.now()
+	rec.Requester, rec.StartedAt, rec.Isolated = requester, a.now(), opts.isolated
 	args, err := a.reviewAgentArgs(&rec, &target, opts)
 	if err != nil {
 		return startedReview{}, err

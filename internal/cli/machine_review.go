@@ -221,10 +221,11 @@ func (a *App) reuseReview(requester string, again bool) func(*reviewTarget) (str
 	}
 }
 
-// sameReview reports whether rec reviews target's pull request head for
-// requester.
+// sameReview reports whether rec is an isolated review of target's pull
+// request head for requester. One that isn't isolated is never reused: ws
+// machine review promises an isolated one (ADR 0098).
 func sameReview(rec *record.Record, requester string, target *reviewTarget) bool {
-	return target.pr != nil && rec.PR != nil && rec.Requester == requester &&
+	return rec.Isolated && target.pr != nil && rec.PR != nil && rec.Requester == requester &&
 		rec.Repo == target.id.String() && rec.PR.Number == target.pr.Number && rec.Ref == target.commit
 }
 

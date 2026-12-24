@@ -99,7 +99,7 @@ func TestRead(t *testing.T) {
 		content string
 		want    string
 	}{
-		{"a newer version", strings.Replace(adrExample, "version = 1", "version = 2", 1), "written by a newer ws (version 2; this ws reads up to 1); upgrade ws"},
+		{"a newer version", strings.Replace(adrExample, "version = 1", "version = 3", 1), "written by a newer ws (version 3; this ws reads up to 2); upgrade ws"},
 		{"no version", strings.Replace(adrExample, "version = 1\n", "", 1), "unsupported version 0"},
 		{"an unknown key", adrExample + "extra = true\n", "unknown key pr.extra"},
 		{"not TOML", "version = = 1", "parsing"},
@@ -135,6 +135,30 @@ func TestWrite(t *testing.T) {
 		assert.Equal(t, rec.PR, got.PR)
 		assert.Equal(t, 0, rec.Version, "the caller's record is left alone")
 	})
+	t.Run("an isolated review is version 2, which a ws from before isolation asks to be upgraded for", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), FileName)
+		rec := sample()
+		rec.Isolated = true
+		require.NoError(t, Write(path, &rec))
+		data, err := os.ReadFile(path)
+		require.NoError(t, err)
+		assert.Contains(t, string(data), "version = 2\n")
+		assert.Contains(t, string(data), "isolated = true\n")
+		got, err := Read(path)
+		require.NoError(t, err)
+		assert.True(t, got.Isolated)
+	})
+	t.Run("a review that isn't isolated has no isolated key, and stays version 1", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), FileName)
+		rec := sample()
+		require.NoError(t, Write(path, &rec))
+		data, err := os.ReadFile(path)
+		require.NoError(t, err)
+		assert.Contains(t, string(data), "version = 1\n")
+		assert.NotContains(t, string(data), "isolated")
+	})
 	t.Run("leaves no temp file behind", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
@@ -169,4 +193,5 @@ func TestRecord_JSON(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(data), `"pr":null`, "a field with no value is null, never omitted (ADR 0016)")
 	assert.Contains(t, string(data), `"started_at":"2026-10-26T18:00:00Z"`)
+	assert.NotContains(t, string(data), "isolated", "omitted when false")
 }

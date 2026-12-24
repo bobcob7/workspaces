@@ -97,7 +97,8 @@ Returns as soon as the agent has started.
 
 `id`, `session`, `path`, and `repos` are `ws claude`'s. `isolated` says
 whether the review is isolated. `review` is the review record; `pr` is null
-for a commit, and `requester` is `""` for none. Run `wait_command` in the background to get the report (see `ws llm
+for a commit, and `requester` is `""` for none. An isolated review's record
+also has `"isolated": true`, and `"version": 2`. Run `wait_command` in the background to get the report (see `ws llm
 review`). Without `--json`: `ws claude`'s line, then the wait command.
 
 ## Exit codes
