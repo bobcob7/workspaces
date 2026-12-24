@@ -7,8 +7,8 @@ import (
 )
 
 // trustKeeper re-asserts the Claude Code trust a workspace's session needs
-// before ws restore, ws restart or ws continue respawns or continues it
-// (ADR 0091, D5).
+// before ws restore, ws restart or ws continue respawns or continues it, and
+// before ws send or agent.send types into it (ADR 0091, D5; ADR 0101).
 type trustKeeper struct{ app *App }
 
 // EnsureTrust trusts ws's session directory in the config that owns the

@@ -715,6 +715,8 @@ func domainErrorCodes() []struct {
 		{claude.ErrRouteUnknown, codeClaudeFailed},
 		{claude.ErrUnexpectedOutput, codeClaudeFailed},
 		{claude.ErrNotDelivered, codeClaudeFailed},
+		{claude.ErrAttachExited, codeClaudeFailed},
+		{claude.ErrBlankMessage, codeUsage},
 		{claude.ErrDialogOpen, codeSessionDialogOpen},
 		{lifetime.ErrServiceFailed, codeClaudeFailed},
 		{gh.ErrNotInstalled, codeGhMissing},

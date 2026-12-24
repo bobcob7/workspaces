@@ -82,8 +82,8 @@ type screen struct {
 	since time.Time
 }
 
-func newScreen(cols, rows int) *screen { //nolint:unparam // the terminal's size is the caller's.
-	s := &screen{term: vt.NewEmulator(cols, rows), since: time.Now()}
+func newScreen() *screen {
+	s := &screen{term: vt.NewEmulator(ptyCols, ptyRows), since: time.Now()}
 	// The emulator answers queries, such as the cursor position, on a pipe
 	// that blocks its writer until read. The answers aren't sent to Claude.
 	go func(replies io.Reader) { _, _ = io.Copy(io.Discard, replies) }(s.term)
