@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -14,6 +16,17 @@ import (
 func draftsOf(t *testing.T, s *Store, run string) string {
 	t.Helper()
 	return filepath.Join(s.Dir(id(t), commit), draftsDir, run)
+}
+
+// linkOutside makes link, a path in the commit's directory, a symbolic link to
+// an empty directory outside the store, and returns that directory.
+func linkOutside(t *testing.T, s *Store, link string) string {
+	t.Helper()
+	outside := t.TempDir()
+	path := filepath.Join(s.Dir(id(t), commit), link)
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
+	require.NoError(t, os.Symlink(outside, path))
+	return outside
 }
 
 func TestStore_SaveDraft(t *testing.T) {
@@ -93,6 +106,42 @@ func TestStore_SaveDraft(t *testing.T) {
 		_, err := os.Stat(filepath.Join(s.Dir(id(t), commit), draftsDir))
 		assert.ErrorIs(t, err, os.ErrNotExist)
 	})
+	t.Run("concurrent saves each get their own number", func(t *testing.T) {
+		t.Parallel()
+		s := New(t.TempDir())
+		repoID := id(t)
+		var wg sync.WaitGroup
+		for i := range MaxDrafts {
+			wg.Go(func() {
+				_, err := s.SaveDraft(t.Context(), repoID, commit, "run-1", "go", fmt.Appendf(nil, `{"i":%d}`, i))
+				assert.NoError(t, err)
+			})
+		}
+		wg.Wait()
+		got, err := s.Drafts(t.Context(), repoID, commit, "run-1")
+		require.NoError(t, err)
+		require.Len(t, got, MaxDrafts)
+		numbers, contents := map[int]bool{}, map[string]bool{}
+		for _, d := range got {
+			data, err := os.ReadFile(d.Path)
+			require.NoError(t, err)
+			numbers[d.N], contents[string(data)] = true, true
+		}
+		assert.Len(t, numbers, MaxDrafts)
+		assert.Len(t, contents, MaxDrafts)
+	})
+	for _, link := range []string{draftsDir, filepath.Join(draftsDir, "run-1")} {
+		t.Run("refuses a symbolic link at "+link, func(t *testing.T) {
+			t.Parallel()
+			s := New(t.TempDir())
+			outside := linkOutside(t, s, link)
+			_, err := s.SaveDraft(t.Context(), id(t), commit, "run-1", "go", []byte(`{}`))
+			require.Error(t, err)
+			entries, err := os.ReadDir(outside)
+			require.NoError(t, err)
+			assert.Empty(t, entries)
+		})
+	}
 	t.Run("refuses a bad commit or profile", func(t *testing.T) {
 		t.Parallel()
 		s := New(t.TempDir())
@@ -112,6 +161,62 @@ func TestStore_Drafts(t *testing.T) {
 		got, err := New(t.TempDir()).Drafts(t.Context(), id(t), commit, "")
 		require.NoError(t, err)
 		assert.Equal(t, []Draft{}, got)
+	})
+	t.Run("a named run of a commit with no drafts is an empty list", func(t *testing.T) {
+		t.Parallel()
+		s := New(t.TempDir())
+		submitAt(t, s, "go", "review-1", time.Now())
+		got, err := s.Drafts(t.Context(), id(t), commit, "run-1")
+		require.NoError(t, err)
+		assert.Equal(t, []Draft{}, got)
+	})
+	t.Run("a named run with none, beside another run's, is an empty list", func(t *testing.T) {
+		t.Parallel()
+		s := New(t.TempDir())
+		_, err := s.SaveDraft(t.Context(), id(t), commit, "run-2", "go", []byte(`{}`))
+		require.NoError(t, err)
+		got, err := s.Drafts(t.Context(), id(t), commit, "run-1")
+		require.NoError(t, err)
+		assert.Equal(t, []Draft{}, got)
+	})
+	for _, link := range []string{draftsDir, filepath.Join(draftsDir, "run-1")} {
+		t.Run("skips a symbolic link at "+link, func(t *testing.T) {
+			t.Parallel()
+			s := New(t.TempDir())
+			outside := linkOutside(t, s, link)
+			// The draft sits where the link leads to it.
+			target := outside
+			if link == draftsDir {
+				target = filepath.Join(outside, "run-1")
+				require.NoError(t, os.Mkdir(target, 0o750))
+			}
+			require.NoError(t, os.WriteFile(filepath.Join(target, "go.1.json"), []byte(`{}`), 0o600))
+			for _, run := range []string{"", "run-1"} {
+				got, err := s.Drafts(t.Context(), id(t), commit, run)
+				require.NoError(t, err, "run %q", run)
+				assert.Equal(t, []Draft{}, got, "run %q", run)
+			}
+		})
+	}
+	t.Run("lists the oldest first, not by name", func(t *testing.T) {
+		t.Parallel()
+		s := New(t.TempDir())
+		start := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+		var want []string
+		for i, d := range []struct{ run, profile string }{{"run-2", "security"}, {"run-1", "security"}, {"run-2", "go"}, {"run-1", "go"}} {
+			saved, err := s.SaveDraft(t.Context(), id(t), commit, d.run, d.profile, []byte(`{}`))
+			require.NoError(t, err)
+			at := start.Add(time.Duration(i) * time.Minute)
+			require.NoError(t, os.Chtimes(saved.Path, at, at))
+			want = append(want, saved.Path)
+		}
+		got, err := s.Drafts(t.Context(), id(t), commit, "")
+		require.NoError(t, err)
+		var paths []string
+		for _, d := range got {
+			paths = append(paths, d.Path)
+		}
+		assert.Equal(t, want, paths)
 	})
 	t.Run("skips names that don't match, and symbolic links", func(t *testing.T) {
 		t.Parallel()

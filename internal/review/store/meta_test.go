@@ -37,6 +37,15 @@ func TestStore_SubmissionMeta(t *testing.T) {
 			{Profile: "go", N: 2, Run: "run-3", At: at.Add(2 * time.Minute)},
 		}, meta.Submissions)
 	})
+	t.Run("records how many drafts the run had", func(t *testing.T) {
+		t.Parallel()
+		s := New(t.TempDir())
+		_, err := s.Submit(t.Context(), id(t), commit, &Submission{Profile: "go", Doc: []byte(`{}`), Run: "run-1", At: at, Drafts: 3})
+		require.NoError(t, err)
+		meta, err := readMeta(s.Dir(id(t), commit))
+		require.NoError(t, err)
+		assert.Equal(t, []SubmissionMeta{{Profile: "go", N: 1, Run: "run-1", At: at, Drafts: 3}}, meta.Submissions)
+	})
 	t.Run("replaces the entry left by a submission that was never written", func(t *testing.T) {
 		t.Parallel()
 		s := New(t.TempDir())
