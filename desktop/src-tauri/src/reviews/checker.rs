@@ -2952,6 +2952,19 @@ esac"#
     }
 
     #[tokio::test]
+    async fn an_added_pull_request_is_cut_to_size_before_it_is_kept() {
+        let body = "b".repeat(70 * 1024);
+        let view = viewed("OPEN", &"t".repeat(600))
+            .replace(r#""body":"why""#, &format!(r#""body":"{body}""#));
+        let dir = added_programs(&format!("echo '{view}'"), &config_answer(CONFIG_DEFAULT));
+        let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
+        let added = add(&Checker::default(), &deps).await.unwrap();
+        assert_eq!(deps.store.get().reviews.added[0].pr.title.len(), 512);
+        assert_eq!(added.view.prs[0].pr.title.len(), 512);
+        assert_eq!(added.view.prs[0].pr.body.len(), 64 * 1024);
+    }
+
+    #[tokio::test]
     async fn a_pull_request_that_is_gone_keeps_its_row_and_says_why() {
         let dir = added_programs(&open_view(), &config_answer(CONFIG_DEFAULT));
         let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
@@ -3001,18 +3014,26 @@ esac"#
         let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
         let checker = Checker::default();
         add(&checker, &deps).await.unwrap();
-        checker.set_configured(vec![ConfiguredHost {
-            name: "github.com".to_string(),
-            kind: forge::ForgeChoice::Auto,
-        }]);
         let review = crate::reviews::view::tests::recorded(
             38,
             crate::reviews::view::tests::OLD,
             crate::model::Status::Done,
             "2026-10-24T10:00:00Z",
         );
-        change_added(&deps, |a| a.environment = Some("linux-server".to_string()));
         let entries = [review];
+        let configured = |name: &str| {
+            checker.set_configured(vec![ConfiguredHost {
+                name: name.to_string(),
+                kind: forge::ForgeChoice::Auto,
+            }]);
+        };
+        configured("github.example.com");
+        checker
+            .compare_out_of_date(&deps.runner, &entries, &deps.store.get())
+            .await;
+        assert!(!gh_log(&dir).contains("compare"), "{}", gh_log(&dir));
+        configured("github.com");
+        change_added(&deps, |a| a.environment = Some("linux-server".to_string()));
         checker
             .compare_out_of_date(&deps.runner, &entries, &deps.store.get())
             .await;

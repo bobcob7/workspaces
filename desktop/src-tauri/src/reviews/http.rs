@@ -210,6 +210,33 @@ impl Http for FakeHttp {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn get_refuses_an_answer_over_max_body() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0u8; 4096];
+            let _ = stream.read(&mut request).unwrap();
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                MAX_BODY + 1
+            );
+            // The client hangs up once it has seen too much.
+            let _ = stream
+                .write_all(head.as_bytes())
+                .and_then(|()| stream.write_all(&vec![b'x'; MAX_BODY + 1]));
+        });
+        let error = ReqwestHttp::new()
+            .get(&format!("http://{address}/"), None)
+            .await
+            .unwrap_err();
+        server.join().unwrap();
+        assert_eq!(error.code, "forge_failed");
+        assert_eq!(error.message, format!("{address}: the answer is too large"));
+    }
+
     #[test]
     fn push_chunk_appends_within_the_limit() {
         let mut body = Vec::new();
