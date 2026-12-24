@@ -20,8 +20,17 @@ jobs:
         with:
           go-version: 1.27.x
           check-latest: true
-      - name: console probe
-        run: go test -v -run '^TestProbeConsole$' ./internal/claude
+      - name: the fake with the fix switched off (must fail)
+        run: |
+          sed -i 's/const drawnCursor = true/const drawnCursor = false/' internal/claude/pty_windows.go
+          ! go test -v -run TestClient_Send_windows ./internal/claude
+          git checkout internal/claude/pty_windows.go
+      - name: required set
+        if: always()
+        run: git checkout internal/claude/pty_windows.go && make test-windows
+      - name: fake and screen, repeated
+        if: always()
+        run: go test -count=5 -run 'TestClient_Send_windows|TestScreen|TestClassify' ./internal/claude
       - name: real claude probe
         if: always()
         timeout-minutes: 10
@@ -29,6 +38,3 @@ jobs:
           npm install -g @anthropic-ai/claude-code@2.1.358
           export WS_PROBE_CLAUDE="$(cygpath -w "$(npm root -g)/@anthropic-ai/claude-code/bin/claude.exe")"
           go test -v -run '^TestProbeRealClaude$' ./internal/claude
-      - name: fake
-        if: always()
-        run: go test -v -run TestClient_Send_windows ./internal/claude
