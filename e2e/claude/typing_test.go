@@ -348,6 +348,11 @@ func TestTyping(t *testing.T) {
 			" :wq!",
 			"!touch armed-by-ws " + long,
 			"a zero\u200bwidth space",
+			"\U00016fe4exit",
+			"\U0001107f/help",
+			"ex\U0001107fit",
+			"cafe\u0301 au lait, \u212b",
+			"a non\u200cjoiner",
 		} {
 			require.NoError(t, e.client.Send(t.Context(), s, message), "%.40q", message)
 			e.waitFor(t, "idle", "")

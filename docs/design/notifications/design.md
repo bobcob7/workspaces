@@ -194,6 +194,14 @@ func (e *DialogError) Is(target error) bool { return target == ErrDialogOpen }
 A busy session is typed into: Claude Code queues the message, and refusing it
 would break `ws send` and the app's reply box while an agent works.
 
+**Only ever a prompt.** Before the paste the message is cleaned: line breaks
+become LF, the control and invisible characters Claude Code would drop are
+removed, and it is composed (NFC), so that the box and the transcript hold what
+was sent. Then, if what a reader would see starts with `!` or `/`, or is only an
+exit word (`exit`, `quit`, `:q`, `:q!`, `:wq`, `:wq!`), it is prefixed with
+`> `. So a slash command sent by `ws send` or the app's reply box arrives as
+quoted text and doesn't run.
+
 **Why both checks.** The status alone says `idle` for a person's half-typed
 draft, for `!` shell mode (where typed text runs as a command), and often while
 the screen still shows "Session is starting". The screen alone can't be trusted:

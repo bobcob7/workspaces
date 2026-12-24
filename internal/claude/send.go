@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // ErrNotDelivered means a message typed into a session wasn't recorded in
@@ -171,23 +173,58 @@ func (c *Client) atPrompt(ctx context.Context, id string) error {
 }
 
 // sanitize is message with line breaks as LF, every control character
-// removed except LF and tab, and every format character removed except those
-// emoji and words need. ESC, a stray CR, DEL and the C1 range would otherwise
-// be typed as keystrokes, and ESC[201~ would end the bracketed paste early.
-// Claude Code drops the format characters itself, so the box and the
-// transcript wouldn't hold the message as typed.
+// removed except LF and tab, every format character removed except those
+// emoji and words need, and the rest composed (NFC). ESC, a stray CR, DEL and
+// the C1 range would otherwise be typed as keystrokes, and ESC[201~ would end
+// the bracketed paste early. Claude Code drops and composes characters itself,
+// so the box and the transcript wouldn't hold the message as typed.
 func sanitize(message string) string {
 	message = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u2028", "\n", "\u2029", "\n").Replace(message)
-	return strings.Map(func(r rune) rune {
+	message = strings.Map(func(r rune) rune {
 		switch {
 		case r == '\n' || r == '\t' || isJoiner(r):
 			return r
-		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r):
+		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || isStripped(r):
 			return -1
 		}
 		return r
 	}, message)
+	return dropLatinJoiners(norm.NFC.String(message))
 }
+
+// isStripped reports whether r is one of the characters, other than controls
+// and format characters, that Claude Code always drops (2.1.358). Variation
+// selectors aren't here: emoji keep theirs.
+func isStripped(r rune) bool {
+	switch {
+	case r == '\u034f', r == '\u115f', r == '\u1160', r == '\u17b4', r == '\u17b5':
+		return true
+	case r >= '\u180b' && r <= '\u180d', r == '\u180f', r == '\u2065', r == '\u3164':
+		return true
+	}
+	return r == '\uffa0' || (r >= '\ufff0' && r <= '\ufff8') || r == 0x1107f || r == 0x16fe4
+}
+
+// dropLatinJoiners is message without the joiners and non-joiners between two
+// Latin letters, which Claude Code drops (2.1.358). Other scripts and emoji
+// need theirs.
+func dropLatinJoiners(message string) string {
+	runes := []rune(message)
+	kept := runes[:0]
+	for i := 0; i < len(runes); i++ {
+		end := i
+		for end < len(runes) && (runes[end] == '\u200c' || runes[end] == '\u200d') {
+			end++
+		}
+		if end > i && end < len(runes) && len(kept) > 0 && isLatinLetter(kept[len(kept)-1]) && isLatinLetter(runes[end]) {
+			i = end
+		}
+		kept = append(kept, runes[i])
+	}
+	return string(kept)
+}
+
+func isLatinLetter(r rune) bool { return unicode.IsLetter(r) && unicode.Is(unicode.Latin, r) }
 
 // isJoiner reports whether r is a format character that changes how its
 // neighbours are drawn: the joiners, and the tags that spell a flag.
