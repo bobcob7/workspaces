@@ -52,15 +52,20 @@ func (s *Store) SaveDraft(ctx context.Context, id repo.ID, commit, run, profile 
 		return Draft{}, err
 	}
 	dir := s.Dir(id, commit)
-	runDir := filepath.Join(dir, draftsDir, run)
-	if err := os.MkdirAll(runDir, 0o750); err != nil {
-		return Draft{}, fmt.Errorf("creating %s: %w", runDir, err)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return Draft{}, fmt.Errorf("creating %s: %w", dir, err)
 	}
 	unlock, err := lockfile.Exclusive(ctx, filepath.Join(dir, lockName))
 	if err != nil {
 		return Draft{}, fmt.Errorf("locking %s: %w", dir, err)
 	}
 	defer unlock()
+	runDir := filepath.Join(dir, draftsDir, run)
+	for _, d := range []string{filepath.Dir(runDir), runDir} {
+		if err = makeRealDir(d); err != nil {
+			return Draft{}, err
+		}
+	}
 	drafts, err := listDrafts(filepath.Join(dir, draftsDir), run)
 	if err != nil {
 		return Draft{}, err
@@ -108,6 +113,35 @@ func checkRun(run string) error {
 	return nil
 }
 
+// makeRealDir creates path unless it exists, and refuses anything there that
+// isn't a directory, including a symbolic link to one.
+func makeRealDir(path string) error {
+	if err := os.Mkdir(path, 0o750); err != nil && !errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("creating %s: %w", path, err)
+	}
+	ok, err := isRealDir(path)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("%s isn't a directory", path)
+	}
+	return nil
+}
+
+// isRealDir reports whether path is a directory itself, not a symbolic link. A
+// missing path isn't one.
+func isRealDir(path string) (bool, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("checking %s: %w", path, err)
+	}
+	return info.IsDir(), nil
+}
+
 // nextDraft is the number of profile's next draft among drafts: the one
 // after its highest, but MaxDrafts once there are that many, so the newest
 // is overwritten.
@@ -150,15 +184,19 @@ func listDrafts(dir, run string) ([]Draft, error) {
 }
 
 // draftRuns lists the run directories of dir that listDrafts reads: run
-// alone, or all of them when run is empty. A missing dir is no runs.
+// alone, or all of them when run is empty. A dir or run directory that is
+// missing, or isn't a real directory, is no runs.
 func draftRuns(dir, run string) ([]string, error) {
+	if ok, err := isRealDir(dir); err != nil || !ok {
+		return nil, err
+	}
 	if run != "" {
+		if ok, err := isRealDir(filepath.Join(dir, run)); err != nil || !ok {
+			return nil, err
+		}
 		return []string{run}, nil
 	}
 	entries, err := os.ReadDir(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w", dir, err)
 	}
