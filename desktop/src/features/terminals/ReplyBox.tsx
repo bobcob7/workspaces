@@ -7,7 +7,9 @@ import { insertAtSelection, useAttachments } from "../artifacts/useAttachments";
 import { citeWikiPages } from "../wiki/wikiSlice";
 import { refsIn as wikiRefsIn } from "../wiki/wikiLinks";
 import { useAppDispatch } from "../../store";
+import { DisabledReason } from "../../ui/DisabledReason";
 import { PHONE_QUERY } from "../../styles/breakpoints";
+import { agentViewChosen } from "../ui/uiSlice";
 import { messageKeys, sendMessage } from "./terminalsSlice";
 import styles from "./ReplyBox.module.css";
 
@@ -20,14 +22,20 @@ const composerHeightProperty = "--composer-height";
 export interface ReplyBoxProps {
   readonly terminalKey: string;
   readonly disabled: boolean;
+  /** Why the box can't take a message now, e.g. Claude shows a dialog. Set, the box is disabled and offers Open terminal. */
+  readonly blockedReason?: string;
   /** The local workspace a sent message's artifact references are recorded for; null records nothing (ADR 0084). */
   readonly citeWorkspaceId?: string | null;
 }
 
-export const ReplyBox = ({ terminalKey, disabled, citeWorkspaceId = null }: ReplyBoxProps): JSX.Element => {
+export const ReplyBox = ({ terminalKey, disabled, blockedReason, citeWorkspaceId = null }: ReplyBoxProps): JSX.Element => {
   const dispatch = useAppDispatch();
   const phone = useMediaQuery(PHONE_QUERY);
   const hintId = useId();
+  const blockedId = useId();
+  const blocked = blockedReason !== undefined && blockedReason !== "";
+  // The box keeps its text while unavailable, so it's still mounted and the draft survives.
+  const unavailable = disabled || blocked;
   const [message, setMessage] = useState("");
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const composerRef = useRef<HTMLDivElement | null>(null);
@@ -37,7 +45,10 @@ export const ReplyBox = ({ terminalKey, disabled, citeWorkspaceId = null }: Repl
   );
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const cannotSend = disabled || sending || attachments.busy || message.trim() === "";
+  const cannotSend = unavailable || sending || attachments.busy || message.trim() === "";
+  const openTerminal = (): void => {
+    dispatch(agentViewChosen("terminal"));
+  };
   useLayoutEffect(() => {
     const root = document.documentElement;
     const composer = composerRef.current;
@@ -92,7 +103,7 @@ export const ReplyBox = ({ terminalKey, disabled, citeWorkspaceId = null }: Repl
   return (
     <div ref={composerRef}>
       <form className={styles.root} onSubmit={submit}>
-        {!disabled && <AttachButton onFiles={(files) => void attachments.attach(files)} />}
+        {!unavailable && <AttachButton onFiles={(files) => void attachments.attach(files)} />}
         <TextField
           size="small"
           fullWidth
@@ -100,7 +111,7 @@ export const ReplyBox = ({ terminalKey, disabled, citeWorkspaceId = null }: Repl
           maxRows={6}
           placeholder={phone ? "Message" : "Message the agent (Enter to send, Shift+Enter for a new line)"}
           value={message}
-          disabled={disabled}
+          disabled={unavailable}
           inputRef={inputRef}
           onChange={(e) => setMessage(e.target.value)}
           onPaste={attachments.onPaste}
@@ -114,7 +125,7 @@ export const ReplyBox = ({ terminalKey, disabled, citeWorkspaceId = null }: Repl
               submit(e);
             }
           }}
-          slotProps={{ htmlInput: { "aria-label": "Message", "aria-describedby": hintId } }}
+          slotProps={{ htmlInput: { "aria-label": "Message", "aria-describedby": blocked ? blockedId : hintId } }}
         />
         <Button
           type="submit"
@@ -128,15 +139,21 @@ export const ReplyBox = ({ terminalKey, disabled, citeWorkspaceId = null }: Repl
           Send
         </Button>
       </form>
-      <p id={hintId} className={styles.hint}>
-        {phone ? "Enter adds a line" : "Enter to send · Shift+Enter for a new line"}
-      </p>
+      {blocked ? (
+        <DisabledReason id={blockedId}>
+          <span>{blockedReason}</span> <Button size="small" variant="text" onClick={openTerminal}>Open terminal</Button>
+        </DisabledReason>
+      ) : (
+        <p id={hintId} className={styles.hint}>
+          {phone ? "Enter adds a line" : "Enter to send · Shift+Enter for a new line"}
+        </p>
+      )}
       {error !== null && (
         <Alert severity="error" className={styles.error}>
           Couldn't send the message: {error}
         </Alert>
       )}
-      {!disabled && <AttachmentTray text={message} onTextChange={setMessage} attachments={attachments} />}
+      {!unavailable && <AttachmentTray text={message} onTextChange={setMessage} attachments={attachments} />}
     </div>
   );
 };
