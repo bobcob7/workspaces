@@ -25,7 +25,7 @@ const AddForm = ({ dialog }: { readonly dialog: AddDialog }): JSX.Element => {
     }
     setEmpty(url.trim() === "");
     if (url.trim() !== "") {
-      void dispatch(addPrByUrl({ url: url.trim(), environment: pick.environment, then }));
+      void dispatch(addPrByUrl({ url: url.trim(), environment: pick.environment, picked: pick.visible, then }));
     }
   };
   const onSubmit = (event: FormEvent): void => {

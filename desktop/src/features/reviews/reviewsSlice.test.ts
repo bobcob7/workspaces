@@ -22,6 +22,8 @@ import { noFilters } from "./groups";
 import { askDialogClosed, askDialogOpened, askDraftChanged, askQuestionHeld } from "./askSlice";
 import type { AskStarted, PullRequest } from "../../api";
 
+type Store = ReturnType<typeof testStore>;
+
 const initial = (): ReviewsState => reviewsReducer(undefined, { type: "init" });
 
 describe("reviewsReducer", () => {
@@ -300,13 +302,13 @@ describe("review environments", () => {
   });
 
   it.each([
-    ["fetchPlan", fetchPlan],
-    ["openStartDialog", openStartDialog],
-    ["startReview", (pr: PullRequest) => startReview({ pr })],
-  ] as const)("%s uses the pull request's environment when no repo is watched", async (_, thunk) => {
+    ["fetchPlan", (store: Store, pr: PullRequest) => store.dispatch(fetchPlan(pr))],
+    ["openStartDialog", (store: Store, pr: PullRequest) => store.dispatch(openStartDialog(pr))],
+    ["startReview", (store: Store, pr: PullRequest) => store.dispatch(startReview({ pr }))],
+  ] as const)("%s uses the pull request's environment when no repo is watched", async (_, run) => {
     const api = fakeApi();
     const store = testStore({ api, state: { reviews: { ...initial(), view: reviewsView({ repos: [] }) } } });
-    await store.dispatch(thunk(pullRequest({ added: true, environment: "linux-server" })));
+    await run(store, pullRequest({ added: true, environment: "linux-server" }));
     expect(api.reviewsPlan).toHaveBeenCalledWith(repoId, 42, "linux-server");
   });
 

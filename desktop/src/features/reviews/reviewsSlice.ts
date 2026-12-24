@@ -13,7 +13,6 @@ import {
   type ReviewsView,
   type Started,
 } from "../../api";
-import type { RootState } from "../../store";
 import { createAppThunk } from "../../thunk";
 import { fetchEntries } from "../agents/agentsSlice";
 import { noticeShown } from "../ui/uiSlice";
@@ -270,6 +269,8 @@ export const startReview = createAppThunk<Started, StartRequest>(
 export interface AddUrlRequest {
   readonly url: string;
   readonly environment: string;
+  /** The person could pick the environment, so a review runs on it. */
+  readonly picked: boolean;
   readonly then: "review" | "options";
 }
 
@@ -282,7 +283,7 @@ const urlAdded = createAction<AddedUrl>("reviews/urlAdded");
  */
 export const addPrByUrl = createAppThunk<AddedUrl, AddUrlRequest>(
   "reviews/addUrl",
-  async ({ url, environment, then }, { extra, dispatch, rejectWithValue }) => {
+  async ({ url, environment, picked, then }, { extra, dispatch, rejectWithValue }) => {
     let added: AddedUrl;
     try {
       added = await extra.api.reviewsAddUrl(url, environment);
@@ -291,10 +292,12 @@ export const addPrByUrl = createAppThunk<AddedUrl, AddUrlRequest>(
     }
     dispatch(urlAdded(added));
     dispatch(reviewsSlice.actions.reviewSelected(added.key));
-    const pr = added.view.prs.find((p) => p.key === added.key);
-    if (pr === undefined) {
+    const listed = added.view.prs.find((p) => p.key === added.key);
+    if (listed === undefined) {
       return added;
     }
+    // A watched repo's pull request names that repo's environment, not the one picked here.
+    const pr = picked ? { ...listed, environment } : listed;
     const about = `${ownerRepo(pr.repo)}#${pr.number}`;
     const say = (message: string): void => {
       dispatch(noticeShown({ severity: "info", message }));

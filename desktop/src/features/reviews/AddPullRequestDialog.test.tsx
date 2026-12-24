@@ -158,6 +158,34 @@ describe("AddPullRequestDialog", () => {
     await waitFor(() => expect(api.reviewsAddUrl).toHaveBeenCalledWith(url, "linux-server"));
   });
 
+  it.each([
+    ["linux-server", "local"],
+    ["local", "linux-server"],
+  ])("plans on the picked %s for a watched repo that reviews on %s", async (picked, watched) => {
+    const pr = added({ added: false, environment: watched });
+    const api = fakeApi({
+      reviewsAddUrl: vi.fn(async () => ({ key: pr.key, state: pr.state, view: reviewsView({ prs: [pr] }) })),
+    });
+    open(api, [remoteEnvironment()], picked);
+    await submit();
+    await waitFor(() => expect(api.reviewsStart).toHaveBeenCalled());
+    expect(api.reviewsPlan).toHaveBeenCalledWith("github.com/octo/widgets", 7, picked);
+  });
+
+  it("opens the options on the picked environment", async () => {
+    const api = apiFor(added({ added: false, environment: "local" }));
+    open(api, [remoteEnvironment()], "linux-server");
+    await submit("Review with options…");
+    await waitFor(() => expect(api.reviewsPlan).toHaveBeenCalledWith("github.com/octo/widgets", 7, "linux-server"));
+  });
+
+  it("keeps the pull request's environment when there is none to pick", async () => {
+    const api = apiFor(added({ added: false, environment: "linux-server" }));
+    open(api);
+    await submit();
+    await waitFor(() => expect(api.reviewsPlan).toHaveBeenCalledWith("github.com/octo/widgets", 7, "linux-server"));
+  });
+
   it("never sends an offline environment, and says it isn't using it", async () => {
     const api = apiFor(added());
     open(api, [remoteEnvironment({ status: "offline" })], "linux-server");
@@ -212,7 +240,7 @@ describe("added pull requests", () => {
     expect(screen.getByText("From a repo you don't watch: its Claude settings and hooks aren't loaded.")).toBeInTheDocument();
     expect(screen.getByText("Couldn't refresh this pull request: rate limited")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Review" })).toBeInTheDocument();
-    expect(screen.getByText("No repos watched")).toBeInTheDocument();
+    expect(screen.getByText(/^No repos watched ·/)).toBeInTheDocument();
   });
 
   it("tags a closed one", () => {
