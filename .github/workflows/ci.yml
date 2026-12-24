@@ -20,3 +20,10 @@ jobs:
       - run: go build ./... && go vet ./...
       - run: make test-windows
       - run: go test -count=10 -run 'TestClient_Send_windows|TestScreen|TestClassify' ./internal/claude
+      - name: real claude probe
+        if: always()
+        timeout-minutes: 10
+        run: |
+          npm install -g @anthropic-ai/claude-code@2.1.358
+          export WS_PROBE_CLAUDE="$(cygpath -w "$(npm root -g)/@anthropic-ai/claude-code/bin/claude.exe")"
+          go test -v -run '^TestProbeRealClaude$' ./internal/claude
