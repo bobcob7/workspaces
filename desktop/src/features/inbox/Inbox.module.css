@@ -130,3 +130,9 @@
 .start {
   align-self: flex-start;
 }
+
+@media (max-width: 720px), (pointer: coarse) {
+  .agent {
+    min-height: var(--hit-target-min);
+  }
+}

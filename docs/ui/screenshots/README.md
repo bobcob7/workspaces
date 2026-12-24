@@ -46,6 +46,34 @@ The pointer is parked in the bottom-right corner before each capture so no hover
 
 | Screen | Theme | Width | Image | Mockup screen |
 |---|---|---|---|---|
+| Inbox list | dark | desktop (1440 × 900) | [inbox-list-dark-desktop.png](inbox-list-dark-desktop.png) | [inbox.html#inbox-list](../mockups/inbox.html#inbox-list) |
+| Inbox list | dark | phone (390 × 844) | [inbox-list-dark-phone.png](inbox-list-dark-phone.png) | [inbox.html#inbox-list](../mockups/inbox.html#inbox-list) |
+| Inbox list | light | desktop (1440 × 900) | [inbox-list-light-desktop.png](inbox-list-light-desktop.png) | [inbox.html#inbox-list](../mockups/inbox.html#inbox-list) |
+| Inbox list | light | phone (390 × 844) | [inbox-list-light-phone.png](inbox-list-light-phone.png) | [inbox.html#inbox-list](../mockups/inbox.html#inbox-list) |
+| Inbox question | dark | desktop (1440 × 900) | [inbox-question-dark-desktop.png](inbox-question-dark-desktop.png) | [inbox.html#inbox-question](../mockups/inbox.html#inbox-question) |
+| Inbox question | dark | phone (390 × 844) | [inbox-question-dark-phone.png](inbox-question-dark-phone.png) | [inbox.html#inbox-question](../mockups/inbox.html#inbox-question) |
+| Inbox question | light | desktop (1440 × 900) | [inbox-question-light-desktop.png](inbox-question-light-desktop.png) | [inbox.html#inbox-question](../mockups/inbox.html#inbox-question) |
+| Inbox question | light | phone (390 × 844) | [inbox-question-light-phone.png](inbox-question-light-phone.png) | [inbox.html#inbox-question](../mockups/inbox.html#inbox-question) |
+| Inbox child question | dark | desktop (1440 × 900) | [inbox-child-question-dark-desktop.png](inbox-child-question-dark-desktop.png) | [inbox.html#inbox-child-question](../mockups/inbox.html#inbox-child-question) |
+| Inbox child question | dark | phone (390 × 844) | [inbox-child-question-dark-phone.png](inbox-child-question-dark-phone.png) | [inbox.html#inbox-child-question](../mockups/inbox.html#inbox-child-question) |
+| Inbox child question | light | desktop (1440 × 900) | [inbox-child-question-light-desktop.png](inbox-child-question-light-desktop.png) | [inbox.html#inbox-child-question](../mockups/inbox.html#inbox-child-question) |
+| Inbox child question | light | phone (390 × 844) | [inbox-child-question-light-phone.png](inbox-child-question-light-phone.png) | [inbox.html#inbox-child-question](../mockups/inbox.html#inbox-child-question) |
+| Inbox message | dark | desktop (1440 × 900) | [inbox-message-dark-desktop.png](inbox-message-dark-desktop.png) | [inbox.html#inbox-message](../mockups/inbox.html#inbox-message) |
+| Inbox message | dark | phone (390 × 844) | [inbox-message-dark-phone.png](inbox-message-dark-phone.png) | [inbox.html#inbox-message](../mockups/inbox.html#inbox-message) |
+| Inbox message | light | desktop (1440 × 900) | [inbox-message-light-desktop.png](inbox-message-light-desktop.png) | [inbox.html#inbox-message](../mockups/inbox.html#inbox-message) |
+| Inbox message | light | phone (390 × 844) | [inbox-message-light-phone.png](inbox-message-light-phone.png) | [inbox.html#inbox-message](../mockups/inbox.html#inbox-message) |
+| Inbox long question | dark | desktop (1440 × 900) | [inbox-long-question-dark-desktop.png](inbox-long-question-dark-desktop.png) | [inbox.html#inbox-question](../mockups/inbox.html#inbox-question) |
+| Inbox long question | dark | phone (390 × 844) | [inbox-long-question-dark-phone.png](inbox-long-question-dark-phone.png) | [inbox.html#inbox-question](../mockups/inbox.html#inbox-question) |
+| Inbox long question | light | desktop (1440 × 900) | [inbox-long-question-light-desktop.png](inbox-long-question-light-desktop.png) | [inbox.html#inbox-question](../mockups/inbox.html#inbox-question) |
+| Inbox long question | light | phone (390 × 844) | [inbox-long-question-light-phone.png](inbox-long-question-light-phone.png) | [inbox.html#inbox-question](../mockups/inbox.html#inbox-question) |
+| Inbox answer held | dark | desktop (1440 × 900) | [inbox-question-held-dark-desktop.png](inbox-question-held-dark-desktop.png) | [inbox.html#inbox-question-held](../mockups/inbox.html#inbox-question-held) |
+| Inbox answer held | dark | phone (390 × 844) | [inbox-question-held-dark-phone.png](inbox-question-held-dark-phone.png) | [inbox.html#inbox-question-held](../mockups/inbox.html#inbox-question-held) |
+| Inbox answer held | light | desktop (1440 × 900) | [inbox-question-held-light-desktop.png](inbox-question-held-light-desktop.png) | [inbox.html#inbox-question-held](../mockups/inbox.html#inbox-question-held) |
+| Inbox answer held | light | phone (390 × 844) | [inbox-question-held-light-phone.png](inbox-question-held-light-phone.png) | [inbox.html#inbox-question-held](../mockups/inbox.html#inbox-question-held) |
+| Inbox answered | dark | desktop (1440 × 900) | [inbox-question-answered-dark-desktop.png](inbox-question-answered-dark-desktop.png) | [inbox.html#inbox-question-answered](../mockups/inbox.html#inbox-question-answered) |
+| Inbox answered | dark | phone (390 × 844) | [inbox-question-answered-dark-phone.png](inbox-question-answered-dark-phone.png) | [inbox.html#inbox-question-answered](../mockups/inbox.html#inbox-question-answered) |
+| Inbox answered | light | desktop (1440 × 900) | [inbox-question-answered-light-desktop.png](inbox-question-answered-light-desktop.png) | [inbox.html#inbox-question-answered](../mockups/inbox.html#inbox-question-answered) |
+| Inbox answered | light | phone (390 × 844) | [inbox-question-answered-light-phone.png](inbox-question-answered-light-phone.png) | [inbox.html#inbox-question-answered](../mockups/inbox.html#inbox-question-answered) |
 | Agents list | dark | desktop (1440 × 900) | [agents-list-dark-desktop.png](agents-list-dark-desktop.png) | [agents.html#agents-list](../mockups/agents.html#agents-list) |
 | Agents list | dark | phone (390 × 844 (×3)) | [agents-list-dark-phone.png](agents-list-dark-phone.png) | [agents.html#agents-list](../mockups/agents.html#agents-list) |
 | Agents list | light | desktop (1440 × 900) | [agents-list-light-desktop.png](agents-list-light-desktop.png) | [agents.html#agents-list](../mockups/agents.html#agents-list) |
