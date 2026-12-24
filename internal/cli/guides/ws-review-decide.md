@@ -36,15 +36,16 @@ Claude Code session, or with `CLAUDECODE` set, is recorded as `agent`.
 An agent:
 
 - must give `--note` with the reason for a `--skip`;
-- can't replace or clear a person's decision (`person_only`): ask them;
+- can't replace or clear a person's decision, or one of unknown authority,
+  which may be a person's (`person_only`): ask them;
 - can't use `--env`.
 
-"An agent can't replace a person's decision" covers only decisions
-recorded as `person` from now on. Older ones have unknown authority, and an
-agent may replace or clear them.
+An agent can replace or clear another agent's decision, decide an undecided
+finding, and record `acted` on any decision.
 
 An older `ws` that rewrites `decisions.json` drops `authority`, with `by`
-and `authority_reason`, and the whole `superseded` map.
+and `authority_reason`, and the whole `superseded` map. The decisions it
+leaves read as unknown, so an agent can't replace or clear them.
 
 Nobody can `decide` inside a review workspace. A refusal of an agent says
 why it counts as one.
@@ -90,7 +91,7 @@ cleared.
 | -------------------------------------------------- | ------------------- | ---- |
 | Not exactly one of `--comment`, `--fix`, `--skip`, `--clear`; `--suggestion` without `--fix` or past the finding's suggestions; `--note` with `--clear`; no finding | `usage` | 2 |
 | An agent's `--skip` without a `--note`, or with a blank one; an agent using `--env`; `decide` inside a review workspace | `usage` | 2 |
-| An agent replacing or clearing a person's decision; `details.findings` lists those, and nothing changes | `person_only` | 4 |
+| An agent replacing or clearing a person's decision, or one of unknown authority; `details.findings` lists those, and nothing changes | `person_only` | 4 |
 | No such workspace, or it isn't a review            | `review_not_found`  | 3    |
 | A finding isn't in the current report, or is superseded; `details.findings` lists them | `finding_not_found` | 3 |
 

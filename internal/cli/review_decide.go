@@ -188,7 +188,8 @@ func (a *App) findingSubject(args []string, opts *reviewSubjectOptions) (repo.ID
 
 // runReviewDecide sets or clears the findings' decisions (ADR 0040).
 // Setting one replaces any earlier decision, done included. An agent must
-// say why it skips, and can't replace a person's decision (ADR 0099).
+// say why it skips, and can't replace a person's decision or one of unknown
+// authority (ADR 0099).
 func (a *App) runReviewDecide(ctx context.Context, args []string, subject *reviewSubjectOptions, opts *decideOptions) error {
 	caller, err := a.decideCaller(opts)
 	if err != nil {
@@ -271,22 +272,42 @@ func (a *App) refuseAgentEnv() error {
 }
 
 // checkPersonDecisions refuses (person_only) an agent that names a finding a
-// person decided, listing every such finding in details.
+// person decided, or one decided with no authority recorded, which may be a
+// person's. It lists every such finding in details, in the order named.
 func checkPersonDecisions(caller reviewCaller, findings []string, decisions store.Decisions) error {
 	if !caller.agent {
 		return nil
 	}
-	var decided []string
+	var refused, person, unknown []string
 	for _, f := range findings {
-		if by := decisions[f].Authority; by != nil && *by == store.AuthorityPerson {
-			decided = append(decided, f)
+		d, ok := decisions[f]
+		switch {
+		case !ok:
+			continue
+		case d.Authority == nil:
+			unknown = append(unknown, f)
+		case *d.Authority == store.AuthorityPerson:
+			person = append(person, f)
+		default:
+			continue
 		}
+		refused = append(refused, f)
 	}
-	if len(decided) == 0 {
+	if len(refused) == 0 {
 		return nil
 	}
-	ce := newError(codePersonOnly, fmt.Errorf("a person decided %s; ask them to change it%s", strings.Join(decided, ", "), caller.because()))
-	ce.details = map[string]any{"findings": decided}
+	var reasons []string
+	if len(person) > 0 {
+		reasons = append(reasons, "a person decided "+strings.Join(person, ", "))
+	}
+	switch {
+	case len(unknown) == 1:
+		reasons = append(reasons, "the decision on "+unknown[0]+" was made before ws recorded who decided, so it may be a person's")
+	case len(unknown) > 1:
+		reasons = append(reasons, "the decisions on "+strings.Join(unknown, ", ")+" were made before ws recorded who decided, so they may be a person's")
+	}
+	ce := newError(codePersonOnly, fmt.Errorf("%s; ask them to change it%s", strings.Join(reasons, "; "), caller.because()))
+	ce.details = map[string]any{"findings": refused}
 	return ce
 }
 

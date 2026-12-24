@@ -61,7 +61,7 @@ are the report's `<profile>:<id>` ids. A person usually does this in the
 desktop app. Each finding's `decision` shows in the report, with its
 `authority` (`person` or `agent`), `by`, and `authority_reason`. An agent
 must explain a `--skip` with `--note`, and can't change a person's
-decision.
+decision or one of unknown authority.
 
 **To fix** a review's findings (a fixer, such as an agent the desktop app
 sent findings to), read `ws review report --json --decided fix` with the
@@ -96,7 +96,7 @@ Run `ws llm review <op>` for each one's guide.
 | Not a review workspace                           | `review_not_found`    | 3    |
 | `decide`, `acted`: a finding not in the current report | `finding_not_found` | 3  |
 | `decide`: an agent's `--skip` without `--note`, an agent using `--env`, or inside a review workspace | `usage` | 2 |
-| `decide`: an agent changing a person's decision    | `person_only`         | 4    |
+| `decide`: an agent changing a person's or unknown decision | `person_only`         | 4    |
 | `profiles`: an invalid profile, a taken name, or removing a built-in | `profile_invalid`, `profile_exists`, `profile_builtin` | 2, 4, 4 |
 
 ## Examples

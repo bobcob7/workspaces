@@ -367,17 +367,63 @@ func TestApp_runReviewDecide_authority(t *testing.T) {
 		require.NoError(t, e.decide(t, decideOptions{clear: true}, security))
 		assert.Empty(t, e.stored(t))
 	})
-	t.Run("an agent can replace a decision of unknown authority", func(t *testing.T) {
+	unknown := func(t *testing.T) *reportApp {
+		t.Helper()
 		e := newDecideApp(t)
 		id, err := repo.ParseID(reviewedRepo)
 		require.NoError(t, err)
 		require.NoError(t, store.New(e.app.paths.Reviews).Decide(t.Context(), id, testCommit, func(_ *collect.Result, decisions store.Decisions) error {
 			decisions[security] = store.Decision{Decision: store.DecisionSkip}
+			decisions[golang] = store.Decision{Decision: store.DecisionFix}
 			return nil
 		}))
 		e.asAgent()
+		return e
+	}
+	t.Run("an agent can't replace or clear a decision of unknown authority", func(t *testing.T) {
+		for _, opts := range []decideOptions{{fix: true}, {clear: true}} {
+			e := unknown(t)
+			before := e.stored(t)
+			err := e.decide(t, opts, security)
+			requireCode(t, codePersonOnly, err)
+			require.EqualError(t, err, "the decision on "+security+" was made before ws recorded who decided, so it may be a person's; ask them to change it (this call counts as an agent's: CLAUDECODE is set)")
+			assert.Equal(t, map[string]any{"findings": []string{security}}, asCLIError(err).details)
+			assert.Equal(t, exitRefused, asCLIError(err).exitCode())
+			assert.Equal(t, before, e.stored(t))
+			assert.Empty(t, e.stdout.String())
+		}
+	})
+	t.Run("lists a person's and unknown findings together, saying both reasons", func(t *testing.T) {
+		e := unknown(t)
+		e.app.environ = nil
+		require.NoError(t, e.decide(t, decideOptions{fix: true}, golang))
+		e.asAgent()
+		before := e.stored(t)
+		err := e.decide(t, decideOptions{clear: true}, security, golang)
+		requireCode(t, codePersonOnly, err)
+		require.EqualError(t, err, "a person decided "+golang+"; the decision on "+security+" was made before ws recorded who decided, so it may be a person's; ask them to change it (this call counts as an agent's: CLAUDECODE is set)")
+		assert.Equal(t, map[string]any{"findings": []string{security, golang}}, asCLIError(err).details)
+		assert.Equal(t, before, e.stored(t))
+	})
+	t.Run("names several unknown findings in the plural", func(t *testing.T) {
+		e := unknown(t)
+		err := e.decide(t, decideOptions{clear: true}, security, golang)
+		require.EqualError(t, err, "the decisions on "+security+", "+golang+" were made before ws recorded who decided, so they may be a person's; ask them to change it (this call counts as an agent's: CLAUDECODE is set)")
+	})
+	t.Run("an agent can still act on a decision of unknown authority", func(t *testing.T) {
+		e := unknown(t)
+		require.NoError(t, e.acted(t, actedOptions{fixSent: "fix-1"}, golang))
+		got := e.stored(t)[golang]
+		assert.NotNil(t, got.Done)
+		assert.Nil(t, got.Authority)
+	})
+	t.Run("a person can replace and clear a decision of unknown authority", func(t *testing.T) {
+		e := unknown(t)
+		e.app.environ = nil
 		require.NoError(t, e.decide(t, decideOptions{fix: true}, security))
-		assert.Equal(t, new("agent"), e.stored(t)[security].Authority)
+		require.NoError(t, e.decide(t, decideOptions{clear: true}, golang))
+		assert.Equal(t, new("person"), e.stored(t)[security].Authority)
+		assert.NotContains(t, e.stored(t), golang)
 	})
 	t.Run("a person replaces an agent's decision", func(t *testing.T) {
 		e := newDecideApp(t)

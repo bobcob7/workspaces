@@ -90,7 +90,8 @@ What this gives in practice:
 | Desktop app launched from a Claude Code session, or with `CLAUDECODE` set | agent | **no**: it inherits the variable |
 
 The last three, and an unreadable session record, fail safe: the person has to add a note to a skip, and has to
-use a plain terminal or the desktop app to change another person's decision.
+use a plain terminal or the desktop app to change a person's decision or one
+of unknown authority.
 The rule guards against mistakes. It doesn't stop a hostile local process.
 
 ### Rules for `decide`
@@ -98,15 +99,20 @@ The rule guards against mistakes. It doesn't stop a hostile local process.
 | Rule | Error |
 |---|---|
 | An agent's `--skip` needs a `--note` that isn't blank | `usage`, exit 2 |
-| An agent can't replace or clear a `person` decision. If any named finding has one, nothing changes, and `details.findings` lists them | `person_only`, exit 4 |
+| An agent can't replace or clear a `person` decision, or one of unknown authority. If any named finding has one, nothing changes, and `details.findings` lists them | `person_only`, exit 4 |
 | `decide`, `--clear` included, is refused inside a review workspace, for anyone | `usage`, exit 2 |
 | An agent can't use `--env`, wherever it runs | `usage`, exit 2 |
 
-A person's skip needs no note. An agent may replace another agent's decision,
-or one of unknown authority. So "an agent can't replace a person's decision"
-covers only decisions recorded as `person` from now on: older ones have
-unknown authority, and an agent may replace or clear them. `acted` keeps `authority`, `by` and `authority_reason` as they were:
-it records what was done, not who decided.
+A person's skip needs no note. An agent may replace another agent's decision
+and decide an undecided finding. `acted` is allowed on any decision, and keeps
+`authority`, `by` and `authority_reason` as they were: it records what was
+done, not who decided.
+
+A decision of unknown authority may be a person's, so an agent can't replace or
+clear it, and the refusal says so. It is still shown as "unknown". The parent
+agent decided this on 2026-12-24, not the person who owns the spec. It replaces
+the earlier rule that an agent may replace a decision of unknown authority,
+which left every older decision unprotected.
 
 ### Decisions survive a resubmission
 
@@ -129,7 +135,9 @@ because the same id may now name a different finding.
 The version stays 1. The change only adds fields, and today's `ws` refuses any
 other version. The cost: an older `ws` that rewrites the file drops
 `authority`, with `by` and `authority_reason`, and the whole `superseded` map.
-The current decisions then read "unknown", and the archived ones are gone.
+The current decisions then read "unknown", which makes them protected from
+agents rather than replaceable, agents' own included. The archived ones are
+still lost.
 
 ### Submission records
 

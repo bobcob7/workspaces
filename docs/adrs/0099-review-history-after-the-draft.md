@@ -56,10 +56,9 @@ draft.
 3. **Authority on decisions.** A decision records `authority`, `person` or
    `agent`, the agent's workspace, and `authority_reason`, why the call
    counted as an agent's. A refusal of an agent says the same. An agent must give a reason to skip. It
-   can't replace a person's decision. Nobody can decide from inside a review
-   workspace. The rule about a person's decision covers only decisions
-   recorded as `person` from now on: older ones have unknown authority, and
-   an agent may replace or clear them.
+   can't replace or clear a person's decision, or one of unknown authority,
+   which may be a person's. Nobody can decide from inside a review
+   workspace.
 4. **`prior` on a finding.** A finding can name an earlier one, how it relates
    to it, and why it is raised now. The report labels it. Reopening a skip
    without a reason is flagged, never rejected.
@@ -74,14 +73,17 @@ history.
 
 ### Departures from the spec
 
-The parent agent that ran the build confirmed both rules on 2026-12-24. The
-person who owns the spec has not.
+The parent agent that ran the build confirmed or decided these rules on
+2026-12-24. The person who owns the spec has not.
 
 - **Who is a person.** The spec says "desktop, or CLI outside a workspace".
   Instead, a call is an agent's when `WS_AGENT_WORKSPACE` or `CLAUDECODE` is
   set, or the working directory is in a workspace with an agent session or
   with a session record that can't be read. Everyone else is a person. The spec's rule would record an agent that ran
   `cd /` as a person, and a person in `ws shell` as an agent.
+- **Unknown authority.** The parent agent decided on 2026-12-24, not the
+  person who owns the spec, that an agent can't replace or clear a decision of
+  unknown authority. This replaces the earlier rule that it may.
 - **When a draft is needed.** The spec says "the final submit requires a
   draft". Instead, it does only when there is history to show.
 
@@ -100,7 +102,7 @@ person who owns the spec has not.
 5. **Compatibility:** the stored files only gain fields, and older versions
    ignore the new files. An older `ws` that rewrites `decisions.json` drops
    `authority`, with `by` and `authority_reason`, and the whole `superseded`
-   map.
+   map. The decisions it leaves are then protected from agents.
 
 The authority rule guards against mistakes. It isn't a security boundary: a
 local process can unset the variables it reads.

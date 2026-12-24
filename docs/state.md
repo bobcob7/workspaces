@@ -318,11 +318,11 @@ decisions on the findings of earlier submissions, by `<profile>.<n>:<id>`:
   agent's (`WS_AGENT_WORKSPACE is set`, `CLAUDECODE is set`, `the working
   directory is in an agent's workspace`, or `the workspace's session record
   can't be read`), or null for a person and for an older decision.
-- "An agent can't replace a person's decision" covers only decisions
-  recorded as `person` from now on. Older ones have unknown authority, and
-  an agent may replace or clear them.
+- An agent can't replace or clear a `person` decision, or one with a null
+  `authority`, which may be a person's.
 - An older `ws` that rewrites `decisions.json` drops `authority`, with `by`
-  and `authority_reason`, and the whole `superseded` map.
+  and `authority_reason`, and the whole `superseded` map. The decisions it
+  leaves have unknown authority, so an agent can't replace or clear them.
 - A desktop app launched from a Claude Code session, or with `CLAUDECODE`
   set, is recorded as `agent`.
 - No profile can be named `decisions`, so the file is never read as a

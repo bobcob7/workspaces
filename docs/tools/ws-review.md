@@ -166,16 +166,17 @@ agent's or null. A call is an agent's when `WS_AGENT_WORKSPACE` or
 `CLAUDECODE` is set, or the working directory is in a workspace with an
 agent session or with a session record that can't be read. An environment records what its controller sends as a
 person's. An agent must give `--note` with a `--skip`, can't replace or
-clear a person's decision, and can't use `--env`. Nobody can decide inside
-a review workspace. A refusal of an agent says why it counts as one. This
+clear a person's decision or one of unknown authority, and can't use
+`--env`. Nobody can decide inside a review workspace. A refusal of an agent says why it counts as one. This
 guards against mistakes; it isn't a security boundary.
 
-"An agent can't replace a person's decision" covers only decisions
-recorded as `person` from now on. Older ones have unknown authority, and an
-agent may replace or clear them. An older `ws` that rewrites
-`decisions.json` drops `authority`, with `by` and `authority_reason`, and
-the whole `superseded` map. A desktop app launched from a Claude Code
-session, or with `CLAUDECODE` set, is recorded as `agent`.
+A decision made before its authority was recorded may be a person's, so an
+agent can't replace or clear it either. It can still replace another agent's
+decision, decide an undecided finding, and record `acted`. An older `ws`
+that rewrites `decisions.json` drops `authority`, with `by` and
+`authority_reason`, and the whole `superseded` map; the decisions it leaves
+are of unknown authority, so protected from agents. A desktop app launched
+from a Claude Code session, or with `CLAUDECODE` set, is recorded as `agent`.
 
 ### `ws review acted`
 
@@ -495,7 +496,7 @@ with its decision, or null once cleared:
 | `wait`, `report`, `decide`, `acted`: no such workspace, or it has no review record | `review_not_found` | 3 |
 | `decide`: not exactly one of `--comment`, `--fix`, `--skip`, `--clear`; `--suggestion` without `--fix` or past the finding's suggestions; `--note` with `--clear` | `usage` | 2 |
 | `decide`: an agent's `--skip` without a `--note` that isn't blank; an agent using `--env`; inside a review workspace | `usage` | 2 |
-| `decide`: an agent replacing or clearing a person's decision; `details.findings` lists them | `person_only` | 4 |
+| `decide`: an agent replacing or clearing a person's decision, or one of unknown authority; `details.findings` lists them | `person_only` | 4 |
 | `acted`: not exactly one of `--commented` and `--fix-sent`, or a finding not decided `comment` or `fix` to match | `usage` | 2 |
 | `decide`, `acted`: a finding isn't in the current report, or is superseded; `details.findings` lists them | `finding_not_found` | 3 |
 | A profile file can't be read or parsed | `config_invalid` | 1 |
