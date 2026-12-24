@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/bobcob7/workspaces/internal/repo"
@@ -56,22 +57,28 @@ func (a *App) submitResult(c *checkedReview, path string) submitJSON {
 }
 
 // deliverReview stores c as the final review, or keeps it as a draft and
-// prints the pull request's history, as draft and that history say.
+// prints the pull request's history, as draft and that history say. A draft
+// that can't be counted or kept is a warning, and the review is stored.
 func (a *App) deliverReview(ctx context.Context, c *checkedReview, draft bool) error {
 	st := store.New(a.paths.Reviews)
-	h, loaded := a.loadHistory(ctx, st, c)
+	h, loaded, err := a.loadHistory(ctx, st, c)
+	if err != nil {
+		return err
+	}
 	drafts, draftsErr := countDrafts(ctx, st, c)
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("submitting the review: %w", err)
+	}
+	if draftsErr != nil {
+		a.warned = append(a.warned, fmt.Sprintf("couldn't count this run's drafts, so none is asked for: %v", draftsErr))
+		return a.storeReview(ctx, st, c, drafts, false)
+	}
 	if !needsDraft(h, c.out.Profile) {
-		if draftsErr != nil {
-			a.warned = append(a.warned, fmt.Sprintf("couldn't count this run's drafts: %v", draftsErr))
-		}
 		return a.storeReview(ctx, st, c, drafts, draft && loaded)
 	}
 	switch {
 	case draft:
-		return a.keepDraft(ctx, st, c, h)
-	case draftsErr != nil:
-		return draftsErr
+		return a.keepDraft(ctx, st, c, h, drafts)
 	case drafts == 0:
 		return newError(codeDraftRequired, errors.New("this pull request has earlier findings: run ws review submit --draft first, read the history it prints, then submit"))
 	}
@@ -85,27 +92,39 @@ func needsDraft(h *history.History, profile string) bool {
 	return h != nil && h.Relevant(profile)
 }
 
+// maxCauses is how many reasons for unread stored reviews a warning gives.
+const maxCauses = 3
+
 // loadHistory is the history of c's pull request, nil without one. A history
 // that can't be read is a warning, never a lost review: loaded is false, and
-// h is nil, so the review is stored as final.
-func (a *App) loadHistory(ctx context.Context, st *store.Store, c *checkedReview) (h *history.History, loaded bool) {
+// h is nil, so the review is stored as final. A cancelled ctx is an error.
+func (a *App) loadHistory(ctx context.Context, st *store.Store, c *checkedReview) (h *history.History, loaded bool, err error) {
 	pr := c.rw.record.PR
-	if pr == nil {
-		return nil, true
+	if pr != nil {
+		h, err = history.Load(ctx, st, &history.Query{Repo: c.id, PR: pr.Number, Run: c.rw.ws.ID, Profile: c.out.Profile})
 	}
-	h, err := history.Load(ctx, st, &history.Query{Repo: c.id, PR: pr.Number, Run: c.rw.ws.ID, Profile: c.out.Profile})
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return nil, false, fmt.Errorf("reading the history: %w", ctxErr)
+	}
 	if err != nil {
 		a.warned = append(a.warned, fmt.Sprintf("couldn't read the history of pull request #%d, so no draft is asked for: %v", pr.Number, err))
-		return nil, false
+		return nil, false, nil
 	}
-	if h.Skipped > 0 && !h.Relevant(c.out.Profile) {
-		a.warned = append(a.warned, fmt.Sprintf("couldn't read %s of earlier rounds of pull request #%d", plural(h.Skipped, "stored review"), pr.Number))
+	if h != nil && h.Skipped > 0 {
+		causes := strings.Join(h.Causes[:min(len(h.Causes), maxCauses)], "; ")
+		if more := len(h.Causes) - maxCauses; more > 0 {
+			causes += fmt.Sprintf("; and %d more", more)
+		}
+		a.warned = append(a.warned, fmt.Sprintf("couldn't read %s of earlier rounds of pull request #%d: %s", plural(h.Skipped, "stored review"), pr.Number, causes))
 	}
-	return h, true
+	return h, true, nil
 }
 
 // countDrafts is how many drafts this run keeps for c's profile.
 func countDrafts(ctx context.Context, st *store.Store, c *checkedReview) (int, error) {
+	if err := st.CheckDraftDirs(c.id, c.rw.record.Ref, c.rw.ws.ID); err != nil {
+		return 0, err
+	}
 	drafts, err := st.Drafts(ctx, c.id, c.rw.record.Ref, c.rw.ws.ID)
 	if err != nil {
 		return 0, err
@@ -146,8 +165,12 @@ func (a *App) storeReview(ctx context.Context, st *store.Store, c *checkedReview
 }
 
 // keepDraft keeps c as a draft, and prints its path and the history.
-func (a *App) keepDraft(ctx context.Context, st *store.Store, c *checkedReview, h *history.History) error {
+func (a *App) keepDraft(ctx context.Context, st *store.Store, c *checkedReview, h *history.History, drafts int) error {
 	d, err := st.SaveDraft(ctx, c.id, c.rw.record.Ref, c.rw.ws.ID, c.out.Profile, c.out.Document)
+	if err != nil && ctx.Err() == nil {
+		a.warned = append(a.warned, fmt.Sprintf("couldn't keep a draft, so the review is stored as final: %v", err))
+		return a.storeReview(ctx, st, c, drafts, false)
+	}
 	if err != nil {
 		return err
 	}

@@ -105,6 +105,32 @@ func (s *Store) Drafts(ctx context.Context, id repo.ID, commit, run string) ([]D
 	return listDrafts(filepath.Join(dir, draftsDir), run)
 }
 
+// CheckDraftDirs returns an error when something that isn't a directory is
+// where run's drafts of the commit go, so none can be saved. Drafts lists that
+// as no drafts.
+func (s *Store) CheckDraftDirs(id repo.ID, commit, run string) error {
+	if !commitPattern.MatchString(commit) {
+		return fmt.Errorf("%q isn't a full commit", commit)
+	}
+	if err := checkRun(run); err != nil {
+		return err
+	}
+	dir := filepath.Join(s.Dir(id, commit), draftsDir)
+	for _, d := range []string{dir, filepath.Join(dir, run)} {
+		info, err := os.Lstat(d)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("checking %s: %w", d, err)
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("%s isn't a directory", d)
+		}
+	}
+	return nil
+}
+
 // checkRun refuses a run name that isn't a single directory name.
 func checkRun(run string) error {
 	if !runPattern.MatchString(run) {

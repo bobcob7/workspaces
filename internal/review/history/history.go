@@ -65,7 +65,9 @@ type History struct {
 	Rounds  []Round // oldest first
 	Entries []Entry // every finding of every profile, so any ref resolves
 	Skipped int     // stored reviews that couldn't be read
-	short   map[string]string
+	// Causes say why, with the path, each made safe to print on one line.
+	Causes []string
+	short  map[string]string
 }
 
 // round is a commit while it is loaded. others is set when a run other than
@@ -79,7 +81,7 @@ type round struct {
 // Load reads the history of q's pull request from st. A stored review that
 // can't be read is counted in Skipped, not an error.
 func Load(ctx context.Context, st *store.Store, q *Query) (*History, error) {
-	rounds, err := findRounds(st, q)
+	rounds, err := findRounds(ctx, st, q)
 	if err != nil {
 		return nil, err
 	}
@@ -94,14 +96,16 @@ func Load(ctx context.Context, st *store.Store, q *Query) (*History, error) {
 			h.short[r.Commit] = r.short
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("reading the history: %w", err)
+	}
 	return h, nil
 }
 
 // findRounds lists the commits of q's pull request by first start time,
 // oldest first, keeping the newest maxRounds.
-func findRounds(st *store.Store, q *Query) ([]round, error) {
-	repoDir := st.Dir(q.Repo, "")
-	runs, err := st.Runs(func(path string) bool { return filepath.Dir(filepath.Dir(filepath.Dir(path))) == repoDir })
+func findRounds(ctx context.Context, st *store.Store, q *Query) ([]round, error) {
+	runs, err := st.RepoRuns(ctx, q.Repo)
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +166,9 @@ func (h *History) loadRound(ctx context.Context, st *store.Store, q *Query, r ro
 	if listErr != nil {
 		return listErr
 	}
-	h.Skipped += len(files)
+	if len(files) > 0 {
+		h.skip(len(files), err)
+	}
 	return nil
 }
 
@@ -188,11 +194,20 @@ func (h *History) addSnapshot(q *Query, r round, snap *store.Snapshot) {
 	for _, s := range choose(q, snap) {
 		doc, err := readListed(s.file, s.n)
 		if err != nil {
-			h.Skipped++
+			h.skip(1, err)
 			continue
 		}
 		h.addDocument(r, &s, doc)
 	}
+}
+
+// maxCause is how much of a reason a stored review was skipped is kept.
+const maxCause = 500
+
+// skip counts n stored reviews left out because of cause.
+func (h *History) skip(n int, cause error) {
+	h.Skipped += n
+	h.Causes = append(h.Causes, oneLine(cause.Error(), maxCause))
 }
 
 type submissionKey struct {
@@ -276,7 +291,11 @@ func read(path string) (*review.Document, error) {
 	if len(data) > maxFile {
 		return nil, fmt.Errorf("%s grew past %d bytes", path, maxFile)
 	}
-	return review.Parse(data)
+	doc, err := review.Parse(data)
+	if err != nil {
+		return nil, fmt.Errorf("parsing %s: %w", path, err)
+	}
+	return doc, nil
 }
 
 // addDocument adds the findings of doc that have an id.

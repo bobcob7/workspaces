@@ -24,6 +24,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/review/guide"
 	"github.com/bobcob7/workspaces/internal/review/record"
 	"github.com/bobcob7/workspaces/internal/review/store"
+	"github.com/bobcob7/workspaces/internal/review/submit"
 	"github.com/bobcob7/workspaces/internal/workspace"
 )
 
@@ -645,6 +646,106 @@ func TestApp_deliverReview(t *testing.T) {
 		assert.True(t, out.Stored)
 		require.Len(t, out.Warnings, 1)
 		assert.Contains(t, out.Warnings[0], "couldn't read 1 stored review of earlier rounds")
+	})
+}
+
+func TestApp_loadHistory_cancelled(t *testing.T) {
+	for name, draft := range map[string]bool{"a submit": false, "a draft": true} {
+		t.Run(name+" that is cancelled stores nothing", func(t *testing.T) {
+			e := newReviewApp(t)
+			e.onPR(t)
+			e.earlier(t, reviewDoc("go"))
+			c := e.checked(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			_, _, err := e.app.loadHistory(ctx, store.New(e.paths.Reviews), c)
+			require.ErrorIs(t, err, context.Canceled)
+			require.ErrorIs(t, e.app.deliverReview(ctx, c, draft), context.Canceled)
+			assert.NoDirExists(t, e.commitDir())
+		})
+	}
+}
+
+// commitDir is where the reviews of e's commit are stored.
+func (e *reviewApp) commitDir() string {
+	return filepath.Join(e.paths.Reviews, "github.com", "bobcob7", "buff-bear", e.commit)
+}
+
+// checked is e's go review, as it is after the checks.
+func (e *reviewApp) checked(t *testing.T) *checkedReview {
+	t.Helper()
+	rec, err := record.Read(record.Path(e.paths.State, e.ws.ID))
+	require.NoError(t, err)
+	id, err := repo.ParseID(reviewedRepo)
+	require.NoError(t, err)
+	return &checkedReview{rw: reviewWorkspace{ws: e.ws, record: rec}, id: id, out: submit.Outcome{Profile: "go", Document: []byte(reviewDoc("go"))}}
+}
+
+func TestApp_deliverReview_drafts(t *testing.T) {
+	for name, args := range map[string][]string{"submit": nil, "submit --draft": {"--draft"}} {
+		t.Run("drafts that is a file: "+name+" warns and stores", func(t *testing.T) {
+			e := newReviewApp(t)
+			e.onPR(t)
+			e.earlier(t, reviewDoc("go"))
+			require.NoError(t, os.MkdirAll(e.commitDir(), 0o750))
+			require.NoError(t, os.WriteFile(filepath.Join(e.commitDir(), "drafts"), nil, 0o600))
+			out := e.submitted(t, reviewDoc("go"), args...)
+			assert.True(t, out.Stored)
+			require.Len(t, out.Warnings, 1)
+			assert.Contains(t, out.Warnings[0], filepath.Join(e.commitDir(), "drafts")+" isn't a directory")
+		})
+	}
+	t.Run("a draft that can't be saved warns and stores", func(t *testing.T) {
+		e := newReviewApp(t)
+		e.onPR(t)
+		e.earlier(t, reviewDoc("go"))
+		dir := filepath.Join(e.commitDir(), "drafts", e.ws.ID)
+		require.NoError(t, os.MkdirAll(dir, 0o750))
+		require.NoError(t, os.Chmod(dir, 0o500))
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+		out := e.submitted(t, reviewDoc("go"), "--draft")
+		assert.True(t, out.Stored)
+		assert.Nil(t, out.Draft)
+		require.Len(t, out.Warnings, 1)
+		assert.Contains(t, out.Warnings[0], "couldn't keep a draft")
+		assert.Contains(t, out.Warnings[0], dir)
+	})
+	t.Run("unreadable earlier reviews are named beside a readable history", func(t *testing.T) {
+		e := newReviewApp(t)
+		e.onPR(t)
+		e.earlier(t, reviewDoc("go"))
+		bad := filepath.Join(e.paths.Reviews, "github.com", "bobcob7", "buff-bear", earlierCommit, "tests.json")
+		require.NoError(t, os.WriteFile(bad, []byte("{"), 0o600))
+		out := e.submitted(t, reviewDoc("go"), "--draft")
+		require.Len(t, out.Warnings, 1)
+		assert.Contains(t, out.Warnings[0], bad)
+		assert.Contains(t, out.Warnings[0], "input is not valid JSON")
+	})
+	t.Run("the report prefers this run's draft over a newer one", func(t *testing.T) {
+		e := newReviewApp(t)
+		e.onPR(t)
+		id, err := repo.ParseID(reviewedRepo)
+		require.NoError(t, err)
+		st := store.New(e.paths.Reviews)
+		mine, err := st.SaveDraft(t.Context(), id, e.commit, e.ws.ID, "go", []byte("{}"))
+		require.NoError(t, err)
+		require.NoError(t, os.Chtimes(mine.Path, testNow(), testNow()))
+		_, err = st.SaveDraft(t.Context(), id, e.commit, "other-run", "go", []byte("{}"))
+		require.NoError(t, err)
+		require.NotNil(t, e.goProfile(t).Draft)
+		assert.Equal(t, mine.Path, e.goProfile(t).Draft.Path)
+		// Another review of the commit, listed later: without the working
+		// directory, its run would be the one asked about.
+		other := workspace.Workspace{ID: "other-run"}
+		require.NoError(t, os.MkdirAll(filepath.Join(e.paths.State, other.ID), 0o750))
+		rec := e.checked(t).rw.record
+		require.NoError(t, record.Write(record.Path(e.paths.State, other.ID), &rec))
+		e.lifetime.ListFunc = func(context.Context) (lifetime.Listing, error) {
+			return lifetime.Listing{Workspaces: []lifetime.Entry{{Workspace: e.ws}, {Workspace: other}}}, nil
+		}
+		e.stdout.Reset()
+		require.Equal(t, exitOK, e.run(t, "", "--json", "review", "report", "--repo", reviewedRepo, "--ref", e.commit), e.stderr.String())
+		assert.Contains(t, e.stdout.String(), mine.Path)
 	})
 }
 

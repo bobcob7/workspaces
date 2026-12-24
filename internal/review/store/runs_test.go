@@ -1,14 +1,17 @@
 package store
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bobcob7/workspaces/internal/repo"
 	"github.com/bobcob7/workspaces/internal/review/record"
 )
 
@@ -137,5 +140,45 @@ func TestStore_Complete(t *testing.T) {
 		ok, err := New(t.TempDir()).Complete(t.Context(), id(t), commit, []string{"go"})
 		require.NoError(t, err)
 		assert.False(t, ok)
+	})
+}
+
+func TestStore_RepoRuns(t *testing.T) {
+	t.Parallel()
+	id, err := repo.NewID("github.com", "o", "r")
+	require.NoError(t, err)
+	other, err := repo.NewID("github.com", "o", "other")
+	require.NoError(t, err)
+	commit := strings.Repeat("a", 40)
+	seed := func(t *testing.T) *Store {
+		t.Helper()
+		s := New(t.TempDir())
+		require.NoError(t, s.SaveRun("mine", &record.Record{Repo: id.String(), Ref: commit, Profiles: []record.Profile{{Name: "go"}}}))
+		require.NoError(t, s.SaveRun("theirs", &record.Record{Repo: other.String(), Ref: commit, Profiles: []record.Profile{{Name: "go"}}}))
+		return s
+	}
+	t.Run("lists only the repo's runs", func(t *testing.T) {
+		t.Parallel()
+		s := seed(t)
+		locked := s.Dir(other, commit)
+		require.NoError(t, os.Chmod(locked, 0))
+		t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+		runs, err := s.RepoRuns(t.Context(), id)
+		require.NoError(t, err)
+		require.Len(t, runs, 1)
+		assert.Equal(t, "mine", runs[0].ID)
+	})
+	t.Run("a repo with none has no runs", func(t *testing.T) {
+		t.Parallel()
+		runs, err := New(t.TempDir()).RepoRuns(t.Context(), id)
+		require.NoError(t, err)
+		assert.Empty(t, runs)
+	})
+	t.Run("stops for a cancelled context", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, err := seed(t).RepoRuns(ctx, id)
+		assert.ErrorIs(t, err, context.Canceled)
 	})
 }

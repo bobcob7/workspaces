@@ -109,6 +109,57 @@ func (s *Store) Runs(keep func(path string) bool) ([]Run, error) {
 	return runs, nil
 }
 
+// RepoRuns lists the review runs of id's commits, in no particular order.
+// Only id's own directory is read, so another repo's can't make it fail. A
+// record that can't be read is skipped.
+func (s *Store) RepoRuns(ctx context.Context, id repo.ID) ([]Run, error) {
+	dir := s.Dir(id, "")
+	commits, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return []Run{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("listing review runs: %w", err)
+	}
+	runs := []Run{}
+	for _, c := range commits {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("listing review runs: %w", err)
+		}
+		if !c.IsDir() || !commitPattern.MatchString(c.Name()) {
+			continue
+		}
+		of, err := commitRuns(filepath.Join(dir, c.Name(), runsDir))
+		if err != nil {
+			return nil, fmt.Errorf("listing review runs: %w", err)
+		}
+		runs = append(runs, of...)
+	}
+	return runs, nil
+}
+
+// commitRuns reads the records in dir, a commit's runs directory, if there is
+// one.
+func commitRuns(dir string) ([]Run, error) {
+	if ok, err := isRealDir(dir); err != nil || !ok {
+		return nil, err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var runs []Run
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".toml") {
+			continue
+		}
+		if rec, err := record.Read(filepath.Join(dir, e.Name())); err == nil {
+			runs = append(runs, Run{ID: strings.TrimSuffix(e.Name(), ".toml"), Record: rec})
+		}
+	}
+	return runs, nil
+}
+
 // isRecord reports whether path, a file in a runs directory, is a review
 // run's record, <sha>/runs/<id>.toml. A file under drafts has the same shape,
 // so it is not one: a draft run's directory is drafts/<run>, and its

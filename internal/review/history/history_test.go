@@ -1,6 +1,7 @@
 package history
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -277,6 +278,47 @@ func TestHistory_addSnapshot(t *testing.T) {
 			h.addSnapshot(&Query{Run: "now"}, round{Commit: shaA, short: "aaaaaaa"}, snap)
 			assert.Zero(t, h.Skipped)
 			assert.Equal(t, []string{"aaaaaaa/go:first-1"}, refs(h))
+		})
+	}
+}
+
+func TestLoad_failures(t *testing.T) {
+	t.Parallel()
+	t.Run("returns a cancelled context's error", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.run("r1", shaA, 1, 1)
+		f.submit("r1", shaA, "go", one("x-1"))
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, err := Load(ctx, f.st, &Query{Repo: f.repo, PR: 1, Run: "now"})
+		assert.ErrorIs(t, err, context.Canceled)
+	})
+	t.Run("ignores another repo's unreadable directory", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.run("r1", shaA, 1, 1)
+		f.submit("r1", shaA, "go", one("x-1"))
+		other, err := repo.NewID("github.com", "o", "other")
+		require.NoError(t, err)
+		locked := f.st.Dir(other, shaB)
+		require.NoError(t, os.MkdirAll(locked, 0o750))
+		require.NoError(t, os.Chmod(locked, 0))
+		t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+		assert.Equal(t, []string{"aaaaaaa/go:x-1"}, refs(f.load("now")))
+	})
+	for name, file := range map[string]string{"a review that doesn't parse": "bad.json", "broken decisions": "decisions.json"} {
+		t.Run("keeps the cause and path of "+name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			f.run("r1", shaA, 1, 1)
+			f.submit("r1", shaA, "go", one("x-1"))
+			path := filepath.Join(f.st.Dir(f.repo, shaA), file)
+			require.NoError(t, os.WriteFile(path, []byte("{"), 0o600))
+			h := f.load("now")
+			require.Len(t, h.Causes, 1)
+			assert.Contains(t, h.Causes[0], path)
+			assert.Contains(t, h.Causes[0], "JSON")
 		})
 	}
 }

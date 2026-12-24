@@ -117,8 +117,8 @@ Combines the submissions stored for the review's repo and commit
 which also works after the workspace is removed, or by
 `--repo host/owner/name` and `--ref <full SHA>`. `--format markdown` (the default without `--json`)
 and `html` use the forked renderers; Markdown ends with the profiles that
-haven't submitted. A missing profile carries `draft`, the newest draft any
-run kept for it (`{"run", "path", "n", "at"}`), else null. `--decided comment|fix|skip` lists only the findings
+haven't submitted. A missing profile carries `draft`, the newest draft the
+asked-about run kept for it, else the newest of any run (`{"run", "path", "n", "at"}`), else null. `--decided comment|fix|skip` lists only the findings
 decided that way: a fixer reads `--decided fix --json`.
 
 ### `ws review list`
@@ -317,7 +317,9 @@ A draft passes the same checks, and is kept in
 `<sha>/drafts/<run>/<profile>.<n>.json`. `submit <that path>` submits it
 unchanged. The history is at most 24 KiB, less when the rest of the output is
 large, so that the whole output fits one tool result, and never under 8 KiB.
-A history that can't be read is a warning, and the review is stored.
+A history that can't be read, or a draft that can't be counted or saved, is a
+warning, and the review is stored. Stored reviews of earlier rounds that can't
+be read are named, with the cause, in a warning.
 
 The store is outside the review workspace on purpose: the workspace, its
 agent, and its record are removed when the review agent is, but its
