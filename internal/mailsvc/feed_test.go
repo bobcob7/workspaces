@@ -224,7 +224,7 @@ func TestServiceFeed(t *testing.T) {
 	t.Run("an unreadable tree is a warning, not a failure", func(t *testing.T) {
 		f := newFeedFixture(t)
 		f.tells(mail.Message{Body: "x"})
-		f.store.QueryFunc = func(ctx context.Context, root string, q mail.Query) ([]mail.Entry, error) { //nolint:gocritic // hugeParam: the signature of mail.Store.
+		f.store.QueryFunc = func(ctx context.Context, root string, q mail.Query) ([]mail.Entry, error) {
 			if root == "other" {
 				return nil, errors.New("damaged")
 			}
@@ -258,6 +258,7 @@ func ended(ch <-chan mailapi.Feed) bool {
 func TestServiceFeed_wait(t *testing.T) {
 	// bubble gives a fixture whose clock is the bubble's, starting at testNow.
 	bubble := func(t *testing.T) *feedFixture {
+		t.Helper()
 		f := newFeedFixture(t)
 		start := time.Now()
 		f.svc.clock = func() time.Time { return testNow.Add(time.Since(start)) }
