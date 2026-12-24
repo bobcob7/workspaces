@@ -43,16 +43,21 @@ answered by accident?
 ## Decision
 
 **We will start Claude without AskUserQuestion, with a PermissionDenied hook
-and a short instruction, and type only when the session is idle and the rendered
-screen shows Claude's empty input box.**
+and a short instruction, and type only when the session is idle or busy, waits
+for nothing, and the rendered screen shows Claude's empty input box.**
 
-1. **Typing.** `ws` types only if `claude agents --json` says `idle` with no
-   `waitingFor`, the folder is trusted, and the screen, rendered with
+1. **Typing.** `ws` types only if `claude agents --json` says `idle` or `busy`
+   (a busy session queues the text) with no `waitingFor`, the folder is trusted, and the screen, rendered with
    `github.com/charmbracelet/x/vt` from a folder that isn't the session's, shows
    an empty input box. It pastes the text (bracketed paste) and presses Enter
-   only if the box then holds it and the session still reads idle. Otherwise it
+   only if the box then holds it and the session still reads idle or busy with no
+   `waitingFor`. Otherwise it
    sends no key, not Esc or Ctrl-U either, and returns `ErrDialogOpen`. The old
    "type anyway after 10 seconds" is removed.
+   A message is always a prompt: one that starts with `!` (shell mode) or `/`
+   (a command), or is an exit word (`exit`, `quit`, `:q`, `:q!`, `:wq`, `:wq!`),
+   is pasted with `> ` in front of it. A space wouldn't do: Claude Code trims it
+   before a command or an exit word[^modes].
 2. **Questions.** `--disallowedTools` gains `AskUserQuestion` for workspaces on
    this machine. Workspaces made for another machine keep it.
 3. **Blocked actions.** The hook runs `ws machine hook permission-denied`, which
@@ -93,7 +98,11 @@ delivered, and nothing is lost.
 ## Consequences
 
 - One new dependency, used only by the typing code.
-- A busy session isn't typed into; the message waits.
+- A busy session is typed into, and Claude Code queues the message.
+- A person can't run a slash command through `ws send` or the reply box; it
+  arrives as a quoted prompt.
+- A Claude Code release that adds a mode character or an exit word needs `ws`
+  updated.
 - A race remains between the last check and Enter. A dialog the agent raised
   there was not answered, and the message was queued[^probe]. That is
   undocumented, so tests with the real `claude` cover it. Another attached
@@ -109,4 +118,5 @@ delivered, and nothing is lost.
 [^send]: This repo at e90fa37b: `internal/claude/send.go` (`watchPrompt`, `typeMessage`).
 [^evidence]: Measured 2026-12-23/24, Linux pod, Claude Code 2.1.358; few trials, one model.
 [^probe]: Measured 2026-12-24, Linux pod, Claude Code 2.1.358, a fake model server; `ws`'s typing and screen rule were imitated.
+[^modes]: Measured 2026-12-24, Linux pod, Claude Code 2.1.358, a fake model server: pasted text and Enter. `#`, `&` and `?` arrived as prompts.
 [^flags]: Read 2026-12-24 from the `state.json` of a session `ws` started on Claude Code 2.1.358: `respawnFlags` holds `--settings` and `--disallowedTools=SendMessage,ListAgents`.

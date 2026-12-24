@@ -10,6 +10,12 @@ Enter, and waits until the session's transcript records it. The session keeps
 running. A message with line breaks is typed as one bracketed paste, so its
 newlines aren't taken as Enter. For people and the desktop app.
 
+The text is always sent as a prompt. One that starts with `!` or `/`, or is
+only an exit word (`exit`, `quit`, `:q`, `:q!`, `:wq`, `:wq!`), arrives quoted,
+as `> /help`: it runs no command and doesn't end the session. Control and
+invisible characters that Claude Code drops are removed, and accented letters
+are composed (Unicode NFC).
+
 ## Flags
 
 | Flag | Meaning |

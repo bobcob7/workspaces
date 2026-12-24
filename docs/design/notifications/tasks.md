@@ -192,7 +192,7 @@ const (
 	screenTyped                    // the input box, with text
 )
 
-func classify(lines []string, cursorRow int) screenState
+func classifyScreen(lines []string, cursorRow int) screenState // errors.go has classify
 
 // screen renders what claude attach draws. Safe for concurrent use.
 type screen struct{ /* vt.Emulator, mutex */ }
@@ -217,7 +217,8 @@ func (e *DialogError) Is(target error) bool
   cursor-position query blocks the writer for ever.
 - `Send` follows the nine steps of section 5. Steps 1, 4 and 7 call `c.Agents`
   again; don't trust the `Session` the caller passed. A session that is gone is
-  `ErrNoSession`. A missing or unknown status is not `idle`.
+  `ErrNoSession`. The status must be `idle` or `busy`, with no `waitingFor`: a
+  busy session queues the text. A missing or unknown status fails.
 - Always paste. Never send Esc or Ctrl-U.
 - A long paste shows as `[Pasted text #1]` and is recorded inside
   `<pasted_content>`: step 6 and `Recorded` each need the case (section 5). Take
@@ -233,14 +234,15 @@ paste. The screen's content is never logged: it holds the conversation.
 
 **Accept when**
 
-- `classify` gives the right state for every recording of T1, fed whole and in
+- `classifyScreen` gives the right state for every recording of T1, fed whole and in
   chunks of 1 and 7 bytes.
 - With a fake terminal that shows each dialog, `Send` writes **zero bytes**, and
   returns `ErrDialogOpen` after the prompt wait.
 - A dialog that appears between the paste and Enter, on the screen or only in
   `agents`: no Enter, Esc or Ctrl-U is written.
-- `busy`, an empty status and a `waitingFor`, each with a ready screen: zero
-  bytes. So is `idle` with a "Session is starting" screen.
+- An empty status, an unknown one and a `waitingFor`, each with a ready screen:
+  zero bytes. So is `idle` with a "Session is starting" screen. `busy` with a
+  ready screen types.
 - A paste shown as `[Pasted text #1]` gets Enter, and its wrapped record counts
   as delivered. A wrapper around other or extra text doesn't.
 - With the real `claude` and `bin/fake-anthropic` (the fake holds back its reply

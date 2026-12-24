@@ -1,19 +1,56 @@
 package claude
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"regexp"
 	"strings"
 	"time"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // ErrNotDelivered means a message typed into a session wasn't recorded in
 // its transcript in time (ADR 0047).
 var ErrNotDelivered = errors.New("Claude Code didn't record the message") //nolint:staticcheck // ST1005: "Claude Code" is a name.
+
+// ErrDialogOpen means Send didn't type, or didn't press Enter, because the
+// session wasn't seen at its input box (ADR 0103).
+var ErrDialogOpen = errors.New("Claude Code isn't at its prompt") //nolint:staticcheck // ST1005: "Claude Code" is a name.
+
+// DialogError is ErrDialogOpen with what was seen.
+type DialogError struct {
+	// Waiting is the session's waitingFor, or what else was wrong.
+	Waiting string
+}
+
+func (e *DialogError) Error() string { return ErrDialogOpen.Error() + ": " + e.Waiting }
+
+// Is makes a DialogError match ErrDialogOpen.
+func (*DialogError) Is(target error) bool { return target == ErrDialogOpen }
+
+// What a DialogError says when Claude Code names nothing it waits for.
+const (
+	waitingScreen = "unrecognised screen"
+	waitingText   = "unsent text in the box"
+	waitingStatus = "status is neither idle nor busy"
+)
+
+// statusIdle is the status of a session that is between turns.
+const statusIdle = "idle"
+
+// pasteStart and pasteEnd fence a bracketed paste.
+const (
+	pasteStart = "\x1b[200~"
+	pasteEnd   = "\x1b[201~"
+)
+
+// pastePlaceholder is what the input box shows for a long paste.
+var pastePlaceholder = regexp.MustCompile(`^\[Pasted text #\d+( \+\d+ lines)?\]$`)
 
 // ptyRows and ptyCols are the terminal's size: room for Claude Code to
 // draw its prompt.
@@ -31,21 +68,19 @@ type attachTerm interface {
 	hangUp(ctx context.Context, log *slog.Logger, grace time.Duration)
 }
 
-// promptGlyph is what Claude Code draws at its prompt; once it's on the
-// terminal, typed text reaches the prompt (ADR 0047).
-const promptGlyph = "❯"
-
 // sendTimings are how long Send waits at each step.
 type sendTimings struct {
-	// prompt is the longest wait for the prompt to be drawn, after which
-	// the message is typed anyway.
+	// prompt is the longest wait for an idle or busy session at an empty
+	// input box, after which nothing is typed.
 	prompt time.Duration
-	// settle is the pause after the prompt is drawn, and between typing
-	// the message and pressing Enter.
+	// settle is how long the box must stay empty, and the pause between
+	// seeing the message in it and pressing Enter.
 	settle time.Duration
+	// paste is the longest wait for the box to show the pasted message.
+	paste time.Duration
 	// record is the longest wait for the transcript to record the message.
 	record time.Duration
-	// poll is how often the transcript is read while waiting.
+	// poll is how often the screen and transcript are read while waiting.
 	poll time.Duration
 	// hangUp is how long claude attach has to exit once its terminal is
 	// closed, before it is killed.
@@ -56,17 +91,23 @@ func defaultSendTimings() sendTimings {
 	return sendTimings{
 		prompt: 10 * time.Second,
 		settle: 500 * time.Millisecond,
+		paste:  2 * time.Second,
 		record: 15 * time.Second,
-		poll:   250 * time.Millisecond,
+		poll:   100 * time.Millisecond,
 		hangUp: 2 * time.Second,
 	}
 }
 
 // Send types message into s at its prompt, as a person replying would: it
-// runs `claude attach <id>` in a pseudo-terminal, waits for the prompt,
-// types message and Enter, and waits until s's transcript records message
-// as a user entry. Then it closes the terminal, which detaches and leaves
-// the session running (ADR 0047). A message that isn't recorded in time
+// runs `claude attach <id>` in a pseudo-terminal and, once the session is
+// idle or busy, waits for nothing and shows an empty input box, pastes
+// message there, checks both again and presses Enter. The message is always
+// a prompt: one that Claude Code would take for a command is pasted as a
+// quotation (plainText). Then it waits until
+// the transcript records message, and closes the terminal, which detaches
+// and leaves the session running (ADRs 0047, 0103). A session not seen at
+// its prompt is a DialogError, and no further key is sent; a folder Claude
+// Code doesn't trust is ErrUntrusted; a message that isn't recorded in time
 // is ErrNotDelivered.
 func (c *Client) Send(ctx context.Context, s *Session, message string) error {
 	if !validID(s.ID) {
@@ -75,103 +116,263 @@ func (c *Client) Send(ctx context.Context, s *Session, message string) error {
 	if err := c.ensureVersion(ctx); err != nil {
 		return err
 	}
+	now, err := c.current(ctx, s.ID)
+	if err != nil {
+		return err
+	}
+	if now.WaitingFor != "" {
+		return &DialogError{Waiting: now.WaitingFor}
+	}
+	trusted, err := c.Trusted(now.Cwd)
+	if err != nil {
+		return err
+	}
+	if !trusted {
+		return fmt.Errorf("%w: %s", ErrUntrusted, now.Cwd)
+	}
 	term, err := c.startAttach(ctx, s.ID)
 	if err != nil {
 		return err
 	}
 	c.log.DebugContext(ctx, "claude", slog.Any("args", []string{"attach", s.ID}), slog.String("via", "pty"))
+	scr := newScreen(ptyCols, ptyRows)
+	defer func() { _ = scr.close() }()
 	defer term.hangUp(ctx, c.log, c.sendTimings.hangUp)
-	return c.typeMessage(ctx, s, term, sanitize(message))
+	// It reads until the terminal is closed, so the terminal never fills.
+	go func() { _, _ = io.Copy(scr, term) }()
+	return c.typeMessage(ctx, now, term, scr, plainText(sanitize(message)))
 }
 
-// sanitize is message with line breaks as LF and every control character
-// removed except LF and tab: ESC, a stray CR, DEL and the C1 range would
-// otherwise be typed as keystrokes, and ESC[201~ would end the bracketed
-// paste early.
-func sanitize(message string) string {
-	message = strings.ReplaceAll(message, "\r\n", "\n")
-	message = strings.ReplaceAll(message, "\r", "\n")
-	return strings.Map(func(r rune) rune {
-		if r == '\n' || r == '\t' || (r >= 0x20 && r != 0x7f && (r < 0x80 || r > 0x9f)) {
-			return r
+// current is the session id as claude lists it now, or ErrNoSession.
+func (c *Client) current(ctx context.Context, id string) (*Session, error) {
+	sessions, err := c.Agents(ctx, ListOptions{All: true})
+	if err != nil {
+		return nil, err
+	}
+	for i := range sessions {
+		if sessions[i].ID == id {
+			return &sessions[i], nil
 		}
-		return -1
-	}, message)
+	}
+	return nil, fmt.Errorf("%w: %s", ErrNoSession, id)
 }
 
-// typeMessage waits for the prompt on control, types message and Enter,
-// and waits for s's transcript to record it.
-func (c *Client) typeMessage(ctx context.Context, s *Session, control io.ReadWriter, message string) error {
+// atPrompt lists session id again and fails unless it takes typed text:
+// idle, or busy, which queues it, and waiting for nothing.
+func (c *Client) atPrompt(ctx context.Context, id string) error {
+	s, err := c.current(ctx, id)
+	switch {
+	case err != nil:
+		return err
+	case s.WaitingFor != "":
+		return &DialogError{Waiting: s.WaitingFor}
+	case s.Status != statusIdle && s.Status != statusBusy:
+		return &DialogError{Waiting: waitingStatus}
+	}
+	return nil
+}
+
+// sanitize is message with line breaks as LF, every control character
+// removed except LF and tab, every format character removed except those
+// emoji and words need, and the rest composed (NFC). ESC, a stray CR, DEL and
+// the C1 range would otherwise be typed as keystrokes, and ESC[201~ would end
+// the bracketed paste early. Claude Code drops and composes characters itself,
+// so the box and the transcript wouldn't hold the message as typed.
+func sanitize(message string) string {
+	message = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u2028", "\n", "\u2029", "\n").Replace(message)
+	message = strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\t' || isJoiner(r):
+			return r
+		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || isStripped(r):
+			return -1
+		}
+		return r
+	}, message)
+	return dropLatinJoiners(norm.NFC.String(message))
+}
+
+// isStripped reports whether r is one of the characters, other than controls
+// and format characters, that Claude Code always drops (2.1.358). Variation
+// selectors aren't here: emoji keep theirs.
+func isStripped(r rune) bool {
+	switch {
+	case r == '\u034f', r == '\u115f', r == '\u1160', r == '\u17b4', r == '\u17b5':
+		return true
+	case r >= '\u180b' && r <= '\u180d', r == '\u180f', r == '\u2065', r == '\u3164':
+		return true
+	}
+	return r == '\uffa0' || (r >= '\ufff0' && r <= '\ufff8') || r == 0x1107f || r == 0x16fe4
+}
+
+// dropLatinJoiners is message without the joiners and non-joiners between two
+// Latin letters, which Claude Code drops (2.1.358). Other scripts and emoji
+// need theirs.
+func dropLatinJoiners(message string) string {
+	runes := []rune(message)
+	kept := runes[:0]
+	for i := 0; i < len(runes); i++ {
+		end := i
+		for end < len(runes) && (runes[end] == '\u200c' || runes[end] == '\u200d') {
+			end++
+		}
+		if end > i && end < len(runes) && len(kept) > 0 && isLatinLetter(kept[len(kept)-1]) && isLatinLetter(runes[end]) {
+			i = end
+		}
+		kept = append(kept, runes[i])
+	}
+	return string(kept)
+}
+
+func isLatinLetter(r rune) bool { return unicode.IsLetter(r) && unicode.Is(unicode.Latin, r) }
+
+// isJoiner reports whether r is a format character that changes how its
+// neighbours are drawn: the joiners, and the tags that spell a flag.
+func isJoiner(r rune) bool {
+	return r == '\u200c' || r == '\u200d' || (r >= 0xe0020 && r <= 0xe007f)
+}
+
+// quotePrefix makes a message that would be a command a prompt: a space
+// does for "!" alone, since Claude Code trims one before a slash command or
+// an exit word (2.1.358).
+const quotePrefix = "> "
+
+// isExitWord reports whether Claude Code ends the session when the box holds
+// only word (2.1.358).
+func isExitWord(word string) bool {
+	switch word {
+	case "exit", "quit", ":q", ":q!", ":wq", ":wq!":
+		return true
+	}
+	return false
+}
+
+// plainText is message as Claude Code takes it for a prompt. One that starts
+// with "!" turns the box into a shell, one that starts with "/" runs a
+// command, and an exit word ends the session, so those get quotePrefix. They
+// are looked for with every unseen character left out, as Claude Code drops
+// many of them.
+func plainText(message string) string {
+	seen := strings.TrimSpace(strings.Map(func(r rune) rune {
+		if isUnseen(r) {
+			return -1
+		}
+		return r
+	}, message))
+	if strings.HasPrefix(seen, "!") || strings.HasPrefix(seen, "/") || isExitWord(seen) {
+		return quotePrefix + message
+	}
+	return message
+}
+
+// isUnseen reports whether r draws nothing and isn't white space: format,
+// private and unassigned characters, fillers, variation selectors and the
+// blank braille cell.
+func isUnseen(r rune) bool {
+	if unicode.IsSpace(r) {
+		return false
+	}
+	return !unicode.IsGraphic(r) || r == '\u2800' || unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+}
+
+// typeMessage waits for s's prompt on scr, pastes message into term, presses
+// Enter once both still agree, and waits for s's transcript to record it.
+func (c *Client) typeMessage(ctx context.Context, s *Session, term io.Writer, scr *screen, message string) error {
 	t := c.sendTimings
-	select {
-	case <-watchPrompt(control):
-	case <-time.After(t.prompt):
-		c.log.DebugContext(ctx, "no prompt from claude attach; typing anyway", slog.String("session", s.ID))
-	case <-ctx.Done():
-		return ctx.Err()
+	if err := c.awaitPrompt(ctx, s.ID, scr); err != nil {
+		return err
 	}
 	since := time.Now().Truncate(time.Second).Add(-time.Second)
-	for _, step := range []string{pasted(message), "\r"} {
-		if err := pause(ctx, t.settle); err != nil {
-			return err
-		}
-		if _, err := io.WriteString(control, step); err != nil {
-			return fmt.Errorf("typing into claude attach %s: %w", s.ID, err)
-		}
+	if _, err := io.WriteString(term, pasteStart+message+pasteEnd); err != nil {
+		return fmt.Errorf("typing into claude attach %s: %w", s.ID, err)
 	}
-	deadline := time.Now().Add(t.record)
-	for {
-		ok, err := c.Recorded(s, message, since)
-		if err != nil {
-			return err
+	held := func() bool { return holds(scr, message) }
+	if ok, err := c.await(ctx, t.paste, func() (bool, error) { return held(), nil }); err != nil {
+		return err
+	} else if !ok {
+		return &DialogError{Waiting: waitingScreen}
+	}
+	if err := pause(ctx, t.settle); err != nil {
+		return err
+	}
+	if err := c.atPrompt(ctx, s.ID); err != nil {
+		return err
+	}
+	if !held() {
+		return &DialogError{Waiting: waitingScreen}
+	}
+	if _, err := io.WriteString(term, "\r"); err != nil {
+		return fmt.Errorf("typing into claude attach %s: %w", s.ID, err)
+	}
+	ok, err := c.await(ctx, t.record, func() (bool, error) { return c.Recorded(s, message, since) })
+	if err == nil && !ok {
+		return fmt.Errorf("%w: session %s, within %s", ErrNotDelivered, s.ID, t.record)
+	}
+	return err
+}
+
+// awaitPrompt waits until session id takes typed text and scr has shown an
+// empty input box for the settle time.
+func (c *Client) awaitPrompt(ctx context.Context, id string, scr *screen) error {
+	t := c.sendTimings
+	var refused error
+	ok, err := c.await(ctx, t.prompt, func() (bool, error) {
+		if !scr.ready(t.settle) {
+			return false, nil
 		}
-		if ok {
-			return nil
+		refused = c.atPrompt(ctx, id)
+		if refused != nil && !errors.Is(refused, ErrDialogOpen) {
+			return false, refused
+		}
+		// The screen may have changed while claude listed the sessions.
+		return refused == nil && scr.ready(t.settle), nil
+	})
+	switch {
+	case err != nil || ok:
+		return err
+	case scr.state() == screenTyped:
+		return &DialogError{Waiting: waitingText}
+	case scr.state() == screenReady && refused != nil:
+		return refused
+	}
+	// Claude may say what the unrecognised screen is.
+	if err := c.atPrompt(ctx, id); err != nil {
+		return err
+	}
+	return &DialogError{Waiting: waitingScreen}
+}
+
+// await calls done every poll until it reports true or fails, or limit has
+// passed, which is (false, nil).
+func (c *Client) await(ctx context.Context, limit time.Duration, done func() (bool, error)) (bool, error) {
+	deadline := time.Now().Add(limit)
+	for {
+		ok, err := done()
+		if err != nil || ok {
+			return ok, err
 		}
 		if !time.Now().Before(deadline) {
-			return fmt.Errorf("%w: session %s, within %s", ErrNotDelivered, s.ID, t.record)
+			return false, nil
 		}
-		if err := pause(ctx, t.poll); err != nil {
-			return err
+		if err := pause(ctx, c.sendTimings.poll); err != nil {
+			return false, err
 		}
 	}
 }
 
-// pasted is message as it is typed: a message with a line break goes in as
-// one bracketed paste, so its newlines aren't taken as Enter. message has
-// been through sanitize.
-func pasted(message string) string {
-	if !strings.Contains(message, "\n") {
-		return message
+// holds reports whether the input box holds message, white space ignored
+// since the box wraps and indents it, or nothing but one paste placeholder.
+// The box was empty before the paste.
+func holds(scr *screen, message string) bool {
+	text, ok := scr.box()
+	if !ok || strings.TrimSpace(text) == "" {
+		return false
 	}
-	return "\x1b[200~" + message + "\x1b[201~"
+	return squash(text) == squash(message) || pastePlaceholder.MatchString(strings.TrimSpace(text))
 }
 
-// watchPrompt reads everything claude attach draws on control, and closes
-// the channel it returns once the prompt glyph has been drawn. It keeps
-// reading, so the terminal never fills, until control is closed.
-func watchPrompt(control io.Reader) <-chan struct{} {
-	drawn := make(chan struct{})
-	go func() {
-		var seen []byte
-		waiting := true
-		buf := make([]byte, 32*1024)
-		for {
-			n, err := control.Read(buf)
-			if waiting && n > 0 {
-				seen = append(seen[max(len(seen)-len(promptGlyph), 0):], buf[:n]...)
-				if bytes.Contains(seen, []byte(promptGlyph)) {
-					close(drawn)
-					waiting, seen = false, nil
-				}
-			}
-			if err != nil {
-				return
-			}
-		}
-	}()
-	return drawn
-}
+// squash is s without its white space.
+func squash(s string) string { return strings.Join(strings.Fields(s), "") }
 
 // pause waits for d, or until ctx is done.
 func pause(ctx context.Context, d time.Duration) error {
