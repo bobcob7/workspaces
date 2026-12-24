@@ -159,19 +159,20 @@ this.
 ## 5. Safe typing
 
 `Client.Send` keeps its signature. It types only when Claude Code says the
-session is idle **and** the screen shows an empty input box. Anything missing or
-unknown fails, and the message is held.
+session is idle or busy, with no `waitingFor`, **and** the screen shows an empty
+input box. Anything missing or unknown fails, and the message is held.
 
 ```
 1. list sessions again          gone -> ErrNoSession; waitingFor set -> ErrDialogOpen
 2. Trusted(session folder)      false                       -> ErrUntrusted
 3. attach from the config folder, never the session's folder
 4. wait up to 10 s for both     time is up                  -> ErrDialogOpen
-     status "idle" and no waitingFor (claude agents --json)
-     a ready screen
+     status "idle" or "busy" and no waitingFor (claude agents --json)
+     an empty input box, for 500 ms
 5. paste the message (always as a bracketed paste, no Enter)
 6. wait up to 2 s for the box to hold the message           -> ErrDialogOpen
-7. list sessions again          not idle, or waitingFor set -> ErrDialogOpen
+7. list sessions again          status unknown, or waitingFor set -> ErrDialogOpen
+   and look at the box again    it no longer holds the message -> ErrDialogOpen
 8. Enter
 9. wait up to 15 s for the transcript to record it          -> ErrNotDelivered
 ```
@@ -181,16 +182,17 @@ not Ctrl-U: it would go to whatever is on the screen.
 
 Today `Send` types after 10 s whatever is on the screen. **That fallback is
 removed**: when the time is up, nothing is typed. A stopped session is woken by
-the attach, so only step 4 can require `idle` of it.
+the attach, so only step 4 can require a status of it.
 
 ```go
 // DialogError is ErrDialogOpen with what was seen.
-type DialogError struct{ Waiting string } // waitingFor, "busy", or "unrecognised screen"
+type DialogError struct{ Waiting string } // waitingFor, or what else was wrong
 
 func (e *DialogError) Is(target error) bool { return target == ErrDialogOpen }
 ```
 
-A busy session is refused too, although Claude Code would queue the message.
+A busy session is typed into: Claude Code queues the message, and refusing it
+would break `ws send` and the app's reply box while an agent works.
 
 **Why both checks.** The status alone says `idle` for a person's half-typed
 draft, for `!` shell mode (where typed text runs as a command), and often while
@@ -198,19 +200,27 @@ the screen still shows "Session is starting". The screen alone can't be trusted:
 every dialog captured draws a `❯`. At a permission or plan prompt the box even
 shows pasted text, which is why step 7 asks again.
 
-**The screen.** What `claude attach` draws goes through
+**The screen.** Operating system commands, such as the window title, are
+dropped first: `x/vt` 0.1.2 ends one at the byte `0x9C` inside `✳` and draws the
+rest of the title into the input box. What `claude attach` draws then goes through
 `vt.NewEmulator(ptyCols, ptyRows)`. The emulator answers terminal queries, such
 as the cursor position, through its own `Read`; those answers must be drained,
 and they are not sent to Claude, as today. A test proves a query doesn't block.
 
-`classify` takes the screen's lines and the cursor's row, and returns
+`classifyScreen` takes the screen's lines, with dim text blanked, and the
+cursor's row, and returns
 `screenReady`, `screenTyped` or `screenOther`:
 
 - The block that holds the cursor starts with `❯` and lies between two
-  full-width rules of `─`.
+  full-width rules of `─`. The rule above may end in the session's title, as in
+  `──── ok ─`.
 - `screenReady` if that box has only the glyph, or only dim placeholder text.
 - `screenTyped` if the box isn't empty.
-- Everything else, including an empty screen, is `screenOther`.
+- Everything else, including an empty screen, is `screenOther`. A starting
+  session draws its rules and `❯` dim, so it is one.
+
+Dialog hints are lower case (`esc to cancel`). A signed-out session shows an
+empty box with a dim placeholder, so it reads as ready.
 
 The rule was tried with a prototype in another emulator. **[T1]** records real
 screens into `internal/claude/testdata/screens/<name>.raw`, and the test runs
@@ -227,11 +237,13 @@ transcript inside `<pasted_content>`; where the limit lies between is unknown.
 So:
 
 - Step 6 accepts the box holding the message (white space ignored), or nothing
-  but one paste placeholder. The box was empty before the paste.
-- `Recorded` also accepts an entry that is exactly the message inside the
-  `<pasted_content>` wrapper. The wrapper's exact form is taken from a real
-  transcript, not guessed. Without this a delivered message is reported as
-  `ErrNotDelivered` and typed again.
+  but one paste placeholder, `[Pasted text #1]` or `[Pasted text #2 +30 lines]`.
+  The box was empty before the paste.
+- `Recorded` also accepts an entry, typed or queued, that is exactly the message
+  inside `<pasted_content id="877f">\n…\n</pasted_content id="877f">`. A
+  `<pasted_content` in the message is stored there as `<\pasted_content`.
+  Without this a delivered message is reported as `ErrNotDelivered` and typed
+  again.
 
 **The race that remains.** Nothing makes step 7 and Enter one action.
 
