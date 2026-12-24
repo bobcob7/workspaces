@@ -3,8 +3,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"io"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,14 +11,18 @@ import (
 	"github.com/bobcob7/workspaces/internal/review"
 	"github.com/bobcob7/workspaces/internal/review/bundle"
 	"github.com/bobcob7/workspaces/internal/review/collect"
+	"github.com/bobcob7/workspaces/internal/review/history"
 	"github.com/bobcob7/workspaces/internal/review/store"
 )
 
 // maxTitle is how much of a withdrawn finding's first line is kept, and
 // maxPrinted how much of each piece of outside text the text report prints.
+// maxListed is how many withdrawn, and how many lowered, findings a profile
+// lists, so that they can't crowd the findings out of a remote report page.
 const (
 	maxTitle   = 200
 	maxPrinted = 200
+	maxListed  = 50
 )
 
 // reviewPriorJSON is a finding's link to an earlier one (ADR 0099).
@@ -78,9 +80,17 @@ func (a *App) addPriors(ctx context.Context, subject *reviewSubject, result *col
 			continue
 		}
 		if found {
-			p.Withdrawn, p.Lowered = compareDraft(draft, final)
+			withdrawn, lowered := compareDraft(draft, final)
+			p.Withdrawn, p.WithdrawnOmitted = capped(withdrawn)
+			p.Lowered, p.LoweredOmitted = capped(lowered)
 		}
 	}
+}
+
+// capped is the first maxListed of list, and how many it left out.
+func capped[T any](list []T) ([]T, int) {
+	n := min(len(list), maxListed)
+	return list[:n], len(list) - n
 }
 
 // currentSubmissions is the record of each profile's current submission. Its
@@ -152,29 +162,8 @@ func firstDraft(ctx context.Context, st *store.Store, subject *reviewSubject, en
 	if first == nil {
 		return nil, false, nil
 	}
-	doc, err = readDraft(first.Path)
+	doc, err = history.ReadReview(first.Path)
 	return doc, err == nil, err
-}
-
-// readDraft parses the draft at path, refusing one over store.MaxReviewSize.
-func readDraft(path string) (*review.Document, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	data, err := io.ReadAll(io.LimitReader(f, store.MaxReviewSize+1))
-	if err != nil {
-		return nil, fmt.Errorf("reading %s: %w", path, err)
-	}
-	if len(data) > store.MaxReviewSize {
-		return nil, fmt.Errorf("%s is over %d bytes", path, store.MaxReviewSize)
-	}
-	doc, err := review.Parse(data)
-	if err != nil {
-		return nil, fmt.Errorf("parsing %s: %w", path, err)
-	}
-	return doc, nil
 }
 
 // compareDraft lists the findings of draft that final dropped, and those it
@@ -289,8 +278,14 @@ func historySection(report *reviewReportJSON) string {
 		for _, w := range p.Withdrawn {
 			b.WriteString("- " + name + printedText(w.ID) + " withdrawn (priority " + strconv.Itoa(w.Priority) + "): `" + printedText(w.Title) + "`\n")
 		}
+		if p.WithdrawnOmitted > 0 {
+			b.WriteString("- " + name + " " + strconv.Itoa(p.WithdrawnOmitted) + " more withdrawn findings left out\n")
+		}
 		for _, l := range p.Lowered {
 			b.WriteString("- " + name + printedText(l.ID) + " lowered from priority " + strconv.Itoa(l.From) + " to " + strconv.Itoa(l.To) + "\n")
+		}
+		if p.LoweredOmitted > 0 {
+			b.WriteString("- " + name + " " + strconv.Itoa(p.LoweredOmitted) + " more lowered findings left out\n")
 		}
 	}
 	if b.Len() == 0 {

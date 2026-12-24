@@ -350,6 +350,9 @@ type reviewProfileJSON struct {
 	// the current submission dropped, or gave a lower priority.
 	Withdrawn []withdrawnFindingJSON `json:"withdrawn"`
 	Lowered   []loweredFindingJSON   `json:"lowered"`
+	// WithdrawnOmitted and LoweredOmitted count what those lists left out.
+	WithdrawnOmitted int `json:"withdrawn_omitted"`
+	LoweredOmitted   int `json:"lowered_omitted"`
 }
 
 type severityJSON struct {

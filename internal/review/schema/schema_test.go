@@ -128,6 +128,7 @@ func TestValidateReportsOneFailurePerPriorFault(t *testing.T) {
 		{name: "a bad relation", prior: `{` + ref + `,"relation":"again"}`, path: "/comments/0/prior/relation", field: "relation"},
 		{name: "an unknown key", prior: `{` + ref + `,"relation":"repeats","note":"x"}`, path: "/comments/0/prior", field: ""},
 		{name: "a missing ref", prior: `{"relation":"repeats"}`, path: "/comments/0/prior", field: "comments.prior.ref"},
+		{name: "a missing relation", prior: `{` + ref + `}`, path: "/comments/0/prior", field: "relation"},
 		{name: "a malformed ref", prior: `{"ref":"main","relation":"repeats"}`, path: "/comments/0/prior/ref", field: "comments.prior.ref"},
 		{name: "not an object", prior: `"9219c68"`, path: "/comments/0/prior", field: "prior"},
 		{name: "a long why_now", prior: `{` + ref + `,"relation":"repeats","why_now":"` + strings.Repeat("w", 1001) + `"}`, path: "/comments/0/prior/why_now", field: "why_now"},

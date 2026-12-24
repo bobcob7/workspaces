@@ -274,7 +274,7 @@ func choose(q *Query, snap *store.Snapshot) []submission {
 // to its number, and may not have written the next one yet, so it is read
 // where it went.
 func readListed(f store.File, n int) (*review.Document, error) {
-	doc, err := read(f.Path)
+	doc, err := ReadReview(f.Path)
 	if !f.Current() {
 		return doc, err
 	}
@@ -283,12 +283,12 @@ func readListed(f store.File, n int) (*review.Document, error) {
 	if _, statErr := os.Lstat(moved); statErr != nil {
 		return doc, err
 	}
-	return read(moved)
+	return ReadReview(moved)
 }
 
-// read parses the stored review at path, refusing one over store.MaxReviewSize before
-// reading it.
-func read(path string) (*review.Document, error) {
+// ReadReview parses the stored review or draft at path, refusing what isn't a
+// regular file of at most store.MaxReviewSize before reading it.
+func ReadReview(path string) (*review.Document, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, err

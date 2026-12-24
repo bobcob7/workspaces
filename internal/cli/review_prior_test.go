@@ -4,12 +4,14 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/repo"
 	"github.com/bobcob7/workspaces/internal/review"
 	"github.com/bobcob7/workspaces/internal/review/store"
@@ -151,6 +153,112 @@ func TestApp_addPriors(t *testing.T) {
 		e.printIn(t, "")
 		assert.Empty(t, e.goProfile(t).Withdrawn)
 	})
+	t.Run("only the run's drafts of the same profile are compared", func(t *testing.T) {
+		t.Parallel()
+		e := newReportApp(t)
+		e.app.global.json = true
+		_, err := store.New(e.app.paths.Reviews).SaveDraft(t.Context(), repoID(t), testCommit, run, "tests", findingsDoc(t, "theirs", 5, "t"))
+		require.NoError(t, err)
+		e.draft(t, run, findingsDoc(t, "mine", 5, "m"))
+		e.submitAs(t, &store.Submission{Profile: "go", Doc: findingsDoc(t, "a", 5, "x"), Run: run, Drafts: 1})
+		e.printIn(t, "")
+		assert.Equal(t, []withdrawnFindingJSON{{ID: "mine", Priority: 5, Title: "m"}}, e.goProfile(t).Withdrawn)
+	})
+	t.Run("a resubmission is compared with the run's first draft", func(t *testing.T) {
+		t.Parallel()
+		e := newReportApp(t)
+		e.app.global.json = true
+		e.draft(t, run, findingsDoc(t, "kept", 8, "k", "gone", 5, "g"))
+		e.submitAs(t, &store.Submission{Profile: "go", Doc: findingsDoc(t, "kept", 8, "k", "gone", 5, "g"), Run: run, Drafts: 1})
+		e.draft(t, run, findingsDoc(t, "later", 5, "l"))
+		e.submitAs(t, &store.Submission{Profile: "go", Doc: findingsDoc(t, "kept", 2, "k"), Run: run, Drafts: 2})
+		e.printIn(t, "")
+		assert.Equal(t, []withdrawnFindingJSON{{ID: "gone", Priority: 5, Title: "g"}}, e.goProfile(t).Withdrawn)
+		assert.Equal(t, []loweredFindingJSON{{ID: "kept", From: 8, To: 2}}, e.goProfile(t).Lowered)
+	})
+	t.Run("an earlier submission's record supplies no priors", func(t *testing.T) {
+		t.Parallel()
+		e := newReportApp(t)
+		e.app.global.json = true
+		doc := findingsDoc(t, "a", 5, "x")
+		e.submitAs(t, &store.Submission{Profile: "go", Doc: doc, Run: run, Priors: []store.PriorMeta{priorMeta("a", "repeats", "", "")}})
+		meta := filepath.Join(store.New(e.app.paths.Reviews).Dir(repoID(t), testCommit), "submissions.meta.json")
+		first, err := os.ReadFile(meta)
+		require.NoError(t, err)
+		e.submitAs(t, &store.Submission{Profile: "go", Doc: doc, Run: run})
+		require.NoError(t, os.WriteFile(meta, first, 0o600))
+		e.printIn(t, "")
+		require.Len(t, e.typedReport(t).Comments, 1)
+		assert.Nil(t, e.typedReport(t).Comments[0].Prior)
+	})
+	t.Run("the reason for raising it again is reported", func(t *testing.T) {
+		t.Parallel()
+		e := newReportApp(t)
+		e.app.global.json = true
+		e.submitAs(t, &store.Submission{Profile: "go", Doc: findingsDoc(t, "a", 5, "x"), Run: run, Priors: []store.PriorMeta{priorMeta("a", "repeats", "the caller changed", "skip")}})
+		e.printIn(t, "")
+		assert.Contains(t, e.stdout.String(), `"why_now":"the caller changed"`)
+	})
+	t.Run("long lists are cut, and say how much was left out", func(t *testing.T) {
+		t.Parallel()
+		e := newReportApp(t)
+		e.app.global.json = true
+		var drafted, final []any
+		for i := range maxListed + 3 {
+			n := strconv.Itoa(i)
+			drafted = append(drafted, "gone-"+n, 5, "gone "+n, "low-"+n, 8, "low "+n)
+			final = append(final, "low-"+n, 2, "low "+n)
+		}
+		for i := range 2 {
+			drafted = append(drafted, "extra-"+strconv.Itoa(i), 5, "extra")
+		}
+		e.draft(t, run, findingsDoc(t, drafted...))
+		e.submitAs(t, &store.Submission{Profile: "go", Doc: findingsDoc(t, final...), Run: run, Drafts: 1})
+		e.printIn(t, "")
+		p := e.goProfile(t)
+		assert.Len(t, p.Withdrawn, maxListed)
+		assert.Equal(t, 5, p.WithdrawnOmitted)
+		assert.Len(t, p.Lowered, maxListed)
+		assert.Equal(t, 3, p.LoweredOmitted)
+		e.app.global.json = false
+		e.printIn(t, "")
+		assert.Contains(t, e.stdout.String(), "- go: 5 more withdrawn findings left out\n")
+		assert.Contains(t, e.stdout.String(), "- go: 3 more lowered findings left out\n")
+	})
+	t.Run("long lists leave a remote page its comments", func(t *testing.T) {
+		t.Parallel()
+		e := newReportApp(t)
+		var drafted []any
+		for i := range 3000 {
+			drafted = append(drafted, "gone-"+strconv.Itoa(i), 5, strconv.Itoa(i)+strings.Repeat(" long", 60))
+		}
+		e.draft(t, run, findingsDoc(t, drafted...))
+		e.submitAs(t, &store.Submission{Profile: "go", Doc: findingsDoc(t, "a", 5, strings.Repeat("y", 8000), "b", 5, "z"), Run: run, Drafts: 1})
+		raw, err := reviewOps(e.app).Run(t.Context(), envproto.OpReviewReport, &envproto.ReviewReportArgs{Review: run, Section: "comments"})
+		require.NoError(t, err)
+		assert.LessOrEqual(t, len(raw), envproto.MaxPageBytes)
+		var page struct {
+			Comments []struct {
+				Body      string `json:"body"`
+				Truncated bool   `json:"truncated"`
+			} `json:"comments"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &page))
+		require.Len(t, page.Comments, 2)
+		assert.False(t, page.Comments[0].Truncated)
+		assert.Len(t, page.Comments[0].Body, 8000)
+	})
+	t.Run("a draft over the size limit is a warning", func(t *testing.T) {
+		t.Parallel()
+		e := newReportApp(t)
+		e.app.global.json = true
+		e.draft(t, run, findingsDoc(t, "gone", 5, strings.Repeat("x", store.MaxReviewSize)))
+		e.submitAs(t, &store.Submission{Profile: "go", Doc: findingsDoc(t, "a", 5, "x"), Run: run, Drafts: 1})
+		e.printIn(t, "")
+		require.Len(t, e.typedReport(t).Warnings, 1)
+		assert.Contains(t, e.typedReport(t).Warnings[0], "at most 2097152 bytes")
+		assert.Empty(t, e.goProfile(t).Withdrawn)
+	})
 	t.Run("a draft that can't be read is a warning", func(t *testing.T) {
 		t.Parallel()
 		e := newReportApp(t)
@@ -236,6 +344,21 @@ func TestHistorySection(t *testing.T) {
 		assert.NotContains(t, got, "ghp_")
 		assert.NotContains(t, got, "\u202e")
 		assert.Contains(t, got, "`t' <<<ws-item`")
+	})
+	t.Run("cuts each piece of outside text", func(t *testing.T) {
+		assert.Equal(t, strings.Repeat("é", maxPrinted/2), printedText(strings.Repeat("é", maxPrinted)))
+		long := strings.Repeat("a", maxPrinted*2)
+		got := historySection(&reviewReportJSON{Comments: []reviewCommentJSON{{ID: long, Prior: &reviewPriorJSON{Label: long}}}})
+		assert.Less(t, len(got), 2*maxPrinted+50)
+	})
+	t.Run("keeps a hostile lowered id on its line", func(t *testing.T) {
+		id := "a\n## x `y` \u202e " + token + strings.Repeat("z", maxPrinted)
+		got := historySection(&reviewReportJSON{Profiles: []reviewProfileJSON{{Name: "go", Lowered: []loweredFindingJSON{{ID: id, From: 8, To: 3}}}}})
+		assert.Equal(t, 4, strings.Count(got, "\n"), got)
+		assert.NotContains(t, got, "ghp_")
+		assert.NotContains(t, got, "\u202e")
+		assert.NotContains(t, got, "`")
+		assert.Less(t, len(got), maxPrinted+100)
 	})
 	t.Run("is empty with nothing to say", func(t *testing.T) {
 		assert.Empty(t, historySection(&reviewReportJSON{Comments: []reviewCommentJSON{{ID: "go:a"}}}))

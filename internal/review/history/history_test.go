@@ -454,3 +454,18 @@ func TestHistory_InheritedSkip(t *testing.T) {
 		assert.False(t, ok)
 	})
 }
+
+func TestReadReview(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "go.1.json")
+	require.NoError(t, os.WriteFile(path, []byte(`{}`), 0o600))
+	_, err := ReadReview(path)
+	require.NoError(t, err)
+	link := filepath.Join(dir, "link.json")
+	require.NoError(t, os.Symlink(path, link))
+	for _, notAFile := range []string{link, dir} {
+		_, err = ReadReview(notAFile)
+		assert.ErrorContains(t, err, "isn't a file of at most", notAFile)
+	}
+}
