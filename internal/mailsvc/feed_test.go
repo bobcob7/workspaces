@@ -124,6 +124,8 @@ func TestServiceFeed(t *testing.T) {
 		assert.Equal(t, mailapi.ItemBlockedAction, by[theirs.ID].Type)
 		assert.Equal(t, &mailapi.FeedBlocked{Command: "rm", Allow: true}, by[theirs.ID].Blocked)
 		assert.Equal(t, mailapi.ItemLoopBlocked, by[loop.ID].Type)
+		assert.Equal(t, "deps", by[loop.ID].Loop)
+		assert.Empty(t, by[mine.ID].Loop)
 		assert.Equal(t, &mailapi.FeedUntrusted{Directory: "/d", Reason: "no"}, by[dir.ID].Untrusted)
 	})
 	t.Run("cuts a long body and title on a character boundary", func(t *testing.T) {
@@ -162,6 +164,7 @@ func TestServiceFeed(t *testing.T) {
 		require.Len(t, got, 1)
 		assert.Equal(t, mailapi.ViaChild, got[0].Via)
 		assert.Equal(t, "kid", got[0].Workspace)
+		assert.Equal(t, "boss", got[0].ParentName)
 		_, err = f.svc.Reply(t.Context(), thePerson, reply)
 		require.NoError(t, err)
 		got = f.feed(t).Items
@@ -188,8 +191,13 @@ func TestServiceFeed(t *testing.T) {
 		for state, want := range map[mail.State]string{
 			mail.StateHeld: mailapi.DeliveryHeld, mail.StateDelivered: mailapi.DeliveryNotified, mail.StateRead: mailapi.DeliveryRead,
 		} {
-			require.NoError(t, f.mem.receipt(t.Context(), "boss", mail.Receipt{ID: sent.ID, State: state}))
+			detail := ""
+			if state == mail.StateHeld {
+				detail = "the agent is busy"
+			}
+			require.NoError(t, f.mem.receipt(t.Context(), "boss", mail.Receipt{ID: sent.ID, State: state, Detail: detail}))
 			assert.Equal(t, want, f.feed(t).Items[0].Answer.Delivery)
+			assert.Equal(t, detail, f.feed(t).Items[0].Answer.HeldReason)
 		}
 	})
 	t.Run("open items come first, then newest, and old closed items drop off", func(t *testing.T) {
@@ -220,6 +228,67 @@ func TestServiceFeed(t *testing.T) {
 		require.Len(t, f.feed(t).Items, 1)
 		delete(f.tree.parents, "kid")
 		assert.Empty(t, f.feed(t).Items)
+	})
+	t.Run("an item not found while a tree can't be read is not no_message", func(t *testing.T) {
+		f := newFeedFixture(t)
+		q := f.tells(mail.Message{Body: "x"})
+		f.store.QueryFunc = func(ctx context.Context, root string, query mail.Query) ([]mail.Entry, error) {
+			if root == "boss" {
+				return nil, errors.New("damaged")
+			}
+			return f.mem.query(ctx, root, query)
+		}
+		_, err := f.svc.Item(t.Context(), thePerson, mailapi.ItemRequest{ID: q.ID})
+		assertCode(t, err, mailapi.CodeInternal)
+	})
+	t.Run("long answers and many items keep the feed well under 16 MiB", func(t *testing.T) {
+		f := newFeedFixture(t)
+		long := strings.Repeat("\x01", mail.MaxBodyBytes)
+		for range maxClosedItems {
+			q := f.tells(mail.Message{Kind: mail.KindQuestion, Body: long})
+			_, err := f.svc.Reply(t.Context(), thePerson, mailapi.ReplyRequest{ID: q.ID, Body: long, Workspace: "boss"})
+			require.NoError(t, err)
+		}
+		got := f.feed(t)
+		require.NotEmpty(t, got.Items)
+		assert.Len(t, got.Items[0].Answer.Text, maxFeedBodyBytes)
+		assert.True(t, got.Items[0].Truncated)
+		size := func(feed mailapi.Feed) int {
+			b, err := json.Marshal(feed)
+			require.NoError(t, err)
+			return len(b)
+		}
+		assert.Less(t, size(got), maxFeedBytes+1024)
+		for range 1000 {
+			f.tells(mail.Message{Body: long})
+		}
+		got = f.feed(t)
+		assert.Len(t, got.Items, 1000, "every open item is listed, the closed ones make room")
+		assert.Empty(t, got.Items[999].Body)
+		assert.True(t, got.Items[999].Truncated)
+		assert.Less(t, size(got), hardFeedBytes+1024)
+	})
+	t.Run("open items past the hard limit are counted in a warning", func(t *testing.T) {
+		f := newFeedFixture(t)
+		subject := strings.Repeat("\x01", maxTitleChars)
+		for range 14000 {
+			f.mem.addIn("boss", mail.Message{
+				Kind: mail.KindNote, From: mail.Party{Kind: mail.PartyAgent, Workspace: "boss"},
+				To: mail.Party{Kind: mail.PartyPerson}, Subject: subject, Body: "x",
+			}, mail.StateQueued)
+		}
+		f.store.QueryFunc = func(ctx context.Context, root string, q mail.Query) ([]mail.Entry, error) {
+			if root != "boss" || q.Party == "" {
+				return nil, nil
+			}
+			return f.mem.query(ctx, root, q)
+		}
+		got := f.feed(t)
+		require.Len(t, got.Warnings, 1)
+		assert.Contains(t, got.Warnings[0], "aren't listed")
+		b, err := json.Marshal(got)
+		require.NoError(t, err)
+		assert.Less(t, len(b), hardFeedBytes+1024)
 	})
 	t.Run("an unreadable tree is a warning, not a failure", func(t *testing.T) {
 		f := newFeedFixture(t)

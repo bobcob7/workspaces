@@ -75,6 +75,7 @@ launchd job; it prints text only.
 | A named workspace still being handed to its session         | `workspace_busy`      | 4    |
 | Claude Code lists its session in another directory          | `session_mismatch`    | 4    |
 | A message wasn't recorded in the transcript within 15 s     | `claude_failed`       | 1    |
+| A session isn't at an empty prompt, such as with a dialog open; it isn't counted as a try | `session_dialog_open` | 1 |
 
 ## Examples
 

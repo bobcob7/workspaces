@@ -388,9 +388,6 @@ behind a username and password (`ws-online`, feature `online`). See
   `~/.local/bin`, `~/go/bin`, `/opt/homebrew/bin`, and `/usr/local/bin`.
 - For Reviews, the GitHub CLI (`gh`) signed in (`gh auth login`); the
   Reviews section says what to run if it isn't.
-- The workspace root trusted in Claude Code once (see
-  [`ws claude`](../docs/tools/ws-claude.md#trust)); the New agent dialog
-  says how if it isn't.
 - To build: Rust 1.90+, Node.js 22.12+ (the tests need it), and Tauri's
   [system dependencies](https://tauri.app/start/prerequisites/).
 

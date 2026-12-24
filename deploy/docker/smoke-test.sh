@@ -89,16 +89,21 @@ docker exec "$name" test -x /home/ws/.local/bin/claude || fail "claude is not in
 
 # The server must not pass the login secret to the processes it starts. Scan
 # the children of ws-online (not PID 1, which is tini) and print the names of
-# any login variables they hold, never their values. NO_SERVER and NO_CHILD
-# mean that there was nothing to scan, which is a failure too.
-leaked="$(docker exec "$name" sh -c '
+# their variables, never the values. SCANNED marks an environment that was
+# read; without one nothing was checked, which is a failure too, as is a scan
+# that didn't run. A child that has since exited reads as empty or not at all.
+scan="$(docker exec "$name" sh -c '
   server="$(pgrep -x ws-online)" || { echo NO_SERVER; exit; }
   children="$(pgrep -P "$server")" || { echo NO_CHILD; exit; }
   for p in $children; do
-    tr "\000" "\n" < "/proc/$p/environ" | cut -d= -f1
+    names="$(tr "\000" "\n" < "/proc/$p/environ" | cut -d= -f1)"
+    [ -z "$names" ] || printf "SCANNED\n%s\n" "$names"
   done
-' | grep -xE 'NO_SERVER|NO_CHILD|WS_ONLINE_PASSWORD|WS_ONLINE_PASSWORD_HASH' || true)"
-[[ -z "$leaked" ]] || fail "login variable check of the server's child processes: $(tr '\n' ' ' <<<"$leaked")"
+')" || fail "could not scan the environment of the server's child processes"
+grep -qx SCANNED <<<"$scan" \
+  || fail "no environment of a server child process was read: $(grep -xE 'NO_SERVER|NO_CHILD' <<<"$scan" || true)"
+leaked="$(grep -xE 'WS_ONLINE_PASSWORD|WS_ONLINE_PASSWORD_HASH' <<<"$scan" || true)"
+[[ -z "$leaked" ]] || fail "a server child process has the login variables: $(tr '\n' ' ' <<<"$leaked")"
 
 # Recreate: remove the container and start a new one on the same volumes.
 docker exec "$name" sh -c 'mkdir -p /home/ws/.claude && echo "{\"smoke\":true}" > /home/ws/.claude/settings.json && echo marker > /home/ws/.local/bin/marker' \

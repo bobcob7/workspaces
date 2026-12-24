@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
+	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // maxSettingsBytes is the longest inline --settings value ws accepts.
@@ -59,6 +62,93 @@ func SplitSettings(args []string) (map[string]any, []string, error) {
 		return nil, nil, settingsErr("no value after --settings")
 	}
 	return caller, rest, nil
+}
+
+// maxInstructionsBytes is the largest --append-system-prompt-file ws reads.
+const maxInstructionsBytes = 65536
+
+// ErrInstructionsArg means an appended system prompt among the caller's
+// arguments can't be taken.
+var ErrInstructionsArg = errors.New("--append-system-prompt through ws takes a text, and --append-system-prompt-file a regular file of at most 64 KiB")
+
+// SplitInstructions removes --append-system-prompt and
+// --append-system-prompt-file (as "--flag v" or "--flag=v") before any "--"
+// from args, and returns their texts joined by blank lines, in order, and the
+// rest of args. readFile reads a named file.
+func SplitInstructions(args []string, readFile func(string) ([]byte, error)) (text string, rest []string, err error) {
+	const inline, file = "--append-system-prompt", "--append-system-prompt-file"
+	wanted := ""
+	rest = make([]string, 0, len(args))
+	for i, arg := range args {
+		var flag, value string
+		name, after, hasValue := strings.Cut(arg, "=")
+		switch {
+		case wanted != "":
+			flag, value, wanted = wanted, arg, ""
+		case arg == "--":
+			return text, append(rest, args[i:]...), nil
+		case arg == inline || arg == file:
+			wanted = arg
+			continue
+		case hasValue && (name == inline || name == file):
+			flag, value = name, after
+		default:
+			rest = append(rest, arg)
+			continue
+		}
+		if flag == file {
+			data, err := readFile(value)
+			if err != nil {
+				return "", nil, fmt.Errorf("%w: %w", ErrInstructionsArg, err)
+			}
+			value = string(data)
+		}
+		text = joinInstructions(text, value)
+	}
+	if wanted != "" {
+		return "", nil, fmt.Errorf("%w: no value after %s", ErrInstructionsArg, wanted)
+	}
+	return text, rest, nil
+}
+
+// joinInstructions is a and b with a blank line between them, or the one that
+// isn't empty.
+func joinInstructions(a, b string) string {
+	if a == "" || b == "" {
+		return a + b
+	}
+	return a + "\n\n" + b
+}
+
+// instructionsReader reads a regular file of at most maxInstructionsBytes,
+// taking a relative path from dir, as claude running there would.
+func instructionsReader(dir string) func(string) ([]byte, error) {
+	return func(path string) (data []byte, err error) {
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(dir, path)
+		}
+		// O_NONBLOCK so that opening a FIFO doesn't wait for a writer.
+		f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { err = errors.Join(err, f.Close()) }()
+		info, err := f.Stat()
+		if err != nil {
+			return nil, err
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("%s isn't a regular file", path)
+		}
+		data, err = io.ReadAll(io.LimitReader(f, maxInstructionsBytes+1))
+		if err != nil {
+			return nil, err
+		}
+		if len(data) > maxInstructionsBytes {
+			return nil, fmt.Errorf("%s is over %d bytes", path, maxInstructionsBytes)
+		}
+		return data, nil
+	}
 }
 
 // decodeSettings decodes one inline JSON object value.

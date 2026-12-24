@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -125,6 +126,15 @@ func (f *typistFixture) follow(t *testing.T, d time.Duration) {
 	}
 }
 
+// detail is why the answer id is held.
+func (f *typistFixture) detail(t *testing.T, id string) string {
+	t.Helper()
+	got, err := f.store.Query(t.Context(), "boss", mail.Query{ID: id})
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	return got[0].Detail
+}
+
 // receipts counts the receipts of state for id in the log.
 func (f *typistFixture) receipts(t *testing.T, id string, state mail.State) int {
 	t.Helper()
@@ -196,6 +206,7 @@ func TestTypist(t *testing.T) {
 		assert.Len(t, f.typer.got(), 10)
 		assert.Equal(t, mail.StateHeld, f.state(t, a))
 		assert.Equal(t, 1, f.receipts(t, a, mail.StateHeld))
+		assert.Equal(t, "a dialog is open", f.detail(t, a))
 		assert.True(t, f.typist.Pending())
 		f.typer.err = nil
 		f.follow(t, 10*time.Minute)
@@ -274,10 +285,134 @@ func TestTypist_Run(t *testing.T) {
 	f := newTypistFixture(t)
 	f.clock.set(testNow)
 	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan error, 1)
-	go func() { done <- f.typist.Run(ctx) }()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f.typist.Run(ctx)
+	}()
 	f.answer(t, "kid", personParty(), "yes")
 	require.Eventually(t, f.typist.Pending, 5*time.Second, time.Millisecond, "a write must wake the typist")
 	cancel()
-	require.NoError(t, <-done)
+	<-done
+}
+
+// funcTyper is a Typer that does what the test says.
+type funcTyper func(ctx context.Context, workspace string) error
+
+func (f funcTyper) Type(ctx context.Context, workspace, _ string) error { return f(ctx, workspace) }
+
+// failingStore is a mailbox whose queries fail while broken is set.
+type failingStore struct {
+	Store
+	broken bool
+}
+
+func (s *failingStore) Query(ctx context.Context, root string, q mail.Query) ([]mail.Entry, error) { //nolint:gocritic // hugeParam: the signature of mail.Store.
+	if s.broken && root == "boss" {
+		return nil, errors.New("damaged")
+	}
+	return s.Store.Query(ctx, root, q) //nolint:wrapcheck // a test.
+}
+
+func TestTypist_guards(t *testing.T) {
+	t.Parallel()
+	unread := refusal{reason: "Claude didn't record it"}
+	for name, breakIt := range map[string]func(*typistFixture, *failingStore, *fakeTree, bool){
+		"an unreadable mailbox": func(_ *typistFixture, s *failingStore, _ *fakeTree, broken bool) { s.broken = broken },
+		"a failed listing": func(_ *typistFixture, _ *failingStore, tree *fakeTree, broken bool) {
+			tree.snapshotErr = nil
+			if broken {
+				tree.snapshotErr = errors.New("disk")
+			}
+		},
+	} {
+		t.Run(name+" forgets no tries, and the notice stays pending", func(t *testing.T) {
+			t.Parallel()
+			f := newTypistFixture(t)
+			store, tree := &failingStore{Store: f.disk}, newTree()
+			f.store = NewNotifyingStore(store)
+			f.typist = NewTypist(f.store, tree, f.typer, f.clock.Now, slog.New(slog.DiscardHandler))
+			f.answer(t, "kid", personParty(), "yes")
+			f.typer.err = unread
+			f.at(t, 5*time.Second)
+			f.at(t, 6*time.Minute)
+			require.Len(t, f.typer.got(), 2)
+			breakIt(f, store, tree, true)
+			f.at(t, 7*time.Minute)
+			assert.True(t, f.typist.Pending())
+			breakIt(f, store, tree, false)
+			f.follow(t, time.Hour)
+			assert.Len(t, f.typer.got(), 3)
+			assert.False(t, f.typist.Pending())
+		})
+	}
+	t.Run("a newer answer's attempt is no try of an older one that isn't due", func(t *testing.T) {
+		t.Parallel()
+		f := newTypistFixture(t)
+		_, a := f.answer(t, "kid", personParty(), "one")
+		f.typer.err = unread
+		f.at(t, 5*time.Second)
+		for i := range 2 {
+			f.clock.set(testNow.Add(time.Duration(i+1) * 10 * time.Second))
+			f.answer(t, "kid", personParty(), "more")
+			f.at(t, time.Duration(i+1)*10*time.Second+5*time.Second)
+		}
+		require.Len(t, f.typer.got(), 3)
+		assert.Equal(t, 1, f.typist.seen[awaitKey("boss", a)].tries)
+		assert.False(t, f.typist.seen[awaitKey("boss", a)].done)
+	})
+	t.Run("an answer to an agent on another machine is never typed", func(t *testing.T) {
+		t.Parallel()
+		f := newTypistFixture(t)
+		_, err := f.store.Append(t.Context(), "boss", mail.Message{
+			Kind: mail.KindAnswer, From: personParty(), To: mail.Party{Kind: mail.PartyAgent, Workspace: "kid", Environment: "box"}, Body: "yes",
+		})
+		require.NoError(t, err)
+		f.follow(t, time.Hour)
+		assert.Empty(t, f.typer.got())
+		assert.False(t, f.typist.Pending())
+	})
+	t.Run("an answer read while another workspace is typed to is not typed about", func(t *testing.T) {
+		t.Parallel()
+		f := newTypistFixture(t)
+		f.answer(t, "kid", personParty(), "one")
+		_, second := f.answer(t, "kid2", personParty(), "two")
+		var called []string
+		f.typist.typer = funcTyper(func(ctx context.Context, workspace string) error {
+			called = append(called, workspace)
+			return f.store.Receipt(ctx, "boss", mail.Receipt{ID: second, State: mail.StateRead, At: testNow})
+		})
+		f.at(t, 5*time.Second)
+		assert.Equal(t, []string{"kid"}, called)
+	})
+	t.Run("a session that hangs is given up after a limit", func(t *testing.T) {
+		t.Parallel()
+		f := newTypistFixture(t)
+		_, a := f.answer(t, "kid", personParty(), "yes")
+		synctest.Test(t, func(t *testing.T) {
+			f.typist.typer = funcTyper(func(ctx context.Context, _ string) error {
+				<-ctx.Done()
+				return ctx.Err()
+			})
+			f.clock.set(testNow.Add(5 * time.Second))
+			start := time.Now()
+			f.typist.look(t.Context())
+			assert.Equal(t, attemptLimit, time.Since(start))
+		})
+		assert.Equal(t, mail.StateHeld, f.state(t, a))
+	})
+	t.Run("a daemon that stops during an attempt records nothing", func(t *testing.T) {
+		t.Parallel()
+		f := newTypistFixture(t)
+		_, a := f.answer(t, "kid", personParty(), "yes")
+		ctx, cancel := context.WithCancel(t.Context())
+		f.typist.typer = funcTyper(func(context.Context, string) error {
+			cancel()
+			return unread
+		})
+		f.clock.set(testNow.Add(5 * time.Second))
+		f.typist.look(ctx)
+		assert.Equal(t, mail.StateQueued, f.state(t, a))
+		assert.Zero(t, f.typist.seen[awaitKey("boss", a)].tries)
+	})
 }

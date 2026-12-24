@@ -2,6 +2,8 @@ package daemon
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/bobcob7/workspaces/internal/mailapi"
@@ -12,10 +14,8 @@ import (
 // daemon that has stopped answering runs past it.
 const mailFeedCallSlack = 10 * time.Second
 
-// mailFeedTimeout bounds a feed call that waits waitMS milliseconds.
-func mailFeedTimeout(waitMS int64) time.Duration {
-	return time.Duration(waitMS)*time.Millisecond + mailFeedCallSlack
-}
+// ErrUnresponsive is a daemon that took a call and stopped answering it.
+var ErrUnresponsive = errors.New("the ws daemon stopped answering")
 
 // receiptAnswer is the answer to Mail.Receipt.
 type receiptAnswer struct {
@@ -101,12 +101,19 @@ func (c *Client) MailRemote(ctx context.Context, r mailapi.RemoteRequest) (maila
 }
 
 // MailFeed lists the person's feed, and with wait_ms blocks until it changes
-// (POST /v1/mail/feed). The call gives up mailFeedCallSlack after its wait.
+// (POST /v1/mail/feed). The call gives up mailFeedCallSlack after its wait,
+// with ErrUnresponsive.
 func (c *Client) MailFeed(ctx context.Context, r mailapi.FeedRequest) (mailapi.Feed, error) {
-	ctx, cancel := context.WithTimeout(ctx, mailFeedTimeout(r.WaitMS))
+	limit := time.Duration(r.WaitMS)*time.Millisecond + c.feedSlack
+	bounded, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	var out mailapi.Feed
-	err := c.do(ctx, "POST", "/v1/mail/feed", r, &out)
+	err := c.do(bounded, "POST", "/v1/mail/feed", r, &out)
+	// Our deadline, not the caller's: the daemon's fault. The cause isn't
+	// wrapped, or it would read as the caller giving up.
+	if err != nil && ctx.Err() == nil && errors.Is(bounded.Err(), context.DeadlineExceeded) {
+		err = fmt.Errorf("%w: no answer within %s: %s", ErrUnresponsive, limit, err.Error())
+	}
 	return out, err
 }
 

@@ -858,7 +858,7 @@ func (a *App) startAgent(ctx context.Context, ws *workspace.Workspace, args []st
 	if noPeerTools {
 		disallowed = claude.PeerTools()
 	}
-	started, err := a.claude.Start(ctx, claude.StartOptions{Dir: dir, Name: ws.ID, Args: args, ConfigDir: configDir, Env: extra, DisallowedTools: disallowed})
+	started, err := a.claude.Start(ctx, claude.StartOptions{Dir: dir, Name: ws.ID, Args: args, ConfigDir: configDir, Env: extra, DisallowedTools: disallowed, Instructions: sessionInstructions(ws)})
 	if err != nil {
 		a.removeWorkspace(ws.ID)
 		return claude.Started{}, a.startError(err, dir, trustErr)

@@ -87,13 +87,11 @@ func (a *App) runDaemonRun(ctx context.Context, origin string) error {
 	// The typist starts only once this daemon holds the lock, so a second
 	// daemon never types.
 	typist := mailsvc.NewTypist(store, a.daemonTree(log), sessionTyper{app: a}, time.Now, log)
-	runTypist := func(ctx context.Context) {
-		if runErr := typist.Run(ctx); runErr != nil {
-			log.ErrorContext(ctx, "typing notices for late answers", "error", runErr)
-		}
+	options := []daemon.ServeOption{daemon.WithMail(svc), daemon.WithPending(typist.Pending), daemon.WithBackground(typist.Run)}
+	if a.daemonIdle > 0 {
+		options = append(options, daemon.WithIdleLimit(a.daemonIdle))
 	}
-	err = daemon.Serve(daemon.WithVersion(ctx, a.version), paths, origin, sup, a.daemonEnvironments(log, &localMail{workspaces: a.workspaces, service: svc, store: store, now: a.now}), log,
-		daemon.WithMail(svc), daemon.WithPending(typist.Pending), daemon.WithBackground(runTypist))
+	err = daemon.Serve(daemon.WithVersion(ctx, a.version), paths, origin, sup, a.daemonEnvironments(log, &localMail{workspaces: a.workspaces, service: svc, store: store, now: a.now}), log, options...)
 	// A daemon that ends by a signal or the idle limit ends its headless
 	// sessions too; a stop request has already done it, and this is then a no-op.
 	sessions.Shutdown(context.WithoutCancel(ctx))

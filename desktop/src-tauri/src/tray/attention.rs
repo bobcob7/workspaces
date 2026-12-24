@@ -31,6 +31,8 @@ pub enum Attention {
     LoopItem,
     ActionBlocked,
     Untrusted,
+    /// The feed can't be read, so its items won't alert.
+    FeedUnreadable,
 }
 
 /// `needsInput` and `idle` need input (the Agents list's Needs input
@@ -103,7 +105,8 @@ pub fn snippet(entry: &Entry, attention: Attention) -> String {
         | Attention::Told
         | Attention::LoopItem
         | Attention::ActionBlocked
-        | Attention::Untrusted => [entry.detail.as_ref(), entry.intent.as_ref(), None],
+        | Attention::Untrusted
+        | Attention::FeedUnreadable => [entry.detail.as_ref(), entry.intent.as_ref(), None],
     };
     sources
         .into_iter()
@@ -409,6 +412,7 @@ pub(crate) mod testing {
             snapshot_stale: false,
             scope_parent: None,
             scope: None,
+            prompting: false,
         }
     }
 }

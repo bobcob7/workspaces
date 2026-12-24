@@ -149,7 +149,7 @@ Output is always JSON; `--json` changes nothing.
   "path": "/…/workspaces/fix-login-d8efb24f",
   "parent": "plan-auth-1a2b3c4d",
   "repos": [
-    {"id": "github.com/bobcob7/buff-bear", "path": ".",
+    {"id": "github.com/bobcob7/buff-bear", "path": "buff-bear",
      "ref": "main", "ref_kind": "branch", "commit": "3f2a9c1e4b…"}
   ],
   "warnings": [],
@@ -197,7 +197,7 @@ default), and `ws_runner` the model's endpoint for a `ws` child, else
 | Fetch or clone failed                                  | `fetch_failed`, `clone_failed`, `git_failed` | 1 |
 | `claude` isn't on `PATH`                               | `claude_missing`   | 1    |
 | `claude` is older than 2.1.337, with `--runner claude-headless` | `claude_too_old` | 1 |
-| Claude Code doesn't trust the workspace root           | `claude_untrusted` | 1    |
+| Claude Code refused the workspace directory as untrusted: `ws` couldn't trust it, or Claude Code didn't accept the trust | `claude_untrusted` | 1 |
 | Claude Code isn't signed in, with `--claude-config-dir workspace` | `claude_signed_out` | 1 |
 | `claude --bg` failed; `details.stderr` has its output  | `claude_failed`    | 1    |
 | `--env` or `--env-scope` names an environment outside your scope | `environment_out_of_scope` | 4 |
@@ -216,8 +216,12 @@ On `endpoint_unreachable`, `model_not_served`, `model_without_tools` or
 `daemon_unavailable`, tell a person, or spawn the child with `--runner
 claude`.
 
-On `claude_untrusted`, tell the person to run `claude` once in
-`details.directory` and accept the trust prompt.
+`ws` trusts every child's workspace in Claude Code itself, whether or not
+the workspaces root is trusted, but not a directory reached through a symlink
+below that root. On `claude_untrusted`, give a person the error message,
+which says why `ws` couldn't trust the directory or asks for a bug report.
+Don't ask them to run `claude` in `details.directory`: it is removed with the
+workspace.
 
 ## Examples
 

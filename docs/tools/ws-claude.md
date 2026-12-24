@@ -19,22 +19,25 @@ claude --bg -n <workspace id> --settings '{"worktree":{"bgIsolation":"none"}}' <
 ```
 
 The agent always starts in the workspace directory. With exactly one repo,
-that directory is the repo (cloned at its root, `"path": "."`), so Claude
-Code loads the repo's own `CLAUDE.md` and `.claude/` settings as a project.
-Claude Code keys trust on a repository's root and doesn't extend a parent's
-trust into it, so `ws` marks the workspace directory trusted in Claude
-Code's global config (`~/.claude.json`, or `$CLAUDE_CONFIG_DIR/.claude.json`)
-when it starts the agent, and again before every `ws restore`, `ws restart`
-and `ws continue`. It does so only when the workspace root is already
-trusted there, under Claude Code's own lock on that file, and changes
-nothing else in it. Trusting the repo lets its `.claude/settings.json` allow
-rules apply, so start agents only on repos you trust. `ws` records the trust
-it adds in `state/<id>/trust`, and takes it back when the workspace is
-removed, however that happens. If the root isn't trusted and Claude Code
-then refuses the directory, the agent fails with `claude_untrusted`; if the
-file can't be updated, `ws` warns, and the start fails with that error only
-if Claude Code then refuses the directory as untrusted
-([0091](../adrs/0091-session-in-workspace-directory.md)).
+the repo is in a subdirectory named after it, such as `buff-bear`
+(`"path": "buff-bear"`), and `ws` tells the agent so in an appended system
+prompt. Workspaces made before this version keep their layout
+([0100](../adrs/0100-single-repo-in-a-subfolder.md)).
+
+Because the repo is below the working directory, Claude Code loads only part
+of its configuration:
+
+- `CLAUDE.md` and its imports, `.claude/CLAUDE.md`, rules and
+  `CLAUDE.local.md` load once the agent reads or writes a file in the repo.
+- Its skills load only after the `Read` or `Write` tool has used a file
+  there.
+- Its settings (deny rules included), `env`, hooks, `.mcp.json`, slash
+  commands and agents never load
+  ([issue 203](https://github.com/bobcob7/workspaces/issues/203)).
+
+`ws` marks the workspace directory trusted in Claude Code's global config
+(`~/.claude.json`, or `$CLAUDE_CONFIG_DIR/.claude.json`) when it starts the
+agent, so no one has to accept a trust prompt. See [Trust](#trust).
 
 Everything after `--` goes to `claude` unchanged: the prompt, and options
 such as `--model` or `--permission-mode`. The `bgIsolation` setting makes
@@ -158,17 +161,30 @@ and MCP servers the runner uses).
 
 ## Trust
 
-Claude Code refuses to start in a directory you haven't trusted. Trusting
-the workspace root once covers every workspace below it:
+Claude Code refuses to start in a directory you haven't trusted, so `ws`
+trusts each workspace itself
+([0101](../adrs/0101-trust-every-workspace.md)). You don't have to trust
+the workspaces root, `$CONFIG_DIR/workspaces`, or anything else first.
 
-```console
-# $CONFIG_DIR/workspaces; this is the macOS default
-$ cd "$HOME/Library/Application Support/workspaces/workspaces" && claude
-# accept the trust prompt, then exit
-```
+- `ws` writes the trust for the workspace's session directory only, whether
+  or not the workspaces root is trusted: at creation, and again before every
+  `ws restore`, `ws restart`, `ws continue` and typed message. An entry that
+  says `false` is set to `true` again.
+- That directory must be a plain directory below the workspaces root. `ws`
+  writes nothing for one reached through a symlink below the root.
+- The write is made under Claude Code's own lock on the file and changes
+  nothing else in it. A missing file is created with mode 0600; one that
+  can't be read or parsed is left alone.
+- `ws` records the trust it adds in `state/<id>/trust`, and takes it back
+  when the workspace is removed, however that happens.
+- Trusting a directory lets its `.claude/settings.json` allow rules apply, so
+  start agents only on repos you trust.
 
-Until then, `ws claude` fails with `claude_untrusted` (exit 1), removes the
-workspace, and prints the directory to trust, which is also in the error's
+If `ws` can't write the trust, it warns, and the start goes on. If Claude
+Code then refuses the directory, `ws claude` fails with `claude_untrusted`
+(exit 1) and removes the workspace. The message says why `ws` couldn't trust
+the directory, or, if `ws` had trusted it, asks for a bug report with the
+output of `claude --version`. The directory is in the error's
 `details.directory` with `--json`.
 
 ## Examples
@@ -222,7 +238,7 @@ See also the [workspace creation errors](README.md#creating-a-workspace).
 | `--settings` among the arguments after `--`      | `usage`            | 2    |
 | `claude` not on `PATH`                           | `claude_missing`   | 1    |
 | `claude` older than 2.1.302                      | `claude_failed`    | 1    |
-| Workspace root not trusted by Claude Code        | `claude_untrusted` | 1    |
+| Claude Code refused the workspace directory as untrusted (see [Trust](#trust)) | `claude_untrusted` | 1 |
 | `claude --bg` failed for another reason; its output is shown | `claude_failed` | 1 |
 | `--env` names no environment                     | `environment_unknown` | 3 |
 | `--env` names an environment that is offline, or didn't answer in time | `environment_offline` | 1 |
@@ -237,7 +253,8 @@ See also the [workspace creation errors](README.md#creating-a-workspace).
 [0014](../adrs/0014-command-set.md),
 [0015](../adrs/0015-workspace-lifetime-follows-session.md),
 [0024](../adrs/0024-claude-code-client.md),
-[0025](../adrs/0025-ws-claude-session-hand-off.md)
+[0025](../adrs/0025-ws-claude-session-hand-off.md),
+[0101](../adrs/0101-trust-every-workspace.md)
 
 ## Scopes
 

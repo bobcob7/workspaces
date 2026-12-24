@@ -82,10 +82,12 @@ impl Watcher {
         }
         let (loop_snapshot, loop_events) =
             attention::loop_step(&inner.loop_snapshot, entries, now_ms);
-        // The question has its own alert, so these would be a second one.
+        // The question has its own alert, so these would be a second one. A
+        // prompt or dialog is something else to act on.
         events.retain(|event| {
             !matches!(event.attention, Attention::NeedsInput | Attention::Done)
                 || !inner.asking.contains(&event.key)
+                || entries.iter().any(|e| e.key == event.key && e.prompting)
         });
         inner.snapshot = snapshot;
         inner.loop_snapshot = loop_snapshot;
@@ -96,9 +98,8 @@ impl Watcher {
     }
 
     /// Takes an answer of the feed: keeps it for the apps, remembers who is
-    /// asking, and returns whether the feed changed, with its events named
-    /// from the last listing.
-    pub fn observe_feed(&self, feed: &Feed, events: &[Event]) -> (bool, Vec<Event>) {
+    /// asking, and returns whether the feed changed.
+    pub fn observe_feed(&self, feed: &Feed) -> bool {
         let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         let recovered = std::mem::take(&mut inner.offline);
         let changed = recovered || inner.announced.as_ref() != Some(feed);
@@ -106,15 +107,17 @@ impl Watcher {
             inner.announced = Some(feed.clone());
         }
         store(&mut inner, feed);
-        let mut events = events.to_vec();
-        feed::locate(&mut events, &inner.last_entries);
-        (changed, events)
+        changed
     }
 
     /// Records that the watcher's call failed, and returns whether the apps
-    /// haven't been told yet.
-    pub fn observe_offline(&self) -> bool {
+    /// haven't been told yet. A feed that can't be read says nothing about who
+    /// is asking, so `unread` forgets it.
+    pub fn observe_offline(&self, unread: bool) -> bool {
         let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        if unread {
+            inner.asking.clear();
+        }
         !std::mem::replace(&mut inner.offline, true)
     }
 
@@ -192,9 +195,9 @@ impl Watcher {
     }
 }
 
-/// The events the settings allow: NeedsInput, and loop runs that are Blocked
-/// or RunNeedsAttention, when `enabled && needs_input`; Done when
-/// `enabled && done`; in order.
+/// The events the settings allow, when `enabled`: Done and a message to the
+/// person under `done` (design decision 10), everything else but Busy under
+/// `needs_input`; in order.
 pub fn wanted(events: &[Event], settings: &NotificationSettings) -> Vec<Event> {
     if !settings.enabled {
         return Vec::new();
@@ -207,11 +210,11 @@ pub fn wanted(events: &[Event], settings: &NotificationSettings) -> Vec<Event> {
             | Attention::RunNeedsAttention
             | Attention::Asks
             | Attention::ChildAsks
-            | Attention::Told
             | Attention::LoopItem
             | Attention::ActionBlocked
-            | Attention::Untrusted => settings.needs_input,
-            Attention::Done => settings.done,
+            | Attention::Untrusted
+            | Attention::FeedUnreadable => settings.needs_input,
+            Attention::Done | Attention::Told => settings.done,
             Attention::Busy => false,
         })
         .cloned()
@@ -693,7 +696,7 @@ mod tests {
                 version: String::new(),
                 items: vec![question],
             };
-            watcher.observe_feed(&feed, &[]);
+            watcher.observe_feed(&feed);
             let now = [entry("a", status), entry("b", status)];
             watcher.observe(
                 &[entry("a", Status::Working), entry("b", Status::Working)],
@@ -744,6 +747,61 @@ mod tests {
             vec![event("a", Attention::NeedsInput)]
         );
         assert!(wanted(&events, &settings(false, true, true)).is_empty());
+    }
+
+    #[test]
+    fn wanted_puts_each_feed_event_under_its_setting() {
+        let under_needs_input = [
+            Attention::Asks,
+            Attention::ChildAsks,
+            Attention::LoopItem,
+            Attention::ActionBlocked,
+            Attention::Untrusted,
+            Attention::FeedUnreadable,
+        ];
+        let cases = under_needs_input
+            .map(|a| (a, true))
+            .into_iter()
+            .chain([(Attention::Told, false)]);
+        for (attention, needs_input) in cases {
+            let events = [event("a", attention)];
+            let got = |s| !wanted(&events, &s).is_empty();
+            assert_eq!(
+                got(settings(true, true, false)),
+                needs_input,
+                "{attention:?}"
+            );
+            assert_eq!(
+                got(settings(true, false, true)),
+                !needs_input,
+                "{attention:?}"
+            );
+            assert!(!got(settings(false, true, true)), "{attention:?}");
+        }
+    }
+
+    #[test]
+    fn a_prompt_alerts_while_a_question_is_open_and_a_quiet_one_hides_nothing() {
+        for (quiet, prompting) in [(false, true), (true, false)] {
+            let watcher = Watcher::default();
+            let question = crate::feed::FeedItem {
+                workspace: "a".to_string(),
+                kind: "question".to_string(),
+                open: true,
+                quiet,
+                ..Default::default()
+            };
+            watcher.observe_feed(&Feed {
+                version: String::new(),
+                items: vec![question],
+            });
+            let mut waiting = entry("a", Status::NeedsInput);
+            waiting.prompting = prompting;
+            watcher.observe(&[entry("a", Status::Working)], 0);
+            watcher.observe(std::slice::from_ref(&waiting), 4_000);
+            let events = watcher.observe(&[waiting], 8_000).events;
+            assert_eq!(events, vec![event("a", Attention::NeedsInput)], "{quiet}");
+        }
     }
 
     #[test]

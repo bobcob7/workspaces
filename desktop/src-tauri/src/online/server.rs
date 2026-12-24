@@ -245,11 +245,15 @@ impl Notifier {
         feed::watch_forever(self.runner.clone(), Some(seen_file), |answer| {
             let changed = match answer {
                 feed::Answer::Feed(feed, events) => {
-                    let (changed, events) = self.watcher.observe_feed(feed, events);
-                    self.notify(&events);
+                    let changed = self.watcher.observe_feed(feed);
+                    self.notify(events);
                     changed
                 }
-                feed::Answer::Offline => self.watcher.observe_offline(),
+                feed::Answer::Offline { events, unread } => {
+                    let changed = self.watcher.observe_offline(unread);
+                    self.notify(events);
+                    changed
+                }
             };
             if changed {
                 self.hub.broadcast(&ServerMsg::Event {
@@ -331,11 +335,16 @@ pub fn router(online: Arc<Online>) -> Router {
 
 /// Builds `Online` from a config without starting anything (tests use a temp data dir).
 pub fn build(config: Config) -> Result<Arc<Online>, String> {
+    build_with(config, Runner::new(crate::env::fallback_path()))
+}
+
+/// `build` with the runner given, so a test can stand in for `ws`.
+fn build_with(config: Config, runner: Runner) -> Result<Arc<Online>, String> {
     let data_dir = config.data_dir.clone();
     let now = commands::now_ms();
     let store = Arc::new(Store::open(Some(data_dir.join(store::FILE_NAME))));
     let state = AppState {
-        runner: Runner::new(crate::env::fallback_path()),
+        runner,
         terminals: Terminals::default(),
         jobs_dir: crate::jobs::jobs_dir(),
         pr_links: Arc::new(crate::pr_links::PrLinks::open(Some(
@@ -977,7 +986,7 @@ mod tests {
     async fn a_childs_late_question_gives_one_push() {
         let dir = tempfile::tempdir().unwrap();
         let online = build(test_config(dir.path())).unwrap();
-        let question = r#"echo '{"version":"a","items":[{"id":"m-01JFA2C7XK3M9V0T8R4Q6W2B1D","workspace":"w1","workspace_name":"Fix login","type":"question","via":"child","title":"Merge now?","open":true}],"warnings":[]}'"#;
+        let question = r#"echo '{"version":"a","items":[{"id":"m-01JFA2C7XK3M9V0T8R4Q6W2B1D","workspace":"w1","workspace_name":"t1-impl","parent_name":"Fix login","type":"question","via":"child","title":"Merge now?","open":true}],"warnings":[]}'"#;
         let (_ws, runner) = crate::test_support::scripted_ws(&[question]);
         let notifier = Arc::new(Notifier {
             watcher: Arc::clone(&online.notifier.watcher),
@@ -1015,6 +1024,27 @@ mod tests {
             );
         }
         watching.abort();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_background_tasks_watch_the_feed() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = r#"case "$1" in message) echo '{"version":"a","items":[{"id":"m-1","workspace":"w1","type":"question","open":true}]}';; *) rc=1;; esac"#;
+        let (_ws, runner) = crate::test_support::scripted_ws(&[ws]);
+        let online = build_with(test_config(dir.path()), runner).unwrap();
+        let (tx, mut rx) = mpsc::channel(8);
+        online.hub.insert(Arc::new(Conn::new("c".into(), tx)));
+        // Not the first run ever.
+        std::fs::write(online.config.data_dir.join(feed::FILE_NAME), "[]").unwrap();
+        start_background(&online);
+        let msg = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let ServerMsg::Event { payload, .. } = msg else {
+            panic!("not an event: {msg:?}");
+        };
+        assert_eq!(payload["tag"], "item:m-1");
     }
 
     #[tokio::test(flavor = "multi_thread")]

@@ -117,7 +117,7 @@ jobs:
           GOOS=windows "$L" run ./...
 
   # ADR 0081: the Windows tests. make test-windows is the required set; the
-  # full suite is informational until its failures are sorted out.
+  # full suite is run by hand, in windows-full.yml.
   windows:
     runs-on: windows-latest
     defaults:
@@ -132,10 +132,6 @@ jobs:
       - run: go build ./...
       - run: go vet ./...
       - run: make test-windows
-      - name: full suite (informational)
-        if: always()
-        continue-on-error: true
-        run: go test -p 2 ./...
 
   # ADR 0086: a ws.exe for every pull request and every push to main, to try the branch on Windows.
   # Download it from the run's Artifacts, or gh run download <id> -n ws-windows-amd64.

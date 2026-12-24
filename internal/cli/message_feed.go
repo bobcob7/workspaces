@@ -15,7 +15,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/mailapi"
 )
 
-// maxReadIDs is how many messages one ws message read may mark (design §8).
+// maxReadIDs is how many messages one ws message read may mark (notifications design §8).
 const maxReadIDs = 100
 
 // csiSeq is a terminal control sequence that starts with ESC and a bracket,
@@ -29,7 +29,7 @@ type messageFeedOptions struct {
 	version string
 }
 
-// feedJSON is the output of ws message feed --json (design §8).
+// feedJSON is the output of ws message feed --json (notifications design §8).
 type feedJSON struct {
 	Version  string             `json:"version"`
 	Items    []mailapi.FeedItem `json:"items"`
@@ -105,7 +105,7 @@ func feedStatus(it *mailapi.FeedItem) string {
 }
 
 // feedItemsJSON is items with every options list an array, never null, so the
-// JSON keeps the keys of design section 8 for an item with no options.
+// JSON keeps the keys of notifications design §8 for an item with no options.
 func feedItemsJSON(items []mailapi.FeedItem) []mailapi.FeedItem {
 	out := make([]mailapi.FeedItem, 0, len(items))
 	for i := range items {
@@ -192,8 +192,9 @@ func (a *App) runMessageItem(ctx context.Context, id string) error {
 	return a.writeJSON(feedItemsJSON([]mailapi.FeedItem{item})[0])
 }
 
-// feedItem is the item of the feed with id. An id that is no item, or is an
-// item that has gone from the feed, is no_message.
+// feedItem is the item with id. It may have been closed too long to be listed
+// any more; an id that never was an item, or whose workspace is gone, is
+// no_message.
 func (a *App) feedItem(ctx context.Context, id string) (mailapi.FeedItem, error) {
 	req := mailapi.ItemRequest{Caller: personCaller(), ID: id}
 	return callMail(ctx, a, mailCall{}, func(c mailClient) (mailapi.FeedItem, error) { return c.MailItem(ctx, req) })
@@ -218,9 +219,10 @@ func (a *App) newMessageReadCmd() *cobra.Command {
 	return cmd
 }
 
-// runMessageRead marks the items as read. Every id is found in the feed before
-// any is marked, so one unknown id marks nothing; the feed's workspace of each
-// item is the one its receipt goes to.
+// runMessageRead marks the items as read. Every id is found and checked before
+// any is marked, so an unknown id, or a child's question, which isn't
+// addressed to the person, marks nothing; the feed's workspace of each item is
+// the one its receipt goes to.
 func (a *App) runMessageRead(ctx context.Context, ids []string) error {
 	if err := a.checkPerson(ctx); err != nil {
 		return err
@@ -239,6 +241,9 @@ func (a *App) runMessageRead(ctx context.Context, ids []string) error {
 		item, err := a.feedItem(ctx, id)
 		if err != nil {
 			return err
+		}
+		if item.Via == mailapi.ViaChild {
+			return newError(errorCode(mailapi.CodeNotInTree), fmt.Errorf("%s is a child's question to its parent, not addressed to you: answer it with ws message reply", id))
 		}
 		if _, ok := byWorkspace[item.Workspace]; !ok {
 			workspaces = append(workspaces, item.Workspace)

@@ -112,7 +112,9 @@ pub fn run() {
                         feed::Answer::Feed(feed, events) => {
                             tray::publish_feed(&handle, feed, events)
                         }
-                        feed::Answer::Offline => tray::publish_feed_offline(&handle),
+                        feed::Answer::Offline { events, unread } => {
+                            tray::publish_feed_offline(&handle, events, unread)
+                        }
                     }
                     true
                 },

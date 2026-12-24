@@ -1,21 +1,92 @@
 name: Release
 
+# ADR 0104. "Run workflow" on main works out the next version, tests the
+# commit, tags it, and publishes the release. A pushed v* tag is released as
+# it is. "Run workflow" on a v* tag finishes or repairs that tag's release.
+# Only vX.Y.Z or vX.Y.Z-suffix tags are released; any other v* tag fails the run.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "What to raise (auto: from the commits since the last release)"
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
+      dry_run:
+        description: "Only show the version, in the run's summary"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+# One release from a ref at a time. A second run waits for the first. It finds
+# nothing new only if it was started on the same commit and the first one
+# released it; otherwise it releases. A dry run doesn't wait for a release.
+concurrency:
+  group: release-${{ github.ref }}${{ inputs.dry_run && '-dry-run' || '' }}
+  cancel-in-progress: false
+
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.plan.outputs.next }}
+      release: ${{ steps.plan.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # next-version.sh needs the history and the tags
+      - id: plan
+        env:
+          BUMP: ${{ inputs.bump || 'auto' }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+          MAIN: refs/heads/${{ github.event.repository.default_branch }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            # make and the shell expand the name, in make dist VERSION=.
+            tag_re='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+            [[ "$GITHUB_REF_NAME" =~ $tag_re ]] || {
+              echo "::error::Not a release tag: use vMAJOR.MINOR.PATCH, or add a suffix such as -rc.1."
+              exit 1
+            }
+            echo "next=$GITHUB_REF_NAME" >plan
+            echo "Releasing the tag $GITHUB_REF_NAME." >notes
+          elif [[ "$GITHUB_REF" == "$MAIN" || "$DRY_RUN" == true ]]; then
+            scripts/next-version.sh --bump "$BUMP" "$GITHUB_SHA" >plan 2>notes || { sed 's/##\[/## [/g' notes; exit 1; }
+          else
+            echo "::error::Release from main or from a v* tag, not $GITHUB_REF_NAME. Other branches can only do a dry run."
+            exit 1
+          fi
+          release=true
+          if [[ "$DRY_RUN" == true ]]; then
+            release=false
+            printf '\nDry run: nothing was tagged or released.\n' >>notes
+          elif grep -qx 'next=' plan; then
+            release=false
+          fi
+          echo "release=$release" >>plan
+          cat plan
+          sed 's/##\[/## [/g' notes
+          cat plan >>"$GITHUB_OUTPUT"
+          cat notes >>"$GITHUB_STEP_SUMMARY"
+
   ci:
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
     uses: ./.github/workflows/ci.yml
 
+  # Every job, and a re-run, checks out github.sha, so what is tagged is what
+  # was tested, even when main has moved on.
   release:
-    needs: ci
+    needs: [plan, ci]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -24,12 +95,8 @@ jobs:
           check-latest: true
       # ADR 0002: every target builds with CGO_ENABLED=0; the linux ones
       # must be static.
-      - run: make dist VERSION="$GITHUB_REF_NAME"
-      # A tag like v0.2.0-rc.1 is a prerelease, so it never becomes latest.
+      - run: make dist VERSION="$TAG"
       # dist/* also carries ws-windows-amd64.zip and ws-windows-arm64.zip (ADR 0081).
-      - run: |
-          flags=(--verify-tag --generate-notes)
-          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" dist/* "${flags[@]}"
+      - run: scripts/publish-release.sh "$TAG" HEAD dist
         env:
           GH_TOKEN: ${{ github.token }}

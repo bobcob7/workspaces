@@ -68,10 +68,11 @@ measure-profile: fakes
 
 # The scripts run on macOS, whose bash is 3.2 and whose tools are BSD: this
 # greps for what breaks there (scripts/check-portable.sh), and runs shellcheck
-# when it is installed. Part of lint.
+# when it is installed, and runs the release scripts' tests. Part of lint.
 check-scripts:
 	bash scripts/check-portable.sh
 	@if command -v shellcheck >/dev/null 2>&1; then shellcheck scripts/*.sh; else echo "shellcheck not installed: skipped"; fi
+	bash scripts/test-release.sh
 
 lint: check-scripts
 	go tool golangci-lint run ./...

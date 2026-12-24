@@ -469,7 +469,7 @@ the record, the command that waits for the report, and `isolated`:
   "id": "review-buff-bear-42-3f2a9c1-d8efb24f",
   "session": "e8cdf5d8",
   "path": "/…/workspaces/review-buff-bear-42-3f2a9c1-d8efb24f",
-  "repos": [{"id": "github.com/bobcob7/buff-bear", "path": ".", "ref": "3f2a9c1e…", "ref_kind": "commit", "commit": "3f2a9c1e…"}],
+  "repos": [{"id": "github.com/bobcob7/buff-bear", "path": "buff-bear", "ref": "3f2a9c1e…", "ref_kind": "commit", "commit": "3f2a9c1e…"}],
   "warnings": [],
   "isolated": false,
   "review": {

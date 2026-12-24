@@ -256,10 +256,15 @@ fn event_payload(event: &Event, notice: Notice) -> PushPayload {
         Attention::Blocked | Attention::RunNeedsAttention => "loop",
         _ => "needsInput",
     };
+    // An event without a workspace, the unreadable feed's, opens no item.
+    let linked = event.item.as_ref().filter(|_| !event.key.is_empty());
     let (tag, url) = match &event.item {
         Some(item) => (
             format!("item:{item}"),
-            format!("/?item={}", percent_encode(item)),
+            match linked {
+                Some(item) => format!("/?item={}", percent_encode(item)),
+                None => "/".to_string(),
+            },
         ),
         None => (
             format!("{kind}:{}", event.key),
@@ -270,8 +275,8 @@ fn event_payload(event: &Event, notice: Notice) -> PushPayload {
         title: notice.title,
         body: notice.body,
         tag,
-        key: Some(event.key.clone()),
-        item: event.item.clone(),
+        key: Some(event.key.clone()).filter(|key| !key.is_empty()),
+        item: linked.cloned(),
         url,
     }
 }

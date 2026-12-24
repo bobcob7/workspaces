@@ -135,6 +135,7 @@ launchd also runs the job during dark wakes; those passes send nothing.
 | A named workspace still being handed to its session | `workspace_busy` | 4 |
 | Its session is listed in another directory; nothing is touched | `session_mismatch` | 4 |
 | A message wasn't recorded within 15 s; the others are still sent | `claude_failed` | 1 |
+| A session isn't at an empty prompt, such as with a dialog open; the others are still sent, and it isn't counted as a try | `session_dialog_open` | 1 |
 
 A transcript that can't be read is a warning, and its session is left
 alone. With several workspaces, the exit code is that of the first

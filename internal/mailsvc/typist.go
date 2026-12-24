@@ -10,18 +10,6 @@ import (
 	"github.com/bobcob7/workspaces/internal/mail"
 )
 
-// Typer types text into the agent session of a workspace (design §9).
-type Typer interface {
-	Type(ctx context.Context, workspace, text string) error
-}
-
-// NotTyped is a Typer's refusal: nothing was typed.
-type NotTyped interface {
-	error
-	Reason() string // one line for a person
-	Retry() bool    // false: ErrNotDelivered, which counts as a try
-}
-
 // ErrNoTyping is a Typer's answer for a workspace whose agent gets its mail
 // some other way, such as headless Claude: nothing is typed or recorded.
 var ErrNoTyping = errors.New("the agent isn't typed to")
@@ -29,7 +17,7 @@ var ErrNoTyping = errors.New("the agent isn't typed to")
 // answerNotice is all that is ever typed: no text of a question or an answer.
 const answerNotice = "Your question was answered; run `ws machine inbox`"
 
-// The timings of the typist (design §9).
+// The timings of the typist (notifications design §9).
 const (
 	// noticeAge covers the gap between two rounds of ask --wait.
 	noticeAge      = 5 * time.Second
@@ -59,6 +47,7 @@ type Typist struct {
 
 // noticeState is what the typist remembers of one answer.
 type noticeState struct {
+	root   string    // of the mailbox that holds the answer
 	next   time.Time // no attempt before this
 	reason string    // of the held receipt last written
 	tries  int       // attempts Claude didn't record
@@ -80,15 +69,13 @@ func NewTypist(store *NotifyingStore, tree Tree, typer Typer, clock func() time.
 
 // Run looks for answers at start, after every write to a mailbox and at least
 // every 30 s, until ctx ends.
-func (t *Typist) Run(ctx context.Context) error {
-	for {
+func (t *Typist) Run(ctx context.Context) {
+	for ctx.Err() == nil {
 		changed := t.store.ChangedAny()
 		next := t.look(ctx)
 		timer := time.NewTimer(max(next.Sub(t.clock()), 0))
 		select {
 		case <-ctx.Done():
-			timer.Stop()
-			return nil
 		case <-changed:
 		case <-timer.C:
 		}
@@ -102,18 +89,22 @@ func (t *Typist) Pending() bool { return t.pending.Load() }
 // look makes the attempts that are due, one workspace after another, and
 // returns when to look again.
 func (t *Typist) look(ctx context.Context) time.Time {
-	found, complete := t.find(ctx)
-	t.setPending(found)
+	found, unread, err := t.find(ctx)
+	if err != nil {
+		// Nothing is known: forget nothing, and don't let the daemon exit.
+		t.log.ErrorContext(ctx, "listing workspaces for late answers", "error", err)
+		t.pending.Store(true)
+		return t.clock().Add(lookInterval)
+	}
+	t.forget(found, unread)
+	t.setPending()
 	for _, group := range byWorkspace(found) {
 		if ctx.Err() != nil {
 			break
 		}
 		t.attempt(ctx, group)
 	}
-	t.setPending(found)
-	if complete {
-		t.forget(found)
-	}
+	t.setPending()
 	now := t.clock()
 	next := now.Add(lookInterval)
 	for i := range found {
@@ -126,17 +117,22 @@ func (t *Typist) look(ctx context.Context) time.Time {
 }
 
 // find lists the person's answers to agents of this machine that nobody has
-// taken. complete is false when a mailbox couldn't be read.
-func (t *Typist) find(ctx context.Context) (found []notice, complete bool) {
-	complete = true
-	for _, root := range t.tree.Roots() {
-		entries, err := t.store.Query(ctx, root, mail.Query{
+// taken. unread are the roots whose mailbox couldn't be read; err is that the
+// workspaces couldn't be listed at all.
+func (t *Typist) find(ctx context.Context) (found []notice, unread map[string]bool, err error) {
+	view, err := t.tree.Snapshot()
+	if err != nil {
+		return nil, nil, err //nolint:wrapcheck // the caller logs it.
+	}
+	unread = map[string]bool{}
+	for _, root := range view.Roots() {
+		entries, qerr := t.store.Query(ctx, root, mail.Query{
 			Party: mail.PartyPerson, Kinds: []mail.Kind{mail.KindAnswer},
 			States: []mail.State{mail.StateQueued, mail.StateHeld}, Limit: 1000,
 		})
-		if err != nil {
-			t.log.ErrorContext(ctx, "reading the mailbox for late answers", "root", root, "error", err)
-			complete = false
+		if qerr != nil {
+			t.log.ErrorContext(ctx, "reading the mailbox for late answers", "root", root, "error", qerr)
+			unread[root] = true
 			continue
 		}
 		for i := range entries {
@@ -147,18 +143,20 @@ func (t *Typist) find(ctx context.Context) (found []notice, complete bool) {
 			key := awaitKey(root, e.ID)
 			state, ok := t.seen[key]
 			if !ok {
-				state = &noticeState{}
+				state = &noticeState{root: root}
 				t.seen[key] = state
 			}
 			found = append(found, notice{root: root, workspace: e.To.Workspace, id: e.ID, question: e.ReplyTo, made: e.CreatedAt, state: state})
 		}
 	}
-	return found, complete
+	return found, unread, nil
 }
 
-func (t *Typist) setPending(found []notice) {
-	for i := range found {
-		if !found[i].state.done {
+// setPending counts what is remembered, which includes the answers of a
+// mailbox that can't be read now.
+func (t *Typist) setPending() {
+	for _, state := range t.seen {
+		if !state.done {
 			t.pending.Store(true)
 			return
 		}
@@ -166,9 +164,15 @@ func (t *Typist) setPending(found []notice) {
 	t.pending.Store(false)
 }
 
-// forget drops what is remembered of answers that are no longer open.
-func (t *Typist) forget(found []notice) {
+// forget drops what is remembered of answers that are no longer open. What is
+// in an unread mailbox is kept.
+func (t *Typist) forget(found []notice, unread map[string]bool) {
 	kept := make(map[string]*noticeState, len(found))
+	for key, state := range t.seen {
+		if unread[state.root] {
+			kept[key] = state
+		}
+	}
 	for i := range found {
 		kept[awaitKey(found[i].root, found[i].id)] = found[i].state
 	}
@@ -211,14 +215,16 @@ func (t *Typist) open(ctx context.Context, n *notice) bool {
 // them is due, and records what came of it.
 func (t *Typist) attempt(ctx context.Context, group []notice) {
 	var open []notice
-	due := false
+	due := map[string]bool{}
 	for i := range group {
 		if t.open(ctx, &group[i]) {
 			open = append(open, group[i])
-			due = due || !group[i].state.next.After(t.clock())
+			if !group[i].state.next.After(t.clock()) {
+				due[group[i].id] = true
+			}
 		}
 	}
-	if !due {
+	if len(due) == 0 {
 		return
 	}
 	limited, cancel := context.WithTimeout(ctx, attemptLimit)
@@ -237,6 +243,8 @@ func (t *Typist) attempt(ctx context.Context, group []notice) {
 			t.receipt(context.WithoutCancel(ctx), n, mail.StateDelivered, "")
 		case errors.Is(err, ErrNoTyping):
 			n.state.done = true
+		case !due[n.id]:
+			// Its own delay hasn't passed: a failure now is not a try of it.
 		case refused && !refusal.Retry():
 			n.state.tries++
 			n.state.done = n.state.tries >= maxTries

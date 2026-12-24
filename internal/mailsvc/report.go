@@ -10,7 +10,7 @@ import (
 )
 
 // Report stores what ws found out about the caller for the person: a loop run
-// that ended BLOCKED with its question (design §7). The item is keyed by the
+// that ended BLOCKED with its question (notifications design §7). The item is keyed by the
 // workspace, so a second report of the same block is the stored one.
 func (s *Service) Report(ctx context.Context, c Identity, r mailapi.ReportRequest) (mailapi.Sent, error) { //nolint:gocritic // hugeParam: the request is passed by value, as the other calls do (design §4.9).
 	f, err := s.resolveSender(c)
@@ -48,12 +48,9 @@ func (s *Service) Report(ctx context.Context, c Identity, r mailapi.ReportReques
 	return s.sentOf(&f, &entry, dup, ""), nil
 }
 
-// loopBlockedData is the data of a loop_blocked item: the loop's name (design §7).
+// loopBlockedData is the data of a loop_blocked item: the loop's name (notifications design §7).
 func loopBlockedData(loop string) ([]byte, error) {
-	data, err := json.Marshal(struct {
-		Type string `json:"type"`
-		Loop string `json:"loop"`
-	}{Type: mailapi.ItemLoopBlocked, Loop: loop})
+	data, err := json.Marshal(mailapi.WSData{Type: mailapi.ItemLoopBlocked, Loop: loop})
 	if err != nil {
 		return nil, mailapi.Wrap(mailapi.CodeInternal, err)
 	}

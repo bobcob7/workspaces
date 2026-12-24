@@ -15,6 +15,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// drawnCursor: the terminal's cursor is where Claude Code put it.
+const drawnCursor = false
+
 // attachProcAttr starts claude attach with the pty as its controlling terminal.
 func attachProcAttr() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{Setsid: true, Setctty: true}

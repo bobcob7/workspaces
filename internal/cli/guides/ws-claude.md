@@ -63,11 +63,15 @@ such as `--model opus` or `--permission-mode`. `ws` passes its own
 JSON object, merged with it (objects merge, `ws`'s value wins on a clash). A
 second `--settings`, a value that isn't one JSON object, a settings file path,
 or a value over 64 KiB is refused (`usage`). The session is named after the
-workspace id, and its working directory is the workspace directory (with
-exactly one repo, that is the repo; its `path` is `"."`). `ws` marks the
-workspace directory trusted in Claude Code's config, if the workspace root is
-trusted, when it starts the agent and before every restore, restart and
-continue; a warning says when it couldn't.
+workspace id, and its working directory is the workspace directory. With
+exactly one repo, the repo is in a subdirectory named after it, which is its
+`path`; workspaces made before this version keep their layout. `ws` marks the
+workspace directory trusted in Claude Code's config, whether or not the
+workspaces root is trusted, when it starts the agent and before every
+restore, restart, continue and typed message, so no person has to accept a
+trust prompt. It writes no trust for a directory reached through a symlink
+below the workspaces root. A warning says when it couldn't trust the
+directory.
 
 Creating the workspace: each spec is resolved, cloned into the cache or
 fetched, and its ref checked out. If anything fails, including Claude Code
@@ -104,7 +108,7 @@ Its workspace stays, even after it finishes, until the session is deleted
   "session": "e8cdf5d8",
   "path": "/Users/me/Library/Application Support/workspaces/workspaces/fix-login-d8efb24f",
   "repos": [
-    {"id": "github.com/bobcob7/buff-bear", "path": ".",
+    {"id": "github.com/bobcob7/buff-bear", "path": "buff-bear",
      "ref": "main", "ref_kind": "branch", "commit": "3f2a9c1e4b…"}
   ],
   "warnings": [],
@@ -147,7 +151,7 @@ added for an environment.
 | No free id after several random suffixes               | `workspace_exists` | 4    |
 | Fetch or clone failed                                  | `fetch_failed`, `clone_failed`, `git_failed` | 1 |
 | `claude` isn't on `PATH`                               | `claude_missing`   | 1    |
-| Claude Code doesn't trust the workspace root; `details.directory` is the directory a person must trust | `claude_untrusted` | 1 |
+| Claude Code refused the workspace directory as untrusted: `ws` couldn't write the trust, or Claude Code didn't accept it; `details.directory` is that directory | `claude_untrusted` | 1 |
 | Claude Code isn't signed in for the workspace's own config directory, with `--claude-config-dir workspace` (or `claude.config_dir = "workspace"`) | `claude_signed_out` | 1 |
 | `--env` or `--env-scope` names no environment          | `environment_unknown` | 3 |
 | `--env` or `--env-scope` inside a workspace            | `usage`            | 2    |
@@ -160,9 +164,12 @@ added for an environment.
 | An error on the environment (for example `repo_not_found`) keeps its code, with `details.environment`; a code this `ws` doesn't know is `internal` with `details.remote_code` | as the remote's | |
 | `claude` is older than 2.1.302, or `claude --bg` failed; `details.stderr` has its output | `claude_failed` | 1 |
 
-On `claude_untrusted`, tell the person to run `claude` once in
-`details.directory` and accept the trust prompt; don't try to work around
-it.
+On `claude_untrusted`, give the person the error message; don't try to work
+around it, and don't ask them to run `claude` in `details.directory`, which
+is removed with the workspace. The message says why `ws` couldn't trust the
+directory (for example, Claude Code's config can't be read or parsed), so
+they can fix that and run the command again. If it says `ws` had trusted the
+folder, they should report a bug, with the output of `claude --version`.
 
 ## Examples
 
