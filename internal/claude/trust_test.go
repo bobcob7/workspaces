@@ -138,6 +138,18 @@ func TestClient_Trust(t *testing.T) {
 		require.NoError(t, f.client.Trust(t.Context(), filepath.Join(link, "x", "api"), link, noRecord))
 		assert.Equal(t, true, f.project(t, filepath.Join(f.root, "x", "api"))["hasTrustDialogAccepted"])
 	})
+	t.Run("accepts a directory and a root spelled through different links", func(t *testing.T) {
+		t.Parallel()
+		f := newTrustFixture(t, true)
+		link := filepath.Join(filepath.Dir(f.root), "link")
+		require.NoError(t, os.Symlink(f.root, link))
+		dir := filepath.Join(f.root, "x", "api")
+		require.NoError(t, f.client.Trust(t.Context(), filepath.Join(link, "x", "api"), f.root, noRecord))
+		assert.Equal(t, true, f.project(t, dir)["hasTrustDialogAccepted"])
+		require.NoError(t, f.client.Untrust(dir, true))
+		require.NoError(t, f.client.Trust(t.Context(), dir, link, noRecord))
+		assert.Equal(t, true, f.project(t, dir)["hasTrustDialogAccepted"])
+	})
 	t.Run("keeps the file's permissions", func(t *testing.T) {
 		t.Parallel()
 		f := newTrustFixture(t, true)
@@ -400,6 +412,34 @@ func TestClient_Trust_refuses(t *testing.T) {
 			return rel
 		},
 		"a directory that doesn't exist": func(_ *testing.T, f *trustFixture) string { return filepath.Join(f.root, "gone") },
+		"a link to a sibling workspace": func(t *testing.T, f *trustFixture) string {
+			t.Helper()
+			return linkDir(t, filepath.Join(f.root, "y"), filepath.Join(f.root, "x", "repo"))
+		},
+		"a link to a folder inside a sibling workspace": func(t *testing.T, f *trustFixture) string {
+			t.Helper()
+			return linkDir(t, filepath.Join(f.root, "y", "evil"), filepath.Join(f.root, "x", "repo"))
+		},
+		"a link to a folder inside its own workspace": func(t *testing.T, f *trustFixture) string {
+			t.Helper()
+			return linkDir(t, filepath.Join(f.root, "x", "api", "deep"), filepath.Join(f.root, "x", "repo"))
+		},
+		"a link into the trash": func(t *testing.T, f *trustFixture) string {
+			t.Helper()
+			return linkDir(t, filepath.Join(f.root, ".trash"), filepath.Join(f.root, "x", "repo"))
+		},
+		"a workspace directory that is a link to a sibling": func(t *testing.T, f *trustFixture) string {
+			t.Helper()
+			require.NoError(t, os.MkdirAll(filepath.Join(f.root, "y", "repo"), 0o700))
+			require.NoError(t, os.Symlink(filepath.Join(f.root, "y"), filepath.Join(f.root, "z")))
+			return filepath.Join(f.root, "z", "repo")
+		},
+		"a repo below a workspace directory that links to the root": func(t *testing.T, f *trustFixture) string {
+			t.Helper()
+			require.NoError(t, os.MkdirAll(filepath.Join(f.root, "y"), 0o700))
+			require.NoError(t, os.Symlink(f.root, filepath.Join(f.root, "z")))
+			return filepath.Join(f.root, "z", "y")
+		},
 	}
 	for name, dir := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -427,6 +467,14 @@ func TestClient_Trust_refuses(t *testing.T) {
 		require.ErrorIs(t, f.client.Trust(t.Context(), filepath.Join(root, "x", "api"), root, noRecord), ErrNotWorkspace)
 		assert.Nil(t, f.project(t, filepath.Join(f.root, "x", "api")))
 	})
+}
+
+// linkDir makes target, and link a symlink to it, and returns link.
+func linkDir(t *testing.T, target, link string) string {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(target, 0o700))
+	require.NoError(t, os.Symlink(target, link))
+	return link
 }
 
 func TestClient_Trusted(t *testing.T) {

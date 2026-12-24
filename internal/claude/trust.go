@@ -48,8 +48,8 @@ func configFile(environ []string) string {
 // Trust marks dir as trusted in Claude Code's global config, the way
 // Claude Code's docs say to trust a folder by hand, if it isn't yet,
 // whether or not a folder above it is trusted (ADR 0101). dir must be an
-// existing directory strictly below root, both absolute; it is keyed with
-// symlinks resolved. Otherwise it fails with ErrNotWorkspace and writes
+// existing directory strictly below root, both absolute, with no symlink
+// below root; it is keyed with symlinks resolved. Otherwise it fails with ErrNotWorkspace and writes
 // nothing. A missing config is created with mode 0600. When ws is about to
 // add the trust, record is called with the resolved dir and whether ws
 // creates dir's whole project entry, before the file is written, so Untrust
@@ -96,8 +96,10 @@ func (c *Client) Trusted(dir string) (bool, error) {
 	return trusted(cfg.projects[resolved(dir)]), nil
 }
 
-// below is dir with symlinks resolved, when it is strictly inside root,
-// else ErrNotWorkspace.
+// below is dir with symlinks resolved, when it is strictly inside root and
+// no part of it below root is a symlink, else ErrNotWorkspace. root itself,
+// and the path to it, may be spelled through symlinks: an agent can replace
+// only what is below it with a link, to have another folder trusted.
 func below(dir, root string) (string, error) {
 	if !filepath.IsAbs(dir) || !filepath.IsAbs(root) {
 		return "", fmt.Errorf("%w: %q below %q: both must be absolute", ErrNotWorkspace, dir, root)
@@ -110,10 +112,37 @@ func below(dir, root string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrNotWorkspace, err)
 	}
-	if realDir == realRoot || !within(realDir, realRoot) {
-		return "", fmt.Errorf("%w: %s isn't below %s", ErrNotWorkspace, realDir, realRoot)
+	rel, err := belowRoot(filepath.Clean(dir), realRoot)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrNotWorkspace, err)
+	}
+	if rel == "." || realDir != filepath.Join(realRoot, rel) {
+		return "", fmt.Errorf("%w: %s (%s) isn't a plain directory below %s", ErrNotWorkspace, dir, realDir, realRoot)
 	}
 	return realDir, nil
+}
+
+// belowRoot is dir relative to the highest of dir and its parents that is
+// the directory root, however either is spelled. The highest, so that a
+// link below root back to root doesn't pass for it.
+func belowRoot(dir, root string) (string, error) {
+	want, err := os.Stat(root)
+	if err != nil {
+		return "", err
+	}
+	top := ""
+	for p := dir; ; p = filepath.Dir(p) {
+		if info, err := os.Stat(p); err == nil && os.SameFile(info, want) {
+			top = p
+		}
+		if p == filepath.Dir(p) {
+			break
+		}
+	}
+	if top == "" {
+		return "", fmt.Errorf("%s isn't below %s", dir, root)
+	}
+	return filepath.Rel(top, dir)
 }
 
 // Untrust undoes a Trust that added dir's trust: it removes dir's whole
