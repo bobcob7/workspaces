@@ -88,7 +88,7 @@ func TestConfigFile(t *testing.T) {
 
 func TestClient_Trust(t *testing.T) {
 	t.Parallel()
-	t.Run("trusts a directory below a trusted parent", func(t *testing.T) {
+	t.Run("trusts a directory below a trusted root", func(t *testing.T) {
 		t.Parallel()
 		f := newTrustFixture(t, true)
 		dir := filepath.Join(f.root, "x", "api")
@@ -146,39 +146,87 @@ func TestClient_Trust(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 	})
-	t.Run("writes nothing when the parent isn't trusted", func(t *testing.T) {
+	t.Run("writes the trust when the root's entry is false", func(t *testing.T) {
 		t.Parallel()
 		f := newTrustFixture(t, false)
-		before, err := os.ReadFile(f.config)
-		require.NoError(t, err)
-		err = f.client.Trust(t.Context(), filepath.Join(f.root, "x", "api"), f.root, noRecord)
-		require.ErrorIs(t, err, ErrParentUntrusted)
-		after, err := os.ReadFile(f.config)
-		require.NoError(t, err)
-		assert.Equal(t, before, after)
+		dir := filepath.Join(f.root, "x", "api")
+		require.NoError(t, f.client.Trust(t.Context(), dir, f.root, noRecord))
+		assert.Equal(t, map[string]any{"hasTrustDialogAccepted": true}, f.project(t, dir))
+		assert.Equal(t, false, f.project(t, f.root)["hasTrustDialogAccepted"], "the root stays as it was")
+	})
+	t.Run("writes the trust with no entry for the root", func(t *testing.T) {
+		t.Parallel()
+		f := newTrustFixture(t, false)
+		f.write(t, map[string]any{"numStartups": 1})
+		dir := filepath.Join(f.root, "x", "api")
+		require.NoError(t, f.client.Trust(t.Context(), dir, f.root, noRecord))
+		assert.Equal(t, map[string]any{"hasTrustDialogAccepted": true}, f.project(t, dir))
+		assert.Nil(t, f.project(t, f.root))
 	})
 	t.Run("writes nothing when the directory is already trusted", func(t *testing.T) {
 		t.Parallel()
 		f := newTrustFixture(t, true)
 		old := time.Now().Add(-time.Hour)
 		require.NoError(t, os.Chtimes(f.config, old, old))
-		require.NoError(t, f.client.Trust(t.Context(), f.root, f.root, noRecord))
+		dir := filepath.Join(f.root, "x", "api")
+		f.write(t, map[string]any{"projects": map[string]any{dir: map[string]any{"hasTrustDialogAccepted": true}}})
+		require.NoError(t, os.Chtimes(f.config, old, old))
+		require.NoError(t, f.client.Trust(t.Context(), dir, f.root, noRecord))
 		info, err := os.Stat(f.config)
 		require.NoError(t, err)
 		assert.WithinDuration(t, old, info.ModTime(), time.Second)
 	})
-	t.Run("fails on a config that isn't JSON", func(t *testing.T) {
-		t.Parallel()
-		f := newTrustFixture(t, true)
-		require.NoError(t, os.WriteFile(f.config, []byte("{"), 0o600))
-		assert.Error(t, f.client.Trust(t.Context(), filepath.Join(f.root, "x", "api"), f.root, noRecord))
-	})
-	t.Run("trusts nothing without a config", func(t *testing.T) {
+	for name, content := range map[string]string{
+		"isn't JSON":             "{",
+		"is null":                "null",
+		"is an array":            "[]",
+		"is a string":            `"x"`,
+		"is empty":               "",
+		"has a list of projects": `{"projects":[]}`,
+	} {
+		t.Run("leaves a config that "+name+" as it was", func(t *testing.T) {
+			t.Parallel()
+			f := newTrustFixture(t, true)
+			require.NoError(t, os.WriteFile(f.config, []byte(content), 0o600))
+			dir := filepath.Join(f.root, "x", "api")
+			require.Error(t, f.client.Trust(t.Context(), dir, f.root, noRecord))
+			data, err := os.ReadFile(f.config)
+			require.NoError(t, err)
+			assert.Equal(t, content, string(data))
+			_, err = f.client.Trusted(dir)
+			assert.Error(t, err)
+		})
+	}
+	t.Run("fails on a config that is a directory", func(t *testing.T) {
 		t.Parallel()
 		f := newTrustFixture(t, true)
 		require.NoError(t, os.Remove(f.config))
-		require.ErrorIs(t, f.client.Trust(t.Context(), filepath.Join(f.root, "x", "api"), f.root, noRecord), ErrParentUntrusted)
-		assert.NoFileExists(t, f.config)
+		require.NoError(t, os.Mkdir(f.config, 0o700))
+		require.Error(t, f.client.Trust(t.Context(), filepath.Join(f.root, "x", "api"), f.root, noRecord))
+		entries, err := os.ReadDir(f.config)
+		require.NoError(t, err)
+		assert.Empty(t, entries)
+	})
+	t.Run("creates a missing config with mode 0600", func(t *testing.T) {
+		t.Parallel()
+		f := newTrustFixture(t, true)
+		require.NoError(t, os.Remove(f.config))
+		dir := filepath.Join(f.root, "x", "api")
+		require.NoError(t, f.client.Trust(t.Context(), dir, f.root, noRecord))
+		info, err := os.Stat(f.config)
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+		assert.Equal(t, true, f.project(t, dir)["hasTrustDialogAccepted"])
+	})
+	t.Run("doesn't replace a dangling symlinked config", func(t *testing.T) {
+		t.Parallel()
+		f := newTrustFixture(t, true)
+		require.NoError(t, os.Remove(f.config))
+		require.NoError(t, os.Symlink(filepath.Join(f.root, "gone", "claude.json"), f.config))
+		require.Error(t, f.client.Trust(t.Context(), filepath.Join(f.root, "x", "api"), f.root, noRecord))
+		info, err := os.Lstat(f.config)
+		require.NoError(t, err)
+		assert.Equal(t, os.ModeSymlink, info.Mode()&os.ModeSymlink)
 	})
 	t.Run("releases Claude Code's lock", func(t *testing.T) {
 		t.Parallel()
@@ -204,6 +252,16 @@ func TestClient_Trust_record(t *testing.T) {
 		assert.Equal(t, dir, gotDir)
 		assert.True(t, gotCreated)
 	})
+	t.Run("turns a false entry true, recorded as not created", func(t *testing.T) {
+		t.Parallel()
+		f := newTrustFixture(t, true)
+		dir := filepath.Join(f.root, "x", "api")
+		f.write(t, map[string]any{"projects": map[string]any{dir: map[string]any{"hasTrustDialogAccepted": false}}})
+		created := true
+		require.NoError(t, f.client.Trust(t.Context(), dir, f.root, func(_ string, c bool) error { created = c; return nil }))
+		assert.False(t, created)
+		assert.Equal(t, true, f.project(t, dir)["hasTrustDialogAccepted"])
+	})
 	t.Run("records an existing untrusted entry as not created", func(t *testing.T) {
 		t.Parallel()
 		f := newTrustFixture(t, true)
@@ -216,24 +274,22 @@ func TestClient_Trust_record(t *testing.T) {
 	t.Run("doesn't record a directory already trusted", func(t *testing.T) {
 		t.Parallel()
 		f := newTrustFixture(t, true)
+		dir := filepath.Join(f.root, "x", "api")
+		require.NoError(t, f.client.Trust(t.Context(), dir, f.root, noRecord))
 		called := false
-		require.NoError(t, f.client.Trust(t.Context(), f.root, f.root, func(string, bool) error { called = true; return nil }))
+		require.NoError(t, f.client.Trust(t.Context(), dir, f.root, func(string, bool) error { called = true; return nil }))
 		assert.False(t, called)
 	})
 	t.Run("writes nothing when recording fails", func(t *testing.T) {
 		t.Parallel()
 		f := newTrustFixture(t, true)
 		dir := filepath.Join(f.root, "x", "api")
+		before, err := os.ReadFile(f.config)
+		require.NoError(t, err)
 		require.ErrorIs(t, f.client.Trust(t.Context(), dir, f.root, func(string, bool) error { return errTrustTest }), errTrustTest)
-		assert.Nil(t, f.project(t, dir))
-	})
-	t.Run("a trusted ancestor of the parent counts", func(t *testing.T) {
-		t.Parallel()
-		f := newTrustFixture(t, false)
-		f.write(t, map[string]any{"projects": map[string]any{filepath.Dir(f.root): map[string]any{"hasTrustDialogAccepted": true}}})
-		dir := filepath.Join(f.root, "x", "api")
-		require.NoError(t, f.client.Trust(t.Context(), dir, f.root, noRecord))
-		assert.Equal(t, true, f.project(t, dir)["hasTrustDialogAccepted"])
+		after, err := os.ReadFile(f.config)
+		require.NoError(t, err)
+		assert.Equal(t, before, after)
 	})
 	t.Run("follows a symlinked config file", func(t *testing.T) {
 		t.Parallel()
@@ -256,6 +312,15 @@ func TestClient_Trust_record(t *testing.T) {
 
 func TestClient_Untrust(t *testing.T) {
 	t.Parallel()
+	t.Run("gives back the same JSON after Trust", func(t *testing.T) {
+		t.Parallel()
+		f := newTrustFixture(t, false)
+		before := f.read(t)
+		dir := filepath.Join(f.root, "x", "api")
+		require.NoError(t, f.client.Trust(t.Context(), dir, f.root, noRecord))
+		require.NoError(t, f.client.Untrust(dir, true))
+		assert.Equal(t, before, f.read(t))
+	})
 	t.Run("removes an entry ws created, with what Claude Code added to it", func(t *testing.T) {
 		t.Parallel()
 		f := newTrustFixture(t, true)
@@ -302,6 +367,106 @@ func TestClient_Untrust(t *testing.T) {
 		f := newTrustFixture(t, true)
 		require.NoError(t, os.WriteFile(f.config, []byte("{"), 0o600))
 		assert.Error(t, f.client.Untrust(filepath.Join(f.root, "x", "api"), true))
+	})
+}
+
+func TestClient_Trust_refuses(t *testing.T) {
+	t.Parallel()
+	cases := map[string]func(t *testing.T, f *trustFixture) string{
+		"the root":                  func(_ *testing.T, f *trustFixture) string { return f.root },
+		"the folder above the root": func(_ *testing.T, f *trustFixture) string { return filepath.Dir(f.root) },
+		"a path that climbs out of the root": func(t *testing.T, f *trustFixture) string {
+			t.Helper()
+			require.NoError(t, os.MkdirAll(filepath.Join(filepath.Dir(f.root), "x"), 0o700))
+			return f.root + "/../x"
+		},
+		"a symlink out of the root": func(t *testing.T, f *trustFixture) string {
+			t.Helper()
+			link := filepath.Join(f.root, "out")
+			require.NoError(t, os.Symlink(t.TempDir(), link))
+			return link
+		},
+		"a sibling sharing the root's prefix": func(t *testing.T, f *trustFixture) string {
+			t.Helper()
+			require.NoError(t, os.MkdirAll(f.root+"-x", 0o700))
+			return f.root + "-x"
+		},
+		"a relative path": func(t *testing.T, f *trustFixture) string {
+			t.Helper()
+			wd, err := os.Getwd()
+			require.NoError(t, err)
+			rel, err := filepath.Rel(wd, filepath.Join(f.root, "x", "api"))
+			require.NoError(t, err)
+			return rel
+		},
+		"a directory that doesn't exist": func(_ *testing.T, f *trustFixture) string { return filepath.Join(f.root, "gone") },
+	}
+	for name, dir := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newTrustFixture(t, true)
+			path := dir(t, f)
+			before, err := os.ReadFile(f.config)
+			require.NoError(t, err)
+			called := false
+			err = f.client.Trust(t.Context(), path, f.root, func(string, bool) error { called = true; return nil })
+			require.ErrorIs(t, err, ErrNotWorkspace)
+			assert.False(t, called)
+			after, err := os.ReadFile(f.config)
+			require.NoError(t, err)
+			assert.Equal(t, before, after)
+		})
+	}
+	t.Run("a relative path below a relative root", func(t *testing.T) {
+		t.Parallel()
+		f := newTrustFixture(t, true)
+		wd, err := os.Getwd()
+		require.NoError(t, err)
+		root, err := filepath.Rel(wd, f.root)
+		require.NoError(t, err)
+		require.ErrorIs(t, f.client.Trust(t.Context(), filepath.Join(root, "x", "api"), root, noRecord), ErrNotWorkspace)
+		assert.Nil(t, f.project(t, filepath.Join(f.root, "x", "api")))
+	})
+}
+
+func TestClient_Trusted(t *testing.T) {
+	t.Parallel()
+	t.Run("true only for the directory's own entry", func(t *testing.T) {
+		t.Parallel()
+		f := newTrustFixture(t, true)
+		dir := filepath.Join(f.root, "x", "api")
+		got, err := f.client.Trusted(dir)
+		require.NoError(t, err)
+		assert.False(t, got, "a trusted folder above doesn't count")
+		require.NoError(t, f.client.Trust(t.Context(), dir, f.root, noRecord))
+		got, err = f.client.Trusted(dir)
+		require.NoError(t, err)
+		assert.True(t, got)
+	})
+	t.Run("resolves symlinks", func(t *testing.T) {
+		t.Parallel()
+		f := newTrustFixture(t, true)
+		link := filepath.Join(filepath.Dir(f.root), "link")
+		require.NoError(t, os.Symlink(f.root, link))
+		got, err := f.client.Trusted(link)
+		require.NoError(t, err)
+		assert.True(t, got)
+	})
+	t.Run("false without a config", func(t *testing.T) {
+		t.Parallel()
+		f := newTrustFixture(t, true)
+		require.NoError(t, os.Remove(f.config))
+		got, err := f.client.Trusted(f.root)
+		require.NoError(t, err)
+		assert.False(t, got)
+	})
+	t.Run("doesn't wait for the lock", func(t *testing.T) {
+		t.Parallel()
+		f := newTrustFixture(t, true)
+		require.NoError(t, os.Mkdir(f.config+".lock", 0o700))
+		got, err := f.client.Trusted(f.root)
+		require.NoError(t, err)
+		assert.True(t, got)
 	})
 }
 

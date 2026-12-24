@@ -12,8 +12,8 @@ import (
 type trustKeeper struct{ app *App }
 
 // EnsureTrust trusts ws's session directory in the config that owns the
-// workspace, below the trusted workspaces root, recording any trust it adds
-// first so removal takes it back. ErrParentUntrusted is returned as is.
+// workspace, below the workspaces root, recording any trust it adds first so
+// removal takes it back.
 func (k trustKeeper) EnsureTrust(ctx context.Context, ws *workspace.Workspace) error {
 	a := k.app
 	record := func(dir string, created bool) error { return a.workspaces.RecordTrust(ws.ID, dir, created) }

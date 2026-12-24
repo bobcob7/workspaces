@@ -43,6 +43,13 @@ func TestTrustKeeper_EnsureTrust(t *testing.T) {
 		require.NoError(t, k.EnsureTrust(t.Context(), ws))
 		assert.Equal(t, "/cfg/workspaces/x/buff-bear", cl.TrustCalls()[0].Dir)
 	})
+	t.Run("a new one-repo workspace is trusted at the workspace directory", func(t *testing.T) {
+		k, cl, _ := newKeeper(t)
+		cl.TrustFunc = func(context.Context, string, string, func(string, bool) error) error { return nil }
+		ws := &workspace.Workspace{ID: "x", Path: "/cfg/workspaces/x", SessionDir: ".", Repos: []workspace.Repo{{Path: "buff-bear"}}}
+		require.NoError(t, k.EnsureTrust(t.Context(), ws))
+		assert.Equal(t, "/cfg/workspaces/x", cl.TrustCalls()[0].Dir)
+	})
 	t.Run("records the trust it adds in state/<id>/trust", func(t *testing.T) {
 		k, cl, state := newKeeper(t)
 		require.NoError(t, os.MkdirAll(filepath.Join(state, "x"), 0o700))
@@ -56,12 +63,12 @@ func TestTrustKeeper_EnsureTrust(t *testing.T) {
 		assert.Contains(t, string(data), `dir = "/cfg/workspaces/x"`)
 		assert.Contains(t, string(data), "created_entry = true")
 	})
-	t.Run("returns an untrusted root as is", func(t *testing.T) {
+	t.Run("returns a refused directory as is", func(t *testing.T) {
 		k, cl, _ := newKeeper(t)
 		cl.TrustFunc = func(context.Context, string, string, func(string, bool) error) error {
-			return claude.ErrParentUntrusted
+			return claude.ErrNotWorkspace
 		}
 		err := k.EnsureTrust(t.Context(), &workspace.Workspace{ID: "x", Path: "/cfg/workspaces/x"})
-		assert.ErrorIs(t, err, claude.ErrParentUntrusted)
+		assert.ErrorIs(t, err, claude.ErrNotWorkspace)
 	})
 }

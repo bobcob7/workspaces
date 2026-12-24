@@ -15,9 +15,9 @@ import (
 	"time"
 )
 
-// ErrParentUntrusted means Trust was asked to trust a directory none of
-// whose parents Claude Code trusts, so nothing was written (ADRs 0028, 0091).
-var ErrParentUntrusted = errors.New("parent directory not trusted by Claude Code")
+// ErrNotWorkspace means Trust was asked to trust a directory that isn't
+// below the workspaces root, so nothing was written (ADR 0101).
+var ErrNotWorkspace = errors.New("not a workspace directory")
 
 // Claude Code's lock on its global config: a directory next to the file,
 // taken with mkdir, that counts as abandoned once its mtime is older than
@@ -46,26 +46,30 @@ func configFile(environ []string) string {
 }
 
 // Trust marks dir as trusted in Claude Code's global config, the way
-// Claude Code's docs say to trust a folder by hand, if parent or one of
-// its parents is trusted there and dir isn't yet (ADRs 0028, 0091). Both are
-// keyed with symlinks resolved. Without a trusted parent it fails with
-// ErrParentUntrusted and writes nothing. When ws is about to add the
-// trust, record is called with the resolved dir and whether ws creates
-// dir's whole project entry, before the file is written, so Untrust can
-// undo exactly that; if record fails, nothing is written. The file is
+// Claude Code's docs say to trust a folder by hand, if it isn't yet,
+// whether or not a folder above it is trusted (ADR 0101). dir must be an
+// existing directory strictly below root, both absolute; it is keyed with
+// symlinks resolved. Otherwise it fails with ErrNotWorkspace and writes
+// nothing. A missing config is created with mode 0600. When ws is about to
+// add the trust, record is called with the resolved dir and whether ws
+// creates dir's whole project entry, before the file is written, so Untrust
+// can undo exactly that; if record fails, nothing is written. The file is
 // changed under Claude Code's own lock, through a temp file and a rename,
 // keeping every other key's value (keys are written sorted).
-func (c *Client) Trust(ctx context.Context, dir, parent string, record func(dir string, created bool) error) error {
+func (c *Client) Trust(ctx context.Context, dir, root string, record func(dir string, created bool) error) error {
 	if c.configFile == "" {
 		return errors.New("trusting a directory: neither CLAUDE_CONFIG_DIR nor HOME is set")
 	}
-	dir, parent = resolved(dir), resolved(parent)
+	dir, err := below(dir, root)
+	if err != nil {
+		return fmt.Errorf("trusting a directory: %w", err)
+	}
 	unlock, err := lockConfig(ctx, c.configFile)
 	if err != nil {
 		return fmt.Errorf("trusting %s: %w", dir, err)
 	}
 	defer unlock()
-	added, err := trustIn(c.configFile, dir, parent, record)
+	added, err := trustIn(c.configFile, dir, record)
 	if err != nil {
 		return fmt.Errorf("trusting %s: %w", dir, err)
 	}
@@ -73,6 +77,43 @@ func (c *Client) Trust(ctx context.Context, dir, parent string, record func(dir 
 		c.log.InfoContext(ctx, "trusted directory in Claude Code's config", slog.String("dir", dir), slog.String("config", c.configFile))
 	}
 	return nil
+}
+
+// Trusted reports whether dir itself is trusted in Claude Code's global
+// config; a trusted folder above it doesn't count. It reads without Claude
+// Code's lock, as the config is only ever replaced whole.
+func (c *Client) Trusted(dir string) (bool, error) {
+	if c.configFile == "" {
+		return false, errors.New("reading a directory's trust: neither CLAUDE_CONFIG_DIR nor HOME is set")
+	}
+	cfg, err := readConfig(c.configFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("reading the trust of %s: %w", dir, err)
+	}
+	return trusted(cfg.projects[resolved(dir)]), nil
+}
+
+// below is dir with symlinks resolved, when it is strictly inside root,
+// else ErrNotWorkspace.
+func below(dir, root string) (string, error) {
+	if !filepath.IsAbs(dir) || !filepath.IsAbs(root) {
+		return "", fmt.Errorf("%w: %q below %q: both must be absolute", ErrNotWorkspace, dir, root)
+	}
+	realDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrNotWorkspace, err)
+	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrNotWorkspace, err)
+	}
+	if realDir == realRoot || !within(realDir, realRoot) {
+		return "", fmt.Errorf("%w: %s isn't below %s", ErrNotWorkspace, realDir, realRoot)
+	}
+	return realDir, nil
 }
 
 // Untrust undoes a Trust that added dir's trust: it removes dir's whole
@@ -116,19 +157,15 @@ func (c *Client) Untrust(dir string, created bool) error {
 }
 
 // trustIn sets projects[dir].hasTrustDialogAccepted in the config file at
-// path, when parent or one of its parents is trusted there, while the
-// caller holds the lock. added reports whether it did. A missing file
-// trusts nothing.
-func trustIn(path, dir, parent string, record func(dir string, created bool) error) (added bool, err error) {
+// path, while the caller holds the lock. added reports whether it did. A
+// missing file is an empty config.
+func trustIn(path, dir string, record func(dir string, created bool) error) (added bool, err error) {
 	cfg, err := readConfig(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return false, fmt.Errorf("%w: %s doesn't exist", ErrParentUntrusted, path)
+		cfg, err = &claudeConfig{top: map[string]json.RawMessage{}, projects: map[string]map[string]json.RawMessage{}, perm: 0o600}, nil
 	}
 	if err != nil {
 		return false, err
-	}
-	if !cfg.trustedWithin(parent) {
-		return false, fmt.Errorf("%w: %s", ErrParentUntrusted, parent)
 	}
 	if trusted(cfg.projects[dir]) {
 		return false, nil
@@ -165,6 +202,9 @@ func readConfig(path string) (*claudeConfig, error) {
 	if err = json.Unmarshal(data, &cfg.top); err != nil {
 		return nil, fmt.Errorf("parsing %s: %w", path, err)
 	}
+	if cfg.top == nil {
+		return nil, fmt.Errorf("parsing %s: not a JSON object", path)
+	}
 	if raw, ok := cfg.top["projects"]; ok {
 		if err = json.Unmarshal(raw, &cfg.projects); err != nil {
 			return nil, fmt.Errorf("parsing %s: projects: %w", path, err)
@@ -174,20 +214,6 @@ func readConfig(path string) (*claudeConfig, error) {
 		cfg.projects = map[string]map[string]json.RawMessage{}
 	}
 	return cfg, nil
-}
-
-// trustedWithin reports whether dir or one of its parents is trusted.
-func (cfg *claudeConfig) trustedWithin(dir string) bool {
-	for {
-		if trusted(cfg.projects[dir]) {
-			return true
-		}
-		up := filepath.Dir(dir)
-		if up == dir {
-			return false
-		}
-		dir = up
-	}
 }
 
 func (cfg *claudeConfig) write(path string) error {
@@ -223,9 +249,15 @@ func trusted(project map[string]json.RawMessage) bool {
 
 // replaceFile writes data to path through a temp file and a rename, so
 // Claude Code never reads part of it. A symlinked path, as in a dotfiles
-// setup, is followed, so the link stays and its target is replaced.
+// setup, is followed, so the link stays and its target is replaced. A
+// missing path is created; a link to nothing is left alone and fails.
 func replaceFile(path string, data []byte, perm fs.FileMode) error {
 	target, err := filepath.EvalSymlinks(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		if _, statErr := os.Lstat(path); errors.Is(statErr, fs.ErrNotExist) {
+			target, err = path, nil
+		}
+	}
 	if err != nil {
 		return err
 	}
