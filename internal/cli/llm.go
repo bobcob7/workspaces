@@ -136,7 +136,7 @@ func guideTopicsFromReview() []string {
 		"machine send",
 		"machine ask",
 		"machine reply",
-		"machine inbox",
+		"machine inbox", "machine withdraw",
 		"machine progress",
 		"machine progress set",
 		"machine progress step",

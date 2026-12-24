@@ -13,9 +13,10 @@ ws machine memory [list | get | set | rm] …
 ws machine review start [--profile <P>]... [--auto <P>]... [--model <M>] [--focus <TEXT>] [--base <B>] [--again] <PR-URL>
 ws machine review wait [--timeout <duration>] <ID>
 ws machine send <parent|WORKSPACE> [--kind K] [--subject S] [--file PATH | --file - | TEXT] …
-ws machine ask <parent|WORKSPACE> [--wait DUR] [--option O]... [--file PATH | --file - | TEXT] …
+ws machine ask <parent|WORKSPACE> [--wait[=DUR]] [--option O]... [--file PATH | --file - | TEXT] …
 ws machine reply <MESSAGE-ID> [--allow | --deny] [--file PATH | --file - | TEXT]
 ws machine inbox [--open] [--all] [--child WORKSPACE] [--wait DUR] …
+ws machine withdraw <ID>
 ws machine search [--child WORKSPACE]... [--kinds K,K] [--limit N] <REGEXP>
 ws machine progress [set | step | show | reset] …
 ws machine artifact [add | list | show | get | put | rm] …
@@ -78,12 +79,14 @@ changes nothing. Errors are one JSON line on stderr.
 
 - `ws machine ask` to ask your parent a question, `send` to give a child an
   instruction, a note or a cancel, `reply` to answer a question sent to you, and
-  `inbox` to read what was sent to you.
+  `inbox` to read what was sent to you, and `withdraw` to drop a question you
+  asked and no longer need answered.
 
 ## Talking to your parent and children
 
 `ws machine ask parent "…"` asks your parent a question; add `--wait 9m` to
-block for the answer, else end your turn and the answer arrives as a
+block for the answer (or `--wait` alone, as a
+background command, to block until there is one), else end your turn and the answer arrives as a
 `<ws-message>` (headless) or in `ws machine inbox`. `ws machine send <child>
 "…"` gives a running child an instruction; `--kind cancel` stops its current
 turn. `ws machine reply <id> "…"` answers a question. `ws machine inbox` lists
@@ -125,7 +128,7 @@ Run `ws llm machine <op>` for each one's guide.
 | `spawn --runner ws`: the endpoint isn't in config.toml, or the model isn't on it | `endpoint_unknown`, `model_not_served` | 3    |
 | `spawn --runner ws`: the endpoint is unreachable, or the model has no tools | `endpoint_unreachable`, `model_without_tools` | 1    |
 | `spawn --runner ws`: no daemon answers, or the runner didn't start | `daemon_unavailable`, `runner_failed` | 1    |
-| `send`, `ask`, `reply`, `inbox`: the daemon owns the mailbox and none answers: nothing was stored (for `inbox`, nothing was read). Ask the person to start it (the desktop app does), then retry; with `details.idempotency_key` the message may have been stored: run `ws machine inbox --all` | `daemon_unavailable` | 1 |
+| `send`, `ask`, `reply`, `inbox`, `withdraw`: the daemon owns the mailbox and none answers: nothing was stored (for `inbox`, nothing was read). Ask the person to start it (the desktop app does), then retry; with `details.idempotency_key` the message may have been stored: run `ws machine inbox --all` | `daemon_unavailable` | 1 |
 | `rm`, `wait`: a workspace that isn't one you started, or theirs | `not_descendant` | 4 |
 | `roles add`: the name is taken; `roles rm`: a built-in | `role_exists`, `role_builtin` | 4 |
 | `wait`: a child failed, or had no verdict       | `child_failed`        | 1    |

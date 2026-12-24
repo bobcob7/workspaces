@@ -248,7 +248,7 @@ func (a *App) Run(ctx context.Context, args []string) int {
 // they are usage errors. A command for agents reports every error as JSON
 // (ADR 0046).
 func (a *App) execute(ctx context.Context, root *cobra.Command, args []string) int {
-	root.SetArgs(args)
+	root.SetArgs(normalizeWait(args))
 	cmd, err := root.ExecuteContextC(ctx)
 	if err == nil {
 		return exitOK

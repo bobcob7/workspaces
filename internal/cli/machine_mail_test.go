@@ -827,7 +827,7 @@ func TestMachineMail_registered(t *testing.T) {
 	for _, sub := range app.newMachineCmd().Commands() {
 		names = append(names, sub.Name())
 	}
-	for _, want := range []string{"send", "ask", "reply", "inbox"} {
+	for _, want := range []string{"send", "ask", "reply", "inbox", "withdraw"} {
 		assert.Contains(t, names, want)
 	}
 }
