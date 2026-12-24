@@ -195,9 +195,11 @@ starts the subagents and reads the report.
   for, and the history only improves it.
 - A warning about stored reviews that couldn't be read gives the cause and the
   path, for the first three, whether or not anything readable is left.
-- A draft that can't be counted or saved (for one, `<sha>/drafts` is a regular
-  file) never wedges a reviewer: `ws` warns and stores the review as final,
-  with or without `--draft`. A cancelled submit stores nothing.
+- A draft count that can't be read means `ws` warns and stores, with or without
+  `--draft`. A draft that can be counted but can't be saved (for one,
+  `<sha>/drafts` is a regular file) means a plain `submit` still answers
+  `draft_required`, and the `submit --draft` it asks for warns and stores. A
+  cancelled submit stores nothing.
 - The draft's path is printed. `ws review submit --json <path>` submits it
   unchanged, so an unaffected review isn't written twice.
 
