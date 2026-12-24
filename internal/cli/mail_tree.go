@@ -85,6 +85,29 @@ func (t mailTree) Granter(root string) (granter, environment string, ok bool) {
 	return file.Parent.Workspace, file.Parent.Environment, true
 }
 
+// The feed must not fall back to asking mailTree about one workspace at a time.
+var _ mailsvc.Snapshotter = mailTree{}
+
+// Roots are the workspaces of this machine that nothing on it started.
+func (t mailTree) Roots() []string {
+	view, err := t.Snapshot()
+	if err != nil {
+		t.log.Error("listing workspaces for the mail tree", "error", err)
+		return nil
+	}
+	return view.Roots()
+}
+
+// Describe is id's record, as far as it is shown.
+func (t mailTree) Describe(id string) (mailsvc.WorkspaceInfo, bool) {
+	view, err := t.Snapshot()
+	if err != nil {
+		t.log.Error("listing workspaces for the mail tree", "error", err)
+		return mailsvc.WorkspaceInfo{}, false
+	}
+	return view.Describe(id)
+}
+
 // Snapshot lists the workspaces once, and answers from that list.
 func (t mailTree) Snapshot() (mailsvc.TreeView, error) {
 	list, err := t.workspaces.List()

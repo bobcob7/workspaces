@@ -33,10 +33,18 @@ type Tree interface {
 	// Granter is the workspace elsewhere that started the tree rooted at root
 	// (the controller's side of a remote tree); ok is false when nothing did.
 	Granter(root string) (workspace, environment string, ok bool)
+	// Roots are the workspaces of this machine that nothing on it started.
+	Roots() []string
 	// LoopRun is whether id is the root workspace of a scheduled loop run.
 	LoopRun(id string) bool
-	// Snapshot is the tree as one listing of the workspaces has it, for a
-	// caller that asks about many of them.
+	// Describe is what is shown of workspace id; ok is false for an unknown one.
+	Describe(id string) (WorkspaceInfo, bool)
+}
+
+// Snapshotter is a Tree whose every answer costs a listing of the workspaces.
+// The feed asks about many of them, so it asks a TreeView instead. A Tree that
+// is no Snapshotter is cheap to ask and serves as its own view.
+type Snapshotter interface {
 	Snapshot() (TreeView, error)
 }
 
