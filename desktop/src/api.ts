@@ -1161,6 +1161,9 @@ export interface ReviewSettings {
 /** A finding's decision, from `ws review decide` (ADR 0040). */
 export type DecisionKind = "comment" | "fix" | "skip";
 
+/** Who made a decision; an older `ws` doesn't say. */
+export type DecisionAuthority = "person" | "agent";
+
 /** What was done about a decided finding, from `ws review acted`. */
 export interface DecisionDone {
   readonly commented?: string;
@@ -1175,6 +1178,37 @@ export interface FindingDecision {
   readonly note: string;
   readonly at: string;
   readonly done: DecisionDone | null;
+  /** Both absent from an older `ws`; `by` is the agent's id. */
+  readonly authority?: DecisionAuthority | null;
+  readonly by?: string | null;
+}
+
+/** How a finding relates to an earlier one on the same pull request. */
+export type PriorRelation = "repeats" | "unfixed" | "reverses" | "follows";
+
+/** A finding's link to an earlier one. `why_now` is the reviewer's own text, so it is shown as plain text. */
+export interface FindingPrior {
+  readonly ref: string;
+  readonly relation: PriorRelation;
+  readonly why_now: string;
+  readonly label: string;
+  /** A reopening that gave no reason. */
+  readonly unjustified: boolean;
+  readonly decision: FindingDecision | null;
+}
+
+/** A finding in the run's first draft that the final review dropped. */
+export interface WithdrawnFinding {
+  readonly id: string;
+  readonly priority: number;
+  readonly title: string;
+}
+
+/** A finding the final review gave a lower priority than the run's first draft did. */
+export interface LoweredFinding {
+  readonly id: string;
+  readonly from: number;
+  readonly to: number;
 }
 
 /** A file and lines at the reviewed commit; line 0 is the whole file. */
@@ -1206,6 +1240,8 @@ export interface ReportComment {
   readonly decision: FindingDecision | null;
   /** A remote report cut this finding to fit the page; the full text is on the environment. */
   readonly truncated?: boolean;
+  /** Absent from an older `ws`. */
+  readonly prior?: FindingPrior | null;
 }
 
 export type Verdict = "approve" | "request_changes" | "comment";
@@ -1223,6 +1259,9 @@ export interface ReportProfile {
   } | null;
   /** No current submission. */
   readonly missing: boolean;
+  /** Both absent from an older `ws`. */
+  readonly withdrawn?: readonly WithdrawnFinding[] | null;
+  readonly lowered?: readonly LoweredFinding[] | null;
 }
 
 /** `ws review report --json`, as ws prints it (ADR 0039). */

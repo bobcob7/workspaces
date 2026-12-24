@@ -98,6 +98,32 @@ const ProfileTile = ({ profile, working, on, onClick }: TileProps): JSX.Element 
   );
 };
 
+/** What reviewers dropped or lowered between their first draft and their review; nothing when they changed nothing. */
+const Changed = ({ id, profiles }: { readonly id: string; readonly profiles: readonly ReportProfile[] }): JSX.Element | null => {
+  const lines = profiles.flatMap((p) => [
+    ...(p.withdrawn ?? []).map((f) => ({
+      key: `${p.name}/withdrawn/${f.id}`,
+      text: `${p.name} withdrew ${f.id} (priority ${f.priority}): ${f.title}`,
+    })),
+    ...(p.lowered ?? []).map((f) => ({
+      key: `${p.name}/lowered/${f.id}`,
+      text: `${p.name} lowered ${f.id} from priority ${f.from} to ${f.to}`,
+    })),
+  ]);
+  if (lines.length === 0) {
+    return null;
+  }
+  return (
+    <Disclosure id={id} level="group" title="Changed after reading the history" count={lines.length}>
+      <ul className={styles.changed}>
+        {lines.map((line) => (
+          <li key={line.key}>{line.text}</li>
+        ))}
+      </ul>
+    </Disclosure>
+  );
+};
+
 interface FiltersProps {
   readonly report: ReviewReport;
   readonly filter: ReportFilter;
@@ -407,6 +433,7 @@ export const ReportView = ({ pr, review, working }: ReportViewProps): JSX.Elemen
             ))}
           </div>
         )}
+        <Changed key={key} id={`report-changed-${pr.key.replace(/[^A-Za-z0-9_-]/g, "-")}`} profiles={report.profiles} />
         {(report.comments.length > 0 || report.superseded.length > 0) && (
           <Filters report={report} filter={triage.filter} onChange={setFilter} />
         )}

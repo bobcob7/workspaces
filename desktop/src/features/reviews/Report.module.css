@@ -283,6 +283,36 @@
   user-select: none;
 }
 
+/* History: the earlier decision and why the finding is back. Untrusted text, shown as typed. */
+.history {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+
+.history dt {
+  color: var(--color-text-muted);
+}
+
+.history dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.plainText {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.changed {
+  margin: 0;
+  padding: 0 var(--space-3) 0 var(--space-6);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
 .suggestions {
   display: flex;
   flex-direction: column;
