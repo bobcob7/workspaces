@@ -131,11 +131,12 @@ func TestStore_SubmissionMetaConcurrent(t *testing.T) {
 	// Held while the submissions start, so that all of them are waiting at once.
 	unlock, err := lockfile.Exclusive(t.Context(), filepath.Join(dir, lockName))
 	require.NoError(t, err)
+	repoID := id(t)
 	profiles := []string{"docs", "go", "rust", "security", "tests"}
 	errs := make(chan error, len(profiles))
 	for _, profile := range profiles {
 		go func() {
-			_, submitErr := s.Submit(t.Context(), id(t), commit, &Submission{Profile: profile, Doc: []byte(`{}`)})
+			_, submitErr := s.Submit(t.Context(), repoID, commit, &Submission{Profile: profile, Doc: []byte(`{}`)})
 			errs <- submitErr
 		}()
 	}

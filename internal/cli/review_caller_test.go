@@ -30,7 +30,7 @@ func TestReviewCaller(t *testing.T) {
 		session workspace.SessionKind
 		// unreadable is whether callerWorkspace's session record can't be read.
 		unreadable bool
-		want      reviewCaller
+		want       reviewCaller
 		// lists is how many times findReviewCaller reads a session record.
 		reads int
 	}{
@@ -138,11 +138,11 @@ func TestReviewCallerInReviewWorkspace(t *testing.T) {
 
 func TestReviewCallerRemovesNothing(t *testing.T) {
 	app := New("test", nil, io.Discard, io.Discard, &configLoaderMock{}, nil)
-	stores := app.newStores(config.NewPaths(t.TempDir()), testConfig())
-	app.workspaces, app.lifetime = stores.workspaces, stores.lifetime
-	ws, lock, err := stores.workspaces.Create(t.Context(), workspace.CreateOptions{Offline: true})
+	built := app.newStores(config.NewPaths(t.TempDir()), testConfig())
+	app.workspaces, app.lifetime = built.workspaces, built.lifetime
+	ws, lock, err := built.workspaces.Create(t.Context(), workspace.CreateOptions{Offline: true})
 	require.NoError(t, err)
-	require.NoError(t, stores.workspaces.RecordSession(ws.ID, workspace.SessionShell, ""))
+	require.NoError(t, built.workspaces.RecordSession(ws.ID, workspace.SessionShell, ""))
 	// The shell is gone, so a removal pass would remove its workspace.
 	lock.Unlock()
 	app.getwd = func() (string, error) { return ws.Path, nil }

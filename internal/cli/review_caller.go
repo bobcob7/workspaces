@@ -68,7 +68,7 @@ func (a *App) findReviewCaller() (reviewCaller, error) {
 		return reviewCaller{}, nil
 	case err != nil:
 		// It may be an agent's, so it never counts as a person's.
-		return reviewCaller{agent: true, workspace: enclosing, reason: reasonUnreadableSession}, nil
+		return reviewCaller{agent: true, workspace: enclosing, reason: reasonUnreadableSession}, nil //nolint:nilerr // The unreadable record is the answer, not a failure.
 	case sess.Kind == workspace.SessionShell:
 		return reviewCaller{}, nil
 	}
