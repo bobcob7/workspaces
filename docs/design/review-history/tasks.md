@@ -250,8 +250,8 @@ T1, T2.
   for an agent with no workspace.
 - `runRemoteReviewDecide`: refuse an agent with `usageErrorf`, before any call.
   Don't add anything to `envproto.ReviewDecideArgs`.
-- `describeDecision` ends with `, by a person`, `, by agent <id>`, or
-  `, by an agent`. It adds nothing when the authority is unknown.
+- `describeDecision` ends with `, by a person`, `, by agent <id>`,
+  `, by an agent`, or `, by unknown` when no authority is recorded.
 - `runReviewActed` needs no change. Add a test that it keeps both fields.
 
 Messages:
@@ -266,7 +266,9 @@ Messages:
 
 - Each rule in design.md has a test, `--clear` included.
 - Naming one finding a person decided and one free finding changes neither.
-- An agent can replace an agent's decision, and one of unknown authority.
+- An agent can replace an agent's decision, and decide an undecided finding.
+  An agent can't replace or clear a person's decision, or one of unknown
+  authority, and the refusal names it.
 - A person can skip without a note.
 - `review.decide` through the environment operations records `person`, even with
   `CLAUDECODE` set in that app's environment. The wire JSON in

@@ -275,6 +275,27 @@ func TestCurrentFindings(t *testing.T) {
 	})
 }
 
+func TestCheckPersonDecisions(t *testing.T) {
+	agent := reviewCaller{agent: true, reason: "CLAUDECODE is set"}
+	const finding = "go:a"
+	for _, authority := range []string{"", "robot", "Agent", "Person"} {
+		t.Run("refuses an agent a decision whose authority is \""+authority+"\"", func(t *testing.T) {
+			decisions := store.Decisions{finding: {Decision: store.DecisionFix, Authority: new(authority)}}
+			err := checkPersonDecisions(agent, []string{finding}, decisions)
+			requireCode(t, codePersonOnly, err)
+			assert.Equal(t, map[string]any{"findings": []string{finding}}, asCLIError(err).details)
+		})
+	}
+	t.Run("allows an agent a decision an agent made", func(t *testing.T) {
+		decisions := store.Decisions{finding: {Decision: store.DecisionFix, Authority: new(store.AuthorityAgent)}}
+		require.NoError(t, checkPersonDecisions(agent, []string{finding}, decisions))
+	})
+	t.Run("never refuses a person", func(t *testing.T) {
+		decisions := store.Decisions{finding: {Decision: store.DecisionFix, Authority: new("robot")}}
+		require.NoError(t, checkPersonDecisions(reviewCaller{}, []string{finding}, decisions))
+	})
+}
+
 func TestDescribeDecision(t *testing.T) {
 	assert.Equal(t, "undecided", describeDecision(nil))
 	assert.Equal(t, "skip, by unknown", describeDecision(&store.Decision{Decision: store.DecisionSkip}))
