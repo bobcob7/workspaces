@@ -190,6 +190,7 @@ func (s *server) mailRoutes(mux *http.ServeMux) {
 		},
 	}.handler(s))
 	s.mailFeedRoutes(mux)
+	s.mailReportRoute(mux)
 	mux.HandleFunc("POST /v1/mail/remote", mailRoute[mailapi.RemoteRequest, mailapi.RemoteResult]{
 		limit: mailMessageBodyBytes,
 		// A remote append has no claim: it is resolved as the person, so a
@@ -199,6 +200,18 @@ func (s *server) mailRoutes(mux *http.ServeMux) {
 			// A remote append has no caller: the environment agent's own
 			// connection is the person's, never bound to a session.
 			return svc.AppendRemote(ctx, mailsvc.Identity{}, r)
+		},
+	}.handler(s))
+}
+
+// mailReportRoute registers the route that records what ws found out about the
+// caller for the person, such as a loop run's block (design §7).
+func (s *server) mailReportRoute(mux *http.ServeMux) {
+	mux.HandleFunc("POST /v1/mail/report", mailRoute[mailapi.ReportRequest, mailapi.Sent]{
+		limit:  mailMessageBodyBytes,
+		caller: func(r *mailapi.ReportRequest) mailapi.Caller { return r.Caller },
+		call: func(ctx context.Context, svc MailService, id mailsvc.Identity, r mailapi.ReportRequest) (mailapi.Sent, error) {
+			return svc.Report(ctx, id, r)
 		},
 	}.handler(s))
 }
