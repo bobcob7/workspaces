@@ -388,7 +388,8 @@ func TestApp_runMachineResultLoopReport(t *testing.T) {
 		for _, v := range []string{"pass", "fail"} {
 			e := newRunRootApp(t, true)
 			loopMailbox(t, e) // the daemon would accept a report from boss
-			require.NoError(t, e.app.runMachineResult(v, "", ""))
+			// With a report: an empty body would be refused whatever the client did.
+			require.NoError(t, e.app.runMachineResult(v, writeReportFile(t, []byte("done")), ""))
 			assert.Empty(t, reports(t, e), v)
 		}
 	})
