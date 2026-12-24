@@ -1,0 +1,74 @@
+import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import type { FeedItem } from "../../api";
+import { feedItem, testStore } from "../../test/fixtures";
+import { renderWithStore } from "../../test/render";
+import type { InboxState } from "../inbox/inboxSlice";
+import { WaitingBanner } from "./WaitingBanner";
+
+const inboxWith = (items: readonly FeedItem[]): InboxState => ({
+  items,
+  status: "ready",
+  selected: null,
+  drafts: {},
+  loaded: true,
+  loading: false,
+  refreshQueued: false,
+});
+
+const question = (overrides: Partial<FeedItem>): FeedItem => feedItem({ workspace: "fix-login", ...overrides });
+
+const older = question({ id: "m-01ARZ3NDEKTSV4RRFFQ69G5FA1", title: "Run the tests?", createdAt: "2026-10-18T08:00:00Z" });
+const middle = question({ id: "m-01ARZ3NDEKTSV4RRFFQ69G5FA2", title: "Merge now?", createdAt: "2026-10-18T08:30:00Z" });
+const newest = question({ id: "m-01ARZ3NDEKTSV4RRFFQ69G5FA3", title: "Delete the branch?", createdAt: "2026-10-18T09:00:00Z" });
+
+describe("WaitingBanner", () => {
+  it("shows the oldest open question on the workspace, with Answer", () => {
+    renderWithStore(<WaitingBanner workspaceId="fix-login" />, testStore({ state: { inbox: inboxWith([older]) } }));
+    expect(screen.getByText("Waiting for answer")).toBeInTheDocument();
+    expect(screen.getByText("Run the tests?")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Answer" })).toBeInTheDocument();
+  });
+
+  it("names the oldest of several open questions", () => {
+    renderWithStore(<WaitingBanner workspaceId="fix-login" />, testStore({ state: { inbox: inboxWith([newest, older]) } }));
+    expect(screen.getByText("Waiting for answer (2)")).toBeInTheDocument();
+    expect(screen.getByText("Run the tests?")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Answer" })).toBeInTheDocument();
+  });
+
+  it("counts several open questions", () => {
+    renderWithStore(<WaitingBanner workspaceId="fix-login" />, testStore({ state: { inbox: inboxWith([older, middle, newest]) } }));
+    expect(screen.getByText("Waiting for answer (3)")).toBeInTheDocument();
+  });
+
+  it("opens the oldest question in the inbox when Answer is pressed", async () => {
+    const store = testStore({ state: { inbox: inboxWith([newest, older, middle]) } });
+    renderWithStore(<WaitingBanner workspaceId="fix-login" />, store);
+    await userEvent.click(screen.getByRole("button", { name: "Answer" }));
+    expect(store.getState().inbox.selected).toBe(older.id);
+    expect(store.getState().ui.section).toBe("inbox");
+  });
+
+  it("shows a hidden agent's question too, since quiet only hides popups", () => {
+    renderWithStore(<WaitingBanner workspaceId="fix-login" />, testStore({ state: { inbox: inboxWith([question({ quiet: true })]) } }));
+    expect(screen.getByText("Waiting for answer")).toBeInTheDocument();
+  });
+
+  it("shows nothing for another workspace's question", () => {
+    renderWithStore(<WaitingBanner workspaceId="fix-login" />, testStore({ state: { inbox: inboxWith([question({ workspace: "other" })]) } }));
+    expect(screen.queryByText("Waiting for answer")).not.toBeInTheDocument();
+  });
+
+  it("shows nothing once the question is closed", () => {
+    const closed = question({ open: false, closed: "answered", closedAt: "2026-10-18T09:05:00Z" });
+    renderWithStore(<WaitingBanner workspaceId="fix-login" />, testStore({ state: { inbox: inboxWith([closed]) } }));
+    expect(screen.queryByText("Waiting for answer")).not.toBeInTheDocument();
+  });
+
+  it("has no control to dismiss it", () => {
+    renderWithStore(<WaitingBanner workspaceId="fix-login" />, testStore({ state: { inbox: inboxWith([older]) } }));
+    expect(screen.queryByRole("button", { name: /dismiss|close/i })).not.toBeInTheDocument();
+  });
+});
