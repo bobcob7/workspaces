@@ -1,0 +1,25 @@
+name: Windows full suite
+
+# ADR 0081 D9: the whole suite on Windows, informational until its failures are
+# sorted out. Run it by hand: gh workflow run windows-full.yml --ref <branch>
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  full-suite:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: 1.27.x
+          check-latest: true
+      - name: full suite (informational)
+        continue-on-error: true
+        run: go test -p 2 ./...
