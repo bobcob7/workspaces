@@ -45,6 +45,9 @@ type Prompt struct {
 	Profiles []PromptProfile
 	// Focus is the requester's text, or empty.
 	Focus string
+	// Isolated marks a repo and pull request from someone the user doesn't
+	// know (ADR 0098).
+	Isolated bool
 }
 
 // PromptProfile is one of a review's profiles, as another reviewer sees it.

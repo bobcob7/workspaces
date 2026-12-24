@@ -99,6 +99,7 @@ func guideTopicsFromReview() []string {
 	topics := []string{
 		"review",
 		"review start",
+		"review resolve",
 		"review wait",
 		"review report",
 		"review context",
@@ -153,8 +154,14 @@ func guideTopicsFromReview() []string {
 		"machine artifact comment add",
 		"machine artifact comment resolve",
 	}
-	topics = append(topics, wikiGuideTopics()...)
+	topics = slices.Concat(topics, machineReviewGuideTopics(), wikiGuideTopics())
 	return append(topics, "llm")
+}
+
+// machineReviewGuideTopics are the guides of ws machine review, which follow
+// the artifact ones and come before the wiki ones (ADR 0098).
+func machineReviewGuideTopics() []string {
+	return []string{"machine review", "machine review start", "machine review wait"}
 }
 
 // wikiGuideTopics are the guides of the wiki commands, which follow the

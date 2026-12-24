@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bobcob7/workspaces/internal/config"
 	"github.com/bobcob7/workspaces/internal/daemon"
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/review/store"
@@ -115,6 +116,41 @@ func TestApp_runRemoteReviewStart(t *testing.T) {
 		assert.Equal(t, envproto.OpReviewStart, calls[0].Req.Op)
 		assert.JSONEq(t, `{"repo":"github.com/o/r","pr":42,"head":null,"name":"mine","profiles":["go:opus"],"auto":["security"],`+
 			`"model":"opus","permission_mode":"plan","focus":"the parser"}`, string(calls[0].Req.Args))
+	})
+	t.Run("an isolated review says so, and is left out otherwise", func(t *testing.T) {
+		e, caller, _ := newEnvOpApp(t, okReply(startResult))
+		require.NoError(t, e.app.runRemoteReviewStart(t.Context(), "linux-server", &reviewStartOptions{spec: "github.com/o/r", pr: 1, isolated: true}))
+		require.NoError(t, e.app.runRemoteReviewStart(t.Context(), "linux-server", &reviewStartOptions{spec: "github.com/o/r", pr: 1}))
+		assert.Contains(t, string(caller.CallEnvironmentCalls()[0].Req.Args), `"isolated":true`)
+		assert.NotContains(t, string(caller.CallEnvironmentCalls()[1].Req.Args), "isolated")
+	})
+	t.Run("a GitHub URL is sent as repo and number, isolated", func(t *testing.T) {
+		e, caller, _ := newEnvOpApp(t, okReply(startResult))
+		opts := &reviewStartOptions{spec: "https://github.com/o/r/pull/5"}
+		require.NoError(t, e.app.applyPRURL(opts))
+		require.NoError(t, e.app.runRemoteReviewStart(t.Context(), "linux-server", opts))
+		var args envproto.ReviewStartArgs
+		require.NoError(t, json.Unmarshal(caller.CallEnvironmentCalls()[0].Req.Args, &args))
+		assert.Equal(t, "github.com/o/r", args.Repo)
+		require.NotNil(t, args.PR)
+		assert.Equal(t, 5, *args.PR)
+		assert.True(t, args.Isolated)
+	})
+	t.Run("a Forgejo URL is refused", func(t *testing.T) {
+		e, caller, _ := newEnvOpApp(t, okReply(startResult))
+		e.app.config.Hosts = []config.Host{{Name: "git.example.org", Kind: "forgejo"}}
+		opts := &reviewStartOptions{spec: "https://git.example.org/o/r/pulls/5"}
+		require.NoError(t, e.app.applyPRURL(opts))
+		err := e.app.runRemoteReviewStart(t.Context(), "linux-server", opts)
+		requireUsageError(t, err)
+		assert.Contains(t, err.Error(), "give repo@<head commit> instead")
+		assert.Empty(t, caller.CallEnvironmentCalls())
+	})
+	t.Run("an isolated review refuses bypassPermissions before sending", func(t *testing.T) {
+		e, caller, _ := newEnvOpApp(t, okReply(startResult))
+		err := e.app.runRemoteReviewStart(t.Context(), "linux-server", &reviewStartOptions{spec: "github.com/o/r", pr: 1, isolated: true, claudeArgs: []string{"--permission-mode=bypassPermissions"}})
+		requireUsageError(t, err)
+		assert.Empty(t, caller.CallEnvironmentCalls())
 	})
 	t.Run("a commit spec is sent as head", func(t *testing.T) {
 		e, caller, _ := newEnvOpApp(t, okReply(startResult))

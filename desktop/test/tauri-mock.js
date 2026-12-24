@@ -159,6 +159,10 @@
     reviews: [],
     newCommits: null,
     merge: { status: "ready", reasons: [], checks: checks(2, 0, 0) },
+    added: false,
+    state: "open",
+    environment: repoEnvironments[overrides?.repo] ?? "local",
+    checkError: null,
     ...overrides,
   });
 
@@ -280,6 +284,33 @@
     }),
   ].map((pr) => ({ key: `${pr.repo}#${pr.number}`, url: `https://${pr.repo}/pull/${pr.number}`, ...pr }));
 
+  /** Pull requests added by URL during this session. */
+  const addedPrs = [];
+
+  const reviewsAddUrl = ({ url, environment }) => {
+    const host = /^https:\/\/([^/]+)\//i.exec(url)?.[1].toLowerCase();
+    if (!hostsView().some((item) => item.host === host)) {
+      throw { code: "host_not_configured", message: "the URL's host isn't configured; add it in Settings › Forges" };
+    }
+    const key = "github.com/octo/widgets#7";
+    if (!addedPrs.some((pr) => pr.key === key)) {
+      addedPrs.push({
+        ...pullRequest({
+          repo: "github.com/octo/widgets",
+          number: 7,
+          title: "Add a widget registry",
+          author: { login: "octocat" },
+          requested: false,
+          added: true,
+          environment: environment ?? "local",
+        }),
+        key,
+        url: "https://github.com/octo/widgets/pull/7",
+      });
+    }
+    return { key, state: "open", view: reviewsView() };
+  };
+
   const reviewsView = () => ({
     checking: false,
     checkedAtMs: Date.parse("2026-10-24T10:00:00Z"),
@@ -294,7 +325,7 @@
       repoRow(rig, true),
     ],
     hosts: hostsView(),
-    prs: [...pullRequests(), ...remotePullRequests()],
+    prs: [...pullRequests(), ...remotePullRequests(), ...addedPrs],
     warnings: [],
   });
 
@@ -1866,6 +1897,7 @@
     },
     reviews_dismiss: reviewsView,
     reviews_restore: reviewsView,
+    reviews_add_url: reviewsAddUrl,
     reviews_plan: () => reviewPlan(),
     reviews_profiles: () => [
       profile({ name: "efficiency", description: "Efficiency: wasted work and allocations", when: "always" }),

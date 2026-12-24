@@ -272,12 +272,18 @@ func (a *App) reportFormat(format string) (string, error) {
 // as ws review report does (ADR 0039). Waiting longer than timeout is
 // review_timeout.
 func (a *App) runReviewWait(ctx context.Context, arg string, timeout time.Duration) error {
-	if timeout <= 0 {
-		return usageErrorf("--timeout must be positive, got %s", timeout)
-	}
 	format, err := a.reportFormat("")
 	if err != nil {
 		return err
+	}
+	return a.runReviewWaitAs(ctx, "ws review wait", format, arg, timeout)
+}
+
+// runReviewWaitAs is runReviewWait for the command named command, which
+// prints the report in format.
+func (a *App) runReviewWaitAs(ctx context.Context, command, format, arg string, timeout time.Duration) error {
+	if timeout <= 0 {
+		return usageErrorf("--timeout must be positive, got %s", timeout)
 	}
 	ws, rec, err := a.findReviewByID(arg)
 	if err != nil {
@@ -301,7 +307,7 @@ func (a *App) runReviewWait(ctx context.Context, arg string, timeout time.Durati
 		case <-ctx.Done():
 			return fmt.Errorf("waiting for review %s: %w", ws.ID, ctx.Err())
 		case <-deadline.C:
-			ce := newError(codeReviewTimeout, fmt.Errorf("review %s is still %s after %s; run ws review wait again to keep waiting", ws.ID, subject.agent.Status, timeout))
+			ce := newError(codeReviewTimeout, fmt.Errorf("review %s is still %s after %s; run %s again to keep waiting", ws.ID, subject.agent.Status, timeout, command))
 			ce.details = map[string]any{"workspace": ws.ID, "status": subject.agent.Status}
 			return ce
 		case <-time.After(a.reviewPoll):

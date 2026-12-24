@@ -2,7 +2,7 @@
 //! joined with their review workspaces into groups (ADRs 0032, 0039).
 
 use super::forge::{self, ForgeChoice, ForgeKind};
-use super::github::{self, NewCommits, PullRequest};
+use super::github::{self, NewCommits, PrState, PullRequest};
 use super::hosts::{self, ConfiguredHost};
 use super::names;
 use super::store::StateFile;
@@ -19,6 +19,14 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 pub struct RepoCheck {
     pub prs: Vec<PullRequest>,
     pub checked_at_ms: Option<i64>,
+    pub error: Option<String>,
+}
+
+/// What the last check read of one pull request added by URL.
+#[derive(Debug, Clone, Default)]
+pub struct AddedCheck {
+    /// The body is kept here only, not in desktop.json.
+    pub body: String,
     pub error: Option<String>,
 }
 
@@ -51,6 +59,8 @@ pub struct CheckState {
     /// config.toml's effective hosts, in order, as the last check read them.
     pub configured: Vec<ConfiguredHost>,
     pub repos: BTreeMap<String, RepoCheck>,
+    /// Pull requests added by URL, keyed like `PrView::key`.
+    pub added: BTreeMap<String, AddedCheck>,
     pub compares: HashMap<CompareKey, NewCommits>,
     pub warnings: Vec<String>,
     /// How many checks in a row hit a rate limit.
@@ -107,6 +117,13 @@ pub struct PrView {
     /// Newest first.
     pub reviews: Vec<ReviewView>,
     pub new_commits: Option<NewCommits>,
+    /// Listed because it was added by URL, not because its repo is watched.
+    pub added: bool,
+    pub state: PrState,
+    /// "local", or the environment its reviews run on.
+    pub environment: String,
+    /// Why the last check couldn't read an added pull request again.
+    pub check_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -194,8 +211,39 @@ pub fn repo_environment(state: &StateFile, repo: &str) -> String {
         .to_string()
 }
 
-/// The remote environments the watched repos name.
+/// The environment a pull request's reviews run on: its watched repo's, else
+/// the one it was added with, else "local".
+pub fn pr_environment(state: &StateFile, repo: &str, number: u64) -> String {
+    if state.reviews.watch(repo).watch {
+        return repo_environment(state, repo);
+    }
+    let added = state.reviews.added(repo, number);
+    remote_env(added.and_then(|a| a.environment.as_deref()))
+        .unwrap_or("local")
+        .to_string()
+}
+
+/// The key of a pull request in the view.
+pub fn pr_key(repo: &str, number: u64) -> String {
+    format!("{repo}#{number}")
+}
+
+/// Whether a watched repo's last listing has the pull request.
+pub fn is_listed(check: &CheckState, state: &StateFile, repo: &str, number: u64) -> bool {
+    state.reviews.watch(repo).watch
+        && check
+            .repos
+            .get(repo)
+            .is_some_and(|r| r.prs.iter().any(|p| p.number == number))
+}
+
+/// The remote environments the watched repos and added pull requests name.
 pub fn watched_environments(state: &StateFile) -> BTreeSet<String> {
+    let added = state
+        .reviews
+        .added
+        .iter()
+        .map(|a| pr_environment(state, &a.repo, a.number));
     state
         .reviews
         .repos
@@ -203,6 +251,7 @@ pub fn watched_environments(state: &StateFile) -> BTreeSet<String> {
         .filter(|w| w.watch)
         .filter_map(|w| remote_env(w.environment.as_deref()))
         .map(str::to_string)
+        .chain(added.filter(|env| env != "local"))
         .collect()
 }
 
@@ -282,7 +331,7 @@ fn pr_view(
 ) -> PrView {
     let host = github::split_repo(repo).map_or("", |(h, _, _)| h);
     let login = check.hosts.get(host).map(String::as_str);
-    let environment = repo_environment(state, repo);
+    let environment = pr_environment(state, repo, pr.number);
     let found = reviews_of(entries, repo, pr.number, &environment);
     let dismissed = state
         .reviews
@@ -295,7 +344,7 @@ fn pr_view(
             .cloned()
     });
     PrView {
-        key: format!("{repo}#{}", pr.number),
+        key: pr_key(repo, pr.number),
         repo: repo.to_string(),
         forge: repo_forge(&check.forges, repo).unwrap_or_default(),
         pr: pr.clone(),
@@ -330,7 +379,44 @@ fn pr_view(
             })
             .collect(),
         new_commits,
+        added: false,
+        state: PrState::Open,
+        environment,
+        check_error: None,
     }
+}
+
+/// The pull requests added by URL that no watched repo lists, as `listed`
+/// shows them.
+fn added_views(
+    check: &CheckState,
+    entries: &[Entry],
+    state: &StateFile,
+    listed: &[PrView],
+) -> Vec<PrView> {
+    state
+        .reviews
+        .added
+        .iter()
+        .filter(|a| {
+            !listed
+                .iter()
+                .any(|p| p.repo == a.repo && p.pr.number == a.number)
+        })
+        .map(|a| {
+            let read = check.added.get(&pr_key(&a.repo, a.number));
+            let mut pr = a.pr.clone();
+            pr.body = read.map(|r| r.body.clone()).unwrap_or_default();
+            let view = pr_view(&a.repo, &pr, check, entries, state);
+            PrView {
+                forge: repo_forge(&check.forges, &a.repo).unwrap_or(a.forge),
+                added: true,
+                state: a.state,
+                check_error: read.and_then(|r| r.error.clone()),
+                ..view
+            }
+        })
+        .collect()
 }
 
 /// The forge a repo's host runs, as the last check found it.
@@ -409,7 +495,7 @@ pub fn build(check: &CheckState, entries: &[Entry], state: &StateFile) -> Review
             }
         })
         .collect();
-    let prs = watched
+    let mut prs: Vec<PrView> = watched
         .iter()
         .flat_map(|repo| {
             check
@@ -421,6 +507,8 @@ pub fn build(check: &CheckState, entries: &[Entry], state: &StateFile) -> Review
         })
         .map(|(repo, pr)| pr_view(repo, pr, check, entries, state))
         .collect();
+    let added = added_views(check, entries, state, &prs);
+    prs.extend(added);
     ReviewsView {
         checking: check.checking,
         checked_at_ms: check.checked_at_ms,
@@ -437,7 +525,7 @@ pub mod tests {
     use super::*;
     use crate::model::{Repo, ReviewPr, ReviewRecord};
     use crate::reviews::github::{Author, ReviewRequest};
-    use crate::reviews::store::{PrHead, RepoWatch};
+    use crate::reviews::store::{AddedPr, PrHead, RepoWatch};
 
     pub const REPO: &str = "github.com/bobcob7/buff-bear";
     pub const HEAD: &str = "3f2a9c1e0b6d4a2f9e8c7b6a5d4c3b2a1f0e9d8c";
@@ -567,6 +655,108 @@ pub mod tests {
     fn group(entries: &[Entry], state: &StateFile) -> (Group, bool) {
         let view = build(&checked(vec![pr(42)]), entries, state);
         (view.prs[0].group, view.prs[0].out_of_date)
+    }
+
+    fn added(number: u64, environment: Option<&str>) -> AddedPr {
+        AddedPr {
+            repo: REPO.to_string(),
+            number,
+            url: pr(number).url,
+            environment: environment.map(str::to_string),
+            state: PrState::Merged,
+            pr: pr(number),
+            ..AddedPr::default()
+        }
+    }
+
+    #[test]
+    fn added_pull_request_is_shown_for_a_repo_that_is_not_watched() {
+        let mut state = StateFile::default();
+        state
+            .reviews
+            .put_added(added(7, Some("linux-server")))
+            .unwrap();
+        let mut check = checked(vec![]);
+        check.added.insert(
+            format!("{REPO}#7"),
+            AddedCheck {
+                body: "why".to_string(),
+                error: Some("gone".to_string()),
+            },
+        );
+        let remote = Entry {
+            environment: "linux-server".to_string(),
+            ..review(7, HEAD, Status::Done, "2026-10-24T10:00:00Z")
+        };
+        let view = build(&check, &[remote], &state);
+        assert_eq!(view.prs.len(), 1);
+        let shown = &view.prs[0];
+        assert_eq!(shown.key, format!("{REPO}#7"));
+        assert_eq!((shown.added, shown.state), (true, PrState::Merged));
+        assert_eq!(shown.environment, "linux-server");
+        assert_eq!(shown.check_error.as_deref(), Some("gone"));
+        assert_eq!(shown.pr.body, "why");
+        assert_eq!(shown.group, Group::Reviewed);
+        assert!(shown.requested);
+        let json = serde_json::to_value(shown).unwrap();
+        assert_eq!(json["checkError"], "gone");
+        assert_eq!(json["state"], "merged");
+        assert_eq!(json["added"], true);
+    }
+
+    #[test]
+    fn added_pull_request_a_watched_repo_lists_is_shown_once() {
+        let mut state = watching();
+        state.reviews.put_added(added(42, None)).unwrap();
+        state.reviews.put_added(added(7, None)).unwrap();
+        let view = build(&checked(vec![pr(42)]), &[], &state);
+        let shown: Vec<_> = view
+            .prs
+            .iter()
+            .map(|p| (p.pr.number, p.added, p.state))
+            .collect();
+        assert_eq!(
+            shown,
+            [(42, false, PrState::Open), (7, true, PrState::Merged)]
+        );
+    }
+
+    #[test]
+    fn added_pull_request_takes_its_own_forge_when_the_check_found_none() {
+        let mut state = StateFile::default();
+        let entry = AddedPr {
+            repo: "git.example.com/o/r".to_string(),
+            forge: ForgeKind::Forgejo,
+            ..added(1, None)
+        };
+        state.reviews.put_added(entry).unwrap();
+        let view = build(&CheckState::default(), &[], &state);
+        assert_eq!(view.prs[0].forge, ForgeKind::Forgejo);
+    }
+
+    #[test]
+    fn a_watched_repo_environment_wins_over_the_added_one() {
+        let mut state = StateFile::default();
+        state.reviews.put_added(added(7, Some("mine"))).unwrap();
+        assert_eq!(pr_environment(&state, REPO, 7), "mine");
+        assert_eq!(pr_environment(&state, REPO, 8), "local");
+        assert_eq!(
+            watched_environments(&state),
+            BTreeSet::from(["mine".to_string()])
+        );
+        state.reviews.set_watch(
+            REPO,
+            RepoWatch {
+                watch: true,
+                environment: Some("repo-env".to_string()),
+                ..RepoWatch::default()
+            },
+        );
+        assert_eq!(pr_environment(&state, REPO, 7), "repo-env");
+        assert_eq!(
+            watched_environments(&state),
+            BTreeSet::from(["repo-env".to_string()])
+        );
     }
 
     #[test]

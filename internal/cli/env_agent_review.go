@@ -73,11 +73,14 @@ func reviewSpec(args *envproto.ReviewStartArgs) string {
 }
 
 // reviewStartArgv is the ws review start command line for args:
-// --json --config-dir <root> review start --requester none [--name N]
-// [--pr N] [--profile P]... [--auto P]... <repo>[@<head>]
+// --json --config-dir <root> review start --requester none [--isolated]
+// [--name N] [--pr N] [--profile P]... [--auto P]... <repo>[@<head>]
 // [-- [--model=M] [--permission-mode=P] [<focus>]].
 func reviewStartArgv(root string, args *envproto.ReviewStartArgs) []string {
 	argv := append(cliPrefix(root), "review", "start", "--requester", requesterNone)
+	if args.Isolated {
+		argv = append(argv, "--isolated")
+	}
 	if args.Name != nil {
 		argv = append(argv, "--name", *args.Name)
 	}

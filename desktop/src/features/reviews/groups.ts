@@ -1,4 +1,4 @@
-import type { Checks, MergeStatus, PullRequest, ReviewGroup, ReviewPlan, ReviewReport, ReviewsView, Status } from "../../api";
+import type { Checks, MergeStatus, PrState, PullRequest, ReviewGroup, ReviewPlan, ReviewReport, ReviewsView, Status } from "../../api";
 import { reportSummary } from "./report";
 
 export type Involves = "anyone" | "meAny" | "mine" | "requested";
@@ -38,6 +38,9 @@ export const mergeTones: Readonly<Record<MergeStatus, "success" | "neutral" | "e
   pending: "info",
   unknown: "neutral",
 };
+
+/** The tag of a pull request that is no longer open. */
+export const stateLabels: Readonly<Record<Exclude<PrState, "open">, string>> = { merged: "Merged", closed: "Closed" };
 
 /** Statuses that put a pull request under Reviewing (ADR 0032). */
 export const reviewingStatuses: ReadonlySet<Status> = new Set(["working", "starting", "pending", "needsInput"]);

@@ -19,8 +19,13 @@ import (
 const FileName = "review.toml"
 
 // formatVersion is the newest version of review.toml this ws reads and
-// writes (ADR 0027).
-const formatVersion = 1
+// writes (ADR 0027). Write uses it only for an isolated review, so a ws
+// from before isolation still reads every other record, and asks to be
+// upgraded for those (ADR 0098).
+const formatVersion = 2
+
+// plainVersion is the version of a record with no field newer than it.
+const plainVersion = 1
 
 // ErrNotFound means a workspace has no review record: it isn't a review
 // workspace.
@@ -31,7 +36,8 @@ var (
 	namePattern   = regexp.MustCompile(`^[a-z0-9-]+$`)
 )
 
-// Record is state/<id>/review.toml, version 1 (ADR 0039).
+// Record is state/<id>/review.toml, version 1 (ADR 0039), or 2 when
+// Isolated is set (ADR 0098).
 type Record struct {
 	Version int `toml:"version" json:"version"`
 	// Repo is the reviewed repo's id, host/owner/name.
@@ -45,6 +51,9 @@ type Record struct {
 	Profiles  []Profile `toml:"profiles" json:"profiles"`
 	// PR is the pull request reviewed, or nil for a review of a commit.
 	PR *PR `toml:"pr,omitempty" json:"pr"`
+	// Isolated is set when the review was started isolated (ADR 0098). A
+	// record without it is of a review that wasn't.
+	Isolated bool `toml:"isolated,omitempty" json:"isolated,omitempty"`
 }
 
 // Profile is one profile the review runs.
@@ -116,11 +125,14 @@ func Read(path string) (Record, error) {
 	return rec, nil
 }
 
-// Write writes rec to path as the current version, through a temp file in
-// the same directory and a rename, so a reader never sees part of one.
+// Write writes rec to path, as the oldest version that holds it, through a
+// temp file in the same directory and a rename, so a reader never sees part of one.
 func Write(path string, rec *Record) error {
 	out := *rec
-	out.Version = formatVersion
+	out.Version = plainVersion
+	if out.Isolated {
+		out.Version = formatVersion
+	}
 	out.StartedAt = out.StartedAt.UTC().Truncate(time.Second)
 	if err := out.check(); err != nil {
 		return fmt.Errorf("writing review record: %w", err)

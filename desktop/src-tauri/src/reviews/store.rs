@@ -1,9 +1,10 @@
 //! `desktop.json`: watched repos, dismissals, auto-review records, and
 //! settings (ADR 0034). The backend is its only writer.
 
-use super::forge::ForgeChoice;
+use super::forge::{ForgeChoice, ForgeKind};
+use super::github::{PrState, PullRequest};
 use crate::runner::AppError;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -201,12 +202,57 @@ pub struct AutoStarted {
     pub workspace: String,
 }
 
+/// A pull request added by its URL (ADR 0098).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AddedPr {
+    pub repo: String,
+    pub number: u64,
+    pub forge: ForgeKind,
+    /// The canonical URL `ws` printed.
+    pub url: String,
+    /// None is this machine. A watched repo's own environment wins.
+    pub environment: Option<String>,
+    pub added_at_ms: i64,
+    pub state: PrState,
+    /// As last read, with an empty body.
+    #[serde(deserialize_with = "pull_request_or_default")]
+    pub pr: PullRequest,
+}
+
+/// The most pull requests kept in `ReviewsState::added`.
+pub const MAX_ADDED: usize = 50;
+
+/// A `pr` that no longer parses is empty until the next check reads it.
+fn pull_request_or_default<'de, D: Deserializer<'de>>(from: D) -> Result<PullRequest, D::Error> {
+    let value = serde_json::Value::deserialize(from)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
+/// Reads `added` one entry at a time, so a broken one is dropped rather than
+/// resetting the whole file.
+fn added_entries<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<AddedPr>, D::Error> {
+    let serde_json::Value::Array(entries) = serde_json::Value::deserialize(from)? else {
+        return Ok(Vec::new());
+    };
+    Ok(entries
+        .into_iter()
+        .filter_map(|entry| serde_json::from_value(entry).ok())
+        .collect())
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ReviewsState {
     pub repos: BTreeMap<String, RepoWatch>,
     pub dismissed: Vec<PrHead>,
     pub auto_started: Vec<AutoStarted>,
+    /// Left out when empty, so a file without any is written as before.
+    #[serde(
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "added_entries"
+    )]
+    pub added: Vec<AddedPr>,
 }
 
 impl ReviewsState {
@@ -243,6 +289,58 @@ impl ReviewsState {
             .retain(|d| !(d.repo == repo && d.number == number));
     }
 
+    pub fn added(&self, repo: &str, number: u64) -> Option<&AddedPr> {
+        self.added
+            .iter()
+            .find(|a| a.repo == repo && a.number == number)
+    }
+
+    /// Inserts or replaces. When full, drops the oldest dismissed, else the
+    /// oldest merged or closed (with its dismissal), else `too_many_added`.
+    pub fn put_added(&mut self, pr: AddedPr) -> Result<(), AppError> {
+        if let Some(kept) = self
+            .added
+            .iter_mut()
+            .find(|a| a.repo == pr.repo && a.number == pr.number)
+        {
+            *kept = pr;
+            return Ok(());
+        }
+        if self.added.len() >= MAX_ADDED {
+            self.drop_one_added()?;
+        }
+        self.added.push(pr);
+        Ok(())
+    }
+
+    fn drop_one_added(&mut self) -> Result<(), AppError> {
+        let dismissed = |a: &AddedPr| self.is_dismissed(&a.repo, a.number, &a.pr.head_ref_oid);
+        let oldest = |wanted: &dyn Fn(&AddedPr) -> bool| {
+            self.added
+                .iter()
+                .enumerate()
+                .filter(|(_, a)| wanted(a))
+                .min_by_key(|(_, a)| a.added_at_ms)
+                .map(|(index, _)| index)
+        };
+        let index = oldest(&dismissed)
+            .or_else(|| oldest(&|a| a.state != PrState::Open))
+            .ok_or_else(|| {
+                AppError::new(
+                    "too_many_added",
+                    format!(
+                        "{MAX_ADDED} pull requests are already added by URL; dismiss one first"
+                    ),
+                )
+            })?;
+        let gone = self.added.remove(index);
+        // A watched repo still lists it, so its dismissal still counts.
+        if !self.watch(&gone.repo).watch {
+            self.restore(&gone.repo, gone.number);
+        }
+        Ok(())
+    }
+
     pub fn was_auto_started(&self, repo: &str, number: u64, head: &str) -> bool {
         self.auto_started
             .iter()
@@ -255,11 +353,14 @@ impl ReviewsState {
 
     /// Drops dismissals and auto-review records for `repo` whose pull
     /// request is no longer open at that head. `open` is every open pull
-    /// request's number and head, from a successful check.
+    /// request's number and head, from a successful check. A pull request
+    /// added by URL keeps its dismissal.
     pub fn prune(&mut self, repo: &str, open: &[(u64, &str)]) {
         let is_open = |number: u64, head: &str| open.iter().any(|&(n, h)| n == number && h == head);
+        let added = &self.added;
+        let is_added = |number: u64| added.iter().any(|a| a.repo == repo && a.number == number);
         self.dismissed
-            .retain(|d| d.repo != repo || is_open(d.number, &d.head));
+            .retain(|d| d.repo != repo || is_open(d.number, &d.head) || is_added(d.number));
         self.auto_started
             .retain(|a| a.repo != repo || is_open(a.number, &a.head));
     }
@@ -365,8 +466,19 @@ fn load(path: &Path) -> Option<Loaded> {
         .pointer("/settings/reviews")
         .and_then(serde_json::Value::as_object)
         .is_some_and(|r| DROPPED_REVIEW_SETTINGS.iter().any(|k| r.contains_key(*k)));
-    let data = serde_json::from_value(value).ok()?;
+    let mut data: StateFile = serde_json::from_value(value).ok()?;
+    tidy_added(&mut data.reviews.added);
     Some(Loaded { data, stale })
+}
+
+/// Drops entries that name nothing, and makes each `pr` agree with its entry:
+/// the URL shown is always the one `ws` built.
+fn tidy_added(added: &mut Vec<AddedPr>) {
+    added.retain(|a| !a.repo.is_empty() && !a.url.is_empty());
+    for entry in added {
+        entry.pr.url.clone_from(&entry.url);
+        entry.pr.number = entry.number;
+    }
 }
 
 /// Writes a temp file beside `path` and renames it into place, so a crash
@@ -541,6 +653,167 @@ mod tests {
         state.prune(REPO, &[(1, "a"), (2, "moved")]);
         let left: Vec<_> = state.dismissed.iter().map(|d| d.number).collect();
         assert_eq!(left, [1, 9]);
+    }
+
+    fn added(number: u64, added_at_ms: i64) -> AddedPr {
+        AddedPr {
+            repo: REPO.to_string(),
+            number,
+            url: format!("https://github.com/bobcob7/buff-bear/pull/{number}"),
+            added_at_ms,
+            pr: PullRequest {
+                number,
+                url: format!("https://github.com/bobcob7/buff-bear/pull/{number}"),
+                head_ref_oid: "abc".to_string(),
+                ..PullRequest::default()
+            },
+            ..AddedPr::default()
+        }
+    }
+
+    /// A full list, added at 100, 101 and so on.
+    fn full() -> ReviewsState {
+        let mut state = ReviewsState::default();
+        for n in 1..=50 {
+            state
+                .put_added(added(n, 99 + i64::try_from(n).unwrap()))
+                .unwrap();
+        }
+        state
+    }
+
+    #[test]
+    fn put_added_replaces_the_same_pull_request() {
+        let mut state = full();
+        state.put_added(added(7, 900)).unwrap();
+        assert_eq!(state.added.len(), MAX_ADDED);
+        assert_eq!(state.added(REPO, 7).unwrap().added_at_ms, 900);
+    }
+
+    #[test]
+    fn full_list_drops_the_oldest_dismissed_first() {
+        let mut state = full();
+        state.added[2].state = PrState::Merged;
+        state.dismiss(pr(30, "abc"));
+        state.dismiss(pr(20, "abc"));
+        state.put_added(added(51, 900)).unwrap();
+        assert!(state.added(REPO, 20).is_none());
+        assert!(state.added(REPO, 30).is_some() && state.added(REPO, 3).is_some());
+        assert!(!state.is_dismissed(REPO, 20, "abc"));
+        assert!(state.added(REPO, 51).is_some());
+        assert_eq!(state.added.len(), MAX_ADDED);
+    }
+
+    #[test]
+    fn full_list_then_drops_the_oldest_merged_or_closed() {
+        let mut state = full();
+        state.added[8].state = PrState::Merged;
+        state.added[4].state = PrState::Closed;
+        state.dismiss(pr(5, "older"));
+        state.put_added(added(51, 900)).unwrap();
+        assert!(state.added(REPO, 5).is_none());
+        assert!(state.added(REPO, 9).is_some());
+        assert!(state.dismissed.is_empty(), "its dismissal goes with it");
+    }
+
+    #[test]
+    fn full_list_of_open_pull_requests_refuses_another() {
+        let mut state = full();
+        let before = state.clone();
+        let err = state.put_added(added(51, 900)).unwrap_err();
+        assert_eq!(err.code, "too_many_added");
+        assert_eq!(state, before);
+    }
+
+    #[test]
+    fn dropping_an_entry_of_a_watched_repo_keeps_its_dismissal() {
+        let mut state = full();
+        state.set_watch(
+            REPO,
+            RepoWatch {
+                watch: true,
+                ..RepoWatch::default()
+            },
+        );
+        state.dismiss(pr(20, "abc"));
+        state.put_added(added(51, 900)).unwrap();
+        assert!(state.added(REPO, 20).is_none());
+        assert!(state.is_dismissed(REPO, 20, "abc"));
+    }
+
+    #[test]
+    fn prune_keeps_dismissals_of_added_pull_requests() {
+        let mut state = ReviewsState::default();
+        state.put_added(added(1, 1)).unwrap();
+        state.dismiss(pr(1, "abc"));
+        state.dismiss(pr(2, "abc"));
+        state.prune(REPO, &[]);
+        let left: Vec<_> = state.dismissed.iter().map(|d| d.number).collect();
+        assert_eq!(left, [1]);
+    }
+
+    fn open_with_added(added: &str) -> StateFile {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        let raw = format!(
+            r#"{{"version":1,"settings":{{"reviews":{{"skipDrafts":false}}}},"reviews":{{"added":{added}}}}}"#
+        );
+        std::fs::write(&path, raw).unwrap();
+        Store::open(Some(path)).get()
+    }
+
+    #[test]
+    fn broken_added_entries_are_dropped_without_resetting_the_file() {
+        let data = open_with_added(
+            r#"[{"repo":"github.com/o/r","number":"one","url":"u"},
+                {"repo":"github.com/o/r","number":2,"url":"u","forge":"gitlab"},
+                null, 5,
+                {"repo":"","number":3,"url":"u"},
+                {"repo":"github.com/o/r","number":4},
+                {"repo":"github.com/o/r","number":5,"url":"https://github.com/o/r/pull/5","pr":{"title":7}},
+                {"repo":"github.com/o/r","number":6,"url":"https://github.com/o/r/pull/6","pr":null}]"#,
+        );
+        assert!(!data.settings.reviews.skip_drafts);
+        let numbers: Vec<_> = data.reviews.added.iter().map(|a| a.number).collect();
+        assert_eq!(numbers, [5, 6]);
+        let broken = &data.reviews.added[0].pr;
+        assert_eq!((broken.number, broken.title.as_str()), (5, ""));
+        assert_eq!(broken.url, "https://github.com/o/r/pull/5");
+    }
+
+    #[test]
+    fn added_that_is_not_a_list_is_empty() {
+        for raw in [r#"{"a":1}"#, "null", "3"] {
+            let data = open_with_added(raw);
+            assert!(!data.settings.reviews.skip_drafts, "{raw}");
+            assert!(data.reviews.added.is_empty(), "{raw}");
+        }
+    }
+
+    #[test]
+    fn loaded_pull_request_takes_the_entry_url_and_number() {
+        let mut entry = added(5, 1);
+        entry.pr.url = "https://evil.example/x".to_string();
+        entry.pr.number = 9;
+        let data = open_with_added(&serde_json::to_string(&[&entry]).unwrap());
+        let pr = &data.reviews.added[0].pr;
+        assert_eq!((pr.url.as_str(), pr.number), (entry.url.as_str(), 5));
+        assert_eq!(pr.head_ref_oid, "abc");
+    }
+
+    #[test]
+    fn added_pull_request_is_there_after_reopening() {
+        let (dir, store) = temp_store();
+        let mut entry = added(5, 1);
+        entry.environment = Some("linux-server".to_string());
+        entry.forge = ForgeKind::Forgejo;
+        entry.state = PrState::Closed;
+        store
+            .update(|d| d.reviews.put_added(entry.clone()))
+            .unwrap()
+            .unwrap();
+        let reopened = Store::open(Some(dir.path().join("app").join(FILE_NAME))).get();
+        assert_eq!(reopened.reviews.added, [entry]);
     }
 
     #[test]

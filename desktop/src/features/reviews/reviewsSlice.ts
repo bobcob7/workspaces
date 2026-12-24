@@ -1,6 +1,7 @@
-import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
+import { createAction, createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import {
   toAppError,
+  type AddedUrl,
   type AppError,
   type AskPreflight,
   type AskStarted,
@@ -12,7 +13,6 @@ import {
   type ReviewsView,
   type Started,
 } from "../../api";
-import type { RootState } from "../../store";
 import { createAppThunk } from "../../thunk";
 import { fetchEntries } from "../agents/agentsSlice";
 import { noticeShown } from "../ui/uiSlice";
@@ -43,6 +43,12 @@ export interface StartDialog {
   readonly profiles?: StartProfiles;
 }
 
+/** The Review a pull request drawer; its field keeps its own text. */
+export interface AddDialog {
+  readonly busy: boolean;
+  readonly error: AppError | null;
+}
+
 export interface ReviewsState {
   readonly view: ReviewsView | null;
   readonly loading: boolean;
@@ -53,6 +59,7 @@ export interface ReviewsState {
   readonly filters: PrFilters;
   readonly watchedOpen: boolean;
   readonly startDialog: StartDialog | null;
+  readonly addDialog: AddDialog | null;
   /** The default plan for each pull request, for the Review will run card. */
   readonly plans: Readonly<Record<string, ReviewPlan>>;
   /** Keys of pull requests with an action in flight. */
@@ -72,6 +79,7 @@ const initialState: ReviewsState = {
   filters: noFilters,
   watchedOpen: false,
   startDialog: null,
+  addDialog: null,
   plans: {},
   busy: [],
   asking: [],
@@ -129,10 +137,6 @@ export interface WatchChange {
   /** The environment its reviews run on; absent is "local". */
   readonly environment?: string;
 }
-
-/** The environment a repo's reviews run on: "local" unless it is watched on a remote. */
-export const selectReviewEnvironment = (state: RootState, repo: string): string =>
-  state.reviews.view?.repos.find((r) => r.id === repo)?.environment ?? "local";
 
 // A failed save is shown inline by the row that made it (SaveStatus), so this does not also raise a notice.
 export const setWatch = createAppThunk<ReviewsView, WatchChange>(
@@ -198,9 +202,9 @@ export const restorePr = createAppThunk<ReviewsView, PullRequest>(
 /** The plan Review would run now, with the Settings defaults. */
 export const fetchPlan = createAppThunk<ReviewPlan, PullRequest>(
   "reviews/plan",
-  async (pr, { extra, getState, rejectWithValue }) => {
+  async (pr, { extra, rejectWithValue }) => {
     try {
-      return await extra.api.reviewsPlan(pr.repo, pr.number, selectReviewEnvironment(getState(), pr.repo));
+      return await extra.api.reviewsPlan(pr.repo, pr.number, pr.environment);
     } catch (err: unknown) {
       return rejectWithValue(toAppError(err));
     }
@@ -209,9 +213,9 @@ export const fetchPlan = createAppThunk<ReviewPlan, PullRequest>(
 
 export const openStartDialog = createAppThunk<ReviewPlan, PullRequest>(
   "reviews/openStart",
-  async (pr, { extra, getState, rejectWithValue }) => {
+  async (pr, { extra, rejectWithValue }) => {
     try {
-      return await extra.api.reviewsPlan(pr.repo, pr.number, selectReviewEnvironment(getState(), pr.repo));
+      return await extra.api.reviewsPlan(pr.repo, pr.number, pr.environment);
     } catch (err: unknown) {
       return rejectWithValue(toAppError(err));
     }
@@ -239,12 +243,14 @@ export interface StartRequest {
 /** Starts a review (`ws claude`) and keeps the pull request selected. */
 export const startReview = createAppThunk<Started, StartRequest>(
   "reviews/start",
-  async ({ pr, plan }, { extra, dispatch, getState, rejectWithValue }) => {
+  async ({ pr, plan }, { extra, dispatch, rejectWithValue }) => {
     try {
-      const environment = selectReviewEnvironment(getState(), pr.repo);
+      const { environment } = pr;
       const planned = plan ?? (await extra.api.reviewsPlan(pr.repo, pr.number, environment));
-      const quickRemote = plan === undefined && environment !== "local" && planned.permissionMode === "bypassPermissions";
-      const started = await extra.api.reviewsStart(quickRemote ? { ...planned, permissionMode: "" } : planned);
+      // A quick start never bypasses permissions on a remote, or on code whose settings aren't loaded.
+      const unsafe = environment !== "local" || planned.isolated === true;
+      const dropMode = plan === undefined && unsafe && planned.permissionMode === "bypassPermissions";
+      const started = await extra.api.reviewsStart(dropMode ? { ...planned, permissionMode: "" } : planned);
       const message = started.already ? `${started.id} is already reviewing it` : `Started ${started.id}`;
       dispatch(noticeShown({ severity: started.already ? "info" : "success", message }));
       await dispatch(fetchEntries());
@@ -258,6 +264,58 @@ export const startReview = createAppThunk<Started, StartRequest>(
       return rejectWithValue(error);
     }
   },
+);
+
+export interface AddUrlRequest {
+  readonly url: string;
+  readonly environment: string;
+  /** The person could pick the environment, so a review runs on it. */
+  readonly picked: boolean;
+  readonly then: "review" | "options";
+}
+
+/** The pull request is in the view: show it, with nothing that could hide its row. */
+const urlAdded = createAction<AddedUrl>("reviews/urlAdded");
+
+/**
+ * Adds the pull request a URL names, selects it, then does what ADR 0098
+ * section 4 says for its state: review it, say why not, or open the options.
+ */
+export const addPrByUrl = createAppThunk<AddedUrl, AddUrlRequest>(
+  "reviews/addUrl",
+  async ({ url, environment, picked, then }, { extra, dispatch, rejectWithValue }) => {
+    let added: AddedUrl;
+    try {
+      added = await extra.api.reviewsAddUrl(url, environment);
+    } catch (err: unknown) {
+      return rejectWithValue(toAppError(err));
+    }
+    dispatch(urlAdded(added));
+    dispatch(reviewsSlice.actions.reviewSelected(added.key));
+    const listed = added.view.prs.find((p) => p.key === added.key);
+    if (listed === undefined) {
+      return added;
+    }
+    // A watched repo's pull request names that repo's environment, not the one picked here.
+    const pr = picked ? { ...listed, environment } : listed;
+    const about = `${ownerRepo(pr.repo)}#${pr.number}`;
+    const say = (message: string): void => {
+      dispatch(noticeShown({ severity: "info", message }));
+    };
+    if (then === "options") {
+      void dispatch(openStartDialog(pr));
+    } else if (pr.group === "reviewing") {
+      say(`${about} is already being reviewed`);
+    } else if (pr.group === "reviewed" && !pr.outOfDate) {
+      say(`${about} is already reviewed at this commit`);
+    } else if (added.state !== "open") {
+      say(`${about} is ${added.state}, so no review was started`);
+    } else {
+      void dispatch(startReview({ pr }));
+    }
+    return added;
+  },
+  { condition: (_arg, { getState }) => getState().reviews.addDialog?.busy !== true },
 );
 
 /**
@@ -351,6 +409,12 @@ const reviewsSlice = createSlice({
     watchedClosed: (state) => {
       state.watchedOpen = false;
     },
+    addDialogOpened: (state) => {
+      state.addDialog = { busy: false, error: null };
+    },
+    addDialogClosed: (state) => {
+      state.addDialog = null;
+    },
     startDialogClosed: (state) => {
       state.startDialog = null;
     },
@@ -361,6 +425,24 @@ const reviewsSlice = createSlice({
       view: action.payload,
     });
     builder
+      .addCase(urlAdded, (state, action): ReviewsState => ({
+        ...state,
+        view: action.payload.view,
+        filter: "",
+        filters: noFilters,
+        addDialog: null,
+      }))
+      .addCase(addPrByUrl.pending, (state) => {
+        state.addDialog = { busy: true, error: null };
+      })
+      .addCase(addPrByUrl.rejected, (state, action) => {
+        if (state.addDialog !== null) {
+          state.addDialog = {
+            busy: false,
+            error: action.payload ?? { code: "internal", message: action.error.message ?? "failed" },
+          };
+        }
+      })
       .addCase(fetchReviews.pending, (state) => {
         state.loading = true;
       })
@@ -466,6 +548,8 @@ export const {
   filtersCleared,
   watchedOpened,
   watchedClosed,
+  addDialogOpened,
+  addDialogClosed,
   startDialogClosed,
 } = reviewsSlice.actions;
 export const reviewsReducer = reviewsSlice.reducer;

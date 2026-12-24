@@ -10,6 +10,7 @@ import (
 
 	"github.com/bobcob7/workspaces/internal/envproto"
 	"github.com/bobcob7/workspaces/internal/lifetime"
+	"github.com/bobcob7/workspaces/internal/prurl"
 	"github.com/bobcob7/workspaces/internal/repo"
 	"github.com/bobcob7/workspaces/internal/review/collect"
 	"github.com/bobcob7/workspaces/internal/review/render"
@@ -122,6 +123,19 @@ func remoteReviewClaudeArgs(args []string) (model, mode *string, err error) {
 	return model, mode, nil
 }
 
+// checkRemoteURLReview refuses what a review on an environment can't carry:
+// a Forgejo URL, which review.start has no field for, and claude arguments
+// that would undo isolation.
+func checkRemoteURLReview(opts *reviewStartOptions) error {
+	if opts.ref != nil && opts.ref.Forge == prurl.Forgejo {
+		return usageErrorf("a Forgejo pull request URL can't be used with --env; give repo@<head commit> instead")
+	}
+	if !opts.isolated {
+		return nil
+	}
+	return checkIsolatedArgs(append(slices.Clone(opts.claudeArgs), opts.focus))
+}
+
 // remoteReviewStartArgs is review.start's arguments for opts.
 func remoteReviewStartArgs(opts *reviewStartOptions) (*envproto.ReviewStartArgs, error) {
 	if opts.offline {
@@ -134,6 +148,9 @@ func remoteReviewStartArgs(opts *reviewStartOptions) (*envproto.ReviewStartArgs,
 	if err != nil {
 		return nil, newError(codeSpecInvalid, err)
 	}
+	if err = checkRemoteURLReview(opts); err != nil {
+		return nil, err
+	}
 	model, mode, err := remoteReviewClaudeArgs(opts.claudeArgs)
 	if err != nil {
 		return nil, err
@@ -141,6 +158,7 @@ func remoteReviewStartArgs(opts *reviewStartOptions) (*envproto.ReviewStartArgs,
 	args := &envproto.ReviewStartArgs{
 		Repo: strings.TrimSuffix(opts.spec, "@"+sp.Ref), Name: optional(opts.name), Model: model, PermissionMode: mode,
 		Focus: optional(opts.focus), Profiles: slices.Clone(opts.profiles), Auto: slices.Clone(opts.auto),
+		Isolated: opts.isolated,
 	}
 	if sp.Ref == "" {
 		args.Repo = opts.spec
@@ -151,19 +169,28 @@ func remoteReviewStartArgs(opts *reviewStartOptions) (*envproto.ReviewStartArgs,
 	if args.Auto == nil {
 		args.Auto = []string{}
 	}
-	switch {
-	case opts.pr < 0:
-		return nil, usageErrorf("--pr needs a pull request number, got %d", opts.pr)
-	case opts.pr != 0 && sp.Ref != "":
-		return nil, usageErrorf("--pr reviews the pull request's head; leave @%s off the spec", sp.Ref)
-	case opts.pr != 0:
-		args.PR = &opts.pr
-	case !fullCommitPattern.MatchString(sp.Ref):
-		return nil, usageErrorf("a review on an environment needs --pr, or a spec ending in @ and the commit's full 40-character SHA")
-	default:
-		args.Head = &sp.Ref
+	if err = setRemoteSubject(args, opts, sp.Ref); err != nil {
+		return nil, err
 	}
 	return args, nil
+}
+
+// setRemoteSubject sets what review.start reviews: the pull request --pr or a
+// URL names, or the spec's full commit hash, ref.
+func setRemoteSubject(args *envproto.ReviewStartArgs, opts *reviewStartOptions, ref string) error {
+	switch {
+	case opts.pr < 0:
+		return usageErrorf("--pr needs a pull request number, got %d", opts.pr)
+	case opts.pr != 0 && ref != "":
+		return usageErrorf("--pr reviews the pull request's head; leave @%s off the spec", ref)
+	case opts.pr != 0:
+		args.PR = &opts.pr
+	case !fullCommitPattern.MatchString(ref):
+		return usageErrorf("a review on an environment needs --pr, or a spec ending in @ and the commit's full 40-character SHA")
+	default:
+		args.Head = &ref
+	}
+	return nil
 }
 
 // runRemoteReviewStart sends review.start and prints its result plus
