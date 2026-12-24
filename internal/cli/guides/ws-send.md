@@ -40,6 +40,7 @@ blank and is at most 64 KiB. Inside an agent's workspace this is `person_only`.
 | No such workspace on this machine | `workspace_not_found` | 3 |
 | Blank or over-long text, or the workspace has no Claude Code session | `usage` | 2 |
 | Claude Code doesn't list the session, or didn't record the message in time | `claude_failed` | 1 |
+| Claude isn't at an empty prompt, such as with a dialog open or unsent text in the box; open the session, or try again | `session_dialog_open` | 1 |
 
 ## Examples
 

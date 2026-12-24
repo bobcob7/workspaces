@@ -253,6 +253,25 @@ func TestManager_Continue(t *testing.T) {
 		assert.Empty(t, got[0].Action)
 		assert.Equal(t, ActionContinued, got[1].Action)
 	})
+	t.Run("a session with a dialog isn't a try", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		f.agent("a", "s1")
+		f.listed("s1", "/cfg/workspaces/a")
+		f.limited("s1", testNow().Add(-time.Hour))
+		f.claude.SendFunc = func(context.Context, *claude.Session, string) error {
+			return &claude.DialogError{Waiting: "permission prompt"}
+		}
+		for range 2 {
+			got, err := f.m.Continue(t.Context(), ContinueOptions{All: true})
+			require.NoError(t, err)
+			require.ErrorIs(t, got[0].Err, claude.ErrDialogOpen)
+			assert.Empty(t, got[0].Action)
+			require.NotNil(t, got[0].Limit)
+			assert.Zero(t, got[0].Limit.Tries)
+		}
+		assert.Len(t, f.claude.SendCalls(), 2)
+	})
 	t.Run("a dry run sends nothing and takes no lock", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)

@@ -280,6 +280,17 @@ func TestAgentOperations_agentSend(t *testing.T) {
 		require.True(t, ok)
 		assert.Equal(t, "claude_failed", re.Code)
 	})
+	t.Run("a session with a dialog is session_dialog_open", func(t *testing.T) {
+		client := listingAgents(claudeAgent())
+		client.SendFunc = func(context.Context, *claude.Session, string) error {
+			return &claude.DialogError{Waiting: "permission prompt"}
+		}
+		_, err := agentTestOps(agentEntries(claudeSession()), client).Run(t.Context(), envproto.OpAgentSend, &envproto.SendArgs{Workspace: agentWS, Message: "hi"})
+		re, ok := errors.AsType[*envproto.ReplyError](err)
+		require.True(t, ok)
+		assert.Equal(t, "session_dialog_open", re.Code)
+		assert.Equal(t, "Claude isn't at an empty prompt (permission prompt); nothing was typed. Open the session, or try again", re.Message)
+	})
 	t.Run("a workspace with no Claude Code agent is never sent to", func(t *testing.T) {
 		for _, c := range notAgentCases() {
 			t.Run(c.name, func(t *testing.T) {

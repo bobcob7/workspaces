@@ -221,7 +221,8 @@ func encodedLen(result envproto.AgentLogsResult) int {
 }
 
 // agentSend types the message into the workspace's Claude Code session.
-// A session Claude Code doesn't list, or a message it doesn't record, is claude_failed.
+// A session Claude Code doesn't list, or a message it doesn't record, is claude_failed;
+// one not seen at its input box is session_dialog_open.
 func (o *agentOperations) agentSend(ctx context.Context, args *envproto.SendArgs) (json.RawMessage, error) {
 	ws, s, err := o.claudeAgentSession(ctx, args.Workspace)
 	if err != nil {
@@ -240,6 +241,9 @@ func (o *agentOperations) agentSend(ctx context.Context, args *envproto.SendArgs
 	err = o.app.claude.Send(ctx, found, args.Message)
 	if errors.Is(err, claude.ErrNotDelivered) {
 		return nil, &envproto.ReplyError{Code: string(codeClaudeFailed), Message: err.Error()}
+	}
+	if de, ok := errors.AsType[*claude.DialogError](err); ok {
+		return nil, &envproto.ReplyError{Code: string(codeSessionDialogOpen), Message: dialogMessage(de)}
 	}
 	if errors.Is(err, errors.ErrUnsupported) {
 		return nil, &envproto.ReplyError{Code: string(codePlatformUnsupported), Message: "sending to an agent isn't supported on " + runtime.GOOS + " environments: no pseudo-terminals (ADR 0086)"}

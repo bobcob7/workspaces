@@ -172,6 +172,18 @@ func TestSend(t *testing.T) {
 		runSendCmd(t, e, "--json", "a", "hi")
 		assert.Equal(t, "claude_failed", mailErrCode(t, e))
 	})
+	t.Run("a session with a dialog is session_dialog_open", func(t *testing.T) {
+		e, _ := sendApp(t)
+		cl, ok := e.app.claude.(*claudeClientMock)
+		require.True(t, ok)
+		cl.SendFunc = func(context.Context, *claude.Session, string) error {
+			return &claude.DialogError{Waiting: "permission prompt"}
+		}
+		require.Equal(t, exitFailed, runSendCmd(t, e, "--json", "a", "hi"))
+		assert.Equal(t, "session_dialog_open", mailErrCode(t, e))
+		assert.Contains(t, e.stderr.String(), "Claude isn't at an empty prompt (permission prompt); nothing was typed. Open the session, or try again")
+		assert.Empty(t, e.stdout.String())
+	})
 	t.Run("an agent's shell is refused", func(t *testing.T) {
 		e, sent := sendApp(t)
 		e.app.environ = []string{"WS_AGENT_WORKSPACE=plan"}

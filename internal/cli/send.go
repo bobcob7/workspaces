@@ -84,6 +84,9 @@ func (a *App) runSend(ctx context.Context, workspaceArg string, opts *sendOption
 		if errors.Is(err, claude.ErrNotDelivered) {
 			return newError(codeClaudeFailed, err)
 		}
+		if de, ok := errors.AsType[*claude.DialogError](err); ok {
+			return newError(codeSessionDialogOpen, errors.New(dialogMessage(de)))
+		}
 		return err
 	}
 	if a.global.json {
@@ -93,6 +96,11 @@ func (a *App) runSend(ctx context.Context, workspaceArg string, opts *sendOption
 		return fmt.Errorf("writing the result: %w", err)
 	}
 	return nil
+}
+
+// dialogMessage is what ws says of a session it didn't see at its input box.
+func dialogMessage(e *claude.DialogError) string {
+	return fmt.Sprintf("Claude isn't at an empty prompt (%s); nothing was typed. Open the session, or try again", e.Waiting)
 }
 
 // sendText is the message to type: the TEXT or --file contents, not blank
