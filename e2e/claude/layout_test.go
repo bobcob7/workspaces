@@ -49,7 +49,7 @@ func TestLayout(t *testing.T) {
 		require.NoError(t, err)
 		var config struct {
 			Projects map[string]struct {
-				Trusted bool `json:"hasTrustDialogAccepted"`
+				Trusted bool `json:"hasTrustDialogAccepted"` //nolint:tagliatelle // Claude Code's key.
 			} `json:"projects"`
 		}
 		require.NoError(t, json.Unmarshal(data, &config))
