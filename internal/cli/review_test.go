@@ -783,16 +783,16 @@ func TestApp_needsDraft_otherProfiles(t *testing.T) {
 func (e *reviewApp) decideEarlier(t *testing.T, key, decision string) {
 	t.Helper()
 	authority := store.AuthorityPerson
-	e.decideEarlierAs(t, key, store.Decision{Decision: decision, Authority: &authority})
+	e.decideEarlierAs(t, key, &store.Decision{Decision: decision, Authority: &authority})
 }
 
 // decideEarlierAs stores decision for the finding key of the earlier round.
-func (e *reviewApp) decideEarlierAs(t *testing.T, key string, decision store.Decision) {
+func (e *reviewApp) decideEarlierAs(t *testing.T, key string, decision *store.Decision) {
 	t.Helper()
 	id, err := repo.ParseID(reviewedRepo)
 	require.NoError(t, err)
 	require.NoError(t, store.New(e.paths.Reviews).Decide(t.Context(), id, earlierCommit, func(_ *collect.Result, d store.Decisions) error {
-		d[key] = decision
+		d[key] = *decision
 		return nil
 	}))
 }
@@ -940,7 +940,7 @@ func TestApp_runReviewSubmit_prior(t *testing.T) {
 		e.onPR(t)
 		e.earlier(t, reviewDoc("go"))
 		authority, by := store.AuthorityAgent, "ws-agent-1"
-		e.decideEarlierAs(t, "go:dropped-context-1", store.Decision{Decision: store.DecisionSkip, Authority: &authority, By: &by, Note: "handled by the caller"})
+		e.decideEarlierAs(t, "go:dropped-context-1", &store.Decision{Decision: store.DecisionSkip, Authority: &authority, By: &by, Note: "handled by the caller"})
 		assert.Len(t, final(t, e, priorDoc(ref, "repeats")).Diagnostics, 1)
 		e.decideEarlier(t, "go:dropped-context-1", store.DecisionFix)
 		var meta struct {
