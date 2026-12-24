@@ -359,3 +359,14 @@ func TestService_lateForPerson(t *testing.T) {
 	remote.To.Environment = "box"
 	assert.False(t, f.svc.lateForPerson(remote, late))
 }
+
+func TestService_Reply_lateQuestionIsNotAnyAgents(t *testing.T) {
+	f := newFeedFixture(t)
+	q := f.childAsks()
+	f.now = testNow.Add(time.Hour)
+	for _, other := range []string{"kid2", "cousin", "grand"} {
+		_, err := f.svc.Reply(t.Context(), agent(other), mailapi.ReplyRequest{ID: q.ID, Body: "v2"})
+		assertCode(t, err, mailapi.CodeNoMessage)
+	}
+	assert.Len(t, f.mem.appends, 1)
+}
