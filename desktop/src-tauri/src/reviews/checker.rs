@@ -502,8 +502,8 @@ impl Checker {
         Ok(gh_error.filter(|_| all_github))
     }
 
-    /// Reads again each added pull request that isn't merged, dismissed, or
-    /// in a watched repo's list. A host that isn't configured, or has an
+    /// Reads again each added pull request that isn't dismissed, in a watched
+    /// repo's list, or merged and already read by this run of the app. A host that isn't configured, or has an
     /// error, gets no request. Returns whether a forge rate limited one.
     async fn read_added(&self, deps: &Deps, warnings: &mut Vec<String>) -> bool {
         let state = deps.store.get();
@@ -945,7 +945,14 @@ fn added_jobs(check: &CheckState, state: &StateFile) -> (Vec<AddedPr>, Vec<(Stri
     let mut skipped = Vec::new();
     let reviews = &state.reviews;
     for entry in &reviews.added {
-        if entry.state == PrState::Merged
+        // A merged one no longer changes, but its body is kept in memory
+        // only, so this run of the app reads it once.
+        let read = !entry.pr.title.is_empty()
+            && check
+                .added
+                .get(&view::pr_key(&entry.repo, entry.number))
+                .is_some_and(|c| c.error.is_none());
+        if (entry.state == PrState::Merged && read)
             || reviews.is_dismissed(&entry.repo, entry.number, &entry.pr.head_ref_oid)
             || view::is_listed(check, state, &entry.repo, entry.number)
         {
@@ -2949,6 +2956,44 @@ esac"#
             .unwrap();
         checked(0).await;
         assert_eq!(deps.store.get().reviews.dismissed.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_merged_pull_request_is_read_once_after_a_restart() {
+        let view = format!("echo '{}'", viewed("MERGED", "Old"));
+        let dir = added_programs(&view, &config_answer(CONFIG_DEFAULT));
+        let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
+        add(&Checker::default(), &deps).await.unwrap();
+        let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
+        let checker = Checker::default();
+        for expected in [1, 0] {
+            std::fs::remove_file(dir.path().join("gh.log")).ok();
+            checker.check(&deps).await;
+            assert_eq!(views(&dir), expected);
+            assert_eq!(checker.view(&deps.store).prs[0].pr.body, "why");
+        }
+        change_added(&deps, |a| a.pr.title = String::new());
+        checker.check(&deps).await;
+        assert_eq!(deps.store.get().reviews.added[0].pr.title, "Old");
+    }
+
+    #[tokio::test]
+    async fn a_merged_pull_request_whose_read_failed_is_read_again() {
+        let view = format!("echo '{}'", viewed("MERGED", "Old"));
+        let dir = added_programs(&view, &config_answer(CONFIG_DEFAULT));
+        let deps = unwatched(&dir, Arc::new(FakeHttp::new()));
+        add(&Checker::default(), &deps).await.unwrap();
+        std::fs::write(
+            dir.path().join("gh"),
+            format!("#!/bin/sh\n{}\n", gh_viewing("exit 1")),
+        )
+        .unwrap();
+        let checker = Checker::default();
+        for _ in 0..2 {
+            std::fs::remove_file(dir.path().join("gh.log")).ok();
+            checker.check(&deps).await;
+            assert_eq!(views(&dir), 1);
+        }
     }
 
     #[tokio::test]
