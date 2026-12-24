@@ -147,6 +147,18 @@ func TestPrime_draftRequired(t *testing.T) {
 	assert.Contains(t, text, "Keep your draft's findings you stand by")
 }
 
+// prime sends a reviewer to the prior lens, so the name must open.
+func TestPrime_prior(t *testing.T) {
+	text := strings.Join(strings.Fields(Prime()), " ")
+	assert.Contains(t, text, "On findings about history, set prior (ref as printed, relation)")
+	assert.Contains(t, text, "say in why_now what changed or why the reason was wrong.")
+	assert.Contains(t, text, "Skips are contestable.")
+	assert.Contains(t, text, "ws review describe --lens=prior.")
+	assert.Contains(t, text, "No other exit 1 retries.")
+	_, err := registry(t).Resolve("prior")
+	require.NoError(t, err)
+}
+
 // The prime text names commands; each must be one ws review has.
 func TestPrimeNamesOnlyReviewerCommands(t *testing.T) {
 	commands := regexp.MustCompile(`ws review (\w+)`).FindAllStringSubmatch(Prime()+DocumentShape(), -1)
