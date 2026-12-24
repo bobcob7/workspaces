@@ -669,6 +669,44 @@ describe("ReportView history", () => {
   });
 
   it.each([
+    [true, "warning", "reopens a skip from 9219c68 · no reason given"],
+    [false, "neutral", "reopens a skip from 9219c68"],
+  ])("tones a label with unjustified %s as %s", async (unjustified, tone, text) => {
+    renderReport(labelled(findingPrior({ unjustified })));
+    expect(await screen.findByText(text)).toHaveClass(tone);
+  });
+
+  it("puts the history above the suggestions", async () => {
+    const suggestions = realReport.comments.find((c) => c.suggestions.length > 0)?.suggestions ?? [];
+    renderReport(reviewReport({ comments: [{ ...finding, prior: findingPrior(), suggestions }] }));
+    const band = await openFinding();
+    const history = within(band).getByText("Earlier decision");
+    const group = within(band).getByRole("radiogroup", { name: "Suggestions" });
+    expect(history.compareDocumentPosition(group)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("reads an absent decision as none recorded", async () => {
+    const { decision: _, ...prior } = findingPrior();
+    renderReport(labelled(prior as ReportComment["prior"]));
+    expect(await openFinding()).toHaveTextContent("Earlier decisionNone recorded");
+  });
+
+  it.each([
+    ["blank", " \n\t "],
+    ["absent", undefined],
+  ])("says no reason was given when why_now is %s", async (_, why_now) => {
+    renderReport(labelled(findingPrior({ why_now })));
+    expect(await openFinding()).toHaveTextContent("Why nowNo reason given");
+  });
+
+  it("does not name an id whose authority is null", async () => {
+    renderReport(labelled(findingPrior({ decision: { ...skipped, authority: null, by: "fix-login-3f2a9c1" } })));
+    const band = await openFinding();
+    expect(band).toHaveTextContent("Skip by unknown");
+    expect(band).not.toHaveTextContent("fix-login-3f2a9c1");
+  });
+
+  it.each([
     ["absent", {}],
     ["null", { prior: null }],
   ])("adds nothing when the new fields are %s", async (_, comment) => {

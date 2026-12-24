@@ -217,6 +217,17 @@
   font-size: var(--font-size-sm);
 }
 
+/* The one tag that wraps: its label is text from outside, of any length. */
+.priorLabel {
+  min-width: 0;
+}
+
+.priorLabel > span {
+  white-space: normal;
+  height: auto;
+  overflow-wrap: anywhere;
+}
+
 .hints {
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);

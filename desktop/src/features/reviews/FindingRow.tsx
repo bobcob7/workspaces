@@ -374,10 +374,12 @@ export const FindingRow = ({
           </a>
         )}
         {prior !== null && (
-          <Tag tone={prior.unjustified ? "warning" : "neutral"}>
-            {prior.label}
-            {prior.unjustified && " · no reason given"}
-          </Tag>
+          <span className={styles.priorLabel}>
+            <Tag tone={prior.unjustified ? "warning" : "neutral"}>
+              {prior.label}
+              {prior.unjustified && " · no reason given"}
+            </Tag>
+          </span>
         )}
         {decidedAt !== undefined && <span className={styles.muted}>decided at {decidedAt}</span>}
         {readOnly ? (
