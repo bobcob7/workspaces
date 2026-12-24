@@ -28,6 +28,7 @@ const (
 	codeClaudeSignedOut   errorCode = "claude_signed_out"
 	codeClaudeFailed      errorCode = "claude_failed"
 	codeClaudeTooOld      errorCode = "claude_too_old"
+	codeSessionDialogOpen errorCode = "session_dialog_open"
 	codeInternal          errorCode = "internal"
 	codeConfigInvalid     errorCode = "config_invalid"
 	codeUsage             errorCode = "usage"
@@ -203,7 +204,7 @@ func (e *cliError) exitCode() int {
 func (c errorCode) exitCode() int {
 	switch c {
 	case codeFetchFailed, codeCloneFailed, codeGitFailed, codeClaudeMissing,
-		codeClaudeUntrusted, codeClaudeSignedOut, codeClaudeFailed, codeClaudeTooOld, codeInternal, codeConfigInvalid,
+		codeClaudeUntrusted, codeClaudeSignedOut, codeClaudeFailed, codeClaudeTooOld, codeSessionDialogOpen, codeInternal, codeConfigInvalid,
 		codeReviewInvalid, codeReviewUnverifiable, codeReviewTimeout, codeGhMissing, codeGhAuth,
 		codeLoopScriptFailed, codeChildFailed, codeChildInput, codeWaitTimeout, codeConfigUneditable, codeDaemonUnavailable,
 		codeEndpointUnreachable, codeModelWithoutTools, codeRunnerFailed, codeRunnerStarting, codeRunnerStateUnknown, codeEnrollmentFailed,
@@ -236,7 +237,7 @@ func (c errorCode) exitCode() int {
 func (c errorCode) known() bool {
 	switch c {
 	case codeFetchFailed, codeCloneFailed, codeGitFailed, codeClaudeMissing, codeClaudeUntrusted, codeClaudeSignedOut,
-		codeClaudeFailed, codeClaudeTooOld, codeInternal, codeConfigInvalid, codeUsage, codeSpecInvalid, codeNameInvalid,
+		codeClaudeFailed, codeClaudeTooOld, codeSessionDialogOpen, codeInternal, codeConfigInvalid, codeUsage, codeSpecInvalid, codeNameInvalid,
 		codeRepoNotFound, codeRepoAmbiguous, codeRefNotFound, codeWorkspaceNotFound, codeWorkspaceExists,
 		codeShellRunning, codeWorkspaceBusy, codeSessionMismatch, codeReviewInvalid, codeReviewUnverifiable,
 		codeProfileUnknown, codeReviewNotFound, codeReviewTimeout, codeGhMissing, codeGhAuth,

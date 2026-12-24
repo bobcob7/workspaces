@@ -299,8 +299,9 @@ from your Claude Code config directory (`$CLAUDE_CONFIG_DIR`, else
 
 - **copied**, so an agent's changes stay its own: `settings.json`,
   `CLAUDE.md`, `keybindings.json`, and `.claude.json` cut down to your
-  account, onboarding, `mcpServers`, theme and the trust of the workspace
-  root;
+  account, onboarding, `mcpServers`, theme and the trust of the workspace's
+  own directory (and of the workspaces root or a folder above it, where
+  trusted);
 - **linked to yours, shared read-write**: `.credentials.json`, `hooks/`, `agents/`,
   `commands/`, `skills/`, `plugins/`, `output-styles/`, and `projects/`
   and `jobs/`, so transcripts stay where the desktop app and `ws` read

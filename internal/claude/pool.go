@@ -410,15 +410,6 @@ func (p *Pool) Trust(ctx context.Context, dir, root string, record func(dir stri
 	return c.Trust(ctx, dir, root, record)
 }
 
-// Trusted reports whether dir is trusted in the config Trust writes for it.
-func (p *Pool) Trusted(dir string) (bool, error) {
-	c, err := p.clientForWorkspace(dir)
-	if err != nil {
-		return false, err
-	}
-	return c.Trusted(dir)
-}
-
 // Untrust undoes Trust for dir in the same config Trust used. It finds the
 // overlay by listing them, so callers must untrust before they remove the
 // workspace's overlay; after that it reaches the base's config instead.

@@ -122,8 +122,10 @@ mounts on SELinux, use `:z` as well.
 
 On first start the entrypoint copies Claude Code into the home volume
 if `~/.local/bin/claude` isn't there, marks Claude Code's onboarding as
-done, and trusts `/data/ws/workspaces` in `~/.claude.json`, so agents
-start without prompts. Add MCP servers as usual, for example
+done, and trusts `/data/ws/workspaces` in `~/.claude.json`. Agents don't
+depend on that trust: `ws` trusts each agent's workspace itself
+([ADR 0101](adrs/0101-trust-every-workspace.md)). Add MCP servers as
+usual, for example
 `docker exec -it ws-online claude mcp add --scope user …`; they're kept.
 
 ## Docker Compose

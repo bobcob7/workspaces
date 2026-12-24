@@ -13,8 +13,13 @@ makes those checks first.
 
 Trust and typing were since tested on Claude Code 2.1.358 (Linux, a fake model
 server, `default` and `plan` mode, `ws`'s own code imitated). Sections 4 and 5
-hold the results. **T6, T7 and T8 are on hold** until the user answers a
-question about decision 13 ([section 6](#6-starting-claude)).
+hold the results.
+
+**Decision 13 is settled:** the repo of a new one-repo workspace is a plain
+subfolder and the session starts above it, with no `--add-dir` and no symlinks.
+What Claude Code then doesn't load is a shortcoming
+([ADR 0100](../../adrs/0100-single-repo-in-a-subfolder.md#accepted-shortcoming),
+[issue 203](https://github.com/bobcob7/workspaces/issues/203)).
 
 ## Contents
 
@@ -66,7 +71,8 @@ with `git rebase --onto origin/main <old tip of the base>`.
 
 | PR | Branch | After it merges |
 |---|---|---|
-| 1. Safe start and typing | `feat/notify` | `ws` never types into a dialog, trusts every workspace, puts a single repo in a subfolder, and no longer hands agents the web password. Nothing new to see in the apps. Includes these documents |
+| 1. Safe start and typing | `feat/notify` | `ws` never types into a dialog, trusts every workspace, and no longer hands agents the web password. Nothing new to see in the apps. Includes these documents |
+| 1b. Repo in a subfolder | `feat/notify-layout` | A new one-repo workspace holds its repo in a subfolder, its session starts above it and is told where the repo is, and `ws`'s runner, prompts and guides agree (T5 to T8) |
 | 2. The person's mailbox | `feat/notify-mailbox` | The whole back end: the feed, `withdraw`, the 10-minute rule, late answers. The web app alerts on mailbox messages as the desktop app does, and the four-workspace limit is gone. `person` as a target is still refused, with `person_unavailable` |
 | 3. Inbox | `feat/notify-inbox` | Inbox, question card, banner; a tap opens the exact question. The last commit lets agents name `person` |
 | 4. Claude's own questions | `feat/notify-questions` | Blocked actions and untrusted folders are items; last commit: AskUserQuestion is removed |
@@ -111,8 +117,8 @@ path = "buff-bear"
   so the version is 5. Hiding, renaming or re-parenting rewrites the record and
   must keep the key.
 - `Workspace.OneRepoDir()` returns the absolute path of the only repo when it is
-  in a subfolder of a new-layout workspace, else `""`. `--add-dir`, the
-  instruction and the `ws` runner use it.
+  in a subfolder of a new-layout workspace, else `""`. The instruction
+  ([section 6](#6-starting-claude)) and the `ws` runner use it.
 
 What assumed that the working directory is the repo:
 
@@ -177,6 +183,15 @@ input box. Anything missing or unknown fails, and the message is held.
 9. wait up to 15 s for the transcript to record it          -> ErrNotDelivered
 ```
 
+A message with nothing left to type once cleaned is `ErrBlankMessage`, before
+step 1. If `claude attach` exits during steps 4 to 7, `Send` stops at once with
+`ErrAttachExited`: it isn't a dialog. A failure after step 5 and before step 8
+says the text may be left in the input box.
+
+`Send` only reads the trust. Its callers write it first: `ws send`,
+`agent.send` and (later) the `Typer` through one helper in `cli`, `typeInto`,
+and `ws continue` through `lifetime`.
+
 On any error the terminal is hung up. No key is sent to "clean up", not Esc and
 not Ctrl-U: it would go to whatever is on the screen.
 
@@ -186,7 +201,10 @@ the attach, so only step 4 can require a status of it.
 
 ```go
 // DialogError is ErrDialogOpen with what was seen.
-type DialogError struct{ Waiting string } // waitingFor, or what else was wrong
+type DialogError struct {
+	Waiting string // waitingFor, or what else was wrong
+	Pasted  bool   // the text was pasted, and may be left in the box
+}
 
 func (e *DialogError) Is(target error) bool { return target == ErrDialogOpen }
 ```
@@ -230,6 +248,15 @@ cursor's row, and returns
 Dialog hints are lower case (`esc to cancel`). A signed-out session shows an
 empty box with a dim placeholder, so it reads as ready.
 
+**Windows.** Claude Code hides the terminal's cursor and then puts it in the
+box. ConPTY doesn't pass on where a hidden cursor was put: it is left where the
+last draw ended, on the footer (seen with 2.1.358 on `windows-latest`). So on
+Windows "the block that holds the cursor" is the block that holds the cursor
+Claude Code draws, a cell in reverse video, and the terminal's is ignored; a box
+with no such cell is `screenOther`. The bracketed paste itself reaches
+`claude.exe` whole, because it reads its console as VT input. A program that
+leaves the console in its default mode gets the paste without its markers.
+
 The rule was tried with a prototype in another emulator. **[T1]** records real
 screens into `internal/claude/testdata/screens/<name>.raw`, and the test runs
 `classify` on each. If a recorded screen disagrees with the rule, stop and say
@@ -270,57 +297,64 @@ So:
 
 | Caller | Does |
 |---|---|
-| `ws send`, `agent.send` on an environment | Error `session_dialog_open`, exit 1: "Claude isn't at an empty prompt (permission prompt); nothing was typed. Open the session, or try again" |
-| `ws continue` | A warning. It isn't counted as a try, and the next run tries again |
+| `ws send`, `agent.send` on an environment | Error `session_dialog_open`, exit 1: "Claude isn't at an empty prompt (permission prompt); nothing was sent. Open the session, or try again". After the paste: "…; the message wasn't sent, but the text may be left in the input box. Open the session and send or clear it" |
+| `ws continue` | The item fails with `session_dialog_open`, and the command exits 1. It isn't counted as a try, and the next run tries again |
 | The daemon's answer notice and approval | Held and retried ([section 9](#9-getting-the-answer-to-the-agent)) |
 
 ## 6. Starting Claude
 
-**On hold (with T6, T7 and T8)** until the user answers a question about
-decision 13. The text below is the design as it was; it is not redesigned here.
-What testing found, with the session in `<workspace>` and the repo in
-`<workspace>/<repo>`:
+Claude starts in the workspace directory. With one repo, the repo is the plain
+folder `<workspace>/<name>`. `ws` passes **no `--add-dir`** and makes no
+symlink, so the repo needs no trust entry: the workspace directory's own entry
+([section 4](#4-trust)) is the only one.
 
-- `--add-dir <repo>` is refused (`Added folder not trusted`) unless the repo
-  folder has its own trust entry. Neither the workspace's entry nor the
-  workspaces folder's covers it. `ws` would have to write that entry, and remove
-  it with the workspace.
-- The repo's `.claude/settings.json` (deny and allow rules, `env`, hooks) and
-  its `.mcp.json` do not load, with or without `--add-dir`. A file that a repo
-  deny rule protects was read.
-- With `--add-dir`, skills, commands and agents load at start. `CLAUDE.md` and
-  rules load once the agent reads or writes a file in the repo.
+**What loads from the repo.** A tester measured this with no `--add-dir`
+(Claude Code 2.1.358, a fake model server):
 
-`claude.StartOptions` gains three fields:
+| From `<workspace>/<name>` | Loaded |
+|---|---|
+| `CLAUDE.md` and its imports, `.claude/CLAUDE.md`, rules, `CLAUDE.local.md` | once the agent reads or writes a file in the repo (`Read`, `Write` and `cat` in Bash, 3 of 3 each) |
+| skills | only after `Read` or `Write` of a file in the repo |
+| settings (deny rules included), `env`, hooks, `.mcp.json`, slash commands, agents | never |
+
+The "never" row is accepted
+([issue 203](https://github.com/bobcob7/workspaces/issues/203)). Phase 1 shows
+no notice about it.
+
+So the agent has to be told where its repo is: the working directory isn't a git
+checkout, and nothing from the repo is in its context at start. `ws` says so in
+an appended system prompt. `claude.StartOptions` gains:
 
 ```go
-AddDirs      []string // each as one token: --add-dir=<dir>
-Instructions string   // --append-system-prompt=<text>
-Hooks        map[string]any // the "hooks" object merged into --settings
+Instructions string         // --append-system-prompt=<text>
+Hooks        map[string]any // PR 4: the "hooks" object merged into --settings
 ```
 
-- One token per option, because `--add-dir` takes several values and would
-  swallow the prompt. **[T1]** checks that Claude accepts the `=` form.
+- One token, `--append-system-prompt=<text>`. T1 checked that Claude accepts the
+  `=` form, that the prompt after it arrives whole, and that the option is in
+  `respawnFlags`, so a restart has it.
 - If the caller's own arguments have `--append-system-prompt`, the texts are
   joined, `ws`'s first. `--append-system-prompt-file` is read (a regular file,
   at most 64 KiB) and joined the same way.
-- `MergeSettings(caller, hooks)`: other keys merge as today. For each hook
-  event, `ws`'s entries are **appended** to the caller's list; replacing it would
-  drop the caller's hooks.
-- Claude Code keeps these options in `respawnFlags`, so a restart has them.
+- A `claude-headless` agent already gets an appended system prompt; the same
+  sentence is added to it.
+- `MergeSettings(caller, hooks)` (PR 4): other keys merge as today. For each
+  hook event, `ws`'s entries are **appended** to the caller's list; replacing it
+  would drop the caller's hooks.
 
 Instructions, built by `internal/cli/instructions.go`:
 
 | When | Text |
 |---|---|
-| New one-repo layout (PR 1) | `Your repo is in ./<name>, not in the working directory. Read ./<name>/CLAUDE.md if it exists, and run git and build commands there.` |
+| New one-repo layout (PR 1b) | `Your repo is in ./<name>, not in the working directory. Read ./<name>/CLAUDE.md if it exists, and run git and build commands there.` |
 | Top-level, on this machine (PR 4) | `To ask the user something, run in the background: ws machine ask person "<question>" --option <answer> --wait, then end your turn; the command prints the answer. One question at a time. Use ws machine send person "<text>" to tell them something without waiting.` |
 | Child (PR 4) | The same with `ask parent`, and no `send person` |
 | Loop run (PR 4) | `Nobody answers during a scheduled run. If you need an answer, end with ws machine result BLOCKED --file <your question>.` |
 | All of these (PR 4) | `If Claude Code denies an action, don't retry it or work around it. Say what was denied and stop.` |
 
-The repo name comes from a repo id, which allows only safe characters; a test
-proves a quote or newline can't get in.
+A workspace with no repo or several, and one in an older one-repo layout, gets
+no layout sentence. The repo name comes from a repo id, which
+allows only safe characters; a test proves a quote or newline can't get in.
 
 ## 7. Messages to the person
 
@@ -513,8 +547,8 @@ type Typer interface {
 }
 ```
 
-`cli` implements `Typer` with the lock, `ensureTrust`, the pool's routing and
-`claude.Send`. `mailsvc` doesn't import `claude`; the reasons cross as an
+`cli` implements `Typer` with the lock and `typeInto`, which writes the trust,
+routes the session and calls `claude.Send`. `mailsvc` doesn't import `claude`; the reasons cross as an
 interface error with `Reason() string`.
 
 ## 10. Blocked actions

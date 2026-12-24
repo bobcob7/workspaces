@@ -35,13 +35,10 @@ const errorHint = (error: AppError): string | null => {
   if (error.code === "usage" && error.message.includes("grants a scope")) {
     return "ws refuses a scope from inside a workspace; start the desktop app outside one.";
   }
-  if (error.code !== "claude_untrusted") {
-    return null;
+  if (error.code === "claude_untrusted") {
+    return "A current ws trusts each workspace itself. If the message above asks you to trust a folder by hand, that ws is older: update it, or do as the message says.";
   }
-  const directory = typeof error.details?.["directory"] === "string" ? error.details["directory"] : null;
-  return directory === null
-    ? "Trust the workspace root once in Claude Code, then try again."
-    : `Trust it once: cd "${directory}" && claude, accept the prompt, and exit.`;
+  return null;
 };
 
 export const NewAgentDialog = (): JSX.Element => {
