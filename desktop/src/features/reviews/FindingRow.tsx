@@ -311,6 +311,7 @@ export const FindingRow = ({
       id={`finding-${comment.id}`}
       className={styles.finding}
       data-read-only={readOnly || undefined}
+      data-labelled={prior !== null || undefined}
       data-selected={selected || undefined}
       data-focused={focused || undefined}
       onFocus={onFocus}

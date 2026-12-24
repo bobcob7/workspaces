@@ -176,6 +176,13 @@
   border-radius: var(--radius-md);
 }
 
+/* A label is long: the trail takes half the row at most and wraps, so the title keeps its width. */
+@media (min-width: 721px) {
+  .finding[data-labelled] {
+    grid-template-columns: minmax(0, 1fr) fit-content(50%);
+  }
+}
+
 .finding[data-selected] {
   background: var(--color-surface-selected);
 }
