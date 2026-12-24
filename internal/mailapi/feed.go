@@ -2,7 +2,7 @@ package mailapi
 
 import "time"
 
-// The types of a feed item (design §8).
+// The types of a feed item (notifications design §8).
 const (
 	ItemQuestion      = "question"
 	ItemApproval      = "approval"

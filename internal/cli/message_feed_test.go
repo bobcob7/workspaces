@@ -17,7 +17,7 @@ import (
 	"github.com/bobcob7/workspaces/internal/mailsvc"
 )
 
-// feedItemKeys are the keys of one item in ws message feed --json (design §8).
+// feedItemKeys are the keys of one item in ws message feed --json (notifications design §8).
 var feedItemKeys = []string{
 	"id", "workspace", "workspace_name", "parent_name", "loop", "type", "via", "title", "body", "truncated", "options",
 	"quiet", "open", "closed", "created_at", "closed_at", "answer", "blocked", "untrusted",
@@ -41,7 +41,7 @@ func jsonItemsOf(t *testing.T, out map[string]any) []any {
 }
 
 func TestMessage_feed(t *testing.T) {
-	t.Run("--json prints the version, the items and the warnings, with the keys of design section 8", func(t *testing.T) {
+	t.Run("--json prints the version, the items and the warnings, with the keys of notifications design §8", func(t *testing.T) {
 		e := newMailApp(t)
 		e.outside()
 		q := seed(t, e, &mail.Message{Kind: mail.KindQuestion, From: agentParty("a"), To: personParty(), Body: "Merge now?", Options: []string{"Yes", "Wait"}})

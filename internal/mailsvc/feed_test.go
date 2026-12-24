@@ -277,14 +277,11 @@ func TestServiceFeed(t *testing.T) {
 				To: mail.Party{Kind: mail.PartyPerson}, Subject: subject, Body: "x",
 			}, mail.StateQueued)
 		}
-		f.store.QueryFunc = func(_ context.Context, root string, q mail.Query) ([]mail.Entry, error) {
+		f.store.QueryFunc = func(ctx context.Context, root string, q mail.Query) ([]mail.Entry, error) {
 			if root != "boss" || q.Party == "" {
 				return nil, nil
 			}
-			if q.AfterSeq > 0 {
-				q.Limit = 1000
-			}
-			return f.mem.query(t.Context(), root, q)
+			return f.mem.query(ctx, root, q)
 		}
 		got := f.feed(t)
 		require.Len(t, got.Warnings, 1)

@@ -68,7 +68,7 @@ func (t sessionTyper) Type(ctx context.Context, id, text string) error {
 	// The daemon has no command to print warnings for: they are logged.
 	warn := func(msgs ...string) {
 		for _, msg := range msgs {
-			a.log.WarnContext(ctx, msg, "workspace", ws.ID)
+			a.log.WarnContext(ctx, "typing a notice", "workspace", ws.ID, "warning", msg)
 		}
 	}
 	return typingError(a.typeWith(ctx, &ws, found, text, warn))

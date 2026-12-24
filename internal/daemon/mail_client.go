@@ -112,7 +112,7 @@ func (c *Client) MailFeed(ctx context.Context, r mailapi.FeedRequest) (mailapi.F
 	// Our deadline, not the caller's: the daemon's fault. The cause isn't
 	// wrapped, or it would read as the caller giving up.
 	if err != nil && ctx.Err() == nil && errors.Is(bounded.Err(), context.DeadlineExceeded) {
-		err = fmt.Errorf("%w: no answer within %s: %v", ErrUnresponsive, limit, err)
+		err = fmt.Errorf("%w: no answer within %s: %s", ErrUnresponsive, limit, err.Error())
 	}
 	return out, err
 }
