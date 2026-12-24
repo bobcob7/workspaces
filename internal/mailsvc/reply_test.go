@@ -347,7 +347,7 @@ func TestService_lateForPerson(t *testing.T) {
 	f := newFixture(t)
 	party := func(ws string) mail.Party { return mail.Party{Kind: mail.PartyAgent, Workspace: ws} }
 	q := func(from, to string, kind mail.Kind) *mail.Entry {
-		return &mail.Entry{Message: mail.Message{Kind: kind, From: party(from), To: party(to), CreatedAt: testNow}}
+		return &mail.Entry{Kind: kind, From: party(from), To: party(to), CreatedAt: testNow}
 	}
 	late := testNow.Add(personAfter)
 	assert.True(t, f.svc.lateForPerson(q("kid", "boss", mail.KindQuestion), late))

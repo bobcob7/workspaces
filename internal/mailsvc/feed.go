@@ -114,7 +114,7 @@ func (s *Service) wakeAt(changed <-chan struct{}, next time.Time) (wake <-chan s
 
 // found is a message that is an item of the feed, before it is rendered.
 type found struct {
-	entry    mail.Entry
+	entry    *mail.Entry
 	answer   *mail.Entry
 	info     WorkspaceInfo
 	via      string
@@ -185,7 +185,7 @@ func (s *Service) collect(ctx context.Context, root string, snap *snapshot) erro
 // add adds e to snap, unless it is closed too long, its workspace is gone, or
 // it is a child's question that is not the person's to answer.
 func (s *Service) add(snap *snapshot, e *mail.Entry, byID map[string]*mail.Entry, via string) {
-	f := found{entry: *e, via: via, answer: byID[e.Answer]}
+	f := found{entry: e, via: via, answer: byID[e.Answer]}
 	f.closed, f.closedAt = closing(e, f.answer, snap.now)
 	f.open = f.closed == ""
 	due := e.CreatedAt.Add(personAfter)
@@ -270,7 +270,7 @@ func (snap *snapshot) feed() (mailapi.Feed, error) {
 
 // item is f as the feed shows it, with its whole body.
 func (f *found) item() mailapi.FeedItem {
-	e := &f.entry
+	e := f.entry
 	out := mailapi.FeedItem{
 		ID: e.ID, Workspace: e.From.Workspace, WorkspaceName: f.info.Name, Type: mailapi.ItemMessage, Via: f.via,
 		Title: titleOf(e), Body: e.Body, Options: e.Options, Quiet: f.info.Hidden, Open: f.open, CreatedAt: e.CreatedAt.UTC(),
@@ -280,6 +280,7 @@ func (f *found) item() mailapi.FeedItem {
 		out.Type = mailapi.ItemQuestion
 	case mail.KindApprovalRequest:
 		out.Type = mailapi.ItemApproval
+	default: // a note stays a message
 	}
 	if !f.open {
 		at := f.closedAt.UTC()
@@ -334,6 +335,7 @@ func answerOf(a *mail.Entry) *mailapi.FeedAnswer {
 		out.Delivery = mailapi.DeliveryNotified
 	case mail.StateRead:
 		out.Delivery = mailapi.DeliveryRead
+	default: // not picked up yet
 	}
 	return out
 }
