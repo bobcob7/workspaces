@@ -547,6 +547,27 @@ func TestApp_deliverReview(t *testing.T) {
 		assert.Equal(t, exitUsage, e.run(t, reviewDoc("go"), "review", "submit"))
 		assert.Contains(t, e.stderr.String(), "submit --draft first")
 	})
+	t.Run("another run's draft doesn't count", func(t *testing.T) {
+		e := newReviewApp(t)
+		e.onPR(t)
+		e.earlier(t, reviewDoc("go"))
+		id, err := repo.ParseID(reviewedRepo)
+		require.NoError(t, err)
+		_, err = store.New(e.paths.Reviews).SaveDraft(t.Context(), id, e.commit, "other-run", "go", []byte(reviewDoc("go")))
+		require.NoError(t, err)
+		assert.Equal(t, exitUsage, e.run(t, reviewDoc("go"), "--json", "review", "submit"))
+		assert.Contains(t, e.stderr.String(), `"code":"draft_required"`)
+	})
+	t.Run("this run's own review is no earlier round", func(t *testing.T) {
+		e := newReviewApp(t)
+		e.onPR(t)
+		rec, err := record.Read(record.Path(e.paths.State, e.ws.ID))
+		require.NoError(t, err)
+		// As ws review start does, so the history finds this run's commit.
+		require.NoError(t, store.New(e.paths.Reviews).SaveRun(e.ws.ID, &rec))
+		assert.True(t, e.submitted(t, reviewDoc("go")).Stored)
+		assert.True(t, e.submitted(t, reviewDoc("go")).Stored)
+	})
 	t.Run("the report shows the newest draft of any run", func(t *testing.T) {
 		e := newReviewApp(t)
 		e.onPR(t)
@@ -630,9 +651,9 @@ func TestApp_deliverReview(t *testing.T) {
 // A Bash result over 30,000 characters is cut to a preview, so a draft's
 // output stays under it however much the history and the checks have to say.
 func TestApp_keepDraft_fits(t *testing.T) {
-	hostile := strings.Repeat(`<a href=\"x\">&\n`, 200)
+	hostile := strings.Repeat(`<a href=\"x\">&\n`, 12)
 	var earlier, now []string
-	for i := range 40 {
+	for i := range 200 {
 		earlier = append(earlier, `{"id":"old-`+strconv.Itoa(i)+`","priority":5,"body":"`+hostile+`","anchors":[]}`)
 	}
 	for i := range 25 {
@@ -641,16 +662,27 @@ func TestApp_keepDraft_fits(t *testing.T) {
 			`"anchors":[{"file":"client.go","line":3}],"suggestions":[{"summary":"Pass the caller's ctx through to c.do","effort":"trivial","scope":"line","pros":["Deadlines propagate"],"cons":["Callers see a change"]}]}`, i+1))
 	}
 	doc := `{"version":"1","verdict":"request_changes","profile":"go","summary":"The retry loop drops the caller's deadline, so cancellation never reaches the client.","comments":[` + strings.Join(now, ",") + `]}`
-	for _, format := range [][]string{{"--json"}, {}} {
+	for _, tc := range []struct {
+		format  []string
+		warning string
+	}{
+		{format: []string{"--json"}},
+		{},
+		{warning: strings.Repeat("w", 5000)},
+	} {
 		e := newReviewApp(t)
+		if tc.warning != "" {
+			e.lifetime.WarningsFunc = func() []string { return []string{tc.warning} }
+		}
 		e.onPR(t)
 		e.earlier(t, `{"comments":[`+strings.Join(earlier, ",")+`]}`)
-		require.Equal(t, exitOK, e.run(t, doc, append(format, "review", "submit", "--draft")...), e.stderr.String())
+		require.Equal(t, exitOK, e.run(t, doc, append(tc.format, "review", "submit", "--draft")...), e.stderr.String())
 		size := e.stdout.Len() + e.stderr.Len()
-		assert.LessOrEqual(t, size, 30000)
+		assert.LessOrEqual(t, size, outputBudget)
 		assert.Greater(t, size, 20000, "the history is there")
 		assert.Contains(t, e.stdout.String(), "Left out to fit")
-		if len(format) > 0 {
+		assert.Contains(t, e.stdout.String()+e.stderr.String(), tc.warning)
+		if len(tc.format) > 0 {
 			var out submitJSON
 			require.NoError(t, json.Unmarshal(e.stdout.Bytes(), &out))
 			assert.GreaterOrEqual(t, out.Counts.Advisories, 25)
