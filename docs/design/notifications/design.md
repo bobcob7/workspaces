@@ -246,6 +246,15 @@ cursor's row, and returns
 Dialog hints are lower case (`esc to cancel`). A signed-out session shows an
 empty box with a dim placeholder, so it reads as ready.
 
+**Windows.** Claude Code hides the terminal's cursor and then puts it in the
+box. ConPTY doesn't pass on where a hidden cursor was put: it is left where the
+last draw ended, on the footer (seen with 2.1.358 on `windows-latest`). So on
+Windows "the block that holds the cursor" is the block that holds the cursor
+Claude Code draws, a cell in reverse video, and the terminal's is ignored; a box
+with no such cell is `screenOther`. The bracketed paste itself reaches
+`claude.exe` whole, because it reads its console as VT input. A program that
+leaves the console in its default mode gets the paste without its markers.
+
 The rule was tried with a prototype in another emulator. **[T1]** records real
 screens into `internal/claude/testdata/screens/<name>.raw`, and the test runs
 `classify` on each. If a recorded screen disagrees with the rule, stop and say

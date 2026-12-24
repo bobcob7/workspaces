@@ -2,6 +2,7 @@ package claude
 
 import (
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -28,7 +29,8 @@ const (
 )
 
 // classifyScreen tells what a screen of ptyCols columns shows. lines are its rows
-// with dim placeholder text blanked, and cursorRow the cursor's row.
+// with dim placeholder text blanked, and cursorRow the row of the cursor, the
+// terminal's or the one Claude Code draws (screen.drawnCursor).
 func classifyScreen(lines []string, cursorRow int) screenState {
 	text, ok := inputBox(lines, cursorRow)
 	switch {
@@ -77,6 +79,11 @@ type screen struct {
 	term *vt.Emulator
 	// titles drops what the emulator mustn't see.
 	titles oscFilter
+	// drawnCursor finds the box by the cursor Claude Code draws, a cell in
+	// reverse video, and not by the terminal's. Claude Code hides the
+	// terminal's cursor and then puts it in the box, and ConPTY doesn't say
+	// where a hidden cursor was put: it stays where the last draw ended.
+	drawnCursor bool
 	// last is the state after the latest write, and since when it began.
 	last  screenState
 	since time.Time
@@ -128,24 +135,41 @@ func (s *screen) close() error { return s.term.Close() }
 // linesLocked is the screen's rows and the cursor's row. Dim text is a
 // placeholder, not input, so it is blanked, as is the reverse-video cell
 // Claude Code draws as its cursor over a placeholder's first letter.
+//
+// With drawnCursor the row is the lowest one of an input box that has a
+// reverse-video cell, or -1, so a box nothing draws a cursor in isn't one.
 func (s *screen) linesLocked() ([]string, int) {
 	cursor := s.term.CursorPosition()
 	lines := make([]string, s.term.Height())
+	var reversed []int
 	for y := range lines {
 		var b strings.Builder
 		for x := range s.term.Width() {
 			cell := s.term.CellAt(x, y)
-			switch {
-			case cell == nil:
-			case cell.Style.Attrs&uv.AttrFaint != 0, x == cursor.X && y == cursor.Y && s.overPlaceholder(cell, x, y):
+			if cell == nil {
+				continue
+			}
+			if cell.Style.Attrs&uv.AttrReverse != 0 {
+				reversed = append(reversed, y)
+			}
+			atCursor := s.drawnCursor || (x == cursor.X && y == cursor.Y)
+			if cell.Style.Attrs&uv.AttrFaint != 0 || (atCursor && s.overPlaceholder(cell, x, y)) {
 				b.WriteString(strings.Repeat(" ", cell.Width))
-			default:
+			} else {
 				b.WriteString(cell.Content)
 			}
 		}
 		lines[y] = strings.TrimRight(b.String(), " ")
 	}
-	return lines, cursor.Y
+	if !s.drawnCursor {
+		return lines, cursor.Y
+	}
+	for _, y := range slices.Backward(reversed) {
+		if _, ok := inputBox(lines, y); ok {
+			return lines, y
+		}
+	}
+	return lines, -1
 }
 
 // overPlaceholder reports whether cell, at x and y, is in reverse video and

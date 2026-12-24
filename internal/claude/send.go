@@ -136,6 +136,7 @@ func (c *Client) Send(ctx context.Context, s *Session, message string) error {
 	}
 	c.log.DebugContext(ctx, "claude", slog.Any("args", []string{"attach", s.ID}), slog.String("via", "pty"))
 	scr := newScreen(ptyCols, ptyRows)
+	scr.drawnCursor = drawnCursor
 	defer func() { _ = scr.close() }()
 	defer term.hangUp(ctx, c.log, c.sendTimings.hangUp)
 	// It reads until the terminal is closed, so the terminal never fills.

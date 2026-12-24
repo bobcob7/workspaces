@@ -206,3 +206,47 @@ func TestScreen_overPlaceholder(t *testing.T) {
 		require.NoError(t, s.close())
 	}
 }
+
+func TestScreen_linesLocked(t *testing.T) {
+	t.Parallel()
+	rule := strings.Repeat("─", ptyCols)
+	// box draws content between two rules, then a footer, and leaves the
+	// cursor on the footer, as ConPTY does.
+	box := func(content string) string {
+		return "\x1b[?25l\x1b[1;1H" + rule + "\x1b[2;1H❯\u00a0" + content + "\x1b[3;1H" + rule + "\x1b[4;1H  footer"
+	}
+	const drawnAt = "\x1b[7m \x1b[27m"
+	for name, tc := range map[string]struct {
+		output string
+		want   screenState
+	}{
+		"an empty box":                        {box(drawnAt), screenReady},
+		"text":                                {box("hi" + drawnAt), screenTyped},
+		"a cursor over a placeholder":         {box("\x1b[7mT\x1b[27m\x1b[2mry this\x1b[22m"), screenReady},
+		"a box with no drawn cursor":          {box(""), screenOther},
+		"the terminal's cursor in that box":   {box("") + "\x1b[2;3H", screenOther},
+		"a drawn cursor outside any box":      {box("") + "\x1b[5;1H" + drawnAt, screenOther},
+		"a dialog under a box of no cursor":   {box("") + "\x1b[6;1H❯ \x1b[7m1. Yes\x1b[27m", screenOther},
+		"a highlight below the box is passed": {box("hi"+drawnAt) + "\x1b[6;1H\x1b[7mnote\x1b[27m", screenTyped},
+	} {
+		s := newScreen(ptyCols, ptyRows)
+		s.drawnCursor = true
+		_, err := s.Write([]byte(tc.output))
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, s.state(), name)
+		require.NoError(t, s.close())
+	}
+	t.Run("recorded dialogs aren't the box by their drawn cursor either", func(t *testing.T) {
+		t.Parallel()
+		for name, want := range recordings {
+			data, err := os.ReadFile(recording(t, name))
+			require.NoError(t, err)
+			s := newScreen(ptyCols, ptyRows)
+			s.drawnCursor = true
+			_, err = s.Write(data)
+			require.NoError(t, err)
+			assert.Equal(t, want, s.state(), name)
+			require.NoError(t, s.close())
+		}
+	})
+}
