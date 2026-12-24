@@ -523,7 +523,7 @@
       <h2>Shell: phone More sheet; desktop status bar</h2>
       <p class="screen__audit">Audit: §1.1 Rail, StatsBar; A4, A5, A33, A83; Decision 1 (bottom navigation slots)</p>
       <ul class="screen__notes">
-        <li>Phone: five slots, Agents, Reviews, Loops, Wiki, More. More opens a bottom sheet with Repos, Artifacts, Stats, Settings (with badges) and the status-bar values at the top (A5). The current section (Artifacts) lives in More, so the More slot is highlighted and shows its icon.</li>
+        <li>Phone: five slots, Inbox, Agents, Reviews, Loops, More. More opens a bottom sheet with Repos, Artifacts, Wiki, Stats, Settings (with badges) and the status-bar values at the top (A5). The current section (Artifacts) lives in More, so the More slot is highlighted and shows its icon.</li>
         <li>Desktop: the status bar keeps all seven values and <code>Open stats</code> (was "Open Stats"). The cost says "estimated at API rates" in its accessible name, not only in <code>title</code> (A81).</li>
       </ul>
     </header>
@@ -565,6 +565,7 @@
           <nav aria-label="More sections">
             <button type="button" class="sheet__row"><span class="icon" data-icon="repos" data-size="20"></span>Repos</button>
             <button type="button" class="sheet__row" aria-current="page"><span class="icon" data-icon="artifacts" data-size="20"></span>Artifacts</button>
+            <button type="button" class="sheet__row"><span class="icon" data-icon="wiki" data-size="20"></span>Wiki</button>
             <button type="button" class="sheet__row"><span class="icon" data-icon="stats" data-size="20"></span>Stats</button>
             <button type="button" class="sheet__row"><span class="icon" data-icon="settings" data-size="20"></span>Settings</button>
           </nav>
@@ -696,10 +697,10 @@
   <section class="screen" id="shell-shortcuts">
     <header class="screen__head">
       <h2>Shell: keyboard shortcuts panel (<code>?</code>)</h2>
-      <p class="screen__audit">Audit: A10, A11, A12, A13; Decision 2 (no <code>g</code> chords; Mod+1–8 stays)</p>
+      <p class="screen__audit">Audit: A10, A11, A12, A13; Decision 2 (no <code>g</code> chords; Mod+1–8 stays, Mod+9 is Inbox)</p>
       <ul class="screen__notes">
         <li>A non-modal right drawer, opened with <code>?</code> or Settings › About › Keyboard shortcuts. Lists every shortcut from one table, including the review shortcuts that were hidden (A12).</li>
-        <li>Mod is Ctrl on Windows and Linux (A10 fix), ⌘ on macOS. A browser tab may keep Ctrl+1–8 for its own tabs: the panel says so; the desktop app and the installed web app get them.</li>
+        <li>Mod is Ctrl on Windows and Linux (A10 fix), ⌘ on macOS. A browser tab may keep Ctrl+1–9 for its own tabs: the panel says so; the desktop app and the installed web app get them.</li>
         <li>Phone: a full-screen sheet (reachable from Settings › About; phones rarely have a keyboard).</li>
       </ul>
     </header>
@@ -735,18 +736,19 @@
           <button type="button" class="icon-btn drawer__close" aria-label="Close"><span class="icon" data-icon="close"></span></button>
         </header>
         <div class="drawer__body stack stack--loose">
-          <p class="alert alert--info"><span class="icon" data-icon="info"></span><span>In a browser tab, the browser may keep <span class="kbd">Ctrl</span> <span class="kbd">1</span>–<span class="kbd">8</span> for its own tabs. The desktop app and the installed web app get them.</span></p>
-          <div class="table-scroll"><table class="table table--keys">
+          <p class="alert alert--info"><span class="icon" data-icon="info"></span><span>In a browser tab, the browser may keep <span class="kbd">Ctrl</span> <span class="kbd">1</span>–<span class="kbd">9</span> for its own tabs. The desktop app and the installed web app get them.</span></p>
+          <div class="table-scroll" style="flex-shrink: 0"><table class="table table--keys">
             <thead><tr><th colspan="2">Anywhere</th></tr></thead>
             <tbody>
               <tr><td><span class="kbd">Ctrl</span> <span class="kbd">1</span> … <span class="kbd">8</span></td><td>Go to Agents, Repos, Reviews, Loops, Artifacts, Wiki, Stats, Settings</td></tr>
+              <tr><td><span class="kbd">Ctrl</span> <span class="kbd">9</span></td><td>Go to Inbox</td></tr>
               <tr><td><span class="kbd">Ctrl</span> <span class="kbd">B</span></td><td>Show or hide the list</td></tr>
               <tr><td><span class="kbd">/</span></td><td>Search the list</td></tr>
               <tr><td><span class="kbd">?</span></td><td>Show this panel</td></tr>
               <tr><td><span class="kbd">Esc</span></td><td>Close a menu, popover, drawer or dialog; clear the search</td></tr>
             </tbody>
           </table></div>
-          <div class="table-scroll"><table class="table table--keys">
+          <div class="table-scroll" style="flex-shrink: 0"><table class="table table--keys">
             <thead><tr><th colspan="2">Lists and trees</th></tr></thead>
             <tbody>
               <tr><td><span class="kbd">↑</span> <span class="kbd">↓</span></td><td>Previous or next item</td></tr>
@@ -755,7 +757,7 @@
               <tr><td><span class="kbd">Enter</span> <span class="kbd">Space</span></td><td>Open or toggle</td></tr>
             </tbody>
           </table></div>
-          <div class="table-scroll"><table class="table table--keys">
+          <div class="table-scroll" style="flex-shrink: 0"><table class="table table--keys">
             <thead><tr><th colspan="2">Findings</th></tr></thead>
             <tbody>
               <tr><td><span class="kbd">C</span> <span class="kbd">F</span> <span class="kbd">S</span></td><td>Decide Comment, Fix or Skip</td></tr>
@@ -763,7 +765,7 @@
               <tr><td><span class="kbd">Backspace</span></td><td>Clear the decision</td></tr>
             </tbody>
           </table></div>
-          <div class="table-scroll"><table class="table table--keys">
+          <div class="table-scroll" style="flex-shrink: 0"><table class="table table--keys">
             <thead><tr><th colspan="2">Forms and panels</th></tr></thead>
             <tbody>
               <tr><td><span class="kbd">Enter</span> / <span class="kbd">Shift</span> <span class="kbd">Enter</span></td><td>Send / new line in the reply box</td></tr>

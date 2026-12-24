@@ -87,7 +87,8 @@
     sidebar: '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M9.5 4.5v15"/>',
     keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8"/>',
     logout: '<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M10 16l-4-4 4-4M6 12h10"/>',
-    // Sections (from Rail.tsx, unchanged)
+    // Sections (from Rail.tsx, unchanged, plus inbox)
+    inbox: '<path d="M4 13 6.5 5h11L20 13v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1Z"/><path d="M4 13h4.5a3.5 3.5 0 0 0 7 0H20"/>',
     agents: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01"/>',
     repos: '<circle cx="6" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="8" r="2.2"/><path d="M6 7.2v9.6"/><path d="M18 10.2c0 4-6 3.5-11.2 7"/>',
     reviews: '<circle cx="6" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="19" r="2.2"/><path d="M6 7.2v9.6"/><path d="M18 16.8V9a3 3 0 0 0-3-3h-4"/><path d="M13 3.5 10.5 6 13 8.5"/>',
@@ -141,10 +142,11 @@
    * <nav class="rail" data-kit="rail" data-current="agents"></nav>
    * <nav class="bottom-nav" data-kit="bottom-nav" data-current="repos"></nav>
    * <footer class="statusbar" data-kit="statusbar"></footer>
-   * Badges: Agents 3 need input, Reviews 5 to review (override with
-   * data-agents="0" data-reviews="0" on the element).
+   * Badges: Inbox 3 open, Agents 3 need input, Reviews 5 to review (override
+   * with data-inbox="0" data-agents="0" data-reviews="0" on the element).
    */
   const SECTIONS = [
+    ["inbox", "Inbox"],
     ["agents", "Agents"],
     ["repos", "Repos"],
     ["reviews", "Reviews"],
@@ -154,13 +156,15 @@
     ["stats", "Stats"],
     ["settings", "Settings"],
   ];
-  const PHONE_SLOTS = ["agents", "reviews", "loops", "wiki"];
+  const PHONE_SLOTS = ["inbox", "agents", "reviews", "loops"];
   const badgeFor = (el, id) => {
-    const fallback = { agents: 3, reviews: 5 }[id] ?? 0;
+    const fallback = { inbox: 3, agents: 3, reviews: 5 }[id] ?? 0;
     const value = Number(el.dataset[id] ?? fallback);
     if (!value) return { html: "", label: "" };
     const attention = id === "agents";
-    const words = attention ? `${value} need${value === 1 ? "s" : ""} input` : `${value} to review`;
+    const open = `${value} open item${value === 1 ? "" : "s"}`;
+    const review = id === "inbox" ? open : `${value} to review`;
+    const words = attention ? `${value} need${value === 1 ? "s" : ""} input` : review;
     return {
       html: `<span class="count${attention ? " count--attention" : ""}" aria-hidden="true">${value}</span>`,
       label: `, ${words}`,
@@ -173,7 +177,7 @@
     el.innerHTML = SECTIONS.map(([id, label], i) => {
       const badge = badgeFor(el, id);
       const spacer = id === "settings" ? '<span class="rail__spacer"></span>' : "";
-      return `${spacer}<button type="button" class="rail__item" data-section="${id}"${id === current ? ' aria-current="page"' : ""} aria-label="${label}${badge.label}" data-shortcut="${i + 1}"><span class="icon" data-icon="${id}" data-size="20"></span><span>${label}</span>${badge.html}</button>`;
+      return `${spacer}<button type="button" class="rail__item" data-section="${id}"${id === current ? ' aria-current="page"' : ""} aria-label="${label}${badge.label}" data-shortcut="${id === "inbox" ? 9 : i}"><span class="icon" data-icon="${id}" data-size="20"></span><span>${label}</span>${badge.html}</button>`;
     }).join("");
   };
 

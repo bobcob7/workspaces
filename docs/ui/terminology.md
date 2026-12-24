@@ -11,6 +11,8 @@ thing"[^nng].
 |---|---|---|---|
 | **workspace** | A directory `ws` made with one or more repos checked out | When talking about files, paths, repos, removal: "Remove deletes the workspace" | For the thing in the Agents list |
 | **agent** | A Claude Code (or ws runner) session working in a workspace | The Agents section, its rows, "New agent", "Stop agent" | "session" (except the session id fact), "entry", "job" |
+| **Inbox** | The section listing what agents ask and tell the person | "Inbox", groups "Waiting for you" and "Earlier" | "notifications", "mail" |
+| **question** | Something an agent asks the person and waits to have answered | "fix-login asks", "Send" | "prompt" (that's Claude's own dialog) |
 | **shell** | An interactive terminal in a workspace, with no agent | "New shell", rows in Agents that have only a shell | "shell workspace" in titles |
 | **environment** | A machine enrolled with `ws env` that runs agents, reviews and loops; "this machine" is the local one | Badges, filters, pickers: "Environment: mini" | "env", "host" (a forge host is something else), "machine" (except "this machine") |
 | **stale shell** | A shell started before the ws daemon, with an old process environment | The chip "Started before the daemon" | "old environment" (audit A102) |
@@ -33,7 +35,18 @@ thing"[^nng].
 | **thread** / **comment** | A comment thread on an artifact / one message in it | "Resolve thread", "Reply" | |
 | **wiki page** / **scope** | A Markdown page / where it lives: repo, project, local, global | "New page", "Scope: repo" | |
 | **status** | Agent status | Working · Needs input · Idle · Done · Starting · Stopped · Running · Handing over · Unknown | "Waiting" for idle (audit A101); idle is not "needs input" |
-| **needs input** | An agent is blocked on a question or permission prompt | Badge "3 need input"; group "Needs input" | "waiting for you", "waiting" |
+| **needs input** | An agent is blocked on a question or permission prompt | Badge "3 need input"; group "Needs input" | "waiting for you", "waiting" (those words are for questions, below) |
+
+## Question states
+
+Use these words exactly.
+
+| Words | When |
+|---|---|
+| **Waiting for answer** | The banner on an agent with an open question; with several, "Waiting for answer (3)" |
+| **Not picked up yet** | The person answered and the agent hasn't read it |
+| **Not delivered yet** | ws couldn't tell the agent yet, for example because Claude shows a dialog; shown with "Open session" |
+| **Withdrawn by the agent** | The agent took the question back |
 
 ## Verbs
 

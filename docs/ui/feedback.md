@@ -25,6 +25,21 @@ to implement an error message"[^nng-toast], because "passive notifications
 can easily be missed"[^nng-missed]. So errors never rely on an auto-hiding
 toast.
 
+## Inbox and questions
+
+| Situation | Feedback |
+|---|---|
+| An agent has an open question | Banner above its terminal and conversation: "Waiting for answer", the title on one line, `Answer`. Several: "Waiting for answer (3)", and `Answer` opens the oldest. Not dismissible |
+| A blocked action | The same banner: "Claude Code blocked an action", `Review` |
+| Sending an answer | Options, field and `Send` are all disabled; `Send` shows its spinner |
+| Answered | The card shows the answer and "Not picked up yet" or "Not delivered yet" (with `Open session`); nothing once read |
+| Already answered, or withdrawn, while open | An inline alert says what happened; the typed text is kept |
+| A link to an item that isn't in the feed | "This item is no longer here", never an empty pane |
+| The feed's last call failed | Warning banner in the list; the last items stay |
+| Claude shows a dialog | The reply box is disabled, with the reason as visible text and a `Terminal` button |
+
+No toast for a new item: the badge and the OS notification announce it.
+
 ## Toasts
 
 One system, `ToastHost` (PR 3, [components](components.md#toast)), replaces
@@ -147,6 +162,7 @@ Required copy for the existing empty states (audit A47):
 
 | Place | Heading | Sentence | Action |
 |---|---|---|---|
+| Inbox list | Nothing in the inbox | When an agent asks or tells you something, it shows here. | |
 | Agents list | No agents yet | Start an agent or a shell in a new workspace. | `New agent…` |
 | Agents detail | Select an agent | Or start a new one. | `New agent…` |
 | Repos list | No cached repos yet | Repos are cached when a workspace first uses them. | `Add repo…` |

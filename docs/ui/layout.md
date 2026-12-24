@@ -102,7 +102,7 @@ scrolled into view.
 | Element | Rule |
 |---|---|
 | Pane header | 48px + `env(safe-area-inset-top)`. Back button (`ArrowLeft` icon + "Back", 44 × 44 min), title, the pane's primary action as an icon or short text button, `⋯` overflow holding every other header action and the section actions (New agent, Add repo, …) |
-| Bottom navigation | Yes. 56px + `env(safe-area-inset-bottom)`, `--z-app-bar`. Five slots, each icon + 11px label + badge: **Agents, Reviews, Loops, Wiki, More**. "More" opens a bottom sheet with Repos, Artifacts, Stats and Settings (with their badges) and the three status-bar values. The current section is highlighted; if it lives in "More", the More slot is highlighted and shows its icon. Visible on list and detail screens |
+| Bottom navigation | Yes. 56px + `env(safe-area-inset-bottom)`, `--z-app-bar`. Five slots, each icon + 11px label + badge: **Inbox, Agents, Reviews, Loops, More**. "More" opens a bottom sheet with Repos, Artifacts, Wiki, Stats and Settings (with their badges) and the three status-bar values. The current section is highlighted; if it lives in "More", the More slot is highlighted and shows its icon. Visible on list and detail screens |
 | Bottom sheet | MUI `Drawer anchor="bottom"`, radius `--radius-xl` on top corners, rows 48px, closes on selection, Esc, swipe down or backdrop |
 | Reply box | Sits above the bottom navigation; adds no safe-area padding of its own (the navigation already has it) |
 | Dialogs | Full screen (`fullScreen` on MUI `Dialog`) with a header bar: Close (left), title, primary action (right). Confirmations stay small centred dialogs |
@@ -131,6 +131,12 @@ Every detail pane, in every section, is built the same way:
 2. **Details** (`Disclosure`): facts as a two-column `<dl>` (label in Meta muted, value in Body) on wide screens, one column on phone. Remembered per section.
 3. **Content**: conversation, report, editor, cards. Reading content has `max-width: var(--content-max-width)` and is centred; tables and graphs use the full width. Content that depends on width (a setting's label and control, a card grid) adapts to the **pane's** width with a container query, not the window's, because the list column can take most of a narrow window. A table wider than its card scrolls sideways inside the card; nothing is clipped.
 4. **Sticky footer** (optional): action bars such as the findings tally. `--z-sticky`, `--color-surface` background, top border.
+
+## Inbox
+
+A section like the others: a list (`Waiting for you`, then `Earlier`) and a
+detail pane with one card. A long body, or a long list of options, scrolls
+inside the card; the answer field and `Send` stay visible, on a phone too.
 
 ## References
 

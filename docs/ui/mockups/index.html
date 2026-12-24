@@ -108,12 +108,14 @@
 <tr><td><a href="agents.html#agents-select-not-shown"><code>agents-select-not-shown</code></a></td><td>Count <code>4 selected (1 not shown)</code>; the open <code>Selected agents</code> panel lists the hidden child with <code>under fix-login</code> and <code>not shown</code></td></tr>
 <tr><td><a href="agents.html#agents-bulk-remove-kept"><code>agents-bulk-remove-kept</code></a></td><td>ConfirmDialog <code>Remove 3 agents?</code> for a partly selected subtree: children first, <code>Kept as top-level: fix-login-docs</code>, <code>1 unselected child is kept and becomes a top-level agent.</code></td></tr>
 <tr><td><a href="agents.html#agents-bulk-resume-order"><code>agents-bulk-resume-order</code></a></td><td>Resume in progress: bar <code>Resuming… 2 of 4 · fix-login-docs</code>; children already resumed, the parent still stopped and last</td></tr>
+<tr><td><a href="agents.html#agents-waiting"><code>agents-waiting</code></a></td><td>Banner: Waiting for answer, one or several questions, and a blocked action</td></tr>
 </tbody></table>
 <h3><a href="conversation.html">conversation.html</a> · Conversation, terminal and reply</h3>
 <table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
 <tr><td><a href="conversation.html#conversation-view"><code>conversation-view</code></a></td><td>Conversation tab: user message, assistant prose with code, Task disclosure (closed), Thinking disclosure (open), tool rows (Bash, Edit, Read) as row disclosures with output in <code>.pre</code>, waiting hint, "Jump to …</td></tr>
 <tr><td><a href="conversation.html#conversation-states"><code>conversation-states</code></a></td><td>First load Spinner "Loading conversation"; an error ErrorState with Retry; an empty "No messages yet"</td></tr>
 <tr><td><a href="conversation.html#conversation-needs-input"><code>conversation-needs-input</code></a></td><td>Agent needs input: banner at top of the conversation ("fix-login needs input: allow <code>make deploy</code>?") with the action to Attach; reply box focused with placeholder and "Enter to send" hint visible on phone too …</td></tr>
+<tr><td><a href="conversation.html#conversation-dialog"><code>conversation-dialog</code></a></td><td>Reply box disabled while Claude shows a dialog</td></tr>
 <tr><td><a href="conversation.html#terminal-view"><code>terminal-view</code></a></td><td>Terminal tab: <code>.terminal</code> with sample output and cursor, TerminalTools toolbar (every tool button with its label/tooltip: copy, paste, text view, keys…), Detach</td></tr>
 <tr><td><a href="conversation.html#terminal-detached"><code>terminal-detached</code></a></td><td>Terminal not attached: EmptyState "Not attached" + <code>Attach</code>; offline variant with DisabledReason</td></tr>
 <tr><td><a href="conversation.html#terminal-paste"><code>terminal-paste</code></a></td><td>Clipboard read failed → InlinePanel above the terminal "Paste into the terminal" with a text area, <code>Cancel</code>/<code>Paste</code></td></tr>
@@ -159,6 +161,19 @@
 <tr><td><a href="report.html#report-fix"><code>report-fix</code></a></td><td>Fix N findings Drawer (wide, A21k): every FixDialog field (agent/runner/model choices, instructions), <code>Start fix</code></td></tr>
 <tr><td><a href="report.html#report-empty"><code>report-empty</code></a></td><td>"No findings" (review clean) and "No findings match the filters" + <code>Clear filters</code></td></tr>
 </tbody></table>
+<h3><a href="inbox.html">inbox.html</a> · Inbox</h3>
+<table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
+<tr><td><a href="inbox.html#inbox-list"><code>inbox-list</code></a></td><td>Inbox list: Waiting for you and Earlier</td></tr>
+<tr><td><a href="inbox.html#inbox-empty"><code>inbox-empty</code></a></td><td>Nothing in the inbox</td></tr>
+<tr><td><a href="inbox.html#inbox-offline"><code>inbox-offline</code></a></td><td>Feed offline banner; first-load skeleton</td></tr>
+<tr><td><a href="inbox.html#inbox-question"><code>inbox-question</code></a></td><td>Question card with options, text field and Send; long body</td></tr>
+<tr><td><a href="inbox.html#inbox-question-answered"><code>inbox-question-answered</code></a></td><td>Sending; answered, not picked up yet; read</td></tr>
+<tr><td><a href="inbox.html#inbox-question-held"><code>inbox-question-held</code></a></td><td>Answer not delivered yet, with Open session</td></tr>
+<tr><td><a href="inbox.html#inbox-child-question"><code>inbox-child-question</code></a></td><td>A child's question past 10 minutes</td></tr>
+<tr><td><a href="inbox.html#inbox-message"><code>inbox-message</code></a></td><td>Message, blocked loop run, approval request</td></tr>
+<tr><td><a href="inbox.html#inbox-gone"><code>inbox-gone</code></a></td><td>This item is no longer here; withdrawn and already answered</td></tr>
+</tbody></table>
+
 <h3><a href="loops.html">loops.html</a> · Loops: list, detail, form, history and memory</h3>
 <table><thead><tr><th>Screen id</th><th>Shows</th></tr></thead><tbody>
 <tr><td><a href="loops.html#loops-list"><code>loops-list</code></a></td><td>Env filter, groups per environment (offline group with reason), rows: dot (status), name, every/next run, paused tag, attention tag</td></tr>

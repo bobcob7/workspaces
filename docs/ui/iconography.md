@@ -46,7 +46,7 @@ PR 3 creates exactly these and replaces every glyph and stray SVG with them.
 | `ArrowReturn` (↳ meaning "started from") | ↳ | Parent/child markers |
 | `Plus`, `Search`, `Filter`, `Refresh`, `Copy`, `ExternalLink`, `Upload`, `Attach`, `Edit`, `Trash`, `Play`, `Pause`, `Stop`, `Terminal`, `Chat`, `EyeOff` (exists), `Bolt` and `Eye` (RepoSlots) | text-only buttons stay text; icons are added only where listed in [components](components.md) | |
 | `Sidebar` | SidebarToggle.tsx:42 | Sidebar toggle |
-| Section icons ×8 | Rail.tsx:8-81 (moved, unchanged) | Rail, bottom navigation |
+| Section icons ×9 (`Inbox` is new) | Rail.tsx:8-81 (moved, unchanged) | Rail, bottom navigation |
 | `Info`, `Success`, `Warning`, `Error` | MUI Alert default icons | Toasts, banners, inline alerts (MUI `Alert` `iconMapping`) |
 | `Environment`, `EnvironmentOffline` | ● ○ ◌ | Environment chips and groups, with text |
 | Scope kinds `Repo`, `Project`, `Local`, `Global` | ◆ ▣ ⌂ ◎ | Wiki scope chips, with text |
@@ -58,7 +58,7 @@ Status dots stay a CSS circle (`StatusDot`), not an icon.
 
 1. **Every icon-only button has an `aria-label` and a tooltip with the same words.** Use the `IconButton` primitive, which requires a `label` prop and renders both ([components](components.md#iconbutton)).
 2. **Tooltips never hold the only copy of information.** Touch screens have no hover, and tooltips "are not normally available on touchscreens"[^nng-tooltip]. Anything a user needs goes in visible text, helper text, the accessible name, or the detail pane.
-3. Text beats an icon when the icon is not universally known. Keep text labels for actions such as `Attach`, `Detach`, `Review again`; add an icon only to the eight section items, overflow, close, back, disclosure, copy, external link, refresh and search.
+3. Text beats an icon when the icon is not universally known. Keep text labels for actions such as `Attach`, `Detach`, `Review again`; add an icon only to the nine section items, overflow, close, back, disclosure, copy, external link, refresh and search.
 4. In the phone bottom navigation every icon has a visible text label under it (11px).
 5. Icons in buttons sit before the label, `--space-1-5` apart; the "external link" icon sits after.
 6. Glyphs that are typography, not icons, stay: `·` as a separator, `…` in labels, `→` in prose. Use the real ellipsis `…`, never `...`.
