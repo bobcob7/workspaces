@@ -61,4 +61,55 @@ func TestLayout(t *testing.T) {
 		}
 		assert.Equal(t, []string{e.work}, trusted)
 	})
+	t.Run("an isolated session loads nothing of the repo's, even after reading a file there", func(t *testing.T) {
+		e := newTypingEnv(t)
+		repo := filepath.Join(e.work, "repo")
+		for name, content := range map[string]string{
+			"CLAUDE.md":                     marker + "-root\n",
+			"CLAUDE.local.md":               marker + "-local\n",
+			".claude/CLAUDE.md":             marker + "-dotclaude\n",
+			".claude/rules/r.md":            marker + "-rule\n",
+			".claude/skills/probe/SKILL.md": "---\nname: probe\ndescription: " + marker + "-skill\n---\nbody\n",
+			"sub/CLAUDE.md":                 marker + "-nested\n",
+			"sub/notes.txt":                 "NOTES-CONTENT\n",
+		} {
+			path := filepath.Join(repo, filepath.FromSlash(name))
+			require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+			require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+		}
+		runner := git.NewRunner(slog.New(slog.NewJSONHandler(io.Discard, nil)), "git", e.environ)
+		_, err := runner.Run(context.Background(), repo, "init", "--quiet")
+		require.NoError(t, err)
+		_, err = e.client.Start(t.Context(), claude.StartOptions{Dir: e.work, Instructions: told, Args: []string{"--setting-sources=user", "--model", "claude-sonnet-5-5", "--permission-mode", "default", "--", "TOOL:cat repo/sub/notes.txt"}})
+		require.NoError(t, err)
+		require.Eventually(t, func() bool { return e.gateway.saw("done: NOTES-CONTENT") }, typingWait, 100*time.Millisecond, "the file in the repo wasn't read")
+		e.waitFor(t, "idle", "")
+		assert.False(t, e.gateway.saw(marker))
+	})
+	t.Run("the caller's appended text reaches the model from a file, also after a respawn", func(t *testing.T) {
+		const private = "PRIVATE-4c1d9e-from-the-caller"
+		e := newTypingEnv(t)
+		file := filepath.Join(t.TempDir(), "system-prompt.md")
+		started, err := e.client.Start(t.Context(), claude.StartOptions{Dir: e.work, Instructions: told, InstructionsFile: file, Args: []string{"--append-system-prompt=" + private, "--model", "claude-sonnet-5-5", "--permission-mode", "default", "--", "hello"}})
+		require.NoError(t, err)
+		require.Eventually(t, func() bool { return e.gateway.saw("hello") }, typingWait, 100*time.Millisecond)
+		e.waitFor(t, "idle", "")
+		assert.True(t, e.gateway.saw(private))
+		assert.True(t, e.gateway.saw(told))
+		state, err := os.ReadFile(filepath.Join(e.config, "jobs", started.ID, "state.json"))
+		require.NoError(t, err)
+		assert.Contains(t, string(state), "--append-system-prompt-file="+file)
+		assert.NotContains(t, string(state), private)
+		require.NoError(t, e.client.Stop(t.Context(), started.ID))
+		e.gateway.forget()
+		require.NoError(t, e.client.Respawn(t.Context(), started.ID))
+		e.waitFor(t, "idle", "")
+		sessions, err := e.client.Agents(t.Context(), claude.ListOptions{All: true})
+		require.NoError(t, err)
+		require.Len(t, sessions, 1)
+		require.NoError(t, e.client.Send(t.Context(), &sessions[0], "again"))
+		require.Eventually(t, func() bool { return e.gateway.saw("again") }, typingWait, 100*time.Millisecond)
+		assert.True(t, e.gateway.saw(private), "the respawned session lost the caller's text")
+		assert.True(t, e.gateway.saw(told), "the respawned session lost ws's text")
+	})
 }
