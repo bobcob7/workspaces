@@ -177,7 +177,7 @@ func (c *Client) atPrompt(ctx context.Context, id string) error {
 // Claude Code drops the format characters itself, so the box and the
 // transcript wouldn't hold the message as typed.
 func sanitize(message string) string {
-	message = lineBreaks.Replace(message)
+	message = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u2028", "\n", "\u2029", "\n").Replace(message)
 	return strings.Map(func(r rune) rune {
 		switch {
 		case r == '\n' || r == '\t' || isJoiner(r):
@@ -188,9 +188,6 @@ func sanitize(message string) string {
 		return r
 	}, message)
 }
-
-// lineBreaks spells every line break as LF.
-var lineBreaks = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u2028", "\n", "\u2029", "\n")
 
 // isJoiner reports whether r is a format character that changes how its
 // neighbours are drawn: the joiners, and the tags that spell a flag.
