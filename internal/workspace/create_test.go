@@ -201,6 +201,10 @@ func TestStore_Create(t *testing.T) {
 		assert.NoDirExists(t, filepath.Join(ws.Path, ".git"))
 		assert.Equal(t, "n", ws.Repos[0].Path)
 		assert.Equal(t, "api", ws.Repos[1].Path)
+		read, err := readRecord(e.store.recordPath(ws.ID))
+		require.NoError(t, err)
+		assert.Empty(t, read.SessionDir)
+		assert.Equal(t, ws.Repos, read.Repos)
 	})
 	t.Run("offline uses the cache as it is", func(t *testing.T) {
 		t.Parallel()
@@ -653,4 +657,12 @@ func TestStore_discard(t *testing.T) {
 		s.discard("x")
 		assert.DirExists(t, filepath.Join(s.dir("x"), "someone-elses"))
 	})
+}
+
+func TestPromptPath(t *testing.T) {
+	assert.Equal(t, "./buff-bear", PromptPath("buff-bear/"))
+}
+
+func TestRepoFolder(t *testing.T) {
+	assert.Equal(t, "buff-bear", RepoFolder(repo.ID{Name: "buff-bear"}))
 }
