@@ -4,7 +4,8 @@
 ws machine withdraw <ID>
 ```
 
-Withdraws a question you asked, so that it takes no answer, and prints it.
+Withdraws a question you asked, of your parent, a descendant or the person,
+so that it takes no answer, and prints it.
 A `ws machine ask --wait` on it ends with `"closed": "withdrawn"`.
 
 ## When to use it

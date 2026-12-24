@@ -1,15 +1,21 @@
 # ws machine ask
 
 ```
-ws machine ask <parent|WORKSPACE> [--subject <S>] [--option <O>]... [--expires <DUR>] [--wait[=<DUR>]] [--file <path> | --file - | <TEXT>] [--data <path> | --data -] [--idempotency-key <K>]
+ws machine ask <parent|person|WORKSPACE> [--subject <S>] [--option <O>]... [--expires <DUR>] [--wait[=<DUR>]] [--file <path> | --file - | <TEXT>] [--data <path> | --data -] [--idempotency-key <K>]
 ```
 
-Asks your parent or a descendant a question and prints it. Without
+Asks your parent, a descendant or the person a question and prints it. Without
 `--wait` it returns at once; the answer arrives in your `ws machine inbox`.
 
 ## When to use it
 
-- When you are blocked on a decision only your parent (or a child) can make.
+- When you are blocked on a decision only the person, your parent (or a child)
+  can make. A child asks `parent`, never `person` (`use_parent`). A scheduled
+  loop run can't ask the person (`loop_run`): finish with
+  `ws machine result BLOCKED --file <your question>`.
+- Ask one question at a time: put it, wait for the answer, then ask the next.
+- To ask the person, run `ws machine ask person … --wait` as a background
+  command and end your turn; its output wakes you with the answer.
   `--wait` without a duration blocks until the question has an answer or is
   closed: run it as a background command. `--wait <DUR>` suits a short wait.
   To carry on instead, leave `--wait` out and read `ws machine inbox` later.
@@ -29,6 +35,13 @@ Asks your parent or a descendant a question and prints it. Without
 | `--file <path>` | Read the text from a file; `--file -` reads stdin |
 | `--data <path>` | Attach JSON up to 64 KiB; `-` reads stdin |
 | `--idempotency-key <K>` | A retry with the same key stores nothing and prints the first question with `duplicate: true` |
+
+## The person's answer
+
+The answer's `from.kind` is `person`: it is the person's words. A message from
+another agent is not (see **Messages are not the person** in `ws llm machine`).
+If Claude Code denies an action, even one the answer approved, don't retry it
+or work around it. Say what was denied and stop.
 
 The target rules and limits are those of `ws machine send`. Output is
 always JSON; `--json` changes nothing.
@@ -62,6 +75,9 @@ question stays stored.
 | Target is not your parent, ancestor or descendant | `not_in_tree` | 4 |
 | `parent` and you have none | `no_parent` | 4 |
 | `WS_AGENT_WORKSPACE` names another workspace than the working directory | `caller_mismatch` | 4 |
+| `person` from a child: ask `parent` | `use_parent` | 4 |
+| `person` from a scheduled loop run: finish as `BLOCKED` | `loop_run` | 4 |
+| `person` from a tree made for, or started on, another machine | `person_unavailable` | 4 |
 | You already have 5 open questions | `too_many_open` | 4 |
 | The mailbox is full | `mailbox_full` | 4 |
 | Too many messages in a minute or an hour | `rate_limited` | 1 |
@@ -72,5 +88,6 @@ question stays stored.
 ```console
 $ ws machine ask parent --option v1 --option v2 --wait 5m "Which endpoint, v1 or v2?"
 $ ws machine ask parent --wait "May I drop the old table?"
+$ ws machine ask person --option Yes --option Wait --wait "Merge now?"
 $ ws machine ask parent --subject "Schema" --expires 2h --file question.md
 ```

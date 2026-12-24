@@ -145,7 +145,7 @@ func (a *App) headlessFactory(cfg *daemon.SupervisorConfig, store mail.Store, lo
 // supervisor, a parent's decision handed to the session in process.
 func (a *App) mailService(store *mailsvc.NotifyingStore, sup *daemon.Supervisor, sessions *claudehost.Manager, log *slog.Logger) *mailsvc.Service {
 	return mailsvc.New(store, a.daemonTree(log), sup, time.Now,
-		mailsvc.WithInterrupter(sup), mailsvc.WithApprover(sessions), mailsvc.WithLogger(log))
+		mailsvc.WithInterrupter(sup), mailsvc.WithApprover(sessions), mailsvc.WithLogger(log), mailsvc.WithPerson())
 }
 
 // daemonTree is the workspace tree the daemon's mail service and typist ask.

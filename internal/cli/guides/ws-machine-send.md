@@ -1,18 +1,27 @@
 # ws machine send
 
 ```
-ws machine send <parent|WORKSPACE> [--kind instruction|note|cancel|answer] [--subject <S>] [--file <path> | --file - | <TEXT>] [--data <path> | --data -] [--reply-to <ID>] [--idempotency-key <K>]
+ws machine send <parent|person|WORKSPACE> [--kind instruction|note|cancel|answer] [--subject <S>] [--file <path> | --file - | <TEXT>] [--data <path> | --data -] [--reply-to <ID>] [--idempotency-key <K>]
 ```
 
-Sends a message to your parent or to one of your descendants, and prints
+Sends a message to your parent, to one of your descendants, or to the
+person, and prints
 it with its `state`. It does not wait for the recipient.
 
 The target is `parent`, or the id of an ancestor or a descendant of your
 workspace (here, or on an environment you reach). A sibling, a cousin or
 anything else is `not_in_tree`; a workspace with no parent has `no_parent`.
 
+`person` is the person who started you. Only a workspace with no parent may
+name it: a child is refused with `use_parent` and messages `parent`. A
+workspace made for another machine, or in a tree another machine started,
+has `person_unavailable`.
+
 ## When to use it
 
+- To tell the person something they should know and need not answer, such as
+  that a long task finished or what you found (`send person`). If you need an
+  answer to go on, use `ws machine ask` instead.
 - To hand a child an instruction, or to cancel what it is doing (`--kind
   cancel`): messages go down as `instruction` by default.
 - To tell your parent progress or a fact it did not ask for: messages go up
@@ -55,6 +64,8 @@ changes nothing.
 | `--reply-to` names no message of yours | `no_message` | 3 |
 | Target is not your parent, ancestor or descendant | `not_in_tree` | 4 |
 | `parent` and you have none | `no_parent` | 4 |
+| `person` from a child: message `parent` | `use_parent` | 4 |
+| `person` from a tree made for, or started on, another machine | `person_unavailable` | 4 |
 | `WS_AGENT_WORKSPACE` names another workspace than the working directory | `caller_mismatch` | 4 |
 | The mailbox is full | `mailbox_full` | 4 |
 | Too many messages in a minute or an hour | `rate_limited` | 1 |
@@ -64,6 +75,7 @@ changes nothing.
 
 ```console
 $ ws machine send fix-login-d8efb24f "Use the v2 endpoint."
+$ ws machine send person "The migration finished: 3 tables, no errors."
 $ ws machine send parent --subject "progress" "Tests written, fixing the last one."
 $ ws machine send fix-login-d8efb24f --kind cancel "Stop: the task changed."
 $ printf 'long text' | ws machine send parent --file -

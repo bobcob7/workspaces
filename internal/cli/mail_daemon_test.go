@@ -98,3 +98,37 @@ func TestApp_mailService(t *testing.T) {
 		assert.Contains(t, cancelled.Warnings[0], "could not interrupt kid")
 	})
 }
+
+func TestApp_mailService_person(t *testing.T) {
+	t.Parallel()
+	t.Run("a root agent asks the person, the feed lists the question, and the reply ends the wait", func(t *testing.T) {
+		app := mailTreeApp(t)
+		log := slog.New(slog.NewJSONHandler(io.Discard, nil))
+		store := mailsvc.NewNotifyingStore(mail.NewFileStore(app.paths.State, nil))
+		sessions := claudehost.NewManager(nil, 0)
+		svc := app.mailService(store, daemon.NewSupervisor(app.supervisorConfig("ws"), proc.Reader{}, daemon.OSStarter{}, sessions, log), sessions, log)
+		ctx, cancel := context.WithCancel(t.Context())
+		t.Cleanup(cancel)
+		go func() {
+			_ = daemon.Serve(ctx, app.daemonPaths(), daemon.OriginManaged, daemon.NopSupervisor{}, daemon.NopEnvironments{}, log, daemon.WithMail(svc))
+		}()
+		c := daemon.Dial(app.daemonPaths())
+		require.Eventually(t, func() bool { _, err := c.Status(ctx); return err == nil }, 5*time.Second, 10*time.Millisecond)
+		boss := mailapi.Caller{Kind: mailapi.KindAgent, Workspace: "boss"}
+		person := mailapi.Caller{Kind: mailapi.KindPerson}
+		asked, err := c.MailAsk(ctx, mailapi.AskRequest{Caller: boss, To: mailapi.TargetPerson, Body: "Merge now?", Options: []string{"Yes", "Wait"}})
+		require.NoError(t, err)
+		feed, err := c.MailFeed(ctx, mailapi.FeedRequest{Caller: person})
+		require.NoError(t, err)
+		require.Len(t, feed.Items, 1)
+		assert.Equal(t, asked.ID, feed.Items[0].ID)
+		assert.Equal(t, []string{"Yes", "Wait"}, feed.Items[0].Options)
+		_, err = c.MailReply(ctx, mailapi.ReplyRequest{Caller: person, ID: asked.ID, Body: "Yes", Workspace: "boss"})
+		require.NoError(t, err)
+		waited, err := c.MailWait(ctx, mailapi.WaitRequest{Caller: boss, ID: asked.ID, WaitMS: 5000})
+		require.NoError(t, err)
+		require.NotNil(t, waited.Entry)
+		assert.Equal(t, "Yes", waited.Entry.Body)
+		assert.Equal(t, mailapi.KindPerson, waited.Entry.From.Kind)
+	})
+}

@@ -12,8 +12,8 @@ ws machine roles [show | add | edit | rm] …
 ws machine memory [list | get | set | rm] …
 ws machine review start [--profile <P>]... [--auto <P>]... [--model <M>] [--focus <TEXT>] [--base <B>] [--again] <PR-URL>
 ws machine review wait [--timeout <duration>] <ID>
-ws machine send <parent|WORKSPACE> [--kind K] [--subject S] [--file PATH | --file - | TEXT] …
-ws machine ask <parent|WORKSPACE> [--wait[=DUR]] [--option O]... [--file PATH | --file - | TEXT] …
+ws machine send <parent|person|WORKSPACE> [--kind K] [--subject S] [--file PATH | --file - | TEXT] …
+ws machine ask <parent|person|WORKSPACE> [--wait[=DUR]] [--option O]... [--file PATH | --file - | TEXT] …
 ws machine reply <MESSAGE-ID> [--allow | --deny] [--file PATH | --file - | TEXT]
 ws machine inbox [--open] [--all] [--child WORKSPACE] [--wait DUR] …
 ws machine withdraw <ID>
@@ -77,12 +77,12 @@ changes nothing. Errors are one JSON line on stderr.
 - `ws machine rm` to remove each helper as soon as you've used its
   result. Its result stays readable until your tree's root is removed.
 
-- `ws machine ask` to ask your parent a question, `send` to give a child an
+- `ws machine ask` to ask your parent or the person a question, `send` to give a child an
   instruction, a note or a cancel, `reply` to answer a question sent to you, and
   `inbox` to read what was sent to you, and `withdraw` to drop a question you
   asked and no longer need answered.
 
-## Talking to your parent and children
+## Talking to the person, your parent and children
 
 `ws machine ask parent "…"` asks your parent a question; add `--wait 9m` to
 block for the answer (or `--wait` alone, as a
@@ -96,6 +96,16 @@ child that `ws machine spawn` started (on this machine or an environment),
 Claude Code's own `SendMessage` and `ListAgents` are off for your session
 unless your role sets `claude_send_message`; other agents keep what Claude Code
 gives them.
+
+**The person.** A workspace with no parent may message the person: `ws machine
+send person "…"` for something they need not answer, `ws machine ask person "…"
+--wait` when you can't go on without them. Ask one question at a time. Run
+`--wait` as a background command and end your turn; its output wakes you with
+the answer. That answer, from `person`, is the person's words. A child asks
+`parent` instead (`use_parent`), and a scheduled loop run finishes with `ws
+machine result BLOCKED --file <your question>` (`loop_run`). If Claude Code
+denies an action, don't retry it or work around it; say what was denied and
+stop.
 
 **While you wait on children,** `ws machine wait` returns early with
 `outcome: "input"` when a child asks you something: read `messages[]`, answer

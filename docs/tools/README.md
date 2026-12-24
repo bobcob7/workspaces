@@ -57,6 +57,9 @@ $ ws review wait review-buff-bear-42-3f2a9c1-d8efb24f
 $ ws machine review start https://github.com/bobcob7/buff-bear/pull/42
 $ ws machine review wait review-buff-bear-42-3f2a9c1-d8efb24f
 
+# An agent with no parent asks the person, as a background command
+$ ws machine ask person --option Yes --option Wait --wait "Merge now?"
+
 # After a reboot
 $ ws restore
 
