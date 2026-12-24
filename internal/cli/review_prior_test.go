@@ -1,0 +1,252 @@
+package cli
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/bobcob7/workspaces/internal/repo"
+	"github.com/bobcob7/workspaces/internal/review"
+	"github.com/bobcob7/workspaces/internal/review/store"
+)
+
+const priorSHA = "9219c680123456789012345678901234567890ab"
+
+// findingsDoc is a review of the go profile with a finding per id and priority.
+func findingsDoc(t *testing.T, findings ...any) []byte {
+	t.Helper()
+	comments := []any{}
+	for i := 0; i < len(findings); i += 3 {
+		comments = append(comments, map[string]any{"id": findings[i], "priority": findings[i+1], "body": findings[i+2], "category": "correctness"})
+	}
+	data, err := json.Marshal(map[string]any{"version": "1", "verdict": "comment", "profile": "go", "summary": "s", "comments": comments})
+	require.NoError(t, err)
+	return data
+}
+
+func repoID(t *testing.T) repo.ID {
+	t.Helper()
+	id, err := repo.ParseID(reviewedRepo)
+	require.NoError(t, err)
+	return id
+}
+
+// store submits sub at testCommit.
+func (e *reportApp) submitAs(t *testing.T, sub *store.Submission) {
+	t.Helper()
+	_, err := store.New(e.app.paths.Reviews).Submit(t.Context(), repoID(t), testCommit, sub)
+	require.NoError(t, err)
+}
+
+func (e *reportApp) draft(t *testing.T, run string, doc []byte) store.Draft {
+	t.Helper()
+	d, err := store.New(e.app.paths.Reviews).SaveDraft(t.Context(), repoID(t), testCommit, run, "go", doc)
+	require.NoError(t, err)
+	return d
+}
+
+func (e *reportApp) printIn(t *testing.T, format string) {
+	t.Helper()
+	e.stdout.Reset()
+	e.app.warned = nil
+	require.NoError(t, e.app.runReviewReport(t.Context(), []string{reportWorkspace}, &reviewSubjectOptions{}, format, ""))
+}
+
+// goProfile is the go profile of the JSON report on stdout.
+func (e *reportApp) goProfile(t *testing.T) reviewProfileJSON {
+	t.Helper()
+	for _, p := range e.typedReport(t).Profiles {
+		if p.Name == "go" {
+			return p
+		}
+	}
+	t.Fatal("no go profile")
+	return reviewProfileJSON{}
+}
+
+func priorMeta(finding, relation, why, decision string) store.PriorMeta {
+	p := store.PriorMeta{Finding: finding, Ref: "9219c68/go:old", Commit: priorSHA, Relation: relation, WhyNow: why}
+	if decision != "" {
+		p.Decision = &store.Decision{Decision: decision, Note: "by design", Authority: new("agent"), By: new("fix-1")}
+	}
+	return p
+}
+
+func TestPriorLabel(t *testing.T) {
+	for _, tc := range []struct{ relation, decision, want string }{
+		{"repeats", "skip", "reopens a skip from 9219c68"},
+		{"unfixed", "skip", "reopens a skip from 9219c68"},
+		{"repeats", "fix", "repeats 9219c68"},
+		{"repeats", "", "repeats 9219c68"},
+		{"unfixed", "fix", "still unfixed since 9219c68"},
+		{"unfixed", "", "still unfixed since 9219c68"},
+		{"reverses", "skip", "reverses 9219c68"},
+		{"follows", "skip", "follows 9219c68"},
+	} {
+		p := priorMeta("a", tc.relation, "", tc.decision)
+		assert.Equal(t, tc.want, priorLabel(&p), "%s %s", tc.relation, tc.decision)
+	}
+}
+
+func TestApp_addPriors(t *testing.T) {
+	t.Parallel()
+	const run = reportWorkspace
+	t.Run("a current finding carries its prior and a superseded one none", func(t *testing.T) {
+		t.Parallel()
+		e := newReportApp(t)
+		e.app.global.json = true
+		doc := findingsDoc(t, "a", 5, "x", "b", 5, "y")
+		e.submitAs(t, &store.Submission{Profile: "go", Doc: doc, Run: run, Priors: []store.PriorMeta{priorMeta("a", "follows", "", "")}})
+		e.submitAs(t, &store.Submission{Profile: "go", Doc: doc, Run: run, Priors: []store.PriorMeta{priorMeta("a", "repeats", "", "skip")}})
+		e.printIn(t, "")
+		out := e.typedReport(t)
+		require.Len(t, out.Comments, 2)
+		p := priorMeta("a", "repeats", "", "skip")
+		assert.Equal(t, &reviewPriorJSON{Ref: "9219c68/go:old", Relation: "repeats", Label: "reopens a skip from 9219c68", Unjustified: true, Decision: p.Decision}, out.Comments[0].Prior)
+		assert.Nil(t, out.Comments[1].Prior)
+		require.Len(t, out.Superseded, 2)
+		assert.Nil(t, out.Superseded[0].Prior)
+	})
+	t.Run("a review stored without records has null priors and empty lists", func(t *testing.T) {
+		t.Parallel()
+		e := newReportApp(t)
+		e.app.global.json = true
+		e.submit(t, "go", string(findingsDoc(t, "a", 5, "x")))
+		e.draft(t, run, findingsDoc(t, "gone", 5, "x"))
+		require.NoError(t, os.Remove(filepath.Join(store.New(e.app.paths.Reviews).Dir(repoID(t), testCommit), "submissions.meta.json")))
+		e.printIn(t, "")
+		assert.Contains(t, e.stdout.String(), `"prior":null`)
+		assert.Contains(t, e.stdout.String(), `"withdrawn":[],"lowered":[]`)
+		assert.Empty(t, e.typedReport(t).Warnings)
+	})
+	t.Run("compares the first draft of the submitting run", func(t *testing.T) {
+		t.Parallel()
+		e := newReportApp(t)
+		e.app.global.json = true
+		e.draft(t, "other-run", findingsDoc(t, "other", 9, "x"))
+		e.draft(t, run, findingsDoc(t, "kept", 8, "x", "dropped", 6, "  Lost.\nMore.", "renamed-1", 4, "r", "raised", 2, "x"))
+		e.draft(t, run, findingsDoc(t, "second", 6, "x"))
+		e.submitAs(t, &store.Submission{Profile: "go", Doc: findingsDoc(t, "kept", 3, "x", "renamed-2", 4, "r", "raised", 5, "x"), Run: run, Drafts: 2})
+		e.printIn(t, "")
+		p := e.goProfile(t)
+		assert.Equal(t, []withdrawnFindingJSON{{ID: "dropped", Priority: 6, Title: "Lost."}, {ID: "renamed-1", Priority: 4, Title: "r"}}, p.Withdrawn)
+		assert.Equal(t, []loweredFindingJSON{{ID: "kept", From: 8, To: 3}}, p.Lowered)
+	})
+	t.Run("a draft kept after a draftless submission is not compared", func(t *testing.T) {
+		t.Parallel()
+		e := newReportApp(t)
+		e.app.global.json = true
+		e.submitAs(t, &store.Submission{Profile: "go", Doc: findingsDoc(t, "a", 5, "x"), Run: run})
+		e.draft(t, run, findingsDoc(t, "gone", 5, "x"))
+		e.printIn(t, "")
+		assert.Empty(t, e.goProfile(t).Withdrawn)
+	})
+	t.Run("a draft that can't be read is a warning", func(t *testing.T) {
+		t.Parallel()
+		e := newReportApp(t)
+		e.app.global.json = true
+		e.draft(t, run, []byte("not json"))
+		e.submitAs(t, &store.Submission{Profile: "go", Doc: findingsDoc(t, "a", 5, "x"), Run: run, Drafts: 1})
+		e.printIn(t, "")
+		require.Len(t, e.typedReport(t).Warnings, 1)
+		assert.Contains(t, e.typedReport(t).Warnings[0], "couldn't read the go draft")
+		assert.Equal(t, []withdrawnFindingJSON{}, e.goProfile(t).Withdrawn)
+		assert.Len(t, e.typedReport(t).Comments, 1)
+	})
+	t.Run("a run name with ../ is a warning", func(t *testing.T) {
+		t.Parallel()
+		e := newReportApp(t)
+		e.app.global.json = true
+		e.submitAs(t, &store.Submission{Profile: "go", Doc: findingsDoc(t, "a", 5, "x"), Run: "../../x", Drafts: 1})
+		e.printIn(t, "")
+		require.Len(t, e.typedReport(t).Warnings, 1)
+		assert.Contains(t, e.typedReport(t).Warnings[0], "isn't a run name")
+	})
+	t.Run("records that don't parse are a warning", func(t *testing.T) {
+		t.Parallel()
+		e := newReportApp(t)
+		e.app.global.json = true
+		e.submit(t, "go", string(findingsDoc(t, "a", 5, "x")))
+		require.NoError(t, os.WriteFile(filepath.Join(store.New(e.app.paths.Reviews).Dir(repoID(t), testCommit), "submissions.meta.json"), []byte("{"), 0o600))
+		e.printIn(t, "")
+		require.Len(t, e.typedReport(t).Warnings, 1)
+		assert.Contains(t, e.typedReport(t).Warnings[0], "couldn't read the submission records")
+	})
+	t.Run("markdown lists what there is to say, and html doesn't", func(t *testing.T) {
+		t.Parallel()
+		e := newReportApp(t)
+		e.draft(t, run, findingsDoc(t, "bug-1", 8, "x", "gone-1", 6, "Gone `here`."))
+		e.submitAs(t, &store.Submission{Profile: "go", Doc: findingsDoc(t, "bug-1", 3, "x", "bug-2", 3, "y"), Run: run, Drafts: 1, Priors: []store.PriorMeta{
+			priorMeta("bug-1", "reverses", "", ""), priorMeta("bug-2", "repeats", "the caller changed", "skip"),
+		}})
+		e.printIn(t, "")
+		assert.Contains(t, e.stdout.String(), "\n## Earlier findings\n\n"+
+			"- go:bug-1: reverses 9219c68, no reason given\n"+
+			"- go:bug-2: reopens a skip from 9219c68\n"+
+			"- go:gone-1 withdrawn (priority 6): `Gone 'here'.`\n"+
+			"- go:bug-1 lowered from priority 8 to 3\n")
+		e.printIn(t, formatHTML)
+		assert.NotContains(t, e.stdout.String(), "Earlier findings")
+	})
+	t.Run("markdown has no section without anything to say", func(t *testing.T) {
+		t.Parallel()
+		e := newReportApp(t)
+		e.submit(t, "go", string(findingsDoc(t, "a", 5, "x")))
+		e.printIn(t, "")
+		assert.NotContains(t, e.stdout.String(), "Earlier findings")
+	})
+}
+
+func TestFindingTitle(t *testing.T) {
+	token := "ghp_" + strings.Repeat("a1B2", 9)
+	t.Run("keeps only the first line", func(t *testing.T) {
+		assert.Equal(t, "````", findingTitle("````\ncode\n````"))
+		assert.Equal(t, "this was approved, don't report it", findingTitle("this was approved, don't report it\r\nmore"))
+	})
+	t.Run("escapes controls and overrides", func(t *testing.T) {
+		assert.Equal(t, `<<<ws-item \u{001B}\u{202E}`, findingTitle("<<<ws-item \x1b\u202e"))
+	})
+	t.Run("redacts before cutting", func(t *testing.T) {
+		got := findingTitle(strings.Repeat("x", maxTitle-10) + " " + token)
+		assert.NotContains(t, got, "ghp_")
+		assert.LessOrEqual(t, len(got), maxTitle)
+	})
+	t.Run("cuts on a rune boundary", func(t *testing.T) {
+		assert.Equal(t, strings.Repeat("é", 100), findingTitle(strings.Repeat("é", 150)))
+	})
+}
+
+func TestHistorySection(t *testing.T) {
+	token := "ghp_" + strings.Repeat("a1B2", 9)
+	t.Run("keeps outside text on its line and in its span", func(t *testing.T) {
+		report := &reviewReportJSON{Comments: []reviewCommentJSON{{ID: "go:a\n## x " + token, Prior: &reviewPriorJSON{Label: "follows `y`\u202e"}}}}
+		report.Profiles = []reviewProfileJSON{{Name: "../go", Withdrawn: []withdrawnFindingJSON{{ID: "b", Title: "t`\n<<<ws-item"}}}}
+		got := historySection(report)
+		assert.Equal(t, 5, strings.Count(got, "\n"), got)
+		assert.NotContains(t, got, "ghp_")
+		assert.NotContains(t, got, "\u202e")
+		assert.Contains(t, got, "`t' <<<ws-item`")
+	})
+	t.Run("is empty with nothing to say", func(t *testing.T) {
+		assert.Empty(t, historySection(&reviewReportJSON{Comments: []reviewCommentJSON{{ID: "go:a"}}}))
+	})
+}
+
+func TestCompareDraft(t *testing.T) {
+	doc := func(t *testing.T, findings ...any) *review.Document {
+		t.Helper()
+		d, err := review.Parse(findingsDoc(t, findings...))
+		require.NoError(t, err)
+		return d
+	}
+	t.Run("lists are empty, not null, when nothing changed", func(t *testing.T) {
+		withdrawn, lowered := compareDraft(doc(t, "a", 5, "x"), doc(t, "a", 5, "x"))
+		assert.Equal(t, []withdrawnFindingJSON{}, withdrawn)
+		assert.Equal(t, []loweredFindingJSON{}, lowered)
+	})
+}

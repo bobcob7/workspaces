@@ -281,6 +281,22 @@ func TestApp_printRemoteReport(t *testing.T) {
 		assert.EqualValues(t, 2, got["redacted"])
 		assert.Len(t, got["comments"], 1)
 	})
+	t.Run("an older environment's report gets empty lists and a null prior", func(t *testing.T) {
+		e, _, _ := newEnvOpApp(t, `{}`)
+		require.NoError(t, e.app.printRemoteReport(report, "linux-server", formatJSON, ""))
+		assert.Contains(t, e.stdout.String(), `"prior":null`)
+		assert.NotContains(t, e.stdout.String(), `"withdrawn":null`)
+		assert.NotContains(t, e.stdout.String(), `"lowered":null`)
+	})
+	t.Run("markdown lists what the environment's report says about earlier findings", func(t *testing.T) {
+		e, _, _ := newEnvOpApp(t, `{}`)
+		var remote remoteReportJSON
+		require.NoError(t, json.Unmarshal([]byte(`{"repo":"github.com/o/r","ref":"`+remoteCommit+`",`+
+			`"comments":[{"id":"go:a","profile":"go","prior":{"label":"repeats 9219c68","unjustified":true}}],`+
+			`"profiles":[{"name":"go","missing":false,"verdict":"approve","lowered":[{"id":"b","from":7,"to":3}]}]}`), &remote))
+		require.NoError(t, e.app.printRemoteReport(&remote, "linux-server", formatMarkdown, ""))
+		assert.Contains(t, e.stdout.String(), "- go:a: repeats 9219c68, no reason given\n- go:b lowered from priority 7 to 3\n")
+	})
 	t.Run("markdown renders the findings and the missing profiles", func(t *testing.T) {
 		e, _, _ := newEnvOpApp(t, `{}`)
 		require.NoError(t, e.app.printRemoteReport(report, "linux-server", formatMarkdown, ""))

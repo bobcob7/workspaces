@@ -63,6 +63,12 @@ desktop app. Each finding's `decision` shows in the report, with its
 must explain a `--skip` with `--note`, and can't change a person's
 decision or one of unknown authority.
 
+A finding that relates to an earlier one of the pull request has a `prior`
+with a `label`, such as `reopens a skip from 9219c68`; `unjustified` means
+the reviewer gave no reason. Each profile lists what its final review
+`withdrawn` or `lowered` from its first draft; a renamed finding shows as
+withdrawn. See `ws llm review report`.
+
 **To fix** a review's findings (a fixer, such as an agent the desktop app
 sent findings to), read `ws review report --json --decided fix` with the
 review it names: each finding to fix, the chosen `suggestion` (an index

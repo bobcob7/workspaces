@@ -340,6 +340,10 @@ type reviewProfileJSON struct {
 	Missing bool `json:"missing"`
 	// Draft is the newest draft of a missing profile, or null.
 	Draft *reviewDraftJSON `json:"draft"`
+	// Withdrawn and Lowered are the findings of the run's first draft that
+	// the current submission dropped, or gave a lower priority.
+	Withdrawn []withdrawnFindingJSON `json:"withdrawn"`
+	Lowered   []loweredFindingJSON   `json:"lowered"`
 }
 
 type severityJSON struct {
@@ -362,6 +366,9 @@ type reviewCommentJSON struct {
 	// Decision is ADR 0040's, set with ws review decide; null when
 	// undecided, and always for a superseded finding.
 	Decision *store.Decision `json:"decision"`
+	// Prior is the finding's link to an earlier one, or null, and always
+	// null for a superseded finding.
+	Prior *reviewPriorJSON `json:"prior"`
 }
 
 type reviewAnchorJSON struct {
@@ -398,6 +405,7 @@ func (a *App) printReport(ctx context.Context, subject *reviewSubject, format, d
 	}
 	report := buildReport(subject, result, decisions)
 	a.addDrafts(ctx, subject, report.Profiles)
+	a.addPriors(ctx, subject, result, &report)
 	report.Warnings = a.warnings()
 	if format == formatJSON {
 		return a.writeJSON(report)
@@ -438,7 +446,7 @@ func (a *App) addDrafts(ctx context.Context, subject *reviewSubject, profiles []
 }
 
 // writeMarkdownReport writes the forked Markdown report, then the
-// profiles that haven't submitted.
+// profiles that haven't submitted, and what relates to earlier findings.
 func (a *App) writeMarkdownReport(envelope *render.CollectReviewsEnvelope, report *reviewReportJSON) error {
 	if err := render.NewMarkdown().CollectReviews(a.stdout, *envelope); err != nil {
 		return err
@@ -449,10 +457,11 @@ func (a *App) writeMarkdownReport(envelope *render.CollectReviewsEnvelope, repor
 			missing = append(missing, p.Name)
 		}
 	}
-	if len(missing) == 0 {
-		return nil
+	tail := historySection(report)
+	if len(missing) > 0 {
+		tail = "\n**Missing** " + strings.Join(missing, ", ") + "\n" + tail
 	}
-	_, err := io.WriteString(a.stdout, "\n**Missing** "+strings.Join(missing, ", ")+"\n")
+	_, err := io.WriteString(a.stdout, tail)
 	return err
 }
 
@@ -506,13 +515,13 @@ func reportProfiles(rec *record.Record, submissions []collect.Submission) []revi
 
 func reportProfile(name, model string, s *collect.Submission) reviewProfileJSON {
 	if s == nil {
-		return reviewProfileJSON{Name: name, Model: model, Missing: true}
+		return reviewProfileJSON{Name: name, Model: model, Missing: true, Withdrawn: []withdrawnFindingJSON{}, Lowered: []loweredFindingJSON{}}
 	}
 	verdict := s.Verdict
 	return reviewProfileJSON{Name: name, Model: model, Verdict: &verdict, Severity: &severityJSON{
 		Max: s.Severity.Max, MustFix: s.Severity.MustFix, ShouldFix: s.Severity.ShouldFix,
 		WorthFixing: s.Severity.WorthFixing, Optional: s.Severity.Optional,
-	}}
+	}, Withdrawn: []withdrawnFindingJSON{}, Lowered: []loweredFindingJSON{}}
 }
 
 func reportComment(c *collect.Comment) reviewCommentJSON {

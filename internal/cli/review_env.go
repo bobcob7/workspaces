@@ -283,6 +283,10 @@ func (a *App) printRemoteReport(report *remoteReportJSON, env, format, decided s
 		report.Superseded = []reviewCommentJSON{}
 	}
 	report.Environment = env
+	// An older environment's report lacks these lists.
+	for i := range report.Profiles {
+		report.Profiles[i].Withdrawn, report.Profiles[i].Lowered = nonNil(report.Profiles[i].Withdrawn), nonNil(report.Profiles[i].Lowered)
+	}
 	report.Warnings = slices.Concat(nonNil(report.Warnings), a.warned)
 	if format == formatJSON {
 		return a.writeJSON(report)

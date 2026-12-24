@@ -121,6 +121,13 @@ haven't submitted. A missing profile carries `draft`, the newest draft the
 asked-about run kept for it, else the newest of any run (`{"run", "path", "n", "at"}`), else null. `--decided comment|fix|skip` lists only the findings
 decided that way: a fixer reads `--decided fix --json`.
 
+The report also says how findings relate to earlier ones of the pull request
+([0099](../adrs/0099-review-history-after-the-draft.md)). A current finding's `prior` comes from its
+submission's record, and each profile's `withdrawn` and `lowered` compare the
+first draft of the submitting run with the submission, by id. Markdown adds an
+`Earlier findings` section when there is something to say; HTML doesn't change.
+A record or draft that can't be read is a warning.
+
 ### `ws review list`
 
 Lists every review the store has a run for, and any review workspace
@@ -425,14 +432,20 @@ the record and the command that waits for the report:
   "agent": {"workspace": "review-buff-bear-42-3f2a9c1-d8efb24f", "status": "idle"},
   "profiles": [
     {"name": "security", "model": "opus", "verdict": "request_changes",
-     "severity": {"max": 9, "must_fix": 1, "should_fix": 0, "worth_fixing": 0, "optional": 0}, "missing": false},
-    {"name": "go", "model": "", "verdict": null, "severity": null, "missing": true}
+     "severity": {"max": 9, "must_fix": 1, "should_fix": 0, "worth_fixing": 0, "optional": 0}, "missing": false, "draft": null,
+     "withdrawn": [{"id": "lost-ctx-1", "priority": 6, "title": "The context is dropped."}],
+     "lowered": [{"id": "slow-loop-1", "from": 7, "to": 3}]},
+    {"name": "go", "model": "", "verdict": null, "severity": null, "missing": true, "draft": null, "withdrawn": [], "lowered": []}
   ],
   "comments": [
     {"id": "security:dropped-context-1", "profile": "security", "priority": 9, "category": "correctness",
      "body": "…", "code": null, "anchors": [{"file": "client.go", "line": 3, "end_line": 5}],
      "suggestions": [{"summary": "…", "effort": "trivial", "scope": "line", "pros": ["…"], "cons": ["…"], "code": null}],
-     "decision": {"decision": "fix", "suggestion": 0, "note": "", "at": "2026-10-26T18:30:00Z", "done": null, "authority": "person", "by": null, "authority_reason": null}}
+     "decision": {"decision": "fix", "suggestion": 0, "note": "", "at": "2026-10-26T18:30:00Z", "done": null, "authority": "person", "by": null, "authority_reason": null},
+     "prior": {"ref": "9219c68/security:dropped-context-1", "relation": "repeats", "why_now": "",
+       "label": "reopens a skip from 9219c68", "unjustified": true,
+       "decision": {"decision": "skip", "suggestion": null, "note": "by design", "at": "2026-10-25T10:00:00Z", "done": null,
+         "authority": "agent", "by": "fix-login-3f2a9c1", "authority_reason": null}}}
   ],
   "superseded": [],
   "warnings": []
@@ -454,6 +467,16 @@ the record and the command that waits for the report:
   `authority`, `by`, and `authority_reason` say who made it (see
   [`ws review decide`](#ws-review-decide)); all are null on a decision made
   before they were recorded.
+- `prior` is null unless the finding named an earlier one; superseded
+  findings have none. `label` is `reopens a skip from <sha7>` for a
+  `repeats` or `unfixed` of a skipped finding, else `repeats <sha7>`,
+  `still unfixed since <sha7>`, `reverses <sha7>`, or `follows <sha7>`.
+  `unjustified` is true when `why_now` is blank on a `reverses`, or on a
+  reopened skip. `decision` is as it was at submission.
+- `withdrawn` (`id`, `priority`, and `title`, the body's first line, at most
+  200 bytes) and `lowered` (`id`, `from`, `to`) are `[]` without a draft. A
+  finding renamed between draft and final shows as withdrawn. A report from
+  an environment with an older `ws` has them empty, and `prior` null.
 - With `--decided`, `comments` holds only the findings decided that way
   and `superseded` is empty.
 
