@@ -62,10 +62,12 @@ commit.
 |---|---|---|---|
 | Size of `prime` | `internal/review/guide/guide_test.go` | 361 tokens, limit 450 | 2 and 3 |
 | Size of `prime --profile=go` | same | 659, limit 750 | 2 and 3 |
-| Size of `describe` | same | 797, limit 850 | 3 |
+| Size of `describe` | same | 797, limit 850; about 838 after phase 3, so count each word | 3 |
 | Size of `describe --list` | same | 284, limit 380 | 3 |
 | Size of each lens | same | limit 350 | 3 |
 | Golden files | `internal/review/guide/testdata/*.txt` | rewrite with `go test ./internal/review/guide -update`, then read the diff | 2 and 3 |
+| Number of object schemas | `TestEveryObjectRejectsUnknownFields` | 4 | 3 |
+| Fields listed in `describe.txt` and `docs/review-document.md` | `internal/review/guide/guide_test.go` | the schema's | 3 |
 | Each check has a lens | `TestEveryCheckNameIsALens` | | 3 |
 | Each error code has an exit code | `internal/cli/errors_test.go` reads `errors.go` | | 2 |
 | Wire arguments of `review.decide` | `internal/cli/review_env_test.go` | must **not** change | 1 |
