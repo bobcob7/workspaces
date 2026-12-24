@@ -13,7 +13,8 @@ ws message read <MESSAGE-ID>...
 The person's side of the mailbox: write to a workspace on this machine,
 list the messages you sent and received, watch a workspace's messages as
 they arrive (`watch`, see `ws llm message watch`), and answer a question or decide
-an approval request sent to you. `feed` lists what the person is told or asked,
+an approval request sent to you, or a child's
+question that has waited 10 minutes. `feed` lists what the person is told or asked,
 `item` shows one of its items with the whole body, and `read` marks items as
 read. A person, or the desktop app, uses it.
 Agents don't: an agent writes with `ws machine send`, `ask`, `reply` and

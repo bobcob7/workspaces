@@ -307,7 +307,7 @@ type failingStore struct {
 	broken bool
 }
 
-func (s *failingStore) Query(ctx context.Context, root string, q mail.Query) ([]mail.Entry, error) {
+func (s *failingStore) Query(ctx context.Context, root string, q mail.Query) ([]mail.Entry, error) { //nolint:gocritic // hugeParam: the signature of mail.Store.
 	if s.broken && root == "boss" {
 		return nil, errors.New("damaged")
 	}

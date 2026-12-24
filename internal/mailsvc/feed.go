@@ -272,22 +272,15 @@ func (snap *snapshot) feed() (mailapi.Feed, error) {
 		}
 		item := f.item()
 		cutItem(&item)
-		n, err := encodedLen(&item)
-		if err != nil {
+		n, err := fit(&item, maxFeedBytes-size, hardFeedBytes-size)
+		switch {
+		case err != nil:
 			return mailapi.Feed{}, err
-		}
-		if size+n > maxFeedBytes {
-			if !f.open {
-				continue
-			}
-			item.Body, item.Truncated, item.Options, item.Blocked, item.Untrusted = "", true, nil, nil, nil
-			if n, err = encodedLen(&item); err != nil {
-				return mailapi.Feed{}, err
-			}
-			if size+n > hardFeedBytes {
+		case n == 0:
+			if f.open {
 				unlisted++
-				continue
 			}
+			continue
 		}
 		if !f.open {
 			closed++
@@ -305,6 +298,23 @@ func (snap *snapshot) feed() (mailapi.Feed, error) {
 	}
 	sum := sha256.Sum256(b)
 	return mailapi.Feed{Version: hex.EncodeToString(sum[:])[:versionChars], Items: items, Warnings: warnings}, nil
+}
+
+// fit is the size item adds to the feed; 0 leaves it out. One past room is left
+// out when closed, and cut to its title when open, within hard.
+func fit(item *mailapi.FeedItem, room, hard int) (int, error) {
+	n, err := encodedLen(item)
+	switch {
+	case err != nil || n <= room:
+		return n, err
+	case !item.Open:
+		return 0, nil
+	}
+	item.Body, item.Truncated, item.Options, item.Blocked, item.Untrusted = "", true, nil, nil, nil
+	if n, err = encodedLen(item); err != nil || n > hard {
+		return 0, err
+	}
+	return n, nil
 }
 
 // cutItem cuts the body and the answer's text of an item of the feed.

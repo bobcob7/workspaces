@@ -5,7 +5,8 @@ ws message reply <MESSAGE-ID> [--file <path> | --file - | <TEXT>] [--allow | --d
 ```
 
 Answers a question, or decides an approval request, sent to you, as the
-person. The reply goes back to the agent that asked, and joins the
+person. You can also answer a question a child asked its parent once it is 10
+minutes old and unanswered, which `ws message feed` lists with `via` `child`. The reply goes back to the agent that asked, and joins the
 question's thread. A question takes one answer.
 
 ## Flags
@@ -18,7 +19,7 @@ question's thread. A question takes one answer.
 | `--json` | Print the stored reply as JSON; without it, one line of text |
 
 A question takes text, not `--allow` or `--deny`. An approval request takes
-one of them. A message that isn't addressed to you is `no_message`.
+one of them. Any other message that isn't addressed to you is `no_message`.
 
 ## JSON output
 
@@ -33,7 +34,7 @@ one of them. A message that isn't addressed to you is `no_message`.
 | Situation | Error code | Exit |
 | --- | --- | --- |
 | Inside an agent's workspace, or `WS_AGENT_WORKSPACE` set | `person_only` | 4 |
-| No such message, or it isn't addressed to you | `no_message` | 3 |
+| No such message, or it isn't yours to answer | `no_message` | 3 |
 | No text for a question, or no `--allow`/`--deny` for an approval request | `usage` | 2 |
 | The message is not a question or approval request, is expired or cancelled, or `--allow`/`--deny` on a question | `not_a_question` | 4 |
 | The message is already answered | `already_answered` | 4 |

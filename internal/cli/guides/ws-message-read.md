@@ -6,8 +6,9 @@ ws message read <MESSAGE-ID>... [--json]
 
 Marks feed items as read, so they leave the open feed. It closes a
 `message`, `loop_blocked`, `untrusted` or `blocked_action` item. Give at
-most 100 ids. Every id is found in the feed before any is marked: one
-unknown id is `no_message`, and nothing is marked. A repeated id counts once.
+most 100 ids. Every id is found and checked before any is marked: an unknown
+id is `no_message`, a child's question (`via` `child`), which isn't addressed
+to you, is `not_in_tree`, and either marks nothing. A repeated id counts once.
 
 ## Flags
 
@@ -21,14 +22,16 @@ unknown id is `no_message`, and nothing is marked. A repeated id counts once.
 {"marked":2,"warnings":[]}
 ```
 
-`marked` is the number of items the daemon recorded as read.
+`marked` is the number of ids the daemon accepted, not the number that
+changed: an item already read, or an answered question, is counted too.
 
 ## Exit codes
 
 | Situation | Error code | Exit |
 | --- | --- | --- |
 | Inside an agent's workspace, or `WS_AGENT_WORKSPACE` set | `person_only` | 4 |
-| An id that is not in the feed | `no_message` | 3 |
+| An id that is no item | `no_message` | 3 |
+| A child's question | `not_in_tree` | 4 |
 | More than 100 ids | `usage` | 2 |
 | The ws daemon is not running: nothing was marked. Ask the person to start it (the desktop app does), then retry | `daemon_unavailable` | 1 |
 
