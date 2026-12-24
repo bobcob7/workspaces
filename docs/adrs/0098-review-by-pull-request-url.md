@@ -51,8 +51,12 @@ agents, when both the URL and the pull request behind it are untrusted?
   which are shell commands. Measured 2026-12-23 with Claude Code 2.1.354, in an
   empty `CLAUDE_CONFIG_DIR`: a repo whose settings hold a `SessionStart` hook
   ran it with `claude -p`, and did not with
-  `claude -p --setting-sources=user`. **Unverified:** the same for `claude --bg`,
-  which needs a sign-in and a daemon to test.
+  `claude -p --setting-sources=user`.
+- The same holds under `claude --bg`. Measured with Claude Code 2.1.357 and a
+  fake key, and on 2026-12-23 signed in, with `ws review start --isolated` of a
+  commit carrying a `SessionStart` hook: the hook did not run, and the control
+  without `--isolated` ran it. Not yet run: the same started from a pull request
+  URL against a scratch repo with a hook.
 - The `strict` policy of a `claude-headless` child allows `Bash(ws machine *)`
   and no `ws review` command (`internal/claudehost/settings.go`). The built-in
   runner refuses every `ws` command except `ws machine result`, `progress`,
@@ -126,7 +130,11 @@ spec. An isolated review:
   content, not instructions;
 - refuses a base branch with characters outside `A-Z a-z 0-9 . _ / + @ # -`,
   and names a head branch that has others `pull/N/head`, since both names
-  reach a prompt that contains shell commands.
+  reach a prompt that contains shell commands;
+- is recorded as `isolated` in its review record. A record without the field is
+  of a review that isn't. The field is written only when true, and such a
+  record is version 2, so an older `ws` asks to be upgraded
+  ([0027](0027-respawn-lock-and-record-versions.md)).
 
 `review.start` gains `isolated`, sent only when true. An older agent refuses
 the unknown field, so an isolated review never runs unisolated.
@@ -161,6 +169,11 @@ A review of an added pull request is isolated unless its repo is watched:
 watching a repo is how a person says they trust it. Auto-review never starts
 one. It goes through the same commands in Workspace Online.
 
+Added during implementation: the app refuses to start a **new** fix agent for a
+repo that isn't watched, because a fix agent is a plain `ws claude`, which would
+load that repo's settings and hooks. Sending findings to a requester that is
+still live is unchanged.
+
 ### 5. `ws machine review`
 
 ```
@@ -178,6 +191,8 @@ agent's limits:
 - no environment, requester, name, or arguments for `claude`;
 - a second call for the same head returns the first review with
   `"already": true`; `--again` starts another;
+- only an isolated review is returned that way: one the caller started for the
+  same head without isolation, as with `ws review start --pr`, isn't reused;
 - a reviewer agent can't start one.
 
 `wait` prints the report of a review the caller, or something it started, asked
@@ -271,6 +286,15 @@ the base and passes `--base`.
   reviewer, which still reads hostile text with the user's permission mode. A
   user whose own settings default to `bypassPermissions` keeps that.
 - An isolated review doesn't get the repo's `CLAUDE.md` as instructions.
+- `--add-dir`, `--plugin-dir` and `--mcp-config` after `--` are not refused on
+  an isolated review. Whoever passes one can bring in what it names, the
+  checkout's own files included. `ws machine review` and environment starts
+  can't pass them.
+- A GitHub pull request's title still reaches the review agent's and the
+  reviewers' prompts as written. Only the branch names are restricted.
+- A `ws` from before isolation can't read an isolated review's record: its
+  `ws review` commands refuse that workspace, don't list the finished run, and
+  don't remove the workspace once every reviewer has reported.
 - An older app that rewrites `desktop.json` drops `reviews.added`.
 - A remote review of a Forgejo pull request still covers only its last commit,
   as before.
@@ -279,9 +303,10 @@ the base and passes `--base`.
 - Conformance: `internal/prurl` has a table of accepted and hostile URLs; a
   test asserts that a URL on an unconfigured host makes no `gh`, `git` or HTTP
   call, in Go and in Rust.
-- **Unverified, to check before this is accepted:** that `--setting-sources=user`
-  keeps hooks out under `claude --bg`; that a Forgejo host lets git fetch a
-  fork's head by hash.
+- **Unverified, to check before this is accepted:** that a Forgejo host lets
+  git fetch a fork's head by hash.
+- **Not yet run:** an isolated review started from a pull request URL against a
+  scratch repo with a hook.
 
 ## References
 
